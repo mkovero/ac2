@@ -446,6 +446,12 @@ pub enum TrackingMode {
         /// Since the last stamp.
         since_stamp: Seconds,
     },
+    /// Engaged, its stamps set aside for a minute after they jumped against the servo's
+    /// line: the servo coasts on its last rate, and the inputs are taken by count meanwhile.
+    SetAside {
+        /// ppm.
+        rate_ppm: f64,
+    },
 }
 
 /// The relation between two rigs' clocks. *Tracked* claims only that this rig re-times the
@@ -573,10 +579,11 @@ pub enum CantTellReason {
         /// Whose stamps.
         rig: RigId,
     },
-    /// A tracked rig's capture stamps jumped against this rig's and stayed off: a system
-    /// clock on either rig stepped (not told which: a step on either moves the stamps
-    /// alike), or a sample clock changed rate faster than the servo follows. Its stamps are
-    /// set aside until the stamp lines hold none of it.
+    /// A tracked rig's capture stamps jumped against the servo's line and stayed off, the
+    /// cause not told: a system clock on either rig stepped (a step on either moves the
+    /// stamps alike), a sample clock changed rate faster than the servo follows, or the
+    /// rig's stream gap went unseen (its frame lost on the link). Its stamps are set aside
+    /// for a minute, until the stamp lines hold none of it.
     StampsStepped {
         /// The tracked rig.
         rig: RigId,

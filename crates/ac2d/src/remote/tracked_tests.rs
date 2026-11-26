@@ -224,8 +224,8 @@ fn the_relation_shown_is_the_first_row_that_matches() {
         }
     );
 
-    // A step of system time detected: can't tell until re-acquired on clean stamps, ahead
-    // of the coast that the set-aside stamps leave.
+    // Stamps that jumped: can't tell until the hold ends, ahead of the coast that the
+    // set-aside stamps leave.
     let mut s = engaged();
     s.stepped = true;
     s.status.mode = Mode::Coasting;
@@ -287,6 +287,15 @@ fn the_wire_says_what_the_servo_does() {
             phase_sd: Seconds(29e-6),
             since_stamp: Seconds(12.0),
         })
+    );
+    // Stamps set aside: its own mode, not a coast for want of stamps.
+    let mut s = engaged();
+    s.status.mode = Mode::Coasting;
+    s.since_stamp_s = Some(14.0);
+    s.stepped = true;
+    assert_eq!(
+        mode(Some(s)),
+        Some(TrackingMode::SetAside { rate_ppm: 7.3 })
     );
     let mut s = engaged();
     s.engaged = false;

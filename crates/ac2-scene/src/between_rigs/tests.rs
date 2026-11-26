@@ -329,10 +329,9 @@ fn the_connection_page_says_what_the_servo_does() {
                 servo("acquiring ketunkolo's clock · 1 re-acquired"),
             ),
             (
-                "CLOCKS: CAN'T TELL (capture stamps stepped against ketunkolo; a system clock \
-                 stepped on either rig)"
+                "CLOCKS: CAN'T TELL (ketunkolo's capture stamps jumped; set aside for a minute)"
                     .to_owned(),
-                servo("ketunkolo +7.3 ppm against this rig, no capture stamps for 14 s · 1 re-acquired"),
+                servo("ketunkolo +7.3 ppm against this rig, stamps set aside · 1 re-acquired"),
             ),
             (
                 "CLOCKS: CAN'T TELL (ketunkolo's clock servo at its limit)".to_owned(),

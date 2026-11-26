@@ -147,6 +147,7 @@ pub(crate) fn tracking_of(sent: bool, track: Option<&TrackReport>) -> Option<Tra
         }
         Some(rate_ppm) if !s.engaged && deciding(&s) => TrackingMode::Deciding { rate_ppm },
         Some(rate_ppm) if !s.engaged => TrackingMode::NotTracked { rate_ppm },
+        Some(rate_ppm) if s.stepped => TrackingMode::SetAside { rate_ppm },
         Some(rate_ppm) if s.status.mode == Mode::Coasting => TrackingMode::Coasting {
             rate_ppm,
             phase_sd,

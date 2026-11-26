@@ -251,11 +251,7 @@ pub fn remote_state() -> RemoteState {
                 PeerRelation::CantTell {
                     reason: CantTellReason::StampsStepped { rig: ketunkolo() },
                 },
-                TrackingMode::Coasting {
-                    rate_ppm: 7.31,
-                    phase_sd: Seconds(30.4e-6),
-                    since_stamp: Seconds(14.0),
-                },
+                TrackingMode::SetAside { rate_ppm: 7.31 },
             ),
             tracked(
                 PeerRelation::CantTell {

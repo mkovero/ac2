@@ -2477,14 +2477,15 @@ clocks_disagree{by} | no_audio | no_marks | no_stream{rig} | link_down | marks_l
 not_steady{low, high, line} | marks_keep_breaking | not_acquired{rig} (a tracked rig's
 clock servo has not placed its samples for a minute) | stamps_stopped{rig} (whose capture
 stamps stopped over a minute ago) | stamps_stepped{rig} (the tracked rig's stamps jumped
-against this rig's and stayed off: a system clock stepped on either rig, not told which;
-set aside until the stamp lines are clean of it) | servo_saturated{rig} (the servo steers at the resampler's limit) |
+against the servo's line and stayed off, the cause not told: a system clock stepped on either
+rig, a rate step, or a stream gap lost on the link; set aside for a minute) | servo_saturated{rig} (the servo steers at the resampler's limit) |
 not_placed{rig} (the servo places the rig's samples outside the audio held of it)}}, `ppm`, `span`, `last_change`, `tracking` (`Tracking`
 \| nil: the clock servo, once tracking started for the rig's stream: {`mode` {acquiring |
 deciding{rate_ppm} (acquired, the rate not yet clear of the floor) | not_tracked{rate_ppm}
 (under the floor or beyond ±1000 ppm, samples untouched) | saturated{rate_ppm} (engaged,
 beyond ±1000 ppm: steps clamped) | tracking{rate_ppm, phase_sd} | coasting{rate_ppm,
-phase_sd, since_stamp} (no stamps, held on the last rate)}, `reacquired` (re-acquires after
+phase_sd, since_stamp} (no stamps, held on the last rate) | set_aside{rate_ppm} (stamps set
+aside for a minute after they jumped: coasting, the inputs taken by count)}, `reacquired` (re-acquires after
 a rate step)}; rates the servo's, the rig against this one, ppm; `phase_sd` s, the larger of
 the servo's modelled phase sd and its measured stamp scatter)},
 `bytes_per_s`, `window` (bytes of frames the link may have in flight)}], one per rig the

@@ -344,7 +344,11 @@ fn relation_trouble(c: &PeerClock) -> bool {
         PeerRelation::NotLocked { .. } | PeerRelation::CantTell { .. } => true,
         PeerRelation::Tracked => matches!(
             c.tracking.map(|t| t.mode),
-            Some(TrackingMode::Coasting { .. } | TrackingMode::Saturated { .. })
+            Some(
+                TrackingMode::Coasting { .. }
+                    | TrackingMode::Saturated { .. }
+                    | TrackingMode::SetAside { .. }
+            )
         ),
         PeerRelation::Measuring | PeerRelation::Agree => false,
     }

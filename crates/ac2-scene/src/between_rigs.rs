@@ -44,7 +44,8 @@ pub fn tracked_rate(c: &PeerClock) -> Option<f64> {
         | TrackingMode::NotTracked { rate_ppm }
         | TrackingMode::Saturated { rate_ppm }
         | TrackingMode::Tracking { rate_ppm, .. }
-        | TrackingMode::Coasting { rate_ppm, .. } => Some(rate_ppm),
+        | TrackingMode::Coasting { rate_ppm, .. }
+        | TrackingMode::SetAside { rate_ppm } => Some(rate_ppm),
     }
 }
 
@@ -67,11 +68,11 @@ pub fn not_acquired(who: &str) -> String {
     format!("{who}'s clock not acquired from its stamps in 60 s")
 }
 
-/// A tracked rig's stamps jumped against this rig's: *capture stamps stepped against cm4; a
-/// system clock stepped on either rig*. A step on either host moves the stamps alike, so the
-/// words blame neither.
+/// A tracked rig's stamps jumped against the servo's line: *cm4's capture stamps jumped; set
+/// aside for a minute*. A step of system time on either rig, a rate step past the gate, or a
+/// stamp's frame lost on the link do it alike, so the words name no cause and blame no rig.
 pub fn stamps_stepped(who: &str) -> String {
-    format!("capture stamps stepped against {who}; a system clock stepped on either rig")
+    format!("{who}'s capture stamps jumped; set aside for a minute")
 }
 
 /// A tracked rig's servo steers at its limit: *cm4's clock servo at its limit*.
@@ -380,6 +381,9 @@ pub fn servo_line(other: &str, c: &PeerClock) -> Option<String> {
             rate(rate_ppm),
             no_stamps_for(since_stamp.0)
         )),
+        (_, TrackingMode::SetAside { rate_ppm }) => {
+            Some(format!("{}, stamps set aside", rate(rate_ppm)))
+        }
     };
     let count = format!("{} re-acquired", t.reacquired);
     Some(match doing {
