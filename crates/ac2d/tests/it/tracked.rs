@@ -1,0 +1,355 @@
+//! Tracked clocks between two in-process daemons on fake devices
+//! (`docs/design/tracked-clocks.md` §10): a source whose interface runs free is resampled
+//! onto the taking rig's clock, and the relation reads TRACKED.
+#![allow(clippy::unwrap_used)]
+
+use crate::common;
+use crate::remote_inputs::{Net, client, remote, rig_with};
+
+use std::time::{Duration, Instant};
+
+use ac2_audio::fake::{FakeConfig, FakeDrive, FakeFault, InputContent, Pace};
+use ac2_proto::Command;
+use ac2_proto::model::{
+    CantTellReason, DelayOutcome, FinderBand, MeasKind, PeerRelation, REMOTE_BASE, RecordRequest,
+    RemoteAudio, RemoteInput, RemoteRig, RigPeer, TrackingMode, TransferConfig,
+};
+use ac2_proto::units::{RigId, Seconds};
+use ac2_traces::raw;
+use ac2_zmq::{Context, KeyPair};
+use common::*;
+
+/// Blocks a second of the fake device (256 frames at 48 kHz).
+const BLOCKS_S: f64 = FS as f64 / BLOCK as f64;
+/// The source's session runs this long before the other rig takes its input: its own clock
+/// line is measured by then.
+const LEAD: Duration = Duration::from_secs(70);
+
+/// A real-time fake rig `ppm` fast, both inputs the shared signal of true time.
+fn device(ppm: f64, faults: Vec<FakeFault>) -> ac2_audio::FakeBackend {
+    ac2_audio::FakeBackend::new(FakeConfig {
+        drive: FakeDrive::Thread(Pace::Realtime),
+        input_content: InputContent::TrueTimeNoise { delay_ns: 0 },
+        audio_clock_ppm: ppm,
+        faults,
+        ..FakeConfig::default()
+    })
+    .unwrap()
+}
+
+struct Pair {
+    _dir: tempfile::TempDir,
+    a: ac2d::Handle,
+    b: ac2d::Handle,
+    ca: Client,
+    /// When B's stream opened: its fault blocks count from here.
+    b0: Instant,
+    /// When A took B's input.
+    a0: Instant,
+}
+
+/// Rig B (`b`) streams for [`LEAD`]; then rig A (`a`) takes B's input 1 as remote slot 0
+/// beside its own input 0.
+fn pair(a: ac2_audio::FakeBackend, b: ac2_audio::FakeBackend) -> Pair {
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let app = KeyPair::generate().unwrap();
+    let a_keys = KeyPair::generate().unwrap();
+    let hb = rig_with(dir.path(), "rig-b", &app, None, None, Net::Any, b);
+    let ha = rig_with(dir.path(), "rig-a", &app, Some(&a_keys), None, Net::Any, a);
+    let ctx = Context::new().unwrap();
+    let (mut cb, b_id) = client(&ctx, &hb, &app);
+    let (mut ca, a_id) = client(&ctx, &ha, &app);
+    cb.ok(Command::StreamOpen {
+        config: stream(false),
+    });
+    let b0 = Instant::now();
+    cb.ok(Command::AuthAdmitRig {
+        key: a_keys.public.to_z85(),
+        rig_id: a_id,
+        name: "rig-a".into(),
+    });
+    ca.ok(Command::RigPair {
+        peer: RigPeer {
+            rig: b_id,
+            name: "rig-b".into(),
+            ctrl: net_endpoints(&hb).0.as_str().to_owned(),
+            key: hb.server_public_key().unwrap().to_z85(),
+        },
+    });
+    std::thread::sleep(LEAD.saturating_sub(b0.elapsed()));
+    ca.ok(Command::StreamOpen {
+        config: ac2_proto::model::StreamConfig {
+            input_channels: vec![0, REMOTE_BASE],
+            remote_inputs: vec![RemoteInput {
+                slot: 0,
+                rig: b_id,
+                rig_name: "rig-b".into(),
+                channel: 1,
+            }],
+            ..stream(false)
+        },
+    });
+    let a0 = Instant::now();
+    Pair {
+        _dir: dir,
+        a: ha,
+        b: hb,
+        ca,
+        b0,
+        a0,
+    }
+}
+
+fn rig_b(c: &mut Client) -> Option<RemoteRig> {
+    remote(c).rigs.into_iter().next()
+}
+
+/// Polls A's view of B every 200 ms until `pred` holds or `within` passes; every relation
+/// seen on the way, in order, each once per run.
+fn until(
+    c: &mut Client,
+    within: Duration,
+    mut pred: impl FnMut(&RemoteRig) -> bool,
+) -> (Option<RemoteRig>, Vec<PeerRelation>) {
+    let t0 = Instant::now();
+    let mut seen: Vec<PeerRelation> = Vec::new();
+    loop {
+        if let Some(r) = rig_b(c) {
+            if seen.last() != Some(&r.clock.relation) {
+                seen.push(r.clock.relation);
+            }
+            if pred(&r) {
+                return (Some(r), seen);
+            }
+        }
+        if t0.elapsed() > within {
+            return (None, seen);
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+fn not_locked(r: &PeerRelation) -> bool {
+    matches!(r, PeerRelation::NotLocked { .. })
+}
+
+fn tracked(r: &RemoteRig) -> bool {
+    r.clock.relation == PeerRelation::Tracked
+}
+
+/// The first arrival of a delay find on `meas`, samples.
+fn find(c: &mut Client, meas: ac2_proto::units::MeasId) -> Option<f64> {
+    let f = c.delay_finding(Command::DelayFind {
+        meas,
+        band: FinderBand::Auto,
+        observation: None,
+    });
+    match f.outcome {
+        DelayOutcome::Accepted { first, .. } => Some(first.delay_samples),
+        _ => None,
+    }
+}
+
+/// A source +7 ppm fast against its synced system clock: A reads its own line not locked at
+/// once, starts tracking it, and shows *measuring* until the servo engages, never *not
+/// locked*; TRACKED within 35 s. A transfer function across the rigs then runs, its delay
+/// steady within half a sample, with no slip, no late frame and no re-acquire, and a
+/// recording says the remote channel is resampled.
+#[test]
+fn slow_a_free_running_source_is_tracked_and_its_delay_holds() {
+    const RUN: Duration = Duration::from_secs(120);
+    let mut p = pair(device(0.0, Vec::new()), device(7.0, Vec::new()));
+    let (r, seen) = until(&mut p.ca, Duration::from_secs(60), tracked);
+    let took = p.a0.elapsed();
+    eprintln!("tracked after {took:?}; seen {seen:?}");
+    let r = r.unwrap_or_else(|| panic!("never tracked: {seen:?}"));
+    assert!(took < Duration::from_secs(35), "{took:?}");
+    assert!(!seen.iter().any(not_locked), "{seen:?}");
+    let Some(t) = r.clock.tracking else {
+        panic!("no tracking: {r:?}")
+    };
+    match t.mode {
+        TrackingMode::Tracking { rate_ppm, .. } => {
+            assert!((rate_ppm - 7.0).abs() < 0.5, "{rate_ppm}")
+        }
+        m => panic!("{m:?}"),
+    }
+
+    let rec = p.ca.recording(Command::RecStart {
+        request: RecordRequest {
+            inputs: vec![0, REMOTE_BASE],
+            name: Some("tracked".into()),
+            max_duration: Seconds(60.0),
+            max_bytes: None,
+        },
+    });
+    let m = p.ca.measurement(Command::MeasCreate {
+        config: ac2_proto::model::MeasConfig {
+            kind: MeasKind::Transfer {
+                config: TransferConfig::with_inputs(0, REMOTE_BASE),
+            },
+            ..transfer("across")
+        },
+    });
+    p.ca.ok(Command::MeasStart { meas: m.id });
+    std::thread::sleep(Duration::from_secs(6));
+    let run = p.ca.recording(Command::RecStop);
+    let dir = p._dir.path().join("rig-a").join("recordings");
+    let s = raw::read_sidecar(&dir, &rec.name).unwrap();
+    assert_eq!(s.remote_timing.len(), 1, "{:?}", s.remote_timing);
+    let first = s.remote_timing[0];
+    assert_eq!((first.channel, first.frame), (1, 0));
+    match first.placed {
+        raw::RemotePlacement::Tracked { ppm } => assert!((ppm - 7.0).abs() < 0.5, "{ppm}"),
+        x => panic!("{x:?}"),
+    }
+    assert_eq!(run.remote_gaps.spans, 0, "{:?}", s.remote_gaps);
+
+    let t0 = Instant::now();
+    let mut delays = Vec::new();
+    while t0.elapsed() < RUN {
+        std::thread::sleep(Duration::from_secs(10));
+        let r = rig_b(&mut p.ca).unwrap();
+        assert!(tracked(&r), "{r:?}");
+        if let Some(d) = find(&mut p.ca, m.id) {
+            delays.push(d);
+        }
+    }
+    eprintln!("delays {delays:?}");
+    assert!(delays.len() >= 10, "{delays:?}");
+    let spread = delays.iter().fold(f64::NEG_INFINITY, |a, &d| a.max(d))
+        - delays.iter().fold(f64::INFINITY, |a, &d| a.min(d));
+    assert!(
+        delays.iter().all(|d| (d - delays[0]).abs() <= 0.5),
+        "{delays:?}"
+    );
+    eprintln!("delay spread {spread:.3} samples over {RUN:?}");
+    let st = remote(&mut p.ca);
+    let input = &st.inputs[0];
+    assert_eq!(input.audio, RemoteAudio::Streaming);
+    assert_eq!(input.slips, 0, "{input:?}");
+    assert_eq!(input.late_frames, 0, "{input:?}");
+    assert_eq!(st.rigs[0].clock.tracking.map(|t| t.reacquired), Some(0));
+    p.a.shutdown();
+    p.b.shutdown();
+}
+
+/// Waits for `at` past B's stream start.
+fn at(p: &Pair, at: f64) {
+    std::thread::sleep(Duration::from_secs_f64(at).saturating_sub(p.b0.elapsed()));
+}
+
+/// A tracked source rides out a gap of its own (TRACKED throughout), its capture stamps
+/// stopping for 75 s (coasting, TRACKED for a minute, then *stamps stopped*, then TRACKED
+/// again once they are back) and a +5.6 ppm rate step (one re-acquire, *measuring*, then
+/// TRACKED again).
+#[test]
+fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
+    let block = |s: f64| (s * BLOCKS_S) as u64;
+    let faults = vec![
+        FakeFault::Xrun {
+            at_block: block(120.0),
+            lost_frames: 2400,
+        },
+        FakeFault::NoCaptureStamps {
+            at_block: block(140.0),
+            blocks: block(75.0),
+        },
+        FakeFault::ClockStep {
+            at_block: block(240.0),
+            ppb: 5600,
+        },
+    ];
+    let mut p = pair(device(0.0, Vec::new()), device(7.0, faults));
+    let (r, seen) = until(&mut p.ca, Duration::from_secs(45), tracked);
+    assert!(r.is_some(), "never tracked: {seen:?}");
+
+    // The source's gap: tracked throughout.
+    at(&p, 115.0);
+    let (r, seen) = until(&mut p.ca, Duration::from_secs(20), |r| !tracked(r));
+    assert!(r.is_none(), "left tracked over the gap: {seen:?}");
+
+    // No stamps from 140 s: coasting, still tracked, for a minute.
+    at(&p, 150.0);
+    let r = rig_b(&mut p.ca).unwrap();
+    assert!(tracked(&r), "{r:?}");
+    assert!(
+        matches!(
+            r.clock.tracking.map(|t| t.mode),
+            Some(TrackingMode::Coasting { .. })
+        ),
+        "{r:?}"
+    );
+    let (r, seen) = until(&mut p.ca, Duration::from_secs(60), |r| !tracked(r));
+    let r = r.unwrap_or_else(|| panic!("tracked without stamps: {seen:?}"));
+    let stopped_at = p.b0.elapsed().as_secs_f64();
+    eprintln!("stamps stopped shown at {stopped_at:.1} s");
+    assert_eq!(
+        r.clock.relation,
+        PeerRelation::CantTell {
+            reason: CantTellReason::StampsStopped { rig: r.rig }
+        }
+    );
+    assert!((198.0..206.0).contains(&stopped_at), "{stopped_at}");
+    let (r, seen) = until(&mut p.ca, Duration::from_secs(30), tracked);
+    assert!(
+        r.is_some(),
+        "not tracked after the stamps came back: {seen:?}"
+    );
+    eprintln!("tracked again at {:.1} s", p.b0.elapsed().as_secs_f64());
+
+    // A rate step at 240 s: one re-acquire, measuring, then tracked again.
+    at(&p, 235.0);
+    let (r, seen) = until(&mut p.ca, Duration::from_secs(60), |r| !tracked(r));
+    let r = r.unwrap_or_else(|| panic!("the step never seen: {seen:?}"));
+    let step_seen = p.b0.elapsed().as_secs_f64() - 240.0;
+    assert_eq!(r.clock.relation, PeerRelation::Measuring, "{r:?}");
+    assert_eq!(r.clock.tracking.map(|t| t.reacquired), Some(1));
+    let (r, seen) = until(&mut p.ca, Duration::from_secs(60), tracked);
+    let r = r.unwrap_or_else(|| panic!("not tracked after the step: {seen:?}"));
+    let back = p.b0.elapsed().as_secs_f64() - 240.0;
+    eprintln!("re-acquired {step_seen:.1} s after the step, tracked again at {back:.1} s");
+    assert!(back < 60.0, "{back}");
+    assert!(!seen.iter().any(not_locked), "{seen:?}");
+    match r.clock.tracking.map(|t| (t.mode, t.reacquired)) {
+        Some((TrackingMode::Tracking { rate_ppm, .. }, 1)) => {
+            assert!((rate_ppm - 12.6).abs() < 0.5, "{rate_ppm}")
+        }
+        x => panic!("{x:?}"),
+    }
+    p.a.shutdown();
+    p.b.shutdown();
+}
+
+/// Two rigs on clocks that agree: the relation reads Agree, no servo is started, and a
+/// recording places the remote channel as sent.
+#[test]
+fn slow_an_agreeing_pair_is_never_tracked() {
+    let mut p = pair(device(0.0, Vec::new()), device(0.0, Vec::new()));
+    let (r, seen) = until(&mut p.ca, Duration::from_secs(80), |r| {
+        r.clock.relation == PeerRelation::Agree
+    });
+    let r = r.unwrap_or_else(|| panic!("never agreed: {seen:?}"));
+    assert_eq!(r.clock.tracking, None);
+    assert!(!seen.iter().any(not_locked), "{seen:?}");
+    let rec = p.ca.recording(Command::RecStart {
+        request: RecordRequest {
+            inputs: vec![0, REMOTE_BASE],
+            name: Some("agreed".into()),
+            max_duration: Seconds(60.0),
+            max_bytes: None,
+        },
+    });
+    std::thread::sleep(Duration::from_secs(2));
+    p.ca.recording(Command::RecStop);
+    let dir = p._dir.path().join("rig-a").join("recordings");
+    let s = raw::read_sidecar(&dir, &rec.name).unwrap();
+    assert_eq!(
+        s.remote_timing.iter().map(|t| t.placed).collect::<Vec<_>>(),
+        vec![raw::RemotePlacement::Exact]
+    );
+    let _: RigId = r.rig;
+    p.a.shutdown();
+    p.b.shutdown();
+}

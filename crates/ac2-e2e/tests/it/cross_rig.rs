@@ -143,11 +143,12 @@ pub(crate) fn stream(inputs: Vec<u16>, remote: Vec<RemoteInput>) -> StreamConfig
 
 /// Pupu (its interface 1.6 ppm slow) takes kettu's in 2 (kettu's 1.6 ppm fast) as the
 /// measurement input of `Main L`, its own in 1 the reference. Once the rigs have streamed
-/// long enough to tell, pupu's daemon finds the interfaces 3.2 ppm apart and stops Main L:
-/// kettu's heading in the measurement list says the clocks are not locked, the pane's banner
-/// why Main L stopped, its list row *clocks*, the pane's title names the remote side.
+/// long enough to tell, pupu's daemon finds the interfaces 3.2 ppm apart and tracks kettu's
+/// clock at their difference: kettu's heading in the measurement list never says *not
+/// locked* on the way, and Main L runs on; the pane's title names the remote side.
 #[test]
-fn slow_clocks_not_locked_across_rigs() -> R {
+fn slow_clocks_apart_across_rigs_are_tracked() -> R {
+    use ac2_proto::model::{PeerRelation, TrackingMode};
     use ac2_ui::state::PaneKind;
     let dir = tempfile::tempdir()?;
     let app = KeyPair::generate()?;
@@ -227,43 +228,48 @@ fn slow_clocks_not_locked_across_rigs() -> R {
     let mut p = crate::common::grid_ui_prefs();
     p.layout.panes = p.layout.panes.map(crate::common::rig_picks);
     d.st.set_prefs(p);
-    // The relation is judged once the remote input has streamed for a minute.
+    // The relation is judged once the remote input has streamed for a minute; the servo
+    // engages some 25 s after the windows tell. The words a tracked rig's heading carries
+    // are not this stage's: here the app holds the daemon's relation, and the heading never
+    // says the clocks are not locked on the way.
     let end = Instant::now() + Duration::from_secs(150);
-    // Said on kettu's heading in the measurement list, in capitals, after the rate and clock
-    // tag that lead the heading.
-    let pairing = loop {
-        d.pump();
-        let rows = d.st.list_rows();
-        let said = rows
+    let heading = |d: &Driver| {
+        d.st.list_rows()
             .iter()
             .filter(|(_, r)| r.depth == 0 && r.name.starts_with("kettu"))
-            .flat_map(|(_, r)| &r.details)
-            .find(|t| t.contains("CLOCKS NOT LOCKED"));
-        if let Some(t) = said {
-            break t.clone();
+            .flat_map(|(_, r)| r.details.clone())
+            .collect::<Vec<_>>()
+    };
+    let rate = loop {
+        d.pump();
+        let said = heading(&d);
+        assert!(!said.iter().any(|t| t.contains("NOT LOCKED")), "{said:?}");
+        let clock =
+            d.st.daemon()
+                .and_then(|s| s.remote.rigs.iter().find(|r| r.rig == kettu_id))
+                .map(|r| r.clock.clone());
+        if let Some(c) = clock.filter(|c| c.relation == PeerRelation::Tracked) {
+            match c.tracking.map(|t| t.mode) {
+                Some(TrackingMode::Tracking { rate_ppm, .. }) => break rate_ppm,
+                x => panic!("tracked without a servo: {x:?}"),
+            }
         }
         if Instant::now() > end {
             return Err(format!(
-                "never not locked: rows {rows:?}, remote {:?}",
+                "never tracked: {said:?}, remote {:?}",
                 d.st.daemon().map(|s| &s.remote)
             )
             .into());
         }
         std::thread::sleep(Duration::from_millis(100));
     };
-    assert!(pairing.starts_with("48 kHz FREE · "), "{pairing}");
-    let verdict = pairing
-        .split(" · ")
-        .find(|t| t.starts_with("CLOCKS NOT LOCKED"))
-        .ok_or("the verdict")?;
-    assert!(verdict.starts_with("CLOCKS NOT LOCKED +3."), "{pairing}");
-    let ppm = verdict
-        .strip_prefix("CLOCKS NOT LOCKED ")
-        .and_then(|t| t.split(" ppm").next())
-        .ok_or("the heading's figure")?
-        .to_owned();
-    // Why and what to do is the detail of the pane's banner; the list row's cue says
-    // *clocks* with the pane closed.
+    assert!((rate - 3.2).abs() < 0.5, "{rate}");
+    assert!(
+        heading(&d).iter().any(|t| t.starts_with("48 kHz FREE")),
+        "{:?}",
+        heading(&d)
+    );
+    // Main L runs on: no banner says the clocks stopped it.
     let tf = crate::common::pane(&d.st, PaneKind::Transfer);
     let details = |s: &ac2_ui::state::AppState| {
         let now = ac2_ui::scenes::Now {
@@ -278,14 +284,16 @@ fn slow_clocks_not_locked_across_rigs() -> R {
             .filter_map(|b| b.detail)
             .collect::<Vec<_>>()
     };
-    d.until("Main L stopped by the clocks", |s| {
-        details(s)
-            .iter()
-            .any(|b| b.starts_with(&format!("Main L stopped: clocks {ppm} ppm apart")))
-    })?;
-    let row = d.st.meas_rows().into_iter().find(|r| r.id == m.id);
-    let cue = row.ok_or("Main L's row")?.text;
-    assert!(cue.contains("clocks"), "{cue}");
+    let calm = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < calm {
+        d.pump();
+        let stopped = details(&d.st);
+        assert!(
+            !stopped.iter().any(|b| b.starts_with("Main L stopped")),
+            "{stopped:?}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
     assert_eq!(d.st.pane_meas(tf).map(|m| m.id), Some(m.id));
     let heading = d.st.pane_heading(tf);
     assert!(heading.ends_with("Main L · meas from kettu"), "{heading}");

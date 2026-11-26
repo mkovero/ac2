@@ -47,6 +47,14 @@ priority = 50
 filter = "binary_id(ac2-e2e::it) & not test(/^connect::/)"
 retries = 1
 
+# Two daemons tracking a free-running source wait out the source's lead, the servo's
+# engagement and minutes of real faults (a lost-stamps coast of 60 s, a re-acquire over
+# the 40–60 s rate windows): about 5 minutes, which the 3-minute ceiling would kill.
+[[profile.default.overrides]]
+filter = "binary_id(ac2d::it) & test(/^tracked::slow_/)"
+slow-timeout = { period = "60s", terminate-after = 7 }
+priority = 100
+
 [profile.full]
 default-filter = "all()"
 
