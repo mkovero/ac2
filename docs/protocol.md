@@ -2469,10 +2469,21 @@ anything answers there again, a welcome or a failed handshake, or it is followed
 address; a plain loss reads unreachable) | unreachable{since} | not_admitted |
 key_changed | other_rig{found}}, `clock`: `PeerClock`
 {`relation` {measuring | agree | not_locked{reason: cross_rate{ppm, over} |
-own_clock{rig, ppm} | other_rate{theirs_hz, ours_hz}} | cant_tell{reason: system_clock_unsynced{rig} |
+own_clock{rig, ppm} | other_rate{theirs_hz, ours_hz}} | tracked (this rig resamples the rig's
+stream onto its own sample clock, steered by both rigs' capture stamps) |
+cant_tell{reason: system_clock_unsynced{rig} |
 system_clock_not_stated{rig} | not_against_system_clock{rig} | no_capture_stamps |
 clocks_disagree{by} | no_audio | no_marks | no_stream{rig} | link_down | marks_late{by} |
-not_steady{low, high, line} | marks_keep_breaking}}, `ppm`, `span`, `last_change`},
+not_steady{low, high, line} | marks_keep_breaking | not_acquired{rig} (a tracked rig's
+clock servo has not placed its samples for a minute) | stamps_stopped{rig} (whose capture
+stamps stopped over a minute ago)}}, `ppm`, `span`, `last_change`, `tracking` (`Tracking`
+\| nil: the clock servo, once tracking started for the rig's stream: {`mode` {acquiring |
+deciding{rate_ppm} (acquired, the rate not yet clear of the floor) | not_tracked{rate_ppm}
+(under the floor or beyond ±1000 ppm, samples untouched) | saturated{rate_ppm} (engaged,
+beyond ±1000 ppm: steps clamped) | tracking{rate_ppm, phase_sd} | coasting{rate_ppm,
+phase_sd, since_stamp} (no stamps, held on the last rate)}, `reacquired` (re-acquires after
+a rate step)}; rates the servo's, the rig against this one, ppm; `phase_sd` s, the larger of
+the servo's modelled phase sd and its measured stamp scatter)},
 `bytes_per_s`, `window` (bytes of frames the link may have in flight)}], one per rig the
 stream's remote inputs are on),
 `inputs` ([`RemoteInputStatus` {`slot`, `audio` {waiting | on_this_rig | no_stream |
@@ -3140,7 +3151,10 @@ per device block of that channel, never deflated. The header is a msgpack map (i
 `frames` (≤ 65536), `flags` (u8: `xrun` 1, the source's backend reported an xrun before
 the block; `gap` 2, the block does not continue the one before on the source rig; other
 bits refused), `capture_ns` (u64 \| nil: the capture stamp of the first frame on the
-source's stamp clock, which its `clocks.stamp_map` puts on system time), `sample_rate_hz`,
+source's stamp clock, which its `clocks.stamp_map` puts on system time),
+`capture_system_ns` (u64 \| nil: the same capture on the source's system clock through its
+live stamp line, which a taker's clock servo steers by; nil without capture stamps or a line
+yet), `sample_rate_hz`,
 `incarnation` (`StreamIncarnation`)}.
 
 Bounds, checked before decoding: three parts; total ≤ 2 MiB; topic valid; header

@@ -127,6 +127,7 @@ impl Rig {
                     frames: BLOCK,
                     flags: AudioFlags::NONE,
                     capture_ns: self.stamps.then(|| stamp(local)),
+                    capture_system_ns: None,
                     sample_rate_hz: rate,
                     incarnation: INC,
                 },

@@ -19,6 +19,7 @@ fn remote(relation: PeerRelation) -> RemoteState {
                 ppm: Some(5.6),
                 span: Some(Seconds(40.0)),
                 last_change: None,
+                tracking: None,
             },
             bytes_per_s: 0.0,
             window: 0,

@@ -188,6 +188,7 @@ fn standing_clock(
         } else {
             before.and_then(|b| b.last_change)
         },
+        tracking: None,
     };
     if changed {
         match ppm {

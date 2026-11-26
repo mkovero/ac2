@@ -386,10 +386,66 @@ pub struct PeerClock {
     pub span: Option<Seconds>,
     /// When the relation last changed.
     pub last_change: Option<WallNs>,
+    /// The clock servo re-timing the remote rig's stream onto this rig's sample clock
+    /// (`docs/design/tracked-clocks.md`); `Some` once tracking started for its stream.
+    pub tracking: Option<Tracking>,
 }
 
-/// The relation between two rigs' clocks. Never *locked*: stamps resolve about 2 ppm a
-/// minute, which two free crystals can meet.
+/// The clock servo of a remote rig whose stream this rig re-times onto its own sample clock.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tracking {
+    /// What the servo does.
+    pub mode: TrackingMode,
+    /// Re-acquires after a rate step since tracking started (per rig: the servo is the
+    /// rig's).
+    pub reacquired: u32,
+}
+
+/// What a remote rig's clock servo does. Rates are the servo's, the remote rig against this
+/// rig, ppm (positive: the remote rig runs fast); `phase_sd` the larger of the servo's
+/// modelled phase sd and its measured stamp scatter.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TrackingMode {
+    /// Not yet placing the remote rig's samples from its stamps.
+    Acquiring,
+    /// Acquired; the rate not yet clear of the floor.
+    Deciding {
+        /// ppm.
+        rate_ppm: f64,
+    },
+    /// Acquired, not engaged: under the floor, or beyond the resampler's range.
+    NotTracked {
+        /// ppm.
+        rate_ppm: f64,
+    },
+    /// Engaged, the rate beyond the resampler's ±1000 ppm: steps are clamped.
+    Saturated {
+        /// ppm.
+        rate_ppm: f64,
+    },
+    /// Engaged: the remote rig's samples are resampled onto this rig's clock.
+    Tracking {
+        /// ppm.
+        rate_ppm: f64,
+        /// The phase's uncertainty over minutes.
+        phase_sd: Seconds,
+    },
+    /// Engaged, no stamps for a while: held on the last rate.
+    Coasting {
+        /// ppm.
+        rate_ppm: f64,
+        /// The phase's uncertainty over minutes.
+        phase_sd: Seconds,
+        /// Since the last stamp.
+        since_stamp: Seconds,
+    },
+}
+
+/// The relation between two rigs' clocks. *Tracked* claims only that this rig re-times the
+/// remote rig's samples onto its own clock from both rigs' capture stamps: the phase over
+/// minutes is as good as those stamps, the constant offset between the rigs unmeasured.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PeerRelation {
@@ -403,6 +459,9 @@ pub enum PeerRelation {
         /// Why.
         reason: NotLockedReason,
     },
+    /// The rates differ, and this rig resamples the remote rig's stream onto its own
+    /// sample clock, steered by both rigs' capture stamps.
+    Tracked,
     /// The evidence cannot say.
     CantTell {
         /// Why.
@@ -498,6 +557,17 @@ pub enum CantTellReason {
     /// Holes in the remote rig's timing marks keep every minute from closing: no figure
     /// over a whole minute to judge.
     MarksKeepBreaking,
+    /// A tracked rig's clock servo has not placed its samples from its stamps for a minute.
+    NotAcquired {
+        /// The tracked rig.
+        rig: RigId,
+    },
+    /// A tracked rig's capture stamps stopped coming over a minute ago: its frames carry no
+    /// capture time on system time, or this rig's own stamp line is missing.
+    StampsStopped {
+        /// Whose stamps.
+        rig: RigId,
+    },
 }
 
 /// A transfer function with one channel on this rig and one on a remote rig

@@ -105,6 +105,7 @@ impl SourceTap {
             frames: block.frames,
             flags,
             capture_ns: (self.capture_stamps && block.capture_stamp).then_some(block.host_ns),
+            capture_system_ns: None,
             sample_rate_hz: self.rate,
             incarnation: self.incarnation,
         };
@@ -171,6 +172,7 @@ mod tests {
                 frames: 3,
                 flags: AudioFlags::XRUN.with(AudioFlags::GAP),
                 capture_ns: Some(1_000 + start),
+                capture_system_ns: None,
                 sample_rate_hz: 96_000,
                 incarnation,
             };

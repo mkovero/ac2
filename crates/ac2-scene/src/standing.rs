@@ -187,6 +187,7 @@ mod tests {
                     ppm,
                     span: ppm.map(|_| Seconds(59.96)),
                     last_change: None,
+                    tracking: None,
                 },
                 marks_since: ppm.map(|_| WallNs(NOW - 312_400_000_000)),
                 counting: None,

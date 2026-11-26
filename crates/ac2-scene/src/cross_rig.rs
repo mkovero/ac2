@@ -271,6 +271,7 @@ pub fn clock_words(r: &RemoteState, rig: &RemoteRig) -> (String, bool) {
         }
         PeerRelation::Measuring => ("measuring clocks…".into(), false),
         PeerRelation::Agree => ("clocks agree".into(), false),
+        PeerRelation::Tracked => (crate::between_rigs::tracked_words(&rig.clock), false),
     }
 }
 

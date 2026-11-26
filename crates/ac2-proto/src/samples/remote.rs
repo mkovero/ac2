@@ -5,7 +5,7 @@ use crate::model::{
     CrossTfState, DelaySlip, MinuteCount, NotLockedReason, PeerClock, PeerRelation, Relock,
     RelockOutcome, RemoteAudio, RemoteInput, RemoteInputStatus, RemoteLink, RemoteRig, RemoteSide,
     RemoteState, RigPeer, SourceCurve, SourceInput, SourceState, SourceStream, StampMap,
-    StandingRig, StandingStream, StopWhy, StreamIncarnation,
+    StandingRig, StandingStream, StopWhy, StreamIncarnation, Tracking, TrackingMode,
 };
 use crate::units::{DaemonIncarnation, DbSpl, MeasId, RigId, Seconds, StreamEpoch, WallNs};
 
@@ -114,9 +114,19 @@ pub fn remote_state() -> RemoteState {
             ppm: Some(0.03),
             span: Some(Seconds(60.0)),
             last_change: Some(WallNs(1_790_000_000_000_000_000)),
+            tracking: None,
         },
         bytes_per_s: 392_000.0,
         window: 262_144,
+    };
+    let tracked = |relation: PeerRelation, mode: TrackingMode| {
+        let mut r = rig(RemoteLink::Up, relation);
+        r.clock.ppm = Some(7.28);
+        r.clock.tracking = Some(Tracking {
+            mode,
+            reacquired: 1,
+        });
+        r
     };
     RemoteState {
         peers: vec![rig_peer()],
@@ -180,6 +190,62 @@ pub fn remote_state() -> RemoteState {
                 PeerRelation::CantTell {
                     reason: CantTellReason::NoAudio,
                 },
+            ),
+            // The CM4's USB mic at +7.3 ppm, resampled onto pupu's clock, and its servo in
+            // every other mode.
+            tracked(
+                PeerRelation::Tracked,
+                TrackingMode::Tracking {
+                    rate_ppm: 7.31,
+                    phase_sd: Seconds(29.5e-6),
+                },
+            ),
+            tracked(PeerRelation::Measuring, TrackingMode::Acquiring),
+            tracked(
+                PeerRelation::Measuring,
+                TrackingMode::Deciding { rate_ppm: 0.4 },
+            ),
+            tracked(
+                PeerRelation::NotLocked {
+                    reason: NotLockedReason::OwnClock {
+                        rig: ketunkolo(),
+                        ppm: 3.1,
+                    },
+                },
+                TrackingMode::NotTracked { rate_ppm: 0.1 },
+            ),
+            tracked(
+                PeerRelation::NotLocked {
+                    reason: NotLockedReason::CrossRate {
+                        ppm: 1250.0,
+                        over: Seconds(40.0),
+                    },
+                },
+                TrackingMode::Saturated { rate_ppm: 1250.0 },
+            ),
+            tracked(
+                PeerRelation::Tracked,
+                TrackingMode::Coasting {
+                    rate_ppm: 7.31,
+                    phase_sd: Seconds(30.1e-6),
+                    since_stamp: Seconds(12.0),
+                },
+            ),
+            tracked(
+                PeerRelation::CantTell {
+                    reason: CantTellReason::StampsStopped { rig: ketunkolo() },
+                },
+                TrackingMode::Coasting {
+                    rate_ppm: 7.31,
+                    phase_sd: Seconds(31.0e-6),
+                    since_stamp: Seconds(61.0),
+                },
+            ),
+            tracked(
+                PeerRelation::CantTell {
+                    reason: CantTellReason::NotAcquired { rig: ketunkolo() },
+                },
+                TrackingMode::Acquiring,
             ),
         ],
         inputs: vec![
@@ -261,6 +327,7 @@ fn standing_rigs() -> Vec<StandingRig> {
                 ppm,
                 span: ppm.map(|_| Seconds(59.95)),
                 last_change: Some(WallNs(1_790_000_000_000_000_000)),
+                tracking: None,
             },
             marks_since: ppm.map(|_| WallNs(1_789_999_687_500_000_000)),
             counting: None,

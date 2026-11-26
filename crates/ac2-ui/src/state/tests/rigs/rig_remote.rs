@@ -217,6 +217,7 @@ pub(super) fn with_remote(t: &mut T, link: RemoteLink, audio: RemoteAudio) {
                     ppm: None,
                     span: None,
                     last_change: None,
+                    tracking: None,
                 },
                 bytes_per_s: 390_000.0,
                 window: 262_144,

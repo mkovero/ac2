@@ -455,6 +455,7 @@ mod tests {
                     ppm: None,
                     span: None,
                     last_change: None,
+                    tracking: None,
                 },
                 bytes_per_s: 0.0,
                 window: 0,

@@ -61,6 +61,11 @@ pub struct AudioHeader {
     /// state's stamp map puts it on system time); `None` where its backend stamps no
     /// capture times.
     pub capture_ns: Option<u64>,
+    /// The same capture on the source rig's system clock, through its live stamp line;
+    /// `None` without capture stamps or a line yet. A taker steers its clock servo by it:
+    /// the stamp map in the source's state is refitted only every few seconds, and each refit
+    /// would step every capture mapped through it.
+    pub capture_system_ns: Option<u64>,
     /// The source rig's rate, Hz.
     pub sample_rate_hz: u32,
     /// The run of capture the block belongs to.
@@ -162,6 +167,7 @@ mod tests {
             frames,
             flags: AudioFlags::XRUN,
             capture_ns: Some(123_456_789),
+            capture_system_ns: Some(1_790_000_000_123_456_789),
             sample_rate_hz: 96_000,
             incarnation: StreamIncarnation {
                 daemon: DaemonIncarnation(7),

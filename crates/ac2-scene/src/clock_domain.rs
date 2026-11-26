@@ -677,6 +677,7 @@ fn tag_of(rel: &PeerRelation) -> &'static str {
         PeerRelation::Agree => "AGREE",
         PeerRelation::NotLocked { .. } => "FREE",
         PeerRelation::Measuring => "TIMING",
+        PeerRelation::Tracked => between_rigs::TRACKED,
         PeerRelation::CantTell { .. } => "UNKNOWN",
     }
 }
@@ -742,6 +743,14 @@ fn judged(
             },
             NotLockedReason::OtherRate { .. } => Differ::Rates,
         }),
+        // Resampled onto the measuring rig's clock: the two clocks still differ.
+        PeerRelation::Tracked => Pair::Differ(Differ::Cross {
+            ppm: -between_rigs::tracked_rate(clock)
+                .or(clock.ppm)
+                .unwrap_or(0.0),
+            over: clock.span.map_or(0.0, |s| s.0),
+            levels: rest,
+        }),
         PeerRelation::CantTell { reason } => Pair::CantTell(vec![said(match reason {
             CantTellReason::NoAudio => format!("no audio between {} and {}", by.name, other.name),
             CantTellReason::NoMarks => between_rigs::no_marks(other.name),
@@ -778,6 +787,8 @@ fn judged(
                 other.name,
                 format::fixed(d.0.abs() * 1e3, 1)
             ),
+            CantTellReason::StampsStopped { rig } => between_rigs::stamps_stopped(name(*rig)),
+            CantTellReason::NotAcquired { rig } => between_rigs::not_acquired(name(*rig)),
         })]),
     })
 }

@@ -174,6 +174,7 @@ fn clock(relation: PeerRelation, ppm: Option<f64>) -> PeerClock {
         ppm,
         span: ppm.map(|_| Seconds(60.0)),
         last_change: None,
+        tracking: None,
     }
 }
 

@@ -60,6 +60,7 @@ fn remote(id: RigId, relation: PeerRelation, ppm: Option<f64>) -> Vec<RemoteRig>
             ppm,
             span: ppm.map(|_| Seconds(60.0)),
             last_change: None,
+            tracking: None,
         },
         bytes_per_s: 0.0,
         window: 0,

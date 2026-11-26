@@ -5,7 +5,7 @@
 
 use ac2_proto::model::{
     Anchor, ArrivalReason, CantTellReason, NotLockedReason, PeerClock, PeerRelation, RemoteAudio,
-    RemoteInput, RemoteInputStatus, RemoteLink, RemoteRig, RemoteState,
+    RemoteInput, RemoteInputStatus, RemoteLink, RemoteRig, RemoteState, TrackingMode,
 };
 use ac2_proto::units::{RigId, WallNs};
 
@@ -32,12 +32,52 @@ pub fn rig_name(r: &RemoteState, i: &RemoteInput) -> String {
 /// A relation with no verdict yet.
 pub const MEASURING: &str = "measuring clocks…";
 
-/// The relation with rig `other` in words: *clocks agree*, *CLOCKS NOT LOCKED +5.6 ppm*, …
+/// The word of a tracked rig, alone.
+pub const TRACKED: &str = "TRACKED";
+
+/// A tracked rig's clock servo rate, ppm: the remote rig against this one.
+pub fn tracked_rate(c: &PeerClock) -> Option<f64> {
+    match c.tracking?.mode {
+        TrackingMode::Acquiring => None,
+        TrackingMode::Deciding { rate_ppm }
+        | TrackingMode::NotTracked { rate_ppm }
+        | TrackingMode::Saturated { rate_ppm }
+        | TrackingMode::Tracking { rate_ppm, .. }
+        | TrackingMode::Coasting { rate_ppm, .. } => Some(rate_ppm),
+    }
+}
+
+/// A tracked rig in words: *TRACKED +7.3 ppm*, the servo's rate to one decimal.
+pub fn tracked_words(c: &PeerClock) -> String {
+    match tracked_rate(c) {
+        Some(p) => format!("{TRACKED} {} ppm", format::signed(p, 1)),
+        None => TRACKED.to_owned(),
+    }
+}
+
+/// A tracked rig's capture stamps stopped: *cm4's capture stamps stopped*.
+pub fn stamps_stopped(who: &str) -> String {
+    format!("{who}'s capture stamps stopped")
+}
+
+/// A tracked rig's servo did not place its samples in time: *cm4's clock not acquired from
+/// its stamps in 60 s*.
+pub fn not_acquired(who: &str) -> String {
+    format!("{who}'s clock not acquired from its stamps in 60 s")
+}
+
+/// The relation with rig `other` in words: *clocks agree*, *CLOCKS NOT LOCKED +5.6 ppm*,
+/// *TRACKED +7.3 ppm*, …
 pub fn relation_text(r: &RemoteState, other: &str, rel: &PeerRelation) -> String {
     let ppm = |p: f64| format!("{} ppm", format::signed(p, 1));
     match rel {
         PeerRelation::Agree => "clocks agree".into(),
         PeerRelation::Measuring => MEASURING.into(),
+        PeerRelation::Tracked => r
+            .rigs
+            .iter()
+            .find(|x| x.name == other)
+            .map_or_else(|| TRACKED.to_owned(), |x| tracked_words(&x.clock)),
         PeerRelation::NotLocked { reason } => match reason {
             NotLockedReason::CrossRate { ppm: p, over } => format!(
                 "CLOCKS NOT LOCKED: {other} runs {} against this rig over {} s",
@@ -81,6 +121,7 @@ pub fn relation_short(other: &str, rel: &PeerRelation) -> String {
                 )
             }
         },
+        PeerRelation::Tracked => TRACKED.into(),
         PeerRelation::CantTell { .. } => "CLOCKS: CAN'T TELL".into(),
     }
 }
@@ -98,6 +139,7 @@ pub fn clock_short(other: &str, c: &PeerClock, digits: usize) -> String {
             format::signed(p, digits),
             format::fixed(span.0, 0)
         ),
+        (PeerRelation::Tracked, _, _) => tracked_words(c),
         _ => rel,
     }
 }
@@ -159,6 +201,8 @@ pub fn cant_tell_why(r: &RemoteState, other: &str, reason: &CantTellReason) -> S
             "the system clocks disagree by {} ms",
             format::fixed(by.0 * 1e3, 1)
         ),
+        CantTellReason::StampsStopped { rig } => stamps_stopped(&who(r, *rig)),
+        CantTellReason::NotAcquired { rig } => not_acquired(&who(r, *rig)),
     }
 }
 
@@ -517,6 +561,7 @@ mod tests {
                     ppm: None,
                     span: None,
                     last_change: None,
+                    tracking: None,
                 },
                 bytes_per_s: 390_000.0,
                 window: 262_144,
@@ -677,6 +722,7 @@ mod tests {
             ppm,
             span: ppm.map(|_| Seconds(60.0)),
             last_change: None,
+            tracking: None,
         };
         let not_locked = |reason| PeerRelation::NotLocked { reason };
         assert_eq!(
@@ -734,6 +780,35 @@ mod tests {
                 }
             ),
             "CLOCKS: CAN'T TELL"
+        );
+    }
+
+    #[test]
+    fn a_tracked_rig_reads_the_servo_rate_and_its_stops_name_whose_stamps() {
+        let r = ac2_proto::samples::remote_state();
+        let tracked = r
+            .rigs
+            .iter()
+            .find(|x| x.clock.relation == PeerRelation::Tracked)
+            .expect("a tracked rig");
+        assert_eq!(tracked_words(&tracked.clock), "TRACKED +7.3 ppm");
+        assert_eq!(
+            clock_short("ketunkolo", &tracked.clock, 2),
+            "TRACKED +7.3 ppm"
+        );
+        assert_eq!(relation_short("k", &PeerRelation::Tracked), "TRACKED");
+        let why = |reason| cant_tell_why(&r, "ketunkolo", &reason);
+        assert_eq!(
+            why(CantTellReason::StampsStopped { rig: tracked.rig }),
+            "ketunkolo's capture stamps stopped"
+        );
+        assert_eq!(
+            why(CantTellReason::StampsStopped { rig: RigId(77) }),
+            "this rig's capture stamps stopped"
+        );
+        assert_eq!(
+            why(CantTellReason::NotAcquired { rig: tracked.rig }),
+            "ketunkolo's clock not acquired from its stamps in 60 s"
         );
     }
 }

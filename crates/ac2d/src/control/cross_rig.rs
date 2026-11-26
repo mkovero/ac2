@@ -73,6 +73,8 @@ pub(super) fn gate_of(rel: &PeerRelation, basis: &GateBasis) -> ClockGate {
         // which no relation between the clocks covers. The joiner moves the input to system
         // time as soon as it can, and the relation measures again from there.
         PeerRelation::Agree if basis.anchor == Some(Anchor::SystemTime) => ClockGate::Run,
+        // Resampled onto this rig's clock from capture stamps on system time.
+        PeerRelation::Tracked => ClockGate::Run,
         PeerRelation::Agree | PeerRelation::Measuring => stop(StopWhy::Measuring, 0.0),
         PeerRelation::NotLocked { reason } => stop(
             StopWhy::NotLocked,

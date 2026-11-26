@@ -70,6 +70,7 @@ impl PeerClockWatch {
                 ppm: None,
                 span: None,
                 last_change: None,
+                tracking: None,
             },
             clean_since: None,
         }
@@ -227,6 +228,7 @@ impl PeerClockWatch {
             } else {
                 self.clock.last_change
             },
+            tracking: None,
         };
         before != self.clock
     }
