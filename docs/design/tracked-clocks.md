@@ -14,7 +14,7 @@ LOCKED +7.3 ppm*, and nothing the operator can do on site changes that. With thi
 1. The operator adds the CM4's mic to pupu's session and makes the transfer function, as today.
    Nothing else: no setting, no calibration step, nothing played beyond the measurement's own
    pink noise (operator, 2026-11-25).
-2. About 27 s after the stream starts the CM4's heading in the measurement list reads
+2. About 30 s after the stream starts the CM4's heading in the measurement list reads
    *TRACKED +7.3 ppm* and the transfer function averages. pupu resamples the mic's stream onto
    its own sample clock, steered by the capture stamps both rigs already send; the CM4 is
    unchanged.
@@ -140,9 +140,6 @@ pub(crate) struct ServoReport {
     pub(crate) unvouched_s: f64,
     /// Which rig's stamps stopped, when none are fed (§4.3).
     pub(crate) stamps_from: Option<RigId>,
-    /// Not engaged, its rate clear of the engage floor for fewer stamps in a row than
-    /// engaging takes (§4.1).
-    pub(crate) clearing: bool,
 }
 
 pub(crate) enum ResetKind { Full, Phase }
@@ -252,40 +249,65 @@ between sending and the next report.
 the state after all three.
 
 **Engage** (joiner, at each stamp), sticky for the stream (an interface that locks again
-later stays TRACKED near 0 ppm): the servo is acquired and, on **60 stamps in a row**
-(`ENGAGE_STAMPS`, a minute),
+later stays TRACKED near 0 ppm): the servo is acquired and either tier holds on its run of
+stamps in a row (`ENGAGE_FAST`, `ENGAGE_SLOW`), with |`rate_ppm`| < 1000 ppm:
 
-  max(0.5 ppm, 3 · `rate_sd_ppm`) < |`rate_ppm`| < 1000 ppm.
+| tier | the rate stands beyond | stamps in a row |
+|---|---|---|
+| fast | max(2 ppm, 6 · `rate_sd_ppm`) | 5 |
+| slow | max(0.5 ppm, 4 · `rate_sd_ppm`) | 60 (a minute) |
 
-One crossing is not enough: the stamp wander's 100 s correlation carries the rate's error from
-stamp to stamp, so a 3 sd excursion of a pair whose clocks agree lasts tens of seconds.
-Simulated at 0 ppm with the cross-rig stamp noise (33 µs wander, 7 µs white), 5000 starts of
-300 s: one crossing engaged 3 % of them, 20 in a row 0.5 %, 40 0.12 %, 60 one start in 5000;
-the 200-start regression test engages none. Each stamp of the run costs a second.
+Why two: the stamp wander's 100 s correlation carries the rate's error from stamp to stamp, so
+an excursion of a pair whose clocks agree lasts tens of seconds, and one crossing is not
+enough. That risk lives near the floor, where only a long run tells a small offset from
+wander; a USB mic's 7 ppm stands over 6 sd from acquisition on, and a minute of stamps would
+only add a minute. The fast tier's 2 ppm floor keeps a word-clocked pair's own-line error
+(≤ 0.3 ppm) out of it: that would take a 1.7 ppm error, five times the sd it has by then.
+
+Chosen on simulated starts with the cross-rig stamp noise (33 µs wander, 7 µs white, the
+`ac2d::remote::stamp_noise` model, half-second frames, `RigTrack` as built), times from the
+servo's start:
+
+| true rate | engaged: median | p90 | max (1000 starts) | by the fast tier |
+|---|---|---|---|---|
+| +7 / −7 ppm | 29 / 30 s | 31 / 31 s | 40 / 45 s | all |
+| +3.5 / −3.5 ppm | 59 / 61 s | 77 / 79 s | 102 / 106 s | 997 / 997 |
+| +2.5 / −2.5 ppm | 93 / 95 s | 118 / 119 s | 164 / 181 s | 877 / 874 |
+| +1 / −1 ppm | 241 / 240 s | 303 / 303 s | 615 / 596 s | 3 / 0 |
+
+False engages, 300 s a start: at 0 ppm none of 10 000 (no stamp of any start cleared the fast
+tier; the longest slow run was 35 stamps); at ±0.3 ppm the fast tier none of 5000 (again no
+stamp cleared it), the slow one 13 of 5000, a rate 0.3 ppm off that its error carried past the
+floor for a minute. Against the rule with 3 sd in the slow tier and no fast one: 16 of the 10
+000 at 0 ppm (runs of up to 179 stamps near the floor), 7 ppm at 84 s; 4 sd costs 1 ppm about
+50 s (190 → 240 s median). The 200-start regression test runs both: none engaged at 0 ppm,
+no fast-tier run at ±0.3 ppm.
 
 `rate_sd_ppm` is 1 ppm at acquisition (`acquire_rate_ppm`), then falls about as
-σ√(2(1 − e^(−T/100 s)))/T (σ = 33 µs): 0.83 ppm at 28 s of stamps, 0.37 at 100 s, 0.17 (3 sd
-= 0.5 ppm) only at 280 s. Times, the 60 s run included:
+σ√(2(1 − e^(−T/100 s)))/T (σ = 33 µs): 0.83 ppm at 28 s of stamps, 0.37 at 100 s, 0.17 at
+280 s. Times:
 - **USB mic**, B's own line already `Measured` (B up over a minute): `OwnClock` at the first
-  report (≤ 1 s), first full second ≤ 2 s later, acquisition 23 s, ticks ≤ 2 s, the run:
-  **86–88 s**. Measured: the +7 ppm fake pair (`tracked::slow_a_free_running_source_…`) TRACKED
-  at 85.3 s, *measuring* throughout before it.
+  report (≤ 1 s), first full second ≤ 2 s later, acquisition 23 s, ticks ≤ 2 s, five stamps:
+  **≈ 30 s**. Measured: the +7 ppm fake pair (`tracked::slow_a_free_running_source_…`) TRACKED
+  at 30.2 s, *measuring* throughout before it.
   A B just started has no own line yet and waits for the windows like the next rows.
 - **Own lines within ±2 ppm, cross rate 3.5 ppm and more**: the 40 s window (36 s,
-  `READY_SHARE` 0.9) then acquisition and the run: **≈ 120 s**.
-- **Cross rate 2.5 ppm**: the 60 s window (54 s), then 28 s of stamps and the run: **≈ 140 s**;
-  nearer 1 ppm, longer by the curve (simulated at +1 ppm from the servo's start: median 96 s,
-  90 % within 127 s).
+  `READY_SHARE` 0.9) then the servo as above: **≈ 95 s** (≈ 65 s from 7 ppm up).
+- **Cross rate 2.5 ppm**: the 60 s window (54 s), then the servo: **≈ 150 s**; nearer 1 ppm,
+  longer by the table (1 ppm: some 5 min, *measuring* throughout, §4.3).
 - **Two interfaces on one word clock** more than 2 ppm off both hosts: `OwnClock`, tracking
-  starts, the servo reads near 0 ppm: Measuring for 60 s, then *Not locked* as today, never
-  engaged, samples untouched.
+  starts, the servo reads near 0 ppm: Measuring until its 3 sd falls inside the floor (some
+  6 min; up to the 15 min cap at 0.3 ppm), then *Not locked* as today, never engaged, samples
+  untouched.
 - **A locked pair with stamps worse than configured** engages only if its servo errs by over
-  0.5 ppm (ten steady sd); it then runs resampled near 0 ppm, where today it would stop.
+  0.5 ppm for a minute, or 2 ppm for five stamps; it then runs resampled near 0 ppm, where today it would stop.
 - **Beyond ±1000 ppm**: never engaged, *CLOCKS NOT LOCKED +1250 ppm* as today.
 
 *What this costs:* where only the windows show the difference, some 20 s more than a servo
-running from the stream's start, and a minute for the run everywhere. In return agreeing pairs run nothing, and no engagement rests
-on a servo that has been following a clock that has since stepped.
+running from the stream's start; five stamps beyond acquisition at a few ppm and more, a
+minute's run nearer the floor; and a pair that agrees reads *measuring* for minutes before
+the held relation. In return agreeing pairs run nothing, and no engagement rests on a servo
+that has been following a clock that has since stepped.
 
 ### 4.2 Re-acquire after a rate step
 
@@ -331,7 +353,8 @@ own (`held`, what `update`'s hold reads); the published `clock.relation` is then
 `tracked_relation(held, sent, track)`, with `Evidence` gaining `track: Option<&TrackReport>`
 and `sent: bool` (`Track` sent for the current stream). `judge` is unchanged; `last_change`
 follows the published relation, the one the operator sees. In order, first match ("deciding":
-acquired, not engaged, 3·`rate_sd_ppm` > 0.5 ppm or `clearing`, |rate| < 1000 ppm):
+acquired, not engaged, |`rate_ppm`| + 3·`rate_sd_ppm` ≥ 0.5 ppm, |rate| < 1000 ppm: the rate
+may still engage):
 
 | held / servo | shown | cross-rig transfer function |
 |---|---|---|
@@ -341,18 +364,22 @@ acquired, not engaged, 3·`rate_sd_ppm` > 0.5 ppm or `clearing`, |rate| < 1000 p
 | `Track` refused (`TrackReport.refused_s`), ≥ 60 s ago | **Can't tell** `NotAcquired { rig }`: no servo runs at this rate and period | stops |
 | engaged, `ServoReport.since_stamp_s` > 60 s | **Can't tell** `StampsStopped { rig }` | stops |
 | engaged, acquiring after a `Phase` reset < 10 s ago | **Tracked** (its gap columns restart the averages, as a gap does for Agree) | runs |
-| `Track` sent; the servo not yet reported, refused < 60 s ago, acquiring or deciding; < 60 s since the `Full` reset | **Measuring** (*measuring clocks…*) | waits |
-| `clearing`, < 60 s + the 60-stamp run since the `Full` reset | **Measuring** | waits |
+| `Track` sent; the servo not yet reported, refused < 60 s ago, or acquiring, < 60 s since the `Full` reset (`DECIDE_S`) | **Measuring** (*measuring clocks…*) | waits |
+| deciding, < 900 s since the `Full` reset (`DECIDE_MAX_S`) | **Measuring** | waits |
 | not engaged | held | as held |
 | engaged, acquiring (≥ 10 s after `Phase`, ≥ 60 s after `Full`) | **Can't tell** `NotAcquired { rig }` | stops |
 | engaged, \|`rate_ppm`\| ≥ 1000 | held: the windows read Not locked `CrossRate` at that rate, so it stops | stops |
 | engaged | **Tracked** (stage 2: **Locked** by §6) | runs |
 
 - *Measuring* before engagement is `PeerRelation::Measuring` on the wire: one message, not
-  *CLOCKS NOT LOCKED* then TRACKED. Past 60 s a servo still acquiring or deciding shows the held
-  relation, unless a run toward engaging is under way (a 1 ppm pair: Not locked while its rate
-  sd still covers it, Measuring through the run, then TRACKED). A GAP on a
-  started, never-engaged pair changes nothing shown: the 60 s count from the `Full` reset.
+  *CLOCKS NOT LOCKED* then TRACKED. A servo still acquiring past 60 s shows the held relation;
+  one acquired shows Measuring while its rate may still engage, so a 1 ppm pair reads
+  Measuring until TRACKED (simulated: never Not locked on the way in 600 starts at ±1 ppm,
+  the slowest of 2000 engaging at 615 s),
+  and one whose clocks agree shows the held relation once 3 sd has fallen inside the floor
+  (simulated at 0 ppm: median 352 s, 90 % within 456 s). 900 s caps it for a rate that stays
+  within a few sd of the floor (0.3 ppm). A GAP on a started, never-engaged pair changes
+  nothing shown: the times count from the `Full` reset.
 - An engaged rig falls back to held only past 1000 ppm (Not locked there), never while it
   cannot place B: held may read Agree by then (an interface relocked), and Agree would run
   the job over a column of gaps.
@@ -690,13 +717,14 @@ pub enum RemotePlacement {
 - **Daemon, two in-process daemons on fake devices** (`ac2d/tests/it/remote_inputs.rs`).
   Rates sit well clear of every bound (the fakes' stamps are exact):
   - +7 ppm free-running source, its session running 70 s before A takes the input (own line
-    `Measured`): TRACKED within 100 s of the stream, the transfer function runs, its delay
+    `Measured`): TRACKED within 35 s of the stream, the transfer function runs, its delay
     within ±0.5 sample of its first locked value over 20 min (exact stamps leave the servo
     under 0.1 sample), with no slip, no late frame and **0 re-acquired** (`slow_`);
   - only the cross rate apart (own lines +1.2 and −1.2 ppm, 2.4 ppm between them): Measuring
-    from the 60 s window on, never Not locked shown, TRACKED within 120 s;
-  - two fake interfaces on one clock 3 ppm off both system clocks: Measuring for 60 s, then
-    Not locked (`OwnClock`) as today, servo started, **not** engaged;
+    from the 60 s window on, never Not locked shown, TRACKED within 180 s;
+  - two fake interfaces on one clock 3 ppm off both system clocks: Measuring until 3 sd of
+    the servo's rate falls inside the floor (≈ 280 s on exact stamps), then Not locked
+    (`OwnClock`) as today, servo started, **not** engaged;
   - an agreeing pair stays Agree, no servo started, its joined feed **bit-identical** to the
     source's samples;
   - `NoCaptureStamps` for 70 s: Coasting, Tracked for 60 s, then Can't tell (*capture stamps
