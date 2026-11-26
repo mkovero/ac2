@@ -3,10 +3,11 @@
 `samples/old` holds a file of every format the converter converts, as the 105 daemon wrote
 them (a raw-capture sidecar as the 106 daemon wrote it; the logs: as a 107 daemon before
 `rtc` wrote them); `samples/new` what the converter makes of them, which the 107 daemon loads
-whole (`crates/ac2d/tests/it/converted.rs`, which also writes both logs from this build's
-format code).
+whole and whose logs it continues (`crates/ac2d/tests/it/converted.rs`, which also writes
+both logs from this build's format code).
 """
 
+import errno
 import json
 import os
 import shutil
@@ -15,9 +16,19 @@ import tempfile
 import unittest
 from unittest import mock
 
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import convert  # noqa: E402
+
+# The daemon's runtime directory, this run's own: a daemon of this user running on this
+# machine is not the one the tests stand in for.
+RUNTIME = tempfile.TemporaryDirectory()
+os.environ["AC2_RUNTIME_DIR"] = RUNTIME.name
 
 OLD = os.path.join(HERE, "samples", "old")
 NEW = os.path.join(HERE, "samples", "new")
@@ -266,6 +277,63 @@ class Logs(unittest.TestCase):
             self.assertEqual(convert.main(["--logs", self.d]), 1)
         self.assertEqual(read(self.spl), v2)
         self.assertEqual(log_backups(self.spl), [])
+
+    def test_the_backup_is_the_original_inode_and_the_new_file_another(self):
+        before = os.stat(self.spl)
+        self.assertEqual(convert.main(["--logs", self.d]), 0)
+        kept = log_backups(self.spl)[0]
+        self.assertEqual(os.stat(kept).st_ino, before.st_ino)
+        self.assertEqual(os.stat(kept).st_nlink, 1)
+        self.assertNotEqual(os.stat(self.spl).st_ino, before.st_ino)
+        self.assertEqual(read(kept), read(os.path.join(OLD, "logs/spl/1-1.csv")))
+        self.assertEqual(read(self.spl), read(os.path.join(NEW, "logs/spl/1-1.csv")))
+
+    def test_without_hard_links_a_whole_copy_is_kept(self):
+        def no_link(_src, _dst):
+            raise OSError(errno.EPERM, "Operation not permitted")
+
+        with mock.patch.object(convert.os, "link", no_link):
+            self.assertEqual(convert.main(["--logs", self.d]), 0)
+        kept = log_backups(self.spl)
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(read(kept[0]), read(os.path.join(OLD, "logs/spl/1-1.csv")))
+        self.assertEqual(read(self.spl), read(os.path.join(NEW, "logs/spl/1-1.csv")))
+        self.assertFalse([n for n in listing(self.d) if ".convert-" in n], listing(self.d))
+
+    def test_a_copy_cut_short_leaves_no_backup_and_the_log_untouched(self):
+        def no_link(_src, _dst):
+            raise OSError(errno.EOPNOTSUPP, "Operation not supported")
+
+        def full(_src, _dst, *a, **k):
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        with mock.patch.object(convert.os, "link", no_link):
+            with mock.patch.object(convert.shutil, "copyfileobj", full):
+                with mock.patch("sys.stderr"):
+                    self.assertEqual(convert.main(["--logs", self.d]), 1)
+        self.assertEqual(log_backups(self.spl), [])
+        self.assertEqual(read(self.spl), read(os.path.join(OLD, "logs/spl/1-1.csv")))
+        self.assertFalse([n for n in listing(self.d) if ".convert-" in n], listing(self.d))
+
+    def test_a_file_without_a_short_first_line_is_left_unread(self):
+        p = os.path.join(self.d, "spl", "blob.csv")
+        with open(p, "wb") as f:
+            f.write(b"# ac2 spl log v3" + b"x" * convert.FIRST_LINE_MAX)
+        self.assertEqual(convert.main(["--logs", self.d]), 0)
+        self.assertEqual(log_backups(p), [])
+
+    @unittest.skipIf(fcntl is None, "no flock")
+    def test_nothing_is_converted_while_a_daemon_holds_its_lock(self):
+        lock = os.path.join(RUNTIME.name, "ac2d.lock")
+        with open(lock, "w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with mock.patch("sys.stderr"):
+                self.assertEqual(convert.main(["--logs", self.d]), 1)
+            self.assertEqual(read(self.spl), read(os.path.join(OLD, "logs/spl/1-1.csv")))
+            self.assertEqual(log_backups(self.spl), [])
+        # Released (the daemon stopped): the run goes ahead.
+        self.assertEqual(convert.main(["--logs", self.d]), 0)
+        os.unlink(lock)
 
     @unittest.skipUnless(hasattr(os, "geteuid"), "no file owners")
     def test_a_log_of_another_user_is_refused_untouched(self):

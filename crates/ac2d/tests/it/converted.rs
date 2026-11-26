@@ -1,6 +1,6 @@
 //! The stored files `tools/proto-next/convert.py` writes are what this daemon reads: its
 //! samples in the new shapes (`tools/proto-next/samples/new`, which its own test produces
-//! from the old ones) load whole, nothing set aside.
+//! from the old ones) load whole, nothing set aside, and its logs are continued.
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use ac2_proto::model::*;
 use ac2_proto::units::*;
-use ac2d::{Daemon, NetworkSecurity};
+use ac2d::{Daemon, NetworkSecurity, WallShift};
 use common::*;
 
 fn samples() -> PathBuf {
@@ -202,4 +202,165 @@ fn the_converters_log_samples_are_this_builds_logs() {
     assert_eq!(read.rows, spl_rows);
     let read = band_log::import_csv(bands.as_bytes()).unwrap();
     assert_eq!(read.rows, band_rows);
+}
+
+/// Seconds between the converted log's last row and the restore.
+const CUT_S: u64 = 600;
+
+/// The converter's SPL log, band log and a `.mark` beside them, put where a meter's
+/// autosaved logs are, are what the daemon restores and continues: nothing set aside, the
+/// rows read back as converted, the new run's index above them by the gap the clocks give
+/// (the last row's `not_stated` and the new run's are one time base), the same files
+/// appended to.
+#[test]
+fn a_converted_log_is_restored_and_continued() {
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let start = |name: &str, boot: &str, shift: &WallShift| {
+        let backend = manual_rig();
+        let mut cfg = config(backend.clone(), inproc(&unique(name)));
+        cfg.lease_expiry = std::time::Duration::from_secs(60);
+        cfg.autosave = Some(ac2d::AutosaveConfig {
+            dir: d.join("autosave"),
+            restore: true,
+        });
+        cfg.system_clock = ac2d::SystemClockSource::Stated(SystemClock::NotStated);
+        cfg.boot_id = ac2d::BootIdSource::Stated(boot.into());
+        cfg.wall_clock = ac2d::WallClockSource::Shifted(shift.clone());
+        (Daemon::start(cfg).unwrap(), backend)
+    };
+    let open = |c: &mut Client| {
+        c.ok(ac2_proto::Command::StreamOpen {
+            config: stream(false),
+        });
+        if !c.meas(MeasId(1)).running {
+            c.ok(ac2_proto::Command::MeasStart { meas: MeasId(1) });
+        }
+    };
+
+    // A band meter's autosave, whose log files the converted ones then stand in for.
+    let (h, backend) = start("converted-seed", "boot-seed", &WallShift::new(0));
+    let (mut c, _sub) = connect(&h, &[b"evt"]);
+    let mut meter = spl("FOH", 1);
+    if let MeasKind::Spl { config } = &mut meter.kind {
+        config.bands = Some(Box::new(BandLeqPreset::Finland545Lf.apply(None)));
+    }
+    c.ok(ac2_proto::Command::MeasCreate { config: meter });
+    open(&mut c);
+    run(&mut driver(&backend), 2.5);
+    drop(c);
+    h.shutdown();
+
+    let a = d.join("autosave");
+    let m = ac2_traces::session::read_manifest(&a).unwrap();
+    let l = m.spl_logs.iter().find(|l| l.meas == MeasId(1)).unwrap();
+    let (spl_file, band_file) = (a.join(&l.file), a.join(l.bands.as_ref().unwrap()));
+    std::fs::copy(samples().join("logs/spl/1-1.csv"), &spl_file).unwrap();
+    std::fs::copy(samples().join("logs/spl/1-1.bands.csv"), &band_file).unwrap();
+    let (spl_rows, band_rows) = log_rows();
+    let last = *spl_rows.last().unwrap();
+    assert_eq!(last.clock, LogClock::NotStated);
+    let mark = ac2_traces::log_mark::LogMark::new(
+        0,
+        ac2_traces::log_mark::Anchor {
+            boot_id: "boot-old".into(),
+            run: 0,
+            second: last.second,
+            boot_ms: 86_400_000,
+        },
+    );
+    ac2_traces::log_mark::write(&ac2_traces::log_mark::path_of(&spl_file), &mark).unwrap();
+
+    // The next boot, `CUT_S` after the last row ended.
+    let now_ms = i64::try_from(wall_now_ns() / 1_000_000).unwrap();
+    let at_ms = i64::try_from(last.start.0 / 1_000_000).unwrap() + 1000 + CUT_S as i64 * 1000;
+    let (h, backend) = start("converted", "boot-new", &WallShift::new(at_ms - now_ms));
+    let (mut c, _sub) = connect(&h, &[b"evt"]);
+    let st = c.state();
+    assert!(
+        st.rig.damaged_files.is_empty(),
+        "{:?}",
+        st.rig.damaged_files
+    );
+    open(&mut c);
+    let mut drv = driver(&backend);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let page = loop {
+        run(&mut drv, 0.5);
+        let p = c.spl_log_page(ac2_proto::Command::SplLogGet {
+            meas: MeasId(1),
+            log: SplLogWhich::Current,
+            from: 0,
+            max: 10_000,
+        });
+        if p.total >= spl_rows.len() as u64 + 3 {
+            break p;
+        }
+        assert!(std::time::Instant::now() < deadline, "{:?}", p.rows);
+    };
+    drop(c);
+    h.shutdown();
+
+    assert_eq!(&page.rows[..spl_rows.len()], &spl_rows[..]);
+    let first = page.rows[spl_rows.len()];
+    assert_eq!(
+        (first.run, first.gap),
+        (1, Some(LogGap::Known)),
+        "{first:?}"
+    );
+    let jump = first.second - last.second;
+    assert!((CUT_S..CUT_S + 30).contains(&jump), "index jump {jump}");
+
+    // The same files, appended to: the converted rows first, then the new run's.
+    let m = ac2_traces::session::read_manifest(&a).unwrap();
+    let l = m.spl_logs.iter().find(|l| l.meas == MeasId(1)).unwrap();
+    assert_eq!(
+        (a.join(&l.file), a.join(l.bands.as_ref().unwrap())),
+        (spl_file.clone(), band_file.clone())
+    );
+    let disk = ac2_proto::spl_log::import_csv(&std::fs::read(&spl_file).unwrap()).unwrap();
+    assert_eq!(&disk.rows[..spl_rows.len()], &spl_rows[..]);
+    assert!(disk.rows.len() > spl_rows.len());
+    assert!(disk.rows[spl_rows.len()..].iter().all(|r| r.run == 1));
+    let on_disk = disk.rows[spl_rows.len()];
+    assert_eq!(
+        (on_disk.second, on_disk.run, on_disk.gap, on_disk.start),
+        (first.second, first.run, first.gap, first.start)
+    );
+    let bands = ac2_traces::band_log::import_csv(&std::fs::read(&band_file).unwrap()).unwrap();
+    assert_eq!(&bands.rows[..band_rows.len()], &band_rows[..]);
+    assert!(bands.rows.len() > band_rows.len(), "{}", bands.rows.len());
+    assert!(
+        bands.rows[band_rows.len()..]
+            .iter()
+            .all(|r| r.run == 1 && r.second >= first.second),
+        "{:?}",
+        &bands.rows[band_rows.len()..]
+    );
+
+    // Nothing set aside, the autosave itself included.
+    let names = walk(d);
+    assert!(
+        names
+            .iter()
+            .all(|n| !n.contains(".damaged-") && !n.contains(".v") && !n.contains("autosave.")),
+        "{names:?}"
+    );
+}
+
+/// Every file under `d`, relative.
+fn walk(d: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![d.to_owned()];
+    while let Some(p) = stack.pop() {
+        for e in std::fs::read_dir(&p).unwrap().flatten() {
+            let path = e.path();
+            if path.is_dir() {
+                stack.push(path.clone());
+            }
+            out.push(path.strip_prefix(d).unwrap().display().to_string());
+        }
+    }
+    out
 }

@@ -18,7 +18,13 @@ A daemon of 106 or later started before that sets an old authorized-clients file
 `authorized_clients`, the daemon stopped.
 
 Run it as the daemon's user: a file another user owns is refused, since the rewritten
-file would belong to whoever ran this.
+file would belong to whoever ran this. Run it with that user's environment too: a daemon
+holds `ac2d.lock` in its runtime directory (`$AC2_RUNTIME_DIR`, else
+`$XDG_RUNTIME_DIR/ac2`, else `<temp>/ac2-<user>`) while it runs, and the converter refuses
+to start while that lock is held, then holds it itself so no daemon starts mid-run. A
+daemon run with another runtime directory than this environment names (`sudo -u ac2`
+without `XDG_RUNTIME_DIR`), or on Windows, where this is not checked, is not seen: stop
+the units first in every case.
 
 Each file is rewritten atomically; the original is kept beside it as `<name>.pre106` (the
 name the first run of this converter gave its backups; a sidecar: `<name>.pre107`; `.1`,
@@ -49,23 +55,34 @@ A file already in the new shape is left alone. Covers, per file:
   is not touched. A version-3 sidecar (a 105 capture) is refused: those are not converted
   (keep the WAV).
 - SPL logs v3 -> v4 and band logs v2 -> v3 (every `*.csv` under a `--logs` directory whose
-  first line names one; other files are not read past it): the first line alone. The new
-  version adds a clock value (`rtc`) and changes no row, so every row keeps its clock; the
-  `.mark` beside a log has its own version and is left alone. The original is kept as
-  `<name>.v3-<unix seconds>` (band: `.v2-`, `-2`, `-3`, … when taken), the name the daemon
-  gives a file it sets aside, which its autosave keeps where it deletes other files it does
-  not name.
+  first line names one; of any file only the first line, at most 4 KiB, is read to tell):
+  the first line alone. The new version adds clock values (`rtc`, `synced_rtc`) and
+  changes no row, so every row keeps its clock; the `.mark` beside a log has its own
+  version and is left alone. The rows are streamed into the new file, never read whole
+  (a log grows by a row a second, gigabytes on a meter that runs for years). The original
+  is kept as `<name>.v3-<unix seconds>` (band: `.v2-`, `-2`, `-3`, … when taken), the name
+  the daemon gives a file it sets aside, which its autosave keeps where it deletes other
+  files it does not name: a hard link to the original, which takes no space (the new file
+  is a new inode). Where the filesystem has no hard links the original is copied to a
+  hidden temporary file beside it, synced, and only then renamed to the backup's name, so
+  a backup that has that name is always whole.
 
 Deleted once every host has been converted.
 """
 
 import argparse
+import errno
 import json
 import os
 import shutil
 import sys
 import tempfile
 import time
+
+try:
+    import fcntl
+except ImportError:  # Windows: the daemon's lock is not checked there (see above).
+    fcntl = None
 
 RIG_FORMAT = "ac2-rig-settings"
 CAL_FORMAT = "ac2-calibrations"
@@ -356,28 +373,60 @@ def check_owner(st):
 
 def keep_log(tag):
     """A [`keep_original`] for a log: `<path>.<tag>-<unix seconds>`, `-2`, `-3`, … when
-    taken (as the daemon names a file it sets aside)."""
+    taken (as the daemon names a file it sets aside); a hard link to the original."""
 
-    def keep(path, mode):
+    def names(path):
         t = int(time.time())
         n = 1
         while True:
-            dest = f"{path}.{tag}-{t}" + (f"-{n}" if n > 1 else "")
+            yield f"{path}.{tag}-{t}" + (f"-{n}" if n > 1 else "")
+            n += 1
+
+    def keep(path, _mode):
+        d = os.path.dirname(os.path.abspath(path))
+        for dest in names(path):
             try:
-                fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                break
+                os.link(path, dest)
             except FileExistsError:
-                n += 1
+                continue
+            except OSError as e:
+                if e.errno not in NO_LINKS:
+                    raise
+                return copy_aside(path, names(path))
+            sync_dir(d)
+            return dest
+
+    return keep
+
+
+# Why a hard link cannot be made where a copy still can: the filesystem has none (FAT, some
+# network and FUSE mounts), or the file has as many as it may.
+NO_LINKS = {errno.EPERM, errno.EOPNOTSUPP, errno.ENOTSUP, errno.EMLINK, errno.EXDEV}
+
+
+def copy_aside(path, names):
+    """Copies `path` to a hidden temporary file beside it, synced, then renames it to the
+    first free name of `names`: a backup under its name is whole, and a run cut short leaves
+    only a `.convert-` file. Nothing else writes these names while the daemon's lock is
+    held (see the module), so the check before the rename is not raced."""
+    d = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".convert-")
+    try:
         with os.fdopen(fd, "wb") as out, open(path, "rb") as src:
             shutil.copyfileobj(src, out)
             out.flush()
             os.fsync(out.fileno())
-        shutil.copystat(path, dest)
-        os.chmod(dest, mode)
-        sync_dir(os.path.dirname(os.path.abspath(path)))
-        return dest
-
-    return keep
+        shutil.copystat(path, tmp)
+        for dest in names:
+            if not os.path.lexists(dest):
+                os.rename(tmp, dest)
+                break
+    except BaseException:
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+        raise
+    sync_dir(d)
+    return dest
 
 
 def write_beside(path, text, keep_suffix, mode=None):
@@ -442,12 +491,17 @@ def convert_log(first):
     return ""
 
 
+# Longest first line read to tell an ac2 log: theirs are a few dozen bytes.
+FIRST_LINE_MAX = 4096
+
+
 def rewrite_log(path, _convert, _keep):
     with open(path, "rb") as f:
-        data = f.read()
-    first, nl, rest = data.partition(b"\n")
+        first = f.readline(FIRST_LINE_MAX)
+    if not first.endswith(b"\n"):
+        return
     try:
-        new = convert_log(first.decode("utf-8"))
+        new = convert_log(first[:-1].decode("utf-8"))
     except UnicodeDecodeError:
         new = ""
     if new is None:
@@ -455,26 +509,34 @@ def rewrite_log(path, _convert, _keep):
         return
     if new == "":
         return
-    tag = "v" + first.decode("utf-8").rsplit("v", 1)[1]
-    # Bytes after the first line are the rows as logged, written back untouched: a torn
-    # last row stays the torn row the daemon cuts off before its next append.
-    write_beside_bytes(path, new.encode("utf-8") + nl + rest, keep_log(tag))
+    tag = "v" + first[:-1].decode("utf-8").rsplit("v", 1)[1]
+    write_log(path, new.encode("utf-8") + b"\n", len(first), keep_log(tag))
 
 
-def write_beside_bytes(path, data, keep_fn):
-    """[`write_beside`] for bytes."""
+def write_log(path, head, skip, keep_fn):
+    """Writes `head` and then the bytes of `path` after its first `skip` over `path`
+    atomically, streamed; the original kept beside it by `keep_fn`. The bytes after the
+    first line are the rows as logged, written back untouched: a torn last row stays the
+    torn row the daemon cuts off before its next append."""
     st = os.stat(path)
     check_owner(st)
     mode = st.st_mode & 0o777
     keep = keep_fn(path, mode)
     d = os.path.dirname(os.path.abspath(path))
     fd, tmp = tempfile.mkstemp(dir=d, prefix=".convert-")
-    os.chmod(tmp, mode)
-    with os.fdopen(fd, "wb") as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    try:
+        os.chmod(tmp, mode)
+        with os.fdopen(fd, "wb") as out, open(keep, "rb") as src:
+            out.write(head)
+            src.seek(skip)
+            shutil.copyfileobj(src, out)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+        raise
     sync_dir(d)
     print(f"{path}: converted (original kept as {keep})")
 
@@ -489,6 +551,42 @@ def log_files(d):
         dirs.sort()
         out += [os.path.join(root, n) for n in sorted(names) if n.endswith(".csv")]
     return out
+
+
+def runtime_dir():
+    """The daemon's runtime directory as `ac2_paths::runtime_dir` finds it on Unix."""
+    for name, sub in (("AC2_RUNTIME_DIR", None), ("XDG_RUNTIME_DIR", "ac2")):
+        d = os.environ.get(name)
+        if d:
+            return os.path.join(d, sub) if sub else d
+    user = os.environ.get("USER") or os.environ.get("USERNAME") or "user"
+    return os.path.join(tempfile.gettempdir(), f"ac2-{user}")
+
+
+class DaemonRunning(Exception):
+    pass
+
+
+def hold_daemon_lock(path):
+    """Takes the daemon's instance lock at `path` and returns its descriptor, held until
+    closed, or `None` without a lock file (no daemon ran there since the runtime directory
+    was made) or on Windows. Raises [`DaemonRunning`] while a daemon holds it: it appends to
+    its logs and rewrites its files while it runs, so a conversion then would lose rows or
+    be written over."""
+    if fcntl is None:
+        return None
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except FileNotFoundError:
+        return None
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        raise DaemonRunning(
+            f"an ac2d holds {path}: stop it (`systemctl --user stop ac2d`) and run this again"
+        ) from None
+    return fd
 
 
 def main(argv):
@@ -537,6 +635,11 @@ def main(argv):
         ap.error(
             "nothing to convert: give --rig, --cal, --plans, --auth, --recordings or --logs PATH"
         )
+    try:
+        lock = hold_daemon_lock(os.path.join(runtime_dir(), "ac2d.lock"))
+    except (DaemonRunning, OSError) as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 1
     failed = False
     for p, run, convert, keep in jobs:
         try:
@@ -544,6 +647,8 @@ def main(argv):
         except (OSError, ValueError) as e:
             print(f"{p}: {e}", file=sys.stderr)
             failed = True
+    if lock is not None:
+        os.close(lock)
     return 1 if failed else 0
 
 
