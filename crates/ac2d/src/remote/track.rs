@@ -22,7 +22,7 @@ use super::peer_clock::{BOUND_PPM, SHORT_BOUND_PPM};
 /// a servo on stamps as configured): such a pair stays bit-exact.
 pub(crate) const ENGAGE_FLOOR_PPM: f64 = 0.5;
 /// The resampler's range: beyond it is another nominal rate or a broken clock.
-pub(crate) const MAX_TRACK_PPM: f64 = 1000.0;
+pub(crate) const MAX_TRACK_PPM: f64 = ac2_proto::model::TRACK_RANGE_PPM;
 /// A second whose frames cover less than this share of it is not fed.
 const FULL_SHARE: f64 = 0.9;
 

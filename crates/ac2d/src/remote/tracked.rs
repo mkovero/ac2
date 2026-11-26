@@ -107,7 +107,12 @@ pub(crate) fn tracking_of(sent: bool, track: Option<&TrackReport>) -> Option<Tra
     );
     let mode = match acquired(&s) {
         None => TrackingMode::Acquiring,
-        Some(rate_ppm) if s.status.mode == Mode::Saturated || rate_ppm.abs() >= MAX_TRACK_PPM => {
+        // Clamped steps need an engaged servo: one never engaged leaves the samples as they
+        // came, whatever its rate.
+        Some(rate_ppm)
+            if s.engaged
+                && (s.status.mode == Mode::Saturated || rate_ppm.abs() >= MAX_TRACK_PPM) =>
+        {
             TrackingMode::Saturated { rate_ppm }
         }
         Some(rate_ppm) if !s.engaged && deciding(&s) => TrackingMode::Deciding { rate_ppm },

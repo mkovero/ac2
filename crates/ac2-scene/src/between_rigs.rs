@@ -5,7 +5,8 @@
 
 use ac2_proto::model::{
     Anchor, ArrivalReason, CantTellReason, NotLockedReason, PeerClock, PeerRelation, RemoteAudio,
-    RemoteInput, RemoteInputStatus, RemoteLink, RemoteRig, RemoteState, TrackingMode,
+    RemoteInput, RemoteInputStatus, RemoteLink, RemoteRig, RemoteState, TRACK_RANGE_PPM,
+    TrackingMode,
 };
 use ac2_proto::units::{RigId, WallNs};
 
@@ -321,18 +322,27 @@ pub fn relation_with_evidence(r: &RemoteState, other: &str, c: &PeerClock) -> St
 pub fn servo_line(other: &str, c: &PeerClock) -> Option<String> {
     let t = c.tracking?;
     let rate = |p: f64| format!("{other} {} ppm against this rig", format::signed(p, 1));
+    let range = || format!("±{TRACK_RANGE_PPM:.0} ppm");
     let doing = match (c.relation, t.mode) {
         (PeerRelation::Tracked | PeerRelation::Measuring, _) => None,
         (_, TrackingMode::Acquiring) => Some(format!("acquiring {other}'s clock")),
         (_, TrackingMode::Deciding { rate_ppm }) => {
             Some(format!("{}, not tracked yet", rate(rate_ppm)))
         }
+        (_, TrackingMode::NotTracked { rate_ppm }) if rate_ppm.abs() >= TRACK_RANGE_PPM => {
+            Some(format!(
+                "{}, not tracked: beyond the resampler's {}",
+                rate(rate_ppm),
+                range()
+            ))
+        }
         (_, TrackingMode::NotTracked { rate_ppm }) => {
             Some(format!("{}, not tracked", rate(rate_ppm)))
         }
         (_, TrackingMode::Saturated { rate_ppm }) => Some(format!(
-            "{}, beyond the resampler's ±1000 ppm",
-            rate(rate_ppm)
+            "{}, tracked but clamped at the resampler's {}",
+            rate(rate_ppm),
+            range()
         )),
         (_, TrackingMode::Tracking { rate_ppm, .. }) => {
             Some(format!("{}, tracked", rate(rate_ppm)))

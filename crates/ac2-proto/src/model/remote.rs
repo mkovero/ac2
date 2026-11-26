@@ -402,6 +402,11 @@ pub struct Tracking {
     pub reacquired: u32,
 }
 
+/// The range a tracked rig's rate can be resampled over, ±ppm: beyond it is another nominal
+/// rate or a broken clock, and [`TrackingMode::NotTracked`] or [`TrackingMode::Saturated`]
+/// reads the rate against it.
+pub const TRACK_RANGE_PPM: f64 = 1000.0;
+
 /// What a remote rig's clock servo does. Rates are the servo's, the remote rig against this
 /// rig, ppm (positive: the remote rig runs fast); `phase_sd` the larger of the servo's
 /// modelled phase sd and its measured stamp scatter.

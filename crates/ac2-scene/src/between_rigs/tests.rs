@@ -311,8 +311,8 @@ fn the_connection_page_says_what_the_servo_does() {
             (
                 "CLOCKS NOT LOCKED: ketunkolo runs +1250.0 ppm against this rig over 40 s".to_owned(),
                 servo(
-                    "ketunkolo +1250.0 ppm against this rig, beyond the resampler's ±1000 ppm · 1 \
-                     re-acquired"
+                    "ketunkolo +1250.0 ppm against this rig, tracked but clamped at the resampler's \
+                     ±1000 ppm · 1 re-acquired"
                 ),
             ),
             (
@@ -352,6 +352,18 @@ fn the_connection_page_says_what_the_servo_does() {
     assert_eq!(
         servo_line("ketunkolo", &c).as_deref(),
         Some("clock servo: ketunkolo +0.4 ppm against this rig, not tracked yet · 1 re-acquired")
+    );
+    // Never engaged because beyond the resampler's range: said so, not called clamped.
+    c.tracking = Some(ac2_proto::model::Tracking {
+        mode: TrackingMode::NotTracked { rate_ppm: -1250.0 },
+        reacquired: 0,
+    });
+    assert_eq!(
+        servo_line("ketunkolo", &c).as_deref(),
+        Some(
+            "clock servo: ketunkolo −1250.0 ppm against this rig, not tracked: beyond the \
+             resampler's ±1000 ppm · 0 re-acquired"
+        )
     );
     // A phase re-acquire after a gap: still tracked, the samples placed anew.
     let mut c = tracked[0].clock.clone();

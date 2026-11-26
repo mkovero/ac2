@@ -196,10 +196,28 @@ fn the_wire_says_what_the_servo_does() {
         mode(Some(s)),
         Some(TrackingMode::NotTracked { rate_ppm: 0.1 })
     );
+    // Never engaged beyond the resampler's range: its samples are untouched, not clamped.
+    s.status = status(Mode::Tracking, Some(1250.0), 0.1);
+    assert_eq!(
+        mode(Some(s)),
+        Some(TrackingMode::NotTracked { rate_ppm: 1250.0 })
+    );
+    s.status = status(Mode::Saturated, Some(1250.0), 0.1);
+    assert_eq!(
+        mode(Some(s)),
+        Some(TrackingMode::NotTracked { rate_ppm: 1250.0 })
+    );
+    // Engaged, then beyond it: the steps are clamped.
+    let mut s = engaged();
     s.status = status(Mode::Saturated, Some(1250.0), 0.1);
     assert_eq!(
         mode(Some(s)),
         Some(TrackingMode::Saturated { rate_ppm: 1250.0 })
+    );
+    s.status = status(Mode::Tracking, Some(-1250.0), 0.1);
+    assert_eq!(
+        mode(Some(s)),
+        Some(TrackingMode::Saturated { rate_ppm: -1250.0 })
     );
     let mut s = engaged();
     s.reacquired = 2;
