@@ -100,7 +100,7 @@ fn the_connection_page_says_each_rigs_clock() {
     );
     assert_eq!(
         t.st.trust_lines()[1],
-        "pupu · time from the synced system clock, RTC agrees · Leq windows carry across a power cut"
+        "pupu · synced clock, RTC agrees · Leq windows carry across a power cut"
     );
 }
 
@@ -120,7 +120,10 @@ fn the_connection_page_says_what_the_time_rests_on() {
     });
     assert_eq!(
         t.st.trust_lines(),
-        vec!["time from the RTC · Leq windows carry across a power cut".to_string()]
+        vec![
+            "RTC (clock not synced) · Leq windows carry across a power cut unless synced first"
+                .to_string()
+        ]
     );
 }
 

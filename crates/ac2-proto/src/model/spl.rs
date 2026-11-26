@@ -156,13 +156,14 @@ pub enum LogClock {
     /// The OS held the system clock synchronised, and the RTC was not seen to agree with it
     /// (none, no valid time, off by more than 2 s, or not read on this OS).
     Synced,
-    /// The OS held the system clock synchronised and the RTC agreed with it (within 2 s,
-    /// the clock not stepped since): the time rests on both, which is what ties it to a
-    /// later boot whose clock the kernel set from that RTC.
+    /// The OS held the system clock synchronised and the RTC vouched for it
+    /// ([`RtcState::Valid`](super::RtcState::Valid), the clock not stepped since): the time
+    /// rests on both, which is what ties it to a later boot whose clock the kernel set from
+    /// that RTC.
     SyncedRtc,
     /// The OS said the clock was not synchronised, and no RTC vouched for it.
     Unsynced,
-    /// Not synchronised, but the RTC agreed with the clock and it was not stepped since
+    /// Not synchronised, but the RTC vouched for the clock and it was not stepped since
     /// ([`ClockTrust::Rtc`](super::ClockTrust::Rtc)).
     Rtc,
     /// Logged unsynced or on the RTC, re-stamped from the boot-clock distance to the point
@@ -189,11 +190,14 @@ impl LogClock {
     /// `later` (across a reboot, where no boot clock spans both) is known: both rest on one
     /// time base. Two clocks on different bases (a synchronised one, an RTC never seen to
     /// agree with it) can be apart by any amount, and a gap measured across them could
-    /// leave seconds in the windows that are not in them.
+    /// leave seconds in the windows that are not in them. On the later side the RTC counts
+    /// only as `rtc`: a boot synchronised before the first row may have stepped its clock and
+    /// had the kernel write it to the RTC, so a later `synced_rtc` rests on the
+    /// synchronisation alone, not on the RTC that kept the time across the cut.
     pub fn spans_to(self, later: Self) -> bool {
         let (a_sync, a_rtc) = self.bases();
-        let (b_sync, b_rtc) = later.bases();
-        (a_sync && b_sync) || (a_rtc && b_rtc)
+        let (b_sync, _) = later.bases();
+        (a_sync && b_sync) || (a_rtc && later == Self::Rtc)
     }
 }
 

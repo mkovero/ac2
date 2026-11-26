@@ -360,11 +360,14 @@ fn rtc_rows_are_restamped_when_the_clock_synchronises() {
     assert!(back.windows(2).all(|w| w[0].start < w[1].start), "{back:?}");
 }
 
-/// Across a reboot a gap is measured only between wall times on one time base: the RTC at
-/// both ends; the synchronised clock at both ends; or a synchronised clock the RTC agreed
-/// with before the cut and the RTC after it (the kernel set the new boot's clock from that
-/// RTC). A synchronised clock never seen to agree with the RTC, against the RTC, is two
-/// clocks that may be any distance apart: unknown. So is anything unsynced.
+/// Across a reboot a gap is measured only between wall times on one time base: the
+/// synchronised clock at both ends; or an RTC that vouched for the clock before the cut
+/// (`rtc`, `synced_rtc`) and the RTC alone after it (the kernel set the new boot's clock
+/// from that RTC). After the cut the RTC counts only alone: a new boot synchronised before
+/// the daemon started may have had its RTC rewritten from the stepped clock, so its RTC is
+/// not the one that kept the time across the cut. A synchronised clock never seen to agree
+/// with the RTC, against the RTC, is two clocks that may be any distance apart: unknown. So
+/// is anything unsynced.
 #[test]
 fn a_gap_across_a_reboot_is_known_only_on_one_time_base() {
     use LogClock::*;
@@ -372,13 +375,14 @@ fn a_gap_across_a_reboot_is_known_only_on_one_time_base() {
     let known = |last: LogClock, at_start: LogClock| {
         let on_sync = |c| matches!(c, Synced | SyncedRtc | Derived | NotStated);
         let on_rtc = |c| matches!(c, Rtc | SyncedRtc);
-        (on_sync(last) && on_sync(at_start)) || (on_rtc(last) && on_rtc(at_start))
+        (on_sync(last) && on_sync(at_start)) || (on_rtc(last) && at_start == Rtc)
     };
     // The cases the meter meets, said out.
     assert!(known(Rtc, Rtc));
     assert!(known(Synced, Synced));
     assert!(known(SyncedRtc, Rtc));
-    assert!(known(Rtc, SyncedRtc));
+    assert!(known(SyncedRtc, SyncedRtc));
+    assert!(!known(Rtc, SyncedRtc));
     assert!(!known(Synced, Rtc));
     assert!(!known(Rtc, Synced));
     assert!(!known(Derived, Rtc));

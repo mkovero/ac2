@@ -465,11 +465,11 @@ fn an_unsynced_meter_says_what_its_time_rests_on() {
     let cases = [
         (
             RtcState::Valid,
-            "time from the RTC · Leq windows carry across a power cut",
+            "RTC (clock not synced) · Leq windows carry across a power cut unless synced first",
         ),
         (
             RtcState::Invalid,
-            "clock not trusted: RTC has no valid time · Leq windows start over after a power cut",
+            "clock not trusted: RTC time invalid · Leq windows start over after a power cut",
         ),
         (
             RtcState::Absent,
