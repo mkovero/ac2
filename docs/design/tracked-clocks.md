@@ -115,6 +115,9 @@ pub(crate) struct TrackReport {
     pub(crate) stream: u32,
     /// `None` until `Track` started the servo for this stream.
     pub(crate) servo: Option<ServoReport>,
+    /// Since a `Track` for this stream was refused (no servo or resampler at this rate and
+    /// period), s (§4.3).
+    pub(crate) refused_s: Option<f64>,
 }
 
 pub(crate) struct ServoReport {
@@ -129,20 +132,27 @@ pub(crate) struct ServoReport {
     /// Since the last stamp fed, s; the joiner's own clock, kept across resets
     /// (`Status::since_stamp_s` is `None` after any).
     pub(crate) since_stamp_s: Option<f64>,
+    /// Since the last `Full` reset, s: the relation's minute counts from it (§4.3).
+    pub(crate) since_full_s: f64,
     /// Re-acquires since the start.
     pub(crate) reacquired: u32,
     /// How far back from A's newest sample the placement is not vouched for, s (§4.4).
     pub(crate) unvouched_s: f64,
     /// Which rig's stamps stopped, when none are fed (§4.3).
     pub(crate) stamps_from: Option<RigId>,
+    /// Not engaged, its rate clear of the engage floor for fewer stamps in a row than
+    /// engaging takes (§4.1).
+    pub(crate) clearing: bool,
 }
 
 pub(crate) enum ResetKind { Full, Phase }
 ```
 
-Per rig (`RigState`): one `Servo`, built at `Joiner::new` and idle until `track`. Per remote
-input (`InputState`): one `Resampler`, all of a joiner sharing one
-`Arc<Kernel::measurement()>` (0.9 MB table), B's samples pushed from `track` on (index =
+Per rig (`RigState`): one `Servo`, built at `Joiner::new` and idle until `track`;
+`JoinSetup.own` names this rig, so a missing stamp line on A reads as A's stamps stopped. Per
+remote input (`InputState`): one `Resampler`, all sharing one `Arc<Kernel::measurement()>`
+(0.9 MB table) that the control thread builds at the session's first joiner and hands every
+later one in `JoinSetup.kernel`, B's samples pushed from `track` on (index =
 B index − `base`, `base` being B's index at the resampler's last reset), so the history is full
 long before engagement. **Everything allocates at setup**: `Joiner::new` runs on the control
 thread (`control/remote.rs`) and builds the kernel, the resamplers, a pull buffer of one A
@@ -163,8 +173,9 @@ Before engagement an input runs exactly as today: the ring at `local = remote + 
 next released block, the **hand-over block**: its whole column is a gap (one mark, averages
 restart once). `ColumnMark` gains **`tracked: Option<i64>`** (resampled; the servo's last
 acquired rate in ppb, an integer so the marks keep `Eq`), carried from the hand-over block on
-**every** block of a tracked column with the engaging rate first (engagement implies acquired),
-then held while the servo re-acquires; the recorder turns it into `RemoteTiming` (§8).
+**every** block of a tracked column: the rate at engagement, held until a `Full` reset and
+then the first rate acquired after it, so it changes only where the placement does; the
+recorder turns it into `RemoteTiming` (§8).
 Resampled output starts with the next block.
 The k-placed feed has slid since its anchor by the rate times that time: 0.2 ms at 27 s for
 +7.3 ppm, 0.2 ms at 82 s for +2.5 ppm. The transfer function was stopped by the relation
@@ -174,15 +185,18 @@ until then, so its delay returns by `remote-inputs.md` §3.4's relock
 On the tracked path, for **every** released A block `[n, n + len)` the joiner asks
 `servo.block(n, len)` → `(Pos, Step)`, so the handed positions continue whatever the audio
 did; then pulls `available(pos − base, step)` outputs (at most `len`) into the column and marks
-the rest missing (zeros, as today's gap). `pos − base` is a signed difference formed before a
-`Pos` is made (`Pos` is unsigned). While `block` returns `NotReady::Acquiring` the whole block
-is a gap.
+the rest missing (zeros, as today's gap). Placement stays in exact arithmetic where it counts:
+positions and steps are 64.64 fixed point, `pos − base` an exact shift of one (a position
+before `base` is the reset's head), A's index as media time formed in `u128`, and system-time
+differences in `i128` before any `f64`. While `block` returns `NotReady::Acquiring` the whole
+block is a gap.
 
 - **k** is not used: the k-branch of `Joiner::audio` (late, slip, `arrival_margin`) is skipped
   for a tracked input; the system-time anchor's check still decides whether it may be tracked.
-  On the tracked path, **late** = a released block with `available < len` outside a reset's
-  head (cue *link offset too small*, counted as today); **`arrival_margin`** = (B's newest
-  pushed index − (`pos` + lookahead)) / rate at the block's end. **No slips**: a tracked input
+  On the tracked path, **late** = a frame of B arriving below what a pull already needed (its
+  place released without it, as on the exact path; cue *link offset too small*); a frame that
+  never comes is loss, a gap, not late. **`arrival_margin`** = (B's newest pushed index −
+  (`pos` + lookahead)) / rate at the block's end. **No slips**: a tracked input
   never sends a slip mark (`slipped` stays for pairs not tracked).
 - **`BeforeHistory`** (`available` with `pos − base` < 27, the kernel's history) after every
   resampler reset is the reset's head: those outputs are a gap until `pos − base` ≥ 27. Only a
@@ -190,8 +204,12 @@ is a gap.
   warning per stream; it cannot occur while the servo tracks (retention is 1 s past the link
   offset, the servo errs by µs).
 - **Link-side loss** (a hole in B's `start_sample` without `AudioFlags::GAP`): B's index still
-  counts B's samples, so the servo keeps its phase; only that input's resampler resets
-  (`base` = the new start), a gap until the kernel's 27 + 28 samples are there.
+  counts B's samples, so the servo keeps its phase and the resampler its input: zeros hold
+  the hole's place, remembered as a hole (eight at once within the retained input), and the
+  outputs whose kernel reads into it (padded a sample each side) are marked gap; other inputs
+  and the servo are untouched. A ninth hole, or one longer than the retained input, resets
+  that input's resampler (`base` = the new start): the reset's head, a gap. A frame flagged
+  GAP that is itself lost on the link is not told from link loss, as on the exact path.
 - **Loss on B** (`AudioFlags::GAP`): `Servo::reset_phase` (rate kept, phase re-acquired from
   two full seconds of stamps: 2–3 s of gap, the cut second dropped); every input of that rig
   resets its resampler.
@@ -234,20 +252,30 @@ between sending and the next report.
 the state after all three.
 
 **Engage** (joiner, at each stamp), sticky for the stream (an interface that locks again
-later stays TRACKED near 0 ppm): the servo is acquired and
+later stays TRACKED near 0 ppm): the servo is acquired and, on **60 stamps in a row**
+(`ENGAGE_STAMPS`, a minute),
 
   max(0.5 ppm, 3 · `rate_sd_ppm`) < |`rate_ppm`| < 1000 ppm.
 
+One crossing is not enough: the stamp wander's 100 s correlation carries the rate's error from
+stamp to stamp, so a 3 sd excursion of a pair whose clocks agree lasts tens of seconds.
+Simulated at 0 ppm with the cross-rig stamp noise (33 µs wander, 7 µs white), 5000 starts of
+300 s: one crossing engaged 3 % of them, 20 in a row 0.5 %, 40 0.12 %, 60 one start in 5000;
+the 200-start regression test engages none. Each stamp of the run costs a second.
+
 `rate_sd_ppm` is 1 ppm at acquisition (`acquire_rate_ppm`), then falls about as
 σ√(2(1 − e^(−T/100 s)))/T (σ = 33 µs): 0.83 ppm at 28 s of stamps, 0.37 at 100 s, 0.17 (3 sd
-= 0.5 ppm) only at 280 s. Times (to be measured in stage 1):
+= 0.5 ppm) only at 280 s. Times, the 60 s run included:
 - **USB mic**, B's own line already `Measured` (B up over a minute): `OwnClock` at the first
-  report (≤ 1 s), first full second ≤ 2 s later, acquisition 23 s, ticks ≤ 2 s: **26–28 s**.
+  report (≤ 1 s), first full second ≤ 2 s later, acquisition 23 s, ticks ≤ 2 s, the run:
+  **86–88 s**. Measured: the +7 ppm fake pair (`tracked::slow_a_free_running_source_…`) TRACKED
+  at 85.3 s, *measuring* throughout before it.
   A B just started has no own line yet and waits for the windows like the next rows.
 - **Own lines within ±2 ppm, cross rate 3.5 ppm and more**: the 40 s window (36 s,
-  `READY_SHARE` 0.9) then acquisition: **≈ 60 s**.
-- **Cross rate 2.5 ppm**: the 60 s window (54 s), then 28 s of stamps: **≈ 82 s**; nearer
-  2 ppm, longer by the curve.
+  `READY_SHARE` 0.9) then acquisition and the run: **≈ 120 s**.
+- **Cross rate 2.5 ppm**: the 60 s window (54 s), then 28 s of stamps and the run: **≈ 140 s**;
+  nearer 1 ppm, longer by the curve (simulated at +1 ppm from the servo's start: median 96 s,
+  90 % within 127 s).
 - **Two interfaces on one word clock** more than 2 ppm off both hosts: `OwnClock`, tracking
   starts, the servo reads near 0 ppm: Measuring for 60 s, then *Not locked* as today, never
   engaged, samples untouched.
@@ -256,7 +284,7 @@ later stays TRACKED near 0 ppm): the servo is acquired and
 - **Beyond ±1000 ppm**: never engaged, *CLOCKS NOT LOCKED +1250 ppm* as today.
 
 *What this costs:* where only the windows show the difference, some 20 s more than a servo
-running from the stream's start. In return agreeing pairs run nothing, and no engagement rests
+running from the stream's start, and a minute for the run everywhere. In return agreeing pairs run nothing, and no engagement rests
 on a servo that has been following a clock that has since stepped.
 
 ### 4.2 Re-acquire after a rate step
@@ -303,15 +331,18 @@ own (`held`, what `update`'s hold reads); the published `clock.relation` is then
 `tracked_relation(held, sent, track)`, with `Evidence` gaining `track: Option<&TrackReport>`
 and `sent: bool` (`Track` sent for the current stream). `judge` is unchanged; `last_change`
 follows the published relation, the one the operator sees. In order, first match ("deciding":
-acquired, not engaged, 3·`rate_sd_ppm` > 0.5 ppm, |rate| < 1000 ppm):
+acquired, not engaged, 3·`rate_sd_ppm` > 0.5 ppm or `clearing`, |rate| < 1000 ppm):
 
 | held / servo | shown | cross-rig transfer function |
 |---|---|---|
 | *Can't tell* (any reason), or Not locked `OtherRate` | held | stops |
 | `Track` not sent | held | as today |
+| held *Agree*, not engaged (or no servo reported) | held: an agreeing pair joins bit-exact, so it is not stopped for a minute after a stream bump | runs |
+| `Track` refused (`TrackReport.refused_s`), ≥ 60 s ago | **Can't tell** `NotAcquired { rig }`: no servo runs at this rate and period | stops |
 | engaged, `ServoReport.since_stamp_s` > 60 s | **Can't tell** `StampsStopped { rig }` | stops |
 | engaged, acquiring after a `Phase` reset < 10 s ago | **Tracked** (its gap columns restart the averages, as a gap does for Agree) | runs |
-| `Track` sent; the servo not yet reported, acquiring or deciding; < 60 s since the `Full` reset | **Measuring** (*measuring clocks…*) | waits |
+| `Track` sent; the servo not yet reported, refused < 60 s ago, acquiring or deciding; < 60 s since the `Full` reset | **Measuring** (*measuring clocks…*) | waits |
+| `clearing`, < 60 s + the 60-stamp run since the `Full` reset | **Measuring** | waits |
 | not engaged | held | as held |
 | engaged, acquiring (≥ 10 s after `Phase`, ≥ 60 s after `Full`) | **Can't tell** `NotAcquired { rig }` | stops |
 | engaged, \|`rate_ppm`\| ≥ 1000 | held: the windows read Not locked `CrossRate` at that rate, so it stops | stops |
@@ -319,7 +350,8 @@ acquired, not engaged, 3·`rate_sd_ppm` > 0.5 ppm, |rate| < 1000 ppm):
 
 - *Measuring* before engagement is `PeerRelation::Measuring` on the wire: one message, not
   *CLOCKS NOT LOCKED* then TRACKED. Past 60 s a servo still acquiring or deciding shows the held
-  relation (a 1 ppm pair: Not locked until about 116 s, then TRACKED; one change). A GAP on a
+  relation, unless a run toward engaging is under way (a 1 ppm pair: Not locked while its rate
+  sd still covers it, Measuring through the run, then TRACKED). A GAP on a
   started, never-engaged pair changes nothing shown: the 60 s count from the `Full` reset.
 - An engaged rig falls back to held only past 1000 ppm (Not locked there), never while it
   cannot place B: held may read Agree by then (an interface relocked), and Agree would run
@@ -339,10 +371,13 @@ acquired, not engaged, 3·`rate_sd_ppm` > 0.5 ppm, |rate| < 1000 ppm):
 back by it plus the lag (`GATE_LAG_S` + link offset), in place of the reason's own span. The
 joiner keeps `vouched`, an A sample index: each stamp fed while the servo is acquired advances
 it to that stamp's time; a re-acquire sets it back to the start of the window that tripped;
-`ServoReport.unvouched_s` = (A's newest − `vouched`) / rate. **The control thread freezes it**
-at the transition into a stop (per rig, cleared when the relation runs again): the gate's
-`window_s` then stays equal from report to report, so `sent == Some(gate)` dedupes and the job
-gets one `JobCmd::Clocks(Stop)`, not one a second. Coasting into Can't tell reaches back past
+`ServoReport.unvouched_s` = (A's newest − `vouched`) / rate. **The control thread freezes the
+cutoff instant** at the transition into a stop (per rig, cleared when the relation runs again),
+keeping (when, reach): the figure grows with the clock, so taken back to that instant it asks
+for the same cutoff, the gate's `window_s` stays equal from report to report, `sent ==
+Some(gate)` dedupes and the job gets one `JobCmd::Clocks(Stop)`, not one a second. A failure
+during the stop that reaches more than 1 s before the frozen instant (a re-acquire after a
+shallow stop) re-freezes it and sends one new gate. Coasting into Can't tell reaches back past
 the last stamp, a re-acquire past the step, each ≤ 60 + 1 + 2.5 s, within the 80 s the 20 s
 snapshots reach (`jobs/cross_rig.rs`, five kept). The job keeps the earliest cutoff of
 consecutive stops (`set_gate`), so a later stop with a shorter reach loses nothing.
@@ -493,8 +528,9 @@ Fixed indoors in this stage (decision 2: no setting); outdoors the refusals keep
 Words in `ac2-scene` first, asserted as scene text; short per decision 3, figures only on the
 Connection page and in `ac2 status`.
 
-- **The rig's heading** (`cross_rig.rs::clock_words`): *TRACKED +7.3 ppm*, *LOCKED +7.3 ppm*;
-  neither a warning. The ppm is the servo's rate, one decimal.
+- **The rig's heading**: *TRACKED +7.3 ppm*, *LOCKED +7.3 ppm*, through the rig's clock tag
+  (`clock_domain.rs::tag_of`, below) beside the pairing; neither a warning. The ppm is the
+  servo's rate, one decimal.
 - **Pane status line** (`caption`): *TRACKED +7.3 ppm · cm4*, *LOCKED +7.3 ppm · cm4* (the
   feeder only, §6), in place of *clocks agree · cm4*.
 - **Connection › Between rigs** (`between_rigs.rs::relation_with_evidence`):
@@ -518,7 +554,9 @@ Connection page and in `ac2 status`.
   (`StampsStopped`), *cm4's clock not acquired from its stamps in 60 s* (`NotAcquired`).
 - **Servo started, not engaged** (deciding past 60 s, or settled under the floor): the held
   words (*CLOCKS NOT LOCKED +3.1 ppm*, `OwnClock`) as today; the Connection line adds *clock
-  servo: cm4 +0.1 ppm against pupu, not tracked*.
+  servo: cm4 +0.1 ppm against pupu, not tracked*, beyond ±1000 ppm *not tracked: beyond the
+  resampler's ±1000 ppm*; an engaged servo past it *tracked but clamped at the resampler's
+  ±1000 ppm* (`Saturated`, engaged only).
 
 **Gone for a tracked pair:** *CLOCKS NOT LOCKED +7.3 ppm* on the heading, the pane's *Clocks
 not locked: averaging stopped*, and the slip cues; all stay for pairs that are not tracked.
@@ -575,7 +613,7 @@ pub enum TrackingMode {
   (stage 2).
 - **Session format, rig file: unchanged.** Nothing is set.
 - **Recordings** of a remote input are of the joined feed. The raw sidecar (`ac2-traces::raw`,
-  `VERSION` 3 → 4) gains `remote_timing: Vec<RemoteTiming>` beside `remote_slips`, truncated
+  `VERSION` 5) carries `remote_timing: Vec<RemoteTiming>` beside `remote_slips`, truncated
   the same way:
 
 ```rust
@@ -584,7 +622,8 @@ pub struct RemoteTiming {
     pub channel: u16,
     /// Audio file frame from which it holds.
     pub frame: u64,
-    pub session_sample: SampleIndex,
+    /// The stream sample it holds from.
+    pub stream_sample: SampleIndex,
     pub placed: RemotePlacement,
 }
 
@@ -597,10 +636,10 @@ pub enum RemotePlacement {
 }
 ```
 
-  `jobs/record.rs::note_remote` writes an entry at the recording's first block for each
-  remote channel (`Exact` when it has no `tracked` mark), when `tracked` turns on or off, and
-  when its value changes after a whole-block gap (a `Full` re-acquire; a phase re-acquire or
-  link loss keeps the rate, so writes nothing); the gaps are `RemoteGap`s as any.
+  `jobs/record.rs::note_timing` writes an entry at the recording's first block for each
+  remote channel (`Exact` when it has no `tracked` mark) and whenever its `tracked` mark
+  changes: tracking on or off, or a `Full` re-acquire (the mark's rate is held between them,
+  §3.2; a phase re-acquire or link loss writes nothing); the gaps are `RemoteGap`s as any.
 
 ## 9. Not claimed
 
@@ -651,7 +690,7 @@ pub enum RemotePlacement {
 - **Daemon, two in-process daemons on fake devices** (`ac2d/tests/it/remote_inputs.rs`).
   Rates sit well clear of every bound (the fakes' stamps are exact):
   - +7 ppm free-running source, its session running 70 s before A takes the input (own line
-    `Measured`): TRACKED within 35 s of the stream, the transfer function runs, its delay
+    `Measured`): TRACKED within 100 s of the stream, the transfer function runs, its delay
     within ±0.5 sample of its first locked value over 20 min (exact stamps leave the servo
     under 0.1 sample), with no slip, no late frame and **0 re-acquired** (`slow_`);
   - only the cross rate apart (own lines +1.2 and −1.2 ppm, 2.4 ppm between them): Measuring
