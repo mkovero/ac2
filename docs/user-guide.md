@@ -601,8 +601,29 @@ measures and what its OS says, nothing more:
   bound on the clock's error, which grows between updates of the time service: a loose
   upper bound, not the clock's actual offset, and no claim about PTP or NTP.
 
+Under them a line per rig says what the meters' wall times rest on, and so whether their
+Leq windows carry across a restart or a power cut:
+
+- *time from the synced system clock · Leq windows carry across a restart* (or *time from
+  the system clock (OS states nothing)* on macOS and Windows);
+- *time from the RTC · Leq windows carry across a restart* — a meter without network: the
+  clock is not synchronised, but the kernel set it from the battery-backed real-time clock
+  at boot, that clock's time reads (its chip says it kept the time) and agrees with the
+  system clock within 2 s. A power cut is then a known gap: the long windows keep what
+  was logged before it, aged by the cut; windows shorter than the cut start empty. The time
+  is as good as the RTC's, which drifts a minute or so a month;
+- *clock not trusted: …* — not synchronised and the RTC does not vouch for it, and why:
+  *no RTC, not synced*, *RTC has no valid time* (its chip lost power in the cut: a new
+  battery), *RTC and system clock disagree by 3600 s*, *system clock stepped* (set by hand
+  or by a time service since the RTC last agreed), or *not synced* (macOS, Windows). Each
+  ends *Leq windows start over after a restart*: after a cut the windows hold only what was
+  measured since, and a band meter's day and night limits read *can't tell*. The RTC is read
+  every minute, so a fixed clock is trusted again within one.
+
 `ac2 status` prints them short on one line under *AUDIO* (*+1 ppm vs system clock · system
-clock synced ±2.5 ms*); `-v` prints these words as `sample clock` and `system clock` lines.
+clock synced ±2.5 ms*); `-v` prints these words as `sample clock` and `system clock` lines,
+and a `time` line under the rig's name, which the short form prints too whenever the time is
+not from a synced clock.
 
 - **A** on a refused key, then a name and its role (`tablet viewer`, `laptop operator`),
   authorizes it; the client connects on its next retry.
@@ -4214,8 +4235,9 @@ Each command takes `--meas` or `--input` when there is more than one meter.
 
 Each row of the CSV is one second: its **index** (`second`, rising through the log, never
 reused) and **run** (a new run each time the meter starts again on an open stream), then the
-wall time as the clock read it with what that clock rested on (`synced`, `unsynced`,
-`derived`: corrected once the clock synchronised, `not_stated`), and on a run's first row
+wall time as the clock read it with what that clock rested on (`synced`, `unsynced`, `rtc`:
+not synchronised but vouched for by the RTC, `derived`: corrected once the clock
+synchronised, `not_stated`), and on a run's first row
 whether the time since the run before is `known` or `unknown`. The levels are measured
 seconds: a wall clock stepped back or a power cut changes the times beside them, never their
 order. The header names the zone the meter's host was in; a host that gives its zone only

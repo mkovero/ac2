@@ -504,7 +504,7 @@ chain with the new `delay` / `nudged` in the per-frame meta; a configuration cha
 breaks it through `grid_id`, `n`, the arrays or the static meta. The delta header ends
 `meta, crc` as the keyframe does.
 
-### 7. SPL log v3 and band log v2
+### 7. SPL log v4 and band log v3
 
 **Key.** A log row is keyed by `second: u64`, a per-log index that only rises. Within a
 *run* (one stretch of a meter's job on one open stream) the index advances by the seconds the
@@ -567,12 +567,32 @@ windows sooner and never shows a level as more recent than it is, so the gap sta
 Retention stays by row count.
 
 **Wall time as annotation.** Each row keeps `start_ns` (and `start_utc`) as read, and a
-`clock` column: `synced` (the OS held the clock synchronised), `unsynced`, `derived`, or
-`not_stated` (the OS says nothing: macOS, Windows, a failed `adjtimex`). `synced`, `derived`
-and `not_stated` are trusted for the distance across boots; a desktop OS keeps its clock by
-network time without saying so, and a standalone meter runs on Linux, which states it. When
-the clock becomes synchronised during a run, the rows of that run logged unsynced are
-re-stamped from the boot-clock distance to the sync point and marked `derived`. A wall-clock
+`clock` column: `synced` (the OS held the clock synchronised), `unsynced`, `rtc`, `derived`,
+or `not_stated` (the OS says nothing: macOS, Windows, a failed `adjtimex`). `synced`, `rtc`,
+`derived` and `not_stated` are trusted for the distance across boots; a desktop OS keeps its
+clock by network time without saying so, and a standalone meter runs on Linux, which states
+it. When the clock becomes synchronised during a run, the rows of that run logged unsynced
+are re-stamped from the boot-clock distance to the sync point and marked `derived`; `rtc`
+rows keep their time, which was read from a clock the RTC vouched for and not stepped since
+(the re-stamp, counted back on the audio clock, is no better).
+
+**Clock trust.** One notion decides the `clock` column, the gap across a reboot and the band
+period: `Clocks.trust`. `synced` while the OS holds the clock synchronised or states
+nothing. A meter without network has no synchronised clock, but the kernel set it from a
+battery-backed RTC at boot, which kept the time through the power cut: `rtc` while the clock
+is unsynced, some RTC's time reads (Linux `/sys/class/rtc/rtc<N>/since_epoch`: a driver
+refuses the read while its chip says it lost power) and agrees with the system clock within
+2 s, and the clock was not stepped since. The RTC is read at start and every 60 s
+(`Clocks.rtc`: `absent`, `invalid`, `disagrees{by_s}`, `valid`, `not_read` on macOS and
+Windows). A step is the wall clock moving more than 2 s against the boot clock since the RTC
+last agreed (an unsynced clock and the boot clock run on the same crystal, so nothing else
+moves them apart); every reading of the trust checks it, so a job sees it at its next second,
+and the RTC is read again at once: agreeing (both set together), `rtc` again; else `unknown`
+until it agrees. Otherwise `unknown`. A known gap is what it always was: unmeasured slots,
+never silence; a window over it is incomplete, one shorter than it empty. An RTC that is
+wrong but agrees with the clock it set is the one error left: its drift (tens of ppm, a
+minute or so a month) is that bound, and a time behind the last row's is no distance at all
+(`unknown`), never a negative or zero gap. A wall-clock
 step in a run changes the annotation of later rows only. Rows re-stamped this way were
 already served as `unsynced` under the same `started_at`: a client that holds `unsynced` rows
 of a run and is served a `synced` or `derived` row of that run fetches the run again.
@@ -597,26 +617,24 @@ change); band log rows gain
 `derived` does not re-judge its `period` or change its `utc_offset_s`.
 
 **Band period without a trusted clock.** Day and night limits are judged in that zone by the
-clock as it stands, except while the clock is `unsynced` and the host states no RTC. Then the
-time of day is not known: a meter with no RTC and no network, cut every night, restarts its
-clock from `fake-hwclock`'s last save and falls behind by each night's off time. In that
-state the band period and its limit verdict read "can't tell", in the rows (`period` empty,
+clock as it stands, except while the clock's trust is `unknown`. Then the time of day is not
+known: a meter with no RTC and no network, cut every night, restarts its clock from
+`fake-hwclock`'s last save and falls behind by each night's off time. In that state the band
+period and its limit verdict read "can't tell", in the rows (`period` empty,
 `BandLogRow.period` and the band frame meta's `period` / `period_after_horizon` nil) and on
 the meter; the levels are logged and shown as ever. Rows re-stamped to `derived` keep their
-"can't tell". `Clocks` gains `rtc: bool`, which the daemon reads at start: on Linux, true
-when some `/sys/class/rtc/rtc*/hctosys` reads 1 (the kernel set the system clock from that
-RTC at boot); on macOS and Windows always true, since every host they run on keeps its clock
-in a battery-backed RTC.
+"can't tell".
 
-**Columns.** SPL log v3:
+**Columns.** SPL log v4 (v3 without `rtc` in `clock`; `tools/proto-next/convert.py --logs`
+rewrites a v3 log's first line, and a band log v2's, in place):
 `second,run,start_utc,start_ns,clock,gap,measured_s,unit,laeq_1s,lceq_1s,lzeq_1s,lcpeak_1s,lafmax_1s,sensitivity_db,position_db,position_peak_db`
 where `gap` is `known` or `unknown` on a run's first row and empty on the others, with
-headers `# ac2 spl log v3`, `# meas`, `# name`, `# input`, `# mic`, `# zone` and `# started:
-<utc>`. Band log v2 adds the same `second`, `run`, `clock` and `gap` columns, and
+headers `# ac2 spl log v4`, `# meas`, `# name`, `# input`, `# mic`, `# zone` and `# started:
+<utc>`. Band log v3 adds the same `second`, `run`, `clock` and `gap` columns, and
 `utc_offset_s` before `period`.
 
 **Wire.** `SplLogRow` gains `second: u64`, `run: u32`, `clock: LogClock` (`synced`,
-`unsynced`, `derived`, `not_stated`), `gap: Option<LogGap>` (`known`, `unknown`);
+`unsynced`, `rtc`, `derived`, `not_stated`), `gap: Option<LogGap>` (`known`, `unknown`);
 the band log's wire row `BandLogSecond` (the file's row is `ac2_traces::band_log::BandLogRow`,
 which gains the same) the same plus `utc_offset_s: i32`, and its `period` becomes
 `Option<BandPeriod>` (nil: can't tell). `SplLogPage` gains `started_at: WallNs`, so a
@@ -881,6 +899,14 @@ Every serde writer of the workspace was walked; stored formats that change shape
 | `ui.toml` | unchanged | its own file types; rig ids already hex strings | — |
 
 CLI `--json` output and selftest reports follow the wire types and are not read back.
+
+The next round adds `rtc` to the logs' `clock` column (§7, *Clock trust*): SPL log v3 → v4
+and band log v2 → v3. The logs are carried over, not set aside: `convert.py --logs <dir>`
+rewrites each one's first line in place (every row keeps its clock; the `.mark` beside it
+has its own version and is left alone), its original kept beside it as
+`<name>.v<old>-<time>`, the name the autosave's sweep keeps. The session format stays 50: a
+session names its log files and holds neither a clock value nor a log version, and a
+version-50 reader of either build refuses a log of the other version by its own first line.
 
 At deploy every host stops and disables the old daemon, saves or exports what it wants to
 keep, runs `tools/proto-next/convert.py` once as the daemon's user (it rewrites `rig.json`,

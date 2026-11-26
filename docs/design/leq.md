@@ -56,8 +56,17 @@ from the ring every N slots, so float drift cannot accumulate; tests compare aga
 force sums over random sequences with gaps.
 
 The windows survive the job: stopping and starting the meter, a device reopen, a change to
-the windows or a daemon restart (autosave) rebuild them from the log by wall time, with the
-time in between as gap.
+the windows or a daemon restart (autosave) rebuild them from the log by second index
+(`docs/design/protocol-next.md` §7), with the time in between as gap — when that time is
+known. Across a reboot it is known from two wall times only when both are trusted: the
+clock synchronised, or (a meter without network, cut every night) set from an RTC whose
+time reads and agrees with it, and not stepped since (`Clocks.trust` `rtc`). Then the long
+windows keep the seconds before the cut, flagged incomplete, and windows shorter than the
+cut start empty. Otherwise the gap is unknown and the windows start over: a level of
+unknown age is never shown as recent. A wrong RTC that agrees with the clock it set is the
+error left; its drift bounds it, and a clock behind the last row's time is an unknown gap,
+never a negative one. A log younger than a window (index below its length) refills only up
+to now, never past it.
 
 ## Run clock and total
 

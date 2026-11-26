@@ -142,7 +142,12 @@ raw captures recorded under 105 are not replayed (keep the WAV).
 For the next wire round (PROTO 107, `rig.json` format 13): rolling a host back to 106 makes
 the 106 daemon set the 13 file aside as `rig.json.v13-<time>` and start without the rig
 settings; rolling forward again, stop the daemon and put that file back as `rig.json` before
-the 107 start.
+the 107 start. That round also adds `rtc` to the logs' clock column (SPL log v4, band log
+v3): add `--logs ~/.local/share/ac2` to the converter run (the autosave, saved sessions and
+rig meters' logs; first line only, each original kept as `<name>.v3-<time>` / `.v2-`). A log
+left unconverted is set aside by the 107 daemon and that meter starts a new log. The CM4
+then reads `RTC` in `ac2 status` (`time from the RTC`); a line *RTC has no valid time* after
+a cut means its battery is flat.
 
 **Every host, before the stop**
 
