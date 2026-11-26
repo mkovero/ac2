@@ -9,8 +9,8 @@ mod layout;
 use ac2_proto::Welcome;
 use ac2_proto::cal::state_input_use;
 use ac2_proto::model::{
-    AutosaveState, ClockRelation, CrossTfState, InputKind, PeerRelation, RemoteInput, RemoteLink,
-    RemoteState, State, StopWhy, Stream, remote_slot,
+    AutosaveState, ClockRelation, CrossTfState, InputKind, PeerClock, PeerRelation, RemoteInput,
+    RemoteLink, RemoteState, State, StopWhy, Stream, TrackingMode, remote_slot,
 };
 use ac2_proto::units::WallNs;
 use ac2_scene::between_rigs as br;
@@ -337,11 +337,17 @@ fn driver_rows(o: &ac2_proto::model::OpenStream, rows: &mut Vec<Row>) {
     }
 }
 
-fn relation_trouble(rel: &PeerRelation) -> bool {
-    matches!(
-        rel,
-        PeerRelation::NotLocked { .. } | PeerRelation::CantTell { .. }
-    )
+/// A relation that stops a cross-rig transfer function, or a tracked rig whose servo holds
+/// its rate without stamps (the relation stops within a minute) or clamps it.
+fn relation_trouble(c: &PeerClock) -> bool {
+    match c.relation {
+        PeerRelation::NotLocked { .. } | PeerRelation::CantTell { .. } => true,
+        PeerRelation::Tracked => matches!(
+            c.tracking.map(|t| t.mode),
+            Some(TrackingMode::Coasting { .. } | TrackingMode::Saturated { .. })
+        ),
+        PeerRelation::Measuring | PeerRelation::Agree => false,
+    }
 }
 
 fn link_trouble(l: &RemoteLink) -> bool {
@@ -374,16 +380,22 @@ fn rigs(i: &Input<'_>, remote: &[RemoteInput]) -> Section {
             &br::clock_short(&rig.name, &rig.clock, 1),
             &link,
         ])
-        .trouble(relation_trouble(rel) || link_trouble(&rig.link));
+        .trouble(relation_trouble(&rig.clock) || link_trouble(&rig.link));
         for x in remote.iter().filter(|x| x.rig == rig.rig) {
             row = row.more(input_line(r, x, &rig.link, i.verbose));
         }
+        // Said beside when the levels read otherwise; a tracked stream's clocks differ as
+        // levels that read not locked say, so those two do not disagree.
         if let Some(s) = standing.map(|k| &r.standing[k])
             && std::mem::discriminant(&s.clock.relation) != std::mem::discriminant(rel)
+            && !matches!(
+                (rel, s.clock.relation),
+                (PeerRelation::Tracked, PeerRelation::NotLocked { .. })
+            )
         {
             row = row.more(Line::trouble(
                 format!("levels: {}", br::clock_short(&s.name, &s.clock, 2)),
-                relation_trouble(&s.clock.relation),
+                relation_trouble(&s.clock),
             ));
         }
         if i.verbose {
@@ -416,7 +428,7 @@ fn rigs(i: &Input<'_>, remote: &[RemoteInput]) -> Section {
                 ac2_scene::standing::link_short(&s.link)
             ),
         ])
-        .trouble(relation_trouble(&s.clock.relation) || link_trouble(&s.link));
+        .trouble(relation_trouble(&s.clock) || link_trouble(&s.link));
         if i.verbose {
             row = row.more(Line::plain(unnamed(&levels_line(k, &s.name), &s.name)));
             row = row.more(Line::plain(ac2_scene::standing::FROM_LEVELS));

@@ -535,3 +535,63 @@ fn the_header_cuts_the_build_to_its_commit() {
     assert_eq!(server_short("ac2d 0.1.0 (build abc)"), "ac2d abc");
     assert_eq!(server_short("some daemon"), "some daemon");
 }
+
+/// pupu with ac2pi-0ab1c6's mic resampled onto its clock: the transfer function averages.
+fn pupu_tracked() -> State {
+    let mut st = pupu();
+    let tracked = ac2_proto::samples::remote_state()
+        .rigs
+        .into_iter()
+        .find(|x| {
+            x.clock.relation == PeerRelation::Tracked
+                && matches!(
+                    x.clock.tracking.map(|t| t.mode),
+                    Some(TrackingMode::Tracking { .. })
+                )
+        })
+        .expect("a tracked rig");
+    st.remote.rigs[0].clock = tracked.clock;
+    st.remote.transfers[0].state = CrossTfState::Running;
+    st
+}
+
+const PUPU_TRACKED: &str = include_str!("golden/pupu_tracked.txt");
+const PUPU_TRACKED_VERBOSE: &str = include_str!("golden/pupu_tracked_verbose.txt");
+
+#[test]
+fn a_tracked_rig_reads_tracked_with_its_rate_and_no_trouble() {
+    let st = pupu_tracked();
+    let t = page("pupu", &st, false);
+    assert_eq!(t, PUPU_TRACKED);
+    assert!(widest(&t) <= PAGE, "{}", widest(&t));
+    assert_eq!(page("pupu", &st, true), PUPU_TRACKED_VERBOSE);
+    let rigs = t
+        .split("\n\n")
+        .find(|s| s.starts_with("RIGS"))
+        .expect("a RIGS section");
+    assert!(
+        rigs.lines()
+            .any(|l| l.starts_with("  ac2 on ac2pi-0ab1c6") && l.contains("TRACKED +7.3 ppm")),
+        "{rigs}"
+    );
+    assert!(!t.contains("NOT LOCKED"), "{t}");
+}
+
+#[test]
+fn a_tracked_rig_whose_stamps_stop_is_trouble() {
+    let mut st = pupu_tracked();
+    st.remote.rigs[0].clock.tracking = Some(ac2_proto::model::Tracking {
+        mode: TrackingMode::Coasting {
+            rate_ppm: 7.31,
+            phase_sd: Seconds(30.1e-6),
+            since_stamp: Seconds(12.0),
+        },
+        reacquired: 0,
+    });
+    let t = page("pupu", &st, false);
+    assert!(
+        t.lines().any(|l| l.starts_with("! ac2 on ac2pi-0ab1c6")
+            && l.contains("TRACKED +7.3 ppm · no capture stamps for 12 s")),
+        "{t}"
+    );
+}
