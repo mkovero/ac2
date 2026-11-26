@@ -7,7 +7,8 @@ every option:
 
     python3 tools/proto-next/convert.py --rig ~/.config/ac2/rig.json \
         --cal ~/.config/ac2/calibrations.json --plans ~/.local/share/ac2/plans \
-        --auth ~/.config/ac2/authorized_clients --recordings ~/.local/share/ac2/recordings
+        --auth ~/.config/ac2/authorized_clients --recordings ~/.local/share/ac2/recordings \
+        --logs ~/.local/share/ac2
 
 A 106 host takes `--rig` and `--recordings`: of the 106 round's files only rig.json changed,
 and the raw-capture sidecars.
@@ -47,6 +48,13 @@ A file already in the new shape is left alone. Covers, per file:
   recording made before clock tracking never resampled a remote channel. The WAV beside it
   is not touched. A version-3 sidecar (a 105 capture) is refused: those are not converted
   (keep the WAV).
+- SPL logs v3 -> v4 and band logs v2 -> v3 (every `*.csv` under a `--logs` directory whose
+  first line names one; other files are not read past it): the first line alone. The new
+  version adds a clock value (`rtc`) and changes no row, so every row keeps its clock; the
+  `.mark` beside a log has its own version and is left alone. The original is kept as
+  `<name>.v3-<unix seconds>` (band: `.v2-`, `-2`, `-3`, … when taken), the name the daemon
+  gives a file it sets aside, which its autosave keeps where it deletes other files it does
+  not name.
 
 Deleted once every host has been converted.
 """
@@ -57,6 +65,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 
 RIG_FORMAT = "ac2-rig-settings"
 CAL_FORMAT = "ac2-calibrations"
@@ -345,6 +354,32 @@ def check_owner(st):
         )
 
 
+def keep_log(tag):
+    """A [`keep_original`] for a log: `<path>.<tag>-<unix seconds>`, `-2`, `-3`, … when
+    taken (as the daemon names a file it sets aside)."""
+
+    def keep(path, mode):
+        t = int(time.time())
+        n = 1
+        while True:
+            dest = f"{path}.{tag}-{t}" + (f"-{n}" if n > 1 else "")
+            try:
+                fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                break
+            except FileExistsError:
+                n += 1
+        with os.fdopen(fd, "wb") as out, open(path, "rb") as src:
+            shutil.copyfileobj(src, out)
+            out.flush()
+            os.fsync(out.fileno())
+        shutil.copystat(path, dest)
+        os.chmod(dest, mode)
+        sync_dir(os.path.dirname(os.path.abspath(path)))
+        return dest
+
+    return keep
+
+
 def write_beside(path, text, keep_suffix, mode=None):
     """Writes `text` over `path` atomically, with `mode` (default: its own); the original
     kept beside it as `<path><keep_suffix>` ([`keep_original`]), with the same mode."""
@@ -385,6 +420,77 @@ def rewrite_auth(path, _convert, keep_suffix=PRE106):
     write_beside(path, new, keep_suffix, mode=0o600)
 
 
+# First line of each log kind: (version the 107 daemon reads, version this converts from).
+LOG_HEADERS = {"# ac2 spl log v": (4, 3), "# ac2 band log v": (3, 2)}
+
+
+def convert_log(first):
+    """The new first line for a log whose first line is `first`, `None` when it is already
+    the new version, or `""` when it is no ac2 log (left alone)."""
+    for prefix, (new, old) in LOG_HEADERS.items():
+        if not first.startswith(prefix):
+            continue
+        version = first[len(prefix):]
+        if version == str(new):
+            return None
+        if version == str(old):
+            return prefix + str(new)
+        raise ValueError(
+            f"`{first}`: version {version} is neither {old} nor {new}; "
+            "the daemon sets it aside"
+        )
+    return ""
+
+
+def rewrite_log(path, _convert, _keep):
+    with open(path, "rb") as f:
+        data = f.read()
+    first, nl, rest = data.partition(b"\n")
+    try:
+        new = convert_log(first.decode("utf-8"))
+    except UnicodeDecodeError:
+        new = ""
+    if new is None:
+        print(f"{path}: already converted")
+        return
+    if new == "":
+        return
+    tag = "v" + first.decode("utf-8").rsplit("v", 1)[1]
+    # Bytes after the first line are the rows as logged, written back untouched: a torn
+    # last row stays the torn row the daemon cuts off before its next append.
+    write_beside_bytes(path, new.encode("utf-8") + nl + rest, keep_log(tag))
+
+
+def write_beside_bytes(path, data, keep_fn):
+    """[`write_beside`] for bytes."""
+    st = os.stat(path)
+    check_owner(st)
+    mode = st.st_mode & 0o777
+    keep = keep_fn(path, mode)
+    d = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".convert-")
+    os.chmod(tmp, mode)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+    sync_dir(d)
+    print(f"{path}: converted (original kept as {keep})")
+
+
+def log_files(d):
+    """Every `*.csv` under `d`, in name order."""
+    def fail(e):
+        raise e
+
+    out = []
+    for root, dirs, names in os.walk(d, onerror=fail):
+        dirs.sort()
+        out += [os.path.join(root, n) for n in sorted(names) if n.endswith(".csv")]
+    return out
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--rig", action="append", default=[], help="a rig.json to convert")
@@ -400,6 +506,9 @@ def main(argv):
         action="append",
         default=[],
         help=f"a recording directory: every *{RAW_SUFFIX} in it",
+    )
+    ap.add_argument(
+        "--logs", action="append", default=[], help="a directory: every SPL and band log under it"
     )
     args = ap.parse_args(argv)
     jobs = [(p, rewrite, convert_rig, PRE106) for p in args.rig]
@@ -418,8 +527,16 @@ def main(argv):
                 print(f"{d}: {e}", file=sys.stderr)
                 return 1
             jobs += [(os.path.join(d, n), rewrite, convert, keep) for n in names]
-    if not jobs:
-        ap.error("nothing to convert: give --rig, --cal, --plans, --auth or --recordings PATH")
+    for d in args.logs:
+        try:
+            jobs += [(p, rewrite_log, None, None) for p in log_files(d)]
+        except OSError as e:
+            print(f"{d}: {e}", file=sys.stderr)
+            return 1
+    if not jobs and not args.logs:
+        ap.error(
+            "nothing to convert: give --rig, --cal, --plans, --auth, --recordings or --logs PATH"
+        )
     failed = False
     for p, run, convert, keep in jobs:
         try:

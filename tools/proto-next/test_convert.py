@@ -1,8 +1,10 @@
 """Checks of convert.py: `python3 -I tools/proto-next/test_convert.py`.
 
 `samples/old` holds a file of every format the converter converts, as the 105 daemon wrote
-them (a raw-capture sidecar as the 106 daemon wrote it); `samples/new` what the converter
-makes of them, which the current daemon loads whole (`crates/ac2d/tests/it/converted.rs`).
+them (a raw-capture sidecar as the 106 daemon wrote it; the logs: as a 107 daemon before
+`rtc` wrote them); `samples/new` what the converter makes of them, which the 107 daemon loads
+whole (`crates/ac2d/tests/it/converted.rs`, which also writes both logs from this build's
+format code).
 """
 
 import json
@@ -27,6 +29,7 @@ FILES = [
     "recordings/take.ac2rec.json",
     "recordings/local.ac2rec.json",
 ]
+LOGS = ["logs/spl/1-1.csv", "logs/spl/1-1.bands.csv"]
 
 
 def args(d):
@@ -36,6 +39,7 @@ def args(d):
         "--plans", os.path.join(d, "plans"),
         "--auth", os.path.join(d, "authorized_clients"),
         "--recordings", os.path.join(d, "recordings"),
+        "--logs", os.path.join(d, "logs"),
     ]
 
 
@@ -77,6 +81,12 @@ class Samples(unittest.TestCase):
         for f in FILES:
             self.assertTrue(same(os.path.join(self.d, f), os.path.join(NEW, f)), f)
             self.assertEqual(read(os.path.join(self.d, kept(f))), read(os.path.join(OLD, f)), f)
+        for f in LOGS:
+            p = os.path.join(self.d, f)
+            self.assertEqual(read(p), read(os.path.join(NEW, f)), f)
+            backups = log_backups(p)
+            self.assertEqual(len(backups), 1, f)
+            self.assertEqual(read(backups[0]), read(os.path.join(OLD, f)), f)
 
     def test_a_second_run_changes_nothing(self):
         self.assertEqual(convert.main(args(self.d)), 0)
@@ -181,6 +191,91 @@ class Sidecars(unittest.TestCase):
                     "take.ac2rec.json", "take.ac2rec.json.pre107", "take.wav",
                 ]),
             )
+
+
+def log_backups(p):
+    d, name = os.path.split(p)
+    return sorted(os.path.join(d, n) for n in os.listdir(d) if n.startswith(name + ".v"))
+
+
+def set_aside_shaped(name):
+    """The daemon's `ac2_paths::is_set_aside`: `<name>.<damaged|v<N>>-<digits>[-<digits>]`,
+    the names its autosave keeps where it deletes files it does not name."""
+    tail = name.rsplit(".", 1)[-1]
+    tag, _, stamp = tail.partition("-")
+    t, _, n = stamp.partition("-")
+    digits = lambda x: x.isdigit() and x.isascii()  # noqa: E731
+    tag_ok = tag == "damaged" or (tag.startswith("v") and digits(tag[1:]))
+    return tag_ok and digits(t) and (n == "" or digits(n))
+
+
+class Logs(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = os.path.join(self.tmp.name, "logs")
+        shutil.copytree(os.path.join(OLD, "logs"), self.d)
+        self.spl = os.path.join(self.d, "spl", "1-1.csv")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_backups_are_named_as_the_daemon_sets_files_aside_and_never_replaced(self):
+        with mock.patch.object(convert.time, "time", return_value=1_795_867_200):
+            for _ in range(3):
+                shutil.copy(os.path.join(OLD, "logs/spl/1-1.csv"), self.spl)
+                self.assertEqual(convert.main(["--logs", self.d]), 0)
+        names = [os.path.basename(p) for p in log_backups(self.spl)]
+        self.assertEqual(
+            names,
+            ["1-1.csv.v3-1795867200", "1-1.csv.v3-1795867200-2", "1-1.csv.v3-1795867200-3"],
+        )
+        self.assertTrue(all(set_aside_shaped(n) for n in names), names)
+        band = log_backups(os.path.join(self.d, "spl", "1-1.bands.csv"))
+        self.assertEqual([os.path.basename(p) for p in band], ["1-1.bands.csv.v2-1795867200"])
+
+    def test_only_the_first_line_changes_and_a_torn_row_stays(self):
+        torn = read(self.spl) + b"9,0,2026-11-25T12:\x00\xff"
+        with open(self.spl, "wb") as f:
+            f.write(torn)
+        os.chmod(self.spl, 0o640)
+        self.assertEqual(convert.main(["--logs", self.d]), 0)
+        new = read(self.spl)
+        self.assertTrue(new.startswith(b"# ac2 spl log v4\n"))
+        self.assertEqual(new.split(b"\n", 1)[1], torn.split(b"\n", 1)[1])
+        self.assertEqual(os.stat(self.spl).st_mode & 0o777, 0o640)
+        self.assertEqual(os.stat(log_backups(self.spl)[0]).st_mode & 0o777, 0o640)
+
+    def test_other_files_the_marks_and_new_logs_are_left_alone(self):
+        mark = self.spl + ".mark"
+        other = os.path.join(self.d, "spl", "notes.csv")
+        for p, text in [(mark, "ac2 log mark v1\n"), (other, "a,b\n1,2\n")]:
+            with open(p, "w") as f:
+                f.write(text)
+        self.assertEqual(convert.main(["--logs", self.d]), 0)
+        before = {f: read(os.path.join(self.d, f)) for f in listing(self.d)}
+        self.assertEqual(convert.main(["--logs", self.d]), 0)
+        self.assertEqual(listing(self.d), sorted(before))
+        self.assertEqual(read(mark), b"ac2 log mark v1\n")
+        self.assertEqual(read(other), b"a,b\n1,2\n")
+
+    def test_a_log_of_another_version_is_refused_untouched(self):
+        v2 = b"# ac2 spl log v2\n# meas: 1\n"
+        with open(self.spl, "wb") as f:
+            f.write(v2)
+        with mock.patch("sys.stderr"):
+            self.assertEqual(convert.main(["--logs", self.d]), 1)
+        self.assertEqual(read(self.spl), v2)
+        self.assertEqual(log_backups(self.spl), [])
+
+    @unittest.skipUnless(hasattr(os, "geteuid"), "no file owners")
+    def test_a_log_of_another_user_is_refused_untouched(self):
+        with mock.patch.object(convert.os, "geteuid", return_value=os.geteuid() + 1):
+            with mock.patch("sys.stderr"):
+                self.assertEqual(convert.main(["--logs", self.d]), 1)
+        self.assertEqual(read(self.spl), read(os.path.join(OLD, "logs/spl/1-1.csv")))
+        self.assertEqual(log_backups(self.spl), [])
+
+
 class Rig12(unittest.TestCase):
     def test_a_106_rig_file_gains_the_sacn_section_alone(self):
         with open(os.path.join(NEW, "rig.json"), encoding="utf-8") as fh:

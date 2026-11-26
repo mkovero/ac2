@@ -112,3 +112,94 @@ fn the_converters_sidecars_read_whole() {
     let local = raw::read_sidecar(&dir, "local").unwrap();
     assert!(local.remote_timing.is_empty());
 }
+
+/// One row of every clock the old log versions knew, as this build writes them.
+fn log_rows() -> (Vec<SplLogRow>, Vec<ac2_traces::band_log::BandLogRow>) {
+    let clocks = [
+        LogClock::Synced,
+        LogClock::Unsynced,
+        LogClock::Derived,
+        LogClock::NotStated,
+    ];
+    let t0 = 1_795_867_200_000_000_000;
+    let spl = clocks
+        .iter()
+        .enumerate()
+        .map(|(k, &clock)| SplLogRow {
+            second: k as u64,
+            run: 0,
+            start: WallNs(t0 + k as u64 * 1_000_000_000),
+            clock,
+            gap: (k == 0).then_some(LogGap::Known),
+            measured: Seconds(1.0),
+            laeq: Dbfs(-24.5),
+            lceq: Dbfs(-22.0),
+            lzeq: Dbfs(-20.25),
+            lcpeak: Dbfs(-3.0),
+            lafmax: Dbfs(-19.0),
+            sensitivity: Some(Db(120.0)),
+            position: None,
+        })
+        .collect();
+    let bands = clocks
+        .iter()
+        .enumerate()
+        .map(|(k, &clock)| ac2_traces::band_log::BandLogRow {
+            second: k as u64,
+            run: 0,
+            start: WallNs(t0 + k as u64 * 1_000_000_000),
+            clock,
+            gap: (k == 0).then_some(LogGap::Known),
+            measured: Seconds(1.0),
+            utc_offset_s: 7200,
+            levels: [-40.0; BAND_COUNT],
+            correction: Db(0.0),
+            period: (clock != LogClock::Unsynced).then_some(BandPeriod::Day),
+            sensitivity: Some(Db(120.0)),
+        })
+        .collect();
+    (spl, bands)
+}
+
+/// The converter's log samples are this build's logs: `samples/new` as written here, and
+/// `samples/old` the same with the previous version's first line, which is all the
+/// versions differ by. `AC2_UPDATE_FIXTURES=1` writes them.
+#[test]
+fn the_converters_log_samples_are_this_builds_logs() {
+    use ac2_proto::spl_log::{self, SplLogInfo};
+    use ac2_traces::band_log;
+    let info = SplLogInfo {
+        meas: MeasId(1),
+        name: "FOH".into(),
+        input: 0,
+        mic: None,
+        zone: "Europe/Helsinki".into(),
+        started: WallNs(1_795_867_200_000_000_000),
+    };
+    let (spl_rows, band_rows) = log_rows();
+    let spl = spl_log::export_csv(&info, &spl_rows);
+    let bands = band_log::export_csv(&info, &band_rows);
+    let old = |text: &str, line: &str| format!("{line}{}", &text[text.find('\n').unwrap()..]);
+    let files = [
+        ("new/logs/spl/1-1.csv", spl.clone()),
+        ("new/logs/spl/1-1.bands.csv", bands.clone()),
+        ("old/logs/spl/1-1.csv", old(&spl, "# ac2 spl log v3")),
+        (
+            "old/logs/spl/1-1.bands.csv",
+            old(&bands, "# ac2 band log v2"),
+        ),
+    ];
+    let root = samples().join("..");
+    for (name, text) in &files {
+        let p = root.join(name);
+        if std::env::var_os("AC2_UPDATE_FIXTURES").is_some() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, text).unwrap();
+        }
+        assert_eq!(&std::fs::read_to_string(&p).unwrap(), text, "{name}");
+    }
+    let read = spl_log::import_csv(spl.as_bytes()).unwrap();
+    assert_eq!(read.rows, spl_rows);
+    let read = band_log::import_csv(bands.as_bytes()).unwrap();
+    assert_eq!(read.rows, band_rows);
+}
