@@ -15,9 +15,10 @@ use crate::remote::ColumnMarks;
 impl Joiner {
     /// The tracked inputs' outputs for block `b`, pulled where each rig's servo places it. A
     /// block of an engaged rig that the servo does not place (still acquiring, a pull before
-    /// the retained input or wholly past the input arrived) and the hand-over block come
-    /// from the count path, marked `count_placed`; a change between the two paths, either
-    /// way, is marked `switched`.
+    /// the retained input or wholly past the input arrived where the count path holds it,
+    /// stamps set aside after a step) and the hand-over block come from the count path,
+    /// marked `count_placed`; a change between the two paths, either way, is marked
+    /// `switched`.
     pub(super) fn place(&mut self, b: &Block, now: Instant, marks: &mut ColumnMarks) {
         let frames = b.frames as usize;
         for (r, rig) in self.rigs.iter_mut().enumerate() {
@@ -42,17 +43,33 @@ impl Joiner {
                 // it, the servo's from the next.
                 t.on_track = true;
                 i.counted = true;
+                i.handing = true;
                 marks.count_placed(col);
                 continue;
             }
+            // Stamps set aside after a step leave the servo coasting on a rate a rate step
+            // may have made wrong: no placement from it is vouched for, so the count path's
+            // exact samples are what the column holds.
+            let held = rig.track.held();
             let pulled = match *placing {
+                _ if held => None,
                 Ok((pos, step)) => match t.pull(pos, step, frames, self.rate) {
                     Pulled::Out { n, margin, hole } if n > 0 => Some((n, margin, hole, pos)),
-                    Pulled::Out { .. } => {
-                        // None of the block's input has arrived where the servo places it: a
-                        // placement that stays ahead of the audio leaves the column to the
-                        // count path, as one before the retained audio does.
+                    Pulled::Out { margin, .. } => {
+                        // None of the block's input has arrived where the servo places it.
                         rig.track.faulted();
+                        let ring_has = i.ring_end() > b.start_sample;
+                        if !ring_has && !i.counted {
+                            // Nor has it where the count path holds it (a frame later than
+                            // the link offset): the column stays the servo's, a gap, rather
+                            // than switching paths for nothing.
+                            margin_seen(i, margin, now);
+                            i.pulled = Some(0);
+                            if let Some(ppb) = rig.track.mark() {
+                                marks.tracked(col, ppb);
+                            }
+                            continue;
+                        }
                         None
                     }
                     Pulled::Head => None,
@@ -86,7 +103,12 @@ impl Joiner {
             let by = realign(i, k);
             if std::mem::take(&mut i.counted) {
                 marks.switched(col);
-                if by != 0 {
+                // Only the hand-over moves the input's map: k was the anchor's, the servo's
+                // place is the drift since apart. After a counted stretch the servo places
+                // the input where it would have had it placed throughout, so what k moves by
+                // (the drift over the stretch, a span the rig lost) moved the counted audio
+                // only, which no relation across the rigs used.
+                if std::mem::take(&mut i.handing) && by != 0 {
                     marks.slip(col, by);
                 }
             }

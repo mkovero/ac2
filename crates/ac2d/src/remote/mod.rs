@@ -69,7 +69,8 @@ pub(crate) struct ColumnMark {
     /// Frames of the block (from its start) whose remote sample never arrived: late, lost
     /// or slipped. They hold zeros so the block stays rectangular; they are no signal.
     pub(crate) gaps: Vec<Range<u32>>,
-    /// The input's map moved by this many samples at this block (a slip); 0: it did not.
+    /// The input's map moved by this many samples at this block (a slip); 0: it did not. A
+    /// tracked input's map is the servo's: it moves once, at the hand-over from the anchor's.
     pub(crate) slip: i64,
     /// A frame of the input arrived after its samples were needed since the last block:
     /// its gaps are the link offset's, not lost packets'.
@@ -78,12 +79,13 @@ pub(crate) struct ColumnMark {
     /// (an integer, so marks compare exactly). `None`: the source's samples as sent.
     pub(crate) tracked: Option<i64>,
     /// Its rig is tracked, but this block's samples are placed by count (the servo did not
-    /// place them, or it is the hand-over): good for a use of the input alone, while no
-    /// relation across the rigs holds over it. Never with `tracked`.
+    /// place them, its stamps are set aside, or it is the hand-over): good for a use of the
+    /// input alone, while no relation across the rigs holds over it. Never with `tracked`.
     pub(crate) count_placed: bool,
     /// The column changed between the count path and the servo at this block, either way.
-    /// The two place the input apart by up to the servo's sub-sample fraction and whatever
-    /// the count path slipped meanwhile, so no average spans the change.
+    /// The count path keeps the k the servo last had while the servo moves on with the
+    /// clock, so the two sit apart by the drift over the counted stretch, any span the rig
+    /// lost meanwhile and the servo's sub-sample fraction: no average spans the change.
     pub(crate) switched: bool,
 }
 

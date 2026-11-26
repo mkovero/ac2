@@ -262,7 +262,7 @@ pub(crate) struct RigTrack {
     /// Stamps are set aside until this rig's index: a step of system time is still in a
     /// stamp line.
     step_hold: Option<u64>,
-    /// A step was detected and the servo has not been acquired since the hold ended.
+    /// Stamps were set aside after they jumped: true until the hold ends.
     stepped: bool,
     /// The cross-rate windows hold a step of system time: the joiner starts them over.
     windows_stale: bool,
@@ -432,6 +432,9 @@ impl RigTrack {
             self.stepped = false;
             self.full_reset(latest);
             self.reacquired += 1;
+            // No stamp was fed for the hold's minute by choice, not for want of stamps: the
+            // servo acquires from here, not a coast since the last stamp before the step.
+            self.last_stamp_at = None;
         }
         let local = match placed {
             Ok(l) if l >= 0.0 => l,
@@ -480,8 +483,10 @@ impl RigTrack {
             let first = if bits & window == 0 { index } else { first };
             self.outliers = ((bits << 1 | u8::from(beyond)) & window, first);
             if beyond && (self.outliers.0 & window).count_ones() >= STEP_STAMPS {
-                // The oldest kept: from before the window's first stamp.
-                if let Some(c) = self.snaps[self.snap] {
+                // The oldest kept: from before the window's first stamp. Fewer are kept when
+                // the step came within a few stamps of acquisition; the oldest of those then.
+                let n = self.snaps.len();
+                if let Some(c) = (0..n).find_map(|j| self.snaps[(self.snap + j) % n]) {
                     servo.restore(c);
                 }
                 self.snaps = [None; STEP_OF as usize];
@@ -499,6 +504,13 @@ impl RigTrack {
         if !self.rate_held {
             self.rate_ppb = Some((rate_ppm * 1e3).round() as i64);
             self.rate_held = self.engaged;
+        }
+        if self.outliers.0 != 0 {
+            // A stamp of the last few beyond the gate may be a step's ramp starting, which
+            // the windows already hold from its first stamp: neither a re-acquire on them nor
+            // an engagement until the stamps say which. A rate step's window evidence is
+            // still there once they are back inside the gate.
+            return;
         }
         if self.reacquire(rate_ppm, windows, latest) {
             return;
@@ -528,7 +540,7 @@ impl RigTrack {
     fn step(&mut self, latest: u64) {
         let rate = f64::from(self.rate);
         tracing::warn!(
-            "a tracked rig's capture stamps stepped against this rig's (a system clock stepped, on either rig): set aside for {STEP_HOLD_S:.0} s"
+            "a tracked rig's capture stamps jumped against the clock servo's line (a step of system time on either rig, or of rate): set aside for {STEP_HOLD_S:.0} s, its inputs taken by count"
         );
         let from = self.outliers.1.saturating_sub((STEP_REACH_S * rate) as u64);
         self.vouched = Some(self.vouched.map_or(from, |v| v.min(from)));
@@ -539,6 +551,12 @@ impl RigTrack {
         self.snaps = [None; STEP_OF as usize];
         self.clear_run = 0;
         self.fast_run = 0;
+    }
+
+    /// Stamps are set aside after they jumped: the servo coasts, and places nothing that is
+    /// used.
+    pub(crate) fn held(&self) -> bool {
+        self.step_hold.is_some()
     }
 
     /// Whether the cross-rate windows hold a step of system time; once.

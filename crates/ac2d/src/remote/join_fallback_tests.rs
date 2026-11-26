@@ -14,6 +14,29 @@ fn gap_s(blocks: &[Block], col: usize) -> f64 {
     f64::from(frames) / f64::from(RATE)
 }
 
+/// Blocks of column `col` in `blocks` marked with a slip: after the hand-over, the input's
+/// map is the servo's, which a counted stretch never moves.
+pub(super) fn slips(blocks: &[Block], col: usize) -> usize {
+    blocks
+        .iter()
+        .filter(|b| b.marks.get(col).is_some_and(|m| m.slip != 0))
+        .count()
+}
+
+/// Both inputs of the rig change paths at the same blocks: a transfer function between them
+/// restarts once, on both sides at once, and the two stay where they were against each
+/// other (one servo places them both).
+fn together(blocks: &[Block]) {
+    let path = |b: &Block, col| {
+        b.marks
+            .get(col)
+            .map(|m| (m.count_placed, m.switched, m.slip, m.tracked))
+    };
+    for b in blocks {
+        assert_eq!(path(b, 1), path(b, 2), "block at {}", b.start_sample);
+    }
+}
+
 fn counted(blocks: &[Block], col: usize) -> usize {
     blocks.iter().filter(|b| b.marks.counted(col)).count()
 }
@@ -58,6 +81,39 @@ fn the_hand_over_block_is_counted_not_a_gap() {
     }
     assert_eq!(counted(&blocks[hand + 2..], 1), 0);
     assert_eq!(gap_s(&blocks, 1), 0.0);
+    together(&blocks);
+}
+
+/// A stall on the link past the link offset: the frames come after their blocks, so neither
+/// the servo's place nor the count path's ring holds them. The column stays the servo's, a
+/// gap, marked tracked: no change of path for a block neither path has.
+#[test]
+fn a_frame_later_than_the_link_offset_leaves_the_column_on_the_servo() {
+    let mut p = Pair::new(7.0);
+    p.track();
+    p.engage(100.0);
+    p.run(2.0);
+    p.take();
+    for _ in 0..(RATE / OURS) {
+        p.push_with(BlockFlags::NONE, false);
+    }
+    p.run(3.0);
+    let blocks = p.take();
+    for col in [1, 2] {
+        assert!(
+            gap_s(&blocks, col) > 0.0,
+            "column {col}: the stall is a gap"
+        );
+        assert_eq!(counted(&blocks, col), 0, "column {col}");
+        assert_eq!(slips(&blocks, col), 0, "column {col}");
+        assert!(
+            blocks.iter().all(|b| b
+                .marks
+                .get(col)
+                .is_some_and(|m| !m.switched && m.tracked.is_some())),
+            "column {col}"
+        );
+    }
 }
 
 /// Stamps stop, then the remote rig loses capture while they are stopped: the servo cannot
@@ -77,6 +133,7 @@ fn a_gap_while_stamps_are_stopped_leaves_the_columns_to_the_count_path() {
     p.gap = Some((p.remote + u64::from(THEIRS) * 4, 2400));
     p.run(30.0);
     let blocks = p.take();
+    together(&blocks);
     let s = servo(&p);
     assert!(s.engaged);
     assert_eq!(s.status.mode, ac2_resampler::servo::Mode::Acquiring);
@@ -85,6 +142,7 @@ fn a_gap_while_stamps_are_stopped_leaves_the_columns_to_the_count_path() {
         // one-second dry run, then slips onto the new capture time.
         let g = gap_s(&blocks, col);
         assert!(g <= 1.2, "column {col}: {g} s of gap");
+        assert_eq!(slips(&blocks, col), 0, "column {col}");
         assert!(counted(&blocks, col) > blocks.len() / 2, "column {col}");
         let tail = &blocks[blocks.len() - 40..];
         assert!(tail.iter().all(|b| b.marks.gaps(col).is_empty()));
@@ -101,6 +159,7 @@ fn a_gap_while_stamps_are_stopped_leaves_the_columns_to_the_count_path() {
     let blocks = p.take();
     assert_eq!(counted(&blocks, 1), 0);
     assert_eq!(gap_s(&blocks, 1), 0.0);
+    assert_eq!(slips(&blocks, 1), 0);
     let (err, n) = worst(&p, &blocks, 1);
     assert!(n > 0 && err < 0.005, "{err}");
 }
@@ -135,6 +194,8 @@ fn slow_a_rate_reacquire_leaves_the_columns_to_the_count_path() {
     assert!(counted(&blocks, 1) > 0);
     // A whole minute and a half: the count path's own slips at most, never a lasting gap.
     assert!(gap_s(&blocks, 1) < 0.1, "{}", gap_s(&blocks, 1));
+    // The drift over the counted stretch moved the counted audio only.
+    assert_eq!(slips(&blocks, 1), 0);
 }
 
 /// A step of system time under the servo's gate is not told from stamp wander: no step is
@@ -169,68 +230,135 @@ fn slow_a_small_step_of_system_time_is_followed_as_wander() {
     }
 }
 
-/// A step of system time on either rig: detected within a few stamps, the estimate from
-/// before it put back (no stamp of it taken for rate), the placement unvouched back past the
-/// step, the stamps set aside while the stamp lines hold its ramp (the servo coasting, the
-/// columns never a gap), then re-acquired in full on clean stamps, the engagement kept.
+/// A step of system time on either rig, a minute into tracking (the cross-rate windows then
+/// count, and hold the step's ramp from its first stamp): detected within a few stamps, the
+/// estimate from before it put back (no stamp of it taken for rate, no re-acquire on the
+/// windows), the placement unvouched back past the step, the stamps set aside while the
+/// stamp lines hold its ramp (the servo coasting, the columns never a gap), then re-acquired
+/// in full on clean stamps, the engagement kept.
 #[test]
 fn slow_a_step_of_system_time_is_set_aside_until_the_lines_are_clean() {
+    for (on_a, step_ns) in [(false, 2_000_000), (false, -2_000_000), (true, 2_000_000)] {
+        set_aside(on_a, step_ns);
+    }
+}
+
+/// Steps that move the 40 s window past its bound within one or two stamps (from about
+/// 6 ms): still set aside as a step, never a re-acquire on the windows' ramp.
+#[test]
+fn slow_a_large_step_of_system_time_is_set_aside_not_reacquired() {
     for (on_a, step_ns) in [
-        (false, 2_000_000),
-        (false, -2_000_000),
-        (true, 2_000_000),
+        (false, 50_000_000),
+        (true, -50_000_000),
         (false, 1_000_000_000),
+        (true, 1_000_000_000),
     ] {
-        let mut p = Pair::new(7.0);
-        p.track();
-        p.engage(100.0);
-        p.run(5.0);
-        let at = stamp(p.next as f64) + 500_000_000;
-        let line = SteppedLine::new(at, step_ns);
-        if on_a {
-            p.a_line = Some(line);
-        } else {
-            p.b_line = Some(line);
-        }
-        let case = format!("on A: {on_a}, {step_ns} ns");
-        let mut seen = None;
-        for t in 1..=15 {
-            p.run(1.0);
-            let s = servo(&p);
-            if s.stepped {
-                seen = Some((t, s));
-                break;
-            }
-        }
-        let (t, s) = seen.unwrap_or_else(|| panic!("{case}: no step seen"));
-        assert!(s.unvouched_s >= t as f64, "{case}: {s:?}");
-        assert!(s.engaged && s.reacquired == 0, "{case}: {s:?}");
-        // Held for the lines' minute: coasting on the estimate from before the step, the
-        // placement steered back to it from what the stamps before detection pulled it by.
-        p.run(20.0);
-        let blocks = p.take();
-        assert_eq!(gap_s(&blocks, 1), 0.0, "{case}");
-        p.run(20.0);
+        set_aside(on_a, step_ns);
+    }
+}
+
+fn set_aside(on_a: bool, step_ns: i64) {
+    let mut p = Pair::new(7.0);
+    p.track();
+    p.engage(100.0);
+    p.run(60.0);
+    let at = stamp(p.next as f64) + 500_000_000;
+    let line = SteppedLine::new(at, step_ns);
+    if on_a {
+        p.a_line = Some(line);
+    } else {
+        p.b_line = Some(line);
+    }
+    let case = format!("on A: {on_a}, {step_ns} ns");
+    let mut seen = None;
+    for t in 1..=15 {
+        p.run(1.0);
         let s = servo(&p);
-        assert!(s.stepped, "{case}: {s:?}");
-        let blocks = p.take();
-        assert_eq!(gap_s(&blocks, 1), 0.0, "{case}");
-        let (err, _) = worst(&p, &blocks, 1);
-        assert!(err < 0.01, "{case}: coasting errs {err}");
-        // The lines are clean a minute after detection: re-acquired on them in full (23 s),
-        // rate and phase, the engagement kept.
-        p.run(50.0);
-        let s = servo(&p);
-        assert!(!s.stepped, "{case}: {s:?}");
-        assert_eq!(
-            s.status.mode,
-            ac2_resampler::servo::Mode::Tracking,
+        if s.stepped {
+            seen = Some((t, s));
+            break;
+        }
+    }
+    let (t, s) = seen.unwrap_or_else(|| panic!("{case}: no step seen"));
+    assert!(s.unvouched_s >= t as f64, "{case}: {s:?}");
+    assert!(s.engaged && s.reacquired == 0, "{case}: {s:?}");
+    // Held for the lines' minute: the servo coasts and places nothing used; the columns
+    // are the count path's exact samples, never a gap, never marked tracked.
+    p.take();
+    p.run(40.0);
+    let s = servo(&p);
+    assert!(s.stepped, "{case}: {s:?}");
+    let blocks = p.take();
+    assert_eq!(gap_s(&blocks, 1), 0.0, "{case}");
+    assert_eq!(counted(&blocks, 1), blocks.len(), "{case}");
+    assert!(
+        blocks.iter().all(|b| b
+            .marks
+            .get(1)
+            .is_some_and(|m| m.tracked.is_none() && m.slip == 0)),
+        "{case}"
+    );
+    // The hold over: the servo acquires afresh, *measuring*, not a minute without stamps.
+    p.run(25.0);
+    let report = p.joiner.rigs[0].track.report(p.joiner.latest);
+    let s = report.servo.expect("started");
+    assert!(
+        !s.stepped && s.since_stamp_s.is_none_or(|t| t < 10.0),
+        "{case}: {s:?}"
+    );
+    assert_eq!(
+        crate::remote::tracked::tracked_relation(
+            ac2_proto::model::PeerRelation::Agree,
+            true,
+            Some(&report),
+            RIG
+        ),
+        ac2_proto::model::PeerRelation::Measuring,
+        "{case}"
+    );
+    // The lines are clean a minute after detection: re-acquired on them in full (23 s),
+    // rate and phase, the engagement kept; back on the servo with no slip (the input's map
+    // never moved).
+    p.run(25.0);
+    let s = servo(&p);
+    assert!(!s.stepped, "{case}: {s:?}");
+    assert_eq!(
+        s.status.mode,
+        ac2_resampler::servo::Mode::Tracking,
+        "{case}"
+    );
+    assert!(s.engaged && s.reacquired == 1, "{case}: {s:?}");
+    let rate = s.status.rate_ppm.expect("acquired");
+    assert!((rate - 7.0).abs() < 0.5, "{case}: {rate}");
+    let blocks = p.take();
+    assert!(gap_s(&blocks, 1) < 0.1, "{case}: {}", gap_s(&blocks, 1));
+    assert!(
+        blocks
+            .iter()
+            .all(|b| b.marks.get(1).is_none_or(|m| m.slip == 0)),
+        "{case}"
+    );
+    // The stamps map both rigs' system times: a step that stands moves where the servo
+    // places the input by the step. Within the audio held of it the servo places it again;
+    // a second off, never, the count path keeping the column and the servo saying so.
+    match blocks
+        .iter()
+        .position(|b| b.marks.get(1).is_some_and(|m| m.switched))
+    {
+        Some(back) => assert!(
+            blocks[back]
+                .marks
+                .get(1)
+                .is_some_and(|m| m.tracked.is_some()),
             "{case}"
-        );
-        assert!(s.engaged && s.reacquired == 1, "{case}: {s:?}");
-        let rate = s.status.rate_ppm.expect("acquired");
-        assert!((rate - 7.0).abs() < 0.5, "{case}: {rate}");
-        let blocks = p.take();
-        assert!(gap_s(&blocks, 1) < 0.1, "{case}: {}", gap_s(&blocks, 1));
+        ),
+        None => {
+            assert!(
+                step_ns.abs() >= 1_000_000_000,
+                "{case}: not back on the servo"
+            );
+            assert!(servo(&p).unplaced_s.is_some(), "{case}: {:?}", servo(&p));
+            assert_eq!(counted(&blocks, 1), blocks.len(), "{case}");
+        }
     }
 }

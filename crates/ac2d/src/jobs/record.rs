@@ -314,8 +314,8 @@ impl Recorder {
     /// `tracked` mark changes. The joined feed holds that mark's rate from engagement to a
     /// full re-acquire and leaves it off the blocks the servo does not place (placed by
     /// count, as sent), so an entry is tracking starting or stopping, the count path taking
-    /// the channel while the servo re-acquires and handing it back, or a new rate; a gap the
-    /// servo still places leaves it alone.
+    /// the channel while the servo re-acquires or its stamps are set aside and handing it
+    /// back, or a new rate; a gap the servo still places leaves it alone.
     fn note_timing(&mut self, b: &Block, base: u64) {
         let channels = &self.sidecar.audio.channels;
         for (i, &col) in self.cols.iter().enumerate() {

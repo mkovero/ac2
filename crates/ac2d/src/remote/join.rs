@@ -155,6 +155,9 @@ struct InputState {
     /// The last block took this input from the count path though its rig is engaged: the
     /// servo did not place it (acquiring, or a pull that faulted), or it was the hand-over.
     counted: bool,
+    /// The last block was the hand-over: k is still the anchor's, so the first placed block
+    /// moves the map by the drift since the anchor, a slip.
+    handing: bool,
 }
 
 impl InputState {
@@ -165,6 +168,7 @@ impl InputState {
         self.least_age = None;
         self.ring.clear();
         self.late_run = None;
+        self.handing = false;
         if let Some(t) = &mut self.track {
             t.stop();
         }
@@ -267,6 +271,7 @@ impl Joiner {
                 pulled: None,
                 hole: None,
                 counted: false,
+                handing: false,
             })
             .collect();
         let mut j = Self {
@@ -609,6 +614,9 @@ impl Joiner {
             // ring is what the column falls back on in a block the servo does not place, so
             // audio that arrives is never lost to the servo's state.
             let mut quiet = false;
+            // The servo owns the input's map, counted blocks included: what the count path
+            // moves k by is never a slip of the input (§3.2), only a hole in its ring.
+            let mut owned = false;
             if tracking
                 && i.anchor == Some(Anchor::SystemTime)
                 && let Some(t) = &mut i.track
@@ -617,6 +625,7 @@ impl Joiner {
                 // one that never came is loss, a gap.
                 let late_frame = t.push(h.start_sample, &a.samples, gap) && t.on_track;
                 quiet = t.on_track && !i.counted;
+                owned = t.on_track;
                 if late_frame && quiet {
                     late(i, now);
                 }
@@ -630,7 +639,7 @@ impl Joiner {
                 {
                     // The ring ran dry: move the map so audio lands with half the slack.
                     let to = latest as i64 - link as i64 / 2;
-                    slip(i, to - stop, released, quiet);
+                    slip(i, to - stop, released, owned);
                 }
                 continue;
             }
@@ -643,7 +652,7 @@ impl Joiner {
                 // Audio landing more than a link offset ahead of the present: the ring
                 // runs over.
                 let to = latest as i64 - link as i64 / 2;
-                slip(i, to - stop, released, quiet);
+                slip(i, to - stop, released, owned);
                 continue;
             }
             if !quiet {
@@ -846,7 +855,7 @@ fn behind(i: &mut InputState, now: Instant, quiet: bool) {
 }
 
 /// Moves k by `by` samples: the ring starts over at the new map, one gap. In `quiet` the
-/// column is the servo's, so the move is neither counted nor marked.
+/// input's map is the servo's, so the move is neither counted nor marked.
 fn slip(i: &mut InputState, by: i64, released: u64, quiet: bool) {
     if by == 0 {
         return;

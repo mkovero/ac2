@@ -786,6 +786,9 @@ fn a_gap_on_the_remote_rig_resets_the_phase_and_every_resampler() {
             .sum();
         eprintln!("column {col}: {gap} samples of gap");
         assert!(gap <= 2 * RATE, "column {col}: {gap}");
+        // The servo places the new capture times where the lost span left them: the input's
+        // map never moved, whatever the count path slipped by meanwhile.
+        assert_eq!(fallback::slips(&blocks, col), 0, "column {col}");
     }
     let (_, rigs) = p.report().expect("reported");
     let servo = rigs[0].tracking.servo.expect("started");
