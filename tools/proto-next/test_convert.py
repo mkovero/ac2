@@ -335,6 +335,53 @@ class Logs(unittest.TestCase):
         self.assertEqual(convert.main(["--logs", self.d]), 0)
         os.unlink(lock)
 
+    @unittest.skipIf(fcntl is None, "no flock")
+    def test_without_a_lock_file_one_is_made_and_held_through_the_run(self):
+        run = os.path.join(RUNTIME.name, "after-reboot", "ac2")
+        lock = os.path.join(run, "ac2d.lock")
+        seen = []
+        write_log = convert.write_log
+
+        def held(*a):
+            with open(lock, "rb") as f:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    seen.append(False)
+                except BlockingIOError:
+                    seen.append(True)
+            return write_log(*a)
+
+        with mock.patch.dict(os.environ, {"AC2_RUNTIME_DIR": run}):
+            with mock.patch.object(convert, "write_log", held):
+                self.assertEqual(convert.main(["--logs", self.d]), 0)
+        self.assertEqual(seen, [True, True])
+        self.assertEqual(os.stat(run).st_mode & 0o777, 0o700)
+
+    def test_the_runtime_directory_falls_back_as_the_daemons_does(self):
+        clear = {"AC2_RUNTIME_DIR": "", "XDG_RUNTIME_DIR": "", "USER": "meter"}
+        with mock.patch.dict(os.environ, clear):
+            os.environ.pop("TMPDIR", None)
+            self.assertEqual(convert.runtime_dir(), "/tmp/ac2-meter")
+            os.environ["TMPDIR"] = "/var/tmp/x"
+            self.assertEqual(convert.runtime_dir(), "/var/tmp/x/ac2-meter")
+
+    def test_a_log_without_room_for_its_copy_is_refused_and_the_others_converted(self):
+        band = os.path.join(self.d, "spl", "1-1.bands.csv")
+        small, big = sorted([self.spl, band], key=lambda p: os.stat(p).st_size)
+        self.assertLess(os.stat(small).st_size, os.stat(big).st_size)
+        free = convert.SPACE_MARGIN + os.stat(small).st_size
+        usage = mock.Mock(return_value=shutil._ntuple_diskusage(1 << 40, 0, free))
+        with mock.patch.object(convert.shutil, "disk_usage", usage):
+            with mock.patch("sys.stderr") as err:
+                self.assertEqual(convert.main(["--logs", self.d]), 1)
+        said = "".join(c.args[0] for c in err.write.call_args_list)
+        self.assertIn(f"{big}: not converted:", said)
+        self.assertIn("MiB free", said)
+        self.assertEqual(log_backups(big), [])
+        self.assertEqual(read(big), read(os.path.join(OLD, "logs/spl", os.path.basename(big))))
+        self.assertEqual(len(log_backups(small)), 1)
+        self.assertEqual(read(small), read(os.path.join(NEW, "logs/spl", os.path.basename(small))))
+
     @unittest.skipUnless(hasattr(os, "geteuid"), "no file owners")
     def test_a_log_of_another_user_is_refused_untouched(self):
         with mock.patch.object(convert.os, "geteuid", return_value=os.geteuid() + 1):

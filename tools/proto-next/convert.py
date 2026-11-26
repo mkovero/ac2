@@ -20,11 +20,16 @@ A daemon of 106 or later started before that sets an old authorized-clients file
 Run it as the daemon's user: a file another user owns is refused, since the rewritten
 file would belong to whoever ran this. Run it with that user's environment too: a daemon
 holds `ac2d.lock` in its runtime directory (`$AC2_RUNTIME_DIR`, else
-`$XDG_RUNTIME_DIR/ac2`, else `<temp>/ac2-<user>`) while it runs, and the converter refuses
-to start while that lock is held, then holds it itself so no daemon starts mid-run. A
-daemon run with another runtime directory than this environment names (`sudo -u ac2`
-without `XDG_RUNTIME_DIR`), or on Windows, where this is not checked, is not seen: stop
-the units first in every case.
+`$XDG_RUNTIME_DIR/ac2`, else `$TMPDIR` or `/tmp` + `/ac2-<user>`) while it runs, and the
+converter refuses to start while that lock is held, then takes it itself (making the file
+when it is missing, as the daemon does) so no daemon starts mid-run. A daemon run with
+another runtime directory than this environment names (`sudo -u ac2` without
+`XDG_RUNTIME_DIR`), or on Windows, where this is not checked, is not seen.
+
+Stop and disable the units before the run (`systemctl --user disable --now ac2d`), enable
+and start them after it, then check each is active (`systemctl --user is-active ac2d`): a
+daemon that starts while the converter holds the lock exits as "another ac2d is running",
+which its unit counts as a clean exit and does not restart.
 
 Each file is rewritten atomically; the original is kept beside it as `<name>.pre106` (the
 name the first run of this converter gave its backups; a sidecar: `<name>.pre107`; `.1`,
@@ -61,11 +66,16 @@ A file already in the new shape is left alone. Covers, per file:
   version and is left alone. The rows are streamed into the new file, never read whole
   (a log grows by a row a second, gigabytes on a meter that runs for years). The original
   is kept as `<name>.v3-<unix seconds>` (band: `.v2-`, `-2`, `-3`, … when taken), the name
-  the daemon gives a file it sets aside, which its autosave keeps where it deletes other
-  files it does not name: a hard link to the original, which takes no space (the new file
-  is a new inode). Where the filesystem has no hard links the original is copied to a
-  hidden temporary file beside it, synced, and only then renamed to the backup's name, so
-  a backup that has that name is always whole.
+  the daemon gives a file it sets aside: a hard link to the original. The new file is a new
+  inode and the old one lives on through the backup, so every converted log is on disk
+  twice (three times where the filesystem has no hard links: the original is then copied
+  to a hidden temporary file beside it, synced, and only then renamed to the backup's name,
+  so a backup that has that name is always whole). Before each log the free space on its
+  filesystem is checked: a log that would leave less than 64 MiB free beside its new copy
+  is refused with a message and left as it was, the others are converted, and the run
+  exits non-zero. The daemon's autosave keeps set-aside names forever: delete the backups
+  by hand once the new daemon has run and every meter's log is seen to continue (its rows
+  carry on from the old last row, `ac2 spl log` or the history strip).
 
 Deleted once every host has been converted.
 """
@@ -410,6 +420,8 @@ def copy_aside(path, names):
     only a `.convert-` file. Nothing else writes these names while the daemon's lock is
     held (see the module), so the check before the rename is not raced."""
     d = os.path.dirname(os.path.abspath(path))
+    # The copy and then the new file: twice the log's size.
+    check_space(path, 2 * os.stat(path).st_size)
     fd, tmp = tempfile.mkstemp(dir=d, prefix=".convert-")
     try:
         with os.fdopen(fd, "wb") as out, open(path, "rb") as src:
@@ -513,6 +525,28 @@ def rewrite_log(path, _convert, _keep):
     write_log(path, new.encode("utf-8") + b"\n", len(first), keep_log(tag))
 
 
+# Free space a log's conversion leaves on its filesystem at least, bytes: room for the
+# daemon's next rows, its autosave and its marks after the run.
+SPACE_MARGIN = 64 << 20
+
+
+class NoSpace(ValueError):
+    pass
+
+
+def check_space(path, size):
+    """Refuses to write `size` bytes beside `path` when that would leave less than
+    [`SPACE_MARGIN`] free: a card filled by the conversion would stop the daemon's own
+    writes."""
+    free = shutil.disk_usage(os.path.dirname(os.path.abspath(path))).free
+    if free < size + SPACE_MARGIN:
+        raise NoSpace(
+            f"not converted: {free >> 20} MiB free, {(size + SPACE_MARGIN) >> 20} MiB needed "
+            f"(the new copy, {size >> 20} MiB, and {SPACE_MARGIN >> 20} MiB to spare); the "
+            "old file stays until its backup is deleted, so free space and run this again"
+        )
+
+
 def write_log(path, head, skip, keep_fn):
     """Writes `head` and then the bytes of `path` after its first `skip` over `path`
     atomically, streamed; the original kept beside it by `keep_fn`. The bytes after the
@@ -520,6 +554,7 @@ def write_log(path, head, skip, keep_fn):
     torn row the daemon cuts off before its next append."""
     st = os.stat(path)
     check_owner(st)
+    check_space(path, st.st_size)
     mode = st.st_mode & 0o777
     keep = keep_fn(path, mode)
     d = os.path.dirname(os.path.abspath(path))
@@ -560,7 +595,8 @@ def runtime_dir():
         if d:
             return os.path.join(d, sub) if sub else d
     user = os.environ.get("USER") or os.environ.get("USERNAME") or "user"
-    return os.path.join(tempfile.gettempdir(), f"ac2-{user}")
+    # Rust's `std::env::temp_dir` on Unix: `$TMPDIR`, else `/tmp`, never probed.
+    return os.path.join(os.environ.get("TMPDIR") or "/tmp", f"ac2-{user}")
 
 
 class DaemonRunning(Exception):
@@ -569,16 +605,16 @@ class DaemonRunning(Exception):
 
 def hold_daemon_lock(path):
     """Takes the daemon's instance lock at `path` and returns its descriptor, held until
-    closed, or `None` without a lock file (no daemon ran there since the runtime directory
-    was made) or on Windows. Raises [`DaemonRunning`] while a daemon holds it: it appends to
-    its logs and rewrites its files while it runs, so a conversion then would lose rows or
-    be written over."""
+    closed, or `None` on Windows. The file and its directory (owner-only) are made when
+    missing, as the daemon makes them: after a reboot the runtime directory is empty, and a
+    lock not held would let a daemon start mid-run. Raises [`DaemonRunning`] while a daemon
+    holds it: it appends to its logs and rewrites its files while it runs, so a conversion
+    then would lose rows or be written over."""
     if fcntl is None:
         return None
-    try:
-        fd = os.open(path, os.O_RDONLY)
-    except FileNotFoundError:
-        return None
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    # Never truncated: the file's content is nothing, only its lock counts.
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -590,7 +626,9 @@ def hold_daemon_lock(path):
 
 
 def main(argv):
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--rig", action="append", default=[], help="a rig.json to convert")
     ap.add_argument("--cal", action="append", default=[], help="a calibration store to convert")
     ap.add_argument(
