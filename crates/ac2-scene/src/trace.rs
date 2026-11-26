@@ -895,10 +895,6 @@ pub fn display_traces(
 /// What an import note tells the operator.
 pub fn import_note(n: ImportNote) -> &'static str {
     match n {
-        ImportNote::SweepWithoutAnalysis => {
-            "sweep export without its analysis facts and impulse response (written by an \
-             older ac2): imported as its transfer function, distortion dropped"
-        }
         ImportNote::SweepOffGrid => {
             "sweep export off the grid its header names: the response was resampled and \
              the distortion (never resampled) dropped"

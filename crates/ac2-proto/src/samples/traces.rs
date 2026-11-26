@@ -139,7 +139,7 @@ pub(super) fn imported_trace_meta() -> TraceMeta {
         source: TraceSource::Imported {
             file_name: "sweep1.csv".into(),
             format: ImportFormat::Ac2Csv,
-            notes: vec![ImportNote::SweepWithoutAnalysis, ImportNote::IrTruncated],
+            notes: vec![ImportNote::SweepOffGrid, ImportNote::IrTruncated],
             ir_file: Some(Box::new(IrFile {
                 sample_rate_hz: Hz(48_000.0),
                 channels: 2,

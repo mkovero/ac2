@@ -1643,7 +1643,7 @@ display edits and are never applied to the stored data.
   response imports as a `sweep` trace. `source.imported` {`file_name`, `format`, `notes`,
   `ir_file`}:
   `notes` lists what the file held that the trace does not keep (`ImportNote`:
-  `sweep_without_analysis` — reserved, no import sets it; `sweep_off_grid` — distortion is never resampled;
+  `sweep_off_grid` — distortion is never resampled;
   `mic_curve_not_applied` — the export named a mic curve applied after capture, the
   columns are without it; `ir_truncated` — an impulse response longer than 65536 samples,
   cut around its peak). `ir_file` (`IrFile` \| nil) are the facts of an imported impulse

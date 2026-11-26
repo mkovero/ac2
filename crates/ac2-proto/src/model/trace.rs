@@ -326,9 +326,6 @@ pub struct NamedOperand {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ImportNote {
-    /// A sweep export without its analysis facts and impulse response (written before
-    /// they were exported): imported as its transfer function, the distortion dropped.
-    SweepWithoutAnalysis,
     /// A sweep export whose rows are off the grid in its header: the response was
     /// resampled, and distortion is never resampled, so it was dropped.
     SweepOffGrid,
