@@ -70,7 +70,7 @@ pub struct RigRoot<'a> {
 /// tag alone states no basis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClockTag<'a> {
-    /// `AGREE`, `FREE`, `TIMING`, `UNKNOWN`.
+    /// `AGREE`, `FREE`, `TRACKED +7.3 ppm`, `TIMING`, `UNKNOWN`.
     pub tag: &'a str,
     /// What the tag rests on.
     pub tip: &'a str,
@@ -729,6 +729,53 @@ mod tests {
                 "unreachable · this app is not connected to it",
                 "unreachable · not connected"
             ]
+        );
+    }
+
+    /// A rig the rig shown resamples onto its clock: its heading reads TRACKED with the
+    /// servo's rate on the tag, the pairing beside it, no not-locked words anywhere.
+    #[test]
+    fn a_tracked_rigs_heading_reads_tracked_with_the_rate() {
+        use ac2_proto::model::{PeerRelation, Tracking, TrackingMode};
+        let (mut r, inputs) = remote(RemoteLink::Up, Some(RemoteAudio::Streaming));
+        r.rigs[0].clock.relation = PeerRelation::Tracked;
+        r.rigs[0].clock.tracking = Some(Tracking {
+            mode: TrackingMode::Tracking {
+                rate_ppm: 7.31,
+                phase_sd: ac2_proto::units::Seconds(30e-6),
+            },
+            reacquired: 0,
+        });
+        let clocks = ac2_proto::samples::state().clocks;
+        let facts = |id, name, between| crate::clock_domain::RigClockFacts {
+            id: Some(id),
+            name,
+            rate_hz: Some(96_000),
+            clocks: &clocks,
+            between,
+            levels: None,
+        };
+        let d = crate::clock_domain::clock_domains(&[
+            facts(RigId(1), "pupu", &r.rigs[..]),
+            facts(RigId(2), "cm4", &[]),
+        ]);
+        let t = &d.rigs[1];
+        let (tag, tip) = (t.tag.as_deref().unwrap(), t.tip.as_deref().unwrap());
+        let pairing = pairing_text(&r, &inputs, RigId(2), ClockVerdict::OnTag);
+        let h = rig_heading(&RigRoot {
+            pairing: Some(&pairing),
+            clock: Some(ClockTag { tag, tip }),
+            ..root("cm4", false, false)
+        });
+        assert_eq!(h.details[0], "48 kHz TRACKED +7.3 ppm · paired · streaming");
+        assert_eq!(
+            h.describe,
+            "Paired · streaming\nTRACKED +7.3 ppm: resampled onto pupu's clock"
+        );
+        // With no tag on the heading the pairing says it in the same words.
+        assert_eq!(
+            pairing_text(&r, &inputs, RigId(2), ClockVerdict::InWords).text(),
+            "paired · streaming · TRACKED +7.3 ppm"
         );
     }
 }

@@ -1,5 +1,5 @@
 //! Which rigs of a list share a sample clock, as a tag on each rig's row and the words
-//! behind it: `AGREE`, `FREE`, `TIMING`, `UNKNOWN`.
+//! behind it: `AGREE`, `FREE`, `TRACKED`, `TIMING`, `UNKNOWN`.
 //!
 //! A transfer function between two rigs means something only when both count samples on
 //! one clock. Three kinds of evidence say whether they do, strongest first:
@@ -15,6 +15,10 @@
 //! Neither 2 nor 3 can prove a lock: block stamps resolve about 2 ppm over a minute, and
 //! two free crystals can sit that close. Both therefore earn the same tag, `AGREE`, and
 //! the tooltip states which of the two the agreement rests on ([`Basis`]).
+//!
+//! A rig another rig's daemon resamples onto its own clock (`docs/design/tracked-clocks.md`)
+//! is its own domain, tagged `TRACKED` with the servo's rate: its clock still differs, and a
+//! transfer function across the two runs only because the samples are re-timed.
 //!
 //! `LOCKED` is reserved: no tag reads it. It is for rigs shown to hold no drift over a
 //! long window, the one evidence that tells a shared clock from two crystals that happen
@@ -110,7 +114,7 @@ pub enum Domain {
 /// One rig's row tag.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DomainTag {
-    /// The tag: `AGREE`, `AGREE A`, `FREE`, `TIMING`, `UNKNOWN`; `None`
+    /// The tag: `AGREE`, `AGREE A`, `FREE`, `TRACKED +7.3 ppm`, `TIMING`, `UNKNOWN`; `None`
     /// where there is nothing to say (no stream, or no other rig to compare with).
     pub tag: Option<String>,
     /// The tooltip: the other rigs of the group and the basis, or what differs, or what is
@@ -203,6 +207,13 @@ enum Differ {
     /// The two figures against each rig's system clock differ.
     BySystemClocks {
         ppm: f64,
+    },
+    /// The daemon of rig `onto` resamples rig `resampled` onto its own clock; `ppm`: its
+    /// servo's rate, `resampled` against `onto` (`None` while it places the samples anew).
+    Tracked {
+        resampled: String,
+        onto: String,
+        ppm: Option<f64>,
     },
 }
 
@@ -373,7 +384,23 @@ pub fn clock_domains(rigs: &[RigClockFacts<'_>]) -> ClockDomains {
         }
         let others = || active.iter().copied().filter(|&j| j != i);
         let alone = others().all(|j| matches!(out.pairs[i][j], Pair::Differ(_)));
-        out.rigs[i] = if alone {
+        // Resampled onto another rig's clock: its own domain whatever the rest says, and
+        // the tag says so with the rate the heading's words would.
+        let tracked = others().find_map(|j| match &out.pairs[i][j] {
+            Pair::Differ(Differ::Tracked {
+                resampled,
+                onto,
+                ppm,
+            }) if *resampled == out.names[i] => Some((onto.clone(), *ppm)),
+            _ => None,
+        });
+        out.rigs[i] = if let Some((onto, ppm)) = tracked {
+            DomainTag {
+                tag: Some(tracked_tag(ppm)),
+                tip: Some(format!("resampled onto {onto}'s clock")),
+                domain: Domain::Own,
+            }
+        } else if alone {
             DomainTag {
                 tag: Some("FREE".into()),
                 tip: Some(out.own_tip(i, others())),
@@ -488,6 +515,15 @@ impl ClockDomains {
                 "{an} runs {} ppm against {bn} by system clocks",
                 format::signed(*ppm, 1)
             ),
+            Pair::Differ(Differ::Tracked {
+                resampled,
+                onto,
+                ppm,
+            }) => {
+                let rate =
+                    ppm.map_or_else(String::new, |p| format!(", {} ppm", format::signed(p, 1)));
+                format!("{resampled} resampled onto {onto}'s clock{rate}")
+            }
             _ => format!("{an} and {bn} are not shown to differ"),
         }
     }
@@ -682,6 +718,14 @@ fn tag_of(rel: &PeerRelation) -> &'static str {
     }
 }
 
+/// A tracked rig's tag: `TRACKED +7.3 ppm`, the servo's rate as the rig's heading says it.
+fn tracked_tag(ppm: Option<f64>) -> String {
+    match ppm {
+        Some(p) => format!("{} {} ppm", between_rigs::TRACKED, format::signed(p, 1)),
+        None => between_rigs::TRACKED.to_owned(),
+    }
+}
+
 /// A verdict's words with what backs it, said as resting on the levels.
 fn with_levels(head: String, details: &[String]) -> String {
     let mut parts = vec![head];
@@ -744,12 +788,10 @@ fn judged(
             NotLockedReason::OtherRate { .. } => Differ::Rates,
         }),
         // Resampled onto the measuring rig's clock: the two clocks still differ.
-        PeerRelation::Tracked => Pair::Differ(Differ::Cross {
-            ppm: -between_rigs::tracked_rate(clock)
-                .or(clock.ppm)
-                .unwrap_or(0.0),
-            over: clock.span.map_or(0.0, |s| s.0),
-            levels: rest,
+        PeerRelation::Tracked => Pair::Differ(Differ::Tracked {
+            resampled: other.name.to_owned(),
+            onto: by.name.to_owned(),
+            ppm: between_rigs::tracked_rate(clock),
         }),
         PeerRelation::CantTell { reason } => Pair::CantTell(vec![said(match reason {
             CantTellReason::NoAudio => format!("no audio between {} and {}", by.name, other.name),

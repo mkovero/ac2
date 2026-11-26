@@ -184,6 +184,41 @@ fn every_hover_is_short() {
         ));
     }
 
+    // A tracked rig's heading at the widest rate the servo resamples, under a long rig name.
+    let clocks = ac2_proto::samples::state().clocks;
+    let mut seen = ac2_proto::samples::remote_state().rigs;
+    seen.retain(|r| r.clock.relation == ac2_proto::model::PeerRelation::Tracked);
+    seen.truncate(1);
+    seen[0].clock.tracking = Some(ac2_proto::model::Tracking {
+        mode: ac2_proto::model::TrackingMode::Tracking {
+            rate_ppm: -999.9,
+            phase_sd: Seconds(30e-6),
+        },
+        reacquired: 0,
+    });
+    let facts = |id, name, between| crate::clock_domain::RigClockFacts {
+        id: Some(id),
+        name,
+        rate_hz: Some(96_000),
+        clocks: &clocks,
+        between,
+        levels: None,
+    };
+    let d = crate::clock_domain::clock_domains(&[
+        facts(ac2_proto::units::RigId(1), RIG, &seen[..]),
+        facts(seen[0].rig, "ketunkolo", &[]),
+    ]);
+    let t = &d.rigs[1];
+    assert_eq!(t.tag.as_deref(), Some("TRACKED −999.9 ppm"));
+    tips.push((
+        "tracked tag".into(),
+        format!(
+            "{}: {}",
+            t.tag.as_deref().unwrap_or_default(),
+            t.tip.as_deref().unwrap_or_default()
+        ),
+    ));
+
     for (what, text) in &tips {
         check(what, text);
     }

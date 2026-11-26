@@ -5,6 +5,7 @@ use super::*;
 
 const PUPU: RigId = RigId(1);
 const KETUNKOLO: RigId = RigId(2);
+const CM4: RigId = RigId(3);
 
 fn synced(maxerror_us: u32) -> SystemClock {
     SystemClock::Synced { maxerror_us }
@@ -478,4 +479,46 @@ fn nothing_to_compare_is_no_tag() {
     let d = clock_domains(&[rig("pupu", 96_000, &c), idle, rig("ketunkolo", 96_000, &c)]);
     assert_eq!(tags(&d), [Some("AGREE"), None, Some("AGREE")]);
     assert!(tip(&d, 0).starts_with("rates agree with ketunkolo within"));
+}
+
+/// A rig another rig's daemon resamples onto its clock is its own domain, tagged with the
+/// servo's rate as the rig's heading says it; the rigs that agree stay a group.
+#[test]
+fn a_tracked_rig_is_its_own_domain_tagged_tracked() {
+    let (pupu, ketunkolo, cm4) = (at(0.2, 3), at(-0.1, 3027), at(7.3, 629_500));
+    let mut seen = remote(CM4, PeerRelation::Tracked, Some(7.28));
+    seen[0].clock.tracking = Some(ac2_proto::model::Tracking {
+        mode: ac2_proto::model::TrackingMode::Tracking {
+            rate_ppm: 7.31,
+            phase_sd: Seconds(30e-6),
+        },
+        reacquired: 0,
+    });
+    let d = clock_domains(&[
+        RigClockFacts {
+            id: Some(PUPU),
+            between: &seen,
+            ..rig("pupu", 96_000, &pupu)
+        },
+        RigClockFacts {
+            id: Some(KETUNKOLO),
+            ..rig("ketunkolo", 96_000, &ketunkolo)
+        },
+        RigClockFacts {
+            id: Some(CM4),
+            ..rig("cm4", 96_000, &cm4)
+        },
+    ]);
+    assert_eq!(
+        tags(&d),
+        [Some("AGREE"), Some("AGREE"), Some("TRACKED +7.3 ppm")]
+    );
+    assert_eq!(tip(&d, 2), "resampled onto pupu's clock");
+    assert_eq!(d.rigs[2].domain, Domain::Own);
+    assert_eq!(
+        d.same_domain(0, 2),
+        SameDomain::No {
+            reason: "cm4 resampled onto pupu's clock, +7.3 ppm".into()
+        }
+    );
 }
