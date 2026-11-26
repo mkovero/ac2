@@ -61,7 +61,6 @@ fn the_connection_page_says_each_rigs_clock() {
         s.clocks = Clocks {
             system: SystemClock::Synced { maxerror_us: 504 },
             rtc: ac2_proto::model::RtcState::NotRead,
-            trust: ac2_proto::model::ClockTrust::Synced,
             capture: Some(DeviceClock {
                 device: DeviceId("fake:loop".into()),
                 rate: SampleClock::Measuring,
@@ -77,8 +76,7 @@ fn the_connection_page_says_each_rigs_clock() {
     let mut s = pupu(&t).daemon().cloned().expect("pupu's state");
     s.clocks = Clocks {
         system: SystemClock::Synced { maxerror_us: 3027 },
-        rtc: ac2_proto::model::RtcState::NotRead,
-        trust: ac2_proto::model::ClockTrust::Synced,
+        rtc: ac2_proto::model::RtcState::Valid,
         capture: Some(DeviceClock {
             device: DeviceId("system".into()),
             rate: SampleClock::Measured {
@@ -102,7 +100,7 @@ fn the_connection_page_says_each_rigs_clock() {
     );
     assert_eq!(
         t.st.trust_lines()[1],
-        "pupu · time from the synced system clock · Leq windows carry across a restart"
+        "pupu · time from the synced system clock, RTC agrees · Leq windows carry across a power cut"
     );
 }
 
@@ -116,14 +114,13 @@ fn the_connection_page_says_what_the_time_rests_on() {
                 maxerror_us: 16_000_000,
             },
             rtc: ac2_proto::model::RtcState::Valid,
-            trust: ac2_proto::model::ClockTrust::Rtc,
             capture: None,
             stamp_map: None,
         }
     });
     assert_eq!(
         t.st.trust_lines(),
-        vec!["time from the RTC · Leq windows carry across a restart".to_string()]
+        vec!["time from the RTC · Leq windows carry across a power cut".to_string()]
     );
 }
 
@@ -132,7 +129,6 @@ fn measured(ppm: f64) -> Clocks {
     Clocks {
         system: SystemClock::Synced { maxerror_us: 504 },
         rtc: ac2_proto::model::RtcState::NotRead,
-        trust: ac2_proto::model::ClockTrust::Synced,
         capture: Some(DeviceClock {
             device: DeviceId("system".into()),
             rate: SampleClock::Measured {

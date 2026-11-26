@@ -605,7 +605,7 @@ fn slow_turned_on_mid_stream_a_paired_rig_gets_its_audio() {
     std::fs::create_dir_all(&b_dir).unwrap();
     let mut cfg = settings_config(realtime_rig(), &b_dir, &app, Some(store(&b_dir)));
     cfg.name = "rig-b".into();
-    cfg.system_clock = synced;
+    cfg.system_clock = synced.clone();
     let b = Daemon::start(cfg).unwrap();
     let a_dir = dir.path().join("a");
     std::fs::create_dir_all(&a_dir).unwrap();

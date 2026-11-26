@@ -204,6 +204,7 @@ pub fn parse_utc_iso(s: &str) -> Option<u64> {
 pub fn clock_name(c: LogClock) -> &'static str {
     match c {
         LogClock::Synced => "synced",
+        LogClock::SyncedRtc => "synced_rtc",
         LogClock::Unsynced => "unsynced",
         LogClock::Rtc => "rtc",
         LogClock::Derived => "derived",
@@ -215,6 +216,7 @@ pub fn clock_name(c: LogClock) -> &'static str {
 pub fn parse_clock(s: &str) -> Option<LogClock> {
     Some(match s {
         "synced" => LogClock::Synced,
+        "synced_rtc" => LogClock::SyncedRtc,
         "unsynced" => LogClock::Unsynced,
         "rtc" => LogClock::Rtc,
         "derived" => LogClock::Derived,

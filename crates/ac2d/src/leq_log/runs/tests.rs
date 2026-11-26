@@ -338,51 +338,75 @@ fn a_synchronised_clock_restamps_the_runs_unsynced_rows() {
     assert_eq!(log.rows(), back);
 }
 
-/// Rows stamped under an RTC's trust keep their time when the clock synchronises later in
-/// the run; the unsynced ones beside them are re-stamped.
+/// Rows stamped under an RTC's trust are re-stamped with the unsynced ones when the clock
+/// synchronises later in the run: the RTC's drift, which the synchronisation steps out, must
+/// not make the run's wall times jump. Rows already on a synchronised clock keep theirs.
 #[test]
-fn rtc_rows_keep_their_time_when_the_clock_synchronises() {
-    let mut r = rows(5, LogClock::Rtc);
+fn rtc_rows_are_restamped_when_the_clock_synchronises() {
+    let mut r = rows(6, LogClock::Rtc);
     r[2].clock = LogClock::Unsynced;
-    r[3].clock = LogClock::Unsynced;
     r[4].clock = LogClock::Synced;
+    r[5].clock = LogClock::SyncedRtc;
     let mut log = LeqLog::from_rows(r.clone(), Vec::new());
-    let synced = WallNs((T0 + 10_000) * NS);
+    // The RTC ran 3 min fast: the synchronised time at second 4 is behind the RTC's.
+    let synced = WallNs((T0 + 4 - 180) * NS);
     log.restamp(0, 4, synced);
     let back = log.rows();
-    assert_eq!(&back[..2], &r[..2], "the RTC's rows as logged");
-    for (k, row) in back.iter().enumerate().take(4).skip(2) {
-        assert_eq!(row.clock, LogClock::Derived);
-        assert_eq!(row.start.0, synced.0 - (4 - k as u64) * NS);
+    for (k, row) in back.iter().enumerate().take(4) {
+        assert_eq!(row.clock, LogClock::Derived, "{k}");
+        assert_eq!(row.start.0, synced.0 - (4 - k as u64) * NS, "{k}");
+    }
+    assert_eq!(&back[4..], &r[4..], "the synchronised rows as logged");
+    assert!(back.windows(2).all(|w| w[0].start < w[1].start), "{back:?}");
+}
+
+/// Across a reboot a gap is measured only between wall times on one time base: the RTC at
+/// both ends; the synchronised clock at both ends; or a synchronised clock the RTC agreed
+/// with before the cut and the RTC after it (the kernel set the new boot's clock from that
+/// RTC). A synchronised clock never seen to agree with the RTC, against the RTC, is two
+/// clocks that may be any distance apart: unknown. So is anything unsynced.
+#[test]
+fn a_gap_across_a_reboot_is_known_only_on_one_time_base() {
+    use LogClock::*;
+    let all = [Synced, SyncedRtc, Unsynced, Rtc, Derived, NotStated];
+    let known = |last: LogClock, at_start: LogClock| {
+        let on_sync = |c| matches!(c, Synced | SyncedRtc | Derived | NotStated);
+        let on_rtc = |c| matches!(c, Rtc | SyncedRtc);
+        (on_sync(last) && on_sync(at_start)) || (on_rtc(last) && on_rtc(at_start))
+    };
+    // The cases the meter meets, said out.
+    assert!(known(Rtc, Rtc));
+    assert!(known(Synced, Synced));
+    assert!(known(SyncedRtc, Rtc));
+    assert!(known(Rtc, SyncedRtc));
+    assert!(!known(Synced, Rtc));
+    assert!(!known(Rtc, Synced));
+    assert!(!known(Derived, Rtc));
+    let mark = || Some(mark(99 + RESERVE_S, 1_600_000));
+    let cut = T0 + 99 + 3_600;
+    for last in all {
+        for at_start in all {
+            assert_eq!(last.spans_to(at_start), known(last, at_start));
+            let mut log = restored(rows(100, last), mark());
+            let s = log.begin_run(&now("boot-b", 5_000, cut, at_start));
+            let want = if known(last, at_start) {
+                (99 + 3_600, LogGap::Known)
+            } else {
+                (100 + RESERVE_S, LogGap::Unknown)
+            };
+            assert_eq!((s.first, s.gap), want, "{last:?} -> {at_start:?}");
+            if s.gap == LogGap::Unknown {
+                assert_eq!(log.runs.floor, 100 + RESERVE_S);
+            }
+        }
     }
 }
 
-/// Across a reboot the RTC's time counts as a trusted wall clock at both ends: a power cut
-/// of an hour is an hour of known gap. With either end untrusted, or the clock now behind
-/// the last row (an RTC that agreed with a clock it set wrong), the gap is unknown, never
-/// negative or zero.
+/// On one base, a clock now behind the last row (an RTC that agreed with a clock it set
+/// wrong) leaves the gap unknown, never negative or zero.
 #[test]
-fn an_rtc_at_both_ends_measures_the_gap_and_nothing_less_does() {
+fn a_clock_behind_the_last_row_leaves_the_gap_unknown() {
     let mark = || Some(mark(99 + RESERVE_S, 1_600_000));
-    let cut = T0 + 99 + 3_600;
-    let mut log = restored(rows(100, LogClock::Rtc), mark());
-    let s = log.begin_run(&now("boot-b", 5_000, cut, LogClock::Rtc));
-    assert_eq!((s.first, s.gap), (99 + 3_600, LogGap::Known));
-
-    for (last, at_start) in [
-        (LogClock::Rtc, LogClock::Unsynced),
-        (LogClock::Unsynced, LogClock::Rtc),
-    ] {
-        let mut log = restored(rows(100, last), mark());
-        let s = log.begin_run(&now("boot-b", 5_000, cut, at_start));
-        assert_eq!(
-            (s.first, s.gap),
-            (100 + RESERVE_S, LogGap::Unknown),
-            "{last:?} {at_start:?}"
-        );
-        assert_eq!(log.runs.floor, 100 + RESERVE_S);
-    }
-
     for wall in [T0 + 99, T0 + 50, T0 - 86_400] {
         let mut log = restored(rows(100, LogClock::Rtc), mark());
         let s = log.begin_run(&now("boot-b", 5_000, wall, LogClock::Rtc));

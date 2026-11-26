@@ -56,8 +56,7 @@
         "system": {
           "maxerror_us": 1000,
           "type": "synced"
-        },
-        "trust": "synced"
+        }
       },
       "delay_findings": [],
       "delays": [

@@ -92,8 +92,8 @@ use ac2_zmq::{Context, PublicKey, Socket, SocketType, TcpLiveness};
 
 pub use config::{
     AutosaveConfig, BootIdSource, DEFAULT_PORT, DaemonConfig, DedupLimits, Listen, ListenError,
-    LocalClock, Mdns, NetworkSecurity, ReplayLimits, RigIdSource, RtcSource, SystemClockSource,
-    WallClockSource, WallShift, pid_file, runtime_dir,
+    LocalClock, Mdns, NetworkSecurity, ReplayLimits, RigIdSource, RtcSource, SettableClock,
+    SystemClockSource, WallClockSource, WallShift, pid_file, runtime_dir,
 };
 pub use network::{
     Backoff, Interfaces, NetBind, NetInterface, NetListen, NetPort, NetReason, NetStatus,

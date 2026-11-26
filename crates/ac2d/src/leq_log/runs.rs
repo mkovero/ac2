@@ -5,7 +5,8 @@
 //! counted. A new run starts above everything issued and everything the mark reserved:
 //! within this process at `last + d`, `d` the whole seconds the boot clock counted since
 //! the last index issued; the first run of a process at `max(mark + 1, last + d)`, `d` from
-//! the boot clock (same boot), else from trusted wall clocks, else 1 with the gap unknown.
+//! the boot clock (same boot), else from wall clocks on one time base (the last row's and
+//! now's, [`LogClock::spans_to`]), else 1 with the gap unknown.
 //!
 //! The mark is written by the log's write thread, never here: the job asks for the next
 //! reservation a minute before its index reaches the stored one, and a run's first rows are
@@ -195,7 +196,7 @@ impl Runs {
                         now.boot_ms
                             .checked_sub(m.anchor.boot_ms_at(l.second))
                             .map(|ms| l.second + 1 + ms / 1000)
-                    } else if l.clock.trusted() && now.clock.trusted() {
+                    } else if l.clock.spans_to(now.clock) {
                         // A row's wall time is where its second starts.
                         now.wall_ns
                             .checked_sub(l.start.0)
@@ -419,9 +420,11 @@ impl LeqLog {
     }
 
     /// The clock became synchronised at second `at` of run `run`, whose wall time then was
-    /// `wall`: the run's rows logged unsynced are re-stamped from their distance in seconds
-    /// to it (within a run the index keeps to the boot clock) and marked derived. Their
-    /// band periods stay as judged.
+    /// `wall`: the run's rows logged unsynced or on the RTC are re-stamped from their
+    /// distance in seconds to it (within a run the index keeps to the boot clock) and marked
+    /// derived. An RTC's time is off by however far the RTC drifted, which the
+    /// synchronisation may step out at once: kept, the run's wall times would jump there,
+    /// backwards when the RTC ran fast. Their band periods stay as judged.
     pub(crate) fn restamp(&mut self, run: u32, at: u64, wall: WallNs) {
         let stamp = |second: u64| WallNs(wall.0.saturating_sub(at.saturating_sub(second) * NS));
         let spl = self
@@ -429,7 +432,7 @@ impl LeqLog {
             .iter_mut()
             .rev()
             .chain(self.runs.held.iter_mut().rev());
-        for r in spl.filter(|r| r.run == run && r.clock == LogClock::Unsynced) {
+        for r in spl.filter(|r| r.run == run && restamped(r.clock)) {
             r.start = stamp(r.second);
             r.clock = LogClock::Derived;
         }
@@ -438,11 +441,17 @@ impl LeqLog {
             .iter_mut()
             .rev()
             .chain(self.runs.held_bands.iter_mut().rev());
-        for r in bands.filter(|r| r.run == run && r.clock == LogClock::Unsynced) {
+        for r in bands.filter(|r| r.run == run && restamped(r.clock)) {
             r.start = stamp(r.second);
             r.clock = LogClock::Derived;
         }
     }
+}
+
+/// Whether a row stamped under `c` is re-stamped when its run's clock becomes
+/// synchronised: its time rests on no synchronised clock.
+fn restamped(c: LogClock) -> bool {
+    matches!(c, LogClock::Unsynced | LogClock::Rtc)
 }
 
 impl Runs {

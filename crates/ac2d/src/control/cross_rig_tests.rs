@@ -27,7 +27,6 @@ fn clocks(system: SystemClock, ppm: f64) -> Clocks {
     Clocks {
         system,
         rtc: ac2_proto::model::RtcState::NotRead,
-        trust: ac2_proto::model::ClockTrust::Synced,
         capture: Some(DeviceClock {
             device: DeviceId("fake".into()),
             rate: SampleClock::Measured {

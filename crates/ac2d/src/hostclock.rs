@@ -160,23 +160,10 @@ fn host_zone_name() -> Option<String> {
     iana_time_zone::get_timezone().ok()
 }
 
-/// The daemon's trust in its wall clock for the system clock's status, the RTC's state and
-/// whether the clock was stepped since the RTC last agreed (`docs/design/protocol-next.md`
-/// §7). A synchronised clock needs nothing else; one the OS states nothing about is a
-/// desktop's, kept by network time without saying so; an unsynchronised one is as good as
-/// the RTC it agrees with, until a step shows it no longer runs from that time.
-pub(crate) fn trust(system: SystemClock, rtc: RtcState, stepped: bool) -> ClockTrust {
-    match system {
-        SystemClock::Synced { .. } | SystemClock::NotStated => ClockTrust::Synced,
-        SystemClock::Unsynced { .. } if rtc == RtcState::Valid && !stepped => ClockTrust::Rtc,
-        SystemClock::Unsynced { .. } => ClockTrust::Unknown,
-    }
-}
-
-/// How far the wall clock may move against the boot clock between two readings before it
-/// counts as stepped, ms: an unsynchronised clock and the boot clock run on the same
-/// crystal, so only a step (or a slew far beyond anything a clock is slewed by in a
-/// minute) moves them apart.
+/// How far the wall clock may move against the boot clock between two readings of the RTC
+/// before it counts as stepped, ms: an unsynchronised clock and the boot clock run on the
+/// same crystal, and a synchronised one is slewed by at most 0.5 ms a second (30 ms over
+/// the minute between readings), so only a step moves them this far apart.
 pub(crate) const STEP_MS: i64 = 2000;
 
 /// What the meter jobs read of the host's clocks once a second: the control thread writes
@@ -211,15 +198,15 @@ fn system_code(c: SystemClock) -> u8 {
 }
 
 impl HostClock {
-    /// The clocks as read now.
+    /// The clocks with the system clock's status as read now; the RTC is taken by
+    /// [`Self::set_rtc`] (until then it vouches for nothing).
     pub(crate) fn new(
         system: SystemClock,
-        rtc: RtcState,
         wall: WallClockSource,
         boot_id: String,
         local: LocalClock,
     ) -> Self {
-        let h = Self {
+        Self {
             system: AtomicU8::new(system_code(system)),
             rtc_valid: AtomicBool::new(false),
             stepped: AtomicBool::new(false),
@@ -227,21 +214,20 @@ impl HostClock {
             wall,
             boot_id,
             local,
-        };
-        h.set_rtc(rtc);
-        h
+        }
     }
 
     /// A host clock for a job run without a daemon: the OS's wall clock, this boot.
     #[cfg(test)]
     pub(crate) fn stated(system: SystemClock, rtc: RtcState, local: LocalClock) -> Self {
-        Self::new(
+        let h = Self::new(
             system,
-            rtc,
             WallClockSource::Os,
             boot_id(&BootIdSource::Os),
             local,
-        )
+        );
+        h.set_rtc(rtc, h.sample());
+        h
     }
 
     /// Now on the meters' wall clock, ns since the Unix epoch.
@@ -254,10 +240,15 @@ impl HostClock {
         self.wall.of(os_ns)
     }
 
-    fn offset_now(&self) -> i64 {
-        let wall_ms = i64::try_from(self.wall_ns() / 1_000_000).unwrap_or(i64::MAX);
-        let boot = i64::try_from(boot_ms()).unwrap_or(i64::MAX);
-        wall_ms - boot
+    /// The wall clock and the boot clock read together, ns and ms: what an RTC reading is
+    /// taken against and the step baseline it sets, so a step cannot fall between them.
+    pub(crate) fn sample(&self) -> (u64, u64) {
+        (self.wall_ns(), boot_ms())
+    }
+
+    fn offset_of((wall_ns, boot_ms): (u64, u64)) -> i64 {
+        let wall_ms = i64::try_from(wall_ns / 1_000_000).unwrap_or(i64::MAX);
+        wall_ms - i64::try_from(boot_ms).unwrap_or(i64::MAX)
     }
 
     fn system(&self) -> SystemClock {
@@ -268,31 +259,40 @@ impl HostClock {
         }
     }
 
-    /// The trust now. While it rests on the RTC, the wall clock is held against the boot
-    /// clock first: moved by more than [`STEP_MS`] since the RTC agreed, it was stepped,
-    /// and the RTC's word no longer covers it until the RTC agrees again.
+    /// Whether the RTC agrees with the wall clock now: it read valid, and the wall clock,
+    /// held against the boot clock, has not moved by more than [`STEP_MS`] since. A clock
+    /// moved further was stepped, and the RTC's word no longer covers it until the RTC
+    /// agrees again, synchronised or not: a synchronised clock stepped away from the RTC
+    /// no longer rests on it either.
+    fn rtc_agrees(&self) -> bool {
+        if !self.rtc_valid.load(Ordering::SeqCst) {
+            return false;
+        }
+        if self.stepped.load(Ordering::SeqCst) {
+            return false;
+        }
+        let moved = Self::offset_of(self.sample()) - self.offset_ms.load(Ordering::SeqCst);
+        if moved.abs() <= STEP_MS {
+            return true;
+        }
+        if !self.stepped.swap(true, Ordering::SeqCst) {
+            tracing::warn!(
+                "the system clock was stepped by {:+.1} s since the RTC agreed with it: the \
+                 RTC does not vouch for it until it agrees again",
+                moved as f64 / 1000.0
+            );
+        }
+        false
+    }
+
+    /// The trust now ([`ClockTrust::of`], the RTC counted only while it agrees).
     pub(crate) fn trust(&self) -> ClockTrust {
-        let system = self.system();
-        let rtc = if self.rtc_valid.load(Ordering::SeqCst) {
+        let rtc = if self.rtc_agrees() {
             RtcState::Valid
         } else {
             RtcState::Invalid
         };
-        let mut stepped = self.stepped.load(Ordering::SeqCst);
-        if trust(system, rtc, stepped) == ClockTrust::Rtc {
-            let moved = self.offset_now() - self.offset_ms.load(Ordering::SeqCst);
-            if moved.abs() > STEP_MS {
-                if !self.stepped.swap(true, Ordering::SeqCst) {
-                    tracing::warn!(
-                        "the system clock was stepped by {:+.1} s while it rested on the RTC: \
-                         it is not trusted until the RTC agrees with it again",
-                        moved as f64 / 1000.0
-                    );
-                }
-                stepped = true;
-            }
-        }
-        trust(system, rtc, stepped)
+        ClockTrust::of(self.system(), rtc)
     }
 
     /// Whether the clock was stepped since the RTC last agreed.
@@ -302,11 +302,13 @@ impl HostClock {
 
     /// What a log row stamped now rests on.
     pub(crate) fn clock(&self) -> LogClock {
-        match (self.trust(), self.system()) {
-            (ClockTrust::Synced, SystemClock::NotStated) => LogClock::NotStated,
-            (ClockTrust::Synced, _) => LogClock::Synced,
-            (ClockTrust::Rtc, _) => LogClock::Rtc,
-            (ClockTrust::Unknown, _) => LogClock::Unsynced,
+        let agrees = self.rtc_agrees();
+        match self.system() {
+            SystemClock::NotStated => LogClock::NotStated,
+            SystemClock::Synced { .. } if agrees => LogClock::SyncedRtc,
+            SystemClock::Synced { .. } => LogClock::Synced,
+            SystemClock::Unsynced { .. } if agrees => LogClock::Rtc,
+            SystemClock::Unsynced { .. } => LogClock::Unsynced,
         }
     }
 
@@ -315,11 +317,12 @@ impl HostClock {
         self.system.store(system_code(c), Ordering::Relaxed);
     }
 
-    /// Takes a new reading of the RTC: valid, it is where the wall clock is held from now
-    /// on, any step before it forgotten (the clock agrees with the RTC again).
-    pub(crate) fn set_rtc(&self, rtc: RtcState) {
+    /// Takes a new reading of the RTC, read against the clocks at `at` ([`Self::sample`]):
+    /// valid, it is where the wall clock is held from then on, any step before it forgotten
+    /// (the clock agrees with the RTC again).
+    pub(crate) fn set_rtc(&self, rtc: RtcState, at: (u64, u64)) {
         if rtc == RtcState::Valid {
-            self.offset_ms.store(self.offset_now(), Ordering::SeqCst);
+            self.offset_ms.store(Self::offset_of(at), Ordering::SeqCst);
             self.stepped.store(false, Ordering::SeqCst);
         }
         self.rtc_valid
@@ -411,16 +414,10 @@ mod tests {
             RtcState::NotRead,
         ];
         for rtc in rtcs {
-            for stepped in [false, true] {
-                assert_eq!(trust(SYNCED, rtc, stepped), Synced);
-                assert_eq!(trust(SystemClock::NotStated, rtc, stepped), Synced);
-                let want = if rtc == RtcState::Valid && !stepped {
-                    Rtc
-                } else {
-                    Unknown
-                };
-                assert_eq!(trust(UNSYNCED, rtc, stepped), want, "{rtc:?} {stepped}");
-            }
+            assert_eq!(ClockTrust::of(SYNCED, rtc), Synced);
+            assert_eq!(ClockTrust::of(SystemClock::NotStated, rtc), Synced);
+            let want = if rtc == RtcState::Valid { Rtc } else { Unknown };
+            assert_eq!(ClockTrust::of(UNSYNCED, rtc), want, "{rtc:?}");
         }
     }
 
@@ -428,18 +425,18 @@ mod tests {
         let shift = crate::config::WallShift::new(0);
         let h = HostClock::new(
             system,
-            rtc,
             WallClockSource::Shifted(shift.clone()),
             "boot".into(),
             LocalClock::Host,
         );
+        h.set_rtc(rtc, h.sample());
         (h, shift)
     }
 
-    /// A step drops the RTC's trust until the RTC agrees again; a step while synced, or
-    /// within the bound, does not.
+    /// A step drops the RTC's word until the RTC agrees again: unsynced, the trust with it;
+    /// synced, the row's second base. Within the bound nothing changes.
     #[test]
-    fn a_step_drops_the_rtc_trust_until_the_rtc_agrees_again() {
+    fn a_step_drops_the_rtc_until_it_agrees_again() {
         let (h, shift) = shifted(UNSYNCED, RtcState::Valid);
         assert_eq!(h.trust(), ClockTrust::Rtc);
         assert_eq!(h.clock(), LogClock::Rtc);
@@ -455,16 +452,49 @@ mod tests {
             ClockTrust::Unknown,
             "stays until the RTC is read"
         );
-        h.set_rtc(RtcState::Disagrees { by_s: 3 });
+        h.set_rtc(RtcState::Disagrees { by_s: 3 }, h.sample());
         assert_eq!(h.trust(), ClockTrust::Unknown);
-        h.set_rtc(RtcState::Valid);
+        h.set_rtc(RtcState::Valid, h.sample());
         assert_eq!(h.trust(), ClockTrust::Rtc);
         assert!(!h.stepped());
 
         let (h, shift) = shifted(SYNCED, RtcState::Valid);
+        assert_eq!(h.clock(), LogClock::SyncedRtc);
+        shift.set_ms(1500);
+        assert_eq!(h.clock(), LogClock::SyncedRtc, "within the bound");
         shift.set_ms(3_600_000);
         assert_eq!(h.trust(), ClockTrust::Synced);
         assert_eq!(h.clock(), LogClock::Synced);
+        assert!(h.stepped());
+        h.set_rtc(RtcState::Valid, h.sample());
+        assert_eq!(h.clock(), LogClock::SyncedRtc);
+    }
+
+    /// What a row rests on, for every status against the RTC agreeing or not.
+    #[test]
+    fn a_rows_clock_names_every_base_it_rests_on() {
+        for (system, rtc, want) in [
+            (SYNCED, RtcState::Valid, LogClock::SyncedRtc),
+            (SYNCED, RtcState::Invalid, LogClock::Synced),
+            (SYNCED, RtcState::Absent, LogClock::Synced),
+            (SYNCED, RtcState::Disagrees { by_s: 3 }, LogClock::Synced),
+            (UNSYNCED, RtcState::Valid, LogClock::Rtc),
+            (UNSYNCED, RtcState::Invalid, LogClock::Unsynced),
+            (
+                UNSYNCED,
+                RtcState::Disagrees { by_s: 3 },
+                LogClock::Unsynced,
+            ),
+            (
+                SystemClock::NotStated,
+                RtcState::NotRead,
+                LogClock::NotStated,
+            ),
+            (SystemClock::NotStated, RtcState::Valid, LogClock::NotStated),
+        ] {
+            let (h, _shift) = shifted(system, rtc);
+            assert_eq!(h.clock(), want, "{system:?} {rtc:?}");
+        }
     }
 
     #[test]
@@ -474,9 +504,9 @@ mod tests {
         h.set_system(SYNCED);
         assert!(!h.time_of_day_unknown());
         h.set_system(UNSYNCED);
-        h.set_rtc(RtcState::Valid);
+        h.set_rtc(RtcState::Valid, h.sample());
         assert!(!h.time_of_day_unknown());
-        h.set_rtc(RtcState::Invalid);
+        h.set_rtc(RtcState::Invalid, h.sample());
         assert!(h.time_of_day_unknown());
         let ns = HostClock::stated(SystemClock::NotStated, RtcState::NotRead, LocalClock::Host);
         assert!(!ns.time_of_day_unknown());

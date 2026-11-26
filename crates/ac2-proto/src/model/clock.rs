@@ -19,47 +19,70 @@ pub struct Clocks {
     /// clock's reading; `None` while no stream whose stamp clock can be read beside the
     /// system clock is open.
     pub stamp_map: Option<StampMap>,
-    /// The host's real-time clock as last read (at start and once a minute).
+    /// The host's real-time clock as last read (at start, once a minute, and at once when
+    /// the system clock was stepped).
     pub rtc: RtcState,
-    /// What the daemon takes its wall clock's time from: the logs' rows, a restart's gap and
-    /// the band meter's day and night all rest on it.
-    pub trust: ClockTrust,
+}
+
+impl Clocks {
+    /// What the daemon takes its wall clock's time from ([`ClockTrust::of`]).
+    pub fn trust(&self) -> ClockTrust {
+        ClockTrust::of(self.system, self.rtc)
+    }
 }
 
 /// The host's battery-backed real-time clock, as the kernel gives it (Linux:
-/// `/sys/class/rtc/rtc*/since_epoch`).
+/// `/sys/class/rtc/rtc*/since_epoch`). Of several, the one the kernel set the system clock
+/// from at boot (`hctosys`), else the lowest-numbered: the others (a SoC's volatile RTC set
+/// from the system clock) agree with it by construction and vouch for nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RtcState {
     /// The host has no RTC.
     Absent,
-    /// No RTC gives a time: the kernel refuses to read it (an RTC that lost power says its
-    /// time is invalid until set again), or what it gives is not a time.
+    /// The RTC gives no time: the kernel refuses to read it (an RTC that lost power says
+    /// its time is invalid until set again), or what it gives is not a time.
     Invalid,
-    /// An RTC gives a time, but none within 2 s of the system clock.
+    /// The RTC gives a time, but not within 2 s of the system clock.
     Disagrees {
-        /// The RTC's time minus the system clock's, whole seconds (the first RTC's).
+        /// The RTC's time minus the system clock's, whole seconds.
         by_s: i64,
     },
-    /// An RTC gives a time within 2 s of the system clock.
+    /// The RTC gives a time within 2 s of the system clock.
     Valid,
     /// Not read on this OS (macOS, Windows: the OS keeps its clock itself and says nothing
     /// of an RTC).
     NotRead,
 }
 
-/// What the daemon's wall clock is trusted as.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+/// What the daemon's wall clock is trusted as: the logs' rows, a power cut's gap and the
+/// band meter's day and night all rest on it. Not sent: it follows from the system clock's
+/// status and the RTC's state as published, since a daemon that sees its clock stepped
+/// reads the RTC again before it publishes the clocks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClockTrust {
     /// The OS holds the system clock synchronised, or states nothing (macOS, Windows,
     /// which keep it by network time without saying so).
     Synced,
-    /// Unsynchronised, but an RTC agrees with it and the clock has not been stepped since:
-    /// a host that was off keeps the time across the cut, so a restart's gap is known.
+    /// Unsynchronised, but the RTC agrees with it and the clock has not been stepped since:
+    /// a host that was off keeps the time across the cut, so the cut's gap is known.
     Rtc,
-    /// Neither: the time of day and the length of a restart's gap are not known.
+    /// Neither: the time of day and the length of a power cut's gap are not known.
     Unknown,
+}
+
+impl ClockTrust {
+    /// The trust for the system clock's status and the RTC's state. A synchronised clock
+    /// needs nothing else; one the OS states nothing about is a desktop's, kept by network
+    /// time without saying so; an unsynchronised one is as good as an RTC that agrees with
+    /// it.
+    pub fn of(system: SystemClock, rtc: RtcState) -> Self {
+        match system {
+            SystemClock::Synced { .. } | SystemClock::NotStated => Self::Synced,
+            SystemClock::Unsynced { .. } if rtc == RtcState::Valid => Self::Rtc,
+            SystemClock::Unsynced { .. } => Self::Unknown,
+        }
+    }
 }
 
 /// The host's time zone as the OS gives it.
@@ -173,7 +196,6 @@ impl Default for Clocks {
             capture: None,
             stamp_map: None,
             rtc: RtcState::NotRead,
-            trust: ClockTrust::Synced,
         }
     }
 }

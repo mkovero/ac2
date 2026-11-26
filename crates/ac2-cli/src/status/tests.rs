@@ -204,7 +204,6 @@ fn lone(input_channels: Vec<u16>) -> State {
         }),
         stamp_map: None,
         rtc: ac2_proto::model::RtcState::NotRead,
-        trust: ac2_proto::model::ClockTrust::Synced,
     };
     st.remote = RemoteState {
         peers: Vec::new(),
@@ -452,11 +451,11 @@ fn a_daemon_with_no_session_open_says_closed() {
     );
 }
 
-/// A meter without network: what its time rests on, and so what a restart does to its Leq
-/// windows, is on the page, the RTC's state said as read.
+/// A meter without network: what its time rests on, and so what a power cut does to its
+/// Leq windows, is on the page, the RTC's state said as read.
 #[test]
 fn an_unsynced_meter_says_what_its_time_rests_on() {
-    use ac2_proto::model::{ClockTrust, RtcState, SystemClock};
+    use ac2_proto::model::{RtcState, SystemClock};
     let mut st = lone(vec![]);
     st.stream.open = None;
     st.stream.stopped = None;
@@ -466,28 +465,23 @@ fn an_unsynced_meter_says_what_its_time_rests_on() {
     let cases = [
         (
             RtcState::Valid,
-            ClockTrust::Rtc,
-            "time from the RTC · Leq windows carry across a restart",
+            "time from the RTC · Leq windows carry across a power cut",
         ),
         (
             RtcState::Invalid,
-            ClockTrust::Unknown,
-            "clock not trusted: RTC has no valid time · Leq windows start over after a restart",
+            "clock not trusted: RTC has no valid time · Leq windows start over after a power cut",
         ),
         (
             RtcState::Absent,
-            ClockTrust::Unknown,
-            "clock not trusted: no RTC, not synced · Leq windows start over after a restart",
+            "clock not trusted: no RTC, not synced · Leq windows start over after a power cut",
         ),
         (
             RtcState::Disagrees { by_s: 7 },
-            ClockTrust::Unknown,
-            "RTC and system clock disagree by 7 s · Leq windows start over after a restart",
+            "RTC and system clock disagree by 7 s · Leq windows start over after a power cut",
         ),
     ];
-    for (rtc, trust, line) in cases {
+    for (rtc, line) in cases {
         st.clocks.rtc = rtc;
-        st.clocks.trust = trust;
         let t = page("ac2 on meter", &st, false);
         assert_eq!(
             t,

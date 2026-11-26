@@ -43,16 +43,18 @@ impl ClockWatch {
     /// a period away.
     pub(super) fn new(s: &crate::control::Setup) -> Self {
         let system = s.system_clock.read();
-        let wall = s.wall_clock.clone();
-        let rtc = s.rtc.read(wall.now_ns());
         let boot_id = hostclock::boot_id(&s.boot_id);
+        let host = HostClock::new(system, s.wall_clock.clone(), boot_id, s.local_clock);
+        let at = host.sample();
+        let rtc = s.rtc.read(at.0);
+        host.set_rtc(rtc, at);
         Self {
             system,
             next_system: Instant::now() + SYSTEM_EVERY,
             rtc,
             next_rtc: Instant::now() + RTC_EVERY,
             sample: None,
-            host: std::sync::Arc::new(HostClock::new(system, rtc, wall, boot_id, s.local_clock)),
+            host: std::sync::Arc::new(host),
             next_zone: Instant::now(),
         }
     }
@@ -62,7 +64,6 @@ impl ClockWatch {
         Clocks {
             system: self.system,
             rtc: self.rtc,
-            trust: self.host.trust(),
             capture: None,
             stamp_map: None,
         }
@@ -96,14 +97,18 @@ impl Control {
         self.clocks.host.trust();
         // A step seen (here or by a job): the RTC is asked again at once, so a clock set to
         // the RTC's time again (or set together with it) is trusted again without waiting
-        // out the minute, and one that is not shows by how far it is off.
+        // out the minute, and one that is not shows by how far it is off. Either way the
+        // published RTC state is no longer `valid` for a clock the RTC does not cover, which
+        // is what lets a client take the trust from the system clock and the RTC alone.
         let stepped = self.clocks.host.stepped() && self.clocks.rtc == RtcState::Valid;
         if now >= self.clocks.next_rtc || stepped {
-            self.clocks.rtc = self.s.rtc.read(self.clocks.host.wall_ns());
-            self.clocks.host.set_rtc(self.clocks.rtc);
+            let at = self.clocks.host.sample();
+            // Read on this thread: a hung I2C bus stalls this read about a second, which
+            // once a minute only delays commands; the meters' audio and jobs do not wait.
+            self.clocks.rtc = self.s.rtc.read(at.0);
+            self.clocks.host.set_rtc(self.clocks.rtc, at);
             self.clocks.next_rtc = now + RTC_EVERY;
         }
-        let trust = self.clocks.host.trust();
         if now >= self.clocks.next_zone {
             self.clocks.next_zone = now + ZONE_EVERY;
             let zone = hostclock::zone(self.s.local_clock, crate::util::wall_ns());
@@ -125,7 +130,6 @@ impl Control {
         let c = Clocks {
             system: self.clocks.system,
             rtc: self.clocks.rtc,
-            trust,
             capture,
             stamp_map: match (&self.stream, self.clocks.sample) {
                 (Some(r), Some((e, _, map))) if e == r.epoch && r.open.replay.is_none() => map,

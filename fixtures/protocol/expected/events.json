@@ -1233,7 +1233,6 @@
    "rtc": {
     "type": "valid"
    },
-   "trust": "synced",
    "capture": {
     "device": "system",
     "rate": {
@@ -1258,7 +1257,6 @@
     "type": "disagrees",
     "by_s": -3600
    },
-   "trust": "unknown",
    "capture": {
     "device": "system",
     "rate": {
@@ -1278,7 +1276,6 @@
    "rtc": {
     "type": "not_read"
    },
-   "trust": "synced",
    "capture": {
     "device": "soundcheck.wav",
     "rate": {
@@ -1298,7 +1295,6 @@
    "rtc": {
     "type": "not_read"
    },
-   "trust": "synced",
    "capture": null,
    "stamp_map": null
   }

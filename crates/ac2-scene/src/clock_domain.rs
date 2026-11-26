@@ -252,7 +252,7 @@ impl Pair {
 ///
 /// ```
 /// use ac2_proto::model::{
-///     ClockBasis, ClockTrust, Clocks, DeviceClock, DeviceId, RtcState, SampleClock, SystemClock,
+///     ClockBasis, Clocks, DeviceClock, DeviceId, RtcState, SampleClock, SystemClock,
 /// };
 /// use ac2_proto::units::Seconds;
 /// use ac2_scene::clock_domain::{RigClockFacts, clock_domains};
@@ -269,7 +269,6 @@ impl Pair {
 ///     }),
 ///     stamp_map: None,
 ///     rtc: RtcState::NotRead,
-///     trust: ClockTrust::Synced,
 /// };
 /// let rig = |name, rate_hz| RigClockFacts {
 ///     id: None,

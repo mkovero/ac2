@@ -1,10 +1,11 @@
-//! A standalone meter without network, cut every night: its system clock is never
-//! synchronised, but the kernel set it from the RTC at boot. When the RTC kept the time
-//! (its time reads and agrees with the clock) the Leq windows carry across the cut, aged
-//! by its length; when it lost power, disagrees, or the clock was stepped since it last
-//! agreed, they start over. The RTC, the boot and the wall clock are the test's, never the
-//! host's: a stated boot id per "boot", a `/sys/class/rtc`-shaped tree, and a shifted wall
-//! clock.
+//! A standalone meter cut every night: the kernel set its clock from the RTC at boot, and a
+//! cabled one synchronises it minutes later. When the RTC kept the time (its time reads and
+//! agrees with the clock) the Leq windows carry across the cut, aged by its length, also
+//! from a synchronised evening the RTC agreed with; when it lost power, disagrees, was
+//! never seen to agree with the synchronised clock, or the clock was stepped since it last
+//! agreed, they start over. The RTC, the boot, the system clock's status and the wall clock
+//! are the test's, never the host's: a stated boot id per "boot", a `/sys/class/rtc`-shaped
+//! tree, a stated or settable status, and a shifted wall clock.
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
@@ -16,8 +17,8 @@ use ac2_proto::Command;
 use ac2_proto::model::*;
 use ac2_proto::units::MeasId;
 use ac2d::{
-    AutosaveConfig, BootIdSource, Daemon, Handle, RtcSource, SystemClockSource, WallClockSource,
-    WallShift,
+    AutosaveConfig, BootIdSource, Daemon, Handle, RtcSource, SettableClock, SystemClockSource,
+    WallClockSource, WallShift,
 };
 use common::*;
 
@@ -49,9 +50,25 @@ fn set_rtc(root: &Path, shift_ms: i64, rtc: Rtc) {
     }
 }
 
+const UNSYNCED: SystemClock = SystemClock::Unsynced {
+    maxerror_us: 16_000_000,
+};
+const SYNCED: SystemClock = SystemClock::Synced { maxerror_us: 3027 };
+
 /// A boot of the meter: the daemon on `boot`, its clock `shift` off the host's, never
 /// synchronised, the RTC under `dir/rtc`.
 fn boot(name: &str, dir: &Path, boot: &str, shift: &WallShift) -> (Handle, ac2_audio::FakeBackend) {
+    boot_with(name, dir, boot, shift, SystemClockSource::Stated(UNSYNCED))
+}
+
+/// [`boot`] with the system clock's status from `system`.
+fn boot_with(
+    name: &str,
+    dir: &Path,
+    boot: &str,
+    shift: &WallShift,
+    system: SystemClockSource,
+) -> (Handle, ac2_audio::FakeBackend) {
     init_log();
     let backend = manual_rig();
     let mut cfg = config(backend.clone(), inproc(&unique(name)));
@@ -60,9 +77,7 @@ fn boot(name: &str, dir: &Path, boot: &str, shift: &WallShift) -> (Handle, ac2_a
         dir: dir.join("autosave"),
         restore: true,
     });
-    cfg.system_clock = SystemClockSource::Stated(SystemClock::Unsynced {
-        maxerror_us: 16_000_000,
-    });
+    cfg.system_clock = system;
     cfg.rtc = RtcSource::Tree(dir.join("rtc"));
     cfg.boot_id = BootIdSource::Stated(boot.into());
     cfg.wall_clock = WallClockSource::Shifted(shift.clone());
@@ -108,7 +123,7 @@ fn first_night(dir: &Path, shift: &WallShift) -> SplLogRow {
     let (mut c, _sub) = connect(&h, &[b"evt"]);
     let clocks = c.state().clocks;
     assert_eq!(
-        (clocks.rtc, clocks.trust),
+        (clocks.rtc, clocks.trust()),
         (RtcState::Valid, ClockTrust::Rtc)
     );
     c.ok(Command::MeasCreate {
@@ -144,15 +159,23 @@ fn windows_after(sub: &Sub, d: &mut ac2_audio::FakeDriver, after: u64) -> Vec<f3
     }
 }
 
-/// The second boot after the night's cut, the RTC as `rtc`: the clocks it reads, the new
-/// run's first row, and the windows' measured seconds.
+/// After the cut: the clocks the new boot reads, the new run's first row, the windows'
+/// measured seconds, and the seconds the log measured before the new run.
+struct AfterCut {
+    clocks: Clocks,
+    first: SplLogRow,
+    measured: Vec<f32>,
+    before: f32,
+}
+
+/// The second boot after the night's cut, the RTC as `rtc`.
 fn after_the_cut(
     dir: &Path,
     shift: &WallShift,
     shift_ms: i64,
     rtc: Rtc,
     rows_before: u64,
-) -> (Clocks, SplLogRow, Vec<f32>) {
+) -> AfterCut {
     shift.set_ms(shift_ms + CUT_MS);
     set_rtc(&dir.join("rtc"), shift_ms + CUT_MS, rtc);
     let (h, backend) = boot("rtc-night-2", dir, "boot-b", shift);
@@ -166,10 +189,37 @@ fn after_the_cut(
         .iter()
         .find(|r| r.gap.is_some() && r.run > 0)
         .unwrap();
+    let before = p
+        .rows
+        .iter()
+        .filter(|r| r.run < first.run)
+        .map(|r| r.measured.0 as f32)
+        .sum();
     let measured = windows_after(&sub, &mut d, rows_before + 3);
     drop((c, sub));
     h.shutdown();
-    (clocks, first, measured)
+    AfterCut {
+        clocks,
+        first,
+        measured,
+        before,
+    }
+}
+
+/// The windows carried across the cut: the minute to half hour hold the new run alone (the
+/// minute's figure), the hour the new run and every second before the cut.
+fn carried(a: &AfterCut) {
+    let m = &a.measured;
+    assert!(
+        m[..4].iter().all(|x| (x - m[0]).abs() < 0.5),
+        "the short windows hold the new run alone: {m:?}"
+    );
+    assert!(m[0] < 60.0, "{m:?}");
+    assert!(
+        (m[4] - (m[0] + a.before)).abs() < 0.5,
+        "the hour holds the {} s before the cut: {m:?}",
+        a.before
+    );
 }
 
 /// The RTC kept the time through a 30 min cut: the new run's gap is known and counts the
@@ -180,33 +230,29 @@ fn an_rtc_that_kept_the_time_carries_the_windows_across_the_cut() {
     let dir = tempfile::tempdir().unwrap();
     let shift = WallShift::new(0);
     let last = first_night(dir.path(), &shift);
-    let (clocks, first, measured) =
-        after_the_cut(dir.path(), &shift, 0, Rtc::At { by_s: 0 }, last.second + 1);
+    let a = after_the_cut(dir.path(), &shift, 0, Rtc::At { by_s: 0 }, last.second + 1);
     assert_eq!(
-        (clocks.rtc, clocks.trust),
+        (a.clocks.rtc, a.clocks.trust()),
         (RtcState::Valid, ClockTrust::Rtc)
     );
     assert_eq!(
-        (first.gap, first.clock),
+        (a.first.gap, a.first.clock),
         (Some(LogGap::Known), LogClock::Rtc)
     );
-    let jump = first.second - last.second;
+    let jump = a.first.second - last.second;
     assert!((1800..1800 + 60).contains(&jump), "index jump {jump}");
     // 1, 5, 10, 30 and 60 min: only the hour reaches back across the cut.
-    let old = (last.second + 1) as f32;
-    assert!(measured[4] >= measured[0] + old - 0.5, "{measured:?}");
-    assert!(measured[..4].iter().all(|m| *m < old + 5.0), "{measured:?}");
+    assert!(a.before >= 4.0, "{}", a.before);
+    carried(&a);
 }
 
-/// The windows start over, the gap unknown, the row's clock untrusted.
-fn starts_over(first: &SplLogRow, measured: &[f32]) {
-    assert_eq!(
-        (first.gap, first.clock),
-        (Some(LogGap::Unknown), LogClock::Unsynced)
-    );
+/// The windows start over, the gap unknown, the row's clock `clock`.
+fn starts_over(a: &AfterCut, clock: LogClock) {
+    assert_eq!((a.first.gap, a.first.clock), (Some(LogGap::Unknown), clock));
+    let m = &a.measured;
     assert!(
-        measured.iter().all(|m| (m - measured[0]).abs() < 0.5),
-        "every window holds the new run alone: {measured:?}"
+        m.iter().all(|x| (x - m[0]).abs() < 0.5) && m[0] < 60.0,
+        "every window holds the new run alone: {m:?}"
     );
 }
 
@@ -217,13 +263,12 @@ fn an_rtc_without_a_valid_time_starts_the_windows_over() {
     let dir = tempfile::tempdir().unwrap();
     let shift = WallShift::new(0);
     let last = first_night(dir.path(), &shift);
-    let (clocks, first, measured) =
-        after_the_cut(dir.path(), &shift, 0, Rtc::Refused, last.second + 1);
+    let a = after_the_cut(dir.path(), &shift, 0, Rtc::Refused, last.second + 1);
     assert_eq!(
-        (clocks.rtc, clocks.trust),
+        (a.clocks.rtc, a.clocks.trust()),
         (RtcState::Invalid, ClockTrust::Unknown)
     );
-    starts_over(&first, &measured);
+    starts_over(&a, LogClock::Unsynced);
 }
 
 /// The RTC reads, but an hour from the clock it set: neither can be told right, and the
@@ -233,18 +278,21 @@ fn an_rtc_that_disagrees_starts_the_windows_over() {
     let dir = tempfile::tempdir().unwrap();
     let shift = WallShift::new(0);
     let last = first_night(dir.path(), &shift);
-    let (clocks, first, measured) = after_the_cut(
+    let a = after_the_cut(
         dir.path(),
         &shift,
         0,
         Rtc::At { by_s: 3600 },
         last.second + 1,
     );
-    assert_eq!(
-        (clocks.rtc, clocks.trust),
-        (RtcState::Disagrees { by_s: 3600 }, ClockTrust::Unknown)
+    // The RTC's whole second read some ms after it was written: 3600 s, or a second less.
+    assert!(
+        matches!(a.clocks.rtc, RtcState::Disagrees { by_s: 3599..=3600 }),
+        "{:?}",
+        a.clocks
     );
-    starts_over(&first, &measured);
+    assert_eq!(a.clocks.trust(), ClockTrust::Unknown);
+    starts_over(&a, LogClock::Unsynced);
 }
 
 /// The clock is stepped while the meter runs, the RTC left as it was: from that second the
@@ -271,7 +319,7 @@ fn a_clock_stepped_before_the_cut_starts_the_windows_over() {
     drop(c);
     h.shutdown();
 
-    let (clocks, first, measured) = after_the_cut(
+    let a = after_the_cut(
         dir.path(),
         &shift,
         3_600_000,
@@ -279,14 +327,142 @@ fn a_clock_stepped_before_the_cut_starts_the_windows_over() {
         last.second + 1,
     );
     assert_eq!(
-        clocks.trust,
+        a.clocks.trust(),
         ClockTrust::Rtc,
         "the RTC agrees at the new boot"
     );
-    assert_eq!(first.gap, Some(LogGap::Unknown));
-    assert_eq!(first.clock, LogClock::Rtc);
-    assert!(
-        measured.iter().all(|m| (m - measured[0]).abs() < 0.5),
-        "{measured:?}"
+    starts_over(&a, LogClock::Rtc);
+}
+
+/// A cabled meter, every night: it boots on the RTC's time, NTP synchronises the clock a
+/// little later in the run (the RTC still agreeing), the power is cut, and the next boot
+/// starts on the RTC's time again. The rows before the synchronisation are re-stamped from
+/// it, the evening's last row rests on both clocks, and so the gap to the next boot's RTC
+/// time is known and the hour window carries the evening.
+#[test]
+fn slow_a_cabled_meter_synchronised_in_the_evening_carries_its_windows_every_night() {
+    let dir = tempfile::tempdir().unwrap();
+    let shift = WallShift::new(0);
+    set_rtc(&dir.path().join("rtc"), 0, Rtc::At { by_s: 0 });
+    let system = SettableClock::new(UNSYNCED);
+    let (h, backend) = boot_with(
+        "rtc-cabled",
+        dir.path(),
+        "boot-a",
+        &shift,
+        SystemClockSource::Settable(system.clone()),
     );
+    let (mut c, _sub) = connect(&h, &[b"evt"]);
+    assert_eq!(c.state().clocks.trust(), ClockTrust::Rtc);
+    c.ok(Command::MeasCreate {
+        config: spl("meter", 1),
+    });
+    open_and_start(&mut c);
+    let mut d = driver(&backend);
+    let before = meter_until(&mut c, &mut d, 3);
+    assert!(before.rows.iter().all(|r| r.clock == LogClock::Rtc));
+    system.set(SYNCED);
+    // The status is read every 5 s: meter until the rows rest on both clocks.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let evening = loop {
+        let total = page(&mut c).total;
+        let p = meter_until(&mut c, &mut d, total + 1);
+        if p.rows.last().unwrap().clock == LogClock::SyncedRtc {
+            break meter_until(&mut c, &mut d, p.total + 2);
+        }
+        assert!(Instant::now() < deadline, "{:?}", p.rows);
+    };
+    assert_eq!(
+        c.state().clocks.trust(),
+        ClockTrust::Synced,
+        "{:?}",
+        c.state().clocks
+    );
+    let synced_from = evening
+        .rows
+        .iter()
+        .position(|r| r.clock == LogClock::SyncedRtc)
+        .unwrap();
+    assert!(
+        evening.rows[..synced_from]
+            .iter()
+            .all(|r| r.clock == LogClock::Derived),
+        "the RTC's rows re-stamped from the synchronised clock: {:?}",
+        evening.rows
+    );
+    assert!(
+        evening.rows[synced_from..]
+            .iter()
+            .all(|r| r.clock == LogClock::SyncedRtc),
+        "{:?}",
+        evening.rows
+    );
+    let last = *evening.rows.last().unwrap();
+    drop(c);
+    h.shutdown();
+
+    let a = after_the_cut(dir.path(), &shift, 0, Rtc::At { by_s: 0 }, last.second + 1);
+    assert_eq!(
+        (a.clocks.rtc, a.clocks.trust()),
+        (RtcState::Valid, ClockTrust::Rtc)
+    );
+    assert_eq!(
+        (a.first.gap, a.first.clock),
+        (Some(LogGap::Known), LogClock::Rtc)
+    );
+    let jump = a.first.second - last.second;
+    assert!((1800..1800 + 60).contains(&jump), "index jump {jump}");
+    carried(&a);
+}
+
+/// The clock was synchronised all evening but the RTC was 3 min off it (never seen to
+/// agree), and the next boot's clock is set from that RTC: the two times rest on clocks
+/// 3 min apart, so the gap is unknown and the windows start over, though the RTC agrees
+/// with the clock it set.
+#[test]
+fn a_synced_evening_the_rtc_never_agreed_with_starts_the_windows_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let shift = WallShift::new(0);
+    set_rtc(&dir.path().join("rtc"), 0, Rtc::At { by_s: 180 });
+    let (h, backend) = boot_with(
+        "rtc-off-synced",
+        dir.path(),
+        "boot-a",
+        &shift,
+        SystemClockSource::Stated(SYNCED),
+    );
+    let (mut c, _sub) = connect(&h, &[b"evt"]);
+    let clocks = c.state().clocks;
+    assert!(
+        matches!(clocks.rtc, RtcState::Disagrees { by_s: 179..=180 }),
+        "{clocks:?}"
+    );
+    c.ok(Command::MeasCreate {
+        config: spl("meter", 1),
+    });
+    open_and_start(&mut c);
+    let mut d = driver(&backend);
+    let evening = meter_until(&mut c, &mut d, 4);
+    assert!(
+        evening.rows.iter().all(|r| r.clock == LogClock::Synced),
+        "{:?}",
+        evening.rows
+    );
+    let last = *evening.rows.last().unwrap();
+    drop(c);
+    h.shutdown();
+
+    // The kernel set the clock from the RTC: 3 min ahead of where it was, and agreeing.
+    let a = after_the_cut(
+        dir.path(),
+        &shift,
+        180_000,
+        Rtc::At { by_s: 0 },
+        last.second + 1,
+    );
+    assert_eq!(
+        (a.clocks.rtc, a.clocks.trust()),
+        (RtcState::Valid, ClockTrust::Rtc)
+    );
+    starts_over(&a, LogClock::Rtc);
 }

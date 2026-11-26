@@ -1,5 +1,5 @@
 ac2 on studio   ac2d 0.1.0 (build 0.1.0+202486c60e44)
-  time          time from the synced system clock · Leq windows carry across a restart
+  time          time from the synced system clock, RTC not read · Leq windows start over after a power cut unless synced first
   rig id        26b1c286d80b073e
   client id     local-006b8b4567
   incarnation   af476c4afd9ff09b

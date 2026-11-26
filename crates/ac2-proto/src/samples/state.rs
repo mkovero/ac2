@@ -325,7 +325,6 @@ pub fn clocks() -> Clocks {
     Clocks {
         system: SystemClock::Synced { maxerror_us: 3027 },
         rtc: RtcState::Valid,
-        trust: ClockTrust::Synced,
         capture: Some(DeviceClock {
             device: DeviceId("system".into()),
             rate: SampleClock::Measured {

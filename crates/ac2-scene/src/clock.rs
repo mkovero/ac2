@@ -4,9 +4,7 @@
 //! is said as its bound, never as a "PTP" or "NTP" label, and no figure is shown before a
 //! minute of audio.
 
-use ac2_proto::model::{
-    ClockBasis, ClockTrust, Clocks, DeviceClock, RtcState, SampleClock, SystemClock,
-};
+use ac2_proto::model::{ClockBasis, Clocks, DeviceClock, RtcState, SampleClock, SystemClock};
 
 use crate::format;
 
@@ -92,31 +90,49 @@ pub fn status_short(c: &Clocks) -> String {
     format!("{sample} · system clock {system}")
 }
 
-/// What the rig's wall clock is trusted as, and what that does to the Leq windows across a
-/// restart: `time from the RTC · Leq windows carry across a restart`. An untrusted clock
-/// says why, from what the daemon read: the RTC's state is said as read, never guessed at.
+/// What the rig's wall clock is trusted as, and what a power cut does to the Leq windows:
+/// `time from the RTC · Leq windows carry across a power cut`. A daemon restart within one
+/// boot always carries them (the boot clock spans it), so the line speaks of the cut, after
+/// which the windows carry only when the time before and after rests on one base: both on
+/// the RTC, or both synchronised. A synchronised clock carries them only with the RTC
+/// agreeing, since the next boot starts on the RTC's time. The RTC's state is said as read,
+/// never guessed at.
 pub fn trust_line(c: &Clocks) -> String {
-    const CARRY: &str = "Leq windows carry across a restart";
-    const OVER: &str = "Leq windows start over after a restart";
-    match c.trust {
-        ClockTrust::Synced => match c.system {
-            SystemClock::NotStated => {
-                format!("time from the system clock (OS states nothing) · {CARRY}")
-            }
-            _ => format!("time from the synced system clock · {CARRY}"),
+    const CARRY: &str = "Leq windows carry across a power cut";
+    const OVER: &str = "Leq windows start over after a power cut";
+    const OVER_UNSYNCED: &str = "Leq windows start over after a power cut unless synced first";
+    let synced = "time from the synced system clock";
+    // The cases of `ClockTrust::of`: not stated or synced is `Synced`, unsynced with the RTC
+    // agreeing `Rtc`, the rest `Unknown`.
+    match (c.system, c.rtc) {
+        (SystemClock::NotStated, _) => {
+            format!("time from the system clock (OS states nothing) · {CARRY}")
+        }
+        (SystemClock::Synced { .. }, rtc) => match rtc {
+            RtcState::Valid => format!("{synced}, RTC agrees · {CARRY}"),
+            RtcState::Absent => format!("{synced}, no RTC · {OVER_UNSYNCED}"),
+            RtcState::Invalid => format!("{synced}, RTC has no valid time · {OVER_UNSYNCED}"),
+            RtcState::Disagrees { by_s } => format!(
+                "{synced}, RTC off by {} s · {OVER_UNSYNCED}",
+                by_s.unsigned_abs()
+            ),
+            RtcState::NotRead => format!("{synced}, RTC not read · {OVER_UNSYNCED}"),
         },
-        ClockTrust::Rtc => format!("time from the RTC · {CARRY}"),
-        ClockTrust::Unknown => {
-            let why = match c.rtc {
-                RtcState::Absent => "clock not trusted: no RTC, not synced".to_owned(),
-                RtcState::Invalid => "clock not trusted: RTC has no valid time".to_owned(),
-                RtcState::Disagrees { by_s } => {
-                    format!("RTC and system clock disagree by {} s", by_s.unsigned_abs())
-                }
-                RtcState::Valid => "clock not trusted: system clock stepped".to_owned(),
-                RtcState::NotRead => "clock not trusted: not synced".to_owned(),
-            };
-            format!("{why} · {OVER}")
+        (SystemClock::Unsynced { .. }, RtcState::Valid) => {
+            format!("time from the RTC · {CARRY}")
+        }
+        (SystemClock::Unsynced { .. }, RtcState::Absent) => {
+            format!("clock not trusted: no RTC, not synced · {OVER}")
+        }
+        (SystemClock::Unsynced { .. }, RtcState::Invalid) => {
+            format!("clock not trusted: RTC has no valid time · {OVER}")
+        }
+        (SystemClock::Unsynced { .. }, RtcState::Disagrees { by_s }) => format!(
+            "RTC and system clock disagree by {} s · {OVER}",
+            by_s.unsigned_abs()
+        ),
+        (SystemClock::Unsynced { .. }, RtcState::NotRead) => {
+            format!("clock not trusted: not synced · {OVER}")
         }
     }
 }
@@ -148,7 +164,6 @@ mod tests {
         Clocks {
             system,
             rtc: ac2_proto::model::RtcState::NotRead,
-            trust: ac2_proto::model::ClockTrust::Synced,
             capture: rate.map(|rate| DeviceClock {
                 device: DeviceId("system".into()),
                 rate,
@@ -266,87 +281,107 @@ mod tests {
         );
     }
 
-    fn trusted(system: SystemClock, rtc: RtcState, trust: ClockTrust) -> String {
-        trust_line(&Clocks {
-            rtc,
-            trust,
-            ..clocks(None, system)
-        })
-    }
-
-    /// One line per case, the untrusted ones saying why from what was read.
+    /// One line per state, for every system clock status against every RTC state: what the
+    /// time rests on, and whether the windows carry across a power cut. They carry exactly
+    /// where the time before the cut and the next boot's (set from the RTC) rest on one
+    /// base: an RTC-trusted clock, a synced one the RTC agrees with, or a desktop's.
     #[test]
-    fn the_trust_line_says_what_the_time_rests_on_and_what_a_restart_does() {
-        use ClockTrust::*;
+    fn the_trust_line_says_what_the_time_rests_on_and_what_a_power_cut_does() {
         let unsynced = SystemClock::Unsynced {
             maxerror_us: 16_000_000,
         };
         let synced = SystemClock::Synced { maxerror_us: 3027 };
+        let off = RtcState::Disagrees { by_s: -1800 };
+        let carry = "Leq windows carry across a power cut";
+        let over = "Leq windows start over after a power cut";
+        let unless = "Leq windows start over after a power cut unless synced first";
+        let s = "time from the synced system clock";
+        let os = "time from the system clock (OS states nothing)";
         let cases = [
             (
                 synced,
                 RtcState::Valid,
-                Synced,
-                "time from the synced system clock · Leq windows carry across a restart",
+                format!("{s}, RTC agrees · {carry}"),
             ),
+            (synced, RtcState::Absent, format!("{s}, no RTC · {unless}")),
             (
-                SystemClock::NotStated,
+                synced,
+                RtcState::Invalid,
+                format!("{s}, RTC has no valid time · {unless}"),
+            ),
+            (synced, off, format!("{s}, RTC off by 1800 s · {unless}")),
+            (
+                synced,
                 RtcState::NotRead,
-                Synced,
-                "time from the system clock (OS states nothing) · Leq windows carry across a \
-                 restart",
+                format!("{s}, RTC not read · {unless}"),
             ),
             (
                 unsynced,
                 RtcState::Valid,
-                Rtc,
-                "time from the RTC · Leq windows carry across a restart",
+                format!("time from the RTC · {carry}"),
             ),
             (
                 unsynced,
                 RtcState::Absent,
-                Unknown,
-                "clock not trusted: no RTC, not synced · Leq windows start over after a restart",
+                format!("clock not trusted: no RTC, not synced · {over}"),
             ),
             (
                 unsynced,
                 RtcState::Invalid,
-                Unknown,
-                "clock not trusted: RTC has no valid time · Leq windows start over after a \
-                 restart",
+                format!("clock not trusted: RTC has no valid time · {over}"),
             ),
             (
                 unsynced,
-                RtcState::Disagrees { by_s: -1800 },
-                Unknown,
-                "RTC and system clock disagree by 1800 s · Leq windows start over after a \
-                 restart",
-            ),
-            (
-                unsynced,
-                RtcState::Valid,
-                Unknown,
-                "clock not trusted: system clock stepped · Leq windows start over after a \
-                 restart",
+                off,
+                format!("RTC and system clock disagree by 1800 s · {over}"),
             ),
             (
                 unsynced,
                 RtcState::NotRead,
-                Unknown,
-                "clock not trusted: not synced · Leq windows start over after a restart",
+                format!("clock not trusted: not synced · {over}"),
             ),
+            (
+                SystemClock::NotStated,
+                RtcState::NotRead,
+                format!("{os} · {carry}"),
+            ),
+            (
+                SystemClock::NotStated,
+                RtcState::Valid,
+                format!("{os} · {carry}"),
+            ),
+            (
+                SystemClock::NotStated,
+                RtcState::Absent,
+                format!("{os} · {carry}"),
+            ),
+            (
+                SystemClock::NotStated,
+                RtcState::Invalid,
+                format!("{os} · {carry}"),
+            ),
+            (SystemClock::NotStated, off, format!("{os} · {carry}")),
         ];
-        for (system, rtc, trust, want) in cases {
-            assert_eq!(trusted(system, rtc, trust), want, "{rtc:?} {trust:?}");
+        for (system, rtc, want) in &cases {
+            let c = Clocks {
+                rtc: *rtc,
+                ..clocks(None, *system)
+            };
+            assert_eq!(trust_line(&c), *want, "{system:?} {rtc:?}");
+            // Untrusted only where the daemon's trust is `Unknown`.
+            let untrusted = c.trust() == ac2_proto::model::ClockTrust::Unknown;
+            assert_eq!(
+                want.contains("not trusted") || want.contains("disagree"),
+                untrusted
+            );
         }
         let c = Clocks {
             rtc: RtcState::Valid,
-            trust: Rtc,
             ..clocks(None, unsynced)
         };
         assert_eq!(
             rig_trust_line("meter", &c),
-            "meter · time from the RTC · Leq windows carry across a restart"
+            "meter · time from the RTC · Leq windows carry across a power cut"
         );
     }
 

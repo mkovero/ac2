@@ -785,9 +785,12 @@ fn connection_page(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome, msg:
         for l in clocks {
             ui.label(RichText::new(l).color(ch.text));
         }
+        // Read whole: the line ends with what a power cut does to the windows.
         for l in st.trust_lines() {
-            ui.label(RichText::new(l).color(ch.text))
-                .on_hover_text(ac2_scene::clock::TRUST_TIP);
+            within(ui, right, |ui| {
+                ui.add(egui::Label::new(RichText::new(l).color(ch.text)).wrap())
+            })
+            .on_hover_text(ac2_scene::clock::TRUST_TIP);
         }
     }
     super::remote::between_rigs(app, ui, ch);

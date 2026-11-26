@@ -40,6 +40,11 @@ pub(super) struct Placed {
     pub(super) clock: LogClock,
 }
 
+/// Whether a row's clock is the synchronised system clock.
+fn synced(c: LogClock) -> bool {
+    matches!(c, LogClock::Synced | LogClock::SyncedRtc)
+}
+
 impl RunIndex {
     pub(super) fn new(host: SharedHostClock, per: u64) -> Self {
         Self {
@@ -95,15 +100,13 @@ impl RunIndex {
     }
 
     /// The second starting at `sample` (wall `wall` ns) completed: issued in `log`, and,
-    /// should the clock have become synchronised since the second before, the run's
-    /// unsynced rows re-stamped from it. Rows stamped under an RTC's trust keep their time:
-    /// it was read from a clock the RTC vouched for and not stepped since, and the
-    /// re-stamp (counted back on the audio clock) is no better than that.
+    /// should the clock have become synchronised since the second before, the run's rows
+    /// stamped unsynced or on the RTC re-stamped from it ([`LeqLog::restamp`]).
     pub(super) fn second(&mut self, log: &mut LeqLog, sample: u64, wall: u64) -> Placed {
         let second = self.index_of(sample);
         let run = self.run();
         let clock = self.host.clock();
-        if self.last_clock != LogClock::Synced && clock == LogClock::Synced {
+        if !synced(self.last_clock) && synced(clock) {
             log.restamp(run, second, ac2_proto::units::WallNs(wall));
         }
         self.last_clock = clock;

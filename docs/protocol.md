@@ -1067,17 +1067,20 @@ stretch of the meter's job it belongs to (one open stream in one daemon process;
 starts at second 0, run 0). Within a run the index advances by the seconds the audio clock
 counted, so a capture gap shows as missing indices and a wall-clock step changes nothing; a
 run's first row carries `gap` (`known`: the index moved on by the time the meter was off,
-counted on a clock that counts suspend, or on trusted wall clocks across a restart;
+counted on a clock that counts suspend, or on wall clocks of one time base across a reboot;
 `unknown`: that time is not known), the other rows nil. A run ends, and the next starts with
 the gap the boot clock measured, when the host's boot clock (suspend included) runs more
 than 2 s ahead of the audio clock between two blocks. `start` is the wall time as read, an
-annotation: `clock` (`LogClock`) says what it rests on (`Clocks.trust` when it was logged),
-`synced` (the OS held the clock synchronised), `unsynced` (not synchronised and no RTC vouched
-for it), `rtc` (not synchronised, but an RTC agreed with the clock and it was not stepped
-since), `derived` (logged unsynced, re-stamped from the index distance to the second the
-clock became synchronised within the run; `rtc` rows keep their time) or `not_stated` (the
-OS says nothing: macOS, Windows). A client that holds `unsynced` rows of a run and is served a
-`synced` or `derived` row of it fetches the run again. A daemon restarting after a power
+annotation: `clock` (`LogClock`) says what it rests on when it was logged (the clock's
+trust, which follows from `Clocks.system` and `Clocks.rtc`, and the RTC beside a
+synchronised clock), `synced` (the OS held the clock synchronised; the
+RTC not seen to agree), `synced_rtc` (synchronised, and the RTC agreed within 2 s, the clock
+not stepped since), `unsynced` (not synchronised and no RTC vouched for it), `rtc` (not
+synchronised, but the RTC agreed with the clock and it was not stepped since), `derived`
+(logged `unsynced` or `rtc`, re-stamped from the index distance to the second the clock
+became synchronised within the run) or `not_stated` (the OS says nothing: macOS, Windows). A
+client that holds `unsynced` or `rtc` rows of a run and is served a `synced`, `synced_rtc` or
+`derived` row of it fetches the run again. A daemon restarting after a power
 cut resumes the index from the log's high-water mark (§7.4) so a `(run, second)` once
 served never names another row.
 
@@ -1267,7 +1270,7 @@ window with a `day_offset` is judged by the night limits while it holds a night 
 day limits; headroom against the set in force once the horizon (the meter's `leq.horizon`)
 has passed. Judging, filling windows, headroom and hysteresis are the Leq windows' (above),
 on dB SPL only (the sensitivity; the position correction is not applied to the band meter).
-While the daemon's clock is not trusted (`Clocks.trust` `unknown`) the time of day is not
+While the daemon's clock is not trusted (`Clocks.system` unsynced, `Clocks.rtc` not `valid`) the time of day is not
 known: the period is "can't tell" (nil in the rows and in the frame's `period`
 / `period_after_horizon`), and a window with a `day_offset` (the predicted LAeq with a day
 limit other than its night one) holding such a second, or judged while the clock is so, reads
@@ -2536,15 +2539,18 @@ not_stated} — the system clock as the OS states it (Linux: `adjtimex` read wit
 `STA_UNSYNC` clear or set; `maxerror_us` the kernel's error bound, which grows by 500 µs a
 second between the discipline daemon's updates, never the clock's offset; macOS and Windows
 state nothing), read every 5 s; `rtc` (`RtcState`, read at start and every 60 s, and at
-once after a step: `absent` (no RTC) | `invalid` (no RTC gives a time: the kernel refuses the
-read, as a driver does while its chip says it lost power, or what it gives is not a time) |
-`disagrees`{`by_s`: the first RTC's time minus the system clock's, whole s} | `valid` (some
-RTC's time is within 2 s of the system clock) | `not_read` (macOS, Windows); on Linux each
-`/sys/class/rtc/rtc<N>/since_epoch`); `trust` (`ClockTrust`, what the wall clock the logs
-and the band meter's day and night rest on is trusted as: `synced` (`system` synced or not
-stated) | `rtc` (unsynced, `rtc` valid, and the wall clock not stepped since the RTC last
-agreed: moved more than 2 s against the boot clock, it is `unknown` until the RTC agrees
-again) | `unknown`); `capture` (`DeviceClock` | nil while no audio I/O is open:
+once after a step: the wall clock moved more than 2 s against the boot clock since the RTC
+last agreed; of several RTCs only the one the kernel set the clock from at boot
+(`hctosys` 1), else the lowest-numbered, is read, since another, set from the system clock,
+agrees by construction: `absent` (no RTC) | `invalid` (it gives no time: the kernel refuses
+the read, as a driver does while its chip says it lost power, or what it gives is not a
+time) | `disagrees`{`by_s`: its time minus the system clock's, whole s} | `valid` (its time
+is within 2 s of the system clock) | `not_read` (macOS, Windows); on Linux
+`/sys/class/rtc/rtc<N>/since_epoch`). What the wall clock the logs and the band meter's day
+and night rest on is trusted as (`ClockTrust`, not sent) follows from these two: `synced`
+(`system` synced or not stated) | `rtc` (unsynced, `rtc` valid) | `unknown`; a daemon that
+sees a step reads the RTC again before it publishes, so a published `valid` never covers a
+stepped clock; `capture` (`DeviceClock` | nil while no audio I/O is open:
 `device`, `rate` {measuring | measured{ppm, span, against} | synthetic}) — the capture
 device's sample clock, a least-squares fit of the backend's block stamps against their
 sample index over the last 60 s of audio (segments pooled across gaps), `ppm` positive when
@@ -3481,7 +3487,7 @@ database has a file of that name, as `EST5EDT`),
 `second,run,start_utc,start_ns,clock,gap,measured_s,unit,laeq_1s,lceq_1s,lzeq_1s,lcpeak_1s,lafmax_1s,sensitivity_db,position_db,position_peak_db`
 and one row per logged second: the index and run (§3.2 *SPL log*), ISO 8601 UTC time of the
 second's start and the same in Unix ns (as read: an annotation), the `clock` it rests on
-(`synced`, `unsynced`, `rtc`, `derived`, `not_stated`), `gap` (`known` or `unknown` on a run's
+(`synced`, `synced_rtc`, `unsynced`, `rtc`, `derived`, `not_stated`), `gap` (`known` or `unknown` on a run's
 first row, empty on the others), the measured time, `dB SPL` or `dBFS`, the five levels in
 that unit as measured (4 decimals; `-inf` for digital silence), the sensitivity (empty
 uncalibrated) and the measuring-position correction in force, energy and peak (empty without
@@ -3515,9 +3521,13 @@ starts and as the index nears the stored one, reserving 600 s ahead of the last 
 and exactly at the last row served on a clean stop; a run's first rows are served only once
 its anchor is written or could not be. The first run of a daemon process starts above the
 mark, at the boot clock's distance from the last row when the boot is the same, else at the
-wall clocks' distance when both are trusted (not `unsynced`: `synced`, `rtc`, `derived`,
-`not_stated`) and the wall time now is past the last row's, else one past it with gap
-`unknown`. A mark that is missing, unreadable or below the log's last row leaves unknown
+wall clocks' distance when the last row's `clock` and now's rest on one time base and the
+wall time now is past the last row's, else one past it with gap `unknown`. The bases: the
+synchronised clock (`synced`, `synced_rtc`, `derived`, `not_stated`) and the RTC (`rtc`,
+`synced_rtc`); `unsynced` rests on neither. So `rtc` to `rtc`, synchronised to
+synchronised, and `synced_rtc` to `rtc` (a synchronised evening the RTC agreed with, then a
+boot whose clock the kernel set from that RTC) measure the gap; `synced` to `rtc` does not,
+the two clocks never having been seen to agree. A mark that is missing, unreadable or below the log's last row leaves unknown
 what was served but never written: the log takes a new `started` and the next run's gap is
 `unknown`. A mark that cannot be written stops nothing; the fault is logged once per failing
 stretch.

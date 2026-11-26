@@ -100,7 +100,7 @@ pub struct DaemonConfig {
 }
 
 /// Where the daemon reads its system clock's status (`docs/design/multi-rig.md` §4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Debug, Default)]
 pub enum SystemClockSource {
     /// What the OS states (`adjtimex` on Linux, nothing elsewhere).
     #[default]
@@ -108,14 +108,44 @@ pub enum SystemClockSource {
     /// A status stated by whoever started the daemon: a test of a rig whose clock is synced
     /// or not, whatever the machine running it says.
     Stated(ac2_proto::model::SystemClock),
+    /// A status whoever started the daemon changes while it runs: a test of a clock that
+    /// becomes synchronised (or loses it) mid-run. Read as the OS's is, every few seconds.
+    Settable(SettableClock),
+}
+
+/// A system clock status shared with the daemon, so a test can change it.
+#[derive(Clone, Debug)]
+pub struct SettableClock(Arc<std::sync::Mutex<ac2_proto::model::SystemClock>>);
+
+impl SettableClock {
+    /// A status of `c`.
+    pub fn new(c: ac2_proto::model::SystemClock) -> Self {
+        Self(Arc::new(std::sync::Mutex::new(c)))
+    }
+
+    /// The daemon reads `c` from its next reading on.
+    pub fn set(&self, c: ac2_proto::model::SystemClock) {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = c;
+    }
+
+    fn get(&self) -> ac2_proto::model::SystemClock {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 }
 
 impl SystemClockSource {
     /// The status now.
-    pub(crate) fn read(self) -> ac2_proto::model::SystemClock {
+    pub(crate) fn read(&self) -> ac2_proto::model::SystemClock {
         match self {
             Self::Os => crate::sysclock::read(),
-            Self::Stated(c) => c,
+            Self::Stated(c) => *c,
+            Self::Settable(c) => c.get(),
         }
     }
 }

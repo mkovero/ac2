@@ -131,8 +131,8 @@ fn header(i: &Input<'_>) -> Section {
         ])),
     }
     // A synchronised clock is the expected case, said in the long view only; resting on
-    // an RTC, or on nothing, decides what a restart does to the Leq windows.
-    if i.verbose || i.state.clocks.trust != ClockTrust::Synced {
+    // an RTC, or on nothing, decides what a power cut does to the Leq windows.
+    if i.verbose || i.state.clocks.trust() != ClockTrust::Synced {
         rows.push(Row::new([
             "time",
             &ac2_scene::clock::trust_line(&i.state.clocks),

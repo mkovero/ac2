@@ -17,7 +17,6 @@ fn pupu_clocks() -> Clocks {
     Clocks {
         system: SystemClock::Synced { maxerror_us: 3027 },
         rtc: ac2_proto::model::RtcState::NotRead,
-        trust: ac2_proto::model::ClockTrust::Synced,
         capture: Some(DeviceClock {
             device: DeviceId("system".into()),
             rate: SampleClock::Measured {

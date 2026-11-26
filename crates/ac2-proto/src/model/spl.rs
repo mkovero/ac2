@@ -153,26 +153,47 @@ pub struct LeqAlarm {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LogClock {
-    /// The OS held the system clock synchronised.
+    /// The OS held the system clock synchronised, and the RTC was not seen to agree with it
+    /// (none, no valid time, off by more than 2 s, or not read on this OS).
     Synced,
+    /// The OS held the system clock synchronised and the RTC agreed with it (within 2 s,
+    /// the clock not stepped since): the time rests on both, which is what ties it to a
+    /// later boot whose clock the kernel set from that RTC.
+    SyncedRtc,
     /// The OS said the clock was not synchronised, and no RTC vouched for it.
     Unsynced,
-    /// Not synchronised, but an RTC agreed with the clock and it was not stepped since
+    /// Not synchronised, but the RTC agreed with the clock and it was not stepped since
     /// ([`ClockTrust::Rtc`](super::ClockTrust::Rtc)).
     Rtc,
-    /// Logged unsynced, re-stamped from the boot-clock distance to the point where the
-    /// clock became synchronised in the same run.
+    /// Logged unsynced or on the RTC, re-stamped from the boot-clock distance to the point
+    /// where the clock became synchronised in the same run.
     Derived,
     /// The OS states nothing about its clock (macOS, Windows, a failed `adjtimex`).
     NotStated,
 }
 
 impl LogClock {
-    /// Whether a wall time stamped so may measure the distance across a reboot: a
-    /// desktop OS keeps its clock by network time without saying so, a standalone meter
-    /// runs on Linux, which states it, and an RTC keeps the time while the power is off.
-    pub fn trusted(self) -> bool {
-        !matches!(self, Self::Unsynced)
+    /// The time bases a wall time stamped so rests on: (the synchronised clock, the RTC).
+    /// A desktop OS that states nothing keeps its clock by network time; a derived time is
+    /// counted back from a synchronised one.
+    fn bases(self) -> (bool, bool) {
+        match self {
+            Self::Synced | Self::Derived | Self::NotStated => (true, false),
+            Self::SyncedRtc => (true, true),
+            Self::Rtc => (false, true),
+            Self::Unsynced => (false, false),
+        }
+    }
+
+    /// Whether the distance between a wall time stamped under `self` and one stamped under
+    /// `later` (across a reboot, where no boot clock spans both) is known: both rest on one
+    /// time base. Two clocks on different bases (a synchronised one, an RTC never seen to
+    /// agree with it) can be apart by any amount, and a gap measured across them could
+    /// leave seconds in the windows that are not in them.
+    pub fn spans_to(self, later: Self) -> bool {
+        let (a_sync, a_rtc) = self.bases();
+        let (b_sync, b_rtc) = later.bases();
+        (a_sync && b_sync) || (a_rtc && b_rtc)
     }
 }
 

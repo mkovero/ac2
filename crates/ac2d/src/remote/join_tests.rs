@@ -37,7 +37,6 @@ fn source(map_offset_ns: u64) -> Box<SourceState> {
         clocks: Clocks {
             system: SystemClock::Synced { maxerror_us: 100 },
             rtc: ac2_proto::model::RtcState::NotRead,
-            trust: ac2_proto::model::ClockTrust::Synced,
             capture: None,
             stamp_map: Some(StampMap {
                 epoch_stamp_ns: 0,

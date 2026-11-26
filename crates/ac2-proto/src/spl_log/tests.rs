@@ -321,11 +321,12 @@ fn utc_text_parses_back() {
     }
 }
 
-/// Every clock a row can rest on reads back as written, `rtc` among them.
+/// Every clock a row can rest on reads back as written, `rtc` and `synced_rtc` among them.
 #[test]
 fn every_clock_column_value_reads_back() {
     for c in [
         LogClock::Synced,
+        LogClock::SyncedRtc,
         LogClock::Unsynced,
         LogClock::Rtc,
         LogClock::Derived,
@@ -341,4 +342,5 @@ fn every_clock_column_value_reads_back() {
         assert_eq!(back.rows[0].clock, c);
     }
     assert_eq!(clock_name(LogClock::Rtc), "rtc");
+    assert_eq!(clock_name(LogClock::SyncedRtc), "synced_rtc");
 }
