@@ -619,7 +619,7 @@ fn slow_a_recording_notes_tracking_on_off_and_full_reacquires_only() {
     let mut gap_blocks = 0;
     let mut note = |p: &mut Pair, entries: &mut Vec<(u64, Option<i64>)>| {
         for b in p.take() {
-            if b.marks.gaps(2) == [0..OURS] {
+            if matches!(b.marks.gaps(2), [g] if *g == (0..OURS)) {
                 gap_blocks += 1;
             }
             let tracked = b.marks.get(2).and_then(|m| m.tracked);
