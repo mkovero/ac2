@@ -219,6 +219,15 @@ fn slow_a_free_running_source_is_tracked_and_its_delay_holds() {
         std::thread::sleep(Duration::from_secs(10));
         let r = rig_b(&mut p.ca).unwrap();
         assert!(tracked(&r), "{r:?}");
+        // The late frames and the least margin of the last minute as they go: a late frame
+        // is a delivery stall (load) unless it comes with the margin trending down.
+        let input = remote(&mut p.ca).inputs.remove(0);
+        eprintln!(
+            "at {:.0} s: late {}, margin {:?}",
+            p.b0.elapsed().as_secs_f64(),
+            input.late_frames,
+            input.arrival_margin
+        );
         if let Some(d) = find(&mut p.ca, m.id) {
             delays.push(d);
         }
@@ -243,6 +252,29 @@ fn slow_a_free_running_source_is_tracked_and_its_delay_holds() {
 }
 
 /// Waits for `at` past B's stream start.
+/// The applied delay of `meas`, samples.
+fn delay_of(c: &mut Client, meas: ac2_proto::units::MeasId) -> f64 {
+    c.state()
+        .delays
+        .into_iter()
+        .find(|d| d.meas == meas)
+        .expect("a delay")
+        .applied_samples
+}
+
+/// No slip of the tracked input in the last minute, and `meas`'s delay still `fixed`.
+fn no_slip(c: &mut Client, meas: ac2_proto::units::MeasId, fixed: f64) {
+    let st = remote(c);
+    assert_eq!(st.inputs[0].slips, 0, "{:?}", st.inputs[0]);
+    let x = st
+        .transfers
+        .iter()
+        .find(|x| x.meas == meas)
+        .expect("cross-rig");
+    assert_eq!(x.slip, None, "{x:?}");
+    assert_eq!(delay_of(c, meas), fixed);
+}
+
 fn at(p: &Pair, at: f64) {
     std::thread::sleep(Duration::from_secs_f64(at).saturating_sub(p.b0.elapsed()));
 }
@@ -250,7 +282,9 @@ fn at(p: &Pair, at: f64) {
 /// A tracked source rides out a gap of its own (TRACKED throughout), its capture stamps
 /// stopping for 75 s (coasting, TRACKED for a minute, then *stamps stopped*, then TRACKED
 /// again once they are back) and a +5.6 ppm rate step (one re-acquire, *measuring*, then
-/// TRACKED again).
+/// TRACKED again). A transfer function across the rigs on a fixed delay keeps it through
+/// all of them: the servo places the input where it would have had it throughout, so no
+/// slip moves the delay. A meter on the input reads through all of them.
 #[test]
 fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
     // The first fault at T + 60 s of B's stream, once the servo is engaged: B's stream runs
@@ -275,6 +309,23 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
     let mut p = pair(device(0.0, Vec::new()), device(7.0, faults));
     let (r, seen) = until(&mut p.ca, Duration::from_secs(70), tracked);
     assert!(r.is_some(), "never tracked: {seen:?}");
+    let m = p.ca.measurement(Command::MeasCreate {
+        config: ac2_proto::model::MeasConfig {
+            kind: MeasKind::Transfer {
+                config: TransferConfig::with_inputs(0, REMOTE_BASE),
+            },
+            ..transfer("across")
+        },
+    });
+    p.ca.ok(Command::MeasStart { meas: m.id });
+    p.ca.ok(Command::DelaySet {
+        meas: m.id,
+        delay: Seconds(0.0005),
+    });
+    let fixed = delay_of(&mut p.ca, m.id);
+    // And a meter on the same input reads every second of it.
+    let meter = spl::Meter::start(&mut p);
+    let (early, ..) = meter.read();
 
     // The source's gap: tracked throughout.
     at(&p, T + 55.0);
@@ -283,6 +334,7 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
 
     // No stamps from T + 80 s: coasting, still tracked, for a minute.
     at(&p, T + 90.0);
+    no_slip(&mut p.ca, m.id, fixed);
     let r = rig_b(&mut p.ca).unwrap();
     assert!(tracked(&r), "{r:?}");
     assert!(
@@ -305,12 +357,14 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
     // The stamps stop at a block count of a real-time fake: on a loaded machine its blocks,
     // and so the fault, can come late against the wall clock this reads.
     assert!((T + 138.0..T + 160.0).contains(&stopped_at), "{stopped_at}");
+    no_slip(&mut p.ca, m.id, fixed);
     let (r, seen) = until(&mut p.ca, Duration::from_secs(30), tracked);
     assert!(
         r.is_some(),
         "not tracked after the stamps came back: {seen:?}"
     );
     eprintln!("tracked again at {:.1} s", p.b0.elapsed().as_secs_f64());
+    no_slip(&mut p.ca, m.id, fixed);
 
     // A rate step at T + 180 s: one re-acquire, measuring, then tracked again.
     at(&p, T + 175.0);
@@ -319,6 +373,7 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
     let step_seen = p.b0.elapsed().as_secs_f64() - (T + 180.0);
     assert_eq!(r.clock.relation, PeerRelation::Measuring, "{r:?}");
     assert_eq!(r.clock.tracking.map(|t| t.reacquired), Some(1));
+    no_slip(&mut p.ca, m.id, fixed);
     let (r, seen) = until(&mut p.ca, Duration::from_secs(80), tracked);
     let r = r.unwrap_or_else(|| panic!("not tracked after the step: {seen:?}"));
     let back = p.b0.elapsed().as_secs_f64() - (T + 180.0);
@@ -333,6 +388,10 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
         }
         x => panic!("{x:?}"),
     }
+    no_slip(&mut p.ca, m.id, fixed);
+    // The source's 2400 lost samples, and the second the count path takes to find their
+    // new capture time.
+    meter.check(early, 150.0, 1.5);
     p.a.shutdown();
     p.b.shutdown();
 }

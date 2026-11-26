@@ -1,12 +1,13 @@
 //! An SPL meter on a tracked remote input reads every second of audio that arrives through
 //! what leaves the servo unable to place it: stamps stopping and a source gap while they are
-//! stopped, a rate re-acquire, and a step of the source's system time.
+//! stopped, and a step of this rig's system time. The meter rule: a single-channel use of a
+//! remote input never loses audio that arrived, and what it reads is that audio.
 
 use super::*;
 
 use ac2_proto::frame::FrameData;
 use ac2_proto::model::{LeqConfig, LeqWindow, MeasScope, SplConfig, Weighting};
-use ac2_proto::units::Db;
+use ac2_proto::units::{Db, MeasId};
 use ac2_zmq::CurveClient;
 
 /// One Leq window over the whole run, so its measured seconds count every second the
@@ -40,6 +41,62 @@ fn meter() -> ac2_proto::model::MeasConfig {
     }
 }
 
+/// A running meter on A's remote input, and the data socket its Leq frames come on.
+pub(super) struct Meter {
+    sub: Sub,
+    id: MeasId,
+}
+
+impl Meter {
+    pub(super) fn start(p: &mut Pair) -> Self {
+        let sub = Sub::connect_with(
+            p.a.context(),
+            net_endpoints(&p.a).1.as_str(),
+            &[b"d/"],
+            Some(&CurveClient {
+                keys: p.app.clone(),
+                server_key: p.a.server_public_key().unwrap(),
+            }),
+            None,
+        );
+        let m = p.ca.measurement(Command::MeasCreate { config: meter() });
+        p.ca.ok(Command::MeasStart { meas: m.id });
+        Self { sub, id: m.id }
+    }
+
+    /// The newest Leq frame's (Leq dB, elapsed s, measured s), over a few seconds of frames.
+    pub(super) fn read(&self) -> (f32, f32, f32) {
+        let mut last = None;
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_secs(3) {
+            let Some(f) = self.sub.frame(Duration::from_secs(1), |_| true) else {
+                continue;
+            };
+            self.sub.credit();
+            if let FrameData::Leq(l) = &f.data
+                && l.meas == self.id
+            {
+                last = Some((l.leq[0], l.elapsed[0], l.measured[0]));
+            }
+        }
+        last.expect("leq frames")
+    }
+
+    /// The meter read on through the run: every second but `lost` measured, and its Leq that
+    /// of the first `early` seconds (the source's noise is stationary: audio read off by the
+    /// drift, or zeros for lost audio, would not hold it).
+    pub(super) fn check(&self, early: f32, at_least: f32, lost: f32) {
+        let (leq, elapsed, measured) = self.read();
+        eprintln!("leq {leq:.2} dB (early {early:.2}): {measured} s measured of {elapsed} s");
+        assert!(elapsed > at_least, "{elapsed}");
+        assert!(elapsed - measured <= lost, "{measured} s of {elapsed} s");
+        assert!(
+            (leq - early).abs() < 0.2,
+            "{leq} dB against {early} dB early on"
+        );
+    }
+}
+
 #[test]
 fn slow_a_remote_spl_meter_reads_on_while_the_servo_cannot_place() {
     // From T on (B's stream time), once the servo has engaged.
@@ -54,30 +111,26 @@ fn slow_a_remote_spl_meter_reads_on_while_the_servo_cannot_place() {
             at_block: block(T + 20.0),
             lost_frames: 2400,
         },
-        FakeFault::ClockStep {
-            at_block: block(T + 70.0),
-            ppb: 5600,
-        },
-        FakeFault::SystemTimeStep {
-            at_block: block(T + 150.0),
-            ns: 2_000_000,
-        },
     ];
-    let mut p = pair(device(0.0, Vec::new()), device(7.0, faults));
+    // A's own system time steps 50 ms back at T + 80 s of B's stream: A's stream starts
+    // [`LEAD`] after B's.
+    let a_faults = vec![FakeFault::SystemTimeStep {
+        at_block: block(T + 80.0 - LEAD.as_secs_f64()),
+        ns: -50_000_000,
+    }];
+    let mut p = pair(device(0.0, a_faults), device(7.0, faults));
     let (r, seen) = until(&mut p.ca, Duration::from_secs(60), tracked);
     assert!(r.is_some(), "never tracked: {seen:?}");
-    let sub = Sub::connect_with(
-        p.a.context(),
-        net_endpoints(&p.a).1.as_str(),
-        &[b"d/"],
-        Some(&CurveClient {
-            keys: p.app.clone(),
-            server_key: p.a.server_public_key().unwrap(),
-        }),
-        None,
-    );
-    let m = p.ca.measurement(Command::MeasCreate { config: meter() });
-    p.ca.ok(Command::MeasStart { meas: m.id });
+    let meter = Meter::start(&mut p);
+    let rec = p.ca.recording(Command::RecStart {
+        request: RecordRequest {
+            inputs: vec![REMOTE_BASE],
+            name: Some("through".into()),
+            max_duration: Seconds(600.0),
+            max_bytes: None,
+        },
+    });
+    let (early, ..) = meter.read();
 
     // Stamps stopped, then the source's gap: the servo cannot re-acquire its phase. The
     // relation cannot vouch for the placement; the meter reads on.
@@ -90,8 +143,15 @@ fn slow_a_remote_spl_meter_reads_on_while_the_servo_cannot_place() {
         },
         "{r:?}"
     );
-    // The source's system time steps 2 ms: set aside, then tracked again.
-    at(&p, T + 145.0);
+    let (r, seen) = until(&mut p.ca, Duration::from_secs(40), tracked);
+    assert!(
+        r.is_some(),
+        "not tracked after the stamps came back: {seen:?}"
+    );
+
+    // This rig's system time steps: set aside a minute (its own mode on the wire), then
+    // acquired afresh and tracked again.
+    at(&p, T + 75.0);
     let (r, seen) = until(&mut p.ca, Duration::from_secs(20), |r| {
         matches!(
             r.clock.relation,
@@ -100,34 +160,60 @@ fn slow_a_remote_spl_meter_reads_on_while_the_servo_cannot_place() {
             }
         )
     });
-    assert!(r.is_some(), "the step never shown: {seen:?}");
+    let r = r.unwrap_or_else(|| panic!("the step never shown: {seen:?}"));
+    assert!(
+        matches!(
+            r.clock.tracking.map(|t| t.mode),
+            Some(TrackingMode::SetAside { .. })
+        ),
+        "{r:?}"
+    );
     // The 60 s hold, then a full acquire (at most 45 s simulated).
     let (r, seen) = until(&mut p.ca, Duration::from_secs(120), tracked);
     assert!(r.is_some(), "not tracked after the step: {seen:?}");
+    assert!(
+        !seen.iter().any(|s| matches!(
+            s,
+            PeerRelation::CantTell {
+                reason: CantTellReason::StampsStopped { .. }
+            }
+        )),
+        "{seen:?}"
+    );
     eprintln!(
         "tracked again {:.1} s after the step",
-        p.b0.elapsed().as_secs_f64() - (T + 150.0)
+        p.b0.elapsed().as_secs_f64() - (T + 80.0)
     );
-
-    let mut last = None;
-    let t0 = Instant::now();
-    while t0.elapsed() < Duration::from_secs(5) {
-        let Some(f) = sub.frame(Duration::from_secs(1), |_| true) else {
-            continue;
-        };
-        sub.credit();
-        if let FrameData::Leq(l) = &f.data
-            && l.meas == m.id
-        {
-            last = Some((l.elapsed[0], l.measured[0]));
-        }
-    }
-    let (elapsed, measured) = last.expect("leq frames");
-    eprintln!("leq: {measured} s measured of {elapsed} s");
-    assert!(elapsed > 200.0, "{elapsed}");
     // The source's 2400 lost samples, and the second the count path takes to find their
     // new capture time, as before any tracking.
-    assert!(elapsed - measured <= 1.5, "{measured} s of {elapsed} s");
+    meter.check(early, 150.0, 1.5);
+    // The recording through the recorder's own frames: tracked, the count path's exact
+    // samples while the servo cannot place them (stamps stopped through the gap, the
+    // step's hold and the acquire after it), tracked again, each change once.
+    p.ca.recording(Command::RecStop);
+    let dir = p._dir.path().join("rig-a").join("recordings");
+    let placed: Vec<_> = raw::read_sidecar(&dir, &rec.name)
+        .unwrap()
+        .remote_timing
+        .iter()
+        .map(|t| t.placed)
+        .collect();
+    eprintln!("placed {placed:?}");
+    assert!(placed.len() >= 5, "{placed:?}");
+    assert!(placed.windows(2).all(|w| w[0] != w[1]), "{placed:?}");
+    for (i, x) in placed.iter().enumerate() {
+        match x {
+            raw::RemotePlacement::Tracked { ppm } if i % 2 == 0 => {
+                assert!((ppm - 7.0).abs() < 1.0, "{placed:?}")
+            }
+            raw::RemotePlacement::Exact if i % 2 == 1 => {}
+            _ => panic!("{placed:?}"),
+        }
+    }
+    assert!(
+        matches!(placed.last(), Some(raw::RemotePlacement::Tracked { .. })),
+        "{placed:?}"
+    );
     p.a.shutdown();
     p.b.shutdown();
 }
