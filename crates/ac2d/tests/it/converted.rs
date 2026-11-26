@@ -226,6 +226,7 @@ fn a_converted_log_is_restored_and_continued() {
             restore: true,
         });
         cfg.system_clock = ac2d::SystemClockSource::Stated(SystemClock::NotStated);
+        cfg.rtc = ac2d::RtcSource::Tree(d.join("no-rtc"));
         cfg.boot_id = ac2d::BootIdSource::Stated(boot.into());
         cfg.wall_clock = ac2d::WallClockSource::Shifted(shift.clone());
         (Daemon::start(cfg).unwrap(), backend)
@@ -346,6 +347,224 @@ fn a_converted_log_is_restored_and_continued() {
             .iter()
             .all(|n| !n.contains(".damaged-") && !n.contains(".v") && !n.contains("autosave.")),
         "{names:?}"
+    );
+}
+
+/// The clocks of the boot after the cut.
+#[derive(Clone, Copy)]
+enum NextBoot {
+    /// Synchronised before the meter starts, no RTC.
+    Synced,
+    /// Not synchronised, its clock set from an RTC that agrees with it.
+    Rtc,
+}
+
+/// What a restore of a converted log after the cut gave: the converted rows, the new run's
+/// first row, the clocks the new boot read, and a `leq` frame of the new run.
+struct Continued {
+    rows: Vec<SplLogRow>,
+    first: SplLogRow,
+    clocks: Clocks,
+    leq: ac2_proto::frame::LeqFrame,
+}
+
+/// The converter's SPL and band logs cut to their first `keep` rows, with a `.mark` beside
+/// them, put where a meter's autosaved logs are and restored `CUT_S` after the last row by
+/// a daemon on `next`'s clocks, which meters until the new run has a few rows.
+fn continue_converted(name: &str, keep: usize, next: NextBoot) -> Continued {
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let start = |name: &str, boot: &str, shift: &WallShift, system: SystemClock| {
+        let backend = manual_rig();
+        let mut cfg = config(backend.clone(), inproc(&unique(name)));
+        cfg.lease_expiry = std::time::Duration::from_secs(60);
+        cfg.autosave = Some(ac2d::AutosaveConfig {
+            dir: d.join("autosave"),
+            restore: true,
+        });
+        cfg.system_clock = ac2d::SystemClockSource::Stated(system);
+        cfg.rtc = ac2d::RtcSource::Tree(d.join("rtc"));
+        cfg.boot_id = ac2d::BootIdSource::Stated(boot.into());
+        cfg.wall_clock = ac2d::WallClockSource::Shifted(shift.clone());
+        (Daemon::start(cfg).unwrap(), backend)
+    };
+    let open = |c: &mut Client| {
+        c.ok(ac2_proto::Command::StreamOpen {
+            config: stream(false),
+        });
+        if !c.meas(MeasId(1)).running {
+            c.ok(ac2_proto::Command::MeasStart { meas: MeasId(1) });
+        }
+    };
+
+    let (h, backend) = start(
+        &format!("{name}-seed"),
+        "boot-seed",
+        &WallShift::new(0),
+        SystemClock::NotStated,
+    );
+    let (mut c, _sub) = connect(&h, &[b"evt"]);
+    let mut meter = spl("FOH", 1);
+    if let MeasKind::Spl { config } = &mut meter.kind {
+        config.bands = Some(Box::new(BandLeqPreset::Finland545Lf.apply(None)));
+    }
+    c.ok(ac2_proto::Command::MeasCreate { config: meter });
+    open(&mut c);
+    run(&mut driver(&backend), 2.5);
+    drop(c);
+    h.shutdown();
+
+    let a = d.join("autosave");
+    let m = ac2_traces::session::read_manifest(&a).unwrap();
+    let l = m.spl_logs.iter().find(|l| l.meas == MeasId(1)).unwrap();
+    let (spl_file, band_file) = (a.join(&l.file), a.join(l.bands.as_ref().unwrap()));
+    // Six header lines and the column line, then the rows.
+    let cut = |from: &str, to: &Path| {
+        let text = std::fs::read_to_string(samples().join(from)).unwrap();
+        let lines: Vec<&str> = text.lines().take(7 + keep).collect();
+        std::fs::write(to, lines.join("\n") + "\n").unwrap();
+    };
+    cut("logs/spl/1-1.csv", &spl_file);
+    cut("logs/spl/1-1.bands.csv", &band_file);
+    let rows = log_rows().0[..keep].to_vec();
+    let last = *rows.last().unwrap();
+    let mark = ac2_traces::log_mark::LogMark::new(
+        0,
+        ac2_traces::log_mark::Anchor {
+            boot_id: "boot-old".into(),
+            run: 0,
+            second: last.second,
+            boot_ms: 86_400_000,
+        },
+    );
+    ac2_traces::log_mark::write(&ac2_traces::log_mark::path_of(&spl_file), &mark).unwrap();
+
+    let now_ms = i64::try_from(wall_now_ns() / 1_000_000).unwrap();
+    let at_ms = i64::try_from(last.start.0 / 1_000_000).unwrap() + 1000 + CUT_S as i64 * 1000;
+    let shift = WallShift::new(at_ms - now_ms);
+    let system = match next {
+        NextBoot::Synced => SystemClock::Synced { maxerror_us: 3027 },
+        NextBoot::Rtc => {
+            let rtc = d.join("rtc/rtc0");
+            std::fs::create_dir_all(&rtc).unwrap();
+            std::fs::write(rtc.join("hctosys"), "1\n").unwrap();
+            std::fs::write(rtc.join("since_epoch"), format!("{}\n", at_ms / 1000)).unwrap();
+            SystemClock::Unsynced {
+                maxerror_us: 16_000_000,
+            }
+        }
+    };
+    let (h, backend) = start(name, "boot-new", &shift, system);
+    let (mut c, sub) = connect(&h, &[b"evt", b"d/1/leq"]);
+    let clocks = c.state().clocks;
+    open(&mut c);
+    let mut drv = driver(&backend);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let page = loop {
+        run(&mut drv, 0.5);
+        let p = c.spl_log_page(ac2_proto::Command::SplLogGet {
+            meas: MeasId(1),
+            log: SplLogWhich::Current,
+            from: 0,
+            max: 10_000,
+        });
+        if p.total >= keep as u64 + 3 {
+            break p;
+        }
+        assert!(std::time::Instant::now() < deadline, "{:?}", p.rows);
+    };
+    assert_eq!(&page.rows[..keep], &rows[..]);
+    let first = page.rows[keep];
+    let logged = page.total;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let leq = loop {
+        run(&mut drv, 0.5);
+        if let Some(f) = sub.frame(
+            std::time::Duration::from_millis(200),
+            |f| matches!(&f.data, ac2_proto::FrameData::Leq(l) if l.meta.logged > logged),
+        ) && let ac2_proto::FrameData::Leq(l) = f.data
+        {
+            break *l;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no leq frame of the new run"
+        );
+    };
+    drop((c, sub));
+    h.shutdown();
+    Continued {
+        rows,
+        first,
+        clocks,
+        leq,
+    }
+}
+
+/// The power of a level, dB.
+fn power(db: f32) -> f64 {
+    10f64.powf(f64::from(db) / 10.0)
+}
+
+/// A converted log whose last row is `synced`, restored on a boot synchronised before the
+/// meter starts: one time base, so the gap is known, and the windows longer than the cut
+/// refill with the converted row, its level energy-averaged with the new run's.
+#[test]
+fn a_converted_synced_log_continues_on_a_synced_boot() {
+    let c = continue_converted("converted-synced", 1, NextBoot::Synced);
+    assert_eq!(c.rows[0].clock, LogClock::Synced);
+    assert_eq!(c.clocks.trust(), ClockTrust::Synced);
+    assert_eq!(
+        (c.first.run, c.first.gap, c.first.clock),
+        (1, Some(LogGap::Known), LogClock::Synced),
+        "{:?}",
+        c.first
+    );
+    let jump = c.first.second - c.rows[0].second;
+    assert!((CUT_S..CUT_S + 30).contains(&jump), "index jump {jump}");
+    // 1, 5 and 10 min hold the new run alone; 30 and 60 min the converted second too.
+    let (m, leq) = (&c.leq.measured, &c.leq.leq);
+    assert!(m[..3].iter().all(|x| (x - m[0]).abs() < 0.5), "{m:?}");
+    let old = c.rows[0].laeq.0 as f32;
+    for w in [3, 4] {
+        assert!((m[w] - (m[0] + 1.0)).abs() < 0.5, "window {w}: {m:?}");
+        let want =
+            10.0 * ((f64::from(m[0]) * power(leq[0]) + power(old)) / f64::from(m[0] + 1.0)).log10();
+        assert!(
+            (f64::from(leq[w]) - want).abs() < 0.05,
+            "window {w}: {} dB, {want:.2} dB from {} s at {} dB and 1 s at {old} dB",
+            leq[w],
+            m[0],
+            leq[0]
+        );
+    }
+}
+
+/// A converted log whose last row is `synced`, restored on a boot whose clock rests on the
+/// RTC alone: the two times rest on different clocks, so the gap is unknown and every
+/// window starts over.
+#[test]
+fn a_converted_synced_log_starts_over_on_an_rtc_boot() {
+    let c = continue_converted("converted-rtc", 1, NextBoot::Rtc);
+    assert_eq!(
+        (c.clocks.rtc, c.clocks.trust()),
+        (RtcState::Valid, ClockTrust::Rtc)
+    );
+    assert_eq!(
+        (c.first.run, c.first.gap, c.first.clock),
+        (1, Some(LogGap::Unknown), LogClock::Rtc),
+        "{:?}",
+        c.first
+    );
+    let (m, leq) = (&c.leq.measured, &c.leq.leq);
+    assert!(
+        m.iter().all(|x| (x - m[0]).abs() < 0.5) && m[0] < 60.0,
+        "every window holds the new run alone: {m:?}"
+    );
+    assert!(
+        leq.iter().all(|x| (x - leq[0]).abs() < 0.05),
+        "every window the new run's level: {leq:?}"
     );
 }
 
