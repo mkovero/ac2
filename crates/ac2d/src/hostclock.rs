@@ -214,6 +214,8 @@ pub(crate) struct HostClock {
     wall: WallClockSource,
     /// Where the vouch is kept for a daemon started again on this boot ([`vouch`]).
     vouch_file: Option<std::path::PathBuf>,
+    /// The file holds this daemon's vouch (kept or taken over), not yet removed.
+    kept: AtomicBool,
     /// The boot's id.
     pub(crate) boot_id: String,
     /// Local time, for the band limits' day and night.
@@ -248,6 +250,7 @@ impl HostClock {
             vouched_ms: AtomicI64::new(NO_VOUCH),
             wall,
             vouch_file: None,
+            kept: AtomicBool::new(false),
             boot_id,
             local,
         }
@@ -263,8 +266,18 @@ impl HostClock {
             boot_id(&BootIdSource::Os),
             local,
         );
-        h.take_rtc(RtcReading::stating(rtc), h.sample());
+        h.take_rtc(RtcReading::stating(rtc), h.sample_together());
         h
+    }
+
+    /// A sample read together, tried until one is ([`Self::sample`]).
+    #[cfg(test)]
+    pub(crate) fn sample_together(&self) -> (u64, u64) {
+        loop {
+            if let Some(at) = self.sample() {
+                return at;
+            }
+        }
     }
 
     /// Now on the meters' wall clock, ns since the Unix epoch.
@@ -279,14 +292,14 @@ impl HostClock {
 
     /// The wall clock and the boot clock read together, ns and ms: what an RTC reading is
     /// taken against and the step baseline it sets, so a step cannot fall between them,
-    /// nor a stall read as one ([`together`]).
-    pub(crate) fn sample(&self) -> (u64, u64) {
+    /// nor a stall read as one ([`together`]); `None` when a stall came between every try.
+    pub(crate) fn sample(&self) -> Option<(u64, u64)> {
         together::together(|| self.wall_ns(), boot_ms)
     }
 
     fn offset_of((wall_ns, boot_ms): (u64, u64)) -> i64 {
         let wall_ms = i64::try_from(wall_ns / 1_000_000).unwrap_or(i64::MAX);
-        wall_ms - i64::try_from(boot_ms).unwrap_or(i64::MAX)
+        wall_ms.saturating_sub(i64::try_from(boot_ms).unwrap_or(i64::MAX))
     }
 
     fn system(&self) -> SystemClock {
@@ -309,12 +322,14 @@ impl HostClock {
         if self.stepped.load(Ordering::SeqCst) {
             return false;
         }
-        let moved = Self::offset_of(at) - self.offset_ms.load(Ordering::SeqCst);
-        if moved.abs() <= STEP_MS {
+        let moved = Self::offset_of(at).saturating_sub(self.offset_ms.load(Ordering::SeqCst));
+        if moved.unsigned_abs() <= STEP_MS.unsigned_abs() {
             return true;
         }
+        // The kept file is left to the control thread ([`Self::drop_vouch_if_stepped`]):
+        // this runs on the meters' threads too, and a removal from here could land after
+        // the control thread wrote a fresh vouch's file.
         if !self.stepped.swap(true, Ordering::SeqCst) {
-            self.drop_kept_vouch();
             tracing::warn!(
                 "the system clock was stepped by {:+.1} s since the RTC vouched for it: the \
                  RTC does not vouch for it until it agrees again",
@@ -324,10 +339,23 @@ impl HostClock {
         false
     }
 
+    /// [`Self::vouched`] at a sample that may be none ([`Self::sample`]): a pair read
+    /// across a stall cannot tell a step from the stall, so it judges nothing and the vouch
+    /// stands as the last sample left it; the next sample decides.
+    fn covers(&self, at: Option<(u64, u64)>) -> bool {
+        match at {
+            Some(at) => self.vouched(at),
+            None => {
+                self.vouched_ms.load(Ordering::SeqCst) != NO_VOUCH
+                    && !self.stepped.load(Ordering::SeqCst)
+            }
+        }
+    }
+
     /// Whether the RTC vouches for the wall clock now: its last reading was valid and the
     /// vouch still covers the clock.
     fn rtc_agrees(&self) -> bool {
-        self.rtc_valid.load(Ordering::SeqCst) && self.vouched(self.sample())
+        self.rtc_valid.load(Ordering::SeqCst) && self.covers(self.sample())
     }
 
     /// The trust now ([`ClockTrust::of`], the RTC counted only while it vouches).
@@ -360,6 +388,19 @@ impl HostClock {
     /// Takes a new reading of the system clock's status.
     pub(crate) fn set_system(&self, c: SystemClock) {
         self.system.store(system_code(c), Ordering::Relaxed);
+    }
+
+    /// Reads the RTC by `rtc` (given the wall clock, ns) against the clocks at `at`
+    /// ([`Self::sample`]) and takes it ([`Self::take_rtc`]); `None`, the RTC not read and
+    /// nothing changed, when `at` is none: a baseline read across a stall would skew every
+    /// later step judged against it.
+    pub(crate) fn read_rtc(
+        &self,
+        at: Option<(u64, u64)>,
+        rtc: impl FnOnce(u64) -> RtcReading,
+    ) -> Option<RtcState> {
+        let at = at?;
+        Some(self.take_rtc(rtc(at.0), at))
     }
 
     /// Takes a new reading of the RTC, read against the clocks at `at` ([`Self::sample`]),
@@ -509,7 +550,7 @@ mod tests {
             "boot".into(),
             LocalClock::Host,
         );
-        h.take_rtc(RtcReading::stating(rtc), h.sample());
+        h.take_rtc(RtcReading::stating(rtc), h.sample_together());
         (h, shift)
     }
 
@@ -534,10 +575,10 @@ mod tests {
         );
         h.take_rtc(
             RtcReading::stating(RtcState::Disagrees { by_s: 3 }),
-            h.sample(),
+            h.sample_together(),
         );
         assert_eq!(h.trust(), ClockTrust::Unknown);
-        h.take_rtc(RtcReading::stating(RtcState::Valid), h.sample());
+        h.take_rtc(RtcReading::stating(RtcState::Valid), h.sample_together());
         assert_eq!(h.trust(), ClockTrust::Rtc);
         assert!(!h.stepped());
 
@@ -549,7 +590,7 @@ mod tests {
         assert_eq!(h.trust(), ClockTrust::Synced);
         assert_eq!(h.clock(), LogClock::Synced);
         assert!(h.stepped());
-        h.take_rtc(RtcReading::stating(RtcState::Valid), h.sample());
+        h.take_rtc(RtcReading::stating(RtcState::Valid), h.sample_together());
         assert_eq!(h.clock(), LogClock::SyncedRtc);
     }
 
@@ -587,9 +628,9 @@ mod tests {
         h.set_system(SYNCED);
         assert!(!h.time_of_day_unknown());
         h.set_system(UNSYNCED);
-        h.take_rtc(RtcReading::stating(RtcState::Valid), h.sample());
+        h.take_rtc(RtcReading::stating(RtcState::Valid), h.sample_together());
         assert!(!h.time_of_day_unknown());
-        h.take_rtc(RtcReading::stating(RtcState::Invalid), h.sample());
+        h.take_rtc(RtcReading::stating(RtcState::Invalid), h.sample_together());
         assert!(h.time_of_day_unknown());
         let ns = HostClock::stated(SystemClock::NotStated, RtcState::NotRead, LocalClock::Host);
         assert!(!ns.time_of_day_unknown());
@@ -642,7 +683,7 @@ mod vouch_tests {
             );
             let tree = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
             // Both moved back alike: the step baseline is the clocks' own.
-            let (wall, boot) = h.sample();
+            let (wall, boot) = h.sample_together();
             let r = wall / 1_000_000 % 1000;
             let at0 = (wall - wall % 1_000_000 - r * 1_000_000, boot - r);
             let b = Self {

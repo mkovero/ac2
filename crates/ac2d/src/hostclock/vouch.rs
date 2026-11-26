@@ -82,17 +82,21 @@ impl HostClock {
             return false;
         }
         let moved = Self::offset_of(at).saturating_sub(kept.offset_ms);
-        if moved.abs() > STEP_MS {
+        if moved.unsigned_abs() > STEP_MS.unsigned_abs() {
             tracing::warn!(
                 "the system clock was stepped by {:+.1} s since the RTC vouched for it on this \
                  boot: the RTC is compared afresh",
                 moved as f64 / 1000.0
             );
+            // The vouch ended with the step: a daemon started after this one must not take
+            // it over either, which it could once the clock is set back near the old time.
+            self.drop_kept_vouch();
             return false;
         }
         self.offset_ms.store(kept.offset_ms, Ordering::SeqCst);
         self.vouched_ms.store(vouched_ms, Ordering::SeqCst);
         self.stepped.store(false, Ordering::SeqCst);
+        self.kept.store(true, Ordering::SeqCst);
         true
     }
 
@@ -114,6 +118,8 @@ impl HostClock {
         let written = serde_json::to_vec(&kept)
             .map_err(std::io::Error::other)
             .and_then(|b| ac2_paths::write_private_atomic(path, &b));
+        // Set even when the write failed: an earlier vouch's file may still be there.
+        self.kept.store(true, Ordering::SeqCst);
         if let Err(e) = written {
             tracing::warn!(
                 "{}: cannot keep the RTC's vouch ({e}); a daemon started again on this boot \
@@ -123,11 +129,23 @@ impl HostClock {
         }
     }
 
+    /// Removes the kept vouch once a step ended it, on the control thread: the step may
+    /// be seen on a meter's thread ([`Self::vouched`]), but the file is written and removed
+    /// only here, in order, so a removal never lands after a fresh vouch's file was written.
+    /// A step judged on a meter's thread against the vouch just replaced latches the fresh
+    /// one as stepped too; the control thread then reads the RTC at once and vouches again.
+    pub(crate) fn drop_vouch_if_stepped(&self) {
+        if self.stepped.load(Ordering::SeqCst) && self.kept.load(Ordering::SeqCst) {
+            self.drop_kept_vouch();
+        }
+    }
+
     /// The vouch ended: a daemon started again does not take it over.
     pub(super) fn drop_kept_vouch(&self) {
         let Some(path) = &self.vouch_file else {
             return;
         };
+        self.kept.store(false, Ordering::SeqCst);
         match std::fs::remove_file(path) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}

@@ -19,8 +19,13 @@ struct Host {
 
 impl Host {
     fn new() -> Self {
-        let (wall, boot) =
-            super::super::together::together(crate::util::wall_ns, super::super::boot_ms);
+        let (wall, boot) = loop {
+            if let Some(at) =
+                super::super::together::together(crate::util::wall_ns, super::super::boot_ms)
+            {
+                break at;
+            }
+        };
         let r = wall / 1_000_000 % 1000;
         Self {
             run: tempfile::tempdir().unwrap_or_else(|e| panic!("{e}")),
@@ -104,6 +109,13 @@ fn a_step_while_no_daemon_ran_ends_the_kept_vouch() {
     let again = host.daemon("boot");
     assert!(!again.inherit(host.at(HOUR_MS)));
     assert!(!again.holds_vouch());
+    assert!(
+        !host.file().exists(),
+        "the vouch the step ended is removed at once"
+    );
+    // The clock set back near where it was: the ended vouch is not there to take over.
+    host.step_ms.set(0);
+    assert!(!host.daemon("boot").inherit(host.at(HOUR_MS)));
     assert_ne!(host.read(&again, &rtc, HOUR_MS), RtcState::Valid);
     assert_eq!(again.trust(), ClockTrust::Unknown);
     assert!(!host.file().exists(), "the ended vouch is not kept");
@@ -172,5 +184,90 @@ fn an_ended_vouch_is_not_kept() {
     assert_eq!(host.read(&h, &rtc, HOUR_MS), RtcState::Valid);
     host.step_ms.set(5000);
     assert!(!h.vouched(host.at(HOUR_MS + 1000)));
+    // Seen on a meter's thread: the file is the control thread's to remove.
+    assert!(host.file().exists());
+    h.drop_vouch_if_stepped();
     assert!(!host.file().exists());
+}
+
+/// A boot clock that runs `stall_ms` between any two of its reads, from `at`'s.
+fn stalled_boot(at: (u64, u64), stall_ms: u64) -> impl FnMut() -> u64 {
+    let mut boot = at.1;
+    move || {
+        boot += stall_ms;
+        boot
+    }
+}
+
+/// A stall between the boot clock's reads at every try: the sample is none, and neither
+/// the step check nor the RTC judges by it. The vouch stands for the next sample to decide.
+#[test]
+fn a_sample_stalled_at_every_try_is_skipped() {
+    let host = Host::new();
+    let rtc = host.vouched("boot", 0);
+    let h = host.daemon("boot");
+    assert!(h.inherit(host.at(HOUR_MS)));
+    assert_eq!(host.read(&h, &rtc, HOUR_MS), RtcState::Valid);
+
+    let at = host.at(HOUR_MS + 1000);
+    let stalled = super::super::together::together(|| at.0, stalled_boot(at, 3000));
+    assert_eq!(stalled, None);
+    assert!(h.covers(stalled));
+    assert_eq!(
+        h.read_rtc(stalled, |_| panic!("no RTC read on a stalled sample")),
+        None
+    );
+    h.drop_vouch_if_stepped();
+    assert!(!h.stepped());
+    assert!(h.holds_vouch());
+    assert!(host.file().exists());
+    // The next sample, read together, decides: no step.
+    let clean = super::super::together::together(|| at.0, stalled_boot(at, 0));
+    assert!(h.covers(clean));
+    assert_eq!(h.read_rtc(clean, |w| rtc.read(w)), Some(RtcState::Valid));
+}
+
+/// A real step, the clocks read together: still seen, the vouch ended.
+#[test]
+fn a_step_read_together_is_still_seen() {
+    let host = Host::new();
+    let rtc = host.vouched("boot", 0);
+    let h = host.daemon("boot");
+    assert!(h.inherit(host.at(HOUR_MS)));
+    host.step_ms.set(3000);
+    rtc.set(-3000, 0);
+    let at = host.at(HOUR_MS + 1000);
+    let clean = super::super::together::together(|| at.0, stalled_boot(at, 1));
+    assert!(clean.is_some());
+    assert!(!h.covers(clean));
+    assert!(h.stepped());
+    h.drop_vouch_if_stepped();
+    assert!(!host.file().exists());
+    assert_ne!(h.read_rtc(clean, |w| rtc.read(w)), Some(RtcState::Valid));
+    assert!(!h.holds_vouch());
+}
+
+/// Offsets at the ends of `i64`, stored or read: refused, never an overflow.
+#[test]
+fn extreme_offsets_are_refused_without_overflow() {
+    let host = Host::new();
+    let at = host.at(HOUR_MS);
+    for offset_ms in [i64::MIN, i64::MAX] {
+        let kept = Kept {
+            version: VERSION,
+            boot_id: "boot".into(),
+            offset_ms,
+            vouched_ms: 0,
+        };
+        let text = serde_json::to_string(&kept).unwrap_or_else(|e| panic!("{e}"));
+        for at in [at, (0, at.1), (u64::MAX, 0)] {
+            std::fs::write(host.file(), &text).unwrap_or_else(|e| panic!("{e}"));
+            let h = host.daemon("boot");
+            assert!(!h.inherit(at), "{offset_ms} at {at:?}");
+            // Held in memory as if taken over: the step check refuses it too.
+            h.offset_ms.store(offset_ms, Ordering::SeqCst);
+            h.vouched_ms.store(0, Ordering::SeqCst);
+            assert!(!h.vouched(at), "{offset_ms} at {at:?}");
+        }
+    }
 }
