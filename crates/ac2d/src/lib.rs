@@ -71,6 +71,7 @@ mod remote;
 mod rig;
 mod rig_id;
 mod route;
+mod rtc;
 mod runtime_dir;
 mod sim;
 mod state;
@@ -90,8 +91,9 @@ use ac2_proto::units::DaemonIncarnation;
 use ac2_zmq::{Context, PublicKey, Socket, SocketType, TcpLiveness};
 
 pub use config::{
-    AutosaveConfig, DEFAULT_PORT, DaemonConfig, DedupLimits, Listen, ListenError, LocalClock, Mdns,
-    NetworkSecurity, ReplayLimits, RigIdSource, SystemClockSource, pid_file, runtime_dir,
+    AutosaveConfig, BootIdSource, DEFAULT_PORT, DaemonConfig, DedupLimits, Listen, ListenError,
+    LocalClock, Mdns, NetworkSecurity, ReplayLimits, RigIdSource, RtcSource, SystemClockSource,
+    WallClockSource, WallShift, pid_file, runtime_dir,
 };
 pub use network::{
     Backoff, Interfaces, NetBind, NetInterface, NetListen, NetPort, NetReason, NetStatus,
@@ -536,6 +538,9 @@ impl Daemon {
             plan_dir: config.plan_dir.clone(),
             local_clock: config.local_clock,
             system_clock: config.system_clock,
+            rtc: config.rtc.clone(),
+            boot_id: config.boot_id.clone(),
+            wall_clock: config.wall_clock.clone(),
             systemd_notify: config.systemd_notify,
             dmx: config.dmx,
             damaged: key_damage,

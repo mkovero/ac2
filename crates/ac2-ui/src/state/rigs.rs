@@ -182,6 +182,23 @@ impl AppState {
             .collect()
     }
 
+    /// The Connection page's line of what every connected rig's wall clock is trusted as,
+    /// beside its clock line.
+    pub fn trust_lines(&self) -> Vec<String> {
+        let many = self.many_rigs();
+        self.rigs_in_order()
+            .into_iter()
+            .filter_map(|r| r.daemon().map(|s| (r, &s.clocks)))
+            .map(|(r, c)| {
+                if many {
+                    ac2_scene::clock::rig_trust_line(&self.rig_label(r), c)
+                } else {
+                    ac2_scene::clock::trust_line(c)
+                }
+            })
+            .collect()
+    }
+
     /// More than one rig: the stimulus and the top bar name the rig.
     pub fn many_rigs(&self) -> bool {
         !self.others.background.is_empty()

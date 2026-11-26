@@ -67,14 +67,9 @@ impl Store {
                     drift: None,
                     internal_reference: false,
                 },
-                // Read before the first rev, so a fresh daemon is at rev 0 with the system
-                // clock already stated.
-                clocks: Clocks {
-                    system: crate::sysclock::read(),
-                    rtc: crate::hostclock::rtc(),
-                    capture: None,
-                    stamp_map: None,
-                },
+                // Replaced before the first rev ([`Self::with_clocks`]), so a fresh daemon is
+                // at rev 0 with its clocks already stated.
+                clocks: Clocks::default(),
                 remote: Default::default(),
                 sweep: None,
                 dynamics: None,
@@ -148,6 +143,12 @@ impl Store {
     /// The initial network summary (rev 0, no events).
     pub(crate) fn with_server(mut self, server: ac2_proto::model::ServerSummary) -> Self {
         self.state.server = server;
+        self
+    }
+
+    /// The clocks as read at start (rev 0, no events).
+    pub(crate) fn with_clocks(mut self, clocks: Clocks) -> Self {
+        self.state.clocks = clocks;
         self
     }
 

@@ -220,10 +220,10 @@ fn refuses_what_it_did_not_write() {
 /// A log of the previous version is named as such, never read as this one.
 #[test]
 fn another_version_is_named() {
-    let v2 = "# ac2 spl log v2\n# meas: 4\nstart_utc,start_ns,measured_s\n";
+    let v3 = "# ac2 spl log v3\n# meas: 4\nstart_utc,start_ns,measured_s\n";
     assert_eq!(
-        import_csv(v2.as_bytes()),
-        Err(SplLogError::Version { found: 2, reads: 3 })
+        import_csv(v3.as_bytes()),
+        Err(SplLogError::Version { found: 3, reads: 4 })
     );
 }
 
@@ -319,4 +319,26 @@ fn utc_text_parses_back() {
         let (y, m, dd) = civil_from_days(d);
         assert_eq!(days_from_civil(y, m, dd), d);
     }
+}
+
+/// Every clock a row can rest on reads back as written, `rtc` among them.
+#[test]
+fn every_clock_column_value_reads_back() {
+    for c in [
+        LogClock::Synced,
+        LogClock::Unsynced,
+        LogClock::Rtc,
+        LogClock::Derived,
+        LogClock::NotStated,
+    ] {
+        assert_eq!(parse_clock(clock_name(c)), Some(c));
+        let row = SplLogRow {
+            clock: c,
+            ..rows()[0]
+        };
+        let csv = export_csv(&info(), &[row]);
+        let back = import_csv(csv.as_bytes()).expect("reads back");
+        assert_eq!(back.rows[0].clock, c);
+    }
+    assert_eq!(clock_name(LogClock::Rtc), "rtc");
 }

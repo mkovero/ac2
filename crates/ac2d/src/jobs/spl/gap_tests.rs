@@ -41,9 +41,9 @@ fn spl(log: &leq_log::SharedLog) -> Spl {
             to_control,
             judgements: Vec::new(),
             peak_judgements: [ac2_proto::model::LeqJudgement::NoLimit; 2],
-            host: std::sync::Arc::new(crate::hostclock::HostClock::new(
+            host: std::sync::Arc::new(crate::hostclock::HostClock::stated(
                 ac2_proto::model::SystemClock::NotStated,
-                true,
+                ac2_proto::model::RtcState::NotRead,
                 crate::config::LocalClock::Host,
             )),
         },

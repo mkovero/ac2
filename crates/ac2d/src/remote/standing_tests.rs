@@ -242,7 +242,8 @@ fn entry(s: &Shown) -> Shown {
 fn clocks(own_ppm: f64) -> Clocks {
     Clocks {
         system: SystemClock::Synced { maxerror_us: 100 },
-        rtc: true,
+        rtc: ac2_proto::model::RtcState::NotRead,
+        trust: ac2_proto::model::ClockTrust::Synced,
         capture: Some(DeviceClock {
             device: DeviceId("fake".into()),
             rate: SampleClock::Measured {

@@ -237,8 +237,8 @@ pub struct BandLogSecond {
     pub measured: Seconds,
     /// The zone's offset from UTC in force when the period was judged, s east.
     pub utc_offset_s: i32,
-    /// Limit set of its local start; `None`: can't tell (the clock was unsynced on a host
-    /// without an RTC, so the time of day was not known).
+    /// Limit set of its local start; `None`: can't tell (the clock was not trusted, so the
+    /// time of day was not known).
     pub period: Option<BandPeriod>,
     /// §13 correction in force (not included in `levels`).
     pub correction: Db,

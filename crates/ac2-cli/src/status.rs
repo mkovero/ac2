@@ -9,8 +9,8 @@ mod layout;
 use ac2_proto::Welcome;
 use ac2_proto::cal::state_input_use;
 use ac2_proto::model::{
-    AutosaveState, ClockRelation, CrossTfState, InputKind, PeerClock, PeerRelation, RemoteInput,
-    RemoteLink, RemoteState, State, StopWhy, Stream, TrackingMode, remote_slot,
+    AutosaveState, ClockRelation, ClockTrust, CrossTfState, InputKind, PeerClock, PeerRelation,
+    RemoteInput, RemoteLink, RemoteState, State, StopWhy, Stream, TrackingMode, remote_slot,
 };
 use ac2_proto::units::WallNs;
 use ac2_scene::between_rigs as br;
@@ -129,6 +129,14 @@ fn header(i: &Input<'_>) -> Section {
             "build",
             "unknown (the daemon did not report a build id)",
         ])),
+    }
+    // A synchronised clock is the expected case, said in the long view only; resting on
+    // an RTC, or on nothing, decides what a restart does to the Leq windows.
+    if i.verbose || i.state.clocks.trust != ClockTrust::Synced {
+        rows.push(Row::new([
+            "time",
+            &ac2_scene::clock::trust_line(&i.state.clocks),
+        ]));
     }
     if i.verbose {
         rows.push(Row::new(["rig id", &w.rig_id.to_string()]));

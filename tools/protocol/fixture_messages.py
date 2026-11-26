@@ -1004,7 +1004,8 @@ def events():
             "rev": 91,
             "payload": {
                 "system": {"type": "synced", "maxerror_us": 3027},
-                "rtc": True,
+                "rtc": {"type": "valid"},
+                "trust": "synced",
                 "capture": {
                     "device": "system",
                     "rate": {"type": "measured", "ppm": 6.25, "span": 59.5, "against": "system_clock"},
@@ -1017,7 +1018,8 @@ def events():
             "rev": 92,
             "payload": {
                 "system": {"type": "unsynced", "maxerror_us": 16000000},
-                "rtc": False,
+                "rtc": {"type": "disagrees", "by_s": -3600},
+                "trust": "unknown",
                 "capture": {"device": "system", "rate": {"type": "measuring"}},
                 "stamp_map": None,
             },
@@ -1027,12 +1029,13 @@ def events():
             "rev": 93,
             "payload": {
                 "system": {"type": "not_stated"},
-                "rtc": True,
+                "rtc": {"type": "not_read"},
+                "trust": "synced",
                 "capture": {"device": "soundcheck.wav", "rate": {"type": "synthetic"}},
                 "stamp_map": None,
             },
         },
-        {"kind": "clocks", "rev": 94, "payload": {"system": {"type": "not_stated"}, "rtc": True, "capture": None, "stamp_map": None}},
+        {"kind": "clocks", "rev": 94, "payload": {"system": {"type": "not_stated"}, "rtc": {"type": "not_read"}, "trust": "synced", "capture": None, "stamp_map": None}},
         {
             "kind": "sweep",
             "rev": 55,

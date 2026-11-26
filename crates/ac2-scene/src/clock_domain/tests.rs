@@ -14,7 +14,8 @@ fn synced(maxerror_us: u32) -> SystemClock {
 fn clocks(rate: SampleClock, system: SystemClock) -> Clocks {
     Clocks {
         system,
-        rtc: true,
+        rtc: ac2_proto::model::RtcState::NotRead,
+        trust: ac2_proto::model::ClockTrust::Synced,
         capture: Some(DeviceClock {
             device: DeviceId("system".into()),
             rate,

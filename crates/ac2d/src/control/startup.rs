@@ -101,7 +101,9 @@ impl Control {
         // Every part of the rig settings is in the state before anything commits: a write of
         // the file is made from the state, so a part held back until later would be written
         // as empty by any write in between (a start's own restore writes one).
+        let clocks = clocks::ClockWatch::new(&s);
         let store = Store::new(Dbfs(s.ceiling_dbfs), Dbfs(s.ceiling_bound), s.replay)
+            .with_clocks(clocks.at_start())
             .with_outputs(saved.outputs.clone())
             .with_rig(ac2_proto::model::Rig {
                 monitor_at_start: saved.monitor_at_start,
@@ -125,7 +127,6 @@ impl Control {
         let dedup = Dedup::new(s.dedup);
         let rigm = rig_meas::RigMeas::new(&saved, s.rig_logs.as_deref());
         let stored_ceiling = saved.ceiling_dbfs;
-        let rtc = store.state().clocks.rtc;
         let mut c = Self {
             store,
             cal,
@@ -155,7 +156,7 @@ impl Control {
                 seq: 0,
                 due: Instant::now(),
             },
-            clocks: clocks::ClockWatch::new(s.system_clock.read(), rtc, s.local_clock),
+            clocks,
             refusals: crate::refusals::Refusals::default(),
             damaged,
             notify: if s.systemd_notify {

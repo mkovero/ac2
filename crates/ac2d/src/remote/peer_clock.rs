@@ -273,7 +273,8 @@ mod tests {
     fn clocks(system: SystemClock, ppm: Option<f64>) -> Clocks {
         Clocks {
             system,
-            rtc: true,
+            rtc: ac2_proto::model::RtcState::NotRead,
+            trust: ac2_proto::model::ClockTrust::Synced,
             capture: Some(DeviceClock {
                 device: ac2_proto::model::DeviceId("fake".into()),
                 rate: ppm.map_or(SampleClock::Measuring, |ppm| SampleClock::Measured {

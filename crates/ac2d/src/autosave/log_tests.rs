@@ -144,8 +144,8 @@ fn a_log_of_another_version_is_set_aside_by_its_version() {
     let old =
         fs::read_to_string(&path)
             .expect("log")
-            .replacen("# ac2 spl log v3", "# ac2 spl log v2", 1);
-    fs::write(&path, &old).expect("v2");
+            .replacen("# ac2 spl log v4", "# ac2 spl log v3", 1);
+    fs::write(&path, &old).expect("v3");
 
     let (r, damage) = restore(&dir);
     let r = r.expect("restore");
@@ -153,7 +153,7 @@ fn a_log_of_another_version_is_set_aside_by_its_version() {
     assert_eq!(damage.len(), 1, "{damage:?}");
     let d = &damage[0];
     assert_eq!(d.kind, StateFile::SplLog);
-    assert!(d.reason.contains("version 2"), "{}", d.reason);
+    assert!(d.reason.contains("version 3"), "{}", d.reason);
     assert!(
         d.reason.contains("plain CSV of its own version"),
         "{}",
@@ -169,7 +169,7 @@ fn a_log_of_another_version_is_set_aside_by_its_version() {
         .expect("a file name")
         .to_string_lossy()
         .into_owned();
-    assert!(name.contains(".csv.v2-"), "{name}");
+    assert!(name.contains(".csv.v3-"), "{name}");
     assert_eq!(fs::read_to_string(aside).expect("aside"), old, "kept whole");
     assert!(!path.exists());
 }

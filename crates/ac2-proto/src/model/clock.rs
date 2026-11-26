@@ -19,11 +19,47 @@ pub struct Clocks {
     /// clock's reading; `None` while no stream whose stamp clock can be read beside the
     /// system clock is open.
     pub stamp_map: Option<StampMap>,
-    /// The host keeps its clock across power-off in a battery-backed RTC: on Linux, the
-    /// kernel set the system clock from one at boot (`/sys/class/rtc/rtc*/hctosys`); on
-    /// macOS and Windows always. Without one an unsynced clock says nothing about the time
-    /// of day.
-    pub rtc: bool,
+    /// The host's real-time clock as last read (at start and once a minute).
+    pub rtc: RtcState,
+    /// What the daemon takes its wall clock's time from: the logs' rows, a restart's gap and
+    /// the band meter's day and night all rest on it.
+    pub trust: ClockTrust,
+}
+
+/// The host's battery-backed real-time clock, as the kernel gives it (Linux:
+/// `/sys/class/rtc/rtc*/since_epoch`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RtcState {
+    /// The host has no RTC.
+    Absent,
+    /// No RTC gives a time: the kernel refuses to read it (an RTC that lost power says its
+    /// time is invalid until set again), or what it gives is not a time.
+    Invalid,
+    /// An RTC gives a time, but none within 2 s of the system clock.
+    Disagrees {
+        /// The RTC's time minus the system clock's, whole seconds (the first RTC's).
+        by_s: i64,
+    },
+    /// An RTC gives a time within 2 s of the system clock.
+    Valid,
+    /// Not read on this OS (macOS, Windows: the OS keeps its clock itself and says nothing
+    /// of an RTC).
+    NotRead,
+}
+
+/// What the daemon's wall clock is trusted as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClockTrust {
+    /// The OS holds the system clock synchronised, or states nothing (macOS, Windows,
+    /// which keep it by network time without saying so).
+    Synced,
+    /// Unsynchronised, but an RTC agrees with it and the clock has not been stepped since:
+    /// a host that was off keeps the time across the cut, so a restart's gap is known.
+    Rtc,
+    /// Neither: the time of day and the length of a restart's gap are not known.
+    Unknown,
 }
 
 /// The host's time zone as the OS gives it.
@@ -136,7 +172,8 @@ impl Default for Clocks {
             system: SystemClock::NotStated,
             capture: None,
             stamp_map: None,
-            rtc: true,
+            rtc: RtcState::NotRead,
+            trust: ClockTrust::Synced,
         }
     }
 }

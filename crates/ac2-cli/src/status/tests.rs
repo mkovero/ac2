@@ -203,7 +203,8 @@ fn lone(input_channels: Vec<u16>) -> State {
             },
         }),
         stamp_map: None,
-        rtc: true,
+        rtc: ac2_proto::model::RtcState::NotRead,
+        trust: ac2_proto::model::ClockTrust::Synced,
     };
     st.remote = RemoteState {
         peers: Vec::new(),
@@ -449,6 +450,53 @@ fn a_daemon_with_no_session_open_says_closed() {
          \n\
          AUTOSAVE   autosaved 2 min ago"
     );
+}
+
+/// A meter without network: what its time rests on, and so what a restart does to its Leq
+/// windows, is on the page, the RTC's state said as read.
+#[test]
+fn an_unsynced_meter_says_what_its_time_rests_on() {
+    use ac2_proto::model::{ClockTrust, RtcState, SystemClock};
+    let mut st = lone(vec![]);
+    st.stream.open = None;
+    st.stream.stopped = None;
+    st.clocks.system = SystemClock::Unsynced {
+        maxerror_us: 16_000_000,
+    };
+    let cases = [
+        (
+            RtcState::Valid,
+            ClockTrust::Rtc,
+            "time from the RTC · Leq windows carry across a restart",
+        ),
+        (
+            RtcState::Invalid,
+            ClockTrust::Unknown,
+            "clock not trusted: RTC has no valid time · Leq windows start over after a restart",
+        ),
+        (
+            RtcState::Absent,
+            ClockTrust::Unknown,
+            "clock not trusted: no RTC, not synced · Leq windows start over after a restart",
+        ),
+        (
+            RtcState::Disagrees { by_s: 7 },
+            ClockTrust::Unknown,
+            "RTC and system clock disagree by 7 s · Leq windows start over after a restart",
+        ),
+    ];
+    for (rtc, trust, line) in cases {
+        st.clocks.rtc = rtc;
+        st.clocks.trust = trust;
+        let t = page("ac2 on meter", &st, false);
+        assert_eq!(
+            t,
+            format!(
+                "ac2 on meter   ac2d 0.1.0+202486c6\n  time         {line}\n\nAUDIO   closed\n\n\
+                 AUTOSAVE   autosaved 2 min ago"
+            )
+        );
+    }
 }
 
 #[test]

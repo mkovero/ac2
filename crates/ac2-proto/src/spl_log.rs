@@ -2,7 +2,7 @@
 //! SPL meter and what `ac2 spl leq export` writes for compliance records.
 //!
 //! ```text
-//! # ac2 spl log v3
+//! # ac2 spl log v4
 //! # meas: 4
 //! # name: FOH SPL
 //! # input: 2
@@ -37,9 +37,9 @@ mod tests;
 pub use read::{LogRead, LogRow, read_log};
 
 /// The version this build writes and reads.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 /// First line of every SPL log file.
-pub const HEADER_LINE: &str = "# ac2 spl log v3";
+pub const HEADER_LINE: &str = "# ac2 spl log v4";
 /// What the first line of an SPL log of any version starts with.
 pub const HEADER_PREFIX: &str = "# ac2 spl log v";
 const COLUMNS: &str = "second,run,start_utc,start_ns,clock,gap,measured_s,unit,laeq_1s,lceq_1s,\
@@ -205,6 +205,7 @@ pub fn clock_name(c: LogClock) -> &'static str {
     match c {
         LogClock::Synced => "synced",
         LogClock::Unsynced => "unsynced",
+        LogClock::Rtc => "rtc",
         LogClock::Derived => "derived",
         LogClock::NotStated => "not_stated",
     }
@@ -215,6 +216,7 @@ pub fn parse_clock(s: &str) -> Option<LogClock> {
     Some(match s {
         "synced" => LogClock::Synced,
         "unsynced" => LogClock::Unsynced,
+        "rtc" => LogClock::Rtc,
         "derived" => LogClock::Derived,
         "not_stated" => LogClock::NotStated,
         _ => return None,

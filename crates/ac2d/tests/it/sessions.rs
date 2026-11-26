@@ -417,7 +417,7 @@ fn an_old_session_refuses_to_load_and_salvages_its_traces() {
     assert_eq!(s.imported.len(), 2, "{s:?}");
     let refused: Vec<&str> = s.refused.iter().map(|r| r.file.as_str()).collect();
     assert_eq!(refused, ["traces/99-junk.csv", "spl/5-old.csv"], "{s:?}");
-    assert!(s.refused[1].reason.contains("version 2"), "{s:?}");
+    assert!(s.refused[1].reason.contains("version 3"), "{s:?}");
     assert_eq!(traces(c).len(), 2);
     assert!(working(c).dirty, "salvaged traces are unsaved");
 
@@ -539,7 +539,7 @@ fn a_set_aside_autosave_salvages_its_band_logs() {
     h.shutdown();
 }
 
-/// Writes a current-version SPL log with its band log, and one of version 2, into the
+/// Writes a current-version SPL log with its band log, and one of version 3, into the
 /// session at `sdir`; the current log's row count.
 fn salvage_logs(sdir: &Path) -> u64 {
     use ac2_proto::spl_log::{SplLogInfo, export_csv};
@@ -578,7 +578,7 @@ fn salvage_logs(sdir: &Path) -> u64 {
         ac2_traces::band_log::export_csv(&info, &[]),
     )
     .unwrap();
-    let old = export_csv(&info, &rows).replacen("# ac2 spl log v3", "# ac2 spl log v2", 1);
+    let old = export_csv(&info, &rows).replacen("# ac2 spl log v4", "# ac2 spl log v3", 1);
     std::fs::write(spl.join("5-old.csv"), old).unwrap();
     n
 }

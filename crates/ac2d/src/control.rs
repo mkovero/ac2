@@ -308,6 +308,9 @@ pub(crate) struct Setup {
     /// Local time of day for the band meters' day and night limits.
     pub(crate) local_clock: crate::config::LocalClock,
     pub(crate) system_clock: crate::config::SystemClockSource,
+    pub(crate) rtc: crate::config::RtcSource,
+    pub(crate) boot_id: crate::config::BootIdSource,
+    pub(crate) wall_clock: crate::config::WallClockSource,
     pub(crate) systemd_notify: bool,
     /// The DMX outputs' UDP addresses.
     pub(crate) dmx: crate::dmx::DmxPorts,

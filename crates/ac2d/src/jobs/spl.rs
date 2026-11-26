@@ -302,7 +302,8 @@ impl Spl {
         let l = &mut self.leq;
         let meter = &mut self.meter;
         let band = &mut self.band;
-        let block_wall = (b.wall_ns as f64 - f64::from(b.frames) / fs * NS).max(0.0) as u64;
+        let wall_ns = l.host.wall_of(b.wall_ns);
+        let block_wall = (wall_ns as f64 - f64::from(b.frames) / fs * NS).max(0.0) as u64;
         let per = meter.seconds().samples_per_second();
         let boot = crate::hostclock::boot_ms();
         match l.second_start {
@@ -407,7 +408,7 @@ impl Spl {
             at = g.end.max(at);
         }
         l.next = b.end_sample();
-        l.next_wall = b.wall_ns;
+        l.next_wall = wall_ns;
         self.push_bands();
         if self.leq.done.is_empty() {
             return;
@@ -761,7 +762,7 @@ impl Analysis for Spl {
         self.generation += 1;
         self.levels.push(b);
         self.end = Some(b.end_sample());
-        self.wall = b.wall_ns;
+        self.wall = self.leq.host.wall_of(b.wall_ns);
     }
 
     fn command(&mut self, c: JobCmd) {
@@ -785,7 +786,7 @@ impl Analysis for Spl {
                 let at = if self.wall > 0 {
                     self.wall
                 } else {
-                    crate::util::wall_ns()
+                    self.leq.host.wall_ns()
                 };
                 if bands_changed || leq_changed {
                     // The horizon is the Leq configuration's.

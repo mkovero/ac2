@@ -1,17 +1,17 @@
 //! What the SPL logs take from the host's clocks (`docs/design/protocol-next.md` §7): a
-//! boot clock that counts suspend, the boot's id, whether an RTC set the clock at boot, the
-//! time zone, and the system clock's status as the meter jobs read it.
+//! boot clock that counts suspend, the boot's id, the time zone, and the trust in the wall
+//! clock (the system clock's status, the RTC's) as the meter jobs read it.
 //!
 //! `Instant` stops during suspend on Linux and macOS, so a laptop that sleeps for hours and
 //! reopens its stream in the same process would see seconds; the boot clock sees hours.
 
 use std::sync::Arc;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, Ordering};
 
-use ac2_proto::model::{LogClock, SystemClock, TimeZone};
+use ac2_proto::model::{ClockTrust, LogClock, RtcState, SystemClock, TimeZone};
 
-use crate::config::LocalClock;
+use crate::config::{BootIdSource, LocalClock, WallClockSource};
 
 /// Milliseconds since boot, suspend included: `CLOCK_BOOTTIME` on Linux.
 #[cfg(target_os = "linux")]
@@ -70,36 +70,23 @@ pub(crate) fn boot_ms() -> u64 {
 /// The boot's id: the kernel's on Linux; elsewhere one made per daemon process, so a new
 /// process counts as a new boot there (its boot clock readings are not compared with an
 /// earlier process's).
-pub(crate) fn boot_id() -> String {
+pub(crate) fn boot_id(src: &BootIdSource) -> String {
     static ID: OnceLock<String> = OnceLock::new();
-    ID.get_or_init(|| {
-        #[cfg(target_os = "linux")]
-        if let Ok(s) = std::fs::read_to_string("/proc/sys/kernel/random/boot_id") {
-            let s = s.trim();
-            if !s.is_empty() {
-                return s.to_owned();
-            }
-        }
-        format!("process-{:016x}", crate::util::random_u64())
-    })
-    .clone()
-}
-
-/// Whether the kernel set the system clock from an RTC at boot: some
-/// `/sys/class/rtc/rtc*/hctosys` reads 1.
-#[cfg(target_os = "linux")]
-pub(crate) fn rtc() -> bool {
-    std::fs::read_dir("/sys/class/rtc").is_ok_and(|rd| {
-        rd.flatten().any(|e| {
-            std::fs::read_to_string(e.path().join("hctosys")).is_ok_and(|s| s.trim() == "1")
-        })
-    })
-}
-
-/// macOS and Windows hosts keep their clock in a battery-backed RTC.
-#[cfg(not(target_os = "linux"))]
-pub(crate) fn rtc() -> bool {
-    true
+    match src {
+        BootIdSource::Stated(id) => id.clone(),
+        BootIdSource::Os => ID
+            .get_or_init(|| {
+                #[cfg(target_os = "linux")]
+                if let Ok(s) = std::fs::read_to_string("/proc/sys/kernel/random/boot_id") {
+                    let s = s.trim();
+                    if !s.is_empty() {
+                        return s.to_owned();
+                    }
+                }
+                format!("process-{:016x}", crate::util::random_u64())
+            })
+            .clone(),
+    }
 }
 
 /// Whether a `TZ` value names an IANA zone (`Europe/Helsinki`, `UTC`, `EST5EDT`) rather than
@@ -173,22 +160,39 @@ fn host_zone_name() -> Option<String> {
     iana_time_zone::get_timezone().ok()
 }
 
-/// A log row's clock for the system clock's status.
-pub(crate) fn log_clock(c: SystemClock) -> LogClock {
-    match c {
-        SystemClock::Synced { .. } => LogClock::Synced,
-        SystemClock::Unsynced { .. } => LogClock::Unsynced,
-        SystemClock::NotStated => LogClock::NotStated,
+/// The daemon's trust in its wall clock for the system clock's status, the RTC's state and
+/// whether the clock was stepped since the RTC last agreed (`docs/design/protocol-next.md`
+/// §7). A synchronised clock needs nothing else; one the OS states nothing about is a
+/// desktop's, kept by network time without saying so; an unsynchronised one is as good as
+/// the RTC it agrees with, until a step shows it no longer runs from that time.
+pub(crate) fn trust(system: SystemClock, rtc: RtcState, stepped: bool) -> ClockTrust {
+    match system {
+        SystemClock::Synced { .. } | SystemClock::NotStated => ClockTrust::Synced,
+        SystemClock::Unsynced { .. } if rtc == RtcState::Valid && !stepped => ClockTrust::Rtc,
+        SystemClock::Unsynced { .. } => ClockTrust::Unknown,
     }
 }
 
+/// How far the wall clock may move against the boot clock between two readings before it
+/// counts as stepped, ms: an unsynchronised clock and the boot clock run on the same
+/// crystal, so only a step (or a slew far beyond anything a clock is slewed by in a
+/// minute) moves them apart.
+pub(crate) const STEP_MS: i64 = 2000;
+
 /// What the meter jobs read of the host's clocks once a second: the control thread writes
-/// it when it reads the clocks, the jobs read it without a lock.
+/// the system clock's status and the RTC's state when it reads them, the jobs read the trust
+/// without a lock and see a step at once.
 #[derive(Debug)]
 pub(crate) struct HostClock {
     system: AtomicU8,
-    /// An RTC set the clock at boot (read once, at start).
-    pub(crate) rtc: bool,
+    /// The RTC read valid at the last reading.
+    rtc_valid: AtomicBool,
+    /// The wall clock stepped since that reading.
+    stepped: AtomicBool,
+    /// Wall clock minus boot clock, ms, at that reading.
+    offset_ms: AtomicI64,
+    /// The wall clock the meters stamp by.
+    wall: WallClockSource,
     /// The boot's id.
     pub(crate) boot_id: String,
     /// Local time, for the band limits' day and night.
@@ -198,47 +202,135 @@ pub(crate) struct HostClock {
 /// The handle jobs hold.
 pub(crate) type SharedHostClock = Arc<HostClock>;
 
-fn clock_code(c: LogClock) -> u8 {
+fn system_code(c: SystemClock) -> u8 {
     match c {
-        LogClock::Synced => 0,
-        LogClock::Unsynced => 1,
-        LogClock::Derived => 2,
-        LogClock::NotStated => 3,
+        SystemClock::Synced { .. } => 0,
+        SystemClock::Unsynced { .. } => 1,
+        SystemClock::NotStated => 2,
     }
 }
 
 impl HostClock {
     /// The clocks as read now.
-    pub(crate) fn new(system: SystemClock, rtc: bool, local: LocalClock) -> Self {
-        Self {
-            system: AtomicU8::new(clock_code(log_clock(system))),
-            rtc,
-            boot_id: boot_id(),
+    pub(crate) fn new(
+        system: SystemClock,
+        rtc: RtcState,
+        wall: WallClockSource,
+        boot_id: String,
+        local: LocalClock,
+    ) -> Self {
+        let h = Self {
+            system: AtomicU8::new(system_code(system)),
+            rtc_valid: AtomicBool::new(false),
+            stepped: AtomicBool::new(false),
+            offset_ms: AtomicI64::new(0),
+            wall,
+            boot_id,
             local,
+        };
+        h.set_rtc(rtc);
+        h
+    }
+
+    /// A host clock for a job run without a daemon: the OS's wall clock, this boot.
+    #[cfg(test)]
+    pub(crate) fn stated(system: SystemClock, rtc: RtcState, local: LocalClock) -> Self {
+        Self::new(
+            system,
+            rtc,
+            WallClockSource::Os,
+            boot_id(&BootIdSource::Os),
+            local,
+        )
+    }
+
+    /// Now on the meters' wall clock, ns since the Unix epoch.
+    pub(crate) fn wall_ns(&self) -> u64 {
+        self.wall.now_ns()
+    }
+
+    /// An OS wall time (a block's stamp) on the meters' wall clock.
+    pub(crate) fn wall_of(&self, os_ns: u64) -> u64 {
+        self.wall.of(os_ns)
+    }
+
+    fn offset_now(&self) -> i64 {
+        let wall_ms = i64::try_from(self.wall_ns() / 1_000_000).unwrap_or(i64::MAX);
+        let boot = i64::try_from(boot_ms()).unwrap_or(i64::MAX);
+        wall_ms - boot
+    }
+
+    fn system(&self) -> SystemClock {
+        match self.system.load(Ordering::Relaxed) {
+            0 => SystemClock::Synced { maxerror_us: 0 },
+            1 => SystemClock::Unsynced { maxerror_us: 0 },
+            _ => SystemClock::NotStated,
         }
     }
 
-    /// The system clock's status as last read.
+    /// The trust now. While it rests on the RTC, the wall clock is held against the boot
+    /// clock first: moved by more than [`STEP_MS`] since the RTC agreed, it was stepped,
+    /// and the RTC's word no longer covers it until the RTC agrees again.
+    pub(crate) fn trust(&self) -> ClockTrust {
+        let system = self.system();
+        let rtc = if self.rtc_valid.load(Ordering::SeqCst) {
+            RtcState::Valid
+        } else {
+            RtcState::Invalid
+        };
+        let mut stepped = self.stepped.load(Ordering::SeqCst);
+        if trust(system, rtc, stepped) == ClockTrust::Rtc {
+            let moved = self.offset_now() - self.offset_ms.load(Ordering::SeqCst);
+            if moved.abs() > STEP_MS {
+                if !self.stepped.swap(true, Ordering::SeqCst) {
+                    tracing::warn!(
+                        "the system clock was stepped by {:+.1} s while it rested on the RTC: \
+                         it is not trusted until the RTC agrees with it again",
+                        moved as f64 / 1000.0
+                    );
+                }
+                stepped = true;
+            }
+        }
+        trust(system, rtc, stepped)
+    }
+
+    /// Whether the clock was stepped since the RTC last agreed.
+    pub(crate) fn stepped(&self) -> bool {
+        self.stepped.load(Ordering::SeqCst)
+    }
+
+    /// What a log row stamped now rests on.
     pub(crate) fn clock(&self) -> LogClock {
-        match self.system.load(Ordering::Relaxed) {
-            0 => LogClock::Synced,
-            1 => LogClock::Unsynced,
-            2 => LogClock::Derived,
-            _ => LogClock::NotStated,
+        match (self.trust(), self.system()) {
+            (ClockTrust::Synced, SystemClock::NotStated) => LogClock::NotStated,
+            (ClockTrust::Synced, _) => LogClock::Synced,
+            (ClockTrust::Rtc, _) => LogClock::Rtc,
+            (ClockTrust::Unknown, _) => LogClock::Unsynced,
         }
     }
 
     /// Takes a new reading of the system clock's status.
     pub(crate) fn set_system(&self, c: SystemClock) {
-        self.system
-            .store(clock_code(log_clock(c)), Ordering::Relaxed);
+        self.system.store(system_code(c), Ordering::Relaxed);
     }
 
-    /// Whether the time of day is unknown: the clock unsynced on a host whose clock no RTC
-    /// set at boot (a meter cut every night restarts its clock from the last save and falls
-    /// behind by each night's off time).
+    /// Takes a new reading of the RTC: valid, it is where the wall clock is held from now
+    /// on, any step before it forgotten (the clock agrees with the RTC again).
+    pub(crate) fn set_rtc(&self, rtc: RtcState) {
+        if rtc == RtcState::Valid {
+            self.offset_ms.store(self.offset_now(), Ordering::SeqCst);
+            self.stepped.store(false, Ordering::SeqCst);
+        }
+        self.rtc_valid
+            .store(rtc == RtcState::Valid, Ordering::SeqCst);
+    }
+
+    /// Whether the time of day is unknown: the clock not trusted (a meter cut every night
+    /// without an RTC restarts its clock from the last save and falls behind by each
+    /// night's off time).
     pub(crate) fn time_of_day_unknown(&self) -> bool {
-        self.clock() == LogClock::Unsynced && !self.rtc
+        self.trust() == ClockTrust::Unknown
     }
 }
 
@@ -300,18 +392,94 @@ mod tests {
         let a = boot_ms();
         assert!(a > 0);
         assert!(boot_ms() >= a);
-        assert_eq!(boot_id(), boot_id());
+        assert_eq!(boot_id(&BootIdSource::Os), boot_id(&BootIdSource::Os));
+        let stated = BootIdSource::Stated("boot-b".into());
+        assert_eq!(boot_id(&stated), "boot-b");
+    }
+
+    const SYNCED: SystemClock = SystemClock::Synced { maxerror_us: 1 };
+    const UNSYNCED: SystemClock = SystemClock::Unsynced { maxerror_us: 1 };
+
+    #[test]
+    fn the_trust_table() {
+        use ClockTrust::*;
+        let rtcs = [
+            RtcState::Absent,
+            RtcState::Invalid,
+            RtcState::Disagrees { by_s: 3 },
+            RtcState::Valid,
+            RtcState::NotRead,
+        ];
+        for rtc in rtcs {
+            for stepped in [false, true] {
+                assert_eq!(trust(SYNCED, rtc, stepped), Synced);
+                assert_eq!(trust(SystemClock::NotStated, rtc, stepped), Synced);
+                let want = if rtc == RtcState::Valid && !stepped {
+                    Rtc
+                } else {
+                    Unknown
+                };
+                assert_eq!(trust(UNSYNCED, rtc, stepped), want, "{rtc:?} {stepped}");
+            }
+        }
+    }
+
+    fn shifted(system: SystemClock, rtc: RtcState) -> (HostClock, crate::config::WallShift) {
+        let shift = crate::config::WallShift::new(0);
+        let h = HostClock::new(
+            system,
+            rtc,
+            WallClockSource::Shifted(shift.clone()),
+            "boot".into(),
+            LocalClock::Host,
+        );
+        (h, shift)
+    }
+
+    /// A step drops the RTC's trust until the RTC agrees again; a step while synced, or
+    /// within the bound, does not.
+    #[test]
+    fn a_step_drops_the_rtc_trust_until_the_rtc_agrees_again() {
+        let (h, shift) = shifted(UNSYNCED, RtcState::Valid);
+        assert_eq!(h.trust(), ClockTrust::Rtc);
+        assert_eq!(h.clock(), LogClock::Rtc);
+        shift.set_ms(1500);
+        assert_eq!(h.trust(), ClockTrust::Rtc, "within the bound");
+        shift.set_ms(-2600);
+        assert_eq!(h.trust(), ClockTrust::Unknown);
+        assert_eq!(h.clock(), LogClock::Unsynced);
+        assert!(h.stepped());
+        shift.set_ms(0);
+        assert_eq!(
+            h.trust(),
+            ClockTrust::Unknown,
+            "stays until the RTC is read"
+        );
+        h.set_rtc(RtcState::Disagrees { by_s: 3 });
+        assert_eq!(h.trust(), ClockTrust::Unknown);
+        h.set_rtc(RtcState::Valid);
+        assert_eq!(h.trust(), ClockTrust::Rtc);
+        assert!(!h.stepped());
+
+        let (h, shift) = shifted(SYNCED, RtcState::Valid);
+        shift.set_ms(3_600_000);
+        assert_eq!(h.trust(), ClockTrust::Synced);
+        assert_eq!(h.clock(), LogClock::Synced);
     }
 
     #[test]
-    fn the_time_of_day_is_unknown_only_unsynced_without_an_rtc() {
-        let unsynced = SystemClock::Unsynced { maxerror_us: 1 };
-        let h = HostClock::new(unsynced, false, LocalClock::Host);
+    fn the_time_of_day_is_unknown_only_when_the_clock_is_not_trusted() {
+        let h = HostClock::stated(UNSYNCED, RtcState::Absent, LocalClock::Host);
         assert!(h.time_of_day_unknown());
-        h.set_system(SystemClock::Synced { maxerror_us: 1 });
+        h.set_system(SYNCED);
         assert!(!h.time_of_day_unknown());
-        assert!(!HostClock::new(unsynced, true, LocalClock::Host).time_of_day_unknown());
-        let ns = HostClock::new(SystemClock::NotStated, false, LocalClock::Host);
+        h.set_system(UNSYNCED);
+        h.set_rtc(RtcState::Valid);
+        assert!(!h.time_of_day_unknown());
+        h.set_rtc(RtcState::Invalid);
+        assert!(h.time_of_day_unknown());
+        let ns = HostClock::stated(SystemClock::NotStated, RtcState::NotRead, LocalClock::Host);
         assert!(!ns.time_of_day_unknown());
+        assert_eq!(ns.clock(), LogClock::NotStated);
     }
 }

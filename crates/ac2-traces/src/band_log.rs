@@ -4,7 +4,7 @@
 //! windows by wall time.
 //!
 //! ```text
-//! # ac2 band log v2
+//! # ac2 band log v3
 //! # meas: 4
 //! # name: FOH SPL
 //! # input: 2
@@ -38,9 +38,9 @@ use ac2_proto::units::{Db, DbSpl, MeasId, Seconds, WallNs};
 use ac2_proto::spl_log::{self, LogRead, LogRow, RowKey, SplLogError, SplLogInfo};
 
 /// The version this build writes and reads.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 /// First line of every band log file.
-pub const HEADER_LINE: &str = "# ac2 band log v2";
+pub const HEADER_LINE: &str = "# ac2 band log v3";
 /// What the first line of a band log of any version starts with.
 pub const HEADER_PREFIX: &str = "# ac2 band log v";
 const FIXED_COLUMNS: &str = "second,run,start_utc,start_ns,clock,gap,measured_s,unit,\
@@ -529,10 +529,10 @@ mod tests {
             (r.rows.len(), r.complete_len, r.tail),
             (1, one, z.len() - one)
         );
-        assert!(import_csv(b"# ac2 spl log v3\n").is_err());
+        assert!(import_csv(b"# ac2 spl log v4\n").is_err());
         assert_eq!(
-            import_csv(b"# ac2 band log v1\n# meas: 1\n"),
-            Err(SplLogError::Version { found: 1, reads: 2 })
+            import_csv(b"# ac2 band log v2\n# meas: 1\n"),
+            Err(SplLogError::Version { found: 2, reads: 3 })
         );
         let bad = text.replace(",night,", ",evening,");
         assert!(matches!(

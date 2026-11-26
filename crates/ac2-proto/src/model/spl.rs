@@ -155,8 +155,11 @@ pub struct LeqAlarm {
 pub enum LogClock {
     /// The OS held the system clock synchronised.
     Synced,
-    /// The OS said the clock was not synchronised.
+    /// The OS said the clock was not synchronised, and no RTC vouched for it.
     Unsynced,
+    /// Not synchronised, but an RTC agreed with the clock and it was not stepped since
+    /// ([`ClockTrust::Rtc`](super::ClockTrust::Rtc)).
+    Rtc,
     /// Logged unsynced, re-stamped from the boot-clock distance to the point where the
     /// clock became synchronised in the same run.
     Derived,
@@ -166,8 +169,8 @@ pub enum LogClock {
 
 impl LogClock {
     /// Whether a wall time stamped so may measure the distance across a reboot: a
-    /// desktop OS keeps its clock by network time without saying so, and a standalone
-    /// meter runs on Linux, which states it.
+    /// desktop OS keeps its clock by network time without saying so, a standalone meter
+    /// runs on Linux, which states it, and an RTC keeps the time while the power is off.
     pub fn trusted(self) -> bool {
         !matches!(self, Self::Unsynced)
     }

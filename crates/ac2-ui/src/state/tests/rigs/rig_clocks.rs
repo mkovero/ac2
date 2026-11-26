@@ -60,7 +60,8 @@ fn the_connection_page_says_each_rigs_clock() {
     t.remirror(|s| {
         s.clocks = Clocks {
             system: SystemClock::Synced { maxerror_us: 504 },
-            rtc: true,
+            rtc: ac2_proto::model::RtcState::NotRead,
+            trust: ac2_proto::model::ClockTrust::Synced,
             capture: Some(DeviceClock {
                 device: DeviceId("fake:loop".into()),
                 rate: SampleClock::Measuring,
@@ -76,7 +77,8 @@ fn the_connection_page_says_each_rigs_clock() {
     let mut s = pupu(&t).daemon().cloned().expect("pupu's state");
     s.clocks = Clocks {
         system: SystemClock::Synced { maxerror_us: 3027 },
-        rtc: true,
+        rtc: ac2_proto::model::RtcState::NotRead,
+        trust: ac2_proto::model::ClockTrust::Synced,
         capture: Some(DeviceClock {
             device: DeviceId("system".into()),
             rate: SampleClock::Measured {
@@ -98,13 +100,39 @@ fn the_connection_page_says_each_rigs_clock() {
         lines[0].ends_with("clock: no audio open · system clock synced, OS bound ±1.0 ms"),
         "{lines:?}"
     );
+    assert_eq!(
+        t.st.trust_lines()[1],
+        "pupu · time from the synced system clock · Leq windows carry across a restart"
+    );
+}
+
+/// A meter without network whose RTC kept the time: the page says the time rests on it.
+#[test]
+fn the_connection_page_says_what_the_time_rests_on() {
+    let mut t = T::new();
+    t.remirror(|s| {
+        s.clocks = Clocks {
+            system: SystemClock::Unsynced {
+                maxerror_us: 16_000_000,
+            },
+            rtc: ac2_proto::model::RtcState::Valid,
+            trust: ac2_proto::model::ClockTrust::Rtc,
+            capture: None,
+            stamp_map: None,
+        }
+    });
+    assert_eq!(
+        t.st.trust_lines(),
+        vec!["time from the RTC · Leq windows carry across a restart".to_string()]
+    );
 }
 
 /// A sample clock read `ppm` off a system clock held closely enough to compare rigs by.
 fn measured(ppm: f64) -> Clocks {
     Clocks {
         system: SystemClock::Synced { maxerror_us: 504 },
-        rtc: true,
+        rtc: ac2_proto::model::RtcState::NotRead,
+        trust: ac2_proto::model::ClockTrust::Synced,
         capture: Some(DeviceClock {
             device: DeviceId("system".into()),
             rate: SampleClock::Measured {

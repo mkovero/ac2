@@ -324,7 +324,8 @@ pub(super) fn recording_file() -> RecordingFile {
 pub fn clocks() -> Clocks {
     Clocks {
         system: SystemClock::Synced { maxerror_us: 3027 },
-        rtc: true,
+        rtc: RtcState::Valid,
+        trust: ClockTrust::Synced,
         capture: Some(DeviceClock {
             device: DeviceId("system".into()),
             rate: SampleClock::Measured {
@@ -622,7 +623,7 @@ pub(super) fn spl_log_page() -> SplLogPage {
                 second: 121,
                 run: 1,
                 start: WallNs(1_790_000_121_000_000_000),
-                clock: LogClock::NotStated,
+                clock: LogClock::Rtc,
                 gap: None,
                 measured: Seconds(0.5),
                 laeq: Dbfs(f64::NEG_INFINITY),

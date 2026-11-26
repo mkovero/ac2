@@ -1,4 +1,5 @@
 pupu            ac2d 0.1.0 (build 0.1.0+202486c60e44)
+  time          time from the synced system clock · Leq windows carry across a restart
   rig id        26b1c286d80b073e
   client id     local-006b8b4567
   incarnation   af476c4afd9ff09b

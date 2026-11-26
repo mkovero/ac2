@@ -106,7 +106,7 @@ bitmask!(
         /// ends over it (with `NEAR`).
         ON_COURSE = 1 << 6;
         /// A band window's day/night limit, not judged: the time of day is not known (the
-        /// clock unsynced on a host without an RTC). Never with `JUDGED`.
+        /// clock not trusted, `ClockTrust::Unknown`). Never with `JUDGED`.
         CANT_TELL = 1 << 7;
     }
 );

@@ -3,7 +3,7 @@
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::time::Duration;
 
 use ac2_audio::Backend;
@@ -87,6 +87,12 @@ pub struct DaemonConfig {
     pub systemd_notify: bool,
     /// Where the system clock's status comes from.
     pub system_clock: SystemClockSource,
+    /// Where the host's RTC is read.
+    pub rtc: RtcSource,
+    /// Where the boot's id comes from.
+    pub boot_id: BootIdSource,
+    /// The wall clock the meters stamp their seconds with and judge the clock's trust by.
+    pub wall_clock: WallClockSource,
     /// The DMX outputs' UDP addresses: [`crate::DmxPorts::STANDARD`] for the `ac2d`
     /// program; [`Self::new`] gives the loopback ones, so that a daemon run inside a test
     /// never takes the host's Art-Net port or sends past it.
@@ -111,6 +117,84 @@ impl SystemClockSource {
             Self::Os => crate::sysclock::read(),
             Self::Stated(c) => c,
         }
+    }
+}
+
+/// Where the daemon reads the host's RTC (`crate::rtc`).
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum RtcSource {
+    /// The OS's: `/sys/class/rtc` on Linux; elsewhere none is read.
+    #[default]
+    Os,
+    /// A tree shaped as `/sys/class/rtc` (`rtc<N>/since_epoch`) at this path, on any OS: a
+    /// test of a host whose RTC agrees, disagrees, lost power or is absent.
+    Tree(PathBuf),
+}
+
+impl RtcSource {
+    /// The RTC now, against the system clock at `wall_ns`.
+    pub(crate) fn read(&self, wall_ns: u64) -> ac2_proto::model::RtcState {
+        match self {
+            Self::Os => crate::rtc::read_os(wall_ns),
+            Self::Tree(root) => crate::rtc::read_tree(root, wall_ns),
+        }
+    }
+}
+
+/// Where the daemon takes the boot's id from: a log's run compares its boot clock with an
+/// earlier process's only on the same boot.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum BootIdSource {
+    /// The kernel's on Linux; elsewhere one made per process.
+    #[default]
+    Os,
+    /// An id stated by whoever started the daemon: a test of a restart after a reboot.
+    Stated(String),
+}
+
+/// The wall clock the meters read: the OS's, or the OS's shifted by an amount a test sets
+/// and changes while the daemon runs (a host whose clock is off, or stepped).
+#[derive(Clone, Debug, Default)]
+pub enum WallClockSource {
+    /// The OS's system clock.
+    #[default]
+    Os,
+    /// The OS's shifted by [`WallShift`].
+    Shifted(WallShift),
+}
+
+/// How far a shifted wall clock is from the OS's, ms; shared, so a test can step it.
+#[derive(Clone, Debug, Default)]
+pub struct WallShift(Arc<AtomicI64>);
+
+impl WallShift {
+    /// A shift of `ms`.
+    pub fn new(ms: i64) -> Self {
+        Self(Arc::new(AtomicI64::new(ms)))
+    }
+
+    /// Steps the clock to `ms` from the OS's.
+    pub fn set_ms(&self, ms: i64) {
+        self.0.store(ms, Ordering::SeqCst);
+    }
+
+    fn ms(&self) -> i64 {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+impl WallClockSource {
+    /// `os_ns` (an OS wall time, ns since the Unix epoch) on this clock.
+    pub(crate) fn of(&self, os_ns: u64) -> u64 {
+        match self {
+            Self::Os => os_ns,
+            Self::Shifted(s) => os_ns.saturating_add_signed(s.ms().saturating_mul(1_000_000)),
+        }
+    }
+
+    /// Now on this clock, ns since the Unix epoch.
+    pub(crate) fn now_ns(&self) -> u64 {
+        self.of(crate::util::wall_ns())
     }
 }
 
@@ -273,6 +357,9 @@ impl DaemonConfig {
             local_clock: LocalClock::Host,
             systemd_notify: false,
             system_clock: SystemClockSource::Os,
+            rtc: RtcSource::Os,
+            boot_id: BootIdSource::Os,
+            wall_clock: WallClockSource::Os,
             dmx: crate::DmxPorts::LOOPBACK,
         }
     }

@@ -251,7 +251,9 @@ impl Pair {
 /// the groups the between-rigs verdicts alone make, and the rest read `UNKNOWN`.
 ///
 /// ```
-/// use ac2_proto::model::{ClockBasis, Clocks, DeviceClock, DeviceId, SampleClock, SystemClock};
+/// use ac2_proto::model::{
+///     ClockBasis, ClockTrust, Clocks, DeviceClock, DeviceId, RtcState, SampleClock, SystemClock,
+/// };
 /// use ac2_proto::units::Seconds;
 /// use ac2_scene::clock_domain::{RigClockFacts, clock_domains};
 ///
@@ -266,7 +268,8 @@ impl Pair {
 ///         },
 ///     }),
 ///     stamp_map: None,
-///     rtc: true,
+///     rtc: RtcState::NotRead,
+///     trust: ClockTrust::Synced,
 /// };
 /// let rig = |name, rate_hz| RigClockFacts {
 ///     id: None,

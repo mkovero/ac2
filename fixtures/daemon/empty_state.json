@@ -11,12 +11,15 @@
     "calibrations": [],
     "clocks": {
       "capture": null,
-      "rtc": true,
+      "rtc": {
+        "type": "not_read"
+      },
       "stamp_map": null,
       "system": {
         "maxerror_us": 1000,
         "type": "synced"
-      }
+      },
+      "trust": "synced"
     },
     "delay_findings": [],
     "delays": [],

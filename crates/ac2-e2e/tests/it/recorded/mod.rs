@@ -39,8 +39,8 @@ fn doc<T: Serialize>(value: &T) -> R<Value> {
 /// the same:
 /// - the system clock, whatever the operating system states (Linux: synced or not, with the
 ///   kernel's error bound; macOS and Windows: nothing);
-/// - whether the host has a battery-backed clock, and the host's time zone with the offset
-///   in force;
+/// - the host's RTC and the trust in the clock taken from it, and the host's time zone with
+///   the offset in force;
 /// - a local client's tag, the routing id libzmq gave its connection, which starts from the
 ///   C library's random generator and so differs by platform;
 /// - the Art-Net target's port: a socket the scene holds stands in for the node, on a port
@@ -66,7 +66,10 @@ fn pin_host(mut v: Value) -> Value {
         *e = serde_json::json!({"type": "synced", "maxerror_us": 1000});
     }
     if let Some(e) = v.pointer_mut("/clocks/rtc") {
-        *e = Value::Bool(true);
+        *e = serde_json::json!({"type": "not_read"});
+    }
+    if let Some(e) = v.pointer_mut("/clocks/trust") {
+        *e = Value::String("synced".to_owned());
     }
     if let Some(e) = v.pointer_mut("/rig/artnet_target/addr") {
         *e = Value::String("127.0.0.1:6454".to_owned());

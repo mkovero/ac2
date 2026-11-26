@@ -12,8 +12,8 @@ pub enum TileState {
     NoLimit,
     /// A limit, not judged (dBFS).
     NotCalibrated,
-    /// A day/night limit, not judged: the time of day is not known (the clock unsynced on
-    /// a host without an RTC).
+    /// A day/night limit, not judged: the time of day is not known (the clock not
+    /// trusted).
     CantTell,
     Ok,
     Near,

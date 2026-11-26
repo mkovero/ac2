@@ -337,3 +337,59 @@ fn a_synchronised_clock_restamps_the_runs_unsynced_rows() {
     log.restamp(1, 4, WallNs(0));
     assert_eq!(log.rows(), back);
 }
+
+/// Rows stamped under an RTC's trust keep their time when the clock synchronises later in
+/// the run; the unsynced ones beside them are re-stamped.
+#[test]
+fn rtc_rows_keep_their_time_when_the_clock_synchronises() {
+    let mut r = rows(5, LogClock::Rtc);
+    r[2].clock = LogClock::Unsynced;
+    r[3].clock = LogClock::Unsynced;
+    r[4].clock = LogClock::Synced;
+    let mut log = LeqLog::from_rows(r.clone(), Vec::new());
+    let synced = WallNs((T0 + 10_000) * NS);
+    log.restamp(0, 4, synced);
+    let back = log.rows();
+    assert_eq!(&back[..2], &r[..2], "the RTC's rows as logged");
+    for (k, row) in back.iter().enumerate().take(4).skip(2) {
+        assert_eq!(row.clock, LogClock::Derived);
+        assert_eq!(row.start.0, synced.0 - (4 - k as u64) * NS);
+    }
+}
+
+/// Across a reboot the RTC's time counts as a trusted wall clock at both ends: a power cut
+/// of an hour is an hour of known gap. With either end untrusted, or the clock now behind
+/// the last row (an RTC that agreed with a clock it set wrong), the gap is unknown, never
+/// negative or zero.
+#[test]
+fn an_rtc_at_both_ends_measures_the_gap_and_nothing_less_does() {
+    let mark = || Some(mark(99 + RESERVE_S, 1_600_000));
+    let cut = T0 + 99 + 3_600;
+    let mut log = restored(rows(100, LogClock::Rtc), mark());
+    let s = log.begin_run(&now("boot-b", 5_000, cut, LogClock::Rtc));
+    assert_eq!((s.first, s.gap), (99 + 3_600, LogGap::Known));
+
+    for (last, at_start) in [
+        (LogClock::Rtc, LogClock::Unsynced),
+        (LogClock::Unsynced, LogClock::Rtc),
+    ] {
+        let mut log = restored(rows(100, last), mark());
+        let s = log.begin_run(&now("boot-b", 5_000, cut, at_start));
+        assert_eq!(
+            (s.first, s.gap),
+            (100 + RESERVE_S, LogGap::Unknown),
+            "{last:?} {at_start:?}"
+        );
+        assert_eq!(log.runs.floor, 100 + RESERVE_S);
+    }
+
+    for wall in [T0 + 99, T0 + 50, T0 - 86_400] {
+        let mut log = restored(rows(100, LogClock::Rtc), mark());
+        let s = log.begin_run(&now("boot-b", 5_000, wall, LogClock::Rtc));
+        assert_eq!(
+            (s.first, s.gap),
+            (100 + RESERVE_S, LogGap::Unknown),
+            "now {wall}"
+        );
+    }
+}

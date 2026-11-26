@@ -1071,10 +1071,12 @@ counted on a clock that counts suspend, or on trusted wall clocks across a resta
 `unknown`: that time is not known), the other rows nil. A run ends, and the next starts with
 the gap the boot clock measured, when the host's boot clock (suspend included) runs more
 than 2 s ahead of the audio clock between two blocks. `start` is the wall time as read, an
-annotation: `clock` (`LogClock`) says what it rests on, `synced` (the OS held the clock
-synchronised), `unsynced`, `derived` (logged unsynced, re-stamped from the index distance to
-the second the clock became synchronised within the run) or `not_stated` (the OS says
-nothing: macOS, Windows). A client that holds `unsynced` rows of a run and is served a
+annotation: `clock` (`LogClock`) says what it rests on (`Clocks.trust` when it was logged),
+`synced` (the OS held the clock synchronised), `unsynced` (not synchronised and no RTC vouched
+for it), `rtc` (not synchronised, but an RTC agreed with the clock and it was not stepped
+since), `derived` (logged unsynced, re-stamped from the index distance to the second the
+clock became synchronised within the run; `rtc` rows keep their time) or `not_stated` (the
+OS says nothing: macOS, Windows). A client that holds `unsynced` rows of a run and is served a
 `synced` or `derived` row of it fetches the run again. A daemon restarting after a power
 cut resumes the index from the log's high-water mark (§7.4) so a `(run, second)` once
 served never names another row.
@@ -1265,8 +1267,8 @@ window with a `day_offset` is judged by the night limits while it holds a night 
 day limits; headroom against the set in force once the horizon (the meter's `leq.horizon`)
 has passed. Judging, filling windows, headroom and hysteresis are the Leq windows' (above),
 on dB SPL only (the sensitivity; the position correction is not applied to the band meter).
-While the system clock is `unsynced` on a host without an RTC (`Clocks.rtc` false) the time
-of day is not known: the period is "can't tell" (nil in the rows and in the frame's `period`
+While the daemon's clock is not trusted (`Clocks.trust` `unknown`) the time of day is not
+known: the period is "can't tell" (nil in the rows and in the frame's `period`
 / `period_after_horizon`), and a window with a `day_offset` (the predicted LAeq with a day
 limit other than its night one) holding such a second, or judged while the clock is so, reads
 `cant_tell` (`LIMIT` with `CANT_TELL` in its flags) and is not judged; the levels are
@@ -2533,9 +2535,16 @@ clocks and nothing inferred from them: `system` {synced{maxerror_us} | unsynced{
 not_stated} — the system clock as the OS states it (Linux: `adjtimex` read with no mode bits,
 `STA_UNSYNC` clear or set; `maxerror_us` the kernel's error bound, which grows by 500 µs a
 second between the discipline daemon's updates, never the clock's offset; macOS and Windows
-state nothing), read every 5 s; `rtc` (bool, read at start: on Linux whether some
-`/sys/class/rtc/rtc*/hctosys` reads 1, i.e. the kernel set the system clock from a
-battery-backed clock at boot; always true on macOS and Windows); `capture` (`DeviceClock` | nil while no audio I/O is open:
+state nothing), read every 5 s; `rtc` (`RtcState`, read at start and every 60 s, and at
+once after a step: `absent` (no RTC) | `invalid` (no RTC gives a time: the kernel refuses the
+read, as a driver does while its chip says it lost power, or what it gives is not a time) |
+`disagrees`{`by_s`: the first RTC's time minus the system clock's, whole s} | `valid` (some
+RTC's time is within 2 s of the system clock) | `not_read` (macOS, Windows); on Linux each
+`/sys/class/rtc/rtc<N>/since_epoch`); `trust` (`ClockTrust`, what the wall clock the logs
+and the band meter's day and night rest on is trusted as: `synced` (`system` synced or not
+stated) | `rtc` (unsynced, `rtc` valid, and the wall clock not stepped since the RTC last
+agreed: moved more than 2 s against the boot clock, it is `unknown` until the RTC agrees
+again) | `unknown`); `capture` (`DeviceClock` | nil while no audio I/O is open:
 `device`, `rate` {measuring | measured{ppm, span, against} | synthetic}) — the capture
 device's sample clock, a least-squares fit of the backend's block stamps against their
 sample index over the last 60 s of audio (segments pooled across gaps), `ppm` positive when
@@ -3464,7 +3473,7 @@ the entry goes. An entry also goes with its meter. Each change is an `autosave` 
 ### 7.4 SPL log (CSV)
 
 What sessions store and `ac2 spl leq export` writes: the first line is exactly
-`# ac2 spl log v3`, then `# key: value` lines (`meas`, `name`, `input` (1-based), `mic`
+`# ac2 spl log v4`, then `# key: value` lines (`meas`, `name`, `input` (1-based), `mic`
 (only with one), `zone` (the rig's zone: its IANA name when the host gives one, else the
 offset `±hh:mm` in force when the log started; a name is also read from `TZ` when the zone
 database has a file of that name, as `EST5EDT`),
@@ -3472,7 +3481,7 @@ database has a file of that name, as `EST5EDT`),
 `second,run,start_utc,start_ns,clock,gap,measured_s,unit,laeq_1s,lceq_1s,lzeq_1s,lcpeak_1s,lafmax_1s,sensitivity_db,position_db,position_peak_db`
 and one row per logged second: the index and run (§3.2 *SPL log*), ISO 8601 UTC time of the
 second's start and the same in Unix ns (as read: an annotation), the `clock` it rests on
-(`synced`, `unsynced`, `derived`, `not_stated`), `gap` (`known` or `unknown` on a run's
+(`synced`, `unsynced`, `rtc`, `derived`, `not_stated`), `gap` (`known` or `unknown` on a run's
 first row, empty on the others), the measured time, `dB SPL` or `dBFS`, the five levels in
 that unit as measured (4 decimals; `-inf` for digital silence), the sensitivity (empty
 uncalibrated) and the measuring-position correction in force, energy and peak (empty without
@@ -3482,7 +3491,7 @@ with a `gap`); a file out of that order is damaged. Wall times may step back or 
 between rows (a clock set back, a year's end at any offset): nothing is ordered by them.
 
 A meter's band log (`<name>.bands.csv`, kept and appended beside its SPL log by sessions and
-the autosave, same 48 h retention): first line exactly `# ac2 band log v2`, the same `# key:
+the autosave, same 48 h retention): first line exactly `# ac2 band log v3`, the same `# key:
 value` lines, then the header
 `second,run,start_utc,start_ns,clock,gap,measured_s,unit,utc_offset_s,period,correction_db,sensitivity_db,z20hz,z25hz,…,z10000hz`
 (28 band columns, `z<nominal>hz`) and one row per second with anything measured: the SPL
@@ -3506,7 +3515,8 @@ starts and as the index nears the stored one, reserving 600 s ahead of the last 
 and exactly at the last row served on a clean stop; a run's first rows are served only once
 its anchor is written or could not be. The first run of a daemon process starts above the
 mark, at the boot clock's distance from the last row when the boot is the same, else at the
-wall clocks' distance when both are trusted (not `unsynced`), else one past it with gap
+wall clocks' distance when both are trusted (not `unsynced`: `synced`, `rtc`, `derived`,
+`not_stated`) and the wall time now is past the last row's, else one past it with gap
 `unknown`. A mark that is missing, unreadable or below the log's last row leaves unknown
 what was served but never written: the log takes a new `started` and the next run's gap is
 `unknown`. A mark that cannot be written stops nothing; the fault is logged once per failing
@@ -3515,9 +3525,10 @@ stretch.
 Reading takes every whole line: a last line without its newline (an append cut by a power
 cut), or zeros or garbage after the last newline, is left out and cut off before the next
 append. An SPL log or band log of another version is refused naming both versions (`a log of
-version N; this build reads version M`); none is converted (`tools/proto-next/convert.py`
-converts no log): a session holding one does not load (`unsupported`), the autosave sets it
-aside (§7.3), and `file.salvage` reports it.
+version N; this build reads version M`): a session holding one does not load
+(`unsupported`), the autosave sets it aside (§7.3), and `file.salvage` reports it.
+`tools/proto-next/convert.py --logs <dir>` rewrites an SPL log of version 3 and a band log of
+version 2 in place (only the first line changes: every row keeps its clock).
 
 ### 7.5 Raw capture files (`rec.start`)
 

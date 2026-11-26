@@ -1230,7 +1230,10 @@
     "type": "synced",
     "maxerror_us": 3027
    },
-   "rtc": true,
+   "rtc": {
+    "type": "valid"
+   },
+   "trust": "synced",
    "capture": {
     "device": "system",
     "rate": {
@@ -1251,7 +1254,11 @@
     "type": "unsynced",
     "maxerror_us": 16000000
    },
-   "rtc": false,
+   "rtc": {
+    "type": "disagrees",
+    "by_s": -3600
+   },
+   "trust": "unknown",
    "capture": {
     "device": "system",
     "rate": {
@@ -1268,7 +1275,10 @@
    "system": {
     "type": "not_stated"
    },
-   "rtc": true,
+   "rtc": {
+    "type": "not_read"
+   },
+   "trust": "synced",
    "capture": {
     "device": "soundcheck.wav",
     "rate": {
@@ -1285,7 +1295,10 @@
    "system": {
     "type": "not_stated"
    },
-   "rtc": true,
+   "rtc": {
+    "type": "not_read"
+   },
+   "trust": "synced",
    "capture": null,
    "stamp_map": null
   }
