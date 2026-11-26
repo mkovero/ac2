@@ -583,7 +583,8 @@ pub enum CantTellReason {
     /// cause not told: a system clock on either rig stepped (a step on either moves the
     /// stamps alike), a sample clock changed rate faster than the servo follows, or the
     /// rig's stream gap went unseen (its frame lost on the link). Its stamps are set aside
-    /// for a minute, until the stamp lines hold none of it.
+    /// for a minute, until the stamp lines hold none of it; or, where they place its capture
+    /// before this rig's stream began, until its inputs re-anchor.
     StampsStepped {
         /// The tracked rig.
         rig: RigId,
@@ -596,7 +597,8 @@ pub enum CantTellReason {
     },
     /// A tracked rig's clock servo places its samples outside the audio this rig holds of
     /// it (before what it retains, or ahead of what arrived): its stamps and its audio
-    /// disagree by more than the link offset and the retained audio span.
+    /// disagree by more than the link offset and the retained audio span. Its inputs
+    /// re-anchor on their own once in a source's run, after 20 s of it.
     NotPlaced {
         /// The tracked rig.
         rig: RigId,
