@@ -181,6 +181,17 @@ class Sidecars(unittest.TestCase):
                     "take.ac2rec.json", "take.ac2rec.json.pre107", "take.wav",
                 ]),
             )
+class Rig12(unittest.TestCase):
+    def test_a_106_rig_file_gains_the_sacn_section_alone(self):
+        with open(os.path.join(NEW, "rig.json"), encoding="utf-8") as fh:
+            new = json.load(fh)
+        v12 = {k: v for k, v in new.items() if k != "sacn_target"}
+        v12["version"] = 12
+        self.assertEqual(convert.convert_rig(v12), new)
+
+    def test_another_version_is_refused(self):
+        with self.assertRaises(ValueError):
+            convert.convert_rig({"format": convert.RIG_FORMAT, "version": 10})
 
 
 class Backups(unittest.TestCase):
