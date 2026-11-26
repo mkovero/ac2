@@ -51,7 +51,7 @@ retries = 1
 # engagement and minutes of real faults (a lost-stamps coast of 60 s, a re-acquire over
 # the 40–60 s rate windows): about 5 minutes, which the 3-minute ceiling would kill.
 [[profile.default.overrides]]
-filter = "binary_id(ac2d::it) & test(/^tracked::slow_/)"
+filter = "binary_id(ac2d::it) & test(/^tracked::(spl::)?slow_/)"
 slow-timeout = { period = "60s", terminate-after = 7 }
 priority = 100
 

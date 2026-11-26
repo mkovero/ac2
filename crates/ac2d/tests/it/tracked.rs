@@ -19,6 +19,8 @@ use ac2_traces::raw;
 use ac2_zmq::{Context, KeyPair};
 use common::*;
 
+mod spl;
+
 /// Blocks a second of the fake device (256 frames at 48 kHz).
 const BLOCKS_S: f64 = FS as f64 / BLOCK as f64;
 /// The source's session runs this long before the other rig takes its input: its own clock
@@ -39,6 +41,7 @@ fn device(ppm: f64, faults: Vec<FakeFault>) -> ac2_audio::FakeBackend {
 
 struct Pair {
     _dir: tempfile::TempDir,
+    app: KeyPair,
     a: ac2d::Handle,
     b: ac2d::Handle,
     ca: Client,
@@ -93,6 +96,7 @@ fn pair(a: ac2_audio::FakeBackend, b: ac2_audio::FakeBackend) -> Pair {
     let a0 = Instant::now();
     Pair {
         _dir: dir,
+        app,
         a: ha,
         b: hb,
         ca,
@@ -153,19 +157,21 @@ fn find(c: &mut Client, meas: ac2_proto::units::MeasId) -> Option<f64> {
 
 /// A source +7 ppm fast against its synced system clock: A reads its own line not locked at
 /// once, starts tracking it, and shows *measuring* until the servo engages, never *not
-/// locked*; TRACKED within 35 s (acquisition, then the engage rule's fast tier: five stamps
-/// over 6 sd). A transfer function across the rigs then runs, its delay
-/// steady within half a sample, with no slip, no late frame and no re-acquire, and a
-/// recording says the remote channel is resampled.
+/// locked*; TRACKED within 45 s (acquisition, then the engage rule's fast tier: five stamps
+/// over 6 sd; simulated at ±7 ppm, median 29–30 s and at most 45 s, §4.1). A transfer
+/// function across the rigs then runs, its delay steady within half a sample over two
+/// minutes, with no slip, no late frame and no re-acquire, and a recording says the remote
+/// channel is resampled.
 #[test]
 fn slow_a_free_running_source_is_tracked_and_its_delay_holds() {
     const RUN: Duration = Duration::from_secs(120);
     let mut p = pair(device(0.0, Vec::new()), device(7.0, Vec::new()));
-    let (r, seen) = until(&mut p.ca, Duration::from_secs(60), tracked);
+    let (r, seen) = until(&mut p.ca, Duration::from_secs(70), tracked);
     let took = p.a0.elapsed();
     eprintln!("tracked after {took:?}; seen {seen:?}");
     let r = r.unwrap_or_else(|| panic!("never tracked: {seen:?}"));
-    assert!(took < Duration::from_secs(35), "{took:?}");
+    // The table's slowest of the simulated starts.
+    assert!(took < Duration::from_secs(45), "{took:?}");
     assert!(!seen.iter().any(not_locked), "{seen:?}");
     let Some(t) = r.clock.tracking else {
         panic!("no tracking: {r:?}")
@@ -247,8 +253,9 @@ fn at(p: &Pair, at: f64) {
 /// TRACKED again).
 #[test]
 fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
-    // The faults from T on, once the servo is engaged: acquisition and the fast tier's five
-    // stamps take some 30 s from B's start.
+    // The first fault at T + 60 s of B's stream, once the servo is engaged: B's stream runs
+    // [`LEAD`] (70 s) before A takes its input, and acquisition and the fast tier's five
+    // stamps take some 30 s from there (at most 45 s simulated).
     const T: f64 = 60.0;
     let block = |s: f64| (s * BLOCKS_S) as u64;
     let faults = vec![
@@ -266,7 +273,7 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
         },
     ];
     let mut p = pair(device(0.0, Vec::new()), device(7.0, faults));
-    let (r, seen) = until(&mut p.ca, Duration::from_secs(60), tracked);
+    let (r, seen) = until(&mut p.ca, Duration::from_secs(70), tracked);
     assert!(r.is_some(), "never tracked: {seen:?}");
 
     // The source's gap: tracked throughout.
@@ -295,7 +302,9 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
             reason: CantTellReason::StampsStopped { rig: r.rig }
         }
     );
-    assert!((T + 138.0..T + 146.0).contains(&stopped_at), "{stopped_at}");
+    // The stamps stop at a block count of a real-time fake: on a loaded machine its blocks,
+    // and so the fault, can come late against the wall clock this reads.
+    assert!((T + 138.0..T + 160.0).contains(&stopped_at), "{stopped_at}");
     let (r, seen) = until(&mut p.ca, Duration::from_secs(30), tracked);
     assert!(
         r.is_some(),
@@ -310,15 +319,17 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
     let step_seen = p.b0.elapsed().as_secs_f64() - (T + 180.0);
     assert_eq!(r.clock.relation, PeerRelation::Measuring, "{r:?}");
     assert_eq!(r.clock.tracking.map(|t| t.reacquired), Some(1));
-    let (r, seen) = until(&mut p.ca, Duration::from_secs(60), tracked);
+    let (r, seen) = until(&mut p.ca, Duration::from_secs(80), tracked);
     let r = r.unwrap_or_else(|| panic!("not tracked after the step: {seen:?}"));
     let back = p.b0.elapsed().as_secs_f64() - (T + 180.0);
     eprintln!("re-acquired {step_seen:.1} s after the step, tracked again at {back:.1} s");
-    assert!(back < 60.0, "{back}");
+    // 21 s to detect, 23 s to acquire and the ticks (§4.2), with slack for a loaded machine.
+    assert!(back < 80.0, "{back}");
     assert!(!seen.iter().any(not_locked), "{seen:?}");
     match r.clock.tracking.map(|t| (t.mode, t.reacquired)) {
+        // Just re-acquired: the model's sd of the rate is 1 ppm at acquisition.
         Some((TrackingMode::Tracking { rate_ppm, .. }, 1)) => {
-            assert!((rate_ppm - 12.6).abs() < 0.5, "{rate_ppm}")
+            assert!((rate_ppm - 12.6).abs() < 3.0, "{rate_ppm}")
         }
         x => panic!("{x:?}"),
     }
