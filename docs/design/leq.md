@@ -59,14 +59,18 @@ The windows survive the job: stopping and starting the meter, a device reopen, a
 the windows or a daemon restart (autosave) rebuild them from the log by second index
 (`docs/design/protocol-next.md` §7), with the time in between as gap — when that time is
 known. Across a reboot it is known from two wall times only when both rest on one time
-base: both synchronised, both on an RTC whose time reads and agrees with the clock it set
-(a meter without network, cut every night), or a synchronised evening the RTC agreed with
-(`synced_rtc`) and a next boot on that RTC's time (a cabled meter before the network is
-back). Then the long windows keep the seconds before the cut, flagged incomplete, and
-windows shorter than the cut start empty. Otherwise the gap is unknown and the windows
-start over: a level of unknown age is never shown as recent. Left undetectable: the RTC's
-drift over the cut, and an RTC set wrong together with the system clock while the daemon
-was down; a clock behind the last row's time is an unknown gap, never a negative one. A log younger than a window (index below its length) refills only up
+base: both synchronised, or an RTC that vouched for the clock before the cut (`rtc`, or a
+synchronised evening it agreed with, `synced_rtc`) and a next boot on that RTC's time alone
+(`rtc`: a meter without network, or a cabled one before the network is back; a next boot
+synchronised before the meter starts may have had its RTC rewritten, so it does not count).
+Then the long windows keep the seconds before the cut, flagged incomplete, and windows
+shorter than the cut start empty. Otherwise the gap is unknown and the windows start over:
+a level of unknown age is never shown as recent. A gap on the RTC is off by how far the
+system clock and the RTC drifted apart over the boot before the cut: at most 2 s plus
+100 ppm of the time since the RTC last vouched afresh (10.6 s after a day; the vouch,
+`protocol-next.md` §7). Left undetectable: the RTC's drift over the cut, and an RTC set
+wrong together with the system clock while the daemon was down; a clock behind the last
+row's time is an unknown gap, never a negative one. A log younger than a window (index below its length) refills only up
 to now, never past it.
 
 ## Run clock and total

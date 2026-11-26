@@ -145,13 +145,23 @@ settings; rolling forward again, stop the daemon and put that file back as `rig.
 the 107 start. That round also adds `rtc` and `synced_rtc` to the logs' clock column (SPL
 log v4, band log v3): add `--logs ~/.local/share/ac2` to the converter run (the autosave,
 saved sessions and rig meters' logs; first line only, each original kept as
-`<name>.v3-<time>` / `.v2-`, a hard link to it). Stop the units first: the converter refuses
-while a daemon holds `ac2d.lock` in the runtime directory of the environment it runs in, but
-on the Pis `sudo -u ac2` without `XDG_RUNTIME_DIR=/run/user/$(id -u ac2)` looks elsewhere
-and cannot see the daemon. A log left unconverted is set aside by the 107 daemon and that
-meter starts a new log. The CM4 then reads `ac2 status` `time from the synced system clock,
-RTC agrees` while cabled, `time from the RTC` until NTP is back after a cut; a line *RTC has
-no valid time* after a cut means its battery is flat.
+`<name>.v3-<time>` / `.v2-`, a hard link to it). The backup keeps the old file on disk, so
+every log takes twice its size until the backups are deleted: check `df` first (the
+converter refuses a log without room for its copy plus 64 MiB, converts the rest and exits
+non-zero), and delete the `.v3-` / `.v2-` backups by hand once the 107 daemon has run and
+every meter's log is seen to continue (the autosave never deletes them). Stop and
+disable the units before the run, as for 106 (`systemctl --user disable --now ac2d`; on the
+Pis `uctl disable --now ac2d`), enable and start them after it, and check each is active
+(`systemctl --user is-active ac2d`, `uctl status ac2d`): a daemon started while the
+converter holds the lock exits as another running, which the unit counts as a clean exit
+and does not restart. The converter refuses while a daemon holds `ac2d.lock` in
+the runtime directory of the environment it runs in, but on the Pis `sudo -u ac2` without
+`XDG_RUNTIME_DIR=/run/user/$(id -u ac2)` looks elsewhere and cannot see the daemon. A log
+left unconverted is set aside by the 107 daemon and that meter starts a new log. The CM4
+then reads `ac2 status` `synced clock, RTC agrees` while cabled, and after a cut `RTC (clock
+not synced)` until NTP is back; the windows carry across a cut when the next boot starts on
+the RTC's time before NTP steps the clock (NTP stepping it before ac2d starts makes that
+cut's gap unknown). A line *RTC time invalid* after a cut means its battery is flat.
 
 **Every host, before the stop**
 

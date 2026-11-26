@@ -1074,9 +1074,10 @@ than 2 s ahead of the audio clock between two blocks. `start` is the wall time a
 annotation: `clock` (`LogClock`) says what it rests on when it was logged (the clock's
 trust, which follows from `Clocks.system` and `Clocks.rtc`, and the RTC beside a
 synchronised clock), `synced` (the OS held the clock synchronised; the
-RTC not seen to agree), `synced_rtc` (synchronised, and the RTC agreed within 2 s, the clock
-not stepped since), `unsynced` (not synchronised and no RTC vouched for it), `rtc` (not
-synchronised, but the RTC agreed with the clock and it was not stepped since), `derived`
+RTC not seen to agree), `synced_rtc` (synchronised, and the RTC vouched for it: `Clocks.rtc`
+`valid`, the clock not stepped since), `unsynced` (not synchronised and no RTC vouched for
+it), `rtc` (not synchronised, but the RTC vouched for the clock and it was not stepped
+since), `derived`
 (logged `unsynced` or `rtc`, re-stamped from the index distance to the second the clock
 became synchronised within the run) or `not_stated` (the OS says nothing: macOS, Windows). A
 client that holds `unsynced` or `rtc` rows of a run and is served a `synced`, `synced_rtc` or
@@ -2540,17 +2541,22 @@ not_stated} — the system clock as the OS states it (Linux: `adjtimex` read wit
 second between the discipline daemon's updates, never the clock's offset; macOS and Windows
 state nothing), read every 5 s; `rtc` (`RtcState`, read at start and every 60 s, and at
 once after a step: the wall clock moved more than 2 s against the boot clock since the RTC
-last agreed; of several RTCs only the one the kernel set the clock from at boot
+vouched for it; of several RTCs only the one the kernel set the clock from at boot
 (`hctosys` 1), else the lowest-numbered, is read, since another, set from the system clock,
 agrees by construction: `absent` (no RTC) | `invalid` (it gives no time: the kernel refuses
 the read, as a driver does while its chip says it lost power, or what it gives is not a
-time) | `disagrees`{`by_s`: its time minus the system clock's, whole s} | `valid` (its time
-is within 2 s of the system clock) | `not_read` (macOS, Windows); on Linux
-`/sys/class/rtc/rtc<N>/since_epoch`). What the wall clock the logs and the band meter's day
-and night rest on is trusted as (`ClockTrust`, not sent) follows from these two: `synced`
-(`system` synced or not stated) | `rtc` (unsynced, `rtc` valid) | `unknown`; a daemon that
-sees a step reads the RTC again before it publishes, so a published `valid` never covers a
-stepped clock; `capture` (`DeviceClock` | nil while no audio I/O is open:
+time) | `disagrees`{`by_s`: its time minus the system clock's, whole s} | `valid` (it vouches
+for the clock: within 2 s of it when compared afresh, at start or after a step, and since
+then, the clock not stepped, within 2 s plus 100 ppm of the time since, the drift of two
+free-running crystals) | `not_read` (macOS, Windows); on Linux
+`/sys/class/rtc/rtc<N>/since_epoch`). An RTC that turns unreadable mid-boot reads `invalid`
+while it does, and `valid` again when it reads within that bound, the clock not stepped
+meanwhile. What the wall clock the logs and the band meter's day and night rest on is
+trusted as (`ClockTrust`, not sent) follows from these two: `synced` (`system` synced or not
+stated) | `rtc` (unsynced, `rtc` valid) | `unknown`. Log rows see a step at their next
+second; the published `rtc` follows at the control thread's next clock tick (within 5 s,
+later while an RTC read hangs), which reads the RTC again before it publishes, so a published
+`valid` covers a stepped clock for at most that tick; `capture` (`DeviceClock` | nil while no audio I/O is open:
 `device`, `rate` {measuring | measured{ppm, span, against} | synthetic}) — the capture
 device's sample clock, a least-squares fit of the backend's block stamps against their
 sample index over the last 60 s of audio (segments pooled across gaps), `ppm` positive when
@@ -3524,10 +3530,14 @@ mark, at the boot clock's distance from the last row when the boot is the same, 
 wall clocks' distance when the last row's `clock` and now's rest on one time base and the
 wall time now is past the last row's, else one past it with gap `unknown`. The bases: the
 synchronised clock (`synced`, `synced_rtc`, `derived`, `not_stated`) and the RTC (`rtc`,
-`synced_rtc`); `unsynced` rests on neither. So `rtc` to `rtc`, synchronised to
-synchronised, and `synced_rtc` to `rtc` (a synchronised evening the RTC agreed with, then a
-boot whose clock the kernel set from that RTC) measure the gap; `synced` to `rtc` does not,
-the two clocks never having been seen to agree. A mark that is missing, unreadable or below the log's last row leaves unknown
+`synced_rtc` before the cut; only `rtc` after it, since a boot synchronised before the
+daemon's first row may have had its RTC rewritten from the stepped clock); `unsynced` rests
+on neither. So `rtc` to `rtc`, synchronised to synchronised, and `synced_rtc` to `rtc` (a
+synchronised evening the RTC vouched for, then a boot whose clock the kernel set from that
+RTC) measure the gap; `synced` to `rtc` and `rtc` to `synced_rtc` do not, the two times not
+resting on one clock. A gap measured on the RTC is off by how far the system clock and the
+RTC drifted apart over the boot before the cut: at most 2 s plus 100 ppm of the time since
+the RTC last vouched afresh (10.6 s after a day's uptime, about 3.5 s at a typical 40 ppm). A mark that is missing, unreadable or below the log's last row leaves unknown
 what was served but never written: the log takes a new `started` and the next run's gap is
 `unknown`. A mark that cannot be written stops nothing; the fault is logged once per failing
 stretch.
@@ -3537,8 +3547,9 @@ cut), or zeros or garbage after the last newline, is left out and cut off before
 append. An SPL log or band log of another version is refused naming both versions (`a log of
 version N; this build reads version M`): a session holding one does not load
 (`unsupported`), the autosave sets it aside (§7.3), and `file.salvage` reports it.
-`tools/proto-next/convert.py --logs <dir>` rewrites an SPL log of version 3 and a band log of
-version 2 in place (only the first line changes: every row keeps its clock).
+`tools/proto-next/convert.py --logs <dir>` converts an SPL log of version 3 and a band log of
+version 2 (only the first line changes: every row keeps its clock), writing a new file and
+replacing the old, which it keeps as a hard-linked backup.
 
 ### 7.5 Raw capture files (`rec.start`)
 

@@ -607,30 +607,44 @@ Leq windows carry across a power cut. A daemon restart within one boot always ca
 until the network syncs it, so the windows carry only when the time before the cut and the
 new boot's rest on the same clock:
 
-- *time from the synced system clock, RTC agrees · Leq windows carry across a power cut* —
-  synchronised by the network, and the battery-backed real-time clock agrees with it
-  within 2 s. The rows rest on both, so a cut is a known gap even though the next boot
-  starts on the RTC's time, before the network is back;
-- *time from the synced system clock, no RTC* (or *RTC has no valid time*, *RTC off by
-  180 s*, *RTC not read*) *· Leq windows start over after a power cut unless synced first*
-  — the next boot starts on a clock nothing tied to this one, so the windows carry only
-  when the network syncs it before the meter starts;
-- *time from the system clock (OS states nothing) · Leq windows carry across a power cut*
-  — macOS and Windows, which keep their clock by network time and an RTC without saying
-  so;
-- *time from the RTC · Leq windows carry across a power cut* — a meter without network: the
-  clock is not synchronised, but the kernel set it from the RTC at boot, that clock's time
-  reads (its chip says it kept the time) and agrees with the system clock within 2 s. A
-  power cut is then a known gap: the long windows keep what was logged before it, aged by
-  the cut; windows shorter than the cut start empty;
+- *synced clock, RTC agrees · Leq windows carry across a power cut* — synchronised by the
+  network, and the battery-backed real-time clock vouches for it (below). The rows rest on
+  both, so a cut is a known gap whether the next boot starts on the RTC's time or is
+  synchronised before the meter starts;
+- *synced clock, no RTC* (or *RTC time invalid*, *RTC off by 180 s*, *RTC not read*) *·
+  Leq windows start over after a cut unless synced first* — the next boot starts on a
+  clock nothing tied to this one, so the windows carry only when the network syncs it
+  before the meter starts;
+- *system clock (OS states nothing) · Leq windows carry across a power cut* — macOS and
+  Windows, which keep their clock by network time and an RTC without saying so;
+- *RTC (clock not synced) · Leq windows carry across a power cut unless synced first* — a
+  meter without network: the clock is not synchronised, but the kernel set it from the RTC
+  at boot, that clock's time reads (its chip says it kept the time) and the RTC vouches for
+  it. A power cut is then a known gap: the long windows keep what was logged before it,
+  aged by the cut; windows shorter than the cut start empty. *Unless synced first*: when
+  the network syncs the next boot's clock before the meter starts, the time service may
+  have stepped the clock and rewritten the RTC from it, so the RTC that kept the time
+  across the cut is gone and the windows start over;
 - *clock not trusted: …* — not synchronised and the RTC does not vouch for it, and why:
-  *no RTC, not synced*, *RTC has no valid time* (its chip lost power in the cut: a new
-  battery), *RTC and system clock disagree by 3600 s* (also right after the clock was set
-  by hand or by a time service: the RTC is read again at once, and a clock set together
-  with it is trusted again), or *not synced*. Each ends *Leq windows start over after a
-  power cut*: after a cut the windows hold only what was measured since, and a band
-  meter's day and night limits read *can't tell*. The RTC is read every minute, so a fixed
-  clock is trusted again within one.
+  *no RTC, not synced*, *RTC time invalid* (its chip lost power in the cut: a new
+  battery; or it stopped reading during the boot, below), *RTC and system clock disagree by
+  3600 s* (also right after the clock was set by hand or by a time service: the RTC is read
+  again at once, and a clock set together with it is trusted again), or *not synced*. Each
+  ends *Leq windows start over after a power cut*: after a cut the windows hold only what
+  was measured since, and a band meter's day and night limits read *can't tell*. The RTC
+  is read every minute, so a fixed clock is trusted again within one.
+
+The RTC vouches for the clock when the two are compared and agree within 2 s: at the
+daemon's start, and again after the clock was stepped. From then on the clock's own
+continuity is what counts (the daemon holds it against the boot clock every second, so a
+step shows at once in the rows, and in this line within 5 s). Without network the two run
+on crystals of their own and drift apart, typically 30–50 ppm (2 s in half a day); that is
+not the clock going wrong, so the RTC still vouches while it is within 2 s plus 100 ppm of
+the time since it vouched. Further off, it stopped or jumped: the trust ends. An RTC
+that stops reading during a boot is *RTC time invalid* while it does (the clock not trusted
+meanwhile) and agrees again when it reads within that bound. The drift is also how far a
+gap measured on the RTC can be off: at most 2 s plus 100 ppm of the uptime before the cut,
+about 3.5 s after a day at 40 ppm, 10.6 s at the bound.
 
 Of several RTCs only the one the kernel set the clock from at boot counts (else the
 lowest-numbered): a board's second RTC, set from the system clock, agrees by construction.
