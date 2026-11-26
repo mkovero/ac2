@@ -100,7 +100,7 @@ fn the_connection_page_says_each_rigs_clock() {
     );
     assert_eq!(
         t.st.trust_lines()[1],
-        "pupu · synced clock, RTC agrees · Leq windows carry across a power cut"
+        "pupu · synced, RTC agrees · Leq windows carry across a power cut"
     );
 }
 

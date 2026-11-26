@@ -158,10 +158,10 @@ and does not restart. The converter refuses while a daemon holds `ac2d.lock` in
 the runtime directory of the environment it runs in, but on the Pis `sudo -u ac2` without
 `XDG_RUNTIME_DIR=/run/user/$(id -u ac2)` looks elsewhere and cannot see the daemon. A log
 left unconverted is set aside by the 107 daemon and that meter starts a new log. The CM4
-then reads `ac2 status` `synced clock, RTC agrees` while cabled, and after a cut `RTC (clock
-not synced)` until NTP is back; the windows carry across a cut when the next boot starts on
+then reads `ac2 status` `synced, RTC agrees` while cabled, and after a power cut `RTC (clock
+not synced)` until NTP is back; the windows carry across a power cut when the next boot starts on
 the RTC's time before NTP steps the clock (NTP stepping it before ac2d starts makes that
-cut's gap unknown). A line *RTC time invalid* after a cut means its battery is flat.
+cut's gap unknown). A line *RTC time invalid* after a power cut means its battery is flat.
 
 **Every host, before the stop**
 

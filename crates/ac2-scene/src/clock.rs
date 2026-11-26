@@ -102,20 +102,20 @@ pub fn status_short(c: &Clocks) -> String {
 pub fn trust_line(c: &Clocks) -> String {
     const CARRY: &str = "Leq windows carry across a power cut";
     const OVER: &str = "Leq windows start over after a power cut";
-    const OVER_UNSYNCED: &str = "Leq windows start over after a cut unless synced first";
+    const OVER_UNSYNCED: &str = "Leq windows start over after a power cut unless synced first";
     // The cases of `ClockTrust::of`: not stated or synced is `Synced`, unsynced with the RTC
     // agreeing `Rtc`, the rest `Unknown`.
     match (c.system, c.rtc) {
         (SystemClock::NotStated, _) => format!("system clock (OS states nothing) · {CARRY}"),
         (SystemClock::Synced { .. }, rtc) => match rtc {
-            RtcState::Valid => format!("synced clock, RTC agrees · {CARRY}"),
-            RtcState::Absent => format!("synced clock, no RTC · {OVER_UNSYNCED}"),
-            RtcState::Invalid => format!("synced clock, RTC time invalid · {OVER_UNSYNCED}"),
+            RtcState::Valid => format!("synced, RTC agrees · {CARRY}"),
+            RtcState::Absent => format!("synced, no RTC · {OVER_UNSYNCED}"),
+            RtcState::Invalid => format!("synced, RTC time invalid · {OVER_UNSYNCED}"),
             RtcState::Disagrees { by_s } => format!(
-                "synced clock, RTC off by {} s · {OVER_UNSYNCED}",
+                "synced, RTC off by {} s · {OVER_UNSYNCED}",
                 by_s.unsigned_abs()
             ),
-            RtcState::NotRead => format!("synced clock, RTC not read · {OVER_UNSYNCED}"),
+            RtcState::NotRead => format!("synced, RTC not read · {OVER_UNSYNCED}"),
         },
         (SystemClock::Unsynced { .. }, RtcState::Valid) => {
             format!("RTC (clock not synced) · {CARRY} unless synced first")
@@ -294,8 +294,8 @@ mod tests {
         let off = RtcState::Disagrees { by_s: -1800 };
         let carry = "Leq windows carry across a power cut";
         let over = "Leq windows start over after a power cut";
-        let unless = "Leq windows start over after a cut unless synced first";
-        let s = "synced clock";
+        let unless = "Leq windows start over after a power cut unless synced first";
+        let s = "synced";
         let os = "system clock (OS states nothing)";
         let cases = [
             (
