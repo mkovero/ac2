@@ -199,6 +199,8 @@ impl Rigs {
             late: fed.and_then(|r| late(r, None)),
             absent: CantTellReason::NoMarks,
             other_rate: r.other_rate,
+            track: None,
+            sent: false,
         };
         self.watch.update(
             e,
@@ -922,6 +924,8 @@ fn the_marks_counted_begin_again_after_a_spell_the_judge_cannot_tell_from() {
             streaming_for: Some(s(t)),
             disagree: None,
             late: None,
+            track: None,
+            sent: false,
             absent: CantTellReason::NoMarks,
             other_rate: None,
         };

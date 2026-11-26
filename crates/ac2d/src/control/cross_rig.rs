@@ -58,6 +58,18 @@ pub(super) struct GateBasis {
     /// How far the job's audio can run past the end of the evidence, s: the relation's
     /// report and publish, and the link offset the joined audio is held back by.
     pub(super) lag_s: f64,
+    /// For an engaged rig: how far back its placement is not vouched for, s, frozen at the
+    /// stop; every stop reaches back by it in place of the reason's own span.
+    pub(super) unvouched_s: Option<f64>,
+}
+
+/// Whether `rel` runs a cross-rig transfer function placed by `anchor`.
+pub(super) fn runs(rel: &PeerRelation, anchor: Option<Anchor>) -> bool {
+    match rel {
+        PeerRelation::Agree => anchor == Some(Anchor::SystemTime),
+        PeerRelation::Tracked => true,
+        _ => false,
+    }
 }
 
 /// The gate a relation sets: only agreement on audio placed by capture time averages. The
@@ -66,16 +78,17 @@ pub(super) struct GateBasis {
 pub(super) fn gate_of(rel: &PeerRelation, basis: &GateBasis) -> ClockGate {
     let stop = |why, span_s: f64| ClockGate::Stop {
         why,
-        window_s: span_s + basis.lag_s,
+        window_s: basis.unvouched_s.unwrap_or(span_s) + basis.lag_s,
     };
     match rel {
         // Placed on arrival the delay includes the network's transit and the link offset,
         // which no relation between the clocks covers. The joiner moves the input to system
-        // time as soon as it can, and the relation measures again from there.
-        PeerRelation::Agree if basis.anchor == Some(Anchor::SystemTime) => ClockGate::Run,
-        // Resampled onto this rig's clock from capture stamps on system time.
-        PeerRelation::Tracked => ClockGate::Run,
-        PeerRelation::Agree | PeerRelation::Measuring => stop(StopWhy::Measuring, 0.0),
+        // time as soon as it can, and the relation measures again from there. Tracked: the
+        // input resampled onto this rig's clock from capture stamps on system time.
+        _ if runs(rel, basis.anchor) => ClockGate::Run,
+        PeerRelation::Agree | PeerRelation::Measuring | PeerRelation::Tracked => {
+            stop(StopWhy::Measuring, 0.0)
+        }
         PeerRelation::NotLocked { reason } => stop(
             StopWhy::NotLocked,
             match reason {
@@ -87,6 +100,24 @@ pub(super) fn gate_of(rel: &PeerRelation, basis: &GateBasis) -> ClockGate {
             },
         ),
         PeerRelation::CantTell { .. } => stop(StopWhy::CantTell, 0.0),
+    }
+}
+
+/// How far back a stop of engaged `rig` reaches, `unvouched` its servo's figure now: frozen
+/// at the transition into a stop (cleared when it runs again), so the gate stays equal from
+/// report to report and the job is sent one stop, not one a second.
+pub(super) fn frozen_reach(
+    frozen: &mut BTreeMap<RigId, f64>,
+    rig: RigId,
+    unvouched: Option<f64>,
+    running: bool,
+) -> Option<f64> {
+    match unvouched {
+        Some(u) if !running => Some(*frozen.entry(rig).or_insert(u)),
+        _ => {
+            frozen.remove(&rig);
+            unvouched
+        }
     }
 }
 
@@ -349,6 +380,16 @@ impl Control {
             .collect();
         let ours = self.store.state().clocks.clone();
         let lag_s = GATE_LAG_S + link_offset.map_or(0.0, |o| o.0);
+        let epoch = self.stream.as_ref().map(|rt| rt.epoch);
+        let unvouched: BTreeMap<RigId, f64> = self
+            .remote
+            .cross
+            .values()
+            .filter_map(|x| {
+                let s = self.remote.servo_of(x.rig, epoch).filter(|s| s.engaged)?;
+                Some((x.rig, s.unvouched_s))
+            })
+            .collect();
         for (id, x) in &mut self.remote.cross {
             let rel = self
                 .remote
@@ -371,13 +412,21 @@ impl Control {
                     .and_then(|s| line_span(&s.clocks)),
                 _ => None,
             };
+            let anchor = inputs
+                .iter()
+                .find(|i| i.slot == x.slot)
+                .and_then(|i| i.anchor);
+            let unvouched_s = frozen_reach(
+                &mut self.remote.unvouched_frozen,
+                x.rig,
+                unvouched.get(&x.rig).copied(),
+                runs(&rel, anchor),
+            );
             let basis = GateBasis {
-                anchor: inputs
-                    .iter()
-                    .find(|i| i.slot == x.slot)
-                    .and_then(|i| i.anchor),
+                anchor,
                 own_line_s,
                 lag_s,
+                unvouched_s,
             };
             let d = delays.get(id).copied().unwrap_or(DelayMode::Fixed);
             if let Some(g) = x.judge(gate_of(&rel, &basis), d, now) {

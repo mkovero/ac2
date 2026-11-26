@@ -10,9 +10,10 @@ use std::time::Instant;
 use ac2_core::mic_curve::MicCurve;
 use ac2_proto::event::Change;
 use ac2_proto::model::{
-    BackendKind, CalStatus, InputKind, MeasKind, PeerClock, RemoteAudio, RemoteInput,
-    RemoteInputStatus, RemoteLink, RemoteRig, RemoteState, RigPeer, SourceCurve, SourceInput,
-    SourceState, SourceStream, StreamConfig, StreamIncarnation, SystemClock, remote_slot,
+    Anchor, BackendKind, CalStatus, InputKind, MeasKind, NotLockedReason, PeerClock, PeerRelation,
+    RemoteAudio, RemoteInput, RemoteInputStatus, RemoteLink, RemoteRig, RemoteState, RigPeer,
+    SourceCurve, SourceInput, SourceState, SourceStream, StreamConfig, StreamIncarnation,
+    SystemClock, remote_slot,
 };
 use ac2_proto::units::{RigId, Seconds, StreamEpoch, WallNs};
 use ac2_proto::{ProtoError, ReplyBody};
@@ -27,6 +28,7 @@ use crate::remote::peer_clock::{Evidence, PeerClockWatch};
 use crate::remote::standing::{LocalClock, StandingReport};
 use crate::remote::standing_verdict::StandingWatch;
 use crate::remote::tap::SourceTap;
+use crate::remote::track::ServoReport;
 use crate::remote::{InputReport, RemoteMsg, RemoteRun, RigReport};
 use crate::rig::RigSettings;
 use crate::stream::Runtime;
@@ -85,9 +87,33 @@ pub(super) struct RemoteCtl {
     /// The resampling kernel the joiners share, built at the first one: the fan-out thread
     /// only ever drops a clone of it.
     kernel: Option<Arc<ac2_resampler::Kernel>>,
+    /// Per remote rig, the joiner's stream `FanoutMsg::Track` was sent for; cleared with
+    /// the joiner, which counts streams from 0.
+    pub(super) track_sent: BTreeMap<RigId, u32>,
+    /// Per engaged rig whose cross-rig transfer functions stopped, how far back the stop
+    /// reaches as it was when they stopped, s: one stop, one `JobCmd::Clocks`.
+    pub(super) unvouched_frozen: BTreeMap<RigId, f64>,
 }
 
 impl RemoteCtl {
+    /// The joiner's reports are gone with it, and what was decided from them.
+    fn forget_joined(&mut self) {
+        self.joined = None;
+        self.track_sent.clear();
+        self.unvouched_frozen.clear();
+    }
+
+    /// The clock servo of remote `rig` in the joined feed of stream `epoch`.
+    pub(super) fn servo_of(&self, rig: RigId, epoch: Option<StreamEpoch>) -> Option<&ServoReport> {
+        let j = self.joined.as_ref().filter(|j| Some(j.epoch) == epoch)?;
+        j.rigs
+            .iter()
+            .find(|r| r.rig == rig)?
+            .tracking
+            .servo
+            .as_ref()
+    }
+
     pub(super) fn new() -> Self {
         Self {
             links: BTreeMap::new(),
@@ -106,6 +132,8 @@ impl RemoteCtl {
             standing_watches: BTreeMap::new(),
             standing_shown: BTreeMap::new(),
             kernel: None,
+            track_sent: BTreeMap::new(),
+            unvouched_frozen: BTreeMap::new(),
         }
     }
 }
@@ -476,7 +504,7 @@ impl Control {
                 }
             }
         }
-        self.remote.joined = None;
+        self.remote.forget_joined();
         if let Some(rt) = &mut self.stream {
             rt.remote = Some(RemoteRun { joined_map });
         }
@@ -501,7 +529,8 @@ impl Control {
             }
             self.remote.fed.remove(&rig);
         }
-        if wanted.is_empty() && self.remote.joined.take().is_some() {
+        if wanted.is_empty() && self.remote.joined.is_some() {
+            self.remote.forget_joined();
             self.remote_publish();
         }
     }
@@ -663,7 +692,7 @@ impl Control {
             };
             let src = self.remote.sources.get(&r.rig);
             let report = joined.and_then(|j| j.rigs.iter().find(|x| x.rig == r.rig));
-            let evidence = Evidence {
+            let mut evidence = Evidence {
                 ours: (self.s.rig_id, &ours),
                 theirs: (r.rig, src.map(|s| &s.clocks)),
                 capture_stamps: src
@@ -680,9 +709,43 @@ impl Control {
                 late: None,
                 absent: ac2_proto::model::CantTellReason::NoAudio,
                 other_rate: None,
+                track: None,
+                sent: false,
             };
             let watch = self.remote.watches.entry(r.rig).or_default();
-            watch.update(&evidence, now, wall);
+            let held = watch.hold(&evidence, now);
+            let track = report.map(|x| &x.tracking);
+            // Tracking starts where the clocks are not locked by rate (not by nominal rate,
+            // which the resampler cannot cover) and every input of the rig is placed by
+            // system time, so no Can't tell is ever tracked.
+            let on_system_time = stream_inputs.iter().filter(|x| x.rig == r.rig).all(|x| {
+                joined
+                    .and_then(|j| j.inputs.iter().find(|i| i.slot == x.slot))
+                    .is_some_and(|i| i.anchor == Some(Anchor::SystemTime))
+            });
+            if let (Some(t), Some(rt)) = (track, &self.stream)
+                && matches!(
+                    held,
+                    PeerRelation::NotLocked {
+                        reason: NotLockedReason::CrossRate { .. }
+                            | NotLockedReason::OwnClock { .. }
+                    }
+                )
+                && on_system_time
+                && self.remote.track_sent.get(&r.rig) != Some(&t.stream)
+            {
+                tracing::info!(
+                    "clocks of {} not locked: tracking its stream {}",
+                    r.rig,
+                    t.stream
+                );
+                rt.fanout.track(r.rig, t.stream);
+                self.remote.track_sent.insert(r.rig, t.stream);
+            }
+            evidence.track = track;
+            evidence.sent =
+                track.is_some_and(|t| self.remote.track_sent.get(&r.rig) == Some(&t.stream));
+            watch.publish(&evidence, wall);
             rigs.push(RemoteRig {
                 rig: r.rig,
                 name: src.map_or_else(|| r.rig_name.clone(), |s| s.name.clone()),

@@ -15,6 +15,9 @@ use ac2_proto::model::{
 };
 use ac2_proto::units::{RigId, Seconds, WallNs};
 
+use super::track::TrackReport;
+use super::tracked::{tracked_relation, tracking_of};
+
 /// Each rig's own clock line and the cross-rig rate over a minute.
 pub(crate) const BOUND_PPM: f64 = 2.0;
 /// The cross-rig rate over the short window.
@@ -45,12 +48,19 @@ pub(crate) struct Evidence<'a> {
     pub(crate) absent: CantTellReason,
     /// The two streams' nominal rates differ: (theirs, ours).
     pub(crate) other_rate: Option<(u32, u32)>,
+    /// The joined feed's clock servo for the rig; `None` outside the joined feed.
+    pub(crate) track: Option<&'a TrackReport>,
+    /// `Track` was sent for the rig's current stream.
+    pub(crate) sent: bool,
 }
 
 /// The relation as it stands, with what it needs to hold *not locked*.
 #[derive(Debug, Clone)]
 pub(crate) struct PeerClockWatch {
+    /// The relation published: `held` through the clock servo (`tracked_relation`).
     pub(crate) clock: PeerClock,
+    /// The relation the evidence shows, held not locked until a minute clean.
+    pub(crate) held: PeerRelation,
     /// Since when the evidence has been clean while held not locked.
     clean_since: Option<Duration>,
 }
@@ -72,6 +82,7 @@ impl PeerClockWatch {
                 last_change: None,
                 tracking: None,
             },
+            held: PeerRelation::CantTell { reason },
             clean_since: None,
         }
     }
@@ -188,15 +199,22 @@ pub(crate) fn same_kind(a: &PeerRelation, b: &PeerRelation) -> bool {
 impl PeerClockWatch {
     /// Judges the evidence at `now` (time since the daemon's start, for the hold) and wall
     /// time `wall`; whether the relation changed.
+    #[cfg(test)]
     pub(crate) fn update(&mut self, e: &Evidence<'_>, now: Duration, wall: WallNs) -> bool {
+        self.hold(e, now);
+        self.publish(e, wall)
+    }
+
+    /// Judges the evidence at `now` (time since the daemon's start) into [`Self::held`].
+    pub(crate) fn hold(&mut self, e: &Evidence<'_>, now: Duration) -> PeerRelation {
         let judged = judge(e);
         // Another nominal rate is a fact of the two streams, not of a wandering rate: it
         // holds exactly as long as it is so.
         let held = matches!(
-            self.clock.relation,
+            self.held,
             PeerRelation::NotLocked { reason } if !matches!(reason, NotLockedReason::OtherRate { .. })
         );
-        let relation = match (&judged, held) {
+        self.held = match (&judged, held) {
             // Held not locked until a minute of clean evidence; measuring is clean too, as it
             // only says the windows are short.
             (PeerRelation::Agree | PeerRelation::Measuring, true) => {
@@ -205,7 +223,7 @@ impl PeerClockWatch {
                     self.clean_since = None;
                     judged
                 } else {
-                    self.clock.relation
+                    self.held
                 }
             }
             _ => {
@@ -213,6 +231,14 @@ impl PeerClockWatch {
                 judged
             }
         };
+        self.held
+    }
+
+    /// Publishes [`Self::held`] through the clock servo at wall time `wall`; whether the
+    /// published clock changed. `last_change` follows the published relation: the one the
+    /// operator sees.
+    pub(crate) fn publish(&mut self, e: &Evidence<'_>, wall: WallNs) -> bool {
+        let relation = tracked_relation(self.held, e.sent, e.track, e.theirs.0);
         let (ppm, span) = match e.long.or(e.short) {
             Some((p, s)) => (Some(p), Some(Seconds(s))),
             None => (None, None),
@@ -228,7 +254,7 @@ impl PeerClockWatch {
             } else {
                 self.clock.last_change
             },
-            tracking: None,
+            tracking: tracking_of(e.sent, e.track),
         };
         before != self.clock
     }
@@ -269,6 +295,8 @@ mod tests {
             late: None,
             absent: CantTellReason::NoAudio,
             other_rate: None,
+            track: None,
+            sent: false,
         }
     }
 

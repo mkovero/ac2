@@ -19,6 +19,7 @@ pub(crate) mod standing_verdict;
 pub(crate) mod tap;
 pub(crate) mod track;
 pub(crate) mod track_input;
+pub(crate) mod tracked;
 
 /// The longest link offset (a WAN's worth).
 pub(crate) const MAX_LINK_OFFSET_S: f64 = 0.5;

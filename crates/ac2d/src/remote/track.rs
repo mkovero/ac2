@@ -58,6 +58,9 @@ pub(crate) struct ServoReport {
     /// Since the last stamp fed, s; the joiner's own count, kept across resets
     /// (`Status::since_stamp_s` is `None` after any).
     pub(crate) since_stamp_s: Option<f64>,
+    /// Since the last full reset (the start, a re-acquire), s: the relation measures for a
+    /// minute from it, whatever phase resets came since.
+    pub(crate) since_full_s: f64,
     /// Re-acquires since the start.
     pub(crate) reacquired: u32,
     /// How far back from this rig's newest sample the placement is not vouched for, s.
@@ -386,6 +389,7 @@ impl RigTrack {
                 engaged: self.engaged,
                 last_reset: (self.last_reset.0, secs(self.last_reset.1)),
                 since_stamp_s: self.last_stamp_at.map(secs),
+                since_full_s: secs(self.full_reset_at),
                 reacquired: self.reacquired,
                 unvouched_s: secs(self.vouched.unwrap_or(self.full_reset_at)),
                 stamps_from: self.stamps_from,

@@ -1,0 +1,130 @@
+//! The relation shown for a rig whose clock the joiner tracks (`docs/design/tracked-clocks.md`
+//! §4.3): the held relation, read through the rig's clock servo.
+
+use ac2_proto::model::{CantTellReason, NotLockedReason, PeerRelation, Tracking, TrackingMode};
+use ac2_proto::units::{RigId, Seconds};
+use ac2_resampler::servo::Mode;
+
+use super::track::{ENGAGE_FLOOR_PPM, MAX_TRACK_PPM, ResetKind, ServoReport, TrackReport};
+
+/// An engaged servo without a stamp this long is not trusted to place the rig: its coast
+/// moved the phase 0.5–5 µs a minute simulated, 10 µs on real stamps.
+pub(crate) const COAST_S: f64 = 60.0;
+/// A phase re-acquire takes two full seconds of stamps (2–3 s): within this the rig stays
+/// tracked, its gap columns restarting the averages.
+pub(crate) const PHASE_GRACE_S: f64 = 10.0;
+/// A servo started this long ago and not engaged shows the held relation again.
+pub(crate) const DECIDE_S: f64 = 60.0;
+
+fn acquired(s: &ServoReport) -> Option<f64> {
+    s.status
+        .rate_ppm
+        .filter(|_| s.status.mode != Mode::Acquiring)
+}
+
+/// Acquired, not engaged, and not yet sure enough of its rate to say the clocks agree.
+fn deciding(s: &ServoReport) -> bool {
+    acquired(s).is_some_and(|ppm| {
+        !s.engaged
+            && s.status
+                .rate_sd_ppm
+                .is_none_or(|sd| 3.0 * sd > ENGAGE_FLOOR_PPM)
+            && ppm.abs() < MAX_TRACK_PPM
+    })
+}
+
+/// The relation shown for remote rig `rig`, from the `held` relation, whether `Track` was
+/// `sent` for its current stream, and its servo; the first row of §4.3's table that matches.
+pub(crate) fn tracked_relation(
+    held: PeerRelation,
+    sent: bool,
+    track: Option<&TrackReport>,
+    rig: RigId,
+) -> PeerRelation {
+    let cant = |reason| PeerRelation::CantTell { reason };
+    if matches!(
+        held,
+        PeerRelation::CantTell { .. }
+            | PeerRelation::NotLocked {
+                reason: NotLockedReason::OtherRate { .. }
+            }
+    ) || !sent
+    {
+        return held;
+    }
+    let servo = track.and_then(|t| t.servo);
+    let Some(s) = servo else {
+        // A sent `Track` counts as a servo acquiring from the publish that sends it.
+        return PeerRelation::Measuring;
+    };
+    let acquiring = acquired(&s).is_none();
+    if s.engaged && s.since_stamp_s.is_some_and(|t| t > COAST_S) {
+        return cant(CantTellReason::StampsStopped {
+            rig: s.stamps_from.unwrap_or(rig),
+        });
+    }
+    if s.engaged
+        && acquiring
+        && s.last_reset.0 == ResetKind::Phase
+        && s.last_reset.1 < PHASE_GRACE_S
+    {
+        return PeerRelation::Tracked;
+    }
+    if (acquiring || deciding(&s)) && s.since_full_s < DECIDE_S {
+        return PeerRelation::Measuring;
+    }
+    if !s.engaged {
+        return held;
+    }
+    if acquiring {
+        return cant(CantTellReason::NotAcquired { rig });
+    }
+    if acquired(&s).is_some_and(|ppm| ppm.abs() >= MAX_TRACK_PPM) {
+        return held;
+    }
+    PeerRelation::Tracked
+}
+
+/// What the servo does, on the wire: `None` before `Track` was sent for the stream.
+pub(crate) fn tracking_of(sent: bool, track: Option<&TrackReport>) -> Option<Tracking> {
+    if !sent {
+        return None;
+    }
+    let Some(s) = track.and_then(|t| t.servo) else {
+        return Some(Tracking {
+            mode: TrackingMode::Acquiring,
+            reacquired: 0,
+        });
+    };
+    // The phase over minutes: the configured wander's figure, or the stamps' measured
+    // scatter where that is larger.
+    let phase_sd = Seconds(
+        s.status
+            .phase_sd_s
+            .into_iter()
+            .chain(s.status.stamp_scatter_s)
+            .fold(0.0, f64::max),
+    );
+    let mode = match acquired(&s) {
+        None => TrackingMode::Acquiring,
+        Some(rate_ppm) if s.status.mode == Mode::Saturated || rate_ppm.abs() >= MAX_TRACK_PPM => {
+            TrackingMode::Saturated { rate_ppm }
+        }
+        Some(rate_ppm) if !s.engaged && deciding(&s) => TrackingMode::Deciding { rate_ppm },
+        Some(rate_ppm) if !s.engaged => TrackingMode::NotTracked { rate_ppm },
+        Some(rate_ppm) if s.status.mode == Mode::Coasting => TrackingMode::Coasting {
+            rate_ppm,
+            phase_sd,
+            since_stamp: Seconds(s.since_stamp_s.unwrap_or(0.0)),
+        },
+        Some(rate_ppm) => TrackingMode::Tracking { rate_ppm, phase_sd },
+    };
+    Some(Tracking {
+        mode,
+        reacquired: s.reacquired,
+    })
+}
+
+#[cfg(test)]
+#[path = "tracked_tests.rs"]
+mod tests;

@@ -20,6 +20,7 @@ const ON_SYSTEM_TIME: GateBasis = GateBasis {
     anchor: Some(Anchor::SystemTime),
     own_line_s: None,
     lag_s: 0.0,
+    unvouched_s: None,
 };
 
 fn clocks(system: SystemClock, ppm: f64) -> Clocks {
@@ -98,6 +99,8 @@ impl Sim {
             late: None,
             absent: ac2_proto::model::CantTellReason::NoAudio,
             other_rate: None,
+            track: None,
+            sent: false,
         };
         self.watch
             .update(&e, Duration::from_secs(self.t), WallNs(self.t));
@@ -321,6 +324,8 @@ fn a_source_without_capture_stamps_cannot_tell() {
         streaming_for: Some(Duration::from_secs(100)),
         disagree: None,
         late: None,
+        track: None,
+        sent: false,
         absent: ac2_proto::model::CantTellReason::NoAudio,
         other_rate: None,
     };
@@ -511,4 +516,69 @@ fn only_a_find_that_finds_the_delay_answers_find_it_again() {
         strongest: c,
     });
     assert_eq!(outcome(&mut s), None);
+}
+
+#[test]
+fn a_tracked_rig_runs_and_its_stops_reach_back_past_the_unvouched_span() {
+    let arrival = GateBasis {
+        anchor: Some(Anchor::Arrival {
+            reason: ArrivalReason::SystemClock,
+        }),
+        ..ON_SYSTEM_TIME
+    };
+    assert_eq!(gate_of(&PeerRelation::Tracked, &arrival), ClockGate::Run);
+    let basis = GateBasis {
+        lag_s: 2.08,
+        unvouched_s: Some(31.5),
+        ..ON_SYSTEM_TIME
+    };
+    assert_eq!(gate_of(&PeerRelation::Tracked, &basis), ClockGate::Run);
+    for rel in [
+        PeerRelation::Measuring,
+        PeerRelation::CantTell {
+            reason: CantTellReason::StampsStopped { rig: RigId(2) },
+        },
+        PeerRelation::NotLocked {
+            reason: NotLockedReason::CrossRate {
+                ppm: 1250.0,
+                over: Seconds(40.0),
+            },
+        },
+    ] {
+        match gate_of(&rel, &basis) {
+            ClockGate::Stop { window_s, .. } => assert!((window_s - 33.58).abs() < 1e-9),
+            ClockGate::Run => panic!("{rel:?} runs"),
+        }
+    }
+}
+
+#[test]
+fn the_unvouched_reach_is_frozen_for_one_stop() {
+    let mut frozen = BTreeMap::new();
+    let rig = RigId(2);
+    // Running: the figure as reported, nothing frozen.
+    assert_eq!(frozen_reach(&mut frozen, rig, Some(0.6), true), Some(0.6));
+    assert!(frozen.is_empty());
+    // Into a stop: frozen at its first figure while it lasts, so the gate stays equal.
+    assert_eq!(
+        frozen_reach(&mut frozen, rig, Some(30.0), false),
+        Some(30.0)
+    );
+    assert_eq!(
+        frozen_reach(&mut frozen, rig, Some(31.0), false),
+        Some(30.0)
+    );
+    assert_eq!(
+        frozen_reach(&mut frozen, rig, Some(32.0), false),
+        Some(30.0)
+    );
+    // Running again clears it; the next stop freezes afresh.
+    assert_eq!(frozen_reach(&mut frozen, rig, Some(0.5), true), Some(0.5));
+    assert_eq!(
+        frozen_reach(&mut frozen, rig, Some(64.0), false),
+        Some(64.0)
+    );
+    // Not engaged: the reason's own span.
+    assert_eq!(frozen_reach(&mut frozen, rig, None, false), None);
+    assert!(frozen.is_empty());
 }

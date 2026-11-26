@@ -78,6 +78,8 @@ impl Control {
                 late: fed.and_then(|r| late(r, set_offset)),
                 absent: absent.unwrap_or(CantTellReason::NoMarks),
                 other_rate: report.and_then(|r| r.other_rate).filter(|_| up),
+                track: None,
+                sent: false,
             };
             let shown = self
                 .remote
