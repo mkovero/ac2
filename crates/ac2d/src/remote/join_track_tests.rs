@@ -307,9 +307,9 @@ fn a_tracked_rig_hands_over_with_one_gap_block_then_resamples_onto_its_true_time
     let mut p = Pair::new(7.0);
     let stream = p.track();
     assert_eq!(stream, 1, "the first anchoring bumps the stream");
-    // Acquired in about 23 s, then a minute of stamps clear of the floor.
+    // Acquired in about 23 s, then the fast tier's five stamps.
     let took = p.engage(100.0);
-    assert!((70.0..95.0).contains(&took), "{took}");
+    assert!((20.0..35.0).contains(&took), "{took}");
     // Engagement takes effect at the next released block: the hand-over, all gap.
     p.run(0.2);
     let blocks = p.take();

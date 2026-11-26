@@ -153,18 +153,19 @@ fn find(c: &mut Client, meas: ac2_proto::units::MeasId) -> Option<f64> {
 
 /// A source +7 ppm fast against its synced system clock: A reads its own line not locked at
 /// once, starts tracking it, and shows *measuring* until the servo engages, never *not
-/// locked*; TRACKED within 100 s (acquisition, then a minute of stamps clear of the floor). A transfer function across the rigs then runs, its delay
+/// locked*; TRACKED within 35 s (acquisition, then the engage rule's fast tier: five stamps
+/// over 6 sd). A transfer function across the rigs then runs, its delay
 /// steady within half a sample, with no slip, no late frame and no re-acquire, and a
 /// recording says the remote channel is resampled.
 #[test]
 fn slow_a_free_running_source_is_tracked_and_its_delay_holds() {
     const RUN: Duration = Duration::from_secs(120);
     let mut p = pair(device(0.0, Vec::new()), device(7.0, Vec::new()));
-    let (r, seen) = until(&mut p.ca, Duration::from_secs(150), tracked);
+    let (r, seen) = until(&mut p.ca, Duration::from_secs(60), tracked);
     let took = p.a0.elapsed();
     eprintln!("tracked after {took:?}; seen {seen:?}");
     let r = r.unwrap_or_else(|| panic!("never tracked: {seen:?}"));
-    assert!(took < Duration::from_secs(100), "{took:?}");
+    assert!(took < Duration::from_secs(35), "{took:?}");
     assert!(!seen.iter().any(not_locked), "{seen:?}");
     let Some(t) = r.clock.tracking else {
         panic!("no tracking: {r:?}")
@@ -246,9 +247,9 @@ fn at(p: &Pair, at: f64) {
 /// TRACKED again).
 #[test]
 fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
-    // The faults from T on, once the servo is engaged: acquisition and a minute of stamps
-    // clear of the floor take some 85 s from B's start.
-    const T: f64 = 120.0;
+    // The faults from T on, once the servo is engaged: acquisition and the fast tier's five
+    // stamps take some 30 s from B's start.
+    const T: f64 = 60.0;
     let block = |s: f64| (s * BLOCKS_S) as u64;
     let faults = vec![
         FakeFault::Xrun {
@@ -265,7 +266,7 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
         },
     ];
     let mut p = pair(device(0.0, Vec::new()), device(7.0, faults));
-    let (r, seen) = until(&mut p.ca, Duration::from_secs(150), tracked);
+    let (r, seen) = until(&mut p.ca, Duration::from_secs(60), tracked);
     assert!(r.is_some(), "never tracked: {seen:?}");
 
     // The source's gap: tracked throughout.

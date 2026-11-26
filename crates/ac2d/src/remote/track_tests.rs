@@ -1,5 +1,6 @@
 use super::*;
 use crate::remote::stamp_noise::StampNoise;
+use ac2_resampler::servo::Mode;
 
 const RATE: u32 = 48_000;
 
@@ -191,44 +192,64 @@ fn a_stale_or_duplicate_start_is_ignored() {
     assert_eq!(t.report(0).stream, 1);
 }
 
+/// The fast tier: 7 ppm stands over 6 sd from acquisition on, so a handful of stamps
+/// after it engages, the slow run far from its minute.
 #[test]
-fn seven_ppm_engages_after_a_minute_of_stamps_clear_of_the_floor() {
+fn seven_ppm_engages_a_few_stamps_after_acquisition() {
     let mut s = Sim::noisy(7.0, 256, 3);
-    let mut clearing_from = None;
+    let mut acquired = None;
     let mut t = 0;
     while !s.report().engaged {
-        assert!(t < 120, "not engaged: {:?}", s.report());
+        assert!(t < 60, "not engaged: {:?}", s.report());
         s.run(1.0);
         t += 1;
-        let r = s.report();
-        if r.clearing && clearing_from.is_none() {
-            clearing_from = Some(t);
+        if acquired.is_none() && s.report().status.mode != Mode::Acquiring {
+            acquired = Some(t);
         }
     }
-    let from = clearing_from.expect("cleared before engaging");
-    // A run of ENGAGE_STAMPS one-second stamps, give or take the one a step lands on.
+    let from = acquired.expect("acquired before engaging");
+    // ENGAGE_FAST.stamps one-second stamps, give or take the one a run lands on.
     let run = t - from;
     assert!(
-        (ENGAGE_STAMPS - 1..=ENGAGE_STAMPS + 1).contains(&run),
+        (ENGAGE_FAST.stamps - 1..=ENGAGE_FAST.stamps + 1).contains(&run),
         "{from} → {t}"
     );
+    assert!(s.t.clear_run < ENGAGE_SLOW.stamps);
     let r = s.report();
-    assert!(!r.clearing);
     let ppm = r.status.rate_ppm.expect("acquired");
-    assert!((ppm - 7.0).abs() < 0.5, "{ppm}");
+    assert!((ppm - 7.0).abs() < 1.0, "{ppm}");
     let mark = s.t.mark().expect("engaged");
-    assert!((mark as f64 * 1e-3 - ppm).abs() < 0.5, "{mark} {ppm}");
+    assert!((mark as f64 * 1e-3 - ppm).abs() < 1.0, "{mark} {ppm}");
     // Vouched up to the last stamp.
     assert!(r.unvouched_s < 1.1, "{r:?}");
     assert_eq!(r.reacquired, 0);
 }
 
-/// Pairs whose clocks agree, with the stamp noise the servo is configured for: seeds whose
-/// rate stands beyond 3 sd for up to twenty stamps in a row, which one crossing would have
-/// engaged, and two that do not.
+/// The slow tier: 1 ppm is under the fast tier's floor, so it engages on the minute of
+/// stamps once 4 sd has fallen below it, and only then.
+#[test]
+fn one_ppm_engages_on_the_slow_tier_alone() {
+    let mut s = Sim::new(1.0, 1024);
+    let mut t = 0;
+    while !s.report().engaged {
+        assert!(t < 400, "not engaged: {:?}", s.report());
+        s.run(1.0);
+        t += 1;
+        assert_eq!(s.t.fast_run, 0);
+    }
+    assert!(s.t.clear_run >= ENGAGE_SLOW.stamps);
+    let sd = s.report().status.rate_sd_ppm.expect("acquired");
+    assert!(ENGAGE_SLOW.sd * sd < 1.0, "{sd}");
+    // 4 sd falls below 1 ppm at some 180 s of stamps, the run a minute after.
+    assert!((200..300).contains(&t), "{t}");
+}
+
+/// Pairs whose clocks agree, with the stamp noise the servo is configured for: of 10 000
+/// simulated starts of 300 s, the four with the longest slow-tier runs (35, 23, 21 and 18
+/// stamps; none of them had a stamp clear by the fast tier).
 #[test]
 fn an_agreeing_pair_with_stamp_noise_never_engages() {
-    for seed in [45, 111, 1, 2] {
+    for seed in [2131u64, 1496, 6670, 3516] {
         let mut s = Sim::noisy(0.0, 24_000, seed);
         s.run(300.0);
         let r = s.report();
@@ -238,15 +259,35 @@ fn an_agreeing_pair_with_stamp_noise_never_engages() {
     }
 }
 
-/// The engage rule against its false-engage figure: 200 starts of 300 s at 0 ppm.
+/// The engage rule against its false-engage figures: 200 starts of 300 s at 0 ppm, which
+/// neither tier engages, and 200 at ±0.3 ppm (a word-clocked pair's own-line error), which
+/// the fast tier never comes near.
 #[test]
 fn slow_an_agreeing_pair_never_engages_over_two_hundred_starts() {
+    let mut top = [0u32; 2];
     for seed in 0..200u64 {
         // A frame of half a second keeps a second's stamp whole and the run short.
         let mut s = Sim::noisy(0.0, 24_000, seed + 1);
-        s.run(300.0);
+        for _ in 0..300 {
+            s.run(1.0);
+            top = [top[0].max(s.t.clear_run), top[1].max(s.t.fast_run)];
+        }
         assert!(!s.report().engaged, "{seed}");
     }
+    assert!(
+        top[0] < ENGAGE_SLOW.stamps && top[1] < ENGAGE_FAST.stamps,
+        "{top:?}"
+    );
+    let mut fast = 0;
+    for seed in 0..200u64 {
+        let ppm = if seed % 2 == 0 { 0.3 } else { -0.3 };
+        let mut s = Sim::noisy(ppm, 24_000, 20_001 + seed);
+        for _ in 0..300 {
+            s.run(1.0);
+            fast = fast.max(s.t.fast_run);
+        }
+    }
+    assert!(fast < ENGAGE_FAST.stamps, "{fast}");
 }
 
 /// Runs of a second step a second of local time whatever the rate, so a count of them is

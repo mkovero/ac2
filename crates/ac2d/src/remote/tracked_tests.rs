@@ -30,7 +30,6 @@ fn engaged() -> ServoReport {
         reacquired: 0,
         unvouched_s: 0.6,
         stamps_from: None,
-        clearing: false,
     }
 }
 
@@ -121,9 +120,11 @@ fn the_relation_shown_is_the_first_row_that_matches() {
     assert_eq!(shown(NOT_LOCKED, true, Some(s)), PeerRelation::Measuring);
     s.status = status(Mode::Tracking, Some(0.4), 0.9);
     assert_eq!(shown(NOT_LOCKED, true, Some(s)), PeerRelation::Measuring);
-    // A phase reset of a deciding servo: the minute still counts from the full reset.
+    // A phase reset of a deciding servo: its time still counts from the full reset.
     s.last_reset = (ResetKind::Phase, 1.0);
     s.since_full_s = 61.0;
+    assert_eq!(shown(NOT_LOCKED, true, Some(s)), PeerRelation::Measuring);
+    s.since_full_s = DECIDE_MAX_S;
     assert_eq!(shown(NOT_LOCKED, true, Some(s)), NOT_LOCKED);
     // A rate re-acquire of an engaged one reads measuring.
     let mut s = engaged();
@@ -133,15 +134,20 @@ fn the_relation_shown_is_the_first_row_that_matches() {
     s.reacquired = 1;
     assert_eq!(shown(NOT_LOCKED, true, Some(s)), PeerRelation::Measuring);
 
-    // Clear of the floor for too few stamps yet: measuring past the minute, until a run
-    // begun within it could have engaged.
+    // A rate that may still engage (1 ppm, 3 sd reaching below the floor or a run not yet
+    // long enough): measuring past the minute, up to the cap; one 3 sd inside the floor
+    // is decided, and shows the held relation.
     let mut s = engaged();
     s.engaged = false;
-    s.clearing = true;
-    s.status = status(Mode::Tracking, Some(7.1), 0.1);
-    s.since_full_s = 100.0;
+    s.status = status(Mode::Tracking, Some(-1.0), 0.3);
+    s.since_full_s = 200.0;
     assert_eq!(shown(NOT_LOCKED, true, Some(s)), PeerRelation::Measuring);
-    s.since_full_s = DECIDE_S + f64::from(ENGAGE_STAMPS) + 1.0;
+    s.status = status(Mode::Tracking, Some(0.2), 0.11);
+    assert_eq!(shown(NOT_LOCKED, true, Some(s)), PeerRelation::Measuring);
+    s.status = status(Mode::Tracking, Some(0.2), 0.09);
+    assert_eq!(shown(NOT_LOCKED, true, Some(s)), NOT_LOCKED);
+    s.status = status(Mode::Tracking, Some(-1.0), 0.3);
+    s.since_full_s = DECIDE_MAX_S;
     assert_eq!(shown(NOT_LOCKED, true, Some(s)), NOT_LOCKED);
 
     // A `Track` the joiner refused: measuring for the minute a servo would have had, then
@@ -178,7 +184,7 @@ fn the_relation_shown_is_the_first_row_that_matches() {
         shown(PeerRelation::Agree, true, Some(s)),
         PeerRelation::Agree
     );
-    s.clearing = true;
+    s.status = status(Mode::Tracking, Some(7.1), 0.1);
     assert_eq!(
         shown(PeerRelation::Agree, true, Some(s)),
         PeerRelation::Agree

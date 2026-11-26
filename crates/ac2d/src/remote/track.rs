@@ -21,13 +21,41 @@ use super::peer_clock::{BOUND_PPM, SHORT_BOUND_PPM};
 /// Below this the servo's rate is not told from a pair whose clocks agree (ten steady sd of
 /// a servo on stamps as configured): such a pair stays bit-exact.
 pub(crate) const ENGAGE_FLOOR_PPM: f64 = 0.5;
+/// The engage rule's two tiers, each a run of stamps in a row whose rate stands beyond
+/// `max(floor_ppm, sd · rate sd)`. The stamp-path wander's 100 s correlation carries the
+/// rate's error from stamp to stamp, so an excursion of a pair whose clocks agree lasts tens
+/// of seconds, not one: that risk lies near the floor, where only a long run tells a small
+/// offset from wander. A rate many sd out is no such excursion, and a few stamps settle it.
+/// Chosen on simulated starts with the cross-rig stamp noise (`docs/design/tracked-clocks.md`
+/// §4.1): neither tier engaged any of 10 000 starts at 0 ppm, nor the fast one any of 5000 at
+/// ±0.3 ppm.
+pub(crate) struct EngageTier {
+    pub(crate) floor_ppm: f64,
+    pub(crate) sd: f64,
+    pub(crate) stamps: u32,
+}
+
+/// The fast tier: a USB mic's 7 ppm engages some 5 s after acquisition.
+pub(crate) const ENGAGE_FAST: EngageTier = EngageTier {
+    floor_ppm: 2.0,
+    sd: 6.0,
+    stamps: 5,
+};
+/// The slow tier: offsets down to the floor, after a minute of stamps.
+pub(crate) const ENGAGE_SLOW: EngageTier = EngageTier {
+    floor_ppm: ENGAGE_FLOOR_PPM,
+    sd: 4.0,
+    stamps: 60,
+};
+
+impl EngageTier {
+    fn clear(&self, rate_ppm: f64, sd_ppm: Option<f64>) -> bool {
+        sd_ppm.is_some_and(|sd| (self.sd * sd).max(self.floor_ppm) < rate_ppm.abs())
+            && rate_ppm.abs() < MAX_TRACK_PPM
+    }
+}
+
 /// The resampler's range: beyond it is another nominal rate or a broken clock.
-/// Stamps in a row whose rate must stand clear of the engage floor before the servo
-/// engages. The stamp-path wander's 100 s correlation carries the rate's error from stamp to
-/// stamp, so a 3 sd excursion of a pair whose clocks agree lasts tens of seconds, not one: at
-/// 0 ppm with the cross-rig stamp noise, 5000 simulated starts of 300 s had a run of 20 in
-/// 0.5 % of them, of 40 in 0.12 %, of 60 in one. Each stamp costs a second of measuring.
-pub(crate) const ENGAGE_STAMPS: u32 = 60;
 pub(crate) const MAX_TRACK_PPM: f64 = ac2_proto::model::TRACK_RANGE_PPM;
 /// A second whose frames cover less than this share of it is not fed.
 const FULL_SHARE: f64 = 0.9;
@@ -76,9 +104,6 @@ pub(crate) struct ServoReport {
     pub(crate) unvouched_s: f64,
     /// Whose stamps stopped, when none are fed.
     pub(crate) stamps_from: Option<RigId>,
-    /// Not engaged, its rate clear of the engage floor for fewer stamps in a row than it
-    /// takes.
-    pub(crate) clearing: bool,
 }
 
 /// This rig's sample index (fractional) captured at system time `system_ns`, through its
@@ -197,8 +222,9 @@ pub(crate) struct RigTrack {
     refused_at: Option<u64>,
     /// `rate_ppb` is held: set at engagement, cleared by a full reset.
     rate_held: bool,
-    /// Acquired stamps in a row, up to now, whose rate stood clear of the engage floor.
+    /// Acquired stamps in a row, up to now, clear by the slow and the fast tier.
     clear_run: u32,
+    fast_run: u32,
     /// A position before the retained input was warned of in this stream.
     pub(crate) warned: bool,
 }
@@ -224,6 +250,7 @@ impl RigTrack {
             rate_held: false,
             refused_at: None,
             clear_run: 0,
+            fast_run: 0,
             warned: false,
         }
     }
@@ -248,6 +275,7 @@ impl RigTrack {
         self.rate_held = false;
         self.refused_at = None;
         self.clear_run = 0;
+        self.fast_run = 0;
         self.warned = false;
         if let Some(s) = &mut self.servo {
             s.reset();
@@ -291,6 +319,7 @@ impl RigTrack {
         self.acquired_since_reset = false;
         self.rate_held = false;
         self.clear_run = 0;
+        self.fast_run = 0;
     }
 
     /// Re-acquires the phase, keeping the rate: a gap on the remote rig, a break on this one,
@@ -373,15 +402,18 @@ impl RigTrack {
         if self.reacquire(rate_ppm, windows, latest) {
             return;
         }
-        let floor = status
-            .rate_sd_ppm
-            .map_or(f64::INFINITY, |sd| (3.0 * sd).max(ENGAGE_FLOOR_PPM));
-        if floor < rate_ppm.abs() && rate_ppm.abs() < MAX_TRACK_PPM {
-            self.clear_run = self.clear_run.saturating_add(1);
-        } else {
-            self.clear_run = 0;
-        }
-        if !self.engaged && self.clear_run >= ENGAGE_STAMPS {
+        let run = |r: u32, tier: &EngageTier| {
+            if tier.clear(rate_ppm, status.rate_sd_ppm) {
+                r.saturating_add(1)
+            } else {
+                0
+            }
+        };
+        self.clear_run = run(self.clear_run, &ENGAGE_SLOW);
+        self.fast_run = run(self.fast_run, &ENGAGE_FAST);
+        if !self.engaged
+            && (self.clear_run >= ENGAGE_SLOW.stamps || self.fast_run >= ENGAGE_FAST.stamps)
+        {
             self.engaged = true;
             self.rate_held = true;
         }
@@ -447,7 +479,6 @@ impl RigTrack {
                 reacquired: self.reacquired,
                 unvouched_s: secs(self.vouched.unwrap_or(self.full_reset_at)),
                 stamps_from: self.stamps_from,
-                clearing: !self.engaged && self.clear_run > 0,
             });
         TrackReport {
             stream: self.stream,
