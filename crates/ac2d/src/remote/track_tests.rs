@@ -15,6 +15,12 @@ struct Sim {
     /// (remote, local) where the rate last changed.
     origin: (u64, f64),
     noise: Option<StampNoise>,
+    /// Local index time has reached: the end of the last run, or the start of the newest
+    /// frame. A frame overshoots a run's end by up to its length; the next run counts from
+    /// the end, not from where that frame ended, or a long frame at a fast remote (shorter
+    /// in local time) would fit once more in every run and its time would run ahead of the
+    /// count.
+    clock: f64,
 }
 
 impl Sim {
@@ -30,6 +36,7 @@ impl Sim {
             next: 0,
             origin: (0, 0.0),
             noise: None,
+            clock: 0.0,
         }
     }
 
@@ -51,6 +58,7 @@ impl Sim {
 
     fn frame(&mut self, placed: Result<f64, Option<RigId>>) {
         let local = self.local(self.next);
+        self.clock = self.clock.max(local);
         if let Ok(l) = placed {
             let ns = (l * 1e9 / f64::from(RATE)) as u64;
             self.short.push(self.next, ns, false);
@@ -68,7 +76,8 @@ impl Sim {
     }
 
     fn run(&mut self, secs: f64) {
-        let until = self.local(self.next) + secs * f64::from(RATE);
+        let until = self.clock + secs * f64::from(RATE);
+        self.clock = until;
         while self.local(self.next) < until {
             let err = self
                 .noise
@@ -240,6 +249,21 @@ fn slow_an_agreeing_pair_never_engages_over_two_hundred_starts() {
     }
 }
 
+/// Runs of a second step a second of local time whatever the rate, so a count of them is
+/// the time: a half-second frame at a fast remote, shorter in local time, does not fit once
+/// more in every run.
+#[test]
+fn runs_of_a_second_keep_local_time_at_either_sign() {
+    for ppm in [7.0, -7.0] {
+        let mut s = Sim::new(ppm, 24_000);
+        for _ in 0..100 {
+            s.run(1.0);
+        }
+        let ran = s.local(s.next) / f64::from(RATE);
+        assert!((ran - 100.0).abs() <= 0.5, "{ppm}: {ran} s");
+    }
+}
+
 #[test]
 fn a_rate_step_reacquires_once_back_to_the_tripped_windows_start() {
     let mut s = Sim::new(7.0, 256);
@@ -258,9 +282,10 @@ fn a_rate_step_reacquires_once_back_to_the_tripped_windows_start() {
     // The 40 s window crosses 3 ppm about 21 s after a 5.6 ppm step (§4.2).
     assert!((15..30).contains(&n), "after {n} s");
     assert_eq!(r.last_reset.0, ResetKind::Full);
-    // Unvouched back to the start of the 40 s window, which began before the step.
+    // Unvouched back to the start of the 40 s window, which began before the step: 40 s
+    // and the part of a second the check lands in.
     assert!(
-        r.unvouched_s > f64::from(n) && r.unvouched_s < 41.0,
+        r.unvouched_s > f64::from(n) && r.unvouched_s < 41.5,
         "{r:?}"
     );
     assert!(s.report().engaged, "engagement is sticky");
