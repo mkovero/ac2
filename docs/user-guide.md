@@ -602,23 +602,43 @@ measures and what its OS says, nothing more:
   upper bound, not the clock's actual offset, and no claim about PTP or NTP.
 
 Under them a line per rig says what the meters' wall times rest on, and so whether their
-Leq windows carry across a restart or a power cut:
+Leq windows carry across a power cut. A daemon restart within one boot always carries them
+(the boot clock counts the seconds between); after a cut the next boot's clock is the RTC's
+until the network syncs it, so the windows carry only when the time before the cut and the
+new boot's rest on the same clock:
 
-- *time from the synced system clock · Leq windows carry across a restart* (or *time from
-  the system clock (OS states nothing)* on macOS and Windows);
-- *time from the RTC · Leq windows carry across a restart* — a meter without network: the
-  clock is not synchronised, but the kernel set it from the battery-backed real-time clock
-  at boot, that clock's time reads (its chip says it kept the time) and agrees with the
-  system clock within 2 s. A power cut is then a known gap: the long windows keep what
-  was logged before it, aged by the cut; windows shorter than the cut start empty. The time
-  is as good as the RTC's, which drifts a minute or so a month;
+- *time from the synced system clock, RTC agrees · Leq windows carry across a power cut* —
+  synchronised by the network, and the battery-backed real-time clock agrees with it
+  within 2 s. The rows rest on both, so a cut is a known gap even though the next boot
+  starts on the RTC's time, before the network is back;
+- *time from the synced system clock, no RTC* (or *RTC has no valid time*, *RTC off by
+  180 s*, *RTC not read*) *· Leq windows start over after a power cut unless synced first*
+  — the next boot starts on a clock nothing tied to this one, so the windows carry only
+  when the network syncs it before the meter starts;
+- *time from the system clock (OS states nothing) · Leq windows carry across a power cut*
+  — macOS and Windows, which keep their clock by network time and an RTC without saying
+  so;
+- *time from the RTC · Leq windows carry across a power cut* — a meter without network: the
+  clock is not synchronised, but the kernel set it from the RTC at boot, that clock's time
+  reads (its chip says it kept the time) and agrees with the system clock within 2 s. A
+  power cut is then a known gap: the long windows keep what was logged before it, aged by
+  the cut; windows shorter than the cut start empty;
 - *clock not trusted: …* — not synchronised and the RTC does not vouch for it, and why:
   *no RTC, not synced*, *RTC has no valid time* (its chip lost power in the cut: a new
-  battery), *RTC and system clock disagree by 3600 s*, *system clock stepped* (set by hand
-  or by a time service since the RTC last agreed), or *not synced* (macOS, Windows). Each
-  ends *Leq windows start over after a restart*: after a cut the windows hold only what was
-  measured since, and a band meter's day and night limits read *can't tell*. The RTC is read
-  every minute, so a fixed clock is trusted again within one.
+  battery), *RTC and system clock disagree by 3600 s* (also right after the clock was set
+  by hand or by a time service: the RTC is read again at once, and a clock set together
+  with it is trusted again), or *not synced*. Each ends *Leq windows start over after a
+  power cut*: after a cut the windows hold only what was measured since, and a band
+  meter's day and night limits read *can't tell*. The RTC is read every minute, so a fixed
+  clock is trusted again within one.
+
+Of several RTCs only the one the kernel set the clock from at boot counts (else the
+lowest-numbered): a board's second RTC, set from the system clock, agrees by construction.
+What the line cannot see: the RTC's own drift over the cut (tens of ppm, a minute or so a
+month on a meter that is never synchronised), and an RTC set to a wrong time together with
+the system clock while the daemon was down, which then agree with each other and are
+trusted. A clock that comes up behind the last row's time is never taken as a gap: the
+windows start over.
 
 `ac2 status` prints them short on one line under *AUDIO* (*+1 ppm vs system clock · system
 clock synced ±2.5 ms*); `-v` prints these words as `sample clock` and `system clock` lines,
@@ -4235,9 +4255,11 @@ Each command takes `--meas` or `--input` when there is more than one meter.
 
 Each row of the CSV is one second: its **index** (`second`, rising through the log, never
 reused) and **run** (a new run each time the meter starts again on an open stream), then the
-wall time as the clock read it with what that clock rested on (`synced`, `unsynced`, `rtc`:
-not synchronised but vouched for by the RTC, `derived`: corrected once the clock
-synchronised, `not_stated`), and on a run's first row
+wall time as the clock read it with what that clock rested on (`synced`; `synced_rtc`:
+synchronised with the RTC agreeing; `unsynced`; `rtc`: not synchronised but vouched for by
+the RTC; `derived`: logged `unsynced` or `rtc` and corrected once the clock synchronised
+in the same run, so the run's times never jump back by however far the RTC was off;
+`not_stated`), and on a run's first row
 whether the time since the run before is `known` or `unknown`. The levels are measured
 seconds: a wall clock stepped back or a power cut changes the times beside them, never their
 order. The header names the zone the meter's host was in; a host that gives its zone only
