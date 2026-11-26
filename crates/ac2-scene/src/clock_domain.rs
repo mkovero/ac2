@@ -20,9 +20,9 @@
 //! is its own domain, tagged `TRACKED` with the servo's rate: its clock still differs, and a
 //! transfer function across the two runs only because the samples are re-timed.
 //!
-//! `LOCKED` is reserved: no tag reads it. It is for rigs shown to hold no drift over a
-//! long window, the one evidence that tells a shared clock from two crystals that happen
-//! to sit close (`docs/design/remote-auto.md` §5.2).
+//! `LOCKED` means a tracked rig whose audio trims the servo on the measurement's signal
+//! (`docs/design/tracked-clocks.md` §6, stage 2): its clock still differs and is corrected,
+//! the placement checked against the audio itself. No tag reads it before stage 2.
 
 use ac2_proto::model::{
     CantTellReason, ClockBasis, Clocks, NotLockedReason, PeerClock, PeerRelation, RemoteRig,

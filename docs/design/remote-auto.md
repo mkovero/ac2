@@ -552,6 +552,8 @@ All five were accepted as recommended (operator, 2026-11-19: "1-5 ok").
    `remote-inputs.md` §3.1 (*no rig is called locked*) on evidence that rule did not
    foresee. The alternative keeps §3.1: `AGREE` / `MEASURING` / `NOT LOCKED` / `CAN'T
    TELL`, `LOCKED` never shown.
+   *Superseded for `LOCKED` (operator, 2026-11-26):* `LOCKED` means a tracked rig's audio
+   trimmed on signal (`tracked-clocks.md` §6); the no-drift reading is dropped.
 2. **Route (a): an app must hold the paired rig to play from it, and to stop it**; a kiosk
    on one rig sees the stimulus and cannot stop it. Recommended: accept; relay later.
 3. **Admission keeps the source's inputs open at start** (§2.5). Recommended: yes, said in

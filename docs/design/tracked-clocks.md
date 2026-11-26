@@ -632,10 +632,10 @@ Connection page and in `ac2 status`.
   the rig's block *0 re-acquired*. The cross-rig rate windows' line stays below it.
 - **Clock domains** (`clock_domain.rs`): a tracked rig is its own domain; `pair` maps both
   relations to a new `Differ::Tracked { ppm }` (*resampled onto pupu's clock, +7.3 ppm*).
-  **The word LOCKED** (recommended, put to the operator, unanswered): `tag_of` reads `TRACKED`
-  and `LOCKED`, the same words on every surface; remote-auto §10 q1's reservation (no drift
-  ≥ 30 min; no tag ever read it) is dropped, in `clock_domain.rs`'s module doc and there. The
-  other reading is §12 q5. `add_beside` already adds a differing standing line (*FREE*) to the
+  **The word LOCKED** (operator, 2026-11-26): *audio trimmed on signal*, everywhere; `tag_of`
+  reads `TRACKED` and `LOCKED`, the same words on every surface; remote-auto §10 q1's
+  reservation (no drift ≥ 30 min; no tag ever read it) is dropped, in `clock_domain.rs`'s
+  module doc and there. `add_beside` already adds a differing standing line (*FREE*) to the
   tip and keeps the stream's tag: no new rule.
 - **`ac2 status`**: *between rigs cm4 · TRACKED +7.3 ppm* and the Connection page's line
   indented under it.
@@ -887,13 +887,6 @@ Each lands green on its own.
    innovations (the figure LOCKED reads), so no setting is ever needed.
 4. **Stored traces under TRACKED** carry phase good to about 30 µs rms against a later live
    one. *Recommendation:* not in these stages; later record the relation with the trace.
-5. **LOCKED names two claims.** `remote-auto.md` §10 q1 (operator, 2026-11-19) reserves
-   `LOCKED` for rigs shown to hold no drift ≥ 30 min: evidence of one shared clock. Here
-   *LOCKED +7.3 ppm* names a rig whose clock demonstrably differs and is corrected. §7 takes
-   the recommended reading (today's meaning everywhere, the reservation dropped). *The
-   alternative:* `tag_of` keeps `TRACKED` for both relations, the reservation stays, and the
-   trimmed state gets another word (*TRIMMED*) on the heading, caption, Connection page and
-   `ac2 status`; nothing else changes. Awaiting the operator.
 
 ## 13. Decisions
 
@@ -908,3 +901,7 @@ Operator, 2026-11-25:
 - **Audio trim is in the workflow**: the normal measurement's signal trims; nothing extra is
   played.
 - **Can't tell stays refused**: no servo without synced clocks and capture stamps.
+
+Operator, 2026-11-26:
+- **LOCKED means audio trimmed on signal**, everywhere (§6, §7); `remote-auto.md` §10 q1's
+  reservation of LOCKED for no drift ≥ 30 min is dropped.
