@@ -79,6 +79,11 @@ pub(crate) const STEP_HOLD_S: f64 = crate::capture_clock::WINDOW_S;
 /// first reaches its peak `4D/3` two thirds of the window after the step, so a step the
 /// gate catches at all crossed it by then.
 pub(crate) const STEP_REACH_S: f64 = crate::capture_clock::WINDOW_S * 2.0 / 3.0;
+/// A stamp beyond the gate defers a re-acquire and an engagement while the run it starts
+/// can still become a step ([`STEP_STAMPS`] of [`STEP_OF`] a second apart, with a stamp's
+/// slack): past this the window rule decides, so stamps beyond the gate now and then
+/// (fewer than a step's) never keep a servo from re-acquiring or engaging.
+const DEFER_S: f64 = 2.0 * STEP_OF as f64;
 
 /// What reset the servo last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -505,7 +510,9 @@ impl RigTrack {
             self.rate_ppb = Some((rate_ppm * 1e3).round() as i64);
             self.rate_held = self.engaged;
         }
-        if self.outliers.0 != 0 {
+        if self.outliers.0 != 0
+            && index.saturating_sub(self.outliers.1) as f64 <= DEFER_S * f64::from(self.rate)
+        {
             // A stamp of the last few beyond the gate may be a step's ramp starting, which
             // the windows already hold from its first stamp: neither a re-acquire on them nor
             // an engagement until the stamps say which. A rate step's window evidence is

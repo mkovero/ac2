@@ -497,3 +497,39 @@ fn one_stamp_beyond_the_gate_is_no_step() {
         assert_eq!(r.status.mode, Mode::Tracking);
     }
 }
+
+impl Sim {
+    /// `secs` seconds, every third one's stamps placed 0.2 ms late (five times the gate):
+    /// a stamp beyond the gate now and then, never three of four.
+    fn run_with_outliers(&mut self, secs: u32) {
+        for n in 0..secs {
+            if n % 3 == 0 {
+                let until = self.clock + f64::from(RATE);
+                self.clock = until;
+                while self.local(self.next) < until {
+                    self.frame(Ok(self.local(self.next) + 9.6));
+                }
+            } else {
+                self.run(1.0);
+            }
+        }
+    }
+}
+
+/// Stamps beyond the gate now and then (a periodic stall, scatter above the configured
+/// jitter) defer an engagement and a re-acquire only while they could still become a step:
+/// a servo engages through them, and a rate step under them is still re-acquired.
+#[test]
+fn stamps_beyond_the_gate_now_and_then_never_hold_the_servo() {
+    let mut s = Sim::new(7.0, 256);
+    s.run_with_outliers(100);
+    let r = s.report();
+    assert!(r.engaged && !r.stepped, "{r:?}");
+    s.step(12.6);
+    s.run_with_outliers(90);
+    let r = s.report();
+    assert!(r.reacquired >= 1, "{r:?}");
+    s.run_with_outliers(60);
+    let rate = s.report().status.rate_ppm.expect("acquired");
+    assert!((rate - 12.6).abs() < 0.5, "{rate}");
+}
