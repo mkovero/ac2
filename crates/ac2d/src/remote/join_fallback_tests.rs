@@ -54,6 +54,8 @@ fn servo(p: &Pair) -> ServoReport {
 #[test]
 fn the_hand_over_block_is_counted_not_a_gap() {
     let mut p = Pair::new(7.0);
+    // The inputs anchor on the first block.
+    let anchored = 0;
     p.track();
     p.engage(100.0);
     p.run(0.5);
@@ -75,9 +77,16 @@ fn the_hand_over_block_is_counted_not_a_gap() {
             "{next:?}"
         );
         assert!(blocks[hand + 1].marks.breaks(col));
-        // The count path's k was set at the anchor; the servo places by the clock, some
-        // 7 ppm of the time since apart: the first block back carries that as a slip.
-        assert!(next.slip.abs() < 20, "{}", next.slip);
+        // The count path's k was set at the anchor; the servo places by the clock, 7 ppm
+        // of the time since apart (the remote rig's index ahead: k smaller): the first
+        // block back carries that as a slip, to the sample.
+        let since = (blocks[hand + 1].start_sample - anchored) as f64;
+        let drift = -7e-6 * since;
+        assert!(
+            next.slip != 0 && (next.slip as f64 - drift).abs() <= 1.0,
+            "{} against {drift:.2}",
+            next.slip
+        );
     }
     assert_eq!(counted(&blocks[hand + 2..], 1), 0);
     assert_eq!(gap_s(&blocks, 1), 0.0);
@@ -244,15 +253,24 @@ fn slow_a_step_of_system_time_is_set_aside_until_the_lines_are_clean() {
 }
 
 /// Steps that move the 40 s window past its bound within one or two stamps (from about
-/// 6 ms): still set aside as a step, never a re-acquire on the windows' ramp.
+/// 6 ms): still set aside as a step, never a re-acquire on the windows' ramp; either way
+/// round, and a second where the audio it needs is still held.
 #[test]
 fn slow_a_large_step_of_system_time_is_set_aside_not_reacquired() {
     for (on_a, step_ns) in [
         (false, 50_000_000),
         (true, -50_000_000),
         (false, 1_000_000_000),
-        (true, 1_000_000_000),
     ] {
+        set_aside(on_a, step_ns);
+    }
+}
+
+/// A step of 50 ms the other way round: the placement moves into audio still arriving,
+/// within what the link offset and the resampler's history hold.
+#[test]
+fn slow_a_step_into_audio_still_arriving_is_set_aside_then_tracked() {
+    for (on_a, step_ns) in [(true, 50_000_000), (false, -50_000_000)] {
         set_aside(on_a, step_ns);
     }
 }
@@ -339,26 +357,175 @@ fn set_aside(on_a: bool, step_ns: i64) {
         "{case}"
     );
     // The stamps map both rigs' system times: a step that stands moves where the servo
-    // places the input by the step. Within the audio held of it the servo places it again;
-    // a second off, never, the count path keeping the column and the servo saying so.
-    match blocks
+    // places the input by the step, here within the audio held of it: back on the servo,
+    // tracked to the end.
+    let back = blocks
         .iter()
         .position(|b| b.marks.get(1).is_some_and(|m| m.switched))
-    {
-        Some(back) => assert!(
-            blocks[back]
-                .marks
-                .get(1)
-                .is_some_and(|m| m.tracked.is_some()),
-            "{case}"
+        .unwrap_or_else(|| panic!("{case}: not back on the servo"));
+    assert!(
+        blocks[back..]
+            .iter()
+            .all(|b| b.marks.get(1).is_some_and(|m| m.tracked.is_some())),
+        "{case}"
+    );
+    let report = p.joiner.rigs[0].track.report(p.joiner.latest);
+    assert_eq!(
+        crate::remote::tracked::tracked_relation(
+            ac2_proto::model::PeerRelation::Agree,
+            true,
+            Some(&report),
+            RIG
         ),
-        None => {
-            assert!(
-                step_ns.abs() >= 1_000_000_000,
-                "{case}: not back on the servo"
-            );
-            assert!(servo(&p).unplaced_s.is_some(), "{case}: {:?}", servo(&p));
-            assert_eq!(counted(&blocks, 1), blocks.len(), "{case}");
-        }
+        ac2_proto::model::PeerRelation::Tracked,
+        "{case}"
+    );
+}
+
+/// Starts tracking the rig's stream again once it is a new one with every input on system
+/// time, as the control thread does.
+fn follow(p: &mut Pair, tracked: &mut u32) {
+    let stream = p.joiner.rigs[0].track.report(p.joiner.latest).stream;
+    if stream != *tracked
+        && p.joiner
+            .inputs
+            .iter()
+            .all(|i| i.anchor == Some(ac2_proto::model::Anchor::SystemTime))
+    {
+        p.joiner.track(RIG, stream);
+        *tracked = stream;
     }
+}
+
+/// What a step that stands came to.
+#[derive(Debug)]
+struct Stood {
+    reanchors: u32,
+    relations: Vec<ac2_proto::model::PeerRelation>,
+    anchor: Option<ac2_proto::model::Anchor>,
+    gap_s: f64,
+    slips: usize,
+    tracked_at_end: bool,
+}
+
+/// A step of system time that stands, a minute into tracking: the relation each second
+/// (changes only), how often the inputs re-anchored, and what the column lost.
+fn stands(on_a: bool, step_ns: i64, secs: u32) -> Stood {
+    let mut p = Pair::new(7.0);
+    let mut tracked = p.track();
+    p.engage(100.0);
+    p.run(60.0);
+    p.take();
+    let line = SteppedLine::new(stamp(p.next as f64) + 500_000_000, step_ns);
+    if on_a {
+        p.a_line = Some(line);
+    } else {
+        p.b_line = Some(line);
+    }
+    let first = tracked;
+    let mut relations = Vec::new();
+    let mut streams = 0;
+    let mut blocks = Vec::new();
+    for _ in 0..secs {
+        p.run(1.0);
+        follow(&mut p, &mut tracked);
+        let report = p.joiner.rigs[0].track.report(p.joiner.latest);
+        streams = report.stream - first;
+        let r = crate::remote::tracked::tracked_relation(
+            ac2_proto::model::PeerRelation::Agree,
+            true,
+            Some(&report),
+            RIG,
+        );
+        if relations.last() != Some(&r) {
+            relations.push(r);
+        }
+        blocks.extend(p.take());
+    }
+    Stood {
+        reanchors: streams,
+        relations,
+        anchor: p.joiner.inputs[0].anchor,
+        gap_s: gap_s(&blocks, 1),
+        slips: slips(&blocks, 1),
+        tracked_at_end: blocks
+            .last()
+            .and_then(|b| b.marks.get(1))
+            .is_some_and(|m| m.tracked.is_some()),
+    }
+}
+
+/// The relation never reads Tracked again once the step is seen, it passes through
+/// `NotPlaced` where the servo placed the input (`placed`), and the inputs re-anchor once, on arrival, saying how far apart the clocks
+/// now are (`by`, s: positive, the remote rig's audio placed in the future); the count path
+/// kept the column throughout but for the re-anchor's own second.
+fn reanchored(st: &Stood, by: f64, placed: bool, case: &str) {
+    use ac2_proto::model::{Anchor, ArrivalReason, CantTellReason, PeerRelation};
+    assert_eq!(st.reanchors, 1, "{case}: {st:?}");
+    assert!(
+        !st.relations[1..].contains(&PeerRelation::Tracked),
+        "{case}: {st:?}"
+    );
+    assert_eq!(
+        st.relations.contains(&PeerRelation::CantTell {
+            reason: CantTellReason::NotPlaced { rig: RIG }
+        }),
+        placed,
+        "{case}: {st:?}"
+    );
+    let Some(Anchor::Arrival {
+        reason: ArrivalReason::ClocksDisagree { by: got },
+    }) = st.anchor
+    else {
+        panic!("{case}: {st:?}");
+    };
+    // Less the link offset the audio may lie within.
+    assert!(
+        (got.0 - by).abs() < 0.1 + by.abs() * 1e-9,
+        "{case}: {} s against {by} s",
+        got.0
+    );
+    assert!(st.gap_s < 1.2, "{case}: {st:?}");
+    assert_eq!(st.slips, 1, "{case}: {st:?}");
+    assert!(!st.tracked_at_end, "{case}: {st:?}");
+}
+
+/// A step of a second, a minute into tracking, that puts the audio the servo needs a second
+/// in the future (this rig's clock forward, or the remote rig's back): set aside, acquired
+/// afresh, then placed past every sample that arrived. The inputs re-anchor on their own,
+/// once, and now name the clocks a second apart; the column lost only the re-anchor's own
+/// second. The other way round, a second into the audio held: tracked again, no re-anchor.
+#[test]
+fn slow_a_step_of_a_second_that_stands_reanchors_or_tracks_unattended() {
+    for (on_a, ns) in [(true, 1_000_000_000i64), (false, -1_000_000_000)] {
+        let case = format!("on A: {on_a}, {ns} ns");
+        reanchored(&stands(on_a, ns, 150), -0.935, true, &case);
+    }
+    for (on_a, ns) in [(true, -1_000_000_000i64), (false, 1_000_000_000)] {
+        let st = stands(on_a, ns, 120);
+        let case = format!("on A: {on_a}, {ns} ns");
+        assert_eq!(st.reanchors, 0, "{case}: {st:?}");
+        assert_eq!(
+            st.relations.last(),
+            Some(&ac2_proto::model::PeerRelation::Tracked),
+            "{case}: {st:?}"
+        );
+        assert!(
+            st.tracked_at_end && st.gap_s == 0.0 && st.slips == 0,
+            "{case}: {st:?}"
+        );
+    }
+}
+
+/// A system clock stepped by a year (a meter without a clock battery, then NTP): the stamps
+/// place the remote capture before this rig's stream began (set aside at once), or a year
+/// ahead (set aside once its ramp has passed, acquired afresh, placed before the rig's
+/// first sample). Either way the inputs re-anchor once, on arrival a year apart, and stay.
+#[test]
+fn slow_a_step_of_a_year_reanchors_once() {
+    const YEAR_NS: i64 = 31_536_000_000_000_000;
+    let st = stands(true, YEAR_NS, 120);
+    reanchored(&st, -31_535_999.935, false, "A a year forward");
+    let st = stands(false, YEAR_NS, 240);
+    reanchored(&st, 31_535_999.96, true, "B a year forward");
 }

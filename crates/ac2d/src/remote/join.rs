@@ -158,6 +158,9 @@ struct InputState {
     /// The last block was the hand-over: k is still the anchor's, so the first placed block
     /// moves the map by the drift since the anchor, a slip.
     handing: bool,
+    /// Its k before its rig's inputs re-anchored on their own: the next anchor's move from
+    /// it is a slip of the input, its remote index counting on.
+    reanchored_from: Option<i64>,
 }
 
 impl InputState {
@@ -169,6 +172,7 @@ impl InputState {
         self.ring.clear();
         self.late_run = None;
         self.handing = false;
+        self.reanchored_from = None;
         if let Some(t) = &mut self.track {
             t.stop();
         }
@@ -272,6 +276,7 @@ impl Joiner {
                 hole: None,
                 counted: false,
                 handing: false,
+                reanchored_from: None,
             })
             .collect();
         let mut j = Self {
@@ -602,6 +607,9 @@ impl Joiner {
                     } => Some(by.0),
                     _ => None,
                 };
+                if let Some(was) = i.reanchored_from.take() {
+                    slip_counted(i, k - was, true);
+                }
                 i.k = Some(k);
                 i.anchor = Some(anchor);
                 i.audio = RemoteAudio::Streaming;

@@ -241,10 +241,11 @@ fn the_relation_shown_is_the_first_row_that_matches() {
     s.status = status(Mode::Tracking, Some(0.1), 0.1);
     assert_eq!(shown(NOT_LOCKED, true, Some(s)), NOT_LOCKED);
 
-    // Inputs taken by count while the servo places them: through the grace, then can't tell.
+    // Inputs taken by count while the servo places them: measuring through the grace (no
+    // Tracked over counted audio), then can't tell.
     let mut s = engaged();
     s.unplaced_s = Some(PHASE_GRACE_S - 1.0);
-    assert_eq!(shown(NOT_LOCKED, true, Some(s)), PeerRelation::Tracked);
+    assert_eq!(shown(NOT_LOCKED, true, Some(s)), PeerRelation::Measuring);
     s.unplaced_s = Some(PHASE_GRACE_S + 1.0);
     assert_eq!(
         shown(NOT_LOCKED, true, Some(s)),

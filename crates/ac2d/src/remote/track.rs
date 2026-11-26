@@ -84,6 +84,13 @@ pub(crate) const STEP_REACH_S: f64 = crate::capture_clock::WINDOW_S * 2.0 / 3.0;
 /// slack): past this the window rule decides, so stamps beyond the gate now and then
 /// (fewer than a step's) never keep a servo from re-acquiring or engaging.
 const DEFER_S: f64 = 2.0 * STEP_OF as f64;
+/// An engaged servo, acquired, places the rig's audio outside what this rig holds of it
+/// (or the stamps place its capture before this rig's stream began) this long, while the
+/// count path held every block: the stamps map the two system clocks, and one of them
+/// stepped by more than the audio held. The rig's inputs then re-anchor once, as a new
+/// stream of it does (`docs/design/tracked-clocks.md` §4.5): longer than the relation's own
+/// `NotPlaced` grace, so the operator sees why before the inputs move.
+pub(crate) const REANCHOR_S: f64 = 20.0;
 
 /// What reset the servo last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,11 +136,11 @@ pub(crate) struct ServoReport {
     pub(crate) unvouched_s: f64,
     /// Whose stamps stopped, when none are fed.
     pub(crate) stamps_from: Option<RigId>,
-    /// A step of system time was detected and the servo has not re-acquired on clean stamps
-    /// since.
+    /// The stamps are set aside: a step of system time was detected and the hold has not
+    /// ended, or they place the capture before this rig's stream began.
     pub(crate) stepped: bool,
-    /// Since an input of the rig has been taken by count though the servo placed it (its pull
-    /// fell before the retained input), s.
+    /// Since an input of the rig has been taken by count though the servo placed it (outside
+    /// the input it holds), s.
     pub(crate) unplaced_s: Option<f64>,
 }
 
@@ -177,8 +184,10 @@ struct Second {
 
 impl Second {
     /// Adds a frame from remote index `start`, its capture placed at this rig's `local`, to
-    /// `open`; the second it closed, if any. A frame placed in a second already closed
-    /// (bunched behind a later one) is dropped.
+    /// `open`; the second it closed, if any. A frame placed in the second just closed
+    /// (bunched behind a later one) is dropped; one placed further back starts a second
+    /// afresh, or a second a stepped clock's ramp put far ahead (its peak lies a third of
+    /// the step past where the stamps settle) would hold every stamp after it.
     fn add(
         open: &mut Option<Self>,
         rate: u32,
@@ -196,7 +205,7 @@ impl Second {
                 s.frames += u64::from(frames);
                 None
             }
-            Some(s) if s.j > j => None,
+            Some(s) if s.j == j + 1 => None,
             _ => open.replace(Self {
                 j,
                 newest: start,
@@ -271,11 +280,21 @@ pub(crate) struct RigTrack {
     stepped: bool,
     /// The cross-rate windows hold a step of system time: the joiner starts them over.
     windows_stale: bool,
-    /// An input's pull fell before its retained input in the block being placed.
+    /// An input's pull fell outside the input it holds in the block being placed.
     fault_now: bool,
     /// This rig's index from which an input has been taken by count though the servo placed
     /// it.
     unplaced_from: Option<u64>,
+    /// This rig's index from which every block the servo did not place was held by the
+    /// count path's ring (no link stall in it).
+    reanchor_from: Option<u64>,
+    /// An input's ring did not hold the faulted block being placed.
+    starved_now: bool,
+    /// This rig's index from which the stamps have placed the remote capture before this
+    /// rig's index 0.
+    before_from: Option<u64>,
+    /// The rig's inputs re-anchored on their own in this incarnation: never again in it.
+    reanchored: bool,
     /// A position before the retained input was warned of in this stream.
     pub(crate) warned: bool,
 }
@@ -310,6 +329,10 @@ impl RigTrack {
             windows_stale: false,
             fault_now: false,
             unplaced_from: None,
+            reanchor_from: None,
+            starved_now: false,
+            before_from: None,
+            reanchored: false,
             warned: false,
         }
     }
@@ -321,6 +344,18 @@ impl RigTrack {
     /// A new stream of the rig (an input (re)anchored): its tracking is dropped with the old
     /// one.
     pub(crate) fn bump(&mut self) {
+        self.reanchored = false;
+        self.drop_stream();
+    }
+
+    /// The rig's inputs re-anchor on their own ([`REANCHOR_S`]): a new stream like
+    /// [`Self::bump`], but the same incarnation, which re-anchors so at most once.
+    pub(crate) fn bump_reanchored(&mut self) {
+        self.reanchored = true;
+        self.drop_stream();
+    }
+
+    fn drop_stream(&mut self) {
         self.stream = self.stream.wrapping_add(1);
         self.started = false;
         self.engaged = false;
@@ -341,6 +376,9 @@ impl RigTrack {
         self.stepped = false;
         self.windows_stale = false;
         self.unplaced_from = None;
+        self.reanchor_from = None;
+        self.starved_now = false;
+        self.before_from = None;
         self.warned = false;
         if let Some(s) = &mut self.servo {
             s.reset();
@@ -442,8 +480,18 @@ impl RigTrack {
             self.last_stamp_at = None;
         }
         let local = match placed {
-            Ok(l) if l >= 0.0 => l,
-            Ok(_) => return,
+            Ok(l) if l >= 0.0 => {
+                self.before_from = None;
+                l
+            }
+            Ok(_) => {
+                // Captured before this rig's index 0 by the stamps: a system clock stepped
+                // by more than this rig's stream is old, no stamp the servo could take. Set
+                // aside like a step's, until the inputs re-anchor.
+                self.second = None;
+                self.before_from.get_or_insert(latest);
+                return;
+            }
             Err(from) => {
                 // The second is cut: a mean over part of it would weigh as a whole one.
                 self.second = None;
@@ -560,10 +608,25 @@ impl RigTrack {
         self.fast_run = 0;
     }
 
-    /// Stamps are set aside after they jumped: the servo coasts, and places nothing that is
-    /// used.
+    /// Stamps are set aside after they jumped (or place the capture before this rig's
+    /// stream): the servo coasts, and places nothing that is used.
     pub(crate) fn held(&self) -> bool {
-        self.step_hold.is_some()
+        self.step_hold.is_some() || self.before_from.is_some()
+    }
+
+    /// Whether the rig's inputs should re-anchor now ([`REANCHOR_S`]): once per incarnation,
+    /// never while the stamps are held for a step's ramp.
+    pub(crate) fn wants_reanchor(&self, latest: u64) -> bool {
+        let long = |from: Option<u64>| {
+            from.is_some_and(|f| {
+                latest.saturating_sub(f) as f64 >= REANCHOR_S * f64::from(self.rate)
+            })
+        };
+        self.started
+            && !self.reanchored
+            && self.step_hold.is_none()
+            && ((self.engaged && self.acquired_since_reset && long(self.reanchor_from))
+                || long(self.before_from))
     }
 
     /// Whether the cross-rate windows hold a step of system time; once.
@@ -571,17 +634,27 @@ impl RigTrack {
         std::mem::take(&mut self.windows_stale)
     }
 
-    /// An input's pull of the block being placed fell before its retained input.
-    pub(crate) fn faulted(&mut self) {
+    /// The servo placed an input of the block being placed outside the input it holds;
+    /// `ring_held`: the count path's ring held the whole block.
+    pub(crate) fn faulted(&mut self, ring_held: bool) {
         self.fault_now = true;
+        self.starved_now |= !ring_held;
     }
 
     /// The block from this rig's index `at` is placed: whether an input faulted in it.
     pub(crate) fn placed(&mut self, at: u64) {
+        let starved = std::mem::take(&mut self.starved_now);
         if std::mem::take(&mut self.fault_now) {
             self.unplaced_from.get_or_insert(at);
+            // A stall on the link is no reason to move the map: the run starts over.
+            if starved {
+                self.reanchor_from = None;
+            } else {
+                self.reanchor_from.get_or_insert(at);
+            }
         } else {
             self.unplaced_from = None;
+            self.reanchor_from = None;
         }
     }
 
@@ -645,7 +718,7 @@ impl RigTrack {
                 reacquired: self.reacquired,
                 unvouched_s: secs(self.vouched.unwrap_or(self.full_reset_at)),
                 stamps_from: self.stamps_from,
-                stepped: self.stepped,
+                stepped: self.stepped || self.before_from.is_some(),
                 unplaced_s: self.unplaced_from.map(secs),
             });
         TrackReport {

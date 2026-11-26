@@ -6,11 +6,13 @@
 use std::time::Instant;
 
 use ac2_proto::model::Anchor;
+use ac2_resampler::servo::NotReady;
 
 use super::super::track_input::Pulled;
-use super::{Joiner, margin_seen, realign};
+use super::{CROSS_LONG_S, CROSS_SHORT_S, CROSS_STEP_S, Joiner, margin_seen, realign};
 use crate::fanout::Block;
 use crate::remote::ColumnMarks;
+use ac2_core::clock_rate::RateWindow;
 
 impl Joiner {
     /// The tracked inputs' outputs for block `b`, pulled where each rig's servo places it. A
@@ -29,6 +31,8 @@ impl Joiner {
             i.pulled = None;
             i.hole = None;
             let rig = &mut self.rigs[i.rig];
+            // The count path's ring holds the whole block: the column can fall back on it.
+            let ring_has = i.ring_end() >= b.end_sample();
             let (Some(placing), Some(t)) = (&self.placing[i.rig], &mut i.track) else {
                 i.counted = false;
                 continue;
@@ -57,12 +61,11 @@ impl Joiner {
                     Pulled::Out { n, margin, hole } if n > 0 => Some((n, margin, hole, pos)),
                     Pulled::Out { margin, .. } => {
                         // None of the block's input has arrived where the servo places it.
-                        rig.track.faulted();
-                        let ring_has = i.ring_end() > b.start_sample;
                         if !ring_has && !i.counted {
                             // Nor has it where the count path holds it (a frame later than
-                            // the link offset): the column stays the servo's, a gap, rather
-                            // than switching paths for nothing.
+                            // the link offset): a stall on the link, not the servo's
+                            // placement. The column stays the servo's, a gap, rather than
+                            // switching paths for nothing.
                             margin_seen(i, margin, now);
                             i.pulled = Some(0);
                             if let Some(ppb) = rig.track.mark() {
@@ -70,9 +73,15 @@ impl Joiner {
                             }
                             continue;
                         }
+                        rig.track.faulted(ring_has);
                         None
                     }
-                    Pulled::Head => None,
+                    Pulled::Head => {
+                        // Before the resampler's base: after its reset only for the kernel's
+                        // history, so one that lasts is a placement the servo cannot reach.
+                        rig.track.faulted(ring_has);
+                        None
+                    }
                     Pulled::Fault => {
                         if !std::mem::replace(&mut rig.track.warned, true) {
                             tracing::warn!(
@@ -80,11 +89,16 @@ impl Joiner {
                                 i.slot
                             );
                         }
-                        rig.track.faulted();
+                        rig.track.faulted(ring_has);
                         None
                     }
                 },
-                Err(_) => None,
+                Err(NotReady::Acquiring) => None,
+                Err(NotReady::OutOfRange) => {
+                    // Before the rig's index 0: a placement no audio will ever fill.
+                    rig.track.faulted(ring_has);
+                    None
+                }
             };
             let Some((n, margin, hole, pos)) = pulled else {
                 // k stays where the servo last placed the input: the count path takes over
@@ -124,6 +138,37 @@ impl Joiner {
         }
         for rig in &mut self.rigs {
             rig.track.placed(b.start_sample);
+        }
+        for r in 0..self.rigs.len() {
+            if self.rigs[r].track.wants_reanchor(self.latest) {
+                self.reanchor(r, now);
+            }
+        }
+    }
+
+    /// The servo has placed `r`'s audio outside what this rig holds of it for
+    /// [`super::super::track::REANCHOR_S`] (a system clock stepped by more than that audio):
+    /// its inputs re-anchor as a new stream of the rig does, once in its incarnation. They
+    /// anchor on system time again where the clocks are back within the link offset (and
+    /// the servo is started afresh), else on arrival with how far apart they are. The move
+    /// of each input's map is one slip.
+    fn reanchor(&mut self, r: usize, now: Instant) {
+        let rig = &mut self.rigs[r];
+        tracing::warn!(
+            "{}'s capture stamps place its audio outside what this rig holds of it: its inputs re-anchor",
+            rig.rig
+        );
+        rig.since = Some(now);
+        rig.long = RateWindow::new(self.rate, CROSS_LONG_S, CROSS_STEP_S);
+        rig.short = RateWindow::new(self.rate, CROSS_SHORT_S, CROSS_STEP_S);
+        rig.window_gap = false;
+        rig.track.bump_reanchored();
+        for i in self.inputs.iter_mut().filter(|i| i.rig == r) {
+            let was = i.k;
+            i.restart();
+            i.reanchored_from = was;
+            i.counted = false;
+            i.rejoin = true;
         }
     }
 }

@@ -108,11 +108,14 @@ pub(crate) fn tracked_relation(
     if s.status.mode == Mode::Saturated {
         return cant(CantTellReason::ServoSaturated { rig });
     }
-    // Inputs taken by count while the servo places them: no relation holds over them.
-    if s.unplaced_s.is_some_and(|t| t > PHASE_GRACE_S) {
-        return cant(CantTellReason::NotPlaced { rig });
+    // Inputs taken by count while the servo places them: no relation holds over them. A
+    // placement outside the audio held is measured for the grace before it is named (a
+    // resampler's reset leaves only its kernel's history unplaced, a few ms of one block).
+    match s.unplaced_s {
+        Some(t) if t > PHASE_GRACE_S => cant(CantTellReason::NotPlaced { rig }),
+        Some(_) => PeerRelation::Measuring,
+        None => PeerRelation::Tracked,
     }
-    PeerRelation::Tracked
 }
 
 /// What the servo does, on the wire: `None` before `Track` was sent for the stream.
