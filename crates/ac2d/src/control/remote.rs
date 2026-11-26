@@ -90,9 +90,9 @@ pub(super) struct RemoteCtl {
     /// Per remote rig, the joiner's stream `FanoutMsg::Track` was sent for; cleared with
     /// the joiner, which counts streams from 0.
     pub(super) track_sent: BTreeMap<RigId, u32>,
-    /// Per engaged rig whose cross-rig transfer functions stopped, how far back the stop
-    /// reaches as it was when they stopped, s: one stop, one `JobCmd::Clocks`.
-    pub(super) unvouched_frozen: BTreeMap<RigId, f64>,
+    /// Per engaged rig whose cross-rig transfer functions stopped, the stop's cutoff as
+    /// frozen: one `JobCmd::Clocks` per distinct cutoff, not one a tick.
+    pub(super) unvouched_frozen: BTreeMap<RigId, super::cross_rig::FrozenReach>,
 }
 
 impl RemoteCtl {

@@ -556,29 +556,72 @@ fn a_tracked_rig_runs_and_its_stops_reach_back_past_the_unvouched_span() {
 fn the_unvouched_reach_is_frozen_for_one_stop() {
     let mut frozen = BTreeMap::new();
     let rig = RigId(2);
+    let t0 = Instant::now();
+    let at = |s: f64| t0 + Duration::from_secs_f64(s);
     // Running: the figure as reported, nothing frozen.
-    assert_eq!(frozen_reach(&mut frozen, rig, Some(0.6), true), Some(0.6));
+    assert_eq!(
+        frozen_reach(&mut frozen, rig, Some(0.6), true, at(0.0)),
+        Some(0.6)
+    );
     assert!(frozen.is_empty());
-    // Into a stop: frozen at its first figure while it lasts, so the gate stays equal.
+    // Into a stop: the cutoff instant is frozen while the stop lasts, so a figure growing
+    // with the clock asks for the same reach and the gate stays equal.
     assert_eq!(
-        frozen_reach(&mut frozen, rig, Some(30.0), false),
+        frozen_reach(&mut frozen, rig, Some(30.0), false, at(1.0)),
         Some(30.0)
     );
     assert_eq!(
-        frozen_reach(&mut frozen, rig, Some(31.0), false),
+        frozen_reach(&mut frozen, rig, Some(31.0), false, at(2.0)),
         Some(30.0)
     );
     assert_eq!(
-        frozen_reach(&mut frozen, rig, Some(32.0), false),
+        frozen_reach(&mut frozen, rig, Some(32.0), false, at(3.0)),
         Some(30.0)
     );
     // Running again clears it; the next stop freezes afresh.
-    assert_eq!(frozen_reach(&mut frozen, rig, Some(0.5), true), Some(0.5));
     assert_eq!(
-        frozen_reach(&mut frozen, rig, Some(64.0), false),
+        frozen_reach(&mut frozen, rig, Some(0.5), true, at(4.0)),
+        Some(0.5)
+    );
+    assert_eq!(
+        frozen_reach(&mut frozen, rig, Some(64.0), false, at(5.0)),
         Some(64.0)
     );
     // Not engaged: the reason's own span.
-    assert_eq!(frozen_reach(&mut frozen, rig, None, false), None);
+    assert_eq!(frozen_reach(&mut frozen, rig, None, false, at(6.0)), None);
     assert!(frozen.is_empty());
+}
+
+#[test]
+fn a_deeper_reach_during_one_stop_refreezes_the_cutoff() {
+    let mut frozen = BTreeMap::new();
+    let rig = RigId(2);
+    let t0 = Instant::now();
+    let at = |s: f64| t0 + Duration::from_secs_f64(s);
+    // A shallow stop at 8 s: 1.5 s back.
+    assert_eq!(
+        frozen_reach(&mut frozen, rig, Some(1.5), false, at(8.0)),
+        Some(1.5)
+    );
+    // The figure grows with the clock: the same cutoff, no new gate.
+    assert_eq!(
+        frozen_reach(&mut frozen, rig, Some(5.5), false, at(12.0)),
+        Some(1.5)
+    );
+    // At 21 s a re-acquire says 40 s are unvouched: back to -19 s, far before the frozen
+    // 6.5 s; the stop must reach that far, so a new gate is sent.
+    assert_eq!(
+        frozen_reach(&mut frozen, rig, Some(40.0), false, at(21.0)),
+        Some(40.0)
+    );
+    // And holds there while the figure grows with the clock again.
+    assert_eq!(
+        frozen_reach(&mut frozen, rig, Some(43.0), false, at(24.0)),
+        Some(40.0)
+    );
+    // Less than a second deeper than the frozen instant: no new gate.
+    assert_eq!(
+        frozen_reach(&mut frozen, rig, Some(43.9), false, at(24.0)),
+        Some(40.0)
+    );
 }

@@ -103,17 +103,43 @@ pub(super) fn gate_of(rel: &PeerRelation, basis: &GateBasis) -> ClockGate {
     }
 }
 
-/// How far back a stop of engaged `rig` reaches, `unvouched` its servo's figure now: frozen
-/// at the transition into a stop (cleared when it runs again), so the gate stays equal from
-/// report to report and the job is sent one stop, not one a second.
+/// How much deeper than the frozen cutoff a stop's reach must want to go before a new gate
+/// is sent, s: the figure grows with the clock by itself, and jitter of the order of a
+/// report period must not send a gate a tick.
+const REFREEZE_S: f64 = 1.0;
+
+/// A stop's reach as frozen: the instant it was taken and how far back it reached then.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct FrozenReach {
+    at: Instant,
+    reach_s: f64,
+}
+
+/// How far back a stop of engaged `rig` reaches at `now`, `unvouched` its servo's figure now.
+/// The cutoff instant is frozen at the transition into a stop (cleared when it runs again):
+/// the figure grows with the clock, so the same cutoff is asked for and the gate stays equal
+/// from report to report. A failure during the stop that reaches further back than the frozen
+/// cutoff (a re-acquire after a shallow stop) re-freezes it, so the held result precedes it.
 pub(super) fn frozen_reach(
-    frozen: &mut BTreeMap<RigId, f64>,
+    frozen: &mut BTreeMap<RigId, FrozenReach>,
     rig: RigId,
     unvouched: Option<f64>,
     running: bool,
+    now: Instant,
 ) -> Option<f64> {
     match unvouched {
-        Some(u) if !running => Some(*frozen.entry(rig).or_insert(u)),
+        Some(u) if !running => {
+            let fresh = FrozenReach {
+                at: now,
+                reach_s: u,
+            };
+            let f = frozen.entry(rig).or_insert(fresh);
+            let back = u - now.saturating_duration_since(f.at).as_secs_f64();
+            if back > f.reach_s + REFREEZE_S {
+                *f = fresh;
+            }
+            Some(f.reach_s)
+        }
         _ => {
             frozen.remove(&rig);
             unvouched
@@ -421,6 +447,7 @@ impl Control {
                 x.rig,
                 unvouched.get(&x.rig).copied(),
                 runs(&rel, anchor),
+                now,
             );
             let basis = GateBasis {
                 anchor,
