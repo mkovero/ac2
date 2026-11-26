@@ -628,10 +628,14 @@ impl Analysis for Transfer {
         let stream_break = !contiguous || b.restarts_averages(&[]);
         let cols = [self.ref_idx, self.meas_idx];
         // A column placed by count while its rig is tracked holds no relation across the
-        // rigs: the averages restart at every such block.
-        let remote_break = cols
+        // rigs: the averages restart at every such block, which neither averages nor feeds
+        // the finder. A change between the count path and the servo moves the remote side by
+        // the drift over the counted stretch: the finder's history does not line up across.
+        let counted = cols.iter().any(|&c| b.marks.counted(c));
+        let switched = cols
             .iter()
-            .any(|&c| b.marks.breaks(c) || b.marks.counted(c));
+            .any(|&c| b.marks.get(c).is_some_and(|m| m.switched));
+        let remote_break = counted || cols.iter().any(|&c| b.marks.breaks(c));
         // A slip moves the remote side's map: on the measurement side the arrival moves
         // with it, on the reference side against it.
         let slip = b.marks.get(self.meas_idx).map_or(0, |m| m.slip)
@@ -648,8 +652,10 @@ impl Analysis for Transfer {
             self.mark_discontinuity(b.start_sample);
             // Missing remote samples leave the map where it was, and so the delay: the
             // finder keeps its history and its held delay.
-            if stream_break {
+            if stream_break || switched {
                 self.finder.restart();
+                self.finder
+                    .set_held(held(self.delay_samples, self.nudged_samples));
             }
         }
         if self.end.is_some() && slip != 0 {
@@ -663,7 +669,9 @@ impl Analysis for Transfer {
         b.channel_into(self.meas_idx, &mut self.mbuf);
         if self.cross.as_ref().is_some_and(|x| !x.running()) {
             // Stopped: no average, no tracking; the finder's history and the meters go on.
-            self.finder.push(b.start_sample, &self.rbuf, &self.mbuf);
+            if !counted {
+                self.finder.push(b.start_sample, &self.rbuf, &self.mbuf);
+            }
             self.levels.push(b);
             self.end = Some(b.end_sample());
             self.wall = b.wall_ns;
@@ -679,12 +687,17 @@ impl Analysis for Transfer {
             }
             BlockDecision::RejectClip | BlockDecision::PauseNoReference => SampleGate::Reject,
         };
+        let gate = if counted { SampleGate::Reject } else { gate };
         match self.mtw.push(b.start_sample, &self.rbuf, &self.mbuf, gate) {
             Ok(o) if o.blocks_accumulated > 0 || o.restarted => self.generation += 1,
             Ok(_) => {}
             Err(e) => tracing::error!("transfer {}: {e}", self.meas),
         }
-        let pushed = self.finder.push(b.start_sample, &self.rbuf, &self.mbuf);
+        let pushed = if counted {
+            Default::default()
+        } else {
+            self.finder.push(b.start_sample, &self.rbuf, &self.mbuf)
+        };
         if let Some(d) = pushed.moved {
             tracing::info!(
                 "measurement {}: tracking moves the delay to {d:.3} samples",

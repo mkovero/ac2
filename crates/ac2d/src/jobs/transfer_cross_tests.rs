@@ -621,3 +621,55 @@ fn a_counted_or_switched_remote_column_restarts_the_averages() {
         );
     }
 }
+
+/// Counted blocks hold no relation across the rigs: neither averaged nor fed to the finder,
+/// so audio the count path holds off by the drift over a stretch moves no delay; the return
+/// to the servo restarts the finder's history, which does not line up across, and moves
+/// the delay by nothing.
+#[test]
+fn counted_blocks_feed_neither_the_averages_nor_the_finder() {
+    let mut r = rig(480, true, true);
+    r.gate(ClockGate::Run);
+    r.run(6.0);
+    r.events();
+    let generation = r.job.generation;
+    // Three seconds placed by count, 120 samples off where the servo has the input.
+    r.delay = 600;
+    let n = (3.0 * f64::from(FS) / BLOCK as f64) as usize;
+    for _ in 0..n {
+        r.block(|m| m.count_placed(REMOTE));
+    }
+    assert_eq!(r.job.generation, generation, "nothing averaged");
+    r.delay = 480;
+    r.block(|m| m.switched(REMOTE));
+    let ev = r.events();
+    assert!(
+        !ev.iter().any(|e| matches!(e, CrossEvent::Slipped { .. })),
+        "{ev:?}"
+    );
+    // The history restarted at the switch: too little audio to find on.
+    r.job.command(JobCmd::Find {
+        token: 1,
+        band: FindBand::Auto,
+        observation: None,
+    });
+    let found =
+        r.rx.try_iter()
+            .find_map(|m| match m {
+                ControlMsg::DelayFound { result, .. } => Some(result),
+                ControlMsg::DelayTracked { samples, .. } => panic!("tracked to {samples}"),
+                _ => None,
+            })
+            .expect("an answer");
+    assert!(
+        (*found).map_or(true, |f| f.ran().pick().is_none()),
+        "found on history from before the switch"
+    );
+    r.run(6.0);
+    assert_eq!(r.job.delay_samples, 480.0);
+    let ev = r.events();
+    assert!(
+        !ev.iter().any(|e| matches!(e, CrossEvent::Slipped { .. })),
+        "{ev:?}"
+    );
+}
