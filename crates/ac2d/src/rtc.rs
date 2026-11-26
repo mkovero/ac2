@@ -13,22 +13,69 @@
 //! reads 1), else the lowest-numbered, which is the one the kernel would take. Another
 //! RTC proves nothing: a SoC's volatile RTC is set from the system clock once that runs,
 //! so it agrees by construction while the battery-backed one has lost its time.
+//!
+//! What a reading means for the clock is decided by [`crate::hostclock::HostClock`]: it
+//! knows since when the RTC vouches for the clock and whether the clock was stepped since.
 
 use std::path::Path;
 
 use ac2_proto::model::RtcState;
 
-/// Most an RTC and the system clock may be apart and still agree, ms: the RTC's time is
-/// whole seconds, and the kernel sets the clock from it at boot to the second.
+/// Most an RTC and the system clock may be apart for the RTC to vouch for the clock
+/// afresh, ms: the RTC's time is whole seconds, and the kernel sets the clock from it at
+/// boot to the second.
 pub(crate) const AGREE_MS: i64 = 2000;
+
+/// What one read of the RTC gave.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RtcReading {
+    /// The host has no RTC.
+    Absent,
+    /// The RTC gives no time (a refused read, or not a count of seconds).
+    Invalid,
+    /// The RTC's time minus the system clock's, ms.
+    Time { by_ms: i64 },
+    /// Not read on this OS (macOS, Windows: only their build gives it).
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    NotRead,
+}
+
+impl RtcReading {
+    /// The state this reading gives when the RTC and the clock may be `bound_ms` apart.
+    pub(crate) fn within(self, bound_ms: i64) -> RtcState {
+        match self {
+            Self::Absent => RtcState::Absent,
+            Self::Invalid => RtcState::Invalid,
+            Self::NotRead => RtcState::NotRead,
+            Self::Time { by_ms } if by_ms.abs() <= bound_ms => RtcState::Valid,
+            Self::Time { by_ms } => RtcState::Disagrees {
+                by_s: (by_ms as f64 / 1000.0).round() as i64,
+            },
+        }
+    }
+}
+
+impl RtcReading {
+    /// The reading that gives `state` to a clock the RTC has yet to vouch for.
+    #[cfg(test)]
+    pub(crate) fn stating(state: RtcState) -> Self {
+        match state {
+            RtcState::Absent => Self::Absent,
+            RtcState::Invalid => Self::Invalid,
+            RtcState::Disagrees { by_s } => Self::Time { by_ms: by_s * 1000 },
+            RtcState::Valid => Self::Time { by_ms: 0 },
+            RtcState::NotRead => Self::NotRead,
+        }
+    }
+}
 
 /// The RTC under `root` (a `/sys/class/rtc` tree) that vouches for the clock, against
 /// the system clock at `wall_ns` (ns since the Unix epoch).
-pub(crate) fn read_tree(root: &Path, wall_ns: u64) -> RtcState {
+pub(crate) fn read_tree(root: &Path, wall_ns: u64) -> RtcReading {
     let rd = match std::fs::read_dir(root) {
         Ok(rd) => rd,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return RtcState::Absent,
-        Err(_) => return RtcState::Invalid,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return RtcReading::Absent,
+        Err(_) => return RtcReading::Invalid,
     };
     let mut rtcs: Vec<(u32, std::path::PathBuf)> = rd
         .flatten()
@@ -46,20 +93,15 @@ pub(crate) fn read_tree(root: &Path, wall_ns: u64) -> RtcState {
         .find(|(_, d)| set_clock(d))
         .or_else(|| rtcs.first())
     else {
-        return RtcState::Absent;
+        return RtcReading::Absent;
     };
     let Some(s) = since_epoch(&dir.join("since_epoch")) else {
-        return RtcState::Invalid;
+        return RtcReading::Invalid;
     };
     let wall_ms = i64::try_from(wall_ns / 1_000_000).unwrap_or(i64::MAX);
     // The second the RTC reads is under way: its middle is the best guess of now.
-    let by_ms = s.saturating_mul(1000).saturating_add(500) - wall_ms;
-    if by_ms.abs() <= AGREE_MS {
-        RtcState::Valid
-    } else {
-        RtcState::Disagrees {
-            by_s: (by_ms as f64 / 1000.0).round() as i64,
-        }
+    RtcReading::Time {
+        by_ms: s.saturating_mul(1000).saturating_add(500) - wall_ms,
     }
 }
 
@@ -72,14 +114,14 @@ fn since_epoch(p: &Path) -> Option<i64> {
 
 /// The host's RTCs now: Linux reads the kernel's tree.
 #[cfg(target_os = "linux")]
-pub(crate) fn read_os(wall_ns: u64) -> RtcState {
+pub(crate) fn read_os(wall_ns: u64) -> RtcReading {
     read_tree(Path::new("/sys/class/rtc"), wall_ns)
 }
 
 /// The host's RTCs now: macOS and Windows keep the clock themselves and give no RTC's time.
 #[cfg(not(target_os = "linux"))]
-pub(crate) fn read_os(_wall_ns: u64) -> RtcState {
-    RtcState::NotRead
+pub(crate) fn read_os(_wall_ns: u64) -> RtcReading {
+    RtcReading::NotRead
 }
 
 #[cfg(test)]
@@ -88,6 +130,11 @@ mod tests {
 
     const NOW_S: u64 = 1_790_000_000;
     const NOW: u64 = NOW_S * 1_000_000_000 + 300_000_000;
+
+    /// The tree read at `NOW`, as a clock the RTC has yet to vouch for takes it.
+    fn read(root: &Path) -> RtcState {
+        read_tree(root, NOW).within(AGREE_MS)
+    }
 
     /// A tree of RTCs: name, `hctosys` (`None`: no such file), `since_epoch` (`None`: a
     /// refused read).
@@ -119,19 +166,19 @@ mod tests {
     #[test]
     fn no_tree_or_no_rtc_in_it_is_absent() {
         let d = tree(&[]);
-        assert_eq!(read_tree(&d.path().join("missing"), NOW), RtcState::Absent);
-        assert_eq!(read_tree(d.path(), NOW), RtcState::Absent);
+        assert_eq!(read(&d.path().join("missing")), RtcState::Absent);
+        assert_eq!(read(d.path()), RtcState::Absent);
         std::fs::create_dir(d.path().join("alarmtimer")).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(read_tree(d.path(), NOW), RtcState::Absent);
+        assert_eq!(read(d.path()), RtcState::Absent);
     }
 
     #[test]
     fn a_refused_read_or_garbage_is_invalid() {
         let d = tree(&[("rtc0", None)]);
-        assert_eq!(read_tree(d.path(), NOW), RtcState::Invalid);
+        assert_eq!(read(d.path()), RtcState::Invalid);
         for junk in ["", "abc\n", "-5\n", "1.5\n", "99999999999999999999999\n"] {
             let d = tree(&[("rtc0", Some(junk))]);
-            assert_eq!(read_tree(d.path(), NOW), RtcState::Invalid, "{junk:?}");
+            assert_eq!(read(d.path()), RtcState::Invalid, "{junk:?}");
         }
     }
 
@@ -139,19 +186,16 @@ mod tests {
     fn an_agreeing_rtc_is_valid() {
         for s in [NOW_S - 1, NOW_S, NOW_S + 1] {
             let d = tree(&[("rtc0", Some(&format!("{s}\n")))]);
-            assert_eq!(read_tree(d.path(), NOW), RtcState::Valid, "{s}");
+            assert_eq!(read(d.path()), RtcState::Valid, "{s}");
         }
     }
 
     #[test]
     fn a_disagreeing_rtc_says_by_how_much() {
         let d = tree(&[("rtc0", Some(&format!("{}\n", NOW_S + 3)))]);
-        assert_eq!(read_tree(d.path(), NOW), RtcState::Disagrees { by_s: 3 });
+        assert_eq!(read(d.path()), RtcState::Disagrees { by_s: 3 });
         let d = tree(&[("rtc0", Some(&format!("{}\n", NOW_S - 1800)))]);
-        assert_eq!(
-            read_tree(d.path(), NOW),
-            RtcState::Disagrees { by_s: -1800 }
-        );
+        assert_eq!(read(d.path()), RtcState::Disagrees { by_s: -1800 });
     }
 
     /// Only the RTC that set the clock at boot is asked: a volatile one beside it, set from
@@ -165,23 +209,23 @@ mod tests {
             ("rtc0", Some("1\n"), None),
             ("rtc1", Some("0\n"), Some(&ok)),
         ]);
-        assert_eq!(read_tree(d.path(), NOW), RtcState::Invalid);
+        assert_eq!(read(d.path()), RtcState::Invalid);
         let d = tree_of(&[
             ("rtc0", Some("1\n"), Some(&off)),
             ("rtc1", Some("0\n"), Some(&ok)),
         ]);
-        assert_eq!(read_tree(d.path(), NOW), RtcState::Disagrees { by_s: 60 });
+        assert_eq!(read(d.path()), RtcState::Disagrees { by_s: 60 });
         // The one that set the clock need not be the first.
         let d = tree_of(&[
             ("rtc0", Some("0\n"), Some(&off)),
             ("rtc2", Some("1\n"), Some(&ok)),
         ]);
-        assert_eq!(read_tree(d.path(), NOW), RtcState::Valid);
+        assert_eq!(read(d.path()), RtcState::Valid);
         let d = tree_of(&[
             ("rtc0", Some("0\n"), Some(&ok)),
             ("rtc2", Some("1\n"), None),
         ]);
-        assert_eq!(read_tree(d.path(), NOW), RtcState::Invalid);
+        assert_eq!(read(d.path()), RtcState::Invalid);
     }
 
     /// No RTC set the clock (or none says): the lowest-numbered is asked, by number, not by
@@ -191,13 +235,13 @@ mod tests {
         let ok = format!("{NOW_S}\n");
         let far = format!("{}\n", NOW_S + 7200);
         let d = tree_of(&[("rtc10", None, Some(&ok)), ("rtc2", None, Some(&far))]);
-        assert_eq!(read_tree(d.path(), NOW), RtcState::Disagrees { by_s: 7200 });
+        assert_eq!(read(d.path()), RtcState::Disagrees { by_s: 7200 });
         let d = tree_of(&[
             ("rtc0", Some("0\n"), None),
             ("rtc1", Some("0\n"), Some(&ok)),
         ]);
-        assert_eq!(read_tree(d.path(), NOW), RtcState::Invalid);
+        assert_eq!(read(d.path()), RtcState::Invalid);
         let d = tree_of(&[("rtc1", None, Some(&ok)), ("rtc3", None, None)]);
-        assert_eq!(read_tree(d.path(), NOW), RtcState::Valid);
+        assert_eq!(read(d.path()), RtcState::Valid);
     }
 }

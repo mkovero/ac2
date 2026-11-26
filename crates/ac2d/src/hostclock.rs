@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, Ordering};
 use ac2_proto::model::{ClockTrust, LogClock, RtcState, SystemClock, TimeZone};
 
 use crate::config::{BootIdSource, LocalClock, WallClockSource};
+use crate::rtc::RtcReading;
 
 /// Milliseconds since boot, suspend included: `CLOCK_BOOTTIME` on Linux.
 #[cfg(target_os = "linux")]
@@ -160,24 +161,51 @@ fn host_zone_name() -> Option<String> {
     iana_time_zone::get_timezone().ok()
 }
 
-/// How far the wall clock may move against the boot clock between two readings of the RTC
-/// before it counts as stepped, ms: an unsynchronised clock and the boot clock run on the
-/// same crystal, and a synchronised one is slewed by at most 0.5 ms a second (30 ms over
-/// the minute between readings), so only a step moves them this far apart.
+/// How far the wall clock may move against the boot clock before it counts as stepped,
+/// ms. Both count the same kernel time: what the discipline daemon steers (the frequency,
+/// a slewed offset) applies to both alike, so only a step moves one against the other
+/// (a leap second is one of 1 s, within the bound).
 pub(crate) const STEP_MS: i64 = 2000;
+
+/// How fast the RTC and a system clock it vouches for may drift apart, ppm. Without
+/// synchronisation each runs on its own crystal (the RTC's, the SoC's), each within about
+/// ±50 ppm of nominal over temperature, so two healthy ones part by up to about 100 ppm
+/// (8.6 s a day). The wall clock's continuity is proved against the boot clock instead;
+/// this only keeps an RTC that stopped, jumped or runs far off detectable.
+pub(crate) const DRIFT_PPM: i64 = 100;
+
+/// Most the RTC and the system clock may be apart `since_ms` after the RTC vouched for the
+/// clock, the clock not stepped since, ms.
+pub(crate) fn agree_bound_ms(since_ms: u64) -> i64 {
+    let drift = since_ms.saturating_mul(DRIFT_PPM.unsigned_abs()) / 1_000_000;
+    crate::rtc::AGREE_MS.saturating_add(i64::try_from(drift).unwrap_or(i64::MAX))
+}
+
+/// No vouch: the boot clock's ms of the vouch is never negative.
+const NO_VOUCH: i64 = -1;
 
 /// What the meter jobs read of the host's clocks once a second: the control thread writes
 /// the system clock's status and the RTC's state when it reads them, the jobs read the trust
 /// without a lock and see a step at once.
+///
+/// The RTC vouches for the clock when the two are compared and agree within
+/// [`crate::rtc::AGREE_MS`]: at start, and again after a step. From then on what keeps the
+/// clock right is its own continuity, held against the boot clock: two free-running
+/// crystals drift apart, and that drift is not the clock going wrong, so a later reading
+/// keeps the vouch while it stays within [`agree_bound_ms`] of the time since. A step, or a
+/// reading beyond that bound, ends it. A read that gives no time ends nothing (the clock is
+/// as continuous as before), but the RTC is not `valid` while it gives none.
 #[derive(Debug)]
 pub(crate) struct HostClock {
     system: AtomicU8,
     /// The RTC read valid at the last reading.
     rtc_valid: AtomicBool,
-    /// The wall clock stepped since that reading.
+    /// The wall clock stepped since the vouch.
     stepped: AtomicBool,
-    /// Wall clock minus boot clock, ms, at that reading.
+    /// Wall clock minus boot clock, ms, at the vouch.
     offset_ms: AtomicI64,
+    /// The boot clock at the vouch, ms; [`NO_VOUCH`] while the RTC vouches for nothing.
+    vouched_ms: AtomicI64,
     /// The wall clock the meters stamp by.
     wall: WallClockSource,
     /// The boot's id.
@@ -199,7 +227,7 @@ fn system_code(c: SystemClock) -> u8 {
 
 impl HostClock {
     /// The clocks with the system clock's status as read now; the RTC is taken by
-    /// [`Self::set_rtc`] (until then it vouches for nothing).
+    /// [`Self::take_rtc`] (until then it vouches for nothing).
     pub(crate) fn new(
         system: SystemClock,
         wall: WallClockSource,
@@ -211,13 +239,15 @@ impl HostClock {
             rtc_valid: AtomicBool::new(false),
             stepped: AtomicBool::new(false),
             offset_ms: AtomicI64::new(0),
+            vouched_ms: AtomicI64::new(NO_VOUCH),
             wall,
             boot_id,
             local,
         }
     }
 
-    /// A host clock for a job run without a daemon: the OS's wall clock, this boot.
+    /// A host clock for a job run without a daemon: the OS's wall clock, this boot, the RTC
+    /// read as `rtc` states it.
     #[cfg(test)]
     pub(crate) fn stated(system: SystemClock, rtc: RtcState, local: LocalClock) -> Self {
         let h = Self::new(
@@ -226,7 +256,7 @@ impl HostClock {
             boot_id(&BootIdSource::Os),
             local,
         );
-        h.set_rtc(rtc, h.sample());
+        h.take_rtc(RtcReading::stating(rtc), h.sample());
         h
     }
 
@@ -259,25 +289,25 @@ impl HostClock {
         }
     }
 
-    /// Whether the RTC agrees with the wall clock now: it read valid, and the wall clock,
-    /// held against the boot clock, has not moved by more than [`STEP_MS`] since. A clock
-    /// moved further was stepped, and the RTC's word no longer covers it until the RTC
-    /// agrees again, synchronised or not: a synchronised clock stepped away from the RTC
-    /// no longer rests on it either.
-    fn rtc_agrees(&self) -> bool {
-        if !self.rtc_valid.load(Ordering::SeqCst) {
+    /// Whether the RTC's vouch still covers the clock at `at` ([`Self::sample`]): there is
+    /// one, and the wall clock, held against the boot clock, has not moved by more than
+    /// [`STEP_MS`] since. A clock moved further was stepped, and the vouch is gone until
+    /// the RTC agrees again, synchronised or not: a synchronised clock stepped away from
+    /// the RTC no longer rests on it either.
+    fn vouched(&self, at: (u64, u64)) -> bool {
+        if self.vouched_ms.load(Ordering::SeqCst) == NO_VOUCH {
             return false;
         }
         if self.stepped.load(Ordering::SeqCst) {
             return false;
         }
-        let moved = Self::offset_of(self.sample()) - self.offset_ms.load(Ordering::SeqCst);
+        let moved = Self::offset_of(at) - self.offset_ms.load(Ordering::SeqCst);
         if moved.abs() <= STEP_MS {
             return true;
         }
         if !self.stepped.swap(true, Ordering::SeqCst) {
             tracing::warn!(
-                "the system clock was stepped by {:+.1} s since the RTC agreed with it: the \
+                "the system clock was stepped by {:+.1} s since the RTC vouched for it: the \
                  RTC does not vouch for it until it agrees again",
                 moved as f64 / 1000.0
             );
@@ -285,7 +315,13 @@ impl HostClock {
         false
     }
 
-    /// The trust now ([`ClockTrust::of`], the RTC counted only while it agrees).
+    /// Whether the RTC vouches for the wall clock now: its last reading was valid and the
+    /// vouch still covers the clock.
+    fn rtc_agrees(&self) -> bool {
+        self.rtc_valid.load(Ordering::SeqCst) && self.vouched(self.sample())
+    }
+
+    /// The trust now ([`ClockTrust::of`], the RTC counted only while it vouches).
     pub(crate) fn trust(&self) -> ClockTrust {
         let rtc = if self.rtc_agrees() {
             RtcState::Valid
@@ -295,7 +331,7 @@ impl HostClock {
         ClockTrust::of(self.system(), rtc)
     }
 
-    /// Whether the clock was stepped since the RTC last agreed.
+    /// Whether the clock was stepped since the RTC last vouched for it.
     pub(crate) fn stepped(&self) -> bool {
         self.stepped.load(Ordering::SeqCst)
     }
@@ -317,16 +353,48 @@ impl HostClock {
         self.system.store(system_code(c), Ordering::Relaxed);
     }
 
-    /// Takes a new reading of the RTC, read against the clocks at `at` ([`Self::sample`]):
-    /// valid, it is where the wall clock is held from then on, any step before it forgotten
-    /// (the clock agrees with the RTC again).
-    pub(crate) fn set_rtc(&self, rtc: RtcState, at: (u64, u64)) {
-        if rtc == RtcState::Valid {
-            self.offset_ms.store(Self::offset_of(at), Ordering::SeqCst);
-            self.stepped.store(false, Ordering::SeqCst);
-        }
+    /// Takes a new reading of the RTC, read against the clocks at `at` ([`Self::sample`]),
+    /// and gives the state it publishes. While a vouch covers the clock (no step since) the
+    /// reading stays `valid` within the drift since the vouch ([`agree_bound_ms`]), and the
+    /// vouch keeps its moment: a reading within 2 s does not restart it, since the RTC's
+    /// whole seconds and the drift so far are already in it. Beyond the bound the vouch
+    /// ends. Without a vouch, a reading within [`crate::rtc::AGREE_MS`] vouches afresh: the
+    /// wall clock is held from here, any step before forgotten. A reading without a time
+    /// leaves the vouch as it was: the clock's continuity does not rest on the RTC, and a
+    /// later reading within the bound makes it `valid` again.
+    pub(crate) fn take_rtc(&self, reading: RtcReading, at: (u64, u64)) -> RtcState {
+        let state = match reading {
+            RtcReading::Time { .. } if self.vouched(at) => {
+                let from = u64::try_from(self.vouched_ms.load(Ordering::SeqCst)).unwrap_or(0);
+                let state = reading.within(agree_bound_ms(at.1.saturating_sub(from)));
+                if state != RtcState::Valid {
+                    self.vouched_ms.store(NO_VOUCH, Ordering::SeqCst);
+                    tracing::warn!(
+                        "the RTC is {state:?} against the system clock it vouched for, beyond \
+                         what two crystals drift apart: it no longer vouches for the clock"
+                    );
+                }
+                state
+            }
+            RtcReading::Time { .. } => {
+                let state = reading.within(crate::rtc::AGREE_MS);
+                if state == RtcState::Valid {
+                    self.offset_ms.store(Self::offset_of(at), Ordering::SeqCst);
+                    self.vouched_ms
+                        .store(i64::try_from(at.1).unwrap_or(i64::MAX), Ordering::SeqCst);
+                    self.stepped.store(false, Ordering::SeqCst);
+                } else {
+                    self.vouched_ms.store(NO_VOUCH, Ordering::SeqCst);
+                }
+                state
+            }
+            RtcReading::Absent | RtcReading::Invalid | RtcReading::NotRead => {
+                reading.within(crate::rtc::AGREE_MS)
+            }
+        };
         self.rtc_valid
-            .store(rtc == RtcState::Valid, Ordering::SeqCst);
+            .store(state == RtcState::Valid, Ordering::SeqCst);
+        state
     }
 
     /// Whether the time of day is unknown: the clock not trusted (a meter cut every night
@@ -429,7 +497,7 @@ mod tests {
             "boot".into(),
             LocalClock::Host,
         );
-        h.set_rtc(rtc, h.sample());
+        h.take_rtc(RtcReading::stating(rtc), h.sample());
         (h, shift)
     }
 
@@ -452,9 +520,12 @@ mod tests {
             ClockTrust::Unknown,
             "stays until the RTC is read"
         );
-        h.set_rtc(RtcState::Disagrees { by_s: 3 }, h.sample());
+        h.take_rtc(
+            RtcReading::stating(RtcState::Disagrees { by_s: 3 }),
+            h.sample(),
+        );
         assert_eq!(h.trust(), ClockTrust::Unknown);
-        h.set_rtc(RtcState::Valid, h.sample());
+        h.take_rtc(RtcReading::stating(RtcState::Valid), h.sample());
         assert_eq!(h.trust(), ClockTrust::Rtc);
         assert!(!h.stepped());
 
@@ -466,7 +537,7 @@ mod tests {
         assert_eq!(h.trust(), ClockTrust::Synced);
         assert_eq!(h.clock(), LogClock::Synced);
         assert!(h.stepped());
-        h.set_rtc(RtcState::Valid, h.sample());
+        h.take_rtc(RtcReading::stating(RtcState::Valid), h.sample());
         assert_eq!(h.clock(), LogClock::SyncedRtc);
     }
 
@@ -504,12 +575,198 @@ mod tests {
         h.set_system(SYNCED);
         assert!(!h.time_of_day_unknown());
         h.set_system(UNSYNCED);
-        h.set_rtc(RtcState::Valid, h.sample());
+        h.take_rtc(RtcReading::stating(RtcState::Valid), h.sample());
         assert!(!h.time_of_day_unknown());
-        h.set_rtc(RtcState::Invalid, h.sample());
+        h.take_rtc(RtcReading::stating(RtcState::Invalid), h.sample());
         assert!(h.time_of_day_unknown());
         let ns = HostClock::stated(SystemClock::NotStated, RtcState::NotRead, LocalClock::Host);
         assert!(!ns.time_of_day_unknown());
         assert_eq!(ns.clock(), LogClock::NotStated);
+    }
+}
+
+/// The RTC's vouch over one long boot without network: the RTC and the system clock run on
+/// crystals of their own and drift apart, which must not withdraw trust; a step, a stuck
+/// RTC or one that drifts beyond two crystals' worth must.
+#[cfg(test)]
+mod vouch_tests {
+    use super::*;
+    use crate::rtc::read_tree;
+
+    const HOUR_MS: u64 = 3_600_000;
+
+    /// A `/sys/class/rtc` tree whose RTC reads `wall_ms` (whole seconds), or refuses.
+    fn rtc_at(root: &std::path::Path, wall_ms: Option<u64>) {
+        let dir = root.join("rtc0");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{e}"));
+        std::fs::write(dir.join("hctosys"), "1\n").unwrap_or_else(|e| panic!("{e}"));
+        let p = dir.join("since_epoch");
+        match wall_ms {
+            Some(ms) => std::fs::write(p, format!("{}\n", ms / 1000)),
+            None => std::fs::create_dir(p),
+        }
+        .unwrap_or_else(|e| panic!("{e}"));
+    }
+
+    /// One boot of a meter whose RTC vouched for its clock at `at0`, the wall clock on a
+    /// whole second there so the RTC's whole seconds read alike on every run.
+    struct Boot {
+        h: HostClock,
+        shift: crate::config::WallShift,
+        step_ms: std::cell::Cell<i64>,
+        at0: (u64, u64),
+        tree: tempfile::TempDir,
+    }
+
+    impl Boot {
+        fn new() -> Self {
+            let shift = crate::config::WallShift::new(0);
+            let h = HostClock::new(
+                SystemClock::Unsynced { maxerror_us: 1 },
+                WallClockSource::Shifted(shift.clone()),
+                "boot".into(),
+                LocalClock::Host,
+            );
+            let tree = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+            // Both moved back alike: the step baseline is the clocks' own.
+            let (wall, boot) = h.sample();
+            let r = wall / 1_000_000 % 1000;
+            let at0 = (wall - wall % 1_000_000 - r * 1_000_000, boot - r);
+            let b = Self {
+                h,
+                shift,
+                step_ms: std::cell::Cell::new(0),
+                at0,
+                tree,
+            };
+            assert_eq!(b.read(0, Some(0)), RtcState::Valid);
+            b
+        }
+
+        /// Steps the wall clock by `ms` from where it stands.
+        fn step(&self, ms: i64) {
+            self.step_ms.set(self.step_ms.get() + ms);
+            self.shift.set_ms(self.step_ms.get());
+        }
+
+        /// The wall clock (stepped) and the boot clock `t_ms` after the vouch.
+        fn at(&self, t_ms: u64) -> (u64, u64) {
+            let wall = (self.at0.0 + t_ms * 1_000_000)
+                .saturating_add_signed(self.step_ms.get() * 1_000_000);
+            (wall, self.at0.1 + t_ms)
+        }
+
+        /// The RTC read `t_ms` after the vouch, `ppm` off the system clock as it ran
+        /// unstepped, or refusing.
+        fn read(&self, t_ms: u64, ppm: Option<i64>) -> RtcState {
+            let at = self.at(t_ms);
+            let wall0 = self.at0.0 / 1_000_000;
+            let rtc = ppm.map(|ppm| {
+                let drift = i64::try_from(t_ms).unwrap_or(0) * ppm / 1_000_000;
+                (wall0 + t_ms).saturating_add_signed(drift)
+            });
+            rtc_at(self.tree.path(), rtc);
+            self.h.take_rtc(read_tree(self.tree.path(), at.0), at)
+        }
+    }
+
+    #[test]
+    fn the_bound_widens_by_two_crystals_drift() {
+        assert_eq!(agree_bound_ms(0), 2000);
+        assert_eq!(agree_bound_ms(HOUR_MS), 2360);
+        assert_eq!(agree_bound_ms(24 * HOUR_MS), 2000 + 8640);
+    }
+
+    /// 40 ppm apart, either way, for a day (3.5 s): the RTC still vouches, read every ten
+    /// minutes, and the rows rest on it.
+    #[test]
+    fn a_day_of_drift_between_two_crystals_keeps_the_trust() {
+        for ppm in [40, -40] {
+            let b = Boot::new();
+            for k in 0..=144 {
+                let t = k * 600_000;
+                assert_eq!(b.read(t, Some(ppm)), RtcState::Valid, "{ppm} ppm at {k}");
+                assert_eq!(b.h.trust(), ClockTrust::Rtc);
+                assert_eq!(b.h.clock(), LogClock::Rtc);
+            }
+            // The last reading, 3.5 s apart, is beyond what a fresh comparison accepts.
+            assert_ne!(
+                RtcReading::Time { by_ms: 3500 }.within(crate::rtc::AGREE_MS),
+                RtcState::Valid
+            );
+        }
+    }
+
+    /// A 3 s step ends the vouch at once (the rows see it before the RTC is read again),
+    /// and the RTC, 3 s and some drift off the stepped clock, does not vouch again.
+    #[test]
+    fn a_step_of_3_s_loses_the_trust() {
+        let b = Boot::new();
+        assert_eq!(b.read(12 * HOUR_MS, Some(40)), RtcState::Valid);
+        b.step(-3200);
+        assert_eq!(b.h.trust(), ClockTrust::Unknown);
+        assert_eq!(b.h.clock(), LogClock::Unsynced);
+        // 1.7 s of drift, and the RTC's second under way: 4.7 s.
+        assert_eq!(
+            b.read(12 * HOUR_MS, Some(40)),
+            RtcState::Disagrees { by_s: 5 }
+        );
+        assert_eq!(
+            b.read(13 * HOUR_MS, Some(40)),
+            RtcState::Disagrees { by_s: 5 }
+        );
+        assert_eq!(b.h.trust(), ClockTrust::Unknown);
+    }
+
+    /// An RTC that stops (or jumps) is caught at the next reading: it parts from the clock
+    /// faster than two crystals drift.
+    #[test]
+    fn a_stopped_rtc_ends_the_vouch() {
+        let b = Boot::new();
+        assert_eq!(b.read(HOUR_MS, Some(40)), RtcState::Valid);
+        // Stopped at the hour, read 10 s later: 9.5 s behind, 2 s allowed.
+        let at = b.at(HOUR_MS + 10_000);
+        rtc_at(b.tree.path(), Some(b.at0.0 / 1_000_000 + HOUR_MS));
+        assert_eq!(
+            b.h.take_rtc(read_tree(b.tree.path(), at.0), at),
+            RtcState::Disagrees { by_s: -10 }
+        );
+        assert_eq!(b.h.trust(), ClockTrust::Unknown);
+        // Running again, still as far off: no vouch covers it.
+        let at = b.at(HOUR_MS + 70_000);
+        rtc_at(b.tree.path(), Some(b.at0.0 / 1_000_000 + HOUR_MS + 60_000));
+        assert_eq!(
+            b.h.take_rtc(read_tree(b.tree.path(), at.0), at),
+            RtcState::Disagrees { by_s: -10 }
+        );
+    }
+
+    /// An RTC that turns unreadable mid-boot is published `invalid` and the clock is not
+    /// trusted while it is: the published state is what was read. The vouch stays (the
+    /// system clock is as continuous as before), so a later reading within the drift since
+    /// is `valid` again; a step while it was unreadable ends the vouch as ever.
+    #[test]
+    fn an_rtc_unreadable_mid_boot_is_invalid_until_it_reads_again() {
+        let b = Boot::new();
+        assert_eq!(b.read(18 * HOUR_MS, Some(40)), RtcState::Valid);
+        assert_eq!(b.read(19 * HOUR_MS, None), RtcState::Invalid);
+        assert_eq!(b.h.trust(), ClockTrust::Unknown);
+        assert_eq!(b.h.clock(), LogClock::Unsynced);
+        assert_eq!(
+            b.read(20 * HOUR_MS, Some(40)),
+            RtcState::Valid,
+            "2.9 s apart"
+        );
+        assert_eq!(b.h.trust(), ClockTrust::Rtc);
+
+        assert_eq!(b.read(21 * HOUR_MS, None), RtcState::Invalid);
+        b.step(-5200);
+        // 3.2 s of drift, the RTC's second under way, and the step: 8.7 s.
+        assert_eq!(
+            b.read(22 * HOUR_MS, Some(40)),
+            RtcState::Disagrees { by_s: 9 }
+        );
+        assert_eq!(b.h.trust(), ClockTrust::Unknown);
     }
 }

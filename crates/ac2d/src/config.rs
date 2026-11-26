@@ -163,7 +163,7 @@ pub enum RtcSource {
 
 impl RtcSource {
     /// The RTC now, against the system clock at `wall_ns`.
-    pub(crate) fn read(&self, wall_ns: u64) -> ac2_proto::model::RtcState {
+    pub(crate) fn read(&self, wall_ns: u64) -> crate::rtc::RtcReading {
         match self {
             Self::Os => crate::rtc::read_os(wall_ns),
             Self::Tree(root) => crate::rtc::read_tree(root, wall_ns),

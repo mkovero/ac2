@@ -19,8 +19,9 @@ pub(super) const SYSTEM_EVERY: Duration = Duration::from_secs(5);
 /// minute.
 pub(super) const ZONE_EVERY: Duration = Duration::from_secs(60);
 
-/// How often the RTC is read: a minute bounds how long a clock the RTC no longer agrees
-/// with stays trusted, and how long a stepped clock waits for the RTC's word again.
+/// How often the RTC is read: a minute bounds how long an RTC that stopped, jumped or lost
+/// its time is still published as vouching (the clock's own continuity is held against the
+/// boot clock every second), and how long a stepped clock waits for the RTC's word again.
 pub(super) const RTC_EVERY: Duration = Duration::from_secs(60);
 
 /// What the clocks entity is made from.
@@ -46,8 +47,7 @@ impl ClockWatch {
         let boot_id = hostclock::boot_id(&s.boot_id);
         let host = HostClock::new(system, s.wall_clock.clone(), boot_id, s.local_clock);
         let at = host.sample();
-        let rtc = s.rtc.read(at.0);
-        host.set_rtc(rtc, at);
+        let rtc = host.take_rtc(s.rtc.read(at.0), at);
         Self {
             system,
             next_system: Instant::now() + SYSTEM_EVERY,
@@ -105,8 +105,7 @@ impl Control {
             let at = self.clocks.host.sample();
             // Read on this thread: a hung I2C bus stalls this read about a second, which
             // once a minute only delays commands; the meters' audio and jobs do not wait.
-            self.clocks.rtc = self.s.rtc.read(at.0);
-            self.clocks.host.set_rtc(self.clocks.rtc, at);
+            self.clocks.rtc = self.clocks.host.take_rtc(self.s.rtc.read(at.0), at);
             self.clocks.next_rtc = now + RTC_EVERY;
         }
         if now >= self.clocks.next_zone {

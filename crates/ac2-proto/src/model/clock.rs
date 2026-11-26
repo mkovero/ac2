@@ -19,8 +19,8 @@ pub struct Clocks {
     /// clock's reading; `None` while no stream whose stamp clock can be read beside the
     /// system clock is open.
     pub stamp_map: Option<StampMap>,
-    /// The host's real-time clock as last read (at start, once a minute, and at once when
-    /// the system clock was stepped).
+    /// The host's real-time clock as last read (at start, once a minute, and at the next
+    /// clock tick, within 5 s, when the system clock was stepped).
     pub rtc: RtcState,
 }
 
@@ -43,12 +43,18 @@ pub enum RtcState {
     /// The RTC gives no time: the kernel refuses to read it (an RTC that lost power says
     /// its time is invalid until set again), or what it gives is not a time.
     Invalid,
-    /// The RTC gives a time, but not within 2 s of the system clock.
+    /// The RTC gives a time, but does not vouch for the system clock: further from it than
+    /// `valid` allows.
     Disagrees {
         /// The RTC's time minus the system clock's, whole seconds.
         by_s: i64,
     },
-    /// The RTC gives a time within 2 s of the system clock.
+    /// The RTC vouches for the system clock: its time was within 2 s of the clock when
+    /// compared afresh (at start, after a step), and every reading since, the clock not
+    /// stepped meanwhile, is within 2 s plus 100 ppm of the time since that comparison. The
+    /// two run on crystals of their own and drift apart; the clock's continuity in between
+    /// is held against the boot clock. So this may be some seconds from the system clock
+    /// after a long uptime, which is also how far a gap measured on the RTC can be off.
     Valid,
     /// Not read on this OS (macOS, Windows: the OS keeps its clock itself and says nothing
     /// of an RTC).
@@ -64,8 +70,8 @@ pub enum ClockTrust {
     /// The OS holds the system clock synchronised, or states nothing (macOS, Windows,
     /// which keep it by network time without saying so).
     Synced,
-    /// Unsynchronised, but the RTC agrees with it and the clock has not been stepped since:
-    /// a host that was off keeps the time across the cut, so the cut's gap is known.
+    /// Unsynchronised, but the RTC vouches for it ([`RtcState::Valid`]): a host that was off
+    /// keeps the time across the cut, so the cut's gap is known.
     Rtc,
     /// Neither: the time of day and the length of a power cut's gap are not known.
     Unknown,
