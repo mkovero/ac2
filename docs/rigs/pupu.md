@@ -290,18 +290,53 @@ fresh `rig.json`: the converted file replaces it.
    back in `/usr/local/bin`, `sync`, and `sudo ac2pi-ro` after the start), enable and start;
    verify as above.
 
-### Deploying PROTO 107: recordings (one time)
+### Deploying PROTO 107 (one time)
 
-The 107 daemon reads raw-capture sidecar version 5 only (`remote_timing`, from tracked
-clocks). Recordings made under 106 (sidecar 4) are converted with the 106 daemon stopped,
-before the first 107 start, as the daemon's user, on every host that records:
-`python3 convert.py --recordings ~/.local/share/ac2/recordings` (a meter:
-`sudo -u ac2 python3 convert.py --recordings /home/ac2/.local/share/ac2/recordings`; a daemon
-started with `--recordings` names another directory). Each remote channel gets one entry from
-the first frame, placed `exact` (nothing was resampled before tracking); the WAV files are not
-touched; each original is kept as `<name>.ac2rec.json.pre106`. A sidecar already at 5 is
-reported current; a 105 capture (sidecar 3) is refused and stays unreadable (keep the WAV).
-The files of the 106 round (`--rig`, `--cal`, `--plans`, `--auth`) are already current.
+On disk PROTO 107 changes only raw-capture sidecars (4 → 5, the `remote_timing` list of
+tracked clocks): the session format (50), `rig.json` (12), the calibration store (5), plan
+files (1), the authorized-clients grammar, the SPL log (3) and band log (2) are unchanged.
+What set the autosave and the meters' logs aside in the 106 round does not fire: the autosave
+and `rig-logs` are set aside only when their session format version differs
+(`autosave::restore`, `SessionError::Version`), and a Leq log only when its own version does
+(`SessionError::LogVersion`); none moved. No stored file holds the protocol number for a
+check (a sidecar's `software.protocol` is a note). The proof is the diff of each constant and
+format against 106, not a 107 start on a copy of a host's files: that is unproven until the
+first host starts.
+
+**Recordings.** A host's recordings are in `~/.local/share/ac2/recordings` (the meters:
+`/home/ac2/.local/share/ac2/recordings`), flat, unless its unit passes `--recordings`
+(`systemctl --user cat ac2d`). The directory exists once the host has recorded; where it does
+not, skip the step. With the 106 daemon stopped, before the first 107 start, as the daemon's
+user (as `convert.py` in the 106 steps):
+`python3 convert.py --recordings ~/.local/share/ac2/recordings`. It reads and rewrites the
+`*.ac2rec.json` sidecars only, never opens a WAV, and keeps each original as
+`<name>.ac2rec.json.pre107`. Each remote channel gets one entry, placed `exact` from the
+first frame (nothing was resampled before tracking). A sidecar already at 5 is reported
+current; a 105 capture (sidecar 3) is refused, stays as it is and remains unreadable (keep the
+WAV). The 106 round's files are already current: `--rig`, `--cal`, `--plans`, `--auth` are not
+needed.
+
+Dry run first, on one real sidecar, on the host itself (recordings never leave it):
+`d=$(mktemp -d) && cp ~/.local/share/ac2/recordings/<name>.ac2rec.json "$d" && python3
+convert.py --recordings "$d" && grep -A8 '"remote_timing"' "$d/<name>.ac2rec.json"; rm -rf
+"$d"` (`mktemp -d` is mode 700; the WAV is not copied).
+
+**A 107 daemon on an unconverted sidecar** (4, or 3) neither lists nor touches it: the
+recording list skips a sidecar it cannot read (`raw::list`); the start's recovery of
+unfinished recordings walks that list, so it neither finishes nor repairs one (test
+`a_sidecar_of_another_version_is_left_as_it_is`); a replay is refused with the version; a new
+recording never takes its name. `rec delete <name>`, typed by hand, still deletes it, WAV
+included, as for any recording: the converter is the way back, not a delete.
+
+**Window.** A 106 and a 107 build refuse each other at the protocol check (clients and the
+rig-to-rig links alike), so every host and client moves in one window, as in the 106 round:
+*Every host, before the stop*, then pupu, ketunkolo and the meters with their steps above,
+the converter run of each in place of the 106 one; then *Every host, after the start*.
+
+**Rollback to 106.** Stop as above; in the recordings directory put each original back:
+`for f in *.ac2rec.json.pre107; do mv -- "$f" "${f%.pre107}"; done`; the old binaries back as
+in *Rollback to 105*. A recording made under 107 (sidecar 5) is not listed or replayed by 106
+(it reads version 4 only); its files stay and read again after a later 107 deploy.
 
 **Reading thread costs:** `ac2d-control` at one wake per audio period (≈375/s at 96 kHz/256) is
 JACK's process thread (libjack threads take the name of the thread that opened the client), not
