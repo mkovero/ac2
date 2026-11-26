@@ -246,18 +246,21 @@ fn at(p: &Pair, at: f64) {
 /// TRACKED again).
 #[test]
 fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
+    // The faults from T on, once the servo is engaged: acquisition and a minute of stamps
+    // clear of the floor take some 85 s from B's start.
+    const T: f64 = 120.0;
     let block = |s: f64| (s * BLOCKS_S) as u64;
     let faults = vec![
         FakeFault::Xrun {
-            at_block: block(120.0),
+            at_block: block(T + 60.0),
             lost_frames: 2400,
         },
         FakeFault::NoCaptureStamps {
-            at_block: block(140.0),
+            at_block: block(T + 80.0),
             blocks: block(75.0),
         },
         FakeFault::ClockStep {
-            at_block: block(240.0),
+            at_block: block(T + 180.0),
             ppb: 5600,
         },
     ];
@@ -266,12 +269,12 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
     assert!(r.is_some(), "never tracked: {seen:?}");
 
     // The source's gap: tracked throughout.
-    at(&p, 115.0);
+    at(&p, T + 55.0);
     let (r, seen) = until(&mut p.ca, Duration::from_secs(20), |r| !tracked(r));
     assert!(r.is_none(), "left tracked over the gap: {seen:?}");
 
-    // No stamps from 140 s: coasting, still tracked, for a minute.
-    at(&p, 150.0);
+    // No stamps from T + 80 s: coasting, still tracked, for a minute.
+    at(&p, T + 90.0);
     let r = rig_b(&mut p.ca).unwrap();
     assert!(tracked(&r), "{r:?}");
     assert!(
@@ -291,7 +294,7 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
             reason: CantTellReason::StampsStopped { rig: r.rig }
         }
     );
-    assert!((198.0..206.0).contains(&stopped_at), "{stopped_at}");
+    assert!((T + 138.0..T + 146.0).contains(&stopped_at), "{stopped_at}");
     let (r, seen) = until(&mut p.ca, Duration::from_secs(30), tracked);
     assert!(
         r.is_some(),
@@ -299,16 +302,16 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
     );
     eprintln!("tracked again at {:.1} s", p.b0.elapsed().as_secs_f64());
 
-    // A rate step at 240 s: one re-acquire, measuring, then tracked again.
-    at(&p, 235.0);
+    // A rate step at T + 180 s: one re-acquire, measuring, then tracked again.
+    at(&p, T + 175.0);
     let (r, seen) = until(&mut p.ca, Duration::from_secs(60), |r| !tracked(r));
     let r = r.unwrap_or_else(|| panic!("the step never seen: {seen:?}"));
-    let step_seen = p.b0.elapsed().as_secs_f64() - 240.0;
+    let step_seen = p.b0.elapsed().as_secs_f64() - (T + 180.0);
     assert_eq!(r.clock.relation, PeerRelation::Measuring, "{r:?}");
     assert_eq!(r.clock.tracking.map(|t| t.reacquired), Some(1));
     let (r, seen) = until(&mut p.ca, Duration::from_secs(60), tracked);
     let r = r.unwrap_or_else(|| panic!("not tracked after the step: {seen:?}"));
-    let back = p.b0.elapsed().as_secs_f64() - 240.0;
+    let back = p.b0.elapsed().as_secs_f64() - (T + 180.0);
     eprintln!("re-acquired {step_seen:.1} s after the step, tracked again at {back:.1} s");
     assert!(back < 60.0, "{back}");
     assert!(!seen.iter().any(not_locked), "{seen:?}");
