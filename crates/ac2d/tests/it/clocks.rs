@@ -123,3 +123,23 @@ fn a_free_running_device_reads_its_own_skew_not_the_crystals() {
     assert!((ppm - 5.6).abs() < 0.05, "{ppm} ppm");
     assert_eq!(against, ClockBasis::SystemClock);
 }
+
+/// A daemon on the sources it runs on in production: the OS's clock status and its RTC.
+/// What any host gives: it starts and publishes its clocks, and on Linux the kernel states
+/// the clock's status. Whether this host is synchronised, or has an RTC, is not the test's
+/// to know.
+#[test]
+fn a_daemon_starts_on_the_os_clock_sources() {
+    init_log();
+    let backend = FakeBackend::new(FakeConfig::default()).unwrap();
+    let mut cfg = config(backend, inproc("clocks-os"));
+    cfg.system_clock = ac2d::SystemClockSource::Os;
+    cfg.rtc = ac2d::RtcSource::Os;
+    let h = Daemon::start(cfg).unwrap();
+    let (mut c, _sub) = connect(&h, &[b"evt"]);
+    let clocks = c.state().clocks;
+    assert_eq!(clocks.capture, None, "no audio open, no capture clock");
+    if cfg!(target_os = "linux") {
+        assert_ne!(clocks.system, SystemClock::NotStated, "{clocks:?}");
+    }
+}
