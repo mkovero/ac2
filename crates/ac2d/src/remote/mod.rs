@@ -82,6 +82,9 @@ pub(crate) struct ColumnMark {
     /// place them, its stamps are set aside, or it is the hand-over): good for a use of the
     /// input alone, while no relation across the rigs holds over it. Never with `tracked`.
     pub(crate) count_placed: bool,
+    /// The rig whose count path placed it: two columns of one rig placed by count are
+    /// placed by one k against each other, exact to the sample.
+    pub(crate) counted_rig: Option<RigId>,
     /// The column changed between the count path and the servo at this block, either way.
     /// The count path keeps the k the servo last had while the servo moves on with the
     /// clock, so the two sit apart by the drift over the counted stretch, any span the rig
@@ -148,8 +151,10 @@ impl ColumnMarks {
         self.get_mut(column).tracked = Some(ppb);
     }
 
-    pub(crate) fn count_placed(&mut self, column: u16) {
-        self.get_mut(column).count_placed = true;
+    pub(crate) fn count_placed(&mut self, column: u16, rig: RigId) {
+        let m = self.get_mut(column);
+        m.count_placed = true;
+        m.counted_rig = Some(rig);
     }
 
     pub(crate) fn switched(&mut self, column: u16) {
@@ -157,6 +162,7 @@ impl ColumnMarks {
     }
 
     /// Whether `column` is placed by count in this block though its rig is tracked.
+    #[cfg(test)]
     pub(crate) fn counted(&self, column: usize) -> bool {
         self.get(column).is_some_and(|m| m.count_placed)
     }

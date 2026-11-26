@@ -629,9 +629,21 @@ impl Analysis for Transfer {
         let cols = [self.ref_idx, self.meas_idx];
         // A column placed by count while its rig is tracked holds no relation across the
         // rigs: the averages restart at every such block, which neither averages nor feeds
-        // the finder. A change between the count path and the servo moves the remote side by
-        // the drift over the counted stretch: the finder's history does not line up across.
-        let counted = cols.iter().any(|&c| b.marks.counted(c));
+        // the finder. Two columns of one rig both placed by count stand on one k, exact to
+        // the sample against each other. A change between the count path and the servo
+        // moves the remote side by the drift over the counted stretch: the finder's history
+        // does not line up across.
+        let by = |c: usize| {
+            b.marks
+                .get(c)
+                .filter(|m| m.count_placed)
+                .map(|m| m.counted_rig)
+        };
+        let counted = match (by(cols[0]), by(cols[1])) {
+            (None, None) => false,
+            (Some(a), Some(b)) => a != b,
+            _ => true,
+        };
         let switched = cols
             .iter()
             .any(|&c| b.marks.get(c).is_some_and(|m| m.switched));

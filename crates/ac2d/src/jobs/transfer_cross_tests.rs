@@ -16,6 +16,8 @@ const FS: u32 = 48_000;
 const BLOCK: usize = 4800;
 /// Column 0: this rig's reference; column 1: the remote measurement input.
 const REMOTE: u16 = 1;
+/// The remote rig.
+const B: ac2_proto::units::RigId = ac2_proto::units::RigId(2);
 
 struct Rig {
     job: Transfer,
@@ -611,7 +613,7 @@ fn a_counted_or_switched_remote_column_restarts_the_averages() {
     r.run(2.0);
     assert!(r.job.discontinuity_until <= r.at - BLOCK as u64);
     let marks: [fn(&mut crate::remote::ColumnMarks); 2] =
-        [|m| m.count_placed(REMOTE), |m| m.switched(REMOTE)];
+        [|m| m.count_placed(REMOTE, B), |m| m.switched(REMOTE)];
     for mark in marks {
         r.run(2.0);
         r.block(mark);
@@ -637,7 +639,7 @@ fn counted_blocks_feed_neither_the_averages_nor_the_finder() {
     r.delay = 600;
     let n = (3.0 * f64::from(FS) / BLOCK as f64) as usize;
     for _ in 0..n {
-        r.block(|m| m.count_placed(REMOTE));
+        r.block(|m| m.count_placed(REMOTE, B));
     }
     assert_eq!(r.job.generation, generation, "nothing averaged");
     r.delay = 480;
@@ -672,4 +674,29 @@ fn counted_blocks_feed_neither_the_averages_nor_the_finder() {
         !ev.iter().any(|e| matches!(e, CrossEvent::Slipped { .. })),
         "{ev:?}"
     );
+}
+
+/// Two inputs of one remote rig both placed by count stand on one k: exact against each
+/// other, so the transfer between them averages on through the counted stretch, restarting
+/// once at each change of path. Inputs of two rigs placed by count hold no relation.
+#[test]
+fn two_inputs_of_one_rig_placed_by_count_average_on() {
+    for (other, averages) in [(B, true), (ac2_proto::units::RigId(3), false)] {
+        let mut r = rig(480, false, false);
+        r.run(2.0);
+        r.block(|m| {
+            m.count_placed(0, B);
+            m.switched(0);
+            m.count_placed(REMOTE, other);
+            m.switched(REMOTE);
+        });
+        let generation = r.job.generation;
+        for _ in 0..20 {
+            r.block(|m| {
+                m.count_placed(0, B);
+                m.count_placed(REMOTE, other);
+            });
+        }
+        assert_eq!(r.job.generation > generation, averages, "{other:?}");
+    }
 }

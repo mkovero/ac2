@@ -44,7 +44,7 @@ impl Joiner {
                 t.on_track = true;
                 i.counted = true;
                 i.handing = true;
-                marks.count_placed(col);
+                marks.count_placed(col, rig.rig);
                 continue;
             }
             // Stamps set aside after a step leave the servo coasting on a rate a rate step
@@ -92,7 +92,7 @@ impl Joiner {
                 if !std::mem::replace(&mut i.counted, true) {
                     marks.switched(col);
                 }
-                marks.count_placed(col);
+                marks.count_placed(col, rig.rig);
                 continue;
             };
             margin_seen(i, margin, now);
