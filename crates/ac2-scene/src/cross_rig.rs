@@ -123,13 +123,8 @@ pub fn status_lines(x: &CrossRigTransfer, r: &RemoteState, find: &str) -> Vec<St
 /// after the relation leaves Agree (the gate acts on the audio once it is past the link
 /// offset), and then the relation is said, not the agreement it no longer has.
 fn running_clock_line(x: &CrossRigTransfer, r: &RemoteState) -> String {
-    match r
-        .rigs
-        .iter()
-        .find(|g| g.rig == x.rig)
-        .map(|g| &g.clock.relation)
-    {
-        Some(rel) => crate::between_rigs::relation_text(r, &name_of(r, x.rig), rel),
+    match r.rigs.iter().find(|g| g.rig == x.rig).map(|g| &g.clock) {
+        Some(c) => crate::between_rigs::relation_text(r, &name_of(r, x.rig), c),
         // The remote state holds no relation for the rig: that much is known, not why.
         None => format!(
             "CLOCKS: CAN'T TELL (no clock reading for {})",
@@ -241,10 +236,10 @@ pub fn delay_basis_short(delay_s: f64) -> String {
 }
 
 /// The clocks between this rig and remote rig `rig`, for that rig's heading in the
-/// measurement list, and whether it is a warning: *clocks agree*, *measuring clocks…*, or
-/// as a warning *CLOCKS NOT LOCKED +5.6 ppm*, *CLOCKS: CAN'T TELL*, and a link offset too
-/// small for a transfer function on it. A warning is said in capitals: a heading has one
-/// colour.
+/// measurement list, and whether it is a warning: *clocks agree*, *measuring clocks…*,
+/// *TRACKED +7.3 ppm* (the servo's rate; resampled, so no warning), or as a warning
+/// *CLOCKS NOT LOCKED +5.6 ppm*, *CLOCKS: CAN'T TELL*, and a link offset too small for a
+/// transfer function on it. A warning is said in capitals: a heading has one colour.
 pub fn clock_words(r: &RemoteState, rig: &RemoteRig) -> (String, bool) {
     match rig.clock.relation {
         PeerRelation::NotLocked { reason } => match reason {
@@ -263,9 +258,10 @@ pub fn clock_words(r: &RemoteState, rig: &RemoteRig) -> (String, bool) {
                 true,
             ),
         },
-        rel @ PeerRelation::CantTell { .. } => {
-            (crate::between_rigs::relation_text(r, &rig.name, &rel), true)
-        }
+        PeerRelation::CantTell { .. } => (
+            crate::between_rigs::relation_text(r, &rig.name, &rig.clock),
+            true,
+        ),
         _ if r.transfers.iter().any(|x| x.rig == rig.rig && x.late) => {
             ("LINK OFFSET TOO SMALL".into(), true)
         }
@@ -275,16 +271,21 @@ pub fn clock_words(r: &RemoteState, rig: &RemoteRig) -> (String, bool) {
     }
 }
 
-/// The clock line a pane's title carries while the transfer function averages and the
-/// clocks agree: *clocks agree · ketunkolo*. Otherwise the pane's banner and
-/// the rig's heading in the list say it, and the title says nothing it would contradict.
+/// The clock line a pane's title carries while the transfer function averages on clocks
+/// that agree or on a rig resampled onto this one: *clocks agree · ketunkolo*, *TRACKED +7.3
+/// ppm · cm4*. Otherwise the pane's banner and the rig's heading in the list say it, and the
+/// title says nothing it would contradict.
 pub fn caption(x: &CrossRigTransfer, r: &RemoteState) -> Option<String> {
-    let agree = r
-        .rigs
-        .iter()
-        .any(|g| g.rig == x.rig && g.clock.relation == PeerRelation::Agree);
-    (matches!(x.state, CrossTfState::Running) && agree)
-        .then(|| format!("clocks agree · {}", name_of(r, x.rig)))
+    if !matches!(x.state, CrossTfState::Running) {
+        return None;
+    }
+    let clock = &r.rigs.iter().find(|g| g.rig == x.rig)?.clock;
+    let words = match clock.relation {
+        PeerRelation::Agree => "clocks agree".to_owned(),
+        PeerRelation::Tracked => crate::between_rigs::tracked_words(clock),
+        _ => return None,
+    };
+    Some(format!("{words} · {}", name_of(r, x.rig)))
 }
 
 /// A line of a cross-rig transfer function's banner strip on its pane: its stop verdict
@@ -310,7 +311,14 @@ pub fn pane_banners(
     let rig = name_of(r, x.rig);
     let mut out = Vec::new();
     if let (Some(v), CrossTfState::Stopped { why, held }) = (stop_verdict(x), x.state) {
+        // A clock servo started on the rig: it is the servo that is waited for, which a
+        // rate re-acquire restarts long after the stream's first minute.
+        let servo = r
+            .rigs
+            .iter()
+            .any(|g| g.rig == x.rig && g.clock.tracking.is_some());
         let why_text = match why {
+            StopWhy::Measuring if servo => Some(format!("the clock servo acquiring {rig}'s clock")),
             StopWhy::Measuring => Some(format!("under a minute of audio from {rig} yet")),
             _ => banner(label, x, r, ours),
         };

@@ -58,7 +58,7 @@ pub fn evidence(r: &RemoteState, s: &StandingRig, now: Option<WallNs>) -> String
 /// [`evidence`] where the reporting rig has a name of its own beside others (the app's
 /// tree): the daemon's words call that rig *this rig*, the tree names it `here`.
 pub fn evidence_at(r: &RemoteState, s: &StandingRig, now: Option<WallNs>, here: &str) -> String {
-    let rel = relation_text(r, &s.name, &s.clock.relation);
+    let rel = relation_text(r, &s.name, &s.clock);
     // Every *this rig* in a relation's words is the reporting daemon's own rig.
     let mut parts = vec![rel.replace("this rig", here)];
     parts.extend(figure(s, &s.name, here));
@@ -77,7 +77,7 @@ pub fn evidence_line(r: &RemoteState, s: &StandingRig) -> String {
 /// [`evidence_line`] where the reporting rig has a name of its own beside others (the
 /// app's tree): the line a tree tip adds beside a stream's verdict or the other daemon's.
 pub fn evidence_line_at(r: &RemoteState, s: &StandingRig, here: &str) -> String {
-    let rel = relation_text(r, &s.name, &s.clock.relation).replace("this rig", here);
+    let rel = relation_text(r, &s.name, &s.clock).replace("this rig", here);
     let fig = match (&s.clock.relation, s.clock.ppm.zip(s.clock.span)) {
         (PeerRelation::NotLocked { .. }, _) | (_, None) => String::new(),
         (_, Some((p, span))) => format!(

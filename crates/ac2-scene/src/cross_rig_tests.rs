@@ -547,3 +547,117 @@ fn the_short_delay_basis_names_no_rig() {
         "−145.062 ms · incl. the rigs' clock offset (not measured)"
     );
 }
+
+fn tracked(relation: PeerRelation, mode: ac2_proto::model::TrackingMode) -> RemoteState {
+    let mut r = remote(relation);
+    r.rigs[0].clock.tracking = Some(ac2_proto::model::Tracking {
+        mode,
+        reacquired: 0,
+    });
+    r
+}
+
+fn tracking() -> ac2_proto::model::TrackingMode {
+    ac2_proto::model::TrackingMode::Tracking {
+        rate_ppm: 7.31,
+        phase_sd: Seconds(30e-6),
+    }
+}
+
+/// A rig resampled onto this one's clock averages and says so in the servo's rate, as calmly
+/// as an agreement: none of the not-locked words, no stop, no slip.
+#[test]
+fn a_tracked_rig_averages_and_says_tracked_with_the_servo_rate() {
+    let r = tracked(PeerRelation::Tracked, tracking());
+    let x = tf(RemoteSide::Measurement, CrossTfState::Running);
+    assert_eq!(
+        caption(&x, &r).as_deref(),
+        Some("TRACKED +7.3 ppm · ketunkolo")
+    );
+    assert_eq!(status_lines(&x, &r, "X"), ["TRACKED +7.3 ppm · ketunkolo"]);
+    assert_eq!(
+        clock_words(&r, &r.rigs[0]),
+        ("TRACKED +7.3 ppm".into(), false)
+    );
+    assert_eq!(list_cue(&x), None);
+    assert_eq!(pane_banners("TF 3", &x, &r, "pupu", "X"), []);
+    assert_eq!(faint_phase(&x), None);
+    // Coasting keeps the relation, and the heading with it.
+    let r = tracked(
+        PeerRelation::Tracked,
+        ac2_proto::model::TrackingMode::Coasting {
+            rate_ppm: 7.31,
+            phase_sd: Seconds(30e-6),
+            since_stamp: Seconds(12.0),
+        },
+    );
+    assert_eq!(
+        clock_words(&r, &r.rigs[0]),
+        ("TRACKED +7.3 ppm".into(), false)
+    );
+    // Paired, with no clock tag on the heading, the words say it.
+    let (i, st) = input(0, RemoteAudio::Streaming);
+    let mut r = tracked(PeerRelation::Tracked, tracking());
+    r.inputs = vec![st];
+    assert_eq!(
+        crate::rig_tree::pairing_text(&r, &[i], KETUNKOLO, ClockVerdict::InWords).text(),
+        "paired · streaming · TRACKED +7.3 ppm"
+    );
+}
+
+/// Stamps that stop under tracking stop the transfer function, naming whose stamps.
+#[test]
+fn stamps_stopped_under_tracking_stop_it_and_say_whose() {
+    let r = tracked(
+        PeerRelation::CantTell {
+            reason: CantTellReason::StampsStopped { rig: KETUNKOLO },
+        },
+        ac2_proto::model::TrackingMode::Coasting {
+            rate_ppm: 7.31,
+            phase_sd: Seconds(31e-6),
+            since_stamp: Seconds(61.0),
+        },
+    );
+    let x = tf(
+        RemoteSide::Measurement,
+        CrossTfState::Stopped {
+            why: StopWhy::CantTell,
+            held: true,
+        },
+    );
+    assert_eq!(caption(&x, &r), None);
+    assert_eq!(
+        banner("TF 3", &x, &r, "pupu").as_deref(),
+        Some("TF 3 stopped: can't tell the clocks: ketunkolo's capture stamps stopped")
+    );
+    assert_eq!(
+        clock_words(&r, &r.rigs[0]),
+        (
+            "CLOCKS: CAN'T TELL (ketunkolo's capture stamps stopped)".into(),
+            true
+        )
+    );
+}
+
+/// While the servo acquires, the wait is the servo's, not the stream's first minute.
+#[test]
+fn a_wait_for_the_servo_says_so() {
+    let r = tracked(
+        PeerRelation::Measuring,
+        ac2_proto::model::TrackingMode::Acquiring,
+    );
+    let x = tf(
+        RemoteSide::Measurement,
+        CrossTfState::Stopped {
+            why: StopWhy::Measuring,
+            held: false,
+        },
+    );
+    let b = pane_banners("TF 3", &x, &r, "pupu", "X");
+    assert_eq!(b[0].text, "Measuring clocks…: averaging waits");
+    assert_eq!(
+        b[0].detail.as_deref(),
+        Some("the clock servo acquiring ketunkolo's clock · no result from before")
+    );
+    assert!(!b[0].warn);
+}

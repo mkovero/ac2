@@ -68,16 +68,12 @@ pub fn not_acquired(who: &str) -> String {
 
 /// The relation with rig `other` in words: *clocks agree*, *CLOCKS NOT LOCKED +5.6 ppm*,
 /// *TRACKED +7.3 ppm*, …
-pub fn relation_text(r: &RemoteState, other: &str, rel: &PeerRelation) -> String {
+pub fn relation_text(r: &RemoteState, other: &str, c: &PeerClock) -> String {
     let ppm = |p: f64| format!("{} ppm", format::signed(p, 1));
-    match rel {
+    match &c.relation {
         PeerRelation::Agree => "clocks agree".into(),
         PeerRelation::Measuring => MEASURING.into(),
-        PeerRelation::Tracked => r
-            .rigs
-            .iter()
-            .find(|x| x.name == other)
-            .map_or_else(|| TRACKED.to_owned(), |x| tracked_words(&x.clock)),
+        PeerRelation::Tracked => tracked_words(c),
         PeerRelation::NotLocked { reason } => match reason {
             NotLockedReason::CrossRate { ppm: p, over } => format!(
                 "CLOCKS NOT LOCKED: {other} runs {} against this rig over {} s",
@@ -139,9 +135,30 @@ pub fn clock_short(other: &str, c: &PeerClock, digits: usize) -> String {
             format::signed(p, digits),
             format::fixed(span.0, 0)
         ),
-        (PeerRelation::Tracked, _, _) => tracked_words(c),
+        (PeerRelation::Tracked, _, _) => match c.tracking.map(|t| t.mode) {
+            Some(TrackingMode::Coasting { since_stamp, .. }) => {
+                format!("{} · {}", tracked_words(c), no_stamps_for(since_stamp.0))
+            }
+            _ => tracked_words(c),
+        },
         _ => rel,
     }
+}
+
+/// A tracked rig's servo holding its rate without stamps: *no capture stamps for 12 s*.
+fn no_stamps_for(s: f64) -> String {
+    format!("no capture stamps for {} s", format::fixed(s, 0))
+}
+
+/// The phase a tracked rig's samples may wander over minutes, as time and as the angle it
+/// makes at 10 kHz, where a cross-rig transfer function's phase is most at risk: *about 30 µs
+/// rms (108° at 10 kHz)*.
+fn phase_words(sd_s: f64) -> String {
+    format!(
+        "about {} µs rms ({}° at 10 kHz)",
+        format::fixed(sd_s * 1e6, 0),
+        format::fixed(sd_s * 10e3 * 360.0, 0)
+    )
 }
 
 /// Rig `other` and this one at two nominal rates: *ketunkolo runs 48 kHz, this rig 96 kHz*,
@@ -260,8 +277,27 @@ pub fn marks_late(other: &str, by: f64) -> String {
 /// over how long and what it does not prove (stamps resolve about 2 ppm a minute, which two
 /// free crystals can meet), a measurement in progress says why it has no answer yet.
 pub fn relation_with_evidence(r: &RemoteState, other: &str, c: &PeerClock) -> String {
-    let rel = relation_text(r, other, &c.relation);
+    let rel = relation_text(r, other, c);
+    let mode = c.tracking.map(|t| t.mode);
+    let resampled = format!("{other}'s audio resampled onto this rig's clock from capture stamps");
     match (&c.relation, c.ppm, c.span) {
+        (PeerRelation::Tracked, ..) => match mode {
+            Some(TrackingMode::Tracking { phase_sd, .. }) => format!(
+                "{rel}: {resampled}; phase over minutes {}",
+                phase_words(phase_sd.0)
+            ),
+            Some(TrackingMode::Coasting { since_stamp, .. }) => {
+                format!("{rel}: {}, holding the rate", no_stamps_for(since_stamp.0))
+            }
+            // A phase re-acquire after a gap: the rate holds, the samples are placed anew.
+            Some(TrackingMode::Acquiring) => {
+                format!("{rel}: placing {other}'s samples again from its stamps")
+            }
+            _ => format!("{rel}: {resampled}"),
+        },
+        (PeerRelation::Measuring, ..) if mode.is_some() => {
+            format!("{rel} (the clock servo acquiring {other}'s clock)")
+        }
         (PeerRelation::Agree, Some(p), Some(span)) => format!(
             "{rel}: {} ppm over the last {} s, both system clocks synced; a lock is not proven \
              below 2 ppm",
@@ -276,6 +312,49 @@ pub fn relation_with_evidence(r: &RemoteState, other: &str, c: &PeerClock) -> St
         }
         _ => rel,
     }
+}
+
+/// Rig `other`'s clock servo, once tracking started for its stream: its re-acquires, and
+/// where the relation line does not say it (a held relation shown while the servo is not
+/// engaged, or a stop), what the servo does: *clock servo: cm4 +0.1 ppm against this rig, not
+/// tracked · 0 re-acquired*.
+pub fn servo_line(other: &str, c: &PeerClock) -> Option<String> {
+    let t = c.tracking?;
+    let rate = |p: f64| format!("{other} {} ppm against this rig", format::signed(p, 1));
+    let doing = match (c.relation, t.mode) {
+        (PeerRelation::Tracked | PeerRelation::Measuring, _) => None,
+        (_, TrackingMode::Acquiring) => Some(format!("acquiring {other}'s clock")),
+        (_, TrackingMode::Deciding { rate_ppm }) => {
+            Some(format!("{}, not tracked yet", rate(rate_ppm)))
+        }
+        (_, TrackingMode::NotTracked { rate_ppm }) => {
+            Some(format!("{}, not tracked", rate(rate_ppm)))
+        }
+        (_, TrackingMode::Saturated { rate_ppm }) => Some(format!(
+            "{}, beyond the resampler's ±1000 ppm",
+            rate(rate_ppm)
+        )),
+        (_, TrackingMode::Tracking { rate_ppm, .. }) => {
+            Some(format!("{}, tracked", rate(rate_ppm)))
+        }
+        (
+            _,
+            TrackingMode::Coasting {
+                rate_ppm,
+                since_stamp,
+                ..
+            },
+        ) => Some(format!(
+            "{}, {}",
+            rate(rate_ppm),
+            no_stamps_for(since_stamp.0)
+        )),
+    };
+    let count = format!("{} re-acquired", t.reacquired);
+    Some(match doing {
+        Some(d) => format!("clock servo: {d} · {count}"),
+        None => format!("clock servo: {count}"),
+    })
 }
 
 /// The link to a remote rig in words: *up, 3.1 Mbit/s*, *unreachable*, *ketunkolo has not
@@ -499,6 +578,7 @@ pub fn rig_block(
         rig.name,
         relation_with_evidence(r, &rig.name, &rig.clock)
     )];
+    out.extend(servo_line(&rig.name, &rig.clock));
     if let Some(t) = rig.clock.last_change.and_then(at) {
         out.push(format!("last change {t}"));
     }
@@ -543,272 +623,4 @@ pub fn rig_block(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use ac2_proto::model::{CalStatus, PeerClock, RemoteInputStatus};
-    use ac2_proto::units::Seconds;
-
-    fn state(relation: PeerRelation, audio: RemoteAudio) -> (RemoteState, Vec<RemoteInput>) {
-        let rig = RigId(2);
-        let r = RemoteState {
-            peers: Vec::new(),
-            rigs: vec![RemoteRig {
-                rig,
-                name: "ketunkolo".into(),
-                link: RemoteLink::Up,
-                clock: PeerClock {
-                    relation,
-                    ppm: None,
-                    span: None,
-                    last_change: None,
-                    tracking: None,
-                },
-                bytes_per_s: 390_000.0,
-                window: 262_144,
-            }],
-            inputs: vec![RemoteInputStatus {
-                slot: 0,
-                audio,
-                anchor: Some(Anchor::SystemTime),
-                late_frames: 0,
-                late_frames_hour: 0,
-                slips: 0,
-                last_slip: None,
-                arrival_margin: None,
-                setup: None,
-                cal_status: CalStatus::Uncalibrated,
-                calibration: None,
-                curve: None,
-            }],
-            link_offset: Some(Seconds(0.01)),
-            transfers: Vec::new(),
-            standing: Vec::new(),
-        };
-        let inputs = vec![RemoteInput {
-            slot: 0,
-            rig,
-            rig_name: "ketunkolo".into(),
-            channel: 0,
-        }];
-        (r, inputs)
-    }
-
-    #[test]
-    fn locked_rigs_read_as_agreeing_with_the_link_and_the_input() {
-        let (r, i) = state(PeerRelation::Agree, RemoteAudio::Streaming);
-        assert_eq!(
-            relation_text(&r, "ketunkolo", &r.rigs[0].clock.relation),
-            "clocks agree"
-        );
-        assert_eq!(link_text(&r.rigs[0]), "up, 3.1 Mbit/s");
-        let s = input_state(&r, &i[0], &|_| None);
-        assert_eq!(
-            s.text,
-            "streaming, placed by capture time · 0 late frames in the last hour · 0 slips"
-        );
-        assert_eq!(s.tone, InputTone::Plain);
-    }
-
-    #[test]
-    fn problems_are_said_in_words() {
-        let (r, i) = state(
-            PeerRelation::NotLocked {
-                reason: NotLockedReason::CrossRate {
-                    ppm: 5.6,
-                    over: Seconds(40.0),
-                },
-            },
-            RemoteAudio::RateMismatch {
-                theirs_hz: 48_000,
-                ours_hz: 96_000,
-            },
-        );
-        assert_eq!(
-            relation_text(&r, "ketunkolo", &r.rigs[0].clock.relation),
-            "CLOCKS NOT LOCKED: ketunkolo runs +5.6 ppm against this rig over 40 s"
-        );
-        let s = input_state(&r, &i[0], &|_| None);
-        assert!(
-            s.text.contains("ketunkolo runs 48 kHz, this rig 96 kHz"),
-            "{s:?}"
-        );
-        assert_eq!(s.tone, InputTone::Fault);
-        let (r, _) = state(
-            PeerRelation::CantTell {
-                reason: CantTellReason::SystemClockUnsynced { rig: RigId(2) },
-            },
-            RemoteAudio::Streaming,
-        );
-        assert_eq!(
-            relation_text(&r, "ketunkolo", &r.rigs[0].clock.relation),
-            "CLOCKS: CAN'T TELL (ketunkolo's system clock is not synced)"
-        );
-    }
-
-    #[test]
-    fn an_input_whose_rig_is_down_says_so_with_since_when() {
-        let at = |t: WallNs| Some(format!("t{}", t.0));
-        let (mut r, i) = state(PeerRelation::Measuring, RemoteAudio::Streaming);
-        r.rigs[0].link = RemoteLink::Unreachable { since: WallNs(7) };
-        let s = input_state(&r, &i[0], &at);
-        assert_eq!(s.text, "no audio from ketunkolo (unreachable since t7)");
-        assert_eq!(s.tone, InputTone::Fault);
-        r.rigs[0].link = RemoteLink::KeyChanged;
-        assert_eq!(
-            input_state(&r, &i[0], &at).text,
-            "ketunkolo's key changed: pair the rigs again from the app"
-        );
-        r.rigs[0].link = RemoteLink::NotAdmitted;
-        assert!(
-            input_state(&r, &i[0], &at)
-                .text
-                .contains("ketunkolo has not admitted this rig")
-        );
-        r.rigs[0].link = RemoteLink::NetworkOff;
-        let s = input_state(&r, &i[0], &at);
-        assert_eq!(
-            s.text,
-            "no audio from ketunkolo: ketunkolo turned its network off and is not heard since (turn \
-             it on there)"
-        );
-        // Turned off on purpose: said as a warning, not a fault.
-        assert_eq!(s.tone, InputTone::Warn);
-        assert_eq!(
-            link_text(&r.rigs[0]),
-            "ketunkolo turned its network off; not heard since"
-        );
-        let (r, i) = state(PeerRelation::Measuring, RemoteAudio::NotCaptured);
-        let s = input_state(&r, &i[0], &at);
-        assert!(
-            s.text
-                .starts_with("ketunkolo does not capture in 1 (open it there)"),
-            "{s:?}"
-        );
-        assert!(s.tone.is_problem());
-        // Unknown to the remote state (not answered yet): the stream's name for it.
-        let (mut r, i) = state(PeerRelation::Measuring, RemoteAudio::Streaming);
-        r.rigs.clear();
-        r.inputs.clear();
-        assert_eq!(input_state(&r, &i[0], &at).text, "waiting for ketunkolo");
-    }
-
-    #[test]
-    fn the_connection_block_has_the_relation_the_link_and_the_audio() {
-        let at = |_: WallNs| Some("19:20".to_owned());
-        let (mut r, i) = state(PeerRelation::Agree, RemoteAudio::Streaming);
-        r.rigs[0].clock.ppm = Some(0.0);
-        r.rigs[0].clock.span = Some(Seconds(60.0));
-        r.rigs[0].clock.last_change = Some(WallNs(1));
-        r.inputs[0].late_frames_hour = 2;
-        r.inputs[0].slips = 1;
-        r.inputs[0].arrival_margin = Some(Seconds(0.0042));
-        assert_eq!(
-            rig_block(&r, &r.rigs[0], &i, &at),
-            vec![
-                "ketunkolo: clocks agree: 0.0 ppm over the last 60 s, both system clocks \
-                 synced; a lock is not proven below 2 ppm",
-                "last change 19:20",
-                "link up, 3.1 Mbit/s · window 256 KiB",
-                "10 ms link offset · 2 late frames in the last hour · 1 slip · arrival margin \
-                 4.2 ms",
-            ]
-        );
-    }
-
-    #[test]
-    fn the_short_relation_says_the_verdict_and_a_figure_once() {
-        let c = |relation, ppm: Option<f64>| PeerClock {
-            relation,
-            ppm,
-            span: ppm.map(|_| Seconds(60.0)),
-            last_change: None,
-            tracking: None,
-        };
-        let not_locked = |reason| PeerRelation::NotLocked { reason };
-        assert_eq!(
-            clock_short("k", &c(PeerRelation::Agree, Some(0.03)), 2),
-            "clocks agree · +0.03 ppm over 60 s"
-        );
-        assert_eq!(
-            clock_short("k", &c(PeerRelation::Measuring, Some(-0.69)), 2),
-            "measuring clocks… · −0.69 ppm over 60 s"
-        );
-        assert_eq!(
-            clock_short("k", &c(PeerRelation::Measuring, None), 1),
-            "measuring clocks…"
-        );
-        // A not-locked verdict states its own figure; the clock's is another window's.
-        assert_eq!(
-            clock_short(
-                "k",
-                &c(
-                    not_locked(NotLockedReason::OwnClock {
-                        rig: RigId(2),
-                        ppm: 7.8
-                    }),
-                    Some(7.6)
-                ),
-                1
-            ),
-            "CLOCKS NOT LOCKED +7.8 ppm"
-        );
-        assert_eq!(
-            relation_short(
-                "k",
-                &not_locked(NotLockedReason::CrossRate {
-                    ppm: -5.6,
-                    over: Seconds(40.0)
-                })
-            ),
-            "CLOCKS NOT LOCKED −5.6 ppm"
-        );
-        assert_eq!(
-            relation_short(
-                "k",
-                &not_locked(NotLockedReason::OtherRate {
-                    theirs_hz: 48_000,
-                    ours_hz: 96_000
-                })
-            ),
-            format!("CLOCKS NOT LOCKED: {}", other_rate("k", 48_000, 96_000))
-        );
-        assert_eq!(
-            relation_short(
-                "k",
-                &PeerRelation::CantTell {
-                    reason: CantTellReason::NoAudio
-                }
-            ),
-            "CLOCKS: CAN'T TELL"
-        );
-    }
-
-    #[test]
-    fn a_tracked_rig_reads_the_servo_rate_and_its_stops_name_whose_stamps() {
-        let r = ac2_proto::samples::remote_state();
-        let tracked = r
-            .rigs
-            .iter()
-            .find(|x| x.clock.relation == PeerRelation::Tracked)
-            .expect("a tracked rig");
-        assert_eq!(tracked_words(&tracked.clock), "TRACKED +7.3 ppm");
-        assert_eq!(
-            clock_short("ketunkolo", &tracked.clock, 2),
-            "TRACKED +7.3 ppm"
-        );
-        assert_eq!(relation_short("k", &PeerRelation::Tracked), "TRACKED");
-        let why = |reason| cant_tell_why(&r, "ketunkolo", &reason);
-        assert_eq!(
-            why(CantTellReason::StampsStopped { rig: tracked.rig }),
-            "ketunkolo's capture stamps stopped"
-        );
-        assert_eq!(
-            why(CantTellReason::StampsStopped { rig: RigId(77) }),
-            "this rig's capture stamps stopped"
-        );
-        assert_eq!(
-            why(CantTellReason::NotAcquired { rig: tracked.rig }),
-            "ketunkolo's clock not acquired from its stamps in 60 s"
-        );
-    }
-}
+mod tests;
