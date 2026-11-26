@@ -357,6 +357,58 @@ class Logs(unittest.TestCase):
         self.assertEqual(seen, [True, True])
         self.assertEqual(os.stat(run).st_mode & 0o777, 0o700)
 
+    @unittest.skipIf(fcntl is None, "no flock")
+    def test_a_runtime_directory_of_another_user_is_refused(self):
+        run = os.path.join(RUNTIME.name, "foreign")
+        os.makedirs(run, mode=0o700)
+        with mock.patch.dict(os.environ, {"AC2_RUNTIME_DIR": run}):
+            with mock.patch.object(convert.os, "geteuid", lambda: os.getuid() + 1):
+                with mock.patch("sys.stderr"):
+                    self.assertEqual(convert.main(["--logs", self.d]), 1)
+        self.assertEqual(os.listdir(run), [])
+        self.assertEqual(read(self.spl), read(os.path.join(OLD, "logs/spl/1-1.csv")))
+
+    @unittest.skipIf(fcntl is None, "no flock")
+    def test_a_runtime_directory_or_lock_that_is_a_link_is_refused(self):
+        elsewhere = os.path.join(RUNTIME.name, "elsewhere")
+        os.makedirs(elsewhere, mode=0o700)
+        link = os.path.join(RUNTIME.name, "linked-run")
+        os.symlink(elsewhere, link)
+        with mock.patch.dict(os.environ, {"AC2_RUNTIME_DIR": link}):
+            with mock.patch("sys.stderr"):
+                self.assertEqual(convert.main(["--logs", self.d]), 1)
+        self.assertEqual(os.listdir(elsewhere), [])
+
+        run = os.path.join(RUNTIME.name, "planted")
+        os.makedirs(run, mode=0o700)
+        target = os.path.join(elsewhere, "made-through-the-link")
+        os.symlink(target, os.path.join(run, "ac2d.lock"))
+        with mock.patch.dict(os.environ, {"AC2_RUNTIME_DIR": run}):
+            with mock.patch("sys.stderr"):
+                self.assertEqual(convert.main(["--logs", self.d]), 1)
+        self.assertFalse(os.path.lexists(target))
+        self.assertEqual(read(self.spl), read(os.path.join(OLD, "logs/spl/1-1.csv")))
+
+    @unittest.skipIf(fcntl is None, "no flock")
+    def test_the_lock_is_taken_before_the_logs_are_listed(self):
+        lock = os.path.join(RUNTIME.name, "ac2d.lock")
+        seen = []
+        log_files = convert.log_files
+
+        def listed(d):
+            with open(lock, "rb") as f:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    seen.append(False)
+                except BlockingIOError:
+                    seen.append(True)
+            return log_files(d)
+
+        with mock.patch.object(convert, "log_files", listed):
+            self.assertEqual(convert.main(["--logs", self.d]), 0)
+        self.assertEqual(seen, [True])
+        os.unlink(lock)
+
     def test_the_runtime_directory_falls_back_as_the_daemons_does(self):
         clear = {"AC2_RUNTIME_DIR": "", "XDG_RUNTIME_DIR": "", "USER": "meter"}
         with mock.patch.dict(os.environ, clear):

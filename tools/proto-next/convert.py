@@ -85,6 +85,7 @@ import errno
 import json
 import os
 import shutil
+import stat
 import sys
 import tempfile
 import time
@@ -603,18 +604,47 @@ class DaemonRunning(Exception):
     pass
 
 
+class ForeignRuntimeDir(Exception):
+    pass
+
+
 def hold_daemon_lock(path):
     """Takes the daemon's instance lock at `path` and returns its descriptor, held until
     closed, or `None` on Windows. The file and its directory (owner-only) are made when
     missing, as the daemon makes them: after a reboot the runtime directory is empty, and a
     lock not held would let a daemon start mid-run. Raises [`DaemonRunning`] while a daemon
     holds it: it appends to its logs and rewrites its files while it runs, so a conversion
-    then would lose rows or be written over."""
+    then would lose rows or be written over.
+
+    The directory must be this user's own and no link, as the daemon requires of it
+    (`ac2_paths::socket_dir`): the fallback `/tmp/ac2-<user>` can be made first by another
+    user, and a lock taken there, or a file created through a link planted there, would be
+    another user's to hold or to point anywhere. Raises [`ForeignRuntimeDir`] otherwise."""
     if fcntl is None:
         return None
-    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-    # Never truncated: the file's content is nothing, only its lock counts.
-    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    d = os.path.dirname(path)
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    try:
+        dfd = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as e:
+        if e.errno in (errno.ELOOP, errno.ENOTDIR):
+            raise ForeignRuntimeDir(f"{d} is not a directory of its own (a link?)") from None
+        raise
+    try:
+        # Checked on the directory opened, so it cannot be swapped between check and use.
+        st = os.fstat(dfd)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid():
+            raise ForeignRuntimeDir(f"{d} belongs to another user (uid {st.st_uid})")
+        os.fchmod(dfd, 0o700)
+        # Never truncated: the file's content is nothing, only its lock counts.
+        fd = os.open(
+            os.path.basename(path),
+            os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW,
+            0o600,
+            dir_fd=dfd,
+        )
+    finally:
+        os.close(dfd)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -647,6 +677,26 @@ def main(argv):
         "--logs", action="append", default=[], help="a directory: every SPL and band log under it"
     )
     args = ap.parse_args(argv)
+    if not (args.rig or args.cal or args.plans or args.auth or args.recordings or args.logs):
+        ap.error(
+            "nothing to convert: give --rig, --cal, --plans, --auth, --recordings or --logs PATH"
+        )
+    # Taken before anything is listed: a daemon started meanwhile could add a log or a plan
+    # that the run would then miss, or rotate one it is about to rewrite.
+    try:
+        lock = hold_daemon_lock(os.path.join(runtime_dir(), "ac2d.lock"))
+    except (DaemonRunning, ForeignRuntimeDir, OSError) as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 1
+    try:
+        return convert_all(args)
+    finally:
+        if lock is not None:
+            os.close(lock)
+
+
+def convert_all(args):
+    """Every job `args` names, the daemon's lock held: 1 when any failed."""
     jobs = [(p, rewrite, convert_rig, PRE106) for p in args.rig]
     jobs += [(p, rewrite, convert_cal, PRE106) for p in args.cal]
     jobs += [(p, rewrite_auth, None, PRE106) for p in args.auth]
@@ -669,15 +719,6 @@ def main(argv):
         except OSError as e:
             print(f"{d}: {e}", file=sys.stderr)
             return 1
-    if not jobs and not args.logs:
-        ap.error(
-            "nothing to convert: give --rig, --cal, --plans, --auth, --recordings or --logs PATH"
-        )
-    try:
-        lock = hold_daemon_lock(os.path.join(runtime_dir(), "ac2d.lock"))
-    except (DaemonRunning, OSError) as e:
-        print(f"refused: {e}", file=sys.stderr)
-        return 1
     failed = False
     for p, run, convert, keep in jobs:
         try:
@@ -685,8 +726,6 @@ def main(argv):
         except (OSError, ValueError) as e:
             print(f"{p}: {e}", file=sys.stderr)
             failed = True
-    if lock is not None:
-        os.close(lock)
     return 1 if failed else 0
 
 
