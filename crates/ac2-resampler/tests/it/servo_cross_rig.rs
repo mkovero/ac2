@@ -164,3 +164,41 @@ fn a_rate_step_is_followed_only_slowly() {
     );
     assert!(followed(0.63).is_none_or(|t| t > 180.0));
 }
+
+/// A snapshot put back forgets what the stamps since told the estimate (here, stamps a
+/// millisecond off, which would pull its rate), while the blocks handed out continue from
+/// the last one.
+#[test]
+fn a_restored_snapshot_forgets_later_stamps_and_keeps_the_blocks_continuous() {
+    const FS_U: u32 = 48_000;
+    let mut s = Servo::new(ServoConfig::cross_rig(), FS_U).unwrap();
+    let ppm = 7.3;
+    let stamp = |s: &mut Servo, sec: u64, off_ns: u64| {
+        let index = sec * u64::from(FS_U);
+        let ns = (index as f64 * 1e9 / f64::from(FS_U) / (1.0 + ppm * 1e-6)) as u64;
+        s.observe_stamp(index, MediaTime::from_nanos(ns + off_ns + 1_000_000_000))
+    };
+    let mut first = 0u64;
+    let len = 4800usize;
+    for sec in 0..40 {
+        stamp(&mut s, sec, 0);
+        for _ in 0..10 {
+            let _ = s.block(first, len);
+            first += len as u64;
+        }
+    }
+    let now = MediaTime::from_nanos(41_000_000_000);
+    let before = s.status(now).rate_ppm.unwrap();
+    let snap = s.snapshot();
+    let (pos, step) = s.block(first, len).unwrap();
+    let next = pos.advanced(step, len as u64).unwrap();
+    first += len as u64;
+    for sec in 40..43 {
+        stamp(&mut s, sec, 1_000_000);
+    }
+    assert!((s.status(now).rate_ppm.unwrap() - before).abs() > 0.01);
+    s.restore(snap);
+    assert_eq!(s.status(now).rate_ppm.unwrap(), before);
+    let (pos, _) = s.block(first, len).unwrap();
+    assert_eq!(pos, next, "the next block continues the last");
+}

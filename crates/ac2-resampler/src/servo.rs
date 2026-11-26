@@ -374,6 +374,13 @@ struct Kept {
     at: i128,
 }
 
+/// A servo's estimate at one moment ([`Servo::snapshot`]); opaque.
+#[derive(Clone, Copy, Debug)]
+pub struct Snapshot {
+    track: Option<Track>,
+    kept: Option<Kept>,
+}
+
 /// Re-times a free-running device onto the media clock: from stamps and audio delays, the
 /// device position of each media-clock output sample. See the module docs.
 #[derive(Clone, Debug)]
@@ -425,6 +432,23 @@ impl Servo {
         self.track = None;
         self.kept = None;
         self.handed.clear();
+    }
+
+    /// The estimate as it stands, for [`Servo::restore`].
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            track: self.track,
+            kept: self.kept,
+        }
+    }
+
+    /// Puts back an estimate from [`Servo::snapshot`]: what the stamps and audio observed
+    /// since told it is forgotten, as if they had never come. The positions handed out are
+    /// kept, so the next block continues from the last one and steers back to the restored
+    /// estimate as from any correction.
+    pub fn restore(&mut self, s: Snapshot) {
+        self.track = s.track;
+        self.kept = s.kept;
     }
 
     /// After a gap in the input or a device restart: the phase is gone (and so is the audio
