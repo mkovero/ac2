@@ -7,7 +7,9 @@ whole and whose logs it continues (`crates/ac2d/tests/it/converted.rs`, which al
 both logs from this build's format code).
 """
 
+import contextlib
 import errno
+import io
 import json
 import os
 import shutil
@@ -441,6 +443,56 @@ class Logs(unittest.TestCase):
                 self.assertEqual(convert.main(["--logs", self.d]), 1)
         self.assertEqual(read(self.spl), read(os.path.join(OLD, "logs/spl/1-1.csv")))
         self.assertEqual(log_backups(self.spl), [])
+
+
+class Directories(unittest.TestCase):
+    """A directory argument that names no file of a kind this converts is a failed run: in a
+    deploy it is a wrong path, and the real files would be left for the new daemon to set
+    aside."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = os.path.join(self.tmp.name, "host")
+        shutil.copytree(OLD, self.d)
+        os.chmod(os.path.join(self.d, "authorized_clients"), 0o600)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_main(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = convert.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_an_empty_directory_is_nothing_to_convert(self):
+        empty = os.path.join(self.tmp.name, "empty")
+        os.mkdir(empty)
+        for flag in ("--logs", "--plans"):
+            code, _, err = self.run_main([flag, empty])
+            self.assertEqual(code, 1, flag)
+            self.assertIn(f"{empty}: nothing to convert", err, flag)
+
+    def test_only_foreign_csvs_is_nothing_to_convert_and_the_rest_converts(self):
+        foreign = os.path.join(self.tmp.name, "foreign")
+        os.mkdir(foreign)
+        with open(os.path.join(foreign, "notes.csv"), "w") as f:
+            f.write("a,b\n1,2\n")
+        rig = os.path.join(self.d, "rig.json")
+        code, out, err = self.run_main(["--rig", rig, "--logs", foreign])
+        self.assertEqual(code, 1)
+        self.assertIn(f"{foreign}: nothing to convert", err)
+        self.assertIn(f"{rig}: converted", out)
+        self.assertTrue(same(rig, os.path.join(NEW, "rig.json")))
+        self.assertEqual(read(os.path.join(foreign, "notes.csv")), b"a,b\n1,2\n")
+
+    def test_a_second_run_finds_every_file_already_converted(self):
+        self.assertEqual(self.run_main(args(self.d))[0], 0)
+        code, out, err = self.run_main(args(self.d))
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"{os.path.join(self.d, 'plans')}: 1 already converted", out)
+        self.assertIn(f"{os.path.join(self.d, 'logs')}: {len(LOGS)} already converted", out)
+        self.assertNotIn("nothing to convert", err)
 
 
 class Rig12(unittest.TestCase):

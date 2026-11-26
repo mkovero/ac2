@@ -148,7 +148,9 @@ saved sessions and rig meters' logs; first line only, each original kept as
 `<name>.v3-<time>` / `.v2-`, a hard link to it). The backup keeps the old file on disk, so
 every log takes twice its size until the backups are deleted: check `df` first (the
 converter refuses a log without room for its copy plus 64 MiB, converts the rest and exits
-non-zero), and delete the `.v3-` / `.v2-` backups by hand once the 107 daemon has run and
+non-zero; a `--logs` or `--plans` directory with no log or plan in it, converted or not,
+prints `<dir>: nothing to convert` and also exits non-zero, since it is a wrong path), and
+delete the `.v3-` / `.v2-` backups by hand once the 107 daemon has run and
 every meter's log is seen to continue (the autosave never deletes them). Stop and
 disable the units before the run, as for 106 (`systemctl --user disable --now ac2d`; on the
 Pis `uctl disable --now ac2d`), enable and start them after it, and check each is active

@@ -34,7 +34,13 @@ which its unit counts as a clean exit and does not restart.
 Each file is rewritten atomically; the original is kept beside it as `<name>.pre106` (the
 name the first run of this converter gave its backups; a sidecar: `<name>.pre107`; `.1`,
 `.2`, … appended when an earlier run's backup is there: none is ever written over).
-A file already in the new shape is left alone. Covers, per file:
+A file already in the new shape is left alone, so a second run changes nothing and exits 0.
+A directory argument (`--plans`, `--logs`) in which no file is of a kind this converts, none
+to convert and none already converted, prints `<dir>: nothing to convert` and the run exits
+non-zero, the other arguments converted all the same: such a directory is most likely the
+wrong path (`~` under `sudo -u` is the invoking user's home), and the files left behind would
+be set aside by the new daemon. A directory with every file already converted prints
+`<dir>: <n> already converted`. Covers, per file:
 
 - rig.json (rig settings) 11 or 12 -> 13: `monitor_session` -> `monitor_stream`; a band
   transfer's bands tagged by `type`, not `status`; a paired rig without `data` (its data
@@ -461,14 +467,20 @@ def write_beside(path, text, keep_suffix, mode=None):
     print(f"{path}: converted (original kept as {keep})")
 
 
+# What a rewrite did with a file: `None` when it is no file of a kind this converts.
+CONVERTED = "converted"
+ALREADY = "already"
+
+
 def rewrite(path, convert, keep_suffix=PRE106):
     with open(path, encoding="utf-8") as f:
         doc = json.load(f)
     new = convert(doc)
     if new is None:
         print(f"{path}: already converted")
-        return
+        return ALREADY
     write_beside(path, json.dumps(new, indent=2, ensure_ascii=False) + "\n", keep_suffix)
+    return CONVERTED
 
 
 def rewrite_auth(path, _convert, keep_suffix=PRE106):
@@ -476,10 +488,11 @@ def rewrite_auth(path, _convert, keep_suffix=PRE106):
         new = convert_auth(f.read())
     if new is None:
         print(f"{path}: already converted")
-        return
+        return ALREADY
     # Whoever may write the list may make any key an operator: the daemon refuses one that
     # another user or the group could write.
     write_beside(path, new, keep_suffix, mode=0o600)
+    return CONVERTED
 
 
 # First line of each log kind: (version the 107 daemon reads, version this converts from).
@@ -512,18 +525,19 @@ def rewrite_log(path, _convert, _keep):
     with open(path, "rb") as f:
         first = f.readline(FIRST_LINE_MAX)
     if not first.endswith(b"\n"):
-        return
+        return None
     try:
         new = convert_log(first[:-1].decode("utf-8"))
     except UnicodeDecodeError:
         new = ""
     if new is None:
         print(f"{path}: already converted")
-        return
+        return ALREADY
     if new == "":
-        return
+        return None
     tag = "v" + first[:-1].decode("utf-8").rsplit("v", 1)[1]
     write_log(path, new.encode("utf-8") + b"\n", len(first), keep_log(tag))
+    return CONVERTED
 
 
 # Free space a log's conversion leaves on its filesystem at least, bytes: room for the
@@ -697,35 +711,59 @@ def main(argv):
 
 def convert_all(args):
     """Every job `args` names, the daemon's lock held: 1 when any failed."""
-    jobs = [(p, rewrite, convert_rig, PRE106) for p in args.rig]
-    jobs += [(p, rewrite, convert_cal, PRE106) for p in args.cal]
-    jobs += [(p, rewrite_auth, None, PRE106) for p in args.auth]
-    # Taken by suffix, so neither a kept original (`….ac2rec.json.pre107`) nor a recording
-    # being deleted (a hidden `.<name>.ac2rec.json.deleting`) is converted.
-    for dirs, suffix, convert, keep in [
-        (args.plans, ".json", convert_plan, PRE106),
-        (args.recordings, RAW_SUFFIX, convert_sidecar, PRE107),
-    ]:
-        for d in dirs:
-            try:
-                names = sorted(n for n in os.listdir(d) if n.endswith(suffix))
-            except OSError as e:
-                print(f"{d}: {e}", file=sys.stderr)
-                return 1
-            jobs += [(os.path.join(d, n), rewrite, convert, keep) for n in names]
-    for d in args.logs:
+    # Each job: (file, rewrite, convert, backup suffix, the directory argument it was found
+    # under or None).
+    jobs = [(p, rewrite, convert_rig, PRE106, None) for p in args.rig]
+    jobs += [(p, rewrite, convert_cal, PRE106, None) for p in args.cal]
+    jobs += [(p, rewrite_auth, None, PRE106, None) for p in args.auth]
+    dirs = []
+    for d in args.plans:
         try:
-            jobs += [(p, rewrite_log, None, None) for p in log_files(d)]
+            names = sorted(n for n in os.listdir(d) if n.endswith(".json"))
         except OSError as e:
             print(f"{d}: {e}", file=sys.stderr)
             return 1
-    failed = False
-    for p, run, convert, keep in jobs:
+        jobs += [(os.path.join(d, n), rewrite, convert_plan, PRE106, d) for n in names]
+        dirs.append(d)
+    # Taken by suffix, so neither a kept original (`….ac2rec.json.pre107`) nor a recording
+    # being deleted (a hidden `.<name>.ac2rec.json.deleting`) is converted. A recording
+    # directory with no sidecar is a host that has kept no recording, not a wrong path.
+    for d in args.recordings:
         try:
-            run(p, convert, keep)
+            names = sorted(n for n in os.listdir(d) if n.endswith(RAW_SUFFIX))
+        except OSError as e:
+            print(f"{d}: {e}", file=sys.stderr)
+            return 1
+        jobs += [(os.path.join(d, n), rewrite, convert_sidecar, PRE107, None) for n in names]
+    for d in args.logs:
+        try:
+            jobs += [(p, rewrite_log, None, None, d) for p in log_files(d)]
+        except OSError as e:
+            print(f"{d}: {e}", file=sys.stderr)
+            return 1
+        dirs.append(d)
+    failed = False
+    # Per directory argument: files of a kind converted here (failed ones too), and those
+    # already in the new shape.
+    seen = {d: [0, 0] for d in dirs}
+    for p, run, convert, keep, d in jobs:
+        try:
+            done = run(p, convert, keep)
         except (OSError, ValueError) as e:
             print(f"{p}: {e}", file=sys.stderr)
             failed = True
+            done = CONVERTED
+        if d is not None and done is not None:
+            seen[d][0 if done == CONVERTED else 1] += 1
+    for d, (to_convert, already) in seen.items():
+        # A directory that names no file of these kinds is most likely the wrong path (a
+        # `~` that expanded to another user's home): a success here would leave the real
+        # files unconverted for the new daemon to set aside, a meter's history lost.
+        if to_convert == 0 and already == 0:
+            print(f"{d}: nothing to convert", file=sys.stderr)
+            failed = True
+        elif to_convert == 0:
+            print(f"{d}: {already} already converted")
     return 1 if failed else 0
 
 
