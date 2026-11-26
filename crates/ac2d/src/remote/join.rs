@@ -615,7 +615,10 @@ impl Joiner {
             // audio that arrives is never lost to the servo's state.
             let mut quiet = false;
             // The servo owns the input's map, counted blocks included: what the count path
-            // moves k by is never a slip of the input (§3.2), only a hole in its ring.
+            // moves k by moves no relation across the rigs (§3.2), so it is not marked; while
+            // the column is the count path's it is still audio lost to a use of the input
+            // alone, so it is counted. In the hand-over stretch k is still the anchor's, which
+            // the first placed block's slip moves from: a move of it is marked.
             let mut owned = false;
             if tracking
                 && i.anchor == Some(Anchor::SystemTime)
@@ -625,7 +628,7 @@ impl Joiner {
                 // one that never came is loss, a gap.
                 let late_frame = t.push(h.start_sample, &a.samples, gap) && t.on_track;
                 quiet = t.on_track && !i.counted;
-                owned = t.on_track;
+                owned = t.on_track && !i.handing;
                 if late_frame && quiet {
                     late(i, now);
                 }
@@ -639,7 +642,7 @@ impl Joiner {
                 {
                     // The ring ran dry: move the map so audio lands with half the slack.
                     let to = latest as i64 - link as i64 / 2;
-                    slip(i, to - stop, released, owned);
+                    slip(i, to - stop, released, quiet, owned);
                 }
                 continue;
             }
@@ -652,7 +655,7 @@ impl Joiner {
                 // Audio landing more than a link offset ahead of the present: the ring
                 // runs over.
                 let to = latest as i64 - link as i64 / 2;
-                slip(i, to - stop, released, owned);
+                slip(i, to - stop, released, quiet, owned);
                 continue;
             }
             if !quiet {
@@ -855,8 +858,10 @@ fn behind(i: &mut InputState, now: Instant, quiet: bool) {
 }
 
 /// Moves k by `by` samples: the ring starts over at the new map, one gap. In `quiet` the
-/// input's map is the servo's, so the move is neither counted nor marked.
-fn slip(i: &mut InputState, by: i64, released: u64, quiet: bool) {
+/// column is the servo's, so the move is neither counted nor marked; `owned`: the input's
+/// map is the servo's, so the move is counted (audio lost to the count path's column) but
+/// not marked.
+fn slip(i: &mut InputState, by: i64, released: u64, quiet: bool, owned: bool) {
     if by == 0 {
         return;
     }
@@ -866,12 +871,22 @@ fn slip(i: &mut InputState, by: i64, released: u64, quiet: bool) {
     i.late_run = None;
     i.ring.clear();
     i.ring_start = released;
-    if quiet {
+    if !quiet {
+        slip_counted(i, by, !owned);
+    }
+}
+
+/// A move of the input's k by `by`, in its figures and the log; `mark`: on the next
+/// released block too.
+fn slip_counted(i: &mut InputState, by: i64, mark: bool) {
+    if by == 0 {
         return;
     }
     i.slips += 1;
     i.last_slip = Some(by);
-    i.pending_slip += by;
+    if mark {
+        i.pending_slip += by;
+    }
     tracing::warn!("remote input {} slipped {by} samples", i.slot);
 }
 

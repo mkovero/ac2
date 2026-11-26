@@ -110,6 +110,12 @@ impl Joiner {
                 // only, which no relation across the rigs used.
                 if std::mem::take(&mut i.handing) && by != 0 {
                     marks.slip(col, by);
+                    i.slips += 1;
+                    i.last_slip = Some(by);
+                    tracing::info!(
+                        "remote input {}: on the clock servo, its map moved {by} samples",
+                        i.slot
+                    );
                 }
             }
             if let Some(ppb) = rig.track.mark() {

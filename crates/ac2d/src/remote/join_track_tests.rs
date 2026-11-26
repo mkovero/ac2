@@ -410,7 +410,8 @@ fn a_tracked_rig_hands_over_then_resamples_onto_its_true_time() {
     assert_eq!(servo.reacquired, 0);
     assert_eq!(servo.stamps_from, None);
     for i in &inputs {
-        assert_eq!(i.slips, 0);
+        // The hand-over's own move from the anchor's k, and no other.
+        assert!(i.slips <= 1, "{i:?}");
         assert_eq!(i.late_frames, 0);
         let m = i.arrival_margin.expect("margin").0;
         // At least this rig's hand-off plus the 0.2 ms slack, within the link offset.
@@ -589,6 +590,7 @@ fn a_stalled_frame_is_late_and_the_margin_falls_by_the_stall() {
     p.take();
     let (inputs, _) = p.report().expect("reported");
     let steady = inputs[0].arrival_margin.expect("margin").0;
+    let slips = inputs[0].slips;
     assert_eq!(inputs[0].late_frames, 0);
     // The remote rig's frames held back on the link 50 ms past the margin, then arriving at
     // once.
@@ -619,7 +621,7 @@ fn a_stalled_frame_is_late_and_the_margin_falls_by_the_stall() {
     assert!(low < 0.0, "{low}");
     assert!(late_blocks > 0);
     assert!(inputs[0].late_frames > 0);
-    assert_eq!(inputs[0].slips, 0, "a tracked input never slips");
+    assert_eq!(inputs[0].slips, slips, "a tracked input never slips");
 }
 
 #[test]
