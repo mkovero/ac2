@@ -885,7 +885,9 @@ pub enum RemotePlacement {
     stopped*; stamps back: Tracked); `ClockStep` +5.6 ppm (re-acquired once, Measuring,
     Tracked again within 80 s: 21 s detection + 23 s acquisition + ticks and slack);
     a transfer function across the rigs on a fixed delay through all of them: no slip on the
-    input past the hand-over's, none on the transfer function, the set delay unchanged and
+    input past the hand-over's but one over the source's own lost frames (where a block of
+    it fell to the count path, counted, no larger than the loss), none on the transfer
+    function, the set delay unchanged and
     the arrival found within 0.5 sample of where it was before; an SPL meter on the input
     reading through all of them;
   - an SPL meter on the tracked input (`tracked/spl.rs`): stamps stopped with a source gap

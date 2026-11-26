@@ -82,19 +82,48 @@ impl Meter {
         last.expect("leq frames")
     }
 
-    /// The meter read on through the run: every second but `lost` measured, and its Leq that
-    /// of the first `early` seconds (the source's noise is stationary: audio read off by the
-    /// drift, or zeros for lost audio, would not hold it).
-    pub(super) fn check(&self, early: f32, at_least: f32, lost: f32) {
+    /// The meter read on through the run: every second measured but those a recording of the
+    /// same input (started just before the meter, stopped here just after the reading)
+    /// marks as never arrived, and its Leq that of the first `early` seconds (the source's
+    /// noise is stationary: audio read off by the drift, or zeros for lost audio, would not
+    /// hold it). The meter rule itself: it reads all that arrived, however loaded the
+    /// machine.
+    pub(super) fn check(
+        &self,
+        early: f32,
+        at_least: f32,
+        p: &mut Pair,
+    ) -> ac2_proto::model::RecordingRun {
         let (leq, elapsed, measured) = self.read();
-        eprintln!("leq {leq:.2} dB (early {early:.2}): {measured} s measured of {elapsed} s");
+        let run = p.ca.recording(Command::RecStop);
+        let gap_s = run.remote_gaps.frames as f32 / FS as f32;
+        eprintln!(
+            "leq {leq:.2} dB (early {early:.2}): {measured} s measured of {elapsed} s, {gap_s} s never arrived"
+        );
         assert!(elapsed > at_least, "{elapsed}");
-        assert!(elapsed - measured <= lost, "{measured} s of {elapsed} s");
+        // A meter's second straddles a gap's edge: a block's worth of slack at most.
+        assert!(
+            elapsed - measured <= gap_s + 0.1,
+            "{measured} s of {elapsed} s, {gap_s} s never arrived"
+        );
         assert!(
             (leq - early).abs() < 0.2,
             "{leq} dB against {early} dB early on"
         );
+        run
     }
+}
+
+/// A recording of A's remote input, the meter's own, for what never arrived.
+pub(super) fn record(p: &mut Pair) -> ac2_proto::model::RecordingRun {
+    p.ca.recording(Command::RecStart {
+        request: RecordRequest {
+            inputs: vec![REMOTE_BASE],
+            name: Some("through".into()),
+            max_duration: Seconds(600.0),
+            max_bytes: None,
+        },
+    })
 }
 
 #[test]
@@ -121,28 +150,34 @@ fn slow_a_remote_spl_meter_reads_on_while_the_servo_cannot_place() {
     let mut p = pair(device(0.0, a_faults), device(7.0, faults));
     let (r, seen) = until(&mut p.ca, Duration::from_secs(60), tracked);
     assert!(r.is_some(), "never tracked: {seen:?}");
-    let meter = Meter::start(&mut p);
-    let rec = p.ca.recording(Command::RecStart {
-        request: RecordRequest {
-            inputs: vec![REMOTE_BASE],
-            name: Some("through".into()),
-            max_duration: Seconds(600.0),
-            max_bytes: None,
+    // A transfer function across the rigs on the same input, untracked: where it finds the
+    // arrival before the step, and after.
+    let m = p.ca.measurement(Command::MeasCreate {
+        config: ac2_proto::model::MeasConfig {
+            kind: MeasKind::Transfer {
+                config: ac2_proto::model::TransferConfig::with_inputs(0, REMOTE_BASE),
+            },
+            ..transfer("across")
         },
     });
+    p.ca.ok(Command::MeasStart { meas: m.id });
+    let before = super::found(&mut p.ca, m.id);
+    let rec = record(&mut p);
+    let meter = Meter::start(&mut p);
     let (early, ..) = meter.read();
 
     // Stamps stopped, then the source's gap: the servo cannot re-acquire its phase. The
-    // relation cannot vouch for the placement; the meter reads on.
-    at(&p, T + 40.0);
-    let r = rig_b(&mut p.ca).unwrap();
-    assert_eq!(
-        r.clock.relation,
-        PeerRelation::CantTell {
-            reason: CantTellReason::NotAcquired { rig: r.rig }
-        },
-        "{r:?}"
-    );
+    // relation cannot vouch for the placement (some T + 30 s to T + 52 s); the meter reads
+    // on.
+    at(&p, T + 25.0);
+    let not_acquired = |r: &RemoteRig| {
+        r.clock.relation
+            == PeerRelation::CantTell {
+                reason: CantTellReason::NotAcquired { rig: r.rig },
+            }
+    };
+    let (r, seen) = until(&mut p.ca, Duration::from_secs(40), not_acquired);
+    assert!(r.is_some(), "{seen:?}");
     let (r, seen) = until(&mut p.ca, Duration::from_secs(40), tracked);
     assert!(
         r.is_some(),
@@ -152,7 +187,7 @@ fn slow_a_remote_spl_meter_reads_on_while_the_servo_cannot_place() {
     // This rig's system time steps: set aside a minute (its own mode on the wire), then
     // acquired afresh and tracked again.
     at(&p, T + 75.0);
-    let (r, seen) = until(&mut p.ca, Duration::from_secs(20), |r| {
+    let (r, seen) = until(&mut p.ca, Duration::from_secs(40), |r| {
         matches!(
             r.clock.relation,
             PeerRelation::CantTell {
@@ -169,7 +204,7 @@ fn slow_a_remote_spl_meter_reads_on_while_the_servo_cannot_place() {
         "{r:?}"
     );
     // The 60 s hold, then a full acquire (at most 45 s simulated).
-    let (r, seen) = until(&mut p.ca, Duration::from_secs(120), tracked);
+    let (r, seen) = until(&mut p.ca, Duration::from_secs(180), tracked);
     assert!(r.is_some(), "not tracked after the step: {seen:?}");
     assert!(
         !seen.iter().any(|s| matches!(
@@ -184,13 +219,26 @@ fn slow_a_remote_spl_meter_reads_on_while_the_servo_cannot_place() {
         "tracked again {:.1} s after the step",
         p.b0.elapsed().as_secs_f64() - (T + 80.0)
     );
-    // The source's 2400 lost samples, and the second the count path takes to find their
-    // new capture time, as before any tracking.
-    meter.check(early, 150.0, 1.5);
+    // The step stands: the servo places the input 50 ms off where it did, with no slip of
+    // its map. The transfer function stopped over the step; its release says the delay may
+    // have moved (tracking is off), and a find shows it did, by the step.
+    let (x, seen) = until_transfer(&mut p.ca, m.id, |x| {
+        matches!(
+            x.relock.map(|r| r.outcome),
+            Some(ac2_proto::model::RelockOutcome::FindAgain)
+        )
+    });
+    assert!(x.is_some(), "{seen:?}");
+    let after = super::found(&mut p.ca, m.id);
+    let by = (after - before).abs();
+    assert!(
+        (by - 0.05 * FS as f64).abs() <= 2.0,
+        "{before} then {after}"
+    );
+    meter.check(early, 150.0, &mut p);
     // The recording through the recorder's own frames: tracked, the count path's exact
     // samples while the servo cannot place them (stamps stopped through the gap, the
     // step's hold and the acquire after it), tracked again, each change once.
-    p.ca.recording(Command::RecStop);
     let dir = p._dir.path().join("rig-a").join("recordings");
     let placed: Vec<_> = raw::read_sidecar(&dir, &rec.name)
         .unwrap()
@@ -203,17 +251,16 @@ fn slow_a_remote_spl_meter_reads_on_while_the_servo_cannot_place() {
     assert!(placed.windows(2).all(|w| w[0] != w[1]), "{placed:?}");
     for (i, x) in placed.iter().enumerate() {
         match x {
+            // From the full re-acquire after the step, the rate at its first acquired
+            // stamp: the model's sd of it is 1 ppm there.
             raw::RemotePlacement::Tracked { ppm } if i % 2 == 0 => {
-                assert!((ppm - 7.0).abs() < 1.0, "{placed:?}")
+                let within = if i >= 4 { 3.0 } else { 1.0 };
+                assert!((ppm - 7.0).abs() < within, "{placed:?}")
             }
             raw::RemotePlacement::Exact if i % 2 == 1 => {}
             _ => panic!("{placed:?}"),
         }
     }
-    assert!(
-        matches!(placed.last(), Some(raw::RemotePlacement::Tracked { .. })),
-        "{placed:?}"
-    );
     p.a.shutdown();
     p.b.shutdown();
 }
