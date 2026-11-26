@@ -1,8 +1,8 @@
 """Checks of convert.py: `python3 -I tools/proto-next/test_convert.py`.
 
 `samples/old` holds a file of every format the converter converts, as the 105 daemon wrote
-them; `samples/new` what the converter makes of them, which the 106 daemon loads whole
-(`crates/ac2d/tests/it/converted.rs`).
+them (a raw-capture sidecar as the 106 daemon wrote it); `samples/new` what the converter
+makes of them, which the current daemon loads whole (`crates/ac2d/tests/it/converted.rs`).
 """
 
 import json
@@ -19,7 +19,14 @@ import convert  # noqa: E402
 
 OLD = os.path.join(HERE, "samples", "old")
 NEW = os.path.join(HERE, "samples", "new")
-FILES = ["rig.json", "calibrations.json", "plans/Hall.json", "authorized_clients"]
+FILES = [
+    "rig.json",
+    "calibrations.json",
+    "plans/Hall.json",
+    "authorized_clients",
+    "recordings/take.ac2rec.json",
+    "recordings/local.ac2rec.json",
+]
 
 
 def args(d):
@@ -28,7 +35,13 @@ def args(d):
         "--cal", os.path.join(d, "calibrations.json"),
         "--plans", os.path.join(d, "plans"),
         "--auth", os.path.join(d, "authorized_clients"),
+        "--recordings", os.path.join(d, "recordings"),
     ]
+
+
+def kept(f):
+    """Where the converter keeps the original of sample file `f`."""
+    return f + (".pre107" if f.endswith(".ac2rec.json") else ".pre106")
 
 
 def read(p):
@@ -63,7 +76,7 @@ class Samples(unittest.TestCase):
         self.assertEqual(convert.main(args(self.d)), 0)
         for f in FILES:
             self.assertTrue(same(os.path.join(self.d, f), os.path.join(NEW, f)), f)
-            self.assertEqual(read(os.path.join(self.d, f + ".pre106")), read(os.path.join(OLD, f)), f)
+            self.assertEqual(read(os.path.join(self.d, kept(f))), read(os.path.join(OLD, f)), f)
 
     def test_a_second_run_changes_nothing(self):
         self.assertEqual(convert.main(args(self.d)), 0)
@@ -78,6 +91,7 @@ class Samples(unittest.TestCase):
             ("rig.json", convert.convert_rig),
             ("calibrations.json", convert.convert_cal),
             ("plans/Hall.json", convert.convert_plan),
+            ("recordings/take.ac2rec.json", convert.convert_sidecar),
         ]:
             with open(os.path.join(NEW, f), encoding="utf-8") as fh:
                 self.assertIsNone(conv(json.load(fh)), f)
@@ -94,6 +108,8 @@ class Samples(unittest.TestCase):
         self.assertEqual(mode("rig.json.pre106"), 0o640)
         self.assertEqual(mode("authorized_clients"), 0o600)
         self.assertEqual(mode("authorized_clients.pre106"), 0o600)
+        take = "recordings/take.ac2rec.json"
+        self.assertEqual(mode(kept(take)), mode(take))
 
     @unittest.skipUnless(hasattr(os, "geteuid"), "no file owners")
     def test_a_file_of_another_user_is_refused_untouched(self):
@@ -110,6 +126,61 @@ class Samples(unittest.TestCase):
             self.assertEqual(convert.main(["--rig", p]), 1)
         self.assertEqual(read(p), read(os.path.join(OLD, "calibrations.json")))
         self.assertFalse(os.path.exists(p + ".pre106"))
+
+
+def sidecar():
+    with open(os.path.join(OLD, "recordings", "take.ac2rec.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+class Sidecars(unittest.TestCase):
+    def test_each_remote_channel_is_placed_exactly_from_the_first_frame(self):
+        new = convert.convert_sidecar(sidecar())
+        self.assertEqual(new["version"], 5)
+        self.assertEqual(
+            new["remote_timing"],
+            [
+                {"channel": 1, "frame": 0, "stream_sample": 1000, "placed": {"type": "exact"}},
+                {"channel": 3, "frame": 0, "stream_sample": 1000, "placed": {"type": "exact"}},
+            ],
+        )
+
+    def test_a_recording_without_frames_has_no_placement(self):
+        doc = sidecar()
+        doc["end"]["frames"] = 0
+        self.assertEqual(convert.convert_sidecar(doc)["remote_timing"], [])
+
+    def test_an_unfinished_recording_keeps_its_placements_for_recovery_to_trim(self):
+        doc = sidecar()
+        doc["end"] = None
+        self.assertEqual(len(convert.convert_sidecar(doc)["remote_timing"]), 2)
+
+    def test_a_105_capture_is_refused_saying_to_keep_the_wav(self):
+        doc = sidecar()
+        doc["version"] = 3
+        with self.assertRaisesRegex(ValueError, "keep the WAV"):
+            convert.convert_sidecar(doc)
+
+    def test_only_sidecars_are_taken_from_a_recording_directory(self):
+        with tempfile.TemporaryDirectory() as d:
+            shutil.copy(os.path.join(OLD, "recordings", "take.ac2rec.json"), d)
+            for n in [
+                "take.wav",
+                ".gone.ac2rec.json.deleting",
+                "notes.json",
+                "older.ac2rec.json.pre107",
+            ]:
+                with open(os.path.join(d, n), "w") as f:
+                    f.write("not a sidecar\n")
+            self.assertEqual(convert.main(["--recordings", d]), 0)
+            self.assertEqual(read(os.path.join(d, "take.wav")), b"not a sidecar\n")
+            self.assertEqual(
+                sorted(os.listdir(d)),
+                sorted([
+                    ".gone.ac2rec.json.deleting", "notes.json", "older.ac2rec.json.pre107",
+                    "take.ac2rec.json", "take.ac2rec.json.pre107", "take.wav",
+                ]),
+            )
 
 
 class Backups(unittest.TestCase):

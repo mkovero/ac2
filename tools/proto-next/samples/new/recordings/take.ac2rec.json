@@ -1,0 +1,171 @@
+{
+  "format": "ac2-raw-capture",
+  "version": 5,
+  "software": {
+    "ac2": "ac2d 0.1.0",
+    "build": "2b008841",
+    "protocol": 106
+  },
+  "audio": {
+    "file": "take.wav",
+    "sample_rate_hz": 48000,
+    "channels": [
+      {
+        "input": 0,
+        "remote": null,
+        "name": "Loop return",
+        "mic": null,
+        "roles": [
+          {
+            "type": "loopback"
+          },
+          {
+            "type": "reference",
+            "measurement": "main"
+          }
+        ]
+      },
+      {
+        "input": 32768,
+        "remote": {
+          "slot": 0,
+          "rig": "18446744073709551557",
+          "rig_name": "ketunkolo",
+          "channel": 1
+        },
+        "name": "ketunkolo In 2",
+        "mic": null,
+        "roles": []
+      },
+      {
+        "input": 1,
+        "remote": null,
+        "name": "Room mic",
+        "mic": "M30",
+        "roles": [
+          {
+            "type": "measured",
+            "measurement": "main"
+          }
+        ]
+      },
+      {
+        "input": 32769,
+        "remote": {
+          "slot": 1,
+          "rig": "18446744073709551557",
+          "rig_name": "ketunkolo",
+          "channel": 2
+        },
+        "name": "ketunkolo In 3",
+        "mic": null,
+        "roles": []
+      }
+    ]
+  },
+  "device": {
+    "backend": "jack",
+    "input_device": "system",
+    "output_device": "system",
+    "buffer_frames": 256,
+    "clock": "single_callback",
+    "stream_epoch": 3,
+    "loopback": {
+      "output": 0,
+      "input": 0
+    }
+  },
+  "start": {
+    "stream_sample": 1000,
+    "wall_ns": "1790000000000000000",
+    "utc": "2026-09-21T14:13:20.000Z"
+  },
+  "end": {
+    "at": {
+      "stream_sample": 3200,
+      "wall_ns": "1790000000025000000",
+      "utc": "2026-09-21T14:13:20.025Z"
+    },
+    "frames": 1200,
+    "reason": {
+      "type": "stopped"
+    }
+  },
+  "limits": {
+    "max_duration": 60.0,
+    "max_bytes": null
+  },
+  "started_by": "alice",
+  "initial": {
+    "measurements": [],
+    "delays": [],
+    "generator": {
+      "armed": false,
+      "ceiling": -10.0,
+      "ceiling_bound": -10.0,
+      "firing": false,
+      "last_action": null,
+      "owner": null,
+      "owner_local": false,
+      "settings": null
+    },
+    "inputs": [],
+    "calibrations": []
+  },
+  "timeline": [],
+  "discontinuities": [
+    {
+      "frame": 256,
+      "stream_sample": 1256,
+      "lost_frames": 0,
+      "estimated": false,
+      "causes": [
+        "xrun"
+      ]
+    },
+    {
+      "frame": 512,
+      "stream_sample": 2512,
+      "lost_frames": 1000,
+      "estimated": false,
+      "causes": [
+        "recorder_behind"
+      ]
+    }
+  ],
+  "remote_gaps": [
+    {
+      "channel": 1,
+      "frame": 280,
+      "stream_sample": 1280,
+      "frames": 64,
+      "late": true
+    }
+  ],
+  "remote_slips": [
+    {
+      "channel": 3,
+      "frame": 800,
+      "stream_sample": 2800,
+      "samples": -3
+    }
+  ],
+  "remote_timing": [
+    {
+      "channel": 1,
+      "frame": 0,
+      "stream_sample": 1000,
+      "placed": {
+        "type": "exact"
+      }
+    },
+    {
+      "channel": 3,
+      "frame": 0,
+      "stream_sample": 1000,
+      "placed": {
+        "type": "exact"
+      }
+    }
+  ]
+}

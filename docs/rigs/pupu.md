@@ -290,6 +290,19 @@ fresh `rig.json`: the converted file replaces it.
    back in `/usr/local/bin`, `sync`, and `sudo ac2pi-ro` after the start), enable and start;
    verify as above.
 
+### Deploying PROTO 107: recordings (one time)
+
+The 107 daemon reads raw-capture sidecar version 5 only (`remote_timing`, from tracked
+clocks). Recordings made under 106 (sidecar 4) are converted with the 106 daemon stopped,
+before the first 107 start, as the daemon's user, on every host that records:
+`python3 convert.py --recordings ~/.local/share/ac2/recordings` (a meter:
+`sudo -u ac2 python3 convert.py --recordings /home/ac2/.local/share/ac2/recordings`; a daemon
+started with `--recordings` names another directory). Each remote channel gets one entry from
+the first frame, placed `exact` (nothing was resampled before tracking); the WAV files are not
+touched; each original is kept as `<name>.ac2rec.json.pre106`. A sidecar already at 5 is
+reported current; a 105 capture (sidecar 3) is refused and stays unreadable (keep the WAV).
+The files of the 106 round (`--rig`, `--cal`, `--plans`, `--auth`) are already current.
+
 **Reading thread costs:** `ac2d-control` at one wake per audio period (≈375/s at 96 kHz/256) is
 JACK's process thread (libjack threads take the name of the thread that opened the client), not
 the control loop. Most of the daemon's RSS is JACK's `/dev/shm/jack-*` mapping; compare

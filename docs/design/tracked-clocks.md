@@ -663,6 +663,8 @@ pub enum RemotePlacement {
 }
 ```
 
+  A version-4 sidecar (recorded before tracking) is brought to 5 by
+  `tools/proto-next/convert.py --recordings`: each remote channel placed `Exact` from frame 0.
   `jobs/record.rs::note_timing` writes an entry at the recording's first block for each
   remote channel (`Exact` when it has no `tracked` mark) and whenever its `tracked` mark
   changes: tracking on or off, or a `Full` re-acquire (the mark's rate is held between them,

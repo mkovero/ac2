@@ -5,7 +5,7 @@ Run once per host with the old daemon stopped, before the first start of a 106 d
 
     python3 tools/proto-next/convert.py --rig ~/.config/ac2/rig.json \
         --cal ~/.config/ac2/calibrations.json --plans ~/.local/share/ac2/plans \
-        --auth ~/.config/ac2/authorized_clients
+        --auth ~/.config/ac2/authorized_clients --recordings ~/.local/share/ac2/recordings
 
 A 106 daemon started before that sets an old authorized-clients file aside as
 `authorized_clients.damaged-<time>`: convert that file and put it back as
@@ -15,7 +15,8 @@ Run it as the daemon's user: a file another user owns is refused, since the rewr
 file would belong to whoever ran this.
 
 Each file is rewritten atomically; the original is kept beside it as `<name>.pre106`
-(`.pre106.1`, … when an earlier run's backup is there: none is ever written over).
+(a sidecar: `<name>.pre107`; `.1`, `.2`, … appended when an earlier run's backup is there:
+none is ever written over).
 A file already in the new shape is left alone. Covers, per file:
 
 - rig.json (rig settings) 11 -> 12: `monitor_session` -> `monitor_stream`; a band
@@ -32,6 +33,13 @@ A file already in the new shape is left alone. Covers, per file:
 - authorized clients (text, `<name> <key>` a line) -> `<name> <key> <role>`: every app's key
   becomes `operator` (what every key could do before roles); a rig's `rig=<id>` stays. No
   key is printed.
+- raw-capture sidecars (`--recordings DIR`: every `*.ac2rec.json` in it, the daemon's
+  recording directory, default `~/.local/share/ac2/recordings`) 4 -> 5, for the PROTO 107
+  round (run with the 106 daemon stopped, before the first 107 start): `remote_timing`
+  written out, one entry per remote channel from file frame 0, placed `exact`, since a
+  recording made before clock tracking never resampled a remote channel. The WAV beside it
+  is not touched. A version-3 sidecar (a 105 capture) is refused: those are not converted
+  (keep the WAV).
 
 Deleted once every host has been converted.
 """
@@ -48,6 +56,11 @@ CAL_FORMAT = "ac2-calibrations"
 PLAN_VERSION = 1
 AUTH_HEADER = "# ac2 authorized clients: <name> <Z85 CURVE public key> <operator | viewer | rig=<rig id>>"
 AUTH_ROLES = ("operator", "viewer")
+RAW_FORMAT = "ac2-raw-capture"
+RAW_SUFFIX = ".ac2rec.json"
+# Originals of the 106 round's files, and of the 107 round's sidecars.
+PRE106 = ".pre106"
+PRE107 = ".pre107"
 
 
 def retag(obj, old):
@@ -213,6 +226,37 @@ def convert_plan(doc):
     return out
 
 
+def convert_sidecar(doc):
+    """The raw-capture sidecar in version 5; raises ValueError on another version.
+
+    Every remote channel (one whose `remote` is set) gets the entry the version-5 recorder
+    writes at its first block for a channel the clock servo does not steer: from file frame
+    0, at the recording's first stream sample, placed exactly. A recording that wrote no
+    frames gets none, as the recorder writes none before a frame. An unfinished one (`end`
+    null) keeps its entries: the daemon's recovery drops those past what reached the disk."""
+    if not isinstance(doc, dict) or doc.get("format") != RAW_FORMAT:
+        raise ValueError(f"not {RAW_FORMAT}")
+    version = doc.get("version")
+    if version == 5:
+        return None
+    if version != 4:
+        raise ValueError(
+            f"sidecar version {version!r}; this converter reads 4 (captures from before"
+            " PROTO 106 are not converted: keep the WAV)"
+        )
+    end = doc.get("end")
+    written = end is None or int(end["frames"]) > 0
+    start = int(doc["start"]["stream_sample"])
+    out = dict(doc)
+    out["version"] = 5
+    out["remote_timing"] = [
+        {"channel": i, "frame": 0, "stream_sample": start, "placed": {"type": "exact"}}
+        for i, c in enumerate(doc["audio"]["channels"])
+        if written and c.get("remote") is not None
+    ]
+    return out
+
+
 def convert_auth(text):
     """The authorized-clients text with a role on every key line; `None` when every line
     has one. A line that is neither shape is an error naming its line number only: the
@@ -247,13 +291,13 @@ def sync_dir(d):
         os.close(fd)
 
 
-def keep_original(path, mode):
-    """Copies `path` beside it as `<path>.pre106`, or `.pre106.1`, `.2`, … when that is
+def keep_original(path, mode, suffix):
+    """Copies `path` beside it as `<path><suffix>`, or `<suffix>.1`, `.2`, … when that is
     taken: a backup made by an earlier run is the only copy of what it holds, so it is never
     written over. The copy is on disk before the original is replaced."""
     n = 0
     while True:
-        keep = path + ".pre106" + (f".{n}" if n else "")
+        keep = path + suffix + (f".{n}" if n else "")
         try:
             fd = os.open(keep, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             break
@@ -280,13 +324,13 @@ def check_owner(st):
         )
 
 
-def write_beside(path, text, mode=None):
+def write_beside(path, text, keep_suffix, mode=None):
     """Writes `text` over `path` atomically, with `mode` (default: its own); the original
-    kept beside it ([`keep_original`]), with the same mode."""
+    kept beside it as `<path><keep_suffix>` ([`keep_original`]), with the same mode."""
     st = os.stat(path)
     check_owner(st)
     mode = st.st_mode & 0o777 if mode is None else mode
-    keep = keep_original(path, mode)
+    keep = keep_original(path, mode, keep_suffix)
     d = os.path.dirname(os.path.abspath(path))
     fd, tmp = tempfile.mkstemp(dir=d, prefix=".convert-")
     os.chmod(tmp, mode)
@@ -299,17 +343,17 @@ def write_beside(path, text, mode=None):
     print(f"{path}: converted (original kept as {keep})")
 
 
-def rewrite(path, convert):
+def rewrite(path, convert, keep_suffix=PRE106):
     with open(path, encoding="utf-8") as f:
         doc = json.load(f)
     new = convert(doc)
     if new is None:
         print(f"{path}: already converted")
         return
-    write_beside(path, json.dumps(new, indent=2, ensure_ascii=False) + "\n")
+    write_beside(path, json.dumps(new, indent=2, ensure_ascii=False) + "\n", keep_suffix)
 
 
-def rewrite_auth(path, _convert):
+def rewrite_auth(path, _convert, keep_suffix=PRE106):
     with open(path, encoding="utf-8") as f:
         new = convert_auth(f.read())
     if new is None:
@@ -317,7 +361,7 @@ def rewrite_auth(path, _convert):
         return
     # Whoever may write the list may make any key an operator: the daemon refuses one that
     # another user or the group could write.
-    write_beside(path, new, mode=0o600)
+    write_beside(path, new, keep_suffix, mode=0o600)
 
 
 def main(argv):
@@ -330,23 +374,35 @@ def main(argv):
     ap.add_argument(
         "--auth", action="append", default=[], help="an authorized-clients file to convert"
     )
+    ap.add_argument(
+        "--recordings",
+        action="append",
+        default=[],
+        help=f"a recording directory: every *{RAW_SUFFIX} in it",
+    )
     args = ap.parse_args(argv)
-    jobs = [(p, rewrite, convert_rig) for p in args.rig]
-    jobs += [(p, rewrite, convert_cal) for p in args.cal]
-    jobs += [(p, rewrite_auth, None) for p in args.auth]
-    for d in args.plans:
-        try:
-            names = sorted(n for n in os.listdir(d) if n.endswith(".json"))
-        except OSError as e:
-            print(f"{d}: {e}", file=sys.stderr)
-            return 1
-        jobs += [(os.path.join(d, n), rewrite, convert_plan) for n in names]
+    jobs = [(p, rewrite, convert_rig, PRE106) for p in args.rig]
+    jobs += [(p, rewrite, convert_cal, PRE106) for p in args.cal]
+    jobs += [(p, rewrite_auth, None, PRE106) for p in args.auth]
+    # Taken by suffix, so neither a kept original (`….ac2rec.json.pre107`) nor a recording
+    # being deleted (a hidden `.<name>.ac2rec.json.deleting`) is converted.
+    for dirs, suffix, convert, keep in [
+        (args.plans, ".json", convert_plan, PRE106),
+        (args.recordings, RAW_SUFFIX, convert_sidecar, PRE107),
+    ]:
+        for d in dirs:
+            try:
+                names = sorted(n for n in os.listdir(d) if n.endswith(suffix))
+            except OSError as e:
+                print(f"{d}: {e}", file=sys.stderr)
+                return 1
+            jobs += [(os.path.join(d, n), rewrite, convert, keep) for n in names]
     if not jobs:
-        ap.error("nothing to convert: give --rig, --cal, --plans or --auth PATH")
+        ap.error("nothing to convert: give --rig, --cal, --plans, --auth or --recordings PATH")
     failed = False
-    for p, run, convert in jobs:
+    for p, run, convert, keep in jobs:
         try:
-            run(p, convert)
+            run(p, convert, keep)
         except (OSError, ValueError) as e:
             print(f"{p}: {e}", file=sys.stderr)
             failed = True

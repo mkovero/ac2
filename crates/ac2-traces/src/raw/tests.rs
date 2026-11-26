@@ -338,3 +338,32 @@ fn a_recorders_wav_imports_as_a_finished_recording() {
         Err(RawError::Exists(_))
     ));
 }
+
+/// What a start finds of a recording this build cannot read (a sidecar of another version,
+/// unfinished, its audio never finalised) and of a converter's kept original: neither is
+/// listed, and recovery touches neither file.
+#[test]
+fn a_sidecar_of_another_version_is_left_as_it_is() {
+    let dir = tempfile::tempdir().expect("dir");
+    write_sidecar(dir.path(), "old", &sidecar("old")).expect("write");
+    let mut w = WavWriter::create(&audio_path(dir.path(), "old"), 2, 48_000).expect("create");
+    w.write(&vec![0.25; 2 * 300]).expect("write");
+    drop(w);
+    let side = sidecar_path(dir.path(), "old");
+    let mut v: serde_json::Value =
+        serde_json::from_slice(&fs::read(&side).expect("read")).expect("json");
+    v["version"] = serde_json::json!(VERSION - 1);
+    v.as_object_mut().expect("map").remove("remote_timing");
+    fs::write(&side, v.to_string()).expect("write");
+    fs::copy(&side, dir.path().join("old.ac2rec.json.pre107")).expect("copy");
+    let before = |p: &Path| fs::read(p).expect("read");
+    let (side_was, audio_was) = (before(&side), before(&audio_path(dir.path(), "old")));
+
+    assert!(list(dir.path()).expect("list").is_empty());
+    assert!(recover(dir.path(), 1, std::time::Duration::ZERO).is_empty());
+    assert_eq!(before(&side), side_was);
+    assert_eq!(before(&audio_path(dir.path(), "old")), audio_was);
+    assert_eq!(fs::read_dir(dir.path()).expect("dir").count(), 3);
+    let e = read_sidecar(dir.path(), "old").expect_err("another version");
+    assert!(e.to_string().contains("version"), "{e}");
+}

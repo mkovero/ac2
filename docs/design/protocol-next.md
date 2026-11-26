@@ -869,6 +869,7 @@ Every serde writer of the workspace was walked; stored formats that change shape
 | `working.json` (autosave folder) | unversioned | `saved_at`, `replaced_at` as strings | set aside with its autosave |
 | rig meter logs (`rig_logs`) | session format 49 → 50 | as the session | not read back; the meters start new logs, old CSV stays on disk |
 | raw capture sidecar | 3 → 4 | stream names, `sample_rate_hz`, string integers, measurement without `delay`, initial `delays`, `TimelineChange::Delay` (§1) | old captures not replayed; keep the WAV |
+| raw capture sidecar (PROTO 107, `docs/design/tracked-clocks.md`) | 4 → 5 | `remote_timing` | converter (`--recordings`: each remote channel placed `exact` from frame 0; 3 refused) |
 | SPL log | v2 → v3 | §7 | none (inside sessions) |
 | band log | v1 → v2 | §7 | none (inside sessions) |
 | calibration store | 4 → 5 | `InputKind` tag, string `calibrated_at` and `imported_at`, required `loading` | converter (adds `loading` where missing, writes the times as strings) |
