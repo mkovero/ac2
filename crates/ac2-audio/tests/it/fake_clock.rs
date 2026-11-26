@@ -381,3 +381,33 @@ fn slow_realtime_pacing_follows_the_device_clock() {
     assert!((fast - 1.05).abs() < 0.025, "fast: {fast:.4}");
     assert!((slow - 0.95).abs() < 0.025, "slow: {slow:.4}");
 }
+
+/// A step of the host's system time moves the system side of its stamp pairs from that block
+/// on, by the steps so far; the stamp clock runs on untouched.
+#[test]
+fn a_system_time_step_moves_the_system_side_of_the_pairs_alone() {
+    let mut cfg = noise_cfg(0.0, 0);
+    cfg.faults = vec![
+        FakeFault::SystemTimeStep {
+            at_block: 10,
+            ns: 2_000_000,
+        },
+        FakeFault::SystemTimeStep {
+            at_block: 20,
+            ns: -500_000,
+        },
+    ];
+    let (mut s, mut d, _) = open(cfg);
+    let mut base = None;
+    for (blocks, step) in [(5, 0i64), (10, 2_000_000), (10, 1_500_000)] {
+        run(&mut s, &mut d, blocks);
+        let p = s.stamp_clock().and_then(|c| c.system_pair()).expect("pair");
+        let off = p.system_ns as i64 - p.stamp_ns as i64;
+        let base = *base.get_or_insert(off);
+        assert!(
+            (off - base - step).abs() < 1_000,
+            "{} for {step}",
+            off - base
+        );
+    }
+}

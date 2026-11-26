@@ -561,7 +561,8 @@ impl crate::stamp::StampClock for FakeStampClock {
         let system = self
             .system_origin_ns
             .saturating_add(self.cfg.true_ns(frames))
-            .saturating_add_signed(self.cfg.system_offset_ns);
+            .saturating_add_signed(self.cfg.system_offset_ns)
+            .saturating_add_signed(self.cfg.system_step_ns(frames));
         Some(crate::stamp::SystemPair {
             stamp_ns: self.cfg.host_ns(frames),
             system_ns: system,

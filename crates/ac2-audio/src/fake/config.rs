@@ -211,6 +211,15 @@ pub enum FakeFault {
         /// Blocks without a stamp.
         blocks: u64,
     },
+    /// From the first frame of block `at_block` the host's system clock reads `ns` later (an
+    /// NTP step, a PTP re-lock that steps): the stamp clock and the samples run on. Steps
+    /// add up.
+    SystemTimeStep {
+        /// Callback number (0-based).
+        at_block: u64,
+        /// The step, ns (positive: the system clock jumps ahead).
+        ns: i64,
+    },
 }
 
 /// Fake device settings.
@@ -525,6 +534,22 @@ impl FakeConfig {
             })
             .sum();
         block * u64::from(self.block_frames) + lost
+    }
+
+    /// What every [`FakeFault::SystemTimeStep`] up to `frames` after the stream's start
+    /// adds to the host's system time, ns.
+    pub(super) fn system_step_ns(&self, frames: u64) -> i64 {
+        self.faults
+            .iter()
+            .map(|f| match *f {
+                FakeFault::SystemTimeStep { at_block, ns }
+                    if self.block_frame(at_block) <= frames =>
+                {
+                    ns
+                }
+                _ => 0,
+            })
+            .sum()
     }
 
     /// Whether block `block` carries a capture stamp.
