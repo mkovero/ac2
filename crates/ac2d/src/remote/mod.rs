@@ -14,6 +14,8 @@ pub(crate) mod join;
 pub(crate) mod link;
 pub(crate) mod peer_clock;
 pub(crate) mod replay;
+#[cfg(test)]
+pub(crate) mod stamp_noise;
 pub(crate) mod standing;
 pub(crate) mod standing_verdict;
 pub(crate) mod tap;

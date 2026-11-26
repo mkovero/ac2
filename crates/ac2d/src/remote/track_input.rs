@@ -44,6 +44,9 @@ pub(crate) struct InputTrack {
     live: bool,
     /// The remote index the next frame continues from.
     expect: u64,
+    /// One past the last input index a pull since the last reset needed: a frame below it
+    /// came after outputs that wanted it were released.
+    needed: u64,
     /// Input indices lost on the link, zeros in the ring: `[from, to)`, oldest first.
     holes: [(u64, u64); HOLES],
     n_holes: usize,
@@ -69,6 +72,7 @@ impl InputTrack {
             base: 0,
             live: false,
             expect: 0,
+            needed: 0,
             holes: [(0, 0); HOLES],
             n_holes: 0,
             on_track: false,
@@ -86,11 +90,18 @@ impl InputTrack {
         self.live
     }
 
+    /// The remote index at the resampler's last reset.
+    #[cfg(test)]
+    pub(crate) fn base(&self) -> u64 {
+        self.base
+    }
+
     /// A frame of the remote rig from index `start`. After a gap on the remote rig its index
     /// no longer counts its capture, so the resampler starts over. Frames lost on the link
     /// leave the index counting: zeros hold their place, remembered as a hole, so the
-    /// retained input the released blocks still need (a link offset behind) is kept.
-    pub(crate) fn push(&mut self, start: u64, samples: &[f32], gap: bool) {
+    /// retained input the released blocks still need (a link offset behind) is kept. True
+    /// when the frame is late: a block that wanted it was released without it.
+    pub(crate) fn push(&mut self, start: u64, samples: &[f32], gap: bool) -> bool {
         let lost = start.checked_sub(self.expect);
         let fill = lost
             .filter(|&n| self.live && !gap && (n == 0 || (n <= self.retained && self.hole_room())));
@@ -112,10 +123,13 @@ impl InputTrack {
                 self.base = start;
                 self.live = true;
                 self.n_holes = 0;
+                self.needed = 0;
             }
         }
+        let late = start - self.base < self.needed;
         self.rs.push(samples);
         self.expect = start + samples.len() as u64;
+        late
     }
 
     /// Room for one more hole, forgetting those no longer retained.
@@ -141,9 +155,11 @@ impl InputTrack {
         );
         let mut span: Option<(usize, usize)> = None;
         for &(h0, h1) in &self.holes[..self.n_holes] {
-            // Output k reads input floor(p_k) − history ..= floor(p_k) + lookahead.
+            // Output k reads input floor(p_k) − history ..= floor(p_k) + lookahead. Both edges
+            // are padded by a sample: `p0` in f64 rounds a position this far in by up to
+            // 2⁻³⁷ samples, enough to move an output across an exact edge.
             let lo = ((h0 as f64 - ahead - 1.0 - p0) / s).floor().max(0.0) as usize;
-            let hi = (((h1 as f64 + behind - p0) / s).ceil().max(0.0) as usize).min(n);
+            let hi = (((h1 as f64 + behind + 1.0 - p0) / s).ceil().max(0.0) as usize).min(n);
             if lo < hi {
                 span = Some(span.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
             }
@@ -172,6 +188,13 @@ impl InputTrack {
             return Pulled::Fault;
         }
         let end = at.advanced(step, len as u64).unwrap_or(at);
+        // The last output reads up to its index plus the lookahead.
+        let last = at
+            .advanced(step, len.saturating_sub(1) as u64)
+            .unwrap_or(at);
+        self.needed = self
+            .needed
+            .max(last.index() + self.rs.kernel().lookahead() + 1);
         let reach = self
             .rs
             .pushed()
@@ -183,3 +206,7 @@ impl InputTrack {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "track_input_tests.rs"]
+mod tests;

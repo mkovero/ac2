@@ -5,7 +5,9 @@ use ac2_proto::model::{CantTellReason, NotLockedReason, PeerRelation, Tracking, 
 use ac2_proto::units::{RigId, Seconds};
 use ac2_resampler::servo::Mode;
 
-use super::track::{ENGAGE_FLOOR_PPM, MAX_TRACK_PPM, ResetKind, ServoReport, TrackReport};
+use super::track::{
+    ENGAGE_FLOOR_PPM, ENGAGE_STAMPS, MAX_TRACK_PPM, ResetKind, ServoReport, TrackReport,
+};
 
 /// An engaged servo without a stamp this long is not trusted to place the rig: its coast
 /// moved the phase 0.5–5 µs a minute simulated, 10 µs on real stamps.
@@ -22,13 +24,15 @@ fn acquired(s: &ServoReport) -> Option<f64> {
         .filter(|_| s.status.mode != Mode::Acquiring)
 }
 
-/// Acquired, not engaged, and not yet sure enough of its rate to say the clocks agree.
+/// Acquired, not engaged, and not yet sure enough of its rate to say the clocks agree, or
+/// its rate clear of the floor for too few stamps yet to engage.
 fn deciding(s: &ServoReport) -> bool {
     acquired(s).is_some_and(|ppm| {
         !s.engaged
-            && s.status
-                .rate_sd_ppm
-                .is_none_or(|sd| 3.0 * sd > ENGAGE_FLOOR_PPM)
+            && (s.clearing
+                || s.status
+                    .rate_sd_ppm
+                    .is_none_or(|sd| 3.0 * sd > ENGAGE_FLOOR_PPM))
             && ppm.abs() < MAX_TRACK_PPM
     })
 }
@@ -54,7 +58,14 @@ pub(crate) fn tracked_relation(
     }
     let servo = track.and_then(|t| t.servo);
     let Some(s) = servo else {
-        // A sent `Track` counts as a servo acquiring from the publish that sends it.
+        // A sent `Track` counts as a servo acquiring from the publish that sends it; one
+        // refused never acquires, which shows once a servo would have had its minute.
+        if track
+            .and_then(|t| t.refused_s)
+            .is_some_and(|t| t >= DECIDE_S)
+        {
+            return cant(CantTellReason::NotAcquired { rig });
+        }
         return PeerRelation::Measuring;
     };
     let acquiring = acquired(&s).is_none();
@@ -71,6 +82,10 @@ pub(crate) fn tracked_relation(
         return PeerRelation::Tracked;
     }
     if (acquiring || deciding(&s)) && s.since_full_s < DECIDE_S {
+        return PeerRelation::Measuring;
+    }
+    // A run of stamps clear of the floor begun within the minute finishes after it.
+    if s.clearing && s.since_full_s < DECIDE_S + f64::from(ENGAGE_STAMPS) {
         return PeerRelation::Measuring;
     }
     if !s.engaged {

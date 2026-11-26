@@ -13,6 +13,7 @@ use ac2_proto::units::DaemonIncarnation;
 
 use super::super::track::ResetKind;
 use super::*;
+use crate::remote::stamp_noise::StampNoise;
 
 const RATE: u32 = 48_000;
 /// This rig's period, and the remote rig's.
@@ -77,12 +78,19 @@ struct Pair {
     /// The remote rig's next frame.
     remote: u64,
     ppm: f64,
+    /// (remote, local) where the rate last changed.
+    origin: (u64, f64),
     /// Frames of channel 4 from these remote indices are lost on the link.
     lose: Option<Range<u64>>,
     /// The remote rig's frames from these indices carry no `capture_system_ns`.
     unstamped: Option<Range<u64>>,
+    /// The remote rig loses this many samples of capture before its frame at this index,
+    /// flagged GAP; its index counts on.
+    gap: Option<(u64, u64)>,
     incarnation: StreamIncarnation,
     blocks: Vec<Block>,
+    /// The capture stamps' noise, as the servo is configured for; none: exact stamps.
+    noise: Option<StampNoise>,
 }
 
 impl Pair {
@@ -119,29 +127,62 @@ impl Pair {
             next: 0,
             remote: AHEAD,
             ppm,
+            origin: (AHEAD, 0.0),
             lose: None,
             unstamped: None,
+            gap: None,
             incarnation: inc(1),
             blocks: Vec::new(),
+            noise: None,
         }
+    }
+
+    /// With the stamp noise the servo is configured for.
+    fn noisy(ppm: f64, seed: u64) -> Self {
+        let mut p = Self::new(ppm);
+        p.noise = Some(StampNoise::new(seed, RATE, THEIRS));
+        p
     }
 
     /// This rig's (fractional) sample captured with remote sample `remote`.
     fn local(&self, remote: u64) -> f64 {
-        (remote - AHEAD) as f64 / (1.0 + self.ppm * 1e-6)
+        self.origin.1 + (remote - self.origin.0) as f64 / (1.0 + self.ppm * 1e-6)
     }
 
-    /// The remote sample captured with this rig's sample `local`.
+    /// The remote sample captured with this rig's sample `local`, on the rate since the
+    /// last step.
     fn remote_at(&self, local: u64) -> f64 {
-        AHEAD as f64 + local as f64 * (1.0 + self.ppm * 1e-6)
+        self.origin.0 as f64 + (local as f64 - self.origin.1) * (1.0 + self.ppm * 1e-6)
+    }
+
+    /// The remote rig's clock steps to `ppm` from its next frame.
+    fn step(&mut self, ppm: f64) {
+        self.origin = (self.remote, self.local(self.remote));
+        self.ppm = ppm;
     }
 
     /// The remote frames whose last sample was captured by this rig's sample `until`.
     fn send(&mut self, until: u64) {
         while self.local(self.remote + u64::from(THEIRS)) <= until as f64 {
             let start = self.remote;
+            let mut flags = AudioFlags::NONE;
+            if let Some((at, lost)) = self.gap
+                && at == start
+            {
+                self.origin = (
+                    start,
+                    self.local(start) + lost as f64 / (1.0 + self.ppm * 1e-6),
+                );
+                self.gap = None;
+                flags = AudioFlags::GAP;
+            }
             let local = self.local(start);
             let stamped = !self.unstamped.as_ref().is_some_and(|u| u.contains(&start));
+            let system = local
+                + self
+                    .noise
+                    .as_mut()
+                    .map_or(0.0, |n| n.next_s() * f64::from(RATE));
             for channel in [3u16, 4] {
                 if channel == 4 && self.lose.as_ref().is_some_and(|l| l.contains(&start)) {
                     continue;
@@ -150,9 +191,9 @@ impl Pair {
                     v: PROTO_VERSION,
                     start_sample: start,
                     frames: THEIRS,
-                    flags: AudioFlags::NONE,
+                    flags,
                     capture_ns: Some(stamp(local)),
-                    capture_system_ns: stamped.then(|| stamp(local)),
+                    capture_system_ns: stamped.then(|| stamp(system)),
                     sample_rate_hz: RATE,
                     incarnation: self.incarnation,
                 };
@@ -266,8 +307,9 @@ fn a_tracked_rig_hands_over_with_one_gap_block_then_resamples_onto_its_true_time
     let mut p = Pair::new(7.0);
     let stream = p.track();
     assert_eq!(stream, 1, "the first anchoring bumps the stream");
-    let took = p.engage(40.0);
-    assert!(took < 35.0, "{took}");
+    // Acquired in about 23 s, then a minute of stamps clear of the floor.
+    let took = p.engage(100.0);
+    assert!((70.0..95.0).contains(&took), "{took}");
     // Engagement takes effect at the next released block: the hand-over, all gap.
     p.run(0.2);
     let blocks = p.take();
@@ -313,23 +355,33 @@ fn a_tracked_rig_hands_over_with_one_gap_block_then_resamples_onto_its_true_time
     }
 }
 
+/// With the stamp noise the servo is configured for: a seed whose rate stands beyond 3 sd
+/// for twenty stamps in a row from about 95 s, which one crossing would have engaged.
 #[test]
 fn an_agreeing_pair_is_never_engaged_and_joins_bit_exact() {
-    let mut p = Pair::new(0.0);
+    let mut p = Pair::noisy(0.0, 54);
     p.track();
-    p.run(60.0);
+    p.run(130.0);
     let (_, rigs) = p.report().expect("reported");
     let servo = rigs[0].tracking.servo.expect("started");
     assert!(servo.status.rate_ppm.is_some());
     assert!(!servo.engaged);
-    for b in p.take().iter().skip(10) {
+    let blocks = p.take();
+    // Placed by whole samples from noisy stamps: the offset is AHEAD give or take the
+    // stamps' scatter, then held.
+    let b = &blocks[10];
+    let at = |k: u64, b: &Block| {
+        (0..b.frames as usize)
+            .all(|f| b.data[3 * f + 1] == value((k + b.start_sample + f as u64) as f64))
+    };
+    let k = (AHEAD - 50..AHEAD + 50)
+        .find(|&k| at(k, b))
+        .expect("bit-exact at some offset");
+    for b in blocks.iter().skip(10) {
         for col in [1, 2] {
             assert!(b.marks.get(col).is_none(), "marked at {}", b.start_sample);
         }
-        for f in 0..b.frames as usize {
-            let want = value((AHEAD + b.start_sample + f as u64) as f64);
-            assert_eq!(b.data[3 * f + 1], want);
-        }
+        assert!(at(k, b), "moved at {}", b.start_sample);
     }
 }
 
@@ -359,7 +411,7 @@ fn a_stale_or_duplicate_track_is_ignored() {
 fn a_new_incarnation_bumps_the_stream_once_and_reanchors_every_input() {
     let mut p = Pair::new(7.0);
     let stream = p.track();
-    p.engage(40.0);
+    p.engage(100.0);
     p.incarnation = inc(2);
     p.run(3.0);
     let (inputs, rigs) = p.report().expect("reported");
@@ -376,12 +428,16 @@ fn a_new_incarnation_bumps_the_stream_once_and_reanchors_every_input() {
 }
 
 #[test]
-fn link_side_loss_resets_one_inputs_resampler_not_the_servo() {
+fn link_side_loss_is_a_zero_filled_hole_marked_gap_on_its_input_alone() {
     let mut p = Pair::new(7.0);
     p.track();
-    p.engage(40.0);
+    p.engage(100.0);
     p.run(2.0);
     p.take();
+    let (_, rigs) = p.report().expect("reported");
+    let before = rigs[0].tracking.servo.expect("started");
+    let base = |p: &Pair| p.joiner.inputs[1].track.as_ref().map(|t| t.base());
+    let base_before = base(&p);
     let from = p.remote + u64::from(THEIRS) * 8;
     p.lose = Some(from..from + u64::from(THEIRS) * 2);
     p.run(2.0);
@@ -392,43 +448,113 @@ fn link_side_loss_resets_one_inputs_resampler_not_the_servo() {
             .flat_map(|b| b.marks.gaps(col).iter().map(|g| g.end - g.start))
             .sum()
     };
+    // The other input of the rig: untouched.
     assert_eq!(gaps(1), 0);
-    // The lost frames and the kernel's 27 + 28 samples about them: the input before the
-    // hole, which the released blocks still need a link offset after it arrived, is kept.
+    let (err, _) = worst(&p, &blocks, 1);
+    assert!(err < 0.005, "{err}");
+    // The lost frames and the kernel's 27 + 28 samples about them, in one span: zeros held
+    // their place, so the input before the hole, which the released blocks still need a
+    // link offset after it arrived, is kept, and the resampler not started over.
     let lost = gaps(2);
     assert!(
         (2 * THEIRS + 55..2 * THEIRS + 60).contains(&lost),
         "{lost} frames of gap"
     );
-    let (_, rigs) = p.report().expect("reported");
-    let servo = rigs[0].tracking.servo.expect("started");
-    assert_eq!(servo.last_reset.0, ResetKind::Full, "{servo:?}");
-    assert!(!p.joiner.rigs[0].track.warned, "a reset's head is no fault");
+    let spans: Vec<_> = blocks
+        .iter()
+        .flat_map(|b| {
+            b.marks
+                .gaps(2)
+                .iter()
+                .map(move |g| b.start_sample + u64::from(g.start))
+        })
+        .collect();
+    assert!(
+        spans.len() <= 2,
+        "one span, split at most by a block edge: {spans:?}"
+    );
+    assert_eq!(base(&p), base_before, "the resampler kept its input");
+    assert!(!p.joiner.rigs[0].track.warned, "a hole is no fault");
+    // Outside the hole's span the input is placed as before.
     let (err, _) = worst(&p, &blocks, 2);
     assert!(err < 0.005, "{err}");
+    // The servo: no reset, no stamp lost (the other channel carries the stamps too).
+    let (inputs, rigs) = p.report().expect("reported");
+    let servo = rigs[0].tracking.servo.expect("started");
+    assert_eq!(servo.last_reset, (ResetKind::Full, servo.last_reset.1));
+    assert!(servo.last_reset.1 > before.last_reset.1, "{servo:?}");
+    assert_eq!(servo.reacquired, 0);
+    assert!(servo.engaged);
+    // Loss is a gap, not late audio.
+    assert_eq!(inputs[1].late_frames, 0);
+}
+
+/// Frames that never come in time: a gap, not late audio, so loss raises no cue to lengthen
+/// the link offset.
+#[test]
+fn frames_lost_past_the_link_offset_are_a_gap_not_late() {
+    let mut p = Pair::new(7.0);
+    p.track();
+    p.engage(100.0);
+    p.run(2.0);
+    p.take();
+    let from = p.remote;
+    p.lose = Some(from..from + u64::from(RATE));
+    p.run(3.0);
+    let blocks = p.take();
+    let gap: u32 = blocks
+        .iter()
+        .flat_map(|b| b.marks.gaps(2).iter().map(|g| g.end - g.start))
+        .sum();
+    assert!(gap >= RATE, "{gap}");
+    assert!(
+        blocks
+            .iter()
+            .all(|b| b.marks.get(2).is_none_or(|m| !m.late))
+    );
+    let (inputs, _) = p.report().expect("reported");
+    assert_eq!(inputs[1].late_frames, 0);
+    assert_eq!(inputs[0].late_frames, 0);
 }
 
 #[test]
-fn frames_short_of_a_block_are_late_and_margin_is_measured_from_the_pushed_index() {
+fn a_stalled_frame_is_late_and_the_margin_falls_by_the_stall() {
     let mut p = Pair::new(7.0);
     p.track();
-    p.engage(40.0);
+    p.engage(100.0);
     p.run(2.0);
-    p.report();
     p.take();
-    // The remote rig's frames held back on the link for 0.1 s, past the link offset.
-    let stall_until = p.next + u64::from(RATE) / 10;
+    let (inputs, _) = p.report().expect("reported");
+    let steady = inputs[0].arrival_margin.expect("margin").0;
+    assert_eq!(inputs[0].late_frames, 0);
+    // The remote rig's frames held back on the link 50 ms past the margin, then arriving at
+    // once.
+    let stall_s = steady + 0.05;
+    let stall_until = p.next + (stall_s * f64::from(RATE)) as u64;
     while p.next < stall_until {
         p.push_with(BlockFlags::NONE, false);
     }
+    // Past the next once-a-second report.
     p.run(2.0);
-    let late_blocks = p
-        .take()
+    let blocks = p.take();
+    let late_blocks = blocks
         .iter()
         .filter(|b| b.marks.get(1).is_some_and(|m| m.late))
         .count();
-    assert!(late_blocks > 0);
     let (inputs, _) = p.report().expect("reported");
+    // The margin, measured from the pushed index to each pulled block's end, fell by the
+    // stall, less up to a block of this rig (the stall ends at a block's end) and a remote
+    // frame (input counts once a whole frame is in).
+    let low = inputs[0].arrival_margin.expect("margin").0;
+    let block = f64::from(OURS + THEIRS) / f64::from(RATE);
+    let fell = steady - low;
+    assert!(
+        fell <= stall_s + 1e-3 && fell > stall_s - 1.5 * block,
+        "steady {steady} s, during the stall {low} s"
+    );
+    // Frames came after blocks wanting them were released: late, and marked so.
+    assert!(low < 0.0, "{low}");
+    assert!(late_blocks > 0);
     assert!(inputs[0].late_frames > 0);
     assert_eq!(inputs[0].slips, 0, "a tracked input never slips");
 }
@@ -437,7 +563,7 @@ fn frames_short_of_a_block_are_late_and_margin_is_measured_from_the_pushed_index
 fn missing_stamps_coast_and_name_the_remote_rig_then_reset_the_phase() {
     let mut p = Pair::new(7.0);
     p.track();
-    p.engage(40.0);
+    p.engage(100.0);
     p.run(2.0);
     let from = p.remote;
     p.unstamped = Some(from..from + 5 * u64::from(RATE));
@@ -463,7 +589,7 @@ fn missing_stamps_coast_and_name_the_remote_rig_then_reset_the_phase() {
 fn a_break_on_this_rig_resets_every_servos_phase() {
     let mut p = Pair::new(7.0);
     p.track();
-    p.engage(40.0);
+    p.engage(100.0);
     p.run(2.0);
     p.push_with(BlockFlags::XRUN, true);
     p.run(1.0);
@@ -477,4 +603,120 @@ fn a_break_on_this_rig_resets_every_servos_phase() {
     assert!(tail.iter().all(|b| b.marks.gaps(1).is_empty()));
     let (err, _) = worst(&p, tail, 1);
     assert!(err < 0.005, "{err}");
+}
+
+/// What a recording notes of a tracked rig's columns, from the joined blocks' marks: tracking
+/// starting, a full re-acquire, and tracking stopping; not a phase re-acquire, nor a gap of
+/// whole blocks.
+#[test]
+fn slow_a_recording_notes_tracking_on_off_and_full_reacquires_only() {
+    use crate::jobs::record::Placements;
+    // Stamp noise moves the servo's rate each second, as on a real link.
+    let mut p = Pair::noisy(7.0, 9);
+    let mut notes = Placements::default();
+    // Column 2: the input whose frames are lost below.
+    let mut entries: Vec<(u64, Option<i64>)> = Vec::new();
+    let mut gap_blocks = 0;
+    let mut note = |p: &mut Pair, entries: &mut Vec<(u64, Option<i64>)>| {
+        for b in p.take() {
+            if b.marks.gaps(2) == [0..OURS] {
+                gap_blocks += 1;
+            }
+            let tracked = b.marks.get(2).and_then(|m| m.tracked);
+            if notes.changed(0, 1, tracked) {
+                entries.push((b.start_sample, tracked));
+            }
+        }
+        gap_blocks
+    };
+    p.track();
+    p.engage(100.0);
+    p.run(5.0);
+    let handed_over = note(&mut p, &mut entries);
+    assert_eq!(entries.len(), 2, "{entries:?}");
+    assert_eq!(entries[0].1, None);
+    let first = entries[1].1.expect("tracked");
+    // A phase re-acquire: a break on this rig.
+    p.push_with(BlockFlags::XRUN, true);
+    p.run(5.0);
+    // A whole-block gap on one input: its frames lost on the link.
+    let from = p.remote + u64::from(THEIRS) * 8;
+    p.lose = Some(from..from + u64::from(OURS) * 3);
+    p.run(5.0);
+    assert!(
+        note(&mut p, &mut entries) > handed_over,
+        "whole blocks of gap"
+    );
+    assert_eq!(
+        entries.len(),
+        2,
+        "a phase re-acquire or a gap is no entry: {entries:?}"
+    );
+    // A rate step: the servo re-acquires in full, and the mark takes the new rate once.
+    p.step(12.6);
+    for _ in 0..60 {
+        p.run(1.0);
+        note(&mut p, &mut entries);
+    }
+    let (_, rigs) = p.report().expect("reported");
+    assert_eq!(rigs[0].tracking.servo.expect("started").reacquired, 1);
+    assert_eq!(entries.len(), 3, "{entries:?}");
+    let second = entries[2].1.expect("tracked");
+    assert_ne!(second, first);
+    assert!((second as f64 * 1e-3 - 12.6).abs() < 2.0, "{second}");
+    // A new incarnation: tracking stops with the stream.
+    p.incarnation = inc(2);
+    p.run(3.0);
+    note(&mut p, &mut entries);
+    assert_eq!(entries.len(), 4, "{entries:?}");
+    assert_eq!(entries[3].1, None);
+}
+
+/// A gap on the remote rig, flagged GAP: its index counts on while its capture time jumps.
+/// The servo re-acquires the phase (rate kept, no re-acquire counted), every input's
+/// resampler starts over at the flagged frame, the cross-rate windows do not read the jump
+/// as a rate, and the inputs are placed on the new capture times after it.
+#[test]
+fn a_gap_on_the_remote_rig_resets_the_phase_and_every_resampler() {
+    let mut p = Pair::new(7.0);
+    p.track();
+    p.engage(100.0);
+    p.run(2.0);
+    p.take();
+    let at = p.remote + u64::from(THEIRS) * 4;
+    p.gap = Some((at, 2400));
+    // Past the next once-a-second report.
+    p.run(2.0);
+    let (_, rigs) = p.report().expect("reported");
+    let servo = rigs[0].tracking.servo.expect("started");
+    assert_eq!(servo.last_reset.0, ResetKind::Phase, "{servo:?}");
+    assert!(servo.engaged);
+    assert_eq!(servo.reacquired, 0);
+    for i in &p.joiner.inputs {
+        assert_eq!(
+            i.track.as_ref().map(|t| t.base()),
+            Some(at),
+            "slot {}",
+            i.slot
+        );
+    }
+    p.run(5.0);
+    let blocks = p.take();
+    for col in [1, 2] {
+        assert!(
+            blocks.iter().any(|b| !b.marks.gaps(col).is_empty()),
+            "column {col} has a gap"
+        );
+    }
+    let (_, rigs) = p.report().expect("reported");
+    let servo = rigs[0].tracking.servo.expect("started");
+    assert_eq!(servo.reacquired, 0);
+    assert!((servo.status.rate_ppm.expect("acquired") - 7.0).abs() < 0.5);
+    for (ppm, _) in [rigs[0].short, rigs[0].long].into_iter().flatten() {
+        assert!((ppm - 7.0).abs() < 1.0, "the windows read {ppm} ppm");
+    }
+    let tail = &blocks[blocks.len() - 20..];
+    assert!(tail.iter().all(|b| b.marks.gaps(1).is_empty()));
+    let (err, n) = worst(&p, tail, 1);
+    assert!(n > 0 && err < 0.005, "{err}");
 }

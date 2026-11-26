@@ -71,9 +71,7 @@ pub(crate) struct Recorder {
     sidecar: Sidecar,
     /// Block channel of each file channel.
     cols: Vec<usize>,
-    /// Per file channel of a remote input, its placement as last written (`None`: not yet),
-    /// and whether a whole block of it was a gap since.
-    placed: Vec<Option<(Option<i64>, bool)>>,
+    placed: Placements,
     /// Frames the duration bound allows, and the frames the size bound allows.
     max_frames: u64,
     max_bytes_frames: Option<u64>,
@@ -116,7 +114,7 @@ impl Recorder {
             writer: Some(writer),
             sidecar,
             cols,
-            placed: Vec::new(),
+            placed: Placements::default(),
             max_frames,
             max_bytes_frames,
             buf: Vec::new(),
@@ -312,41 +310,20 @@ impl Recorder {
 }
 
 impl Recorder {
-    /// Lists how each remote channel is placed: at the recording's first block, when the
-    /// joined feed starts or stops resampling it, and when the servo's rate changes after a
-    /// whole-block gap (a re-acquire; the rate moving a little each second is no change of
-    /// placement).
+    /// Lists how each remote channel is placed: at the recording's first block, and when its
+    /// `tracked` mark changes. The joined feed holds that mark's rate from engagement to a
+    /// full re-acquire, so an entry is tracking starting or stopping, or a re-acquire; a phase
+    /// re-acquire or a gap leaves it alone.
     fn note_timing(&mut self, b: &Block, base: u64) {
         let channels = &self.sidecar.audio.channels;
-        if self.placed.len() != self.cols.len() {
-            self.placed = vec![None; self.cols.len()];
-        }
         for (i, &col) in self.cols.iter().enumerate() {
             if channels.get(i).is_none_or(|c| c.remote.is_none()) {
                 continue;
             }
-            let mark = b.marks.get(col);
-            let tracked = mark.and_then(|m| m.tracked);
-            let whole_gap = mark.is_some_and(|m| {
-                m.gaps.len() == 1 && m.gaps[0].start == 0 && m.gaps[0].end >= b.frames
-            });
-            let write = match &mut self.placed[i] {
-                None => true,
-                Some((last, gapped)) => {
-                    let changed = last.is_some() != tracked.is_some()
-                        || (*gapped && !whole_gap && *last != tracked);
-                    if whole_gap {
-                        *gapped = true;
-                    } else if !changed {
-                        *gapped = false;
-                    }
-                    changed
-                }
-            };
-            if !write {
+            let tracked = b.marks.get(col).and_then(|m| m.tracked);
+            if !self.placed.changed(i, self.cols.len(), tracked) {
                 continue;
             }
-            self.placed[i] = Some((tracked, false));
             self.sidecar.remote_timing.push(RemoteTiming {
                 channel: u16::try_from(i).unwrap_or(u16::MAX),
                 frame: base,
@@ -356,6 +333,26 @@ impl Recorder {
                 }),
             });
         }
+    }
+}
+
+/// Per file channel, the `tracked` mark of its placement as last written (`None`: not yet).
+#[derive(Debug, Default)]
+pub(crate) struct Placements(Vec<Option<Option<i64>>>);
+
+impl Placements {
+    /// Whether channel `i` of `n` placed by `tracked` (a block's mark) is an entry: its
+    /// first, or a change; noted as written when it is.
+    pub(crate) fn changed(&mut self, i: usize, n: usize, tracked: Option<i64>) -> bool {
+        if self.0.len() != n {
+            self.0 = vec![None; n];
+        }
+        let Some(last) = self.0.get_mut(i) else {
+            return false;
+        };
+        let changed = *last != Some(tracked);
+        *last = Some(tracked);
+        changed
     }
 }
 

@@ -30,11 +30,16 @@ fn engaged() -> ServoReport {
         reacquired: 0,
         unvouched_s: 0.6,
         stamps_from: None,
+        clearing: false,
     }
 }
 
 fn report(servo: Option<ServoReport>) -> TrackReport {
-    TrackReport { stream: 1, servo }
+    TrackReport {
+        stream: 1,
+        servo,
+        refused_s: None,
+    }
 }
 
 const NOT_LOCKED: PeerRelation = PeerRelation::NotLocked {
@@ -127,6 +132,35 @@ fn the_relation_shown_is_the_first_row_that_matches() {
     s.since_full_s = 5.0;
     s.reacquired = 1;
     assert_eq!(shown(NOT_LOCKED, true, Some(s)), PeerRelation::Measuring);
+
+    // Clear of the floor for too few stamps yet: measuring past the minute, until a run
+    // begun within it could have engaged.
+    let mut s = engaged();
+    s.engaged = false;
+    s.clearing = true;
+    s.status = status(Mode::Tracking, Some(7.1), 0.1);
+    s.since_full_s = 100.0;
+    assert_eq!(shown(NOT_LOCKED, true, Some(s)), PeerRelation::Measuring);
+    s.since_full_s = DECIDE_S + f64::from(ENGAGE_STAMPS) + 1.0;
+    assert_eq!(shown(NOT_LOCKED, true, Some(s)), NOT_LOCKED);
+
+    // A `Track` the joiner refused: measuring for the minute a servo would have had, then
+    // not acquired, never measuring for ever.
+    let refused = |t: f64| TrackReport {
+        stream: 1,
+        servo: None,
+        refused_s: Some(t),
+    };
+    assert_eq!(
+        tracked_relation(NOT_LOCKED, true, Some(&refused(5.0)), B),
+        PeerRelation::Measuring
+    );
+    assert_eq!(
+        tracked_relation(NOT_LOCKED, true, Some(&refused(DECIDE_S)), B),
+        PeerRelation::CantTell {
+            reason: CantTellReason::NotAcquired { rig: B }
+        }
+    );
 
     // Not engaged past the minute (sure the clocks agree): held.
     let mut s = engaged();

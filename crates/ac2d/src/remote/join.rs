@@ -396,6 +396,7 @@ impl Joiner {
         };
         let inputs = || self.inputs.iter().filter(|i| i.rig == r);
         if inputs().any(|i| i.track.is_none()) {
+            self.rigs[r].track.refuse(stream, self.latest);
             return;
         }
         if self.rigs[r].track.start(stream, self.latest) {
@@ -591,8 +592,14 @@ impl Joiner {
                 && i.anchor == Some(Anchor::SystemTime)
                 && let Some(t) = &mut i.track
             {
-                t.push(h.start_sample, &a.samples, gap);
-                if t.on_track {
+                // Late only for a frame that came after a block wanting it was released;
+                // one that never came is loss, a gap.
+                let late_frame = t.push(h.start_sample, &a.samples, gap) && t.on_track;
+                let on_track = t.on_track;
+                if late_frame {
+                    late(i, now);
+                }
+                if on_track {
                     // Placed by the servo: k, its late audio and its slips are not used.
                     continue;
                 }
@@ -740,9 +747,6 @@ impl Joiner {
                 i.pulled = Some(match *placing {
                     Ok((pos, step)) => match t.pull(pos, step, frames, self.rate) {
                         Pulled::Out { n, margin, hole } => {
-                            if n < frames {
-                                late(i, now);
-                            }
                             margin_seen(i, margin, now);
                             i.hole = hole;
                             n

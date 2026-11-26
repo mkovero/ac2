@@ -22,6 +22,12 @@ use super::peer_clock::{BOUND_PPM, SHORT_BOUND_PPM};
 /// a servo on stamps as configured): such a pair stays bit-exact.
 pub(crate) const ENGAGE_FLOOR_PPM: f64 = 0.5;
 /// The resampler's range: beyond it is another nominal rate or a broken clock.
+/// Stamps in a row whose rate must stand clear of the engage floor before the servo
+/// engages. The stamp-path wander's 100 s correlation carries the rate's error from stamp to
+/// stamp, so a 3 sd excursion of a pair whose clocks agree lasts tens of seconds, not one: at
+/// 0 ppm with the cross-rig stamp noise, 5000 simulated starts of 300 s had a run of 20 in
+/// 0.5 % of them, of 40 in 0.12 %, of 60 in one. Each stamp costs a second of measuring.
+pub(crate) const ENGAGE_STAMPS: u32 = 60;
 pub(crate) const MAX_TRACK_PPM: f64 = ac2_proto::model::TRACK_RANGE_PPM;
 /// A second whose frames cover less than this share of it is not fed.
 const FULL_SHARE: f64 = 0.9;
@@ -43,6 +49,9 @@ pub(crate) struct TrackReport {
     pub(crate) stream: u32,
     /// `None` until `Track` started the servo for this stream.
     pub(crate) servo: Option<ServoReport>,
+    /// Since a `Track` for this stream was refused, s: no servo or resampler runs at this
+    /// stream's rate and period, so none will start.
+    pub(crate) refused_s: Option<f64>,
 }
 
 /// The servo of a tracked rig as the joiner reports it.
@@ -67,6 +76,9 @@ pub(crate) struct ServoReport {
     pub(crate) unvouched_s: f64,
     /// Whose stamps stopped, when none are fed.
     pub(crate) stamps_from: Option<RigId>,
+    /// Not engaged, its rate clear of the engage floor for fewer stamps in a row than it
+    /// takes.
+    pub(crate) clearing: bool,
 }
 
 /// This rig's sample index (fractional) captured at system time `system_ns`, through its
@@ -177,8 +189,16 @@ pub(crate) struct RigTrack {
     stamps_from: Option<RigId>,
     /// Frames came without usable stamps since the last stamp fed.
     unstamped: bool,
-    /// The servo's last acquired rate, ppb.
+    /// The rate the columns are marked with, ppb: the servo's acquired rate, held once
+    /// engaged until a full reset, so a recording notes a placement change, not the rate's
+    /// wander from second to second.
     rate_ppb: Option<i64>,
+    /// This rig's index when a `Track` for this stream was refused.
+    refused_at: Option<u64>,
+    /// `rate_ppb` is held: set at engagement, cleared by a full reset.
+    rate_held: bool,
+    /// Acquired stamps in a row, up to now, whose rate stood clear of the engage floor.
+    clear_run: u32,
     /// A position before the retained input was warned of in this stream.
     pub(crate) warned: bool,
 }
@@ -201,6 +221,9 @@ impl RigTrack {
             stamps_from: None,
             unstamped: false,
             rate_ppb: None,
+            rate_held: false,
+            refused_at: None,
+            clear_run: 0,
             warned: false,
         }
     }
@@ -222,6 +245,9 @@ impl RigTrack {
         self.stamps_from = None;
         self.unstamped = false;
         self.rate_ppb = None;
+        self.rate_held = false;
+        self.refused_at = None;
+        self.clear_run = 0;
         self.warned = false;
         if let Some(s) = &mut self.servo {
             s.reset();
@@ -231,12 +257,28 @@ impl RigTrack {
     /// Starts the servo for `stream` at this rig's index `at`; false for a stale stream, a
     /// duplicate, or a rate the servo cannot run at.
     pub(crate) fn start(&mut self, stream: u32, at: u64) -> bool {
-        if stream != self.stream || self.started || self.servo.is_none() {
+        if stream != self.stream || self.started {
+            return false;
+        }
+        if self.servo.is_none() {
+            self.refuse(stream, at);
             return false;
         }
         self.started = true;
         self.full_reset(at);
         true
+    }
+
+    /// A `Track` for `stream` refused at this rig's index `at`: reported, so the relation
+    /// does not wait for a servo that never starts.
+    pub(crate) fn refuse(&mut self, stream: u32, at: u64) {
+        if stream != self.stream || self.refused_at.is_some() {
+            return;
+        }
+        tracing::warn!(
+            "clock servo not started for stream {stream}: no servo or resampler at this rate and period"
+        );
+        self.refused_at = Some(at);
     }
 
     fn full_reset(&mut self, at: u64) {
@@ -247,6 +289,8 @@ impl RigTrack {
         self.last_reset = (ResetKind::Full, at);
         self.full_reset_at = at;
         self.acquired_since_reset = false;
+        self.rate_held = false;
+        self.clear_run = 0;
     }
 
     /// Re-acquires the phase, keeping the rate: a gap on the remote rig, a break on this one,
@@ -322,15 +366,24 @@ impl RigTrack {
         };
         self.acquired_since_reset = true;
         self.vouched = Some(self.vouched.map_or(index, |v| v.max(index)));
-        self.rate_ppb = Some((rate_ppm * 1e3).round() as i64);
+        if !self.rate_held {
+            self.rate_ppb = Some((rate_ppm * 1e3).round() as i64);
+            self.rate_held = self.engaged;
+        }
         if self.reacquire(rate_ppm, windows, latest) {
             return;
         }
         let floor = status
             .rate_sd_ppm
             .map_or(f64::INFINITY, |sd| (3.0 * sd).max(ENGAGE_FLOOR_PPM));
-        if !self.engaged && floor < rate_ppm.abs() && rate_ppm.abs() < MAX_TRACK_PPM {
+        if floor < rate_ppm.abs() && rate_ppm.abs() < MAX_TRACK_PPM {
+            self.clear_run = self.clear_run.saturating_add(1);
+        } else {
+            self.clear_run = 0;
+        }
+        if !self.engaged && self.clear_run >= ENGAGE_STAMPS {
             self.engaged = true;
+            self.rate_held = true;
         }
     }
 
@@ -372,7 +425,8 @@ impl RigTrack {
         Some(self.servo.as_mut()?.block(first, len))
     }
 
-    /// The `tracked` mark of an engaged rig's columns: the servo's last acquired rate, ppb.
+    /// The `tracked` mark of an engaged rig's columns: the servo's acquired rate at engagement
+    /// or at the first acquired stamp after a full reset, ppb.
     pub(crate) fn mark(&self) -> Option<i64> {
         self.engaged.then_some(self.rate_ppb).flatten()
     }
@@ -393,10 +447,12 @@ impl RigTrack {
                 reacquired: self.reacquired,
                 unvouched_s: secs(self.vouched.unwrap_or(self.full_reset_at)),
                 stamps_from: self.stamps_from,
+                clearing: !self.engaged && self.clear_run > 0,
             });
         TrackReport {
             stream: self.stream,
             servo,
+            refused_s: self.refused_at.map(secs),
         }
     }
 }

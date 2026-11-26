@@ -1,4 +1,5 @@
 use super::*;
+use crate::remote::stamp_noise::StampNoise;
 
 const RATE: u32 = 48_000;
 
@@ -13,6 +14,7 @@ struct Sim {
     next: u64,
     /// (remote, local) where the rate last changed.
     origin: (u64, f64),
+    noise: Option<StampNoise>,
 }
 
 impl Sim {
@@ -27,7 +29,15 @@ impl Sim {
             frames,
             next: 0,
             origin: (0, 0.0),
+            noise: None,
         }
+    }
+
+    /// With the stamp noise the servo is configured for.
+    fn noisy(ppm: f64, frames: u32, seed: u64) -> Self {
+        let mut s = Self::new(ppm, frames);
+        s.noise = Some(StampNoise::new(seed, RATE, frames));
+        s
     }
 
     fn local(&self, remote: u64) -> f64 {
@@ -60,7 +70,11 @@ impl Sim {
     fn run(&mut self, secs: f64) {
         let until = self.local(self.next) + secs * f64::from(RATE);
         while self.local(self.next) < until {
-            self.frame(Ok(self.local(self.next)));
+            let err = self
+                .noise
+                .as_mut()
+                .map_or(0.0, |n| n.next_s() * f64::from(RATE));
+            self.frame(Ok(self.local(self.next) + err));
         }
     }
 
@@ -169,32 +183,67 @@ fn a_stale_or_duplicate_start_is_ignored() {
 }
 
 #[test]
-fn seven_ppm_engages_once_acquired_and_an_agreeing_pair_never_does() {
-    let mut s = Sim::new(7.0, 256);
-    s.run(15.0);
-    assert!(!s.report().engaged);
-    s.run(20.0);
-    assert!(s.report().engaged, "{:?}", s.report());
+fn seven_ppm_engages_after_a_minute_of_stamps_clear_of_the_floor() {
+    let mut s = Sim::noisy(7.0, 256, 3);
+    let mut clearing_from = None;
+    let mut t = 0;
+    while !s.report().engaged {
+        assert!(t < 120, "not engaged: {:?}", s.report());
+        s.run(1.0);
+        t += 1;
+        let r = s.report();
+        if r.clearing && clearing_from.is_none() {
+            clearing_from = Some(t);
+        }
+    }
+    let from = clearing_from.expect("cleared before engaging");
+    // A run of ENGAGE_STAMPS one-second stamps, give or take the one a step lands on.
+    let run = t - from;
+    assert!(
+        (ENGAGE_STAMPS - 1..=ENGAGE_STAMPS + 1).contains(&run),
+        "{from} → {t}"
+    );
     let r = s.report();
+    assert!(!r.clearing);
     let ppm = r.status.rate_ppm.expect("acquired");
     assert!((ppm - 7.0).abs() < 0.5, "{ppm}");
-    assert_eq!(s.t.mark(), Some((ppm * 1e3).round() as i64));
+    let mark = s.t.mark().expect("engaged");
+    assert!((mark as f64 * 1e-3 - ppm).abs() < 0.5, "{mark} {ppm}");
     // Vouched up to the last stamp.
     assert!(r.unvouched_s < 1.1, "{r:?}");
     assert_eq!(r.reacquired, 0);
+}
 
-    let mut s = Sim::new(0.0, 256);
-    s.run(60.0);
-    let r = s.report();
-    assert!(r.status.rate_ppm.is_some());
-    assert!(!r.engaged);
-    assert_eq!(s.t.mark(), None);
+/// Pairs whose clocks agree, with the stamp noise the servo is configured for: seeds whose
+/// rate stands beyond 3 sd for up to twenty stamps in a row, which one crossing would have
+/// engaged, and two that do not.
+#[test]
+fn an_agreeing_pair_with_stamp_noise_never_engages() {
+    for seed in [45, 111, 1, 2] {
+        let mut s = Sim::noisy(0.0, 24_000, seed);
+        s.run(300.0);
+        let r = s.report();
+        assert!(r.status.rate_ppm.is_some(), "{seed}");
+        assert!(!r.engaged, "{seed}: {r:?}");
+        assert_eq!(s.t.mark(), None);
+    }
+}
+
+/// The engage rule against its false-engage figure: 200 starts of 300 s at 0 ppm.
+#[test]
+fn slow_an_agreeing_pair_never_engages_over_two_hundred_starts() {
+    for seed in 0..200u64 {
+        // A frame of half a second keeps a second's stamp whole and the run short.
+        let mut s = Sim::noisy(0.0, 24_000, seed + 1);
+        s.run(300.0);
+        assert!(!s.report().engaged, "{seed}");
+    }
 }
 
 #[test]
 fn a_rate_step_reacquires_once_back_to_the_tripped_windows_start() {
     let mut s = Sim::new(7.0, 256);
-    s.run(70.0);
+    s.run(100.0);
     assert!(s.report().engaged);
     s.step(12.6);
     let mut at = None;
@@ -236,4 +285,55 @@ fn a_phase_reset_of_a_servo_not_acquired_since_keeps_the_full_one() {
     // The rate is kept: the phase re-acquires from two full seconds.
     s.run(4.0);
     assert!(s.report().status.rate_ppm.is_some());
+}
+
+#[test]
+fn the_mark_holds_its_rate_between_full_resets() {
+    let mut s = Sim::noisy(7.0, 256, 5);
+    let mut engaged_at = None;
+    while engaged_at.is_none() {
+        s.run(1.0);
+        engaged_at = s.t.mark();
+    }
+    let held = engaged_at.expect("engaged");
+    // The servo's rate moves each second; the mark does not, nor across a phase reset.
+    let mut seen = std::collections::BTreeSet::new();
+    for n in 0..60 {
+        s.run(1.0);
+        seen.insert(s.report().status.rate_ppm.map(|p| (p * 1e3).round() as i64));
+        if n == 30 {
+            s.t.reset_phase(s.latest());
+        }
+        assert_eq!(s.t.mark(), Some(held), "after {n} s");
+    }
+    assert!(seen.len() > 1, "the servo's rate moved: {seen:?}");
+    // A full re-acquire: the mark takes the new rate once, then holds it.
+    s.step(12.6);
+    while s.report().reacquired == 0 {
+        s.run(1.0);
+    }
+    let mut marks = std::collections::BTreeSet::new();
+    for _ in 0..60 {
+        s.run(1.0);
+        marks.extend(s.t.mark());
+    }
+    let new: Vec<_> = marks.iter().filter(|&&m| m != held).collect();
+    assert_eq!(new.len(), 1, "{marks:?}");
+    // The rate as first acquired: its sd under the servo's 1 ppm.
+    assert!((*new[0] as f64 * 1e-3 - 12.6).abs() < 2.0, "{new:?}");
+}
+
+#[test]
+fn a_track_at_a_rate_no_servo_runs_at_is_refused_and_reported() {
+    let rate = ac2_resampler::servo::Servo::MAX_NOMINAL_RATE + 1;
+    let mut t = RigTrack::new(rate);
+    assert_eq!(t.report(0).refused_s, None);
+    assert!(!t.start(0, 0));
+    assert!(!t.started());
+    let r = t.report(u64::from(rate) * 61);
+    assert_eq!(r.servo, None);
+    assert_eq!(r.refused_s, Some(61.0));
+    // A stream of its own: the refusal goes with the old one.
+    t.bump();
+    assert_eq!(t.report(0).refused_s, None);
 }
