@@ -32,6 +32,11 @@ fn daemon(dir: &Path, ep: &Endpoints, restore: bool) -> R<(ac2d::Handle, Endpoin
     };
     let audio = ac2d::backend(ac2d::BackendChoice::Fake)?;
     let mut config = ac2d::DaemonConfig::new(audio, listen, -10.0);
+    // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
+    config.system_clock = ac2d::SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced {
+        maxerror_us: 1000,
+    });
+    config.rtc = ac2d::RtcSource::Following(ac2d::FollowingRtc::new(0, 0));
     config.session_dir = Some(dir.join("sessions"));
     config.autosave = Some(ac2d::AutosaveConfig {
         dir: dir.join("autosave"),

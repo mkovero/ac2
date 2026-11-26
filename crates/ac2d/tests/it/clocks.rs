@@ -57,11 +57,10 @@ fn run(name: &str, audio_ppm: f64, crystal_ppm: f64) -> (f64, ClockBasis) {
     let (mut c, sub) = connect(&h, &[b"evt"]);
     let before = c.state().clocks;
     assert_eq!(before.capture, None, "no audio open, no capture clock");
-    if cfg!(target_os = "linux") {
-        assert_ne!(before.system, SystemClock::NotStated, "Linux states it");
-    } else {
-        assert_eq!(before.system, SystemClock::NotStated);
-    }
+    assert!(
+        matches!(before.system, SystemClock::Synced { .. }),
+        "the status the test states: {before:?}"
+    );
 
     c.ok(Command::StreamOpen {
         config: stream(false),

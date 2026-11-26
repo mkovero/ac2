@@ -38,6 +38,11 @@ async fn unauthorized_client_hears_its_fingerprint() {
     let listen = Listen::apart();
     let backend = ac2d::backend(BackendChoice::Fake).unwrap();
     let mut cfg = DaemonConfig::new(backend, listen, -10.0);
+    // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
+    cfg.system_clock = ac2d::SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced {
+        maxerror_us: 1000,
+    });
+    cfg.rtc = ac2d::RtcSource::Following(ac2d::FollowingRtc::new(0, 0));
     cfg.session_dir = Some(crate::common::test_sessions());
     cfg.network = ac2d::NetworkChoice::Fixed(ac2d::NetListen {
         bind: ac2d::NetBind::Addr {

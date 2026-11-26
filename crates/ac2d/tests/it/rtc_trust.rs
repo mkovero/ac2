@@ -4,8 +4,9 @@
 //! from a synchronised evening the RTC agreed with; when it lost power, disagrees, was
 //! never seen to agree with the synchronised clock, or the clock was stepped since it last
 //! agreed, they start over. The RTC, the boot, the system clock's status and the wall clock
-//! are the test's, never the host's: a stated boot id per "boot", a `/sys/class/rtc`-shaped
-//! tree, a stated or settable status, and a shifted wall clock.
+//! are the test's, never the host's: a stated boot id per "boot", an RTC that keeps the
+//! shifted clock's time (a stated offset from it) or refuses its read, a stated or settable
+//! status, and a shifted wall clock.
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
@@ -17,8 +18,8 @@ use ac2_proto::Command;
 use ac2_proto::model::*;
 use ac2_proto::units::MeasId;
 use ac2d::{
-    AutosaveConfig, BootIdSource, Daemon, Handle, RtcSource, SettableClock, SystemClockSource,
-    WallClockSource, WallShift,
+    AutosaveConfig, BootIdSource, Daemon, FollowingRtc, Handle, RtcSource, SettableClock,
+    SystemClockSource, WallClockSource, WallShift,
 };
 use common::*;
 
@@ -27,26 +28,33 @@ const M: MeasId = MeasId(1);
 /// The night's cut.
 const CUT_MS: i64 = 30 * 60 * 1000;
 
-/// What the RTC holds at the next read.
+/// What the RTC gives from its next read on.
 enum Rtc {
-    /// The time on the shifted clock plus `by_s`.
+    /// The time on the shifted clock plus `by_s`, running with it.
     At { by_s: i64 },
-    /// A read the driver refuses (its chip lost power): a directory where the time would be
-    /// fails the read as the kernel's refusal does.
+    /// A read the driver refuses (its chip lost power).
     Refused,
 }
 
-fn set_rtc(root: &Path, shift_ms: i64, rtc: Rtc) {
-    let dir = root.join("rtc0");
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let p = dir.join("since_epoch");
-    match rtc {
-        Rtc::At { by_s } => {
-            let now_ms = (wall_now_ns() / 1_000_000) as i64 + shift_ms;
-            std::fs::write(&p, format!("{}\n", now_ms / 1000 + by_s)).unwrap();
+/// The meter's host: its wall clock, shifted from the test's, and its RTC.
+struct Meter {
+    shift: WallShift,
+    rtc: FollowingRtc,
+}
+
+impl Meter {
+    fn new() -> Self {
+        Self {
+            shift: WallShift::new(0),
+            rtc: FollowingRtc::new(0, 0),
         }
-        Rtc::Refused => std::fs::create_dir(&p).unwrap(),
+    }
+
+    fn set_rtc(&self, rtc: Rtc) {
+        match rtc {
+            Rtc::At { by_s } => self.rtc.set(by_s * 1000, 0),
+            Rtc::Refused => self.rtc.refuse(),
+        }
     }
 }
 
@@ -55,10 +63,10 @@ const UNSYNCED: SystemClock = SystemClock::Unsynced {
 };
 const SYNCED: SystemClock = SystemClock::Synced { maxerror_us: 3027 };
 
-/// A boot of the meter: the daemon on `boot`, its clock `shift` off the host's, never
-/// synchronised, the RTC under `dir/rtc`.
-fn boot(name: &str, dir: &Path, boot: &str, shift: &WallShift) -> (Handle, ac2_audio::FakeBackend) {
-    boot_with(name, dir, boot, shift, SystemClockSource::Stated(UNSYNCED))
+/// A boot of the meter `m` on `boot`, never synchronised. The RTC's vouch is kept under
+/// `dir/run`, as the runtime directory keeps it.
+fn boot(name: &str, dir: &Path, boot: &str, m: &Meter) -> (Handle, ac2_audio::FakeBackend) {
+    boot_with(name, dir, boot, m, SystemClockSource::Stated(UNSYNCED))
 }
 
 /// [`boot`] with the system clock's status from `system`.
@@ -66,7 +74,7 @@ fn boot_with(
     name: &str,
     dir: &Path,
     boot: &str,
-    shift: &WallShift,
+    m: &Meter,
     system: SystemClockSource,
 ) -> (Handle, ac2_audio::FakeBackend) {
     init_log();
@@ -78,9 +86,10 @@ fn boot_with(
         restore: true,
     });
     cfg.system_clock = system;
-    cfg.rtc = RtcSource::Tree(dir.join("rtc"));
+    cfg.rtc = RtcSource::Following(m.rtc.clone());
+    cfg.rtc_vouch = Some(dir.join("run").join(ac2d::RTC_VOUCH_FILE));
     cfg.boot_id = BootIdSource::Stated(boot.into());
-    cfg.wall_clock = WallClockSource::Shifted(shift.clone());
+    cfg.wall_clock = WallClockSource::Shifted(m.shift.clone());
     (Daemon::start(cfg).unwrap(), backend)
 }
 
@@ -117,9 +126,9 @@ fn open_and_start(c: &mut Client) {
 
 /// The first night: an SPL meter logs a few seconds on boot A, its clock vouched for by
 /// the RTC. Returns the last row logged.
-fn first_night(dir: &Path, shift: &WallShift) -> SplLogRow {
-    set_rtc(&dir.join("rtc"), 0, Rtc::At { by_s: 0 });
-    let (h, backend) = boot("rtc-night-1", dir, "boot-a", shift);
+fn first_night(dir: &Path, m: &Meter) -> SplLogRow {
+    m.set_rtc(Rtc::At { by_s: 0 });
+    let (h, backend) = boot("rtc-night-1", dir, "boot-a", m);
     let (mut c, _sub) = connect(&h, &[b"evt"]);
     let clocks = c.state().clocks;
     assert_eq!(
@@ -169,16 +178,10 @@ struct AfterCut {
 }
 
 /// The second boot after the night's cut, the RTC as `rtc`.
-fn after_the_cut(
-    dir: &Path,
-    shift: &WallShift,
-    shift_ms: i64,
-    rtc: Rtc,
-    rows_before: u64,
-) -> AfterCut {
-    shift.set_ms(shift_ms + CUT_MS);
-    set_rtc(&dir.join("rtc"), shift_ms + CUT_MS, rtc);
-    let (h, backend) = boot("rtc-night-2", dir, "boot-b", shift);
+fn after_the_cut(dir: &Path, m: &Meter, shift_ms: i64, rtc: Rtc, rows_before: u64) -> AfterCut {
+    m.shift.set_ms(shift_ms + CUT_MS);
+    m.set_rtc(rtc);
+    let (h, backend) = boot("rtc-night-2", dir, "boot-b", m);
     let (mut c, sub) = connect(&h, &[b"evt", b"d/1/leq"]);
     let clocks = c.state().clocks;
     open_and_start(&mut c);
@@ -228,9 +231,9 @@ fn carried(a: &AfterCut) {
 #[test]
 fn an_rtc_that_kept_the_time_carries_the_windows_across_the_cut() {
     let dir = tempfile::tempdir().unwrap();
-    let shift = WallShift::new(0);
-    let last = first_night(dir.path(), &shift);
-    let a = after_the_cut(dir.path(), &shift, 0, Rtc::At { by_s: 0 }, last.second + 1);
+    let m = Meter::new();
+    let last = first_night(dir.path(), &m);
+    let a = after_the_cut(dir.path(), &m, 0, Rtc::At { by_s: 0 }, last.second + 1);
     assert_eq!(
         (a.clocks.rtc, a.clocks.trust()),
         (RtcState::Valid, ClockTrust::Rtc)
@@ -261,9 +264,9 @@ fn starts_over(a: &AfterCut, clock: LogClock) {
 #[test]
 fn an_rtc_without_a_valid_time_starts_the_windows_over() {
     let dir = tempfile::tempdir().unwrap();
-    let shift = WallShift::new(0);
-    let last = first_night(dir.path(), &shift);
-    let a = after_the_cut(dir.path(), &shift, 0, Rtc::Refused, last.second + 1);
+    let m = Meter::new();
+    let last = first_night(dir.path(), &m);
+    let a = after_the_cut(dir.path(), &m, 0, Rtc::Refused, last.second + 1);
     assert_eq!(
         (a.clocks.rtc, a.clocks.trust()),
         (RtcState::Invalid, ClockTrust::Unknown)
@@ -276,18 +279,13 @@ fn an_rtc_without_a_valid_time_starts_the_windows_over() {
 #[test]
 fn an_rtc_that_disagrees_starts_the_windows_over() {
     let dir = tempfile::tempdir().unwrap();
-    let shift = WallShift::new(0);
-    let last = first_night(dir.path(), &shift);
-    let a = after_the_cut(
-        dir.path(),
-        &shift,
-        0,
-        Rtc::At { by_s: 3600 },
-        last.second + 1,
-    );
-    // The RTC's whole second read some ms after it was written: 3600 s, or a second less.
+    let m = Meter::new();
+    let last = first_night(dir.path(), &m);
+    let a = after_the_cut(dir.path(), &m, 0, Rtc::At { by_s: 3600 }, last.second + 1);
+    // The RTC reads whole seconds, the middle of the one under way taken as now: 3600 s,
+    // or a second more at the turn of one.
     assert!(
-        matches!(a.clocks.rtc, RtcState::Disagrees { by_s: 3599..=3600 }),
+        matches!(a.clocks.rtc, RtcState::Disagrees { by_s: 3600..=3601 }),
         "{:?}",
         a.clocks
     );
@@ -301,9 +299,9 @@ fn an_rtc_that_disagrees_starts_the_windows_over() {
 #[test]
 fn a_clock_stepped_before_the_cut_starts_the_windows_over() {
     let dir = tempfile::tempdir().unwrap();
-    let shift = WallShift::new(0);
-    set_rtc(&dir.path().join("rtc"), 0, Rtc::At { by_s: 0 });
-    let (h, backend) = boot("rtc-step", dir.path(), "boot-a", &shift);
+    let m = Meter::new();
+    m.set_rtc(Rtc::At { by_s: 0 });
+    let (h, backend) = boot("rtc-step", dir.path(), "boot-a", &m);
     let (mut c, _sub) = connect(&h, &[b"evt"]);
     c.ok(Command::MeasCreate {
         config: spl("meter", 1),
@@ -312,7 +310,9 @@ fn a_clock_stepped_before_the_cut_starts_the_windows_over() {
     let mut d = driver(&backend);
     let before = meter_until(&mut c, &mut d, 3);
     assert!(before.rows.iter().all(|r| r.clock == LogClock::Rtc));
-    shift.set_ms(3_600_000);
+    // Stepped an hour on, the RTC left where it was.
+    m.shift.set_ms(3_600_000);
+    m.rtc.set(-3_600_000, 0);
     let after = meter_until(&mut c, &mut d, before.total + 3);
     let last = *after.rows.last().unwrap();
     assert_eq!(last.clock, LogClock::Unsynced, "{:?}", after.rows);
@@ -321,7 +321,7 @@ fn a_clock_stepped_before_the_cut_starts_the_windows_over() {
 
     let a = after_the_cut(
         dir.path(),
-        &shift,
+        &m,
         3_600_000,
         Rtc::At { by_s: 0 },
         last.second + 1,
@@ -342,14 +342,14 @@ fn a_clock_stepped_before_the_cut_starts_the_windows_over() {
 #[test]
 fn slow_a_cabled_meter_synchronised_in_the_evening_carries_its_windows_every_night() {
     let dir = tempfile::tempdir().unwrap();
-    let shift = WallShift::new(0);
-    set_rtc(&dir.path().join("rtc"), 0, Rtc::At { by_s: 0 });
+    let m = Meter::new();
+    m.set_rtc(Rtc::At { by_s: 0 });
     let system = SettableClock::new(UNSYNCED);
     let (h, backend) = boot_with(
         "rtc-cabled",
         dir.path(),
         "boot-a",
-        &shift,
+        &m,
         SystemClockSource::Settable(system.clone()),
     );
     let (mut c, _sub) = connect(&h, &[b"evt"]);
@@ -401,7 +401,7 @@ fn slow_a_cabled_meter_synchronised_in_the_evening_carries_its_windows_every_nig
     drop(c);
     h.shutdown();
 
-    let a = after_the_cut(dir.path(), &shift, 0, Rtc::At { by_s: 0 }, last.second + 1);
+    let a = after_the_cut(dir.path(), &m, 0, Rtc::At { by_s: 0 }, last.second + 1);
     assert_eq!(
         (a.clocks.rtc, a.clocks.trust()),
         (RtcState::Valid, ClockTrust::Rtc)
@@ -422,19 +422,19 @@ fn slow_a_cabled_meter_synchronised_in_the_evening_carries_its_windows_every_nig
 #[test]
 fn a_synced_evening_the_rtc_never_agreed_with_starts_the_windows_over() {
     let dir = tempfile::tempdir().unwrap();
-    let shift = WallShift::new(0);
-    set_rtc(&dir.path().join("rtc"), 0, Rtc::At { by_s: 180 });
+    let m = Meter::new();
+    m.set_rtc(Rtc::At { by_s: 180 });
     let (h, backend) = boot_with(
         "rtc-off-synced",
         dir.path(),
         "boot-a",
-        &shift,
+        &m,
         SystemClockSource::Stated(SYNCED),
     );
     let (mut c, _sub) = connect(&h, &[b"evt"]);
     let clocks = c.state().clocks;
     assert!(
-        matches!(clocks.rtc, RtcState::Disagrees { by_s: 179..=180 }),
+        matches!(clocks.rtc, RtcState::Disagrees { by_s: 180..=181 }),
         "{clocks:?}"
     );
     c.ok(Command::MeasCreate {
@@ -455,7 +455,7 @@ fn a_synced_evening_the_rtc_never_agreed_with_starts_the_windows_over() {
     // The kernel set the clock from the RTC: 3 min ahead of where it was, and agreeing.
     let a = after_the_cut(
         dir.path(),
-        &shift,
+        &m,
         180_000,
         Rtc::At { by_s: 0 },
         last.second + 1,
@@ -465,4 +465,43 @@ fn a_synced_evening_the_rtc_never_agreed_with_starts_the_windows_over() {
         (RtcState::Valid, ClockTrust::Rtc)
     );
     starts_over(&a, LogClock::Rtc);
+}
+
+/// A daemon started again on the same boot (a crash, a restart of its unit, a deploy)
+/// takes over the RTC's vouch kept in the runtime directory, its moment and so the drift
+/// allowed since unchanged; after a step while no daemon ran it compares afresh.
+#[test]
+fn a_daemon_started_again_on_the_boot_takes_over_the_vouch() {
+    let dir = tempfile::tempdir().unwrap();
+    let m = Meter::new();
+    let kept = dir.path().join("run").join(ac2d::RTC_VOUCH_FILE);
+    let trust = |name: &str| {
+        let (h, _backend) = boot(name, dir.path(), "boot-a", &m);
+        let (mut c, _sub) = connect(&h, &[b"evt"]);
+        let clocks = c.state().clocks;
+        drop(c);
+        h.shutdown();
+        (clocks.rtc, clocks.trust())
+    };
+    assert_eq!(trust("rtc-again-1"), (RtcState::Valid, ClockTrust::Rtc));
+    let vouch = std::fs::read_to_string(&kept).unwrap();
+    assert!(vouch.contains("\"boot_id\":\"boot-a\""), "{vouch}");
+
+    assert_eq!(trust("rtc-again-2"), (RtcState::Valid, ClockTrust::Rtc));
+    assert_eq!(
+        std::fs::read_to_string(&kept).unwrap(),
+        vouch,
+        "taken over, not made afresh"
+    );
+
+    // Stepped 3 s while no daemon ran, the RTC left where it was.
+    m.shift.set_ms(3000);
+    m.rtc.set(-3000, 0);
+    let (rtc, trust) = trust("rtc-again-3");
+    assert!(
+        matches!(rtc, RtcState::Disagrees { by_s: -3..=-2 }),
+        "{rtc:?}"
+    );
+    assert_eq!(trust, ClockTrust::Unknown);
+    assert!(!kept.exists(), "the ended vouch is not kept");
 }

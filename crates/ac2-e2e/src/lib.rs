@@ -91,6 +91,11 @@ pub fn sim_daemon_with(
     let audio = ac2d::backends(ac2d::BackendChoice::Fake)?;
     // The same global maximum as a stand-alone `ac2d` without `--max-level`.
     let mut config = ac2d::DaemonConfig::new(std::sync::Arc::clone(&audio[0]), listen, -10.0);
+    // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
+    config.system_clock = ac2d::SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced {
+        maxerror_us: 1000,
+    });
+    config.rtc = ac2d::RtcSource::Following(ac2d::FollowingRtc::new(0, 0));
     config.backends = audio;
     config.name = "Simulated rig".into();
     config.session_dir = Some(sessions.path().to_owned());

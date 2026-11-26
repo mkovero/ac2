@@ -500,7 +500,14 @@ mod tests {
             move || drive(&b, &stop)
         });
         let listen = ac2d::Listen::apart();
-        let h = ac2d::Daemon::start(ac2d::DaemonConfig::new(Arc::new(backend), listen, -10.0))?;
+        let mut config = ac2d::DaemonConfig::new(Arc::new(backend), listen, -10.0);
+        // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
+        config.system_clock =
+            ac2d::SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced {
+                maxerror_us: 1000,
+            });
+        config.rtc = ac2d::RtcSource::Following(ac2d::FollowingRtc::new(0, 0));
+        let h = ac2d::Daemon::start(config)?;
         let ep = Endpoints {
             ctrl: h.ctrl_endpoint().to_owned(),
             data: h.data_endpoint().to_owned(),

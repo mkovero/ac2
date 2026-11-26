@@ -17,6 +17,8 @@ workspace = true
 ac2-client = { path = "../ac2-client" }
 ac2-ui = { path = "../ac2-ui" }
 ac2d = { path = "../ac2d" }
+# The simulated rig's clock status, stated so the host's never decides a test.
+ac2-proto = { path = "../ac2-proto" }
 # A simulated rig's session directory: never the platform one.
 tempfile = { workspace = true }
 
@@ -24,7 +26,6 @@ tempfile = { workspace = true }
 # A simulated rig of the test's own (`FakeConfig`), started as `ac2d --backend fake` would.
 ac2-audio = { path = "../ac2-audio" }
 ac2-plot = { path = "../ac2-plot" }
-ac2-proto = { path = "../ac2-proto" }
 ac2-scene = { path = "../ac2-scene" }
 # The exported PNG read back (RGBA8, as the export writes it).
 ac2-testkit = { path = "../ac2-testkit", features = ["image"] }

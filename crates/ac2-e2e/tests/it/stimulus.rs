@@ -59,6 +59,11 @@ fn audio_stopped_comes_and_goes_by_itself() -> R {
     let dir = tempfile::tempdir()?;
     let listen = ac2_e2e::local_pair(dir.path());
     let mut cfg = ac2d::DaemonConfig::new(Arc::new(rig.clone()), listen, -10.0);
+    // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
+    cfg.system_clock = ac2d::SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced {
+        maxerror_us: 1000,
+    });
+    cfg.rtc = ac2d::RtcSource::Following(ac2d::FollowingRtc::new(0, 0));
     // Never the user's session directory: a daemon clears its staging folder at start.
     cfg.session_dir = Some(dir.path().join("sessions"));
     let handle = ac2d::Daemon::start(cfg)?;

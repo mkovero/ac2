@@ -36,6 +36,11 @@ pub fn rig_on(
     cfg: impl FnOnce(&mut DaemonConfig),
 ) -> (Handle, Endpoints) {
     let mut config = DaemonConfig::new(backend, local(), -10.0);
+    // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
+    config.system_clock = ac2d::SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced {
+        maxerror_us: 1000,
+    });
+    config.rtc = ac2d::RtcSource::Following(ac2d::FollowingRtc::new(0, 0));
     config.session_dir = Some(test_sessions());
     cfg(&mut config);
     let h = Daemon::start(config).unwrap();
