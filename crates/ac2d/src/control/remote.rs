@@ -934,3 +934,7 @@ impl Control {
             .collect()
     }
 }
+
+#[cfg(test)]
+#[path = "remote_ctl_tests.rs"]
+mod ctl_tests;

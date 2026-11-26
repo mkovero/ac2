@@ -403,3 +403,97 @@ fn a_track_at_a_rate_no_servo_runs_at_is_refused_and_reported() {
     t.bump();
     assert_eq!(t.report(0).refused_s, None);
 }
+
+/// Only the cross rate apart: each rig's own line off by 1.2 ppm the other way, 2.4 ppm
+/// between the interfaces. Under the fast tier's floor, it engages on the slow tier.
+#[test]
+fn a_pair_only_the_cross_rate_apart_engages_within_three_minutes() {
+    for seed in [1u64, 2, 3] {
+        let mut s = Sim::noisy(2.4, 24_000, seed);
+        let mut t = 0;
+        while !s.report().engaged {
+            assert!(t < 180, "{seed}: not engaged: {:?}", s.report());
+            s.run(1.0);
+            t += 1;
+        }
+        let ppm = s.report().status.rate_ppm.expect("acquired");
+        assert!((ppm - 2.4).abs() < 0.5, "{seed}: {ppm}");
+    }
+}
+
+/// A pair that agreed, its servo running unengaged, then an interface steps 5.6 ppm: the
+/// rate engages it, no re-acquire needed (nothing was engaged to vouch for).
+#[test]
+fn an_agreeing_pair_that_steps_engages() {
+    let mut s = Sim::noisy(0.0, 24_000, 7);
+    s.run(120.0);
+    assert!(!s.report().engaged);
+    s.step(5.6);
+    let mut t = 0;
+    while !s.report().engaged {
+        assert!(t < 400, "not engaged: {:?}", s.report());
+        s.run(1.0);
+        t += 1;
+    }
+    let ppm = s.report().status.rate_ppm.expect("acquired");
+    assert!((ppm - 5.6).abs() < 1.0, "{t} s: {ppm}");
+}
+
+/// A source restart is a new stream: the old one's engagement goes with it, and the new
+/// stream acquires and engages again.
+#[test]
+fn a_new_stream_engages_again() {
+    let mut s = Sim::noisy(7.0, 256, 9);
+    while !s.report().engaged {
+        s.run(1.0);
+    }
+    s.t.bump();
+    assert!(!s.t.started());
+    assert!(s.t.start(1, s.latest()));
+    assert!(!s.report().engaged);
+    let mut t = 0;
+    while !s.report().engaged {
+        assert!(t < 60, "not engaged: {:?}", s.report());
+        s.run(1.0);
+        t += 1;
+    }
+    assert_eq!(s.report().reacquired, 0);
+}
+
+/// Past the resampler's ±0.1 %: the servo acquires the rate, clamped, and never engages, so
+/// the rig is not tracked (its relation held: Not locked at that rate).
+#[test]
+fn a_rate_past_the_resamplers_range_never_engages() {
+    let mut s = Sim::new(1500.0, 1024);
+    for _ in 0..300 {
+        s.run(1.0);
+        assert!(!s.report().engaged);
+    }
+    let r = s.report();
+    assert_eq!(r.status.mode, Mode::Saturated, "{r:?}");
+    let ppm = r.status.rate_ppm.expect("acquired");
+    assert!(ppm > 1000.0, "{ppm}");
+    assert_eq!(s.t.mark(), None);
+}
+
+/// One second's stamp far off (a bunched second, a stamp read late) is one outlier, not a
+/// step: only stamps beyond the gate on consecutive seconds are.
+#[test]
+fn one_stamp_beyond_the_gate_is_no_step() {
+    let mut s = Sim::noisy(7.0, 256, 11);
+    while !s.report().engaged {
+        s.run(1.0);
+    }
+    s.run(5.0);
+    for _ in 0..2 {
+        // A whole second placed 0.2 ms late (five times the gate), then clean stamps.
+        let until = s.local(s.next) + f64::from(RATE);
+        while s.local(s.next) < until {
+            s.frame(Ok(s.local(s.next) + 9.6));
+        }
+        s.run(10.0);
+        let r = s.report();
+        assert!(!r.stepped && r.reacquired == 0, "{r:?}");
+        assert_eq!(r.status.mode, Mode::Tracking);
+    }
+}
