@@ -243,7 +243,9 @@ is never only a colour):
   each rig's rate against its own system clock, where two free clocks can meet that by
   chance, so it is weaker evidence than a measurement between the rigs; with more than
   one such group the tags carry a letter (`AGREE A`, `AGREE B`). `FREE`: shown to differ
-  from every other rig listed. `TIMING`: a daemon is still measuring the clocks and a
+  from every other rig listed. `TRACKED +7.3 ppm`: the rig shown's daemon resamples this
+  rig's audio onto its own clock (see *Tracked clocks* below), the servo's rate after it;
+  the tooltip says onto whose clock. `TIMING`: a daemon is still measuring the clocks and a
   verdict is on its way. `UNKNOWN`: *can't tell*, and what is missing. No tag says
   the rigs are locked: agreement within 2 ppm does not prove one clock. After the tag the
   line says the pairing (*paired · streaming*) and leaves the clocks to the tag, except for
@@ -277,7 +279,8 @@ is never only a colour):
   says the clocks from levels in its hover, in the same words.
 - **The pane:** its title names the remote side (*Transfer · TF 3 · meas from ketunkolo*,
   *· ref from ketunkolo*), its caption starts *clocks agree · ketunkolo*
-  while it averages and the clocks agree. Stopped, its banner strip says *Clocks not locked: averaging stopped*
+  while it averages and the clocks agree, *TRACKED +7.3 ppm · cm4* while it averages on a
+  tracked rig. Stopped, its banner strip says *Clocks not locked: averaging stopped*
   (with **T** too: banners are not plot chrome), the banner's detail why and what to do
   (*Main L stopped: clocks +5.6 ppm apart · lock both to one reference · result from before,
   phase faint*, or *· no result from before*), and the held curve's phase is faint; the
@@ -290,9 +293,28 @@ is never only a colour):
 - An ambiguous relock is answered as any ambiguous delay: **X** finds and opens the
   candidates to pick from.
 
+**Tracked clocks.** A remote rig whose interface runs free (a USB measurement mic with no
+clock input) need not stop the transfer function. Once the clocks read apart, the taking
+rig's daemon starts a clock servo on the capture stamps both rigs already send, and about
+25 s later resamples that rig's audio onto its own clock: the rig's heading reads *TRACKED
++7.3 ppm* (the servo's rate, that rig against this one), not a warning, and the transfer
+function averages. Nothing is set and nothing extra is played; a pair whose clocks agree is
+never resampled. Until the servo has the rate the heading reads *measuring clocks…*, never
+*CLOCKS NOT LOCKED* first; a rate step re-acquires the same way (*measuring clocks…* for
+about 25 s). TRACKED does not claim the clocks are locked: the delay still includes the
+unmeasured offset between the rigs, the phase above a few kHz may wander over minutes (the
+Connection page gives the figure: *phase over minutes about 30 µs rms (108° at 10 kHz)*),
+and a rate under about 0.5 ppm or beyond ±1000 ppm is not tracked (the held relation
+shows, the Connection page adds *clock servo: cm4 +0.1 ppm against this rig, not
+tracked*). Without stamps the servo holds its rate for a minute (*TRACKED +7.3 ppm: no
+capture stamps for 12 s, holding the rate*), then the transfer function stops with *CLOCKS:
+CAN'T TELL (cm4's capture stamps stopped)*; a servo that cannot place the samples within a
+minute reads *cm4's clock not acquired from its stamps in 60 s*.
+
 Settings › Connection has a *Between rigs* block per rig the
 stream takes inputs from (*Between rigs* in the palette, or a click on where the daemon runs in the top bar): the clock
-relation and why, the last change, the link and its bit rate, the link offset, late frames,
+relation and why, the clock servo of a tracked rig (*clock servo: 0 re-acquired*), the last
+change, the link and its bit rate, the link offset, late frames,
 slips and the arrival margin; `ac2 status -v` prints the same under the rig in *RIGS*. Its last line, *Wait for remote
 inputs (link offset): default (10 ms)*, sets the link offset: **Enter** on it, type a time
 (`30ms`, or `30`: a bare number is ms) or `default`, **Enter** reopens the stream with it,
@@ -5052,7 +5074,10 @@ one takes audio or levels from, once), *MEASUREMENTS* (transfer functions across
 *INPUTS* (each input's mic, curve and calibration) and *AUTOSAVE*. A line that reports a
 problem (clocks not locked or can't tell, a link down, late frames or slips, a stopped
 measurement, stopped audio, a failed autosave, a damaged file) starts with `!`, so
-`ac2 status | grep '^!'` lists them; an uncalibrated input is not a problem. Lines stay
+`ac2 status | grep '^!'` lists them; an uncalibrated input is not a problem. A tracked
+rig reads *TRACKED +7.3 ppm* under *RIGS* without the `!`, unless its servo is holding the
+rate without stamps (*TRACKED +7.3 ppm · no capture stamps for 12 s*); `-v` adds the
+Connection page's servo lines. Lines stay
 within 100 columns:
 
 ```
