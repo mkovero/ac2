@@ -415,13 +415,17 @@ impl RollingLeq<Second> {
         self.clear();
         let cap = u64::from(self.capacity());
         let span_start = now_ns.saturating_sub(cap * NS);
-        let mut slots: Vec<Option<Second>> = vec![None; cap as usize];
+        // A span that would begin before time zero (a log's second index younger than the
+        // longest window) is shorter: slots past `now_ns` would be pushed as gaps that have
+        // not happened, ageing what was logged by the difference.
+        let len = ((now_ns - span_start) / NS).min(cap);
+        let mut slots: Vec<Option<Second>> = vec![None; len as usize];
         for (start, s) in newest_first {
             let Some(off) = (start + NS / 2).checked_sub(span_start) else {
                 break;
             };
             let k = off / NS;
-            if k >= cap {
+            if k >= len {
                 continue;
             }
             let slot = &mut slots[k as usize];

@@ -951,3 +951,29 @@ fn peak_hold_keeps_the_highest_second_of_the_newest_ten() {
     h.clear();
     assert!(h.max_dbfs()[1].is_nan());
 }
+
+/// Refilled at second 100 of a log (younger than the 300 s window) from seconds 0..4: the
+/// windows hold those 4 seconds, elapsed from the first (100 s), never slots after now.
+#[test]
+fn refill_on_a_log_younger_than_the_window() {
+    let specs = [
+        WindowSpec {
+            seconds: 60,
+            weighting: Weighting::A,
+        },
+        WindowSpec {
+            seconds: 300,
+            weighting: Weighting::A,
+        },
+    ];
+    let mut ring = RollingLeq::new(&specs, 30);
+    let rows: Vec<(u64, Second)> = (0..4).rev().map(|k| (k * NS, steady(-20.0))).collect();
+    ring.refill(rows, 100 * NS);
+    assert_eq!(ring.value(1).elapsed, 100);
+    assert!((ring.value(1).measured - 4.0).abs() < 1e-9);
+    assert_eq!(ring.value(0).elapsed, 60);
+    assert!(ring.value(0).measured.abs() < 1e-9);
+    ring.push(steady(-20.0));
+    assert_eq!(ring.value(1).elapsed, 101);
+    assert!((ring.value(1).measured - 5.0).abs() < 1e-9);
+}
