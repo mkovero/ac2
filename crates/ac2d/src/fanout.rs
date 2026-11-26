@@ -771,7 +771,7 @@ fn run(
         if let Some(t) = &mut tap
             && t.active()
         {
-            blocks.iter().for_each(|b| t.send(b));
+            blocks.iter().for_each(|b| t.send(b, line));
         }
         if let Some(j) = &mut joiner {
             let joined = j.push(blocks, line, now);

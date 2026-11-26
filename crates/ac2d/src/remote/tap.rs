@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use ac2_audio::BlockFlags;
+use ac2_core::clock_map::StampLine;
 use ac2_proto::PROTO_VERSION;
 use ac2_proto::frame::{AudioFlags, AudioHeader, encode_audio_header};
 use ac2_proto::model::StreamIncarnation;
@@ -89,8 +90,10 @@ impl SourceTap {
             .extend(self.columns.iter().map(|t| self.interest.wants(t)));
     }
 
-    /// Sends `block`'s subscribed channels.
-    pub(crate) fn send(&mut self, block: &Block) {
+    /// Sends `block`'s subscribed channels. `line`: this rig's stamp clock on its system
+    /// clock, live (refitted every 250 ms), which puts each capture on system time without
+    /// the steps the stamp map in the state makes at each of its five-second refits.
+    pub(crate) fn send(&mut self, block: &Block, line: Option<StampLine>) {
         self.read_interest();
         let mut flags = AudioFlags::NONE;
         if block.flags.contains(BlockFlags::XRUN) {
@@ -99,13 +102,14 @@ impl SourceTap {
         if block.flags.breaks_continuity() {
             flags = flags.with(AudioFlags::GAP);
         }
+        let capture_ns = (self.capture_stamps && block.capture_stamp).then_some(block.host_ns);
         let header = AudioHeader {
             v: PROTO_VERSION,
             start_sample: block.start_sample,
             frames: block.frames,
             flags,
-            capture_ns: (self.capture_stamps && block.capture_stamp).then_some(block.host_ns),
-            capture_system_ns: None,
+            capture_ns,
+            capture_system_ns: capture_ns.zip(line).and_then(|(ns, l)| system_ns(l, ns)),
             sample_rate_hz: self.rate,
             incarnation: self.incarnation,
         };
@@ -136,6 +140,15 @@ impl SourceTap {
     }
 }
 
+/// `stamp_ns` on system time through `line`, to the nanosecond: only the offset from the
+/// line's anchor goes through `f64` (system time itself, near 2⁶⁰ ns, would be rounded to
+/// 256 ns there).
+fn system_ns(line: StampLine, stamp_ns: u64) -> Option<u64> {
+    let dx = i128::from(stamp_ns) - i128::from(line.epoch_stamp_ns);
+    let moved = (dx as f64 * (1.0 + line.ppm * 1e-6)).round() as i128;
+    u64::try_from(i128::from(line.system_ns) + moved).ok()
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -161,18 +174,24 @@ mod tests {
         };
         let mut tap = SourceTap::new(outbox, interest.clone(), &[4, 7], incarnation, 96_000, true);
         interest.subscribe(b"audio/7");
+        // System time runs at twice the stamps' rate from 5000 s at stamp 0.
+        let line = StampLine {
+            epoch_stamp_ns: 0,
+            system_ns: 5_000_000_000_000,
+            ppm: 1e6,
+        };
         for start in [0_u64, 3] {
             let data: Vec<f32> = (0..6).map(|i| (start as f32) + 0.25 * i as f32).collect();
             let mut block = Block::new(start, 3, 2, BlockFlags::XRUN, 1_000 + start, data.clone());
             block.capture_stamp = true;
-            tap.send(&block);
+            tap.send(&block, Some(line));
             let header = AudioHeader {
                 v: PROTO_VERSION,
                 start_sample: start,
                 frames: 3,
                 flags: AudioFlags::XRUN.with(AudioFlags::GAP),
                 capture_ns: Some(1_000 + start),
-                capture_system_ns: None,
+                capture_system_ns: Some(5_000_000_000_000 + 2 * (1_000 + start)),
                 sample_rate_hz: 96_000,
                 incarnation,
             };
@@ -190,7 +209,10 @@ mod tests {
         assert!(!tap.active());
         interest.subscribe(b"audio/4");
         assert!(tap.active());
-        tap.send(&Block::new(6, 1, 2, BlockFlags::NONE, 0, vec![0.5, 0.25]));
+        tap.send(
+            &Block::new(6, 1, 2, BlockFlags::NONE, 0, vec![0.5, 0.25]),
+            None,
+        );
         let got = pull.try_recv_parts().unwrap().unwrap();
         assert_eq!(&*got[1], b"audio/4");
         assert_eq!(&*got[3], 0.5_f32.to_le_bytes());
