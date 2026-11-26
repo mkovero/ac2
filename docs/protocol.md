@@ -2476,7 +2476,10 @@ system_clock_not_stated{rig} | not_against_system_clock{rig} | no_capture_stamps
 clocks_disagree{by} | no_audio | no_marks | no_stream{rig} | link_down | marks_late{by} |
 not_steady{low, high, line} | marks_keep_breaking | not_acquired{rig} (a tracked rig's
 clock servo has not placed its samples for a minute) | stamps_stopped{rig} (whose capture
-stamps stopped over a minute ago)}}, `ppm`, `span`, `last_change`, `tracking` (`Tracking`
+stamps stopped over a minute ago) | stamps_stepped{rig} (the tracked rig's stamps jumped
+against this rig's and stayed off: a system clock stepped on either rig, not told which;
+set aside until the stamp lines are clean of it) | servo_saturated{rig} (the servo steers at the resampler's limit) |
+not_placed{rig} (the servo places the rig's samples outside the audio held of it)}}, `ppm`, `span`, `last_change`, `tracking` (`Tracking`
 \| nil: the clock servo, once tracking started for the rig's stream: {`mode` {acquiring |
 deciding{rate_ppm} (acquired, the rate not yet clear of the floor) | not_tracked{rate_ppm}
 (under the floor or beyond ±1000 ppm, samples untouched) | saturated{rate_ppm} (engaged,

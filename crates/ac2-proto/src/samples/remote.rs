@@ -247,6 +247,31 @@ pub fn remote_state() -> RemoteState {
                 },
                 TrackingMode::Acquiring,
             ),
+            tracked(
+                PeerRelation::CantTell {
+                    reason: CantTellReason::StampsStepped { rig: ketunkolo() },
+                },
+                TrackingMode::Coasting {
+                    rate_ppm: 7.31,
+                    phase_sd: Seconds(30.4e-6),
+                    since_stamp: Seconds(14.0),
+                },
+            ),
+            tracked(
+                PeerRelation::CantTell {
+                    reason: CantTellReason::ServoSaturated { rig: ketunkolo() },
+                },
+                TrackingMode::Saturated { rate_ppm: 7.31 },
+            ),
+            tracked(
+                PeerRelation::CantTell {
+                    reason: CantTellReason::NotPlaced { rig: ketunkolo() },
+                },
+                TrackingMode::Tracking {
+                    rate_ppm: 7.31,
+                    phase_sd: Seconds(30.1e-6),
+                },
+            ),
         ],
         inputs: vec![
             RemoteInputStatus {

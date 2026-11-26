@@ -328,6 +328,24 @@ fn the_connection_page_says_what_the_servo_does() {
                     .to_owned(),
                 servo("acquiring ketunkolo's clock · 1 re-acquired"),
             ),
+            (
+                "CLOCKS: CAN'T TELL (capture stamps stepped against ketunkolo; a system clock \
+                 stepped on either rig)"
+                    .to_owned(),
+                servo("ketunkolo +7.3 ppm against this rig, no capture stamps for 14 s · 1 re-acquired"),
+            ),
+            (
+                "CLOCKS: CAN'T TELL (ketunkolo's clock servo at its limit)".to_owned(),
+                servo(
+                    "ketunkolo +7.3 ppm against this rig, tracked but clamped at the resampler's \
+                     ±1000 ppm · 1 re-acquired"
+                ),
+            ),
+            (
+                "CLOCKS: CAN'T TELL (ketunkolo's stamps place its audio outside what arrived)"
+                    .to_owned(),
+                servo("ketunkolo +7.3 ppm against this rig, tracked · 1 re-acquired"),
+            ),
         ]
     );
     // The block says the servo under the relation.

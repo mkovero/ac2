@@ -831,6 +831,9 @@ fn judged(
             ),
             CantTellReason::StampsStopped { rig } => between_rigs::stamps_stopped(name(*rig)),
             CantTellReason::NotAcquired { rig } => between_rigs::not_acquired(name(*rig)),
+            CantTellReason::StampsStepped { rig } => between_rigs::stamps_stepped(name(*rig)),
+            CantTellReason::ServoSaturated { rig } => between_rigs::servo_saturated(name(*rig)),
+            CantTellReason::NotPlaced { rig } => between_rigs::not_placed(name(*rig)),
         })]),
     })
 }

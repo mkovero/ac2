@@ -67,6 +67,24 @@ pub fn not_acquired(who: &str) -> String {
     format!("{who}'s clock not acquired from its stamps in 60 s")
 }
 
+/// A tracked rig's stamps jumped against this rig's: *capture stamps stepped against cm4; a
+/// system clock stepped on either rig*. A step on either host moves the stamps alike, so the
+/// words blame neither.
+pub fn stamps_stepped(who: &str) -> String {
+    format!("capture stamps stepped against {who}; a system clock stepped on either rig")
+}
+
+/// A tracked rig's servo steers at its limit: *cm4's clock servo at its limit*.
+pub fn servo_saturated(who: &str) -> String {
+    format!("{who}'s clock servo at its limit")
+}
+
+/// A tracked rig's servo places its samples outside its audio: *cm4's stamps place its audio
+/// outside what arrived*.
+pub fn not_placed(who: &str) -> String {
+    format!("{who}'s stamps place its audio outside what arrived")
+}
+
 /// The relation with rig `other` in words: *clocks agree*, *CLOCKS NOT LOCKED +5.6 ppm*,
 /// *TRACKED +7.3 ppm*, …
 pub fn relation_text(r: &RemoteState, other: &str, c: &PeerClock) -> String {
@@ -221,6 +239,9 @@ pub fn cant_tell_why(r: &RemoteState, other: &str, reason: &CantTellReason) -> S
         ),
         CantTellReason::StampsStopped { rig } => stamps_stopped(&who(r, *rig)),
         CantTellReason::NotAcquired { rig } => not_acquired(&who(r, *rig)),
+        CantTellReason::StampsStepped { rig } => stamps_stepped(&who(r, *rig)),
+        CantTellReason::ServoSaturated { rig } => servo_saturated(&who(r, *rig)),
+        CantTellReason::NotPlaced { rig } => not_placed(&who(r, *rig)),
     }
 }
 

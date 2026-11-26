@@ -573,6 +573,27 @@ pub enum CantTellReason {
         /// Whose stamps.
         rig: RigId,
     },
+    /// A tracked rig's capture stamps jumped against this rig's and stayed off: a system
+    /// clock on either rig stepped (not told which: a step on either moves the stamps
+    /// alike), or a sample clock changed rate faster than the servo follows. Its stamps are
+    /// set aside until the stamp lines hold none of it.
+    StampsStepped {
+        /// The tracked rig.
+        rig: RigId,
+    },
+    /// A tracked rig's clock servo steers at the resampler's limit: its placement is still
+    /// moving toward its stamps.
+    ServoSaturated {
+        /// The tracked rig.
+        rig: RigId,
+    },
+    /// A tracked rig's clock servo places its samples outside the audio this rig holds of
+    /// it (before what it retains, or ahead of what arrived): its stamps and its audio
+    /// disagree by more than the link offset and the retained audio span.
+    NotPlaced {
+        /// The tracked rig.
+        rig: RigId,
+    },
 }
 
 /// A transfer function with one channel on this rig and one on a remote rig
