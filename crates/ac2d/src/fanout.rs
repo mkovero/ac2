@@ -23,7 +23,7 @@ use ac2_audio::timer::{Sleeper, Waker};
 use ac2_audio::{BlockFlags, Delivery, DuplexStream};
 use ac2_proto::frame::LevelsMark;
 use ac2_proto::model::StopCause;
-use ac2_proto::units::{Rev, SampleIndex, StreamEpoch, WallNs};
+use ac2_proto::units::{Rev, RigId, SampleIndex, StreamEpoch, WallNs};
 
 use crate::batch_pool::Pool;
 use crate::burst::BurstDetector;
@@ -253,6 +253,11 @@ pub(crate) enum FanoutMsg {
     Tap(Option<Box<SourceTap>>),
     /// Join the remote inputs into the stream's blocks (`None`: no remote input).
     Join(Option<Box<Joiner>>),
+    /// Start the clock servo of a remote rig's stream in the joiner.
+    Track {
+        rig: RigId,
+        stream: u32,
+    },
     /// Run this once every message sent before it is handled.
     Then(Box<dyn FnOnce() + Send>),
     Detach(u64),
@@ -453,6 +458,10 @@ impl Fanout {
         self.send(FanoutMsg::Join(joiner.map(Box::new)));
     }
 
+    pub(crate) fn track(&self, rig: RigId, stream: u32) {
+        self.send(FanoutMsg::Track { rig, stream });
+    }
+
     pub(crate) fn detach(&self, id: u64) {
         self.send(FanoutMsg::Detach(id));
     }
@@ -598,6 +607,11 @@ fn run(
                 }
                 FanoutMsg::Tap(t) => tap = t,
                 FanoutMsg::Join(j) => joiner = j,
+                FanoutMsg::Track { rig, stream } => {
+                    if let Some(j) = &mut joiner {
+                        j.track(rig, stream);
+                    }
+                }
                 FanoutMsg::Detach(id) => {
                     jobs.remove(&id);
                     joined_jobs.remove(&id);

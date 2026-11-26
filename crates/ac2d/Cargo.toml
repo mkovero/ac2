@@ -30,6 +30,7 @@ ac2-core = { path = "../ac2-core" }
 ac2-discovery = { path = "../ac2-discovery" }
 ac2-paths = { path = "../ac2-paths", features = ["log"] }
 ac2-proto = { path = "../ac2-proto" }
+ac2-resampler = { path = "../ac2-resampler" }
 ac2-room = { path = "../ac2-room" }
 # The room simulator (its own repository, no ac2 dependency); pinned to a commit until it is
 # published on crates.io.

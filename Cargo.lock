@@ -278,6 +278,7 @@ dependencies = [
  "ac2-discovery",
  "ac2-paths",
  "ac2-proto",
+ "ac2-resampler",
  "ac2-room",
  "ac2-roomsim",
  "ac2-traces",

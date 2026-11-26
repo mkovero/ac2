@@ -107,7 +107,10 @@ const LINE_SLACK_S: f64 = 2.0;
 /// cannot tell a long path from a late clock.
 pub(crate) fn late(r: &StandingReport, set: Option<f64>) -> Option<f64> {
     let (ours, theirs) = r.periods;
-    let offset = set.map_or(MAX_LINK_OFFSET_S, |s| link_offset(Some(s), ours, theirs));
+    // The levels' marks are never resampled: no tracking margin.
+    let offset = set.map_or(MAX_LINK_OFFSET_S, |s| {
+        link_offset(Some(s), ours, theirs, 0.0)
+    });
     let by = r.least_age? - (offset + r.allow);
     (by > 0.0).then_some(by)
 }

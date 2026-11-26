@@ -28,16 +28,20 @@ use std::time::{Duration, Instant};
 
 use ac2_core::clock_map::StampLine;
 use ac2_core::clock_rate::{ClockRate, RateWindow};
-use ac2_proto::frame::{AudioFlags, AudioFrame};
+use ac2_proto::frame::{AudioFlags, AudioFrame, AudioHeader};
 use ac2_proto::model::{
     Anchor, ArrivalReason, RemoteAudio, SourceState, StreamIncarnation, SystemClock,
 };
 use ac2_proto::units::{RigId, Seconds, StreamEpoch};
+use ac2_resampler::servo::NotReady;
+use ac2_resampler::{Kernel, Pos, Step};
 
 use crate::control::ControlMsg;
 use crate::fanout::Block;
 
 use super::link::LinkFrame;
+use super::track::{RigTrack, local_of_system};
+use super::track_input::{InputTrack, Pulled};
 use super::{ColumnMarks, InputReport, RemoteMsg, RigReport};
 
 /// Without stamp maps yet (a source's map needs a few seconds of pairs), the anchor waits
@@ -84,6 +88,11 @@ pub(crate) struct JoinSetup {
     pub(crate) system_synced: Arc<AtomicBool>,
     pub(crate) to_control: Sender<ControlMsg>,
     pub(crate) epoch: StreamEpoch,
+    /// This rig.
+    pub(crate) own: RigId,
+    /// The resampling kernel every remote input shares; the caller keeps a clone, so the
+    /// table is never freed on the fan-out thread.
+    pub(crate) kernel: Arc<Kernel>,
 }
 
 struct RigState {
@@ -97,6 +106,8 @@ struct RigState {
     since: Option<Instant>,
     /// The system-time anchor of its last start fell outside the link offset by this, s.
     disagree: Option<f64>,
+    /// Its clock servo.
+    track: RigTrack,
 }
 
 struct InputState {
@@ -129,6 +140,15 @@ struct InputState {
     pending_late: bool,
     /// Least arrival margin per second, s.
     margins: VecDeque<(Instant, f64)>,
+    /// Its resampler; `None` where none could be made: its rig is never tracked.
+    track: Option<InputTrack>,
+    /// Restarted by its rig's stream bump: its next anchoring is part of that stream.
+    rejoin: bool,
+    /// The outputs the block being joined takes from the resampler: `Some(n)`, the first
+    /// `n` (the rest a gap); `None`: the input is not on the tracked path.
+    pulled: Option<usize>,
+    /// The outputs of those reading samples lost on the link.
+    hole: Option<(usize, usize)>,
 }
 
 impl InputState {
@@ -139,6 +159,9 @@ impl InputState {
         self.least_age = None;
         self.ring.clear();
         self.late_run = None;
+        if let Some(t) = &mut self.track {
+            t.stop();
+        }
     }
 
     fn ring_end(&self) -> u64 {
@@ -185,6 +208,9 @@ pub(crate) struct Joiner {
     to_control: Sender<ControlMsg>,
     epoch: StreamEpoch,
     next_report: Instant,
+    own: RigId,
+    /// Per rig, where the block being joined falls in its samples (engaged rigs only).
+    placing: Vec<Option<Result<(Pos, Step), NotReady>>>,
 }
 
 impl Joiner {
@@ -201,6 +227,7 @@ impl Joiner {
                 short: RateWindow::new(rate, CROSS_SHORT_S, CROSS_STEP_S),
                 since: None,
                 disagree: None,
+                track: RigTrack::new(s.rate),
             })
             .collect();
         let inputs = s
@@ -226,6 +253,12 @@ impl Joiner {
                 pending_slip: 0,
                 pending_late: false,
                 margins: VecDeque::new(),
+                track: InputTrack::new(Arc::clone(&s.kernel), s.rate, s.period)
+                    .inspect_err(|e| tracing::warn!("remote input {}: no resampler: {e}", i.slot))
+                    .ok(),
+                rejoin: false,
+                pulled: None,
+                hole: None,
             })
             .collect();
         let mut j = Self {
@@ -244,7 +277,10 @@ impl Joiner {
             to_control: s.to_control,
             epoch: s.epoch,
             next_report: Instant::now(),
+            own: s.own,
+            placing: Vec::new(),
         };
+        j.placing = vec![None; j.rigs.len()];
         j.link = j.link_frames();
         j
     }
@@ -258,7 +294,12 @@ impl Joiner {
             .filter_map(|r| r.source.as_ref()?.stream.as_ref())
             .map(|s| period_s(s.buffer_frames))
             .fold(period_s(self.period), f64::max);
-        let s = super::link_offset(self.set_offset, period_s(self.period), theirs);
+        let s = super::link_offset(
+            self.set_offset,
+            period_s(self.period),
+            theirs,
+            super::tracking_margin(self.rate),
+        );
         (s * self.rate).round() as u64
     }
 
@@ -277,6 +318,12 @@ impl Joiner {
         now: Instant,
     ) -> Vec<Block> {
         for b in batch {
+            if b.flags.breaks_continuity() {
+                // This rig's index may have stepped, and every placed capture with it.
+                for r in &mut self.rigs {
+                    r.track.reset_phase(b.start_sample);
+                }
+            }
             if b.capture_stamp {
                 self.reference = Some((b.start_sample, b.host_ns));
             }
@@ -297,7 +344,7 @@ impl Joiner {
             });
         }
         self.take_links(line, now);
-        let out = self.release();
+        let out = self.release(now);
         if now >= self.next_report {
             self.next_report = now + REPORT_EVERY;
             self.report(now);
@@ -341,38 +388,84 @@ impl Joiner {
         }
     }
 
-    /// Local sample index (fractional) captured at the same system time as remote `stamp`.
-    fn local_of(&self, r: usize, stamp: u64, line: Option<StampLine>) -> Option<f64> {
-        let map = self.rigs[r].source.as_ref()?.clocks.stamp_map?;
-        Some(super::standing::local_at(
-            self.reference?,
-            line?,
-            self.rate,
-            map.system_of(stamp),
-        ))
+    /// Starts tracking `rig`'s stream `stream` (`FanoutMsg::Track`); a stale stream or a
+    /// duplicate is ignored.
+    pub(crate) fn track(&mut self, rig: RigId, stream: u32) {
+        let Some(r) = self.rigs.iter().position(|x| x.rig == rig) else {
+            return;
+        };
+        let inputs = || self.inputs.iter().filter(|i| i.rig == r);
+        if inputs().any(|i| i.track.is_none()) {
+            return;
+        }
+        if self.rigs[r].track.start(stream, self.latest) {
+            tracing::info!("clock servo started for {rig}'s stream {stream}");
+            for i in self.inputs.iter_mut().filter(|i| i.rig == r) {
+                if let Some(t) = &mut i.track {
+                    t.stop();
+                }
+            }
+        }
+    }
+
+    /// This rig's sample index (fractional) captured at the same system time as the remote
+    /// block `h`, from the source's capture on its system clock; else whose stamps are
+    /// missing.
+    fn local_of(
+        &self,
+        r: usize,
+        h: &AudioHeader,
+        line: Option<StampLine>,
+    ) -> Result<f64, Option<RigId>> {
+        let Some(system_ns) = h.capture_system_ns else {
+            return Err(Some(self.rigs[r].rig));
+        };
+        let (Some(reference), Some(line)) = (self.reference, line) else {
+            return Err(Some(self.own));
+        };
+        Ok(local_of_system(reference, line, self.rate, system_ns))
     }
 
     fn audio(&mut self, r: usize, a: &AudioFrame, line: Option<StampLine>, now: Instant) {
         let h = &a.header;
         let ours = self.rate as u32;
         let first_of_rig = self.inputs.iter().find(|i| i.rig == r).map(|i| i.channel);
-        // The cross-rig rate from one channel per rig: every channel carries the same stamps.
-        if first_of_rig == Some(a.channel)
-            && let Some(local) = h.capture_ns.and_then(|c| self.local_of(r, c, line))
-            && local >= 0.0
-        {
-            let ns = (local * 1e9 / self.rate) as u64;
-            let rig = &mut self.rigs[r];
-            let gap = h.flags.contains(AudioFlags::GAP);
-            rig.long.push(h.start_sample, ns, gap);
-            rig.short.push(h.start_sample, ns, gap);
-        }
+        let gap = h.flags.contains(AudioFlags::GAP);
+        let placed = self.local_of(r, h, line);
         let synced = self.system_synced.load(Ordering::Relaxed)
             && self.rigs[r]
                 .source
                 .as_ref()
                 .is_some_and(|s| matches!(s.clocks.system, SystemClock::Synced { .. }));
-        let local = h.capture_ns.and_then(|c| self.local_of(r, c, line));
+        // The cross-rig rate and the servo's stamps from one channel per rig: every channel
+        // carries the same stamps.
+        if first_of_rig == Some(a.channel) {
+            let latest = self.latest;
+            let rig = &mut self.rigs[r];
+            if let Ok(local) = placed
+                && local >= 0.0
+            {
+                let ns = (local * 1e9 / self.rate) as u64;
+                rig.long.push(h.start_sample, ns, gap);
+                rig.short.push(h.start_sample, ns, gap);
+            }
+            if gap {
+                // Lost audio on the remote rig: its index no longer counts from the same
+                // capture. Each input's resampler resets at its own frame.
+                rig.track.reset_phase(latest);
+            }
+            // An unsynced system clock may step: its stamps are not fed.
+            let stamped = if synced { placed } else { Err(None) };
+            rig.track.frame(
+                h.start_sample,
+                h.frames,
+                stamped,
+                [&rig.short, &rig.long],
+                latest,
+            );
+        }
+        let local = placed.ok();
+        let tracking = self.rigs[r].track.started();
         let (link, latest) = (self.link, self.latest);
         let period = u64::from(self.period);
         let has_source = self.rigs[r].source.is_some();
@@ -490,9 +583,20 @@ impl Joiner {
                 i.anchor = Some(anchor);
                 i.audio = RemoteAudio::Streaming;
                 i.ring.clear();
-                restarted = true;
+                // An input restarted by its rig's bump anchors within that new stream.
+                restarted |= !std::mem::take(&mut i.rejoin);
             }
             let Some(k) = i.k else { continue };
+            if tracking
+                && i.anchor == Some(Anchor::SystemTime)
+                && let Some(t) = &mut i.track
+            {
+                t.push(h.start_sample, &a.samples, gap);
+                if t.on_track {
+                    // Placed by the servo: k, its late audio and its slips are not used.
+                    continue;
+                }
+            }
             let start = h.start_sample as i64 + k;
             let stop = end as i64 + k;
             if stop <= released as i64 {
@@ -527,11 +631,22 @@ impl Joiner {
             rig.since = Some(now);
             rig.long = RateWindow::new(self.rate, CROSS_LONG_S, CROSS_STEP_S);
             rig.short = RateWindow::new(self.rate, CROSS_SHORT_S, CROSS_STEP_S);
+            // A new stream of the rig: its tracking is dropped, and every other input of it
+            // re-anchors, so none keeps a k from before.
+            rig.track.bump();
+            for i in self.inputs.iter_mut().filter(|i| i.rig == r) {
+                if i.channel != a.channel {
+                    i.restart();
+                    i.rejoin = true;
+                } else if let Some(t) = &mut i.track {
+                    t.stop();
+                }
+            }
         }
     }
 
     /// The held local blocks now a link offset old, joined.
-    fn release(&mut self) -> Vec<Block> {
+    fn release(&mut self, now: Instant) -> Vec<Block> {
         let mut out = Vec::new();
         let max_held = (MAX_HELD_S * self.rate) as u64 + self.link;
         while let Some(front) = self.held.front() {
@@ -543,23 +658,30 @@ impl Joiner {
             let Some(b) = self.held.pop_front() else {
                 break;
             };
-            out.push(self.join(b));
+            out.push(self.join(b, now));
         }
         out
     }
 
-    fn join(&mut self, b: Block) -> Block {
+    fn join(&mut self, b: Block, now: Instant) -> Block {
         let n = self.local_columns;
         let width = n + self.inputs.len();
         let frames = b.frames as usize;
         let mut data = Vec::with_capacity(frames * width);
         let mut marks = ColumnMarks::default();
         let column = |slot: usize| u16::try_from(n + slot).unwrap_or(u16::MAX);
+        self.place(&b, now, &mut marks);
         for f in 0..frames {
             data.extend_from_slice(&b.data[f * n..(f + 1) * n]);
             let at = b.start_sample + f as u64;
             for (s, i) in self.inputs.iter().enumerate() {
-                match i.sample(at) {
+                let v = match (i.pulled, &i.track) {
+                    (Some(got), Some(t)) => {
+                        (f < got && i.hole.is_none_or(|(a, b)| f < a || f >= b)).then(|| t.out[f])
+                    }
+                    _ => i.sample(at),
+                };
+                match v {
                     Some(v) => data.push(v),
                     None => {
                         marks.gap(column(s), f as u32);
@@ -589,6 +711,60 @@ impl Joiner {
         };
         j.compute_stats();
         j
+    }
+
+    /// The tracked inputs' outputs for block `b`, pulled where each rig's servo places it;
+    /// an engaged rig's input not yet on the tracked path is handed over here, its whole
+    /// column a gap.
+    fn place(&mut self, b: &Block, now: Instant, marks: &mut ColumnMarks) {
+        let frames = b.frames as usize;
+        for (r, rig) in self.rigs.iter_mut().enumerate() {
+            self.placing[r] = rig.track.block(b.start_sample, frames);
+        }
+        let column = |slot: usize| u16::try_from(self.local_columns + slot).unwrap_or(u16::MAX);
+        for (s, i) in self.inputs.iter_mut().enumerate() {
+            i.pulled = None;
+            i.hole = None;
+            let rig = &mut self.rigs[i.rig];
+            let (Some(placing), Some(t)) = (&self.placing[i.rig], &mut i.track) else {
+                continue;
+            };
+            if !t.on_track {
+                if !t.live() || i.anchor != Some(Anchor::SystemTime) {
+                    continue;
+                }
+                // The hand-over: averages restart once, at this block.
+                t.on_track = true;
+                i.pulled = Some(0);
+            } else {
+                i.pulled = Some(match *placing {
+                    Ok((pos, step)) => match t.pull(pos, step, frames, self.rate) {
+                        Pulled::Out { n, margin, hole } => {
+                            if n < frames {
+                                late(i, now);
+                            }
+                            margin_seen(i, margin, now);
+                            i.hole = hole;
+                            n
+                        }
+                        Pulled::Head => 0,
+                        Pulled::Fault => {
+                            if !std::mem::replace(&mut rig.track.warned, true) {
+                                tracing::warn!(
+                                    "remote input {}: the clock servo placed it before its retained audio",
+                                    i.slot
+                                );
+                            }
+                            0
+                        }
+                    },
+                    Err(_) => 0,
+                });
+            }
+            if let Some(ppb) = rig.track.mark() {
+                marks.tracked(column(s), ppb);
+            }
+        }
     }
 
     fn report(&mut self, now: Instant) {
@@ -636,6 +812,7 @@ impl Joiner {
                 short: r.short.rate().map(cross),
                 streaming_for: r.since.map(|t| now.duration_since(t)),
                 disagree: r.disagree,
+                tracking: r.track.report(self.latest),
             })
             .collect();
         let _ = self.to_control.send(ControlMsg::Remote(RemoteMsg::Joined {
@@ -739,3 +916,7 @@ fn write(i: &mut InputState, start: i64, samples: &[f32], released: u64) {
 #[cfg(test)]
 #[path = "join_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "join_track_tests.rs"]
+mod track_tests;

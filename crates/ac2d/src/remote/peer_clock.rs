@@ -18,7 +18,7 @@ use ac2_proto::units::{RigId, Seconds, WallNs};
 /// Each rig's own clock line and the cross-rig rate over a minute.
 pub(crate) const BOUND_PPM: f64 = 2.0;
 /// The cross-rig rate over the short window.
-const SHORT_BOUND_PPM: f64 = 3.0;
+pub(crate) const SHORT_BOUND_PPM: f64 = 3.0;
 const LONG_S: f64 = 60.0;
 const SHORT_S: f64 = 40.0;
 /// Stream needed before the windows can say anything, and clean time to leave not locked.

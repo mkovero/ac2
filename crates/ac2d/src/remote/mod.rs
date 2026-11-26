@@ -17,22 +17,39 @@ pub(crate) mod replay;
 pub(crate) mod standing;
 pub(crate) mod standing_verdict;
 pub(crate) mod tap;
+pub(crate) mod track;
+pub(crate) mod track_input;
 
 /// The longest link offset (a WAN's worth).
 pub(crate) const MAX_LINK_OFFSET_S: f64 = 0.5;
 
 /// The default link offset (§4): a remote block exists only at the end of its period, waits
 /// up to one period for its rig's hand-off, crosses the network (≈1.3 ms at p99.9 measured
-/// between the rigs, so 2 ms), and waits up to one of this rig's periods for its hand-off.
-pub(crate) fn default_link_offset(ours_s: f64, theirs_s: f64) -> f64 {
-    2.0 * theirs_s + ours_s + 0.002
+/// between the rigs, so 2 ms), and waits up to one of this rig's periods for its hand-off;
+/// `margin_s` is what a use of the remote audio needs beyond that.
+pub(crate) fn default_link_offset(ours_s: f64, theirs_s: f64, margin_s: f64) -> f64 {
+    2.0 * theirs_s + ours_s + 0.002 + margin_s
 }
 
 /// The link offset in force: the one set, never below the default (every remote sample
 /// would be late by construction) nor above [`MAX_LINK_OFFSET_S`].
-pub(crate) fn link_offset(set: Option<f64>, ours_s: f64, theirs_s: f64) -> f64 {
-    let floor = default_link_offset(ours_s, theirs_s);
+pub(crate) fn link_offset(set: Option<f64>, ours_s: f64, theirs_s: f64, margin_s: f64) -> f64 {
+    let floor = default_link_offset(ours_s, theirs_s, margin_s);
     set.map_or(floor, |s| s.max(floor)).min(MAX_LINK_OFFSET_S)
+}
+
+/// The resampling kernel's lookahead, samples (`Kernel::measurement`): a tracked output
+/// needs the remote rig's samples this far past its position.
+pub(crate) const TRACK_LOOKAHEAD: u64 = 28;
+/// How far the servo's placement may lie off the remote rig's true capture time, s (its
+/// error is estimated at 20–25 µs sd): audio arrives by its true time.
+const TRACK_SLACK_S: f64 = 0.0002;
+
+/// What the joined feed adds to the default link offset whenever a stream has a remote
+/// input (`docs/design/tracked-clocks.md` §3.3): unconditionally, since a link offset that
+/// changed when a rig began to be tracked would restart every remote input of the stream.
+pub(crate) fn tracking_margin(rate: f64) -> f64 {
+    TRACK_LOOKAHEAD as f64 / rate + TRACK_SLACK_S
 }
 
 /// What a stream runs for remote inputs, once set up on it.
@@ -54,6 +71,9 @@ pub(crate) struct ColumnMark {
     /// A frame of the input arrived after its samples were needed since the last block:
     /// its gaps are the link offset's, not lost packets'.
     pub(crate) late: bool,
+    /// The column is resampled onto this rig's clock: the servo's last acquired rate, ppb
+    /// (an integer, so marks compare exactly). `None`: the source's samples as sent.
+    pub(crate) tracked: Option<i64>,
 }
 
 /// The marks of a block's remote columns; empty on device blocks and wherever every remote
@@ -111,6 +131,10 @@ impl ColumnMarks {
         self.get_mut(column).late = true;
     }
 
+    pub(crate) fn tracked(&mut self, column: u16, ppb: i64) {
+        self.get_mut(column).tracked = Some(ppb);
+    }
+
     /// The missing frames of `column`.
     pub(crate) fn gaps(&self, column: usize) -> &[Range<u32>] {
         self.get(column).map_or(&[], |m| &m.gaps)
@@ -146,6 +170,8 @@ pub(crate) struct RigReport {
     pub(crate) short: Option<(f64, f64)>,
     pub(crate) streaming_for: Option<Duration>,
     pub(crate) disagree: Option<f64>,
+    /// Its clock servo.
+    pub(crate) tracking: track::TrackReport,
 }
 
 /// What the links and the joiner tell the control thread.
@@ -184,9 +210,28 @@ mod tests {
     fn the_default_link_offset_covers_both_periods_and_transit() {
         let ms = |s: f64| (s * 1e4).round() / 10.0;
         // 256 frames at 96 kHz on both rigs: 10 ms; 1024 at 48 kHz: 66 ms.
-        assert_eq!(ms(default_link_offset(256.0 / 96e3, 256.0 / 96e3)), 10.0);
-        assert_eq!(ms(default_link_offset(1024.0 / 48e3, 1024.0 / 48e3)), 66.0);
-        assert_eq!(ms(link_offset(Some(0.001), 0.005, 0.005)), 17.0);
-        assert_eq!(link_offset(Some(2.0), 0.005, 0.005), MAX_LINK_OFFSET_S);
+        assert_eq!(
+            ms(default_link_offset(256.0 / 96e3, 256.0 / 96e3, 0.0)),
+            10.0
+        );
+        assert_eq!(
+            ms(default_link_offset(1024.0 / 48e3, 1024.0 / 48e3, 0.0)),
+            66.0
+        );
+        assert_eq!(ms(link_offset(Some(0.001), 0.005, 0.005, 0.0)), 17.0);
+        assert_eq!(link_offset(Some(2.0), 0.005, 0.005, 0.0), MAX_LINK_OFFSET_S);
+        // A tracked input's kernel and the servo's error on top: 10.5 ms and 66.8 ms.
+        let p96 = 256.0 / 96e3;
+        let t96 = default_link_offset(p96, p96, tracking_margin(96e3));
+        assert_eq!(ms(t96), 10.5);
+        let p48 = 1024.0 / 48e3;
+        let t48 = default_link_offset(p48, p48, tracking_margin(48e3));
+        assert_eq!(ms(t48), 66.8);
+    }
+
+    #[test]
+    fn the_lookahead_is_the_measurement_kernels() {
+        let k = ac2_resampler::Kernel::measurement();
+        assert_eq!(TRACK_LOOKAHEAD, k.lookahead());
     }
 }

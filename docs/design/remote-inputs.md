@@ -367,12 +367,14 @@ offset** (Dante's receiver latency).
   sample not there at release is **late**. B's block exists only at the end of its period
   (its stamp is the first sample's), waits up to a period for B's hand-off, crosses the
   network, and waits up to one of A's periods for A's hand-off. So the default is
-  **2 × B's period + A's period + 2 ms** (phase C's one-way p99.9 was 0.9–1.3 ms): 10 ms at
-  256 frames / 96 kHz on both, 66 ms at 1024 / 48 kHz. A setting on A's Connection page,
+  **2 × B's period + A's period + 2 ms** (phase C's one-way p99.9 was 0.9–1.3 ms), plus
+  the resampler's lookahead (28 samples) and 0.2 ms for a tracked input
+  (`tracked-clocks.md` §3.3; always, so engaging restarts nothing): 10.5 ms at 256 frames /
+  96 kHz on both, 66.8 ms at 1024 / 48 kHz. A setting on A's Connection page,
   under *Between rigs* beside the clocks and the link it is about (*Wait for remote inputs
-  (link offset): 10 ms*, default shown beside it), from that default (below it every remote
+  (link offset): 10.5 ms*, default shown beside it), from that default (below it every remote
   sample is late by construction) up to 500 ms (WAN). A value set below the default is raised
-  to it, and the line says both (*1 ms set · 17 ms in force, the least that works*).
+  to it, and the line says both (*1 ms set · 17.8 ms in force, the least that works*).
   Changing it re-anchors and restarts averages, so it is a session setting, not a live knob.
 - **Late frames** are gaps, and a gap costs a transfer function its averages: today any
   non-contiguous block restarts the MTW and the finder (`jobs/transfer.rs`). For a gap only

@@ -13,8 +13,9 @@ const RATE: u32 = 48_000;
 const BLOCK: u32 = 64;
 /// The remote rig's sample index runs this far ahead of this rig's.
 const AHEAD: u64 = 5000;
-/// The default link offset at 64 frames on both rigs: 2·64 + 64 frames and 2 ms.
-const LINK: u64 = 3 * 64 + 96;
+/// The default link offset at 64 frames on both rigs: 2·64 + 64 frames, 2 ms, and the
+/// tracking margin (28 samples and 0.2 ms).
+const LINK: u64 = 3 * 64 + 96 + 28 + 10;
 
 fn value(remote_sample: u64) -> f32 {
     (remote_sample % 997) as f32 / 997.0
@@ -67,6 +68,8 @@ struct Rig {
     /// Next local block start.
     next: u64,
     stamps: bool,
+    /// The source's system clock runs this far ahead of this rig's, ns.
+    system_offset: u64,
 }
 
 impl Rig {
@@ -101,6 +104,8 @@ impl Rig {
             system_synced: Arc::new(AtomicBool::new(true)),
             to_control,
             epoch: StreamEpoch(1),
+            own: RigId(1),
+            kernel: Arc::new(ac2_resampler::Kernel::measurement()),
         });
         Self {
             joiner,
@@ -108,6 +113,7 @@ impl Rig {
             control,
             next: 0,
             stamps,
+            system_offset: 0,
         }
     }
 
@@ -127,7 +133,7 @@ impl Rig {
                     frames: BLOCK,
                     flags: AudioFlags::NONE,
                     capture_ns: self.stamps.then(|| stamp(local)),
-                    capture_system_ns: None,
+                    capture_system_ns: self.stamps.then(|| stamp(local) + self.system_offset),
                     sample_rate_hz: rate,
                     incarnation: INC,
                 },
@@ -243,6 +249,7 @@ fn capture_stamps_anchor_on_system_time_whatever_the_transit() {
 fn system_clocks_apart_by_more_than_the_link_offset_anchor_on_arrival() {
     let mut r = Rig::new(true);
     // The source's system clock is 50 ms ahead of this rig's.
+    r.system_offset = 50_000_000;
     r.link
         .try_send(LinkFrame::Source(source(50_000_000)))
         .expect("queued");

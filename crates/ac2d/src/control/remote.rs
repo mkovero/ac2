@@ -82,6 +82,9 @@ pub(super) struct RemoteCtl {
     pub(super) standing_watches: BTreeMap<RigId, StandingWatch>,
     /// The standing relation as last shown, for its time of change.
     pub(super) standing_shown: BTreeMap<RigId, PeerClock>,
+    /// The resampling kernel the joiners share, built at the first one: the fan-out thread
+    /// only ever drops a clone of it.
+    kernel: Option<Arc<ac2_resampler::Kernel>>,
 }
 
 impl RemoteCtl {
@@ -102,6 +105,7 @@ impl RemoteCtl {
             standing: BTreeMap::new(),
             standing_watches: BTreeMap::new(),
             standing_shown: BTreeMap::new(),
+            kernel: None,
         }
     }
 }
@@ -457,6 +461,12 @@ impl Control {
                 system_synced: Arc::clone(&self.remote.system_synced),
                 to_control: self.s.to_self.clone(),
                 epoch: rt.epoch,
+                own: self.s.rig_id,
+                kernel: Arc::clone(
+                    self.remote
+                        .kernel
+                        .get_or_insert_with(|| Arc::new(ac2_resampler::Kernel::measurement())),
+                ),
             });
             rt.fanout.join(Some(joiner));
             for (rig, channels, tx) in feeds {
