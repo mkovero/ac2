@@ -312,8 +312,10 @@ impl Recorder {
 impl Recorder {
     /// Lists how each remote channel is placed: at the recording's first block, and when its
     /// `tracked` mark changes. The joined feed holds that mark's rate from engagement to a
-    /// full re-acquire, so an entry is tracking starting or stopping, or a re-acquire; a phase
-    /// re-acquire or a gap leaves it alone.
+    /// full re-acquire and leaves it off the blocks the servo does not place (placed by
+    /// count, as sent), so an entry is tracking starting or stopping, the count path taking
+    /// the channel while the servo re-acquires and handing it back, or a new rate; a gap the
+    /// servo still places leaves it alone.
     fn note_timing(&mut self, b: &Block, base: u64) {
         let channels = &self.sidecar.audio.channels;
         for (i, &col) in self.cols.iter().enumerate() {

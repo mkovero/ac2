@@ -75,6 +75,10 @@ pub(crate) fn tracked_relation(
         return PeerRelation::Measuring;
     };
     let acquiring = acquired(&s).is_none();
+    // Set aside, the stamps leave the servo coasting: what stepped decides, not the coast.
+    if s.engaged && s.stepped {
+        return cant(CantTellReason::StampsStepped { rig });
+    }
     if s.engaged && s.since_stamp_s.is_some_and(|t| t > COAST_S) {
         return cant(CantTellReason::StampsStopped {
             rig: s.stamps_from.unwrap_or(rig),
@@ -98,6 +102,15 @@ pub(crate) fn tracked_relation(
     }
     if acquired(&s).is_some_and(|ppm| ppm.abs() >= MAX_TRACK_PPM) {
         return held;
+    }
+    // A clamped step leaves the placement short of the stamps and moving toward them at the
+    // limit: a delay across the rigs would slew with it.
+    if s.status.mode == Mode::Saturated {
+        return cant(CantTellReason::ServoSaturated { rig });
+    }
+    // Inputs taken by count while the servo places them: no relation holds over them.
+    if s.unplaced_s.is_some_and(|t| t > PHASE_GRACE_S) {
+        return cant(CantTellReason::NotPlaced { rig });
     }
     PeerRelation::Tracked
 }

@@ -601,3 +601,23 @@ fn a_stopped_cross_rig_job_shows_no_stage_bins() {
     r.run(5.0);
     assert!(stage_frames(&mut r.job).iter().all(|&(b, _)| b > 0));
 }
+
+/// A tracked rig's column placed by count holds no relation across the rigs, and the change
+/// between the count path and the servo moves it: the averages restart at each, as at a gap.
+#[test]
+fn a_counted_or_switched_remote_column_restarts_the_averages() {
+    let mut r = rig(480, false, true);
+    r.gate(ClockGate::Run);
+    r.run(2.0);
+    assert!(r.job.discontinuity_until <= r.at - BLOCK as u64);
+    let marks: [fn(&mut crate::remote::ColumnMarks); 2] =
+        [|m| m.count_placed(REMOTE), |m| m.switched(REMOTE)];
+    for mark in marks {
+        r.run(2.0);
+        r.block(mark);
+        assert!(
+            r.job.discontinuity_until > r.at - BLOCK as u64,
+            "the restart is flagged"
+        );
+    }
+}

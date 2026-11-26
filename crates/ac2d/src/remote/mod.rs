@@ -77,6 +77,14 @@ pub(crate) struct ColumnMark {
     /// The column is resampled onto this rig's clock: the servo's last acquired rate, ppb
     /// (an integer, so marks compare exactly). `None`: the source's samples as sent.
     pub(crate) tracked: Option<i64>,
+    /// Its rig is tracked, but this block's samples are placed by count (the servo did not
+    /// place them, or it is the hand-over): good for a use of the input alone, while no
+    /// relation across the rigs holds over it. Never with `tracked`.
+    pub(crate) count_placed: bool,
+    /// The column changed between the count path and the servo at this block, either way.
+    /// The two place the input apart by up to the servo's sub-sample fraction and whatever
+    /// the count path slipped meanwhile, so no average spans the change.
+    pub(crate) switched: bool,
 }
 
 /// The marks of a block's remote columns; empty on device blocks and wherever every remote
@@ -138,16 +146,29 @@ impl ColumnMarks {
         self.get_mut(column).tracked = Some(ppb);
     }
 
+    pub(crate) fn count_placed(&mut self, column: u16) {
+        self.get_mut(column).count_placed = true;
+    }
+
+    pub(crate) fn switched(&mut self, column: u16) {
+        self.get_mut(column).switched = true;
+    }
+
+    /// Whether `column` is placed by count in this block though its rig is tracked.
+    pub(crate) fn counted(&self, column: usize) -> bool {
+        self.get(column).is_some_and(|m| m.count_placed)
+    }
+
     /// The missing frames of `column`.
     pub(crate) fn gaps(&self, column: usize) -> &[Range<u32>] {
         self.get(column).map_or(&[], |m| &m.gaps)
     }
 
-    /// Whether averages over `column` restart at this block: a sample of it is missing or
-    /// its map moved.
+    /// Whether averages over `column` restart at this block: a sample of it is missing, its
+    /// map moved, or it changed between the count path and the servo.
     pub(crate) fn breaks(&self, column: usize) -> bool {
         self.get(column)
-            .is_some_and(|m| !m.gaps.is_empty() || m.slip != 0)
+            .is_some_and(|m| !m.gaps.is_empty() || m.slip != 0 || m.switched)
     }
 }
 

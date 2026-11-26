@@ -41,7 +41,7 @@ use crate::fanout::Block;
 
 use super::link::LinkFrame;
 use super::track::{RigTrack, local_of_system};
-use super::track_input::{InputTrack, Pulled};
+use super::track_input::InputTrack;
 use super::{ColumnMarks, InputReport, RemoteMsg, RigReport};
 
 /// Without stamp maps yet (a source's map needs a few seconds of pairs), the anchor waits
@@ -102,6 +102,9 @@ struct RigState {
     /// The remote rig's sample clock against this rig's, through both system clocks.
     long: RateWindow,
     short: RateWindow,
+    /// A GAP came while its frames could not be placed: the windows' next point starts a
+    /// new capture, as the GAP frame's own would have.
+    window_gap: bool,
     /// When its stream started or re-anchored.
     since: Option<Instant>,
     /// The system-time anchor of its last start fell outside the link offset by this, s.
@@ -149,6 +152,9 @@ struct InputState {
     pulled: Option<usize>,
     /// The outputs of those reading samples lost on the link.
     hole: Option<(usize, usize)>,
+    /// The last block took this input from the count path though its rig is engaged: the
+    /// servo did not place it (acquiring, or a pull that faulted), or it was the hand-over.
+    counted: bool,
 }
 
 impl InputState {
@@ -225,6 +231,7 @@ impl Joiner {
                 source: None,
                 long: RateWindow::new(rate, CROSS_LONG_S, CROSS_STEP_S),
                 short: RateWindow::new(rate, CROSS_SHORT_S, CROSS_STEP_S),
+                window_gap: false,
                 since: None,
                 disagree: None,
                 track: RigTrack::new(s.rate),
@@ -259,6 +266,7 @@ impl Joiner {
                 rejoin: false,
                 pulled: None,
                 hole: None,
+                counted: false,
             })
             .collect();
         let mut j = Self {
@@ -447,8 +455,11 @@ impl Joiner {
                 && local >= 0.0
             {
                 let ns = (local * 1e9 / self.rate) as u64;
-                rig.long.push(h.start_sample, ns, gap);
-                rig.short.push(h.start_sample, ns, gap);
+                let restart = gap || std::mem::take(&mut rig.window_gap);
+                rig.long.push(h.start_sample, ns, restart);
+                rig.short.push(h.start_sample, ns, restart);
+            } else if gap {
+                rig.window_gap = true;
             }
             if gap {
                 // Lost audio on the remote rig: its index no longer counts from the same
@@ -464,6 +475,12 @@ impl Joiner {
                 [&rig.short, &rig.long],
                 latest,
             );
+            if rig.track.take_windows_stale() {
+                // The windows read a stepped system clock's ramp as rate: they start over on
+                // the clean stamps.
+                rig.long = RateWindow::new(self.rate, CROSS_LONG_S, CROSS_STEP_S);
+                rig.short = RateWindow::new(self.rate, CROSS_SHORT_S, CROSS_STEP_S);
+            }
         }
         let local = placed.ok();
         let tracking = self.rigs[r].track.started();
@@ -588,6 +605,10 @@ impl Joiner {
                 restarted |= !std::mem::take(&mut i.rejoin);
             }
             let Some(k) = i.k else { continue };
+            // While the servo places the input, the count path below runs on quietly: its
+            // ring is what the column falls back on in a block the servo does not place, so
+            // audio that arrives is never lost to the servo's state.
+            let mut quiet = false;
             if tracking
                 && i.anchor == Some(Anchor::SystemTime)
                 && let Some(t) = &mut i.track
@@ -595,30 +616,26 @@ impl Joiner {
                 // Late only for a frame that came after a block wanting it was released;
                 // one that never came is loss, a gap.
                 let late_frame = t.push(h.start_sample, &a.samples, gap) && t.on_track;
-                let on_track = t.on_track;
-                if late_frame {
+                quiet = t.on_track && !i.counted;
+                if late_frame && quiet {
                     late(i, now);
-                }
-                if on_track {
-                    // Placed by the servo: k, its late audio and its slips are not used.
-                    continue;
                 }
             }
             let start = h.start_sample as i64 + k;
             let stop = end as i64 + k;
             if stop <= released as i64 {
-                late(i, now);
+                behind(i, now, quiet);
                 if i.late_run
                     .is_some_and(|t| now.duration_since(t) >= DRY_AFTER)
                 {
                     // The ring ran dry: move the map so audio lands with half the slack.
                     let to = latest as i64 - link as i64 / 2;
-                    slip(i, to - stop, released);
+                    slip(i, to - stop, released, quiet);
                 }
                 continue;
             }
             if start < released as i64 {
-                late(i, now);
+                behind(i, now, quiet);
             } else {
                 i.late_run = None;
             }
@@ -626,11 +643,13 @@ impl Joiner {
                 // Audio landing more than a link offset ahead of the present: the ring
                 // runs over.
                 let to = latest as i64 - link as i64 / 2;
-                slip(i, to - stop, released);
+                slip(i, to - stop, released, quiet);
                 continue;
             }
-            let margin = (stop + link as i64 - latest as i64) as f64 / self.rate;
-            margin_seen(i, margin, now);
+            if !quiet {
+                let margin = (stop + link as i64 - latest as i64) as f64 / self.rate;
+                margin_seen(i, margin, now);
+            }
             write(i, start, &a.samples, released);
         }
         if restarted {
@@ -638,6 +657,7 @@ impl Joiner {
             rig.since = Some(now);
             rig.long = RateWindow::new(self.rate, CROSS_LONG_S, CROSS_STEP_S);
             rig.short = RateWindow::new(self.rate, CROSS_SHORT_S, CROSS_STEP_S);
+            rig.window_gap = false;
             // A new stream of the rig: its tracking is dropped, and every other input of it
             // re-anchors, so none keeps a k from before.
             rig.track.bump();
@@ -718,57 +738,6 @@ impl Joiner {
         };
         j.compute_stats();
         j
-    }
-
-    /// The tracked inputs' outputs for block `b`, pulled where each rig's servo places it;
-    /// an engaged rig's input not yet on the tracked path is handed over here, its whole
-    /// column a gap.
-    fn place(&mut self, b: &Block, now: Instant, marks: &mut ColumnMarks) {
-        let frames = b.frames as usize;
-        for (r, rig) in self.rigs.iter_mut().enumerate() {
-            self.placing[r] = rig.track.block(b.start_sample, frames);
-        }
-        let column = |slot: usize| u16::try_from(self.local_columns + slot).unwrap_or(u16::MAX);
-        for (s, i) in self.inputs.iter_mut().enumerate() {
-            i.pulled = None;
-            i.hole = None;
-            let rig = &mut self.rigs[i.rig];
-            let (Some(placing), Some(t)) = (&self.placing[i.rig], &mut i.track) else {
-                continue;
-            };
-            if !t.on_track {
-                if !t.live() || i.anchor != Some(Anchor::SystemTime) {
-                    continue;
-                }
-                // The hand-over: averages restart once, at this block.
-                t.on_track = true;
-                i.pulled = Some(0);
-            } else {
-                i.pulled = Some(match *placing {
-                    Ok((pos, step)) => match t.pull(pos, step, frames, self.rate) {
-                        Pulled::Out { n, margin, hole } => {
-                            margin_seen(i, margin, now);
-                            i.hole = hole;
-                            n
-                        }
-                        Pulled::Head => 0,
-                        Pulled::Fault => {
-                            if !std::mem::replace(&mut rig.track.warned, true) {
-                                tracing::warn!(
-                                    "remote input {}: the clock servo placed it before its retained audio",
-                                    i.slot
-                                );
-                            }
-                            0
-                        }
-                    },
-                    Err(_) => 0,
-                });
-            }
-            if let Some(ppb) = rig.track.mark() {
-                marks.tracked(column(s), ppb);
-            }
-        }
     }
 
     fn report(&mut self, now: Instant) {
@@ -866,21 +835,49 @@ fn late(i: &mut InputState, now: Instant) {
     i.late_run.get_or_insert(now);
 }
 
-/// Moves k by `by` samples: the ring starts over at the new map, one gap.
-fn slip(i: &mut InputState, by: i64, released: u64) {
+/// A frame of the count path came after its samples were needed: late, or in `quiet` (the
+/// servo places the column) only the run that a dry ring is told by.
+fn behind(i: &mut InputState, now: Instant, quiet: bool) {
+    if quiet {
+        i.late_run.get_or_insert(now);
+    } else {
+        late(i, now);
+    }
+}
+
+/// Moves k by `by` samples: the ring starts over at the new map, one gap. In `quiet` the
+/// column is the servo's, so the move is neither counted nor marked.
+fn slip(i: &mut InputState, by: i64, released: u64, quiet: bool) {
     if by == 0 {
         return;
     }
     if let Some(k) = &mut i.k {
         *k += by;
     }
-    i.slips += 1;
-    i.last_slip = Some(by);
-    i.pending_slip += by;
     i.late_run = None;
     i.ring.clear();
     i.ring_start = released;
+    if quiet {
+        return;
+    }
+    i.slips += 1;
+    i.last_slip = Some(by);
+    i.pending_slip += by;
     tracing::warn!("remote input {} slipped {by} samples", i.slot);
+}
+
+/// Moves k to `to` with the ring: every sample it holds keeps its remote index, so the count
+/// path stays where the servo places the input. The samples k moved by.
+fn realign(i: &mut InputState, to: i64) -> i64 {
+    let Some(k) = i.k else {
+        return 0;
+    };
+    let by = to - k;
+    if by != 0 {
+        i.k = Some(to);
+        i.ring_start = i.ring_start.saturating_add_signed(by);
+    }
+    by
 }
 
 fn margin_seen(i: &mut InputState, margin: f64, now: Instant) {
@@ -916,6 +913,9 @@ fn write(i: &mut InputState, start: i64, samples: &[f32], released: u64) {
         }
     }
 }
+
+#[path = "join_place.rs"]
+mod place;
 
 #[cfg(test)]
 #[path = "join_tests.rs"]

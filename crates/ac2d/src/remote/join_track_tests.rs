@@ -91,6 +91,55 @@ struct Pair {
     blocks: Vec<Block>,
     /// The capture stamps' noise, as the servo is configured for; none: exact stamps.
     noise: Option<StampNoise>,
+    /// The remote rig's stamp line and this rig's, each with its system clock stepped; none:
+    /// exact lines.
+    b_line: Option<SteppedLine>,
+    a_line: Option<SteppedLine>,
+}
+
+/// A host's stamp line as the daemon fits it (`capture_clock`: a minute of pairs, one per
+/// 0.25 s), its system clock stepped by `step_ns` from stamp `at_ns` on. The stamp clock is
+/// the harness's true time.
+pub(super) struct SteppedLine {
+    w: ac2_core::clock_map::MapWindow,
+    next: u64,
+    at_ns: u64,
+    step_ns: i64,
+}
+
+impl SteppedLine {
+    pub(super) fn new(at_ns: u64, step_ns: i64) -> Self {
+        Self {
+            w: ac2_core::clock_map::MapWindow::new(60.0, 0.25, 2.0),
+            next: 0,
+            at_ns,
+            step_ns,
+        }
+    }
+
+    /// The line fitted to the pairs read up to `stamp_ns`.
+    pub(super) fn line(&mut self, stamp_ns: u64) -> StampLine {
+        while self.next <= stamp_ns {
+            let step = if self.next >= self.at_ns {
+                self.step_ns
+            } else {
+                0
+            };
+            self.w
+                .push(self.next, self.next.saturating_add_signed(step));
+            self.next += 250_000_000;
+        }
+        self.w.line().unwrap_or(StampLine {
+            epoch_stamp_ns: 0,
+            system_ns: 0,
+            ppm: 0.0,
+        })
+    }
+
+    /// What the line adds to stamp `stamp_ns` to make it system time, ns.
+    fn offset_ns(&mut self, stamp_ns: u64) -> f64 {
+        self.line(stamp_ns).system_of(stamp_ns) - stamp_ns as f64
+    }
 }
 
 impl Pair {
@@ -134,6 +183,8 @@ impl Pair {
             incarnation: inc(1),
             blocks: Vec::new(),
             noise: None,
+            b_line: None,
+            a_line: None,
         }
     }
 
@@ -178,11 +229,16 @@ impl Pair {
             }
             let local = self.local(start);
             let stamped = !self.unstamped.as_ref().is_some_and(|u| u.contains(&start));
+            let line_ns = self
+                .b_line
+                .as_mut()
+                .map_or(0.0, |l| l.offset_ns(stamp(local)));
             let system = local
                 + self
                     .noise
                     .as_mut()
-                    .map_or(0.0, |n| n.next_s() * f64::from(RATE));
+                    .map_or(0.0, |n| n.next_s() * f64::from(RATE))
+                + line_ns * 1e-9 * f64::from(RATE);
             for channel in [3u16, 4] {
                 if channel == 4 && self.lose.as_ref().is_some_and(|l| l.contains(&start)) {
                     continue;
@@ -228,10 +284,13 @@ impl Pair {
         b.host_ns = stamp(self.next as f64);
         b.capture_stamp = true;
         self.next = end;
-        let line = StampLine {
-            epoch_stamp_ns: 0,
-            system_ns: 0,
-            ppm: 0.0,
+        let line = match &mut self.a_line {
+            Some(l) => l.line(stamp(end as f64)),
+            None => StampLine {
+                epoch_stamp_ns: 0,
+                system_ns: 0,
+                ppm: 0.0,
+            },
         };
         let now = self.t0 + Duration::from_nanos(stamp(end as f64));
         let out = self.joiner.push(&[b], Some(line), now);
@@ -302,15 +361,19 @@ fn worst(p: &Pair, blocks: &[Block], col: usize) -> (f32, usize) {
     (worst, n)
 }
 
+#[path = "join_fallback_tests.rs"]
+mod fallback;
+
 #[test]
-fn a_tracked_rig_hands_over_with_one_gap_block_then_resamples_onto_its_true_time() {
+fn a_tracked_rig_hands_over_then_resamples_onto_its_true_time() {
     let mut p = Pair::new(7.0);
     let stream = p.track();
     assert_eq!(stream, 1, "the first anchoring bumps the stream");
     // Acquired in about 23 s, then the fast tier's five stamps.
     let took = p.engage(100.0);
     assert!((20.0..35.0).contains(&took), "{took}");
-    // Engagement takes effect at the next released block: the hand-over, all gap.
+    // Engagement takes effect at the next released block: the hand-over, from the count
+    // path (`join_fallback_tests`), then the servo's.
     p.run(0.2);
     let blocks = p.take();
     let hand = blocks
@@ -319,8 +382,8 @@ fn a_tracked_rig_hands_over_with_one_gap_block_then_resamples_onto_its_true_time
         .expect("tracked");
     for col in [1, 2] {
         let m = blocks[hand].marks.get(col).expect("marked");
-        assert_eq!(m.gaps, vec![0..OURS], "column {col}");
-        assert_eq!(m.slip, 0);
+        assert!(m.gaps.is_empty(), "column {col}");
+        assert!(m.switched, "column {col}");
     }
     for b in &blocks[..hand] {
         assert!(b.marks.get(1).is_none_or(|m| m.tracked.is_none()));
@@ -606,10 +669,11 @@ fn a_break_on_this_rig_resets_every_servos_phase() {
 }
 
 /// What a recording notes of a tracked rig's columns, from the joined blocks' marks: tracking
-/// starting, a full re-acquire, and tracking stopping; not a phase re-acquire, nor a gap of
-/// whole blocks.
+/// starting; the count path's blocks while the servo re-acquires (its phase or in full) as
+/// placed as sent, then tracked again, at the new rate after a full re-acquire; tracking
+/// stopping. Not a gap of whole blocks the servo still places.
 #[test]
-fn slow_a_recording_notes_tracking_on_off_and_full_reacquires_only() {
+fn slow_a_recording_notes_tracking_the_count_path_and_full_reacquires() {
     use crate::jobs::record::Placements;
     // Stamp noise moves the servo's rate each second, as on a real link.
     let mut p = Pair::noisy(7.0, 9);
@@ -639,6 +703,17 @@ fn slow_a_recording_notes_tracking_on_off_and_full_reacquires_only() {
     // A phase re-acquire: a break on this rig.
     p.push_with(BlockFlags::XRUN, true);
     p.run(5.0);
+    note(&mut p, &mut entries);
+    assert_eq!(entries.len(), 4, "{entries:?}");
+    assert_eq!(
+        entries[2].1, None,
+        "the count path while the phase re-acquires"
+    );
+    assert_eq!(
+        entries[3].1,
+        Some(first),
+        "the mark's rate held across a phase reset"
+    );
     // A whole-block gap on one input: its frames lost on the link.
     let from = p.remote + u64::from(THEIRS) * 8;
     p.lose = Some(from..from + u64::from(OURS) * 3);
@@ -647,11 +722,7 @@ fn slow_a_recording_notes_tracking_on_off_and_full_reacquires_only() {
         note(&mut p, &mut entries) > handed_over,
         "whole blocks of gap"
     );
-    assert_eq!(
-        entries.len(),
-        2,
-        "a phase re-acquire or a gap is no entry: {entries:?}"
-    );
+    assert_eq!(entries.len(), 4, "a gap is no entry: {entries:?}");
     // A rate step: the servo re-acquires in full, and the mark takes the new rate once.
     p.step(12.6);
     for _ in 0..60 {
@@ -660,16 +731,17 @@ fn slow_a_recording_notes_tracking_on_off_and_full_reacquires_only() {
     }
     let (_, rigs) = p.report().expect("reported");
     assert_eq!(rigs[0].tracking.servo.expect("started").reacquired, 1);
-    assert_eq!(entries.len(), 3, "{entries:?}");
-    let second = entries[2].1.expect("tracked");
+    assert_eq!(entries.len(), 6, "{entries:?}");
+    assert_eq!(entries[4].1, None, "the count path while it re-acquires");
+    let second = entries[5].1.expect("tracked");
     assert_ne!(second, first);
     assert!((second as f64 * 1e-3 - 12.6).abs() < 2.0, "{second}");
     // A new incarnation: tracking stops with the stream.
     p.incarnation = inc(2);
     p.run(3.0);
     note(&mut p, &mut entries);
-    assert_eq!(entries.len(), 4, "{entries:?}");
-    assert_eq!(entries[3].1, None);
+    assert_eq!(entries.len(), 7, "{entries:?}");
+    assert_eq!(entries[6].1, None);
 }
 
 /// A gap on the remote rig, flagged GAP: its index counts on while its capture time jumps.
@@ -703,10 +775,17 @@ fn a_gap_on_the_remote_rig_resets_the_phase_and_every_resampler() {
     p.run(5.0);
     let blocks = p.take();
     for col in [1, 2] {
+        // While the phase re-acquires, the count path takes the column.
         assert!(
-            blocks.iter().any(|b| !b.marks.gaps(col).is_empty()),
-            "column {col} has a gap"
+            blocks.iter().any(|b| b.marks.counted(col)),
+            "column {col} counted"
         );
+        let gap: u32 = blocks
+            .iter()
+            .flat_map(|b| b.marks.gaps(col).iter().map(|g| g.end - g.start))
+            .sum();
+        eprintln!("column {col}: {gap} samples of gap");
+        assert!(gap <= 2 * RATE, "column {col}: {gap}");
     }
     let (_, rigs) = p.report().expect("reported");
     let servo = rigs[0].tracking.servo.expect("started");

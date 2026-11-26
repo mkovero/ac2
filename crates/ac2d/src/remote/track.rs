@@ -13,7 +13,9 @@
 use ac2_core::clock_map::StampLine;
 use ac2_core::clock_rate::RateWindow;
 use ac2_proto::units::RigId;
-use ac2_resampler::servo::{MediaTime, Mode, NotReady, Servo, ServoConfig, Status};
+use ac2_resampler::servo::{
+    MediaTime, Mode, NotReady, Servo, ServoConfig, Snapshot, StampUse, Status,
+};
 use ac2_resampler::{Pos, Step};
 
 use super::peer_clock::{BOUND_PPM, SHORT_BOUND_PPM};
@@ -60,6 +62,24 @@ pub(crate) const MAX_TRACK_PPM: f64 = ac2_proto::model::TRACK_RANGE_PPM;
 /// A second whose frames cover less than this share of it is not fed.
 const FULL_SHARE: f64 = 0.9;
 
+/// Of the last [`STEP_OF`] stamps, once acquired, this many beyond the servo's gate are a
+/// step of system time on either rig (or a rate step faster than the servo follows) rather
+/// than stamp noise: the gate passes a stamp as configured once in 16 000, and a lone late
+/// stamp (a scheduling stall, a bunched second) is one. Not strictly in a row: a stamp the
+/// gated estimate has been pulled towards can fall inside once during a step's ramp.
+pub(crate) const STEP_STAMPS: u32 = 3;
+pub(crate) const STEP_OF: u32 = 4;
+/// A stepped system clock reaches the stamps through each rig's stamp line, a least-squares
+/// fit over the last [`crate::capture_clock::WINDOW_S`] anchored at its newest pair: a step
+/// `D` moves that end by `D·(4u − 3u²)`, `u` the share of the window since the step, a ramp
+/// over the whole window. The stamps are set aside this long from the step's detection, so
+/// the servo re-acquires on lines that hold none of it.
+pub(crate) const STEP_HOLD_S: f64 = crate::capture_clock::WINDOW_S;
+/// How far before its first stamp beyond the gate a step began, at most: the ramp's end
+/// first reaches its peak `4D/3` two thirds of the window after the step, so a step the
+/// gate catches at all crossed it by then.
+pub(crate) const STEP_REACH_S: f64 = crate::capture_clock::WINDOW_S * 2.0 / 3.0;
+
 /// What reset the servo last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ResetKind {
@@ -104,6 +124,12 @@ pub(crate) struct ServoReport {
     pub(crate) unvouched_s: f64,
     /// Whose stamps stopped, when none are fed.
     pub(crate) stamps_from: Option<RigId>,
+    /// A step of system time was detected and the servo has not re-acquired on clean stamps
+    /// since.
+    pub(crate) stepped: bool,
+    /// Since an input of the rig has been taken by count though the servo placed it (its pull
+    /// fell before the retained input), s.
+    pub(crate) unplaced_s: Option<f64>,
 }
 
 /// This rig's sample index (fractional) captured at system time `system_ns`, through its
@@ -225,6 +251,26 @@ pub(crate) struct RigTrack {
     /// Acquired stamps in a row, up to now, clear by the slow and the fast tier.
     clear_run: u32,
     fast_run: u32,
+    /// The last stamps' outcome against the servo's gate, newest in bit 0 (set: beyond it),
+    /// and this rig's index at the first of the current run.
+    outliers: (u8, u64),
+    /// The servo's estimate before each of the last [`STEP_OF`] stamps, oldest at `snap`:
+    /// a step's ramp can pass its first stamp inside the gate, so the one put back when the
+    /// stamps are a step is from before all of them, and no stamp of it is taken for rate.
+    snaps: [Option<Snapshot>; STEP_OF as usize],
+    snap: usize,
+    /// Stamps are set aside until this rig's index: a step of system time is still in a
+    /// stamp line.
+    step_hold: Option<u64>,
+    /// A step was detected and the servo has not been acquired since the hold ended.
+    stepped: bool,
+    /// The cross-rate windows hold a step of system time: the joiner starts them over.
+    windows_stale: bool,
+    /// An input's pull fell before its retained input in the block being placed.
+    fault_now: bool,
+    /// This rig's index from which an input has been taken by count though the servo placed
+    /// it.
+    unplaced_from: Option<u64>,
     /// A position before the retained input was warned of in this stream.
     pub(crate) warned: bool,
 }
@@ -251,6 +297,14 @@ impl RigTrack {
             refused_at: None,
             clear_run: 0,
             fast_run: 0,
+            outliers: (0, 0),
+            snaps: [None; STEP_OF as usize],
+            snap: 0,
+            step_hold: None,
+            stepped: false,
+            windows_stale: false,
+            fault_now: false,
+            unplaced_from: None,
             warned: false,
         }
     }
@@ -276,6 +330,12 @@ impl RigTrack {
         self.refused_at = None;
         self.clear_run = 0;
         self.fast_run = 0;
+        self.outliers = (0, 0);
+        self.snaps = [None; STEP_OF as usize];
+        self.step_hold = None;
+        self.stepped = false;
+        self.windows_stale = false;
+        self.unplaced_from = None;
         self.warned = false;
         if let Some(s) = &mut self.servo {
             s.reset();
@@ -320,6 +380,8 @@ impl RigTrack {
         self.rate_held = false;
         self.clear_run = 0;
         self.fast_run = 0;
+        self.outliers = (0, 0);
+        self.snaps = [None; STEP_OF as usize];
     }
 
     /// Re-acquires the phase, keeping the rate: a gap on the remote rig, a break on this one,
@@ -332,6 +394,8 @@ impl RigTrack {
             s.reset_phase();
         }
         self.second = None;
+        self.outliers = (0, 0);
+        self.snaps = [None; STEP_OF as usize];
         if self.acquired_since_reset {
             self.last_reset = (ResetKind::Phase, at);
             self.acquired_since_reset = false;
@@ -352,6 +416,22 @@ impl RigTrack {
     ) {
         if !self.started {
             return;
+        }
+        if let Some(until) = self.step_hold {
+            if latest < until {
+                // A step still in a stamp line: no second is fed until the lines are clean.
+                self.second = None;
+                return;
+            }
+            // The lines are clean. What tripped the gate may as well have been a rate step
+            // (its phase grows through the gate within seconds, as a step's ramp does), so
+            // both the rate and the phase are acquired afresh, a re-acquire like the
+            // windows' own; the windows, which held the ramp too, start over.
+            self.step_hold = None;
+            self.windows_stale = true;
+            self.stepped = false;
+            self.full_reset(latest);
+            self.reacquired += 1;
         }
         let local = match placed {
             Ok(l) if l >= 0.0 => l,
@@ -386,14 +466,35 @@ impl RigTrack {
         let Some(servo) = &mut self.servo else {
             return;
         };
-        servo.observe_stamp(newest, at);
+        let window = (1u8 << STEP_OF) - 1;
+        if self.acquired_since_reset {
+            self.snaps[self.snap] = Some(servo.snapshot());
+            self.snap = (self.snap + 1) % self.snaps.len();
+        }
+        let used = servo.observe_stamp(newest, at);
         let index = local.round().max(0.0) as u64;
         self.last_stamp_at = Some(index);
+        if self.acquired_since_reset {
+            let beyond = used == StampUse::Outlier;
+            let (bits, first) = self.outliers;
+            let first = if bits & window == 0 { index } else { first };
+            self.outliers = ((bits << 1 | u8::from(beyond)) & window, first);
+            if beyond && (self.outliers.0 & window).count_ones() >= STEP_STAMPS {
+                // The oldest kept: from before the window's first stamp.
+                if let Some(c) = self.snaps[self.snap] {
+                    servo.restore(c);
+                }
+                self.snaps = [None; STEP_OF as usize];
+                self.step(latest);
+                return;
+            }
+        }
         let status = servo.status(media_of_index(latest, self.rate));
         let Some(rate_ppm) = status.rate_ppm.filter(|_| status.mode != Mode::Acquiring) else {
             return;
         };
         self.acquired_since_reset = true;
+        self.stepped = false;
         self.vouched = Some(self.vouched.map_or(index, |v| v.max(index)));
         if !self.rate_held {
             self.rate_ppb = Some((rate_ppm * 1e3).round() as i64);
@@ -416,6 +517,46 @@ impl RigTrack {
         {
             self.engaged = true;
             self.rate_held = true;
+        }
+    }
+
+    /// Stamps that stay beyond the gate: system time stepped on one of the rigs. Its ramp
+    /// through the stamp lines would be followed as phase and taken for rate (a re-acquire
+    /// on it, or an engagement), so the stamps are set aside until the lines are clean, the
+    /// servo coasting meanwhile; the placement is unvouched back to where the step can have
+    /// begun.
+    fn step(&mut self, latest: u64) {
+        let rate = f64::from(self.rate);
+        tracing::warn!(
+            "a tracked rig's capture stamps stepped against this rig's (a system clock stepped, on either rig): set aside for {STEP_HOLD_S:.0} s"
+        );
+        let from = self.outliers.1.saturating_sub((STEP_REACH_S * rate) as u64);
+        self.vouched = Some(self.vouched.map_or(from, |v| v.min(from)));
+        self.step_hold = Some(latest + (STEP_HOLD_S * rate) as u64);
+        self.stepped = true;
+        self.second = None;
+        self.outliers = (0, 0);
+        self.snaps = [None; STEP_OF as usize];
+        self.clear_run = 0;
+        self.fast_run = 0;
+    }
+
+    /// Whether the cross-rate windows hold a step of system time; once.
+    pub(crate) fn take_windows_stale(&mut self) -> bool {
+        std::mem::take(&mut self.windows_stale)
+    }
+
+    /// An input's pull of the block being placed fell before its retained input.
+    pub(crate) fn faulted(&mut self) {
+        self.fault_now = true;
+    }
+
+    /// The block from this rig's index `at` is placed: whether an input faulted in it.
+    pub(crate) fn placed(&mut self, at: u64) {
+        if std::mem::take(&mut self.fault_now) {
+            self.unplaced_from.get_or_insert(at);
+        } else {
+            self.unplaced_from = None;
         }
     }
 
@@ -479,6 +620,8 @@ impl RigTrack {
                 reacquired: self.reacquired,
                 unvouched_s: secs(self.vouched.unwrap_or(self.full_reset_at)),
                 stamps_from: self.stamps_from,
+                stepped: self.stepped,
+                unplaced_s: self.unplaced_from.map(secs),
             });
         TrackReport {
             stream: self.stream,

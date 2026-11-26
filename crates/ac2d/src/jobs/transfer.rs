@@ -627,7 +627,11 @@ impl Analysis for Transfer {
         let contiguous = self.end == Some(b.start_sample);
         let stream_break = !contiguous || b.restarts_averages(&[]);
         let cols = [self.ref_idx, self.meas_idx];
-        let remote_break = cols.iter().any(|&c| b.marks.breaks(c));
+        // A column placed by count while its rig is tracked holds no relation across the
+        // rigs: the averages restart at every such block.
+        let remote_break = cols
+            .iter()
+            .any(|&c| b.marks.breaks(c) || b.marks.counted(c));
         // A slip moves the remote side's map: on the measurement side the arrival moves
         // with it, on the reference side against it.
         let slip = b.marks.get(self.meas_idx).map_or(0, |m| m.slip)

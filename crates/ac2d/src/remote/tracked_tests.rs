@@ -30,6 +30,8 @@ fn engaged() -> ServoReport {
         reacquired: 0,
         unvouched_s: 0.6,
         stamps_from: None,
+        stepped: false,
+        unplaced_s: None,
     }
 }
 
@@ -210,6 +212,46 @@ fn the_relation_shown_is_the_first_row_that_matches() {
     let mut s = engaged();
     s.status = status(Mode::Saturated, Some(1250.0), 0.1);
     assert_eq!(shown(NOT_LOCKED, true, Some(s)), NOT_LOCKED);
+
+    // Engaged and clamped within the range (a phase gap steered at the limit): its delay
+    // slews, so can't tell.
+    let mut s = engaged();
+    s.status = status(Mode::Saturated, Some(7.3), 0.4);
+    assert_eq!(
+        shown(NOT_LOCKED, true, Some(s)),
+        PeerRelation::CantTell {
+            reason: CantTellReason::ServoSaturated { rig: B }
+        }
+    );
+
+    // A step of system time detected: can't tell until re-acquired on clean stamps, ahead
+    // of the coast that the set-aside stamps leave.
+    let mut s = engaged();
+    s.stepped = true;
+    s.status.mode = Mode::Coasting;
+    s.since_stamp_s = Some(61.0);
+    assert_eq!(
+        shown(NOT_LOCKED, true, Some(s)),
+        PeerRelation::CantTell {
+            reason: CantTellReason::StampsStepped { rig: B }
+        }
+    );
+    // Not engaged: held, as for any rig whose samples are untouched.
+    s.engaged = false;
+    s.status = status(Mode::Tracking, Some(0.1), 0.1);
+    assert_eq!(shown(NOT_LOCKED, true, Some(s)), NOT_LOCKED);
+
+    // Inputs taken by count while the servo places them: through the grace, then can't tell.
+    let mut s = engaged();
+    s.unplaced_s = Some(PHASE_GRACE_S - 1.0);
+    assert_eq!(shown(NOT_LOCKED, true, Some(s)), PeerRelation::Tracked);
+    s.unplaced_s = Some(PHASE_GRACE_S + 1.0);
+    assert_eq!(
+        shown(NOT_LOCKED, true, Some(s)),
+        PeerRelation::CantTell {
+            reason: CantTellReason::NotPlaced { rig: B }
+        }
+    );
 
     // Engaged: tracked, even where held reads agree (an interface relocked).
     assert_eq!(
