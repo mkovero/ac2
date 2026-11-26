@@ -65,11 +65,15 @@ synchronised evening it agreed with, `synced_rtc`) and a next boot on that RTC's
 synchronised before the meter starts may have had its RTC rewritten, so it does not count).
 Then the long windows keep the seconds before the cut, flagged incomplete, and windows
 shorter than the cut start empty. Otherwise the gap is unknown and the windows start over:
-a level of unknown age is never shown as recent. A gap on the RTC is off by how far the
-system clock and the RTC drifted apart over the boot before the cut: at most 2 s plus
-100 ppm of the time since the RTC last vouched afresh (10.6 s after a day; the vouch,
-`protocol-next.md` §7). Left undetectable: the RTC's drift over the cut, and an RTC set
-wrong together with the system clock while the daemon was down; a clock behind the last
+a level of unknown age is never shown as recent. A gap on the RTC is off by at most about
+4.5 s plus 100 ppm of the time since the RTC last vouched afresh: the drift over the boot
+before the cut (2 s plus 100 ppm), the next boot's fresh vouch (2 s), the RTC's whole
+seconds (±0.5 s); 13 s after a day at the bound (the vouch, `protocol-next.md` §7). Left
+undetectable: the RTC's drift over the cut; an RTC set wrong together with the system clock
+while the daemon was down; an RTC that stopped in the minute before the cut (the gap short
+by up to about 70 s) or over it without flagging the lost time; an RTC rewritten from a
+synchronised, stepped clock while no rows were logged, before an unsynchronised boot (off by
+its earlier error); a clock behind the last
 row's time is an unknown gap, never a negative one. A log younger than a window (index below its length) refills only up
 to now, never past it.
 

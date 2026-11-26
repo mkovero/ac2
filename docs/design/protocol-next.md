@@ -593,7 +593,13 @@ clocks sampled together just before the read; its time reads only while its chip
 lost power).
 
 *The vouch.* The RTC vouches for the clock when the two are compared and agree within 2 s:
-at start, and again after a step. From then on what keeps the clock right is its own
+at start, and again after a step. A daemon started again on the same boot (a crash, a unit
+restart, a deploy) takes over the vouch an earlier one made: it is kept in the runtime
+directory (`rtc-vouch.json`, versioned: the boot's id, the wall clock minus the boot clock at
+the vouch, the boot clock's moment of it), taken over when the boot's id is this boot's and
+the wall clock has not moved against the boot clock by more than 2 s since (a step while no
+daemon ran is a step); a file of another boot, unreadable or malformed is ignored and the RTC
+compared afresh. From then on what keeps the clock right is its own
 continuity, held against the boot clock: a step is the wall clock moving more than 2 s
 against the boot clock since the vouch (both count the same kernel time, which the discipline
 daemon steers alike, so nothing else moves them apart). Without network the system clock
@@ -638,13 +644,20 @@ last row before the cut); the `.mark` beside the log has a version of its own an
 in it. A known gap is what it always was: unmeasured slots, never silence; a window over it
 is incomplete, one shorter than it empty.
 
-A gap measured on the RTC is off by how far the system clock and the RTC drifted apart over
-the boot before the cut, which the vouch bounds: at most 2 s plus 100 ppm of the time since
-the RTC last vouched afresh (10.6 s after a day's uptime; about 3.5 s at a typical 40 ppm).
-What remains undetectable: the RTC's drift over the cut, and over every unsynchronised boot
-since it last agreed with a synchronised clock (tens of ppm, a minute or so a month); and an
-RTC set to a wrong time together with the system clock while the daemon was down, which then
-agree and are trusted. A time behind the last row's is no distance at all (`unknown`), never
+A gap measured on the RTC is off by what the RTC and the two boots' clocks allow: the drift
+of the system clock against the RTC over the boot before the cut, which the vouch bounds
+(2 s plus 100 ppm of the time since the RTC last vouched afresh), the next boot's own fresh
+vouch (its clock within 2 s of the RTC), and the RTC's whole seconds (±0.5 s): about 4.5 s
+plus 100 ppm of that time (13 s after a day's uptime at the bound, about 8 s at a typical
+40 ppm). What remains undetectable: the RTC's drift over the cut, and over every
+unsynchronised boot since it last agreed with a synchronised clock (tens of ppm, a minute or
+so a month); an RTC set to a wrong time together with the system clock while the daemon was
+down, which then agree and are trusted; an RTC that stopped in the minute between its last
+read and the cut (the gap comes out short by up to about 70 s), or over the cut without its
+chip flagging the lost time (short by however long it stood); and a clock synchronised and
+stepped while no rows were logged, the kernel rewriting the RTC from it, before an
+unsynchronised next boot: the last row's `rtc` time and the next boot's rest on an RTC set
+anew in between, so the known gap is off by the RTC's error before it was set. A time behind the last row's is no distance at all (`unknown`), never
 a negative or zero gap. A wall-clock step in a run changes the annotation of later rows
 only. Rows re-stamped this way were already served as `unsynced` or `rtc` under the same
 `started_at`: a client that holds such rows of a run and is served a `synced`, `synced_rtc`

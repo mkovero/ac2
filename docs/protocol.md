@@ -2546,7 +2546,8 @@ vouched for it; of several RTCs only the one the kernel set the clock from at bo
 agrees by construction: `absent` (no RTC) | `invalid` (it gives no time: the kernel refuses
 the read, as a driver does while its chip says it lost power, or what it gives is not a
 time) | `disagrees`{`by_s`: its time minus the system clock's, whole s} | `valid` (it vouches
-for the clock: within 2 s of it when compared afresh, at start or after a step, and since
+for the clock: within 2 s of it when compared afresh, at start or after a step (a daemon
+started again on the same boot takes over the vouch kept in its runtime directory), and since
 then, the clock not stepped, within 2 s plus 100 ppm of the time since, the drift of two
 free-running crystals) | `not_read` (macOS, Windows); on Linux
 `/sys/class/rtc/rtc<N>/since_epoch`). An RTC that turns unreadable mid-boot reads `invalid`
@@ -3535,9 +3536,14 @@ daemon's first row may have had its RTC rewritten from the stepped clock); `unsy
 on neither. So `rtc` to `rtc`, synchronised to synchronised, and `synced_rtc` to `rtc` (a
 synchronised evening the RTC vouched for, then a boot whose clock the kernel set from that
 RTC) measure the gap; `synced` to `rtc` and `rtc` to `synced_rtc` do not, the two times not
-resting on one clock. A gap measured on the RTC is off by how far the system clock and the
-RTC drifted apart over the boot before the cut: at most 2 s plus 100 ppm of the time since
-the RTC last vouched afresh (10.6 s after a day's uptime, about 3.5 s at a typical 40 ppm). A mark that is missing, unreadable or below the log's last row leaves unknown
+resting on one clock. A gap measured on the RTC is off by at most about 4.5 s plus 100 ppm
+of the time since the RTC last vouched afresh: the two crystals' drift over the boot before
+the cut (2 s plus 100 ppm), the next boot's fresh vouch (2 s) and the RTC's whole seconds
+(±0.5 s). Undetectable (`protocol-next.md` §7): the RTC's drift over the cut; an RTC set
+wrong together with the clock while the daemon was down; an RTC that stopped in the minute
+before the cut (the gap short by up to about 70 s) or over it without flagging the lost
+time; and an RTC rewritten from a synchronised, stepped clock while no rows were logged,
+before an unsynchronised boot (the gap off by its earlier error). A mark that is missing, unreadable or below the log's last row leaves unknown
 what was served but never written: the log takes a new `started` and the next run's gap is
 `unknown`. A mark that cannot be written stops nothing; the fault is logged once per failing
 stretch.
