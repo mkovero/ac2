@@ -145,7 +145,8 @@ pub(crate) fn stream(inputs: Vec<u16>, remote: Vec<RemoteInput>) -> StreamConfig
 /// measurement input of `Main L`, its own in 1 the reference. Once the rigs have streamed
 /// long enough to tell, pupu's daemon finds the interfaces 3.2 ppm apart and tracks kettu's
 /// clock at their difference: kettu's heading in the measurement list never says *not
-/// locked* on the way, and Main L runs on; the pane's title names the remote side.
+/// locked* on the way and then reads *TRACKED* with the servo's rate, and Main L runs on;
+/// the pane's title names the remote side.
 #[test]
 fn slow_clocks_apart_across_rigs_are_tracked() -> R {
     use ac2_proto::model::{PeerRelation, TrackingMode};
@@ -229,9 +230,8 @@ fn slow_clocks_apart_across_rigs_are_tracked() -> R {
     p.layout.panes = p.layout.panes.map(crate::common::rig_picks);
     d.st.set_prefs(p);
     // The relation is judged once the remote input has streamed for a minute; the servo
-    // engages some 25 s after the windows tell. The words a tracked rig's heading carries
-    // are not this stage's: here the app holds the daemon's relation, and the heading never
-    // says the clocks are not locked on the way.
+    // engages some 25 s after the windows tell. The heading never says the clocks are not
+    // locked on the way.
     let end = Instant::now() + Duration::from_secs(150);
     let heading = |d: &Driver| {
         d.st.list_rows()
@@ -264,11 +264,19 @@ fn slow_clocks_apart_across_rigs_are_tracked() -> R {
         std::thread::sleep(Duration::from_millis(100));
     };
     assert!((rate - 3.2).abs() < 0.5, "{rate}");
-    assert!(
-        heading(&d).iter().any(|t| t.starts_with("48 kHz FREE")),
-        "{:?}",
-        heading(&d)
-    );
+    // The heading's tag reads the servo's rate as the daemon last sent it.
+    let tracked = |d: &Driver| {
+        let rate =
+            d.st.daemon()
+                .and_then(|s| s.remote.rigs.iter().find(|r| r.rig == kettu_id))
+                .and_then(|r| ac2_scene::between_rigs::tracked_rate(&r.clock));
+        let words = format!(
+            "48 kHz TRACKED {} ppm",
+            ac2_scene::format::signed(rate.unwrap_or(f64::NAN), 1)
+        );
+        heading(d).iter().any(|t| t.starts_with(&words))
+    };
+    assert!(tracked(&d), "{:?}", heading(&d));
     // Main L runs on: no banner says the clocks stopped it.
     let tf = crate::common::pane(&d.st, PaneKind::Transfer);
     let details = |s: &ac2_ui::state::AppState| {
@@ -292,6 +300,7 @@ fn slow_clocks_apart_across_rigs_are_tracked() -> R {
             !stopped.iter().any(|b| b.starts_with("Main L stopped")),
             "{stopped:?}"
         );
+        assert!(tracked(&d), "{:?}", heading(&d));
         std::thread::sleep(Duration::from_millis(100));
     }
     assert_eq!(d.st.pane_meas(tf).map(|m| m.id), Some(m.id));
