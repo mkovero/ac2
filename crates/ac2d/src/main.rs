@@ -313,6 +313,7 @@ fn config(
         return config;
     }
     config.session_dir = Some(ac2_paths::session_dir());
+    config.rtc_vouch = Some(ac2d::runtime_dir().join(ac2d::RTC_VOUCH_FILE));
     config.keys = Some(NetworkSecurity {
         server_key_file: args.key_file.clone().unwrap_or_else(ac2_paths::server_key),
         authorized_clients_file: args

@@ -98,10 +98,88 @@ pub(crate) fn read_tree(root: &Path, wall_ns: u64) -> RtcReading {
     let Some(s) = since_epoch(&dir.join("since_epoch")) else {
         return RtcReading::Invalid;
     };
+    whole_second(s, wall_ns)
+}
+
+/// An RTC that reads `s` (whole seconds since the epoch) against the system clock at
+/// `wall_ns`.
+fn whole_second(s: i64, wall_ns: u64) -> RtcReading {
     let wall_ms = i64::try_from(wall_ns / 1_000_000).unwrap_or(i64::MAX);
     // The second the RTC reads is under way: its middle is the best guess of now.
     RtcReading::Time {
         by_ms: s.saturating_mul(1000).saturating_add(500) - wall_ms,
+    }
+}
+
+/// What a [`FollowingRtc`] gives at its next read.
+#[derive(Clone, Copy, Debug)]
+enum Follow {
+    /// Its time: the followed clock's plus `offset_ms`, and `ppm` of the followed clock's
+    /// run since the first read after it was set; `from_ms` is that first read's time.
+    Time {
+        offset_ms: i64,
+        ppm: i64,
+        from_ms: Option<i64>,
+    },
+    /// A read its driver refuses: its chip lost the time.
+    Refused,
+}
+
+/// Test-facing: an RTC that keeps the time of the wall clock it is read against (the
+/// daemon's, shifted under test), `offset_ms` apart and running `ppm` fast, read in whole
+/// seconds as a real one is. Unlike a written `since_epoch` it keeps running, so a test
+/// that stalls, or outlives the daemon's minute between reads, never reads a stopped RTC.
+/// Shared, so a test sets it while the daemon runs; the daemon's default is the OS's RTC
+/// ([`crate::RtcSource::Os`]).
+#[derive(Clone, Debug)]
+pub struct FollowingRtc(std::sync::Arc<std::sync::Mutex<Follow>>);
+
+impl FollowingRtc {
+    /// An RTC `offset_ms` from the clock, running `ppm` fast from its first read.
+    pub fn new(offset_ms: i64, ppm: i64) -> Self {
+        Self(std::sync::Arc::new(std::sync::Mutex::new(Follow::Time {
+            offset_ms,
+            ppm,
+            from_ms: None,
+        })))
+    }
+
+    /// From the next read on, `offset_ms` from the clock, running `ppm` fast from then.
+    pub fn set(&self, offset_ms: i64, ppm: i64) {
+        *self.lock() = Follow::Time {
+            offset_ms,
+            ppm,
+            from_ms: None,
+        };
+    }
+
+    /// From the next read on, the driver refuses the read.
+    pub fn refuse(&self) {
+        *self.lock() = Follow::Refused;
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Follow> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The RTC against the clock at `wall_ns`.
+    pub(crate) fn read(&self, wall_ns: u64) -> RtcReading {
+        let wall_ms = i64::try_from(wall_ns / 1_000_000).unwrap_or(i64::MAX);
+        let mut f = self.lock();
+        let Follow::Time {
+            offset_ms,
+            ppm,
+            from_ms,
+        } = &mut *f
+        else {
+            return RtcReading::Invalid;
+        };
+        let from = *from_ms.get_or_insert(wall_ms);
+        let drift = wall_ms.saturating_sub(from).saturating_mul(*ppm) / 1_000_000;
+        let rtc_ms = wall_ms.saturating_add(*offset_ms).saturating_add(drift);
+        whole_second(rtc_ms.div_euclid(1000), wall_ns)
     }
 }
 
@@ -243,5 +321,22 @@ mod tests {
         assert_eq!(read(d.path()), RtcState::Invalid);
         let d = tree_of(&[("rtc1", None, Some(&ok)), ("rtc3", None, None)]);
         assert_eq!(read(d.path()), RtcState::Valid);
+    }
+
+    /// A following RTC reads the clock it is read against, offset and drifting as stated,
+    /// in whole seconds as the tree's does.
+    #[test]
+    fn a_following_rtc_keeps_the_clocks_time_offset_and_drifting() {
+        let rtc = FollowingRtc::new(-3000, 0);
+        // NOW is 300 ms into its second: the RTC reads the second 3 s back, its middle 200 ms
+        // after now's less 3 s.
+        assert_eq!(rtc.read(NOW), RtcReading::Time { by_ms: -2800 });
+        rtc.set(0, 40);
+        assert_eq!(rtc.read(NOW), RtcReading::Time { by_ms: 200 });
+        // 20 h on at 40 ppm: 2.88 s ahead, read in whole seconds.
+        let later = NOW + 72_000 * 1_000_000_000;
+        assert_eq!(rtc.read(later), RtcReading::Time { by_ms: 3200 });
+        rtc.refuse();
+        assert_eq!(rtc.read(later), RtcReading::Invalid);
     }
 }

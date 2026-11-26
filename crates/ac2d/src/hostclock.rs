@@ -14,6 +14,9 @@ use ac2_proto::model::{ClockTrust, LogClock, RtcState, SystemClock, TimeZone};
 use crate::config::{BootIdSource, LocalClock, WallClockSource};
 use crate::rtc::RtcReading;
 
+mod together;
+pub(crate) mod vouch;
+
 /// Milliseconds since boot, suspend included: `CLOCK_BOOTTIME` on Linux.
 #[cfg(target_os = "linux")]
 pub(crate) fn boot_ms() -> u64 {
@@ -189,7 +192,8 @@ const NO_VOUCH: i64 = -1;
 /// without a lock and see a step at once.
 ///
 /// The RTC vouches for the clock when the two are compared and agree within
-/// [`crate::rtc::AGREE_MS`]: at start, and again after a step. From then on what keeps the
+/// [`crate::rtc::AGREE_MS`]: at start, and again after a step; a daemon started again on
+/// the same boot takes over the vouch an earlier one made ([`vouch`]). From then on what keeps the
 /// clock right is its own continuity, held against the boot clock: two free-running
 /// crystals drift apart, and that drift is not the clock going wrong, so a later reading
 /// keeps the vouch while it stays within [`agree_bound_ms`] of the time since. A step, or a
@@ -208,6 +212,8 @@ pub(crate) struct HostClock {
     vouched_ms: AtomicI64,
     /// The wall clock the meters stamp by.
     wall: WallClockSource,
+    /// Where the vouch is kept for a daemon started again on this boot ([`vouch`]).
+    vouch_file: Option<std::path::PathBuf>,
     /// The boot's id.
     pub(crate) boot_id: String,
     /// Local time, for the band limits' day and night.
@@ -241,6 +247,7 @@ impl HostClock {
             offset_ms: AtomicI64::new(0),
             vouched_ms: AtomicI64::new(NO_VOUCH),
             wall,
+            vouch_file: None,
             boot_id,
             local,
         }
@@ -271,9 +278,10 @@ impl HostClock {
     }
 
     /// The wall clock and the boot clock read together, ns and ms: what an RTC reading is
-    /// taken against and the step baseline it sets, so a step cannot fall between them.
+    /// taken against and the step baseline it sets, so a step cannot fall between them,
+    /// nor a stall read as one ([`together`]).
     pub(crate) fn sample(&self) -> (u64, u64) {
-        (self.wall_ns(), boot_ms())
+        together::together(|| self.wall_ns(), boot_ms)
     }
 
     fn offset_of((wall_ns, boot_ms): (u64, u64)) -> i64 {
@@ -306,6 +314,7 @@ impl HostClock {
             return true;
         }
         if !self.stepped.swap(true, Ordering::SeqCst) {
+            self.drop_kept_vouch();
             tracing::warn!(
                 "the system clock was stepped by {:+.1} s since the RTC vouched for it: the \
                  RTC does not vouch for it until it agrees again",
@@ -369,6 +378,7 @@ impl HostClock {
                 let state = reading.within(agree_bound_ms(at.1.saturating_sub(from)));
                 if state != RtcState::Valid {
                     self.vouched_ms.store(NO_VOUCH, Ordering::SeqCst);
+                    self.drop_kept_vouch();
                     tracing::warn!(
                         "the RTC is {state:?} against the system clock it vouched for, beyond \
                          what two crystals drift apart: it no longer vouches for the clock"
@@ -383,8 +393,10 @@ impl HostClock {
                     self.vouched_ms
                         .store(i64::try_from(at.1).unwrap_or(i64::MAX), Ordering::SeqCst);
                     self.stepped.store(false, Ordering::SeqCst);
+                    self.keep_vouch();
                 } else {
                     self.vouched_ms.store(NO_VOUCH, Ordering::SeqCst);
+                    self.drop_kept_vouch();
                 }
                 state
             }

@@ -93,6 +93,10 @@ pub struct DaemonConfig {
     pub boot_id: BootIdSource,
     /// The wall clock the meters stamp their seconds with and judge the clock's trust by.
     pub wall_clock: WallClockSource,
+    /// Where the RTC's vouch for the wall clock is kept for a daemon started again on the
+    /// same boot (`crate::hostclock`): a file in the runtime directory, which a reboot
+    /// clears. `None`: kept in memory only, and a daemon started again compares afresh.
+    pub rtc_vouch: Option<PathBuf>,
     /// The DMX outputs' UDP addresses: [`crate::DmxPorts::STANDARD`] for the `ac2d`
     /// program; [`Self::new`] gives the loopback ones, so that a daemon run inside a test
     /// never takes the host's Art-Net port or sends past it.
@@ -151,7 +155,7 @@ impl SystemClockSource {
 }
 
 /// Where the daemon reads the host's RTC (`crate::rtc`).
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Debug, Default)]
 pub enum RtcSource {
     /// The OS's: `/sys/class/rtc` on Linux; elsewhere none is read.
     #[default]
@@ -159,6 +163,9 @@ pub enum RtcSource {
     /// A tree shaped as `/sys/class/rtc` (`rtc<N>/since_epoch`) at this path, on any OS: a
     /// test of a host whose RTC agrees, disagrees, lost power or is absent.
     Tree(PathBuf),
+    /// Test-facing: an RTC that keeps the daemon's wall clock's time, a stated offset and
+    /// rate apart ([`crate::FollowingRtc`]).
+    Following(crate::FollowingRtc),
 }
 
 impl RtcSource {
@@ -167,6 +174,7 @@ impl RtcSource {
         match self {
             Self::Os => crate::rtc::read_os(wall_ns),
             Self::Tree(root) => crate::rtc::read_tree(root, wall_ns),
+            Self::Following(rtc) => rtc.read(wall_ns),
         }
     }
 }
@@ -390,6 +398,7 @@ impl DaemonConfig {
             rtc: RtcSource::Os,
             boot_id: BootIdSource::Os,
             wall_clock: WallClockSource::Os,
+            rtc_vouch: None,
             dmx: crate::DmxPorts::LOOPBACK,
         }
     }

@@ -311,6 +311,7 @@ pub(crate) struct Setup {
     pub(crate) rtc: crate::config::RtcSource,
     pub(crate) boot_id: crate::config::BootIdSource,
     pub(crate) wall_clock: crate::config::WallClockSource,
+    pub(crate) rtc_vouch: Option<std::path::PathBuf>,
     pub(crate) systemd_notify: bool,
     /// The DMX outputs' UDP addresses.
     pub(crate) dmx: crate::dmx::DmxPorts,

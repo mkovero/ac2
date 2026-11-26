@@ -95,10 +95,12 @@ pub use config::{
     LocalClock, Mdns, NetworkSecurity, ReplayLimits, RigIdSource, RtcSource, SettableClock,
     SystemClockSource, WallClockSource, WallShift, pid_file, runtime_dir,
 };
+pub use hostclock::vouch::FILE as RTC_VOUCH_FILE;
 pub use network::{
     Backoff, Interfaces, NetBind, NetInterface, NetListen, NetPort, NetReason, NetStatus,
     NetworkChoice, check_port,
 };
+pub use rtc::FollowingRtc;
 
 pub use backend::{
     BackendChoice, FAKE_RIG, FAKE_RIG_DISTORTION, FAKE_RIG_HALL, backend, backends, fake_rig,
@@ -541,6 +543,7 @@ impl Daemon {
             rtc: config.rtc.clone(),
             boot_id: config.boot_id.clone(),
             wall_clock: config.wall_clock.clone(),
+            rtc_vouch: config.rtc_vouch.clone(),
             systemd_notify: config.systemd_notify,
             dmx: config.dmx,
             damaged: key_damage,
@@ -588,12 +591,12 @@ mod tests {
         let listen = Listen::Inproc {
             name: format!("{name}-{}", std::process::id()),
         };
-        Daemon::start(DaemonConfig::new(
-            Arc::new(fake_rig().unwrap()),
-            listen,
-            -10.0,
-        ))
-        .unwrap()
+        let mut config = DaemonConfig::new(Arc::new(fake_rig().unwrap()), listen, -10.0);
+        // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
+        config.system_clock =
+            SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced { maxerror_us: 1000 });
+        config.rtc = RtcSource::Following(FollowingRtc::new(0, 0));
+        Daemon::start(config).unwrap()
     }
 
     /// No fake-backend run reaches the io thread's fatal paths (an internal message part

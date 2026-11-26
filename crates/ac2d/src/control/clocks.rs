@@ -45,8 +45,12 @@ impl ClockWatch {
     pub(super) fn new(s: &crate::control::Setup) -> Self {
         let system = s.system_clock.read();
         let boot_id = hostclock::boot_id(&s.boot_id);
-        let host = HostClock::new(system, s.wall_clock.clone(), boot_id, s.local_clock);
+        let host = HostClock::new(system, s.wall_clock.clone(), boot_id, s.local_clock)
+            .keeping_vouch(s.rtc_vouch.clone());
         let at = host.sample();
+        // A daemon started again on this boot goes on from the vouch an earlier one made,
+        // the drift since counted, rather than holding the RTC to a fresh 2 s.
+        host.inherit(at);
         let rtc = host.take_rtc(s.rtc.read(at.0), at);
         Self {
             system,
