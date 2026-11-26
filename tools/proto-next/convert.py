@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""One-shot converter of a host's stored files to the PROTO 106 shapes.
+"""One-shot converter of a host's stored files to the shapes of the PROTO 106 and 107
+rounds.
 
-Run once per host with the old daemon stopped, before the first start of a 106 daemon:
+Run once per host with the old daemon stopped, before the first start of the new daemon.
+A 105 host (to 106 or 107) takes every option:
 
     python3 tools/proto-next/convert.py --rig ~/.config/ac2/rig.json \
         --cal ~/.config/ac2/calibrations.json --plans ~/.local/share/ac2/plans \
         --auth ~/.config/ac2/authorized_clients --recordings ~/.local/share/ac2/recordings
 
-A 106 daemon started before that sets an old authorized-clients file aside as
+A 106 host (to 107) takes `--recordings` alone: only raw-capture sidecars changed.
+
+A daemon of 106 or later started before that sets an old authorized-clients file aside as
 `authorized_clients.damaged-<time>`: convert that file and put it back as
 `authorized_clients`, the daemon stopped.
 

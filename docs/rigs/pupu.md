@@ -333,9 +333,24 @@ rig-to-rig links alike), so every host and client moves in one window, as in the
 *Every host, before the stop*, then pupu, ketunkolo and the meters with their steps above,
 the converter run of each in place of the 106 one; then *Every host, after the start*.
 
-**Rollback to 106.** Stop as above; in the recordings directory put each original back:
-`for f in *.ac2rec.json.pre107; do mv -- "$f" "${f%.pre107}"; done`; the old binaries back as
-in *Rollback to 105*. A recording made under 107 (sidecar 5) is not listed or replayed by 106
+**Verify after the start (attended).** The servo's configuration has only been simulated
+(the stamp noise model, the engage tiers, the step and re-acquire rules); the rig is its first
+real run. No sound is needed: the servo runs on capture stamps alone. With the operator
+present, on the rig that takes the CM4's USB mic: `ac2 status -v` shows the CM4's row under
+RIGS as `TRACKED +7.2 ppm` or near it (pupu against the CM4 measured +7.2 ppm on 2026-11-25)
+within about 30 s of the stream, its `clock servo:` line `0 re-acquired`, and on the input `0 late frames
+in the last hour` and `0 slips`; look again after an hour: still TRACKED, still `0
+re-acquired`, no late frame. The default link offset grew by the tracking
+margin, +0.5 ms at 96 kHz (+0.8 ms at 48 kHz: the kernel's 28 samples and 0.2 ms of servo
+error, `remote/mod.rs` `tracking_margin`), on every stream with a remote input, tracked or
+not: where the offset is the default, `Wait for remote inputs (link offset)` reads that much
+more than under 106; a set offset above the new default is unchanged.
+
+**Rollback to 106.** Stop as above; in the recordings directory put each original back, the
+newest backup of each where a converter run found an earlier one (`.pre107.1`, `.pre107.2`,
+…): `for f in *.ac2rec.json.pre107; do b=$f; n=1; while [ -e "$f.$n" ]; do b=$f.$n;
+n=$((n+1)); done; mv -- "$b" "${f%.pre107}"; done`; the old binaries back as in *Rollback to
+105*. A recording made under 107 (sidecar 5) is not listed or replayed by 106
 (it reads version 4 only); its files stay and read again after a later 107 deploy.
 
 **Reading thread costs:** `ac2d-control` at one wake per audio period (≈375/s at 96 kHz/256) is
