@@ -760,7 +760,10 @@ mod tests {
             facts(RigId(2), "cm4", &[]),
         ]);
         let t = &d.rigs[1];
-        let (tag, tip) = (t.tag.as_deref().unwrap(), t.tip.as_deref().unwrap());
+        let (tag, tip) = (
+            t.tag.as_deref().expect("a tag"),
+            t.tip.as_deref().expect("a tip"),
+        );
         let pairing = pairing_text(&r, &inputs, RigId(2), ClockVerdict::OnTag);
         let h = rig_heading(&RigRoot {
             pairing: Some(&pairing),
