@@ -3204,7 +3204,7 @@ What a daemon reads of each artefact; any other version is refused:
 |---|---|
 | trace CSV (§7.1) | `v1` … `v7` |
 | session directory (§7.2) | manifest version 50 only |
-| raw capture sidecar (§7.5) | version 4 only; the protocol types it holds must still decode |
+| raw capture sidecar (§7.5) | version 5 only; the protocol types it holds must still decode |
 | SPL log (§7.4) | `v3` only |
 | band log (§7.4) | `v2` only |
 | log high-water mark (§7.4) | version 1 only; any other is a missing mark |
@@ -3434,7 +3434,7 @@ in the recording directory:
   `WAVE`, a 28-byte `JUNK` chunk, `fmt ` of 40 bytes, `fact`, `data`). Past 4 GiB the file
   becomes RF64 (EBU Tech 3306): `RIFF` → `RF64`, `JUNK` → `ds64` with the 64-bit sizes, the
   32-bit sizes 0xFFFFFFFF; the audio never moves.
-- `<name>.ac2rec.json`: the sidecar, JSON, `format: "ac2-raw-capture"`, `version: 4`
+- `<name>.ac2rec.json`: the sidecar, JSON, `format: "ac2-raw-capture"`, `version: 5`
   (another version is refused), `software` {`ac2`, `build`, `protocol`}, `audio`
   {`file`, `sample_rate_hz`, `channels`: [{`input` (stream channel), `remote` (`RemoteInput`
   \| nil: whose input a remote channel was), `name`, `mic`, `roles`: [{type: loopback
@@ -3450,7 +3450,10 @@ in the recording directory:
   recorder_behind]}], `remote_gaps` [{`channel` (file channel), `frame`, `stream_sample`,
   `frames`, `late`}] (samples another rig never delivered; zeros in the file),
   `remote_slips` [{`channel`, `frame`, `stream_sample`, `samples`}] (the remote channel's
-  map moved by `samples` from there on). Entity values are the protocol types of `software.protocol` in JSON.
+  map moved by `samples` from there on), `remote_timing` [{`channel`, `frame`,
+  `stream_sample`, `placed`: {type: exact} \| {type: tracked, `ppm`}}] (how the remote
+  channel is placed from that frame on: the source's samples as sent, or resampled onto this
+  rig's clock at the servo's rate; one at the first frame, then each change). Entity values are the protocol types of `software.protocol` in JSON.
 
 The sidecar is written when recording starts and replaced atomically when it ends. Stream
 sample of file frame f: `start.stream_sample + f + Σ lost_frames` of the discontinuities at

@@ -120,6 +120,20 @@ fn sidecar(name: &str) -> Sidecar {
             stream_sample: SampleIndex(2800),
             samples: -3,
         }],
+        remote_timing: vec![
+            RemoteTiming {
+                channel: 2,
+                frame: 0,
+                stream_sample: SampleIndex(2000),
+                placed: RemotePlacement::Exact,
+            },
+            RemoteTiming {
+                channel: 2,
+                frame: 900,
+                stream_sample: SampleIndex(2900),
+                placed: RemotePlacement::Tracked { ppm: 7.312 },
+            },
+        ],
     }
 }
 
@@ -246,6 +260,14 @@ fn an_unfinished_recording_is_finished_as_interrupted() {
         vec![(280, 20)]
     );
     assert!(back.remote_slips.is_empty());
+    assert_eq!(
+        back.remote_timing
+            .iter()
+            .map(|t| t.frame)
+            .collect::<Vec<_>>(),
+        vec![0],
+        "the placement from the start holds; the change past the end goes"
+    );
     let reader = WavReader::open(&audio_path(dir.path(), "cut")).expect("open");
     assert_eq!(reader.info().frames, 300);
     assert!(

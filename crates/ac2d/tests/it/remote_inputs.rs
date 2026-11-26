@@ -739,6 +739,14 @@ fn slow_a_remote_input_is_recorded_with_its_gaps_marked() {
     let frames = s.end.as_ref().unwrap().frames;
     assert!(lost < frames, "{lost} of {frames}");
     assert_eq!(run.remote_gaps, s.remote_gap_count());
+    // An agreeing pair: the remote channel as sent from the first frame, nothing else.
+    assert_eq!(
+        s.remote_timing
+            .iter()
+            .map(|t| (t.channel, t.frame, t.placed))
+            .collect::<Vec<_>>(),
+        vec![(1, 0, raw::RemotePlacement::Exact)]
+    );
     // The marked frames hold zeros.
     let mut r = raw::WavReader::open(&raw::audio_path(&dir, &rec.name)).unwrap();
     let mut all = vec![0.0f32; frames as usize * 2];

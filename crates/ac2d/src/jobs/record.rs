@@ -18,8 +18,8 @@ use ac2_audio::BlockFlags;
 use ac2_proto::model::{DiscontinuityCause, RecordingEnd, RemoteGaps};
 use ac2_proto::units::{SampleIndex, WallNs};
 use ac2_traces::raw::{
-    self, Discontinuity, End, Mark, RemoteGap, RemoteSlip, Sidecar, TimelineChange, TimelineEntry,
-    WavWriter,
+    self, Discontinuity, End, Mark, RemoteGap, RemotePlacement, RemoteSlip, RemoteTiming, Sidecar,
+    TimelineChange, TimelineEntry, WavWriter,
 };
 
 use super::{Analysis, Emitter, Flush, JobCmd, StampArgs};
@@ -71,6 +71,9 @@ pub(crate) struct Recorder {
     sidecar: Sidecar,
     /// Block channel of each file channel.
     cols: Vec<usize>,
+    /// Per file channel of a remote input, its placement as last written (`None`: not yet),
+    /// and whether a whole block of it was a gap since.
+    placed: Vec<Option<(Option<i64>, bool)>>,
     /// Frames the duration bound allows, and the frames the size bound allows.
     max_frames: u64,
     max_bytes_frames: Option<u64>,
@@ -113,6 +116,7 @@ impl Recorder {
             writer: Some(writer),
             sidecar,
             cols,
+            placed: Vec::new(),
             max_frames,
             max_bytes_frames,
             buf: Vec::new(),
@@ -256,6 +260,9 @@ impl Recorder {
     /// written from file frame `base`: the zeros there are no signal, and a replay must
     /// read them as lost. A gap running on from the previous block's is one span.
     fn note_remote(&mut self, b: &Block, base: u64, take: u32) {
+        if take > 0 {
+            self.note_timing(b, base);
+        }
         for (i, &col) in self.cols.iter().enumerate() {
             let Some(m) = b.marks.get(col) else {
                 continue;
@@ -300,6 +307,54 @@ impl Recorder {
                     }),
                 }
             }
+        }
+    }
+}
+
+impl Recorder {
+    /// Lists how each remote channel is placed: at the recording's first block, when the
+    /// joined feed starts or stops resampling it, and when the servo's rate changes after a
+    /// whole-block gap (a re-acquire; the rate moving a little each second is no change of
+    /// placement).
+    fn note_timing(&mut self, b: &Block, base: u64) {
+        let channels = &self.sidecar.audio.channels;
+        if self.placed.len() != self.cols.len() {
+            self.placed = vec![None; self.cols.len()];
+        }
+        for (i, &col) in self.cols.iter().enumerate() {
+            if channels.get(i).is_none_or(|c| c.remote.is_none()) {
+                continue;
+            }
+            let mark = b.marks.get(col);
+            let tracked = mark.and_then(|m| m.tracked);
+            let whole_gap = mark.is_some_and(|m| {
+                m.gaps.len() == 1 && m.gaps[0].start == 0 && m.gaps[0].end >= b.frames
+            });
+            let write = match &mut self.placed[i] {
+                None => true,
+                Some((last, gapped)) => {
+                    let changed = last.is_some() != tracked.is_some()
+                        || (*gapped && !whole_gap && *last != tracked);
+                    if whole_gap {
+                        *gapped = true;
+                    } else if !changed {
+                        *gapped = false;
+                    }
+                    changed
+                }
+            };
+            if !write {
+                continue;
+            }
+            self.placed[i] = Some((tracked, false));
+            self.sidecar.remote_timing.push(RemoteTiming {
+                channel: u16::try_from(i).unwrap_or(u16::MAX),
+                frame: base,
+                stream_sample: SampleIndex(b.start_sample),
+                placed: tracked.map_or(RemotePlacement::Exact, |ppb| RemotePlacement::Tracked {
+                    ppm: ppb as f64 * 1e-3,
+                }),
+            });
         }
     }
 }

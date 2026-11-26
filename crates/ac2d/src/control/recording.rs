@@ -275,6 +275,7 @@ impl Control {
             discontinuities: Vec::new(),
             remote_gaps: Vec::new(),
             remote_slips: Vec::new(),
+            remote_timing: Vec::new(),
         };
         if let Err(e) = raw::write_sidecar(&dir, &name, &sidecar) {
             drop(writer);

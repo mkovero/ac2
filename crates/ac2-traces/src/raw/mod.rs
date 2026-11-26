@@ -28,7 +28,7 @@ pub use wav::{WavError, WavInfo, WavReader, WavWriter};
 /// `format` of every sidecar.
 pub const FORMAT: &str = "ac2-raw-capture";
 /// The one sidecar version this build reads and writes.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 /// Sidecar file name suffix.
 pub const SIDECAR_SUFFIX: &str = ".ac2rec.json";
 /// Audio file name suffix.
@@ -260,6 +260,30 @@ pub struct RemoteSlip {
     pub samples: i64,
 }
 
+/// How a remote channel's samples are placed on this rig's, from a file frame on.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteTiming {
+    /// File channel (zero-based).
+    pub channel: u16,
+    /// Audio file frame from which it holds.
+    pub frame: u64,
+    /// Its stream sample.
+    pub stream_sample: SampleIndex,
+    pub placed: RemotePlacement,
+}
+
+/// How a remote channel's samples were placed.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RemotePlacement {
+    /// At an integer offset: the source's samples as sent.
+    Exact,
+    /// Resampled onto this rig's clock; the servo's rate then (the remote rig against this
+    /// one), ppm.
+    Tracked { ppm: f64 },
+}
+
 /// The sidecar.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -292,6 +316,9 @@ pub struct Sidecar {
     pub remote_gaps: Vec<RemoteGap>,
     /// Slips of the remote channels, oldest first.
     pub remote_slips: Vec<RemoteSlip>,
+    /// How each remote channel is placed from its first frame on, and every change of it,
+    /// oldest first.
+    pub remote_timing: Vec<RemoteTiming>,
 }
 
 impl Sidecar {
@@ -497,6 +524,7 @@ pub fn recover(
                 let end_sample = stream_sample_of(&s, info.frames);
                 s.discontinuities.retain(|d| d.frame < info.frames);
                 s.remote_slips.retain(|d| d.frame < info.frames);
+                s.remote_timing.retain(|t| t.frame < info.frames);
                 s.remote_gaps.retain(|g| g.frame < info.frames);
                 for g in &mut s.remote_gaps {
                     g.frames = g.frames.min(info.frames - g.frame);
@@ -656,6 +684,7 @@ pub fn import_wav(src: &Path, dir: &Path, name: &str, now_ns: u64) -> Result<Sid
         discontinuities: Vec::new(),
         remote_gaps: Vec::new(),
         remote_slips: Vec::new(),
+        remote_timing: Vec::new(),
     };
     if let Err(e) = write_sidecar(dir, name, &sidecar) {
         let _ = fs::remove_file(&out);
