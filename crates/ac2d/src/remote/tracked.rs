@@ -57,6 +57,10 @@ pub(crate) fn tracked_relation(
         return held;
     }
     let servo = track.and_then(|t| t.servo);
+    // An agreeing pair joins bit-exact until the servo engages: nothing to measure first.
+    if held == PeerRelation::Agree && !servo.is_some_and(|s| s.engaged) {
+        return held;
+    }
     let Some(s) = servo else {
         // A sent `Track` counts as a servo acquiring from the publish that sends it; one
         // refused never acquires, which shows once a servo would have had its minute.

@@ -162,6 +162,28 @@ fn the_relation_shown_is_the_first_row_that_matches() {
         }
     );
 
+    // Held agreement, not engaged: the agreement shows from the start, so an agreeing pair
+    // is not stopped for a minute after a stream bump.
+    assert_eq!(shown(PeerRelation::Agree, true, None), PeerRelation::Agree);
+    let mut s = engaged();
+    s.engaged = false;
+    s.status = status(Mode::Acquiring, None, 0.0);
+    s.since_full_s = 2.0;
+    assert_eq!(
+        shown(PeerRelation::Agree, true, Some(s)),
+        PeerRelation::Agree
+    );
+    s.status = status(Mode::Tracking, Some(0.4), 0.9);
+    assert_eq!(
+        shown(PeerRelation::Agree, true, Some(s)),
+        PeerRelation::Agree
+    );
+    s.clearing = true;
+    assert_eq!(
+        shown(PeerRelation::Agree, true, Some(s)),
+        PeerRelation::Agree
+    );
+
     // Not engaged past the minute (sure the clocks agree): held.
     let mut s = engaged();
     s.engaged = false;
