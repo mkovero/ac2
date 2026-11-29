@@ -10,8 +10,8 @@ every option:
         --auth ~/.config/ac2/authorized_clients --recordings ~/.local/share/ac2/recordings \
         --logs ~/.local/share/ac2
 
-A 106 host takes `--rig` and `--recordings`: of the 106 round's files only rig.json changed,
-and the raw-capture sidecars.
+A 106 host takes `--rig`, `--recordings` and `--logs`: of the 106 round's files only
+rig.json changed; the raw-capture sidecars and the SPL and band logs changed too.
 
 A daemon of 106 or later started before that sets an old authorized-clients file aside as
 `authorized_clients.damaged-<time>`: convert that file and put it back as

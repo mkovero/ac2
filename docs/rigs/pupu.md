@@ -139,32 +139,6 @@ as `autosave.v49-<time>`, and comes back only by `session salvage` (above); the 
 Leq/SPL logs start again (the old CSV files stay on disk, the 106 daemon does not read them);
 raw captures recorded under 105 are not replayed (keep the WAV).
 
-For the next wire round (PROTO 107, `rig.json` format 13): rolling a host back to 106 makes
-the 106 daemon set the 13 file aside as `rig.json.v13-<time>` and start without the rig
-settings; rolling forward again, stop the daemon and put that file back as `rig.json` before
-the 107 start. That round also adds `rtc` and `synced_rtc` to the logs' clock column (SPL
-log v4, band log v3): add `--logs ~/.local/share/ac2` to the converter run (the autosave,
-saved sessions and rig meters' logs; first line only, each original kept as
-`<name>.v3-<time>` / `.v2-`, a hard link to it). The backup keeps the old file on disk, so
-every log takes twice its size until the backups are deleted: check `df` first (the
-converter refuses a log without room for its copy plus 64 MiB, converts the rest and exits
-non-zero; a `--logs` or `--plans` directory with no log or plan in it, converted or not,
-prints `<dir>: nothing to convert` and also exits non-zero, since it is a wrong path), and
-delete the `.v3-` / `.v2-` backups by hand once the 107 daemon has run and
-every meter's log is seen to continue (the autosave never deletes them). Stop and
-disable the units before the run, as for 106 (`systemctl --user disable --now ac2d`; on the
-Pis `uctl disable --now ac2d`), enable and start them after it, and check each is active
-(`systemctl --user is-active ac2d`, `uctl status ac2d`): a daemon started while the
-converter holds the lock exits as another running, which the unit counts as a clean exit
-and does not restart. The converter refuses while a daemon holds `ac2d.lock` in
-the runtime directory of the environment it runs in, but on the Pis `sudo -u ac2` without
-`XDG_RUNTIME_DIR=/run/user/$(id -u ac2)` looks elsewhere and cannot see the daemon. A log
-left unconverted is set aside by the 107 daemon and that meter starts a new log. The CM4
-then reads `ac2 status` `synced, RTC agrees` while cabled, and after a power cut `RTC (clock
-not synced)` until NTP is back; the windows carry across a power cut when the next boot starts on
-the RTC's time before NTP steps the clock (NTP stepping it before ac2d starts makes that
-cut's gap unknown). A line *RTC time invalid* after a power cut means its battery is flat.
-
 **Every host, before the stop**
 
 1. Nothing armed, firing or recording (sweep, dynamics, walk, recording); generator off.
@@ -318,66 +292,137 @@ fresh `rig.json`: the converted file replaces it.
 
 ### Deploying PROTO 107 (one time)
 
-On disk PROTO 107 changes only raw-capture sidecars (4 → 5, the `remote_timing` list of
-tracked clocks): the session format (50), `rig.json` (12), the calibration store (5), plan
-files (1), the authorized-clients grammar, the SPL log (3) and band log (2) are unchanged.
-What set the autosave and the meters' logs aside in the 106 round does not fire: the autosave
-and `rig-logs` are set aside only when their session format version differs
-(`autosave::restore`, `SessionError::Version`), and a Leq log only when its own version does
-(`SessionError::LogVersion`); none moved. No stored file holds the protocol number for a
-check (a sidecar's `software.protocol` is a note). The proof is the diff of each constant and
-format against 106, not a 107 start on a copy of a host's files: that is unproven until the
-first host starts.
+PROTO 107 carries three features: tracked clocks (a free-running remote interface such as the
+CM4's USB mic resampled on the taking rig, `docs/design/tracked-clocks.md`), Art-Net from port
+6454 answering ArtPoll with sACN beside it, and clock trust from the RTC (the logs' rows and a
+power cut's gap on a clock the RTC vouches for). A 106 and a 107 build refuse each other at the
+protocol check (clients and the rig-to-rig links alike), so every host and client moves in one
+window, as in the 106 round.
 
-**Recordings.** A host's recordings are in `~/.local/share/ac2/recordings` (the meters:
-`/home/ac2/.local/share/ac2/recordings`), flat, unless its unit passes `--recordings`
-(`systemctl --user cat ac2d`). The directory exists once the host has recorded; where it does
-not, skip the step. With the 106 daemon stopped, before the first 107 start, as the daemon's
-user (as `convert.py` in the 106 steps):
-`python3 convert.py --recordings ~/.local/share/ac2/recordings`. It reads and rewrites the
-`*.ac2rec.json` sidecars only, never opens a WAV, and keeps each original as
-`<name>.ac2rec.json.pre107`. Each remote channel gets one entry, placed `exact` from the
-first frame (nothing was resampled before tracking). A sidecar already at 5 is reported
-current; a 105 capture (sidecar 3) is refused, stays as it is and remains unreadable (keep the
-WAV). The 106 round's files are already current: `--rig`, `--cal`, `--plans`, `--auth` are not
-needed.
+On disk, against 106:
 
-Dry run first, on one real sidecar, on the host itself (recordings never leave it):
+| file | 106 → 107 | converter option |
+|---|---|---|
+| `rig.json` | 12 → 13: `sacn_target` (`null`, no sACN output) | `--rig` |
+| raw-capture sidecars (`*.ac2rec.json`) | 4 → 5: `remote_timing`, one entry per remote channel, placed `exact` from frame 0 (nothing was resampled before tracking) | `--recordings` |
+| SPL log / band log | v3 → v4 / v2 → v3: the clock values `rtc` and `synced_rtc`; first line only, every row kept | `--logs` |
+
+Unchanged: the session format (50), the calibration store (5), plan files (1), the
+authorized-clients grammar. The autosave and `rig-logs` are set aside only when their session
+format differs, so they carry over; a log is set aside only when its own version differs, which
+the converter's `--logs` run prevents. A sidecar's `software.protocol` is a note, not a check.
+The proof is the diff of each constant and format against 106 (and the converter's samples,
+loaded whole by `crates/ac2d/tests/it/converted.rs`), not a 107 start on a copy of a host's
+files: that is unproven until the first host starts.
+
+Nothing new to configure at the deploy: no daemon flag was added. sACN stays off until a target
+is set (`ac2 sacn target …`, or **sACN target** on the Rig monitor page). Art-Net, where a
+target is set, now sends from port 6454 and answers ArtPoll there; pupu's firewall (above)
+allows no `6454/udp`, so a console on the LAN does not find pupu by ArtPoll until that rule is
+added (output is not affected). The RTC is read from `/sys/class/rtc`; its vouch for the clock
+is kept in the runtime directory (`rtc-vouch.json`), made by the daemon. The default link
+offset grew by the tracking margin, +0.5 ms at 96 kHz (+0.8 ms at 48 kHz: the kernel's 28 samples and
+0.2 ms of servo error, `remote/mod.rs` `tracking_margin`), on every stream with a remote input,
+tracked or not: where the offset is the default, `Wait for remote inputs (link offset)` reads
+that much more than under 106; a set offset above the new default is unchanged.
+
+**Every host, before the stop:** as for 106 (above), and `df -h ~/.local/share/ac2` (meters:
+`/home/ac2/.local/share/ac2`): every converted log is on disk twice until its backup is deleted
+(three times where the filesystem has no hard links), and the converter refuses a log without
+room for its copy plus 64 MiB.
+
+**The converter run** (pupu, ketunkolo and the meters, each in place of the 106 run in its steps
+above; the units stopped and disabled first, as there: `systemctl --user disable --now ac2d`,
+on the Pis `uctl disable --now ac2d`). Copy `tools/proto-next/convert.py` to the host and run it
+once, as the daemon's user, with that user's environment:
+
+- pupu and ketunkolo, as mui:
+  `python3 convert.py --rig ~/.config/ac2/rig.json --recordings ~/.local/share/ac2/recordings --logs ~/.local/share/ac2`
+- the meters:
+  `sudo -u ac2 XDG_RUNTIME_DIR=/run/user/$(id -u ac2) python3 convert.py --rig /home/ac2/.config/ac2/rig.json --recordings /home/ac2/.local/share/ac2/recordings --logs /home/ac2/.local/share/ac2`,
+  then `sync`.
+
+The recordings are in `~/.local/share/ac2/recordings`, flat, unless the unit passes
+`--recordings` (`systemctl --user cat ac2d`); the directory exists once the host has recorded:
+where it does not, leave `--recordings` out (a directory that cannot be listed stops the whole
+run before anything is converted). The 106 round's other files are already current: `--cal`,
+`--plans`, `--auth` are not needed.
+
+What the run does and says:
+
+- It refuses to start while a daemon holds `ac2d.lock` in the runtime directory its environment
+  names, and holds that lock itself while it runs. On the Pis, `sudo -u ac2` without
+  `XDG_RUNTIME_DIR=/run/user/$(id -u ac2)` looks elsewhere and cannot see the daemon: hence the
+  variable.
+- `rig.json`: a 106 file gains `sacn_target` alone; the original kept as `rig.json.pre106.N`
+  (the 106 round's backup holds `.pre106`; none is written over).
+- Sidecars: only `*.ac2rec.json` is read and rewritten, never a WAV; each original kept as
+  `<name>.ac2rec.json.pre107`. A sidecar already at 5 is reported current; a 105 capture
+  (sidecar 3) is refused, stays as it is and remains unreadable (keep the WAV).
+- Logs: every `*.csv` under `--logs` whose first line names an SPL or band log (the autosave,
+  saved sessions and the rig meters' logs); the first line rewritten, the rows streamed into the
+  new file; the original kept as `<name>.v3-<time>` (band: `.v2-`), a hard link to it. A log
+  without room is refused, the rest converted, and the run exits non-zero; so does a `--logs`
+  directory with no log in it, converted or not (`<dir>: nothing to convert`: a wrong path).
+- A second run changes nothing and exits 0.
+
+Keep its output in the deploy log. Dry run of a sidecar first, on one real sidecar, on the host
+itself (recordings never leave it):
 `d=$(mktemp -d) && cp ~/.local/share/ac2/recordings/<name>.ac2rec.json "$d" && python3
 convert.py --recordings "$d" && grep -A8 '"remote_timing"' "$d/<name>.ac2rec.json"; rm -rf
 "$d"` (`mktemp -d` is mode 700; the WAV is not copied).
 
-**A 107 daemon on an unconverted sidecar** (4, or 3) neither lists nor touches it: the
-recording list skips a sidecar it cannot read (`raw::list`); the start's recovery of
-unfinished recordings walks that list, so it neither finishes nor repairs one (test
+Then the binaries and the start as for 106: enable and start the units after the run and check
+each is active (`systemctl --user is-active ac2d`, `uctl status ac2d`): a daemon started while
+the converter held the lock exits as another running, which the unit counts as a clean exit and
+does not restart. The order of hosts is as for 106: *Every host, before the stop*, then pupu,
+ketunkolo and the meters, then *Every host, after the start*.
+
+**A 107 daemon on unconverted files.** A 12 `rig.json` is set aside as `rig.json.v12-<time>`
+(as in the 106 round: convert it and put it back). An unconverted log is set aside and that
+meter starts a new log. An unconverted sidecar (4, or 3) is neither listed nor touched: the
+recording list skips a sidecar it cannot read (`raw::list`); the start's recovery of unfinished
+recordings walks that list, so it neither finishes nor repairs one (test
 `a_sidecar_of_another_version_is_left_as_it_is`); a replay is refused with the version; a new
 recording never takes its name. `rec delete <name>`, typed by hand, still deletes it, WAV
-included, as for any recording: the converter is the way back, not a delete.
+included: the converter is the way back, not a delete.
 
-**Window.** A 106 and a 107 build refuse each other at the protocol check (clients and the
-rig-to-rig links alike), so every host and client moves in one window, as in the 106 round:
-*Every host, before the stop*, then pupu, ketunkolo and the meters with their steps above,
-the converter run of each in place of the 106 one; then *Every host, after the start*.
+**Verify after the start**, on every host, as for 106 (*Every host, after the start*), and:
 
-**Verify after the start (attended).** The servo's configuration has only been simulated
-(the stamp noise model, the engage tiers, the step and re-acquire rules); the rig is its first
-real run. No sound is needed: the servo runs on capture stamps alone. With the operator
-present, on the rig that takes the CM4's USB mic: `ac2 status -v` shows the CM4's row under
-RIGS as `TRACKED +7.2 ppm` or near it (pupu against the CM4 measured +7.2 ppm on 2026-11-25)
-within about 30 s of the stream, its `clock servo:` line `0 re-acquired`, and on the input `0 late frames
-in the last hour` and `0 slips`; look again after an hour: still TRACKED, still `0
-re-acquired`, no late frame. The default link offset grew by the tracking
-margin, +0.5 ms at 96 kHz (+0.8 ms at 48 kHz: the kernel's 28 samples and 0.2 ms of servo
-error, `remote/mod.rs` `tracking_margin`), on every stream with a remote input, tracked or
-not: where the offset is the default, `Wait for remote inputs (link offset)` reads that much
-more than under 106; a set offset above the new default is unchanged.
+- Logs: every meter's log continues from its old last row (`ac2 spl log` or the history strip);
+  then delete the `.v3-` / `.v2-` backups by hand (the autosave keeps set-aside names forever).
+- DMX, where an Art-Net target is set (`ac2 rig status`): the frames counting, and the *Art-Net
+  socket* line without `artnet_cannot_open` (another program holding 6454 makes ac2 send from
+  another port, which nodes that check the source port drop).
+- The CM4: `ac2 status` reads `synced, RTC agrees` while cabled, and after a power cut `RTC
+  (clock not synced)` until NTP is back; the windows carry across a power cut when the next boot
+  starts on the RTC's time before NTP steps the clock (NTP stepping it before ac2d starts makes
+  that cut's gap unknown). A line *RTC time invalid* after a power cut means its battery is flat.
+- Tracked clocks (attended): the servo's configuration has only been simulated (the stamp noise
+  model, the engage tiers, the step and re-acquire rules); the rig is its first real run. No
+  sound is needed: the servo runs on capture stamps alone. With the operator present, on the rig
+  that takes the CM4's USB mic: `ac2 status -v` shows the CM4's row under RIGS as `TRACKED +7.2
+  ppm` or near it (pupu against the CM4 measured +7.2 ppm on 2026-11-25) within about 30 s of
+  the stream, its `clock servo:` line `0 re-acquired`, and on the input `0 late frames in the
+  last hour` and `0 slips`; look again after an hour: still TRACKED, still `0 re-acquired`, no
+  late frame.
 
-**Rollback to 106.** Stop as above; in the recordings directory put each original back, the
-newest backup of each where a converter run found an earlier one (`.pre107.1`, `.pre107.2`,
-…): `for f in *.ac2rec.json.pre107; do b=$f; n=1; while [ -e "$f.$n" ]; do b=$f.$n;
-n=$((n+1)); done; mv -- "$b" "${f%.pre107}"; done`; the old binaries back as in *Rollback to
-105*. A recording made under 107 (sidecar 5) is not listed or replayed by 106
-(it reads version 4 only); its files stay and read again after a later 107 deploy.
+**Rollback to 106.** Stop and disable the units as above, then:
+
+1. `rig.json`: a 106 daemon sets a 13 file aside as `rig.json.v13-<time>` and starts without
+   the rig settings; put the newest `rig.json.pre106.N` back as `rig.json` instead. Rolling
+   forward again, stop the daemon and put the 13 file back as `rig.json` before the 107 start.
+2. Sidecars: in the recordings directory put each original back, the newest backup of each
+   where a converter run found an earlier one (`.pre107.1`, `.pre107.2`, …):
+   `for f in *.ac2rec.json.pre107; do b=$f; n=1; while [ -e "$f.$n" ]; do b=$f.$n;
+   n=$((n+1)); done; mv -- "$b" "${f%.pre107}"; done`. A recording made under 107 (sidecar 5)
+   is not listed or replayed by 106 (it reads version 4 only); its files stay and read again
+   after a later 107 deploy.
+3. Logs: a 106 daemon refuses a v4 / v3 log by its first line, as a 107 daemon refuses an
+   unconverted one; to keep a meter's 106 history, put its `.v3-` / `.v2-` backup back under its
+   own name while the backups are still there (rows logged under 107 are then only in the file
+   it replaces).
+4. The old binaries back as in *Rollback to 105*.
 
 **Reading thread costs:** `ac2d-control` at one wake per audio period (≈375/s at 96 kHz/256) is
 JACK's process thread (libjack threads take the name of the thread that opened the client), not

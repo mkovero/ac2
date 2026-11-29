@@ -959,6 +959,7 @@ Every serde writer of the workspace was walked; stored formats that change shape
 | band log | v1 → v2 | §7 | none (inside sessions) |
 | calibration store | 4 → 5 | `InputKind` tag, string `calibrated_at` and `imported_at`, required `loading` | converter (adds `loading` where missing, writes the times as strings) |
 | rig settings (`rig.json`) | 11 → 12 | `RigPeer`, `DmxSet.snap`, stream config names, tag keys, unit suffixes, required layout fields, string integers | converter |
+| rig settings (`rig.json`, PROTO 107) | 12 → 13 | `sacn_target` | converter (`--rig`: `sacn_target` `null`) |
 | authorized clients | grammar | role on every line (§3) | converter adds `operator` |
 | plan files (`plans/*.json`) | unversioned → `version: 1` | `Surface` tag `type` | converter |
 | trace export | v6 → v7 | sweep info, `ir` header and dynamics info carry `sample_rate_hz`, `lo_hz` / `hi_hz`, `type` tags; a `mic_curve` header's `imported_at` a string | none: older exports are refused (open question 1) |
@@ -992,7 +993,8 @@ as `<name>.pre106`, and is deleted after the deploy: no reader of old shapes ent
 daemon), checks the unit's runtime directory (§8), then installs daemon, CLI and apps together, since no client speaks an older PROTO
 and 106 both. A standalone meter's files are converted and synced before its new binary is in
 place. The steps per host kind, verification, recovery and rollback are in
-`docs/rigs/pupu.md`, *Deploying PROTO 106*.
+`docs/rigs/pupu.md`, *Deploying PROTO 106*; the 107 round's (rig settings, sidecars and logs
+in one converter run) in *Deploying PROTO 107*.
 
 ## Open questions
 
