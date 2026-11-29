@@ -253,7 +253,7 @@ fn the_ir_pane_says_why_there_is_no_ir() {
     );
     t.pink_at(-20.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     assert_eq!(
         ir_and_banner(&t),
         (
@@ -262,7 +262,7 @@ fn the_ir_pane_says_why_there_is_no_ir() {
         )
     );
     t.key("Enter");
-    t.conn(ConnEvent::Stimulus(StimEvent::Fired));
+    t.conn(ConnEvent::Stimulus(StimEvent::Fired(None)));
     assert_eq!(
         ir_and_banner(&t),
         (

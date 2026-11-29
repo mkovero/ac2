@@ -255,7 +255,7 @@ fn space_arms_the_carrier_at_the_loudest_burst_and_enter_runs_it() {
     assert_eq!(settings.level, Dbfs(-14.0));
     assert_eq!(settings.signal, Signal::Sine { freq: Hz(1000.0) });
     assert_eq!(settings.outputs, vec![0]);
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     assert!(t.last_toast().contains("Studer VCA"), "{}", t.last_toast());
     let r = t.key("Enter");
     assert!(
@@ -344,7 +344,7 @@ fn space_and_enter_leave_a_dynamics_run_alone() {
     v.kind = PaneKind::Dynamics;
     v.meas = Some(MEAS);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     let r = t.key("Enter");
     assert!(
         r.iter().any(|x| matches!(x, Request::DynamicsRun { .. })),
@@ -378,7 +378,7 @@ fn a_dynamics_run_hands_the_generator_its_level_back() {
     let mut out = Vec::new();
     t.st.arm_dynamics(MEAS, None, false, &mut out);
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-14.0));
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     let b = t.st.stim_bar();
     assert!(!b.signal.editable && b.second.is_some_and(|(_, f)| !f.editable));
     assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));

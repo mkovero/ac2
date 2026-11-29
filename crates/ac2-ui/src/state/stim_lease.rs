@@ -5,7 +5,13 @@
 //! the truth, copied into the live settings on each mirror while no change is on its way.
 //! A change builds on the live settings, which nothing overwrites while one is on its way,
 //! so they are what was last sent. A refused change is never undone by hand: once nothing is
-//! on its way the daemon's settings come back with the mirror.
+//! on its way the daemon's settings come back, from its newest answer or else the mirror.
+//!
+//! A reply and the mirror travel apart, so a mirror published before a change was taken can
+//! arrive after its reply. The reply's settings are therefore expected: a mirror that differs
+//! from them but equals the mirror before it is older and is passed over; one that differs
+//! from both is the daemon changing them itself (a lowered max, a field it normalised) and is
+//! taken.
 
 use super::*;
 
@@ -22,6 +28,11 @@ pub(crate) struct LeaseBook {
     /// does a mirror without it mean the daemon disarmed it (an older mirror may arrive after
     /// the arm's reply).
     pub(super) seen: bool,
+    /// The settings the newest accepted reply says the daemon holds, until a mirror shows
+    /// them or shows the daemon changing them itself.
+    pub(super) expected: Option<GeneratorSettings>,
+    /// The settings of the last mirror of this lease armed or playing.
+    pub(super) mirrored: Option<GeneratorSettings>,
 }
 
 impl RigState {
@@ -45,6 +56,7 @@ impl AppState {
         out: &mut Vec<Request>,
     ) {
         self.rig.stimulus.phase = StimPhase::Arming;
+        self.rig.stimulus.arm_answer_due = true;
         self.rig.due.lease = LeaseBook {
             phase_with: Some(settings.clone()),
             ..LeaseBook::default()
@@ -87,41 +99,95 @@ impl AppState {
         }));
     }
 
-    /// A change answered (`refused` with the daemon's words). Only a lease armed or playing
-    /// counts it: one answered after its lease ended, or before a new arm landed, was sent
-    /// under a lease that is gone. A refusal leaves the lease as the daemon holds it, which
-    /// the mirror shows once nothing else is on its way.
-    pub(super) fn stim_set_answered(&mut self, refused: Option<&str>) {
-        let phase = self.rig.stimulus.phase;
-        if matches!(
-            phase,
+    /// A change answered: taken with the settings the daemon then holds, or refused with its
+    /// words. Only a lease armed or playing counts it: one answered after its lease ended, or
+    /// before a new arm landed, was sent under a lease that is gone. A refusal leaves the
+    /// lease as the daemon holds it, taken back once nothing else is on its way.
+    pub(super) fn stim_set_answered(&mut self, answer: Result<Option<GeneratorSettings>, &str>) {
+        let counted = matches!(
+            self.rig.stimulus.phase,
             StimPhase::Armed | StimPhase::FireRequested | StimPhase::Firing
-        ) {
+        );
+        if counted {
             let n = &mut self.rig.due.lease.sets_in_flight;
             *n = n.saturating_sub(1);
         }
-        if let Some(why) = refused {
-            self.follow_mirror_settings();
-            self.fault(ac2_scene::stim_bar::refused(why));
+        match answer {
+            Ok(taken) if counted => self.reply_taken(taken),
+            Ok(_) => {}
+            Err(why) => {
+                if counted {
+                    self.settle_refused();
+                }
+                self.fault(ac2_scene::stim_bar::refused(why));
+            }
+        }
+    }
+
+    /// An arm, a fire or a change taken, with the settings its reply says the daemon holds:
+    /// expected from now on, and the live ones when nothing else is on its way.
+    pub(super) fn reply_taken(&mut self, taken: Option<GeneratorSettings>) {
+        let Some(g) = taken else {
+            return;
+        };
+        self.rig.due.lease.expected = Some(g.clone());
+        if self.settles() {
+            self.take_settings(&g, false);
+        }
+    }
+
+    /// Nothing on its way, armed or playing: the live settings may be the daemon's again.
+    fn settles(&self) -> bool {
+        matches!(
+            self.rig.stimulus.phase,
+            StimPhase::Armed | StimPhase::Firing
+        ) && self.rig.due.lease.sets_in_flight == 0
+    }
+
+    /// A refusal with nothing else on its way: the daemon's newest answer, else its mirror.
+    fn settle_refused(&mut self) {
+        if !self.settles() {
+            return;
+        }
+        match self.rig.due.lease.expected.clone() {
+            Some(g) => self.take_settings(&g, false),
+            None => self.follow_mirror_settings(),
         }
     }
 
     /// The daemon's settings as the live ones: while this client's lease is armed or
-    /// playing (as both the phase and the mirror say) and no change is on its way. Under a
-    /// sweep or dynamics run set up, the run's borrowed settings; the generator's own are
-    /// never touched. Another client's settings are never taken.
+    /// playing (as both the phase and the mirror say), no change is on its way, and the
+    /// mirror is not older than the newest reply. Another client's settings are never
+    /// taken.
     pub(super) fn follow_mirror_settings(&mut self) {
         if !matches!(
             self.rig.stimulus.phase,
             StimPhase::Armed | StimPhase::Firing
-        ) || self.rig.due.lease.sets_in_flight > 0
-            || !self.mirror_lease_mine()
+        ) || !self.mirror_lease_mine()
         {
             return;
         }
         let Some(m) = self.daemon().and_then(|s| s.generator.settings.clone()) else {
             return;
         };
+        let lease = &mut self.rig.due.lease;
+        let before = lease.mirrored.replace(m.clone());
+        if lease.sets_in_flight > 0 {
+            return;
+        }
+        if let Some(e) = &lease.expected {
+            if *e != m && before.as_ref() == Some(&m) {
+                return;
+            }
+            lease.expected = None;
+        }
+        self.take_settings(&m, true);
+    }
+
+    /// `m` as the live settings: under a sweep or dynamics run set up, the run's borrowed
+    /// settings, the generator's own never touched. `remember`: the daemon's state shows
+    /// them, so they are kept for the rig's next run.
+    fn take_settings(&mut self, m: &GeneratorSettings, remember: bool) {
         let plan = self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some();
         let s = &mut self.rig.stimulus;
         s.level = m.level;
@@ -154,8 +220,10 @@ impl AppState {
         if self.rig.stimulus.generator.noise() {
             self.rig.stimulus.band = m.band;
         }
-        self.store_stimulus_prefs();
-        self.remember_outputs();
+        if remember {
+            self.store_stimulus_prefs();
+            self.remember_outputs();
+        }
     }
 
     /// The generator's outputs as the open output device's, for its next stream.

@@ -8,14 +8,17 @@ impl AppState {
     /// that has landed takes the transfers it asked for with it.
     pub(super) fn stim_event(&mut self, s: StimEvent, out: &mut Vec<Request>) {
         match s {
-            StimEvent::Armed => {
+            StimEvent::Armed(taken) => {
                 // An arm that lands behind a stop sent after it: the stop, queued behind the
-                // arm in the link's one stimulus task, ends the lease the arm took.
-                if self.rig.stimulus.phase == StimPhase::Stopping {
+                // arm in the link's one stimulus task, ends the lease the arm took. With no
+                // stop sent, the lease is armed whatever made the app idle meanwhile, and
+                // the bar must not say off while it is.
+                if !std::mem::take(&mut self.rig.stimulus.arm_answer_due) {
                     return;
                 }
                 self.rig.stimulus.phase = StimPhase::Armed;
                 self.send_change_made_meanwhile(out);
+                self.reply_taken(taken);
                 // The bar shows what is armed; a dynamics run's name is said nowhere else.
                 if let Some(p) = &self.rig.dynamics_run.plan {
                     let st = &self.rig.stimulus;
@@ -28,10 +31,11 @@ impl AppState {
                     self.toast(ac2_scene::stim_bar::armed_dynamics_toast(&d, &p.name));
                 }
             }
-            StimEvent::Fired => {
+            StimEvent::Fired(taken) => {
                 if self.rig.stimulus.phase == StimPhase::FireRequested {
                     self.rig.stimulus.phase = StimPhase::Firing;
                     self.send_change_made_meanwhile(out);
+                    self.reply_taken(taken);
                 }
             }
             StimEvent::DynamicsStarted(run) => {
@@ -53,7 +57,7 @@ impl AppState {
                 ));
             }
             // A change answered never moves the phase: the arm, the fire and the stop do.
-            StimEvent::Set => self.stim_set_answered(None),
+            StimEvent::Set(taken) => self.stim_set_answered(Ok(taken)),
             // Only the stop this app is waiting on acts: a second stop in flight (Esc after
             // Space), or one sent with nothing live, lands on what the first already did.
             StimEvent::Stopped if self.rig.stimulus.phase != StimPhase::Stopping => {}
@@ -99,10 +103,11 @@ impl AppState {
     fn stim_call_failed(&mut self, call: StimCall, msg: &str, out: &mut Vec<Request>) {
         let phase = self.rig.stimulus.phase;
         match call {
-            StimCall::Set => self.stim_set_answered(Some(msg)),
+            StimCall::Set => self.stim_set_answered(Err(msg)),
             // Nothing armed: a run set up for that arm is no longer what Space or Enter
             // would play. Refused behind a stop sent after it, the stop's answer decides.
             StimCall::Arm => {
+                self.rig.stimulus.arm_answer_due = false;
                 if phase == StimPhase::Arming {
                     self.rig.stimulus_idle();
                     self.end_any_plan();

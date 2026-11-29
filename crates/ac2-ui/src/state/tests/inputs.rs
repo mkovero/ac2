@@ -33,7 +33,7 @@ fn level_change_during_arming_is_sent_once_armed() {
     t.key("Space");
     // ↓ while the arm is in flight: nothing to send yet.
     assert!(t.key("Down").is_empty());
-    let r = t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    let r = t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     assert_eq!(
         r.iter().filter_map(set_level).collect::<Vec<_>>(),
         [(-21.0, true, false)]
@@ -42,7 +42,10 @@ fn level_change_during_arming_is_sent_once_armed() {
     t.key("Esc");
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
     t.key("Space");
-    assert!(t.conn(ConnEvent::Stimulus(StimEvent::Armed)).is_empty());
+    assert!(
+        t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)))
+            .is_empty()
+    );
 }
 
 #[test]
@@ -365,7 +368,7 @@ fn outputs_never_change_under_a_held_stimulus() {
         .insert((RIG, "hw:UMC1820".into()), vec![3]);
     t.pink_at(-20.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     t.conn(mirror(with_output_device("hw:UMC1820")));
     assert_eq!(t.st.rig.stimulus.outputs, vec![0]);
     // Once stopped, the device's remembered outputs apply.

@@ -43,10 +43,10 @@ fn live_pink(db: f64, firing: bool) -> T {
     let mut t = T::new();
     t.pink_at(db);
     t.key("Space");
-    stim(&mut t, StimEvent::Armed);
+    stim(&mut t, StimEvent::Armed(None));
     if firing {
         t.key("Enter");
-        stim(&mut t, StimEvent::Fired);
+        stim(&mut t, StimEvent::Fired(None));
     }
     let g = t.st.rig.stimulus.settings();
     daemon_holds(&mut t, firing, g);
@@ -104,7 +104,7 @@ fn sweep_live() -> T {
 fn a_refused_sweep_update_is_sent_again_by_the_next_enter() {
     let mut t = sweep_live();
     assert_eq!(levels(&bar(&mut t, BarMsg::Level(-1))), [-51.0]);
-    stim(&mut t, StimEvent::Set);
+    stim(&mut t, StimEvent::Set(None));
     let g = at(&t, -51.0);
     daemon_holds(&mut t, false, g);
     assert_eq!(sweep_update(&t.key("Enter")), Some(Some(Dbfs(-51.0))));
@@ -133,7 +133,7 @@ fn a_refused_change_behind_a_taken_one_keeps_the_taken_one() {
     stim(&mut t, refused(StimCall::Set));
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-41.0));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
-    stim(&mut t, StimEvent::Set);
+    stim(&mut t, StimEvent::Set(None));
     let g = at(&t, -41.0);
     daemon_holds(&mut t, true, g);
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-41.0));
@@ -150,7 +150,7 @@ fn a_refused_change_after_a_taken_one_ends_on_the_taken_one() {
     t.text("-40");
     assert_eq!(levels(&t.key("Enter")), [-40.0]);
     assert_eq!(levels(&bar(&mut t, BarMsg::Level(-1))), [-41.0]);
-    stim(&mut t, StimEvent::Set);
+    stim(&mut t, StimEvent::Set(None));
     stim(&mut t, refused(StimCall::Set));
     let g = at(&t, -40.0);
     daemon_holds(&mut t, true, g);
@@ -175,7 +175,7 @@ fn a_late_reply_after_the_daemon_disarmed_starts_nothing() {
         t.last_toast(),
         ac2_scene::stim_rows::disarmed_by_daemon(Some(Dbfs(-60.0)))
     );
-    let r = stim(&mut t, StimEvent::Set);
+    let r = stim(&mut t, StimEvent::Set(None));
     assert!(r.is_empty(), "{r:?}");
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
     let s = t.st.daemon().cloned().expect("a daemon state");
@@ -209,11 +209,11 @@ fn a_change_refused_while_stopping_leaves_no_bookkeeping_behind() {
             |x| matches!(x, Request::StimArm { settings, .. } if settings.level == Dbfs(-30.0))
         )
     );
-    stim(&mut t, StimEvent::Armed);
+    stim(&mut t, StimEvent::Armed(None));
     let g = at(&t, -30.0);
     daemon_holds(&mut t, false, g);
     assert_eq!(levels(&bar(&mut t, BarMsg::Level(1))), [-29.0]);
-    assert!(stim(&mut t, StimEvent::Set).is_empty());
+    assert!(stim(&mut t, StimEvent::Set(None)).is_empty());
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
     let g = at(&t, -29.0);
     daemon_holds(&mut t, false, g);
@@ -291,7 +291,7 @@ fn only_a_level_the_daemon_took_is_remembered() {
     daemon_holds(&mut t, true, g);
     assert_eq!(remembered(&t), Some(Dbfs(-20.0)));
     assert_eq!(levels(&bar(&mut t, BarMsg::Level(1))), [-19.0]);
-    stim(&mut t, StimEvent::Set);
+    stim(&mut t, StimEvent::Set(None));
     assert_eq!(remembered(&t), Some(Dbfs(-20.0)));
     let g = at(&t, -19.0);
     daemon_holds(&mut t, true, g);
@@ -312,7 +312,7 @@ fn quick_level_steps_each_build_on_the_last_sent() {
     assert!(starts_nothing(&daemon_holds(&mut t, true, g)));
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-27.0));
     for _ in 0..3 {
-        stim(&mut t, StimEvent::Set);
+        stim(&mut t, StimEvent::Set(None));
     }
     let g = at(&t, -27.0);
     daemon_holds(&mut t, true, g);
@@ -327,7 +327,7 @@ fn a_change_made_while_the_fire_is_on_its_way_follows_it() {
     assert!(matches!(t.key("Enter").as_slice(), [Request::StimFire(_)]));
     let r = bar(&mut t, BarMsg::Level(1));
     assert!(r.is_empty(), "{r:?}");
-    let r = stim(&mut t, StimEvent::Fired);
+    let r = stim(&mut t, StimEvent::Fired(None));
     assert!(
         r.iter().any(
             |x| matches!(x, Request::StimSet(d) if d.firing && d.settings.level == Dbfs(-29.0))
@@ -346,4 +346,115 @@ fn a_change_made_while_the_fire_is_on_its_way_follows_it() {
         ),
         "{r:?}"
     );
+}
+
+/// A change taken, as its reply says the daemon then holds it.
+fn taken(t: &mut T, db: f64) -> Vec<Request> {
+    let g = at(t, db);
+    stim(t, StimEvent::Set(Some(g)))
+}
+
+/// The second change refused while the mirror still shows the level before the first: the
+/// first's reply is the daemon's newest answer, so the live level is the first's at once,
+/// and the stale mirror after it changes nothing.
+#[test]
+fn a_refusal_takes_the_newest_reply_over_a_stale_mirror() {
+    let mut t = live_pink(-10.0, true);
+    bar(&mut t, BarMsg::Type(ac2_scene::stim_bar::BarField::Level));
+    t.text("-40");
+    assert_eq!(levels(&t.key("Enter")), [-40.0]);
+    assert_eq!(levels(&bar(&mut t, BarMsg::Level(-1))), [-41.0]);
+    taken(&mut t, -40.0);
+    stim(&mut t, refused(StimCall::Set));
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-40.0));
+    assert_eq!(level_text(&t), "−40.0 dBFS");
+    let g = at(&t, -10.0);
+    assert!(starts_nothing(&daemon_holds(&mut t, true, g)));
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-40.0));
+    assert_eq!(level_text(&t), "−40.0 dBFS");
+    assert_eq!(levels(&bar(&mut t, BarMsg::Level(1))), [-39.0]);
+}
+
+/// A change taken, then a mirror from before it, then the fresh one: the live level never
+/// goes back, and neither mirror sends anything.
+#[test]
+fn a_mirror_older_than_the_reply_is_passed_over() {
+    let mut t = live_pink(-20.0, true);
+    assert_eq!(levels(&bar(&mut t, BarMsg::Level(1))), [-19.0]);
+    taken(&mut t, -19.0);
+    let g = at(&t, -20.0);
+    assert!(starts_nothing(&daemon_holds(&mut t, true, g)));
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-19.0));
+    assert_eq!(level_text(&t), "−19.0 dBFS");
+    let g = at(&t, -19.0);
+    assert!(starts_nothing(&daemon_holds(&mut t, true, g)));
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-19.0));
+    assert_eq!(level_text(&t), "−19.0 dBFS");
+    assert!(t.st.rig.due.lease.expected.is_none());
+}
+
+/// A change taken, then the daemon changing the level itself: a mirror that differs both
+/// from the reply and from the mirror before it is taken at once.
+#[test]
+fn the_daemon_changing_the_settings_itself_is_followed() {
+    let mut t = live_pink(-20.0, true);
+    assert_eq!(levels(&bar(&mut t, BarMsg::Level(1))), [-19.0]);
+    taken(&mut t, -19.0);
+    let g = at(&t, -30.0);
+    assert!(starts_nothing(&daemon_holds(&mut t, true, g)));
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
+    assert_eq!(level_text(&t), "−30.0 dBFS");
+    assert_eq!(levels(&bar(&mut t, BarMsg::Level(1))), [-29.0]);
+}
+
+/// A reply's expectation ends with its lease: a refusal in the next lease takes that
+/// lease's mirror, never the last lease's answer.
+#[test]
+fn an_expectation_ends_with_its_lease() {
+    let mut t = live_pink(-20.0, true);
+    bar(&mut t, BarMsg::Level(1));
+    taken(&mut t, -19.0);
+    t.key("Escape");
+    stim(&mut t, StimEvent::Stopped);
+    assert!(t.st.rig.due.lease.expected.is_none());
+    t.remirror(|s| {
+        s.generator.owner = None;
+        s.generator.armed = false;
+        s.generator.firing = false;
+    });
+    t.st.rig.stimulus.level = Dbfs(-30.0);
+    t.key("Space");
+    stim(&mut t, StimEvent::Armed(None));
+    let g = at(&t, -30.0);
+    daemon_holds(&mut t, false, g);
+    assert_eq!(levels(&bar(&mut t, BarMsg::Level(1))), [-29.0]);
+    stim(&mut t, refused(StimCall::Set));
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
+    assert_eq!(level_text(&t), "−30.0 dBFS");
+}
+
+/// An arm answered after the app went idle by another route: with no stop sent since, the
+/// lease is armed and so is the app; with a stop sent after it, the answer is ignored.
+#[test]
+fn a_late_arm_answer_arms_only_without_a_stop_since() {
+    let mut t = T::new();
+    t.pink_at(-30.0);
+    t.key("Space");
+    let s = t.st.daemon().cloned().expect("a daemon state");
+    t.conn(mirror_of(s, 2, Some("c1")));
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
+    stim(&mut t, StimEvent::Armed(None));
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
+    assert_eq!(t.st.stim_state(), Some(StimState::Armed));
+
+    let mut t = T::new();
+    t.pink_at(-30.0);
+    t.key("Space");
+    assert!(matches!(t.key("Escape").as_slice(), [Request::StimStop]));
+    stim(&mut t, StimEvent::Lost("taken over".into()));
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
+    let r = stim(&mut t, StimEvent::Armed(None));
+    assert!(r.is_empty(), "{r:?}");
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
+    assert_eq!(t.st.stim_state(), Some(StimState::Off));
 }

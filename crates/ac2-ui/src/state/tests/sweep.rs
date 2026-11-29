@@ -37,7 +37,7 @@ pub(super) fn sweep_armed(t: &mut T) {
         r.iter().any(|x| matches!(x, Request::StimArm { .. })),
         "{r:?}"
     );
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
 }
 
 /// The sweep from the palette's dialog to the distortion pane, keyboard only: the dialog
@@ -139,7 +139,7 @@ fn sweep_from_the_dialog_to_the_distortion_pane() {
     assert_eq!(settings.outputs, vec![0]);
     assert!(matches!(settings.signal, Signal::Ess { sweep } if sweep.start == Hz(20.0)));
     assert_eq!(t.st.overlay, Overlay::None);
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     let bar = t.st.stim_bar();
     assert_eq!(
         (bar.badge.as_str(), bar.hint.as_deref(), bar.fire),
@@ -393,7 +393,7 @@ fn space_on_the_sweep_view_during_a_stop_waits_for_it() {
     t.pink_at(-30.0);
     let r = t.key("Space");
     assert!(matches!(r.as_slice(), [Request::StimArm { .. }]), "{r:?}");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     let r = t.key("Esc");
     assert!(matches!(r.as_slice(), [Request::StimStop]), "{r:?}");
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Stopping);
@@ -415,7 +415,7 @@ fn space_on_the_sweep_view_during_a_stop_waits_for_it() {
     assert!(matches!(settings.signal, Signal::Ess { .. }));
     assert_eq!(settings.level, Dbfs(-50.0));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Arming);
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     let bar = t.st.stim_bar();
     assert_eq!(
         (bar.badge.as_str(), bar.hint.as_deref(), bar.fire),
@@ -523,7 +523,7 @@ fn sweep_stored_as(t: &mut T, id: u32) -> SweepConfig {
         sweep_armed(t);
     } else {
         t.key("Space");
-        t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+        t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     }
     assert_eq!(
         next_hint(t).as_deref(),
@@ -607,7 +607,7 @@ fn space_on_the_sweep_view_re_sweeps_with_the_same_parameters() {
     assert!(matches!(settings.signal, Signal::Ess { sweep } if sweep == first.sweep));
     assert_eq!(settings.level, Dbfs(-50.0));
     assert_eq!(settings.outputs, first.outputs);
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     assert_eq!(
         next_hint(&t).as_deref(),
         Some("Enter fires: sweep Sweep 1 · 3 s −50 dBFS")
@@ -711,7 +711,7 @@ fn space_on_the_live_views_drives_the_generator() {
         }
         other => panic!("{other:?}"),
     }
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     assert_eq!(
         next_hint(&t).as_deref(),
         Some("Enter fires: pink −50 dBFS → out 1")
@@ -729,7 +729,7 @@ fn space_on_the_live_views_drives_the_generator() {
         )),
         "{r:?}"
     );
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     assert_eq!(
         next_hint(&t).as_deref(),
         Some("Enter fires: sweep Sweep 1 · 3 s −50 dBFS")
@@ -748,7 +748,7 @@ fn space_on_the_live_views_drives_the_generator() {
         )),
         "{r:?}"
     );
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     let r = t.key("Enter");
     assert!(
         r.iter().any(|x| matches!(

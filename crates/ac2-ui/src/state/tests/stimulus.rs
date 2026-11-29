@@ -55,7 +55,7 @@ fn arm_fire_level_stop() {
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Arming);
     // A second Space while arming sends nothing.
     assert!(t.key("Space").is_empty());
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
 
     let r = t.key("Enter");
@@ -64,7 +64,7 @@ fn arm_fire_level_stop() {
         [(-20.0, true, true)]
     );
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::FireRequested);
-    t.conn(ConnEvent::Stimulus(StimEvent::Fired));
+    t.conn(ConnEvent::Stimulus(StimEvent::Fired(None)));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
 
     // ↑/↓ change the level of the running stimulus; Shift steps 3 dB.
@@ -171,7 +171,7 @@ fn escape_closes_a_window_or_stops() {
     let mut t = T::new();
     t.pink_at(-20.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     // Esc from inside the palette only closes it; the next Esc, with nothing open, stops.
     t.key("Ctrl+K");
     assert!(matches!(t.st.overlay, Overlay::Palette(_)));
@@ -211,7 +211,7 @@ fn lost_lease_returns_to_idle() {
     let mut t = T::new();
     t.pink_at(-20.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     t.conn(ConnEvent::Stimulus(StimEvent::Lost("taken over".into())));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
     assert!(t.last_toast().contains("taken over"));
@@ -556,10 +556,10 @@ fn transfer_commands_need_a_transfer_measurement() {
 fn play_noise(t: &mut T, fire: bool) {
     t.pink_at(-20.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     if fire {
         t.key("Enter");
-        t.conn(ConnEvent::Stimulus(StimEvent::Fired));
+        t.conn(ConnEvent::Stimulus(StimEvent::Fired(None)));
         assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
     }
 }
@@ -742,11 +742,11 @@ fn the_stimulus_never_changes_the_layout() {
         t.pink_at(-20.0);
         t.key("Space");
         check(&mut t, "arming");
-        t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+        t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
         check(&mut t, "armed");
         t.key("Enter");
         check(&mut t, "fire requested");
-        t.conn(ConnEvent::Stimulus(StimEvent::Fired));
+        t.conn(ConnEvent::Stimulus(StimEvent::Fired(None)));
         let mut s = daemon_state();
         s.generator.owner = Some(ClientId("c1".into()));
         s.generator.armed = true;

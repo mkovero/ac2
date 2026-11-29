@@ -124,12 +124,14 @@ pub enum ConnEvent {
 /// Stimulus lease outcomes.
 #[derive(Clone, Debug, PartialEq)]
 pub enum StimEvent {
-    /// Lease held and the generator armed (not emitting).
-    Armed,
+    /// Lease held and the generator armed (not emitting). Each accepted call carries the
+    /// settings the daemon's reply says it then holds: its own answer, newer than any
+    /// mirror published before it.
+    Armed(Option<GeneratorSettings>),
     /// A change of the armed or playing settings ([`super::Request::StimSet`]) was taken.
-    Set,
+    Set(Option<GeneratorSettings>),
     /// The fire ([`super::Request::StimFire`]) was taken: the generator plays.
-    Fired,
+    Fired(Option<GeneratorSettings>),
     /// Output stopped and the lease released (or no lease was held and `gen.stop` was sent).
     Stopped,
     /// The daemon refused a refresh: the lease expired or was taken over.

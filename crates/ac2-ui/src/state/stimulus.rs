@@ -708,6 +708,7 @@ impl AppState {
             self.rig.stimulus.phase = StimPhase::Stopping;
             self.rig.stimulus.stop_transfers = false;
             self.rig.sweep.releasing = true;
+            self.rig.stimulus.arm_answer_due = false;
             out.push(Request::StimStop);
         }
     }
@@ -744,6 +745,7 @@ impl AppState {
         // The transfer that asked for this stop is the last one running: nothing is left
         // for the stop to take with it, and it must not come back to stop transfers.
         self.rig.stimulus.stop_transfers = false;
+        self.rig.stimulus.arm_answer_due = false;
         out.push(Request::StimStop);
         true
     }

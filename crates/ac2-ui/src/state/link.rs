@@ -841,8 +841,9 @@ impl RigState {
         self.conn = conn;
         // Nor is a capture of the last one answered any more.
         self.capturing = 0;
-        // A new connection holds no lease.
+        // A new connection holds no lease, nor answers an arm of the last one.
         self.stimulus_idle();
+        self.stimulus.arm_answer_due = false;
         // Nor is a stop of this app's on its way to take transfers with it or be announced.
         self.stimulus.stop_transfers = false;
         self.stimulus.stop_announced = false;
@@ -875,6 +876,7 @@ impl RigState {
         self.data = None;
         self.capturing = 0;
         self.stimulus_idle();
+        self.stimulus.arm_answer_due = false;
         // Nor is a stop of this app's on its way to take transfers with it or be announced.
         self.stimulus.stop_transfers = false;
         self.stimulus.stop_announced = false;

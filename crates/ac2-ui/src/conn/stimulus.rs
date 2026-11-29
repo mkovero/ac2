@@ -38,13 +38,13 @@ pub(super) async fn stimulus_task(
                 let ev = match op {
                     StimOp::Arm { settings, force } => arm(&client, &mut lease, settings, force).await,
                     StimOp::Set(d) => match set(lease.as_ref(), d).await {
-                        Ok(()) => StimEvent::Set,
+                        Ok(taken) => StimEvent::Set(taken),
                         Err(msg) => StimEvent::Failed { call: StimCall::Set, msg },
                     },
                     StimOp::Fire(settings) => {
                         let d = GeneratorDesired { settings, armed: true, firing: true };
                         match set(lease.as_ref(), d).await {
-                            Ok(()) => StimEvent::Fired,
+                            Ok(taken) => StimEvent::Fired(taken),
                             Err(msg) => StimEvent::Failed { call: StimCall::Fire, msg },
                         }
                     }
@@ -92,10 +92,16 @@ pub(super) async fn stimulus_task(
 /// Why a call under the lease was not even sent.
 const NO_LEASE: &str = "no stimulus lease held";
 
-/// `gen.set` under the held lease.
-async fn set(lease: Option<&StimulusLease>, d: GeneratorDesired) -> Result<(), String> {
+/// `gen.set` under the held lease: the settings the daemon then holds, as it answered.
+async fn set(
+    lease: Option<&StimulusLease>,
+    d: GeneratorDesired,
+) -> Result<Option<GeneratorSettings>, String> {
     let l = lease.ok_or_else(|| NO_LEASE.to_owned())?;
-    l.set(d).await.map(drop).map_err(|e| e.to_string())
+    l.set(d)
+        .await
+        .map(|g| g.settings)
+        .map_err(|e| e.to_string())
 }
 
 /// The sweep measurement's settings stored (when `update` has them), then its run under the
@@ -174,7 +180,7 @@ pub(super) async fn arm(
         })
         .await
     {
-        Ok(_) => StimEvent::Armed,
+        Ok(g) => StimEvent::Armed(g.settings),
         Err(e) => StimEvent::Failed {
             call: StimCall::Arm,
             msg: e.to_string(),

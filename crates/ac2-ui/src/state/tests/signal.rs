@@ -85,7 +85,7 @@ fn a_sweep_arm_leaves_the_generators_signal() {
         "{r:?}"
     );
     assert_eq!(t.st.overlay, Overlay::None);
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     // Armed with the sweep, Space on a live view disarms it, as on every view; the next
     // arms the generator's pink noise.
     t.go(PaneKind::Transfer);
@@ -122,7 +122,7 @@ fn a_chosen_sine_outlives_a_sweep() {
         [Request::StimArm { settings, .. }] => assert_eq!(settings.signal, sine(1000.0)),
         other => panic!("{other:?}"),
     }
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
 
     // Armed and silent, over to the sweep view: Space there disarms, the next arms the
     // sweep's own signal.
@@ -143,7 +143,7 @@ fn a_chosen_sine_outlives_a_sweep() {
     assert_eq!(t.st.rig.stimulus.generator, SignalKind::Sine);
     assert!(matches!(t.st.rig.stimulus.signal, Signal::Ess { .. }));
     t.key("Escape");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     assert_eq!(
         next_hint(&t).as_deref(),
         Some("Enter fires: sweep Sweep 1 · 3 s −50 dBFS")
@@ -201,7 +201,7 @@ fn the_sine_rows_are_typed_toggled_and_sent_while_live() {
     let mut t = T::new();
     t.pink_at(-20.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     open_rows(&mut t);
     let r = t.key("ArrowLeft");
     assert_eq!(signals(&r), [(sine(BIN_1K), true, false)]);
@@ -244,7 +244,7 @@ fn the_sine_rows_are_typed_toggled_and_sent_while_live() {
     // Playing: the bin row off sends the typed frequency, on again the bin.
     t.key("Escape");
     t.key("Enter");
-    t.conn(ConnEvent::Stimulus(StimEvent::Fired));
+    t.conn(ConnEvent::Stimulus(StimEvent::Fired(None)));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
     open_rows(&mut t);
     t.key("ArrowDown");
@@ -330,7 +330,7 @@ fn a_playing_sine_follows_the_spectrum_measurements() {
         [Request::StimArm { settings, .. }] => assert_eq!(settings.signal, sine(BIN_1K)),
         other => panic!("{other:?}"),
     }
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     let sent = |t: &mut T, f: &dyn Fn(&mut State)| {
         let mut s = t.st.daemon().cloned().expect("a daemon state");
         f(&mut s);
@@ -362,7 +362,7 @@ fn a_playing_sine_follows_the_spectrum_measurements() {
     let bin_1024 = 21.0 * 48_000.0 / 1024.0;
     assert_eq!(sent(&mut t, &shorter), [(sine(bin_1024), true, false)]);
     t.key("Enter");
-    t.conn(ConnEvent::Stimulus(StimEvent::Fired));
+    t.conn(ConnEvent::Stimulus(StimEvent::Fired(None)));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
     // Playing: the same state again sends nothing; the short one stopped, back to 8192.
     assert_eq!(sent(&mut t, &|_| {}), []);

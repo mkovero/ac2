@@ -117,7 +117,7 @@ fn the_view_owns_the_keys_and_shift_esc_still_stops() {
     let mut t = T::new();
     t.pink_at(-20.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     t.key("Ctrl+P");
     for k in ["Space", "Enter", "Up", "Down", "Shift+Up", "Left", "Right"] {
         let r = t.key(k);

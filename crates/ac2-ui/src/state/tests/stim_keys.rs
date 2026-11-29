@@ -8,10 +8,10 @@ use ac2_scene::stim_rows::StimRow;
 fn play(t: &mut T, fire: bool) {
     t.pink_at(-20.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     if fire {
         t.key("Enter");
-        t.conn(ConnEvent::Stimulus(StimEvent::Fired));
+        t.conn(ConnEvent::Stimulus(StimEvent::Fired(None)));
     }
 }
 
@@ -35,7 +35,7 @@ fn space_and_enter_in_every_phase() {
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Arming);
     assert!(t.key("Space").is_empty());
     assert!(t.key("Enter").is_empty());
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     // Armed: Enter fires.
     let r = t.key("Enter");
     assert!(matches!(r.as_slice(), [Request::StimFire(_)]), "{r:?}");
@@ -199,7 +199,7 @@ fn the_bar_follows_the_local_phase_where_the_mirror_lags() {
     assert_eq!(t.st.stim_state(), Some(StimState::Armed));
     t.key("Enter");
     assert_eq!(t.st.stim_state(), Some(StimState::FirePending));
-    t.conn(ConnEvent::Stimulus(StimEvent::Fired));
+    t.conn(ConnEvent::Stimulus(StimEvent::Fired(None)));
     mirror_mine(&mut t, true, true);
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
@@ -414,7 +414,7 @@ fn another_clients_stop_or_a_lost_lease_stops_no_transfer() {
     let mut t = T::new();
     with_transfers(&mut t);
     play(&mut t, true);
-    let r = t.conn(ConnEvent::Stimulus(StimEvent::Set));
+    let r = t.conn(ConnEvent::Stimulus(StimEvent::Set(None)));
     assert!(meas_stops(&r).is_empty(), "{r:?}");
     assert!(!t.st.rig.stimulus.stop_transfers);
 }

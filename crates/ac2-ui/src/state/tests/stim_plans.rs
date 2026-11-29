@@ -14,7 +14,7 @@ fn dynamics_armed() -> T {
     t.pink_at(-30.0);
     let mut out = Vec::new();
     t.st.arm_dynamics(super::dynamics::MEAS, None, false, &mut out);
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     t
 }
 
@@ -166,7 +166,7 @@ fn a_wheel_fling_raises_the_level_one_decibel() {
     let mut t = T::new();
     t.pink_at(-30.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     bar(&mut t, BarMsg::Wheel(BarField::Level, 12));
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-29.0));
     // The fling's next frames, within the tenth of a second: no further rise.
@@ -284,7 +284,7 @@ fn a_rate_change_never_changes_an_armed_signal() {
     t.st.rig.stimulus.generator = SignalKind::Sine;
     t.st.rig.stimulus.sine.freq = Hz(20_000.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     let rate = |t: &mut T, hz: u32| {
         t.remirror(|s| {
             if let Some(o) = s.stream.open.as_mut() {
@@ -310,9 +310,9 @@ fn firing_with_menu_open() -> T {
     t.put(PaneKind::Transfer);
     t.pink_at(-20.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     t.key("Enter");
-    t.conn(ConnEvent::Stimulus(StimEvent::Fired));
+    t.conn(ConnEvent::Stimulus(StimEvent::Fired(None)));
     let mut s = daemon_state();
     s.generator.owner = Some(ClientId("c1".into()));
     s.generator.armed = true;
@@ -470,7 +470,7 @@ fn a_refused_change_takes_back_what_the_daemon_plays() {
     let mut t = T::new();
     t.pink_at(-30.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     let settings = t.st.rig.stimulus.settings();
     t.remirror(|s| {
         s.generator.owner = Some(ClientId("c1".into()));
@@ -490,8 +490,9 @@ fn a_refused_change_takes_back_what_the_daemon_plays() {
 /// The max brought to −60 dBFS while the sweep's arm is on its way, then the arm landing.
 fn lowered_while_arming(t: &mut T) {
     t.st.rig.stimulus.phase = StimPhase::Arming;
+    t.st.rig.stimulus.arm_answer_due = true;
     t.remirror(|s| s.generator.ceiling = Dbfs(-60.0));
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
 }
 
 /// Pink armed at −50 dBFS by this app.
@@ -499,7 +500,7 @@ fn pink_armed() -> T {
     let mut t = T::new();
     t.pink_at(-50.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     t
 }
 
@@ -550,7 +551,7 @@ fn the_daemon_disarming_for_a_lowered_max_makes_the_app_idle() {
         let ours = t.st.rig.stimulus.settings();
         if firing {
             t.key("Enter");
-            t.conn(ConnEvent::Stimulus(StimEvent::Fired));
+            t.conn(ConnEvent::Stimulus(StimEvent::Fired(None)));
         }
         generator(&mut t, "c1", firing, ours);
         t.remirror(|s| {

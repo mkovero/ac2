@@ -24,9 +24,9 @@ fn stimulus_requests(r: &[Request]) -> Vec<&Request> {
 fn firing(t: &mut T) {
     t.pink_at(-20.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     t.key("Enter");
-    t.conn(ConnEvent::Stimulus(StimEvent::Fired));
+    t.conn(ConnEvent::Stimulus(StimEvent::Fired(None)));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
 }
 
@@ -243,7 +243,7 @@ fn space_and_enter_in_a_window_never_arm_or_fire() {
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
     t.key("Esc");
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     t.key("H");
     // Enter closes the help; it does not fire.
     let r = t.key("Enter");
@@ -350,7 +350,7 @@ fn closing_the_sweep_dialog_leaves_the_stimulus_alone() {
     let mut t = T::new();
     t.pink_at(-30.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
     t.type_key("Shift+S", "S");
     assert!(matches!(&t.st.overlay, Overlay::Form(f) if f.kind == FormKind::Sweep));
     assert_eq!(FormKind::Sweep.close_note(), None);

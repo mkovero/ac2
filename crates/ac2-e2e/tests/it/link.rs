@@ -241,7 +241,7 @@ fn armed(config: ClientConfig) -> R<Conn> {
         force: false,
     });
     wait_for(&conn, "armed", |e| {
-        matches!(e, ConnEvent::Stimulus(StimEvent::Armed))
+        matches!(e, ConnEvent::Stimulus(StimEvent::Armed(_)))
     });
     Ok(conn)
 }
