@@ -404,6 +404,65 @@ fn inputs_whose_ages_straddle_the_link_offset_anchor_alike() {
     }
 }
 
+/// An input that anchors on arrival for want of a stamp map compared no clocks: the rig
+/// still reads how far apart its sibling found them, not that they agree again.
+#[test]
+fn an_input_without_a_map_leaves_the_rigs_disagreement() {
+    let mut p = Pair::new(7.0);
+    p.b_line = Some(SteppedLine::new(0, 200_000_000));
+    p.lose = Some(0..7 * u64::from(RATE) / 2);
+    p.unstamped = Some(3 * u64::from(RATE)..30 * u64::from(RATE));
+    p.run(15.0);
+    let a: Vec<_> = p.joiner.inputs.iter().map(|i| i.anchor).collect();
+    assert!(disagreeing(&a[0]), "{a:?}");
+    assert!(
+        matches!(
+            a[1],
+            Some(Anchor::Arrival {
+                reason: ArrivalReason::NoStampMap
+            })
+        ),
+        "{a:?}"
+    );
+    let (_, rigs) = p.report().expect("reported");
+    let Some(crate::remote::Disagree::By(by)) = rigs[0].disagree else {
+        panic!("{:?}", rigs[0].disagree);
+    };
+    assert!(by.abs() > 0.1, "{by}");
+}
+
+/// Inputs restarted by the rig's last stream and never anchored since: the source's next
+/// stream is still a new stream of the rig, its tracking dropped.
+#[test]
+fn a_new_stream_is_bumped_though_its_inputs_were_rejoining() {
+    let mut p = Pair::new(7.0);
+    p.run(3.0);
+    let first = p.joiner.rigs[0].track.report(p.joiner.latest).stream;
+    for i in &mut p.joiner.inputs {
+        i.rejoin = Some(inc(1));
+    }
+    p.incarnation = inc(2);
+    p.run(3.0);
+    assert_eq!(
+        p.joiner.rigs[0].track.report(p.joiner.latest).stream,
+        first + 1
+    );
+}
+
+/// A second input that takes the rig's standing decision later (the clocks back in the band
+/// by then): the rig's reading stays that, not the decision's old amount.
+#[test]
+fn an_input_taking_a_standing_decision_keeps_the_rigs_reading() {
+    let mut p = straddling();
+    p.run(7.5);
+    assert_eq!(p.joiner.rigs[0].disagree, None);
+    while p.joiner.inputs[1].anchor.is_none() {
+        p.run(0.01);
+    }
+    assert!(disagreeing(&p.joiner.inputs[1].anchor));
+    assert_eq!(p.joiner.rigs[0].disagree, None);
+}
+
 /// The joiner itself says the clocks agree again while its inputs wait on arrival.
 #[test]
 fn the_joiner_reports_clocks_that_agree_again() {
@@ -412,6 +471,79 @@ fn the_joiner_reports_clocks_that_agree_again() {
     assert!(disagreeing(&p.joiner.inputs[0].anchor));
     let (_, rigs) = p.report().expect("reported");
     assert_eq!(rigs[0].disagree, Some(crate::remote::Disagree::AgreeAgain));
+}
+
+/// The rig's anchor decision across the source's streams, on [`super::super::anchor`] alone.
+mod deciding {
+    use super::super::super::anchor::{Decided, Deciding, Frame, anchor};
+    use super::*;
+
+    const LINK: u64 = 3206;
+
+    /// A frame of stream `epoch` at `secs` whose end is `age` samples old by system time.
+    fn frame(epoch: u32, secs: f64, age: i64, t0: Instant) -> Frame {
+        Frame {
+            stream: inc(epoch),
+            capture_stamped: true,
+            local: Some(0.0),
+            synced: true,
+            start: 0,
+            end: 256,
+            latest: (256 + age) as u64,
+            link: LINK,
+            period: 256,
+            rate: 48_000.0,
+            now: t0 + Duration::from_secs_f64(secs),
+        }
+    }
+
+    /// A wait for fresher frames begun in one stream and left: the next stream's frames,
+    /// beyond the link offset only by queueing, wait their own second before the clocks are
+    /// taken to disagree.
+    #[test]
+    fn a_wait_left_in_one_stream_is_not_the_next_ones() {
+        let mut p = Pair::new(7.0);
+        let t0 = Instant::now();
+        let mut d = Deciding::default();
+        let i = &mut p.joiner.inputs[0];
+        assert_eq!(
+            anchor(&mut d, i, &frame(1, 0.0, LINK as i64 + 500, t0)),
+            None
+        );
+        i.restart();
+        assert_eq!(
+            anchor(&mut d, i, &frame(2, 3600.0, LINK as i64 + 500, t0)),
+            None
+        );
+        let a = anchor(&mut d, i, &frame(2, 3600.2, 1000, t0)).expect("anchored");
+        assert_eq!(a.anchor, Anchor::SystemTime);
+    }
+
+    /// An input restarted by its rig's bump in the source's last stream that never
+    /// anchored in it: on a new stream of the source it decides afresh, never on a decision
+    /// of the last stream nor one another input of the new stream made.
+    #[test]
+    fn a_rejoining_input_on_a_new_stream_decides_afresh() {
+        for decided_in in [1, 2] {
+            let mut p = Pair::new(7.0);
+            let t0 = Instant::now();
+            let mut d = Deciding::default();
+            let i = &mut p.joiner.inputs[0];
+            let behind = LINK as i64 + 500;
+            assert_eq!(anchor(&mut d, i, &frame(decided_in, 0.0, behind, t0)), None);
+            let a = anchor(&mut d, i, &frame(decided_in, 1.1, behind, t0)).expect("anchored");
+            assert!(disagreeing(&Some(a.anchor)), "{a:?}");
+            assert!(matches!(d.decided, Some(Decided::Disagree(_))));
+            let i = &mut p.joiner.inputs[1];
+            i.rejoin = Some(inc(1));
+            let a = anchor(&mut d, i, &frame(2, 5.0, 1000, t0)).expect("anchored");
+            assert_eq!(
+                (a.anchor, a.standing),
+                (Anchor::SystemTime, false),
+                "{decided_in}"
+            );
+        }
+    }
 }
 
 mod agreeing {
@@ -577,6 +709,33 @@ mod agreeing {
         about(&fired, &[AGREE_S]);
     }
 
+    /// Still system clocks, free-running audio clocks 20 ppm apart, periods of 1024: each
+    /// second's least age walks with the block edges' phase (0.96 samples a second) and
+    /// wraps by a period. With the wait backed off to 720 s or the hour the inputs still
+    /// re-anchor once it has passed: stillness is asked of its last 90 s alone.
+    #[test]
+    fn block_phase_walking_under_still_clocks_does_not_hold_off_a_long_wait() {
+        for (doublings, wait) in [(3, 720.0), (6, AGREE_MAX_S)] {
+            let mut a = Agreeing::new();
+            let mut at = 1 << 20;
+            for _ in 0..doublings {
+                feed(&mut a, &mut at, AGREE_MAX_S + 10.0, 0);
+                a.anchored(&DISAGREE, at);
+            }
+            let from = at;
+            let mut fired = None;
+            while fired.is_none() && at < from + (wait as u64 + 200) * 48_000 {
+                at += SPAN.period as u64;
+                let t = (at - from) as f64 / SPAN.rate;
+                let age = 1000 + (t * 20e-6 * SPAN.rate) as i64 % 1024;
+                if a.read(at, age, SPAN).is_some_and(|r| r.reanchor) {
+                    fired = Some(t);
+                }
+            }
+            about(&[fired.expect("re-anchored")], &[wait]);
+        }
+    }
+
     /// A stall in the rig's frames is no time in the band: the wait runs on after it from
     /// where it stood, the stall not counted.
     #[test]
@@ -587,7 +746,8 @@ mod agreeing {
         assert!(fired.is_empty());
         at += 120 * 48_000;
         let (_, fired) = feed(&mut a, &mut at, 100.0, 0);
-        about(&fired, &[AGREE_S - 60.0]);
+        // The second the stall fell in is dropped: the still minute and a half needs one more.
+        about(&fired, &[AGREE_S - 60.0 + 1.0]);
     }
 
     /// A stall that begins right after a second closes is not counted either.

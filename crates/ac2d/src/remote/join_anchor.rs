@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use ac2_proto::model::{Anchor, ArrivalReason};
+use ac2_proto::model::{Anchor, ArrivalReason, StreamIncarnation};
 use ac2_proto::units::Seconds;
 
 use super::InputState;
@@ -31,7 +31,9 @@ pub(super) enum Decided {
 /// one.
 #[derive(Debug, Default)]
 pub(super) struct Deciding {
-    decided: Option<Decided>,
+    /// The source's stream all of it is of: a capture restarted is decided afresh.
+    stream: Option<StreamIncarnation>,
+    pub(super) decided: Option<Decided>,
     /// The first frame placed further back than the link offset.
     from: Option<Instant>,
     /// The least age, samples, a frame was placed at by system time since `from`.
@@ -47,6 +49,7 @@ impl Deciding {
 
 /// The frame an unanchored input anchors at.
 pub(super) struct Frame {
+    pub(super) stream: StreamIncarnation,
     pub(super) capture_stamped: bool,
     /// The frame's capture by system time, this rig's samples: none without a map.
     pub(super) local: Option<f64>,
@@ -61,11 +64,21 @@ pub(super) struct Frame {
     pub(super) now: Instant,
 }
 
-/// Input `i`'s anchor and its `k` (`local = remote + k`) at frame `f`; none while it waits for
-/// a map or fresher frames. The input that starts its rig's stream decides for the rig; an
-/// input restarted by that stream (`rejoin`) takes the decision, so one rig's inputs never
-/// anchor some by system time and some on arrival for clocks that disagree.
-pub(super) fn anchor(d: &mut Deciding, i: &mut InputState, f: &Frame) -> Option<(Anchor, i64)> {
+/// How an input anchored.
+#[derive(Debug, PartialEq)]
+pub(super) struct Anchored {
+    pub(super) anchor: Anchor,
+    /// `local = remote + k`.
+    pub(super) k: i64,
+    /// It took the rig's standing decision rather than making one.
+    pub(super) standing: bool,
+}
+
+/// Input `i`'s anchor at frame `f`; none while it waits for a map or fresher frames. The
+/// input that starts its rig's stream decides for the rig; an input restarted by that stream
+/// (`rejoin`) takes the decision, so one rig's inputs never anchor some by system time and
+/// some on arrival for clocks that disagree.
+pub(super) fn anchor(d: &mut Deciding, i: &mut InputState, f: &Frame) -> Option<Anchored> {
     let first = *i.first.get_or_insert(f.now);
     let mut anchor = match (f.capture_stamped, f.local, f.synced) {
         (false, _, _) => Anchor::Arrival {
@@ -81,19 +94,29 @@ pub(super) fn anchor(d: &mut Deciding, i: &mut InputState, f: &Frame) -> Option<
         (true, None, true) => return None,
     };
     let mut k = f.latest as i64 - f.end as i64;
+    let mut standing = false;
     if anchor == Anchor::SystemTime
         && let Some(l) = f.local
     {
         let ks = l.round() as i64 - f.start as i64;
-        if !i.rejoin && d.decided.is_some() {
-            // A new stream of the rig: the decision of the last one is not this one's.
-            d.clear();
+        let rejoining = i.rejoin == Some(f.stream);
+        if d.stream != Some(f.stream) || !rejoining && d.decided.is_some() {
+            // A new stream of the rig, or of the source: neither the decision of the last
+            // one nor a wait begun in it is this one's.
+            *d = Deciding {
+                stream: Some(f.stream),
+                ..Deciding::default()
+            };
         }
         let decided = match d.decided {
-            Some(decided) => decided,
+            Some(decided) => {
+                standing = true;
+                decided
+            }
             None => {
                 let decided = decide(d, ks, f)?;
                 *d = Deciding {
+                    stream: d.stream,
                     decided: Some(decided),
                     ..Deciding::default()
                 };
@@ -109,7 +132,11 @@ pub(super) fn anchor(d: &mut Deciding, i: &mut InputState, f: &Frame) -> Option<
             }
         }
     }
-    Some((anchor, k))
+    Some(Anchored {
+        anchor,
+        k,
+        standing,
+    })
 }
 
 /// The rig's decision from a frame placed by system time at `ks`; none while fresher frames

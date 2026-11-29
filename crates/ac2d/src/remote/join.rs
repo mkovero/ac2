@@ -141,8 +141,10 @@ struct InputState {
     margins: VecDeque<(Instant, f64)>,
     /// Its resampler; `None` where none could be made: its rig is never tracked.
     track: Option<InputTrack>,
-    /// Restarted by its rig's stream bump: its next anchoring is part of that stream.
-    rejoin: bool,
+    /// Restarted by its rig's stream bump within the source's stream this names: its next
+    /// anchoring in it is part of that bump; in a later one of the source it starts the rig's
+    /// stream itself.
+    rejoin: Option<StreamIncarnation>,
     /// The outputs the block being joined takes from the resampler: `Some(n)`, the first
     /// `n` (the rest a gap); `None`: the input is not on the tracked path.
     pulled: Option<usize>,
@@ -272,7 +274,7 @@ impl Joiner {
                 track: InputTrack::new(Arc::clone(&s.kernel), s.rate, s.period)
                     .inspect_err(|e| tracing::warn!("remote input {}: no resampler: {e}", i.slot))
                     .ok(),
-                rejoin: false,
+                rejoin: None,
                 pulled: None,
                 hole: None,
                 counted: false,
@@ -560,6 +562,7 @@ impl Joiner {
             }
             if i.k.is_none() {
                 let frame = anchor::Frame {
+                    stream: h.incarnation,
                     capture_stamped: h.capture_ns.is_some(),
                     local,
                     synced,
@@ -571,19 +574,37 @@ impl Joiner {
                     rate: self.rate,
                     now,
                 };
-                let Some((anchor, k)) = anchor::anchor(&mut self.rigs[r].deciding, i, &frame)
+                let Some(anchor::Anchored {
+                    mut anchor,
+                    k,
+                    standing,
+                }) = anchor::anchor(&mut self.rigs[r].deciding, i, &frame)
                 else {
                     i.audio = RemoteAudio::Starting;
                     continue;
                 };
                 let rig = &mut self.rigs[r];
-                rig.disagree = match anchor {
+                if !standing {
+                    // Only a comparison of the clocks says anything of them: an input with
+                    // no stamps or map compared nothing.
+                    match anchor {
+                        Anchor::Arrival {
+                            reason: ArrivalReason::ClocksDisagree { by },
+                        } => rig.disagree = Some(by.0),
+                        Anchor::SystemTime => rig.disagree = None,
+                        Anchor::Arrival { .. } => {}
+                    }
+                    rig.agree.anchored(&anchor, latest);
+                } else if let (
                     Anchor::Arrival {
                         reason: ArrivalReason::ClocksDisagree { by },
-                    } => Some(by.0),
-                    _ => None,
-                };
-                rig.agree.anchored(&anchor, latest);
+                    },
+                    Some(now_by),
+                ) = (&mut anchor, rig.disagree)
+                {
+                    // The decision stands; how far apart the clocks are is read since.
+                    *by = Seconds(now_by);
+                }
                 if let Some(was) = i.reanchored_from.take() {
                     slip_counted(i, k - was, true);
                 }
@@ -592,7 +613,7 @@ impl Joiner {
                 i.audio = RemoteAudio::Streaming;
                 i.ring.clear();
                 // An input restarted by its rig's bump anchors within that new stream.
-                restarted |= !std::mem::take(&mut i.rejoin);
+                restarted |= i.rejoin.take() != Some(h.incarnation);
             }
             let Some(k) = i.k else { continue };
             // While the servo places the input, the count path below runs on quietly: its
@@ -669,7 +690,7 @@ impl Joiner {
             for i in self.inputs.iter_mut().filter(|i| i.rig == r) {
                 if i.channel != a.channel {
                     i.restart();
-                    i.rejoin = true;
+                    i.rejoin = Some(h.incarnation);
                 } else if let Some(t) = &mut i.track {
                     t.stop();
                 }
@@ -790,9 +811,10 @@ impl Joiner {
                 long: r.long.rate().map(cross),
                 short: r.short.rate().map(cross),
                 streaming_for: r.since.map(|t| now.duration_since(t)),
-                disagree: r.disagree.map(super::Disagree::By).or_else(|| {
-                    self.on_arrival_disagreeing(n)
-                        .then_some(super::Disagree::AgreeAgain)
+                // The last reading of the clocks, while an input is still on arrival for it.
+                disagree: self.on_arrival_disagreeing(n).then(|| {
+                    r.disagree
+                        .map_or(super::Disagree::AgreeAgain, super::Disagree::By)
                 }),
                 tracking: r.track.report(self.latest),
             })

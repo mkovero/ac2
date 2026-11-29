@@ -3,6 +3,7 @@
 //! does not place, the count path's ring, so a single-channel use of the input never loses
 //! audio that arrived.
 
+use std::collections::VecDeque;
 use std::time::Instant;
 
 use ac2_proto::model::{Anchor, ArrivalReason};
@@ -228,12 +229,13 @@ impl Joiner {
         } else {
             rig.track.bump_kept();
         }
+        let stream = self.rigs[r].fed.map(|(stream, _)| stream);
         for i in self.inputs.iter_mut().filter(|i| i.rig == r) {
             let was = i.k;
             i.restart();
             i.reanchored_from = was;
             i.counted = false;
-            i.rejoin = true;
+            i.rejoin = stream;
         }
     }
 }
@@ -248,9 +250,17 @@ pub(super) const AGREE_MAX_S: f64 = 3600.0;
 /// The inputs on system time this long before the clocks disagree again: a separate event,
 /// met at the first wait again.
 const AGREE_REFILL_S: f64 = 600.0;
-/// A second's least age this far from the run's first starts the run over: the clocks still
-/// move. NTP holds a clock on a network well within it, and its fastest slew (500 ppm) moves
-/// this far in 10 s, so the stamp line's minute at the run's end holds none of a slew.
+/// The clocks stand still where the seconds of the last [`AGREE_S`] lie within this of one
+/// another, and only then do the inputs re-anchor. An anchor read off a stamp line whose
+/// minute still holds a slew is off by the fit's error (about 100 samples 40 s after a
+/// 500 ppm slew), which the servo's hand-over then moves the map by, and a slew still under
+/// way can carry the clocks out of the band again: a second re-anchor. NTP's fastest slew
+/// (500 ppm) moves this far in 10 s, so a minute that holds still holds none of it; slews
+/// slower than about 55 ppm can end inside the minute, their fit's error a tenth of that or
+/// less. The window is the last `AGREE_S` alone, not the whole run: the least age also
+/// carries the phase between the two rigs' block edges, which walks at the audio clocks'
+/// rate apart and wraps by a period, and held against a run of an hour it would never be
+/// still. Over 90 s that walk stays within this up to 55 ppm, and a wrap costs 90 s.
 const AGREE_STEADY_S: f64 = 0.005;
 /// Frames of the rig this far apart have a stall between them: the second it fell in reads
 /// stale.
@@ -279,13 +289,14 @@ pub(super) struct Read {
 /// a guard in from either edge, for the wait. The anchor judges each frame against the lower
 /// edge and the least over a second against the upper one; the second's least, a guard
 /// inside both, passes either with margin, so a clock that agrees only at the span's very
-/// edge, where one frame's delivery decides, does not re-anchor. The wait counts from the
-/// clocks standing still in the band ([`AGREE_STEADY_S`]).
+/// edge, where one frame's delivery decides, does not re-anchor. The last [`AGREE_S`] of the
+/// wait must also find the clocks standing still ([`AGREE_STEADY_S`]).
 #[derive(Debug)]
 pub(super) struct Agreeing {
-    /// This rig's index from which every second's least age lay in the inner band, and the
-    /// least of its first second.
-    since: Option<(u64, i64)>,
+    /// This rig's index from which every second's least age lay in the inner band.
+    since: Option<u64>,
+    /// The least ages of the run's last [`AGREE_S`] seconds.
+    trail: VecDeque<i64>,
     /// The second being read: its first index of this rig, and the least age, in samples,
     /// of the rig's frames placed in it.
     second: Option<(u64, i64)>,
@@ -302,6 +313,7 @@ impl Agreeing {
     pub(super) fn new() -> Self {
         Self {
             since: None,
+            trail: VecDeque::new(),
             second: None,
             last: None,
             wait_s: AGREE_S,
@@ -313,6 +325,7 @@ impl Agreeing {
     /// No reading, or this rig's index stepped: the run in the band starts over.
     pub(super) fn drop_run(&mut self) {
         self.since = None;
+        self.trail.clear();
         self.second = None;
         self.last = None;
     }
@@ -335,7 +348,7 @@ impl Agreeing {
                 // The frames stopped: what the second held is stale, and the stall is no
                 // time the clocks were seen to agree.
                 self.second = None;
-                if let Some((since, _)) = &mut self.since {
+                if let Some(since) = &mut self.since {
                     *since += latest - last;
                 }
             }
@@ -360,22 +373,27 @@ impl Agreeing {
         let inner = -span.period + guard..=span.link - guard;
         if !inner.contains(&least) {
             self.since = None;
+            self.trail.clear();
             return Some(Read {
                 by,
                 reanchor: false,
             });
         }
-        let steady = (AGREE_STEADY_S * span.rate) as i64;
-        let since = match self.since {
-            Some((since, first)) if (least - first).abs() <= steady => since,
-            _ => {
-                self.since = Some((from, least));
-                from
-            }
-        };
-        let reanchor = latest.saturating_sub(since) as f64 >= self.wait_s * span.rate;
+        let since = *self.since.get_or_insert(from);
+        self.trail.push_back(least);
+        if self.trail.len() > AGREE_S as usize {
+            self.trail.pop_front();
+        }
+        let (lo, hi) = self
+            .trail
+            .iter()
+            .fold((i64::MAX, i64::MIN), |(lo, hi), &a| (lo.min(a), hi.max(a)));
+        let still =
+            self.trail.len() == AGREE_S as usize && (hi - lo) as f64 <= AGREE_STEADY_S * span.rate;
+        let reanchor = still && latest.saturating_sub(since) as f64 >= self.wait_s * span.rate;
         if reanchor {
             self.since = None;
+            self.trail.clear();
             self.pending = true;
         }
         Some(Read { by, reanchor })
