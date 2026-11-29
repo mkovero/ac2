@@ -13,10 +13,21 @@ impl AppState {
                 // arm in the link's one stimulus task, ends the lease the arm took. With no
                 // stop sent, the lease is armed whatever made the app idle meanwhile, and
                 // the bar must not say off while it is.
-                if !std::mem::take(&mut self.rig.stimulus.arm_answer_due) {
+                let due = &mut self.rig.stimulus.arms_due;
+                if *due == 0 {
+                    return;
+                }
+                *due -= 1;
+                if *due > 0 {
                     return;
                 }
                 self.rig.stimulus.phase = StimPhase::Armed;
+                // The daemon publishes the armed lease before it answers, so its mirror may
+                // have come first: no later one need show it armed before one shows it
+                // disarmed. A mirror still unanswered since a stop is the old lease's.
+                if self.mirror_lease_mine() && !self.rig.stimulus.stopped_unmirrored {
+                    self.rig.due.lease.seen = true;
+                }
                 self.send_change_made_meanwhile(out);
                 self.reply_taken(taken);
                 // The bar shows what is armed; a dynamics run's name is said nowhere else.
@@ -38,6 +49,10 @@ impl AppState {
                     self.reply_taken(taken);
                 }
             }
+            // A run started after a stop sent behind it: the stop ends it, and the bar says
+            // the stop meanwhile.
+            StimEvent::DynamicsStarted(_) | StimEvent::SweepStarted(_)
+                if self.rig.stimulus.phase != StimPhase::FireRequested => {}
             StimEvent::DynamicsStarted(run) => {
                 self.rig.stimulus.phase = StimPhase::Firing;
                 self.rig.dynamics_run.run = Some(run.id);
@@ -107,8 +122,9 @@ impl AppState {
             // Nothing armed: a run set up for that arm is no longer what Space or Enter
             // would play. Refused behind a stop sent after it, the stop's answer decides.
             StimCall::Arm => {
-                self.rig.stimulus.arm_answer_due = false;
-                if phase == StimPhase::Arming {
+                let due = &mut self.rig.stimulus.arms_due;
+                *due = due.saturating_sub(1);
+                if phase == StimPhase::Arming && *due == 0 {
                     self.rig.stimulus_idle();
                     self.end_any_plan();
                 }
@@ -162,8 +178,17 @@ impl AppState {
     /// step never re-arm what the operator did not arm. Requests in flight (an arm, a fire,
     /// a stop) and a run (which the daemon disarms once it has played) are left to their
     /// replies.
-    pub(super) fn follow_lease(&mut self) {
+    pub(super) fn follow_lease(&mut self, after_stop: bool) {
         let phase = self.rig.stimulus.phase;
+        // The armed lease is published before the arm's answer: a mirror of it then is the
+        // one the disarm is told against. The first mirror after a stop may still be the old
+        // lease's, and one without the lease takes that back.
+        if phase == StimPhase::Arming {
+            if self.rig.stimulus.arms_due > 0 {
+                self.rig.due.lease.seen = self.mirror_lease_mine() && !after_stop;
+            }
+            return;
+        }
         if !matches!(
             phase,
             StimPhase::Armed | StimPhase::Firing | StimPhase::FireRequested

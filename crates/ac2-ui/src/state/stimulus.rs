@@ -454,7 +454,10 @@ impl AppState {
             (m.edit_rev, config)
         });
         let base = held.map_or(ac2_proto::units::Rev(0), |h| h.0);
-        let update = (held.and_then(|h| h.1) != Some(&c)).then(|| {
+        // Taken before and not mirrored yet (its run refused): sent again on the old edit rev
+        // it would be refused as stale.
+        let taken = plan.sent.as_ref() == Some(&c);
+        let update = (!taken && held.and_then(|h| h.1) != Some(&c)).then(|| {
             (
                 base,
                 Box::new(ac2_proto::model::MeasConfig {
@@ -468,7 +471,7 @@ impl AppState {
         // Taken once the mirror shows it (`follow_plan_config`): a refused run then leaves
         // the sweep armed with what the daemon holds, not "changed".
         if let Some(p) = &mut self.rig.sweep.plan {
-            p.sent = update.is_some().then_some(c);
+            p.sent = (taken || update.is_some()).then_some(c);
         }
         self.rig.stimulus.phase = StimPhase::FireRequested;
         out.push(Request::Sweep {
@@ -708,7 +711,7 @@ impl AppState {
             self.rig.stimulus.phase = StimPhase::Stopping;
             self.rig.stimulus.stop_transfers = false;
             self.rig.sweep.releasing = true;
-            self.rig.stimulus.arm_answer_due = false;
+            self.rig.stimulus.arms_due = 0;
             out.push(Request::StimStop);
         }
     }
@@ -745,7 +748,7 @@ impl AppState {
         // The transfer that asked for this stop is the last one running: nothing is left
         // for the stop to take with it, and it must not come back to stop transfers.
         self.rig.stimulus.stop_transfers = false;
-        self.rig.stimulus.arm_answer_due = false;
+        self.rig.stimulus.arms_due = 0;
         out.push(Request::StimStop);
         true
     }

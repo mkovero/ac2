@@ -5,15 +5,15 @@
 use super::*;
 use ac2_scene::stim_bar::{BarMenu, Locked, StimState};
 
-fn bar(t: &mut T, m: BarMsg) -> Vec<Request> {
+pub(super) fn bar(t: &mut T, m: BarMsg) -> Vec<Request> {
     t.st.apply(Msg::Bar(m), &t.keys.clone())
 }
 
-fn stim(t: &mut T, e: StimEvent) -> Vec<Request> {
+pub(super) fn stim(t: &mut T, e: StimEvent) -> Vec<Request> {
     t.conn(ConnEvent::Stimulus(e))
 }
 
-fn refused(call: StimCall) -> StimEvent {
+pub(super) fn refused(call: StimCall) -> StimEvent {
     StimEvent::Failed {
         call,
         msg: "refused".into(),
@@ -22,7 +22,7 @@ fn refused(call: StimCall) -> StimEvent {
 
 /// The daemon holding `settings` under this client's lease, armed (playing with `firing`),
 /// as the next mirror shows it; what that mirror makes the app send.
-fn daemon_holds(t: &mut T, firing: bool, settings: GeneratorSettings) -> Vec<Request> {
+pub(super) fn daemon_holds(t: &mut T, firing: bool, settings: GeneratorSettings) -> Vec<Request> {
     let mut s = t.st.daemon().cloned().expect("a daemon state");
     s.generator.owner = Some(ClientId("c1".into()));
     s.generator.armed = true;
@@ -32,14 +32,14 @@ fn daemon_holds(t: &mut T, firing: bool, settings: GeneratorSettings) -> Vec<Req
 }
 
 /// The live settings at `db` dBFS.
-fn at(t: &T, db: f64) -> GeneratorSettings {
+pub(super) fn at(t: &T, db: f64) -> GeneratorSettings {
     let mut g = t.st.rig.stimulus.settings();
     g.level = Dbfs(db);
     g
 }
 
 /// Pink at `db` armed by this app (playing with `firing`), the mirror showing it.
-fn live_pink(db: f64, firing: bool) -> T {
+pub(super) fn live_pink(db: f64, firing: bool) -> T {
     let mut t = T::new();
     t.pink_at(db);
     t.key("Space");
@@ -54,7 +54,7 @@ fn live_pink(db: f64, firing: bool) -> T {
 }
 
 /// The levels of the changes in `r`.
-fn levels(r: &[Request]) -> Vec<f64> {
+pub(super) fn levels(r: &[Request]) -> Vec<f64> {
     r.iter()
         .filter_map(|x| match x {
             Request::StimSet(d) => Some(d.settings.level.0),
@@ -64,7 +64,7 @@ fn levels(r: &[Request]) -> Vec<f64> {
 }
 
 /// Nothing in `r` changes, arms or fires the generator.
-fn starts_nothing(r: &[Request]) -> bool {
+pub(super) fn starts_nothing(r: &[Request]) -> bool {
     !r.iter().any(|x| {
         matches!(
             x,
@@ -73,12 +73,12 @@ fn starts_nothing(r: &[Request]) -> bool {
     })
 }
 
-fn level_text(t: &T) -> String {
+pub(super) fn level_text(t: &T) -> String {
     t.st.stim_bar().level.text
 }
 
 /// The sweep's run as Enter sent it: its update's level, `None` without an update.
-fn sweep_update(r: &[Request]) -> Option<Option<Dbfs>> {
+pub(super) fn sweep_update(r: &[Request]) -> Option<Option<Dbfs>> {
     r.iter().find_map(|x| match x {
         Request::Sweep { update, .. } => Some(update.as_ref().map(|(_, c)| match &c.kind {
             MeasKind::Sweep { config } => config.level,
@@ -89,7 +89,7 @@ fn sweep_update(r: &[Request]) -> Option<Option<Dbfs>> {
 }
 
 /// A sweep armed at −50 dBFS by this app, the mirror showing it.
-fn sweep_live() -> T {
+pub(super) fn sweep_live() -> T {
     let mut t = T::new();
     super::sweep::sweep_armed(&mut t);
     let g = t.st.rig.stimulus.settings();

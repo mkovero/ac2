@@ -33,6 +33,12 @@ pub(crate) struct LeaseBook {
     pub(super) expected: Option<GeneratorSettings>,
     /// The settings of the last mirror of this lease armed or playing.
     pub(super) mirrored: Option<GeneratorSettings>,
+    /// Armed for a sweep or dynamics run, and no change of the generator's own taken since:
+    /// what the daemon holds is the run's, never to become the generator's own.
+    pub(super) run_held: bool,
+    /// The place in the changes on their way of the first of the generator's own sent
+    /// since the run's: its acceptance ends `run_held`.
+    pub(super) own_set_at: Option<u32>,
 }
 
 impl RigState {
@@ -56,9 +62,10 @@ impl AppState {
         out: &mut Vec<Request>,
     ) {
         self.rig.stimulus.phase = StimPhase::Arming;
-        self.rig.stimulus.arm_answer_due = true;
+        self.rig.stimulus.arms_due += 1;
         self.rig.due.lease = LeaseBook {
             phase_with: Some(settings.clone()),
+            run_held: self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some(),
             ..LeaseBook::default()
         };
         out.push(Request::StimArm { settings, force });
@@ -91,7 +98,12 @@ impl AppState {
         firing: bool,
         out: &mut Vec<Request>,
     ) {
-        self.rig.due.lease.sets_in_flight += 1;
+        let plan = self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some();
+        let lease = &mut self.rig.due.lease;
+        lease.sets_in_flight += 1;
+        if lease.run_held && !plan && lease.own_set_at.is_none() {
+            lease.own_set_at = Some(lease.sets_in_flight);
+        }
         out.push(Request::StimSet(GeneratorDesired {
             settings,
             armed: true,
@@ -109,8 +121,15 @@ impl AppState {
             StimPhase::Armed | StimPhase::FireRequested | StimPhase::Firing
         );
         if counted {
-            let n = &mut self.rig.due.lease.sets_in_flight;
-            *n = n.saturating_sub(1);
+            let lease = &mut self.rig.due.lease;
+            lease.sets_in_flight = lease.sets_in_flight.saturating_sub(1);
+            if let Some(at) = &mut lease.own_set_at {
+                *at = at.saturating_sub(1);
+                if *at == 0 {
+                    lease.own_set_at = None;
+                    lease.run_held &= answer.is_err();
+                }
+            }
         }
         match answer {
             Ok(taken) if counted => self.reply_taken(taken),
@@ -130,9 +149,11 @@ impl AppState {
         let Some(g) = taken else {
             return;
         };
-        self.rig.due.lease.expected = Some(g.clone());
+        // The mirror showing it came first: nothing later will, so it is remembered now.
+        let mirrored = self.rig.due.lease.mirrored.as_ref() == Some(&g);
+        self.rig.due.lease.expected = (!mirrored).then(|| g.clone());
         if self.settles() {
-            self.take_settings(&g, false);
+            self.take_settings(&g, mirrored);
         }
     }
 
@@ -187,8 +208,15 @@ impl AppState {
     /// `m` as the live settings: under a sweep or dynamics run set up, the run's borrowed
     /// settings, the generator's own never touched. `remember`: the daemon's state shows
     /// them, so they are kept for the rig's next run.
+    ///
+    /// A run's settings never become the generator's own: with no plan, nothing is taken
+    /// while the daemon may still hold the run's (no change of the generator's own taken
+    /// since its arm), nor a sweep at all.
     fn take_settings(&mut self, m: &GeneratorSettings, remember: bool) {
         let plan = self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some();
+        if !plan && (self.rig.due.lease.run_held || matches!(m.signal, Signal::Ess { .. })) {
+            return;
+        }
         let s = &mut self.rig.stimulus;
         s.level = m.level;
         s.outputs.clone_from(&m.outputs);
@@ -207,12 +235,15 @@ impl AppState {
                         s.period = p;
                     }
                 }
+                // A sine set on a bin is sent moved there: the daemon's frequency is a bin's
+                // (perhaps of an FFT since changed), never the one typed.
                 Signal::Sine { freq } => {
                     s.generator = SignalKind::Sine;
-                    s.sine.freq = freq;
+                    if !s.sine.on_bin {
+                        s.sine.freq = freq;
+                    }
                 }
-                // A sweep is never the generator's own: what it plays next is still its own
-                // choice.
+                // Never reached: a sweep without its plan is not taken (above).
                 Signal::Ess { .. } => {}
             }
             self.sync_generator_signal();

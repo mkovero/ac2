@@ -198,7 +198,7 @@ impl AppState {
             }
             self.rig.stimulus.phase = StimPhase::Stopping;
         }
-        self.rig.stimulus.arm_answer_due = false;
+        self.rig.stimulus.arms_due = 0;
         out.push(Request::StimStop);
     }
 

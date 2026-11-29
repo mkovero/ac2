@@ -490,7 +490,7 @@ fn a_refused_change_takes_back_what_the_daemon_plays() {
 /// The max brought to −60 dBFS while the sweep's arm is on its way, then the arm landing.
 fn lowered_while_arming(t: &mut T) {
     t.st.rig.stimulus.phase = StimPhase::Arming;
-    t.st.rig.stimulus.arm_answer_due = true;
+    t.st.rig.stimulus.arms_due = 1;
     t.remirror(|s| s.generator.ceiling = Dbfs(-60.0));
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
 }

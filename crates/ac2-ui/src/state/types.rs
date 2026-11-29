@@ -343,9 +343,10 @@ pub struct Stimulus {
     /// When the wheel last raised the level (`now_s`): raising is rate-limited in time, so
     /// a trackpad's momentum cannot sweep a sounding level up.
     pub wheel_raised_at: Option<f64>,
-    /// An arm was sent and neither answered nor followed by a stop: its acceptance means
-    /// the lease is armed, whatever made the app idle meanwhile.
-    pub arm_answer_due: bool,
+    /// Arms sent and not answered since the last stop: only the last one's answer decides
+    /// (a take-over sent behind a plain arm), and it means the lease is armed whatever made
+    /// the app idle meanwhile.
+    pub arms_due: u32,
 }
 
 impl Default for Stimulus {
@@ -370,7 +371,7 @@ impl Default for Stimulus {
             rate_warned: None,
             clamped: false,
             wheel_raised_at: None,
-            arm_answer_due: false,
+            arms_due: 0,
         }
     }
 }
