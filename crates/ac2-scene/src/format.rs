@@ -325,24 +325,28 @@ pub fn delay_entry_ms(seconds: f64) -> String {
 /// How far apart two clocks read, in the unit that fits it, keeping the sign: `-12.3 ms`,
 /// `1.25 s`, `-4.2 min`, `3.0 h`, `-365 d`.
 pub fn clock_offset(seconds: f64) -> String {
-    let a = seconds.abs();
-    if a < 1.0 {
-        format!("{} ms", fixed(seconds * 1e3, 1))
-    } else if a < 60.0 {
-        format!("{} s", fixed(seconds, 2))
-    } else if a < 3600.0 {
-        format!("{} min", fixed(seconds / 60.0, 1))
-    } else if a < 86_400.0 {
-        format!("{} h", fixed(seconds / 3600.0, 1))
-    } else {
-        format!("{} d", fixed(seconds / 86_400.0, 0))
+    // The unit is chosen on the rounded figure, so a value just under a unit's top never
+    // reads as a full one of the next (1000.0 ms, 60.00 s).
+    const UNITS: [(f64, &str, usize, f64); 4] = [
+        (1e-3, "ms", 1, 1000.0),
+        (1.0, "s", 2, 60.0),
+        (60.0, "min", 1, 60.0),
+        (3600.0, "h", 1, 24.0),
+    ];
+    for (scale, unit, decimals, top) in UNITS {
+        let v = seconds / scale;
+        let p = 10f64.powi(decimals as i32);
+        if (v.abs() * p).round() / p < top {
+            return format!("{} {unit}", fixed(v, decimals));
+        }
     }
+    format!("{} d", fixed(seconds / 86_400.0, 0))
 }
 
 /// A slip of remote audio: a delay to the sample's tenth below a second ([`delay`]), past
 /// that (a re-anchor across clocks that disagree) in the unit that fits ([`clock_offset`]).
 pub fn slip(seconds: f64) -> String {
-    if seconds.abs() < 1.0 {
+    if seconds.abs() < 0.999 {
         delay(seconds)
     } else {
         clock_offset(seconds)

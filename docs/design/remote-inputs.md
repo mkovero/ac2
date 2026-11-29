@@ -277,12 +277,12 @@ the measurement's averages restart and its delay must follow the
 step:
 
 - **Tracking on:** the finder's tracking relocks from the held delay (`jobs/finder.rs`); the
-  pane says *clocks were not locked for 3 min 10 s · delay tracked again: 13.41 ms (was
+  pane says *clocks not locked for 3 min 10 s · delay tracked: 13.41 ms (was
   12.38 ms)*. If tracking comes back **ambiguous**, the operator's pick is asked as today
-  (decision 1c: *delay ambiguous: X to pick one*, X being the finder's key as bound), and
+  (decision 1c: *delay ambiguous: X picks*, X being the finder's key as bound), and
   the phase stays faint until it is answered.
 - **Tracking off:** the delay is not touched; the phase is drawn faint under *delay may have
-  moved: X to find it again* until a find runs.
+  moved: X* until a find runs.
 
 A ketunkolo-style flaky link (−228 ppm for 11 min) is just Not locked.
 

@@ -60,26 +60,26 @@ pub fn faint_phase(x: &CrossRigTransfer) -> Option<&'static str> {
     }
 }
 
-/// What a passage through a stop did to the delay: *clocks were not locked for 3 min 10 s ·
-/// delay tracked again: 13.41 ms (was 12.38 ms)*. `find`: how the operator runs the delay
+/// What a passage through a stop did to the delay: *clocks not locked for 3 min 10 s ·
+/// delay tracked: 13.41 ms (was 12.38 ms)*. `find`: how the operator runs the delay
 /// finder where the words are read (the app's key, `ac2 delay find` on the command line).
 pub fn relock_text(x: &CrossRigTransfer, find: &str) -> Option<String> {
     let r = x.relock?;
     let span = format::duration(r.after.0);
     let passage = match r.from {
-        StopWhy::NotLocked => format!("clocks were not locked for {span}"),
-        StopWhy::CantTell => format!("clocks could not be told for {span}"),
-        StopWhy::Measuring => format!("clocks were measured again for {span}"),
+        StopWhy::NotLocked => format!("clocks not locked for {span}"),
+        StopWhy::CantTell => format!("clocks: can't tell for {span}"),
+        StopWhy::Measuring => format!("clocks measured again for {span}"),
     };
     let delay = match r.outcome {
         RelockOutcome::Tracking => "tracking the delay again…".to_owned(),
         RelockOutcome::Tracked { delay, was } => format!(
-            "delay tracked again: {} (was {})",
+            "delay tracked: {} (was {})",
             format::delay(delay.0),
             format::delay(was.0)
         ),
-        RelockOutcome::Ambiguous => format!("delay ambiguous: {find} to pick one"),
-        RelockOutcome::FindAgain => format!("delay may have moved: {find} to find it again"),
+        RelockOutcome::Ambiguous => format!("delay ambiguous: {find} picks"),
+        RelockOutcome::FindAgain => format!("delay may have moved: {find}"),
     };
     Some(format!("{passage} · {delay}"))
 }

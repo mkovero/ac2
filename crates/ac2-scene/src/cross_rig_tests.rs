@@ -169,8 +169,7 @@ fn a_relock_says_how_long_and_where_the_delay_went() {
         status_lines(&x, &r, "X"),
         vec![
             "clocks agree · ketunkolo",
-            "clocks were not locked for 3 min 10 s · delay tracked again: 13.41 ms (was \
-             12.38 ms)"
+            "clocks not locked for 3 min 10 s · delay tracked: 13.41 ms (was 12.38 ms)"
         ]
     );
     assert_eq!(faint_phase(&x), None);
@@ -183,7 +182,7 @@ fn a_relock_says_how_long_and_where_the_delay_went() {
     });
     assert_eq!(
         relock_text(&x, "X").as_deref(),
-        Some("clocks could not be told for 16.0 s · delay may have moved: X to find it again")
+        Some("clocks: can't tell for 16.0 s · delay may have moved: X")
     );
     assert_eq!(faint_phase(&x), Some("delay may have moved: find it again"));
     assert_eq!(list_cue(&x).as_deref(), Some("delay may have moved"));
@@ -198,11 +197,11 @@ fn a_relock_says_how_long_and_where_the_delay_went() {
     // The key named is the one given: the app's binding, the CLI's command.
     assert_eq!(
         relock_text(&x, "X").as_deref(),
-        Some("clocks were not locked for 16.0 s · delay ambiguous: X to pick one")
+        Some("clocks not locked for 16.0 s · delay ambiguous: X picks")
     );
     assert_eq!(
         relock_text(&x, "`ac2 delay find`").as_deref(),
-        Some("clocks were not locked for 16.0 s · delay ambiguous: `ac2 delay find` to pick one")
+        Some("clocks not locked for 16.0 s · delay ambiguous: `ac2 delay find` picks")
     );
 }
 
@@ -479,7 +478,7 @@ fn the_pane_banner_says_the_stop_why_and_the_cues() {
         texts,
         vec![
             (
-                "clocks were not locked for 16.0 s · delay may have moved: X to find it again",
+                "clocks not locked for 16.0 s · delay may have moved: X",
                 true
             ),
             ("delay drifting 0.30 ms/min: path or clocks", false),
@@ -660,4 +659,78 @@ fn a_wait_for_the_servo_says_so() {
         Some("the clock servo acquiring ketunkolo's clock · no result from before")
     );
     assert!(!b[0].warn);
+}
+
+/// Every line a cross-rig transfer function shows fits a hover of 80 characters with a rig
+/// name of 20 in it, the finder named as on the command line: the clock line in each state
+/// (running under each relation that averages, stopped under any), a relock of any outcome after the longest stop the
+/// duration shows in minutes, the largest slip (a re-anchor a year across) and the cues.
+#[test]
+fn every_transfer_line_fits_a_hover_with_a_long_rig_name() {
+    let find = "`ac2 delay find`";
+    let mut over = Vec::new();
+    let relations = [
+        PeerRelation::Agree,
+        PeerRelation::Tracked,
+        PeerRelation::Measuring,
+        PeerRelation::CantTell {
+            reason: CantTellReason::ClocksAgreeAgain,
+        },
+    ];
+    let states = [
+        CrossTfState::Running,
+        CrossTfState::Stopped {
+            why: StopWhy::Measuring,
+            held: true,
+        },
+        CrossTfState::Stopped {
+            why: StopWhy::NotLocked,
+            held: true,
+        },
+        CrossTfState::Stopped {
+            why: StopWhy::CantTell,
+            held: false,
+        },
+    ];
+    let outcomes = [
+        RelockOutcome::Tracking,
+        RelockOutcome::Tracked {
+            delay: Seconds(0.12345),
+            was: Seconds(0.12338),
+        },
+        RelockOutcome::Ambiguous,
+        RelockOutcome::FindAgain,
+    ];
+    for relation in relations {
+        let mut r = tracked(relation, tracking());
+        r.rigs[0].name = "twenty-char-rig-name".into();
+        r.link_offset = Some(Seconds(0.25));
+        // It runs only under a relation that averages; any other stops it.
+        let averages = matches!(relation, PeerRelation::Agree | PeerRelation::Tracked);
+        for state in states
+            .into_iter()
+            .filter(|s| averages || *s != CrossTfState::Running)
+        {
+            for (from, outcome) in [StopWhy::NotLocked, StopWhy::CantTell, StopWhy::Measuring]
+                .into_iter()
+                .zip(outcomes)
+            {
+                let mut x = tf(RemoteSide::Measurement, state);
+                x.relock = Some(Relock {
+                    after: Seconds(3599.0),
+                    from,
+                    outcome,
+                });
+                x.slip = Some(DelaySlip {
+                    by: Seconds(-31_535_999.935),
+                });
+                x.delay_drift = Some(Seconds(-12.34e-3));
+                x.late = true;
+                let mut lines = status_lines(&x, &r, find);
+                lines.extend(list_cue(&x));
+                over.extend(lines.into_iter().filter(|l| l.chars().count() > 80));
+            }
+        }
+    }
+    assert!(over.is_empty(), "{over:#?}");
 }

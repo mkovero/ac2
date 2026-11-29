@@ -274,9 +274,7 @@ fn a_relock_and_the_cues_are_said_on_the_pane() {
         vec![
             (
                 BannerKind::BetweenRigs,
-                "clocks were not locked for 3 min 10 s · delay may have moved: X to find it \
-                 again"
-                    .to_string()
+                "clocks not locked for 3 min 10 s · delay may have moved: X".to_string()
             ),
             (
                 BannerKind::BetweenRigs,
@@ -324,7 +322,7 @@ fn an_ambiguous_relock_opens_the_pick() {
         pane_banners(&t),
         vec![(
             BannerKind::BetweenRigs,
-            format!("clocks were not locked for 16.0 s · delay ambiguous: {k} to pick one")
+            format!("clocks not locked for 16.0 s · delay ambiguous: {k} picks")
         )]
     );
     let p = t.pane(PaneKind::Transfer);

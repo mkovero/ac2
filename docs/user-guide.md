@@ -212,10 +212,10 @@ locking both to one reference, word clock or the like, is the fix). One rig's in
 drifting against its own host reads *TF 3 stopped: ketunkolo's interface runs +5.6 ppm off ·
 lock it to its host's reference*. When
 the clocks agree again the averages restart; with delay tracking on, the finder tracks the
-delay again from the held one and says it for a minute (*clocks were not locked for 3 min
-10 s · delay tracked again: 13.41 ms (was 12.38 ms)*), or asks for a pick if two arrivals
-fit (*delay ambiguous: X to pick one*); with tracking off it says *delay may have moved: X to
-find it again* (X is the finder's key as bound; `ac2 status` names `ac2 delay find`).
+delay again from the held one and says it for a minute (*clocks not locked for 3 min
+10 s · delay tracked: 13.41 ms (was 12.38 ms)*), or asks for a pick if two arrivals
+fit (*delay ambiguous: X picks*); with tracking off it says *delay may have moved: X*
+(X is the finder's key as bound; `ac2 status` names `ac2 delay find`).
 A result held from before stays faint while the clocks are measured again after a re-anchor
 (*Measuring clocks…: averaging waits · result from before*). Its delay includes
 the offset between the two rigs' clocks, which is not measured. It averages only on remote
@@ -308,7 +308,12 @@ shows, the Connection page adds *clock servo: cm4 +0.1 ppm against this rig, not
 tracked*). Without stamps the servo holds its rate for a minute (*TRACKED +7.3 ppm: no
 capture stamps for 12 s, holding the rate*), then the transfer function stops with *CLOCKS:
 CAN'T TELL (cm4's capture stamps stopped)*; a servo that cannot place the samples within a
-minute reads *cm4's clock not acquired in 60 s*.
+minute reads *cm4's clock not acquired in 60 s*. When a system clock steps further than
+the audio held, the rig's inputs re-anchor on their own: on arrival while the system
+clocks disagree (*CLOCKS: CAN'T TELL (the system clocks disagree by 1.25 s)*), then, once
+they agree again, *the system clocks agree again: inputs wait to re-anchor* for about 90 s
+before they go back to capture time; a clock that keeps stepping waits longer each time, to
+an hour.
 
 Settings › Connection has a *Between rigs* block per rig the
 stream takes inputs from (*Between rigs* in the palette, or a click on where the daemon runs in the top bar): the clock
