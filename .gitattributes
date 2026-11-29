@@ -8,3 +8,6 @@ fixtures/mic_curves/* -text
 # The status page's expected text is compared byte for byte with what the CLI prints (LF on
 # every platform); never convert line endings.
 crates/ac2-cli/src/status/golden/*.txt -text
+# The converter's sample files are stored files as a daemon writes and reads them (LF on every
+# platform) and are compared byte for byte; never convert line endings.
+tools/proto-next/samples/** -text
