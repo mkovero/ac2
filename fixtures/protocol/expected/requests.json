@@ -793,6 +793,24 @@
  },
  {
   "v": 107,
+  "id": 114,
+  "cmd": {
+   "op": "sacn.target",
+   "args": {
+    "base": 38,
+    "target": {
+     "dest": {
+      "type": "unicast",
+      "addr": "192.168.9.40"
+     },
+     "universe": 17,
+     "priority": 120
+    }
+   }
+  }
+ },
+ {
+  "v": 107,
   "id": 87,
   "cmd": {
    "op": "levels.set",
