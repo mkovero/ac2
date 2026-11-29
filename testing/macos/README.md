@@ -121,7 +121,7 @@ errors.
    the stream too (**Space** on its row). Optional: **D** (*Detect loopback…*) at −40 dBFS
    should mark input 1 as the Reference by itself.
 5. **Enter** opens the stream. Accept the offered transfer measurement with **Enter**.
-6. Check the top bar: rate and buffer are shown (`local (STIM OFF) · 48 kHz · 1024
+6. Check the top bar: rate and buffer are shown (`local · 48 kHz · 1024
    frames · …`); hovering over them shows the device and the stated latency. The **Inputs** list on the left
    keeps a meter per input.
 

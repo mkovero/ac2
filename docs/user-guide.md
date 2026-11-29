@@ -453,7 +453,7 @@ once).
 
 | Page | What | Opened also by |
 |---|---|---|
-| Audio I/O | backend, input and output device, rate, buffer; inputs and outputs by name, roles, mics, the stimulus outputs, the reference; the **stimulus signal** (pink noise, white noise or a sine; with a sine its frequency and its bin lock); this app's **Stop transfers with the stimulus** (on/off) and **Stimulus level** of the rig shown (typed, Enter); the **system max level**; Enter opens the audio I/O | **Shift+O** (on the input device), palette *Input setup…* (on the first input), *Stimulus outputs…* (on the stimulus output), *Stimulus signal…* (on the signal row) |
+| Audio I/O | backend, input and output device, rate, buffer; inputs and outputs by name, roles, mics, the stimulus outputs, the reference; the **stimulus signal** (pink, periodic pink, white noise or a sine; with a sine its frequency and its bin lock); this app's **Stop transfers with the stimulus** (on/off) and **Stimulus level** of the rig shown (typed, Enter); the **system max level**; Enter opens the audio I/O | **Shift+O** (on the input device), palette *Input setup…* (on the first input) |
 | Calibration | mics, curves, sensitivity calibrations ([below](#the-calibrations-view)) | palette *Calibrations…* |
 | SPL / Leq | the SPL meter's Leq windows, limits and band meter ([below](#leq-windows-and-limits)) | **Shift+L** |
 | Recording | how long the record toggle records (this app); where the daemon records (the rig) | |
@@ -797,19 +797,19 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   double click on a name. The foot of the page lists the keys:
   `M mic · L line · A digital · Shift+P pair · N name`.
 - **Output names**: **N** on an output names it for the whole rig (`Main L`; empty clears
-  it); the top bar names the stimulus outputs by it (`→ Main L, Main R`).
+  it); the stimulus bar names the stimulus outputs by it (`Main L, Main R`).
 - **Reference (loopback)**: names the reference pair in words (`Loop return (input 1) is the
   reference: it records what Main L (output 1) plays.`), with a line on what it is for.
-- **Detect loopback…** (**D**): asks for a level (no default; your last stimulus level is
+- **Detect loopback…** (**D**): asks for a level (no default; the level you set in the stimulus bar is
   offered), then on **Enter** plays a 0.5 s band-limited noise burst on the stimulus output —
   under the stimulus lease and the max level, faded — and marks the input it returns on as the
   Reference (or says none answered and which came closest). While the burst plays every
   app on the rig shows the stimulus playing, and the stop key cuts it.
 - **Stimulus signal** (this app's, like the stimulus outputs; between the channels and
   the max level): one row for a noise, three for a sine, each with a line under it saying
-  what it does ([Choosing the signal](#choosing-the-signal)):
-  - **Signal** (**←/→**): *pink noise*, *white noise* or *sine*; *not chosen · asked at
-    the first arm* until you choose here or at the first Space.
+  what it does ([The stimulus bar](#the-stimulus-bar)):
+  - **Signal** (**←/→**): *pink noise*, *periodic pink*, *white noise* or *sine*, as the
+    stimulus bar's signal menu (**0**) picks.
   - **Sine frequency** (only with a sine): 1 kHz until you type another (`997`, `1k`,
     `1.5 kHz`) and press **Enter**; a frequency the generator cannot play is refused in
     words under the row. When the bin row moves the sine, the row shows both:
@@ -833,9 +833,9 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   under the device, the one in use marked; choose among them in the driver's panel (Audio
   MIDI Setup on macOS).
 - The top bar reads left to right: the rig shown (the rigs drop-down); where its daemon
-  runs and how it is doing; the stream; and, fixed at the right, the stop while anything
-  is armed or playing, the key hints and the Settings gear:
-  `pupu ▾ | remote: ac2pi-0ab1c6 (STIM OFF) · 96 kHz · 256 frames · CPU 43 % · DSP
+  runs and how it is doing; the stream; and, fixed at the right, the key hints and the
+  Settings gear:
+  `pupu ▾ | remote: ac2pi-0ab1c6 · 96 kHz · 256 frames · CPU 43 % · DSP
   0 % · 0 xruns · 85 fps | untitled · unsaved changes`.
   - **Where the daemon runs:** `local` for the daemon on this computer, `remote: <host>`
     for one reached over the network, and just `remote` when the host is called what the
@@ -845,8 +845,8 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
     by the browse for a rig whose link is down);
     the hover has the daemon's version and full address, which Settings › Connection
     also shows. A click opens Settings › Connection.
-  - **The stimulus** is not on the line: it is fixed at the bar's right end, beside the
-    stop ([Stimulus](#stimulus) has its states).
+  - **The stimulus** is not in the top bar: it has the stimulus bar along the window's
+    bottom edge ([Stimulus](#stimulus) has its states).
   - **Link trouble takes this part over:** `connecting to pupu…`, `remote: pupu · not
     responding`, `remote: pupu · syncing`, `remote: pupu · has not authorized this app`,
     or the error and *retrying*.
@@ -1144,13 +1144,10 @@ measures the same way (coherence then shows which frequencies the music covered)
 
 ## Stimulus
 
-The generator plays pink, periodic pink, white noise or a sine, and is hard to start by
+The generator plays pink, periodic pink, white noise or a sine. Everything about it sits in
+the **stimulus bar**, one row along the window's bottom edge, and it is hard to start by
 accident:
 
-- nothing plays without a typed **level** (`L` in the app, `--level` in the CLI, or the
-  *Stimulus level* row of Settings › Audio I/O, right above the max level it may reach);
-  there is no default; in the app the first Space also asks what to play
-  ([Choosing the signal](#choosing-the-signal));
 - **arm** (`Space`) and **fire** (`Enter`) are separate steps; the keys that start it also
   stop it: while it plays (or a fire is on its way) **Space** or **Enter** stops it, and
   while it is armed **Space** disarms it. While a stop is on its way, Space and Enter do
@@ -1159,74 +1156,67 @@ accident:
   the run; **Esc** stops it (and discards it). **Esc** stops (with a window open, Esc first closes it),
   **Shift+Esc** stops from anywhere, from any client, and with several rigs held it stops
   every rig's stimulus, not only the one shown. Connected, Esc and Shift+Esc always send
-  the stop, even when the top bar shows nothing armed (before the rig's state arrives, or
+  the stop, even when the bar shows nothing armed (before the rig's state arrives, or
   while it lags); a stop of nothing says nothing;
-- the top bar's right end always shows the stimulus of the rig shown, fixed, never
-  scrolled away: its state and, armed or playing, what plays and where, then what the keys
-  do now, and while anything is armed or playing the stop beside it:
-
-  | State | Top bar |
-  |---|---|
-  | off | `STIM OFF · Space arms` (no level yet: `STIM OFF · L types a level`) |
-  | arming | `ARMING… pink −24.0 dBFS → out 1, 2` |
-  | armed | `ARMED pink −24.0 dBFS → out 1, 2 · Enter fires · Space disarms` |
-  | fire requested | `FIRE… pink −24.0 dBFS → out 1, 2 · Space or Enter stops` |
-  | playing | `FIRING pink −24.0 dBFS → out 1, 2 · Space or Enter stops` |
-  | a sweep or dynamics run playing | `FIRING sweep −30.0 dBFS → out 1 · Esc stops (and discards it)` |
-  | stopping | `STOPPING…` (also while the daemon still says it plays, until its next state arrives) |
-  | another client's | `FIRING white −30.0 dBFS → out 2 · held by alice` (what the daemon plays; Space and Enter arm and fire nothing, Space says who holds it) |
-  | under this app's name, not armed by this run of the app | `ARMED pink −24.0 dBFS → out 1, 2 · Space disarms`, playing `FIRING pink −24.0 dBFS → out 1, 2 · Space stops` (Enter cannot fire it: this connection holds no lease; its hover says `armed elsewhere under this name` or `playing elsewhere under this name`) |
-
-  followed by **■ Stop stimulus: Shift+Esc** while armed or playing. Off, the hover says
-  what Space would arm. With several rigs it names the rig shown (`pupu: STIM OFF · Space
-  arms`), and every rig in the background whose stimulus is armed or playing has a chip in
-  the top bar beside the stop: **▶ kettu −24 dBFS** playing, *kettu armed −24 dBFS* armed,
-  with *· held by alice* when another client holds it. *Take over stimulus* (palette) arms
-  this view's stimulus in place of another client's; with no other client holding the
-  generator it does nothing;
-  closing a rig or quitting the app stops and releases what each rig holds, all at once.
-  Before the rig's state has arrived, and while it is unreachable, the item is not shown;
+- the **level** starts at −50 dBFS (or the rig's max level, if that is lower) and nothing
+  asks for it before the first arm: the bar always shows what Space would play, at what
+  level and where;
 - one client holds the stimulus at a time (a refreshed lease); if it disappears the daemon
   fades the output out within 1.5 s;
 - the rig's [system max level](#system-max-level) caps it, never above `ac2d --max-level`
   (default −10 dBFS RMS);
-- loading a session or restarting the daemon comes up disarmed.
+- closing a rig or quitting the app stops and releases what each rig holds, all at once;
+  loading a session or restarting the daemon comes up disarmed.
 
-### Choosing the signal
+### The stimulus bar
 
-The generator plays pink noise, white noise or a sine on the live views. Like the level,
-the signal has no silent default: the **first Space** of an app run on a live view opens a
-dialog, *What should the generator play?*, before anything is armed. Nothing is typed to
-pick the signal; it is one of three:
+Left to right, for the rig shown (its name first when the app holds several rigs):
 
-| Row | Shown | Keys |
+| Item | Shows | Mouse | Keys |
+|---|---|---|---|
+| **badge** | the state, below | a click does what Space or Enter would now | Space, Enter |
+| **signal** | *Pink*, *Periodic pink*, *White* or *Sine*; on the sweep view `Sweep · <name>` (the sweep measurement's) or *no sweep measurement* | a click opens the list | **0** opens it; **↑/↓** and **Enter** pick |
+| second field | a sine's frequency (`997 Hz`); a noise's band (`full band`, `100 Hz–10 kHz`); periodic pink's period (`65536 samples · 1.37 s`); a sweep's range · duration × repeats | a click types it; the wheel steps a sine's frequency by third octaves and doubles or halves a period | typed as in every frequency field (`997`, `1k`); a band as `100-10k`, `100-`, `-10k` or `full` |
+| **− level +** | `−50.0 dBFS`, then `max −10.0 dBFS`; + is greyed at the max | − and + step 1 dB; a click on the level types it; the wheel steps it | **L** types it; **↓/↑** step 1 dB from anywhere |
+| **outputs** | `out 1, 2`, or the outputs' names | a click opens the list: a tick per output, the last one stays ticked | — |
+| running time | `0:42` while it sounds; during a run its step and time left | — | — |
+| `held by alice` and **Take over** | while another client holds the generator; its settings, which take no edit | *Take over* arms this view's stimulus in its place | — |
+
+At the right end, dim, what the keys do now (`Space arms`, `Enter fires · Space disarms`,
+`Space or Enter stops`, `Esc stops (and discards it)`), a chip per background rig whose
+stimulus is armed or playing (**▶ kettu −24 dBFS** playing, *kettu armed −24 dBFS* armed,
+with *· held by alice* when another client holds it) and **■ Stop stimulus: Shift+Esc**
+(a click stops) while anything is armed or playing.
+
+| State | Badge | Edge along the bar's top |
 |---|---|---|
-| **Signal** | always | **←/→**: *pink noise*, *white noise*, *sine* (around the ends) |
-| **Sine frequency** | only with *sine* | type it as in every frequency field (`997`, `1k`, `1.5 kHz`); it holds the frequency set in Settings, 1 kHz until you change it, and typing replaces that |
-| **On an FFT bin** | only with *sine* | **←/→**: on or off; beside it the frequency that will play, `plays 1000 Hz → 999.76 Hz` when a bin moves it |
+| off | `STIM OFF` | none |
+| arming | `ARMING…` | none |
+| armed | **ARMED**, amber, filled | amber |
+| fire requested | `FIRE…` | red |
+| playing | **▶ FIRING**, red, filled | red |
+| stopping | `STOPPING…` (also while the daemon still says it plays, until its next state arrives) | none |
+| no audio I/O open | `NO STREAM` | none |
+| no rig answers | `NOT CONNECTED` | none |
 
-**↑/↓** (or Tab) move between the rows, **Enter** chooses what the dialog shows, **Esc**
-closes it with nothing chosen — the next Space asks again. The dialog opens on *pink
-noise*, so **Enter** alone takes pink noise. A frequency the generator cannot play (no
-frequency, zero, at or above half the sample rate) is refused in the dialog, in words,
-and nothing is chosen until it is put right. The rows are the ones in Settings, with the
-same names and values.
+Under this app's name but not armed by this run of the app, Space disarms or stops it and
+Enter cannot fire it (this connection holds no lease); the badge's hover says `armed
+elsewhere under this name` or `playing elsewhere under this name`.
 
-When no level is typed yet the level prompt follows. After the dialog (and the prompt)
-nothing is armed yet: the next **Space** arms, as after typing a level with **L**, and a
-toast names what was chosen (`pink noise · Space arms`, `sine 999.76 Hz · on an FFT bin of
-the spectrum · Space arms`). Arming a sweep on the sweep view never asks: a sweep plays its
-own signal.
+A typed field takes the keys until **Enter** applies it or **Esc** leaves it unchanged:
+there Space is a character, Enter never fires and Esc stops nothing. A value the generator
+cannot play (a level above the max level, a frequency at or above half the sample rate, a
+band whose low corner is above its high one) is refused in words under the field. Changed
+while armed or playing, a field takes effect at once, and the daemon fades across a change
+of signal, band or outputs. With a window open the bar takes no click. The narrower the
+window, the less the bar says: the key hint goes first, then the outputs' names give way
+to their numbers, then a noise's band; the badge, the signal, a sine's frequency and the
+level always stay. The stage view draws no bar; **L** or **0** there shows it while it
+has the keys.
 
-The choice lives in **Settings › Audio I/O**, under *Stimulus signal* (palette: *Stimulus
-signal…* opens the page on that row; there is no key for it): **Signal** (←/→), and only
-while it is a sine **Sine frequency** (1 kHz by default; type another and Enter) and **On
-an FFT bin** (on by default). It is this app's setting, kept per rig for as long as the app runs, like
-the level: a sweep run and a visit to the sweep view do not drop it. Changed while armed
-or playing, it takes effect at once, as a level does. The top bar names a signal other
-than pink before the level (`sine 999.76 Hz −20.0 dBFS → out 1`), always with the
-frequency that is or would be played; the level rules, the max level and the arm / fire /
-stop keys are the same for every signal.
+The level, the signal, the sine's frequency, the period and the band are remembered per
+rig in `ui.toml` (`[stimulus."<rig id>"]`), the outputs per device. **Settings › Audio
+I/O** keeps the same choices as rows (*Stimulus signal*, *Stimulus level*).
 
 **Bin lock.** With *On an FFT bin* on, a sine is moved to the nearest bin of the
 **shortest FFT among the rig's running spectrum measurements** (for a multi-resolution
@@ -1241,20 +1231,19 @@ the stimulus is armed or fired and whenever a spectrum measurement starts, stops
 changes its resolution while the sine is armed or playing; it is re-sent only when it
 changed. With no spectrum running the sine plays as typed (`sine 1000 Hz · no spectrum
 running, played as typed`). To keep the typed frequency whatever runs, turn the row off,
-in the dialog or in Settings: `sine 1000 Hz · as typed`.
+in Settings: `sine 1000 Hz · as typed`.
 
 ### What Space and Enter start
 
 | Focused view | Space | Enter |
 |---|---|---|
-| transfer, spectrum / RTA (spectrograph included), IR, SPL | arms pink noise (or the chosen signal) at the operator's level on the stimulus outputs | plays it |
+| transfer, spectrum / RTA (spectrograph included), IR, SPL | arms what the stimulus bar shows: its signal at its level on its outputs | plays it |
 | sweep (the **Sweep / distortion** pane focused) | arms a **run of the selected sweep measurement** with its settings (outputs, level, length, range, repeats, silence after, reference); with no sweep measurement yet, opens the dialog that makes one | plays it |
 
 A level or outputs changed while a sweep is armed become the sweep measurement's settings.
 Armed, Space disarms on every view; the next Space arms what the focused view plays. The
-top bar's stimulus item says what the keys will do (`STIM OFF · Space arms`, `ARMED … ·
-Enter fires · Space disarms`), its hover what they would start: `Space arms: sweep Genelec
-1 m · 3 s −50 dBFS`.
+stimulus bar says what the keys will do (`Space arms`, `Enter fires · Space disarms`), the
+hover of that hint what they would start: `Space arms: sweep Genelec 1 m · 3 s −50 dBFS`.
 
 ### Stopping the last transfer measurement stops the stimulus
 
@@ -1907,8 +1896,8 @@ While the generator fires a sine, every live spectrum reads it, and its pane (th
 spectrograph alone too) shows the **harmonics plate** in the plot's bottom-left corner,
 left of the fundamental so it covers none of the harmonics it names, above the window
 labels of a multi-resolution spectrum: a plate like the others, to drag, size and
-double-click back. Start the sine from the app by choosing *sine* as the stimulus signal
-([Choosing the signal](#choosing-the-signal)), or from the command line: `ac2 gen sine
+double-click back. Start the sine from the app by choosing *Sine* in the stimulus bar (**0**)
+([The stimulus bar](#the-stimulus-bar)), or from the command line: `ac2 gen sine
 --freq 1khz --out 1 --level -20dbfs --lock <meas>`. The plate goes when the sine stops,
 and **T** to traces only hides it with its marks.
 
@@ -1956,7 +1945,7 @@ FFT: the window leaks nothing of it and the reading is exact with any window.
 `--lock <meas>` moves the frequency you asked for to the nearest bin of that spectrum
 measurement (of its longest window when it is multi-resolution) and prints it; the app
 does the same for every running spectrum at once while *On an FFT bin* is on
-([Choosing the signal](#choosing-the-signal)); the plate's
+([The stimulus bar](#the-stimulus-bar)); the plate's
 first line shows what was played. Between bins the window spreads part of the sine around
 it. That is counted in THD+N, and while it is within 10 dB of the figure the row says so
 and reads as a limit: `THD+N  < −31.0 dB · window leakage (sine between bins)` — the
@@ -3267,7 +3256,7 @@ dialog:
 | output | by name: the **stimulus outputs** of *Inputs & outputs* (the **S** rows), one row each; with no stimulus output, the first other output and the loopback's. The loopback's output is always among them while the reference is its input, and a sweep without it is refused in words |
 | output 2, 3 … | further outputs the same play drives: after the last an empty row (*none*) adds the next; **←/→** to *none* drops one |
 | measurement 2, 3 … | further mics the same play records, each into its own trace: once a mic is picked an empty row (*none*) follows to add the next; **←/→** to *none* drops one. No input twice, none the reference; at most 16 |
-| **level** | typed, no default |
+| **level** | typed; the stimulus bar's level once you have set one there |
 | from, to | typed, 20 Hz and 20 kHz by default |
 | duration | 1 s quick look, 3 s default; 6 s and 12 s lower the noise floor |
 | repeats | each doubling lowers the floor by 3 dB |
@@ -3290,7 +3279,7 @@ SPL, sweep, dynamics, the Programme meter's input rows.
    one sweep pane with the focus; the panes before stay with the measurement they belong
    to.
 2. **Space** on the sweep pane arms a run with its settings, with the safety of any
-   stimulus (typed level, the rig's maximum, the lease).
+   stimulus (the level, the rig's maximum, the lease).
 3. **Enter** plays it; **Esc** stops and discards it.
 4. After the run the stimulus is off and the lease given back; **Space**, **Enter** run it
    again.
@@ -4816,7 +4805,8 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | `↓` | Stimulus level −1 dB | `level_down` |
 | `Shift+↑` | Stimulus level +3 dB | `level_up_coarse` |
 | `Shift+↓` | Stimulus level −3 dB | `level_down_coarse` |
-| `L` | Set stimulus level… | `stimulus_level` |
+| `L` | Set stimulus level | `stimulus_level` |
+| `0` | Stimulus signal menu | `stimulus_signal` |
 | `Alt+1` | Focus pane 1 | `focus_pane_1` |
 | `Alt+2` | Focus pane 2 | `focus_pane_2` |
 | `Alt+3` | Focus pane 3 | `focus_pane_3` |
@@ -5058,8 +5048,7 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | Between rigs | `between_rigs` |
 | Key hints | `key_hints` |
 | Warning toasts | `warning_toasts` |
-| Stimulus signal… | `stimulus_signal` |
-| Stimulus outputs… | `stimulus_outputs` |
+| Stimulus outputs menu | `stimulus_outputs` |
 | Take over stimulus | `stimulus_take_over` |
 | Transfer stack | `transfer_stack` |
 | Theme | `cycle_theme` |

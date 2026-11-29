@@ -68,7 +68,7 @@ Short orientation; read this instead of the whole of `PLAN.md`. Versions live in
   ppm over the last minute, against the disciplined system clock where the backend's stamp
   clock can be read beside it — JACK on Linux, PROTO 85 — else against the computer's own
   clock; the system clock as `adjtimex` states it, *not stated* off Linux), shown per rig on Settings › Connection and by `ac2 status`,
-  and a top-bar chip per background rig whose stimulus is armed or playing
+  and a stimulus-bar chip per background rig whose stimulus is armed or playing
   (`▶ kettu −24 dBFS`). Stage 3 landed (PROTO 88, session format 43, rig file 11;
   `docs/design/remote-inputs.md`, timing study `timing-study.md`): a session takes another
   rig's input (`auth admit-rig` on the giving rig, `auth peer-add` and `stream open
@@ -102,7 +102,8 @@ Short orientation; read this instead of the whole of `PLAN.md`. Versions live in
 - Power cuts and watchdogs: `docs/design/watchdogs.md`.
 - EQ what-if (sets, prediction, console mark, APO text): `docs/design/eq-overlay.md`, `docs/user-guide.md` *EQ what-if*.
 - Cursor peak / notch jumps and the mark's Δ / comb readout (Alt+P, Alt+N, Alt+D): `crates/ac2-scene/src/cursor_jump.rs`, `docs/user-guide.md` *Cursor jumps and the mark*.
-- Harmonics plate (a fired sine's H1…H10, THD, THD+N on every live spectrum; `ac2 gen sine --lock`; in the app the signal is asked at the first arm and set in Settings › Audio I/O, a sine resolved onto a bin of the shortest running spectrum FFT, `crates/ac2-ui/src/state/stimulus.rs` `choose_signal`, `sine_bins`): `crates/ac2-scene/src/spectrum/harmonics.rs`, `docs/user-guide.md` *Harmonics of a sine*.
+- Stimulus bar (one row at the window's bottom: state badge, signal **0**, frequency / band / period, level **L** from −50 dBFS, outputs, running time, take over, stop; remembered per rig in `ui.toml`): `crates/ac2-scene/src/stim_bar.rs`, `crates/ac2-ui/src/state/stim_bar.rs`, `crates/ac2-ui/src/view/stim_bar.rs`, `docs/user-guide.md` *Stimulus*.
+- Harmonics plate (a fired sine's H1…H10, THD, THD+N on every live spectrum; `ac2 gen sine --lock`; in the app the signal is picked in the stimulus bar (**0**) or Settings › Audio I/O, a sine resolved onto a bin of the shortest running spectrum FFT, `crates/ac2-ui/src/state/stimulus.rs` `sine_bins`): `crates/ac2-scene/src/spectrum/harmonics.rs`, `docs/user-guide.md` *Harmonics of a sine*.
 
 ## Where to look
 | need | file |
