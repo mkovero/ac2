@@ -271,7 +271,7 @@ fn running_on_a_rig_with_no_clock_reading_says_so() {
     let x = tf(RemoteSide::Measurement, CrossTfState::Running);
     let line = &status_lines(&x, &r, "X")[0];
     assert!(
-        line.starts_with("CLOCKS: CAN'T TELL (no clock reading for "),
+        line.starts_with("CLOCKS: CAN'T TELL (no clock reading) · "),
         "{line}"
     );
 }
@@ -663,8 +663,8 @@ fn a_wait_for_the_servo_says_so() {
 
 /// Every line a cross-rig transfer function shows fits a hover of 80 characters with a rig
 /// name of 20 in it, the finder named as on the command line: the clock line in each state
-/// (running under each relation that averages, stopped under any), a relock of any outcome after the longest stop the
-/// duration shows in minutes, the largest slip (a re-anchor a year across) and the cues.
+/// (running or stopped under any relation, or with none known), a relock of any outcome
+/// after the longest stop the duration shows in minutes, the largest slip (a re-anchor a year across) and the cues.
 #[test]
 fn every_transfer_line_fits_a_hover_with_a_long_rig_name() {
     let find = "`ac2 delay find`";
@@ -740,5 +740,14 @@ fn every_transfer_line_fits_a_hover_with_a_long_rig_name() {
             }
         }
     }
+    // No relation known for the rig at all.
+    let mut r = tracked(PeerRelation::Agree, tracking());
+    r.rigs.clear();
+    let x = tf(RemoteSide::Measurement, CrossTfState::Running);
+    over.extend(
+        status_lines(&x, &r, find)
+            .into_iter()
+            .filter(|l| l.chars().count() > 80),
+    );
     assert!(over.is_empty(), "{over:#?}");
 }

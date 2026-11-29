@@ -129,13 +129,19 @@ fn running_clock_line(x: &CrossRigTransfer, r: &RemoteState) -> String {
         Some(c) if matches!(c.relation, PeerRelation::Agree | PeerRelation::Tracked) => {
             crate::between_rigs::relation_text(r, &name, c)
         }
-        // The line ends in the rig's name: a rate mismatch says "it" for it.
-        Some(c) => crate::between_rigs::relation_short("it", &c.relation),
+        // The line ends in the rig's name, so the rates go without it.
+        Some(c) => match c.relation {
+            PeerRelation::NotLocked {
+                reason: NotLockedReason::OtherRate { theirs_hz, ours_hz },
+            } => format!(
+                "CLOCKS NOT LOCKED: {} against this rig's {}",
+                crate::audio::rate_text(theirs_hz),
+                crate::audio::rate_text(ours_hz)
+            ),
+            _ => crate::between_rigs::relation_short(&name, &c.relation),
+        },
         // The remote state holds no relation for the rig: that much is known, not why.
-        None => format!(
-            "CLOCKS: CAN'T TELL (no clock reading for {})",
-            name_of(r, x.rig)
-        ),
+        None => "CLOCKS: CAN'T TELL (no clock reading)".into(),
     }
 }
 
