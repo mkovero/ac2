@@ -83,7 +83,8 @@ struct Pair {
     /// The remote rig's next frame.
     remote: u64,
     ppm: f64,
-    /// The remote rig's period.
+    /// This rig's period, and the remote rig's.
+    ours: u32,
     theirs: u32,
     /// (remote, local) where the rate last changed.
     origin: (u64, f64),
@@ -105,6 +106,9 @@ struct Pair {
     b_line: Option<SteppedLine>,
     /// Delivery after capture, samples of this rig: the link's transit.
     transit: f64,
+    /// The first of this rig's blocks ending at or after `.0` is handed off `.1` samples
+    /// late, with every remote frame delivered by then.
+    late: Option<(u64, u64)>,
     a_line: Option<SteppedLine>,
 }
 
@@ -175,11 +179,11 @@ impl SteppedLine {
 
 impl Pair {
     fn new(ppm: f64) -> Self {
-        Self::of(ppm, THEIRS)
+        Self::of(ppm, OURS, THEIRS)
     }
 
-    /// The remote rig's period `theirs`.
-    fn of(ppm: f64, theirs: u32) -> Self {
+    /// This rig's period `ours`, the remote rig's `theirs`.
+    fn of(ppm: f64, ours: u32, theirs: u32) -> Self {
         let (link, rx) = sync_channel(1 << 16);
         let (to_control, control) = std::sync::mpsc::channel();
         let joiner = Joiner::new(JoinSetup {
@@ -195,7 +199,7 @@ impl Pair {
             rigs: vec![(RIG, rx)],
             local_columns: 1,
             rate: RATE,
-            period: OURS,
+            period: ours,
             link_offset: None,
             system_synced: Arc::new(AtomicBool::new(true)),
             to_control,
@@ -213,6 +217,7 @@ impl Pair {
             next: 0,
             remote: AHEAD,
             ppm,
+            ours,
             theirs,
             origin: (AHEAD, 0.0),
             lose: None,
@@ -224,6 +229,7 @@ impl Pair {
             noise: None,
             b_line: None,
             transit: 0.0,
+            late: None,
             a_line: None,
         }
     }
@@ -286,6 +292,10 @@ impl Pair {
                     .as_mut()
                     .map_or(0.0, |n| n.next_s() * f64::from(RATE))
                 + line_ns * 1e-9 * f64::from(RATE);
+            // Read when it is delivered, by this rig's system clock.
+            let delivered = stamp(self.local(start + u64::from(self.theirs)) + self.transit);
+            let received_ns = delivered
+                .saturating_add_signed(self.a_line.as_ref().map_or(0, |l| l.ahead_ns(delivered)));
             for channel in [3u16, 4] {
                 if self.silent == Some(channel)
                     || channel == 4 && self.lose.as_ref().is_some_and(|l| l.contains(&start))
@@ -306,11 +316,14 @@ impl Pair {
                     .map(|s| value(s as f64))
                     .collect();
                 self.link
-                    .try_send(LinkFrame::Audio(AudioFrame {
-                        channel,
-                        header,
-                        samples,
-                    }))
+                    .try_send(LinkFrame::Audio {
+                        frame: AudioFrame {
+                            channel,
+                            header,
+                            samples,
+                        },
+                        received_ns,
+                    })
                     .expect("queued");
             }
             self.remote += u64::from(self.theirs);
@@ -325,11 +338,19 @@ impl Pair {
     /// One of this rig's blocks flagged `flags`; `send`: with the remote frames captured
     /// by its end (else they wait: a stall on the link).
     fn push_with(&mut self, flags: BlockFlags, send: bool) {
-        let end = self.next + u64::from(OURS);
+        let end = self.next + u64::from(self.ours);
         if send {
-            self.send(end);
+            let late = match self.late {
+                Some((at, late)) if end >= at => {
+                    self.late = None;
+                    late
+                }
+                _ => 0,
+            };
+            self.send(end + late);
         }
-        let mut b = Block::new(self.next, OURS, 1, flags, 0, vec![0.25; OURS as usize]);
+        let ours = self.ours;
+        let mut b = Block::new(self.next, ours, 1, flags, 0, vec![0.25; ours as usize]);
         b.host_ns = stamp(self.next as f64);
         b.capture_stamp = true;
         self.next = end;

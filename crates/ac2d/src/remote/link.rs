@@ -56,7 +56,10 @@ const POLL: Duration = Duration::from_millis(50);
 
 /// One frame from the other rig for the fan-out.
 pub(crate) enum LinkFrame {
-    Audio(AudioFrame),
+    /// A frame of audio, and this rig's system time when the link read it, ns since the
+    /// Unix epoch: how old the frame is when it arrives, free of when this rig's next block
+    /// takes it.
+    Audio { frame: AudioFrame, received_ns: u64 },
     /// The other rig's state as last read.
     Source(Box<SourceState>),
 }
@@ -572,6 +575,7 @@ impl<'p> Link<'p> {
 
     fn read_data(&mut self) {
         while let Ok(Some(m)) = self.data.try_recv() {
+            let received_ns = wall_ns();
             let f = m.into_frames();
             let topic = f.first().map(Vec::as_slice).unwrap_or_default();
             if outside_window(topic) {
@@ -609,7 +613,10 @@ impl<'p> Link<'p> {
             match decode_audio(&parts) {
                 Ok(a) => {
                     if let Some(to) = &self.to {
-                        match to.try_send(LinkFrame::Audio(a)) {
+                        match to.try_send(LinkFrame::Audio {
+                            frame: a,
+                            received_ns,
+                        }) {
                             Ok(()) | Err(TrySendError::Disconnected(_)) => {}
                             // The fan-out is behind: the gap shows as late audio there.
                             Err(TrySendError::Full(_)) => {}

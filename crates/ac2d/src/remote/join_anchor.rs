@@ -53,12 +53,14 @@ pub(super) struct Frame {
     pub(super) capture_stamped: bool,
     /// The frame's capture by system time, this rig's samples: none without a map.
     pub(super) local: Option<f64>,
+    /// When the link read the frame, on the same line: none without a map.
+    pub(super) received: Option<f64>,
     pub(super) synced: bool,
     pub(super) start: u64,
     pub(super) end: u64,
     pub(super) latest: u64,
     pub(super) link: u64,
-    /// The remote rig's period, this rig's samples.
+    /// This rig's period.
     pub(super) period: u64,
     pub(super) rate: f64,
     pub(super) now: Instant,
@@ -96,7 +98,7 @@ pub(super) fn anchor(d: &mut Deciding, i: &mut InputState, f: &Frame) -> Option<
     let mut k = f.latest as i64 - f.end as i64;
     let mut standing = false;
     if anchor == Anchor::SystemTime
-        && let Some(l) = f.local
+        && let Some((l, received)) = f.local.zip(f.received)
     {
         let ks = l.round() as i64 - f.start as i64;
         let rejoining = i.rejoin == Some(f.stream);
@@ -114,7 +116,7 @@ pub(super) fn anchor(d: &mut Deciding, i: &mut InputState, f: &Frame) -> Option<
                 decided
             }
             None => {
-                let decided = decide(d, ks, f)?;
+                let decided = decide(d, age(received, l, f.end - f.start), f)?;
                 *d = Deciding {
                     stream: d.stream,
                     decided: Some(decided),
@@ -139,24 +141,24 @@ pub(super) fn anchor(d: &mut Deciding, i: &mut InputState, f: &Frame) -> Option<
     })
 }
 
-/// The rig's decision from a frame placed by system time at `ks`; none while fresher frames
-/// are waited for.
-fn decide(d: &mut Deciding, ks: i64, f: &Frame) -> Option<Decided> {
+/// The rig's decision from a frame `age` samples old when the link read it, by system
+/// time; none while fresher frames are waited for.
+fn decide(d: &mut Deciding, age: i64, f: &Frame) -> Option<Decided> {
     let (link, period) = (f.link as i64, f.period as i64);
-    // How long before now this block's end was captured, by system time: between none (less
-    // one hand-off of this rig) and the link offset. How far outside that span: at least this
-    // far apart are the clocks.
-    let age = f.latest as i64 - (f.end as i64 + ks);
+    let upper = agreeing_upper(link, period);
+    // Read before its end was captured, by system time: the source's clock is ahead. A
+    // period of that passes, the same slack as at the top, where a frame up to a period
+    // older than `upper` may still be in time.
     let outside = if age < -period {
         Some(-age - period)
-    } else if age > link {
+    } else if age > upper {
         let from = *d.from.get_or_insert(f.now);
         let least = d.least_age.map_or(age, |a| a.min(age));
         d.least_age = Some(least);
         if f.now.duration_since(from) < ANCHOR_WAIT {
             return None;
         }
-        (least > link).then(|| -(least - link))
+        (least > upper).then(|| -(least - upper))
     } else {
         None
     };
@@ -164,4 +166,20 @@ fn decide(d: &mut Deciding, ks: i64, f: &Frame) -> Option<Decided> {
         None => Decided::SystemTime,
         Some(by) => Decided::Disagree(Seconds(by as f64 / f.rate)),
     })
+}
+
+/// How old a frame captured at `local` (this rig's samples, by system time) and `frames`
+/// long was when the link read it at `received`, samples. The anchor and the re-decision
+/// read this one age, so they never judge the same clocks apart.
+pub(super) fn age(received: f64, local: f64, frames: u64) -> i64 {
+    received.round() as i64 - (local.round() as i64 + frames as i64)
+}
+
+/// The oldest a frame of clocks that agree is when the link reads it, samples. This rig's
+/// next block takes it up to a period later, and a block is released a link offset after
+/// its end, so a frame read this old is in time whatever the phase between the two rigs'
+/// block edges. The frame is no older than the source's hand-off and the network's way, which
+/// the default link offset holds with a period of the source to spare.
+pub(super) fn agreeing_upper(link: i64, period: i64) -> i64 {
+    link - period
 }

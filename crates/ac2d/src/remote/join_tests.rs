@@ -125,20 +125,24 @@ impl Rig {
     fn send_on(&self, channel: u16, local: u64, rate: u32) {
         let start = local + AHEAD;
         self.link
-            .try_send(LinkFrame::Audio(AudioFrame {
-                channel,
-                header: AudioHeader {
-                    v: PROTO_VERSION,
-                    start_sample: start,
-                    frames: BLOCK,
-                    flags: AudioFlags::NONE,
-                    capture_ns: self.stamps.then(|| stamp(local)),
-                    capture_system_ns: self.stamps.then(|| stamp(local) + self.system_offset),
-                    sample_rate_hz: rate,
-                    incarnation: INC,
+            .try_send(LinkFrame::Audio {
+                frame: AudioFrame {
+                    channel,
+                    header: AudioHeader {
+                        v: PROTO_VERSION,
+                        start_sample: start,
+                        frames: BLOCK,
+                        flags: AudioFlags::NONE,
+                        capture_ns: self.stamps.then(|| stamp(local)),
+                        capture_system_ns: self.stamps.then(|| stamp(local) + self.system_offset),
+                        sample_rate_hz: rate,
+                        incarnation: INC,
+                    },
+                    samples: (start..start + u64::from(BLOCK)).map(value).collect(),
                 },
-                samples: (start..start + u64::from(BLOCK)).map(value).collect(),
-            }))
+                // Read as this rig's next block is captured: the one it is pushed with.
+                received_ns: stamp(self.next + u64::from(BLOCK)),
+            })
             .expect("queued");
     }
 
