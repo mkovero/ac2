@@ -75,6 +75,7 @@ impl Control {
                 short: fed.and_then(|r| r.short),
                 streaming_for: fed.and_then(|r| r.marks_for),
                 disagree: fed.and_then(|r| r.ahead),
+                agree_again: false,
                 late: fed.and_then(|r| late(r, set_offset)),
                 absent: absent.unwrap_or(CantTellReason::NoMarks),
                 other_rate: report.and_then(|r| r.other_rate).filter(|_| up),

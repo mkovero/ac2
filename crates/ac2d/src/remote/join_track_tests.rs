@@ -82,6 +82,8 @@ struct Pair {
     origin: (u64, f64),
     /// Frames of channel 4 from these remote indices are lost on the link.
     lose: Option<Range<u64>>,
+    /// A channel the source never sends: not captured there.
+    silent: Option<u16>,
     /// The remote rig's frames from these indices carry no `capture_system_ns`.
     unstamped: Option<Range<u64>>,
     /// The remote rig loses this many samples of capture before its frame at this index,
@@ -94,6 +96,8 @@ struct Pair {
     /// The remote rig's stamp line and this rig's, each with its system clock stepped; none:
     /// exact lines.
     b_line: Option<SteppedLine>,
+    /// Delivery after capture, samples of this rig: the link's transit.
+    transit: f64,
     a_line: Option<SteppedLine>,
 }
 
@@ -198,12 +202,14 @@ impl Pair {
             ppm,
             origin: (AHEAD, 0.0),
             lose: None,
+            silent: None,
             unstamped: None,
             gap: None,
             incarnation: inc(1),
             blocks: Vec::new(),
             noise: None,
             b_line: None,
+            transit: 0.0,
             a_line: None,
         }
     }
@@ -241,7 +247,7 @@ impl Pair {
 
     /// The remote frames whose last sample was captured by this rig's sample `until`.
     fn send(&mut self, until: u64) {
-        while self.local(self.remote + u64::from(THEIRS)) <= until as f64 {
+        while self.local(self.remote + u64::from(THEIRS)) + self.transit <= until as f64 {
             let start = self.remote;
             let mut flags = AudioFlags::NONE;
             if let Some((at, lost)) = self.gap
@@ -267,7 +273,9 @@ impl Pair {
                     .map_or(0.0, |n| n.next_s() * f64::from(RATE))
                 + line_ns * 1e-9 * f64::from(RATE);
             for channel in [3u16, 4] {
-                if channel == 4 && self.lose.as_ref().is_some_and(|l| l.contains(&start)) {
+                if self.silent == Some(channel)
+                    || channel == 4 && self.lose.as_ref().is_some_and(|l| l.contains(&start))
+                {
                     continue;
                 }
                 let header = AudioHeader {

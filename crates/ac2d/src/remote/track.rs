@@ -94,6 +94,9 @@ pub(crate) const REANCHOR_S: f64 = 20.0;
 /// this long (a stray one is no step), and re-anchor the inputs after [`STEP_HOLD_S`], once
 /// the stamp line holds no ramp of the step: the anchor then reads the clocks as they stand.
 const BEFORE_S: f64 = 1.0;
+/// Frames of a stream come every period: negative placements further apart than this are
+/// not one run, and [`BEFORE_S`] starts over.
+const BEFORE_GAP_S: f64 = 0.25;
 /// Each re-anchor of an incarnation doubles how long its cause must stand before the next,
 /// up to this: a clock that keeps stepping costs a meter at most one re-anchor an hour.
 const REANCHOR_MAX_S: f64 = 3600.0;
@@ -303,6 +306,8 @@ pub(crate) struct RigTrack {
     /// rig's index 0, and whether that has stood [`BEFORE_S`] (the stamps set aside).
     before_from: Option<u64>,
     before_held: bool,
+    /// This rig's index at the latest such placement.
+    before_last: Option<u64>,
     /// This rig's index from which the stamps have been set aside so while the count path
     /// held every block.
     before_run_from: Option<u64>,
@@ -349,6 +354,7 @@ impl RigTrack {
             starved_now: false,
             before_from: None,
             before_held: false,
+            before_last: None,
             before_run_from: None,
             reanchors: 0,
             clean_from: None,
@@ -374,6 +380,20 @@ impl RigTrack {
         self.drop_stream();
     }
 
+    /// The rig's inputs re-anchor because the clocks agree again: a new stream like
+    /// [`Self::bump`], the count of re-anchors kept, so a clock stepping away and back
+    /// still waits longer each time until the servo has placed cleanly for
+    /// [`REANCHOR_REFILL_S`].
+    pub(crate) fn bump_kept(&mut self) {
+        self.drop_stream();
+    }
+
+    /// Re-anchors of this incarnation not yet refilled.
+    #[cfg(test)]
+    pub(crate) fn reanchors(&self) -> u32 {
+        self.reanchors
+    }
+
     fn drop_stream(&mut self) {
         self.stream = self.stream.wrapping_add(1);
         self.started = false;
@@ -397,9 +417,7 @@ impl RigTrack {
         self.unplaced_from = None;
         self.reanchor_from = None;
         self.starved_now = false;
-        self.before_from = None;
-        self.before_held = false;
-        self.before_run_from = None;
+        self.clear_before();
         self.clean_from = None;
         self.warned = false;
         if let Some(s) = &mut self.servo {
@@ -490,6 +508,12 @@ impl RigTrack {
             // hold or not. Once that stands, set aside like a step's, until the inputs
             // re-anchor.
             self.second = None;
+            if self.before_last.is_some_and(|l| {
+                latest.saturating_sub(l) as f64 > BEFORE_GAP_S * f64::from(self.rate)
+            }) {
+                self.before_from = None;
+            }
+            self.before_last = Some(latest);
             let from = *self.before_from.get_or_insert(latest);
             self.before_held |=
                 latest.saturating_sub(from) as f64 >= BEFORE_S * f64::from(self.rate);
@@ -640,6 +664,7 @@ impl RigTrack {
 
     fn clear_before(&mut self) {
         self.before_from = None;
+        self.before_last = None;
         self.before_held = false;
         self.before_run_from = None;
     }

@@ -499,9 +499,10 @@ impl Joiner {
                 rig.long = RateWindow::new(self.rate, CROSS_LONG_S, CROSS_STEP_S);
                 rig.short = RateWindow::new(self.rate, CROSS_SHORT_S, CROSS_STEP_S);
             }
-            let stamped = placed.ok().filter(|_| synced);
-            self.redecide(r, h.frames, stamped, now);
         }
+        // Every channel of the rig: its first may not be captured, and all carry the same
+        // capture times.
+        self.redecide(r, h.frames, placed.ok().filter(|_| synced), now);
         let local = placed.ok();
         let tracking = self.rigs[r].track.started();
         let (link, latest) = (self.link, self.latest);
@@ -618,7 +619,7 @@ impl Joiner {
                     } => Some(by.0),
                     _ => None,
                 };
-                rig.agree.anchored(rig.disagree.is_some());
+                rig.agree.anchored(rig.disagree.is_some(), latest);
                 if let Some(was) = i.reanchored_from.take() {
                     slip_counted(i, k - was, true);
                 }
@@ -819,12 +820,16 @@ impl Joiner {
         let rigs = self
             .rigs
             .iter()
-            .map(|r| RigReport {
+            .enumerate()
+            .map(|(n, r)| RigReport {
                 rig: r.rig,
                 long: r.long.rate().map(cross),
                 short: r.short.rate().map(cross),
                 streaming_for: r.since.map(|t| now.duration_since(t)),
-                disagree: r.disagree,
+                disagree: r.disagree.map(super::Disagree::By).or_else(|| {
+                    self.on_arrival_disagreeing(n)
+                        .then_some(super::Disagree::AgreeAgain)
+                }),
                 tracking: r.track.report(self.latest),
             })
             .collect();

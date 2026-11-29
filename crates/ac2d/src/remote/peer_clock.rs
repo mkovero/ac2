@@ -40,6 +40,8 @@ pub(crate) struct Evidence<'a> {
     pub(crate) streaming_for: Option<Duration>,
     /// The system-time anchor fell outside the link offset: the clocks disagree by this, s.
     pub(crate) disagree: Option<f64>,
+    /// The clocks agree again, the inputs still placed on arrival from when they did not.
+    pub(crate) agree_again: bool,
     /// Marks arrive later than the link offset allows by this, s: transit, or the other
     /// rig's system clock behind; the age alone cannot tell which.
     pub(crate) late: Option<f64>,
@@ -147,6 +149,9 @@ pub(crate) fn judge(e: &Evidence<'_>) -> PeerRelation {
     }
     if let Some(by) = e.disagree {
         return cant(CantTellReason::ClocksDisagree { by: Seconds(by) });
+    }
+    if e.agree_again {
+        return cant(CantTellReason::ClocksAgreeAgain);
     }
     if let Some(by) = e.late {
         return cant(CantTellReason::MarksLate { by: Seconds(by) });
@@ -292,6 +297,7 @@ mod tests {
             short: long.map(|p| (p, 40.0)),
             streaming_for: Some(Duration::from_secs(secs)),
             disagree: None,
+            agree_again: false,
             late: None,
             absent: CantTellReason::NoAudio,
             other_rate: None,
@@ -305,6 +311,21 @@ mod tests {
         let (a, b) = (clocks(SYNCED, Some(0.1)), clocks(SYNCED, Some(-0.2)));
         assert_eq!(judge(&ev(&a, &b, None, 10)), PeerRelation::Measuring);
         assert_eq!(judge(&ev(&a, &b, Some(0.3), 61)), PeerRelation::Agree);
+    }
+
+    /// Inputs still on arrival from when the clocks disagreed: whatever the rates say, the
+    /// relation vouches for nothing until they re-anchor.
+    #[test]
+    fn clocks_that_agree_again_over_inputs_on_arrival_cant_tell() {
+        let (a, b) = (clocks(SYNCED, Some(0.1)), clocks(SYNCED, Some(-0.2)));
+        let mut e = ev(&a, &b, Some(0.3), 61);
+        e.agree_again = true;
+        assert_eq!(
+            judge(&e),
+            PeerRelation::CantTell {
+                reason: CantTellReason::ClocksAgreeAgain
+            }
+        );
     }
 
     #[test]

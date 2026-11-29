@@ -601,3 +601,92 @@ fn a_stray_frame_far_ahead_never_wedges_the_seconds() {
         "{closed:?}"
     );
 }
+
+impl Sim {
+    fn engage(&mut self) {
+        let mut t = 0;
+        while !self.report().engaged {
+            assert!(t < 120, "not engaged: {:?}", self.report());
+            self.run(1.0);
+            t += 1;
+        }
+    }
+
+    /// The rig's inputs re-anchored: the next stream started and engaged.
+    fn restart(&mut self) {
+        let stream = self.t.report(self.latest()).stream;
+        assert!(self.t.start(stream, self.latest()));
+        self.engage();
+    }
+
+    /// Blocks of this rig, each placed (`fault`: outside the audio held, the ring holding
+    /// it) for up to `secs`: when the inputs should re-anchor, s.
+    fn place(&mut self, fault: bool, secs: f64) -> Option<f64> {
+        let block = 1024.0 / f64::from(RATE);
+        let mut t = 0.0;
+        while t < secs {
+            self.run(block);
+            if fault {
+                self.t.faulted(true);
+            }
+            self.t.placed(self.latest());
+            t += block;
+            if self.t.wants_reanchor(self.latest()) {
+                return Some(t);
+            }
+        }
+        None
+    }
+}
+
+/// Each re-anchor of an incarnation doubles how long the servo must place outside the audio
+/// before the next; ten minutes of clean placement refill it, a re-anchor for clocks that
+/// agree again keeps the count and a new stream of the rig clears it.
+#[test]
+fn each_reanchor_doubles_the_next_wait_and_clean_placement_refills_it() {
+    let mut s = Sim::noisy(7.0, 256, 9);
+    s.engage();
+    let mut waits = Vec::new();
+    for _ in 0..3 {
+        waits.push(s.place(true, 200.0).expect("re-anchors"));
+        s.t.bump_reanchored();
+        s.restart();
+    }
+    for (got, want) in waits.iter().zip([20.0, 40.0, 80.0]) {
+        assert!((got - want).abs() < 0.1, "{waits:?}");
+    }
+    assert_eq!(s.t.reanchors(), 3);
+    s.t.bump_kept();
+    s.restart();
+    assert_eq!(s.t.reanchors(), 3, "kept over clocks that agree again");
+    // Nine minutes clean is not ten: the count stands.
+    assert_eq!(s.place(false, 540.0), None);
+    assert_eq!(s.t.reanchors(), 3);
+    assert_eq!(s.place(false, 61.0), None);
+    assert_eq!(s.t.reanchors(), 0, "ten minutes clean");
+    let w = s.place(true, 200.0).expect("re-anchors");
+    assert!((w - 20.0).abs() < 0.1, "{w}");
+    s.t.bump_reanchored();
+    s.t.bump();
+    assert_eq!(s.t.reanchors(), 0, "a new stream");
+}
+
+/// Stamps placing the capture before this rig's stream must do so for a second of
+/// consecutive frames: two strays a second apart with a stall between are no run.
+#[test]
+fn stamps_before_the_stream_hold_only_after_a_second_of_them_in_a_row() {
+    let mut s = Sim::new(7.0, 256);
+    s.run(5.0);
+    s.frame(Ok(-1.0));
+    // A stall of a second, then one more.
+    s.clock += f64::from(RATE);
+    s.origin = (s.next, s.clock);
+    s.frame(Ok(-1.0));
+    assert!(!s.t.held(), "two strays a second apart");
+    for _ in 0..(RATE / 256 + 2) {
+        s.frame(Ok(-1.0));
+    }
+    assert!(s.t.held(), "a second of them in a row");
+    s.run(0.1);
+    assert!(!s.t.held(), "a good frame clears it");
+}

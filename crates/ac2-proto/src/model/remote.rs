@@ -536,6 +536,10 @@ pub enum CantTellReason {
         /// (positive: the source's ahead).
         by: Seconds,
     },
+    /// The two system clocks agree again, but the inputs are still placed on arrival from
+    /// when they disagreed: they re-anchor on system time once the clocks have agreed for a
+    /// while.
+    ClocksAgreeAgain,
     /// No audio from the remote rig.
     NoAudio,
     /// The remote rig's levels frames carry no timing marks (its capture is not stamped or

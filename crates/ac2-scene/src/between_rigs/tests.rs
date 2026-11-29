@@ -436,6 +436,7 @@ fn every_cant_tell_fits_a_hover_with_a_long_rig_name() {
         CantTellReason::ClocksDisagree {
             by: Seconds(-31_535_999.935),
         },
+        CantTellReason::ClocksAgreeAgain,
         CantTellReason::NoAudio,
         CantTellReason::NoMarks,
         CantTellReason::NoStream { rig },

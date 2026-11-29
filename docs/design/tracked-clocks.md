@@ -547,13 +547,14 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   offset, `SystemTime` again, tracked after the start rule (§4.1); else
   `Arrival { ClocksDisagree { by } }` with the amount, decided again once the clocks agree
   (below). Each re-anchor of an incarnation doubles the next one's wait (to an hour at
-  most, `REANCHOR_MAX_S`), and ten minutes of clean placement (`REANCHOR_REFILL_S`) refill
-  it: a later step is met at the first wait again, a clock that keeps stepping costs a meter
-  at most a re-anchor an hour, and it cannot loop.
+  most, `REANCHOR_MAX_S`), a re-anchor because the clocks agree again keeps the count, and
+  only ten minutes of clean placement (`REANCHOR_REFILL_S`) refill it: a later step is met
+  at the first wait again, and a clock that keeps stepping away and back costs a meter at
+  most a re-anchor an hour each way once the waits have grown, never a loop.
 - **Stamps before A's stream** (a step back on B or forward on A by more than A's stream is
   old): they place the remote capture before A's index 0, which no servo can take. Once
-  that has stood a second (`BEFORE_S`: a stray stamp is no step) they are set aside
-  (`ServoReport.stepped`: `StampsStepped`, the inputs counted), in a step's hold or not;
+  that has stood a second of consecutive frames (`BEFORE_S`: a stray stamp is no step)
+  they are set aside (`ServoReport.stepped`: `StampsStepped`, the inputs counted), in a step's hold or not;
   after `STEP_HOLD_S` (60 s) of it with the ring holding every block, once the stamp line
   holds no ramp of the step, the inputs re-anchor as above. A step of years forward lifts the stamp line
   into a ramp whose seconds lie hours apart: no second fills, *stamps stopped* (Coasting)
@@ -564,14 +565,22 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   started off system time), so nothing would see the clocks come back: after a re-anchor a
   step that reverses, a slew into agreement (500 ppm, no step ever seen) or a boot that
   anchored mid-ramp would stay on arrival. So the joiner reads each second's least age of
-  the rig's frames by system time, as the anchor does: the shown `by` follows it (none while
-  it lies within the anchor's span), and once it has lain one hand-off inside that span on
-  either side, `[0, link − period]`, for `AGREE_S` (90 s: the stamp line's minute and slack,
-  so a step's ramp is behind it), the inputs re-anchor as above, the re-anchor allowance
-  refilled. The anchor then lies inside its span, so it costs the ring and one slip, no
-  wait; a re-anchor that finds them disagreeing after all doubles the wait (to an hour). A
-  later disagreement leaves through the step, `NotPlaced` and re-anchor path, which needs a
-  real step, its hold and 20 s: no flapping at the band's edge.
+  the rig's frames by system time, as the anchor does, on every channel of the rig (its
+  first may not be captured). The shown `by` follows it; while it lies within the anchor's
+  span the relation reads Can't tell `ClocksAgreeAgain` (the inputs are still placed on
+  arrival, so nothing across the rigs may average). Once it has lain inside the span, an
+  eighth of a period in from its lower edge (the least is the freshest frame's, so every
+  frame passes the anchor's own test; a source a little ahead is where agreeing clocks sit
+  over a fast link) and a hand-off in from its upper one, `[−period + period/8,
+  link − period]`, for `AGREE_S` (90 s: the stamp line's minute and slack, so a step's ramp
+  is behind it), the inputs re-anchor as above, the count of forward re-anchors kept. A
+  second whose frames span more than 2 s has a stall in it and starts the run over. The
+  anchor then lies inside its span, so it costs the ring and one slip, no wait. A re-anchor
+  that finds them disagreeing after all doubles the wait (to an hour), and so does a
+  disagreement that comes within ten minutes of the inputs going back to system time; ten
+  minutes on system time first, and it starts over at 90 s. A later disagreement leaves
+  through the step, `NotPlaced` and re-anchor path, which needs a real step, its hold and
+  20 s: no flapping at the band's edge.
 - **What `SystemClock::Synced` does at a step (Linux):** a step goes through the kernel's
   `timekeeping_update(TK_CLEAR_NTP)`, which sets `STA_UNSYNC`; the discipline daemon (chronyd,
   phc2sys) clears it at its next update, within a second or two. The daemon reads the state
@@ -850,9 +859,10 @@ pub enum RemotePlacement {
   the gate first. A step that stands moves the placement by the step, with no slip mark (the
   relock or `FindAgain` at the gate's release is what finds the arrival again); past the
   audio held of the input the inputs re-anchor (§4.5), on arrival where the clocks now
-  disagree, and back on system time 90 s after they agree again. Each further re-anchor of
-  the source's run waits twice as long, to an hour, until ten clean minutes refill it: a
-  clock stepping more often than that is Can't tell `NotPlaced` between re-anchors.
+  disagree, and back on system time 90 s after they agree again (Can't tell
+  `ClocksAgreeAgain` meanwhile). Each further re-anchor of the source's run, either way,
+  waits twice as long, to an hour, until ten clean minutes refill it: a clock stepping more
+  often than that is Can't tell `NotPlaced` or `ClocksAgreeAgain` between re-anchors.
 - **The re-anchor paths are tested in the joiner's simulation** (`remote/join_*_tests.rs`),
   not between two daemons: the daemon test of a step that stands is the 50 ms one, inside
   the audio held, which never re-anchors.

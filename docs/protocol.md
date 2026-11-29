@@ -2473,8 +2473,9 @@ own_clock{rig, ppm} | other_rate{theirs_hz, ours_hz}} | tracked (this rig resamp
 stream onto its own sample clock, steered by both rigs' capture stamps) |
 cant_tell{reason: system_clock_unsynced{rig} |
 system_clock_not_stated{rig} | not_against_system_clock{rig} | no_capture_stamps |
-clocks_disagree{by} | no_audio | no_marks | no_stream{rig} | link_down | marks_late{by} |
-not_steady{low, high, line} | marks_keep_breaking | not_acquired{rig} (a tracked rig's
+clocks_disagree{by} | clocks_agree_again (the system clocks agree again, the inputs still
+placed on arrival from when they did not, until they re-anchor) | no_audio | no_marks |
+no_stream{rig} | link_down | marks_late{by} | not_steady{low, high, line} | marks_keep_breaking | not_acquired{rig} (a tracked rig's
 clock servo has not placed its samples for a minute) | stamps_stopped{rig} (whose capture
 stamps stopped over a minute ago) | stamps_stepped{rig} (the tracked rig's stamps jumped
 against the servo's line and stayed off, the cause not told: a system clock stepped on either
@@ -2497,7 +2498,9 @@ stream's remote inputs are on),
 not_captured | replaying | rate_mismatch{theirs_hz, ours_hz} | starting | streaming}, `anchor`
 (nil | system_time | arrival{reason: system_clock | no_capture_stamps | no_stamp_map |
 clocks_disagree{by}}: how remote samples are placed against this rig's), `late_frames`,
-`late_frames_hour`, `slips`, `last_slip` (samples, signed), `arrival_margin` (s),
+`late_frames_hour`, `slips` (audio lost or doubled by a move of the map; the hand-over to the
+clock servo moves the map but no audio and is not counted), `last_slip` (samples, signed),
+`arrival_margin` (s),
 `setup`, `cal_status`, `calibration`, `curve` (the source rig's, as it states them)}]),
 `link_offset` (s \| nil, the offset in use), `transfers` ([`CrossRigTransfer` {`meas`,
 `rig` (the remote rig), `side` {reference | measurement} (which channel is remote),

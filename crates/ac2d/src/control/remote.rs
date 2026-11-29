@@ -705,7 +705,12 @@ impl Control {
                 long: report.and_then(|x| x.long),
                 short: report.and_then(|x| x.short),
                 streaming_for: report.and_then(|x| x.streaming_for),
-                disagree: report.and_then(|x| x.disagree),
+                disagree: report.and_then(|x| match x.disagree {
+                    Some(crate::remote::Disagree::By(by)) => Some(by),
+                    _ => None,
+                }),
+                agree_again: report
+                    .is_some_and(|x| x.disagree == Some(crate::remote::Disagree::AgreeAgain)),
                 late: None,
                 absent: ac2_proto::model::CantTellReason::NoAudio,
                 other_rate: None,

@@ -191,6 +191,12 @@ pub fn remote_state() -> RemoteState {
                     reason: CantTellReason::NoAudio,
                 },
             ),
+            rig(
+                RemoteLink::Up,
+                PeerRelation::CantTell {
+                    reason: CantTellReason::ClocksAgreeAgain,
+                },
+            ),
             // The CM4's USB mic at +7.3 ppm, resampled onto pupu's clock, and its servo in
             // every other mode.
             tracked(

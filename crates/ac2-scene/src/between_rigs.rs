@@ -237,6 +237,9 @@ pub fn cant_tell_why(r: &RemoteState, other: &str, reason: &CantTellReason) -> S
             "the system clocks disagree by {}",
             format::clock_offset(by.0)
         ),
+        CantTellReason::ClocksAgreeAgain => {
+            "the system clocks agree again: inputs wait to re-anchor".to_owned()
+        }
         CantTellReason::StampsStopped { rig } => stamps_stopped(&who(r, *rig)),
         CantTellReason::NotAcquired { rig } => not_acquired(&who(r, *rig)),
         CantTellReason::StampsStepped { rig } => stamps_stepped(&who(r, *rig)),

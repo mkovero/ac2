@@ -828,6 +828,10 @@ fn judged(
                 other.name,
                 format::clock_offset(d.0.abs())
             ),
+            CantTellReason::ClocksAgreeAgain => format!(
+                "the system clocks of {} and {} agree again: inputs wait to re-anchor",
+                by.name, other.name
+            ),
             CantTellReason::StampsStopped { rig } => between_rigs::stamps_stopped(name(*rig)),
             CantTellReason::NotAcquired { rig } => between_rigs::not_acquired(name(*rig)),
             CantTellReason::StampsStepped { rig } => between_rigs::stamps_stepped(name(*rig)),

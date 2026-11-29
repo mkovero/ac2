@@ -194,6 +194,16 @@ pub(crate) struct InputReport {
     pub(crate) arrival_margin: Option<Seconds>,
 }
 
+/// How the system clocks of a rig stand against this rig's, where its inputs are placed on
+/// arrival for them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Disagree {
+    /// Apart by this, s (positive: the source's ahead).
+    By(f64),
+    /// Within the link offset again, the inputs still on arrival until they re-anchor.
+    AgreeAgain,
+}
+
 /// A remote rig's figures, as the joiner reports them.
 #[derive(Debug, Clone)]
 pub(crate) struct RigReport {
@@ -202,7 +212,7 @@ pub(crate) struct RigReport {
     pub(crate) long: Option<(f64, f64)>,
     pub(crate) short: Option<(f64, f64)>,
     pub(crate) streaming_for: Option<Duration>,
-    pub(crate) disagree: Option<f64>,
+    pub(crate) disagree: Option<Disagree>,
     /// Its clock servo.
     pub(crate) tracking: track::TrackReport,
 }
