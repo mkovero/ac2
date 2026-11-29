@@ -365,92 +365,30 @@ fn slow_a_step_of_a_second_that_reverses_is_tracked_again_unattended() {
     assert_eq!(r.relation, Some(PeerRelation::Tracked), "{r:?}");
 }
 
-/// Interfaces 100 ppm apart at 1024 and 4096 frames both sides, a boot a second ahead
-/// stepped right:
-/// the frames' ages are read when the link reads them, so the walk of the two rigs' block
-/// edges is not in them, and the inputs go back to system time after the plain wait and are
-/// tracked.
+/// Interfaces 100 ppm apart at 1024 frames both sides: the block edges' phase walks the
+/// frames' ages 4.8 samples a second, more than the still rule allows over 90 s. A boot a
+/// second ahead, stepped right: the inputs still go back to system time and are tracked,
+/// once the clocks have lain in the band as long as a slew at the still rule's limit takes
+/// to cross it.
 #[test]
-fn slow_interfaces_100_ppm_apart_are_tracked_after_the_plain_wait() {
-    {
-        let period = 1024;
-        let mut p = Pair::of(100.0, period, period);
-        p.b_line = Some(SteppedLine::new(0, S as i64).then(30 * S, -(S as i64)));
-        let mut tracked = u32::MAX;
-        p.run(10.0);
-        p.take();
-        let r = ran(&mut p, &mut tracked, 300);
-        agreed(&r, &format!("100 ppm apart at {period}"));
-        // The source's stamp line's minute after its step, then the still minute and a half.
-        assert!(r.waited <= 160, "{period}: {r:?}");
-    }
-}
-
-/// Frames a second late on the link for the first 5 s, read as clocks apart by that: the
-/// inputs anchor on arrival, and the pair runs on. `late`: once, 40 s into the wait, this
-/// rig's block is handed off that late, with what arrived meanwhile.
-fn late_link_then_agreeing(ppm: f64, period: u32, late: u64) -> Pair {
-    let mut p = Pair::of(ppm, period, period);
-    p.transit = f64::from(RATE);
-    p.run(4.0);
-    let first = p.joiner.inputs[0].anchor;
-    assert!(disagreeing(&first), "{period} {ppm}: {first:?}");
-    p.run(1.0);
-    p.transit = 0.0;
-    p.late = Some((p.next + 40 * u64::from(RATE), late));
-    p
-}
-
-/// When the inputs went back to system time, s of this rig's samples; none in `limit` s.
-fn reanchored(p: &mut Pair, limit: f64) -> Option<f64> {
-    let until = p.next as f64 / f64::from(RATE) + limit;
-    while (p.next as f64 / f64::from(RATE)) < until {
-        p.run(0.1);
-        if p.joiner.inputs[0].anchor == Some(Anchor::SystemTime) {
-            return Some(p.next as f64 / f64::from(RATE));
-        }
-    }
-    None
-}
-
-/// The plain wait from the link's recovery at 5 s, to the second a reading takes and the
-/// 0.1 s [`reanchored`] looks at.
-fn after_the_plain_wait(at: Option<f64>, what: &str) {
-    let at = at.unwrap_or_else(|| panic!("{what}: never re-anchored"));
-    let want = 5.0 + super::place::AGREE_S;
-    assert!((at - want).abs() < 1.5, "{what}: {at} against {want}");
-}
-
-/// Audio clocks 1000 ppm apart (the two rigs' block edges walk past each other 48 samples
-/// a second) at periods of 1024 and 4096 frames both sides: the inputs go back to system
-/// time the plain wait after the link recovers.
-#[test]
-fn audio_clocks_far_apart_reanchor_after_the_plain_wait() {
-    for period in [1024, 4096] {
-        let mut p = late_link_then_agreeing(1000.0, period, 0);
-        after_the_plain_wait(reanchored(&mut p, 110.0), &format!("1000 ppm at {period}"));
-    }
-}
-
-/// As [`audio_clocks_far_apart_reanchor_after_the_plain_wait`], 100 ppm apart.
-#[test]
-fn slow_audio_clocks_100_ppm_apart_reanchor_after_the_plain_wait() {
-    for period in [1024, 4096] {
-        let mut p = late_link_then_agreeing(100.0, period, 0);
-        after_the_plain_wait(reanchored(&mut p, 110.0), &format!("100 ppm at {period}"));
-    }
-}
-
-/// This rig's hand-off once nearly a period late, frames arriving meanwhile in the batch:
-/// their ages are read when the link read them, so the late hand-off moves none of them
-/// and the wait runs on undisturbed.
-#[test]
-fn a_late_hand_off_does_not_start_the_wait_over() {
-    for ppm in [5.0, 1000.0] {
-        let mut p = late_link_then_agreeing(ppm, 1024, 1024 - 8);
-        after_the_plain_wait(reanchored(&mut p, 110.0), &format!("{ppm} ppm"));
-        assert!(p.late.is_none(), "{ppm} ppm: the late hand-off never came");
-    }
+fn slow_interfaces_100_ppm_apart_are_tracked_once_no_slew_could_stay_in_the_band() {
+    let mut p = Pair::of(100.0, 1024);
+    p.b_line = Some(SteppedLine::new(0, S as i64).then(30 * S, -(S as i64)));
+    let mut tracked = u32::MAX;
+    p.run(10.0);
+    p.take();
+    let r = ran(&mut p, &mut tracked, 1720);
+    assert_eq!(r.anchors.len(), 2, "{r:?}");
+    assert!(disagreeing(&r.anchors[0]), "{r:?}");
+    assert_eq!(r.anchors[1], Some(Anchor::SystemTime), "{r:?}");
+    // The wait and the band's crossing at the still rule's limit, the band
+    // `link + period - period / 4` wide.
+    let band = p.joiner.link as f64 + 1024.0 * 0.75;
+    let bound = super::place::AGREE_S + band * super::place::AGREE_S / 0.005 / f64::from(RATE);
+    assert!((f64::from(r.waited) - bound).abs() < 5.0, "{bound}: {r:?}");
+    assert_eq!(r.vouched, 0, "{r:?}");
+    assert!(r.tracked_at_end, "{r:?}");
+    assert_eq!(r.relation, Some(PeerRelation::Tracked), "{r:?}");
 }
 
 /// The link offset of [`Pair`], ns.
@@ -460,14 +398,13 @@ fn link_ns() -> i64 {
     (p.joiner.link as f64 * 1e9 / f64::from(RATE)) as i64
 }
 
-/// The source 20 ms further behind than the anchor's upper edge (the link offset less this
-/// rig's period), slewing in 4 s to 20 ms inside it, its second input's frames lost for the
-/// first 8 s: the first input anchors while the clocks disagree, the second once they
-/// would agree.
+/// The source 20 ms further behind than the link offset, slewing in 4 s to 20 ms inside
+/// it, its second input's frames lost for the first 8 s: the first input anchors while the
+/// clocks disagree, the second once they would agree.
 fn straddling() -> Pair {
-    let upper = link_ns() - i64::from(OURS) * 1_000_000_000 / i64::from(RATE);
+    let link = link_ns();
     let mut p = Pair::new(7.0);
-    p.b_line = Some(SteppedLine::new(0, -(upper + 20_000_000)).slewing(0, 10_000.0, 40_000_000));
+    p.b_line = Some(SteppedLine::new(0, -(link + 20_000_000)).slewing(0, 10_000.0, 40_000_000));
     p.lose = Some(0..8 * u64::from(RATE));
     // Not a system time before the epoch: the first frames carry none.
     p.unstamped = Some(0..u64::from(RATE) / 2);
@@ -475,10 +412,9 @@ fn straddling() -> Pair {
 }
 
 /// A rig's clocks agree or they do not, for all its inputs: inputs that start on either
-/// side of the anchor's upper edge anchor alike, and while one is on arrival the rig says
-/// so.
+/// side of the link offset anchor alike, and while one is on arrival the rig says so.
 #[test]
-fn inputs_whose_ages_straddle_the_anchors_edge_anchor_alike() {
+fn inputs_whose_ages_straddle_the_link_offset_anchor_alike() {
     let mut p = straddling();
     for n in 0..12 {
         p.run(1.0);
@@ -579,12 +515,10 @@ mod deciding {
             stream: inc(epoch),
             capture_stamped: true,
             local: Some(0.0),
-            received: Some((256 + age) as f64),
             synced: true,
             start: 0,
             end: 256,
-            // This rig's block takes it a while after the link read it.
-            latest: (256 + age + 100) as u64,
+            latest: (256 + age) as u64,
             link: LINK,
             period: 256,
             rate: 48_000.0,
@@ -687,17 +621,12 @@ mod agreeing {
         );
     }
 
-    /// The anchor's span at [`SPAN`]: `[−period, link − period]`.
-    const UPPER: i64 = 4800 - 256;
-    /// [`AGREE_GUARD_S`] at 48 kHz.
-    const GUARD: i64 = 48;
-
     /// Clocks that agree, the source a little ahead or standing far behind (each a guard in
     /// from the span's edge): once the wait has passed the inputs re-anchor; the
     /// disagreement read is none throughout.
     #[test]
     fn clocks_inside_the_band_reanchor_after_the_wait_either_side() {
-        for age in [-256 + GUARD, 0, 2000, UPPER - 256, UPPER - GUARD] {
+        for age in [-256 + 32, 0, 2000, 4800 - 256, 4800 - 128, 4800 - 32] {
             let mut a = Agreeing::new();
             let mut at = 1 << 20;
             let (reads, fired) = feed(&mut a, &mut at, 100.0, age);
@@ -712,11 +641,11 @@ mod agreeing {
     #[test]
     fn clocks_at_or_past_the_spans_edge_never_reanchor() {
         for (age, by) in [
-            (-256 + GUARD - 1, None),
-            (UPPER - GUARD + 1, None),
-            (UPPER, None),
+            (-240, None),
+            (4800 - 31, None),
+            (4800, None),
             (-256 - 48, Some(48.0 / 48_000.0)),
-            (UPPER + 480, Some(-0.01)),
+            (4800 + 480, Some(-0.01)),
         ] {
             let mut a = Agreeing::new();
             let mut at = 1 << 20;
@@ -809,11 +738,12 @@ mod agreeing {
         about(&fired, &[AGREE_S]);
     }
 
-    /// Ages walking 0.96 samples a second, under the still rule's limit, and jumping back
-    /// 1024 now and then: with the wait backed off to 720 s or the hour the inputs still
-    /// re-anchor once it has passed, as stillness is asked of its last 90 s alone.
+    /// Still system clocks, free-running audio clocks 20 ppm apart, periods of 1024: each
+    /// second's least age walks with the block edges' phase (0.96 samples a second) and
+    /// wraps by a period. With the wait backed off to 720 s or the hour the inputs still
+    /// re-anchor once it has passed: stillness is asked of its last 90 s alone.
     #[test]
-    fn a_slow_walk_does_not_hold_off_a_long_wait() {
+    fn block_phase_walking_under_still_clocks_does_not_hold_off_a_long_wait() {
         for (doublings, wait) in [(3, 720.0), (6, AGREE_MAX_S)] {
             let mut a = Agreeing::new();
             let mut at = 1 << 20;
@@ -855,25 +785,48 @@ mod agreeing {
         None
     }
 
-    /// Ages out of the band from 60 s into the wait for longer than a second's reading hold
-    /// the re-anchor back: the wait starts over from the next second in it.
-    #[test]
-    fn a_second_out_of_the_band_starts_the_wait_over() {
-        for out in [UPPER + 480, UPPER - GUARD + 1, -256 + GUARD - 1, -256 - 48] {
-            let mut a = Agreeing::new();
-            let mut at = 1 << 20;
-            let fired = walk(&mut a, &mut at, SPAN, 400.0, |t| {
-                if (60.0..62.0).contains(&t) { out } else { 0 }
-            });
-            // The wait from the second the out ages end in, to the second a reading takes.
-            about(&[fired.expect("re-anchored")], &[62.0 + AGREE_S + 0.5]);
+    /// A wait backed off `doublings` times, from `*at`.
+    fn backed_off(a: &mut Agreeing, at: &mut u64, span: Span, doublings: u32) {
+        for _ in 0..doublings {
+            walk(a, at, span, AGREE_MAX_S + 10.0, |_| 0).expect("re-anchored");
+            a.anchored(&DISAGREE, *at);
         }
     }
 
-    /// A slow walk whose jump back falls inside the last 90 s only delays the re-anchor
-    /// until 90 s of seconds past it lie still.
+    /// Still system clocks, audio clocks 100 and 1000 ppm apart at periods of 1024 and 4096:
+    /// the block edges' phase walks the least age further than the still rule allows in
+    /// any 90 s, for ever. Once the run has lasted, past the wait, as long as a slew at the
+    /// still rule's limit takes to cross the band, the inputs re-anchor.
     #[test]
-    fn a_jump_inside_the_still_window_only_delays() {
+    fn audio_clocks_far_apart_reanchor_once_no_slew_could_stay_in_the_band() {
+        for period in [1024i64, 4096] {
+            let span = Span {
+                rate: 48_000.0,
+                link: 2 * period + 96,
+                period,
+            };
+            let guard = period / 8;
+            let crossing = (span.link + period - 2 * guard) as f64 * AGREE_S / 0.005;
+            for ppm in [100.0, 1000.0] {
+                for (doublings, wait) in [(0, AGREE_S), (6, AGREE_MAX_S)] {
+                    let mut a = Agreeing::new();
+                    let mut at = 1 << 20;
+                    backed_off(&mut a, &mut at, span, doublings);
+                    let step = ppm * 1e-6 * span.rate;
+                    let fired = walk(&mut a, &mut at, span, 3.0 * 3600.0 + wait, |t| {
+                        (t * step) as i64 % period
+                    });
+                    let want = wait + crossing / span.rate;
+                    about(&[fired.expect("re-anchored")], &[want]);
+                }
+            }
+        }
+    }
+
+    /// At 20 ppm a wrap of the block edges' phase inside the last 90 s only delays the
+    /// re-anchor until 90 s of seconds past it lie still.
+    #[test]
+    fn a_wrap_inside_the_still_window_only_delays() {
         let span = Span {
             rate: 48_000.0,
             link: 2 * 1024 + 96,

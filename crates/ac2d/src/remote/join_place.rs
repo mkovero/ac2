@@ -179,15 +179,9 @@ impl Joiner {
 
     /// Inputs on arrival because the system clocks disagreed go back to system time once
     /// the clocks agree, by a step or a slew ([`Agreeing`]); each second also says how far
-    /// apart the clocks are now. `arrived`: this frame's capture by system time and when the
-    /// link read it, none without a synced clock or a map.
-    pub(super) fn redecide(
-        &mut self,
-        r: usize,
-        frames: u32,
-        arrived: Option<(f64, f64)>,
-        now: Instant,
-    ) {
+    /// apart the clocks are now. `placed`: this frame's capture by system time, none without
+    /// a synced clock or a map.
+    pub(super) fn redecide(&mut self, r: usize, frames: u32, placed: Option<f64>, now: Instant) {
         let disagreeing = self.on_arrival_disagreeing(r);
         let span = Span {
             rate: self.rate,
@@ -196,11 +190,13 @@ impl Joiner {
         };
         let latest = self.latest;
         let rig = &mut self.rigs[r];
-        let Some((l, received)) = arrived.filter(|(l, _)| disagreeing && *l >= 0.0) else {
+        let Some(l) = placed.filter(|l| disagreeing && *l >= 0.0) else {
             rig.agree.drop_run();
             return;
         };
-        let age = super::anchor::age(received, l, u64::from(frames));
+        // How long before now the frame's end was captured, by system time, as the anchor
+        // reads it.
+        let age = latest as i64 - (l.round() as i64 + i64::from(frames));
         let Some(read) = rig.agree.read(latest, age, span) else {
             return;
         };
@@ -261,15 +257,15 @@ const AGREE_REFILL_S: f64 = 600.0;
 /// way can carry the clocks out of the band again: a second re-anchor. NTP's fastest slew
 /// (500 ppm) moves this far in 10 s, so a minute that holds still holds none of it; slews
 /// slower than about 55 ppm can end inside the minute, their fit's error a tenth of that or
-/// less. The age is read when the link reads the frame, so it moves with the system clocks
-/// and the network alone, whatever the audio clocks do; the window is the last `AGREE_S`,
-/// not the whole run, so a clock that settled after a slow slew is not held to where the
-/// run began.
+/// less. The window is the last `AGREE_S` alone, not the whole run: the least age also
+/// carries the phase between the two rigs' block edges, which walks at the audio clocks'
+/// rate apart and wraps by a period, and held against a run of an hour it would never be
+/// still. Over 90 s that walk stays within this up to 55 ppm, and a wrap costs 90 s. Audio
+/// clocks further apart never read still, and a slew and that walk are both a straight walk
+/// of the age: only time tells them apart. A slew at this limit or faster leaves the band
+/// within its width over this rate; the phase stays in it, so a run in the band that long
+/// past the wait re-anchors still or not (about 25 min at 1024 frames both sides).
 const AGREE_STEADY_S: f64 = 0.005;
-/// The inner band lies this far inside the anchor's span on either side: the re-anchor that
-/// follows reads its own frames, a second or so on, and clocks standing still drift by no
-/// more than this in 18 s.
-const AGREE_GUARD_S: f64 = 0.001;
 /// Frames of the rig this far apart have a stall between them: the second it fell in reads
 /// stale.
 const AGREE_STALL_S: f64 = 2.0;
@@ -293,12 +289,12 @@ pub(super) struct Read {
 }
 
 /// Whether a rig's inputs on arrival for clocks that disagreed may go back to system time:
-/// once each second's least frame age, as the anchor reads it ([`super::anchor::age`]), has
-/// lain inside the anchor's span `[−period, link − period]`, [`AGREE_GUARD_S`] in from either
-/// edge, for the wait. The anchor judges each frame against the lower edge and the least
-/// over a second against the upper one; the second's least, inside both, passes either. The
-/// last [`AGREE_S`] of the wait must also find the clocks standing still
-/// ([`AGREE_STEADY_S`]).
+/// once each second's least frame age has lain inside the anchor's span `[−period, link]`,
+/// a guard in from either edge, for the wait. The anchor judges each frame against the lower
+/// edge and the least over a second against the upper one; the second's least, a guard
+/// inside both, passes either with margin, so a clock that agrees only at the span's very
+/// edge, where one frame's delivery decides, does not re-anchor. The last [`AGREE_S`] of the
+/// wait must also find the clocks standing still ([`AGREE_STEADY_S`]).
 #[derive(Debug)]
 pub(super) struct Agreeing {
     /// This rig's index from which every second's least age lay in the inner band.
@@ -373,16 +369,15 @@ impl Agreeing {
         }
         let (from, least) = (*from, *least);
         self.second = None;
-        let upper = super::anchor::agreeing_upper(span.link, span.period);
         let by = if least < -span.period {
             Some((-least - span.period) as f64 / span.rate)
-        } else if least > upper {
-            Some(-(least - upper) as f64 / span.rate)
+        } else if least > span.link {
+            Some(-(least - span.link) as f64 / span.rate)
         } else {
             None
         };
-        let guard = (AGREE_GUARD_S * span.rate) as i64;
-        let inner = -span.period + guard..=upper - guard;
+        let guard = span.period / 8;
+        let inner = -span.period + guard..=span.link - guard;
         if !inner.contains(&least) {
             self.since = None;
             self.trail.clear();
@@ -402,7 +397,13 @@ impl Agreeing {
             .fold((i64::MAX, i64::MIN), |(lo, hi), &a| (lo.min(a), hi.max(a)));
         let still =
             self.trail.len() == AGREE_S as usize && (hi - lo) as f64 <= AGREE_STEADY_S * span.rate;
-        let reanchor = still && latest.saturating_sub(since) as f64 >= self.wait_s * span.rate;
+        let in_band = latest.saturating_sub(since) as f64;
+        let waited = in_band >= self.wait_s * span.rate;
+        // A clock slewing at the still rule's limit or faster crosses the whole band in
+        // this long (samples of this rig): a run longer in the band is no slew, whatever
+        // walk the block edges' phase puts on the age.
+        let crossing = (span.link + span.period - 2 * guard) as f64 * AGREE_S / AGREE_STEADY_S;
+        let reanchor = waited && (still || in_band >= self.wait_s * span.rate + crossing);
         if reanchor {
             self.since = None;
             self.trail.clear();

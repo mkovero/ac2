@@ -380,9 +380,7 @@ impl Joiner {
             loop {
                 match self.rigs[r].rx.try_recv() {
                     Ok(LinkFrame::Source(s)) => self.source(r, s),
-                    Ok(LinkFrame::Audio { frame, received_ns }) => {
-                        self.audio(r, &frame, received_ns, line, now);
-                    }
+                    Ok(LinkFrame::Audio(a)) => self.audio(r, &a, line, now),
                     Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
                 }
             }
@@ -452,24 +450,11 @@ impl Joiner {
         Ok(local_of_system(reference, line, self.rate, system_ns))
     }
 
-    fn audio(
-        &mut self,
-        r: usize,
-        a: &AudioFrame,
-        received_ns: u64,
-        line: Option<StampLine>,
-        now: Instant,
-    ) {
+    fn audio(&mut self, r: usize, a: &AudioFrame, line: Option<StampLine>, now: Instant) {
         let h = &a.header;
         let ours = self.rate as u32;
         let gap = h.flags.contains(AudioFlags::GAP);
         let placed = self.local_of(r, h, line);
-        // When the link read it, on the same line as its capture: the clocks' offset and
-        // the frame's way here, not where this rig's block edges fall.
-        let received = self
-            .reference
-            .zip(line)
-            .map(|(reference, line)| local_of_system(reference, line, self.rate, received_ns));
         let synced = self.system_synced.load(Ordering::Relaxed)
             && self.rigs[r]
                 .source
@@ -521,8 +506,7 @@ impl Joiner {
         }
         // Every channel of the rig: its first may not be captured, and all carry the same
         // capture times.
-        let arrived = placed.ok().filter(|_| synced).zip(received);
-        self.redecide(r, h.frames, arrived, now);
+        self.redecide(r, h.frames, placed.ok().filter(|_| synced), now);
         let local = placed.ok();
         let tracking = self.rigs[r].track.started();
         let (link, latest) = (self.link, self.latest);
@@ -581,7 +565,6 @@ impl Joiner {
                     stream: h.incarnation,
                     capture_stamped: h.capture_ns.is_some(),
                     local,
-                    received,
                     synced,
                     start: h.start_sample,
                     end,

@@ -543,8 +543,8 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   rig's inputs **re-anchor on their own**, as a new stream of the rig does: tracking state
   dropped, a new anchor, `Track` sent again by the control thread. Each input's map move is
   one slip (counted and marked); the gap is the anchor's wait (about 1 s), the ring's
-  content and the re-anchor's block. The truthful outcomes: the clocks back within the
-  anchor's span (below), `SystemTime` again, tracked after the start rule (§4.1); else
+  content and the re-anchor's block. The truthful outcomes: the clocks back within the link
+  offset, `SystemTime` again, tracked after the start rule (§4.1); else
   `Arrival { ClocksDisagree { by } }` with the amount, decided again once the clocks agree
   (below). Each re-anchor of an incarnation doubles the next one's wait (to an hour at
   most, `REANCHOR_MAX_S`), a re-anchor because the clocks agree again keeps the count, and
@@ -576,27 +576,17 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   step that reverses, a slew into agreement (500 ppm, no step ever seen) or a boot that
   anchored mid-ramp would stay on arrival. So the joiner reads each second's least age of
   the rig's frames by system time, as the anchor does, on every channel of the rig (its
-  first may not be captured). The age is this rig's system time when its link thread read
-  the frame (`LinkFrame::Audio::received_ns`, stamped on that thread as the message comes
-  off the socket, never in an audio callback) less the source's system time at the frame's
-  capture end, both put through this rig's stamp line so its offset cancels: the clocks'
-  offset and the frame's way here, free of where this rig's block edges fall. The anchor
-  and the re-decision read that one age (`anchor::age`), so they cannot disagree on it.
-  The anchor's span is `[−period, link − period]`, this rig's period: a frame read by
-  `link − period` is in time for the deadline (`end + link ≤ latest`) whatever block takes
-  it, as this rig's next block edge comes within a period of the read; a source ahead by up
-  to a period passes, the edge's own quantisation. The shown `by` follows the least; while
-  it lies within the span the relation reads Can't tell `ClocksAgreeAgain` (the inputs are
-  still placed on arrival, so nothing across the rigs may average). Once it has lain inside
-  the span, 1 ms (`AGREE_GUARD_S`) in from either edge, for the wait (the least is the
-  freshest frame's, so every frame passes the anchor's lower test and the second's least
-  its upper one; a source a little ahead is where agreeing clocks sit over a fast link, one
-  standing far behind over a slow one), and the last `AGREE_S` of it has stood still, the
-  inputs re-anchor as above, the count of forward re-anchors kept. Still clocks move the
-  least under 1 ms in 18 s, so the guard keeps a re-anchor off a least that would cross the
-  edge before the anchor's own second is read. A least within the guard at either edge
-  reads `ClocksAgreeAgain` for as long as it stands there: accepted, as there the anchor's
-  verdict could go either way.
+  first may not be captured). The shown `by` follows it; while it lies within the anchor's
+  span the relation reads Can't tell `ClocksAgreeAgain` (the inputs are still placed on
+  arrival, so nothing across the rigs may average). Once it has lain inside the span, an
+  eighth of a period in from either edge, `[−period + period/8, link − period/8]`, for
+  the wait (the least is the freshest frame's, so every frame passes the anchor's lower
+  test and the second's least its upper one; a source a little ahead is where agreeing
+  clocks sit over a fast link, one standing far behind over a slow one), and the last
+  `AGREE_S` of it has stood still, the inputs re-anchor as above, the count of forward
+  re-anchors kept. A least standing within the eighth of a period at either edge (0.67 ms
+  at 256 frames, 2.7 ms at 1024) reads `ClocksAgreeAgain` for as long as it stands there:
+  accepted, as there one frame's delivery decides the anchor.
 - **Still clocks.** `AGREE_S` is 90 s, the stamp line's minute and slack, so a step's ramp
   is behind it. The clocks stand still where the seconds of the last `AGREE_S` lie within
   5 ms (`AGREE_STEADY_S`) of one another. A slew enters the band long before it ends; an
@@ -606,16 +596,24 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   again, a second re-anchor. NTP's fastest slew moves 5 ms in 10 s, so a still minute and a
   half holds none of it and the hand-over moves the map by the drift since the anchor
   alone; a slew slower than about 55 ppm can end inside the line's minute, its fit's error
-  a tenth of the 500 ppm case or less. The age carries no block phase, so the rule holds at
-  any rate apart of the audio clocks; only the system clocks and the network move it.
-  Stillness is asked of the last `AGREE_S` only, not of the whole wait: a run of an hour
-  that saw the network's queueing change once would otherwise never be still.
-- **A step of this rig's own system clock** shows in the age at once (the read is stamped
-  by that clock), while the frame's placement, through the fitted line, follows over the
-  line's minute. A re-anchor through the agree rule waits at least `AGREE_S`, longer than
-  that minute, so it reads after the line has followed. A first anchor within a minute of
-  this rig's own step decides on the line's ramp: the same class as a source's step under
-  its own stamp line, which the agree rule then corrects.
+  a tenth of the 500 ppm case or less. Stillness is asked of the last `AGREE_S` only, not of
+  the whole wait: the least age also carries the phase between the two rigs' block edges,
+  which walks at the audio clocks' rate apart and wraps by a period, so against a run of an
+  hour no pair of free-running rigs would ever be still. Over 90 s the walk stays within
+  5 ms up to 55 ppm, and a wrap costs 90 s.
+- **Audio clocks further apart.** Above about 55 ppm (two interfaces 60–100 ppm apart are
+  ordinary) at periods of 256 frames or more at 48 kHz (512 at 96 kHz), no minute and a
+  half of the age is ever still. A slew and the block phase are both a straight walk of the
+  age, so the age alone cannot tell them apart; time can: a slew at the still rule's limit
+  (5 ms in 90 s) or faster crosses the whole inner band, `link + period − period/4` wide,
+  and leaves it, while the block phase stays in it. So a run in the band for the wait plus
+  that crossing (band × `AGREE_S` / 5 ms) re-anchors still or not: about 1490 s more at
+  1024 frames both sides and 48 kHz, so about 25 min after the clocks come back for such
+  pairs, about 2.6 h at a 0.5 s link offset. A slew slower than the limit that stays in the
+  band that long ends inside it, at most the fit's error of the slow-slew case above. The
+  sound cure is an age without the block phase: one read off the time the link frame
+  arrived rather than this rig's block end, against which the 5 ms rule holds at any
+  rate apart.
 - **Stalls and the back-off.** A stall of more than 2 s between the rig's frames drops the
   second it fell in and is not counted into the wait, which runs on from the next fresh
   second (a run started over at each stall would keep a link that stalls now and then on
