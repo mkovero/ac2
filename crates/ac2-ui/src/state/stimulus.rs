@@ -92,13 +92,11 @@ impl AppState {
 
     pub(super) fn step_level(&mut self, db: f64, out: &mut Vec<Request>) {
         let l = self.rig.stimulus.level;
-        let ceiling = self.ceiling().map_or(0.0, |c| c.0);
-        let v = (l.0 + db).clamp(LEVEL_FLOOR, ceiling.min(0.0));
-        // Steps land on whole decibels so ↑ then ↓ returns exactly.
-        let v = (v * 10.0).round() / 10.0;
+        let ceiling = self.ceiling();
+        let v = ac2_scene::stim_bar::stepped_level(l, db, ceiling).0;
         if v == l.0 {
             if db > 0.0 {
-                self.toast(ac2_scene::stim_rows::at_max(ceiling));
+                self.toast(ac2_scene::stim_rows::at_max(ceiling.map_or(0.0, |c| c.0)));
             }
             return;
         }
@@ -399,8 +397,7 @@ impl AppState {
     pub(super) fn arm_sweep(&mut self, plan: SweepPlan, force: bool, out: &mut Vec<Request>) {
         let r = &plan.config;
         self.rig.stimulus.signal = Signal::Ess { sweep: r.sweep };
-        self.rig.stimulus.level = r.level;
-        self.rig.stimulus.outputs = r.outputs.clone();
+        self.borrow_stimulus(r.level, r.outputs.clone());
         self.rig.sweep.plan = Some(plan);
         match self.rig.stimulus.phase {
             StimPhase::Idle => {
@@ -414,6 +411,7 @@ impl AppState {
                     "the stimulus is firing: {STOP_ANYWHERE} stops it, then arm the sweep"
                 ));
                 self.rig.sweep.plan = None;
+                self.restore_stimulus();
             }
             // The stop before it is still on its way (stop, then the lease given back): the
             // sweep arms once it has landed, not into the lease that stop is releasing.
@@ -463,6 +461,28 @@ impl AppState {
         if self.rig.sweep.plan.take().is_some() || dynamics {
             self.sync_generator_signal();
         }
+        self.restore_stimulus();
+    }
+
+    /// A run set up takes the stimulus with its measurement's level and outputs; the
+    /// generator's own wait aside (from the first set-up, when one replaces another).
+    pub(super) fn borrow_stimulus(&mut self, level: Dbfs, outputs: Vec<u16>) {
+        let s = &mut self.rig.stimulus;
+        if s.own.is_none() {
+            s.own = Some((s.level, std::mem::take(&mut s.outputs)));
+        }
+        s.level = level;
+        s.outputs = outputs;
+    }
+
+    /// The generator's own level and outputs back once a run's set-up ends, under the max
+    /// level as it is now.
+    pub(super) fn restore_stimulus(&mut self) {
+        if let Some((level, outputs)) = self.rig.stimulus.own.take() {
+            self.rig.stimulus.level = level;
+            self.rig.stimulus.outputs = outputs;
+        }
+        self.clamp_stim_level();
     }
 
     /// Acts on the run this client started as the mirror reports it: stored → the pane

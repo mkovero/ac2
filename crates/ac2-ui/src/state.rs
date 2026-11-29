@@ -149,9 +149,9 @@ pub use types::{
 mod msg;
 pub use msg::{
     BarEdit, BarMsg, CAL_PAGE, COHERENCE_MASKS, DELAY_FINE_STEP, DelayChoice, FormMsg, HELP_LINE,
-    HELP_PAGE, LEVEL_FLOOR, LeqMsg, MAX_TOASTS, Msg, NUDGE_S, NewLogPrompt, Notice, Overlay,
-    PAN_OCTAVES, PREVIEW_RENEW_S, PlateMsg, Prompt, PromptKind, RECORD_MAX_S, StreamMsg, Toast,
-    Toasts, ZOOM_FACTOR,
+    HELP_PAGE, LeqMsg, MAX_TOASTS, Msg, NUDGE_S, NewLogPrompt, Notice, Overlay, PAN_OCTAVES,
+    PREVIEW_RENEW_S, PlateMsg, Prompt, PromptKind, RECORD_MAX_S, StreamMsg, Toast, Toasts,
+    ZOOM_FACTOR,
 };
 use msg::{LeqLogSeen, Muted};
 

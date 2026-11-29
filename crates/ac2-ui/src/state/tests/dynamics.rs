@@ -368,3 +368,20 @@ fn space_and_enter_leave_a_dynamics_run_alone() {
     assert!(r.iter().any(|x| matches!(x, Request::StimStop)), "{r:?}");
     assert!(!t.st.rig.stimulus.stop_transfers);
 }
+
+/// A dynamics run set up plays at its loudest burst on its outputs; disarmed, the generator
+/// has its own level back, and the bar locks the signal while the run is set up.
+#[test]
+fn a_dynamics_run_hands_the_generator_its_level_back() {
+    let (mut t, _) = pane_with_run();
+    t.pink_at(-30.0);
+    let mut out = Vec::new();
+    t.st.arm_dynamics(MEAS, None, false, &mut out);
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-14.0));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    let b = t.st.stim_bar();
+    assert!(!b.signal.editable && b.second.is_some_and(|(_, f)| !f.editable));
+    assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
+}

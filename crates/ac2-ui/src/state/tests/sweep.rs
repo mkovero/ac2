@@ -142,8 +142,19 @@ fn sweep_from_the_dialog_to_the_distortion_pane() {
     t.conn(ConnEvent::Stimulus(StimEvent::Armed));
     let bar = t.st.stim_bar();
     assert_eq!(
-        (bar.badge.as_str(), bar.hint.as_deref()),
-        ("ARMED", Some("Enter fires · Space disarms"))
+        (bar.badge.as_str(), bar.hint.as_deref(), bar.fire),
+        (
+            "ARMED",
+            Some("Space disarms"),
+            Some(ac2_scene::stim_bar::FIRE)
+        )
+    );
+    // What is armed is the sweep, not the noise.
+    assert_eq!(bar.signal.text, "Sweep · Sweep 1");
+    assert!(
+        matches!(bar.second, Some((ac2_scene::stim_bar::Second::Sweep, _))),
+        "{:?}",
+        bar.second
     );
 
     // Enter plays it: `sweep.run` of the measurement under the held lease, its settings
@@ -405,8 +416,19 @@ fn space_on_the_sweep_view_during_a_stop_waits_for_it() {
     t.conn(ConnEvent::Stimulus(StimEvent::Armed));
     let bar = t.st.stim_bar();
     assert_eq!(
-        (bar.badge.as_str(), bar.hint.as_deref()),
-        ("ARMED", Some("Enter fires · Space disarms"))
+        (bar.badge.as_str(), bar.hint.as_deref(), bar.fire),
+        (
+            "ARMED",
+            Some("Space disarms"),
+            Some(ac2_scene::stim_bar::FIRE)
+        )
+    );
+    // What is armed is the sweep, not the noise.
+    assert_eq!(bar.signal.text, "Sweep · Sweep 1");
+    assert!(
+        matches!(bar.second, Some((ac2_scene::stim_bar::Second::Sweep, _))),
+        "{:?}",
+        bar.second
     );
 }
 

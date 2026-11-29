@@ -169,6 +169,10 @@ pub struct BarInputs<'a> {
     /// On the sweep view with nothing armed: the fields show the measurement's settings,
     /// which its own dialog edits.
     pub sweep_idle: bool,
+    /// A sweep or dynamics run is set up: its signal holds until the set-up ends.
+    pub plan: bool,
+    /// A sine as it will be played: `sine 999.76 Hz · on an FFT bin of the spectrum`.
+    pub sine_note: Option<&'a str>,
     pub typing: Option<Typing<'a>>,
     /// The keys that open the signal menu and type the level, for the fields' tips.
     pub signal_key: &'a str,
@@ -206,7 +210,7 @@ pub struct StimBar {
     /// Drawn on a filled plate (armed amber, sounding red).
     pub badge_filled: bool,
     pub badge_tip: String,
-    /// A click on the badge does what Space or Enter would.
+    /// A click on the badge does what Space would: arm, disarm or stop, never fire.
     pub badge_clickable: bool,
     /// The colour of the bar's top edge: `None` while nothing is live.
     pub edge: Option<Tone>,
@@ -215,6 +219,11 @@ pub struct StimBar {
     pub level: Field,
     /// `max −10.0 dBFS`, dim beside the level.
     pub max: Option<String>,
+    /// The level's step buttons' faces and tips.
+    pub minus_text: &'static str,
+    pub minus_tip: &'static str,
+    pub plus_text: &'static str,
+    pub plus_tip: &'static str,
     pub minus: bool,
     pub plus: bool,
     pub outputs: Field,
@@ -224,6 +233,11 @@ pub struct StimBar {
     pub running: Option<String>,
     /// `held by alice`, in the warn colour.
     pub held: Option<String>,
+    /// Its hover: who holds it, whatever the narrowed text says.
+    pub held_tip: String,
+    /// `▶ Fire: Enter` while armed by this app: the mouse's way to fire, at the bar's
+    /// right end, away from the badge so a double click never arms and fires.
+    pub fire: Option<&'static str>,
     /// The take-over button's label while another client holds the generator.
     pub take_over: Option<&'static str>,
     pub hint: Option<String>,
@@ -343,7 +357,7 @@ pub fn sweep_text(sweep: &EssSpec, repeats: u8) -> String {
 /// Typed band corners: `full` (or nothing) for no limit; `100-10k` for both; `100-` a
 /// high-pass alone, `-10k` a low-pass alone. Slopes are 24 dB/octave: steep enough to keep
 /// a band-limited noise out of a driver it must not reach.
-pub fn parse_band(text: &str) -> Result<Option<BandLimit>, String> {
+pub fn parse_band(text: &str, rate_hz: Option<u32>) -> Result<Option<BandLimit>, String> {
     let t = text.trim();
     if t.is_empty() || t.eq_ignore_ascii_case("full") || t.eq_ignore_ascii_case(FULL_BAND) {
         return Ok(None);
@@ -361,6 +375,14 @@ pub fn parse_band(text: &str) -> Result<Option<BandLimit>, String> {
             .map_err(|e| e.to_string())
     };
     let (highpass, lowpass) = (corner(lo)?, corner(hi)?);
+    if let Some(fs) = rate_hz
+        && [highpass, lowpass]
+            .into_iter()
+            .flatten()
+            .any(|c| !band_fits(c, fs))
+    {
+        return Err(corner_above_half(fs));
+    }
     if let (Some(h), Some(l)) = (highpass, lowpass)
         && h.0 >= l.0
     {
@@ -402,13 +424,74 @@ pub fn parse_level(text: &str, ceiling: Option<Dbfs>) -> Result<Dbfs, String> {
     {
         return Err(crate::stim_rows::above_max(c));
     }
+    let floor = level_floor(ceiling);
+    if v < floor {
+        return Err(format!(
+            "below the lowest level, {}",
+            level_text(Dbfs(floor))
+        ));
+    }
     Ok(Dbfs(v))
+}
+
+/// The lowest level typed or stepped: [`LEVEL_FLOOR`], or a max level below it.
+pub fn level_floor(ceiling: Option<Dbfs>) -> f64 {
+    ceiling.map_or(LEVEL_FLOOR, |c| LEVEL_FLOOR.min(c.0))
+}
+
+/// `level` stepped by `db`: on a tenth of a decibel (so ↑ then ↓ returns exactly), then
+/// kept between the floor and the max level (and 0 dBFS), never above the max level
+/// whatever the rounding.
+pub fn stepped_level(level: Dbfs, db: f64, ceiling: Option<Dbfs>) -> Dbfs {
+    let top = ceiling.map_or(0.0, |c| c.0.min(0.0));
+    let floor = level_floor(ceiling).min(top);
+    let v = ((level.0 + db) * 10.0).round() / 10.0;
+    Dbfs(v.clamp(floor, top))
+}
+
+/// A band corner the stream can carry: below half its sample rate.
+pub fn band_fits(corner: Hz, rate_hz: u32) -> bool {
+    corner.0 < f64::from(rate_hz) / 2.0
+}
+
+/// A band corner refused at `rate_hz`.
+pub fn corner_above_half(rate_hz: u32) -> String {
+    format!(
+        "the corners must be below {}, half the sample rate",
+        format::freq_exact(f64::from(rate_hz) / 2.0)
+    )
+}
+
+/// A sine kept from before that the stream's rate cannot play: said once, as it falls
+/// back.
+pub fn sine_refit(was: Hz, now: Hz, rate_hz: u32) -> String {
+    format!(
+        "sine {} is above half the {} rate: back to {}",
+        format::freq_exact(was.0),
+        crate::audio::rate_text(rate_hz),
+        format::freq_exact(now.0)
+    )
+}
+
+/// A band kept from before with a corner the stream's rate cannot carry.
+pub fn band_refit(rate_hz: u32) -> String {
+    format!(
+        "the noise band reaches half the {} rate: back to {FULL_BAND}",
+        crate::audio::rate_text(rate_hz)
+    )
 }
 
 /// The third-octave centre `steps` from `hz` (the nearest centre first), within the
 /// sine's range: the mouse wheel over the frequency.
-pub fn step_third_octave(hz: f64, steps: i32) -> f64 {
-    let centres = &ac2_proto::model::THIRD_OCTAVE_NOMINAL_HZ;
+pub fn step_third_octave(hz: f64, steps: i32, rate_hz: Option<u32>) -> f64 {
+    let all = &ac2_proto::model::THIRD_OCTAVE_NOMINAL_HZ;
+    // Only the centres a sine can be played at: below half the sample rate.
+    let fit = all
+        .iter()
+        .take_while(|c| rate_hz.is_none_or(|r| **c < f64::from(r) / 2.0))
+        .count()
+        .max(1);
+    let centres = &all[..fit];
     let near = centres
         .iter()
         .enumerate()
@@ -483,7 +566,20 @@ fn badge(i: &BarInputs<'_>) -> (String, Tone, bool) {
 }
 
 /// Armed: what the keys do.
-pub const ARMED_KEYS: &str = "Enter fires · Space disarms";
+pub const ARMED_KEYS: &str = "Space disarms";
+/// The fire button while armed.
+pub const FIRE: &str = "▶ Fire: Enter";
+/// Its hover.
+pub const FIRE_TIP: &str = "plays what is armed";
+/// The level's step buttons.
+pub const MINUS: &str = "−";
+pub const MINUS_TIP: &str = "1 dB down";
+pub const PLUS: &str = "+";
+pub const PLUS_TIP: &str = "1 dB up, to the max level";
+/// The caret after what is typed into a field.
+pub const CARET: &str = "▏";
+/// A key not bound, as a tip names it.
+pub const NO_KEY: &str = "—";
 /// Playing or about to: what the keys do.
 pub const PLAYING_KEYS: &str = "Space or Enter stops";
 /// Armed under this client's name from elsewhere: the one key that acts on it.
@@ -516,7 +612,7 @@ fn badge_tip(i: &BarInputs<'_>) -> String {
             Some((long, _)) => format!("click: {long}"),
             None => "off".to_owned(),
         },
-        (_, StimKeys::Armed) => "click: fire (Enter)".to_owned(),
+        (_, StimKeys::Armed) => "click: disarm (Space) · ▶ Fire plays it".to_owned(),
         (_, StimKeys::Playing) => "click: stop (Space)".to_owned(),
         (_, StimKeys::ElsewhereArmed) => {
             "armed elsewhere under this name · click: disarm".to_owned()
@@ -578,13 +674,19 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
     // was armed with.
     let free = connected && !i.window && !held && !running_run;
     let tip = |t: &'static str| if held { HELD_TIP } else { t };
+    // A run set up plays its own signal: the signal and its second field wait for it.
+    let free_signal = free && !i.plan;
+    let freq_tip = match i.sine_note {
+        Some(n) if !held => format!("{n} · {FREQ_TIP}"),
+        _ => tip(FREQ_TIP).to_owned(),
+    };
     let (signal, second) = match i.plays {
         Plays::Generator { signal, band } => {
             let kind = SignalKind::of_signal(&signal).unwrap_or_default();
             let sig = field(
                 kind.menu_name().to_owned(),
                 &keyed_tip(tip(SIGNAL_TIP), i.signal_key, held),
-                free,
+                free_signal,
                 None,
                 BarField::Level,
             );
@@ -593,8 +695,8 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
                     Second::Freq,
                     field(
                         format::freq_exact(freq.0),
-                        tip(FREQ_TIP),
-                        free,
+                        &freq_tip,
+                        free_signal,
                         i.typing,
                         BarField::Freq,
                     ),
@@ -604,7 +706,7 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
                     field(
                         period_text(u32::try_from(period.0).unwrap_or(0), i.rate_hz),
                         tip(PERIOD_TIP),
-                        free,
+                        free_signal,
                         i.typing,
                         BarField::Period,
                     ),
@@ -614,7 +716,7 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
                     field(
                         band_text(band.as_ref()),
                         tip(BAND_TIP),
-                        free,
+                        free_signal,
                         i.typing,
                         BarField::Band,
                     ),
@@ -712,12 +814,16 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
             _ => None,
         },
         signal: Field {
-            editable: free && matches!(i.plays, Plays::Generator { .. }),
+            editable: free_signal && matches!(i.plays, Plays::Generator { .. }),
             ..signal
         },
         second,
         level,
         max: i.ceiling.map(|c| format!("max {}", level_text(c))),
+        minus_text: MINUS,
+        minus_tip: MINUS_TIP,
+        plus_text: PLUS,
+        plus_tip: PLUS_TIP,
         minus: settable && i.level.0 > LEVEL_FLOOR,
         plus: settable && i.level.0 < ceiling,
         outputs: field(
@@ -734,6 +840,10 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
         outputs_short: outputs_short(i.outputs),
         running,
         held: i.held_by.map(|w| format!("held by {w}")),
+        held_tip: i
+            .held_by
+            .map_or_else(String::new, |w| format!("held by {w} · {HELD_TIP}")),
+        fire: (i.keys == StimKeys::Armed && connected && !i.window).then_some(FIRE),
         take_over: (held && connected && !i.window).then_some(TAKE_OVER),
         hint: keys_text(i).filter(|_| !i.window).map(str::to_owned),
         hint_tip: i.next.map_or_else(String::new, |(long, _)| long.to_owned()),
@@ -759,6 +869,8 @@ pub enum Locked {
     Held,
     /// A sweep or dynamics run plays what it was armed with.
     Run,
+    /// A sweep or dynamics run is set up (armed, not yet playing): its signal holds.
+    Plan,
     /// The sweep view with nothing armed: the measurement's own settings.
     Sweep,
     /// The outputs menu with no stream open: there are no outputs to list.
@@ -773,6 +885,7 @@ impl Locked {
             Locked::NotConnected => "not connected",
             Locked::Held => "another client holds the stimulus: Take over first",
             Locked::Run => "a run plays: its settings hold until it ends",
+            Locked::Plan => "a sweep or dynamics run is set up: its signal holds until it ends",
             Locked::Sweep => "the sweep measurement's settings: its dialog edits them",
             Locked::NoStream => "no audio I/O open: its outputs are listed once it is",
             Locked::Nothing => "nothing to type for this signal",

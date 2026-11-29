@@ -38,7 +38,7 @@ fn width(ui: &egui::Ui, b: &StimBar) -> f32 {
     if let Some((_, f)) = &b.second {
         sum += w(&f.text);
     }
-    if let Some(t) = b.take_over {
+    for t in [b.take_over, b.fire].into_iter().flatten() {
         sum += w(t);
     }
     sum + b.chips.iter().map(|(t, _)| w(t)).sum::<f32>()
@@ -97,9 +97,9 @@ pub(super) fn stim_bar(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
         if ui
             .add_enabled(
                 b.minus,
-                egui::Button::new("−").min_size(egui::vec2(ROW_H, ROW_H)),
+                egui::Button::new(b.minus_text).min_size(egui::vec2(ROW_H, ROW_H)),
             )
-            .on_hover_text("1 dB down")
+            .on_hover_text(b.minus_tip)
             .clicked()
         {
             acts.push(Act::Bar(BarMsg::Level(-1)));
@@ -109,9 +109,9 @@ pub(super) fn stim_bar(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
         if ui
             .add_enabled(
                 b.plus,
-                egui::Button::new("+").min_size(egui::vec2(ROW_H, ROW_H)),
+                egui::Button::new(b.plus_text).min_size(egui::vec2(ROW_H, ROW_H)),
             )
-            .on_hover_text("1 dB up, to the max level")
+            .on_hover_text(b.plus_tip)
             .clicked()
         {
             acts.push(Act::Bar(BarMsg::Level(1)));
@@ -127,9 +127,8 @@ pub(super) fn stim_bar(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
             ui.label(RichText::new(t).strong().color(ch.text));
         }
         if let Some(h) = &b.held {
-            let who = full.held.as_deref().unwrap_or_default();
             ui.label(RichText::new(h).color(ch.warn))
-                .on_hover_text(format!("{who} · {}", ac2_scene::stim_bar::HELD_TIP));
+                .on_hover_text(&b.held_tip);
         }
         if let Some(t) = b.take_over
             && ui.button(RichText::new(t).color(ch.warn)).clicked()
@@ -144,6 +143,14 @@ pub(super) fn stim_bar(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
                     .clicked()
             {
                 acts.push(Act::Command(CommandId::StopAnywhere));
+            }
+            if let Some(f) = b.fire
+                && ui
+                    .add(egui::Button::new(RichText::new(f).strong().color(ch.fault)))
+                    .on_hover_text(ac2_scene::stim_bar::FIRE_TIP)
+                    .clicked()
+            {
+                acts.push(Act::Bar(BarMsg::Fire));
             }
             for (text, firing) in b.chips.iter().rev() {
                 let c = if *firing { ch.fault } else { ch.warn };
@@ -189,7 +196,7 @@ pub(super) fn stim_bar(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
     }
 }
 
-/// The badge: filled while armed or sounding, a click doing what Space or Enter would.
+/// The badge: filled while armed or sounding, a click doing what Space would.
 fn badge(ui: &mut egui::Ui, ch: &Chrome, b: &StimBar, acts: &mut Vec<Act>) {
     let (fill, text) = match (b.badge_filled, b.badge_tone) {
         (true, ac2_scene::top_bar::Tone::Fault) => (ch.fault_fill, ch.on_fault_fill),
@@ -244,7 +251,11 @@ fn menu_field(ui: &mut egui::Ui, ch: &Chrome, f: &Field) -> egui::Response {
 /// A field typed into: its value, or what is typed so far with a caret and a refusal.
 fn text_field(ui: &mut egui::Ui, ch: &Chrome, f: &Field) -> egui::Response {
     let (text, color, stroke) = match &f.typing {
-        Some((t, _)) => (format!("{t}▏"), ch.text, egui::Stroke::new(1.0, ch.focus)),
+        Some((t, _)) => (
+            format!("{t}{}", ac2_scene::stim_bar::CARET),
+            ch.text,
+            egui::Stroke::new(1.0, ch.focus),
+        ),
         None => (
             f.text.clone(),
             if f.editable { ch.text } else { ch.dim },

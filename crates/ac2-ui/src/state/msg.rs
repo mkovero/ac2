@@ -176,8 +176,10 @@ pub enum BarEdit {
 /// A click or the wheel on the stimulus bar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BarMsg {
-    /// The badge: what Space or Enter would do now.
+    /// The badge: what Space would do now (arm, disarm, stop); never a fire.
     Badge,
+    /// The fire button beside the stop while armed: what Enter does.
+    Fire,
     /// A field clicked: typed into.
     Type(ac2_scene::stim_bar::BarField),
     /// A menu's field clicked: opened (again: closed).
@@ -353,8 +355,6 @@ pub const HELP_LINE: f32 = 20.0;
 pub const HELP_PAGE: f32 = 400.0;
 /// Lines PageUp / PageDown move in the calibrations view.
 pub const CAL_PAGE: i32 = 10;
-/// Lowest stimulus level the arrows go to.
-pub const LEVEL_FLOOR: f64 = ac2_scene::stim_bar::LEVEL_FLOOR;
 
 /// The mouse on a plate over a plot (the legend, the cursor values, the mark's readout);
 /// places and scales as the scene's [`ac2_scene::plate::PlateBox`] computed them from the

@@ -196,8 +196,7 @@ impl AppState {
         self.rig.stimulus.signal = ac2_proto::model::Signal::Sine {
             freq: config.carrier,
         };
-        self.rig.stimulus.level = Dbfs(top);
-        self.rig.stimulus.outputs = config.outputs.clone();
+        self.borrow_stimulus(Dbfs(top), config.outputs.clone());
         let from_name = rests_from.and_then(|t| {
             self.dynamics_runs_of(meas)
                 .into_iter()

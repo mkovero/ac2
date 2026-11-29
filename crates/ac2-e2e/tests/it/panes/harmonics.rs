@@ -110,10 +110,15 @@ fn a_sine_chosen_at_the_first_arm_is_fired_on_a_bin_of_the_running_spectrum() ->
     d.key("Enter");
     assert_eq!(d.st.overlay, Overlay::None);
     assert_eq!(d.st.rig.stimulus.phase, StimPhase::Idle);
-    assert_eq!(
-        d.st.stim_bar().second.map(|(_, f)| f.text),
-        Some(ac2_scene::format::freq_exact(bin))
+    let second = d.st.stim_bar().second.map(|(_, f)| (f.text, f.tip));
+    let (text, tip) = second.ok_or("no frequency field")?;
+    assert_eq!(text, ac2_scene::format::freq_exact(bin));
+    // Its hover says it was moved onto a bin of the running spectrum.
+    let note = format!(
+        "sine {} · on an FFT bin of the spectrum · ",
+        ac2_scene::format::freq_exact(bin)
     );
+    assert!(tip.starts_with(&note), "{tip}");
     d.arm()?;
     d.play()?;
     d.until("the sine playing", |s| {

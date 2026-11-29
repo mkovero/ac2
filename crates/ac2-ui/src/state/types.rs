@@ -329,6 +329,13 @@ pub struct Stimulus {
     /// The operator set the level (typed, stepped, or remembered from a run before): the
     /// loopback detection offers it, never the default.
     pub level_set: bool,
+    /// The generator's own level and outputs while a sweep or dynamics run set up borrows
+    /// the stimulus with its measurement's: back once that set-up ends, so the next Space
+    /// on a live view plays what the bar showed before the run.
+    pub own: Option<(Dbfs, Vec<u16>)>,
+    /// The sample rate the sine and the band were last checked against: a value typed with
+    /// no stream open, or remembered from another rate, may not fit under this one's half.
+    pub checked_rate: Option<u32>,
 }
 
 impl Default for Stimulus {
@@ -348,6 +355,8 @@ impl Default for Stimulus {
             remembered_for: None,
             sounding_since: None,
             level_set: false,
+            own: None,
+            checked_rate: None,
         }
     }
 }

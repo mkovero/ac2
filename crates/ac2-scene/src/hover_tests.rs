@@ -202,6 +202,8 @@ fn every_hover_is_short() {
             stop_key: KEY,
             window: false,
             sweep_idle: false,
+            plan: false,
+            sine_note: None,
             signal_key: "0",
             level_key: "L",
             typing: None,

@@ -200,6 +200,14 @@ fn the_rig_remembers_its_level_and_signal() {
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-10.0));
     let r = t.key("Space");
     assert_eq!(signals(&r), [Signal::White]);
+    let sent: Vec<Dbfs> = r
+        .iter()
+        .filter_map(|x| match x {
+            Request::StimArm { settings, .. } => Some(settings.level),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sent, [Dbfs(-10.0)]);
 }
 
 /// Another client's stimulus: the fields are its own and take no key; Take over is the
@@ -214,6 +222,22 @@ fn a_stimulus_held_elsewhere_takes_no_edit() {
     t.type_key("L", "l");
     assert_eq!(t.st.overlay, Overlay::None);
     assert_eq!(t.last_toast(), ac2_scene::stim_bar::Locked::Held.text());
+    // Neither the keys, the buttons nor the wheel step a level that is not this app's.
+    let before = t.st.rig.stimulus.level;
+    t.st.toasts.list.clear();
+    let mut r =
+        t.st.apply(Msg::Command(CommandId::LevelUp), &t.keys.clone());
+    assert_eq!(t.last_toast(), ac2_scene::stim_bar::Locked::Held.text());
+    r.extend(bar(&mut t, BarMsg::Level(1)));
+    r.extend(bar(&mut t, BarMsg::Wheel(BarField::Level, 2)));
+    t.st.rig.stimulus.generator = SignalKind::Sine;
+    r.extend(bar(&mut t, BarMsg::Wheel(BarField::Freq, 2)));
+    assert!(r.is_empty(), "{r:?}");
+    assert_eq!(t.st.rig.stimulus.level, before);
+    assert_eq!(
+        t.st.rig.stimulus.sine.freq,
+        ac2_scene::stimulus::DEFAULT_SINE.freq
+    );
     let b = t.st.stim_bar();
     assert_eq!(b.take_over, Some("Take over"));
     assert!(!b.level.editable);
@@ -229,4 +253,209 @@ fn a_window_open_leaves_the_bar_inert() {
     assert!(bar(&mut t, BarMsg::Badge).is_empty());
     bar(&mut t, BarMsg::Type(BarField::Level));
     assert_eq!(t.st.overlay, before);
+}
+
+/// Armed with a sweep, a level stepped or an output ticked shows in the bar at once: it is
+/// what Enter plays (and becomes the sweep measurement's).
+#[test]
+fn an_armed_sweep_shows_the_level_and_outputs_it_will_play() {
+    let mut t = T::new();
+    super::sweep::sweep_armed(&mut t);
+    assert_eq!(t.st.stim_bar().level.text, "−50.0 dBFS");
+    bar(&mut t, BarMsg::Level(1));
+    bar(&mut t, BarMsg::Output(1));
+    let b = t.st.stim_bar();
+    assert_eq!(b.level.text, "−49.0 dBFS");
+    assert_eq!(b.outputs.text, "out 1, 2");
+    assert!(b.signal.text.starts_with("Sweep · "), "{}", b.signal.text);
+}
+
+/// The badge arms, disarms and stops, never fires: a double click on it arms and then
+/// disarms. Firing by mouse is the fire button, which plays what is armed.
+#[test]
+fn the_badge_never_fires_and_the_fire_button_does() {
+    let mut t = T::new();
+    let r = bar(&mut t, BarMsg::Badge);
+    assert!(
+        r.iter().any(|x| matches!(x, Request::StimArm { .. })),
+        "{r:?}"
+    );
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    assert_eq!(t.st.stim_bar().fire, Some(ac2_scene::stim_bar::FIRE));
+    let r = bar(&mut t, BarMsg::Badge);
+    assert!(matches!(r.as_slice(), [Request::StimStop]), "{r:?}");
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.key("Space");
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    let r = bar(&mut t, BarMsg::Fire);
+    assert!(
+        r.iter()
+            .any(|x| matches!(x, Request::StimSet(d) if d.firing)),
+        "{r:?}"
+    );
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::FireRequested);
+}
+
+/// ↑/↓ step no level the bar does not own: not connected (the max level unknown, so
+/// nothing walks toward 0 dBFS or is remembered), or on the sweep view with nothing armed
+/// (the measurement's level shows).
+#[test]
+fn level_keys_step_only_the_generators_level() {
+    let mut t = T::disconnected();
+    let r =
+        t.st.apply(Msg::Command(CommandId::LevelUp), &t.keys.clone());
+    assert!(r.is_empty());
+    assert_eq!(t.st.rig.stimulus.level, ac2_scene::stim_bar::DEFAULT_LEVEL);
+    assert!(t.st.prefs.stimulus.is_empty());
+    assert_eq!(
+        t.last_toast(),
+        ac2_scene::stim_bar::Locked::NotConnected.text()
+    );
+
+    let mut t = T::new();
+    t.go(PaneKind::Distortion);
+    assert!(t.st.sweep_view());
+    t.st.apply(Msg::Command(CommandId::LevelUp), &t.keys.clone());
+    assert_eq!(t.st.rig.stimulus.level, ac2_scene::stim_bar::DEFAULT_LEVEL);
+    assert_eq!(t.last_toast(), ac2_scene::stim_bar::Locked::Sweep.text());
+}
+
+/// A sweep set up borrows the stimulus at its own level and outputs; once it ends, the
+/// generator has its own back: after a stop, and when Space on a live view drops a sweep
+/// set up whose arm was refused, the noise arms at the generator's level.
+#[test]
+fn a_sweep_hands_the_generator_its_level_back() {
+    let mut t = T::new();
+    t.type_key("L", "l");
+    t.text("-30");
+    t.key("Enter");
+    super::sweep::sweep_armed(&mut t);
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-50.0));
+    t.key("Escape");
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
+
+    // Armed again on the sweep view, the arm refused: the set-up stays until a live view's
+    // Space drops it.
+    assert!(t.st.sweep_view());
+    t.key("Space");
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-50.0));
+    t.conn(ConnEvent::Stimulus(StimEvent::Failed("busy".into())));
+    assert!(t.st.rig.sweep.plan.is_some());
+    t.go(PaneKind::Transfer);
+    let r = t.key("Space");
+    let sent: Vec<(Signal, Dbfs)> = r
+        .iter()
+        .filter_map(|x| match x {
+            Request::StimArm { settings, .. } => Some((settings.signal, settings.level)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sent, [(Signal::Pink, Dbfs(-30.0))]);
+}
+
+/// A max level lowered while armed brings the level down at once, not only when idle.
+#[test]
+fn a_lowered_max_brings_the_level_down_in_any_phase() {
+    let mut t = T::new();
+    t.pink_at(-20.0);
+    t.key("Space");
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.remirror(|s| s.generator.ceiling = Dbfs(-30.0));
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
+}
+
+/// A rig with nothing remembered starts from the defaults, not from the rig before it.
+#[test]
+fn a_rig_with_nothing_remembered_starts_from_the_defaults() {
+    let mut t = T::new();
+    t.st.rig.stimulus.generator = SignalKind::White;
+    t.st.rig.stimulus.level = Dbfs(-20.0);
+    t.st.rig.stimulus.band = ac2_scene::stim_bar::parse_band("100-", None).expect("a band");
+    t.st.rig.stimulus.remembered_for = None;
+    t.st.prefs.stimulus.clear();
+    t.remirror(|_| {});
+    let s = &t.st.rig.stimulus;
+    assert_eq!(
+        (s.generator, s.level, s.band),
+        (SignalKind::Pink, Dbfs(-50.0), None)
+    );
+}
+
+/// A max level below the floor: stepping neither panics nor leaves it.
+#[test]
+fn a_max_below_the_floor_holds_the_level_there() {
+    let mut t = T::new();
+    t.remirror(|s| s.generator.ceiling = Dbfs(-100.0));
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-100.0));
+    bar(&mut t, BarMsg::Level(1));
+    bar(&mut t, BarMsg::Level(-1));
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-100.0));
+}
+
+/// At 48 kHz a sine or a band corner at or above 24 kHz is refused in the bar; one typed
+/// with no stream open falls back once a stream opens, and says so.
+#[test]
+fn half_the_sample_rate_bounds_the_sine_and_the_band() {
+    let mut t = T::new();
+    t.st.rig.stimulus.generator = SignalKind::Sine;
+    bar(&mut t, BarMsg::Type(BarField::Freq));
+    t.text("30k");
+    t.key("Enter");
+    assert!(
+        typing(&t).is_some_and(|(_, e)| e.is_some()),
+        "{:?}",
+        t.st.overlay
+    );
+    t.key("Escape");
+    t.st.rig.stimulus.generator = SignalKind::Pink;
+    bar(&mut t, BarMsg::Type(BarField::Band));
+    t.text("100-30k");
+    t.key("Enter");
+    assert_eq!(
+        typing(&t).and_then(|(_, e)| e.map(str::to_owned)),
+        Some(ac2_scene::stim_bar::corner_above_half(48_000))
+    );
+    t.key("Escape");
+
+    let open = t.st.daemon().and_then(|s| s.stream.open.clone());
+    t.remirror(|s| s.stream.open = None);
+    t.st.rig.stimulus.generator = SignalKind::Sine;
+    bar(&mut t, BarMsg::Type(BarField::Freq));
+    t.text("30k");
+    t.key("Enter");
+    assert_eq!(t.st.rig.stimulus.sine.freq, Hz(30_000.0));
+    t.remirror(|s| s.stream.open = open);
+    assert_eq!(
+        t.st.rig.stimulus.sine.freq,
+        ac2_scene::stimulus::DEFAULT_SINE.freq
+    );
+    assert_eq!(
+        t.last_toast(),
+        ac2_scene::stim_bar::sine_refit(
+            Hz(30_000.0),
+            ac2_scene::stimulus::DEFAULT_SINE.freq,
+            48_000
+        )
+    );
+}
+
+/// With a sweep set up, the signal menu, the frequency and the band take no edit and say
+/// why; the level still does.
+#[test]
+fn a_run_set_up_locks_the_signal_in_the_bar() {
+    let mut t = T::new();
+    super::sweep::sweep_armed(&mut t);
+    bar(&mut t, BarMsg::Menu(BarMenu::Signal));
+    assert_eq!(t.st.overlay, Overlay::None);
+    assert_eq!(t.last_toast(), ac2_scene::stim_bar::Locked::Plan.text());
+    t.st.rig.stimulus.generator = SignalKind::Sine;
+    assert!(bar(&mut t, BarMsg::Wheel(BarField::Freq, 1)).is_empty());
+    assert_eq!(
+        t.st.rig.stimulus.sine.freq,
+        ac2_scene::stimulus::DEFAULT_SINE.freq
+    );
+    assert_eq!(t.last_toast(), ac2_scene::stim_bar::Locked::Plan.text());
+    t.type_key("L", "l");
+    assert!(typing(&t).is_some());
 }

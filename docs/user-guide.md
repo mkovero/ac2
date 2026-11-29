@@ -1174,7 +1174,7 @@ Left to right, for the rig shown (its name first when the app holds several rigs
 
 | Item | Shows | Mouse | Keys |
 |---|---|---|---|
-| **badge** | the state, below | a click does what Space or Enter would now | Space, Enter |
+| **badge** | the state, below | a click does what Space would now: arm, disarm or stop; it never fires | Space |
 | **signal** | *Pink*, *Periodic pink*, *White* or *Sine*; on the sweep view `Sweep · <name>` (the sweep measurement's) or *no sweep measurement* | a click opens the list | **0** opens it; **↑/↓** and **Enter** pick |
 | second field | a sine's frequency (`997 Hz`); a noise's band (`full band`, `100 Hz–10 kHz`); periodic pink's period (`65536 samples · 1.37 s`); a sweep's range · duration × repeats | a click types it; the wheel steps a sine's frequency by third octaves and doubles or halves a period | typed as in every frequency field (`997`, `1k`); a band as `100-10k`, `100-`, `-10k` or `full` |
 | **− level +** | `−50.0 dBFS`, then `max −10.0 dBFS`; + is greyed at the max | − and + step 1 dB; a click on the level types it; the wheel steps it | **L** types it; **↓/↑** step 1 dB from anywhere |
@@ -1182,11 +1182,13 @@ Left to right, for the rig shown (its name first when the app holds several rigs
 | running time | `0:42` while it sounds; during a run its step and time left | — | — |
 | `held by alice` and **Take over** | while another client holds the generator; its settings, which take no edit | *Take over* arms this view's stimulus in its place | — |
 
-At the right end, dim, what the keys do now (`Space arms`, `Enter fires · Space disarms`,
+At the right end, dim, what the keys do now (`Space arms`, `Space disarms`,
 `Space or Enter stops`, `Esc stops (and discards it)`), a chip per background rig whose
 stimulus is armed or playing (**▶ kettu −24 dBFS** playing, *kettu armed −24 dBFS* armed,
-with *· held by alice* when another client holds it) and **■ Stop stimulus: Shift+Esc**
-(a click stops) while anything is armed or playing.
+with *· held by alice* when another client holds it), while armed **▶ Fire: Enter** (a
+click plays what is armed: the mouse's fire is here, far from the badge, so a double click
+on the badge never arms and plays) and **■ Stop stimulus: Shift+Esc** (a click stops)
+while anything is armed or playing.
 
 | State | Badge | Edge along the bar's top |
 |---|---|---|
@@ -1205,17 +1207,29 @@ elsewhere under this name` or `playing elsewhere under this name`.
 
 A typed field takes the keys until **Enter** applies it or **Esc** leaves it unchanged:
 there Space is a character, Enter never fires and Esc stops nothing. A value the generator
-cannot play (a level above the max level, a frequency at or above half the sample rate, a
-band whose low corner is above its high one) is refused in words under the field. Changed
-while armed or playing, a field takes effect at once, and the daemon fades across a change
-of signal, band or outputs. With a window open the bar takes no click. The narrower the
+cannot play (a level above the max level or below −90 dBFS, a frequency or a band corner
+at or above half the sample rate, a band whose low corner is not below its high one) is
+refused in words under the field. A sine or band set with no audio I/O open, or remembered
+from another sample rate, that the stream's rate cannot carry falls back to 1 kHz or the
+full band when the stream opens, and a warning says so once. Changed while armed or
+playing, a field takes effect at once, and the daemon fades across a change of signal,
+band or outputs. The level steps (−/+, **↓/↑**, the wheel) only change the generator's
+own level: not with no rig connected, another client holding the stimulus, a run playing
+or the sweep view showing its measurement's level; each says why. A max level lowered
+while armed or playing brings the level down at once. While a sweep or dynamics run is set
+up (armed, not yet playing) its signal holds: the signal menu, the frequency, band and
+period say so; a level or outputs changed then are what the run plays and become the sweep
+measurement's, and when the set-up ends the generator has its own level and outputs back.
+A rig with nothing remembered starts at the defaults: pink, full band, −50 dBFS (or its
+max level). With a window open the bar takes no click. The narrower the
 window, the less the bar says: the key hint goes first, then the outputs' names give way
 to their numbers, then a noise's band; the badge, the signal, a sine's frequency and the
 level always stay. The stage view draws no bar; **L** or **0** there shows it while it
 has the keys.
 
 The level, the signal, the sine's frequency, the period and the band are remembered per
-rig in `ui.toml` (`[stimulus."<rig id>"]`), the outputs per device. **Settings › Audio
+rig in `ui.toml` (`[stimulus."<rig id>"]`), the outputs per device. Hover the frequency to
+read how the sine is played (`sine 999.76 Hz · on an FFT bin of the spectrum`). **Settings › Audio
 I/O** keeps the same choices as rows (*Stimulus signal*, *Stimulus level*).
 
 **Bin lock.** With *On an FFT bin* on, a sine is moved to the nearest bin of the
@@ -1242,7 +1256,8 @@ in Settings: `sine 1000 Hz · as typed`.
 
 A level or outputs changed while a sweep is armed become the sweep measurement's settings.
 Armed, Space disarms on every view; the next Space arms what the focused view plays. The
-stimulus bar says what the keys will do (`Space arms`, `Enter fires · Space disarms`), the
+stimulus bar says what the keys will do (`Space arms`, `Space disarms` beside **▶ Fire:
+Enter**), the
 hover of that hint what they would start: `Space arms: sweep Genelec 1 m · 3 s −50 dBFS`.
 
 ### Stopping the last transfer measurement stops the stimulus

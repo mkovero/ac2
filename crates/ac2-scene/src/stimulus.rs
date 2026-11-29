@@ -229,7 +229,7 @@ pub enum SignalChoice {
     },
 }
 
-/// A sine's frequency as its settings row and the signal dialog read it: as every
+/// A sine's frequency as its settings row and the stimulus bar read it: as every
 /// frequency field does (`997`, `1k`, `1.5 kHz`). `rate_hz` is the open stream's sample
 /// rate when known: a sine at or above half of it cannot be played.
 pub fn parse_sine_freq(text: &str, rate_hz: Option<u32>) -> Result<Hz, String> {
@@ -247,7 +247,7 @@ pub fn parse_sine_freq(text: &str, rate_hz: Option<u32>) -> Result<Hz, String> {
     Ok(Hz(hz))
 }
 
-/// The frequency row's text when Enter takes it, in Settings and in the signal dialog: a
+/// The frequency's text when Enter takes it, in Settings and in the stimulus bar: a
 /// frequency ([`parse_sine_freq`]), or what to type instead.
 pub fn typed_sine_freq(text: &str, rate_hz: Option<u32>) -> Result<Hz, String> {
     let text = text.trim();

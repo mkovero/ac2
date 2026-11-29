@@ -21,6 +21,14 @@ impl AppState {
         }
         match m {
             BarMsg::Badge => self.bar_badge(keymap, out),
+            BarMsg::Fire => {
+                if matches!(self.overlay, Overlay::Bar(_)) {
+                    self.overlay = Overlay::None;
+                }
+                if self.stim_keys() == StimKeys::Armed {
+                    self.enter_key(out);
+                }
+            }
             BarMsg::Type(f) => self.bar_type(f),
             BarMsg::Menu(menu) => {
                 let open = matches!(self.overlay, Overlay::Bar(BarEdit::Menu { menu: m, .. }) if m == menu);
@@ -35,11 +43,7 @@ impl AppState {
                 self.bar_signal(kind, out);
             }
             BarMsg::Output(c) => self.toggle_stim_output(c, out),
-            BarMsg::Level(db) => {
-                if self.bar_locked(false).is_none() {
-                    self.step_level(f64::from(db), out);
-                }
-            }
+            BarMsg::Level(db) => self.step_level_unlocked(f64::from(db), out),
             BarMsg::Wheel(f, steps) => self.bar_wheel(f, steps, out),
             BarMsg::TakeOver => {
                 self.overlay = Overlay::None;
@@ -77,17 +81,37 @@ impl AppState {
         }
     }
 
-    /// The badge clicked: what Space or Enter would do now.
+    /// Why a signal, its frequency, band or period cannot change now: the bar's locks, or a
+    /// sweep or dynamics run set up, which plays its own signal until the set-up ends.
+    fn signal_locked(&self) -> Option<Locked> {
+        self.bar_locked(false).or((self.rig.sweep.plan.is_some()
+            || self.rig.dynamics_run.plan.is_some())
+        .then_some(Locked::Plan))
+    }
+
+    /// A level step from a key, a button or the wheel: refused, in words, whenever the bar
+    /// shows a level that is not the generator's to change (the sweep measurement's,
+    /// another client's, a run's) or the max level is not known.
+    pub(super) fn step_level_unlocked(&mut self, db: f64, out: &mut Vec<Request>) {
+        if let Some(why) = self.bar_locked(false) {
+            self.warn(why.text());
+            return;
+        }
+        self.step_level(db, out);
+    }
+
+    /// The badge clicked: what Space does now (arm, disarm, stop). It never fires, so a
+    /// double click cannot arm and play; [`BarMsg::Fire`] does that.
     fn bar_badge(&mut self, keymap: &Keymap, out: &mut Vec<Request>) {
         if matches!(self.overlay, Overlay::Bar(_)) {
             self.overlay = Overlay::None;
         }
         match self.stim_keys() {
             StimKeys::Off
+            | StimKeys::Armed
             | StimKeys::Playing
             | StimKeys::ElsewhereArmed
             | StimKeys::ElsewherePlaying => self.space_key(keymap, out),
-            StimKeys::Armed => self.enter_key(out),
             StimKeys::None | StimKeys::Run => {}
         }
     }
@@ -101,9 +125,12 @@ impl AppState {
             BarField::Period => kind == SignalKind::PeriodicPink,
             BarField::Band => matches!(kind, SignalKind::Pink | SignalKind::White),
         };
-        let why = self.bar_locked(false).or((!fits
-            || self.rig.sweep.plan.is_some() && field != BarField::Level)
-            .then_some(Locked::Nothing));
+        let why = if field == BarField::Level {
+            self.bar_locked(false)
+        } else {
+            self.signal_locked()
+        }
+        .or((!fits).then_some(Locked::Nothing));
         if let Some(why) = why {
             self.warn(why.text());
             return;
@@ -117,12 +144,12 @@ impl AppState {
 
     /// A menu of the bar opens, on what is chosen now.
     pub(super) fn bar_menu(&mut self, menu: BarMenu) {
-        if let Some(why) = self.bar_locked(menu == BarMenu::Outputs) {
+        let why = match menu {
+            BarMenu::Outputs => self.bar_locked(true),
+            BarMenu::Signal => self.signal_locked(),
+        };
+        if let Some(why) = why {
             self.warn(why.text());
-            return;
-        }
-        if menu == BarMenu::Signal && self.rig.sweep.plan.is_some() {
-            self.warn(Locked::Run.text());
             return;
         }
         let index = match menu {
@@ -151,7 +178,8 @@ impl AppState {
     /// A signal picked from the menu: the sine, the period and the band as they were last
     /// set go with it.
     fn bar_signal(&mut self, kind: SignalKind, out: &mut Vec<Request>) {
-        if self.bar_locked(false).is_some() || self.rig.sweep.plan.is_some() {
+        if let Some(why) = self.signal_locked() {
+            self.warn(why.text());
             return;
         }
         let s = &self.rig.stimulus;
@@ -200,14 +228,23 @@ impl AppState {
     /// The wheel over a field: a sine a third octave per step, a period doubled or halved,
     /// the level a decibel.
     fn bar_wheel(&mut self, field: BarField, steps: i32, out: &mut Vec<Request>) {
-        if steps == 0 || self.bar_locked(false).is_some() {
+        if steps == 0 {
             return;
         }
+        if field == BarField::Level {
+            self.step_level_unlocked(f64::from(steps), out);
+            return;
+        }
+        if let Some(why) = self.signal_locked() {
+            self.warn(why.text());
+            return;
+        }
+        let rate = self.open_stream().map(|o| o.sample_rate_hz);
         let s = &self.rig.stimulus;
         match field {
-            BarField::Level => self.step_level(f64::from(steps), out),
+            BarField::Level => {}
             BarField::Freq if s.generator == SignalKind::Sine => {
-                let hz = ac2_scene::stim_bar::step_third_octave(s.sine.freq.0, steps);
+                let hz = ac2_scene::stim_bar::step_third_octave(s.sine.freq.0, steps, rate);
                 let choice = SignalChoice::Sine {
                     freq: ac2_proto::units::Hz(hz),
                     on_bin: s.sine.on_bin,
@@ -320,7 +357,7 @@ impl AppState {
                 .map(|freq| self.choose_signal(SignalChoice::Sine { freq, on_bin }, out)),
             BarField::Period => ac2_scene::stim_bar::parse_period(&text)
                 .map(|period| self.choose_signal(SignalChoice::PeriodicPink { period }, out)),
-            BarField::Band => ac2_scene::stim_bar::parse_band(&text).map(|band| {
+            BarField::Band => ac2_scene::stim_bar::parse_band(&text, rate).map(|band| {
                 self.rig.stimulus.band = band;
                 self.remember_stimulus();
                 self.resend_stimulus(out);
@@ -360,27 +397,86 @@ impl AppState {
     /// rig's max level comes down to it, so a rig whose max is below the default starts at
     /// its max and the bar never offers a level the daemon would refuse.
     pub(super) fn follow_stimulus_prefs(&mut self) {
-        if self.daemon().is_none() || self.rig.stimulus.phase != StimPhase::Idle {
+        if self.daemon().is_none() {
             return;
         }
-        if self.rig.stimulus.remembered_for != Some(self.rig.id) {
+        // Only an idle stimulus takes a rig's remembered settings: an armed one plays what
+        // it was armed with.
+        if self.rig.stimulus.phase == StimPhase::Idle
+            && self.rig.stimulus.remembered_for != Some(self.rig.id)
+        {
             self.rig.stimulus.remembered_for = Some(self.rig.id);
-            if let Some(p) = self.prefs.stimulus.get(&self.rig.id).copied() {
-                let s = &mut self.rig.stimulus;
-                s.level = p.level;
-                s.level_set = p.level != ac2_scene::stim_bar::DEFAULT_LEVEL;
-                s.generator = p.signal;
-                s.sine = p.sine;
-                s.period = p.period;
-                s.band = p.band;
-                self.sync_generator_signal();
+            // A rig with nothing remembered starts from the defaults, never from what the
+            // rig shown before had.
+            let stored = self.prefs.stimulus.get(&self.rig.id).copied();
+            let p = stored.unwrap_or_default();
+            let s = &mut self.rig.stimulus;
+            s.level = p.level;
+            s.level_set = stored.is_some() && p.level != ac2_scene::stim_bar::DEFAULT_LEVEL;
+            s.generator = p.signal;
+            s.sine = p.sine;
+            s.period = p.period;
+            s.band = p.band;
+            s.own = None;
+            s.checked_rate = None;
+            self.sync_generator_signal();
+        }
+        self.clamp_stim_level();
+        self.follow_stim_rate();
+    }
+
+    /// The level brought down to the rig's max level, in any phase: a max lowered while
+    /// armed, playing or borrowed by a run never leaves a level above it for the next arm.
+    pub(super) fn clamp_stim_level(&mut self) {
+        if let Some(c) = self.ceiling() {
+            let top = c.0.min(0.0);
+            let s = &mut self.rig.stimulus;
+            if s.level.0 > top {
+                s.level = Dbfs(top);
+            }
+            if let Some((l, _)) = &mut s.own
+                && l.0 > top
+            {
+                *l = Dbfs(top);
             }
         }
-        if self.rig.sweep.plan.is_none()
-            && let Some(c) = self.ceiling()
-            && self.rig.stimulus.level.0 > c.0
-        {
-            self.rig.stimulus.level = Dbfs(c.0.min(0.0));
+    }
+
+    /// Once a stream is open, the sine and the band checked against its rate: a value set
+    /// with no stream open, or remembered from another rate, that the rate cannot carry
+    /// falls back (the sine to 1 kHz, the band to full) and says so once.
+    fn follow_stim_rate(&mut self) {
+        let rate = self.open_stream().map(|o| o.sample_rate_hz);
+        if self.rig.stimulus.checked_rate == rate {
+            return;
+        }
+        self.rig.stimulus.checked_rate = rate;
+        let Some(r) = rate else {
+            return;
+        };
+        let s = &mut self.rig.stimulus;
+        let mut said = Vec::new();
+        let half = f64::from(r) / 2.0;
+        if s.sine.freq.0 >= half {
+            let was = s.sine.freq;
+            s.sine.freq = ac2_scene::stimulus::DEFAULT_SINE.freq;
+            said.push(ac2_scene::stim_bar::sine_refit(was, s.sine.freq, r));
+        }
+        if s.band.is_some_and(|b| {
+            [b.highpass, b.lowpass]
+                .into_iter()
+                .flatten()
+                .any(|c| !ac2_scene::stim_bar::band_fits(c, r))
+        }) {
+            s.band = None;
+            said.push(ac2_scene::stim_bar::band_refit(r));
+        }
+        if !said.is_empty() {
+            self.sync_generator_signal();
+            self.remember_stimulus();
+            for w in said {
+                self.warn(w);
+            }
         }
     }
 
@@ -437,7 +533,12 @@ impl AppState {
                 sweep: p.config.sweep,
                 repeats: p.config.repeats,
             };
-            (plays, p.config.level, p.config.outputs.clone())
+            // What will play: the daemon's once armed, else this app's own, which a level
+            // or outputs changed while armed have become (and the run takes over).
+            match mirrored {
+                Some(m) => (plays, m.level, m.outputs.clone()),
+                None => (plays, s.level, s.outputs.clone()),
+            }
         } else if let Some(m) = mirrored {
             let plays = Plays::Generator {
                 signal: m.signal,
@@ -477,6 +578,10 @@ impl AppState {
             _ => None,
         };
         let elsewhere = st.live_elsewhere();
+        let sine_note = (s.generator == SignalKind::Sine && mirrored.is_none()).then(|| {
+            let s = &st.rig.stimulus;
+            SignalChoice::of(s.generator, s.sine, s.period).chosen_text(st.sine_bins())
+        });
         let rig = st.many_rigs().then(|| st.rig_name(st.active()));
         let stop_key = STOP_ANYWHERE.label();
         let labels = d.map(|d| d.outputs.as_slice()).unwrap_or_default();
@@ -501,6 +606,8 @@ impl AppState {
             stop_key: &stop_key,
             window: st.window_over_panes(),
             sweep_idle,
+            plan: st.rig.sweep.plan.is_some() || st.rig.dynamics_run.plan.is_some(),
+            sine_note: sine_note.as_deref(),
             typing,
             signal_key: &self.global_key(CommandId::StimulusSignal),
             level_key: &self.global_key(CommandId::StimulusLevel),
@@ -512,6 +619,6 @@ impl AppState {
         self.keys
             .chords(c, crate::keys::Scope::Global)
             .first()
-            .map_or_else(|| "—".into(), |k| k.label())
+            .map_or_else(|| ac2_scene::stim_bar::NO_KEY.into(), |k| k.label())
     }
 }

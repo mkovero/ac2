@@ -35,6 +35,8 @@ fn at(state: StimState) -> BarInputs<'static> {
         stop_key: "Shift+Esc",
         window: false,
         sweep_idle: false,
+        plan: false,
+        sine_note: None,
         signal_key: "0",
         level_key: "L",
         typing: None,
@@ -56,6 +58,7 @@ fn line(b: &StimBar) -> String {
     v.extend(b.take_over.map(str::to_owned));
     v.extend(b.hint.clone());
     v.extend(b.chips.iter().map(|(t, _)| t.clone()));
+    v.extend(b.fire.map(str::to_owned));
     v.extend(b.stop.clone());
     v.join(" | ")
 }
@@ -82,14 +85,19 @@ fn armed_is_amber_with_its_keys() {
     let b = bar(&at(StimState::Armed));
     assert_eq!(
         line(&b),
-        "ARMED | Pink | full band | −50.0 dBFS | max −10.0 dBFS | out 1, 2 | Enter fires · \
-         Space disarms | ■ Stop stimulus: Shift+Esc"
+        "ARMED | Pink | full band | −50.0 dBFS | max −10.0 dBFS | out 1, 2 | Space disarms | \
+         ▶ Fire: Enter | ■ Stop stimulus: Shift+Esc"
     );
     assert_eq!(
         (b.badge_tone, b.badge_filled, b.edge),
         (Tone::Warn, true, Some(Tone::Warn))
     );
-    assert_eq!(b.badge_tip, "click: fire (Enter)");
+    // The badge never fires: a double click on it arms and disarms, and the fire is its
+    // own button at the other end.
+    assert_eq!(b.badge_tip, "click: disarm (Space) · ▶ Fire plays it");
+    assert_eq!(b.fire, Some(FIRE));
+    assert_eq!(bar(&at(StimState::Off)).fire, None);
+    assert_eq!(bar(&at(StimState::Firing)).fire, None);
     let arming = bar(&at(StimState::Arming));
     assert_eq!(arming.badge, "ARMING…");
     assert!(!arming.badge_clickable);
@@ -345,15 +353,33 @@ fn band_corners_are_typed() {
             order: FilterOrder::Fourth,
         }))
     };
-    assert_eq!(parse_band("100-10k"), b(Some(100.0), Some(10_000.0)));
-    assert_eq!(parse_band(" 80 Hz – 2 kHz "), b(Some(80.0), Some(2000.0)));
-    assert_eq!(parse_band("100-"), b(Some(100.0), None));
-    assert_eq!(parse_band("-10k"), b(None, Some(10_000.0)));
-    assert_eq!(parse_band("full"), Ok(None));
-    assert_eq!(parse_band(""), Ok(None));
-    assert_eq!(parse_band("-"), Ok(None));
-    assert_eq!(parse_band("100"), Err(BAND_FORMS.to_owned()));
-    assert!(parse_band("10k-100").is_err());
+    assert_eq!(parse_band("100-10k", None), b(Some(100.0), Some(10_000.0)));
+    assert_eq!(
+        parse_band(" 80 Hz – 2 kHz ", None),
+        b(Some(80.0), Some(2000.0))
+    );
+    assert_eq!(parse_band("100-", None), b(Some(100.0), None));
+    assert_eq!(parse_band("-10k", None), b(None, Some(10_000.0)));
+    assert_eq!(parse_band("full", None), Ok(None));
+    assert_eq!(parse_band("", None), Ok(None));
+    assert_eq!(parse_band("-", None), Ok(None));
+    assert_eq!(parse_band("100", None), Err(BAND_FORMS.to_owned()));
+    assert!(parse_band("10k-100", None).is_err());
+    // At 48 kHz a corner must be below 24 kHz; the low corner below the high one whatever
+    // the rate.
+    assert_eq!(
+        parse_band("100-20k", Some(48_000)),
+        b(Some(100.0), Some(20_000.0))
+    );
+    assert_eq!(
+        parse_band("100-24k", Some(48_000)),
+        Err(corner_above_half(48_000))
+    );
+    assert_eq!(
+        parse_band("30k-", Some(48_000)),
+        Err(corner_above_half(48_000))
+    );
+    assert!(parse_band("1k-1k", Some(48_000)).is_err());
     assert_eq!(band_text(None), "full band");
     assert_eq!(
         band_text(b(Some(100.0), None).expect("a band").as_ref()),
@@ -362,6 +388,37 @@ fn band_corners_are_typed() {
     assert_eq!(
         band_text(b(None, Some(12_500.0)).expect("a band").as_ref()),
         "below 12.5 kHz"
+    );
+}
+
+/// With a run set up, the signal and its second field take no edit; the level does.
+#[test]
+fn a_run_set_up_locks_the_signal() {
+    let mut i = at(StimState::Armed);
+    i.plan = true;
+    i.plays = Plays::Generator {
+        signal: Signal::Sine { freq: Hz(1000.0) },
+        band: None,
+    };
+    let b = bar(&i);
+    assert!(!b.signal.editable);
+    assert!(b.second.is_some_and(|(_, f)| !f.editable));
+    assert!(b.level.editable);
+}
+
+/// The sine's hover says what is played and why: on a bin, or as typed.
+#[test]
+fn the_sine_says_how_it_is_played() {
+    let mut i = at(StimState::Off);
+    i.plays = Plays::Generator {
+        signal: Signal::Sine { freq: Hz(999.76) },
+        band: None,
+    };
+    i.sine_note = Some("sine 999.76 Hz · on an FFT bin of the spectrum");
+    let tip = bar(&i).second.map(|(_, f)| f.tip).unwrap_or_default();
+    assert!(
+        tip.starts_with("sine 999.76 Hz · on an FFT bin of the spectrum · "),
+        "{tip}"
     );
 }
 
@@ -385,20 +442,50 @@ fn a_typed_level_stays_under_the_max() {
     );
     assert!(parse_level("3", None).is_err());
     assert!(parse_level("loud", None).is_err());
+    // One floor for typed and stepped levels: −90 dBFS, or a max level below it.
+    assert!(parse_level("-120", None).is_err());
+    assert_eq!(parse_level("-100", Some(Dbfs(-100.0))), Ok(Dbfs(-100.0)));
+}
+
+/// A step lands on a tenth of a decibel and between the floor and the max level, never
+/// above a max level that is not on a tenth, and never panics on a max below the floor.
+#[test]
+fn a_stepped_level_stays_between_the_floor_and_the_max() {
+    assert_eq!(
+        stepped_level(Dbfs(-50.0), 1.0, Some(Dbfs(-10.0))),
+        Dbfs(-49.0)
+    );
+    assert_eq!(
+        stepped_level(Dbfs(-20.5), 1.0, Some(Dbfs(-20.04))),
+        Dbfs(-20.04)
+    );
+    assert_eq!(stepped_level(Dbfs(-89.5), -3.0, None), Dbfs(LEVEL_FLOOR));
+    assert_eq!(
+        stepped_level(Dbfs(-100.0), 1.0, Some(Dbfs(-100.0))),
+        Dbfs(-100.0)
+    );
+    assert_eq!(
+        stepped_level(Dbfs(-100.0), -1.0, Some(Dbfs(-100.0))),
+        Dbfs(-100.0)
+    );
+    assert_eq!(stepped_level(Dbfs(-0.5), 1.0, None), Dbfs(0.0));
 }
 
 #[test]
 fn the_wheel_steps_third_octave_centres() {
-    assert_eq!(step_third_octave(1000.0, 1), 1250.0);
-    assert_eq!(step_third_octave(1000.0, -1), 800.0);
-    assert_eq!(step_third_octave(1000.0, 3), 2000.0);
+    assert_eq!(step_third_octave(1000.0, 1, None), 1250.0);
+    assert_eq!(step_third_octave(1000.0, -1, None), 800.0);
+    assert_eq!(step_third_octave(1000.0, 3, None), 2000.0);
     // Off a centre, the first step lands on the nearest centre that way.
-    assert_eq!(step_third_octave(997.0, 1), 1000.0);
-    assert_eq!(step_third_octave(1003.0, -1), 1000.0);
-    assert_eq!(step_third_octave(1003.0, 1), 1250.0);
+    assert_eq!(step_third_octave(997.0, 1, None), 1000.0);
+    assert_eq!(step_third_octave(1003.0, -1, None), 1000.0);
+    assert_eq!(step_third_octave(1003.0, 1, None), 1250.0);
     // The ends hold.
-    assert_eq!(step_third_octave(20_000.0, 1), 20_000.0);
-    assert_eq!(step_third_octave(20.0, -1), 20.0);
+    assert_eq!(step_third_octave(20_000.0, 1, None), 20_000.0);
+    assert_eq!(step_third_octave(20.0, -1, None), 20.0);
+    // Only centres under half the sample rate: at 32 kHz the top one is 12.5 kHz.
+    assert_eq!(step_third_octave(10_000.0, 5, Some(32_000)), 12_500.0);
+    assert_eq!(step_third_octave(20_000.0, -1, Some(32_000)), 12_500.0);
 }
 
 #[test]
