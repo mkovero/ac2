@@ -372,7 +372,7 @@ pub(crate) fn spectrum_scene_in(
         .zip(&peaks)
         .filter(|(_, p)| !(p.rows.is_empty() && p.dips.is_empty()))
         .collect();
-    let peak_list = (marks_on && !listed.is_empty()).then(|| list_text(&listed));
+    let peak_list = (marks_on && !listed.is_empty()).then(|| list_text(&listed, true));
     let peaks_box = peak_list
         .as_ref()
         .map(|list| peak_plate(&mut c, list, plot, readout_y, readout_box, view, theme));
@@ -520,9 +520,9 @@ pub(crate) fn peak_plate(
 /// small enough that marks a [`peaks::SPACING_OCT`] apart do not touch on a wide pane.
 pub(crate) const MARK_HALF: f32 = 4.0;
 
-/// The peak list of `listed` (each curve with its peaks and dips): `max` and `min`, a row
-/// per mark.
-pub(crate) fn list_text(listed: &[(&SpectrumTrace<'_>, &SpectrumPeaks)]) -> String {
+/// The peak list of `listed` (each curve with its peaks and dips): `max` and, while the
+/// view lists `dips`, `min`, a row per place.
+pub(crate) fn list_text(listed: &[(&SpectrumTrace<'_>, &SpectrumPeaks)], dips: bool) -> String {
     let several = listed.len() > 1;
     listed
         .iter()
@@ -530,7 +530,7 @@ pub(crate) fn list_text(listed: &[(&SpectrumTrace<'_>, &SpectrumPeaks)]) -> Stri
             // A curve's name heads its rows when the list could be read against another
             // curve's, or its levels are spread by an offset.
             let name = (several || t.offset_db != 0.0).then_some(p.name.as_str());
-            crate::peak_marks::list_text(name, &p.rows, &p.dips, None)
+            crate::peak_marks::list_text(name, &p.rows, dips.then_some(&p.dips[..]), None)
         })
         .collect::<Vec<_>>()
         .join("\n")

@@ -1826,7 +1826,13 @@ sine 999.02 Hz · on bin
 H1  −12.3 dBFS
 H2  −96.4 dB
 H3  −101.2 dB
-H4–H10  < −118.0 dB
+H4  < −118.0 dB
+H5  < −119.0 dB
+H6  < −120.0 dB
+H7  < −121.0 dB
+H8  < −122.0 dB
+H9  < −123.0 dB
+H10  < −124.0 dB
 THD  −95.1 dB · 0.00176 %
 THD+N  −88.0 dB · 0.00398 %
 ```
@@ -1839,10 +1845,10 @@ THD+N  −88.0 dB · 0.00398 %
   dB re the fundamental, named and coloured as on the sweep's distortion view. Each is
   marked on the curve with a diamond and its name in the same colour (H1 too). Harmonics
   are read up to the 10th, as far as they lie below half the sample rate.
-- **`H4–H10  < −118.0 dB`** — a limit, not a reading: these harmonics do not stand out of
-  the floor, so each is below its floor and by how much cannot be known. They share one
-  row at the highest of their floors (`H4, H6–H10` when they are not neighbours) and have
-  no mark.
+- **`H4  < −118.0 dB`** — a limit, not a reading: this harmonic does not stand out of
+  the floor, so it is below its floor and by how much cannot be known. It has no mark.
+  Every harmonic keeps its own row, read or not, so the plate keeps its size and each
+  value its place while harmonics come and go at the floor.
 - **THD** — the power of the harmonics that were read, re the fundamental, in dB and
   percent. With none read it is a limit, `THD  < −112.3 dB`: every harmonic at its floor.
 - **THD+N** — everything but the fundamental and DC, re the fundamental.
@@ -2261,7 +2267,8 @@ turning hold on again; a change of the measurement's frequency grid drops it.
 **Tracking** marks the five highest peaks and the five deepest dips of one curve and lists
 them on the **peak list**, a plate you can drag and size ([Moving the plates and their text
 size](#moving-the-plates-and-their-text-size)): `max` and `min`, each row rank, frequency
-and value, strongest first (`1  1.00 kHz  −32.0 dBFS (band)` on a spectrum, the value's
+and value, strongest first, always five rows each (a place with no peak reads `—`, so the
+list keeps its size and the rows their places as peaks come and go) (`1  1.00 kHz  −32.0 dBFS (band)` on a spectrum, the value's
 quantity in parentheses as the cursor readout gives it; `1  1.99 kHz  +4.9 dB` on a
 transfer function). Tracking draws no hold line: the marks and the list say where the peaks
 are, and a hold line under them would only crowd them. One curve is tracked, not every

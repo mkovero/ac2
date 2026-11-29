@@ -61,11 +61,14 @@ fn tracked_peaks_are_listed_under_the_cursor_and_marked() {
         &Theme::dark(),
         SIZE,
     );
-    // The transfer's list shape: `max` then `min`, each row rank, frequency, level.
+    // The transfer's list shape: `max` then `min`, each row rank, frequency, level; every
+    // place has its row, so the list keeps its size as peaks come and go.
     assert_eq!(
         s.peak_list.as_deref(),
         Some(
-            "max\n1  1.00 kHz  −32.0 dBFS (band)\n2  100 Hz  −40.0 dBFS (band)\n3  3.98 kHz  −50.0 dBFS (band)\nmin\n1  400 Hz  −70.0 dBFS (band)"
+            "max\n1  1.00 kHz  −32.0 dBFS (band)\n2  100 Hz  −40.0 dBFS (band)\n\
+             3  3.98 kHz  −50.0 dBFS (band)\n4  —\n5  —\n\
+             min\n1  400 Hz  −70.0 dBFS (band)\n2  —\n3  —\n4  —\n5  —"
         )
     );
     assert_eq!(s.peaks.len(), 1);
@@ -236,10 +239,10 @@ fn a_dragged_peak_list_moves_and_scales_but_the_marks_stay() {
     let auto = scene(&view(PlotChrome::Full));
     let mut v = view(PlotChrome::Full);
     v.plates.peaks.move_to(0.0, 1.0);
-    v.plates.peaks.set_scale(2.0);
+    v.plates.peaks.set_scale(1.5);
     let s = scene(&v);
     let b = s.peaks_box.expect("the peak list's plate");
-    assert_eq!(b.scale, 2.0);
+    assert_eq!(b.scale, 1.5);
     assert_eq!(b.rect.x, s.plot.x + crate::legend::INSET);
     assert_eq!(b.rect.bottom(), s.plot.bottom() - crate::legend::INSET);
     let row = s.scene.layers[2]
@@ -247,7 +250,7 @@ fn a_dragged_peak_list_moves_and_scales_but_the_marks_stay() {
         .iter()
         .find(|l| l.text == "1  1.00 kHz  −32.0 dBFS (band)")
         .expect("list drawn");
-    assert_eq!(row.size, 2.0 * Theme::dark().small_font_size);
+    assert_eq!(row.size, 1.5 * Theme::dark().small_font_size);
     let marks = |s: &SpectrumScene| -> Vec<_> { s.peaks[0].rows.iter().map(|r| r.mark).collect() };
     assert_eq!(marks(&s), marks(&auto));
     // The cursor values stay where the scene puts them.

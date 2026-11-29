@@ -1,7 +1,7 @@
 use super::*;
 use crate::canvas::tests::intersects;
 use crate::plate::PlateKind;
-use crate::spectrum::harmonics::{RATIO_DB_MIN, orders_text, rows};
+use crate::spectrum::harmonics::{RATIO_DB_MIN, rows};
 use crate::spectrum::peaks::Peak;
 use ac2_proto::frame::{
     HARMONIC_DB_MIN, HarmonicLevel, HarmonicReading, HarmonicUnreadable, SpecHarmonics,
@@ -102,7 +102,13 @@ fn a_sine_on_a_bin_reads_its_harmonics_thd_and_thd_n() {
          H1  −12.3 dBFS\n\
          H2  −96.4 dB\n\
          H3  −101.2 dB\n\
-         H4–H10  < −118.0 dB\n\
+         H4  < −118.0 dB\n\
+         H5  < −119.0 dB\n\
+         H6  < −120.0 dB\n\
+         H7  < −121.0 dB\n\
+         H8  < −122.0 dB\n\
+         H9  < −123.0 dB\n\
+         H10  < −124.0 dB\n\
          THD  −95.1 dB · 0.00176 %\n\
          THD+N  −88.0 dB · 0.00398 %"
     );
@@ -139,7 +145,13 @@ fn thd_n_between_bins_is_a_limit_while_leakage_is_in_it() {
          H1  −12.3 dBFS\n\
          H2  −96.4 dB\n\
          H3  −101.2 dB\n\
-         H4–H10  < −118.0 dB\n\
+         H4  < −118.0 dB\n\
+         H5  < −119.0 dB\n\
+         H6  < −120.0 dB\n\
+         H7  < −121.0 dB\n\
+         H8  < −122.0 dB\n\
+         H9  < −123.0 dB\n\
+         H10  < −124.0 dB\n\
          THD  −95.1 dB · 0.00176 %\n\
          THD+N  < −31.0 dB · window leakage (sine between bins)"
     );
@@ -174,20 +186,25 @@ fn no_resolved_harmonic_leaves_thd_a_limit() {
         text(&h, LevelScale::Dbfs),
         "sine 999.02 Hz · on bin\n\
          H1  −12.3 dBFS\n\
-         H2–H10  < −123.0 dB\n\
+         H2  < −123.0 dB\n\
+         H3  < −124.0 dB\n\
+         H4  < −125.0 dB\n\
+         H5  < −126.0 dB\n\
+         H6  < −127.0 dB\n\
+         H7  < −128.0 dB\n\
+         H8  < −129.0 dB\n\
+         H9  < −130.0 dB\n\
+         H10  < −131.0 dB\n\
          THD  < −112.3 dB\n\
          THD+N  −88.0 dB · 0.00398 %"
     );
 }
 
-/// Unresolved orders share one row at the highest of their limits, runs of neighbours
-/// folded; an unresolved harmonic standing over its floor is below its level.
+/// Every order keeps its own row whether it is resolved or not, so a harmonic crossing its
+/// floor changes a value and never the number or the order of the rows; an unresolved one
+/// reads below the larger of its level and its floor.
 #[test]
-fn unresolved_orders_fold_into_one_limit_row() {
-    assert_eq!(orders_text(&[4]), "H4");
-    assert_eq!(orders_text(&[4, 5, 6, 7, 8, 9, 10]), "H4–H10");
-    assert_eq!(orders_text(&[4, 6, 7, 8, 9, 10]), "H4, H6–H10");
-    assert_eq!(orders_text(&[2, 4, 6]), "H2, H4, H6");
+fn every_order_keeps_its_row_resolved_or_not() {
     let mut h = on_bin();
     if let HarmonicReading::Read { harmonics, .. } = &mut h.reading {
         *harmonics = vec![
@@ -198,10 +215,27 @@ fn unresolved_orders_fold_into_one_limit_row() {
             harmonic(6, -122.0, -122.0, false),
         ];
     }
-    let rows = text(&h, LevelScale::Dbfs);
+    let before = text(&h, LevelScale::Dbfs);
     assert_eq!(
-        rows.lines().skip(2).take(3).collect::<Vec<_>>(),
-        ["H2  −96.4 dB", "H4  −90.0 dB", "H3, H5–H6  < −117.0 dB"]
+        before.lines().skip(2).take(5).collect::<Vec<_>>(),
+        [
+            "H2  −96.4 dB",
+            "H3  < −117.0 dB",
+            "H4  −90.0 dB",
+            "H5  < −121.0 dB",
+            "H6  < −122.0 dB"
+        ]
+    );
+    // H3 rises over its floor, H4 sinks under it: the same rows, other values.
+    if let HarmonicReading::Read { harmonics, .. } = &mut h.reading {
+        harmonics[1] = harmonic(3, -110.0, -119.0, true);
+        harmonics[2] = harmonic(4, -125.0, -119.5, false);
+    }
+    let after = text(&h, LevelScale::Dbfs);
+    assert_eq!(after.lines().count(), before.lines().count());
+    assert_eq!(
+        after.lines().skip(3).take(2).collect::<Vec<_>>(),
+        ["H3  −110.0 dB", "H4  < −119.5 dB"]
     );
 }
 
@@ -407,7 +441,7 @@ fn the_plate_goes_over_or_beside_a_plate_dragged_into_its_corner() {
     assert!(b.bottom() < legend.y, "{b:?} {legend:?}");
     assert!(b.y >= s.plot.y);
 
-    let s = scene(Viewport::new(800.0, 170.0));
+    let s = scene(Viewport::new(800.0, 260.0));
     let legend = s.legend_box.as_ref().expect("legend").plate.rect;
     let b = s.harmonics_box.expect("plate").rect;
     assert!(b.x > legend.right(), "{b:?} {legend:?}");
@@ -415,7 +449,7 @@ fn the_plate_goes_over_or_beside_a_plate_dragged_into_its_corner() {
     assert!(b.bottom() <= s.plot.bottom());
 }
 
-/// Dragged to the bottom-left at twice the text size, the plate sits there; the marks
+/// Dragged to the bottom-left at one and a half times the text size, the plate sits there; the marks
 /// stay on the curve.
 #[test]
 fn a_dragged_plate_stays_where_it_was_dropped() {
@@ -423,10 +457,10 @@ fn a_dragged_plate_stays_where_it_was_dropped() {
     let auto = scene_of(Some(&h), &view(PlotChrome::Full));
     let mut v = view(PlotChrome::Full);
     v.plates.harmonics.move_to(0.0, 1.0);
-    v.plates.harmonics.set_scale(2.0);
+    v.plates.harmonics.set_scale(1.5);
     let s = scene_of(Some(&h), &v);
     let b = s.harmonics_box.expect("plate");
-    assert_eq!(b.scale, 2.0);
+    assert_eq!(b.scale, 1.5);
     assert_eq!(b.rect.x, s.plot.x + crate::legend::INSET);
     assert_eq!(b.rect.bottom(), s.plot.bottom() - crate::legend::INSET);
     let row = s.scene.layers[2]
@@ -434,7 +468,7 @@ fn a_dragged_plate_stays_where_it_was_dropped() {
         .iter()
         .find(|l| l.text == "THD  −95.1 dB · 0.00176 %")
         .expect("row drawn");
-    assert_eq!(row.size, 2.0 * Theme::dark().small_font_size);
+    assert_eq!(row.size, 1.5 * Theme::dark().small_font_size);
     assert_eq!(s.harmonics[0].marks, auto.harmonics[0].marks);
 }
 

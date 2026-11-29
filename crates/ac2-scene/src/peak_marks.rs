@@ -63,23 +63,30 @@ pub(crate) fn triangle(
 }
 
 /// The list as drawn: the curve's `name` when the rows could be read against another
-/// curve's, then `max` and `min` with their rows (a group without rows is left out), then
-/// `tail` (a transfer's comb).
+/// curve's, then `max` and `min` (`None`: the view lists no dips), then `tail` (a
+/// transfer's comb). Each group always has its heading and
+/// [`TRACKED`](crate::spectrum::peaks::TRACKED) rows, a place without a peak reading no
+/// value: peaks come and go with the signal, and a list that grew and shrank with them
+/// would move every row under the eye that follows one.
 pub(crate) fn list_text(
     name: Option<&str>,
     max: &[PeakRow],
-    min: &[PeakRow],
+    min: Option<&[PeakRow]>,
     tail: Option<&str>,
 ) -> String {
-    let mut lines: Vec<&str> = Vec::new();
-    lines.extend(name);
-    for (head, rows) in [("max", max), ("min", min)] {
-        if !rows.is_empty() {
-            lines.push(head);
-            lines.extend(rows.iter().map(|r| r.text.as_str()));
+    let mut lines: Vec<String> = Vec::new();
+    lines.extend(name.map(str::to_owned));
+    for (head, rows) in [("max", Some(max)), ("min", min)] {
+        let Some(rows) = rows else { continue };
+        lines.push(head.to_owned());
+        for k in 0..crate::spectrum::peaks::TRACKED.max(rows.len()) {
+            lines.push(match rows.get(k) {
+                Some(r) => r.text.clone(),
+                None => format!("{}  {}", k + 1, crate::format::NO_VALUE),
+            });
         }
     }
-    lines.extend(tail);
+    lines.extend(tail.map(str::to_owned));
     lines.join("\n")
 }
 

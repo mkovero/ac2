@@ -102,27 +102,6 @@ fn ratio_both(db: f64) -> String {
     }
 }
 
-/// `H4`, `H4–H10`, `H4, H6–H10`: orders (ascending) with each run of neighbours folded.
-pub fn orders_text(orders: &[u8]) -> String {
-    let mut runs: Vec<(u8, u8)> = Vec::new();
-    for &k in orders {
-        match runs.last_mut() {
-            Some((_, hi)) if u16::from(*hi) + 1 == u16::from(k) => *hi = k,
-            _ => runs.push((k, k)),
-        }
-    }
-    runs.iter()
-        .map(|&(lo, hi)| {
-            if lo == hi {
-                order_name(lo)
-            } else {
-                format!("{}–{}", order_name(lo), order_name(hi))
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
 /// What an unresolved harmonic is below: the larger of its level and its floor, as the
 /// daemon's distortion limit counts it.
 fn limit_of(h: &HarmonicLevel) -> f64 {
@@ -154,22 +133,19 @@ pub fn rows(h: &SpecHarmonics, scale: LevelScale) -> Vec<HarmonicRow> {
         ]),
         order: Some(1),
     });
-    for k in harmonics.iter().filter(|k| k.resolved) {
+    // A row per order, each at its own place whether it is resolved or not: a harmonic
+    // that dips under its floor and comes back must not move the rows the eye is on.
+    // An unresolved one is below its own floor.
+    for k in harmonics {
+        let text = if k.resolved {
+            ratio_text(k.level.0, false)
+        } else {
+            ratio_text(limit_of(k), true)
+        };
         out.push(HarmonicRow {
-            text: format!("{}  {}", order_name(k.order), ratio_text(k.level.0, false)),
+            text: format!("{}  {text}", order_name(k.order)),
             order: Some(k.order),
         });
-    }
-    // Each unresolved harmonic is below its own floor; one row for all of them is true
-    // only at the highest of those.
-    let unresolved: Vec<&HarmonicLevel> = harmonics.iter().filter(|k| !k.resolved).collect();
-    if let Some(limit) = unresolved.iter().map(|k| limit_of(k)).reduce(f64::max) {
-        let orders: Vec<u8> = unresolved.iter().map(|k| k.order).collect();
-        out.push(row(format!(
-            "{}  {}",
-            orders_text(&orders),
-            ratio_text(limit, true)
-        )));
     }
     out.push(row(match thd {
         Some(thd) => format!("THD  {}", ratio_both(thd.0)),

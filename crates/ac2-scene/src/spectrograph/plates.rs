@@ -65,7 +65,7 @@ pub(super) fn tracked_marks(
         l.clip = Some(plot);
         c.overlay.labels.push(l);
     }
-    let list = crate::spectrum::list_text(&[(t, p)]);
+    let list = crate::spectrum::list_text(&[(t, p)], false);
     let b = crate::spectrum::peak_plate(c, &list, plot, top, readout, view, theme);
     (peaks, Some(list), Some(b))
 }

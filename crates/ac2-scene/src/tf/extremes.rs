@@ -114,13 +114,19 @@ pub(super) fn extremes(
 }
 
 /// The list as drawn: the curve's name when others are shown beside it, then `max` and
-/// `min` with their rows, then the comb.
+/// `min` with their rows, then the comb's line.
 pub(super) fn list_text(e: &TfExtremes, named: bool) -> String {
+    let no_comb = crate::readout::comb_text(f64::NAN, 0.0);
     crate::peak_marks::list_text(
         named.then_some(e.name.as_str()),
         &e.max,
-        &e.min,
-        e.comb.as_ref().map(|c| c.text.as_str()),
+        Some(&e.min),
+        // The comb's line keeps its place while no comb is read.
+        Some(
+            e.comb
+                .as_ref()
+                .map_or(no_comb.as_str(), |c| c.text.as_str()),
+        ),
     )
 }
 
