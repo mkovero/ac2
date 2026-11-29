@@ -340,6 +340,9 @@ pub struct Stimulus {
     pub rate_warned: Option<u32>,
     /// A run's borrowed level was lowered by the max level, not by the operator.
     pub clamped: bool,
+    /// When the wheel last raised the level (`now_s`): raising is rate-limited in time, so
+    /// a trackpad's momentum cannot sweep a sounding level up.
+    pub wheel_raised_at: Option<f64>,
 }
 
 impl Default for Stimulus {
@@ -363,6 +366,7 @@ impl Default for Stimulus {
             checked_rate: None,
             rate_warned: None,
             clamped: false,
+            wheel_raised_at: None,
         }
     }
 }

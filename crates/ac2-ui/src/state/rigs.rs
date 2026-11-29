@@ -453,6 +453,11 @@ impl AppState {
         self.follow_rig_ids(&ids);
         self.close_duplicates();
         self.settle_pins();
+        // The stage view draws no bar: whatever led into it (W, F, undo, a layout
+        // restored), a field or menu of the bar left open there would take the keys unseen.
+        if self.stage_view() && matches!(self.overlay, super::Overlay::Bar(_)) {
+            self.overlay = super::Overlay::None;
+        }
         if !tick {
             self.refresh_rig_lists();
         }

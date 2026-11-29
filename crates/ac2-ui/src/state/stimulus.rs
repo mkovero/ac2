@@ -475,9 +475,64 @@ impl AppState {
     pub(super) fn end_any_plan(&mut self) {
         self.rig.sweep.arm_after_stop = false;
         self.rig.sweep.releasing = false;
-        self.rig.sweep.run = None;
-        self.rig.dynamics_run.run = None;
         self.end_sweep_mode();
+    }
+
+    /// The first mirror after the link came back, once it names this client: a run this
+    /// client followed is still followed when the daemon lists it as this client's (its
+    /// result is then shown as ever); one it does not list is gone.
+    pub(super) fn confirm_runs(&mut self) {
+        if !self.rig.sweep.confirm_runs {
+            return;
+        }
+        let Some(me) = self.my_client_id().cloned() else {
+            return;
+        };
+        self.rig.sweep.confirm_runs = false;
+        let (sweep, dynamics) = self.daemon().map_or((None, None), |s| {
+            (
+                s.sweep.as_ref().filter(|r| r.owner == me).map(|r| r.id),
+                s.dynamics.as_ref().filter(|r| r.owner == me).map(|r| r.id),
+            )
+        });
+        if self.rig.sweep.run.is_some() && self.rig.sweep.run != sweep {
+            self.rig.sweep.run = None;
+        }
+        if self.rig.dynamics_run.run.is_some() && self.rig.dynamics_run.run != dynamics {
+            self.rig.dynamics_run.run = None;
+        }
+    }
+
+    /// A run set up whose measurement changed (another client, or an edit here) or went
+    /// since Space: Enter would play what the daemon holds, not what the bar shows, so the
+    /// set-up ends and the stimulus disarms as a stop does. Only before Enter: a fire sends
+    /// the bar's settings as the measurement's own.
+    pub(super) fn follow_plan_config(&mut self, out: &mut Vec<Request>) {
+        if !matches!(
+            self.rig.stimulus.phase,
+            StimPhase::Arming | StimPhase::Armed
+        ) {
+            return;
+        }
+        let changed = if let Some(p) = &self.rig.sweep.plan {
+            let same = self.meas(p.meas).is_some_and(
+                |m| matches!(&m.config.kind, MeasKind::Sweep { config } if *config == p.config),
+            );
+            (!same).then(|| p.name.clone())
+        } else if let Some(p) = &self.rig.dynamics_run.plan {
+            let same = self.meas(p.meas).is_some_and(
+                |m| matches!(&m.config.kind, MeasKind::Dynamics { config } if *config == p.config),
+            );
+            (!same).then(|| p.name.clone())
+        } else {
+            None
+        };
+        let Some(name) = changed else {
+            return;
+        };
+        self.end_any_plan();
+        self.stop_stimulus_here(out);
+        self.warn(ac2_scene::stim_rows::plan_changed(&name));
     }
 
     /// The operator chose the level: the generator's own when nothing borrows it, else the

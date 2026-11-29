@@ -138,6 +138,14 @@ fn outputs_set_under_a_sweep_are_the_generators() {
     t.key("ArrowDown");
     t.key("S");
     assert_eq!(t.st.rig.stimulus.outputs, run_outputs);
+    assert!(
+        dialog(&t)
+            .notice
+            .as_deref()
+            .is_some_and(|n| n.ends_with("once the run set up ends (this app)")),
+        "{:?}",
+        dialog(&t).notice
+    );
     t.key("Escape");
     t.key("Escape");
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
@@ -145,8 +153,8 @@ fn outputs_set_under_a_sweep_are_the_generators() {
     assert_eq!(t.st.rig.stimulus.outputs, vec![1]);
 }
 
-/// The wheel raises a level at most a decibel per frame, however many rows a fling sends;
-/// down it goes as far as asked.
+/// The wheel raises a level at most a decibel per tenth of a second, however many rows a
+/// fling sends over however many frames; down it goes as far as asked.
 #[test]
 fn a_wheel_fling_raises_the_level_one_decibel() {
     let mut t = T::new();
@@ -155,8 +163,22 @@ fn a_wheel_fling_raises_the_level_one_decibel() {
     t.conn(ConnEvent::Stimulus(StimEvent::Armed));
     bar(&mut t, BarMsg::Wheel(BarField::Level, 12));
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-29.0));
+    // The fling's next frames, within the tenth of a second: no further rise.
+    bar(&mut t, BarMsg::Wheel(BarField::Level, 12));
+    bar(&mut t, BarMsg::Wheel(BarField::Level, 3));
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-29.0));
+    let now = t.st.now_s;
+    t.st.apply(
+        Msg::Tick {
+            now_s: now + 0.1,
+            dt_s: 0.1,
+        },
+        &t.keys.clone(),
+    );
+    bar(&mut t, BarMsg::Wheel(BarField::Level, 12));
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-28.0));
     bar(&mut t, BarMsg::Wheel(BarField::Level, -12));
-    assert_eq!(t.st.rig.stimulus.level, Dbfs(-41.0));
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-40.0));
 }
 
 /// A sweep's level lowered by the max, not by the operator, is not stored as its level:
@@ -177,6 +199,21 @@ fn a_sweep_level_the_max_lowered_is_not_stored() {
         ac2_scene::stim_rows::sweep_above_max("Sweep 1", Dbfs(-50.0), Dbfs(-60.0))
     );
     bar(&mut t, BarMsg::Level(-1));
+    let r = t.key("Enter");
+    assert!(
+        r.iter().any(|x| matches!(x, Request::Sweep { .. })),
+        "{r:?}"
+    );
+}
+
+/// The max raised back over the sweep's level: its own level is back and Enter plays it.
+#[test]
+fn a_max_raised_again_gives_the_sweep_its_level_back() {
+    let mut t = T::new();
+    super::sweep::sweep_armed(&mut t);
+    t.remirror(|s| s.generator.ceiling = Dbfs(-60.0));
+    t.remirror(|s| s.generator.ceiling = Dbfs(0.0));
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-50.0));
     let r = t.key("Enter");
     assert!(
         r.iter().any(|x| matches!(x, Request::Sweep { .. })),
@@ -258,4 +295,184 @@ fn a_rate_change_never_changes_an_armed_signal() {
         t.st.rig.stimulus.sine.freq,
         ac2_scene::stimulus::DEFAULT_SINE.freq
     );
+}
+
+/// This app firing pink at −20 dBFS, the outputs menu open on the bar.
+fn firing_with_menu_open() -> T {
+    let mut t = T::new();
+    t.put(PaneKind::Transfer);
+    t.pink_at(-20.0);
+    t.key("Space");
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    t.key("Enter");
+    t.conn(ConnEvent::Stimulus(StimEvent::Set { firing: true }));
+    let mut s = daemon_state();
+    s.generator.owner = Some(ClientId("c1".into()));
+    s.generator.armed = true;
+    s.generator.firing = true;
+    s.generator.settings = Some(t.st.rig.stimulus.settings());
+    t.conn(mirror(s));
+    bar(&mut t, BarMsg::Menu(ac2_scene::stim_bar::BarMenu::Outputs));
+    assert!(matches!(t.st.overlay, Overlay::Bar(_)));
+    t
+}
+
+/// A bar menu open when the stage view comes, by any route, closes: the stage view draws
+/// no bar, so Space, Enter and Esc are the stimulus keys again and no output is ticked
+/// unseen.
+#[test]
+fn the_stage_view_closes_a_bar_menu_by_any_route() {
+    let routes: [(&str, Event); 3] = [
+        ("W twice", |t| {
+            for _ in 0..2 {
+                t.st.apply(Msg::Command(CommandId::MaximisePane), &t.keys.clone());
+            }
+        }),
+        ("W, then F", |t| {
+            t.st.apply(Msg::Command(CommandId::MaximisePane), &t.keys.clone());
+            t.st.apply(Msg::Command(CommandId::Fullscreen), &t.keys.clone());
+        }),
+        ("restored or undone", |t| {
+            t.st.fullscreen = true;
+            t.st.panes_only = true;
+            let now = t.st.now_s;
+            t.st.apply(
+                Msg::Tick {
+                    now_s: now + 0.01,
+                    dt_s: 0.01,
+                },
+                &t.keys.clone(),
+            );
+        }),
+    ];
+    for (what, route) in routes {
+        for key in ["Space", "Enter", "Escape"] {
+            let mut t = firing_with_menu_open();
+            let outputs = t.st.rig.stimulus.outputs.clone();
+            route(&mut t);
+            assert!(t.st.stage_view(), "{what}");
+            assert!(matches!(t.st.overlay, Overlay::None), "{what}");
+            let r = t.key(key);
+            assert!(
+                r.iter().any(|x| matches!(x, Request::StimStop)),
+                "{what}, {key}: {r:?}"
+            );
+            assert_eq!(t.st.rig.stimulus.outputs, outputs, "{what}, {key}");
+        }
+    }
+}
+
+/// The sweep's measurement edited (here or by another client) or deleted after Space: the
+/// set-up ends, disarmed, and Enter cannot play settings the bar never showed.
+#[test]
+fn a_sweep_measurement_changed_after_space_disarms() {
+    for deleted in [false, true] {
+        let mut t = T::new();
+        super::sweep::sweep_armed(&mut t);
+        let mut s = t.st.daemon().cloned().expect("a daemon state");
+        if deleted {
+            s.measurements.retain(|m| m.config.name != "Sweep 1");
+        } else {
+            for m in &mut s.measurements {
+                if let MeasKind::Sweep { config } = &mut m.config.kind {
+                    config.level = Dbfs(-20.0);
+                }
+            }
+        }
+        let r = t.conn(mirror(s));
+        assert!(r.iter().any(|x| matches!(x, Request::StimStop)), "{r:?}");
+        assert_eq!(
+            t.last_toast(),
+            ac2_scene::stim_rows::plan_changed("Sweep 1")
+        );
+        assert!(t.st.rig.sweep.plan.is_none());
+        let r = t.key("Enter");
+        assert!(
+            !r.iter().any(|x| matches!(x, Request::Sweep { .. })),
+            "{r:?}"
+        );
+    }
+}
+
+/// The same for a dynamics run set up.
+#[test]
+fn a_dynamics_measurement_changed_after_space_disarms() {
+    let mut t = dynamics_armed();
+    let name =
+        t.st.rig
+            .dynamics_run
+            .plan
+            .as_ref()
+            .map(|p| p.name.clone())
+            .expect("a plan");
+    let mut s = t.st.daemon().cloned().expect("a daemon state");
+    for m in &mut s.measurements {
+        if let MeasKind::Dynamics { config } = &mut m.config.kind {
+            config.carrier = Hz(500.0);
+        }
+    }
+    let r = t.conn(mirror(s));
+    assert!(r.iter().any(|x| matches!(x, Request::StimStop)), "{r:?}");
+    assert_eq!(t.last_toast(), ac2_scene::stim_rows::plan_changed(&name));
+    assert!(t.st.rig.dynamics_run.plan.is_none());
+}
+
+/// Arming a dynamics run, before the daemon says what it plays, the bar shows the run's
+/// carrier, not the operator's pink.
+#[test]
+fn an_arming_dynamics_run_shows_its_carrier() {
+    let (mut t, _) = super::dynamics::pane_with_run();
+    t.pink_at(-30.0);
+    let mut out = Vec::new();
+    t.st.arm_dynamics(super::dynamics::MEAS, None, false, &mut out);
+    let b = t.st.stim_bar();
+    let text = b.signal.text.to_lowercase();
+    assert!(
+        text.contains("sine") && !text.contains("pink"),
+        "{:?}",
+        b.signal
+    );
+}
+
+/// The link lost and found again: a run the daemon still lists as this client's is still
+/// followed; one it does not list is dropped.
+#[test]
+fn a_run_the_daemon_still_lists_is_followed_after_reconnecting() {
+    for listed in [true, false] {
+        let mut t = T::new();
+        let run = sweep_run(SweepStatus::Playing { repeat: 1 });
+        t.st.rig.sweep.run = Some(run.id);
+        t.conn(ConnEvent::Failed {
+            down: ac2_scene::chrome::RigDown::Unreachable,
+            target: "local daemon".into(),
+            error: "not responding".into(),
+            retry_in: std::time::Duration::from_secs(2),
+        });
+        let mut s = daemon_state();
+        if listed {
+            s.sweep = Some(run.clone());
+        }
+        t.connect(s);
+        assert_eq!(t.st.rig.sweep.run.is_some(), listed, "listed: {listed}");
+    }
+}
+
+/// A change refused while armed: the level the daemon still plays is the bar's again.
+#[test]
+fn a_refused_change_takes_back_what_the_daemon_plays() {
+    let mut t = T::new();
+    t.pink_at(-30.0);
+    t.key("Space");
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed));
+    let settings = t.st.rig.stimulus.settings();
+    t.remirror(|s| {
+        s.generator.owner = Some(ClientId("c1".into()));
+        s.generator.armed = true;
+        s.generator.settings = Some(settings);
+    });
+    let r = bar(&mut t, BarMsg::Level(1));
+    assert!(!r.is_empty());
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-29.0));
+    t.conn(ConnEvent::Stimulus(StimEvent::Failed("refused".into())));
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
 }

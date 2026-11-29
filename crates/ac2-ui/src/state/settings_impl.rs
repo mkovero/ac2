@@ -566,6 +566,7 @@ impl AppState {
     pub(super) fn stimulus_ticks_now(&mut self, out: &mut Vec<Request>) {
         let open_outputs = self.open_stream().map(|o| o.config.output_channels);
         let labels = self.daemon().map(|s| s.outputs.clone()).unwrap_or_default();
+        let borrowed = self.rig.stimulus.own.is_some();
         let Overlay::Settings(s) = &mut self.overlay else {
             return;
         };
@@ -595,7 +596,12 @@ impl AppState {
                 .find(|o| o.channel == c)
                 .and_then(|o| o.device_name.clone())
         });
-        d.notice = Some(format!("the stimulus plays on {names} (this app)"));
+        // A run set up plays its own outputs: these are the generator's, for after it.
+        d.notice = Some(if borrowed {
+            ac2_scene::stim_rows::outputs_after_run(&names)
+        } else {
+            format!("the stimulus plays on {names} (this app)")
+        });
         if let Some(dev) = device {
             self.prefs
                 .outputs

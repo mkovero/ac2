@@ -187,6 +187,9 @@ pub struct SweepUi {
     /// The mirrored run's step (any client's run) and when this client first saw it, in
     /// `now_s`: the progress strip counts the time within a step from it.
     pub step_seen: Option<(SweepId, SweepStatus, f64)>,
+    /// A link found again: the runs this client followed are kept only once the daemon's
+    /// first mirror with this client's id shows them as this client's.
+    pub confirm_runs: bool,
     /// A finished run's result: once its data is in, the sweep pane's level axis frames it.
     pub fit: Option<TraceId>,
 }

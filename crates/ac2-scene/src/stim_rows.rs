@@ -102,6 +102,18 @@ pub fn sweep_above_max(name: &str, level: Dbfs, max: Dbfs) -> String {
     )
 }
 
+/// A run set up whose measurement changed or went before Enter: what Enter would play is
+/// no longer what the bar shows, so it is disarmed.
+pub fn plan_changed(name: &str) -> String {
+    format!("{name} changed: arm it again")
+}
+
+/// Outputs ticked in Settings while a run is set up: they are the generator's, taken once
+/// the run ends.
+pub fn outputs_after_run(names: &str) -> String {
+    format!("the stimulus plays on {names} once the run set up ends (this app)")
+}
+
 /// A level step that cannot go higher.
 pub fn at_max(max: f64) -> String {
     format!("at the max level {}", format::dbfs(max))

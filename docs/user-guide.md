@@ -1214,8 +1214,8 @@ from another sample rate, that the stream's rate cannot carry falls back to 1 kH
 full band when the stream opens, and a warning says so once; armed or playing, nothing
 changes under it: the warning says so and the fallback waits until it stops. Changed while armed or
 playing, a field takes effect at once, and the daemon fades across a change of signal,
-band or outputs. The level steps (−/+, **↓/↑**, the wheel; the wheel raises at most 1 dB a frame
-however fast it is turned, and lowers as far as it is turned) only change the generator's
+band or outputs. The level steps (−/+, **↓/↑**, the wheel; the wheel raises at most 1 dB per tenth of a
+second however fast or long it is turned, and lowers as far as it is turned) only change the generator's
 own level: not with no rig connected, another client holding the stimulus, a run playing
 or the sweep view showing its measurement's level; each says why. A max level lowered
 while armed or playing brings the level down at once; idle, the lowered level is what the
@@ -1226,15 +1226,21 @@ period say so; a sweep's level or outputs changed then are what it plays and bec
 measurement's; a dynamics run plays its bursts at their own levels on its own outputs, so
 its level and outputs hold too. Outputs ticked in Settings meanwhile are the generator's.
 When the set-up ends (a stop, an arm refused, the link lost or found again, the daemon
-restarted) the generator has its own level and outputs back; a sweep armed replaces a
+restarted) the generator has its own level and outputs back; a run already playing that
+the daemon still lists as this app's is followed on after the link comes back. A
+measurement edited (here or by another client) or deleted between Space and Enter disarms
+its set-up (*Sweep 1 changed: arm it again*), so Enter only plays what the bar shows. A
+change refused while armed or playing puts back the level and outputs the daemon still
+plays; a sweep armed replaces a
 dynamics set-up and the other way round. The Settings signal and level rows hold as the
 bar does.
 A rig with nothing remembered starts at the defaults: pink, full band, −50 dBFS (or its
 max level). With a window open the bar takes no click. The narrower the
 window, the less the bar says: the key hint goes first, then the outputs' names give way
 to their numbers, then a noise's band; the badge, the signal, a sine's frequency and the
-level always stay. The stage view draws nothing of the generator: no bar, and **L**, **0**
-and the outputs-menu command do nothing there (no menu, prompt or toast); Space, Enter, Esc,
+level always stay. The stage view draws nothing of the generator: no bar (a field or menu of
+the bar open when it comes closes), and **L**, **0** and the outputs-menu command do
+nothing there (no menu, prompt or toast); Space, Enter, Esc,
 Shift+Esc and the level arrows work as anywhere.
 
 The level, the signal, the sine's frequency, the period and the band are remembered per

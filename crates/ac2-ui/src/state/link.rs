@@ -64,6 +64,9 @@ impl AppState {
                     name,
                 });
                 self.end_any_plan();
+                // The runs followed are kept only once the daemon shows them as this
+                // client's.
+                self.rig.sweep.confirm_runs = true;
                 self.drop_meas_edits(out);
                 self.remember_rig();
                 if let Overlay::Settings(s) = &mut self.overlay {
@@ -111,9 +114,13 @@ impl AppState {
                     // Another daemon holds no lease of this app's, nor any run it set up.
                     self.rig.stimulus.phase = StimPhase::Idle;
                     self.end_any_plan();
+                    self.rig.sweep.run = None;
+                    self.rig.dynamics_run.run = None;
                 }
                 self.rig.drop_outdated_frames();
                 self.meas_mirrored(reborn, out);
+                self.confirm_runs();
+                self.follow_plan_config(out);
                 self.bind_own_file();
                 let gone_traces: BTreeSet<TraceId> = match self.daemon() {
                     Some(s) if !reborn => {

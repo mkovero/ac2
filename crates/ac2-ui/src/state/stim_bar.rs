@@ -13,6 +13,10 @@ use super::*;
 use crate::keys::STOP_ANYWHERE;
 use crate::prefs::StimPrefs;
 
+/// The wheel raises the level by at most a decibel per this many seconds: 10 dB a second at
+/// most, slow enough to stop before a sounding signal is loud, however long a fling runs.
+const WHEEL_RAISE_S: f64 = 0.1;
+
 impl AppState {
     pub(super) fn bar_msg(&mut self, m: BarMsg, keymap: &Keymap, out: &mut Vec<Request>) {
         // A window over the panes has the mouse: the bar under it takes no click.
@@ -235,9 +239,24 @@ impl AppState {
             return;
         }
         if field == BarField::Level {
-            // A trackpad fling sends many rows in one frame: up, the level rises at most a
-            // decibel per frame, so a sounding signal never jumps; down is always safe.
-            self.step_level_unlocked(f64::from(steps.min(1)), out);
+            // A trackpad fling sends many rows over many frames: up, the level rises at most
+            // a decibel per WHEEL_RAISE_S, so a sounding signal never runs away; down is
+            // always safe.
+            if steps < 0 {
+                self.step_level_unlocked(f64::from(steps), out);
+                return;
+            }
+            let now = self.now_s;
+            if self
+                .rig
+                .stimulus
+                .wheel_raised_at
+                .is_some_and(|t| now - t < WHEEL_RAISE_S)
+            {
+                return;
+            }
+            self.rig.stimulus.wheel_raised_at = Some(now);
+            self.step_level_unlocked(1.0, out);
             return;
         }
         if let Some(why) = self.signal_locked() {
@@ -441,6 +460,15 @@ impl AppState {
             return;
         };
         let top = c.0.min(0.0);
+        // A sweep's level the max lowered, the max raised again over it: the sweep's own
+        // level is back and Enter plays it.
+        if self.rig.stimulus.clamped
+            && let Some(p) = &self.rig.sweep.plan
+            && p.config.level.0 <= top
+        {
+            self.rig.stimulus.level = p.config.level;
+            self.rig.stimulus.clamped = false;
+        }
         let s = &mut self.rig.stimulus;
         let lowered = s.level.0 > top;
         if lowered {
@@ -581,6 +609,14 @@ impl AppState {
                 band: m.band,
             };
             (plays, m.level, m.outputs.clone())
+        } else if st.rig.dynamics_run.plan.is_some() {
+            // Arming a dynamics run, before the daemon says what it plays: the run's carrier
+            // at its loudest burst, as set up, not the operator's generator.
+            let plays = Plays::Generator {
+                signal: s.signal,
+                band: None,
+            };
+            (plays, s.level, s.outputs.clone())
         } else if sweep_idle {
             match sweep_meas {
                 Some((name, c)) => (
@@ -614,7 +650,8 @@ impl AppState {
             _ => None,
         };
         let elsewhere = st.live_elsewhere();
-        let sine_note = (s.generator == SignalKind::Sine && mirrored.is_none()).then(|| {
+        let own_sine = s.generator == SignalKind::Sine && st.rig.dynamics_run.plan.is_none();
+        let sine_note = (own_sine && mirrored.is_none()).then(|| {
             let s = &st.rig.stimulus;
             SignalChoice::of(s.generator, s.sine, s.period).chosen_text(st.sine_bins())
         });

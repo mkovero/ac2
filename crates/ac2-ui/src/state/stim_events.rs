@@ -117,6 +117,14 @@ impl AppState {
                 } else {
                     self.rig.sweep.arm_after_stop = false;
                 }
+                // A change refused while armed or playing: the daemon plays what it had, so
+                // the bar (and the next Enter) take that back rather than what was refused.
+                if matches!(was, StimPhase::Armed | StimPhase::Firing)
+                    && let Some(g) = self.daemon().and_then(|s| s.generator.settings.clone())
+                {
+                    self.rig.stimulus.level = g.level;
+                    self.rig.stimulus.outputs = g.outputs;
+                }
                 self.fault(ac2_scene::stim_bar::refused(&msg));
             }
         }
