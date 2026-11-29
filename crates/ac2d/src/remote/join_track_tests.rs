@@ -58,7 +58,7 @@ fn source_of(theirs: u32) -> Box<SourceState> {
         name: "ketunkolo".into(),
         clocks: Clocks {
             system: SystemClock::Synced { maxerror_us: 100 },
-            rtc: true,
+            rtc: ac2_proto::model::RtcState::NotRead,
             capture: None,
             stamp_map: None,
         },
