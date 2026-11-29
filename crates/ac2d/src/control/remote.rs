@@ -707,7 +707,7 @@ impl Control {
                 streaming_for: report.and_then(|x| x.streaming_for),
                 disagree: report.and_then(|x| match x.disagree {
                     Some(crate::remote::Disagree::By(by)) => Some(by),
-                    _ => None,
+                    Some(crate::remote::Disagree::AgreeAgain) | None => None,
                 }),
                 agree_again: report
                     .is_some_and(|x| x.disagree == Some(crate::remote::Disagree::AgreeAgain)),
@@ -721,13 +721,18 @@ impl Control {
             let held = watch.hold(&evidence, now);
             let track = report.map(|x| &x.tracking);
             // Tracking starts where the clocks are not locked by rate (not by nominal rate,
-            // which the resampler cannot cover) and every input of the rig is placed by
-            // system time, so no Can't tell is ever tracked.
-            let on_system_time = stream_inputs.iter().filter(|x| x.rig == r.rig).all(|x| {
-                joined
-                    .and_then(|j| j.inputs.iter().find(|i| i.slot == x.slot))
-                    .is_some_and(|i| i.anchor == Some(Anchor::SystemTime))
-            });
+            // which the resampler cannot cover) and every input of the rig the source
+            // captures is placed by system time, so no Can't tell is ever tracked.
+            let placed: Vec<_> = stream_inputs
+                .iter()
+                .filter(|x| x.rig == r.rig)
+                .map(|x| joined.and_then(|j| j.inputs.iter().find(|i| i.slot == x.slot)))
+                .filter(|i| i.is_none_or(|i| i.audio != RemoteAudio::NotCaptured))
+                .collect();
+            let on_system_time = !placed.is_empty()
+                && placed
+                    .iter()
+                    .all(|i| i.is_some_and(|i| i.anchor == Some(Anchor::SystemTime)));
             if let (Some(t), Some(rt)) = (track, &self.stream)
                 && matches!(
                     held,

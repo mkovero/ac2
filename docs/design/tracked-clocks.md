@@ -569,16 +569,26 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   first may not be captured). The shown `by` follows it; while it lies within the anchor's
   span the relation reads Can't tell `ClocksAgreeAgain` (the inputs are still placed on
   arrival, so nothing across the rigs may average). Once it has lain inside the span, an
-  eighth of a period in from its lower edge (the least is the freshest frame's, so every
-  frame passes the anchor's own test; a source a little ahead is where agreeing clocks sit
-  over a fast link) and a hand-off in from its upper one, `[−period + period/8,
-  link − period]`, for `AGREE_S` (90 s: the stamp line's minute and slack, so a step's ramp
-  is behind it), the inputs re-anchor as above, the count of forward re-anchors kept. A
-  second whose frames span more than 2 s has a stall in it and starts the run over. The
-  anchor then lies inside its span, so it costs the ring and one slip, no wait. A re-anchor
-  that finds them disagreeing after all doubles the wait (to an hour), and so does a
-  disagreement that comes within ten minutes of the inputs going back to system time; ten
-  minutes on system time first, and it starts over at 90 s. A later disagreement leaves
+  eighth of a period in from either edge, `[−period + period/8, link − period/8]`, for
+  `AGREE_S` (the least is the freshest frame's, so every frame passes the anchor's lower
+  test and the second's least its upper one; a source a little ahead is where agreeing
+  clocks sit over a fast link, one standing far behind over a slow one), the inputs
+  re-anchor as above, the count of forward re-anchors kept. `AGREE_S` is 90 s, the stamp
+  line's minute and slack, so a step's ramp is behind it. A second whose least lies more
+  than 5 ms (`AGREE_STEADY_S`) from the run's first starts the run over: the clocks still
+  move. A slew enters the band long before it ends; an anchor in it would read the stamp
+  line's fit while its window still held the slew's tail (about 100 samples off at 48 kHz
+  40 s after a 500 ppm slew), and the servo's hand-over would move the map by that. NTP's
+  fastest slew moves 5 ms in 10 s, so the line's minute at the run's end holds none of it,
+  and the hand-over moves the map by the drift since the anchor alone. A stall of more than 2 s between the rig's frames drops the second it fell in and
+  is not counted into the wait, which runs on from the next fresh second (a run started
+  over at each stall would keep a link that stalls now and then on arrival for good at the
+  hour's wait); an index that steps back starts the run over.
+  The anchor then lies inside its span, so it costs the ring and one slip, no wait. A
+  re-anchor that finds them disagreeing after all doubles the wait (to an hour), and so
+  does a disagreement that comes within ten minutes of the inputs going back to system
+  time; ten minutes on system time first, and it starts over at 90 s. A later disagreement
+  leaves
   through the step, `NotPlaced` and re-anchor path, which needs a real step, its hold and
   20 s: no flapping at the band's edge.
 - **What `SystemClock::Synced` does at a step (Linux):** a step goes through the kernel's

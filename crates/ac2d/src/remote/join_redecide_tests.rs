@@ -30,6 +30,24 @@ struct Ran {
     /// Seconds input 0 was on arrival for clocks that disagreed while the rig reported no
     /// disagreement at all: a relation that would vouch for it.
     vouched: u32,
+    /// Seconds the rig's two inputs, both anchored, were anchored differently.
+    mixed: u32,
+    /// At the end of each second, samples: how far the stamp lines' fits place the remote
+    /// capture from where their clocks put it.
+    line_err: Vec<f64>,
+    /// The source's sample clock against this rig's, ppm.
+    ppm: f64,
+}
+
+/// What the fits of both rigs' stamp lines add to where their clocks place the remote
+/// capture now, samples.
+fn line_err(p: &mut Pair) -> f64 {
+    let err = |l: &mut Option<SteppedLine>, at: u64| {
+        l.as_mut()
+            .map_or(0.0, |l| l.offset_ns(at) - l.ahead_ns(at) as f64)
+    };
+    let (theirs, ours) = (stamp(p.local(p.remote)), stamp(p.next as f64));
+    (err(&mut p.b_line, theirs) - err(&mut p.a_line, ours)) * f64::from(RATE) * 1e-9
 }
 
 /// Runs `p` for `secs`, re-sending `Track` as the control thread does (`tracked`: the stream
@@ -41,9 +59,16 @@ fn ran(p: &mut Pair, tracked: &mut u32, secs: u32) -> Ran {
     let mut disagree = Vec::new();
     let mut blocks = Vec::new();
     let mut relation = None;
-    let (mut waited, mut vouched) = (0, 0);
+    let (mut waited, mut vouched, mut mixed) = (0, 0, 0);
+    let mut errs = Vec::new();
     for n in 0..secs {
         p.run(1.0);
+        errs.push(line_err(p));
+        if let [Some(a), Some(b)] = [0, 1].map(|n| p.joiner.inputs[n].anchor)
+            && a != b
+        {
+            mixed += 1;
+        }
         // The report as sent: its rig and inputs of one moment.
         if let Some((inputs, rigs)) = p.report() {
             match rigs[0].disagree {
@@ -89,7 +114,34 @@ fn ran(p: &mut Pair, tracked: &mut u32, secs: u32) -> Ran {
         relation,
         waited,
         vouched,
+        mixed,
+        line_err: errs,
+        ppm: p.ppm,
     }
+}
+
+/// The servo's hand-over, slip `h` of the run (the anchor's the one before it): it moves the
+/// map from the anchor's k to the servo's placement, no audio. k holds still while the servo
+/// follows the source's drift against this rig, so the move is that drift since the anchor
+/// (7 ppm: −0.34 samples a second), plus whatever the stamp lines' fits were off by at the
+/// anchor, which the servo, once their windows hold nothing but a line, does not repeat. The
+/// wait counts from the clocks standing still, so the fits' error is that of the line's
+/// minute alone, here none: the errors at the ends of the second the anchor came in bound
+/// it. Three samples of slack for the servo's fit residual and the rounding of k.
+fn handed_over(r: &Ran, h: usize, case: &str) {
+    let ((at, _), (t, slip)) = (r.slipped[h - 1], r.slipped[h]);
+    let drift = -r.ppm * 1e-6 * f64::from(RATE) * (t - at);
+    let n = (at as usize).min(r.line_err.len() - 2);
+    let (e0, e1) = (r.line_err[n.saturating_sub(1)], r.line_err[n]);
+    assert!(
+        e0.abs().max(e1.abs()) < 1.0,
+        "{case}: anchored on a settling line: {r:?}"
+    );
+    let (lo, hi) = (-e0.max(e1) + drift - 3.0, -e0.min(e1) + drift + 3.0);
+    assert!(
+        (lo..=hi).contains(&(slip as f64)),
+        "{case}: hand-over {slip} outside {lo:.1}..={hi:.1}: {r:?}"
+    );
 }
 
 /// From boot with the remote rig's system clock on `line`: anchored on arrival for clocks
@@ -139,7 +191,7 @@ fn agreed(r: &Ran, case: &str) {
     assert_eq!(r.streams, 1, "{case}: {r:?}");
     assert_eq!((r.slips, r.counted), (2, 1), "{case}: {r:?}");
     assert!(r.slipped[0].1.abs() < 2400, "{case}: {r:?}");
-    assert!(r.slipped[1].1.abs() < 256, "{case}: {r:?}");
+    handed_over(r, 1, case);
     assert!(r.gap_s < 0.25, "{case}: {r:?}");
     assert!(r.tracked_at_end, "{case}: {r:?}");
     assert_eq!(r.relation, Some(PeerRelation::Tracked), "{case}: {r:?}");
@@ -207,21 +259,66 @@ fn slow_clocks_slewing_in_over_a_slow_link_are_tracked_unattended() {
     agreed(&r, "6 ms ahead over 4 ms of transit");
 }
 
-/// The rig's first input never sent (not captured on the source): its other input still
-/// goes back to system time once the clocks agree, read from its own frames.
+/// The source further behind than the link offset, slewing in to inside it, its stream
+/// restarting while its inputs are on arrival with the second input's frames lost until the
+/// clocks would agree: the restart's decision is the rig's, never a mixed rig, and once the
+/// clocks agree for the wait both inputs go back to system time, tracked.
+#[test]
+fn slow_a_restart_while_the_clocks_disagree_never_mixes_the_rigs_inputs() {
+    let link = link_ns();
+    let mut p = Pair::new(7.0);
+    p.b_line = Some(SteppedLine::new(0, -(link + 30_000_000)).slewing(0, 500.0, 60_000_000));
+    p.unstamped = Some(0..u64::from(RATE) / 2);
+    let mut tracked = u32::MAX;
+    p.run(20.0);
+    assert!(
+        disagreeing(&p.joiner.inputs[1].anchor),
+        "{:?}",
+        p.joiner.inputs[1].anchor
+    );
+    p.incarnation = inc(2);
+    p.lose = Some(p.remote..p.remote + 100 * u64::from(RATE));
+    let r = ran(&mut p, &mut tracked, 240);
+    assert_eq!(r.mixed, 0, "{r:?}");
+    assert_eq!(r.vouched, 0, "{r:?}");
+    let both: Vec<_> = p.joiner.inputs.iter().map(|i| i.anchor).collect();
+    assert_eq!(both, [Some(Anchor::SystemTime); 2], "{r:?}");
+    assert!(r.tracked_at_end, "{r:?}");
+    assert_eq!(r.relation, Some(PeerRelation::Tracked), "{r:?}");
+}
+
+/// The rig's first input not captured on the source: its other input goes back to system
+/// time once the clocks agree, read from its own frames, and its stamps feed the windows and
+/// the servo, which tracks it.
 #[test]
 fn slow_clocks_that_agree_again_are_read_without_the_first_channel() {
     let mut p = Pair::new(7.0);
+    let mut s = source();
+    if let Some(st) = &mut s.stream {
+        st.inputs.retain(|i| i.channel != 3);
+    }
+    p.link.try_send(LinkFrame::Source(s)).expect("queued");
     p.silent = Some(3);
     p.b_line = Some(SteppedLine::new(0, 50_000_000).slewing(0, 500.0, -50_000_000));
+    let mut tracked = u32::MAX;
     p.run(10.0);
     assert!(
         disagreeing(&p.joiner.inputs[1].anchor),
         "{:?}",
         p.joiner.inputs[1].anchor
     );
-    p.run(230.0);
+    for _ in 0..240 {
+        p.run(1.0);
+        follow(&mut p, &mut tracked);
+        p.take();
+    }
     assert_eq!(p.joiner.inputs[1].anchor, Some(Anchor::SystemTime));
+    let report = p.joiner.rigs[0].track.report(p.joiner.latest);
+    let relation =
+        crate::remote::tracked::tracked_relation(PeerRelation::Agree, true, Some(&report), RIG);
+    assert_eq!(relation, PeerRelation::Tracked);
+    let (_, rigs) = p.report().expect("reported");
+    assert!(rigs[0].long.is_some(), "{:?}", rigs[0].long);
 }
 
 /// Clocks a second apart, one slewing in at 500 ppm, NTP's most: the disagreement said
@@ -260,7 +357,7 @@ fn slow_a_step_of_a_second_that_reverses_is_tracked_again_unattended() {
     assert_eq!(r.streams, 2, "{r:?}");
     // Onto arrival, back onto system time, then the hand-over.
     assert_eq!((r.slips, r.counted), (3, 2), "{r:?}");
-    assert!(r.slipped[2].1.abs() < 256, "{r:?}");
+    handed_over(&r, 2, "reversing");
     assert!(r.gap_s < 1.5, "{r:?}");
     assert!(r.waited >= 85, "{r:?}");
     assert_eq!(r.vouched, 0, "{r:?}");
@@ -268,8 +365,63 @@ fn slow_a_step_of_a_second_that_reverses_is_tracked_again_unattended() {
     assert_eq!(r.relation, Some(PeerRelation::Tracked), "{r:?}");
 }
 
+/// The link offset of [`Pair`], ns.
+fn link_ns() -> i64 {
+    let mut p = Pair::new(7.0);
+    p.run(1.0);
+    (p.joiner.link as f64 * 1e9 / f64::from(RATE)) as i64
+}
+
+/// The source 20 ms further behind than the link offset, slewing in 4 s to 20 ms inside
+/// it, its second input's frames lost for the first 8 s: the first input anchors while the
+/// clocks disagree, the second once they would agree.
+fn straddling() -> Pair {
+    let link = link_ns();
+    let mut p = Pair::new(7.0);
+    p.b_line = Some(SteppedLine::new(0, -(link + 20_000_000)).slewing(0, 10_000.0, 40_000_000));
+    p.lose = Some(0..8 * u64::from(RATE));
+    // Not a system time before the epoch: the first frames carry none.
+    p.unstamped = Some(0..u64::from(RATE) / 2);
+    p
+}
+
+/// A rig's clocks agree or they do not, for all its inputs: inputs that start on either
+/// side of the link offset anchor alike, and while one is on arrival the rig says so.
+#[test]
+fn inputs_whose_ages_straddle_the_link_offset_anchor_alike() {
+    let mut p = straddling();
+    for n in 0..12 {
+        p.run(1.0);
+        let a: Vec<_> = p.joiner.inputs.iter().map(|i| i.anchor).collect();
+        if n >= 9 {
+            assert!(disagreeing(&a[0]), "{n} s: {a:?}");
+            assert_eq!(a[0], a[1], "{n} s");
+        }
+        if let Some((inputs, rigs)) = p.report() {
+            let on_arrival = inputs.iter().any(|i| disagreeing(&i.anchor));
+            assert!(!on_arrival || rigs[0].disagree.is_some(), "{n} s: {a:?}");
+        }
+    }
+}
+
+/// The joiner itself says the clocks agree again while its inputs wait on arrival.
+#[test]
+fn the_joiner_reports_clocks_that_agree_again() {
+    let mut p = straddling();
+    p.run(12.0);
+    assert!(disagreeing(&p.joiner.inputs[0].anchor));
+    let (_, rigs) = p.report().expect("reported");
+    assert_eq!(rigs[0].disagree, Some(crate::remote::Disagree::AgreeAgain));
+}
+
 mod agreeing {
     use super::super::place::{AGREE_MAX_S, AGREE_S, Agreeing, Read, Span};
+    use ac2_proto::model::{Anchor, ArrivalReason};
+    use ac2_proto::units::Seconds;
+
+    const DISAGREE: Anchor = Anchor::Arrival {
+        reason: ArrivalReason::ClocksDisagree { by: Seconds(0.1) },
+    };
 
     const SPAN: Span = Span {
         rate: 48_000.0,
@@ -308,11 +460,12 @@ mod agreeing {
         );
     }
 
-    /// Clocks that agree, the source a little ahead (inside the guard) or behind: once the
-    /// wait has passed the inputs re-anchor; the disagreement read is none throughout.
+    /// Clocks that agree, the source a little ahead or standing far behind (each a guard in
+    /// from the span's edge): once the wait has passed the inputs re-anchor; the
+    /// disagreement read is none throughout.
     #[test]
     fn clocks_inside_the_band_reanchor_after_the_wait_either_side() {
-        for age in [-200, 0, 2000, 4800 - 256] {
+        for age in [-256 + 32, 0, 2000, 4800 - 256, 4800 - 128, 4800 - 32] {
             let mut a = Agreeing::new();
             let mut at = 1 << 20;
             let (reads, fired) = feed(&mut a, &mut at, 100.0, age);
@@ -322,13 +475,13 @@ mod agreeing {
         }
     }
 
-    /// At the anchor's edges, inside its span but not one guard or hand-off in: no re-anchor,
-    /// and nothing said to disagree; beyond them, the amount.
+    /// At the anchor's edges, inside its span but not one guard in: no re-anchor, and nothing
+    /// said to disagree; beyond them, the amount.
     #[test]
     fn clocks_at_or_past_the_spans_edge_never_reanchor() {
         for (age, by) in [
             (-240, None),
-            (4800 - 255, None),
+            (4800 - 31, None),
             (4800, None),
             (-256 - 48, Some(48.0 / 48_000.0)),
             (4800 + 480, Some(-0.01)),
@@ -350,7 +503,7 @@ mod agreeing {
         for _ in 0..8 {
             let (_, fired) = feed(&mut a, &mut at, AGREE_MAX_S + 10.0, 0);
             waits.push(fired[0]);
-            a.anchored(true, at);
+            a.anchored(&DISAGREE, at);
         }
         about(
             &waits,
@@ -369,7 +522,7 @@ mod agreeing {
         for _ in 0..7 {
             let (_, fired) = feed(&mut a, &mut at, AGREE_MAX_S + 10.0, 0);
             waits.push(fired[0]);
-            a.anchored(false, at);
+            a.anchored(&Anchor::SystemTime, at);
             a.drop_run();
             at += 300 * 48_000;
         }
@@ -380,7 +533,52 @@ mod agreeing {
         about(&fired[..1], &[AGREE_S]);
     }
 
-    /// A stall in the rig's frames is not time in the band: the run starts over after it.
+    /// Clocks slewing within the band (500 ppm, 24 samples a second): the wait counts only
+    /// once they stand still, so the stamp line's minute at the anchor holds no slew.
+    #[test]
+    fn clocks_slewing_inside_the_band_wait_until_they_stand_still() {
+        let mut a = Agreeing::new();
+        let mut at = 1 << 20;
+        let from = at;
+        let mut fired = None;
+        let mut age = 0;
+        while fired.is_none() && at < from + 400 * 48_000 {
+            at += SPAN.period as u64;
+            let t = (at - from) as f64 / SPAN.rate;
+            // 4000 samples in 166 s, then still.
+            age = (t.min(166.0) * 24.0) as i64;
+            if a.read(at, age, SPAN).is_some_and(|r| r.reanchor) {
+                fired = Some(t);
+            }
+        }
+        assert_eq!(age, 3984);
+        let fired = fired.expect("re-anchored");
+        // The run starts within 5 ms (240 samples, 10 s) of where the clocks stop.
+        assert!(
+            (156.0 + AGREE_S..=166.0 + AGREE_S + 1.1).contains(&fired),
+            "{fired}"
+        );
+    }
+
+    /// A re-anchor that lands on arrival for want of a synced clock compared nothing: the
+    /// wait neither doubles nor counts as the inputs back on system time.
+    #[test]
+    fn a_reanchor_onto_an_unsynced_clock_leaves_the_wait_alone() {
+        let mut a = Agreeing::new();
+        let mut at = 1 << 20;
+        feed(&mut a, &mut at, 100.0, 0);
+        let unsynced = Anchor::Arrival {
+            reason: ArrivalReason::SystemClock,
+        };
+        a.anchored(&unsynced, at);
+        a.drop_run();
+        at += 300 * 48_000;
+        let (_, fired) = feed(&mut a, &mut at, 100.0, 0);
+        about(&fired, &[AGREE_S]);
+    }
+
+    /// A stall in the rig's frames is no time in the band: the wait runs on after it from
+    /// where it stood, the stall not counted.
     #[test]
     fn a_stall_is_not_counted_into_the_wait() {
         let mut a = Agreeing::new();
@@ -389,7 +587,55 @@ mod agreeing {
         assert!(fired.is_empty());
         at += 120 * 48_000;
         let (_, fired) = feed(&mut a, &mut at, 100.0, 0);
-        assert_eq!(fired.len(), 1);
-        assert!(fired[0] > AGREE_S - 1.1, "{fired:?}");
+        about(&fired, &[AGREE_S - 60.0]);
+    }
+
+    /// A stall that begins right after a second closes is not counted either.
+    #[test]
+    fn a_stall_right_after_a_second_closes_is_not_counted() {
+        let mut a = Agreeing::new();
+        let mut at: u64 = 1 << 20;
+        let from = at;
+        let mut closed = 0;
+        while closed < 30 {
+            at += SPAN.period as u64;
+            closed += usize::from(a.read(at, 0, SPAN).is_some());
+        }
+        let before = (at - from) as f64 / SPAN.rate;
+        at += 120 * 48_000;
+        let (_, fired) = feed(&mut a, &mut at, 100.0, 0);
+        about(&fired, &[AGREE_S - before]);
+    }
+
+    /// The wait grown to an hour, a link that stalls a few seconds every 500 s: the inputs
+    /// still re-anchor after an hour of agreeing clocks, 100 s into the eighth stretch.
+    #[test]
+    fn stalls_now_and_then_do_not_hold_off_the_hours_wait() {
+        let mut a = Agreeing::new();
+        let mut at = 1 << 20;
+        for _ in 0..6 {
+            feed(&mut a, &mut at, AGREE_MAX_S + 10.0, 0);
+            a.anchored(&DISAGREE, at);
+        }
+        let mut fired = Vec::new();
+        let mut stretches = 0;
+        while fired.is_empty() && stretches < 9 {
+            fired = feed(&mut a, &mut at, 500.0, 0).1;
+            stretches += 1;
+            at += 3 * 48_000;
+        }
+        assert_eq!(stretches, 8);
+        about(&fired, &[100.0]);
+    }
+
+    /// This rig's index stepping back: the run starts over.
+    #[test]
+    fn an_index_that_steps_back_starts_the_run_over() {
+        let mut a = Agreeing::new();
+        let mut at = 1 << 20;
+        feed(&mut a, &mut at, 60.0, 0);
+        at -= 10 * 48_000;
+        let (_, fired) = feed(&mut a, &mut at, 100.0, 0);
+        about(&fired, &[AGREE_S]);
     }
 }

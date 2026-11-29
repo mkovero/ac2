@@ -160,22 +160,20 @@ impl Joiner {
         }
     }
 
-    /// Whether every anchored input of rig `r` is on arrival for clocks that disagreed.
+    /// Whether an input of rig `r` is on arrival for clocks that disagreed. Its inputs anchor
+    /// alike ([`super::anchor`]); any one on arrival is enough that nothing vouches for the
+    /// rig's placement and that the rig is re-decided.
     pub(super) fn on_arrival_disagreeing(&self, r: usize) -> bool {
-        let mut anchored = self
-            .inputs
-            .iter()
-            .filter(|i| i.rig == r && i.k.is_some())
-            .peekable();
-        anchored.peek().is_some()
-            && anchored.all(|i| {
-                matches!(
+        self.inputs.iter().any(|i| {
+            i.rig == r
+                && i.k.is_some()
+                && matches!(
                     i.anchor,
                     Some(Anchor::Arrival {
                         reason: ArrivalReason::ClocksDisagree { .. }
                     })
                 )
-            })
+        })
     }
 
     /// Inputs on arrival because the system clocks disagreed go back to system time once
@@ -224,6 +222,7 @@ impl Joiner {
         rig.long = RateWindow::new(self.rate, CROSS_LONG_S, CROSS_STEP_S);
         rig.short = RateWindow::new(self.rate, CROSS_SHORT_S, CROSS_STEP_S);
         rig.window_gap = false;
+        rig.deciding.clear();
         if forward {
             rig.track.bump_reanchored();
         } else {
@@ -249,7 +248,12 @@ pub(super) const AGREE_MAX_S: f64 = 3600.0;
 /// The inputs on system time this long before the clocks disagree again: a separate event,
 /// met at the first wait again.
 const AGREE_REFILL_S: f64 = 600.0;
-/// A second whose frames span more than this has a stall in it: its reading is stale.
+/// A second's least age this far from the run's first starts the run over: the clocks still
+/// move. NTP holds a clock on a network well within it, and its fastest slew (500 ppm) moves
+/// this far in 10 s, so the stamp line's minute at the run's end holds none of a slew.
+const AGREE_STEADY_S: f64 = 0.005;
+/// Frames of the rig this far apart have a stall between them: the second it fell in reads
+/// stale.
 const AGREE_STALL_S: f64 = 2.0;
 
 /// What a rig's frame ages are judged against, samples of this rig.
@@ -272,17 +276,21 @@ pub(super) struct Read {
 
 /// Whether a rig's inputs on arrival for clocks that disagreed may go back to system time:
 /// once each second's least frame age has lain inside the anchor's span `[−period, link]`,
-/// a guard in from its lower edge and a hand-off in from its upper one, for the wait. The
-/// least is the freshest frame's, so every frame of the second passes the anchor's own test
-/// with margin; the inset keeps a clock that agrees only at the span's edge, where one
-/// second's delivery decides, from re-anchoring.
+/// a guard in from either edge, for the wait. The anchor judges each frame against the lower
+/// edge and the least over a second against the upper one; the second's least, a guard
+/// inside both, passes either with margin, so a clock that agrees only at the span's very
+/// edge, where one frame's delivery decides, does not re-anchor. The wait counts from the
+/// clocks standing still in the band ([`AGREE_STEADY_S`]).
 #[derive(Debug)]
 pub(super) struct Agreeing {
-    /// This rig's index from which every second's least age lay in the inner band.
-    since: Option<u64>,
+    /// This rig's index from which every second's least age lay in the inner band, and the
+    /// least of its first second.
+    since: Option<(u64, i64)>,
     /// The second being read: its first index of this rig, and the least age, in samples,
     /// of the rig's frames placed in it.
     second: Option<(u64, i64)>,
+    /// This rig's index at the rig's last frame read.
+    last: Option<u64>,
     wait_s: f64,
     /// This rig's index when the inputs last went back to system time.
     agreed_at: Option<u64>,
@@ -295,16 +303,18 @@ impl Agreeing {
         Self {
             since: None,
             second: None,
+            last: None,
             wait_s: AGREE_S,
             agreed_at: None,
             pending: false,
         }
     }
 
-    /// No reading: the run in the band starts over.
+    /// No reading, or this rig's index stepped: the run in the band starts over.
     pub(super) fn drop_run(&mut self) {
         self.since = None;
         self.second = None;
+        self.last = None;
     }
 
     /// A frame of the rig `age` samples old at this rig's index `latest`: the second it
@@ -319,13 +329,19 @@ impl Agreeing {
                 (self.wait_s * 2.0).min(AGREE_MAX_S)
             };
         }
-        if self
-            .second
-            .is_some_and(|(from, _)| latest.saturating_sub(from) as f64 > AGREE_STALL_S * span.rate)
-        {
-            // The frames stopped: what the second held, and the run, are stale.
-            self.drop_run();
+        match self.last {
+            Some(last) if latest < last => self.drop_run(),
+            Some(last) if (latest - last) as f64 > AGREE_STALL_S * span.rate => {
+                // The frames stopped: what the second held is stale, and the stall is no
+                // time the clocks were seen to agree.
+                self.second = None;
+                if let Some((since, _)) = &mut self.since {
+                    *since += latest - last;
+                }
+            }
+            _ => {}
         }
+        self.last = Some(latest);
         let (from, least) = self.second.get_or_insert((latest, age));
         *least = (*least).min(age);
         if (latest.saturating_sub(*from) as f64) < span.rate {
@@ -341,7 +357,7 @@ impl Agreeing {
             None
         };
         let guard = span.period / 8;
-        let inner = -span.period + guard..=span.link - span.period;
+        let inner = -span.period + guard..=span.link - guard;
         if !inner.contains(&least) {
             self.since = None;
             return Some(Read {
@@ -349,7 +365,14 @@ impl Agreeing {
                 reanchor: false,
             });
         }
-        let since = *self.since.get_or_insert(from);
+        let steady = (AGREE_STEADY_S * span.rate) as i64;
+        let since = match self.since {
+            Some((since, first)) if (least - first).abs() <= steady => since,
+            _ => {
+                self.since = Some((from, least));
+                from
+            }
+        };
         let reanchor = latest.saturating_sub(since) as f64 >= self.wait_s * span.rate;
         if reanchor {
             self.since = None;
@@ -358,14 +381,17 @@ impl Agreeing {
         Some(Read { by, reanchor })
     }
 
-    /// An input of the rig anchored at this rig's index `latest`; `disagree`: on arrival for
-    /// clocks that disagree.
-    pub(super) fn anchored(&mut self, disagree: bool, latest: u64) {
+    /// An input of the rig anchored at this rig's index `latest`, on `anchor`.
+    pub(super) fn anchored(&mut self, anchor: &Anchor, latest: u64) {
         if std::mem::take(&mut self.pending) {
-            if disagree {
-                self.wait_s = (self.wait_s * 2.0).min(AGREE_MAX_S);
-            } else {
-                self.agreed_at = Some(latest);
+            match anchor {
+                Anchor::SystemTime => self.agreed_at = Some(latest),
+                Anchor::Arrival {
+                    reason: ArrivalReason::ClocksDisagree { .. },
+                } => self.wait_s = (self.wait_s * 2.0).min(AGREE_MAX_S),
+                // On arrival for want of a synced clock, a map or stamps: the clocks were not
+                // compared, neither back on system time nor found to disagree.
+                Anchor::Arrival { .. } => {}
             }
         }
     }

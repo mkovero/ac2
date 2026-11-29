@@ -408,10 +408,12 @@ fn set_aside(on_a: bool, step_ns: i64) {
 /// time, as the control thread does.
 pub(super) fn follow(p: &mut Pair, tracked: &mut u32) {
     let stream = p.joiner.rigs[0].track.report(p.joiner.latest).stream;
+    // As the control thread: every input the source captures on system time.
     if stream != *tracked
         && p.joiner
             .inputs
             .iter()
+            .filter(|i| i.audio != ac2_proto::model::RemoteAudio::NotCaptured)
             .all(|i| i.anchor == Some(ac2_proto::model::Anchor::SystemTime))
     {
         p.joiner.track(RIG, stream);

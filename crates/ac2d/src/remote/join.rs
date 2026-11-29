@@ -44,15 +44,8 @@ use super::track::{RigTrack, local_of_system};
 use super::track_input::InputTrack;
 use super::{ColumnMarks, InputReport, RemoteMsg, RigReport};
 
-/// Without stamp maps yet (a source's map needs a few seconds of pairs), the anchor waits
-/// this long for them before it settles for arrival.
-const MAP_WAIT: Duration = Duration::from_secs(10);
 /// Audio arriving after it was needed for this long: the ring ran dry.
 const DRY_AFTER: Duration = Duration::from_secs(1);
-/// Audio placed further back than the link offset may only have waited in a queue (transit
-/// only ever adds age): fresher frames are waited for this long before the two system
-/// clocks are taken to disagree.
-const ANCHOR_WAIT: Duration = Duration::from_secs(1);
 /// The joiner reports to the control thread once a second.
 const REPORT_EVERY: Duration = Duration::from_secs(1);
 /// Late frames are counted over the last hour, arrival margins over the last minute.
@@ -113,6 +106,10 @@ struct RigState {
     track: RigTrack,
     /// Whether its inputs, on arrival for clocks that disagreed, may go back to system time.
     agree: place::Agreeing,
+    /// Its inputs' anchor, decided once for all of them.
+    deciding: anchor::Deciding,
+    /// The stream and end of the last block whose stamps were fed.
+    fed: Option<(StreamIncarnation, u64)>,
 }
 
 struct InputState {
@@ -126,9 +123,6 @@ struct InputState {
     incarnation: Option<StreamIncarnation>,
     /// When the first frame of this run came, for the stamp-map and anchor waits.
     first: Option<Instant>,
-    /// The least age, samples, a frame of this run was placed at by system time while that
-    /// put it further back than the link offset.
-    least_age: Option<i64>,
     /// Samples at local indices `ring_start..`; NaN where none arrived.
     ring: VecDeque<f32>,
     ring_start: u64,
@@ -173,7 +167,6 @@ impl InputState {
         self.k = None;
         self.anchor = None;
         self.first = None;
-        self.least_age = None;
         self.ring.clear();
         self.late_run = None;
         self.handing = false;
@@ -250,6 +243,8 @@ impl Joiner {
                 disagree: None,
                 track: RigTrack::new(s.rate),
                 agree: place::Agreeing::new(),
+                deciding: anchor::Deciding::default(),
+                fed: None,
             })
             .collect();
         let inputs = s
@@ -264,7 +259,6 @@ impl Joiner {
                 anchor: None,
                 incarnation: None,
                 first: None,
-                least_age: None,
                 ring: VecDeque::new(),
                 ring_start: 0,
                 late: 0,
@@ -348,6 +342,7 @@ impl Joiner {
                 // This rig's index may have stepped, and every placed capture with it.
                 for r in &mut self.rigs {
                     r.track.reset_phase(b.start_sample);
+                    r.agree.drop_run();
                 }
             }
             if b.capture_stamp {
@@ -456,7 +451,6 @@ impl Joiner {
     fn audio(&mut self, r: usize, a: &AudioFrame, line: Option<StampLine>, now: Instant) {
         let h = &a.header;
         let ours = self.rate as u32;
-        let first_of_rig = self.inputs.iter().find(|i| i.rig == r).map(|i| i.channel);
         let gap = h.flags.contains(AudioFlags::GAP);
         let placed = self.local_of(r, h, line);
         let synced = self.system_synced.load(Ordering::Relaxed)
@@ -464,11 +458,19 @@ impl Joiner {
                 .source
                 .as_ref()
                 .is_some_and(|s| matches!(s.clocks.system, SystemClock::Synced { .. }));
-        // The cross-rig rate and the servo's stamps from one channel per rig: every channel
-        // carries the same stamps.
-        if first_of_rig == Some(a.channel) {
+        // The cross-rig rate and the servo's stamps from one frame per block of the rig, the
+        // first channel's to bring it: every channel carries the same stamps, and any of them
+        // may not be captured.
+        let end_of = |f: &(StreamIncarnation, u64)| (f.0 == h.incarnation).then_some(f.1);
+        if self.rigs[r]
+            .fed
+            .as_ref()
+            .and_then(end_of)
+            .is_none_or(|end| h.start_sample >= end)
+        {
             let latest = self.latest;
             let rig = &mut self.rigs[r];
+            rig.fed = Some((h.incarnation, h.start_sample + u64::from(h.frames)));
             if let Ok(local) = placed
                 && local >= 0.0
             {
@@ -557,61 +559,23 @@ impl Joiner {
                 i.restart();
             }
             if i.k.is_none() {
-                let first = *i.first.get_or_insert(now);
-                let anchor = match (h.capture_ns, local, synced) {
-                    (None, _, _) => Some(Anchor::Arrival {
-                        reason: ArrivalReason::NoCaptureStamps,
-                    }),
-                    (Some(_), _, false) => Some(Anchor::Arrival {
-                        reason: ArrivalReason::SystemClock,
-                    }),
-                    (Some(_), Some(_), true) => Some(Anchor::SystemTime),
-                    (Some(_), None, true) if now.duration_since(first) >= MAP_WAIT => {
-                        Some(Anchor::Arrival {
-                            reason: ArrivalReason::NoStampMap,
-                        })
-                    }
-                    (Some(_), None, true) => None,
+                let frame = anchor::Frame {
+                    capture_stamped: h.capture_ns.is_some(),
+                    local,
+                    synced,
+                    start: h.start_sample,
+                    end,
+                    latest,
+                    link,
+                    period,
+                    rate: self.rate,
+                    now,
                 };
-                let Some(mut anchor) = anchor else {
+                let Some((anchor, k)) = anchor::anchor(&mut self.rigs[r].deciding, i, &frame)
+                else {
                     i.audio = RemoteAudio::Starting;
                     continue;
                 };
-                let arrival = latest as i64 - end as i64;
-                let mut k = arrival;
-                if anchor == Anchor::SystemTime
-                    && let Some(l) = local
-                {
-                    let ks = l.round() as i64 - h.start_sample as i64;
-                    // How long before now this block's end was captured, by system time:
-                    // between none (less one hand-off of this rig) and the link offset.
-                    let age = latest as i64 - (end as i64 + ks);
-                    // How far outside that span: at least this far apart are the clocks
-                    // (positive: the source's ahead, its audio placed in the future).
-                    let outside = if age < -(period as i64) {
-                        Some(-age - period as i64)
-                    } else if age > link as i64 {
-                        let least = i.least_age.map_or(age, |a| a.min(age));
-                        i.least_age = Some(least);
-                        if now.duration_since(first) < ANCHOR_WAIT {
-                            i.audio = RemoteAudio::Starting;
-                            continue;
-                        }
-                        (least > link as i64).then(|| -(least - link as i64))
-                    } else {
-                        None
-                    };
-                    match outside {
-                        None => k = ks,
-                        Some(by) => {
-                            anchor = Anchor::Arrival {
-                                reason: ArrivalReason::ClocksDisagree {
-                                    by: Seconds(by as f64 / self.rate),
-                                },
-                            };
-                        }
-                    }
-                }
                 let rig = &mut self.rigs[r];
                 rig.disagree = match anchor {
                     Anchor::Arrival {
@@ -619,7 +583,7 @@ impl Joiner {
                     } => Some(by.0),
                     _ => None,
                 };
-                rig.agree.anchored(rig.disagree.is_some(), latest);
+                rig.agree.anchored(&anchor, latest);
                 if let Some(was) = i.reanchored_from.take() {
                     slip_counted(i, k - was, true);
                 }
@@ -870,106 +834,12 @@ fn source_fault(source: Option<&SourceState>, channel: u16, ours: u32) -> Option
     None
 }
 
-fn late(i: &mut InputState, now: Instant) {
-    i.late += 1;
-    i.pending_late = true;
-    match i.late_at.back_mut() {
-        Some((t, n)) if now.duration_since(*t) < Duration::from_secs(1) => *n += 1,
-        _ => i.late_at.push_back((now, 1)),
-    }
-    i.late_run.get_or_insert(now);
-}
+#[path = "join_count.rs"]
+mod count;
+use count::{behind, late, margin_seen, realign, slip, slip_counted, write};
 
-/// A frame of the count path came after its samples were needed: late, or in `quiet` (the
-/// servo places the column) only the run that a dry ring is told by.
-fn behind(i: &mut InputState, now: Instant, quiet: bool) {
-    if quiet {
-        i.late_run.get_or_insert(now);
-    } else {
-        late(i, now);
-    }
-}
-
-/// Moves k by `by` samples: the ring starts over at the new map, one gap. In `quiet` the
-/// column is the servo's, so the move is neither counted nor marked; `owned`: the input's
-/// map is the servo's, so the move is counted (audio lost to the count path's column) but
-/// not marked.
-fn slip(i: &mut InputState, by: i64, released: u64, quiet: bool, owned: bool) {
-    if by == 0 {
-        return;
-    }
-    if let Some(k) = &mut i.k {
-        *k += by;
-    }
-    i.late_run = None;
-    i.ring.clear();
-    i.ring_start = released;
-    if !quiet {
-        slip_counted(i, by, !owned);
-    }
-}
-
-/// A move of the input's k by `by`, in its figures and the log; `mark`: on the next
-/// released block too.
-fn slip_counted(i: &mut InputState, by: i64, mark: bool) {
-    if by == 0 {
-        return;
-    }
-    i.slips += 1;
-    i.last_slip = Some(by);
-    if mark {
-        i.pending_slip += by;
-    }
-    tracing::warn!("remote input {} slipped {by} samples", i.slot);
-}
-
-/// Moves k to `to` with the ring: every sample it holds keeps its remote index, so the count
-/// path stays where the servo places the input. The samples k moved by.
-fn realign(i: &mut InputState, to: i64) -> i64 {
-    let Some(k) = i.k else {
-        return 0;
-    };
-    let by = to - k;
-    if by != 0 {
-        i.k = Some(to);
-        i.ring_start = i.ring_start.saturating_add_signed(by);
-    }
-    by
-}
-
-fn margin_seen(i: &mut InputState, margin: f64, now: Instant) {
-    match i.margins.back_mut() {
-        Some((t, m)) if now.duration_since(*t) < Duration::from_secs(1) => *m = m.min(margin),
-        _ => i.margins.push_back((now, margin)),
-    }
-}
-
-/// Writes `samples` at local index `start` into the ring, skipping what was released.
-fn write(i: &mut InputState, start: i64, samples: &[f32], released: u64) {
-    let skip = usize::try_from((released as i64 - start).max(0)).unwrap_or(usize::MAX);
-    let Some(samples) = samples.get(skip..) else {
-        return;
-    };
-    let at = u64::try_from(start.max(released as i64)).unwrap_or(0);
-    if i.ring.is_empty() {
-        i.ring_start = at;
-    }
-    while i.ring_start > at {
-        i.ring.push_front(f32::NAN);
-        i.ring_start -= 1;
-    }
-    while i.ring_end() < at {
-        i.ring.push_back(f32::NAN);
-    }
-    let base = usize::try_from(at - i.ring_start).unwrap_or(usize::MAX);
-    for (k, &v) in samples.iter().enumerate() {
-        if let Some(slot) = i.ring.get_mut(base.saturating_add(k)) {
-            *slot = v;
-        } else {
-            i.ring.push_back(v);
-        }
-    }
-}
+#[path = "join_anchor.rs"]
+mod anchor;
 
 #[path = "join_place.rs"]
 mod place;
