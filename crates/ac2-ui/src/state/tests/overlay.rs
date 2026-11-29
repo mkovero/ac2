@@ -93,7 +93,7 @@ fn with_window(w: Window) -> T {
             t.key("Ctrl+K");
         }
         Window::Prompt => {
-            t.type_key("L", "l");
+            t.st.apply(Msg::Command(CommandId::InputMics), &t.keys.clone());
         }
         Window::DelayPick => {
             t.key("X");

@@ -295,16 +295,20 @@ pub enum StimPhase {
 /// Stimulus settings chosen by the operator.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stimulus {
-    /// Typed by the operator; `None` until then — nothing arms without it.
-    pub level: Option<Dbfs>,
+    /// Never empty: a rig starts at [`ac2_scene::stim_bar::DEFAULT_LEVEL`], or at its max
+    /// level when that is lower, so the bar always says what Space would play.
+    pub level: Dbfs,
     /// What is armed or would be: the generator's choice, or a sweep while one is set up.
     pub signal: Signal,
-    /// What the operator chose for the live views; `None` until then — the first arm of
-    /// the generator asks. A sweep set-up borrows `signal` and gives it back from here, so
-    /// a chosen sine outlives a sweep run.
-    pub generator: Option<SignalKind>,
+    /// What the operator chose for the live views. A sweep set-up borrows `signal` and
+    /// gives it back from here, so a chosen sine outlives a sweep run.
+    pub generator: SignalKind,
     /// The sine as set (typed frequency, bin lock), kept while a noise is chosen.
     pub sine: SineSetting,
+    /// The periodic noise's period in samples, kept while another signal is chosen.
+    pub period: u32,
+    /// The noise's band limit (`None`: full band), kept while a sine is chosen.
+    pub band: Option<ac2_proto::model::BandLimit>,
     /// Zero-based output channels.
     pub outputs: Vec<u16>,
     pub phase: StimPhase,
@@ -317,57 +321,55 @@ pub struct Stimulus {
     /// This app's stop has landed but the mirror still shows the generator under this
     /// client's name: the bar says it stops, and the keys wait, until the mirror agrees.
     pub stopped_unmirrored: bool,
+    /// The rig whose remembered level and signal (`ui.toml`) these settings were taken
+    /// from: taken once per rig, once its id is known.
+    pub remembered_for: Option<RigId>,
+    /// When it started sounding ([`super::AppState::now_s`]), for the bar's running time.
+    pub sounding_since: Option<f64>,
+    /// The operator set the level (typed, stepped, or remembered from a run before): the
+    /// loopback detection offers it, never the default.
+    pub level_set: bool,
 }
 
 impl Default for Stimulus {
     fn default() -> Self {
         Self {
-            level: None,
+            level: ac2_scene::stim_bar::DEFAULT_LEVEL,
             signal: Signal::Pink,
-            generator: None,
+            generator: SignalKind::Pink,
             sine: ac2_scene::stimulus::DEFAULT_SINE,
+            period: ac2_scene::stimulus::DEFAULT_PERIOD,
+            band: None,
             outputs: vec![0],
             phase: StimPhase::Idle,
             stop_announced: false,
             stop_transfers: false,
             stopped_unmirrored: false,
+            remembered_for: None,
+            sounding_since: None,
+            level_set: false,
         }
     }
 }
 
 impl Stimulus {
     /// The generator's signal as chosen, a sine with its settings.
-    pub fn choice(&self) -> Option<SignalChoice> {
-        self.generator.map(|k| SignalChoice::of(k, self.sine))
+    pub fn choice(&self) -> SignalChoice {
+        SignalChoice::of(self.generator, self.sine, self.period)
     }
 
-    pub(super) fn settings(&self) -> Option<GeneratorSettings> {
-        Some(GeneratorSettings {
+    /// What is sent: the band goes with a noise only, since a sine has no band to shape.
+    pub fn settings(&self) -> GeneratorSettings {
+        let noise = matches!(
+            self.signal,
+            Signal::Pink | Signal::White | Signal::PeriodicPink { .. }
+        );
+        GeneratorSettings {
             signal: self.signal,
-            level: self.level?,
-            band: None,
+            level: self.level,
+            band: self.band.filter(|_| noise),
             outputs: self.outputs.clone(),
-        })
-    }
-
-    /// `pink noise −20.0 dBFS → out 1`.
-    pub fn describe(&self) -> String {
-        let sig = match self.signal {
-            Signal::White => "white noise".to_string(),
-            Signal::Pink => "pink noise".to_string(),
-            Signal::PeriodicPink { .. } => "periodic pink".to_string(),
-            Signal::Sine { freq } => format!("sine {}", format::freq_exact(freq.0)),
-            Signal::Ess { sweep } => format!(
-                "sweep {} – {} {} s",
-                format::freq_readout(sweep.start.0),
-                format::freq_readout(sweep.end.0),
-                format::fixed(sweep.duration.0, 1)
-            ),
-        };
-        let level = self
-            .level
-            .map_or_else(|| "no level".to_string(), |l| format::dbfs(l.0));
-        format!("{sig} {level} → out {}", outputs_text(&self.outputs))
+        }
     }
 }
 

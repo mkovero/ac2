@@ -57,6 +57,23 @@ pub(super) fn backends(fake_names: bool) -> Vec<BackendInfo> {
     ]
 }
 
+/// Settings on the Audio I/O page at the stimulus outputs (the bar's outputs menu sets
+/// them too).
+pub(super) fn open_outputs_row(t: &mut T) {
+    t.st.open_settings(Page::AudioIo, &mut Vec::new());
+    if let Overlay::Settings(s) = &mut t.st.overlay {
+        s.focus_channels(FocusWant::StimulusOutputs);
+    }
+}
+
+/// Settings on the Audio I/O page at the stimulus signal row.
+pub(super) fn open_signal_row(t: &mut T) {
+    t.st.open_settings(Page::AudioIo, &mut Vec::new());
+    if let Overlay::Settings(s) = &mut t.st.overlay {
+        s.focus_signal(ac2_scene::stimulus::SignalRow::Signal);
+    }
+}
+
 /// The stream model of Settings (its Audio I/O page).
 pub(super) fn dialog(t: &T) -> &StreamDialog {
     match t.st.overlay.settings() {

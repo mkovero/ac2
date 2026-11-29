@@ -2,7 +2,7 @@
 //! of this app's stimulus against every mirror, and that Esc always sends its stop.
 
 use super::*;
-use ac2_scene::stim_item::StimKeys;
+use ac2_scene::stim_bar::StimKeys;
 use ac2_scene::stimulus::Drive;
 
 /// The daemon's generator as the mirror shows it.

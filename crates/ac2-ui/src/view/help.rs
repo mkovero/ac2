@@ -213,10 +213,12 @@ const DIGITS: [Key; 9] = [
 
 /// Opposite steps shown on one row (`↑/↓ Stimulus level ±1 dB`) when their keys fit the
 /// key column side by side.
-const PAIRS: [(CommandId, CommandId, &str); 20] = {
+const PAIRS: [(CommandId, CommandId, &str); 21] = {
     use CommandId as C;
     [
         (C::LevelUp, C::LevelDown, "Stimulus level ±1 dB"),
+        // Both open a field of the stimulus bar.
+        (C::StimulusLevel, C::StimulusSignal, "Stimulus level/signal"),
         (C::LevelUpCoarse, C::LevelDownCoarse, "Stimulus level ±3 dB"),
         (C::ZoomIn, C::ZoomOut, "Zoom in/out"),
         (C::PanLeft, C::PanRight, "Pan left/right"),

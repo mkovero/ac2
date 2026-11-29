@@ -151,8 +151,7 @@ impl AppState {
                     // level this app is arming with.
                     level: g
                         .and_then(|g| g.settings.as_ref())
-                        .map(|s| s.level)
-                        .or(r.stimulus.level),
+                        .map_or(r.stimulus.level, |s| s.level),
                     holder: g
                         .and_then(|g| g.owner.as_ref())
                         .filter(|o| Some(*o) != r.client_id())

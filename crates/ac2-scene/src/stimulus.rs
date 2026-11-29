@@ -1,5 +1,4 @@
-//! What the stimulus keys start next, as the top bar's stimulus item says it
-//! ([`crate::stim_item`]).
+//! What the stimulus keys start next, as the stimulus bar says it ([`crate::stim_bar`]).
 //!
 //! The focused view decides what Space arms: the sweep view a run of the selected sweep
 //! measurement with its settings (the new-sweep-measurement dialog when there is none),
@@ -18,7 +17,7 @@ pub enum Stimulus {
     /// rig's `labels` where it has them.
     Generator {
         signal: Signal,
-        level: Option<Dbfs>,
+        level: Dbfs,
         outputs: Vec<u16>,
         labels: Vec<OutputSetup>,
     },
@@ -26,13 +25,10 @@ pub enum Stimulus {
     Sweep {
         meas: String,
         duration_s: f64,
-        level: Option<Dbfs>,
+        level: Dbfs,
     },
     /// The sweep view with no sweep measurement yet: Space opens the dialog that makes one.
     SweepDialog,
-    /// A live view before the operator chose the generator's signal: Space opens the
-    /// dialog that asks for it.
-    SignalDialog,
 }
 
 /// Which key the hint is for.
@@ -44,23 +40,14 @@ pub enum Next {
     Enter,
 }
 
-/// The top bar's hint, long and short: `Enter fires: sweep Genelec 1 m · 3 s −50 dBFS`,
-/// `Space arms: pink −50 dBFS → out 1`. `level_key` names the key that types a level, for
-/// the generator without one.
-pub fn hint(next: Next, what: &Stimulus, level_key: &str) -> (String, String) {
+/// The stimulus bar's hint, long and short: `Enter fires: sweep Genelec 1 m · 3 s −50
+/// dBFS`, `Space arms: pink −50 dBFS → out 1`.
+pub fn hint(next: Next, what: &Stimulus) -> (String, String) {
     match (next, what) {
         (Next::Space, Stimulus::SweepDialog) => (
             "Space sets up a sweep measurement".into(),
             "Space: sweep…".into(),
         ),
-        (Next::Space, Stimulus::SignalDialog) => (
-            "Space asks what to play: pink, white or a sine".into(),
-            "Space: signal…".into(),
-        ),
-        (Next::Space, Stimulus::Generator { level: None, .. }) => {
-            let s = format!("{level_key} types a level");
-            (s.clone(), s)
-        }
         (Next::Space, w) => (format!("Space arms: {}", describe(w)), "Space arms".into()),
         (Next::Enter, w) => (
             format!("Enter fires: {}", describe(w)),
@@ -93,7 +80,6 @@ pub fn describe(what: &Stimulus) -> String {
             level_text(*level)
         ),
         Stimulus::SweepDialog => "new sweep measurement".into(),
-        Stimulus::SignalDialog => "no signal chosen".into(),
     }
 }
 
@@ -146,36 +132,72 @@ pub fn no_reference_note(d: &Drive) -> String {
 
 /// Which signal the generator plays for the live views: a noise or a sine, never a sweep
 /// (a sweep is a measurement's, armed from the sweep view).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SignalKind {
+    #[default]
     Pink,
+    PeriodicPink,
     White,
     Sine,
 }
 
 impl SignalKind {
-    pub const ALL: [SignalKind; 3] = [SignalKind::Pink, SignalKind::White, SignalKind::Sine];
+    /// In the order the bar's signal menu lists them.
+    pub const ALL: [SignalKind; 4] = [
+        SignalKind::Pink,
+        SignalKind::PeriodicPink,
+        SignalKind::White,
+        SignalKind::Sine,
+    ];
 
-    /// ←/→ on the signal row from `now` (`None`: not chosen yet, so → starts at the first
-    /// and ← at the last).
-    pub fn step(now: Option<Self>, d: i32) -> Self {
+    /// ←/→ on the signal row from `now`.
+    pub fn step(now: Self, d: i32) -> Self {
         let n = Self::ALL.len() as i32;
-        let i = match now.and_then(|k| Self::ALL.iter().position(|x| *x == k)) {
-            Some(i) => i as i32 + d,
-            None if d < 0 => n - 1,
-            None => 0,
-        };
+        let i = Self::ALL.iter().position(|x| *x == now).unwrap_or(0) as i32 + d;
         Self::ALL[i.rem_euclid(n) as usize]
     }
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Pink => "pink noise",
+            Self::PeriodicPink => "periodic pink noise",
             Self::White => "white noise",
             Self::Sine => "sine",
         }
     }
+
+    /// The name in the bar's signal field and menu.
+    pub fn menu_name(self) -> &'static str {
+        match self {
+            Self::Pink => "Pink",
+            Self::PeriodicPink => "Periodic pink",
+            Self::White => "White",
+            Self::Sine => "Sine",
+        }
+    }
+
+    /// A noise, which a band limit shapes; a sine has none to shape.
+    pub fn noise(self) -> bool {
+        self != Self::Sine
+    }
+
+    /// The kind `s` is of; a sweep is none of them.
+    pub fn of_signal(s: &Signal) -> Option<Self> {
+        match s {
+            Signal::Pink => Some(Self::Pink),
+            Signal::PeriodicPink { .. } => Some(Self::PeriodicPink),
+            Signal::White => Some(Self::White),
+            Signal::Sine { .. } => Some(Self::Sine),
+            Signal::Ess { .. } => None,
+        }
+    }
 }
+
+/// The periodic pink period before the operator sets another: 2^16 samples, 1.4 s at 48
+/// kHz, long enough for a room's decay at the transfer's lowest bands.
+pub const DEFAULT_PERIOD: u32 = 1 << 16;
+/// The periods the generator plays: powers of two from 2^10 to 2^24 samples.
+pub const PERIOD_RANGE: (u32, u32) = (1 << 10, 1 << 24);
 
 /// The sine as the operator set it: the frequency typed, and whether it is moved onto an
 /// FFT bin when it is played.
@@ -196,8 +218,15 @@ pub const DEFAULT_SINE: SineSetting = SineSetting {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SignalChoice {
     Pink,
+    /// Pink noise repeating every `period` samples.
+    PeriodicPink {
+        period: u32,
+    },
     White,
-    Sine { freq: Hz, on_bin: bool },
+    Sine {
+        freq: Hz,
+        on_bin: bool,
+    },
 }
 
 /// A sine's frequency as its settings row and the signal dialog read it: as every
@@ -229,10 +258,11 @@ pub fn typed_sine_freq(text: &str, rate_hz: Option<u32>) -> Result<Hz, String> {
 }
 
 impl SignalChoice {
-    /// `kind` with the sine as set.
-    pub fn of(kind: SignalKind, sine: SineSetting) -> Self {
+    /// `kind` with the sine and the period as set.
+    pub fn of(kind: SignalKind, sine: SineSetting, period: u32) -> Self {
         match kind {
             SignalKind::Pink => Self::Pink,
+            SignalKind::PeriodicPink => Self::PeriodicPink { period },
             SignalKind::White => Self::White,
             SignalKind::Sine => Self::Sine {
                 freq: sine.freq,
@@ -244,6 +274,7 @@ impl SignalChoice {
     pub fn kind(self) -> SignalKind {
         match self {
             Self::Pink => SignalKind::Pink,
+            Self::PeriodicPink { .. } => SignalKind::PeriodicPink,
             Self::White => SignalKind::White,
             Self::Sine { .. } => SignalKind::Sine,
         }
@@ -255,6 +286,9 @@ impl SignalChoice {
     pub fn played(self, bins: Option<(usize, f64)>) -> Signal {
         match (self, bins) {
             (Self::Pink, _) => Signal::Pink,
+            (Self::PeriodicPink { period }, _) => Signal::PeriodicPink {
+                period: ac2_proto::units::Samples(i64::from(period)),
+            },
             (Self::White, _) => Signal::White,
             (Self::Sine { freq, on_bin: true }, Some((n, fs))) => Signal::Sine {
                 freq: Hz(ac2_proto::model::nearest_bin(freq.0, fs, n)),
@@ -269,6 +303,7 @@ impl SignalChoice {
         let name = signal_name(&self.played(bins));
         match (self, bins) {
             (Self::Pink, _) => "pink noise".into(),
+            (Self::PeriodicPink { .. }, _) => "periodic pink noise".into(),
             (Self::White, _) => "white noise".into(),
             (Self::Sine { on_bin: true, .. }, Some(_)) => {
                 format!("{name} · on an FFT bin of the spectrum")
@@ -281,8 +316,7 @@ impl SignalChoice {
     }
 }
 
-/// A row of the stimulus signal choice, in Settings › Audio I/O and in the dialog the
-/// first arm opens: both show [`signal_rows`], so they name and word the rows alike.
+/// A row of the stimulus signal choice in Settings › Audio I/O ([`signal_rows`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SignalRow {
     /// Pink noise, white noise or a sine: ←/→.
@@ -330,20 +364,20 @@ pub struct SignalRowText {
     pub value: String,
 }
 
-/// The rows of the signal choice for `kind` (`None`: not chosen yet) and the sine as set.
-/// `bins` as in [`SignalChoice::played`].
+/// The rows of the signal choice for `kind` and the sine as set. `bins` as in
+/// [`SignalChoice::played`].
 pub fn signal_rows(
-    kind: Option<SignalKind>,
+    kind: SignalKind,
     sine: SineSetting,
     bins: Option<(usize, f64)>,
 ) -> Vec<SignalRowText> {
-    SignalRow::shown(kind == Some(SignalKind::Sine))
+    SignalRow::shown(kind == SignalKind::Sine)
         .iter()
         .map(|&row| SignalRowText {
             row,
             title: row.title(),
             value: match row {
-                SignalRow::Signal => signal_row_value(kind).to_owned(),
+                SignalRow::Signal => kind.name().to_owned(),
                 SignalRow::Frequency => sine_freq_value(sine, bins),
                 SignalRow::OnBin => on_bin_value(sine.on_bin, bins),
             },
@@ -353,9 +387,8 @@ pub fn signal_rows(
 
 /// The settings section of the rows.
 pub const SIGNAL_SECTION: &str = "Stimulus signal";
-/// The signal row: title, the value before a choice is made, its hint line.
+/// The signal row: title, its hint line.
 pub const SIGNAL_ROW: &str = "Signal";
-pub const SIGNAL_UNCHOSEN: &str = "not chosen · asked at the first arm";
 pub const SIGNAL_ROW_HINT: &str = "What the generator plays on the live views (a sweep plays \
      its own signal). Changed while armed or playing, it takes effect at once.";
 /// The sine frequency row.
@@ -366,24 +399,6 @@ pub const SINE_FREQ_EMPTY: &str = "type the sine's frequency (e.g. 1k), then Ent
 pub const ON_BIN_ROW: &str = "On an FFT bin";
 pub const ON_BIN_HINT: &str = "On: the sine is moved to the nearest bin of the shortest FFT \
      among the running spectrum measurements, where no window leaks it into THD+N.";
-
-/// The dialog the first arm opens: its title, what Enter does, its button.
-pub const SIGNAL_DIALOG_TITLE: &str = "What should the generator play?";
-pub const SIGNAL_DIALOG_SUBMIT: &str = "Enter chooses it; nothing is armed";
-pub const SIGNAL_DIALOG_VERB: &str = "Choose";
-/// Beside the dialog's frequency row: the forms a frequency is typed in.
-pub const SINE_FREQ_FORMS: &str = "997, 1k, 1.5 kHz";
-
-/// Beside the dialog's bin row: the frequency typed and, when a bin moves it, the one
-/// played, `plays 1000 Hz → 996.09 Hz`, so the operator sees it before choosing.
-pub fn sine_plays_text(sine: SineSetting, bins: Option<(usize, f64)>) -> String {
-    format!("plays {}", sine_freq_value(sine, bins))
-}
-
-/// The signal row's value.
-pub fn signal_row_value(kind: Option<SignalKind>) -> &'static str {
-    kind.map_or(SIGNAL_UNCHOSEN, SignalKind::name)
-}
 
 /// The sine frequency row's value: the frequency typed, and after an arrow the one
 /// played when a bin moved it: `1000 Hz → 1001.95 Hz`.
@@ -410,22 +425,6 @@ pub fn on_bin_value(on: bool, bins: Option<(usize, f64)>) -> String {
     }
 }
 
-/// What stands before the level on the top bar's stimulus line: nothing for pink noise,
-/// what every level is for unless said otherwise (nor before a signal is chosen); `white `,
-/// `sine 999.76 Hz ` for another, so the line never shows a level without saying it is a
-/// tone's. `played` is the signal as it is or would be sent.
-pub fn level_prefix(played: Option<&Signal>) -> String {
-    match played {
-        None | Some(Signal::Pink) => String::new(),
-        Some(s) => format!("{} ", signal_name(s)),
-    }
-}
-
-/// The tip of the top bar's level: where what plays is set.
-pub fn level_tip(level_key: &str) -> String {
-    format!("{level_key} sets the level · signal in Settings › Audio I/O")
-}
-
 /// A signal by name, a sine with its frequency to the hundredth of a hertz as the
 /// harmonics plate prints it: a sine on an FFT bin (`999.76 Hz`) must not read `1.00 kHz`
 /// here and its true frequency there.
@@ -439,11 +438,8 @@ pub fn signal_name(s: &Signal) -> String {
     }
 }
 
-fn level_text(l: Option<Dbfs>) -> String {
-    l.map_or_else(
-        || "no level".into(),
-        |l| format!("{} dBFS", short_number(l.0)),
-    )
+fn level_text(l: Dbfs) -> String {
+    format!("{} dBFS", short_number(l.0))
 }
 
 /// Whole numbers without decimals (`−50`, `3`), else one (`−50.5`).
@@ -464,7 +460,7 @@ pub struct Elsewhere {
     /// Playing (else armed).
     pub firing: bool,
     /// Its level, as the rig's generator has it.
-    pub level: Option<Dbfs>,
+    pub level: Dbfs,
     /// Who holds its lease when not this app.
     pub holder: Option<String>,
 }
@@ -480,7 +476,7 @@ pub fn holder(owner: &ClientId, local: bool, rig: &str) -> String {
     }
 }
 
-/// The top bar's chip for `e`, beside the stop that stops every rig's: `▶ pupu −20 dBFS`,
+/// The stimulus bar's chip for `e`, beside the stop that stops every rig's: `▶ pupu −20 dBFS`,
 /// `pupu armed −20 dBFS`, `▶ pupu −20 dBFS · held by alice`.
 pub fn elsewhere_chip(e: &Elsewhere) -> String {
     let level = level_text(e.level);
@@ -525,38 +521,17 @@ mod tests {
         };
         let what = Stimulus::Generator {
             signal: on_bin,
-            level: Some(Dbfs(-20.0)),
+            level: Dbfs(-20.0),
             outputs: vec![0],
             labels: Vec::new(),
         };
         assert_eq!(
-            hint(Next::Enter, &what, "L").0,
+            hint(Next::Enter, &what).0,
             "Enter fires: sine 999.76 Hz −20 dBFS → out 1"
         );
         assert_eq!(
             signal_name(&on_bin),
             format!("sine {}", format::freq_exact(999.755_859_375))
-        );
-        // The top bar's level: pink is what a level means unless it says otherwise.
-        assert_eq!(level_prefix(None), "");
-        assert_eq!(level_prefix(Some(&Signal::Pink)), "");
-        assert_eq!(level_prefix(Some(&Signal::White)), "white ");
-        assert_eq!(level_prefix(Some(&on_bin)), "sine 999.76 Hz ");
-        assert_eq!(
-            level_tip("L"),
-            "L sets the level · signal in Settings › Audio I/O"
-        );
-    }
-
-    /// Before a signal is chosen the hint says that Space asks, and names no signal.
-    #[test]
-    fn an_unchosen_signal_is_asked_not_named() {
-        assert_eq!(
-            hint(Next::Space, &Stimulus::SignalDialog, "L"),
-            (
-                "Space asks what to play: pink, white or a sine".into(),
-                "Space: signal…".into()
-            )
         );
     }
 
@@ -602,8 +577,7 @@ mod tests {
         assert!(typed_sine_freq("2000k", None).is_err());
     }
 
-    /// The rows of the choice, as Settings and the dialog both show them: the sine's own
-    /// only with a sine.
+    /// The rows of the choice in Settings: the sine's own only with a sine.
     #[test]
     fn a_noise_has_one_row_a_sine_three() {
         let rows = |kind| -> Vec<(&'static str, String)> {
@@ -613,19 +587,19 @@ mod tests {
                 .collect()
         };
         assert_eq!(
-            rows(None),
-            [("Signal", "not chosen · asked at the first arm".to_owned())]
-        );
-        assert_eq!(
-            rows(Some(SignalKind::Pink)),
+            rows(SignalKind::Pink),
             [("Signal", "pink noise".to_owned())]
         );
         assert_eq!(
-            rows(Some(SignalKind::White)),
+            rows(SignalKind::PeriodicPink),
+            [("Signal", "periodic pink noise".to_owned())]
+        );
+        assert_eq!(
+            rows(SignalKind::White),
             [("Signal", "white noise".to_owned())]
         );
         assert_eq!(
-            rows(Some(SignalKind::Sine)),
+            rows(SignalKind::Sine),
             [
                 ("Signal", "sine".to_owned()),
                 ("Sine frequency", "1000 Hz → 1001.95 Hz".to_owned()),
@@ -636,17 +610,18 @@ mod tests {
             ]
         );
         assert_eq!(
-            sine_plays_text(DEFAULT_SINE, BINS),
-            "plays 1000 Hz → 1001.95 Hz"
-        );
-        assert_eq!(sine_plays_text(DEFAULT_SINE, None), "plays 1000 Hz");
-        assert_eq!(
-            SignalChoice::of(SignalKind::Sine, DEFAULT_SINE),
+            SignalChoice::of(SignalKind::Sine, DEFAULT_SINE, DEFAULT_PERIOD),
             sine(1000.0, true)
         );
         assert_eq!(
-            SignalChoice::of(SignalKind::White, DEFAULT_SINE),
+            SignalChoice::of(SignalKind::White, DEFAULT_SINE, DEFAULT_PERIOD),
             SignalChoice::White
+        );
+        assert_eq!(
+            SignalChoice::of(SignalKind::PeriodicPink, DEFAULT_SINE, 1 << 12).played(None),
+            Signal::PeriodicPink {
+                period: ac2_proto::units::Samples(4096)
+            }
         );
     }
 
@@ -679,18 +654,11 @@ mod tests {
         assert_eq!(SignalChoice::White.chosen_text(None), "white noise");
     }
 
-    /// The three settings rows: the signal by name (or that it is asked), the frequency
+    /// The three settings rows: the signal by name, the frequency
     /// typed with the one played after an arrow when a bin moved it, the bin row with what
     /// it does now.
     #[test]
     fn the_settings_rows_say_what_is_set_and_what_plays() {
-        assert_eq!(
-            signal_row_value(None),
-            "not chosen · asked at the first arm"
-        );
-        assert_eq!(signal_row_value(Some(SignalKind::Pink)), "pink noise");
-        assert_eq!(signal_row_value(Some(SignalKind::White)), "white noise");
-        assert_eq!(signal_row_value(Some(SignalKind::Sine)), "sine");
         assert_eq!(
             DEFAULT_SINE,
             SineSetting {
@@ -717,21 +685,13 @@ mod tests {
             "on · no spectrum running, played as typed"
         );
         assert_eq!(on_bin_value(false, BINS), "off · played as typed");
-        // ←/→ on the signal row, from nothing chosen too.
-        assert_eq!(SignalKind::step(None, 1), SignalKind::Pink);
-        assert_eq!(SignalKind::step(None, -1), SignalKind::Sine);
+        // ←/→ on the signal row, round the menu's order.
         assert_eq!(
-            SignalKind::step(Some(SignalKind::Pink), 1),
-            SignalKind::White
+            SignalKind::step(SignalKind::Pink, 1),
+            SignalKind::PeriodicPink
         );
-        assert_eq!(
-            SignalKind::step(Some(SignalKind::Sine), 1),
-            SignalKind::Pink
-        );
-        assert_eq!(
-            SignalKind::step(Some(SignalKind::Pink), -1),
-            SignalKind::Sine
-        );
+        assert_eq!(SignalKind::step(SignalKind::Sine, 1), SignalKind::Pink);
+        assert_eq!(SignalKind::step(SignalKind::Pink, -1), SignalKind::Sine);
     }
 
     #[test]
@@ -748,30 +708,27 @@ mod tests {
 
     #[test]
     fn a_chip_names_the_rig_its_state_and_level() {
-        let e = |firing, level: Option<f64>, holder: Option<&str>| Elsewhere {
+        let e = |firing, level: f64, holder: Option<&str>| Elsewhere {
             rig: "pupu".into(),
             firing,
-            level: level.map(Dbfs),
+            level: Dbfs(level),
             holder: holder.map(Into::into),
         };
+        assert_eq!(elsewhere_chip(&e(true, -20.0, None)), "▶ pupu −20 dBFS");
         assert_eq!(
-            elsewhere_chip(&e(true, Some(-20.0), None)),
-            "▶ pupu −20 dBFS"
-        );
-        assert_eq!(
-            elsewhere_chip(&e(false, Some(-12.5), None)),
+            elsewhere_chip(&e(false, -12.5, None)),
             "pupu armed −12.5 dBFS"
         );
         assert_eq!(
-            elsewhere_chip(&e(true, None, Some("alice"))),
-            "▶ pupu no level · held by alice"
+            elsewhere_chip(&e(true, -30.0, Some("alice"))),
+            "▶ pupu −30 dBFS · held by alice"
         );
     }
 
-    fn pink(level: Option<f64>) -> Stimulus {
+    fn pink(level: f64) -> Stimulus {
         Stimulus::Generator {
             signal: Signal::Pink,
-            level: level.map(Dbfs),
+            level: Dbfs(level),
             outputs: vec![0],
             labels: Vec::new(),
         }
@@ -781,30 +738,30 @@ mod tests {
         Stimulus::Sweep {
             meas: "Genelec 1 m".into(),
             duration_s: 3.0,
-            level: Some(Dbfs(-50.0)),
+            level: Dbfs(-50.0),
         }
     }
 
     #[test]
     fn enter_names_what_fires() {
         assert_eq!(
-            hint(Next::Enter, &resweep(), "L"),
+            hint(Next::Enter, &resweep()),
             (
                 "Enter fires: sweep Genelec 1 m · 3 s −50 dBFS".into(),
                 "Enter fires".into()
             )
         );
         assert_eq!(
-            hint(Next::Enter, &pink(Some(-50.0)), "L").0,
+            hint(Next::Enter, &pink(-50.0)).0,
             "Enter fires: pink −50 dBFS → out 1"
         );
         let first = Stimulus::Sweep {
             meas: "Sweep 1".into(),
             duration_s: 1.0,
-            level: Some(Dbfs(-20.5)),
+            level: Dbfs(-20.5),
         };
         assert_eq!(
-            hint(Next::Enter, &first, "L").0,
+            hint(Next::Enter, &first).0,
             "Enter fires: sweep Sweep 1 · 1 s −20.5 dBFS"
         );
     }
@@ -860,7 +817,7 @@ mod tests {
     #[test]
     fn space_names_what_arms() {
         assert_eq!(
-            hint(Next::Space, &resweep(), "L"),
+            hint(Next::Space, &resweep()),
             (
                 "Space arms: sweep Genelec 1 m · 3 s −50 dBFS".into(),
                 "Space arms".into()
@@ -868,18 +825,18 @@ mod tests {
         );
         let two = Stimulus::Generator {
             signal: Signal::Sine { freq: Hz(1000.0) },
-            level: Some(Dbfs(-12.0)),
+            level: Dbfs(-12.0),
             outputs: vec![0, 1],
             labels: Vec::new(),
         };
         assert_eq!(
-            hint(Next::Space, &two, "L").0,
+            hint(Next::Space, &two).0,
             "Space arms: sine 1000 Hz −12 dBFS → out 1, 2"
         );
         // Outputs the rig has named are named.
         let named = Stimulus::Generator {
             signal: Signal::Pink,
-            level: Some(Dbfs(-50.0)),
+            level: Dbfs(-50.0),
             outputs: vec![0, 1],
             labels: vec![OutputSetup {
                 channel: 0,
@@ -887,15 +844,18 @@ mod tests {
             }],
         };
         assert_eq!(
-            hint(Next::Enter, &named, "L").0,
+            hint(Next::Enter, &named).0,
             "Enter fires: pink −50 dBFS → Main L, out 2"
         );
         assert_eq!(
-            hint(Next::Space, &pink(None), "L"),
-            ("L types a level".into(), "L types a level".into())
+            hint(Next::Space, &pink(-50.0)),
+            (
+                "Space arms: pink −50 dBFS → out 1".into(),
+                "Space arms".into()
+            )
         );
         assert_eq!(
-            hint(Next::Space, &Stimulus::SweepDialog, "L"),
+            hint(Next::Space, &Stimulus::SweepDialog),
             (
                 "Space sets up a sweep measurement".into(),
                 "Space: sweep…".into()

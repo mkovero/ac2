@@ -58,6 +58,9 @@ pub fn defaults() -> Vec<Binding> {
         (C::Fullscreen, S::Global, k(K::F)),
         (C::Fullscreen, S::Global, k(K::F11)),
         (C::StimulusLevel, S::Global, k(K::L)),
+        // The digits beside it are the slots'; 0 is free, and the signal is picked as often
+        // as the level is typed.
+        (C::StimulusSignal, S::Global, k(K::Num0)),
         // Plain digits are the slots' (as in `ac`); panes take Alt+digit.
         (C::FocusPane1, S::Global, alt(K::Num1)),
         (C::FocusPane2, S::Global, alt(K::Num2)),

@@ -1,6 +1,6 @@
 //! This app's stimulus settings beside the signal rows of Settings › Audio I/O (whether
-//! transfers stop with the stimulus, the stimulus level), the level prompt's title and the
-//! toasts those settings lead to.
+//! transfers stop with the stimulus, the stimulus level) and the toasts those settings lead
+//! to.
 
 use ac2_proto::units::Dbfs;
 
@@ -37,7 +37,7 @@ impl StimRow {
             }
             StimRow::Level => {
                 "Type a level in dBFS, at most the max level below, then Enter; L types it \
-                 from anywhere."
+                 in the stimulus bar from anywhere."
             }
         }
     }
@@ -48,26 +48,17 @@ pub fn on_off(on: bool) -> &'static str {
     if on { "on" } else { "off" }
 }
 
-/// The level row's value: `−20.0 dBFS`, `not set`.
-pub fn level_value(level: Option<Dbfs>) -> String {
-    level.map_or_else(|| "not set".to_owned(), |l| format::dbfs(l.0))
+/// The level row's value: `−20.0 dBFS`.
+pub fn level_value(level: Dbfs) -> String {
+    format::dbfs(level.0)
 }
 
 /// The level row focused: the level set, then the one being typed.
-pub fn level_typing(level: Option<Dbfs>, typed: &str) -> String {
+pub fn level_typing(level: Dbfs, typed: &str) -> String {
     if typed.is_empty() {
         format!("{}   new level: ▏", level_value(level))
     } else {
         format!("{}   new level: {typed}▏ dBFS", level_value(level))
-    }
-}
-
-/// The level prompt's title with the max level it may reach: `Stimulus level (dBFS, max
-/// −40.0)`; without a rig to ask, `Stimulus level (dBFS)`.
-pub fn level_prompt_title(max: Option<Dbfs>) -> String {
-    match max {
-        Some(m) => format!("Stimulus level (dBFS, max {})", format::fixed(m.0, 1)),
-        None => "Stimulus level (dBFS)".to_owned(),
     }
 }
 
@@ -147,23 +138,17 @@ mod tests {
             ["Stop transfers with the stimulus", "Stimulus level"]
         );
         assert_eq!((on_off(true), on_off(false)), ("on", "off"));
-        assert_eq!(level_value(None), "not set");
-        assert_eq!(level_value(Some(Dbfs(-20.0))), "−20.0 dBFS");
-        assert_eq!(level_typing(None, ""), "not set   new level: ▏");
+        assert_eq!(level_value(Dbfs(-20.0)), "−20.0 dBFS");
+        assert_eq!(level_typing(Dbfs(-50.0), ""), "−50.0 dBFS   new level: ▏");
         assert_eq!(
-            level_typing(Some(Dbfs(-20.0)), "-30"),
+            level_typing(Dbfs(-20.0), "-30"),
             "−20.0 dBFS   new level: -30▏ dBFS"
         );
         assert!(StimRow::StopTransfers.hint().contains("stimulus loopback"));
     }
 
     #[test]
-    fn the_prompt_states_the_max() {
-        assert_eq!(
-            level_prompt_title(Some(Dbfs(-40.0))),
-            "Stimulus level (dBFS, max −40.0)"
-        );
-        assert_eq!(level_prompt_title(None), "Stimulus level (dBFS)");
+    fn a_level_above_the_max_says_it() {
         assert_eq!(above_max(Dbfs(-40.0)), "above the max level −40.0 dBFS");
         assert_eq!(at_max(-40.0), "at the max level −40.0 dBFS");
     }

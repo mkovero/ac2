@@ -126,7 +126,7 @@ fn the_view_owns_the_keys_and_shift_esc_still_stops() {
                 .any(|x| matches!(x, Request::StimSet(_) | Request::StimStop)),
             "{k}: {r:?}"
         );
-        assert_eq!(t.st.rig.stimulus.level, Some(Dbfs(-20.0)), "{k}");
+        assert_eq!(t.st.rig.stimulus.level, Dbfs(-20.0), "{k}");
     }
     assert!(t.st.overlay.settings().is_some());
     let r = t.key("Shift+Escape");
@@ -214,7 +214,7 @@ fn a_quiet_start_is_raised_to_the_bound_from_the_row() {
 #[test]
 fn an_output_is_named_for_every_client_on_enter() {
     let mut t = T::new();
-    t.st.apply(Msg::Command(CommandId::StimulusOutputs), &t.keys);
+    open_outputs_row(&mut t);
     t.conn(ConnEvent::Devices(Ok(backends(true))));
     assert_eq!(dialog(&t).focus, Row::Output(0));
     t.type_key("N", "n");
@@ -763,7 +763,7 @@ fn up_down_walk_device_channels_then_the_max_level() {
     // With a sine its two rows stand between the signal row and the max level.
     t.key("ArrowDown");
     t.key("ArrowLeft");
-    assert_eq!(t.st.rig.stimulus.generator, Some(SignalKind::Sine));
+    assert_eq!(t.st.rig.stimulus.generator, SignalKind::Sine);
     for row in [SignalRow::Frequency, SignalRow::OnBin] {
         t.key("ArrowDown");
         assert_eq!(at(&t), (false, Some(row), None));
@@ -796,8 +796,15 @@ fn commands_open_the_page_on_their_row() {
     assert_eq!(page(&t), Page::AudioIo);
     assert_eq!(settings(&t).stream.focus, Row::Device);
     t.key("Escape");
+    // The stimulus outputs' command opens the stimulus bar's menu, not the page.
     t.st.apply(Msg::Command(CommandId::StimulusOutputs), &t.keys);
-    assert!(matches!(settings(&t).stream.focus, Row::Output(_)));
+    assert!(matches!(
+        t.st.overlay,
+        Overlay::Bar(BarEdit::Menu {
+            menu: ac2_scene::stim_bar::BarMenu::Outputs,
+            ..
+        })
+    ));
 }
 
 /// Shift+Tab goes back on every Settings page that Tab walks: the Recording, Display and

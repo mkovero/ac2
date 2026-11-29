@@ -1,5 +1,6 @@
 //! UI preferences kept between runs (`ui.toml` in the ac2 config directory): the stimulus
-//! outputs last used on each output device (decision K4), the stream dialog's choices
+//! outputs last used on each output device (decision K4), the stimulus bar's level and
+//! signal per rig, the stream dialog's choices
 //! per device — which inputs and outputs were in the stream, their roles and the mic
 //! names — the Leq view's layout, whether the panes show their key hints, how long the SPL
 //! meter's number holds a reading, the theme, the record toggle's time limit, the layout
@@ -109,6 +110,8 @@ mod file;
 mod layout;
 mod rig_file;
 mod roles_file;
+mod stim_file;
+pub use stim_file::StimPrefs;
 #[cfg(test)]
 mod tests;
 
@@ -376,6 +379,8 @@ pub struct UiPrefs {
     /// Zero-based stimulus outputs per rig and output device id: two rigs both have a
     /// `jack:system`, wired to different speakers.
     pub outputs: BTreeMap<(RigId, String), Vec<u16>>,
+    /// The stimulus bar's level and signal per rig.
+    pub stimulus: BTreeMap<RigId, StimPrefs>,
     /// Stream dialog choices per rig and `backend/device id` ([`UiPrefs::device_key`]).
     pub sessions: BTreeMap<(RigId, String), DeviceRoles>,
     /// How the SPL pane lays the Leq windows out.
@@ -518,6 +523,7 @@ impl Default for UiPrefs {
             rigs: Vec::new(),
             folded_rigs: BTreeSet::new(),
             outputs: BTreeMap::new(),
+            stimulus: BTreeMap::new(),
             sessions: BTreeMap::new(),
             leq: LeqLayout::default(),
             key_hints: true,

@@ -52,9 +52,9 @@ fn keyboard_focus_stays_in_the_open_dialog() -> R {
             |o| matches!(o, Overlay::Palette(_)),
         ),
         (
-            "signal dialog",
-            |h| h.key_press(Key::Space),
-            |o| matches!(o, Overlay::Form(_)),
+            "signal menu",
+            |h| h.key_press(Key::Num0),
+            |o| matches!(o, Overlay::Bar(ac2_ui::state::BarEdit::Menu { .. })),
         ),
         ("help", |h| h.key_press(Key::H), |o| *o == Overlay::Help),
     ];
@@ -72,8 +72,8 @@ fn keyboard_focus_stays_in_the_open_dialog() -> R {
     Ok(())
 }
 
-/// The first Space asks what to play (Enter: pink), then for the level, and takes nothing;
-/// typed, Space arms, Enter plays, ↓ steps the level a dB, Esc stops and releases: each
+/// L types the level in the stimulus bar (Space there is text, not an arm); then Space
+/// arms pink noise, Enter plays, ↓ steps the level a dB, Esc stops and releases: each
 /// step as the daemon's generator says.
 #[test]
 fn stimulus_flow_against_the_daemon() -> R {
@@ -83,18 +83,17 @@ fn stimulus_flow_against_the_daemon() -> R {
     let rig = Rig::start()?;
     let mut h = harness(options(&rig));
     step_until(&mut h, "live frames", live);
+    h.key_press(Key::L);
+    step_until(&mut h, "the level field", |a| {
+        matches!(
+            &a.state.overlay,
+            Overlay::Bar(ac2_ui::state::BarEdit::Typing { .. })
+        )
+    });
+    h.event(Event::Text("-24".into()));
     h.key_press(Key::Space);
-    step_until(
-        &mut h,
-        "signal dialog",
-        |a| matches!(&a.state.overlay, Overlay::Form(f) if f.kind == ac2_ui::forms::FormKind::StimulusSignal),
-    );
     h.key_press(Key::Enter);
-    step_until(
-        &mut h,
-        "level prompt",
-        |a| matches!(&a.state.overlay, Overlay::Prompt(p) if p.kind == ac2_ui::state::PromptKind::StimulusLevel),
-    );
+    step_until(&mut h, "level", |a| a.state.rig.stimulus.level.0 == -24.0);
     // Nothing reached the daemon: the generator has no owner.
     let owner = rig
         .cli
@@ -102,9 +101,6 @@ fn stimulus_flow_against_the_daemon() -> R {
         .and_then(|s| s.generator.owner.clone())
         .map(|c| c.0);
     assert_eq!(owner, None);
-    h.event(Event::Text("-24".into()));
-    h.key_press(Key::Enter);
-    step_until(&mut h, "level", |a| a.state.rig.stimulus.level.is_some());
     h.key_press(Key::Space);
     step_until(&mut h, "armed", |a| {
         a.state.daemon().is_some_and(|s| s.generator.armed)
@@ -226,8 +222,8 @@ fn the_stage_view_stays_the_pane_while_firing() -> R {
     let rig = Rig::start()?;
     let mut h = harness(options(&rig));
     step_until(&mut h, "live frames", live);
-    h.state_mut().state.rig.stimulus.level = Some(ac2_proto::units::Dbfs(-24.0));
-    h.state_mut().state.rig.stimulus.generator = Some(ac2_scene::stimulus::SignalKind::Pink);
+    h.state_mut().state.rig.stimulus.level = ac2_proto::units::Dbfs(-24.0);
+    h.state_mut().state.rig.stimulus.generator = ac2_scene::stimulus::SignalKind::Pink;
     h.key_press(Key::W);
     h.key_press(Key::W);
     step_until(&mut h, "the stage view", |a| {

@@ -15,7 +15,8 @@ use crate::palette::PALETTE_ROWS;
 /// that say what drives the speakers.
 pub(super) fn draw(app: &mut App, ctx: &egui::Context, ch: &Chrome, top: f32) {
     match app.state.overlay.clone() {
-        Overlay::None => {}
+        // The stimulus bar draws its own field and menus.
+        Overlay::None | Overlay::Bar(_) => {}
         Overlay::Help => super::help::help(app, ctx, ch),
         Overlay::Notifications => notifications(app, ctx, ch),
         Overlay::Palette(_) => palette(app, ctx, ch),
@@ -281,7 +282,7 @@ fn prompt(app: &App, ctx: &egui::Context, ch: &Chrome) {
         .show(ctx, |ui| {
             card(ch).show(ui, |ui| {
                 ui.set_width(380.0);
-                ui.label(RichText::new(app.state.prompt_title(p.kind)).strong());
+                ui.label(RichText::new(p.kind.label()).strong());
                 ui.add_space(4.0);
                 caret_line(ui, &p.text, 18.0, ch);
                 if let Some(e) = &p.error {

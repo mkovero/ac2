@@ -85,7 +85,7 @@ pub mod spectrograph_3d;
 pub mod spectrum;
 pub mod spl;
 pub mod standing;
-pub mod stim_item;
+pub mod stim_bar;
 pub mod stim_rows;
 pub mod stimulus;
 pub mod stitch;

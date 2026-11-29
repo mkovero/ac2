@@ -8,21 +8,9 @@ impl AppState {
         text: &str,
         out: &mut Vec<Request>,
     ) -> Result<(), String> {
-        let v = ac2_scene::unit_text::in_field::<ac2_scene::unit_text::LevelDbfs>(text, "dbfs")?
-            .0
-            .0;
-        if v > 0.0 {
-            return Err("level must be ≤ 0 dBFS".into());
-        }
-        if let Some(c) = self.ceiling()
-            && v > c.0
-        {
-            return Err(ac2_scene::stim_rows::above_max(c));
-        }
-        self.rig.stimulus.level = Some(Dbfs(v));
-        if self.rig.stimulus.phase == StimPhase::Idle {
-            self.toast(format!("level {} · Space arms", format::dbfs(v)));
-        }
+        self.rig.stimulus.level = ac2_scene::stim_bar::parse_level(text, self.ceiling())?;
+        self.rig.stimulus.level_set = true;
+        self.remember_stimulus();
         self.resend_stimulus(out);
         Ok(())
     }
@@ -51,12 +39,9 @@ impl AppState {
     }
 
     /// The generator's signal as it is or would be sent: the choice, a sine set to be on
-    /// a bin moved there. `None` until a signal is chosen.
-    pub fn generator_signal(&self) -> Option<Signal> {
-        self.rig
-            .stimulus
-            .choice()
-            .map(|c| c.played(self.sine_bins()))
+    /// a bin moved there.
+    pub fn generator_signal(&self) -> Signal {
+        self.rig.stimulus.choice().played(self.sine_bins())
     }
 
     /// Makes the stimulus' signal the generator's as it resolves now, unless a sweep is
@@ -65,32 +50,26 @@ impl AppState {
         if self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some() {
             return false;
         }
-        let Some(signal) = self.generator_signal() else {
-            return false;
-        };
+        let signal = self.generator_signal();
         let changed = self.rig.stimulus.signal != signal;
         self.rig.stimulus.signal = signal;
         changed
     }
 
-    /// The operator's choice of signal, from the dialog or the settings rows: kept, said
-    /// with the frequency really played, and sent at once while armed or playing with the
-    /// generator (a sweep set up keeps its own signal; the choice is what the next Space
-    /// on a live view arms).
+    /// The operator's choice of signal, from the bar or the settings rows: kept, and sent
+    /// at once while armed or playing with the generator (a sweep set up keeps its own
+    /// signal; the choice is what the next Space on a live view arms). The bar shows it,
+    /// so nothing else says it.
     pub(super) fn choose_signal(&mut self, choice: SignalChoice, out: &mut Vec<Request>) {
-        self.rig.stimulus.generator = Some(choice.kind());
-        if let SignalChoice::Sine { freq, on_bin } = choice {
-            self.rig.stimulus.sine = SineSetting { freq, on_bin };
+        self.rig.stimulus.generator = choice.kind();
+        match choice {
+            SignalChoice::Sine { freq, on_bin } => {
+                self.rig.stimulus.sine = SineSetting { freq, on_bin };
+            }
+            SignalChoice::PeriodicPink { period } => self.rig.stimulus.period = period,
+            SignalChoice::Pink | SignalChoice::White => {}
         }
-        let said = choice.chosen_text(self.sine_bins());
-        let idle = self.rig.stimulus.phase == StimPhase::Idle;
-        match self.rig.stimulus.level {
-            None => self.toast(format!(
-                "{said} · type a level; nothing is armed without one"
-            )),
-            Some(_) if idle => self.toast(format!("{said} · Space arms")),
-            Some(_) => self.toast(said),
-        }
+        self.remember_stimulus();
         if self.rig.sweep.plan.is_none() {
             self.resend_stimulus(out);
         }
@@ -104,21 +83,15 @@ impl AppState {
             _ => return,
         };
         self.sync_generator_signal();
-        if let Some(settings) = self.rig.stimulus.settings() {
-            out.push(Request::StimSet(GeneratorDesired {
-                settings,
-                armed: true,
-                firing,
-            }));
-        }
+        out.push(Request::StimSet(GeneratorDesired {
+            settings: self.rig.stimulus.settings(),
+            armed: true,
+            firing,
+        }));
     }
 
     pub(super) fn step_level(&mut self, db: f64, out: &mut Vec<Request>) {
-        let Some(l) = self.rig.stimulus.level else {
-            let l = self.keys.reach(CommandId::StimulusLevel);
-            self.warn(format!("no stimulus level yet: type one ({l})"));
-            return;
-        };
+        let l = self.rig.stimulus.level;
         let ceiling = self.ceiling().map_or(0.0, |c| c.0);
         let v = (l.0 + db).clamp(LEVEL_FLOOR, ceiling.min(0.0));
         // Steps land on whole decibels so ↑ then ↓ returns exactly.
@@ -129,7 +102,9 @@ impl AppState {
             }
             return;
         }
-        self.rig.stimulus.level = Some(Dbfs(v));
+        self.rig.stimulus.level = Dbfs(v);
+        self.rig.stimulus.level_set = true;
+        self.remember_stimulus();
         self.resend_stimulus(out);
     }
 
@@ -140,7 +115,7 @@ impl AppState {
         self.layout.focus_kind() == PaneKind::Distortion || self.focused_sweep_walk().is_some()
     }
 
-    /// What the stimulus keys start next, for the top bar: armed, what Enter fires; idle,
+    /// What the stimulus keys start next, for the stimulus bar: armed, what Enter fires; idle,
     /// what Space arms on the focused view. `None` whenever neither starts anything: a
     /// request in flight, playing, a stimulus under this name from elsewhere, another
     /// client's.
@@ -170,17 +145,12 @@ impl AppState {
                         MeasKind::Sweep { config } => Some(NextStimulus::Sweep {
                             meas: m.config.name.clone(),
                             duration_s: config.sweep.duration.0,
-                            level: Some(config.level),
+                            level: config.level,
                         }),
                         _ => None,
                     })
                     .unwrap_or(NextStimulus::SweepDialog),
             )),
-            // Without a level the hint names the key that types one, whatever the signal;
-            // with one, an unchosen signal is what Space asks for next.
-            StimPhase::Idle if level.is_some() && self.rig.stimulus.generator.is_none() => {
-                Some((NextKey::Space, NextStimulus::SignalDialog))
-            }
             StimPhase::Idle => Some((NextKey::Space, self.generator_stimulus())),
             _ => None,
         }
@@ -230,11 +200,10 @@ impl AppState {
         }
     }
 
-    /// The generator as the live views play it: the operator's choice, which is never a
-    /// sweep signal (armed before a choice was made, by a sweep: what is armed).
+    /// The generator as the live views play it: the operator's choice, never a sweep.
     pub(super) fn generator_stimulus(&self) -> NextStimulus {
         NextStimulus::Generator {
-            signal: self.generator_signal().unwrap_or(self.rig.stimulus.signal),
+            signal: self.generator_signal(),
             level: self.rig.stimulus.level,
             outputs: self.rig.stimulus.outputs.clone(),
             labels: self.daemon().map(|s| s.outputs.clone()).unwrap_or_default(),
@@ -297,18 +266,10 @@ impl AppState {
             ));
             return;
         }
-        let phase = self.rig.stimulus.phase;
+        let stopping = self.rig.stimulus.phase == StimPhase::Stopping;
         self.arm_sweep(plan, force, out);
-        match phase {
-            StimPhase::Stopping => {
-                self.toast(ac2_scene::stim_item::RESWEEP_AFTER_STOP);
-            }
-            StimPhase::Armed => self.toast(ac2_scene::stim_item::armed_sweep_toast(
-                &ac2_scene::stim_item::sweep_run_of(
-                    self.rig.sweep.plan.as_ref().map_or("", |p| p.name.as_str()),
-                ),
-            )),
-            _ => {}
+        if stopping {
+            self.toast(ac2_scene::stim_bar::RESWEEP_AFTER_STOP);
         }
     }
 
@@ -316,29 +277,11 @@ impl AppState {
         if self.rig.sweep.run.is_some() {
             return;
         }
-        // Nothing of the generator is armed before the operator said what it plays, as
-        // nothing is without a level: the dialog opens on pink, so Enter alone takes it.
-        if self.rig.stimulus.generator.is_none() {
-            if !self.connected() {
-                self.warn("not connected");
-                return;
-            }
-            self.overlay = Overlay::Form(Box::new(crate::signal_dialog::form(
-                self.rig.stimulus.sine,
-                self.sine_bins(),
-                self.stream_rate(),
-            )));
-            self.toast(ac2_scene::stim_item::CHOOSE_SIGNAL_FIRST);
-            return;
-        }
         if self.rig.sweep.plan.is_some() {
             match self.rig.stimulus.phase {
                 StimPhase::Armed => {
                     self.end_sweep_mode();
                     self.resend_stimulus(out);
-                    self.toast(ac2_scene::stim_item::armed_toast(
-                        &self.rig.stimulus.describe(),
-                    ));
                     return;
                 }
                 StimPhase::Stopping | StimPhase::Idle => {
@@ -383,11 +326,6 @@ impl AppState {
             self.warn("not connected");
             return;
         }
-        if self.rig.stimulus.level.is_none() {
-            self.prompt(PromptKind::StimulusLevel, String::new());
-            self.toast(ac2_scene::stim_item::LEVEL_FIRST);
-            return;
-        }
         if self.daemon().is_some_and(|s| s.stream.open.is_none()) {
             self.warn(format!(
                 "no audio I/O to play into: {}",
@@ -399,11 +337,10 @@ impl AppState {
             return;
         }
         self.sync_generator_signal();
-        if let Some(settings) = self.rig.stimulus.settings() {
-            self.rig.stimulus.phase = StimPhase::Arming;
-            self.rig.due.armed_with = Some(settings.clone());
-            out.push(Request::StimArm { settings, force });
-        }
+        let settings = self.rig.stimulus.settings();
+        self.rig.stimulus.phase = StimPhase::Arming;
+        self.rig.due.armed_with = Some(settings.clone());
+        out.push(Request::StimArm { settings, force });
     }
 
     /// The sweep dialog over the open stream's inputs and outputs, by name.
@@ -443,7 +380,12 @@ impl AppState {
             &inputs,
             &outputs,
             &mics,
-            self.rig.stimulus.level,
+            // A sweep plays at full length through the system: its level is the operator's,
+            // never the bar's default.
+            self.rig
+                .stimulus
+                .level_set
+                .then_some(self.rig.stimulus.level),
         )
         .play_on(Some(&o), &self.rig.stimulus.outputs);
         self.overlay = Overlay::Form(Box::new(f));
@@ -457,16 +399,15 @@ impl AppState {
     pub(super) fn arm_sweep(&mut self, plan: SweepPlan, force: bool, out: &mut Vec<Request>) {
         let r = &plan.config;
         self.rig.stimulus.signal = Signal::Ess { sweep: r.sweep };
-        self.rig.stimulus.level = Some(r.level);
+        self.rig.stimulus.level = r.level;
         self.rig.stimulus.outputs = r.outputs.clone();
         self.rig.sweep.plan = Some(plan);
         match self.rig.stimulus.phase {
             StimPhase::Idle => {
-                if let Some(settings) = self.rig.stimulus.settings() {
-                    self.rig.stimulus.phase = StimPhase::Arming;
-                    self.rig.due.armed_with = Some(settings.clone());
-                    out.push(Request::StimArm { settings, force });
-                }
+                let settings = self.rig.stimulus.settings();
+                self.rig.stimulus.phase = StimPhase::Arming;
+                self.rig.due.armed_with = Some(settings.clone());
+                out.push(Request::StimArm { settings, force });
             }
             StimPhase::Firing | StimPhase::FireRequested => {
                 self.warn(format!(
@@ -483,15 +424,13 @@ impl AppState {
 
     /// Enter while armed with a sweep: `sweep.run` of its measurement. A level or outputs
     /// changed while armed become the measurement's settings first: the run plays what the
-    /// top bar named, and the next run the same.
+    /// stimulus bar named, and the next run the same.
     pub(super) fn fire_sweep(&mut self, out: &mut Vec<Request>) {
         let Some(plan) = &self.rig.sweep.plan else {
             return;
         };
         let mut c = plan.config.clone();
-        if let Some(l) = self.rig.stimulus.level {
-            c.level = l;
-        }
+        c.level = self.rig.stimulus.level;
         c.outputs = self.rig.stimulus.outputs.clone();
         if let Signal::Ess { sweep } = self.rig.stimulus.signal {
             c.sweep = sweep;
@@ -522,9 +461,6 @@ impl AppState {
     pub(super) fn end_sweep_mode(&mut self) {
         let dynamics = self.rig.dynamics_run.plan.take().is_some();
         if self.rig.sweep.plan.take().is_some() || dynamics {
-            // Before a choice was made nothing of the generator can be armed, so pink
-            // here is only what the idle state holds; the first arm asks.
-            self.rig.stimulus.signal = Signal::Pink;
             self.sync_generator_signal();
         }
     }
@@ -555,7 +491,7 @@ impl AppState {
         match r.status {
             SweepStatus::Playing { .. } => {}
             SweepStatus::Analysing => {
-                self.toast(ac2_scene::stim_item::SWEEP_ANALYSING);
+                self.toast(ac2_scene::stim_bar::SWEEP_ANALYSING);
             }
             SweepStatus::Done { traces } => {
                 self.rig.sweep.run = None;
@@ -604,7 +540,7 @@ impl AppState {
             SweepStatus::Failed { msg, .. } => {
                 self.rig.sweep.run = None;
                 self.release_after_sweep(out);
-                self.fault(ac2_scene::stim_item::sweep_failed(&msg));
+                self.fault(ac2_scene::stim_bar::sweep_failed(&msg));
             }
         }
     }

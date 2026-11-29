@@ -154,7 +154,7 @@ impl Driver {
         self.send(Msg::Command(CommandId::StimulusLevel));
         self.send(Msg::Text("-20".into()));
         self.key("Enter");
-        self.until("level", |s| s.rig.stimulus.level.is_some())?;
+        self.until("level", |s| s.rig.stimulus.level.0 == -20.0)?;
         self.arm()?;
         self.play()
     }
@@ -162,14 +162,6 @@ impl Driver {
     /// Space arms the stimulus.
     pub fn arm(&mut self) -> R {
         self.key("Space");
-        // The first arm of the generator asks what to play: pink, as Enter takes it.
-        if matches!(&self.st.overlay, Overlay::Form(f) if f.kind == FormKind::StimulusSignal) {
-            self.key("Enter");
-            if self.st.overlay != Overlay::None {
-                return Err(format!("a level is asked: {:?}", self.st.overlay).into());
-            }
-            self.key("Space");
-        }
         self.until("armed", |s| s.rig.stimulus.phase == StimPhase::Armed)
     }
 

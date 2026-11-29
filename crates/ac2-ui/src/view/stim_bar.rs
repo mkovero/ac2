@@ -1,0 +1,353 @@
+//! The stimulus bar along the window's bottom: its widgets
+//! ([`crate::state::AppState::stim_bar`] says what they show). Every string comes from the scene; this places them and turns
+//! clicks and the wheel into [`BarMsg`].
+
+use ac2_scene::stim_bar::{BarField, BarMenu, Field, Second, StimBar};
+use eframe::egui::{self, Color32, RichText};
+
+use crate::app::App;
+use crate::keys::CommandId;
+use crate::state::{BarEdit, BarMsg, Msg, Overlay};
+use crate::theme::Chrome;
+
+use super::chrome::{BAR_GAP, text_width};
+use super::segment::tone_color;
+
+/// The bar's height inside its frame: one row of body text with a button's padding.
+const ROW_H: f32 = 22.0;
+/// The coloured edge along the bar's top while the stimulus is armed or sounding.
+const EDGE_W: f32 = 2.0;
+
+/// What a click on the bar asks for, sent once the bar is drawn.
+enum Act {
+    Bar(BarMsg),
+    Command(CommandId),
+}
+
+/// The bar's widgets' widths at `b`, to pick how narrow it must be.
+fn width(ui: &egui::Ui, b: &StimBar) -> f32 {
+    let w = |t: &str| text_width(ui, &RichText::new(t).into()) + BAR_GAP + 12.0;
+    let mut sum = w(&b.badge) + w(&b.signal.text) + w(&b.level.text) + w(&b.outputs.text);
+    sum += 2.0 * (ROW_H + BAR_GAP);
+    for t in [&b.rig, &b.max, &b.running, &b.held, &b.hint, &b.stop]
+        .into_iter()
+        .flatten()
+    {
+        sum += w(t);
+    }
+    if let Some((_, f)) = &b.second {
+        sum += w(&f.text);
+    }
+    if let Some(t) = b.take_over {
+        sum += w(t);
+    }
+    sum + b.chips.iter().map(|(t, _)| w(t)).sum::<f32>()
+}
+
+/// The bar drawn in the bottom panel.
+pub(super) fn stim_bar(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
+    let full = app.state.stim_bar();
+    let room = ui.available_width();
+    let b = (0..StimBar::STEPS)
+        .map(|n| full.narrowed(n))
+        .find(|n| width(ui, n) <= room)
+        .unwrap_or_else(|| full.narrowed(StimBar::STEPS - 1));
+    if let Some(t) = b.edge {
+        let r = ui.max_rect().expand2(egui::vec2(10.0, 6.0));
+        ui.painter().rect_filled(
+            egui::Rect::from_min_size(r.min, egui::vec2(r.width(), EDGE_W)),
+            0.0,
+            tone_color(ch, t),
+        );
+    }
+    if b.running.is_some() {
+        // The running time counts seconds.
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(250));
+    }
+    let edit = match &app.state.overlay {
+        Overlay::Bar(e) => Some(e.clone()),
+        _ => None,
+    };
+    let mut acts = Vec::new();
+    let mut menu_at = None;
+    let row = ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = BAR_GAP;
+        ui.set_min_height(ROW_H);
+        if let Some(r) = &b.rig {
+            ui.label(RichText::new(r).strong().color(ch.text));
+        }
+        badge(ui, ch, &b, &mut acts);
+        let signal = menu_field(ui, ch, &b.signal);
+        if signal.clicked() {
+            acts.push(Act::Bar(BarMsg::Menu(BarMenu::Signal)));
+        }
+        if let Some((kind, f)) = &b.second {
+            let field = match kind {
+                Second::Freq => Some(BarField::Freq),
+                Second::Band => Some(BarField::Band),
+                Second::Period => Some(BarField::Period),
+                Second::Sweep => None,
+            };
+            let r = text_field(ui, ch, f);
+            if let Some(field) = field {
+                field_acts(ui, &r, f, field, &mut acts);
+            }
+        }
+        if ui
+            .add_enabled(
+                b.minus,
+                egui::Button::new("−").min_size(egui::vec2(ROW_H, ROW_H)),
+            )
+            .on_hover_text("1 dB down")
+            .clicked()
+        {
+            acts.push(Act::Bar(BarMsg::Level(-1)));
+        }
+        let level = text_field(ui, ch, &b.level);
+        field_acts(ui, &level, &b.level, BarField::Level, &mut acts);
+        if ui
+            .add_enabled(
+                b.plus,
+                egui::Button::new("+").min_size(egui::vec2(ROW_H, ROW_H)),
+            )
+            .on_hover_text("1 dB up, to the max level")
+            .clicked()
+        {
+            acts.push(Act::Bar(BarMsg::Level(1)));
+        }
+        if let Some(m) = &b.max {
+            ui.label(RichText::new(m).color(ch.dim));
+        }
+        let outputs = menu_field(ui, ch, &b.outputs);
+        if outputs.clicked() {
+            acts.push(Act::Bar(BarMsg::Menu(BarMenu::Outputs)));
+        }
+        if let Some(t) = &b.running {
+            ui.label(RichText::new(t).strong().color(ch.text));
+        }
+        if let Some(h) = &b.held {
+            let who = full.held.as_deref().unwrap_or_default();
+            ui.label(RichText::new(h).color(ch.warn))
+                .on_hover_text(format!("{who} · {}", ac2_scene::stim_bar::HELD_TIP));
+        }
+        if let Some(t) = b.take_over
+            && ui.button(RichText::new(t).color(ch.warn)).clicked()
+        {
+            acts.push(Act::Bar(BarMsg::TakeOver));
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if let Some(s) = &b.stop
+                && ui
+                    .add(egui::Button::new(RichText::new(s).strong().color(ch.fault)).frame(false))
+                    .on_hover_text(&b.stop_tip)
+                    .clicked()
+            {
+                acts.push(Act::Command(CommandId::StopAnywhere));
+            }
+            for (text, firing) in b.chips.iter().rev() {
+                let c = if *firing { ch.fault } else { ch.warn };
+                ui.label(RichText::new(text).strong().color(c));
+            }
+            if let Some(h) = &b.hint {
+                let r = ui.label(RichText::new(h).color(ch.dim));
+                if !b.hint_tip.is_empty() {
+                    r.on_hover_text(&b.hint_tip);
+                }
+            }
+        });
+        menu_at = match &edit {
+            Some(BarEdit::Menu {
+                menu: BarMenu::Signal,
+                ..
+            }) => Some(signal.rect),
+            Some(BarEdit::Menu {
+                menu: BarMenu::Outputs,
+                ..
+            }) => Some(outputs.rect),
+            _ => None,
+        };
+    });
+    let mut popup = None;
+    if let (Some(at), Some(BarEdit::Menu { menu, index })) = (menu_at, &edit) {
+        popup = Some(menu_popup(app, ui.ctx(), ch, at, *menu, *index, &mut acts));
+    }
+    // A click anywhere but the bar or its menu lets the keys go.
+    let outside = edit.is_some()
+        && ui.ctx().input(|i| i.pointer.any_click())
+        && ui.ctx().pointer_interact_pos().is_some_and(|p| {
+            !row.response.rect.contains(p) && popup.is_none_or(|r: egui::Rect| !r.contains(p))
+        });
+    if outside && acts.is_empty() {
+        acts.push(Act::Bar(BarMsg::Leave));
+    }
+    for a in acts {
+        match a {
+            Act::Bar(m) => app.dispatch(Msg::Bar(m)),
+            Act::Command(c) => app.dispatch(Msg::Command(c)),
+        }
+    }
+}
+
+/// The badge: filled while armed or sounding, a click doing what Space or Enter would.
+fn badge(ui: &mut egui::Ui, ch: &Chrome, b: &StimBar, acts: &mut Vec<Act>) {
+    let (fill, text) = match (b.badge_filled, b.badge_tone) {
+        (true, ac2_scene::top_bar::Tone::Fault) => (ch.fault_fill, ch.on_fault_fill),
+        (true, _) => (ch.warn_fill, ch.on_warn_fill),
+        (false, t) => (Color32::TRANSPARENT, tone_color(ch, t)),
+    };
+    let button = egui::Button::new(RichText::new(&b.badge).strong().color(text))
+        .fill(fill)
+        .frame(b.badge_filled)
+        .min_size(egui::vec2(0.0, ROW_H))
+        .sense(if b.badge_clickable {
+            egui::Sense::click()
+        } else {
+            egui::Sense::hover()
+        });
+    let mut r = ui.add(button);
+    if b.badge_clickable {
+        r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
+    }
+    if r.on_hover_text(&b.badge_tip).clicked() && b.badge_clickable {
+        acts.push(Act::Bar(BarMsg::Badge));
+    }
+}
+
+/// A field that opens a menu: its text and a ▾, drawn, since the UI font has no such glyph.
+fn menu_field(ui: &mut egui::Ui, ch: &Chrome, f: &Field) -> egui::Response {
+    let color = if f.editable { ch.text } else { ch.dim };
+    let text = if f.editable {
+        format!("{}    ", f.text)
+    } else {
+        f.text.clone()
+    };
+    let r = ui.add_enabled(
+        f.editable,
+        egui::Button::new(RichText::new(text).color(color)).min_size(egui::vec2(0.0, ROW_H)),
+    );
+    if f.editable {
+        let (cx, cy) = (r.rect.right() - 11.0, r.rect.center().y);
+        ui.painter().add(egui::Shape::convex_polygon(
+            vec![
+                egui::pos2(cx - 3.5, cy - 1.5),
+                egui::pos2(cx + 3.5, cy - 1.5),
+                egui::pos2(cx, cy + 2.5),
+            ],
+            ch.dim,
+            egui::Stroke::NONE,
+        ));
+    }
+    r.on_hover_text(&f.tip)
+}
+
+/// A field typed into: its value, or what is typed so far with a caret and a refusal.
+fn text_field(ui: &mut egui::Ui, ch: &Chrome, f: &Field) -> egui::Response {
+    let (text, color, stroke) = match &f.typing {
+        Some((t, _)) => (format!("{t}▏"), ch.text, egui::Stroke::new(1.0, ch.focus)),
+        None => (
+            f.text.clone(),
+            if f.editable { ch.text } else { ch.dim },
+            egui::Stroke::NONE,
+        ),
+    };
+    let button = egui::Button::new(RichText::new(text).color(color))
+        .stroke(stroke)
+        .frame(f.editable || f.typing.is_some())
+        .min_size(egui::vec2(48.0, ROW_H))
+        .sense(if f.editable {
+            egui::Sense::click()
+        } else {
+            egui::Sense::hover()
+        });
+    let r = ui.add(button);
+    if let Some((_, Some(e))) = &f.typing {
+        ui.label(RichText::new(e).color(ch.fault));
+    }
+    r.on_hover_text(&f.tip)
+}
+
+/// A typed field clicked or scrolled over.
+fn field_acts(ui: &egui::Ui, r: &egui::Response, f: &Field, field: BarField, acts: &mut Vec<Act>) {
+    if !f.editable {
+        return;
+    }
+    if r.clicked() {
+        acts.push(Act::Bar(BarMsg::Type(field)));
+    }
+    // The wheel up raises the value: rows down are steps down.
+    if r.hovered()
+        && let Some(rows) = super::overlays::wheel_rows(ui.ctx())
+    {
+        acts.push(Act::Bar(BarMsg::Wheel(field, -rows)));
+    }
+}
+
+/// The open menu, above its field: the signals, or the stream's outputs with a tick each.
+fn menu_popup(
+    app: &App,
+    ctx: &egui::Context,
+    ch: &Chrome,
+    at: egui::Rect,
+    menu: BarMenu,
+    index: usize,
+    acts: &mut Vec<Act>,
+) -> egui::Rect {
+    let st = &app.state;
+    let area = egui::Area::new(egui::Id::new("ac2-stim-menu"))
+        .order(egui::Order::Foreground)
+        .pivot(egui::Align2::LEFT_BOTTOM)
+        .fixed_pos(at.left_top() - egui::vec2(0.0, 4.0))
+        .show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.set_min_width(at.width().max(160.0));
+                match menu {
+                    BarMenu::Signal => {
+                        let now = st.rig.stimulus.generator;
+                        for (i, (kind, name)) in
+                            ac2_scene::stim_bar::signal_menu().into_iter().enumerate()
+                        {
+                            let text = RichText::new(name).color(ch.text);
+                            let r = ui.add(egui::Button::selectable(kind == now, text));
+                            keyed(ui, ch, &r, i == index);
+                            if r.clicked() {
+                                acts.push(Act::Bar(BarMsg::Signal(kind)));
+                            }
+                        }
+                    }
+                    BarMenu::Outputs => {
+                        let labels = st
+                            .daemon()
+                            .map(|d| d.outputs.as_slice())
+                            .unwrap_or_default();
+                        let rows = ac2_scene::stim_bar::output_rows(
+                            &st.bar_outputs(),
+                            labels,
+                            &st.rig.stimulus.outputs,
+                        );
+                        for (i, (c, name, ticked)) in rows.into_iter().enumerate() {
+                            let mut on = ticked;
+                            let r = ui.checkbox(&mut on, RichText::new(name).color(ch.text));
+                            keyed(ui, ch, &r, i == index);
+                            if r.changed() {
+                                acts.push(Act::Bar(BarMsg::Output(c)));
+                            }
+                        }
+                    }
+                }
+            });
+        });
+    area.response.rect
+}
+
+/// The menu row ↑/↓ are on, outlined.
+fn keyed(ui: &egui::Ui, ch: &Chrome, r: &egui::Response, on: bool) {
+    if on {
+        ui.painter().rect_stroke(
+            r.rect.expand(1.0),
+            2.0,
+            egui::Stroke::new(1.0, ch.focus),
+            egui::StrokeKind::Outside,
+        );
+    }
+}

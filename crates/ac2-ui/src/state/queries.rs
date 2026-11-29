@@ -912,7 +912,10 @@ impl AppState {
     /// A window drawn over the panes (behind a backdrop) is open: it owns the keyboard and
     /// the mouse. The delay candidates and a pane's measurement list stay out of the way.
     pub fn window_over_panes(&self) -> bool {
-        !matches!(self.overlay, Overlay::None | Overlay::DelayPick(_))
+        !matches!(
+            self.overlay,
+            Overlay::None | Overlay::DelayPick(_) | Overlay::Bar(_)
+        )
     }
 
     pub fn stimulus_live(&self) -> bool {

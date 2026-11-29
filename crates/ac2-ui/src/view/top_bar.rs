@@ -1,15 +1,14 @@
-//! What the top bar says, from the app's state: the inputs of [`ac2_scene::top_bar::bar`]
-//! and the items fixed at the bar's right end. No drawing here.
+//! What the top bar says, from the app's state: the inputs of [`ac2_scene::top_bar::bar`].
+//! No drawing here.
 
 use std::time::Instant;
 
 use ac2_scene::autosave::AutosaveTone;
 use ac2_scene::recording::RecordingTone;
-use ac2_scene::stim_item::{StimInputs, StimItem};
 use ac2_scene::top_bar::{Bar, BarAudio, BarInputs, BarLink, BarSession, Note, Place, Tone};
 
 use crate::app::App;
-use crate::keys::{CommandId, STOP_ANYWHERE, Scope};
+use crate::keys::{CommandId, Scope};
 use crate::state::ConnState;
 
 /// The first key of a global command, as shown in the bar.
@@ -20,75 +19,7 @@ pub(super) fn key_hint(app: &App, c: CommandId) -> String {
         .map_or_else(|| "—".into(), |k| k.label())
 }
 
-/// The stop shown at the bar's right end while anything is armed or playing on a rig this
-/// app holds, with a chip per rig not shown that is.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BarStop {
-    pub label: String,
-    pub tip: String,
-    /// `(text, playing)` per rig not shown, armed or playing.
-    pub elsewhere: Vec<(String, bool)>,
-}
-
 impl App {
-    /// The stimulus of the rig shown, fixed at the bar's right end: what it is doing, what
-    /// plays, what the stimulus keys do next. `None` before the daemon's state is mirrored.
-    pub fn bar_stim(&self) -> Option<StimItem> {
-        let st = &self.state;
-        let generator = &st.daemon()?.generator;
-        let mine = generator
-            .owner
-            .as_ref()
-            .zip(st.my_client_id())
-            .is_some_and(|(o, me)| o == me);
-        let held_by = generator.owner.as_ref().filter(|_| !mine).map(|o| {
-            ac2_scene::stimulus::holder(o, generator.owner_local, &st.rig_name(st.active()))
-        });
-        let state = st.stim_state()?;
-        let plays = st.stim_plays();
-        let tip = ac2_scene::stimulus::level_tip(&key_hint(self, CommandId::StimulusLevel));
-        let next = self.stimulus_next_hint();
-        let rig = st.many_rigs().then(|| st.rig_name(st.active()));
-        Some(ac2_scene::stim_item::stim_item(&StimInputs {
-            state,
-            plays: &plays,
-            held_by: held_by.as_deref(),
-            off_keys: next.as_ref().map(|(_, short)| short.as_str()),
-            keys: st.stim_keys(),
-            rig: rig.as_deref(),
-            next_long: next.as_ref().map(|(long, _)| long.as_str()),
-            tip: &tip,
-        }))
-    }
-
-    /// What Space (or the level key) starts next on the focused view, long and short. With
-    /// a window open the window has Space and Enter; only the missing level is said then.
-    /// Nothing while a sweep or dynamics run runs: its progress says it.
-    fn stimulus_next_hint(&self) -> Option<(String, String)> {
-        let st = &self.state;
-        // A run between its last step and its result still holds Space inert.
-        let running = st.daemon().is_some_and(|s| {
-            s.sweep.as_ref().is_some_and(|r| r.active())
-                || s.dynamics.as_ref().is_some_and(|r| r.active())
-        }) || st.own_stim() == crate::state::OwnStim::Run;
-        let window = st.overlay != crate::state::Overlay::None;
-        st.stimulus_next()
-            .filter(|_| !running)
-            .filter(|(next, what)| {
-                !window
-                    || matches!(
-                        (next, what),
-                        (
-                            ac2_scene::stimulus::Next::Space,
-                            ac2_scene::stimulus::Stimulus::Generator { level: None, .. }
-                        )
-                    )
-            })
-            .map(|(next, what)| {
-                ac2_scene::stimulus::hint(next, &what, &key_hint(self, CommandId::StimulusLevel))
-            })
-    }
-
     /// What the line says after the session: an autosave, a recording, a replay.
     fn bar_notes(&self) -> Vec<Note> {
         let st = &self.state;
@@ -200,33 +131,6 @@ impl App {
                 detail: &l.detail,
             }),
             notes: self.bar_notes(),
-        })
-    }
-
-    /// The stop at the bar's right end; `None` while nothing is armed or playing.
-    pub fn bar_stop(&self) -> Option<BarStop> {
-        let st = &self.state;
-        // A run between its last step and its result still holds Space inert.
-        let running = st.daemon().is_some_and(|s| {
-            s.sweep.as_ref().is_some_and(|r| r.active())
-                || s.dynamics.as_ref().is_some_and(|r| r.active())
-        }) || st.own_stim() == crate::state::OwnStim::Run;
-        let elsewhere = st.live_elsewhere();
-        if !(running || st.stimulus_live() || !elsewhere.is_empty()) {
-            return None;
-        }
-        let stop = STOP_ANYWHERE.label();
-        Some(BarStop {
-            label: ac2_scene::chrome::stop_label(&stop),
-            tip: if st.many_rigs() {
-                ac2_scene::stimulus::stop_every_rig_tip(&stop)
-            } else {
-                ac2_scene::chrome::stop_tip(&stop)
-            },
-            elsewhere: elsewhere
-                .iter()
-                .map(|e| (ac2_scene::stimulus::elsewhere_chip(e), e.firing))
-                .collect(),
         })
     }
 }

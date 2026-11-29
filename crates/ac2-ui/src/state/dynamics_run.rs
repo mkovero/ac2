@@ -196,7 +196,7 @@ impl AppState {
         self.rig.stimulus.signal = ac2_proto::model::Signal::Sine {
             freq: config.carrier,
         };
-        self.rig.stimulus.level = Some(Dbfs(top));
+        self.rig.stimulus.level = Dbfs(top);
         self.rig.stimulus.outputs = config.outputs.clone();
         let from_name = rests_from.and_then(|t| {
             self.dynamics_runs_of(meas)
@@ -212,11 +212,10 @@ impl AppState {
         });
         match self.rig.stimulus.phase {
             StimPhase::Idle => {
-                if let Some(settings) = self.rig.stimulus.settings() {
-                    self.rig.stimulus.phase = StimPhase::Arming;
-                    self.rig.due.armed_with = Some(settings.clone());
-                    out.push(Request::StimArm { settings, force });
-                }
+                let settings = self.rig.stimulus.settings();
+                self.rig.stimulus.phase = StimPhase::Arming;
+                self.rig.due.armed_with = Some(settings.clone());
+                out.push(Request::StimArm { settings, force });
             }
             _ => self.resend_stimulus(out),
         }

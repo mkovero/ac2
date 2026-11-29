@@ -136,6 +136,17 @@ impl Rig {
             .unwrap_or_else(|| panic!("{name} takes no peak mode")) = mode;
     }
 
+    /// The generator in the state the app is about to mirror: armed (sounding when
+    /// `firing`) with `settings`, by no client the app knows.
+    pub fn set_generator(&self, settings: ac2_proto::model::GeneratorSettings, firing: bool) {
+        let mut inner = self.inner.borrow_mut();
+        assert!(!inner.connected, "the app has the state already");
+        let g = &mut Arc::make_mut(&mut inner.state).generator;
+        g.armed = true;
+        g.firing = firing;
+        g.settings = Some(settings);
+    }
+
     /// The rigs the rig lists as paired, in the state the app is about to mirror.
     pub fn set_peers(&self, peers: Vec<RigPeer>) {
         let mut inner = self.inner.borrow_mut();

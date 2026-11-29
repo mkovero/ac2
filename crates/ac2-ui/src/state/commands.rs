@@ -360,27 +360,9 @@ impl AppState {
             C::LevelDown => self.step_level(-1.0, out),
             C::LevelUpCoarse => self.step_level(3.0, out),
             C::LevelDownCoarse => self.step_level(-3.0, out),
-            C::StimulusLevel => {
-                let text = self
-                    .rig
-                    .stimulus
-                    .level
-                    .map(|l| format::fixed(l.0, 1).replace(format::MINUS, "-"))
-                    .unwrap_or_default();
-                self.prompt(PromptKind::StimulusLevel, text);
-            }
-            C::StimulusSignal => {
-                self.open_settings(Page::AudioIo, out);
-                if let Overlay::Settings(s) = &mut self.overlay {
-                    s.focus_signal(ac2_scene::stimulus::SignalRow::Signal);
-                }
-            }
-            C::StimulusOutputs => {
-                self.open_settings(Page::AudioIo, out);
-                if let Overlay::Settings(s) = &mut self.overlay {
-                    s.focus_channels(FocusWant::StimulusOutputs);
-                }
-            }
+            C::StimulusLevel => self.bar_type(ac2_scene::stim_bar::BarField::Level),
+            C::StimulusSignal => self.bar_menu(ac2_scene::stim_bar::BarMenu::Signal),
+            C::StimulusOutputs => self.bar_menu(ac2_scene::stim_bar::BarMenu::Outputs),
             C::Settings => {
                 let page = self.settings_page_last;
                 self.open_settings(page, out);

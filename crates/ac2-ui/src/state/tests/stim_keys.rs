@@ -125,7 +125,7 @@ fn mirror_mine(t: &mut T, armed: bool, firing: bool) {
 /// daemon still says it plays or is armed.
 #[test]
 fn the_bar_says_stopping_while_the_stop_is_in_flight() {
-    use ac2_scene::stim_item::StimState;
+    use ac2_scene::stim_bar::StimState;
     for fire in [true, false] {
         let mut t = T::new();
         play(&mut t, fire);
@@ -147,7 +147,7 @@ fn the_bar_says_stopping_while_the_stop_is_in_flight() {
 /// so, Space stops it, and the bar offers Space alone.
 #[test]
 fn a_lease_from_elsewhere_is_stopped_never_fired() {
-    use ac2_scene::stim_item::{ARMED_ELSEWHERE, PLAYING_ELSEWHERE, StimState};
+    use ac2_scene::stim_bar::{ARMED_ELSEWHERE, PLAYING_ELSEWHERE, StimState};
     for firing in [false, true] {
         let mut t = T::new();
         t.pink_at(-20.0);
@@ -191,7 +191,7 @@ fn a_refused_fire_returns_to_armed() {
 /// stop, and the keys wait for the mirror.
 #[test]
 fn the_bar_follows_the_local_phase_where_the_mirror_lags() {
-    use ac2_scene::stim_item::StimState;
+    use ac2_scene::stim_bar::StimState;
     let mut t = T::new();
     play(&mut t, false);
     assert_eq!(t.st.stim_state(), Some(StimState::Armed));
@@ -212,8 +212,8 @@ fn the_bar_follows_the_local_phase_where_the_mirror_lags() {
     ));
 }
 
-/// What the item says plays: this app's own as it set it; another client's as the daemon
-/// holds it, whatever level this app has typed.
+/// What the bar says plays: this app's own as it set it; another client's as the daemon
+/// holds it, whatever level this app has set.
 #[test]
 fn what_plays_is_the_daemons_for_a_stimulus_not_armed_here() {
     let mut t = T::new();
@@ -228,17 +228,19 @@ fn what_plays_is_the_daemons_for_a_stimulus_not_armed_here() {
             outputs: vec![1],
         });
     });
-    assert!(
-        t.st.stim_plays().starts_with("white −30.0 dBFS → "),
-        "{}",
-        t.st.stim_plays()
+    let b = t.st.stim_bar();
+    assert_eq!(
+        (b.signal.text.as_str(), b.level.text.as_str()),
+        ("White", "−30.0 dBFS")
     );
+    assert_eq!(b.held.as_deref(), Some("held by c2"));
+    assert!(!b.level.editable && !b.signal.editable);
     let mut t = T::new();
     play(&mut t, false);
-    assert!(
-        t.st.stim_plays().starts_with("−20.0 dBFS → "),
-        "{}",
-        t.st.stim_plays()
+    let b = t.st.stim_bar();
+    assert_eq!(
+        (b.signal.text.as_str(), b.level.text.as_str()),
+        ("Pink", "−20.0 dBFS")
     );
 }
 
@@ -268,33 +270,24 @@ fn the_take_over_needs_another_clients_stimulus() {
     );
 }
 
-/// The prompt opens on the level set: typing starts from an empty line.
-fn clear_prompt(t: &mut T) {
-    if let Overlay::Prompt(p) = &mut t.st.overlay {
-        p.text.clear();
-    }
-}
-
-/// An open prompt keeps Enter and Space: Enter applies it, Space is typed text, and the
-/// stimulus plays on.
+/// The bar's level field keeps Enter and Space: Enter applies it, Space is typed text, and
+/// the stimulus plays on.
 #[test]
-fn an_open_prompt_keeps_enter_and_space() {
+fn the_level_field_keeps_enter_and_space() {
     let mut t = T::new();
     play(&mut t, true);
     t.key("L");
-    assert!(matches!(t.st.overlay, Overlay::Prompt(_)));
+    assert!(matches!(t.st.overlay, Overlay::Bar(BarEdit::Typing { .. })));
     t.key("Space");
-    clear_prompt(&mut t);
     t.text("-25");
     let r = t.key("Enter");
     assert!(!r.iter().any(|x| matches!(x, Request::StimStop)), "{r:?}");
-    assert_eq!(t.st.rig.stimulus.level, Some(Dbfs(-25.0)));
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-25.0));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
     // Armed, the same.
     let mut t = T::new();
     play(&mut t, false);
     t.key("L");
-    clear_prompt(&mut t);
     t.text("-25");
     let r = t.key("Enter");
     assert!(!r.iter().any(|x| matches!(x, Request::StimStop)), "{r:?}");
@@ -512,7 +505,7 @@ fn settings_of(t: &T) -> &crate::settings::Settings {
 #[test]
 fn the_settings_rows_set_the_level_and_the_rule() {
     let mut t = T::new();
-    t.st.apply(Msg::Command(CommandId::StimulusSignal), &t.keys);
+    open_signal_row(&mut t);
     t.key("ArrowDown");
     assert_eq!(settings_of(&t).signal.app, Some(StimRow::StopTransfers));
     t.key("ArrowRight");
@@ -523,7 +516,7 @@ fn the_settings_rows_set_the_level_and_the_rule() {
     t.key("ArrowDown");
     assert_eq!(settings_of(&t).signal.app, Some(StimRow::Level));
     assert!(settings_of(&t).typing());
-    // Empty, Enter says what to type; above the max level it is refused in the prompt's
+    // Empty, Enter says what to type; above the max level it is refused in the bar's
     // words.
     t.key("Enter");
     assert_eq!(
@@ -536,13 +529,13 @@ fn the_settings_rows_set_the_level_and_the_rule() {
         settings_of(&t).signal.error.as_deref(),
         Some("above the max level −10.0 dBFS")
     );
-    assert_eq!(t.st.rig.stimulus.level, None);
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-50.0));
     for _ in 0..2 {
         t.st.apply(Msg::Backspace, &t.keys);
     }
     t.text("-30");
     t.key("Enter");
-    assert_eq!(t.st.rig.stimulus.level, Some(Dbfs(-30.0)));
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
     assert_eq!(settings_of(&t).signal.text, "");
     assert_eq!(settings_of(&t).signal.error, None);
     // A click on the transfer row's ‹ turns it over too.
@@ -552,14 +545,4 @@ fn the_settings_rows_set_the_level_and_the_rule() {
     );
     assert!(!t.st.prefs.stop_transfers_with_stimulus);
     assert_eq!(settings_of(&t).signal.app, Some(StimRow::StopTransfers));
-}
-
-/// The level prompt names the max level it may reach.
-#[test]
-fn the_level_prompt_states_the_max() {
-    let t = T::new();
-    assert_eq!(
-        t.st.prompt_title(PromptKind::StimulusLevel),
-        "Stimulus level (dBFS, max −10.0)"
-    );
 }

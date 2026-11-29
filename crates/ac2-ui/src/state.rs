@@ -116,6 +116,7 @@ use follow::{Due, MeasChoice};
 mod asked;
 use asked::LastAsked;
 mod sim_impl;
+mod stim_bar;
 mod stim_events;
 mod stim_keys;
 pub use stim_keys::OwnStim;
@@ -147,10 +148,10 @@ pub use types::{
 };
 mod msg;
 pub use msg::{
-    CAL_PAGE, COHERENCE_MASKS, DELAY_FINE_STEP, DelayChoice, FormMsg, HELP_LINE, HELP_PAGE,
-    LEVEL_FLOOR, LeqMsg, MAX_TOASTS, Msg, NUDGE_S, NewLogPrompt, Notice, Overlay, PAN_OCTAVES,
-    PREVIEW_RENEW_S, PlateMsg, Prompt, PromptKind, RECORD_MAX_S, StreamMsg, Toast, Toasts,
-    ZOOM_FACTOR,
+    BarEdit, BarMsg, CAL_PAGE, COHERENCE_MASKS, DELAY_FINE_STEP, DelayChoice, FormMsg, HELP_LINE,
+    HELP_PAGE, LEVEL_FLOOR, LeqMsg, MAX_TOASTS, Msg, NUDGE_S, NewLogPrompt, Notice, Overlay,
+    PAN_OCTAVES, PREVIEW_RENEW_S, PlateMsg, Prompt, PromptKind, RECORD_MAX_S, StreamMsg, Toast,
+    Toasts, ZOOM_FACTOR,
 };
 use msg::{LeqLogSeen, Muted};
 
@@ -400,6 +401,10 @@ impl AppState {
                 | Msg::OpenRig
         ) {
             self.rig.input_pick = None;
+            // The stimulus bar's field or menu lets the keys go as well.
+            if matches!(self.overlay, Overlay::Bar(_)) {
+                self.overlay = Overlay::None;
+            }
         }
         if !tick && !drag {
             self.flush_layout_drag(&mut out);
@@ -456,6 +461,7 @@ impl AppState {
         }
         self.sync_meters(before, tick, &mut out);
         self.sync_stream_watch(&mut out);
+        self.follow_stim_clock();
         if !tick {
             self.restore_pane_meas();
             self.restore_meas_choices();
@@ -484,6 +490,7 @@ impl AppState {
             Msg::Key(chord) => self.key(chord, keymap, out),
             Msg::Text(t) => self.text_with(&t, out),
             Msg::Backspace => self.backspace(out),
+            Msg::Bar(m) => self.bar_msg(m, keymap, out),
             Msg::Wheel { rows } => self.wheel(rows, keymap),
             Msg::Command(c) => self.command(c, keymap, out),
             Msg::Conn(_, e) => self.conn_event(*e, out),

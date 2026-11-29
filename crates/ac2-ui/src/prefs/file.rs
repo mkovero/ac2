@@ -68,6 +68,9 @@ struct File {
     /// One-based channels per `<rig id>/<device id>` ([`rig_key`]).
     #[serde(default)]
     stimulus_outputs: BTreeMap<String, Vec<u32>>,
+    /// The stimulus bar's level and signal per `<rig id>`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    stimulus: BTreeMap<String, super::stim_file::StimFile>,
     /// Per `<rig id>/<backend>/<device id>` ([`rig_key`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     sessions: BTreeMap<String, RolesFile>,
@@ -787,6 +790,7 @@ impl UiPrefs {
                 .filter_map(|r| parse_rig_id(r))
                 .collect(),
             outputs,
+            stimulus: super::stim_file::read(&f.stimulus),
             sessions,
             leq,
             key_hints: f.key_hints.unwrap_or(true),
@@ -906,6 +910,7 @@ impl UiPrefs {
                 .iter()
                 .map(|(k, o)| (rig_key(k), ones(o)))
                 .collect(),
+            stimulus: super::stim_file::write(&self.stimulus),
             sessions: self
                 .sessions
                 .iter()

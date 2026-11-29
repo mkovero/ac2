@@ -108,9 +108,10 @@ fn sweep_progress_strip() -> R {
 }
 
 /// With the stimulus armed by another client (with who holds it) and a stream open, at
-/// every width from wide to narrow: the rig drop-down, the stimulus item and the stop are
-/// whole and in the window, every label in the bar keeps its own space, and the daemon's
-/// software name is not in the bar. Wide, the whole line is there.
+/// every width from wide to narrow: the rig drop-down in the top bar and the stimulus
+/// badge and stop in the bottom bar are whole and in the window, every label in either bar
+/// keeps its own space, and the daemon's software name is not in the top bar. Wide, both
+/// lines are whole.
 #[test]
 fn top_bar_never_overlaps() -> R {
     use egui::accesskit::Role;
@@ -144,8 +145,8 @@ fn top_bar_never_overlaps() -> R {
         for _ in 0..3 {
             h.step();
         }
-        let labels: Vec<(String, egui::Rect)> = h
-            .query_all(By::new().predicate(|n| n.role() == Role::Label))
+        let all: Vec<(String, egui::Rect)> = h
+            .query_all(By::new().predicate(|n| matches!(n.role(), Role::Label | Role::Button)))
             .map(|n| {
                 let a = n.accesskit_node();
                 (
@@ -153,42 +154,54 @@ fn top_bar_never_overlaps() -> R {
                     n.rect(),
                 )
             })
-            .filter(|(_, r)| r.max.y <= 34.0)
             .collect();
-        let has = |s: &str| labels.iter().any(|(t, _)| t.contains(s));
-        // Fixed at the bar's ends, whatever the line between them does.
-        for s in ["Simulated rig", "ARMED", "■ Stop"] {
-            assert!(has(s), "{width} px: no {s:?} in {labels:?}");
+        let top: Vec<_> = all
+            .iter()
+            .filter(|(_, r)| r.max.y <= 34.0)
+            .cloned()
+            .collect();
+        let bottom: Vec<_> = all
+            .iter()
+            .filter(|(_, r)| r.min.y >= 766.0)
+            .cloned()
+            .collect();
+        let has = |l: &[(String, egui::Rect)], s: &str| l.iter().any(|(t, _)| t.contains(s));
+        // Fixed at the bars' ends, whatever the lines between them do.
+        assert!(has(&top, "Simulated rig"), "{width} px: {top:?}");
+        for s in ["ARMED", "Stop"] {
+            assert!(has(&bottom, s), "{width} px: no {s:?} in {bottom:?}");
         }
-        assert!(!has(DESCRIBE), "{width} px: {labels:?}");
+        assert!(!has(&top, DESCRIBE), "{width} px: {top:?}");
         if width >= 2400.0 {
-            // Wide: the line in full, and the key hints.
-            for s in ["local", holder.as_str(), "frames", "commands"] {
-                assert!(has(s), "{width} px: no {s:?} in {labels:?}");
+            for s in ["local", "frames", "commands"] {
+                assert!(has(&top, s), "{width} px: no {s:?} in {top:?}");
             }
+            assert!(has(&bottom, &holder), "{width} px: {bottom:?}");
         }
         if width <= 640.0 {
-            // Narrow: the key hints have given their room to the line, and the stimulus is
-            // down to its state word beside the stop.
-            assert!(!has("commands"), "{width} px: {labels:?}");
-            assert!(
-                labels.iter().any(|(t, _)| t == "ARMED"),
-                "{width} px: {labels:?}"
-            );
+            // Narrow: the key hints have given their room to the line.
+            assert!(!has(&top, "commands"), "{width} px: {top:?}");
         }
-        for (i, (a, ra)) in labels.iter().enumerate() {
-            assert!(
-                ra.min.x >= 0.0 && ra.max.x <= width,
-                "{width} px: {a:?} {ra:?} outside the window"
-            );
-            for (b, rb) in &labels[i + 1..] {
-                let o = ra.intersect(*rb);
-                assert!(
-                    o.width() <= 0.5 || o.height() <= 0.5,
-                    "{width} px: {a:?} {ra:?} overlaps {b:?} {rb:?}"
-                );
-            }
+        for labels in [&top, &bottom] {
+            overlaps(width, labels);
         }
     }
     Ok(())
+}
+
+/// Every label whole in the window and clear of the others.
+fn overlaps(width: f32, labels: &[(String, egui::Rect)]) {
+    for (i, (a, ra)) in labels.iter().enumerate() {
+        assert!(
+            ra.min.x >= 0.0 && ra.max.x <= width,
+            "{width} px: {a:?} {ra:?} outside the window"
+        );
+        for (b, rb) in &labels[i + 1..] {
+            let o = ra.intersect(*rb);
+            assert!(
+                o.width() <= 0.5 || o.height() <= 0.5,
+                "{width} px: {a:?} {ra:?} overlaps {b:?} {rb:?}"
+            );
+        }
+    }
 }

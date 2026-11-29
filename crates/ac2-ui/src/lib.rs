@@ -49,7 +49,6 @@ pub mod remote_inputs;
 pub mod scenes;
 pub mod sessions;
 pub mod settings;
-pub mod signal_dialog;
 pub mod sim;
 pub mod spawn;
 pub mod state;

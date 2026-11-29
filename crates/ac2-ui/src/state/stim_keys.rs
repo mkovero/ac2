@@ -8,7 +8,7 @@
 //! sound never starts it again.
 
 use super::*;
-use ac2_scene::stim_item::{StimKeys, StimState};
+use ac2_scene::stim_bar::{StimKeys, StimState};
 
 /// This app's stimulus on the rig shown, as Space, Enter and the bar read it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,9 +64,9 @@ impl AppState {
         })
     }
 
-    /// What Space and Enter do now, as the bar offers them: from [`Self::own_stim`], as the
-    /// keys themselves act. Off, the bar names the next arm even with a window open (the
-    /// level key reaches past it); otherwise a window has the keys.
+    /// What Space and Enter do now, as the stimulus bar offers them: from
+    /// [`Self::own_stim`], as the keys themselves act. A window has the keys while
+    /// anything of this app's is live.
     pub fn stim_keys(&self) -> StimKeys {
         let window = self.overlay != Overlay::None;
         let firing = self.daemon().is_some_and(|s| s.generator.firing);
@@ -96,43 +96,7 @@ impl AppState {
         })
     }
 
-    /// What the fixed item says plays: this app's own stimulus as this run of the app set
-    /// it while it arms, holds or stops it; any other (another client's, or one under this
-    /// name from elsewhere) as the daemon holds it, which is what sounds.
-    pub fn stim_plays(&self) -> String {
-        let local = self.rig.stimulus.phase != StimPhase::Idle;
-        let mirrored = self
-            .daemon()
-            .filter(|s| !local && (s.generator.armed || s.generator.firing))
-            .and_then(|s| s.generator.settings.as_ref());
-        let labels = self
-            .daemon()
-            .map(|s| s.outputs.as_slice())
-            .unwrap_or_default();
-        let (prefix, level, outputs) = match mirrored {
-            Some(g) => (
-                ac2_scene::stimulus::level_prefix(Some(&g.signal)),
-                Some(g.level),
-                g.outputs.as_slice(),
-            ),
-            None => (
-                if self.rig.sweep.plan.is_some() {
-                    "sweep ".to_owned()
-                } else {
-                    ac2_scene::stimulus::level_prefix(self.generator_signal().as_ref())
-                },
-                self.rig.stimulus.level,
-                self.rig.stimulus.outputs.as_slice(),
-            ),
-        };
-        ac2_scene::stim_item::plays(
-            &prefix,
-            level,
-            &ac2_scene::rig::stimulus_outputs(outputs, labels),
-        )
-    }
-
-    /// The stimulus of the rig shown as the top bar states it; `None` before the daemon's
+    /// The stimulus of the rig shown as the stimulus bar states it; `None` before the daemon's
     /// state is mirrored. This app's own stimulus as [`Self::own_stim`] has it, since the
     /// local phase leads where the mirror lags (an arm seen to land, a stop sent); anyone
     /// else's, and a run's between its steps, as the mirror has it.
@@ -171,7 +135,7 @@ impl AppState {
                         .as_ref()
                         .map(|o| ac2_scene::stimulus::holder(o, g.owner_local, &rig))
                 });
-                self.warn(ac2_scene::stim_item::held_elsewhere(
+                self.warn(ac2_scene::stim_bar::held_elsewhere(
                     &who.unwrap_or_default(),
                 ));
             }
@@ -188,20 +152,19 @@ impl AppState {
             OwnStim::Armed if self.rig.sweep.plan.is_some() => self.fire_sweep(out),
             OwnStim::Armed => {
                 self.sync_generator_signal();
-                if let Some(settings) = self.rig.stimulus.settings() {
-                    self.rig.stimulus.phase = StimPhase::FireRequested;
-                    out.push(Request::StimSet(GeneratorDesired {
-                        settings,
-                        armed: true,
-                        firing: true,
-                    }));
-                }
+                let settings = self.rig.stimulus.settings();
+                self.rig.stimulus.phase = StimPhase::FireRequested;
+                out.push(Request::StimSet(GeneratorDesired {
+                    settings,
+                    armed: true,
+                    firing: true,
+                }));
             }
-            OwnStim::Idle => self.warn(ac2_scene::stim_item::NOT_ARMED),
+            OwnStim::Idle => self.warn(ac2_scene::stim_bar::NOT_ARMED),
             OwnStim::Elsewhere if self.daemon().is_some_and(|s| s.generator.firing) => {
-                self.warn(ac2_scene::stim_item::PLAYING_ELSEWHERE);
+                self.warn(ac2_scene::stim_bar::PLAYING_ELSEWHERE);
             }
-            OwnStim::Elsewhere => self.warn(ac2_scene::stim_item::ARMED_ELSEWHERE),
+            OwnStim::Elsewhere => self.warn(ac2_scene::stim_bar::ARMED_ELSEWHERE),
             OwnStim::Arming | OwnStim::Run | OwnStim::Stopping => {}
         }
     }

@@ -16,23 +16,26 @@ impl AppState {
                     return;
                 }
                 self.rig.stimulus.phase = StimPhase::Armed;
-                if armed_with != self.rig.stimulus.settings() {
+                if armed_with.as_ref() != Some(&self.rig.stimulus.settings()) {
                     self.resend_stimulus(out);
                 }
-                let d = self.rig.stimulus.describe();
+                // The bar shows what is armed; a dynamics run's name is said nowhere else.
                 if let Some(p) = &self.rig.dynamics_run.plan {
-                    self.toast(ac2_scene::stim_item::armed_dynamics_toast(&d, &p.name));
-                } else if self.rig.sweep.plan.is_some() {
-                    self.toast(ac2_scene::stim_item::armed_sweep_toast(&d));
-                } else {
-                    self.toast(ac2_scene::stim_item::armed_toast(&d));
+                    let st = &self.rig.stimulus;
+                    let labels = self.daemon().map(|s| s.outputs.clone()).unwrap_or_default();
+                    let d = ac2_scene::stim_bar::plays(
+                        &st.signal,
+                        st.level,
+                        &ac2_scene::rig::stimulus_outputs(&st.outputs, &labels),
+                    );
+                    self.toast(ac2_scene::stim_bar::armed_dynamics_toast(&d, &p.name));
                 }
             }
             StimEvent::DynamicsStarted(run) => {
                 self.rig.stimulus.phase = StimPhase::Firing;
                 self.rig.dynamics_run.run = Some(run.id);
                 self.rig.dynamics_run.seen = Some(run.status.clone());
-                self.toast(ac2_scene::stim_item::dynamics_started(
+                self.toast(ac2_scene::stim_bar::dynamics_started(
                     &run.name,
                     run.longest.0,
                 ));
@@ -41,7 +44,7 @@ impl AppState {
                 self.rig.stimulus.phase = StimPhase::Firing;
                 self.rig.sweep.run = Some(run.id);
                 self.rig.sweep.seen = Some(run.status.clone());
-                self.toast(ac2_scene::stim_item::sweep_started(
+                self.toast(ac2_scene::stim_bar::sweep_started(
                     run.repeats,
                     run.sweep_duration.0 + run.post_roll.0,
                 ));
@@ -89,7 +92,7 @@ impl AppState {
                 self.rig.sweep.releasing = false;
                 self.rig.sweep.arm_after_stop = false;
                 self.end_sweep_mode();
-                self.fault(ac2_scene::stim_item::lease_lost(&msg));
+                self.fault(ac2_scene::stim_bar::lease_lost(&msg));
             }
             StimEvent::Failed(msg) => {
                 self.rig.sweep.releasing = false;
@@ -109,7 +112,7 @@ impl AppState {
                     StimPhase::Stopping => StimPhase::Idle,
                     p => p,
                 };
-                self.fault(ac2_scene::stim_item::refused(&msg));
+                self.fault(ac2_scene::stim_bar::refused(&msg));
             }
         }
     }

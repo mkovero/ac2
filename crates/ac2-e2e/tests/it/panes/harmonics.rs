@@ -3,13 +3,12 @@
 //! when the sine stops.
 
 use super::new_spectrum;
-use crate::harness::{Cli, Driver, R, measuring};
+use crate::harness::{Cli, R, measuring};
 use ac2_proto::model::{GeneratorDesired, GeneratorSettings, Signal};
 use ac2_proto::units::{Dbfs, Hz};
 use ac2_scene::primitives::Viewport;
 use ac2_scene::theme::Theme;
-use ac2_ui::forms::FormKind;
-use ac2_ui::state::{AppState, Msg, Overlay, PaneId, PromptKind, StimPhase};
+use ac2_ui::state::{AppState, Overlay, PaneId, StimPhase};
 use std::time::Instant;
 
 const SIZE: Viewport = Viewport::new(1600.0, 900.0);
@@ -100,51 +99,21 @@ fn a_sine_chosen_at_the_first_arm_is_fired_on_a_bin_of_the_running_spectrum() ->
 
     // The pane focused is the transfer's: the bin is the running spectrum's all the same.
     d.key("Alt+1");
-    // The noise the measurement was started with stopped, and the stimulus as an app just
-    // started has it: no signal chosen, no level typed.
+    // The noise the measurement was started with stopped; 0 opens the stimulus bar's
+    // signal menu, and the sine (its last row) starts at 1 kHz on a bin of the running
+    // spectrum.
     d.stop()?;
-    d.st.rig.stimulus.generator = None;
-    d.st.rig.stimulus.level = None;
-    d.key("Space");
-    let rows = |d: &Driver| match &d.st.overlay {
-        Overlay::Form(f) if f.kind == FormKind::StimulusSignal => Ok(f
-            .fields
-            .iter()
-            .map(|x| format!("{}: {} {}", x.label, x.display(), x.hint))
-            .collect::<Vec<_>>()),
-        o => Err(format!("no signal dialog: {o:?}")),
-    };
-    assert_eq!(rows(&d)?, ["Signal: pink noise "]);
-    // ← from pink noise is the sine, at 1 kHz on a bin of the running spectrum.
-    d.key("ArrowLeft");
-    assert_eq!(
-        rows(&d)?,
-        [
-            "Signal: sine ".to_owned(),
-            "Sine frequency: 1000 Hz 997, 1k, 1.5 kHz".to_owned(),
-            format!(
-                "On an FFT bin: on · bins of the {n}-point FFT plays 1000 Hz → {}",
-                ac2_scene::format::freq_exact(bin)
-            ),
-        ]
-    );
-    d.key("Enter");
-    let toast = d.st.toasts.list.last().map(|t| t.text.clone());
-    assert_eq!(
-        toast,
-        Some(format!(
-            "sine {} · on an FFT bin of the spectrum · type a level; nothing is armed without one",
-            ac2_scene::format::freq_exact(bin)
-        ))
-    );
-    match &d.st.overlay {
-        Overlay::Prompt(prompt) if prompt.kind == PromptKind::StimulusLevel => {}
-        o => return Err(format!("no level prompt: {o:?}").into()),
+    d.key("0");
+    for _ in 0..3 {
+        d.key("ArrowDown");
     }
-    d.send(Msg::Text("-20".into()));
     d.key("Enter");
     assert_eq!(d.st.overlay, Overlay::None);
     assert_eq!(d.st.rig.stimulus.phase, StimPhase::Idle);
+    assert_eq!(
+        d.st.stim_bar().second.map(|(_, f)| f.text),
+        Some(ac2_scene::format::freq_exact(bin))
+    );
     d.arm()?;
     d.play()?;
     d.until("the sine playing", |s| {

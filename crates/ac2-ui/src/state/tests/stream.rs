@@ -204,9 +204,9 @@ fn hints_name_the_keys_the_keymap_binds() {
     );
     t.key("Alt+9");
     assert_eq!(t.last_toast(), "no pane 9: 1 on screen (F6 splits)");
-    t.st.rig.stimulus.level = None;
-    t.key("Up");
-    assert_eq!(t.last_toast(), "no stimulus level yet: type one (F9)");
+    // The level key types into the stimulus bar, wherever it is bound.
+    t.key("F9");
+    assert!(matches!(t.st.overlay, Overlay::Bar(BarEdit::Typing { .. })));
 }
 
 #[test]

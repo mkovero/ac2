@@ -140,10 +140,10 @@ fn sweep_from_the_dialog_to_the_distortion_pane() {
     assert!(matches!(settings.signal, Signal::Ess { sweep } if sweep.start == Hz(20.0)));
     assert_eq!(t.st.overlay, Overlay::None);
     t.conn(ConnEvent::Stimulus(StimEvent::Armed));
-    assert!(
-        t.last_toast().contains("Enter plays the sweep"),
-        "{}",
-        t.last_toast()
+    let bar = t.st.stim_bar();
+    assert_eq!(
+        (bar.badge.as_str(), bar.hint.as_deref()),
+        ("ARMED", Some("Enter fires · Space disarms"))
     );
 
     // Enter plays it: `sweep.run` of the measurement under the held lease, its settings
@@ -403,10 +403,10 @@ fn space_on_the_sweep_view_during_a_stop_waits_for_it() {
     assert_eq!(settings.level, Dbfs(-50.0));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Arming);
     t.conn(ConnEvent::Stimulus(StimEvent::Armed));
-    assert!(
-        t.last_toast().contains("Enter plays the sweep"),
-        "{}",
-        t.last_toast()
+    let bar = t.st.stim_bar();
+    assert_eq!(
+        (bar.badge.as_str(), bar.hint.as_deref()),
+        ("ARMED", Some("Enter fires · Space disarms"))
     );
 }
 
@@ -484,7 +484,7 @@ fn autosave_indicator_follows_the_daemon() {
 /// The top bar's hint for the stimulus keys, as the scene words it.
 pub(super) fn next_hint(t: &T) -> Option<String> {
     t.st.stimulus_next()
-        .map(|(n, w)| ac2_scene::stimulus::hint(n, &w, "L").0)
+        .map(|(n, w)| ac2_scene::stimulus::hint(n, &w).0)
 }
 
 /// The sweep measurement from the dialog (−50 dBFS, 3 s, out 1), run once and stored as
@@ -661,7 +661,7 @@ fn space_on_the_sweep_view_without_a_sweep_opens_the_dialog() {
 #[test]
 fn space_on_the_live_views_drives_the_generator() {
     let mut t = T::new();
-    t.st.rig.stimulus.generator = Some(SignalKind::Pink);
+    t.st.rig.stimulus.generator = SignalKind::Pink;
     sweep_once(&mut t);
     for pane in [PaneKind::Transfer, PaneKind::Spectrum] {
         t.go(pane);

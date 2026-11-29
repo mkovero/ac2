@@ -18,6 +18,7 @@ mod segment;
 mod sessions;
 mod settings;
 mod settings_stim;
+mod stim_bar;
 mod stream;
 mod top_bar;
 mod walk;
@@ -59,7 +60,21 @@ pub(crate) fn now() -> Now {
 
 pub(crate) fn draw(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
     let ch = crate::theme::chrome(theme);
+    let stim_panel = |app: &mut App, ui: &mut egui::Ui| {
+        egui::Panel::bottom("ac2-stim")
+            .frame(
+                egui::Frame::new()
+                    .fill(ch.panel)
+                    .inner_margin(egui::Margin::symmetric(10, 6)),
+            )
+            .show(ui, |ui| stim_bar::stim_bar(app, ui, &ch));
+    };
     if app.state.stage_view() {
+        // The full-screen view keeps the panes whole; the bar shows only while a key (the
+        // level's, the signal menu's) has handed it the keys.
+        if matches!(app.state.overlay, crate::state::Overlay::Bar(_)) {
+            stim_panel(app, ui);
+        }
         egui::CentralPanel::no_frame()
             .frame(egui::Frame::new().fill(ch.panel))
             .show(ui, |ui| panes::panes(app, ui, theme, &ch));
@@ -78,6 +93,9 @@ pub(crate) fn draw(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
         .response
         .rect
         .bottom();
+    // Across the whole width under the list and the panes: what the stimulus does is read
+    // in one place whichever view is shown.
+    stim_panel(app, ui);
     egui::Panel::left("ac2-measurements")
         .resizable(false)
         .exact_size(230.0)

@@ -207,6 +207,7 @@ impl AppState {
                     self.resend_stimulus(out);
                 }
                 self.follow_output_device();
+                self.follow_stimulus_prefs();
                 self.follow_settings();
                 self.follow_sweep(out);
                 self.follow_dynamics(out);

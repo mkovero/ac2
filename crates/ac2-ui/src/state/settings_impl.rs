@@ -431,7 +431,7 @@ impl AppState {
         if self.remote_key(chord, out) {
             return;
         }
-        let sine = self.rig.stimulus.generator == Some(SignalKind::Sine);
+        let sine = self.rig.stimulus.generator == SignalKind::Sine;
         let Overlay::Settings(s) = &mut self.overlay else {
             return;
         };

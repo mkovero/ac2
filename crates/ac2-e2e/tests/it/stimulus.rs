@@ -194,7 +194,7 @@ fn slow_the_stimulus_follows_the_view_from_the_app() -> R {
     assert_eq!(d.st.layout.focus_kind(), PaneKind::Distortion);
     let hint = |s: &AppState| {
         s.stimulus_next()
-            .map(|(n, w)| ac2_scene::stimulus::hint(n, &w, "L").0)
+            .map(|(n, w)| ac2_scene::stimulus::hint(n, &w).0)
     };
     assert_eq!(
         hint(&d.st).as_deref(),

@@ -237,11 +237,11 @@ impl T {
         t
     }
 
-    /// The stimulus as the first arm's two prompts leave it: pink noise chosen, `db` typed
-    /// as the level.
+    /// Pink noise at `db`, the level set as the bar sets it.
     fn pink_at(&mut self, db: f64) {
-        self.st.rig.stimulus.generator = Some(SignalKind::Pink);
-        self.st.rig.stimulus.level = Some(Dbfs(db));
+        self.st.rig.stimulus.generator = SignalKind::Pink;
+        self.st.rig.stimulus.level = Dbfs(db);
+        self.st.rig.stimulus.level_set = true;
     }
 
     /// Every pane with nothing picked given a measurement it draws, as a layout the operator
@@ -829,6 +829,7 @@ fn tree_state() -> State {
 
 /// The signal choice: pink, white or a sine, and its bin lock.
 mod signal;
+mod stim_bar;
 mod stim_keys;
 mod stim_table;
 mod stimulus;

@@ -14,26 +14,24 @@ fn selects_the_first_transfer_measurement() {
     assert_eq!(names, ["Main L", "Sub"]);
 }
 
+/// A fresh app arms pink noise at −50 dBFS on the first Space: nothing is asked first,
+/// and no toast repeats what the bar shows.
 #[test]
-fn stimulus_needs_a_typed_level() {
+fn the_first_space_arms_pink_at_the_default_level() {
     let mut t = T::new();
-    // The signal chosen before (the first arm's other question: `tests::signal`).
-    t.st.rig.stimulus.generator = Some(SignalKind::Pink);
-    // Space without a level opens the level prompt and arms nothing.
+    let toasts = t.st.toasts.list.len();
     let r = t.type_key("Space", " ");
-    assert!(r.is_empty(), "{r:?}");
-    assert!(matches!(
-        &t.st.overlay,
-        Overlay::Prompt(p) if p.kind == PromptKind::StimulusLevel && p.text.is_empty()
-    ));
-    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
-    // Enter in the prompt applies it; it does not fire.
-    t.text("-20");
-    let r = t.key("Enter");
-    assert!(r.is_empty(), "{r:?}");
-    assert_eq!(t.st.rig.stimulus.level, Some(Dbfs(-20.0)));
+    match r.as_slice() {
+        [Request::StimArm { settings, .. }] => {
+            assert_eq!(settings.signal, Signal::Pink);
+            assert_eq!(settings.level, Dbfs(-50.0));
+            assert_eq!(settings.band, None);
+        }
+        r => panic!("{r:?}"),
+    }
     assert_eq!(t.st.overlay, Overlay::None);
-    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Arming);
+    assert_eq!(t.st.toasts.list.len(), toasts);
 }
 
 #[test]
@@ -139,12 +137,12 @@ fn level_never_exceeds_the_ceiling() {
     t.text("-3");
     assert!(t.key("Enter").is_empty());
     match &t.st.overlay {
-        Overlay::Prompt(p) => {
-            assert_eq!(p.error.as_deref(), Some("above the max level −10.0 dBFS"))
+        Overlay::Bar(BarEdit::Typing { error, .. }) => {
+            assert_eq!(error.as_deref(), Some("above the max level −10.0 dBFS"))
         }
         o => panic!("{o:?}"),
     }
-    assert_eq!(t.st.rig.stimulus.level, None);
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-50.0));
     t.key("Esc");
     t.pink_at(-11.0);
     t.st.rig.stimulus.phase = StimPhase::Armed;
@@ -157,17 +155,12 @@ fn level_never_exceeds_the_ceiling() {
     assert_eq!(t.last_toast(), "at the max level −10.0 dBFS");
 }
 
+/// Off, ↑ steps the level the next Space arms with and sends nothing.
 #[test]
-fn arrows_without_level_send_nothing() {
+fn arrows_while_off_step_the_level_and_send_nothing() {
     let mut t = T::new();
     assert!(t.key("Up").is_empty());
-    assert!(
-        t.st.toasts
-            .list
-            .last()
-            .is_some_and(|x| x.severity == Severity::Warning)
-    );
-    assert_eq!(t.st.rig.stimulus.level, None);
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-49.0));
 }
 
 #[test]
@@ -233,13 +226,13 @@ fn opening_key_is_not_typed_into_the_prompt() {
     t.text("-1");
     t.text("8");
     match &t.st.overlay {
-        Overlay::Prompt(p) => assert_eq!(p.text, "-18"),
+        Overlay::Bar(BarEdit::Typing { text, .. }) => assert_eq!(text, "-18"),
         o => panic!("{o:?}"),
     }
     t.st.apply(Msg::Backspace, &t.keys.clone());
     t.text("9");
     t.key("Enter");
-    assert_eq!(t.st.rig.stimulus.level, Some(Dbfs(-19.0)));
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-19.0));
 }
 
 /// On the transfer pane P steps the pane's measurement through the same peak modes as on

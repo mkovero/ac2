@@ -5,7 +5,7 @@
 use ac2_scene::stim_rows::StimRow;
 use eframe::egui::Key;
 
-use super::{AppState, Overlay, PromptKind};
+use super::{AppState, Overlay};
 use crate::conn::Request;
 use crate::keys::Chord;
 
@@ -65,14 +65,6 @@ impl AppState {
                 }
                 Err(e) => s.signal.error = Some(e),
             }
-        }
-    }
-
-    /// The title of a prompt: the level's states the max level it may reach.
-    pub fn prompt_title(&self, kind: PromptKind) -> String {
-        match kind {
-            PromptKind::StimulusLevel => ac2_scene::stim_rows::level_prompt_title(self.ceiling()),
-            k => k.label().to_owned(),
         }
     }
 }

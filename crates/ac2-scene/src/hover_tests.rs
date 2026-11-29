@@ -11,7 +11,7 @@ use crate::network::{ChoiceFrom, choice_tip, network_tip};
 use crate::pairing::{Half, Halves, Side, Unseen};
 use crate::plate::{PlateHover, PlateKind};
 use crate::spectrum::{BinWidth, density_unit_help, tone_unit_help};
-use crate::stim_item::{StimInputs, StimItem, StimKeys, StimState, stim_item};
+use crate::stim_bar::{BarInputs, BarLink, Plays, StimKeys, StimState, bar};
 
 const RIG: &str = "ac2 on ac2pi-0ab1c6";
 const KEY: &str = "Ctrl+Shift+Esc";
@@ -54,7 +54,7 @@ fn every_hover_is_short() {
         ("stop".into(), crate::chrome::stop_tip(KEY)),
         ("keys".into(), crate::chrome::keys_tip(KEY)),
         ("rig menu".into(), crate::chrome::RIG_MENU_TIP.into()),
-        ("level".into(), crate::stimulus::level_tip(KEY)),
+        ("level".into(), crate::stim_bar::LEVEL_TIP.into()),
         ("stop all".into(), crate::stimulus::stop_every_rig_tip(KEY)),
         ("meas row".into(), crate::meas_list::meas_row_tip(Some(KEY))),
         (
@@ -164,24 +164,62 @@ fn every_hover_is_short() {
         tips.push(("recording".into(), l.detail));
     }
 
-    // The stimulus item, every state, at its narrowest too.
-    for state in [StimState::Off, StimState::Armed, StimState::Firing] {
-        let level = crate::stimulus::level_tip(KEY);
-        let item = stim_item(&StimInputs {
+    // The stimulus bar, every state, at its narrowest too.
+    let labels = [ac2_proto::model::OutputSetup {
+        channel: 0,
+        label: Some("Genelec L".into()),
+    }];
+    for (state, keys) in [
+        (StimState::Off, StimKeys::Off),
+        (StimState::Armed, StimKeys::Armed),
+        (StimState::Firing, StimKeys::Playing),
+        (StimState::Firing, StimKeys::None),
+    ] {
+        let b = bar(&BarInputs {
+            link: BarLink::Ready,
             state,
-            plays: "sine 999.76 Hz −20.0 dBFS → out 1 Genelec L, 2 Genelec R",
-            held_by: Some("alice"),
-            off_keys: Some("Space arms"),
-            keys: StimKeys::None,
             rig: Some(RIG),
-            next_long: None,
-            tip: &level,
+            plays: Plays::Generator {
+                signal: ac2_proto::model::Signal::Sine {
+                    freq: ac2_proto::units::Hz(999.76),
+                },
+                band: None,
+            },
+            level: ac2_proto::units::Dbfs(-20.0),
+            ceiling: Some(ac2_proto::units::Dbfs(-10.0)),
+            outputs: &[0, 1],
+            labels: &labels,
+            rate_hz: Some(48_000),
+            held_by: (keys == StimKeys::None).then_some("alice"),
+            keys,
+            next: Some((
+                "Space arms: sine 999.76 Hz −20 dBFS → Genelec L, out 2",
+                "Space arms",
+            )),
+            running_s: None,
+            run: None,
+            elsewhere: &[],
+            stop_key: KEY,
+            window: false,
+            sweep_idle: false,
+            signal_key: "0",
+            level_key: "L",
+            typing: None,
         });
-        tips.push((format!("stim {state:?}"), item.hover.clone()));
-        tips.push((
-            format!("stim {state:?} narrow"),
-            item.narrowed(StimItem::STEPS - 1).hover,
-        ));
+        let narrow = b.narrowed(crate::stim_bar::StimBar::STEPS - 1);
+        for (part, tip) in [
+            ("badge", &b.badge_tip),
+            ("signal", &b.signal.tip),
+            ("level", &b.level.tip),
+            ("outputs", &narrow.outputs.tip),
+            ("hint", &b.hint_tip),
+            ("stop", &b.stop_tip),
+        ] {
+            tips.push((format!("stim bar {state:?} {part}"), tip.clone()));
+        }
+        if let Some((_, f)) = &b.second {
+            tips.push((format!("stim bar {state:?} second"), f.tip.clone()));
+        }
     }
 
     // A tracked rig's heading at the widest rate the servo resamples, under a long rig name.

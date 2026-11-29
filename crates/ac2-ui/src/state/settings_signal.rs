@@ -31,7 +31,7 @@ impl AppState {
                 SignalKind::Sine
             }
         };
-        let choice = SignalChoice::of(kind, sine);
+        let choice = SignalChoice::of(kind, sine, self.rig.stimulus.period);
         self.choose_signal(choice, out);
     }
 }

@@ -6,7 +6,7 @@ use super::harness::{R, connected, first_transfer};
 use ac2_scene::theme::Theme;
 use ac2_ui::keys::CommandId;
 use ac2_ui::settings::DisplayRow;
-use ac2_ui::state::{AppState, Msg, Overlay, PaneKind, SettingsMsg};
+use ac2_ui::state::{AppState, Msg, PaneKind, SettingsMsg};
 use std::time::{Duration, Instant};
 
 /// The transfer pane's banners now.
@@ -52,14 +52,9 @@ fn a_quiet_stimulus_brings_raise_advice() -> R {
     assert_eq!(d.st.prefs.advice.low_coherence, 0.9);
     // Pink noise at −76 dBFS: the room mic reads it 6 dB down, at its own noise floor.
     d.send(Msg::Command(CommandId::StimulusLevel));
-    while matches!(&d.st.overlay, Overlay::Prompt(p) if !p.text.is_empty()) {
-        d.send(Msg::Backspace);
-    }
     d.send(Msg::Text("-76".into()));
     d.key("Enter");
-    d.until("level", |s| {
-        s.rig.stimulus.level.is_some_and(|l| l.0 == -76.0)
-    })?;
+    d.until("level", |s| s.rig.stimulus.level.0 == -76.0)?;
     d.arm()?;
     d.play()?;
     // The app's clock runs on its frame ticks; the advice's hold times count on it.

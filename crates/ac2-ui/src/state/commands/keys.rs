@@ -31,6 +31,7 @@ impl AppState {
             Overlay::Eq(_) => self.eq_backspace(out),
             Overlay::WalkSetup(s) => s.backspace(),
             Overlay::PlanEditor(e) => e.backspace(),
+            Overlay::Bar(_) => self.bar_backspace(),
             Overlay::Delete(_) => self.delete(true, out),
             Overlay::NewLog(_) => self.new_log(false, out),
             Overlay::Prompt(p) => {
@@ -259,6 +260,12 @@ impl AppState {
                 self.rig_menu_key(menu, chord, out);
                 return;
             }
+            Overlay::Bar(_) => {
+                if !self.bar_key(chord, swallow, out) {
+                    self.overlay_fallthrough(chord, keymap, out);
+                }
+                return;
+            }
             Overlay::None => {}
         }
         if let Some(c) = self.key_command(keymap, chord) {
@@ -358,6 +365,7 @@ impl AppState {
             Overlay::Eq(_) => self.eq_text(&t, out),
             Overlay::WalkSetup(s) => s.type_text(&t),
             Overlay::PlanEditor(e) => e.type_text(&t),
+            Overlay::Bar(_) => self.bar_text(&t),
             Overlay::Prompt(p) => {
                 p.text.push_str(&t);
                 p.error = None;
@@ -382,7 +390,6 @@ impl AppState {
         let text = p.text.clone();
         let mut ir_form = None;
         let r = match kind {
-            PromptKind::StimulusLevel => self.set_level_text(&text, out),
             PromptKind::CalDelete => self.cal_delete(&text, out),
             PromptKind::TraceMicCurve(id) => {
                 let mics = self.daemon().map(|s| s.mics.clone()).unwrap_or_default();

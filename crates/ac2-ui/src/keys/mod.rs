@@ -160,9 +160,9 @@ commands! {
     LevelDown => "level_down", "Stimulus level −1 dB", [Global];
     LevelUpCoarse => "level_up_coarse", "Stimulus level +3 dB", [Global];
     LevelDownCoarse => "level_down_coarse", "Stimulus level −3 dB", [Global];
-    StimulusLevel => "stimulus_level", "Set stimulus level…", [Global];
-    StimulusSignal => "stimulus_signal", "Stimulus signal…", [Global];
-    StimulusOutputs => "stimulus_outputs", "Stimulus outputs…", [Global];
+    StimulusLevel => "stimulus_level", "Set stimulus level", [Global];
+    StimulusSignal => "stimulus_signal", "Stimulus signal menu", [Global];
+    StimulusOutputs => "stimulus_outputs", "Stimulus outputs menu", [Global];
     StimulusTakeOver => "stimulus_take_over", "Take over stimulus", [Global];
 
     FocusPane1 => "focus_pane_1", "Focus pane 1", [Global];

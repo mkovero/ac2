@@ -9,7 +9,6 @@ pub const RECORD_MAX_S: f64 = 3600.0;
 /// What a text prompt sets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PromptKind {
-    StimulusLevel,
     Offset(MeasId),
     Delay(MeasId),
     /// A file to import as a trace or target curve.
@@ -48,7 +47,6 @@ pub enum PromptKind {
 impl PromptKind {
     pub fn label(self) -> &'static str {
         match self {
-            PromptKind::StimulusLevel => "Stimulus level (dBFS)",
             PromptKind::Offset(_) => "Display offset (dB)",
             PromptKind::TraceOffset(_) => "Display offset of the selected trace (dB)",
             PromptKind::TraceSlot(_) => {
@@ -153,6 +151,49 @@ pub enum Overlay {
     WalkSetup(Box<crate::walk_setup::WalkSetup>),
     /// The room plan editor, opened from the walk setup and closing back to it.
     PlanEditor(Box<crate::walk_setup::PlanEditor>),
+    /// A field of the stimulus bar typed into, or one of its menus open: the bar is not a
+    /// window over the panes, but while it has the keys Enter, Esc and Space are its own,
+    /// never the stimulus's.
+    Bar(BarEdit),
+}
+
+/// What of the stimulus bar has the keys.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BarEdit {
+    /// A field typed into: Enter applies the text, Esc leaves it unchanged.
+    Typing {
+        field: ac2_scene::stim_bar::BarField,
+        text: String,
+        error: Option<String>,
+    },
+    /// A menu open on row `index`: ↑/↓ move, Enter (or Space) picks, Esc closes.
+    Menu {
+        menu: ac2_scene::stim_bar::BarMenu,
+        index: usize,
+    },
+}
+
+/// A click or the wheel on the stimulus bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BarMsg {
+    /// The badge: what Space or Enter would do now.
+    Badge,
+    /// A field clicked: typed into.
+    Type(ac2_scene::stim_bar::BarField),
+    /// A menu's field clicked: opened (again: closed).
+    Menu(ac2_scene::stim_bar::BarMenu),
+    /// A row of the signal menu.
+    Signal(SignalKind),
+    /// A row of the outputs menu: ticked or unticked.
+    Output(u16),
+    /// − or + beside the level: dB.
+    Level(i8),
+    /// The wheel over a field: steps up (negative down).
+    Wheel(ac2_scene::stim_bar::BarField, i32),
+    /// Take over.
+    TakeOver,
+    /// A click outside what has the keys: it lets them go.
+    Leave,
 }
 
 impl Overlay {
@@ -173,7 +214,8 @@ impl Overlay {
             | Overlay::Settings(_)
             | Overlay::Eq(_)
             | Overlay::WalkSetup(_)
-            | Overlay::PlanEditor(_) => true,
+            | Overlay::PlanEditor(_)
+            | Overlay::Bar(BarEdit::Typing { .. }) => true,
             Overlay::Sessions(d) => matches!(d.page, crate::sessions::Page::Name(_)),
             _ => false,
         }
@@ -312,7 +354,7 @@ pub const HELP_PAGE: f32 = 400.0;
 /// Lines PageUp / PageDown move in the calibrations view.
 pub const CAL_PAGE: i32 = 10;
 /// Lowest stimulus level the arrows go to.
-pub const LEVEL_FLOOR: f64 = -90.0;
+pub const LEVEL_FLOOR: f64 = ac2_scene::stim_bar::LEVEL_FLOOR;
 
 /// The mouse on a plate over a plot (the legend, the cursor values, the mark's readout);
 /// places and scales as the scene's [`ac2_scene::plate::PlateBox`] computed them from the
@@ -409,6 +451,8 @@ pub enum Msg {
     InputPick(u16),
     /// A row of the rigs drop-down clicked.
     RigPick(RigRow),
+    /// The stimulus bar clicked or scrolled.
+    Bar(BarMsg),
     /// The gap of the split at `path` dragged: the split takes `ratio`, within its limits.
     DragSplit {
         path: Vec<Side>,

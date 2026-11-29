@@ -323,8 +323,8 @@ pub fn bar(i: &BarInputs<'_>) -> Bar {
 }
 
 /// What a daemon whose link is fine says after its place: the audio I/O and the health
-/// meter. The stimulus is not on the line: it is
-/// fixed at the bar's right end ([`crate::stim_item`]).
+/// meter. The stimulus is not on the line: it has a bar of its own along the window's
+/// bottom edge ([`crate::stim_bar`]).
 fn daemon_parts(i: &BarInputs<'_>, line: &mut Vec<Part>) {
     match i.audio {
         Some(BarAudio::Open { device, line: l }) => {

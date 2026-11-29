@@ -307,7 +307,7 @@ fn stimulus_outputs_are_remembered_per_device() {
     // the panes show).
     let mut t = T::new();
     assert_eq!(t.st.rig.stimulus.outputs, vec![0]);
-    assert!(t.st.rig.stimulus.describe().ends_with("→ out 1"));
+    assert_eq!(t.st.stim_bar().outputs.text, "out 1");
     assert!(t.st.prefs.outputs.is_empty());
     t.st.prefs_dirty = false;
     // Choosing outputs (S on an output in Settings › Audio I/O, opened on the
@@ -318,7 +318,7 @@ fn stimulus_outputs_are_remembered_per_device() {
         o.backend = BackendKind::Fake;
     }
     t.conn(mirror(s));
-    t.st.apply(Msg::Command(CommandId::StimulusOutputs), &t.keys);
+    open_outputs_row(&mut t);
     t.conn(ConnEvent::Devices(Ok(backends(true))));
     // No output ticked yet: the first one is focused; output 2 takes the stimulus.
     assert_eq!(dialog(&t).focus, Row::Output(0));
