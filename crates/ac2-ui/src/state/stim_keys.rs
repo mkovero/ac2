@@ -154,11 +154,7 @@ impl AppState {
                 self.sync_generator_signal();
                 let settings = self.rig.stimulus.settings();
                 self.rig.stimulus.phase = StimPhase::FireRequested;
-                out.push(Request::StimSet(GeneratorDesired {
-                    settings,
-                    armed: true,
-                    firing: true,
-                }));
+                self.send_stim_set(settings, true, out);
             }
             OwnStim::Idle => self.warn(ac2_scene::stim_bar::NOT_ARMED),
             OwnStim::Elsewhere if self.daemon().is_some_and(|s| s.generator.firing) => {

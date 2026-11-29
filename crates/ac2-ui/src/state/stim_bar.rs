@@ -591,7 +591,15 @@ impl AppState {
         });
         let idle = s.phase == StimPhase::Idle && mirrored.is_none();
         let sweep_idle = st.sweep_view() && idle;
-        let (plays, level, outputs) = if let Some(p) = &st.rig.sweep.plan {
+        // Another client's stimulus in the mirror (a take-over on its way) is never shown
+        // under this app's sweep: the held state shows it instead.
+        let sweep_plan = st
+            .rig
+            .sweep
+            .plan
+            .as_ref()
+            .filter(|_| mine || mirrored.is_none());
+        let (plays, level, outputs) = if let Some(p) = sweep_plan {
             let plays = Plays::Sweep {
                 name: &p.name,
                 sweep: p.config.sweep,

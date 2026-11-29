@@ -83,8 +83,21 @@ impl AppState {
             _ => return,
         };
         self.sync_generator_signal();
+        let settings = self.rig.stimulus.settings();
+        self.send_stim_set(settings, firing, out);
+    }
+
+    /// A change of the armed or playing stimulus, kept until its reply says whether it was
+    /// taken.
+    pub(super) fn send_stim_set(
+        &mut self,
+        settings: GeneratorSettings,
+        firing: bool,
+        out: &mut Vec<Request>,
+    ) {
+        self.rig.due.sets_sent.push_back(settings.clone());
         out.push(Request::StimSet(GeneratorDesired {
-            settings: self.rig.stimulus.settings(),
+            settings,
             armed: true,
             firing,
         }));
@@ -455,12 +468,19 @@ impl AppState {
                 base,
                 Box::new(ac2_proto::model::MeasConfig {
                     name: plan.name.clone(),
-                    kind: MeasKind::Sweep { config: c },
+                    kind: MeasKind::Sweep { config: c.clone() },
                     scope: ac2_proto::model::MeasScope::Session,
                 }),
             )
         });
         let (meas, label) = (plan.meas, plan.name.clone());
+        // The measurement as sent is what the set-up now stands for: a refused run leaves
+        // it armed with the settings the daemon then holds, not "changed".
+        if update.is_some()
+            && let Some(p) = &mut self.rig.sweep.plan
+        {
+            p.config = c;
+        }
         self.rig.stimulus.phase = StimPhase::FireRequested;
         out.push(Request::Sweep {
             meas,

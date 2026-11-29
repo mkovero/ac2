@@ -221,6 +221,9 @@ impl AppState {
                     self.resend_stimulus(out);
                 }
                 self.follow_output_device();
+                // Before the level is brought under a lowered max: whether the max is why
+                // the daemon disarmed is read from the level armed.
+                self.follow_lease();
                 self.follow_stimulus_prefs();
                 self.follow_settings();
                 self.follow_sweep(out);
@@ -837,6 +840,7 @@ impl RigState {
         self.capturing = 0;
         // A new connection holds no lease.
         self.stimulus.phase = StimPhase::Idle;
+        self.forget_lease_settings();
         // Nor is a stop of this app's on its way to take transfers with it or be announced.
         self.stimulus.stop_transfers = false;
         self.stimulus.stop_announced = false;
@@ -869,10 +873,19 @@ impl RigState {
         self.data = None;
         self.capturing = 0;
         self.stimulus.phase = StimPhase::Idle;
+        self.forget_lease_settings();
         // Nor is a stop of this app's on its way to take transfers with it or be announced.
         self.stimulus.stop_transfers = false;
         self.stimulus.stop_announced = false;
         self.stimulus.stopped_unmirrored = false;
+    }
+
+    /// The lease's settings as the daemon took them, and changes waiting on a reply: none
+    /// once the lease has ended.
+    pub(super) fn forget_lease_settings(&mut self) {
+        self.due.acked = None;
+        self.due.sets_sent.clear();
+        self.stimulus.lease_seen = false;
     }
 
     /// Drops what is kept by an id the mirror no longer lists: live edits, folds, fetched

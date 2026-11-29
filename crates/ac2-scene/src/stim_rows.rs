@@ -114,6 +114,19 @@ pub fn outputs_after_run(names: &str) -> String {
     format!("the stimulus plays on {names} once the run set up ends (this app)")
 }
 
+/// The daemon disarmed this app's stimulus by itself: the max level brought below the
+/// armed level (`max`), or the lease taken over.
+pub fn disarmed_by_daemon(max: Option<Dbfs>) -> String {
+    match max {
+        Some(m) => format!(
+            "the stimulus was disarmed: the max level {} is below its level; Space arms it \
+             again",
+            format::dbfs(m.0)
+        ),
+        None => "the stimulus was disarmed by the daemon; Space arms it again".to_owned(),
+    }
+}
+
 /// A level step that cannot go higher.
 pub fn at_max(max: f64) -> String {
     format!("at the max level {}", format::dbfs(max))

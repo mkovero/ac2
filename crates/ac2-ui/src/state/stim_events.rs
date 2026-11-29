@@ -16,6 +16,7 @@ impl AppState {
                     return;
                 }
                 self.rig.stimulus.phase = StimPhase::Armed;
+                self.rig.due.acked.clone_from(&armed_with);
                 if armed_with.as_ref() != Some(&self.rig.stimulus.settings()) {
                     self.resend_stimulus(out);
                 }
@@ -50,6 +51,9 @@ impl AppState {
                 ));
             }
             StimEvent::Set { firing } => {
+                if let Some(taken) = self.rig.due.sets_sent.pop_front() {
+                    self.rig.due.acked = Some(taken);
+                }
                 if self.rig.stimulus.phase != StimPhase::Stopping {
                     self.rig.stimulus.phase = if firing {
                         StimPhase::Firing
@@ -62,6 +66,7 @@ impl AppState {
             // Space), or one sent with nothing live, lands on what the first already did.
             StimEvent::Stopped if self.rig.stimulus.phase != StimPhase::Stopping => {}
             StimEvent::Stopped => {
+                self.rig.forget_lease_settings();
                 self.rig.stimulus.phase = StimPhase::Idle;
                 // The mirror may still show the generator as this client left it: until it
                 // agrees, the bar says the stop and the keys wait.
@@ -85,6 +90,7 @@ impl AppState {
                 }
             }
             StimEvent::Lost(msg) => {
+                self.rig.forget_lease_settings();
                 self.rig.stimulus.phase = StimPhase::Idle;
                 self.rig.stimulus.stopped_unmirrored = false;
                 self.rig.stimulus.stop_announced = false;
@@ -117,10 +123,17 @@ impl AppState {
                 } else {
                     self.rig.sweep.arm_after_stop = false;
                 }
-                // A change refused while armed or playing: the daemon plays what it had, so
-                // the bar (and the next Enter) take that back rather than what was refused.
+                // A change refused while armed or playing: the daemon still plays what this
+                // connection last had taken, so the bar (and the next Enter) go back to that
+                // rather than keep what was refused.
+                if matches!(
+                    was,
+                    StimPhase::Armed | StimPhase::Firing | StimPhase::FireRequested
+                ) {
+                    self.rig.due.sets_sent.pop_front();
+                }
                 if matches!(was, StimPhase::Armed | StimPhase::Firing)
-                    && let Some(g) = self.daemon().and_then(|s| s.generator.settings.clone())
+                    && let Some(g) = self.rig.due.acked.clone()
                 {
                     self.rig.stimulus.level = g.level;
                     self.rig.stimulus.outputs = g.outputs;
@@ -128,5 +141,39 @@ impl AppState {
                 self.fault(ac2_scene::stim_bar::refused(&msg));
             }
         }
+    }
+
+    /// The daemon's own disarm of this client's lease (the max level lowered below the
+    /// armed level, a take-over): once the mirror has shown the lease armed or playing and
+    /// then shows it neither, nor this client's, the app is idle too, so Enter and a level
+    /// step never re-arm what the operator did not arm. Requests in flight (an arm, a fire,
+    /// a stop) and a run (which the daemon disarms once it has played) are left to their
+    /// replies.
+    pub(super) fn follow_lease(&mut self) {
+        let phase = self.rig.stimulus.phase;
+        if !matches!(
+            phase,
+            StimPhase::Armed | StimPhase::Firing | StimPhase::FireRequested
+        ) {
+            self.rig.stimulus.lease_seen = false;
+            return;
+        }
+        if self.mirror_lease_mine() {
+            self.rig.stimulus.lease_seen = true;
+            return;
+        }
+        if !self.rig.stimulus.lease_seen
+            || phase == StimPhase::FireRequested
+            || self.rig.sweep.run.is_some()
+            || self.rig.dynamics_run.run.is_some()
+            || self.rig.sweep.releasing
+        {
+            return;
+        }
+        let max = self.ceiling().filter(|c| self.rig.stimulus.level.0 > c.0);
+        self.rig.stimulus.phase = StimPhase::Idle;
+        self.rig.forget_lease_settings();
+        self.end_any_plan();
+        self.warn(ac2_scene::stim_rows::disarmed_by_daemon(max));
     }
 }

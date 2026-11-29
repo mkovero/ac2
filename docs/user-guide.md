@@ -1229,9 +1229,13 @@ When the set-up ends (a stop, an arm refused, the link lost or found again, the 
 restarted) the generator has its own level and outputs back; a run already playing that
 the daemon still lists as this app's is followed on after the link comes back. A
 measurement edited (here or by another client) or deleted between Space and Enter disarms
-its set-up (*Sweep 1 changed: arm it again*), so Enter only plays what the bar shows. A
-change refused while armed or playing puts back the level and outputs the daemon still
-plays; a sweep armed replaces a
+its set-up (*Sweep 1 changed: arm it again*), so Enter plays what the bar shows (an edit
+by another client landing in the instant between the last update and Enter is not caught
+yet). A change refused while armed or playing puts back the level and outputs the daemon
+last took from this app; when the daemon disarms by itself (the max level brought below
+the armed level, or the stimulus taken over) the app is idle too and says why (*the
+stimulus was disarmed: the max level −60.0 dBFS is below its level*), so neither Enter nor
+a level step arms anything without Space; a sweep armed replaces a
 dynamics set-up and the other way round. The Settings signal and level rows hold as the
 bar does.
 A rig with nothing remembered starts at the defaults: pink, full band, −50 dBFS (or its
