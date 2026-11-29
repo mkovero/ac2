@@ -816,18 +816,17 @@ fn judged(
             CantTellReason::SystemClockNotStated { rig } => {
                 format!("{}'s system clock does not say", name(*rig))
             }
-            CantTellReason::NotAgainstSystemClock { rig } => format!(
-                "{}'s interface is measured against its own crystal",
-                name(*rig)
-            ),
+            CantTellReason::NotAgainstSystemClock { rig } => {
+                format!("{}'s interface timed by its own crystal", name(*rig))
+            }
             CantTellReason::NoCaptureStamps => {
                 format!("{} stamps no capture times", other.name)
             }
             CantTellReason::ClocksDisagree { by: d } => format!(
-                "the system clocks of {} and {} disagree by {} ms",
+                "the system clocks of {} and {} disagree by {}",
                 by.name,
                 other.name,
-                format::fixed(d.0.abs() * 1e3, 1)
+                format::clock_offset(d.0.abs())
             ),
             CantTellReason::StampsStopped { rig } => between_rigs::stamps_stopped(name(*rig)),
             CantTellReason::NotAcquired { rig } => between_rigs::not_acquired(name(*rig)),
@@ -866,9 +865,7 @@ fn own_rate(r: &RigClockFacts<'_>) -> Result<f64, String> {
             against: ClockBasis::HostCrystal,
             ..
         }) => {
-            return Err(format!(
-                "{name}'s interface is measured against its own crystal"
-            ));
+            return Err(format!("{name}'s interface timed by its own crystal"));
         }
         Some(SampleClock::Measured {
             ppm,

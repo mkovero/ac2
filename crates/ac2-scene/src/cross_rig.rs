@@ -107,7 +107,7 @@ pub fn status_lines(x: &CrossRigTransfer, r: &RemoteState, find: &str) -> Vec<St
     if let Some(s) = x.slip {
         out.push(format!(
             "{rig}'s audio slipped {} · delay moved with it",
-            format::delay(s.by.0.abs())
+            format::slip(s.by.0.abs())
         ));
     }
     if let Some(d) = drift_text(x) {
@@ -208,7 +208,7 @@ pub fn list_cue(x: &CrossRigTransfer) -> Option<String> {
         return Some("delay may have moved".into());
     }
     if let Some(s) = x.slip {
-        return Some(format!("audio slipped {}", format::delay(s.by.0.abs())));
+        return Some(format!("audio slipped {}", format::slip(s.by.0.abs())));
     }
     if let Some(d) = drift_text(x) {
         return Some(d);
@@ -354,7 +354,7 @@ pub fn pane_banners(
         out.push(PaneBanner {
             text: format!(
                 "{rig}'s audio slipped {} · delay moved with it",
-                format::delay(s.by.0.abs())
+                format::slip(s.by.0.abs())
             ),
             detail: None,
             warn: false,

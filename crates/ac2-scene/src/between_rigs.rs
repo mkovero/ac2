@@ -65,14 +65,14 @@ pub fn stamps_stopped(who: &str) -> String {
 /// A tracked rig's servo did not place its samples in time: *cm4's clock not acquired from
 /// its stamps in 60 s*.
 pub fn not_acquired(who: &str) -> String {
-    format!("{who}'s clock not acquired from its stamps in 60 s")
+    format!("{who}'s clock not acquired in 60 s")
 }
 
 /// A tracked rig's stamps jumped against the servo's line: *cm4's capture stamps jumped; set
 /// aside for a minute*. A step of system time on either rig, a rate step past the gate, or a
 /// stamp's frame lost on the link do it alike, so the words name no cause and blame no rig.
 pub fn stamps_stepped(who: &str) -> String {
-    format!("{who}'s capture stamps jumped; set aside for a minute")
+    format!("{who}'s capture stamps jumped; set aside")
 }
 
 /// A tracked rig's servo steers at its limit: *cm4's clock servo at its limit*.
@@ -83,7 +83,7 @@ pub fn servo_saturated(who: &str) -> String {
 /// A tracked rig's servo places its samples outside its audio: *cm4's stamps place its audio
 /// outside what arrived*.
 pub fn not_placed(who: &str) -> String {
-    format!("{who}'s stamps place its audio outside what arrived")
+    format!("{who}'s audio placed outside what arrived")
 }
 
 /// The relation with rig `other` in words: *clocks agree*, *CLOCKS NOT LOCKED +5.6 ppm*,
@@ -229,14 +229,13 @@ pub fn cant_tell_why(r: &RemoteState, other: &str, reason: &CantTellReason) -> S
         CantTellReason::SystemClockNotStated { rig } => {
             format!("{}'s system clock does not say", name_of(r, *rig))
         }
-        CantTellReason::NotAgainstSystemClock { rig } => format!(
-            "{}'s interface is measured against its own crystal",
-            name_of(r, *rig)
-        ),
+        CantTellReason::NotAgainstSystemClock { rig } => {
+            format!("{}'s interface timed by its own crystal", name_of(r, *rig))
+        }
         CantTellReason::NoCaptureStamps => "no capture times".to_owned(),
         CantTellReason::ClocksDisagree { by } => format!(
-            "the system clocks disagree by {} ms",
-            format::fixed(by.0 * 1e3, 1)
+            "the system clocks disagree by {}",
+            format::clock_offset(by.0)
         ),
         CantTellReason::StampsStopped { rig } => stamps_stopped(&who(r, *rig)),
         CantTellReason::NotAcquired { rig } => not_acquired(&who(r, *rig)),
@@ -257,19 +256,19 @@ pub fn not_steady(low: f64, high: f64) -> String {
 }
 
 /// Rig `who`'s own line came and went beyond the rule over the minutes a verdict needs:
-/// *ketunkolo's interface against its system clock not steady: +0.4 … +4.0 ppm*.
+/// *ketunkolo's clock wanders +0.4 … +4.0 ppm*.
 pub fn line_not_steady(who: &str, low: f64, high: f64) -> String {
     format!(
-        "{who}'s interface against its system clock not steady: {} … {} ppm",
+        "{who}'s clock wanders {} … {} ppm",
         format::signed(low, 1),
         format::signed(high, 1)
     )
 }
 
 /// Holes in rig `other`'s timing keep every minute from closing: *ketunkolo's timing keeps
-/// breaking off before a minute is in*.
+/// breaking off*: a minute of it never comes in.
 pub fn marks_keep_breaking(other: &str) -> String {
-    format!("{other}'s timing keeps breaking off before a minute is in")
+    format!("{other}'s timing keeps breaking off")
 }
 
 /// Rig `other`'s levels carry no timing: *no timing in ketunkolo's levels*.
@@ -291,7 +290,7 @@ pub fn link_down(other: &str) -> String {
 /// clock, which the age alone cannot tell apart.
 pub fn marks_late(other: &str, by: f64) -> String {
     format!(
-        "{other}'s levels arrive {} ms late: the network, or its system clock behind",
+        "{other}'s levels arrive {} ms late",
         format::fixed(by * 1e3, 0)
     )
 }
@@ -450,14 +449,12 @@ pub fn audio_text(a: RemoteAudio, rig: &str, channel: u16) -> String {
 /// How a remote input's samples are placed against this rig's.
 pub fn anchor_text(a: &Anchor) -> &'static str {
     match a {
-        Anchor::SystemTime => "placed by capture time",
+        Anchor::SystemTime => "by capture time",
         Anchor::Arrival { reason } => match reason {
-            ArrivalReason::NoCaptureStamps => "placed on arrival (no capture times)",
-            ArrivalReason::SystemClock => "placed on arrival (a system clock is not synced)",
-            ArrivalReason::NoStampMap => "placed on arrival (no clock map yet)",
-            ArrivalReason::ClocksDisagree { .. } => {
-                "placed on arrival (the system clocks disagree)"
-            }
+            ArrivalReason::NoCaptureStamps => "on arrival (no capture times)",
+            ArrivalReason::SystemClock => "on arrival (a clock not synced)",
+            ArrivalReason::NoStampMap => "on arrival (no clock map yet)",
+            ArrivalReason::ClocksDisagree { .. } => "on arrival (clocks disagree)",
         },
     }
 }
@@ -467,11 +464,11 @@ fn counted(n: u64, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// A remote input's late frames and slips: `1 late frame in the last hour · 0 slips`.
+/// A remote input's late frames and slips: `1 late in the last hour · 0 slips`.
 pub fn input_counts(st: &RemoteInputStatus) -> String {
     format!(
-        "{} in the last hour · {}",
-        counted(u64::from(st.late_frames_hour), "late frame", "late frames"),
+        "{} late in the last hour · {}",
+        st.late_frames_hour,
         counted(u64::from(st.slips), "slip", "slips")
     )
 }
@@ -637,10 +634,7 @@ pub fn rig_block(
     if !sts.is_empty() {
         let late: u64 = sts.iter().map(|s| u64::from(s.late_frames_hour)).sum();
         let slips: u64 = sts.iter().map(|s| u64::from(s.slips)).sum();
-        audio.push(format!(
-            "{} in the last hour",
-            counted(late, "late frame", "late frames")
-        ));
+        audio.push(format!("{late} late in the last hour"));
         audio.push(counted(slips, "slip", "slips"));
         let margin = sts
             .iter()

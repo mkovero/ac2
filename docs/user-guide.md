@@ -194,7 +194,7 @@ A rig that cannot give its inputs says why instead: *serves only this computer* 
 app named …*.
 
 The input is listed under *Inputs from other rigs*, under its rig's name, with that rig's
-row text, a live meter and the link in words: *streaming, placed by capture time*, *no
+row text, a live meter and the link in words: *streaming, by capture time*, *no
 audio from pupu (unreachable since 21:04:10)*, *pupu has not admitted this rig*,
 *connecting to pupu…*. Its name is the mic's and the rig's (`MM1 34804 · pupu in 2`), in
 the channel pickers too. Spectrum, RTA and SPL run on it like on a local input; its role,
@@ -261,8 +261,7 @@ is never only a colour):
   many minutes have been beyond 2 ppm with the two ways the count ends (a verdict at ten,
   agreement after two minutes running below 1.8 ppm) and how long the marks have come, or why it
   can't tell (*no timing in ketunkolo's levels*, *figure not steady*, *ketunkolo's
-  interface against its system clock not steady*, *ketunkolo's timing keeps breaking off
-  before a minute is in*, *no link to ketunkolo*). A tooltip resting on the levels ends
+  clock wanders*, *ketunkolo's timing keeps breaking off*, *no link to ketunkolo*). A tooltip resting on the levels ends
   *from the rigs' level frames*: no audio is streamed for that verdict. Where a remote input from the rig is in use, its stream's verdict is
   the tag, as it is what a cross-rig measurement rests on; if the levels would tag the rig
   otherwise, the tooltip adds their line. A paired rig this app does not read takes its
@@ -309,7 +308,7 @@ shows, the Connection page adds *clock servo: cm4 +0.1 ppm against this rig, not
 tracked*). Without stamps the servo holds its rate for a minute (*TRACKED +7.3 ppm: no
 capture stamps for 12 s, holding the rate*), then the transfer function stops with *CLOCKS:
 CAN'T TELL (cm4's capture stamps stopped)*; a servo that cannot place the samples within a
-minute reads *cm4's clock not acquired from its stamps in 60 s*.
+minute reads *cm4's clock not acquired in 60 s*.
 
 Settings › Connection has a *Between rigs* block per rig the
 stream takes inputs from (*Between rigs* in the palette, or a click on where the daemon runs in the top bar): the clock
@@ -342,14 +341,13 @@ After the link or the timing drops out, *clocks agree* waits for a whole minute 
 timing. Ten minutes that do not agree among
 themselves read *CLOCKS: CAN'T TELL (figure not steady: +0.4 … +3.1 ppm)*; when the
 figure between the rigs stayed within and only a rig's own interface wandered against its
-system clock, *(ketunkolo's interface against its system clock not steady: +0.4 … +4.0
+system clock, *(ketunkolo's clock wanders +0.4 … +4.0
 ppm)*. A figure that keeps going beyond 2 ppm and back, three times in half an hour, reads
 *figure not steady* in place of *clocks agree* until half an hour passes without. Gaps in
 the timing that keep any minute from closing for five minutes read *ketunkolo's timing
-keeps breaking off before a minute is in*. Other reasons:
+keeps breaking off*. Other reasons:
 *no timing in ketunkolo's levels*, *ketunkolo has no audio stream*, *no link to
-ketunkolo*, *ketunkolo's levels arrive 250 ms late: the network, or its system clock
-behind*.
+ketunkolo*, *ketunkolo's levels arrive 250 ms late* (the network, or its system clock behind).
 
 ### Log files
 
@@ -5072,7 +5070,8 @@ The rig and its daemon's build first, then a section each, said only when it has
 to say: *AUDIO* (the audio I/O, its inputs and outputs, its clocks), *RIGS* (every rig this
 one takes audio or levels from, once), *MEASUREMENTS* (transfer functions across rigs),
 *INPUTS* (each input's mic, curve and calibration) and *AUTOSAVE*. A line that reports a
-problem (clocks not locked or can't tell, a link down, late frames or slips, a stopped
+problem (clocks not locked or can't tell, a link down, late frames, a slip on a transfer
+function, a stopped
 measurement, stopped audio, a failed autosave, a damaged file) starts with `!`, so
 `ac2 status | grep '^!'` lists them; an uncalibrated input is not a problem. A tracked
 rig reads *TRACKED +7.3 ppm* under *RIGS* without the `!`, unless its servo is holding the

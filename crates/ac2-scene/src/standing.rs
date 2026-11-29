@@ -280,8 +280,8 @@ mod tests {
                 },
                 Some(0.21)
             )),
-            "from levels ketunkolo · CLOCKS: CAN'T TELL (ketunkolo's interface against its \
-             system clock not steady: +0.4 … +4.0 ppm) · ketunkolo runs +0.21 ppm against this \
+            "from levels ketunkolo · CLOCKS: CAN'T TELL (ketunkolo's clock wanders +0.4 … \
+             +4.0 ppm) · ketunkolo runs +0.21 ppm against this \
              rig over 60 s · marks for 5 min 12 s · 96 kHz, 3 inputs · link up"
         );
         assert_eq!(
@@ -292,8 +292,8 @@ mod tests {
                 },
                 None
             )),
-            "from levels ketunkolo · CLOCKS: CAN'T TELL (ketunkolo's timing keeps breaking off \
-             before a minute is in) · 96 kHz, 3 inputs · link up"
+            "from levels ketunkolo · CLOCKS: CAN'T TELL (ketunkolo's timing keeps breaking off) \
+             · 96 kHz, 3 inputs · link up"
         );
         assert_eq!(
             one(&rig(
@@ -329,7 +329,7 @@ mod tests {
                 None
             )),
             "from levels ketunkolo · CLOCKS: CAN'T TELL (ketunkolo's levels arrive 250 ms \
-             late: the network, or its system clock behind) · 96 kHz, 3 inputs · link up"
+             late) · 96 kHz, 3 inputs · link up"
         );
         assert_eq!(
             one(&rig(

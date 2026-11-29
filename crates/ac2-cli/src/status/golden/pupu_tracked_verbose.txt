@@ -16,8 +16,8 @@ AUDIO     open · jack · 96 kHz · 256 samples
 
 RIGS
   ac2 on ac2pi-0ab1c6   TRACKED +7.3 ppm                          link up, 3.2 Mbit/s
-!                       in 1 streaming, placed by capture time
-                        1 late frame in the last hour
+!                       in 1 streaming, by capture time
+                        1 late in the last hour
                         0 slips
                         TRACKED +7.3 ppm: its audio resampled onto this rig's clock from capture stamps; phase over minutes about 30 µs rms (106° at 10 kHz)
                         clock servo: 1 re-acquired
@@ -25,7 +25,7 @@ RIGS
                         link up, 3.2 Mbit/s
                         window 256 KiB
                         15 ms link offset
-                        1 late frame in the last hour
+                        1 late in the last hour
                         0 slips
                         arrival margin 3.4 ms
                         levels: CLOCKS NOT LOCKED: it runs +7.7 ppm against this rig over 60 s

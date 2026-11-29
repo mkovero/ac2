@@ -313,7 +313,7 @@ fn a_figure_with_no_common_reference_is_no_evidence() {
         ),
         (
             clocks(measured_against(0.0, ClockBasis::HostCrystal), synced(3)),
-            "b's interface is measured against its own crystal",
+            "b's interface timed by its own crystal",
         ),
         (
             clocks(SampleClock::Measuring, synced(3)),

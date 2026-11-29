@@ -322,6 +322,33 @@ pub fn delay_entry_ms(seconds: f64) -> String {
     fixed(ms, needed_decimals(ms, 5))
 }
 
+/// How far apart two clocks read, in the unit that fits it, keeping the sign: `-12.3 ms`,
+/// `1.25 s`, `-4.2 min`, `3.0 h`, `-365 d`.
+pub fn clock_offset(seconds: f64) -> String {
+    let a = seconds.abs();
+    if a < 1.0 {
+        format!("{} ms", fixed(seconds * 1e3, 1))
+    } else if a < 60.0 {
+        format!("{} s", fixed(seconds, 2))
+    } else if a < 3600.0 {
+        format!("{} min", fixed(seconds / 60.0, 1))
+    } else if a < 86_400.0 {
+        format!("{} h", fixed(seconds / 3600.0, 1))
+    } else {
+        format!("{} d", fixed(seconds / 86_400.0, 0))
+    }
+}
+
+/// A slip of remote audio: a delay to the sample's tenth below a second ([`delay`]), past
+/// that (a re-anchor across clocks that disagree) in the unit that fits ([`clock_offset`]).
+pub fn slip(seconds: f64) -> String {
+    if seconds.abs() < 1.0 {
+        delay(seconds)
+    } else {
+        clock_offset(seconds)
+    }
+}
+
 /// Milliseconds with `decimals`: `12.34 ms`.
 pub fn ms(seconds: f64, decimals: usize) -> String {
     with_unit(fixed(seconds * 1000.0, decimals), " ms")

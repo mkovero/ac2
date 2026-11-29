@@ -58,7 +58,7 @@ fn locked_rigs_read_as_agreeing_with_the_link_and_the_input() {
     let s = input_state(&r, &i[0], &|_| None);
     assert_eq!(
         s.text,
-        "streaming, placed by capture time · 0 late frames in the last hour · 0 slips"
+        "streaming, by capture time · 0 late in the last hour · 0 slips"
     );
     assert_eq!(s.tone, InputTone::Plain);
 }
@@ -163,7 +163,7 @@ fn the_connection_block_has_the_relation_the_link_and_the_audio() {
              synced; a lock is not proven below 2 ppm",
             "last change 19:20",
             "link up, 3.1 Mbit/s · window 256 KiB",
-            "10 ms link offset · 2 late frames in the last hour · 1 slip · arrival margin \
+            "10 ms link offset · 2 late in the last hour · 1 slip · arrival margin \
              4.2 ms",
         ]
     );
@@ -262,7 +262,7 @@ fn a_tracked_rig_reads_the_servo_rate_and_its_stops_name_whose_stamps() {
     );
     assert_eq!(
         why(CantTellReason::NotAcquired { rig: tracked.rig }),
-        "ketunkolo's clock not acquired from its stamps in 60 s"
+        "ketunkolo's clock not acquired in 60 s"
     );
 }
 
@@ -324,12 +324,12 @@ fn the_connection_page_says_what_the_servo_does() {
                 servo("ketunkolo +7.3 ppm against this rig, no capture stamps for 61 s · 1 re-acquired"),
             ),
             (
-                "CLOCKS: CAN'T TELL (ketunkolo's clock not acquired from its stamps in 60 s)"
+                "CLOCKS: CAN'T TELL (ketunkolo's clock not acquired in 60 s)"
                     .to_owned(),
                 servo("acquiring ketunkolo's clock · 1 re-acquired"),
             ),
             (
-                "CLOCKS: CAN'T TELL (ketunkolo's capture stamps jumped; set aside for a minute)"
+                "CLOCKS: CAN'T TELL (ketunkolo's capture stamps jumped; set aside)"
                     .to_owned(),
                 servo("ketunkolo +7.3 ppm against this rig, stamps set aside · 1 re-acquired"),
             ),
@@ -341,7 +341,7 @@ fn the_connection_page_says_what_the_servo_does() {
                 ),
             ),
             (
-                "CLOCKS: CAN'T TELL (ketunkolo's stamps place its audio outside what arrived)"
+                "CLOCKS: CAN'T TELL (ketunkolo's audio placed outside what arrived)"
                     .to_owned(),
                 servo("ketunkolo +7.3 ppm against this rig, tracked · 1 re-acquired"),
             ),
@@ -413,4 +413,100 @@ fn the_short_tracked_words_say_a_coast() {
         clock_short("ketunkolo", &coasting.clock, 1),
         "TRACKED +7.3 ppm · no capture stamps for 12 s"
     );
+}
+
+/// Every reason the relation cannot be told fits a hover's 80 characters in its wrapper,
+/// with a rig name of 20 characters in it, and a disagreement of any size reads in a unit
+/// that fits it.
+#[test]
+fn every_cant_tell_fits_a_hover_with_a_long_rig_name() {
+    let (mut r, _) = state(PeerRelation::Agree, RemoteAudio::Streaming);
+    let name = "twenty-char-rig-name";
+    assert_eq!(name.len(), 20);
+    r.rigs[0].name = name.into();
+    let rig = RigId(2);
+    let reasons = [
+        CantTellReason::SystemClockUnsynced { rig },
+        CantTellReason::SystemClockNotStated { rig },
+        CantTellReason::NotAgainstSystemClock { rig },
+        CantTellReason::NoCaptureStamps,
+        CantTellReason::ClocksDisagree {
+            by: Seconds(-0.0123),
+        },
+        CantTellReason::ClocksDisagree {
+            by: Seconds(-31_535_999.935),
+        },
+        CantTellReason::NoAudio,
+        CantTellReason::NoMarks,
+        CantTellReason::NoStream { rig },
+        CantTellReason::LinkDown,
+        CantTellReason::MarksLate { by: Seconds(0.25) },
+        CantTellReason::NotSteady {
+            low: -1234.5,
+            high: 1234.5,
+            line: Some(rig),
+        },
+        CantTellReason::MarksKeepBreaking,
+        CantTellReason::NotAcquired { rig },
+        CantTellReason::StampsStopped { rig },
+        CantTellReason::StampsStepped { rig },
+        CantTellReason::ServoSaturated { rig },
+        CantTellReason::NotPlaced { rig },
+    ];
+    let mut over = Vec::new();
+    for reason in reasons {
+        let c = PeerClock {
+            relation: PeerRelation::CantTell { reason },
+            ppm: None,
+            span: None,
+            last_change: None,
+            tracking: None,
+        };
+        let t = relation_text(&r, name, &c);
+        if t.chars().count() > 80 {
+            over.push(t);
+        }
+    }
+    assert!(over.is_empty(), "{over:#?}");
+    let c = PeerClock {
+        relation: PeerRelation::CantTell {
+            reason: CantTellReason::ClocksDisagree {
+                by: Seconds(-31_535_999.935),
+            },
+        },
+        ppm: None,
+        span: None,
+        last_change: None,
+        tracking: None,
+    };
+    assert_eq!(
+        relation_text(&r, name, &c),
+        "CLOCKS: CAN'T TELL (the system clocks disagree by −365 d)"
+    );
+    // A slip as large, at a re-anchor across them.
+    assert_eq!(format::slip(31_535_999.935), "365 d");
+    assert_eq!(format::slip(0.00427), "4.27 ms");
+}
+
+/// Slips alone are counted loss (a source's own gap, a re-anchor), never a fault: a tracked
+/// input with slips and no late frame reads plain; one on arrival for clocks that disagree
+/// fits a line of 80 characters with its counts.
+#[test]
+fn slips_alone_never_read_as_trouble() {
+    let (mut r, i) = state(PeerRelation::Agree, RemoteAudio::Streaming);
+    r.inputs[0].slips = 2;
+    r.inputs[0].last_slip = Some(2400);
+    let s = input_state(&r, &i[0], &|_| None);
+    assert_eq!(
+        s.text,
+        "streaming, by capture time · 0 late in the last hour · 2 slips"
+    );
+    assert_eq!(s.tone, InputTone::Plain);
+    r.inputs[0].anchor = Some(Anchor::Arrival {
+        reason: ArrivalReason::ClocksDisagree { by: Seconds(-1.0) },
+    });
+    r.inputs[0].late_frames_hour = 1234;
+    r.inputs[0].slips = 12;
+    let s = input_state(&r, &i[0], &|_| None);
+    assert!(s.text.chars().count() <= 80, "{}", s.text);
 }

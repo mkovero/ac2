@@ -262,7 +262,7 @@ fn a_remote_input_reads_by_its_rig_and_name() {
     assert_eq!(rows[0].text, "in 2 · mic MM1 34804 · uncalibrated");
     assert_eq!(
         rows[0].state,
-        "streaming, placed by capture time · 0 late frames in the last hour · 0 slips"
+        "streaming, by capture time · 0 late in the last hour · 0 slips"
     );
     assert!(!rows[0].tone.is_problem());
     let names = t.st.stream_input_names();
@@ -278,7 +278,7 @@ fn a_remote_input_reads_by_its_rig_and_name() {
     );
     assert!(
         blocks[0].iter().any(|l| l
-            == "10 ms link offset · 0 late frames in the last hour · 0 slips · \
+            == "10 ms link offset · 0 late in the last hour · 0 slips · \
                          arrival margin 4.0 ms"),
         "{blocks:?}"
     );

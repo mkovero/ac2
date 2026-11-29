@@ -359,7 +359,7 @@ session opens; with streams on demand that minute would come at every start.
   turn), *not locked* by the newest minute's reason; else *can't tell (figure not steady:
   +0.4 … +3.1 ppm)*, the spread of the ten cross figures, never *measuring* for ever. When
   the ten cross figures are all within and only an own line came and went, the spread is
-  that line's: *can't tell (ketunkolo's interface against its system clock not steady: +0.4
+  that line's: *can't tell (ketunkolo's clock wanders +0.4
   … +4.0 ppm)*. Two consecutive settled minutes end a count (a margin, so a figure sitting
   at the rule does not flip in and out), and so do ten all within the rule; until then the
   count shows, so a minute beyond among ten within reads *not steady* for the minute before

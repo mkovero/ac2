@@ -248,10 +248,7 @@ fn levels_that_cannot_tell_say_why() {
     );
     assert_eq!(
         why(CantTellReason::MarksLate { by: Seconds(0.25) }),
-        format!(
-            "can't tell: ketunkolo's levels arrive 250 ms late: the network, or its system \
-             clock behind · {LEVELS}"
-        )
+        format!("can't tell: ketunkolo's levels arrive 250 ms late · {LEVELS}")
     );
     assert_eq!(
         why(CantTellReason::NotSteady {
@@ -443,15 +440,13 @@ fn the_newer_reasons_cannot_tell_and_say_why() {
             line: Some(KETUNKOLO),
         }),
         format!(
-            "can't tell: ketunkolo's interface against its system clock not steady: +0.4 … \
+            "can't tell: ketunkolo's clock wanders +0.4 … \
              +3.1 ppm · {LEVELS}"
         )
     );
     assert_eq!(
         why(CantTellReason::MarksKeepBreaking),
-        format!(
-            "can't tell: ketunkolo's timing keeps breaking off before a minute is in · {LEVELS}"
-        )
+        format!("can't tell: ketunkolo's timing keeps breaking off · {LEVELS}")
     );
 }
 
