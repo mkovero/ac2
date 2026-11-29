@@ -75,32 +75,19 @@ impl AppState {
         }
     }
 
-    /// Sends the current settings when armed or firing (level / output change).
+    /// Sends the current settings when armed or firing (level / output change). Nothing
+    /// while a fire is on its way: the generator's own change follows its answer
+    /// ([`Self::send_change_made_meanwhile`]); a run's is locked until it starts or is
+    /// refused, so its run never plays settings it was not fired with.
     pub(super) fn resend_stimulus(&mut self, out: &mut Vec<Request>) {
         let firing = match self.rig.stimulus.phase {
             StimPhase::Armed => false,
-            StimPhase::Firing | StimPhase::FireRequested => true,
+            StimPhase::Firing => true,
             _ => return,
         };
         self.sync_generator_signal();
         let settings = self.rig.stimulus.settings();
         self.send_stim_set(settings, firing, out);
-    }
-
-    /// A change of the armed or playing stimulus, kept until its reply says whether it was
-    /// taken.
-    pub(super) fn send_stim_set(
-        &mut self,
-        settings: GeneratorSettings,
-        firing: bool,
-        out: &mut Vec<Request>,
-    ) {
-        self.rig.due.sets_sent.push_back(settings.clone());
-        out.push(Request::StimSet(GeneratorDesired {
-            settings,
-            armed: true,
-            firing,
-        }));
     }
 
     pub(super) fn step_level(&mut self, db: f64, out: &mut Vec<Request>) {
@@ -249,6 +236,7 @@ impl AppState {
                 meas: m.id,
                 name: m.config.name.clone(),
                 config: config.clone(),
+                sent: None,
             }),
             _ => None,
         }) else {
@@ -349,9 +337,7 @@ impl AppState {
         }
         self.sync_generator_signal();
         let settings = self.rig.stimulus.settings();
-        self.rig.stimulus.phase = StimPhase::Arming;
-        self.rig.due.armed_with = Some(settings.clone());
-        out.push(Request::StimArm { settings, force });
+        self.send_arm(settings, force, out);
     }
 
     /// The sweep dialog over the open stream's inputs and outputs, by name.
@@ -417,9 +403,7 @@ impl AppState {
         match self.rig.stimulus.phase {
             StimPhase::Idle => {
                 let settings = self.rig.stimulus.settings();
-                self.rig.stimulus.phase = StimPhase::Arming;
-                self.rig.due.armed_with = Some(settings.clone());
-                out.push(Request::StimArm { settings, force });
+                self.send_arm(settings, force, out);
             }
             StimPhase::Firing | StimPhase::FireRequested => {
                 self.warn(format!(
@@ -437,7 +421,9 @@ impl AppState {
 
     /// Enter while armed with a sweep: `sweep.run` of its measurement. A level or outputs
     /// changed while armed become the measurement's settings first: the run plays what the
-    /// stimulus bar named, and the next run the same.
+    /// stimulus bar named, and the next run the same. Whether they changed is read from the
+    /// measurement as the daemon holds it: an update refused before leaves it as it was, so
+    /// the next Enter sends it again.
     pub(super) fn fire_sweep(&mut self, out: &mut Vec<Request>) {
         let Some(plan) = &self.rig.sweep.plan else {
             return;
@@ -460,10 +446,15 @@ impl AppState {
         if let Signal::Ess { sweep } = self.rig.stimulus.signal {
             c.sweep = sweep;
         }
-        let base = self
-            .meas(plan.meas)
-            .map_or(ac2_proto::units::Rev(0), |m| m.edit_rev);
-        let update = (c != plan.config).then(|| {
+        let held = self.meas(plan.meas).map(|m| {
+            let config = match &m.config.kind {
+                MeasKind::Sweep { config } => Some(config),
+                _ => None,
+            };
+            (m.edit_rev, config)
+        });
+        let base = held.map_or(ac2_proto::units::Rev(0), |h| h.0);
+        let update = (held.and_then(|h| h.1) != Some(&c)).then(|| {
             (
                 base,
                 Box::new(ac2_proto::model::MeasConfig {
@@ -474,12 +465,10 @@ impl AppState {
             )
         });
         let (meas, label) = (plan.meas, plan.name.clone());
-        // The measurement as sent is what the set-up now stands for: a refused run leaves
-        // it armed with the settings the daemon then holds, not "changed".
-        if update.is_some()
-            && let Some(p) = &mut self.rig.sweep.plan
-        {
-            p.config = c;
+        // Taken once the mirror shows it (`follow_plan_config`): a refused run then leaves
+        // the sweep armed with what the daemon holds, not "changed".
+        if let Some(p) = &mut self.rig.sweep.plan {
+            p.sent = update.is_some().then_some(c);
         }
         self.rig.stimulus.phase = StimPhase::FireRequested;
         out.push(Request::Sweep {
@@ -528,6 +517,22 @@ impl AppState {
     /// set-up ends and the stimulus disarms as a stop does. Only before Enter: a fire sends
     /// the bar's settings as the measurement's own.
     pub(super) fn follow_plan_config(&mut self, out: &mut Vec<Request>) {
+        // The settings Enter sent, now the measurement's as the daemon holds them: what the
+        // set-up stands for from here on.
+        let taken = self.rig.sweep.plan.as_ref().and_then(|p| {
+            let sent = p.sent.as_ref()?;
+            self.meas(p.meas)
+                .is_some_and(
+                    |m| matches!(&m.config.kind, MeasKind::Sweep { config } if config == sent),
+                )
+                .then(|| sent.clone())
+        });
+        if let Some(c) = taken
+            && let Some(p) = &mut self.rig.sweep.plan
+        {
+            p.config = c;
+            p.sent = None;
+        }
         if !matches!(
             self.rig.stimulus.phase,
             StimPhase::Arming | StimPhase::Armed
@@ -628,7 +633,7 @@ impl AppState {
                 StimPhase::Firing | StimPhase::FireRequested
             )
         {
-            self.rig.stimulus.phase = StimPhase::Idle;
+            self.rig.stimulus_idle();
         }
         match r.status {
             SweepStatus::Playing { .. } => {}

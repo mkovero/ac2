@@ -74,7 +74,12 @@ impl AppState {
             Some(Locked::NotConnected)
         } else if self.other_holds() {
             Some(Locked::Held)
-        } else if run {
+        } else if run
+            // Enter sent the sweep's run: it plays what it was fired with, never a change
+            // made before the daemon has answered.
+            || (self.rig.sweep.plan.is_some()
+                && self.rig.stimulus.phase == StimPhase::FireRequested)
+        {
             Some(Locked::Run)
         } else if self.rig.dynamics_run.plan.is_some() {
             // The run plays its bursts at their levels on its outputs, whatever the bar says.
@@ -215,19 +220,11 @@ impl AppState {
                 ticked.sort_unstable();
             }
         }
-        self.rig.stimulus.outputs = ticked.clone();
+        self.rig.stimulus.outputs = ticked;
         // A sweep armed plays its measurement's outputs, which its run then keeps; the
-        // device remembers the generator's.
-        let device = self.open_stream().map(|o| o.output_device.0.clone());
-        if let Some(dev) = device
-            && self.rig.sweep.plan.is_none()
-            && self.rig.dynamics_run.plan.is_none()
-        {
-            self.prefs
-                .outputs
-                .insert((self.rig.id, dev.clone()), ticked);
-            self.prefs_dirty = true;
-            self.rig.stim_device = Some(dev);
+        // device remembers the generator's, once the daemon has them when it is armed.
+        if !self.stimulus_sent() {
+            self.remember_outputs();
         }
         self.resend_stimulus(out);
     }
@@ -397,9 +394,18 @@ impl AppState {
         }
     }
 
-    /// The level and signal of the rig shown, kept for its next run. A sweep or dynamics
-    /// run set up borrows the stimulus with its measurement's settings: those stay its own.
+    /// The level and signal of the rig shown, kept for its next run: at once while nothing
+    /// is armed; while armed or playing once the daemon's state shows the change taken
+    /// ([`Self::follow_mirror_settings`]), so a refused one is never kept.
     pub(super) fn remember_stimulus(&mut self) {
+        if !self.stimulus_sent() {
+            self.store_stimulus_prefs();
+        }
+    }
+
+    /// The level and signal kept as they are now. A sweep or dynamics run set up borrows
+    /// the stimulus with its measurement's settings: those stay its own.
+    pub(super) fn store_stimulus_prefs(&mut self) {
         if self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some() {
             return;
         }

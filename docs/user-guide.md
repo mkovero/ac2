@@ -1231,8 +1231,14 @@ the daemon still lists as this app's is followed on after the link comes back. A
 measurement edited (here or by another client) or deleted between Space and Enter disarms
 its set-up (*Sweep 1 changed: arm it again*), so Enter plays what the bar shows (an edit
 by another client landing in the instant between the last update and Enter is not caught
-yet). A change refused while armed or playing puts back the level and outputs the daemon
-last took from this app; when the daemon disarms by itself (the max level brought below
+yet). If the daemon refuses a sweep's changed level or outputs at Enter, nothing plays,
+the sweep stays armed and says so, and the next Enter sends them again. From Enter on a
+sweep until its run starts (or is refused) the bar is locked. While this app's stimulus is
+armed or playing, the daemon's settings are the bar's: a change is sent at once and builds
+on the one before (quick steps are never lost); a change refused (or one the daemon took
+behind a refused one) leaves the bar, and the next step, on what the daemon then plays, as
+soon as no other change is on its way; a change made while the fire is on its way is sent
+once it lands. When the daemon disarms by itself (the max level brought below
 the armed level, or the stimulus taken over) the app is idle too and says why (*the
 stimulus was disarmed: the max level −60.0 dBFS is below its level*), so neither Enter nor
 a level step arms anything without Space; a sweep armed replaces a
@@ -1248,7 +1254,9 @@ nothing there (no menu, prompt or toast); Space, Enter, Esc,
 Shift+Esc and the level arrows work as anywhere.
 
 The level, the signal, the sine's frequency, the period and the band are remembered per
-rig in `ui.toml` (`[stimulus."<rig id>"]`), the outputs per device. Hover the frequency to
+rig in `ui.toml` (`[stimulus."<rig id>"]`), the outputs per device: at once while nothing
+is armed, and while armed or playing once the daemon shows the change taken, so a refused
+level is never remembered. Hover the frequency to
 read how the sine is played (`sine 999.76 Hz · on an FFT bin of the spectrum`). **Settings › Audio
 I/O** keeps the same choices as rows (*Stimulus signal*, *Stimulus level*).
 

@@ -10,7 +10,7 @@ use ac2_proto::model::*;
 use ac2_proto::units::*;
 
 use super::*;
-use crate::conn::{ConnEvent, Request, StimEvent};
+use crate::conn::{ConnEvent, Request, StimCall, StimEvent};
 use crate::keys::{Chord, Keymap};
 use crate::prefs::KindPref;
 use crate::stream_dialog::{RoleKey, Row, StreamDialog};
@@ -549,6 +549,7 @@ fn calls(r: &[Request]) -> Vec<(&Command, &str)> {
 fn set_level(r: &Request) -> Option<(f64, bool, bool)> {
     match r {
         Request::StimSet(d) => Some((d.settings.level.0, d.armed, d.firing)),
+        Request::StimFire(s) => Some((s.level.0, true, true)),
         _ => None,
     }
 }
@@ -831,6 +832,7 @@ fn tree_state() -> State {
 mod signal;
 mod stim_bar;
 mod stim_keys;
+mod stim_live;
 mod stim_plans;
 mod stim_table;
 mod stimulus;

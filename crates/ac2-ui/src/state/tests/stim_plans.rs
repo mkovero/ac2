@@ -76,12 +76,18 @@ fn no_set_up_outlives_the_arm_it_was_made_for() {
         }),
         ("arm refused", |t| {
             t.st.rig.stimulus.phase = StimPhase::Arming;
-            t.conn(ConnEvent::Stimulus(StimEvent::Failed("busy".into())));
+            t.conn(ConnEvent::Stimulus(StimEvent::Failed {
+                call: StimCall::Arm,
+                msg: "busy".into(),
+            }));
         }),
         ("stop refused", |t| {
             t.st.rig.stimulus.phase = StimPhase::Stopping;
             t.st.rig.sweep.arm_after_stop = true;
-            t.conn(ConnEvent::Stimulus(StimEvent::Failed("gone".into())));
+            t.conn(ConnEvent::Stimulus(StimEvent::Failed {
+                call: StimCall::Stop,
+                msg: "gone".into(),
+            }));
         }),
         ("daemon restarted", |t| {
             let s = t.st.daemon().cloned().expect("a daemon state");
@@ -306,7 +312,7 @@ fn firing_with_menu_open() -> T {
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Armed));
     t.key("Enter");
-    t.conn(ConnEvent::Stimulus(StimEvent::Set { firing: true }));
+    t.conn(ConnEvent::Stimulus(StimEvent::Fired));
     let mut s = daemon_state();
     s.generator.owner = Some(ClientId("c1".into()));
     s.generator.armed = true;
@@ -474,7 +480,10 @@ fn a_refused_change_takes_back_what_the_daemon_plays() {
     let r = bar(&mut t, BarMsg::Level(1));
     assert!(!r.is_empty());
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-29.0));
-    t.conn(ConnEvent::Stimulus(StimEvent::Failed("refused".into())));
+    t.conn(ConnEvent::Stimulus(StimEvent::Failed {
+        call: StimCall::Set,
+        msg: "refused".into(),
+    }));
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
 }
 
@@ -516,9 +525,10 @@ fn a_refused_change_never_takes_another_clients_settings() {
     theirs.outputs = vec![1];
     generator(&mut t, "c9", false, theirs);
     bar(&mut t, BarMsg::Level(1));
-    t.conn(ConnEvent::Stimulus(StimEvent::Failed(
-        "held by another".into(),
-    )));
+    t.conn(ConnEvent::Stimulus(StimEvent::Failed {
+        call: StimCall::Set,
+        msg: "held by another".into(),
+    }));
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-50.0));
     assert_eq!(t.st.rig.stimulus.outputs, vec![0]);
     t.conn(ConnEvent::Stimulus(StimEvent::Lost("taken over".into())));
@@ -531,19 +541,6 @@ fn a_refused_change_never_takes_another_clients_settings() {
     );
 }
 
-/// A change taken, then one refused: the level goes back to the one taken, not to the arm's
-/// nor to a mirror that has not caught up.
-#[test]
-fn a_refused_change_goes_back_to_the_last_one_taken() {
-    let mut t = pink_armed();
-    bar(&mut t, BarMsg::Level(1));
-    t.conn(ConnEvent::Stimulus(StimEvent::Set { firing: false }));
-    bar(&mut t, BarMsg::Level(1));
-    assert_eq!(t.st.rig.stimulus.level, Dbfs(-48.0));
-    t.conn(ConnEvent::Stimulus(StimEvent::Failed("refused".into())));
-    assert_eq!(t.st.rig.stimulus.level, Dbfs(-49.0));
-}
-
 /// The daemon disarms by itself when the max level comes below the armed level: the app
 /// is idle too, says why, and neither Enter nor a level step arms anything.
 #[test]
@@ -553,7 +550,7 @@ fn the_daemon_disarming_for_a_lowered_max_makes_the_app_idle() {
         let ours = t.st.rig.stimulus.settings();
         if firing {
             t.key("Enter");
-            t.conn(ConnEvent::Stimulus(StimEvent::Set { firing: true }));
+            t.conn(ConnEvent::Stimulus(StimEvent::Fired));
         }
         generator(&mut t, "c1", firing, ours);
         t.remirror(|s| {
@@ -571,8 +568,10 @@ fn the_daemon_disarming_for_a_lowered_max_makes_the_app_idle() {
         assert_eq!(t.last_toast(), ac2_scene::stim_bar::NOT_ARMED);
         let r = bar(&mut t, BarMsg::Level(-1));
         assert!(
-            !r.iter()
-                .any(|x| matches!(x, Request::StimSet(_) | Request::StimArm { .. })),
+            !r.iter().any(|x| matches!(
+                x,
+                Request::StimSet(_) | Request::StimFire(_) | Request::StimArm { .. }
+            )),
             "{r:?}"
         );
     }
@@ -617,7 +616,10 @@ fn a_refused_sweep_run_keeps_the_set_up_it_sent() {
         )),
         "{r:?}"
     );
-    t.conn(ConnEvent::Stimulus(StimEvent::Failed("busy".into())));
+    t.conn(ConnEvent::Stimulus(StimEvent::Failed {
+        call: StimCall::SweepRun,
+        msg: "busy".into(),
+    }));
     let mut s = t.st.daemon().cloned().expect("a daemon state");
     for m in &mut s.measurements {
         if let MeasKind::Sweep { config } = &mut m.config.kind {

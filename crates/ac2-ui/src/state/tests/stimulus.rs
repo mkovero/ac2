@@ -64,7 +64,7 @@ fn arm_fire_level_stop() {
         [(-20.0, true, true)]
     );
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::FireRequested);
-    t.conn(ConnEvent::Stimulus(StimEvent::Set { firing: true }));
+    t.conn(ConnEvent::Stimulus(StimEvent::Fired));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
 
     // ↑/↓ change the level of the running stimulus; Shift steps 3 dB.
@@ -111,8 +111,11 @@ fn space_during_a_stop_arms_nothing() {
     let mut t = T::new();
     stopping(&mut t);
     assert!(
-        t.conn(ConnEvent::Stimulus(StimEvent::Failed("timeout".into())))
-            .is_empty()
+        t.conn(ConnEvent::Stimulus(StimEvent::Failed {
+            call: StimCall::Stop,
+            msg: "timeout".into()
+        }))
+        .is_empty()
     );
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
 
@@ -215,7 +218,10 @@ fn lost_lease_returns_to_idle() {
     assert!(t.key("Enter").is_empty());
     // A failed arm also returns to idle.
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Failed("lease held".into())));
+    t.conn(ConnEvent::Stimulus(StimEvent::Failed {
+        call: StimCall::Arm,
+        msg: "lease held".into(),
+    }));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
 }
 
@@ -553,7 +559,7 @@ fn play_noise(t: &mut T, fire: bool) {
     t.conn(ConnEvent::Stimulus(StimEvent::Armed));
     if fire {
         t.key("Enter");
-        t.conn(ConnEvent::Stimulus(StimEvent::Set { firing: true }));
+        t.conn(ConnEvent::Stimulus(StimEvent::Fired));
         assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
     }
 }
@@ -740,7 +746,7 @@ fn the_stimulus_never_changes_the_layout() {
         check(&mut t, "armed");
         t.key("Enter");
         check(&mut t, "fire requested");
-        t.conn(ConnEvent::Stimulus(StimEvent::Set { firing: true }));
+        t.conn(ConnEvent::Stimulus(StimEvent::Fired));
         let mut s = daemon_state();
         s.generator.owner = Some(ClientId("c1".into()));
         s.generator.armed = true;

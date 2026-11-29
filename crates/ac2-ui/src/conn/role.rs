@@ -47,6 +47,7 @@ impl Request {
             }),
             Self::StimArm { .. }
             | Self::StimSet(_)
+            | Self::StimFire(_)
             | Self::Sweep { .. }
             | Self::DynamicsRun { .. }
             | Self::FindDelay { .. }

@@ -12,6 +12,7 @@ fn stimulus_requests(r: &[Request]) -> Vec<&Request> {
                 x,
                 Request::StimArm { .. }
                     | Request::StimSet(_)
+                    | Request::StimFire(_)
                     | Request::StimStop
                     | Request::Sweep { .. }
             )
@@ -25,7 +26,7 @@ fn firing(t: &mut T) {
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Armed));
     t.key("Enter");
-    t.conn(ConnEvent::Stimulus(StimEvent::Set { firing: true }));
+    t.conn(ConnEvent::Stimulus(StimEvent::Fired));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
 }
 

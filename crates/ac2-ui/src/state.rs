@@ -42,7 +42,7 @@ use ac2_scene::{axis::Range, view::PhaseView};
 
 use crate::anim::FreqNav;
 use crate::cal_view::{CalAction, CalView};
-use crate::conn::{ConnEvent, DataSnapshot, Request, StimEvent};
+use crate::conn::{ConnEvent, DataSnapshot, Request, StimCall, StimEvent};
 use crate::forms::{Form, FormKind};
 use crate::keys::{Chord, CommandId, Keymap, RESERVED, STOP_ANYWHERE, Scope};
 use crate::leq_dialog::LeqDialog;
@@ -119,6 +119,7 @@ mod sim_impl;
 mod stim_bar;
 mod stim_events;
 mod stim_keys;
+mod stim_lease;
 pub use stim_keys::OwnStim;
 mod stimulus;
 mod text;
@@ -161,8 +162,12 @@ pub struct SweepPlan {
     pub meas: MeasId,
     /// The measurement's name.
     pub name: String,
-    /// Its settings when armed: the generator is armed with its sweep, level and outputs.
+    /// Its settings as the daemon holds them: armed with, or as the mirror has shown them
+    /// taken since. The generator is armed with its sweep, level and outputs.
     pub config: ac2_proto::model::SweepConfig,
+    /// The settings Enter sent as the measurement's own (a level or outputs changed while
+    /// armed), until the mirror shows them taken.
+    pub sent: Option<ac2_proto::model::SweepConfig>,
 }
 
 /// Sweep measurements as this client runs them.

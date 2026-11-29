@@ -34,16 +34,8 @@ pub(crate) struct Due {
     /// come, and its curve, which one of them is to draw. `None` with `own_panes_due`: a
     /// measurement's own row, the selected one.
     pub(super) row_curve: Option<RowCurve>,
-    /// Settings sent with the arm in flight; a change made before the arm is confirmed is
-    /// sent once it is.
-    pub(super) armed_with: Option<GeneratorSettings>,
-    /// Settings of each change sent while armed or playing, oldest first: the link sends
-    /// them in order, so each reply answers the oldest.
-    pub(super) sets_sent: std::collections::VecDeque<GeneratorSettings>,
-    /// The settings this connection's daemon last took (an arm, an accepted change): what a
-    /// refused change goes back to. Never the mirror's, which may be another client's or
-    /// older than a change already taken.
-    pub(super) acked: Option<GeneratorSettings>,
+    /// What was sent under this app's stimulus lease and is not yet answered.
+    pub(super) lease: super::stim_lease::LeaseBook,
 }
 
 /// A child row chosen in the list: a live curve, a math trace or a stored trace.

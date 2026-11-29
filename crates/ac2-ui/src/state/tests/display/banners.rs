@@ -262,7 +262,7 @@ fn the_ir_pane_says_why_there_is_no_ir() {
         )
     );
     t.key("Enter");
-    t.conn(ConnEvent::Stimulus(StimEvent::Set { firing: true }));
+    t.conn(ConnEvent::Stimulus(StimEvent::Fired));
     assert_eq!(
         ir_and_banner(&t),
         (

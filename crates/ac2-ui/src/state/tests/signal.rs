@@ -14,6 +14,7 @@ fn signals(r: &[Request]) -> Vec<(Signal, bool, bool)> {
     r.iter()
         .filter_map(|x| match x {
             Request::StimSet(d) => Some((d.settings.signal, d.armed, d.firing)),
+            Request::StimFire(s) => Some((s.signal, true, true)),
             Request::StimArm { settings, .. } => Some((settings.signal, true, false)),
             _ => None,
         })
@@ -243,7 +244,7 @@ fn the_sine_rows_are_typed_toggled_and_sent_while_live() {
     // Playing: the bin row off sends the typed frequency, on again the bin.
     t.key("Escape");
     t.key("Enter");
-    t.conn(ConnEvent::Stimulus(StimEvent::Set { firing: true }));
+    t.conn(ConnEvent::Stimulus(StimEvent::Fired));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
     open_rows(&mut t);
     t.key("ArrowDown");
@@ -361,7 +362,7 @@ fn a_playing_sine_follows_the_spectrum_measurements() {
     let bin_1024 = 21.0 * 48_000.0 / 1024.0;
     assert_eq!(sent(&mut t, &shorter), [(sine(bin_1024), true, false)]);
     t.key("Enter");
-    t.conn(ConnEvent::Stimulus(StimEvent::Set { firing: true }));
+    t.conn(ConnEvent::Stimulus(StimEvent::Fired));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
     // Playing: the same state again sends nothing; the short one stopped, back to 8192.
     assert_eq!(sent(&mut t, &|_| {}), []);

@@ -122,8 +122,10 @@ fn the_view_owns_the_keys_and_shift_esc_still_stops() {
     for k in ["Space", "Enter", "Up", "Down", "Shift+Up", "Left", "Right"] {
         let r = t.key(k);
         assert!(
-            !r.iter()
-                .any(|x| matches!(x, Request::StimSet(_) | Request::StimStop)),
+            !r.iter().any(|x| matches!(
+                x,
+                Request::StimSet(_) | Request::StimFire(_) | Request::StimStop
+            )),
             "{k}: {r:?}"
         );
         assert_eq!(t.st.rig.stimulus.level, Dbfs(-20.0), "{k}");

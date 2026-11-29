@@ -218,8 +218,10 @@ fn sweep_from_the_dialog_to_the_distortion_pane() {
     // Enter does not play anything: nothing is armed.
     let r = t.key("Enter");
     assert!(
-        !r.iter()
-            .any(|x| matches!(x, Request::Sweep { .. } | Request::StimSet(_))),
+        !r.iter().any(|x| matches!(
+            x,
+            Request::Sweep { .. } | Request::StimSet(_) | Request::StimFire(_)
+        )),
         "{r:?}"
     );
     assert_eq!(t.st.rig.sweep.shown, Some(TraceId(7)));
@@ -751,7 +753,7 @@ fn space_on_the_live_views_drives_the_generator() {
     assert!(
         r.iter().any(|x| matches!(
             x,
-            Request::StimSet(d) if d.settings.signal == Signal::Pink && d.firing
+            Request::StimFire(s) if s.signal == Signal::Pink
         )),
         "{r:?}"
     );

@@ -112,7 +112,7 @@ impl AppState {
                 self.rig.mirror = Some(v);
                 if reborn {
                     // Another daemon holds no lease of this app's, nor any run it set up.
-                    self.rig.stimulus.phase = StimPhase::Idle;
+                    self.rig.stimulus_idle();
                     self.end_any_plan();
                     self.rig.sweep.run = None;
                     self.rig.dynamics_run.run = None;
@@ -215,6 +215,9 @@ impl AppState {
                     self.view.tf.phase_reference = None;
                 }
                 self.rig.follow_spectrum_starts();
+                // Before the bin a sine is on is checked: the daemon's settings are the
+                // live ones while this client's lease is armed or playing.
+                self.follow_mirror_settings();
                 // A spectrum started, stopped or changed its FFT: the bin a sine is on may
                 // be another one now.
                 if self.sync_generator_signal() {
@@ -839,8 +842,7 @@ impl RigState {
         // Nor is a capture of the last one answered any more.
         self.capturing = 0;
         // A new connection holds no lease.
-        self.stimulus.phase = StimPhase::Idle;
-        self.forget_lease_settings();
+        self.stimulus_idle();
         // Nor is a stop of this app's on its way to take transfers with it or be announced.
         self.stimulus.stop_transfers = false;
         self.stimulus.stop_announced = false;
@@ -872,20 +874,11 @@ impl RigState {
         self.mirror = None;
         self.data = None;
         self.capturing = 0;
-        self.stimulus.phase = StimPhase::Idle;
-        self.forget_lease_settings();
+        self.stimulus_idle();
         // Nor is a stop of this app's on its way to take transfers with it or be announced.
         self.stimulus.stop_transfers = false;
         self.stimulus.stop_announced = false;
         self.stimulus.stopped_unmirrored = false;
-    }
-
-    /// The lease's settings as the daemon took them, and changes waiting on a reply: none
-    /// once the lease has ended.
-    pub(super) fn forget_lease_settings(&mut self) {
-        self.due.acked = None;
-        self.due.sets_sent.clear();
-        self.stimulus.lease_seen = false;
     }
 
     /// Drops what is kept by an id the mirror no longer lists: live edits, folds, fetched

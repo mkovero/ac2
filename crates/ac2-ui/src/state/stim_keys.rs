@@ -150,12 +150,7 @@ impl AppState {
             OwnStim::Playing => self.stop_stimulus_here(out),
             OwnStim::Armed if self.rig.dynamics_run.plan.is_some() => self.fire_dynamics(out),
             OwnStim::Armed if self.rig.sweep.plan.is_some() => self.fire_sweep(out),
-            OwnStim::Armed => {
-                self.sync_generator_signal();
-                let settings = self.rig.stimulus.settings();
-                self.rig.stimulus.phase = StimPhase::FireRequested;
-                self.send_stim_set(settings, true, out);
-            }
+            OwnStim::Armed => self.send_fire(out),
             OwnStim::Idle => self.warn(ac2_scene::stim_bar::NOT_ARMED),
             OwnStim::Elsewhere if self.daemon().is_some_and(|s| s.generator.firing) => {
                 self.warn(ac2_scene::stim_bar::PLAYING_ELSEWHERE);

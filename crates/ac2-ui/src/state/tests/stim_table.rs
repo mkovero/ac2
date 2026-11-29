@@ -28,7 +28,7 @@ fn sent(r: &[Request]) -> Sent {
     match r {
         [] => Sent::Nothing,
         [Request::StimArm { .. }] => Sent::Arm,
-        [Request::StimSet(d)] if d.firing => Sent::Fire,
+        [Request::StimFire(_)] => Sent::Fire,
         [Request::StimStop] => Sent::Stop,
         r => panic!("not a stimulus key's: {r:?}"),
     }

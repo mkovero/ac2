@@ -22,6 +22,7 @@ fn signals(r: &[Request]) -> Vec<Signal> {
     r.iter()
         .filter_map(|x| match x {
             Request::StimSet(d) => Some(d.settings.signal),
+            Request::StimFire(s) => Some(s.signal),
             Request::StimArm { settings, .. } => Some(settings.signal),
             _ => None,
         })
@@ -77,7 +78,7 @@ fn a_level_typed_while_playing_is_sent_at_once() {
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Armed));
     t.key("Enter");
-    t.conn(ConnEvent::Stimulus(StimEvent::Set { firing: true }));
+    t.conn(ConnEvent::Stimulus(StimEvent::Fired));
     t.type_key("L", "l");
     t.text("-24");
     let r = t.key("Enter");
@@ -288,11 +289,7 @@ fn the_badge_never_fires_and_the_fire_button_does() {
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Armed));
     let r = bar(&mut t, BarMsg::Fire);
-    assert!(
-        r.iter()
-            .any(|x| matches!(x, Request::StimSet(d) if d.firing)),
-        "{r:?}"
-    );
+    assert!(r.iter().any(|x| matches!(x, Request::StimFire(_))), "{r:?}");
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::FireRequested);
 }
 
@@ -339,7 +336,10 @@ fn a_sweep_hands_the_generator_its_level_back() {
     assert!(t.st.sweep_view());
     t.key("Space");
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-50.0));
-    t.conn(ConnEvent::Stimulus(StimEvent::Failed("busy".into())));
+    t.conn(ConnEvent::Stimulus(StimEvent::Failed {
+        call: StimCall::Arm,
+        msg: "busy".into(),
+    }));
     assert!(t.st.rig.sweep.plan.is_none());
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
     t.go(PaneKind::Transfer);

@@ -968,6 +968,12 @@ pub fn refused(why: &str) -> String {
     format!("stimulus: {why}")
 }
 
+/// Enter on a sweep whose level or outputs changed while armed: the daemon refused them as
+/// the measurement's settings, so no run was sent and nothing played.
+pub fn sweep_settings_refused(name: &str, why: &str) -> String {
+    format!("{name} not run: its new settings were refused ({why}); still armed")
+}
+
 /// A re-sweep asked for while this app's stop is on its way.
 pub const RESWEEP_AFTER_STOP: &str =
     "stopping… arms the re-sweep once the stop is done (Esc cancels)";

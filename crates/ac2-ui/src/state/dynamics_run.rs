@@ -212,9 +212,7 @@ impl AppState {
         match self.rig.stimulus.phase {
             StimPhase::Idle => {
                 let settings = self.rig.stimulus.settings();
-                self.rig.stimulus.phase = StimPhase::Arming;
-                self.rig.due.armed_with = Some(settings.clone());
-                out.push(Request::StimArm { settings, force });
+                self.send_arm(settings, force, out);
             }
             _ => self.resend_stimulus(out),
         }
@@ -267,7 +265,7 @@ impl AppState {
                 StimPhase::Firing | StimPhase::FireRequested
             )
         {
-            self.rig.stimulus.phase = StimPhase::Idle;
+            self.rig.stimulus_idle();
         }
         match r.status {
             DynamicsStatus::Playing { .. } => {}

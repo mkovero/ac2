@@ -343,10 +343,6 @@ pub struct Stimulus {
     /// When the wheel last raised the level (`now_s`): raising is rate-limited in time, so
     /// a trackpad's momentum cannot sweep a sounding level up.
     pub wheel_raised_at: Option<f64>,
-    /// The mirror has shown this client's lease armed or playing since the last arm: only
-    /// then does a mirror without it mean the daemon disarmed it (an older mirror may
-    /// arrive after the arm's reply).
-    pub lease_seen: bool,
 }
 
 impl Default for Stimulus {
@@ -371,7 +367,6 @@ impl Default for Stimulus {
             rate_warned: None,
             clamped: false,
             wheel_raised_at: None,
-            lease_seen: false,
         }
     }
 }

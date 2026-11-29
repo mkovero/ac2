@@ -9,17 +9,13 @@ impl AppState {
     pub(super) fn stim_event(&mut self, s: StimEvent, out: &mut Vec<Request>) {
         match s {
             StimEvent::Armed => {
-                let armed_with = self.rig.due.armed_with.take();
                 // An arm that lands behind a stop sent after it: the stop, queued behind the
                 // arm in the link's one stimulus task, ends the lease the arm took.
                 if self.rig.stimulus.phase == StimPhase::Stopping {
                     return;
                 }
                 self.rig.stimulus.phase = StimPhase::Armed;
-                self.rig.due.acked.clone_from(&armed_with);
-                if armed_with.as_ref() != Some(&self.rig.stimulus.settings()) {
-                    self.resend_stimulus(out);
-                }
+                self.send_change_made_meanwhile(out);
                 // The bar shows what is armed; a dynamics run's name is said nowhere else.
                 if let Some(p) = &self.rig.dynamics_run.plan {
                     let st = &self.rig.stimulus;
@@ -30,6 +26,12 @@ impl AppState {
                         &ac2_scene::rig::stimulus_outputs(&st.outputs, &labels),
                     );
                     self.toast(ac2_scene::stim_bar::armed_dynamics_toast(&d, &p.name));
+                }
+            }
+            StimEvent::Fired => {
+                if self.rig.stimulus.phase == StimPhase::FireRequested {
+                    self.rig.stimulus.phase = StimPhase::Firing;
+                    self.send_change_made_meanwhile(out);
                 }
             }
             StimEvent::DynamicsStarted(run) => {
@@ -50,24 +52,13 @@ impl AppState {
                     run.sweep_duration.0 + run.post_roll.0,
                 ));
             }
-            StimEvent::Set { firing } => {
-                if let Some(taken) = self.rig.due.sets_sent.pop_front() {
-                    self.rig.due.acked = Some(taken);
-                }
-                if self.rig.stimulus.phase != StimPhase::Stopping {
-                    self.rig.stimulus.phase = if firing {
-                        StimPhase::Firing
-                    } else {
-                        StimPhase::Armed
-                    };
-                }
-            }
+            // A change answered never moves the phase: the arm, the fire and the stop do.
+            StimEvent::Set => self.stim_set_answered(None),
             // Only the stop this app is waiting on acts: a second stop in flight (Esc after
             // Space), or one sent with nothing live, lands on what the first already did.
             StimEvent::Stopped if self.rig.stimulus.phase != StimPhase::Stopping => {}
             StimEvent::Stopped => {
-                self.rig.forget_lease_settings();
-                self.rig.stimulus.phase = StimPhase::Idle;
+                self.rig.stimulus_idle();
                 // The mirror may still show the generator as this client left it: until it
                 // agrees, the bar says the stop and the keys wait.
                 self.rig.stimulus.stopped_unmirrored = self.mirror_lease_mine();
@@ -90,8 +81,7 @@ impl AppState {
                 }
             }
             StimEvent::Lost(msg) => {
-                self.rig.forget_lease_settings();
-                self.rig.stimulus.phase = StimPhase::Idle;
+                self.rig.stimulus_idle();
                 self.rig.stimulus.stopped_unmirrored = false;
                 self.rig.stimulus.stop_announced = false;
                 self.rig.stimulus.stop_transfers = false;
@@ -100,45 +90,63 @@ impl AppState {
                 self.end_sweep_mode();
                 self.fault(ac2_scene::stim_bar::lease_lost(&msg));
             }
-            StimEvent::Failed(msg) => {
+            StimEvent::Failed { call, msg } => self.stim_call_failed(call, &msg, out),
+        }
+    }
+
+    /// A call refused: a change leaves the phase as it is; an arm, a fire, a stop or a run
+    /// takes it back to where that call found it.
+    fn stim_call_failed(&mut self, call: StimCall, msg: &str, out: &mut Vec<Request>) {
+        let phase = self.rig.stimulus.phase;
+        match call {
+            StimCall::Set => self.stim_set_answered(Some(msg)),
+            // Nothing armed: a run set up for that arm is no longer what Space or Enter
+            // would play. Refused behind a stop sent after it, the stop's answer decides.
+            StimCall::Arm => {
+                if phase == StimPhase::Arming {
+                    self.rig.stimulus_idle();
+                    self.end_any_plan();
+                }
+                self.fault(ac2_scene::stim_bar::refused(msg));
+            }
+            // A failed stop leaves the truth to the mirror; the daemon's lease expiry fades
+            // the output out if this client cannot reach it.
+            StimCall::Stop => {
                 self.rig.sweep.releasing = false;
                 self.rig.stimulus.stopped_unmirrored = false;
                 self.rig.stimulus.stop_announced = false;
                 self.rig.stimulus.stop_transfers = false;
-                let was = self.rig.stimulus.phase;
-                self.rig.stimulus.phase = match was {
-                    StimPhase::Arming => StimPhase::Idle,
-                    // A fire is only sent from this run's own arm: refused, it is armed as
-                    // it was.
-                    StimPhase::FireRequested => StimPhase::Armed,
-                    // A failed stop leaves the truth to the mirror; the daemon's lease
-                    // expiry fades the output out if this client cannot reach it.
-                    StimPhase::Stopping => StimPhase::Idle,
-                    p => p,
-                };
-                // Idle again, nothing is armed: a run set up for that arm is no longer
-                // what Space or Enter would play.
-                if matches!(was, StimPhase::Arming | StimPhase::Stopping) {
+                if phase == StimPhase::Stopping {
+                    self.rig.stimulus_idle();
                     self.end_any_plan();
-                } else {
+                }
+                self.fault(ac2_scene::stim_bar::refused(msg));
+            }
+            // A fire or a run is only sent from its own arm: refused, it is armed as it was,
+            // and a change of the generator's own made meanwhile goes out as one.
+            StimCall::Fire | StimCall::SweepRun | StimCall::DynamicsRun => {
+                if phase == StimPhase::FireRequested {
+                    self.rig.stimulus.phase = StimPhase::Armed;
+                    self.rig.sweep.arm_after_stop = false;
+                    self.send_change_made_meanwhile(out);
+                }
+                self.fault(ac2_scene::stim_bar::refused(msg));
+            }
+            // The sweep's new settings refused: no run was sent, nothing played, and the
+            // measurement is as it was, so the next Enter sends them again.
+            StimCall::MeasUpdate => {
+                if phase == StimPhase::FireRequested {
+                    self.rig.stimulus.phase = StimPhase::Armed;
                     self.rig.sweep.arm_after_stop = false;
                 }
-                // A change refused while armed or playing: the daemon still plays what this
-                // connection last had taken, so the bar (and the next Enter) go back to that
-                // rather than keep what was refused.
-                if matches!(
-                    was,
-                    StimPhase::Armed | StimPhase::Firing | StimPhase::FireRequested
-                ) {
-                    self.rig.due.sets_sent.pop_front();
-                }
-                if matches!(was, StimPhase::Armed | StimPhase::Firing)
-                    && let Some(g) = self.rig.due.acked.clone()
-                {
-                    self.rig.stimulus.level = g.level;
-                    self.rig.stimulus.outputs = g.outputs;
-                }
-                self.fault(ac2_scene::stim_bar::refused(&msg));
+                let name = match &mut self.rig.sweep.plan {
+                    Some(p) => {
+                        p.sent = None;
+                        p.name.clone()
+                    }
+                    None => String::new(),
+                };
+                self.warn(ac2_scene::stim_bar::sweep_settings_refused(&name, msg));
             }
         }
     }
@@ -155,14 +163,13 @@ impl AppState {
             phase,
             StimPhase::Armed | StimPhase::Firing | StimPhase::FireRequested
         ) {
-            self.rig.stimulus.lease_seen = false;
             return;
         }
         if self.mirror_lease_mine() {
-            self.rig.stimulus.lease_seen = true;
+            self.rig.due.lease.seen = true;
             return;
         }
-        if !self.rig.stimulus.lease_seen
+        if !self.rig.due.lease.seen
             || phase == StimPhase::FireRequested
             || self.rig.sweep.run.is_some()
             || self.rig.dynamics_run.run.is_some()
@@ -171,8 +178,7 @@ impl AppState {
             return;
         }
         let max = self.ceiling().filter(|c| self.rig.stimulus.level.0 > c.0);
-        self.rig.stimulus.phase = StimPhase::Idle;
-        self.rig.forget_lease_settings();
+        self.rig.stimulus_idle();
         self.end_any_plan();
         self.warn(ac2_scene::stim_rows::disarmed_by_daemon(max));
     }

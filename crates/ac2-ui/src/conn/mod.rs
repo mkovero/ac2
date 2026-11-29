@@ -41,7 +41,7 @@ use pacing::*;
 use request::*;
 use stimulus::*;
 
-pub use event::{ConnEvent, StimEvent};
+pub use event::{ConnEvent, StimCall, StimEvent};
 pub use meas_edit::{Edited, MeasRefusal, target as meas_edit_target};
 pub use pacing::{mirror_differs, same_picture};
 pub use request::{export_format, write_new_file};
@@ -114,8 +114,10 @@ pub enum Request {
         settings: GeneratorSettings,
         force: bool,
     },
-    /// `gen.set` under the held lease.
+    /// `gen.set` under the held lease: a change of the armed or playing settings.
     StimSet(GeneratorDesired),
+    /// `gen.set` firing the armed generator with `settings`.
+    StimFire(GeneratorSettings),
     /// Stop and release; without a lease, `gen.stop` (any client may stop the output).
     StimStop,
     /// `sweep.run` of sweep measurement `meas` under the held lease (the generator armed

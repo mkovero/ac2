@@ -603,16 +603,18 @@ impl AppState {
             format!("the stimulus plays on {names} (this app)")
         });
         if let Some(dev) = device {
-            self.prefs
-                .outputs
-                .insert((self.rig.id, dev.clone()), ticked.clone());
-            self.prefs_dirty = true;
-            if self.rig.stimulus.phase == StimPhase::Idle
-                || matches!(
-                    self.rig.stimulus.phase,
-                    StimPhase::Armed | StimPhase::Firing
-                )
-            {
+            let sent = matches!(
+                self.rig.stimulus.phase,
+                StimPhase::Armed | StimPhase::Firing
+            );
+            // Sent to the daemon, the outputs are kept once its state shows them taken.
+            if borrowed || !sent {
+                self.prefs
+                    .outputs
+                    .insert((self.rig.id, dev.clone()), ticked.clone());
+                self.prefs_dirty = true;
+            }
+            if self.rig.stimulus.phase == StimPhase::Idle || sent {
                 self.set_generator_outputs(ticked);
                 self.rig.stim_device = Some(dev);
                 self.resend_stimulus(out);

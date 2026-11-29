@@ -8,6 +8,7 @@ pub(super) enum StimOp {
         force: bool,
     },
     Set(GeneratorDesired),
+    Fire(GeneratorSettings),
     Stop,
     Detect(crate::stream_dialog::DetectRequest),
     Sweep {
@@ -36,44 +37,19 @@ pub(super) async fn stimulus_task(
                 let Some(op) = op else { break };
                 let ev = match op {
                     StimOp::Arm { settings, force } => arm(&client, &mut lease, settings, force).await,
-                    StimOp::Set(d) => match &lease {
-                        Some(l) => {
-                            let firing = d.firing;
-                            match l.set(d).await {
-                                Ok(_) => StimEvent::Set { firing },
-                                Err(e) => StimEvent::Failed(e.to_string()),
-                            }
-                        }
-                        None => StimEvent::Failed("no stimulus lease held".into()),
+                    StimOp::Set(d) => match set(lease.as_ref(), d).await {
+                        Ok(()) => StimEvent::Set,
+                        Err(msg) => StimEvent::Failed { call: StimCall::Set, msg },
                     },
+                    StimOp::Fire(settings) => {
+                        let d = GeneratorDesired { settings, armed: true, firing: true };
+                        match set(lease.as_ref(), d).await {
+                            Ok(()) => StimEvent::Fired,
+                            Err(msg) => StimEvent::Failed { call: StimCall::Fire, msg },
+                        }
+                    }
                     StimOp::Stop => stop(&client, &mut lease).await,
-                    StimOp::Sweep { meas, update } => match &lease {
-                        Some(l) => match async {
-                            if let Some((base, config)) = update {
-                                client
-                                    .call(Command::MeasUpdate {
-                                        meas,
-                                        base,
-                                        config: *config,
-                                    })
-                                    .await?;
-                            }
-                            client
-                                .call(Command::SweepRun(ac2_proto::SweepRunArgs {
-                                    lease_token: l.token(),
-                                    meas,
-                                    name: None,
-                                }))
-                                .await
-                                .and_then(|r| expect_body!("sweep.run", r, ReplyBody::Sweep(s) => s))
-                        }
-                        .await
-                        {
-                            Ok(run) => StimEvent::SweepStarted(Box::new(run)),
-                            Err(e) => StimEvent::Failed(e.to_string()),
-                        },
-                        None => StimEvent::Failed("no stimulus lease held".into()),
-                    },
+                    StimOp::Sweep { meas, update } => sweep(&client, lease.as_ref(), meas, update).await,
                     StimOp::Dynamics { meas, rests_from } => match &lease {
                         Some(l) => match client
                             .call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
@@ -86,9 +62,9 @@ pub(super) async fn stimulus_task(
                             .and_then(|r| expect_body!("dynamics.run", r, ReplyBody::Dynamics(d) => d))
                         {
                             Ok(run) => StimEvent::DynamicsStarted(Box::new(run)),
-                            Err(e) => StimEvent::Failed(e.to_string()),
+                            Err(e) => StimEvent::Failed { call: StimCall::DynamicsRun, msg: e.to_string() },
                         },
-                        None => StimEvent::Failed("no stimulus lease held".into()),
+                        None => StimEvent::Failed { call: StimCall::DynamicsRun, msg: NO_LEASE.into() },
                     },
                     StimOp::Detect(d) => {
                         let r = detect(&client, &mut lease, d).await;
@@ -113,6 +89,60 @@ pub(super) async fn stimulus_task(
     }
 }
 
+/// Why a call under the lease was not even sent.
+const NO_LEASE: &str = "no stimulus lease held";
+
+/// `gen.set` under the held lease.
+async fn set(lease: Option<&StimulusLease>, d: GeneratorDesired) -> Result<(), String> {
+    let l = lease.ok_or_else(|| NO_LEASE.to_owned())?;
+    l.set(d).await.map(drop).map_err(|e| e.to_string())
+}
+
+/// The sweep measurement's settings stored (when `update` has them), then its run under the
+/// held lease. A refused update sends no run: it would play what the bar no longer shows.
+async fn sweep(
+    client: &Client,
+    lease: Option<&StimulusLease>,
+    meas: MeasId,
+    update: Option<(ac2_proto::units::Rev, Box<ac2_proto::model::MeasConfig>)>,
+) -> StimEvent {
+    let Some(l) = lease else {
+        return StimEvent::Failed {
+            call: StimCall::SweepRun,
+            msg: NO_LEASE.into(),
+        };
+    };
+    if let Some((base, config)) = update
+        && let Err(e) = client
+            .call(Command::MeasUpdate {
+                meas,
+                base,
+                config: *config,
+            })
+            .await
+    {
+        return StimEvent::Failed {
+            call: StimCall::MeasUpdate,
+            msg: e.to_string(),
+        };
+    }
+    match client
+        .call(Command::SweepRun(ac2_proto::SweepRunArgs {
+            lease_token: l.token(),
+            meas,
+            name: None,
+        }))
+        .await
+        .and_then(|r| expect_body!("sweep.run", r, ReplyBody::Sweep(s) => s))
+    {
+        Ok(run) => StimEvent::SweepStarted(Box::new(run)),
+        Err(e) => StimEvent::Failed {
+            call: StimCall::SweepRun,
+            msg: e.to_string(),
+        },
+    }
+}
+
 pub(super) async fn arm(
     client: &Client,
     lease: &mut Option<StimulusLease>,
@@ -122,11 +152,19 @@ pub(super) async fn arm(
     if lease.is_none() {
         match client.acquire_lease(force, OnDrop::StopAndRelease).await {
             Ok(l) => *lease = Some(l),
-            Err(e) => return StimEvent::Failed(e.to_string()),
+            Err(e) => {
+                return StimEvent::Failed {
+                    call: StimCall::Arm,
+                    msg: e.to_string(),
+                };
+            }
         }
     }
     let Some(l) = lease.as_ref() else {
-        return StimEvent::Failed("no stimulus lease held".into());
+        return StimEvent::Failed {
+            call: StimCall::Arm,
+            msg: NO_LEASE.into(),
+        };
     };
     match l
         .set(GeneratorDesired {
@@ -137,7 +175,10 @@ pub(super) async fn arm(
         .await
     {
         Ok(_) => StimEvent::Armed,
-        Err(e) => StimEvent::Failed(e.to_string()),
+        Err(e) => StimEvent::Failed {
+            call: StimCall::Arm,
+            msg: e.to_string(),
+        },
     }
 }
 
@@ -215,7 +256,10 @@ pub(super) async fn stop(client: &Client, lease: &mut Option<StimulusLease>) -> 
     };
     match r {
         Ok(()) => StimEvent::Stopped,
-        Err(e) => StimEvent::Failed(format!("stop: {e}")),
+        Err(e) => StimEvent::Failed {
+            call: StimCall::Stop,
+            msg: format!("stop: {e}"),
+        },
     }
 }
 

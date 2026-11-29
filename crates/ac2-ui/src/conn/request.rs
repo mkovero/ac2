@@ -21,6 +21,7 @@ pub(super) fn request_name(r: &Request) -> String {
         Request::Act { failed, .. } => failed.clone(),
         Request::StimArm { .. } => "arm".into(),
         Request::StimSet(_) => "stimulus".into(),
+        Request::StimFire(_) => "fire".into(),
         Request::StimStop => "stop".into(),
         Request::Sweep { label, .. } => format!("sweep {label}"),
         Request::DynamicsRun { .. } => "dynamics run".into(),
@@ -399,6 +400,9 @@ pub(super) fn handle(
         }
         Request::StimSet(d) => {
             let _ = stim.send(StimOp::Set(d));
+        }
+        Request::StimFire(settings) => {
+            let _ = stim.send(StimOp::Fire(settings));
         }
         Request::StimStop => {
             let _ = stim.send(StimOp::Stop);

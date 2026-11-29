@@ -126,17 +126,38 @@ pub enum ConnEvent {
 pub enum StimEvent {
     /// Lease held and the generator armed (not emitting).
     Armed,
-    /// A `gen.set` was accepted (fire, level change).
-    Set {
-        firing: bool,
-    },
+    /// A change of the armed or playing settings ([`super::Request::StimSet`]) was taken.
+    Set,
+    /// The fire ([`super::Request::StimFire`]) was taken: the generator plays.
+    Fired,
     /// Output stopped and the lease released (or no lease was held and `gen.stop` was sent).
     Stopped,
     /// The daemon refused a refresh: the lease expired or was taken over.
     Lost(String),
-    /// An arm / set / stop failed.
-    Failed(String),
+    /// `call` was refused or never reached the daemon. Each call says which it was, since
+    /// what the app goes back to differs: a refused change leaves the lease as the daemon
+    /// holds it, a refused arm leaves nothing armed, a refused run leaves it armed.
+    Failed {
+        call: StimCall,
+        msg: String,
+    },
     /// `ir.capture` started this run.
     SweepStarted(Box<ac2_proto::model::SweepRun>),
     DynamicsStarted(Box<ac2_proto::model::DynamicsRun>),
+}
+
+/// The stimulus call a [`StimEvent::Failed`] answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StimCall {
+    /// The lease taken and the generator armed.
+    Arm,
+    /// A change of the armed or playing settings.
+    Set,
+    /// The generator's own fire.
+    Fire,
+    Stop,
+    /// The sweep measurement's settings stored before its run: refused, no run is sent.
+    MeasUpdate,
+    SweepRun,
+    DynamicsRun,
 }
