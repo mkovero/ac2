@@ -257,6 +257,9 @@ fn spl_meter_big_and_stage() {
     snapshot(&mut h, "spl_meter_big");
     h.key_press(Key::W);
     step_until(&mut h, "the stage view", |a| a.state.stage_view());
+    // The level and signal-menu keys draw nothing of the generator there: the same picture.
+    h.key_press(Key::L);
+    h.key_press(Key::Num0);
     h.state_mut().state.toasts.list.clear();
     snapshot(&mut h, "spl_meter_stage");
 }

@@ -52,7 +52,10 @@ impl AppState {
             return;
         };
         let text = s.signal.text.trim().to_owned();
-        let r = if text.is_empty() {
+        // The same level as the bar's, so the same lock.
+        let r = if let Some(why) = self.bar_locked(false) {
+            Err(why.text().to_owned())
+        } else if text.is_empty() {
             Err(ac2_scene::stim_rows::LEVEL_WANTED.to_owned())
         } else {
             self.set_level_text(&text, out)

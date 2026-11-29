@@ -9,6 +9,11 @@ impl AppState {
     /// A stimulus signal row acted on: ←/→ (`d`) on a choice row, Enter on the frequency
     /// row. The change is this app's and is sent at once while armed or playing.
     pub(super) fn signal_row(&mut self, row: SignalRow, d: i32, out: &mut Vec<Request>) {
+        // The same signal as the bar's, so the same lock.
+        if let Some(why) = self.signal_locked() {
+            self.warn(why.text());
+            return;
+        }
         let rate = self
             .daemon()
             .and_then(|s| s.stream.open.as_ref())

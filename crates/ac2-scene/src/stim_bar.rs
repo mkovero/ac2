@@ -171,6 +171,9 @@ pub struct BarInputs<'a> {
     pub sweep_idle: bool,
     /// A sweep or dynamics run is set up: its signal holds until the set-up ends.
     pub plan: bool,
+    /// A dynamics run is set up: it plays its bursts at their own levels on its own
+    /// outputs, so the level and outputs wait for it too.
+    pub run_levels: bool,
     /// A sine as it will be played: `sine 999.76 Hz · on an FFT bin of the spectrum`.
     pub sine_note: Option<&'a str>,
     pub typing: Option<Typing<'a>>,
@@ -473,6 +476,15 @@ pub fn sine_refit(was: Hz, now: Hz, rate_hz: u32) -> String {
     )
 }
 
+/// A sine or band the stream's rate cannot carry while the stimulus is armed or playing:
+/// nothing is changed under it until it stops.
+pub fn refit_later(rate_hz: u32) -> String {
+    format!(
+        "the stimulus's sine or band does not fit the {} rate: it falls back once stopped",
+        crate::audio::rate_text(rate_hz)
+    )
+}
+
 /// A band kept from before with a corner the stream's rate cannot carry.
 pub fn band_refit(rate_hz: u32) -> String {
     format!(
@@ -765,12 +777,14 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
         ),
     };
     // On the sweep view with nothing armed, the level and outputs are the measurement's.
-    let settable = free && !i.sweep_idle;
+    let settable = free && !i.sweep_idle && !i.run_levels;
     let ceiling = i.ceiling.map_or(0.0, |c| c.0.min(0.0));
     let level = field(
         level_text(i.level),
         &if i.sweep_idle {
             SWEEP_TIP.to_owned()
+        } else if i.run_levels {
+            Locked::Bursts.text().to_owned()
         } else {
             keyed_tip(tip(LEVEL_TIP), i.level_key, held)
         },
@@ -830,6 +844,8 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
             outputs_text,
             if i.sweep_idle {
                 SWEEP_TIP
+            } else if i.run_levels {
+                Locked::Bursts.text()
             } else {
                 tip(OUTPUTS_TIP)
             },
@@ -871,6 +887,9 @@ pub enum Locked {
     Run,
     /// A sweep or dynamics run is set up (armed, not yet playing): its signal holds.
     Plan,
+    /// A dynamics run is set up: it plays its bursts at their own levels on its own
+    /// outputs.
+    Bursts,
     /// The sweep view with nothing armed: the measurement's own settings.
     Sweep,
     /// The outputs menu with no stream open: there are no outputs to list.
@@ -886,6 +905,10 @@ impl Locked {
             Locked::Held => "another client holds the stimulus: Take over first",
             Locked::Run => "a run plays: its settings hold until it ends",
             Locked::Plan => "a sweep or dynamics run is set up: its signal holds until it ends",
+            Locked::Bursts => {
+                "a dynamics run is set up: it plays its bursts at their own levels on its own \
+                 outputs"
+            }
             Locked::Sweep => "the sweep measurement's settings: its dialog edits them",
             Locked::NoStream => "no audio I/O open: its outputs are listed once it is",
             Locked::Nothing => "nothing to type for this signal",

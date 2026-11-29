@@ -116,10 +116,11 @@ impl AppState {
         {
             return;
         }
-        self.rig.stimulus.outputs = self
+        let outputs = self
             .prefs
             .outputs_for(self.rig.id, &dev)
             .map_or_else(|| vec![0], <[u16]>::to_vec);
+        self.set_generator_outputs(outputs);
         self.rig.stim_device = Some(dev);
     }
 

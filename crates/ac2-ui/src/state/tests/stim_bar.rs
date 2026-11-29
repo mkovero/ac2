@@ -321,8 +321,8 @@ fn level_keys_step_only_the_generators_level() {
 }
 
 /// A sweep set up borrows the stimulus at its own level and outputs; once it ends, the
-/// generator has its own back: after a stop, and when Space on a live view drops a sweep
-/// set up whose arm was refused, the noise arms at the generator's level.
+/// generator has its own back: after a stop, and when its arm is refused, so Space on a
+/// live view arms the noise at the generator's level.
 #[test]
 fn a_sweep_hands_the_generator_its_level_back() {
     let mut t = T::new();
@@ -335,13 +335,13 @@ fn a_sweep_hands_the_generator_its_level_back() {
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
 
-    // Armed again on the sweep view, the arm refused: the set-up stays until a live view's
-    // Space drops it.
+    // Armed again on the sweep view, the arm refused: nothing is armed, so nothing is set up.
     assert!(t.st.sweep_view());
     t.key("Space");
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-50.0));
     t.conn(ConnEvent::Stimulus(StimEvent::Failed("busy".into())));
-    assert!(t.st.rig.sweep.plan.is_some());
+    assert!(t.st.rig.sweep.plan.is_none());
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
     t.go(PaneKind::Transfer);
     let r = t.key("Space");
     let sent: Vec<(Signal, Dbfs)> = r
@@ -458,4 +458,38 @@ fn a_run_set_up_locks_the_signal_in_the_bar() {
     assert_eq!(t.last_toast(), ac2_scene::stim_bar::Locked::Plan.text());
     t.type_key("L", "l");
     assert!(typing(&t).is_some());
+}
+
+/// The stage view is the panes alone: the level, signal-menu and outputs-menu commands open
+/// nothing there (no bar, menu, prompt or toast), while Space still arms.
+#[test]
+fn the_stage_view_opens_nothing_of_the_generator() {
+    let mut t = T::new();
+    t.put(PaneKind::Transfer);
+    t.key("W");
+    t.key("F11");
+    assert!(t.st.stage_view());
+    let toasts = t.st.toasts.list.len();
+    for c in [
+        CommandId::StimulusLevel,
+        CommandId::StimulusSignal,
+        CommandId::StimulusOutputs,
+    ] {
+        let r = t.st.apply(Msg::Command(c), &t.keys.clone());
+        assert!(r.is_empty(), "{c:?}: {r:?}");
+        assert!(
+            matches!(t.st.overlay, Overlay::None),
+            "{c:?}: {:?}",
+            t.st.overlay
+        );
+        assert_eq!(t.st.toasts.list.len(), toasts, "{c:?}");
+    }
+    let r = t.key("L");
+    assert!(r.is_empty(), "{r:?}");
+    assert!(matches!(t.st.overlay, Overlay::None));
+    let r = t.key("Space");
+    assert!(
+        r.iter().any(|x| matches!(x, Request::StimArm { .. })),
+        "{r:?}"
+    );
 }

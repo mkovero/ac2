@@ -63,6 +63,7 @@ impl AppState {
                     rig_id,
                     name,
                 });
+                self.end_any_plan();
                 self.drop_meas_edits(out);
                 self.remember_rig();
                 if let Overlay::Settings(s) = &mut self.overlay {
@@ -89,6 +90,7 @@ impl AppState {
                     self.toast(ac2_scene::network::network_off_toast(&rig));
                 }
                 self.rig.failed(target, error, down);
+                self.end_any_plan();
                 self.drop_meas_edits(out);
             }
             ConnEvent::Mirror(v) => {
@@ -105,6 +107,11 @@ impl AppState {
                     .map(|s| s.traces.iter().map(|t| t.id).collect())
                     .unwrap_or_default();
                 self.rig.mirror = Some(v);
+                if reborn {
+                    // Another daemon holds no lease of this app's, nor any run it set up.
+                    self.rig.stimulus.phase = StimPhase::Idle;
+                    self.end_any_plan();
+                }
                 self.rig.drop_outdated_frames();
                 self.meas_mirrored(reborn, out);
                 self.bind_own_file();

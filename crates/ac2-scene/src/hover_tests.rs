@@ -203,6 +203,7 @@ fn every_hover_is_short() {
             window: false,
             sweep_idle: false,
             plan: false,
+            run_levels: false,
             sine_note: None,
             signal_key: "0",
             level_key: "L",

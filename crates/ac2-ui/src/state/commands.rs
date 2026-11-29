@@ -360,6 +360,8 @@ impl AppState {
             C::LevelDown => self.step_level_unlocked(-1.0, out),
             C::LevelUpCoarse => self.step_level_unlocked(3.0, out),
             C::LevelDownCoarse => self.step_level_unlocked(-3.0, out),
+            // The stage view draws no bar, so nothing opens one there.
+            C::StimulusLevel | C::StimulusSignal | C::StimulusOutputs if self.stage_view() => {}
             C::StimulusLevel => self.bar_type(ac2_scene::stim_bar::BarField::Level),
             C::StimulusSignal => self.bar_menu(ac2_scene::stim_bar::BarMenu::Signal),
             C::StimulusOutputs => self.bar_menu(ac2_scene::stim_bar::BarMenu::Outputs),

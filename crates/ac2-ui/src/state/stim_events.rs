@@ -99,10 +99,8 @@ impl AppState {
                 self.rig.stimulus.stopped_unmirrored = false;
                 self.rig.stimulus.stop_announced = false;
                 self.rig.stimulus.stop_transfers = false;
-                if std::mem::take(&mut self.rig.sweep.arm_after_stop) {
-                    self.end_sweep_mode();
-                }
-                self.rig.stimulus.phase = match self.rig.stimulus.phase {
+                let was = self.rig.stimulus.phase;
+                self.rig.stimulus.phase = match was {
                     StimPhase::Arming => StimPhase::Idle,
                     // A fire is only sent from this run's own arm: refused, it is armed as
                     // it was.
@@ -112,6 +110,13 @@ impl AppState {
                     StimPhase::Stopping => StimPhase::Idle,
                     p => p,
                 };
+                // Idle again, nothing is armed: a run set up for that arm is no longer
+                // what Space or Enter would play.
+                if matches!(was, StimPhase::Arming | StimPhase::Stopping) {
+                    self.end_any_plan();
+                } else {
+                    self.rig.sweep.arm_after_stop = false;
+                }
                 self.fault(ac2_scene::stim_bar::refused(&msg));
             }
         }

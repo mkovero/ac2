@@ -18,6 +18,10 @@ const ROW_H: f32 = 22.0;
 /// The coloured edge along the bar's top while the stimulus is armed or sounding.
 const EDGE_W: f32 = 2.0;
 
+/// Room kept between Stop and Fire: a click that misses Stop lands on nothing, never on
+/// Fire.
+const FIRE_GAP: f32 = 32.0;
+
 /// What a click on the bar asks for, sent once the bar is drawn.
 enum Act {
     Bar(BarMsg),
@@ -40,6 +44,9 @@ fn width(ui: &egui::Ui, b: &StimBar) -> f32 {
     }
     for t in [b.take_over, b.fire].into_iter().flatten() {
         sum += w(t);
+    }
+    if b.fire.is_some() {
+        sum += FIRE_GAP;
     }
     sum + b.chips.iter().map(|(t, _)| w(t)).sum::<f32>()
 }
@@ -144,17 +151,24 @@ pub(super) fn stim_bar(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
             {
                 acts.push(Act::Command(CommandId::StopAnywhere));
             }
-            if let Some(f) = b.fire
-                && ui
-                    .add(egui::Button::new(RichText::new(f).strong().color(ch.fault)))
-                    .on_hover_text(ac2_scene::stim_bar::FIRE_TIP)
-                    .clicked()
-            {
-                acts.push(Act::Bar(BarMsg::Fire));
+            if b.fire.is_some() {
+                ui.add_space(FIRE_GAP);
             }
             for (text, firing) in b.chips.iter().rev() {
                 let c = if *firing { ch.fault } else { ch.warn };
                 ui.label(RichText::new(text).strong().color(c));
+            }
+            // Fire plays what is armed: the armed colour, as the badge has it, not Stop's.
+            if let Some(f) = b.fire
+                && ui
+                    .add(
+                        egui::Button::new(RichText::new(f).strong().color(ch.on_warn_fill))
+                            .fill(ch.warn_fill),
+                    )
+                    .on_hover_text(ac2_scene::stim_bar::FIRE_TIP)
+                    .clicked()
+            {
+                acts.push(Act::Bar(BarMsg::Fire));
             }
             if let Some(h) = &b.hint {
                 let r = ui.label(RichText::new(h).color(ch.dim));

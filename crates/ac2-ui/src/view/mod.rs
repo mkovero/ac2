@@ -70,11 +70,7 @@ pub(crate) fn draw(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
             .show(ui, |ui| stim_bar::stim_bar(app, ui, &ch));
     };
     if app.state.stage_view() {
-        // The full-screen view keeps the panes whole; the bar shows only while a key (the
-        // level's, the signal menu's) has handed it the keys.
-        if matches!(app.state.overlay, crate::state::Overlay::Bar(_)) {
-            stim_panel(app, ui);
-        }
+        // The full-screen view is the panes alone: nothing of the generator is drawn there.
         egui::CentralPanel::no_frame()
             .frame(egui::Frame::new().fill(ch.panel))
             .show(ui, |ui| panes::panes(app, ui, theme, &ch));

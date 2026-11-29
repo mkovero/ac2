@@ -72,6 +72,9 @@ impl AppState {
             Some(Locked::Held)
         } else if run {
             Some(Locked::Run)
+        } else if self.rig.dynamics_run.plan.is_some() {
+            // The run plays its bursts at their levels on its outputs, whatever the bar says.
+            Some(Locked::Bursts)
         } else if self.sweep_view() && self.rig.stimulus.phase == StimPhase::Idle {
             Some(Locked::Sweep)
         } else if outputs && self.open_stream().is_none() {
@@ -83,7 +86,7 @@ impl AppState {
 
     /// Why a signal, its frequency, band or period cannot change now: the bar's locks, or a
     /// sweep or dynamics run set up, which plays its own signal until the set-up ends.
-    fn signal_locked(&self) -> Option<Locked> {
+    pub(super) fn signal_locked(&self) -> Option<Locked> {
         self.bar_locked(false).or((self.rig.sweep.plan.is_some()
             || self.rig.dynamics_run.plan.is_some())
         .then_some(Locked::Plan))
@@ -232,7 +235,9 @@ impl AppState {
             return;
         }
         if field == BarField::Level {
-            self.step_level_unlocked(f64::from(steps), out);
+            // A trackpad fling sends many rows in one frame: up, the level rises at most a
+            // decibel per frame, so a sounding signal never jumps; down is always safe.
+            self.step_level_unlocked(f64::from(steps.min(1)), out);
             return;
         }
         if let Some(why) = self.signal_locked() {
@@ -411,14 +416,18 @@ impl AppState {
             let stored = self.prefs.stimulus.get(&self.rig.id).copied();
             let p = stored.unwrap_or_default();
             let s = &mut self.rig.stimulus;
-            s.level = p.level;
+            // A run set up keeps its level; the generator's own waits for it to end.
+            match &mut s.own {
+                Some((l, _)) => *l = p.level,
+                None => s.level = p.level,
+            }
             s.level_set = stored.is_some() && p.level != ac2_scene::stim_bar::DEFAULT_LEVEL;
             s.generator = p.signal;
             s.sine = p.sine;
             s.period = p.period;
             s.band = p.band;
-            s.own = None;
             s.checked_rate = None;
+            s.rate_warned = None;
             self.sync_generator_signal();
         }
         self.clamp_stim_level();
@@ -428,17 +437,27 @@ impl AppState {
     /// The level brought down to the rig's max level, in any phase: a max lowered while
     /// armed, playing or borrowed by a run never leaves a level above it for the next arm.
     pub(super) fn clamp_stim_level(&mut self) {
-        if let Some(c) = self.ceiling() {
-            let top = c.0.min(0.0);
-            let s = &mut self.rig.stimulus;
-            if s.level.0 > top {
-                s.level = Dbfs(top);
-            }
-            if let Some((l, _)) = &mut s.own
-                && l.0 > top
-            {
-                *l = Dbfs(top);
-            }
+        let Some(c) = self.ceiling() else {
+            return;
+        };
+        let top = c.0.min(0.0);
+        let s = &mut self.rig.stimulus;
+        let lowered = s.level.0 > top;
+        if lowered {
+            s.level = Dbfs(top);
+            // A run's level lowered by the max, not by the operator: its run is refused
+            // rather than stored at a level nobody chose.
+            s.clamped = s.own.is_some();
+        }
+        if let Some((l, _)) = &mut s.own
+            && l.0 > top
+        {
+            *l = Dbfs(top);
+        }
+        // The generator's own level as the bar now shows it is what the rig remembers, so
+        // a max raised later never brings back a level above what was last seen.
+        if lowered && s.own.is_none() && s.phase == StimPhase::Idle {
+            self.remember_stimulus();
         }
     }
 
@@ -450,24 +469,41 @@ impl AppState {
         if self.rig.stimulus.checked_rate == rate {
             return;
         }
-        self.rig.stimulus.checked_rate = rate;
         let Some(r) = rate else {
+            self.rig.stimulus.checked_rate = None;
             return;
         };
+        let half = f64::from(r) / 2.0;
+        let s = &self.rig.stimulus;
+        let band_misfits = s.band.is_some_and(|b| {
+            [b.highpass, b.lowpass]
+                .into_iter()
+                .flatten()
+                .any(|c| !ac2_scene::stim_bar::band_fits(c, r))
+        });
+        if s.sine.freq.0 < half && !band_misfits {
+            self.rig.stimulus.checked_rate = rate;
+            return;
+        }
+        // Armed or playing, the generator is never changed under the operator: said once,
+        // applied once it is idle (the check runs again then).
+        if s.phase != StimPhase::Idle {
+            if s.rate_warned != Some(r) {
+                self.rig.stimulus.rate_warned = Some(r);
+                self.warn(ac2_scene::stim_bar::refit_later(r));
+            }
+            return;
+        }
+        self.rig.stimulus.checked_rate = rate;
+        self.rig.stimulus.rate_warned = None;
         let s = &mut self.rig.stimulus;
         let mut said = Vec::new();
-        let half = f64::from(r) / 2.0;
         if s.sine.freq.0 >= half {
             let was = s.sine.freq;
             s.sine.freq = ac2_scene::stimulus::DEFAULT_SINE.freq;
             said.push(ac2_scene::stim_bar::sine_refit(was, s.sine.freq, r));
         }
-        if s.band.is_some_and(|b| {
-            [b.highpass, b.lowpass]
-                .into_iter()
-                .flatten()
-                .any(|c| !ac2_scene::stim_bar::band_fits(c, r))
-        }) {
+        if band_misfits {
             s.band = None;
             said.push(ac2_scene::stim_bar::band_refit(r));
         }
@@ -607,6 +643,7 @@ impl AppState {
             window: st.window_over_panes(),
             sweep_idle,
             plan: st.rig.sweep.plan.is_some() || st.rig.dynamics_run.plan.is_some(),
+            run_levels: st.rig.dynamics_run.plan.is_some(),
             sine_note: sine_note.as_deref(),
             typing,
             signal_key: &self.global_key(CommandId::StimulusSignal),

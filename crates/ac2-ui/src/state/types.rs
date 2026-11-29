@@ -336,6 +336,10 @@ pub struct Stimulus {
     /// The sample rate the sine and the band were last checked against: a value typed with
     /// no stream open, or remembered from another rate, may not fit under this one's half.
     pub checked_rate: Option<u32>,
+    /// The rate a misfit was said at while armed or playing: said once, applied at idle.
+    pub rate_warned: Option<u32>,
+    /// A run's borrowed level was lowered by the max level, not by the operator.
+    pub clamped: bool,
 }
 
 impl Default for Stimulus {
@@ -357,6 +361,8 @@ impl Default for Stimulus {
             level_set: false,
             own: None,
             checked_rate: None,
+            rate_warned: None,
+            clamped: false,
         }
     }
 }

@@ -7,7 +7,7 @@ use ac2_proto::model::{DynamicsConfig, DynamicsRun, DynamicsStatus, DynamicsTabl
 use ac2_proto::units::DynamicsId;
 use ac2_scene::dynamics::Side;
 
-const MEAS: MeasId = MeasId(12);
+pub(super) const MEAS: MeasId = MeasId(12);
 
 fn config() -> DynamicsConfig {
     let MeasKind::Dynamics { config } = ac2_proto::samples::dynamics_measurement().config.kind
@@ -91,7 +91,7 @@ fn with_runs(runs: &[(u32, u32)]) -> State {
 }
 
 /// A Dynamics pane on the measurement, focused, its run's table in.
-fn pane_with_run() -> (T, PaneId) {
+pub(super) fn pane_with_run() -> (T, PaneId) {
     let mut t = T::new();
     t.conn(mirror(with_runs(&[(14, 1)])));
     t.conn(ConnEvent::DynamicsTable(TraceId(14), Box::new(table())));

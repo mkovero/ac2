@@ -134,11 +134,12 @@ fn a_chosen_sine_outlives_a_sweep() {
         matches!(signals(&r).as_slice(), [(Signal::Ess { .. }, true, false)]),
         "{r:?}"
     );
-    // A choice made now is kept for the live views and leaves the armed sweep alone.
+    // The rows lock as the bar does while the sweep is set up: the armed sweep is left alone.
     open_rows(&mut t);
     let r = t.key("ArrowRight");
     assert!(r.is_empty(), "{r:?}");
-    assert_eq!(t.st.rig.stimulus.generator, SignalKind::Pink);
+    assert_eq!(t.last_toast(), ac2_scene::stim_bar::Locked::Plan.text());
+    assert_eq!(t.st.rig.stimulus.generator, SignalKind::Sine);
     assert!(matches!(t.st.rig.stimulus.signal, Signal::Ess { .. }));
     t.key("Escape");
     t.conn(ConnEvent::Stimulus(StimEvent::Armed));
@@ -150,8 +151,8 @@ fn a_chosen_sine_outlives_a_sweep() {
     assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
     let r = t.key("Space");
-    assert_eq!(signals(&r), [(Signal::Pink, true, false)]);
-    assert_eq!(t.st.rig.stimulus.signal, Signal::Pink);
+    assert_eq!(signals(&r), [(sine(1000.0), true, false)]);
+    assert_eq!(t.st.rig.stimulus.signal, sine(1000.0));
 }
 
 /// ←/→ on the signal row step through pink, periodic pink, white and sine, round from

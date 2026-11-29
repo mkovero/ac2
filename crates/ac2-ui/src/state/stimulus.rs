@@ -9,7 +9,7 @@ impl AppState {
         out: &mut Vec<Request>,
     ) -> Result<(), String> {
         self.rig.stimulus.level = ac2_scene::stim_bar::parse_level(text, self.ceiling())?;
-        self.rig.stimulus.level_set = true;
+        self.level_chosen();
         self.remember_stimulus();
         self.resend_stimulus(out);
         Ok(())
@@ -70,7 +70,7 @@ impl AppState {
             SignalChoice::Pink | SignalChoice::White => {}
         }
         self.remember_stimulus();
-        if self.rig.sweep.plan.is_none() {
+        if self.rig.sweep.plan.is_none() && self.rig.dynamics_run.plan.is_none() {
             self.resend_stimulus(out);
         }
     }
@@ -101,7 +101,7 @@ impl AppState {
             return;
         }
         self.rig.stimulus.level = Dbfs(v);
-        self.rig.stimulus.level_set = true;
+        self.level_chosen();
         self.remember_stimulus();
         self.resend_stimulus(out);
     }
@@ -275,7 +275,7 @@ impl AppState {
         if self.rig.sweep.run.is_some() {
             return;
         }
-        if self.rig.sweep.plan.is_some() {
+        if self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some() {
             match self.rig.stimulus.phase {
                 StimPhase::Armed => {
                     self.end_sweep_mode();
@@ -395,6 +395,8 @@ impl AppState {
     /// A run of the sweep measurement becomes the stimulus: armed with its settings (or
     /// re-sent when already armed); Enter then plays it.
     pub(super) fn arm_sweep(&mut self, plan: SweepPlan, force: bool, out: &mut Vec<Request>) {
+        // A dynamics run set up before gives way to this sweep: Enter plays what the bar says.
+        self.rig.dynamics_run.plan = None;
         let r = &plan.config;
         self.rig.stimulus.signal = Signal::Ess { sweep: r.sweep };
         self.borrow_stimulus(r.level, r.outputs.clone());
@@ -427,6 +429,18 @@ impl AppState {
         let Some(plan) = &self.rig.sweep.plan else {
             return;
         };
+        // The max came down under the measurement's level while armed: the run would store
+        // a level nobody chose, so it waits for the operator to choose one.
+        if self.rig.stimulus.clamped
+            && let Some(c) = self.ceiling()
+        {
+            self.warn(ac2_scene::stim_rows::sweep_above_max(
+                &plan.name,
+                plan.config.level,
+                c,
+            ));
+            return;
+        }
         let mut c = plan.config.clone();
         c.level = self.rig.stimulus.level;
         c.outputs = self.rig.stimulus.outputs.clone();
@@ -455,6 +469,37 @@ impl AppState {
         });
     }
 
+    /// Nothing set up survives the lease it was armed into (a link lost or found again, a
+    /// daemon restarted, an arm refused): no plan, no run followed, no arm waiting, and the
+    /// generator's own level and outputs back.
+    pub(super) fn end_any_plan(&mut self) {
+        self.rig.sweep.arm_after_stop = false;
+        self.rig.sweep.releasing = false;
+        self.rig.sweep.run = None;
+        self.rig.dynamics_run.run = None;
+        self.end_sweep_mode();
+    }
+
+    /// The operator chose the level: the generator's own when nothing borrows it, else the
+    /// run's (which is no longer the max's doing).
+    fn level_chosen(&mut self) {
+        let s = &mut self.rig.stimulus;
+        s.clamped = false;
+        if s.own.is_none() {
+            s.level_set = true;
+        }
+    }
+
+    /// The generator's outputs, from any writer: while a run borrows the stimulus they are
+    /// what it gives back, so the run's outputs are not touched and nothing unticked returns.
+    pub(super) fn set_generator_outputs(&mut self, outputs: Vec<u16>) {
+        let s = &mut self.rig.stimulus;
+        match &mut s.own {
+            Some((_, own)) => *own = outputs,
+            None => s.outputs = outputs,
+        }
+    }
+
     /// A stop ends the sweep set-up: the next arm is the generator's chosen signal again.
     pub(super) fn end_sweep_mode(&mut self) {
         let dynamics = self.rig.dynamics_run.plan.take().is_some();
@@ -473,11 +518,13 @@ impl AppState {
         }
         s.level = level;
         s.outputs = outputs;
+        s.clamped = false;
     }
 
     /// The generator's own level and outputs back once a run's set-up ends, under the max
     /// level as it is now.
     pub(super) fn restore_stimulus(&mut self) {
+        self.rig.stimulus.clamped = false;
         if let Some((level, outputs)) = self.rig.stimulus.own.take() {
             self.rig.stimulus.level = level;
             self.rig.stimulus.outputs = outputs;

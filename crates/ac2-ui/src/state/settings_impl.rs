@@ -607,7 +607,7 @@ impl AppState {
                     StimPhase::Armed | StimPhase::Firing
                 )
             {
-                self.rig.stimulus.outputs = ticked;
+                self.set_generator_outputs(ticked);
                 self.rig.stim_device = Some(dev);
                 self.resend_stimulus(out);
             }

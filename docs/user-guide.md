@@ -1185,10 +1185,10 @@ Left to right, for the rig shown (its name first when the app holds several rigs
 At the right end, dim, what the keys do now (`Space arms`, `Space disarms`,
 `Space or Enter stops`, `Esc stops (and discards it)`), a chip per background rig whose
 stimulus is armed or playing (**▶ kettu −24 dBFS** playing, *kettu armed −24 dBFS* armed,
-with *· held by alice* when another client holds it), while armed **▶ Fire: Enter** (a
-click plays what is armed: the mouse's fire is here, far from the badge, so a double click
-on the badge never arms and plays) and **■ Stop stimulus: Shift+Esc** (a click stops)
-while anything is armed or playing.
+with *· held by alice* when another client holds it), while armed **▶ Fire: Enter** (amber, as
+armed is; a click plays what is armed: the mouse's fire is here, far from the badge, so a
+double click on the badge never arms and plays, and a gap keeps it apart from Stop) and
+**■ Stop stimulus: Shift+Esc** (red; a click stops) while anything is armed or playing.
 
 | State | Badge | Edge along the bar's top |
 |---|---|---|
@@ -1211,21 +1211,31 @@ cannot play (a level above the max level or below −90 dBFS, a frequency or a b
 at or above half the sample rate, a band whose low corner is not below its high one) is
 refused in words under the field. A sine or band set with no audio I/O open, or remembered
 from another sample rate, that the stream's rate cannot carry falls back to 1 kHz or the
-full band when the stream opens, and a warning says so once. Changed while armed or
+full band when the stream opens, and a warning says so once; armed or playing, nothing
+changes under it: the warning says so and the fallback waits until it stops. Changed while armed or
 playing, a field takes effect at once, and the daemon fades across a change of signal,
-band or outputs. The level steps (−/+, **↓/↑**, the wheel) only change the generator's
+band or outputs. The level steps (−/+, **↓/↑**, the wheel; the wheel raises at most 1 dB a frame
+however fast it is turned, and lowers as far as it is turned) only change the generator's
 own level: not with no rig connected, another client holding the stimulus, a run playing
 or the sweep view showing its measurement's level; each says why. A max level lowered
-while armed or playing brings the level down at once. While a sweep or dynamics run is set
+while armed or playing brings the level down at once; idle, the lowered level is what the
+rig remembers. Lowered under an armed sweep's level, Enter refuses the sweep (*… is above
+the max level …*) until a level is chosen, rather than storing one nobody chose. While a sweep or dynamics run is set
 up (armed, not yet playing) its signal holds: the signal menu, the frequency, band and
-period say so; a level or outputs changed then are what the run plays and become the sweep
-measurement's, and when the set-up ends the generator has its own level and outputs back.
+period say so; a sweep's level or outputs changed then are what it plays and become the sweep
+measurement's; a dynamics run plays its bursts at their own levels on its own outputs, so
+its level and outputs hold too. Outputs ticked in Settings meanwhile are the generator's.
+When the set-up ends (a stop, an arm refused, the link lost or found again, the daemon
+restarted) the generator has its own level and outputs back; a sweep armed replaces a
+dynamics set-up and the other way round. The Settings signal and level rows hold as the
+bar does.
 A rig with nothing remembered starts at the defaults: pink, full band, −50 dBFS (or its
 max level). With a window open the bar takes no click. The narrower the
 window, the less the bar says: the key hint goes first, then the outputs' names give way
 to their numbers, then a noise's band; the badge, the signal, a sine's frequency and the
-level always stay. The stage view draws no bar; **L** or **0** there shows it while it
-has the keys.
+level always stay. The stage view draws nothing of the generator: no bar, and **L**, **0**
+and the outputs-menu command do nothing there (no menu, prompt or toast); Space, Enter, Esc,
+Shift+Esc and the level arrows work as anywhere.
 
 The level, the signal, the sine's frequency, the period and the band are remembered per
 rig in `ui.toml` (`[stimulus."<rig id>"]`), the outputs per device. Hover the frequency to
@@ -1483,8 +1493,9 @@ only outlined while a later-selected trace has them.
 **W** steps: split layout → the focused pane alone → that pane **full screen** → split.
 Full screen is the **stage view**: no top bar, lists, pane titles or key hints; a plot keeps
 a one-line caption naming the pane and measurement (the SPL meter and Leq windows name
-themselves). Arming, playing, stopping the stimulus or a running sweep change nothing on it;
-Esc and Shift+Esc stop as always. A measurement row with more than one pane of its own
+themselves). Arming, playing, stopping the stimulus or a running sweep change nothing on it, and
+nothing of the generator is drawn there (**L**, **0** and the outputs menu open nothing);
+Space, Enter, Esc, Shift+Esc and the level arrows act as always. A measurement row with more than one pane of its own
 brings them all back (one pane alone again with **W**; in the stage view it stays the stage
 view, panes only), and so does a row under it.
 

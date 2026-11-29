@@ -831,6 +831,7 @@ fn tree_state() -> State {
 mod signal;
 mod stim_bar;
 mod stim_keys;
+mod stim_plans;
 mod stim_table;
 mod stimulus;
 

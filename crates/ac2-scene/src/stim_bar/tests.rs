@@ -36,6 +36,7 @@ fn at(state: StimState) -> BarInputs<'static> {
         window: false,
         sweep_idle: false,
         plan: false,
+        run_levels: false,
         sine_note: None,
         signal_key: "0",
         level_key: "L",
@@ -404,6 +405,19 @@ fn a_run_set_up_locks_the_signal() {
     assert!(!b.signal.editable);
     assert!(b.second.is_some_and(|(_, f)| !f.editable));
     assert!(b.level.editable);
+}
+
+/// A dynamics run set up plays its bursts at their own levels on its own outputs: the level,
+/// its −/+ and the outputs lock, and their hover says why.
+#[test]
+fn a_dynamics_run_set_up_locks_the_level_and_outputs() {
+    let mut i = at(StimState::Armed);
+    i.plan = true;
+    i.run_levels = true;
+    let b = bar(&i);
+    assert!(!b.level.editable && !b.outputs.editable && !b.minus && !b.plus);
+    assert_eq!(b.level.tip, Locked::Bursts.text());
+    assert_eq!(b.outputs.tip, Locked::Bursts.text());
 }
 
 /// The sine's hover says what is played and why: on a bin, or as typed.
