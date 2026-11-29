@@ -56,8 +56,9 @@ pub enum RtcState {
     /// is held against the boot clock. So this may be some seconds from the system clock
     /// after a long uptime, which is also how far a gap measured on the RTC can be off.
     Valid,
-    /// Not read on this OS (macOS, Windows: the OS keeps its clock itself and says nothing
-    /// of an RTC).
+    /// Not read: never on macOS and Windows (the OS keeps its clock itself and says nothing
+    /// of an RTC), and on any OS at the start until the first reading, which needs the clocks
+    /// read together: a stall at the start puts it off, tried again each second.
     NotRead,
 }
 

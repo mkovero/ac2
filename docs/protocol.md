@@ -2549,7 +2549,8 @@ time) | `disagrees`{`by_s`: its time minus the system clock's, whole s} | `valid
 for the clock: within 2 s of it when compared afresh, at start or after a step (a daemon
 started again on the same boot takes over the vouch kept in its runtime directory), and since
 then, the clock not stepped, within 2 s plus 100 ppm of the time since, the drift of two
-free-running crystals) | `not_read` (macOS, Windows); on Linux
+free-running crystals) | `not_read` (macOS, Windows; on any OS at start until the first reading, which a stall
+puts off a second at a time); on Linux
 `/sys/class/rtc/rtc<N>/since_epoch`). An RTC that turns unreadable mid-boot reads `invalid`
 while it does, and `valid` again when it reads within that bound, the clock not stepped
 meanwhile. What the wall clock the logs and the band meter's day and night rest on is
