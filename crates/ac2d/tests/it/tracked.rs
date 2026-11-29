@@ -395,14 +395,24 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
     assert!(r.is_none(), "left tracked over the gap: {seen:?}");
 
     // The source's own loss is the input's: where a block of it fell to the count path, that
-    // path's move over the lost frames is counted (never marked on the transfer), and no
-    // larger than what was lost.
-    let i = remote(&mut p.ca).inputs[0].clone();
+    // path's move over the lost frames is counted (never marked on the transfer). The path
+    // runs dry and moves its map so the frame in hand lands half a link offset ahead of this
+    // rig: by = 2400 + age − link/2, the age being that frame's capture end to the end of
+    // this rig's block that takes it. A frame in time has age < link (else it is late), so
+    // the move is at most half a link offset over the loss, whatever the hosts' load makes of
+    // the age below that; a hand-off of this rig running late takes frames captured after
+    // its block's end (age below 0), so below, the move is only forward.
+    let st = remote(&mut p.ca);
+    let i = st.inputs[0].clone();
     assert!(i.slips <= slips + 1, "{i:?}");
     if i.slips > slips {
+        let half = st.link_offset.expect("a link offset").0 * f64::from(FS) / 2.0;
+        let age = |by: i64| by as f64 - 2400.0 + half;
         assert!(
-            i.last_slip.is_some_and(|by| by.abs() <= 2400 + 256),
-            "{i:?}"
+            i.last_slip
+                .is_some_and(|by| by > 0 && by as f64 <= 2400.0 + half.ceil()),
+            "half a link offset {half} samples, the frame's age {:?}: {i:?}",
+            i.last_slip.map(age)
         );
         slips = i.slips;
     }
