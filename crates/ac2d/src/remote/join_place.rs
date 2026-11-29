@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use ac2_proto::model::Anchor;
+use ac2_proto::model::{Anchor, ArrivalReason};
 use ac2_resampler::servo::NotReady;
 
 use super::super::track_input::Pulled;
@@ -48,7 +48,7 @@ impl Joiner {
                 t.on_track = true;
                 i.counted = true;
                 i.handing = true;
-                marks.count_placed(col, rig.rig);
+                marks.count_placed(col, rig.rig, i.k);
                 continue;
             }
             // Stamps set aside after a step leave the servo coasting on a rate a rate step
@@ -56,12 +56,22 @@ impl Joiner {
             // exact samples are what the column holds.
             let held = rig.track.held();
             let pulled = match *placing {
-                _ if held => None,
+                _ if held => {
+                    rig.track.counted_held(ring_has);
+                    None
+                }
                 Ok((pos, step)) => match t.pull(pos, step, frames, self.rate) {
-                    Pulled::Out { n, margin, hole } if n > 0 => Some((n, margin, hole, pos)),
-                    Pulled::Out { margin, .. } => {
-                        // None of the block's input has arrived where the servo places it.
-                        if !ring_has && !i.counted {
+                    // Wholly placed, or the part that arrived where the count path holds
+                    // none of it either (a frame on its way: the rest a gap).
+                    Pulled::Out { n, margin, hole } if n == frames || (n > 0 && !ring_has) => {
+                        Some((n, margin, hole, pos))
+                    }
+                    Pulled::Out { n, margin, .. } => {
+                        // Not all of the block's input has arrived where the servo places it.
+                        // Where the count path holds the whole block, the servo places beyond
+                        // the audio held and the column falls back on the ring, which loses
+                        // nothing.
+                        if n == 0 && !ring_has && !i.counted {
                             // Nor has it where the count path holds it (a frame later than
                             // the link offset): a stall on the link, not the servo's
                             // placement. The column stays the servo's, a gap, rather than
@@ -106,7 +116,7 @@ impl Joiner {
                 if !std::mem::replace(&mut i.counted, true) {
                     marks.switched(col);
                 }
-                marks.count_placed(col, rig.rig);
+                marks.count_placed(col, rig.rig, i.k);
                 continue;
             };
             margin_seen(i, margin, now);
@@ -122,10 +132,10 @@ impl Joiner {
                 // the input where it would have had it placed throughout, so what k moves by
                 // (the drift over the stretch, a span the rig lost) moved the counted audio
                 // only, which no relation across the rigs used.
+                // Not counted in the input's slips: no audio of it was lost, the servo took
+                // over.
                 if std::mem::take(&mut i.handing) && by != 0 {
                     marks.slip(col, by);
-                    i.slips += 1;
-                    i.last_slip = Some(by);
                     tracing::info!(
                         "remote input {}: on the clock servo, its map moved {by} samples",
                         i.slot
@@ -141,34 +151,143 @@ impl Joiner {
         }
         for r in 0..self.rigs.len() {
             if self.rigs[r].track.wants_reanchor(self.latest) {
-                self.reanchor(r, now);
+                tracing::warn!(
+                    "{}'s capture stamps place its audio outside what arrived: its inputs re-anchor",
+                    self.rigs[r].rig
+                );
+                self.reanchor(r, now, true);
             }
         }
     }
 
-    /// The servo has placed `r`'s audio outside what this rig holds of it for
-    /// [`super::super::track::REANCHOR_S`] (a system clock stepped by more than that audio):
-    /// its inputs re-anchor as a new stream of the rig does, once in its incarnation. They
-    /// anchor on system time again where the clocks are back within the link offset (and
-    /// the servo is started afresh), else on arrival with how far apart they are. The move
-    /// of each input's map is one slip.
-    fn reanchor(&mut self, r: usize, now: Instant) {
+    /// Inputs on arrival because the system clocks disagreed go back to system time once
+    /// the clocks agree, by a step or a slew: when each second's least age of the rig's
+    /// frames by system time (`placed`, this frame's capture; none without a synced clock or
+    /// a map) has lain one hand-off inside the anchor's own span for the wait. Each
+    /// second also says how far apart the clocks are now.
+    pub(super) fn redecide(&mut self, r: usize, frames: u32, placed: Option<f64>, now: Instant) {
+        let mut anchored = self
+            .inputs
+            .iter()
+            .filter(|i| i.rig == r && i.k.is_some())
+            .peekable();
+        let disagreeing = anchored.peek().is_some()
+            && anchored.all(|i| {
+                matches!(
+                    i.anchor,
+                    Some(Anchor::Arrival {
+                        reason: ArrivalReason::ClocksDisagree { .. }
+                    })
+                )
+            });
+        let (latest, rate) = (self.latest, self.rate);
+        let (link, period) = (self.link as i64, i64::from(self.period));
         let rig = &mut self.rigs[r];
-        tracing::warn!(
-            "{}'s capture stamps place its audio outside what this rig holds of it: its inputs re-anchor",
+        let a = &mut rig.agree;
+        let Some(l) = placed.filter(|l| disagreeing && *l >= 0.0) else {
+            a.since = None;
+            a.second = None;
+            return;
+        };
+        // How long before now the frame's end was captured, by system time, as the anchor
+        // reads it.
+        let age = latest as i64 - (l.round() as i64 + i64::from(frames));
+        let (from, least) = a.second.get_or_insert((latest, age));
+        *least = (*least).min(age);
+        if ((latest - *from) as f64) < rate {
+            return;
+        }
+        let (from, least) = (*from, *least);
+        a.second = None;
+        rig.disagree = if least < -period {
+            Some((-least - period) as f64 / rate)
+        } else if least > link {
+            Some(-(least - link) as f64 / rate)
+        } else {
+            None
+        };
+        // One hand-off inside the anchor's span on either side, so a clock that agrees only
+        // at its edge, where one second's delivery decides, never re-anchors.
+        if !(0..=link - period).contains(&least) {
+            a.since = None;
+            return;
+        }
+        let since = *a.since.get_or_insert(from);
+        if ((latest - since) as f64) < a.wait_s * rate {
+            return;
+        }
+        a.since = None;
+        a.pending = true;
+        tracing::info!(
+            "the system clocks of {} agree again: its inputs re-anchor on system time",
             rig.rig
         );
+        self.reanchor(r, now, false);
+    }
+
+    /// `r`'s inputs re-anchor as a new stream of the rig does: `forward`, the servo placed
+    /// its audio outside what arrived ([`super::super::track::REANCHOR_S`]), whose next one
+    /// waits longer; else the clocks agree again. They anchor on system time where the clocks
+    /// are within the link offset (the servo started afresh), else on arrival with how far
+    /// apart they are. The move of each input's map is one slip.
+    fn reanchor(&mut self, r: usize, now: Instant, forward: bool) {
+        let rig = &mut self.rigs[r];
         rig.since = Some(now);
         rig.long = RateWindow::new(self.rate, CROSS_LONG_S, CROSS_STEP_S);
         rig.short = RateWindow::new(self.rate, CROSS_SHORT_S, CROSS_STEP_S);
         rig.window_gap = false;
-        rig.track.bump_reanchored();
+        if forward {
+            rig.track.bump_reanchored();
+        } else {
+            rig.track.bump();
+        }
         for i in self.inputs.iter_mut().filter(|i| i.rig == r) {
             let was = i.k;
             i.restart();
             i.reanchored_from = was;
             i.counted = false;
             i.rejoin = true;
+        }
+    }
+}
+
+/// The wait for clocks that agree again before inputs on arrival re-anchor on system time:
+/// the stamp line's minute plus slack, so a step's ramp is behind it.
+const AGREE_S: f64 = 90.0;
+/// Each re-anchor that found the clocks disagreeing after all doubles the wait, up to this.
+const AGREE_MAX_S: f64 = 3600.0;
+
+/// Whether a rig's inputs on arrival for clocks that disagreed may go back to system time.
+#[derive(Debug)]
+pub(super) struct Agreeing {
+    /// This rig's index from which every second's least age lay in the inner band.
+    since: Option<u64>,
+    /// The second being read: its first index of this rig, and the least age, in samples,
+    /// of the rig's frames placed in it.
+    second: Option<(u64, i64)>,
+    wait_s: f64,
+    /// A re-anchor for agreeing clocks has yet to anchor.
+    pending: bool,
+}
+
+impl Agreeing {
+    pub(super) fn new() -> Self {
+        Self {
+            since: None,
+            second: None,
+            wait_s: AGREE_S,
+            pending: false,
+        }
+    }
+
+    /// An input of the rig anchored; `disagree`: on arrival for clocks that disagree.
+    pub(super) fn anchored(&mut self, disagree: bool) {
+        if std::mem::take(&mut self.pending) {
+            self.wait_s = if disagree {
+                (self.wait_s * 2.0).min(AGREE_MAX_S)
+            } else {
+                AGREE_S
+            };
         }
     }
 }

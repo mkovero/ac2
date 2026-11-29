@@ -196,8 +196,10 @@ The input's **map** (what a slip reports) is the servo's from the hand-over on. 
 first placed block after the hand-over carries a **slip**: until then `k` was the anchor's,
 and the servo's place differs by the drift since the anchor (0.2 ms at 27 s for +7.3 ppm,
 0.2 ms at 82 s for +2.5 ppm; a cross-rig transfer function was stopped by the relation until
-then, and `tracking_relocks_after_a_far_jump` covers a move of this size); it is counted on
-the input (`slips`, `last_slip`) as the transfer function's `Slipped` is. After a later
+then, and `tracking_relocks_after_a_far_jump` covers a move of this size). It moves the
+map, not the audio (no sample is lost or doubled over the column), so it is not counted on
+the input (`slips`, `last_slip` count audio a single-channel use lost or gained): the
+transfer function's `Slipped` alone tells it. After a later
 counted stretch the servo places the input where it would have had it throughout **if the
 stamps did not move meanwhile**, so what `k` moves by on the return moved the counted audio
 only: no slip. A step of system time that stands (§4.5) does move them: the servo then places
@@ -233,12 +235,14 @@ block comes from the count path (above).
   frame of B arriving below what a pull already needed (its place released without it, as on
   the exact path; cue *link offset too small*); a frame that never comes is loss, a gap, not
   late. **`arrival_margin`** = (B's newest pushed index − (`pos` + lookahead)) / rate at the
-  block's end. **One slip per stream**: the hand-over's (above); none after it.
+  block's end. **No slip counted per stream** but audio lost (above): the hand-over's mark
+  moves the map only.
 - **`BeforeHistory`** (`available` with `pos − base` < 27, the kernel's history) after every
   resampler reset is the reset's head: those blocks come from the count path until
-  `pos − base` ≥ 27, and count as unplaced like any other (a reset's head is a few ms of one
-  block; one that lasts is a placement before the resampler's input, after a step that
-  stands). A position before retained input that had been there (oldest > 0), before the
+  `pos − base` ≥ 27, and count as unplaced like any other (a reset's head lasts while the
+  pulls, which trail the pushes by the link offset less the transit, reach back before the
+  reset: some ten blocks; one that lasts is a placement before the resampler's input,
+  after a step that stands). A position before retained input that had been there (oldest > 0), before the
   rig's index 0 (`NotReady::OutOfRange`), or wholly past what arrived while the ring holds
   it, is the same: the column counted, one warning per stream; none occurs while the servo
   tracks (retention is 1 s past the link offset, the servo errs by µs).
@@ -418,7 +422,7 @@ may still engage):
 | engaged, \|`rate_ppm`\| ≥ 1000 | held: the windows read Not locked `CrossRate` at that rate, so it stops | stops |
 | engaged, `Mode::Saturated` | **Can't tell** `ServoSaturated { rig }`: the servo's rate sits at its limit, so its placement follows no clock | stops |
 | engaged, blocks not placed by the servo for > 10 s (`ServoReport.unplaced_s`) | **Can't tell** `NotPlaced { rig }` | stops |
-| engaged, the latest block not placed by the servo (≤ 10 s) | **Measuring**: never Tracked over counted columns | waits |
+| engaged, the latest block not placed by the servo (≤ 10 s) | **Measuring**: not Tracked over counted columns but through the phase reset's own grace (above) | waits |
 | engaged | **Tracked** (stage 2: **Locked** by §6) | runs |
 
 - *Measuring* before engagement is `PeerRelation::Measuring` on the wire: one message, not
@@ -502,7 +506,7 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   for the whole minute. The placement is unvouched back 40 s before the first outlier
   (`STEP_REACH_S`), so the cross-rig transfer function's stop reaches past the step; the
   relation reads **Can't tell `StampsStepped`** and the servo's mode **`SetAside`**, the
-  words (*cm4's capture stamps jumped; set aside for a minute*) naming no cause and blaming
+  words (*cm4's capture stamps jumped; set aside*) naming no cause and blaming
   no rig: a step of system time on either host moves the stamps alike, a rate step past the
   gate and a stream gap whose GAP frame was lost on the link look the same. (A step on the
   taking rig would move every tracked rig's innovation at once by the same amount; stage 1
@@ -538,19 +542,36 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   with the count path's ring holding every block throughout (never on a link stall), the
   rig's inputs **re-anchor on their own**, as a new stream of the rig does: tracking state
   dropped, a new anchor, `Track` sent again by the control thread. Each input's map move is
-  one slip (counted and marked), the anchor's wait its only gap (about 1 s). The truthful
-  outcomes: the clocks back within the link offset, `SystemTime` again, tracked after the
-  start rule (§4.1); else `Arrival { ClocksDisagree { by } }` with the amount. Once per
-  incarnation (`RigTrack::reanchored`, kept across its own bump, cleared by a real one), so it
-  cannot loop: a second `NotPlaced` in it stays Can't tell with that reason.
+  one slip (counted and marked); the gap is the anchor's wait (about 1 s), the ring's
+  content and the re-anchor's block. The truthful outcomes: the clocks back within the link
+  offset, `SystemTime` again, tracked after the start rule (§4.1); else
+  `Arrival { ClocksDisagree { by } }` with the amount, decided again once the clocks agree
+  (below). Each re-anchor of an incarnation doubles the next one's wait (to an hour at
+  most, `REANCHOR_MAX_S`), and ten minutes of clean placement (`REANCHOR_REFILL_S`) refill
+  it: a later step is met at the first wait again, a clock that keeps stepping costs a meter
+  at most a re-anchor an hour, and it cannot loop.
 - **Stamps before A's stream** (a step back on B or forward on A by more than A's stream is
-  old): they place the remote capture before A's index 0, which no servo can take. They are
-  set aside at once (`ServoReport.stepped`: `StampsStepped`, the inputs counted), and after
-  `REANCHOR_S` the inputs re-anchor as above. A step of years forward lifts the stamp line
+  old): they place the remote capture before A's index 0, which no servo can take. Once
+  that has stood a second (`BEFORE_S`: a stray stamp is no step) they are set aside
+  (`ServoReport.stepped`: `StampsStepped`, the inputs counted), in a step's hold or not;
+  after `STEP_HOLD_S` (60 s) of it with the ring holding every block, once the stamp line
+  holds no ramp of the step, the inputs re-anchor as above. A step of years forward lifts the stamp line
   into a ramp whose seconds lie hours apart: no second fills, *stamps stopped* (Coasting)
   for the line's minute, then the stamps are beyond the gate (set aside, re-acquired,
   placed before the rig's index 0, re-anchored). A second a ramp placed far ahead does not
   hold the stamps after it: only a frame bunched into the second just closed is dropped.
+- **Clocks that agree again.** Inputs on `Arrival { ClocksDisagree }` have no servo (none is
+  started off system time), so nothing would see the clocks come back: after a re-anchor a
+  step that reverses, a slew into agreement (500 ppm, no step ever seen) or a boot that
+  anchored mid-ramp would stay on arrival. So the joiner reads each second's least age of
+  the rig's frames by system time, as the anchor does: the shown `by` follows it (none while
+  it lies within the anchor's span), and once it has lain one hand-off inside that span on
+  either side, `[0, link − period]`, for `AGREE_S` (90 s: the stamp line's minute and slack,
+  so a step's ramp is behind it), the inputs re-anchor as above, the re-anchor allowance
+  refilled. The anchor then lies inside its span, so it costs the ring and one slip, no
+  wait; a re-anchor that finds them disagreeing after all doubles the wait (to an hour). A
+  later disagreement leaves through the step, `NotPlaced` and re-anchor path, which needs a
+  real step, its hold and 20 s: no flapping at the band's edge.
 - **What `SystemClock::Synced` does at a step (Linux):** a step goes through the kernel's
   `timekeeping_update(TK_CLEAR_NTP)`, which sets `STA_UNSYNC`; the discipline daemon (chronyd,
   phc2sys) clears it at its next update, within a second or two. The daemon reads the state
@@ -712,7 +733,7 @@ Connection page and in `ac2 status`.
 - **`ac2 status`**: *between rigs cm4 · TRACKED +7.3 ppm* and the Connection page's line
   indented under it.
 - **Can't tell**: *cm4's capture stamps stopped* / *pupu's capture stamps stopped*
-  (`StampsStopped`), *cm4's clock not acquired from its stamps in 60 s* (`NotAcquired`).
+  (`StampsStopped`), *cm4's clock not acquired in 60 s* (`NotAcquired`).
 - **Servo started, not engaged** (deciding past 60 s, or settled under the floor): the held
   words (*CLOCKS NOT LOCKED +3.1 ppm*, `OwnClock`) as today; the Connection line adds *clock
   servo: cm4 +0.1 ppm against pupu, not tracked*, beyond ±1000 ppm *not tracked: beyond the
@@ -828,8 +849,13 @@ pub enum RemotePlacement {
   counted) and a full re-acquire (23 s Measuring), as does a rate step fast enough to trip
   the gate first. A step that stands moves the placement by the step, with no slip mark (the
   relock or `FindAgain` at the gate's release is what finds the arrival again); past the
-  audio held of the input the inputs re-anchor once (§4.5), and a second such step in the
-  same incarnation stays Can't tell `NotPlaced` until the source restarts.
+  audio held of the input the inputs re-anchor (§4.5), on arrival where the clocks now
+  disagree, and back on system time 90 s after they agree again. Each further re-anchor of
+  the source's run waits twice as long, to an hour, until ten clean minutes refill it: a
+  clock stepping more often than that is Can't tell `NotPlaced` between re-anchors.
+- **The re-anchor paths are tested in the joiner's simulation** (`remote/join_*_tests.rs`),
+  not between two daemons: the daemon test of a step that stands is the 50 ms one, inside
+  the audio held, which never re-anchors.
 - **The cause of stamps that jumped** is not told: a step of either rig's system time, a
   rate step past the gate and a stream gap whose GAP frame was lost on the link read alike.
 - **A word-clocked pair that falsely engages stays resampled** for the rest of its stream
@@ -876,16 +902,16 @@ pub enum RemotePlacement {
   - +7 ppm free-running source, its session running 70 s before A takes the input (own line
     `Measured`): TRACKED within the 70 s wait (45 s the slowest simulated start), the transfer
     function runs, its delay within ±0.5 sample of its first value over two minutes, no slip
-    but the hand-over's and **0 re-acquired**, no late frame or gap only while the least
-    arrival margin stayed positive (on a loaded machine a delivery stall makes them); a
-    recording opens with a `Tracked` entry;
+    (the hand-over is the servo taking over, not loss) and **0 re-acquired**, no gap in the
+    recording unless a frame came late (a delivery stall on a loaded machine); a recording
+    opens with a `Tracked` entry;
   - an agreeing pair stays Agree, no servo started, its recording placed `Exact`;
   - one run of faults: a source gap (`GAP`, the relation Tracked throughout);
     `NoCaptureStamps` for 75 s (Coasting, Tracked for 60 s, then Can't tell *capture stamps
     stopped*; stamps back: Tracked); `ClockStep` +5.6 ppm (re-acquired once, Measuring,
     Tracked again within 80 s: 21 s detection + 23 s acquisition + ticks and slack);
     a transfer function across the rigs on a fixed delay through all of them: no slip on the
-    input past the hand-over's but one over the source's own lost frames (where a block of
+    input but one over the source's own lost frames (where a block of
     it fell to the count path, counted, no larger than the loss), none on the transfer
     function, the set delay unchanged and
     the arrival found within 0.5 sample of where it was before; an SPL meter on the input

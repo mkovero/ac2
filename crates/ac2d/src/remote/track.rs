@@ -85,12 +85,21 @@ pub(crate) const STEP_REACH_S: f64 = crate::capture_clock::WINDOW_S * 2.0 / 3.0;
 /// (fewer than a step's) never keep a servo from re-acquiring or engaging.
 const DEFER_S: f64 = 2.0 * STEP_OF as f64;
 /// An engaged servo, acquired, places the rig's audio outside what this rig holds of it
-/// (or the stamps place its capture before this rig's stream began) this long, while the
-/// count path held every block: the stamps map the two system clocks, and one of them
-/// stepped by more than the audio held. The rig's inputs then re-anchor once, as a new
-/// stream of it does (`docs/design/tracked-clocks.md` §4.5): longer than the relation's own
-/// `NotPlaced` grace, so the operator sees why before the inputs move.
+/// this long, while the count path held every block: the stamps map the two system clocks,
+/// and one of them stepped by more than the audio held. The rig's inputs then re-anchor, as
+/// a new stream of it does (`docs/design/tracked-clocks.md` §4.5): longer than the
+/// relation's own `NotPlaced` grace, so the operator sees why before the inputs move.
 pub(crate) const REANCHOR_S: f64 = 20.0;
+/// Stamps placing the capture before this rig's stream began set the stamps aside after
+/// this long (a stray one is no step), and re-anchor the inputs after [`STEP_HOLD_S`], once
+/// the stamp line holds no ramp of the step: the anchor then reads the clocks as they stand.
+const BEFORE_S: f64 = 1.0;
+/// Each re-anchor of an incarnation doubles how long its cause must stand before the next,
+/// up to this: a clock that keeps stepping costs a meter at most one re-anchor an hour.
+const REANCHOR_MAX_S: f64 = 3600.0;
+/// The servo placing every block, unheld, this long refills the re-anchors: a step much
+/// later is a new event, met at the first wait again.
+const REANCHOR_REFILL_S: f64 = 600.0;
 
 /// What reset the servo last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -291,10 +300,17 @@ pub(crate) struct RigTrack {
     /// An input's ring did not hold the faulted block being placed.
     starved_now: bool,
     /// This rig's index from which the stamps have placed the remote capture before this
-    /// rig's index 0.
+    /// rig's index 0, and whether that has stood [`BEFORE_S`] (the stamps set aside).
     before_from: Option<u64>,
-    /// The rig's inputs re-anchored on their own in this incarnation: never again in it.
-    reanchored: bool,
+    before_held: bool,
+    /// This rig's index from which the stamps have been set aside so while the count path
+    /// held every block.
+    before_run_from: Option<u64>,
+    /// Re-anchors of this incarnation since the servo last placed cleanly for
+    /// [`REANCHOR_REFILL_S`]: each doubles the next one's wait.
+    reanchors: u32,
+    /// This rig's index from which the servo has placed every block, unheld.
+    clean_from: Option<u64>,
     /// A position before the retained input was warned of in this stream.
     pub(crate) warned: bool,
 }
@@ -332,7 +348,10 @@ impl RigTrack {
             reanchor_from: None,
             starved_now: false,
             before_from: None,
-            reanchored: false,
+            before_held: false,
+            before_run_from: None,
+            reanchors: 0,
+            clean_from: None,
             warned: false,
         }
     }
@@ -344,14 +363,14 @@ impl RigTrack {
     /// A new stream of the rig (an input (re)anchored): its tracking is dropped with the old
     /// one.
     pub(crate) fn bump(&mut self) {
-        self.reanchored = false;
+        self.reanchors = 0;
         self.drop_stream();
     }
 
     /// The rig's inputs re-anchor on their own ([`REANCHOR_S`]): a new stream like
-    /// [`Self::bump`], but the same incarnation, which re-anchors so at most once.
+    /// [`Self::bump`], but the same incarnation, whose next re-anchor waits twice as long.
     pub(crate) fn bump_reanchored(&mut self) {
-        self.reanchored = true;
+        self.reanchors = self.reanchors.saturating_add(1);
         self.drop_stream();
     }
 
@@ -379,6 +398,9 @@ impl RigTrack {
         self.reanchor_from = None;
         self.starved_now = false;
         self.before_from = None;
+        self.before_held = false;
+        self.before_run_from = None;
+        self.clean_from = None;
         self.warned = false;
         if let Some(s) = &mut self.servo {
             s.reset();
@@ -460,6 +482,19 @@ impl RigTrack {
         if !self.started {
             return;
         }
+        if !matches!(placed, Ok(l) if l < 0.0) {
+            self.clear_before();
+        } else {
+            // Captured before this rig's index 0 by the stamps: a system clock stepped by
+            // more than this rig's stream is old, no stamp the servo could take, in a step's
+            // hold or not. Once that stands, set aside like a step's, until the inputs
+            // re-anchor.
+            self.second = None;
+            let from = *self.before_from.get_or_insert(latest);
+            self.before_held |=
+                latest.saturating_sub(from) as f64 >= BEFORE_S * f64::from(self.rate);
+            return;
+        }
         if let Some(until) = self.step_hold {
             if latest < until {
                 // A step still in a stamp line: no second is fed until the lines are clean.
@@ -480,18 +515,7 @@ impl RigTrack {
             self.last_stamp_at = None;
         }
         let local = match placed {
-            Ok(l) if l >= 0.0 => {
-                self.before_from = None;
-                l
-            }
-            Ok(_) => {
-                // Captured before this rig's index 0 by the stamps: a system clock stepped
-                // by more than this rig's stream is old, no stamp the servo could take. Set
-                // aside like a step's, until the inputs re-anchor.
-                self.second = None;
-                self.before_from.get_or_insert(latest);
-                return;
-            }
+            Ok(l) => l,
             Err(from) => {
                 // The second is cut: a mean over part of it would weigh as a whole one.
                 self.second = None;
@@ -611,22 +635,34 @@ impl RigTrack {
     /// Stamps are set aside after they jumped (or place the capture before this rig's
     /// stream): the servo coasts, and places nothing that is used.
     pub(crate) fn held(&self) -> bool {
-        self.step_hold.is_some() || self.before_from.is_some()
+        self.step_hold.is_some() || self.before_held
     }
 
-    /// Whether the rig's inputs should re-anchor now ([`REANCHOR_S`]): once per incarnation,
-    /// never while the stamps are held for a step's ramp.
+    fn clear_before(&mut self) {
+        self.before_from = None;
+        self.before_held = false;
+        self.before_run_from = None;
+    }
+
+    /// Whether the rig's inputs should re-anchor now: the servo has placed outside the audio
+    /// held for [`REANCHOR_S`], or the stamps have been set aside as before the stream for
+    /// [`STEP_HOLD_S`], with the count path holding every block (never on a link stall),
+    /// each wait doubled by every re-anchor since the servo last placed cleanly. The first
+    /// never while the stamps are held for a step's ramp; the second outlasts that hold.
     pub(crate) fn wants_reanchor(&self, latest: u64) -> bool {
-        let long = |from: Option<u64>| {
+        let backoff = f64::from(1u32 << self.reanchors.min(16));
+        let long = |from: Option<u64>, base: f64| {
             from.is_some_and(|f| {
-                latest.saturating_sub(f) as f64 >= REANCHOR_S * f64::from(self.rate)
+                latest.saturating_sub(f) as f64
+                    >= (base * backoff).min(REANCHOR_MAX_S) * f64::from(self.rate)
             })
         };
         self.started
-            && !self.reanchored
-            && self.step_hold.is_none()
-            && ((self.engaged && self.acquired_since_reset && long(self.reanchor_from))
-                || long(self.before_from))
+            && ((self.step_hold.is_none()
+                && self.engaged
+                && self.acquired_since_reset
+                && long(self.reanchor_from, REANCHOR_S))
+                || long(self.before_run_from, STEP_HOLD_S))
     }
 
     /// Whether the cross-rate windows hold a step of system time; once.
@@ -644,9 +680,15 @@ impl RigTrack {
     /// The block from this rig's index `at` is placed: whether an input faulted in it.
     pub(crate) fn placed(&mut self, at: u64) {
         let starved = std::mem::take(&mut self.starved_now);
+        // A stall on the link is no reason to move the map: a run starts over.
+        if self.before_held && !starved {
+            self.before_run_from.get_or_insert(at);
+        } else {
+            self.before_run_from = None;
+        }
         if std::mem::take(&mut self.fault_now) {
             self.unplaced_from.get_or_insert(at);
-            // A stall on the link is no reason to move the map: the run starts over.
+            self.clean_from = None;
             if starved {
                 self.reanchor_from = None;
             } else {
@@ -655,7 +697,21 @@ impl RigTrack {
         } else {
             self.unplaced_from = None;
             self.reanchor_from = None;
+            if self.engaged && !self.held() {
+                let from = *self.clean_from.get_or_insert(at);
+                if at.saturating_sub(from) as f64 >= REANCHOR_REFILL_S * f64::from(self.rate) {
+                    self.reanchors = 0;
+                }
+            } else {
+                self.clean_from = None;
+            }
         }
+    }
+
+    /// A block taken by count while the stamps are set aside; `ring_held`: the count path's
+    /// ring held the whole of it.
+    pub(crate) fn counted_held(&mut self, ring_held: bool) {
+        self.starved_now |= !ring_held;
     }
 
     /// A rate step is outside the servo's model: the relation's own windows tell it, each
@@ -718,7 +774,7 @@ impl RigTrack {
                 reacquired: self.reacquired,
                 unvouched_s: secs(self.vouched.unwrap_or(self.full_reset_at)),
                 stamps_from: self.stamps_from,
-                stepped: self.stepped || self.before_from.is_some(),
+                stepped: self.stepped || self.before_held,
                 unplaced_s: self.unplaced_from.map(secs),
             });
         TrackReport {

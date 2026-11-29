@@ -111,6 +111,8 @@ struct RigState {
     disagree: Option<f64>,
     /// Its clock servo.
     track: RigTrack,
+    /// Whether its inputs, on arrival for clocks that disagreed, may go back to system time.
+    agree: place::Agreeing,
 }
 
 struct InputState {
@@ -161,6 +163,9 @@ struct InputState {
     /// Its k before its rig's inputs re-anchored on their own: the next anchor's move from
     /// it is a slip of the input, its remote index counting on.
     reanchored_from: Option<i64>,
+    /// When a frame flagged GAP came while the servo placed the input: the count path's
+    /// frames behind its map for a while after are the source's own loss, not late ones.
+    gap_at: Option<Instant>,
 }
 
 impl InputState {
@@ -173,6 +178,7 @@ impl InputState {
         self.late_run = None;
         self.handing = false;
         self.reanchored_from = None;
+        self.gap_at = None;
         if let Some(t) = &mut self.track {
             t.stop();
         }
@@ -243,6 +249,7 @@ impl Joiner {
                 since: None,
                 disagree: None,
                 track: RigTrack::new(s.rate),
+                agree: place::Agreeing::new(),
             })
             .collect();
         let inputs = s
@@ -277,6 +284,7 @@ impl Joiner {
                 counted: false,
                 handing: false,
                 reanchored_from: None,
+                gap_at: None,
             })
             .collect();
         let mut j = Self {
@@ -491,6 +499,8 @@ impl Joiner {
                 rig.long = RateWindow::new(self.rate, CROSS_LONG_S, CROSS_STEP_S);
                 rig.short = RateWindow::new(self.rate, CROSS_SHORT_S, CROSS_STEP_S);
             }
+            let stamped = placed.ok().filter(|_| synced);
+            self.redecide(r, h.frames, stamped, now);
         }
         let local = placed.ok();
         let tracking = self.rigs[r].track.started();
@@ -601,12 +611,14 @@ impl Joiner {
                         }
                     }
                 }
-                self.rigs[r].disagree = match anchor {
+                let rig = &mut self.rigs[r];
+                rig.disagree = match anchor {
                     Anchor::Arrival {
                         reason: ArrivalReason::ClocksDisagree { by },
                     } => Some(by.0),
                     _ => None,
                 };
+                rig.agree.anchored(rig.disagree.is_some());
                 if let Some(was) = i.reanchored_from.take() {
                     slip_counted(i, k - was, true);
                 }
@@ -635,6 +647,9 @@ impl Joiner {
                 // Late only for a frame that came after a block wanting it was released;
                 // one that never came is loss, a gap.
                 let late_frame = t.push(h.start_sample, &a.samples, gap) && t.on_track;
+                if gap && t.on_track {
+                    i.gap_at = Some(now);
+                }
                 quiet = t.on_track && !i.counted;
                 owned = t.on_track && !i.handing;
                 if late_frame && quiet {
@@ -643,8 +658,12 @@ impl Joiner {
             }
             let start = h.start_sample as i64 + k;
             let stop = end as i64 + k;
+            // Behind the map for a while after the source's own gap: its loss, not lateness.
+            let shadow = quiet
+                || i.gap_at
+                    .is_some_and(|t| now.duration_since(t) < 2 * DRY_AFTER);
             if stop <= released as i64 {
-                behind(i, now, quiet);
+                behind(i, now, shadow);
                 if i.late_run
                     .is_some_and(|t| now.duration_since(t) >= DRY_AFTER)
                 {
@@ -655,7 +674,7 @@ impl Joiner {
                 continue;
             }
             if start < released as i64 {
-                behind(i, now, quiet);
+                behind(i, now, shadow);
             } else {
                 i.late_run = None;
             }
@@ -674,6 +693,7 @@ impl Joiner {
         }
         if restarted {
             let rig = &mut self.rigs[r];
+            rig.agree = place::Agreeing::new();
             rig.since = Some(now);
             rig.long = RateWindow::new(self.rate, CROSS_LONG_S, CROSS_STEP_S);
             rig.short = RateWindow::new(self.rate, CROSS_SHORT_S, CROSS_STEP_S);

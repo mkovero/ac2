@@ -82,9 +82,10 @@ pub(crate) struct ColumnMark {
     /// place them, its stamps are set aside, or it is the hand-over): good for a use of the
     /// input alone, while no relation across the rigs holds over it. Never with `tracked`.
     pub(crate) count_placed: bool,
-    /// The rig whose count path placed it: two columns of one rig placed by count are
-    /// placed by one k against each other, exact to the sample.
-    pub(crate) counted_rig: Option<RigId>,
+    /// The rig whose count path placed it, and that path's k (local = remote + k): two
+    /// columns of one rig placed by count at one k are exact to the sample against each
+    /// other.
+    pub(crate) counted_by: Option<(RigId, Option<i64>)>,
     /// The column changed between the count path and the servo at this block, either way.
     /// The count path keeps the k the servo last had while the servo moves on with the
     /// clock, so the two sit apart by the drift over the counted stretch, any span the rig
@@ -151,10 +152,10 @@ impl ColumnMarks {
         self.get_mut(column).tracked = Some(ppb);
     }
 
-    pub(crate) fn count_placed(&mut self, column: u16, rig: RigId) {
+    pub(crate) fn count_placed(&mut self, column: u16, rig: RigId, k: Option<i64>) {
         let m = self.get_mut(column);
         m.count_placed = true;
-        m.counted_rig = Some(rig);
+        m.counted_by = Some((rig, k));
     }
 
     pub(crate) fn switched(&mut self, column: u16) {

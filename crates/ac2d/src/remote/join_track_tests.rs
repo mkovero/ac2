@@ -98,13 +98,14 @@ struct Pair {
 }
 
 /// A host's stamp line as the daemon fits it (`capture_clock`: a minute of pairs, one per
-/// 0.25 s), its system clock stepped by `step_ns` from stamp `at_ns` on. The stamp clock is
+/// 0.25 s), its system clock stepped by `step_ns` from stamp `at_ns` on (and by each of
+/// `then`), and slewed by `slew` (from stamp, ppm, until moved by ns). The stamp clock is
 /// the harness's true time.
 pub(super) struct SteppedLine {
     w: ac2_core::clock_map::MapWindow,
     next: u64,
-    at_ns: u64,
-    step_ns: i64,
+    steps: Vec<(u64, i64)>,
+    slew: Option<(u64, f64, i64)>,
 }
 
 impl SteppedLine {
@@ -112,26 +113,45 @@ impl SteppedLine {
         Self {
             w: ac2_core::clock_map::MapWindow::new(60.0, 0.25, 2.0),
             next: 0,
-            at_ns,
-            step_ns,
+            steps: vec![(at_ns, step_ns)],
+            slew: None,
         }
+    }
+
+    /// Stepped again by `step_ns` from stamp `at_ns` on.
+    pub(super) fn then(mut self, at_ns: u64, step_ns: i64) -> Self {
+        self.steps.push((at_ns, step_ns));
+        self
+    }
+
+    /// Slewed at `ppm` from stamp `from_ns` until moved by `by_ns` (its sign the slew's).
+    pub(super) fn slewing(mut self, from_ns: u64, ppm: f64, by_ns: i64) -> Self {
+        self.slew = Some((from_ns, ppm, by_ns));
+        self
+    }
+
+    /// What the system clock reads ahead of the stamp clock at stamp `t`, ns.
+    fn ahead_ns(&self, t: u64) -> i64 {
+        let stepped: i64 = self.steps.iter().filter(|s| t >= s.0).map(|s| s.1).sum();
+        let slewed = self.slew.map_or(0, |(from, ppm, by)| {
+            let moved = (t.saturating_sub(from) as f64 * ppm.abs() * 1e-6) as i64;
+            moved.min(by.abs()) * by.signum()
+        });
+        stepped + slewed
     }
 
     /// The line fitted to the pairs read up to `stamp_ns`.
     pub(super) fn line(&mut self, stamp_ns: u64) -> StampLine {
         while self.next <= stamp_ns {
-            let step = if self.next >= self.at_ns {
-                self.step_ns
-            } else {
-                0
-            };
+            let ahead = self.ahead_ns(self.next);
             self.w
-                .push(self.next, self.next.saturating_add_signed(step));
+                .push(self.next, self.next.saturating_add_signed(ahead));
             self.next += 250_000_000;
         }
+        // Before the window spans a fit, the pair read now: a clock already off at boot.
         self.w.line().unwrap_or(StampLine {
-            epoch_stamp_ns: 0,
-            system_ns: 0,
+            epoch_stamp_ns: stamp_ns,
+            system_ns: stamp_ns.saturating_add_signed(self.ahead_ns(stamp_ns)),
             ppm: 0.0,
         })
     }
@@ -186,6 +206,13 @@ impl Pair {
             b_line: None,
             a_line: None,
         }
+    }
+
+    /// The remote rig's capture running `secs` before this rig's: its index that much on.
+    fn head_start(mut self, secs: f64) -> Self {
+        self.remote = AHEAD + (secs * f64::from(RATE)) as u64;
+        self.origin = (self.remote, 0.0);
+        self
     }
 
     /// With the stamp noise the servo is configured for.
@@ -364,6 +391,9 @@ fn worst(p: &Pair, blocks: &[Block], col: usize) -> (f32, usize) {
 #[path = "join_fallback_tests.rs"]
 mod fallback;
 
+#[path = "join_redecide_tests.rs"]
+mod redecide;
+
 #[test]
 fn a_tracked_rig_hands_over_then_resamples_onto_its_true_time() {
     let mut p = Pair::new(7.0);
@@ -410,8 +440,8 @@ fn a_tracked_rig_hands_over_then_resamples_onto_its_true_time() {
     assert_eq!(servo.reacquired, 0);
     assert_eq!(servo.stamps_from, None);
     for i in &inputs {
-        // The hand-over's own move from the anchor's k, and no other.
-        assert!(i.slips <= 1, "{i:?}");
+        // The hand-over moves the map, no audio: no slip counted.
+        assert_eq!(i.slips, 0, "{i:?}");
         assert_eq!(i.late_frames, 0);
         let m = i.arrival_margin.expect("margin").0;
         // At least this rig's hand-off plus the 0.2 ms slack, within the link offset.
@@ -791,6 +821,11 @@ fn a_gap_on_the_remote_rig_resets_the_phase_and_every_resampler() {
         // The servo places the new capture times where the lost span left them: the input's
         // map never moved, whatever the count path slipped by meanwhile.
         assert_eq!(fallback::slips(&blocks, col), 0, "column {col}");
+    }
+    // The frames behind the remote gap, waited for on the count path while the phase
+    // re-acquires, were never sent: none is late.
+    for i in &p.joiner.inputs {
+        assert_eq!(i.late, 0, "slot {}", i.slot);
     }
     let (_, rigs) = p.report().expect("reported");
     let servo = rigs[0].tracking.servo.expect("started");

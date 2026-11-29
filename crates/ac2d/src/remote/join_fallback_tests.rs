@@ -6,7 +6,7 @@ use super::*;
 use crate::remote::track::ServoReport;
 
 /// Seconds of column `col` in `blocks` that are gaps.
-fn gap_s(blocks: &[Block], col: usize) -> f64 {
+pub(super) fn gap_s(blocks: &[Block], col: usize) -> f64 {
     let frames: u32 = blocks
         .iter()
         .flat_map(|b| b.marks.gaps(col).iter().map(|g| g.end - g.start))
@@ -129,6 +129,28 @@ fn a_frame_later_than_the_link_offset_leaves_the_column_on_the_servo() {
 /// re-acquire its phase, and the columns come from the count path, as they did before any
 /// tracking, the gap's own late run (the count path finding the new capture time) the only
 /// audio missed. Stamps back: on the servo again.
+/// A source's own xrun longer than the link offset in a counted stretch: the frames after
+/// it come as late as the loss on the count path's old map, which is the source's loss, not
+/// the link's: none counts late (a late frame reads as a link offset too small).
+#[test]
+fn a_long_source_gap_in_a_counted_stretch_is_not_late() {
+    let mut p = Pair::new(7.0);
+    p.track();
+    p.engage(100.0);
+    p.run(3.0);
+    p.take();
+    let from = p.remote;
+    p.unstamped = Some(from..from + 40 * u64::from(RATE));
+    p.run(5.0);
+    p.gap = Some((p.remote + u64::from(THEIRS) * 4, u64::from(RATE / 2)));
+    p.run(10.0);
+    let blocks = p.take();
+    assert!(counted(&blocks, 1) > blocks.len() / 2);
+    for i in &p.joiner.inputs {
+        assert_eq!(i.late, 0, "slot {}", i.slot);
+    }
+}
+
 #[test]
 fn a_gap_while_stamps_are_stopped_leaves_the_columns_to_the_count_path() {
     let mut p = Pair::new(7.0);
@@ -384,7 +406,7 @@ fn set_aside(on_a: bool, step_ns: i64) {
 
 /// Starts tracking the rig's stream again once it is a new one with every input on system
 /// time, as the control thread does.
-fn follow(p: &mut Pair, tracked: &mut u32) {
+pub(super) fn follow(p: &mut Pair, tracked: &mut u32) {
     let stream = p.joiner.rigs[0].track.report(p.joiner.latest).stream;
     if stream != *tracked
         && p.joiner
@@ -411,7 +433,17 @@ struct Stood {
 /// A step of system time that stands, a minute into tracking: the relation each second
 /// (changes only), how often the inputs re-anchored, and what the column lost.
 fn stands(on_a: bool, step_ns: i64, secs: u32) -> Stood {
-    let mut p = Pair::new(7.0);
+    stands_from(Pair::new(7.0), on_a, step_ns, secs, |_| {})
+}
+
+/// [`stands`] from pair `p`, `each` run on it every second.
+fn stands_from(
+    mut p: Pair,
+    on_a: bool,
+    step_ns: i64,
+    secs: u32,
+    mut each: impl FnMut(&mut Pair),
+) -> Stood {
     let mut tracked = p.track();
     p.engage(100.0);
     p.run(60.0);
@@ -427,6 +459,7 @@ fn stands(on_a: bool, step_ns: i64, secs: u32) -> Stood {
     let mut streams = 0;
     let mut blocks = Vec::new();
     for _ in 0..secs {
+        each(&mut p);
         p.run(1.0);
         follow(&mut p, &mut tracked);
         let report = p.joiner.rigs[0].track.report(p.joiner.latest);
@@ -528,4 +561,71 @@ fn slow_a_step_of_a_year_reanchors_once() {
     reanchored(&st, -31_535_999.935, false, "A a year forward");
     let st = stands(false, YEAR_NS, 240);
     reanchored(&st, 31_535_999.96, true, "B a year forward");
+}
+
+/// B's stamps stepped ten minutes ahead with an hour of its stream in: the servo, acquired
+/// afresh, asks for B's samples of ten minutes back, before what its resampler holds (the
+/// `Head` pull), so the inputs re-anchor on arrival the step apart.
+#[test]
+fn slow_a_step_ahead_of_what_arrived_reanchors() {
+    let st = stands_from(
+        Pair::new(7.0).head_start(3600.0),
+        false,
+        600_000_000_000,
+        300,
+        |_| {},
+    );
+    use ac2_proto::model::{Anchor, ArrivalReason, CantTellReason, PeerRelation};
+    assert_eq!((st.reanchors, st.slips), (1, 1), "{st:?}");
+    assert!(
+        st.relations.contains(&PeerRelation::CantTell {
+            reason: CantTellReason::NotPlaced { rig: RIG }
+        }),
+        "{st:?}"
+    );
+    let Some(Anchor::Arrival {
+        reason: ArrivalReason::ClocksDisagree { by },
+    }) = st.anchor
+    else {
+        panic!("{st:?}");
+    };
+    assert!((by.0 - 600.0).abs() < 0.1, "{st:?}");
+    assert!(st.gap_s < 1.2, "{st:?}");
+}
+
+/// A step to the arrival margin's edge (A 70 ms forward, B 70 ms back): the servo places the
+/// audio again inside what arrived, a pull short of the block counted, never a re-anchor.
+#[test]
+fn slow_a_step_to_the_margins_edge_is_tracked_without_reanchor() {
+    for (on_a, step, case) in [
+        (true, 70_000_000, "A +70 ms"),
+        (false, -70_000_000, "B -70 ms"),
+    ] {
+        let st = stands(on_a, step, 150);
+        assert_eq!((st.reanchors, st.slips), (0, 0), "{case}: {st:?}");
+        assert_eq!(st.gap_s, 0.0, "{case}: {st:?}");
+        assert!(st.tracked_at_end, "{case}: {st:?}");
+    }
+}
+
+/// A step the servo cannot place, with the link stalling half a second every ten: the
+/// count path's ring runs dry at each stall, so its placement is no evidence and the inputs
+/// never re-anchor while the stalls go on; once they stop, the inputs re-anchor.
+#[test]
+fn slow_a_link_that_stalls_holds_off_a_reanchor() {
+    let stall = |until: u32| {
+        let mut n = 0u32;
+        move |p: &mut Pair| {
+            if n < until && n.is_multiple_of(10) {
+                for _ in 0..RATE / 2 / OURS {
+                    p.push_with(BlockFlags::NONE, false);
+                }
+            }
+            n += 1;
+        }
+    };
+    let st = stands_from(Pair::new(7.0), false, 5_000_000_000, 150, stall(u32::MAX));
+    assert_eq!(st.reanchors, 0, "stalling: {st:?}");
+    let st = stands_from(Pair::new(7.0), false, 5_000_000_000, 250, stall(120));
+    assert_eq!(st.reanchors, 1, "stalls stopped: {st:?}");
 }

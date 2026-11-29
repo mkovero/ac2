@@ -526,10 +526,78 @@ fn stamps_beyond_the_gate_now_and_then_never_hold_the_servo() {
     let r = s.report();
     assert!(r.engaged && !r.stepped, "{r:?}");
     s.step(12.6);
-    s.run_with_outliers(90);
-    let r = s.report();
-    assert!(r.reacquired >= 1, "{r:?}");
+    // Two of every four stamps beyond the gate already: the rate step's own lag adds the
+    // third, so it reads as a step of time, set aside for the hold, then re-acquired.
+    let mut stepped = false;
+    let mut at = None;
+    for n in 0..30 {
+        // Three seconds at a time: the pattern's period.
+        s.run_with_outliers(3);
+        let r = s.report();
+        stepped |= r.stepped;
+        if r.reacquired >= 1 {
+            at = Some(3 * n);
+            break;
+        }
+    }
+    assert!(stepped, "{:?}", s.report());
+    let at = at.unwrap_or_else(|| panic!("not re-acquired in 90 s: {:?}", s.report()));
+    assert!(at <= 75, "after {at} s");
     s.run_with_outliers(60);
     let rate = s.report().status.rate_ppm.expect("acquired");
     assert!((rate - 12.6).abs() < 0.5, "{rate}");
+}
+
+/// A second's frames, `n` of them evenly over it, placed at this rig's second `j` (rate
+/// [`RATE`]); the second each closed.
+fn second_of(open: &mut Option<Second>, j: u64, n: u32) -> Vec<Second> {
+    let frames = RATE / n;
+    (0..n)
+        .filter_map(|f| {
+            let local = (j * u64::from(RATE) + u64::from(f * frames)) as f64;
+            Second::add(open, RATE, local as u64 + 1000, frames, local)
+        })
+        .collect()
+}
+
+/// A frame placed in the next second closes the open one; a later one closes it too, the
+/// seconds skipped empty; a frame placed in the second before the open one (bunched behind
+/// a later one) is dropped, nothing reopened.
+#[test]
+fn a_frame_in_a_later_second_closes_the_open_one_and_one_behind_is_dropped() {
+    let mut open = None;
+    assert!(second_of(&mut open, 10, 100).is_empty());
+    let closed = second_of(&mut open, 11, 100);
+    assert_eq!(closed.len(), 1);
+    assert!(closed[0].j == 10 && closed[0].full(RATE), "{closed:?}");
+    // Behind: dropped, the open second untouched.
+    let n = open.map(|s| s.n);
+    assert!(Second::add(&mut open, RATE, 0, RATE / 100, 10.5 * f64::from(RATE)).is_none());
+    assert!(open.is_some_and(|s| s.j == 11) && open.map(|s| s.n) == n);
+    // Three seconds on: 11 closes, 12 and 13 are never fed, 14 opens.
+    let closed = second_of(&mut open, 14, 100);
+    assert!(closed.len() == 1 && closed[0].j == 11, "{closed:?}");
+    assert!(open.is_some_and(|s| s.j == 14));
+}
+
+/// A single stray frame placed far ahead opens its second and closes the real one; the next
+/// real frame closes the stray (too few frames to be fed) and the seconds go on: a stray
+/// costs at most one stamp and never holds the ones after it.
+#[test]
+fn a_stray_frame_far_ahead_never_wedges_the_seconds() {
+    let mut open = None;
+    second_of(&mut open, 10, 100);
+    let far = 1_000_000.0 * f64::from(RATE);
+    let closed = Second::add(&mut open, RATE, 5000, RATE / 100, far);
+    assert!(closed.is_some_and(|s| s.j == 10));
+    let closed = second_of(&mut open, 11, 100);
+    assert!(
+        closed.len() == 1 && closed[0].j == 1_000_000 && !closed[0].full(RATE),
+        "{closed:?}"
+    );
+    let closed = second_of(&mut open, 12, 100);
+    assert!(
+        closed.len() == 1 && closed[0].j == 11 && closed[0].full(RATE),
+        "{closed:?}"
+    );
 }

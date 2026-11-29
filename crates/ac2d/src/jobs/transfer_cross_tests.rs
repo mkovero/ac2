@@ -612,8 +612,10 @@ fn a_counted_or_switched_remote_column_restarts_the_averages() {
     r.gate(ClockGate::Run);
     r.run(2.0);
     assert!(r.job.discontinuity_until <= r.at - BLOCK as u64);
-    let marks: [fn(&mut crate::remote::ColumnMarks); 2] =
-        [|m| m.count_placed(REMOTE, B), |m| m.switched(REMOTE)];
+    let marks: [fn(&mut crate::remote::ColumnMarks); 2] = [
+        |m| m.count_placed(REMOTE, B, Some(0)),
+        |m| m.switched(REMOTE),
+    ];
     for mark in marks {
         r.run(2.0);
         r.block(mark);
@@ -639,7 +641,7 @@ fn counted_blocks_feed_neither_the_averages_nor_the_finder() {
     r.delay = 600;
     let n = (3.0 * f64::from(FS) / BLOCK as f64) as usize;
     for _ in 0..n {
-        r.block(|m| m.count_placed(REMOTE, B));
+        r.block(|m| m.count_placed(REMOTE, B, Some(0)));
     }
     assert_eq!(r.job.generation, generation, "nothing averaged");
     r.delay = 480;
@@ -676,27 +678,43 @@ fn counted_blocks_feed_neither_the_averages_nor_the_finder() {
     );
 }
 
-/// Two inputs of one remote rig both placed by count stand on one k: exact against each
-/// other, so the transfer between them averages on through the counted stretch, restarting
-/// once at each change of path. Inputs of two rigs placed by count hold no relation.
+/// Two inputs of one remote rig both placed by count at one k: exact against each other, so
+/// the transfer between them averages on through the counted stretch, restarting once at
+/// each change of path. Inputs of two rigs placed by count, or of one at two k, hold no
+/// relation.
 #[test]
 fn two_inputs_of_one_rig_placed_by_count_average_on() {
-    for (other, averages) in [(B, true), (ac2_proto::units::RigId(3), false)] {
+    let rig3 = ac2_proto::units::RigId(3);
+    for (other, k, averages) in [(B, 0, true), (rig3, 0, false), (B, 256, false)] {
+        let case = format!("{other:?} at k {k}");
         let mut r = rig(480, false, false);
         r.run(2.0);
         r.block(|m| {
-            m.count_placed(0, B);
+            m.count_placed(0, B, Some(0));
             m.switched(0);
-            m.count_placed(REMOTE, other);
+            m.count_placed(REMOTE, other, Some(k));
             m.switched(REMOTE);
         });
+        let restart = r.job.discontinuity_until;
+        assert!(restart > r.at - BLOCK as u64, "{case}: the switch restarts");
         let generation = r.job.generation;
         for _ in 0..20 {
             r.block(|m| {
-                m.count_placed(0, B);
-                m.count_placed(REMOTE, other);
+                m.count_placed(0, B, Some(0));
+                m.count_placed(REMOTE, other, Some(k));
             });
+            if averages {
+                assert_eq!(r.job.discontinuity_until, restart, "{case}: once");
+            }
         }
-        assert_eq!(r.job.generation > generation, averages, "{other:?}");
+        assert_eq!(r.job.generation > generation, averages, "{case}");
+        r.block(|m| {
+            m.switched(0);
+            m.switched(REMOTE);
+        });
+        assert!(
+            r.job.discontinuity_until > r.at - BLOCK as u64,
+            "{case}: the switch back restarts"
+        );
     }
 }
