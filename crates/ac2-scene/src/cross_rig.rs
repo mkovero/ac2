@@ -121,10 +121,16 @@ pub fn status_lines(x: &CrossRigTransfer, r: &RemoteState, find: &str) -> Vec<St
 
 /// The clock line of a transfer function that averages. It still averages for a moment
 /// after the relation leaves Agree (the gate acts on the audio once it is past the link
-/// offset), and then the relation is said, not the agreement it no longer has.
+/// offset), and then the relation is said in its few words, not the agreement it no longer
+/// has; the reason is the stop's banner a moment later.
 fn running_clock_line(x: &CrossRigTransfer, r: &RemoteState) -> String {
+    let name = name_of(r, x.rig);
     match r.rigs.iter().find(|g| g.rig == x.rig).map(|g| &g.clock) {
-        Some(c) => crate::between_rigs::relation_text(r, &name_of(r, x.rig), c),
+        Some(c) if matches!(c.relation, PeerRelation::Agree | PeerRelation::Tracked) => {
+            crate::between_rigs::relation_text(r, &name, c)
+        }
+        // The line ends in the rig's name: a rate mismatch says "it" for it.
+        Some(c) => crate::between_rigs::relation_short("it", &c.relation),
         // The remote state holds no relation for the rig: that much is known, not why.
         None => format!(
             "CLOCKS: CAN'T TELL (no clock reading for {})",

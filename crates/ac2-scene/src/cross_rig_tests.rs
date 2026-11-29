@@ -256,7 +256,7 @@ fn running_without_agreement_does_not_say_the_clocks_agree() {
     assert_eq!(caption(&x, &r), None);
     assert_eq!(
         status_lines(&x, &r, "X")[0],
-        "CLOCKS NOT LOCKED: ketunkolo runs +5.6 ppm against this rig over 40 s · ketunkolo"
+        "CLOCKS NOT LOCKED +5.6 ppm · ketunkolo"
     );
     let r = remote(PeerRelation::Measuring);
     assert_eq!(caption(&x, &r), None);
@@ -676,6 +676,18 @@ fn every_transfer_line_fits_a_hover_with_a_long_rig_name() {
         PeerRelation::CantTell {
             reason: CantTellReason::ClocksAgreeAgain,
         },
+        PeerRelation::NotLocked {
+            reason: NotLockedReason::CrossRate {
+                ppm: -1234.5,
+                over: Seconds(3600.0),
+            },
+        },
+        PeerRelation::NotLocked {
+            reason: NotLockedReason::OtherRate {
+                theirs_hz: 192_000,
+                ours_hz: 44_100,
+            },
+        },
     ];
     let states = [
         CrossTfState::Running,
@@ -705,15 +717,11 @@ fn every_transfer_line_fits_a_hover_with_a_long_rig_name() {
         let mut r = tracked(relation, tracking());
         r.rigs[0].name = "twenty-char-rig-name".into();
         r.link_offset = Some(Seconds(0.25));
-        // It runs only under a relation that averages; any other stops it.
-        let averages = matches!(relation, PeerRelation::Agree | PeerRelation::Tracked);
-        for state in states
-            .into_iter()
-            .filter(|s| averages || *s != CrossTfState::Running)
-        {
+        // Running under any relation: one that does not average stops it a moment later.
+        for state in states {
             for (from, outcome) in [StopWhy::NotLocked, StopWhy::CantTell, StopWhy::Measuring]
                 .into_iter()
-                .zip(outcomes)
+                .flat_map(|f| outcomes.map(|o| (f, o)))
             {
                 let mut x = tf(RemoteSide::Measurement, state);
                 x.relock = Some(Relock {
