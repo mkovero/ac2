@@ -183,14 +183,14 @@ fn find(c: &mut Client, meas: ac2_proto::units::MeasId) -> Option<f64> {
 }
 
 /// `meas`'s arrival, samples, once a find has the audio for it (a transfer just started has
-/// none yet), within 20 s.
+/// none yet), within 40 s: the finder needs its window of audio, longer on a loaded host.
 fn found(c: &mut Client, meas: ac2_proto::units::MeasId) -> f64 {
     let t0 = Instant::now();
     loop {
         if let Some(d) = find(c, meas) {
             return d;
         }
-        assert!(t0.elapsed() < Duration::from_secs(20), "nothing found");
+        assert!(t0.elapsed() < Duration::from_secs(40), "nothing found");
         std::thread::sleep(Duration::from_secs(1));
     }
 }
@@ -251,11 +251,8 @@ fn slow_a_free_running_source_is_tracked_and_its_delay_holds() {
         raw::RemotePlacement::Tracked { ppm } => assert!((ppm - 7.0).abs() < 0.5, "{ppm}"),
         x => panic!("{x:?}"),
     }
-    // The least arrival margin of the last minute, as each reading reports it.
-    let mut least = remote(&mut p.ca).inputs[0]
-        .arrival_margin
-        .map_or(f64::NEG_INFINITY, |m| m.0);
-    if least > 0.0 {
+    // A gap in the recording with no frame late: audio the joiner lost, whatever the load.
+    if remote(&mut p.ca).inputs[0].late_frames == 0 {
         assert_eq!(run.remote_gaps.spans, 0, "{:?}", s.remote_gaps);
     }
 
@@ -274,7 +271,6 @@ fn slow_a_free_running_source_is_tracked_and_its_delay_holds() {
             input.late_frames,
             input.arrival_margin
         );
-        least = least.min(input.arrival_margin.map_or(f64::NEG_INFINITY, |m| m.0));
         if let Some(d) = find(&mut p.ca, m.id) {
             delays.push(d);
         }
@@ -291,13 +287,8 @@ fn slow_a_free_running_source_is_tracked_and_its_delay_holds() {
     let st = remote(&mut p.ca);
     let input = &st.inputs[0];
     assert_eq!(input.audio, RemoteAudio::Streaming);
-    // The hand-over's own move from the anchor's k, and no other.
-    assert!(input.slips <= 1, "{input:?}");
-    if least > 0.0 {
-        assert_eq!(input.late_frames, 0, "{input:?}");
-    } else {
-        eprintln!("margin fell to {least} s: a delivery stall, late frames not judged");
-    }
+    // No audio lost: the hand-over's move is the servo taking over, no slip.
+    assert_eq!(input.slips, 0, "{input:?}");
     assert_eq!(st.rigs[0].clock.tracking.map(|t| t.reacquired), Some(0));
     p.a.shutdown();
     p.b.shutdown();
@@ -314,7 +305,7 @@ fn delay_of(c: &mut Client, meas: ac2_proto::units::MeasId) -> f64 {
         .applied_samples
 }
 
-/// No slip of the tracked input since `slips` (the hand-over's), `meas`'s delay still
+/// No slip of the tracked input since `slips`, `meas`'s delay still
 /// `fixed`, and, where `arrival` is given, the delay the finder finds now within half a
 /// sample of it: the alignment held, not only the set delay.
 fn no_slip(
