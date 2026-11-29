@@ -260,7 +260,11 @@ const AGREE_REFILL_S: f64 = 600.0;
 /// less. The window is the last `AGREE_S` alone, not the whole run: the least age also
 /// carries the phase between the two rigs' block edges, which walks at the audio clocks'
 /// rate apart and wraps by a period, and held against a run of an hour it would never be
-/// still. Over 90 s that walk stays within this up to 55 ppm, and a wrap costs 90 s.
+/// still. Over 90 s that walk stays within this up to 55 ppm, and a wrap costs 90 s. Audio
+/// clocks further apart never read still, and a slew and that walk are both a straight walk
+/// of the age: only time tells them apart. A slew at this limit or faster leaves the band
+/// within its width over this rate; the phase stays in it, so a run in the band that long
+/// past the wait re-anchors still or not (about 25 min at 1024 frames both sides).
 const AGREE_STEADY_S: f64 = 0.005;
 /// Frames of the rig this far apart have a stall between them: the second it fell in reads
 /// stale.
@@ -351,6 +355,9 @@ impl Agreeing {
                 if let Some(since) = &mut self.since {
                     *since += latest - last;
                 }
+                // Nothing was seen of the clocks while it lasted: the still minute and a
+                // half is read afresh.
+                self.trail.clear();
             }
             _ => {}
         }
@@ -390,7 +397,13 @@ impl Agreeing {
             .fold((i64::MAX, i64::MIN), |(lo, hi), &a| (lo.min(a), hi.max(a)));
         let still =
             self.trail.len() == AGREE_S as usize && (hi - lo) as f64 <= AGREE_STEADY_S * span.rate;
-        let reanchor = still && latest.saturating_sub(since) as f64 >= self.wait_s * span.rate;
+        let in_band = latest.saturating_sub(since) as f64;
+        let waited = in_band >= self.wait_s * span.rate;
+        // A clock slewing at the still rule's limit or faster crosses the whole band in
+        // this long (samples of this rig): a run longer in the band is no slew, whatever
+        // walk the block edges' phase puts on the age.
+        let crossing = (span.link + span.period - 2 * guard) as f64 * AGREE_S / AGREE_STEADY_S;
+        let reanchor = waited && (still || in_band >= self.wait_s * span.rate + crossing);
         if reanchor {
             self.since = None;
             self.trail.clear();

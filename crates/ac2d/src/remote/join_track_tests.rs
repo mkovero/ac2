@@ -41,6 +41,11 @@ fn inc(epoch: u32) -> StreamIncarnation {
 }
 
 fn source() -> Box<SourceState> {
+    source_of(THEIRS)
+}
+
+/// The source's state, its period `theirs`.
+fn source_of(theirs: u32) -> Box<SourceState> {
     let input = |channel| SourceInput {
         channel,
         setup: None,
@@ -60,7 +65,7 @@ fn source() -> Box<SourceState> {
         stream: Some(SourceStream {
             incarnation: inc(1),
             sample_rate_hz: RATE,
-            buffer_frames: THEIRS,
+            buffer_frames: theirs,
             replaying: false,
             capture_stamps: true,
             inputs: vec![input(3), input(4)],
@@ -78,6 +83,8 @@ struct Pair {
     /// The remote rig's next frame.
     remote: u64,
     ppm: f64,
+    /// The remote rig's period.
+    theirs: u32,
     /// (remote, local) where the rate last changed.
     origin: (u64, f64),
     /// Frames of channel 4 from these remote indices are lost on the link.
@@ -168,6 +175,11 @@ impl SteppedLine {
 
 impl Pair {
     fn new(ppm: f64) -> Self {
+        Self::of(ppm, THEIRS)
+    }
+
+    /// The remote rig's period `theirs`.
+    fn of(ppm: f64, theirs: u32) -> Self {
         let (link, rx) = sync_channel(1 << 16);
         let (to_control, control) = std::sync::mpsc::channel();
         let joiner = Joiner::new(JoinSetup {
@@ -191,7 +203,8 @@ impl Pair {
             own: RigId(1),
             kernel: Arc::new(ac2_resampler::Kernel::measurement()),
         });
-        link.try_send(LinkFrame::Source(source())).expect("queued");
+        link.try_send(LinkFrame::Source(source_of(theirs)))
+            .expect("queued");
         Self {
             joiner,
             link,
@@ -200,6 +213,7 @@ impl Pair {
             next: 0,
             remote: AHEAD,
             ppm,
+            theirs,
             origin: (AHEAD, 0.0),
             lose: None,
             silent: None,
@@ -247,7 +261,7 @@ impl Pair {
 
     /// The remote frames whose last sample was captured by this rig's sample `until`.
     fn send(&mut self, until: u64) {
-        while self.local(self.remote + u64::from(THEIRS)) + self.transit <= until as f64 {
+        while self.local(self.remote + u64::from(self.theirs)) + self.transit <= until as f64 {
             let start = self.remote;
             let mut flags = AudioFlags::NONE;
             if let Some((at, lost)) = self.gap
@@ -281,14 +295,14 @@ impl Pair {
                 let header = AudioHeader {
                     v: PROTO_VERSION,
                     start_sample: start,
-                    frames: THEIRS,
+                    frames: self.theirs,
                     flags,
                     capture_ns: Some(stamp(local)),
                     capture_system_ns: stamped.then(|| stamp(system)),
                     sample_rate_hz: RATE,
                     incarnation: self.incarnation,
                 };
-                let samples = (start..start + u64::from(THEIRS))
+                let samples = (start..start + u64::from(self.theirs))
                     .map(|s| value(s as f64))
                     .collect();
                 self.link
@@ -299,7 +313,7 @@ impl Pair {
                     }))
                     .expect("queued");
             }
-            self.remote += u64::from(THEIRS);
+            self.remote += u64::from(self.theirs);
         }
     }
 

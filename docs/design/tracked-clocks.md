@@ -568,6 +568,8 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   rig, and an input restarted by that stream (within the same source stream) takes the
   decision. A new source stream decides afresh, wait included. Arrival for a missing
   synced clock, map or capture stamps stays each input's own: those are facts of the frame.
+  A session lists each channel of another rig once (`stream::validate` refuses it twice at
+  stream start, session load and rig file), so two inputs never share a channel.
   Any one input on `ClocksDisagree` is enough for the rig to be reported and re-decided.
 - **Clocks that agree again.** Inputs on `Arrival { ClocksDisagree }` have no servo (none is
   started off system time), so nothing would see the clocks come back: after a re-anchor a
@@ -599,11 +601,26 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   which walks at the audio clocks' rate apart and wraps by a period, so against a run of an
   hour no pair of free-running rigs would ever be still. Over 90 s the walk stays within
   5 ms up to 55 ppm, and a wrap costs 90 s.
+- **Audio clocks further apart.** Above about 55 ppm (two interfaces 60–100 ppm apart are
+  ordinary) at periods of 256 frames or more at 48 kHz (512 at 96 kHz), no minute and a
+  half of the age is ever still. A slew and the block phase are both a straight walk of the
+  age, so the age alone cannot tell them apart; time can: a slew at the still rule's limit
+  (5 ms in 90 s) or faster crosses the whole inner band, `link + period − period/4` wide,
+  and leaves it, while the block phase stays in it. So a run in the band for the wait plus
+  that crossing (band × `AGREE_S` / 5 ms) re-anchors still or not: about 1490 s more at
+  1024 frames both sides and 48 kHz, so about 25 min after the clocks come back for such
+  pairs, about 2.6 h at a 0.5 s link offset. A slew slower than the limit that stays in the
+  band that long ends inside it, at most the fit's error of the slow-slew case above. The
+  sound cure is an age without the block phase: one read off the time the link frame
+  arrived rather than this rig's block end, against which the 5 ms rule holds at any
+  rate apart.
 - **Stalls and the back-off.** A stall of more than 2 s between the rig's frames drops the
   second it fell in and is not counted into the wait, which runs on from the next fresh
   second (a run started over at each stall would keep a link that stalls now and then on
-  arrival for good at the hour's wait); an index that steps back starts the run over. The
-  anchor then lies inside its span, so it costs the ring and one slip, no wait. A re-anchor
+  arrival for good at the hour's wait); the still minute and a half is read afresh after
+  it, nothing having been seen of the clocks while it lasted. An index that steps back
+  starts the run over. The anchor then lies inside its span, so it costs the ring and one
+  slip, no wait. A re-anchor
   that finds them disagreeing after all doubles the wait (to an hour), and so does a
   disagreement that comes within ten minutes of the inputs going back to system time; ten
   minutes on system time first, and it starts over at 90 s. A re-anchor that lands on

@@ -313,7 +313,10 @@ the audio held, the rig's inputs re-anchor on their own: on arrival while the sy
 clocks disagree (*CLOCKS: CAN'T TELL (the system clocks disagree by 1.25 s)*), then, once
 they agree again, *the system clocks agree again: inputs wait to re-anchor* for about 90 s
 of them standing still before they go back to capture time (a clock still slewing in waits
-until it stops); a clock that keeps stepping waits longer each time, to an hour. All inputs
+until it stops); a clock that keeps stepping waits longer each time, to an hour. Interfaces
+whose sample clocks are more than about 55 ppm apart never read still: their inputs go back
+once a slew could no longer have stayed in the band, about 25 minutes after the clocks agree
+at 1024 frames. All inputs
 of one rig always go together: they are never split between capture time and arrival.
 
 Settings › Connection has a *Between rigs* block per rig the

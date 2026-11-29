@@ -394,6 +394,11 @@ mod tests {
         assert!(validate(&cfg(vec![0], vec![0])).is_err());
         // A slot twice.
         assert!(validate(&cfg(vec![0, REMOTE_BASE], vec![0, 0])).is_err());
+        // One channel of the other rig in two slots: the joiner places a channel once.
+        let mut c = cfg(vec![0, REMOTE_BASE, REMOTE_BASE + 1], vec![0, 1]);
+        c.remote_inputs[1].channel = 0;
+        let e = validate(&c).expect_err("invalid");
+        assert_eq!(e.msg, "ketunkolo in 1 listed twice");
         // Only remote inputs: nothing paces the stream.
         assert!(validate(&cfg(vec![REMOTE_BASE], vec![0])).is_err());
     }
