@@ -594,7 +594,7 @@ fn slow_a_step_ahead_of_what_arrived_reanchors() {
 }
 
 /// A step to the arrival margin's edge (A 70 ms forward, B 70 ms back): the servo places the
-/// audio again inside what arrived, a pull short of the block counted, never a re-anchor.
+/// audio again inside what arrived, never a re-anchor.
 #[test]
 fn slow_a_step_to_the_margins_edge_is_tracked_without_reanchor() {
     for (on_a, step, case) in [
@@ -605,6 +605,27 @@ fn slow_a_step_to_the_margins_edge_is_tracked_without_reanchor() {
         assert_eq!((st.reanchors, st.slips), (0, 0), "{case}: {st:?}");
         assert_eq!(st.gap_s, 0.0, "{case}: {st:?}");
         assert!(st.tracked_at_end, "{case}: {st:?}");
+    }
+}
+
+/// A step past the arrival margin (A 90 ms forward, B 90 ms back): the servo places part of
+/// each block beyond what arrived while the count path holds all of it. The block is the
+/// count path's, so the column loses only the re-anchor's own second, and the placement the
+/// servo cannot keep whole reads `NotPlaced` until the inputs re-anchor.
+#[test]
+fn slow_a_step_past_the_margin_loses_no_audio_to_short_pulls() {
+    use ac2_proto::model::{CantTellReason, PeerRelation};
+    for (on_a, step, case) in [
+        (true, 90_000_000, "A +90 ms"),
+        (false, -90_000_000, "B -90 ms"),
+    ] {
+        let st = stands(on_a, step, 150);
+        assert_eq!(st.reanchors, 1, "{case}: {st:?}");
+        assert!(st.gap_s < 1.2, "{case}: {st:?}");
+        let not_placed = PeerRelation::CantTell {
+            reason: CantTellReason::NotPlaced { rig: RIG },
+        };
+        assert!(st.relations.contains(&not_placed), "{case}: {st:?}");
     }
 }
 
