@@ -115,7 +115,7 @@ pub fn spectrum_scene(
         if let Some(mm) = t.min_max.and_then(|m| m.edges(n, t.offset_db)) {
             // A layer's bands go under its lines and over its bars, which read through it.
             let fill = color.with_alpha(theme.fill_alpha * back);
-            c.data.bands.extend(match style {
+            let band = match style {
                 SpectrumStyle::Bars => crate::min_max::stepped(
                     t.edges.get(cols.clone()).unwrap_or_default(),
                     &mm[cols.clone()],
@@ -130,7 +130,15 @@ pub fn spectrum_scene(
                     fill,
                     plot,
                 ),
-            });
+            };
+            if let Some(mut band) = band {
+                if style == SpectrumStyle::Fill {
+                    let edges =
+                        crate::min_max::over_fill(&mut band, color.with_alpha(back), theme, plot);
+                    c.data.polylines.extend(edges);
+                }
+                c.data.bands.push(band);
+            }
         }
         match style {
             SpectrumStyle::Bars => {

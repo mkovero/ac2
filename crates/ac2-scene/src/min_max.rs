@@ -1,5 +1,6 @@
 //! Min / max (M): per column, the lowest and the highest level a live curve has been drawn
-//! at since the band went on, shaded faintly behind the curve in its own colour. Where a
+//! at since the band went on, shaded faintly behind the curve in its own colour (over a
+//! filled curve, stronger and edged: [`over_fill`]). Where a
 //! peak hold keeps only the top, the band shows how far the curve has wandered both ways:
 //! a modulation, a fan, a seat-to-seat walk with the mic.
 //!
@@ -12,7 +13,18 @@
 use ac2_proto::frame::ValidityMask;
 
 use crate::axis::Mapping;
-use crate::primitives::{Band, BandPoint, Color, Rect};
+use crate::primitives::{Band, BandPoint, Color, Polyline, Rect, Stroke};
+use crate::theme::Theme;
+
+/// The band's shade over a filled curve, times the theme's fill alpha: the fill is the same
+/// colour at that alpha, so a band shaded like it reads as more fill under the curve and as
+/// a faint fill above it.
+const OVER_FILL_SHADE: f32 = 2.5;
+/// The width of the band's edges over a filled curve, times the trace width: a shade fades
+/// into an area of its own colour, a thin line where the band ends does not.
+const OVER_FILL_EDGE: f32 = 0.5;
+/// The edges' opacity: under the curve's own line, which stays the strongest stroke.
+const OVER_FILL_EDGE_ALPHA: f32 = 0.7;
 
 /// The extremes of one curve, column-aligned; NaN where no column has been shown yet.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -147,6 +159,32 @@ pub(crate) fn stepped(
         color,
         clip: Some(plot),
     })
+}
+
+/// `band` made to read over a filled curve of `color` (the curve's colour with its fades):
+/// a stronger shade, and the lines of its low and high edges (broken where the band is), to
+/// be drawn under the curve's line.
+pub(crate) fn over_fill(band: &mut Band, color: Color, theme: &Theme, plot: Rect) -> [Polyline; 2] {
+    band.color = color.with_alpha((theme.fill_alpha * OVER_FILL_SHADE).min(1.0));
+    let stroke = Stroke::solid(
+        color.with_alpha(OVER_FILL_EDGE_ALPHA),
+        theme.trace_width * OVER_FILL_EDGE,
+    );
+    let edge = |y: fn(&BandPoint) -> f32| {
+        let points = band
+            .points
+            .iter()
+            .map(|p| {
+                if p.x.is_finite() && y(p).is_finite() {
+                    [p.x, y(p)]
+                } else {
+                    [f32::NAN, f32::NAN]
+                }
+            })
+            .collect();
+        Polyline::clipped(points, stroke.clone(), plot)
+    };
+    [edge(|p| p.y0), edge(|p| p.y1)]
 }
 
 #[cfg(test)]
