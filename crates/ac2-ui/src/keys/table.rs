@@ -354,7 +354,7 @@ pub fn defaults() -> Vec<Binding> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hint {
     pub command: CommandId,
-    /// `select trace`, `dB/%`: a few words, the line has little room.
+    /// `min/max`, `dB/%`: a few words, the line has little room.
     pub name: &'static str,
     /// Higher stays longer: the lowest goes first when the line does not fit.
     pub priority: u8,
@@ -378,12 +378,11 @@ pub fn hints(scope: Scope) -> &'static [Hint] {
         Scope::Transfer => {
             const {
                 &[
-                    hint(C::NextTrace, "select trace", 90),
                     hint(C::NextView, "view", 75),
                     hint(C::ToggleSelected, "show/hide", 80),
-                    hint(C::Slot1, "capture", 85),
                     hint(C::InsertDelay, "find delay", 70),
                     hint(C::Peaks, "peaks", 55),
+                    hint(C::MinMax, "min/max", 54),
                     hint(C::SmoothCoarser, "smoothing", 60),
                     hint(C::ResolutionCoarser, "resolution", 50),
                 ]
@@ -395,12 +394,9 @@ pub fn hints(scope: Scope) -> &'static [Hint] {
                     hint(C::StartStop, "start/stop", 70),
                     hint(C::Peaks, "peaks", 75),
                     hint(C::MinMax, "min/max", 45),
-                    // The spectrum style (B) is in the help and the palette: the line
-                    // holds eight.
                     hint(C::NextView, "view", 65),
                     hint(C::SmoothCoarser, "smoothing", 60),
                     hint(C::LevelFit, "fit level", 55),
-                    hint(C::Slot1, "capture", 85),
                     hint(C::MaximisePane, "maximise", 40),
                 ]
             }
@@ -433,7 +429,6 @@ pub fn hints(scope: Scope) -> &'static [Hint] {
             const {
                 &[
                     hint(C::SweepNew, "new sweep", 90),
-                    hint(C::NextTrace, "select trace", 80),
                     hint(C::NextView, "view", 75),
                     hint(C::ReferenceHarmonics, "reference", 60),
                     hint(C::PrevPeak, "peak", 56),

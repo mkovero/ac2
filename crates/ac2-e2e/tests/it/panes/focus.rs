@@ -19,7 +19,7 @@ fn key_hints_follow_the_panes_from_an_empty_daemon() -> R {
     d.synced()?;
     // Nothing set up yet: the transfer pane has the focus and its hints.
     let tf = hint_line(&d.st);
-    assert_eq!(tf.first().map(String::as_str), Some("V select trace"));
+    assert_eq!(tf.first().map(String::as_str), Some("G/Shift+G view"));
     assert_eq!(tf.last().map(String::as_str), Some("H all keys"));
     // A stream and its transfer measurement, from the app.
     d.key("Shift+O");

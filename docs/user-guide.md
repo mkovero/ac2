@@ -5254,11 +5254,11 @@ The least used go first on a narrow pane; `G/Shift+G` steps the pane's views for
 
 | Pane | Hint line |
 |---|---|
-| Transfer function | `V` select trace · `G/Shift+G` view · `A` show/hide · `Ctrl+1` capture · `X` find delay · `P` peaks · `K` smoothing · `Alt+K` resolution · `H` all keys |
-| Spectrum / RTA | `S` start/stop · `P` peaks · `M` min/max · `G/Shift+G` view · `K` smoothing · `Shift+Home` fit level · `Ctrl+1` capture · `W` maximise · `H` all keys |
+| Transfer function | `G/Shift+G` view · `A` show/hide · `X` find delay · `P` peaks · `M` min/max · `K` smoothing · `Alt+K` resolution · `H` all keys |
+| Spectrum / RTA | `S` start/stop · `P` peaks · `M` min/max · `G/Shift+G` view · `K` smoothing · `Shift+Home` fit level · `W` maximise · `H` all keys |
 | Transfer: impulse response view | `G/Shift+G` view · `S` start/stop · `X` find delay · `,/.` delay · `R` reset · `I` zoom time · `Shift+Home` fit level · `H` all keys |
 | SPL | `G/Shift+G` view · `Shift+F` F/S/I · `Z` A/C/Z · `Shift+L` windows · `W` maximise · `H` all keys |
-| Sweep / distortion | `Shift+S` new sweep · `V` select trace · `G/Shift+G` view · `E` reference · `←/→` peak · `Alt+D` mark · `W` maximise · `Q` close pane · `H` all keys |
+| Sweep / distortion | `Shift+S` new sweep · `G/Shift+G` view · `E` reference · `←/→` peak · `Alt+D` mark · `W` maximise · `Q` close pane · `H` all keys |
 | Programme | `R` reset · `Shift+R` reset all · `G/Shift+G` view · `T` grid · `W` maximise · `Q` close pane · `H` all keys |
 | Inputs list row | `R` reset · `Shift+R` reset all · `Tab` measurements · `Shift+Tab` back · `H` all keys |
 | Spatial walk | `Shift+W` walks · `Space` stimulus · `W` maximise · `Q` close pane · `H` all keys |

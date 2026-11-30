@@ -30,7 +30,7 @@ fn key_hints_follow_the_focused_pane() {
     let mut t = T::new();
     assert!(t.st.prefs.key_hints);
     let tf = hint_texts(&t, PaneKind::Transfer).expect("transfer focused");
-    assert_eq!(tf.first().map(String::as_str), Some("V select trace"));
+    assert_eq!(tf.first().map(String::as_str), Some("G/Shift+G view"));
     assert_eq!(tf.last().map(String::as_str), Some("H all keys"));
     for p in [PaneKind::Spectrum, PaneKind::Spl] {
         assert_eq!(hint_texts(&t, p), None, "{p:?} is not focused");
@@ -145,9 +145,10 @@ fn level_axes_are_remembered_for_the_next_start() {
 #[test]
 fn key_hints_use_the_live_keymap_and_never_show_on_stage() {
     let mut t = T::new();
-    t.keys = Keymap::from_toml("[global]\nnext_trace = \"Alt+T\"\nhelp = \"F1\"\n").expect("valid");
+    t.keys =
+        Keymap::from_toml("[global]\ntoggle_selected = \"Alt+T\"\nhelp = \"F1\"\n").expect("valid");
     let tf = hint_texts(&t, PaneKind::Transfer).expect("line");
-    assert_eq!(tf.first().map(String::as_str), Some("Alt+T select trace"));
+    assert_eq!(tf.get(1).map(String::as_str), Some("Alt+T show/hide"));
     assert_eq!(tf.last().map(String::as_str), Some("F1 all keys"));
     // The stage view: full screen, the SPL pane maximised on its Leq windows.
     t.key("Alt+4");

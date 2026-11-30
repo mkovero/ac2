@@ -17,7 +17,7 @@ pub struct KeyHint {
 }
 
 impl KeyHint {
-    /// `Ctrl+1 capture`.
+    /// `M min/max`.
     pub fn text(&self) -> String {
         format!("{} {}", self.keys, self.name)
     }
@@ -145,12 +145,11 @@ mod tests {
         assert_eq!(
             pc(Scope::Transfer),
             [
-                "V select trace",
                 "G/Shift+G view",
                 "A show/hide",
-                "Ctrl+1 capture",
                 "X find delay",
                 "P peaks",
+                "M min/max",
                 "K smoothing",
                 "Alt+K resolution",
                 "H all keys"
@@ -165,7 +164,6 @@ mod tests {
                 "G/Shift+G view",
                 "K smoothing",
                 "Shift+Home fit level",
-                "Ctrl+1 capture",
                 "W maximise",
                 "H all keys"
             ]
@@ -198,7 +196,6 @@ mod tests {
             pc(Scope::Distortion),
             [
                 "Shift+S new sweep",
-                "V select trace",
                 "G/Shift+G view",
                 "E reference",
                 "←/→ peak",
@@ -244,7 +241,6 @@ mod tests {
                 "G/Shift+G view",
                 "K smoothing",
                 "Shift+Home fit level",
-                "Ctrl+1 capture",
                 "W maximise",
                 "H all keys"
             ]
@@ -267,14 +263,14 @@ mod tests {
         assert!(mac.contains(&"⇧S new sweep".to_owned()), "{mac:?}");
         assert!(mac.contains(&"G/⇧G view".to_owned()), "{mac:?}");
         let mac = texts(&line(&k, Scope::Transfer, LabelStyle::Mac));
-        assert!(mac.contains(&"⌘1 capture".to_owned()), "{mac:?}");
+        assert!(mac.contains(&"⌥K resolution".to_owned()), "{mac:?}");
         // Remapped: the line shows the new chord; unbound: the hint goes.
         let k = Keymap::from_toml(
-            "[global]\nnext_trace = \"Alt+T\"\nhelp = \"F1\"\n[transfer]\ninsert_delay = []\n",
+            "[global]\ntoggle_selected = \"Alt+T\"\nhelp = \"F1\"\n[transfer]\ninsert_delay = []\n",
         )
         .expect("valid");
         let t = texts(&line(&k, Scope::Transfer, LabelStyle::Pc));
-        assert_eq!(t[0], "Alt+T select trace");
+        assert_eq!(t[1], "Alt+T show/hide");
         assert!(!t.iter().any(|s| s.contains("find delay")), "{t:?}");
         assert_eq!(t.last().map(String::as_str), Some("F1 all keys"));
         // A pane's own binding wins over the global one.
