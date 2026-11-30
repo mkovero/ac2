@@ -1074,6 +1074,10 @@ Each lands green on its own.
    innovations (the figure LOCKED reads), so no setting is ever needed.
 4. **Stored traces under TRACKED** carry phase good to about 30 µs rms against a later live
    one. *Recommendation:* not in these stages; later record the relation with the trace.
+5. **A rate step that read Measuring with no re-acquire counted.** Seen once in a daemon test
+   (`tracked::slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step`), not again in
+   100 runs. The test prints the whole rig report there: mode Tracking means one faulted block
+   read as Measuring (a reading to fix); mode Acquiring means a re-anchor nobody asked for.
 
 ## 13. Decisions
 
