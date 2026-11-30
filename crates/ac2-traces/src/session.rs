@@ -449,13 +449,31 @@ fn save_into(dir: &Path, s: &Session, mode: &Mode<'_>) -> Result<Manifest, Sessi
         plans: s.plans.clone(),
         remote_inputs: s.remote_inputs.clone(),
     };
-    let json = serde_json::to_vec_pretty(&m).map_err(|e| SessionError::Corrupt {
+    commit(dir, &m, matches!(mode, Mode::Autosave { .. }))?;
+    Ok(m)
+}
+
+/// Writes `m` as the manifest of the autosave in `dir`, every file it names being in
+/// place already: the current manifest becomes the previous one and files neither names
+/// are removed, as [`save_autosave`] does. Writes no trace or log file, so naming a log
+/// file that appeared since the last write costs the manifest alone.
+pub fn rewrite_autosave(dir: &Path, m: &Manifest) -> Result<(), SessionError> {
+    if !dir.is_dir() {
+        return Err(SessionError::NotASession(dir.to_owned()));
+    }
+    commit(dir, m, true)
+}
+
+/// Puts the manifest `m` in place and removes the files no kept manifest names; with
+/// `autosave` the current manifest becomes the previous one, whose files stay.
+fn commit(dir: &Path, m: &Manifest, autosave: bool) -> Result<(), SessionError> {
+    let json = serde_json::to_vec_pretty(m).map_err(|e| SessionError::Corrupt {
         path: dir.join(MANIFEST),
         msg: e.to_string(),
     })?;
     let cur = dir.join(MANIFEST);
-    let mut keep = files_of(&m);
-    if let Mode::Autosave { .. } = mode {
+    let mut keep = files_of(m);
+    if autosave {
         let prev = dir.join(PREV_MANIFEST);
         // A rename, not a copy: the previous manifest is not written again. Should the
         // write below not complete, the previous one is what a restore finds.
@@ -467,8 +485,9 @@ fn save_into(dir: &Path, s: &Session, mode: &Mode<'_>) -> Result<Manifest, Sessi
         }
     }
     write_atomic(&cur, &json)?;
-    for (sub, d) in [(TRACE_DIR, &traces_dir), (SPL_DIR, &spl_dir)] {
-        if let Ok(rd) = fs::read_dir(d) {
+    for sub in [TRACE_DIR, SPL_DIR] {
+        let d = dir.join(sub);
+        if let Ok(rd) = fs::read_dir(&d) {
             for e in rd.flatten() {
                 let name = e.file_name().to_string_lossy().into_owned();
                 let rel = format!("{sub}/{name}");
@@ -484,7 +503,7 @@ fn save_into(dir: &Path, s: &Session, mode: &Mode<'_>) -> Result<Manifest, Sessi
         // Persists the manifest rename on Unix; directories cannot be opened on Windows.
         let _ = d.sync_all();
     }
-    Ok(m)
+    Ok(())
 }
 
 /// The files a manifest names.

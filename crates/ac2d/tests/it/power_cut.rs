@@ -644,3 +644,64 @@ fn a_log_named_only_by_a_damaged_manifest_is_set_aside() {
         "{aside:?}"
     );
 }
+
+/// A session band meter over three runs, each stopped cleanly with the autosave written
+/// before its first band row and no change after: the band file appears after the last
+/// write. It is named all the same, so every start carries it on: one band file, holding
+/// the rows of all three runs, and nothing set aside.
+#[test]
+fn a_session_band_file_is_carried_through_every_start() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("rig");
+    let mut seen = Vec::new();
+    for n in 0..3 {
+        let (h, backend) = start(&format!("power-cut-band-carry-{n}"), &dir);
+        let (mut c, _sub) = connect(&h, &[b"evt"]);
+        c.ok(Command::StreamOpen {
+            config: stream(false),
+        });
+        if n == 0 {
+            c.ok(Command::MeasCreate {
+                config: band_meter(),
+            });
+        }
+        for m in c.state().measurements {
+            if !m.running {
+                c.ok(Command::MeasStart { meas: m.id });
+            }
+        }
+        let until = std::time::Instant::now() + T;
+        while c.state().autosave.state != AutosaveState::Saved {
+            assert!(std::time::Instant::now() < until, "autosave written");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let mut d = driver(&backend);
+        run(&mut d, 2.5);
+        drop(c);
+        h.shutdown();
+        let (_, bands) = log_files(&dir);
+        let (_, rows, _, _) = read_logs(&dir);
+        seen.push((bands, rows));
+    }
+    let (first, _) = &seen[0];
+    assert!(
+        seen.iter().all(|(b, _)| b == first),
+        "one band file: {seen:?}"
+    );
+    assert!(
+        seen.windows(2).all(|w| w[1].1 > w[0].1),
+        "each run's rows added: {seen:?}"
+    );
+    let band_files: Vec<_> = std::fs::read_dir(dir.join("autosave/spl"))
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().contains(".bands."))
+        .map(|e| e.path())
+        .collect();
+    assert_eq!(band_files, std::slice::from_ref(first));
+    let aside = dir.join("autosave.unnamed-files");
+    let left: Vec<_> = std::fs::read_dir(&aside)
+        .map(|rd| rd.flatten().map(|e| e.file_name()).collect())
+        .unwrap_or_default();
+    assert!(left.is_empty(), "nothing set aside: {left:?}");
+}

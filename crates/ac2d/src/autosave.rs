@@ -25,13 +25,15 @@
 //!
 //! Each SPL meter's log is a file the write thread appends to ([`spl_files`]); the
 //! manifest names it and a log's growth is not a change to write. What a running meter
-//! costs the disk is its new rows.
+//! costs the disk is its new rows. A file that appears between writes (a band log's, with
+//! its first band row) is named by the write thread itself ([`kept`]).
 //!
 //! Writes run on their own thread: a session with long sweeps holds megabytes of impulse
 //! response, and the control thread must keep answering while that reaches the disk.
 //! The working state's small files (`working.json`, the recovery copy put in place) are
 //! written on the same thread ([`Autosaver::run`]), in the order the control thread asks.
 
+mod kept;
 mod rig_logs;
 mod spl_files;
 
@@ -45,11 +47,12 @@ use std::time::{Duration, Instant};
 use ac2_proto::model::{PlanSpec, StateFile, TraceMeta, WalkState};
 use ac2_proto::units::MeasId;
 use ac2_traces::session::{
-    self, MANIFEST, PREV_MANIFEST, SavedMeasurement, SavedSplLogFile, Session as SessionData,
-    SessionError, SplLogOnDisk,
+    self, MANIFEST, Manifest, PREV_MANIFEST, SavedMeasurement, SavedSplLogFile,
+    Session as SessionData, SessionError, SplLogOnDisk,
 };
 use ac2_traces::session::{Dropped, DroppedKind};
 
+use self::kept::Kept;
 pub(crate) use self::rig_logs::RigLogs;
 use self::spl_files::SplFiles;
 pub(crate) use self::spl_files::{LogSpec, Resume};
@@ -104,13 +107,13 @@ fn rename(from: &Path, to: &Path) -> Result<(), SessionError> {
 }
 
 /// Writes `data` as the current autosave in `dir`, naming the `linked` SPL log files; the
-/// current manifest becomes the previous one.
+/// current manifest becomes the previous one. Returns the manifest written.
 pub(crate) fn write(
     dir: &Path,
     data: &SessionData,
     linked: &[SavedSplLogFile],
-) -> Result<(), SessionError> {
-    session::save_autosave(dir, data, linked)?;
+) -> Result<Manifest, SessionError> {
+    let m = session::save_autosave(dir, data, linked)?;
     #[cfg(unix)]
     if let Some(parent) = dir.parent()
         && let Ok(d) = fs::File::open(parent)
@@ -118,7 +121,7 @@ pub(crate) fn write(
         // Persists a newly created directory.
         let _ = d.sync_all();
     }
-    Ok(())
+    Ok(m)
 }
 
 /// Renames `p` to `<p>.<tag>` (with the time appended if that exists), keeping it for the
@@ -449,6 +452,9 @@ fn warn_aside(e: &SessionError, p: &Path, to: Option<PathBuf>) {
 enum Job {
     /// Keep these SPL logs on disk (a restore's, with where their files stand).
     Logs(Vec<LogSpec>),
+    /// The manifest on disk holds what was restored: kept from now on, so a log file that
+    /// appears before the next write is named.
+    Keep,
     /// Write `data`, its SPL logs being these.
     Save {
         data: SessionData,
@@ -498,15 +504,15 @@ impl Writer {
                 let mut files = SplFiles::new(dir.clone(), Instant::now())
                     .reporting(done.clone())
                     .waking(waker);
-                // With nobody to report to (the rig logs) the thread keeps the manifest
-                // itself; the autosave's control thread follows its own writes.
-                let keeps = done.is_none();
-                let mut kept: Option<rig_logs::Kept> = None;
+                // With nobody to report to (the rig logs) the thread tries a failed write
+                // again itself; the autosave's control thread asks again.
+                let retries = done.is_none();
+                let mut kept: Option<Kept> = None;
                 loop {
                     let due = files
                         .due()
                         .into_iter()
-                        .chain(kept.as_ref().and_then(rig_logs::Kept::due))
+                        .chain(kept.as_ref().and_then(Kept::due))
                         .min();
                     let job = match due {
                         Some(at) => rx.recv_timeout(at.saturating_duration_since(Instant::now())),
@@ -514,23 +520,25 @@ impl Writer {
                     };
                     match job {
                         Ok(Job::Logs(logs)) => files.apply(logs),
+                        Ok(Job::Keep) => match session::read_manifest(&dir) {
+                            Ok(m) => kept = Some(Kept::on_disk(m, retries, Instant::now())),
+                            // Not kept: the next write asked names the files.
+                            Err(e) => tracing::warn!(
+                                "{}: manifest not read again ({e}); the next write names \
+                                 the log files",
+                                dir.display()
+                            ),
+                        },
                         Ok(Job::Save { data, logs }) => {
                             files.apply(logs);
                             files.append_all();
                             let at = data.saved_at;
                             let linked = files.linked(&data.measurements);
-                            let result = write(&dir, &data, &linked)
-                                .map(|()| at)
-                                .map_err(|e| e.to_string());
-                            if keeps {
-                                let written = result.as_ref().map(|_| linked).map_err(Clone::clone);
-                                let now = Instant::now();
-                                let k =
-                                    rig_logs::Kept::after(kept.as_ref(), data, written, &dir, now);
-                                kept = Some(k.0);
-                            } else if let Err(e) = &result {
-                                tracing::warn!("{} failed: {e}", dir.display());
-                            }
+                            let written = write(&dir, &data, &linked).map_err(|e| e.to_string());
+                            let result = written.as_ref().map(|_| at).map_err(Clone::clone);
+                            let now = Instant::now();
+                            let k = Kept::after(kept.as_ref(), data, written, &dir, retries, now);
+                            kept = Some(k.0);
                             if result.is_ok() {
                                 tracing::debug!("saved to {}", dir.display());
                             }
@@ -615,9 +623,16 @@ impl Autosaver {
     /// A restore: `fp` is on disk (`None`: what was restored is not what is on disk, items
     /// having been set aside, and is written next), its SPL logs `logs`.
     pub(crate) fn restored(&mut self, fp: Option<Fingerprint>, logs: Vec<LogSpec>) {
+        let as_read = fp.is_some();
         self.on_disk = fp;
         self.dirty = None;
         self.writer.send(Job::Logs(logs));
+        if as_read {
+            // No write follows a restore of what is on disk, perhaps for months: the write
+            // thread keeps that manifest, so a band log's file started by its first row is
+            // named when it appears.
+            self.writer.send(Job::Keep);
+        }
     }
 
     /// A change to the state, whose fingerprint is now `fp`. Returns whether anything is

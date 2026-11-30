@@ -1,6 +1,6 @@
 //! The rig SPL meters' logs on disk: a session directory of their own, kept by a second
-//! write thread exactly as the autosave keeps the session's meters' logs ([`SplFiles`]
-//! appends, the manifest names the files).
+//! write thread exactly as the autosave keeps the session's meters' logs
+//! ([`SplFiles`](super::spl_files::SplFiles) appends, the manifest names the files).
 //!
 //! It lives apart from the autosave because the autosave belongs to the working session:
 //! a load replaces it, `--no-restore` and a damaged manifest move the whole directory
@@ -11,19 +11,16 @@
 //! Its manifest holds the rig meters only to name their log files; their configuration is
 //! the rig settings' (`rig.json`). Every start writes it, and a change of the meters or
 //! their logs. Writes are not reported back: the write thread keeps the manifest itself
-//! ([`Kept`]), retrying a failed write and writing again when a log file appears that it
-//! does not name, as a band log's file does with its first band row. A meter that may log
-//! unattended for months has no later change to name either.
+//! ([`kept`](super::kept)), retrying a failed write and writing again when a log file
+//! appears that it does not name, as a band log's file does with its first band row. A
+//! meter that may log unattended for months has no later change to name either.
 
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
 use ac2_proto::model::StateFile;
-use ac2_proto::units::WallNs;
-use ac2_traces::session::{SavedSplLogFile, Session as SessionData};
+use ac2_traces::session::Session as SessionData;
 
-use super::spl_files::SplFiles;
-use super::{Fingerprint, Job, LogSpec, RETRY, Restored, Writer};
+use super::{Fingerprint, Job, LogSpec, Restored, Writer};
 use crate::damage::Damage;
 
 /// The rig meters' log directory and its write thread.
@@ -88,83 +85,5 @@ impl RigLogs {
     /// Shutdown: the queued writes and the logs' last rows reach the disk.
     pub(crate) fn finish(&mut self) {
         self.writer.finish();
-    }
-}
-
-/// The rig manifest as its write thread keeps it, from the last write asked.
-pub(super) struct Kept {
-    data: SessionData,
-    /// The log files the manifest on disk names; `None` while its write is failing.
-    named: Option<Vec<SavedSplLogFile>>,
-    /// When a failed write is tried again.
-    retry_at: Instant,
-}
-
-/// What a write of the kept manifest said: a failure once, until a write succeeds again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Said {
-    Failing,
-    WrittenAgain,
-}
-
-impl Kept {
-    /// The write of `data` asked (`written`: the files it named, or why it failed), after
-    /// `before`.
-    pub(super) fn after(
-        before: Option<&Self>,
-        data: SessionData,
-        written: Result<Vec<SavedSplLogFile>, String>,
-        dir: &Path,
-        now: Instant,
-    ) -> (Self, Option<Said>) {
-        let said = say(before.is_some_and(|k| k.named.is_none()), &written, dir);
-        let k = Self {
-            data,
-            named: written.ok(),
-            retry_at: now + RETRY,
-        };
-        (k, said)
-    }
-
-    /// When [`follow`](Self::follow) is due without a job: a failed write's retry.
-    pub(super) fn due(&self) -> Option<Instant> {
-        self.named.is_none().then_some(self.retry_at)
-    }
-
-    /// Writes the manifest again when the log files differ from those it names (a file
-    /// started since), or a failed write is due again. Returns what it said.
-    pub(super) fn follow(&mut self, dir: &Path, files: &SplFiles, now: Instant) -> Option<Said> {
-        let linked = files.linked(&self.data.measurements);
-        let stale = match &self.named {
-            Some(n) => *n != linked,
-            None => now >= self.retry_at,
-        };
-        if !stale {
-            return None;
-        }
-        self.data.saved_at = WallNs(crate::util::wall_ns());
-        let written = super::write(dir, &self.data, &linked)
-            .map(|()| linked)
-            .map_err(|e| e.to_string());
-        let said = say(self.named.is_none(), &written, dir);
-        self.named = written.ok();
-        self.retry_at = now + RETRY;
-        said
-    }
-}
-
-/// A failure is said when the manifest was being written, a success when it was failing:
-/// a full disk that lasts a week is two lines in the journal, not one per retry.
-fn say<T>(was_failing: bool, written: &Result<T, String>, dir: &Path) -> Option<Said> {
-    match written {
-        Ok(_) if was_failing => {
-            tracing::info!("{} is written again", dir.display());
-            Some(Said::WrittenAgain)
-        }
-        Err(e) if !was_failing => {
-            tracing::warn!("{} failed: {e}; tried again every {RETRY:?}", dir.display());
-            Some(Said::Failing)
-        }
-        _ => None,
     }
 }
