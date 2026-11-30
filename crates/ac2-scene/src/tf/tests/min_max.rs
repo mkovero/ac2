@@ -40,9 +40,10 @@ fn the_band_is_the_magnitudes_alone() {
     });
     assert_eq!(plain.panes.len(), 3, "magnitude, phase, coherence");
     assert_eq!(bands(&with).len(), bands(&plain).len() + 1);
-    let edges = with.traces[0].min_max_db.as_ref().expect("edges");
+    let n = with.traces[0].freqs.len();
+    let edges = mm.edges(n, 2.0).expect("edges");
     assert_eq!(
-        edges[5],
+        edges.get(5),
         (f64::from(c.mag[5]) - 2.0, f64::from(c.mag[5]) + 2.0)
     );
     let band = bands(&with)
@@ -50,6 +51,12 @@ fn the_band_is_the_magnitudes_alone() {
         .find(|b| !bands(&plain).contains(b))
         .expect("the new band");
     assert_eq!(with.panes[0].kind, TfPaneKind::Magnitude);
+    // Each point's edges are a column's, with the curve's offset.
+    let ym = with.panes[0].y_axis.mapping;
+    for p in band.points.iter().filter(|p| p.y0.is_finite()) {
+        assert!((0..n).any(|j| ym.to_px(edges.get(j).0) == p.y0), "{p:?}");
+        assert!((0..n).any(|j| ym.to_px(edges.get(j).1) == p.y1), "{p:?}");
+    }
     let mag = with.panes[0].plot;
     assert!(
         band.points
@@ -82,6 +89,5 @@ fn a_band_of_another_grid_is_not_drawn() {
         ..trace(&c, TraceKey::Live(MeasId(1)), 0.0)
     });
     let plain = scene(trace(&c, TraceKey::Live(MeasId(1)), 0.0));
-    assert!(s.traces[0].min_max_db.is_none());
     assert_eq!(bands(&s).len(), bands(&plain).len());
 }

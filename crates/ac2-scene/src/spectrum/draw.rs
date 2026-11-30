@@ -118,14 +118,14 @@ pub fn spectrum_scene(
             let band = match style {
                 SpectrumStyle::Bars => crate::min_max::stepped(
                     t.edges.get(cols.clone()).unwrap_or_default(),
-                    &mm[cols.clone()],
+                    mm.slice(cols.clone()),
                     (&xm, &ym),
                     fill,
                     plot,
                 ),
                 SpectrumStyle::Line | SpectrumStyle::Fill => crate::min_max::band(
                     &canvas::column_px(&t.freqs[cols.clone()], &xm),
-                    &mm[cols.clone()],
+                    mm.slice(cols.clone()),
                     &ym,
                     fill,
                     plot,

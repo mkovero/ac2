@@ -64,17 +64,53 @@ impl MinMax {
         &self.hi
     }
 
-    /// The band's edges `(lo, hi)` per column in dB plus `offset_db` (the curve's display
-    /// offset), NaN where nothing has been shown; `None` when it was kept on another grid
-    /// than the curve's `n` columns (its keeper starts over with the next frame).
-    pub fn edges(&self, n: usize, offset_db: f64) -> Option<Vec<(f64, f64)>> {
-        (self.lo.len() == n).then(|| {
-            self.lo
-                .iter()
-                .zip(&self.hi)
-                .map(|(lo, hi)| (f64::from(*lo) + offset_db, f64::from(*hi) + offset_db))
-                .collect()
+    /// The band's edges per column in dB plus `offset_db` (the curve's display offset), NaN
+    /// where nothing has been shown; `None` when it was kept on another grid than the
+    /// curve's `n` columns (its keeper starts over with the next frame). Read in place: the
+    /// scene is built again every display frame, and a narrowband curve has tens of
+    /// thousands of columns.
+    pub fn edges(&self, n: usize, offset_db: f64) -> Option<Edges<'_>> {
+        (self.lo.len() == n).then_some(Edges {
+            lo: &self.lo,
+            hi: &self.hi,
+            offset_db,
         })
+    }
+}
+
+/// A band's edges as drawn, read from its [`MinMax`] without a copy.
+#[derive(Clone, Copy, Debug)]
+pub struct Edges<'a> {
+    lo: &'a [f32],
+    hi: &'a [f32],
+    offset_db: f64,
+}
+
+impl<'a> Edges<'a> {
+    /// The columns kept.
+    pub fn len(&self) -> usize {
+        self.lo.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.lo.is_empty()
+    }
+
+    /// Column `i`'s `(lo, hi)`, dB with the offset; NaN where nothing has been shown.
+    pub fn get(&self, i: usize) -> (f64, f64) {
+        (
+            f64::from(self.lo[i]) + self.offset_db,
+            f64::from(self.hi[i]) + self.offset_db,
+        )
+    }
+
+    /// The columns `r` alone.
+    pub fn slice(&self, r: std::ops::Range<usize>) -> Edges<'a> {
+        Edges {
+            lo: &self.lo[r.clone()],
+            hi: &self.hi[r],
+            offset_db: self.offset_db,
+        }
     }
 }
 
@@ -85,12 +121,14 @@ impl MinMax {
 /// shown yet.
 pub(crate) fn band(
     xs: &[f32],
-    edges: &[(f64, f64)],
+    edges: Edges<'_>,
     ym: &Mapping,
     color: Color,
     plot: Rect,
 ) -> Option<Band> {
     let n = xs.len().min(edges.len());
+    // One point per pixel at most: a plot is a few thousand pixels wide however many
+    // columns the curve has.
     let mut points: Vec<BandPoint> = Vec::with_capacity(n.min(4096));
     let mut i = 0;
     while i < n {
@@ -98,7 +136,7 @@ pub(crate) fn band(
         let mut acc: Option<(f32, f32)> = None;
         let mut j = i;
         while j < n && (j == i || xs[j].floor() == px) {
-            let (lo, hi) = edges[j];
+            let (lo, hi) = edges.get(j);
             if lo.is_finite() && hi.is_finite() {
                 // Pixel y grows downwards: the low edge is the largest y, the high the least.
                 let (y0, y1) = (ym.to_px(lo), ym.to_px(hi));
@@ -129,13 +167,15 @@ pub(crate) fn band(
 /// as the bar it surrounds.
 pub(crate) fn stepped(
     freq_edges: &[(f64, f64)],
-    edges: &[(f64, f64)],
+    edges: Edges<'_>,
     (xm, ym): (&Mapping, &Mapping),
     color: Color,
     plot: Rect,
 ) -> Option<Band> {
-    let mut points = Vec::with_capacity(2 * edges.len());
-    for (&(f0, f1), &(lo, hi)) in freq_edges.iter().zip(edges) {
+    let n = freq_edges.len().min(edges.len());
+    let mut points = Vec::with_capacity(2 * n);
+    for (i, &(f0, f1)) in freq_edges[..n].iter().enumerate() {
+        let (lo, hi) = edges.get(i);
         let (y0, y1) = if lo.is_finite() && hi.is_finite() {
             (ym.to_px(lo), ym.to_px(hi))
         } else {

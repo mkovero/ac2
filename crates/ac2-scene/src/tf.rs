@@ -564,7 +564,7 @@ pub fn transfer_scene(
             );
         }
 
-        for t in drawn {
+        for (i, t) in drawn.iter().enumerate() {
             let cols = visible_columns(&t.freqs, xm.range.lo, xm.range.hi);
             let xs: Vec<f32> = t.freqs[cols.clone()].iter().map(|f| xm.to_px(*f)).collect();
             let values: &[f64] = match kind {
@@ -591,12 +591,18 @@ pub fn transfer_scene(
                 stroke.color = stroke.color.with_alpha(FAINT_PHASE_ALPHA);
             }
             let joined = t.joined.get(cols.clone()).unwrap_or_default();
-            if let (TfPaneKind::Magnitude, Some(mm)) = (kind, &t.min_max_db) {
+            // The band is kept on the curve's own columns: a curve spliced from analysis
+            // stages is on others, and draws none.
+            let min_max = (kind == TfPaneKind::Magnitude && spliced.is_none())
+                .then(|| traces.get(i).and_then(|s| s.min_max))
+                .flatten()
+                .and_then(|m| m.edges(t.freqs.len(), t.offset_db));
+            if let Some(mm) = min_max {
                 // Under the curves (a layer's bands go under its lines), never faded by
                 // coherence: it is where the curve has been, as the hold is.
                 c.data.bands.extend(crate::min_max::band(
                     &xs,
-                    &mm[cols.clone()],
+                    mm.slice(cols.clone()),
                     &ym,
                     stroke.color.with_alpha(theme.fill_alpha),
                     plot,

@@ -370,7 +370,6 @@ fn with_bins(
         inverted: d.inverted,
         freqs: Vec::new(),
         hold_db: None,
-        min_max_db: None,
         magnitude_db: Vec::new(),
         phase_wrapped_deg: Vec::new(),
         phase_unwrapped_deg: Vec::new(),

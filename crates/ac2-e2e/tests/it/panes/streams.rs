@@ -238,7 +238,13 @@ fn spectrograph_from_an_empty_daemon() -> R {
         size,
         now(),
     );
-    assert!(s.caption.contains(" · stopped"), "{}", s.caption);
+    // The spectrograph's own words end in its state; the curve's window follows, as the
+    // spectrum's caption would say it.
+    assert!(
+        s.caption.ends_with(" · stopped · Hann window"),
+        "{}",
+        s.caption
+    );
     assert!(filled(&d.st, 10));
     // W makes the spectrograph the only pane, its history kept.
     d.key("W");

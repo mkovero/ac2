@@ -14,13 +14,18 @@ fn now() -> crate::scenes::Now {
 /// A transfer frame of Main L (1), every column at `mag` and coherence `coh`, of
 /// configuration revision `rev`.
 fn tf_frame(t: &mut T, seq: u64, mag: f32, coh: f32, rev: u64) {
+    tf_frame_of(t, MeasId(1), seq, mag, coh, rev);
+}
+
+/// [`tf_frame`] of measurement `meas`.
+fn tf_frame_of(t: &mut T, meas: MeasId, seq: u64, mag: f32, coh: f32, rev: u64) {
     use ac2_client::{Latest, TopicFrame};
     use ac2_proto::FrameData;
     let mut f = ac2_proto::samples::tf_frame();
     f.stamp.seq = seq;
     f.stamp.config_rev = Rev(rev);
     if let FrameData::Tf(tf) = &mut f.data {
-        tf.meas = MeasId(1);
+        tf.meas = meas;
         tf.meta.math = None;
         tf.validity = vec![ac2_proto::frame::ValidityMask::NONE; tf.mag.len()];
         tf.coh = vec![coh; tf.mag.len()];
@@ -47,19 +52,36 @@ fn tf_frame(t: &mut T, seq: u64, mag: f32, coh: f32, rev: u64) {
     })));
 }
 
-/// The transfer pane's band of Main L as drawn: one `(lo, hi)` if every column shown has
-/// the same edges.
+/// The transfer pane's band of Main L as drawn, in dB to a thousandth: one `(lo, hi)` if
+/// every pixel of it has the same edges.
 fn tf_band(t: &T) -> Option<(f64, f64)> {
     let p = t.pane(PaneKind::Transfer);
+    let theme = Theme::dark();
     let size = ac2_scene::primitives::Viewport::new(1000.0, 600.0);
-    let s = crate::scenes::transfer(&t.st, p, &Theme::dark(), size, now());
-    let edges = s
+    let s = crate::scenes::transfer(&t.st, p, &theme, size, now());
+    let colour = s
         .traces
         .iter()
         .find(|c| c.key == ac2_scene::trace::TraceKey::Live(MeasId(1)))?
-        .min_max_db
-        .clone()?;
-    let shown: Vec<(f64, f64)> = edges.into_iter().filter(|e| e.0.is_finite()).collect();
+        .color;
+    let mag = s
+        .panes
+        .iter()
+        .find(|p| p.kind == ac2_scene::tf::TfPaneKind::Magnitude)?;
+    let ym = mag.y_axis.mapping;
+    let band = s
+        .scene
+        .layers
+        .iter()
+        .flat_map(|l| &l.bands)
+        .find(|b| b.color == colour.with_alpha(theme.fill_alpha))?;
+    let db = |px: f32| (ym.from_px(px) * 1000.0).round() / 1000.0;
+    let shown: Vec<(f64, f64)> = band
+        .points
+        .iter()
+        .filter(|p| p.y0.is_finite())
+        .map(|p| (db(p.y0), db(p.y1)))
+        .collect();
     let first = *shown.first()?;
     assert!(shown.iter().all(|e| *e == first), "{:?}", &shown[..4]);
     Some(first)
@@ -255,5 +277,136 @@ fn m_comes_back_with_the_layout_and_its_band_starts_empty() {
         tf_band(&u),
         Some((-2.0, -2.0)),
         "of this app's frames alone"
+    );
+}
+
+/// The switch is the pane's whatever view it shows, drawn in the magnitude view alone. A
+/// layout restored with it on in the phase view and a band put on by M before G stepped
+/// away read the same: M there flips nothing and says so, nothing is kept while it is not
+/// drawn, and back in the magnitude view the band starts empty.
+#[test]
+fn the_switch_in_another_view_is_kept_however_it_was_set() {
+    for restored in [true, false] {
+        let mut t = T::new();
+        t.st.apply(Msg::SelectMeas(MeasId(1)), &t.keys);
+        if restored {
+            let mut layout = t.st.pane_layout();
+            for pane in layout.panes_mut() {
+                if pane.kind == ac2_proto::model::layout::PaneKind::Transfer {
+                    pane.transfer_view = ac2_proto::model::layout::TransferView::Phase;
+                    pane.min_max = true;
+                }
+            }
+            let mut s = daemon_state();
+            for m in &mut s.measurements {
+                if m.id == MeasId(1) {
+                    m.layout = Some(layout.clone());
+                }
+            }
+            t = T::fresh();
+            t.connect(s);
+            t.st.apply(Msg::SelectMeas(MeasId(1)), &t.keys);
+        } else {
+            t.key("M");
+            tf_frame(&mut t, 2, 4.0, 1.0, 40);
+            assert_eq!(tf_band(&t), Some((4.0, 4.0)));
+            t.key("G");
+        }
+        assert_eq!(t.st.modes().transfer, TransferView::Phase, "{restored}");
+        assert!(t.st.modes().min_max, "{restored}");
+        t.key("M");
+        assert!(
+            t.st.modes().min_max,
+            "{restored}: M in the phase view flips nothing"
+        );
+        assert!(
+            t.last_toast().contains("on, the magnitude view only"),
+            "{restored}: {}",
+            t.last_toast()
+        );
+        tf_frame(&mut t, 3, 5.0, 1.0, 40);
+        assert!(
+            !t.st.rig.folded.min_max.contains_key(&MeasId(1)),
+            "{restored}: nothing kept while not drawn"
+        );
+        t.key("Shift+G");
+        assert_eq!(t.st.modes().transfer, TransferView::Magnitude, "{restored}");
+        assert_eq!(tf_band(&t), None, "{restored}: empty until a frame");
+        tf_frame(&mut t, 4, -1.0, 1.0, 40);
+        assert_eq!(tf_band(&t), Some((-1.0, -1.0)), "{restored}");
+    }
+}
+
+/// R starts over the band of every curve the pane draws one behind: the compared curves'
+/// with its own, as M put them on together.
+#[test]
+fn r_starts_over_the_compared_curves_bands_too() {
+    let mut t = T::fresh();
+    let mut s = daemon_state();
+    s.measurements
+        .push(super::meas(3, "Delay tower", super::transfer()));
+    t.connect(s);
+    t.st.apply(Msg::SelectMeas(MeasId(1)), &t.keys);
+    let p = t.pane(PaneKind::Transfer);
+    let picks = [Pick::here(EntryRef::Live { meas: MeasId(3) })];
+    t.st.layout.view_mut(p).expect("pane").with = With::of(&picks);
+    t.st.layout.focus = p;
+    t.key("M");
+    tf_frame(&mut t, 2, 1.0, 1.0, 40);
+    tf_frame_of(&mut t, MeasId(3), 3, 2.0, 1.0, 40);
+    assert!(t.st.rig.folded.min_max.contains_key(&MeasId(1)));
+    assert!(t.st.rig.folded.min_max.contains_key(&MeasId(3)));
+    t.key("R");
+    assert!(!t.st.rig.folded.min_max.contains_key(&MeasId(1)));
+    assert!(
+        !t.st.rig.folded.min_max.contains_key(&MeasId(3)),
+        "the compared curve's band starts over too"
+    );
+}
+
+/// The band is of the columns shown: a new coherence threshold shows others for the same
+/// frames, so the band starts over; a smoothing change is a new configuration and starts it
+/// over too; an offset moves the curve and its band together, keeping what it held.
+#[test]
+fn a_new_threshold_or_smoothing_starts_the_band_over_and_an_offset_moves_it() {
+    let mut t = T::new();
+    t.st.view.tf.coherence.blank_below = Some(0.5);
+    t.key("M");
+    tf_frame(&mut t, 2, 3.0, 1.0, 40);
+    tf_frame(&mut t, 3, -3.0, 1.0, 40);
+    assert_eq!(tf_band(&t), Some((-3.0, 3.0)));
+    t.st.view.tf.coherence.blank_below = None;
+    tf_frame(&mut t, 4, 1.0, 0.3, 40);
+    assert_eq!(
+        tf_band(&t),
+        Some((1.0, 1.0)),
+        "kept under the old threshold: gone"
+    );
+
+    let mut s = daemon_state();
+    for m in &mut s.measurements {
+        if m.id == MeasId(1) {
+            m.offset = ac2_proto::units::Db(6.0);
+        }
+    }
+    t.conn(mirror(s.clone()));
+    assert_eq!(tf_band(&t), Some((7.0, 7.0)), "the offset moves the band");
+
+    for m in &mut s.measurements {
+        if m.id == MeasId(1)
+            && let MeasKind::Transfer { config } = &mut m.config.kind
+        {
+            config.smoothing = Some(ac2_proto::model::Smoothing::of(
+                ac2_proto::model::SmoothingFraction::Sixth,
+            ));
+            m.config_rev = Rev(41);
+        }
+    }
+    t.conn(mirror(s));
+    tf_frame(&mut t, 5, -2.0, 1.0, 41);
+    assert_eq!(
+        tf_band(&t),
+        Some((4.0, 4.0)),
+        "smoothed: of the new frames alone"
     );
 }

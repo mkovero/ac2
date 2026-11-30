@@ -128,3 +128,40 @@ fn display_switches_travel_with_the_layout() {
     let on: Vec<bool> = sent.panes().iter().map(|p| p.min_max).collect();
     assert_eq!(on, [true, false, true]);
 }
+
+/// One rule for every mode of a pane: the screen `ui.toml` brings back stands until a
+/// measurement's row brings its layout, and then the layout's modes are the panes' — the
+/// reference harmonics and min/max as the transfer view and the chrome next to them.
+#[test]
+fn a_chosen_measurements_layout_wins_over_the_remembered_screen_for_every_mode() {
+    let mut t = T::fresh();
+    let toml = "[layout]\nfocus = 1\n\n[layout.tree]\npane = 1\n\n\
+                [[layout.panes]]\nid = 1\nkind = \"transfer\"\ntransfer_view = \"coherence\"\n\
+                chrome = \"no_grid\"\nsweep_reference = false\nmin_max = true\n";
+    let prefs = crate::prefs::UiPrefs::from_toml(toml).expect("ui.toml");
+    t.st.set_prefs(prefs);
+    let remembered = t.st.layout.views[&PaneId(1)].modes;
+    assert_eq!(remembered.transfer, TransferView::Coherence);
+    assert_eq!(remembered.chrome, PlotChrome::NoGrid);
+    assert!(!remembered.sweep_reference);
+    assert!(remembered.min_max);
+    let mut l = three_transfer(2);
+    l.panes_mut()[0].sweep_reference = true;
+    l.panes_mut()[0].min_max = false;
+    let mut s = rig();
+    s.measurements[1].layout = Some(l.clone());
+    t.connect(s);
+    assert_eq!(
+        t.st.layout.views[&PaneId(1)].modes,
+        remembered,
+        "the remembered screen until a row is chosen"
+    );
+    select(&mut t, 2);
+    assert_eq!(t.st.pane_layout(), l);
+    let first = t.st.layout.root.reading_order()[0];
+    let modes = t.st.layout.views[&first].modes;
+    assert_eq!(modes.transfer, TransferView::Magnitude);
+    assert_eq!(modes.chrome, PlotChrome::Bare);
+    assert!(modes.sweep_reference, "the layout's, as its views");
+    assert!(!modes.min_max, "the layout's, as its views");
+}

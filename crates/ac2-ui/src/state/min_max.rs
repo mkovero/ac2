@@ -14,6 +14,11 @@ pub struct MinMaxFold {
     /// another quantity and the band starts over. A delay has its own revision and moves
     /// nothing here: a tracked delay steps it all the time, and the magnitude stands.
     pub(super) rev: Rev,
+    /// The coherence threshold a transfer function's magnitude was blanked under when
+    /// folded: columns kept under another threshold are not the ones shown now, so a
+    /// changed threshold starts the band over. `None` for a spectrum, whose columns are
+    /// never blanked.
+    pub(super) blank_below: Option<f32>,
     pub band: MinMax,
 }
 
@@ -39,12 +44,12 @@ impl RigState {
             .retain(|id, e| revs.get(id).is_some_and(|r| *r == e.rev));
         for tf in d.latest.frames.values() {
             let shown;
-            let (meas, level, validity) = match &tf.frame.data {
-                FrameData::Spec(f) => (f.meas, &f.level, None),
-                FrameData::Rta(f) => (f.meas, &f.level, Some(f.validity.as_slice())),
+            let (meas, level, validity, blank) = match &tf.frame.data {
+                FrameData::Spec(f) => (f.meas, &f.level, None, None),
+                FrameData::Rta(f) => (f.meas, &f.level, Some(f.validity.as_slice()), None),
                 FrameData::Tf(f) if revs.contains_key(&f.meas) => {
                     shown = ac2_scene::trace::shown_magnitude(&f.mag, &f.coh, blank_below);
-                    (f.meas, &shown, Some(f.validity.as_slice()))
+                    (f.meas, &shown, Some(f.validity.as_slice()), blank_below)
                 }
                 _ => continue,
             };
@@ -61,8 +66,13 @@ impl RigState {
                 .or_insert_with(|| MinMaxFold {
                     at: None,
                     rev,
+                    blank_below: blank,
                     band: MinMax::default(),
                 });
+            if e.blank_below != blank {
+                e.blank_below = blank;
+                e.band = MinMax::default();
+            }
             match FoldedAt::next(e.at, stamp) {
                 NextFrame::Seen => continue,
                 NextFrame::Newer => {}
@@ -81,48 +91,55 @@ impl AppState {
     pub(super) fn min_max_wanted(&self) -> BTreeSet<MeasId> {
         let mut out = BTreeSet::new();
         for (&id, v) in &self.layout.views {
-            if !(self.ours(v) && v.modes.min_max && min_max_drawn(v)) {
-                continue;
-            }
-            let shown = self.pane_meas(id);
-            for m in self.measurements() {
-                if self.live_on_pane(v.kind, m, shown) || self.live_compared_on(v.kind, m, id) {
-                    out.insert(m.id);
-                }
+            if self.ours(v) && v.modes.min_max && min_max_drawn(v) {
+                out.extend(self.min_max_curves(id));
             }
         }
         out
     }
 
+    /// The live measurements pane `pane` draws a band behind when its min / max is on: its
+    /// own and those it draws as compared.
+    pub(super) fn min_max_curves(&self, pane: PaneId) -> Vec<MeasId> {
+        let Some(v) = self.layout.view(pane) else {
+            return Vec::new();
+        };
+        let shown = self.pane_meas(pane);
+        self.measurements()
+            .into_iter()
+            .filter(|m| {
+                self.live_on_pane(v.kind, m, shown) || self.live_compared_on(v.kind, m, pane)
+            })
+            .map(|m| m.id)
+            .collect()
+    }
+
     /// M: the focused pane's min / max on or off. On starts a band afresh for each curve
-    /// the pane draws; a view without such curves keeps it off.
+    /// the pane draws. The switch is the pane's, drawn in its curve (magnitude) view alone:
+    /// it stays as it is while the pane shows another view, however it was set (M, or a
+    /// layout restored in that view), and M there only says where the band is drawn, as a
+    /// switch flipped where nothing shows would be one nobody saw change.
     pub(super) fn toggle_min_max(&mut self) {
         let pane = self.layout.focus;
         let Some(v) = self.layout.view(pane).copied() else {
             return;
         };
-        let on = !v.modes.min_max;
-        if on && !min_max_drawn(&v) {
+        if !min_max_drawn(&v) {
+            let state = if v.modes.min_max { "on, " } else { "" };
             self.warn(match v.kind {
-                PaneKind::Spectrum => "min/max: the spectrum's curve view only (G steps the view)",
-                _ => "min/max: the magnitude view only (G steps the view)",
+                PaneKind::Spectrum => {
+                    format!("min/max: {state}the spectrum's curve view only (G steps the view)")
+                }
+                _ => format!("min/max: {state}the magnitude view only (G steps the view)"),
             });
             return;
         }
+        let on = !v.modes.min_max;
         self.modes_mut().min_max = on;
         if on {
             // A curve already kept for another pane starts over too: the band is of the
             // time since it went on, and there is one band per curve.
-            let shown = self.pane_meas(pane);
-            let drawn: Vec<MeasId> = self
-                .measurements()
-                .into_iter()
-                .filter(|m| {
-                    self.live_on_pane(v.kind, m, shown) || self.live_compared_on(v.kind, m, pane)
-                })
-                .map(|m| m.id)
-                .collect();
-            for id in drawn {
+            for id in self.min_max_curves(pane) {
                 self.rig.folded.min_max.remove(&id);
             }
         }
