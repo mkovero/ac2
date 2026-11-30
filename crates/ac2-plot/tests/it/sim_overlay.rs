@@ -158,6 +158,7 @@ fn ir_view_cursor_plate() {
     let view = ViewState::default();
     let axes = ac2_scene::view::IrAxes {
         cursor_ms: Some(20.0),
+        cursor_mark_ms: None,
         ..view.ir.axes
     };
     let sc = ac2_scene::ir::ir_scene(

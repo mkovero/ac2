@@ -609,6 +609,11 @@ pub fn ir(
     // A stored trace is no live stream: none of the measurement's banners apply to it.
     let idle = || status(st, &[], None, now);
     let stored = stored_irs(st, pane);
+    // The pane's measurement's mode (P) says whether its arrivals are marked, on whichever
+    // curve the view leads with, as the magnitude view tracks its followed curve.
+    let tracks = st
+        .pane_meas(pane)
+        .is_some_and(|m| st.rig.peak_of(m).tracks());
     let stored_curves = |theme: &Theme| -> Vec<IrCurve<'_>> {
         let colours = st.curve_colours(theme);
         stored
@@ -627,6 +632,7 @@ pub fn ir(
                 color: colours.trace(d.meta.id),
                 freshness: None,
                 selected: st.rig.selected_trace == Some(d.meta.id),
+                tracks,
             })
             .collect()
     };
@@ -685,6 +691,7 @@ pub fn ir(
                 color: meas_color(st, theme, m.id),
                 freshness: Some(freshness(st, ir)),
                 selected: false,
+                tracks,
             }),
             _ => None,
         });

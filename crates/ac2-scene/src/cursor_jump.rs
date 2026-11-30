@@ -157,13 +157,23 @@ pub fn jump(
     step: Step,
     prominence_db: f64,
 ) -> Option<f64> {
-    let found = landmarks(freqs, values, shown, kind, prominence_db);
-    // The cursor snaps to a column, so a landmark it sits on reads the same frequency: a
-    // hair of tolerance keeps the next press from finding the one it is on.
+    step_to(
+        &landmarks(freqs, values, shown, kind, prominence_db),
+        from_hz,
+        step,
+    )
+}
+
+/// Of `found` (ascending), the nearest above `from` (`Step::Up`) or below it; without a
+/// `from`, the first (up) or last (down). The cursor snaps to a column, so a landmark it
+/// sits on reads the same position: a hair of tolerance, relative to the position's size
+/// (a time axis has positions either side of 0), keeps the next press from finding the one
+/// it is on.
+pub fn step_to(found: &[f64], from: Option<f64>, step: Step) -> Option<f64> {
     let eps = 1e-9;
-    match (step, from_hz) {
-        (Step::Up, Some(f)) => found.into_iter().find(|x| *x > f * (1.0 + eps)),
-        (Step::Down, Some(f)) => found.into_iter().rev().find(|x| *x < f * (1.0 - eps)),
+    match (step, from) {
+        (Step::Up, Some(f)) => found.iter().copied().find(|x| *x > f + eps * f.abs()),
+        (Step::Down, Some(f)) => found.iter().rev().copied().find(|x| *x < f - eps * f.abs()),
         (Step::Up, None) => found.first().copied(),
         (Step::Down, None) => found.last().copied(),
     }

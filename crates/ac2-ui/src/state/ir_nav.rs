@@ -310,6 +310,7 @@ impl AppState {
                 let axes = self.ir_axes_mut();
                 *axes = IrAxes {
                     cursor_ms: axes.cursor_ms,
+                    cursor_mark_ms: axes.cursor_mark_ms,
                     ..IrAxes::default()
                 };
             }
@@ -331,6 +332,50 @@ impl AppState {
                 self.ir_cursor_at(p, to);
             }
             _ => {}
+        }
+    }
+
+    /// The cursor's jumps between arrivals and its mark on the focused transfer pane's IR
+    /// view, as on its magnitude view: the jumps go to the arrivals the view marks
+    /// ([`ac2_scene::ir::peaks`]) inside the time shown, standing out by the prominence
+    /// setting. An IR has no notches to step to.
+    pub(super) fn ir_cursor_command(&mut self, c: CommandId) {
+        use CommandId as C;
+        use ac2_scene::cursor_jump::Step;
+        let p = IrPane::Live;
+        let Some((_, t, _)) = self.ir_shown(p) else {
+            self.warn(format!("{}: no impulse response shown", Self::ir_title(p)));
+            return;
+        };
+        let step = match c {
+            C::NextPeak => Step::Up,
+            C::PrevPeak => Step::Down,
+            C::CursorMark => {
+                let axes = self.ir_axes_mut();
+                let at = *axes.cursor_ms.get_or_insert((t.lo + t.hi) / 2.0);
+                axes.cursor_mark_ms = Some(at);
+                return;
+            }
+            C::ClearMark => {
+                self.ir_axes_mut().cursor_mark_ms = None;
+                return;
+            }
+            _ => return,
+        };
+        let prominence = self.view.jump_prominence_db;
+        let to = self.ir_frame_of(p).and_then(|f| {
+            ac2_scene::ir::peaks::jump(
+                &f,
+                self.modes().ir(p),
+                t,
+                self.modes().ir.cursor_ms,
+                step,
+                prominence,
+            )
+        });
+        match to {
+            Some(ms) => self.ir_axes_mut().cursor_ms = Some(ms),
+            None => self.toast(ac2_scene::ir::peaks::none_text(step, prominence)),
         }
     }
 

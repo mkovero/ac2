@@ -410,6 +410,7 @@ pub fn hints(scope: Scope) -> &'static [Hint] {
                     hint(C::NudgeEarlier, "delay", 75),
                     hint(C::ResetAverage, "reset", 65),
                     hint(C::ZoomIn, "zoom time", 80),
+                    hint(C::Peaks, "peaks", 55),
                     hint(C::LevelFit, "fit level", 55),
                 ]
             }

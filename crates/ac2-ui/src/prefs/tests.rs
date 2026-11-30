@@ -118,6 +118,7 @@ fn a_panes_display_settings_round_trip() {
         amplitude: Some(Range::new(-0.5, 0.5)),
         level_db: Range::new(-90.0, 0.0),
         cursor_ms: None,
+        cursor_mark_ms: None,
     };
     m.leq = LeqLayout {
         style: LeqStyle::Tiles,

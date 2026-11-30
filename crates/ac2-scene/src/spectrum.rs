@@ -429,6 +429,12 @@ pub struct PeakRow {
     pub mark: Option<Rect>,
 }
 
+impl AsRef<str> for PeakRow {
+    fn as_ref(&self) -> &str {
+        &self.text
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpectrumScene {
     pub scene: Scene,

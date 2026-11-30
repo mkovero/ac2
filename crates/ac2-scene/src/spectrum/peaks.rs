@@ -120,7 +120,14 @@ fn find_levels(input: &PeakInput<'_>, dir: Extreme) -> Vec<Peak> {
     // parabola stands for the window's main lobe, which interpolated columns do not trace.
     let fit =
         |i: usize| input.narrow && (i.saturating_sub(1)..=(i + 1).min(n - 1)).all(|j| resolved[j]);
-    extremes(&input.freqs[..n], &v, dir, fit)
+    extremes(
+        &input.freqs[..n],
+        &v,
+        dir,
+        fit,
+        Spacing::Octaves,
+        PROMINENCE_DB,
+    )
 }
 
 /// Every extreme of `values` (dB, column-aligned with `freqs`; NaN where no extreme may
@@ -128,12 +135,61 @@ fn find_levels(input: &PeakInput<'_>, dir: Extreme) -> Vec<Peak> {
 /// [`SPACING_OCT`], the most outstanding (highest peak, deepest dip) first. `narrow`: the
 /// columns are points on a curve, not bands, and the frequency is interpolated.
 pub fn find_extremes(freqs: &[f64], values: &[f64], dir: Extreme, narrow: bool) -> Vec<Peak> {
-    extremes(freqs, values, dir, |_| narrow)
+    extremes(
+        freqs,
+        values,
+        dir,
+        |_| narrow,
+        Spacing::Octaves,
+        PROMINENCE_DB,
+    )
+}
+
+/// Every extreme of `values` (column-aligned with ascending `xs` on a linear axis, an
+/// impulse response's time; NaN where no extreme may be) pointing `dir` that stands out by
+/// `prominence_db`, merged to one per `spacing` (in `xs`'s unit), the most outstanding
+/// first, its position interpolated as a narrowband curve's. A linear axis has no octaves to
+/// space marks by and its origin is no edge: the spacing is the caller's, and every column
+/// may hold one.
+pub fn find_extremes_linear(
+    xs: &[f64],
+    values: &[f64],
+    dir: Extreme,
+    spacing: f64,
+    prominence_db: f64,
+) -> Vec<Peak> {
+    let axis = Spacing::Linear(spacing);
+    extremes(xs, values, dir, |_| true, axis, prominence_db)
+}
+
+/// How close two extremes are to be one.
+#[derive(Clone, Copy, Debug)]
+enum Spacing {
+    /// [`SPACING_OCT`] on a frequency axis, whose 0 Hz column holds none.
+    Octaves,
+    /// So far apart on a linear axis.
+    Linear(f64),
+}
+
+impl Spacing {
+    fn near(self, a: f64, b: f64) -> bool {
+        match self {
+            Self::Octaves => near(a, b),
+            Self::Linear(d) => (a - b).abs() < d,
+        }
+    }
 }
 
 /// [`find_extremes`] with the frequency interpolated at the columns where `fit` holds, read
 /// at the column elsewhere.
-fn extremes(freqs: &[f64], values: &[f64], dir: Extreme, fit: impl Fn(usize) -> bool) -> Vec<Peak> {
+fn extremes(
+    freqs: &[f64],
+    values: &[f64],
+    dir: Extreme,
+    fit: impl Fn(usize) -> bool,
+    spacing: Spacing,
+    prominence_db: f64,
+) -> Vec<Peak> {
     let n = freqs.len().min(values.len());
     let v: Vec<f64> = values[..n].iter().map(|x| dir.height(*x)).collect();
     let mut found: Vec<(usize, Peak)> = Vec::new();
@@ -142,7 +198,8 @@ fn extremes(freqs: &[f64], values: &[f64], dir: Extreme, fit: impl Fn(usize) -> 
         // A narrowband spectrum's 0 Hz column is the signal's offset and its window lobe,
         // with no place on a log axis: it holds no peak, though it is still the curve its
         // neighbour stands beside (so the lobe's flank is no peak either).
-        if !b.is_finite() || freqs[i] <= 0.0 {
+        let off_axis = matches!(spacing, Spacing::Octaves) && freqs[i] <= 0.0;
+        if !b.is_finite() || off_axis {
             continue;
         }
         let left = if i > 0 { v[i - 1] } else { f64::NAN };
@@ -152,7 +209,7 @@ fn extremes(freqs: &[f64], values: &[f64], dir: Extreme, fit: impl Fn(usize) -> 
         if !(left.is_nan() || b > left) || right > b {
             continue;
         }
-        if prominence(&v, i) < PROMINENCE_DB {
+        if prominence(&v, i) < prominence_db {
             continue;
         }
         let freq_hz = if fit(i) {
@@ -174,7 +231,7 @@ fn extremes(freqs: &[f64], values: &[f64], dir: Extreme, fit: impl Fn(usize) -> 
     found.sort_by(|a, b| dir.height(b.1.level).total_cmp(&dir.height(a.1.level)));
     let mut kept: Vec<Peak> = Vec::new();
     for (_, p) in found {
-        if !kept.iter().any(|k| near(k.freq_hz, p.freq_hz)) {
+        if !kept.iter().any(|k| spacing.near(k.freq_hz, p.freq_hz)) {
             kept.push(p);
         }
     }

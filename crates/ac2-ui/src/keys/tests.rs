@@ -871,11 +871,8 @@ fn the_ir_view_keeps_the_transfer_measurement_keys() {
     for chord in [
         "K",
         "Shift+K",
-        "P",
         "Shift+P",
-        "Right",
         "Shift+Right",
-        "Alt+D",
         "Z",
         "E",
         "U",
@@ -934,18 +931,23 @@ fn an_overlay_scope_takes_only_its_own_chords() {
 fn side_arrows_step_peaks_and_ctrl_pans() {
     let m = Keymap::default();
     let c = |s: &str| Chord::parse(s).expect(s);
-    for scope in [Scope::Transfer, Scope::Spectrum, Scope::Distortion] {
+    for scope in [
+        Scope::Transfer,
+        Scope::Spectrum,
+        Scope::Distortion,
+        Scope::Ir,
+    ] {
         for (chord, want) in [
             ("Right", CommandId::NextPeak),
             ("Left", CommandId::PrevPeak),
             ("Shift+Right", CommandId::NextNotch),
             ("Shift+Left", CommandId::PrevNotch),
         ] {
-            assert_eq!(
-                m.lookup(scope, c(chord)),
-                Some(want),
-                "{chord} in {scope:?}"
-            );
+            // An impulse response has arrivals to step to but no notches.
+            let want =
+                (scope != Scope::Ir || chord.starts_with("Left") || chord.starts_with("Right"))
+                    .then_some(want);
+            assert_eq!(m.lookup(scope, c(chord)), want, "{chord} in {scope:?}");
         }
     }
     for scope in Scope::ALL {
@@ -979,7 +981,7 @@ fn side_arrows_step_peaks_and_ctrl_pans() {
             assert_eq!(m.lookup(scope, c(chord)), None, "{chord} in {scope:?}");
         }
     }
-    for scope in [Scope::Ir, Scope::Spl, Scope::Programme, Scope::Dynamics] {
+    for scope in [Scope::Spl, Scope::Programme, Scope::Dynamics] {
         assert_eq!(m.lookup(scope, c("Left")), None, "{scope:?}");
     }
     // The comparison cursor's steps are the palette's.

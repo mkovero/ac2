@@ -44,6 +44,16 @@ pub struct IrScene {
     pub cursor: Option<IrCursor>,
     /// The plate the cursor's reading is on.
     pub readout_box: Option<crate::plate::PlateBox>,
+    /// The cursor read against its mark, when both are set and the cursor is drawn.
+    pub mark: Option<peaks::IrMark>,
+    /// The mark's plate.
+    pub mark_box: Option<crate::plate::PlateBox>,
+    /// The marked arrivals, loudest first, while the measurement's peak mode tracks (P).
+    pub peaks: Vec<peaks::IrPeakRow>,
+    /// The peak list as drawn on its plate.
+    pub peaks_list: Option<String>,
+    /// The peak list's plate.
+    pub peaks_box: Option<crate::plate::PlateBox>,
     /// Simulated reflections marked over a sweep's measured response
     /// ([`crate::room::sim_marks`]); `None` when none are drawn.
     pub sim: Option<crate::room::sim_marks::SimMarks>,
@@ -62,11 +72,14 @@ impl IrScene {
         self.readout_box
             .into_iter()
             .chain(self.legend_box.as_ref().map(|b| b.plate))
+            .chain(self.mark_box)
+            .chain(self.peaks_box)
             .collect()
     }
 }
 
 pub mod overlay;
+pub mod peaks;
 
 /// What the IR cursor reads: the sample nearest its time, as the view draws it.
 #[derive(Clone, Debug, PartialEq)]
@@ -383,6 +396,8 @@ fn per_pixel(xs: &[f32], ys: &[f32]) -> (Vec<f32>, Vec<f32>) {
 struct Extra<'a> {
     lines: Vec<(&'a IrFrame, Color, bool)>,
     legend: Vec<(crate::tf::LegendEntry, Color)>,
+    /// The lead's measurement tracks peaks (P): its arrivals are marked and listed.
+    tracks: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -584,6 +599,67 @@ fn draw(
             theme,
         )
     });
+    let avoid = |boxes: &[Option<Rect>]| -> Vec<Rect> {
+        legend_box
+            .iter()
+            .map(|b| b.rect)
+            .chain(boxes.iter().flatten().copied())
+            .collect()
+    };
+    let mark = cursor
+        .as_ref()
+        .and_then(|_| peaks::mark(frame, mode, axes, view.temperature_c));
+    let mark_box = mark.as_ref().map(|m| {
+        canvas::vline(
+            &mut c.data,
+            plot,
+            xm.to_px(m.t_ms),
+            canvas::mark_stroke(theme),
+        );
+        crate::plate::mark(
+            &mut c.overlay,
+            &m.lines,
+            plates_area,
+            readout_box.as_ref().map(|b| (b, &view.plates.readout)),
+            &avoid(&[readout_box.map(|b| b.rect)]),
+            &view.plates.mark,
+            view.plate_hover,
+            theme,
+        )
+    });
+    let peak_rows = if extra.tracks && values.is_some() {
+        peaks::mark_arrivals(
+            &mut c,
+            &peaks::Marking {
+                frame,
+                mode,
+                shown: trange,
+                xm: &xm,
+                ym: &ym,
+                plot,
+                floor: yrange.lo,
+                marks: chrome.peak_marks(),
+                color,
+            },
+            theme,
+        )
+    } else {
+        Vec::new()
+    };
+    let (peaks_list, peaks_box) = if extra.tracks && values.is_some() && chrome.peak_marks() {
+        let text = peaks::list_text(&peak_rows);
+        let b = crate::peak_marks::list_plate(
+            &mut c,
+            &text,
+            plates_area,
+            &avoid(&[readout_box.map(|b| b.rect), mark_box.map(|b| b.rect)]),
+            view,
+            theme,
+        );
+        (Some(text), Some(b))
+    } else {
+        (None, None)
+    };
     if let Some(n) = &note {
         c.overlay.labels.push(label(
             n.clone(),
@@ -607,6 +683,11 @@ fn draw(
         room: None,
         cursor,
         readout_box,
+        mark,
+        mark_box,
+        peaks: peak_rows,
+        peaks_list,
+        peaks_box,
         sim: None,
         legend: extra.legend.iter().map(|(e, _)| e.clone()).collect(),
         legend_box,
@@ -738,6 +819,11 @@ pub fn missing_scene(
         room: None,
         cursor: None,
         readout_box: None,
+        mark: None,
+        mark_box: None,
+        peaks: Vec::new(),
+        peaks_list: None,
+        peaks_box: None,
         sim: None,
         legend: Vec::new(),
         legend_box: None,

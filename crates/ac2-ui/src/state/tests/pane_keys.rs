@@ -166,8 +166,9 @@ fn the_ir_view_has_the_transfer_measurement_keys() {
         Overlay::Prompt(p) if p.kind == PromptKind::Delay(MeasId(1))
     ));
     t.key("Esc");
-    // Smoothing, peaks and the cursor jumps belong to the frequency plot.
-    for key in ["K", "Shift+K", "P", "ArrowRight", "Shift+ArrowRight", "B"] {
+    // Smoothing and the notch jumps belong to the frequency plot; a peak jump here moves
+    // the IR's cursor, not the frequency cursor.
+    for key in ["K", "Shift+K", "ArrowRight", "Shift+ArrowRight", "B"] {
         assert!(t.key(key).is_empty(), "{key}");
     }
     assert_eq!(t.st.view.cursor_hz, None);

@@ -9,6 +9,10 @@ impl AppState {
     /// The jump and mark [`CommandId`]s [`AppState::command`] routes here.
     pub(in crate::state) fn command_cursor(&mut self, c: CommandId) {
         use CommandId as C;
+        if self.layout.focus_kind() == PaneKind::Transfer && self.layout.focused().shows_ir() {
+            self.ir_cursor_command(c);
+            return;
+        }
         match c {
             C::NextPeak => self.cursor_jump(Landmark::Peak, Step::Up),
             C::PrevPeak => self.cursor_jump(Landmark::Peak, Step::Down),

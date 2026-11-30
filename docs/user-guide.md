@@ -2461,6 +2461,8 @@ pane's measurement through **off → hold → tracking → off**, the toast nami
 (`--peak` on `ac2 meas new tf|spectrum|rta` too). The mode is the measurement's, so every
 client shows it; the hold and the tracked marks are each app's own, started when the mode
 asks for them.
+The transfer pane's IR view steps the same mode; it has no hold line, and tracking there marks
+arrivals ([The impulse-response view](#the-impulse-response-view)).
 
 **Hold** draws, as a faint line over the live curve, the highest value each column has
 reached: a spectrum's level, a transfer function's magnitude. Invalid columns add nothing
@@ -3030,6 +3032,15 @@ when it has an IR, labelled as its legend row:
 `t = 0 at inserted delay 12.50 ms · 4.29 m @ 20 °C · pre-EQ`; else the live IR (or the first
 trace's, with no live IR). The IR travels with the trace in sessions, autosave and ac2 CSV
 exports.
+
+**Peaks and the mark.** **P** steps the transfer measurement's peak mode here as on its
+magnitude view ([Peaks (P)](#peaks-p)); while it tracks, the five loudest arrivals in the
+shown time (the direct sound and its reflections: maxima of |h|, or of the ETC in the ETC
+display) are marked and listed on the same plate, ranked by level in dB re the peak.
+**←/→** step the cursor between arrivals and **Alt+D** sets the mark, as in
+[Cursor jumps and the mark](#cursor-jumps-and-the-mark--shift-altd); the mark plate reads
+the time, path and level from mark to cursor (`Δ +2.0 ms · +0.69 m @ 20 °C · −12.0 dB`).
+An IR has no notches, so Shift+←/→ do nothing here.
 
 ## The measurement tree
 
@@ -5111,6 +5122,11 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | `Alt+.` | Delay +0.1 sample | `delay_up_fine` |
 | `,` | Delay −0.1 ms | `nudge_earlier` |
 | `.` | Delay +0.1 ms | `nudge_later` |
+| `→` | Next peak | `next_peak` |
+| `←` | Previous peak | `prev_peak` |
+| `Alt+D` | Cursor mark | `cursor_mark` |
+| `Alt+Shift+D` | Clear cursor mark | `clear_mark` |
+| `P` | Peaks | `peaks` |
 | `G` | Next view | `next_view` |
 | `Shift+G` | Previous view | `prev_view` |
 
@@ -5303,7 +5319,7 @@ The least used go first on a narrow pane; `G/Shift+G` steps the pane's views for
 |---|---|
 | Transfer function | `G/Shift+G` view · `A` show/hide · `X` find delay · `P` peaks · `M` min/max · `K` smoothing · `Alt+K` resolution · `H` all keys |
 | Spectrum / RTA | `S` start/stop · `P` peaks · `M` min/max · `G/Shift+G` view · `K` smoothing · `Shift+Home` fit level · `W` maximise · `H` all keys |
-| Transfer: impulse response view | `G/Shift+G` view · `S` start/stop · `X` find delay · `,/.` delay · `R` reset · `I` zoom time · `Shift+Home` fit level · `H` all keys |
+| Transfer: impulse response view | `G/Shift+G` view · `S` start/stop · `X` find delay · `,/.` delay · `R` reset · `I` zoom time · `P` peaks · `Shift+Home` fit level · `H` all keys |
 | SPL | `G/Shift+G` view · `Shift+F` F/S/I · `Z` A/C/Z · `Shift+L` windows · `W` maximise · `H` all keys |
 | Sweep / distortion | `Shift+S` new sweep · `G/Shift+G` view · `E` reference · `←/→` peak · `Alt+D` mark · `W` maximise · `Q` close pane · `H` all keys |
 | Programme | `R` reset · `Shift+R` reset all · `G/Shift+G` view · `T` grid · `W` maximise · `Q` close pane · `H` all keys |

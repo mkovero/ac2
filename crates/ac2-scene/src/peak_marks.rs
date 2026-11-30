@@ -6,7 +6,6 @@ use crate::canvas::{Canvas, anchor, label};
 use crate::legend::INSET;
 use crate::plate::{Metrics, PlateBox, PlateKind, PlatePlace};
 use crate::primitives::{Color, HAlign, Polyline, Rect, Stroke, VAlign};
-use crate::spectrum::PeakRow;
 use crate::spectrum::peaks::Extreme;
 use crate::theme::Theme;
 use crate::view::ViewState;
@@ -99,10 +98,10 @@ pub(crate) fn mark(
 /// [`TRACKED`](crate::spectrum::peaks::TRACKED) rows, a place without a peak reading no
 /// value: peaks come and go with the signal, and a list that grew and shrank with them
 /// would move every row under the eye that follows one.
-pub(crate) fn list_text(
+pub(crate) fn list_text<R: AsRef<str>>(
     name: Option<&str>,
-    max: &[PeakRow],
-    min: Option<&[PeakRow]>,
+    max: &[R],
+    min: Option<&[R]>,
     tail: Option<&str>,
 ) -> String {
     let mut lines: Vec<String> = Vec::new();
@@ -112,7 +111,7 @@ pub(crate) fn list_text(
         lines.push(head.to_owned());
         for k in 0..crate::spectrum::peaks::TRACKED.max(rows.len()) {
             lines.push(match rows.get(k) {
-                Some(r) => r.text.clone(),
+                Some(r) => r.as_ref().to_owned(),
                 None => format!("{}  {}", k + 1, crate::format::NO_VALUE),
             });
         }

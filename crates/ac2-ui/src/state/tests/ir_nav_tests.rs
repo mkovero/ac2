@@ -215,6 +215,38 @@ fn the_ir_cursor_reads_time_and_value() {
     assert_eq!(reading(&t), None);
 }
 
+/// ←/→ step the IR's cursor between the arrivals the view marks, Alt+D marks it, and the
+/// mark plate reads time, path and level from the mark; Shift+→ (a notch) does nothing.
+#[test]
+fn the_ir_cursor_steps_between_arrivals_and_reads_against_its_mark() {
+    let mut t = T::new();
+    t.conn(ir_event(1));
+    t.key("Alt+3");
+    let cursor = |t: &T| axes(t, IrPane::Live).cursor_ms;
+    t.key("ArrowRight");
+    assert_eq!(cursor(&t), Some(0.0));
+    t.key("ArrowRight");
+    assert!((cursor(&t).expect("on") - 0.4).abs() < 1e-9);
+    t.key("Alt+D");
+    t.key("ArrowRight");
+    assert!((cursor(&t).expect("on") - 1.5).abs() < 1e-9);
+    t.key("Shift+ArrowRight");
+    assert!((cursor(&t).expect("on") - 1.5).abs() < 1e-9);
+    let s = crate::scenes::ir(&t.st, t.ir_pane(), &t.keys, &Theme::dark(), SIZE, now());
+    let m = s.mark.expect("mark");
+    // 1.1 ms later: 0.38 m at 20 °C; −0.25 against 0.05 FS: +14.0 dB.
+    assert_eq!(
+        m.lines,
+        ["mark 0.4 ms", "Δ +1.1 ms · +0.38 m @ 20 °C · +14.0 dB"]
+    );
+    t.key("ArrowLeft");
+    assert!((cursor(&t).expect("on") - 0.4).abs() < 1e-9);
+    t.key("Alt+Shift+D");
+    assert_eq!(axes(&t, IrPane::Live).cursor_mark_ms, None);
+    // The frequency cursor is the transfer pane's own.
+    assert_eq!(t.st.view.cursor_hz, None);
+}
+
 fn sweep_with_ir(t: &mut T) {
     let (d, g) = sweep_data(14);
     let mut d = (*d).clone();

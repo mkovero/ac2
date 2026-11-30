@@ -1,0 +1,364 @@
+//! Arrivals on the IR view: the highest local maxima of the shown curve's level marked and
+//! listed as every tracking plot marks and lists peaks (P), the cursor's jumps between
+//! them (←/→), and the cursor's mark read against the cursor in time, path and level.
+//! The direct sound and each reflection are a maximum of the level standing out of the
+//! decay around it; a notch of an impulse response is a zero crossing, which says nothing,
+//! so the view has no dips.
+
+use ac2_proto::frame::IrFrame;
+
+use crate::axis::{Mapping, Range};
+use crate::canvas::Canvas;
+use crate::cursor_jump::{self, Step};
+use crate::format;
+use crate::primitives::{Color, Rect};
+use crate::spectrum::peaks::{Extreme, PROMINENCE_DB, Peak, TRACKED, find_extremes_linear};
+use crate::theme::Theme;
+use crate::view::{IrAxes, IrMode};
+
+use super::{extent, ir_values, times_ms};
+
+/// Marks one shown span holds side by side: arrivals closer than this fraction of the
+/// shown time are one. A frequency plot keeps marks [`SPACING_OCT`] apart, sixty across
+/// its ten octaves; an impulse response's time axis has no octaves, so the same density
+/// is taken from the span shown: zooming in parts what was one arrival into the reflections
+/// it was made of, as zooming a frequency plot shows finer detail.
+///
+/// [`SPACING_OCT`]: crate::spectrum::peaks::SPACING_OCT
+pub const MARKS_ACROSS: f64 = 60.0;
+
+/// The level of every sample as the view reads arrivals, dB re the peak: the ETC in the
+/// ETC view, else the magnitude |h| (the linear view's curve has a sign; how loud an
+/// arrival is does not).
+pub fn levels(frame: &IrFrame, mode: IrMode) -> Option<Vec<f64>> {
+    match mode {
+        IrMode::Etc => ir_values(frame, IrMode::Etc),
+        IrMode::Linear | IrMode::Log => ir_values(frame, IrMode::Log),
+    }
+}
+
+/// How far apart, ms, two arrivals in `shown` must be to be two ([`MARKS_ACROSS`]).
+pub fn spacing_ms(shown: Range) -> f64 {
+    (shown.hi - shown.lo).abs() / MARKS_ACROSS
+}
+
+/// Every arrival of `frame` in `shown` (ms re t = 0) standing out of the curve around it by
+/// `prominence_db`, loudest first; each [`Peak::freq_hz`] is its time, ms. Only the shown
+/// samples count: a peak only of a curve off screen is not one the view shows.
+pub fn arrivals(frame: &IrFrame, mode: IrMode, shown: Range, prominence_db: f64) -> Vec<Peak> {
+    let Some(v) = levels(frame, mode) else {
+        return Vec::new();
+    };
+    let t = times_ms(frame);
+    let v: Vec<f64> = t
+        .iter()
+        .zip(&v)
+        .map(|(t, v)| {
+            // A sample with no level is silence: lower than any arrival beside it.
+            if *t >= shown.lo && *t <= shown.hi {
+                if v.is_nan() { f64::NEG_INFINITY } else { *v }
+            } else {
+                f64::NAN
+            }
+        })
+        .collect();
+    find_extremes_linear(&t, &v, Extreme::Max, spacing_ms(shown), prominence_db)
+}
+
+/// Where the cursor at `from_ms` jumps on the IR: the next arrival later (`Step::Up`) or
+/// earlier in `shown` standing out by `prominence_db`, on its sample (the cursor snaps to
+/// one, so the next press goes on from there).
+pub fn jump(
+    frame: &IrFrame,
+    mode: IrMode,
+    shown: Range,
+    from_ms: Option<f64>,
+    step: Step,
+    prominence_db: f64,
+) -> Option<f64> {
+    let e = extent(frame);
+    let mut at: Vec<f64> = arrivals(frame, mode, shown, prominence_db)
+        .iter()
+        .filter_map(|p| e.snap(p.freq_hz))
+        .collect();
+    at.sort_by(f64::total_cmp);
+    at.dedup();
+    cursor_jump::step_to(&at, from_ms, step)
+}
+
+/// The toast when a jump on the IR finds nothing: `no later peak in view stands out by 3 dB`.
+pub fn none_text(step: Step, prominence_db: f64) -> String {
+    let way = match step {
+        Step::Up => "later",
+        Step::Down => "earlier",
+    };
+    format!(
+        "no {way} peak in view {}",
+        cursor_jump::prominence_text(prominence_db)
+    )
+}
+
+/// A marked arrival: where it is, what its row in the list says, and its mark.
+#[derive(Clone, Debug, PartialEq)]
+pub struct IrPeakRow {
+    /// Its time, ms re t = 0.
+    pub t_ms: f64,
+    /// Its level, dB re the peak ([`levels`]).
+    pub level_db: f64,
+    /// `1  12.34 ms  −6.0 dB`.
+    pub text: String,
+    /// The box its mark is drawn in; `None` off the plot and at *traces only*.
+    pub mark: Option<Rect>,
+}
+
+impl AsRef<str> for IrPeakRow {
+    fn as_ref(&self) -> &str {
+        &self.text
+    }
+}
+
+/// What the IR scene draws the arrivals with.
+pub(super) struct Marking<'a> {
+    pub frame: &'a IrFrame,
+    pub mode: IrMode,
+    pub shown: Range,
+    pub xm: &'a Mapping,
+    pub ym: &'a Mapping,
+    pub plot: Rect,
+    pub floor: f64,
+    pub marks: bool,
+    pub color: Color,
+}
+
+/// Finds and marks the loudest [`TRACKED`] arrivals shown, each at the point of the curve
+/// the view draws there (the linear view's signed sample, the dB views' level on the floor
+/// where it is under it), ranked as the list ranks them.
+pub(super) fn mark_arrivals(c: &mut Canvas, m: &Marking<'_>, theme: &Theme) -> Vec<IrPeakRow> {
+    let e = extent(m.frame);
+    let drawn = ir_values(m.frame, m.mode).unwrap_or_default();
+    let mut found = arrivals(m.frame, m.mode, m.shown, PROMINENCE_DB);
+    found.truncate(TRACKED);
+    found
+        .iter()
+        .enumerate()
+        .map(|(k, p)| {
+            let y = e
+                .nearest(p.freq_hz)
+                .and_then(|i| drawn.get(i).copied())
+                .map(|v| match m.mode {
+                    IrMode::Linear => v,
+                    _ if v.is_nan() => m.floor,
+                    _ => v.max(m.floor),
+                })
+                .unwrap_or(f64::NAN);
+            let half = crate::peak_marks::BOX_HALF;
+            let mark = crate::peak_marks::mark_rect(
+                m.xm.to_px(p.freq_hz),
+                m.ym.to_px(y),
+                half,
+                m.plot,
+                m.marks,
+            );
+            if let Some(r) = mark {
+                crate::peak_marks::mark(c, r, k + 1, Extreme::Max, m.color, m.plot, theme);
+            }
+            IrPeakRow {
+                t_ms: p.freq_hz,
+                level_db: p.level,
+                text: format!(
+                    "{}  {}  {}",
+                    k + 1,
+                    format::ir_time(p.freq_hz, e.dt_ms),
+                    format::db_readout(p.level)
+                ),
+                mark,
+            }
+        })
+        .collect()
+}
+
+/// The list as drawn: `max` and its [`TRACKED`] rows, a place without an arrival dim.
+pub(super) fn list_text(rows: &[IrPeakRow]) -> String {
+    crate::peak_marks::list_text::<IrPeakRow>(None, rows, None, None)
+}
+
+/// The cursor read against its mark on the IR.
+#[derive(Clone, Debug, PartialEq)]
+pub struct IrMark {
+    /// The sample the mark reads, ms re t = 0.
+    pub t_ms: f64,
+    /// `mark 1.25 ms`, then `Δ +2.50 ms · +0.86 m @ 20 °C · −6.0 dB`: how much later the
+    /// cursor is, the extra path that time is in air, and how much louder.
+    pub lines: Vec<String>,
+}
+
+/// The cursor (`axes.cursor_ms`) read against its mark (`axes.cursor_mark_ms`) on `frame`,
+/// each at its nearest sample, levels as [`levels`] reads them; `None` without both.
+pub fn mark(frame: &IrFrame, mode: IrMode, axes: &IrAxes, temp_c: f64) -> Option<IrMark> {
+    let (m, c) = axes.cursor_mark_ms.zip(axes.cursor_ms)?;
+    let e = extent(frame);
+    let (im, ic) = (e.nearest(m)?, e.nearest(c)?);
+    let lv = levels(frame, mode).unwrap_or_default();
+    let level = |i: usize| lv.get(i).copied().unwrap_or(f64::NAN);
+    let (tm, tc) = (e.time_of(im), e.time_of(ic));
+    let lines = vec![
+        format!("mark {}", format::ir_time(tm, e.dt_ms)),
+        format!(
+            "Δ {} · {}",
+            crate::readout::time_delta(tc - tm, e.dt_ms, temp_c),
+            format::db_readout(level(ic) - level(im))
+        ),
+    ];
+    Some(IrMark { t_ms: tm, lines })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::banner::Status;
+    use crate::ir::IrCtx;
+    use crate::ir::overlay::{IrCurve, ir_overlay_scene};
+    use crate::primitives::Viewport;
+    use crate::trace::TraceKey;
+    use crate::view::{IrView, PlotChrome, Style, ViewState};
+    use ac2_proto::frame::IrMeta;
+    use ac2_proto::units::{Hz, MeasId, Seconds};
+
+    /// 10 kHz, 41 samples from −0.5 ms: the direct sound (0.5 FS) at t = 0 and a
+    /// reflection 12 dB under it (0.125 FS) at 2 ms, silence between.
+    fn frame() -> IrFrame {
+        let mut linear = vec![0.0f32; 41];
+        linear[5] = 0.5;
+        linear[25] = -0.125;
+        IrFrame {
+            meas: MeasId(1),
+            meta: IrMeta {
+                sample_rate_hz: Hz(10_000.0),
+                t0: Seconds(-0.0005),
+                dt: Seconds(0.0001),
+                inserted_delay: Seconds(0.01),
+            },
+            linear,
+            etc: None,
+        }
+    }
+
+    const ALL: Range = Range::new(-0.5, 3.5);
+
+    #[test]
+    fn arrivals_are_the_direct_sound_and_its_reflection_loudest_first() {
+        let a = arrivals(&frame(), IrMode::Linear, ALL, PROMINENCE_DB);
+        assert_eq!(a.len(), 2);
+        assert!(a[0].freq_hz.abs() < 1e-9 && a[0].level.abs() < 1e-9);
+        assert!((a[1].freq_hz - 2.0).abs() < 1e-9);
+        assert!((a[1].level + 12.04).abs() < 0.01);
+        // Off screen it is no arrival of the view.
+        let a = arrivals(&frame(), IrMode::Log, Range::new(1.0, 3.5), PROMINENCE_DB);
+        assert_eq!(a.len(), 1);
+    }
+
+    #[test]
+    fn the_cursor_steps_from_arrival_to_arrival_in_time() {
+        let f = frame();
+        let j = |from, step| jump(&f, IrMode::Log, ALL, from, step, 3.0);
+        assert_eq!(j(None, Step::Up), Some(0.0));
+        assert_eq!(j(Some(0.0), Step::Up), Some(2.0));
+        assert_eq!(j(Some(2.0), Step::Up), None);
+        assert_eq!(j(Some(2.0), Step::Down), Some(0.0));
+        // From before t = 0, the first arrival is still ahead.
+        assert_eq!(j(Some(-0.3), Step::Up), Some(0.0));
+        assert_eq!(
+            none_text(Step::Up, 3.0),
+            "no later peak in view stands out by 3 dB"
+        );
+    }
+
+    #[test]
+    fn the_mark_reads_time_path_and_level_to_the_cursor() {
+        let axes = IrAxes {
+            cursor_ms: Some(2.0),
+            cursor_mark_ms: Some(0.0),
+            ..IrAxes::default()
+        };
+        let m = mark(&frame(), IrMode::Linear, &axes, 20.0).expect("mark");
+        assert_eq!(m.t_ms, 0.0);
+        // 2 ms at 343.21 m/s: 0.69 m; 0.125 / 0.5: −12.04 dB.
+        assert_eq!(
+            m.lines,
+            ["mark 0.0 ms", "Δ +2.0 ms · +0.69 m @ 20 °C · −12.0 dB"]
+        );
+        let none = IrAxes {
+            cursor_mark_ms: None,
+            ..axes
+        };
+        assert!(mark(&frame(), IrMode::Linear, &none, 20.0).is_none());
+    }
+
+    fn scene(tracks: bool, chrome: PlotChrome, axes: IrAxes) -> crate::ir::IrScene {
+        let f = frame();
+        let view = ViewState {
+            ir: IrView {
+                mode: IrMode::Log,
+                axes,
+            },
+            ..ViewState::default()
+        };
+        let curve = IrCurve {
+            key: TraceKey::Live(MeasId(1)),
+            name: "Main".into(),
+            tags: Vec::new(),
+            frame: Some(&f),
+            color: Color::WHITE,
+            freshness: None,
+            selected: false,
+            tracks,
+        };
+        ir_overlay_scene(
+            &[curve],
+            &IrCtx {
+                status: &Status::default(),
+                view: &view,
+                axes: &view.ir.axes,
+                style: Style {
+                    chrome,
+                    theme: &Theme::dark(),
+                },
+                size: Viewport::new(800.0, 300.0),
+            },
+            None,
+        )
+        .expect("scene")
+    }
+
+    #[test]
+    fn tracking_marks_and_lists_arrivals_in_fixed_rows() {
+        let s = scene(true, PlotChrome::Full, IrAxes::default());
+        assert_eq!(s.peaks.len(), 2);
+        assert!(s.peaks.iter().all(|p| p.mark.is_some()));
+        let list = s.peaks_list.expect("list");
+        let rows: Vec<&str> = list.lines().collect();
+        // The heading and five places, whatever the IR holds.
+        assert_eq!(rows.len(), 1 + TRACKED);
+        assert_eq!(rows[0], "max");
+        assert_eq!(rows[2], "2  2.0 ms  −12.0 dB");
+        assert_eq!(rows[3], "3  —");
+        assert!(s.peaks_box.is_some());
+        // Not tracking: nothing marked or listed.
+        let s = scene(false, PlotChrome::Full, IrAxes::default());
+        assert!(s.peaks.is_empty() && s.peaks_list.is_none());
+    }
+
+    #[test]
+    fn traces_only_hides_marks_list_and_mark_but_not_the_legend_rule() {
+        let axes = IrAxes {
+            cursor_ms: Some(2.0),
+            cursor_mark_ms: Some(0.0),
+            ..IrAxes::default()
+        };
+        let s = scene(true, PlotChrome::Full, axes);
+        assert!(s.mark_box.is_some() && s.mark.is_some());
+        let s = scene(true, PlotChrome::Bare, axes);
+        assert!(s.peaks.iter().all(|p| p.mark.is_none()));
+        assert!(s.peaks_list.is_none() && s.mark.is_none() && s.mark_box.is_none());
+    }
+}

@@ -66,6 +66,7 @@ pub(crate) fn set_display(m: &mut PaneModes, d: &wire::PaneDisplay) {
         amplitude: d.ir_axes.amplitude.map(range),
         level_db: range(d.ir_axes.level_db),
         cursor_ms: None,
+        cursor_mark_ms: None,
     };
     m.leq = LeqLayout {
         style: match d.leq.style {

@@ -64,6 +64,21 @@ pub fn arrival_difference(a_s: f64, b_s: f64, temp_c: f64) -> String {
     )
 }
 
+/// A time difference on an impulse response, signed, to the IR's sample (`dt_ms`), with the
+/// path in air it stands for: `+2.50 ms · +0.86 m @ 20 °C`.
+pub fn time_delta(d_ms: f64, dt_ms: f64, temp_c: f64) -> String {
+    if !d_ms.is_finite() {
+        return format::NO_VALUE.to_string();
+    }
+    let t = format::ir_time(d_ms.abs(), dt_ms);
+    let sign = if d_ms < 0.0 { format::MINUS } else { '+' };
+    format!(
+        "{sign}{t} · {} m @ {}",
+        format::signed(delay_distance_m(d_ms / 1000.0, temp_c), 2),
+        format::celsius(temp_c)
+    )
+}
+
 /// A row of a readout plate: its cells two spaces apart (`Main L  −3.2 dB  +41°`,
 /// `4.2 s ago  −23.5 dBFS (tone)`), the gap every plate uses so a row reads the same on
 /// each of them. What belongs to one cell (a value and its notes) is joined by ` · `.

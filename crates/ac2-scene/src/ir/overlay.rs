@@ -30,6 +30,8 @@ pub struct IrCurve<'a> {
     /// A live curve's: its tag (`stopped`, `STALE 3.2 s`) and whether it is dimmed.
     pub freshness: Option<Freshness>,
     pub selected: bool,
+    /// Its measurement's peak mode tracks (P): as the lead, its arrivals are marked.
+    pub tracks: bool,
 }
 
 impl IrCurve<'_> {
@@ -83,7 +85,7 @@ pub fn ir_overlay_scene(
         TraceKey::Stored(_) => Some(l.name.clone()),
         TraceKey::Live(_) => l.freshness.and_then(|f| f.tag()),
     };
-    let extra = if curves.len() > 1 {
+    let mut extra = if curves.len() > 1 {
         Extra {
             lines: curves
                 .iter()
@@ -102,10 +104,12 @@ pub fn ir_overlay_scene(
                     (c.entry(lead_delay), c.color)
                 })
                 .collect(),
+            tracks: false,
         }
     } else {
         Extra::default()
     };
+    extra.tracks = l.tracks;
     Some(draw(frame, l.color, l.freshness, tag, ctx, between, &extra))
 }
 
@@ -190,6 +194,7 @@ mod tests {
             color,
             freshness: None,
             selected: false,
+            tracks: false,
         }
     }
 

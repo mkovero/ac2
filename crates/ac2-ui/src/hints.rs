@@ -177,6 +177,7 @@ mod tests {
                 ",/. delay",
                 "R reset",
                 "I zoom time",
+                "P peaks",
                 "Shift+Home fit level",
                 "H all keys"
             ]

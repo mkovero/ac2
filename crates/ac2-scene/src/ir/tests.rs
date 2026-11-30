@@ -661,6 +661,7 @@ fn navigated_axes_are_drawn_as_chosen() {
         amplitude: Some(Range::new(-0.1, 0.1)),
         level_db: Range::new(-30.0, 0.0),
         cursor_ms: None,
+        cursor_mark_ms: None,
     };
     let draw = |mode| {
         ir_scene(

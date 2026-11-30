@@ -553,6 +553,8 @@ pub struct IrAxes {
     pub level_db: Range,
     /// The cursor's time, ms re t = 0.
     pub cursor_ms: Option<f64>,
+    /// The cursor's mark, ms re t = 0: the cursor then reads its differences from there.
+    pub cursor_mark_ms: Option<f64>,
 }
 
 impl IrAxes {
@@ -568,6 +570,7 @@ impl Default for IrAxes {
             amplitude: None,
             level_db: Self::DEFAULT_LEVEL_DB,
             cursor_ms: None,
+            cursor_mark_ms: None,
         }
     }
 }
