@@ -14,7 +14,27 @@ pub(crate) struct Gesture {
     /// The panes after its latest step.
     pub(super) ours: PaneLayout,
     /// Another client's layout of the measurement that came while it went on: the latest.
-    pub(super) theirs: Option<PaneLayout>,
+    pub(super) theirs: Theirs,
+}
+
+/// What another client did to the measurement's layout while a gesture went on. A cleared
+/// layout is an arrival like any other: kept apart from "nothing came", so the gesture's
+/// store never lands on a copy the other client cleared.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Theirs {
+    /// Nothing came: the gesture's layout is stored as it is.
+    Nothing,
+    /// Their layout, the latest that came.
+    Layout(PaneLayout),
+    /// They cleared the measurement's layout, latest.
+    Cleared,
+}
+
+impl Theirs {
+    /// What came, from the measurement's layout as the daemon now has it.
+    pub(super) fn arrived(l: Option<PaneLayout>) -> Self {
+        l.map_or(Self::Cleared, Self::Layout)
+    }
 }
 
 /// What a pane is, whatever it shows it with: its kind and what it shows.
@@ -144,9 +164,18 @@ impl AppState {
         }
         match g {
             Some(Gesture {
+                theirs: Theirs::Cleared,
+                ..
+            }) => {
+                // The daemon holds no layout: nothing stored over it. The panes stay as they
+                // are, as a cleared layout leaves them outside a gesture.
+                self.rig.layout_queue.calls.retain(|c| c.meas != id);
+                self.rig.layout_queue.queued.remove(&id);
+            }
+            Some(Gesture {
                 base,
                 ours,
-                theirs: Some(theirs),
+                theirs: Theirs::Layout(theirs),
             }) => {
                 self.rig.layout_queue.calls.retain(|c| c.meas != id);
                 self.rig.layout_queue.queued.remove(&id);

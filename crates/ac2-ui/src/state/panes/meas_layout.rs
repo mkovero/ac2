@@ -39,7 +39,7 @@ use crate::state::*;
 mod calls;
 mod gesture;
 
-use gesture::Gesture;
+use gesture::{Gesture, Theirs};
 
 /// The `meas.layout` calls in flight and the edits waiting behind them.
 #[derive(Clone, Debug, Default)]
@@ -271,7 +271,7 @@ impl AppState {
                     .get_or_insert_with(|| Gesture {
                         base: before.panes.clone(),
                         ours: before.panes.clone(),
-                        theirs: None,
+                        theirs: Theirs::Nothing,
                     })
                     .ours = ours;
                 q.due = Some((owner, self.now_s + DRAG_REST_S));
@@ -309,7 +309,7 @@ impl AppState {
         // unanswered: the gesture's store is made with it, and would otherwise overwrite it.
         if self.rig.layout_queue.due.is_some_and(|(id, _)| id == owner) {
             if let Some(g) = self.rig.layout_queue.gesture.as_mut() {
-                g.theirs = theirs;
+                g.theirs = Theirs::arrived(theirs);
             }
             return;
         }

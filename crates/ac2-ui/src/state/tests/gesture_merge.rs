@@ -68,6 +68,23 @@ fn arrive(t: &mut T, l: &PaneLayout) -> Vec<Request> {
     t.conn(mirror(s))
 }
 
+/// Another client clears the measurement's layout.
+fn arrive_cleared(t: &mut T) -> Vec<Request> {
+    let mut s = rig();
+    s.measurements[1].layout = None;
+    t.conn(mirror(s))
+}
+
+/// At rest after a cleared layout came last: nothing is stored over the cleared copy, and the
+/// panes stay as a cleared layout leaves them, none of an earlier arrival of theirs shown.
+fn assert_cleared_stands(t: &mut T, start: f64, panes: &PaneLayout) {
+    let r = rest(t, start);
+    assert!(layout_calls(&r).is_empty(), "{r:?}");
+    assert!(!t.st.rig.layout_queue.queued.contains_key(&MeasId(2)));
+    assert_eq!(t.st.meas(MeasId(2)).expect("TF 1").layout, None, "cleared");
+    assert_eq!(&t.st.pane_layout(), panes);
+}
+
 /// Same panes in the same places: their edit and the gesture's axes both stand, stored.
 #[test]
 fn the_same_panes_merge_theirs_and_the_gestures() {
@@ -137,6 +154,29 @@ fn a_restructured_layout_of_theirs_wins_whole() {
     let r = rest(&mut t, start);
     assert!(layout_calls(&r).is_empty(), "{r:?}");
     assert_eq!(t.st.pane_layout(), l, "theirs, whole");
+}
+
+/// Their layout and then their clearing of it during one gesture: the clearing came last and
+/// wins whole; nothing is stored over it.
+#[test]
+fn a_cleared_layout_after_theirs_wins_whole() {
+    let mut t = T::fresh();
+    let (_, start) = zoomed(&mut t, 0);
+    let panes = t.st.pane_layout();
+    let l = theirs(&panes, |p| p.min_max = true);
+    arrive(&mut t, &l);
+    arrive_cleared(&mut t);
+    assert_cleared_stands(&mut t, start, &panes);
+}
+
+/// Only a clearing came during the gesture: it wins whole as well.
+#[test]
+fn a_cleared_layout_alone_wins_whole() {
+    let mut t = T::fresh();
+    let (_, start) = zoomed(&mut t, 0);
+    let panes = t.st.pane_layout();
+    arrive_cleared(&mut t);
+    assert_cleared_stands(&mut t, start, &panes);
 }
 
 /// Two panes alike in all but their axes: the gesture's axes stay on the pane it moved,
