@@ -504,7 +504,6 @@ fn rig_away(
     if resp.clicked() && !focused {
         app.dispatch(Msg::FocusPane(id));
     }
-    pane_context_menu(app, &resp, id, ch);
 }
 
 /// One pane in `rect`: its frame, title strip, plot and hint line (or, on the stage, its

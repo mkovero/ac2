@@ -1,9 +1,9 @@
 //! Navigation of the impulse-response pictures (the transfer and sweep panes' IR views):
 //! the same keys and mouse gestures as the frequency panes, on a time axis. I / O and the
-//! wheel zoom time, ←/→ and a drag pan it, Ctrl+I / Ctrl+O, Ctrl+↑/↓ and Ctrl / Shift+wheel move
+//! wheel zoom time, Ctrl+←/→ and a drag pan it, Ctrl+I / Ctrl+O, Ctrl+↑/↓ and Ctrl / Shift+wheel move
 //! the amplitude (linear) or dB (log, ETC) axis, Home shows the whole IR, Shift+Home frames
-//! the curve, Ctrl+Home goes back to the defaults; C, Shift+←/→ and a click place the
-//! cursor. Navigation only: the IR is drawn as received.
+//! the curve, Ctrl+Home goes back to the defaults; C and a click place the cursor (its
+//! steps are palette commands). Navigation only: the IR is drawn as received.
 
 use std::borrow::Cow;
 

@@ -127,6 +127,19 @@ fn right_click_menu_runs_a_pane_command() {
     assert_eq!(h.state().state.overlay, Overlay::None);
     assert_eq!(h.state().state.layout.focus, pane);
 
+    // Any other key closes it too and goes no further: H would open the help overlay, as
+    // Space would arm the stimulus.
+    right_click(&mut h, rect.center());
+    assert!(h.state().context_menu.is_some());
+    h.key_press(Key::H);
+    settle(&mut h, 2);
+    assert!(labels(&h, "All commands").is_empty());
+    assert_eq!(
+        h.state().state.overlay,
+        Overlay::None,
+        "the key stopped at the menu"
+    );
+
     // Its last row opens the palette.
     right_click(&mut h, rect.center());
     row_click(&mut h, "All commands");

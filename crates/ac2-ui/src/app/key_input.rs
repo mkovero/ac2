@@ -28,14 +28,15 @@ impl App {
                     modifiers,
                     ..
                 } => {
-                    // A right-click menu is the mouse's: a key closes it, and Esc does
-                    // nothing else (it must not also stop the stimulus); Shift+Esc still
-                    // stops it from anywhere.
+                    // A right-click menu is the mouse's: a key closes it and does nothing
+                    // else. The hand is on the mouse and the eye on the menu, so a key that
+                    // went on to the pane could arm or fire the stimulus unseen. Shift+Esc
+                    // alone goes through: it stops the stimulus from anywhere.
                     if let Some(menu) = self.context_menu.take()
                         && egui::Popup::is_id_open(ctx, menu)
                     {
                         egui::Popup::close_id(ctx, menu);
-                        if Chord::from_event(key, modifiers) == Chord::key(Key::Escape) {
+                        if Chord::from_event(key, modifiers) != crate::keys::STOP_ANYWHERE {
                             continue;
                         }
                     }

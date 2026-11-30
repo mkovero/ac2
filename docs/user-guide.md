@@ -2461,7 +2461,7 @@ cancels every `1/τ` Hz), the list ends with the spacing, the delay it implies a
 path it stands for at the session's air temperature: `comb Δf 1.00 kHz · 1.00 ms · 0.34 m
 @ 20 °C`. An uneven set shows nothing. The cursor mark reads the same comb from a chosen
 pair of notches and asks for less: one third notch one spacing beyond the pair ([Cursor
-jumps and the mark](#cursor-jumps-and-the-mark-altp-altn-altd)). A spectrum's list has no
+jumps and the mark](#cursor-jumps-and-the-mark--shift-altd)). A spectrum's list has no
 comb line: the gaps between a tone's harmonics are evenly spaced too, and would read as a
 comb that is not there.
 
@@ -3412,7 +3412,7 @@ the note stays. **T** to traces only hides it with the cursor's values.
 | **Shift+I** | straight to the impulse response and back |
 | **E** | the reference input's own harmonics shown / hidden in this pane |
 | **V** / **Shift+V** | step through the pane's sweep's runs, selecting each |
-| **Alt+P** / **Alt+Shift+P**, **Alt+N** / **Alt+Shift+N** | on the response view, the cursor to the next peak / notch of the fundamental up / down in frequency ([Cursor jumps and the mark](#cursor-jumps-and-the-mark-altp-altn-altd)) |
+| **→** / **←**, **Shift+→** / **Shift+←** | on the response view, the cursor to the next peak / notch of the fundamental up / down in frequency ([Cursor jumps and the mark](#cursor-jumps-and-the-mark--shift-altd)) |
 | **Alt+D** / **Alt+Shift+D** | drop the cursor's mark / clear it: the cursor then reads its difference from the mark on the fundamental, on a plate in a bottom corner of the fundamental's plot |
 
 ### Low-frequency harmonics (LF harmonics: fine)
