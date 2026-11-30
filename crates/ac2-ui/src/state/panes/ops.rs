@@ -102,6 +102,7 @@ impl AppState {
         };
         v.chrome = modes.chrome;
         v.distortion.reference = modes.sweep_reference;
+        v.distortion.peaks = modes.sweep_peaks;
         v.tf.phase = modes.phase;
         v.tf.coherence_placement = modes.coherence_placement;
         v.distortion.unit = modes.distortion_unit;

@@ -200,6 +200,7 @@ mod tests {
                 "G/Shift+G view",
                 "E reference",
                 "←/→ peak",
+                "P peaks",
                 "Alt+D mark",
                 "W maximise",
                 "Q close pane",

@@ -207,6 +207,9 @@ struct PaneEntryFile {
     programme_view: ViewName<ProgrammeViewFile>,
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     sweep_reference: bool,
+    /// The sweep pane's peaks and dips are marked (P).
+    #[serde(default, skip_serializing_if = "is_false")]
+    sweep_peaks: bool,
     #[serde(default, skip_serializing_if = "ChromeFile::is_full")]
     chrome: ChromeFile,
     /// The min / max band is on (its contents are never kept).
@@ -272,6 +275,7 @@ impl PaneEntryFile {
                 ac2_scene::view::ProgrammeMode::Goniometer => ProgrammeViewFile::Goniometer,
             }),
             sweep_reference: m.sweep_reference,
+            sweep_peaks: m.sweep_peaks,
             chrome: ChromeFile::of(m.chrome),
             min_max: m.min_max,
             dynamics: DynamicsFile::of(&m.dynamics),
@@ -363,6 +367,7 @@ impl PaneEntryFile {
                     ProgrammeViewFile::Goniometer => ac2_scene::view::ProgrammeMode::Goniometer,
                 },
                 sweep_reference: self.sweep_reference,
+                sweep_peaks: self.sweep_peaks,
                 dynamics: self
                     .dynamics
                     .as_ref()

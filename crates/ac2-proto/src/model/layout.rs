@@ -236,6 +236,8 @@ pub struct LayoutPane {
     pub programme_view: ProgrammeView,
     /// The sweep pane draws the reference input's own harmonics behind the measurement's.
     pub sweep_reference: bool,
+    /// The sweep pane marks and lists its response's peaks and dips (P).
+    pub sweep_peaks: bool,
     /// The Dynamics pane's view and picks.
     pub dynamics: DynamicsPane,
     /// How much of the plot besides the curves.

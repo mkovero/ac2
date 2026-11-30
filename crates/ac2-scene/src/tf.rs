@@ -909,7 +909,7 @@ pub fn transfer_scene(
 }
 
 pub mod bins;
-mod extremes;
+pub(crate) mod extremes;
 mod line;
 mod mark;
 pub use extremes::{Comb, TfExtremes};

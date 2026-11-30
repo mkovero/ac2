@@ -99,6 +99,7 @@
        "sweep_view": "response",
        "programme_view": "meters",
        "sweep_reference": false,
+       "sweep_peaks": true,
        "dynamics": {
         "view": "envelopes",
         "a": {
@@ -238,6 +239,7 @@
         "sweep_view": "response",
         "programme_view": "meters",
         "sweep_reference": false,
+        "sweep_peaks": true,
         "dynamics": {
          "view": "envelopes",
          "a": {
@@ -340,6 +342,7 @@
         "sweep_view": "response",
         "programme_view": "goniometer",
         "sweep_reference": false,
+        "sweep_peaks": true,
         "dynamics": {
          "view": "envelopes",
          "a": {

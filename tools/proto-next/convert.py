@@ -307,13 +307,15 @@ PANE_DISPLAY = {
 
 def pane_display(node):
     """`node` with every pane layout under it (a map with `chrome` and `content`) in the 15
-    shape: `sweep_reference`, `min_max` and `display` as a pane showed them before it kept
-    them (the reference harmonics on, no min/max band, a new pane's display), and the
+    shape: `sweep_reference`, `sweep_peaks`, `min_max` and `display` as a pane showed them
+    before it kept them (the reference harmonics on, no peaks on a sweep's response, no
+    min/max band, a new pane's display), and the
     spectrum split over its spectrograph, a view no longer offered, as the curve."""
     if isinstance(node, dict):
         out = {k: pane_display(v) for k, v in node.items()}
         if "chrome" in out and "content" in out:
             out.setdefault("sweep_reference", True)
+            out.setdefault("sweep_peaks", False)
             out.setdefault("min_max", False)
             out.setdefault("display", copy.deepcopy(PANE_DISPLAY))
             if out.get("spectrum_view") == "spectrum_spectrograph":

@@ -122,6 +122,8 @@ pub struct PaneModes {
     pub programme: ac2_scene::view::ProgrammeMode,
     /// The sweep's reference input's own harmonics behind the measurement's (E).
     pub sweep_reference: bool,
+    /// The sweep's response peaks and dips marked and listed (P).
+    pub sweep_peaks: bool,
     /// A Dynamics pane's view, curves A and B and the picked step.
     pub dynamics: ac2_scene::dynamics::DynamicsModes,
     /// Grid, labels and cursor (T), whatever the pane shows.
@@ -155,6 +157,7 @@ impl Default for PaneModes {
             sweep: SweepMode::Response,
             programme: ac2_scene::view::ProgrammeMode::Meters,
             sweep_reference: true,
+            sweep_peaks: false,
             dynamics: ac2_scene::dynamics::DynamicsModes::default(),
             chrome: PlotChrome::Full,
             min_max: false,

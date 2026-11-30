@@ -230,6 +230,7 @@ pub fn pane_layout() -> PaneLayout {
         sweep_view: SweepView::Response,
         programme_view: ProgrammeView::Meters,
         sweep_reference: false,
+        sweep_peaks: true,
         dynamics: DynamicsPane {
             view: DynamicsView::Envelopes,
             a: DynamicsSide::Curve {

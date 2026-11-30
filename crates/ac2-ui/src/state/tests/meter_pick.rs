@@ -16,6 +16,7 @@ fn spl_pane(meas: u32) -> PaneLayout {
             sweep_view: wire::SweepView::Response,
             programme_view: wire::ProgrammeView::Meters,
             sweep_reference: true,
+            sweep_peaks: false,
             dynamics: ac2_proto::model::layout::DynamicsPane::default(),
             chrome: wire::PlotChrome::Full,
             min_max: false,

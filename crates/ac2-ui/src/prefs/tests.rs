@@ -417,6 +417,7 @@ pub(super) fn two_panes() -> PanesPrefs {
                     sweep: SweepMode::Ir(IrMode::Etc),
                     programme: ac2_scene::view::ProgrammeMode::Goniometer,
                     sweep_reference: false,
+                    sweep_peaks: true,
                     // Curves A and B are not kept in the file: they stay the defaults.
                     dynamics: ac2_scene::dynamics::DynamicsModes {
                         view: ac2_proto::model::layout::DynamicsView::Release,
@@ -486,6 +487,7 @@ fn layout_window_and_hold_round_trip() {
         "transfer_view = \"ir_log\"",
         "sweep_view = \"etc\"",
         "sweep_reference = false",
+        "sweep_peaks = true",
         "chrome = \"traces_only\"",
         "[window]",
         "y = -20",

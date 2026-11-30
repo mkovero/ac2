@@ -311,6 +311,25 @@ fn sweep_from_the_dialog_to_the_distortion_pane() {
     assert!(reference(&t));
     assert!(t.last_toast().ends_with(": reference harmonics shown"));
 
+    // P marks the response's peaks and dips, as on the transfer pane: tracking or off (a
+    // stored run holds nothing), kept with the pane; the response view only.
+    let peaks = |t: &T| t.st.kind_modes(PaneKind::Distortion).sweep_peaks;
+    assert!(!peaks(&t), "off by default");
+    t.key("P");
+    assert!(peaks(&t) && t.st.view_for(pane).distortion.peaks);
+    assert!(
+        t.last_toast().ends_with(": peaks: tracking"),
+        "{}",
+        t.last_toast()
+    );
+    t.key("Shift+I");
+    t.key("P");
+    assert!(peaks(&t), "the IR view leaves it");
+    t.key("Shift+I");
+    t.key("P");
+    assert!(!peaks(&t));
+    assert!(t.last_toast().ends_with(": peaks off"));
+
     // The dialog turned the focused transfer pane into the sweep pane; its list turns it
     // back.
     t.show(PaneKind::Transfer);

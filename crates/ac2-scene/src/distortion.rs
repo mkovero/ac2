@@ -23,6 +23,7 @@ use crate::view::Style;
 use crate::view::{DistortionUnit, ViewState};
 
 mod mark;
+mod peaks;
 pub(crate) mod plates;
 mod reading;
 mod sweep_ir;
@@ -72,6 +73,12 @@ pub struct DistortionScene {
     pub mark: Option<crate::readout::MarkReadout>,
     /// The mark's plate, in a bottom corner of the fundamental's plot unless dragged.
     pub mark_box: Option<crate::plate::PlateBox>,
+    /// The response's peaks and dips (P), marked on the fundamental; `None` unless asked.
+    pub extremes: Option<crate::tf::TfExtremes>,
+    /// Their list as drawn, and its plate at the distortion plot's bottom right: the
+    /// fundamental's plot is a third of the pane, too low for the list's fixed rows.
+    pub extremes_list: Option<String>,
+    pub extremes_box: Option<crate::plate::PlateBox>,
     /// Where an order reads within [`REFERENCE_BOUND_DB`] of the reference's own
     /// ([`near_reference_text`]), one line each, along the bottom of the distortion plot
     /// at its full length (a plate cuts a line to its width, and this one says which
@@ -98,6 +105,7 @@ impl DistortionScene {
             .into_iter()
             .chain(self.readout_box)
             .chain(self.mark_box)
+            .chain(self.extremes_box)
             .collect()
     }
 }
@@ -706,6 +714,33 @@ pub fn distortion_scene(
             theme,
         )
     });
+    let extremes = sweep.filter(|_| view.distortion.peaks).map(|(t, _)| {
+        peaks::extremes(
+            &mut c,
+            &t,
+            fundamental,
+            &xm,
+            &y_fundamental.mapping,
+            view,
+            theme,
+        )
+    });
+    // The list goes with the readings: traces only (T) hides it, as on the transfer view.
+    let (extremes_list, extremes_box) = extremes
+        .as_ref()
+        .filter(|_| view.chrome.peak_marks())
+        .map(|e| {
+            let text = crate::tf::extremes::list_text(e, !compared.is_empty());
+            let avoid: Vec<Rect> = legend_box
+                .iter()
+                .map(|b| b.rect)
+                .chain(readout_box.map(|b| b.rect))
+                .chain(mark_box.map(|b| b.rect))
+                .collect();
+            let b = crate::peak_marks::list_plate(&mut c, &text, plot, &avoid, view, theme);
+            (text, b)
+        })
+        .unzip();
     // Bottom up from the plot's lower edge, clear of the frequency labels under it.
     let row_h = theme.small_font_size * 1.25 + 2.0;
     for (k, line) in near_reference.iter().rev().enumerate() {
@@ -742,6 +777,9 @@ pub fn distortion_scene(
         readout_box,
         mark,
         mark_box,
+        extremes,
+        extremes_list,
+        extremes_box,
         near_reference,
         unresolved_response,
         unresolved_harmonics,

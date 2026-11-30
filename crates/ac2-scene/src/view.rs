@@ -617,6 +617,8 @@ pub struct DistortionView {
     pub range_db: Range,
     /// The reference input's own orders drawn behind the measurement's, as context.
     pub reference: bool,
+    /// The response's peaks and dips marked and listed (P).
+    pub peaks: bool,
     /// The axes and cursor of its impulse-response view.
     pub ir: IrAxes,
 }
@@ -627,6 +629,7 @@ impl Default for DistortionView {
             unit: DistortionUnit::Db,
             range_db: Range::new(-100.0, 0.0),
             reference: true,
+            peaks: false,
             ir: IrAxes::default(),
         }
     }

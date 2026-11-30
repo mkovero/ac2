@@ -6,7 +6,7 @@
 
 use crate::state::*;
 use ac2_proto::model::layout::EntryRef;
-use ac2_proto::model::{Colormap, SpectrumDisplay};
+use ac2_proto::model::{Colormap, PeakMode, SpectrumDisplay};
 
 impl AppState {
     /// How measurement `m`'s curves draw: its own display, a math trace its owner's (as it
@@ -120,6 +120,10 @@ impl AppState {
     /// hold and the tracked peaks are this app's, kept while the mode asks for them, so
     /// each hold starts afresh).
     pub(in crate::state) fn step_peak_mode(&mut self, out: &mut Vec<Request>) {
+        if self.layout.focus_kind() == PaneKind::Distortion {
+            self.toggle_sweep_peaks();
+            return;
+        }
         let mut m = match self.peak_target() {
             Ok(m) => m,
             Err(e) => {
@@ -134,6 +138,28 @@ impl AppState {
         let what = format!("{}: {}", m.config.name, mode.name());
         let cmd = self.meas_update(m.id, m.config);
         self.call(out, cmd, what);
+    }
+
+    /// P on a sweep pane: its response's peaks and dips marked and listed, or not. A stored
+    /// run never changes, so there is nothing to hold: the pane's switch is tracking or off,
+    /// kept with the pane as its other switches are.
+    fn toggle_sweep_peaks(&mut self) {
+        let title = self.layout.focused().title();
+        let m = self.modes_mut();
+        if m.sweep != SweepMode::Response {
+            let state = if m.sweep_peaks { "tracking, " } else { "" };
+            self.warn(format!(
+                "peaks: {state}the response view only (G steps the view)"
+            ));
+            return;
+        }
+        m.sweep_peaks = !m.sweep_peaks;
+        let mode = if m.sweep_peaks {
+            PeakMode::Track
+        } else {
+            PeakMode::Off
+        };
+        self.toast(format!("{title}: {}", mode.name()));
     }
 
     /// Shift+B: the next spectrograph span.

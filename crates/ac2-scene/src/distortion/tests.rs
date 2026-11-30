@@ -7,6 +7,7 @@ use ac2_proto::model::*;
 use ac2_proto::units::*;
 
 mod chrome;
+mod peaks;
 
 const SIZE: Viewport = Viewport::new(900.0, 500.0);
 /// What the pane is told to say without a run.

@@ -2490,6 +2490,10 @@ dropped there).
 - **Transfer function.** The selected curve when the pane shows it (a click on its legend
   row selects it), else the pane's own. It reads the magnitude as drawn: smoothed, with its
   offset, without coherence-blanked or invalid columns.
+- **Sweep.** The fundamental of the run the pane shows, read as a transfer function's
+  magnitude, the list at the distortion plot's bottom right. A stored run has nothing to
+  hold, so **P** there turns tracking on and off (`peaks: tracking`, `peaks off`), a
+  switch of the pane kept with its layout as **E** is; on the response view only.
 
 A peak is a maximum that stands at least 6 dB above the dips on both sides of it (each
 dip the lowest point before the curve rises higher than the peak; an averaged noise floor
@@ -3485,6 +3489,7 @@ the note stays. **T** to traces only hides it with the cursor's values.
 | **G** / **Shift+G** | response & distortion → **impulse response** (harmonics' impulses marked; **T** to traces only hides the marks) linear → log → ETC → **room parameters** table alone, as large as it fits (read across a room; **W** maximises) → back |
 | **Shift+I** | straight to the impulse response and back |
 | **E** | the reference input's own harmonics shown / hidden in this pane |
+| **P** | the fundamental's peaks and dips marked and listed, or not ([Peaks (P)](#peaks-p)) |
 | **V** / **Shift+V** | step through the pane's sweep's runs, selecting each |
 | **→** / **←**, **Shift+→** / **Shift+←** | on the response view, the cursor to the next peak / notch of the fundamental up / down in frequency ([Cursor jumps and the mark](#cursor-jumps-and-the-mark--shift-altd)) |
 | **Alt+D** / **Alt+Shift+D** | drop the cursor's mark / clear it: the cursor then reads its difference from the mark on the fundamental, on a plate in a bottom corner of the fundamental's plot |
@@ -5151,6 +5156,7 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | `Shift+←` | Previous notch | `prev_notch` |
 | `Alt+D` | Cursor mark | `cursor_mark` |
 | `Alt+Shift+D` | Clear cursor mark | `clear_mark` |
+| `P` | Peaks | `peaks` |
 | `G` | Next view | `next_view` |
 | `Shift+G` | Previous view | `prev_view` |
 | `Shift+I` | Sweep IR view | `sweep_ir` |
@@ -5321,7 +5327,7 @@ The least used go first on a narrow pane; `G/Shift+G` steps the pane's views for
 | Spectrum / RTA | `S` start/stop · `P` peaks · `M` min/max · `G/Shift+G` view · `K` smoothing · `Shift+Home` fit level · `W` maximise · `H` all keys |
 | Transfer: impulse response view | `G/Shift+G` view · `S` start/stop · `X` find delay · `,/.` delay · `R` reset · `I` zoom time · `P` peaks · `Shift+Home` fit level · `H` all keys |
 | SPL | `G/Shift+G` view · `Shift+F` F/S/I · `Z` A/C/Z · `Shift+L` windows · `W` maximise · `H` all keys |
-| Sweep / distortion | `Shift+S` new sweep · `G/Shift+G` view · `E` reference · `←/→` peak · `Alt+D` mark · `W` maximise · `Q` close pane · `H` all keys |
+| Sweep / distortion | `Shift+S` new sweep · `G/Shift+G` view · `E` reference · `←/→` peak · `P` peaks · `Alt+D` mark · `W` maximise · `Q` close pane · `H` all keys |
 | Programme | `R` reset · `Shift+R` reset all · `G/Shift+G` view · `T` grid · `W` maximise · `Q` close pane · `H` all keys |
 | Inputs list row | `R` reset · `Shift+R` reset all · `Tab` measurements · `Shift+Tab` back · `H` all keys |
 | Spatial walk | `Shift+W` walks · `Space` stimulus · `W` maximise · `Q` close pane · `H` all keys |

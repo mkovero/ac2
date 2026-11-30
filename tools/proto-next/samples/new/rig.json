@@ -542,6 +542,7 @@
             "sweep_view": "response",
             "transfer_view": "phase",
             "sweep_reference": true,
+            "sweep_peaks": false,
             "min_max": false,
             "display": {
               "phase_view": "wrapped",
@@ -643,6 +644,7 @@
               "sweep_view": "response",
               "transfer_view": "magnitude",
               "sweep_reference": true,
+              "sweep_peaks": false,
               "min_max": false,
               "display": {
                 "phase_view": "wrapped",
@@ -742,6 +744,7 @@
               "sweep_view": "response",
               "transfer_view": "magnitude",
               "sweep_reference": true,
+              "sweep_peaks": false,
               "min_max": false,
               "display": {
                 "phase_view": "wrapped",

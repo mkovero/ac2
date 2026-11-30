@@ -9,7 +9,7 @@ use crate::readout::{MarkPoint, MarkReadout, mark_readout};
 use crate::view::PhaseView;
 
 /// The fundamental's magnitude, one value per column.
-fn values(t: &SweepView<'_>) -> Vec<f64> {
+pub(super) fn values(t: &SweepView<'_>) -> Vec<f64> {
     (0..t.freqs.len())
         .map(|i| t.data.mag_db.get(i).map_or(f64::NAN, |v| f64::from(*v)))
         .collect()

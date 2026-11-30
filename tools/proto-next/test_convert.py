@@ -529,7 +529,7 @@ def without_display(node):
         return {
             k: without_display(v)
             for k, v in node.items()
-            if not (pane and k in ("sweep_reference", "min_max", "display"))
+            if not (pane and k in ("sweep_reference", "sweep_peaks", "min_max", "display"))
         }
     if isinstance(node, list):
         return [without_display(v) for v in node]
@@ -597,6 +597,7 @@ class Rig12(unittest.TestCase):
         for p in panes(out["meters"]):
             self.assertEqual(p["spectrum_view"], "spectrum")
             self.assertIs(p["sweep_reference"], True)
+            self.assertIs(p["sweep_peaks"], False)
             self.assertIs(p["min_max"], False)
             self.assertEqual(p["display"], convert.PANE_DISPLAY)
         # Every other view is left as it is.

@@ -505,7 +505,7 @@ check refuses it. The netboot Pi 4 has no data directory: `--rig` only. Then the
 ### Deploying PROTO 109 (one time)
 
 PROTO 109 keeps a pane's display switches in its layout, as its views are kept: the min/max band
-(M) and the reference harmonics (E) come back after a restart, a session load and on another app
+(M), the reference harmonics (E) and a sweep's peaks (P) come back after a restart, a session load and on another app
 showing the same measurement (the band itself starts empty). The spectrum pane's split view
 (spectrum over its spectrograph) is gone: one view at a time, the curve and its spectrograph
 side by side being two panes. A 109 build refuses every older one at the protocol check, so every
@@ -518,9 +518,9 @@ steps, which the same run makes):
 
 | file | 108 → 109 | converter option |
 |---|---|---|
-| `rig.json` | 14 → 15: each pane of a rig meter's layout gains `sweep_reference` (`true`) and `min_max` (`false`); a `spectrum_spectrograph` view becomes `spectrum` | `--rig` |
+| `rig.json` | 14 → 15: each pane of a rig meter's layout gains `sweep_reference` (`true`), `sweep_peaks` (`false`) and `min_max` (`false`); a `spectrum_spectrograph` view becomes `spectrum` | `--rig` |
 | session folders and the autosave (`session.json`) | 51 → 52: a measurement's pane layout as in `rig.json` 15 | none: the 109 daemon sets an older autosave aside as `autosave.v<N>-<time>`; `ac2 session salvage` brings a 50 or 51 one back whole, a split spectrum pane as the curve view (a note says so) |
-| `ui.toml` (the apps) | no version: a pane gains `min_max = true` when on | none: a pane naming a view this build has not (`spectrum_spectrograph`) takes its kind's default view, logged, and the rest of the layout loads |
+| `ui.toml` (the apps) | no version: a pane gains `min_max = true` and `sweep_peaks = true` when on | none: a pane naming a view this build has not (`spectrum_spectrograph`) takes its kind's default view, logged, and the rest of the layout loads |
 
 Unchanged in this step: the calibration store (5), plan files (1), the raw-capture sidecars (6),
 the SPL and band logs, the authorized-clients grammar.

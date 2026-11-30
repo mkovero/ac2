@@ -731,14 +731,15 @@ A `PaneLayout` is a tree: `{type: pane, pane: LayoutPane}` or `{type: split, axi
 column, ratio, a: PaneLayout, b: PaneLayout}` (`row`: `a` left; `column`: `a` on top;
 `ratio`: the share `a` takes, strictly between 0 and 1). `LayoutPane` is {`kind`,
 `transfer_view`, `spectrum_view`, `spectrum_camera`, `spl_view`, `sweep_view`,
-`programme_view`, `sweep_reference`, `dynamics`, `chrome`, `min_max`, `display`, `content`,
-`levels`, `plates`}
+`programme_view`, `sweep_reference`, `sweep_peaks`, `dynamics`, `chrome`, `min_max`,
+`display`, `content`, `levels`, `plates`}
 (snake_case enums, `ac2_proto::model::layout`): its kind (`transfer`, `spectrum`, `spl`,
 `distortion`, `programme`, `walk`, `dynamics`), the view of each kind it may be turned into (`spectrum_view`:
 `spectrum`, `spectrograph` or `spectrograph_3d`; `programme_view`:
 `meters` or `goniometer`; a goniometer on a pane that meters no pair draws its meters), its
 display switches (`sweep_reference`, bool: the sweep pane draws the reference input's own
-harmonics behind the measurement's; `min_max`, bool: the min / max band behind the live
+harmonics behind the measurement's; `sweep_peaks`, bool: the sweep pane marks and lists
+its response's peaks and dips; `min_max`, bool: the min / max band behind the live
 curves is on, the switch alone: what a band held is the drawing client's and is never
 sent, so a client showing the layout starts it empty), how it draws (`display`, required:
 {`phase_view`: `wrapped` \| `unwrapped` \| `group_delay`;

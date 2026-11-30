@@ -101,13 +101,14 @@ fn picks_and_level_ranges_survive_a_reconnect_and_reach_a_fresh_app() {
     assert_eq!(u.st.level_range(middle), zoomed);
 }
 
-/// The display switches of a pane (the reference harmonics, min/max) are part of its
+/// The display switches of a pane (the reference harmonics, the sweep's peaks, min/max) are part of its
 /// layout as its views are: an edit sends them, and a fresh app choosing the row (as after
 /// a session load) shows them.
 #[test]
 fn display_switches_travel_with_the_layout() {
     let mut l = three_transfer(2);
     l.panes_mut()[1].sweep_reference = false;
+    l.panes_mut()[1].sweep_peaks = true;
     l.panes_mut()[2].min_max = true;
     let mut s = rig();
     s.measurements[1].layout = Some(l.clone());
@@ -118,6 +119,8 @@ fn display_switches_travel_with_the_layout() {
     let order = t.st.layout.root.reading_order();
     let modes = |t: &T, i: usize| t.st.layout.views[&order[i]].modes;
     assert!(!modes(&t, 1).sweep_reference);
+    assert!(modes(&t, 1).sweep_peaks);
+    assert!(!modes(&t, 2).sweep_peaks);
     assert!(modes(&t, 2).min_max);
     assert!(!modes(&t, 0).min_max);
     t.st.apply(Msg::FocusPane(order[0]), &t.keys);
@@ -137,13 +140,15 @@ fn a_chosen_measurements_layout_wins_over_the_remembered_screen_for_every_mode()
     let mut t = T::fresh();
     let toml = "[layout]\nfocus = 1\n\n[layout.tree]\npane = 1\n\n\
                 [[layout.panes]]\nid = 1\nkind = \"transfer\"\ntransfer_view = \"coherence\"\n\
-                chrome = \"no_grid\"\nsweep_reference = false\nmin_max = true\n";
+                chrome = \"no_grid\"\nsweep_reference = false\nsweep_peaks = true\n\
+                min_max = true\n";
     let prefs = crate::prefs::UiPrefs::from_toml(toml).expect("ui.toml");
     t.st.set_prefs(prefs);
     let remembered = t.st.layout.views[&PaneId(1)].modes;
     assert_eq!(remembered.transfer, TransferView::Coherence);
     assert_eq!(remembered.chrome, PlotChrome::NoGrid);
     assert!(!remembered.sweep_reference);
+    assert!(remembered.sweep_peaks);
     assert!(remembered.min_max);
     let mut l = three_transfer(2);
     l.panes_mut()[0].sweep_reference = true;
@@ -163,5 +168,6 @@ fn a_chosen_measurements_layout_wins_over_the_remembered_screen_for_every_mode()
     assert_eq!(modes.transfer, TransferView::Magnitude);
     assert_eq!(modes.chrome, PlotChrome::Bare);
     assert!(modes.sweep_reference, "the layout's, as its views");
+    assert!(!modes.sweep_peaks, "the layout's, as its views");
     assert!(!modes.min_max, "the layout's, as its views");
 }

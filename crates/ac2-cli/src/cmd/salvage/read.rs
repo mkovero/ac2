@@ -603,8 +603,8 @@ fn set(doc: &mut Value, ptr: &str, key: &str, v: Option<Value>) {
 }
 
 /// The panes of a format-51 layout (`d`) in this version's shape: the display switches and
-/// settings it did not keep at a new pane's (the reference harmonics on, min/max off, the
-/// display a pane starts with), and a spectrum
+/// settings it did not keep at a new pane's (the reference harmonics on, a sweep's peaks
+/// and min/max off, the display a pane starts with), and a spectrum
 /// pane split over its spectrograph, a view this version has not, in the curve view, said
 /// in a note. A layout of an older shape still lacks what it lacks and falls back as such.
 fn panes_of_format_51(d: &mut Value, notes: &mut Vec<String>) {
@@ -612,6 +612,7 @@ fn panes_of_format_51(d: &mut Value, notes: &mut Vec<String>) {
         Value::Object(m) => {
             if m.contains_key("chrome") && m.contains_key("content") {
                 m.entry("sweep_reference").or_insert(Value::Bool(true));
+                m.entry("sweep_peaks").or_insert(Value::Bool(false));
                 m.entry("min_max").or_insert(Value::Bool(false));
                 m.entry("display").or_insert_with(|| {
                     serde_json::to_value(ac2_proto::model::layout::PaneDisplay::default())
@@ -779,6 +780,7 @@ mod tests {
         let mut layout = current_pane(PaneContent::Nothing);
         let pane = layout["pane"].as_object_mut().unwrap();
         pane.remove("sweep_reference");
+        pane.remove("sweep_peaks");
         pane.remove("min_max");
         pane.remove("display");
         pane.insert("spectrum_view".into(), json!("spectrum_spectrograph"));
@@ -787,6 +789,7 @@ mod tests {
         let pane = layout.panes()[0];
         assert_eq!(pane.spectrum_view, SpectrumView::Spectrum);
         assert!(pane.sweep_reference);
+        assert!(!pane.sweep_peaks);
         assert!(!pane.min_max);
         assert_eq!(
             pane.display,

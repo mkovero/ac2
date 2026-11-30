@@ -769,6 +769,7 @@ fn wire_pane(v: &View, levels: wire::LayoutLevels, refs: &WireRigs) -> wire::Lay
             ac2_scene::view::ProgrammeMode::Goniometer => wire::ProgrammeView::Goniometer,
         },
         sweep_reference: m.sweep_reference,
+        sweep_peaks: m.sweep_peaks,
         min_max: m.min_max,
         chrome: match m.chrome {
             PlotChrome::Full => wire::PlotChrome::Full,
@@ -847,6 +848,7 @@ fn ui_view(p: &wire::LayoutPane, this: RigId) -> View {
                 wire::ProgrammeView::Goniometer => ac2_scene::view::ProgrammeMode::Goniometer,
             },
             sweep_reference: p.sweep_reference,
+            sweep_peaks: p.sweep_peaks,
             dynamics: super::dyn_layout::ui_dynamics(&p.dynamics, this, lead_rig.unwrap_or(this)),
             chrome: match p.chrome {
                 wire::PlotChrome::Full => PlotChrome::Full,

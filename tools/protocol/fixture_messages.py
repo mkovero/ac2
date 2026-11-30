@@ -362,6 +362,7 @@ def _layout_pane(
         "sweep_view": "response",
         "programme_view": programme_view,
         "sweep_reference": False,
+        "sweep_peaks": True,
         "dynamics": {
             "view": "envelopes",
             "a": {"type": "curve", "rig": {"type": "this_rig"}, "trace": 14, "input": 1},

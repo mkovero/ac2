@@ -300,6 +300,8 @@ pub fn defaults() -> Vec<Binding> {
         (C::SweepIr, S::Distortion, sh(K::I)),
         // E, as the transfer pane's phase reference: the reference input's own harmonics.
         (C::ReferenceHarmonics, S::Distortion, k(K::E)),
+        // P marks the response's peaks and dips, as on the transfer pane.
+        (C::Peaks, S::Distortion, k(K::P)),
         // R resets the meters' max, overs and loudness, as it resets the other panes'
         // averaging and the SPL meter's display; Shift+R, a step further, every input's.
         (C::LevelsReset, S::Programme, k(K::R)),
@@ -433,6 +435,7 @@ pub fn hints(scope: Scope) -> &'static [Hint] {
                     hint(C::NextView, "view", 75),
                     hint(C::ReferenceHarmonics, "reference", 60),
                     hint(C::PrevPeak, "peak", 56),
+                    hint(C::Peaks, "peaks", 55),
                     hint(C::CursorMark, "mark", 52),
                     hint(C::MaximisePane, "maximise", 50),
                     hint(C::ClosePane, "close pane", 40),
