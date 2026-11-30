@@ -142,6 +142,9 @@ pub struct TfTrace<'a> {
     /// ([`crate::spectrum::PeakHold`] over [`shown_magnitude`]), while its measurement's
     /// peak mode holds.
     pub hold: Option<&'a [f32]>,
+    /// The lowest and highest shown magnitude per column while the pane's min / max is on
+    /// ([`crate::min_max`]).
+    pub min_max: Option<&'a crate::min_max::MinMax>,
     /// Its measurement's peak mode tracks: the pane marks and lists the peaks and dips of
     /// the curve it follows when this is the one.
     pub tracks: bool,
@@ -222,6 +225,7 @@ impl<'a> TfTrace<'a> {
             faint_phase: false,
             delay_between: None,
             hold: None,
+            min_max: None,
             tracks: false,
             bins: None,
         }
@@ -293,6 +297,7 @@ impl<'a> TfTrace<'a> {
             faint_phase: false,
             delay_between: None,
             hold: None,
+            min_max: None,
             tracks: false,
             bins: None,
         }
@@ -390,6 +395,8 @@ pub struct DisplayTrace {
     /// The peak hold as drawn (offset applied, NaN where no column has been shown yet);
     /// `None` unless the curve holds ([`TfTrace::hold`]).
     pub hold_db: Option<Vec<f64>>,
+    /// The min / max band's edges as drawn (offset applied); `None` unless it is on.
+    pub min_max_db: Option<Vec<(f64, f64)>>,
     /// Magnitude + offset, dB.
     pub magnitude_db: Vec<f64>,
     /// Rotated phase, wrapped to (−180, 180].
@@ -714,6 +721,7 @@ pub fn display_trace(
                 .map(|v| f64::from(*v) + t.offset_db)
                 .collect::<Vec<f64>>()
         }),
+        min_max_db: t.min_max.and_then(|m| m.edges(n, t.offset_db)),
         phase_wrapped_deg,
         phase_unwrapped_deg,
         group_delay_s,

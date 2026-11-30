@@ -464,11 +464,14 @@ fn transfer_commands() {
         t.st.view.tf.phase_reference,
         Some(TraceKey::Live(MeasId(1)))
     );
-    // Z asks which target curve; M with no stored traces says what it needs.
+    // Z asks which target curve; Average with no stored traces says what it needs.
     assert!(t.key("Z").is_empty());
     assert!(matches!(&t.st.overlay, Overlay::Choose(c) if c.purpose == ChoicePurpose::Target));
     t.key("Esc");
-    assert!(t.key("M").is_empty());
+    assert!(
+        t.st.apply(Msg::Command(CommandId::Average), &t.keys.clone())
+            .is_empty()
+    );
     assert!(t.last_toast().contains("at least two"));
 }
 

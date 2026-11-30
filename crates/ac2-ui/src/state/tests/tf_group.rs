@@ -253,13 +253,14 @@ fn a_moved_import_joins_its_measurements_pane() {
     assert_eq!(legend(&t), ["Delay tower", "t11", "t12"]);
 }
 
-/// M averages the shown stored traces of the pane's group, never another group's or an
+/// Average averages the shown stored traces of the pane's group, never another group's or an
 /// import.
 #[test]
 fn average_takes_the_panes_group_only() {
     let mut t = loaded(two_groups());
     t.drop_meas(t.st.layout.focus, MeasId(1));
-    let r = t.key("M");
+    let r =
+        t.st.apply(Msg::Command(CommandId::Average), &t.keys.clone());
     let [
         Request::Call {
             cmd: Command::TraceAverage { traces, .. },
@@ -272,7 +273,10 @@ fn average_takes_the_panes_group_only() {
     assert_eq!(traces, &[TraceId(10), TraceId(13)]);
     // Delay tower's group holds one capture: nothing to average.
     t.drop_meas(t.st.layout.focus, MeasId(3));
-    assert!(t.key("M").is_empty());
+    assert!(
+        t.st.apply(Msg::Command(CommandId::Average), &t.keys.clone())
+            .is_empty()
+    );
 }
 
 /// With nothing of its group stored but shown traces under Imported, the pane says where
@@ -483,9 +487,10 @@ fn c_ticks_measurements_into_the_focused_pane() {
         }),
         Some(EntryRef::Group { meas: MeasId(3) })
     );
-    // Ticking is an overlay: M averages the lead's own traces.
+    // Ticking is an overlay: Average takes the lead's own traces.
     t.st.apply(Msg::SelectMeas(MeasId(1)), &t.keys);
-    let r = t.key("M");
+    let r =
+        t.st.apply(Msg::Command(CommandId::Average), &t.keys.clone());
     assert!(
         matches!(
             r.as_slice(),

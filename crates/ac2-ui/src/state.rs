@@ -111,6 +111,8 @@ pub use sessions_impl::SessionsMsg;
 mod eq_impl;
 mod folded;
 pub use folded::Folded;
+mod min_max;
+pub use min_max::MinMaxFold;
 mod follow;
 use follow::{Due, MeasChoice};
 mod asked;

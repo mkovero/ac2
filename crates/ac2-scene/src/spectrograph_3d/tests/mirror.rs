@@ -23,6 +23,7 @@ fn trace(key: TraceKey, name: &str, compared: bool) -> SpectrumTrace<'static> {
         drawn: None,
         validity: None,
         peak: None,
+        min_max: None,
         tracked: None,
         scale: LevelScale::Dbfs,
         quantity: Quantity::Band,

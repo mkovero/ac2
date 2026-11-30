@@ -379,6 +379,8 @@ mod tests {
             ("coherence", CommandId::CoherenceMask),
             ("hold", CommandId::Peaks),
             ("dip", CommandId::Peaks),
+            ("envelope", CommandId::MinMax),
+            ("min", CommandId::MinMax),
             ("remove", CommandId::DeleteSelected),
             ("microphone", CommandId::Calibrations),
             ("calibration", CommandId::Calibrations),

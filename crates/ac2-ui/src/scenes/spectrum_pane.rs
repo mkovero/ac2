@@ -245,6 +245,7 @@ pub(crate) fn with_spectrum<R>(
     let colours = st.curve_colours(theme);
     let kind = PaneKind::Spectrum;
     let shown = st.pane_meas(pane);
+    let min_max = st.pane_modes(pane).min_max;
     let mut cols = Vec::new();
     for (_, m) in pane_order(st, pane) {
         if !(st.live_on_pane(kind, m, shown) || st.live_compared_on(kind, m, pane)) {
@@ -329,6 +330,9 @@ pub(crate) fn with_spectrum<R>(
         if display.peak.holds() {
             t.peak = st.rig.folded.peaks.get(&c.meas.id).map(|p| p.2.values());
         }
+        if min_max {
+            t.min_max = st.rig.folded.min_max.get(&c.meas.id).map(|m| &m.band);
+        }
         // One curve's peaks: the pane's own measurement's while it tracks (the first live
         // curve without one). Five marks per curve on several curves crowd the plot, and a
         // list of fifteen rows is no longer read at a glance.
@@ -406,6 +410,7 @@ pub(crate) fn with_spectrum<R>(
             drawn: None,
             validity: None,
             peak: None,
+            min_max: None,
             tracked: None,
             scale: *scale,
             quantity: *quantity,

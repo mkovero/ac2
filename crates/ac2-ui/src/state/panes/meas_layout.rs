@@ -840,6 +840,8 @@ fn ui_view(p: &wire::LayoutPane, this: RigId) -> View {
                 wire::PlotChrome::NoGrid => PlotChrome::NoGrid,
                 wire::PlotChrome::TracesOnly => PlotChrome::Bare,
             },
+            // A live hold, not part of the layout: off, as a new pane.
+            min_max: false,
         },
     }
 }

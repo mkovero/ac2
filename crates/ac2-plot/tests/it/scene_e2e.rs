@@ -71,6 +71,7 @@ fn cols(gain_db: f32, tau: f64) -> Cols {
 fn trace<'a>(c: &'a Cols, meas: u32, color: usize, delay: f64) -> TfTrace<'a> {
     TfTrace {
         hold: None,
+        min_max: None,
         tracks: false,
         bins: None,
         range: None,

@@ -477,6 +477,7 @@ fn with_transfer<R>(
     // The pane's measurement's mode (P) says whether the pane tracks peaks and dips, on
     // the curve it follows.
     let tracks = pane_tf(st, pane).is_some_and(|m| st.rig.peak_of(m).tracks());
+    let min_max = st.pane_modes(pane).min_max;
     let mut ranks: Vec<usize> = Vec::new();
     let mut traces: Vec<TfTrace<'_>> = Vec::new();
     for l in &live {
@@ -508,6 +509,9 @@ fn with_transfer<R>(
         t.tracks = tracks;
         if st.rig.peak_of(l.meas).holds() {
             t.hold = st.rig.folded.peaks.get(&l.meas.id).map(|p| p.2.values());
+        }
+        if min_max {
+            t.min_max = st.rig.folded.min_max.get(&l.meas.id).map(|m| &m.band);
         }
         if let Some(layout) = f.meta.bins.as_deref() {
             t.bins = Some(ac2_scene::tf::bins::BinSource {

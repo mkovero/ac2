@@ -27,6 +27,8 @@ pub struct Folded {
     /// Peak hold per spectrum / RTA / transfer measurement, with the last frame folded in and its
     /// capture time.
     pub peaks: BTreeMap<MeasId, (Option<FoldedAt>, u64, PeakHold)>,
+    /// Min / max band per live measurement drawn on a pane whose min / max is on (M).
+    pub min_max: BTreeMap<MeasId, super::MinMaxFold>,
     /// Tracked peaks and dips per spectrum / RTA measurement, with the last frame folded
     /// in, kept while peak tracking is on.
     pub peak_tracks:

@@ -372,6 +372,7 @@ fn two_panes() -> PanesPrefs {
                         ..Default::default()
                     },
                     chrome: PlotChrome::Bare,
+                    min_max: false,
                 },
                 levels: LayoutLevels::default(),
                 plates: ac2_scene::plate::Plates::default(),

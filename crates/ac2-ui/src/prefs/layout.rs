@@ -329,6 +329,8 @@ impl PaneEntryFile {
                     .map(DynamicsFile::parse)
                     .unwrap_or_default(),
                 chrome: self.chrome.chrome(),
+                // A live hold: not kept from run to run (`PaneModes::min_max`).
+                min_max: false,
             },
             levels: PaneLevelsFile::parse(self.levels.as_ref(), self.id),
             plates: PanePlatesFile::parse(self.plates.as_ref(), self.id),

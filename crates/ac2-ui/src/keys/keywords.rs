@@ -254,6 +254,7 @@ impl CommandId {
                 "peak", "hold", "max hold", "tracking", "top 5", "max", "min", "dip", "notch",
                 "comb", "extremes",
             ],
+            C::MinMax => &["min", "max", "envelope", "hold", "range", "band", "spread"],
             C::SpectrographSpan => &["waterfall", "history", "time"],
             C::SpectrographColours
             | C::SpectrographViridis

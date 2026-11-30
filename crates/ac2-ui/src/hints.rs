@@ -161,6 +161,7 @@ mod tests {
             [
                 "S start/stop",
                 "P peaks",
+                "M min/max",
                 "G/Shift+G view",
                 "K smoothing",
                 "Shift+Home fit level",
@@ -239,6 +240,7 @@ mod tests {
                 "Shift+Tab back",
                 "S start/stop",
                 "P peaks",
+                "M min/max",
                 "G/Shift+G view",
                 "K smoothing",
                 "Shift+Home fit level",

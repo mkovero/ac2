@@ -100,6 +100,9 @@ pub struct SpectrumTrace<'a> {
     pub validity: Option<&'a [ValidityMask]>,
     /// Peak-hold values, column-aligned ([`PeakHold`]).
     pub peak: Option<&'a [f32]>,
+    /// The lowest and highest level per column while the pane's min / max is on
+    /// ([`crate::min_max`]).
+    pub min_max: Option<&'a crate::min_max::MinMax>,
     /// Tracked peaks and dips ([`peaks::ExtremeTracker`]); `Some` on the one curve of
     /// the pane whose peaks show: the pane's own while its peak mode tracks (P), ranked
     /// and listed.
@@ -195,6 +198,7 @@ impl<'a> SpectrumTrace<'a> {
             drawn: None,
             validity: Some(&frame.validity),
             peak: None,
+            min_max: None,
             tracked: None,
             scale: frame.meta.scale,
             quantity: Quantity::Band,
@@ -241,6 +245,7 @@ impl<'a> SpectrumTrace<'a> {
             drawn: None,
             validity: None,
             peak: None,
+            min_max: None,
             tracked: None,
             scale: frame.meta.scale,
             quantity: Quantity::narrow(frame.meta.level, frame.meta.smoothing),

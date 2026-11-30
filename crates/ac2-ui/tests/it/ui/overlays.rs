@@ -65,8 +65,10 @@ fn toasts_wrap_and_stack() {
     };
     h.state_mut()
         .dispatch(reply("slot 1: Main L S1 captured", Ok(())));
-    // M with fewer than two shown stored traces is refused, saying what to do.
-    h.key_press(Key::M);
+    // Average with fewer than two shown stored traces is refused, saying what to do.
+    h.state_mut().dispatch(ac2_ui::state::Msg::Command(
+        ac2_ui::keys::CommandId::Average,
+    ));
     step_until(&mut h, "the warning", |a| {
         a.state
             .toasts

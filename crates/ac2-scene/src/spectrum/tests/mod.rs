@@ -8,6 +8,7 @@ mod captions;
 mod drawing;
 mod harmonics;
 mod mark;
+mod min_max;
 mod tracking;
 
 const SIZE: Viewport = Viewport::new(800.0, 400.0);
@@ -38,6 +39,7 @@ fn rta_trace<'a>(
         drawn: None,
         validity: None,
         peak: None,
+        min_max: None,
         tracked: None,
         scale,
         quantity: Quantity::Band,

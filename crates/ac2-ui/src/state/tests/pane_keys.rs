@@ -220,7 +220,7 @@ fn start_stop_and_reset_stay_with_the_focused_pane() {
     );
 }
 
-/// M averages the traces the focused transfer pane shows; from another pane the palette's
+/// Average averages the traces the focused transfer pane shows; from another pane the palette's
 /// command says where it works.
 #[test]
 fn average_needs_the_transfer_pane_in_focus() {
@@ -239,7 +239,8 @@ fn average_needs_the_transfer_pane_in_focus() {
         t.last_toast()
     );
     t.key("Alt+1");
-    let r = t.key("M");
+    let r =
+        t.st.apply(Msg::Command(CommandId::Average), &t.keys.clone());
     assert!(
         matches!(
             calls(&r).as_slice(),

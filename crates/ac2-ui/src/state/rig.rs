@@ -176,6 +176,8 @@ pub(super) struct Folding {
     /// Transfer columns with γ² below this are not drawn, so a transfer's peak hold takes
     /// nothing from them.
     pub blank_below: Option<f32>,
+    /// The live measurements whose min / max band a pane draws (M).
+    pub min_max: BTreeSet<MeasId>,
 }
 
 impl RigState {
@@ -249,6 +251,7 @@ impl RigState {
     ) -> Vec<MeasId> {
         self.fold_peaks(&d, fold.blank_below);
         self.fold_peak_tracks(&d);
+        self.fold_min_max(&d, &fold.min_max, fold.blank_below);
         if fold.spectrograph_shown {
             self.fold_spectrographs(&d, fold.spec_ease);
         }
@@ -407,6 +410,7 @@ impl AppState {
             pairs_shown: self.programme_pairs_shown(),
             spectrograph_shown: self.spectrograph_shown(),
             blank_below: self.view.tf.coherence.blank_below,
+            min_max: self.min_max_wanted(),
         }
     }
 }

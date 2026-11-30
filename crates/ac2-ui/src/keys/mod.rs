@@ -337,6 +337,7 @@ commands! {
 
     SpectrumStyle => "spectrum_style", "Spectrum style", [Spectrum];
     Peaks => "peaks", "Peaks", [Transfer, Spectrum, Spectrograph3d];
+    MinMax => "min_max", "Min/max", [Transfer, Spectrum];
     SpectrographSpan => "spectrograph_span", "Spectrograph span", [Spectrum, Spectrograph3d];
     SpectrographColours => "spectrograph_colours", "Next colour map", [Spectrum, Spectrograph3d];
     SpectrographViridis => "spectrograph_colours_viridis", "Colour map viridis", [Spectrum, Spectrograph3d];

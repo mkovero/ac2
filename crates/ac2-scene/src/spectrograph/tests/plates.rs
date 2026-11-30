@@ -22,6 +22,7 @@ fn alone_the_legend_plate_and_tracked_peaks_and_the_split_leaves_them_to_the_spe
         drawn: None,
         validity: None,
         peak: None,
+        min_max: None,
         tracked: None,
         scale: LevelScale::Dbfs,
         quantity: crate::spectrum::Quantity::Tone,
@@ -159,6 +160,7 @@ fn alone_the_harmonics_plate_and_the_split_leaves_it_to_the_spectrum() {
         drawn: None,
         validity: None,
         peak: None,
+        min_max: None,
         tracked: Some(crate::spectrum::peaks::Tracked {
             max: &peaks,
             min: &[],

@@ -40,6 +40,7 @@ fn trace(peaks: Option<&[Peak]>) -> SpectrumTrace<'_> {
         drawn: None,
         validity: None,
         peak: None,
+        min_max: None,
         tracked: peaks.map(|max| crate::spectrum::peaks::Tracked { max, min: &[] }),
         scale: LevelScale::Dbfs,
         quantity: Quantity::Band,

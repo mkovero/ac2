@@ -88,6 +88,7 @@ impl Data {
     fn trace(&self, key: u32, time_base: TimeBase) -> TfTrace<'_> {
         TfTrace {
             hold: None,
+            min_max: None,
             tracks: false,
             bins: None,
             range: None,

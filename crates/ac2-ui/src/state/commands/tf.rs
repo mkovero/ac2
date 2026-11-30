@@ -184,6 +184,7 @@ impl AppState {
             }
             C::SpectrumStyle => self.step_spectrum_style(out),
             C::Peaks => self.step_peak_mode(out),
+            C::MinMax => self.toggle_min_max(),
             C::SpectrographSpan => self.step_spectrograph_span(out),
             C::SplShowMeter | C::SplShowLeq | C::SplShowMeterLeq | C::SplShowBands => {
                 if self.focus_kind(PaneKind::Spl) {

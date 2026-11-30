@@ -11,6 +11,7 @@ mod extremes;
 mod joined;
 mod layout;
 mod mark;
+mod min_max;
 mod panes;
 mod plates;
 mod range_band;
@@ -42,6 +43,7 @@ fn cols(n: usize) -> Cols {
 fn trace(c: &Cols, key: TraceKey, delay: f64) -> TfTrace<'_> {
     TfTrace {
         hold: None,
+        min_max: None,
         tracks: false,
         bins: None,
         range: None,

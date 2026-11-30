@@ -1408,7 +1408,7 @@ The keys that act on the measurement work in these views as in the others: **S**
 **X** / **Shift+X** (find the delay), **D**, **Y**, **,** / **.** and their Ctrl / Alt forms.
 The keys that read or dress the frequency plot do nothing here (smoothing **K**, peaks
 **P**, the cursor jumps, the target **Z**, the phase reference **E**, polarity **U**, the
-offset **J**, the average **M**).
+offset **J**, min/max **M**).
 
 A command about a kind (an SPL view key, the sweep's views) goes to the pane of that kind
 focused last; with none on screen no pane changes and a toast says so (*no SPL pane: drag FOH SPL onto
@@ -1458,8 +1458,8 @@ unticking the last leaves the pane empty. A sweep ticked over a sweep pane draws
 over the pane's run (its fundamental and harmonics in the run's own colour). Palette *Clear
 compare* takes everything but the lead out of the focused pane. On an SPL, Programme or Walk
 pane **C** says *one source per pane: drag a row onto it*: a meter is a number, read side by
-side. Compare is display only: **M**, math operands and the phase reference use the lead's
-group.
+side. Compare is display only: the average, math operands and the phase reference use the
+lead's group.
 
 What a pane draws is the pane's: kept in `ui.toml` with the pane, and stored with a
 measurement's own panes when the pane is one of them ([Layouts follow the
@@ -1496,8 +1496,8 @@ Which measurement the keys act on:
   list: **S** and **R** on its measurement (they say what to drag there when it shows
   none), **X** and the delay keys on a transfer pane's measurement, capture
   **Ctrl+1…9**, smoothing **K** and the offset on its curve, the cursor jumps along its
-  curve, **M** on the stored traces it shows, **Space** on the sweep view on the focused
-  sweep pane's sweep. No key reaches past its pane: on a pane that shows nothing a key
+  curve, min/max **M** on its curves, the average on the stored traces it shows,
+  **Space** on the sweep view on the focused sweep pane's sweep. No key reaches past its pane: on a pane that shows nothing a key
   can act on, the key says so and changes nothing.
 - A pane can draw several curves. The selected one gets the keys when the focused pane
   draws it: a stored trace (a click on its legend row or list row, or **V**) for **K**,
@@ -2471,6 +2471,19 @@ the same plate, and the 3D spectrograph stands them on its front row. A stopped 
 the marks of its newest frame; before any data there are none. **T** to traces only hides
 every mark and the list, on both panes.
 
+### Min/max (M)
+
+**M** (palette *Min/max*) on a transfer pane's magnitude view or a spectrum pane's curve
+view shades, behind each live curve and in its colour, the band between the lowest and the
+highest value each column has been drawn at since **M** turned it on: how far the curve
+wanders both ways, where the hold (**P**) keeps only the top. It is the pane's, not the
+measurement's: another pane of the same curve shows it only with its own **M**. A transfer
+function's band is of its magnitude only (a wrapped phase has no lowest or highest value).
+Invalid and coherence-blanked columns add nothing. **R**, a change of the measurement's
+settings (what it measures, not its delay or how it is drawn) and a new frequency grid
+start it over; **M** again drops it. It is not saved with the layout: a band lives as long
+as the run of the app that drew it.
+
 ### Math traces
 
 A **math trace** is a live result made from other curves by name: **A ÷ B**, **A × B**,
@@ -2565,7 +2578,7 @@ measurements the row is dimmed: *needs two transfer measurements*.
 - **coherence-weighted**: the complex mean, cleaner positions counting more.
 
 One mic moved from seat to seat: capture each position (**Ctrl+1 … 9**) and average the
-captures the same way, or with **M**.
+captures the same way, or with *Average power* (palette, or the pane menu's *Average*).
 
 **Range across positions.** From three positions on, a transfer average also shades how far
 its positions spread, per column, behind its magnitude (faint grey, dashed edges, like the
@@ -2997,7 +3010,7 @@ Beside the panes, one tree lists every measurement with what it owns
 | **capture** (Ctrl+1 … 9) | the measurement it came from |
 | **math trace** (Shift+M) | the measurement selected when it was made; its captures under the same measurement |
 | **sweep run** | its sweep measurement |
-| **average** (M) | with its inputs, when they share one |
+| **average** | with its inputs, when they share one |
 | **imports**, session traces of no measurement | **Imported**, listed last when it holds something |
 
 - The rig shown is the first root of the tree, even when it is the only one, then each rig
@@ -3158,8 +3171,9 @@ as a level difference. A locked trace keeps its offset.
   across panes; palette *Cursor left* / *Cursor right* step it.
 - **C** on a pane ticks other measurements into it: their groups draw behind its lead
   (an Imported trace draws nowhere: move it under a measurement first).
-- **M** averages the shown stored traces of the focused transfer pane's group (power; complex and
-  coherence-weighted in the palette). For ÷ × + −, **Shift+M** with the trace selected
+- *Average power* (palette, or *Average* in the pane's right-click menu) averages the shown
+  stored traces of the focused transfer pane's group (complex and coherence-weighted beside
+  it). For ÷ × + −, **Shift+M** with the trace selected
   starts with it as A.
 - **Z** adds a target curve: from a file or one of the built-in curves (below); the palette
   imports CSV and other analyzers' text exports.
@@ -3364,7 +3378,7 @@ SPL, sweep, dynamics, the Programme meter's input rows.
 Runs are stored **under the measurement** as *Run 1*, *Run 2* … (F2 renames). A run of
 several mics stores one trace per mic, named for its mic: *Run 1 · MM1 left*, *Run 1 · MM1
 right* (the mic name, else the device's channel name, else *Input 3*); each carries its own
-input's mic curve, so the traces are ready for a spatial average (**M**). One mic's refused
+input's mic curve, so the traces are ready for a spatial average (*Average power*). One mic's refused
 analysis fails the whole run and the error names its input. *Edit
 measurement…* changes the settings for the next run. A run is a stored trace, drawn in the
 transfer pane like any capture.
@@ -4993,7 +5007,6 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | `.` | Delay +0.1 ms | `nudge_later` |
 | `E` | Set phase reference | `phase_reference` |
 | `Z` | Target curve… | `target` |
-| `M` | Average power | `average` |
 | `Shift+P` | Phase view | `phase_view` |
 | `K` | Smoothing coarser | `smooth_coarser` |
 | `Shift+K` | Smoothing finer | `smooth_finer` |
@@ -5006,6 +5019,7 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | `Alt+D` | Cursor mark | `cursor_mark` |
 | `Alt+Shift+D` | Clear cursor mark | `clear_mark` |
 | `P` | Peaks | `peaks` |
+| `M` | Min/max | `min_max` |
 | `G` | Next view | `next_view` |
 | `Shift+G` | Previous view | `prev_view` |
 
@@ -5026,6 +5040,7 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | `Alt+Shift+D` | Clear cursor mark | `clear_mark` |
 | `B` | Spectrum style | `spectrum_style` |
 | `P` | Peaks | `peaks` |
+| `M` | Min/max | `min_max` |
 | `Shift+B` | Spectrograph span | `spectrograph_span` |
 | `G` | Next view | `next_view` |
 | `Shift+G` | Previous view | `prev_view` |
@@ -5193,6 +5208,7 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | Legend bottom-left | `legend_bottom_left` |
 | Legend bottom-right | `legend_bottom_right` |
 | Show/hide legend | `legend_hide` |
+| Average power | `average` |
 | Average complex | `average_complex` |
 | Average coherence-weighted | `average_coherence` |
 | Smoothing off | `smooth_off` |
@@ -5236,7 +5252,7 @@ The least used go first on a narrow pane; `G/Shift+G` steps the pane's views for
 | Pane | Hint line |
 |---|---|
 | Transfer function | `V` select trace · `G/Shift+G` view · `A` show/hide · `Ctrl+1` capture · `X` find delay · `P` peaks · `K` smoothing · `Alt+K` resolution · `H` all keys |
-| Spectrum / RTA | `S` start/stop · `P` peaks · `G/Shift+G` view · `K` smoothing · `Shift+Home` fit level · `Ctrl+1` capture · `W` maximise · `H` all keys |
+| Spectrum / RTA | `S` start/stop · `P` peaks · `M` min/max · `G/Shift+G` view · `K` smoothing · `Shift+Home` fit level · `Ctrl+1` capture · `W` maximise · `H` all keys |
 | Transfer: impulse response view | `G/Shift+G` view · `S` start/stop · `X` find delay · `,/.` delay · `R` reset · `I` zoom time · `Shift+Home` fit level · `H` all keys |
 | SPL | `G/Shift+G` view · `Shift+F` F/S/I · `Z` A/C/Z · `Shift+L` windows · `W` maximise · `H` all keys |
 | Sweep / distortion | `Shift+S` new sweep · `V` select trace · `G/Shift+G` view · `E` reference · `←/→` peak · `Alt+D` mark · `W` maximise · `Q` close pane · `H` all keys |

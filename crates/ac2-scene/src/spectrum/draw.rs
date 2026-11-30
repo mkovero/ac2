@@ -126,6 +126,26 @@ pub(crate) fn spectrum_scene_in(
             SpectrumStyle::Bars if t.quantity.is_narrow() => SpectrumStyle::Line,
             s => s,
         };
+        if let Some(mm) = t.min_max.and_then(|m| m.edges(n, t.offset_db)) {
+            // A layer's bands go under its lines and over its bars, which read through it.
+            let fill = color.with_alpha(theme.fill_alpha * back);
+            c.data.bands.extend(match style {
+                SpectrumStyle::Bars => crate::min_max::stepped(
+                    t.edges.get(cols.clone()).unwrap_or_default(),
+                    &mm[cols.clone()],
+                    (&xm, &ym),
+                    fill,
+                    plot,
+                ),
+                SpectrumStyle::Line | SpectrumStyle::Fill => crate::min_max::band(
+                    &canvas::column_px(&t.freqs[cols.clone()], &xm),
+                    &mm[cols.clone()],
+                    &ym,
+                    fill,
+                    plot,
+                ),
+            });
+        }
         match style {
             SpectrumStyle::Bars => {
                 for i in cols.clone() {

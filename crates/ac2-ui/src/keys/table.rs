@@ -211,9 +211,10 @@ pub fn defaults() -> Vec<Binding> {
         // Alt+E: the EQ what-if editor (E is the phase reference, Shift+E notifications).
         (C::EqEditor, S::Transfer, alt(K::E)),
         (C::Target, S::Transfer, k(K::Z)),
-        (C::Average, S::Transfer, k(K::M)),
         // P is Peaks in both plots: off, hold, tracking. The phase views share Shift+P.
         (C::Peaks, S::Transfer, k(K::P)),
+        // M is min / max in both plots, beside the peaks.
+        (C::MinMax, S::Transfer, k(K::M)),
         // K steps smoothing coarser, Shift+K finer (off → 1/48 … 1/3 octave).
         (C::SmoothCoarser, S::Transfer, k(K::K)),
         (C::SmoothFiner, S::Transfer, sh(K::K)),
@@ -255,6 +256,7 @@ pub fn defaults() -> Vec<Binding> {
         (C::SpectrumStyle, S::Spectrum, k(K::B)),
         (C::StartStop, S::Spectrum, k(K::S)),
         (C::Peaks, S::Spectrum, k(K::P)),
+        (C::MinMax, S::Spectrum, k(K::M)),
         // G steps the focused pane's views, Shift+G back: one key pair for every pane, the
         // IR's displays among the views, so no view needs a second key to reach.
         (C::NextView, S::Transfer, k(K::G)),
@@ -392,6 +394,7 @@ pub fn hints(scope: Scope) -> &'static [Hint] {
                 &[
                     hint(C::StartStop, "start/stop", 70),
                     hint(C::Peaks, "peaks", 75),
+                    hint(C::MinMax, "min/max", 45),
                     // The spectrum style (B) is in the help and the palette: the line
                     // holds eight.
                     hint(C::NextView, "view", 65),

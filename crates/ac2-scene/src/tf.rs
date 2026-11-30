@@ -591,6 +591,17 @@ pub fn transfer_scene(
                 stroke.color = stroke.color.with_alpha(FAINT_PHASE_ALPHA);
             }
             let joined = t.joined.get(cols.clone()).unwrap_or_default();
+            if let (TfPaneKind::Magnitude, Some(mm)) = (kind, &t.min_max_db) {
+                // Under the curves (a layer's bands go under its lines), never faded by
+                // coherence: it is where the curve has been, as the hold is.
+                c.data.bands.extend(crate::min_max::band(
+                    &xs,
+                    &mm[cols.clone()],
+                    &ym,
+                    stroke.color.with_alpha(theme.fill_alpha),
+                    plot,
+                ));
+            }
             c.data.polylines.extend(trace_line(
                 &xs,
                 &values[cols.clone()],

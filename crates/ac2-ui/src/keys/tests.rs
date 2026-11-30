@@ -69,6 +69,7 @@ fn every_command_is_reachable() {
         CommandId::EditMeas,
         CommandId::PrevColour,
         CommandId::ToggleGroup,
+        CommandId::Average,
         CommandId::AverageComplex,
         CommandId::ClearCompare,
         CommandId::AverageCoherence,
@@ -187,7 +188,7 @@ fn learned_bindings_carry_over() {
         ("U", CommandId::Invert),
         ("J", CommandId::Offset),
         ("Z", CommandId::Target),
-        ("M", CommandId::Average),
+        ("M", CommandId::MinMax),
         ("Shift+P", CommandId::PhaseView),
         ("Ctrl+1", CommandId::Slot1),
         ("Ctrl+9", CommandId::Slot9),
@@ -222,8 +223,10 @@ fn learned_bindings_carry_over() {
     ] {
         assert_eq!(m.lookup(t, c(chord)), Some(cmd), "{chord}");
     }
-    // Scoped lookup: P tracks extremes in both plots — peak hold and peaks on the
-    // spectrum, min / max on the transfer function; Shift+P is the phase view there.
+    // Scoped lookup: P is Peaks in both plots, M min / max; Shift+P is the phase view on
+    // the transfer function. M averages nothing: Average is the menu's and the palette's.
+    assert_eq!(m.lookup(Scope::Spectrum, c("M")), Some(CommandId::MinMax));
+    assert_eq!(m.lookup(Scope::Transfer, c("M")), Some(CommandId::MinMax));
     assert_eq!(m.lookup(Scope::Spectrum, c("P")), Some(CommandId::Peaks));
     assert_eq!(
         m.lookup(Scope::Spectrograph3d, c("P")),

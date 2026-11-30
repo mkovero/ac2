@@ -61,7 +61,7 @@ pub struct BinSource<'a> {
 /// Why a curve at bins is drawn on the grid however far the view is zoomed: a setting that
 /// works on grid columns only. Its smoothing is a 1/n-octave average of grid columns; the
 /// unwrapped phase and group delay are derived along the grid, and a pane reading its phase
-/// there reads every part on the same column; a peak hold folds grid columns; peaks are
+/// there reads every part on the same column; a peak hold and a min / max fold grid columns; peaks are
 /// picked on grid columns. In that order of precedence: the curve's own setting first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Forced {
@@ -69,6 +69,7 @@ pub enum Forced {
     UnwrappedPhase,
     GroupDelay,
     PeakHold,
+    MinMax,
     Peaks,
 }
 
@@ -80,6 +81,7 @@ impl Forced {
             Forced::UnwrappedPhase => "(grid: unwrapped phase)",
             Forced::GroupDelay => "(grid: group delay)",
             Forced::PeakHold => "(grid: peak hold)",
+            Forced::MinMax => "(grid: min/max)",
             Forced::Peaks => "(grid: peaks)",
         }
     }
@@ -95,7 +97,7 @@ fn phase_forces(phase: PhaseView) -> Option<Forced> {
 }
 
 /// Whether a pane with `traces` in `phase` view draws the grid everywhere, and why: its phase
-/// view first, then a peak hold, then peaks.
+/// view first, then a peak hold, a min / max, then peaks.
 pub fn forced(traces: &[TfTrace<'_>], phase: PhaseView) -> Option<Forced> {
     if let Some(f) = phase_forces(phase) {
         Some(f)
@@ -104,6 +106,8 @@ pub fn forced(traces: &[TfTrace<'_>], phase: PhaseView) -> Option<Forced> {
         .any(|t| t.hold.is_some() || t.bins.as_ref().is_some_and(|b| b.holds))
     {
         Some(Forced::PeakHold)
+    } else if traces.iter().any(|t| t.min_max.is_some()) {
+        Some(Forced::MinMax)
     } else if traces.iter().any(|t| t.tracks) {
         Some(Forced::Peaks)
     } else {
@@ -366,6 +370,7 @@ fn with_bins(
         inverted: d.inverted,
         freqs: Vec::new(),
         hold_db: None,
+        min_max_db: None,
         magnitude_db: Vec::new(),
         phase_wrapped_deg: Vec::new(),
         phase_unwrapped_deg: Vec::new(),

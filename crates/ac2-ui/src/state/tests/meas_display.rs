@@ -36,7 +36,12 @@ fn spectra(t: &mut T, frames: &[(u32, f32)]) {
 
 /// Live spectra of `meas`, each with its column levels, numbered `seq` by daemon
 /// `incarnation`, in one snapshot.
-fn spectra_of(t: &mut T, frames: &[(u32, Vec<f32>)], seq: u64, incarnation: DaemonIncarnation) {
+pub(super) fn spectra_of(
+    t: &mut T,
+    frames: &[(u32, Vec<f32>)],
+    seq: u64,
+    incarnation: DaemonIncarnation,
+) {
     use ac2_client::{Latest, TopicFrame};
     use ac2_proto::frame::{SpecFrame, SpecMeta};
     use ac2_proto::{Frame, FrameData};

@@ -727,6 +727,7 @@ impl AppState {
             | C::PhaseView
             | C::SpectrumStyle
             | C::Peaks
+            | C::MinMax
             | C::SpectrographSpan
             | C::SplShowMeter
             | C::SplShowLeq

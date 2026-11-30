@@ -216,11 +216,14 @@ fn digits_show_and_hide_slots_alt_digits_focus_panes() {
 }
 
 #[test]
-fn m_averages_the_shown_stored_traces() {
+fn average_takes_the_shown_stored_traces() {
     let mut t = T::new();
     // One shown trace is not enough.
     t.conn(with_traces(vec![captured(4, Some(1), 2)]));
-    assert!(t.key("M").is_empty());
+    assert!(
+        t.st.apply(Msg::Command(CommandId::Average), &t.keys.clone())
+            .is_empty()
+    );
     assert!(
         t.st.toasts
             .list
@@ -237,7 +240,8 @@ fn m_averages_the_shown_stored_traces() {
         hidden,
         target,
     ]));
-    let r = t.key("M");
+    let r =
+        t.st.apply(Msg::Command(CommandId::Average), &t.keys.clone());
     let [
         Request::Call {
             cmd:
@@ -260,7 +264,8 @@ fn m_averages_the_shown_stored_traces() {
     assert_eq!(name, "avg S1+S2");
     // The phase reference (decision 8b) wins when it is one of them.
     t.st.view.tf.phase_reference = Some(TraceKey::Stored(TraceId(4)));
-    let r = t.key("M");
+    let r =
+        t.st.apply(Msg::Command(CommandId::Average), &t.keys.clone());
     assert!(matches!(
         r.as_slice(),
         [Request::Call {

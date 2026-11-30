@@ -115,6 +115,7 @@ pub fn place(c: CommandId) -> Option<(Group, Option<Family>)> {
         | C::CoherencePlacement
         | C::SpectrumStyle
         | C::Peaks
+        | C::MinMax
         | C::SpectrographSpan
         | C::SplShowMeter
         | C::SplShowLeq
