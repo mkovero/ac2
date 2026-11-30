@@ -746,7 +746,9 @@ sent, so a client showing the layout starts it empty), how it draws (`display`, 
 `percent`; `ir_axes`: {`time_ms`, `amplitude`: {`lo`, `hi`} or nil for the whole response
 and the fitted amplitude, `level_db`: {`lo`, `hi`} dB re the peak}; `leq`: {`style`:
 `columns` \| `tiles`, `history` bool}; `legend_hidden` bool}; an axis not finite with `hi`
-above `lo` is refused with `invalid`; the frequency axis is no pane's: a client keeps its
+above `lo`, a time axis beyond ±86 400 000 ms (a day, the longest capture), an amplitude
+beyond ±100 FS or narrower than 1e-6 FS, or a level beyond ±300 dB or narrower than 1 dB
+is refused with `invalid`; the frequency axis is no pane's: a client keeps its
 own, shared by all its panes, so a zoom never changes a layout), the
 Dynamics pane's view and picks (`dynamics`, required: {`view`: `steps` \| `envelopes` \|
 `release` \| `table`; `a`, `b`: a `DynamicsSide`, `{type: default}`, `{type: off}` (B only;

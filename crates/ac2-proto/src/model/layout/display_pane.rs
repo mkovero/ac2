@@ -39,22 +39,58 @@ impl Default for PaneDisplay {
     }
 }
 
+/// The farthest an impulse-response time axis reaches from t = 0, ms: a day, the longest
+/// capture the daemon takes ([`crate::model::RecordRequest::MAX_DURATION_S`]); a client
+/// pans its axis at most one IR length past the IR, which no IR is longer than.
+pub const IR_TIME_LIMIT_MS: f64 = crate::model::RecordRequest::MAX_DURATION_S * 1000.0;
+/// The largest amplitude a linear impulse-response axis reaches, FS: a transfer function
+/// with 40 dB of gain.
+pub const IR_AMPLITUDE_LIMIT_FS: f64 = 100.0;
+/// The narrowest amplitude span, FS (−120 dB re full scale).
+pub const IR_AMPLITUDE_MIN_SPAN_FS: f64 = 1e-6;
+/// The farthest a dB axis reaches either side of its reference, dB.
+pub const LEVEL_LIMIT_DB: f64 = 300.0;
+/// The narrowest dB span: a tenth of a dB still gets its own label.
+pub const LEVEL_MIN_SPAN_DB: f64 = 1.0;
+
 impl PaneDisplay {
-    /// Why the settings cannot be shown: an axis range not finite with its top above its
-    /// bottom (refused, never clamped: it came from another client or a file).
+    /// Why the settings cannot be shown: an impulse-response axis not finite with its top
+    /// above its bottom, or outside what a client navigates to: time within
+    /// ±[`IR_TIME_LIMIT_MS`], amplitude within ±[`IR_AMPLITUDE_LIMIT_FS`] and at least
+    /// [`IR_AMPLITUDE_MIN_SPAN_FS`] wide, level within ±[`LEVEL_LIMIT_DB`] and at least
+    /// [`LEVEL_MIN_SPAN_DB`] wide (refused, never clamped: it came from another client or
+    /// a file).
     pub fn check(&self) -> Result<(), String> {
         let a = self.ir_axes;
-        for (name, r) in [
-            ("time", a.time_ms),
-            ("amplitude", a.amplitude),
-            ("level", Some(a.level_db)),
+        for (name, r, limit, min_span, unit) in [
+            ("time", a.time_ms, IR_TIME_LIMIT_MS, 0.0, "ms"),
+            (
+                "amplitude",
+                a.amplitude,
+                IR_AMPLITUDE_LIMIT_FS,
+                IR_AMPLITUDE_MIN_SPAN_FS,
+                "FS",
+            ),
+            (
+                "level",
+                Some(a.level_db),
+                LEVEL_LIMIT_DB,
+                LEVEL_MIN_SPAN_DB,
+                "dB",
+            ),
         ] {
-            if let Some(r) = r
-                && !r.is_ordered()
-            {
+            let Some(r) = r else { continue };
+            if !r.is_ordered() {
                 return Err(format!(
                     "a pane's impulse-response {name} axis is finite with its top above its \
                      bottom, not {} … {}",
+                    r.lo, r.hi
+                ));
+            }
+            if r.lo < -limit || r.hi > limit || r.hi - r.lo < min_span {
+                return Err(format!(
+                    "a pane's impulse-response {name} axis is within ±{limit} {unit} and at \
+                     least {min_span} {unit} wide, not {} … {}",
                     r.lo, r.hi
                 ));
             }
@@ -151,4 +187,32 @@ pub enum LeqStyle {
     Columns,
     /// A grid of tiles with every figure written out.
     Tiles,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each impulse-response axis is refused beyond its limits or narrower than its
+    /// narrowest span, and kept at them.
+    #[test]
+    fn display_ranges_are_bounded() {
+        let with = |f: &dyn Fn(&mut IrAxes)| {
+            let mut d = PaneDisplay::default();
+            f(&mut d.ir_axes);
+            d.check()
+        };
+        let span = |lo, hi| AxisSpan { lo, hi };
+        assert!(PaneDisplay::default().check().is_ok());
+        assert!(with(&|a| a.time_ms = Some(span(-IR_TIME_LIMIT_MS, IR_TIME_LIMIT_MS))).is_ok());
+        assert!(with(&|a| a.time_ms = Some(span(0.0, 2.0 * IR_TIME_LIMIT_MS))).is_err());
+        assert!(with(&|a| a.time_ms = Some(span(1.0, 1.0))).is_err());
+        assert!(with(&|a| a.amplitude = Some(span(-100.0, 100.0))).is_ok());
+        assert!(with(&|a| a.amplitude = Some(span(-1e9, 1e9))).is_err());
+        assert!(with(&|a| a.amplitude = Some(span(0.0, 1e-9))).is_err());
+        assert!(with(&|a| a.level_db = span(-300.0, 300.0)).is_ok());
+        assert!(with(&|a| a.level_db = span(-1e6, 0.0)).is_err());
+        assert!(with(&|a| a.level_db = span(0.0, 0.5)).is_err());
+        assert!(with(&|a| a.level_db = span(f64::NAN, 0.0)).is_err());
+    }
 }

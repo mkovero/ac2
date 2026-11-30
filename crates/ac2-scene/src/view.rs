@@ -96,12 +96,12 @@ impl FreqRange {
     }
 }
 
-/// Lowest level a dB axis can pan to.
-pub const LEVEL_LIMIT_LO: f64 = -300.0;
+/// Lowest level a dB axis can pan to; a layout's IR level range is held to the same.
+pub const LEVEL_LIMIT_LO: f64 = -ac2_proto::model::layout::LEVEL_LIMIT_DB;
 /// Highest level a dB axis can pan to.
-pub const LEVEL_LIMIT_HI: f64 = 300.0;
+pub const LEVEL_LIMIT_HI: f64 = ac2_proto::model::layout::LEVEL_LIMIT_DB;
 /// Narrowest level span, dB: a tenth of a dB still gets its own label.
-pub const LEVEL_MIN_SPAN: f64 = 1.0;
+pub const LEVEL_MIN_SPAN: f64 = ac2_proto::model::layout::LEVEL_MIN_SPAN_DB;
 /// Narrowest span a fit frames: a flat trace still shows its ripple against a few dB.
 pub const LEVEL_FIT_MIN_SPAN: f64 = 6.0;
 
@@ -232,9 +232,9 @@ pub mod level {
 /// shape between them, where one spacing alone would be a single segment.
 pub const IR_MIN_SPAN_SAMPLES: f64 = 4.0;
 /// Largest amplitude a linear IR view can show, FS: a transfer function with 40 dB of gain.
-pub const IR_AMPLITUDE_LIMIT: f64 = 100.0;
+pub const IR_AMPLITUDE_LIMIT: f64 = ac2_proto::model::layout::IR_AMPLITUDE_LIMIT_FS;
 /// Narrowest amplitude span of a linear IR view, FS (−120 dB re full scale).
-pub const IR_AMPLITUDE_MIN_SPAN: f64 = 1e-6;
+pub const IR_AMPLITUDE_MIN_SPAN: f64 = ac2_proto::model::layout::IR_AMPLITUDE_MIN_SPAN_FS;
 
 /// Navigation of a linear IR view's amplitude axis, FS.
 pub const IR_AMPLITUDE_BOUNDS: AxisBounds = AxisBounds {
