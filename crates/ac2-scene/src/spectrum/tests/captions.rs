@@ -512,6 +512,23 @@ fn a_long_calibration_caption_leaves_the_unit_room() {
         "{captions:?}"
     );
     assert_eq!(captions.last().map(String::as_str), Some(rig));
+    // The inputs lead the caption, and are the last of it a narrow pane keeps.
+    let named = Status {
+        inputs: "Room mic".into(),
+        ..Status::default()
+    };
+    let at = |w: f32| {
+        spectrum_scene(
+            std::slice::from_ref(&t),
+            &named,
+            &ViewState::default(),
+            &theme,
+            Viewport::new(w, 300.0),
+        )
+        .caption
+    };
+    assert_eq!(at(1300.0), format!("Room mic · {rig}"));
+    assert!(at(500.0).starts_with("Room mic"), "{}", at(500.0));
     assert_eq!(
         caption_forms(rig),
         [

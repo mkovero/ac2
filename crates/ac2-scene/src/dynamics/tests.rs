@@ -346,6 +346,34 @@ fn the_readout_sits_top_right_and_follows_t() {
 }
 
 #[test]
+fn the_caption_names_the_inputs_first() {
+    let t = table(row);
+    let a = curve(&t, 1, 1, "VCA L · Run 1");
+    let frame = DynamicsFrame {
+        curves: &[a],
+        modes: DynamicsModes::default(),
+        pointer: None,
+        missing: "drag a dynamics run here",
+    };
+    let status = Status {
+        inputs: "Loop return → VCA out".into(),
+        ..Status::default()
+    };
+    let s = dynamics_scene(
+        &frame,
+        &status,
+        &ViewState::default(),
+        &Theme::dark(),
+        Viewport::new(900.0, 500.0),
+    );
+    assert!(
+        s.caption.starts_with("Loop return → VCA out · "),
+        "{}",
+        s.caption
+    );
+}
+
+#[test]
 fn the_table_lists_a_b_and_their_difference_per_step() {
     let t = table(row);
     let a = curve(&t, 1, 1, "VCA L · Run 1");

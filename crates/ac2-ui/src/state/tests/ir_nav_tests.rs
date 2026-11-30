@@ -473,7 +473,8 @@ fn the_transfer_ir_view_shows_the_selected_stored_ir() {
     let s = scene(&t);
     assert_eq!(s.tag.as_deref(), Some("Main L pre EQ"));
     assert!(
-        s.origin.starts_with("t = 0 at inserted delay 12.5"),
+        s.origin
+            .starts_with("Input 1 → Input 2 · t = 0 at inserted delay 12.5"),
         "{}",
         s.origin
     );

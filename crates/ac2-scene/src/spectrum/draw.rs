@@ -41,7 +41,7 @@ pub fn spectrum_scene(
                 text_width(caption, font) + 12.0
             }
     };
-    let caption_forms = caption_forms(&full_caption);
+    let caption_forms = crate::caption::with_inputs(&status.inputs, &caption_forms(&full_caption));
     let caption = caption_forms
         .iter()
         .find(|c| room_beside(c) >= compact)
@@ -75,13 +75,7 @@ pub fn spectrum_scene(
         view.spectrum.follow_shade,
         theme,
     );
-    c.base.labels.push(label(
-        caption.clone(),
-        [plot.right() - 6.0, plot.y + 4.0],
-        anchor(HAlign::Right, VAlign::Top),
-        theme.small_font_size,
-        theme.text_dim,
-    ));
+    crate::caption::draw(&mut c.base, &caption, plot, plot.x, theme);
     let (xm, ym) = (x_axis.mapping, y_axis.mapping);
     let marked = marked_bands(traces, view);
     let stitches = marked.map_or_else(Vec::new, |(b, _)| crate::stitch::stitches(b));

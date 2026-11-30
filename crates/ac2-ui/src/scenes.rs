@@ -156,7 +156,23 @@ pub fn status(
         })
         .min_by(|a, b| a.0.total_cmp(&b.0));
     let frame_age_s = newest.map(|n| n.0);
+    // Each measurement the pane shows, once, in the order shown.
+    let mut inputs: Vec<String> = Vec::new();
+    let metas = shown
+        .iter()
+        .filter_map(|f| match f.topic {
+            Topic::Data { meas, .. } => st.meas(meas),
+            _ => None,
+        })
+        .chain(tf_meas);
+    for m in metas {
+        let t = st.meas_inputs_text(m);
+        if !t.is_empty() && !inputs.contains(&t) {
+            inputs.push(t);
+        }
+    }
     Status {
+        inputs: inputs.join("; "),
         daemon_silence_s,
         protection,
         frame_age_s,

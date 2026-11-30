@@ -63,8 +63,8 @@ pub struct DistortionScene {
     pub legend_hits: Vec<crate::legend::LegendHit>,
     /// `Main L sweep · arrival 3.32 ms · 2 × 3.10 s · window 8 + 87 ms`.
     pub info: String,
-    /// The part of [`Self::info`] that fits beside the fundamental's axis title (empty when
-    /// nothing does).
+    /// The caption as drawn beside the fundamental's axis title: the inputs, the window,
+    /// CLIPPED ([`crate::caption`]); empty when nothing fits.
     pub caption: String,
     pub cursor: Option<DistortionCursor>,
     /// The plate of the cursor's values.
@@ -127,8 +127,30 @@ fn y_value(db: f64, unit: DistortionUnit) -> f64 {
     }
 }
 
-/// The sweep's caption, longest first: then without the name, without the repeats, the
-/// arrival alone. CLIPPED stays on every one (and alone last): it says the result is wrong.
+/// The sweep's caption, longest first: its `inputs` and the window that shapes every curve,
+/// then the inputs alone. CLIPPED stays on every one (and alone last): it says the result
+/// is wrong.
+fn caption_lines(inputs: &str, s: &SweepData) -> Vec<String> {
+    let i = &s.info;
+    let window = format!(
+        "window {} + {}",
+        format::ms(i.window_pre.0, 0),
+        format::ms(i.window_post.0, 0)
+    );
+    let clipped = if i.clipped { "CLIPPED" } else { "" };
+    let mut out = vec![
+        crate::caption::line(&[inputs, &window, clipped]),
+        crate::caption::line(&[inputs, clipped]),
+    ];
+    if i.clipped {
+        out.push("CLIPPED".to_string());
+    }
+    out.dedup();
+    out
+}
+
+/// What the run was, longest first: then without the name, without the repeats, the
+/// arrival alone, each saying CLIPPED when it was.
 fn info_lines(d: &TraceData, s: &SweepData) -> Vec<String> {
     let i = &s.info;
     let arrival = format!("arrival {}", format::delay(i.arrival.0));
@@ -465,14 +487,17 @@ pub fn distortion_scene(
         );
     }
     if let Some((t, s)) = sweep {
-        let lines = info_lines(t.data, s);
-        info = lines[0].clone();
+        info = info_lines(t.data, s)[0].clone();
         // Right of the axis title, with a gap; never over it.
         let room = fundamental.w
             - 12.0
             - canvas::text_width(FUNDAMENTAL_TITLE, theme.small_font_size)
             - 18.0;
-        caption = fitting(&lines, room, theme.small_font_size);
+        caption = fitting(
+            &caption_lines(&status.inputs, s),
+            room,
+            theme.small_font_size,
+        );
         let cols = visible_columns(t.freqs, xm.range.lo, xm.range.hi);
         let xs: Vec<f32> = t.freqs[cols.clone()].iter().map(|f| xm.to_px(*f)).collect();
 
@@ -636,15 +661,7 @@ pub fn distortion_scene(
         b: legend_box,
         hits: legend_hits,
     } = plates::legend(&mut c.overlay, &legend, view, legend_area, plot, theme);
-    if !caption.is_empty() {
-        c.overlay.labels.push(label(
-            caption.clone(),
-            [fundamental.right() - 6.0, fundamental.y + 4.0],
-            anchor(HAlign::Right, VAlign::Top),
-            theme.small_font_size,
-            theme.text_dim,
-        ));
-    }
+    crate::caption::draw(&mut c.overlay, &caption, fundamental, fundamental.x, theme);
 
     let cursor_hz = view.cursor_hz.filter(|_| view.chrome.cursor());
     // Each value in its curve's colour, as the transfer view's cursor values are.

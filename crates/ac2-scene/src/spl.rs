@@ -386,6 +386,13 @@ pub fn spl_scene(
         ));
         room_top += 1.25 * stat_size + 4.0;
     }
+    // The caption: the meter's inputs, on the top line at the right as on every plot. The
+    // stage view reads across a room and keeps to the number.
+    if !stage && !status.inputs.is_empty() {
+        let line = Rect::new(area.x, room_top - 4.0, area.w, area.h);
+        crate::caption::draw(&mut c.overlay, &status.inputs, line, area.x, theme);
+        room_top += 1.25 * theme.small_font_size + 4.0;
+    }
     // Bottom up: the footer, the statistics above it, the number's block above them.
     // A short pane spends fewer rows on the footer (cut instead) to keep the number large.
     let max_rows = match area.h {

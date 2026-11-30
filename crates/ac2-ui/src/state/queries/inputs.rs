@@ -362,4 +362,39 @@ impl AppState {
             .map(|s| s.trim().to_owned())
             .find(|s| !s.is_empty())
     }
+    /// The inputs `m` measures, by name, as a plot's caption names them: the reference to
+    /// the measured (`Loop return → Room mic`), or the one input.
+    pub fn meas_inputs_text(&self, m: &Measurement) -> String {
+        use ac2_proto::model::MeasKind;
+        let name = |c: u16| {
+            self.input_own_name(c)
+                .unwrap_or_else(|| ac2_scene::meter::input_name(c, None, None))
+        };
+        match &m.config.kind {
+            MeasKind::Spectrum { config } => name(config.input),
+            MeasKind::Rta { config } => name(config.input),
+            MeasKind::Spl { config } => name(config.input),
+            MeasKind::Transfer { config } => ac2_scene::caption::inputs(
+                Some(&name(config.reference_input)),
+                &[name(config.measurement_input)],
+            ),
+            MeasKind::Sweep { config } => ac2_scene::caption::inputs(
+                Some(&name(config.reference_input)),
+                &config
+                    .measurement_inputs
+                    .iter()
+                    .map(|&c| name(c))
+                    .collect::<Vec<_>>(),
+            ),
+            MeasKind::Dynamics { config } => ac2_scene::caption::inputs(
+                Some(&name(config.reference_input)),
+                &config
+                    .measurement_inputs
+                    .iter()
+                    .map(|&c| name(c))
+                    .collect::<Vec<_>>(),
+            ),
+            MeasKind::Math { .. } => String::new(),
+        }
+    }
 }

@@ -93,7 +93,7 @@ fn the_mirror_names_both_channels_and_carries_the_second() {
     assert_eq!(s.legend_shown, ["Main L", "Main R · cmp · mirrored"]);
     assert!(
         s.caption
-            .starts_with("Main L · mirrored Main R · offset +3.0 dB · last 30 s"),
+            .starts_with("mirrored Main R · offset +3.0 dB · last 30 s"),
         "{}",
         s.caption
     );
@@ -130,7 +130,7 @@ fn without_a_mirror_the_view_is_as_before() {
     let upper = flat_room();
     let s = scene_with(&upper, None, &chrome(PlotChrome::Full));
     assert_eq!(s.legend_shown, ["Main L"]);
-    assert!(s.caption.starts_with("Main L · last 30 s"), "{}", s.caption);
+    assert!(s.caption.starts_with("last 30 s"), "{}", s.caption);
     assert!(skyline(&s).mirror.is_none());
     let aspect = f64::from(s.plot.w / s.plot.h);
     let floor = view_proj(Pose::from(SpectrumCamera::DEFAULT), aspect, Stage::Floor);

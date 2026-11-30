@@ -666,13 +666,18 @@ pub fn spectrograph_scene(
     match sg {
         None => message = missing.map(str::to_string),
         Some(s) => {
+            // The inputs and the span the time axis covers; the legend names the curve.
             // An offset measurement says so: its colours are of the offset level.
-            let name = if s.offset_db != 0.0 {
-                offset_note(&s.name, s.offset_db)
+            let offset = if s.offset_db == 0.0 {
+                String::new()
             } else {
-                s.name.clone()
+                offset_note("", s.offset_db)
             };
-            caption = format!("{name} · last {span} s");
+            caption = crate::caption::line(&[
+                status.inputs.as_str(),
+                offset.trim_start_matches(" · "),
+                &format!("last {span} s"),
+            ]);
             if let Some(unit) = s.history.unit_noted() {
                 caption.push_str(&format!(" · {unit}"));
             }
@@ -762,13 +767,10 @@ pub fn spectrograph_scene(
         .into_iter()
         .find(|c| canvas::text_width(c, theme.small_font_size) <= plot.w)
         .unwrap_or_default();
-    c.base.labels.push(label(
-        shown_caption,
-        [plot.x, plot.y - 3.0],
-        anchor(HAlign::Left, VAlign::Bottom),
-        theme.small_font_size,
-        theme.text_dim,
-    ));
+    // At the right of the plot's top line as every caption, on the band above the history
+    // rather than over it: dim text over the colours would not read.
+    let line = Rect::new(plot.x, plot.y - CAPTION_H, plot.w, plot.h);
+    crate::caption::draw(&mut c.base, &shown_caption, line, plot.x, theme);
     if let Some(m) = &message {
         c.overlay.labels.push(label(
             m.clone(),

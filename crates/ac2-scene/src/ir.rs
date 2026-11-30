@@ -27,7 +27,8 @@ pub struct IrScene {
     pub x_axis: Axis,
     pub y_axis: Axis,
     pub title: String,
-    /// `t = 0 at inserted delay 12.34 ms · 4.24 m @ 20 °C`.
+    /// The caption as drawn beside the title: the inputs, then
+    /// `t = 0 at inserted delay 12.34 ms · 4.24 m @ 20 °C` ([`crate::caption`]).
     pub origin: String,
     /// Why nothing is drawn, when that is the case.
     pub note: Option<String>,
@@ -432,29 +433,27 @@ fn draw(
             None => readout::delay_readout(delay, view.temperature_c),
         }
     );
-    let origin_line = match &tag {
-        Some(t) => format!("{origin} · {t}"),
-        None => origin.clone(),
+    // The caption: the inputs, then where t = 0 is (the time axis reads from it) and the
+    // curve's state; a narrow plot drops the inputs before the origin.
+    let tag_text = tag.clone().unwrap_or_default();
+    let forms = [
+        crate::caption::line(&[status.inputs.as_str(), &origin, &tag_text]),
+        crate::caption::line(&[status.inputs.as_str(), &origin]),
+        crate::caption::line(&[origin.as_str(), &tag_text]),
+        origin.clone(),
+    ];
+    let title_end = plot.x + 6.0 + canvas::text_width(&title, theme.small_font_size) + 4.0;
+    let room = plot.right() - 6.0 - (title_end + 12.0);
+    let fits = |f: &&String| canvas::text_width(f, theme.small_font_size) <= room;
+    // Where not even the origin fits beside the title, the caption takes the row under it
+    // rather than lose what t = 0 is.
+    let origin = match forms.iter().find(fits) {
+        Some(caption) => crate::caption::draw(&mut c.base, caption, plot, title_end, theme),
+        None => {
+            let row = Rect::new(plot.x, plot.y + 1.4 * theme.small_font_size, plot.w, plot.h);
+            crate::caption::draw(&mut c.base, &forms[0], row, plot.x, theme)
+        }
     };
-    // Beside the title when both fit, else on the row below it.
-    let side_by_side = 6.0
-        + canvas::text_width(&title, theme.small_font_size)
-        + 16.0
-        + canvas::text_width(&origin_line, theme.small_font_size)
-        + 6.0
-        <= plot.w;
-    let origin_y = if side_by_side {
-        plot.y + 4.0
-    } else {
-        plot.y + 4.0 + 1.4 * theme.small_font_size
-    };
-    c.base.labels.push(label(
-        origin_line,
-        [plot.right() - 6.0, origin_y],
-        anchor(HAlign::Right, VAlign::Top),
-        theme.small_font_size,
-        theme.text_dim,
-    ));
 
     let note = match &values {
         None if mode == IrMode::Etc && frame.etc.is_none() => {
@@ -550,7 +549,7 @@ fn draw(
                 selected: e.selected,
             })
             .collect();
-        let top = origin_y + 2.8 * theme.small_font_size;
+        let top = plot.y + crate::distortion::plates::LEGEND_TOP;
         let area = Rect::new(plot.x, top, plot.w, (plot.bottom() - top).max(1.0));
         crate::legend::legend_plate(
             &mut c.overlay,

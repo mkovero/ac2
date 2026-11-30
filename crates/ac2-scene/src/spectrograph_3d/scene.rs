@@ -590,15 +590,22 @@ pub fn spectrograph_3d_scene(
     match sg {
         None => message = missing.map(str::to_string),
         Some(s) => {
-            let name = if s.offset_db != 0.0 {
-                offset_note(&s.name, s.offset_db)
+            // The inputs and the span the time axis covers; the legend names the curve.
+            // An offset measurement says so: its colours are of the offset level.
+            let offset = if s.offset_db == 0.0 {
+                String::new()
             } else {
-                s.name.clone()
+                offset_note("", s.offset_db)
             };
-            caption = match &s.mirror {
-                Some(m) => format!("{name} · {} · last {span_s} s", m.caption_name()),
-                None => format!("{name} · last {span_s} s"),
-            };
+            caption = crate::caption::line(&[
+                status.inputs.clone(),
+                s.mirror
+                    .as_ref()
+                    .map(|m| m.caption_name())
+                    .unwrap_or_default(),
+                offset.trim_start_matches(" · ").to_owned(),
+                format!("last {span_s} s"),
+            ]);
             if let Some(unit) = s.history.unit_noted() {
                 caption.push_str(&format!(" · {unit}"));
             }
@@ -741,13 +748,9 @@ pub fn spectrograph_3d_scene(
     } else {
         shown.clone()
     };
-    c.overlay.labels.push(label(
-        shown,
-        [plot.x, plot.y - 3.0],
-        anchor(HAlign::Left, VAlign::Bottom),
-        small,
-        theme.text_dim,
-    ));
+    // At the right of the plot's top line as every caption, on the band above the picture.
+    let line = Rect::new(plot.x, plot.y - super::CAPTION_H, plot.w, plot.h);
+    crate::caption::draw(&mut c.overlay, &shown, line, plot.x, theme);
     if let Some(m) = &message {
         c.overlay.labels.push(label(
             m.clone(),

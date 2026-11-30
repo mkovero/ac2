@@ -6,7 +6,7 @@ use crate::legend::{LegendBox, LegendHit, RowStyle};
 use crate::primitives::{FillRect, Layer};
 
 /// Above the legend's plate placed by the scene: the axis title's line at the plot's top.
-pub(super) const LEGEND_TOP: f32 = 18.0;
+pub(crate) const LEGEND_TOP: f32 = 18.0;
 
 /// The sweep view's legend as drawn ([`legend`]).
 pub(crate) struct SweepLegend {

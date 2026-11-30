@@ -2,11 +2,13 @@
 
 use super::*;
 
-/// The caption's left part: the meter, and for columns the unit and the `weighting` their
-/// names leave out; the measuring-position correction when the values carry one.
-pub(super) fn caption_left(v: &LeqView<'_>, weighting: Option<&str>) -> String {
+/// The caption's left part: the meter and its `inputs` (by name, as every caption names
+/// them), and for columns the unit and the `weighting` their names leave out; the
+/// measuring-position correction when the values carry one.
+pub(super) fn caption_left(v: &LeqView<'_>, inputs: &str, weighting: Option<&str>) -> String {
+    let meter = crate::caption::line(&[v.meter.as_str(), inputs]);
     if v.tiles.is_empty() {
-        return v.meter.clone();
+        return meter;
     }
     let unit = v.tiles.first().map_or("", |t| t.unit.as_str());
     let unit = match v.tiles.first().and_then(|t| t.corrected.as_deref()) {
@@ -14,8 +16,8 @@ pub(super) fn caption_left(v: &LeqView<'_>, weighting: Option<&str>) -> String {
         None => unit.to_owned(),
     };
     match weighting {
-        Some(w) => format!("{} · {w}, {unit}", v.meter),
-        None => format!("{} · {unit}", v.meter),
+        Some(w) => format!("{meter} · {w}, {unit}"),
+        None => format!("{meter} · {unit}"),
     }
 }
 

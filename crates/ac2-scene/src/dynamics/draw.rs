@@ -152,17 +152,17 @@ pub fn dynamics_scene(
         }
         DynamicsView::Release => "release against burst length".to_string(),
     };
-    out.caption = match &out.note {
-        Some(n) => format!("{what} · {} · {n}", pick_text(p)),
-        None => format!("{what} · {}", pick_text(p)),
-    };
-    c.base.labels.push(label(
-        canvas::cut_to(&out.caption, area.w, theme.small_font_size),
-        [area.x, area.y - CAPTION_H / 2.0 - 2.0],
-        anchor(HAlign::Left, VAlign::Center),
-        theme.small_font_size,
-        theme.text,
-    ));
+    let pick = pick_text(p);
+    out.caption = crate::caption::line(&[
+        status.inputs.as_str(),
+        &what,
+        &pick,
+        out.note.as_deref().unwrap_or_default(),
+    ]);
+    // At the right of the top line as every caption, on the band above the grid or the
+    // plots rather than over their cells.
+    let line = Rect::new(area.x, area.y - CAPTION_H, area.w, area.h);
+    crate::caption::draw(&mut c.base, &out.caption, line, area.x, theme);
     if !out.legend.is_empty() {
         let lg =
             crate::distortion::plates::legend(&mut c.overlay, &out.legend, view, area, area, theme);

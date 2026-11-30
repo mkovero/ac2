@@ -25,6 +25,7 @@ pub(crate) fn everything() -> Status {
         log_not_saved: None,
         file_damaged: None,
         drive: Default::default(),
+        inputs: String::new(),
         advice: None,
         between_rigs: Vec::new(),
     }

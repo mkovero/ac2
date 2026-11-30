@@ -161,6 +161,9 @@ pub struct Status {
     /// What this app's stimulus is doing: NO REFERENCE's detail names the keys that start
     /// it while nothing here plays.
     pub drive: crate::stimulus::Drive,
+    /// The pane's measurement's inputs by name ([`crate::caption::inputs`]), which the
+    /// plot's caption leads with; empty when the pane shows none.
+    pub inputs: String,
     /// The shown transfer measurement's headroom advice ([`crate::advice::Hold::shown`]).
     pub advice: Option<crate::advice::Advice>,
     /// The shown transfer function across two rigs: its clock gate and cues

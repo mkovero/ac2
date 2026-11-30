@@ -220,9 +220,11 @@ pub(crate) fn leq_scene_under<T>(
     };
     // The meter and the calibration share a row: on a narrow pane the calibration gives
     // way first (down to half the row, its STALE first), then the meter's name.
+    // The stage view reads across a room: the meter's name says enough there.
+    let inputs = if v.stage { "" } else { status.inputs.as_str() };
     let row_w = (size.width - 2.0 * pad - theme.font_size).max(1.0);
     let fs = theme.font_size;
-    let left_w = canvas::text_width(&caption_left(v, shared.as_deref()), fs);
+    let left_w = canvas::text_width(&caption_left(v, inputs, shared.as_deref()), fs);
     let right = crate::spl::cut(&right, (row_w - left_w).max(row_w * 0.5), fs);
     let left_room = row_w - canvas::text_width(&right, fs);
     // On the stage the caption is the look back's (with the history) or the warning's
@@ -231,7 +233,7 @@ pub(crate) fn leq_scene_under<T>(
     let cap = if captioned {
         caption(
             v,
-            &crate::spl::cut(&caption_left(v, shared.as_deref()), left_room, fs),
+            &crate::spl::cut(&caption_left(v, inputs, shared.as_deref()), left_room, fs),
             &right,
             top,
             size,
@@ -334,6 +336,7 @@ pub(crate) fn leq_scene_under<T>(
     let left = crate::spl::cut(
         &caption_left(
             v,
+            inputs,
             cols.as_ref()
                 .map_or(shared.as_deref(), |k| k.weighting.as_deref()),
         ),
