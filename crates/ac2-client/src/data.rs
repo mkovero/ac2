@@ -147,9 +147,11 @@ pub struct TopicFrame {
     pub topic: Topic,
     /// Frame.
     pub frame: Arc<Frame>,
-    /// When it arrived (local monotonic clock).
+    /// When the drain read it off the socket (local monotonic clock); frames of one drain
+    /// each have their own, in the order they were read.
     pub received: Instant,
-    /// Time since a frame with a new `seq` arrived on this topic.
+    /// Time from `received` of the newest `seq` on this topic to the drain's `now`; zero
+    /// for a frame read after `now`, during that drain.
     pub since_new: Duration,
     /// Frame age, `now_local + offset − capture_wall_ns`, seconds; `None` until a keepalive
     /// gave a clock offset.
@@ -433,7 +435,8 @@ impl DataState {
 
     /// Drains the DEALER into `out`: applies every message in order, builds the values of
     /// the newest frame per topic, and recomputes age and STALE of every kept frame at
-    /// `now`. `out` is updated in place, so a caller that keeps it reuses its map and topic
+    /// `now`, the instant the drain began; each frame read is stamped with its own read
+    /// time. `out` is updated in place, so a caller that keeps it reuses its map and topic
     /// names. Credit for what was read goes back before it returns, and keyframe requests
     /// for chains that broke.
     pub(crate) fn drain(
@@ -483,24 +486,28 @@ impl DataState {
                 _ => continue,
             }
             match decode(&parts) {
-                Some(w) if self.record => {
-                    // Each frame's own read time: a drain can hold several.
-                    let (at, wall_ns) = (Instant::now(), crate::io::wall_ns());
-                    let (topic, keyframe) = (w.topic(), matches!(w, WireFrame::Key(_)));
-                    let seq = w.seq();
-                    let stamp = self.apply(w, view, now);
-                    out.arrivals.push(Arrival {
-                        topic,
-                        seq,
-                        keyframe,
-                        stamp,
-                        bytes,
-                        at,
-                        wall_ns,
-                    });
-                }
                 Some(w) => {
-                    self.apply(w, view, now);
+                    // Each frame's own read time, not the drain's `now`: a drain can hold
+                    // several, and one that reached the socket while the drain ran was read
+                    // after `now` — stamping it `now` would date it before it was read.
+                    let at = Instant::now();
+                    if self.record {
+                        let wall_ns = crate::io::wall_ns();
+                        let (topic, keyframe) = (w.topic(), matches!(w, WireFrame::Key(_)));
+                        let seq = w.seq();
+                        let stamp = self.apply(w, view, at);
+                        out.arrivals.push(Arrival {
+                            topic,
+                            seq,
+                            keyframe,
+                            stamp,
+                            bytes,
+                            at,
+                            wall_ns,
+                        });
+                    } else {
+                        self.apply(w, view, at);
+                    }
                 }
                 None => self.malformed += 1,
             }
@@ -705,6 +712,51 @@ mod chain_tests {
         assert_eq!(received(&router), [], "stated just now");
         drain(&mut d, t0 + SILENT_RESTATE * 2, &mut out);
         assert_eq!(received(&router), stated);
+    }
+
+    /// Frames that reach the socket after a drain began are stamped when each was read, in
+    /// the order read: never the drain's `now`, which is before they arrived.
+    #[test]
+    fn each_frame_is_stamped_when_it_was_read() {
+        let ctx = Context::new().unwrap();
+        let router = ctx.socket(SocketType::Router).unwrap();
+        router.bind("inproc://read-stamp").unwrap();
+        let sock = ctx.socket(SocketType::Dealer).unwrap();
+        sock.set_routing_id(b"app").unwrap();
+        let monitor = sock.monitor().unwrap();
+        sock.connect("inproc://read-stamp").unwrap();
+        let mut d = DataState::new(sock, monitor, 1 << 20, Arc::default(), false).unwrap();
+        d.subscribe(Subscription::Meas(MeasId(1))).unwrap();
+        // The window and the subscription: the connection is up once they are in.
+        while router
+            .recv_timeout(Duration::from_millis(100))
+            .unwrap()
+            .is_some()
+        {}
+
+        let began = Instant::now();
+        let send = |x: &CodedFrame| {
+            std::thread::sleep(Duration::from_millis(2));
+            let mut parts = vec![b"app".to_vec()];
+            parts.extend(encode_key(x).unwrap());
+            let before = Instant::now();
+            router.send(&parts).unwrap();
+            before
+        };
+        let sent_tf = send(&chain("tf")[0]);
+        let sent_ir = send(&chain("ir")[0]);
+        assert!(d.socket().wait_readable(Duration::from_secs(1)).unwrap());
+        let mut out = Latest::default();
+        d.drain(&view(began, 0), began, 0, &mut out).unwrap();
+        assert_eq!(out.read, 2);
+        let (tf, ir) = (out.get(&TF1).unwrap(), out.get(&IR1).unwrap());
+        assert!(tf.received >= sent_tf, "TF stamped before it was sent");
+        assert!(ir.received >= sent_ir, "IR stamped before it was sent");
+        assert!(
+            tf.received <= ir.received,
+            "read in order, stamped out of order"
+        );
+        assert_eq!(tf.since_new, Duration::ZERO, "read after the drain's `now`");
     }
 
     /// A drain at `now`, the local wall clock at the capture of `at` plus `late_ns`.
