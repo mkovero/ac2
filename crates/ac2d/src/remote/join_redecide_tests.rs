@@ -37,6 +37,8 @@ struct Ran {
     line_err: Vec<f64>,
     /// The source's sample clock against this rig's, ppm.
     ppm: f64,
+    /// The source's period.
+    theirs: u32,
 }
 
 /// What the fits of both rigs' stamp lines add to where their clocks place the remote
@@ -117,6 +119,7 @@ fn ran(p: &mut Pair, tracked: &mut u32, secs: u32) -> Ran {
         mixed,
         line_err: errs,
         ppm: p.ppm,
+        theirs: p.theirs,
     }
 }
 
@@ -124,23 +127,30 @@ fn ran(p: &mut Pair, tracked: &mut u32, secs: u32) -> Ran {
 /// map from the anchor's k to the servo's placement, no audio. k holds still while the servo
 /// follows the source's drift against this rig, so the move is that drift since the anchor
 /// (7 ppm: −0.34 samples a second), plus whatever the stamp lines' fits were off by at the
-/// anchor, which the servo, once their windows hold nothing but a line, does not repeat. The
-/// wait counts from the clocks standing still, so the fits' error is that of the line's
-/// minute alone, here none: the errors at the ends of the second the anchor came in bound
-/// it. Three samples of slack for the servo's fit residual and the rounding of k.
+/// anchor less what they are off by where the servo places, which, once their windows hold
+/// nothing but a line, is none. An anchor during a slew reads lines whose minute holds part
+/// of it: the move then carries that fit's error, one marked slip. The servo, acquiring on
+/// stamps while the lines still settle, carries some of the same error at the hand-over, so
+/// both ends are bounded by the fits' worst error from the line's minute before the anchor
+/// to the hand-over. Three samples of slack for the servo's
+/// fit residual and the rounding of k, and the drift over a block of either rig at each end:
+/// the slips are timed by block starts.
 fn handed_over(r: &Ran, h: usize, case: &str) {
     let ((at, _), (t, slip)) = (r.slipped[h - 1], r.slipped[h]);
     let drift = -r.ppm * 1e-6 * f64::from(RATE) * (t - at);
-    let n = (at as usize).min(r.line_err.len() - 2);
-    let (e0, e1) = (r.line_err[n.saturating_sub(1)], r.line_err[n]);
-    assert!(
-        e0.abs().max(e1.abs()) < 1.0,
-        "{case}: anchored on a settling line: {r:?}"
+    let last = r.line_err.len() - 1;
+    let (from, to) = (
+        (at as usize).saturating_sub(60).min(last),
+        (t as usize + 1).min(last),
     );
-    let (lo, hi) = (-e0.max(e1) + drift - 3.0, -e0.min(e1) + drift + 3.0);
+    let fit = r.line_err[from..=to]
+        .iter()
+        .fold(0.0f64, |m, e| m.max(e.abs()));
+    let quantum = r.ppm.abs() * 1e-6 * f64::from(OURS + r.theirs);
+    let slack = fit + 3.0 + quantum;
     assert!(
-        (lo..=hi).contains(&(slip as f64)),
-        "{case}: hand-over {slip} outside {lo:.1}..={hi:.1}: {r:?}"
+        (slip as f64 - drift).abs() <= slack,
+        "{case}: hand-over {slip} not within {slack:.1} of the drift {drift:.1}: {r:?}"
     );
 }
 
@@ -365,30 +375,28 @@ fn slow_a_step_of_a_second_that_reverses_is_tracked_again_unattended() {
     assert_eq!(r.relation, Some(PeerRelation::Tracked), "{r:?}");
 }
 
-/// Interfaces 100 ppm apart at 1024 frames both sides: the block edges' phase walks the
-/// frames' ages 4.8 samples a second, more than the still rule allows over 90 s. A boot a
-/// second ahead, stepped right: the inputs still go back to system time and are tracked,
-/// once the clocks have lain in the band as long as a slew at the still rule's limit takes
-/// to cross it.
+/// Interfaces 100 ppm apart, the source's period 1024 or 4096 frames: both rigs' hand-off
+/// phases walk the frames' ages and wrap by a period. A boot a second ahead, stepped right:
+/// the inputs go back to system time once the clocks have lain in the band for the wait,
+/// and are tracked, the servo's hand-over moving the map by the drift since the anchor.
 #[test]
-fn slow_interfaces_100_ppm_apart_are_tracked_once_no_slew_could_stay_in_the_band() {
-    let mut p = Pair::of(100.0, 1024);
-    p.b_line = Some(SteppedLine::new(0, S as i64).then(30 * S, -(S as i64)));
-    let mut tracked = u32::MAX;
-    p.run(10.0);
-    p.take();
-    let r = ran(&mut p, &mut tracked, 1720);
-    assert_eq!(r.anchors.len(), 2, "{r:?}");
-    assert!(disagreeing(&r.anchors[0]), "{r:?}");
-    assert_eq!(r.anchors[1], Some(Anchor::SystemTime), "{r:?}");
-    // The wait and the band's crossing at the still rule's limit, the band
-    // `link + period - period / 4` wide.
-    let band = p.joiner.link as f64 + 1024.0 * 0.75;
-    let bound = super::place::AGREE_S + band * super::place::AGREE_S / 0.005 / f64::from(RATE);
-    assert!((f64::from(r.waited) - bound).abs() < 5.0, "{bound}: {r:?}");
-    assert_eq!(r.vouched, 0, "{r:?}");
-    assert!(r.tracked_at_end, "{r:?}");
-    assert_eq!(r.relation, Some(PeerRelation::Tracked), "{r:?}");
+fn slow_interfaces_100_ppm_apart_are_tracked_after_the_wait() {
+    for theirs in [1024, 4096] {
+        let mut p = Pair::of(100.0, theirs);
+        p.b_line = Some(SteppedLine::new(0, S as i64).then(30 * S, -(S as i64)));
+        let mut tracked = u32::MAX;
+        p.run(10.0);
+        p.take();
+        let r = ran(&mut p, &mut tracked, 240);
+        let case = format!("{theirs} frames");
+        agreed(&r, &case);
+        // The wait, and the seconds the stamp line's ramp after the step swept the least
+        // through the span: never the half hour a slew at 5 ms in 90 s takes to cross it.
+        assert!(
+            f64::from(r.waited) < super::place::AGREE_S + 30.0,
+            "{case}: {r:?}"
+        );
+    }
 }
 
 /// The link offset of [`Pair`], ns.
@@ -694,31 +702,32 @@ mod agreeing {
         about(&fired[..1], &[AGREE_S]);
     }
 
-    /// Clocks slewing within the band (500 ppm, 24 samples a second): the wait counts only
-    /// once they stand still, so the stamp line's minute at the anchor holds no slew.
+    /// Clocks slewing within the band (500 ppm, 24 samples a second): nothing tells a slew
+    /// from the hand-offs' phase walking, so the inputs re-anchor once the wait has passed,
+    /// the slew under way (its fit's error is the hand-over's one slip).
     #[test]
-    fn clocks_slewing_inside_the_band_wait_until_they_stand_still() {
+    fn clocks_slewing_inside_the_band_reanchor_after_the_wait() {
         let mut a = Agreeing::new();
         let mut at = 1 << 20;
-        let from = at;
-        let mut fired = None;
-        let mut age = 0;
-        while fired.is_none() && at < from + 400 * 48_000 {
-            at += SPAN.period as u64;
-            let t = (at - from) as f64 / SPAN.rate;
-            // 4000 samples in 166 s, then still.
-            age = (t.min(166.0) * 24.0) as i64;
-            if a.read(at, age, SPAN).is_some_and(|r| r.reanchor) {
-                fired = Some(t);
-            }
-        }
-        assert_eq!(age, 3984);
-        let fired = fired.expect("re-anchored");
-        // The run starts within 5 ms (240 samples, 10 s) of where the clocks stop.
-        assert!(
-            (156.0 + AGREE_S..=166.0 + AGREE_S + 1.1).contains(&fired),
-            "{fired}"
-        );
+        let fired = walk(&mut a, &mut at, SPAN, 400.0, |t| {
+            (t.min(166.0) * 24.0) as i64
+        });
+        about(&[fired.expect("re-anchored")], &[AGREE_S]);
+    }
+
+    /// One second whose least lies outside the inner band starts the run over: the wait
+    /// counts from the next second inside it.
+    #[test]
+    fn a_second_outside_the_band_starts_the_wait_over() {
+        let mut a = Agreeing::new();
+        let mut at = 1 << 20;
+        let fired = walk(&mut a, &mut at, SPAN, 400.0, |t| {
+            if (60.0..63.0).contains(&t) { 4800 } else { 0 }
+        });
+        // A second closes at the first frame a second on, 188 periods of 256: the 61st and
+        // 62nd lie wholly in the stretch outside, and the run starts with the 63rd.
+        let second = 188.0 * 256.0 / SPAN.rate;
+        about(&[fired.expect("re-anchored")], &[62.0 * second + AGREE_S]);
     }
 
     /// A re-anchor that lands on arrival for want of a synced clock compared nothing: the
@@ -738,12 +747,12 @@ mod agreeing {
         about(&fired, &[AGREE_S]);
     }
 
-    /// Still system clocks, free-running audio clocks 20 ppm apart, periods of 1024: each
+    /// Clocks that agree, free-running audio clocks 20 ppm apart, periods of 1024: each
     /// second's least age walks with the block edges' phase (0.96 samples a second) and
-    /// wraps by a period. With the wait backed off to 720 s or the hour the inputs still
-    /// re-anchor once it has passed: stillness is asked of its last 90 s alone.
+    /// wraps by a period. With the wait backed off to 720 s or the hour the inputs re-anchor
+    /// once it has passed.
     #[test]
-    fn block_phase_walking_under_still_clocks_does_not_hold_off_a_long_wait() {
+    fn block_phase_walking_does_not_hold_off_a_long_wait() {
         for (doublings, wait) in [(3, 720.0), (6, AGREE_MAX_S)] {
             let mut a = Agreeing::new();
             let mut at = 1 << 20;
@@ -793,59 +802,36 @@ mod agreeing {
         }
     }
 
-    /// Still system clocks, audio clocks 100 and 1000 ppm apart at periods of 1024 and 4096:
-    /// the block edges' phase walks the least age further than the still rule allows in
-    /// any 90 s, for ever. Once the run has lasted, past the wait, as long as a slew at the
-    /// still rule's limit takes to cross the band, the inputs re-anchor.
+    /// Clocks that agree, audio clocks 100 and 1000 ppm apart at periods of 1024 and 4096:
+    /// the hand-offs' phase walks the least age through the band and wraps by a period, for
+    /// ever. The inputs re-anchor once the wait has passed, first or backed off to the hour.
     #[test]
-    fn audio_clocks_far_apart_reanchor_once_no_slew_could_stay_in_the_band() {
+    fn audio_clocks_far_apart_reanchor_after_the_wait() {
         for period in [1024i64, 4096] {
             let span = Span {
                 rate: 48_000.0,
                 link: 2 * period + 96,
                 period,
             };
-            let guard = period / 8;
-            let crossing = (span.link + period - 2 * guard) as f64 * AGREE_S / 0.005;
             for ppm in [100.0, 1000.0] {
                 for (doublings, wait) in [(0, AGREE_S), (6, AGREE_MAX_S)] {
                     let mut a = Agreeing::new();
                     let mut at = 1 << 20;
                     backed_off(&mut a, &mut at, span, doublings);
                     let step = ppm * 1e-6 * span.rate;
-                    let fired = walk(&mut a, &mut at, span, 3.0 * 3600.0 + wait, |t| {
+                    let fired = walk(&mut a, &mut at, span, wait + 200.0, |t| {
                         (t * step) as i64 % period
                     });
-                    let want = wait + crossing / span.rate;
-                    about(&[fired.expect("re-anchored")], &[want]);
+                    // A second closes at the first frame a second on.
+                    let second = (span.rate / period as f64).ceil() * period as f64 / span.rate;
+                    let fired = fired.expect("re-anchored");
+                    assert!(
+                        fired >= wait && fired <= wait + second,
+                        "{period} at {ppm} ppm: {fired} against {wait}"
+                    );
                 }
             }
         }
-    }
-
-    /// At 20 ppm a wrap of the block edges' phase inside the last 90 s only delays the
-    /// re-anchor until 90 s of seconds past it lie still.
-    #[test]
-    fn a_wrap_inside_the_still_window_only_delays() {
-        let span = Span {
-            rate: 48_000.0,
-            link: 2 * 1024 + 96,
-            period: 1024,
-        };
-        let step = 20e-6 * span.rate;
-        // Wrapping at 60 s.
-        let offset = 1024.0 - 60.0 * step;
-        let mut a = Agreeing::new();
-        let mut at = 1 << 20;
-        let fired = walk(&mut a, &mut at, span, 400.0, |t| {
-            (offset + t * step) as i64 % 1024
-        });
-        // Seconds close at the first frame a second on: 47 periods of 1024.
-        let second = 47.0 * 1024.0 / span.rate;
-        about(
-            &[fired.expect("re-anchored")],
-            &[60.0 + (AGREE_S + 1.0) * second],
-        );
     }
 
     /// The wait at twice its first: one re-anchor that found the clocks disagreeing.
@@ -867,21 +853,6 @@ mod agreeing {
         at += 120 * 48_000;
         let (_, fired) = feed(&mut a, &mut at, 200.0, 0);
         about(&fired, &[2.0 * AGREE_S - 60.0]);
-    }
-
-    /// Clocks still for all but the last second of the minute and a half, then a stall:
-    /// nothing was seen of them while it lasted, so the still minute and a half is read
-    /// afresh after it.
-    #[test]
-    fn a_stall_starts_the_still_minute_and_a_half_over() {
-        let mut a = Agreeing::new();
-        let mut at = 1 << 20;
-        let (_, fired) = feed(&mut a, &mut at, AGREE_S - 1.5, 0);
-        assert!(fired.is_empty());
-        at += 30 * 48_000;
-        let (_, fired) = feed(&mut a, &mut at, 200.0, 0);
-        // The second the stall fell in is dropped: the minute and a half needs one more.
-        about(&fired, &[AGREE_S + 1.0]);
     }
 
     /// A stall that begins right after a second closes is not counted either.

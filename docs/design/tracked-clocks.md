@@ -589,45 +589,31 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   eighth of a period in from either edge, `[−period + period/8, link − period/8]`, for
   the wait (the least is the freshest frame's, so every frame passes the anchor's lower
   test and the second's least its upper one; a source a little ahead is where agreeing
-  clocks sit over a fast link, one standing far behind over a slow one), and the last
-  `AGREE_S` of it has stood still, the inputs re-anchor as above, the count of forward
-  re-anchors kept. A least standing within the eighth of a period at either edge (0.67 ms
-  at 256 frames, 2.7 ms at 1024) reads `ClocksAgreeAgain` for as long as it stands there:
-  accepted, as there one frame's delivery decides the anchor.
-- **Still clocks.** `AGREE_S` is 90 s, the stamp line's minute and slack, so a step's ramp
-  is behind it. The clocks stand still where the seconds of the last `AGREE_S` lie within
-  5 ms (`AGREE_STEADY_S`) of one another. A slew enters the band long before it ends; an
-  anchor in it reads the stamp line's fit while its window still holds the slew's tail
-  (about 100 samples off at 48 kHz 40 s after a 500 ppm slew), the servo's hand-over then
-  moves the map by that, and a slew still under way can carry the clocks out of the band
-  again, a second re-anchor. NTP's fastest slew moves 5 ms in 10 s, so a still minute and a
-  half holds none of it and the hand-over moves the map by the drift since the anchor
-  alone; a slew slower than about 55 ppm can end inside the line's minute, its fit's error
-  a tenth of the 500 ppm case or less. Stillness is asked of the last `AGREE_S` only, not of
-  the whole wait: the least age also carries the phase between the two rigs' block edges,
-  which walks at the audio clocks' rate apart and wraps by a period, so against a run of an
-  hour no pair of free-running rigs would ever be still. Over 90 s the walk stays within
-  5 ms up to 55 ppm, and a wrap costs 90 s.
-- **Audio clocks further apart.** Above about 55 ppm (two interfaces 60–100 ppm apart are
-  ordinary) at periods of 256 frames or more at 48 kHz (512 at 96 kHz), no minute and a
-  half of the age is ever still. A slew and the block phase are both a straight walk of the
-  age, so the age alone cannot tell them apart; time can: a slew at the still rule's limit
-  (5 ms in 90 s) or faster crosses the whole inner band, `link + period − period/4` wide,
-  and leaves it, while the block phase stays in it. So a run in the band for the wait plus
-  that crossing (band × `AGREE_S` / 5 ms) re-anchors still or not: about 1490 s more at
-  1024 frames both sides and 48 kHz, so about 25 min after the clocks come back for such
-  pairs, about 2.6 h at a 0.5 s link offset. A slew slower than the limit that stays in the
-  band that long ends inside it, at most the fit's error of the slow-slew case above. The
-  sound cure is an age without the block phase: one read off the time the link frame
-  arrived rather than this rig's block end, against which the 5 ms rule holds at any
-  rate apart.
+  clocks sit over a fast link, one standing far behind over a slow one), the inputs
+  re-anchor as above, the count of forward re-anchors kept. `AGREE_S` is 90 s, the stamp
+  line's minute and slack, so a step's ramp is behind it. A least standing within the
+  eighth of a period at either edge (0.67 ms at 256 frames, 2.7 ms at 1024) reads
+  `ClocksAgreeAgain` for as long as it stands there: accepted, as there one frame's
+  delivery decides the anchor.
+- **No stillness asked.** The least age carries the phase of both rigs' hand-offs: this
+  rig's block end, and the source's fan-out timer, which runs at its nominal period on its
+  own system clock and which the audio callback cannot wake, so a frame waits from its
+  capture end up to a source period. Both phases walk at an audio clock's rate against the
+  other clock and wrap by a period; at interfaces 60–100 ppm apart (ordinary) they cover
+  several ms in a minute and a half. A slew is a straight walk of the age as well, so no
+  reading of the age tells one from the other at any rate. The wait therefore asks the
+  band alone. A slew enters the band long before it ends, and an anchor during it reads the
+  stamp line's fit while its minute holds part of the slew (about 100 samples off at
+  48 kHz 40 s after a 500 ppm slew): the servo's hand-over moves the map by that error as
+  well as by the drift since the anchor, one marked slip. A slew still under way can carry
+  the clocks out of the band again, which leaves through the step, `NotPlaced` and
+  re-anchor path below.
 - **Stalls and the back-off.** A stall of more than 2 s between the rig's frames drops the
   second it fell in and is not counted into the wait, which runs on from the next fresh
   second (a run started over at each stall would keep a link that stalls now and then on
-  arrival for good at the hour's wait); the still minute and a half is read afresh after
-  it, nothing having been seen of the clocks while it lasted. An index that steps back
-  starts the run over. The anchor then lies inside its span, so it costs the ring and one
-  slip, no wait. A re-anchor
+  arrival for good at the hour's wait). An index that steps back starts the run over, and
+  so does one second whose least lies outside the inner band. The anchor then lies inside
+  its span, so it costs the ring and one slip, no wait. A re-anchor
   that finds them disagreeing after all doubles the wait (to an hour), and so does a
   disagreement that comes within ten minutes of the inputs going back to system time; ten
   minutes on system time first, and it starts over at 90 s. A re-anchor that lands on
@@ -1023,7 +1009,14 @@ pub enum RemotePlacement {
   rigs not (`transfer_cross_tests.rs`); the recording's entries: Exact while the count path
   takes a column, Tracked again after; a lone stamp beyond the gate no step, and one in three
   holding neither an engagement nor a re-acquire (`track_tests.rs`); a restored servo
-  snapshot keeping the handed blocks continuous (`ac2-resampler`).
+  snapshot keeping the handed blocks continuous (`ac2-resampler`). The simulated source
+  hands each frame on at the next tick of a timer of its nominal period, so the frames'
+  ages carry its hand-off phase walking and wrapping as on a rig. Clocks that agree again
+  (`join_redecide_tests.rs`): re-anchored after the wait whatever the hand-offs' phase does
+  (100 and 1000 ppm apart, periods of 1024 and 4096, the wait first and at the hour), and
+  during a slew; a second outside the inner band starting the wait over, a stall not
+  counted into it; interfaces 100 ppm apart, the source's period 1024 or 4096, tracked
+  after the wait.
 - **Control unit tests** (`tracked_tests.rs`, `cross_rig_tests.rs`, `remote_ctl_tests.rs`):
   `tracked_relation` row by row (Measuring in the publish that sends `Track`; Tracked through a
   `Phase` reset; `StampsStepped`, `ServoSaturated`, Measuring then `NotPlaced`; the mode

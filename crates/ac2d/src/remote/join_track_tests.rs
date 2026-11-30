@@ -259,9 +259,20 @@ impl Pair {
         self.ppm = ppm;
     }
 
-    /// The remote frames whose last sample was captured by this rig's sample `until`.
+    /// This rig's (fractional) sample at which the remote frame ending before remote sample
+    /// `end` arrives. The source's fan-out hands frames on at a timer of its nominal period
+    /// on its own monotonic clock (the harness's true time, this rig's sample clock), which
+    /// the audio callback cannot wake: each frame waits from its capture end to the next
+    /// tick, a phase in `[0, period)` that walks at the source's rate against true time and
+    /// wraps by a period. Then the link's transit.
+    fn arrival(&self, end: u64) -> f64 {
+        let p = f64::from(self.theirs);
+        (self.local(end) / p).ceil() * p + self.transit
+    }
+
+    /// The remote frames handed on and delivered by this rig's sample `until`.
     fn send(&mut self, until: u64) {
-        while self.local(self.remote + u64::from(self.theirs)) + self.transit <= until as f64 {
+        while self.arrival(self.remote + u64::from(self.theirs)) <= until as f64 {
             let start = self.remote;
             let mut flags = AudioFlags::NONE;
             if let Some((at, lost)) = self.gap

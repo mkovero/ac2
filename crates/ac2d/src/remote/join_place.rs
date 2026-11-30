@@ -3,7 +3,6 @@
 //! does not place, the count path's ring, so a single-channel use of the input never loses
 //! audio that arrived.
 
-use std::collections::VecDeque;
 use std::time::Instant;
 
 use ac2_proto::model::{Anchor, ArrivalReason};
@@ -265,22 +264,6 @@ pub(super) const AGREE_MAX_S: f64 = 3600.0;
 /// The inputs on system time this long before the clocks disagree again: a separate event,
 /// met at the first wait again.
 const AGREE_REFILL_S: f64 = 600.0;
-/// The clocks stand still where the seconds of the last [`AGREE_S`] lie within this of one
-/// another, and only then do the inputs re-anchor. An anchor read off a stamp line whose
-/// minute still holds a slew is off by the fit's error (about 100 samples 40 s after a
-/// 500 ppm slew), which the servo's hand-over then moves the map by, and a slew still under
-/// way can carry the clocks out of the band again: a second re-anchor. NTP's fastest slew
-/// (500 ppm) moves this far in 10 s, so a minute that holds still holds none of it; slews
-/// slower than about 55 ppm can end inside the minute, their fit's error a tenth of that or
-/// less. The window is the last `AGREE_S` alone, not the whole run: the least age also
-/// carries the phase between the two rigs' block edges, which walks at the audio clocks'
-/// rate apart and wraps by a period, and held against a run of an hour it would never be
-/// still. Over 90 s that walk stays within this up to 55 ppm, and a wrap costs 90 s. Audio
-/// clocks further apart never read still, and a slew and that walk are both a straight walk
-/// of the age: only time tells them apart. A slew at this limit or faster leaves the band
-/// within its width over this rate; the phase stays in it, so a run in the band that long
-/// past the wait re-anchors still or not (about 25 min at 1024 frames both sides).
-const AGREE_STEADY_S: f64 = 0.005;
 /// Frames of the rig this far apart have a stall between them: the second it fell in reads
 /// stale.
 const AGREE_STALL_S: f64 = 2.0;
@@ -308,14 +291,15 @@ pub(super) struct Read {
 /// a guard in from either edge, for the wait. The anchor judges each frame against the lower
 /// edge and the least over a second against the upper one; the second's least, a guard
 /// inside both, passes either with margin, so a clock that agrees only at the span's very
-/// edge, where one frame's delivery decides, does not re-anchor. The last [`AGREE_S`] of the
-/// wait must also find the clocks standing still ([`AGREE_STEADY_S`]).
+/// edge, where one frame's delivery decides, does not re-anchor. Nothing asks the clocks to
+/// stand still: the age carries the phase of both rigs' hand-offs, which walks at their
+/// clocks' rate apart and wraps by a period, and no reading of the age tells that walk from
+/// a slew. An anchor during a slew reads a stamp line whose minute holds part of it, and the
+/// servo's hand-over moves the map by that fit's error: one marked slip.
 #[derive(Debug)]
 pub(super) struct Agreeing {
     /// This rig's index from which every second's least age lay in the inner band.
     since: Option<u64>,
-    /// The least ages of the run's last [`AGREE_S`] seconds.
-    trail: VecDeque<i64>,
     /// The second being read: its first index of this rig, and the least age, in samples,
     /// of the rig's frames placed in it.
     second: Option<(u64, i64)>,
@@ -332,7 +316,6 @@ impl Agreeing {
     pub(super) fn new() -> Self {
         Self {
             since: None,
-            trail: VecDeque::new(),
             second: None,
             last: None,
             wait_s: AGREE_S,
@@ -344,7 +327,6 @@ impl Agreeing {
     /// No reading, or this rig's index stepped: the run in the band starts over.
     pub(super) fn drop_run(&mut self) {
         self.since = None;
-        self.trail.clear();
         self.second = None;
         self.last = None;
     }
@@ -370,9 +352,6 @@ impl Agreeing {
                 if let Some(since) = &mut self.since {
                     *since += latest - last;
                 }
-                // Nothing was seen of the clocks while it lasted: the still minute and a
-                // half is read afresh.
-                self.trail.clear();
             }
             _ => {}
         }
@@ -395,33 +374,15 @@ impl Agreeing {
         let inner = -span.period + guard..=span.link - guard;
         if !inner.contains(&least) {
             self.since = None;
-            self.trail.clear();
             return Some(Read {
                 by,
                 reanchor: false,
             });
         }
         let since = *self.since.get_or_insert(from);
-        self.trail.push_back(least);
-        if self.trail.len() > AGREE_S as usize {
-            self.trail.pop_front();
-        }
-        let (lo, hi) = self
-            .trail
-            .iter()
-            .fold((i64::MAX, i64::MIN), |(lo, hi), &a| (lo.min(a), hi.max(a)));
-        let still =
-            self.trail.len() == AGREE_S as usize && (hi - lo) as f64 <= AGREE_STEADY_S * span.rate;
-        let in_band = latest.saturating_sub(since) as f64;
-        let waited = in_band >= self.wait_s * span.rate;
-        // A clock slewing at the still rule's limit or faster crosses the whole band in
-        // this long (samples of this rig): a run longer in the band is no slew, whatever
-        // walk the block edges' phase puts on the age.
-        let crossing = (span.link + span.period - 2 * guard) as f64 * AGREE_S / AGREE_STEADY_S;
-        let reanchor = waited && (still || in_band >= self.wait_s * span.rate + crossing);
+        let reanchor = latest.saturating_sub(since) as f64 >= self.wait_s * span.rate;
         if reanchor {
             self.since = None;
-            self.trail.clear();
             self.pending = true;
         }
         Some(Read { by, reanchor })
