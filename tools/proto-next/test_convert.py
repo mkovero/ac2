@@ -58,7 +58,7 @@ def args(d):
 
 def kept(f):
     """Where the converter keeps the original of sample file `f`."""
-    return f + (".pre108" if f.endswith(".ac2rec.json") else ".pre106")
+    return f + (".pre108" if f.endswith(".ac2rec.json") or f == "rig.json" else ".pre106")
 
 
 def read(p):
@@ -128,7 +128,7 @@ class Samples(unittest.TestCase):
         self.assertEqual(convert.main(args(self.d)), 0)
         mode = lambda f: os.stat(os.path.join(self.d, f)).st_mode & 0o777  # noqa: E731
         self.assertEqual(mode("rig.json"), 0o640)
-        self.assertEqual(mode("rig.json.pre106"), 0o640)
+        self.assertEqual(mode("rig.json.pre108"), 0o640)
         self.assertEqual(mode("authorized_clients"), 0o600)
         self.assertEqual(mode("authorized_clients.pre106"), 0o600)
         take = "recordings/take.ac2rec.json"
@@ -515,13 +515,34 @@ class Directories(unittest.TestCase):
         self.assertNotIn("nothing to convert", err)
 
 
+def new_rig():
+    with open(os.path.join(NEW, "rig.json"), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def rig_13(new):
+    """`new` as a 107 daemon wrote it: no meter keeps a stimulus."""
+    v13 = dict(new)
+    v13["meters"] = [
+        {**m, "config": {k: v for k, v in m["config"].items() if k != "stimulus"}}
+        for m in new["meters"]
+    ]
+    v13["version"] = 13
+    return v13
+
+
 class Rig12(unittest.TestCase):
-    def test_a_106_rig_file_gains_the_sacn_section_alone(self):
-        with open(os.path.join(NEW, "rig.json"), encoding="utf-8") as fh:
-            new = json.load(fh)
-        v12 = {k: v for k, v in new.items() if k != "sacn_target"}
+    def test_a_106_rig_file_gains_the_sacn_section_and_the_meters_stimulus_alone(self):
+        new = new_rig()
+        v12 = {k: v for k, v in rig_13(new).items() if k != "sacn_target"}
         v12["version"] = 12
         self.assertEqual(convert.convert_rig(v12), new)
+
+    def test_a_107_rig_file_gains_the_meters_stimulus_alone(self):
+        new = new_rig()
+        v13 = rig_13(new)
+        self.assertTrue(v13["meters"])
+        self.assertEqual(convert.convert_rig(v13), new)
 
     def test_another_version_is_refused(self):
         with self.assertRaises(ValueError):

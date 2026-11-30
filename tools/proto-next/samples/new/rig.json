@@ -427,7 +427,8 @@
           "type": "spl"
         },
         "name": "FOH SPL",
-        "scope": "rig"
+        "scope": "rig",
+        "stimulus": null
       },
       "id": 1,
       "layout": {
@@ -757,5 +758,5 @@
     }
   ],
   "sacn_target": null,
-  "version": 13
+  "version": 14
 }

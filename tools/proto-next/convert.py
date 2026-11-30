@@ -3,7 +3,7 @@
 
 Run once per host with the old daemon stopped, before the first start of a 108 daemon
 (a 105 host's files, a 106 host's rig.json, recordings and logs, and a 107 host's
-recordings alike). A 105 host takes every option:
+rig.json and recordings alike). A 105 host takes every option:
 
     python3 tools/proto-next/convert.py --rig ~/.config/ac2/rig.json \
         --cal ~/.config/ac2/calibrations.json --plans ~/.local/share/ac2/plans \
@@ -12,7 +12,8 @@ recordings alike). A 105 host takes every option:
 
 A 106 host takes `--rig`, `--recordings` and `--logs`: of the 106 round's files only
 rig.json changed; the raw-capture sidecars and the SPL and band logs changed too. A 107
-host takes `--recordings` alone: of its files only the raw-capture sidecars changed.
+host takes `--rig` and `--recordings`: of its files only rig.json and the raw-capture
+sidecars changed.
 
 A daemon of 106 or later started before that sets an old authorized-clients file aside as
 `authorized_clients.damaged-<time>`: convert that file and put it back as
@@ -33,8 +34,9 @@ daemon that starts while the converter holds the lock exits as "another ac2d is 
 which its unit counts as a clean exit and does not restart.
 
 Each file is rewritten atomically; the original is kept beside it as `<name>.pre106` (the
-name the first run of this converter gave its backups; a sidecar: `<name>.pre108`; `.1`,
-`.2`, … appended when an earlier run's backup is there: none is ever written over).
+name the first run of this converter gave its backups; rig.json and a sidecar:
+`<name>.pre108`; `.1`, `.2`, … appended when an earlier run's backup is there: none is ever
+written over).
 A file already in the new shape is left alone, so a second run changes nothing and exits 0.
 A directory argument (`--plans`, `--logs`) in which no file is of a kind this converts, none
 to convert and none already converted, prints `<dir>: nothing to convert` and the run exits
@@ -43,14 +45,16 @@ wrong path (`~` under `sudo -u` is the invoking user's home), and the files left
 be set aside by the new daemon. A directory with every file already converted prints
 `<dir>: <n> already converted`. Covers, per file:
 
-- rig.json (rig settings) 11 or 12 -> 13: `monitor_session` -> `monitor_stream`; a band
-  transfer's bands tagged by `type`, not `status`; a paired rig without `data` (its data
+- rig.json (rig settings) 11, 12 or 13 -> 14. 11 or 12 -> 13: `monitor_session` ->
+  `monitor_stream`; a band transfer's bands tagged by `type`, not `status`; a paired rig without `data` (its data
   endpoint is the port after `ctrl`); a pane layout's `levels` and `plates` written out
   where missing (none set, every plate at its default place and size); every rig id (a
   paired rig's `rig`, a remote input's `rig`, a pane's pinned rig `id`) a decimal string;
   every cue state's DMX level with `snap: false` (it fades, as every level did); a
   `sacn_target` of `null` (no sACN output). A file of format 12 (a 106 daemon's) gets the
-  `sacn_target` alone.
+  `sacn_target` and the step to 14 alone. 13 -> 14 (a 107 daemon's file, and the last step
+  of every older one): every rig meter's `config` gains `stimulus: null`, a meter keeping no
+  stimulus.
 - calibration store 4 -> 5: an input's `InputKind` tagged by `type`, not `kind`; an
   electrical calibration's `loading` written out (`null`, unloaded) where missing; every
   `calibrated_at` and `imported_at` a decimal string.
@@ -111,8 +115,8 @@ AUTH_HEADER = "# ac2 authorized clients: <name> <Z85 CURVE public key> <operator
 AUTH_ROLES = ("operator", "viewer")
 RAW_FORMAT = "ac2-raw-capture"
 RAW_SUFFIX = ".ac2rec.json"
-# Originals of the 106 round's files, and of the 108 round's sidecars (a 107 round's
-# backup beside one is `.pre107`).
+# Originals of the 106 round's files, and of the 108 round's rig.json and sidecars (a 107
+# round's sidecar backup beside one is `.pre107`).
 PRE106 = ".pre106"
 PRE108 = ".pre108"
 
@@ -216,16 +220,18 @@ def electrical_loading(node):
 
 
 def convert_rig(doc):
-    """The rig settings document in format 13; raises ValueError on another version."""
+    """The rig settings document in format 14; raises ValueError on another version."""
     if doc.get("format") != RIG_FORMAT:
         raise ValueError(f"not {RIG_FORMAT}")
     version = doc.get("version")
-    if version == 13:
+    if version == 14:
         return None
+    if version == 13:
+        return rig_13_to_14(doc)
     if version == 12:
-        return rig_12_to_13(doc)
+        return rig_13_to_14(rig_12_to_13(doc))
     if version != 11:
-        raise ValueError(f"format version {version!r}; this converter reads 11 and 12")
+        raise ValueError(f"format version {version!r}; this converter reads 11, 12 and 13")
     out = {}
     for key, value in doc.items():
         out["monitor_stream" if key == "monitor_session" else key] = value
@@ -240,7 +246,7 @@ def convert_rig(doc):
     rig_ids(out.get("monitor_stream"))
     dmx_snaps(out.get("meters"))
     out["version"] = 12
-    return rig_12_to_13(out)
+    return rig_13_to_14(rig_12_to_13(out))
 
 
 def rig_12_to_13(doc):
@@ -252,6 +258,29 @@ def rig_12_to_13(doc):
             out["sacn_target"] = None
     out.setdefault("sacn_target", None)
     out["version"] = 13
+    return out
+
+
+def rig_13_to_14(doc):
+    """Format 13 -> 14: every rig meter's `config` gains `stimulus`, `null` (a rig meter
+    kept none before measurements could keep one), written after `scope` as the daemon
+    writes it."""
+    out = dict(doc)
+    meters = []
+    for m in doc.get("meters") or []:
+        config = m.get("config") if isinstance(m, dict) else None
+        if isinstance(config, dict) and "stimulus" not in config:
+            new = {}
+            for key, value in config.items():
+                new[key] = value
+                if key == "scope":
+                    new["stimulus"] = None
+            new.setdefault("stimulus", None)
+            m = {**m, "config": new}
+        meters.append(m)
+    if "meters" in doc:
+        out["meters"] = meters
+    out["version"] = 14
     return out
 
 
@@ -754,7 +783,7 @@ def convert_all(args):
     """Every job `args` names, the daemon's lock held: 1 when any failed."""
     # Each job: (file, rewrite, convert, backup suffix, the directory argument it was found
     # under or None).
-    jobs = [(p, rewrite, convert_rig, PRE106, None) for p in args.rig]
+    jobs = [(p, rewrite, convert_rig, PRE108, None) for p in args.rig]
     jobs += [(p, rewrite, convert_cal, PRE106, None) for p in args.cal]
     jobs += [(p, rewrite_auth, None, PRE106, None) for p in args.auth]
     dirs = []

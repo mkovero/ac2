@@ -960,6 +960,7 @@ Every serde writer of the workspace was walked; stored formats that change shape
 | calibration store | 4 → 5 | `InputKind` tag, string `calibrated_at` and `imported_at`, required `loading` | converter (adds `loading` where missing, writes the times as strings) |
 | rig settings (`rig.json`) | 11 → 12 | `RigPeer`, `DmxSet.snap`, stream config names, tag keys, unit suffixes, required layout fields, string integers | converter |
 | rig settings (`rig.json`, PROTO 107) | 12 → 13 | `sacn_target` | converter (`--rig`: `sacn_target` `null`) |
+| rig settings (`rig.json`, PROTO 108) | 13 → 14 | a rig meter's `config.stimulus` | converter (`--rig`: `stimulus` `null`) |
 | authorized clients | grammar | role on every line (§3) | converter adds `operator` |
 | plan files (`plans/*.json`) | unversioned → `version: 1` | `Surface` tag `type` | converter |
 | trace export | v6 → v7 | sweep info, `ir` header and dynamics info carry `sample_rate_hz`, `lo_hz` / `hi_hz`, `type` tags; a `mic_curve` header's `imported_at` a string | none: older exports are refused (open question 1) |

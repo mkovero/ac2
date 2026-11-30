@@ -391,6 +391,12 @@ pub struct LevelControl {
 }
 
 impl LevelControl {
+    /// Whether [`Self::set_level_dbfs`] would take `level_dbfs`, nothing changed: a caller
+    /// that must change something else with the level checks first.
+    pub fn check_level_dbfs(&self, level_dbfs: f64) -> Result<(), GeneratorError> {
+        validate_level(level_dbfs, self.shared.crest, self.shared.ceiling_dbfs).map(|_| ())
+    }
+
     /// Sets the level in dBFS RMS, refusing levels that would clip or exceed the ceiling.
     /// A refused request leaves the current level unchanged.
     pub fn set_level_dbfs(&self, level_dbfs: f64) -> Result<(), GeneratorError> {

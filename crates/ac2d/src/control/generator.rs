@@ -353,9 +353,17 @@ impl Control {
         signal: CoreSignal,
         deadline: Instant,
     ) -> Result<(), ProtoError> {
-        if self.stream.is_none() {
+        let ready = self.ready_sound(st, signal)?;
+        self.play(ready, st, deadline)
+    }
+
+    /// Every reason `st` cannot play, checked before anything changes: no stream, a
+    /// detection's burst, a signal the generator refuses, a peak past the output limit. A
+    /// new source is built here, so playing it only hands it over.
+    fn ready_sound(&self, st: &GeneratorSettings, signal: CoreSignal) -> Result<Ready, ProtoError> {
+        let Some(rt) = self.stream.as_ref() else {
             return Err(refused("no open stream to emit on"));
-        }
+        };
         if self.pending.detecting.is_some() {
             return Err(refused(
                 "a loopback detection is playing its burst; fire once it is done",
@@ -365,43 +373,66 @@ impl Control {
             signal: st.signal,
             band: st.band,
         };
-        let rt = self.stream.as_mut().ok_or_else(|| refused("no stream"))?;
-        if self.out.source != Some(key) || self.out.level.is_none() {
-            let g = CoreGenerator::new(&GeneratorConfig {
-                signal,
-                sample_rate: f64::from(rt.sample_rate),
-                seed: random_u64(),
-                band: conv::band_limit(st.band),
-                level_dbfs: st.level.0,
-                ceiling_dbfs: self.s.ceiling_dbfs,
-            })
-            .map_err(gen_err)?;
-            let crest = g.crest_factor();
-            let peak = dbfs_to_rms(st.level.0) * crest;
-            if !self.s.max_level.admits_peak(peak) {
-                return Err(refused("the signal's peak would exceed the output limit"));
-            }
-            let lc = g.level_control();
-            // A fresh gate state for the new source; the old one fades on its own.
-            self.out.gate.open_until(deadline);
-            rt.gen_handle
-                .set_source(Box::new(LeasedSource::new(
-                    Box::new(g),
-                    Arc::clone(&self.out.gate),
-                )))
-                .map_err(|e| internal(e.to_string()))?;
-            self.out.level = Some((lc, crest));
-            self.out.source = Some(key);
-        } else if let Some((lc, crest)) = &self.out.level {
-            if !self
+        let admits = |crest: f64| {
+            if self
                 .s
                 .max_level
                 .admits_peak(dbfs_to_rms(st.level.0) * crest)
             {
-                return Err(refused("the signal's peak would exceed the output limit"));
+                Ok(())
+            } else {
+                Err(refused("the signal's peak would exceed the output limit"))
             }
-            lc.set_level_dbfs(st.level.0).map_err(gen_err)?;
-            self.out.gate.open_until(deadline);
+        };
+        match &self.out.level {
+            Some((lc, crest)) if self.out.source == Some(key) => {
+                admits(*crest)?;
+                lc.check_level_dbfs(st.level.0).map_err(gen_err)?;
+                Ok(Ready::Level)
+            }
+            _ => {
+                let g = CoreGenerator::new(&GeneratorConfig {
+                    signal,
+                    sample_rate: f64::from(rt.sample_rate),
+                    seed: random_u64(),
+                    band: conv::band_limit(st.band),
+                    level_dbfs: st.level.0,
+                    ceiling_dbfs: self.s.ceiling_dbfs,
+                })
+                .map_err(gen_err)?;
+                admits(g.crest_factor())?;
+                Ok(Ready::Source(Box::new(g), key))
+            }
+        }
+    }
+
+    /// `ready` on the stream, its checks passed: the new source handed over, or the playing
+    /// one at `st`'s level.
+    fn play(
+        &mut self,
+        ready: Ready,
+        st: &GeneratorSettings,
+        deadline: Instant,
+    ) -> Result<(), ProtoError> {
+        let rt = self.stream.as_mut().ok_or_else(|| refused("no stream"))?;
+        match ready {
+            Ready::Source(g, key) => {
+                let crest = g.crest_factor();
+                let lc = g.level_control();
+                // A fresh gate state for the new source; the old one fades on its own.
+                self.out.gate.open_until(deadline);
+                rt.gen_handle
+                    .set_source(Box::new(LeasedSource::new(g, Arc::clone(&self.out.gate))))
+                    .map_err(|e| internal(e.to_string()))?;
+                self.out.level = Some((lc, crest));
+                self.out.source = Some(key);
+            }
+            Ready::Level => {
+                if let Some((lc, _)) = &self.out.level {
+                    lc.set_level_dbfs(st.level.0).map_err(gen_err)?;
+                }
+                self.out.gate.open_until(deadline);
+            }
         }
         if start_output(&rt.gen_handle) {
             self.generator_edge(GeneratorEdge::Started);
@@ -483,18 +514,22 @@ impl Control {
         self.check_no_run()?;
         let deadline = self.refresh_deadline();
         let held = self.store.state().generator.clone();
+        // Every refusal before a route moves: a refused change leaves the playing signal
+        // on the outputs it plays on, never on the refused ones, not even for a moment.
+        let ready = if held.firing {
+            Some(self.ready_sound(&settings, signal)?)
+        } else {
+            None
+        };
+        let before = self.stream.as_ref().map(|rt| rt.routes.clone());
         if let Some(rt) = self.stream.as_mut() {
+            // A route change either takes whole or leaves the routes as they were.
             rt.set_routes(&settings.outputs)?;
         }
-        if held.firing
-            && let Err(e) = self.sound(&settings, signal, deadline)
+        if let Some(r) = ready
+            && let Err(e) = self.play(r, &settings, deadline)
         {
-            // Nothing is committed on a refusal: the playing signal stays on the outputs
-            // it was armed on, never moved to the refused ones.
-            if let (Some(rt), Some(old)) = (self.stream.as_mut(), &held.settings) {
-                let _ = rt.set_routes(&old.outputs);
-            }
-            return Err(e);
+            return Err(self.routes_back(before.as_deref(), e));
         }
         let mut g = self.store.state().generator.clone();
         g.settings = Some(settings);
@@ -502,11 +537,41 @@ impl Control {
         self.commit_generator(g)
     }
 
+    /// A change that failed after its routes moved: the routes it found put back, and the
+    /// failure reported with whatever putting them back could not do, so a client never
+    /// takes the outputs for the ones it asked for or for the old ones when neither holds.
+    fn routes_back(&mut self, before: Option<&[u16]>, e: ProtoError) -> ProtoError {
+        let (Some(rt), Some(old)) = (self.stream.as_mut(), before) else {
+            return e;
+        };
+        match rt.set_routes(old) {
+            Ok(()) => e,
+            Err(back) => {
+                tracing::error!(
+                    "generator outputs not put back after a failed change: {}",
+                    back.msg
+                );
+                internal(format!(
+                    "{}; the outputs could not be put back either: {}",
+                    e.msg, back.msg
+                ))
+            }
+        }
+    }
+
     /// Commits `g` and answers with it as committed: its `rev` stamped.
     pub(super) fn commit_generator(&mut self, g: Generator) -> Result<ReplyBody, ProtoError> {
         self.commit(Change::Generator(g));
         Ok(ReplyBody::Generator(self.store.state().generator.clone()))
     }
+}
+
+/// A sound whose every check has passed: what is left can only fail inside the stream.
+enum Ready {
+    /// A new source for a changed signal or band (or nothing playing).
+    Source(Box<CoreGenerator>, SourceKey),
+    /// The playing source at the new level.
+    Level,
 }
 
 /// A run refused for an unarmed stimulus: typed, as a fire is, so a client takes it as the

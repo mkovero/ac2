@@ -441,22 +441,23 @@ On disk, against 107:
 
 | file | 107 → 108 | converter option |
 |---|---|---|
+| `rig.json` | 13 → 14: each rig meter's `config` gains `stimulus` (`null`, none kept) | `--rig` |
 | raw-capture sidecars (`*.ac2rec.json`) | 5 → 6: the generator state (at the start and in each timeline change) gains `rev: 0`, `lease: null` | `--recordings` |
-
 | session folders and the autosave (`session.json`) | 50 → 51: a measurement gains `stimulus` (none) | none: the 108 daemon sets the 50 autosave aside as `autosave.v50-<time>`; `ac2 session salvage` brings it back whole, with no stimulus on any measurement (salvage as above) |
 
-Unchanged: `rig.json` (13, a rig SPL meter reads with no stimulus), the calibration store (5),
-plan files (1), the SPL and band logs, the authorized-clients grammar. Sidecars written by a
-108 daemon list each measurement's `stimulus`; one without it reads as none.
+Unchanged: the calibration store (5), plan files (1), the SPL and band logs, the
+authorized-clients grammar. Sidecars written by a 108 daemon list each measurement's `stimulus`; one without it reads as none.
 
 **The converter run**, each host, the units stopped and disabled first as in the 107 round, as
 the daemon's user with its environment (copy `tools/proto-next/convert.py` to the host):
 
-- pupu and ketunkolo, as mui: `python3 convert.py --recordings ~/.local/share/ac2/recordings`
-- the meters: `sudo -u ac2 XDG_RUNTIME_DIR=/run/user/$(id -u ac2) python3 convert.py --recordings /home/ac2/.local/share/ac2/recordings`, then `sync`
+- pupu and ketunkolo, as mui: `python3 convert.py --rig ~/.config/ac2/rig.json --recordings ~/.local/share/ac2/recordings`
+- the meters: `sudo -u ac2 XDG_RUNTIME_DIR=/run/user/$(id -u ac2) python3 convert.py --rig /home/ac2/.config/ac2/rig.json --recordings /home/ac2/.local/share/ac2/recordings`, then `sync`
 
-A host that has never recorded has no recordings directory: leave `--recordings` out, and the
-run has nothing to do. Each original is kept as `<name>.ac2rec.json.pre108`; a sidecar at 4 (a
+A host that has never recorded has no recordings directory: leave `--recordings` out. The
+original `rig.json` is kept as `rig.json.pre108`; a 13 `rig.json` left unconverted is set aside
+by the 108 daemon as `rig.json.v13-<time>` (convert it and put it back, as in the 107 round).
+Each sidecar's original is kept as `<name>.ac2rec.json.pre108`; a sidecar at 4 (a
 106 capture never converted) takes both steps; a sidecar at 6 is reported current; a second run
 changes nothing and exits 0. An unconverted sidecar is skipped by the 108 daemon as the 107 one
 skipped a 4 (above). Then the binaries, start and checks as for 107.

@@ -356,6 +356,13 @@ fn levels_that_would_clip_are_refused() {
     // Run-time requests are refused too and leave the level unchanged.
     let g = Generator::new(&cfg(Signal::White, -20.0)).expect("white");
     let ctl = g.level_control();
+    // The check refuses what the set refuses, and changes nothing either way.
+    assert!(matches!(
+        ctl.check_level_dbfs(0.0),
+        Err(GeneratorError::WouldClip { .. })
+    ));
+    assert_eq!(ctl.check_level_dbfs(-30.0), Ok(()));
+    assert!((ctl.level_dbfs() - (-20.0)).abs() < 1e-9);
     assert!(matches!(
         ctl.set_level_dbfs(0.0),
         Err(GeneratorError::WouldClip { .. })
