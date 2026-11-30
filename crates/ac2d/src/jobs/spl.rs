@@ -321,6 +321,7 @@ impl Spl {
                     log.rebuild(&mut l.ring, &mut l.peaks, s.first);
                     s.first
                 };
+                runs.journal();
                 runs.drifted(boot, b.end_sample(), fs);
                 l.runs = Some(runs);
                 if let Some(bm) = band {
@@ -346,6 +347,9 @@ impl Spl {
                     log.rebuild(&mut l.ring, &mut l.peaks, s);
                     s
                 };
+                if let Some(r) = l.runs.as_mut() {
+                    r.journal();
+                }
                 if let Some(bm) = band {
                     bm.rebuild(&l.log, first, wall);
                 }
@@ -453,6 +457,9 @@ impl Spl {
                 (log.epoch(), row.is_some() && log.total() == 1)
             };
             drop(log);
+            if let Some(r) = self.leq.runs.as_mut() {
+                r.journal();
+            }
             if new_log {
                 // `spl.log_new` started a new log: the windows and their states start over
                 // with it (the control thread reset the entity to the same states).

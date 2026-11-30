@@ -17,6 +17,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use ac2_proto::model::{LogClock, LogGap, SplLogRow};
+use ac2_proto::spl_log::clock_name;
 use ac2_proto::units::{MeasId, WallNs};
 use ac2_traces::band_log::BandLogRow;
 use ac2_traces::log_mark::{Anchor, LogMark};
@@ -76,10 +77,12 @@ pub(crate) enum Since {
     /// This process's previous run issued no second.
     EmptyRun,
     /// A row before: its clock class (`None` where this process issued seconds but logged
-    /// no row) and the gap.
+    /// no row) and the gap: the seconds its basis counted, the basis, and the seconds the run
+    /// starts further on (past seconds already reserved in the log: a mark's reservation, or
+    /// seconds issued), which the gap in the indices also holds.
     Row {
         clock: Option<LogClock>,
-        gap: Result<(u64, Basis), Unknown>,
+        gap: Result<(u64, Basis, u64), Unknown>,
     },
 }
 
@@ -116,17 +119,24 @@ impl fmt::Display for Since {
             Self::Row { clock, gap } => (clock, gap),
         };
         match clock {
-            Some(c) => write!(f, "last row's clock {c:?}, ")?,
+            Some(c) => write!(f, "last row's clock {}, ", clock_name(*c))?,
             None => f.write_str("last row's clock not kept, ")?,
         }
         match gap {
-            Ok((s, b)) => {
+            Ok((s, b, reserved)) => {
                 let on = match b {
                     Basis::Process => "this process's boot clock",
                     Basis::Boot => "the boot clock, same boot",
                     Basis::Wall => "the two wall clocks",
                 };
-                write!(f, "gap known: {s} s on {on}")
+                write!(f, "gap known: {s} s on {on}")?;
+                if *reserved > 0 {
+                    write!(
+                        f,
+                        ", and the run starts {reserved} s further on, past seconds the log had reserved"
+                    )?;
+                }
+                Ok(())
             }
             Err(u) => f.write_str(match u {
                 Unknown::NoMark => "gap unknown: the log has no usable high-water mark",
@@ -134,7 +144,8 @@ impl fmt::Display for Since {
                     "gap unknown: same boot, but the boot clock is not past the last row"
                 }
                 Unknown::WallNotLater => {
-                    "gap unknown: the wall clock now is not later than the last row's"
+                    "gap unknown: the wall clock now is not a second or more past the start of \
+                     the last row's second"
                 }
                 Unknown::NoSpan => {
                     "gap unknown: the mark is of another boot or run, and the last row's \
@@ -266,11 +277,13 @@ impl Runs {
         // Boot-clock times are where a second ends, so the seconds wholly passed since
         // that end are the gap: a stop shorter than a second leaves none.
         // The row before: its index, its clock class, and the gap's basis or why unknown.
-        type Before = Option<(u64, Option<LogClock>, Result<Basis, Unknown>)>;
+        // A known gap carries its basis and where the basis alone put the run's first second.
+        type Before = Option<(u64, Option<LogClock>, Result<(Basis, u64), Unknown>)>;
         let (first, gap, before): (u64, LogGap, Before) = if let Some(i) = self.issued {
             let d = now.boot_ms.saturating_sub(i.boot_ms) / 1000;
-            let before = Some((i.second, self.last_clock, Ok(Basis::Process)));
-            (i.second + 1 + d, LogGap::Known, before)
+            let next = i.second + 1 + d;
+            let before = Some((i.second, self.last_clock, Ok((Basis::Process, next))));
+            (next, LogGap::Known, before)
         } else if let Some(r) = self.restored.take() {
             match (r.last, r.mark) {
                 (None, m) => (m.map_or(0, |m| m.anchor.second + 1), LogGap::Known, None),
@@ -302,7 +315,7 @@ impl Runs {
                     match next {
                         // A crash's reservation may overstate the gap by up to its
                         // length: that only ages old rows out of the windows sooner.
-                        Ok((n, b)) => (n.max(above), LogGap::Known, row(Ok(b))),
+                        Ok((n, b)) => (n.max(above), LogGap::Known, row(Ok((b, n)))),
                         Err(u) => ((l.second + 1).max(above), LogGap::Unknown, row(Err(u))),
                     }
                 }
@@ -314,7 +327,7 @@ impl Runs {
         let since = match before {
             Some((second, clock, why)) => Since::Row {
                 clock,
-                gap: why.map(|b| (first.saturating_sub(second + 1), b)),
+                gap: why.map(|(b, n)| (n.saturating_sub(second + 1), b, first.saturating_sub(n))),
             },
             None if self.open.is_some() => Since::EmptyRun,
             None => Since::NoRow,

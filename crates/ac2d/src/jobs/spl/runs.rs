@@ -3,6 +3,7 @@
 //! the audio clock, and when the clock's becoming synchronised re-stamps a run's rows.
 
 use ac2_proto::model::{LogClock, LogGap};
+use ac2_proto::spl_log::clock_name;
 use ac2_proto::units::MeasId;
 
 use crate::hostclock::{self, SharedHostClock};
@@ -32,6 +33,8 @@ pub(super) struct RunIndex {
     prev: Option<(u64, u64)>,
     /// The clock of the previous second, to see it become synchronised.
     last_clock: LogClock,
+    /// A run's start and now's clock, for the journal once the log's lock is let go.
+    begun: Option<(RunStart, LogClock)>,
 }
 
 /// A completed second's place in the log.
@@ -56,11 +59,12 @@ impl RunIndex {
             per,
             base: None,
             prev: None,
+            begun: None,
         }
     }
 
     /// Starts a run in `log`, its grid's second at `sample` (wall `wall` ns) taking the
-    /// run's first index, which is returned.
+    /// run's first index, which is returned. Its journal line waits for [`Self::journal`].
     pub(super) fn begin(&mut self, log: &mut LeqLog, sample: u64, wall: u64) -> RunStart {
         let now = RunClock {
             boot_ms: hostclock::boot_ms(),
@@ -69,20 +73,7 @@ impl RunIndex {
             clock: self.host.clock(),
         };
         let s = log.begin_run(&now);
-        // A run starts at a stream's open, a new log or a suspend: an event, never per second.
-        tracing::info!(
-            "SPL meter {}: run {} starts at second {} on clock {:?}; {}{}",
-            self.meas,
-            s.run,
-            s.first,
-            now.clock,
-            s.since,
-            if s.gap == LogGap::Unknown {
-                ", so no window reaches across it"
-            } else {
-                ""
-            }
-        );
+        self.begun = Some((s, now.clock));
         self.base = Some(Base {
             run: s.run,
             sample,
@@ -90,6 +81,28 @@ impl RunIndex {
         });
         self.last_clock = now.clock;
         s
+    }
+
+    /// Journals the run [`Self::begin`] started, if any: called once the log's lock is let
+    /// go, since the journal's write can wait on its sink. A run starts at a stream's open, a
+    /// new log or a suspend: an event, never per second.
+    pub(super) fn journal(&mut self) {
+        let Some((s, clock)) = self.begun.take() else {
+            return;
+        };
+        tracing::info!(
+            "SPL meter {}: run {} starts at second {} on clock {}; {}{}",
+            self.meas,
+            s.run,
+            s.first,
+            clock_name(clock),
+            s.since,
+            if s.gap == LogGap::Unknown {
+                ", so no window reaches across it"
+            } else {
+                ""
+            }
+        );
     }
 
     /// A block ending at `end_sample` arrived at boot-clock `boot_ms`: whether the boot

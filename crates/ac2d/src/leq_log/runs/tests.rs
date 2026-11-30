@@ -83,7 +83,7 @@ fn the_same_boot_counts_the_seconds_off_the_boot_clock() {
             gap: LogGap::Known,
             since: Since::Row {
                 clock: Some(LogClock::Synced),
-                gap: Ok((30, Basis::Boot)),
+                gap: Ok((30, Basis::Boot, 0)),
             },
         }
     );
@@ -444,14 +444,20 @@ fn each_run_start_says_how_its_gap_was_decided() {
         clock: Some(clock),
         gap,
     };
-    assert_eq!(b.since, row(LogClock::Rtc, Ok((299, Basis::Process))));
+    assert_eq!(b.since, row(LogClock::Rtc, Ok((299, Basis::Process, 0))));
 
     let cases = [
         // A power cut, trusted wall clocks on both sides.
         (
             Some(mark(99, 1_600_000)),
             now("boot-b", 5_000, T0 + 99 + 3_600, LogClock::NotStated),
-            Ok((3_599, Basis::Wall)),
+            Ok((3_599, Basis::Wall, 0)),
+        ),
+        // A crash's reservation past the wall clocks' gap: the run starts after it.
+        (
+            Some(mark(700, 1_600_000)),
+            now("boot-b", 5_000, T0 + 99 + 30, LogClock::NotStated),
+            Ok((29, Basis::Wall, 572)),
         ),
         (
             None,
@@ -487,5 +493,15 @@ fn each_run_start_says_how_its_gap_was_decided() {
         log.begin_run(&now(BOOT, 1_030_000, T0, LogClock::Synced))
             .since,
         Since::NoRow
+    );
+    // The journal's words: the log's own clock names, and the reservation told apart.
+    let mut log = restored(rows(100, LogClock::SyncedRtc), Some(mark(700, 1_600_000)));
+    let text = log
+        .begin_run(&now("boot-b", 5_000, T0 + 99 + 30, LogClock::NotStated))
+        .since
+        .to_string();
+    assert_eq!(
+        text,
+        "last row's clock synced_rtc, gap known: 29 s on the two wall clocks, and the run starts 572 s further on, past seconds the log had reserved"
     );
 }
