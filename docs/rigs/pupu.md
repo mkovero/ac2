@@ -404,11 +404,22 @@ included: the converter is the way back, not a delete.
   in `rig.json` under that id). Otherwise that meter begins a new log with its Leq windows
   empty. A rig meter's band log continues the same way; the manifest names its file from the
   first band row on. A daemon writes the rig manifest at every start, and again as soon as a
-  log file appears that it does not name, so a host that had none (a provisioned `rig.json`)
-  begins new logs once and continues them from then on. A log file in `rig-logs/spl/` that the
-  manifest does not name, or that no meter carries on, is never deleted: the start moves it to
-  `rig-logs.unnamed-files/` as `spl_<name>.unnamed-<time>` and says so in the journal (on a
-  host that had no rig manifest, every earlier rig log goes there at the first start). Then delete the `.v3-` / `.v2-` backups by hand (the autosave keeps set-aside names forever).
+  log file appears that it does not name.
+- **First start on a host without a rig manifest** (a provisioned `rig.json`, every host before
+  this build): nothing is adopted without a manifest, so at the first start with this build
+  **every rig log found in `rig-logs/spl/` is set aside, the one that was being written
+  included**. Each rig meter begins a new log: its history and its Leq windows start empty once
+  more, and continue from the second start on. Tell the operator before that start.
+- The daemon deletes no log file (the one exception: a `--no-restore` start replaces an older
+  `autosave.unrestored` whole). At a start, a file in `spl/` (rig-logs or autosave)
+  that no meter carries on (not named by the manifest read, named only by a manifest that could
+  not be read, refused, or not appendable) is moved to `<dir>.unnamed-files/` as
+  `spl_<name>.unnamed-<time>`, and the journal names the files. A log that ends while the daemon
+  runs (`spl.log_new`, its meter removed) goes there at that moment as `spl_<name>.ended-<time>`,
+  with its mark and band file. A rig log this build refuses is also listed in
+  `rig.damaged_files`. Those directories only grow: clear them by hand once their logs are
+  exported or no longer wanted.
+- Then delete the `.v3-` / `.v2-` backups by hand (the autosave keeps set-aside names forever).
 - DMX, where an Art-Net target is set (`ac2 rig status`): the frames counting, and the *Art-Net
   socket* line without `artnet_cannot_open` (another program holding 6454 makes ac2 send from
   another port, which nodes that check the source port drop).
