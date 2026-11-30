@@ -474,6 +474,55 @@ fn a_programme_above_the_global_maximum_is_kept_and_refused_when_run() {
     assert!(e.msg.contains("-30.0 dBFS"), "{}", e.msg);
 }
 
+/// While its run plays, a measurement refuses every update: one that changes nothing (it
+/// is not a stimulus-only change, which commits without the job's checks) and one that
+/// sets a stimulus on a kind that plays its own.
+#[test]
+fn every_update_is_refused_while_its_run_plays() {
+    init_log();
+    let backend = rig();
+    let h = Daemon::start(common::config(backend.clone(), inproc("dynamics-update"))).unwrap();
+    let (mut c, _sub) = connect(&h, &[b"evt"]);
+    c.ok(Command::Hello {
+        client: "dynamics test".into(),
+    });
+    c.ok(Command::StreamOpen {
+        config: stream(true),
+    });
+    let token = c.acquire();
+    let meas = create(&mut c, config());
+    arm(&mut c, token);
+    let base = c.edit_rev(meas);
+    let r = c
+        .call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
+            lease_token: token,
+            meas,
+            base,
+            name: None,
+            rests_from: None,
+        }))
+        .unwrap()
+        .dynamics();
+    assert!(r.active(), "{:?}", r.status);
+    let e = c.update(meas, meas_config(config())).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);
+    assert!(e.msg.contains("playing"), "{}", e.msg);
+    let with_stimulus = MeasConfig {
+        stimulus: Some(ac2_proto::model::MeasStimulus {
+            signal: ac2_proto::model::StimSignal::Pink,
+            level: Dbfs(-30.0),
+            band: None,
+            outputs: vec![0],
+        }),
+        ..meas_config(config())
+    };
+    let e = c.update(meas, with_stimulus).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Invalid, "{}", e.msg);
+    assert!(e.msg.contains("keeps a stimulus"), "{}", e.msg);
+    c.ok(Command::GenStop);
+    h.shutdown();
+}
+
 /// The largest programme a dynamics measurement may hold: every measured input, every level,
 /// every length. Its step table and one step's envelopes each fit one ctrl message, at the
 /// highest sample rate and shortest carrier period, the longest burst and rest.

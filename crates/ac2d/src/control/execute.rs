@@ -496,21 +496,21 @@ impl Control {
             return Err(stale_meas(meas, m.edit_rev));
         }
         self.check_stimulus_set(m.config.stimulus.as_ref(), &config)?;
-        let others = MeasConfig {
-            stimulus: m.config.stimulus.clone(),
-            ..config.clone()
-        };
-        if others == m.config {
-            // Only the stimulus changes: nothing plays or computes from it, so the job
-            // and its frames' config rev go on.
-            m.config = config;
-            return Ok(self.reply_meas(m));
-        }
         self.check_dynamics_idle(meas)?;
         self.check_meas_owner(Some(meas), &config.kind)?;
         self.check_operand_update(meas, &config.kind)?;
         self.check_walk_meas_update(meas, &config.kind)?;
         self.check_eq_update(meas, &config.kind)?;
+        let others = MeasConfig {
+            stimulus: m.config.stimulus.clone(),
+            ..config.clone()
+        };
+        if config.stimulus != m.config.stimulus && others == m.config {
+            // Only the stimulus changes: nothing plays or computes from it, so the job
+            // and its frames' config rev go on.
+            m.config = config;
+            return Ok(self.reply_meas(m));
+        }
         if owners::owner_only(&m.config, &config) {
             // Moving a math trace changes where it is listed, not what it
             // computes: its job and its frames' config rev go on.
