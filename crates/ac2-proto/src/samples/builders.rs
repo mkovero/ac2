@@ -249,10 +249,6 @@ pub fn pane_layout() -> PaneLayout {
         chrome: PlotChrome::Full,
         min_max: true,
         display: PaneDisplay {
-            freq_hz: AxisSpan {
-                lo: 31.5,
-                hi: 16_000.0,
-            },
             phase_view: PhaseView::GroupDelay,
             coherence_placement: CoherencePlacement::OverlayOnMagnitude,
             distortion_unit: DistortionUnit::Percent,

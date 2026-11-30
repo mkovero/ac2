@@ -100,20 +100,15 @@ fn roles_without_kinds_keep_their_mics() {
     );
 }
 
-/// A pane's display settings moved off a new pane's are written under the pane, with the
-/// frequency axis every pane shares; a pane with none moved writes none. Settings out of
-/// range are dropped with the pane kept; the axis is read from the first pane that has one.
+/// A pane's display settings moved off a new pane's are written under the pane; a pane with
+/// none moved writes none. Settings out of range are dropped with the pane kept.
 #[test]
 fn a_panes_display_settings_round_trip() {
     use ac2_scene::view::{
-        CoherencePlacement, DistortionUnit, FreqRange, IrAxes, LeqLayout, LeqStyle, PhaseView,
+        CoherencePlacement, DistortionUnit, IrAxes, LeqLayout, LeqStyle, PhaseView,
     };
     let mut p = UiPrefs::default();
     let mut panes = two_panes();
-    panes.freq = FreqRange {
-        lo: 50.0,
-        hi: 8_000.0,
-    };
     let m = &mut panes.views[1].modes;
     m.phase = PhaseView::GROUP_DELAY;
     m.coherence_placement = CoherencePlacement::OverlayOnMagnitude;
@@ -141,10 +136,9 @@ fn a_panes_display_settings_round_trip() {
     ] {
         assert!(text.contains(want), "{want} in {text}");
     }
-    // Both panes carry the shared axis, the one with nothing else moved too.
-    assert_eq!(text.matches("lo = 50.0").count(), 2, "{text}");
+    assert_eq!(text.matches("[layout.panes.display]").count(), 1, "{text}");
     assert_eq!(UiPrefs::from_toml(&text), Ok(p.clone()));
-    // A pane on a new pane's display, on the default axis, writes none.
+    // A pane on a new pane's display writes none.
     let mut q = UiPrefs::default();
     q.layout.panes = Some(two_panes());
     assert!(!q.to_toml().contains("display"), "{}", q.to_toml());
@@ -156,6 +150,33 @@ fn a_panes_display_settings_round_trip() {
     assert_eq!(views.len(), 2);
     assert_eq!(views[1].modes.distortion_unit, DistortionUnit::Db);
     assert!(!views[1].modes.legend_hidden);
+}
+
+/// The frequency axis is written once for the app, not under any pane, and comes back; one
+/// the view cannot show (upside down, past the limits, narrower than a zoom goes) is
+/// 20 Hz – 20 kHz.
+#[test]
+fn the_frequency_axis_is_written_once() {
+    use ac2_scene::view::FreqRange;
+    let mut p = UiPrefs::default();
+    p.layout.panes = Some(two_panes());
+    p.layout.freq = FreqRange {
+        lo: 50.0,
+        hi: 8_000.0,
+    };
+    let text = p.to_toml();
+    assert!(text.contains("freq_hz = [50.0, 8000.0]"), "{text}");
+    assert!(!text.contains("display"), "{text}");
+    assert_eq!(UiPrefs::from_toml(&text), Ok(p.clone()));
+    assert!(!UiPrefs::default().to_toml().contains("freq_hz"));
+    for bad in ["[8000.0, 50.0]", "[0.0, 8000.0]", "[20.0, 1e9]", "[1000.0, 1000.5]"] {
+        let r = UiPrefs::from_toml(&text.replace("[50.0, 8000.0]", bad)).expect("parse");
+        assert_eq!(r.layout.freq, FreqRange::default(), "{bad}");
+        assert!(r.layout.panes.is_some(), "{bad}: the layout stays");
+    }
+    let narrowest = FreqRange::default().zoom(1000.0, 1e9);
+    p.layout.freq = narrowest;
+    assert_eq!(UiPrefs::from_toml(&p.to_toml()), Ok(p));
 }
 
 #[test]
@@ -349,7 +370,6 @@ pub(super) fn two_panes() -> PanesPrefs {
             b: Box::new(PaneNode::Leaf(PaneId(2))),
         },
         focus: PaneId(2),
-        freq: Default::default(),
         views: vec![
             PanePrefs {
                 id: PaneId(1),
@@ -429,6 +449,10 @@ fn layout_window_and_hold_round_trip() {
         fullscreen: true,
         panes_only: true,
         hidden: ["TF 2".to_owned()].into(),
+        freq: ac2_scene::view::FreqRange {
+            lo: 31.5,
+            hi: 16_000.0,
+        },
     };
     p.window = Some(WindowPrefs {
         width: 1600,

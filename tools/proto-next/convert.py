@@ -56,7 +56,7 @@ be set aside by the new daemon. A directory with every file already converted pr
   every older one): every rig meter's `config` gains `stimulus: null`, a meter keeping no
   stimulus. 14 -> 15 (a 108 daemon's file, and the last step of every older one): every
   pane of a rig meter's layout gains `sweep_reference: true`, `min_max: false` and the
-  `display` a new pane starts with (`PANE_DISPLAY`: 20 Hz … 20 kHz, phase wrapped,
+  `display` a new pane starts with (`PANE_DISPLAY`: phase wrapped,
   coherence in its own pane, distortion in dB, the whole impulse response at -60 … 3 dB,
   Leq columns without history, the legend shown), what a pane showed before it kept them,
   and a spectrum pane split over its spectrograph
@@ -296,7 +296,6 @@ def rig_13_to_14(doc):
 
 # What a new pane draws with: the display a pane of format 14 showed, before it kept one.
 PANE_DISPLAY = {
-    "freq_hz": {"lo": 20.0, "hi": 20000.0},
     "phase_view": "wrapped",
     "coherence_placement": "pane",
     "distortion_unit": "db",

@@ -100,12 +100,7 @@ impl AppState {
                     names: &self.others.rig_names,
                 };
                 PaneLayout::Pane {
-                    pane: Box::new(wire_pane(
-                        &v,
-                        self.operator_levels(*id),
-                        &refs,
-                        self.nav.target,
-                    )),
+                    pane: Box::new(wire_pane(&v, self.operator_levels(*id), &refs)),
                 }
             }
             PaneNode::Split { axis, ratio, a, b } => PaneLayout::Split {
@@ -576,12 +571,6 @@ impl AppState {
         for (id, w) in levels {
             self.set_operator_levels(id, &w);
         }
-        // The frequency axis is one for every pane (stacked panes read one frequency at one
-        // x): the layout's panes carry the same one.
-        if let Some(p) = l.panes().first() {
-            self.nav
-                .set_target(super::display_layout::freq_of(&p.display));
-        }
     }
 
     /// The panes a measurement of `id`'s kind starts on when made, on screen for one that
@@ -722,12 +711,7 @@ pub(in crate::state) fn wire_content(v: &View, refs: &WireRigs) -> wire::PaneCon
     }
 }
 
-fn wire_pane(
-    v: &View,
-    levels: wire::LayoutLevels,
-    refs: &WireRigs,
-    freq: ac2_scene::view::FreqRange,
-) -> wire::LayoutPane {
+fn wire_pane(v: &View, levels: wire::LayoutLevels, refs: &WireRigs) -> wire::LayoutPane {
     let m = &v.modes;
     wire::LayoutPane {
         kind: match v.kind {
@@ -779,7 +763,7 @@ fn wire_pane(
             PlotChrome::Bare => wire::PlotChrome::TracesOnly,
         },
         dynamics: super::dyn_layout::wire_dynamics(&m.dynamics, refs),
-        display: super::display_layout::wire_display(m, freq),
+        display: super::display_layout::wire_display(m),
         content: wire_content(v, refs),
         levels,
         plates: super::plates::wire_plates(&v.plates),
@@ -929,7 +913,7 @@ mod tests {
             pane: RigId(1),
             names: &names,
         };
-        let p = wire_pane(&v, wire::LayoutLevels::default(), &refs, Default::default());
+        let p = wire_pane(&v, wire::LayoutLevels::default(), &refs);
         assert_eq!(p.programme_view, wire::ProgrammeView::Goniometer);
         assert_eq!(ui_view(&p, RigId(1)), v);
     }
@@ -953,7 +937,7 @@ mod tests {
             pane: RigId(1),
             names: &names,
         };
-        let p = wire_pane(&v, wire::LayoutLevels::default(), &refs, Default::default());
+        let p = wire_pane(&v, wire::LayoutLevels::default(), &refs);
         let wire::PaneContent::Curves { entries } = &p.content else {
             panic!("curves: {:?}", p.content);
         };

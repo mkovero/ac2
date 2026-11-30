@@ -776,15 +776,26 @@ impl AppState {
 
     /// After each message: a session opened at another rate has another home range, and a
     /// view still on the old one goes to the new. A range the operator zoomed or panned to
-    /// stays.
+    /// stays, cut at the new rate's Nyquist frequency when it reaches above (a range kept
+    /// from a 96 kHz session, or from the last run, shows nothing up there on a 48 kHz one).
     pub(in crate::state) fn follow_freq_home(&mut self) {
         let home = self.freq_home();
-        if home == self.freq_home {
-            return;
+        if home != self.freq_home {
+            if self.nav.target == self.freq_home {
+                self.nav.set_target(home);
+            }
+            self.freq_home = home;
         }
-        if self.nav.target == self.freq_home {
-            self.nav.set_target(home);
+        let rate = self.open_stream().map(|o| o.sample_rate_hz);
+        if let Some(r) = rate
+            && rate != self.freq_rate
+        {
+            self.freq_rate = rate;
+            let cut = self.nav.target.below(f64::from(r) / 2.0);
+            if cut != self.nav.target {
+                self.nav = crate::anim::FreqNav::new(cut);
+                self.view.freq = cut;
+            }
         }
-        self.freq_home = home;
     }
 }

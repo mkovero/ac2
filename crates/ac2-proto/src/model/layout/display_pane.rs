@@ -1,6 +1,7 @@
 //! How a pane draws what it shows, besides its views: the phase picture, where coherence
 //! goes, the distortion unit, the impulse-response axes, the Leq windows' layout, the
-//! legend shown or hidden, and the frequency axis the client shares across its panes.
+//! legend shown or hidden. The frequency axis is not here: a client shares one across all
+//! its panes and keeps it to itself, so a zoom is never a layout change.
 
 use serde::{Deserialize, Serialize};
 
@@ -10,11 +11,6 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PaneDisplay {
-    /// The frequency axis, Hz. One axis is shared by every frequency pane of a client (a
-    /// stacked column reads one frequency at one x, and the cursor is one frequency), so
-    /// every pane of a layout carries the same: the axis the client showed when it stored
-    /// the layout.
-    pub freq_hz: AxisSpan,
     /// How the transfer pane's phase view draws phase.
     pub phase_view: PhaseView,
     /// Where the transfer pane draws coherence in its magnitude view.
@@ -33,10 +29,6 @@ impl Default for PaneDisplay {
     /// What a client shows a new pane with.
     fn default() -> Self {
         Self {
-            freq_hz: AxisSpan {
-                lo: 20.0,
-                hi: 20_000.0,
-            },
             phase_view: PhaseView::Wrapped,
             coherence_placement: CoherencePlacement::Pane,
             distortion_unit: DistortionUnit::Db,
@@ -48,17 +40,9 @@ impl Default for PaneDisplay {
 }
 
 impl PaneDisplay {
-    /// Why the settings cannot be shown: a frequency axis not above 0 Hz with its top above
-    /// its bottom, or an axis range not finite with its top above its bottom (refused,
-    /// never clamped: it came from another client or a file).
+    /// Why the settings cannot be shown: an axis range not finite with its top above its
+    /// bottom (refused, never clamped: it came from another client or a file).
     pub fn check(&self) -> Result<(), String> {
-        let f = self.freq_hz;
-        if !(f.lo > 0.0 && f.is_ordered()) {
-            return Err(format!(
-                "a pane's frequency axis is above 0 Hz with its top above its bottom, not {} … {}",
-                f.lo, f.hi
-            ));
-        }
         let a = self.ir_axes;
         for (name, r) in [
             ("time", a.time_ms),

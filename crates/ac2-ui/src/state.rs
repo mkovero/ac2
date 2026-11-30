@@ -53,7 +53,7 @@ use crate::stream_dialog::{RoleKey, Row, StreamDialog};
 
 mod display;
 pub use display::{ChoicePrompt, ChoicePurpose, DeletePrompt, DeleteTarget, MoveWhat};
-pub(crate) use panes::display_layout::{freq_of, set_display, wire_display};
+pub(crate) use panes::display_layout::{set_display, wire_display};
 pub use panes::levels::{LEVEL_ZOOM_FACTOR, PaneLevels};
 pub use panes::local::PaneLocal;
 mod pairing;
@@ -225,6 +225,9 @@ pub struct AppState {
     /// The frequency range Home went to when the app last looked ([`AppState::freq_home`]):
     /// a view still on it moves with it when the session's rate changes.
     pub(crate) freq_home: FreqRange,
+    /// The shown rig's sample rate when the app last looked: a range reaching above a new
+    /// rate's Nyquist frequency is cut there.
+    pub(crate) freq_rate: Option<u32>,
     /// The 3D spectrograph's tier on this machine's GPU (Settings › 3D quality may override
     /// it); set by the app from the adapter. `None`: the GPU has no 3D view.
     pub auto_tier: Option<ac2_scene::primitives::SkylineTier>,
@@ -353,6 +356,7 @@ impl AppState {
             view: ViewState::default(),
             nav: FreqNav::new(FreqRange::default()),
             freq_home: FreqRange::default(),
+            freq_rate: None,
             auto_tier: Some(ac2_scene::primitives::SkylineTier::Full),
             layout: Layout::default(),
             level_axes: Default::default(),

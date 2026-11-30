@@ -52,6 +52,20 @@ impl FreqRange {
         Range::new(self.lo, self.hi)
     }
 
+    /// This range ending at most at `top` (a stream's Nyquist frequency, above which it
+    /// carries nothing): the bottom stays where it is unless the cut would leave less than
+    /// the narrowest span.
+    pub fn below(self, top: f64) -> Self {
+        if self.hi <= top {
+            return self;
+        }
+        let hi = top.clamp(FREQ_LIMIT_LO * FREQ_MIN_RATIO, FREQ_LIMIT_HI);
+        Self {
+            lo: self.lo.min(hi / FREQ_MIN_RATIO).max(FREQ_LIMIT_LO),
+            hi,
+        }
+    }
+
     /// Zoom by `factor` (> 1 zooms in) keeping `about` at the same screen position; clamped
     /// to the limits and the minimum span.
     pub fn zoom(&self, about: f64, factor: f64) -> Self {

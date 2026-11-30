@@ -374,7 +374,6 @@ def _layout_pane(
         "chrome": chrome,
         "min_max": True,
         "display": {
-            "freq_hz": {"lo": 31.5, "hi": 16000.0},
             "phase_view": "group_delay",
             "coherence_placement": "overlay_on_magnitude",
             "distortion_unit": "percent",

@@ -544,10 +544,6 @@
             "sweep_reference": true,
             "min_max": false,
             "display": {
-              "freq_hz": {
-                "lo": 20.0,
-                "hi": 20000.0
-              },
               "phase_view": "wrapped",
               "coherence_placement": "pane",
               "distortion_unit": "db",
@@ -649,10 +645,6 @@
               "sweep_reference": true,
               "min_max": false,
               "display": {
-                "freq_hz": {
-                  "lo": 20.0,
-                  "hi": 20000.0
-                },
                 "phase_view": "wrapped",
                 "coherence_placement": "pane",
                 "distortion_unit": "db",
@@ -752,10 +744,6 @@
               "sweep_reference": true,
               "min_max": false,
               "display": {
-                "freq_hz": {
-                  "lo": 20.0,
-                  "hi": 20000.0
-                },
                 "phase_view": "wrapped",
                 "coherence_placement": "pane",
                 "distortion_unit": "db",

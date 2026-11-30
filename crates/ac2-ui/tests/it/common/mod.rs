@@ -70,7 +70,6 @@ fn grid_of(row: &[ac2_ui::state::View]) -> ac2_ui::prefs::PanesPrefs {
         root,
         focus: PaneId(1),
         views,
-        freq: Default::default(),
     }
 }
 

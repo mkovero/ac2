@@ -739,8 +739,6 @@ impl App {
         self.daemons.at_exit();
     }
 
-    /// Writes `ui.toml` when a preference changed, at most once per
-    /// [`PREFS_SAVE_INTERVAL`]; `Some(wait)` while a write waits.
     /// A frame was presented: systemd hears the app is ready (the first time) and alive.
     fn notify_frame(&mut self, now: Instant) {
         if let Some(e) = self.notify.ready() {
@@ -751,6 +749,8 @@ impl App {
         }
     }
 
+    /// Writes `ui.toml` when a preference changed, at most once per
+    /// [`PREFS_SAVE_INTERVAL`]; `Some(wait)` while a write waits.
     fn save_prefs(&mut self, now: Instant) -> Option<Duration> {
         if !self.state.prefs_dirty {
             return None;
@@ -766,7 +766,9 @@ impl App {
             return Some(interval - now.duration_since(t));
         }
         self.prefs_saved = Some(now);
-        // A few hundred bytes, written only when the operator changes a preference.
+        // A small file, written when the operator changes a preference: a zoom or pan
+        // gesture changes one many times a second, and the interval above makes that one
+        // write per interval while it lasts.
         let Some(path) = &self.prefs_path else {
             self.state.prefs_dirty = false;
             return None;

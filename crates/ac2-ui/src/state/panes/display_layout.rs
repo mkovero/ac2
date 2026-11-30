@@ -5,7 +5,7 @@ use crate::state::PaneModes;
 use ac2_proto::model::layout as wire;
 use ac2_scene::axis::Range;
 use ac2_scene::view::{
-    CoherencePlacement, DistortionUnit, FreqRange, IrAxes, LeqLayout, LeqStyle, PhaseView,
+    CoherencePlacement, DistortionUnit, IrAxes, LeqLayout, LeqStyle, PhaseView,
 };
 
 fn span(r: Range) -> wire::AxisSpan {
@@ -16,13 +16,9 @@ fn range(s: wire::AxisSpan) -> Range {
     Range::new(s.lo, s.hi)
 }
 
-/// The display settings of a pane with modes `m`, on the client's frequency axis `freq`.
-pub(crate) fn wire_display(m: &PaneModes, freq: FreqRange) -> wire::PaneDisplay {
+/// The display settings of a pane with modes `m`.
+pub(crate) fn wire_display(m: &PaneModes) -> wire::PaneDisplay {
     wire::PaneDisplay {
-        freq_hz: wire::AxisSpan {
-            lo: freq.lo,
-            hi: freq.hi,
-        },
         phase_view: match m.phase {
             PhaseView::Wrapped => wire::PhaseView::Wrapped,
             PhaseView::Unwrapped { .. } => wire::PhaseView::Unwrapped,
@@ -52,8 +48,7 @@ pub(crate) fn wire_display(m: &PaneModes, freq: FreqRange) -> wire::PaneDisplay 
     }
 }
 
-/// `m` with display settings `d` (the frequency axis is the client's, not the pane's: the
-/// caller takes it from [`wire::PaneDisplay::freq_hz`]). The IR cursor starts unset.
+/// `m` with display settings `d`. The IR cursor starts unset.
 pub(crate) fn set_display(m: &mut PaneModes, d: &wire::PaneDisplay) {
     m.phase = match d.phase_view {
         wire::PhaseView::Wrapped => PhaseView::Wrapped,
@@ -82,12 +77,4 @@ pub(crate) fn set_display(m: &mut PaneModes, d: &wire::PaneDisplay) {
         history: d.leq.history,
     };
     m.legend_hidden = d.legend_hidden;
-}
-
-/// The frequency axis display settings `d` carry.
-pub(crate) fn freq_of(d: &wire::PaneDisplay) -> FreqRange {
-    FreqRange {
-        lo: d.freq_hz.lo,
-        hi: d.freq_hz.hi,
-    }
 }

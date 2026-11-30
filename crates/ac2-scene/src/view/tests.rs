@@ -169,6 +169,24 @@ fn view_chains_wrap_both_ways() {
     assert_eq!(SplMode::Meter.prev(false), SplMode::MeterLeq);
 }
 
+/// A range above a stream's Nyquist frequency ends there: the bottom stays, unless the cut
+/// would leave less than the narrowest span. One already under it is kept as it is.
+#[test]
+fn a_range_is_cut_at_a_streams_nyquist() {
+    let r = FreqRange {
+        lo: 20.0,
+        hi: 48_000.0,
+    };
+    assert_eq!(r.below(24_000.0), FreqRange { lo: 20.0, hi: 24_000.0 });
+    assert_eq!(FreqRange::default().below(24_000.0), FreqRange::default());
+    let high = FreqRange {
+        lo: 30_000.0,
+        hi: 40_000.0,
+    };
+    let c = high.below(24_000.0);
+    assert!(close(c.hi, 24_000.0) && close(c.hi / c.lo, FREQ_MIN_RATIO), "{c:?}");
+}
+
 #[test]
 fn zoom_and_pan_are_clamped() {
     let r = FreqRange::default().zoom(1000.0, 1e9);

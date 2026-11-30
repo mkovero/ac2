@@ -138,7 +138,6 @@ impl AppState {
         let panes = (!self.pane_auto).then(|| crate::prefs::PanesPrefs {
             root: self.layout.root.clone(),
             focus: self.layout.focus,
-            freq: self.nav.target,
             views: self
                 .layout
                 .root
@@ -172,6 +171,7 @@ impl AppState {
             fullscreen: self.fullscreen,
             panes_only: self.panes_only,
             hidden,
+            freq: self.nav.target,
         }
     }
 
@@ -362,8 +362,6 @@ impl AppState {
                     })
                     .collect();
                 self.layout = Layout::of(p.root.clone(), views, p.focus);
-                self.nav = crate::anim::FreqNav::new(p.freq);
-                self.view.freq = p.freq;
                 for v in &p.views {
                     self.set_operator_levels(v.id, &v.levels);
                     for (r, name) in v
@@ -410,6 +408,10 @@ impl AppState {
                 self.pane_auto = true;
             }
         }
+        // Checked against the rig's rate once a session says it (`follow_freq_home`).
+        self.nav = crate::anim::FreqNav::new(l.freq);
+        self.view.freq = l.freq;
+        self.freq_rate = None;
         self.layout.maximized = l.maximized;
         self.fullscreen = l.fullscreen;
         self.panes_only = l.fullscreen && l.panes_only;

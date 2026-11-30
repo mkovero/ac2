@@ -56,7 +56,6 @@ fn kiosk_prefs() -> UiPrefs {
     p.layout.panes = Some(PanesPrefs {
         root: PaneNode::Leaf(PaneId(1)),
         focus: PaneId(1),
-        freq: Default::default(),
         views: vec![PanePrefs {
             id: PaneId(1),
             kind: PaneKind::Spl,

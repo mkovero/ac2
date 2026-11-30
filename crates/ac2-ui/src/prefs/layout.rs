@@ -5,6 +5,7 @@ use super::rig_file::parse_rig_id;
 use super::view_name::ViewName;
 use super::*;
 use ac2_proto::model::layout::SpectrumCamera;
+use ac2_scene::view::FreqRange;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -218,15 +219,15 @@ struct PaneEntryFile {
     levels: Option<PaneLevelsFile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     plates: Option<PanePlatesFile>,
-    /// How the pane draws (the frequency axis in it is every pane's); absent: the defaults.
+    /// How the pane draws; absent: the defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     display: Option<ac2_proto::model::layout::PaneDisplay>,
 }
 
 impl PaneEntryFile {
-    fn of(p: &PanePrefs, freq: ac2_scene::view::FreqRange) -> Self {
+    fn of(p: &PanePrefs) -> Self {
         let m = &p.modes;
-        let display = crate::state::wire_display(m, freq);
+        let display = crate::state::wire_display(m);
         Self {
             id: p.id.0,
             kind: PaneFile::of(p.kind),
@@ -394,6 +395,9 @@ pub(super) struct LayoutFile {
     panes_only: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     hidden: Vec<String>,
+    /// The frequency axis, `[lo, hi]` Hz; absent: 20 Hz – 20 kHz.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    freq_hz: Option<[f64; 2]>,
     /// Last: tables.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tree: Option<NodeFile>,
@@ -403,6 +407,25 @@ pub(super) struct LayoutFile {
     /// key costs only itself, never the pane tree.
     #[serde(flatten, skip_serializing)]
     unknown: BTreeMap<String, toml::Value>,
+}
+
+/// The frequency axis `[lo, hi]` as written, when the view can show it: inside the limits
+/// a zoom keeps to and at least the narrowest span wide; else 20 Hz – 20 kHz, with a
+/// warning.
+fn freq_range([lo, hi]: [f64; 2]) -> FreqRange {
+    use ac2_scene::view::{FREQ_LIMIT_HI, FREQ_LIMIT_LO, FREQ_MIN_RATIO};
+    // The ratio's last bit: a narrowest zoom written out and read back.
+    let narrowest = FREQ_MIN_RATIO * (1.0 - 1e-9);
+    if lo >= FREQ_LIMIT_LO && hi <= FREQ_LIMIT_HI && hi / lo >= narrowest {
+        FreqRange { lo, hi }
+    } else {
+        tracing::warn!(
+            "ui.toml: frequency axis {lo} … {hi} Hz is not one the view shows \
+             ({FREQ_LIMIT_LO} … {FREQ_LIMIT_HI} Hz, top at least {FREQ_MIN_RATIO}× the \
+             bottom): 20 Hz – 20 kHz instead"
+        );
+        FreqRange::default()
+    }
 }
 
 fn spl_meter_leq() -> ViewName<SplViewFile> {
@@ -466,19 +489,10 @@ impl LayoutFile {
                 .map(PaneEntryFile::parse)
                 .filter(|p| leaves.contains(&p.id))
                 .collect();
-            let display = self
-                .panes
-                .iter()
-                .find(|p| leaves.contains(&PaneId(p.id)))
-                .and_then(PaneEntryFile::display);
             Some(PanesPrefs {
                 focus: self.focus.map_or(leaves[0], PaneId),
                 root,
                 views,
-                freq: display
-                    .as_ref()
-                    .map(crate::state::freq_of)
-                    .unwrap_or_default(),
             })
         });
         LayoutPrefs {
@@ -487,6 +501,7 @@ impl LayoutFile {
             fullscreen: self.fullscreen,
             panes_only: self.panes_only,
             hidden: self.hidden.into_iter().collect(),
+            freq: self.freq_hz.map_or_else(Default::default, freq_range),
         }
     }
 
@@ -497,16 +512,12 @@ impl LayoutFile {
             fullscreen: l.fullscreen,
             panes_only: l.panes_only,
             hidden: l.hidden.iter().cloned().collect(),
+            freq_hz: (l.freq != FreqRange::default()).then_some([l.freq.lo, l.freq.hi]),
             tree: l.panes.as_ref().map(|p| NodeFile::of(&p.root)),
             panes: l
                 .panes
                 .as_ref()
-                .map(|p| {
-                    p.views
-                        .iter()
-                        .map(|v| PaneEntryFile::of(v, p.freq))
-                        .collect()
-                })
+                .map(|p| p.views.iter().map(PaneEntryFile::of).collect())
                 .unwrap_or_default(),
             unknown: BTreeMap::new(),
         }

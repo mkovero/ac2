@@ -180,6 +180,9 @@ pub struct LayoutPrefs {
     pub panes_only: bool,
     /// Measurements whose live curves are hidden (A), by name.
     pub hidden: BTreeSet<String>,
+    /// The frequency axis, one for every pane (stacked panes read one frequency at one x).
+    /// The app's own: no layout carries it, so a zoom is never a layout change.
+    pub freq: ac2_scene::view::FreqRange,
 }
 
 /// The pane tree as left.
@@ -189,8 +192,6 @@ pub struct PanesPrefs {
     pub focus: PaneId,
     /// One per leaf.
     pub views: Vec<PanePrefs>,
-    /// The frequency axis, one for every pane (stacked panes read one frequency at one x).
-    pub freq: ac2_scene::view::FreqRange,
 }
 
 /// What one pane showed.
