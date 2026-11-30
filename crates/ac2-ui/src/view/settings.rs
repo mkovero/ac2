@@ -491,9 +491,7 @@ fn display_page(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome, msg: &m
             distortion_unit: st
                 .kind_modes(crate::state::PaneKind::Distortion)
                 .distortion_unit,
-            coherence: st
-                .kind_modes(crate::state::PaneKind::Transfer)
-                .coherence_placement,
+            coherence: st.coherence_placement(),
         },
         st.view.jump_prominence_db,
         st.prefs.advice,

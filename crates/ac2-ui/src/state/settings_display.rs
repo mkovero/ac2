@@ -337,6 +337,15 @@ impl AppState {
     }
 
     /// Pane `pane`'s distortion unit set to `unit` (its title's dB | % toggle).
+    /// Where the transfer pane the Display settings mean draws coherence: that of its
+    /// stack's magnitude pane, which the setting changes.
+    pub fn coherence_placement(&self) -> CoherencePlacement {
+        self.lead(PaneKind::Transfer)
+            .map(|p| self.legend_pane(p))
+            .and_then(|p| self.layout.view(p))
+            .map_or(self.modes().coherence_placement, |v| v.modes.coherence_placement)
+    }
+
     pub(super) fn set_distortion_unit(&mut self, pane: PaneId, unit: DistortionUnit) {
         if let Some(v) = self.layout.view_mut(pane) {
             v.modes.distortion_unit = unit;
@@ -344,8 +353,12 @@ impl AppState {
         }
     }
 
-    /// Pane `pane`'s coherence: in a pane of its own ↔ over the magnitude.
+    /// The coherence of pane `pane`'s transfer pane: in a pane of its own ↔ over the
+    /// magnitude. Set on the stack's magnitude pane when `pane` is a lower one of a stack:
+    /// the overlay is drawn on the magnitude alone, so set on the phase or coherence pane
+    /// nothing would change on screen.
     pub(super) fn toggle_coherence_placement(&mut self, pane: PaneId) {
+        let pane = self.legend_pane(pane);
         let Some(v) = self.layout.view_mut(pane) else {
             return;
         };

@@ -342,3 +342,35 @@ fn an_axis_gesture_stores_the_layout_once_it_rests() {
     assert_eq!(sent, t.st.pane_layout());
     assert!(layout_calls(&tick(&mut t, start + 2.0)).is_empty());
 }
+
+/// On a transfer stack the coherence placement is the magnitude pane's, where the overlay
+/// is drawn: the key on the stack's phase or coherence pane sets it there, and the Display
+/// setting reads that pane whichever of the stack was focused last.
+#[test]
+fn the_coherence_placement_of_a_stack_is_its_magnitude_panes() {
+    let mut t = T::fresh();
+    t.connect(rig());
+    select(&mut t, 2);
+    let order = t.st.layout.root.reading_order();
+    let (magnitude, coherence) = (order[0], order[2]);
+    assert_eq!(t.st.pane_modes(coherence).transfer, TransferView::Coherence);
+    t.st.apply(Msg::FocusPane(coherence), &t.keys);
+    t.st.apply(Msg::Command(CommandId::CoherencePlacement), &t.keys);
+    assert_eq!(
+        t.st.pane_modes(magnitude).coherence_placement,
+        CoherencePlacement::OverlayOnMagnitude
+    );
+    assert_eq!(
+        t.st.pane_modes(coherence).coherence_placement,
+        CoherencePlacement::Pane
+    );
+    assert!(t.st.view_for(magnitude).tf.show_coherence, "drawn over the magnitude");
+    assert_eq!(
+        t.st.coherence_placement(),
+        CoherencePlacement::OverlayOnMagnitude,
+        "the setting reads the magnitude pane"
+    );
+    t.st.apply(Msg::FocusPane(order[1]), &t.keys);
+    t.st.apply(Msg::Command(CommandId::CoherencePlacement), &t.keys);
+    assert_eq!(t.st.coherence_placement(), CoherencePlacement::Pane);
+}
