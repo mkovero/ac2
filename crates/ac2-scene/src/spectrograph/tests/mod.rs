@@ -549,9 +549,19 @@ fn the_spectrograph_alone_takes_the_pane() {
         crate::canvas::text_width(&text, Theme::dark().small_font_size) <= narrow.plot.w,
         "{text}"
     );
-    for w in [300.0, 200.0, 140.0] {
-        let text = shown(&draw(w));
-        assert!(text.ends_with("audio stopped"), "{w}: {text}");
+    assert!(shown(&draw(300.0)).ends_with("audio stopped"));
+    // Narrower than the state tag itself: it goes whole, never cut or run over the title.
+    for w in [200.0, 140.0] {
+        let d = draw(w);
+        let text = shown(&d);
+        assert!(
+            text.is_empty() || text.ends_with("audio stopped"),
+            "{w}: {text}"
+        );
+        assert!(
+            crate::canvas::text_width(&text, Theme::dark().small_font_size) <= d.plot.w,
+            "{w}: {text}"
+        );
     }
     // A legend naming the curve: the caption leaves the name to it.
     let input = SpectrographInput {

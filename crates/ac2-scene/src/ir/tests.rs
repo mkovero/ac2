@@ -263,10 +263,14 @@ fn narrow_plot_puts_the_origin_under_the_title() {
         find(&wide, &wide.origin).pos[1],
         find(&wide, &wide.title).pos[1]
     );
-    let narrow = build(330.0);
+    let narrow = build(420.0);
     let (o, t) = (find(&narrow, &narrow.origin), find(&narrow, &narrow.title));
     assert!(o.pos[1] > t.pos[1]);
     assert!(!intersects(label_box(&o), label_box(&t)));
+    // Where its own row is too narrow for the path, the origin says the delay alone; where
+    // not even that fits, it goes whole rather than run over the value axis.
+    assert_eq!(build(260.0).origin, "t = 0 at 12.34 ms");
+    assert_eq!(build(100.0).origin, "");
 }
 
 /// The caption keeps where t = 0 is whole at every width, cutting the inputs first; on the
@@ -307,7 +311,7 @@ fn a_narrow_caption_keeps_the_origin_and_the_plate_clears_its_row() {
         "{}",
         wide.origin
     );
-    for w in [700.0, 560.0, 460.0, 330.0, 240.0] {
+    for w in [700.0, 560.0, 460.0, 420.0] {
         let s = build(w);
         assert!(
             s.origin.contains("t = 0 at inserted delay"),

@@ -458,7 +458,7 @@ fn draw(
     let caption = crate::caption::Caption {
         inputs: status.inputs.clone(),
         details: Vec::new(),
-        tags: std::iter::once(origin).chain(tag.clone()).collect(),
+        tags: std::iter::once(origin.clone()).chain(tag.clone()).collect(),
     };
     let title_end = plot.x + 6.0 + canvas::text_width(&title, theme.small_font_size) + 4.0;
     let room = crate::caption::room(plot, title_end);
@@ -466,13 +466,27 @@ fn draw(
     // Where not even the origin fits beside the title, the caption takes the row under it
     // rather than lose what t = 0 is; the plates the scene places then hang below that
     // row, not over it.
-    let (origin, below) = if canvas::text_width(&fitted, theme.small_font_size) <= room {
+    let (origin, below) = if fitted.contains(origin.as_str()) {
         crate::caption::place(&mut c.base, &fitted, plot, theme);
         (fitted, 0.0)
     } else {
         let drop = 1.4 * theme.small_font_size;
         let row = Rect::new(plot.x, plot.y + drop, plot.w, plot.h);
-        let shown = crate::caption::draw(&mut c.base, &caption, row, plot.x, theme);
+        // On its own row there is no title to keep clear of: the plot's whole width left of
+        // the caption's inset from the right edge. Where even that is too narrow for the
+        // origin with its path, it says the delay alone rather than go.
+        let room = crate::caption::room(row, plot.x - 12.0);
+        let mut shown = caption.fit(room, theme.small_font_size);
+        if !shown.contains(origin.as_str()) {
+            let short = crate::caption::Caption {
+                tags: std::iter::once(format!("t = 0 at {}", format::delay(delay)))
+                    .chain(tag.clone())
+                    .collect(),
+                ..caption
+            };
+            shown = short.fit(room, theme.small_font_size);
+        }
+        crate::caption::place(&mut c.base, &shown, row, theme);
         (shown, drop)
     };
     // The plates' room: the plot under the caption row when the caption took one.

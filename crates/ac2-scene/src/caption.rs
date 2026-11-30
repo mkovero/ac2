@@ -39,8 +39,8 @@ pub fn line<S: AsRef<str>>(parts: &[S]) -> String {
 /// `tags` end it; the `details` between them come as forms, longest first, each a shorter
 /// say of the last (the pane's own rule of which detail goes first). A narrow pane takes
 /// the first form that fits, then none, then the inputs cut inside with an ellipsis. The
-/// tags are in every form and never cut: a stopped, stale or clipped curve reads as a
-/// current, sound one without them, which no other detail's loss does.
+/// tags are in every form and never cut mid-word; only where they alone are wider than the
+/// room do they go, whole, the lowest [`tag_priority`] first.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Caption {
     pub inputs: String,
@@ -75,7 +75,8 @@ impl Caption {
 
     /// The longest form no wider than `room` at `font`: the details shortened, then gone,
     /// then the inputs cut; the tags alone when even an ellipsis of the inputs does not
-    /// fit (wider than `room` if they are: never cut).
+    /// fit; then fewer tags, each dropped whole, the lowest [`tag_priority`] first (of
+    /// two alike, the one listed later), until they fit or none is left.
     pub fn fit(&self, room: f32, font: f32) -> String {
         let fits = |s: &str| text_width(s, font) <= room;
         for d in self.details.iter().map(String::as_str).chain([""]) {
@@ -98,7 +99,27 @@ impl Caption {
                 return self.with(&cut, "");
             }
         }
-        tail
+        let mut tags: Vec<&str> = self.tags.iter().map(String::as_str).collect();
+        while !tags.is_empty() && !fits(&line(&tags)) {
+            let Some(low) = (0..tags.len()).rev().min_by_key(|i| tag_priority(tags[*i])) else {
+                break;
+            };
+            tags.remove(low);
+        }
+        line(&tags)
+    }
+}
+
+/// How long a caption's tag stays as the pane narrows, higher longest: `CLIPPED` and
+/// `STALE …` outrank every other (`stopped`, the IR view's time origin, the 3D view's
+/// note). A clipped or stale curve reads as a sound, current one without its tag; a
+/// stopped one still shows what it measured, and the origin and the note say how to read
+/// the axes, which the axis labels partly say too.
+pub fn tag_priority(tag: &str) -> u8 {
+    if tag == "CLIPPED" || tag.starts_with("STALE") {
+        1
+    } else {
+        0
     }
 }
 
@@ -205,15 +226,30 @@ mod tests {
             c.fit(w("stopped · CLIPPED") + 2.0, font),
             "stopped · CLIPPED"
         );
-        assert_eq!(c.fit(0.0, font), "stopped · CLIPPED", "never cut");
+        // Narrower than the tags: `stopped` goes whole before CLIPPED, then CLIPPED.
+        assert_eq!(c.fit(w("stopped · CLIPPED") - 1.0, font), "CLIPPED");
+        assert_eq!(c.fit(w("CLIPPED"), font), "CLIPPED");
+        assert_eq!(c.fit(w("CLIPPED") - 1.0, font), "");
+        assert_eq!(c.fit(0.0, font), "");
         for room in (0..400).step_by(7) {
             let s = c.fit(room as f32, font);
-            assert!(s.ends_with("stopped · CLIPPED"), "{room}: {s}");
+            assert!(w(&s) <= room as f32, "{room}: {s}");
+            // Never a tag cut: what is left of them is whole tags in their order.
             assert!(
-                w(&s) <= room as f32 || s == "stopped · CLIPPED",
+                ["", "CLIPPED"].contains(&s.as_str()) || s.ends_with("stopped · CLIPPED"),
                 "{room}: {s}"
             );
         }
+        // STALE outranks the IR's origin even listed after it.
+        let ir = Caption {
+            inputs: String::new(),
+            details: Vec::new(),
+            tags: vec![
+                "t = 0 at inserted delay 12.50 ms".into(),
+                "STALE 3.2 s".into(),
+            ],
+        };
+        assert_eq!(ir.fit(w("STALE 3.2 s") + 1.0, font), "STALE 3.2 s");
         // Without tags a narrow pane drops the caption altogether rather than an ellipsis.
         let plain = Caption::of_inputs("Room mic");
         assert_eq!(plain.fit(w("Room mic"), font), "Room mic");
