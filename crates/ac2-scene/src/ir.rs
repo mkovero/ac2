@@ -439,27 +439,29 @@ fn draw(
         }
     );
     // The caption: the inputs, then where t = 0 is (the time axis reads from it) and the
-    // curve's state; a narrow plot drops the inputs before the origin.
-    let tag_text = tag.clone().unwrap_or_default();
-    let forms = [
-        crate::caption::line(&[status.inputs.as_str(), &origin, &tag_text]),
-        crate::caption::line(&[status.inputs.as_str(), &origin]),
-        crate::caption::line(&[origin.as_str(), &tag_text]),
-        origin.clone(),
-    ];
-    let title_end = plot.x + 6.0 + canvas::text_width(&title, theme.small_font_size) + 4.0;
-    let room = plot.right() - 6.0 - (title_end + 12.0);
-    let fits = |f: &&String| canvas::text_width(f, theme.small_font_size) <= room;
-    // Where not even the origin fits beside the title, the caption takes the row under it
-    // rather than lose what t = 0 is.
-    let origin = match forms.iter().find(fits) {
-        Some(caption) => crate::caption::draw(&mut c.base, caption, plot, title_end, theme),
-        None => {
-            let row = Rect::new(plot.x, plot.y + 1.4 * theme.small_font_size, plot.w, plot.h);
-            crate::caption::draw(&mut c.base, &forms[0], row, plot.x, theme)
-        }
+    // curve's state, both tags a narrow plot keeps whole: the inputs are cut first.
+    let caption = crate::caption::Caption {
+        inputs: status.inputs.clone(),
+        details: Vec::new(),
+        tags: std::iter::once(origin).chain(tag.clone()).collect(),
     };
-
+    let title_end = plot.x + 6.0 + canvas::text_width(&title, theme.small_font_size) + 4.0;
+    let room = crate::caption::room(plot, title_end);
+    let fitted = caption.fit(room, theme.small_font_size);
+    // Where not even the origin fits beside the title, the caption takes the row under it
+    // rather than lose what t = 0 is; the plates the scene places then hang below that
+    // row, not over it.
+    let (origin, below) = if canvas::text_width(&fitted, theme.small_font_size) <= room {
+        crate::caption::place(&mut c.base, &fitted, plot, theme);
+        (fitted, 0.0)
+    } else {
+        let drop = 1.4 * theme.small_font_size;
+        let row = Rect::new(plot.x, plot.y + drop, plot.w, plot.h);
+        let shown = crate::caption::draw(&mut c.base, &caption, row, plot.x, theme);
+        (shown, drop)
+    };
+    // The plates' room: the plot under the caption row when the caption took one.
+    let plates_area = Rect::new(plot.x, plot.y + below, plot.w, (plot.h - below).max(1.0));
     let note = match &values {
         None if mode == IrMode::Etc && frame.etc.is_none() => {
             Some("ETC not published for this measurement".to_string())
@@ -554,7 +556,7 @@ fn draw(
                 selected: e.selected,
             })
             .collect();
-        let top = plot.y + crate::distortion::plates::LEGEND_TOP;
+        let top = plates_area.y + crate::distortion::plates::LEGEND_TOP;
         let area = Rect::new(plot.x, top, plot.w, (plot.bottom() - top).max(1.0));
         crate::legend::legend_plate(
             &mut c.overlay,
@@ -575,7 +577,7 @@ fn draw(
         crate::plate::readout(
             &mut c.overlay,
             &lines,
-            plot,
+            plates_area,
             &legend_box.iter().map(|b| b.rect).collect::<Vec<_>>(),
             &view.plates.readout,
             view.plate_hover,

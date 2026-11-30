@@ -148,9 +148,14 @@ pub fn layer_alpha(layer: u8) -> f32 {
     (1.0 - 0.3 * f32::from(layer)).max(0.45)
 }
 
-/// ` · stopped` after a stopped measurement's caption: its curve is the final result.
-fn stopped_caption(f: Freshness) -> &'static str {
-    if f.is_stopped() { " · stopped" } else { "" }
+/// The state tags a curve's caption ends in ([`crate::caption::Caption::tags`]): `stopped`
+/// on a stopped measurement's, whose curve is the final result.
+pub(crate) fn state_tags(t: Option<&SpectrumTrace<'_>>) -> Vec<String> {
+    t.and_then(|t| t.freshness)
+        .filter(|f| f.is_stopped())
+        .map(|_| "stopped".to_owned())
+        .into_iter()
+        .collect()
 }
 
 /// What the spectrum plot writes for a trace drawn with a display offset:
@@ -202,11 +207,10 @@ impl<'a> SpectrumTrace<'a> {
             quantity: Quantity::Band,
             bin_hz: None,
             caption: format!(
-                "{} · {}{}{}",
+                "{} · {}{}",
                 fraction_label(frame.meta.fraction),
                 weighting_label(frame.meta.weighting),
                 cal_caption(frame.meta.cal, curve, captured),
-                stopped_caption(freshness)
             ),
             freshness: Some(freshness),
             offset_db: 0.0,
@@ -250,7 +254,7 @@ impl<'a> SpectrumTrace<'a> {
             bin_hz: None,
             // The axis unit says whether the level is smoothed (`level_unit`).
             caption: format!(
-                "{}{}{}{}",
+                "{}{}{}",
                 window_label(frame.meta.window),
                 frame.meta.bands.as_ref().map_or(String::new(), |b| format!(
                     " · {}",
@@ -259,7 +263,6 @@ impl<'a> SpectrumTrace<'a> {
                     })
                 )),
                 cal_caption(frame.meta.cal, curve, captured),
-                stopped_caption(freshness)
             ),
             freshness: Some(freshness),
             offset_db: 0.0,

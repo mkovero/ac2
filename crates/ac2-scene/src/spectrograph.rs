@@ -659,38 +659,41 @@ pub fn spectrograph_scene(
         }
     }
 
-    let mut caption = String::new();
+    let mut cap = crate::caption::Caption::default();
     let mut message = None;
     let xm = x_axis.mapping;
     let tm = time_axis.mapping;
     match sg {
         None => message = missing.map(str::to_string),
         Some(s) => {
-            // The inputs and the span the time axis covers; the legend names the curve.
-            // An offset measurement says so: its colours are of the offset level.
+            // The inputs and the span the time axis covers; the legend names the curve, and
+            // without one (hidden) the caption does, ahead of its inputs. An offset
+            // measurement says so: its colours are of the offset level.
             let offset = if s.offset_db == 0.0 {
                 String::new()
             } else {
                 offset_note("", s.offset_db)
             };
-            caption = crate::caption::line(&[
-                status.inputs.as_str(),
+            let named = legend_shows(traces, s.key, view);
+            cap.inputs = if named {
+                status.inputs.clone()
+            } else {
+                crate::caption::line(&[s.name.as_str(), status.inputs.as_str()])
+            };
+            let span = format!("last {span} s");
+            let unit = s.history.unit_noted().unwrap_or_default();
+            cap.details = vec![crate::caption::line(&[
                 offset.trim_start_matches(" · "),
-                &format!("last {span} s"),
-            ]);
-            if let Some(unit) = s.history.unit_noted() {
-                caption.push_str(&format!(" · {unit}"));
-            }
+                &span,
+                &unit,
+            ])];
             // The legend tags the curve; without one (hidden), the caption does.
             let tag = match s.freshness {
-                Some(f) if !legend_shows(traces, s.key, view) => f.tag(),
+                Some(f) if !named => f.tag(),
                 Some(f) if f.is_stopped() => f.tag(),
                 _ => None,
             };
-            if let Some(tag) = tag {
-                caption.push_str(" · ");
-                caption.push_str(&tag);
-            }
+            cap.tags.extend(tag);
             match s.history.rows() {
                 Some(rows) if !s.history.is_empty() && range.is_valid() => {
                     let x0 = xm.to_px(rows.lo_hz());
@@ -730,47 +733,29 @@ pub fn spectrograph_scene(
         }
     }
     // The caption also says what the spectrum's would: the window and the calibration of
-    // the pane's first curve, shortened as the spectrum shortens it.
-    let own = caption.clone();
-    let mut forms = Vec::new();
-    if !caption.is_empty()
+    // the pane's first curve, shortened as the spectrum shortens it, before its own
+    // details go.
+    if let Some(own) = cap.details.first().cloned()
         && let Some(cal) = traces.first().map(|t| t.caption.as_str())
-        // A stopped curve's caption says so; the spectrograph's own already has.
-        && let cal = cal.strip_suffix(" · stopped").unwrap_or(cal)
         && !cal.is_empty()
     {
-        for f in crate::spectrum::caption_forms(cal) {
-            if !f.is_empty() {
-                forms.push(format!("{caption} · {f}"));
-            }
-        }
-        if let Some(full) = forms.first() {
-            caption = full.clone();
-        }
+        let mut forms: Vec<String> = crate::spectrum::caption_forms(cal)
+            .iter()
+            .filter(|f| !f.is_empty())
+            .map(|f| crate::caption::line(&[own.as_str(), f]))
+            .collect();
+        forms.push(own);
+        cap.details = forms;
     }
-    forms.extend([caption.clone(), own, String::new()]);
-    // The note stays on every shortened form: it tells why the layout's 3D view is flat.
+    // The note stays at every width: it tells why the layout's 3D view is flat.
     if no_3d {
-        let note = |c: &str| {
-            if c.is_empty() {
-                NO_3D.to_string()
-            } else {
-                format!("{c} · {NO_3D}")
-            }
-        };
-        caption = note(&caption);
-        forms = forms.iter().map(|f| note(f)).collect();
-        forms.push(String::new());
+        cap.tags.push(NO_3D.to_string());
     }
-    // The caption gives up its details first, its name last.
-    let shown_caption = forms
-        .into_iter()
-        .find(|c| canvas::text_width(c, theme.small_font_size) <= plot.w)
-        .unwrap_or_default();
+    let caption = cap.full();
     // At the right of the plot's top line as every caption, on the band above the history
     // rather than over it: dim text over the colours would not read.
     let line = Rect::new(plot.x, plot.y - CAPTION_H, plot.w, plot.h);
-    crate::caption::draw(&mut c.base, &shown_caption, line, plot.x, theme);
+    crate::caption::draw(&mut c.base, &cap, line, plot.x, theme);
     if let Some(m) = &message {
         c.overlay.labels.push(label(
             m.clone(),

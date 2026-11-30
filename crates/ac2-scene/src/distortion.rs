@@ -125,10 +125,11 @@ fn y_value(db: f64, unit: DistortionUnit) -> f64 {
     }
 }
 
-/// The sweep's caption, longest first: its `inputs`, the repeats × duration that set its
-/// noise floor and the window that shapes every curve; then without the repeats, then the
-/// inputs alone. CLIPPED stays on every one (and alone last): it says the result is wrong.
-fn caption_lines(inputs: &str, s: &SweepData) -> Vec<String> {
+/// The sweep's caption: its `inputs`, the repeats × duration that set its noise floor and
+/// the window that shapes every curve (a narrow pane drops the repeats first, then the
+/// window), and CLIPPED, a state tag that stays at every width: it says the result is
+/// wrong.
+fn caption_of(inputs: &str, s: &SweepData) -> crate::caption::Caption {
     let i = &s.info;
     let runs = format!("{} × {} s", i.repeats, format::fixed(i.duration.0, 2));
     let window = format!(
@@ -136,26 +137,15 @@ fn caption_lines(inputs: &str, s: &SweepData) -> Vec<String> {
         format::ms(i.window_pre.0, 0),
         format::ms(i.window_post.0, 0)
     );
-    let clipped = if i.clipped { "CLIPPED" } else { "" };
-    let mut out = vec![
-        crate::caption::line(&[inputs, &runs, &window, clipped]),
-        crate::caption::line(&[inputs, &window, clipped]),
-        crate::caption::line(&[inputs, clipped]),
-    ];
-    if i.clipped {
-        out.push("CLIPPED".to_string());
+    crate::caption::Caption {
+        inputs: inputs.to_owned(),
+        details: vec![crate::caption::line(&[&runs, &window]), window],
+        tags: i
+            .clipped
+            .then(|| "CLIPPED".to_owned())
+            .into_iter()
+            .collect(),
     }
-    out.dedup();
-    out
-}
-
-/// The first of `lines` no wider than `width` at `size`, else nothing.
-fn fitting(lines: &[String], width: f32, size: f32) -> String {
-    lines
-        .iter()
-        .find(|t| canvas::text_width(t, size) <= width)
-        .cloned()
-        .unwrap_or_default()
 }
 
 /// An order within the noise, drawn at its floor: thin, dashed, its colour faded.
@@ -464,11 +454,7 @@ pub fn distortion_scene(
             - 12.0
             - canvas::text_width(FUNDAMENTAL_TITLE, theme.small_font_size)
             - 18.0;
-        caption = fitting(
-            &caption_lines(&status.inputs, s),
-            room,
-            theme.small_font_size,
-        );
+        caption = caption_of(&status.inputs, s).fit(room, theme.small_font_size);
         let cols = visible_columns(t.freqs, xm.range.lo, xm.range.hi);
         let xs: Vec<f32> = t.freqs[cols.clone()].iter().map(|f| xm.to_px(*f)).collect();
 
@@ -632,7 +618,7 @@ pub fn distortion_scene(
         b: legend_box,
         hits: legend_hits,
     } = plates::legend(&mut c.overlay, &legend, view, legend_area, plot, theme);
-    crate::caption::draw(&mut c.overlay, &caption, fundamental, fundamental.x, theme);
+    crate::caption::place(&mut c.overlay, &caption, fundamental, theme);
 
     let cursor_hz = view.cursor_hz.filter(|_| view.chrome.cursor());
     // Each value in its curve's colour, as the transfer view's cursor values are.

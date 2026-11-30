@@ -531,7 +531,8 @@ pub fn transfer_scene(
             // On the title's line, as every plot's caption is on its top line.
             let line = Rect::new(plot.x, title_at[1] - 4.0, plot.w, plot.h);
             let title_end = title_at[0] + canvas::text_width(&title, theme.small_font_size);
-            crate::caption::draw(&mut c.base, &status.inputs, line, title_end, theme);
+            let caption = crate::caption::Caption::of_inputs(&status.inputs);
+            crate::caption::draw(&mut c.base, &caption, line, title_end, theme);
         }
         crate::unresolved::draw(&mut c, plot, &xm, &marks, theme);
         let ym = y_axis.mapping;

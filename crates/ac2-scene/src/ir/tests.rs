@@ -269,6 +269,71 @@ fn narrow_plot_puts_the_origin_under_the_title() {
     assert!(!intersects(label_box(&o), label_box(&t)));
 }
 
+/// The caption keeps where t = 0 is whole at every width, cutting the inputs first; on the
+/// row under the title the cursor values' plate hangs below it, not over it.
+#[test]
+fn a_narrow_caption_keeps_the_origin_and_the_plate_clears_its_row() {
+    let f = frame();
+    let status = Status {
+        inputs: "Loop return → Room mic at the back of the hall".into(),
+        ..Status::default()
+    };
+    let axes = IrAxes {
+        cursor_ms: Some(0.4),
+        ..IrAxes::default()
+    };
+    let theme = Theme::dark();
+    let build = |w: f32| {
+        ir_scene(
+            &f,
+            Color::WHITE,
+            None,
+            &IrCtx {
+                status: &status,
+                view: &view(IrMode::Linear),
+                axes: &axes,
+                style: Style {
+                    chrome: PlotChrome::Full,
+                    theme: &theme,
+                },
+                size: Viewport::new(w, 300.0),
+            },
+        )
+    };
+    let wide = build(1200.0);
+    assert!(
+        wide.origin
+            .starts_with("Loop return → Room mic at the back"),
+        "{}",
+        wide.origin
+    );
+    for w in [700.0, 560.0, 460.0, 330.0, 240.0] {
+        let s = build(w);
+        assert!(
+            s.origin.contains("t = 0 at inserted delay"),
+            "{w}: {}",
+            s.origin
+        );
+        assert!(
+            !s.origin.ends_with('…'),
+            "{w}: the origin is never cut: {}",
+            s.origin
+        );
+        let o = s.scene.layers[0]
+            .labels
+            .iter()
+            .find(|l| l.text == s.origin)
+            .expect("the caption");
+        let b = s.readout_box.expect("plate");
+        assert!(
+            b.rect.y >= o.pos[1] + theme.small_font_size,
+            "{w}: the plate {:?} under the caption at {}",
+            b.rect,
+            o.pos[1]
+        );
+    }
+}
+
 /// The empty IR pane names why, in the operator's terms, under its banners.
 #[test]
 fn missing_ir_says_why() {

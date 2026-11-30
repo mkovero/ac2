@@ -41,13 +41,18 @@ pub fn spectrum_scene(
                 text_width(caption, font) + 12.0
             }
     };
-    let caption_forms = crate::caption::with_inputs(&status.inputs, &caption_forms(&full_caption));
-    let caption = caption_forms
-        .iter()
-        .find(|c| room_beside(c) >= compact)
-        .or_else(|| caption_forms.iter().find(|c| room_beside(c) >= shortest))
-        .cloned()
-        .unwrap_or_default();
+    let cap = crate::caption::Caption {
+        inputs: status.inputs.clone(),
+        details: caption_forms(&full_caption),
+        tags: super::state_tags(traces.first()),
+    };
+    // Room for the unit's compact form beside it; the shortest form when even the
+    // caption's shortest leaves no room for that.
+    let room_for = |unit: f32| (plot.w - 24.0 - unit).max(0.0);
+    let mut caption = cap.fit(room_for(compact), font);
+    if room_beside(&caption) < compact {
+        caption = cap.fit(room_for(shortest), font);
+    }
     let room = room_beside(&caption);
     let unit = forms
         .iter()
@@ -75,7 +80,7 @@ pub fn spectrum_scene(
         view.spectrum.follow_shade,
         theme,
     );
-    crate::caption::draw(&mut c.base, &caption, plot, plot.x, theme);
+    crate::caption::place(&mut c.base, &caption, plot, theme);
     let (xm, ym) = (x_axis.mapping, y_axis.mapping);
     let marked = marked_bands(traces, view);
     let stitches = marked.map_or_else(Vec::new, |(b, _)| crate::stitch::stitches(b));

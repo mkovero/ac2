@@ -165,16 +165,18 @@ pub fn dynamics_scene(
         DynamicsView::Release => "release against burst length".to_string(),
     };
     let pick = pick_text(p);
-    out.caption = crate::caption::line(&[
-        status.inputs.as_str(),
-        &what,
-        &pick,
-        out.note.as_deref().unwrap_or_default(),
-    ]);
+    // The note (programmes that differ) says the comparison is not one: a tag, kept at any
+    // width; the pick goes before what is shown.
+    let caption = crate::caption::Caption {
+        inputs: status.inputs.clone(),
+        details: vec![crate::caption::line(&[&what, &pick]), what],
+        tags: out.note.iter().cloned().collect(),
+    };
+    out.caption = caption.full();
     // At the right of the top line as every caption, on the band above the grid or the
     // plots rather than over their cells.
     let line = Rect::new(area.x, area.y - CAPTION_H, area.w, area.h);
-    crate::caption::draw(&mut c.base, &out.caption, line, area.x, theme);
+    crate::caption::draw(&mut c.base, &caption, line, area.x, theme);
     if !out.legend.is_empty() {
         let lg =
             crate::distortion::plates::legend(&mut c.overlay, &out.legend, view, area, area, theme);

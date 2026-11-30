@@ -35,39 +35,107 @@ pub fn line<S: AsRef<str>>(parts: &[S]) -> String {
         .join(" · ")
 }
 
-/// A caption from its longest form to its shortest when the pane's own `forms` drop their
-/// parts for a narrow pane: each led by the `inputs`, which go last, then nothing.
-pub fn with_inputs(inputs: &str, forms: &[String]) -> Vec<String> {
-    let mut v: Vec<String> = forms.iter().map(|f| line(&[inputs, f])).collect();
-    v.push(inputs.to_owned());
-    v.push(String::new());
-    v.dedup();
-    v
+/// A caption by what each part may lose when the pane is narrow. The `inputs` lead and the
+/// `tags` end it; the `details` between them come as forms, longest first, each a shorter
+/// say of the last (the pane's own rule of which detail goes first). A narrow pane takes
+/// the first form that fits, then none, then the inputs cut inside with an ellipsis. The
+/// tags are in every form and never cut: a stopped, stale or clipped curve reads as a
+/// current, sound one without them, which no other detail's loss does.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Caption {
+    pub inputs: String,
+    /// Longest first; an empty form is no details.
+    pub details: Vec<String>,
+    /// `stopped`, `STALE 3.2 s`, `CLIPPED`, and what else must survive any width.
+    pub tags: Vec<String>,
+}
+
+impl Caption {
+    /// Inputs `inputs` alone.
+    pub fn of_inputs(inputs: &str) -> Self {
+        Self {
+            inputs: inputs.to_owned(),
+            ..Self::default()
+        }
+    }
+
+    /// The longest form: every part.
+    pub fn full(&self) -> String {
+        self.with(
+            &self.inputs,
+            self.details.first().map_or("", String::as_str),
+        )
+    }
+
+    fn with(&self, inputs: &str, details: &str) -> String {
+        let mut parts = vec![inputs, details];
+        parts.extend(self.tags.iter().map(String::as_str));
+        line(&parts)
+    }
+
+    /// The longest form no wider than `room` at `font`: the details shortened, then gone,
+    /// then the inputs cut; the tags alone when even an ellipsis of the inputs does not
+    /// fit (wider than `room` if they are: never cut).
+    pub fn fit(&self, room: f32, font: f32) -> String {
+        let fits = |s: &str| text_width(s, font) <= room;
+        for d in self.details.iter().map(String::as_str).chain([""]) {
+            let s = self.with(&self.inputs, d);
+            if fits(&s) {
+                return s;
+            }
+        }
+        let tail = self.with("", "");
+        if !self.inputs.is_empty() {
+            let sep = if tail.is_empty() {
+                0.0
+            } else {
+                text_width(" · ", font)
+            };
+            let left = room - text_width(&tail, font) - sep;
+            let cut = cut_to(&self.inputs, left.max(0.0), font);
+            // An ellipsis alone names nothing.
+            if cut.chars().count() > 1 && fits(&self.with(&cut, "")) {
+                return self.with(&cut, "");
+            }
+        }
+        tail
+    }
 }
 
 /// Where a caption's text starts below the plot's top edge.
 const TOP: f32 = 4.0;
 
-/// Draws `text` on the caption's place in `plot`, cut to end clear of `left` (where the
-/// unit or the title on the same line ends), on `layer`. The text as drawn.
-pub(crate) fn draw(layer: &mut Layer, text: &str, plot: Rect, left: f32, theme: &Theme) -> String {
-    let font = theme.small_font_size;
-    let room = (plot.right() - 6.0 - (left + 12.0)).max(0.0);
-    let shown = if text_width(text, font) <= room {
-        text.to_owned()
-    } else {
-        cut_to(text, room, font)
-    };
-    if !shown.is_empty() {
+/// The room a caption has on `plot`'s top line, clear of `left` (where the unit or the
+/// title on the same line ends).
+pub(crate) fn room(plot: Rect, left: f32) -> f32 {
+    (plot.right() - 6.0 - (left + 12.0)).max(0.0)
+}
+
+/// Draws `caption` on the caption's place in `plot`, fitted ([`Caption::fit`]) to end clear
+/// of `left`, on `layer`. The text as drawn.
+pub(crate) fn draw(
+    layer: &mut Layer,
+    caption: &Caption,
+    plot: Rect,
+    left: f32,
+    theme: &Theme,
+) -> String {
+    let shown = caption.fit(room(plot, left), theme.small_font_size);
+    place(layer, &shown, plot, theme);
+    shown
+}
+
+/// Draws `text`, a caption already fitted, at the right of `plot`'s top line on `layer`.
+pub(crate) fn place(layer: &mut Layer, text: &str, plot: Rect, theme: &Theme) {
+    if !text.is_empty() {
         layer.labels.push(label(
-            shown.clone(),
+            text.to_owned(),
             [plot.right() - 6.0, plot.y + TOP],
             anchor(HAlign::Right, VAlign::Top),
-            font,
+            theme.small_font_size,
             theme.text_dim,
         ));
     }
-    shown
 }
 
 #[cfg(test)]
@@ -87,16 +155,6 @@ mod tests {
         );
         assert_eq!(inputs::<&str>(None, &[]), "");
         assert_eq!(line(&["Room mic", "", "last 30 s"]), "Room mic · last 30 s");
-        assert_eq!(
-            with_inputs("Room mic", &["Hann window · cal".into(), "cal".into()]),
-            [
-                "Room mic · Hann window · cal",
-                "Room mic · cal",
-                "Room mic",
-                ""
-            ]
-        );
-        assert_eq!(with_inputs("", &["cal".into()]), ["cal", ""]);
     }
 
     #[test]
@@ -104,10 +162,61 @@ mod tests {
         let theme = Theme::dark();
         let plot = Rect::new(0.0, 0.0, 300.0, 200.0);
         let mut layer = Layer::default();
-        let long = "Loop return → Room mic · a very long note that cannot fit beside the unit";
-        let shown = draw(&mut layer, long, plot, 120.0, &theme);
+        let long = Caption {
+            inputs: "Loop return → Room mic".into(),
+            details: vec!["a very long note that cannot fit beside the unit".into()],
+            tags: vec![],
+        };
+        let shown = draw(&mut layer, &long, plot, 120.0, &theme);
         assert!(text_width(&shown, theme.small_font_size) <= 300.0 - 6.0 - 132.0);
         let l = &layer.labels[0];
         assert_eq!((l.pos, l.color), ([294.0, 4.0], theme.text_dim));
+    }
+
+    /// At every width the state tags are there whole: the details shorten and go first,
+    /// then the inputs are cut inside with an ellipsis; at the narrowest the tags alone.
+    #[test]
+    fn a_narrow_caption_keeps_its_tags() {
+        let font = Theme::dark().small_font_size;
+        let c = Caption {
+            inputs: "Loop return → Room mic".into(),
+            details: vec!["Hann window · cal 15.0 mV/Pa".into(), "cal".into()],
+            tags: vec!["stopped".into(), "CLIPPED".into()],
+        };
+        let full = c.full();
+        assert_eq!(
+            full,
+            "Loop return → Room mic · Hann window · cal 15.0 mV/Pa · stopped · CLIPPED"
+        );
+        let w = |s: &str| text_width(s, font);
+        assert_eq!(c.fit(w(&full), font), full);
+        assert_eq!(
+            c.fit(w(&full) - 1.0, font),
+            "Loop return → Room mic · cal · stopped · CLIPPED"
+        );
+        assert_eq!(
+            c.fit(w("Loop return → Room mic · stopped · CLIPPED"), font),
+            "Loop return → Room mic · stopped · CLIPPED"
+        );
+        let cut = c.fit(w("Loop return → Room mic · stopped · CLIPPED") - 1.0, font);
+        assert!(cut.ends_with("… · stopped · CLIPPED"), "{cut}");
+        assert!(cut.starts_with("Loop"), "{cut}");
+        assert_eq!(
+            c.fit(w("stopped · CLIPPED") + 2.0, font),
+            "stopped · CLIPPED"
+        );
+        assert_eq!(c.fit(0.0, font), "stopped · CLIPPED", "never cut");
+        for room in (0..400).step_by(7) {
+            let s = c.fit(room as f32, font);
+            assert!(s.ends_with("stopped · CLIPPED"), "{room}: {s}");
+            assert!(
+                w(&s) <= room as f32 || s == "stopped · CLIPPED",
+                "{room}: {s}"
+            );
+        }
+        // Without tags a narrow pane drops the caption altogether rather than an ellipsis.
+        let plain = Caption::of_inputs("Room mic");
+        assert_eq!(plain.fit(w("Room mic"), font), "Room mic");
+        assert_eq!(plain.fit(0.0, font), "");
     }
 }

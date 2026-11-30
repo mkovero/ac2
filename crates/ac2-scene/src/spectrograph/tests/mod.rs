@@ -332,7 +332,8 @@ fn axes_bar_caption_and_cursor_read_as_numbers() {
     f.push(&mut h, T0 + 5_000_000_000, -60.0);
     let mut view = ViewState::default();
     let s = scene_of(&h, &view);
-    assert_eq!(s.caption, "last 30 s · dBFS (tone)");
+    // No legend names the curve: the caption does, first.
+    assert_eq!(s.caption, "Main · last 30 s · dBFS (tone)");
     assert_eq!(
         s.time_axis.labels(),
         ["0 s", "5 s", "10 s", "15 s", "20 s", "25 s", "30 s"]
@@ -392,7 +393,11 @@ fn the_cursor_reads_on_the_plate_of_every_view() {
         t.iter().any(|t| t == line) && t.iter().any(|t| t == "1.00 kHz"),
         "{t:?}"
     );
-    assert!(alone.caption.starts_with("last 30 s"), "{}", alone.caption);
+    assert!(
+        alone.caption.starts_with("Main · last 30 s"),
+        "{}",
+        alone.caption
+    );
 }
 
 #[test]
@@ -433,7 +438,7 @@ fn stale_dims_offset_shifts_and_empty_says_so() {
     // No curve in a legend to tag it: the caption does.
     assert_eq!(
         s.caption,
-        "offset +6.0 dB · last 10 s · dBFS (tone) · STALE 2.0 s"
+        "Sub · offset +6.0 dB · last 10 s · dBFS (tone) · STALE 2.0 s"
     );
     let s = input(&h, 0.0, Some(Freshness::Stopped { age_s: 2.0 }));
     assert!(s.caption.ends_with(" · stopped"), "{}", s.caption);
@@ -454,7 +459,7 @@ fn the_spectrograph_alone_takes_the_pane() {
     assert!(alone.plot.y < 40.0, "{:?}", alone.plot);
     assert!(alone.plot.bottom() > 500.0 - 40.0, "{:?}", alone.plot);
     assert_eq!(alone.plot.x, MARGINS.left);
-    assert_eq!(alone.caption, "last 30 s · dBFS (tone)");
+    assert_eq!(alone.caption, "Main · last 30 s · dBFS (tone)");
     assert_eq!((alone.bar.y, alone.bar.h), (alone.plot.y, alone.plot.h));
     view.cursor_hz = Some(1000.0);
     view.spectrum.spectrograph.cursor_at_s = ago(&h, 0.0);
@@ -522,7 +527,7 @@ fn the_spectrograph_alone_takes_the_pane() {
     assert!(s.banners[0].rect.bottom() < s.plot.y);
     assert_eq!(
         s.caption,
-        format!("last 30 s · dBFS (tone) · audio stopped · {rig}")
+        format!("Main · last 30 s · dBFS (tone) · {rig} · audio stopped")
     );
     let shown = |s: &SpectrographScene| {
         s.scene
@@ -537,11 +542,31 @@ fn the_spectrograph_alone_takes_the_pane() {
     assert_eq!(shown(&s), s.caption);
     let narrow = draw(420.0);
     let text = shown(&narrow);
-    assert!(text.starts_with("last 30 s") || text.is_empty(), "{text}");
+    // The details go first, the state tag never.
+    assert!(text.starts_with("Main"), "{text}");
+    assert!(text.ends_with("audio stopped"), "{text}");
     assert!(
         crate::canvas::text_width(&text, Theme::dark().small_font_size) <= narrow.plot.w,
         "{text}"
     );
+    for w in [300.0, 200.0, 140.0] {
+        let text = shown(&draw(w));
+        assert!(text.ends_with("audio stopped"), "{w}: {text}");
+    }
+    // A legend naming the curve: the caption leaves the name to it.
+    let input = SpectrographInput {
+        key: trace.key,
+        ..input
+    };
+    let named = spectrograph_scene(
+        std::slice::from_ref(&trace),
+        &status,
+        Ok(&input),
+        &view,
+        &Theme::dark(),
+        Viewport::new(1200.0, 500.0),
+    );
+    assert!(named.caption.starts_with("last 30 s"), "{}", named.caption);
 }
 
 #[test]
@@ -665,7 +690,7 @@ fn a_density_reads_per_hertz_and_a_level_change_starts_over() {
     assert_eq!(h.unit(), Some("dBFS/Hz"));
     assert_eq!(h.ring().iter().flatten().count(), 2);
     let s = scene_of(&h, &ViewState::default());
-    assert_eq!(s.caption, "last 30 s · dBFS/Hz (density)");
+    assert_eq!(s.caption, "Main · last 30 s · dBFS/Hz (density)");
     h.push(&frame(3, T0 + 2 * FRAME_NS, SpecLevel::Tone));
     assert_eq!(h.ring().iter().flatten().count(), 1);
     assert_eq!(h.unit(), Some("dBFS"));
@@ -729,7 +754,10 @@ fn the_3d_view_on_a_gpu_without_it_is_the_spectrograph_with_a_note() {
     view.spectrum.mode = SpectrumMode::Spectrograph3d;
     let s = scene_of(&h, &view);
     assert_eq!(s.plot, flat.plot);
-    assert_eq!(s.caption, "last 30 s · dBFS (tone) · 3D needs a faster GPU");
+    assert_eq!(
+        s.caption,
+        "Main · last 30 s · dBFS (tone) · 3D needs a faster GPU"
+    );
     let shown = |s: &SpectrographScene| -> Vec<String> {
         s.scene
             .layers

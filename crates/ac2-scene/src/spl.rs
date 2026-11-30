@@ -390,7 +390,8 @@ pub fn spl_scene(
     // stage view reads across a room and keeps to the number.
     if !stage && !status.inputs.is_empty() {
         let line = Rect::new(area.x, room_top - 4.0, area.w, area.h);
-        crate::caption::draw(&mut c.overlay, &status.inputs, line, area.x, theme);
+        let caption = crate::caption::Caption::of_inputs(&status.inputs);
+        crate::caption::draw(&mut c.overlay, &caption, line, area.x, theme);
         room_top += 1.25 * theme.small_font_size + 4.0;
     }
     // Bottom up: the footer, the statistics above it, the number's block above them.

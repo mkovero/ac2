@@ -284,7 +284,13 @@ pub fn alignment_scene(
         (key_left - phase_plot.x).max(0.0),
         phase_plot.h,
     );
-    crate::caption::draw(&mut c.base, &status.inputs, line, title_end, theme);
+    crate::caption::draw(
+        &mut c.base,
+        &crate::caption::Caption::of_inputs(&status.inputs),
+        line,
+        title_end,
+        theme,
+    );
     let cursor = shown.and_then(|s| {
         let hz = view.cursor_hz.filter(|_| view.chrome.cursor())?;
         cursor_reading(s.curves, s.freqs, hz)

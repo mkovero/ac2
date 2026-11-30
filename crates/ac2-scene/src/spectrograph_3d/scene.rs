@@ -586,35 +586,36 @@ pub fn spectrograph_3d_scene(
 
     let mut message = None;
     let mut pick = None;
-    let mut caption = String::new();
+    let mut cap = crate::caption::Caption::default();
     match sg {
         None => message = missing.map(str::to_string),
         Some(s) => {
-            // The inputs and the span the time axis covers; the legend names the curve.
-            // An offset measurement says so: its colours are of the offset level.
+            // The inputs and the span the time axis covers; the legend names the curve, and
+            // without one (hidden) the caption does, ahead of its inputs. An offset
+            // measurement says so: its colours are of the offset level.
             let offset = if s.offset_db == 0.0 {
                 String::new()
             } else {
                 offset_note("", s.offset_db)
             };
-            caption = crate::caption::line(&[
-                status.inputs.clone(),
+            let named = crate::spectrograph::legend_shows(traces, s.key, view);
+            cap.inputs = if named {
+                status.inputs.clone()
+            } else {
+                crate::caption::line(&[s.name.as_str(), status.inputs.as_str()])
+            };
+            cap.details = vec![crate::caption::line(&[
                 s.mirror
                     .as_ref()
                     .map(|m| m.caption_name())
                     .unwrap_or_default(),
                 offset.trim_start_matches(" · ").to_owned(),
                 format!("last {span_s} s"),
-            ]);
-            if let Some(unit) = s.history.unit_noted() {
-                caption.push_str(&format!(" · {unit}"));
-            }
+                s.history.unit_noted().unwrap_or_default(),
+            ])];
             // The legend tags the curve; without one (hidden), the caption does.
-            if !crate::spectrograph::legend_shows(traces, s.key, view)
-                && let Some(tag) = s.freshness.and_then(|f| f.tag())
-            {
-                caption.push_str(" · ");
-                caption.push_str(&tag);
+            if !named {
+                cap.tags.extend(s.freshness.and_then(|f| f.tag()));
             }
             let sk = s.skyline;
             if s.history.is_empty() || sk.span_hz().is_none() || !range.is_valid() {
@@ -725,32 +726,24 @@ pub fn spectrograph_3d_scene(
             .collect::<Vec<_>>()
             .join(" · ")
     };
-    let mut forms = Vec::new();
-    if !caption.is_empty()
-        && let Some(cal) = traces.first().map(|t| t.caption.as_str())
-        && let cal = cal.strip_suffix(" · stopped").unwrap_or(cal)
-        && !cal.is_empty()
-    {
-        for f in crate::spectrum::caption_forms(cal) {
-            if !f.is_empty() {
-                forms.push(with_tail(&format!("{caption} · {f}")));
-            }
-        }
+    // The spectrum's window and calibration first, then the cell and a forced tier, then
+    // the view's own span alone, as a narrow pane gives them up.
+    if let Some(own) = cap.details.first().cloned() {
+        let mut forms: Vec<String> = traces
+            .first()
+            .map(|t| crate::spectrum::caption_forms(&t.caption))
+            .unwrap_or_default()
+            .iter()
+            .filter(|f| !f.is_empty())
+            .map(|f| with_tail(&crate::caption::line(&[own.as_str(), f])))
+            .collect();
+        forms.extend([with_tail(&own), own]);
+        forms.dedup();
+        cap.details = forms;
     }
-    let own = with_tail(&caption);
-    forms.extend([own.clone(), caption.clone(), String::new()]);
-    let shown = forms
-        .into_iter()
-        .find(|c| canvas::text_width(c, small) <= plot.w)
-        .unwrap_or_default();
-    let caption = if caption.is_empty() {
-        caption
-    } else {
-        shown.clone()
-    };
     // At the right of the plot's top line as every caption, on the band above the picture.
     let line = Rect::new(plot.x, plot.y - super::CAPTION_H, plot.w, plot.h);
-    crate::caption::draw(&mut c.overlay, &shown, line, plot.x, theme);
+    let caption = crate::caption::draw(&mut c.overlay, &cap, line, plot.x, theme);
     if let Some(m) = &message {
         c.overlay.labels.push(label(
             m.clone(),

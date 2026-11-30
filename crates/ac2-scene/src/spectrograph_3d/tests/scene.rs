@@ -359,12 +359,16 @@ fn caption_names_the_cell_and_a_forced_tier() {
     let b = pink_room(30, SkylineTier::Full);
     let view = ViewState::default();
     let s = scene_3d(&b, &view, SpectrumCamera::DEFAULT, false);
-    assert_eq!(s.caption, "last 30 s · dBFS (tone) · 1/19 oct · 0.30 s");
+    // No legend names the curve: the caption does, first.
+    assert_eq!(
+        s.caption,
+        "Main L · last 30 s · dBFS (tone) · 1/19 oct · 0.30 s"
+    );
     let lite = pink_room(30, SkylineTier::Lite);
     let s = scene_3d(&lite, &view, SpectrumCamera::DEFAULT, true);
     assert_eq!(
         s.caption,
-        "last 30 s · dBFS (tone) · 1/13 oct · 0.63 s · lite"
+        "Main L · last 30 s · dBFS (tone) · 1/13 oct · 0.63 s · lite"
     );
 }
 
@@ -438,7 +442,7 @@ fn heights_follow_the_range_and_offset() {
     );
     // The offset moves the levels up, so the range in stored levels moves down.
     assert_eq!(skylines(&s.scene)[0].range, [-66.0, -16.0]);
-    assert!(s.caption.starts_with("offset"), "{}", s.caption);
+    assert!(s.caption.starts_with("Main L · offset"), "{}", s.caption);
 }
 
 #[test]
