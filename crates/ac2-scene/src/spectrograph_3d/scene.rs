@@ -84,6 +84,10 @@ pub struct Spectrograph3dScene {
     pub hover: Option<super::Picked>,
     /// The cursor values' plate, as every view's.
     pub readout_box: Option<crate::plate::PlateBox>,
+    /// The tracked peaks' list as drawn, while their spikes are; `None` otherwise.
+    pub peak_list: Option<String>,
+    /// The peak list's plate, at the plot's bottom right as on every view.
+    pub peaks_box: Option<crate::plate::PlateBox>,
 }
 
 /// The cursor in the 3D view: the cell it is on, read as the 2D view reads its cursor.
@@ -100,13 +104,14 @@ pub struct Cursor3d {
 }
 
 impl Spectrograph3dScene {
-    /// The plates the operator moves: the legend and the cursor values.
+    /// The plates the operator moves: the legend, the cursor values and the peak list.
     pub fn plates(&self) -> Vec<crate::plate::PlateBox> {
         self.legend_box
             .as_ref()
             .map(|b| b.plate)
             .into_iter()
             .chain(self.readout_box)
+            .chain(self.peaks_box)
             .collect()
     }
 }
@@ -809,6 +814,37 @@ pub fn spectrograph_3d_scene(
             theme,
         )
     });
+    // The tracked peaks' list, as every pane lists them: while P tracks, a row per place
+    // whether or not a peak is there.
+    let (peak_list, peaks_box) = match sg {
+        Some(s) if message.is_none() && view.chrome.peak_marks() => {
+            // Only the rows are wanted: the spikes are this view's marks, so no frequency
+            // axis places any (`marks` off).
+            let any = crate::axis::Mapping::new(
+                crate::axis::Range::new(20.0, 20_000.0),
+                crate::axis::Scale::Log,
+                plot.x,
+                plot.right(),
+            );
+            let own: Vec<SpectrumTrace<'_>> =
+                traces.iter().filter(|t| t.key == s.key).cloned().collect();
+            let peaks = crate::spectrum::tracked_peaks(&own, &any, None, plot, false, false);
+            match (own.first(), peaks.first()) {
+                (Some(t), Some(p)) => {
+                    let list = crate::spectrum::list_text(&[(t, p)], false);
+                    let avoid: Vec<Rect> = legend_rect
+                        .iter()
+                        .copied()
+                        .chain(readout_box.map(|b| b.rect))
+                        .collect();
+                    let b = crate::peak_marks::list_plate(&mut c, &list, plot, &avoid, view, theme);
+                    (Some(list), Some(b))
+                }
+                _ => (None, None),
+            }
+        }
+        _ => (None, None),
+    };
     layers.extend(c.into_scene(size).layers.into_iter().take(3));
     Spectrograph3dScene {
         scene: Scene {
@@ -828,6 +864,8 @@ pub fn spectrograph_3d_scene(
         legend_hits: legend.as_ref().map_or_else(Vec::new, |l| l.hits.clone()),
         pick,
         cursor,
+        peak_list,
+        peaks_box,
         hover,
         readout_box,
     }

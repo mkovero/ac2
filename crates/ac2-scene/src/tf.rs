@@ -7,7 +7,7 @@ use crate::axis::{self, Axis, Range, Steps};
 use crate::banner::{BannerRow, Status};
 use crate::canvas::{self, Canvas, MARGINS, PANE_GAP, anchor, label, visible_columns};
 use crate::format;
-use crate::legend::{INSET, LegendBox, RowStyle};
+use crate::legend::{LegendBox, RowStyle};
 use crate::primitives::{
     Color, Dash, FillRect, HAlign, Layer, Polyline, Rect, Scene, Stroke, VAlign, Viewport,
 };
@@ -871,15 +871,7 @@ pub fn transfer_scene(
                 .chain(readout_box.map(|b| b.rect))
                 .chain(mark_box.map(|b| b.rect))
                 .collect();
-            let b = crate::peak_marks::list_plate(
-                &mut c,
-                &text,
-                p.plot,
-                HAlign::Left,
-                |w, h, _| extremes::corner(p.plot, &avoid, w, h),
-                view,
-                theme,
-            );
+            let b = crate::peak_marks::list_plate(&mut c, &text, p.plot, &avoid, view, theme);
             (text, b)
         })
         .unzip();

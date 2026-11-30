@@ -4,8 +4,8 @@
 use super::*;
 
 /// The tracked peaks (P) of curve `key` on a spectrograph shown alone: no level axis to
-/// put them on, so each is a box at its frequency on the newest row (the plot's top edge)
-/// with its rank under it, listed on the peak list's plate as the spectrum lists them;
+/// put them on, so each is a peak's box at its frequency on the newest row (the plot's top
+/// edge), listed on the peak list's plate as every pane lists them;
 /// traces only (T) hides marks and list. Its peaks, the list and its plate.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn tracked_marks(
@@ -15,8 +15,7 @@ pub(super) fn tracked_marks(
     view: &ViewState,
     plot: Rect,
     xm: &crate::axis::Mapping,
-    top: f32,
-    readout: Option<crate::plate::PlateBox>,
+    avoid: &[Rect],
     theme: &Theme,
 ) -> (
     Vec<crate::spectrum::SpectrumPeaks>,
@@ -34,39 +33,18 @@ pub(super) fn tracked_marks(
     if !view.chrome.peak_marks() {
         return (peaks, None, None);
     }
-    let half = crate::spectrum::MARK_HALF;
-    let stroke = crate::primitives::Stroke::solid(theme.text, 1.5);
+    let half = crate::peak_marks::BOX_HALF;
     for (k, r) in p.rows.iter().enumerate() {
         let x = xm.to_px(r.freq_hz);
         if !(x.is_finite() && x >= plot.x && x <= plot.right()) {
             continue;
         }
-        let (y0, y1) = (plot.y + 1.0, plot.y + 1.0 + 2.0 * half);
-        c.overlay.polylines.push(Polyline::clipped(
-            vec![
-                [x - half, y0],
-                [x + half, y0],
-                [x + half, y1],
-                [x - half, y1],
-                [x - half, y0],
-            ],
-            stroke,
-            plot,
-        ));
-        // The rank ties a mark to its row in the list; under the box, as the plot's top
-        // is the newest row's edge.
-        let mut l = label(
-            (k + 1).to_string(),
-            [x, y1 + 2.0],
-            anchor(HAlign::Center, VAlign::Top),
-            theme.small_font_size,
-            theme.text,
-        );
-        l.clip = Some(plot);
-        c.overlay.labels.push(l);
+        let m = Rect::new(x - half, plot.y + 1.0, 2.0 * half, 2.0 * half);
+        let peak = crate::spectrum::peaks::Extreme::Max;
+        crate::peak_marks::mark(c, m, k + 1, peak, theme.text, plot, theme);
     }
     let list = crate::spectrum::list_text(&[(t, p)], false);
-    let b = crate::spectrum::peak_plate(c, &list, plot, top, readout, view, theme);
+    let b = crate::peak_marks::list_plate(c, &list, plot, avoid, view, theme);
     (peaks, Some(list), Some(b))
 }
 

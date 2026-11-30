@@ -67,18 +67,21 @@ fn the_list_names_peaks_dips_and_the_comb() {
             "{r:?}"
         );
     }
-    // Every mark is on the magnitude view, a triangle each.
+    // Every mark is on the magnitude view: a box on a peak, a triangle on a dip, as on
+    // every pane that tracks.
     let mag = s.panes[0].plot;
     assert!(e.max.iter().chain(&e.min).all(|r| {
         r.mark
             .is_some_and(|m| m.y >= mag.y - 5.0 && m.bottom() <= mag.bottom() + 5.0)
     }));
-    let triangles = s.scene.layers[2]
-        .polylines
-        .iter()
-        .filter(|p| p.points.len() == 4)
-        .count();
-    assert_eq!(triangles, 10);
+    let count = |n: usize| {
+        s.scene.layers[2]
+            .polylines
+            .iter()
+            .filter(|p| p.points.len() == n)
+            .count()
+    };
+    assert_eq!((count(5), count(4)), (5, 5), "boxes, triangles");
     // The plate is in the magnitude view, clear of the legend.
     let list_label = s.scene.layers[2]
         .labels
@@ -92,6 +95,10 @@ fn the_list_names_peaks_dips_and_the_comb() {
     if let Some(b) = &s.legend_box {
         assert!(!inside(b.rect, list_label.pos));
     }
+    // At the plot's bottom right, as on every pane.
+    let p = s.extremes_box.expect("list plate").rect;
+    assert_eq!(p.right(), mag.right() - crate::legend::INSET);
+    assert_eq!(p.bottom(), mag.bottom() - crate::legend::INSET);
 }
 
 #[test]
@@ -175,7 +182,7 @@ fn the_list_is_on_the_movable_peaks_plate() {
     assert!(s.plates().contains(&b), "the pointer finds it");
     let mag = s.panes[0].plot;
     assert!(
-        (b.rect.bottom() - (mag.bottom() - INSET)).abs() < 0.01,
+        (b.rect.bottom() - (mag.bottom() - crate::legend::INSET)).abs() < 0.01,
         "{:?} in {mag:?}",
         b.rect
     );

@@ -1,8 +1,9 @@
-//! What peak tracking draws the same way on every plot that tracks: the dip's (and the
-//! transfer peak's) triangle with its rank, and the list of `max` and `min` rows on the
-//! peak list's plate.
+//! What peak tracking draws the same way on every plot that tracks: a peak's box and a
+//! dip's triangle with their ranks, and the list of `max` and `min` rows on the peak
+//! list's plate at the plot's bottom right.
 
 use crate::canvas::{Canvas, anchor, label};
+use crate::legend::INSET;
 use crate::plate::{Metrics, PlateBox, PlateKind, PlatePlace};
 use crate::primitives::{Color, HAlign, Polyline, Rect, Stroke, VAlign};
 use crate::spectrum::PeakRow;
@@ -10,9 +11,22 @@ use crate::spectrum::peaks::Extreme;
 use crate::theme::Theme;
 use crate::view::ViewState;
 
-/// Half the width of a triangle, logical pixels: as wide as the spectrum's boxes with
-/// their stroke.
+/// Half the side of a peak's box, logical pixels: big enough to find on a busy curve,
+/// small enough that marks a [`SPACING_OCT`](crate::spectrum::peaks::SPACING_OCT) apart do
+/// not touch on a wide pane.
+pub(crate) const BOX_HALF: f32 = 4.0;
+
+/// Half the width of a dip's triangle, logical pixels: as wide as a peak's box with its
+/// stroke.
 pub(crate) const TRIANGLE_HALF: f32 = 4.5;
+
+/// The half-size of the mark of an extreme of kind `dir`.
+pub(crate) fn half(dir: Extreme) -> f32 {
+    match dir {
+        Extreme::Max => BOX_HALF,
+        Extreme::Min => TRIANGLE_HALF,
+    }
+}
 
 /// The square of half-side `half` around the point (`x`, `y`) of a marked extreme, when
 /// the point is on `plot` and `marks` (T) draws peak marks at all.
@@ -27,10 +41,11 @@ pub(crate) fn mark_rect(x: f32, y: f32, half: f32, plot: Rect, marks: bool) -> O
     inside.then(|| Rect::new(x - half, y - half, 2.0 * half, 2.0 * half))
 }
 
-/// A triangle in `m` with its rank beyond its base: ▲ on a peak, ▼ on a dip. The point of
-/// the triangle says which way the curve turns there, and the rank ties the mark to its
-/// row in the list.
-pub(crate) fn triangle(
+/// The mark of the extreme ranked `rank` in `m`, the same on every plot that tracks: a
+/// peak is a box, a dip a triangle pointing down (the curve turns upward there), so a mark
+/// reads as a peak or a dip without the list; the rank, beyond the mark away from the
+/// curve, ties it to its row in the list.
+pub(crate) fn mark(
     c: &mut Canvas,
     m: Rect,
     rank: usize,
@@ -40,26 +55,42 @@ pub(crate) fn triangle(
     theme: &Theme,
 ) {
     let x = m.x + m.w / 2.0;
-    let (tip, base) = match dir {
-        Extreme::Max => (m.y, m.bottom()),
-        Extreme::Min => (m.bottom(), m.y),
+    let points = match dir {
+        Extreme::Max => vec![
+            [m.x, m.y],
+            [m.right(), m.y],
+            [m.right(), m.bottom()],
+            [m.x, m.bottom()],
+            [m.x, m.y],
+        ],
+        Extreme::Min => vec![
+            [x, m.bottom()],
+            [m.right(), m.y],
+            [m.x, m.y],
+            [x, m.bottom()],
+        ],
     };
-    c.overlay.polylines.push(Polyline::clipped(
-        vec![[x, tip], [m.right(), base], [m.x, base], [x, tip]],
-        Stroke::solid(color, 1.5),
-        plot,
-    ));
-    let (ry, v) = match dir {
-        Extreme::Max => (m.y - 2.0, VAlign::Bottom),
-        Extreme::Min => (m.bottom() + 2.0, VAlign::Top),
+    c.overlay
+        .polylines
+        .push(Polyline::clipped(points, Stroke::solid(color, 1.5), plot));
+    let font = theme.small_font_size;
+    // Above a peak, under a dip; under a peak too when above would leave the plot (a
+    // spectrograph's newest edge).
+    let above = dir == Extreme::Max && m.y - 2.0 - font >= plot.y;
+    let (ry, v) = if above {
+        (m.y - 2.0, VAlign::Bottom)
+    } else {
+        (m.bottom() + 2.0, VAlign::Top)
     };
-    c.overlay.labels.push(label(
+    let mut l = label(
         rank.to_string(),
         [x, ry],
         anchor(HAlign::Center, v),
-        theme.small_font_size,
+        font,
         theme.text,
-    ));
+    );
+    l.clip = Some(plot);
+    c.overlay.labels.push(l);
 }
 
 /// The list as drawn: the curve's `name` when the rows could be read against another
@@ -90,14 +121,15 @@ pub(crate) fn list_text(
     lines.join("\n")
 }
 
-/// Draws the peak list on its plate ([`PlateKind::Peaks`], the pane's to move and size):
-/// where the operator put it, else at `home(width, height, metrics)`.
+/// Draws the peak list on its plate ([`PlateKind::Peaks`], the pane's to move and size),
+/// its rows right-aligned as every pane's: where the operator put it, else at the plot's
+/// bottom-right corner (the cursor values hold the top right), beside any of `avoid` (the
+/// legend, the cursor values, the mark) that is there.
 pub(crate) fn list_plate(
     c: &mut Canvas,
     list: &str,
     plot: Rect,
-    align: HAlign,
-    home: impl FnOnce(f32, f32, &Metrics) -> Rect,
+    avoid: &[Rect],
     view: &ViewState,
     theme: &Theme,
 ) -> PlateBox {
@@ -120,14 +152,17 @@ pub(crate) fn list_plate(
     let (w, h) = m.size(&texts);
     let rect = match place.at {
         Some(at) => PlatePlace::rect_at(at, plot, w, h),
-        None => home(w, h, &m),
+        None => {
+            let home = Rect::new(plot.right() - INSET - w, plot.bottom() - INSET - h, w, h);
+            crate::plate::placed_clear(home, plot, avoid)
+        }
     };
     let hover = view.plate_hover.filter(|h| h.kind == PlateKind::Peaks);
     crate::plate::draw_lines(
         &mut c.overlay,
         rect,
         &lines,
-        align,
+        HAlign::Right,
         m,
         true,
         hover,

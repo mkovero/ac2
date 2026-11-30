@@ -34,7 +34,7 @@ mod mark;
 pub mod peaks;
 mod units;
 pub use draw::spectrum_scene;
-pub(crate) use draw::{MARK_HALF, list_text, peak_plate, tracked_peaks};
+pub(crate) use draw::{list_text, tracked_peaks};
 pub use legend::caption_forms;
 use legend::unit_forms;
 pub(crate) use legend::{SpectrumLegend, legend_entry, legend_of, legend_with};

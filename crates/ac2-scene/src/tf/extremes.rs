@@ -1,5 +1,5 @@
 //! Peak tracking on the transfer magnitude: the highest peaks and deepest dips of one
-//! curve, marked ▲ / ▼ where they are and listed on the peak list's plate. Dips explain a
+//! curve, marked where they are as every tracking plot marks them and listed on the peak list's plate. Dips explain a
 //! comb (a delayed copy summed in) at a glance; when four or more are evenly spaced the
 //! list names the spacing and the delay it implies.
 
@@ -80,12 +80,12 @@ pub(super) fn extremes(
                 let mark = crate::peak_marks::mark_rect(
                     xm.to_px(p.freq_hz),
                     ym.to_px(p.level),
-                    crate::peak_marks::TRIANGLE_HALF,
+                    crate::peak_marks::half(dir),
                     plot,
                     marks,
                 );
                 if let Some(m) = mark {
-                    crate::peak_marks::triangle(c, m, k + 1, dir, color, plot, theme);
+                    crate::peak_marks::mark(c, m, k + 1, dir, color, plot, theme);
                 }
                 PeakRow {
                     freq_hz: p.freq_hz,
@@ -127,19 +127,4 @@ pub(super) fn list_text(e: &TfExtremes, named: bool) -> String {
                 .map_or(no_comb.as_str(), |c| c.text.as_str()),
         ),
     )
-}
-
-/// A `w` × `h` plate's place in a bottom corner of `plot` clear of the legend and the
-/// cursor values (`avoid`): bottom-right first, as the legend starts top-left and the
-/// cursor values top-right.
-pub(super) fn corner(plot: Rect, avoid: &[Rect], w: f32, h: f32) -> Rect {
-    let y = plot.bottom() - INSET - h;
-    let right = Rect::new(plot.right() - INSET - w, y, w, h);
-    let left = Rect::new(plot.x + INSET, y, w, h);
-    let clear = |r: &Rect| {
-        !avoid
-            .iter()
-            .any(|a| r.x < a.right() && a.x < r.right() && r.y < a.bottom() && a.y < r.bottom())
-    };
-    [right, left].into_iter().find(clear).unwrap_or(right)
 }

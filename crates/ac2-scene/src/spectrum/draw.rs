@@ -305,9 +305,6 @@ pub fn spectrum_scene(
         b: legend_box,
         hits: legend_hits,
     } = legend_of(&mut c.overlay, traces, view, legend_area, plot, theme);
-    // The readouts stack down the plot's right side from here: the cursor's, then the
-    // peak list under it (at the top when the cursor values were dragged elsewhere).
-    let mut readout_y = plot.y + 22.0;
     let mark = cursor.as_ref().and_then(|_| mark::readout(traces, view));
     let mut readout_box = None;
     if let Some(cur) = &cursor {
@@ -324,7 +321,6 @@ pub fn spectrum_scene(
             view.plate_hover,
             theme,
         );
-        readout_y = crate::plate::under(&b, &view.plates.readout, theme).unwrap_or(readout_y);
         readout_box = Some(b);
     }
     let mark_box = mark.as_ref().map(|m| {
@@ -339,7 +335,7 @@ pub fn spectrum_scene(
             .map(|b| b.rect)
             .chain(readout_box.map(|b| b.rect))
             .collect();
-        let b = crate::plate::mark(
+        crate::plate::mark(
             &mut c.overlay,
             &m.lines,
             plot,
@@ -348,11 +344,7 @@ pub fn spectrum_scene(
             &view.plates.mark,
             view.plate_hover,
             theme,
-        );
-        if let Some(y) = crate::plate::under(&b, &view.plates.mark, theme) {
-            readout_y = y;
-        }
-        b
+        )
     });
     let marks_on = view.chrome.peak_marks();
     let peaks = tracked_peaks(traces, &xm, Some(&ym), plot, marks_on, true);
@@ -360,41 +352,15 @@ pub fn spectrum_scene(
         let color = t
             .color
             .with_alpha(if t.is_stale() { theme.stale_alpha } else { 1.0 });
-        for (k, r) in p.rows.iter().enumerate() {
-            let Some(m) = r.mark else { continue };
-            c.overlay.polylines.push(Polyline::clipped(
-                vec![
-                    [m.x, m.y],
-                    [m.right(), m.y],
-                    [m.right(), m.bottom()],
-                    [m.x, m.bottom()],
-                    [m.x, m.y],
-                ],
-                Stroke::solid(color, 1.5),
-                plot,
-            ));
-            // The rank ties a mark to its row in the list.
-            c.overlay.labels.push(label(
-                (k + 1).to_string(),
-                [m.x + m.w / 2.0, m.y - 2.0],
-                anchor(HAlign::Center, VAlign::Bottom),
-                font,
-                theme.text,
-            ));
-        }
-        // A dip is no box: the triangle's point says the curve turns upward there, so a
-        // mark is read as a peak or a dip without the list.
-        for (k, r) in p.dips.iter().enumerate() {
-            if let Some(m) = r.mark {
-                crate::peak_marks::triangle(
-                    &mut c,
-                    m,
-                    k + 1,
-                    peaks::Extreme::Min,
-                    color,
-                    plot,
-                    theme,
-                );
+        let marked = [
+            (&p.rows, peaks::Extreme::Max),
+            (&p.dips, peaks::Extreme::Min),
+        ];
+        for (rows, dir) in marked {
+            for (k, r) in rows.iter().enumerate() {
+                if let Some(m) = r.mark {
+                    crate::peak_marks::mark(&mut c, m, k + 1, dir, color, plot, theme);
+                }
             }
         }
     }
@@ -404,9 +370,15 @@ pub fn spectrum_scene(
         .zip(&peaks)
         .collect();
     let peak_list = (marks_on && !listed.is_empty()).then(|| list_text(&listed, true));
-    let peaks_box = peak_list
-        .as_ref()
-        .map(|list| peak_plate(&mut c, list, plot, readout_y, readout_box, view, theme));
+    let peaks_box = peak_list.as_ref().map(|list| {
+        let avoid: Vec<Rect> = legend_box
+            .iter()
+            .map(|b| b.rect)
+            .chain(readout_box.map(|b| b.rect))
+            .chain(mark_box.map(|b| b.rect))
+            .collect();
+        crate::peak_marks::list_plate(&mut c, list, plot, &avoid, view, theme)
+    });
     // Placed last, so it knows every plate it has to stand clear of.
     let avoid: Vec<crate::plate::PlateBox> = readout_box
         .into_iter()
@@ -464,48 +436,6 @@ pub fn spectrum_scene(
 /// Above the legend's plate placed by the scene: the unit's line at the plot's top.
 pub(crate) const LEGEND_TOP: f32 = 18.0;
 
-/// Draws the peak list `list` on its plate. Placed by the scene, it hangs from the plot's
-/// right edge with its text's top at `top` (under the cursor values while those are where
-/// the scene puts them); were it to cover cursor values dragged there (`readout`), it goes
-/// to the bottom-right corner instead. Dragged, it sits where it was dropped.
-pub(crate) fn peak_plate(
-    c: &mut Canvas,
-    list: &str,
-    plot: Rect,
-    top: f32,
-    readout: Option<crate::plate::PlateBox>,
-    view: &ViewState,
-    theme: &Theme,
-) -> crate::plate::PlateBox {
-    crate::peak_marks::list_plate(
-        c,
-        list,
-        plot,
-        HAlign::Right,
-        |w, h, m| {
-            let x = plot.right() - crate::legend::INSET - w;
-            let under = Rect::new(x, top - m.pad_y, w, h);
-            let covers = readout.is_some_and(|r| {
-                under.x < r.rect.right()
-                    && r.rect.x < under.right()
-                    && under.y < r.rect.bottom()
-                    && r.rect.y < under.bottom()
-            });
-            if covers {
-                Rect::new(x, plot.bottom() - crate::legend::INSET - h, w, h)
-            } else {
-                under
-            }
-        },
-        view,
-        theme,
-    )
-}
-
-/// Half the side of a peak's box, logical pixels: big enough to find on a busy curve,
-/// small enough that marks a [`peaks::SPACING_OCT`] apart do not touch on a wide pane.
-pub(crate) const MARK_HALF: f32 = 4.0;
-
 /// The peak list of `listed` (each curve with its peaks and dips): `max` and, while the
 /// view lists `dips`, `min`, a row per place.
 pub(crate) fn list_text(listed: &[(&SpectrumTrace<'_>, &SpectrumPeaks)], dips: bool) -> String {
@@ -559,7 +489,7 @@ pub(crate) fn tracked_peaks(
                     })
                     .collect()
             };
-            let rows = rows_of(tracked.max, MARK_HALF);
+            let rows = rows_of(tracked.max, crate::peak_marks::BOX_HALF);
             let dip_rows = if dips {
                 rows_of(tracked.min, crate::peak_marks::TRIANGLE_HALF)
             } else {

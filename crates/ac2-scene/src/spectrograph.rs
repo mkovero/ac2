@@ -806,7 +806,6 @@ pub fn spectrograph_scene(
         .collect();
     // The cursor values' plate as every pane's, at the plot's top right.
     let mut readout_box = None;
-    let mut under = plot.y + crate::plate::READOUT_TOP;
     if let Some(cur) = &cursor {
         let lines: Vec<(String, crate::primitives::Color)> =
             cur.lines.iter().map(|l| (l.clone(), theme.text)).collect();
@@ -819,7 +818,6 @@ pub fn spectrograph_scene(
             view.plate_hover,
             theme,
         );
-        under = crate::plate::under(&b, &view.plates.readout, theme).unwrap_or(under);
         readout_box = Some(b);
     }
     let (peaks, peak_list, peaks_box) = match sg {
@@ -830,8 +828,11 @@ pub fn spectrograph_scene(
             view,
             plot,
             &xm,
-            under,
-            readout_box,
+            &legend_rect
+                .iter()
+                .copied()
+                .chain(readout_box.map(|b| b.rect))
+                .collect::<Vec<_>>(),
             theme,
         ),
         _ => (Vec::new(), None, None),

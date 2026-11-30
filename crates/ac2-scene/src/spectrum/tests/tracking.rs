@@ -186,38 +186,35 @@ fn an_offset_curve_lists_its_displayed_levels_under_its_name() {
     );
 }
 
-/// The cursor values dragged to the plot's bottom-left at twice the text size: their plate
-/// sits there, and the peak list takes the top of the plot's right side they left.
+/// The peak list sits at the plot's bottom right, as on every pane (the cursor values hold
+/// the top right); cursor values dragged into that corner push it beside them.
 #[test]
-fn dragged_cursor_values_leave_the_list_the_top() {
+fn the_list_sits_bottom_right_beside_what_is_there() {
     let g = third_octaves();
     let (f, e) = (g.centres(), g.edges());
     let level = levels(&f);
     let peaks = tracked_rta(&f, &level);
-    let mut t = rta_trace(&f, &e, &level, LevelScale::Dbfs);
-    t.tracked = Some(crate::spectrum::peaks::Tracked {
-        max: &peaks,
-        min: &[],
-    });
+    let scene = |v: &ViewState| {
+        let mut t = rta_trace(&f, &e, &level, LevelScale::Dbfs);
+        t.tracked = Some(crate::spectrum::peaks::Tracked {
+            max: &peaks,
+            min: &[],
+        });
+        spectrum_scene(&[t], &Status::default(), v, &Theme::dark(), SIZE)
+    };
+    let s = scene(&view(PlotChrome::Full));
+    let p = s.peaks_box.expect("the peak list's plate").rect;
+    assert_eq!(p.right(), s.plot.right() - crate::legend::INSET);
+    assert_eq!(p.bottom(), s.plot.bottom() - crate::legend::INSET);
     let mut v = view(PlotChrome::Full);
-    v.plates.readout.at = Some([0.0, 1.0]);
-    v.plates.readout.scale = 2.0;
-    let s = spectrum_scene(&[t], &Status::default(), &v, &Theme::dark(), SIZE);
+    v.plates.readout.at = Some([1.0, 1.0]);
+    let s = scene(&v);
     let b = s.readout_box.expect("cursor values");
-    assert_eq!(b.area, s.plot);
-    assert_eq!(b.scale, 2.0);
-    assert_eq!(b.rect.x, s.plot.x + crate::legend::INSET);
     assert_eq!(b.rect.bottom(), s.plot.bottom() - crate::legend::INSET);
-    let labels = &s.scene.layers[2].labels;
-    let freq = labels
-        .iter()
-        .find(|l| l.text == "1.00 kHz")
-        .expect("frequency");
-    assert_eq!(freq.size, 2.0 * Theme::dark().small_font_size);
-    let peaks = s.peaks_box.expect("the peak list's plate");
-    let m = crate::plate::Metrics::new(&Theme::dark(), 1.0);
-    assert_eq!(peaks.rect.y + m.pad_y, s.plot.y + 22.0);
-    assert_eq!(s.plates()[1..], [b, peaks]);
+    let p = s.peaks_box.expect("the peak list's plate").rect;
+    let apart = p.bottom() <= b.rect.y || p.right() <= b.rect.x;
+    assert!(apart, "{p:?} beside {:?}", b.rect);
+    assert_eq!(s.plates()[1..], [b, s.peaks_box.expect("list")]);
 }
 
 /// The peak list dragged to the bottom-left at twice the text size: its plate sits there

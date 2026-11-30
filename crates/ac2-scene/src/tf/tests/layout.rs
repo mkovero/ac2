@@ -330,7 +330,7 @@ fn cursor_values_sit_top_right_clear_of_the_legend() {
     let wide = build(1400.0);
     let mag = wide.panes[0].plot;
     let values = wide.readout_box.expect("values").rect;
-    assert_eq!(values.right(), mag.right() - INSET);
+    assert_eq!(values.right(), mag.right() - crate::legend::INSET);
     let texts: Vec<&str> = wide.scene.layers[2]
         .labels
         .iter()

@@ -277,7 +277,7 @@ pub(crate) fn draw_marks(
     for m in &h.marks {
         let color = order_color(theme, m.order).with_alpha(alpha);
         let [x, y] = m.at;
-        let r = MARK_HALF;
+        let r = crate::peak_marks::BOX_HALF;
         c.overlay.polylines.push(Polyline::clipped(
             vec![[x - r, y], [x, y - r], [x + r, y], [x, y + r], [x - r, y]],
             Stroke::solid(color, 1.5),

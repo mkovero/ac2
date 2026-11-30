@@ -233,13 +233,23 @@ fn points_show_at_rest_and_traces_only_hides_them() {
             .any(|l| l.text == "1  1.00 kHz  −40.0 dBFS")
     };
     assert!(drawn(&s));
-    // Traces only: none, even with the axes revealed.
+    // Listed as every pane lists them, at the plot's bottom right.
+    let p = s.peaks_box.expect("list plate").rect;
+    assert_eq!(p.right(), s.plot.right() - crate::legend::INSET);
+    assert_eq!(p.bottom(), s.plot.bottom() - crate::legend::INSET);
+    assert_eq!(
+        s.peak_list.as_deref().and_then(|l| l.lines().nth(1)),
+        Some("1  1.00 kHz  −40.0 dBFS (band)")
+    );
+    // Traces only: none, even with the axes revealed, and no list.
     let s = scene(&b, &peaks, &chrome(PlotChrome::Bare), 1.0);
     assert!(s.points.is_empty());
     assert!(!drawn(&s));
-    // Not tracked (P off): none.
+    assert_eq!((s.peak_list, s.peaks_box), (None, None));
+    // Not tracked (P off): none, and no list.
     let s = scene_of(&b, None, &ViewState::default(), 1.0);
     assert!(s.points.is_empty());
+    assert_eq!((s.peak_list, s.peaks_box), (None, None));
 }
 
 /// The legend plate of every view, at rest too, and in traces only; hidden as every
@@ -256,10 +266,17 @@ fn the_legend_is_the_plate_of_every_view() {
     let lb = s.legend_box.as_ref().expect("legend plate");
     assert_eq!(lb.rect.x, s.plot.x + crate::legend::INSET);
     assert_eq!(lb.rect.y, s.plot.y + crate::legend::INSET);
+    // P tracks here, with no peak found: the list is up as P asks, every row empty.
     assert_eq!(
         s.plates().iter().map(|p| p.kind).collect::<Vec<_>>(),
-        [crate::plate::PlateKind::Legend]
+        [
+            crate::plate::PlateKind::Legend,
+            crate::plate::PlateKind::Peaks
+        ]
     );
+    let list = s.peak_list.as_deref().expect("list");
+    assert_eq!(list.lines().next(), Some("max"));
+    assert_eq!(list.lines().nth(1), Some("1  —"));
     let bare = scene(&b, &[], &chrome(PlotChrome::Bare), 1.0);
     assert_eq!(bare.legend_shown, ["Main L"]);
     assert_eq!(bare.plot, s.plot, "the plate takes no room of its own");
