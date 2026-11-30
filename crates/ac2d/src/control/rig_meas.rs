@@ -403,9 +403,24 @@ impl Control {
         for d in damage {
             self.note_damage(d);
         }
+        let had_manifest = read.is_some();
         let (mut spl_logs, resume): (Vec<_>, Vec<SplLogOnDisk>) =
             read.map(|r| (r.data.spl_logs, r.logs)).unwrap_or_default();
-        spl_logs.retain(|l| saved.iter().any(|m| m.id == l.info.meas));
+        spl_logs.retain(|l| {
+            let known = saved.iter().any(|m| m.id == l.info.meas);
+            if !known {
+                let file = resume
+                    .iter()
+                    .find(|r| r.meas == l.info.meas)
+                    .map_or("-", |r| r.file.as_str());
+                tracing::warn!(
+                    "rig SPL log manifest names measurement {}, not a rig meter in the rig \
+                     settings: its log {file} is left where it is, unread",
+                    l.info.meas.0
+                );
+            }
+            known
+        });
         let mut data = SessionData {
             saved_at: WallNs(wall_ns()),
             measurements: saved.iter().map(RigMeter::saved).collect(),
@@ -451,12 +466,21 @@ impl Control {
             .as_ref()
             .map_or_else(|| "-".into(), |l| l.dir().display().to_string());
         tracing::info!("{n} rig SPL meter(s) loaded from the rig settings (logs in {dir})");
-        let (_, fp) = self.rig_logs_manifest();
+        if logs.is_some() && !had_manifest {
+            tracing::info!(
+                "no rig SPL log manifest read in {dir}: the logs of {n} rig SPL meter(s) begin \
+                 anew"
+            );
+        }
         let specs = self.spl_log_specs(MeasScope::Rig, &resume);
         if let Some(l) = logs.as_mut() {
-            l.restored(fp, specs);
+            l.restored(specs);
         }
         self.rig.meas.logs = logs;
+        // The manifest read may not name the meters now logging (none read, entries dropped,
+        // settings edited in the rig file): it is written now, so the next start finds
+        // every log, whether or not anything changes while this daemon runs.
+        self.rig_logs_changed();
     }
 
     /// The rig log directory's manifest as of now, and its fingerprint.

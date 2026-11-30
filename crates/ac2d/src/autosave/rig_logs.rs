@@ -55,9 +55,10 @@ impl RigLogs {
         (r, damage)
     }
 
-    /// `fp` is on disk already (just read back), its logs `logs` carrying on in their files.
-    pub(crate) fn restored(&mut self, fp: Fingerprint, logs: Vec<LogSpec>) {
-        self.asked = Some(fp);
+    /// The logs `logs` carry on in their files. Claims nothing about the manifest: what was
+    /// read may name fewer meters, other settings or no file at all, so the first
+    /// [`changed`](Self::changed) after it writes the manifest of the meters now logging.
+    pub(crate) fn restored(&mut self, logs: Vec<LogSpec>) {
         self.writer.send(Job::Logs(logs));
     }
 
