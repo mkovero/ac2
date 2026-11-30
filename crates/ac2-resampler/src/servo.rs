@@ -800,8 +800,6 @@ impl Servo {
     }
 }
 
-/// Moves the filter forward to media position `m` if it is ahead; returns how far (seconds)
-/// the state is past `m`.
 /// A stamp judged against a line: its spacing, measurement row, value and variance, its
 /// innovation and the innovation's variance, and the gate.
 struct Judged {
@@ -852,6 +850,8 @@ fn judge(
     })
 }
 
+/// Moves the filter forward to media position `m` if it is ahead; returns how far (seconds)
+/// the state is past `m`.
 fn advance(t: &mut Track, m: i128, fs: f64, model: &Model) -> f64 {
     let dt = fix::to_f64(m - t.at) / fs;
     if dt > 0.0 {
