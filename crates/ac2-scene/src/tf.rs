@@ -754,6 +754,7 @@ pub fn transfer_scene(
     let mut legend_box = None;
     let mut legend_hits = Vec::new();
     let mut readout_box = None;
+    let mut readout_area = None;
     if let Some(&(_, top)) = panes_at.first() {
         // The text starts under the pane title, which in overlay mode sits under the
         // coherence band.
@@ -794,6 +795,7 @@ pub fn transfer_scene(
                 }))
                 .collect();
             let plate_area = Rect::new(top.x, block, top.w, (top.bottom() - block).max(1.0));
+            readout_area = Some(plate_area);
             readout_box = Some(crate::plate::readout(
                 &mut c.overlay,
                 &lines,
@@ -817,22 +819,20 @@ pub fn transfer_scene(
     let mark_box = mark.as_ref().and_then(|m| {
         let plots: Vec<Rect> = panes_at.iter().map(|(_, r)| *r).collect();
         mark::line(&mut c, &plots, xm.to_px(m.freq_hz), theme);
-        let plot = mag.map_or(*plots.first()?, |p| p.plot);
+        let area = readout_area.or_else(|| mag.map(|p| p.plot))?;
         let avoid: Vec<Rect> = legend_box
             .iter()
             .map(|b| b.rect)
             .chain(readout_box.map(|b| b.rect))
             .collect();
-        let hover = view
-            .plate_hover
-            .filter(|h| h.kind == crate::plate::PlateKind::Mark);
-        Some(extremes::draw_mark(
-            &mut c,
-            &m.lines.join("\n"),
-            plot,
+        Some(crate::plate::mark(
+            &mut c.overlay,
+            &m.lines,
+            area,
+            readout_box.as_ref().map(|b| (b, &view.plates.readout)),
             &avoid,
             &view.plates.mark,
-            hover,
+            view.plate_hover,
             theme,
         ))
     });
@@ -913,7 +913,6 @@ pub mod bins;
 mod extremes;
 mod line;
 mod mark;
-pub(crate) use extremes::draw_mark;
 pub use extremes::{Comb, TfExtremes};
 pub use mark::jump;
 

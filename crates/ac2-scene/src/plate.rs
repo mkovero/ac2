@@ -61,8 +61,7 @@ pub enum PlateKind {
     Legend,
     /// The cursor's frequency and each curve's value there.
     Readout,
-    /// The cursor read against its mark (transfer view; the spectrum lists it with the
-    /// cursor values).
+    /// The cursor read against its mark (every pane that has a mark).
     Mark,
     /// The tracked peaks and dips, ranked (spectrum and transfer views; their marks stay
     /// on the curve).
@@ -533,6 +532,52 @@ pub(crate) fn readout(
     )
 }
 
+/// The gap between plates the scene stacks down the plot's right side, in ems.
+const STACK_GAP_EM: f32 = 0.5;
+
+/// Where a plate the scene stacks under `above` starts: under its bottom while it is where
+/// the scene put it; `None` once dragged, as it then says nothing of the right side.
+pub(crate) fn under(above: &PlateBox, place: &PlatePlace, theme: &Theme) -> Option<f32> {
+    place
+        .at
+        .is_none()
+        .then(|| above.rect.bottom() + STACK_GAP_EM * theme.small_font_size)
+}
+
+/// The cursor mark's plate in `area`: `lines` (`mark 1.00 kHz`, `Δ …`, the comb's line), its
+/// own plate in every pane that has a mark. Placed by the scene it hangs from the plot's
+/// right edge under the cursor values (`readout`, as placed, while those are where the
+/// scene put them), so the cursor's reading and its difference to the mark are read
+/// together; beside the legend and the cursor values (`avoid`) when it would cover them.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn mark(
+    layer: &mut Layer,
+    lines: &[String],
+    area: Rect,
+    readout: Option<(&PlateBox, &PlatePlace)>,
+    avoid: &[Rect],
+    place: &PlatePlace,
+    hover: Option<PlateHover>,
+    theme: &Theme,
+) -> PlateBox {
+    let mut hang = readout_hang(area);
+    if let Some(y) = readout.and_then(|(b, p)| under(b, p, theme)) {
+        hang[1] = y;
+    }
+    let lines: Vec<(String, Color)> = lines.iter().map(|l| (l.clone(), theme.text)).collect();
+    lines_plate(
+        layer,
+        PlateKind::Mark,
+        &lines,
+        hang,
+        avoid,
+        place,
+        hover,
+        area,
+        theme,
+    )
+}
+
 /// Draws a plate of kind `kind` with `lines` (text, colour) a row each in `area`, moved and
 /// sized as any plate: placed by the scene it hangs by its top-right corner from `hang`,
 /// raised as far as needed to end inside `area` (a short plot: the plate stays whole over
@@ -680,6 +725,22 @@ mod tests {
         );
         assert_eq!(hover_at(&plates, 245.0, 165.0).map(|h| h.grip), Some(true));
         assert_eq!(hover_at(&plates, 10.0, 10.0), None);
+    }
+
+    /// A plate the scene places keeps its home when it is clear, else takes the nearest
+    /// clear place beside what is there: the one rule for the cursor values, the mark and
+    /// the peak list in every pane.
+    #[test]
+    fn a_placed_plate_stands_beside_what_is_at_its_home() {
+        let home = Rect::new(700.0, 50.0, 100.0, 40.0);
+        assert_eq!(placed_clear(home, AREA, &[]), home);
+        let legend = Rect::new(600.0, 40.0, 150.0, 60.0);
+        let r = placed_clear(home, AREA, &[legend]);
+        assert!(!overlap(&r, &legend), "{r:?}");
+        assert_eq!((r.w, r.h), (home.w, home.h));
+        assert!(r.x >= AREA.x && r.right() <= AREA.right() && r.bottom() <= AREA.bottom());
+        // Beside it, the nearer way: under it here.
+        assert_eq!((r.x, r.y), (home.x, legend.bottom() + INSET));
     }
 
     /// Dropped on another plate, a plate slides to the nearest clear place beside it;

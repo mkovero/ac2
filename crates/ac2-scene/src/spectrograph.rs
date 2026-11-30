@@ -819,7 +819,7 @@ pub fn spectrograph_scene(
             view.plate_hover,
             theme,
         );
-        under = crate::spectrum::under_readout(&b, view, theme).unwrap_or(under);
+        under = crate::plate::under(&b, &view.plates.readout, theme).unwrap_or(under);
         readout_box = Some(b);
     }
     let (peaks, peak_list, peaks_box) = match sg {

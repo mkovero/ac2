@@ -82,12 +82,14 @@ fn the_mark_reads_the_fundamental_on_its_own_plate() {
         m.lines,
         [format!("mark {}", format::freq_readout(col(200.0))), delta]
     );
-    // On the mark's plate in a bottom corner of the fundamental's plot, as the transfer
-    // view puts it in its magnitude plot; its dashed line runs through both plots.
+    // On the mark's plate under the cursor values at the plot's right edge, as on every
+    // pane; its dashed line runs through both plots.
     let b = sc.mark_box.expect("mark plate");
     assert_eq!(b.kind, PlateKind::Mark);
-    assert_eq!(b.area, sc.fundamental);
-    assert!((b.rect.bottom() - (sc.fundamental.bottom() - crate::legend::INSET)).abs() < 0.01);
+    assert_eq!(b.area, sc.plot);
+    let r = sc.readout_box.expect("cursor values").rect;
+    assert_eq!(b.rect.right(), r.right());
+    assert!(b.rect.y > r.bottom(), "{:?} under {r:?}", b.rect);
     assert_eq!(sc.plates().len(), 3);
     let x = sc.x_axis.mapping.to_px(m.freq_hz);
     let dashed = sc.scene.layers[2]

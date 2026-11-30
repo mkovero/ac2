@@ -34,7 +34,7 @@ mod mark;
 pub mod peaks;
 mod units;
 pub use draw::spectrum_scene;
-pub(crate) use draw::{MARK_HALF, list_text, peak_plate, tracked_peaks, under_readout};
+pub(crate) use draw::{MARK_HALF, list_text, peak_plate, tracked_peaks};
 pub use legend::caption_forms;
 use legend::unit_forms;
 pub(crate) use legend::{SpectrumLegend, legend_entry, legend_of, legend_with};
@@ -441,11 +441,13 @@ pub struct SpectrumScene {
     /// The caption as drawn ([`caption_forms`]: the longest that leaves the unit room).
     pub caption: String,
     pub cursor: Option<SpectrumCursor>,
-    /// The plate of the cursor's values (and its mark's lines).
+    /// The plate of the cursor's values.
     pub readout_box: Option<crate::plate::PlateBox>,
     /// The cursor read against its mark ([`ViewState::cursor_mark_hz`]) on the selected
-    /// curve (else the pane's own); its lines follow the cursor's values.
+    /// curve (else the pane's own), on its own plate as on every pane.
     pub mark: Option<crate::readout::MarkReadout>,
+    /// The mark's plate, when a mark is set.
+    pub mark_box: Option<crate::plate::PlateBox>,
     /// Tracked peaks and dips, per tracked curve; empty unless peak tracking is on.
     pub peaks: Vec<SpectrumPeaks>,
     /// The peak list as drawn on its plate; `None` with no listed peaks, or at *traces
@@ -481,14 +483,15 @@ pub struct SpectrumScene {
 }
 
 impl SpectrumScene {
-    /// The plates the operator moves: the legend, the cursor values, the peak list and the
-    /// harmonics (the mark's lines ride on the cursor values' plate).
+    /// The plates the operator moves: the legend, the cursor values, the mark, the peak
+    /// list and the harmonics.
     pub fn plates(&self) -> Vec<crate::plate::PlateBox> {
         self.legend_box
             .as_ref()
             .map(|b| b.plate)
             .into_iter()
             .chain(self.readout_box)
+            .chain(self.mark_box)
             .chain(self.peaks_box)
             .chain(self.harmonics_box)
             .collect()

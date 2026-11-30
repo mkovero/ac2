@@ -314,11 +314,6 @@ pub fn spectrum_scene(
         canvas::vline(&mut c.overlay, plot, xm.to_px(cur.freq_hz), theme.cursor);
         let mut lines = vec![cur.freq.clone()];
         lines.extend(cur.rows.iter().map(|(n, v)| crate::readout::row(&[n, v])));
-        if let Some(m) = &mark {
-            let x = xm.to_px(m.freq_hz);
-            canvas::vline(&mut c.overlay, plot, x, canvas::mark_stroke(theme));
-            lines.extend(m.lines.iter().cloned());
-        }
         let lines: Vec<(String, Color)> = lines.into_iter().map(|l| (l, theme.text)).collect();
         let b = crate::plate::readout(
             &mut c.overlay,
@@ -329,9 +324,36 @@ pub fn spectrum_scene(
             view.plate_hover,
             theme,
         );
-        readout_y = under_readout(&b, view, theme).unwrap_or(readout_y);
+        readout_y = crate::plate::under(&b, &view.plates.readout, theme).unwrap_or(readout_y);
         readout_box = Some(b);
     }
+    let mark_box = mark.as_ref().map(|m| {
+        canvas::vline(
+            &mut c.overlay,
+            plot,
+            xm.to_px(m.freq_hz),
+            canvas::mark_stroke(theme),
+        );
+        let avoid: Vec<Rect> = legend_box
+            .iter()
+            .map(|b| b.rect)
+            .chain(readout_box.map(|b| b.rect))
+            .collect();
+        let b = crate::plate::mark(
+            &mut c.overlay,
+            &m.lines,
+            plot,
+            readout_box.as_ref().map(|b| (b, &view.plates.readout)),
+            &avoid,
+            &view.plates.mark,
+            view.plate_hover,
+            theme,
+        );
+        if let Some(y) = crate::plate::under(&b, &view.plates.mark, theme) {
+            readout_y = y;
+        }
+        b
+    });
     let marks_on = view.chrome.peak_marks();
     let peaks = tracked_peaks(traces, &xm, Some(&ym), plot, marks_on, true);
     for (t, p) in traces.iter().filter(|t| t.tracked.is_some()).zip(&peaks) {
@@ -388,6 +410,7 @@ pub fn spectrum_scene(
     // Placed last, so it knows every plate it has to stand clear of.
     let avoid: Vec<crate::plate::PlateBox> = readout_box
         .into_iter()
+        .chain(mark_box)
         .chain(peaks_box)
         .chain(legend_box.as_ref().map(|b| b.plate))
         .collect();
@@ -420,6 +443,7 @@ pub fn spectrum_scene(
         cursor,
         readout_box,
         mark,
+        mark_box,
         peaks,
         peak_list,
         peaks_box,
@@ -439,22 +463,6 @@ pub fn spectrum_scene(
 
 /// Above the legend's plate placed by the scene: the unit's line at the plot's top.
 pub(crate) const LEGEND_TOP: f32 = 18.0;
-
-/// The gap left between the cursor values' plate and the peak list under it, in ems.
-const GAP_EM: f32 = 0.5;
-
-/// Where a plate placed under the cursor values (`b`) starts: `None` when they were dragged.
-pub(crate) fn under_readout(
-    b: &crate::plate::PlateBox,
-    view: &ViewState,
-    theme: &Theme,
-) -> Option<f32> {
-    view.plates
-        .readout
-        .at
-        .is_none()
-        .then(|| b.rect.bottom() + GAP_EM * theme.small_font_size)
-}
 
 /// Draws the peak list `list` on its plate. Placed by the scene, it hangs from the plot's
 /// right edge with its text's top at `top` (under the cursor values while those are where

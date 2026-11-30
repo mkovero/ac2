@@ -716,17 +716,19 @@ pub fn distortion_scene(
         for p in [plot, fundamental] {
             canvas::vline(&mut c.overlay, p, x, canvas::mark_stroke(theme));
         }
-        let hover = view
-            .plate_hover
-            .filter(|h| h.kind == crate::plate::PlateKind::Mark);
-        // In the plot of the curve it reads, as on the transfer view.
-        crate::tf::draw_mark(
-            &mut c,
-            &m.lines.join("\n"),
-            fundamental,
-            &[],
+        let avoid: Vec<Rect> = legend_box
+            .iter()
+            .map(|b| b.rect)
+            .chain(readout_box.map(|b| b.rect))
+            .collect();
+        crate::plate::mark(
+            &mut c.overlay,
+            &m.lines,
+            plot,
+            readout_box.as_ref().map(|b| (b, &view.plates.readout)),
+            &avoid,
             &view.plates.mark,
-            hover,
+            view.plate_hover,
             theme,
         )
     });

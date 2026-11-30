@@ -4,7 +4,6 @@
 //! list names the spacing and the delay it implies.
 
 use super::*;
-use crate::plate::{Metrics, PlateBox, PlateHover, PlateKind, PlatePlace};
 use crate::spectrum::PeakRow;
 use crate::spectrum::peaks::{self, Extreme, Peak, find_extremes};
 
@@ -143,44 +142,4 @@ pub(super) fn corner(plot: Rect, avoid: &[Rect], w: f32, h: f32) -> Rect {
             .any(|a| r.x < a.right() && a.x < r.right() && r.y < a.bottom() && a.y < r.bottom())
     };
     [right, left].into_iter().find(clear).unwrap_or(right)
-}
-
-/// Draws the cursor mark's `text` on its plate, one the operator moves and scales
-/// (`place`, with the pointer on it or not): where it was dropped, else in a bottom
-/// [`corner`] of `plot`. Returns the plate.
-pub(crate) fn draw_mark(
-    c: &mut Canvas,
-    text: &str,
-    plot: Rect,
-    avoid: &[Rect],
-    place: &PlatePlace,
-    hover: Option<PlateHover>,
-    theme: &Theme,
-) -> PlateBox {
-    let set = place.scale();
-    let lines: Vec<(String, Color)> = text
-        .split('\n')
-        .map(|l| (l.to_string(), theme.text))
-        .collect();
-    let texts: Vec<&str> = lines.iter().map(|l| l.0.as_str()).collect();
-    let (w, h) = Metrics::new(theme, set).size(&texts);
-    let s = crate::plate::fitted(set, plot, w, h);
-    let m = Metrics::new(theme, s);
-    let (w, h) = m.size(&texts);
-    let rect = match place.at {
-        Some(at) => PlatePlace::rect_at(at, plot, w, h),
-        None => corner(plot, avoid, w, h),
-    };
-    crate::plate::draw_lines(
-        &mut c.overlay,
-        rect,
-        &lines,
-        HAlign::Left,
-        m,
-        true,
-        hover,
-        plot,
-        theme,
-    );
-    PlateBox::new(PlateKind::Mark, plot, rect, s)
 }

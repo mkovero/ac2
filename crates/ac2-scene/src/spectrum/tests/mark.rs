@@ -58,13 +58,16 @@ fn jumps_and_the_mark_read_the_drawn_levels() {
         &Theme::dark(),
         SIZE,
     );
-    let m = s.mark.expect("mark");
+    let m = s.mark.clone().expect("mark");
     // The 1 kHz band is the bump's top, −31 dB; the 2 kHz band sits a third of the way
     // between the bump and the dip, whose tails cancel there: −40 dB. A peak to a column
     // that is neither peak nor notch spaces no comb.
     assert_eq!(m.lines, ["mark 1.00 kHz", "Δ +1.00 kHz · −9.0 dB"]);
-    // Under the cursor's values, on their plate.
-    let plate = s.readout_box.expect("cursor values").rect;
+    // On its own plate under the cursor's values, as on every pane.
+    let values = s.readout_box.expect("cursor values").rect;
+    let plate = s.mark_box.expect("mark plate").rect;
+    assert!(plate.y > values.bottom() && plate.right() == values.right());
+    assert_eq!(s.plates().len(), 3, "legend, values and mark");
     let labels: Vec<_> = s
         .scene
         .layers
@@ -72,7 +75,7 @@ fn jumps_and_the_mark_read_the_drawn_levels() {
         .flat_map(|l| &l.labels)
         .filter(|l| l.pos[1] > plate.y && l.pos[1] < plate.bottom() && l.pos[0] > plate.x)
         .collect();
-    assert!(labels[0].text.starts_with("2.00 kHz"), "{}", labels[0].text);
+    assert_eq!(labels[0].text, "mark 1.00 kHz");
     assert_eq!(
         labels.last().map(|l| l.text.as_str()),
         Some("Δ +1.00 kHz · −9.0 dB")
