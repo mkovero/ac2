@@ -230,10 +230,15 @@ pub struct LayoutPane {
     pub sweep_view: SweepView,
     /// The Programme pane's view; `goniometer` on a pane that meters no pair draws its meters.
     pub programme_view: ProgrammeView,
+    /// The sweep pane draws the reference input's own harmonics behind the measurement's.
+    pub sweep_reference: bool,
     /// The Dynamics pane's view and picks.
     pub dynamics: DynamicsPane,
     /// How much of the plot besides the curves.
     pub chrome: PlotChrome,
+    /// The min / max band behind the live curves is on. The switch alone: what a band held
+    /// is of the frames this client drew, so one put on again starts empty.
+    pub min_max: bool,
     /// What the pane shows, each reference with its rig. A reference naming something its
     /// rig does not hold (yet) waits: it is never swapped for a stand-in.
     pub content: PaneContent,

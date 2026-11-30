@@ -686,7 +686,7 @@
                 "yaw_deg": -30,
                 "zoom_step": 2
               },
-              "spectrum_view": "spectrograph_3d",
+              "spectrum_view": "spectrum_spectrograph",
               "spl_view": "meter_leq",
               "sweep_view": "response",
               "transfer_view": "magnitude"

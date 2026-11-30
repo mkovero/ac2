@@ -2484,8 +2484,11 @@ measurement's: another pane of the same curve shows it only with its own **M**. 
 function's band is of its magnitude only (a wrapped phase has no lowest or highest value).
 Invalid and coherence-blanked columns add nothing. **R**, a change of the measurement's
 settings (what it measures, not its delay or how it is drawn) and a new frequency grid
-start it over; **M** again drops it. It is not saved with the layout: a band lives as long
-as the run of the app that drew it.
+start it over; **M** again drops it. Over a curve drawn filled (**B**) the band is shaded
+stronger than the fill and edged by a thin line at its lowest and highest values. The switch
+is saved with the pane's layout, as its views are: it is on again after a restart, a session
+load and on another app showing the measurement's panes. What the band held is not saved: it
+starts empty and fills from the frames drawn since.
 
 ### Math traces
 

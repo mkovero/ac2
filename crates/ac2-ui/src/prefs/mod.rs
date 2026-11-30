@@ -111,9 +111,12 @@ mod layout;
 mod rig_file;
 mod roles_file;
 mod stim_file;
+mod view_name;
 pub use stim_file::StimPrefs;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod view_tests;
 
 /// An input's remembered kind: `InputKind` without the mic's name and curve (the name is in
 /// [`DeviceRoles::mic_names`], the curve is the daemon's).

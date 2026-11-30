@@ -20,8 +20,10 @@ fn split_spl(id: u32) -> PaneLayout {
             spl_view,
             sweep_view: wire::SweepView::Response,
             programme_view: wire::ProgrammeView::Meters,
+            sweep_reference: true,
             dynamics: ac2_proto::model::layout::DynamicsPane::default(),
             chrome: wire::PlotChrome::Full,
+            min_max: false,
             content: wire::PaneContent::Meter {
                 rig: wire::RigRef::ThisRig,
                 meas: MeasId(id),
@@ -194,7 +196,9 @@ fn field_layout(id: u32) -> PaneLayout {
                 spl_view: wire::SplView::MeterLeq,
                 sweep_view: wire::SweepView::Response,
                 programme_view,
+                sweep_reference: true,
                 chrome: wire::PlotChrome::Full,
+                min_max: false,
                 dynamics: wire::DynamicsPane::default(),
                 content: wire::PaneContent::Pair {
                     rig: wire::RigRef::ThisRig,

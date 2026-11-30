@@ -98,6 +98,7 @@
        "spl_view": "meter_leq",
        "sweep_view": "response",
        "programme_view": "meters",
+       "sweep_reference": false,
        "dynamics": {
         "view": "envelopes",
         "a": {
@@ -120,6 +121,7 @@
         "all_levels": false
        },
        "chrome": "full",
+       "min_max": true,
        "content": {
         "type": "curves",
         "entries": [
@@ -214,6 +216,7 @@
         "spl_view": "meter_leq",
         "sweep_view": "response",
         "programme_view": "meters",
+        "sweep_reference": false,
         "dynamics": {
          "view": "envelopes",
          "a": {
@@ -236,6 +239,7 @@
          "all_levels": false
         },
         "chrome": "no_grid",
+        "min_max": true,
         "content": {
          "type": "meter",
          "rig": {
@@ -293,6 +297,7 @@
         "spl_view": "meter_leq",
         "sweep_view": "response",
         "programme_view": "goniometer",
+        "sweep_reference": false,
         "dynamics": {
          "view": "envelopes",
          "a": {
@@ -315,6 +320,7 @@
          "all_levels": false
         },
         "chrome": "full",
+        "min_max": true,
         "content": {
          "type": "pair",
          "rig": {

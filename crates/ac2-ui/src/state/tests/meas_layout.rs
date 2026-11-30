@@ -15,8 +15,10 @@ fn two_transfer(owner: u32) -> PaneLayout {
             spl_view: wire::SplView::MeterLeq,
             sweep_view: wire::SweepView::Response,
             programme_view: wire::ProgrammeView::Meters,
+            sweep_reference: true,
             dynamics: wire::DynamicsPane::default(),
             chrome: wire::PlotChrome::Full,
+            min_max: false,
             content: wire::PaneContent::group(MeasId(owner)),
             levels: wire::LayoutLevels::default(),
             plates: wire::LayoutPlates::default(),
@@ -41,7 +43,7 @@ fn with_layout(id: u32, layout: Option<PaneLayout>) -> State {
     s
 }
 
-fn layout_calls(r: &[Request]) -> Vec<(MeasId, Option<PaneLayout>)> {
+pub(super) fn layout_calls(r: &[Request]) -> Vec<(MeasId, Option<PaneLayout>)> {
     r.iter()
         .filter_map(|r| match r {
             Request::Call {
@@ -53,7 +55,7 @@ fn layout_calls(r: &[Request]) -> Vec<(MeasId, Option<PaneLayout>)> {
         .collect()
 }
 
-fn select(t: &mut T, id: u32) -> Vec<Request> {
+pub(super) fn select(t: &mut T, id: u32) -> Vec<Request> {
     t.st.apply(Msg::SelectMeas(MeasId(id)), &t.keys)
 }
 
@@ -410,7 +412,7 @@ fn another_clients_layout_carries_the_picks() {
 }
 
 /// Magnitude, phase and coherence in three columns: `TF 1`'s own panes on the rig.
-fn three_transfer(owner: u32) -> PaneLayout {
+pub(super) fn three_transfer(owner: u32) -> PaneLayout {
     let pane = |transfer_view| PaneLayout::Pane {
         pane: Box::new(wire::LayoutPane {
             kind: wire::PaneKind::Transfer,
@@ -420,8 +422,10 @@ fn three_transfer(owner: u32) -> PaneLayout {
             spl_view: wire::SplView::Leq,
             sweep_view: wire::SweepView::Response,
             programme_view: wire::ProgrammeView::Meters,
+            sweep_reference: true,
             dynamics: wire::DynamicsPane::default(),
             chrome: wire::PlotChrome::TracesOnly,
+            min_max: false,
             content: wire::PaneContent::group(MeasId(owner)),
             levels: wire::LayoutLevels::default(),
             plates: wire::LayoutPlates::default(),
@@ -442,7 +446,7 @@ fn three_transfer(owner: u32) -> PaneLayout {
 
 /// The rig's daemon: the SPL meter `FOH SPL` first, `TF 1` with three panes of its own, a
 /// spectrum.
-fn rig() -> State {
+pub(super) fn rig() -> State {
     let mut s = daemon_state();
     s.measurements = vec![
         meas(1, "FOH SPL", spl_meter()),
@@ -610,13 +614,13 @@ fn desk_on_tf1() -> T {
 }
 
 /// The measurements `r` sends a layout to.
-fn layout_targets(r: &[Request]) -> Vec<MeasId> {
+pub(super) fn layout_targets(r: &[Request]) -> Vec<MeasId> {
     layout_calls(r).into_iter().map(|(m, _)| m).collect()
 }
 
 /// Spectrum, spectrograph and spectrum in three columns: `Spectrum 2`'s own panes on the
 /// rig.
-fn three_spectrum(owner: u32) -> PaneLayout {
+pub(super) fn three_spectrum(owner: u32) -> PaneLayout {
     let pane = |spectrum_view| PaneLayout::Pane {
         pane: Box::new(wire::LayoutPane {
             kind: wire::PaneKind::Spectrum,
@@ -626,8 +630,10 @@ fn three_spectrum(owner: u32) -> PaneLayout {
             spl_view: wire::SplView::Leq,
             sweep_view: wire::SweepView::Response,
             programme_view: wire::ProgrammeView::Meters,
+            sweep_reference: true,
             dynamics: wire::DynamicsPane::default(),
             chrome: wire::PlotChrome::TracesOnly,
+            min_max: false,
             content: wire::PaneContent::group(MeasId(owner)),
             levels: wire::LayoutLevels::default(),
             plates: wire::LayoutPlates::default(),
@@ -647,7 +653,7 @@ fn three_spectrum(owner: u32) -> PaneLayout {
 }
 
 /// The rig with `Spectrum 2` and its three spectrum panes, its row chosen on the desk.
-fn desk_on_spectrum_2() -> T {
+pub(super) fn desk_on_spectrum_2() -> T {
     let mut s = rig();
     let mut m = meas(4, "Spectrum 2", spectrum());
     m.layout = Some(three_spectrum(4));
@@ -664,7 +670,7 @@ fn desk_on_spectrum_2() -> T {
 }
 
 /// Every `meas.layout` call in `r` answered: the next edit goes out at once.
-fn answer_layout_calls(t: &mut T, r: &[Request]) {
+pub(super) fn answer_layout_calls(t: &mut T, r: &[Request]) {
     for r in r {
         if let Request::Call {
             cmd: Command::MeasLayout { .. },
@@ -770,7 +776,7 @@ fn panes_shared_with_a_measurement_none_of_them_shows_are_not_its_layout() {
 }
 
 /// What each pane shows, in reading order.
-fn shown(t: &T) -> Vec<Option<MeasId>> {
+pub(super) fn shown(t: &T) -> Vec<Option<MeasId>> {
     t.st.layout
         .root
         .reading_order()
@@ -900,100 +906,4 @@ fn a_pane_key_acts_on_the_measurement_its_pane_shows() {
     assert_eq!(finds(&t.key("X")), [MeasId(5)], "the picked pane");
     t.st.apply(Msg::FocusPane(order[1]), &t.keys);
     assert_eq!(finds(&t.key("X")), [MeasId(2)], "a pane following the row");
-}
-
-/// A layout's level ranges come on screen with its panes as the operator's; a zoom sends
-/// the pane's new range with the layout, the other panes still carrying none.
-#[test]
-fn a_layout_brings_its_level_ranges() {
-    let mut l = three_transfer(2);
-    let saved = wire::LevelRange { lo: -30.0, hi: 6.0 };
-    l.panes_mut()[0].levels.transfer = Some(saved);
-    let mut s = rig();
-    s.measurements[1].layout = Some(l.clone());
-    let mut t = T::fresh();
-    t.connect(s);
-    select(&mut t, 2);
-    assert_eq!(t.st.pane_layout(), l);
-    let first = t.st.layout.root.reading_order()[0];
-    assert_eq!(
-        t.st.level_range(first),
-        Some(ac2_scene::axis::Range::new(-30.0, 6.0))
-    );
-    assert_eq!(t.st.operator_levels(first).transfer, Some(saved));
-    t.st.apply(Msg::FocusPane(first), &t.keys);
-    let r = t.key("Ctrl+I");
-    let calls = layout_calls(&r);
-    assert_eq!(calls.len(), 1, "{r:?}");
-    let (to, sent) = calls.into_iter().next().expect("a call");
-    assert_eq!(to, MeasId(2));
-    let mut sent = sent.expect("a layout");
-    let panes = sent.panes_mut();
-    let zoomed = panes[0].levels.transfer.expect("the zoomed range");
-    assert!(zoomed.hi - zoomed.lo < saved.hi - saved.lo, "{zoomed:?}");
-    assert!(panes[1..].iter().all(|p| p.levels.is_empty()));
-}
-
-/// A layout's pick of a measurement the mirror does not list waits: its pane shows nothing
-/// meanwhile (nothing stands in for it) and the layout keeps the pick.
-#[test]
-fn a_pick_of_a_measurement_not_listed_waits_with_nothing_in_for_it() {
-    let mut l = three_spectrum(4);
-    l.panes_mut()[1].content = wire::PaneContent::group(MeasId(9));
-    let mut s = rig();
-    let mut m = meas(4, "Spectrum 2", spectrum());
-    m.layout = Some(l.clone());
-    s.measurements.push(m);
-    let mut t = T::fresh();
-    t.connect(s);
-    select(&mut t, 4);
-    assert_eq!(shown(&t), [Some(MeasId(4)), None, Some(MeasId(4))]);
-    assert_eq!(t.st.pane_layout(), l, "the pane's pick still");
-}
-
-/// A pick and a level zoom in `Spectrum 2`'s panes travel with its layout: after a lost
-/// link and a reconnect the panes keep them, and a fresh app choosing the row gets them
-/// from the daemon's copy.
-#[test]
-fn picks_and_level_ranges_survive_a_reconnect_and_reach_a_fresh_app() {
-    let mut t = desk_on_spectrum_2();
-    let middle = t.st.layout.root.reading_order()[1];
-    let (s1, s2) = (MeasId(3), MeasId(4));
-    let r = t.drop_meas(middle, s1);
-    answer_layout_calls(&mut t, &r);
-    let r = t.key("Ctrl+I");
-    assert_eq!(layout_targets(&r), [s2], "{r:?}");
-    answer_layout_calls(&mut t, &r);
-    let zoomed = t.st.level_range(middle);
-    let stored = t.st.pane_layout();
-    assert_eq!(stored.panes()[1].content, wire::PaneContent::group(s1));
-    assert!(
-        stored.panes()[1].levels.spectrum_dbfs.is_some(),
-        "{stored:?}"
-    );
-    let daemon = || {
-        let mut s = rig();
-        let mut m = meas(4, "Spectrum 2", spectrum());
-        m.layout = Some(stored.clone());
-        s.measurements.push(m);
-        s
-    };
-    t.conn(mirror(daemon()));
-    t.conn(ConnEvent::Failed {
-        down: ac2_scene::chrome::RigDown::Unreachable,
-        target: "local daemon".into(),
-        error: "lost".into(),
-        retry_in: std::time::Duration::from_secs(1),
-    });
-    t.connect(daemon());
-    assert_eq!(t.st.rig.selected, Some(s2));
-    assert_eq!(t.st.pane_layout(), stored, "after a reconnect");
-    assert_eq!(shown(&t), [Some(s2), Some(s1), Some(s2)]);
-    let mut u = T::fresh();
-    u.connect(daemon());
-    select(&mut u, 4);
-    assert_eq!(u.st.pane_layout(), stored, "a fresh app");
-    assert_eq!(shown(&u), [Some(s2), Some(s1), Some(s2)]);
-    let middle = u.st.layout.root.reading_order()[1];
-    assert_eq!(u.st.level_range(middle), zoomed);
 }

@@ -361,6 +361,7 @@ def _layout_pane(
         "spl_view": "meter_leq",
         "sweep_view": "response",
         "programme_view": programme_view,
+        "sweep_reference": False,
         "dynamics": {
             "view": "envelopes",
             "a": {"type": "curve", "rig": {"type": "this_rig"}, "trace": 14, "input": 1},
@@ -371,6 +372,7 @@ def _layout_pane(
             "all_levels": False,
         },
         "chrome": chrome,
+        "min_max": True,
         "content": content or {"type": "nothing"},
         "levels": {
             "transfer": transfer_levels,

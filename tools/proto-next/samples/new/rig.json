@@ -540,7 +540,9 @@
             "spectrum_view": "spectrograph_3d",
             "spl_view": "meter_leq",
             "sweep_view": "response",
-            "transfer_view": "phase"
+            "transfer_view": "phase",
+            "sweep_reference": true,
+            "min_max": false
           },
           "type": "pane"
         },
@@ -621,7 +623,9 @@
               "spectrum_view": "spectrograph_3d",
               "spl_view": "meter_leq",
               "sweep_view": "response",
-              "transfer_view": "magnitude"
+              "transfer_view": "magnitude",
+              "sweep_reference": true,
+              "min_max": false
             },
             "type": "pane"
           },
@@ -697,10 +701,12 @@
                 "yaw_deg": -30,
                 "zoom_step": 2
               },
-              "spectrum_view": "spectrograph_3d",
+              "spectrum_view": "spectrum",
               "spl_view": "meter_leq",
               "sweep_view": "response",
-              "transfer_view": "magnitude"
+              "transfer_view": "magnitude",
+              "sweep_reference": true,
+              "min_max": false
             },
             "type": "pane"
           },
@@ -758,5 +764,5 @@
     }
   ],
   "sacn_target": null,
-  "version": 14
+  "version": 15
 }

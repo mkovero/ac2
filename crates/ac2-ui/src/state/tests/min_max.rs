@@ -215,3 +215,45 @@ fn m_is_min_max_and_never_average() {
         assert_eq!(m.lookup(scope, c), None, "{scope:?}");
     }
 }
+
+/// M is saved with the pane: the layout the daemon keeps (a session saved and loaded with
+/// it, another app on the rig) brings the switch on, and the band starts empty: what it
+/// held was of the frames the other app drew.
+#[test]
+fn m_comes_back_with_the_layout_and_its_band_starts_empty() {
+    let mut t = T::new();
+    t.st.apply(Msg::SelectMeas(MeasId(1)), &t.keys);
+    let r = t.key("M");
+    let sent = r
+        .iter()
+        .find_map(|r| match r {
+            Request::Call {
+                cmd: Command::MeasLayout { layout, .. },
+                ..
+            } => layout.clone(),
+            _ => None,
+        })
+        .expect("the layout goes out with the switch");
+    assert!(sent.panes().iter().any(|p| p.min_max), "{sent:?}");
+    tf_frame(&mut t, 2, 6.0, 1.0, 40);
+    assert_eq!(tf_band(&t), Some((6.0, 6.0)));
+
+    let mut s = daemon_state();
+    for m in &mut s.measurements {
+        if m.id == MeasId(1) {
+            m.layout = Some(sent.clone());
+        }
+    }
+    let mut u = T::fresh();
+    u.connect(s);
+    u.st.apply(Msg::SelectMeas(MeasId(1)), &u.keys);
+    assert!(u.st.modes().min_max);
+    assert!(u.st.rig.folded.min_max.is_empty());
+    assert_eq!(tf_band(&u), None, "empty until a frame is drawn");
+    tf_frame(&mut u, 3, -2.0, 1.0, 40);
+    assert_eq!(
+        tf_band(&u),
+        Some((-2.0, -2.0)),
+        "of this app's frames alone"
+    );
+}

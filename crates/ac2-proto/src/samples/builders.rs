@@ -229,6 +229,7 @@ pub fn pane_layout() -> PaneLayout {
         spl_view: SplView::MeterLeq,
         sweep_view: SweepView::Response,
         programme_view: ProgrammeView::Meters,
+        sweep_reference: false,
         dynamics: DynamicsPane {
             view: DynamicsView::Envelopes,
             a: DynamicsSide::Curve {
@@ -246,6 +247,7 @@ pub fn pane_layout() -> PaneLayout {
             all_levels: false,
         },
         chrome: PlotChrome::Full,
+        min_max: true,
         content: PaneContent::Nothing,
         levels: LayoutLevels::default(),
         plates: LayoutPlates::default(),

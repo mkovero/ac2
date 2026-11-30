@@ -230,16 +230,20 @@ fn old_meas(v: &Value) -> Result<OldMeas, String> {
     // A pane layout is taken whole or not at all: a pane half read could show something
     // the operator never put there. One not of this version's shape gives way to the
     // default layout the client opens a measurement with.
-    let layout =
-        optional("layout").and_then(|d| match serde_json::from_value::<PaneLayout>(d.clone()) {
-            Ok(l) => Some(l),
-            Err(e) => {
-                notes.push(format!(
-                    "its pane layout is not of this version ({e}): the default layout instead"
-                ));
-                None
-            }
-        });
+    let layout = optional("layout").map(|d| {
+        let mut d = d.clone();
+        panes_of_format_51(&mut d, &mut notes);
+        d
+    });
+    let layout = layout.and_then(|d| match serde_json::from_value::<PaneLayout>(d) {
+        Ok(l) => Some(l),
+        Err(e) => {
+            notes.push(format!(
+                "its pane layout is not of this version ({e}): the default layout instead"
+            ));
+            None
+        }
+    });
     // The compare list of an older version has no place of its own in this one: its curves
     // are picked into a pane again.
     if let Some(n) = obj
@@ -598,11 +602,47 @@ fn set(doc: &mut Value, ptr: &str, key: &str, v: Option<Value>) {
     }
 }
 
+/// The panes of a format-51 layout (`d`) in this version's shape: the display switches it
+/// did not keep at a new pane's (the reference harmonics on, min/max off), and a spectrum
+/// pane split over its spectrograph, a view this version has not, in the curve view, said
+/// in a note. A layout of an older shape still lacks what it lacks and falls back as such.
+fn panes_of_format_51(d: &mut Value, notes: &mut Vec<String>) {
+    match d {
+        Value::Object(m) => {
+            if m.contains_key("chrome") && m.contains_key("content") {
+                m.entry("sweep_reference").or_insert(Value::Bool(true));
+                m.entry("min_max").or_insert(Value::Bool(false));
+                if let Some(v) = m.get_mut("spectrum_view")
+                    && v.as_str() == Some("spectrum_spectrograph")
+                {
+                    *v = Value::from("spectrum");
+                    notes.push(
+                        "a spectrum pane over its spectrograph shows the curve: the \
+                         spectrograph goes in a pane of its own (N, then G)"
+                            .into(),
+                    );
+                }
+            }
+            for v in m.values_mut() {
+                panes_of_format_51(v, notes);
+            }
+        }
+        Value::Array(a) => {
+            for v in a {
+                panes_of_format_51(v, notes);
+            }
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    use ac2_proto::model::layout::{EntryRef, PaneContent, PaneEntry, PlotChrome, RigRef};
+    use ac2_proto::model::layout::{
+        EntryRef, PaneContent, PaneEntry, PlotChrome, RigRef, SpectrumView,
+    };
     use ac2_proto::model::{MeasKind, SpecLevel, SpecResolution, SplConfig, Window};
     use serde_json::json;
 
@@ -649,9 +689,9 @@ mod tests {
                            "spectrum_view": "spectrum",
                            "spectrum_camera": ac2_proto::model::layout::SpectrumCamera::default(),
                            "spl_view": "meter_leq", "sweep_view": "response",
-                           "programme_view": "meters",
+                           "programme_view": "meters", "sweep_reference": true,
                            "dynamics": ac2_proto::model::layout::DynamicsPane::default(),
-                           "chrome": "no_grid", "content": content,
+                           "chrome": "no_grid", "min_max": false, "content": content,
                            "levels": { "transfer": null, "spectrum_dbfs": null,
                                        "spectrum_spl": null, "distortion": null },
                            "plates": { "legend": auto,
@@ -724,6 +764,26 @@ mod tests {
         let v = serde_json::to_value(&c).unwrap();
         assert_eq!(meas_config(&v, &mut notes).unwrap(), c);
         assert!(notes.is_empty(), "{notes:?}");
+    }
+
+    /// A layout of format 51 comes over whole: its panes take a new pane's display switches,
+    /// and a spectrum pane over its spectrograph the curve view, with a note.
+    #[test]
+    fn a_layout_of_format_51_comes_over_split_view_as_the_curve() {
+        let mut layout = current_pane(PaneContent::Nothing);
+        let pane = layout["pane"].as_object_mut().unwrap();
+        pane.remove("sweep_reference");
+        pane.remove("min_max");
+        pane.insert("spectrum_view".into(), json!("spectrum_spectrograph"));
+        let m = old_meas(&with_layout(layout)).unwrap();
+        let layout = m.layout.expect("the layout");
+        let pane = layout.panes()[0];
+        assert_eq!(pane.spectrum_view, SpectrumView::Spectrum);
+        assert!(pane.sweep_reference);
+        assert!(!pane.min_max);
+        assert_eq!(pane.chrome, PlotChrome::NoGrid);
+        assert_eq!(m.notes.len(), 1, "{:?}", m.notes);
+        assert!(m.notes[0].contains("pane of its own"), "{:?}", m.notes);
     }
 
     /// A measurement of format 50 has no stimulus: it comes over whole, with none set and

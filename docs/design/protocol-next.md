@@ -961,6 +961,8 @@ Every serde writer of the workspace was walked; stored formats that change shape
 | rig settings (`rig.json`) | 11 → 12 | `RigPeer`, `DmxSet.snap`, stream config names, tag keys, unit suffixes, required layout fields, string integers | converter |
 | rig settings (`rig.json`, PROTO 107) | 12 → 13 | `sacn_target` | converter (`--rig`: `sacn_target` `null`) |
 | rig settings (`rig.json`, PROTO 108) | 13 → 14 | a rig meter's `config.stimulus` | converter (`--rig`: `stimulus` `null`) |
+| rig settings (`rig.json`, PROTO 109) | 14 → 15 | a pane layout's `sweep_reference` and `min_max`; the `spectrum_spectrograph` view gone | converter (`--rig`: `sweep_reference` `true`, `min_max` `false`, `spectrum_spectrograph` → `spectrum`) |
+| session format (PROTO 109) | 51 → 52 | a pane layout as in `rig.json` 15 | autosave of 51 set aside at start; `ac2 session salvage` reads it whole (split view → curve view) |
 | authorized clients | grammar | role on every line (§3) | converter adds `operator` |
 | plan files (`plans/*.json`) | unversioned → `version: 1` | `Surface` tag `type` | converter |
 | trace export | v6 → v7 | sweep info, `ir` header and dynamics info carry `sample_rate_hz`, `lo_hz` / `hi_hz`, `type` tags; a `mic_curve` header's `imported_at` a string | none: older exports are refused (open question 1) |

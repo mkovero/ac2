@@ -755,6 +755,8 @@ fn wire_pane(v: &View, levels: wire::LayoutLevels, refs: &WireRigs) -> wire::Lay
             ac2_scene::view::ProgrammeMode::Meters => wire::ProgrammeView::Meters,
             ac2_scene::view::ProgrammeMode::Goniometer => wire::ProgrammeView::Goniometer,
         },
+        sweep_reference: m.sweep_reference,
+        min_max: m.min_max,
         chrome: match m.chrome {
             PlotChrome::Full => wire::PlotChrome::Full,
             PlotChrome::NoGrid => wire::PlotChrome::NoGrid,
@@ -830,16 +832,14 @@ fn ui_view(p: &wire::LayoutPane, this: RigId) -> View {
                 wire::ProgrammeView::Meters => ac2_scene::view::ProgrammeMode::Meters,
                 wire::ProgrammeView::Goniometer => ac2_scene::view::ProgrammeMode::Goniometer,
             },
-            // Context, not part of what the measurement's layout shows: as a new pane.
-            sweep_reference: true,
+            sweep_reference: p.sweep_reference,
             dynamics: super::dyn_layout::ui_dynamics(&p.dynamics, this, lead_rig.unwrap_or(this)),
             chrome: match p.chrome {
                 wire::PlotChrome::Full => PlotChrome::Full,
                 wire::PlotChrome::NoGrid => PlotChrome::NoGrid,
                 wire::PlotChrome::TracesOnly => PlotChrome::Bare,
             },
-            // A live hold, not part of the layout: off, as a new pane.
-            min_max: false,
+            min_max: p.min_max,
         },
     }
 }

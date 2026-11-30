@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 108`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 109`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -731,11 +731,16 @@ A `PaneLayout` is a tree: `{type: pane, pane: LayoutPane}` or `{type: split, axi
 column, ratio, a: PaneLayout, b: PaneLayout}` (`row`: `a` left; `column`: `a` on top;
 `ratio`: the share `a` takes, strictly between 0 and 1). `LayoutPane` is {`kind`,
 `transfer_view`, `spectrum_view`, `spectrum_camera`, `spl_view`, `sweep_view`,
-`programme_view`, `dynamics`, `chrome`, `content`, `levels`, `plates`}
+`programme_view`, `sweep_reference`, `dynamics`, `chrome`, `min_max`, `content`, `levels`,
+`plates`}
 (snake_case enums, `ac2_proto::model::layout`): its kind (`transfer`, `spectrum`, `spl`,
 `distortion`, `programme`, `walk`, `dynamics`), the view of each kind it may be turned into (`spectrum_view`:
 `spectrum`, `spectrograph` or `spectrograph_3d`; `programme_view`:
-`meters` or `goniometer`; a goniometer on a pane that meters no pair draws its meters), the
+`meters` or `goniometer`; a goniometer on a pane that meters no pair draws its meters), its
+display switches (`sweep_reference`, bool: the sweep pane draws the reference input's own
+harmonics behind the measurement's; `min_max`, bool: the min / max band behind the live
+curves is on, the switch alone: what a band held is the drawing client's and is never
+sent, so a client showing the layout starts it empty), the
 Dynamics pane's view and picks (`dynamics`, required: {`view`: `steps` \| `envelopes` \|
 `release` \| `table`; `a`, `b`: a `DynamicsSide`, `{type: default}`, `{type: off}` (B only;
 A off is `invalid`) or `{type: curve, rig, trace, input}`; `step`: {`level` dBFS, `burst` s},
@@ -3429,7 +3434,7 @@ need a magnitude. `auto` picks ac2 CSV when the first line starts with
 <dir>/spl/<name>.csv.mark    the SPL log's high-water mark (§7.4)
 ```
 
-`session.json`: `{format: "ac2-session", version: 51, saved_at, measurements:
+`session.json`: `{format: "ac2-session", version: 52, saved_at, measurements:
 [{id, config: MeasConfig, running, delay: {applied, nudged, tracking} | null, colour:
 ColourFamily | null, layout: PaneLayout | null, offset: Db, eq: [EqSet], next_run: u32}], spl_logs:
 [{meas, file, bands: file | null}], traces: [{meta: TraceMeta, grid: GridDef, file, mic_curve_points: [[Hz,

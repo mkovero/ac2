@@ -182,7 +182,7 @@ pub(crate) fn over_fill(band: &mut Band, color: Color, theme: &Theme, plot: Rect
                 }
             })
             .collect();
-        Polyline::clipped(points, stroke.clone(), plot)
+        Polyline::clipped(points, stroke, plot)
     };
     [edge(|p| p.y0), edge(|p| p.y1)]
 }

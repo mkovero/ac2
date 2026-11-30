@@ -1,7 +1,7 @@
 {
  "topic": "stream/gonio",
  "header": {
-  "v": 108,
+  "v": 109,
   "kind": "stream_gonio",
   "seq": 1234,
   "audio_sample": 172800000,

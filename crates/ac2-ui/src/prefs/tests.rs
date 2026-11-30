@@ -309,7 +309,7 @@ fn key_hints_round_trip() {
 
 /// Two panes side by side: a transfer pane on `Main L` and an SPL pane on `FOH SPL`
 /// showing the Leq windows, the SPL pane focused.
-fn two_panes() -> PanesPrefs {
+pub(super) fn two_panes() -> PanesPrefs {
     PanesPrefs {
         root: PaneNode::Split {
             axis: Axis::Row,
@@ -456,16 +456,10 @@ fn an_unreadable_layout_starts_with_one_pane() {
     for old in [
         "[layout]\nfocus = \"spl\"\nspl_view = \"leq\"\n\n[layout.measurements]\nspl = \"FOH\"\n",
         "[layout]\nfocus = 1\n\n[layout.tree]\nsplit = \"row\"\nratio = 0.5\na = { pane = 1 }\nb = { pane = 1 }\n",
-        "[layout]\n\n[layout.tree]\npane = 1\n\n[[layout.panes]]\nid = 1\nkind = \"spl\"\nspl_view = \"bars\"\n",
         "[layout]\n\n[layout.tree]\npane = 1\n\n[[layout.panes]]\nid = 1\nkind = \"spl\"\nchrome = \"bare\"\n",
-        // The IR's display is part of the view's name: an `ir` view without one, or
-        // an `ir_mode` beside the view, names no view.
-        "[layout]\n\n[layout.tree]\npane = 1\n\n[[layout.panes]]\nid = 1\nkind = \"transfer\"\ntransfer_view = \"ir\"\n",
-        "[layout]\n\n[layout.tree]\npane = 1\n\n[[layout.panes]]\nid = 1\nkind = \"distortion\"\nsweep_view = \"ir\"\n",
+        // The IR's display is part of the view's name: an `ir_mode` beside the view is no
+        // setting of a pane.
         "[layout]\n\n[layout.tree]\npane = 1\n\n[[layout.panes]]\nid = 1\nkind = \"transfer\"\nir_mode = \"log\"\n",
-        // `response` names no view: magnitude, phase and coherence together are the transfer
-        // stack, three panes.
-        "[layout]\n\n[layout.tree]\npane = 1\n\n[[layout.panes]]\nid = 1\nkind = \"transfer\"\ntransfer_view = \"response\"\n",
         "[layout]\nfocus = 1\n\n[layout.tree]\nsplit = \"row\"\nratio = nan\na = { pane = 1 }\nb = { pane = 2 }\n",
         "[layout]\n\n[layout.tree]\npane = 1\n\n[[layout.panes]]\nid = 1\nkind = \"spl\"\n\n[[layout.panes]]\nid = 1\nkind = \"transfer\"\n",
     ] {
@@ -479,83 +473,6 @@ fn an_unreadable_layout_starts_with_one_pane() {
     let panes = q.layout.panes.expect("tree");
     assert_eq!(panes.root, PaneNode::Leaf(PaneId(1)));
     assert!(panes.views.is_empty());
-}
-
-/// Each pane keeps its own views, written by name; a pane written without them takes
-/// the defaults (the meter with the Leq windows, the spectrum).
-#[test]
-fn pane_views_default_and_keep_a_choice() {
-    assert_eq!(PaneModes::default().spl, SplMode::MeterLeq);
-    assert_eq!(PaneModes::default().spectrum, SpectrumMode::Spectrum);
-    let q = UiPrefs::from_toml(
-        "[layout]\n\n[layout.tree]\npane = 1\n\n[[layout.panes]]\nid = 1\nkind = \"spl\"\n",
-    )
-    .expect("parse");
-    let v = &q.layout.panes.expect("tree").views[0];
-    assert_eq!((v.kind, v.modes), (PaneKind::Spl, PaneModes::default()));
-    for (spl, name) in [
-        (SplMode::Meter, "meter"),
-        (SplMode::Leq, "leq"),
-        (SplMode::MeterLeq, "meter_leq"),
-        (SplMode::Bands, "bands"),
-    ] {
-        let mut p = UiPrefs::default();
-        let mut panes = two_panes();
-        panes.views[1].modes.spl = spl;
-        p.layout.panes = Some(panes);
-        let text = p.to_toml();
-        assert!(text.contains(&format!("spl_view = \"{name}\"")), "{text}");
-        assert_eq!(UiPrefs::from_toml(&text).expect("parse"), p);
-    }
-    for (mode, name) in [
-        (SpectrumMode::Spectrum, "spectrum"),
-        (SpectrumMode::Spectrograph, "spectrograph"),
-    ] {
-        let mut p = UiPrefs::default();
-        let mut panes = two_panes();
-        panes.views[0].kind = PaneKind::Spectrum;
-        panes.views[0].modes.spectrum = mode;
-        p.layout.panes = Some(panes);
-        let text = p.to_toml();
-        assert!(
-            text.contains(&format!("spectrum_view = \"{name}\"")),
-            "{text}"
-        );
-        assert_eq!(UiPrefs::from_toml(&text).expect("parse"), p);
-    }
-    // Every view of the transfer and sweep chains, the IR's displays among them.
-    let names = [
-        "magnitude",
-        "phase",
-        "coherence",
-        "alignment",
-        "ir_linear",
-        "ir_log",
-        "etc",
-    ];
-    for (view, name) in TransferView::ALL.into_iter().zip(names) {
-        let mut p = UiPrefs::default();
-        let mut panes = two_panes();
-        panes.views[0].modes.transfer = view;
-        p.layout.panes = Some(panes);
-        let text = p.to_toml();
-        assert!(
-            text.contains(&format!("transfer_view = \"{name}\"")),
-            "{text}"
-        );
-        assert_eq!(UiPrefs::from_toml(&text).expect("parse"), p);
-    }
-    let names = ["response", "ir_linear", "ir_log", "etc", "room"];
-    for (mode, name) in SweepMode::ALL.into_iter().zip(names) {
-        let mut p = UiPrefs::default();
-        let mut panes = two_panes();
-        panes.views[0].kind = PaneKind::Distortion;
-        panes.views[0].modes.sweep = mode;
-        p.layout.panes = Some(panes);
-        let text = p.to_toml();
-        assert!(text.contains(&format!("sweep_view = \"{name}\"")), "{text}");
-        assert_eq!(UiPrefs::from_toml(&text).expect("parse"), p);
-    }
 }
 
 #[test]

@@ -502,6 +502,43 @@ are refused and left as they are, and the run then exits 1: read its lines, not 
 A rehearsal on copies beside a running daemon needs its own `XDG_RUNTIME_DIR`, or the lock
 check refuses it. The netboot Pi 4 has no data directory: `--rig` only. Then the binaries, start and checks as for 107.
 
+### Deploying PROTO 109 (one time)
+
+PROTO 109 keeps a pane's display switches in its layout, as its views are kept: the min/max band
+(M) and the reference harmonics (E) come back after a restart, a session load and on another app
+showing the same measurement (the band itself starts empty). The spectrum pane's split view
+(spectrum over its spectrograph) is gone: one view at a time, the curve and its spectrograph
+side by side being two panes. A 109 build refuses every older one at the protocol check, so every
+host and client (the Android viewer too) moves in one window.
+
+Nothing here assumes a host ran 107 or 108: a host on 106 or 107 takes every step it missed in
+the same converter run, in order (106 → 107 → 108 → 109), and the converter tells each file's
+version from the file itself. On disk, against 108 (the 107 and 108 sections list the earlier
+steps, which the same run makes):
+
+| file | 108 → 109 | converter option |
+|---|---|---|
+| `rig.json` | 14 → 15: each pane of a rig meter's layout gains `sweep_reference` (`true`) and `min_max` (`false`); a `spectrum_spectrograph` view becomes `spectrum` | `--rig` |
+| session folders and the autosave (`session.json`) | 51 → 52: a measurement's pane layout as in `rig.json` 15 | none: the 109 daemon sets an older autosave aside as `autosave.v<N>-<time>`; `ac2 session salvage` brings a 50 or 51 one back whole, a split spectrum pane as the curve view (a note says so) |
+| `ui.toml` (the apps) | no version: a pane gains `min_max = true` when on | none: a pane naming a view this build has not (`spectrum_spectrograph`) takes its kind's default view, logged, and the rest of the layout loads |
+
+Unchanged in this step: the calibration store (5), plan files (1), the raw-capture sidecars (6),
+the SPL and band logs, the authorized-clients grammar.
+
+**The converter run**, each host, the units stopped and disabled first as in the 107 round, as
+the daemon's user with its environment (copy `tools/proto-next/convert.py` to the host), with
+the options of the oldest round the host missed:
+
+- a 106 host: as in the 107 round, `--rig`, `--recordings` and `--logs`
+- a 107 or 108 host: `--rig` and `--recordings` (pupu and ketunkolo, as mui:
+  `python3 convert.py --rig ~/.config/ac2/rig.json --recordings ~/.local/share/ac2/recordings`;
+  the meters: `sudo -u ac2 XDG_RUNTIME_DIR=/run/user/$(id -u ac2) python3 convert.py --rig /home/ac2/.config/ac2/rig.json --recordings /home/ac2/.local/share/ac2/recordings`, then `sync`)
+
+The original `rig.json` is kept as `rig.json.pre109` (a sidecar's as `<name>.ac2rec.json.pre108`,
+the round its shape last changed in); a `rig.json` left unconverted is set aside by the 109
+daemon as `rig.json.v<N>-<time>` (convert it and put it back, as in the 107 round). A second
+run changes nothing and exits 0. Then the binaries, start and checks as for 107.
+
 ### Deploy log
 
 Last few only; `git log` and `STATUS.md` have the rest. All three hosts unless noted.

@@ -2,6 +2,7 @@
 
 use super::file::*;
 use super::rig_file::parse_rig_id;
+use super::view_name::ViewName;
 use super::*;
 use ac2_proto::model::layout::SpectrumCamera;
 
@@ -191,22 +192,25 @@ struct PaneEntryFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rig: Option<PaneRigFile>,
     #[serde(default)]
-    transfer_view: TransferViewFile,
+    transfer_view: ViewName<TransferViewFile>,
     #[serde(default = "spl_meter_leq")]
-    spl_view: SplViewFile,
+    spl_view: ViewName<SplViewFile>,
     #[serde(default)]
-    spectrum_view: SpectrumViewFile,
+    spectrum_view: ViewName<SpectrumViewFile>,
     /// The 3D spectrograph's camera; absent: the default one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     spectrum_camera: Option<ac2_proto::model::layout::SpectrumCamera>,
     #[serde(default)]
-    sweep_view: SweepViewFile,
+    sweep_view: ViewName<SweepViewFile>,
     #[serde(default)]
-    programme_view: ProgrammeViewFile,
+    programme_view: ViewName<ProgrammeViewFile>,
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     sweep_reference: bool,
     #[serde(default, skip_serializing_if = "ChromeFile::is_full")]
     chrome: ChromeFile,
+    /// The min / max band is on (its contents are never kept).
+    #[serde(default, skip_serializing_if = "is_false")]
+    min_max: bool,
     /// A Dynamics pane's view and picks; absent: the defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     dynamics: Option<DynamicsFile>,
@@ -229,7 +233,7 @@ impl PaneEntryFile {
                 id: id.to_string(),
                 name: name.clone(),
             }),
-            transfer_view: match m.transfer {
+            transfer_view: ViewName::Known(match m.transfer {
                 TransferView::Magnitude => TransferViewFile::Magnitude,
                 TransferView::Phase => TransferViewFile::Phase,
                 TransferView::Coherence => TransferViewFile::Coherence,
@@ -237,33 +241,34 @@ impl PaneEntryFile {
                 TransferView::Ir(IrMode::Linear) => TransferViewFile::IrLinear,
                 TransferView::Ir(IrMode::Log) => TransferViewFile::IrLog,
                 TransferView::Ir(IrMode::Etc) => TransferViewFile::Etc,
-            },
-            spl_view: match m.spl {
+            }),
+            spl_view: ViewName::Known(match m.spl {
                 SplMode::Meter => SplViewFile::Meter,
                 SplMode::Leq => SplViewFile::Leq,
                 SplMode::MeterLeq => SplViewFile::MeterLeq,
                 SplMode::Bands => SplViewFile::Bands,
-            },
-            spectrum_view: match m.spectrum {
+            }),
+            spectrum_view: ViewName::Known(match m.spectrum {
                 SpectrumMode::Spectrum => SpectrumViewFile::Spectrum,
                 SpectrumMode::Spectrograph => SpectrumViewFile::Spectrograph,
                 SpectrumMode::Spectrograph3d => SpectrumViewFile::Spectrograph3d,
-            },
+            }),
             spectrum_camera: (m.spectrum_camera != SpectrumCamera::DEFAULT)
                 .then_some(m.spectrum_camera),
-            sweep_view: match m.sweep {
+            sweep_view: ViewName::Known(match m.sweep {
                 SweepMode::Response => SweepViewFile::Response,
                 SweepMode::Ir(IrMode::Linear) => SweepViewFile::IrLinear,
                 SweepMode::Ir(IrMode::Log) => SweepViewFile::IrLog,
                 SweepMode::Ir(IrMode::Etc) => SweepViewFile::Etc,
                 SweepMode::Room => SweepViewFile::Room,
-            },
-            programme_view: match m.programme {
+            }),
+            programme_view: ViewName::Known(match m.programme {
                 ac2_scene::view::ProgrammeMode::Meters => ProgrammeViewFile::Meters,
                 ac2_scene::view::ProgrammeMode::Goniometer => ProgrammeViewFile::Goniometer,
-            },
+            }),
             sweep_reference: m.sweep_reference,
             chrome: ChromeFile::of(m.chrome),
+            min_max: m.min_max,
             dynamics: DynamicsFile::of(&m.dynamics),
             levels: PaneLevelsFile::of(&p.levels),
             plates: PanePlatesFile::of(&p.plates),
@@ -283,7 +288,11 @@ impl PaneEntryFile {
                 .as_ref()
                 .and_then(|r| Some((parse_rig_id(&r.id)?, r.name.clone()))),
             modes: PaneModes {
-                transfer: match self.transfer_view {
+                transfer: match self.transfer_view.view(
+                    TransferViewFile::default(),
+                    self.id,
+                    "transfer_view",
+                ) {
                     TransferViewFile::Magnitude => TransferView::Magnitude,
                     TransferViewFile::Phase => TransferView::Phase,
                     TransferViewFile::Coherence => TransferView::Coherence,
@@ -292,13 +301,20 @@ impl PaneEntryFile {
                     TransferViewFile::IrLog => TransferView::Ir(IrMode::Log),
                     TransferViewFile::Etc => TransferView::Ir(IrMode::Etc),
                 },
-                spl: match self.spl_view {
+                spl: match self
+                    .spl_view
+                    .view(SplViewFile::MeterLeq, self.id, "spl_view")
+                {
                     SplViewFile::Meter => SplMode::Meter,
                     SplViewFile::Leq => SplMode::Leq,
                     SplViewFile::MeterLeq => SplMode::MeterLeq,
                     SplViewFile::Bands => SplMode::Bands,
                 },
-                spectrum: match self.spectrum_view {
+                spectrum: match self.spectrum_view.view(
+                    SpectrumViewFile::default(),
+                    self.id,
+                    "spectrum_view",
+                ) {
                     SpectrumViewFile::Spectrum => SpectrumMode::Spectrum,
                     SpectrumViewFile::Spectrograph => SpectrumMode::Spectrograph,
                     SpectrumViewFile::Spectrograph3d => SpectrumMode::Spectrograph3d,
@@ -309,14 +325,21 @@ impl PaneEntryFile {
                     .spectrum_camera
                     .filter(|c| c.check().is_ok())
                     .unwrap_or_default(),
-                sweep: match self.sweep_view {
+                sweep: match self
+                    .sweep_view
+                    .view(SweepViewFile::default(), self.id, "sweep_view")
+                {
                     SweepViewFile::Response => SweepMode::Response,
                     SweepViewFile::IrLinear => SweepMode::Ir(IrMode::Linear),
                     SweepViewFile::IrLog => SweepMode::Ir(IrMode::Log),
                     SweepViewFile::Etc => SweepMode::Ir(IrMode::Etc),
                     SweepViewFile::Room => SweepMode::Room,
                 },
-                programme: match self.programme_view {
+                programme: match self.programme_view.view(
+                    ProgrammeViewFile::default(),
+                    self.id,
+                    "programme_view",
+                ) {
                     ProgrammeViewFile::Meters => ac2_scene::view::ProgrammeMode::Meters,
                     ProgrammeViewFile::Goniometer => ac2_scene::view::ProgrammeMode::Goniometer,
                 },
@@ -327,8 +350,7 @@ impl PaneEntryFile {
                     .map(DynamicsFile::parse)
                     .unwrap_or_default(),
                 chrome: self.chrome.chrome(),
-                // A live hold: not kept from run to run (`PaneModes::min_max`).
-                min_max: false,
+                min_max: self.min_max,
             },
             levels: PaneLevelsFile::parse(self.levels.as_ref(), self.id),
             plates: PanePlatesFile::parse(self.plates.as_ref(), self.id),
@@ -362,8 +384,8 @@ pub(super) struct LayoutFile {
     unknown: BTreeMap<String, toml::Value>,
 }
 
-fn spl_meter_leq() -> SplViewFile {
-    SplViewFile::MeterLeq
+fn spl_meter_leq() -> ViewName<SplViewFile> {
+    ViewName::Known(SplViewFile::MeterLeq)
 }
 
 fn unit_db() -> UnitFile {

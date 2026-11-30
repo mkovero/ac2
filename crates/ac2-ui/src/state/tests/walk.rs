@@ -529,8 +529,10 @@ fn a_walk_pane_keeps_its_walk() {
             spl_view: wire::SplView::MeterLeq,
             sweep_view: wire::SweepView::Response,
             programme_view: wire::ProgrammeView::Meters,
+            sweep_reference: true,
             dynamics: ac2_proto::model::layout::DynamicsPane::default(),
             chrome: wire::PlotChrome::Full,
+            min_max: false,
             content: wire::PaneContent::Walk {
                 rig: wire::RigRef::ThisRig,
                 walk: WalkId(1),

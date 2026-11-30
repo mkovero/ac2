@@ -2,7 +2,7 @@
 
 `samples/old` holds a file of every format the converter converts, as the 105 daemon wrote
 them (a raw-capture sidecar as the 106 daemon wrote it; the logs: as a 107 daemon before
-`rtc` wrote them); `samples/new` what the converter makes of them, which the 108 daemon loads
+`rtc` wrote them); `samples/new` what the converter makes of them, which the 109 daemon loads
 whole and whose logs it continues (`crates/ac2d/tests/it/converted.rs`, which also writes
 both logs from this build's format code).
 """
@@ -58,7 +58,9 @@ def args(d):
 
 def kept(f):
     """Where the converter keeps the original of sample file `f`."""
-    return f + (".pre108" if f.endswith(".ac2rec.json") or f == "rig.json" else ".pre106")
+    if f == "rig.json":
+        return f + ".pre109"
+    return f + (".pre108" if f.endswith(".ac2rec.json") else ".pre106")
 
 
 def read(p):
@@ -128,7 +130,7 @@ class Samples(unittest.TestCase):
         self.assertEqual(convert.main(args(self.d)), 0)
         mode = lambda f: os.stat(os.path.join(self.d, f)).st_mode & 0o777  # noqa: E731
         self.assertEqual(mode("rig.json"), 0o640)
-        self.assertEqual(mode("rig.json.pre108"), 0o640)
+        self.assertEqual(mode("rig.json.pre109"), 0o640)
         self.assertEqual(mode("authorized_clients"), 0o600)
         self.assertEqual(mode("authorized_clients.pre106"), 0o600)
         take = "recordings/take.ac2rec.json"
@@ -520,15 +522,48 @@ def new_rig():
         return json.load(fh)
 
 
+def without_display(node):
+    """`node` with no pane keeping its display switches, as before 15."""
+    if isinstance(node, dict):
+        pane = "chrome" in node and "content" in node
+        return {
+            k: without_display(v)
+            for k, v in node.items()
+            if not (pane and k in ("sweep_reference", "min_max"))
+        }
+    if isinstance(node, list):
+        return [without_display(v) for v in node]
+    return node
+
+
+def rig_14(new):
+    """`new` as a 108 daemon wrote it: no pane keeps its display switches."""
+    v14 = dict(new)
+    v14["meters"] = without_display(new["meters"])
+    v14["version"] = 14
+    return v14
+
+
 def rig_13(new):
-    """`new` as a 107 daemon wrote it: no meter keeps a stimulus."""
-    v13 = dict(new)
+    """`new` as a 107 daemon wrote it: no meter keeps a stimulus, nor a pane its display
+    switches."""
+    v13 = rig_14(new)
     v13["meters"] = [
         {**m, "config": {k: v for k, v in m["config"].items() if k != "stimulus"}}
-        for m in new["meters"]
+        for m in v13["meters"]
     ]
     v13["version"] = 13
     return v13
+
+
+def panes(node):
+    """Every pane layout under `node`."""
+    if isinstance(node, dict):
+        here = [node] if "chrome" in node and "content" in node else []
+        return here + [p for v in node.values() for p in panes(v)]
+    if isinstance(node, list):
+        return [p for v in node for p in panes(v)]
+    return []
 
 
 class Rig12(unittest.TestCase):
@@ -544,9 +579,37 @@ class Rig12(unittest.TestCase):
         self.assertTrue(v13["meters"])
         self.assertEqual(convert.convert_rig(v13), new)
 
+    def test_a_108_rig_file_gains_the_display_switches_alone(self):
+        new = new_rig()
+        v14 = rig_14(new)
+        self.assertTrue(panes(v14["meters"]))
+        self.assertEqual(convert.convert_rig(v14), new)
+
+    def test_a_split_spectrum_pane_shows_the_curve_and_the_input_is_left_as_it_was(self):
+        new = new_rig()
+        v14 = rig_14(new)
+        for p in panes(v14["meters"]):
+            p["spectrum_view"] = "spectrum_spectrograph"
+        before = json.dumps(v14, sort_keys=True)
+        out = convert.convert_rig(v14)
+        self.assertEqual(json.dumps(v14, sort_keys=True), before)
+        self.assertEqual(out["version"], 15)
+        for p in panes(out["meters"]):
+            self.assertEqual(p["spectrum_view"], "spectrum")
+            self.assertIs(p["sweep_reference"], True)
+            self.assertIs(p["min_max"], False)
+        # Every other view is left as it is.
+        self.assertIn("spectrograph_3d", [p["spectrum_view"] for p in panes(new["meters"])])
+
+    def test_a_rig_file_without_meters_steps_its_version_alone(self):
+        doc = {"format": convert.RIG_FORMAT, "version": 14, "peers": []}
+        self.assertEqual(convert.convert_rig(doc), {**doc, "version": 15})
+
     def test_another_version_is_refused(self):
         with self.assertRaises(ValueError):
             convert.convert_rig({"format": convert.RIG_FORMAT, "version": 10})
+        with self.assertRaises(ValueError):
+            convert.convert_rig({"format": convert.RIG_FORMAT, "version": 16})
 
 
 class Backups(unittest.TestCase):

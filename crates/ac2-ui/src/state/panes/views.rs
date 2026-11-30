@@ -126,8 +126,9 @@ pub struct PaneModes {
     pub dynamics: ac2_scene::dynamics::DynamicsModes,
     /// Grid, labels and cursor (T), whatever the pane shows.
     pub chrome: PlotChrome,
-    /// The min / max band behind the live curves (M). Not saved: what it held is gone with
-    /// the run, and a band shown again empty would read as a curve that never moved.
+    /// The min / max band behind the live curves (M): saved with the pane as its other
+    /// modes are. What a band held is of the frames drawn here, never saved: a pane put on
+    /// screen again starts its band empty.
     pub min_max: bool,
 }
 
