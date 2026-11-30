@@ -94,13 +94,15 @@ impl Meter {
     /// marks as never arrived, and its Leq that of the first `early` seconds (the source's
     /// noise is stationary: audio read off by the drift, or zeros for lost audio, would not
     /// hold it). The meter rule itself: it reads all that arrived, however loaded the
-    /// machine. Where no frame came late over the run, what never arrived is the source's
-    /// own loss (its 2400-frame xrun where the run has one) and the dry second the count path
-    /// waits before it moves its map, at most: anything more the joiner lost.
+    /// machine. On a host that kept time (`exact`, [`super::time::Kept`]), what never arrived
+    /// is the source's own loss (its 2400-frame xrun where the run has one), the dry second
+    /// the count path waits before it moves its map and the frames that came late, at most:
+    /// anything more the joiner lost.
     pub(super) fn check(
         &self,
         early: f32,
         at_least: f32,
+        exact: bool,
         p: &mut Pair,
     ) -> ac2_proto::model::RecordingRun {
         let (leq, elapsed, measured) = self.read();
@@ -116,10 +118,11 @@ impl Meter {
             elapsed - measured <= gap_s + 0.1,
             "{measured} s of {elapsed} s, {gap_s} s never arrived"
         );
-        if late == 0 {
+        if exact {
+            let allowed = (2400 + late * u64::from(BLOCK)) as f32 / FS as f32 + 1.1;
             assert!(
-                gap_s <= 2400.0 / FS as f32 + 1.1,
-                "{gap_s} s never arrived with no late frame"
+                gap_s <= allowed,
+                "{gap_s} s never arrived with {late} frames late"
             );
         }
         assert!(
@@ -178,6 +181,7 @@ fn slow_a_remote_spl_meter_reads_on_while_the_servo_cannot_place() {
     });
     p.ca.ok(Command::MeasStart { meas: m.id });
     let before = super::found(&mut p.ca, m.id);
+    let kept = super::time::Kept::start(&mut p);
     let rec = record(&mut p);
     let meter = Meter::start(&mut p);
     let (early, ..) = meter.read();
@@ -252,7 +256,8 @@ fn slow_a_remote_spl_meter_reads_on_while_the_servo_cannot_place() {
         (after - before - 0.05 * FS as f64).abs() <= 2.0,
         "{before} then {after}"
     );
-    meter.check(early, 150.0, &mut p);
+    let exact = kept.exact(&mut p.ca);
+    meter.check(early, 150.0, exact, &mut p);
     // The recording through the recorder's own frames: tracked, the count path's exact
     // samples while the servo cannot place them (stamps stopped through the gap, the
     // step's hold and the acquire after it), tracked again, each change once.

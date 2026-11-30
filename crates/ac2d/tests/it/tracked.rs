@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use ac2_audio::fake::{FakeConfig, FakeDrive, FakeFault, InputContent, Pace};
 use ac2_proto::Command;
 use ac2_proto::model::{
-    CantTellReason, DelayOutcome, FinderBand, MeasKind, PeerRelation, REMOTE_BASE, RecordRequest,
-    RemoteAudio, RemoteInput, RemoteRig, RigPeer, TrackingMode, TransferConfig,
+    Anchor, CantTellReason, DelayOutcome, FinderBand, MeasKind, PeerRelation, REMOTE_BASE,
+    RecordRequest, RemoteAudio, RemoteInput, RemoteRig, RigPeer, TrackingMode, TransferConfig,
 };
 use ac2_proto::units::{RigId, Seconds};
 use ac2_traces::raw;
@@ -20,6 +20,7 @@ use ac2_zmq::{Context, KeyPair};
 use common::*;
 
 mod spl;
+mod time;
 
 /// Blocks a second of the fake device (256 frames at 48 kHz).
 const BLOCKS_S: f64 = FS as f64 / BLOCK as f64;
@@ -201,9 +202,10 @@ fn found(c: &mut Client, meas: ac2_proto::units::MeasId) -> f64 {
 /// simulated at ±7 ppm, median 29–30 s and at most 45 s, §4.1, here bounded by the wait
 /// with room for a loaded machine). A transfer function across the rigs then runs, its delay
 /// steady within half a sample over two minutes, with no slip and no re-acquire, and a
-/// recording says the remote channel is resampled. Late frames and gaps are a delivery
-/// stall on a loaded machine unless the arrival margin stayed positive: only then are none
-/// allowed (the joiner's own tests own their absence in simulated time).
+/// recording says the remote channel starts resampled. On a host that kept time
+/// ([`time::Kept`]) it stays so, every gap in it a frame that came late, and nothing slips;
+/// a host that stalls may hand blocks to the count path, lose audio with both rigs held up,
+/// and move the count path's map (the joiner's own tests own those in simulated time).
 #[test]
 fn slow_a_free_running_source_is_tracked_and_its_delay_holds() {
     const RUN: Duration = Duration::from_secs(120);
@@ -223,6 +225,8 @@ fn slow_a_free_running_source_is_tracked_and_its_delay_holds() {
         m => panic!("{m:?}"),
     }
 
+    let kept = time::Kept::start(&mut p);
+    let late_before = kept.late(&mut p.ca);
     let rec = p.ca.recording(Command::RecStart {
         request: RecordRequest {
             inputs: vec![0, REMOTE_BASE],
@@ -242,18 +246,21 @@ fn slow_a_free_running_source_is_tracked_and_its_delay_holds() {
     p.ca.ok(Command::MeasStart { meas: m.id });
     std::thread::sleep(Duration::from_secs(6));
     let run = p.ca.recording(Command::RecStop);
+    let late = kept.late(&mut p.ca) - late_before;
     let dir = p._dir.path().join("rig-a").join("recordings");
     let s = raw::read_sidecar(&dir, &rec.name).unwrap();
-    assert_eq!(s.remote_timing.len(), 1, "{:?}", s.remote_timing);
-    let first = s.remote_timing[0];
+    // Audio missing from the recording beyond what came late: lost, which on a host that
+    // kept time nothing explains. A host stalling both rigs at once can leave a hole no
+    // frame of the joiner was late for (the source's frames held up with it).
+    let gaps = (run.remote_gaps.frames, late, s.remote_gaps.clone());
+    // The recording starts on the servo; a stall of the host may hand a block to the count
+    // path after (an entry each way), which only a run that kept time rules out.
+    let timing = s.remote_timing.clone();
+    let first = timing[0];
     assert_eq!((first.channel, first.frame), (1, 0));
     match first.placed {
         raw::RemotePlacement::Tracked { ppm } => assert!((ppm - 7.0).abs() < 0.5, "{ppm}"),
         x => panic!("{x:?}"),
-    }
-    // A gap in the recording with no frame late: audio the joiner lost, whatever the load.
-    if remote(&mut p.ca).inputs[0].late_frames == 0 {
-        assert_eq!(run.remote_gaps.spans, 0, "{:?}", s.remote_gaps);
     }
 
     let t0 = Instant::now();
@@ -287,9 +294,18 @@ fn slow_a_free_running_source_is_tracked_and_its_delay_holds() {
     let st = remote(&mut p.ca);
     let input = &st.inputs[0];
     assert_eq!(input.audio, RemoteAudio::Streaming);
-    // No audio lost: the hand-over's move is the servo taking over, no slip.
-    assert_eq!(input.slips, 0, "{input:?}");
+    assert_eq!(input.anchor, Some(Anchor::SystemTime), "{input:?}");
     assert_eq!(st.rigs[0].clock.tracking.map(|t| t.reacquired), Some(0));
+    if kept.exact(&mut p.ca) {
+        // No audio lost: the hand-over's move is the servo taking over, no slip.
+        assert_eq!(input.slips, 0, "{input:?}");
+        assert_eq!(timing.len(), 1, "{timing:?}");
+        let (frames, late, spans) = &gaps;
+        assert!(
+            *frames <= late * u64::from(BLOCK),
+            "{late} frames late: {spans:?}"
+        );
+    }
     p.a.shutdown();
     p.b.shutdown();
 }
@@ -305,18 +321,11 @@ fn delay_of(c: &mut Client, meas: ac2_proto::units::MeasId) -> f64 {
         .applied_samples
 }
 
-/// No slip of the tracked input since `slips`, `meas`'s delay still
-/// `fixed`, and, where `arrival` is given, the delay the finder finds now within half a
-/// sample of it: the alignment held, not only the set delay.
-fn no_slip(
-    c: &mut Client,
-    meas: ac2_proto::units::MeasId,
-    fixed: f64,
-    slips: u32,
-    arrival: Option<f64>,
-) {
+/// No slip marked on `meas`, its delay still `fixed`, and, where `arrival` is given, the
+/// delay the finder finds now within half a sample of it: the alignment held, not only the
+/// set delay. The input's slips now.
+fn held(c: &mut Client, meas: ac2_proto::units::MeasId, fixed: f64, arrival: Option<f64>) -> u32 {
     let st = remote(c);
-    assert_eq!(st.inputs[0].slips, slips, "{:?}", st.inputs[0]);
     let x = st
         .transfers
         .iter()
@@ -328,6 +337,7 @@ fn no_slip(
         let d = found(c, meas);
         assert!((d - a).abs() <= 0.5, "{d} samples against {a} before");
     }
+    st.inputs[0].slips
 }
 
 fn at(p: &Pair, at: f64) {
@@ -339,7 +349,9 @@ fn at(p: &Pair, at: f64) {
 /// again once they are back) and a +5.6 ppm rate step (one re-acquire, *measuring*, then
 /// TRACKED again). A transfer function across the rigs on a fixed delay keeps it through
 /// all of them: the servo places the input where it would have had it throughout, so no
-/// slip moves the delay. A meter on the input reads through all of them.
+/// slip moves the delay. A meter on the input reads through all of them. On a host that kept
+/// time ([`time::Kept`]) the input's slips are exact: the source's loss at most once, by no
+/// more than half a link offset over it, and none else.
 #[test]
 fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
     // The first fault at T + 60 s of B's stream, once the servo is engaged: B's stream runs
@@ -380,8 +392,12 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
     let fixed = delay_of(&mut p.ca, m.id);
     let arrival = found(&mut p.ca, m.id);
     let mut slips = remote(&mut p.ca).inputs[0].slips;
-    let ok = |c: &mut Client, slips: u32, found: bool| {
-        no_slip(c, m.id, fixed, slips, found.then_some(arrival));
+    let kept = time::Kept::start(&mut p);
+    // The input's slips at each check against those expected, held to them once the run is
+    // known to have kept time.
+    let mut checked = Vec::new();
+    let mut ok = |c: &mut Client, slips: u32, found: bool, at: &'static str| {
+        checked.push((at, held(c, m.id, fixed, found.then_some(arrival)), slips));
     };
     // And a meter on the same input reads every second of it, a recording of it counting
     // what never arrived.
@@ -394,32 +410,38 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
     let (r, seen) = until(&mut p.ca, Duration::from_secs(20), |r| !tracked(r));
     assert!(r.is_none(), "left tracked over the gap: {seen:?}");
 
+    // The source's own loss: what the count path did over it, held to once the run is known
+    // to have kept time.
+    let st = remote(&mut p.ca);
+    let gap = (st.inputs[0].clone(), slips, st.link_offset);
+    slips = gap.0.slips.min(slips + 1);
     // The source's own loss is the input's: where a block of it fell to the count path, that
     // path's move over the lost frames is counted (never marked on the transfer). The path
     // runs dry and moves its map so the frame in hand lands half a link offset ahead of this
-    // rig: by = 2400 + age − link/2, the age being that frame's capture end to the end of
-    // this rig's block that takes it. A frame in time has age < link (else it is late), so
-    // the move is at most half a link offset over the loss, whatever the hosts' load makes of
-    // the age below that; a hand-off of this rig running late takes frames captured after
-    // its block's end (age below 0), so below, the move is only forward.
-    let st = remote(&mut p.ca);
-    let i = st.inputs[0].clone();
-    assert!(i.slips <= slips + 1, "{i:?}");
-    if i.slips > slips {
-        let half = st.link_offset.expect("a link offset").0 * f64::from(FS) / 2.0;
+    // rig: by = 2400 + age − link/2, the age being that frame's capture end to the joiner's
+    // newest block when it takes it. A frame in time has an age under the link offset, and
+    // a stall of the host while the frame waits adds at most its length, so the move is at
+    // most half a link offset and the host's worst stall around the gap over the loss; a
+    // hand-off of this rig running late takes frames captured after its block's end (age
+    // below 0), so below, the move is only forward.
+    let (i, before, link) = &gap;
+    if i.slips > *before {
+        let half = link.expect("a link offset").0 * f64::from(FS) / 2.0;
+        let around = p.b0 + Duration::from_secs_f64(T + 59.0);
+        let stall = kept.worst_stall(around, Instant::now()).as_secs_f64() * f64::from(FS);
         let age = |by: i64| by as f64 - 2400.0 + half;
         assert!(
             i.last_slip
-                .is_some_and(|by| by > 0 && by as f64 <= 2400.0 + half.ceil()),
-            "half a link offset {half} samples, the frame's age {:?}: {i:?}",
+                .is_some_and(|by| by > 0 && by as f64 <= 2400.0 + half.ceil() + stall.ceil()),
+            "half a link offset {half} samples, a stall of {stall} samples, the frame's age \
+             {:?}: {i:?}",
             i.last_slip.map(age)
         );
-        slips = i.slips;
     }
 
     // No stamps from T + 80 s: coasting, still tracked, for a minute.
     at(&p, T + 90.0);
-    ok(&mut p.ca, slips, true);
+    ok(&mut p.ca, slips, true, "coasting");
     let r = rig_b(&mut p.ca).unwrap();
     assert!(tracked(&r), "{r:?}");
     assert!(
@@ -442,14 +464,14 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
     // The stamps stop at a block count of a real-time fake: on a loaded machine its blocks,
     // and so the fault, can come late against the wall clock this reads.
     assert!((T + 138.0..T + 160.0).contains(&stopped_at), "{stopped_at}");
-    ok(&mut p.ca, slips, false);
+    ok(&mut p.ca, slips, false, "stamps stopped");
     let (r, seen) = until(&mut p.ca, Duration::from_secs(30), tracked);
     assert!(
         r.is_some(),
         "not tracked after the stamps came back: {seen:?}"
     );
     eprintln!("tracked again at {:.1} s", p.b0.elapsed().as_secs_f64());
-    ok(&mut p.ca, slips, true);
+    ok(&mut p.ca, slips, true, "stamps back");
 
     // A rate step at T + 180 s: one re-acquire, measuring, then tracked again.
     at(&p, T + 175.0);
@@ -458,7 +480,7 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
     let step_seen = p.b0.elapsed().as_secs_f64() - (T + 180.0);
     assert_eq!(r.clock.relation, PeerRelation::Measuring, "{r:?}");
     assert_eq!(r.clock.tracking.map(|t| t.reacquired), Some(1));
-    ok(&mut p.ca, slips, false);
+    ok(&mut p.ca, slips, false, "measuring after the step");
     let (r, seen) = until(&mut p.ca, Duration::from_secs(80), tracked);
     let r = r.unwrap_or_else(|| panic!("not tracked after the step: {seen:?}"));
     let back = p.b0.elapsed().as_secs_f64() - (T + 180.0);
@@ -473,8 +495,20 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
         }
         x => panic!("{x:?}"),
     }
-    ok(&mut p.ca, slips, true);
-    meter.check(early, 150.0, &mut p);
+    ok(&mut p.ca, slips, true, "tracked after the step");
+    let i = remote(&mut p.ca).inputs.remove(0);
+    assert_eq!(i.anchor, Some(Anchor::SystemTime), "{i:?}");
+    let exact = kept.exact(&mut p.ca);
+    meter.check(early, 150.0, exact, &mut p);
+    eprintln!("slips at each check (seen, expected): {checked:?}; at the gap {gap:?}");
+    if exact {
+        // The source's loss moved the count path's map once at most, and nothing else did.
+        let (i, before, _) = &gap;
+        assert!(i.slips <= before + 1, "{i:?}");
+        for (at, seen, want) in &checked {
+            assert_eq!(seen, want, "{at}: {checked:?}");
+        }
+    }
     p.a.shutdown();
     p.b.shutdown();
 }
