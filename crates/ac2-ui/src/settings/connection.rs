@@ -30,8 +30,8 @@ pub enum ConnLine {
     Port,
     /// An authorized client, by name.
     Authorized(String),
-    /// A refused key (Z85), or a refused peer without CURVE (`None`).
-    Refused(Option<String>, String),
+    /// A refused peer, by what tells it from the others.
+    Refused(RefusedId),
     /// Authorize a key typed with its name.
     AddKey,
     /// A rig paired with this one, or half paired (Enter mends, Delete twice unpairs).
@@ -43,6 +43,28 @@ pub enum ConnLine {
     /// *Wait for remote inputs*: the stream's link offset (Enter types it), while it has
     /// remote inputs.
     LinkOffset,
+}
+
+/// What a refused peer's line is. A key is the client, wherever it knocks from: its address
+/// changes with the network it is on, and is drawn from the daemon's list, never held here. A
+/// peer without CURVE has nothing else to be told by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RefusedId {
+    /// Its public key (Z85).
+    Key(String),
+    /// A peer that did not use CURVE, by its address.
+    Keyless { address: String },
+}
+
+impl RefusedId {
+    fn of(r: &ac2_proto::model::RefusedKey) -> Self {
+        match &r.key {
+            Some(k) => Self::Key(k.clone()),
+            None => Self::Keyless {
+                address: r.address.clone(),
+            },
+        }
+    }
 }
 
 /// What the Connection page asks for.
@@ -159,7 +181,7 @@ pub fn conn_lines(server: Option<&ServerInfo>, pairing: &Pairing, remote: bool) 
             refused
                 .iter()
                 .flatten()
-                .map(|r| ConnLine::Refused(r.key.clone(), r.address.clone())),
+                .map(|r| ConnLine::Refused(RefusedId::of(r))),
         );
         v.push(ConnLine::AddKey);
     }
@@ -439,11 +461,11 @@ impl ConnectionPage {
             return false;
         }
         match self.focused() {
-            Some(ConnLine::Refused(Some(key), _)) => {
+            Some(ConnLine::Refused(RefusedId::Key(key))) => {
                 self.edit = Some((ConnEdit::Name { key }, String::new()));
                 true
             }
-            Some(ConnLine::Refused(None, _)) => {
+            Some(ConnLine::Refused(RefusedId::Keyless { .. })) => {
                 self.error = Some(
                     "that peer did not use CURVE: it has no key to authorize (an old or foreign \
                      client)"

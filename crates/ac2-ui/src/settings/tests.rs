@@ -196,8 +196,13 @@ fn connection_lines_authorize_and_revoke() {
     assert_eq!(lines[7], ConnLine::Authorized("laptop".into()));
     assert_eq!(lines[8], ConnLine::Authorized("phone".into()));
     assert_eq!(lines[9], ConnLine::Authorized("pupu".into()));
-    assert!(matches!(&lines[10], ConnLine::Refused(Some(_), a) if a == "192.168.1.40"));
-    assert!(matches!(&lines[11], ConnLine::Refused(None, _)));
+    assert!(matches!(&lines[10], ConnLine::Refused(RefusedId::Key(_))));
+    assert_eq!(
+        lines[11],
+        ConnLine::Refused(RefusedId::Keyless {
+            address: "192.168.1.41".into()
+        })
+    );
     assert_eq!(lines[12], ConnLine::AddKey);
     assert_eq!(p.enter(), Some(ConnAction::Reconnect));
     assert_eq!(p.toggle(1), None);

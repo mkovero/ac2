@@ -32,8 +32,8 @@ mod pairing;
 mod rig;
 mod signal;
 pub use connection::{
-    ClientKey, ConnAction, ConnEdit, ConnLine, ConnectionPage, SERVER_INFO_EVERY_S, conn_line_text,
-    conn_lines, link_lines, start_local_text, stop_on_quit_text,
+    ClientKey, ConnAction, ConnEdit, ConnLine, ConnectionPage, RefusedId, SERVER_INFO_EVERY_S,
+    conn_line_text, conn_lines, link_lines, start_local_text, stop_on_quit_text,
 };
 pub use display::{
     DisplayRow, DisplaySwitches, PaneViews, QUALITY_3D_UNAVAILABLE, SPL_HOLDS_MS, bar_ease_text,

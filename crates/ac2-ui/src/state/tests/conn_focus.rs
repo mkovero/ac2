@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::focus_line::LINE_WENT;
-use crate::settings::{ConnLine, Page};
+use crate::settings::{ConnEdit, ConnLine, Page, RefusedId};
 use ac2_proto::model::ServerInfo;
 
 fn page(t: &T) -> &crate::settings::ConnectionPage {
@@ -166,16 +166,11 @@ fn a_calibration_added_above_leaves_delete_on_its_line() {
 }
 
 fn click(t: &mut T, i: usize) -> Vec<Request> {
-    t.st
-        .apply(Msg::Settings(SettingsMsg::Connection(i)), &t.keys)
+    t.st.apply(Msg::Settings(SettingsMsg::Connection(i)), &t.keys)
 }
 
 fn row_of(t: &T, l: &ConnLine) -> usize {
-    page(t)
-        .lines()
-        .iter()
-        .position(|x| x == l)
-        .expect("listed")
+    page(t).lines().iter().position(|x| x == l).expect("listed")
 }
 
 /// Delete pressed once on a client, which then goes with an answer; in that pass a click
@@ -226,4 +221,59 @@ fn a_click_on_the_lines_as_drawn_acts() {
     let row = row_of(&t, &ConnLine::AddKey);
     click(&mut t, row);
     assert!(page(&t).edit.is_some());
+}
+
+/// The sample daemon's info with its keyed refusal knocking from another address.
+fn refused_moved() -> ServerInfo {
+    let mut info = ac2_proto::samples::server_info();
+    let r = &mut info.network.refused.as_mut().expect("refusals")[0];
+    assert!(r.key.is_some());
+    r.address = "10.0.0.7".into();
+    info
+}
+
+fn refused_key() -> RefusedId {
+    let info = ac2_proto::samples::server_info();
+    RefusedId::Key(
+        info.network.refused.expect("refusals")[0]
+            .key
+            .clone()
+            .expect("a key"),
+    )
+}
+
+/// A refused key knocking from another address is the same line: the focus stays on it and
+/// Enter, in the same pass, asks its name.
+#[test]
+fn a_refused_keys_new_address_keeps_the_focus_on_it() {
+    let mut t = shown(ac2_proto::samples::server_info());
+    focus(&mut t, ConnLine::Refused(refused_key()));
+    answer(&mut t, refused_moved());
+    assert_eq!(page(&t).focused(), Some(ConnLine::Refused(refused_key())));
+    assert!(!page(&t).focus.landed());
+    t.key("Enter");
+    assert!(
+        matches!(&page(&t).edit, Some((ConnEdit::Name { .. }, _))),
+        "{:?}",
+        page(&t).notice
+    );
+}
+
+/// The keyed refusal above the focused keyless one moves address: the lines are the same,
+/// and nothing is held.
+#[test]
+fn a_refused_keys_new_address_above_leaves_the_focus_alone() {
+    let mut t = shown(ac2_proto::samples::server_info());
+    let keyless = ConnLine::Refused(RefusedId::Keyless {
+        address: "192.168.1.41".into(),
+    });
+    focus(&mut t, keyless.clone());
+    let at = page(&t).focus_index();
+    answer(&mut t, refused_moved());
+    assert_eq!(page(&t).focused(), Some(keyless));
+    assert_eq!(page(&t).focus_index(), at);
+    assert!(!page(&t).focus.landed());
+    t.key("Enter");
+    assert_ne!(page(&t).notice.as_deref(), Some(LINE_WENT));
+    assert!(page(&t).error.is_some(), "no key to authorize");
 }
