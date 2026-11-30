@@ -397,7 +397,7 @@ impl AppState {
             C::GrowPane => self.resize_pane(true),
             C::ShrinkPane => self.resize_pane(false),
             C::SweepNew => self.open_sweep_dialog(keymap, out),
-            C::DistortionUnit => self.toggle_distortion_unit(),
+            C::DistortionUnit => self.toggle_distortion_unit(self.layout.focus),
             C::DynamicsLevelDown => self.dynamics_step(-1, 0),
             C::DynamicsLevelUp => self.dynamics_step(1, 0),
             C::DynamicsShorter => self.dynamics_step(0, -1),

@@ -354,12 +354,14 @@ fn display_page_changes_apply_at_once_and_are_remembered() {
     t.key("Down");
     assert_eq!(settings(&t).display, DisplayRow::LeqStyle);
     t.key("Right");
-    assert_eq!(t.st.view.spl.layout.style, ac2_scene::view::LeqStyle::Tiles);
-    assert_eq!(t.st.prefs.leq, t.st.view.spl.layout);
+    // The SPL pane's, the one the keys mean: there is one in the grid.
+    let spl = t.st.lead(PaneKind::Spl).expect("an SPL pane");
+    let leq = |t: &T| t.st.pane_modes(spl).leq;
+    assert_eq!(leq(&t).style, ac2_scene::view::LeqStyle::Tiles);
     assert!(t.st.prefs_dirty);
     t.key("Down");
     t.key("Right");
-    assert!(t.st.prefs.leq.history);
+    assert!(leq(&t).history);
     // A layout row leaves the pane's view and the focus as they were.
     assert_eq!(t.focus_kind(), focus);
     t.key("Down");
@@ -441,13 +443,13 @@ fn display_page_changes_apply_at_once_and_are_remembered() {
     t.key("Down");
     t.key("Right");
     assert_eq!(
-        t.st.view.distortion.unit,
+        t.st.kind_modes(PaneKind::Distortion).distortion_unit,
         ac2_scene::view::DistortionUnit::Percent
     );
     t.key("Down");
     t.key("Right");
     assert_eq!(
-        t.st.view.tf.coherence_placement,
+        t.st.kind_modes(PaneKind::Transfer).coherence_placement,
         ac2_scene::view::CoherencePlacement::OverlayOnMagnitude
     );
     t.key("Down");
@@ -514,12 +516,13 @@ fn display_page_changes_apply_at_once_and_are_remembered() {
             ..PaneLevels::default()
         },
     );
-    t.st.view.ir.axes.level_db = ac2_scene::axis::Range { lo: -40.0, hi: 0.0 };
+    t.st.layout.view_mut(f).expect("pane").modes.ir.level_db =
+        ac2_scene::axis::Range { lo: -40.0, hi: 0.0 };
     t.key("Enter");
     assert_eq!(t.st.pane_levels(f), PaneLevels::default());
     assert_eq!(
-        crate::prefs::IrLevelPrefs::of(&t.st.view),
-        crate::prefs::IrLevelPrefs::default()
+        t.st.pane_modes(f).ir.level_db,
+        ac2_scene::view::IrAxes::DEFAULT_LEVEL_DB
     );
     assert!(t.st.prefs_dirty);
 }

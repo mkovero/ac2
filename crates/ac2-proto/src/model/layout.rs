@@ -1,13 +1,17 @@
 //! A measurement's pane layout (`meas.layout`): the panes a client shows while that
 //! measurement is selected. The arrangement, what each pane draws, the measurement each
-//! pane was picked to show, the level ranges the operator set on it and where they dropped
-//! the plates over its plot (and their text size) travel; which pane has the keyboard, a maximised or full-screen pane and the window stay with each client.
+//! pane was picked to show, the level ranges the operator set on it, where they dropped
+//! the plates over its plot (and their text size) and how each pane draws (its display
+//! settings, the frequency axis among them) travel; which pane has the keyboard, a
+//! maximised or full-screen pane and the window stay with each client.
 
 use serde::{Deserialize, Serialize};
 
 use crate::units::{MeasId, RigId, TraceId, WalkId};
 
+mod display_pane;
 mod dynamics_pane;
+pub use display_pane::*;
 pub use dynamics_pane::*;
 
 /// The pane tree: a leaf is a pane, a split shares its rectangle between two subtrees.
@@ -239,6 +243,9 @@ pub struct LayoutPane {
     /// The min / max band behind the live curves is on. The switch alone: what a band held
     /// is of the frames this client drew, so one put on again starts empty.
     pub min_max: bool,
+    /// How the pane draws: phase, coherence, distortion unit, impulse-response axes, Leq
+    /// windows, legend, and the shared frequency axis.
+    pub display: PaneDisplay,
     /// What the pane shows, each reference with its rig. A reference naming something its
     /// rig does not hold (yet) waits: it is never swapped for a stand-in.
     pub content: PaneContent,
@@ -584,6 +591,7 @@ impl PaneLayout {
         for p in self.panes() {
             p.spectrum_camera.check()?;
             p.dynamics.check()?;
+            p.display.check()?;
             let fits = match (&p.content, p.kind) {
                 (PaneContent::Nothing, _) => true,
                 (PaneContent::Curves { .. }, k) => k.draws_curves(),

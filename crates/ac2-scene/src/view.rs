@@ -310,15 +310,20 @@ pub enum PhaseView {
 }
 
 impl PhaseView {
+    /// Unwrapped at its default range.
+    pub const UNWRAPPED: Self = Self::Unwrapped {
+        range: Range::new(-720.0, 180.0),
+    };
+    /// Group delay at its default range.
+    pub const GROUP_DELAY: Self = Self::GroupDelay {
+        range_ms: Range::new(-2.0, 10.0),
+    };
+
     /// Shift+P: wrapped → unwrapped → group delay → wrapped, each view at its default range.
     pub fn next(self) -> Self {
         match self {
-            Self::Wrapped => Self::Unwrapped {
-                range: Range::new(-720.0, 180.0),
-            },
-            Self::Unwrapped { .. } => Self::GroupDelay {
-                range_ms: Range::new(-2.0, 10.0),
-            },
+            Self::Wrapped => Self::UNWRAPPED,
+            Self::Unwrapped { .. } => Self::GROUP_DELAY,
             Self::GroupDelay { .. } => Self::Wrapped,
         }
     }

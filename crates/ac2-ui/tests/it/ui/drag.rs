@@ -26,6 +26,7 @@ fn two_panes() -> ac2_ui::prefs::UiPrefs {
         },
         focus: PaneId(1),
         views: vec![pane(1, PaneKind::Transfer), pane(2, PaneKind::Spectrum)],
+        freq: Default::default(),
     }));
     p
 }

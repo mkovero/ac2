@@ -93,7 +93,7 @@ fn slow_leq_limits_go_over_and_recover_from_the_app() -> R {
         "the SPL pane shows the windows"
     );
     assert_eq!(d.st.layout.focus_kind(), PaneKind::Spl);
-    assert_eq!(d.st.view.spl.layout.style, LeqStyle::Columns);
+    assert_eq!(d.st.modes().leq.style, LeqStyle::Columns);
     let th = Theme::dark();
     let red = th.banner_fault.background;
     let column_is = |s: &AppState, i: usize, f: &dyn Fn(Color, Color) -> bool| {

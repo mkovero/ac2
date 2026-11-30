@@ -228,36 +228,39 @@ fn the_ir_pane_zooms_pans_and_reads_from_the_mouse() -> R {
     let full = d.st.ir_extent(IrPane::Live).ok_or("extent")?;
     // Wheel up (about four notches) with the pointer on t = 0.
     d.send(Msg::IrNav(
-        IrPane::Live,
+        d.st.layout.focus,
         IrNavMsg::Zoom {
             about_ms: 0.0,
             factor: 4.0,
         },
     ));
-    let r = d.st.view.ir.axes.time_ms.ok_or("zoomed")?;
+    let r = d.st.modes().ir.time_ms.ok_or("zoomed")?;
     assert!((r.span() - full.full.span() / 4.0).abs() < 1e-9, "{r:?}");
     let frac = |r: ac2_scene::axis::Range| -r.lo / r.span();
     assert!((frac(r) - frac(full.full)).abs() < 1e-9, "t = 0 stays put");
     // A drag of a tenth of the width to the right shows earlier times.
     d.send(Msg::IrNav(
-        IrPane::Live,
+        d.st.layout.focus,
         IrNavMsg::Pan {
             ms: -r.span() / 10.0,
         },
     ));
-    let p = d.st.view.ir.axes.time_ms.ok_or("panned")?;
+    let p = d.st.modes().ir.time_ms.ok_or("panned")?;
     assert!((p.lo - (r.lo - r.span() / 10.0)).abs() < 1e-9, "{p:?}");
     d.send(Msg::IrNav(
-        IrPane::Live,
+        d.st.layout.focus,
         IrNavMsg::ValueZoom {
             about: Some(0.0),
             factor: 2.0,
         },
     ));
-    let a = d.st.view.ir.axes.amplitude.ok_or("amplitude")?;
+    let a = d.st.modes().ir.amplitude.ok_or("amplitude")?;
     assert!((a.lo + a.hi).abs() < 1e-9, "zoomed about 0: {a:?}");
     // A click at the arrival: the cursor on its sample, the readout that sample's value.
-    d.send(Msg::IrNav(IrPane::Live, IrNavMsg::Cursor { t_ms: 0.0 }));
+    d.send(Msg::IrNav(
+        d.st.layout.focus,
+        IrNavMsg::Cursor { t_ms: 0.0 },
+    ));
     let now = ac2_ui::scenes::Now {
         instant: Instant::now(),
         wall: ac2_proto::units::WallNs(0),
@@ -858,7 +861,7 @@ fn ir_pane_of_a_stopped_measurement() -> R {
     d.key("Ctrl+K");
     d.send(Msg::Text("comparison cursor".into()));
     d.key("Enter");
-    let ax = d.st.view.ir.axes;
+    let ax = d.st.modes().ir;
     assert!(ax.time_ms.is_some(), "time zoomed");
     assert!(ax.amplitude.is_some(), "amplitude zoomed");
     assert!(ax.cursor_ms.is_some(), "the time cursor");

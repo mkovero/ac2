@@ -218,11 +218,15 @@ struct PaneEntryFile {
     levels: Option<PaneLevelsFile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     plates: Option<PanePlatesFile>,
+    /// How the pane draws (the frequency axis in it is every pane's); absent: the defaults.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    display: Option<ac2_proto::model::layout::PaneDisplay>,
 }
 
 impl PaneEntryFile {
-    fn of(p: &PanePrefs) -> Self {
+    fn of(p: &PanePrefs, freq: ac2_scene::view::FreqRange) -> Self {
         let m = &p.modes;
+        let display = crate::state::wire_display(m, freq);
         Self {
             id: p.id.0,
             kind: PaneFile::of(p.kind),
@@ -272,11 +276,25 @@ impl PaneEntryFile {
             dynamics: DynamicsFile::of(&m.dynamics),
             levels: PaneLevelsFile::of(&p.levels),
             plates: PanePlatesFile::of(&p.plates),
+            display: (display != Default::default()).then_some(display),
+        }
+    }
+
+    /// The pane's display settings, when written and showable; ones edited out of range
+    /// are the defaults (with a warning), as a camera is.
+    fn display(&self) -> Option<ac2_proto::model::layout::PaneDisplay> {
+        let d = self.display?;
+        match d.check() {
+            Ok(()) => Some(d),
+            Err(e) => {
+                tracing::warn!("ui.toml: pane {}: display settings dropped: {e}", self.id);
+                None
+            }
         }
     }
 
     fn parse(&self) -> PanePrefs {
-        PanePrefs {
+        let mut p = PanePrefs {
             id: PaneId(self.id),
             kind: self.kind.pane(),
             measurement: self.measurement.clone(),
@@ -351,10 +369,15 @@ impl PaneEntryFile {
                     .unwrap_or_default(),
                 chrome: self.chrome.chrome(),
                 min_max: self.min_max,
+                ..PaneModes::default()
             },
             levels: PaneLevelsFile::parse(self.levels.as_ref(), self.id),
             plates: PanePlatesFile::parse(self.plates.as_ref(), self.id),
+        };
+        if let Some(d) = self.display() {
+            crate::state::set_display(&mut p.modes, &d);
         }
+        p
     }
 }
 
@@ -369,8 +392,6 @@ pub(super) struct LayoutFile {
     fullscreen: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     panes_only: bool,
-    #[serde(default = "unit_db")]
-    distortion_unit: UnitFile,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     hidden: Vec<String>,
     /// Last: tables.
@@ -386,10 +407,6 @@ pub(super) struct LayoutFile {
 
 fn spl_meter_leq() -> ViewName<SplViewFile> {
     ViewName::Known(SplViewFile::MeterLeq)
-}
-
-fn unit_db() -> UnitFile {
-    UnitFile::Db
 }
 
 fn yes() -> bool {
@@ -449,10 +466,19 @@ impl LayoutFile {
                 .map(PaneEntryFile::parse)
                 .filter(|p| leaves.contains(&p.id))
                 .collect();
+            let display = self
+                .panes
+                .iter()
+                .find(|p| leaves.contains(&PaneId(p.id)))
+                .and_then(PaneEntryFile::display);
             Some(PanesPrefs {
                 focus: self.focus.map_or(leaves[0], PaneId),
                 root,
                 views,
+                freq: display
+                    .as_ref()
+                    .map(crate::state::freq_of)
+                    .unwrap_or_default(),
             })
         });
         LayoutPrefs {
@@ -460,10 +486,6 @@ impl LayoutFile {
             maximized: self.maximized,
             fullscreen: self.fullscreen,
             panes_only: self.panes_only,
-            distortion_unit: match self.distortion_unit {
-                UnitFile::Db => DistortionUnit::Db,
-                UnitFile::Percent => DistortionUnit::Percent,
-            },
             hidden: self.hidden.into_iter().collect(),
         }
     }
@@ -474,16 +496,17 @@ impl LayoutFile {
             maximized: l.maximized,
             fullscreen: l.fullscreen,
             panes_only: l.panes_only,
-            distortion_unit: match l.distortion_unit {
-                DistortionUnit::Db => UnitFile::Db,
-                DistortionUnit::Percent => UnitFile::Percent,
-            },
             hidden: l.hidden.iter().cloned().collect(),
             tree: l.panes.as_ref().map(|p| NodeFile::of(&p.root)),
             panes: l
                 .panes
                 .as_ref()
-                .map(|p| p.views.iter().map(PaneEntryFile::of).collect())
+                .map(|p| {
+                    p.views
+                        .iter()
+                        .map(|v| PaneEntryFile::of(v, p.freq))
+                        .collect()
+                })
                 .unwrap_or_default(),
             unknown: BTreeMap::new(),
         }

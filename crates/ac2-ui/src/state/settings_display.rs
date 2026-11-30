@@ -4,7 +4,7 @@
 use ac2_scene::view::{CoherencePlacement, DistortionUnit, LeqStyle};
 use eframe::egui::Key;
 
-use super::{AppState, Overlay, PaneKind};
+use super::{AppState, Overlay, PaneId, PaneKind};
 use crate::keys::Chord;
 use crate::settings::{DisplayRow, step_hold, step_theme};
 
@@ -62,13 +62,7 @@ impl AppState {
                 } else {
                     PaneKind::Distortion
                 };
-                let Some(pane) = self.lead(kind) else {
-                    self.warn(format!(
-                        "no {} pane: a {} measurement selected in the list shows one in the \
-                         focused pane",
-                        kind.title(),
-                        kind.what()
-                    ));
+                let Some(pane) = self.settings_pane(kind) else {
                     return;
                 };
                 let focus = self.layout.focus;
@@ -76,9 +70,13 @@ impl AppState {
                 self.step_view(d > 0);
                 self.layout.set_focus(focus);
             }
-            // The palette's commands without focusing a pane: the page stays in front.
-            DisplayRow::LeqStyle if d != 0 => self.toggle_leq_layout(false),
-            DisplayRow::LeqHistory if d != 0 => self.toggle_leq_layout(true),
+            // The palette's commands without focusing a pane: the page stays in front. A
+            // pane's own setting is the one of the pane of its kind the keys mean.
+            DisplayRow::LeqStyle | DisplayRow::LeqHistory if d != 0 => {
+                if let Some(pane) = self.settings_pane(PaneKind::Spl) {
+                    self.toggle_leq_layout(pane, row == DisplayRow::LeqHistory);
+                }
+            }
             DisplayRow::LeqBars if d != 0 => self.toggle_bar_ease(),
             DisplayRow::LeqScale if d != 0 => self.toggle_shared_scale(),
             DisplayRow::LevelFollow if d != 0 => self.toggle_level_follow(),
@@ -86,8 +84,16 @@ impl AppState {
             DisplayRow::Quality3d if d != 0 => self.step_quality_3d(d),
             DisplayRow::SpikeSpacing3d if d != 0 => self.step_spike_spacing(d.signum()),
             DisplayRow::InvertDrag3d if d != 0 => self.toggle_invert_drag_3d(),
-            DisplayRow::DistortionUnit if d != 0 => self.toggle_distortion_unit(),
-            DisplayRow::Coherence if d != 0 => self.toggle_coherence_placement(),
+            DisplayRow::DistortionUnit if d != 0 => {
+                if let Some(pane) = self.settings_pane(PaneKind::Distortion) {
+                    self.toggle_distortion_unit(pane);
+                }
+            }
+            DisplayRow::Coherence if d != 0 => {
+                if let Some(pane) = self.settings_pane(PaneKind::Transfer) {
+                    self.toggle_coherence_placement(pane);
+                }
+            }
             DisplayRow::ResolutionMarker if d != 0 => self.toggle_resolution_marker(),
             DisplayRow::RangeBand if d != 0 => self.toggle_range_band(),
             DisplayRow::SimHints if d != 0 => self.toggle_sim_hints(),
@@ -110,7 +116,9 @@ impl AppState {
                 self.level_axes.pane_levels.clear();
                 self.level_axes.level_set.clear();
                 self.hold_all_levels();
-                crate::prefs::IrLevelPrefs::default().apply(&mut self.view);
+                for v in self.layout.views.values_mut() {
+                    v.modes.ir.level_db = ac2_scene::view::IrAxes::DEFAULT_LEVEL_DB;
+                }
                 self.toast("every pane's level axis is back at its default");
             }
             _ => {}
@@ -283,9 +291,26 @@ impl AppState {
         self.toast(said);
     }
 
-    /// Columns ↔ tiles, or the history strip on / off; remembered in the prefs.
-    pub(super) fn toggle_leq_layout(&mut self, history: bool) {
-        let l = &mut self.view.spl.layout;
+    /// The pane of `kind` a Display row acts on: the one the keys mean (focused or last
+    /// focused); none, with a warning saying how to get one.
+    fn settings_pane(&mut self, kind: PaneKind) -> Option<PaneId> {
+        let pane = self.lead(kind);
+        if pane.is_none() {
+            self.warn(format!(
+                "no {} pane: a {} measurement selected in the list shows one in the focused pane",
+                kind.title(),
+                kind.what()
+            ));
+        }
+        pane
+    }
+
+    /// Pane `pane`'s Leq windows: columns ↔ tiles, or the history strip on / off.
+    pub(super) fn toggle_leq_layout(&mut self, pane: PaneId, history: bool) {
+        let Some(v) = self.layout.view_mut(pane) else {
+            return;
+        };
+        let l = &mut v.modes.leq;
         if history {
             l.history = !l.history;
         } else {
@@ -294,20 +319,37 @@ impl AppState {
                 LeqStyle::Tiles => LeqStyle::Columns,
             };
         }
-        self.prefs.leq = self.view.spl.layout;
         self.prefs_dirty = true;
     }
 
-    pub(super) fn toggle_distortion_unit(&mut self) {
-        let u = &mut self.view.distortion.unit;
-        *u = match *u {
-            DistortionUnit::Db => DistortionUnit::Percent,
-            DistortionUnit::Percent => DistortionUnit::Db,
+    /// Pane `pane`'s distortion unit: dB ↔ %.
+    pub(super) fn toggle_distortion_unit(&mut self, pane: PaneId) {
+        let Some(u) = self.layout.view(pane).map(|v| v.modes.distortion_unit) else {
+            return;
         };
+        self.set_distortion_unit(
+            pane,
+            match u {
+                DistortionUnit::Db => DistortionUnit::Percent,
+                DistortionUnit::Percent => DistortionUnit::Db,
+            },
+        );
     }
 
-    pub(super) fn toggle_coherence_placement(&mut self) {
-        let c = &mut self.view.tf.coherence_placement;
+    /// Pane `pane`'s distortion unit set to `unit` (its title's dB | % toggle).
+    pub(super) fn set_distortion_unit(&mut self, pane: PaneId, unit: DistortionUnit) {
+        if let Some(v) = self.layout.view_mut(pane) {
+            v.modes.distortion_unit = unit;
+            self.prefs_dirty = true;
+        }
+    }
+
+    /// Pane `pane`'s coherence: in a pane of its own ↔ over the magnitude.
+    pub(super) fn toggle_coherence_placement(&mut self, pane: PaneId) {
+        let Some(v) = self.layout.view_mut(pane) else {
+            return;
+        };
+        let c = &mut v.modes.coherence_placement;
         *c = match *c {
             CoherencePlacement::Pane => CoherencePlacement::OverlayOnMagnitude,
             CoherencePlacement::OverlayOnMagnitude => CoherencePlacement::Pane,

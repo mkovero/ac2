@@ -269,7 +269,9 @@ fn unwrapped_phase_or_group_delay_wants_no_stage_in_any_view() {
             range_ms: ac2_scene::axis::Range::new(-2.0, 10.0),
         },
     ] {
-        t.st.view.tf.phase = phase;
+        for v in t.st.layout.views.values_mut() {
+            v.modes.phase = phase;
+        }
         assert_eq!(stages(&t), [], "{phase:?}");
     }
 }
@@ -407,9 +409,7 @@ fn what_each_view_wants() {
                     .expect("pane")
                     .modes
                     .transfer = TransferView::Phase;
-                t.st.view.tf.phase = PhaseView::Unwrapped {
-                    range: ac2_scene::axis::Range::new(-720.0, 180.0),
-                };
+                t.st.layout.view_mut(PaneId(1)).expect("pane").modes.phase = PhaseView::UNWRAPPED;
             },
             &[],
         ),

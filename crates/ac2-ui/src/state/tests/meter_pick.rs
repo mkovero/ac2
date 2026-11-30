@@ -19,6 +19,7 @@ fn spl_pane(meas: u32) -> PaneLayout {
             dynamics: ac2_proto::model::layout::DynamicsPane::default(),
             chrome: wire::PlotChrome::Full,
             min_max: false,
+            display: Default::default(),
             content: meter(meas),
             levels: wire::LayoutLevels::default(),
             plates: wire::LayoutPlates::default(),

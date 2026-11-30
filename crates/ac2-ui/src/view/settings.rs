@@ -487,9 +487,13 @@ fn display_page(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome, msg: &m
         crate::settings::PaneViews {
             spectrum: st.kind_modes(crate::state::PaneKind::Spectrum).spectrum,
             sweep: st.kind_modes(crate::state::PaneKind::Distortion).sweep,
-            leq: st.view.spl.layout,
-            distortion_unit: st.view.distortion.unit,
-            coherence: st.view.tf.coherence_placement,
+            leq: st.kind_modes(crate::state::PaneKind::Spl).leq,
+            distortion_unit: st
+                .kind_modes(crate::state::PaneKind::Distortion)
+                .distortion_unit,
+            coherence: st
+                .kind_modes(crate::state::PaneKind::Transfer)
+                .coherence_placement,
         },
         st.view.jump_prominence_db,
         st.prefs.advice,

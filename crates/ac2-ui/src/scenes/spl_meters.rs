@@ -264,7 +264,7 @@ fn leq_view<'a>(
             Freshness::Fresh { .. } => None,
         },
         scale: f.meta.scale,
-        layout: st.view.spl.layout,
+        layout: st.pane_modes(pane).leq,
         run: f
             .meta
             .run
@@ -284,7 +284,7 @@ fn leq_columns_scale(
 ) -> Option<(ac2_proto::model::LevelScale, ac2_scene::axis::Range)> {
     if st.layout.kind(pane) != crate::state::PaneKind::Spl
         || !matches!(st.pane_modes(pane).spl, SplMode::Leq | SplMode::MeterLeq)
-        || st.view.spl.layout.style != ac2_scene::view::LeqStyle::Columns
+        || st.pane_modes(pane).leq.style != ac2_scene::view::LeqStyle::Columns
     {
         return None;
     }

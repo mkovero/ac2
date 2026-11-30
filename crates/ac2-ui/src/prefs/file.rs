@@ -74,8 +74,6 @@ struct File {
     /// Per `<rig id>/<backend>/<device id>` ([`rig_key`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     sessions: BTreeMap<String, RolesFile>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    leq: Option<LeqFile>,
     /// Written only when not the defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     advice: Option<AdviceFile>,
@@ -88,16 +86,6 @@ struct File {
         deserialize_with = "lenient_layout"
     )]
     layout: Option<LayoutFile>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    ir_levels: Option<IrLevelsFile>,
-    /// A `[legend]` that does not parse is dropped (with a warning in the log), as the
-    /// layout is: a legend shown again costs a key, a whole file set aside costs much more.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "lenient_legend"
-    )]
-    legend: Option<LegendsFile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     window: Option<WindowFile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -114,48 +102,6 @@ struct File {
     /// one stale or mistyped setting costs only itself, never the rest of the file.
     #[serde(flatten, skip_serializing)]
     unknown: BTreeMap<String, toml::Value>,
-}
-
-/// Legends per pane; only the transfer pane's moves.
-#[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LegendsFile {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    transfer: Option<LegendFile>,
-}
-
-/// A legend's choices; one left out is the default.
-#[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LegendFile {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    hidden: Option<bool>,
-}
-
-fn lenient_legend<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<LegendsFile>, D::Error> {
-    let v = toml::Value::deserialize(d)?;
-    match LegendsFile::deserialize(v) {
-        Ok(l) => Ok(Some(l)),
-        Err(e) => {
-            tracing::warn!("ui.toml: [legend] dropped, the legend shown: {e}");
-            Ok(None)
-        }
-    }
-}
-
-impl LegendFile {
-    fn parse(&self) -> LegendPrefs {
-        LegendPrefs {
-            hidden: self.hidden.unwrap_or(false),
-        }
-    }
-
-    /// Only the choices moved off their defaults.
-    fn from_prefs(l: &LegendPrefs) -> Option<LegendsFile> {
-        l.hidden.then_some(LegendsFile {
-            transfer: Some(Self { hidden: Some(true) }),
-        })
-    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -269,44 +215,6 @@ impl ThemeFile {
 /// `[low, high]` dB as a range: finite, low below high, within what the axis can show.
 fn level_range([lo, hi]: [f64; 2]) -> Option<Range> {
     (lo.is_finite() && hi.is_finite() && lo < hi).then(|| level::clamp(Range::new(lo, hi)))
-}
-
-/// `[ir_levels]`: the impulse-response views' dB axes, `[low, high]` dB re peak; one left
-/// out is the default.
-#[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct IrLevelsFile {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    transfer: Option<[f64; 2]>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    sweep: Option<[f64; 2]>,
-}
-
-impl IrLevelsFile {
-    fn parse(&self) -> Result<IrLevelPrefs, String> {
-        let d = IrLevelPrefs::default();
-        let range = |name: &str, v: Option<[f64; 2]>, default: Range| match v {
-            None => Ok(default),
-            Some(v) => level_range(v).ok_or_else(|| {
-                format!("ui.toml: ir_levels.{name} must be [low, high] in dB, low below high")
-            }),
-        };
-        Ok(IrLevelPrefs {
-            transfer: range("transfer", self.transfer, d.transfer)?,
-            sweep: range("sweep", self.sweep, d.sweep)?,
-        })
-    }
-
-    /// Only the ranges moved off their defaults.
-    fn from_prefs(l: &IrLevelPrefs) -> Option<Self> {
-        let d = IrLevelPrefs::default();
-        let v = |r: Range, default: Range| (r != default).then_some([r.lo, r.hi]);
-        let f = Self {
-            transfer: v(l.transfer, d.transfer),
-            sweep: v(l.sweep, d.sweep),
-        };
-        (*l != d).then_some(f)
-    }
 }
 
 /// A pane's level axes the operator set (`[layout.panes.levels]` under its
@@ -544,13 +452,6 @@ pub(super) enum SweepViewFile {
     Room,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(super) enum UnitFile {
-    Db,
-    Percent,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum ChromeFile {
@@ -595,21 +496,6 @@ struct WindowFile {
     x: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     y: Option<i32>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum StyleFile {
-    Columns,
-    Tiles,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LeqFile {
-    style: StyleFile,
-    #[serde(default)]
-    history: bool,
 }
 
 /// The headroom advice; a missing key keeps its default.
@@ -735,13 +621,6 @@ impl UiPrefs {
                 sessions.insert(k, roles);
             }
         }
-        let leq = f.leq.map_or_else(LeqLayout::default, |l| LeqLayout {
-            style: match l.style {
-                StyleFile::Columns => LeqStyle::Columns,
-                StyleFile::Tiles => LeqStyle::Tiles,
-            },
-            history: l.history,
-        });
         if let Some(ms) = f.spl_hold_ms
             && !SPL_HOLD_MS.contains(&ms)
         {
@@ -791,7 +670,6 @@ impl UiPrefs {
             outputs,
             stimulus: super::stim_file::read(&f.stimulus),
             sessions,
-            leq,
             key_hints: f.key_hints.unwrap_or(true),
             warning_toasts: f.warning_toasts.unwrap_or(true),
             stop_transfers_with_stimulus: f.stop_transfers_with_stimulus.unwrap_or(true),
@@ -834,21 +712,9 @@ impl UiPrefs {
                 .transpose()?
                 .unwrap_or_default(),
             layout: f.layout.map(LayoutFile::parse).unwrap_or_default(),
-            ir_levels: f
-                .ir_levels
-                .as_ref()
-                .map(IrLevelsFile::parse)
-                .transpose()?
-                .unwrap_or_default(),
             window,
             theme: f.theme.map(ThemeFile::name),
             record_limit_min: f.record_limit_min,
-            legend: f
-                .legend
-                .as_ref()
-                .and_then(|l| l.transfer.as_ref())
-                .map(LegendFile::parse)
-                .unwrap_or_default(),
             recent_sessions: {
                 let mut r = f.recent_sessions;
                 r.truncate(MAX_RECENT_SESSIONS);
@@ -895,8 +761,6 @@ impl UiPrefs {
             record_limit_min: self.record_limit_min,
             layout: (self.layout != LayoutPrefs::default())
                 .then(|| LayoutFile::from_prefs(&self.layout)),
-            ir_levels: IrLevelsFile::from_prefs(&self.ir_levels),
-            legend: LegendFile::from_prefs(&self.legend),
             window: self.window.map(|w| WindowFile {
                 width: w.width,
                 height: w.height,
@@ -915,13 +779,6 @@ impl UiPrefs {
                 .iter()
                 .map(|(k, r)| (rig_key(k), RolesFile::from_roles(r)))
                 .collect(),
-            leq: (self.leq != LeqLayout::default()).then_some(LeqFile {
-                style: match self.leq.style {
-                    LeqStyle::Columns => StyleFile::Columns,
-                    LeqStyle::Tiles => StyleFile::Tiles,
-                },
-                history: self.leq.history,
-            }),
         };
         toml::to_string(&f).unwrap_or_default()
     }

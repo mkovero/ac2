@@ -22,7 +22,7 @@ fn browsing() -> (T, PaneId) {
         ac2_proto::frame::LeqFlags::LIMIT,
     ));
     t.key("Alt+4");
-    t.st.view.spl.layout.history = true;
+    t.st.modes_mut().leq.history = true;
     t.st.modes_mut().spl = SplMode::Leq;
     let pane = t.st.layout.focus;
     assert!(t.st.leq_strip_target().is_some());
@@ -262,7 +262,7 @@ fn a_click_places_the_strip_cursor_and_the_cursor_keys_move_it() {
         Some([0.25, 0.5])
     );
     // Without the strip the keys are the frequency cursor's again.
-    t.st.view.spl.layout.history = false;
+    t.st.modes_mut().leq.history = false;
     t.key("Shift+T");
     assert_eq!(t.st.leq_panes.cursors[&pane], (a + b) / 2.0);
     assert_ne!(t.st.view.cursor_hz, hz);

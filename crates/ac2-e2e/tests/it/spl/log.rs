@@ -86,9 +86,9 @@ fn slow_run_clock_and_a_new_log_from_the_app() -> R {
         d.key("G");
     }
     // The history strip is a set-once Display choice: the palette command (no key).
-    assert!(!d.st.view.spl.layout.history);
+    assert!(!d.st.modes().leq.history);
     d.send(Msg::Command(CommandId::SplLeqHistory));
-    assert!(d.st.view.spl.layout.history);
+    assert!(d.st.modes().leq.history);
     d.until("the run clock past 4 s", |s| {
         run_seconds(s).is_some_and(|t| t >= 4)
     })?;
@@ -234,10 +234,10 @@ fn slow_a_restarted_app_shows_the_history_from_the_log() -> R {
     {
         d.key("G");
     }
-    if !d.st.view.spl.layout.history {
+    if !d.st.modes().leq.history {
         d.send(Msg::Command(CommandId::SplLeqHistory));
     }
-    assert!(d.st.view.spl.layout.history);
+    assert!(d.st.modes().leq.history);
     let first = before[0].t;
     d.until("the history from before the restart", |s| {
         history_points(s).is_some_and(|(_, p)| p.first().is_some_and(|x| x.t <= first + 0.5))

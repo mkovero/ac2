@@ -257,8 +257,8 @@ pub(super) fn navigate(
         return;
     }
     let free = legend == LegendTook::Nothing;
-    if let Some((which, x, y)) = axes.ir {
-        navigate_ir(app, ui, resp, plot_rect, which, x, y, free);
+    if let Some((_, x, y)) = axes.ir {
+        navigate_ir(app, ui, resp, id, plot_rect, (x, y), free);
         return;
     }
     if pane == PaneKind::Spl {
@@ -558,10 +558,9 @@ pub(super) fn navigate_ir(
     app: &mut App,
     ui: &egui::Ui,
     resp: &egui::Response,
+    id: PaneId,
     plot_rect: egui::Rect,
-    which: IrPane,
-    x: Mapping,
-    y: Mapping,
+    (x, y): (Mapping, Mapping),
     free: bool,
 ) {
     let ms_at = |pos: egui::Pos2| x.from_px(pos.x - plot_rect.min.x);
@@ -569,14 +568,14 @@ pub(super) fn navigate_ir(
         && resp.clicked()
         && let Some(p) = resp.interact_pointer_pos()
     {
-        app.dispatch(Msg::IrNav(which, IrNavMsg::Cursor { t_ms: ms_at(p) }));
+        app.dispatch(Msg::IrNav(id, IrNavMsg::Cursor { t_ms: ms_at(p) }));
     }
     if free && resp.dragged() {
         let dx = resp.drag_delta().x;
         let len = x.len_px();
         if dx != 0.0 && len > 0.0 {
             app.dispatch(Msg::IrNav(
-                which,
+                id,
                 IrNavMsg::Pan {
                     ms: -f64::from(dx / len) * x.range.span(),
                 },
@@ -606,7 +605,7 @@ pub(super) fn navigate_ir(
             .map(|p| y.from_px(p.y - plot_rect.min.y))
             .filter(|v| v.is_finite());
         app.dispatch(Msg::IrNav(
-            which,
+            id,
             IrNavMsg::ValueZoom {
                 about,
                 factor: f64::from(zoom),
@@ -616,7 +615,7 @@ pub(super) fn navigate_ir(
     if shift && dx != 0.0 {
         // As on the level axes: wheel up shows higher values, a tenth of the span a notch.
         app.dispatch(Msg::IrNav(
-            which,
+            id,
             IrNavMsg::ValuePan {
                 by: f64::from(dx / 500.0) * y.range.span(),
             },
@@ -626,7 +625,7 @@ pub(super) fn navigate_ir(
         && let Some(p) = pos
     {
         app.dispatch(Msg::IrNav(
-            which,
+            id,
             IrNavMsg::Zoom {
                 about_ms: ms_at(p),
                 factor: f64::from((scroll / 200.0).exp()),

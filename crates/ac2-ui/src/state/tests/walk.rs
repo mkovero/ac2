@@ -533,6 +533,7 @@ fn a_walk_pane_keeps_its_walk() {
             dynamics: ac2_proto::model::layout::DynamicsPane::default(),
             chrome: wire::PlotChrome::Full,
             min_max: false,
+            display: Default::default(),
             content: wire::PaneContent::Walk {
                 rig: wire::RigRef::ThisRig,
                 walk: WalkId(1),

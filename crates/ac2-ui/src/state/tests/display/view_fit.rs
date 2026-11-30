@@ -6,7 +6,7 @@ use super::*;
 use crate::state::tests::ir_nav_tests::ir_event;
 use crate::state::tests::meas_display::transfer_frame;
 use crate::state::tests::sweep::sweep_once;
-use ac2_scene::view::{IrAxes, IrPane};
+use ac2_scene::view::IrAxes;
 
 /// What Shift+Home frames the focused pane's level axis to now: the default first, so the
 /// key's own range is what is read.
@@ -91,26 +91,23 @@ fn g_frames_the_impulse_response_views() {
         t.st.layout.focused().modes.transfer,
         TransferView::Ir(IrMode::Log)
     );
-    assert_eq!(
-        t.st.view.ir_axes(IrPane::Live).level_db,
-        IrAxes::DEFAULT_LEVEL_DB
-    );
+    assert_eq!(t.st.modes().ir.level_db, IrAxes::DEFAULT_LEVEL_DB);
     t.conn(ir_event(1));
-    let fit = t.st.view.ir_axes(IrPane::Live).level_db;
+    let fit = t.st.modes().ir.level_db;
     assert_ne!(fit, IrAxes::DEFAULT_LEVEL_DB, "the first IR is framed");
     t.key("Ctrl+Home");
     t.key("Shift+Home");
-    assert_eq!(t.st.view.ir_axes(IrPane::Live).level_db, fit);
+    assert_eq!(t.st.modes().ir.level_db, fit);
 
     // A zoom, then the ETC view and back: framed again on entry.
     t.key("Ctrl+I");
     t.key("G");
     t.key("Shift+G");
-    assert_eq!(t.st.view.ir_axes(IrPane::Live).level_db, fit);
+    assert_eq!(t.st.modes().ir.level_db, fit);
     // The linear view: the whole IR, the amplitude following the peak.
     t.key("I");
     t.key("Shift+G");
-    let a = t.st.view.ir_axes(IrPane::Live);
+    let a = t.st.modes().ir;
     assert_eq!((a.time_ms, a.amplitude), (None, None));
 }
 
@@ -134,9 +131,9 @@ fn g_frames_the_sweep_ir_views() {
         t.st.layout.focused().modes.sweep,
         ac2_scene::view::SweepMode::Ir(IrMode::Log)
     );
-    let fit = t.st.view.ir_axes(IrPane::Sweep).level_db;
+    let fit = t.st.modes().ir.level_db;
     assert_ne!(fit, IrAxes::DEFAULT_LEVEL_DB);
     t.key("Ctrl+Home");
     t.key("Shift+Home");
-    assert_eq!(t.st.view.ir_axes(IrPane::Sweep).level_db, fit);
+    assert_eq!(t.st.modes().ir.level_db, fit);
 }

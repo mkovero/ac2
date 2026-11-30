@@ -731,8 +731,8 @@ A `PaneLayout` is a tree: `{type: pane, pane: LayoutPane}` or `{type: split, axi
 column, ratio, a: PaneLayout, b: PaneLayout}` (`row`: `a` left; `column`: `a` on top;
 `ratio`: the share `a` takes, strictly between 0 and 1). `LayoutPane` is {`kind`,
 `transfer_view`, `spectrum_view`, `spectrum_camera`, `spl_view`, `sweep_view`,
-`programme_view`, `sweep_reference`, `dynamics`, `chrome`, `min_max`, `content`, `levels`,
-`plates`}
+`programme_view`, `sweep_reference`, `dynamics`, `chrome`, `min_max`, `display`, `content`,
+`levels`, `plates`}
 (snake_case enums, `ac2_proto::model::layout`): its kind (`transfer`, `spectrum`, `spl`,
 `distortion`, `programme`, `walk`, `dynamics`), the view of each kind it may be turned into (`spectrum_view`:
 `spectrum`, `spectrograph` or `spectrograph_3d`; `programme_view`:
@@ -740,7 +740,14 @@ column, ratio, a: PaneLayout, b: PaneLayout}` (`row`: `a` left; `column`: `a` on
 display switches (`sweep_reference`, bool: the sweep pane draws the reference input's own
 harmonics behind the measurement's; `min_max`, bool: the min / max band behind the live
 curves is on, the switch alone: what a band held is the drawing client's and is never
-sent, so a client showing the layout starts it empty), the
+sent, so a client showing the layout starts it empty), how it draws (`display`, required:
+{`freq_hz`: {`lo`, `hi`} Hz, the frequency axis, one for every pane of a client, so every
+pane of a layout carries the same; `phase_view`: `wrapped` \| `unwrapped` \| `group_delay`;
+`coherence_placement`: `pane` \| `overlay_on_magnitude`; `distortion_unit`: `db` \|
+`percent`; `ir_axes`: {`time_ms`, `amplitude`: {`lo`, `hi`} or nil for the whole response
+and the fitted amplitude, `level_db`: {`lo`, `hi`} dB re the peak}; `leq`: {`style`:
+`columns` \| `tiles`, `history` bool}; `legend_hidden` bool}; a frequency axis not above
+0 Hz or an axis not finite with `hi` above `lo` is refused with `invalid`), the
 Dynamics pane's view and picks (`dynamics`, required: {`view`: `steps` \| `envelopes` \|
 `release` \| `table`; `a`, `b`: a `DynamicsSide`, `{type: default}`, `{type: off}` (B only;
 A off is `invalid`) or `{type: curve, rig, trace, input}`; `step`: {`level` dBFS, `burst` s},

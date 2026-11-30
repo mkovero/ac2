@@ -200,11 +200,12 @@ pub(super) fn hints_tooltip(
 pub(super) fn unit_toggle(
     app: &mut App,
     ui: &egui::Ui,
+    pane: PaneId,
     title: egui::Rect,
     min_x: f32,
     ch: &Chrome,
 ) -> Option<f32> {
-    let current = app.state.view.distortion.unit;
+    let current = app.state.pane_modes(pane).distortion_unit;
     let tip = match app
         .keymap
         .key_hint(CommandId::DistortionUnit, Scope::Distortion)
@@ -275,7 +276,7 @@ pub(super) fn unit_toggle(
         egui::StrokeKind::Inside,
     );
     if let Some(u) = picked {
-        app.dispatch(Msg::DistortionUnit(u));
+        app.dispatch(Msg::DistortionUnit { pane, unit: u });
     }
     Some(left)
 }

@@ -24,6 +24,7 @@ fn split_spl(id: u32) -> PaneLayout {
             dynamics: ac2_proto::model::layout::DynamicsPane::default(),
             chrome: wire::PlotChrome::Full,
             min_max: false,
+            display: Default::default(),
             content: wire::PaneContent::Meter {
                 rig: wire::RigRef::ThisRig,
                 meas: MeasId(id),
@@ -199,6 +200,7 @@ fn field_layout(id: u32) -> PaneLayout {
                 sweep_reference: true,
                 chrome: wire::PlotChrome::Full,
                 min_max: false,
+                display: Default::default(),
                 dynamics: wire::DynamicsPane::default(),
                 content: wire::PaneContent::Pair {
                     rig: wire::RigRef::ThisRig,

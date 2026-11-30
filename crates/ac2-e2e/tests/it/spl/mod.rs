@@ -264,7 +264,7 @@ fn spl_pane_shows_meter_and_leq_from_an_empty_daemon() -> R {
                 // The caption names the meter once; on the stage, without the history,
                 // there is no caption.
                 && t.iter().filter(|l| l.starts_with("SPL 1 · ")).count()
-                    == usize::from(!s.stage_view() || s.view.spl.layout.history)
+                    == usize::from(!s.stage_view() || s.modes().leq.history)
                 && !t.iter().any(|l| l.starts_with("meter since"))
         })
     };

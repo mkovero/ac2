@@ -248,6 +248,25 @@ pub fn pane_layout() -> PaneLayout {
         },
         chrome: PlotChrome::Full,
         min_max: true,
+        display: PaneDisplay {
+            freq_hz: AxisSpan {
+                lo: 31.5,
+                hi: 16_000.0,
+            },
+            phase_view: PhaseView::GroupDelay,
+            coherence_placement: CoherencePlacement::OverlayOnMagnitude,
+            distortion_unit: DistortionUnit::Percent,
+            ir_axes: IrAxes {
+                time_ms: Some(AxisSpan { lo: -2.0, hi: 40.0 }),
+                amplitude: None,
+                level_db: AxisSpan { lo: -80.0, hi: 6.0 },
+            },
+            leq: LeqLayout {
+                style: LeqStyle::Tiles,
+                history: true,
+            },
+            legend_hidden: true,
+        },
         content: PaneContent::Nothing,
         levels: LayoutLevels::default(),
         plates: LayoutPlates::default(),

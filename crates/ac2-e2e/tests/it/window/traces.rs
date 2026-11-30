@@ -289,11 +289,11 @@ fn transfer_legend_many_curves() -> R {
 
     // Hidden, and kept so; the pane keeps its place.
     palette(&mut h, "hide legend");
-    assert!(h.state().state.view.legend.hidden);
+    assert!(h.state().state.pane_modes(id).legend_hidden);
     assert!(rects(&h).is_none());
-    assert!(h.state().state.prefs.legend.hidden);
     let kept = h.state().state.prefs.layout.panes.clone().ok_or("panes")?;
     let v = kept.views.iter().find(|v| v.id == id).ok_or("pane kept")?;
+    assert!(v.modes.legend_hidden);
     assert_eq!(v.plates.legend.at, Some([1.0, 1.0]));
     Ok(())
 }

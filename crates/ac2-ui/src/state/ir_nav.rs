@@ -141,7 +141,8 @@ impl AppState {
     /// range as drawn, fitted over every curve the picture draws.
     fn ir_shown(&self, p: IrPane) -> Option<(IrExtent, Range, Range)> {
         let f = self.ir_frame_of(p)?;
-        let axes = self.view.ir_axes(p);
+        let modes = self.modes();
+        let axes = &modes.ir;
         let others = self.ir_drawn(p);
         Some((
             ac2_scene::ir::extent(&f),
@@ -182,6 +183,12 @@ impl AppState {
             .collect()
     }
 
+    /// The axes of the focused pane's IR picture: each pane zooms its own, and the IR keys
+    /// and the mouse act on the focused one ([`Self::ir_target`]).
+    fn ir_axes_mut(&mut self) -> &mut IrAxes {
+        &mut self.modes_mut().ir
+    }
+
     /// The pane whose IR view the live picture is.
     fn ir_pane(&self) -> Option<crate::state::PaneId> {
         if self.layout.focused().shows_ir() {
@@ -204,14 +211,14 @@ impl AppState {
             return;
         };
         let about = about_ms.unwrap_or((t.lo + t.hi) / 2.0);
-        self.view.ir_axes_mut(p).time_ms = Some(e.bounds().zoom(t, about, factor));
+        self.ir_axes_mut().time_ms = Some(e.bounds().zoom(t, about, factor));
     }
 
     fn ir_time_pan(&mut self, p: IrPane, ms: f64) {
         let Some((e, t, _)) = self.ir_shown(p) else {
             return;
         };
-        self.view.ir_axes_mut(p).time_ms = Some(e.bounds().pan(t, ms));
+        self.ir_axes_mut().time_ms = Some(e.bounds().pan(t, ms));
     }
 
     /// The value axis of picture `p` in the shown mode: amplitude (linear) or dB re peak.
@@ -220,7 +227,7 @@ impl AppState {
             return;
         };
         let mode = self.modes().ir(p);
-        let axes = self.view.ir_axes_mut(p);
+        let axes = self.ir_axes_mut();
         match mode {
             IrMode::Linear => axes.amplitude = Some(f(y)),
             IrMode::Log | IrMode::Etc => axes.level_db = f(y),
@@ -253,12 +260,17 @@ impl AppState {
     /// The cursor of picture `p` at `t_ms`, on the IR's nearest sample.
     fn ir_cursor_at(&mut self, p: IrPane, t_ms: f64) {
         if let Some(t) = self.ir_extent(p).and_then(|e| e.snap(t_ms)) {
-            self.view.ir_axes_mut(p).cursor_ms = Some(t);
+            self.ir_axes_mut().cursor_ms = Some(t);
         }
     }
 
-    /// The mouse on IR picture `p`.
-    pub(super) fn ir_nav(&mut self, p: IrPane, m: IrNavMsg) {
+    /// The mouse on pane `pane`'s IR picture: the pane takes the keyboard, as a click on
+    /// it does, so its axes are the ones the IR keys then act on too.
+    pub(super) fn ir_nav(&mut self, pane: crate::state::PaneId, m: IrNavMsg) {
+        self.layout.set_focus(pane);
+        let Some(p) = self.ir_target() else {
+            return;
+        };
         match m {
             IrNavMsg::Zoom { about_ms, factor } => self.ir_time_zoom(p, Some(about_ms), factor),
             IrNavMsg::Pan { ms } => self.ir_time_pan(p, ms),
@@ -275,7 +287,7 @@ impl AppState {
             self.warn(format!("{}: no impulse response shown", Self::ir_title(p)));
             return;
         };
-        let cursor = self.view.ir_axes(p).cursor_ms;
+        let cursor = self.modes().ir.cursor_ms;
         match c {
             C::ZoomIn | C::ZoomOut => {
                 // About the cursor while it is in view, as the frequency axis zooms.
@@ -289,13 +301,13 @@ impl AppState {
             }
             C::PanLeft => self.ir_time_pan(p, -ac2_scene::view::pan_step(t)),
             C::PanRight => self.ir_time_pan(p, ac2_scene::view::pan_step(t)),
-            C::ResetView => self.view.ir_axes_mut(p).time_ms = None,
+            C::ResetView => self.ir_axes_mut().time_ms = None,
             C::LevelZoomIn => self.ir_value_zoom(p, None, LEVEL_ZOOM_FACTOR),
             C::LevelZoomOut => self.ir_value_zoom(p, None, 1.0 / LEVEL_ZOOM_FACTOR),
             C::LevelPanUp => self.ir_value_pan(p, ac2_scene::view::pan_step(y)),
             C::LevelPanDown => self.ir_value_pan(p, -ac2_scene::view::pan_step(y)),
             C::LevelReset => {
-                let axes = self.view.ir_axes_mut(p);
+                let axes = self.ir_axes_mut();
                 *axes = IrAxes {
                     cursor_ms: axes.cursor_ms,
                     ..IrAxes::default()
@@ -303,12 +315,12 @@ impl AppState {
             }
             C::LevelFit => self.ir_fit(p),
             C::ToggleCursor => {
-                let axes = self.view.ir_axes_mut(p);
+                let axes = self.ir_axes_mut();
                 axes.cursor_ms = match axes.cursor_ms {
                     Some(_) => None,
                     None => Some((t.lo + t.hi) / 2.0),
                 };
-                if let Some(x) = self.view.ir_axes(p).cursor_ms {
+                if let Some(x) = self.modes().ir.cursor_ms {
                     self.ir_cursor_at(p, x);
                 }
             }
@@ -333,7 +345,7 @@ impl AppState {
                 return;
             }
         };
-        self.frame_ir(p, fit);
+        self.frame_ir(fit);
         if let Some(r) = fit {
             self.toast(format!(
                 "{}: level {} … {} dB",
@@ -362,9 +374,10 @@ impl AppState {
         }
     }
 
-    /// IR picture `p` shows the whole IR, its value axis on `fit` ([`Self::ir_fit_of`]).
-    pub(in crate::state) fn frame_ir(&mut self, p: IrPane, fit: Option<Range>) {
-        let axes = self.view.ir_axes_mut(p);
+    /// The focused pane's IR picture shows the whole IR, its value axis on `fit`
+    /// ([`Self::ir_fit_of`]).
+    pub(in crate::state) fn frame_ir(&mut self, fit: Option<Range>) {
+        let axes = self.ir_axes_mut();
         axes.time_ms = None;
         match fit {
             None => axes.amplitude = None,

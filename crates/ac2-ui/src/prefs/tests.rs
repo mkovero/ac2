@@ -100,31 +100,62 @@ fn roles_without_kinds_keep_their_mics() {
     );
 }
 
+/// A pane's display settings moved off a new pane's are written under the pane, with the
+/// frequency axis every pane shares; a pane with none moved writes none. Settings out of
+/// range are dropped with the pane kept; the axis is read from the first pane that has one.
 #[test]
-fn leq_layout_round_trips() {
+fn a_panes_display_settings_round_trip() {
+    use ac2_scene::view::{
+        CoherencePlacement, DistortionUnit, FreqRange, IrAxes, LeqLayout, LeqStyle, PhaseView,
+    };
     let mut p = UiPrefs::default();
-    assert_eq!(
-        p.leq,
-        LeqLayout {
-            style: LeqStyle::Columns,
-            history: false
-        }
-    );
-    // The default is not written.
-    assert!(!p.to_toml().contains("[leq]"));
-    p.leq = LeqLayout {
+    let mut panes = two_panes();
+    panes.freq = FreqRange {
+        lo: 50.0,
+        hi: 8_000.0,
+    };
+    let m = &mut panes.views[1].modes;
+    m.phase = PhaseView::GROUP_DELAY;
+    m.coherence_placement = CoherencePlacement::OverlayOnMagnitude;
+    m.distortion_unit = DistortionUnit::Percent;
+    m.ir = IrAxes {
+        time_ms: Some(Range::new(-1.0, 30.0)),
+        amplitude: Some(Range::new(-0.5, 0.5)),
+        level_db: Range::new(-90.0, 0.0),
+        cursor_ms: None,
+    };
+    m.leq = LeqLayout {
         style: LeqStyle::Tiles,
         history: true,
     };
+    m.legend_hidden = true;
+    p.layout.panes = Some(panes);
     let text = p.to_toml();
-    assert!(text.contains("[leq]"), "{text}");
-    assert!(text.contains("style = \"tiles\""), "{text}");
-    assert!(text.contains("history = true"), "{text}");
-    assert_eq!(UiPrefs::from_toml(&text), Ok(p));
-    let q = UiPrefs::from_toml("[leq]\nstyle = \"columns\"\nhistory = true\n").expect("parse");
-    assert_eq!(q.leq.style, LeqStyle::Columns);
-    assert!(q.leq.history);
-    assert!(UiPrefs::from_toml("[leq]\nstyle = \"bars\"\n").is_err());
+    for want in [
+        "phase_view = \"group_delay\"",
+        "coherence_placement = \"overlay_on_magnitude\"",
+        "distortion_unit = \"percent\"",
+        "legend_hidden = true",
+        "style = \"tiles\"",
+        "history = true",
+    ] {
+        assert!(text.contains(want), "{want} in {text}");
+    }
+    // Both panes carry the shared axis, the one with nothing else moved too.
+    assert_eq!(text.matches("lo = 50.0").count(), 2, "{text}");
+    assert_eq!(UiPrefs::from_toml(&text), Ok(p.clone()));
+    // A pane on a new pane's display, on the default axis, writes none.
+    let mut q = UiPrefs::default();
+    q.layout.panes = Some(two_panes());
+    assert!(!q.to_toml().contains("display"), "{}", q.to_toml());
+    // A level axis upside down: that pane's settings are the defaults, the layout stays.
+    let bad = text.replacen("lo = -90.0", "lo = 90.0", 1);
+    assert_ne!(bad, text);
+    let r = UiPrefs::from_toml(&bad).expect("parse");
+    let views = r.layout.panes.expect("panes").views;
+    assert_eq!(views.len(), 2);
+    assert_eq!(views[1].modes.distortion_unit, DistortionUnit::Db);
+    assert!(!views[1].modes.legend_hidden);
 }
 
 #[test]
@@ -318,6 +349,7 @@ pub(super) fn two_panes() -> PanesPrefs {
             b: Box::new(PaneNode::Leaf(PaneId(2))),
         },
         focus: PaneId(2),
+        freq: Default::default(),
         views: vec![
             PanePrefs {
                 id: PaneId(1),
@@ -373,6 +405,7 @@ pub(super) fn two_panes() -> PanesPrefs {
                     },
                     chrome: PlotChrome::Bare,
                     min_max: false,
+                    ..PaneModes::default()
                 },
                 levels: LayoutLevels::default(),
                 plates: ac2_scene::plate::Plates::default(),
@@ -395,7 +428,6 @@ fn layout_window_and_hold_round_trip() {
         maximized: true,
         fullscreen: true,
         panes_only: true,
-        distortion_unit: DistortionUnit::Percent,
         hidden: ["TF 2".to_owned()].into(),
     };
     p.window = Some(WindowPrefs {
@@ -410,7 +442,6 @@ fn layout_window_and_hold_round_trip() {
         "focus = 2",
         "fullscreen = true",
         "panes_only = true",
-        "distortion_unit = \"percent\"",
         "hidden = [\"TF 2\"]",
         "[layout.tree]",
         "split = \"row\"",
@@ -485,20 +516,15 @@ fn bad_files_are_reported() {
             .is_err()
     );
     assert!(UiPrefs::from_toml("[sessions.\"000000000000000a/fake/x\"]\ncolour = 1\n").is_err());
-    assert!(UiPrefs::from_toml("[ir_levels]\ntransfer = [10.0, -10.0]\n").is_err());
-    assert!(UiPrefs::from_toml("[ir_levels]\nsweep = [-10.0]\n").is_err());
-    assert!(UiPrefs::from_toml("[ir_levels]\nphase = [-10.0, 10.0]\n").is_err());
 }
 
-/// The impulse-response dB axes moved off their defaults and each pane's level axes the
-/// operator set are written, the rest left out; an out-of-limits range is brought within the
-/// axis limits on reading.
+/// Each pane's level axes the operator set are written, the rest left out; an
+/// out-of-limits range is brought within the axis limits on reading.
 #[test]
 fn level_ranges_round_trip() {
     let d = UiPrefs::default();
     assert!(!d.to_toml().contains("levels"));
     let mut p = UiPrefs::default();
-    p.ir_levels.sweep = Range::new(-90.0, 0.0);
     let mut panes = two_panes();
     panes.views[0].levels.transfer = Some(LevelRange {
         lo: -24.5,
@@ -510,8 +536,6 @@ fn level_ranges_round_trip() {
     });
     p.layout.panes = Some(panes);
     let text = p.to_toml();
-    assert!(text.contains("[ir_levels]"), "{text}");
-    assert!(text.contains("sweep = [-90.0, 0.0]"), "{text}");
     assert!(!text.contains("\ntransfer = [-80"), "{text}");
     assert!(
         text.contains("[layout.panes.levels]\ntransfer = [-24.5, 12.0]"),
@@ -549,28 +573,23 @@ fn a_kind_wide_levels_table_is_ignored() {
     let p = UiPrefs::from_toml("theme = \"light\"\n\n[levels]\ntransfer = [-24.0, 12.0]\n")
         .expect("parse");
     assert_eq!(p.theme, Some(ac2_scene::theme::ThemeName::Light));
-    assert_eq!(p.ir_levels, IrLevelPrefs::default());
     assert!(!p.to_toml().contains("levels"));
 }
 
-/// A hidden legend is written, the default left out; a `[legend]` this version cannot
-/// read (one from before the plates were each pane's) is dropped, the rest of the file kept.
+/// The app-wide tables of before the display settings were each pane's (`[legend]`,
+/// `[leq]`, `[ir_levels]`) are no settings: logged and left out, the rest of the file read.
 #[test]
-fn legend_round_trip() {
-    assert!(!UiPrefs::default().to_toml().contains("legend"));
-    let mut p = UiPrefs::default();
-    p.legend.hidden = true;
+fn the_app_wide_display_tables_are_ignored() {
+    let p = UiPrefs::from_toml(
+        "theme = \"light\"\n\n[legend.transfer]\nhidden = true\n\n[leq]\nstyle = \"tiles\"\n\n\
+         [ir_levels]\nsweep = [-90.0, 0.0]\n",
+    )
+    .expect("parse");
+    assert_eq!(p.theme, Some(ac2_scene::theme::ThemeName::Light));
     let text = p.to_toml();
-    assert!(
-        text.contains("[legend.transfer]\nhidden = true\n"),
-        "{text}"
-    );
-    assert!(UiPrefs::from_toml(&text).expect("parse").legend.hidden);
-    let old =
-        UiPrefs::from_toml("theme = \"light\"\n\n[legend.transfer]\nhidden = true\nx = 1.0\n")
-            .expect("parse");
-    assert!(!old.legend.hidden);
-    assert_eq!(old.theme, Some(ac2_scene::theme::ThemeName::Light));
+    for gone in ["legend", "leq", "ir_levels"] {
+        assert!(!text.contains(gone), "{gone} in {text}");
+    }
 }
 
 /// A pane's plates moved or scaled are written under the pane, the ones left alone not;

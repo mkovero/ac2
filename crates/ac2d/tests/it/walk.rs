@@ -599,6 +599,7 @@ fn awaiting_pick_reaches_the_walk_pane_and_marks_the_capture_unsettled() {
         dynamics: ac2_proto::model::layout::DynamicsPane::default(),
         chrome: PlotChrome::Full,
         min_max: false,
+        display: Default::default(),
         content: PaneContent::Walk {
             rig: RigRef::ThisRig,
             walk: w.id,

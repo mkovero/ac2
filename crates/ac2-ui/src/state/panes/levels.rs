@@ -242,6 +242,10 @@ impl AppState {
                 self.level_axes.level_set.insert((to, s));
             }
         }
+        // The copy shows the picture already framed: it keeps the axes it took along.
+        if let Some(f) = self.level_axes.framed.get(&from).cloned() {
+            self.level_axes.framed.insert(to, f);
+        }
     }
 
     /// Ranges of panes no longer in the layout go; those of a rig's screen kept while
@@ -520,9 +524,9 @@ impl AppState {
     /// After each message: each transfer and sweep pane whose picture is new — another view
     /// (G), another measurement or sweep result, or just on screen — frames it as
     /// Shift+Home does, once its data is in. A level range the operator set in that view
-    /// stays until the pane shows other data; an impulse response's axes, one set for all
-    /// panes of a kind and never told apart from a default, frame on every entry, on the
-    /// focused pane (the one they belong to).
+    /// stays until the pane shows other data; an impulse response's axes, each pane's own
+    /// and never told apart from a default, frame on every entry, on the focused pane (the
+    /// one whose picture changes: a key or the mouse acts on it).
     pub(in crate::state) fn frame_new_pictures(&mut self) {
         for pane in self.layout.root.leaves() {
             let Some(now) = self.framing(pane) else {
@@ -549,7 +553,7 @@ impl AppState {
                 }
                 FramedAxis::Ir(p, _) if pane == self.layout.focus => match self.ir_fit_of(p) {
                     IrFit::Framed(fit) => {
-                        self.frame_ir(p, fit);
+                        self.frame_ir(fit);
                         true
                     }
                     IrFit::NoFrame | IrFit::NoCurve => false,

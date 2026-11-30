@@ -542,7 +542,29 @@
             "sweep_view": "response",
             "transfer_view": "phase",
             "sweep_reference": true,
-            "min_max": false
+            "min_max": false,
+            "display": {
+              "freq_hz": {
+                "lo": 20.0,
+                "hi": 20000.0
+              },
+              "phase_view": "wrapped",
+              "coherence_placement": "pane",
+              "distortion_unit": "db",
+              "ir_axes": {
+                "time_ms": null,
+                "amplitude": null,
+                "level_db": {
+                  "lo": -60.0,
+                  "hi": 3.0
+                }
+              },
+              "leq": {
+                "style": "columns",
+                "history": false
+              },
+              "legend_hidden": false
+            }
           },
           "type": "pane"
         },
@@ -625,7 +647,29 @@
               "sweep_view": "response",
               "transfer_view": "magnitude",
               "sweep_reference": true,
-              "min_max": false
+              "min_max": false,
+              "display": {
+                "freq_hz": {
+                  "lo": 20.0,
+                  "hi": 20000.0
+                },
+                "phase_view": "wrapped",
+                "coherence_placement": "pane",
+                "distortion_unit": "db",
+                "ir_axes": {
+                  "time_ms": null,
+                  "amplitude": null,
+                  "level_db": {
+                    "lo": -60.0,
+                    "hi": 3.0
+                  }
+                },
+                "leq": {
+                  "style": "columns",
+                  "history": false
+                },
+                "legend_hidden": false
+              }
             },
             "type": "pane"
           },
@@ -706,7 +750,29 @@
               "sweep_view": "response",
               "transfer_view": "magnitude",
               "sweep_reference": true,
-              "min_max": false
+              "min_max": false,
+              "display": {
+                "freq_hz": {
+                  "lo": 20.0,
+                  "hi": 20000.0
+                },
+                "phase_view": "wrapped",
+                "coherence_placement": "pane",
+                "distortion_unit": "db",
+                "ir_axes": {
+                  "time_ms": null,
+                  "amplitude": null,
+                  "level_db": {
+                    "lo": -60.0,
+                    "hi": 3.0
+                  }
+                },
+                "leq": {
+                  "style": "columns",
+                  "history": false
+                },
+                "legend_hidden": false
+              }
             },
             "type": "pane"
           },

@@ -529,7 +529,7 @@ def without_display(node):
         return {
             k: without_display(v)
             for k, v in node.items()
-            if not (pane and k in ("sweep_reference", "min_max"))
+            if not (pane and k in ("sweep_reference", "min_max", "display"))
         }
     if isinstance(node, list):
         return [without_display(v) for v in node]
@@ -598,6 +598,7 @@ class Rig12(unittest.TestCase):
             self.assertEqual(p["spectrum_view"], "spectrum")
             self.assertIs(p["sweep_reference"], True)
             self.assertIs(p["min_max"], False)
+            self.assertEqual(p["display"], convert.PANE_DISPLAY)
         # Every other view is left as it is.
         self.assertIn("spectrograph_3d", [p["spectrum_view"] for p in panes(new["meters"])])
 

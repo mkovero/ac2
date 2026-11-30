@@ -29,15 +29,10 @@
 //! stimulus = [1]
 //! mic_names = { 2 = "M30 FOH", 3 = "ECM8000" }
 //!
-//! [leq]
-//! style = "tiles"
-//! history = true
-//!
 //! [layout]
 //! focus = 2
 //! maximized = true
 //! fullscreen = true
-//! distortion_unit = "percent"
 //! hidden = ["TF 2"]
 //! compared = ["Main R"]
 //!
@@ -66,13 +61,6 @@
 //! spl_view = "meter_leq"
 //! chrome = "no_grid"
 //!
-//! [ir_levels]
-//! transfer = [-80.0, 3.0]
-//! sweep = [-90.0, 0.0]
-//!
-//! [legend.transfer]
-//! hidden = true
-//!
 //! [window]
 //! width = 1600
 //! height = 900
@@ -96,12 +84,8 @@ use ac2_proto::units::RigId;
 
 use ac2_proto::model::layout::{LayoutLevels, LevelRange};
 use ac2_scene::axis::Range;
-use ac2_scene::legend::LegendView;
 use ac2_scene::plate::{PlateKind, PlatePlace, Plates};
-use ac2_scene::view::{
-    DistortionUnit, IrMode, LeqLayout, LeqStyle, PlotChrome, SpectrumMode, SplMode, SweepMode,
-    ViewState, level,
-};
+use ac2_scene::view::{IrMode, PlotChrome, SpectrumMode, SplMode, SweepMode, level};
 use serde::{Deserialize, Serialize};
 
 use crate::state::{Axis, PaneId, PaneKind, PaneModes, PaneNode, TransferView};
@@ -183,7 +167,7 @@ impl DeviceRoles {
 }
 
 /// The layout as the operator left it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LayoutPrefs {
     /// The pane tree and what each pane shows; `None`: none remembered, the app starts with
     /// one pane.
@@ -194,22 +178,8 @@ pub struct LayoutPrefs {
     pub fullscreen: bool,
     /// With `fullscreen`: the panes alone, no top bar or lists (F's second step).
     pub panes_only: bool,
-    pub distortion_unit: DistortionUnit,
     /// Measurements whose live curves are hidden (A), by name.
     pub hidden: BTreeSet<String>,
-}
-
-impl Default for LayoutPrefs {
-    fn default() -> Self {
-        Self {
-            panes: None,
-            maximized: false,
-            fullscreen: false,
-            panes_only: false,
-            distortion_unit: DistortionUnit::Db,
-            hidden: BTreeSet::new(),
-        }
-    }
 }
 
 /// The pane tree as left.
@@ -219,6 +189,8 @@ pub struct PanesPrefs {
     pub focus: PaneId,
     /// One per leaf.
     pub views: Vec<PanePrefs>,
+    /// The frequency axis, one for every pane (stacked panes read one frequency at one x).
+    pub freq: ac2_scene::view::FreqRange,
 }
 
 /// What one pane showed.
@@ -251,37 +223,6 @@ pub struct CurvePrefs {
     pub what: ac2_proto::model::layout::EntryRef,
     pub name: Option<String>,
     pub rig: Option<(RigId, String)>,
-}
-
-/// The impulse-response views' dB axes (log / ETC), dB re peak: one for the transfer
-/// panes' IR views, one for the sweep panes'. The panes' level axes are each pane's own
-/// ([`PanePrefs::levels`]).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct IrLevelPrefs {
-    pub transfer: Range,
-    pub sweep: Range,
-}
-
-impl IrLevelPrefs {
-    /// The ranges `view` shows.
-    pub fn of(view: &ViewState) -> Self {
-        Self {
-            transfer: view.ir.axes.level_db,
-            sweep: view.distortion.ir.level_db,
-        }
-    }
-
-    /// Puts the ranges on `view`.
-    pub fn apply(&self, view: &mut ViewState) {
-        view.ir.axes.level_db = self.transfer;
-        view.distortion.ir.level_db = self.sweep;
-    }
-}
-
-impl Default for IrLevelPrefs {
-    fn default() -> Self {
-        Self::of(&ViewState::default())
-    }
 }
 
 /// The window's size and position, logical points.
@@ -386,8 +327,6 @@ pub struct UiPrefs {
     pub stimulus: BTreeMap<RigId, StimPrefs>,
     /// Stream dialog choices per rig and `backend/device id` ([`UiPrefs::device_key`]).
     pub sessions: BTreeMap<(RigId, String), DeviceRoles>,
-    /// How the SPL pane lays the Leq windows out.
-    pub leq: LeqLayout,
     /// The focused pane's line of its most used keys (on until the operator turns it off).
     pub key_hints: bool,
     /// Warnings and Leq limit alarms pop up in the corner (on until the operator turns it
@@ -447,8 +386,6 @@ pub struct UiPrefs {
     pub advice: ac2_scene::advice::AdviceSettings,
     /// The layout as last left.
     pub layout: LayoutPrefs,
-    /// The impulse-response dB axes as last left.
-    pub ir_levels: IrLevelPrefs,
     /// The window as last left (`None`: never saved).
     pub window: Option<WindowPrefs>,
     /// The theme last chosen (`None`: never chosen; `ac2-ui --theme` overrides it for a run).
@@ -456,8 +393,6 @@ pub struct UiPrefs {
     /// How long the record toggle records before it stops by itself, minutes (`None`: an
     /// hour, [`crate::state::RECORD_MAX_S`]).
     pub record_limit_min: Option<u32>,
-    /// The transfer pane's legend as last left.
-    pub legend: LegendPrefs,
     /// Session files and folders on this machine the app opened or exported, most recent
     /// first, at most [`MAX_RECENT_SESSIONS`].
     pub recent_sessions: Vec<RecentSession>,
@@ -528,7 +463,6 @@ impl Default for UiPrefs {
             outputs: BTreeMap::new(),
             stimulus: BTreeMap::new(),
             sessions: BTreeMap::new(),
-            leq: LeqLayout::default(),
             key_hints: true,
             warning_toasts: true,
             stop_transfers_with_stimulus: true,
@@ -549,32 +483,12 @@ impl Default for UiPrefs {
             ember_glow: ac2_scene::gonio::EMBER_GLOW_DEFAULT,
             advice: ac2_scene::advice::AdviceSettings::default(),
             layout: LayoutPrefs::default(),
-            ir_levels: IrLevelPrefs::default(),
             window: None,
             theme: None,
             record_limit_min: None,
-            legend: LegendPrefs::default(),
             recent_sessions: Vec::new(),
             daemon: DaemonPrefs::default(),
             app_daemon_dropped: false,
         }
-    }
-}
-
-/// A legend as last left: hidden or not (where it sits and its text size are each pane's,
-/// [`PanePrefs::plates`]; the scroll is not kept).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct LegendPrefs {
-    pub hidden: bool,
-}
-
-impl LegendPrefs {
-    pub fn of(v: &LegendView) -> Self {
-        Self { hidden: v.hidden }
-    }
-
-    /// Puts the choices on `v`.
-    pub fn apply(&self, v: &mut LegendView) {
-        v.hidden = self.hidden;
     }
 }

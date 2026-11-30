@@ -43,7 +43,18 @@ impl AppState {
     /// The legend snapped to corner `c` (the palette) and shown: on the focused pane's
     /// column, whose top pane carries the legend for a transfer stack.
     pub(in crate::state) fn snap_legend(&mut self, c: LegendCorner) {
-        let mut id = self.layout.focus;
+        let id = self.legend_pane(self.layout.focus);
+        if let Some(p) = self.plate_mut(id, PlateKind::Legend) {
+            p.at = Some(c.position());
+        }
+        if let Some(v) = self.layout.view_mut(id) {
+            v.modes.legend_hidden = false;
+        }
+    }
+
+    /// The pane whose legend speaks for pane `id`: the top of a transfer stack's column,
+    /// else `id` itself.
+    pub(in crate::state) fn legend_pane(&self, mut id: PaneId) -> PaneId {
         // Each step goes one pane up the tree: at most as many as there are panes.
         for _ in 0..self.layout.views.len() {
             match self
@@ -56,10 +67,7 @@ impl AppState {
                 None => break,
             }
         }
-        if let Some(p) = self.plate_mut(id, PlateKind::Legend) {
-            p.at = Some(c.position());
-        }
-        self.view.legend.hidden = false;
+        id
     }
 }
 

@@ -53,6 +53,7 @@ use crate::stream_dialog::{RoleKey, Row, StreamDialog};
 
 mod display;
 pub use display::{ChoicePrompt, ChoicePurpose, DeletePrompt, DeleteTarget, MoveWhat};
+pub(crate) use panes::display_layout::{freq_of, set_display, wire_display};
 pub use panes::levels::{LEVEL_ZOOM_FACTOR, PaneLevels};
 pub use panes::local::PaneLocal;
 mod pairing;
@@ -525,7 +526,7 @@ impl AppState {
             Msg::LevelPan { pane, db } => self.level_pan(pane, db),
             Msg::Leq(m) => self.leq_msg(m, out),
             Msg::Settings(m) => self.settings_msg(m, out),
-            Msg::IrNav(p, m) => self.ir_nav(p, m),
+            Msg::IrNav(pane, m) => self.ir_nav(pane, m),
             Msg::Cam3d(p, m) => self.cam3d_msg(p, m),
             Msg::LeqStrip(p, m) => self.leq_strip_msg(p, m, out),
             Msg::Plan(m) => self.plan_msg(m),
@@ -633,7 +634,7 @@ impl AppState {
                 let end = self.spectrograph_end_s(self.layout.focus);
                 self.view.spectrum.spectrograph.cursor_at_s = end.map(|e| e - before_s);
             }
-            Msg::DistortionUnit(unit) => self.view.distortion.unit = unit,
+            Msg::DistortionUnit { pane, unit } => self.set_distortion_unit(pane, unit),
             Msg::Plate(m) => self.plate_msg(m),
             Msg::LegendScroll { first } => self.view.legend.first = first,
         }

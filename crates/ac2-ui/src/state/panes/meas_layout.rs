@@ -100,7 +100,12 @@ impl AppState {
                     names: &self.others.rig_names,
                 };
                 PaneLayout::Pane {
-                    pane: Box::new(wire_pane(&v, self.operator_levels(*id), &refs)),
+                    pane: Box::new(wire_pane(
+                        &v,
+                        self.operator_levels(*id),
+                        &refs,
+                        self.nav.target,
+                    )),
                 }
             }
             PaneNode::Split { axis, ratio, a, b } => PaneLayout::Split {
@@ -571,6 +576,12 @@ impl AppState {
         for (id, w) in levels {
             self.set_operator_levels(id, &w);
         }
+        // The frequency axis is one for every pane (stacked panes read one frequency at one
+        // x): the layout's panes carry the same one.
+        if let Some(p) = l.panes().first() {
+            self.nav
+                .set_target(super::display_layout::freq_of(&p.display));
+        }
     }
 
     /// The panes a measurement of `id`'s kind starts on when made, on screen for one that
@@ -711,7 +722,12 @@ pub(in crate::state) fn wire_content(v: &View, refs: &WireRigs) -> wire::PaneCon
     }
 }
 
-fn wire_pane(v: &View, levels: wire::LayoutLevels, refs: &WireRigs) -> wire::LayoutPane {
+fn wire_pane(
+    v: &View,
+    levels: wire::LayoutLevels,
+    refs: &WireRigs,
+    freq: ac2_scene::view::FreqRange,
+) -> wire::LayoutPane {
     let m = &v.modes;
     wire::LayoutPane {
         kind: match v.kind {
@@ -763,6 +779,7 @@ fn wire_pane(v: &View, levels: wire::LayoutLevels, refs: &WireRigs) -> wire::Lay
             PlotChrome::Bare => wire::PlotChrome::TracesOnly,
         },
         dynamics: super::dyn_layout::wire_dynamics(&m.dynamics, refs),
+        display: super::display_layout::wire_display(m, freq),
         content: wire_content(v, refs),
         levels,
         plates: super::plates::wire_plates(&v.plates),
@@ -774,7 +791,7 @@ fn wire_pane(v: &View, levels: wire::LayoutLevels, refs: &WireRigs) -> wire::Lay
 /// pinned to another rig shows that rig's ids.
 fn ui_view(p: &wire::LayoutPane, this: RigId) -> View {
     let (meas, with, lead_rig) = ui_content(&p.content, this);
-    View {
+    let mut v = View {
         kind: match p.kind {
             wire::PaneKind::Transfer => PaneKind::Transfer,
             wire::PaneKind::Spectrum => PaneKind::Spectrum,
@@ -840,8 +857,11 @@ fn ui_view(p: &wire::LayoutPane, this: RigId) -> View {
                 wire::PlotChrome::TracesOnly => PlotChrome::Bare,
             },
             min_max: p.min_max,
+            ..PaneModes::default()
         },
-    }
+    };
+    super::display_layout::set_display(&mut v.modes, &p.display);
+    v
 }
 
 /// Content `c` read for rig `this`: the lead (a graph pane's leading group, an SPL pane's
@@ -909,7 +929,7 @@ mod tests {
             pane: RigId(1),
             names: &names,
         };
-        let p = wire_pane(&v, wire::LayoutLevels::default(), &refs);
+        let p = wire_pane(&v, wire::LayoutLevels::default(), &refs, Default::default());
         assert_eq!(p.programme_view, wire::ProgrammeView::Goniometer);
         assert_eq!(ui_view(&p, RigId(1)), v);
     }
@@ -933,7 +953,7 @@ mod tests {
             pane: RigId(1),
             names: &names,
         };
-        let p = wire_pane(&v, wire::LayoutLevels::default(), &refs);
+        let p = wire_pane(&v, wire::LayoutLevels::default(), &refs, Default::default());
         let wire::PaneContent::Curves { entries } = &p.content else {
             panic!("curves: {:?}", p.content);
         };

@@ -9,7 +9,7 @@ fn palette_runs_commands() {
     t.text("phase view");
     t.key("Enter");
     assert_eq!(t.st.overlay, Overlay::None);
-    assert!(matches!(t.st.view.tf.phase, PhaseView::Unwrapped { .. }));
+    assert!(matches!(t.st.modes().phase, PhaseView::Unwrapped { .. }));
     // Keys do not act while the palette is open; arrows move the highlight.
     t.key("Ctrl+K");
     let r = t.type_key("X", "x");

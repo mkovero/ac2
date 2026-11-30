@@ -595,7 +595,7 @@ fn pane(
     let mut right = title.right() - 8.0;
     if pane == PaneKind::Distortion
         && app.state.pane_modes(id).sweep == ac2_scene::view::SweepMode::Response
-        && let Some(l) = unit_toggle(app, ui, title, left + TITLE_MIN_W, ch)
+        && let Some(l) = unit_toggle(app, ui, id, title, left + TITLE_MIN_W, ch)
     {
         right = l - 10.0;
     }

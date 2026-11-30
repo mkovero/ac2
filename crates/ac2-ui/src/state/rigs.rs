@@ -353,7 +353,8 @@ impl AppState {
             Msg::LegendPick(p, _) | Msg::LeqStrip(p, _) | Msg::Cam3d(p, _) => pane(*p),
             Msg::DynamicsCell { pane: p, .. } => pane(*p),
             Msg::LevelZoom { pane: p, .. } | Msg::LevelPan { pane: p, .. } => pane(*p),
-            Msg::IrNav(..) | Msg::SpectrographCursor { .. } if free => focused,
+            Msg::IrNav(p, _) => pane(*p),
+            Msg::SpectrographCursor { .. } if free => focused,
             Msg::Command(c) if free && pane_command(*c) => focused,
             Msg::Key(chord) if free => {
                 let scope = self.layout.focused().scope(self.three_d());

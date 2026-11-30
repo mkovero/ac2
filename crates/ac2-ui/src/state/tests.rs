@@ -952,5 +952,6 @@ fn shift_c_steps_the_selected_measurements_colour() {
 
 mod meas_display;
 mod min_max;
+mod pane_display;
 
 mod edit_row;

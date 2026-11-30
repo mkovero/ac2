@@ -110,7 +110,7 @@ impl PaneTemplate {
 /// The display modes of a pane, each used while the pane shows its kind: two panes of one
 /// kind may show it differently (a spectrum beside its spectrograph, a response beside its
 /// impulse response).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PaneModes {
     pub transfer: TransferView,
     pub spectrum: SpectrumMode,
@@ -130,6 +130,19 @@ pub struct PaneModes {
     /// modes are. What a band held is of the frames drawn here, never saved: a pane put on
     /// screen again starts its band empty.
     pub min_max: bool,
+    /// How the phase view draws phase (Shift+P).
+    pub phase: ac2_scene::view::PhaseView,
+    /// Where the magnitude view draws coherence.
+    pub coherence_placement: ac2_scene::view::CoherencePlacement,
+    /// The sweep pane's distortion unit.
+    pub distortion_unit: ac2_scene::view::DistortionUnit,
+    /// The axes and cursor of the pane's impulse-response views (a transfer pane's live IR,
+    /// a sweep pane's): a pane's zoom is its own. The cursor is not saved.
+    pub ir: ac2_scene::view::IrAxes,
+    /// The SPL pane's Leq windows: columns or tiles, the history strip.
+    pub leq: ac2_scene::view::LeqLayout,
+    /// The curves' legend is hidden (where it sits is the pane's plates').
+    pub legend_hidden: bool,
 }
 
 impl Default for PaneModes {
@@ -145,6 +158,12 @@ impl Default for PaneModes {
             dynamics: ac2_scene::dynamics::DynamicsModes::default(),
             chrome: PlotChrome::Full,
             min_max: false,
+            phase: ac2_scene::view::PhaseView::Wrapped,
+            coherence_placement: ac2_scene::view::CoherencePlacement::Pane,
+            distortion_unit: ac2_scene::view::DistortionUnit::Db,
+            ir: ac2_scene::view::IrAxes::default(),
+            leq: ac2_scene::view::LeqLayout::default(),
+            legend_hidden: false,
         }
     }
 }

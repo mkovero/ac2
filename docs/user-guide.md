@@ -1563,12 +1563,28 @@ stays maximised.
 
 `ui.toml` (written on layout change and exit) keeps the panes (split, kind, focus,
 maximised / full screen / panes only), each pane's measurement by name, its views and **T**
-step, the level axis ranges set on it by hand (`[layout.panes.levels]`), the Leq style and the sweep pane's
-dB / %, the IR views' dB axes (`[ir_levels]`), and the window's size and position. The next start restores them without arming anything. A measurement
+step, the level axis ranges set on it by hand (`[layout.panes.levels]`), its display settings
+(`[layout.panes.display]`, [below](#display-settings-are-each-panes)) with the frequency axis
+the panes share, and the window's size and position. The next start restores them without arming anything. A measurement
 that is gone leaves its pane on its usual choice; one the daemon loses while the app runs
 (restart, reopened or salvaged session) comes back to its pane and selection as soon as one
 of that name exists again. A layout from an older version is dropped (one pane); a window
 larger than the screen is shrunk to fit. On Wayland the system places the window.
+
+#### Display settings are each pane's
+
+How a pane draws is its own, as its views are: the phase view (**Shift+P**), where coherence
+goes (Settings › Display › Coherence, palette), the sweep's distortion unit (the **dB | %**
+toggle in its title), the impulse-response axes, the Leq windows' style and history strip,
+and whether the legend is shown. Two transfer panes can show wrapped phase beside group
+delay, two SPL panes columns beside tiles. A key, the palette or a title toggle changes the
+pane it acts on (the focused one); a Settings › Display row changes the pane of its kind the
+keys mean (focused, or the last one focused). A pane split off (**N**) starts with the
+settings of the pane it came from. They are saved with the pane in `ui.toml` and with a
+measurement's own panes, so its row brings them back on any app. The frequency axis stays
+one for all panes ([Zoom, pan and the level axis](#zoom-pan-and-the-level-axis)). The theme,
+the focus, a maximised or full-screen pane, folded rigs and groups and hidden live curves stay
+the app's.
 
 #### Layouts follow the measurement
 
@@ -1652,7 +1668,9 @@ rate: 48 kHz at 96 kHz, 96 kHz at 192 kHz (a 44.1 or 48 kHz stream ends in its c
 filter just above 20 kHz). A view still on the home range moves to the new one when a
 stream opens at another rate; a range you zoomed or panned to stays. The axis zooms
 out to 1 Hz – 256 kHz: what a measurement has below 20 Hz (a sub's bottom octave) is there
-once you zoom out or pan to it.
+once you zoom out or pan to it. The frequency range is saved with the layout (in `ui.toml`
+and with a measurement's own panes), so a measurement's row brings back the range its panes
+were stored with. It stays one for all panes: stacked panes read one frequency at one x.
 
 Each pane's **level axis** (transfer magnitude, spectrum / RTA level, sweep distortion) is
 its own: two transfer panes side by side zoom and pan apart, and the keys and the wheel move
@@ -1811,8 +1829,8 @@ the legend. It is at most 70 % of the pane tall and 60 % wide (longer rows are c
 below`), so every curve stays reachable by name. **Click** a row to select its curve (then
 **A** hides it; a hidden curve leaves the legend, bring it back from the list). Palette:
 *Legend top-left* / *top-right* / *bottom-left* / *bottom-right* (back to that corner at its
-text size), *Show/hide legend*. Whether it is hidden is kept in `ui.toml`
-(`[legend.transfer]`); where it sits is the pane's, as below.
+text size), *Show/hide legend*. Whether it is hidden is the pane's (a transfer stack's top
+pane speaks for its column), as where it sits is, below.
 
 #### Peaks on a transfer function
 
@@ -1877,8 +1895,8 @@ The transfer pane's IR views and the sweep pane's IR views share keys and mouse 
   right edge until you drag it ([Moving the plates and their text
   size](#moving-the-plates-and-their-text-size)). **T** hides the cursor and its plate with
   the axis labels.
-- Transfer and sweep IR views keep their own zoom and cursor; the log / ETC ranges are in
-  `ui.toml` (`[ir_levels]`: `transfer`, `sweep`). The stored transfer traces the pane draws have their IRs drawn
+- Each pane's IR view keeps its own zoom (time, amplitude, dB) and cursor: two IR panes
+  zoom apart. The axes are saved with the pane, the cursor is not. The stored transfer traces the pane draws have their IRs drawn
   over the live one in the transfer IR view ([The impulse-response view](#the-impulse-response-view)).
 
 The sweep's response & distortion view uses the frequency keys of the other panes, its
@@ -1923,7 +1941,7 @@ it back ([Moving the plates and their text size](#moving-the-plates-and-their-te
 that do not fit scroll with the wheel over it, a line saying how many are out of view. Both
 spectrographs carry the same plate. A click (or tap) on a row selects that curve, so its keys
 act on it (**A** hides it). The palette's *Legend top-left* … *Show/hide legend* work here
-as on a transfer pane; the legend's shown or hidden state is one for every pane.
+as on a transfer pane; whether the legend is shown is each pane's.
 
 #### How a live spectrum is drawn
 
@@ -2348,7 +2366,8 @@ transfer legend row say the smoothing.
   residual delay of more than about 34 periods (3.4 ms at 10 kHz) turns the phase more than
   half a turn between columns, beyond unwrapping — set the delay (**X**, **D**) first.
   `ac2 meas new tf … --smooth 6 --smooth-magnitude-only` smooths magnitude only (`mag only`).
-- **Shift+P** steps the phase view: **wrapped → unwrapped → group delay → wrapped**.
+- **Shift+P** steps the focused pane's phase view: **wrapped → unwrapped → group delay →
+  wrapped**; another transfer pane keeps its own.
 - **Group delay** is the slope of a coherence-weighted line fit to the
   unwrapped phase over a span around each column, not a two-neighbour difference: on a
   48/octave grid neighbours are 3 % apart, so hundredths of a degree of phase error would
@@ -4238,7 +4257,8 @@ the time before.
 #### Tiles, history and the stage view
 
 - Settings › Display › **Leq windows** (palette *Leq style*): columns
-  or **tiles** (a grid with every figure written out).
+  or **tiles** (a grid with every figure written out). Like the history strip it is the SPL
+  pane's own: the palette changes the focused pane, Settings the SPL pane the keys mean.
 - Settings › Display › **Leq history strip** (palette *Leq history*): each
   window over time against its limit (dashed), red where over; live, it shows twice the
   longest window (2 min … 2 h) up to the newest second, its last 4 hours rebuilt by the

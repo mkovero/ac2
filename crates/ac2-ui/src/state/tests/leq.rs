@@ -257,8 +257,9 @@ fn leq_layout_keys_and_prefs() {
     let mut t = T::new();
     t.conn(mirror(with_spl()));
     t.conn(leq_data(1, 100, 80.0, ac2_proto::frame::LeqFlags::NONE));
+    let leq = |t: &T| t.st.kind_modes(PaneKind::Spl).leq;
     assert_eq!(
-        t.st.view.spl.layout,
+        leq(&t),
         LeqLayout {
             style: LeqStyle::Columns,
             history: false
@@ -270,17 +271,16 @@ fn leq_layout_keys_and_prefs() {
     t.key("G");
     assert_eq!(t.st.kind_modes(PaneKind::Spl).spl, SplMode::Meter);
     // Columns / tiles from the meter (the palette): the windows, as tiles, under the meter.
+    t.st.prefs_dirty = false;
     t.st.apply(Msg::Command(CommandId::SplLeqStyle), &t.keys);
     assert_eq!(t.st.kind_modes(PaneKind::Spl).spl, SplMode::MeterLeq);
-    assert_eq!(t.st.view.spl.layout.style, LeqStyle::Tiles);
+    assert_eq!(leq(&t).style, LeqStyle::Tiles);
     assert!(t.st.prefs_dirty);
-    assert_eq!(t.st.prefs.leq, t.st.view.spl.layout);
     t.st.prefs_dirty = false;
     t.st.apply(Msg::Command(CommandId::SplLeqHistory), &t.keys);
-    assert!(t.st.view.spl.layout.history);
     assert!(t.st.prefs_dirty);
     assert_eq!(
-        t.st.prefs.leq,
+        leq(&t),
         LeqLayout {
             style: LeqStyle::Tiles,
             history: true
@@ -291,25 +291,14 @@ fn leq_layout_keys_and_prefs() {
     assert_eq!(t.st.kind_modes(PaneKind::Spl).spl, SplMode::Meter);
     t.key("G");
     assert_eq!(t.st.kind_modes(PaneKind::Spl).spl, SplMode::Leq);
-    assert_eq!(t.st.prefs.leq.style, LeqStyle::Tiles);
+    assert_eq!(leq(&t).style, LeqStyle::Tiles);
     t.st.apply(Msg::Command(CommandId::SplLeqStyle), &t.keys);
     t.st.apply(Msg::Command(CommandId::SplLeqHistory), &t.keys);
-    assert_eq!(t.st.view.spl.layout, LeqLayout::default());
+    assert_eq!(leq(&t), LeqLayout::default());
     // The layout is set once (Settings › Display, the palette): B and Shift+B leave it.
     t.key("B");
     t.key("Shift+B");
-    assert_eq!(t.st.view.spl.layout, LeqLayout::default());
-    // The next start takes the remembered layout.
-    let prefs = crate::prefs::UiPrefs {
-        leq: LeqLayout {
-            style: LeqStyle::Tiles,
-            history: true,
-        },
-        ..Default::default()
-    };
-    let mut u = T::new();
-    u.st.set_prefs(prefs.clone());
-    assert_eq!(u.st.view.spl.layout, prefs.leq);
+    assert_eq!(leq(&t), LeqLayout::default());
     // The stage view: full screen, the SPL pane maximised on its windows.
     t.key("Alt+4");
     assert_eq!(t.st.kind_modes(PaneKind::Spl).spl, SplMode::Leq);

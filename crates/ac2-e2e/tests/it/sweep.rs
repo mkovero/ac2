@@ -125,13 +125,18 @@ fn empty_simulated_rig_sweeps_from_the_app() -> R {
     d.key("E");
     assert_eq!(rows(&d)?, db);
     // The pane's dB | % toggle.
-    d.send(Msg::DistortionUnit(
-        ac2_scene::view::DistortionUnit::Percent,
-    ));
+    let pane = d.st.layout.focus;
+    d.send(Msg::DistortionUnit {
+        pane,
+        unit: ac2_scene::view::DistortionUnit::Percent,
+    });
     let pc = rows(&d)?;
     let h2: f64 = value(&pc, "H2").trim_end_matches(" %").parse()?;
     assert!((h2 - 1.0).abs() < 0.15, "{pc:?}");
-    d.send(Msg::DistortionUnit(ac2_scene::view::DistortionUnit::Db));
+    d.send(Msg::DistortionUnit {
+        pane,
+        unit: ac2_scene::view::DistortionUnit::Db,
+    });
     d.key("G");
     assert_eq!(
         d.st.ir_target(),
@@ -139,7 +144,7 @@ fn empty_simulated_rig_sweeps_from_the_app() -> R {
         "the sweep's IR view"
     );
     d.send(Msg::Command(CommandId::ToggleCursor));
-    assert!(d.st.view.distortion.ir.cursor_ms.is_some());
+    assert!(d.st.modes().ir.cursor_ms.is_some());
     assert_eq!(
         d.st.view.cursor_hz,
         Some(1000.0),

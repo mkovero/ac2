@@ -373,6 +373,19 @@ def _layout_pane(
         },
         "chrome": chrome,
         "min_max": True,
+        "display": {
+            "freq_hz": {"lo": 31.5, "hi": 16000.0},
+            "phase_view": "group_delay",
+            "coherence_placement": "overlay_on_magnitude",
+            "distortion_unit": "percent",
+            "ir_axes": {
+                "time_ms": {"lo": -2.0, "hi": 40.0},
+                "amplitude": None,
+                "level_db": {"lo": -80.0, "hi": 6.0},
+            },
+            "leq": {"style": "tiles", "history": True},
+            "legend_hidden": True,
+        },
         "content": content or {"type": "nothing"},
         "levels": {
             "transfer": transfer_levels,

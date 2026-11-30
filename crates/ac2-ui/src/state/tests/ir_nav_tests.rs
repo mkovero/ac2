@@ -62,12 +62,23 @@ fn close(a: Range, lo: f64, hi: f64) -> bool {
     (a.lo - lo).abs() < 1e-9 && (a.hi - hi).abs() < 1e-9
 }
 
-fn axes(t: &T, p: IrPane) -> IrAxes {
-    *t.st.view.ir_axes(p)
+/// The grid's pane that shows picture `p`: the transfer pane in its IR view, the sweep pane.
+fn pane_of(t: &T, p: IrPane) -> PaneId {
+    match p {
+        IrPane::Live => t.ir_pane(),
+        IrPane::Sweep => t.pane(PaneKind::Distortion),
+    }
 }
 
+/// The axes of the pane showing picture `p` (a pane's are its own).
+fn axes(t: &T, p: IrPane) -> IrAxes {
+    t.st.pane_modes(pane_of(t, p)).ir
+}
+
+/// The mouse on the picture of the pane showing `p`.
 fn nav(t: &mut T, p: IrPane, m: IrNavMsg) {
-    t.st.apply(Msg::IrNav(p, m), &t.keys);
+    let pane = pane_of(t, p);
+    t.st.apply(Msg::IrNav(pane, m), &t.keys);
 }
 
 /// The IR pane: I / O and ←/→ move time, the wheel zooms about the pointer, a drag pans,
@@ -166,8 +177,11 @@ fn the_ir_pane_zooms_and_pans_time_and_value() {
     t.key("I");
     t.key("Ctrl+Home");
     assert_eq!(live(&t), IrAxes::default());
-    // The sweep view's axes never moved.
-    assert_eq!(axes(&t, IrPane::Sweep), IrAxes::default());
+    // Every other pane's IR axes never moved: they are each pane's.
+    let ir = t.ir_pane();
+    for p in t.st.layout.panes().into_iter().filter(|p| *p != ir) {
+        assert_eq!(t.st.pane_modes(p).ir, IrAxes::default(), "{p:?}");
+    }
 }
 
 /// C puts the cursor in the middle of the shown time, Shift+←/→ step it by samples, a

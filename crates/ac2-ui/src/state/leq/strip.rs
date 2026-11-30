@@ -153,7 +153,7 @@ impl AppState {
     /// The focused pane, when it shows a history strip with something in it.
     pub(in crate::state) fn leq_strip_target(&self) -> Option<PaneId> {
         let pane = self.layout.focus;
-        if self.layout.kind(pane) != PaneKind::Spl || !self.view.spl.layout.history {
+        if self.layout.kind(pane) != PaneKind::Spl || !self.pane_modes(pane).leq.history {
             return None;
         }
         if !matches!(self.pane_modes(pane).spl, SplMode::Leq | SplMode::MeterLeq) {

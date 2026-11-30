@@ -77,7 +77,7 @@ fn right_click_menu_runs_a_pane_command() {
         .expect("a second pane");
     h.state_mut().dispatch(ac2_ui::state::Msg::FocusPane(other));
     settle(&mut h, 2);
-    let before = h.state().state.view.tf.phase;
+    let before = h.state().state.pane_modes(pane).phase;
 
     right_click(&mut h, rect.center());
     assert_eq!(
@@ -114,7 +114,11 @@ fn right_click_menu_runs_a_pane_command() {
     }
     row_click(&mut h, "Phase view");
     settle(&mut h, 3);
-    assert_ne!(h.state().state.view.tf.phase, before, "Phase view ran");
+    assert_ne!(
+        h.state().state.pane_modes(pane).phase,
+        before,
+        "Phase view ran"
+    );
     assert!(labels(&h, "All commands").is_empty(), "the menu closed");
 
     // Esc closes it and does nothing else: no window opens or closes, the focus stays.

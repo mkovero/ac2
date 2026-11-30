@@ -602,8 +602,9 @@ fn set(doc: &mut Value, ptr: &str, key: &str, v: Option<Value>) {
     }
 }
 
-/// The panes of a format-51 layout (`d`) in this version's shape: the display switches it
-/// did not keep at a new pane's (the reference harmonics on, min/max off), and a spectrum
+/// The panes of a format-51 layout (`d`) in this version's shape: the display switches and
+/// settings it did not keep at a new pane's (the reference harmonics on, min/max off, the
+/// display a pane starts with), and a spectrum
 /// pane split over its spectrograph, a view this version has not, in the curve view, said
 /// in a note. A layout of an older shape still lacks what it lacks and falls back as such.
 fn panes_of_format_51(d: &mut Value, notes: &mut Vec<String>) {
@@ -612,6 +613,10 @@ fn panes_of_format_51(d: &mut Value, notes: &mut Vec<String>) {
             if m.contains_key("chrome") && m.contains_key("content") {
                 m.entry("sweep_reference").or_insert(Value::Bool(true));
                 m.entry("min_max").or_insert(Value::Bool(false));
+                m.entry("display").or_insert_with(|| {
+                    serde_json::to_value(ac2_proto::model::layout::PaneDisplay::default())
+                        .unwrap_or(Value::Null)
+                });
                 if let Some(v) = m.get_mut("spectrum_view")
                     && v.as_str() == Some("spectrum_spectrograph")
                 {
@@ -692,6 +697,7 @@ mod tests {
                            "programme_view": "meters", "sweep_reference": true,
                            "dynamics": ac2_proto::model::layout::DynamicsPane::default(),
                            "chrome": "no_grid", "min_max": false, "content": content,
+                           "display": ac2_proto::model::layout::PaneDisplay::default(),
                            "levels": { "transfer": null, "spectrum_dbfs": null,
                                        "spectrum_spl": null, "distortion": null },
                            "plates": { "legend": auto,
@@ -774,6 +780,7 @@ mod tests {
         let pane = layout["pane"].as_object_mut().unwrap();
         pane.remove("sweep_reference");
         pane.remove("min_max");
+        pane.remove("display");
         pane.insert("spectrum_view".into(), json!("spectrum_spectrograph"));
         let m = old_meas(&with_layout(layout)).unwrap();
         let layout = m.layout.expect("the layout");
@@ -781,6 +788,10 @@ mod tests {
         assert_eq!(pane.spectrum_view, SpectrumView::Spectrum);
         assert!(pane.sweep_reference);
         assert!(!pane.min_max);
+        assert_eq!(
+            pane.display,
+            ac2_proto::model::layout::PaneDisplay::default()
+        );
         assert_eq!(pane.chrome, PlotChrome::NoGrid);
         assert_eq!(m.notes.len(), 1, "{:?}", m.notes);
         assert!(m.notes[0].contains("pane of its own"), "{:?}", m.notes);

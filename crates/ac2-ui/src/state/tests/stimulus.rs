@@ -272,13 +272,13 @@ fn p_steps_the_transfers_peak_mode_and_shift_p_the_phase_view() {
     // The spectrum beside it keeps its own mode.
     let sub = t.st.meas(MeasId(2)).expect("Sub");
     assert_eq!(t.st.display_of(sub).peak, PeakMode::Off);
-    assert_eq!(t.st.view.tf.phase, PhaseView::Wrapped);
+    assert_eq!(t.st.modes().phase, PhaseView::Wrapped);
     for want in ["phase: unwrapped", "group delay", "phase: wrapped"] {
         t.key("Shift+P");
         assert_eq!(t.last_toast(), want);
-        assert_eq!(t.st.view.tf.phase.name(), want);
+        assert_eq!(t.st.modes().phase.name(), want);
     }
-    assert_eq!(t.st.view.tf.phase, PhaseView::Wrapped);
+    assert_eq!(t.st.modes().phase, PhaseView::Wrapped);
 }
 
 #[test]
@@ -447,16 +447,16 @@ fn transfer_commands() {
     assert_eq!(t.st.view.tf.coherence.blank_below, Some(0.3));
     // Shift+P steps wrapped → unwrapped → group delay → wrapped.
     t.key("Shift+P");
-    assert!(matches!(t.st.view.tf.phase, PhaseView::Unwrapped { .. }));
+    assert!(matches!(t.st.modes().phase, PhaseView::Unwrapped { .. }));
     t.key("Shift+P");
-    assert!(matches!(t.st.view.tf.phase, PhaseView::GroupDelay { .. }));
+    assert!(matches!(t.st.modes().phase, PhaseView::GroupDelay { .. }));
     t.key("Shift+P");
-    assert_eq!(t.st.view.tf.phase, PhaseView::Wrapped);
+    assert_eq!(t.st.modes().phase, PhaseView::Wrapped);
     t.key("Shift+P");
-    assert!(matches!(t.st.view.tf.phase, PhaseView::Unwrapped { .. }));
+    assert!(matches!(t.st.modes().phase, PhaseView::Unwrapped { .. }));
     t.st.apply(Msg::Command(CommandId::CoherencePlacement), &t.keys);
     assert_eq!(
-        t.st.view.tf.coherence_placement,
+        t.st.modes().coherence_placement,
         ac2_scene::view::CoherencePlacement::OverlayOnMagnitude
     );
     t.key("E");

@@ -55,8 +55,11 @@ be set aside by the new daemon. A directory with every file already converted pr
   `sacn_target` and the steps after it alone. 13 -> 14 (a 107 daemon's file, and a step of
   every older one): every rig meter's `config` gains `stimulus: null`, a meter keeping no
   stimulus. 14 -> 15 (a 108 daemon's file, and the last step of every older one): every
-  pane of a rig meter's layout gains `sweep_reference: true` and `min_max: false` (what a
-  pane showed before it kept them), and a spectrum pane split over its spectrograph
+  pane of a rig meter's layout gains `sweep_reference: true`, `min_max: false` and the
+  `display` a new pane starts with (`PANE_DISPLAY`: 20 Hz … 20 kHz, phase wrapped,
+  coherence in its own pane, distortion in dB, the whole impulse response at -60 … 3 dB,
+  Leq columns without history, the legend shown), what a pane showed before it kept them,
+  and a spectrum pane split over its spectrograph
   (`spectrum_spectrograph`, a view no longer offered) shows the curve (`spectrum`).
 - calibration store 4 -> 5: an input's `InputKind` tagged by `type`, not `kind`; an
   electrical calibration's `loading` written out (`null`, unloaded) where missing; every
@@ -97,6 +100,7 @@ Deleted once every host has been converted.
 """
 
 import argparse
+import copy
 import errno
 import json
 import os
@@ -290,16 +294,29 @@ def rig_13_to_14(doc):
     return out
 
 
+# What a new pane draws with: the display a pane of format 14 showed, before it kept one.
+PANE_DISPLAY = {
+    "freq_hz": {"lo": 20.0, "hi": 20000.0},
+    "phase_view": "wrapped",
+    "coherence_placement": "pane",
+    "distortion_unit": "db",
+    "ir_axes": {"time_ms": None, "amplitude": None, "level_db": {"lo": -60.0, "hi": 3.0}},
+    "leq": {"style": "columns", "history": False},
+    "legend_hidden": False,
+}
+
+
 def pane_display(node):
     """`node` with every pane layout under it (a map with `chrome` and `content`) in the 15
-    shape: `sweep_reference` and `min_max` as a pane showed them before it kept them (the
-    reference harmonics on, no min/max band), and the spectrum split over its spectrograph,
-    a view no longer offered, as the curve."""
+    shape: `sweep_reference`, `min_max` and `display` as a pane showed them before it kept
+    them (the reference harmonics on, no min/max band, a new pane's display), and the
+    spectrum split over its spectrograph, a view no longer offered, as the curve."""
     if isinstance(node, dict):
         out = {k: pane_display(v) for k, v in node.items()}
         if "chrome" in out and "content" in out:
             out.setdefault("sweep_reference", True)
             out.setdefault("min_max", False)
+            out.setdefault("display", copy.deepcopy(PANE_DISPLAY))
             if out.get("spectrum_view") == "spectrum_spectrograph":
                 out["spectrum_view"] = "spectrum"
         return out

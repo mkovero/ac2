@@ -484,8 +484,11 @@ pub enum Msg {
         pane: PaneId,
         px: f32,
     },
-    /// The dB | % toggle of the distortion pane.
-    DistortionUnit(DistortionUnit),
+    /// The dB | % toggle in a distortion pane's title.
+    DistortionUnit {
+        pane: PaneId,
+        unit: DistortionUnit,
+    },
     /// The mouse on a plate over a plot.
     Plate(PlateMsg),
     /// The wheel over the transfer legend's rows: the first row shown.
@@ -532,8 +535,9 @@ pub enum Msg {
     Leq(LeqMsg),
     /// Mouse on the Settings view.
     Settings(SettingsMsg),
-    /// Mouse on an impulse-response picture (the transfer and sweep panes' IR views).
-    IrNav(ac2_scene::view::IrPane, IrNavMsg),
+    /// Mouse on a pane's impulse-response picture (the transfer and sweep panes' IR views):
+    /// that pane's axes, as each pane zooms its own.
+    IrNav(PaneId, IrNavMsg),
     /// The mouse on a 3D spectrograph: its camera.
     Cam3d(PaneId, super::Cam3dMsg),
     /// The mouse on an SPL pane's Leq history strip.

@@ -138,6 +138,7 @@ impl AppState {
         let panes = (!self.pane_auto).then(|| crate::prefs::PanesPrefs {
             root: self.layout.root.clone(),
             focus: self.layout.focus,
+            freq: self.nav.target,
             views: self
                 .layout
                 .root
@@ -170,7 +171,6 @@ impl AppState {
             maximized: self.layout.maximized,
             fullscreen: self.fullscreen,
             panes_only: self.panes_only,
-            distortion_unit: self.view.distortion.unit,
             hidden,
         }
     }
@@ -249,23 +249,13 @@ impl AppState {
             .extend(folded.into_iter().map(|meas| TraceOwner::Meas { meas }));
     }
 
-    /// Saves the layout (with each pane's level axes), the IR axes and the legend with the
-    /// preferences when they changed.
+    /// Saves the layout (with each pane's level axes and display settings) with the
+    /// preferences when it changed.
     pub(in crate::state) fn remember_layout(&mut self) {
         self.prune_levels();
         let now = self.layout_prefs();
         if now != self.prefs.layout {
             self.prefs.layout = now;
-            self.prefs_dirty = true;
-        }
-        let levels = crate::prefs::IrLevelPrefs::of(&self.view);
-        if levels != self.prefs.ir_levels {
-            self.prefs.ir_levels = levels;
-            self.prefs_dirty = true;
-        }
-        let legend = crate::prefs::LegendPrefs::of(&self.view.legend);
-        if legend != self.prefs.legend {
-            self.prefs.legend = legend;
             self.prefs_dirty = true;
         }
     }
@@ -332,7 +322,6 @@ impl AppState {
     /// last left (the measurements each pane showed come back once the daemon's state is
     /// known). Nothing here arms or plays anything.
     pub fn set_prefs(&mut self, prefs: UiPrefs) {
-        self.view.spl.layout = prefs.leq;
         let l = &prefs.layout;
         self.rig.pending.pane_meas.clear();
         self.others.rig_pending.clear();
@@ -373,6 +362,8 @@ impl AppState {
                     })
                     .collect();
                 self.layout = Layout::of(p.root.clone(), views, p.focus);
+                self.nav = crate::anim::FreqNav::new(p.freq);
+                self.view.freq = p.freq;
                 for v in &p.views {
                     self.set_operator_levels(v.id, &v.levels);
                     for (r, name) in v
@@ -422,10 +413,6 @@ impl AppState {
         self.layout.maximized = l.maximized;
         self.fullscreen = l.fullscreen;
         self.panes_only = l.fullscreen && l.panes_only;
-        self.view.distortion.unit = l.distortion_unit;
-        // Before any frame: a spectrum that starts still fits its axis on its first one.
-        prefs.ir_levels.apply(&mut self.view);
-        prefs.legend.apply(&mut self.view.legend);
         self.view.unresolved = prefs.resolution_marker;
         self.view.range_band = prefs.range_band;
         self.view.sim_hints = prefs.sim_hints;

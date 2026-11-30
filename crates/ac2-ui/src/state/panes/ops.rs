@@ -102,6 +102,14 @@ impl AppState {
         };
         v.chrome = modes.chrome;
         v.distortion.reference = modes.sweep_reference;
+        v.tf.phase = modes.phase;
+        v.tf.coherence_placement = modes.coherence_placement;
+        v.distortion.unit = modes.distortion_unit;
+        // A pane shows one impulse-response picture, of its kind: its axes are that one's.
+        v.ir.axes = modes.ir;
+        v.distortion.ir = modes.ir;
+        v.spl.layout = modes.leq;
+        v.legend.hidden = modes.legend_hidden;
         v.plates = self.layout.view(id).map(|v| v.plates).unwrap_or_default();
         v.plate_hover = self
             .pane_local

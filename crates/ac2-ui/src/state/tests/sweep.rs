@@ -230,18 +230,23 @@ fn sweep_from_the_dialog_to_the_distortion_pane() {
     t.conn(ConnEvent::Trace(d, g));
     assert_eq!(t.st.kind_sweep().map(|(d, _)| d.meta.id), Some(TraceId(7)));
     // The sweep is drawn like a transfer function in the transfer pane too.
-    assert_eq!(t.st.view.distortion.unit, DistortionUnit::Db);
+    let unit = |t: &T| t.st.modes().distortion_unit;
+    assert_eq!(unit(&t), DistortionUnit::Db);
+    t.st.prefs_dirty = false;
     t.st.apply(Msg::Command(CommandId::DistortionUnit), &t.keys);
-    assert_eq!(t.st.view.distortion.unit, DistortionUnit::Percent);
+    assert_eq!(unit(&t), DistortionUnit::Percent);
+    // Remembered for the next start.
+    assert!(t.st.prefs_dirty);
     // The pane's dB | % toggle: a click on either sets that unit (again: stays).
-    for unit in [
+    let pane = t.st.layout.focus;
+    for u in [
         DistortionUnit::Db,
         DistortionUnit::Db,
         DistortionUnit::Percent,
     ] {
-        let r = t.st.apply(Msg::DistortionUnit(unit), &t.keys);
+        let r = t.st.apply(Msg::DistortionUnit { pane, unit: u }, &t.keys);
         assert!(r.is_empty(), "display only: {r:?}");
-        assert_eq!(t.st.view.distortion.unit, unit);
+        assert_eq!(unit(&t), u);
     }
     // G steps the views: the impulse response linear, log, ETC, the room parameters, back
     // to the response; Shift+G the same chain back; Shift+I goes to the IR and back.

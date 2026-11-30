@@ -163,14 +163,18 @@ impl AppState {
                     ),
                 });
             }
-            C::CoherencePlacement => self.toggle_coherence_placement(),
+            C::CoherencePlacement => self.toggle_coherence_placement(self.layout.focus),
             C::LegendTopLeft => self.snap_legend(LegendCorner::TopLeft),
             C::LegendTopRight => self.snap_legend(LegendCorner::TopRight),
             C::LegendBottomLeft => self.snap_legend(LegendCorner::BottomLeft),
             C::LegendBottomRight => self.snap_legend(LegendCorner::BottomRight),
             C::LegendHide => {
-                let hidden = !self.view.legend.hidden;
-                self.view.legend.hidden = hidden;
+                let pane = self.legend_pane(self.layout.focus);
+                let Some(v) = self.layout.view_mut(pane) else {
+                    return;
+                };
+                let hidden = !v.modes.legend_hidden;
+                v.modes.legend_hidden = hidden;
                 self.toast(if hidden {
                     "legend hidden (Show/hide legend brings it back)"
                 } else {
@@ -178,9 +182,10 @@ impl AppState {
                 });
             }
             C::PhaseView => {
-                let next = self.view.tf.phase.next();
-                self.view.tf.phase = next;
-                self.toast(next.name());
+                let m = self.modes_mut();
+                m.phase = m.phase.next();
+                let name = m.phase.name();
+                self.toast(name);
             }
             C::SpectrumStyle => self.step_spectrum_style(out),
             C::Peaks => self.step_peak_mode(out),
@@ -199,7 +204,7 @@ impl AppState {
             }
             // Either shows the windows (a layout change is about them) and is remembered.
             C::SplLeqStyle | C::SplLeqHistory => {
-                self.toggle_leq_layout(c == C::SplLeqHistory);
+                self.toggle_leq_layout(self.layout.focus, c == C::SplLeqHistory);
                 if self.focus_kind(PaneKind::Spl) {
                     let m = self.modes_mut();
                     m.spl = m.spl.with_leq();
