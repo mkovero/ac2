@@ -107,11 +107,15 @@ impl AppState {
     /// The run the focused sweep pane shows, when it is one: what a curve key acts on there
     /// with no trace selected, as a live curve is elsewhere.
     pub fn pane_run(&self) -> Option<&TraceMeta> {
-        let f = self.layout.focus;
-        if self.layout.kind(f) != PaneKind::Distortion {
+        self.shown_run(self.layout.focus)
+    }
+
+    /// The run sweep pane `id` shows (none on another pane), as the mirror has it.
+    pub fn shown_run(&self, id: PaneId) -> Option<&TraceMeta> {
+        if self.layout.kind(id) != PaneKind::Distortion {
             return None;
         }
-        let id = self.pane_sweep(f)?.0.meta.id;
+        let id = self.pane_sweep(id)?.0.meta.id;
         // The mirror's: fetched data keeps the smoothing it was served with.
         self.daemon()?.traces.iter().find(|t| t.id == id)
     }
@@ -194,7 +198,7 @@ impl AppState {
     /// it, else the focused pane's measurement. `None` on a pane that shows nothing to
     /// smooth.
     pub fn smooth_target(&self) -> Option<SmoothTarget> {
-        if let Some(t) = self.focused_trace() {
+        if let Some(t) = self.focused_trace().or_else(|| self.pane_run()) {
             return Some(SmoothTarget::Trace(t.clone()));
         }
         let f = self.layout.focus;
@@ -207,9 +211,14 @@ impl AppState {
     /// A pane's title caption: the selected stored trace with its smoothing when its curve
     /// is drawn there, else the smoothing of the pane's measurement — `smoothing 1/6 oct`,
     /// `slot 3 (Main L S3): smoothing off`, `Sweep 2: smoothing off`; a selected target
-    /// curve is named alone. Nothing for other curves smoothing does not apply to.
+    /// curve is named alone; on a sweep pane the run it shows. Nothing for other curves
+    /// smoothing does not apply to.
     pub fn smoothing_caption(&self, id: PaneId) -> Option<String> {
         let pane = self.layout.kind(id);
+        if pane == PaneKind::Distortion {
+            let t = SmoothTarget::Trace(self.shown_run(id)?.clone());
+            return Some(format!("{}: {}", t.label(), t.caption()));
+        }
         if !matches!(pane, PaneKind::Transfer | PaneKind::Spectrum) {
             return None;
         }

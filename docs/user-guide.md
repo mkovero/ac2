@@ -2379,8 +2379,8 @@ on a sweep).
 ### Smoothing
 
 **K** coarser (off → 1/48 → 1/24 → 1/12 → 1/6 → 1/3 octave), **Shift+K** finer, palette
-*Smoothing 1/6 oct* … sets a step. Transfer and spectrum panes; the title and each
-transfer legend row say the smoothing.
+*Smoothing 1/6 oct* … sets a step. Transfer, spectrum and sweep panes; the title and each
+transfer or sweep legend row say the smoothing.
 
 - **Transfer functions** smooth the magnitude (power) **and the phase**, so phase, unwrapped
   phase and group delay read the smoothed curve. Phase is unwrapped within each run of valid
@@ -2399,6 +2399,10 @@ transfer legend row say the smoothing.
   spectrum no longer reads a sine's level, so the axis says `(tone, 1/6 oct smoothed)`.
   Spectra start unsmoothed (`ac2 meas new spectrum --smooth 6`).
 - **RTA** bands already are fractional-octave: **K** says so and changes nothing.
+- **Sweeps**: on a sweep pane **K** smooths the run it shows (or the selected run): its
+  response as a transfer function, and each order, THD and the reference's orders as
+  magnitudes (they are levels re the fundamental), so the orders read at the response's
+  smoothing.
 - On a **live measurement** the keys act on the focused pane's measurement; nothing
   restarts.
 - On a **stored trace**: select it (**V** / **Shift+V**, or click it), then **K** on a
@@ -3492,6 +3496,7 @@ the note stays. **T** to traces only hides it with the cursor's values.
 | **Shift+I** | straight to the impulse response and back |
 | **E** | the reference input's own harmonics shown / hidden in this pane |
 | **P** | the fundamental's peaks and dips marked and listed, or not ([Peaks (P)](#peaks-p)) |
+| **K** / **Shift+K** | the shown run's response and orders smoothed coarser / finer ([Smoothing](#smoothing)) |
 | **V** / **Shift+V** | step through the pane's sweep's runs, selecting each |
 | **→** / **←**, **Shift+→** / **Shift+←** | on the response view, the cursor to the next peak / notch of the fundamental up / down in frequency ([Cursor jumps and the mark](#cursor-jumps-and-the-mark--shift-altd)) |
 | **Alt+D** / **Alt+Shift+D** | drop the cursor's mark / clear it: the cursor then reads its difference from the mark on the fundamental, on a plate in a bottom corner of the fundamental's plot |
@@ -5153,6 +5158,8 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | Keys | Command | `keys.toml` |
 |---|---|---|
 | `J` | Set offset… | `offset` |
+| `K` | Smoothing coarser | `smooth_coarser` |
+| `Shift+K` | Smoothing finer | `smooth_finer` |
 | `→` | Next peak | `next_peak` |
 | `←` | Previous peak | `prev_peak` |
 | `Shift+→` | Next notch | `next_notch` |

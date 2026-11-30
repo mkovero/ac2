@@ -1,4 +1,4 @@
-//! Display smoothing of stored transfer and spectrum traces.
+//! Display smoothing of stored transfer, sweep and spectrum traces.
 //!
 //! The store keeps every trace unsmoothed, so its smoothing can change at any time and
 //! averaging / A−B combine the measured columns. The smoothing a trace shows is applied
@@ -9,7 +9,7 @@
 use ac2_core::grid::LogGrid;
 use ac2_core::smoothing::{self as core, LinearSmoother, Smoother, TfColumns};
 use ac2_proto::GridDef;
-use ac2_proto::model::{Smoothing, SmoothingFraction, SmoothingMode, TraceKind};
+use ac2_proto::model::{Smoothing, SmoothingFraction, SmoothingMode, SweepData, TraceKind};
 use num_complex::Complex64;
 
 use crate::columns::Columns;
@@ -94,6 +94,36 @@ pub fn smooth(grid: &GridDef, c: &Columns, s: Smoothing) -> Columns {
             .as_ref()
             .map(|_| pick(&|z| z.arg().to_degrees())),
         coherence: c.coherence.clone(),
+    }
+}
+
+/// A sweep's distortion curves (each order, THD and the reference's orders; level and
+/// floor) smoothed as its response is, magnitude only: each is a level re the fundamental,
+/// a transfer magnitude, so it reads at the response's smoothing. A curve's NaN columns
+/// stay gaps, as the response's do.
+pub fn smooth_sweep(grid: &GridDef, sweep: &mut SweepData, s: Smoothing) {
+    let s = Smoothing {
+        mode: SmoothingMode::Magnitude,
+        ..s
+    };
+    let curve = |v: &mut Vec<f32>| {
+        let c = Columns {
+            mag_db: std::mem::take(v),
+            phase_deg: None,
+            coherence: None,
+        };
+        *v = smooth(grid, &c, s).mag_db;
+    };
+    let reference = sweep.reference_harmonics.iter_mut().flatten();
+    for c in sweep
+        .harmonics
+        .iter_mut()
+        .chain(reference)
+        .map(|h| &mut h.curve)
+        .chain(std::iter::once(&mut sweep.thd))
+    {
+        curve(&mut c.level_db);
+        curve(&mut c.floor_db);
     }
 }
 

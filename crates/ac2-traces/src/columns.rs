@@ -70,13 +70,16 @@ impl StoredTrace {
         c
     }
 
-    /// The sweep data as displayed: its distortion corrected by the mic curve, when one is
-    /// applied.
+    /// The sweep data as displayed: its distortion smoothed as the response is, then
+    /// corrected by the mic curve, when one is applied (the order of [`Self::display_columns`]).
     pub fn display_sweep(&self) -> Option<SweepData> {
-        let s = self.sweep.as_ref()?;
+        let mut s = self.sweep.clone()?;
+        if let Some(sm) = self.meta.edit.smoothing {
+            crate::smooth::smooth_sweep(&self.grid, &mut s, sm);
+        }
         Some(match &self.mic_curve {
-            Some(k) => crate::mic::correct_sweep(&self.grid, s, k),
-            None => s.clone(),
+            Some(k) => crate::mic::correct_sweep(&self.grid, &s, k),
+            None => s,
         })
     }
 

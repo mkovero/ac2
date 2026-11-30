@@ -30,3 +30,28 @@ fn the_offset_keys_shift_the_run_the_sweep_pane_shows() {
     ));
     t.key("Esc");
 }
+
+/// K / Shift+K and the presets smooth the run the sweep pane shows (its response and
+/// orders, served smoothed by the daemon), and the pane's title says it, as on a transfer
+/// pane.
+#[test]
+fn the_smoothing_keys_smooth_the_run_the_sweep_pane_shows() {
+    let mut t = shown_run();
+    let pane = t.st.layout.focus;
+    let caption = t.st.smoothing_caption(pane).expect("a caption");
+    assert!(caption.ends_with(": smoothing off"), "{caption}");
+    let (id, edit, what) = trace_update(&t.key("K"));
+    assert_eq!(id, TraceId(7));
+    assert_eq!(
+        edit.smoothing.map(|s| s.fraction),
+        Some(SmoothingFraction::FortyEighth)
+    );
+    assert!(what.ends_with(": smoothing 1/48 oct"), "{what}");
+    let keys = t.keys.clone();
+    let out = t.st.apply(Msg::Command(CommandId::Smooth6), &keys);
+    let (_, edit, _) = trace_update(&out);
+    assert_eq!(
+        edit.smoothing.map(|s| s.fraction),
+        Some(SmoothingFraction::Sixth)
+    );
+}

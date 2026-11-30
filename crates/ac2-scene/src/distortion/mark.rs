@@ -36,13 +36,12 @@ pub(super) fn readout(t: &SweepView<'_>, named: bool, view: &ViewState) -> Optio
     let v = values(t);
     let (mark, m_end) = point(t, &v, m)?;
     let (cursor, c_end) = point(t, &v, c)?;
-    // The response is on the sweep's own grid, not smoothed after it.
     let comb = comb::evidence(
         t.freqs,
         &v,
         view.freq.range(),
         view.jump_prominence_db,
-        None,
+        t.data.meta.edit.smoothing.map(|s| s.fraction),
         m_end,
         c_end,
     );

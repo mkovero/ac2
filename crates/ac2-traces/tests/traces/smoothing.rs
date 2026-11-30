@@ -72,3 +72,32 @@ fn average_and_math_combine_unsmoothed_columns() {
         d.columns.mag_db[i]
     );
 }
+
+/// A sweep's distortion reads at its response's smoothing: each order (and THD, the
+/// reference's orders, the floors) is smoothed as a magnitude when served, never stored.
+#[test]
+fn a_sweeps_distortion_is_smoothed_with_its_response() {
+    let mut t = super::sweep::sweep_trace(1);
+    let i = col(&t.grid, 1000.0);
+    let s = t.sweep.as_mut().unwrap();
+    s.harmonics[0].curve.level_db[i] = 0.0;
+    s.thd.level_db[i] = 0.0;
+    let stored = t.sweep.clone();
+    let h2_at = |s: &Option<SweepData>| s.as_ref().unwrap().harmonics[0].curve.level_db[i];
+    assert_eq!(h2_at(&t.data().sweep), 0.0, "unsmoothed until asked");
+    t.meta.edit.smoothing = Some(Smoothing {
+        fraction: SmoothingFraction::Sixth,
+        mode: SmoothingMode::MagnitudePhase,
+    });
+    let d = t.data();
+    let shown = d.sweep.as_ref().unwrap();
+    let h2 = &shown.harmonics[0].curve.level_db;
+    assert!(h2[i] < -3.0 && h2[i] > -30.0, "{}", h2[i]);
+    assert!(h2[i + 2] > -39.0, "the spike spreads to its neighbours");
+    assert!(shown.thd.level_db[i] < -3.0);
+    // The last column's gap stays a gap; the floors are smoothed too (a ramp stays close).
+    assert!(h2[h2.len() - 1].is_nan());
+    let floor = &shown.harmonics[1].curve.floor_db;
+    assert!((floor[i] - stored.as_ref().unwrap().harmonics[1].curve.floor_db[i]).abs() < 0.1);
+    assert_eq!(h2_at(&t.sweep), 0.0, "the stored curves are untouched");
+}

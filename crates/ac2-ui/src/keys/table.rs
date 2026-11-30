@@ -225,6 +225,9 @@ pub fn defaults() -> Vec<Binding> {
         (C::ResolutionFiner, S::Transfer, alt_sh(K::K)),
         (C::SmoothCoarser, S::Spectrum, k(K::K)),
         (C::SmoothFiner, S::Spectrum, sh(K::K)),
+        // K smooths the sweep's response and its orders, as on the transfer pane.
+        (C::SmoothCoarser, S::Distortion, k(K::K)),
+        (C::SmoothFiner, S::Distortion, sh(K::K)),
         (C::PhaseView, S::Transfer, sh(K::P)),
         // The cursor's jumps and mark, alike on every pane with a response or a spectrum
         // (the sweep pane's are along its fundamental): the side arrows step it to the next

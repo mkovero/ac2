@@ -238,11 +238,16 @@ fn traces_only_leaves_every_view_its_curves_legend_and_caption() {
 
 /// A run's display offset shifts its fundamental as drawn and read (cursor, mark, peaks,
 /// the level axis's frame), as a transfer curve's does; the orders are re the fundamental
-/// and stay.
+/// and stay. The legend says the offset and the smoothing.
 #[test]
 fn an_offset_shifts_the_fundamental_and_what_reads_it() {
     let mut d = bumpy(200.0, 1000.0);
     d.meta.edit.offset = Db(10.0);
+    // The daemon serves the run smoothed; the legend says at what, as a transfer row does.
+    d.meta.edit.smoothing = Some(ac2_proto::model::Smoothing {
+        fraction: ac2_proto::model::SmoothingFraction::Sixth,
+        mode: ac2_proto::model::SmoothingMode::MagnitudePhase,
+    });
     let f = grid().centres();
     let t = SweepView {
         data: &d,
@@ -276,7 +281,7 @@ fn an_offset_shifts_the_fundamental_and_what_reads_it() {
     assert_eq!(cur.rows[1].1, data_h2_text());
     assert_eq!(sc.extremes.unwrap().max[0].level, 16.0);
     assert!(
-        sc.legend[0].name.ends_with(" · offset +10.0 dB"),
+        sc.legend[0].name.ends_with(" · offset +10.0 dB · 1/6 oct"),
         "{}",
         sc.legend[0].name
     );

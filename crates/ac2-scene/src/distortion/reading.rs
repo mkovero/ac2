@@ -228,14 +228,18 @@ impl SweepView<'_> {
             .map_or(f64::NAN, |v| f64::from(*v) + self.data.meta.edit.offset.0)
     }
 
-    /// The run's legend name, with its offset when it has one (`Run 2 · offset +3.0 dB`), as
-    /// the transfer legend says it: a spread is never read as a level difference.
-    pub fn legend_name(&self, name: String) -> String {
-        let offset = self.data.meta.edit.offset.0;
-        if offset == 0.0 {
-            return name;
+    /// The run's legend name, with its offset and smoothing when it has them (`Run 2 ·
+    /// offset +3.0 dB · 1/6 oct`), as the transfer legend says them: a spread is never read
+    /// as a level difference, nor a smoothed curve as the measured one.
+    pub fn legend_name(&self, mut name: String) -> String {
+        let edit = &self.data.meta.edit;
+        if edit.offset.0 != 0.0 {
+            name.push_str(&format!(" · offset {}", format::db_readout(edit.offset.0)));
         }
-        format!("{name} · offset {}", format::db_readout(offset))
+        if edit.smoothing.is_some() {
+            name.push_str(&format!(" · {}", format::smoothing(edit.smoothing)));
+        }
+        name
     }
 }
 
