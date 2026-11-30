@@ -97,13 +97,24 @@ pub struct CursorReadout {
     pub rows: Vec<CursorRow>,
 }
 
-/// Values at `hz` for every trace, the same numbers the panes draw.
+/// Values at `hz` for every trace, the same numbers the panes draw. A trace with no column
+/// to read (none yet, or every one thinned out) keeps its row, its values `—`: a row gone
+/// would read as a curve no longer drawn, and the rows would shift under the eye.
 pub fn cursor_readout(traces: &[DisplayTrace], hz: f64, phase: PhaseView) -> Option<CursorReadout> {
     let mut snapped = None;
     let rows = traces
         .iter()
-        .filter_map(|t| {
-            let i = t.nearest_estimate(hz)?;
+        .map(|t| {
+            let Some(i) = t.nearest_estimate(hz) else {
+                return CursorRow {
+                    key: t.key,
+                    name: t.name.clone(),
+                    freq: format::NO_VALUE.to_owned(),
+                    magnitude: format::NO_VALUE.to_owned(),
+                    phase: format::NO_VALUE.to_owned(),
+                    coherence: format::NO_VALUE.to_owned(),
+                };
+            };
             let f = t.freqs[i];
             snapped.get_or_insert(f);
             let phase = match phase {
@@ -111,14 +122,14 @@ pub fn cursor_readout(traces: &[DisplayTrace], hz: f64, phase: PhaseView) -> Opt
                 PhaseView::Unwrapped { .. } => format::phase_readout(t.phase_unwrapped_deg[i]),
                 PhaseView::GroupDelay { .. } => format::ms(t.group_delay_s[i], 2),
             };
-            Some(CursorRow {
+            CursorRow {
                 key: t.key,
                 name: t.name.clone(),
                 freq: format::freq_readout(f),
                 magnitude: format::db_readout(t.magnitude_db[i]),
                 phase,
                 coherence: format::coherence_readout(t.coherence[i]),
-            })
+            }
         })
         .collect();
     let freq_hz = snapped?;
@@ -438,5 +449,25 @@ mod tests {
         .expect("readout");
         assert_eq!(r.rows[0].phase, "−405°");
         assert!(cursor_readout(&[], 1000.0, PhaseView::Wrapped).is_none());
+    }
+
+    /// A curve with no column to read keeps its row, every value `—`, in its place.
+    #[test]
+    fn a_curve_with_nothing_to_read_keeps_its_row() {
+        let a = dt(1, vec![500.0, 1000.0, 2000.0], vec![1.0, -3.25, 2.0]);
+        let empty = dt(2, Vec::new(), Vec::new());
+        let c = dt(3, vec![1000.0], vec![0.5]);
+        let r =
+            cursor_readout(&[a, empty.clone(), c], 1000.0, PhaseView::Wrapped).expect("readout");
+        assert_eq!(r.rows.len(), 3);
+        let row = &r.rows[1];
+        assert_eq!(row.name, "T2");
+        assert_eq!(
+            [&row.freq, &row.magnitude, &row.phase, &row.coherence],
+            ["—"; 4]
+        );
+        assert_eq!(r.rows[2].magnitude, "+0.5 dB");
+        // Nothing to read on any curve: no readout at all.
+        assert!(cursor_readout(&[empty], 1000.0, PhaseView::Wrapped).is_none());
     }
 }
