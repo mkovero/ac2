@@ -18,8 +18,9 @@ const STALLING_HOST: &str = "AC2_STALLING_HOST";
 
 /// How long the count path's ring runs dry before it moves its map (`DRY_AFTER`): a run of
 /// late frames, none in time between them, from the first to one this long after it by the
-/// joiner's clock. It moves otherwise only once frames land more than a link offset ahead,
-/// which takes such a move before (or a step of the source's clock no test here makes). A
+/// joiner's clock. It moves otherwise only once frames land more than a link offset ahead
+/// for as long, which a stall of this rig shorter than that never makes (or once they land
+/// more than this ahead at all, a step of the source's index no test here makes). A
 /// late run lasts a second of wall time when its frames do, or when the host stalls the
 /// joiner between them: so where the frames late over the run and the host's stalls within
 /// any second add up to less than this, no lateness moved the map. A handful of late frames

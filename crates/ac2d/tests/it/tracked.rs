@@ -350,8 +350,8 @@ fn at(p: &Pair, at: f64) {
 /// TRACKED again). A transfer function across the rigs on a fixed delay keeps it through
 /// all of them: the servo places the input where it would have had it throughout, so no
 /// slip moves the delay. A meter on the input reads through all of them. On a host that kept
-/// time ([`time::Kept`]) the input's slips are exact: the source's loss at most once, by no
-/// more than half a link offset over it, and none else.
+/// time ([`time::Kept`]) the input does not slip at all: the source's loss is gaps at their
+/// own index, no move of the count path's map.
 #[test]
 fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
     // The first fault at T + 60 s of B's stream, once the servo is engaged: B's stream runs
@@ -391,7 +391,7 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
     });
     let fixed = delay_of(&mut p.ca, m.id);
     let arrival = found(&mut p.ca, m.id);
-    let mut slips = remote(&mut p.ca).inputs[0].slips;
+    let slips = remote(&mut p.ca).inputs[0].slips;
     let kept = time::Kept::start(&mut p);
     // The input's slips at each check against those expected, held to them once the run is
     // known to have kept time.
@@ -410,34 +410,10 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
     let (r, seen) = until(&mut p.ca, Duration::from_secs(20), |r| !tracked(r));
     assert!(r.is_none(), "left tracked over the gap: {seen:?}");
 
-    // The source's own loss: what the count path did over it, held to once the run is known
-    // to have kept time.
-    let st = remote(&mut p.ca);
-    let gap = (st.inputs[0].clone(), slips, st.link_offset);
-    slips = gap.0.slips.min(slips + 1);
-    // The source's own loss is the input's: where a block of it fell to the count path, that
-    // path's move over the lost frames is counted (never marked on the transfer). The path
-    // runs dry and moves its map so the frame in hand lands half a link offset ahead of this
-    // rig: by = 2400 + age − link/2, the age being that frame's capture end to the joiner's
-    // newest block when it takes it. A frame in time has an age under the link offset, and
-    // a stall of the host while the frame waits adds at most its length, so the move is at
-    // most half a link offset and the host's worst stall around the gap over the loss; a
-    // hand-off of this rig running late takes frames captured after its block's end (age
-    // below 0), so below, the move is only forward.
-    let (i, before, link) = &gap;
-    if i.slips > *before {
-        let half = link.expect("a link offset").0 * f64::from(FS) / 2.0;
-        let around = p.b0 + Duration::from_secs_f64(T + 59.0);
-        let stall = kept.worst_stall(around, Instant::now()).as_secs_f64() * f64::from(FS);
-        let age = |by: i64| by as f64 - 2400.0 + half;
-        assert!(
-            i.last_slip
-                .is_some_and(|by| by > 0 && by as f64 <= 2400.0 + half.ceil() + stall.ceil()),
-            "half a link offset {half} samples, a stall of {stall} samples, the frame's age \
-             {:?}: {i:?}",
-            i.last_slip.map(age)
-        );
-    }
+    // The source's own loss: its index jumps over the lost frames, so the count path's map
+    // needs no move; the lost frames come out as gaps at their own index. On a host that kept
+    // time the input has not slipped (checked at the end, as every count is).
+    let gap = remote(&mut p.ca).inputs.remove(0);
 
     // No stamps from T + 80 s: coasting, still tracked, for a minute.
     at(&p, T + 90.0);
@@ -478,8 +454,16 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
     let (r, seen) = until(&mut p.ca, Duration::from_secs(60), |r| !tracked(r));
     let r = r.unwrap_or_else(|| panic!("the step never seen: {seen:?}"));
     let step_seen = p.b0.elapsed().as_secs_f64() - (T + 180.0);
-    assert_eq!(r.clock.relation, PeerRelation::Measuring, "{r:?}");
-    assert_eq!(r.clock.tracking.map(|t| t.reacquired), Some(1));
+    assert_eq!(
+        r.clock.relation,
+        PeerRelation::Measuring,
+        "{r:?}; seen {seen:?}"
+    );
+    assert_eq!(
+        r.clock.tracking.map(|t| t.reacquired),
+        Some(1),
+        "{r:?}; seen {seen:?}"
+    );
     ok(&mut p.ca, slips, false, "measuring after the step");
     let (r, seen) = until(&mut p.ca, Duration::from_secs(80), tracked);
     let r = r.unwrap_or_else(|| panic!("not tracked after the step: {seen:?}"));
@@ -502,9 +486,9 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
     meter.check(early, 150.0, exact, &mut p);
     eprintln!("slips at each check (seen, expected): {checked:?}; at the gap {gap:?}");
     if exact {
-        // The source's loss moved the count path's map once at most, and nothing else did.
-        let (i, before, _) = &gap;
-        assert!(i.slips <= before + 1, "{i:?}");
+        // Nothing moved the count path's map: not the source's loss, nor anything after.
+        assert_eq!(gap.slips, slips, "{gap:?}");
+        assert_eq!(i.slips, slips, "{i:?}");
         for (at, seen, want) in &checked {
             assert_eq!(seen, want, "{at}: {checked:?}");
         }

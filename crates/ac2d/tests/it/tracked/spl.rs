@@ -95,9 +95,9 @@ impl Meter {
     /// noise is stationary: audio read off by the drift, or zeros for lost audio, would not
     /// hold it). The meter rule itself: it reads all that arrived, however loaded the
     /// machine. On a host that kept time (`exact`, [`super::time::Kept`]), what never arrived
-    /// is the source's own loss (its 2400-frame xrun where the run has one), the dry second
-    /// the count path waits before it moves its map and the frames that came late, at most:
-    /// anything more the joiner lost.
+    /// is the source's own loss (its 2400-frame xrun where the run has one) and the blocks of
+    /// the frames that came late, at most: the count path holds its map over the loss (the
+    /// source's index jumps by the frames lost), so anything more the joiner lost.
     pub(super) fn check(
         &self,
         early: f32,
@@ -119,7 +119,7 @@ impl Meter {
             "{measured} s of {elapsed} s, {gap_s} s never arrived"
         );
         if exact {
-            let allowed = (2400 + late * u64::from(BLOCK)) as f32 / FS as f32 + 1.1;
+            let allowed = (2400 + late * u64::from(BLOCK)) as f32 / FS as f32;
             assert!(
                 gap_s <= allowed,
                 "{gap_s} s never arrived with {late} frames late"
@@ -262,12 +262,12 @@ fn slow_a_remote_spl_meter_reads_on_while_the_servo_cannot_place() {
     // samples while the servo cannot place them (stamps stopped through the gap, the
     // step's hold and the acquire after it), tracked again, each change once.
     let dir = p._dir.path().join("rig-a").join("recordings");
-    let placed: Vec<_> = raw::read_sidecar(&dir, &rec.name)
-        .unwrap()
-        .remote_timing
-        .iter()
-        .map(|t| t.placed)
-        .collect();
+    let side = raw::read_sidecar(&dir, &rec.name).unwrap();
+    eprintln!(
+        "timing {:?}; gaps {:?}",
+        side.remote_timing, side.remote_gaps
+    );
+    let placed: Vec<_> = side.remote_timing.iter().map(|t| t.placed).collect();
     eprintln!("placed {placed:?}");
     assert!(placed.len() >= 5, "{placed:?}");
     assert!(placed.windows(2).all(|w| w[0] != w[1]), "{placed:?}");

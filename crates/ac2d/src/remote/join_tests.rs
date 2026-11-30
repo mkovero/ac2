@@ -359,17 +359,26 @@ fn audio_far_ahead_of_the_present_slips_by_a_known_count() {
         r.send(at, RATE);
         out.extend(r.push(wall(j)));
     }
-    let slips: Vec<i64> = out
+    let slips: Vec<(u64, i64)> = out
         .iter()
-        .filter_map(|b| b.marks.get(1).map(|m| m.slip))
-        .filter(|&s| s != 0)
+        .filter_map(|b| b.marks.get(1).map(|m| (b.start_sample, m.slip)))
+        .filter(|&(_, s)| s != 0)
         .collect();
-    assert_eq!(slips.len(), 1, "{slips:?}");
+    // On time, a frame ends at this rig's newest block; a second ahead, at that plus RATE. Held
+    // for DRY_AFTER (750 blocks of 64 at 48 kHz from the jump at block 10), then the map moves
+    // so that frame lands half a link offset behind the newest block.
+    let by = -(i64::from(RATE) + LINK as i64 / 2);
+    assert_eq!(slips.iter().map(|s| s.1).collect::<Vec<_>>(), vec![by]);
+    let at = slips[0].0;
+    let due = 760 * u64::from(BLOCK);
+    assert!(
+        (due - 2 * LINK..=due + u64::from(BLOCK)).contains(&at),
+        "slipped at {at}, due {due}"
+    );
     r.push(t0 + Duration::from_secs(3));
     let (inputs, _) = r.last_report().expect("reported");
     assert_eq!(inputs[0].slips, 1);
-    assert_eq!(inputs[0].last_slip, Some(slips[0]));
-    assert!(slips[0] < -i64::from(RATE) / 2, "{slips:?}");
+    assert_eq!(inputs[0].last_slip, Some(by));
 }
 
 #[test]
@@ -592,6 +601,16 @@ fn a_stall_of_this_rigs_own_hand_off_moves_no_map() {
         .filter(|&s| s != 0)
         .collect();
     assert_eq!(slips, Vec::<i64>::new());
+    // Every sample from well after the anchor, through the stall and its catch-up, is the
+    // source's at its own index, once: the held audio comes out where it belongs.
+    let after: Vec<Block> = out
+        .into_iter()
+        .filter(|b| b.start_sample >= 200 * u64::from(BLOCK))
+        .collect();
+    let through = after.last().expect("joined").start_sample;
+    assert!(through > 440 * u64::from(BLOCK), "joined through {through}");
+    assert_joined(&after);
     let (inputs, _) = r.last_report().expect("reported");
     assert_eq!(inputs[0].slips, 0);
+    assert_eq!(inputs[0].late_frames, 0);
 }
