@@ -22,8 +22,8 @@ const STALLING_HOST: &str = "AC2_STALLING_HOST";
 /// for as long, which a stall of this rig shorter than that never makes (or once they land
 /// more than this ahead at all, a step of the source's index no test here makes). A
 /// late run lasts a second of wall time when its frames do, or when the host stalls the
-/// joiner between them: so where the frames late over the run and the host's stalls within
-/// any second add up to less than this, no lateness moved the map. A handful of late frames
+/// joiner between them: so where the frames late within a second and the host's stalls
+/// within a second add up to less than this, no lateness moved the map. A handful of late frames
 /// is ordinary on a busy host and leaves the counts alone; the arrival margin is no gate, as
 /// a frame a few ms late on a host that kept the counts exact reads it below zero.
 const DRY: Duration = Duration::from_secs(1);
@@ -31,6 +31,9 @@ const DRY: Duration = Duration::from_secs(1);
 /// The watch's sleep: short against the link offset, so a stall of the host shows as a late
 /// wake.
 const TICK: Duration = Duration::from_millis(5);
+
+/// How often the input's late frames are read: about the span [`DRY`] is over.
+const LATE_EVERY: Duration = Duration::from_secs(1);
 
 /// A late wake worth keeping: shorter ones are the scheduler's ordinary jitter.
 const NOTED: Duration = Duration::from_millis(1);
@@ -43,7 +46,10 @@ pub(super) struct Kept {
     stop: Arc<AtomicBool>,
     /// The watch's late wakes past [`NOTED`]: when it woke, and how late.
     stalls: Arc<Mutex<Vec<(Instant, Duration)>>>,
+    /// The input's late frames, read every [`LATE_EVERY`] on a connection of its own.
+    lates: Arc<Mutex<Vec<u64>>>,
     watch: Option<JoinHandle<()>>,
+    reader: Option<JoinHandle<()>>,
 }
 
 impl Kept {
@@ -65,12 +71,27 @@ impl Kept {
                 }
             })
         };
+        let lates = Arc::new(Mutex::new(vec![late_at_start]));
+        let reader = {
+            let (stop, lates) = (stop.clone(), lates.clone());
+            let ctx = Context::new().unwrap();
+            let (mut c, _) = client(&ctx, &p.a, &p.app);
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    std::thread::sleep(LATE_EVERY);
+                    let late = remote(&mut c).inputs[0].late_frames;
+                    lates.lock().unwrap().push(late);
+                }
+            })
+        };
         Self {
             started: Instant::now(),
             late_at_start,
             stop,
             stalls,
+            lates,
             watch: Some(watch),
+            reader: Some(reader),
         }
     }
 
@@ -101,28 +122,40 @@ impl Kept {
         worst
     }
 
+    /// The most frames late between two readings, about a second apart.
+    fn late_in_a_second(&self) -> u64 {
+        let lates = self.lates.lock().unwrap();
+        lates.windows(2).map(|w| w[1] - w[0]).max().unwrap_or(0)
+    }
+
     /// The input's frames late since the watch started.
     pub(super) fn late(&self, c: &mut Client) -> u64 {
         remote(c).inputs[0].late_frames - self.late_at_start
     }
 
     /// Ends the watch. Whether the run kept time for the count path's exact counts: its late
-    /// frames' audio and the host's stalls within any second less than [`DRY`]. Where it did
+    /// frames' audio within a second and the host's stalls within a second less than [`DRY`]. Where it did
     /// not, the exact claims are skipped with
     /// what the run showed on a host [`STALLING_HOST`] names as one that stalls; anywhere
     /// else the run fails, as those claims must be tested somewhere.
     pub(super) fn exact(mut self, c: &mut Client) -> bool {
         self.stop.store(true, Ordering::Relaxed);
-        if let Some(w) = self.watch.take() {
-            w.join().unwrap();
+        for t in [self.watch.take(), self.reader.take()]
+            .into_iter()
+            .flatten()
+        {
+            t.join().unwrap();
         }
         let st = remote(c);
+        self.lates.lock().unwrap().push(st.inputs[0].late_frames);
         let late = st.inputs[0].late_frames - self.late_at_start;
+        let late_second = self.late_in_a_second();
         let stall = self.worst_stall(self.started, Instant::now());
         let stalls = self.stalls_in_a_second();
-        let late_s = Duration::from_secs_f64((late * u64::from(BLOCK)) as f64 / f64::from(FS));
+        let late_s =
+            Duration::from_secs_f64((late_second * u64::from(BLOCK)) as f64 / f64::from(FS));
         let what = format!(
-            "{late} frames late, the host's stalls within a second {stalls:?} (worst \
+            "{late} frames late, at most {late_second} within a second, the host's stalls within a second {stalls:?} (worst \
              {stall:?}), the arrival margin {:?}",
             st.inputs[0].arrival_margin
         );

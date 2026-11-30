@@ -172,6 +172,29 @@ pub(super) fn slip(i: &mut InputState, by: i64, released: u64, quiet: bool, owne
     }
 }
 
+/// Moves k by `by` with the ring: every sample it holds stays at its remote index, those the
+/// move puts before `released` dropped (never played). Counted and marked as [`slip`].
+pub(super) fn slip_held(i: &mut InputState, by: i64, released: u64, quiet: bool, owned: bool) {
+    if by == 0 {
+        return;
+    }
+    if let Some(k) = &mut i.k {
+        *k += by;
+    }
+    i.late_run = None;
+    i.ahead_run = None;
+    let start = i.ring_start as i64 + by;
+    let drop = usize::try_from(released as i64 - start).unwrap_or(0);
+    i.ring.drain(..drop.min(i.ring.len()));
+    i.ring_start = u64::try_from(start).unwrap_or(0).max(released);
+    if i.ring.is_empty() {
+        i.ring_start = released;
+    }
+    if !quiet {
+        slip_counted(i, by, !owned);
+    }
+}
+
 /// A move of the input's k by `by`, in its figures and the log; `mark`: on the next
 /// released block too.
 pub(super) fn slip_counted(i: &mut InputState, by: i64, mark: bool) {

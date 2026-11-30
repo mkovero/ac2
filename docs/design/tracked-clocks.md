@@ -255,11 +255,13 @@ block comes from the count path (above).
   GAP that is itself lost on the link is not told from link loss, as on the exact path.
 - **Loss on B** (`AudioFlags::GAP`): `Servo::reset_phase` (rate kept, phase re-acquired from
   two full seconds of stamps: 2–3 s counted, the cut second dropped); every input of that rig
-  resets its resampler. The count path meets the gap as before tracking: it keeps its `k`,
-  so the samples after it land the lost span off their capture time (none missing while that
-  stays within the link offset's slack), and only past the slack is it dry for 1 s
-  (`DRY_AFTER`) and slips onto B's new capture time: then the only audio a single-channel
-  use misses.
+  resets its resampler. The count path meets the gap as before tracking and keeps its `k`.
+  A source whose index counts the lost frames (a frame counter's clock jumps by them; so
+  does the fake's) puts the samples after the gap at their capture time: the lost span is a
+  hole at its own index, marked gap, and no map moves. One whose index does not count them
+  puts the samples after it the lost span late: within the link offset's slack nothing is
+  missing; past it the ring is dry for 1 s (`DRY_AFTER`) and slips onto B's new capture
+  time, then the only audio a single-channel use misses.
 - **A break on A** (a local block whose flags break continuity): A's index may have stepped,
   which steps every placed capture. Every servo `reset_phase`s; the resamplers keep their input.
 - **A new incarnation** (B's session restarted) or a re-anchor, the joiner's own included
@@ -571,8 +573,11 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
 - **One decision per rig.** Whether two rigs' system clocks agree is one fact for every
   input of a rig, so the anchor's choice between system time and `Arrival { ClocksDisagree }`
   is made once per rig and source stream (`join_anchor.rs`): the input that starts the
-  rig's stream decides, with the wait for fresher frames and the least age kept on the
-  rig, and an input restarted by that stream (within the same source stream) takes the
+  rig's stream decides, with the wait kept on the rig: a frame outside the anchor's span
+  starts 1 s (`ANCHOR_WAIT`) of reading frames, and the one nearest the span decides. Past
+  the link offset a frame may have waited in a queue; ahead of this rig's newest block by
+  more than a period it may have been read while this rig's own hand-off had fallen behind
+  after a stall, its blocks then catching up: neither is the clocks. An input restarted by that stream (within the same source stream) takes the
   decision. A new source stream decides afresh, wait included. Arrival for a missing
   synced clock, map or capture stamps stays each input's own: those are facts of the frame.
   A session lists each channel of another rig once (`stream::validate` refuses it twice at

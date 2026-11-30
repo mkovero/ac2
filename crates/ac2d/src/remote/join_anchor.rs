@@ -12,9 +12,12 @@ use super::InputState;
 /// Without stamp maps yet (a source's map needs a few seconds of pairs), the anchor waits
 /// this long for them before it settles for arrival.
 const MAP_WAIT: Duration = Duration::from_secs(10);
-/// Audio placed further back than the link offset may only have waited in a queue (transit
-/// only ever adds age): fresher frames are waited for this long before the two system
-/// clocks are taken to disagree.
+/// Audio placed outside the anchor's span may only have met a hand-off out of step: further
+/// back than the link offset, a frame that waited in a queue (transit only ever adds age);
+/// ahead of this rig's newest block by more than a period, one read while this rig's own
+/// hand-off had fallen behind (a stall only ever takes age away, and its blocks catch up).
+/// Frames are read this long before the two system clocks are taken to disagree, and the
+/// one nearest the span decides.
 const ANCHOR_WAIT: Duration = Duration::from_secs(1);
 
 /// What a rig's inputs anchor on, where both system clocks are synced and the source's stamps
@@ -34,10 +37,11 @@ pub(super) struct Deciding {
     /// The source's stream all of it is of: a capture restarted is decided afresh.
     stream: Option<StreamIncarnation>,
     pub(super) decided: Option<Decided>,
-    /// The first frame placed further back than the link offset.
+    /// The first frame placed outside the span.
     from: Option<Instant>,
-    /// The least age, samples, a frame was placed at by system time since `from`.
-    least_age: Option<i64>,
+    /// How far outside the span the frame nearest it lay since `from`, samples (positive:
+    /// the source's ahead).
+    nearest: Option<i64>,
 }
 
 impl Deciding {
@@ -148,20 +152,20 @@ fn decide(d: &mut Deciding, ks: i64, f: &Frame) -> Option<Decided> {
     // far apart are the clocks.
     let age = f.latest as i64 - (f.end as i64 + ks);
     let outside = if age < -period {
-        Some(-age - period)
+        -age - period
     } else if age > link {
-        let from = *d.from.get_or_insert(f.now);
-        let least = d.least_age.map_or(age, |a| a.min(age));
-        d.least_age = Some(least);
-        if f.now.duration_since(from) < ANCHOR_WAIT {
-            return None;
-        }
-        (least > link).then(|| -(least - link))
+        -(age - link)
     } else {
-        None
+        return Some(Decided::SystemTime);
     };
-    Some(match outside {
-        None => Decided::SystemTime,
-        Some(by) => Decided::Disagree(Seconds(by as f64 / f.rate)),
-    })
+    let from = *d.from.get_or_insert(f.now);
+    let nearest = d.nearest.map_or(
+        outside,
+        |n| if outside.abs() < n.abs() { outside } else { n },
+    );
+    d.nearest = Some(nearest);
+    if f.now.duration_since(from) < ANCHOR_WAIT {
+        return None;
+    }
+    Some(Decided::Disagree(Seconds(nearest as f64 / f.rate)))
 }

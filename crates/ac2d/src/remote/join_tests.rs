@@ -259,6 +259,9 @@ fn system_clocks_apart_by_more_than_the_link_offset_anchor_on_arrival() {
         r.send(at, RATE);
         r.push(t0);
     }
+    // Ahead, frame after frame, for the anchor's wait.
+    let at = r.next;
+    r.send(at, RATE);
     r.push(t0 + Duration::from_secs(2));
     let (inputs, rigs) = r.last_report().expect("reported");
     match inputs[0].anchor {
@@ -375,6 +378,18 @@ fn audio_far_ahead_of_the_present_slips_by_a_known_count() {
         (due - 2 * LINK..=due + u64::from(BLOCK)).contains(&at),
         "slipped at {at}, due {due}"
     );
+    // The held audio moves with the map: from the slip on every sample is the source's at
+    // the new map, none a gap.
+    let k = -(AHEAD as i64) + by;
+    for b in out.iter().filter(|b| b.start_sample >= at) {
+        let gap = b.marks.get(1).is_some_and(|m| !m.gaps.is_empty());
+        assert!(!gap, "gap at {} after the slip at {at}", b.start_sample);
+        for f in 0..b.frames as usize {
+            let local = b.start_sample + f as u64;
+            let remote = (local as i64 - k) as u64;
+            assert_eq!(b.data[2 * f + 1], value(remote), "sample {local}");
+        }
+    }
     r.push(t0 + Duration::from_secs(3));
     let (inputs, _) = r.last_report().expect("reported");
     assert_eq!(inputs[0].slips, 1);
@@ -558,6 +573,41 @@ fn a_stale_first_frame_is_no_clock_disagreement() {
         r.push(t0 + Duration::from_millis(100));
     }
     r.push(t0 + Duration::from_secs(2));
+    let (inputs, rigs) = r.last_report().expect("reported");
+    assert_eq!(inputs[0].anchor, Some(Anchor::SystemTime));
+    assert_eq!(rigs[0].disagree, None);
+}
+
+/// A stale first frame starts the anchor's wait, and this rig's own hand-off then falls
+/// behind: frames read meanwhile lie ahead of its newest block by more than a period. Its
+/// blocks catch up, the frames come in time again, and the clocks are found to agree.
+#[test]
+fn a_stall_of_this_rigs_hand_off_during_the_anchor_wait_is_no_clock_disagreement() {
+    let mut r = Rig::new(true);
+    r.next = 100_000;
+    let t0 = Instant::now();
+    for _ in 0..20 {
+        r.push(t0);
+    }
+    r.send(r.next - u64::from(RATE) / 2, RATE);
+    r.push(t0);
+    // The source's frames arrive while this rig's hand-off stalls, those of its next four
+    // blocks lost on the link, so every frame read lies ahead of its newest block; its blocks
+    // then come one by one.
+    let mut sent = r.next + 4 * u64::from(BLOCK);
+    for _ in 0..36 {
+        r.send(sent, RATE);
+        sent += u64::from(BLOCK);
+    }
+    for _ in 0..40 {
+        r.push(t0 + Duration::from_millis(100));
+    }
+    for _ in 0..10 {
+        let at = r.next;
+        r.send(at, RATE);
+        r.push(t0 + Duration::from_millis(1500));
+    }
+    r.push(t0 + Duration::from_secs(3));
     let (inputs, rigs) = r.last_report().expect("reported");
     assert_eq!(inputs[0].anchor, Some(Anchor::SystemTime));
     assert_eq!(rigs[0].disagree, None);

@@ -164,8 +164,9 @@ struct InputState {
     /// Its k before its rig's inputs re-anchored on their own: the next anchor's move from
     /// it is a slip of the input, its remote index counting on.
     reanchored_from: Option<i64>,
-    /// When a frame flagged GAP came while the servo placed the input: the count path's
-    /// frames behind its map for a while after are the source's own loss, not late ones.
+    /// When a frame flagged GAP came while the servo placed the input. A source whose index
+    /// does not count the frames it lost sends the frames after its gap that much late on the
+    /// count path's map: for a while after, frames behind the map are its loss, not late.
     gap_at: Option<Instant>,
 }
 
@@ -661,6 +662,8 @@ impl Joiner {
                     .is_some_and(|t| now.duration_since(t) < 2 * DRY_AFTER);
             let margin = (start - released as i64) as f64 / self.rate;
             if stop <= released as i64 {
+                // Not ahead: a run of frames ahead ends here.
+                i.ahead_run = None;
                 behind(i, now, shadow, margin);
                 if i.late_run
                     .is_some_and(|t| now.duration_since(t) >= DRY_AFTER)
@@ -683,11 +686,19 @@ impl Joiner {
                 // stall its blocks come one by one, the source's frames already here), which
                 // passes as its blocks catch up. So the ring holds such audio for as long as
                 // it waits on late audio, and up to as much of it, before it moves the map;
-                // beyond that it would run over.
+                // beyond that it would run over. The map moves with the held audio, so only
+                // what it moves before the released blocks is lost: an index that jumped by J
+                // costs J of gap where it jumped and J of audio skipped here, the least a map
+                // that follows the jump and comes back can cost.
                 let since = *i.ahead_run.get_or_insert(now);
-                if now.duration_since(since) >= DRY_AFTER
-                    || ahead as f64 > DRY_AFTER.as_secs_f64() * self.rate
-                {
+                if now.duration_since(since) >= DRY_AFTER {
+                    let to = latest as i64 - link as i64 / 2;
+                    let by = to - stop;
+                    slip_held(i, by, released, quiet, owned);
+                    write(i, start + by, &a.samples, released);
+                    continue;
+                }
+                if ahead as f64 > DRY_AFTER.as_secs_f64() * self.rate {
                     let to = latest as i64 - link as i64 / 2;
                     slip(i, to - stop, released, quiet, owned);
                     continue;
@@ -883,7 +894,7 @@ fn source_fault(source: Option<&SourceState>, channel: u16, ours: u32) -> Option
 
 #[path = "join_count.rs"]
 mod count;
-use count::{behind, late, margin_seen, realign, slip, slip_counted, write};
+use count::{behind, late, margin_seen, realign, slip, slip_counted, slip_held, write};
 
 #[path = "join_anchor.rs"]
 mod anchor;
