@@ -408,7 +408,12 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
     // The source's gap: tracked throughout.
     at(&p, T + 55.0);
     let (r, seen) = until(&mut p.ca, Duration::from_secs(20), |r| !tracked(r));
-    assert!(r.is_none(), "left tracked over the gap: {seen:?}");
+    // The whole rig report where it left: a servo Tracking with a placement outside the audio
+    // held reads Measuring for a faulted block; one Acquiring was re-anchored.
+    assert!(
+        r.is_none(),
+        "left tracked over the gap: {r:?}; seen {seen:?}"
+    );
 
     // The source's own loss: its index jumps over the lost frames, so the count path's map
     // needs no move; the lost frames come out as gaps at their own index. On a host that kept

@@ -20,12 +20,12 @@ const STALLING_HOST: &str = "AC2_STALLING_HOST";
 /// late frames, none in time between them, from the first to one this long after it by the
 /// joiner's clock. It moves otherwise only once frames land more than a link offset ahead
 /// for as long, which a stall of this rig shorter than that never makes (or once they land
-/// more than this ahead at all, a step of the source's index no test here makes). A
-/// late run lasts a second of wall time when its frames do, or when the host stalls the
-/// joiner between them: so where the frames late within a second and the host's stalls
-/// within a second add up to less than this, no lateness moved the map. A handful of late frames
-/// is ordinary on a busy host and leaves the counts alone; the arrival margin is no gate, as
-/// a frame a few ms late on a host that kept the counts exact reads it below zero.
+/// more than this ahead at all, a step of the source's index no test here makes). A late
+/// run lasts a second of wall time when its frames do, or when the host stalls the joiner
+/// between them: so where the frames late within a second and the host's stalls within a
+/// second add up to less than this, no lateness moved the map. A handful of late frames is
+/// ordinary on a busy host and leaves the counts alone; the arrival margin is no gate, as a
+/// frame a few ms late on a host that kept the counts exact reads it below zero.
 const DRY: Duration = Duration::from_secs(1);
 
 /// The watch's sleep: short against the link offset, so a stall of the host shows as a late
@@ -122,10 +122,9 @@ impl Kept {
         worst
     }
 
-    /// The most frames late between two readings, about a second apart.
+    /// The most frames late within a second, from the readings about a second apart.
     fn late_in_a_second(&self) -> u64 {
-        let lates = self.lates.lock().unwrap();
-        lates.windows(2).map(|w| w[1] - w[0]).max().unwrap_or(0)
+        late_within_dry(&self.lates.lock().unwrap())
     }
 
     /// The input's frames late since the watch started.
@@ -134,10 +133,10 @@ impl Kept {
     }
 
     /// Ends the watch. Whether the run kept time for the count path's exact counts: its late
-    /// frames' audio within a second and the host's stalls within a second less than [`DRY`]. Where it did
-    /// not, the exact claims are skipped with
-    /// what the run showed on a host [`STALLING_HOST`] names as one that stalls; anywhere
-    /// else the run fails, as those claims must be tested somewhere.
+    /// frames' audio within a second and the host's stalls within a second less than [`DRY`].
+    /// Where it did not, the exact claims are skipped with what the run showed on a host
+    /// [`STALLING_HOST`] names as one that stalls; anywhere else the run fails, as those
+    /// claims must be tested somewhere.
     pub(super) fn exact(mut self, c: &mut Client) -> bool {
         self.stop.store(true, Ordering::Relaxed);
         for t in [self.watch.take(), self.reader.take()]
@@ -155,8 +154,8 @@ impl Kept {
         let late_s =
             Duration::from_secs_f64((late_second * u64::from(BLOCK)) as f64 / f64::from(FS));
         let what = format!(
-            "{late} frames late, at most {late_second} within a second, the host's stalls within a second {stalls:?} (worst \
-             {stall:?}), the arrival margin {:?}",
+            "{late} frames late, at most {late_second} within a second, the host's stalls \
+             within a second {stalls:?} (worst {stall:?}), the arrival margin {:?}",
             st.inputs[0].arrival_margin
         );
         if late_s + stalls < DRY {
@@ -171,4 +170,24 @@ impl Kept {
         eprintln!("the host did not keep time ({what}): the exact claims skipped");
         false
     }
+}
+
+/// The most frames late in any stretch of [`DRY`], from cumulative counts read about
+/// [`LATE_EVERY`] apart: a dry run is a second of consecutive late frames wherever it falls,
+/// and one that straddles a reading splits between two readings, so the worst two adjacent
+/// readings together, which cover any second between their ends, are its bound.
+fn late_within_dry(lates: &[u64]) -> u64 {
+    match lates {
+        [] | [_] => 0,
+        [a, b] => b - a,
+        _ => lates.windows(3).map(|w| w[2] - w[0]).max().unwrap_or(0),
+    }
+}
+
+/// A run of late frames split across a reading counts whole.
+#[test]
+fn a_late_run_across_two_readings_counts_whole() {
+    assert_eq!(late_within_dry(&[0, 0, 100, 200, 200, 200]), 200);
+    assert_eq!(late_within_dry(&[0, 150]), 150);
+    assert_eq!(late_within_dry(&[7]), 0);
 }
