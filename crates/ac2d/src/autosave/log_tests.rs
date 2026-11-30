@@ -3,7 +3,7 @@
 //! high-water mark lies beside the log after a clean stop; a log of another version is set
 //! aside under its own name, never deleted.
 
-use super::tests::{band_row, meter, row, spec, with_meter};
+use super::tests::{band_row, data, meter, row, spec, with_meter};
 use super::*;
 use crate::leq_log::{LeqLog, SharedLog};
 use ac2_proto::model::{BandPeriod, LogClock, LogGap};
@@ -222,7 +222,8 @@ fn the_kept_rig_manifest_retries_and_names_a_new_file() {
     fs::write(&dir, b"in the way").expect("blocker");
     let mut files = SplFiles::new(dir.clone(), Instant::now());
     let t0 = Instant::now();
-    let mut k = rig_logs::Kept::new(super::tests::with_meter(1), None, t0);
+    let failed = Err("in the way".into());
+    let (mut k, _) = rig_logs::Kept::after(None, with_meter(1), failed, &dir, t0);
     assert_eq!(k.due(), Some(t0 + RETRY));
     fs::remove_file(&dir).expect("unblock");
     k.follow(&dir, &files, t0 + Duration::from_secs(1));
@@ -242,5 +243,160 @@ fn the_kept_rig_manifest_retries_and_names_a_new_file() {
     k.follow(&dir, &files, t0 + RETRY);
     let m = session::read_manifest(&dir).expect("read");
     assert_eq!(m.spl_logs.len(), 1, "the new file named");
+    files.close_all();
+}
+
+/// A rig manifest whose write keeps failing (a full or read-only disk) says so once, then
+/// once when it is written again: not a line per retry for as long as the disk is full.
+#[test]
+fn a_failing_rig_manifest_is_said_once_and_once_when_written_again() {
+    use rig_logs::Said;
+    let root = tempfile::tempdir().expect("tempdir");
+    let dir = root.path().join("rig-logs");
+    fs::write(&dir, b"in the way").expect("blocker");
+    let files = SplFiles::new(dir.clone(), Instant::now());
+    let t0 = Instant::now();
+    let failed = Err("in the way".into());
+    let (mut k, said) = rig_logs::Kept::after(None, with_meter(1), failed, &dir, t0);
+    assert_eq!(said, Some(Said::Failing));
+    let said: Vec<_> = (1..=5)
+        .map(|n| k.follow(&dir, &files, t0 + RETRY * n))
+        .collect();
+    assert_eq!(said, [None; 5], "retried, not said again");
+    let failed = Err("in the way".into());
+    let (mut k, said) = rig_logs::Kept::after(Some(&k), with_meter(2), failed, &dir, t0);
+    assert_eq!(
+        said, None,
+        "a change's failed write is not said again either"
+    );
+    fs::remove_file(&dir).expect("unblock");
+    assert_eq!(
+        k.follow(&dir, &files, t0 + RETRY * 7),
+        Some(Said::WrittenAgain)
+    );
+    assert_eq!(k.follow(&dir, &files, t0 + RETRY * 8), None);
+}
+
+/// A log that ends while the daemon runs (`spl.log_new`, its meter gone) is set aside with
+/// its mark at that moment, tagged `ended`, and no later write's sweep deletes it: the
+/// daemon never deletes a log.
+#[test]
+fn an_ended_log_is_set_aside_never_swept() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let dir = root.path().join("rig-logs");
+    let log: SharedLog = Arc::new(Mutex::new(LeqLog::from_rows(vec![row(0)], Vec::new())));
+    let mut files = SplFiles::new(dir.clone(), Instant::now());
+    files.apply(vec![spec(&log, None)]);
+    let first = files.path_of(MeasId(1)).expect("a file");
+    fs::write(log_mark::path_of(&first), b"mark").expect("mark");
+    let t0 = Instant::now();
+    let named = Ok(files.linked(&[meter()]));
+    write(&dir, &with_meter(1), named.as_ref().expect("named")).expect("write");
+    let (mut k, _) = rig_logs::Kept::after(None, with_meter(1), named, &dir, t0);
+
+    // `spl.log_new`: the same meter, another log.
+    *crate::leq_log::lock(&log) = LeqLog::from_rows(vec![row(0)], Vec::new());
+    files.append_all();
+    let second = files.path_of(MeasId(1)).expect("a new file");
+    assert_ne!(second, first);
+    // Each write rotates the manifests; two of them would sweep a file left in place.
+    for n in 1..=3 {
+        k.follow(&dir, &files, t0);
+        write(&dir, &with_meter(n), &files.linked(&[meter()])).expect("write");
+    }
+    let name = |p: &Path| p.file_name().expect("name").to_string_lossy().into_owned();
+    let aside = |dir: &Path| {
+        let mut v: Vec<String> = fs::read_dir(unnamed_dir(dir))
+            .expect("set aside")
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    };
+    let (f, s) = (name(&first), name(&second));
+    let got = aside(&dir);
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert!(got[0].starts_with(&format!("spl_{f}.ended-")), "{got:?}");
+    assert!(
+        got[1].starts_with(&format!("spl_{f}.mark.ended-")),
+        "{got:?}"
+    );
+    assert!(!first.exists());
+
+    // The meter removed: its log ends with it.
+    fs::write(log_mark::path_of(&second), b"mark").expect("mark");
+    files.apply(Vec::new());
+    for n in 4..=6 {
+        write(&dir, &data(n), &files.linked(&[])).expect("write");
+    }
+    let got = aside(&dir);
+    assert_eq!(got.len(), 4, "{got:?}");
+    assert!(
+        got.iter()
+            .any(|a| a.starts_with(&format!("spl_{s}.ended-"))),
+        "{got:?}"
+    );
+    assert!(
+        got.iter()
+            .any(|a| a.starts_with(&format!("spl_{s}.mark.ended-"))),
+        "its mark went with it: {got:?}"
+    );
+    assert!(!second.exists());
+}
+
+/// At a start, what no meter carries on is set aside; a backup set aside earlier stays
+/// where it is, and the temporary file of a whole-file write a cut interrupted is not a
+/// log: it is left to the write's sweep, which removes it.
+#[test]
+fn a_start_sets_aside_logs_not_carried_on_and_leaves_temporaries_to_the_sweep() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let dir = root.path().join("rig-logs");
+    let spl = dir.join(session::SPL_DIR);
+    fs::create_dir_all(&spl).expect("spl");
+    for f in [
+        "1-5.csv",
+        "1-6.csv",
+        "1-6.csv.mark",
+        "1-4.csv.v3-1795646484",
+        ".1-6.csv.tmp-77",
+        ".1-6.csv.mark.tmp-77-3",
+    ] {
+        fs::write(spl.join(f), f).expect("seed");
+    }
+    let log: SharedLog = Arc::new(Mutex::new(LeqLog::from_rows(Vec::new(), Vec::new())));
+    let carried = spec(
+        &log,
+        Some(Resume {
+            file: "spl/1-6.csv".into(),
+            rows: 0,
+            complete_len: 7,
+        }),
+    );
+    let moved = set_aside_not_carried(&dir, std::slice::from_ref(&carried));
+    let rels: Vec<&str> = moved.iter().map(|(r, _)| r.as_str()).collect();
+    assert_eq!(rels, ["spl/1-5.csv"]);
+    let mut left: Vec<String> = fs::read_dir(&spl)
+        .expect("spl")
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(
+        left,
+        [
+            ".1-6.csv.mark.tmp-77-3",
+            ".1-6.csv.tmp-77",
+            "1-4.csv.v3-1795646484",
+            "1-6.csv",
+            "1-6.csv.mark"
+        ]
+    );
+    let mut files = SplFiles::new(dir.clone(), Instant::now());
+    files.apply(vec![carried]);
+    write(&dir, &with_meter(1), &files.linked(&[meter()])).expect("write");
+    assert!(!spl.join(".1-6.csv.tmp-77").exists(), "swept");
+    assert!(!spl.join(".1-6.csv.mark.tmp-77-3").exists(), "swept");
+    assert!(spl.join("1-4.csv.v3-1795646484").exists(), "kept in place");
     files.close_all();
 }

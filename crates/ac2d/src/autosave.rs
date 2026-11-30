@@ -9,8 +9,10 @@
 //! <dir>.v<N>                an autosave of session format N that this build cannot read, set aside
 //! <dir>.damaged-<time>      an unreadable autosave, set aside
 //! <dir>.damaged-files/      trace and log files an autosave named but could not read
-//! <dir>.unnamed-files/      log files no meter carries on (left by a run whose manifest
-//!                           never named them, or a log that could not be appended to)
+//! <dir>.unnamed-files/      log files no meter carries on, `<file>.unnamed-<time>` (left
+//!                           by a run whose manifest never named them, named only by an
+//!                           unreadable manifest, refused, or not appendable), and logs
+//!                           ended while the daemon ran, `<file>.ended-<time>`
 //! <dir>.set-aside-<time>    the items of a readable autosave this build refuses, a session
 //! <dir>.unrestored          the autosave a `--no-restore` start did not load
 //! ```
@@ -183,7 +185,14 @@ fn move_aside(dir: &Path, rel: &str, into: &Path, tag: &str) -> std::io::Result<
     let from = dir.join(rel);
     let flat = rel.replace(['/', '\\'], "_");
     fs::create_dir_all(into)
-        .and_then(|()| ac2_paths::set_aside_into(&from, into, &flat, tag))
+        .and_then(|()| {
+            // The directory may be new and holds the only copy of what is moved into it:
+            // its own entry must survive a cut, which syncing it alone does not promise.
+            if let Some(parent) = into.parent() {
+                let _ = ac2_paths::sync_dir(parent);
+            }
+            ac2_paths::set_aside_into(&from, into, &flat, tag)
+        })
         .or_else(|e| {
             tracing::warn!(
                 "autosave: cannot move {} to {}: {e}; set aside where it is",
@@ -194,26 +203,95 @@ fn move_aside(dir: &Path, rel: &str, into: &Path, tag: &str) -> std::io::Result<
         })
 }
 
-/// The directory [`set_unnamed_aside`] moves files into.
+/// The directory [`set_logs_aside`] moves files into.
 pub(crate) fn unnamed_dir(dir: &Path) -> PathBuf {
     sibling(dir, "", ".unnamed-files")
 }
 
-/// Sets aside the log files `rels` of `dir` that no meter carries on, so that no write's
-/// sweep deletes a log the daemon did not end itself: into [`unnamed_dir`], tagged
-/// `unnamed`. Returns those set aside.
-pub(crate) fn set_unnamed_aside(dir: &Path, rels: &[String]) -> Vec<PathBuf> {
+/// Why a log file is set aside, the tag of its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Aside {
+    /// No meter carries it on: left by a run whose manifest never named it, named only by a
+    /// manifest that could not be read, refused, or a log that could not be appended to.
+    Unnamed,
+    /// Its log ended while the daemon ran (`spl.log_new`, its meter gone or replaced).
+    Ended,
+}
+
+impl Aside {
+    fn tag(self) -> &'static str {
+        match self {
+            Self::Unnamed => "unnamed",
+            Self::Ended => "ended",
+        }
+    }
+}
+
+/// Sets aside the log files `rels` of `dir` (those that exist), so that no write's sweep
+/// deletes a log: the daemon never deletes one. Into [`unnamed_dir`], tagged by `why`.
+/// Returns each one set aside and where it went.
+pub(crate) fn set_logs_aside(dir: &Path, rels: &[String], why: Aside) -> Vec<(String, PathBuf)> {
     let into = unnamed_dir(dir);
     rels.iter()
         .filter(|r| dir.join(r).is_file())
-        .filter_map(|r| match move_aside(dir, r, &into, "unnamed") {
-            Ok(to) => Some(to),
+        .filter_map(|r| match move_aside(dir, r, &into, why.tag()) {
+            Ok(to) => Some((r.clone(), to)),
             Err(e) => {
                 tracing::warn!("autosave: cannot set {} aside: {e}", dir.join(r).display());
                 None
             }
         })
         .collect()
+}
+
+/// Whether `name` is the temporary file of a whole-file write a cut interrupted
+/// (`.<name>.tmp-<pid>[-<n>]`): never a log, removed by the next write's sweep.
+fn is_temporary(name: &str) -> bool {
+    name.starts_with('.') && name.contains(".tmp-")
+}
+
+/// At a start, before the write thread keeps `specs`: sets aside every file in `dir`'s
+/// `spl/` that none of them carries on (their files, marks and band files) and none set
+/// aside already, since the first write's sweep would delete it. Returns what was set aside.
+pub(crate) fn set_aside_not_carried(dir: &Path, specs: &[LogSpec]) -> Vec<(String, PathBuf)> {
+    let keep: Vec<String> = specs
+        .iter()
+        .flat_map(|s| {
+            let spl = s.resume.as_ref().map(|r| r.file.clone());
+            let mark = spl.as_deref().map(ac2_traces::log_mark::rel_of);
+            let bands = s.resume_bands.as_ref().map(|r| r.file.clone());
+            [spl, mark, bands].into_iter().flatten()
+        })
+        .collect();
+    let spl = dir.join(session::SPL_DIR);
+    let rels: Vec<String> = fs::read_dir(&spl)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| !ac2_paths::is_set_aside(n) && !is_temporary(n))
+        .map(|n| format!("{}/{n}", session::SPL_DIR))
+        .filter(|r| !keep.contains(r))
+        .collect();
+    let aside = set_logs_aside(dir, &rels, Aside::Unnamed);
+    if !aside.is_empty() {
+        // Named, so the journal of the start says on its own what went where.
+        const SHOWN: usize = 8;
+        let mut names: Vec<&str> = aside.iter().take(SHOWN).map(|(r, _)| r.as_str()).collect();
+        let more = format!("and {} more", aside.len().saturating_sub(SHOWN));
+        if aside.len() > SHOWN {
+            names.push(&more);
+        }
+        tracing::warn!(
+            "{} file(s) in {} that no SPL meter carries on are set aside in {}: {}",
+            aside.len(),
+            spl.display(),
+            unnamed_dir(dir).display(),
+            names.join(", ")
+        );
+    }
+    aside
 }
 
 /// Moves the files a lenient read left out (`dropped`, relative to `dir`) out of the
@@ -444,14 +522,17 @@ impl Writer {
                             let result = write(&dir, &data, &linked)
                                 .map(|()| at)
                                 .map_err(|e| e.to_string());
-                            if let Err(e) = &result {
-                                tracing::warn!("{} failed: {e}", dir.display());
-                            } else {
-                                tracing::debug!("saved to {}", dir.display());
-                            }
                             if keeps {
-                                let named = result.is_ok().then_some(linked);
-                                kept = Some(rig_logs::Kept::new(data, named, Instant::now()));
+                                let written = result.as_ref().map(|_| linked).map_err(Clone::clone);
+                                let now = Instant::now();
+                                let k =
+                                    rig_logs::Kept::after(kept.as_ref(), data, written, &dir, now);
+                                kept = Some(k.0);
+                            } else if let Err(e) = &result {
+                                tracing::warn!("{} failed: {e}", dir.display());
+                            }
+                            if result.is_ok() {
+                                tracing::debug!("saved to {}", dir.display());
                             }
                             if let Some(done) = &done {
                                 let _ = done.send(ControlMsg::Autosaved {

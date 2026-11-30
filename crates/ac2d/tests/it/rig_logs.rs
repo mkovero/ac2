@@ -175,10 +175,12 @@ fn carried(rows: &[SplLogRow], before: usize, measured: &[f32]) {
 }
 
 /// The host as found in the field: the rig settings hold a running meter, its directory
-/// holds logs of earlier starts (a log, its mark) but no manifest. The first start sets
-/// those files aside (never deletes them), begins a new log and writes the manifest; the
-/// next start carries that log on in its file with its Leq windows, the files set aside
-/// still there.
+/// holds the logs of three earlier starts, each with its mark, and a backup the format
+/// converter set aside (`<file>.v3-<time>`), but no manifest. Nothing is adopted without a
+/// manifest: the first start sets aside all three logs and their marks, the one written
+/// last included (never deletes them), leaves the backup where it is, begins a new log
+/// and writes the manifest; the next start carries that log on in its file with its Leq
+/// windows, the files set aside still there.
 #[test]
 fn logs_found_without_a_manifest_are_set_aside_and_the_new_log_carries_on() {
     let dir = tempfile::tempdir().unwrap();
@@ -187,11 +189,36 @@ fn logs_found_without_a_manifest_are_set_aside_and_the_new_log_carries_on() {
     let mut up = Up::new("rig-logs-field-0", dir);
     up.meter_rows(2);
     up.stop();
-    let old = spl_files(dir);
-    assert!(old.len() >= 2, "a log and its mark: {old:?}");
+    let spl = rig_logs(dir).join(ac2_traces::session::SPL_DIR);
+    let found = spl_files(dir);
+    let log = found.iter().find(|f| f.ends_with(".csv")).unwrap().clone();
+    let stem = log.strip_suffix(".csv").unwrap();
+    for n in 1..3 {
+        let other = format!("{stem}{n}.csv");
+        std::fs::copy(spl.join(&log), spl.join(&other)).unwrap();
+        std::fs::copy(
+            spl.join(format!("{log}.mark")),
+            spl.join(format!("{other}.mark")),
+        )
+        .unwrap();
+    }
+    let backup = format!("{log}.v3-1795646484");
+    std::fs::copy(spl.join(&log), spl.join(&backup)).unwrap();
+    let kept = std::fs::read(spl.join(&backup)).unwrap();
     for m in ["session.json", "session.prev.json"] {
         let _ = std::fs::remove_file(rig_logs(dir).join(m));
     }
+    let old = spl_files(dir);
+    assert_eq!(
+        old.iter().filter(|f| f.ends_with(".csv")).count(),
+        3,
+        "{old:?}"
+    );
+    assert_eq!(
+        old.iter().filter(|f| f.ends_with(".mark")).count(),
+        3,
+        "{old:?}"
+    );
 
     let mut up = Up::new("rig-logs-field-1", dir);
     up.meter_rows(3);
@@ -208,6 +235,11 @@ fn logs_found_without_a_manifest_are_set_aside_and_the_new_log_carries_on() {
             "{o} set aside: {aside:?}"
         );
     }
+    assert_eq!(
+        std::fs::read(spl.join(&backup)).unwrap(),
+        kept,
+        "the backup untouched where it was"
+    );
     let files = spl_files(dir);
     assert!(
         files.iter().all(|f| !old.contains(f)),
@@ -225,6 +257,7 @@ fn logs_found_without_a_manifest_are_set_aside_and_the_new_log_carries_on() {
     assert_eq!(manifest_logs(dir), named);
     carried(&rows, first.len(), &measured);
     assert_eq!(set_aside(dir), aside, "the files set aside stay");
+    assert!(spl.join(&backup).exists());
 }
 
 /// A manifest naming a measurement that is not a rig meter in the rig settings: its log

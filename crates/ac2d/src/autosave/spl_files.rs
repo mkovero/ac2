@@ -35,6 +35,7 @@ use ac2_traces::band_log;
 use ac2_traces::log_mark::{self, LogMark};
 use ac2_traces::session::{SPL_DIR, SavedMeasurement, SavedSplLogFile};
 
+use super::Aside;
 use crate::control::ControlMsg;
 use crate::leq_log::runs::Waker;
 use crate::leq_log::{self, SharedLog};
@@ -274,7 +275,7 @@ impl SplFiles {
             .collect();
         for k in gone {
             if let Some(f) = self.files.remove(&k) {
-                self.close(f);
+                self.end(f);
             }
             self.forget(k);
         }
@@ -298,7 +299,7 @@ impl SplFiles {
                 let given = resume.as_ref().map(|r| r.file.clone());
                 let resume = resume.filter(|_| !spl_new);
                 if let Some(old) = self.files.remove(&key) {
-                    self.close(old);
+                    self.end(old);
                 }
                 let mut f = LogFile {
                     kind,
@@ -333,16 +334,41 @@ impl SplFiles {
     /// A restored log's file this log does not carry on in (it starts a new one): set aside,
     /// as the next write's sweep would delete it unnamed.
     fn set_aside_unresumed(&self, kind: Kind, file: String) {
-        let mut rels = vec![file];
-        if kind == Kind::Spl {
-            rels.push(log_mark::rel_of(&rels[0]));
-        }
-        for to in super::set_unnamed_aside(&self.dir, &rels) {
+        for (_, to) in super::set_logs_aside(&self.dir, &Self::files_of(kind, file), Aside::Unnamed)
+        {
             tracing::warn!(
                 "autosave: a {} log not carried on is set aside as {}",
                 kind.name(),
                 to.display()
             );
+        }
+    }
+
+    /// A log's file and, for an A/C/Z file, its mark.
+    fn files_of(kind: Kind, file: String) -> Vec<String> {
+        let mark = (kind == Kind::Spl).then(|| log_mark::rel_of(&file));
+        std::iter::once(file).chain(mark).collect()
+    }
+
+    /// A log that ended while the daemon runs (its meter gone, replaced, or `spl.log_new`):
+    /// its file, closed as it stands, and its mark are set aside, as no manifest names them
+    /// from now on and a write's sweep would delete them. The daemon never deletes a log.
+    fn set_aside_ended(&self, kind: Kind, file: String) {
+        for (_, to) in super::set_logs_aside(&self.dir, &Self::files_of(kind, file), Aside::Ended) {
+            tracing::info!(
+                "autosave: an ended {} log is set aside as {}",
+                kind.name(),
+                to.display()
+            );
+        }
+    }
+
+    /// Closes `f` and sets its files aside: its log ended.
+    fn end(&mut self, f: LogFile) {
+        let (kind, rel) = (f.kind, f.rel.clone());
+        self.close(f);
+        if let Some(rel) = rel {
+            self.set_aside_ended(kind, rel);
         }
     }
 
@@ -549,16 +575,18 @@ impl SplFiles {
         };
         if id != f.id {
             // `spl.log_new` replaced the log: the ended one's file is closed as it stands
-            // (only the current log is restored) and the new log gets its own.
+            // (only the current log is restored) and set aside with its mark; the new log
+            // gets its own file, and its mark comes when its job starts a run on it.
             if let Some(file) = f.file.take()
                 && f.unsynced
             {
                 let _ = file.sync_all();
             }
             f.unsynced = false;
-            // The ended log's mark stays beside its file; the new log's comes when its job
-            // starts a run on it.
             f.mark = None;
+            if let Some(rel) = f.rel.take() {
+                self.set_aside_ended(f.kind, rel);
+            }
             self.start(meas, f);
             return;
         }

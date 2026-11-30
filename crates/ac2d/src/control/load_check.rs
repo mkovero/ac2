@@ -228,6 +228,8 @@ pub(super) struct SetAside {
     pub(super) data: SessionData,
     /// One line per item: which, and why.
     pub(super) reasons: Vec<String>,
+    /// Per line, the meter whose SPL log went with the item.
+    pub(super) log_of: Vec<Option<MeasId>>,
 }
 
 /// Takes out of `data`, one at a time, each item a load would refuse, until the rest loads:
@@ -237,6 +239,25 @@ pub(super) struct SetAside {
 /// only with it. What depended on a removed item (a math trace's operand, a walk's
 /// measurement) is refused in turn and goes too.
 pub(super) fn salvage(data: &mut SessionData) -> SetAside {
+    salvage_with(data, super::rig_meas::check_session_scope)
+}
+
+/// The rig log directory's manifest (`data`, its meters from the rig settings) checked as
+/// a load checks a session, item by item: what this build refuses (a check added since the
+/// write) costs only that log, or a meter's log with the meter, never the other meters'
+/// logs. Returns the meters' grids and what was taken out.
+pub(super) fn salvage_rig_logs(data: &mut SessionData) -> (HashMap<MeasId, GridDef>, SetAside) {
+    let aside = salvage_with(data, |_| Ok(()));
+    // Salvaged, it passes.
+    (check_session(data).unwrap_or_default(), aside)
+}
+
+/// [`salvage`] of a state whose measurements `scope` admits: the rig log directory's
+/// manifest holds rig meters, which a session refuses.
+fn salvage_with(
+    data: &mut SessionData,
+    scope: fn(&SavedMeasurement) -> Result<(), ProtoError>,
+) -> SetAside {
     let mut aside = SessionData {
         saved_at: data.saved_at,
         measurements: Vec::new(),
@@ -247,12 +268,13 @@ pub(super) fn salvage(data: &mut SessionData) -> SetAside {
         remote_inputs: data.remote_inputs.clone(),
     };
     let mut reasons = Vec::new();
+    let mut log_of = Vec::new();
     loop {
-        let scope = data.measurements.iter().enumerate().find_map(|(i, m)| {
-            super::rig_meas::check_session_scope(m)
-                .err()
-                .map(|e| (Item::Meas(i), e))
-        });
+        let scope = data
+            .measurements
+            .iter()
+            .enumerate()
+            .find_map(|(i, m)| scope(m).err().map(|e| (Item::Meas(i), e)));
         let refused = scope.or_else(|| {
             check_items(data).err().or_else(|| {
                 let ids: Vec<MeasId> = data.measurements.iter().map(|m| m.id).collect();
@@ -262,6 +284,7 @@ pub(super) fn salvage(data: &mut SessionData) -> SetAside {
         let Some((item, e)) = refused else {
             break;
         };
+        let mut log = None;
         let what = match item {
             Item::Meas(i) => {
                 let sm = data.measurements.remove(i);
@@ -279,6 +302,9 @@ pub(super) fn salvage(data: &mut SessionData) -> SetAside {
                         .into_iter()
                         .partition(|l| l.info.meas == sm.id);
                     data.spl_logs = kept;
+                    if !gone.is_empty() {
+                        log = Some(sm.id);
+                    }
                     aside.spl_logs.extend(gone);
                     let owner = TraceOwner::Meas { meas: sm.id };
                     for t in &mut data.traces {
@@ -306,6 +332,7 @@ pub(super) fn salvage(data: &mut SessionData) -> SetAside {
             Item::SplLog(i) => {
                 let l = data.spl_logs.remove(i);
                 let what = format!("the SPL log of measurement {}", l.info.meas);
+                log = Some(l.info.meas);
                 aside.spl_logs.push(l);
                 what
             }
@@ -328,9 +355,118 @@ pub(super) fn salvage(data: &mut SessionData) -> SetAside {
             }
         };
         reasons.push(format!("{what}: {}", e.msg));
+        log_of.push(log);
     }
     SetAside {
         data: aside,
         reasons,
+        log_of,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ac2_proto::model::{
+        LeqConfig, MeasConfig, MeasScope, PeakWeighting, SplConfig, SplLogRow, TimeWeighting,
+        Weighting,
+    };
+    use ac2_proto::spl_log::SplLogInfo;
+    use ac2_proto::units::{Db, Dbfs, Seconds, WallNs};
+    use ac2_traces::session::SavedSplLog;
+
+    fn rig_meter(id: u32) -> SavedMeasurement {
+        SavedMeasurement {
+            id: MeasId(id),
+            config: MeasConfig {
+                scope: MeasScope::Rig,
+                name: format!("m{id}"),
+                kind: MeasKind::Spl {
+                    config: SplConfig {
+                        cue: None,
+                        bands: None,
+                        input: 0,
+                        weighting: Weighting::A,
+                        time_weighting: TimeWeighting::Fast,
+                        peak_weighting: PeakWeighting::C,
+                        leq: LeqConfig::default_windows(),
+                        position: None,
+                    },
+                },
+                stimulus: None,
+            },
+            running: true,
+            delay: None,
+            colour: None,
+            layout: None,
+            offset: Db(0.0),
+            eq: Vec::new(),
+            next_run: 1,
+        }
+    }
+
+    fn log(id: u32, measured: f64) -> SavedSplLog {
+        SavedSplLog {
+            info: SplLogInfo {
+                meas: MeasId(id),
+                name: format!("m{id}"),
+                input: 0,
+                mic: None,
+                zone: "UTC".into(),
+                started: WallNs(1),
+            },
+            rows: vec![SplLogRow {
+                second: 0,
+                run: 0,
+                start: WallNs(1_790_000_000_000_000_000),
+                clock: ac2_proto::model::LogClock::Synced,
+                gap: Some(ac2_proto::model::LogGap::Known),
+                measured: Seconds(measured),
+                laeq: Dbfs(-30.0),
+                lceq: Dbfs(-28.0),
+                lzeq: Dbfs(-27.0),
+                lcpeak: Dbfs(-12.0),
+                lafmax: Dbfs(-25.0),
+                sensitivity: None,
+                position: None,
+            }],
+            bands: Vec::new(),
+            mark: None,
+        }
+    }
+
+    /// One rig meter's log refused: that log alone is taken out, named by its meter; the
+    /// other meter's log and both meters' grids stay.
+    #[test]
+    fn a_refused_rig_log_costs_only_itself() {
+        let mut data = SessionData {
+            saved_at: WallNs(1),
+            measurements: vec![rig_meter(1), rig_meter(2)],
+            spl_logs: vec![log(1, 1.0), log(2, 0.0)],
+            traces: Vec::new(),
+            walks: Vec::new(),
+            plans: Vec::new(),
+            remote_inputs: Vec::new(),
+        };
+        let clean = check_session(&SessionData {
+            spl_logs: Vec::new(),
+            ..data.clone()
+        })
+        .expect("the meters pass");
+        let (grids, aside) = salvage_rig_logs(&mut data);
+        let kept: Vec<MeasId> = data.spl_logs.iter().map(|l| l.info.meas).collect();
+        assert_eq!(kept, [MeasId(1)]);
+        assert_eq!(aside.log_of, [Some(MeasId(2))]);
+        assert_eq!(aside.reasons.len(), 1);
+        assert!(
+            aside.reasons[0].contains("measured_s"),
+            "{:?}",
+            aside.reasons
+        );
+        let mut keys: Vec<_> = grids.keys().copied().collect();
+        let mut want: Vec<_> = clean.keys().copied().collect();
+        keys.sort();
+        want.sort();
+        assert_eq!(keys, want);
     }
 }

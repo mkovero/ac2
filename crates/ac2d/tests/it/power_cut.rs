@@ -612,3 +612,35 @@ fn a_start_that_set_a_log_aside_names_the_new_one() {
     h.shutdown();
     assert_eq!(log_of(meas), new, "the new log carried on");
 }
+
+/// A current autosave manifest a cut left unreadable, the previous one read: a log file
+/// only the unreadable one named (started since the previous write) is no meter's now. It
+/// is set aside, not left to the start's write, whose sweep would delete it.
+#[test]
+fn a_log_named_only_by_a_damaged_manifest_is_set_aside() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("rig");
+    seed(&dir);
+    let a = dir.join("autosave");
+    let m = ac2_traces::session::read_manifest(&a).unwrap();
+    let log = a.join(&m.spl_logs[0].file);
+    let only = log.with_file_name("9-1.csv");
+    std::fs::copy(&log, &only).unwrap();
+    std::fs::copy(a.join("session.json"), a.join("session.prev.json")).unwrap();
+    std::fs::write(a.join("session.json"), b"{").unwrap();
+    let (h, _backend) = start("power-cut-damaged-manifest", &dir);
+    let (mut c, _sub) = connect(&h, &[b"evt"]);
+    assert_eq!(kinds(&damaged(&mut c)), [StateFile::Autosave]);
+    drop(c);
+    h.shutdown();
+    assert!(!only.exists());
+    let aside: Vec<String> = std::fs::read_dir(root.path().join("rig/autosave.unnamed-files"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        aside.iter().any(|n| n.starts_with("spl_9-1.csv.unnamed-")),
+        "{aside:?}"
+    );
+}

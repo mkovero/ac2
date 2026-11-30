@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 const NS: u64 = 1_000_000_000;
 const T0: u64 = 1_790_000_000 * NS;
 
-fn data(at: u64) -> SessionData {
+pub(super) fn data(at: u64) -> SessionData {
     SessionData {
         saved_at: WallNs(at),
         measurements: Vec::new(),

@@ -32,7 +32,8 @@ use std::time::Instant;
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::layout::{EntryRef, PaneContent, RigRef};
 use ac2_proto::model::{
-    MathExpr, MeasKind, MeasScope, Measurement, Operand, Rig, StreamConfig, TraceOwner, TraceSource,
+    MathExpr, MeasKind, MeasScope, Measurement, Operand, Rig, StateFile, StreamConfig, TraceOwner,
+    TraceSource,
 };
 use ac2_proto::units::{Db, MeasId, Rev, WallNs};
 use ac2_proto::{Command, ErrorCode, ErrorDetail, ProtoError, ReplyBody, Warning};
@@ -400,6 +401,8 @@ impl Control {
         // files stand.
         let mut logs = self.rig.meas.logs.take();
         let (read, damage) = logs.as_ref().map(RigLogs::read).unwrap_or_default();
+        // A directory set aside whole says why in its damage entry.
+        let found_none = damage.is_empty();
         for d in damage {
             self.note_damage(d);
         }
@@ -430,37 +433,26 @@ impl Control {
             plans: Vec::new(),
             remote_inputs: Vec::new(),
         };
-        // The logs a load would refuse are not read back; the meters start new ones.
-        let mut grids = match super::load_check::check_session(&data) {
-            Ok(g) => g,
-            Err(e) => {
-                tracing::warn!("rig SPL meters' logs not read back: {}", e.msg);
-                data.spl_logs.clear();
-                super::load_check::check_session(&data).unwrap_or_default()
-            }
-        };
+        // What this build refuses costs only those items: the other meters' logs carry on.
+        // The meters themselves come from the rig settings; a refused log's meter starts
+        // a new one.
+        let read_files = resume.clone();
+        let (mut grids, aside) = super::load_check::salvage_rig_logs(&mut data);
         resume.retain(|r| data.spl_logs.iter().any(|l| l.info.meas == r.meas));
-        if let Some(l) = logs.as_ref() {
-            // What the manifest written below will not name, its sweep would delete: a log
-            // of a run that never wrote one, or of a meter whose log is not read back.
-            let keep: Vec<String> = resume
-                .iter()
-                .flat_map(|r| {
-                    [r.file.clone(), ac2_traces::log_mark::rel_of(&r.file)]
-                        .into_iter()
-                        .chain(r.bands.as_ref().map(|b| b.file.clone()))
-                })
-                .collect();
-            let aside = l.set_aside_unnamed(&keep);
-            if !aside.is_empty() {
-                tracing::warn!(
-                    "{} file(s) in {} no rig SPL meter carries on are set aside in {}",
-                    aside.len(),
-                    l.dir().join(ac2_traces::session::SPL_DIR).display(),
-                    crate::autosave::unnamed_dir(l.dir()).display()
-                );
-            }
-        }
+        let refused: Vec<(String, Option<String>)> = aside
+            .reasons
+            .into_iter()
+            .zip(aside.log_of)
+            .map(|(reason, meas)| {
+                let file = meas.and_then(|m| {
+                    read_files
+                        .iter()
+                        .find(|r| r.meas == m)
+                        .map(|r| r.file.clone())
+                });
+                (reason, file)
+            })
+            .collect();
         for l in data.spl_logs {
             self.set_spl_log(l.info.meas, crate::leq_log::LeqLog::restored(l));
         }
@@ -488,13 +480,39 @@ impl Control {
             .as_ref()
             .map_or_else(|| "-".into(), |l| l.dir().display().to_string());
         tracing::info!("{n} rig SPL meter(s) loaded from the rig settings (logs in {dir})");
-        if logs.is_some() && !had_manifest {
+        if logs.is_some() && !had_manifest && found_none {
             tracing::info!(
                 "no rig SPL log manifest read in {dir}: the logs of {n} rig SPL meter(s) begin \
                  anew"
             );
         }
         let specs = self.spl_log_specs(MeasScope::Rig, &resume);
+        // What the manifest written below will not name, its sweep would delete: a log of a
+        // run that never wrote one, of a meter whose log is refused, or of a meter that
+        // carries none on. Set aside before the write thread starts a file.
+        let moved = logs
+            .as_ref()
+            .map(|l| l.set_aside_not_carried(&specs))
+            .unwrap_or_default();
+        for (reason, file) in refused {
+            let at = |f: &str| logs.as_ref().map(|l| l.dir().join(f));
+            let d = match &file {
+                Some(f) => crate::damage::Damage {
+                    kind: StateFile::SplLog,
+                    path: at(f).unwrap_or_else(|| f.into()),
+                    set_aside_as: moved.iter().find(|(r, _)| r == f).map(|(_, to)| to.clone()),
+                    reason: format!("{reason}; set aside, the meter starts a new log"),
+                },
+                None => crate::damage::Damage {
+                    kind: StateFile::RigLogs,
+                    path: at(ac2_traces::session::MANIFEST).unwrap_or_default(),
+                    set_aside_as: None,
+                    reason: format!("{reason}; left out, the other meters' logs carry on"),
+                },
+            };
+            d.log();
+            self.note_damage(d);
+        }
         if let Some(l) = logs.as_mut() {
             l.restored(specs);
         }

@@ -79,6 +79,8 @@ impl Control {
             logs,
         }) = restored
         else {
+            // Logs of a first write that never completed: its sweep would delete them.
+            autosave::set_aside_not_carried(&dir, &[]);
             tracing::info!("autosave: nothing to restore in {}", dir.display());
             self.start_working(false);
             return;
@@ -117,6 +119,9 @@ impl Control {
                 let as_read = whole && !salvaged && from == dir.join(ac2_traces::session::MANIFEST);
                 let fp = self.fingerprint();
                 let specs = self.spl_log_specs(MeasScope::Session, &logs);
+                // What no meter carries on (a log named only by an unreadable manifest, or
+                // of an item set aside) the next write's sweep would delete.
+                autosave::set_aside_not_carried(&dir, &specs);
                 if let Some(a) = self.autosave.as_mut() {
                     a.restored(as_read.then_some(fp), specs);
                 }

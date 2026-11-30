@@ -20,7 +20,7 @@ use std::time::Instant;
 
 use ac2_proto::model::StateFile;
 use ac2_proto::units::WallNs;
-use ac2_traces::session::{SPL_DIR, SavedSplLogFile, Session as SessionData};
+use ac2_traces::session::{SavedSplLogFile, Session as SessionData};
 
 use super::spl_files::SplFiles;
 use super::{Fingerprint, Job, LogSpec, RETRY, Restored, Writer};
@@ -61,20 +61,10 @@ impl RigLogs {
         (r, damage)
     }
 
-    /// Sets aside the files in the directory's `spl/` that `keep` (paths relative to the
-    /// directory) does not name, and none set aside already. Returns where they went.
-    pub(crate) fn set_aside_unnamed(&self, keep: &[String]) -> Vec<PathBuf> {
-        let rels: Vec<String> = std::fs::read_dir(self.dir.join(SPL_DIR))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|n| !ac2_paths::is_set_aside(n))
-            .map(|n| format!("{SPL_DIR}/{n}"))
-            .filter(|r| !keep.contains(r))
-            .collect();
-        super::set_unnamed_aside(&self.dir, &rels)
+    /// At the start, before [`restored`](Self::restored): sets aside the files in `spl/`
+    /// that none of `specs` carries on. Returns each one and where it went.
+    pub(crate) fn set_aside_not_carried(&self, specs: &[LogSpec]) -> Vec<(String, PathBuf)> {
+        super::set_aside_not_carried(&self.dir, specs)
     }
 
     /// The logs `logs` carry on in their files. Claims nothing about the manifest: what was
@@ -110,18 +100,30 @@ pub(super) struct Kept {
     retry_at: Instant,
 }
 
+/// What a write of the kept manifest said: a failure once, until a write succeeds again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Said {
+    Failing,
+    WrittenAgain,
+}
+
 impl Kept {
-    /// The write of `data` asked, naming `named` when it succeeded.
-    pub(super) fn new(
+    /// The write of `data` asked (`written`: the files it named, or why it failed), after
+    /// `before`.
+    pub(super) fn after(
+        before: Option<&Self>,
         data: SessionData,
-        named: Option<Vec<SavedSplLogFile>>,
+        written: Result<Vec<SavedSplLogFile>, String>,
+        dir: &Path,
         now: Instant,
-    ) -> Self {
-        Self {
+    ) -> (Self, Option<Said>) {
+        let said = say(before.is_some_and(|k| k.named.is_none()), &written, dir);
+        let k = Self {
             data,
-            named,
+            named: written.ok(),
             retry_at: now + RETRY,
-        }
+        };
+        (k, said)
     }
 
     /// When [`follow`](Self::follow) is due without a job: a failed write's retry.
@@ -130,24 +132,39 @@ impl Kept {
     }
 
     /// Writes the manifest again when the log files differ from those it names (a file
-    /// started since), or a failed write is due again.
-    pub(super) fn follow(&mut self, dir: &Path, files: &SplFiles, now: Instant) {
+    /// started since), or a failed write is due again. Returns what it said.
+    pub(super) fn follow(&mut self, dir: &Path, files: &SplFiles, now: Instant) -> Option<Said> {
         let linked = files.linked(&self.data.measurements);
         let stale = match &self.named {
             Some(n) => *n != linked,
             None => now >= self.retry_at,
         };
         if !stale {
-            return;
+            return None;
         }
         self.data.saved_at = WallNs(crate::util::wall_ns());
-        match super::write(dir, &self.data, &linked) {
-            Ok(()) => self.named = Some(linked),
-            Err(e) => {
-                tracing::warn!("{} failed: {e}; tried again in {RETRY:?}", dir.display());
-                self.named = None;
-                self.retry_at = now + RETRY;
-            }
+        let written = super::write(dir, &self.data, &linked)
+            .map(|()| linked)
+            .map_err(|e| e.to_string());
+        let said = say(self.named.is_none(), &written, dir);
+        self.named = written.ok();
+        self.retry_at = now + RETRY;
+        said
+    }
+}
+
+/// A failure is said when the manifest was being written, a success when it was failing:
+/// a full disk that lasts a week is two lines in the journal, not one per retry.
+fn say<T>(was_failing: bool, written: &Result<T, String>, dir: &Path) -> Option<Said> {
+    match written {
+        Ok(_) if was_failing => {
+            tracing::info!("{} is written again", dir.display());
+            Some(Said::WrittenAgain)
         }
+        Err(e) if !was_failing => {
+            tracing::warn!("{} failed: {e}; tried again every {RETRY:?}", dir.display());
+            Some(Said::Failing)
+        }
+        _ => None,
     }
 }
