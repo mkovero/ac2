@@ -120,7 +120,9 @@ mod stim_bar;
 mod stim_events;
 mod stim_keys;
 mod stim_lease;
+mod stim_meas;
 pub use stim_keys::OwnStim;
+pub use stim_meas::{OwnStimulus, StimSource};
 mod stimulus;
 mod text;
 mod undo;
@@ -476,6 +478,7 @@ impl AppState {
         self.sync_meters(before, tick, &mut out);
         self.sync_stream_watch(&mut out);
         self.follow_stim_clock();
+        self.follow_stim_meas(&mut out);
         if !tick {
             self.restore_pane_meas();
             self.restore_meas_choices();

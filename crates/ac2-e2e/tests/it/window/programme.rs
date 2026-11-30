@@ -392,12 +392,13 @@ fn inputs_rows_keep_their_geometry() -> R {
     pair_rig_on(&rig)?;
     let mut h = harness(options(&rig));
     // Every label of the sidebar: the rows' names, readouts and the lists under them (not
-    // the top bar's, which shortens its texts for the other client's stimulus).
+    // the top bar's, which shortens its texts for the other client's stimulus, nor the
+    // stimulus bar's along the bottom edge, which names the measurement it follows).
     let rects = |h: &Harness<'_, App>| {
         let mut r: Vec<[i32; 4]> = h
             .query_all(By::new().predicate(|n| n.role() == Role::Label))
             .map(|n| n.rect())
-            .filter(|r| r.max.x <= 240.0 && r.min.y > 34.0)
+            .filter(|r| r.max.x <= 240.0 && r.min.y > 34.0 && r.max.y < super::SIZE.y - 40.0)
             .map(|r| [r.min.x, r.min.y, r.max.x, r.max.y].map(|v| (v * 8.0).round() as i32))
             .collect();
         r.sort_unstable();

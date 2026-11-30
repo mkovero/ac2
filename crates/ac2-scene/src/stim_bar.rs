@@ -17,9 +17,11 @@ use crate::format;
 use crate::stimulus::{Elsewhere, SignalKind};
 use crate::top_bar::Tone;
 
+mod source;
 #[cfg(test)]
 mod tests;
 mod values;
+pub use source::*;
 pub use values::*;
 
 /// The generator of the rig shown, as the badge says it.
@@ -182,6 +184,8 @@ pub struct BarInputs<'a> {
     /// The keys that open the signal menu and type the level, for the fields' tips.
     pub signal_key: &'a str,
     pub level_key: &'a str,
+    /// Whose settings the bar shows.
+    pub source: BarSource<'a>,
 }
 
 /// A field as drawn: its text, its tooltip, and what is typed into it.
@@ -217,6 +221,10 @@ pub struct StimBar {
     pub badge_tip: String,
     /// A click on the badge does what Space would: arm, disarm or stop, never fire.
     pub badge_clickable: bool,
+    /// The measurement whose stimulus the bar shows ([`source`]), beside the badge.
+    pub source: Option<Field>,
+    /// The measurement's name alone, for a narrow bar.
+    pub source_short: Option<String>,
     /// The colour of the bar's top edge: `None` while nothing is live.
     pub edge: Option<Tone>,
     pub signal: Field,
@@ -260,7 +268,8 @@ impl StimBar {
 
     /// The bar for less room, `step` 0 being all of it: the key hint goes first, then the
     /// outputs' names give way to their numbers, then the band; past those the max level
-    /// goes (the + still stops at it), `held by …` shortens to `held` (its hover names who)
+    /// goes (the + still stops at it), the source shortens to the measurement's name, `held by …`
+    /// shortens to `held` (its hover names who)
     /// and the stop to `■ Stop` (its hover has the key). The badge, the signal, a sine's
     /// frequency and the level never go: they are what sounds.
     pub fn narrowed(&self, step: usize) -> StimBar {
@@ -277,6 +286,10 @@ impl StimBar {
         }
         if step >= 4 {
             n.max = None;
+            if let (Some(f), Some(short)) = (&mut n.source, &n.source_short) {
+                f.tip = format!("{} · {}", f.text, f.tip);
+                f.text.clone_from(short);
+            }
             if n.held.is_some() {
                 n.held = Some("held".into());
             }
@@ -582,6 +595,8 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
         badge_tone,
         badge_filled,
         badge_tip: badge_tip(i),
+        source: source(i.source),
+        source_short: source_name(i.source).map(str::to_owned),
         badge_clickable: connected
             && !i.window
             && matches!(

@@ -350,6 +350,15 @@ pub struct Stimulus {
     /// (a take-over sent behind a plain arm), and it means the lease is armed whatever made
     /// the app idle meanwhile.
     pub arms_due: u32,
+    /// The measurement whose stimulus the bar shows (at idle the focused or selected one;
+    /// armed or playing the one it was armed from).
+    pub bound: Option<StimSource>,
+    /// The rig's own settings while a measurement's are shown: back once none is.
+    pub stash: Option<OwnStimulus>,
+    /// An edit at idle to store with the bound measurement once the message is handled.
+    pub write_due: bool,
+    /// What Space armed from the bound measurement: stored with it once the arm is taken.
+    pub arm_store: Option<ac2_proto::model::MeasStimulus>,
 }
 
 impl Default for Stimulus {
@@ -376,6 +385,10 @@ impl Default for Stimulus {
             clamped: false,
             wheel_raised_at: None,
             arms_due: 0,
+            bound: None,
+            stash: None,
+            write_due: false,
+            arm_store: None,
         }
     }
 }

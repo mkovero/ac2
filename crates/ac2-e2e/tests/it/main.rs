@@ -37,6 +37,7 @@ mod session;
 mod spatial;
 mod spl;
 mod standing;
+mod stim_meas;
 mod stimulus;
 mod stream_dialog;
 mod sweep;

@@ -207,6 +207,7 @@ fn every_hover_is_short() {
             sine_note: None,
             signal_key: "0",
             level_key: "L",
+            source: crate::stim_bar::BarSource::Rig,
             typing: None,
         });
         let narrow = b.narrowed(crate::stim_bar::StimBar::STEPS - 1);

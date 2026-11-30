@@ -107,6 +107,8 @@ fn a_math_of_live_bins_draws_its_bins() -> R {
             .config
             .clone();
     math.name = "Average".into();
+    // A math trace plays nothing: the transfer's stimulus stays with the transfer.
+    math.stimulus = None;
     math.kind = MeasKind::Math {
         config: MathConfig::power_average(
             TraceOwner::Meas { meas: a },

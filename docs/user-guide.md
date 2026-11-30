@@ -1168,6 +1168,38 @@ accident:
 - closing a rig or quitting the app stops and releases what each rig holds, all at once;
   loading a session or restarting the daemon comes up disarmed.
 
+### A measurement keeps its stimulus
+
+A transfer, spectrum, RTA or SPL measurement keeps the stimulus it is measured with (signal,
+band, level and outputs) as one of its settings, stored in the session like the rest. A
+sweep or dynamics measurement plays its own and keeps none.
+
+- **Idle**, the bar shows the stimulus of the focused pane's measurement, else of the
+  selected one, and names it before the signal. An edit in the bar is stored with that
+  measurement; if the daemon refuses it, a warning says why and the bar shows what the
+  measurement still holds. **Space** arms exactly what the bar shows.
+- A measurement that keeps **no stimulus yet** shows the rig's own settings (the bar says
+  `<name> · rig settings`) and edits them as if none were focused: nothing is stored with
+  the measurement until Space arms them; once the arm is taken they are its. With no live
+  measurement focused or selected, the bar shows the rig's own settings too. The app
+  remembers the rig's own per rig; a measurement's are never written there, and after a
+  stimulus armed from a measurement stops, the rig's own are what they were before.
+- A stored stimulus is never changed for you: a level above the
+  [system max level](#system-max-level), or a sine or band past half the stream's rate, makes
+  Space refuse it with a warning, and you change it in the bar.
+- **Armed or playing**, the bar stays with the measurement it was armed from: focusing,
+  selecting, switching views or changing the layout changes nothing and sends nothing. A
+  change in the bar goes to the generator and, once taken, is stored with that measurement.
+  A sweep or dynamics run set up and ended gives back the bar it found.
+  Another client's edit of the measurement does not change what plays. If the measurement is
+  deleted meanwhile, the bar says `<name> · deleted` and changes go to the generator only.
+- After a stop the bar follows the focused pane again. With several rigs held, each rig's
+  bar keeps its own.
+
+`ac2 meas new … --stim pink --stim-level -30dbfs --stim-out 1,2` and `ac2 meas set … --stim
+…` store one (level and outputs are required: there is no default level); `ac2 meas set …
+--no-stim` clears it.
+
 ### The stimulus bar
 
 Left to right, for the rig shown (its name first when the app holds several rigs):

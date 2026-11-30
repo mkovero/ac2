@@ -409,6 +409,11 @@ impl AppState {
         if self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some() {
             return;
         }
+        // Showing a measurement's stored stimulus, the settings are its: an edit at idle is
+        // stored with it, never in the rig's own.
+        if self.stim_bound_edit() {
+            return;
+        }
         let s = &self.rig.stimulus;
         let p = StimPrefs {
             level: s.level,
@@ -476,6 +481,14 @@ impl AppState {
             self.rig.stimulus.clamped = false;
         }
         let s = &mut self.rig.stimulus;
+        // A measurement's stored level is never lowered under the operator: the arm refuses
+        // it ([`Self::stored_misfit`]). The rig's own, set aside, comes down.
+        if s.meas_owned() {
+            if let Some(o) = &mut s.stash {
+                o.lower_to(top);
+            }
+            return;
+        }
         let lowered = s.level.0 > top;
         if lowered {
             s.level = Dbfs(top);
@@ -499,6 +512,11 @@ impl AppState {
     /// with no stream open, or remembered from another rate, that the rate cannot carry
     /// falls back (the sine to 1 kHz, the band to full) and says so once.
     fn follow_stim_rate(&mut self) {
+        // A measurement's stored stimulus is never refitted: the arm refuses a misfit. The
+        // rig's own are checked once they are shown again.
+        if self.rig.stimulus.meas_owned() {
+            return;
+        }
         let rate = self.open_stream().map(|o| o.sample_rate_hz);
         if self.rig.stimulus.checked_rate == rate {
             return;
@@ -708,6 +726,17 @@ impl AppState {
             typing,
             signal_key: &self.global_key(CommandId::StimulusSignal),
             level_key: &self.global_key(CommandId::StimulusLevel),
+            // A run set up, the sweep view's measurement or another client's stimulus: the
+            // bar shows none of a live measurement's settings.
+            source: if sweep_plan.is_some()
+                || st.rig.dynamics_run.plan.is_some()
+                || sweep_idle
+                || held_by.is_some()
+            {
+                ac2_scene::stim_bar::BarSource::Rig
+            } else {
+                st.stim_source()
+            },
         })
     }
 

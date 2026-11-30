@@ -33,6 +33,9 @@ fn width(ui: &egui::Ui, b: &StimBar) -> f32 {
     let w = |t: &str| text_width(ui, &RichText::new(t).into()) + BAR_GAP + 12.0;
     let mut sum = w(&b.badge) + w(&b.signal.text) + w(&b.level.text) + w(&b.outputs.text);
     sum += 2.0 * (ROW_H + BAR_GAP);
+    if let Some(f) = &b.source {
+        sum += w(&f.text);
+    }
     for t in [&b.rig, &b.max, &b.running, &b.held, &b.hint, &b.stop]
         .into_iter()
         .flatten()
@@ -85,6 +88,10 @@ pub(super) fn stim_bar(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
             ui.label(RichText::new(r).strong().color(ch.text));
         }
         badge(ui, ch, &b, &mut acts);
+        if let Some(f) = &b.source {
+            ui.label(RichText::new(&f.text).color(ch.dim))
+                .on_hover_text(&f.tip);
+        }
         let signal = menu_field(ui, ch, &b.signal);
         if signal.clicked() {
             acts.push(Act::Bar(BarMsg::Menu(BarMenu::Signal)));

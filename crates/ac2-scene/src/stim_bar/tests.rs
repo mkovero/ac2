@@ -40,6 +40,7 @@ fn at(state: StimState) -> BarInputs<'static> {
         sine_note: None,
         signal_key: "0",
         level_key: "L",
+        source: BarSource::Rig,
         typing: None,
     }
 }
@@ -540,4 +541,55 @@ fn the_toasts_that_stay() {
         "sweep playing: 2 × 3.5 s · Esc stops (and discards it)"
     );
     assert!(dynamics_started("Studer VCA", 30.0).starts_with("dynamics run playing: Studer VCA"));
+}
+
+/// The bar names whose settings it shows beside the badge: none for the rig's own, the
+/// measurement's name, `· rig settings` for one keeping none, `· deleted` once gone; a
+/// narrow bar keeps the name alone.
+#[test]
+fn the_source_names_the_measurement_whose_stimulus_shows() {
+    let with = |source| {
+        bar(&BarInputs {
+            source,
+            ..at(StimState::Off)
+        })
+    };
+    assert_eq!(with(BarSource::Rig).source, None);
+    let text = |b: &StimBar| b.source.as_ref().map(|f| f.text.clone());
+    assert_eq!(
+        text(&with(BarSource::Meas("TF 1"))).as_deref(),
+        Some("TF 1")
+    );
+    let unset = with(BarSource::Unset("TF 1"));
+    assert_eq!(text(&unset).as_deref(), Some("TF 1 · rig settings"));
+    let gone = with(BarSource::Gone("TF 1"));
+    assert_eq!(text(&gone).as_deref(), Some("TF 1 · deleted"));
+    let narrow = gone.narrowed(4);
+    assert_eq!(text(&narrow).as_deref(), Some("TF 1"));
+    assert!(
+        narrow
+            .source
+            .expect("named")
+            .tip
+            .starts_with("TF 1 · deleted · ")
+    );
+    assert!(
+        !with(BarSource::Meas("TF 1"))
+            .source
+            .expect("named")
+            .editable
+    );
+}
+
+#[test]
+fn a_stored_stimulus_the_rig_cannot_play_is_refused_in_words() {
+    assert_eq!(
+        stored_above_max("TF 1", Dbfs(-5.0), Dbfs(-10.0)),
+        "TF 1's level −5.0 dBFS is above the max level −10.0 dBFS: lower it in the stimulus bar"
+    );
+    assert_eq!(
+        stored_misfits("TF 1", 48_000),
+        "TF 1's sine or band does not fit the 48 kHz rate: change it in the stimulus bar"
+    );
+    assert_eq!(stored_with("TF 1"), "TF 1: stimulus");
 }

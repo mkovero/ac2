@@ -252,6 +252,10 @@ impl AppState {
         let Some(dev) = self.open_stream().map(|o| o.output_device.0.clone()) else {
             return;
         };
+        if self.stim_bound_edit() {
+            self.rig.stim_device = Some(dev);
+            return;
+        }
         let ticked = self.rig.stimulus.outputs.clone();
         let key = (self.rig.id, dev.clone());
         if self.prefs.outputs.get(&key) != Some(&ticked) {

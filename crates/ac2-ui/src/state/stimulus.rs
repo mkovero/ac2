@@ -293,6 +293,14 @@ impl AppState {
                 _ => return,
             }
         }
+        // What the bar shows is what arms: the measurement focused or selected now.
+        self.follow_stim_meas(out);
+        if self.rig.stimulus.phase == StimPhase::Idle {
+            if self.stored_misfit() {
+                return;
+            }
+            self.store_on_arm();
+        }
         self.arm(force, keymap, out);
     }
 
