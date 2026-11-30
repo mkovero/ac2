@@ -116,12 +116,19 @@ fn stimulus_bar(firing: bool, name: &str) {
         &mut h,
         name,
         |a| {
-            // As this app's own: armed or fired here.
-            a.state.rig.stimulus.phase = if firing {
+            // As this app's own: armed or fired here, from the measurement the bar showed.
+            let s = &mut a.state.rig.stimulus;
+            s.phase = if firing {
                 ac2_ui::state::StimPhase::Firing
             } else {
                 ac2_ui::state::StimPhase::Armed
             };
+            if s.armed_from.is_none() {
+                s.armed_from = s
+                    .bound
+                    .as_ref()
+                    .map(|b| ac2_ui::state::ArmedFrom::stored(b.meas));
+            }
             let now = a.state.now_s;
             if a.state.rig.stimulus.sounding_since.is_some() {
                 a.state.rig.stimulus.sounding_since = Some(now);

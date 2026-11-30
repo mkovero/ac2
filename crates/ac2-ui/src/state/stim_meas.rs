@@ -66,6 +66,18 @@ pub struct ArmedFrom {
     own: Option<OwnStimulus>,
 }
 
+impl ArmedFrom {
+    /// Armed from `meas` with nothing left to store with it: what an arm leaves once the
+    /// measurement keeps what was armed.
+    pub fn stored(meas: MeasId) -> Self {
+        Self {
+            meas,
+            store: None,
+            own: None,
+        }
+    }
+}
+
 impl Stimulus {
     fn own_now(&self) -> OwnStimulus {
         OwnStimulus {
