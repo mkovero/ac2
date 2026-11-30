@@ -203,14 +203,14 @@ fn connection_lines_authorize_and_revoke() {
     assert_eq!(p.toggle(1), None);
 
     // The two ac2d rows toggle, from Enter or the arrows.
-    p.focus = 2;
+    p.focus = crate::focus_line::LineFocus::on(ConnLine::StartLocal);
     assert_eq!(p.enter(), Some(ConnAction::ToggleStartLocal));
     assert_eq!(p.toggle(1), Some(ConnAction::ToggleStartLocal));
-    p.focus = 3;
+    p.focus = crate::focus_line::LineFocus::on(ConnLine::StopOnQuit);
     assert_eq!(p.enter(), Some(ConnAction::ToggleStopOnQuit));
 
     // Revoking takes two presses.
-    p.focus = 7;
+    p.focus = crate::focus_line::LineFocus::on(ConnLine::Authorized("laptop".into()));
     assert_eq!(p.delete(), None);
     assert!(
         p.notice
@@ -237,7 +237,7 @@ fn connection_lines_authorize_and_revoke() {
     ));
 
     // A refused key: a name, then Enter authorizes it.
-    p.focus = 10;
+    p.focus = crate::focus_line::LineFocus::on(lines[10].clone());
     assert!(p.start_authorize());
     p.type_text("tablet");
     assert_eq!(p.enter(), None);
@@ -253,11 +253,11 @@ fn connection_lines_authorize_and_revoke() {
         })
     );
     // A peer without CURVE has nothing to authorize.
-    p.focus = 11;
+    p.focus = crate::focus_line::LineFocus::on(lines[11].clone());
     assert!(!p.start_authorize());
 
     // By hand: name and key.
-    p.focus = 12;
+    p.focus = crate::focus_line::LineFocus::on(ConnLine::AddKey);
     assert_eq!(p.enter(), None);
     p.type_text("phone");
     assert_eq!(p.enter(), None);

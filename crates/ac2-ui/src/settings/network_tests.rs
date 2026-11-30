@@ -12,7 +12,7 @@ fn page(info: ServerInfo) -> ConnectionPage {
 }
 
 fn focus(p: &mut ConnectionPage, l: ConnLine) {
-    p.focus = p.lines().iter().position(|x| *x == l).expect("listed");
+    assert!(p.focus_line(l), "listed");
 }
 
 /// The sample daemon on this computer with its network off and never on, saved, with eth0

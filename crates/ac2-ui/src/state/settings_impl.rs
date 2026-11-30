@@ -756,7 +756,7 @@ impl AppState {
             SettingsMsg::Connection(i) => {
                 let a = match &mut self.overlay {
                     Overlay::Settings(s) => {
-                        s.connection.focus = i;
+                        s.connection.focus_row(i);
                         s.connection.enter()
                     }
                     _ => None,
@@ -768,7 +768,7 @@ impl AppState {
             SettingsMsg::ConnectionStep(i, d) => {
                 let a = match &mut self.overlay {
                     Overlay::Settings(s) => {
-                        s.connection.focus = i;
+                        s.connection.focus_row(i);
                         s.connection.toggle(d)
                     }
                     _ => None,

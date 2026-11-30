@@ -504,6 +504,13 @@ impl AppState {
             self.poll_settings(&mut out);
             self.layout_drag_due(&mut out);
         }
+        // The lists built from the daemon's answers keep their focus on a line by what it is.
+        if let Overlay::Settings(s) = &mut self.overlay {
+            s.connection.settle(tick);
+            if let Some(d) = self.rig.daemon() {
+                s.cal.settle(d, tick);
+            }
+        }
         self.sync_meters(before, tick, &mut out);
         self.sync_stream_watch(&mut out);
         self.follow_stim_clock();

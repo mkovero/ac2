@@ -884,9 +884,9 @@ fn shift_tab_steps_back_on_the_settings_pages() {
 
     t.key("Alt+6");
     assert_eq!(page(&t), Page::Connection);
-    let first = settings(&t).connection.focus;
+    let first = settings(&t).connection.focused();
     t.key("Tab");
-    assert_ne!(settings(&t).connection.focus, first);
+    assert_ne!(settings(&t).connection.focused(), first);
     t.key("Shift+Tab");
-    assert_eq!(settings(&t).connection.focus, first, "Connection");
+    assert_eq!(settings(&t).connection.focused(), first, "Connection");
 }

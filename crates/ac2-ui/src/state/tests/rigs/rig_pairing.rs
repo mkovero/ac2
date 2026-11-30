@@ -125,13 +125,8 @@ fn key(t: &mut T, s: &str) -> Vec<(RigId, Request)> {
 
 /// Delete on line `l`.
 fn delete_on(t: &mut T, l: &ConnLine) -> Vec<(RigId, Request)> {
-    let i = conn_page(t)
-        .lines()
-        .iter()
-        .position(|x| x == l)
-        .expect("the line");
     if let Overlay::Settings(s) = &mut t.st.overlay {
-        s.connection.focus = i;
+        assert!(s.connection.focus_line(l.clone()), "the line");
     }
     t.st.update(Msg::Key(Chord::parse("Delete").expect("Delete")), &t.keys)
 }
@@ -185,6 +180,29 @@ fn revokes(r: &[(RigId, Request)], on: RigId) -> Vec<RigId> {
             _ => None,
         })
         .collect()
+}
+
+/// The `server.info` *Pair with rig…* asks for answers after the pick took the focus, with a
+/// client authorized meanwhile (a line above): the focus stays on pupu's offer, and Enter
+/// pairs rather than closing the pick from the line that slid into the offer's place.
+#[test]
+fn the_pick_keeps_its_focus_through_the_answer_it_asked_for() {
+    let mut t = unpaired();
+    click(&mut t, &ConnLine::PairWith);
+    assert_eq!(conn_page(&t).focused(), Some(ConnLine::PairOffer(PUPU)));
+    let tablet = AuthorizedClient {
+        role: ac2_proto::model::ClientRole::Viewer,
+        ..admitted("tablet", KEY_B, PUPU)
+    };
+    to(&mut t, RIG, server(network(KEY_A, vec![tablet])));
+    assert!(
+        conn_page(&t)
+            .lines()
+            .contains(&ConnLine::Authorized("tablet".into()))
+    );
+    assert_eq!(conn_page(&t).focused(), Some(ConnLine::PairOffer(PUPU)));
+    let r = key(&mut t, "Enter");
+    assert_eq!(admits(&r, PUPU).len(), 1, "{r:?}");
 }
 
 /// *Pair with rig…* lists pupu by name; picking it has each rig admit the other and list

@@ -797,6 +797,7 @@ mod ir_nav_tests;
 
 mod cam3d;
 
+mod conn_focus;
 mod settings;
 
 mod eq_edits;

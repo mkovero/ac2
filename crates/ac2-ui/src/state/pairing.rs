@@ -297,13 +297,7 @@ impl AppState {
         }
         let first = offers[0].rig;
         p.pairing.offers = Some(offers);
-        if let Some(i) = p
-            .lines()
-            .iter()
-            .position(|l| *l == crate::settings::ConnLine::PairOffer(first))
-        {
-            p.focus = i;
-        }
+        p.focus_line(crate::settings::ConnLine::PairOffer(first));
     }
 
     fn pair_error(&mut self, e: String) {

@@ -555,7 +555,7 @@ fn connection_page(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome, msg:
     let p = &s.connection;
     let info = p.server.as_ref().and_then(|r| r.as_ref().ok());
     let lines = p.lines();
-    let focus = p.focus.min(lines.len().saturating_sub(1));
+    let focus = p.focus_index();
     let mut row = |ui: &mut egui::Ui, i: usize, text: Fit, color| {
         let focused = i == focus;
         // The interface is picked from a list: ‹/› step it as ←/→ do.

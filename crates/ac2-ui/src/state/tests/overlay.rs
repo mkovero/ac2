@@ -331,16 +331,18 @@ fn palette_and_lists_page_and_wheel() {
     // The calibrations view: PageDown / End / Home move the focus without wrapping.
     let mut t = with_window(Window::Calibrations);
     let st = t.st.daemon().cloned().expect("state");
-    let lines = crate::cal_view::lines(&st).len();
+    let all = crate::cal_view::lines(&st);
+    let lines = all.len();
     assert!(lines > 1);
+    let at = |t: &T| cal_view(t).focus.index(&all);
     t.key("End");
-    assert_eq!(cal_view(&t).focus, lines - 1);
+    assert_eq!(at(&t), lines - 1);
     t.key("PageDown");
-    assert_eq!(cal_view(&t).focus, lines - 1);
+    assert_eq!(at(&t), lines - 1);
     t.key("Home");
-    assert_eq!(cal_view(&t).focus, 0);
+    assert_eq!(at(&t), 0);
     t.key("PageUp");
-    assert_eq!(cal_view(&t).focus, 0);
+    assert_eq!(at(&t), 0);
 }
 
 #[test]

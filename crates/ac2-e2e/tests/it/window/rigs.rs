@@ -774,10 +774,11 @@ fn pair_with_rig_pairs_both_daemons_in_one_act() -> R {
         _ => None,
     };
     step_until(&mut h, "the Connection page", |a| page(a).is_some());
-    let at = |a: &App, l: &ConnLine| page(a).and_then(|p| p.lines().iter().position(|x| x == l));
-    let i = at(h.state(), &ConnLine::PairWith).expect("Pair with rig…");
     if let Overlay::Settings(s) = &mut h.state_mut().state.overlay {
-        s.connection.focus = i;
+        assert!(
+            s.connection.focus_line(ConnLine::PairWith),
+            "Pair with rig…"
+        );
     }
     h.key_press(Key::Enter);
     // Kettu offered once both rigs have told the app their keys.
@@ -808,9 +809,11 @@ fn pair_with_rig_pairs_both_daemons_in_one_act() -> R {
         "no remote input added"
     );
     // Delete twice on the row: both sides unpaired.
-    let i = at(h.state(), &ConnLine::Paired(kettu_id)).expect("kettu's row");
     if let Overlay::Settings(s) = &mut h.state_mut().state.overlay {
-        s.connection.focus = i;
+        assert!(
+            s.connection.focus_line(ConnLine::Paired(kettu_id)),
+            "kettu's row"
+        );
     }
     h.key_press(Key::Delete);
     h.key_press(Key::Delete);

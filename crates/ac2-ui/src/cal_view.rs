@@ -20,6 +20,7 @@ use ac2_proto::model::{CalKey, CurveChoice, InputKind, InputSetup, LineCalKey, M
 
 use crate::acoustic_dialog::AcousticDialog;
 use crate::electrical_dialog::ElectricalDialog;
+use crate::focus_line::{LINE_WENT, LineFocus};
 use crate::line_dialog::LineDialog;
 
 /// One line of the view.
@@ -115,10 +116,12 @@ pub enum CalAction {
 /// The view's own state: focus, a typed edit, a pending deletion.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CalView {
-    pub focus: usize,
+    /// The focused line, by what it is: the lines follow the daemon's state, which another
+    /// client's calibration or deletion changes at any time.
+    pub focus: LineFocus<CalLine>,
     pub edit: Option<CalEdit>,
-    /// The line Delete was pressed on once; a second press deletes.
-    pub confirm: Option<usize>,
+    /// The line Delete was pressed on once; a second press on that same line deletes.
+    pub confirm: Option<CalLine>,
     pub notice: Option<String>,
     pub error: Option<String>,
     /// The electrical calibration dialog, over the view.
@@ -136,19 +139,37 @@ fn input_no(c: u16) -> u32 {
 impl CalView {
     /// Opened with `focus` on the input `on` (when listed), else on the first line.
     pub fn new(s: &State, on: Option<u16>) -> Self {
-        let focus = on
-            .and_then(|c| lines(s).iter().position(|l| *l == CalLine::Input(c)))
-            .unwrap_or(0);
+        let mut focus = LineFocus::default();
+        if let Some(c) = on {
+            focus.set(&lines(s), CalLine::Input(c));
+        }
         Self {
             focus,
             ..Self::default()
         }
     }
 
-    /// The focused line (clamped: lines come and go with the state).
+    /// The focused line as listed in `s`.
     pub fn focused(&self, s: &State) -> Option<CalLine> {
-        let l = lines(s);
-        l.get(self.focus.min(l.len().saturating_sub(1))).cloned()
+        self.focus.focused(&lines(s))
+    }
+
+    /// Follows the lines of `s` after each message ([`LineFocus::settle`]).
+    pub fn settle(&mut self, s: &State, drawn: bool) {
+        self.focus.settle(lines(s), drawn);
+    }
+
+    /// ←/→ or Delete in the pass the focused line went in ([`LineFocus::landed`]): they
+    /// change or delete what the line stands for, and the line now focused is not the one
+    /// the key was pressed on. The keys that open a prompt or a dialog go on: it names the
+    /// line before anything is sent.
+    fn held(&mut self) -> bool {
+        let held = self.focus.landed();
+        if held {
+            self.clear();
+            self.notice = Some(LINE_WENT.into());
+        }
+        held
     }
 
     fn clear(&mut self) {
@@ -161,25 +182,21 @@ impl CalView {
     pub fn move_focus(&mut self, s: &State, d: i32) {
         self.clear();
         self.edit = None;
-        let n = lines(s).len() as i32;
-        if n > 0 {
-            self.focus = (self.focus.min(n as usize - 1) as i32 + d).rem_euclid(n) as usize;
-        }
+        self.focus.step(&lines(s), d, true);
     }
 
     /// Moves the focus `d` lines without wrapping (PageUp / PageDown, Home / End).
     pub fn jump_focus(&mut self, s: &State, d: i32) {
         self.clear();
         self.edit = None;
-        let n = lines(s).len();
-        if n > 0 {
-            let to = (self.focus.min(n - 1) as i64 + i64::from(d)).clamp(0, n as i64 - 1);
-            self.focus = to as usize;
-        }
+        self.focus.step(&lines(s), d, false);
     }
 
     /// ←/→ on an input: its next curve (off, then the mic's curves in import order).
     pub fn step_curve(&mut self, s: &State, forward: bool) -> Option<CalAction> {
+        if self.held() {
+            return None;
+        }
         self.clear();
         let Some(CalLine::Input(c)) = self.focused(s) else {
             self.notice = Some("←/→ choose the mic curve on an input line".into());
@@ -358,6 +375,9 @@ impl CalView {
 
     /// Delete: asks on the first press, deletes on the second.
     pub fn delete(&mut self, s: &State) -> Option<CalAction> {
+        if self.held() {
+            return None;
+        }
         let line = self.focused(s);
         let what = match &line {
             Some(CalLine::Curve(id)) => ac2_scene::cal_notice::delete_curve(&id.mic, &id.label),
@@ -371,9 +391,9 @@ impl CalView {
                 return None;
             }
         };
-        if self.confirm != Some(self.focus) {
+        if self.confirm != line {
             self.clear();
-            self.confirm = Some(self.focus);
+            self.confirm = line;
             self.notice = Some(ac2_scene::cal_notice::delete_again(&what));
             return None;
         }

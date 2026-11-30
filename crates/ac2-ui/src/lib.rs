@@ -25,6 +25,7 @@ pub mod caret;
 pub mod conn;
 pub mod connect;
 pub mod electrical_dialog;
+pub mod focus_line;
 
 pub mod eq_editor;
 pub mod forms;

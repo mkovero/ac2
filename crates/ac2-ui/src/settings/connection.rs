@@ -7,9 +7,10 @@ use ac2_scene::network::NetChange;
 
 use super::network::NetPicks;
 use super::pairing::Pairing;
+use crate::focus_line::{LINE_WENT, LineFocus};
 use ac2_proto::units::RigId;
 
-/// A line of the Connection page.
+/// A line of the Connection page, by what it is (the focus is kept on one).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ConnLine {
     /// Drop the link and connect again now.
@@ -93,7 +94,8 @@ pub enum ConnEdit {
 /// The Connection page.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ConnectionPage {
-    pub focus: usize,
+    /// The focused line, by what it is ([`LineFocus`]).
+    pub focus: LineFocus<ConnLine>,
     /// The daemon's last `server.info` (or why it could not be asked).
     pub server: Option<Result<ServerInfo, String>>,
     /// When it was last asked for, `now_s`.
@@ -186,10 +188,41 @@ impl ConnectionPage {
         conn_lines(self.server_info(), &self.pairing, self.remote)
     }
 
-    /// The focused line (clamped: lines come and go with the daemon's answers).
+    /// Where the focused line is listed.
+    pub fn focus_index(&self) -> usize {
+        self.focus.index(&self.lines())
+    }
+
+    /// The focused line as listed now.
     pub fn focused(&self) -> Option<ConnLine> {
-        let l = self.lines();
-        l.get(self.focus.min(l.len().saturating_sub(1))).cloned()
+        self.focus.focused(&self.lines())
+    }
+
+    /// Focuses `line` if it is listed.
+    pub fn focus_line(&mut self, line: ConnLine) -> bool {
+        self.focus.set(&self.lines(), line)
+    }
+
+    /// Focuses the `i`th line as drawn (a click: the view dispatches it in the pass that drew
+    /// the lines, so the index is the drawn one).
+    pub fn focus_row(&mut self, i: usize) {
+        self.focus.set_row(&self.lines(), i);
+    }
+
+    /// Follows the lines after each message ([`LineFocus::settle`]).
+    pub fn settle(&mut self, drawn: bool) {
+        self.focus.settle(self.lines(), drawn);
+    }
+
+    /// An action key (Enter, Delete, ←/→, A) in the pass the focused line went in
+    /// ([`LineFocus::landed`]): Delete on the line now focused could revoke a client or unpair
+    /// a rig nobody chose. The key only says so; the next press, on the page as drawn, acts.
+    fn held(&mut self) -> bool {
+        let held = self.focus.landed();
+        if held {
+            self.notice = Some(LINE_WENT.into());
+        }
+        held
     }
 
     pub(super) fn clear(&mut self) {
@@ -204,10 +237,7 @@ impl ConnectionPage {
     pub fn move_focus(&mut self, d: i32) {
         self.clear();
         self.edit = None;
-        let n = self.lines().len() as i32;
-        if n > 0 {
-            self.focus = (self.focus.min(n as usize - 1) as i32 + d).rem_euclid(n) as usize;
-        }
+        self.focus.step(&self.lines(), d, true);
     }
 
     /// Enter: what the focused line does, or the typed edit's result.
@@ -270,6 +300,9 @@ impl ConnectionPage {
                     }
                 }
             };
+        }
+        if self.held() {
+            return None;
         }
         match self.focused()? {
             ConnLine::Reconnect => Some(ConnAction::Reconnect),
@@ -344,6 +377,9 @@ impl ConnectionPage {
     /// ←/→ (`d`) on an `ac2d` row: its choice flipped; on the network's switch as Enter; on
     /// the interface, the next choice; nothing elsewhere.
     pub fn toggle(&mut self, d: i32) -> Option<ConnAction> {
+        if self.held() {
+            return None;
+        }
         match self.focused()? {
             ConnLine::StartLocal => Some(ConnAction::ToggleStartLocal),
             ConnLine::StopOnQuit => Some(ConnAction::ToggleStopOnQuit),
@@ -398,6 +434,9 @@ impl ConnectionPage {
     /// A on a refused key: types the name it is authorized under.
     pub fn start_authorize(&mut self) -> bool {
         self.clear();
+        if self.held() {
+            return false;
+        }
         match self.focused() {
             Some(ConnLine::Refused(Some(key), _)) => {
                 self.edit = Some((ConnEdit::Name { key }, String::new()));
@@ -424,6 +463,9 @@ impl ConnectionPage {
     pub fn delete(&mut self) -> Option<ConnAction> {
         self.notice = None;
         self.error = None;
+        if self.held() {
+            return None;
+        }
         let name = match self.focused() {
             Some(ConnLine::Authorized(name)) => name,
             Some(ConnLine::Paired(rig)) => {

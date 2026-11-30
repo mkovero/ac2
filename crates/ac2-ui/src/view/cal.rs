@@ -31,7 +31,9 @@ pub(super) fn cal_page(app: &App, ui: &mut egui::Ui, v: &CalView, ch: &Chrome) {
             }),
     );
     let rows = line_texts(st, now.wall, offset);
-    let focus = v.focus.min(rows.len().saturating_sub(1));
+    let focus = v
+        .focus
+        .index(&rows.iter().map(|r| r.line.clone()).collect::<Vec<_>>());
     egui::Grid::new("ac2-calibrations-lines")
         .num_columns(4)
         .spacing(egui::vec2(12.0, 4.0))

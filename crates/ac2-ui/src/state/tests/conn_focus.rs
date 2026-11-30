@@ -1,0 +1,165 @@
+//! Settings › Connection keeps its focus on a line by what the line is: a `server.info`
+//! answer that adds or drops lines above leaves it there, and a focused line that goes hands
+//! the focus on without an action key acting on the new line before it was drawn.
+
+use super::*;
+use crate::focus_line::LINE_WENT;
+use crate::settings::{ConnLine, Page};
+use ac2_proto::model::ServerInfo;
+
+fn page(t: &T) -> &crate::settings::ConnectionPage {
+    &t.st.overlay.settings().expect("Settings open").connection
+}
+
+fn answer(t: &mut T, info: ServerInfo) {
+    t.conn(ConnEvent::Server {
+        what: None,
+        result: Ok(Box::new(info)),
+    });
+}
+
+/// The sample daemon's info without the authorized client `name`.
+fn without(name: &str) -> ServerInfo {
+    let mut info = ac2_proto::samples::server_info();
+    info.network.authorized.retain(|a| a.name != name);
+    info
+}
+
+fn focus(t: &mut T, l: ConnLine) {
+    if let Overlay::Settings(s) = &mut t.st.overlay {
+        assert!(s.connection.focus_line(l), "listed");
+    }
+}
+
+fn revoked(r: &[Request]) -> Vec<String> {
+    r.iter()
+        .filter_map(|r| match r {
+            Request::ServerCall {
+                cmd: Command::AuthRevoke { name },
+                ..
+            } => Some(name.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The Connection page shown with `info` answered and drawn.
+fn shown(info: ServerInfo) -> T {
+    let mut t = T::new();
+    t.st.open_settings(Page::Connection, &mut Vec::new());
+    answer(&mut t, info);
+    t.tick(0.1);
+    t
+}
+
+/// A client authorized elsewhere lands above the focused one: the focus stays on that
+/// client, and Delete twice revokes it, not the one now at its old place.
+#[test]
+fn a_line_added_above_leaves_the_focus_on_its_line() {
+    let mut t = shown(without("laptop"));
+    focus(&mut t, ConnLine::Authorized("phone".into()));
+    let at = page(&t).focus_index();
+    answer(&mut t, ac2_proto::samples::server_info());
+    t.tick(0.2);
+    assert_eq!(
+        page(&t).focused(),
+        Some(ConnLine::Authorized("phone".into()))
+    );
+    assert_eq!(page(&t).focus_index(), at + 1);
+    assert!(revoked(&t.key("Delete")).is_empty());
+    assert_eq!(revoked(&t.key("Delete")), vec!["phone".to_string()]);
+}
+
+/// The focused client revoked elsewhere: the focus goes to the line that took its place
+/// (the next client), and a Delete in the same pass, before that was drawn, acts on nothing
+/// and says why; once drawn, Delete asks again before it revokes the new line.
+#[test]
+fn the_focused_line_gone_holds_the_action_key_until_drawn() {
+    let mut t = shown(ac2_proto::samples::server_info());
+    focus(&mut t, ConnLine::Authorized("phone".into()));
+    assert!(revoked(&t.key("Delete")).is_empty(), "asks first");
+    answer(&mut t, without("phone"));
+    assert_eq!(
+        page(&t).focused(),
+        Some(ConnLine::Authorized("pupu".into()))
+    );
+    // The second press of the pair, in the pass the line went: no revoke, of either.
+    assert!(revoked(&t.key("Delete")).is_empty());
+    assert_eq!(page(&t).notice.as_deref(), Some(LINE_WENT));
+    assert!(t.key("Enter").is_empty());
+    t.tick(0.2);
+    assert!(
+        revoked(&t.key("Delete")).is_empty(),
+        "the new line asks first"
+    );
+    assert_eq!(revoked(&t.key("Delete")), vec!["pupu".to_string()]);
+}
+
+/// Lines gone: the focus goes to the next line below that is still listed, else the nearest
+/// above.
+#[test]
+fn a_gone_line_hands_the_focus_below_else_above() {
+    let mut p = crate::settings::ConnectionPage {
+        server: Some(Ok(ac2_proto::samples::server_info())),
+        remote: true,
+        ..Default::default()
+    };
+    p.settle(true);
+    assert!(p.focus_line(ConnLine::AddKey));
+    // A rig reached without CURVE: its keys' lines go, *Pair with rig…* takes the place.
+    p.server = Some(Ok(ac2_proto::samples::server_info_fixed()));
+    if let Some(Ok(i)) = &mut p.server {
+        i.network.server_key = None;
+    }
+    p.settle(false);
+    assert_eq!(p.focused(), Some(ConnLine::PairWith));
+    assert!(p.focus.landed());
+    p.settle(true);
+    assert!(!p.focus.landed(), "drawn");
+    // The last line goes: the one above takes the focus.
+    assert!(p.focus_line(ConnLine::LinkOffset));
+    p.remote = false;
+    p.settle(false);
+    assert_eq!(p.focused(), Some(ConnLine::PairWith));
+    assert_eq!(p.enter(), None);
+    assert_eq!(p.notice.as_deref(), Some(LINE_WENT));
+}
+
+/// The calibrations view: a calibration taken by another client lands above the one Delete
+/// was pressed on once; the second Delete deletes the one asked about, not the newcomer now
+/// at its old place.
+#[test]
+fn a_calibration_added_above_leaves_delete_on_its_line() {
+    let mut t = T::new();
+    let st = mm1_state(CurveChoice::NotChosen);
+    t.conn(mirror(st.clone()));
+    t.st.apply(Msg::Command(CommandId::Calibrations), &t.keys);
+    t.key("End");
+    let asked = st.calibrations[0].key.clone();
+    assert_eq!(
+        cal_view(&t).focused(&st),
+        Some(crate::cal_view::CalLine::Sensitivity(asked.clone()))
+    );
+    assert!(t.key("Delete").is_empty(), "asks first");
+    let mut more = st.clone();
+    let mut other = more.calibrations[0].clone();
+    other.key.mic = "AAA first".into();
+    more.calibrations.insert(0, other);
+    t.conn(mirror(more));
+    t.tick(0.2);
+    let r = t.key("Delete");
+    let deleted: Vec<&CalKey> = r
+        .iter()
+        .filter_map(|r| match r {
+            Request::Call {
+                cmd:
+                    Command::CalDelete {
+                        key: ac2_proto::model::CalRef::Spl(k),
+                    },
+                ..
+            } => Some(k),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(deleted, vec![&asked]);
+}
