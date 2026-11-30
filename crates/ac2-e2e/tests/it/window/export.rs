@@ -44,22 +44,18 @@ fn the_focused_pane_exports_as_png() -> R {
         p.text = path.display().to_string();
     }
     h.key_press(Key::Enter);
-    step_until(&mut h, "export toast", |a| {
+    // Read from the notice log, which keeps what the toast said: the toast itself expires
+    // on the reducer's clock, and `step_until` steps on after its condition holds (until the
+    // device's names arrive, then a few passes), which under load outlasts it.
+    let exported = |a: &App| {
         a.state
-            .toasts
-            .list
+            .notices
             .iter()
-            .any(|t| t.text.contains("exported to"))
-    });
-    let toast = h
-        .state()
-        .state
-        .toasts
-        .list
-        .iter()
-        .find(|t| t.text.contains("exported to"))
-        .map(|t| t.text.clone())
-        .expect("toast");
+            .find(|n| n.text.contains("exported to"))
+            .map(|n| n.text.clone())
+    };
+    step_until(&mut h, "export toast", |a| exported(a).is_some());
+    let toast = exported(h.state()).expect("toast");
     let want = [
         (size[0] * 2.0).round() as u32,
         (size[1] * 2.0).round() as u32,
