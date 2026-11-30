@@ -57,3 +57,28 @@ fn a_range_cut_at_a_slower_rigs_nyquist_stays_the_operators() {
     at_rate(&mut t, 96_000);
     assert_eq!(t.st.nav.target, zoomed);
 }
+
+/// Navigating off a cut range forgets the wide one: coming back to exactly the cut later is
+/// the operator's new choice, saved as such, not the old wide range resurrected.
+#[test]
+fn back_on_the_cut_range_after_navigating_is_the_operators_new_range() {
+    let mut t = T::new();
+    at_rate(&mut t, 96_000);
+    let wide = FreqRange {
+        lo: 100.0,
+        hi: 40_000.0,
+    };
+    t.st.nav = crate::anim::FreqNav::new(wide);
+    t.st.view.freq = wide;
+    at_rate(&mut t, 48_000);
+    let cut = t.st.nav.target;
+    assert_eq!(t.st.layout_prefs().freq, wide);
+    t.key("I");
+    assert_ne!(t.st.nav.target, cut);
+    // Back exactly on the cut's range (as a pan and zoom can land).
+    t.st.nav.set_target(cut);
+    t.tick(1.0);
+    assert_eq!(t.st.layout_prefs().freq, cut, "what the operator set");
+    at_rate(&mut t, 96_000);
+    assert_eq!(t.st.nav.target, cut, "no wide range comes back");
+}

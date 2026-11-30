@@ -779,6 +779,15 @@ impl AppState {
     /// stays, cut at the new rate's Nyquist frequency when it reaches above (a range kept
     /// from a 96 kHz session, or from the last run, shows nothing up there on a 48 kHz one).
     pub(in crate::state) fn follow_freq_home(&mut self) {
+        // Any navigation off the cut makes the shown range the operator's: the wider one is
+        // forgotten here, after the message that moved, so a later return to exactly the
+        // cut's range is that new choice and does not bring the old wide range back.
+        if self
+            .freq_uncut
+            .is_some_and(|(cut, _)| cut != self.nav.target)
+        {
+            self.freq_uncut = None;
+        }
         let home = self.freq_home();
         if home != self.freq_home {
             if self.nav.target == self.freq_home {
@@ -803,7 +812,8 @@ impl AppState {
     }
 
     /// The frequency range the operator chose: the one shown, unless it is a rig's cut of
-    /// a wider one ([`AppState::freq_uncut`]), which is what was chosen.
+    /// a wider one ([`AppState::freq_uncut`], dropped once the view leaves the cut), which is
+    /// what was chosen.
     pub(in crate::state) fn chosen_freq(&self) -> ac2_scene::view::FreqRange {
         match self.freq_uncut {
             Some((cut, chosen)) if cut == self.nav.target => chosen,

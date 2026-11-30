@@ -230,7 +230,8 @@ pub struct AppState {
     pub(crate) freq_rate: Option<u32>,
     /// A range cut at a rig's Nyquist frequency (the cut, as shown) and the operator's
     /// range it was cut from: while the view stays on the cut, the operator's range is what
-    /// is saved and what a faster rig shows again. Navigating away drops it.
+    /// is saved and what a faster rig shows again. Navigating away drops it, after the
+    /// message that navigated ([`AppState::follow_freq_home`]).
     pub(crate) freq_uncut: Option<(FreqRange, FreqRange)>,
     /// The 3D spectrograph's tier on this machine's GPU (Settings › 3D quality may override
     /// it); set by the app from the adapter. `None`: the GPU has no 3D view.
