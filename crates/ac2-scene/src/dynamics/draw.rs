@@ -133,19 +133,7 @@ pub fn dynamics_scene(
         _ => None,
     };
     let lines: Vec<(String, Color)> = match frame.modes.view {
-        DynamicsView::Steps => {
-            let scale = view.plates.readout.scale();
-            steps(
-                &mut c,
-                &mut out,
-                frame,
-                (ai, compared),
-                p,
-                area,
-                scale,
-                theme,
-            )
-        }
+        DynamicsView::Steps => steps(&mut c, &mut out, frame, (ai, compared), p, area, theme),
         DynamicsView::Table => table(&mut c, &mut out, frame, ai, compared, area, theme),
         DynamicsView::Envelopes => super::plots::envelopes(&mut c, &mut out, frame, p, area, style),
         DynamicsView::Release => super::plots::release(&mut c, &mut out, frame, ai, p, area, style),
@@ -181,25 +169,17 @@ pub fn dynamics_scene(
         out.legend_box = lg.b;
         out.legend_hits = lg.hits;
     }
-    if !lines.is_empty() {
+    // The pick's values on the cursor values' plate, at the top right as on every pane;
+    // traces only (T) hides it with the other cursor marks.
+    if !lines.is_empty() && view.chrome.cursor() {
         out.readout = lines.iter().map(|l| l.0.clone()).collect();
-        // Steps: under the grid when the readout fits there, so it hides no cell.
-        let below = out
-            .cells
-            .iter()
-            .map(|(r, _)| r.bottom() + READOUT_GAP)
-            .reduce(f32::max)
-            .filter(|y| {
-                let texts: Vec<&str> = lines.iter().map(|l| l.0.as_str()).collect();
-                let m = crate::plate::Metrics::new(theme, view.plates.readout.scale());
-                area.bottom() - y >= m.size(&texts).1 + m.pad_y
-            });
-        out.readout_box = Some(crate::distortion::plates::readout(
+        out.readout_box = Some(crate::plate::readout(
             &mut c.overlay,
-            lines,
+            &lines,
             area,
-            below.unwrap_or(area.y + 4.0),
-            view,
+            &out.legend_box.iter().map(|b| b.rect).collect::<Vec<_>>(),
+            &view.plates.readout,
+            view.plate_hover,
             theme,
         ));
     }
@@ -304,9 +284,7 @@ fn step_readout(
 
 const HEAD_W: f32 = 76.0;
 const HEAD_H: f32 = 20.0;
-const MIN_CELL_H: f32 = 24.0;
 const MAX_CELL_H: f32 = 48.0;
-const READOUT_GAP: f32 = 8.0;
 
 #[allow(clippy::too_many_arguments)]
 fn steps(
@@ -316,7 +294,6 @@ fn steps(
     (ai, bi): (usize, Option<usize>),
     p: DynamicsStepPick,
     area: Rect,
-    readout_scale: f32,
     theme: &Theme,
 ) -> Vec<(String, Color)> {
     let a = &frame.curves[ai];
@@ -336,21 +313,9 @@ fn steps(
         (area.h - HEAD_H).max(1.0),
     );
     let cw = grid.w / ln.len() as f32;
-    // The cells leave room under them for the picked step's readout when rows of a
-    // readable height still fit; otherwise the readout floats over them.
     let picked = step_of(info, p);
-    let reserve = picked.map_or(0.0, |k| {
-        let lines = step_readout(a, b, k, theme);
-        let texts: Vec<&str> = lines.iter().map(|l| l.0.as_str()).collect();
-        let m = crate::plate::Metrics::new(theme, readout_scale);
-        m.size(&texts).1 + m.pad_y + READOUT_GAP
-    });
     let n = lv.len() as f32;
-    let ch = if (grid.h - reserve) / n >= MIN_CELL_H {
-        ((grid.h - reserve) / n).min(MAX_CELL_H)
-    } else {
-        (grid.h / n).min(MAX_CELL_H)
-    };
+    let ch = (grid.h / n).min(MAX_CELL_H);
     c.base
         .rects
         .push(FillRect::new(grid, theme.plot_background));

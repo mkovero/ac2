@@ -693,12 +693,19 @@ pub fn distortion_scene(
         let x = xm.to_px(cur.freq_hz);
         canvas::vline(&mut c.overlay, plot, x, theme.cursor);
         canvas::vline(&mut c.overlay, fundamental, x, theme.cursor);
-        let lines = std::iter::once(cur.freq.clone())
-            .chain(cur.rows.iter().map(|(n, v)| format!("{n}  {v}")))
+        let lines: Vec<(String, Color)> = std::iter::once(cur.freq.clone())
+            .chain(cur.rows.iter().map(|(n, v)| crate::readout::row(&[n, v])))
             .zip(row_colors.iter().copied())
             .collect();
-        // Under the axis title at the plot's top.
-        plates::readout(&mut c.overlay, lines, plot, plot.y + 22.0, view, theme)
+        crate::plate::readout(
+            &mut c.overlay,
+            &lines,
+            plot,
+            &legend_box.iter().map(|b| b.rect).collect::<Vec<_>>(),
+            &view.plates.readout,
+            view.plate_hover,
+            theme,
+        )
     });
     let mark = cursor
         .as_ref()

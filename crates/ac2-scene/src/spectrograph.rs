@@ -794,14 +794,32 @@ pub fn spectrograph_scene(
             ));
         }
     }
-    // The cursor values' plate as the spectrum has it, at the plot's top right.
+    // The legend plate over the one curve drawn, over the cursor's lines, as the plates
+    // are on every view.
+    let keys: Vec<_> = sg.map(|s| (s.key, None)).into_iter().collect();
+    let legend = legend_over(&mut c.overlay, traces, &keys, view, plot, theme);
+    let legend_rect: Vec<Rect> = legend
+        .as_ref()
+        .and_then(|l| l.b.as_ref())
+        .map(|b| b.rect)
+        .into_iter()
+        .collect();
+    // The cursor values' plate as every pane's, at the plot's top right.
     let mut readout_box = None;
-    let mut under = plot.y + crate::legend::INSET + crate::legend::PAD_Y;
+    let mut under = plot.y + crate::plate::READOUT_TOP;
     if let Some(cur) = &cursor {
-        let lines = cur.lines.clone();
-        let (b, below) =
-            crate::spectrum::readout_plate(&mut c.overlay, lines, plot, under, view, theme);
-        under = below.unwrap_or(under);
+        let lines: Vec<(String, crate::primitives::Color)> =
+            cur.lines.iter().map(|l| (l.clone(), theme.text)).collect();
+        let b = crate::plate::readout(
+            &mut c.overlay,
+            &lines,
+            plot,
+            &legend_rect,
+            &view.plates.readout,
+            view.plate_hover,
+            theme,
+        );
+        under = crate::spectrum::under_readout(&b, view, theme).unwrap_or(under);
         readout_box = Some(b);
     }
     let (peaks, peak_list, peaks_box) = match sg {
@@ -818,10 +836,6 @@ pub fn spectrograph_scene(
         ),
         _ => (Vec::new(), None, None),
     };
-    // The legend plate over the one curve drawn, over the cursor's lines, as the plates
-    // are on every view.
-    let keys: Vec<_> = sg.map(|s| (s.key, None)).into_iter().collect();
-    let legend = legend_over(&mut c.overlay, traces, &keys, view, plot, theme);
     let (harmonic_list, harmonics_box) = match sg {
         Some(s) if message.is_none() => {
             let own: Vec<SpectrumTrace<'_>> =

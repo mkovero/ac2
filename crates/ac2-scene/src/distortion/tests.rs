@@ -660,7 +660,7 @@ fn the_sweep_ir_has_its_own_axes_and_cursor() {
         sc.scene.layers[2]
             .labels
             .iter()
-            .any(|l| l.text == cur.text()),
+            .any(|l| l.text == cur.value),
         "the readout is drawn"
     );
 }

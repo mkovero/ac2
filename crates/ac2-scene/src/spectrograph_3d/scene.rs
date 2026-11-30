@@ -790,9 +790,24 @@ pub fn spectrograph_3d_scene(
     );
     // The cursor values' plate as every view's, at the plot's top right; over the legend's
     // place only when dragged there.
+    let legend_rect: Vec<Rect> = legend
+        .as_ref()
+        .and_then(|l| l.b.as_ref())
+        .map(|b| b.rect)
+        .into_iter()
+        .collect();
     let readout_box = cursor.as_ref().map(|cur| {
-        let top = plot.y + crate::legend::INSET + crate::legend::PAD_Y;
-        crate::spectrum::readout_plate(&mut c.overlay, cur.lines.clone(), plot, top, view, theme).0
+        let lines: Vec<(String, crate::primitives::Color)> =
+            cur.lines.iter().map(|l| (l.clone(), theme.text)).collect();
+        crate::plate::readout(
+            &mut c.overlay,
+            &lines,
+            plot,
+            &legend_rect,
+            &view.plates.readout,
+            view.plate_hover,
+            theme,
+        )
     });
     layers.extend(c.into_scene(size).layers.into_iter().take(3));
     Spectrograph3dScene {

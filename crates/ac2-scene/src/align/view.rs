@@ -10,7 +10,7 @@ use crate::axis::{self, Axis, Range};
 use crate::banner::{BannerRow, Status};
 use crate::canvas::{self, Canvas, MARGINS, PANE_GAP, anchor, cut_to, gapped, label};
 use crate::format;
-use crate::plate::{self, PlateBox, PlateKind};
+use crate::plate::{self, PlateBox};
 use crate::primitives::{
     Anchor, Color, FillRect, HAlign, Polyline, Rect, Scene, Stroke, VAlign, Viewport,
 };
@@ -288,18 +288,17 @@ pub fn alignment_scene(
             plot_w,
             sum_plot.bottom() - phase_plot.y,
         );
-        plate::lines_plate(
+        plate::readout(
             &mut c.overlay,
-            PlateKind::Readout,
             &[
                 (cur.freq.clone(), theme.text),
                 (cur.measured.clone(), theme.text_dim),
                 (cur.aligned.clone(), s.color),
             ],
-            [area.right() - crate::legend::INSET, area.y + 22.0],
+            area,
+            &[],
             &view.plates.readout,
             view.plate_hover,
-            area,
             theme,
         )
     });

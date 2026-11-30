@@ -79,9 +79,15 @@ pub struct IrCursor {
 }
 
 impl IrCursor {
-    /// The cursor values' row: `1.25 ms · +0.500 FS`.
+    /// What it reads, in a line: `1.25 ms · +0.500 FS`.
     pub fn text(&self) -> String {
         format!("{} · {}", self.time, self.value)
+    }
+
+    /// Its lines on the cursor values' plate, as every pane's: where it is (the time) on
+    /// top, then the value.
+    pub fn lines(&self) -> [String; 2] {
+        [self.time.clone(), self.value.clone()]
     }
 }
 
@@ -530,24 +536,6 @@ fn draw(
         .as_ref()
         .filter(|_| chrome.cursor())
         .and_then(|_| cursor_reading(frame, mode, axes));
-    let readout_box = cursor.as_ref().map(|cur| {
-        // Under the plate: the line runs behind it, never through its text.
-        canvas::vline(&mut c.data, plot, xm.to_px(cur.t_ms), theme.cursor);
-        // Placed by the scene: under the origin line, at the plot's right edge.
-        crate::plate::lines_plate(
-            &mut c.overlay,
-            crate::plate::PlateKind::Readout,
-            &[(cur.text(), theme.text)],
-            [
-                plot.right() - crate::legend::INSET,
-                origin_y + 1.4 * theme.small_font_size,
-            ],
-            &view.plates.readout,
-            view.plate_hover,
-            plot,
-            theme,
-        )
-    });
     let (legend_box, legend_hits) = if extra.legend.is_empty() {
         (None, Vec::new())
     } else {
@@ -575,6 +563,21 @@ fn draw(
             theme,
         )
     };
+    let readout_box = cursor.as_ref().map(|cur| {
+        // Under the plate: the line runs behind it, never through its text.
+        canvas::vline(&mut c.data, plot, xm.to_px(cur.t_ms), theme.cursor);
+        let lines: Vec<(String, Color)> =
+            cur.lines().into_iter().map(|l| (l, theme.text)).collect();
+        crate::plate::readout(
+            &mut c.overlay,
+            &lines,
+            plot,
+            &legend_box.iter().map(|b| b.rect).collect::<Vec<_>>(),
+            &view.plates.readout,
+            view.plate_hover,
+            theme,
+        )
+    });
     if let Some(n) = &note {
         c.overlay.labels.push(label(
             n.clone(),

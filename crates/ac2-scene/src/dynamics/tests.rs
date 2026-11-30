@@ -297,6 +297,54 @@ fn steps_show_a_minus_b_and_flagged_steps_cant_compare() {
     assert_eq!(s.readout[17], "A baseline moved −0.85 dB");
 }
 
+/// The pick's readout is on the cursor values' plate at the top right, as on every pane;
+/// traces only (T) takes it away with the other cursor marks, never the legend.
+#[test]
+fn the_readout_sits_top_right_and_follows_t() {
+    use crate::view::PlotChrome;
+    let t = table(row);
+    let a = curve(&t, 1, 1, "VCA L · Run 1");
+    let b = curve(&t, 1, 2, "VCA R · Run 1");
+    let draw = |chrome: PlotChrome| {
+        let frame = DynamicsFrame {
+            curves: &[a.clone(), b.clone()],
+            modes: DynamicsModes::default(),
+            pointer: None,
+            missing: "drag a dynamics run here",
+        };
+        let view = ViewState {
+            chrome,
+            ..ViewState::default()
+        };
+        dynamics_scene(
+            &frame,
+            &Status::default(),
+            &view,
+            &Theme::dark(),
+            Viewport::new(900.0, 500.0),
+        )
+    };
+    let full = draw(PlotChrome::Full);
+    let r = full.readout_box.expect("readout").rect;
+    let grid_right = full.cells.iter().map(|c| c.0.right()).fold(0.0, f32::max);
+    assert!(
+        (r.right() - (grid_right - crate::legend::INSET)).abs() < 1.0,
+        "{r:?}"
+    );
+    let grid_top = full
+        .cells
+        .iter()
+        .map(|c| c.0.y)
+        .fold(f32::INFINITY, f32::min);
+    assert!(r.y < grid_top, "at the top: {r:?} above {grid_top}");
+    for chrome in [PlotChrome::NoGrid, PlotChrome::Full] {
+        assert!(draw(chrome).readout_box.is_some());
+    }
+    let bare = draw(PlotChrome::Bare);
+    assert_eq!(bare.readout_box, None);
+    assert!(bare.readout.is_empty());
+}
+
 #[test]
 fn the_table_lists_a_b_and_their_difference_per_step() {
     let t = table(row);

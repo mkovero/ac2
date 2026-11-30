@@ -280,7 +280,7 @@ fn legend_cursor_delay_and_stale() {
         .collect();
     assert!(labels.contains(&"Main L · ref · 1/6 oct"));
     assert!(labels.contains(&"1.00 kHz"));
-    assert!(labels.contains(&"+3.0 dB  0°  1.00"));
+    assert!(labels.contains(&"Delay tower  +3.0 dB  0°  1.00"));
 }
 
 /// Full draws grid, tick labels and cursor; no grid keeps the labels and the cursor;

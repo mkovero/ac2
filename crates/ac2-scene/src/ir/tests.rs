@@ -416,7 +416,9 @@ fn the_cursor_reads_time_and_value_in_every_mode() {
     let cur = lin.cursor.clone().expect("cursor");
     assert!((cur.t_ms - 0.4).abs() < 1e-9);
     assert_eq!(cur.text(), "0.4 ms · +0.0500 FS");
-    assert!(labels(&lin).contains(&cur.text()));
+    // On the plate as every pane's cursor values: the time, then the value.
+    assert!(labels(&lin).contains(&cur.time));
+    assert!(labels(&lin).contains(&cur.value));
     let x = lin.x_axis.mapping.to_px(0.4);
     assert!(
         lin.scene.layers[1]
@@ -466,8 +468,8 @@ fn the_cursor_reads_time_and_value_in_every_mode() {
     assert_eq!(off.scene.layers[1].polylines.len(), 1, "the curve alone");
 }
 
-/// The cursor's reading is on the plate every frequency view puts its cursor values on:
-/// under the origin line at the plot's right edge until dragged, then where it was dropped
+/// The cursor's reading is on the plate every pane puts its cursor values on: at the plot's
+/// top right, under the origin line, until dragged, then where it was dropped
 /// at the text size set, inside the plot; T's step without a cursor takes it away.
 #[test]
 fn the_cursor_reading_is_on_the_readout_plate() {
@@ -495,7 +497,7 @@ fn the_cursor_reading_is_on_the_readout_plate() {
             },
         )
     };
-    let text = "0.4 ms · +0.0500 FS";
+    let text = "+0.0500 FS";
     let row = |s: &IrScene| {
         s.scene.layers[2]
             .labels

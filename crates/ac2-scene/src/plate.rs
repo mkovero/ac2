@@ -313,30 +313,7 @@ impl PlateBox {
             .filter(|o| o.kind != self.kind)
             .map(|o| o.rect)
             .collect();
-        let (w, h) = (self.rect.w, self.rect.h);
-        let x_hi = (self.area.right() - INSET - w).max(self.area.x + INSET);
-        let y_hi = (self.area.bottom() - INSET - h).max(self.area.y + INSET);
-        let xs = |v: f32| v.clamp(self.area.x + INSET, x_hi);
-        let ys = |v: f32| v.clamp(self.area.y + INSET, y_hi);
-        let (left, top) = (xs(left), ys(top));
-        let mut cx = vec![left];
-        let mut cy = vec![top];
-        for o in &others {
-            cx.extend([xs(o.x - INSET - w), xs(o.right() + INSET)]);
-            cy.extend([ys(o.y - INSET - h), ys(o.bottom() + INSET)]);
-        }
-        let clear = |x: f32, y: f32| {
-            let r = Rect::new(x, y, w, h);
-            !others.iter().any(|o| overlap(&r, o))
-        };
-        cx.iter()
-            .flat_map(|&x| cy.iter().map(move |&y| (x, y)))
-            .filter(|&(x, y)| clear(x, y))
-            .min_by(|a, b| {
-                let d = |p: &(f32, f32)| (p.0 - left).powi(2) + (p.1 - top).powi(2);
-                d(a).total_cmp(&d(b))
-            })
-            .unwrap_or((left, top))
+        nearest_clear(self.area, self.rect.w, self.rect.h, left, top, &others)
     }
 
     /// [`Self::scale_for`], stopped where the growing plate would run into one of `others`
@@ -369,6 +346,54 @@ impl PlateBox {
         }
         lo
     }
+}
+
+/// The top-left nearest `left`, `top` at which a `w` × `h` plate inside `area` overlaps
+/// none of `others`: beside one of them, at the edge that is closest. `left`, `top` (kept
+/// inside `area`) when the plot has no clear place for it. The one rule every plate is
+/// placed by when it would land on another, whether the scene puts it or the operator drops
+/// it, because two plates' text drawn over each other reads as neither.
+pub(crate) fn nearest_clear(
+    area: Rect,
+    w: f32,
+    h: f32,
+    left: f32,
+    top: f32,
+    others: &[Rect],
+) -> (f32, f32) {
+    let x_hi = (area.right() - INSET - w).max(area.x + INSET);
+    let y_hi = (area.bottom() - INSET - h).max(area.y + INSET);
+    let xs = |v: f32| v.clamp(area.x + INSET, x_hi);
+    let ys = |v: f32| v.clamp(area.y + INSET, y_hi);
+    let (left, top) = (xs(left), ys(top));
+    let mut cx = vec![left];
+    let mut cy = vec![top];
+    for o in others {
+        cx.extend([xs(o.x - INSET - w), xs(o.right() + INSET)]);
+        cy.extend([ys(o.y - INSET - h), ys(o.bottom() + INSET)]);
+    }
+    let clear = |x: f32, y: f32| {
+        let r = Rect::new(x, y, w, h);
+        !others.iter().any(|o| overlap(&r, o))
+    };
+    cx.iter()
+        .flat_map(|&x| cy.iter().map(move |&y| (x, y)))
+        .filter(|&(x, y)| clear(x, y))
+        .min_by(|a, b| {
+            let d = |p: &(f32, f32)| (p.0 - left).powi(2) + (p.1 - top).powi(2);
+            d(a).total_cmp(&d(b))
+        })
+        .unwrap_or((left, top))
+}
+
+/// The rect a plate the scene places takes: `home` when it is clear of `avoid`, else the
+/// nearest clear place to it ([`nearest_clear`]).
+pub(crate) fn placed_clear(home: Rect, area: Rect, avoid: &[Rect]) -> Rect {
+    if !avoid.iter().any(|o| overlap(&home, o)) {
+        return home;
+    }
+    let (x, y) = nearest_clear(area, home.w, home.h, home.x, home.y, avoid);
+    Rect::new(x, y, home.w, home.h)
 }
 
 /// Whether `a` and `b` share any area (touching edges do not).
@@ -470,16 +495,57 @@ pub(crate) fn draw_lines(
     }
 }
 
+/// Where the cursor values' plate starts under a plot's top edge when the scene places it:
+/// below the line the unit and the caption share, so it covers neither.
+pub const READOUT_TOP: f32 = 22.0;
+
+/// The corner the cursor values' plate hangs from in `plot` when the scene places it: the
+/// top right, under the caption's line. Every pane with a cursor reads it there, so the eye
+/// finds the values in the same place whichever pane it looks at.
+pub(crate) fn readout_hang(plot: Rect) -> [f32; 2] {
+    [plot.right() - INSET, plot.y + READOUT_TOP - PAD_Y]
+}
+
+/// The cursor values' plate in `area`: `lines` (text, colour) a row each, the first the
+/// cursor's place (frequency or time), then a row per curve ([`crate::readout::row`]),
+/// hung from [`readout_hang`] of `area` unless dragged, beside the plates the scene placed
+/// before it (`avoid`, the legend) rather than over them. Drawn on `layer`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn readout(
+    layer: &mut Layer,
+    lines: &[(String, Color)],
+    area: Rect,
+    avoid: &[Rect],
+    place: &PlatePlace,
+    hover: Option<PlateHover>,
+    theme: &Theme,
+) -> PlateBox {
+    lines_plate(
+        layer,
+        PlateKind::Readout,
+        lines,
+        readout_hang(area),
+        avoid,
+        place,
+        hover,
+        area,
+        theme,
+    )
+}
+
 /// Draws a plate of kind `kind` with `lines` (text, colour) a row each in `area`, moved and
-/// sized as any plate: placed by the scene it hangs by its top-right corner from `hang`;
-/// dragged ([`PlatePlace::at`]) it sits where it was dropped. Its text shrinks when the
-/// plate at the scale set does not fit `area`.
+/// sized as any plate: placed by the scene it hangs by its top-right corner from `hang`,
+/// raised as far as needed to end inside `area` (a short plot: the plate stays whole over
+/// what is above it rather than leave the pane), beside any of `avoid` it would cover
+/// ([`placed_clear`]); dragged ([`PlatePlace::at`]) it sits where
+/// it was dropped. Its text shrinks when the plate at the scale set does not fit `area`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn lines_plate(
     layer: &mut Layer,
     kind: PlateKind,
     lines: &[(String, Color)],
     hang: [f32; 2],
+    avoid: &[Rect],
     place: &PlatePlace,
     hover: Option<PlateHover>,
     area: Rect,
@@ -493,7 +559,16 @@ pub(crate) fn lines_plate(
     let (w, h) = m.size(&texts);
     let rect = match place.at {
         Some(at) => PlatePlace::rect_at(at, area, w, h),
-        None => Rect::new(hang[0] - w, hang[1], w, h),
+        None => placed_clear(
+            Rect::new(
+                hang[0] - w,
+                hang[1].min(area.bottom() - INSET - h).max(area.y),
+                w,
+                h,
+            ),
+            area,
+            avoid,
+        ),
     };
     draw_lines(
         layer,

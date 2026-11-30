@@ -301,8 +301,11 @@ fn overlay_text_sits_below_the_band() {
     assert_eq!(title(&s), Some(o.band.bottom() + 4.0));
 }
 
+/// The cursor values are on their own plate at the magnitude plot's top right, as on every
+/// pane: a row per curve naming it, the legend keeping the names alone. In a narrow pane
+/// the plate stands clear of the legend instead of over it.
 #[test]
-fn narrow_panes_move_cursor_values_below_the_legend() {
+fn cursor_values_sit_top_right_clear_of_the_legend() {
     use crate::canvas::tests::{intersects, label_box};
     let a = cols(97);
     let mut ta = trace(&a, TraceKey::Live(MeasId(1)), 0.010);
@@ -324,29 +327,31 @@ fn narrow_panes_move_cursor_values_below_the_legend() {
             size,
         )
     };
-    let row_y = |s: &TfScene, needle: &str| {
-        s.scene.layers[2]
-            .labels
-            .iter()
-            .find(|l| l.text.starts_with(needle))
-            .map(|l| l.pos[1])
-            .expect(needle)
-    };
-    // Wide: values share the legend rows, on a plate of their own at the right.
     let wide = build(1400.0);
-    assert_eq!(row_y(&wide, "0.0 dB"), row_y(&wide, "Main left hang"));
-    let (legend, values) = (
-        wide.legend_box.as_ref().expect("legend").rect,
-        wide.readout_box.expect("values").rect,
+    let mag = wide.panes[0].plot;
+    let values = wide.readout_box.expect("values").rect;
+    assert_eq!(values.right(), mag.right() - INSET);
+    let texts: Vec<&str> = wide.scene.layers[2]
+        .labels
+        .iter()
+        .map(|l| l.text.as_str())
+        .collect();
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.starts_with("Main left hang  0.0 dB  ")),
+        "{texts:?}"
     );
-    assert!(values.x > legend.right());
-    // Narrow: the plates would meet, so the values go below the legend (its rows and
-    // delay line); nothing overlaps.
+    // The legend's rows say no value.
+    let legend = wide.legend_box.as_ref().expect("legend");
+    assert!(legend.rows.iter().all(|r| !r.0.contains(" dB  ")));
     let narrow = build(360.0);
     let legend = narrow.legend_box.as_ref().expect("legend").rect;
     let values = narrow.readout_box.expect("values").rect;
-    assert!(values.y >= legend.bottom(), "{values:?} below {legend:?}");
-    assert!(row_y(&narrow, "0.0 dB") > row_y(&narrow, "ref Main left hang"));
+    assert!(
+        values.y >= legend.bottom() || values.x >= legend.right(),
+        "{values:?} clear of {legend:?}"
+    );
     let labels: Vec<&crate::primitives::Label> = narrow.scene.layers[2].labels.iter().collect();
     for (i, a) in labels.iter().enumerate() {
         for b in &labels[i + 1..] {
@@ -361,8 +366,7 @@ fn narrow_panes_move_cursor_values_below_the_legend() {
 }
 
 /// Eighteen curves: the legend stops at 70 % of the magnitude pane and scrolls, its rows on
-/// a translucent plate in the plot's colour, the rest counted; the cursor values follow
-/// the shown rows. The pointer on it makes the plate opaque.
+/// a translucent plate in the plot's colour, the rest counted. The pointer on it makes the plate opaque.
 #[test]
 fn many_curves_scroll_on_a_plate() {
     let a = cols(97);
@@ -411,14 +415,19 @@ fn many_curves_scroll_on_a_plate() {
         assert!(on_plate(l.pos[1]) && l.pos[1] == *y);
         assert_eq!(l.color, theme.text);
     }
-    // The values of the shown rows only, and the frequency.
+    // The values on their own plate, the frequency first, then each curve by name.
     let values = s.readout_box.expect("values").rect;
-    let n = overlay
+    let on_values: Vec<&str> = overlay
         .labels
         .iter()
         .filter(|l| l.pos[1] > values.y && l.pos[1] < values.bottom() && l.pos[0] > values.x)
-        .count();
-    assert_eq!(n, b.shown + 1);
+        .map(|l| l.text.as_str())
+        .collect();
+    assert_eq!(on_values.first().copied(), Some("1.00 kHz"));
+    assert!(
+        on_values[1].starts_with("xc-xone-tf-cap 0  "),
+        "{on_values:?}"
+    );
     // Scrolled to the end, the pointer on it.
     view.legend.first = b.scrolled(100);
     view.plate_hover = Some(crate::plate::PlateHover {
@@ -458,8 +467,8 @@ fn many_curves_scroll_on_a_plate() {
     assert_eq!(plate.color, theme.plot_background);
 }
 
-/// Snapped to the bottom-right corner, the legend sits there and the values move to the
-/// left; hidden, no plate and each value names its trace.
+/// Snapped to the bottom-right corner, the legend sits there and the values stay at the
+/// top right; hidden, no plate and each value names its trace.
 #[test]
 fn legend_corners_and_hidden() {
     let a = cols(97);
@@ -486,7 +495,8 @@ fn legend_corners_and_hidden() {
     assert_eq!(b.rect.right(), mag.right() - crate::legend::INSET);
     assert_eq!(b.rect.bottom(), mag.bottom() - crate::legend::INSET);
     let values = s.readout_box.expect("values").rect;
-    assert_eq!(values.x, mag.x + crate::legend::INSET);
+    assert_eq!(values.right(), mag.right() - crate::legend::INSET);
+    assert!(values.y < mag.y + crate::plate::READOUT_TOP);
     view.legend.hidden = true;
     let s = build(&view);
     assert_eq!(s.legend_box, None);

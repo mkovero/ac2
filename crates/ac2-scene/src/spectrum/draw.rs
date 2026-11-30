@@ -319,9 +319,17 @@ pub fn spectrum_scene(
             canvas::vline(&mut c.overlay, plot, x, canvas::mark_stroke(theme));
             lines.extend(m.lines.iter().cloned());
         }
-        // Under the unit and the caption at the plot's top.
-        let (b, under) = readout_plate(&mut c.overlay, lines, plot, plot.y + 22.0, view, theme);
-        readout_y = under.unwrap_or(readout_y);
+        let lines: Vec<(String, Color)> = lines.into_iter().map(|l| (l, theme.text)).collect();
+        let b = crate::plate::readout(
+            &mut c.overlay,
+            &lines,
+            plot,
+            &legend_box.iter().map(|b| b.rect).collect::<Vec<_>>(),
+            &view.plates.readout,
+            view.plate_hover,
+            theme,
+        );
+        readout_y = under_readout(&b, view, theme).unwrap_or(readout_y);
         readout_box = Some(b);
     }
     let marks_on = view.chrome.peak_marks();
@@ -435,48 +443,17 @@ pub(crate) const LEGEND_TOP: f32 = 18.0;
 /// The gap left between the cursor values' plate and the peak list under it, in ems.
 const GAP_EM: f32 = 0.5;
 
-/// Draws the cursor values `lines` on their plate. Placed by the scene, it hangs from the
-/// plot's right edge with its text's top at `top`; dragged, it sits where it was dropped.
-/// Its box, and where a plate placed under it starts (`None` when dragged).
-pub(crate) fn readout_plate(
-    layer: &mut crate::primitives::Layer,
-    lines: Vec<String>,
-    plot: Rect,
-    top: f32,
+/// Where a plate placed under the cursor values (`b`) starts: `None` when they were dragged.
+pub(crate) fn under_readout(
+    b: &crate::plate::PlateBox,
     view: &ViewState,
     theme: &Theme,
-) -> (crate::plate::PlateBox, Option<f32>) {
-    let place = &view.plates.readout;
-    let s = place.scale();
-    let m = crate::plate::Metrics::new(theme, s);
-    let (w, h) = m.size(&lines);
-    let rect = match place.at {
-        Some(at) => crate::plate::PlatePlace::rect_at(at, plot, w, h),
-        None => Rect::new(plot.right() - crate::legend::INSET - w, top - m.pad_y, w, h),
-    };
-    let under = place
+) -> Option<f32> {
+    view.plates
+        .readout
         .at
         .is_none()
-        .then(|| rect.bottom() + GAP_EM * theme.small_font_size);
-    let hover = view
-        .plate_hover
-        .filter(|h| h.kind == crate::plate::PlateKind::Readout);
-    let lines: Vec<(String, Color)> = lines.into_iter().map(|l| (l, theme.text)).collect();
-    crate::plate::draw_lines(
-        layer,
-        rect,
-        &lines,
-        HAlign::Right,
-        m,
-        true,
-        hover,
-        plot,
-        theme,
-    );
-    (
-        crate::plate::PlateBox::new(crate::plate::PlateKind::Readout, plot, rect, s),
-        under,
-    )
+        .then(|| b.rect.bottom() + GAP_EM * theme.small_font_size)
 }
 
 /// Draws the peak list `list` on its plate. Placed by the scene, it hangs from the plot's

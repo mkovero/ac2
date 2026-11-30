@@ -784,18 +784,25 @@ pub fn transfer_scene(
         );
         legend_hits = hits;
         if let Some(cr) = &cursor {
-            readout_box = values::draw(
-                &mut c,
-                cr,
-                drawn,
-                placed.as_ref(),
+            // At the top right as on every pane, the legend keeping only names: the
+            // frequency, then each curve's values in its colour.
+            let lines: Vec<(String, Color)> = std::iter::once((cr.freq.clone(), theme.text))
+                .chain(cr.rows.iter().filter_map(|r| {
+                    let t = drawn.iter().find(|t| t.key == r.key)?;
+                    let text = readout::row(&[&r.name, &r.magnitude, &r.phase, &r.coherence]);
+                    Some((text, trace_stroke(t, false, theme).color))
+                }))
+                .collect();
+            let plate_area = Rect::new(top.x, block, top.w, (top.bottom() - block).max(1.0));
+            readout_box = Some(crate::plate::readout(
+                &mut c.overlay,
+                &lines,
+                plate_area,
+                &placed.iter().map(|b| b.rect).collect::<Vec<_>>(),
                 &view.plates.readout,
                 view.plate_hover,
-                area,
-                block,
-                top,
                 theme,
-            );
+            ));
             // Under the plates: the line runs behind the legend, never through its text.
             for (_, plot) in &panes_at {
                 canvas::vline(&mut c.data, *plot, xm.to_px(cr.freq_hz), theme.cursor);
@@ -906,7 +913,6 @@ pub mod bins;
 mod extremes;
 mod line;
 mod mark;
-mod values;
 pub(crate) use extremes::draw_mark;
 pub use extremes::{Comb, TfExtremes};
 pub use mark::jump;

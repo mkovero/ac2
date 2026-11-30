@@ -1,7 +1,7 @@
 //! Drawing the tiles and the history strip into the scene.
 
 use super::*;
-use crate::plate::{self, Metrics, PlateBox, PlateKind, PlatePlace};
+use crate::plate::{self, PlateBox, PlateKind};
 use crate::view::Style;
 
 /// Columns of a grid of `n` tiles in `w × h` that makes the tiles largest at about 2:1.
@@ -223,9 +223,6 @@ pub(super) fn history_note(c: &mut Canvas, s: &HistoryStrip, text: &str, theme: 
     ));
 }
 
-/// Below the strip's top: its unit, legend and caption line.
-const READOUT_TOP: f32 = 22.0;
-
 /// The cursor at daemon wall time `t` over the strip: its line in the cursor's colour, as
 /// every plot draws one, and what it reads (`r`: the time, then a row per window in its
 /// colour, red where over) on the cursor values' plate. Placed by the scene, the plate
@@ -255,38 +252,17 @@ pub(super) fn history_cursor(
             (row.text.clone(), color)
         }))
         .collect();
-    let texts: Vec<&str> = lines.iter().map(|l| l.0.as_str()).collect();
-    let set = view.plate.scale();
-    let (w, h) = Metrics::new(theme, set).size(&texts);
-    let scale = plate::fitted(set, area, w, h);
-    let m = Metrics::new(theme, scale);
-    let (w, h) = m.size(&texts);
-    let rect = match view.plate.at {
-        Some(at) => PlatePlace::rect_at(at, area, w, h),
-        // A strip shorter than the plate: the plate rises over what is above it rather
-        // than leave the pane.
-        None => Rect::new(
-            s.plot.right() - crate::legend::INSET - w,
-            (s.plot.y + READOUT_TOP)
-                .min(area.bottom() - crate::legend::INSET - h)
-                .max(area.y),
-            w,
-            h,
-        ),
-    };
-    let hover = view.plate_hover.filter(|h| h.kind == PlateKind::Readout);
     // The last layer: a layer's labels draw over its fills, so on the overlay the strip's
     // legend and caption would show through a plate standing over them.
-    plate::draw_lines(
+    Some(plate::lines_plate(
         &mut c.banners,
-        rect,
+        PlateKind::Readout,
         &lines,
-        HAlign::Left,
-        m,
-        true,
-        hover,
+        plate::readout_hang(s.plot),
+        &[],
+        &view.plate,
+        view.plate_hover,
         area,
         theme,
-    );
-    Some(PlateBox::new(PlateKind::Readout, area, rect, scale))
+    ))
 }

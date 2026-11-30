@@ -1,9 +1,8 @@
-//! The sweep view's legend and cursor values on the plates every frequency view uses
-//! ([`crate::legend`], [`crate::plate`]): dragged, scaled, scrolled and hidden alike.
+//! The sweep view's legend on the plate every view uses
+//! ([`crate::legend`]): dragged, scaled, scrolled and hidden alike.
 
 use super::*;
 use crate::legend::{LegendBox, LegendHit, RowStyle};
-use crate::plate::{Metrics, PlateBox, PlateKind, PlatePlace};
 use crate::primitives::{FillRect, Layer};
 
 /// Above the legend's plate placed by the scene: the axis title's line at the plot's top.
@@ -82,41 +81,4 @@ pub(crate) fn legend(
         b,
         hits,
     }
-}
-
-/// Draws the cursor values `lines` (text, colour) on their plate. Placed by the scene, it
-/// hangs from the plot's right edge with its text's top at `top`; dragged, it sits where it
-/// was dropped. A plate too large for the plot shrinks its text to stay whole inside it.
-pub(crate) fn readout(
-    layer: &mut Layer,
-    lines: Vec<(String, Color)>,
-    plot: Rect,
-    top: f32,
-    view: &ViewState,
-    theme: &Theme,
-) -> PlateBox {
-    let place = &view.plates.readout;
-    let texts: Vec<&str> = lines.iter().map(|l| l.0.as_str()).collect();
-    let set = place.scale();
-    let (w, h) = Metrics::new(theme, set).size(&texts);
-    let s = crate::plate::fitted(set, plot, w, h);
-    let m = Metrics::new(theme, s);
-    let (w, h) = m.size(&texts);
-    let rect = match place.at {
-        Some(at) => PlatePlace::rect_at(at, plot, w, h),
-        None => Rect::new(plot.right() - crate::legend::INSET - w, top - m.pad_y, w, h),
-    };
-    let hover = view.plate_hover.filter(|h| h.kind == PlateKind::Readout);
-    crate::plate::draw_lines(
-        layer,
-        rect,
-        &lines,
-        HAlign::Right,
-        m,
-        true,
-        hover,
-        plot,
-        theme,
-    );
-    PlateBox::new(PlateKind::Readout, plot, rect, s)
 }
