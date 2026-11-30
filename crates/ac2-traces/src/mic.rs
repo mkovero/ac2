@@ -133,8 +133,16 @@ pub fn correct_sweep(grid: &GridDef, s: &SweepData, k: &Correction) -> SweepData
             }
         }
     }
+    resum_thd(&mut out);
+    out
+}
+
+/// THD (level and floor) as the analysis sums it: in each column where it is measured, the
+/// power sum of the orders measured there. What changes the orders (a mic curve, smoothing)
+/// sums it again, so the THD drawn is the sum of the orders drawn.
+pub(crate) fn resum_thd(s: &mut SweepData) {
     let sum = |pick: &dyn Fn(&DistortionCurve) -> Option<f32>| {
-        let p: Vec<f64> = out
+        let p: Vec<f64> = s
             .harmonics
             .iter()
             .filter_map(|h| pick(&h.curve))
@@ -143,19 +151,23 @@ pub fn correct_sweep(grid: &GridDef, s: &SweepData, k: &Correction) -> SweepData
             .collect();
         (!p.is_empty()).then(|| (10.0 * p.iter().sum::<f64>().log10()) as f32)
     };
-    for i in 0..f.len() {
-        if s.thd.level_db.get(i).is_some_and(|v| !v.is_nan())
+    let n = s.thd.level_db.len().max(s.thd.floor_db.len());
+    let mut level = s.thd.level_db.clone();
+    let mut floor = s.thd.floor_db.clone();
+    for i in 0..n {
+        if level.get(i).is_some_and(|v| !v.is_nan())
             && let Some(v) = sum(&|c| c.level_db.get(i).copied())
         {
-            out.thd.level_db[i] = v;
+            level[i] = v;
         }
-        if s.thd.floor_db.get(i).is_some_and(|v| !v.is_nan())
+        if floor.get(i).is_some_and(|v| !v.is_nan())
             && let Some(v) = sum(&|c| c.floor_db.get(i).copied())
         {
-            out.thd.floor_db[i] = v;
+            floor[i] = v;
         }
     }
-    out
+    s.thd.level_db = level;
+    s.thd.floor_db = floor;
 }
 
 /// The trace with its applied curve moved into the columns, as if it had been captured
@@ -167,7 +179,9 @@ pub fn bake(t: &StoredTrace) -> StoredTrace {
     };
     let mut b = t.clone();
     correct(&t.grid, &mut b.columns.mag_db, k);
-    b.sweep = t.display_sweep();
+    // Corrected and unsmoothed, as the columns are: the trace's smoothing stays set and is
+    // applied when it is displayed, once.
+    b.sweep = t.sweep.as_ref().map(|s| correct_sweep(&t.grid, s, k));
     b.meta.mic = Some(MicState {
         name: mc.mic.clone(),
         curve: Some(mc.curve.clone()),

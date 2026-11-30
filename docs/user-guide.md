@@ -2404,9 +2404,9 @@ transfer or sweep legend row say the smoothing.
   Spectra start unsmoothed (`ac2 meas new spectrum --smooth 6`).
 - **RTA** bands already are fractional-octave: **K** says so and changes nothing.
 - **Sweeps**: on a sweep pane **K** smooths the run it shows (or the selected run): its
-  response as a transfer function, and each order, THD and the reference's orders as
+  response as a transfer function, and each order and the reference's orders as
   magnitudes (they are levels re the fundamental), so the orders read at the response's
-  smoothing.
+  smoothing; THD is the sum of the smoothed orders, so it never reads below one of them.
 - On a **live measurement** the keys act on the focused pane's measurement; nothing
   restarts.
 - On a **stored trace**: select it (**V** / **Shift+V**, or click it), then **K** on a

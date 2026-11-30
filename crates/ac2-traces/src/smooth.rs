@@ -97,10 +97,13 @@ pub fn smooth(grid: &GridDef, c: &Columns, s: Smoothing) -> Columns {
     }
 }
 
-/// A sweep's distortion curves (each order, THD and the reference's orders; level and
-/// floor) smoothed as its response is, magnitude only: each is a level re the fundamental,
-/// a transfer magnitude, so it reads at the response's smoothing. A curve's NaN columns
-/// stay gaps, as the response's do.
+/// A sweep's distortion curves (each order and the reference's orders; level and floor)
+/// smoothed as its response is, magnitude only: each is a level re the fundamental, a
+/// transfer magnitude, so it reads at the response's smoothing. A curve's NaN columns stay
+/// gaps, as the response's do. THD is then the power sum of the smoothed orders, as the
+/// analysis sums it ([`crate::mic::resum_thd`]): smoothed as a curve of its own it would no
+/// longer be the sum of the orders drawn beside it. A column with THD but no order to sum
+/// keeps THD smoothed as a curve.
 pub fn smooth_sweep(grid: &GridDef, sweep: &mut SweepData, s: Smoothing) {
     let s = Smoothing {
         mode: SmoothingMode::Magnitude,
@@ -125,6 +128,7 @@ pub fn smooth_sweep(grid: &GridDef, sweep: &mut SweepData, s: Smoothing) {
         curve(&mut c.level_db);
         curve(&mut c.floor_db);
     }
+    crate::mic::resum_thd(sweep);
 }
 
 /// A spectrum's levels (dB) power-smoothed on its `bins` linear bins. A spectrum has no

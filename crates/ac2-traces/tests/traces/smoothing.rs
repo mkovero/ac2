@@ -101,3 +101,62 @@ fn a_sweeps_distortion_is_smoothed_with_its_response() {
     assert!((floor[i] - stored.as_ref().unwrap().harmonics[1].curve.floor_db[i]).abs() < 0.1);
     assert_eq!(h2_at(&t.sweep), 0.0, "the stored curves are untouched");
 }
+
+/// Smoothed, THD is the power sum of the orders shown beside it, in every column where it is
+/// measured, as the analysis sums the unsmoothed ones.
+#[test]
+fn a_smoothed_sweeps_thd_is_the_sum_of_its_smoothed_orders() {
+    let mut t = super::sweep::sweep_trace(1);
+    let i = col(&t.grid, 1000.0);
+    let s = t.sweep.as_mut().unwrap();
+    s.harmonics[0].curve.level_db[i] = 0.0;
+    t.meta.edit.smoothing = Some(sixth());
+    let d = t.data();
+    let shown = d.sweep.as_ref().unwrap();
+    let mut summed = 0;
+    for j in 0..shown.thd.level_db.len() {
+        let thd = shown.thd.level_db[j];
+        let p: f64 = shown
+            .harmonics
+            .iter()
+            .map(|h| h.curve.level_db[j])
+            .filter(|v| !v.is_nan())
+            .map(|v| 10f64.powf(f64::from(v) / 10.0))
+            .sum();
+        if thd.is_nan() || p == 0.0 {
+            continue;
+        }
+        let want = 10.0 * p.log10();
+        assert!(
+            (f64::from(thd) - want).abs() < 1e-3,
+            "column {j}: {thd} vs {want}"
+        );
+        summed += 1;
+    }
+    assert!(summed > 100, "{summed}");
+}
+
+/// A trace with a mic curve and smoothing baked (as an average or A−B does) displays as the
+/// trace itself does: its sweep is smoothed once, not twice.
+#[test]
+fn a_baked_sweep_displays_as_the_trace_did() {
+    let mut t = super::mic_curve::with_curve(super::sweep::sweep_trace(1));
+    let i = col(&t.grid, 1000.0);
+    t.sweep.as_mut().unwrap().harmonics[0].curve.level_db[i] = 0.0;
+    t.meta.edit.smoothing = Some(sixth());
+    let want = t.display_sweep().unwrap();
+    let baked = ac2_traces::mic::bake(&t);
+    assert_eq!(baked.meta.edit.smoothing, t.meta.edit.smoothing);
+    let got = baked.display_sweep().unwrap();
+    // The mic curve moves within a smoothing window, so correcting before or after smoothing
+    // differs a little; smoothing twice would spread the spike much further.
+    for (g, w) in got.harmonics.iter().zip(&want.harmonics) {
+        for (a, b) in g.curve.level_db.iter().zip(&w.curve.level_db) {
+            assert!(
+                (a.is_nan() && b.is_nan()) || (a - b).abs() < 0.3,
+                "H{}: {a} vs {b}",
+                g.order
+            );
+        }
+    }
+}
