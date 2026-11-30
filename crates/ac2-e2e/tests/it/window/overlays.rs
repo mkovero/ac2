@@ -169,7 +169,8 @@ fn a_release_under_a_window_ends_the_pane_hold() -> R {
 }
 
 /// What the stage view shows besides the curves: every widget of the window (role and text)
-/// and the transfer plot's legend and banners, digits masked (live readouts move).
+/// and the transfer plot's legend and banners (but NO REFERENCE), digits masked (live
+/// readouts move).
 fn drawn_texts(h: &Harness<'_, App>) -> Vec<String> {
     use egui_kittest::kittest::{By, NodeT as _, Queryable as _};
     let mask = |l: &str| -> String {
@@ -202,9 +203,13 @@ fn drawn_texts(h: &Harness<'_, App>) -> Vec<String> {
             .iter()
             .map(|e| format!("legend {}", mask(&e.text))),
     );
+    // NO REFERENCE is left out: it is the measurement's own fault banner and follows the
+    // signal, so it shows with nothing playing and clears once the stimulus drives the
+    // reference. Comparing it would compare how far that clearing has got, not the view.
     t.extend(
         tf.banners
             .iter()
+            .filter(|b| b.text != "NO REFERENCE")
             .map(|b| format!("banner {}", mask(&b.text))),
     );
     t.sort();
