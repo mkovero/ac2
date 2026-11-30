@@ -32,13 +32,15 @@ struct Ran {
     vouched: u32,
     /// Seconds the rig's two inputs, both anchored, were anchored differently.
     mixed: u32,
-    /// At the end of each second, samples: how far the stamp lines' fits place the remote
+    /// At the end of each `p.run(1.0)` (47 blocks of 1024, 1.0027 s), the second of the run
+    /// on the slips' clock and, samples, how far the stamp lines' fits place the remote
     /// capture from where their clocks put it.
-    line_err: Vec<f64>,
+    line_err: Vec<(f64, f64)>,
+    /// At the same points, samples: how far the remote rig's system clock is ahead of this
+    /// rig's, which the stamps carry.
+    ahead: Vec<(f64, f64)>,
     /// The source's sample clock against this rig's, ppm.
     ppm: f64,
-    /// The source's period.
-    theirs: u32,
 }
 
 /// What the fits of both rigs' stamp lines add to where their clocks place the remote
@@ -52,6 +54,14 @@ fn line_err(p: &mut Pair) -> f64 {
     (err(&mut p.b_line, theirs) - err(&mut p.a_line, ours)) * f64::from(RATE) * 1e-9
 }
 
+/// How far the remote rig's system clock is ahead of this rig's now, samples.
+fn clocks_ahead(p: &Pair) -> f64 {
+    let ahead =
+        |l: &Option<SteppedLine>, at: u64| l.as_ref().map_or(0.0, |l| l.ahead_ns(at) as f64);
+    let (theirs, ours) = (stamp(p.local(p.remote)), stamp(p.next as f64));
+    (ahead(&p.b_line, theirs) - ahead(&p.a_line, ours)) * f64::from(RATE) * 1e-9
+}
+
 /// Runs `p` for `secs`, re-sending `Track` as the control thread does (`tracked`: the stream
 /// it was last sent for).
 fn ran(p: &mut Pair, tracked: &mut u32, secs: u32) -> Ran {
@@ -63,9 +73,11 @@ fn ran(p: &mut Pair, tracked: &mut u32, secs: u32) -> Ran {
     let mut relation = None;
     let (mut waited, mut vouched, mut mixed) = (0, 0, 0);
     let mut errs = Vec::new();
+    let mut aheads = Vec::new();
     for n in 0..secs {
         p.run(1.0);
-        errs.push(line_err(p));
+        errs.push((p.next, line_err(p)));
+        aheads.push((p.next, clocks_ahead(p)));
         if let [Some(a), Some(b)] = [0, 1].map(|n| p.joiner.inputs[n].anchor)
             && a != b
         {
@@ -117,40 +129,53 @@ fn ran(p: &mut Pair, tracked: &mut u32, secs: u32) -> Ran {
         waited,
         vouched,
         mixed,
-        line_err: errs,
+        line_err: on_slips_clock(&errs, from),
+        ahead: on_slips_clock(&aheads, from),
         ppm: p.ppm,
-        theirs: p.theirs,
     }
 }
 
+/// Points taken at this rig's index, on the slips' clock: seconds from `from`.
+fn on_slips_clock(v: &[(u64, f64)], from: u64) -> Vec<(f64, f64)> {
+    v.iter()
+        .map(|&(n, e)| ((n - from) as f64 / f64::from(RATE), e))
+        .collect()
+}
+
+/// `v` at `t`, linear between its points.
+fn interp(v: &[(f64, f64)], t: f64) -> f64 {
+    let n = v.partition_point(|&(s, _)| s < t).clamp(1, v.len() - 1);
+    let ((s0, e0), (s1, e1)) = (v[n - 1], v[n]);
+    e0 + (e1 - e0) * (t - s0) / (s1 - s0)
+}
+
+/// How far behind a moving map the servo places, s: its stamp is a second's mean capture
+/// paired with that second's newest remote index (`track::Second::stamp`), which is the map
+/// of about half a second before, so its placement trails a map moving at r samples a second
+/// by about r times this (0.56 to 0.70 s measured here, the source's period 256 to 4096).
+const STAMP_LAG_S: f64 = 0.6;
+
 /// The servo's hand-over, slip `h` of the run (the anchor's the one before it): it moves the
-/// map from the anchor's k to the servo's placement, no audio. k holds still while the servo
-/// follows the source's drift against this rig, so the move is that drift since the anchor
-/// (7 ppm: −0.34 samples a second), plus whatever the stamp lines' fits were off by at the
-/// anchor less what they are off by where the servo places, which, once their windows hold
-/// nothing but a line, is none. An anchor during a slew reads lines whose minute holds part
-/// of it: the move then carries that fit's error, one marked slip. The servo, acquiring on
-/// stamps while the lines still settle, carries some of the same error at the hand-over, so
-/// both ends are bounded by the fits' worst error from the line's minute before the anchor
-/// to the hand-over. Three samples of slack for the servo's
-/// fit residual and the rounding of k, and the drift over a block of either rig at each end:
-/// the slips are timed by block starts.
+/// map from the anchor's k to the servo's placement, no audio. k holds still from the
+/// anchor, while what the servo follows moves: the source's drift against this rig (7 ppm:
+/// −0.34 samples a second), and the system clocks' offset, which the stamps carry (a slew
+/// still under way). The anchor read that offset through the stamp lines' fits, so the
+/// fits' error then is in k as well; the servo places by stamps, which carry it no more once
+/// the lines' windows hold nothing but a line. So the move is the drift and the offset's
+/// change between the two, less the fits' error at the anchor, less the servo's lag behind
+/// the map's motion at the hand-over. A sample of slack for the rounding of k at each end.
 fn handed_over(r: &Ran, h: usize, case: &str) {
     let ((at, _), (t, slip)) = (r.slipped[h - 1], r.slipped[h]);
-    let drift = -r.ppm * 1e-6 * f64::from(RATE) * (t - at);
-    let last = r.line_err.len() - 1;
-    let (from, to) = (
-        (at as usize).saturating_sub(60).min(last),
-        (t as usize + 1).min(last),
-    );
-    let fit = r.line_err[from..=to]
-        .iter()
-        .fold(0.0f64, |m, e| m.max(e.abs()));
-    let quantum = r.ppm.abs() * 1e-6 * f64::from(OURS + r.theirs);
-    let slack = fit + 3.0 + quantum;
+    let drift_rate = -r.ppm * 1e-6 * f64::from(RATE);
+    let ahead = |t: f64| interp(&r.ahead, t);
+    let moving = drift_rate + ahead(t + 0.5) - ahead(t - 0.5);
+    let want = drift_rate * (t - at) + ahead(t)
+        - ahead(at)
+        - interp(&r.line_err, at)
+        - moving * STAMP_LAG_S;
     assert!(
-        (slip as f64 - drift).abs() <= slack,
-        "{case}: hand-over {slip} not within {slack:.1} of the drift {drift:.1}: {r:?}"
+        (slip as f64 - want).abs() <= 1.0,
+        "{case}: hand-over {slip}, not within a sample of {want:.1}: {r:?}"
     );
 }
 
@@ -391,11 +416,30 @@ fn slow_interfaces_100_ppm_apart_are_tracked_after_the_wait() {
         let case = format!("{theirs} frames");
         agreed(&r, &case);
         // The wait, and the seconds the stamp line's ramp after the step swept the least
-        // through the span: never the half hour a slew at 5 ms in 90 s takes to cross it.
+        // through the span.
         assert!(
             f64::from(r.waited) < super::place::AGREE_S + 30.0,
             "{case}: {r:?}"
         );
+    }
+}
+
+/// Clocks 50 ms apart at boot, the source's slewing in at 100 ppm to 5 ms ahead: its least
+/// age enters the band two to three minutes before the slew ends, so the inputs re-anchor
+/// with a minute or more of it to go, and the hand-over carries what it moved meanwhile
+/// ([`handed_over`]). With the audio clocks 7 ppm apart the servo acquires the slew as rate
+/// and takes over during it; at −100 ppm the slew cancels the audio clocks' drift, which the
+/// servo does not engage on, and it takes over once the slew's end leaves the drift.
+#[test]
+fn slow_clocks_reanchor_with_a_slew_under_way() {
+    for ppm in [7.0, -100.0] {
+        let mut p = Pair::new(ppm);
+        p.b_line = Some(SteppedLine::new(0, 50_000_000).slewing(0, 100.0, -45_000_000));
+        let mut tracked = u32::MAX;
+        p.run(10.0);
+        p.take();
+        let r = ran(&mut p, &mut tracked, 600);
+        agreed(&r, &format!("slewing at {ppm} ppm"));
     }
 }
 
@@ -704,7 +748,7 @@ mod agreeing {
 
     /// Clocks slewing within the band (500 ppm, 24 samples a second): nothing tells a slew
     /// from the hand-offs' phase walking, so the inputs re-anchor once the wait has passed,
-    /// the slew under way (its fit's error is the hand-over's one slip).
+    /// the slew under way (what it moves while the servo acquires is the hand-over's slip).
     #[test]
     fn clocks_slewing_inside_the_band_reanchor_after_the_wait() {
         let mut a = Agreeing::new();
@@ -802,9 +846,10 @@ mod agreeing {
         }
     }
 
-    /// Clocks that agree, audio clocks 100 and 1000 ppm apart at periods of 1024 and 4096:
-    /// the hand-offs' phase walks the least age through the band and wraps by a period, for
-    /// ever. The inputs re-anchor once the wait has passed, first or backed off to the hour.
+    /// Clocks that agree, audio clocks 100 and 1000 ppm apart either way at periods of 1024
+    /// and 4096: the hand-offs' phase walks the age up or down over a period and wraps, for
+    /// ever. With that period lying against either edge of the inner band, the inputs
+    /// re-anchor once the wait has passed, first or backed off to the hour.
     #[test]
     fn audio_clocks_far_apart_reanchor_after_the_wait() {
         for period in [1024i64, 4096] {
@@ -813,21 +858,26 @@ mod agreeing {
                 link: 2 * period + 96,
                 period,
             };
-            for ppm in [100.0, 1000.0] {
+            let guard = period / 8;
+            let edges = [-period + guard, span.link - guard - (period - 1)];
+            for (ppm, low) in [100.0, -100.0, 1000.0, -1000.0]
+                .into_iter()
+                .flat_map(|ppm| edges.map(|low| (ppm, low)))
+            {
                 for (doublings, wait) in [(0, AGREE_S), (6, AGREE_MAX_S)] {
                     let mut a = Agreeing::new();
                     let mut at = 1 << 20;
                     backed_off(&mut a, &mut at, span, doublings);
                     let step = ppm * 1e-6 * span.rate;
                     let fired = walk(&mut a, &mut at, span, wait + 200.0, |t| {
-                        (t * step) as i64 % period
+                        low + ((t * step) as i64).rem_euclid(period)
                     });
                     // A second closes at the first frame a second on.
                     let second = (span.rate / period as f64).ceil() * period as f64 / span.rate;
                     let fired = fired.expect("re-anchored");
                     assert!(
                         fired >= wait && fired <= wait + second,
-                        "{period} at {ppm} ppm: {fired} against {wait}"
+                        "{period} at {ppm} ppm from {low}: {fired} against {wait}"
                     );
                 }
             }

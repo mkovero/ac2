@@ -165,8 +165,10 @@ struct InputState {
     /// it is a slip of the input, its remote index counting on.
     reanchored_from: Option<i64>,
     /// When a frame flagged GAP came while the servo placed the input. A source whose index
-    /// does not count the frames it lost sends the frames after its gap that much late on the
-    /// count path's map: for a while after, frames behind the map are its loss, not late.
+    /// counts on over a loss of unknown size (a device restarting its IO: Core Audio's sample
+    /// time going back or valid again elsewhere, an ASIO driver's position restarting) sends
+    /// the frames after it that much late on the count path's map: for a while after, frames
+    /// behind the map are its loss, not late.
     gap_at: Option<Instant>,
 }
 

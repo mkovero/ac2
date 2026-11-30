@@ -125,15 +125,12 @@ fn a_frame_later_than_the_link_offset_leaves_the_column_on_the_servo() {
     }
 }
 
-/// Stamps stop, then the remote rig loses capture while they are stopped: the servo cannot
-/// re-acquire its phase, and the columns come from the count path, as they did before any
-/// tracking, the gap's own late run (the count path finding the new capture time) the only
-/// audio missed. Stamps back: on the servo again.
-/// A source's own xrun longer than the link offset in a counted stretch: the frames after
-/// it come as late as the loss on the count path's old map, which is the source's loss, not
-/// the link's: none counts late (a late frame reads as a link offset too small).
+/// A source's own IO restart longer than the link offset in a counted stretch, its index
+/// counting on over the loss: the frames after it come as late as the loss on the count
+/// path's old map, which is the source's loss, not the link's: none counts late (a late
+/// frame reads as a link offset too small).
 #[test]
-fn a_long_source_gap_in_a_counted_stretch_is_not_late() {
+fn a_long_source_restart_in_a_counted_stretch_is_not_late() {
     let mut p = Pair::new(7.0);
     p.track();
     p.engage(100.0);
@@ -142,7 +139,7 @@ fn a_long_source_gap_in_a_counted_stretch_is_not_late() {
     let from = p.remote;
     p.unstamped = Some(from..from + 40 * u64::from(RATE));
     p.run(5.0);
-    p.gap = Some((p.remote + u64::from(THEIRS) * 4, u64::from(RATE / 2)));
+    p.restart = Some((p.remote + u64::from(THEIRS) * 4, u64::from(RATE / 2)));
     p.run(10.0);
     let blocks = p.take();
     assert!(counted(&blocks, 1) > blocks.len() / 2);
@@ -151,8 +148,18 @@ fn a_long_source_gap_in_a_counted_stretch_is_not_late() {
     }
 }
 
+/// Stamps stop, then the remote rig loses capture while they are stopped: the servo cannot
+/// re-acquire its phase, and the columns come from the count path, as they did before any
+/// tracking. Stamps back: on the servo again.
 #[test]
 fn a_gap_while_stamps_are_stopped_leaves_the_columns_to_the_count_path() {
+    for counts_loss in [true, false] {
+        gap_while_stamps_are_stopped(counts_loss);
+    }
+}
+
+fn gap_while_stamps_are_stopped(counts_loss: bool) {
+    eprintln!("the index counting the loss: {counts_loss}");
     let mut p = Pair::new(7.0);
     p.track();
     p.engage(100.0);
@@ -161,7 +168,12 @@ fn a_gap_while_stamps_are_stopped_leaves_the_columns_to_the_count_path() {
     let from = p.remote;
     p.unstamped = Some(from..from + 40 * u64::from(RATE));
     p.run(5.0);
-    p.gap = Some((p.remote + u64::from(THEIRS) * 4, 2400));
+    let at = p.remote + u64::from(THEIRS) * 4;
+    if counts_loss {
+        p.gap = Some((at, 2400));
+    } else {
+        p.restart = Some((at, 2400));
+    }
     p.run(30.0);
     let blocks = p.take();
     together(&blocks);
@@ -169,10 +181,12 @@ fn a_gap_while_stamps_are_stopped_leaves_the_columns_to_the_count_path() {
     assert!(s.engaged);
     assert_eq!(s.status.mode, ac2_resampler::servo::Mode::Acquiring);
     for col in [1, 2] {
-        // Before any tracking the count path misses the 2400 lost samples' arrival for its
+        // The 2400 lost samples are a gap where the index counts them. Where it counts on
+        // over them, the count path, as before any tracking, misses their arrival for its
         // one-second dry run, then slips onto the new capture time.
         let g = gap_s(&blocks, col);
-        assert!(g <= 1.2, "column {col}: {g} s of gap");
+        let most = if counts_loss { 0.06 } else { 1.2 };
+        assert!(g <= most, "column {col}: {g} s of gap");
         assert_eq!(slips(&blocks, col), 0, "column {col}");
         assert!(counted(&blocks, col) > blocks.len() / 2, "column {col}");
         let tail = &blocks[blocks.len() - 40..];

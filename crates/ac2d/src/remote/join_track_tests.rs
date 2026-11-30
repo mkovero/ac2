@@ -94,8 +94,15 @@ struct Pair {
     /// The remote rig's frames from these indices carry no `capture_system_ns`.
     unstamped: Option<Range<u64>>,
     /// The remote rig loses this many samples of capture before its frame at this index,
-    /// flagged GAP; its index counts on.
+    /// flagged GAP, its index counting them (as a backend with an exact frame counter or
+    /// sample time does).
     gap: Option<(u64, u64)>,
+    /// As `gap`, its index counting on over the loss: a device that restarted its IO (Core
+    /// Audio's sample time going back, or valid again elsewhere after a stretch without one;
+    /// an ASIO driver's sample position restarting), where the size is not known.
+    restart: Option<(u64, u64)>,
+    /// The flags of the remote rig's next frame.
+    flags: AudioFlags,
     incarnation: StreamIncarnation,
     blocks: Vec<Block>,
     /// The capture stamps' noise, as the servo is configured for; none: exact stamps.
@@ -219,6 +226,8 @@ impl Pair {
             silent: None,
             unstamped: None,
             gap: None,
+            restart: None,
+            flags: AudioFlags::NONE,
             incarnation: inc(1),
             blocks: Vec::new(),
             noise: None,
@@ -272,19 +281,25 @@ impl Pair {
 
     /// The remote frames handed on and delivered by this rig's sample `until`.
     fn send(&mut self, until: u64) {
-        while self.arrival(self.remote + u64::from(self.theirs)) <= until as f64 {
-            let start = self.remote;
-            let mut flags = AudioFlags::NONE;
+        loop {
             if let Some((at, lost)) = self.gap
-                && at == start
+                && at == self.remote
             {
-                self.origin = (
-                    start,
-                    self.local(start) + lost as f64 / (1.0 + self.ppm * 1e-6),
-                );
+                self.remote += lost;
                 self.gap = None;
-                flags = AudioFlags::GAP;
+                self.flags = AudioFlags::GAP;
             }
+            if let Some((at, lost)) = self.restart
+                && at == self.remote
+            {
+                self.origin = (at, self.local(at) + lost as f64 / (1.0 + self.ppm * 1e-6));
+                self.restart = None;
+                self.flags = AudioFlags::GAP;
+            }
+            if self.arrival(self.remote + u64::from(self.theirs)) > until as f64 {
+                break;
+            }
+            let start = self.remote;
             let local = self.local(start);
             let stamped = !self.unstamped.as_ref().is_some_and(|u| u.contains(&start));
             let line_ns = self
@@ -307,7 +322,7 @@ impl Pair {
                     v: PROTO_VERSION,
                     start_sample: start,
                     frames: self.theirs,
-                    flags,
+                    flags: self.flags,
                     capture_ns: Some(stamp(local)),
                     capture_system_ns: stamped.then(|| stamp(system)),
                     sample_rate_hz: RATE,
@@ -325,6 +340,7 @@ impl Pair {
                     .expect("queued");
             }
             self.remote += u64::from(self.theirs);
+            self.flags = AudioFlags::NONE;
         }
     }
 
@@ -809,19 +825,33 @@ fn slow_a_recording_notes_tracking_the_count_path_and_full_reacquires() {
     assert_eq!(entries[6].1, None);
 }
 
-/// A gap on the remote rig, flagged GAP: its index counts on while its capture time jumps.
-/// The servo re-acquires the phase (rate kept, no re-acquire counted), every input's
-/// resampler starts over at the flagged frame, the cross-rate windows do not read the jump
-/// as a rate, and the inputs are placed on the new capture times after it.
+/// A gap on the remote rig, flagged GAP, its index counting the loss or (an IO restart)
+/// counting on over it while its capture time jumps. The servo re-acquires the phase (rate
+/// kept, no re-acquire counted), every input's resampler starts over at the flagged frame,
+/// the cross-rate windows do not read the jump as a rate, and the inputs are placed on the
+/// new capture times after it.
 #[test]
 fn a_gap_on_the_remote_rig_resets_the_phase_and_every_resampler() {
+    for counted in [true, false] {
+        gap_on_the_remote_rig(counted);
+    }
+}
+
+fn gap_on_the_remote_rig(counted: bool) {
+    eprintln!("the index counting the loss: {counted}");
     let mut p = Pair::new(7.0);
     p.track();
     p.engage(100.0);
     p.run(2.0);
     p.take();
     let at = p.remote + u64::from(THEIRS) * 4;
-    p.gap = Some((at, 2400));
+    let flagged = if counted {
+        p.gap = Some((at, 2400));
+        at + 2400
+    } else {
+        p.restart = Some((at, 2400));
+        at
+    };
     // Past the next once-a-second report.
     p.run(2.0);
     let (_, rigs) = p.report().expect("reported");
@@ -832,7 +862,7 @@ fn a_gap_on_the_remote_rig_resets_the_phase_and_every_resampler() {
     for i in &p.joiner.inputs {
         assert_eq!(
             i.track.as_ref().map(|t| t.base()),
-            Some(at),
+            Some(flagged),
             "slot {}",
             i.slot
         );

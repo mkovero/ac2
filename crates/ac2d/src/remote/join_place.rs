@@ -294,8 +294,12 @@ pub(super) struct Read {
 /// edge, where one frame's delivery decides, does not re-anchor. Nothing asks the clocks to
 /// stand still: the age carries the phase of both rigs' hand-offs, which walks at their
 /// clocks' rate apart and wraps by a period, and no reading of the age tells that walk from
-/// a slew. An anchor during a slew reads a stamp line whose minute holds part of it, and the
-/// servo's hand-over moves the map by that fit's error: one marked slip.
+/// a slew. An anchor during a slew fixes the map where the clocks stood then; the servo,
+/// some 30 s acquiring from it, takes over where the slew has carried them since, so its
+/// hand-over moves the map by the slew's rate over that (about 140 samples at 100 ppm, 700
+/// at 500 ppm), plus what the stamp line's fit was off by at the anchor: one marked slip.
+/// The slew's end is a step of the rate, which the servo re-acquires, the inputs taken by
+/// count meanwhile (about 80 s).
 #[derive(Debug)]
 pub(super) struct Agreeing {
     /// This rig's index from which every second's least age lay in the inner band.

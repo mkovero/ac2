@@ -314,8 +314,10 @@ clocks disagree (*CLOCKS: CAN'T TELL (the system clocks disagree by 1.25 s)*), t
 they agree again, *the system clocks agree again: inputs wait to re-anchor* for about 90 s
 before they go back to capture time; a clock that keeps stepping waits longer each time, to
 an hour. A clock still slewing in when they go back makes the marked slip as tracking takes
-over larger by what the slew left in the clock's fit. All inputs
-of one rig always go together: they are never split between capture time and arrival.
+over larger: by what the slew moves while the servo acquires, about half a minute (some
+3 ms at 100 ppm, 15 ms at 500 ppm). The slew's end then reads as a change of rate, the
+inputs taken by count for about a minute and a half before tracking resumes. All inputs of
+one rig always go together: they are never split between capture time and arrival.
 
 Settings › Connection has a *Between rigs* block per rig the
 stream takes inputs from (*Between rigs* in the palette, or a click on where the daemon runs in the top bar): the clock

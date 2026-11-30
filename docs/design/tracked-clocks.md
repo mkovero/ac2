@@ -258,10 +258,14 @@ block comes from the count path (above).
   resets its resampler. The count path meets the gap as before tracking and keeps its `k`.
   A source whose index counts the lost frames (a frame counter's clock jumps by them; so
   does the fake's) puts the samples after the gap at their capture time: the lost span is a
-  hole at its own index, marked gap, and no map moves. One whose index does not count them
-  puts the samples after it the lost span late: within the link offset's slack nothing is
-  missing; past it the ring is dry for 1 s (`DRY_AFTER`) and slips onto B's new capture
-  time, then the only audio a single-channel use misses.
+  hole at its own index, marked gap, and no map moves (JACK, the fake, a replay, ASIO with a
+  sample position, Core Audio with a valid sample time). One whose index counts on over a
+  loss of unknown size (a device restarting its IO: Core Audio's sample time going back or
+  valid again elsewhere, an ASIO driver's position restarting) puts the samples after it
+  the lost span late: within the link offset's slack nothing is missing; past it the ring is
+  dry for 1 s (`DRY_AFTER`) and slips onto B's new capture time, then the only audio a
+  single-channel use misses. Frames behind the count path's map within 2 s of a GAP are
+  that loss, not late audio: no cue to lengthen the link offset.
 - **A break on A** (a local block whose flags break continuity): A's index may have stepped,
   which steps every placed capture. Every servo `reset_phase`s; the resamplers keep their input.
 - **A new incarnation** (B's session restarted) or a re-anchor, the joiner's own included
@@ -571,18 +575,20 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   placed before the rig's index 0, re-anchored). A second a ramp placed far ahead does not
   hold the stamps after it: only a frame bunched into the second just closed is dropped.
 - **One decision per rig.** Whether two rigs' system clocks agree is one fact for every
-  input of a rig, so the anchor's choice between system time and `Arrival { ClocksDisagree }`
-  is made once per rig and source stream (`join_anchor.rs`): the input that starts the
-  rig's stream decides, with the wait kept on the rig: a frame outside the anchor's span
-  starts 1 s (`ANCHOR_WAIT`) of reading frames, and the one nearest the span decides. Past
-  the link offset a frame may have waited in a queue; ahead of this rig's newest block by
-  more than a period it may have been read while this rig's own hand-off had fallen behind
-  after a stall, its blocks then catching up: neither is the clocks. An input restarted by that stream (within the same source stream) takes the
-  decision. A new source stream decides afresh, wait included. Arrival for a missing
-  synced clock, map or capture stamps stays each input's own: those are facts of the frame.
-  A session lists each channel of another rig once (`stream::validate` refuses it twice at
-  stream start, session load and rig file), so two inputs never share a channel.
-  Any one input on `ClocksDisagree` is enough for the rig to be reported and re-decided.
+  input of a rig, so the anchor's choice between system time and
+  `Arrival { ClocksDisagree }` is made once per rig and source stream (`join_anchor.rs`):
+  the input that starts the rig's stream decides, with the wait kept on the rig: a frame
+  outside the anchor's span starts 1 s (`ANCHOR_WAIT`) of reading frames, and the one
+  nearest the span decides. Past the link offset a frame may have waited in a queue;
+  ahead of this rig's newest block by more than a period it may have been read while this
+  rig's own hand-off had fallen behind after a stall, its blocks then catching up:
+  neither is the clocks. An input restarted by that stream (within the same source
+  stream) takes the decision. A new source stream decides afresh, wait included. Arrival
+  for a missing synced clock, map or capture stamps stays each input's own: those are
+  facts of the frame. A session lists each channel of another rig once
+  (`stream::validate` refuses it twice at stream start, session load and rig file), so
+  two inputs never share a channel. Any one input on `ClocksDisagree` is enough for the
+  rig to be reported and re-decided.
 - **Clocks that agree again.** Inputs on `Arrival { ClocksDisagree }` have no servo (none is
   started off system time), so nothing would see the clocks come back: after a re-anchor a
   step that reverses, a slew into agreement (500 ppm, no step ever seen) or a boot that
@@ -607,12 +613,17 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   other clock and wrap by a period; at interfaces 60–100 ppm apart (ordinary) they cover
   several ms in a minute and a half. A slew is a straight walk of the age as well, so no
   reading of the age tells one from the other at any rate. The wait therefore asks the
-  band alone. A slew enters the band long before it ends, and an anchor during it reads the
-  stamp line's fit while its minute holds part of the slew (about 100 samples off at
-  48 kHz 40 s after a 500 ppm slew): the servo's hand-over moves the map by that error as
-  well as by the drift since the anchor, one marked slip. A slew still under way can carry
-  the clocks out of the band again, which leaves through the step, `NotPlaced` and
-  re-anchor path below.
+  band alone. A slew enters the band long before it ends. The anchor fixes the map where
+  the clocks stand then, read through the stamp line's fit (off by about 100 samples at
+  48 kHz 40 s after a 500 ppm slew, its minute holding the slew's end); the servo acquires
+  for some 30 s from the anchor and takes over where the slew has carried the clocks since.
+  So the hand-over moves the map by the drift since the anchor, the slew's rate over the
+  acquisition (about 140 samples at 100 ppm, 700, 15 ms, at 500 ppm) and the fit's error at
+  the anchor: one marked slip, no audio lost. From there the servo follows the rest of the
+  slew as rate, unmarked. The slew's end is a step of that rate: the servo re-acquires, its
+  inputs taken by count meanwhile (about 80 s at 100 ppm), then *back on the clock servo*.
+  A slew still under way can carry the clocks out of the band again, which leaves through
+  the step, `NotPlaced` and re-anchor path below.
 - **Stalls and the back-off.** A stall of more than 2 s between the rig's frames drops the
   second it fell in and is not counted into the wait, which runs on from the next fresh
   second (a run started over at each stall would keep a link that stalls now and then on
@@ -1018,10 +1029,13 @@ pub enum RemotePlacement {
   hands each frame on at the next tick of a timer of its nominal period, so the frames'
   ages carry its hand-off phase walking and wrapping as on a rig. Clocks that agree again
   (`join_redecide_tests.rs`): re-anchored after the wait whatever the hand-offs' phase does
-  (100 and 1000 ppm apart, periods of 1024 and 4096, the wait first and at the hour), and
-  during a slew; a second outside the inner band starting the wait over, a stall not
-  counted into it; interfaces 100 ppm apart, the source's period 1024 or 4096, tracked
-  after the wait.
+  (100 and 1000 ppm apart either way, periods of 1024 and 4096, the phase's period against
+  either edge of the inner band, the wait first and at the hour), and during a slew; a
+  second outside the inner band starting the wait over, a stall not counted into it;
+  interfaces 100 ppm apart, the source's period 1024 or 4096, tracked after the wait; a
+  re-anchor with a 100 ppm slew under way, the audio clocks 7 and −100 ppm apart, its
+  hand-over the drift, the slew over the acquisition and the fit's error at the anchor to
+  a sample.
 - **Control unit tests** (`tracked_tests.rs`, `cross_rig_tests.rs`, `remote_ctl_tests.rs`):
   `tracked_relation` row by row (Measuring in the publish that sends `Track`; Tracked through a
   `Phase` reset; `StampsStepped`, `ServoSaturated`, Measuring then `NotPlaced`; the mode
