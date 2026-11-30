@@ -37,6 +37,7 @@ pub(super) fn slip(i: &mut InputState, by: i64, released: u64, quiet: bool, owne
         *k += by;
     }
     i.late_run = None;
+    i.ahead_run = None;
     i.ring.clear();
     i.ring_start = released;
     if !quiet {

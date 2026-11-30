@@ -131,6 +131,8 @@ struct InputState {
     late_at: VecDeque<(Instant, u32)>,
     /// Since when every frame arrived late.
     late_run: Option<Instant>,
+    /// Since when every frame landed more than a link offset ahead of this rig's newest block.
+    ahead_run: Option<Instant>,
     slips: u32,
     last_slip: Option<i64>,
     /// A slip not yet marked on a released block.
@@ -171,6 +173,7 @@ impl InputState {
         self.first = None;
         self.ring.clear();
         self.late_run = None;
+        self.ahead_run = None;
         self.handing = false;
         self.reanchored_from = None;
         self.gap_at = None;
@@ -266,6 +269,7 @@ impl Joiner {
                 late: 0,
                 late_at: VecDeque::new(),
                 late_run: None,
+                ahead_run: None,
                 slips: 0,
                 last_slip: None,
                 pending_slip: 0,
@@ -664,12 +668,24 @@ impl Joiner {
             } else {
                 i.late_run = None;
             }
-            if stop > latest as i64 + link as i64 {
-                // Audio landing more than a link offset ahead of the present: the ring
-                // runs over.
-                let to = latest as i64 - link as i64 / 2;
-                slip(i, to - stop, released, quiet, owned);
-                continue;
+            let ahead = stop - (latest as i64 + link as i64);
+            if ahead > 0 {
+                // Audio landing more than a link offset ahead of this rig's newest block: the
+                // source's index moved ahead, or this rig's own hand-off fell behind (after a
+                // stall its blocks come one by one, the source's frames already here), which
+                // passes as its blocks catch up. So the ring holds such audio for as long as
+                // it waits on late audio, and up to as much of it, before it moves the map;
+                // beyond that it would run over.
+                let since = *i.ahead_run.get_or_insert(now);
+                if now.duration_since(since) >= DRY_AFTER
+                    || ahead as f64 > DRY_AFTER.as_secs_f64() * self.rate
+                {
+                    let to = latest as i64 - link as i64 / 2;
+                    slip(i, to - stop, released, quiet, owned);
+                    continue;
+                }
+            } else {
+                i.ahead_run = None;
             }
             if !quiet {
                 let margin = (stop + link as i64 - latest as i64) as f64 / self.rate;

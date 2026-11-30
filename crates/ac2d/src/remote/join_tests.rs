@@ -345,17 +345,19 @@ fn an_input_on_arrival_re_anchors_on_system_time_once_it_can() {
 fn audio_far_ahead_of_the_present_slips_by_a_known_count() {
     let mut r = Rig::new(false);
     let t0 = Instant::now();
+    let wall = |j: u64| t0 + Duration::from_nanos(stamp(u64::from(BLOCK) * j));
     let mut out = Vec::new();
-    for _ in 0..10 {
+    for j in 0..10 {
         let at = r.next;
         r.send(at, RATE);
-        out.extend(r.push(t0));
+        out.extend(r.push(wall(j)));
     }
-    // The source's index jumps a second ahead without a new incarnation.
-    for _ in 0..20 {
+    // The source's index jumps a second ahead without a new incarnation, and stays there for
+    // longer than the ring holds audio ahead.
+    for j in 10..1000 {
         let at = r.next + u64::from(RATE);
         r.send(at, RATE);
-        out.extend(r.push(t0));
+        out.extend(r.push(wall(j)));
     }
     let slips: Vec<i64> = out
         .iter()
@@ -363,7 +365,7 @@ fn audio_far_ahead_of_the_present_slips_by_a_known_count() {
         .filter(|&s| s != 0)
         .collect();
     assert_eq!(slips.len(), 1, "{slips:?}");
-    r.push(t0 + Duration::from_secs(2));
+    r.push(t0 + Duration::from_secs(3));
     let (inputs, _) = r.last_report().expect("reported");
     assert_eq!(inputs[0].slips, 1);
     assert_eq!(inputs[0].last_slip, Some(slips[0]));
@@ -550,4 +552,46 @@ fn a_stale_first_frame_is_no_clock_disagreement() {
     let (inputs, rigs) = r.last_report().expect("reported");
     assert_eq!(inputs[0].anchor, Some(Anchor::SystemTime));
     assert_eq!(rigs[0].disagree, None);
+}
+
+#[test]
+fn a_stall_of_this_rigs_own_hand_off_moves_no_map() {
+    // This rig's hand-off stalls for 40 of its blocks (53 ms at 64 frames): the source's frames
+    // keep coming meanwhile, and land ahead of this rig's newest block until its blocks catch
+    // up, one by one. Neither rig's timing changed, so the map must not move.
+    let mut r = Rig::new(false);
+    let t0 = Instant::now();
+    let wall = |j: u64| t0 + Duration::from_nanos(stamp(u64::from(BLOCK) * j));
+    let mut out = Vec::new();
+    let mut j = 0;
+    let step = |r: &mut Rig, j: &mut u64, out: &mut Vec<Block>| {
+        out.extend(r.push(wall(*j)));
+        *j += 1;
+    };
+    for _ in 0..400 {
+        let at = r.next;
+        r.send(at, RATE);
+        step(&mut r, &mut j, &mut out);
+    }
+    let mut sent = r.next;
+    for _ in 0..40 {
+        r.send(sent, RATE);
+        sent += u64::from(BLOCK);
+    }
+    for _ in 0..40 {
+        step(&mut r, &mut j, &mut out);
+    }
+    for _ in 0..3000 {
+        let at = r.next;
+        r.send(at, RATE);
+        step(&mut r, &mut j, &mut out);
+    }
+    let slips: Vec<i64> = out
+        .iter()
+        .filter_map(|b| b.marks.get(1).map(|m| m.slip))
+        .filter(|&s| s != 0)
+        .collect();
+    assert_eq!(slips, Vec::<i64>::new());
+    let (inputs, _) = r.last_report().expect("reported");
+    assert_eq!(inputs[0].slips, 0);
 }
