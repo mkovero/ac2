@@ -391,9 +391,12 @@ B fast.
   a case to simulate), each 23 s of *measuring clocks…* and a stop. The 20 min fake test
   and the rig hour assert **0 re-acquired** (§10). First hardware (2026-11-30: a PC taking a
   Pi's USB microphone, both system clocks PTP-disciplined) did not meet it: 2 in the hour, both
-  from the step rule of §4.5, with no step of system time on either host. As read, the capture
-  stamps (the audio server's filtered cycle time) ran late for seconds under host load: a
-  one-signed error on a 1–5 s scale that §2's stamp model does not contain.
+  from the step rule of §4.5, with no step of system time on either host. The hypothesis, not
+  yet a reading: the capture stamps (the audio server's filtered cycle time) ran late for
+  seconds under host load, a one-signed error on a 1–5 s scale that §2's stamp model does not
+  contain. The journal tests it on the next rig hours: a step's line gives its four stamps
+  against the line from before them (the size and sign), the hold's end those set aside
+  against the coasting line, second by second (how long until back inside the gate).
 - A step smaller than the bounds is not caught: it reaches the phase as the filter follows it
   (under TRACKED the delay track and its drift cue show it, `remote-inputs.md` §3.2; under
   LOCKED the audio follows it within seconds).
@@ -1085,7 +1088,7 @@ Each lands green on its own.
    read as Measuring (a reading to fix); mode Acquiring means a re-anchor nobody asked for.
 6. **Capture stamps from a line over the source's own sample index** instead of the per-block
    cycle time: a fit of system time against the sample index removes the wake jitter and the
-   load-dependent lateness of the cycle time from the stamps (§4.2's first hardware). It
+   load-dependent lateness of the cycle time from the stamps, if §4.2's hypothesis holds. It
    changes what capture time means on the wire, the noise model of §2 and the protocol
    version.
 
