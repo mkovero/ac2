@@ -295,6 +295,12 @@ pub enum MeasCmd {
         /// shifted, wherever they are drawn (compared curves too). `0` removes it.
         #[arg(long, value_name = "DB", allow_hyphen_values = true)]
         offset: Option<f64>,
+        /// tf, spectrum, rta, spl: the stimulus it is measured with, replaced whole.
+        #[command(flatten)]
+        stim: Box<super::StimArgs>,
+        /// Clear its stimulus: the app's Space then arms the rig's own settings.
+        #[arg(long, conflicts_with = "stim")]
+        no_stim: bool,
     },
     /// Make an SPL meter the rig's (kept by the rig across session loads, new sessions and
     /// restarts, and metering whatever session is open) or the session's again.
@@ -480,4 +486,7 @@ pub struct MeasNew {
     /// Start right away.
     #[arg(long)]
     pub start: bool,
+    /// The stimulus it is measured with (tf, spectrum, rta, spl).
+    #[command(flatten)]
+    pub stim: Box<super::StimArgs>,
 }

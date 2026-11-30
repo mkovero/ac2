@@ -10,6 +10,7 @@ use proptest::prelude::*;
 mod cal;
 mod kinds;
 mod levels;
+mod meas_stim;
 mod sim;
 
 fn parse(args: &[&str]) -> Result<Cli, clap::Error> {

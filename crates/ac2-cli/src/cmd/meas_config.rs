@@ -420,11 +420,13 @@ pub fn meas_config(n: &MeasNew) -> Result<MeasConfig, CliError> {
     if n.name.trim().is_empty() {
         return Err(CliError::Usage("--name must not be empty".into()));
     }
+    let stimulus = super::meas_stim::stimulus(&n.stim)?;
+    super::meas_stim::fits(&kind, stimulus.as_ref())?;
     Ok(MeasConfig {
         scope: ac2_proto::model::MeasScope::Session,
         name: n.name.clone(),
         kind,
-        stimulus: None,
+        stimulus,
     })
 }
 
@@ -466,7 +468,7 @@ pub(crate) fn meas_set(config: &MeasConfig, set: MeasSet) -> Result<MeasConfig, 
             "say what changes: --average (spectrum, rta), --blocks (tf), --fft, --window or \
              --level (spectrum), --resolution (tf, sweep; bins for a tf; multi[:1/N] for a spectrum), \
              --peak (tf, spectrum, rta), --style, --span or --colours (spectrum, rta), \
-             --colour or --offset"
+             --stim or --no-stim (tf, spectrum, rta, spl), --colour or --offset"
                 .into(),
         ));
     }

@@ -76,9 +76,16 @@ pub(crate) async fn meas(cli: &Cli, cmd: &MeasCmd, out: &mut Out<'_>) -> Result<
             span,
             colours,
             offset,
+            stim,
+            no_stim,
         } => {
             let s = state(&c).await?;
             let mut m = find_meas(&s, meas)?.clone();
+            // `Some(None)`: cleared; `Some(Some(_))`: replaced whole.
+            let stimulus = match super::meas_stim::stimulus(stim)? {
+                Some(st) => Some(Some(st)),
+                None => no_stim.then_some(None),
+            };
             let set = MeasSet {
                 average: average.map(|a| a.0),
                 blocks: *blocks,
@@ -91,8 +98,16 @@ pub(crate) async fn meas(cli: &Cli, cmd: &MeasCmd, out: &mut Out<'_>) -> Result<
                 span_s: *span,
                 colours: colours.map(Into::into),
             };
-            if !set.is_empty() || (colour.is_none() && offset.is_none()) {
-                let config = meas_set(&m.config, set)?;
+            if !set.is_empty() || stimulus.is_some() || (colour.is_none() && offset.is_none()) {
+                let mut config = if set.is_empty() && stimulus.is_some() {
+                    m.config.clone()
+                } else {
+                    meas_set(&m.config, set)?
+                };
+                if let Some(st) = stimulus {
+                    super::meas_stim::fits(&config.kind, st.as_ref())?;
+                    config.stimulus = st;
+                }
                 m = meas_call(
                     &c,
                     Command::MeasUpdate {
