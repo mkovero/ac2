@@ -123,6 +123,7 @@ fn find_levels(input: &PeakInput<'_>, dir: Extreme) -> Vec<Peak> {
     extremes(
         &input.freqs[..n],
         &v,
+        0..n,
         dir,
         fit,
         Spacing::Octaves,
@@ -138,6 +139,7 @@ pub fn find_extremes(freqs: &[f64], values: &[f64], dir: Extreme, narrow: bool) 
     extremes(
         freqs,
         values,
+        0..freqs.len().min(values.len()),
         dir,
         |_| narrow,
         Spacing::Octaves,
@@ -145,21 +147,28 @@ pub fn find_extremes(freqs: &[f64], values: &[f64], dir: Extreme, narrow: bool) 
     )
 }
 
-/// Every extreme of `values` (column-aligned with ascending `xs` on a linear axis, an
-/// impulse response's time; NaN where no extreme may be) pointing `dir` that stands out by
-/// `prominence_db`, merged to one per `spacing` (in `xs`'s unit), the most outstanding
-/// first, its position interpolated as a narrowband curve's. A linear axis has no octaves to
-/// space marks by and its origin is no edge: the spacing is the caller's, and every column
-/// may hold one.
+/// Every extreme among the `shown` columns of `values` (column-aligned with ascending `xs`
+/// on a linear axis, an impulse response's time; NaN where no extreme may be) pointing `dir`
+/// that stands out by `prominence_db` among the shown columns, merged to one per `spacing`
+/// (in `xs`'s unit), the most outstanding first, its position interpolated as a narrowband
+/// curve's within the shown columns. A linear axis has no octaves to space marks by and its
+/// origin is no edge: the spacing is the caller's, and every column may hold one.
+///
+/// The column just outside each edge of `shown`, where `values` has one, is the curve going
+/// on off view: a shown column at the edge is an extreme only if it beats that neighbour as
+/// it beats the one inside, so a curve still rising into the edge has none there and a true
+/// maximum on the edge column is found. Nothing outside `shown` is ever reported. Where the
+/// curve itself ends there is no neighbour to beat.
 pub fn find_extremes_linear(
     xs: &[f64],
     values: &[f64],
+    shown: std::ops::Range<usize>,
     dir: Extreme,
     spacing: f64,
     prominence_db: f64,
 ) -> Vec<Peak> {
     let axis = Spacing::Linear(spacing);
-    extremes(xs, values, dir, |_| true, axis, prominence_db)
+    extremes(xs, values, shown, dir, |_| true, axis, prominence_db)
 }
 
 /// How close two extremes are to be one.
@@ -180,20 +189,26 @@ impl Spacing {
     }
 }
 
-/// [`find_extremes`] with the frequency interpolated at the columns where `fit` holds, read
-/// at the column elsewhere.
+/// [`find_extremes`] among the `shown` columns, the frequency interpolated at the columns
+/// where `fit` holds, read at the column elsewhere. The columns beyond `shown` are only the
+/// neighbours of its edge columns ([`find_extremes_linear`]).
 fn extremes(
     freqs: &[f64],
     values: &[f64],
+    shown: std::ops::Range<usize>,
     dir: Extreme,
     fit: impl Fn(usize) -> bool,
     spacing: Spacing,
     prominence_db: f64,
 ) -> Vec<Peak> {
     let n = freqs.len().min(values.len());
+    let shown = shown.start.min(n)..shown.end.min(n);
     let v: Vec<f64> = values[..n].iter().map(|x| dir.height(*x)).collect();
+    // Standing out and the vertex are read on the shown columns alone: a peak only of a
+    // curve off view is not one the view shows, and a vertex never lands off it.
+    let (in_freqs, in_v) = (&freqs[shown.clone()], &v[shown.clone()]);
     let mut found: Vec<(usize, Peak)> = Vec::new();
-    for i in 0..n {
+    for i in shown.clone() {
         let b = v[i];
         // A narrowband spectrum's 0 Hz column is the signal's offset and its window lobe,
         // with no place on a log axis: it holds no peak, though it is still the curve its
@@ -204,23 +219,17 @@ fn extremes(
         }
         let left = if i > 0 { v[i - 1] } else { f64::NAN };
         let right = v.get(i + 1).copied().unwrap_or(f64::NAN);
-        // On a linear axis NaN is a sample off the view, not a gap: the curve goes on there,
-        // maybe still rising, so a column beside one is no extreme. Only the curve's own
-        // first and last samples have no neighbour to beat.
-        let linear = matches!(spacing, Spacing::Linear(_));
-        if linear && ((i > 0 && left.is_nan()) || (i + 1 < n && right.is_nan())) {
-            continue;
-        }
         // Strictly above the left, not below the right: a flat top counts once, at its
         // first column.
         if !(left.is_nan() || b > left) || right > b {
             continue;
         }
-        if !stands_out(&v, i, prominence_db) {
+        let k = i - shown.start;
+        if !stands_out(in_v, k, prominence_db) {
             continue;
         }
         let freq_hz = if fit(i) {
-            interpolated_freq(freqs, &v, i)
+            interpolated_freq(in_freqs, in_v, k)
         } else {
             // A band's level is the power in the whole band: no point in it is the peak's
             // frequency more than another, so it reads the band's centre; an unresolved

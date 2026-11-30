@@ -50,19 +50,28 @@ pub fn arrivals(frame: &IrFrame, mode: IrMode, shown: Range, prominence_db: f64)
         return Vec::new();
     };
     let t = times_ms(frame);
-    let v: Vec<f64> = t
+    let n = t.len().min(v.len());
+    let lo = t[..n].partition_point(|t| *t < shown.lo);
+    let hi = t[..n].partition_point(|t| *t <= shown.hi);
+    if lo >= hi {
+        return Vec::new();
+    }
+    // The shown samples and the one just beyond each edge, where the response has one: an
+    // edge sample is an arrival only if it beats the curve going on off view.
+    let (a, b) = (lo.saturating_sub(1), (hi + 1).min(n));
+    // A sample with no level is silence: lower than any arrival beside it.
+    let v: Vec<f64> = v[a..b]
         .iter()
-        .zip(&v)
-        .map(|(t, v)| {
-            // A sample with no level is silence: lower than any arrival beside it.
-            if *t >= shown.lo && *t <= shown.hi {
-                if v.is_nan() { f64::NEG_INFINITY } else { *v }
-            } else {
-                f64::NAN
-            }
-        })
+        .map(|v| if v.is_nan() { f64::NEG_INFINITY } else { *v })
         .collect();
-    find_extremes_linear(&t, &v, Extreme::Max, spacing_ms(shown), prominence_db)
+    find_extremes_linear(
+        &t[a..b],
+        &v,
+        lo - a..hi - a,
+        Extreme::Max,
+        spacing_ms(shown),
+        prominence_db,
+    )
 }
 
 /// Where the cursor at `from_ms` jumps on the IR: the next arrival later (`Step::Up`) or
@@ -255,6 +264,52 @@ mod tests {
         // Off screen it is no arrival of the view.
         let a = arrivals(&frame(), IrMode::Log, Range::new(1.0, 3.5), PROMINENCE_DB);
         assert_eq!(a.len(), 1);
+    }
+
+    /// [`frame`] with the direct sound's flanks: 0.25 FS 0.1 ms after it, 0.1 FS before
+    /// and after those.
+    fn flanked() -> IrFrame {
+        let mut f = frame();
+        f.linear[4] = 0.1;
+        f.linear[6] = 0.25;
+        f.linear[7] = 0.1;
+        f
+    }
+
+    fn at(frame: &IrFrame, shown: Range) -> Vec<f64> {
+        let mut t: Vec<f64> = arrivals(frame, IrMode::Log, shown, PROMINENCE_DB)
+            .iter()
+            .map(|p| (p.freq_hz * 10.0).round() / 10.0)
+            .collect();
+        t.sort_by(f64::total_cmp);
+        t
+    }
+
+    /// The direct sound on the first or last shown sample, the response lower off view: an
+    /// arrival. A view edge with the response still rising into it beyond: none there.
+    #[test]
+    fn an_arrival_on_a_view_edge_is_judged_on_the_sample_beyond() {
+        let f = flanked();
+        // Its first sample (t = 0) the direct sound, 0.1 FS at −0.1 ms off view.
+        assert_eq!(at(&f, Range::new(-0.05, 3.5)), vec![0.0, 2.0]);
+        // Its last sample the direct sound, 0.25 FS at 0.1 ms off view.
+        assert_eq!(at(&f, Range::new(-0.5, 0.05)), vec![0.0]);
+        // Starting on its falling flank (0.25 FS), the direct sound off view before it.
+        assert_eq!(at(&f, Range::new(0.05, 3.5)), vec![2.0]);
+        // Ending on its rising flank (0.1 FS), the direct sound off view after it.
+        assert!(at(&f, Range::new(-0.5, -0.05)).is_empty());
+    }
+
+    /// The response's own first and last samples have nothing beyond them to beat.
+    #[test]
+    fn the_responses_own_ends_may_be_arrivals() {
+        let mut f = frame();
+        f.linear = vec![0.0; 41];
+        f.linear[0] = 0.5;
+        f.linear[1] = 0.1;
+        f.linear[39] = 0.05;
+        f.linear[40] = 0.25;
+        assert_eq!(at(&f, ALL), vec![-0.5, 3.5]);
     }
 
     #[test]
