@@ -108,6 +108,12 @@ pub fn plan_changed(name: &str) -> String {
     format!("{name} changed: arm it again")
 }
 
+/// Outputs ticked in Settings while the bar shows the rig's own stimulus: played from now
+/// on by this app.
+pub fn outputs_plain(names: &str) -> String {
+    format!("the stimulus plays on {names} (this app)")
+}
+
 /// Outputs ticked in Settings while a run is set up: they are the generator's, taken once
 /// the run ends.
 pub fn outputs_after_run(names: &str) -> String {

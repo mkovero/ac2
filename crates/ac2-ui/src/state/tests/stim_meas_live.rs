@@ -305,10 +305,12 @@ fn a_store_on_its_way_is_what_the_bar_shows_again() {
 }
 
 /// A take-over while this app's stop is still on its way arms what the bar holds, from no
-/// measurement: what it plays is never stored with the one armed from before.
+/// measurement: what it plays is never stored with the one armed from before, and the bar
+/// names none.
 #[test]
 fn a_take_over_while_stopping_stores_with_no_measurement() {
     let mut t = live_from(pink(-30.0, &[0]), false);
+    assert!(source(&t).is_some());
     assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));
     t.remirror(|s| s.generator.owner = Some(ClientId("c2".into())));
     let r = bar(&mut t, BarMsg::TakeOver);
@@ -322,9 +324,11 @@ fn a_take_over_while_stopping_stores_with_no_measurement() {
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
     let g = t.st.rig.stimulus.settings();
     all.extend(daemon_holds(&mut t, false, g));
+    assert_eq!(source(&t), None);
     assert!(!levels(&t.key("Down")).is_empty());
     all.extend(stim(&mut t, StimEvent::Set(taken())));
     assert!(stored(&all).is_empty(), "{all:?}");
+    assert_eq!(source(&t), None);
 }
 
 /// A stored stimulus the bar's fields cannot hold as stored (a sine with a band): the bar

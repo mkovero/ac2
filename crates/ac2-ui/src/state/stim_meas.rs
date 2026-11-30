@@ -384,11 +384,16 @@ impl AppState {
         true
     }
 
-    /// The source the bar names.
+    /// The source the bar names. Armed from no measurement (a take-over while a stop was on
+    /// its way), the live edits are stored with none: the bar names none.
     pub(super) fn stim_source(&self) -> ac2_scene::stim_bar::BarSource<'_> {
         use ac2_scene::stim_bar::BarSource;
         let s = &self.rig.stimulus;
-        let Some(b) = &s.bound else {
+        let Some(b) = s
+            .bound
+            .as_ref()
+            .filter(|_| s.phase == StimPhase::Idle || s.armed_from.is_some())
+        else {
             return BarSource::Rig;
         };
         if self.meas(b.meas).is_none() {

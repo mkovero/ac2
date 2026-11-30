@@ -606,7 +606,7 @@ impl AppState {
         d.notice = Some(match &meas {
             Some(m) => ac2_scene::stim_rows::outputs_rig_own(&names, m),
             None if borrowed => ac2_scene::stim_rows::outputs_after_run(&names),
-            None => format!("the stimulus plays on {names} (this app)"),
+            None => ac2_scene::stim_rows::outputs_plain(&names),
         });
         if let Some(dev) = device {
             let sent = matches!(

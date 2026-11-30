@@ -136,10 +136,13 @@ fn audio_stopped_comes_and_goes_by_itself() -> R {
     Ok(())
 }
 
-/// The stimulus follows the view, from an empty daemon on the simulated rig: a sweep
-/// measurement from the dialog, run once; then on the sweep view Space arms and Enter plays
-/// it again with the same settings (a second run under it, no dialog); on the transfer view Space and Enter play pink
-/// noise at the level typed for the sweep, and the transfer measurement sees the rig's path.
+/// The stimulus follows the view, from an empty daemon on the simulated rig: the transfer
+/// measurement made and played at −20 dBFS keeps that arm's pink noise as its own; a sweep
+/// measurement from the dialog at −26 dBFS, run once; then on the sweep view Space arms and
+/// Enter plays it again with the same settings (a second run under it, no dialog); on the
+/// transfer view Space and Enter play the transfer's own −20 dBFS noise, never the sweep's
+/// level, which neither it nor the rig's own settings took; the measurement sees the rig's
+/// path.
 #[test]
 fn slow_the_stimulus_follows_the_view_from_the_app() -> R {
     use ac2_proto::model::{Signal, TraceKind, TraceSource};
@@ -151,6 +154,20 @@ fn slow_the_stimulus_follows_the_view_from_the_app() -> R {
     d.st.set_prefs(crate::common::grid_with_sweep_ui_prefs());
     measure_from_empty(&mut d)?;
     let meas = d.st.selected_meas().map(|m| m.id).ok_or("measurement")?;
+    // Its arm at −20 dBFS on out 1 (it kept none) is stored with it; the rig's own level is
+    // that too.
+    let pink_20 = ac2_proto::model::MeasStimulus {
+        signal: ac2_proto::model::StimSignal::Pink,
+        level: ac2_proto::units::Dbfs(-20.0),
+        band: None,
+        outputs: vec![0],
+    };
+    let kept = |s: &AppState| s.meas(meas).and_then(|m| m.config.stimulus.clone());
+    d.until("the arm stored with the transfer", |s| {
+        kept(s).as_ref() == Some(&pink_20)
+    })?;
+    let own_level = |s: &AppState| s.prefs.stimulus.get(&s.rig.id).map(|p| p.level.0);
+    assert_eq!(own_level(&d.st), Some(-20.0));
 
     let sweeps_before = sweep_count(&d.st);
     d.key("Shift+S");
@@ -246,19 +263,22 @@ fn slow_the_stimulus_follows_the_view_from_the_app() -> R {
         "the same settings"
     );
 
-    // The transfer view: Space and Enter play pink noise on the sweep's outputs, the
-    // session's stimulus output (out 1, which feeds the loopback and the simulated rig's
-    // speaker); the measurement gets signal.
+    // The transfer view: Space and Enter play the transfer's own pink noise at its own
+    // −20 dBFS on out 1 (which feeds the loopback and the simulated rig's speaker): the
+    // sweep's −26 dBFS stayed with the sweep, out of the transfer and the rig's own
+    // settings. The measurement gets signal.
     d.until("the lease given back", |s| {
         s.daemon().is_some_and(|x| x.generator.owner.is_none())
             && s.rig.stimulus.phase == StimPhase::Idle
     })?;
+    assert_eq!(kept(&d.st), Some(pink_20.clone()));
+    assert_eq!(own_level(&d.st), Some(-20.0));
     d.send(Msg::SelectMeas(meas));
     d.key("Alt+1");
     assert_eq!(d.st.layout.focus_kind(), PaneKind::Transfer);
     assert_eq!(
         hint(&d.st).as_deref(),
-        Some("Space arms: pink −26 dBFS → out 1")
+        Some("Space arms: pink −20 dBFS → out 1")
     );
     d.key("Space");
     d.until("armed with the noise", |s| {
@@ -266,7 +286,7 @@ fn slow_the_stimulus_follows_the_view_from_the_app() -> R {
     })?;
     assert_eq!(
         hint(&d.st).as_deref(),
-        Some("Enter fires: pink −26 dBFS → out 1")
+        Some("Enter fires: pink −20 dBFS → out 1")
     );
     d.key("Enter");
     d.until("pink noise playing", |s| {
@@ -275,7 +295,7 @@ fn slow_the_stimulus_follows_the_view_from_the_app() -> R {
                 && x.generator
                     .settings
                     .as_ref()
-                    .is_some_and(|g| g.signal == Signal::Pink)
+                    .is_some_and(|g| g.signal == Signal::Pink && g.level.0 == -20.0)
         })
     })?;
     d.tf_frames(meas, 336)?;
