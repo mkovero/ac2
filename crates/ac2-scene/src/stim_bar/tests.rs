@@ -1,5 +1,5 @@
 use ac2_proto::model::FilterOrder;
-use ac2_proto::units::{Samples, Seconds};
+use ac2_proto::units::{Hz, Samples, Seconds};
 
 use super::*;
 
