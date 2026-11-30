@@ -402,21 +402,29 @@ included: the converter is the way back, not a delete.
   where the log manifest names it: the autosave's for a session meter, `session.json` in the
   rig-logs directory for a rig meter (its id with a log file that reads back, the meter still
   in `rig.json` under that id). Otherwise that meter begins a new log with its Leq windows
-  empty. A rig meter's band log continues the same way; the manifest names its file from the
-  first band row on. A daemon writes the rig manifest at every start, and again as soon as a
-  log file appears that it does not name.
+  empty. A band log continues the same way, a session meter's and a rig meter's: the manifest
+  names its file from the first band row on, even when that row comes after the last write
+  (the write thread writes the manifest again, the manifest alone, as soon as a log file
+  appears that it does not name; at a shutdown, after the last rows). A daemon writes the rig
+  manifest at every start too.
 - **First start on a host without a rig manifest** (a provisioned `rig.json`, every host before
   this build): nothing is adopted without a manifest, so at the first start with this build
   **every rig log found in `rig-logs/spl/` is set aside, the one that was being written
   included**. Each rig meter begins a new log: its history and its Leq windows start empty once
   more, and continue from the second start on. Tell the operator before that start.
-- The daemon deletes no log file (the one exception: a `--no-restore` start replaces an older
-  `autosave.unrestored` whole). At a start, a file in `spl/` (rig-logs or autosave)
+- The daemon deletes no log file. It does drop rows: once a day a log is rewritten without its
+  rows older than the 48 h the meter keeps (rows, not files; the file stays, under its name).
+  Two directories are replaced whole, both copies: a `--no-restore` start replaces an older
+  `autosave.unrestored`, and a New or Open that replaces unsaved changes replaces an older
+  `autosave.replaced` (the logs the replaced session was writing are in
+  `autosave.unnamed-files/` as `.ended`, so a log is never in the copy alone). At a start, a file in `spl/` (rig-logs or autosave)
   that no meter carries on (not named by the manifest read, named only by a manifest that could
   not be read, refused, or not appendable) is moved to `<dir>.unnamed-files/` as
   `spl_<name>.unnamed-<time>`, and the journal names the files. A log that ends while the daemon
   runs (`spl.log_new`, its meter removed) goes there at that moment as `spl_<name>.ended-<time>`,
-  with its mark and band file. A rig log this build refuses is also listed in
+  with its mark and band file, as it stands on disk: after `spl.log_new` that misses up to the
+  last 30 s of rows (appended every 30 s), which `ac2 spl leq export --previous` still has until
+  the next new log or restart. A rig log this build refuses is also listed in
   `rig.damaged_files`. Those directories only grow: clear them by hand once their logs are
   exported or no longer wanted.
 - Then delete the `.v3-` / `.v2-` backups by hand (the autosave keeps set-aside names forever).

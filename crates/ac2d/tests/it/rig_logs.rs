@@ -219,6 +219,10 @@ fn logs_found_without_a_manifest_are_set_aside_and_the_new_log_carries_on() {
         3,
         "{old:?}"
     );
+    let bytes: Vec<Vec<u8>> = old
+        .iter()
+        .map(|o| std::fs::read(spl.join(o)).unwrap())
+        .collect();
 
     let mut up = Up::new("rig-logs-field-1", dir);
     up.meter_rows(3);
@@ -227,13 +231,13 @@ fn logs_found_without_a_manifest_are_set_aside_and_the_new_log_carries_on() {
     assert!(first.iter().all(|r| r.run == 0), "a new log: {first:?}");
     let aside = set_aside(dir);
     assert_eq!(aside.len(), old.len(), "every earlier file kept: {aside:?}");
-    for o in &old {
-        assert!(
-            aside
-                .iter()
-                .any(|a| a.starts_with(&format!("spl_{o}.unnamed-"))),
-            "{o} set aside: {aside:?}"
-        );
+    for (o, b) in old.iter().zip(&bytes) {
+        let a = aside
+            .iter()
+            .find(|a| a.starts_with(&format!("spl_{o}.unnamed-")))
+            .unwrap_or_else(|| panic!("{o} set aside: {aside:?}"));
+        let moved = std::fs::read(dir.join("rig-logs.unnamed-files").join(a)).unwrap();
+        assert_eq!(&moved, b, "{o} set aside as it was");
     }
     assert_eq!(
         std::fs::read(spl.join(&backup)).unwrap(),
