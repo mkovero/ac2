@@ -169,7 +169,12 @@ fn the_frequency_axis_is_written_once() {
     assert!(!text.contains("display"), "{text}");
     assert_eq!(UiPrefs::from_toml(&text), Ok(p.clone()));
     assert!(!UiPrefs::default().to_toml().contains("freq_hz"));
-    for bad in ["[8000.0, 50.0]", "[0.0, 8000.0]", "[20.0, 1e9]", "[1000.0, 1000.5]"] {
+    for bad in [
+        "[8000.0, 50.0]",
+        "[0.0, 8000.0]",
+        "[20.0, 1e9]",
+        "[1000.0, 1000.5]",
+    ] {
         let r = UiPrefs::from_toml(&text.replace("[50.0, 8000.0]", bad)).expect("parse");
         assert_eq!(r.layout.freq, FreqRange::default(), "{bad}");
         assert!(r.layout.panes.is_some(), "{bad}: the layout stays");

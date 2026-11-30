@@ -289,11 +289,7 @@ impl AppState {
         // screen: the last call made wins. So does a drag or gesture under way, whose
         // layout goes out once it rests: the panes do not move under the pointer.
         if self.rig.layout_queue.queued.contains_key(&owner)
-            || self
-                .rig
-                .layout_queue
-                .due
-                .is_some_and(|(id, _)| id == owner)
+            || self.rig.layout_queue.due.is_some_and(|(id, _)| id == owner)
             || self
                 .rig
                 .layout_queue

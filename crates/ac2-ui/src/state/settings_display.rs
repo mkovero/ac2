@@ -346,7 +346,9 @@ impl AppState {
         self.lead(PaneKind::Transfer)
             .map(|p| self.legend_pane(p))
             .and_then(|p| self.layout.view(p))
-            .map_or(self.modes().coherence_placement, |v| v.modes.coherence_placement)
+            .map_or(self.modes().coherence_placement, |v| {
+                v.modes.coherence_placement
+            })
     }
 
     pub(super) fn set_distortion_unit(&mut self, pane: PaneId, unit: DistortionUnit) {

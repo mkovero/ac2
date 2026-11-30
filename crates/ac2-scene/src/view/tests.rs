@@ -177,14 +177,23 @@ fn a_range_is_cut_at_a_streams_nyquist() {
         lo: 20.0,
         hi: 48_000.0,
     };
-    assert_eq!(r.below(24_000.0), FreqRange { lo: 20.0, hi: 24_000.0 });
+    assert_eq!(
+        r.below(24_000.0),
+        FreqRange {
+            lo: 20.0,
+            hi: 24_000.0
+        }
+    );
     assert_eq!(FreqRange::default().below(24_000.0), FreqRange::default());
     let high = FreqRange {
         lo: 30_000.0,
         hi: 40_000.0,
     };
     let c = high.below(24_000.0);
-    assert!(close(c.hi, 24_000.0) && close(c.hi / c.lo, FREQ_MIN_RATIO), "{c:?}");
+    assert!(
+        close(c.hi, 24_000.0) && close(c.hi / c.lo, FREQ_MIN_RATIO),
+        "{c:?}"
+    );
 }
 
 #[test]

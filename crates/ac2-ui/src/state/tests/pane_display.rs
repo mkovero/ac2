@@ -298,11 +298,12 @@ fn an_axis_gesture_stores_the_layout_once_it_rests() {
     let pane = t.st.layout.focus;
     t.st.layout.view_mut(pane).expect("the pane").modes.transfer =
         TransferView::Ir(ac2_scene::view::IrMode::Linear);
-    assert!(t.st.layout.view(pane).is_some_and(|v| v.shows_ir()), "an IR view");
+    assert!(
+        t.st.layout.view(pane).is_some_and(|v| v.shows_ir()),
+        "an IR view"
+    );
     let start = t.st.now_s;
-    let tick = |t: &mut T, now_s: f64| {
-        t.st.apply(Msg::Tick { now_s, dt_s: 0.016 }, &t.keys)
-    };
+    let tick = |t: &mut T, now_s: f64| t.st.apply(Msg::Tick { now_s, dt_s: 0.016 }, &t.keys);
     let mut r = Vec::new();
     for i in 0..5 {
         r.extend(t.st.apply(
@@ -316,10 +317,7 @@ fn an_axis_gesture_stores_the_layout_once_it_rests() {
             &t.keys,
         ));
         r.extend(t.st.apply(Msg::IrNav(pane, IrNavMsg::Pan { ms: 0.01 }), &t.keys));
-        r.extend(t.st.apply(
-            Msg::IrNav(pane, IrNavMsg::ValuePan { by: 0.01 }),
-            &t.keys,
-        ));
+        r.extend(t.st.apply(Msg::IrNav(pane, IrNavMsg::ValuePan { by: 0.01 }), &t.keys));
         r.extend(tick(&mut t, start + 0.05 * f64::from(i)));
     }
     assert!(layout_calls(&r).is_empty(), "not while it moves: {r:?}");
@@ -334,7 +332,11 @@ fn an_axis_gesture_stores_the_layout_once_it_rests() {
     s.measurements[1].layout = Some(theirs);
     let r = t.conn(mirror(s));
     assert!(layout_calls(&r).is_empty(), "{r:?}");
-    assert_eq!(t.st.pane_modes(pane).ir, moved, "the axes stay under the pointer");
+    assert_eq!(
+        t.st.pane_modes(pane).ir,
+        moved,
+        "the axes stay under the pointer"
+    );
     let r = tick(&mut t, start + 1.0);
     let calls = layout_calls(&r);
     assert_eq!(calls.len(), 1, "once it rests: {r:?}");
@@ -364,7 +366,10 @@ fn the_coherence_placement_of_a_stack_is_its_magnitude_panes() {
         t.st.pane_modes(coherence).coherence_placement,
         CoherencePlacement::Pane
     );
-    assert!(t.st.view_for(magnitude).tf.show_coherence, "drawn over the magnitude");
+    assert!(
+        t.st.view_for(magnitude).tf.show_coherence,
+        "drawn over the magnitude"
+    );
     assert_eq!(
         t.st.coherence_placement(),
         CoherencePlacement::OverlayOnMagnitude,

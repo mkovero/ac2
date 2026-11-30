@@ -356,8 +356,13 @@ fn the_readout_sits_top_right_and_follows_t() {
         Viewport::new(900.0, 2400.0),
     );
     let r = tall.readout_box.expect("readout").rect;
-    let covered = |c: &crate::primitives::Rect| r.x < c.right() && c.x < r.right() && r.y < c.bottom() && c.y < r.bottom();
-    assert!(!tall.cells.iter().any(|c| covered(&c.0)), "clear of the cells: {r:?}");
+    let covered = |c: &crate::primitives::Rect| {
+        r.x < c.right() && c.x < r.right() && r.y < c.bottom() && c.y < r.bottom()
+    };
+    assert!(
+        !tall.cells.iter().any(|c| covered(&c.0)),
+        "clear of the cells: {r:?}"
+    );
     let bare = draw(PlotChrome::Bare);
     assert_eq!(bare.readout_box, None);
     assert!(bare.readout.is_empty());

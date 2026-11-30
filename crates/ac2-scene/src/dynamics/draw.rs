@@ -189,7 +189,12 @@ pub fn dynamics_scene(
     if !lines.is_empty() && view.chrome.cursor() {
         let cells = out.cells.iter().map(|c| c.0).reduce(|u, r| {
             let (x, y) = (u.x.min(r.x), u.y.min(r.y));
-            Rect::new(x, y, u.right().max(r.right()) - x, u.bottom().max(r.bottom()) - y)
+            Rect::new(
+                x,
+                y,
+                u.right().max(r.right()) - x,
+                u.bottom().max(r.bottom()) - y,
+            )
         });
         let avoid: Vec<Rect> = out.legend_box.iter().map(|b| b.rect).chain(cells).collect();
         out.readout = lines.iter().map(|l| l.0.clone()).collect();

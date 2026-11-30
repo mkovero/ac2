@@ -661,17 +661,27 @@ fn a_kept_range_that_misses_the_ir_shows_the_whole_ir() {
     };
     assert_eq!(at(Range::new(400.0, 900.0)), whole, "after the IR");
     assert_eq!(at(Range::new(-90.0, -40.0)), whole, "before it");
-    assert_eq!(at(Range::new(1.0, 50.0)), Range::new(1.0, 50.0), "overlapping");
+    assert_eq!(
+        at(Range::new(1.0, 50.0)),
+        Range::new(1.0, 50.0),
+        "overlapping"
+    );
     let axes = IrAxes {
         amplitude: Some(Range::new(-1e9, 1e9)),
         level_db: Range::new(-1e6, 1e6),
         ..IrAxes::default()
     };
     let lin = y_range(&f, IrMode::Linear, &axes);
-    assert!(lin.lo >= -IR_AMPLITUDE_LIMIT && lin.hi <= IR_AMPLITUDE_LIMIT, "{lin:?}");
+    assert!(
+        lin.lo >= -IR_AMPLITUDE_LIMIT && lin.hi <= IR_AMPLITUDE_LIMIT,
+        "{lin:?}"
+    );
     for mode in [IrMode::Log, IrMode::Etc] {
         for r in [y_range(&f, mode, &axes), drawn_y_range(&f, [], mode, &axes)] {
-            assert!(r.lo >= LEVEL_LIMIT_LO && r.hi <= LEVEL_LIMIT_HI, "{mode:?} {r:?}");
+            assert!(
+                r.lo >= LEVEL_LIMIT_LO && r.hi <= LEVEL_LIMIT_HI,
+                "{mode:?} {r:?}"
+            );
         }
     }
     let lin = drawn_y_range(&f, [], IrMode::Linear, &axes);

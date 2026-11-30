@@ -4,9 +4,7 @@
 use crate::state::PaneModes;
 use ac2_proto::model::layout as wire;
 use ac2_scene::axis::Range;
-use ac2_scene::view::{
-    CoherencePlacement, DistortionUnit, IrAxes, LeqLayout, LeqStyle, PhaseView,
-};
+use ac2_scene::view::{CoherencePlacement, DistortionUnit, IrAxes, LeqLayout, LeqStyle, PhaseView};
 
 fn span(r: Range) -> wire::AxisSpan {
     wire::AxisSpan { lo: r.lo, hi: r.hi }

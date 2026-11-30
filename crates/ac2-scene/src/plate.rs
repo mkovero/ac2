@@ -822,12 +822,19 @@ mod tests {
         );
         let texts: Vec<&str> = layer.labels.iter().map(|t| t.text.as_str()).collect();
         let more = texts.last().expect("rows");
-        assert!(more.starts_with('+') && more.ends_with(" more"), "{texts:?}");
+        assert!(
+            more.starts_with('+') && more.ends_with(" more"),
+            "{texts:?}"
+        );
         let n: usize = more[1..more.len() - 5].parse().expect("a count");
         assert_eq!(texts.len() - 1 + n, lines.len(), "{texts:?}");
         assert!(texts.len() < lines.len());
         assert_eq!(layer.labels.last().map(|t| t.color), Some(theme.text_dim));
-        assert!(b.rect.bottom() <= area.bottom() && b.rect.y >= area.y, "{:?}", b.rect);
+        assert!(
+            b.rect.bottom() <= area.bottom() && b.rect.y >= area.y,
+            "{:?}",
+            b.rect
+        );
         // A few rows: all shown, no count.
         let mut layer = Layer::default();
         lines_plate(
