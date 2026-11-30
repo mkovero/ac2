@@ -66,9 +66,10 @@ impl MinMax {
 
     /// The band's edges per column in dB plus `offset_db` (the curve's display offset), NaN
     /// where nothing has been shown; `None` when it was kept on another grid than the
-    /// curve's `n` columns (its keeper starts over with the next frame). Read in place: the
-    /// scene is built again every display frame, and a narrowband curve has tens of
-    /// thousands of columns.
+    /// curve's `n` columns (its keeper starts over with the next frame). The edges are read
+    /// in place, not copied: the scene is built again every display frame, and a narrowband
+    /// curve has tens of thousands of columns. What is drawn of them ([`band`]) is new each
+    /// frame, at most a point per pixel.
     pub fn edges(&self, n: usize, offset_db: f64) -> Option<Edges<'_>> {
         (self.lo.len() == n).then_some(Edges {
             lo: &self.lo,
@@ -128,7 +129,8 @@ pub(crate) fn band(
 ) -> Option<Band> {
     let n = xs.len().min(edges.len());
     // One point per pixel at most: a plot is a few thousand pixels wide however many
-    // columns the curve has.
+    // columns the curve has. A new vector each frame: the points move into the scene's
+    // Band, which the renderer owns, so none is kept to fill again.
     let mut points: Vec<BandPoint> = Vec::with_capacity(n.min(4096));
     let mut i = 0;
     while i < n {

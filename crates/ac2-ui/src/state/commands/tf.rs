@@ -205,8 +205,11 @@ impl AppState {
             }
             // Either shows the windows (a layout change is about them) and is remembered.
             C::SplLeqStyle | C::SplLeqHistory => {
-                self.toggle_leq_layout(self.layout.focus, c == C::SplLeqHistory);
+                // Only the SPL pane draws the windows: from another pane's focus (the
+                // palette) the command goes to the SPL pane, as the other SPL commands do,
+                // rather than change a layout nothing draws.
                 if self.focus_kind(PaneKind::Spl) {
+                    self.toggle_leq_layout(self.layout.focus, c == C::SplLeqHistory);
                     let m = self.modes_mut();
                     m.spl = m.spl.with_leq();
                 }

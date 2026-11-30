@@ -615,7 +615,7 @@ fn panes_of_format_51(d: &mut Value, notes: &mut Vec<String>) {
                 m.entry("min_max").or_insert(Value::Bool(false));
                 m.entry("display").or_insert_with(|| {
                     serde_json::to_value(ac2_proto::model::layout::PaneDisplay::default())
-                        .unwrap_or(Value::Null)
+                        .expect("a struct of numbers and enums always serialises")
                 });
                 if let Some(v) = m.get_mut("spectrum_view")
                     && v.as_str() == Some("spectrum_spectrograph")

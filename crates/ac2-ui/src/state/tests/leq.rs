@@ -975,3 +975,24 @@ fn shift_tab_steps_back_on_the_band_transfer_step() {
     t.key("Shift+Tab");
     assert_eq!(at(&t), first);
 }
+
+/// The Leq style and history from the palette with another pane focused change the SPL
+/// pane's, the one that draws the windows, and leave the focused pane's alone.
+#[test]
+fn the_leq_layout_commands_go_to_the_spl_pane() {
+    use ac2_scene::view::LeqStyle;
+    let mut t = T::new();
+    let leq = |t: &T| t.st.kind_modes(PaneKind::Spl).leq;
+    t.key("Alt+1");
+    let a = t.st.layout.focus;
+    assert_ne!(t.focus_kind(), PaneKind::Spl);
+    let before = t.st.pane_modes(a);
+    t.st.apply(Msg::Command(CommandId::SplLeqStyle), &t.keys);
+    assert_eq!(t.focus_kind(), PaneKind::Spl);
+    assert_eq!(leq(&t).style, LeqStyle::Tiles);
+    assert_eq!(t.st.pane_modes(a), before);
+    t.key("Alt+1");
+    t.st.apply(Msg::Command(CommandId::SplLeqHistory), &t.keys);
+    assert!(leq(&t).history);
+    assert_eq!(t.st.pane_modes(a), before);
+}

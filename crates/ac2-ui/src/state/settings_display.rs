@@ -116,6 +116,9 @@ impl AppState {
                 self.level_axes.pane_levels.clear();
                 self.level_axes.level_set.clear();
                 self.hold_all_levels();
+                // Every pane of the app, as the level overrides above: the views are this
+                // app's (kept in ui.toml), a pane of another rig included; those of the shown
+                // rig also reach its measurement's layout, as any IR axis change does.
                 for v in self.layout.views.values_mut() {
                     v.modes.ir.level_db = ac2_scene::view::IrAxes::DEFAULT_LEVEL_DB;
                 }
