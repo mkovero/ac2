@@ -2,7 +2,8 @@
 //! index each completed second gets, when a run ends because the boot clock ran ahead of
 //! the audio clock, and when the clock's becoming synchronised re-stamps a run's rows.
 
-use ac2_proto::model::LogClock;
+use ac2_proto::model::{LogClock, LogGap};
+use ac2_proto::units::MeasId;
 
 use crate::hostclock::{self, SharedHostClock};
 use crate::leq_log::LeqLog;
@@ -22,6 +23,7 @@ struct Base {
 
 /// Where the job's seconds stand in the log.
 pub(super) struct RunIndex {
+    meas: MeasId,
     host: SharedHostClock,
     /// Samples per second of the meter's grid.
     per: u64,
@@ -46,8 +48,9 @@ fn synced(c: LogClock) -> bool {
 }
 
 impl RunIndex {
-    pub(super) fn new(host: SharedHostClock, per: u64) -> Self {
+    pub(super) fn new(meas: MeasId, host: SharedHostClock, per: u64) -> Self {
         Self {
+            meas,
             last_clock: host.clock(),
             host,
             per,
@@ -66,6 +69,20 @@ impl RunIndex {
             clock: self.host.clock(),
         };
         let s = log.begin_run(&now);
+        // A run starts at a stream's open, a new log or a suspend: an event, never per second.
+        tracing::info!(
+            "SPL meter {}: run {} starts at second {} on clock {:?}; {}{}",
+            self.meas,
+            s.run,
+            s.first,
+            now.clock,
+            s.since,
+            if s.gap == LogGap::Unknown {
+                ", so no window reaches across it"
+            } else {
+                ""
+            }
+        );
         self.base = Some(Base {
             run: s.run,
             sample,

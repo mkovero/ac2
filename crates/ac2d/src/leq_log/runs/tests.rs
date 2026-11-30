@@ -14,7 +14,7 @@ use ac2_traces::session::SavedSplLog;
 
 use super::super::tests::row;
 use super::super::{LeqLog, NS};
-use super::{MAX_HELD, RESERVE_S, RETRY_S, RunClock, RunStart, Waker};
+use super::{Basis, MAX_HELD, RESERVE_S, RETRY_S, RunClock, RunStart, Since, Unknown, Waker};
 
 const BOOT: &str = "boot-a";
 /// 2026-11-25T12:00:00Z.
@@ -80,7 +80,11 @@ fn the_same_boot_counts_the_seconds_off_the_boot_clock() {
         RunStart {
             run: 1,
             first: 130,
-            gap: LogGap::Known
+            gap: LogGap::Known,
+            since: Since::Row {
+                clock: Some(LogClock::Synced),
+                gap: Ok((30, Basis::Boot)),
+            },
         }
     );
     assert_eq!(
@@ -420,4 +424,68 @@ fn a_clock_behind_the_last_row_leaves_the_gap_unknown() {
             "now {wall}"
         );
     }
+}
+
+/// Each run's start says how its gap was decided: the row before's clock class, the gap and
+/// what counted it, or why it is unknown.
+#[test]
+fn each_run_start_says_how_its_gap_was_decided() {
+    let mut log = LeqLog::default();
+    let a = log.begin_run(&now(BOOT, 10_000, T0, LogClock::Synced));
+    assert_eq!(a.since, Since::NoRow);
+    log.push_row(SplLogRow {
+        second: 41,
+        clock: LogClock::Rtc,
+        ..row((T0 + 41) * NS, -30.0)
+    });
+    log.issue(0, 41, 52_000);
+    let b = log.begin_run(&now(BOOT, 351_500, T0 + 341, LogClock::Synced));
+    let row = |clock, gap| Since::Row {
+        clock: Some(clock),
+        gap,
+    };
+    assert_eq!(b.since, row(LogClock::Rtc, Ok((299, Basis::Process))));
+
+    let cases = [
+        // A power cut, trusted wall clocks on both sides.
+        (
+            Some(mark(99, 1_600_000)),
+            now("boot-b", 5_000, T0 + 99 + 3_600, LogClock::NotStated),
+            Ok((3_599, Basis::Wall)),
+        ),
+        (
+            None,
+            now(BOOT, 1_030_000, T0 + 130, LogClock::Synced),
+            Err(Unknown::NoMark),
+        ),
+        (
+            Some(mark(99, 1_000_000)),
+            now(BOOT, 500_000, T0 + 130, LogClock::Synced),
+            Err(Unknown::BootNotLater),
+        ),
+        (
+            Some(mark(99, 1_000_000)),
+            now("boot-b", 5_000, T0 - 86_400, LogClock::Synced),
+            Err(Unknown::WallNotLater),
+        ),
+        (
+            Some(mark(99, 1_000_000)),
+            now("boot-b", 5_000, T0 + 500, LogClock::Unsynced),
+            Err(Unknown::NoSpan),
+        ),
+    ];
+    for (m, at, gap) in cases {
+        let mut log = restored(rows(100, LogClock::Synced), m);
+        assert_eq!(
+            log.begin_run(&at).since,
+            row(LogClock::Synced, gap),
+            "{at:?}"
+        );
+    }
+    let mut log = restored(Vec::new(), Some(mark(99, 1_000_000)));
+    assert_eq!(
+        log.begin_run(&now(BOOT, 1_030_000, T0, LogClock::Synced))
+            .since,
+        Since::NoRow
+    );
 }

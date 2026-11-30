@@ -314,7 +314,7 @@ impl Spl {
                 l.second_start = Some(b.start_sample);
                 l.next = b.start_sample;
                 l.next_wall = block_wall;
-                let mut runs = runs::RunIndex::new(l.host.clone(), per);
+                let mut runs = runs::RunIndex::new(self.meas, l.host.clone(), per);
                 let first = {
                     let mut log = leq_log::lock(&l.log);
                     let s = runs.begin(&mut log, b.start_sample, block_wall);

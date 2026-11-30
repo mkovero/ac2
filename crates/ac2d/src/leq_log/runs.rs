@@ -64,6 +64,85 @@ pub(crate) struct RunStart {
     pub(crate) run: u32,
     pub(crate) first: u64,
     pub(crate) gap: LogGap,
+    /// How the gap was decided, for the journal.
+    pub(crate) since: Since,
+}
+
+/// What a run's start knew of the row before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Since {
+    /// The log holds no earlier row.
+    NoRow,
+    /// This process's previous run issued no second.
+    EmptyRun,
+    /// A row before: its clock class (`None` where this process issued seconds but logged
+    /// no row) and the gap.
+    Row {
+        clock: Option<LogClock>,
+        gap: Result<(u64, Basis), Unknown>,
+    },
+}
+
+/// What a known gap was counted on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Basis {
+    /// The boot clock, within this process.
+    Process,
+    /// The boot clock, the same boot as the last row's mark.
+    Boot,
+    /// The last row's and now's wall clocks, on one time base.
+    Wall,
+}
+
+/// Why a gap is unknown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unknown {
+    /// The log has no usable high-water mark.
+    NoMark,
+    /// Same boot, but the boot clock is not past the last row's second.
+    BootNotLater,
+    /// The clock classes span, but now's wall time is not past the last row's second.
+    WallNotLater,
+    /// Another boot (or a mark of another run), and the last row's clock class shares no
+    /// time base with now's.
+    NoSpan,
+}
+
+impl fmt::Display for Since {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (clock, gap) = match self {
+            Self::NoRow => return f.write_str("no earlier row"),
+            Self::EmptyRun => return f.write_str("the previous run logged no second"),
+            Self::Row { clock, gap } => (clock, gap),
+        };
+        match clock {
+            Some(c) => write!(f, "last row's clock {c:?}, ")?,
+            None => f.write_str("last row's clock not kept, ")?,
+        }
+        match gap {
+            Ok((s, b)) => {
+                let on = match b {
+                    Basis::Process => "this process's boot clock",
+                    Basis::Boot => "the boot clock, same boot",
+                    Basis::Wall => "the two wall clocks",
+                };
+                write!(f, "gap known: {s} s on {on}")
+            }
+            Err(u) => f.write_str(match u {
+                Unknown::NoMark => "gap unknown: the log has no usable high-water mark",
+                Unknown::BootNotLater => {
+                    "gap unknown: same boot, but the boot clock is not past the last row"
+                }
+                Unknown::WallNotLater => {
+                    "gap unknown: the wall clock now is not later than the last row's"
+                }
+                Unknown::NoSpan => {
+                    "gap unknown: the mark is of another boot or run, and the last row's \
+                     clock class shares no time base with now's"
+                }
+            }),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -117,6 +196,8 @@ pub(crate) struct Runs {
     /// Held rows are being dropped ([`MAX_HELD`]).
     dropping: bool,
     last_spl_run: Option<u32>,
+    /// The clock class of the newest row logged in this process.
+    last_clock: Option<LogClock>,
     last_band_run: Option<u32>,
     /// The write thread keeping this log on disk: while it does, a run's first rows wait
     /// for its anchor.
@@ -184,40 +265,60 @@ impl Runs {
         let run = self.highest.map_or(0, |h| h.saturating_add(1));
         // Boot-clock times are where a second ends, so the seconds wholly passed since
         // that end are the gap: a stop shorter than a second leaves none.
-        let (first, gap) = if let Some(i) = self.issued {
+        // The row before: its index, its clock class, and the gap's basis or why unknown.
+        type Before = Option<(u64, Option<LogClock>, Result<Basis, Unknown>)>;
+        let (first, gap, before): (u64, LogGap, Before) = if let Some(i) = self.issued {
             let d = now.boot_ms.saturating_sub(i.boot_ms) / 1000;
-            (i.second + 1 + d, LogGap::Known)
+            let before = Some((i.second, self.last_clock, Ok(Basis::Process)));
+            (i.second + 1 + d, LogGap::Known, before)
         } else if let Some(r) = self.restored.take() {
             match (r.last, r.mark) {
-                (None, m) => (m.map_or(0, |m| m.anchor.second + 1), LogGap::Known),
-                (Some(l), None) => (l.second + 1, LogGap::Unknown),
+                (None, m) => (m.map_or(0, |m| m.anchor.second + 1), LogGap::Known, None),
+                (Some(l), None) => (
+                    l.second + 1,
+                    LogGap::Unknown,
+                    Some((l.second, Some(l.clock), Err(Unknown::NoMark))),
+                ),
                 (Some(l), Some(m)) => {
                     let next = if m.anchor.boot_id == now.boot_id && m.anchor.run == l.run {
                         now.boot_ms
                             .checked_sub(m.anchor.boot_ms_at(l.second))
                             .map(|ms| l.second + 1 + ms / 1000)
+                            .ok_or(Unknown::BootNotLater)
+                            .map(|n| (n, Basis::Boot))
                     } else if l.clock.spans_to(now.clock) {
                         // A row's wall time is where its second starts.
                         now.wall_ns
                             .checked_sub(l.start.0)
                             .map(|ns| l.second + ns / NS)
                             .filter(|n| *n > l.second)
+                            .ok_or(Unknown::WallNotLater)
+                            .map(|n| (n, Basis::Wall))
                     } else {
-                        None
+                        Err(Unknown::NoSpan)
                     };
                     let above = m.anchor.second + 1;
+                    let row = |why| Some((l.second, Some(l.clock), why));
                     match next {
                         // A crash's reservation may overstate the gap by up to its
                         // length: that only ages old rows out of the windows sooner.
-                        Some(n) => (n.max(above), LogGap::Known),
-                        None => ((l.second + 1).max(above), LogGap::Unknown),
+                        Ok((n, b)) => (n.max(above), LogGap::Known, row(Ok(b))),
+                        Err(u) => ((l.second + 1).max(above), LogGap::Unknown, row(Err(u))),
                     }
                 }
             }
         } else {
-            (self.next_free, LogGap::Known)
+            (self.next_free, LogGap::Known, None)
         };
         let first = first.max(self.next_free);
+        let since = match before {
+            Some((second, clock, why)) => Since::Row {
+                clock,
+                gap: why.map(|b| (first.saturating_sub(second + 1), b)),
+            },
+            None if self.open.is_some() => Since::EmptyRun,
+            None => Since::NoRow,
+        };
         if gap == LogGap::Unknown {
             self.floor = first;
         }
@@ -225,7 +326,12 @@ impl Runs {
         self.open = Some((run, gap));
         self.next_free = first;
         self.boot_id = now.boot_id.to_owned();
-        RunStart { run, first, gap }
+        RunStart {
+            run,
+            first,
+            gap,
+            since,
+        }
     }
 
     fn mark_at(&self, run: u32, second: u64, boot_ms: u64) -> LogMark {
@@ -292,6 +398,7 @@ impl LeqLog {
         let runs = &mut self.runs;
         r.gap = (runs.last_spl_run != Some(r.run)).then(|| runs.gap_of(r.run));
         runs.last_spl_run = Some(r.run);
+        runs.last_clock = Some(r.clock);
         if runs.awaiting.is_some() {
             if runs.held.len() >= MAX_HELD {
                 let gone = runs.held.remove(0);
