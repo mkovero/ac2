@@ -1777,9 +1777,8 @@ none that way the cursor stays and a toast says so
 (`no higher peak in view stands out by 3 dB`).
 
 **Alt+D** drops a mark where the cursor is (a dashed line); **Alt+D** again moves it there.
-While the mark is set, the cursor reads against it on the same curve: under the cursor
-values on a spectrum, on a plate in a bottom corner of the transfer magnitude view or of
-the sweep's fundamental plot (named when other curves are shown):
+While the mark is set, the cursor reads against it on the same curve, on the mark's own
+plate under the cursor values (named when other curves are shown):
 
     mark 500 Hz
     Δ +1.00 kHz · +3.2 dB · +20°
@@ -1823,8 +1822,7 @@ line has no export: it has no renderer.
 #### The transfer legend
 
 The magnitude pane's legend lists every curve (name, colour, tags) on a plate that reads
-over any number of curves; cursor values sit on a plate of their own on the side away from
-the legend. It is at most 70 % of the pane tall and 60 % wide (longer rows are cut with
+over any number of curves. It is at most 70 % of the pane tall and 60 % wide (longer rows are cut with
 `…`); more rows **scroll with the wheel** and its last line counts the rest (`3 above · 9
 below`), so every curve stays reachable by name. **Click** a row to select its curve (then
 **A** hides it; a hidden curve leaves the legend, bring it back from the list). Palette:
@@ -1837,13 +1835,31 @@ pane speaks for its column), as where it sits is, below.
 **P** steps the measurement through peak hold and peak tracking (peaks, dips and a comb's
 spacing), as it does on a spectrum pane: see [Peaks (P)](#peaks-p).
 
+#### Plates are the same in every pane
+
+Every plot carries the same few things in the same places, so a pane reads the same
+whatever it measures:
+
+- **Caption**, on the plot's top line at the right, dim: the measurement's inputs by
+  name, the reference first as a transfer's name has it (`Loop return → Room mic`, or
+  `Room mic` alone), then only what changes how the plot reads (the window, a span, an
+  offset, stopped or STALE). A narrow pane drops the details first and the inputs last.
+  The stage view (**W**) adds nothing to it.
+- **Legend**, top-left: the curves by name and colour.
+- **Cursor values**, top-right: the cursor's frequency (or time), then each curve's values
+  on its row, in the curve's colour.
+- **Mark** (**Alt+D**), on its own plate under the cursor values.
+- **Peaks** (**P**): a box with its rank on each peak, a triangle on each dip; the list,
+  when **P** asks for it, in the bottom-right corner, the same number of rows whatever the
+  signal (an empty place reads `4  —`). The 3D spectrograph lists its peaks too.
+
+A plate whose place is taken stands at the nearest clear place beside it.
+
 #### Moving the plates and their text size
 
-The legend, the cursor values, the mark's readout, the list of tracked peaks and the
-Programme pane's loudness readout are plates, and every plate takes the same mouse
-(transfer, spectrum, both spectrographs and Programme panes; a spectrum's mark lines ride
-on the cursor values' plate; the impulse-response views, the alignment view and an SPL
-pane's Leq history strip have the cursor values' plate):
+The legend, the cursor values, the mark, the list of peaks, the harmonics and the
+Programme pane's loudness readout are plates, and every plate takes the same mouse in
+every pane:
 
 - **Drag** a plate anywhere inside its plot. It stays where it was dropped as the pane
   grows or shrinks (kept as a share of the room around it, so one dropped against an edge
@@ -1851,6 +1867,10 @@ pane's Leq history strip have the cursor values' plate):
 - **Drag its corner grip** (the three dots, bottom-right) to set its text size, from 0.75×
   to 3× the theme's, to read a value across a room. The plate grows with its text.
 - **Double-click** it to put it back where the pane places it, at the theme's size.
+
+The legend's palette commands (*Legend top-left* / *top-right* / *bottom-left* /
+*bottom-right*, *Show/hide legend*) work on every pane with a legend, the
+impulse-response view and Dynamics included.
 
 The loudness readout, where the pane places it, is docked: beside the bars at the largest
 text size the pane has room for (up to 3×), else above them. Docked, its size is the
@@ -1862,18 +1882,12 @@ Hovering a plate makes it opaque and shows the move or resize pointer and a tool
 these gestures. Off hover a plate is see-through, so the curves show under it; Settings ›
 Display › **Plate background** › *solid* fills every plate with the plot's background at
 full opacity (black on the dark theme) inside its hairline border, to read at a distance
-or over a busy plot (saved in `ui.toml`). The peak list, placed by the pane, hangs under
-the cursor values on the plot's right side (at the top while those are dragged elsewhere,
-in the bottom-right corner if they were dropped on its place); dragged, it keeps its
-place as the other plates do, while its boxes stay on the curve (until **T** to traces
-only, which hides them with the list). The harmonics plate ([Harmonics of a
-sine](#harmonics-of-a-sine)) hangs under those two on the right, beside them when the pane
-is too low to hold it under them, and never on the legend where the pane places both;
-dragged, it keeps its place too. A dragged cursor-values plate names each curve beside its values, since it
-no longer sits on the legend's rows; the frequency is its first line. Each pane keeps its
-own plates, with the measurement's panes (so in the session, like the level ranges) or in
-`ui.toml` with the window's panes. A move or a size is one **Ctrl+Z** step. The list of
-extremes (**P**) stays where it is placed.
+or over a busy plot (saved in `ui.toml`). A dragged peak list keeps its place while its
+marks stay on the curve (until **T** to traces only, which hides them with the list). The
+harmonics plate ([Harmonics of a sine](#harmonics-of-a-sine)) hangs on the right clear of
+the others. Each pane keeps its own plates, with the measurement's panes (so in the
+session, like the level ranges) or in `ui.toml` with the window's panes. A move or a size
+is one **Ctrl+Z** step.
 
 #### Impulse-response pictures
 
@@ -1891,9 +1905,9 @@ The transfer pane's IR views and the sweep pane's IR views share keys and mouse 
 - Time zooms no closer than four samples and pans at most one IR length outside the IR.
 - A click (or **Shift+T**, palette *Comparison cursor*) puts a time cursor; palette *Cursor
   left* / *Cursor right* step it (a sample when zoomed in, else 1/100 of the span); it reads `1.25 ms · +0.500 FS` or
-  `1.25 ms · −12.3 dB` on the cursor values' plate, under the origin line at the plot's
-  right edge until you drag it ([Moving the plates and their text
-  size](#moving-the-plates-and-their-text-size)). **T** hides the cursor and its plate with
+  `1.25 ms · −12.3 dB` on the cursor values' plate, top right as on every pane
+  ([Plates are the same in every pane](#plates-are-the-same-in-every-pane)). The caption
+  names the inputs and where t = 0 is. **T** hides the cursor and its plate with
   the axis labels.
 - Each pane's IR view keeps its own zoom (time, amplitude, dB) and cursor: two IR panes
   zoom apart. The axes are saved with the pane, the cursor is not. The stored transfer traces the pane draws have their IRs drawn
@@ -2457,13 +2471,15 @@ are, and a hold line under them would only crowd them. One curve is tracked, not
 curve shown: ten marks per curve on several curves crowd the plot and the list would no
 longer read at a glance.
 
+Every pane marks them the same way: a peak is a box on the curve with its rank, a dip a
+▼ with its rank under it; the list sits in the bottom-right corner (beside whatever is
+dropped there).
+
 - **Spectrum.** The pane's own live curve (the first live curve when the pane's measurement
-  has none). A peak is a small box on the curve, a dip a ▼ under it; the list sits under
-  the cursor readout.
+  has none).
 - **Transfer function.** The selected curve when the pane shows it (a click on its legend
-  row selects it), else the pane's own; peaks ▲, dips ▼; the list sits in a bottom corner of
-  the magnitude view, clear of the legend and the cursor values. It reads the magnitude as
-  drawn: smoothed, with its offset, without coherence-blanked or invalid columns.
+  row selects it), else the pane's own. It reads the magnitude as drawn: smoothed, with its
+  offset, without coherence-blanked or invalid columns.
 
 A peak is a maximum that stands at least 6 dB above the dips on both sides of it (each
 dip the lowest point before the curve rises higher than the peak; an averaged noise floor
@@ -2488,8 +2504,8 @@ comb line: the gaps between a tone's harmonics are evenly spaced too, and would 
 comb that is not there.
 
 The spectrograph views of a measurement show its tracked peaks only, no dips: the flat
-spectrograph marks them at the top (newest) edge with a box and rank and lists them on
-the same plate, and the 3D spectrograph stands them on its front row. A stopped curve shows
+spectrograph marks them at the top (newest) edge with a box and rank, the 3D spectrograph
+stands them on its front row, and both list them on the same plate. A stopped curve shows
 the marks of its newest frame; before any data there are none. **T** to traces only hides
 every mark and the list, on both panes.
 
@@ -4134,7 +4150,7 @@ palette has each by name (*Meter view*, *Leq view*, *Meter + Leq view*, *Band Le
 |---|---|
 | **meter** | the number and the meter's statistics ([below](#the-number)) |
 | **Leq windows** | the windows as columns or tiles ([next section](#leq-windows-and-limits)) |
-| **meter + Leq** (where a new meter starts) | the meter's number across the top third (with `LAF · dB SPL` and the live bar, no statistics) and the Leq windows below, under one caption: the meter's name, the run and the calibration |
+| **meter + Leq** (where a new meter starts) | the meter's number across the top third (with `LAF · dB SPL` and the live bar, no statistics) and the Leq windows below, under one caption: the meter's name and input, the run and the calibration |
 
 **W** twice (or W, then **F**) makes it the stage view. On a short pane the number and its
 name share one line; with less than about 120 px under the caption the number gives way to

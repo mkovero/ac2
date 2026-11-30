@@ -309,11 +309,11 @@ commands! {
     TargetLoudness => "target_loudness", "Loudness shift…", [Transfer];
     CoherenceMask => "coherence_mask", "Coherence mask", [Transfer];
     CoherencePlacement => "coherence_placement", "Coherence placement", [Transfer];
-    LegendTopLeft => "legend_top_left", "Legend top-left", [Transfer, Spectrum, Distortion, Spectrograph3d];
-    LegendTopRight => "legend_top_right", "Legend top-right", [Transfer, Spectrum, Distortion, Spectrograph3d];
-    LegendBottomLeft => "legend_bottom_left", "Legend bottom-left", [Transfer, Spectrum, Distortion, Spectrograph3d];
-    LegendBottomRight => "legend_bottom_right", "Legend bottom-right", [Transfer, Spectrum, Distortion, Spectrograph3d];
-    LegendHide => "legend_hide", "Show/hide legend", [Transfer, Spectrum, Distortion, Spectrograph3d];
+    LegendTopLeft => "legend_top_left", "Legend top-left", [Transfer, Spectrum, Distortion, Spectrograph3d, Ir, Dynamics];
+    LegendTopRight => "legend_top_right", "Legend top-right", [Transfer, Spectrum, Distortion, Spectrograph3d, Ir, Dynamics];
+    LegendBottomLeft => "legend_bottom_left", "Legend bottom-left", [Transfer, Spectrum, Distortion, Spectrograph3d, Ir, Dynamics];
+    LegendBottomRight => "legend_bottom_right", "Legend bottom-right", [Transfer, Spectrum, Distortion, Spectrograph3d, Ir, Dynamics];
+    LegendHide => "legend_hide", "Show/hide legend", [Transfer, Spectrum, Distortion, Spectrograph3d, Ir, Dynamics];
     Average => "average", "Average power", [Transfer];
     AverageComplex => "average_complex", "Average complex", [Transfer];
     AverageCoherence => "average_coherence", "Average coherence-weighted", [Transfer];

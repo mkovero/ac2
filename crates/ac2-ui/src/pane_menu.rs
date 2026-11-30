@@ -381,6 +381,8 @@ mod tests {
             ]
         );
         assert_eq!(subs(Scope::Spectrum), ["Legend", "Smoothing", "Colour map"]);
-        assert_eq!(subs(Scope::Ir), ["Delay steps", "Finder band"]);
+        assert_eq!(subs(Scope::Ir), ["Delay steps", "Finder band", "Legend"]);
+        // Every pane with a legend plate places it the same way.
+        assert_eq!(subs(Scope::Dynamics), ["Legend"]);
     }
 }
