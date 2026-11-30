@@ -155,6 +155,7 @@ impl AppState {
                 let i = COHERENCE_MASKS.iter().position(|m| *m == cur).unwrap_or(0);
                 let next = COHERENCE_MASKS[(i + 1) % COHERENCE_MASKS.len()];
                 self.view.tf.coherence.blank_below = next;
+                self.refold_min_max();
                 self.toast(match next {
                     None => "coherence mask off".to_string(),
                     Some(t) => format!(

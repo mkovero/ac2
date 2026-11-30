@@ -70,8 +70,11 @@ impl RigState {
                     band: MinMax::default(),
                 });
             if e.blank_below != blank {
+                // The frame in hand shows other columns now: folded again, it starts the
+                // band, where a stopped measurement brings no other frame.
                 e.blank_below = blank;
                 e.band = MinMax::default();
+                e.at = None;
             }
             match FoldedAt::next(e.at, stamp) {
                 NextFrame::Seen => continue,
@@ -86,6 +89,15 @@ impl RigState {
 }
 
 impl AppState {
+    /// The bands folded again from the newest frames, as a new coherence threshold needs
+    /// at once rather than at the next frame.
+    pub(super) fn refold_min_max(&mut self) {
+        if let Some(d) = self.rig.data.clone() {
+            let f = self.folding();
+            self.rig.fold_min_max(&d, &f.min_max, f.blank_below);
+        }
+    }
+
     /// The live measurements drawn on this rig's panes whose min / max is on: a transfer
     /// pane's, a spectrum pane's while it draws the curve view (not a spectrograph view).
     pub(super) fn min_max_wanted(&self) -> BTreeSet<MeasId> {

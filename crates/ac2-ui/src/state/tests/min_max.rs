@@ -364,6 +364,24 @@ fn r_starts_over_the_compared_curves_bands_too() {
     );
 }
 
+/// A new coherence threshold refolds the frame in hand at once: on a stopped measurement no
+/// other frame comes, and the band would otherwise stay of the old threshold's columns (or
+/// empty) for good.
+#[test]
+fn a_new_threshold_refolds_the_frame_in_hand() {
+    let mut t = T::new();
+    t.st.view.tf.coherence.blank_below = Some(0.9);
+    t.key("M");
+    tf_frame(&mut t, 2, 3.0, 1.0, 40);
+    tf_frame(&mut t, 3, -3.0, 1.0, 40);
+    tf_frame(&mut t, 4, 1.0, 0.3, 40);
+    assert_eq!(tf_band(&t), Some((-3.0, 3.0)), "the last frame is blanked");
+    // 0.9 steps round to no mask: the last frame's columns are all shown.
+    t.st.apply(Msg::Command(CommandId::CoherenceMask), &t.keys);
+    assert_eq!(t.st.view.tf.coherence.blank_below, None);
+    assert_eq!(tf_band(&t), Some((1.0, 1.0)), "without a new frame");
+}
+
 /// The band is of the columns shown: a new coherence threshold shows others for the same
 /// frames, so the band starts over; a smoothing change is a new configuration and starts it
 /// over too; an offset moves the curve and its band together, keeping what it held.
