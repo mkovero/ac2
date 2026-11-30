@@ -285,7 +285,7 @@ fn the_ir_pane_zooms_pans_and_reads_from_the_mouse() -> R {
             .layers
             .iter()
             .flat_map(|l| &l.labels)
-            .any(|l| l.text == cur.text()),
+            .any(|l| l.text == cur.lines()[1]),
         "the readout is drawn"
     );
     Ok(())

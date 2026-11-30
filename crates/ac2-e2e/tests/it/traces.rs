@@ -313,7 +313,7 @@ fn smoothed_phase_and_spectrum() -> R {
         now(),
     );
     assert_eq!(sp.unit, "dBFS per 11.7 Hz bin (tone, 1/6 oct smoothed)");
-    assert_eq!(sp.caption, "Hann window");
+    assert_eq!(sp.caption, "Room mic · Hann window");
 
     // The transfer stack from the transfer pane, Main L chosen.
     let tf_pane = crate::common::pane(&d.st, PaneKind::Transfer);

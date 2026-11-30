@@ -450,6 +450,12 @@ pub(crate) fn with_spectrum<R>(
     let mut status = status(st, &drawn_frames, None, now);
     let frames: Vec<(MeasId, &TopicFrame)> = cols.iter().map(|c| (c.meas.id, c.tf)).collect();
     status.math = shown_math(st, shown, &frames);
+    // Before its first frame the pane still names what it measures.
+    if status.inputs.is_empty()
+        && let Some(m) = st.pane_meas(pane)
+    {
+        status.inputs = st.meas_inputs_text(m);
+    }
     // The pane draws on the level range of the scale its curves are in.
     let mut view = st.view_for(pane);
     view.spectrum.level = view.spectrum.range(spectrum_scale(st, pane));

@@ -119,7 +119,7 @@ fn spectrograph_from_an_empty_daemon() -> R {
             .iter()
             .any(|m| matches!(m.config.kind, MeasKind::Spectrum { .. }) && m.running)
     })?;
-    let (sp, name) =
+    let (sp, _name) =
         d.st.measurements()
             .iter()
             .find(|m| matches!(m.config.kind, MeasKind::Spectrum { .. }))
@@ -165,7 +165,7 @@ fn spectrograph_from_an_empty_daemon() -> R {
     // The whole pane: its caption also carries what the spectrum's would, the window.
     assert_eq!(
         s.caption,
-        format!("{name} · last 30 s · dBFS (tone) · Hann window")
+        "Room mic · last 30 s · dBFS (tone) · Hann window"
     );
     assert_eq!(s.message, None);
     let history = s
@@ -263,7 +263,7 @@ fn spectrograph_from_an_empty_daemon() -> R {
     assert!(
         alone
             .caption
-            .starts_with(&format!("{name} · last 60 s · dBFS (tone) · stopped · ")),
+            .starts_with("Room mic · last 60 s · dBFS (tone) · stopped · "),
         "{}",
         alone.caption
     );
@@ -304,7 +304,11 @@ fn spectrograph_from_an_empty_daemon() -> R {
         now(),
     );
     assert_eq!(three_d.message, None);
-    assert!(three_d.caption.starts_with(&name), "{}", three_d.caption);
+    assert!(
+        three_d.caption.starts_with("Room mic"),
+        "{}",
+        three_d.caption
+    );
     let sky = three_d
         .scene
         .layers
@@ -515,7 +519,8 @@ fn two_spectrographs_side_by_side_from_an_empty_daemon() -> R {
             .map(|(_, _, c)| c.split(" · ").next().unwrap_or_default().to_owned())
             .collect()
     };
-    assert_eq!(captions(&d.st), ["Spectrum 1", "Spectrum 2"]);
+    // Each half names the input its own measurement reads.
+    assert_eq!(captions(&d.st), ["Room mic", "Loop return"]);
     // Both histories fill, side by side (30 slots a second at 30 s).
     let filled = |s: &AppState, id: MeasId, n: usize| {
         s.rig
@@ -577,7 +582,8 @@ fn two_spectrographs_side_by_side_from_an_empty_daemon() -> R {
                 assert!(steps <= rows, "{key} never came back to {id:?}");
             }
             assert_eq!(shown(&d.st), both, "{key} round on half {i}");
-            assert_eq!(captions(&d.st), ["Spectrum 1", "Spectrum 2"]);
+            // Each half names the input its own measurement reads.
+            assert_eq!(captions(&d.st), ["Room mic", "Loop return"]);
         }
     }
     // Spectrum 2's own screen shows its spectrum, not its spectrograph, so its history
