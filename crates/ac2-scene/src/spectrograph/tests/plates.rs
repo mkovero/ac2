@@ -218,3 +218,63 @@ fn the_spectrograph_has_the_harmonics_plate() {
     let bare = at(&view);
     assert!(bare.harmonic_list.is_none() && bare.harmonics_box.is_none());
 }
+
+/// P on with no peak found yet (a quiet input): the peak list shows, its rows empty, as it
+/// does on every pane.
+#[test]
+fn the_peak_list_shows_with_no_peaks() {
+    let mut h = SpectrographHistory::new(30);
+    let mut f = Feed::new(&log_bins());
+    f.push(&mut h, T0, -40.0);
+    let key = crate::trace::TraceKey::Live(ac2_proto::units::MeasId(1));
+    let traces = [SpectrumTrace {
+        key,
+        name: "Main".into(),
+        color: crate::primitives::Color::WHITE,
+        freqs: &[],
+        edges: &[],
+        level: &[],
+        drawn: None,
+        validity: None,
+        peak: None,
+        min_max: None,
+        tracked: Some(crate::spectrum::peaks::Tracked { max: &[], min: &[] }),
+        scale: LevelScale::Dbfs,
+        quantity: crate::spectrum::Quantity::Tone,
+        bin_hz: None,
+        caption: String::new(),
+        freshness: None,
+        offset_db: 0.0,
+        selected: false,
+        compared: false,
+        mic_range: None,
+        bands: None,
+        harmonics: None,
+        style: ac2_proto::model::SpectrumStyle::Line,
+        layer: 0,
+    }];
+    let input = SpectrographInput {
+        key,
+        history: &h,
+        name: "Main".into(),
+        range: Range::new(-100.0, 0.0),
+        offset_db: 0.0,
+        freshness: None,
+        colours: Colormap::default(),
+        lead_slots: 0.0,
+    };
+    let mut view = ViewState::default();
+    view.spectrum.mode = SpectrumMode::Spectrograph;
+    let s = spectrograph_scene(
+        &traces,
+        &Status::default(),
+        Ok(&input),
+        &view,
+        &Theme::dark(),
+        Viewport::new(800.0, 500.0),
+    );
+    assert!(s.peaks_box.is_some());
+    let list = s.peak_list.as_deref().expect("a list of no peaks");
+    assert_eq!(list.lines().nth(1), Some("1  —"));
+    assert_eq!(list.lines().count(), 1 + crate::spectrum::peaks::TRACKED);
+}

@@ -320,6 +320,22 @@ fn tracking_draws_no_hold_and_a_new_hold_starts_afresh() {
     assert_eq!(mode(&t), Some(PeakMode::Track));
     spectra(&mut t, &[(2, -60.0)]);
     assert_eq!(hold(&t), None, "tracking draws no hold line");
+    // Nothing tracked yet: the curve still lists, its list of no peaks shown.
+    t.st.rig.folded.peak_tracks.remove(&MeasId(2));
+    let listed = crate::scenes::with_spectrum(
+        &t.st,
+        t.pane(PaneKind::Spectrum),
+        &Theme::dark(),
+        now(),
+        |traces, _, _| {
+            traces
+                .iter()
+                .find(|c| c.name == "Sub")
+                .and_then(|c| c.tracked)
+                .map(|k| k.max.len())
+        },
+    );
+    assert_eq!(listed, Some(0), "tracked, with no peak");
     assert!(
         !t.st.rig.folded.peaks.contains_key(&MeasId(2)),
         "nor keeps one"

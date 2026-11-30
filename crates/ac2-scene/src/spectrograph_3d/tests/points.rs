@@ -246,6 +246,13 @@ fn points_show_at_rest_and_traces_only_hides_them() {
     assert!(s.points.is_empty());
     assert!(!drawn(&s));
     assert_eq!((s.peak_list, s.peaks_box), (None, None));
+    // Tracked with no peak found yet: the list still shows, its rows empty.
+    let s = scene(&b, &[], &chrome(PlotChrome::Full), 0.0);
+    assert!(s.points.is_empty());
+    assert!(s.peaks_box.is_some());
+    let list = s.peak_list.as_deref().expect("a list of no peaks");
+    assert_eq!(list.lines().nth(1), Some("1  —"));
+    assert_eq!(list.lines().count(), 1 + crate::spectrum::peaks::TRACKED);
     // Not tracked (P off): none, and no list.
     let s = scene_of(&b, None, &ViewState::default(), 1.0);
     assert!(s.points.is_empty());

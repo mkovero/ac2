@@ -336,13 +336,16 @@ pub(crate) fn with_spectrum<R>(
         // One curve's peaks: the pane's own measurement's while it tracks (the first live
         // curve without one). Five marks per curve on several curves crowd the plot, and a
         // list of fifteen rows is no longer read at a glance.
+        // With no peak tracked yet (a quiet input, a frame not yet in) the list still
+        // shows, its rows empty: P on reads the same whatever the signal.
         if listed && Some(c.meas.id) == tracked {
-            t.tracked = st
-                .rig
-                .folded
-                .peak_tracks
-                .get(&c.meas.id)
-                .map(|p| p.1.tracked());
+            t.tracked = Some(
+                st.rig
+                    .folded
+                    .peak_tracks
+                    .get(&c.meas.id)
+                    .map_or(NO_PEAKS, |p| p.1.tracked()),
+            );
         }
         // Its own offset, compared into another measurement's pane too.
         t.offset_db = st.meas_offset(c.meas.id);
@@ -461,3 +464,7 @@ pub(crate) fn with_spectrum<R>(
     view.spectrum.level = view.spectrum.range(spectrum_scale(st, pane));
     f(&traces, &status, &view)
 }
+
+/// A tracked curve's peaks before any is found.
+const NO_PEAKS: ac2_scene::spectrum::peaks::Tracked<'static> =
+    ac2_scene::spectrum::peaks::Tracked { max: &[], min: &[] };
