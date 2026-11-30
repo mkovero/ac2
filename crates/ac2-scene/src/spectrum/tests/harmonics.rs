@@ -55,7 +55,7 @@ fn unreadable(reason: HarmonicUnreadable) -> SpecHarmonics {
 }
 
 fn text(h: &SpecHarmonics, scale: LevelScale) -> String {
-    rows(h, scale)
+    rows(h, scale, 24_000.0)
         .iter()
         .map(|r| r.text.as_str())
         .collect::<Vec<_>>()
@@ -266,24 +266,53 @@ fn digital_silence_reads_as_a_limit_never_as_minus_400() {
     );
 }
 
+/// A sine that is not read keeps every row a reading of it has, each without a value and
+/// marked absent (drawn dim): the plate is the same height read or not.
 #[test]
-fn an_unreadable_sine_says_why() {
+fn an_unreadable_sine_says_why_and_keeps_its_rows() {
     let why = |r| text(&unreadable(r), LevelScale::Dbfs);
-    assert_eq!(
-        why(HarmonicUnreadable::RectangularOffBin),
-        "sine 1000 Hz · between bins\nnot read: a rectangular window needs the sine on a bin"
+    let empty = "H1  —\nH2  —\nH3  —\nH4  —\nH5  —\nH6  —\nH7  —\nH8  —\nH9  —\nH10  —\n\
+                 THD  —\nTHD+N  —";
+    for (reason, text) in [
+        (
+            HarmonicUnreadable::RectangularOffBin,
+            "not read: a rectangular window needs the sine on a bin",
+        ),
+        (
+            HarmonicUnreadable::TooLow,
+            "not read: the sine is too low for this FFT length",
+        ),
+        (
+            HarmonicUnreadable::OutOfBand,
+            "not read: the sine is above this spectrum's range",
+        ),
+        (
+            HarmonicUnreadable::NoFundamental,
+            "not read: no sine in this input",
+        ),
+    ] {
+        assert_eq!(why(reason), format!("sine 1000 Hz · {text}\n{empty}"));
+    }
+    let read = rows(&on_bin(), LevelScale::Dbfs, 24_000.0);
+    let not = rows(
+        &unreadable(HarmonicUnreadable::NoFundamental),
+        LevelScale::Dbfs,
+        24_000.0,
     );
-    assert_eq!(
-        why(HarmonicUnreadable::TooLow),
-        "sine 1000 Hz · between bins\nnot read: the sine is too low for this FFT length"
+    assert_eq!(read.len(), not.len());
+    assert!(read.iter().all(|r| !r.absent));
+    // The sine's own line is a statement, not a missing value.
+    assert!(!not[0].absent && not[1..].iter().all(|r| r.absent));
+    // Only the harmonics the spectrum reaches have a row, as in a reading.
+    let low = rows(
+        &unreadable(HarmonicUnreadable::TooLow),
+        LevelScale::Dbfs,
+        3500.0,
     );
+    let texts: Vec<&str> = low.iter().map(|r| r.text.as_str()).collect();
     assert_eq!(
-        why(HarmonicUnreadable::OutOfBand),
-        "sine 1000 Hz · between bins\nnot read: the sine is above this spectrum's range"
-    );
-    assert_eq!(
-        why(HarmonicUnreadable::NoFundamental),
-        "sine 1000 Hz · between bins\nnot read: no sine in this input"
+        texts[1..],
+        ["H1  —", "H2  —", "H3  —", "THD  —", "THD+N  —"]
     );
 }
 

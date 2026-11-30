@@ -1944,9 +1944,11 @@ THD+N  −88.0 dB · 0.00398 %
   percent. With none read it is a limit, `THD  < −112.3 dB`: every harmonic at its floor.
 - **THD+N** — everything but the fundamental and DC, re the fundamental.
 
-When the spectrum cannot read the sine, the second line says why: `not read: a rectangular
-window needs the sine on a bin`, `… the sine is too low for this FFT length`, `… the sine
-is above this spectrum's range`, `… no sine in this input`. A ratio never reads below
+When the spectrum cannot read the sine, the first line says why (`sine 1000 Hz · not read:
+a rectangular window needs the sine on a bin`, `… the sine is too low for this FFT length`,
+`… the sine is above this spectrum's range`, `… no sine in this input`) and every other row
+keeps its place in grey without a value (`H2  —`, `THD  —`): a sine read in one moment and
+not in the next does not fold the plate away. A ratio never reads below
 −200 dB: a digital loopback of exact silence around the sine shows `< −200.0 dB`.
 
 **On bin or between bins.** A sine on a bin centre fits a whole number of periods in the
@@ -2359,7 +2361,8 @@ turning hold on again; a change of the measurement's frequency grid drops it.
 them on the **peak list**, a plate you can drag and size ([Moving the plates and their text
 size](#moving-the-plates-and-their-text-size)): `max` and `min`, each row rank, frequency
 and value, strongest first, always five rows each (a place with no peak reads `—`, so the
-list keeps its size and the rows their places as peaks come and go) (`1  1.00 kHz  −32.0 dBFS (band)` on a spectrum, the value's
+list keeps its size and the rows their places as peaks come and go; such a row is grey, and
+the list stays, all grey, while the curve has no peak at all) (`1  1.00 kHz  −32.0 dBFS (band)` on a spectrum, the value's
 quantity in parentheses as the cursor readout gives it; `1  1.99 kHz  +4.9 dB` on a
 transfer function). Tracking draws no hold line: the marks and the list say where the peaks
 are, and a hold line under them would only crowd them. One curve is tracked, not every

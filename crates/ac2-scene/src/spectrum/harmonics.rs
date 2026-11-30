@@ -40,6 +40,8 @@ pub struct HarmonicRow {
     /// The order a row of one read harmonic is about (its mark's colour); `None` for
     /// every other row.
     pub order: Option<u8>,
+    /// The row has no value now (the sine is not read): it keeps its place, drawn dim.
+    pub absent: bool,
 }
 
 /// A harmonic's mark on the curve.
@@ -54,8 +56,24 @@ pub struct HarmonicMark {
 }
 
 fn row(text: String) -> HarmonicRow {
-    HarmonicRow { text, order: None }
+    HarmonicRow {
+        text,
+        order: None,
+        absent: false,
+    }
 }
+
+/// The row of `name` while the sine is not read.
+fn absent(name: &str, order: Option<u8>) -> HarmonicRow {
+    HarmonicRow {
+        text: format!("{name}  {}", format::NO_VALUE),
+        order,
+        absent: true,
+    }
+}
+
+/// The highest harmonic a spectrum's reading lists.
+const MAX_ORDER: u8 = 10;
 
 /// `sine 999.02 Hz · on bin`: the frequency fine enough to tell a sine snapped to a bin
 /// from the one asked for.
@@ -108,12 +126,27 @@ fn limit_of(h: &HarmonicLevel) -> f64 {
     h.level.0.max(h.floor.0)
 }
 
-/// The plate's rows for one curve's reading `h`, its fundamental in `scale`.
-pub fn rows(h: &SpecHarmonics, scale: LevelScale) -> Vec<HarmonicRow> {
-    let mut out = vec![row(sine_line(h))];
+/// The plate's rows for one curve's reading `h`, its fundamental in `scale`; `top_hz`
+/// is the spectrum's highest frequency.
+pub fn rows(h: &SpecHarmonics, scale: LevelScale, top_hz: f64) -> Vec<HarmonicRow> {
     let (fundamental, harmonics, thd, thd_bound, thd_n, leakage) = match &h.reading {
         HarmonicReading::Unreadable { reason } => {
-            out.push(row(unreadable_text(*reason).to_string()));
+            // The rows a reading of this sine has, each at its place without a value: a
+            // sine that is read in one frame and not in the next must not fold the plate
+            // away under the eye. A reading lists the harmonics the spectrum reaches.
+            let mut out = vec![row(format!(
+                "sine {} · {}",
+                format::freq_exact(h.f0.0),
+                unreadable_text(*reason)
+            ))];
+            out.push(absent(&order_name(1), Some(1)));
+            out.extend(
+                (2..=MAX_ORDER)
+                    .take_while(|&k| f64::from(k) * h.f0.0 < top_hz)
+                    .map(|k| absent(&order_name(k), Some(k))),
+            );
+            out.push(absent("THD", None));
+            out.push(absent("THD+N", None));
             return out;
         }
         HarmonicReading::Read {
@@ -125,6 +158,7 @@ pub fn rows(h: &SpecHarmonics, scale: LevelScale) -> Vec<HarmonicRow> {
             leakage,
         } => (*fundamental, harmonics, *thd, *thd_bound, *thd_n, *leakage),
     };
+    let mut out = vec![row(sine_line(h))];
     // The fundamental as the spectrum's cursor reads a tone there.
     out.push(HarmonicRow {
         text: crate::readout::row(&[
@@ -132,6 +166,7 @@ pub fn rows(h: &SpecHarmonics, scale: LevelScale) -> Vec<HarmonicRow> {
             level_text(fundamental, scale, Quantity::Tone),
         ]),
         order: Some(1),
+        absent: false,
     });
     // A row per order, each at its own place whether it is resolved or not: a harmonic
     // that dips under its floor and comes back must not move the rows the eye is on.
@@ -145,6 +180,7 @@ pub fn rows(h: &SpecHarmonics, scale: LevelScale) -> Vec<HarmonicRow> {
         out.push(HarmonicRow {
             text: format!("{}  {text}", order_name(k.order)),
             order: Some(k.order),
+            absent: false,
         });
     }
     out.push(row(match thd {
@@ -190,7 +226,7 @@ pub(crate) fn harmonics_of(
             };
             Some(SpectrumHarmonics {
                 name,
-                rows: rows(h, t.scale),
+                rows: rows(h, t.scale, t.freqs.last().copied().unwrap_or(f64::INFINITY)),
                 marks,
             })
         })
@@ -330,7 +366,11 @@ pub(crate) fn harmonics_plate(
     let colored: Vec<(String, Color)> = lines
         .iter()
         .map(|l| {
-            let color = l.order.map_or(theme.text, |k| order_color(theme, k));
+            let color = match l.order {
+                _ if l.absent => theme.text_dim,
+                Some(k) => order_color(theme, k),
+                None => theme.text,
+            };
             (l.text.clone(), color)
         })
         .collect();

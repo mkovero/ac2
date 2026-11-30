@@ -28,7 +28,7 @@ pub(super) fn tracked_marks(
     };
     let peaks =
         crate::spectrum::tracked_peaks(std::slice::from_ref(t), xm, None, plot, false, false);
-    let Some(p) = peaks.first().filter(|p| !p.rows.is_empty()) else {
+    let Some(p) = peaks.first() else {
         return (peaks, None, None);
     };
     if !view.chrome.peak_marks() {

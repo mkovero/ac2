@@ -104,7 +104,14 @@ pub(crate) fn list_plate(
     let place = &view.plates.peaks;
     let lines: Vec<(String, Color)> = list
         .split('\n')
-        .map(|l| (l.to_string(), theme.text))
+        // A place without a peak keeps its row, dim: it is no reading.
+        .map(|l| {
+            let empty = l.ends_with(crate::format::NO_VALUE);
+            (
+                l.to_string(),
+                if empty { theme.text_dim } else { theme.text },
+            )
+        })
         .collect();
     let texts: Vec<&str> = lines.iter().map(|l| l.0.as_str()).collect();
     let (w, h) = Metrics::new(theme, place.scale()).size(&texts);

@@ -202,7 +202,11 @@ fn alone_the_harmonics_plate_and_the_split_leaves_it_to_the_spectrum() {
     let s = at(&view);
     assert_eq!(
         s.harmonic_list.as_deref(),
-        Some("sine 1000 Hz · between bins\nnot read: a rectangular window needs the sine on a bin")
+        Some(
+            "sine 1000 Hz · not read: a rectangular window needs the sine on a bin\n\
+             H1  —\nH2  —\nH3  —\nH4  —\nH5  —\nH6  —\nH7  —\nH8  —\nH9  —\nH10  —\n\
+             THD  —\nTHD+N  —"
+        )
     );
     let b = s.harmonics_box.expect("the harmonics plate");
     assert_eq!(b.kind, crate::plate::PlateKind::Harmonics);

@@ -837,7 +837,7 @@ pub fn transfer_scene(
     };
     let (extremes_list, extremes_box) = extremes
         .as_ref()
-        .filter(|e| view.chrome.peak_marks() && !(e.max.is_empty() && e.min.is_empty()))
+        .filter(|_| view.chrome.peak_marks())
         .zip(mag)
         .map(|(e, p)| {
             let text = extremes::list_text(e, shown.len() > 1);

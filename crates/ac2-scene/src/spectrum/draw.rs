@@ -370,7 +370,6 @@ pub(crate) fn spectrum_scene_in(
         .iter()
         .filter(|t| t.tracked.is_some())
         .zip(&peaks)
-        .filter(|(_, p)| !(p.rows.is_empty() && p.dips.is_empty()))
         .collect();
     let peak_list = (marks_on && !listed.is_empty()).then(|| list_text(&listed, true));
     let peaks_box = peak_list
