@@ -1,0 +1,184 @@
+//! Another client's layout that comes while this app's wheel or drag gesture goes on: kept,
+//! and merged with the gesture once it rests only where both have the same panes in the
+//! same places; else theirs stands whole.
+
+use super::meas_layout::*;
+use super::*;
+use ac2_proto::model::layout as wire;
+use ac2_scene::view::IrMode;
+
+/// Measurement 2 selected with its IR loaded, every pane of its layout on the linear IR
+/// view; the wheel zooms the `n`th pane in reading order, not yet rested.
+fn zoomed(t: &mut T, n: usize) -> (PaneId, f64) {
+    t.connect(rig());
+    select(t, 2);
+    t.conn(super::ir_nav_tests::ir_event(2));
+    for p in t.st.layout.panes() {
+        t.st.layout.view_mut(p).expect("the pane").modes.transfer =
+            TransferView::Ir(IrMode::Linear);
+    }
+    let pane = t.st.layout.root.reading_order()[n];
+    let start = t.st.now_s;
+    for i in 0..3 {
+        t.st.apply(
+            Msg::IrNav(
+                pane,
+                IrNavMsg::Zoom {
+                    about_ms: 0.0,
+                    factor: 1.2,
+                },
+            ),
+            &t.keys,
+        );
+        t.st.apply(
+            Msg::Tick {
+                now_s: start + 0.05 * f64::from(i),
+                dt_s: 0.016,
+            },
+            &t.keys,
+        );
+    }
+    assert!(t.st.pane_modes(pane).ir.time_ms.is_some());
+    (pane, start)
+}
+
+fn rest(t: &mut T, start: f64) -> Vec<Request> {
+    t.st.apply(
+        Msg::Tick {
+            now_s: start + 1.0,
+            dt_s: 0.016,
+        },
+        &t.keys,
+    )
+}
+
+/// The panes as before the gesture with `f` applied: another client's edit of them.
+fn theirs(before: &PaneLayout, f: impl Fn(&mut wire::LayoutPane)) -> PaneLayout {
+    let mut l = before.clone();
+    for p in l.panes_mut() {
+        p.display.ir_axes = Default::default();
+        f(p);
+    }
+    l
+}
+
+fn arrive(t: &mut T, l: &PaneLayout) -> Vec<Request> {
+    let mut s = rig();
+    s.measurements[1].layout = Some(l.clone());
+    t.conn(mirror(s))
+}
+
+/// Same panes in the same places: their edit and the gesture's axes both stand, stored.
+#[test]
+fn the_same_panes_merge_theirs_and_the_gestures() {
+    let mut t = T::fresh();
+    let (pane, start) = zoomed(&mut t, 0);
+    let moved = t.st.pane_modes(pane).ir;
+    let l = theirs(&t.st.pane_layout(), |p| p.min_max = true);
+    assert!(layout_calls(&arrive(&mut t, &l)).is_empty());
+    let calls = layout_calls(&rest(&mut t, start));
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    let sent = calls[0].1.clone().expect("a layout");
+    assert!(sent.panes().iter().all(|p| p.min_max), "theirs");
+    // Shown anew: the panes have new ids, in the same places.
+    let order = t.st.layout.root.reading_order();
+    assert_eq!(t.st.pane_modes(order[0]).ir, moved, "ours");
+    assert_eq!(sent, t.st.pane_layout());
+}
+
+/// A call of this app's unanswered when theirs comes: theirs is kept for the merge, not
+/// dropped and then overwritten by the gesture's store.
+#[test]
+fn theirs_during_an_unanswered_call_of_ours_survives() {
+    let mut t = T::fresh();
+    let (_, start) = zoomed(&mut t, 0);
+    let mut out = Vec::new();
+    t.st.store_layout(MeasId(2), &mut out);
+    assert_eq!(layout_calls(&out).len(), 1, "a call in flight");
+    let l = theirs(&t.st.pane_layout(), |p| p.min_max = true);
+    arrive(&mut t, &l);
+    let r = rest(&mut t, start);
+    // Sent at once or queued behind the call in flight: either way it is the merge.
+    let stored = layout_calls(&r)
+        .into_iter()
+        .map(|c| c.1)
+        .chain(
+            t.st.rig
+                .layout_queue
+                .queued
+                .get(&MeasId(2))
+                .cloned()
+                .map(Some),
+        )
+        .last()
+        .flatten()
+        .expect("stored");
+    assert!(stored.panes().iter().all(|p| p.min_max), "{stored:?}");
+}
+
+/// Their panes laid out otherwise (a pane added): theirs is shown whole and the gesture's
+/// axes are dropped; nothing is stored over theirs.
+#[test]
+fn a_restructured_layout_of_theirs_wins_whole() {
+    let mut t = T::fresh();
+    let (_, start) = zoomed(&mut t, 0);
+    let before = t.st.pane_layout();
+    let plain = theirs(&before, |_| {});
+    let l = PaneLayout::Split {
+        axis: wire::SplitAxis::Row,
+        // Exact in the panes' f32 ratio, so theirs compares equal as shown.
+        ratio: 0.5,
+        a: Box::new(PaneLayout::Pane {
+            pane: Box::new(plain.panes()[0].clone()),
+        }),
+        b: Box::new(plain),
+    };
+    arrive(&mut t, &l);
+    let r = rest(&mut t, start);
+    assert!(layout_calls(&r).is_empty(), "{r:?}");
+    assert_eq!(t.st.pane_layout(), l, "theirs, whole");
+}
+
+/// Two panes alike in all but their axes: the gesture's axes stay on the pane it moved,
+/// never on its twin.
+#[test]
+fn twin_ir_panes_never_swap_axes() {
+    let mut t = T::fresh();
+    let (pane, start) = zoomed(&mut t, 1);
+    let moved = t.st.pane_modes(pane).ir;
+    let l = theirs(&t.st.pane_layout(), |p| p.min_max = true);
+    arrive(&mut t, &l);
+    let calls = layout_calls(&rest(&mut t, start));
+    let sent = calls[0].1.clone().expect("a layout");
+    let order = t.st.layout.root.reading_order();
+    assert_eq!(t.st.pane_modes(order[1]).ir, moved);
+    assert!(
+        sent.panes()[0].display.ir_axes.time_ms.is_none(),
+        "{sent:?}"
+    );
+    assert!(sent.panes()[1].display.ir_axes.time_ms.is_some());
+}
+
+/// The measurement deleted while the gesture waits to rest: nothing is stored for it.
+#[test]
+fn a_measurement_deleted_mid_gesture_stores_nothing() {
+    let mut t = T::fresh();
+    let (_, start) = zoomed(&mut t, 0);
+    let mut s = rig();
+    s.measurements.retain(|m| m.id != MeasId(2));
+    t.conn(mirror(s));
+    let r = rest(&mut t, start);
+    assert!(layout_calls(&r).iter().all(|c| c.0 != MeasId(2)), "{r:?}");
+    assert!(t.st.rig.layout_queue.gesture.is_none());
+}
+
+/// The link dropped: the gesture and its rest go with the calls in flight.
+#[test]
+fn a_link_drop_clears_the_gesture() {
+    let mut t = T::fresh();
+    zoomed(&mut t, 0);
+    assert!(t.st.rig.layout_queue.gesture.is_some());
+    t.st.rig.forget_layout_calls();
+    assert!(t.st.rig.layout_queue.gesture.is_none());
+    assert!(t.st.rig.layout_queue.due.is_none());
+}

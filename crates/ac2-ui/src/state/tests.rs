@@ -798,6 +798,7 @@ mod ir_nav_tests;
 mod cam3d;
 
 mod conn_focus;
+mod gesture_merge;
 mod settings;
 
 mod eq_edits;

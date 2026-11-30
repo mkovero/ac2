@@ -448,59 +448,6 @@ fn ir_zoomed(t: &mut T) -> (PaneId, f64) {
     (pane, start)
 }
 
-/// Another client splits the panes while this app's wheel gesture goes on: once it rests,
-/// the panes show their split with the gesture's axes on top, and that is stored.
-#[test]
-fn another_clients_split_during_a_gesture_survives_with_its_axes() {
-    let mut t = T::fresh();
-    let (pane, start) = ir_zoomed(&mut t);
-    let moved = t.st.pane_modes(pane).ir;
-    let before = t.st.pane_layout();
-    let ours = before.panes()[0].clone();
-    let mut theirs_pane = ours.clone();
-    theirs_pane.display.ir_axes = Default::default();
-    theirs_pane.transfer_view = wire::TransferView::Magnitude;
-    let mut theirs = PaneLayout::Split {
-        axis: wire::SplitAxis::Row,
-        ratio: 0.3,
-        a: Box::new(PaneLayout::Pane {
-            pane: Box::new(theirs_pane.clone()),
-        }),
-        b: Box::new(before.clone()),
-    };
-    // Their copy of the panes is from before the gesture.
-    if let PaneLayout::Split { b, .. } = &mut theirs {
-        for p in b.panes_mut() {
-            p.display.ir_axes = Default::default();
-        }
-    }
-    let mut s = rig();
-    s.measurements[1].layout = Some(theirs.clone());
-    let r = t.conn(mirror(s));
-    assert!(layout_calls(&r).is_empty(), "{r:?}");
-    assert_eq!(t.st.pane_modes(pane).ir, moved, "still under the pointer");
-    let r = t.st.apply(
-        Msg::Tick {
-            now_s: start + 1.0,
-            dt_s: 0.016,
-        },
-        &t.keys,
-    );
-    let calls = layout_calls(&r);
-    assert_eq!(calls.len(), 1, "{r:?}");
-    let sent = calls[0].1.clone().expect("a layout");
-    assert_eq!(sent, t.st.pane_layout(), "shown as stored");
-    assert_eq!(sent.panes().len(), before.panes().len() + 1, "their split");
-    let PaneLayout::Split { ratio, .. } = &sent else {
-        panic!("{sent:?}")
-    };
-    assert!((ratio - 0.3).abs() < 1e-6);
-    // Their new pane is as they made it; the gesture's pane has its axes.
-    assert_eq!(sent.panes()[0].display.ir_axes, theirs_pane.display.ir_axes);
-    assert_eq!(sent.panes()[1].display.ir_axes, ours.display.ir_axes);
-    assert!(sent.panes()[1].display.ir_axes.time_ms.is_some());
-}
-
 /// Panes replaced while a gesture waits to rest (here by another layout shown) still
 /// store the gesture's layout on its measurement.
 #[test]

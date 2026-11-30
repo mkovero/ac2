@@ -17,97 +17,101 @@ pub(crate) struct Gesture {
     pub(super) theirs: Option<PaneLayout>,
 }
 
-/// Every pane of `l`, to change in place.
-fn each_pane_mut(l: &mut PaneLayout, f: &mut impl FnMut(&mut wire::LayoutPane)) {
-    match l {
-        PaneLayout::Pane { pane } => f(pane),
-        PaneLayout::Split { a, b, .. } => {
-            each_pane_mut(a, f);
-            each_pane_mut(b, f);
-        }
-    }
-}
-
-/// The split ratios `ours` moved away from `base` carried onto `theirs`, where all three
-/// still split the same way.
-fn merge_ratios(base: &PaneLayout, ours: &PaneLayout, theirs: &mut PaneLayout) {
-    if let (
-        PaneLayout::Split {
-            axis: ab,
-            ratio: rb,
-            a: ba,
-            b: bb,
-        },
-        PaneLayout::Split {
-            axis: ao,
-            ratio: ro,
-            a: oa,
-            b: ob,
-        },
-        PaneLayout::Split {
-            axis: at,
-            ratio: rt,
-            a: ta,
-            b: tb,
-        },
-    ) = (base, ours, theirs)
-        && ab == ao
-        && ab == at
-    {
-        if rb != ro {
-            *rt = *ro;
-        }
-        merge_ratios(ba, oa, ta);
-        merge_ratios(bb, ob, tb);
-    }
-}
-
-/// Panes `a` and `b` alike in all a gesture leaves alone: their view, content and chrome.
+/// What a pane is, whatever it shows it with: its kind and what it shows.
 fn same_pane(a: &wire::LayoutPane, b: &wire::LayoutPane) -> bool {
-    let bare = |p: &wire::LayoutPane| {
-        let mut p = p.clone();
-        p.display.ir_axes = Default::default();
-        p.levels = Default::default();
-        p.plates = Default::default();
-        p
-    };
-    bare(a) == bare(b)
+    a.kind == b.kind && a.content == b.content
 }
 
-/// Another client's layout `theirs` with this app's gesture (`base` → `ours`) on top. A
-/// gesture moves a pane's IR axes, level axes and plates or a split's ratio and nothing else, so only
-/// those fields it changed are carried over: onto the pane of `theirs` that shows what the
-/// gesture's pane showed (the same in all a gesture leaves alone; where several are, the first in reading order), and
-/// onto a split both still have. The rest is theirs: their splits, panes and settings stand.
+/// `a` and `b` split the same way, with the same panes in the same places (ratios and
+/// pane settings aside).
+fn same_structure(a: &PaneLayout, b: &PaneLayout) -> bool {
+    match (a, b) {
+        (PaneLayout::Pane { pane: a }, PaneLayout::Pane { pane: b }) => same_pane(a, b),
+        (
+            PaneLayout::Split {
+                axis: xa,
+                a: aa,
+                b: ab,
+                ..
+            },
+            PaneLayout::Split {
+                axis: xb,
+                a: ba,
+                b: bb,
+                ..
+            },
+        ) => xa == xb && same_structure(aa, ba) && same_structure(ab, bb),
+        _ => false,
+    }
+}
+
+/// What the gesture (`base` → `ours`) changed carried onto `out`, place by place: a split's
+/// ratio, a pane's IR axes, level axes and plates (all a gesture moves). The three have the
+/// same structure.
+fn carry(base: &PaneLayout, ours: &PaneLayout, out: &mut PaneLayout) {
+    match (base, ours, out) {
+        (
+            PaneLayout::Pane { pane: b },
+            PaneLayout::Pane { pane: o },
+            PaneLayout::Pane { pane: t },
+        ) => {
+            if b.display.ir_axes != o.display.ir_axes {
+                t.display.ir_axes = o.display.ir_axes;
+            }
+            if b.levels != o.levels {
+                t.levels = o.levels;
+            }
+            if b.plates != o.plates {
+                t.plates = o.plates;
+            }
+        }
+        (
+            PaneLayout::Split {
+                ratio: rb,
+                a: ba,
+                b: bb,
+                ..
+            },
+            PaneLayout::Split {
+                ratio: ro,
+                a: oa,
+                b: ob,
+                ..
+            },
+            PaneLayout::Split {
+                ratio: rt,
+                a: ta,
+                b: tb,
+                ..
+            },
+        ) => {
+            if rb != ro {
+                *rt = *ro;
+            }
+            carry(ba, oa, ta);
+            carry(bb, ob, tb);
+        }
+        _ => {}
+    }
+}
+
+/// Another client's layout `theirs` with this app's gesture (`base` → `ours`) on top, when
+/// `theirs` has the same panes in the same places as `base`: then each change of the
+/// gesture lands on the pane or split it was made on, and the rest is theirs. Laid out
+/// otherwise (a pane added, removed, moved or showing something else) there is no telling
+/// which of their panes the gesture's was, and `None`: theirs stands whole. An axis zoom
+/// lost is redone in a moment; one put on another pane misleads.
 pub(super) fn merge_gesture(
     base: &PaneLayout,
     ours: &PaneLayout,
     theirs: &PaneLayout,
-) -> PaneLayout {
-    let mut out = theirs.clone();
-    merge_ratios(base, ours, &mut out);
-    let (base, ours) = (base.panes(), ours.panes());
-    if base.len() != ours.len() {
-        return out;
+) -> Option<PaneLayout> {
+    if !(same_structure(base, theirs) && same_structure(base, ours)) {
+        return None;
     }
-    let mut used = vec![false; base.len()];
-    each_pane_mut(&mut out, &mut |p| {
-        let Some(i) = (0..base.len()).find(|&i| !used[i] && same_pane(base[i], p)) else {
-            return;
-        };
-        used[i] = true;
-        let (b, o) = (base[i], ours[i]);
-        if b.display.ir_axes != o.display.ir_axes {
-            p.display.ir_axes = o.display.ir_axes;
-        }
-        if b.levels != o.levels {
-            p.levels = o.levels;
-        }
-        if b.plates != o.plates {
-            p.plates = o.plates;
-        }
-    });
-    out
+    let mut out = theirs.clone();
+    carry(base, ours, &mut out);
+    Some(out)
 }
 
 impl AppState {
@@ -126,29 +130,41 @@ impl AppState {
 
     /// A dragged split sent now (before anything else changes the panes). Another
     /// client's layout that came meanwhile is shown with the gesture on top and that is
-    /// stored; panes that no longer show the measurement (replaced meanwhile) still store
-    /// the gesture's last layout, so its edit is not lost.
+    /// stored, or shown alone where the two cannot be merged ([`merge_gesture`]); panes that
+    /// no longer show the measurement (replaced meanwhile) still store the gesture's last
+    /// layout, so its edit is not lost. A measurement deleted meanwhile has no layout to
+    /// store.
     pub(in crate::state) fn flush_layout_drag(&mut self, out: &mut Vec<Request>) {
         let Some((id, _)) = self.rig.layout_queue.due.take() else {
             return;
         };
         let g = self.rig.layout_queue.gesture.take();
+        if self.meas(id).is_none() {
+            return;
+        }
         match g {
             Some(Gesture {
                 base,
                 ours,
                 theirs: Some(theirs),
             }) => {
-                let merged = merge_gesture(&base, &ours, &theirs);
                 self.rig.layout_queue.calls.retain(|c| c.meas != id);
-                if self.panes_show(id) {
-                    if !self.on_screen(&merged) {
-                        self.show_layout(&merged);
+                self.rig.layout_queue.queued.remove(&id);
+                match merge_gesture(&base, &ours, &theirs) {
+                    Some(merged) if self.panes_show(id) => {
+                        if !self.on_screen(&merged) {
+                            self.show_layout(&merged);
+                        }
+                        // What the panes show, as the daemon will send it back.
+                        self.store_layout(id, out);
                     }
-                    // What the panes show, as the daemon will send it back.
-                    self.store_layout(id, out);
-                } else {
-                    self.store_given(id, merged, out);
+                    Some(merged) => self.store_given(id, merged, out),
+                    // Theirs is what the daemon holds: shown, nothing stored over it.
+                    None => {
+                        if self.panes_show(id) && !self.on_screen(&theirs) {
+                            self.show_layout(&theirs);
+                        }
+                    }
                 }
             }
             Some(g) if !self.panes_show(id) => self.store_given(id, g.ours, out),

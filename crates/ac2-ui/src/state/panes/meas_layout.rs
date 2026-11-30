@@ -303,6 +303,16 @@ impl AppState {
                 .retain(|c| !(c.answered && c.applied));
             return;
         }
+        // A drag or gesture under way keeps the panes still under the pointer: another
+        // client's layout waits for it to rest, the latest kept, and is then shown with the
+        // gesture on top ([`merge_gesture`]). Kept even while a call of this app's is
+        // unanswered: the gesture's store is made with it, and would otherwise overwrite it.
+        if self.rig.layout_queue.due.is_some_and(|(id, _)| id == owner) {
+            if let Some(g) = self.rig.layout_queue.gesture.as_mut() {
+                g.theirs = theirs;
+            }
+            return;
+        }
         // While a call of this app's is unanswered, the daemon's copy is older than the
         // screen: the last call made wins.
         if self.rig.layout_queue.queued.contains_key(&owner)
@@ -313,15 +323,6 @@ impl AppState {
                 .iter()
                 .any(|c| c.meas == owner && !c.answered)
         {
-            return;
-        }
-        // A drag or gesture under way keeps the panes still under the pointer: another
-        // client's layout waits for it to rest, the latest kept, and is then shown with the
-        // gesture on top ([`merge_gesture`]).
-        if self.rig.layout_queue.due.is_some_and(|(id, _)| id == owner) {
-            if let Some(g) = self.rig.layout_queue.gesture.as_mut() {
-                g.theirs = theirs;
-            }
             return;
         }
         // Another client's edit.
@@ -907,6 +908,7 @@ impl RigState {
         self.layout_queue.calls.clear();
         self.layout_queue.queued.clear();
         self.layout_queue.due = None;
+        self.layout_queue.gesture = None;
     }
 }
 
