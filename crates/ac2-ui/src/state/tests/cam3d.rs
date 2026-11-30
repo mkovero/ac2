@@ -350,3 +350,38 @@ fn k_steps_the_spike_spacing_in_3d_only() {
     t.key("Shift+K");
     assert_eq!(t.st.prefs.spike_spacing, S::Loosest);
 }
+
+/// The smoothing presets and Off act on the 3D view's measurement (its next rows come
+/// smoothed); K stays the spike spacing there and G steps the view, the smoothing kept.
+#[test]
+fn the_smoothing_presets_reach_the_3d_view() {
+    let mut t = on_3d();
+    let smoothing = |t: &T| match &t.st.pane_meas(t.st.layout.focus).unwrap().config.kind {
+        MeasKind::Spectrum { config } => config.smoothing,
+        k => panic!("{k:?}"),
+    };
+    let keys = t.keys.clone();
+    let r = t.st.apply(Msg::Command(CommandId::Smooth6), &keys);
+    t.answer(&r);
+    assert_eq!(smoothing(&t), Some(SmoothingFraction::Sixth));
+    let r = t.st.apply(Msg::Command(CommandId::SmoothCoarser), &keys);
+    t.answer(&r);
+    assert_eq!(smoothing(&t), Some(SmoothingFraction::Third));
+    // K is the spike spacing here, not the smoothing.
+    let r = t.key("K");
+    t.answer(&r);
+    assert_eq!(smoothing(&t), Some(SmoothingFraction::Third));
+    // G leaves the 3D view and comes back; the smoothing stays.
+    for _ in 0..3 {
+        let r = t.key("G");
+        t.answer(&r);
+    }
+    assert_eq!(
+        t.st.kind_modes(PaneKind::Spectrum).spectrum,
+        SpectrumMode::Spectrograph3d
+    );
+    assert_eq!(smoothing(&t), Some(SmoothingFraction::Third));
+    let r = t.st.apply(Msg::Command(CommandId::SmoothOff), &keys);
+    t.answer(&r);
+    assert_eq!(smoothing(&t), None);
+}

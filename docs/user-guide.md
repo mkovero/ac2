@@ -2288,6 +2288,10 @@ per frequency and moment, as tall as its level. **G** once more is the spectrum 
   and rows scale together, so the floor keeps its look: tighter is finer in frequency and
   time at more GPU time; looser is fewer, wider-apart spikes. Both halves of a mirrored view
   follow it, and so does an exported PNG.
+- **Smoothing** in the 3D view: palette *Smoothing 1/6 oct* … *Smoothing off* (and
+  *Smoothing coarser / finer*, unbound there) set the measurement's smoothing as on the
+  spectrum; the rows that arrive after it are smoothed, the older ones stay as they came.
+  **G** never changes it.
 - **A Raspberry Pi (V3D GPU) has no 3D view**: it cannot fill the spikes in time even on
   *Bare*. **G** / **Shift+G** skip it, a layout that names it shows the 2D spectrograph with
   *3D needs a faster GPU* in its caption, and 3D quality reads *unavailable on this GPU*.
