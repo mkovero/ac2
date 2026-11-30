@@ -228,6 +228,10 @@ pub struct AppState {
     /// The shown rig's sample rate when the app last looked: a range reaching above a new
     /// rate's Nyquist frequency is cut there.
     pub(crate) freq_rate: Option<u32>,
+    /// A range cut at a rig's Nyquist frequency (the cut, as shown) and the operator's
+    /// range it was cut from: while the view stays on the cut, the operator's range is what
+    /// is saved and what a faster rig shows again. Navigating away drops it.
+    pub(crate) freq_uncut: Option<(FreqRange, FreqRange)>,
     /// The 3D spectrograph's tier on this machine's GPU (Settings › 3D quality may override
     /// it); set by the app from the adapter. `None`: the GPU has no 3D view.
     pub auto_tier: Option<ac2_scene::primitives::SkylineTier>,
@@ -357,6 +361,7 @@ impl AppState {
             nav: FreqNav::new(FreqRange::default()),
             freq_home: FreqRange::default(),
             freq_rate: None,
+            freq_uncut: None,
             auto_tier: Some(ac2_scene::primitives::SkylineTier::Full),
             layout: Layout::default(),
             level_axes: Default::default(),

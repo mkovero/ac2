@@ -791,11 +791,23 @@ impl AppState {
             && rate != self.freq_rate
         {
             self.freq_rate = rate;
-            let cut = self.nav.target.below(f64::from(r) / 2.0);
+            // The operator's range, not the cut a slower rig made of it.
+            let chosen = self.chosen_freq();
+            let cut = chosen.below(f64::from(r) / 2.0);
+            self.freq_uncut = (cut != chosen).then_some((cut, chosen));
             if cut != self.nav.target {
                 self.nav = crate::anim::FreqNav::new(cut);
                 self.view.freq = cut;
             }
+        }
+    }
+
+    /// The frequency range the operator chose: the one shown, unless it is a rig's cut of
+    /// a wider one ([`AppState::freq_uncut`]), which is what was chosen.
+    pub(in crate::state) fn chosen_freq(&self) -> ac2_scene::view::FreqRange {
+        match self.freq_uncut {
+            Some((cut, chosen)) if cut == self.nav.target => chosen,
+            _ => self.nav.target,
         }
     }
 }

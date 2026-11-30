@@ -171,7 +171,7 @@ impl AppState {
             fullscreen: self.fullscreen,
             panes_only: self.panes_only,
             hidden,
-            freq: self.nav.target,
+            freq: self.chosen_freq(),
         }
     }
 
@@ -412,6 +412,7 @@ impl AppState {
         self.nav = crate::anim::FreqNav::new(l.freq);
         self.view.freq = l.freq;
         self.freq_rate = None;
+        self.freq_uncut = None;
         self.layout.maximized = l.maximized;
         self.fullscreen = l.fullscreen;
         self.panes_only = l.fullscreen && l.panes_only;

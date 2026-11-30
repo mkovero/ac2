@@ -241,6 +241,8 @@ fn a_kept_range_above_the_rigs_nyquist_is_cut() {
         });
         assert_eq!(t.st.nav.target, freq);
         t.connect(rig());
+        // Saved as kept: the next start on a faster rig shows it whole.
+        assert_eq!(t.st.layout_prefs().freq, freq);
         t.st.nav.target
     };
     let high = FreqRange {
