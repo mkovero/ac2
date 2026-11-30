@@ -237,6 +237,27 @@ pub enum StampUse {
     OutOfOrder,
 }
 
+/// A stamp against the servo's line, from [`Servo::observe_stamp`]: what was done with it
+/// and how far from the line it lay.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stamp {
+    pub used: StampUse,
+    /// `None` for a stamp that started the line or came out of order: nothing predicted it.
+    pub innovation: Option<Innovation>,
+}
+
+/// How far a stamp lay from the servo's prediction, in seconds of input at the nominal rate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Innovation {
+    /// The stamp's input index less the one the line predicts at its media time, over the
+    /// nominal rate. Positive: the input is ahead of the line at the stamp's time, i.e. the
+    /// stamp gives its input index an earlier media time than the line does.
+    pub ahead_s: f64,
+    /// [`ServoConfig::stamp_gate`] times the innovation's sd, s: beyond `±gate_s` the stamp
+    /// is an [`StampUse::Outlier`].
+    pub gate_s: f64,
+}
+
 /// What [`Servo::observe_audio`] did with an observation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AudioUse {
@@ -487,14 +508,18 @@ impl Servo {
     /// standing for the input since the one before (by index, so the weight does not depend
     /// on the block length), and a stamp after missing ones for no more than the spacing
     /// before them, since it is still one block's capture time.
-    pub fn observe_stamp(&mut self, input_index: u64, at: MediaTime) -> StampUse {
+    pub fn observe_stamp(&mut self, input_index: u64, at: MediaTime) -> Stamp {
         let m = self.media(at);
+        let unpredicted = |used| Stamp {
+            used,
+            innovation: None,
+        };
         let Some(t) = self.track.as_mut() else {
             self.start(input_index, m);
-            return StampUse::Started;
+            return unpredicted(StampUse::Started);
         };
         if input_index <= t.last_index {
-            return StampUse::OutOfOrder;
+            return unpredicted(StampUse::OutOfOrder);
         }
         let gap = (input_index - t.last_index) as f64 / self.fs;
         let spacing = t.last_spacing.map_or(gap, |s| gap.min(s));
@@ -514,6 +539,10 @@ impl Servo {
         }
         let c = self.cfg.stamp_gate * s.sqrt();
         let outlier = nu.abs() > c;
+        let innovation = Some(Innovation {
+            ahead_s: nu / self.fs,
+            gate_s: c / self.fs,
+        });
         if !t.acquired {
             // While the line is still being found a stamp at the gate would bend it for
             // minutes, so one beyond the gate is set aside; stamps that stay beyond it for
@@ -522,9 +551,15 @@ impl Servo {
                 let since = *t.outlier_since.get_or_insert(m);
                 if fix::to_f64(m - since) / self.fs >= self.cfg.acquire_min_s {
                     self.start(input_index, m);
-                    return StampUse::Started;
+                    return Stamp {
+                        used: StampUse::Started,
+                        innovation,
+                    };
                 }
-                return StampUse::Outlier;
+                return Stamp {
+                    used: StampUse::Outlier,
+                    innovation,
+                };
             }
             t.outlier_since = None;
         }
@@ -546,7 +581,7 @@ impl Servo {
         {
             t.acquired = true;
         }
-        used
+        Stamp { used, innovation }
     }
 
     /// The first stamp after a (re)start: the nominal line through it, the phase from it.

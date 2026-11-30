@@ -131,6 +131,7 @@ struct InputState {
     late_at: VecDeque<(Instant, u32)>,
     /// Since when every frame arrived late.
     late_run: Option<Instant>,
+    late_log: count::LateEpisode,
     /// Since when every frame landed more than a link offset ahead of this rig's newest block.
     ahead_run: Option<Instant>,
     slips: u32,
@@ -155,6 +156,8 @@ struct InputState {
     /// The last block took this input from the count path though its rig is engaged: the
     /// servo did not place it (acquiring, or a pull that faulted), or it was the hand-over.
     counted: bool,
+    /// This rig's index where the column last went to the count path.
+    counted_from: u64,
     /// The last block was the hand-over: k is still the anchor's, so the first placed block
     /// moves the map by the drift since the anchor, a slip.
     handing: bool,
@@ -269,6 +272,7 @@ impl Joiner {
                 late: 0,
                 late_at: VecDeque::new(),
                 late_run: None,
+                late_log: count::LateEpisode::default(),
                 ahead_run: None,
                 slips: 0,
                 last_slip: None,
@@ -282,6 +286,7 @@ impl Joiner {
                 pulled: None,
                 hole: None,
                 counted: false,
+                counted_from: 0,
                 handing: false,
                 reanchored_from: None,
                 gap_at: None,
@@ -636,14 +641,16 @@ impl Joiner {
             {
                 // Late only for a frame that came after a block wanting it was released;
                 // one that never came is loss, a gap.
-                let late_frame = t.push(h.start_sample, &a.samples, gap) && t.on_track;
+                let late_frame = t
+                    .push(h.start_sample, &a.samples, gap)
+                    .filter(|_| t.on_track);
                 if gap && t.on_track {
                     i.gap_at = Some(now);
                 }
                 quiet = t.on_track && !i.counted;
                 owned = t.on_track && !i.handing;
-                if late_frame && quiet {
-                    late(i, now);
+                if let Some(n) = late_frame.filter(|_| quiet) {
+                    late(i, now, -(n as f64) / self.rate, true);
                 }
             }
             let start = h.start_sample as i64 + k;
@@ -652,8 +659,9 @@ impl Joiner {
             let shadow = quiet
                 || i.gap_at
                     .is_some_and(|t| now.duration_since(t) < 2 * DRY_AFTER);
+            let margin = (start - released as i64) as f64 / self.rate;
             if stop <= released as i64 {
-                behind(i, now, shadow);
+                behind(i, now, shadow, margin);
                 if i.late_run
                     .is_some_and(|t| now.duration_since(t) >= DRY_AFTER)
                 {
@@ -664,7 +672,7 @@ impl Joiner {
                 continue;
             }
             if start < released as i64 {
-                behind(i, now, shadow);
+                behind(i, now, shadow, margin);
             } else {
                 i.late_run = None;
             }
@@ -787,6 +795,15 @@ impl Joiner {
             .inputs
             .iter_mut()
             .map(|i| {
+                if let Some(e) = i.late_log.end(now) {
+                    tracing::info!(
+                        "remote input {}: late frames over: {} in {:.1} s, worst arrival margin {:+.1} ms",
+                        i.slot,
+                        e.frames,
+                        e.span.as_secs_f64(),
+                        e.worst_s * 1e3
+                    );
+                }
                 while i
                     .late_at
                     .front()

@@ -99,9 +99,10 @@ impl InputTrack {
     /// A frame of the remote rig from index `start`. After a gap on the remote rig its index
     /// no longer counts its capture, so the resampler starts over. Frames lost on the link
     /// leave the index counting: zeros hold their place, remembered as a hole, so the
-    /// retained input the released blocks still need (a link offset behind) is kept. True
-    /// when the frame is late: a block that wanted it was released without it.
-    pub(crate) fn push(&mut self, start: u64, samples: &[f32], gap: bool) -> bool {
+    /// retained input the released blocks still need (a link offset behind) is kept. Where
+    /// the frame is late (a block that wanted it was released without it), how many of its
+    /// samples the released blocks had wanted.
+    pub(crate) fn push(&mut self, start: u64, samples: &[f32], gap: bool) -> Option<u64> {
         let lost = start.checked_sub(self.expect);
         let fill = lost
             .filter(|&n| self.live && !gap && (n == 0 || (n <= self.retained && self.hole_room())));
@@ -126,7 +127,10 @@ impl InputTrack {
                 self.needed = 0;
             }
         }
-        let late = start - self.base < self.needed;
+        let late = self
+            .needed
+            .checked_sub(start - self.base)
+            .filter(|&n| n > 0);
         self.rs.push(samples);
         self.expect = start + samples.len() as u64;
         late

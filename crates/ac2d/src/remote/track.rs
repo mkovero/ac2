@@ -14,7 +14,7 @@ use ac2_core::clock_map::StampLine;
 use ac2_core::clock_rate::RateWindow;
 use ac2_proto::units::RigId;
 use ac2_resampler::servo::{
-    MediaTime, Mode, NotReady, Servo, ServoConfig, Snapshot, StampUse, Status,
+    Innovation, MediaTime, Mode, NotReady, Servo, ServoConfig, Snapshot, StampUse, Status,
 };
 use ac2_resampler::{Pos, Step};
 
@@ -171,6 +171,37 @@ pub(crate) fn local_of_system(
     reference.0 as f64 + stamp * rate / 1e9
 }
 
+/// The last stamps' innovations, oldest first, as the step's journal line gives them: each
+/// as how much later than the servo's line its capture lies on this rig's timeline (the
+/// servo's innovation negated: a stamp late on the remote rig's clock places the capture
+/// later here, as does one early on this rig's, through its stamp line), marked where it
+/// lay beyond the gate.
+pub(crate) fn stamps_against_line(innovations: &[Option<Innovation>]) -> String {
+    let us = |s: f64| (s * 1e6).round();
+    let each: Vec<String> = innovations
+        .iter()
+        .map(|i| match i {
+            Some(i) => {
+                let beyond = if i.ahead_s.abs() > i.gate_s { "*" } else { "" };
+                format!("{:+.0} µs{beyond}", us(-i.ahead_s) + 0.0)
+            }
+            None => "none".to_owned(),
+        })
+        .collect();
+    let gates = innovations.iter().flatten().map(|i| us(i.gate_s));
+    let (lo, hi) = gates.fold((f64::INFINITY, 0.0f64), |(l, h), g| (l.min(g), h.max(g)));
+    let gate = match (lo, hi) {
+        (l, _) if l.is_infinite() => "gate unknown".to_owned(),
+        (l, h) if l == h => format!("gate ±{l:.0} µs"),
+        (l, h) => format!("gate ±{l:.0}–{h:.0} µs"),
+    };
+    format!(
+        "the last {} stamps against the line, oldest first: {} ({gate}, * beyond it; + = the capture placed later on this rig's timeline than the line predicts: the rig's stamps late, or this rig's early)",
+        innovations.len(),
+        each.join(", ")
+    )
+}
+
 /// This rig's sample `index` as media time, formed in u128: `index · 10⁹ / rate` would
 /// overflow u64 after 53 h at 96 kHz.
 fn media_of_index(index: u64, rate: u32) -> MediaTime {
@@ -283,7 +314,8 @@ pub(crate) struct RigTrack {
     /// The servo's estimate before each of the last [`STEP_OF`] stamps, oldest at `snap`:
     /// a step's ramp can pass its first stamp inside the gate, so the one put back when the
     /// stamps are a step is from before all of them, and no stamp of it is taken for rate.
-    snaps: [Option<Snapshot>; STEP_OF as usize],
+    /// With each, that stamp's innovation, for the journal when they are a step.
+    snaps: [Option<(Snapshot, Option<Innovation>)>; STEP_OF as usize],
     snap: usize,
     /// Stamps are set aside until this rig's index: a step of system time is still in a
     /// stamp line.
@@ -529,6 +561,9 @@ impl RigTrack {
             // (its phase grows through the gate within seconds, as a step's ramp does), so
             // both the rate and the phase are acquired afresh, a re-acquire like the
             // windows' own; the windows, which held the ramp too, start over.
+            tracing::info!(
+                "a tracked rig's capture stamps are taken again after {STEP_HOLD_S:.0} s set aside: the clock servo re-acquires rate and phase, its inputs taken by count until it has"
+            );
             self.step_hold = None;
             self.windows_stale = true;
             self.stepped = false;
@@ -571,15 +606,16 @@ impl RigTrack {
             return;
         };
         let window = (1u8 << STEP_OF) - 1;
-        if self.acquired_since_reset {
-            self.snaps[self.snap] = Some(servo.snapshot());
+        let kept = self.acquired_since_reset.then(|| servo.snapshot());
+        let stamp = servo.observe_stamp(newest, at);
+        if let Some(k) = kept {
+            self.snaps[self.snap] = Some((k, stamp.innovation));
             self.snap = (self.snap + 1) % self.snaps.len();
         }
-        let used = servo.observe_stamp(newest, at);
         let index = local.round().max(0.0) as u64;
         self.last_stamp_at = Some(index);
         if self.acquired_since_reset {
-            let beyond = used == StampUse::Outlier;
+            let beyond = stamp.used == StampUse::Outlier;
             let (bits, first) = self.outliers;
             let first = if bits & window == 0 { index } else { first };
             self.outliers = ((bits << 1 | u8::from(beyond)) & window, first);
@@ -587,11 +623,13 @@ impl RigTrack {
                 // The oldest kept: from before the window's first stamp. Fewer are kept when
                 // the step came within a few stamps of acquisition; the oldest of those then.
                 let n = self.snaps.len();
-                if let Some(c) = (0..n).find_map(|j| self.snaps[(self.snap + j) % n]) {
+                let kept: Vec<_> = (0..n).map(|j| self.snaps[(self.snap + j) % n]).collect();
+                if let Some((c, _)) = kept.iter().find_map(|k| *k) {
                     servo.restore(c);
                 }
+                let innovations: Vec<_> = kept.iter().map(|k| k.and_then(|k| k.1)).collect();
                 self.snaps = [None; STEP_OF as usize];
-                self.step(latest);
+                self.step(latest, &innovations);
                 return;
             }
         }
@@ -640,10 +678,11 @@ impl RigTrack {
     /// on it, or an engagement), so the stamps are set aside until the lines are clean, the
     /// servo coasting meanwhile; the placement is unvouched back to where the step can have
     /// begun.
-    fn step(&mut self, latest: u64) {
+    fn step(&mut self, latest: u64, innovations: &[Option<Innovation>]) {
         let rate = f64::from(self.rate);
         tracing::warn!(
-            "a tracked rig's capture stamps jumped against the clock servo's line (a step of system time on either rig, or of rate): set aside for {STEP_HOLD_S:.0} s, its inputs taken by count"
+            "a tracked rig's capture stamps jumped against the clock servo's line (a step of system time on either rig, or of rate): set aside for {STEP_HOLD_S:.0} s, its inputs taken by count; {}",
+            stamps_against_line(innovations)
         );
         let from = self.outliers.1.saturating_sub((STEP_REACH_S * rate) as u64);
         self.vouched = Some(self.vouched.map_or(from, |v| v.min(from)));
@@ -752,9 +791,14 @@ impl RigTrack {
                 continue;
             }
             tracing::info!(
-                "clock servo re-acquires: {rate_ppm:+.2} ppm against {:+.2} ppm over the last {:.0} s",
+                "clock servo re-acquires: {rate_ppm:+.2} ppm against {:+.2} ppm over the last {:.0} s{}",
                 r.ppm,
-                r.span_s
+                r.span_s,
+                if self.engaged {
+                    ", its inputs taken by count until it has"
+                } else {
+                    ""
+                }
             );
             self.full_reset(latest);
             self.reacquired += 1;

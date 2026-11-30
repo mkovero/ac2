@@ -15,6 +15,11 @@ use crate::fanout::Block;
 use crate::remote::ColumnMarks;
 use ac2_core::clock_rate::RateWindow;
 
+/// A return to the servo after a counted stretch this long is told in the journal: a hold
+/// or a re-acquire lasts this long at least, while a block or two the servo placed beyond
+/// the audio held (which the count path covers) would be a line per block.
+const BACK_LOGGED_S: f64 = 1.0;
+
 impl Joiner {
     /// The tracked inputs' outputs for block `b`, pulled where each rig's servo places it. A
     /// block of an engaged rig that the servo does not place (still acquiring, a pull before
@@ -48,6 +53,7 @@ impl Joiner {
                 // it, the servo's from the next.
                 t.on_track = true;
                 i.counted = true;
+                i.counted_from = b.start_sample;
                 i.handing = true;
                 marks.count_placed(col, rig.rig, i.k);
                 continue;
@@ -116,6 +122,7 @@ impl Joiner {
                 // from there.
                 if !std::mem::replace(&mut i.counted, true) {
                     marks.switched(col);
+                    i.counted_from = b.start_sample;
                 }
                 marks.count_placed(col, rig.rig, i.k);
                 continue;
@@ -135,10 +142,18 @@ impl Joiner {
                 // only, which no relation across the rigs used.
                 // Not counted in the input's slips: no audio of it was lost, the servo took
                 // over.
-                if std::mem::take(&mut i.handing) && by != 0 {
-                    marks.slip(col, by);
+                let counted_s = b.start_sample.saturating_sub(i.counted_from) as f64 / self.rate;
+                if std::mem::take(&mut i.handing) {
+                    if by != 0 {
+                        marks.slip(col, by);
+                        tracing::info!(
+                            "remote input {}: on the clock servo, its map moved {by} samples",
+                            i.slot
+                        );
+                    }
+                } else if counted_s >= BACK_LOGGED_S {
                     tracing::info!(
-                        "remote input {}: on the clock servo, its map moved {by} samples",
+                        "remote input {}: back on the clock servo after {counted_s:.1} s taken by count, its map moved {by} samples",
                         i.slot
                     );
                 }

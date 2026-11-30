@@ -225,8 +225,11 @@ pub fn run(sim: &Sim, servo: &mut Servo) -> (Run, Truth) {
                 spike = None;
             }
             let stamp = ns as i64 + ((lead + err) * 1e9).round() as i64;
-            stamp_use =
-                Some(servo.observe_stamp(n_true - offset, MediaTime::from_nanos(stamp as u64)));
+            stamp_use = Some(
+                servo
+                    .observe_stamp(n_true - offset, MediaTime::from_nanos(stamp as u64))
+                    .used,
+            );
         }
         let mut audio = None;
         if k >= 5 && k % 10 == 0 {

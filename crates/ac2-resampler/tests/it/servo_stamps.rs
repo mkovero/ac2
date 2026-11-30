@@ -80,6 +80,45 @@ fn one_stamp_1_ms_late_is_gated() {
     assert!(step <= 0.02, "step moved {step:.4} ppm");
 }
 
+/// A stamp whose media time lies off the line by a known amount comes back with that
+/// innovation: negative when the stamp is late (its input index is behind the line at the
+/// stamp's time), positive when early, with the gate it was tested against.
+#[test]
+fn a_stamp_off_the_line_returns_its_innovation_and_gate() {
+    let fs = f64::from(FS);
+    let stamp = |s: &mut Servo, t: f64, off: f64| {
+        let index = (1u64 << 34) + (t * fs).round() as u64;
+        let ns = 1_000_000_000_000 + ((t / (1.0 + 7e-6) + off) * 1e9).round() as u64;
+        s.observe_stamp(index, MediaTime::from_nanos(ns))
+    };
+    let mut s = Servo::new(ServoConfig::default(), FS).unwrap();
+    for t in 0..=300 {
+        stamp(&mut s, f64::from(t), 0.0);
+    }
+    assert!(stamp(&mut s, 301.0, 0.0).innovation.unwrap().ahead_s.abs() < 1e-6);
+    for off in [500e-6, -500e-6] {
+        let got = stamp(&mut s.clone(), 302.0, off);
+        let i = got.innovation.expect("a predicted stamp");
+        println!(
+            "stamp {:+.0} µs late: innovation {:+.1} µs, gate {:.1} µs",
+            off * 1e6,
+            i.ahead_s * 1e6,
+            i.gate_s * 1e6
+        );
+        assert_eq!(got.used, StampUse::Outlier);
+        assert!(i.gate_s > 0.0 && i.gate_s < 100e-6, "gate {:e}", i.gate_s);
+        // The line's own rate maps media time to input at 1 + 7 ppm: the same to 1e-5.
+        assert!(
+            (i.ahead_s + off).abs() < 1e-8 + 1e-5 * off.abs(),
+            "{i:?} for {off:e}"
+        );
+    }
+    let first = Servo::new(ServoConfig::default(), FS)
+        .unwrap()
+        .observe_stamp(0, MediaTime::from_nanos(0));
+    assert_eq!(first.innovation, None);
+}
+
 /// Stamps from 32- and 64-frame blocks at 96 kHz weigh by their spacing, not by a floor:
 /// after the same seconds of noise-free stamps the stated phase sd is the same whatever the
 /// block length.
@@ -132,7 +171,7 @@ fn a_stamp_after_a_gap_weighs_as_its_own_block() {
         let line = |s: &mut Servo, t: f64, err: f64| {
             let index = (1u64 << 34) + (t * fs).round() as u64;
             let ns = 1_000_000_000_000 + ((t / (1.0 + 7e-6) + err) * 1e9).round() as u64;
-            s.observe_stamp(index, MediaTime::from_nanos(ns))
+            s.observe_stamp(index, MediaTime::from_nanos(ns)).used
         };
         let run = |err: f64| {
             let mut s = Servo::new(cfg, FS).unwrap();
@@ -170,13 +209,13 @@ fn out_of_order_and_repeated_stamps_are_refused() {
     }
     let before = s.clone();
     let (i, at) = stamp(100 * 9600);
-    assert_eq!(s.observe_stamp(i, at), StampUse::OutOfOrder);
+    assert_eq!(s.observe_stamp(i, at).used, StampUse::OutOfOrder);
     let (i, at) = stamp(99 * 9600 + 5);
-    assert_eq!(s.observe_stamp(i, at), StampUse::OutOfOrder);
+    assert_eq!(s.observe_stamp(i, at).used, StampUse::OutOfOrder);
     let k = 1_000 * u64::from(FS) + 100 * 9600;
     assert_eq!(s.block(k, 64), before.clone().block(k, 64));
     let (i, at) = stamp(101 * 9600);
-    assert_eq!(s.observe_stamp(i, at), StampUse::Used);
+    assert_eq!(s.observe_stamp(i, at).used, StampUse::Used);
 }
 
 /// Stamps stop for a minute while blocks go on: the status says coasting after
@@ -319,7 +358,7 @@ fn nothing_is_handed_out_before_acquiring() {
     assert_eq!(s.block(0, 512), Err(NotReady::Acquiring));
     let at = MediaTime::from_nanos(1_000_000_000);
     assert_eq!(s.observe_audio(1e-3, 1e-6, at, false), AudioUse::Unplaced);
-    assert_eq!(s.observe_stamp(96_000, at), StampUse::Started);
+    assert_eq!(s.observe_stamp(96_000, at).used, StampUse::Started);
     assert_eq!(s.block(96_000, 512), Err(NotReady::Acquiring));
     assert_eq!(s.status(at).mode, Mode::Acquiring);
 }

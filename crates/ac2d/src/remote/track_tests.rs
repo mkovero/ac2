@@ -690,3 +690,32 @@ fn stamps_before_the_stream_hold_only_after_a_second_of_them_in_a_row() {
     s.run(0.1);
     assert!(!s.t.held(), "a good frame clears it");
 }
+
+/// The step's journal line gives the four stamps against the line oldest first, as how much
+/// later than the line the capture lies here: the servo's innovation negated.
+#[test]
+fn a_step_tells_the_last_stamps_against_the_line() {
+    let i = |ahead_us: f64, gate_us: f64| {
+        Some(Innovation {
+            ahead_s: ahead_us * 1e-6,
+            gate_s: gate_us * 1e-6,
+        })
+    };
+    let text = stamps_against_line(&[
+        i(-412.4, 180.0),
+        i(95.0, 180.2),
+        i(-530.0, 181.0),
+        i(-610.0, 180.0),
+    ]);
+    assert!(
+        text.starts_with(
+            "the last 4 stamps against the line, oldest first: +412 µs*, -95 µs, +530 µs*, +610 µs* (gate ±180–181 µs, * beyond it; + = the capture placed later"
+        ),
+        "{text}"
+    );
+    let text = stamps_against_line(&[None, i(-0.2, 20.0), i(30.0, 20.0), i(-40.0, 20.0)]);
+    assert!(
+        text.contains("oldest first: none, +0 µs, -30 µs*, +40 µs* (gate ±20 µs,"),
+        "{text}"
+    );
+}
