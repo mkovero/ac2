@@ -460,7 +460,10 @@ by the 108 daemon as `rig.json.v13-<time>` (convert it and put it back, as in th
 Each sidecar's original is kept as `<name>.ac2rec.json.pre108`; a sidecar at 4 (a
 106 capture never converted) takes both steps; a sidecar at 6 is reported current; a second run
 changes nothing and exits 0. An unconverted sidecar is skipped by the 108 daemon as the 107 one
-skipped a 4 (above). Then the binaries, start and checks as for 107.
+skipped a 4 (above). Sidecars older than 4 (pupu holds several hundred, from captures before 106)
+are refused and left as they are, and the run then exits 1: read its lines, not the exit code.
+A rehearsal on copies beside a running daemon needs its own `XDG_RUNTIME_DIR`, or the lock
+check refuses it. The netboot Pi 4 has no data directory: `--rig` only. Then the binaries, start and checks as for 107.
 
 ### Deploy log
 
