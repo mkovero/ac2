@@ -412,6 +412,21 @@ impl AppState {
                 )
         );
         let conn = matches!(msg, Msg::Conn(..));
+        // The wheel or a drag on a pane's axes: many a second, so the layout goes out once
+        // it rests, as a dragged split's does. No undo step: an axis is no layout edit to
+        // step back through (the frequency zoom has none either).
+        let gesture = matches!(
+            msg,
+            Msg::IrNav(
+                _,
+                IrNavMsg::Zoom { .. }
+                    | IrNavMsg::Pan { .. }
+                    | IrNavMsg::ValueZoom { .. }
+                    | IrNavMsg::ValuePan { .. }
+            ) | Msg::LevelZoom { .. }
+                | Msg::LevelPan { .. }
+        );
+        let rests = drag || gesture;
         // A click anywhere else in the list or the panes gives the keys back to the panes.
         if matches!(
             msg,
@@ -429,7 +444,9 @@ impl AppState {
                 self.overlay = Overlay::None;
             }
         }
-        if !tick && !drag {
+        // What the daemon sends is no operator's step: a drag or gesture under way goes on
+        // (another client's layout meanwhile is held, `sync_meas_layout`).
+        if !tick && !rests && !conn {
             self.flush_layout_drag(&mut out);
             self.finish_drag();
         }
@@ -492,7 +509,7 @@ impl AppState {
             self.follow_standin();
             // An undo or redo stores what it restores itself, on the owner of the edit only.
             let undoing = std::mem::take(&mut self.history.undoing);
-            self.sync_meas_layout(panes_before, conn || undoing, drag, &mut out);
+            self.sync_meas_layout(panes_before, conn || undoing, rests, &mut out);
             if let Some(w) = edit.filter(|_| !undoing) {
                 let ran = self.history.ran_command;
                 self.record_edit(w, ran);

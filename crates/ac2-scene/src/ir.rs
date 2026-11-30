@@ -18,7 +18,7 @@ use crate::primitives::{Color, HAlign, Polyline, Rect, Scene, Stroke, VAlign, Vi
 use crate::readout;
 use crate::theme::Theme;
 use crate::time::Freshness;
-use crate::view::{IrAxes, IrExtent, IrMode, Style, ViewState};
+use crate::view::{IR_AMPLITUDE_BOUNDS, IrAxes, IrExtent, IrMode, Style, ViewState, level};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct IrScene {
@@ -185,8 +185,8 @@ pub fn y_range(frame: &IrFrame, mode: IrMode, axes: &IrAxes) -> Range {
         IrMode::Linear => axes
             .amplitude
             .filter(Range::is_valid)
-            .unwrap_or_else(|| auto_amplitude(frame)),
-        IrMode::Log | IrMode::Etc => axes.level_db,
+            .map_or_else(|| auto_amplitude(frame), |r| IR_AMPLITUDE_BOUNDS.clamp(r)),
+        IrMode::Log | IrMode::Etc => level::clamp(axes.level_db),
     }
 }
 
@@ -203,14 +203,15 @@ pub fn drawn_y_range<'a>(
 ) -> Range {
     match mode {
         IrMode::Linear => match axes.amplitude.filter(Range::is_valid) {
-            Some(r) => r,
+            // Kept in a file or sent by another client: drawn within what navigation reaches.
+            Some(r) => IR_AMPLITUDE_BOUNDS.clamp(r),
             None => others.into_iter().fold(auto_amplitude(frame), |r, f| {
                 let o = auto_amplitude(f);
                 Range::new(r.lo.min(o.lo), r.hi.max(o.hi))
             }),
         },
         IrMode::Log | IrMode::Etc => {
-            let r = axes.level_db;
+            let r = level::clamp(axes.level_db);
             if r != IrAxes::DEFAULT_LEVEL_DB {
                 return r;
             }
@@ -231,11 +232,15 @@ pub fn drawn_y_range<'a>(
     }
 }
 
-/// The time axis's range with `axes`: the chosen one, else the whole IR.
+/// The time axis's range with `axes`: the chosen one, else the whole IR. A chosen range
+/// that misses the IR altogether (kept from another measurement, or from a rate whose IR
+/// is longer) would show an empty plot with nothing to zoom back from: the whole IR shows
+/// instead, and the kept range stays as it is until the operator moves the axis.
 pub fn time_range(frame: &IrFrame, axes: &IrAxes) -> Range {
+    let full = extent(frame).full;
     axes.time_ms
-        .filter(Range::is_valid)
-        .unwrap_or(extent(frame).full)
+        .filter(|r| r.is_valid() && r.lo < full.hi && r.hi > full.lo)
+        .unwrap_or(full)
 }
 
 /// The cursor's reading at `axes.cursor_ms`, at the nearest sample of the values `mode`

@@ -177,8 +177,8 @@ impl AppState {
 
     /// After a message: the chosen measurement's layout on screen when its row was chosen
     /// or another client changed it; the panes sent as its layout when the operator edited
-    /// them (`conn`: the message came from the daemon, which edits nothing; `drag`: a split
-    /// being dragged, sent when it rests).
+    /// them (`conn`: the message came from the daemon, which edits nothing; `drag`: a split,
+    /// a plate or an axis being dragged or wheeled, sent when it rests).
     pub(in crate::state) fn sync_meas_layout(
         &mut self,
         before: PanesWatch,
@@ -286,8 +286,14 @@ impl AppState {
             return;
         }
         // While a call of this app's is unanswered, the daemon's copy is older than the
-        // screen: the last call made wins.
+        // screen: the last call made wins. So does a drag or gesture under way, whose
+        // layout goes out once it rests: the panes do not move under the pointer.
         if self.rig.layout_queue.queued.contains_key(&owner)
+            || self
+                .rig
+                .layout_queue
+                .due
+                .is_some_and(|(id, _)| id == owner)
             || self
                 .rig
                 .layout_queue

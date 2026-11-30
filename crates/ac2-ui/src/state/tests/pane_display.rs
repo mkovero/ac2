@@ -285,3 +285,60 @@ fn the_display_settings_come_back_on_the_next_start() {
     assert_eq!(u.st.nav.target, t.st.nav.target);
     assert_ne!(u.st.nav.target, FreqRange::default());
 }
+
+/// The wheel and drags on an IR picture's axes (and on a level axis) are many a second:
+/// the layout goes out once, when they rest, as a dragged split's does. Another client's
+/// layout meanwhile does not move the axes under the pointer.
+#[test]
+fn an_axis_gesture_stores_the_layout_once_it_rests() {
+    let mut t = T::fresh();
+    t.connect(rig());
+    select(&mut t, 2);
+    t.conn(super::ir_nav_tests::ir_event(2));
+    let pane = t.st.layout.focus;
+    t.st.layout.view_mut(pane).expect("the pane").modes.transfer =
+        TransferView::Ir(ac2_scene::view::IrMode::Linear);
+    assert!(t.st.layout.view(pane).is_some_and(|v| v.shows_ir()), "an IR view");
+    let start = t.st.now_s;
+    let tick = |t: &mut T, now_s: f64| {
+        t.st.apply(Msg::Tick { now_s, dt_s: 0.016 }, &t.keys)
+    };
+    let mut r = Vec::new();
+    for i in 0..5 {
+        r.extend(t.st.apply(
+            Msg::IrNav(
+                pane,
+                IrNavMsg::Zoom {
+                    about_ms: 0.0,
+                    factor: 1.2,
+                },
+            ),
+            &t.keys,
+        ));
+        r.extend(t.st.apply(Msg::IrNav(pane, IrNavMsg::Pan { ms: 0.01 }), &t.keys));
+        r.extend(t.st.apply(
+            Msg::IrNav(pane, IrNavMsg::ValuePan { by: 0.01 }),
+            &t.keys,
+        ));
+        r.extend(tick(&mut t, start + 0.05 * f64::from(i)));
+    }
+    assert!(layout_calls(&r).is_empty(), "not while it moves: {r:?}");
+    let moved = t.st.pane_modes(pane).ir;
+    assert!(moved.time_ms.is_some());
+    // Another client stores the layout with other axes meanwhile: the gesture's stand.
+    let mut theirs = t.st.pane_layout();
+    for p in theirs.panes_mut() {
+        p.display.ir_axes.time_ms = Some(wire::AxisSpan { lo: 5.0, hi: 9.0 });
+    }
+    let mut s = rig();
+    s.measurements[1].layout = Some(theirs);
+    let r = t.conn(mirror(s));
+    assert!(layout_calls(&r).is_empty(), "{r:?}");
+    assert_eq!(t.st.pane_modes(pane).ir, moved, "the axes stay under the pointer");
+    let r = tick(&mut t, start + 1.0);
+    let calls = layout_calls(&r);
+    assert_eq!(calls.len(), 1, "once it rests: {r:?}");
+    let sent = calls[0].1.clone().expect("a layout");
+    assert_eq!(sent, t.st.pane_layout());
+    assert!(layout_calls(&tick(&mut t, start + 2.0)).is_empty());
+}

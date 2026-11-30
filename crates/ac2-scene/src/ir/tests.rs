@@ -2,6 +2,7 @@ use super::*;
 use crate::stimulus::Drive;
 use crate::view::IrView;
 use crate::view::PlotChrome;
+use crate::view::{IR_AMPLITUDE_LIMIT, LEVEL_LIMIT_HI, LEVEL_LIMIT_LO};
 use ac2_proto::frame::IrMeta;
 use ac2_proto::units::{Hz, MeasId, Seconds};
 
@@ -640,6 +641,41 @@ fn navigated_axes_are_drawn_as_chosen() {
         y_range(&f, IrMode::Linear, &IrAxes::default()),
         auto_amplitude(&f)
     );
+}
+
+/// A kept time range that misses the IR (chosen on another measurement or at another rate)
+/// shows the whole IR, the fit a new pane gets; one that overlaps it stands. Amplitude and
+/// level ranges beyond what navigation reaches are drawn within its limits.
+#[test]
+fn a_kept_range_that_misses_the_ir_shows_the_whole_ir() {
+    let f = frame();
+    let whole = time_range(&f, &IrAxes::default());
+    let at = |t: Range| {
+        time_range(
+            &f,
+            &IrAxes {
+                time_ms: Some(t),
+                ..IrAxes::default()
+            },
+        )
+    };
+    assert_eq!(at(Range::new(400.0, 900.0)), whole, "after the IR");
+    assert_eq!(at(Range::new(-90.0, -40.0)), whole, "before it");
+    assert_eq!(at(Range::new(1.0, 50.0)), Range::new(1.0, 50.0), "overlapping");
+    let axes = IrAxes {
+        amplitude: Some(Range::new(-1e9, 1e9)),
+        level_db: Range::new(-1e6, 1e6),
+        ..IrAxes::default()
+    };
+    let lin = y_range(&f, IrMode::Linear, &axes);
+    assert!(lin.lo >= -IR_AMPLITUDE_LIMIT && lin.hi <= IR_AMPLITUDE_LIMIT, "{lin:?}");
+    for mode in [IrMode::Log, IrMode::Etc] {
+        for r in [y_range(&f, mode, &axes), drawn_y_range(&f, [], mode, &axes)] {
+            assert!(r.lo >= LEVEL_LIMIT_LO && r.hi <= LEVEL_LIMIT_HI, "{mode:?} {r:?}");
+        }
+    }
+    let lin = drawn_y_range(&f, [], IrMode::Linear, &axes);
+    assert!(lin.hi <= IR_AMPLITUDE_LIMIT, "{lin:?}");
 }
 
 /// Across two rigs the inserted delay includes their unmeasured clock offset: time zero says
