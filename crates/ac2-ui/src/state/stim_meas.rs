@@ -111,6 +111,25 @@ impl Stimulus {
         }
     }
 
+    /// `st` as the bar's fields hold it once loaded ([`Self::load`]), as a measurement
+    /// stores it: a band only with a noise, a period the field cannot take left as it is.
+    fn as_loaded(&self, st: &MeasStimulus) -> MeasStimulus {
+        let signal = match st.signal {
+            StimSignal::PeriodicPink { period } if u32::try_from(period.0).is_err() => {
+                StimSignal::PeriodicPink {
+                    period: ac2_proto::units::Samples(i64::from(self.period)),
+                }
+            }
+            x => x,
+        };
+        MeasStimulus {
+            signal,
+            level: st.level,
+            band: st.band.filter(|_| signal.noise()),
+            outputs: st.outputs.clone(),
+        }
+    }
+
     /// The bar's settings as a measurement stores them: a sine at its typed frequency.
     pub fn as_meas(&self) -> Option<MeasStimulus> {
         let signal = StimSignal::of(self.choice().played(None))?;
@@ -213,16 +232,15 @@ impl AppState {
         self.call(out, cmd, ac2_scene::stim_bar::stored_with(&name));
     }
 
-    /// Space at idle: what it arms is stored with the measurement shown once the arm is
-    /// taken.
-    pub(super) fn store_on_arm(&mut self) {
-        let s = &mut self.rig.stimulus;
-        let from = s.bound.as_ref().map(|b| ArmedFrom {
+    /// Space at idle: the measurement shown, with which what it arms is stored once the arm
+    /// is taken.
+    pub(super) fn arm_from_shown(&self) -> Option<ArmedFrom> {
+        let s = &self.rig.stimulus;
+        s.bound.as_ref().map(|b| ArmedFrom {
             meas: b.meas,
             store: s.as_meas(),
             own: s.stash.is_none().then(|| s.own_now()),
-        });
-        s.armed_from = from;
+        })
     }
 
     /// After every message: an edit or an accepted arm stored with the measurement; at idle
@@ -254,21 +272,13 @@ impl AppState {
             }
             return;
         }
-        // The measurement's settings as this app's own edits of them make them, while they
-        // are shown; another's as the daemon holds them, so a store still on its way (or
-        // refused) never moves the bar.
-        let owned = self.rig.stimulus.meas_owned();
-        let shown = self.rig.stimulus.bound.as_ref().map(|b| b.meas);
-        let target = self.stim_target().map(|m| {
-            let st = if owned && shown == Some(m.id) {
-                m.config.stimulus.clone()
-            } else {
-                self.rig
-                    .mirrored_meas(m.id)
-                    .and_then(|x| x.config.stimulus.clone())
-            };
-            (m.id, m.config.name.clone(), st)
-        });
+        // The measurement's settings as this app's own edits of them make them while any
+        // are on their way, whether it is shown now or was a moment ago: a key then steps
+        // from what this app last stored, never from the mirror's older value. With none on
+        // their way it is the mirror's, so a refused store never moves the bar.
+        let target = self
+            .stim_target()
+            .map(|m| (m.id, m.config.name.clone(), m.config.stimulus.clone()));
         let s = &mut self.rig.stimulus;
         match target {
             None => {
@@ -282,8 +292,11 @@ impl AppState {
             Some((meas, name, st)) => {
                 // The bar as the measurement holds it: a change the daemon answered only
                 // once a stop was on its way was neither stored nor taken back, and must not
-                // show under the measurement's name.
-                let shows = st.is_none() || (s.stash.is_some() && s.as_meas() == st);
+                // show under the measurement's name. Compared as the bar's fields carry it,
+                // so a stored stimulus they cannot hold as stored (a sine's band, a period
+                // no field takes) settles once loaded.
+                let shows = st.is_none()
+                    || (s.stash.is_some() && s.as_meas() == st.as_ref().map(|x| s.as_loaded(x)));
                 if let Some(b) = &mut s.bound
                     && b.meas == meas
                     && b.loaded == st

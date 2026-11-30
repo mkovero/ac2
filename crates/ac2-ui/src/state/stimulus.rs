@@ -22,6 +22,16 @@ impl AppState {
             .map(|o| o.sample_rate_hz)
     }
 
+    /// A sine typed at or past half the open stream's rate: no bin the stream carries is
+    /// near it, so moving it onto one would play a frequency nobody chose.
+    pub(super) fn sine_past_rate(&self) -> bool {
+        let s = &self.rig.stimulus;
+        s.generator == SignalKind::Sine
+            && self
+                .stream_rate()
+                .is_some_and(|r| s.sine.freq.0 >= f64::from(r) / 2.0)
+    }
+
     /// The FFT whose bins a sine goes onto, with the sample rate: the shortest FFT a
     /// running spectrum measurement of this rig reads a sine on, whose bins are bins of
     /// every longer one too. `None` with no spectrum running or no audio I/O open.
@@ -293,15 +303,18 @@ impl AppState {
                 _ => return,
             }
         }
-        // What the bar shows is what arms: the measurement focused or selected now.
+        // What the bar shows is what arms: the measurement focused or selected now. Only an
+        // arm from idle is one; a take-over of a stimulus still stopping arms what the bar
+        // holds and stores it with nothing.
         self.follow_stim_meas(out);
+        let mut from = None;
         if self.rig.stimulus.phase == StimPhase::Idle {
             if self.stored_misfit() {
                 return;
             }
-            self.store_on_arm();
+            from = self.arm_from_shown();
         }
-        self.arm(force, keymap, out);
+        self.arm(force, from, keymap, out);
     }
 
     /// The sweep measurement Space on the sweep view runs: the focused sweep walk's or sweep
@@ -331,7 +344,13 @@ impl AppState {
         .or_else(|| self.kind_meas(PaneKind::Distortion))
     }
 
-    pub(super) fn arm(&mut self, force: bool, keymap: &Keymap, out: &mut Vec<Request>) {
+    pub(super) fn arm(
+        &mut self,
+        force: bool,
+        from: Option<ArmedFrom>,
+        keymap: &Keymap,
+        out: &mut Vec<Request>,
+    ) {
         if !self.connected() {
             self.warn("not connected");
             return;
@@ -348,7 +367,7 @@ impl AppState {
         }
         self.sync_generator_signal();
         let settings = self.rig.stimulus.settings();
-        self.send_arm(settings, force, out);
+        self.send_arm(settings, force, from, out);
     }
 
     /// The sweep dialog over the open stream's inputs and outputs, by name.
@@ -414,7 +433,7 @@ impl AppState {
         match self.rig.stimulus.phase {
             StimPhase::Idle => {
                 let settings = self.rig.stimulus.settings();
-                self.send_arm(settings, force, out);
+                self.send_arm(settings, force, None, out);
             }
             StimPhase::Firing | StimPhase::FireRequested => {
                 self.warn(format!(
@@ -600,14 +619,22 @@ impl AppState {
         }
     }
 
-    /// The generator's outputs, from any writer: while a run borrows the stimulus they are
-    /// what it gives back, so the run's outputs are not touched and nothing unticked returns.
-    pub(super) fn set_generator_outputs(&mut self, outputs: Vec<u16>) {
+    /// The rig's own outputs (the stream dialog's, a new output device's): they belong to
+    /// the device. While the bar shows a measurement's stored stimulus, idle or live, the
+    /// rig's own are set aside and take them there: the measurement's stay as stored and
+    /// the generator is not touched. Otherwise the generator's; while a run borrows the
+    /// stimulus they are what it gives back, so the run's outputs are not touched and
+    /// nothing unticked returns. Says whether the generator's outputs changed.
+    pub(super) fn set_generator_outputs(&mut self, outputs: Vec<u16>) -> bool {
+        if self.rig.stimulus.meas_owned() && self.own_outputs_to(outputs.clone()) {
+            return false;
+        }
         let s = &mut self.rig.stimulus;
         match &mut s.own {
             Some((_, own)) => *own = outputs,
             None => s.outputs = outputs,
         }
+        true
     }
 
     /// A stop ends the sweep set-up: the next arm is the generator's chosen signal again.

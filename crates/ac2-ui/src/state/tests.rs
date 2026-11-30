@@ -842,6 +842,7 @@ mod stim_keys;
 mod stim_lease;
 mod stim_live;
 mod stim_meas;
+mod stim_meas_live;
 mod stim_plans;
 mod stim_review;
 mod stim_revs;

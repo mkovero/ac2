@@ -66,13 +66,17 @@ impl RigState {
 impl AppState {
     /// The arm of `settings`: a new lease, waited on afresh. Changes of an earlier lease
     /// still on their way are answered before it (the link sends in order) and are not
-    /// counted, since only an armed or playing phase counts replies.
+    /// counted, since only an armed or playing phase counts replies. `from`: the measurement
+    /// it is stored with once taken; with none, no measurement armed from before takes
+    /// anything of this lease.
     pub(super) fn send_arm(
         &mut self,
         settings: GeneratorSettings,
         force: bool,
+        from: Option<ArmedFrom>,
         out: &mut Vec<Request>,
     ) {
+        self.rig.stimulus.armed_from = from;
         self.rig.stimulus.phase = StimPhase::Arming;
         self.rig.stimulus.arms_due += 1;
         self.rig.due.lease = LeaseBook {

@@ -351,7 +351,7 @@ fn a_change_made_while_the_fire_is_on_its_way_follows_it() {
 }
 
 /// A change taken, as its reply says the daemon then holds it.
-fn taken_at(t: &mut T, db: f64) -> Vec<Request> {
+pub(super) fn taken_at(t: &mut T, db: f64) -> Vec<Request> {
     let g = at(t, db);
     stim(t, StimEvent::Set(gen_reply(Some(g), false)))
 }

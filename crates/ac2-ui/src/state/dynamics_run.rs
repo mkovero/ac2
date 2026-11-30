@@ -216,7 +216,7 @@ impl AppState {
         match self.rig.stimulus.phase {
             StimPhase::Idle => {
                 let settings = self.rig.stimulus.settings();
-                self.send_arm(settings, force, out);
+                self.send_arm(settings, force, None, out);
             }
             _ => self.resend_stimulus(out),
         }

@@ -233,8 +233,9 @@ impl AppState {
                 // generator the daemon disarmed is sent no change.
                 self.follow_lease();
                 // A spectrum started, stopped or changed its FFT: the bin a sine is on may
-                // be another one now.
-                if self.sync_generator_signal() {
+                // be another one now. A sine the rate no longer carries is left as armed:
+                // it is refitted or refused once idle, never moved under the operator.
+                if !self.sine_past_rate() && self.sync_generator_signal() {
                     self.resend_stimulus(out);
                 }
                 self.follow_output_device();

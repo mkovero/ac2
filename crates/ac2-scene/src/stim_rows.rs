@@ -114,6 +114,13 @@ pub fn outputs_after_run(names: &str) -> String {
     format!("the stimulus plays on {names} once the run set up ends (this app)")
 }
 
+/// Outputs ticked in Settings while the bar shows measurement `meas`'s stored stimulus:
+/// they belong to the device, so they are the rig's own, played once the bar shows those
+/// again; the measurement keeps its own.
+pub fn outputs_rig_own(names: &str, meas: &str) -> String {
+    format!("the rig's own stimulus plays on {names} (this app); {meas} keeps its stored outputs")
+}
+
 /// The daemon disarmed this app's stimulus by itself: the max level brought below the
 /// armed level (`max`), or the lease taken over.
 pub fn disarmed_by_daemon(max: Option<Dbfs>) -> String {

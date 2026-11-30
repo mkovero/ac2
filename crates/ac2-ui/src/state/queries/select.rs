@@ -120,10 +120,6 @@ impl AppState {
             .prefs
             .outputs_for(self.rig.id, &dev)
             .map_or_else(|| vec![0], <[u16]>::to_vec);
-        if self.own_outputs_to(outputs.clone()) {
-            self.rig.stim_device = Some(dev);
-            return;
-        }
         self.set_generator_outputs(outputs);
         self.rig.stim_device = Some(dev);
     }

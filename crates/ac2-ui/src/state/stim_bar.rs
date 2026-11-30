@@ -374,6 +374,18 @@ impl AppState {
             self.overlay = Overlay::None;
             return;
         }
+        // A lock that came while the field was open (another client's stimulus, a lease
+        // from elsewhere, a run): what was typed is for settings no longer this field's.
+        let locked = if field == BarField::Level {
+            self.bar_locked(false)
+        } else {
+            self.signal_locked()
+        };
+        if let Some(why) = locked {
+            self.overlay = Overlay::None;
+            self.warn(why.text());
+            return;
+        }
         let rate = self.open_stream().map(|o| o.sample_rate_hz);
         let on_bin = self.rig.stimulus.sine.on_bin;
         let r = match field {
@@ -742,12 +754,14 @@ impl AppState {
             typing,
             signal_key: &self.global_key(CommandId::StimulusSignal),
             level_key: &self.global_key(CommandId::StimulusLevel),
-            // A run set up, the sweep view's measurement or another client's stimulus: the
-            // bar shows none of a live measurement's settings.
+            // A run set up, the sweep view's measurement, another client's stimulus or a
+            // lease under this name this run did not arm: the bar shows none of a live
+            // measurement's settings.
             source: if sweep_plan.is_some()
                 || st.rig.dynamics_run.plan.is_some()
                 || sweep_idle
                 || held_by.is_some()
+                || st.own_stim() == OwnStim::Elsewhere
             {
                 ac2_scene::stim_bar::BarSource::Rig
             } else {

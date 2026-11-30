@@ -454,7 +454,7 @@ impl AppState {
                 (self.rig.id, plan.output_device_id.clone()),
                 plan.roles.stimulus.clone(),
             );
-            if self.rig.stimulus.phase == StimPhase::Idle {
+            if self.rig.stimulus.phase == StimPhase::Idle || self.rig.stimulus.meas_owned() {
                 self.set_generator_outputs(plan.roles.stimulus.clone());
                 self.rig.stim_device = Some(plan.output_device_id.clone());
             }

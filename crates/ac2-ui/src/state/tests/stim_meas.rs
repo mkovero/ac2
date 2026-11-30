@@ -5,7 +5,7 @@ use super::stim_live::{at, bar, daemon_holds, levels, stim};
 use super::*;
 use ac2_proto::model::{MeasStimulus, StimSignal};
 
-fn pink(db: f64, outputs: &[u16]) -> MeasStimulus {
+pub(super) fn pink(db: f64, outputs: &[u16]) -> MeasStimulus {
     MeasStimulus {
         signal: StimSignal::Pink,
         level: Dbfs(db),
@@ -15,7 +15,7 @@ fn pink(db: f64, outputs: &[u16]) -> MeasStimulus {
 }
 
 /// Measurement `id` keeping `st`, as the daemon's next mirror shows it.
-fn keeps(t: &mut T, id: u32, st: Option<MeasStimulus>) -> Vec<Request> {
+pub(super) fn keeps(t: &mut T, id: u32, st: Option<MeasStimulus>) -> Vec<Request> {
     t.remirror(|s| {
         let m = s.measurements.iter_mut().find(|m| m.id == MeasId(id));
         m.expect("measurement").config.stimulus = st;
@@ -23,7 +23,7 @@ fn keeps(t: &mut T, id: u32, st: Option<MeasStimulus>) -> Vec<Request> {
 }
 
 /// The stimulus each `meas.update` in `r` stores, by measurement.
-fn stored(r: &[Request]) -> Vec<(MeasId, Option<MeasStimulus>)> {
+pub(super) fn stored(r: &[Request]) -> Vec<(MeasId, Option<MeasStimulus>)> {
     calls(r)
         .into_iter()
         .filter_map(|(c, _)| match c {
@@ -33,11 +33,11 @@ fn stored(r: &[Request]) -> Vec<(MeasId, Option<MeasStimulus>)> {
         .collect()
 }
 
-fn source(t: &T) -> Option<String> {
+pub(super) fn source(t: &T) -> Option<String> {
     t.st.stim_bar().source.map(|f| f.text)
 }
 
-fn armed(t: &mut T) -> Vec<Request> {
+pub(super) fn armed(t: &mut T) -> Vec<Request> {
     let r = t.key("Space");
     assert!(
         r.iter().any(|r| matches!(r, Request::StimArm { .. })),
@@ -228,7 +228,8 @@ fn a_bar_step_is_stored_with_the_measurement() {
 
 /// The mirror showing a lease under this client's name that this run of the app did not
 /// arm (an earlier connection's, a link blip while it played): the bar neither follows focus
-/// nor takes an edit, so nothing moves a measurement's stored settings unseen.
+/// nor takes an edit, so nothing moves a measurement's stored settings unseen, and names no
+/// measurement, since it draws that lease's settings.
 #[test]
 fn a_lease_from_elsewhere_freezes_the_bar() {
     let mut t = T::new();
@@ -242,7 +243,7 @@ fn a_lease_from_elsewhere_freezes_the_bar() {
     assert_eq!(t.st.own_stim(), crate::state::OwnStim::Elsewhere);
     let r = t.go_and(PaneKind::Spectrum);
     assert!(r.is_empty(), "{r:?}");
-    assert_eq!(source(&t).as_deref(), Some("Main L"));
+    assert_eq!(source(&t), None);
     for key in ["Up", "Down"] {
         let r = t.key(key);
         assert!(stored(&r).is_empty() && levels(&r).is_empty(), "{r:?}");
@@ -421,7 +422,7 @@ fn a_measurement_renamed_while_armed_is_named_anew() {
 
 impl T {
     /// The pane of `kind` focused, and what that sends.
-    fn go_and(&mut self, kind: PaneKind) -> Vec<Request> {
+    pub(super) fn go_and(&mut self, kind: PaneKind) -> Vec<Request> {
         let id = self.st.layout.lead(kind).expect("a pane");
         self.st.apply(Msg::FocusPane(id), &self.keys.clone())
     }
