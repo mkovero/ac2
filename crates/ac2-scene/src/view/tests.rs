@@ -53,6 +53,26 @@ fn ir_time_axis_bounds() {
 
 /// The linear amplitude axis keeps a sign-symmetric picture's centre under the pointer
 /// and stays inside ±100 FS.
+/// An IR longer than half the time a layout keeps: its navigation stops at that limit, and
+/// the widest range it reaches is one the layout's check accepts.
+#[test]
+fn a_long_ir_navigates_only_as_far_as_a_layout_keeps() {
+    use ac2_proto::model::layout::{IR_TIME_LIMIT_MS, PaneDisplay};
+    let lim = IR_TIME_LIMIT_MS;
+    // 1 kHz from 0, reaching 0.75 of the limit: one length past it would exceed it.
+    let n = (0.75 * lim) as usize + 1;
+    let e = IrExtent::of(0.0, 0.001, n);
+    let b = e.bounds();
+    assert_eq!(b.limits, Range::new(-0.75 * lim, lim));
+    let widest = b.zoom(e.full, 0.0, 1e-9);
+    let mut d = PaneDisplay::default();
+    d.ir_axes.time_ms = Some(ac2_proto::model::layout::AxisSpan {
+        lo: widest.lo,
+        hi: widest.hi,
+    });
+    assert!(d.check().is_ok(), "{widest:?}");
+}
+
 #[test]
 fn ir_amplitude_axis_bounds() {
     let b = IR_AMPLITUDE_BOUNDS;

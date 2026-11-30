@@ -284,11 +284,19 @@ impl IrExtent {
     }
 
     /// The time axis's bounds: never narrower than [`IR_MIN_SPAN_SAMPLES`] samples, never
-    /// further outside the IR than its own length (beyond that there is nothing to see).
+    /// further outside the IR than its own length (beyond that there is nothing to see), nor
+    /// past the time a pane's layout may keep ([`IR_TIME_LIMIT_MS`]): a range navigated
+    /// beyond that would be refused when the layout is stored.
+    ///
+    /// [`IR_TIME_LIMIT_MS`]: ac2_proto::model::layout::IR_TIME_LIMIT_MS
     pub fn bounds(&self) -> AxisBounds {
         let len = self.full.span();
+        let lim = ac2_proto::model::layout::IR_TIME_LIMIT_MS;
         AxisBounds {
-            limits: Range::new(self.full.lo - len, self.full.hi + len),
+            limits: Range::new(
+                (self.full.lo - len).max(-lim),
+                (self.full.hi + len).min(lim),
+            ),
             min_span: IR_MIN_SPAN_SAMPLES * self.dt_ms,
         }
     }
