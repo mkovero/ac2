@@ -37,6 +37,9 @@ use ac2_proto::model::layout as wire;
 use crate::state::*;
 
 mod calls;
+mod gesture;
+
+use gesture::Gesture;
 
 /// The `meas.layout` calls in flight and the edits waiting behind them.
 #[derive(Clone, Debug, Default)]
@@ -48,6 +51,9 @@ pub(crate) struct LayoutQueue {
     /// A split dragged: the measurement whose layout takes it, and when (`now_s`) the drag
     /// counts as done.
     pub(in crate::state) due: Option<(MeasId, f64)>,
+    /// The gesture under way for the measurement `due` names: what it changed, and another
+    /// client's layout that came meanwhile.
+    pub(in crate::state) gesture: Option<Gesture>,
 }
 
 /// A `meas.layout` call not answered yet.
@@ -256,7 +262,19 @@ impl AppState {
         if !conn && self.pane_layout() != before.panes {
             if drag {
                 self.history.stored.insert(owner);
-                self.rig.layout_queue.due = Some((owner, self.now_s + DRAG_REST_S));
+                let ours = self.pane_layout();
+                let q = &mut self.rig.layout_queue;
+                if q.due.is_none_or(|(id, _)| id != owner) {
+                    q.gesture = None;
+                }
+                q.gesture
+                    .get_or_insert_with(|| Gesture {
+                        base: before.panes.clone(),
+                        ours: before.panes.clone(),
+                        theirs: None,
+                    })
+                    .ours = ours;
+                q.due = Some((owner, self.now_s + DRAG_REST_S));
             } else {
                 self.store_layout(owner, out);
             }
@@ -286,10 +304,8 @@ impl AppState {
             return;
         }
         // While a call of this app's is unanswered, the daemon's copy is older than the
-        // screen: the last call made wins. So does a drag or gesture under way, whose
-        // layout goes out once it rests: the panes do not move under the pointer.
+        // screen: the last call made wins.
         if self.rig.layout_queue.queued.contains_key(&owner)
-            || self.rig.layout_queue.due.is_some_and(|(id, _)| id == owner)
             || self
                 .rig
                 .layout_queue
@@ -297,6 +313,15 @@ impl AppState {
                 .iter()
                 .any(|c| c.meas == owner && !c.answered)
         {
+            return;
+        }
+        // A drag or gesture under way keeps the panes still under the pointer: another
+        // client's layout waits for it to rest, the latest kept, and is then shown with the
+        // gesture on top ([`merge_gesture`]).
+        if self.rig.layout_queue.due.is_some_and(|(id, _)| id == owner) {
+            if let Some(g) = self.rig.layout_queue.gesture.as_mut() {
+                g.theirs = theirs;
+            }
             return;
         }
         // Another client's edit.
@@ -342,26 +367,6 @@ impl AppState {
             .retain(|c| !(c.answered && c.applied));
     }
 
-    /// A dragged split resting long enough: sent.
-    pub(in crate::state) fn layout_drag_due(&mut self, out: &mut Vec<Request>) {
-        if self
-            .rig
-            .layout_queue
-            .due
-            .as_ref()
-            .is_some_and(|(_, at)| self.now_s >= *at)
-        {
-            self.flush_layout_drag(out);
-        }
-    }
-
-    /// A dragged split sent now (before anything else changes the panes).
-    pub(in crate::state) fn flush_layout_drag(&mut self, out: &mut Vec<Request>) {
-        if let Some((id, _)) = self.rig.layout_queue.due.take() {
-            self.store_layout(id, out);
-        }
-    }
-
     /// The panes on screen sent as measurement `id`'s layout, unless it has them already;
     /// held until the call in flight for it is answered.
     /// Panes none of which shows `id` are no layout of its: nothing is sent, and they are
@@ -373,8 +378,14 @@ impl AppState {
             }
             return;
         }
-        self.history.stored.insert(id);
         let l = self.pane_layout();
+        self.store_given(id, l, out);
+    }
+
+    /// Layout `l` sent as measurement `id`'s, held until the call in flight for it is
+    /// answered.
+    fn store_given(&mut self, id: MeasId, l: PaneLayout, out: &mut Vec<Request>) {
+        self.history.stored.insert(id);
         if self
             .rig
             .layout_queue

@@ -411,3 +411,112 @@ fn the_legend_commands_of_a_one_curve_ir_view_say_there_is_none() {
     t.st.apply(Msg::Command(CommandId::LegendHide), &t.keys);
     assert!(t.st.pane_modes(pane).legend_hidden);
 }
+
+/// Measurement 2's IR picture zoomed by the wheel, not yet rested: the pane and the time
+/// the gesture began.
+fn ir_zoomed(t: &mut T) -> (PaneId, f64) {
+    t.connect(rig());
+    select(t, 2);
+    t.conn(super::ir_nav_tests::ir_event(2));
+    let pane = t.st.layout.focus;
+    t.st.layout.view_mut(pane).expect("the pane").modes.transfer =
+        TransferView::Ir(ac2_scene::view::IrMode::Linear);
+    let start = t.st.now_s;
+    let mut r = Vec::new();
+    for i in 0..3 {
+        r.extend(t.st.apply(
+            Msg::IrNav(
+                pane,
+                IrNavMsg::Zoom {
+                    about_ms: 0.0,
+                    factor: 1.2,
+                },
+            ),
+            &t.keys,
+        ));
+        r.extend(t.st.apply(Msg::IrNav(pane, IrNavMsg::Pan { ms: 0.01 }), &t.keys));
+        r.extend(t.st.apply(
+            Msg::Tick {
+                now_s: start + 0.05 * f64::from(i),
+                dt_s: 0.016,
+            },
+            &t.keys,
+        ));
+    }
+    assert!(layout_calls(&r).is_empty(), "{r:?}");
+    assert!(t.st.pane_modes(pane).ir.time_ms.is_some());
+    (pane, start)
+}
+
+/// Another client splits the panes while this app's wheel gesture goes on: once it rests,
+/// the panes show their split with the gesture's axes on top, and that is stored.
+#[test]
+fn another_clients_split_during_a_gesture_survives_with_its_axes() {
+    let mut t = T::fresh();
+    let (pane, start) = ir_zoomed(&mut t);
+    let moved = t.st.pane_modes(pane).ir;
+    let before = t.st.pane_layout();
+    let ours = before.panes()[0].clone();
+    let mut theirs_pane = ours.clone();
+    theirs_pane.display.ir_axes = Default::default();
+    theirs_pane.transfer_view = wire::TransferView::Magnitude;
+    let mut theirs = PaneLayout::Split {
+        axis: wire::SplitAxis::Row,
+        ratio: 0.3,
+        a: Box::new(PaneLayout::Pane {
+            pane: Box::new(theirs_pane.clone()),
+        }),
+        b: Box::new(before.clone()),
+    };
+    // Their copy of the panes is from before the gesture.
+    if let PaneLayout::Split { b, .. } = &mut theirs {
+        for p in b.panes_mut() {
+            p.display.ir_axes = Default::default();
+        }
+    }
+    let mut s = rig();
+    s.measurements[1].layout = Some(theirs.clone());
+    let r = t.conn(mirror(s));
+    assert!(layout_calls(&r).is_empty(), "{r:?}");
+    assert_eq!(t.st.pane_modes(pane).ir, moved, "still under the pointer");
+    let r = t.st.apply(
+        Msg::Tick {
+            now_s: start + 1.0,
+            dt_s: 0.016,
+        },
+        &t.keys,
+    );
+    let calls = layout_calls(&r);
+    assert_eq!(calls.len(), 1, "{r:?}");
+    let sent = calls[0].1.clone().expect("a layout");
+    assert_eq!(sent, t.st.pane_layout(), "shown as stored");
+    assert_eq!(sent.panes().len(), before.panes().len() + 1, "their split");
+    let PaneLayout::Split { ratio, .. } = &sent else {
+        panic!("{sent:?}")
+    };
+    assert!((ratio - 0.3).abs() < 1e-6);
+    // Their new pane is as they made it; the gesture's pane has its axes.
+    assert_eq!(sent.panes()[0].display.ir_axes, theirs_pane.display.ir_axes);
+    assert_eq!(sent.panes()[1].display.ir_axes, ours.display.ir_axes);
+    assert!(sent.panes()[1].display.ir_axes.time_ms.is_some());
+}
+
+/// Panes replaced while a gesture waits to rest (here by another layout shown) still
+/// store the gesture's layout on its measurement.
+#[test]
+fn a_gesture_still_stores_after_its_panes_are_replaced() {
+    let mut t = T::fresh();
+    let (_, start) = ir_zoomed(&mut t);
+    let gestured = t.st.pane_layout();
+    assert!(gestured.panes()[0].display.ir_axes.time_ms.is_some());
+    t.st.show_layout(&three_spectrum(3));
+    let r = t.st.apply(
+        Msg::Tick {
+            now_s: start + 1.0,
+            dt_s: 0.016,
+        },
+        &t.keys,
+    );
+    let calls = layout_calls(&r);
+    assert_eq!(calls, vec![(MeasId(2), Some(gestured))], "{r:?}");
+}
