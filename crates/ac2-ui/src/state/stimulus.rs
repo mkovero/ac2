@@ -238,6 +238,7 @@ impl AppState {
                 name: m.config.name.clone(),
                 config: config.clone(),
                 sent: None,
+                stored: None,
                 edit_rev: m.edit_rev,
             }),
             _ => None,
@@ -464,13 +465,21 @@ impl AppState {
             })
         });
         let base = match (taken, self.meas(plan.meas)) {
-            (true, Some(m)) => m.edit_rev,
+            (true, m) => plan
+                .stored
+                .into_iter()
+                .chain(m.map(|m| m.edit_rev))
+                .max()
+                .unwrap_or(plan.edit_rev),
             _ => plan.edit_rev,
         };
         let (meas, label) = (plan.meas, plan.name.clone());
         // Taken once the mirror shows it (`follow_plan_config`): a refused run then leaves
         // the sweep armed with what the daemon holds, not "changed".
         if let Some(p) = &mut self.rig.sweep.plan {
+            if update.is_some() {
+                p.stored = None;
+            }
             p.sent = (taken || update.is_some()).then_some(c);
         }
         self.rig.stimulus.phase = StimPhase::FireRequested;
@@ -542,6 +551,7 @@ impl AppState {
             if let Some(p) = &mut self.rig.sweep.plan {
                 p.config = c;
                 p.sent = None;
+                p.stored = None;
                 p.edit_rev = rev.unwrap_or(p.edit_rev);
             }
         }

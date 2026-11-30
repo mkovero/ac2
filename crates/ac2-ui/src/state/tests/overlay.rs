@@ -233,14 +233,14 @@ fn space_and_enter_in_a_window_never_arm_or_fire() {
     for w in [Window::Help, Window::DelayPick] {
         let mut t = with_window(w);
         t.key("Shift+Esc");
-        t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+        t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
         let r = t.key("Space");
         assert!(stimulus_requests(&r).is_empty(), "{w:?}: {r:?}");
         assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
     }
     let mut t = with_window(Window::Help);
     t.key("Shift+Esc");
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     t.key("Esc");
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));

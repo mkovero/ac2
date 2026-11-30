@@ -73,7 +73,7 @@ fn arm_fire_level_stop() {
     let r = t.key("Esc");
     assert!(matches!(r.as_slice(), [Request::StimStop]), "{r:?}");
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Stopping);
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
 }
 
@@ -96,7 +96,10 @@ fn space_during_a_stop_arms_nothing() {
     };
     let mut t = T::new();
     stopping(&mut t);
-    assert!(t.conn(ConnEvent::Stimulus(StimEvent::Stopped)).is_empty());
+    assert!(
+        t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)))
+            .is_empty()
+    );
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
 
     let mut t = T::new();
@@ -119,7 +122,10 @@ fn space_during_a_stop_arms_nothing() {
         error: "not responding".into(),
         retry_in: std::time::Duration::from_secs(2),
     });
-    assert!(t.conn(ConnEvent::Stimulus(StimEvent::Stopped)).is_empty());
+    assert!(
+        t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)))
+            .is_empty()
+    );
 }
 
 #[test]
@@ -584,14 +590,14 @@ fn stopping_the_last_transfer_stops_the_stimulus() {
         what: STIM_TOO.into(),
         result: Ok(()),
     });
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
     // One toast says both; the stop's own "stimulus stopped" would repeat it.
     assert_eq!(t.last_toast(), STIM_TOO);
     // The next operator stop says so again.
     play_noise(&mut t, true);
     t.key("Escape");
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert_eq!(t.last_toast(), "stimulus stopped");
 }
 
@@ -747,7 +753,7 @@ fn the_stimulus_never_changes_the_layout() {
         check(&mut t, "stopping");
         t.key("Space");
         check(&mut t, "Space during the stop");
-        t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+        t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
         check(&mut t, "stopped");
         // A sweep running on the daemon: the progress strip is an operation outside full
         // screen; in it, nothing.
@@ -798,7 +804,7 @@ fn deleting_the_last_transfer_stops_the_stimulus() {
         )
     );
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Stopping);
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert_ne!(t.last_toast(), "stimulus stopped");
 
     // The three-answer question: Main L owns traces.

@@ -268,7 +268,6 @@ fn a_sweep_run_on_a_stale_measurement_is_refused() {
     let (h, backend, mut c) = start("gen-sweep-stale", Duration::from_secs(60));
     let token = c.acquire();
     let meas = crate::sweep::create(&mut c, "sweep", crate::sweep::request(-20.0));
-    crate::sweep::arm(&mut c, token);
     let run = |c: &mut Client, base: Rev| {
         c.call(Command::SweepRun(ac2_proto::SweepRunArgs {
             lease_token: token,
@@ -277,6 +276,10 @@ fn a_sweep_run_on_a_stale_measurement_is_refused() {
             name: None,
         }))
     };
+    // Unarmed, the refusal is typed: a client takes it as its arm lost.
+    let base = c.edit_rev(meas);
+    not_armed(&run(&mut c, base).unwrap_err());
+    crate::sweep::arm(&mut c, token);
     let seen = c.edit_rev(meas);
     renamed(&mut c, meas, "sweep, renamed");
     let now = c.edit_rev(meas);
@@ -317,7 +320,6 @@ fn a_dynamics_run_on_a_stale_measurement_is_refused() {
             },
         })
         .id;
-    c.arm(token, sine(-20.0));
     let run = |c: &mut Client, base: Rev| {
         c.call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
             lease_token: token,
@@ -327,6 +329,9 @@ fn a_dynamics_run_on_a_stale_measurement_is_refused() {
             rests_from: None,
         }))
     };
+    let base = c.edit_rev(meas);
+    not_armed(&run(&mut c, base).unwrap_err());
+    c.arm(token, sine(-20.0));
     let seen = c.edit_rev(meas);
     renamed(&mut c, meas, "VCA, renamed");
     let now = c.edit_rev(meas);

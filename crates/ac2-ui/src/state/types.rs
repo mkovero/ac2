@@ -321,6 +321,9 @@ pub struct Stimulus {
     /// This app's stop has landed but the mirror still shows the generator under this
     /// client's name: the bar says it stops, and the keys wait, until the mirror agrees.
     pub stopped_unmirrored: bool,
+    /// The generator revision this app's stop's replies carried: a mirror below it is from
+    /// before the stop, whatever order the two arrived in.
+    pub stop_rev: Option<Rev>,
     /// The rig whose remembered level and signal (`ui.toml`) these settings were taken
     /// from: taken once per rig, once its id is known.
     pub remembered_for: Option<RigId>,
@@ -363,6 +366,7 @@ impl Default for Stimulus {
             stop_announced: false,
             stop_transfers: false,
             stopped_unmirrored: false,
+            stop_rev: None,
             remembered_for: None,
             sounding_since: None,
             level_set: false,

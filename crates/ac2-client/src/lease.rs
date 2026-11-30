@@ -200,25 +200,34 @@ impl StimulusLease {
 
     /// Stops output (per [`OnDrop`]) and releases the lease, waiting for the replies.
     pub async fn end(self) -> Result<(), ClientError> {
+        self.end_at().await.map(drop)
+    }
+
+    /// [`Self::end`], answered with the newest generator revision its replies carried: a
+    /// mirror up to it may still show the generator as it was before the stop. `None` when
+    /// nothing was sent (the lease was lost).
+    pub async fn end_at(self) -> Result<Option<Rev>, ClientError> {
         self.ended.store(true, Ordering::Release);
         self.refresher.abort();
         // After a loss the output may be someone else's: never stop it from here.
         let stop = if self.on_drop == OnDrop::StopAndRelease && self.lost().is_none() {
-            self.client.call(Command::GenStop).await.map(drop)
+            self.generator_call("gen.stop", Command::GenStop)
+                .await
+                .map(|g| Some(g.rev))
         } else {
-            Ok(())
+            Ok(None)
         };
         let release = if self.lost().is_none() {
-            self.client
-                .call(Command::GenRelease {
-                    lease_token: self.token,
-                })
+            let cmd = Command::GenRelease {
+                lease_token: self.token,
+            };
+            self.generator_call("gen.release", cmd)
                 .await
-                .map(drop)
+                .map(|g| Some(g.rev))
         } else {
-            Ok(())
+            Ok(None)
         };
-        stop.and(release)
+        Ok(stop?.max(release?))
     }
 }
 

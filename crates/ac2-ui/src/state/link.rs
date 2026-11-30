@@ -150,9 +150,19 @@ impl AppState {
                     .map(|m| m.config.name.clone())
                     .collect();
                 self.rig.choice.meas_seen.extend(seen);
-                // The first mirror after a stop ends the wait, whatever it shows: a generator
-                // still "ours" then is a same-name client playing, which Space stops.
-                self.rig.stimulus.stopped_unmirrored = false;
+                // A mirror as new as the stop's reply ends the wait, whatever it shows: a
+                // generator still "ours" then is a same-name client playing, which Space
+                // stops. One older is from before the stop.
+                let rev = self.daemon().map(|s| s.generator.rev);
+                if self
+                    .rig
+                    .stimulus
+                    .stop_rev
+                    .is_none_or(|r| rev.is_some_and(|m| m >= r))
+                {
+                    self.rig.stimulus.stopped_unmirrored = false;
+                    self.rig.stimulus.stop_rev = None;
+                }
                 let ids: Vec<MeasId> = self.measurements().iter().map(|m| m.id).collect();
                 if let Some(p) = self.rig.pending.select
                     && ids.contains(&p)
@@ -218,15 +228,16 @@ impl AppState {
                 // Before the bin a sine is on is checked: the daemon's settings are the
                 // live ones while this client's lease is armed or playing.
                 self.follow_mirror_settings();
+                // Before the level is brought under a lowered max: whether the max is why
+                // the daemon disarmed is read from the level armed. Before the bin check: a
+                // generator the daemon disarmed is sent no change.
+                self.follow_lease();
                 // A spectrum started, stopped or changed its FFT: the bin a sine is on may
                 // be another one now.
                 if self.sync_generator_signal() {
                     self.resend_stimulus(out);
                 }
                 self.follow_output_device();
-                // Before the level is brought under a lowered max: whether the max is why
-                // the daemon disarmed is read from the level armed.
-                self.follow_lease();
                 self.follow_stimulus_prefs();
                 self.follow_settings();
                 self.follow_sweep(out);
@@ -848,6 +859,7 @@ impl RigState {
         self.stimulus.stop_transfers = false;
         self.stimulus.stop_announced = false;
         self.stimulus.stopped_unmirrored = false;
+        self.stimulus.stop_rev = None;
         // Nor has it rebuilt any history: the log may have moved on meanwhile.
         self.leq.logs.clear();
         self.forget_layout_calls();
@@ -881,6 +893,7 @@ impl RigState {
         self.stimulus.stop_transfers = false;
         self.stimulus.stop_announced = false;
         self.stimulus.stopped_unmirrored = false;
+        self.stimulus.stop_rev = None;
     }
 
     /// Drops what is kept by an id the mirror no longer lists: live edits, folds, fetched

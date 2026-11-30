@@ -130,6 +130,8 @@ impl AppState {
             Ok(g) if counted => self.reply_taken(g),
             Ok(_) => {}
             Err((StimRefusal::NotArmed, _)) if counted => self.disarmed_by_daemon(),
+            // A change sent before a disarm the app has already said: the same disarm.
+            Err((StimRefusal::NotArmed, _)) if self.rig.stimulus.phase == StimPhase::Idle => {}
             Err((_, why)) => {
                 if counted {
                     self.settle();
@@ -144,6 +146,9 @@ impl AppState {
     pub(super) fn reply_taken(&mut self, g: &Generator) {
         self.rig.due.lease.know(g);
         self.settle();
+        // A disarm the mirror showed while this reply was on its way was passed over then
+        // (nothing is judged while a call is): it is judged now, against the reply.
+        self.follow_lease();
     }
 
     /// Nothing on its way, armed or playing: the live settings may be the daemon's again.

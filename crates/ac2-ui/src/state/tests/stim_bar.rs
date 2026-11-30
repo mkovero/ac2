@@ -284,7 +284,7 @@ fn the_badge_never_fires_and_the_fire_button_does() {
     assert_eq!(t.st.stim_bar().fire, Some(ac2_scene::stim_bar::FIRE));
     let r = bar(&mut t, BarMsg::Badge);
     assert!(matches!(r.as_slice(), [Request::StimStop]), "{r:?}");
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     let r = bar(&mut t, BarMsg::Fire);
@@ -328,7 +328,7 @@ fn a_sweep_hands_the_generator_its_level_back() {
     super::sweep::sweep_armed(&mut t);
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-50.0));
     t.key("Escape");
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
 
     // Armed again on the sweep view, the arm refused: nothing is armed, so nothing is set up.

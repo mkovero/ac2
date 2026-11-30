@@ -271,7 +271,7 @@ fn the_ir_pane_says_why_there_is_no_ir() {
         )
     );
     t.key("Escape");
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     // On the sweep view Space arms a sweep: the noise is armed from a transfer pane.
     t.put(PaneKind::Distortion);
     assert_eq!(

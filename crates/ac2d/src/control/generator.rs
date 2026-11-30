@@ -376,7 +376,8 @@ impl Control {
                 ceiling_dbfs: self.s.ceiling_dbfs,
             })
             .map_err(gen_err)?;
-            let peak = dbfs_to_rms(st.level.0) * g.crest_factor();
+            let crest = g.crest_factor();
+            let peak = dbfs_to_rms(st.level.0) * crest;
             if !self.s.max_level.admits_peak(peak) {
                 return Err(refused("the signal's peak would exceed the output limit"));
             }
@@ -389,9 +390,16 @@ impl Control {
                     Arc::clone(&self.out.gate),
                 )))
                 .map_err(|e| internal(e.to_string()))?;
-            self.out.level = Some(lc);
+            self.out.level = Some((lc, crest));
             self.out.source = Some(key);
-        } else if let Some(lc) = &self.out.level {
+        } else if let Some((lc, crest)) = &self.out.level {
+            if !self
+                .s
+                .max_level
+                .admits_peak(dbfs_to_rms(st.level.0) * crest)
+            {
+                return Err(refused("the signal's peak would exceed the output limit"));
+            }
             lc.set_level_dbfs(st.level.0).map_err(gen_err)?;
             self.out.gate.open_until(deadline);
         }
@@ -442,6 +450,11 @@ impl Control {
         let signal = self.check_settings(&settings)?;
         self.check_no_run()?;
         let deadline = self.refresh_deadline();
+        // Armed with no stream open, the routes were never set: a stream opened since
+        // carries the generator on no output until they are.
+        if let Some(rt) = self.stream.as_mut() {
+            rt.set_routes(&settings.outputs)?;
+        }
         self.sound(&settings, signal, deadline)?;
         let mut g = self.store.state().generator.clone();
         let was = g.firing;
@@ -469,11 +482,19 @@ impl Control {
         let signal = self.check_settings(&settings)?;
         self.check_no_run()?;
         let deadline = self.refresh_deadline();
+        let held = self.store.state().generator.clone();
         if let Some(rt) = self.stream.as_mut() {
             rt.set_routes(&settings.outputs)?;
         }
-        if self.store.state().generator.firing {
-            self.sound(&settings, signal, deadline)?;
+        if held.firing
+            && let Err(e) = self.sound(&settings, signal, deadline)
+        {
+            // Nothing is committed on a refusal: the playing signal stays on the outputs
+            // it was armed on, never moved to the refused ones.
+            if let (Some(rt), Some(old)) = (self.stream.as_mut(), &held.settings) {
+                let _ = rt.set_routes(&old.outputs);
+            }
+            return Err(e);
         }
         let mut g = self.store.state().generator.clone();
         g.settings = Some(settings);
@@ -486,6 +507,12 @@ impl Control {
         self.commit(Change::Generator(g));
         Ok(ReplyBody::Generator(self.store.state().generator.clone()))
     }
+}
+
+/// A run refused for an unarmed stimulus: typed, as a fire is, so a client takes it as the
+/// arm having been lost.
+pub(super) fn run_not_armed(msg: &str) -> ProtoError {
+    perr_detail(ErrorCode::Refused, msg.to_owned(), ErrorDetail::NotArmed)
 }
 
 /// A command that needs the caller's lease armed, refused on a lease that is not: typed, so

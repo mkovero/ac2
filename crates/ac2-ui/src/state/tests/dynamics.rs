@@ -383,6 +383,6 @@ fn a_dynamics_run_hands_the_generator_its_level_back() {
     let b = t.st.stim_bar();
     assert!(!b.signal.editable && b.second.is_some_and(|(_, f)| !f.editable));
     assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
 }

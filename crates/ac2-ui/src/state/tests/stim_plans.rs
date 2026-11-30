@@ -160,7 +160,7 @@ fn outputs_set_under_a_sweep_are_the_generators() {
     );
     t.key("Escape");
     t.key("Escape");
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert!(t.st.rig.sweep.plan.is_none());
     assert_eq!(t.st.rig.stimulus.outputs, vec![1]);
 }
@@ -302,7 +302,7 @@ fn a_rate_change_never_changes_an_armed_signal() {
     assert_eq!(t.st.rig.stimulus.sine.freq, Hz(20_000.0));
     assert_eq!(t.last_toast(), ac2_scene::stim_bar::refit_later(32_000));
     assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     rate(&mut t, 32_000);
     assert_eq!(
         t.st.rig.stimulus.sine.freq,

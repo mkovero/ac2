@@ -119,7 +119,7 @@ fn the_bars_keys_are_what_the_keys_do() {
 fn the_first_mirror_after_a_stop_ends_the_wait() {
     let mut t = cell(StimPhase::Firing, Mirror::MineFiring, false);
     assert_eq!(sent(&t.key("Space")), Sent::Stop);
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert_eq!(t.st.stim_keys(), StimKeys::None);
     t.remirror(|_| {});
     assert_eq!(t.st.own_stim(), crate::state::OwnStim::Elsewhere);
@@ -149,7 +149,10 @@ fn esc_always_sends_a_stop() {
     assert!(!t.st.stimulus_live());
     let n = t.st.toasts.list.len();
     assert_eq!(sent(&t.key("Esc")), Sent::Stop);
-    assert!(t.conn(ConnEvent::Stimulus(StimEvent::Stopped)).is_empty());
+    assert!(
+        t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)))
+            .is_empty()
+    );
     assert_eq!(t.st.toasts.list.len(), n, "{}", t.last_toast());
 }
 
@@ -168,7 +171,7 @@ fn an_arm_landing_behind_a_stop_stays_stopped() {
     );
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Stopping);
     assert_eq!(t.st.toasts.list.len(), n);
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
     assert_eq!(t.last_toast(), "stimulus stopped");
 }
@@ -185,7 +188,7 @@ fn a_second_stop_landing_leaves_the_next_arm_alone() {
     assert_eq!(sent(&t.key("Esc")), Sent::Stop);
     t.conn(mirror(super::sweep::sweep_state()));
     t.go(PaneKind::Distortion);
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert_eq!(t.last_toast(), "stimulus stopped");
     let r = t.key("Space");
     assert!(
@@ -194,7 +197,10 @@ fn a_second_stop_landing_leaves_the_next_arm_alone() {
     );
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Arming);
     let n = t.st.toasts.list.len();
-    assert!(t.conn(ConnEvent::Stimulus(StimEvent::Stopped)).is_empty());
+    assert!(
+        t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)))
+            .is_empty()
+    );
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Arming);
     assert!(t.st.rig.sweep.plan.is_some(), "the sweep mode stays");
     assert_eq!(t.st.toasts.list.len(), n);

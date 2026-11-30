@@ -168,6 +168,9 @@ pub struct SweepPlan {
     /// The settings Enter sent as the measurement's own (a level or outputs changed while
     /// armed), until the mirror shows them taken.
     pub sent: Option<ac2_proto::model::SweepConfig>,
+    /// The edit rev the daemon stored `sent` at: a run sent again before the mirror shows
+    /// it goes on this rev, not the mirror's older one.
+    pub stored: Option<ac2_proto::units::Rev>,
     /// The measurement's `edit_rev` `config` was read at: the run is sent on it, and the
     /// daemon refuses it once the measurement changed.
     pub edit_rev: ac2_proto::units::Rev,

@@ -463,3 +463,36 @@ fn a_device_change_disarms_the_stimulus() {
     );
     drop(h);
 }
+
+/// Armed before any stream is open, a fire on a stream opened since plays on the armed
+/// outputs: the fire routes the generator, not only the arm.
+#[test]
+fn a_fire_on_a_stream_opened_after_the_arm_plays_on_its_outputs() {
+    init_log();
+    let backend = manual_rig();
+    let h = Daemon::start(steady_config(backend.clone(), inproc("fire-routes"))).unwrap();
+    let (mut a, _sub) = connect(&h, &[b"evt"]);
+    let mut m = Meter {
+        sub: Sub::connect(h.context(), h.data_endpoint(), &[b"d/1/levels"]),
+        seen_end: 0,
+    };
+    let tok = acquire(&mut a, false).unwrap();
+    a.arm(tok, pink(-20.0));
+    a.ok(Command::StreamOpen {
+        config: stream(false),
+    });
+    a.ok(Command::MeasCreate {
+        config: spl("loopback meter", 0),
+    });
+    a.ok(Command::MeasStart { meas: MeasId(1) });
+    let g = a.generator(Command::GenFire { lease_token: tok });
+    assert!(g.armed && g.firing);
+    let mut d = driver(&backend);
+    let _fade_in = m.level(&mut d, 0.35);
+    let (_, rms) = m.level(&mut d, 0.3);
+    assert!(
+        (rms + 20.0).abs() < 1.5,
+        "pink at -20 dBFS RMS on the loopback: {rms}"
+    );
+    shutdown_driving(h, Some(d));
+}

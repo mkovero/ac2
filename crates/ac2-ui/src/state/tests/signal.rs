@@ -92,7 +92,7 @@ fn a_sweep_arm_leaves_the_generators_signal() {
     t.go(PaneKind::Transfer);
     let r = t.key("Space");
     assert!(matches!(r.as_slice(), [Request::StimStop]), "{r:?}");
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     let r = t.key("Space");
     assert_eq!(signals(&r), [Signal::Pink]);
 }
@@ -130,7 +130,7 @@ fn a_chosen_sine_outlives_a_sweep() {
     t.go(PaneKind::Distortion);
     let r = t.key("Space");
     assert!(matches!(r.as_slice(), [Request::StimStop]), "{r:?}");
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     let r = t.key("Space");
     assert!(
         matches!(signals(&r).as_slice(), [Signal::Ess { .. }]),
@@ -151,7 +151,7 @@ fn a_chosen_sine_outlives_a_sweep() {
     );
     t.go(PaneKind::Transfer);
     assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     let r = t.key("Space");
     assert_eq!(signals(&r), [sine(1000.0)]);
     assert_eq!(t.st.rig.stimulus.signal, sine(1000.0));

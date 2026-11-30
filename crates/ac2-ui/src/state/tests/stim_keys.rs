@@ -45,7 +45,7 @@ fn space_and_enter_in_every_phase() {
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Stopping);
     // Stopping: Enter does nothing more.
     assert!(t.key("Enter").is_empty());
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert_eq!(t.last_toast(), "stimulus stopped");
 
     // Armed: Space disarms, as Esc does.
@@ -61,7 +61,7 @@ fn space_and_enter_in_every_phase() {
         assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
         assert!(only_stop(&t.key(key)), "{key}");
         assert_eq!(t.st.rig.stimulus.phase, StimPhase::Stopping);
-        t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+        t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
         assert_eq!(t.last_toast(), "stimulus stopped", "{key}");
         assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
     }
@@ -85,7 +85,7 @@ fn a_stop_in_flight_takes_no_key() {
     assert!(only_stop(&t.key("Space")));
     assert!(t.key("Space").is_empty());
     assert!(t.key("Enter").is_empty());
-    let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert!(no_start(&r), "{r:?}");
     let r = t.key("Enter");
     assert!(no_start(&r), "{r:?}");
@@ -96,7 +96,7 @@ fn a_stop_in_flight_takes_no_key() {
     play(&mut t, false);
     assert!(only_stop(&t.key("Space")));
     assert!(t.key("Space").is_empty());
-    let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert!(no_start(&r), "{r:?}");
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
 }
@@ -203,7 +203,7 @@ fn the_bar_follows_the_local_phase_where_the_mirror_lags() {
     t.conn(ConnEvent::Stimulus(StimEvent::Fired(taken())));
     mirror_mine(&mut t, true, true);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert_eq!(t.st.stim_state(), Some(StimState::Stopping));
     assert!(t.key("Space").is_empty());
     assert!(t.key("Enter").is_empty());
@@ -358,7 +358,7 @@ fn an_own_stop_while_playing_stops_the_loopback_transfers() {
             t.key(key).iter().any(|x| matches!(x, Request::StimStop)),
             "{key}"
         );
-        let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+        let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
         assert_eq!(meas_stops(&r), [MeasId(1), MeasId(5)], "{key}");
         assert_eq!(
             t.last_toast(),
@@ -377,7 +377,7 @@ fn an_own_stop_while_playing_stops_the_loopback_transfers() {
     with_transfers(&mut t);
     play(&mut t, true);
     t.st.apply(Msg::Command(CommandId::StimulusStop), &t.keys);
-    let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert_eq!(meas_stops(&r).len(), 2);
 }
 
@@ -388,7 +388,7 @@ fn the_setting_off_stops_no_transfer() {
     t.st.prefs.stop_transfers_with_stimulus = false;
     play(&mut t, true);
     t.key("Space");
-    let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert!(meas_stops(&r).is_empty(), "{r:?}");
     assert_eq!(t.last_toast(), "stimulus stopped");
 }
@@ -399,7 +399,7 @@ fn a_disarm_stops_no_transfer() {
     with_transfers(&mut t);
     play(&mut t, false);
     assert!(only_stop(&t.key("Space")));
-    let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert!(meas_stops(&r).is_empty(), "{r:?}");
 }
 
@@ -445,7 +445,7 @@ fn s_and_the_stop_rule_do_not_ping_pong() {
     });
     let r = t.key("S");
     assert!(r.iter().any(|x| matches!(x, Request::StimStop)), "{r:?}");
-    let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert!(meas_stops(&r).is_empty(), "{r:?}");
 }
 
@@ -462,7 +462,7 @@ fn another_clients_stimulus_stops_but_takes_no_transfer() {
         });
         let r = t.key(key);
         assert!(only_stop(&r), "{key}: {r:?}");
-        let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+        let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
         assert!(meas_stops(&r).is_empty(), "{key}: {r:?}");
     }
 }
@@ -477,12 +477,12 @@ fn a_second_stop_keeps_what_the_first_asked() {
     assert!(only_stop(&t.key("Space")));
     assert!(only_stop(&t.key("Escape")));
     let n = t.st.toasts.list.len();
-    let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert_eq!(meas_stops(&r), [MeasId(1), MeasId(5)]);
     assert_eq!(t.st.toasts.list.len(), n + 1);
     assert_eq!(t.last_toast(), "stimulus stopped · Main L, TF 2 stopped");
     // The second stop lands on what the first did: no transfer stop, no toast.
-    let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert!(r.is_empty(), "{r:?}");
     assert_eq!(t.st.toasts.list.len(), n + 1);
 }
@@ -495,7 +495,7 @@ fn a_lease_from_elsewhere_stops_no_transfer() {
     with_transfers(&mut t);
     mirror_mine(&mut t, true, true);
     assert!(only_stop(&t.key("Space")));
-    let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert!(meas_stops(&r).is_empty(), "{r:?}");
 }
 

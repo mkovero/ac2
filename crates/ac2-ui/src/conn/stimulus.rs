@@ -47,7 +47,7 @@ pub(super) async fn stimulus_task(
                         None => Err(no_lease()),
                     }),
                     StimOp::Stop => stop(&client, &mut lease).await,
-                    StimOp::Sweep { meas, base, update } => sweep(&client, lease.as_ref(), meas, base, update).await,
+                    StimOp::Sweep { meas, base, update } => sweep(&client, lease.as_ref(), meas, base, update, &out).await,
                     StimOp::Dynamics { meas, base, rests_from } => match &lease {
                         Some(l) => match client
                             .call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
@@ -123,6 +123,7 @@ async fn sweep(
     meas: MeasId,
     base: Rev,
     update: Option<Box<ac2_proto::model::MeasConfig>>,
+    out: &Out,
 ) -> StimEvent {
     let Some(l) = lease else {
         return failed(StimCall::SweepRun, &no_lease());
@@ -138,7 +139,15 @@ async fn sweep(
             .await
             .and_then(|r| expect_body!("meas.update", r, ReplyBody::Measurement(m) => m))
         {
-            Ok(m) => m.edit_rev,
+            Ok(m) => {
+                // Said before the run's answer: a refused run is sent again on this rev,
+                // which the mirror may not show yet.
+                out.send(ConnEvent::Stimulus(StimEvent::SweepStored {
+                    meas,
+                    edit_rev: m.edit_rev,
+                }));
+                m.edit_rev
+            }
             Err(e) => return failed(StimCall::MeasUpdate, &e),
         },
     };
@@ -240,16 +249,22 @@ fn stop_via(lease_lost: Option<bool>) -> StopVia {
 pub(super) async fn stop(client: &Client, lease: &mut Option<StimulusLease>) -> StimEvent {
     let l = lease.take();
     let via = stop_via(l.as_ref().map(|l| l.lost().is_some()));
+    let universal = || async {
+        client.call(Command::GenStop).await.map(|r| match r {
+            ReplyBody::Generator(g) => Some(g.rev),
+            _ => None,
+        })
+    };
     let r = match (via, l) {
-        (StopVia::Lease, Some(l)) => l.end().await,
+        (StopVia::Lease, Some(l)) => l.end_at().await,
         (StopVia::LeaseThenUniversal, Some(l)) => {
-            let _ = l.end().await;
-            client.call(Command::GenStop).await.map(drop)
+            let _ = l.end_at().await;
+            universal().await
         }
-        _ => client.call(Command::GenStop).await.map(drop),
+        _ => universal().await,
     };
     match r {
-        Ok(()) => StimEvent::Stopped,
+        Ok(rev) => StimEvent::Stopped(rev),
         Err(e) => StimEvent::Failed {
             call: StimCall::Stop,
             why: StimRefusal::of(&e),

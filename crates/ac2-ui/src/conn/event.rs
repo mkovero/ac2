@@ -133,8 +133,10 @@ pub enum StimEvent {
     Set(Box<Generator>),
     /// The fire ([`super::Request::StimFire`]) was taken: the generator plays.
     Fired(Box<Generator>),
-    /// Output stopped and the lease released (or no lease was held and `gen.stop` was sent).
-    Stopped,
+    /// Output stopped and the lease released (or no lease was held and `gen.stop` was sent),
+    /// with the newest generator revision the replies carried: a mirror below it still
+    /// shows the generator as it was before the stop.
+    Stopped(Option<Rev>),
     /// The daemon refused a refresh: the lease expired or was taken over.
     Lost(String),
     /// `call` was refused or never reached the daemon. Each call says which it was, since
@@ -144,6 +146,12 @@ pub enum StimEvent {
         call: StimCall,
         why: StimRefusal,
         msg: String,
+    },
+    /// A sweep run's new settings stored as its measurement's, at `edit_rev`, before the
+    /// run was sent.
+    SweepStored {
+        meas: MeasId,
+        edit_rev: Rev,
     },
     /// `ir.capture` started this run.
     SweepStarted(Box<ac2_proto::model::SweepRun>),

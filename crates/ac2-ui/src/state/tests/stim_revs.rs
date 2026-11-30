@@ -77,7 +77,7 @@ fn a_previous_leases_state_after_a_new_arm_changes_nothing() {
             .iter()
             .any(|x| matches!(x, Request::StimStop))
     );
-    stim(&mut t, StimEvent::Stopped);
+    stim(&mut t, StimEvent::Stopped(None));
     t.remirror(|s| {
         s.generator.owner = None;
         s.generator.armed = false;

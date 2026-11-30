@@ -106,7 +106,7 @@ impl Control {
             return Err(refused("the stimulus is firing: stop it before running"));
         }
         if !g.armed {
-            return Err(refused(
+            return Err(super::generator::run_not_armed(
                 "arm the stimulus first (gen.arm): a dynamics run fires like any stimulus",
             ));
         }

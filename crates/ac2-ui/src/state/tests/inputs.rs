@@ -37,7 +37,7 @@ fn level_change_during_arming_is_sent_once_armed() {
     assert_eq!(r.iter().filter_map(set_level).collect::<Vec<_>>(), [-21.0]);
     // Unchanged settings: the confirmation sends nothing.
     t.key("Esc");
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     t.key("Space");
     assert!(
         t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())))
@@ -370,7 +370,7 @@ fn outputs_never_change_under_a_held_stimulus() {
     assert_eq!(t.st.rig.stimulus.outputs, vec![0]);
     // Once stopped, the device's remembered outputs apply.
     t.key("Esc");
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     t.conn(mirror(with_output_device("hw:UMC1820")));
     assert_eq!(t.st.rig.stimulus.outputs, vec![3]);
 }

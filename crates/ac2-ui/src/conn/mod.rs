@@ -648,7 +648,7 @@ async fn wait_retry(
                 Some(Ctl::Req(Request::Reconnect)) => return true,
                 Some(Ctl::Req(Request::StimStop)) => {
                     // Nothing to stop through: no connection, so no lease of ours either.
-                    out.send(ConnEvent::Stimulus(StimEvent::Stopped));
+                    out.send(ConnEvent::Stimulus(StimEvent::Stopped(None)));
                 }
                 Some(Ctl::Req(Request::Devices)) => {
                     out.send(ConnEvent::Devices(Err("not connected".into())));

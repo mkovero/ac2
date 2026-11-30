@@ -543,7 +543,9 @@ pub(crate) struct Control {
 struct Output {
     lease: Option<Lease>,
     gate: Arc<LeaseGate>,
-    level: Option<LevelControl>,
+    /// The playing source's level control and crest factor: a level raised on it must keep
+    /// its peak (level × crest) within the output limit, as a new source must.
+    level: Option<(LevelControl, f64)>,
     source: Option<SourceKey>,
     /// The firing sine the spectrum jobs were last told (Hz).
     tone: Option<f64>,

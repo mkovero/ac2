@@ -208,7 +208,7 @@ fn sweep_from_the_dialog_to_the_distortion_pane() {
         "{}",
         t.last_toast()
     );
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
     assert!(!t.st.stimulus_live(), "STIM OFF after the sweep");
     assert!(
@@ -404,7 +404,10 @@ fn space_on_the_sweep_view_during_a_stop_waits_for_it() {
     // Nothing armed into the lease being released, nor queued behind its stop.
     assert!(t.key("Space").is_empty());
     assert!(t.st.rig.sweep.plan.is_none());
-    assert!(t.conn(ConnEvent::Stimulus(StimEvent::Stopped)).is_empty());
+    assert!(
+        t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)))
+            .is_empty()
+    );
     let r = t.key("Space");
     let settings = r
         .iter()
@@ -450,7 +453,7 @@ fn a_failed_sweep_says_why_and_disarms() {
     }));
     let r = t.conn(mirror(s));
     assert!(matches!(r.as_slice(), [Request::StimStop]), "{r:?}");
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert!(
         t.last_toast().contains("carries no sweep"),
         "{}",
@@ -547,7 +550,7 @@ fn sweep_stored_as(t: &mut T, id: u32) -> SweepConfig {
         traces: vec![TraceId(id)],
     }));
     t.conn(mirror(s));
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
     request
 }
@@ -634,13 +637,18 @@ fn space_on_the_sweep_view_re_sweeps_with_the_same_parameters() {
         }
         other => panic!("{other:?}"),
     }
-    // Its usual flow: stored, selected, the lease given back, nothing armed again.
+    // Its usual flow: stored, selected, the lease given back, nothing armed again. The
+    // daemon numbers each run anew: the first one's end in the mirror is not this one's.
+    let second = |status| SweepRun {
+        id: SweepId(5),
+        ..sweep_run(status)
+    };
     t.conn(ConnEvent::Stimulus(StimEvent::SweepStarted(Box::new(
-        sweep_run(SweepStatus::Playing { repeat: 1 }),
+        second(SweepStatus::Playing { repeat: 1 }),
     ))));
     let mut s = sweep_state();
     s.traces = vec![sweep_meta(7), sweep_meta(8)];
-    s.sweep = Some(sweep_run(SweepStatus::Done {
+    s.sweep = Some(second(SweepStatus::Done {
         traces: vec![TraceId(8)],
     }));
     let r = t.conn(mirror(s));
@@ -648,7 +656,10 @@ fn space_on_the_sweep_view_re_sweeps_with_the_same_parameters() {
     assert_eq!(t.st.rig.selected_trace, Some(TraceId(8)));
     // Space while that stop is on its way does nothing; once it has landed, it re-sweeps.
     assert!(t.key("Space").is_empty());
-    assert!(t.conn(ConnEvent::Stimulus(StimEvent::Stopped)).is_empty());
+    assert!(
+        t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)))
+            .is_empty()
+    );
     let r = t.key("Space");
     assert!(
         r.iter().any(|x| matches!(
@@ -722,7 +733,7 @@ fn space_on_the_live_views_drives_the_generator() {
     // arms the re-sweep.
     t.go(PaneKind::Distortion);
     assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     let r = t.key("Space");
     assert!(
         r.iter().any(|x| matches!(
@@ -740,7 +751,7 @@ fn space_on_the_live_views_drives_the_generator() {
     // Enter fires the noise.
     t.go(PaneKind::Transfer);
     assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert!(t.st.rig.sweep.plan.is_none());
     let r = t.key("Space");
     assert!(
@@ -890,7 +901,7 @@ fn space_and_enter_leave_a_sweep_run_alone() {
     let r = t.key("Escape");
     assert!(r.iter().any(|x| matches!(x, Request::StimStop)), "{r:?}");
     assert!(!t.st.rig.stimulus.stop_transfers);
-    let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
+    let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert!(
         !r.iter().any(|x| matches!(
             x,

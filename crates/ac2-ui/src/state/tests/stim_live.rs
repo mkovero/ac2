@@ -198,7 +198,7 @@ fn a_change_refused_while_stopping_leaves_no_bookkeeping_behind() {
     assert!(matches!(t.key("Escape").as_slice(), [Request::StimStop]));
     stim(&mut t, refused(StimCall::Set));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Stopping);
-    stim(&mut t, StimEvent::Stopped);
+    stim(&mut t, StimEvent::Stopped(None));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
     t.remirror(|s| {
         s.generator.owner = None;
@@ -415,7 +415,7 @@ fn an_expectation_ends_with_its_lease() {
     bar(&mut t, BarMsg::Level(1));
     taken_at(&mut t, -19.0);
     t.key("Escape");
-    stim(&mut t, StimEvent::Stopped);
+    stim(&mut t, StimEvent::Stopped(None));
     assert!(t.st.rig.due.lease.newest.is_none());
     t.remirror(|s| {
         s.generator.owner = None;

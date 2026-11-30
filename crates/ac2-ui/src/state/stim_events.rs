@@ -57,6 +57,8 @@ impl AppState {
                     &run.name,
                     run.longest.0,
                 ));
+                // The mirror may have shown the run's end before this reply arrived.
+                self.follow_dynamics(out);
             }
             StimEvent::SweepStarted(run) => {
                 self.rig.stimulus.phase = StimPhase::Firing;
@@ -66,17 +68,32 @@ impl AppState {
                     run.repeats,
                     run.sweep_duration.0 + run.post_roll.0,
                 ));
+                self.follow_sweep(out);
+            }
+            StimEvent::SweepStored { meas, edit_rev } => {
+                if let Some(p) = &mut self.rig.sweep.plan
+                    && p.meas == meas
+                    && p.sent.is_some()
+                {
+                    p.stored = Some(edit_rev);
+                }
             }
             // A change answered never moves the phase: the arm, the fire and the stop do.
             StimEvent::Set(taken) => self.stim_set_answered(Ok(&taken)),
             // Only the stop this app is waiting on acts: a second stop in flight (Esc after
             // Space), or one sent with nothing live, lands on what the first already did.
-            StimEvent::Stopped if self.rig.stimulus.phase != StimPhase::Stopping => {}
-            StimEvent::Stopped => {
+            StimEvent::Stopped(_) if self.rig.stimulus.phase != StimPhase::Stopping => {}
+            StimEvent::Stopped(rev) => {
                 self.rig.stimulus_idle();
-                // The mirror may still show the generator as this client left it: until it
-                // agrees, the bar says the stop and the keys wait.
-                self.rig.stimulus.stopped_unmirrored = self.mirror_lease_mine();
+                // The mirror may still show the generator as this client left it: until one
+                // as new as the stop's reply arrives, the bar says the stop and the keys
+                // wait. One that new still showing this client is a same-name client.
+                let mirrored = self.daemon().map(|s| s.generator.rev);
+                self.rig.stimulus.stopped_unmirrored = match rev {
+                    Some(r) => mirrored.is_none_or(|m| m < r),
+                    None => self.mirror_lease_mine(),
+                };
+                self.rig.stimulus.stop_rev = rev.filter(|_| self.rig.stimulus.stopped_unmirrored);
                 let announced = std::mem::take(&mut self.rig.stimulus.stop_announced);
                 let transfers = self.stop_loopback_transfers(out);
                 if !transfers.is_empty() {
@@ -98,6 +115,7 @@ impl AppState {
             StimEvent::Lost(msg) => {
                 self.rig.stimulus_idle();
                 self.rig.stimulus.stopped_unmirrored = false;
+                self.rig.stimulus.stop_rev = None;
                 self.rig.stimulus.stop_announced = false;
                 self.rig.stimulus.stop_transfers = false;
                 self.rig.sweep.releasing = false;
@@ -164,6 +182,7 @@ impl AppState {
             (StimCall::Stop, _) => {
                 self.rig.sweep.releasing = false;
                 self.rig.stimulus.stopped_unmirrored = false;
+                self.rig.stimulus.stop_rev = None;
                 self.rig.stimulus.stop_announced = false;
                 self.rig.stimulus.stop_transfers = false;
                 if phase == StimPhase::Stopping {

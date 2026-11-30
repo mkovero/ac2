@@ -79,7 +79,7 @@ impl Control {
             return Err(refused("the stimulus is firing: stop it before sweeping"));
         }
         if !g.armed {
-            return Err(refused(
+            return Err(super::generator::run_not_armed(
                 "arm the stimulus first (gen.arm): a sweep fires like any stimulus",
             ));
         }
