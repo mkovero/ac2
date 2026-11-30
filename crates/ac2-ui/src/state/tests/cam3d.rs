@@ -356,9 +356,14 @@ fn k_steps_the_spike_spacing_in_3d_only() {
 #[test]
 fn the_smoothing_presets_reach_the_3d_view() {
     let mut t = on_3d();
-    let smoothing = |t: &T| match &t.st.pane_meas(t.st.layout.focus).unwrap().config.kind {
-        MeasKind::Spectrum { config } => config.smoothing,
-        k => panic!("{k:?}"),
+    let smoothing = |t: &T| {
+        let m =
+            t.st.pane_meas(t.st.layout.focus)
+                .expect("the pane's measurement");
+        match &m.config.kind {
+            MeasKind::Spectrum { config } => config.smoothing,
+            k => panic!("{k:?}"),
+        }
     };
     let keys = t.keys.clone();
     let r = t.st.apply(Msg::Command(CommandId::Smooth6), &keys);
