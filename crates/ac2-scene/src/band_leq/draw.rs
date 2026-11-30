@@ -84,8 +84,13 @@ pub fn band_leq_scene(
     let w = (size.width - 2.0 * pad).max(1.0);
     let mut y = strip.rect.bottom() + pad;
 
-    // Caption: the meter and the bands, the calibration (and STALE) right.
-    let left = format!("{} · band Leq {}, {}", v.meter, t.bands, t.unit);
+    // Caption: the meter, its input (every row is of the one input) and the bands, the
+    // calibration (and STALE) right.
+    let left = crate::caption::line(&[
+        v.meter.as_str(),
+        status.inputs.as_str(),
+        &format!("band Leq {}, {}", t.bands, t.unit),
+    ]);
     let right = match &v.stale {
         Some(s) => format!("{s} · {}", v.cal),
         None => v.cal.clone(),

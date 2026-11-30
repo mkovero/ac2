@@ -874,3 +874,19 @@ fn t_steps_the_band_scene() {
     assert_eq!(rest.next(), None);
     assert_eq!(gone, grid.len());
 }
+
+/// The band view's caption names the meter's input after the meter, as every plot names
+/// its inputs.
+#[test]
+fn the_band_view_names_its_input() {
+    let status = Status {
+        inputs: "Room mic".into(),
+        ..Status::default()
+    };
+    let s = band_leq_scene(&view(&cfg(), &frame()), &status, &Theme::default(), SIZE);
+    assert!(
+        texts(&s).contains(&"FOH SPL · Room mic · band Leq 20–200 Hz, dB SPL".to_string()),
+        "{:?}",
+        texts(&s)
+    );
+}

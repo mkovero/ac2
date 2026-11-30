@@ -154,8 +154,9 @@ fn curve(c: &mut Canvas, plot: Rect, xs: &[f32], y: &Axis, v: &[f32], stroke: St
     }
 }
 
-/// The two swatches at a plot's top right: dim `as measured`, coloured `aligned`.
-fn key(c: &mut Canvas, plot: Rect, color: Color, theme: &Theme) {
+/// The two swatches at a plot's top right: dim `as measured`, coloured `aligned`; where the key
+/// starts, x.
+fn key(c: &mut Canvas, plot: Rect, color: Color, theme: &Theme) -> f32 {
     let font = theme.small_font_size;
     let mut x = plot.right() - 8.0;
     let y = plot.y + 4.0 + font / 2.0;
@@ -173,6 +174,7 @@ fn key(c: &mut Canvas, plot: Rect, color: Color, theme: &Theme) {
         crate::tf::legend_swatch(&mut c.overlay, x, y, 16.0, col, false, Some(plot), theme);
         x -= 10.0;
     }
+    x
 }
 
 /// The alignment view of `content` at `size`.
@@ -268,10 +270,21 @@ pub fn alignment_scene(
         );
         curve(&mut c, sum_plot, &xs, &y_sum, &cv.sum_before, dim, false);
         curve(&mut c, sum_plot, &xs, &y_sum, &cv.sum_after, bright, false);
-        if view.chrome.labels() {
-            key(&mut c, phase_plot, s.color, theme);
-        }
     }
+    // On the top plot's title line, right, as every plot's caption is: left of the key to
+    // the two curves, which holds that line's right end.
+    let key_left = match shown {
+        Some(s) if view.chrome.labels() => key(&mut c, phase_plot, s.color, theme),
+        _ => phase_plot.right(),
+    };
+    let title_end = phase_plot.x + 6.0 + canvas::text_width(&titles[0], theme.small_font_size);
+    let line = Rect::new(
+        phase_plot.x,
+        phase_plot.y,
+        (key_left - phase_plot.x).max(0.0),
+        phase_plot.h,
+    );
+    crate::caption::draw(&mut c.base, &status.inputs, line, title_end, theme);
     let cursor = shown.and_then(|s| {
         let hz = view.cursor_hz.filter(|_| view.chrome.cursor())?;
         cursor_reading(s.curves, s.freqs, hz)

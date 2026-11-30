@@ -583,7 +583,9 @@ pub(crate) fn mark(
 /// raised as far as needed to end inside `area` (a short plot: the plate stays whole over
 /// what is above it rather than leave the pane), beside any of `avoid` it would cover
 /// ([`placed_clear`]); dragged ([`PlatePlace::at`]) it sits where
-/// it was dropped. Its text shrinks when the plate at the scale set does not fit `area`.
+/// it was dropped. Its text shrinks when the plate at the scale set does not fit `area`;
+/// rows that still do not fit (many curves on a short plot) end in a dim "+N more" row,
+/// as the legend's, so the plate never runs past the plot.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn lines_plate(
     layer: &mut Layer,
@@ -601,6 +603,23 @@ pub(crate) fn lines_plate(
     let (w, h) = Metrics::new(theme, set).size(&texts);
     let s = fitted(set, area, w, h);
     let m = Metrics::new(theme, s);
+    let capped;
+    let lines = match rows_that_fit(m, area) {
+        fit if fit < lines.len() => {
+            let kept = fit.saturating_sub(1);
+            capped = lines[..kept]
+                .iter()
+                .cloned()
+                .chain(std::iter::once((
+                    format!("+{} more", lines.len() - kept),
+                    theme.text_dim,
+                )))
+                .collect::<Vec<_>>();
+            &capped[..]
+        }
+        _ => lines,
+    };
+    let texts: Vec<&str> = lines.iter().map(|l| l.0.as_str()).collect();
     let (w, h) = m.size(&texts);
     let rect = match place.at {
         Some(at) => PlatePlace::rect_at(at, area, w, h),
@@ -627,6 +646,13 @@ pub(crate) fn lines_plate(
         theme,
     );
     PlateBox::new(kind, area, rect, s)
+}
+
+/// How many rows of a plate at `m` fit `area` with its insets; at least one, the "+N more"
+/// row of a plot too short for any.
+fn rows_that_fit(m: Metrics, area: Rect) -> usize {
+    let room = area.h - 2.0 * INSET - 2.0 * m.pad_y;
+    ((room / m.row).floor().max(1.0)) as usize
 }
 
 /// The grip: three dots along the corner's diagonal, brighter while the pointer is on it.
@@ -771,5 +797,50 @@ mod tests {
         assert!(k > 1.99, "{k}");
         // Shrinking is never stopped.
         assert_eq!(a.scale_clear_of(100.0, 100.0, &plates), 0.75);
+    }
+
+    /// A plate of more rows than the plot holds shows those that fit, the last a dim
+    /// "+N more" counting the rest, and stays inside the plot.
+    #[test]
+    fn a_plate_of_many_rows_ends_in_a_count() {
+        let theme = Theme::dark();
+        let area = Rect::new(0.0, 0.0, 600.0, 160.0);
+        let lines: Vec<(String, Color)> = (0..40)
+            .map(|i| (format!("curve {i}  -12.0 dB"), theme.text))
+            .collect();
+        let mut layer = Layer::default();
+        let b = lines_plate(
+            &mut layer,
+            PlateKind::Readout,
+            &lines,
+            readout_hang(area),
+            &[],
+            &PlatePlace::default(),
+            None,
+            area,
+            &theme,
+        );
+        let texts: Vec<&str> = layer.labels.iter().map(|t| t.text.as_str()).collect();
+        let more = texts.last().expect("rows");
+        assert!(more.starts_with('+') && more.ends_with(" more"), "{texts:?}");
+        let n: usize = more[1..more.len() - 5].parse().expect("a count");
+        assert_eq!(texts.len() - 1 + n, lines.len(), "{texts:?}");
+        assert!(texts.len() < lines.len());
+        assert_eq!(layer.labels.last().map(|t| t.color), Some(theme.text_dim));
+        assert!(b.rect.bottom() <= area.bottom() && b.rect.y >= area.y, "{:?}", b.rect);
+        // A few rows: all shown, no count.
+        let mut layer = Layer::default();
+        lines_plate(
+            &mut layer,
+            PlateKind::Readout,
+            &lines[..3],
+            readout_hang(area),
+            &[],
+            &PlatePlace::default(),
+            None,
+            area,
+            &theme,
+        );
+        assert_eq!(layer.labels.len(), 3);
     }
 }

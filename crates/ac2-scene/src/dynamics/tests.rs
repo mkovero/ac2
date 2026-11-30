@@ -340,6 +340,24 @@ fn the_readout_sits_top_right_and_follows_t() {
     for chrome in [PlotChrome::NoGrid, PlotChrome::Full] {
         assert!(draw(chrome).readout_box.is_some());
     }
+    // A tall pane: the grid's cells end well above the plot's bottom, and the plate moves
+    // off them rather than cover values.
+    let frame = DynamicsFrame {
+        curves: &[a.clone(), b.clone()],
+        modes: DynamicsModes::default(),
+        pointer: None,
+        missing: "drag a dynamics run here",
+    };
+    let tall = dynamics_scene(
+        &frame,
+        &Status::default(),
+        &ViewState::default(),
+        &Theme::dark(),
+        Viewport::new(900.0, 2400.0),
+    );
+    let r = tall.readout_box.expect("readout").rect;
+    let covered = |c: &crate::primitives::Rect| r.x < c.right() && c.x < r.right() && r.y < c.bottom() && c.y < r.bottom();
+    assert!(!tall.cells.iter().any(|c| covered(&c.0)), "clear of the cells: {r:?}");
     let bare = draw(PlotChrome::Bare);
     assert_eq!(bare.readout_box, None);
     assert!(bare.readout.is_empty());

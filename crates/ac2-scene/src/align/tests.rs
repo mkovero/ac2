@@ -199,12 +199,20 @@ fn view_shows_the_readout_and_two_plots() {
         freqs: &freqs,
         color: Color::WHITE,
     };
+    let status = Status {
+        inputs: "Loop → Sub mic; Loop → Main mic".into(),
+        ..Status::default()
+    };
     let s = alignment_scene(
         &Content::Shown(shown),
-        &Status::default(),
+        &status,
         &ViewState::default(),
         &Theme::dark(),
         vp(),
+    );
+    assert!(
+        texts(&s.scene).contains(&"Loop → Sub mic; Loop → Main mic"),
+        "the caption names both transfers' inputs"
     );
     assert_eq!(
         s.titles,

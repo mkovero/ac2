@@ -182,14 +182,22 @@ pub fn dynamics_scene(
         out.legend_hits = lg.hits;
     }
     // The pick's values on the cursor values' plate, at the top right as on every pane;
-    // traces only (T) hides it with the other cursor marks.
+    // traces only (T) hides it with the other cursor marks. Off the Steps grid's cells
+    // where the plot has room beside or under them: a cell under the plate is a value
+    // the operator cannot read, and the plate reads one cell only. A grid filling the
+    // plot leaves no such room, and the plate stays top right.
     if !lines.is_empty() && view.chrome.cursor() {
+        let cells = out.cells.iter().map(|c| c.0).reduce(|u, r| {
+            let (x, y) = (u.x.min(r.x), u.y.min(r.y));
+            Rect::new(x, y, u.right().max(r.right()) - x, u.bottom().max(r.bottom()) - y)
+        });
+        let avoid: Vec<Rect> = out.legend_box.iter().map(|b| b.rect).chain(cells).collect();
         out.readout = lines.iter().map(|l| l.0.clone()).collect();
         out.readout_box = Some(crate::plate::readout(
             &mut c.overlay,
             &lines,
             area,
-            &out.legend_box.iter().map(|b| b.rect).collect::<Vec<_>>(),
+            &avoid,
             &view.plates.readout,
             view.plate_hover,
             theme,

@@ -2,7 +2,7 @@
 //! and colour. The daemon fitted it; `ac2_scene::align` words and draws it.
 
 use ac2_proto::FrameData;
-use ac2_proto::model::{MathExpr, MeasKind, Measurement, TraceOwner};
+use ac2_proto::model::{MathExpr, MeasKind, Measurement, Operand, TraceOwner};
 use ac2_proto::topic::Stream;
 use ac2_scene::align::view::{AlignScene, Content, Shown, alignment_scene};
 use ac2_scene::grid::columns;
@@ -67,6 +67,18 @@ pub fn alignment(
     };
     let tf = frame(st, m.id, Stream::Tf);
     let mut status = status(st, tf.as_slice(), Some(m), now);
+    // The alignment is math with no inputs of its own: the caption names those of the two
+    // transfers it compares, which is what decides which boxes it aligns.
+    let operand_inputs = |o: Operand| match o {
+        Operand::Meas { meas } => st.meas(meas).map(|m| st.meas_inputs_text(m)),
+        _ => None,
+    };
+    status.inputs = [a, b]
+        .into_iter()
+        .filter_map(operand_inputs)
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join("; ");
     if let Some(f) = tf {
         status.math = shown_math(st, Some(m), &[(m.id, f)]);
     }
