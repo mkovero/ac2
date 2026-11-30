@@ -136,27 +136,43 @@ fn a_smoothed_sweeps_thd_is_the_sum_of_its_smoothed_orders() {
     assert!(summed > 100, "{summed}");
 }
 
-/// A trace with a mic curve and smoothing baked (as an average or A−B does) displays as the
-/// trace itself does: its sweep is smoothed once, not twice.
-#[test]
-fn a_baked_sweep_displays_as_the_trace_did() {
-    let mut t = super::mic_curve::with_curve(super::sweep::sweep_trace(1));
-    let i = col(&t.grid, 1000.0);
-    t.sweep.as_mut().unwrap().harmonics[0].curve.level_db[i] = 0.0;
-    t.meta.edit.smoothing = Some(sixth());
-    let want = t.display_sweep().unwrap();
-    let baked = ac2_traces::mic::bake(&t);
-    assert_eq!(baked.meta.edit.smoothing, t.meta.edit.smoothing);
-    let got = baked.display_sweep().unwrap();
-    // The mic curve moves within a smoothing window, so correcting before or after smoothing
-    // differs a little; smoothing twice would spread the spike much further.
-    for (g, w) in got.harmonics.iter().zip(&want.harmonics) {
-        for (a, b) in g.curve.level_db.iter().zip(&w.curve.level_db) {
+/// Every order's level and floor of `a` and `b` equal within float rounding.
+fn assert_sweeps_equal(a: &SweepData, b: &SweepData) {
+    for (g, w) in a.harmonics.iter().zip(&b.harmonics) {
+        let pairs = g.curve.level_db.iter().zip(&w.curve.level_db);
+        for (x, y) in pairs.chain(g.curve.floor_db.iter().zip(&w.curve.floor_db)) {
             assert!(
-                (a.is_nan() && b.is_nan()) || (a - b).abs() < 0.3,
-                "H{}: {a} vs {b}",
+                (x.is_nan() && y.is_nan()) || (x - y).abs() < 1e-4,
+                "H{}: {x} vs {y}",
                 g.order
             );
         }
     }
+    assert_eq!(a.harmonics.len(), b.harmonics.len());
+}
+
+/// A sweep baked with its mic curve (as an average or A−B does) holds the corrected,
+/// unsmoothed sweep and keeps its smoothing, as the columns' bake does: displayed, it is
+/// smoothed once, after the correction. The unbaked trace is smoothed before its correction,
+/// so the two displays are equal with smoothing off (or a mic curve flat across the
+/// smoothing window), and otherwise differ where the curve changes inside the window.
+#[test]
+fn a_baked_sweep_is_corrected_then_smoothed_on_display() {
+    let mut t = super::mic_curve::with_curve(super::sweep::sweep_trace(1));
+    let i = col(&t.grid, 1000.0);
+    t.sweep.as_mut().unwrap().harmonics[0].curve.level_db[i] = 0.0;
+    let k = t.mic_curve.clone().expect("a mic curve");
+    let corrected = ac2_traces::mic::correct_sweep(&t.grid, t.sweep.as_ref().unwrap(), &k);
+    // Smoothing off: the baked sweep displays exactly as the trace did.
+    let baked = ac2_traces::mic::bake(&t);
+    assert_sweeps_equal(baked.sweep.as_ref().unwrap(), &corrected);
+    assert_sweeps_equal(&baked.display_sweep().unwrap(), &t.display_sweep().unwrap());
+    // Smoothing on: kept, and applied once on display to the corrected sweep.
+    t.meta.edit.smoothing = Some(sixth());
+    let baked = ac2_traces::mic::bake(&t);
+    assert_eq!(baked.meta.edit.smoothing, t.meta.edit.smoothing);
+    assert_sweeps_equal(baked.sweep.as_ref().unwrap(), &corrected);
+    let mut want = corrected;
+    ac2_traces::smooth::smooth_sweep(&t.grid, &mut want, sixth());
+    assert_sweeps_equal(&baked.display_sweep().unwrap(), &want);
 }

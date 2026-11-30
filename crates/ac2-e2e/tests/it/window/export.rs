@@ -44,9 +44,10 @@ fn the_focused_pane_exports_as_png() -> R {
         p.text = path.display().to_string();
     }
     h.key_press(Key::Enter);
-    // Read from the notice log, which keeps what the toast said: the toast itself expires
-    // on the reducer's clock, and `step_until` steps on after its condition holds (until the
-    // device's names arrive, then a few passes), which under load outlasts it.
+    // Read from the notice log, a ring of the last `LOG_LEN` (50) notifications, which keeps
+    // what the toast said after the toast expires on the reducer's clock: `step_until` steps
+    // on after its condition holds (until the device's names arrive, then a few passes),
+    // which under load outlasts the toast but brings nowhere near 50 notices after it.
     let exported = |a: &App| {
         a.state
             .notices
