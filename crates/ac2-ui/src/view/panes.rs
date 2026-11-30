@@ -319,7 +319,7 @@ fn build_scene(
         PaneKind::Walk => (scenes::walk(st, id, theme, vp, now)?.scene, Axes::default()),
         PaneKind::Dynamics => {
             let s = scenes::dynamics(st, id, &app.keymap, theme, vp, now);
-            plates = s.readout_box.into_iter().collect();
+            plates = s.plates();
             legend = s.legend_box.clone();
             legend_hits = s.legend_hits.clone();
             dynamics_cells = s.cells.clone();

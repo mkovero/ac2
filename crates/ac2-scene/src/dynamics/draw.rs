@@ -53,6 +53,18 @@ pub struct DynamicsScene {
     pub plots: Vec<Rect>,
 }
 
+impl DynamicsScene {
+    /// Its plates, each dragged and placed as on every pane: the legend, the cursor values.
+    pub fn plates(&self) -> Vec<PlateBox> {
+        self.legend_box
+            .as_ref()
+            .map(|b| b.plate)
+            .into_iter()
+            .chain(self.readout_box)
+            .collect()
+    }
+}
+
 /// The step each curve shows of the pick (Envelopes fetches these), `None` where it has no
 /// such step.
 pub fn curve_steps(frame: &DynamicsFrame<'_>) -> Vec<Option<u32>> {

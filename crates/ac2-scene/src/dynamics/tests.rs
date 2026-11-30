@@ -343,6 +343,9 @@ fn the_readout_sits_top_right_and_follows_t() {
     let bare = draw(PlotChrome::Bare);
     assert_eq!(bare.readout_box, None);
     assert!(bare.readout.is_empty());
+    // The steps grid has no legend: its plates are the cursor values alone.
+    let kinds: Vec<_> = full.plates().iter().map(|p| p.kind).collect();
+    assert_eq!(kinds, [crate::plate::PlateKind::Readout]);
 }
 
 #[test]
@@ -432,6 +435,15 @@ fn envelopes_share_one_scale_and_thd_has_gaps_where_blind() {
     b.envelope = Some(&eb);
     let s = scene(&[a.clone(), b.clone()], modes);
     assert_eq!(s.legend.len(), 2);
+    // The legend is a plate like the cursor values, dragged and placed as on every pane.
+    let kinds: Vec<_> = s.plates().iter().map(|p| p.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            crate::plate::PlateKind::Legend,
+            crate::plate::PlateKind::Readout
+        ]
+    );
     let lines = &s.scene.layers[1].polylines;
     // Both curves on one scale: the louder is higher (smaller y) in both plots.
     let y = |l: &crate::primitives::Polyline| l.points[1][1];
