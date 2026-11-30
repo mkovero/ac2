@@ -150,6 +150,8 @@ fn a_run_started_behind_a_stop_is_not_playing() {
 #[test]
 fn a_bin_frequency_from_the_daemon_never_replaces_the_typed_one() {
     let mut t = T::new();
+    // No measurement shown: the bar is the rig's own, which the daemon's taking keeps.
+    t.remirror(|s| s.measurements.clear());
     t.pink_at(-20.0);
     t.st.rig.stimulus.generator = SignalKind::Sine;
     assert!(t.st.rig.stimulus.sine.on_bin);

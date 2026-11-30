@@ -358,6 +358,8 @@ fn a_sweep_hands_the_generator_its_level_back() {
 #[test]
 fn a_lowered_max_brings_the_level_down_in_any_phase() {
     let mut t = T::new();
+    // No measurement shown: the bar is the rig's own, which the daemon's taking keeps.
+    t.remirror(|s| s.measurements.clear());
     t.pink_at(-20.0);
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));

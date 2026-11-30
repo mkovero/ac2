@@ -43,6 +43,8 @@ pub(super) fn at(t: &T, db: f64) -> GeneratorSettings {
 /// Pink at `db` armed by this app (playing with `firing`), the mirror showing it.
 pub(super) fn live_pink(db: f64, firing: bool) -> T {
     let mut t = T::new();
+    // No measurement shown: the bar is the rig's own, which the daemon's taking keeps.
+    t.remirror(|s| s.measurements.clear());
     t.pink_at(db);
     t.key("Space");
     stim(&mut t, StimEvent::Armed(armed_reply()));

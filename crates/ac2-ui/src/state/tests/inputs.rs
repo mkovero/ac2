@@ -360,6 +360,8 @@ fn stimulus_outputs_are_remembered_per_device() {
 #[test]
 fn outputs_never_change_under_a_held_stimulus() {
     let mut t = T::new();
+    // No measurement shown: the bar is the rig's own, which the daemon's taking keeps.
+    t.remirror(|s| s.measurements.clear());
     t.st.prefs
         .outputs
         .insert((RIG, "hw:UMC1820".into()), vec![3]);

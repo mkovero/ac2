@@ -84,6 +84,16 @@ pub fn stored_misfits(name: &str, rate_hz: u32) -> String {
     )
 }
 
+/// The arm of a measurement's stored outputs when one is past the open stream's `outputs`
+/// channels: refused, never dropped under the operator.
+pub fn stored_outputs_missing(name: &str, outputs: u16) -> String {
+    let plural = if outputs == 1 { "" } else { "s" };
+    format!(
+        "{name}'s outputs are not all on the open audio I/O ({outputs} output{plural}): \
+         change them in the stimulus bar"
+    )
+}
+
 /// What the `meas.update` storing the bar's settings with `name` is called in its toast
 /// and its refusal.
 pub fn stored_with(name: &str) -> String {

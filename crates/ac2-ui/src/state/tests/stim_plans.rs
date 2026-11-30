@@ -287,6 +287,8 @@ fn stepping_a_borrowed_level_sets_no_generator_level() {
 #[test]
 fn a_rate_change_never_changes_an_armed_signal() {
     let mut t = T::new();
+    // No measurement shown: the bar is the rig's own, which the daemon's taking keeps.
+    t.remirror(|s| s.measurements.clear());
     t.st.rig.stimulus.generator = SignalKind::Sine;
     t.st.rig.stimulus.sine.freq = Hz(20_000.0);
     t.key("Space");
@@ -505,6 +507,8 @@ fn lowered_while_arming(t: &mut T) {
 /// Pink armed at −50 dBFS by this app.
 fn pink_armed() -> T {
     let mut t = T::new();
+    // No measurement shown: the bar is the rig's own, which the daemon's taking keeps.
+    t.remirror(|s| s.measurements.clear());
     t.pink_at(-50.0);
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));

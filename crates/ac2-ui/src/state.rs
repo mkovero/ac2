@@ -122,7 +122,7 @@ mod stim_keys;
 mod stim_lease;
 mod stim_meas;
 pub use stim_keys::OwnStim;
-pub use stim_meas::{OwnStimulus, StimSource};
+pub use stim_meas::{ArmedFrom, OwnStimulus, StimSource};
 mod stimulus;
 mod text;
 mod undo;

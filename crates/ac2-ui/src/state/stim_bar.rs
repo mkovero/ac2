@@ -74,6 +74,10 @@ impl AppState {
             Some(Locked::NotConnected)
         } else if self.other_holds() {
             Some(Locked::Held)
+        } else if self.own_stim() == OwnStim::Elsewhere {
+            // The bar draws that lease's settings, which this connection cannot change: an
+            // edit would only move settings nobody sees.
+            Some(Locked::Elsewhere)
         } else if run
             // Enter sent the sweep's run: it plays what it was fired with, never a change
             // made before the daemon has answered.
@@ -480,13 +484,24 @@ impl AppState {
             self.rig.stimulus.level = p.config.level;
             self.rig.stimulus.clamped = false;
         }
+        // The rig's own, set aside while a measurement's are shown, comes down and is
+        // remembered so: a max raised later never brings back a level above it.
+        let s = &mut self.rig.stimulus;
+        if let Some(o) = &mut s.stash
+            && o.lower_to(top)
+        {
+            let p = o.prefs();
+            if self.prefs.stimulus.get(&self.rig.id) != Some(&p) {
+                self.prefs.stimulus.insert(self.rig.id, p);
+                self.prefs_dirty = true;
+            }
+        }
         let s = &mut self.rig.stimulus;
         // A measurement's stored level is never lowered under the operator: the arm refuses
-        // it ([`Self::stored_misfit`]). The rig's own, set aside, comes down.
-        if s.meas_owned() {
-            if let Some(o) = &mut s.stash {
-                o.lower_to(top);
-            }
+        // it ([`Self::stored_misfit`]). A sweep or dynamics run set up meanwhile plays its own
+        // level, which comes down as on any rig; the measurement's waits aside, as stored.
+        let meas = s.meas_owned();
+        if meas && s.own.is_none() {
             return;
         }
         let lowered = s.level.0 > top;
@@ -496,7 +511,8 @@ impl AppState {
             // rather than stored at a level nobody chose.
             s.clamped = s.own.is_some();
         }
-        if let Some((l, _)) = &mut s.own
+        if !meas
+            && let Some((l, _)) = &mut s.own
             && l.0 > top
         {
             *l = Dbfs(top);

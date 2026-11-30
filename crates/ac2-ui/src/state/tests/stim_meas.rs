@@ -1,7 +1,7 @@
 //! A live measurement's stored stimulus in the bar: shown and edited at idle, frozen while
 //! armed or playing, stored once the daemon takes it, the rig's own settings set aside.
 
-use super::stim_live::{bar, stim};
+use super::stim_live::{at, bar, daemon_holds, levels, stim};
 use super::*;
 use ac2_proto::model::{MeasStimulus, StimSignal};
 
@@ -224,6 +224,199 @@ fn a_bar_step_is_stored_with_the_measurement() {
     keeps(&mut t, 1, Some(pink(-30.0, &[0])));
     let r = bar(&mut t, BarMsg::Level(1));
     assert_eq!(stored(&r), [(MeasId(1), Some(pink(-29.0, &[0])))]);
+}
+
+/// The mirror showing a lease under this client's name that this run of the app did not
+/// arm (an earlier connection's, a link blip while it played): the bar neither follows focus
+/// nor takes an edit, so nothing moves a measurement's stored settings unseen.
+#[test]
+fn a_lease_from_elsewhere_freezes_the_bar() {
+    let mut t = T::new();
+    keeps(&mut t, 1, Some(pink(-30.0, &[0])));
+    keeps(&mut t, 2, Some(pink(-20.0, &[1])));
+    t.remirror(|s| {
+        s.generator.owner = Some(ClientId("c1".into()));
+        s.generator.armed = true;
+        s.generator.firing = true;
+    });
+    assert_eq!(t.st.own_stim(), crate::state::OwnStim::Elsewhere);
+    let r = t.go_and(PaneKind::Spectrum);
+    assert!(r.is_empty(), "{r:?}");
+    assert_eq!(source(&t).as_deref(), Some("Main L"));
+    for key in ["Up", "Down"] {
+        let r = t.key(key);
+        assert!(stored(&r).is_empty() && levels(&r).is_empty(), "{r:?}");
+        assert_eq!(
+            t.last_toast(),
+            ac2_scene::stim_bar::Locked::Elsewhere.text()
+        );
+    }
+    let r = bar(&mut t, BarMsg::Level(1));
+    assert!(stored(&r).is_empty(), "{r:?}");
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
+    assert!(!t.st.rig.stimulus.write_due);
+    // Space still stops it.
+    assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));
+}
+
+/// Armed from a measurement keeping none, the accepted arm is stored with it and the rig's
+/// own settings set aside as they were at Space: the live edits that follow are the
+/// measurement's alone, and after the stop the rig's own are what they were.
+#[test]
+fn an_arm_from_none_hands_the_live_edits_to_the_measurement() {
+    let mut t = T::new();
+    t.pink_at(-40.0);
+    t.st.remember_stimulus();
+    let prefs = t.st.prefs.stimulus.get(&RIG).copied();
+    assert_eq!(prefs.map(|p| p.level), Some(Dbfs(-40.0)));
+    let outputs = t.st.prefs.outputs.clone();
+    let r = armed(&mut t);
+    assert_eq!(stored(&r), [(MeasId(1), Some(pink(-40.0, &[0])))]);
+    t.answer(&r);
+    assert_eq!(source(&t).as_deref(), Some("Main L"));
+    t.key("Down");
+    let r = stim(&mut t, StimEvent::Set(taken()));
+    assert_eq!(stored(&r), [(MeasId(1), Some(pink(-41.0, &[0])))]);
+    // The daemon's state showing the change taken: still the measurement's alone.
+    let g = at(&t, -41.0);
+    daemon_holds(&mut t, false, g);
+    assert_eq!(t.st.prefs.stimulus.get(&RIG).copied(), prefs);
+    assert_eq!(t.st.prefs.outputs, outputs);
+    t.answer(&r);
+    t.key("Space");
+    stim(&mut t, StimEvent::Stopped(None));
+    t.remirror(|s| {
+        s.generator.owner = None;
+        s.generator.armed = false;
+        s.generator.firing = false;
+    });
+    t.tick(1.0);
+    assert_eq!(source(&t).as_deref(), Some("Main L"));
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-41.0));
+    t.remirror(|s| s.measurements.clear());
+    assert_eq!(source(&t), None);
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-40.0));
+    assert_eq!(t.st.prefs.stimulus.get(&RIG).copied(), prefs);
+}
+
+/// A change whose answer lands only once the stop is on its way is neither stored nor
+/// taken back: at idle the bar shows what the measurement holds, never that change.
+#[test]
+fn a_change_answered_after_the_stop_leaves_the_bar_on_the_stored_value() {
+    let mut t = T::new();
+    keeps(&mut t, 1, Some(pink(-30.0, &[0])));
+    armed(&mut t);
+    let r = t.key("Down");
+    assert_eq!(levels(&r), [-31.0]);
+    assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));
+    let r = stim(&mut t, StimEvent::Set(taken()));
+    assert!(stored(&r).is_empty(), "{r:?}");
+    let r = stim(&mut t, StimEvent::Stopped(None));
+    assert!(stored(&r).is_empty(), "{r:?}");
+    t.tick(1.0);
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
+    assert_eq!(source(&t).as_deref(), Some("Main L"));
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
+}
+
+/// A max lowered below a sweep's level while a measurement's stimulus is shown: the sweep's
+/// level comes down and its run is refused as clamped; the measurement's stored level waits
+/// aside as stored; the rig's own comes down and is remembered so.
+#[test]
+fn a_lowered_max_clamps_a_run_borrowing_a_measurements_stimulus() {
+    let mut t = T::new();
+    t.pink_at(-40.0);
+    keeps(&mut t, 1, Some(pink(-30.0, &[0])));
+    assert!(t.st.rig.stimulus.meas_owned());
+    super::sweep::sweep_armed(&mut t);
+    assert!(t.st.rig.sweep.plan.is_some());
+    assert!(t.st.rig.stimulus.meas_owned());
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-50.0));
+    // Lowered while the sweep's arm is on its way: the daemon disarms nothing it has not
+    // armed yet.
+    t.st.rig.stimulus.phase = StimPhase::Arming;
+    t.st.rig.stimulus.arms_due = 1;
+    t.remirror(|s| s.generator.ceiling = Dbfs(-60.0));
+    stim(&mut t, StimEvent::Armed(armed_reply()));
+    let s = &t.st.rig.stimulus;
+    assert_eq!(s.level, Dbfs(-60.0));
+    assert!(s.clamped);
+    assert_eq!(s.own.as_ref().map(|o| o.0), Some(Dbfs(-30.0)));
+    assert_eq!(
+        t.st.prefs.stimulus.get(&RIG).map(|p| p.level),
+        Some(Dbfs(-60.0))
+    );
+    let r = t.key("Enter");
+    assert!(
+        !r.iter().any(|x| matches!(x, Request::Sweep { .. })),
+        "{r:?}"
+    );
+    assert_eq!(
+        t.last_toast(),
+        ac2_scene::stim_rows::sweep_above_max("Sweep 1", Dbfs(-50.0), Dbfs(-60.0))
+    );
+}
+
+/// A stored output the open stream does not have refuses the arm in words, never dropped.
+#[test]
+fn a_stored_output_past_the_streams_refuses_the_arm() {
+    let mut t = T::new();
+    keeps(&mut t, 1, Some(pink(-30.0, &[0, 5])));
+    let r = t.key("Space");
+    assert!(
+        !r.iter().any(|r| matches!(r, Request::StimArm { .. })),
+        "{r:?}"
+    );
+    assert_eq!(t.st.rig.stimulus.outputs, vec![0, 5]);
+    assert_eq!(
+        t.last_toast(),
+        ac2_scene::stim_bar::stored_outputs_missing("Main L", 2)
+    );
+}
+
+/// An arm whose answer is still due when the app goes idle some other way (the daemon's
+/// state seen anew) keeps the bar on the measurement armed from: focus moved meanwhile, the
+/// late arm stores nothing into the one focused, and edits go to the one armed from.
+#[test]
+fn an_arm_answered_late_stores_only_into_the_measurement_armed_from() {
+    let mut t = T::new();
+    keeps(&mut t, 1, Some(pink(-30.0, &[0])));
+    keeps(&mut t, 2, Some(pink(-20.0, &[1])));
+    t.key("Space");
+    let s = t.st.daemon().cloned().expect("a daemon state");
+    t.conn(mirror_of(s, 2, Some("c1")));
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
+    assert_eq!(t.st.rig.stimulus.arms_due, 1);
+    let r = t.go_and(PaneKind::Spectrum);
+    assert!(stored(&r).is_empty(), "{r:?}");
+    assert_eq!(source(&t).as_deref(), Some("Main L"));
+    let r = stim(&mut t, StimEvent::Armed(armed_reply()));
+    assert!(stored(&r).is_empty(), "{r:?}");
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
+    t.key("Down");
+    let r = stim(&mut t, StimEvent::Set(taken()));
+    assert_eq!(stored(&r), [(MeasId(1), Some(pink(-31.0, &[0])))]);
+}
+
+/// Renamed while armed from it, the measurement is named as it is now, in the bar and in
+/// what a store says; nothing else of it moves the bar.
+#[test]
+fn a_measurement_renamed_while_armed_is_named_anew() {
+    let mut t = T::new();
+    keeps(&mut t, 1, Some(pink(-30.0, &[0])));
+    armed(&mut t);
+    t.remirror(|s| {
+        let m = s.measurements.iter_mut().find(|m| m.id == MeasId(1));
+        let m = m.expect("measurement");
+        m.config.name = "Main Left".into();
+        m.config.stimulus = Some(pink(-12.0, &[0]));
+    });
+    assert_eq!(source(&t).as_deref(), Some("Main Left"));
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
+    t.key("Down");
+    let r = stim(&mut t, StimEvent::Set(taken()));
+    let what: Vec<_> = calls(&r).into_iter().map(|(_, w)| w.to_owned()).collect();
+    assert_eq!(what, [ac2_scene::stim_bar::stored_with("Main Left")]);
 }
 
 impl T {

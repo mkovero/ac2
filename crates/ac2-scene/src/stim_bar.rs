@@ -668,6 +668,9 @@ pub enum Locked {
     NotConnected,
     /// Another client holds the generator.
     Held,
+    /// A lease under this client's name that this run of the app did not arm (an earlier
+    /// connection's) is armed or playing: only its stop is offered.
+    Elsewhere,
     /// A sweep or dynamics run plays what it was armed with.
     Run,
     /// A sweep or dynamics run is set up (armed, not yet playing): its signal holds.
@@ -688,6 +691,7 @@ impl Locked {
         match self {
             Locked::NotConnected => "not connected",
             Locked::Held => "another client holds the stimulus: Take over first",
+            Locked::Elsewhere => "armed or playing elsewhere under this name: Space stops it first",
             Locked::Run => "a run plays: its settings hold until it ends",
             Locked::Plan => "a sweep or dynamics run is set up: its signal holds until it ends",
             Locked::Bursts => {

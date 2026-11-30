@@ -33,11 +33,37 @@ pub struct OwnStimulus {
 }
 
 impl OwnStimulus {
-    pub(super) fn lower_to(&mut self, top: f64) {
-        if self.level.0 > top {
+    /// The level brought down to `top`: says whether it was above.
+    pub(super) fn lower_to(&mut self, top: f64) -> bool {
+        let above = self.level.0 > top;
+        if above {
             self.level = Dbfs(top);
         }
+        above
     }
+
+    /// As the rig remembers them.
+    pub(super) fn prefs(&self) -> crate::prefs::StimPrefs {
+        crate::prefs::StimPrefs {
+            level: self.level,
+            signal: self.generator,
+            sine: self.sine,
+            period: self.period,
+            band: self.band,
+        }
+    }
+}
+
+/// The measurement Space armed from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ArmedFrom {
+    meas: MeasId,
+    /// What the arm stores with it once taken; `None` once stored.
+    store: Option<MeasStimulus>,
+    /// The rig's own settings as they were at Space, when the bar showed them (the
+    /// measurement kept none): set aside once the arm is stored with it, so the live edits
+    /// that follow are the measurement's and the stop gives the rig's own back.
+    own: Option<OwnStimulus>,
 }
 
 impl Stimulus {
@@ -113,13 +139,15 @@ impl AppState {
             .or_else(|| self.selected_meas().filter(takes))
     }
 
-    /// The bar follows the focused or selected measurement: nothing armed, on its way or
-    /// stopping, no sweep or dynamics set up or running, neither of their views, and the
-    /// rig's own settings read.
+    /// The bar follows the focused or selected measurement: nothing of this app's armed,
+    /// on its way, answered late or stopping (nor shown armed under this client's name by
+    /// the mirror: the bar draws that lease's settings, never the measurement's), no sweep
+    /// or dynamics set up or running, neither of their views, and the rig's own settings
+    /// read.
     fn stim_follows(&self) -> bool {
         let s = &self.rig.stimulus;
-        s.phase == StimPhase::Idle
-            && !s.stopped_unmirrored
+        self.own_stim() == OwnStim::Idle
+            && s.arms_due == 0
             && s.own.is_none()
             && self.rig.sweep.plan.is_none()
             && self.rig.dynamics_run.plan.is_none()
@@ -143,16 +171,26 @@ impl AppState {
         if !live {
             return None;
         }
-        let loaded = s
-            .bound
-            .as_ref()
-            .filter(|b| self.meas(b.meas).is_some())?
-            .loaded
-            .clone();
-        let taken = match self.rig.stimulus.arm_store.take() {
-            Some(a) => Some(a),
-            None if self.rig.due.lease.sets_in_flight == 0 => self.rig.stimulus.as_meas(),
-            None => None,
+        let b = s.bound.as_ref().filter(|b| self.meas(b.meas).is_some())?;
+        // Only the measurement armed from takes what the daemon took: never one the bar
+        // came to show some other way.
+        let from = s.armed_from.as_ref().filter(|a| a.meas == b.meas)?;
+        let loaded = b.loaded.clone();
+        let arm = from.store.is_some();
+        let idle_sets = self.rig.due.lease.sets_in_flight == 0;
+        let s = &mut self.rig.stimulus;
+        let taken = if arm {
+            let a = s.armed_from.as_mut()?;
+            if let Some(o) = a.own.take()
+                && s.stash.is_none()
+            {
+                s.stash = Some(o);
+            }
+            a.store.take()
+        } else if idle_sets {
+            s.as_meas()
+        } else {
+            None
         }?;
         (Some(&taken) != loaded.as_ref()).then_some(taken)
     }
@@ -179,12 +217,27 @@ impl AppState {
     /// taken.
     pub(super) fn store_on_arm(&mut self) {
         let s = &mut self.rig.stimulus;
-        s.arm_store = s.bound.as_ref().and(s.as_meas());
+        let from = s.bound.as_ref().map(|b| ArmedFrom {
+            meas: b.meas,
+            store: s.as_meas(),
+            own: s.stash.is_none().then(|| s.own_now()),
+        });
+        s.armed_from = from;
     }
 
     /// After every message: an edit or an accepted arm stored with the measurement; at idle
     /// the bar moved to the measurement now focused or selected, or back to the rig's own.
     pub(super) fn follow_stim_meas(&mut self, out: &mut Vec<Request>) {
+        // A measurement renamed while the bar stays with it is named as it is now.
+        let now = self.rig.stimulus.bound.as_ref().and_then(|b| {
+            self.meas(b.meas)
+                .map(|m| &m.config.name)
+                .filter(|n| **n != b.name)
+                .cloned()
+        });
+        if let (Some(n), Some(b)) = (now, &mut self.rig.stimulus.bound) {
+            b.name = n;
+        }
         if let Some(st) = self.live_store() {
             self.store_with_meas(st, out);
             return;
@@ -192,7 +245,7 @@ impl AppState {
         if !self.stim_follows() {
             return;
         }
-        self.rig.stimulus.arm_store = None;
+        self.rig.stimulus.armed_from = None;
         // The edit chain reads what is stored only once this message's requests go: the
         // measurement is followed again from the next one.
         if std::mem::take(&mut self.rig.stimulus.write_due) {
@@ -227,14 +280,16 @@ impl AppState {
                 }
             }
             Some((meas, name, st)) => {
+                // The bar as the measurement holds it: a change the daemon answered only
+                // once a stop was on its way was neither stored nor taken back, and must not
+                // show under the measurement's name.
+                let shows = st.is_none() || (s.stash.is_some() && s.as_meas() == st);
                 if let Some(b) = &mut s.bound
                     && b.meas == meas
                     && b.loaded == st
+                    && shows
                 {
-                    b.name.clone_from(&name);
-                    if st.is_none() || s.stash.is_some() {
-                        return;
-                    }
+                    return;
                 }
                 match &st {
                     Some(x) => {
@@ -260,8 +315,8 @@ impl AppState {
     }
 
     /// Space on a measurement whose stored stimulus the rig cannot play as stored (its level
-    /// above the max level in force, a sine or band past half the stream's rate): refused,
-    /// never changed under the operator.
+    /// above the max level in force, an output the open stream does not have, a sine or band
+    /// past half the stream's rate): refused, never changed under the operator.
     pub(super) fn stored_misfit(&mut self) -> bool {
         let s = &self.rig.stimulus;
         let Some(b) = s.bound.as_ref().filter(|_| s.meas_owned()) else {
@@ -275,9 +330,17 @@ impl AppState {
             self.warn(why);
             return true;
         }
-        let Some(r) = self.open_stream().map(|o| o.sample_rate_hz) else {
+        let Some((r, n)) = self
+            .open_stream()
+            .map(|o| (o.sample_rate_hz, o.config.output_channels))
+        else {
             return false;
         };
+        let s = &self.rig.stimulus;
+        if s.outputs.iter().any(|c| *c >= n) {
+            self.warn(ac2_scene::stim_bar::stored_outputs_missing(&name, n));
+            return true;
+        }
         let s = &self.rig.stimulus;
         let sine = s.generator == SignalKind::Sine && s.sine.freq.0 >= f64::from(r) / 2.0;
         let band = s.generator.noise()

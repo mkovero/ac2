@@ -357,8 +357,9 @@ pub struct Stimulus {
     pub stash: Option<OwnStimulus>,
     /// An edit at idle to store with the bound measurement once the message is handled.
     pub write_due: bool,
-    /// What Space armed from the bound measurement: stored with it once the arm is taken.
-    pub arm_store: Option<ac2_proto::model::MeasStimulus>,
+    /// The measurement Space armed from, while the bar stays with it: only it takes what
+    /// the daemon takes.
+    pub armed_from: Option<ArmedFrom>,
 }
 
 impl Default for Stimulus {
@@ -388,7 +389,7 @@ impl Default for Stimulus {
             bound: None,
             stash: None,
             write_due: false,
-            arm_store: None,
+            armed_from: None,
         }
     }
 }

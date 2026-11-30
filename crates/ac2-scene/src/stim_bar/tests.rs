@@ -591,5 +591,15 @@ fn a_stored_stimulus_the_rig_cannot_play_is_refused_in_words() {
         stored_misfits("TF 1", 48_000),
         "TF 1's sine or band does not fit the 48 kHz rate: change it in the stimulus bar"
     );
+    assert_eq!(
+        stored_outputs_missing("TF 1", 2),
+        "TF 1's outputs are not all on the open audio I/O (2 outputs): change them in the \
+         stimulus bar"
+    );
+    assert_eq!(
+        stored_outputs_missing("TF 1", 1),
+        "TF 1's outputs are not all on the open audio I/O (1 output): change them in the \
+         stimulus bar"
+    );
     assert_eq!(stored_with("TF 1"), "TF 1: stimulus");
 }
