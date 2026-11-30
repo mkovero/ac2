@@ -389,7 +389,11 @@ B fast.
   simulated): bounds at 5–5.9 and 4.1–4.8 sd, about one false re-acquire in a hundred hours at
   the worst figure (Gaussian; steady servo; 40–60 s after a (re)start its sd is 0.5–0.67 ppm,
   a case to simulate), each 23 s of *measuring clocks…* and a stop. The 20 min fake test
-  and the rig hour assert **0 re-acquired** (§10).
+  and the rig hour assert **0 re-acquired** (§10). First hardware (2026-11-30: a PC taking a
+  Pi's USB microphone, both system clocks PTP-disciplined) did not meet it: 2 in the hour, both
+  from the step rule of §4.5, with no step of system time on either host. As read, the capture
+  stamps (the audio server's filtered cycle time) ran late for seconds under host load: a
+  one-signed error on a 1–5 s scale that §2's stamp model does not contain.
 - A step smaller than the bounds is not caught: it reaches the phase as the filter follows it
   (under TRACKED the delay track and its drift cue show it, `remote-inputs.md` §3.2; under
   LOCKED the audio follows it within seconds).
@@ -1040,8 +1044,9 @@ pub enum RemotePlacement {
   and *CLOCKS NOT LOCKED* strings absent for a tracked pair.
 - **Rig acceptance (operator present; it emits):** pupu's loopback against the CM4's USB mic,
   pink noise: TRACKED within 30 s; LOCKED within a minute of noise; delay steady and **0
-  re-acquired** over an hour; the phase compared at 1 and 10 kHz minute to minute (the 20–25 µs
-  estimate checked); acquisition time and stamp scatter at §2's configuration; noise off,
+  re-acquired** over an hour (not met on first hardware, 2026-11-30: 2 in the hour, §4.2);
+  the phase compared at 1 and 10 kHz minute to minute (the 20–25 µs estimate checked);
+  acquisition time and stamp scatter at §2's configuration; noise off,
   Tracked after about two minutes. Before stage 2: §5.1's per-window delay log.
 
 ## 11. Stages
@@ -1078,6 +1083,11 @@ Each lands green on its own.
    (`tracked::slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step`), not again in
    100 runs. The test prints the whole rig report there: mode Tracking means one faulted block
    read as Measuring (a reading to fix); mode Acquiring means a re-anchor nobody asked for.
+6. **Capture stamps from a line over the source's own sample index** instead of the per-block
+   cycle time: a fit of system time against the sample index removes the wake jitter and the
+   load-dependent lateness of the cycle time from the stamps (§4.2's first hardware). It
+   changes what capture time means on the wire, the noise model of §2 and the protocol
+   version.
 
 ## 13. Decisions
 
