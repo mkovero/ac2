@@ -495,20 +495,22 @@ impl Control {
             .map(|l| l.set_aside_not_carried(&specs))
             .unwrap_or_default();
         for (reason, file) in refused {
-            let at = |f: &str| logs.as_ref().map(|l| l.dir().join(f));
-            let d = match &file {
-                Some(f) => crate::damage::Damage {
-                    kind: StateFile::SplLog,
-                    path: at(f).unwrap_or_else(|| f.into()),
-                    set_aside_as: moved.iter().find(|(r, _)| r == f).map(|(_, to)| to.clone()),
-                    reason: format!("{reason}; set aside, the meter starts a new log"),
-                },
-                None => crate::damage::Damage {
-                    kind: StateFile::RigLogs,
-                    path: at(ac2_traces::session::MANIFEST).unwrap_or_default(),
-                    set_aside_as: None,
-                    reason: format!("{reason}; left out, the other meters' logs carry on"),
-                },
+            let Some(f) = file else {
+                // No log file lost: the meter itself comes from the rig settings, and the
+                // manifest written below holds it as it is now.
+                tracing::warn!("rig SPL log manifest in {dir}: {reason}; that entry not read");
+                continue;
+            };
+            let d = crate::damage::Damage {
+                kind: StateFile::SplLog,
+                path: logs
+                    .as_ref()
+                    .map_or_else(|| f.clone().into(), |l| l.dir().join(&f)),
+                set_aside_as: moved
+                    .iter()
+                    .find(|(r, _)| *r == f)
+                    .map(|(_, to)| to.clone()),
+                reason: format!("{reason}; set aside, the meter starts a new log"),
             };
             d.log();
             self.note_damage(d);
