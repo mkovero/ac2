@@ -313,6 +313,7 @@ fn a_dynamics_run_on_a_stale_measurement_is_refused() {
                         rest_max: Seconds(4.0),
                     },
                 },
+                stimulus: None,
             },
         })
         .id;

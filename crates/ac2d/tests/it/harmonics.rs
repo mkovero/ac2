@@ -68,6 +68,7 @@ impl Rig {
                         ..SpectrumConfig::on_input(0)
                     },
                 },
+                stimulus: None,
             },
         });
         self.c.ok(Command::MeasStart { meas: m.id });

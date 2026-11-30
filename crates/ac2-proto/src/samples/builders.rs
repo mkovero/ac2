@@ -119,6 +119,18 @@ pub(super) fn meas_config() -> MeasConfig {
                 peak: crate::model::PeakMode::Hold,
             },
         },
+        stimulus: Some(MeasStimulus {
+            signal: StimSignal::PeriodicPink {
+                period: Samples(65_536),
+            },
+            level: Dbfs(-24.0),
+            band: Some(BandLimit {
+                highpass: Some(Hz(40.0)),
+                lowpass: Some(Hz(16_000.0)),
+                order: FilterOrder::Fourth,
+            }),
+            outputs: vec![0, 1],
+        }),
     }
 }
 
@@ -339,6 +351,7 @@ pub fn sweep_measurement() -> Measurement {
             kind: MeasKind::Sweep {
                 config: sweep_config(),
             },
+            stimulus: None,
         },
         config_rev: Rev(66),
         edit_rev: Rev(66),
@@ -381,6 +394,7 @@ pub fn math_measurement() -> Measurement {
                     }),
                 },
             },
+            stimulus: None,
         },
         config_rev: Rev(62),
         edit_rev: Rev(62),
@@ -516,6 +530,7 @@ pub(super) fn spectrum_measurement() -> Measurement {
                     },
                 },
             },
+            stimulus: None,
         },
         config_rev: Rev(41),
         edit_rev: Rev(41),

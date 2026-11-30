@@ -456,6 +456,7 @@ impl Control {
     pub(super) fn meas_create(&mut self, config: MeasConfig) -> Result<Measurement, ProtoError> {
         check_meas_name(&config)?;
         validate_meas(&config)?;
+        self.check_stimulus_set(None, &config)?;
         super::maths::new_average_has_two(&config.kind)?;
         self.spl_needs_mic(&config)?;
         self.check_meas_owner(None, &config.kind)?;
@@ -493,6 +494,17 @@ impl Control {
         let mut m = self.meas(meas)?.clone();
         if base != m.edit_rev {
             return Err(stale_meas(meas, m.edit_rev));
+        }
+        self.check_stimulus_set(m.config.stimulus.as_ref(), &config)?;
+        let others = MeasConfig {
+            stimulus: m.config.stimulus.clone(),
+            ..config.clone()
+        };
+        if others == m.config {
+            // Only the stimulus changes: nothing plays or computes from it, so the job
+            // and its frames' config rev go on.
+            m.config = config;
+            return Ok(self.reply_meas(m));
         }
         self.check_dynamics_idle(meas)?;
         self.check_meas_owner(Some(meas), &config.kind)?;

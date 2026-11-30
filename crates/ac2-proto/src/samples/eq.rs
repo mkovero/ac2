@@ -186,6 +186,7 @@ pub(super) fn eq_prediction() -> Measurement {
                     },
                 ),
             },
+            stimulus: None,
         },
         colour: None,
         layout: None,

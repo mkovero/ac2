@@ -112,7 +112,7 @@ pub fn key(d: &mut LineDialog, chord: &crate::keys::Chord) -> Option<crate::cal_
     if chord.key == eframe::egui::Key::Enter {
         return d
             .submit()
-            .map(|c| crate::cal_view::CalAction::Calibrate(c, d.what()));
+            .map(|c| crate::cal_view::CalAction::Calibrate(Box::new(c), d.what()));
     }
     None
 }

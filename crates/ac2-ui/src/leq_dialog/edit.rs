@@ -377,6 +377,7 @@ impl LeqDialog {
                     ..self.base.clone()
                 },
             },
+            stimulus: self.base_stimulus.clone(),
         })
     }
 }

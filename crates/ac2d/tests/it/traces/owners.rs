@@ -39,6 +39,7 @@ fn owners_capture_move_and_delete() {
                     },
                 ),
             },
+            stimulus: None,
         },
     });
     c.ok(Command::MeasStart { meas: math.id });
@@ -88,6 +89,7 @@ fn owners_capture_move_and_delete() {
                 kind: MeasKind::Math {
                     config: under_math.clone(),
                 },
+                stimulus: None,
             },
         })
         .unwrap_err();
@@ -109,6 +111,7 @@ fn owners_capture_move_and_delete() {
                         ..config.clone()
                     },
                 },
+                stimulus: None,
             },
         )
         .measurement();
@@ -149,6 +152,7 @@ fn owners_capture_move_and_delete() {
             scope: ac2_proto::model::MeasScope::Session,
             name: "side ÷ avg".into(),
             kind: MeasKind::Math { config: under_math },
+            stimulus: None,
         },
     });
     // Deleting side with its traces would take an operand from a math trace that stays.

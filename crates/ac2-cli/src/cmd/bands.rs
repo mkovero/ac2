@@ -252,6 +252,7 @@ async fn set(cli: &Cli, s: &BandsSet, out: &mut Out<'_>) -> Result<(), CliError>
                         ..cfg.clone()
                     },
                 },
+                stimulus: m.config.stimulus.clone(),
             },
         })
         .await?;
@@ -536,6 +537,7 @@ async fn estimate(cli: &Cli, e: &BandsEstimate, out: &mut Out<'_>) -> Result<(),
                         ..cfg.clone()
                     },
                 },
+                stimulus: m.config.stimulus.clone(),
             },
         })
         .await?;

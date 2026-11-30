@@ -222,6 +222,7 @@ fn slow_clocks_apart_across_rigs_are_tracked() -> R {
                 kind: MeasKind::Transfer {
                     config: TransferConfig::with_inputs(0, REMOTE_BASE),
                 },
+                stimulus: None,
             },
         },
     )?

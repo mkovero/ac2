@@ -43,6 +43,7 @@ mod loudness_bars;
 mod math_bins;
 mod math_traces;
 mod meas_display;
+mod meas_stimulus;
 mod net_pairs;
 mod net_toggle;
 mod network;

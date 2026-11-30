@@ -601,6 +601,7 @@ impl Form {
                     resolution,
                 },
             },
+            stimulus: None,
         })
     }
 
@@ -755,6 +756,7 @@ impl Form {
             scope: ac2_proto::model::MeasScope::Session,
             name: name.to_owned(),
             kind,
+            stimulus: None,
         })
     }
 }

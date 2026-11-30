@@ -43,6 +43,7 @@ pub(super) fn session_sample() -> Session {
                             peak: ac2_proto::model::PeakMode::Off,
                         },
                     },
+                    stimulus: None,
                 },
                 running: true,
                 delay: Some(SavedDelay {
@@ -64,6 +65,7 @@ pub(super) fn session_sample() -> Session {
                     kind: MeasKind::Spl {
                         config: SplConfig::on_input(1, Weighting::A, TimeWeighting::Fast),
                     },
+                    stimulus: None,
                 },
                 running: true,
                 delay: None,

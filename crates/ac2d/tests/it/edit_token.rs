@@ -211,6 +211,7 @@ fn a_display_change_elsewhere_refuses_a_write_made_before_it() {
                 ..ac2_proto::model::SpectrumConfig::on_input(1)
             },
         },
+        stimulus: None,
     };
     use ac2_proto::model::SpectrumStyle;
     let m = a.measurement(Command::MeasCreate {

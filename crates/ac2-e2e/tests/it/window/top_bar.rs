@@ -52,6 +52,7 @@ fn sweep_progress_strip() -> R {
                     resolution: Resolution::FortyEighth,
                 },
             },
+            stimulus: None,
         },
     })?
     else {

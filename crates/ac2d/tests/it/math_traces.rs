@@ -70,6 +70,7 @@ fn math(name: &str, domain: MathDomain, expr: MathExpr) -> MeasConfig {
         kind: MeasKind::Math {
             config: MathConfig::of(ac2_proto::model::TraceOwner::Imported, domain, expr),
         },
+        stimulus: None,
     }
 }
 
@@ -84,6 +85,7 @@ fn average(name: &str, members: &[u32]) -> MeasConfig {
                 members.iter().map(|m| meas(*m)).collect(),
             ),
         },
+        stimulus: None,
     }
 }
 
@@ -537,6 +539,7 @@ fn spectrum_difference_on_the_spectrum_stream() {
                 kind: MeasKind::Spectrum {
                     config: SpectrumConfig::on_input(input),
                 },
+                stimulus: None,
             },
         });
     }
@@ -615,6 +618,7 @@ fn spectrum_difference_on_the_spectrum_stream() {
                         ..SpectrumConfig::on_input(1)
                     },
                 },
+                stimulus: None,
             },
         )
         .unwrap_err();
@@ -631,6 +635,7 @@ fn spectrum_difference_on_the_spectrum_stream() {
                     ..SpectrumConfig::on_input(1)
                 },
             },
+            stimulus: None,
         },
     );
     // A math trace is drawn in its measurement's colours: it has none of its own.
@@ -665,6 +670,7 @@ fn density_spectrum_frames_captures_and_level_mismatch() {
                         ..SpectrumConfig::on_input(input)
                     },
                 },
+                stimulus: None,
             },
         });
     }
@@ -733,6 +739,7 @@ fn an_imported_impulse_response_filters_live_measurements() {
             kind: MeasKind::Spectrum {
                 config: SpectrumConfig::on_input(1),
             },
+            stimulus: None,
         },
     });
     let wav = impulse_wav(4096, 100, 0.5);

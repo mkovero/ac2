@@ -177,6 +177,7 @@ fn spectrum(input: u16) -> MeasConfig {
         kind: MeasKind::Spectrum {
             config: SpectrumConfig::on_input(input),
         },
+        stimulus: None,
     }
 }
 

@@ -387,6 +387,7 @@ fn spectrum(name: &str) -> MeasConfig {
         kind: MeasKind::Spectrum {
             config: SpectrumConfig::on_input(1),
         },
+        stimulus: None,
     }
 }
 
@@ -402,6 +403,7 @@ fn slow_live_streams_stay_display_sized() {
                 kind: MeasKind::Rta {
                     config: RtaConfig::on_input(1, BandFraction::Third),
                 },
+                stimulus: None,
             },
             spl("spl", 1),
         ],
@@ -427,6 +429,7 @@ fn short_spectrum(name: &str) -> MeasConfig {
         scope: ac2_proto::model::MeasScope::Session,
         name: name.into(),
         kind: MeasKind::Spectrum { config },
+        stimulus: None,
     }
 }
 
@@ -453,6 +456,7 @@ fn tuning_session() -> Vec<MeasConfig> {
         kind: MeasKind::Spectrum {
             config: SpectrumConfig::on_input(input),
         },
+        stimulus: None,
     };
     vec![
         tf("main L", 1),
@@ -468,6 +472,7 @@ fn tuning_session() -> Vec<MeasConfig> {
                     (1..=3).map(|m| Operand::Meas { meas: MeasId(m) }).collect(),
                 ),
             },
+            stimulus: None,
         },
         spec_on("spec 1", 1),
         spec_on("spec 2", 2),
@@ -479,6 +484,7 @@ fn tuning_session() -> Vec<MeasConfig> {
             kind: MeasKind::Rta {
                 config: RtaConfig::on_input(1, BandFraction::Third),
             },
+            stimulus: None,
         },
         banded_spl("spl FOH", 1),
         banded_spl("spl stage", 2),

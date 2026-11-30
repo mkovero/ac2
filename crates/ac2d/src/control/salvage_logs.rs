@@ -107,6 +107,7 @@ fn salvaged_config(name: &str, input: u16) -> MeasConfig {
                 position: None,
             },
         },
+        stimulus: None,
     }
 }
 

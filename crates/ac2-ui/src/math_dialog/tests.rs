@@ -9,6 +9,7 @@ fn meas(id: u32, name: &str, kind: MeasKind) -> Measurement {
             scope: ac2_proto::model::MeasScope::Session,
             name: name.into(),
             kind,
+            stimulus: None,
         },
         config_rev: Rev(1),
         edit_rev: Rev(1),

@@ -191,6 +191,7 @@ pub(crate) async fn sweep_meas_for(
                 kind: MeasKind::Sweep {
                     config: config.clone(),
                 },
+                stimulus: None,
             },
         },
     )

@@ -286,6 +286,7 @@ pub fn transfer(name: &str) -> MeasConfig {
                 peak: ac2_proto::model::PeakMode::Off,
             },
         },
+        stimulus: None,
     }
 }
 
@@ -328,6 +329,7 @@ pub fn spl(name: &str, input: u16) -> MeasConfig {
                 position: None,
             },
         },
+        stimulus: None,
     }
 }
 

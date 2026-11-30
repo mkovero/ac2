@@ -107,7 +107,8 @@
               "type": "transfer"
             },
             "name": "Main L",
-            "scope": "session"
+            "scope": "session",
+            "stimulus": null
           },
           "config_rev": 3,
           "edit_rev": 3,
@@ -147,7 +148,8 @@
               "type": "transfer"
             },
             "name": "Delay tower",
-            "scope": "session"
+            "scope": "session",
+            "stimulus": null
           },
           "config_rev": 7,
           "edit_rev": 7,
@@ -185,7 +187,8 @@
               "type": "spectrum"
             },
             "name": "Mic 1 FFT",
-            "scope": "session"
+            "scope": "session",
+            "stimulus": null
           },
           "config_rev": 10,
           "edit_rev": 10,
@@ -257,7 +260,8 @@
               "type": "spl"
             },
             "name": "FOH SPL",
-            "scope": "session"
+            "scope": "session",
+            "stimulus": null
           },
           "config_rev": 12,
           "edit_rev": 12,
@@ -336,11 +340,11 @@
           "peaks": {
             "lafmax": {
               "judgement": "no_limit",
-              "since": "now-26632699"
+              "since": "now-25896249"
             },
             "lcpeak": {
               "judgement": "no_limit",
-              "since": "now-26632699"
+              "since": "now-25896249"
             }
           },
           "started_at": null,
@@ -348,31 +352,31 @@
             {
               "duration": 60.0,
               "judgement": "no_limit",
-              "since": "now-26632699",
+              "since": "now-25896249",
               "weighting": "a"
             },
             {
               "duration": 300.0,
               "judgement": "no_limit",
-              "since": "now-26632699",
+              "since": "now-25896249",
               "weighting": "a"
             },
             {
               "duration": 600.0,
               "judgement": "no_limit",
-              "since": "now-26632699",
+              "since": "now-25896249",
               "weighting": "a"
             },
             {
               "duration": 1800.0,
               "judgement": "no_limit",
-              "since": "now-26632699",
+              "since": "now-25896249",
               "weighting": "a"
             },
             {
               "duration": 3600.0,
               "judgement": "no_limit",
-              "since": "now-26632699",
+              "since": "now-25896249",
               "weighting": "a"
             }
           ]
@@ -413,7 +417,7 @@
           "driver_change": null,
           "driver_reset": null,
           "input_device": "fake",
-          "opened_at": "now-83764060",
+          "opened_at": "now-106481430",
           "output_device": "fake",
           "replay": null,
           "sample_rate_hz": 48000,
@@ -442,7 +446,7 @@
           "type": "name"
         },
         "recover": null,
-        "saved_at": "now-14994411"
+        "saved_at": "now-10830996"
       }
     },
     "traces": []

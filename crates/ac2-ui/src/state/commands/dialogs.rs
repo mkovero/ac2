@@ -307,7 +307,7 @@ impl AppState {
                 ),
                 cmd: Command::CalCurveDelete { curve: id },
             }),
-            CalAction::Calibrate(cmd, what) => out.push(Request::Call { what, cmd }),
+            CalAction::Calibrate(cmd, what) => out.push(Request::Call { what, cmd: *cmd }),
             CalAction::DeleteSensitivity(key) => out.push(Request::Call {
                 what: format!(
                     "sensitivity calibration of {} on input {} deleted",

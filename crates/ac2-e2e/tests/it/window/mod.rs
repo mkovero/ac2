@@ -142,6 +142,7 @@ fn measurements() -> [MeasConfig; 4] {
         scope: MeasScope::Session,
         name: name.into(),
         kind,
+        stimulus: None,
     };
     [
         meas(

@@ -66,6 +66,7 @@ async fn slow_spl_watch_reads_its_input_on_a_fresh_meter() {
                         position: None,
                     },
                 },
+                stimulus: None,
             },
         })
         .await
@@ -157,6 +158,7 @@ async fn spl_set_changes_the_weightings_in_place() {
                 kind: MeasKind::Spl {
                     config: SplConfig::on_input(1, Weighting::A, TimeWeighting::Fast),
                 },
+                stimulus: None,
             },
         })
         .await

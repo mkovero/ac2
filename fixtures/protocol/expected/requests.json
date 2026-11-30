@@ -158,6 +158,22 @@
        "lf_window": "long",
        "peak": "hold"
       }
+     },
+     "stimulus": {
+      "signal": {
+       "type": "periodic_pink",
+       "period": 65536
+      },
+      "level": -24.0,
+      "band": {
+       "highpass": 40.0,
+       "lowpass": 16000.0,
+       "order": "fourth"
+      },
+      "outputs": [
+       0,
+       1
+      ]
      }
     }
    }

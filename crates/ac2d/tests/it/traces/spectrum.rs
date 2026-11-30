@@ -21,6 +21,7 @@ fn spectrum_fft_length_and_window_change_restart_it() {
                 ..SpectrumConfig::on_input(1)
             },
         },
+        stimulus: None,
     };
     c2.ok(Command::MeasCreate {
         config: spec(4096, Window::Hann),
@@ -81,6 +82,7 @@ fn spectrum_smoothing_live_and_captured() {
                 ..SpectrumConfig::on_input(1)
             },
         },
+        stimulus: None,
     };
     c2.ok(Command::MeasCreate { config: spec(None) });
     c2.ok(Command::MeasStart { meas: MeasId(2) });
@@ -209,6 +211,7 @@ fn multires_spectrum_live_and_captured() {
                 ..SpectrumConfig::on_input(1)
             },
         },
+        stimulus: None,
     };
     c2.ok(Command::MeasCreate {
         config: spec(SpecResolution::Fixed { fft_len: 4096 }, None),
@@ -274,6 +277,7 @@ fn multires_spectrum_live_and_captured() {
                         ..SpectrumConfig::on_input(1)
                     },
                 },
+                stimulus: None,
             },
         )
         .unwrap_err();
@@ -306,6 +310,7 @@ fn spectrum_live_columns_are_the_captured_bins_maxima() {
             kind: MeasKind::Spectrum {
                 config: SpectrumConfig::on_input(1),
             },
+            stimulus: None,
         },
     });
     c2.ok(Command::MeasStart { meas: MeasId(2) });

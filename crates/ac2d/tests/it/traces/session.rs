@@ -57,6 +57,7 @@ fn session_save_load_round_trip() {
                     },
                 ),
             },
+            stimulus: None,
         },
     });
     c.ok(Command::MeasCreate {
@@ -77,6 +78,7 @@ fn session_save_load_round_trip() {
                     resolution: ac2_proto::model::Resolution::FortyEighth,
                 },
             },
+            stimulus: None,
         },
     });
     assert_eq!(a.edit.owner, TraceOwner::Meas { meas: MeasId(1) });

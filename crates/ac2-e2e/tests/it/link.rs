@@ -411,6 +411,7 @@ fn the_leq_log_exports_as_csv_in_a_new_folder() -> R {
                             position: None,
                         },
                     },
+                    stimulus: None,
                 },
                 running: false,
                 delay: None,

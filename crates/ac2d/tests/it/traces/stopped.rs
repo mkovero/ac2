@@ -412,6 +412,7 @@ fn a_spectrum_smoothing_change_while_stopped_drops_the_kept_result() {
             kind: MeasKind::Spectrum {
                 config: SpectrumConfig::on_input(1),
             },
+            stimulus: None,
         },
     });
     r.c.ok(Command::MeasStart { meas: spec.id });
@@ -631,6 +632,7 @@ fn a_stopped_spectrum_captures_its_mic_of_the_stop() {
             kind: MeasKind::Spectrum {
                 config: SpectrumConfig::on_input(1),
             },
+            stimulus: None,
         },
     });
     r.c.ok(Command::MeasStart { meas: spec.id });
@@ -707,6 +709,7 @@ fn a_stopped_math_captures_its_operands_of_the_stop() {
                     },
                 ),
             },
+            stimulus: None,
         },
     });
     r.c.ok(Command::MeasStart { meas: q.id });
@@ -772,6 +775,7 @@ fn spectrum_heard(r: &mut Rig) -> Measurement {
             kind: MeasKind::Spectrum {
                 config: SpectrumConfig::on_input(1),
             },
+            stimulus: None,
         },
     });
     r.c.ok(Command::MeasStart { meas: spec.id });

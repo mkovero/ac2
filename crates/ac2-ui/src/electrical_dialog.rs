@@ -384,7 +384,7 @@ pub fn key(
         Key::Enter => {
             return d
                 .submit()
-                .map(|c| crate::cal_view::CalAction::Calibrate(c, d.what()));
+                .map(|c| crate::cal_view::CalAction::Calibrate(Box::new(c), d.what()));
         }
         _ => {}
     }

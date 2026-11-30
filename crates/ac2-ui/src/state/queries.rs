@@ -28,15 +28,38 @@ impl AppState {
 
     /// `meas.update` of `meas` to `config`, made on the measurement as this app has it
     /// (the daemon refuses it as stale when its configuration changed since). The
-    /// measurement stays the session's or the rig's, as it is.
+    /// measurement stays the session's or the rig's, as it is, and keeps its stimulus,
+    /// which only the stimulus bar edits ([`Self::meas_stimulus_update`]).
     pub fn meas_update(&self, meas: MeasId, mut config: ac2_proto::model::MeasConfig) -> Command {
         let m = self.meas(meas);
         if let Some(m) = m {
             config.scope = m.config.scope;
+            config.stimulus = m
+                .config
+                .stimulus
+                .clone()
+                .filter(|_| config.kind.takes_stimulus());
         }
         // No such measurement: the daemon answers `not_found` before it looks at the base.
         let base = m.map_or(ac2_proto::units::Rev(0), |m| m.edit_rev);
         Command::MeasUpdate { meas, base, config }
+    }
+
+    /// `meas.update` of `meas` with `stimulus` and the rest of its configuration as this
+    /// app has it; `None` when there is no such measurement.
+    pub fn meas_stimulus_update(
+        &self,
+        meas: MeasId,
+        stimulus: ac2_proto::model::MeasStimulus,
+    ) -> Option<Command> {
+        let m = self.meas(meas)?;
+        let mut config = m.config.clone();
+        config.stimulus = Some(stimulus);
+        Some(Command::MeasUpdate {
+            meas,
+            base: m.edit_rev,
+            config,
+        })
     }
 
     pub fn selected_meas(&self) -> Option<&Measurement> {

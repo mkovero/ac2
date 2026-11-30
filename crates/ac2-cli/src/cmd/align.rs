@@ -51,6 +51,7 @@ pub(crate) async fn run(cli: &Cli, cmd: &AlignCmd, out: &mut Out<'_>) -> Result<
                 kind: MeasKind::Math {
                     config: MathConfig::of(owner, MathDomain::Transfer, expr),
                 },
+                stimulus: None,
             };
             let m = meas_call(&c, Command::MeasCreate { config }).await?;
             let m = meas_call(&c, Command::MeasStart { meas: m.id }).await?;

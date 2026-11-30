@@ -225,7 +225,7 @@ pub(crate) fn validate_meas(c: &MeasConfig) -> Result<(), ProtoError> {
         MeasKind::Sweep { config } => validate_sweep(config)?,
         MeasKind::Dynamics { config } => validate_dynamics(config)?,
     }
-    Ok(())
+    super::meas_stimulus::check_static(c)
 }
 
 /// Checks of a dynamics measurement's settings that need no stream (the carrier's period
@@ -458,6 +458,7 @@ mod tests {
             scope: ac2_proto::model::MeasScope::Session,
             name: "m".into(),
             kind,
+            stimulus: None,
         }
     }
 

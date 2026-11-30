@@ -130,6 +130,7 @@ fn meter(name: &str, windows: Vec<LeqWindow>, meter_cue: Option<Box<Cue>>) -> Me
                 position: None,
             },
         },
+        stimulus: None,
     }
 }
 

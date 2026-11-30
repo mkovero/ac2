@@ -125,6 +125,12 @@ MEAS_CONFIG = {
             "peak": "hold",
         },
     },
+    "stimulus": {
+        "signal": {"type": "periodic_pink", "period": 65536},
+        "level": -24.0,
+        "band": {"highpass": 40.0, "lowpass": 16000.0, "order": "fourth"},
+        "outputs": [0, 1],
+    },
 }
 
 BINS_MEAS_CONFIG = {
@@ -190,6 +196,7 @@ SPL_MEASUREMENT = {
     "config": {
         "name": "FOH SPL",
         "scope": "session",
+        "stimulus": None,
         "kind": {
             "type": "spl",
             "config": {
@@ -470,6 +477,7 @@ MATH_MEASUREMENT = {
     "config": {
         "name": "FOH average",
         "scope": "session",
+        "stimulus": None,
         "kind": {
             "type": "math",
             "config": {
@@ -507,6 +515,7 @@ ALIGN_MEASUREMENT = {
     "config": {
         "name": "Sub ↔ Main",
         "scope": "session",
+        "stimulus": None,
         "kind": {
             "type": "math",
             "config": {
@@ -534,6 +543,7 @@ SWEEP_MEASUREMENT = {
     "config": {
         "name": "Genelec 1 m",
         "scope": "session",
+        "stimulus": None,
         "kind": {
             "type": "sweep",
             "config": {

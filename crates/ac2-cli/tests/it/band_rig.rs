@@ -76,6 +76,7 @@ async fn slow_bands_set_watch_and_transfer() {
                 kind: MeasKind::Spl {
                     config: SplConfig::on_input(1, Weighting::A, TimeWeighting::Fast),
                 },
+                stimulus: None,
             },
         })
         .await

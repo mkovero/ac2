@@ -138,6 +138,7 @@ fn math_capture(r: &mut Rig, a: TraceId, op: MathOp, b: TraceId, name: &str) -> 
                     },
                 ),
             },
+            stimulus: None,
         },
     });
     c.ok(Command::MeasStart { meas: m.id });

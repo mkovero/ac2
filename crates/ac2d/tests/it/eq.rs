@@ -610,6 +610,7 @@ fn eq_sets_without_audio() {
             kind: MeasKind::Spectrum {
                 config: SpectrumConfig::on_input(1),
             },
+            stimulus: None,
         },
     });
     let id = state.measurements.iter().map(|m| m.id.0).max().unwrap() + 1;

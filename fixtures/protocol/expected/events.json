@@ -53,6 +53,22 @@
        "lf_window": "long",
        "peak": "hold"
       }
+     },
+     "stimulus": {
+      "signal": {
+       "type": "periodic_pink",
+       "period": 65536
+      },
+      "level": -24.0,
+      "band": {
+       "highpass": 40.0,
+       "lowpass": 16000.0,
+       "order": "fourth"
+      },
+      "outputs": [
+       0,
+       1
+      ]
      }
     },
     "config_rev": 40,
@@ -628,6 +644,7 @@
     "config": {
      "name": "FOH SPL",
      "scope": "session",
+     "stimulus": null,
      "kind": {
       "type": "spl",
       "config": {
@@ -1063,6 +1080,7 @@
     "config": {
      "name": "FOH average",
      "scope": "session",
+     "stimulus": null,
      "kind": {
       "type": "math",
       "config": {
@@ -1350,6 +1368,7 @@
     "config": {
      "name": "Genelec 1 m",
      "scope": "session",
+     "stimulus": null,
      "kind": {
       "type": "sweep",
       "config": {
@@ -1529,6 +1548,7 @@
     "config": {
      "name": "Sub \u2194 Main",
      "scope": "session",
+     "stimulus": null,
      "kind": {
       "type": "math",
       "config": {

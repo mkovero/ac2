@@ -604,6 +604,7 @@ fn remap_math(
                 ..m.clone()
             },
         },
+        stimulus: None,
     })
 }
 

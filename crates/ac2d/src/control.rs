@@ -65,6 +65,7 @@ mod levels;
 mod load_check;
 mod maths;
 mod meas_jobs;
+mod meas_stimulus;
 pub(crate) mod network;
 mod osc;
 mod owners;

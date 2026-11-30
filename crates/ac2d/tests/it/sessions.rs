@@ -230,6 +230,7 @@ fn archives_round_trip_in_checked_chunks() {
             kind: MeasKind::Spl {
                 config: SplConfig::on_input(0, Weighting::A, TimeWeighting::Fast),
             },
+            stimulus: None,
         },
     });
     let layout = ac2_proto::samples::pane_layout();

@@ -231,7 +231,8 @@ async fn session_meas_delay_trace_flow() -> R {
                     "bands": null,
                     "cue": null
                 }},
-                "scope": "session"
+                "scope": "session",
+                "stimulus": null
             },
             "config_rev": 3,
             "edit_rev": 3,

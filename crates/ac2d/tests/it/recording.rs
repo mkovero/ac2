@@ -189,6 +189,7 @@ fn slow_replayed_recording_reproduces_the_live_analyses() {
             kind: MeasKind::Spectrum {
                 config: SpectrumConfig::on_input(1),
             },
+            stimulus: None,
         },
     });
     c.ok(Command::MeasCreate {
@@ -198,6 +199,7 @@ fn slow_replayed_recording_reproduces_the_live_analyses() {
             kind: MeasKind::Rta {
                 config: RtaConfig::on_input(1, BandFraction::Third),
             },
+            stimulus: None,
         },
     });
     c.ok(Command::MeasCreate {
@@ -251,6 +253,7 @@ fn slow_replayed_recording_reproduces_the_live_analyses() {
                     kind: MeasKind::Spectrum {
                         config: SpectrumConfig::on_input(0),
                     },
+                    stimulus: None,
                 },
             });
         }
@@ -454,6 +457,7 @@ fn replayed_rta_reads_a_steady_tone_alike() {
                     ..RtaConfig::on_input(1, BandFraction::Third)
                 },
             },
+            stimulus: None,
         },
     });
     c.ok(Command::MeasStart { meas: MeasId(1) });

@@ -285,6 +285,8 @@ pub struct LeqDialog {
     pub base_rev: Rev,
     base: SplConfig,
     base_scope: ac2_proto::model::MeasScope,
+    /// The meter's stimulus, which the dialog does not edit: Apply keeps it.
+    base_stimulus: Option<ac2_proto::model::MeasStimulus>,
 }
 
 impl LeqDialog {
@@ -349,6 +351,7 @@ impl LeqDialog {
             base_rev: m.edit_rev,
             base: config.clone(),
             base_scope: m.config.scope,
+            base_stimulus: m.config.stimulus.clone(),
         };
         d.cues_shown |= d.any_cue_set();
         Some(d)
@@ -730,6 +733,7 @@ impl LeqDialog {
         }
         self.base_rev = m.edit_rev;
         self.base_scope = m.config.scope;
+        self.base_stimulus = m.config.stimulus.clone();
         self.name = m.config.name.clone();
         self.notice = Some(ac2_scene::osc::CHANGED_ELSEWHERE.to_owned());
     }

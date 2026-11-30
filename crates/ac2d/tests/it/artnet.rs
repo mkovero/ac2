@@ -133,6 +133,7 @@ fn meter(name: &str, limit: Option<f64>, c: Option<Box<Cue>>) -> MeasConfig {
                 position: None,
             },
         },
+        stimulus: None,
     }
 }
 

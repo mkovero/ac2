@@ -53,6 +53,7 @@ async fn slow_leq_set_watch_and_export() {
                 kind: MeasKind::Spl {
                     config: SplConfig::on_input(1, Weighting::A, TimeWeighting::Fast),
                 },
+                stimulus: None,
             },
         })
         .await

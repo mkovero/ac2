@@ -178,6 +178,7 @@ fn rename_spl(cli: &Cli, id: MeasId) -> R {
                 scope: ac2_proto::model::MeasScope::Session,
                 name: SPL.into(),
                 kind: m.config.kind.clone(),
+                stimulus: None,
             },
         });
         match renamed {

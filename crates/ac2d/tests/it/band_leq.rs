@@ -97,6 +97,7 @@ fn meter(bands: Option<BandLeqConfig>) -> MeasConfig {
                 bands: bands.map(Box::new),
             },
         },
+        stimulus: None,
     }
 }
 

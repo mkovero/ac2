@@ -40,6 +40,7 @@ fn transfer(id: u32, name: &str) -> Measurement {
                     peak: ac2_proto::model::PeakMode::Off,
                 },
             },
+            stimulus: None,
         },
         config_rev: Rev(1),
         edit_rev: Rev(1),

@@ -424,6 +424,7 @@ pub fn meas_config(n: &MeasNew) -> Result<MeasConfig, CliError> {
         scope: ac2_proto::model::MeasScope::Session,
         name: n.name.clone(),
         kind,
+        stimulus: None,
     })
 }
 

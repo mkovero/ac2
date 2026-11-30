@@ -74,6 +74,7 @@ fn math(name: &str, expr: MathExpr) -> MeasConfig {
                 expr,
             ),
         },
+        stimulus: None,
     }
 }
 

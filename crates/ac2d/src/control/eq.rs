@@ -430,6 +430,7 @@ impl Control {
                     name,
                     kind: MeasKind::Math { config },
                     scope: MeasScope::Session,
+                    stimulus: None,
                 },
             },
         )?;

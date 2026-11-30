@@ -460,6 +460,7 @@ impl AppState {
                 name: plan.name.clone(),
                 kind: MeasKind::Sweep { config: c.clone() },
                 scope: ac2_proto::model::MeasScope::Session,
+                stimulus: None,
             })
         });
         let base = match (taken, self.meas(plan.meas)) {

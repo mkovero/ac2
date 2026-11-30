@@ -106,6 +106,7 @@ async fn watch_cmd(cli: &Cli, w: &LeqWatch, out: &mut Out<'_>) -> Result<(), Cli
                         kind: MeasKind::Spl {
                             config: SplConfig::on_input(input.0, Weighting::A, TimeWeighting::Fast),
                         },
+                        stimulus: None,
                     },
                 })
                 .await?;
@@ -326,6 +327,7 @@ async fn set(cli: &Cli, s: &LeqSet, out: &mut Out<'_>) -> Result<(), CliError> {
                         ..cfg.clone()
                     },
                 },
+                stimulus: m.config.stimulus.clone(),
             },
         })
         .await?;
@@ -386,6 +388,7 @@ pub(crate) async fn set_weightings(
                 kind: MeasKind::Spl {
                     config: config.clone(),
                 },
+                stimulus: m.config.stimulus.clone(),
             },
         })
         .await?;

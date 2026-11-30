@@ -32,6 +32,7 @@ fn session_meas(name: &str, kind: MeasKind) -> MeasConfig {
         scope: MeasScope::Session,
         name: name.into(),
         kind,
+        stimulus: None,
     }
 }
 
@@ -313,6 +314,7 @@ pub fn rig_monitor(cli: &Cli) -> R {
             scope: MeasScope::Rig,
             name: "FOH limit".into(),
             kind: MeasKind::Spl { config },
+            stimulus: None,
         },
     )?;
     // The rig settings' rev as the daemon has it now: each command bumps it.

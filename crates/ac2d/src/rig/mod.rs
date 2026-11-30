@@ -551,6 +551,7 @@ mod tests {
                     config: SplConfig::on_input(1, Weighting::A, TimeWeighting::Fast),
                 },
                 scope,
+                stimulus: None,
             },
             running: true,
             colour: None,

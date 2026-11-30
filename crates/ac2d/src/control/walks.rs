@@ -534,6 +534,7 @@ impl Control {
                         config: MathConfig::power_average(owner, MathDomain::Transfer, of),
                     },
                     scope: MeasScope::Session,
+                    stimulus: None,
                 };
                 let m = self.meas_create(config)?;
                 self.meas_start(m.id)?;

@@ -44,6 +44,7 @@ async fn slow_calibration_mic_curve_and_matching_end_to_end() {
                     display: Default::default(),
                 },
             },
+            stimulus: None,
         },
         MeasConfig {
             scope: ac2_proto::model::MeasScope::Session,
@@ -61,6 +62,7 @@ async fn slow_calibration_mic_curve_and_matching_end_to_end() {
                     display: Default::default(),
                 },
             },
+            stimulus: None,
         },
     ] {
         let m = c

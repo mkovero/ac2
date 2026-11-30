@@ -16,6 +16,7 @@ fn transfer(resolution: TransferResolution) -> MeasConfig {
                 ..TransferConfig::with_inputs(0, 1)
             },
         },
+        stimulus: None,
     }
 }
 

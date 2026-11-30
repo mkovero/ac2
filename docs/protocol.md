@@ -832,7 +832,11 @@ snapshots of its measurement in `TraceMeta.eq_in`; a math capture of a predictio
 the set as it was (its columns contain it).
 
 ```
-MeasConfig     { name: string, kind: MeasKind, scope: MeasScope }
+MeasConfig     { name: string, kind: MeasKind, scope: MeasScope,
+                 stimulus: MeasStimulus | nil }
+MeasStimulus   { signal: StimSignal, level: Dbfs, band: BandLimit | nil, outputs: [u16] }
+StimSignal     = {type: "white"} | {type: "pink"} | {type: "periodic_pink", period: Samples}
+               | {type: "sine", freq: Hz}
 MeasKind = {type: "transfer", config: TransferConfig} | {type: "spectrum", config: SpectrumConfig}
          | {type: "rta", config: RtaConfig} | {type: "spl", config: SplConfig}
          | {type: "math", config: MathConfig} | {type: "sweep", config: SweepConfig}
@@ -848,7 +852,16 @@ RtaConfig      { input: u16, fraction: BandFraction, f_lo: Hz, f_hi: Hz,
                  weighting: Weighting, averaging: SpecAveraging, display: SpectrumDisplay }
 ```
 
-`MeasConfig` = {`name`, `kind`, `scope`: `MeasScope`}. `name` follows the rule of every name
+`MeasConfig` = {`name`, `kind`, `scope`: `MeasScope`, `stimulus`}. `stimulus` is the
+stimulus a live measurement is measured with (transfer, spectrum, RTA and SPL only: any other
+kind with one is `invalid`, since a sweep or dynamics measurement plays its own); nothing
+plays it until a client arms it with `gen.arm`. `nil` (or absent): none kept. A stimulus is
+checked when it is set (`meas.create`, or a `meas.update` that changes it): a finite level ≤ 0
+dBFS, outputs listed once each and of the open stream, a band on a noise only, a period a
+power of two of 1024 … 16777216 samples, frequencies below half the stream's rate (`invalid`),
+and a level at most the max level in force (`refused`). One kept from before is not held to a
+max lowered since: the arm refuses it then. A `meas.update` changing only `stimulus` leaves the
+job running (`config_rev` stays). The signal has no sweep: a sweep is unrepresentable. `name` follows the rule of every name
 an operator gives (`meas.create`, `meas.update`, a trace's `TraceEdit.name`, a walk's
 `name`): not blank, at most 128 characters (a walk's 64), else `invalid`. A name a session
 file or the rig settings keep is not held to it on load; it is checked when renamed. `scope` is
@@ -3416,7 +3429,7 @@ need a magnitude. `auto` picks ac2 CSV when the first line starts with
 <dir>/spl/<name>.csv.mark    the SPL log's high-water mark (§7.4)
 ```
 
-`session.json`: `{format: "ac2-session", version: 50, saved_at, measurements:
+`session.json`: `{format: "ac2-session", version: 51, saved_at, measurements:
 [{id, config: MeasConfig, running, delay: {applied, nudged, tracking} | null, colour:
 ColourFamily | null, layout: PaneLayout | null, offset: Db, eq: [EqSet], next_run: u32}], spl_logs:
 [{meas, file, bands: file | null}], traces: [{meta: TraceMeta, grid: GridDef, file, mic_curve_points: [[Hz,

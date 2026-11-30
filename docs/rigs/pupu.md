@@ -443,8 +443,11 @@ On disk, against 107:
 |---|---|---|
 | raw-capture sidecars (`*.ac2rec.json`) | 5 → 6: the generator state (at the start and in each timeline change) gains `rev: 0`, `lease: null` | `--recordings` |
 
-Unchanged: `rig.json` (13), the calibration store (5), plan files (1), the SPL and band logs,
-the authorized-clients grammar.
+| session folders and the autosave (`session.json`) | 50 → 51: a measurement gains `stimulus` (none) | none: the 108 daemon sets the 50 autosave aside as `autosave.v50-<time>`; `ac2 session salvage` brings it back whole, with no stimulus on any measurement (salvage as above) |
+
+Unchanged: `rig.json` (13, a rig SPL meter reads with no stimulus), the calibration store (5),
+plan files (1), the SPL and band logs, the authorized-clients grammar. Sidecars written by a
+108 daemon list each measurement's `stimulus`; one without it reads as none.
 
 **The converter run**, each host, the units stopped and disabled first as in the 107 round, as
 the daemon's user with its environment (copy `tools/proto-next/convert.py` to the host):

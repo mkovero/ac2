@@ -207,6 +207,7 @@ fn capture_average_math_export_import() {
                             },
                         ),
                     },
+                    stimulus: None,
                 },
             })
             .unwrap_err();

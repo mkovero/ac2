@@ -182,6 +182,7 @@ fn traces_survive_a_restart() {
                 resolution: ac2_proto::model::Resolution::FortyEighth,
             },
         },
+        stimulus: None,
     };
     c.ok(Command::MeasCreate {
         config: sweep.clone(),
@@ -611,6 +612,7 @@ fn a_refused_measurement_costs_only_itself() {
                     rest_max: Seconds(4.0),
                 },
             },
+            stimulus: None,
         },
     });
     let level = c.measurement(Command::MeasCreate {

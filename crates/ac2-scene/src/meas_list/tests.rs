@@ -22,6 +22,7 @@ pub(crate) fn tf(id: u32, name: &str) -> Measurement {
                     peak: ac2_proto::model::PeakMode::Off,
                 },
             },
+            stimulus: None,
         },
         config_rev: Rev(1),
         edit_rev: Rev(1),
@@ -268,6 +269,7 @@ pub(crate) fn with_kind(id: u32, name: &str, kind: MeasKind, running: bool) -> M
             scope: ac2_proto::model::MeasScope::Session,
             name: name.into(),
             kind,
+            stimulus: None,
         },
         running,
         ..tf(id, name)

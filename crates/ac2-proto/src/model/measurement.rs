@@ -377,6 +377,18 @@ pub enum MeasKind {
 }
 
 impl MeasKind {
+    /// Whether it is measured with the plain generator and so may keep a stimulus
+    /// ([`MeasConfig::stimulus`]): a transfer, spectrum, RTA or SPL meter.
+    pub fn takes_stimulus(&self) -> bool {
+        match self {
+            MeasKind::Transfer { .. }
+            | MeasKind::Spectrum { .. }
+            | MeasKind::Rta { .. }
+            | MeasKind::Spl { .. } => true,
+            MeasKind::Math { .. } | MeasKind::Sweep { .. } | MeasKind::Dynamics { .. } => false,
+        }
+    }
+
     /// The stream that carries the measurement's curve or reading; `None` for a sweep
     /// measurement, whose results are stored traces, never a stream.
     pub fn stream(&self) -> Option<Stream> {
@@ -693,6 +705,11 @@ pub struct MeasConfig {
     pub kind: MeasKind,
     /// Whose it is: the working session's, or the rig's (SPL meters only).
     pub scope: MeasScope,
+    /// The stimulus it is measured with, for the kinds measured with the plain generator
+    /// ([`MeasKind::takes_stimulus`]); `None`: none set yet, and always for the kinds that
+    /// play their own (sweep, dynamics) or none (math). Kept and checked by the daemon,
+    /// which plays nothing from it.
+    pub stimulus: Option<super::MeasStimulus>,
 }
 
 /// Whose a measurement is.

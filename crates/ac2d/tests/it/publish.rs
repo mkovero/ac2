@@ -220,6 +220,7 @@ fn a_slow_spectrum_goes_when_it_is_formed() {
                     ..SpectrumConfig::on_input(0)
                 },
             },
+            stimulus: None,
         },
     });
     c.ok(Command::MeasStart { meas: MeasId(1) });
@@ -278,6 +279,7 @@ fn a_live_spectrum_frames_every_hop_once_its_last_block_is_in() {
                         ..SpectrumConfig::on_input(1)
                     },
                 },
+                stimulus: None,
             },
         });
     }

@@ -780,6 +780,7 @@ impl Form {
             scope: ac2_proto::model::MeasScope::Session,
             name: name.to_owned(),
             kind: MeasKind::Math { config },
+            stimulus: None,
         })
     }
 

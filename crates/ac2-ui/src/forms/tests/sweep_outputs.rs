@@ -1,0 +1,132 @@
+//! The outputs a sweep plays on, beside the stimulus outputs and the loopback.
+
+use super::*;
+
+pub(super) fn four_outs() -> Vec<(u16, String)> {
+    (0..4).map(|c| (c, format!("Out {}", c + 1))).collect()
+}
+
+pub(super) fn wide(loopback: Option<LoopbackRoute>) -> OpenStream {
+    let mut o = open((0..12).collect(), loopback);
+    o.config.output_channels = 4;
+    o
+}
+
+/// A new sweep plays on the stimulus outputs of the I/O settings, every one a row of its
+/// own; the loopback's output is among them, and a row can be added or dropped.
+#[test]
+fn sweep_outputs_follow_the_stimulus_outputs() {
+    let o = wide(Some(LoopbackRoute {
+        output: 0,
+        input: 0,
+    }));
+    let new = || {
+        Form::sweep(
+            Some(&o),
+            0,
+            &names(&o),
+            &four_outs(),
+            &[1],
+            Some(Dbfs(-50.0)),
+        )
+    };
+    // Without stimulus outputs: the first other output and the loopback's.
+    assert_eq!(new().sweep_outputs(), [1, 0]);
+    // Two stimulus outputs, neither the loopback's: it is kept, first.
+    let mut f = new().play_on(Some(&o), &[2, 3]);
+    assert_eq!(f.sweep_outputs(), [0, 2, 3]);
+    assert_eq!(swept(&f, &o).expect("sweep").outputs, [0, 2, 3]);
+    // One empty row after the last pick, while an output is left.
+    let rows: Vec<String> = f
+        .fields
+        .iter()
+        .filter(|x| matches!(x.id, FieldId::Output | FieldId::MoreOutput(_)))
+        .map(|x| format!("{}: {}", x.label, x.display()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "Output: Out 1",
+            "Output 2: Out 3",
+            "Output 3: Out 4",
+            "Output 4: none"
+        ]
+    );
+    // ← on a further row to `none` drops it; the rows close up.
+    focus(&mut f, FieldId::MoreOutput(2));
+    f.cycle(-1);
+    f.cycle(-1);
+    assert_eq!(f.sweep_outputs(), [0, 3]);
+    // Stimulus outputs the session lacks change nothing.
+    assert_eq!(new().play_on(Some(&o), &[9]).sweep_outputs(), [1, 0]);
+}
+
+/// The loopback's output dropped while its input is the reference: refused, in words. With
+/// another reference the outputs are the operator's business.
+#[test]
+fn sweep_without_the_loopback_output_is_refused() {
+    let o = wide(Some(LoopbackRoute {
+        output: 0,
+        input: 0,
+    }));
+    let mut f = Form::sweep(
+        Some(&o),
+        0,
+        &names(&o),
+        &four_outs(),
+        &[1],
+        Some(Dbfs(-50.0)),
+    );
+    f.set_sweep_outputs(&[2]);
+    let e = swept(&f, &o).expect_err("silent reference");
+    assert_eq!(
+        e,
+        "the reference, In 1, records Out 1: add Out 1 to the outputs (the empty Output row), \
+         or pick another reference"
+    );
+    assert!(f.set_channel(FieldId::Reference, 5));
+    assert_eq!(swept(&f, &o).expect("sweep").outputs, [2]);
+}
+
+/// Editing a sweep shows every output it plays on, also one the session no longer has.
+#[test]
+fn sweep_edit_shows_its_outputs() {
+    let o = wide(None);
+    let mut f = Form::sweep(
+        Some(&o),
+        0,
+        &names(&o),
+        &four_outs(),
+        &[1],
+        Some(Dbfs(-50.0)),
+    );
+    assert!(f.set_channel(FieldId::Reference, 0));
+    f.set_sweep_outputs(&[1, 3]);
+    let config = swept(&f, &o).expect("sweep");
+    let m = Measurement {
+        id: MeasId(3),
+        config: MeasConfig {
+            scope: ac2_proto::model::MeasScope::Session,
+            name: "S".into(),
+            kind: MeasKind::Sweep { config },
+            stimulus: None,
+        },
+        config_rev: ac2_proto::units::Rev(1),
+        edit_rev: ac2_proto::units::Rev(1),
+        rev: ac2_proto::units::Rev(1),
+        running: false,
+        grid_id: None,
+        colour: None,
+        layout: None,
+        offset: ac2_proto::units::Db(0.0),
+        eq: Vec::new(),
+    };
+    let e = Form::edit_sweep(&m, Some(&o), &names(&o), &outs()).expect("edit");
+    assert_eq!(e.sweep_outputs(), [1, 3]);
+    let i = e
+        .fields
+        .iter()
+        .position(|x| x.id == FieldId::MoreOutput(2))
+        .expect("row");
+    assert_eq!(e.fields[i].display(), "Out 4 (not open)");
+}

@@ -64,6 +64,7 @@ pub fn commands() -> Vec<Command> {
                         },
                     },
                 },
+                stimulus: None,
             },
         },
         Command::MeasDelete {

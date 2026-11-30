@@ -109,7 +109,7 @@ pub enum CalAction {
     DeleteLine(LineCalKey),
     /// `cal.spl` or `cal.spl_electrical` from a calibration dialog; the reply comes back by
     /// `what`.
-    Calibrate(ac2_proto::Command, String),
+    Calibrate(Box<ac2_proto::Command>, String),
 }
 
 /// The view's own state: focus, a typed edit, a pending deletion.

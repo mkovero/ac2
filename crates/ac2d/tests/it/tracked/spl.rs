@@ -38,6 +38,7 @@ fn meter() -> ac2_proto::model::MeasConfig {
                 position: None,
             },
         },
+        stimulus: None,
     }
 }
 

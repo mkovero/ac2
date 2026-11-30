@@ -267,6 +267,7 @@ fn inputs_that_make_no_run_are_refused() {
                 ..request(LEVEL)
             },
         },
+        stimulus: None,
     };
     for (inputs, says) in [
         (vec![], "at least one measurement input"),

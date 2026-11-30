@@ -103,6 +103,7 @@ async fn slow_remote_client_fires_reroutes_and_recovers_from_expiry() {
                 kind: ac2_proto::model::MeasKind::Spl {
                     config: SplConfig::on_input(0, Weighting::Z, TimeWeighting::Fast),
                 },
+                stimulus: None,
             },
         })
         .await

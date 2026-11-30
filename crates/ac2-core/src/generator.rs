@@ -279,6 +279,30 @@ pub fn periodic_period(
     Ok(p.max(MIN_PERIOD))
 }
 
+/// Checks a noise or sine with its band against the sample rate `fs` without building it
+/// (a periodic noise's table is up to 2^24 samples): the frequencies [`Generator::new`]
+/// would refuse, refused alike. A sweep or programme is not a plain signal.
+pub fn check_plain(signal: &Signal, band: &BandLimit, fs: f64) -> Result<(), GeneratorError> {
+    check_rate(fs)?;
+    match signal {
+        Signal::White | Signal::Pink => {}
+        Signal::PeriodicPink { period } => {
+            if !period.is_power_of_two() || !(MIN_PERIOD..=MAX_PERIOD).contains(period) {
+                return Err(GeneratorError::InvalidPeriod);
+            }
+        }
+        Signal::Sine { freq_hz } => {
+            if !band.is_none() {
+                return Err(GeneratorError::BandLimitNotApplicable);
+            }
+            return check_freq(*freq_hz, fs);
+        }
+        Signal::Ess(_) => return Err(GeneratorError::InvalidSweep),
+        Signal::Programme { .. } => return Err(GeneratorError::ProgrammeLevel),
+    }
+    band_filters(band, fs).map(|_| ())
+}
+
 const MIN_PERIOD: usize = 1 << 10;
 const MAX_PERIOD: usize = 1 << 24;
 

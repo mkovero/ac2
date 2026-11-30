@@ -49,6 +49,7 @@ pub fn demo_measurement() -> MeasConfig {
         kind: MeasKind::Transfer {
             config: TransferConfig::with_inputs(0, 1),
         },
+        stimulus: None,
     }
 }
 

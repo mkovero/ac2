@@ -180,6 +180,7 @@ fn meas_keys() -> Vec<String> {
             kind: MeasKind::Spectrum {
                 config: SpectrumConfig::on_input(0),
             },
+            stimulus: None,
         },
         running: false,
         delay: None,
@@ -300,6 +301,7 @@ fn meas_config(v: &Value, notes: &mut Vec<String>) -> Result<MeasConfig, String>
         scope: ac2_proto::model::MeasScope::Session,
         name,
         kind,
+        stimulus: None,
     });
     // Every measurement of a format without `scope` was the session's: nothing to note.
     let mut v = v.clone();
@@ -610,6 +612,7 @@ mod tests {
             scope: ac2_proto::model::MeasScope::Session,
             name: "FOH SPL".into(),
             kind: MeasKind::Spl { config: c },
+            stimulus: None,
         }
     }
 
@@ -723,6 +726,18 @@ mod tests {
         assert!(notes.is_empty(), "{notes:?}");
     }
 
+    /// A measurement of format 50 has no stimulus: it comes over whole, with none set and
+    /// nothing to say (the app arms the rig's own settings and stores them on first use).
+    #[test]
+    fn a_measurement_of_format_50_comes_over_with_no_stimulus() {
+        let c = spl();
+        let mut v = serde_json::to_value(&c).unwrap();
+        v.as_object_mut().unwrap().remove("stimulus");
+        let mut notes = Vec::new();
+        assert_eq!(meas_config(&v, &mut notes).unwrap(), c);
+        assert!(notes.is_empty(), "{notes:?}");
+    }
+
     #[test]
     fn a_field_this_version_lacks_is_dropped_and_named() {
         let c = spl();
@@ -793,10 +808,12 @@ mod tests {
         // Before format 25 every spectrum read tone power: the level is filled in as
         // tone and named.
         assert_eq!(config.level, SpecLevel::Tone);
-        // The display settings of format 28 take their defaults too.
-        assert_eq!(notes.len(), 2, "{notes:?}");
+        // The display settings of format 28 and the stimulus of format 51 take their
+        // defaults too.
+        assert_eq!(notes.len(), 3, "{notes:?}");
         assert!(notes[0].contains("kind.config.display"), "{notes:?}");
         assert!(notes[1].contains("kind.config.level"), "{notes:?}");
+        assert!(notes[2].contains("`stimulus`"), "{notes:?}");
     }
 
     #[test]
@@ -808,6 +825,7 @@ mod tests {
             kind: MeasKind::Spectrum {
                 config: SpectrumConfig::on_input(3),
             },
+            stimulus: None,
         })
         .unwrap();
         config["kind"]["config"]

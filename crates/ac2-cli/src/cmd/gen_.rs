@@ -559,6 +559,7 @@ mod tests {
                     ..SpectrumConfig::on_input(0)
                 },
             },
+            stimulus: None,
         };
         for config in [
             spectrum("fft", SpecResolution::Fixed { fft_len: 4096 }),
@@ -569,6 +570,7 @@ mod tests {
                 kind: MeasKind::Rta {
                     config: RtaConfig::on_input(0, BandFraction::Third),
                 },
+                stimulus: None,
             },
         ] {
             c.call(Command::MeasCreate { config }).await?;

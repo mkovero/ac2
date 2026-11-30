@@ -57,6 +57,7 @@ fn night_meter() -> MeasConfig {
         scope: MeasScope::Rig,
         name: "FOH night".into(),
         kind: MeasKind::Spl { config },
+        stimulus: None,
     }
 }
 

@@ -69,6 +69,7 @@ fn meter(windows: Vec<LeqWindow>) -> MeasConfig {
                 position: None,
             },
         },
+        stimulus: None,
     }
 }
 

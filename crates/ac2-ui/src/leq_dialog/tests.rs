@@ -13,6 +13,7 @@ fn meter() -> Measurement {
             kind: MeasKind::Spl {
                 config: SplConfig::on_input(1, Weighting::A, TimeWeighting::Fast),
             },
+            stimulus: None,
         },
         config_rev: Rev(3),
         edit_rev: Rev(3),

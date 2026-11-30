@@ -63,6 +63,7 @@ pub(crate) fn create(c: &mut Client, name: &str, config: SweepConfig) -> MeasId 
             scope: ac2_proto::model::MeasScope::Session,
             name: name.into(),
             kind: MeasKind::Sweep { config },
+            stimulus: None,
         },
     });
     assert!(!m.running, "a sweep measurement waits for sweep.run");
@@ -178,6 +179,7 @@ fn slow_sweep_measures_the_rigs_harmonics_from_an_empty_daemon() {
                 scope: ac2_proto::model::MeasScope::Session,
                 name: "no level".into(),
                 kind: bad,
+                stimulus: None,
             },
         })
         .unwrap_err();

@@ -108,6 +108,93 @@ pub struct GeneratorSettings {
     pub outputs: Vec<u16>,
 }
 
+/// A signal the plain generator plays for a live measurement: never a sweep, which a sweep
+/// measurement owns with its own run.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum StimSignal {
+    /// White noise.
+    White,
+    /// Pink noise.
+    Pink,
+    /// Periodic pink noise.
+    PeriodicPink {
+        /// Period (power of two).
+        period: Samples,
+    },
+    /// Sine.
+    Sine {
+        /// Frequency.
+        freq: Hz,
+    },
+}
+
+impl StimSignal {
+    /// The generator signal it is.
+    pub fn signal(self) -> Signal {
+        match self {
+            Self::White => Signal::White,
+            Self::Pink => Signal::Pink,
+            Self::PeriodicPink { period } => Signal::PeriodicPink { period },
+            Self::Sine { freq } => Signal::Sine { freq },
+        }
+    }
+
+    /// `s` as a live measurement's signal; `None` for a sweep.
+    pub fn of(s: Signal) -> Option<Self> {
+        Some(match s {
+            Signal::White => Self::White,
+            Signal::Pink => Self::Pink,
+            Signal::PeriodicPink { period } => Self::PeriodicPink { period },
+            Signal::Sine { freq } => Self::Sine { freq },
+            Signal::Ess { .. } => return None,
+        })
+    }
+
+    /// A noise, which a band limit shapes (a sine has no band).
+    pub fn noise(self) -> bool {
+        !matches!(self, Self::Sine { .. })
+    }
+}
+
+/// The stimulus a live measurement (transfer, spectrum, RTA, SPL) is measured with: what
+/// the generator plays when armed from it. The daemon keeps and checks it and plays
+/// nothing from it; a client arms it with `gen.arm`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MeasStimulus {
+    /// Signal.
+    pub signal: StimSignal,
+    /// RMS level.
+    pub level: Dbfs,
+    /// Band limits (noise only).
+    pub band: Option<BandLimit>,
+    /// Output channels carrying the stimulus (zero-based).
+    pub outputs: Vec<u16>,
+}
+
+impl MeasStimulus {
+    /// The generator settings that play it.
+    pub fn settings(&self) -> GeneratorSettings {
+        GeneratorSettings {
+            signal: self.signal.signal(),
+            level: self.level,
+            band: self.band,
+            outputs: self.outputs.clone(),
+        }
+    }
+
+    /// `s` as a measurement's stimulus; `None` for a sweep.
+    pub fn of(s: &GeneratorSettings) -> Option<Self> {
+        Some(Self {
+            signal: StimSignal::of(s.signal)?,
+            level: s.level,
+            band: s.band,
+            outputs: s.outputs.clone(),
+        })
+    }
+}
+
 /// Audited generator action (Q6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

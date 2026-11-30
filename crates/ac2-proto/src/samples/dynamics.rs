@@ -30,6 +30,7 @@ pub fn dynamics_measurement() -> Measurement {
             kind: MeasKind::Dynamics {
                 config: dynamics_config(),
             },
+            stimulus: None,
         },
         config_rev: Rev(70),
         edit_rev: Rev(70),

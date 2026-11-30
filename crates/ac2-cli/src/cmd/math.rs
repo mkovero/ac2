@@ -329,6 +329,7 @@ pub(crate) fn math_config(
                 smoothing,
             },
         },
+        stimulus: None,
     })
 }
 

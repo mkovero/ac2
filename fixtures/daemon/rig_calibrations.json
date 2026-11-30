@@ -31,14 +31,14 @@
             "mic": "MM1 34804"
           },
           "spl": {
-            "calibrated_at": "now-6600125",
+            "calibrated_at": "now-8328913",
             "freq": 1000.0,
-            "measured": -25.98,
+            "measured": -25.99,
             "method": {
               "calibrator_level": 94.0,
               "type": "acoustic"
             },
-            "sensitivity": 119.98
+            "sensitivity": 119.99
           }
         }
       ],
@@ -89,7 +89,7 @@
         "firing": false,
         "last_action": {
           "action": "release",
-          "at": "now-5512957",
+          "at": "now-7203803",
           "client": "local-006b8b4567"
         },
         "lease": null,
@@ -152,7 +152,8 @@
               "type": "transfer"
             },
             "name": "Main L",
-            "scope": "session"
+            "scope": "session",
+            "stimulus": null
           },
           "config_rev": 3,
           "edit_rev": 3,
@@ -192,7 +193,8 @@
               "type": "transfer"
             },
             "name": "Delay tower",
-            "scope": "session"
+            "scope": "session",
+            "stimulus": null
           },
           "config_rev": 7,
           "edit_rev": 7,
@@ -230,7 +232,8 @@
               "type": "spectrum"
             },
             "name": "Mic 1 FFT",
-            "scope": "session"
+            "scope": "session",
+            "stimulus": null
           },
           "config_rev": 10,
           "edit_rev": 10,
@@ -302,7 +305,8 @@
               "type": "spl"
             },
             "name": "FOH SPL",
-            "scope": "session"
+            "scope": "session",
+            "stimulus": null
           },
           "config_rev": 12,
           "edit_rev": 12,
@@ -323,7 +327,7 @@
               "f_hi": 19980.0,
               "f_lo": 50.0,
               "file_name": "449350_34804_0Grad.txt",
-              "imported_at": "now-4563376989",
+              "imported_at": "now-4481915704",
               "label": "0°",
               "points": 100,
               "stated_sensitivity": 15.0
@@ -333,7 +337,7 @@
               "f_hi": 19980.0,
               "f_lo": 50.0,
               "file_name": "449350_34804_90Grad.txt",
-              "imported_at": "now-4562118378",
+              "imported_at": "now-4480105463",
               "label": "90°",
               "points": 100,
               "stated_sensitivity": 15.0
@@ -407,43 +411,43 @@
           "peaks": {
             "lafmax": {
               "judgement": "no_limit",
-              "since": "now-4570618593"
+              "since": "now-4488777591"
             },
             "lcpeak": {
               "judgement": "no_limit",
-              "since": "now-4570618593"
+              "since": "now-4488777591"
             }
           },
-          "started_at": "now-4586031074",
+          "started_at": "now-4501688449",
           "windows": [
             {
               "duration": 60.0,
               "judgement": "no_limit",
-              "since": "now-4570618593",
+              "since": "now-4488777591",
               "weighting": "a"
             },
             {
               "duration": 300.0,
               "judgement": "no_limit",
-              "since": "now-4570618593",
+              "since": "now-4488777591",
               "weighting": "a"
             },
             {
               "duration": 600.0,
               "judgement": "no_limit",
-              "since": "now-4570618593",
+              "since": "now-4488777591",
               "weighting": "a"
             },
             {
               "duration": 1800.0,
               "judgement": "no_limit",
-              "since": "now-4570618593",
+              "since": "now-4488777591",
               "weighting": "a"
             },
             {
               "duration": 3600.0,
               "judgement": "no_limit",
-              "since": "now-4570618593",
+              "since": "now-4488777591",
               "weighting": "a"
             }
           ]
@@ -484,7 +488,7 @@
           "driver_change": null,
           "driver_reset": null,
           "input_device": "fake",
-          "opened_at": "now-4635090675",
+          "opened_at": "now-4550228494",
           "output_device": "fake",
           "replay": null,
           "sample_rate_hz": 48000,
@@ -513,7 +517,7 @@
           "type": "name"
         },
         "recover": null,
-        "saved_at": "now-5248828"
+        "saved_at": "now-6966106"
       }
     },
     "traces": []

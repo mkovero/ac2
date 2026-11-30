@@ -215,6 +215,7 @@ impl Form {
                     ..c
                 },
             },
+            stimulus: None,
         })
     }
 }

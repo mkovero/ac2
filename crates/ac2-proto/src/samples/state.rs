@@ -446,6 +446,7 @@ pub fn spl_measurement() -> Measurement {
             kind: MeasKind::Spl {
                 config: spl_config(),
             },
+            stimulus: None,
         },
         config_rev: Rev(40),
         edit_rev: Rev(40),

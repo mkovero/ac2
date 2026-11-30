@@ -58,6 +58,7 @@ fn meas_config(config: DynamicsConfig) -> MeasConfig {
         scope: ac2_proto::model::MeasScope::Session,
         name: "VCA".into(),
         kind: MeasKind::Dynamics { config },
+        stimulus: None,
     }
 }
 
@@ -168,6 +169,7 @@ fn slow_dynamics_run_stores_one_trace_that_exports_and_imports() {
                         ..config()
                     },
                 },
+                stimulus: None,
             },
         })
         .unwrap_err();
