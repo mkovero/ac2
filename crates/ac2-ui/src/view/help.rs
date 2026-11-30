@@ -291,6 +291,10 @@ const CAMERA_MOUSE: [(&str, &str); 5] = [
     ("Hover\nTouch", "Show the axes"),
 ];
 
+/// Every pane (and an Inputs row) lists its own commands on a right-click, each with its
+/// key: the way to a command that has no key, and to the key of one that has.
+const PANE_MENU: (&str, &str) = ("Right-click\npane", "Its commands, each with its key");
+
 /// The widest key text the help's key column holds (`Alt+Shift+V`).
 const KEY_COLUMN_CHARS: usize = 11;
 
@@ -367,6 +371,12 @@ pub(crate) fn help_rows(keymap: &Keymap, active: Scope) -> Vec<HelpRow> {
         if !binds.is_empty() {
             rows.push(HelpRow::Header(section.title().into()));
             rows.extend(binds);
+            if section == Section::Panes {
+                rows.push(HelpRow::Bind {
+                    keys: PANE_MENU.0.into(),
+                    title: PANE_MENU.1.into(),
+                });
+            }
         }
     }
     rows

@@ -10,6 +10,7 @@ mod help;
 mod inputs_list;
 mod leq;
 mod overlays;
+mod pane_menu;
 mod panes;
 mod recording;
 mod remote;

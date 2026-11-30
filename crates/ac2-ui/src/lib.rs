@@ -43,6 +43,7 @@ pub mod meter_dialog;
 pub mod pace;
 pub mod palette;
 pub mod pane_export;
+pub mod pane_menu;
 pub mod plot;
 pub mod prefs;
 pub mod remote_inputs;

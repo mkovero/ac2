@@ -13,6 +13,8 @@ use crate::keys::{CommandId, Scope};
 use crate::state::{DragItem, DragMsg, Msg};
 use crate::theme::Chrome;
 
+use super::pane_menu::Target;
+
 /// A bar line's height, logical pixels.
 const BAR_H: f32 = 10.0;
 /// The narrowest a bar gets in a narrow sidebar: below it the fill no longer reads.
@@ -24,7 +26,7 @@ use super::chrome::ROW_DRAG_START;
 /// the mic and the reference before and during any measurement. A click picks a row for
 /// the Inputs keys (reset its max); a row dragged onto a pane meters it there: the message
 /// it makes.
-pub(super) fn inputs(app: &App, ui: &mut egui::Ui, ch: &Chrome) -> Option<Msg> {
+pub(super) fn inputs(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) -> Option<Msg> {
     let rows = app.state.stream_inputs();
     if rows.is_empty() {
         return None;
@@ -76,6 +78,7 @@ pub(super) fn inputs(app: &App, ui: &mut egui::Ui, ch: &Chrome) -> Option<Msg> {
     // the frame's layout pass, and the bars and numbers must line up down the list.
     let row_w = ui.available_width();
     let mut msg = None;
+    let mut menus = Vec::new();
     for r in &rows {
         let picked = app.state.rig.input_pick == Some(r.channel);
         let Some(p) = app
@@ -159,9 +162,14 @@ pub(super) fn inputs(app: &App, ui: &mut egui::Ui, ch: &Chrome) -> Option<Msg> {
         } else if resp.clicked() {
             msg = Some(Msg::InputPick(r.channel));
         }
+        menus.push((resp, r.channel));
         ui.add_space(2.0);
     }
     ui.add_space(10.0);
+    // A right-click picks the row, as a click does, and offers the Inputs keys' commands.
+    for (resp, c) in menus {
+        super::pane_menu::context_menu(app, &resp, Target::Input(c), Scope::Inputs, ch);
+    }
     msg
 }
 

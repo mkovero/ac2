@@ -97,7 +97,8 @@ pub struct Entry {
 const KEYWORD_PENALTY: i32 = 10;
 
 /// Commands matching `query` by title, keys.toml name or hidden keyword
-/// ([`CommandId::keywords`]), best first; all commands in table order for an empty query.
+/// ([`CommandId::keywords`]), best first; all commands for an empty query, the focused
+/// pane's first.
 pub fn search(query: &str, keymap: &Keymap, active: Scope) -> Vec<Entry> {
     let mut rows: Vec<(i32, usize, Entry)> = CommandId::ALL
         .iter()
@@ -121,7 +122,13 @@ pub fn search(query: &str, keymap: &Keymap, active: Scope) -> Vec<Entry> {
             ))
         })
         .collect();
-    if !query.trim().is_empty() {
+    if query.trim().is_empty() {
+        // Nothing typed: the focused pane's own commands first, as its right-click menu
+        // orders them, then the rest in table order.
+        let own = crate::pane_menu::commands(active);
+        let rank = |c: CommandId| own.iter().position(|x| *x == c).unwrap_or(own.len());
+        rows.sort_by_key(|r| (rank(r.2.command), r.1));
+    } else {
         rows.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     }
     rows.into_iter().map(|r| r.2).collect()
@@ -321,6 +328,39 @@ mod tests {
             Some("X (transfer)")
         );
         assert_eq!(row(CommandId::Reconnect).key, None);
+    }
+
+    /// Nothing typed, the palette opens on the focused pane's commands, in its menu's
+    /// order, then everything else in table order.
+    #[test]
+    fn empty_query_starts_with_the_focused_pane() {
+        let k = Keymap::default();
+        for scope in [Scope::Transfer, Scope::Spectrum, Scope::Inputs] {
+            let own = crate::pane_menu::commands(scope);
+            let r: Vec<CommandId> = search("", &k, scope).iter().map(|e| e.command).collect();
+            assert_eq!(r.len(), CommandId::ALL.len());
+            assert_eq!(r[..own.len()], own[..], "{scope:?}");
+            let rest: Vec<CommandId> = CommandId::ALL
+                .iter()
+                .copied()
+                .filter(|c| !own.contains(c))
+                .collect();
+            assert_eq!(r[own.len()..], rest[..], "{scope:?}");
+        }
+        let first = |s| search("", &k, s).first().map(|e| e.command);
+        assert_eq!(first(Scope::Transfer), Some(CommandId::ResetAverage));
+        assert_eq!(first(Scope::Spl), Some(CommandId::ResetAverage));
+        assert!(
+            search("", &k, Scope::Spectrum)[..3]
+                .iter()
+                .all(|e| e.command.scopes().contains(&Scope::Spectrum))
+        );
+        // Global: no pane's own, every command in table order as before.
+        let all: Vec<CommandId> = search("", &k, Scope::Global)
+            .iter()
+            .map(|e| e.command)
+            .collect();
+        assert_eq!(all, CommandId::ALL);
     }
 
     /// Words the terse titles dropped still find their command, from any pane.

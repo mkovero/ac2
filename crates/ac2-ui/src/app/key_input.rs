@@ -28,6 +28,17 @@ impl App {
                     modifiers,
                     ..
                 } => {
+                    // A right-click menu is the mouse's: a key closes it, and Esc does
+                    // nothing else (it must not also stop the stimulus); Shift+Esc still
+                    // stops it from anywhere.
+                    if let Some(menu) = self.context_menu.take()
+                        && egui::Popup::is_id_open(ctx, menu)
+                    {
+                        egui::Popup::close_id(ctx, menu);
+                        if Chord::from_event(key, modifiers) == Chord::key(Key::Escape) {
+                            continue;
+                        }
+                    }
                     let open = self.state.overlay != Overlay::None;
                     let overlay = open && !self.state.overlay.is_reading();
                     if overlay && key == Key::Backspace {

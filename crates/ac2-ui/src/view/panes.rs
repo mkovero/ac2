@@ -504,6 +504,7 @@ fn rig_away(
     if resp.clicked() && !focused {
         app.dispatch(Msg::FocusPane(id));
     }
+    pane_context_menu(app, &resp, id, ch);
 }
 
 /// One pane in `rect`: its frame, title strip, plot and hint line (or, on the stage, its
@@ -704,6 +705,16 @@ fn pane(
         built.map(|b| b.1).unwrap_or_default(),
         took,
     );
+    pane_context_menu(app, &resp, id, ch);
+}
+
+/// The pane's right-click menu, for the scope its keys have now (the IR or 3D view's own).
+/// Never on the stage view, which shows nothing but the pictures.
+fn pane_context_menu(app: &mut App, resp: &egui::Response, id: PaneId, ch: &Chrome) {
+    let three_d = app.state.three_d();
+    if let Some(scope) = app.state.layout.view(id).map(|v| v.scope(three_d)) {
+        super::pane_menu::context_menu(app, resp, super::pane_menu::Target::Pane(id), scope, ch);
+    }
 }
 
 /// How far past the gap's own strip the mouse still grabs it: the gap is a few points

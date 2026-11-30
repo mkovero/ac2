@@ -154,6 +154,8 @@ impl eframe::App for App {
             }
             self.applied_theme = Some(self.state.theme);
         }
+        // Each pass's menu records itself as it is drawn.
+        self.context_menu = None;
         view::draw(self, ui, &t);
         self.latency.pass_end(&ctx, self.plots);
         // After the panes, so the export is the scene this pass drew.

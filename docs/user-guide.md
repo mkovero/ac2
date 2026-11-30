@@ -4775,10 +4775,20 @@ Everything in the app is reachable from the keyboard.
 - **H** (or **F1**) shows the keys that work now: the focused pane's first, then the global
   ones grouped (stimulus; measurements, traces and slots; zoom, axes and cursor; panes and
   window; dialogs and app). The full table is the [keyboard map](#keyboard-map).
-- **Ctrl+K** opens the command palette: every command by name, with its key. Typing finds
+- **Ctrl+K** opens the command palette: every command by name, with its key. With nothing
+  typed it lists the focused pane's commands first, in the order of its right-click menu,
+  then the rest. Typing finds
   a command by its title, its `keys.toml` name or the words a terse title leaves out
   (`unwrap` finds *Phase view*, `grid` *Plot chrome*, `polarity` *Invert polarity*); those
   words are matched, never shown.
+- **Right-click a pane** to focus it and list its commands, grouped by what they act on
+  (measurement, delay, view, cursor, …), runs of presets (target curves, finder bands,
+  legend corners, smoothing, colour maps) a submenu each, every row with the key that runs
+  it in that pane: the menu teaches the keys. The IR view and the 3D spectrograph list
+  their own. A right-click on an Inputs row picks it and lists its resets. The last row,
+  *All commands…*, opens the palette. A key closes the menu; **Esc** closes it and does
+  nothing else (it does not stop the stimulus). The [stage view](#one-pane-only-full-screen-w)
+  has no menu: it shows the pictures alone.
 - Choices made once and left (key hints, Leq layout and history strip, spectrograph
   history, sweep dB / %, coherence placement) have no key: they are rows of Settings ›
   Display and palette commands.

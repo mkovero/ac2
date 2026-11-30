@@ -220,6 +220,9 @@ pub struct App {
     pub(crate) legend_wheel: f32,
     /// Where each pane was last drawn, on screen: what a dragged list row is dropped on.
     pub pane_rects: Vec<(crate::state::PaneId, egui::Rect)>,
+    /// The right-click menu (of a pane or an Inputs row) shown in the last pass: the next
+    /// pass's keys close it, and its Esc goes no further.
+    pub context_menu: Option<egui::Id>,
     pub(crate) plots: bool,
     passes: u64,
     /// The connect dialog, while open: the app has no link until the operator picks one.
@@ -357,6 +360,7 @@ impl App {
             plate_screen: Vec::new(),
             legend_wheel: 0.0,
             pane_rects: Vec::new(),
+            context_menu: None,
             plots,
             passes: 0,
             connect: None,

@@ -24,6 +24,7 @@ use egui_kittest::{Harness, SnapshotOptions};
 mod drag;
 mod eq;
 mod overlays;
+mod pane_menu;
 mod traces;
 mod transfer;
 mod views;
