@@ -277,14 +277,9 @@ fn distortion_view_draws_valid_points_and_shades_the_floor() {
     assert_eq!(names, ["1083 sweep", "H2", "H3", "THD", "< floor", "noise"]);
     assert_eq!(sc.legend[4].mark, LegendMark::Dashed);
     assert_eq!(sc.legend[5].mark, LegendMark::Shade);
-    assert!(
-        sc.info
-            .starts_with("1083 sweep · arrival 3.32 ms · 2 × 3.10 s"),
-        "{}",
-        sc.info
-    );
-    // The caption is the inputs (none here) and the window that shapes every curve.
-    assert_eq!(sc.caption, "window 8 ms + 87 ms");
+    // The caption is the inputs (none here), the repeats × duration and the window that
+    // shapes every curve.
+    assert_eq!(sc.caption, "2 × 3.10 s · window 8 ms + 87 ms");
     // The legend is on its plate, a row each, as on the transfer view: every row a click
     // selects the run by, the floor and the noise with a sample of their own.
     assert_eq!(sc.legend_shown, names);
@@ -485,10 +480,14 @@ fn the_caption_and_the_plates_keep_their_places_in_small_panes() {
                     );
                 }
             }
-            // The window is kept as long as it fits; CLIPPED always.
+            // The repeats go first, the window is kept as long as it fits; CLIPPED always.
             assert!(sc.caption.contains("CLIPPED"), "{w}×{h}: {:?}", sc.caption);
             if w >= 400.0 {
-                assert_eq!(sc.caption, "window 8 ms + 87 ms · CLIPPED");
+                assert!(
+                    sc.caption.ends_with("window 8 ms + 87 ms · CLIPPED"),
+                    "{w}×{h}: {:?}",
+                    sc.caption
+                );
             }
         }
     }

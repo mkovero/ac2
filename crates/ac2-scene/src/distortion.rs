@@ -61,8 +61,6 @@ pub struct DistortionScene {
     pub legend_box: Option<crate::legend::LegendBox>,
     /// Where each shown legend row is, for a click to select its run.
     pub legend_hits: Vec<crate::legend::LegendHit>,
-    /// `Main L sweep · arrival 3.32 ms · 2 × 3.10 s · window 8 + 87 ms`.
-    pub info: String,
     /// The caption as drawn beside the fundamental's axis title: the inputs, the window,
     /// CLIPPED ([`crate::caption`]); empty when nothing fits.
     pub caption: String,
@@ -127,11 +125,12 @@ fn y_value(db: f64, unit: DistortionUnit) -> f64 {
     }
 }
 
-/// The sweep's caption, longest first: its `inputs` and the window that shapes every curve,
-/// then the inputs alone. CLIPPED stays on every one (and alone last): it says the result
-/// is wrong.
+/// The sweep's caption, longest first: its `inputs`, the repeats × duration that set its
+/// noise floor and the window that shapes every curve; then without the repeats, then the
+/// inputs alone. CLIPPED stays on every one (and alone last): it says the result is wrong.
 fn caption_lines(inputs: &str, s: &SweepData) -> Vec<String> {
     let i = &s.info;
+    let runs = format!("{} × {} s", i.repeats, format::fixed(i.duration.0, 2));
     let window = format!(
         "window {} + {}",
         format::ms(i.window_pre.0, 0),
@@ -139,6 +138,7 @@ fn caption_lines(inputs: &str, s: &SweepData) -> Vec<String> {
     );
     let clipped = if i.clipped { "CLIPPED" } else { "" };
     let mut out = vec![
+        crate::caption::line(&[inputs, &runs, &window, clipped]),
         crate::caption::line(&[inputs, &window, clipped]),
         crate::caption::line(&[inputs, clipped]),
     ];
@@ -146,33 +146,6 @@ fn caption_lines(inputs: &str, s: &SweepData) -> Vec<String> {
         out.push("CLIPPED".to_string());
     }
     out.dedup();
-    out
-}
-
-/// What the run was, longest first: then without the name, without the repeats, the
-/// arrival alone, each saying CLIPPED when it was.
-fn info_lines(d: &TraceData, s: &SweepData) -> Vec<String> {
-    let i = &s.info;
-    let arrival = format!("arrival {}", format::delay(i.arrival.0));
-    let runs = format!("{} × {} s", i.repeats, format::fixed(i.duration.0, 2));
-    let window = format!(
-        "window {} + {}",
-        format::ms(i.window_pre.0, 0),
-        format::ms(i.window_post.0, 0)
-    );
-    let clipped = if i.clipped { " · CLIPPED" } else { "" };
-    let mut out: Vec<String> = [
-        format!("{} · {arrival} · {runs} · {window}", d.meta.edit.name),
-        format!("{arrival} · {runs} · {window}"),
-        format!("{arrival} · {window}"),
-        arrival,
-    ]
-    .into_iter()
-    .map(|t| format!("{t}{clipped}"))
-    .collect();
-    if i.clipped {
-        out.push("CLIPPED".to_string());
-    }
     out
 }
 
@@ -444,7 +417,6 @@ pub fn distortion_scene(
     let ym = y_axis.mapping;
 
     let mut legend = Vec::new();
-    let mut info = String::new();
     let mut caption = String::new();
     // They qualify the readings; traces only (T) shows no readings, so they go with the
     // axis labels and the cursor's values.
@@ -487,7 +459,6 @@ pub fn distortion_scene(
         );
     }
     if let Some((t, s)) = sweep {
-        info = info_lines(t.data, s)[0].clone();
         // Right of the axis title, with a gap; never over it.
         let room = fundamental.w
             - 12.0
@@ -780,7 +751,6 @@ pub fn distortion_scene(
         legend_shown,
         legend_box,
         legend_hits,
-        info,
         caption,
         cursor,
         readout_box,
