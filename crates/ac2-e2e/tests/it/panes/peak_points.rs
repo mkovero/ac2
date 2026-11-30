@@ -75,11 +75,14 @@ fn a_legend_click_selects_and_p_tracks_from_an_empty_daemon() -> R {
     d.key("P");
     d.until("peaks held", |s| mode(s) == Some(PeakMode::Hold))?;
     d.key("P");
-    d.until("the tracked peaks listed", |s| list(s, p).is_some())?;
+    // The list shows from the first P, its rows "—" until a peak is found.
+    d.until("the tracked peaks found", |s| {
+        list(s, p).is_some_and(|l| l.contains("Hz"))
+    })?;
     let l = list(&d.st, p).unwrap_or_default();
     assert!(
         l.lines()
-            .all(|r| r.contains("Hz") || !r.starts_with(char::is_numeric)),
+            .all(|r| r.contains("Hz") || r.ends_with('—') || !r.starts_with(char::is_numeric)),
         "{l}"
     );
     d.key("T");

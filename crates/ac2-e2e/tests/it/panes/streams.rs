@@ -238,10 +238,10 @@ fn spectrograph_from_an_empty_daemon() -> R {
         size,
         now(),
     );
-    // The spectrograph's own words end in its state; the curve's window follows, as the
-    // spectrum's caption would say it.
+    // The curve's window, as the spectrum's caption would say it, then the state, which
+    // no width cuts.
     assert!(
-        s.caption.ends_with(" · stopped · Hann window"),
+        s.caption.ends_with(" · Hann window · stopped"),
         "{}",
         s.caption
     );
@@ -263,10 +263,11 @@ fn spectrograph_from_an_empty_daemon() -> R {
     assert!(
         alone
             .caption
-            .starts_with("Room mic · last 60 s · dBFS (tone) · stopped · "),
+            .starts_with("Room mic · last 60 s · dBFS (tone) · "),
         "{}",
         alone.caption
     );
+    assert!(alone.caption.ends_with(" · stopped"), "{}", alone.caption);
     // The level keys still move the colours.
     let before = crate::common::spectrum_level(&d.st);
     d.key("Ctrl+I");
@@ -304,8 +305,9 @@ fn spectrograph_from_an_empty_daemon() -> R {
         now(),
     );
     assert_eq!(three_d.message, None);
+    // On the stage the caption names no inputs.
     assert!(
-        three_d.caption.starts_with("Room mic"),
+        three_d.caption.starts_with("last 60 s · "),
         "{}",
         three_d.caption
     );
@@ -516,7 +518,14 @@ fn two_spectrographs_side_by_side_from_an_empty_daemon() -> R {
     let captions = |s: &AppState| -> Vec<String> {
         spectrum_panes(s)
             .into_iter()
-            .map(|(_, _, c)| c.split(" · ").next().unwrap_or_default().to_owned())
+            .map(|(_, _, c)| {
+                // Before the curve's first frame no legend names it, and the caption
+                // does, ahead of the inputs.
+                c.split(" · ")
+                    .find(|w| !w.starts_with("Spectrum "))
+                    .unwrap_or_default()
+                    .to_owned()
+            })
             .collect()
     };
     // Each half names the input its own measurement reads.
