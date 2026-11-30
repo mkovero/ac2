@@ -4,7 +4,7 @@
 
 use crate::axis::Range;
 use crate::format;
-use crate::spectrum::peaks::prominence;
+use crate::spectrum::peaks::stands_out;
 
 /// How far a peak (or notch) must stand out of the curve around it to be jumped to, dB,
 /// unless the operator chose otherwise: a 3 dB bump is the smallest a tuning decision is
@@ -140,7 +140,7 @@ fn columns(
                 && r.is_finite()
                 && b > l
                 && b >= r
-                && prominence(&v, i) >= prominence_db
+                && stands_out(&v, i, prominence_db)
         })
         .collect()
 }

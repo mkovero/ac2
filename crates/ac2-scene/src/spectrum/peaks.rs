@@ -204,12 +204,19 @@ fn extremes(
         }
         let left = if i > 0 { v[i - 1] } else { f64::NAN };
         let right = v.get(i + 1).copied().unwrap_or(f64::NAN);
+        // On a linear axis NaN is a sample off the view, not a gap: the curve goes on there,
+        // maybe still rising, so a column beside one is no extreme. Only the curve's own
+        // first and last samples have no neighbour to beat.
+        let linear = matches!(spacing, Spacing::Linear(_));
+        if linear && ((i > 0 && left.is_nan()) || (i + 1 < n && right.is_nan())) {
+            continue;
+        }
         // Strictly above the left, not below the right: a flat top counts once, at its
         // first column.
         if !(left.is_nan() || b > left) || right > b {
             continue;
         }
-        if prominence(&v, i) < prominence_db {
+        if !stands_out(&v, i, prominence_db) {
             continue;
         }
         let freq_hz = if fit(i) {
@@ -243,30 +250,58 @@ fn near(a: f64, b: f64) -> bool {
     (a / b).log2().abs() < SPACING_OCT
 }
 
-/// Height of `v[i]` above the higher of the lowest points on each side before a higher
-/// point; a gap (NaN) ends a side as the curve's end does: across a gap nothing is known.
-/// A side with no column in it (the peak at the curve's end or beside a gap) says nothing
-/// either way, so the other side alone sets the height; with neither, there is no curve
-/// around the point to stand out of, and the height is 0.
-pub(crate) fn prominence(v: &[f64], i: usize) -> f64 {
+/// How one side of a point reads ([`stands_out`]).
+#[derive(Clone, Copy, PartialEq)]
+enum Side {
+    /// No column before a gap, a higher point or the curve's end: it says nothing.
+    Empty,
+    /// It falls `prominence` below the point before anything ends it.
+    Falls,
+    /// It ends first.
+    Short,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Columns read by [`stands_out`] on this thread, for the tests that bound it.
+    pub(crate) static VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether `v[i]` stands out by `prominence` dB: its height above the higher of the lowest
+/// points on each side before a higher point is at least that. A gap (NaN) ends a side as
+/// the curve's end does: across a gap nothing is known. A side with no column in it (the
+/// peak at the curve's end or beside a gap) says nothing either way, so the other side
+/// alone decides; with neither, there is no curve around the point to stand out of, and
+/// its height is 0.
+///
+/// Only the threshold is asked, so a side is read until it falls that far and no further:
+/// the lowest point beyond changes nothing. Behind an arrival the level falls within a few
+/// samples, into silence (−∞) at once, so a long quiet tail is never walked once per peak.
+pub(crate) fn stands_out(v: &[f64], i: usize, prominence: f64) -> bool {
     let peak = v[i];
+    let floor = peak - prominence;
     let side = |it: &mut dyn Iterator<Item = usize>| {
-        let mut low: Option<f64> = None;
+        let mut seen = false;
         for j in it {
+            #[cfg(test)]
+            VISITS.with(|c| c.set(c.get() + 1));
             let x = v[j];
             if x.is_nan() || x > peak {
                 break;
             }
-            low = Some(low.map_or(x, |l| l.min(x)));
+            if x <= floor {
+                return Side::Falls;
+            }
+            seen = true;
         }
-        low
+        if seen { Side::Short } else { Side::Empty }
     };
     let l = side(&mut (0..i).rev());
     let r = side(&mut (i + 1..v.len()));
     match (l, r) {
-        (Some(l), Some(r)) => peak - l.max(r),
-        (Some(low), None) | (None, Some(low)) => peak - low,
-        (None, None) => 0.0,
+        (Side::Empty, Side::Empty) => prominence <= 0.0,
+        (Side::Empty, s) | (s, Side::Empty) => s == Side::Falls,
+        (l, r) => l == Side::Falls && r == Side::Falls,
     }
 }
 

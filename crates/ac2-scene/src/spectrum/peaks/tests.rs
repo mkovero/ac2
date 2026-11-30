@@ -194,7 +194,7 @@ fn a_maximum_beside_a_gap_is_a_peak() {
 #[test]
 fn a_lone_column_between_gaps_is_no_peak() {
     let v = [f64::NAN, -10.0, f64::NAN, -90.0, -91.0];
-    assert_eq!(prominence(&v, 1), 0.0);
+    assert!(!stands_out(&v, 1, 0.1), "height 0");
     let f = [100.0, 200.0, 300.0, 400.0, 500.0];
     assert!(find_extremes(&f, &v, Extreme::Max, true).is_empty());
 }
@@ -410,4 +410,48 @@ fn an_extreme_tracker_keeps_peaks_and_dips_apart() {
     assert_eq!(marks.min[0].freq_hz, 5000.0, "deepest first");
     t.reset();
     assert!(t.tracked().max.is_empty() && t.tracked().min.is_empty());
+}
+
+/// On a linear axis, NaN is a sample off the view: a shown sample at either edge of the
+/// view that is still rising towards it is no extreme, while the curve's own first and last
+/// samples, with no neighbour, may be.
+#[test]
+fn a_linear_curve_rising_into_the_view_edge_has_no_extreme_there() {
+    let xs: Vec<f64> = (0..9).map(f64::from).collect();
+    let nan = f64::NAN;
+    // Off view at 0..=1 and 7..=8; the shown part rises to both edges, a peak at 4.
+    let v = [nan, nan, -10.0, -30.0, -5.0, -30.0, -12.0, nan, nan];
+    let found = find_extremes_linear(&xs, &v, Extreme::Max, 0.5, 3.0);
+    let at: Vec<f64> = found.iter().map(|p| p.freq_hz.round()).collect();
+    assert_eq!(at, vec![4.0], "{found:?}");
+    // The whole curve shown: its first and last samples count.
+    let v = [-10.0, -30.0, -5.0, -30.0, -12.0];
+    let found = find_extremes_linear(&xs[..5], &v, Extreme::Max, 0.5, 3.0);
+    let mut at: Vec<f64> = found.iter().map(|p| p.freq_hz.round()).collect();
+    at.sort_by(f64::total_cmp);
+    assert_eq!(at, vec![0.0, 2.0, 4.0], "{found:?}");
+}
+
+/// An impulse response of 200 000 samples, its arrivals in the first thousand and silence
+/// (−∞) after: finding them reads each side only until it falls, so the columns read stay
+/// within a few per sample, however long the silence behind each arrival.
+#[test]
+fn a_long_silent_tail_is_not_walked_once_per_arrival() {
+    let n = 200_000;
+    let xs: Vec<f64> = (0..n).map(|i| f64::from(i as u32)).collect();
+    let v: Vec<f64> = (0..n)
+        .map(|i| {
+            if i < 1000 {
+                // A decaying comb: a local maximum every 4 samples.
+                -(i as f64) * 0.05 - if i % 4 == 0 { 0.0 } else { 10.0 }
+            } else {
+                f64::NEG_INFINITY
+            }
+        })
+        .collect();
+    VISITS.with(|c| c.set(0));
+    let found = find_extremes_linear(&xs, &v, Extreme::Max, 1.0, 3.0);
+    let visits = VISITS.with(std::cell::Cell::get);
+    assert!(found.len() > 200, "{}", found.len());
+    assert!(visits < 4 * 1000, "{visits} columns read");
 }
