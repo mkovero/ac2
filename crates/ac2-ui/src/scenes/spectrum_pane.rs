@@ -455,6 +455,7 @@ pub(crate) fn with_spectrum<R>(
     status.math = shown_math(st, shown, &frames);
     // Before its first frame the pane still names what it measures.
     if status.inputs.is_empty()
+        && !st.stage_view()
         && let Some(m) = st.pane_meas(pane)
     {
         status.inputs = st.meas_inputs_text(m);

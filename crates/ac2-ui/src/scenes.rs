@@ -172,7 +172,13 @@ pub fn status(
         }
     }
     Status {
-        inputs: inputs.join("; "),
+        // The stage view (full screen, one pane) is read from across a room: the curves
+        // and their numbers, no wiring.
+        inputs: if st.stage_view() {
+            String::new()
+        } else {
+            inputs.join("; ")
+        },
         daemon_silence_s,
         protection,
         frame_age_s,

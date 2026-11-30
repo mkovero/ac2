@@ -13,7 +13,7 @@ fn now() -> crate::scenes::Now {
 
 /// A transfer frame of Main L (1), every column at `mag` and coherence `coh`, of
 /// configuration revision `rev`.
-fn tf_frame(t: &mut T, seq: u64, mag: f32, coh: f32, rev: u64) {
+pub(super) fn tf_frame(t: &mut T, seq: u64, mag: f32, coh: f32, rev: u64) {
     tf_frame_of(t, MeasId(1), seq, mag, coh, rev);
 }
 

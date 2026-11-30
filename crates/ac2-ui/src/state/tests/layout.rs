@@ -614,3 +614,46 @@ fn pane_caption_names_only_a_trace_the_pane_draws() {
         "{v:?}"
     );
 }
+
+/// The stage view (full screen, one pane) reads from across a room: no caption names the
+/// inputs there, in the transfer or the spectrum pane; out of it they are back.
+#[test]
+fn the_stage_view_names_no_inputs() {
+    use ac2_scene::primitives::{Scene, Viewport};
+    use ac2_scene::theme::Theme;
+    let now = crate::scenes::Now {
+        instant: std::time::Instant::now(),
+        wall: WallNs(0),
+    };
+    let size = Viewport::new(1000.0, 600.0);
+    let theme = Theme::dark();
+    let texts = |s: &Scene| -> Vec<String> {
+        s.layers
+            .iter()
+            .flat_map(|l| l.labels.iter().map(|l| l.text.clone()))
+            .collect()
+    };
+    let named = |t: &T, kind: PaneKind| -> bool {
+        let p = t.pane(kind);
+        let s = match kind {
+            PaneKind::Transfer => crate::scenes::transfer(&t.st, p, &theme, size, now).scene,
+            _ => crate::scenes::spectrum(&t.st, p, &theme, size, now).scene,
+        };
+        let inputs =
+            t.st.meas_inputs_text(t.st.pane_meas(p).expect("a measurement"));
+        assert!(!inputs.is_empty());
+        texts(&s).iter().any(|l| l.contains(&inputs))
+    };
+    for (key, kind) in [("Alt+1", PaneKind::Transfer), ("Alt+2", PaneKind::Spectrum)] {
+        let mut t = T::new();
+        super::min_max::tf_frame(&mut t, 2, 0.0, 1.0, 1);
+        t.key(key);
+        assert!(named(&t, kind), "{kind:?}: named in the split layout");
+        t.key("W");
+        t.key("F11");
+        assert!(t.st.stage_view());
+        assert!(!named(&t, kind), "{kind:?}: not on the stage");
+        t.key("W");
+        assert!(named(&t, kind), "{kind:?}: back out of it");
+    }
+}

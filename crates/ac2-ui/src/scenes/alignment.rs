@@ -73,12 +73,16 @@ pub fn alignment(
         Operand::Meas { meas } => st.meas(meas).map(|m| st.meas_inputs_text(m)),
         _ => None,
     };
-    status.inputs = [a, b]
-        .into_iter()
-        .filter_map(operand_inputs)
-        .filter(|t| !t.is_empty())
-        .collect::<Vec<_>>()
-        .join("; ");
+    status.inputs = if st.stage_view() {
+        String::new()
+    } else {
+        [a, b]
+            .into_iter()
+            .filter_map(operand_inputs)
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join("; ")
+    };
     if let Some(f) = tf {
         status.math = shown_math(st, Some(m), &[(m.id, f)]);
     }
