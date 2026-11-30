@@ -80,8 +80,9 @@ fn conn_page(t: &T) -> &crate::settings::ConnectionPage {
     }
 }
 
-/// Clicks (Enter on) the first line `l`.
+/// Clicks (Enter on) the first line `l`, on the page as drawn: a click is on lines seen.
 fn click(t: &mut T, l: &ConnLine) -> Vec<(RigId, Request)> {
+    tick(t);
     let i = conn_page(t)
         .lines()
         .iter()

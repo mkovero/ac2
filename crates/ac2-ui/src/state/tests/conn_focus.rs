@@ -1,6 +1,7 @@
 //! Settings › Connection keeps its focus on a line by what the line is: a `server.info`
 //! answer that adds or drops lines above leaves it there, and a focused line that goes hands
-//! the focus on without an action key acting on the new line before it was drawn.
+//! the focus on without an action key acting on the new line before it was drawn; a click on
+//! a row of lines changed since they were drawn moves the focus and acts on nothing.
 
 use super::*;
 use crate::focus_line::LINE_WENT;
@@ -162,4 +163,67 @@ fn a_calibration_added_above_leaves_delete_on_its_line() {
         })
         .collect();
     assert_eq!(deleted, vec![&asked]);
+}
+
+fn click(t: &mut T, i: usize) -> Vec<Request> {
+    t.st
+        .apply(Msg::Settings(SettingsMsg::Connection(i)), &t.keys)
+}
+
+fn row_of(t: &T, l: &ConnLine) -> usize {
+    page(t)
+        .lines()
+        .iter()
+        .position(|x| x == l)
+        .expect("listed")
+}
+
+/// Delete pressed once on a client, which then goes with an answer; in that pass a click
+/// lands on its row as drawn, now the next client's: the click moves the focus there but
+/// arms nothing, and Delete in the same pass revokes nobody. Once drawn, it acts.
+#[test]
+fn a_click_in_the_pass_the_focused_line_went_only_moves_the_focus() {
+    let mut t = shown(ac2_proto::samples::server_info());
+    focus(&mut t, ConnLine::Authorized("phone".into()));
+    let row = row_of(&t, &ConnLine::Authorized("phone".into()));
+    assert!(revoked(&t.key("Delete")).is_empty(), "asks first");
+    answer(&mut t, without("phone"));
+    click(&mut t, row);
+    assert_eq!(
+        page(&t).focused(),
+        Some(ConnLine::Authorized("pupu".into()))
+    );
+    assert!(page(&t).focus.landed());
+    assert!(revoked(&t.key("Delete")).is_empty());
+    assert!(revoked(&t.key("Delete")).is_empty());
+    t.tick(0.2);
+    assert!(revoked(&t.key("Delete")).is_empty(), "asks first");
+    assert_eq!(revoked(&t.key("Delete")), vec!["pupu".to_string()]);
+}
+
+/// A client added above, the focused line still listed: a click on a row as drawn is now on
+/// the line that slid into it, and only moves the focus. Clicked again once drawn, it acts.
+#[test]
+fn a_click_on_lines_shifted_by_an_answer_does_not_act() {
+    let mut t = shown(without("laptop"));
+    focus(&mut t, ConnLine::Authorized("phone".into()));
+    let row = row_of(&t, &ConnLine::AddKey);
+    answer(&mut t, ac2_proto::samples::server_info());
+    assert_ne!(page(&t).lines()[row], ConnLine::AddKey, "shifted");
+    click(&mut t, row);
+    assert_eq!(page(&t).edit, None, "no prompt opened");
+    assert_eq!(page(&t).notice.as_deref(), Some(LINE_WENT));
+    t.tick(0.2);
+    let row = row_of(&t, &ConnLine::AddKey);
+    click(&mut t, row);
+    assert!(page(&t).edit.is_some(), "the prompt, once drawn");
+}
+
+/// With nothing changed since the draw, a click acts at once.
+#[test]
+fn a_click_on_the_lines_as_drawn_acts() {
+    let mut t = shown(ac2_proto::samples::server_info());
+    let row = row_of(&t, &ConnLine::AddKey);
+    click(&mut t, row);
+    assert!(page(&t).edit.is_some());
 }

@@ -358,6 +358,12 @@ fn the_connection_page_sets_the_link_offset() {
         panic!("settings open: {:?}", t.st.overlay);
     };
     assert_eq!(s.page, crate::settings::Page::Connection);
+    // The page drawn, then clicked.
+    let now_s = t.st.now_s;
+    t.st.update(Msg::Tick { now_s, dt_s: 0.0 }, &t.keys);
+    let Overlay::Settings(s) = &t.st.overlay else {
+        panic!("settings open");
+    };
     let lines = s.connection.lines();
     let i = lines
         .iter()

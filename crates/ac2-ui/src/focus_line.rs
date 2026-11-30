@@ -13,7 +13,11 @@ pub struct LineFocus<L> {
     /// The lines as of the last [`Self::settle`]: where the focused line stood, to find the
     /// line that takes its place when it goes.
     shown: Vec<L>,
-    /// The focused line went since the list was last drawn and another took the focus.
+    /// The lines as the list was last drawn: what the operator saw, and where a click lands.
+    drawn: Vec<L>,
+    /// The focus is on a line the operator has not seen focused: the focused line went since
+    /// the list was last drawn and another took the focus, or a click moved it by row over
+    /// lines that changed since they were drawn. A step from such a focus keeps it so.
     landed: bool,
 }
 
@@ -22,6 +26,7 @@ impl<L> Default for LineFocus<L> {
         Self {
             line: None,
             shown: Vec::new(),
+            drawn: Vec::new(),
             landed: false,
         }
     }
@@ -66,11 +71,21 @@ impl<L: Clone + PartialEq> LineFocus<L> {
         listed
     }
 
-    /// Focuses the `i`th of `lines` (a click on a line as drawn).
+    /// Focuses the `i`th of `lines` (a click on a row). The click is aimed at the rows as the
+    /// last pass drew them, while its index is dispatched against the lines after this pass's
+    /// answers: over lines changed since they were drawn the `i`th may be a line the operator
+    /// never saw in that row, so the focus moves but is [`Self::landed`] until the next draw.
     pub fn set_row(&mut self, lines: &[L], i: usize) {
+        if lines != self.drawn.as_slice() {
+            self.landed = true;
+        }
+        self.place(lines, i);
+    }
+
+    /// Focuses the `i`th of `lines`; a focus not yet seen stays so until drawn.
+    fn place(&mut self, lines: &[L], i: usize) {
         if let Some(l) = lines.get(i) {
             self.line = Some(l.clone());
-            self.landed = false;
         }
     }
 
@@ -86,7 +101,7 @@ impl<L: Clone + PartialEq> LineFocus<L> {
         } else {
             to.clamp(0, n - 1)
         };
-        self.set_row(lines, to as usize);
+        self.place(lines, to as usize);
     }
 
     /// The line that takes the place of a focused line that went from `lines`: the next one
@@ -111,6 +126,7 @@ impl<L: Clone + PartialEq> LineFocus<L> {
     pub fn settle(&mut self, lines: Vec<L>, drawn: bool) {
         if drawn {
             self.landed = false;
+            self.drawn.clone_from(&lines);
         }
         if lines == self.shown {
             return;
@@ -125,18 +141,19 @@ impl<L: Clone + PartialEq> LineFocus<L> {
         self.shown = lines;
     }
 
-    /// The focused line went and another took the focus since the list was last drawn: an
-    /// action key now would act on a line the operator has not seen focused, so the list's
-    /// action keys wait for the next pass. Within one pass the keys come after the daemon's
-    /// answers (the app pumps the links, then reads the keys, then draws), so a key pressed
-    /// on the line as drawn would otherwise reach its substitute.
+    /// The focus is on a line the operator has not seen focused (the focused line went, or a
+    /// click moved the focus over lines that changed since they were drawn): an
+    /// action now would act on a line the operator did not choose, so the list's actions
+    /// wait for the next pass. Within one pass the keys and clicks come after the daemon's
+    /// answers (the app pumps the links, then reads the keys, then draws and dispatches the
+    /// click), so a key or click on a line as drawn would otherwise reach another.
     pub fn landed(&self) -> bool {
         self.landed
     }
 }
 
 /// What an action key says when the line it was pressed on went in the same pass.
-pub const LINE_WENT: &str = "The focused line went with the rig's answer: ▸ moved to the line shown; press again to act \
+pub const LINE_WENT: &str = "The lines changed with the rig's answer: ▸ moved to the line shown; press again to act \
      on it";
 
 #[cfg(test)]
@@ -167,5 +184,25 @@ mod tests {
             2,
             "a line above: the focus stays on b"
         );
+    }
+
+    /// A step from a focus not yet seen, or a click on lines changed since the draw, leaves
+    /// the focus unseen until the next draw; a click on the lines as drawn is seen.
+    #[test]
+    fn a_focus_moved_over_undrawn_lines_stays_unseen_until_drawn() {
+        let mut f = LineFocus::on('b');
+        f.settle(vec!['a', 'b', 'c'], true);
+        f.settle(vec!['a', 'c'], false);
+        f.step(&['a', 'c'], -1, false);
+        assert!(f.landed(), "stepped from a focus not drawn");
+        f.settle(vec!['a', 'c'], true);
+        f.set_row(&['a', 'c'], 1);
+        assert!(!f.landed(), "clicked as drawn");
+        f.settle(vec!['x', 'a', 'c'], false);
+        f.set_row(&['x', 'a', 'c'], 1);
+        assert_eq!(f.focused(&['x', 'a', 'c']), Some('a'));
+        assert!(f.landed(), "clicked on lines shifted since the draw");
+        f.settle(vec!['x', 'a', 'c'], true);
+        assert!(!f.landed());
     }
 }

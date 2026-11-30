@@ -203,8 +203,9 @@ impl ConnectionPage {
         self.focus.set(&self.lines(), line)
     }
 
-    /// Focuses the `i`th line as drawn (a click: the view dispatches it in the pass that drew
-    /// the lines, so the index is the drawn one).
+    /// Focuses the `i`th line (a click). The click is aimed at the lines of the last pass
+    /// and dispatched after this pass's answers: over lines changed since, the focus moves and
+    /// the click's action is held as a key's is ([`LineFocus::set_row`]).
     pub fn focus_row(&mut self, i: usize) {
         self.focus.set_row(&self.lines(), i);
     }
