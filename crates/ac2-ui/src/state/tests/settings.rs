@@ -70,9 +70,8 @@ fn spectrograph_colours_from_the_palette() {
     assert_eq!(colours(&t), Colormap::Grey);
 }
 
-/// Shift+C is the next colour of what the focused pane draws: a spectrograph's colour map
-/// where the pane shows one alone (flat or 3D), the selected measurement's trace colour
-/// where curves are drawn.
+/// Shift+C is the next colour of what the focused pane shows: the selected measurement's
+/// trace colour in the curve view, the colour map in the spectrograph and 3D views.
 #[test]
 fn shift_c_steps_the_colour_map_on_a_spectrograph() {
     use ac2_scene::view::SpectrumMode;
@@ -100,11 +99,9 @@ fn shift_c_steps_the_colour_map_on_a_spectrograph() {
     let show = |t: &mut T, mode| {
         t.st.layout.view_mut(pane).expect("pane").modes.spectrum = mode;
     };
-    for mode in [SpectrumMode::Spectrum, SpectrumMode::Split] {
-        show(&mut t, mode);
-        assert!(trace_colour(&t.key("Shift+C")), "{mode:?}");
-        assert_eq!(colours(&t), Colormap::Viridis, "{mode:?}");
-    }
+    show(&mut t, SpectrumMode::Spectrum);
+    assert!(trace_colour(&t.key("Shift+C")));
+    assert_eq!(colours(&t), Colormap::Viridis);
     show(&mut t, SpectrumMode::Spectrograph);
     let r = t.key("Shift+C");
     assert!(!trace_colour(&r));
@@ -384,7 +381,7 @@ fn display_page_changes_apply_at_once_and_are_remembered() {
     t.key("Right");
     assert_eq!(
         t.st.kind_modes(PaneKind::Spectrum).spectrum,
-        ac2_scene::view::SpectrumMode::Split
+        ac2_scene::view::SpectrumMode::Spectrograph
     );
     t.key("Left");
     assert_eq!(

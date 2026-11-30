@@ -1392,7 +1392,7 @@ and impulse response (**N**, then **G** the new half). The layout is remembered.
 |---|---|
 | Transfer | magnitude → phase → coherence → impulse response linear → log → ETC → magnitude |
 | Sweep / distortion | response & distortion → impulse response linear → log → ETC → room parameters → response & distortion |
-| Spectrum / RTA | spectrum → spectrum + spectrograph → spectrograph → 3D spectrograph → spectrum (the 3D view is skipped where the GPU cannot draw it) |
+| Spectrum / RTA | spectrum → spectrograph → 3D spectrograph → spectrum, one view at a time (the 3D view is skipped where the GPU cannot draw it); for the curve and its spectrograph at once, two panes on the measurement |
 | SPL | meter → Leq windows → meter + Leq → bands (with a band meter) → meter |
 | Programme | meters ↔ goniometer (a pair; *Programme: the goniometer needs a pair* otherwise) |
 
@@ -1969,7 +1969,7 @@ pane: see [Peaks (P)](#peaks-p).
 #### Harmonics of a sine
 
 While the generator fires a sine, every live spectrum reads it, and its pane (the flat
-spectrograph alone too) shows the **harmonics plate** in the plot's bottom-left corner,
+spectrograph too) shows the **harmonics plate** in the plot's bottom-left corner,
 left of the fundamental so it covers none of the harmonics it names, above the window
 labels of a multi-resolution spectrum: a plate like the others, to drag, size and
 double-click back. Start the sine from the app by choosing *Sine* in the stimulus bar (**0**)
@@ -2122,12 +2122,13 @@ ac2 meas set live --fft 65536samples                                # back to on
 
 ### Spectrograph
 
-**G** in the spectrum pane steps spectrum → spectrum + **spectrograph** → spectrograph
-alone ([spectrograph.md](design/spectrograph.md)). Frequency runs across on the spectrum's
-axis, time down with the newest at the top, level as colour (viridis by default). The colour
-bar spans the pane's level axis, so the level-axis keys change the colours.
+**G** in the spectrum pane steps spectrum → **spectrograph** → 3D spectrograph, one view a
+pane ([spectrograph.md](design/spectrograph.md)). The spectrograph takes the whole pane:
+frequency runs across on the spectrum's axis, time down with the newest at the top, level as
+colour (viridis by default). The colour bar spans the pane's level axis, so the level-axis
+keys change the colours.
 
-- **Shift+C** on a pane showing the spectrograph alone (flat or 3D) steps the colour map of
+- **Shift+C** on a pane showing the spectrograph (flat or 3D) steps the colour map of
   the pane's measurement (palette *Previous colour* steps back), and the palette
   (`spectrograph colours`, `magma`, …) picks one: viridis, magma, inferno, cividis, grey or ice. Magma, inferno and grey stay
   dark for most of their range, easier on the eyes in a dark room; ice (deep blue to pale
@@ -2139,13 +2140,10 @@ bar spans the pane's level axis, so the level-axis keys change the colours.
   and when the spectrograph comes into view.
 - A click puts the cursor; its values are on the cursor values' plate (drag it, size it,
   as every plate): `1.00 kHz` over `4.2 s ago  −32.0 dBFS (tone)`, the level read as the
-  spectrum's cursor reads it (a digital level signed: `+1.2 dBFS` is above full scale). With
-  the spectrum above, the
-  line joins the spectrum's cursor values on its plate: one cursor, one plate. The cursor
-  stays on the frame it was put on: live, it moves down with it, its age counting up,
+  spectrum's cursor reads it (a digital level signed: `+1.2 dBFS` is above full scale). The
+  cursor stays on the frame it was put on: live, it moves down with it, its age counting up,
   until the frame leaves the history.
-- With the spectrograph alone, the legend plate names the measurement, as in the spectrum
-  (with the spectrum beside it, the spectrum's legend is the pane's). While the
+- The legend plate names the measurement, as in the spectrum. While the
   measurement's peaks track (**P**), each is a box at its frequency on the top (newest)
   edge with its rank under it, listed on the peak list's plate.
   While the generator fires a sine, the harmonics plate reads it as in the spectrum
@@ -2157,13 +2155,18 @@ bar spans the pane's level axis, so the level-axis keys change the colours.
   fraction or calibration starts it over. The app builds it from the frames it already
   receives; nothing is kept while it is hidden.
 
+**The spectrum and its spectrograph at once**: two panes on the measurement. With the
+spectrum pane focused, **N** splits it (the new half shows the same measurement), then
+**G** on one half: it shows the spectrograph, the other keeps the curve. Stacked
+(**Shift+N**), the two share the frequency axis's pixels.
+
 **Two spectrographs side by side**: with the spectrum pane focused click `Spectrum 1`'s
 row; **N**; drag `Spectrum 2`'s row onto the new half;
-**G G** on each half. Each half keeps its measurement and view.
+**G** on each half. Each half keeps its measurement and view.
 
 ### 3D spectrograph
 
-One more **G** after the spectrograph alone shows the same history as a **3D spectrograph**
+One more **G** after the spectrograph shows the same history as a **3D spectrograph**
 ([spectrograph-3d.md](design/spectrograph-3d.md)): frequency across the floor on the
 spectrum's span, time receding into the distance with the newest row at the front, a spike
 per frequency and moment, as tall as its level. **G** once more is the spectrum again;
@@ -2466,7 +2469,7 @@ comb line: the gaps between a tone's harmonics are evenly spaced too, and would 
 comb that is not there.
 
 The spectrograph views of a measurement show its tracked peaks only, no dips: the flat
-spectrograph alone marks them at the top (newest) edge with a box and rank and lists them on
+spectrograph marks them at the top (newest) edge with a box and rank and lists them on
 the same plate, and the 3D spectrograph stands them on its front row. A stopped curve shows
 the marks of its newest frame; before any data there are none. **T** to traces only hides
 every mark and the list, on both panes.
@@ -3054,7 +3057,7 @@ Beside the panes, one tree lists every measurement with what it owns
   of their own in list order (unused hues first, then shades, grey last); a moved trace takes
   its new measurement's colours. Deleting a measurement leaves the others' colours alone.
 - **Shift+C** steps the selected measurement to the next colour no other measurement has
-  (grey last; on a pane showing a spectrograph alone it steps that pane's colour map instead); palette *Previous colour* steps back. The daemon keeps it (sessions,
+  (grey last; on a pane showing a spectrograph, flat or 3D, it steps that pane's colour map instead); palette *Previous colour* steps back. The daemon keeps it (sessions,
   autosave), so every app shows it. `ac2 meas set <meas> --colour 1…8|grey|auto`. A math
   trace takes its measurement's colours.
 

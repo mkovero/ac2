@@ -33,13 +33,12 @@ use ac2_proto::model::{LevelScale, SpecLevel};
 
 use crate::axis::{self, Axis, Range, TickKind};
 use crate::banner::Status;
-use crate::canvas::{self, Canvas, MARGINS, PANE_GAP, anchor, label};
+use crate::canvas::{self, Canvas, MARGINS, anchor, label};
 use crate::format;
 use crate::primitives::{
-    FillRect, HAlign, Heatmap, HeatmapAxes, HeatmapColumn, HeatmapId, Polyline, Rect, Scene,
-    VAlign, Viewport,
+    HAlign, Heatmap, HeatmapAxes, HeatmapColumn, HeatmapId, Polyline, Rect, Scene, VAlign, Viewport,
 };
-use crate::spectrum::{SpectrumScene, SpectrumTrace, offset_note, spectrum_scene_in};
+use crate::spectrum::{SpectrumTrace, offset_note};
 use crate::theme::Theme;
 use crate::time::Freshness;
 use crate::view::Style;
@@ -437,7 +436,7 @@ impl SpectrographHistory {
 /// What the spectrograph shows: the history of the pane's measurement and how to read it.
 #[derive(Clone, Debug)]
 pub struct SpectrographInput<'a> {
-    /// The measurement's live curve: its legend row's (shown alone), and the one whose
+    /// The measurement's live curve: its legend row's, and the one whose
     /// tracked peaks (P) are marked on the newest row.
     pub key: crate::trace::TraceKey,
     pub history: &'a SpectrographHistory,
@@ -466,14 +465,9 @@ pub struct SpectrographCursor {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpectrographScene {
-    /// The whole picture: the spectrum on top, the spectrograph under it (or the
-    /// spectrograph alone).
+    /// The whole picture.
     pub scene: Scene,
-    /// The spectrum part as built; its `scene` is empty (its layers are in `scene`). `None`
-    /// when the spectrograph is shown alone.
-    pub spectrum: Option<SpectrumScene>,
-    /// Banners above the spectrograph shown alone (the spectrum part carries them in the
-    /// split).
+    /// Banners above the spectrograph.
     pub banners: Vec<crate::banner::BannerRow>,
     /// The spectrograph's plot rectangle.
     pub plot: Rect,
@@ -487,67 +481,52 @@ pub struct SpectrographScene {
     /// Above the plot: `Main L · last 30 s · dBFS`, ` · stopped` when it is.
     pub caption: String,
     pub cursor: Option<SpectrographCursor>,
-    /// Shown alone, the cursor values' plate; in the split the spectrum part's has the line.
+    /// The cursor values' plate.
     pub readout_box: Option<crate::plate::PlateBox>,
     /// Shown in the plot instead of a picture (nothing measured yet).
     pub message: Option<String>,
     /// Where the marked multi-resolution spectrum's windows change, drawn across the
     /// history too: its rows above a line update more often than those below.
     pub stitches: Vec<crate::stitch::Stitch>,
-    /// Shown alone, the legend's rows as drawn: the measurement's curve, named and tagged
-    /// as in the spectrum's legend. Empty in the split, whose spectrum has the legend.
+    /// The legend's rows as drawn: the measurement's curve, named and tagged as in the
+    /// spectrum's legend.
     pub legend_shown: Vec<String>,
-    /// Shown alone, the legend's plate; `None` in the split, when hidden or without a curve.
+    /// The legend's plate; `None` when hidden or without a curve.
     pub legend_box: Option<crate::legend::LegendBox>,
     /// Where its row is: a click there selects the measurement.
     pub legend_hits: Vec<crate::legend::LegendHit>,
-    /// Shown alone, the measurement's tracked peaks (P), each marked at its frequency on
-    /// the newest row with its rank; empty in the split, whose spectrum marks them on the
-    /// curve, and while its peak mode does not track.
+    /// The measurement's tracked peaks (P), each marked at its frequency on the newest row
+    /// with its rank; empty while its peak mode does not track.
     pub peaks: Vec<crate::spectrum::SpectrumPeaks>,
     /// Their list as drawn; `None` without one, or at traces only (T).
     pub peak_list: Option<String>,
     /// The peak list's plate.
     pub peaks_box: Option<crate::plate::PlateBox>,
-    /// Shown alone, the harmonics plate's text: what the measurement's spectrum reads of
-    /// the generator's sine, as the spectrum view writes it (no marks: there is no level
-    /// axis to put them on). `None` in the split, without a reading and at traces only.
+    /// The harmonics plate's text: what the measurement's spectrum reads of the generator's
+    /// sine, as the spectrum view writes it (no marks: there is no level axis to put them
+    /// on). `None` without a reading and at traces only.
     pub harmonic_list: Option<String>,
     /// The harmonics plate.
     pub harmonics_box: Option<crate::plate::PlateBox>,
 }
 
 impl SpectrographScene {
-    /// The plates the operator moves: the spectrum part's in the split, else the legend.
+    /// The plates the operator moves.
     pub fn plates(&self) -> Vec<crate::plate::PlateBox> {
-        match &self.spectrum {
-            Some(sp) => sp.plates(),
-            None => self
-                .legend_box
-                .as_ref()
-                .map(|b| b.plate)
-                .into_iter()
-                .chain(self.readout_box)
-                .chain(self.peaks_box)
-                .chain(self.harmonics_box)
-                .collect(),
-        }
-    }
-
-    /// The legend the operator moves and scrolls: the spectrum part's in the split.
-    pub fn legend(&self) -> Option<&crate::legend::LegendBox> {
-        match &self.spectrum {
-            Some(sp) => sp.legend_box.as_ref(),
-            None => self.legend_box.as_ref(),
-        }
+        self.legend_box
+            .as_ref()
+            .map(|b| b.plate)
+            .into_iter()
+            .chain(self.readout_box)
+            .chain(self.peaks_box)
+            .chain(self.harmonics_box)
+            .collect()
     }
 }
 
 /// The caption's last words when a layout names the 3D view on a GPU without it.
 pub const NO_3D: &str = "3D needs a faster GPU";
 
-/// Share of the pane height the spectrum keeps above the spectrograph.
-pub const SPECTRUM_SHARE: f32 = 0.4;
 const BAR_GAP: f32 = 8.0;
 const BAR_W: f32 = 10.0;
 /// Right of the plots: the colour bar and its labels.
@@ -560,17 +539,15 @@ const BAR_STEPS: usize = 256;
 const HISTORY_ID: HeatmapId = HeatmapId(1);
 const BAR_ID: HeatmapId = HeatmapId(2);
 
-/// The spectrum pane with the spectrograph: in [`SpectrumMode::Split`] the spectrum
-/// (`traces`, as [`crate::spectrum::spectrum_scene`] draws them) in the top
-/// [`SPECTRUM_SHARE`], the spectrograph of `sg` below on the same frequency pixels; in
-/// [`SpectrumMode::Spectrograph`] the banners and the spectrograph alone, its caption
-/// carrying the calibration the spectrum's would. A colour bar with the level range right of
-/// it. `Err` (the pane has no measurement to draw a history of: none, or its own hidden or
+/// The spectrum pane in its spectrograph view: the banners and the spectrograph of `sg`,
+/// its caption carrying the calibration the spectrum's would; the curves of `traces` (as
+/// [`crate::spectrum::spectrum_scene`] takes them) give its legend, peaks and harmonics. A
+/// colour bar with the level range right of it. `Err` (the pane has no measurement to draw a history of: none, or its own hidden or
 /// stopped before a frame) draws an empty plot with that text, which says why and what
 /// brings one ([`crate::missing`]).
 ///
 /// Asked for [`SpectrumMode::Spectrograph3d`], the GPU has no 3D view (the UI draws that
-/// one itself otherwise): the spectrograph alone, its caption ending in [`NO_3D`].
+/// one itself otherwise): the flat spectrograph, its caption ending in [`NO_3D`].
 pub fn spectrograph_scene(
     traces: &[SpectrumTrace<'_>],
     status: &Status,
@@ -583,48 +560,18 @@ pub fn spectrograph_scene(
     let chrome = view.chrome;
     let cursor_hz = view.cursor_hz.filter(|_| chrome.cursor());
     let no_3d = view.spectrum.mode == SpectrumMode::Spectrograph3d;
-    let alone = view.spectrum.mode == SpectrumMode::Spectrograph || no_3d;
     // The colour bar sits right of the plots; a column neighbour may reserve more.
     let right = crate::freq_column::right(RIGHT_MARGIN, view);
     let span = sg.map_or(ac2_proto::model::SpectrumDisplay::DEFAULT_SPAN_S, |s| {
         s.history.span_s()
     });
     let cursor = sg.and_then(|s| history_cursor(s, cursor_hz, view, span));
-    let (spectrum, mut layers, banners, top) = if alone {
-        let mut c0 = Canvas::new(size, theme);
-        let plot_w = (size.width - MARGINS.left - right).max(1.0);
-        let strip = canvas::banner_strip(&mut c0, status, MARGINS.left, plot_w, size, theme);
-        let top = strip.rect.bottom() + MARGINS.top;
-        (None, c0.into_scene(size).layers, strip.rows, top)
-    } else {
-        let top_h = ((size.height - PANE_GAP) * SPECTRUM_SHARE).floor().max(1.0);
-        let mut spectrum = spectrum_scene_in(
-            traces,
-            status,
-            view,
-            theme,
-            Viewport::new(size.width, top_h),
-            right,
-            cursor
-                .as_ref()
-                .and_then(|c| c.lines.get(1))
-                .map(String::as_str),
-        );
-        let layers = std::mem::take(&mut spectrum.scene.layers);
-        (Some(spectrum), layers, Vec::new(), top_h + PANE_GAP)
-    };
+    let mut c0 = Canvas::new(size, theme);
+    let plot_w = (size.width - MARGINS.left - right).max(1.0);
+    let strip = canvas::banner_strip(&mut c0, status, MARGINS.left, plot_w, size, theme);
+    let top = strip.rect.bottom() + MARGINS.top;
+    let (mut layers, banners) = (c0.into_scene(size).layers, strip.rows);
     let mut c = Canvas::default();
-    if !alone {
-        c.base.rects.push(FillRect::new(
-            Rect::new(
-                0.0,
-                top - PANE_GAP,
-                size.width,
-                (size.height - top + PANE_GAP).max(0.0),
-            ),
-            theme.background,
-        ));
-    }
     let plot = Rect::new(
         MARGINS.left,
         top + CAPTION_H,
@@ -731,7 +678,7 @@ pub fn spectrograph_scene(
             }
             // The legend tags the curve; without one (hidden), the caption does.
             let tag = match s.freshness {
-                Some(f) if alone && !legend_shows(traces, s.key, view) => f.tag(),
+                Some(f) if !legend_shows(traces, s.key, view) => f.tag(),
                 Some(f) if f.is_stopped() => f.tag(),
                 _ => None,
             };
@@ -777,12 +724,11 @@ pub fn spectrograph_scene(
             }
         }
     }
-    // Alone, the caption also says what the spectrum's would: the window and the
-    // calibration of the pane's first curve, shortened as the spectrum shortens it.
+    // The caption also says what the spectrum's would: the window and the calibration of
+    // the pane's first curve, shortened as the spectrum shortens it.
     let own = caption.clone();
     let mut forms = Vec::new();
-    if alone
-        && !caption.is_empty()
+    if !caption.is_empty()
         && let Some(cal) = traces.first().map(|t| t.caption.as_str())
         // A stopped curve's caption says so; the spectrograph's own already has.
         && let cal = cal.strip_suffix(" · stopped").unwrap_or(cal)
@@ -832,10 +778,9 @@ pub fn spectrograph_scene(
             theme.text_dim,
         ));
     }
-    // Labelled here only when the spectrum above, which labels them, is not shown.
     let stitches = crate::spectrum::marked_bands(traces, view)
         .map_or_else(Vec::new, |(b, _)| crate::stitch::stitches(b));
-    let foot = crate::stitch::draw(&mut c, plot, &xm, &stitches, alone, theme);
+    let foot = crate::stitch::draw(&mut c, plot, &xm, &stitches, theme);
     if let Some(hz) = cursor_hz {
         canvas::vline(&mut c.overlay, plot, xm.to_px(hz), theme.cursor);
     }
@@ -849,11 +794,10 @@ pub fn spectrograph_scene(
             ));
         }
     }
-    // Alone, the cursor values' plate as the spectrum has it, at the plot's top right; in
-    // the split its line is on the spectrum's.
+    // The cursor values' plate as the spectrum has it, at the plot's top right.
     let mut readout_box = None;
     let mut under = plot.y + crate::legend::INSET + crate::legend::PAD_Y;
-    if let Some(cur) = cursor.as_ref().filter(|_| alone) {
+    if let Some(cur) = &cursor {
         let lines = cur.lines.clone();
         let (b, below) =
             crate::spectrum::readout_plate(&mut c.overlay, lines, plot, under, view, theme);
@@ -861,7 +805,7 @@ pub fn spectrograph_scene(
         readout_box = Some(b);
     }
     let (peaks, peak_list, peaks_box) = match sg {
-        Some(s) if alone && message.is_none() => tracked_marks(
+        Some(s) if message.is_none() => tracked_marks(
             &mut c,
             traces,
             s.key,
@@ -874,17 +818,12 @@ pub fn spectrograph_scene(
         ),
         _ => (Vec::new(), None, None),
     };
-    // Alone, the legend plate over the one curve drawn; in the split the spectrum's is the
-    // pane's legend. Over the
-    // cursor's lines, as the plates are on every view.
-    let legend = if alone {
-        let keys: Vec<_> = sg.map(|s| (s.key, None)).into_iter().collect();
-        legend_over(&mut c.overlay, traces, &keys, view, plot, theme)
-    } else {
-        None
-    };
+    // The legend plate over the one curve drawn, over the cursor's lines, as the plates
+    // are on every view.
+    let keys: Vec<_> = sg.map(|s| (s.key, None)).into_iter().collect();
+    let legend = legend_over(&mut c.overlay, traces, &keys, view, plot, theme);
     let (harmonic_list, harmonics_box) = match sg {
-        Some(s) if alone && message.is_none() => {
+        Some(s) if message.is_none() => {
             let own: Vec<SpectrumTrace<'_>> =
                 traces.iter().filter(|t| t.key == s.key).cloned().collect();
             let avoid: Vec<crate::plate::PlateBox> = readout_box
@@ -905,7 +844,6 @@ pub fn spectrograph_scene(
             viewport: size,
             layers,
         },
-        spectrum,
         banners,
         plot,
         x_axis,

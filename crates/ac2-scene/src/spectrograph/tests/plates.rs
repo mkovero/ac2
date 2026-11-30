@@ -1,13 +1,12 @@
-//! The plates of the spectrograph alone: the legend, the tracked peaks and the harmonics.
+//! The plates of the spectrograph view: the legend, the tracked peaks and the harmonics.
 
 use super::*;
 
-/// Alone, the spectrograph has the legend plate of every view over the curve it draws (the
-/// stored one beside it is not drawn here, so it has no row), in the plot; with the
-/// measurement's peak mode tracking (P), its peaks are marked on the newest row and listed.
-/// In the split the spectrum part's legend and marks are the only ones.
+/// The spectrograph has the legend plate of every view over the curve it draws (the stored
+/// one beside it is not drawn here, so it has no row), in the plot; with the measurement's
+/// peak mode tracking (P), its peaks are marked on the newest row and listed.
 #[test]
-fn alone_the_legend_plate_and_tracked_peaks_and_the_split_leaves_them_to_the_spectrum() {
+fn the_legend_plate_and_tracked_peaks() {
     let mut h = SpectrographHistory::new(30);
     let mut f = Feed::new(&log_bins());
     f.push(&mut h, T0, -40.0);
@@ -119,21 +118,12 @@ fn alone_the_legend_plate_and_tracked_peaks_and_the_split_leaves_them_to_the_spe
     view.legend.hidden = true;
     let hidden = at(&view);
     assert!(hidden.legend_box.is_none() && hidden.legend_hits.is_empty());
-    view.legend.hidden = false;
-    view.spectrum.mode = SpectrumMode::Split;
-    let s = at(&view);
-    assert!(s.legend_hits.is_empty() && s.legend_shown.is_empty());
-    assert!(s.peaks.is_empty() && s.peaks_box.is_none());
-    let sp = s.spectrum.expect("the spectrum part");
-    assert_eq!(sp.legend_hits.len(), 2);
-    assert!(sp.peak_list.is_some(), "the spectrum lists them");
 }
 
-/// Alone, the spectrograph has the harmonics plate of the spectrum view over the
-/// measurement it draws, bottom-left clear of its peak list and the legend, without marks (no
-/// level axis); the split leaves it to the spectrum part.
+/// The spectrograph has the harmonics plate of the spectrum view over the measurement it
+/// draws, bottom-left clear of its peak list and the legend, without marks (no level axis).
 #[test]
-fn alone_the_harmonics_plate_and_the_split_leaves_it_to_the_spectrum() {
+fn the_spectrograph_has_the_harmonics_plate() {
     use ac2_proto::frame::{HarmonicReading, HarmonicUnreadable, SpecHarmonics};
     let mut h = SpectrographHistory::new(30);
     let mut f = Feed::new(&log_bins());
@@ -227,10 +217,4 @@ fn alone_the_harmonics_plate_and_the_split_leaves_it_to_the_spectrum() {
     view.chrome = crate::view::PlotChrome::Bare;
     let bare = at(&view);
     assert!(bare.harmonic_list.is_none() && bare.harmonics_box.is_none());
-    view.chrome = crate::view::PlotChrome::Full;
-    view.spectrum.mode = SpectrumMode::Split;
-    let s = at(&view);
-    assert!(s.harmonic_list.is_none() && s.harmonics_box.is_none());
-    let sp = s.spectrum.expect("the spectrum part");
-    assert!(sp.harmonic_list.is_some(), "the spectrum has the plate");
 }

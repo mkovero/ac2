@@ -734,7 +734,7 @@ column, ratio, a: PaneLayout, b: PaneLayout}` (`row`: `a` left; `column`: `a` on
 `programme_view`, `dynamics`, `chrome`, `content`, `levels`, `plates`}
 (snake_case enums, `ac2_proto::model::layout`): its kind (`transfer`, `spectrum`, `spl`,
 `distortion`, `programme`, `walk`, `dynamics`), the view of each kind it may be turned into (`spectrum_view`:
-`spectrum`, `spectrum_spectrograph`, `spectrograph` or `spectrograph_3d`; `programme_view`:
+`spectrum`, `spectrograph` or `spectrograph_3d`; `programme_view`:
 `meters` or `goniometer`; a goniometer on a pane that meters no pair draws its meters), the
 Dynamics pane's view and picks (`dynamics`, required: {`view`: `steps` \| `envelopes` \|
 `release` \| `table`; `a`, `b`: a `DynamicsSide`, `{type: default}`, `{type: off}` (B only;

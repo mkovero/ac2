@@ -57,13 +57,12 @@ impl AppState {
         self.prefs.spec_ease
             && !self.rig.folded.scroll.is_empty()
             && self.visible_panes().into_iter().any(|p| {
-                self.layout.view(p).is_some_and(|v| {
-                    v.kind == PaneKind::Spectrum && v.modes.spectrum.spectrograph()
-                }) && self
-                    .pane_meas(p)
-                    .filter(|m| !self.meas_hidden(m))
-                    .and_then(|m| self.rig.folded.scroll.get(&m.id))
-                    .is_some_and(|c| c.moving(now))
+                self.layout.view(p).is_some_and(View::shows_spectrograph)
+                    && self
+                        .pane_meas(p)
+                        .filter(|m| !self.meas_hidden(m))
+                        .and_then(|m| self.rig.folded.scroll.get(&m.id))
+                        .is_some_and(|c| c.moving(now))
             })
     }
 }

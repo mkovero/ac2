@@ -515,7 +515,6 @@ pub(super) enum ProgrammeViewFile {
 pub(super) enum SpectrumViewFile {
     #[default]
     Spectrum,
-    SpectrumSpectrograph,
     Spectrograph,
     #[serde(rename = "spectrograph_3d")]
     Spectrograph3d,

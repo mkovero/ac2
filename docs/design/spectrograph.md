@@ -5,16 +5,13 @@ colormap LUT"). User-facing description: `docs/user-guide.md` → *Spectrograph*
 
 ## What the operator sees
 
-**G** steps the spectrum pane's views, as it steps the SPL pane's: spectrum → spectrum +
-spectrograph → spectrograph alone → 3D spectrograph (where the GPU allows it, `spectrograph-3d.md`) → spectrum (kept with the pane as `LayoutPane.spectrum_view`, so the layout and its measurement carry it).
-The split puts the spectrum in the top 40 %, the spectrograph of the pane's measurement under
-it; alone, the spectrograph takes the whole pane under the banners (with **W** / F11, the
-whole screen), its caption carrying the spectrum's window and calibration and its
-freshness tag. The order adds the spectrograph beside the curve it is made of first, so its
-history (kept only while it is shown) builds while the spectrum is still in view; it then
-takes the pane with that history, and the last step hides it. Frequency runs across on the
-spectrum's own log axis — the same plot left and right edges, so a frequency is at the same pixel in both, and zoom and
-pan move both. Time runs down, the newest frame at the top, over the history length
+**G** steps the spectrum pane's views, one at a time, as it steps the SPL pane's: spectrum →
+spectrograph → 3D spectrograph (where the GPU allows it, `spectrograph-3d.md`) → spectrum
+(kept with the pane as `LayoutPane.spectrum_view`, so the layout and its measurement carry
+it). The spectrograph takes the whole pane under the banners (with **W** / F11, the whole
+screen), its caption carrying the spectrum's window and calibration and its freshness tag.
+Frequency runs across on the spectrum's own log axis, zoomed and panned as the spectrum is.
+Time runs down, the newest frame at the top, over the history length
 (**Shift+B**: 10 → 30 → 60 → 120 s, default 30 s, kept with the measurement as `spectrograph_span_s`). Level is colour, through the theme's
 colormap (viridis: perceptually uniform, readable with the common colour-vision
 deficiencies), over the pane's level range for the measurement's scale — the range the level
@@ -22,10 +19,13 @@ keys (Ctrl+I/O, Ctrl+↑/↓, Shift+Home, Ctrl+Home) and the mouse already move.
 the right shows that range with its dB labels. A click in the spectrograph sets the cursor's
 frequency and time; the line above the plot reads `1.00 kHz · 4.2 s ago · −32.0 dBFS`.
 
-Why the split comes first, not a replacement: the curve is what the level axis and the cursor were
-built around, and an operator reading a spectrograph wants the instantaneous curve beside it
-(Smaart does the same). The colour bar sits beside the spectrograph, and the spectrum above
-keeps the same right margin, so the frequency axes line up.
+Why one view a pane, not the spectrum over its spectrograph: an operator reading a
+spectrograph often wants the instantaneous curve beside it (Smaart does the same), but how
+much of the screen each gets, and whether they sit side by side at all, is the layout's
+business. Two panes on one measurement give it: each its own view, sized and turned with the
+other panes. Stacked in one column they share the frequency axis's pixels
+(`ac2_scene::freq_column`: the spectrum keeps the spectrograph's right margin, its colour
+bar), so a frequency is at the same x in both.
 
 ## Data: no wire change
 

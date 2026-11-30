@@ -264,7 +264,7 @@ fn a_child_row_brings_its_measurements_panes_from_an_empty_daemon() -> R {
             .collect()
     };
     // Spectrum 2 on B: captured (with its row chosen: a capture is of the selected
-    // measurement), and given panes of its own (B to its spectrum + spectrograph and back).
+    // measurement), and given panes of its own (B to its spectrograph and back).
     d.drop_meas(b, s2);
     let topic = Topic::Data {
         meas: s2,
@@ -308,7 +308,6 @@ fn a_child_row_brings_its_measurements_panes_from_an_empty_daemon() -> R {
     // B back on Spectrum 1; A (the left half) stepped to its spectrograph.
     d.drop_meas(b, s1);
     d.send(Msg::FocusPane(a));
-    d.key("G");
     d.key("G");
     let before = [
         (Some(s1), SpectrumMode::Spectrograph),

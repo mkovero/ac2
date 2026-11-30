@@ -254,27 +254,20 @@ fn scene_coloured(
     )
 }
 
-/// The measurement's colours reach the history and its colour bar alike, under the
-/// spectrum and alone, so the bar always reads the picture it stands beside.
+/// The measurement's colours reach the history and its colour bar alike, so the bar always
+/// reads the picture it stands beside.
 #[test]
 fn the_chosen_colours_reach_the_picture_and_its_bar() {
     let mut h = SpectrographHistory::new(30);
     let mut f = Feed::new(&log_bins());
     f.push(&mut h, T0, -40.0);
-    let mut view = ViewState::default();
+    let view = ViewState::default();
     let maps = |s: &SpectrographScene| -> Vec<Colormap> {
         heatmaps(&s.scene).iter().map(|m| m.colormap).collect()
     };
     assert_eq!(maps(&scene_of(&h, &view)), vec![Colormap::Viridis; 2]);
-    for mode in [SpectrumMode::Split, SpectrumMode::Spectrograph] {
-        view.spectrum.mode = mode;
-        for map in Colormap::ALL {
-            assert_eq!(
-                maps(&scene_coloured(&h, &view, map)),
-                vec![map; 2],
-                "{mode:?}"
-            );
-        }
+    for map in Colormap::ALL {
+        assert_eq!(maps(&scene_coloured(&h, &view, map)), vec![map; 2]);
     }
 }
 
@@ -319,11 +312,6 @@ fn the_picture_follows_the_frequency_axis_without_new_columns() {
     assert!((g.rect.x - xm.to_px(rows.lo_hz())).abs() < 1e-3);
     assert!((g.rect.right() - xm.to_px(rows.hi_hz())).abs() < 0.1);
     assert_eq!(g.clip, Some(a.plot));
-    // Lined up with the spectrum above.
-    let sp = a.spectrum.as_ref().expect("the spectrum above");
-    assert_eq!(sp.plot.x, a.plot.x);
-    assert_eq!(sp.plot.w, a.plot.w);
-    assert!(sp.plot.bottom() < a.plot.y);
     // Zoomed: the rect moves, the columns are the very same.
     view.freq = FreqRange::default().zoom(1000.0, 4.0);
     let b = scene_of(&h, &view);
@@ -345,7 +333,10 @@ fn axes_bar_caption_and_cursor_read_as_numbers() {
     let mut view = ViewState::default();
     let s = scene_of(&h, &view);
     assert_eq!(s.caption, "Main · last 30 s · dBFS (tone)");
-    assert_eq!(s.time_axis.labels(), ["0 s", "10 s", "20 s", "30 s"]);
+    assert_eq!(
+        s.time_axis.labels(),
+        ["0 s", "5 s", "10 s", "15 s", "20 s", "25 s", "30 s"]
+    );
     assert!((s.time_axis.mapping.to_px(0.0) - s.plot.y).abs() < 1e-3);
     assert!(s.bar_axis.labels().contains(&"\u{2212}50"));
     assert_eq!((s.bar.y, s.bar.h), (s.plot.y, s.plot.h));
@@ -385,18 +376,7 @@ fn the_cursor_reads_on_the_plate_of_every_view() {
             .map(|l| l.text.clone())
             .collect()
     };
-    // Split: one cursor, one plate, the spectrum's, with the history's line on it.
-    let split = scene_of(&h, &view);
-    assert_eq!(split.cursor.as_ref().expect("cursor").lines[1], line);
-    assert!(split.readout_box.is_none());
-    let sp = split.spectrum.as_ref().expect("the spectrum part");
-    assert!(sp.readout_box.is_some());
-    assert!(
-        texts(&split).iter().any(|t| t == line),
-        "{:?}",
-        texts(&split)
-    );
-    // Alone: its own plate, the frequency over the line, where the caption had to make room.
+    // Its own plate, the frequency over the line, where the caption had to make room.
     view.spectrum.mode = SpectrumMode::Spectrograph;
     let alone = scene_of(&h, &view);
     let b = alone.readout_box.expect("the plate");
@@ -454,103 +434,17 @@ fn stale_dims_offset_shifts_and_empty_says_so() {
     let g = heatmaps(&s.scene)[1];
     assert_eq!(g.opacity, theme.stale_alpha);
     assert_eq!(g.range, [-96.0, -16.0]);
-    assert_eq!(s.caption, "Sub · offset +6.0 dB · last 10 s · dBFS (tone)");
+    // No curve in a legend to tag it: the caption does.
+    assert_eq!(
+        s.caption,
+        "Sub · offset +6.0 dB · last 10 s · dBFS (tone) · STALE 2.0 s"
+    );
     let s = input(&h, 0.0, Some(Freshness::Stopped { age_s: 2.0 }));
     assert!(s.caption.ends_with(" · stopped"), "{}", s.caption);
 }
 
-/// Split with the spectrograph, the spectrum part keeps its own legend (above its plot,
-/// never in the spectrograph), its per-bin axis unit and the selected trace's mark.
-#[test]
-fn the_spectrum_part_keeps_its_legend_unit_and_selection() {
-    let g = log_bins();
-    let cols = crate::grid::columns(&g);
-    let level = vec![-60.0f32; cols.freqs.len()];
-    let trace = |id: u32, name: &str, selected: bool| SpectrumTrace {
-        key: crate::trace::TraceKey::Stored(ac2_proto::units::TraceId(id)),
-        name: name.into(),
-        color: crate::primitives::Color::WHITE,
-        freqs: &cols.freqs,
-        edges: &cols.edges,
-        level: &level,
-        drawn: None,
-        validity: None,
-        peak: None,
-        min_max: None,
-        tracked: None,
-        scale: LevelScale::Dbfs,
-        quantity: crate::spectrum::Quantity::Tone,
-        bin_hz: cols.bin_hz,
-        caption: "stored".into(),
-        freshness: None,
-        offset_db: 0.0,
-        selected,
-        compared: false,
-        mic_range: None,
-        bands: None,
-        harmonics: None,
-        style: ac2_proto::model::SpectrumStyle::Line,
-        layer: 0,
-    };
-    let traces = [trace(1, "Main L S1", false), trace(2, "Main L S2", true)];
-    let h = SpectrographHistory::new(30);
-    let input = SpectrographInput {
-        key: crate::trace::TraceKey::Live(ac2_proto::units::MeasId(1)),
-        history: &h,
-        name: "Main".into(),
-        range: Range::new(-100.0, 0.0),
-        offset_db: 0.0,
-        freshness: None,
-        colours: Default::default(),
-        lead_slots: 0.0,
-    };
-    let theme = Theme::dark();
-    let s = spectrograph_scene(
-        &traces,
-        &Status::default(),
-        Ok(&input),
-        &ViewState::default(),
-        &theme,
-        Viewport::new(800.0, 500.0),
-    );
-    let sp = s.spectrum.as_ref().expect("the spectrum above");
-    assert_eq!(sp.unit, "dBFS per 2.93 Hz bin (tone)");
-    assert_eq!(sp.legend_shown, ["Main L S1", "Main L S2"]);
-    let selected: Vec<bool> = sp.legend.iter().map(|e| e.selected).collect();
-    assert_eq!(selected, [false, true]);
-    let lb = sp.legend_box.as_ref().expect("the spectrum's legend plate");
-    assert!(lb.rect.y >= sp.plot.y && lb.rect.bottom() <= sp.plot.bottom());
-    assert_eq!(
-        s.legend().map(|b| b.rect),
-        Some(lb.rect),
-        "the split's one legend"
-    );
-    assert!(s.legend_box.is_none());
-    assert!(
-        sp.plot.bottom() < s.plot.y,
-        "the spectrum part is above the spectrograph"
-    );
-    // The selected curve is drawn twice as wide in the spectrum part; the first listed
-    // draws last, on top.
-    let widths: Vec<f32> = s
-        .scene
-        .layers
-        .iter()
-        .flat_map(|l| &l.polylines)
-        .filter(|p| p.clip == Some(sp.plot))
-        .map(|p| p.stroke.width)
-        .collect();
-    assert_eq!(
-        widths,
-        [
-            theme.trace_width * crate::tf::SELECTED_WIDTH,
-            theme.trace_width
-        ]
-    );
-}
-
-/// G's third view: the spectrograph alone takes the whole pane under its banners, on the
-/// same frequency axis, colour bar and cursor; its caption carries the calibration the
+/// G's second view: the spectrograph takes the whole pane under its banners, with its
+/// frequency axis, colour bar and cursor; its caption carries the calibration the
 /// spectrum's would, shortened before it ever meets the cursor readout.
 #[test]
 fn the_spectrograph_alone_takes_the_pane() {
@@ -558,15 +452,12 @@ fn the_spectrograph_alone_takes_the_pane() {
     let mut f = Feed::new(&third_octaves());
     f.push(&mut h, T0, -23.5);
     let mut view = ViewState::default();
-    let split = scene_of(&h, &view);
     view.spectrum.mode = SpectrumMode::Spectrograph;
     let alone = scene_of(&h, &view);
-    assert!(alone.spectrum.is_none());
     assert!(alone.banners.is_empty());
     assert!(alone.plot.y < 40.0, "{:?}", alone.plot);
-    assert!(alone.plot.h > split.plot.h * 1.5);
-    assert_eq!(alone.plot.x, split.plot.x);
-    assert_eq!(alone.plot.w, split.plot.w);
+    assert!(alone.plot.bottom() > 500.0 - 40.0, "{:?}", alone.plot);
+    assert_eq!(alone.plot.x, MARGINS.left);
     assert_eq!(alone.caption, "Main · last 30 s · dBFS (tone)");
     assert_eq!((alone.bar.y, alone.bar.h), (alone.plot.y, alone.plot.h));
     view.cursor_hz = Some(1000.0);
@@ -686,8 +577,7 @@ fn a_slot_is_as_long_at_every_history_length() {
     }
 }
 
-/// A multi-resolution spectrum's window changes cross the history too, labelled there only
-/// when the spectrum above (which labels them) is not shown.
+/// A multi-resolution spectrum's window changes cross the history too, labelled there.
 #[test]
 fn multires_stitches_cross_the_history() {
     let bands = crate::stitch::tests::bands_96k();
@@ -732,17 +622,6 @@ fn multires_stitches_cross_the_history() {
             .filter(|l| l.text == "21 ms")
             .count()
     };
-    let split = spectrograph_scene(
-        std::slice::from_ref(&trace),
-        &Status::default(),
-        Err(""),
-        &view,
-        &Theme::dark(),
-        size,
-    );
-    assert_eq!(split.stitches.len(), 6);
-    assert_eq!(split.spectrum.as_ref().map(|s| s.stitches.len()), Some(6));
-    assert_eq!(labels(&split), 1, "labelled once, on the spectrum");
     view.spectrum.mode = crate::view::SpectrumMode::Spectrograph;
     let alone = spectrograph_scene(
         std::slice::from_ref(&trace),
@@ -752,6 +631,7 @@ fn multires_stitches_cross_the_history() {
         &Theme::dark(),
         size,
     );
+    assert_eq!(alone.stitches.len(), 6);
     assert_eq!(labels(&alone), 1, "labelled on the history");
     view.unresolved = false;
     let off = spectrograph_scene(
@@ -851,7 +731,6 @@ fn the_3d_view_on_a_gpu_without_it_is_the_spectrograph_with_a_note() {
     let flat = scene_of(&h, &view);
     view.spectrum.mode = SpectrumMode::Spectrograph3d;
     let s = scene_of(&h, &view);
-    assert!(s.spectrum.is_none(), "the spectrograph alone");
     assert_eq!(s.plot, flat.plot);
     assert_eq!(
         s.caption,

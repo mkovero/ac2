@@ -398,12 +398,12 @@ pub enum TransferView {
     Etc,
 }
 
-/// The spectrum pane's views.
+/// The spectrum pane's views, one at a time: the curve and its spectrograph side by side
+/// are two panes on the same measurement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SpectrumView {
     Spectrum,
-    SpectrumSpectrograph,
     Spectrograph,
     /// Level as height over frequency and time (`docs/design/spectrograph-3d.md`).
     #[serde(rename = "spectrograph_3d")]

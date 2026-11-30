@@ -767,9 +767,9 @@ fn space_on_the_live_views_drives_the_generator() {
     assert!(!r.iter().any(|x| matches!(x, Request::Sweep { .. })));
 }
 
-/// G in the spectrum pane steps its views: spectrum → spectrum + spectrograph →
-/// spectrograph → 3D spectrograph → spectrum. The history is kept from the split to the spectrograph alone and
-/// dropped with it; the view is remembered.
+/// G in the spectrum pane steps its views, one at a time: spectrum → spectrograph → 3D
+/// spectrograph → spectrum. The history is kept from the flat spectrograph to the 3D one and
+/// dropped with them; the view is remembered.
 #[test]
 fn g_steps_the_spectrum_panes_views() {
     use ac2_scene::view::SpectrumMode;
@@ -782,20 +782,11 @@ fn g_steps_the_spectrum_panes_views() {
     t.key("G");
     assert_eq!(
         t.st.kind_modes(PaneKind::Spectrum).spectrum,
-        SpectrumMode::Split
+        SpectrumMode::Spectrograph
     );
     t.st.rig.folded.spectrographs.insert(
         MeasId(2),
         ac2_scene::spectrograph::SpectrographHistory::new(30),
-    );
-    t.key("G");
-    assert_eq!(
-        t.st.kind_modes(PaneKind::Spectrum).spectrum,
-        SpectrumMode::Spectrograph
-    );
-    assert!(
-        !t.st.rig.folded.spectrographs.is_empty(),
-        "the history stays"
     );
     t.key("W");
     assert_eq!(t.visible(), [PaneKind::Spectrum]);
@@ -815,6 +806,10 @@ fn g_steps_the_spectrum_panes_views() {
         t.st.kind_modes(PaneKind::Spectrum).spectrum,
         SpectrumMode::Spectrograph3d
     );
+    assert!(
+        !t.st.rig.folded.spectrographs.is_empty(),
+        "the history stays"
+    );
     t.key("G");
     assert_eq!(
         t.st.kind_modes(PaneKind::Spectrum).spectrum,
@@ -828,7 +823,6 @@ fn g_steps_the_spectrum_panes_views() {
     for want in [
         SpectrumMode::Spectrograph3d,
         SpectrumMode::Spectrograph,
-        SpectrumMode::Split,
         SpectrumMode::Spectrum,
     ] {
         t.key("Shift+G");

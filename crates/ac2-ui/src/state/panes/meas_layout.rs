@@ -734,7 +734,6 @@ fn wire_pane(v: &View, levels: wire::LayoutLevels, refs: &WireRigs) -> wire::Lay
         },
         spectrum_view: match m.spectrum {
             SpectrumMode::Spectrum => wire::SpectrumView::Spectrum,
-            SpectrumMode::Split => wire::SpectrumView::SpectrumSpectrograph,
             SpectrumMode::Spectrograph => wire::SpectrumView::Spectrograph,
             SpectrumMode::Spectrograph3d => wire::SpectrumView::Spectrograph3d,
         },
@@ -810,7 +809,6 @@ fn ui_view(p: &wire::LayoutPane, this: RigId) -> View {
             },
             spectrum: match p.spectrum_view {
                 wire::SpectrumView::Spectrum => SpectrumMode::Spectrum,
-                wire::SpectrumView::SpectrumSpectrograph => SpectrumMode::Split,
                 wire::SpectrumView::Spectrograph => SpectrumMode::Spectrograph,
                 wire::SpectrumView::Spectrograph3d => SpectrumMode::Spectrograph3d,
             },

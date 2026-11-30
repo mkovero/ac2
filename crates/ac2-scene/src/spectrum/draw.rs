@@ -11,23 +11,9 @@ pub fn spectrum_scene(
     theme: &Theme,
     size: Viewport,
 ) -> SpectrumScene {
+    // A column neighbour may reserve more room right of the plot, so the frequency axes
+    // of a column line up.
     let right = crate::freq_column::right(MARGINS.right, view);
-    spectrum_scene_in(traces, status, view, theme, size, right, None)
-}
-
-/// [`spectrum_scene`] with `right` logical pixels right of the plot: room for what a
-/// composed view draws beside a plot under it, so the two frequency axes line up; and
-/// `history`, the spectrograph's cursor line under it, on the cursor values' plate (one
-/// cursor, one plate).
-pub(crate) fn spectrum_scene_in(
-    traces: &[SpectrumTrace<'_>],
-    status: &Status,
-    view: &ViewState,
-    theme: &Theme,
-    size: Viewport,
-    right: f32,
-    history: Option<&str>,
-) -> SpectrumScene {
     let mut c = Canvas::new(size, theme);
     let plot_w = (size.width - MARGINS.left - right).max(1.0);
     let strip = canvas::banner_strip(&mut c, status, MARGINS.left, plot_w, size, theme);
@@ -104,7 +90,7 @@ pub(crate) fn spectrum_scene_in(
     });
     unresolved.extend(super::mic_marks(traces, view));
     crate::unresolved::draw(&mut c, plot, &xm, &unresolved, theme);
-    let foot = crate::stitch::draw(&mut c, plot, &xm, &stitches, true, theme);
+    let foot = crate::stitch::draw(&mut c, plot, &xm, &stitches, theme);
 
     // Later shapes draw over earlier ones, and `traces` lists the pane's own group first,
     // then the compared ones in compare order: drawn last to first, the pane's own curves
@@ -316,22 +302,10 @@ pub(crate) fn spectrum_scene_in(
     let mut readout_y = plot.y + 22.0;
     let mark = cursor.as_ref().and_then(|_| mark::readout(traces, view));
     let mut readout_box = None;
-    // Without a curve to read, the history's line under it still has the cursor's plate.
-    let at = cursor
-        .as_ref()
-        .map(|cur| (cur.freq_hz, cur.freq.clone()))
-        .or_else(|| {
-            cursor_hz
-                .filter(|_| history.is_some())
-                .map(|hz| (hz, format::freq_readout(hz)))
-        });
-    if let Some((hz, freq)) = at {
-        canvas::vline(&mut c.overlay, plot, xm.to_px(hz), theme.cursor);
-        let mut lines = vec![freq];
-        if let Some(cur) = &cursor {
-            lines.extend(cur.rows.iter().map(|(n, v)| crate::readout::row(&[n, v])));
-        }
-        lines.extend(history.map(str::to_string));
+    if let Some(cur) = &cursor {
+        canvas::vline(&mut c.overlay, plot, xm.to_px(cur.freq_hz), theme.cursor);
+        let mut lines = vec![cur.freq.clone()];
+        lines.extend(cur.rows.iter().map(|(n, v)| crate::readout::row(&[n, v])));
         if let Some(m) = &mark {
             let x = xm.to_px(m.freq_hz);
             canvas::vline(&mut c.overlay, plot, x, canvas::mark_stroke(theme));

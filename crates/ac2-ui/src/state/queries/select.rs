@@ -317,8 +317,7 @@ impl AppState {
             }
         }
         // The history starts with the view and goes with the last pane showing it: nothing
-        // is kept for a hidden spectrograph; from the split to the spectrograph alone it
-        // stays.
+        // is kept for a hidden spectrograph; from the flat view to the 3D one it stays.
         if kind == PaneKind::Spectrum {
             self.frame_spectrum_view(self.layout.focus);
             if !self.spectrograph_shown() {

@@ -193,7 +193,6 @@ fn a_stopped_run_holds_its_range_and_a_start_follows_from_it() {
     use ac2_scene::view::SpectrumMode;
     for mode in [
         SpectrumMode::Spectrum,
-        SpectrumMode::Split,
         SpectrumMode::Spectrograph,
         SpectrumMode::Spectrograph3d,
     ] {

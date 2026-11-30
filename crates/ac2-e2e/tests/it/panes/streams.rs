@@ -134,7 +134,7 @@ fn spectrograph_from_an_empty_daemon() -> R {
     d.key("G");
     assert_eq!(
         d.st.kind_modes(ac2_ui::state::PaneKind::Spectrum).spectrum,
-        SpectrumMode::Split
+        SpectrumMode::Spectrograph
     );
     // The level typed for the transfer measurement is still set: arm and fire.
     d.arm()?;
@@ -162,7 +162,11 @@ fn spectrograph_from_an_empty_daemon() -> R {
         size,
         now(),
     );
-    assert_eq!(s.caption, format!("{name} · last 30 s · dBFS (tone)"));
+    // The whole pane: its caption also carries what the spectrum's would, the window.
+    assert_eq!(
+        s.caption,
+        format!("{name} · last 30 s · dBFS (tone) · Hann window")
+    );
     assert_eq!(s.message, None);
     let history = s
         .scene
@@ -234,15 +238,9 @@ fn spectrograph_from_an_empty_daemon() -> R {
         size,
         now(),
     );
-    assert!(s.caption.ends_with(" · stopped"), "{}", s.caption);
+    assert!(s.caption.contains(" · stopped"), "{}", s.caption);
     assert!(filled(&d.st, 10));
-    // G: the spectrograph alone, its history kept; W makes it the only pane, full size.
-    d.key("G");
-    assert_eq!(
-        d.st.kind_modes(ac2_ui::state::PaneKind::Spectrum).spectrum,
-        SpectrumMode::Spectrograph
-    );
-    assert!(filled(&d.st, 10));
+    // W makes the spectrograph the only pane, its history kept.
     d.key("W");
     assert_eq!(
         crate::common::visible(&d.st),
@@ -255,13 +253,7 @@ fn spectrograph_from_an_empty_daemon() -> R {
         size,
         now(),
     );
-    assert!(alone.spectrum.is_none());
-    assert!(
-        alone.plot.h > s.plot.h * 1.5,
-        "{:?} vs {:?}",
-        alone.plot,
-        s.plot
-    );
+    assert!(filled(&d.st, 10));
     assert!(
         alone
             .caption
@@ -451,7 +443,7 @@ fn record_and_replay_from_the_app() -> R {
 
 /// The operator's case from an empty daemon: two spectrum measurements on two inputs, the
 /// spectrum pane showing Spectrum 1 split (N), Spectrum 2 dropped on the new half, both
-/// halves stepped (G) to the spectrograph alone. Left Spectrum 1's spectrograph, right
+/// halves stepped (G) to the spectrograph. Left Spectrum 1's spectrograph, right
 /// Spectrum 2's, both filling; and so they stay while the focus moves between them. The
 /// split is Spectrum 1's own panes: Spectrum 2's row brings the screen it opened on,
 /// Spectrum 1's (clicked, or reached by Tab / Shift+Tab round every row) brings the split
@@ -497,8 +489,7 @@ fn two_spectrographs_side_by_side_from_an_empty_daemon() -> R {
             (Some(s2), SpectrumMode::Spectrum)
         ]
     );
-    // G twice on the right half, then the left half clicked and G twice.
-    d.key("G");
+    // G on the right half, then the left half clicked and G.
     d.key("G");
     let left =
         d.st.visible_panes()
@@ -506,7 +497,6 @@ fn two_spectrographs_side_by_side_from_an_empty_daemon() -> R {
             .find(|p| d.st.layout.kind(*p) == ac2_ui::state::PaneKind::Spectrum)
             .ok_or("the left half")?;
     d.send(Msg::FocusPane(left));
-    d.key("G");
     d.key("G");
     let both = [
         (Some(s1), SpectrumMode::Spectrograph),

@@ -11,9 +11,8 @@ keeps returning or a band that swells reads as a shape across the room without d
 colour scale. It is meant to be left running and to look good doing so. It is an x86 /
 Apple desktop view: a Raspberry Pi's V3D has no 3D view (*Performance*).
 
-**G** in the spectrum pane steps spectrum → spectrum + spectrograph → spectrograph →
-**3D spectrograph** → spectrum; **Shift+G** back. The 3D view takes the whole pane, like the
-2D one alone (full screen with **W** / F11), and draws the pane's measurement only.
+**G** in the spectrum pane steps spectrum → spectrograph → **3D spectrograph** → spectrum;
+**Shift+G** back. The 3D view takes the whole pane, like the 2D one (full screen with **W** / F11), and draws the pane's measurement only.
 
 The picture: a dark floor seen from a low camera (8° above it by default). Frequency runs
 left → right across the floor, log, over the shared frequency axis's current span (set from a

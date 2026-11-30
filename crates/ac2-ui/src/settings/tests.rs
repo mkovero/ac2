@@ -86,7 +86,7 @@ fn display_and_recording_texts() {
     assert_eq!(step_hold(None, 1), Some(250));
     assert_eq!(step_hold(None, -1), None);
     let views = PaneViews {
-        spectrum: SpectrumMode::Split,
+        spectrum: SpectrumMode::Spectrograph,
         sweep: SweepMode::Room,
         leq: LeqLayout {
             style: LeqStyle::Tiles,
@@ -134,7 +134,7 @@ fn display_and_recording_texts() {
             "hidden",
             "jump to each new reading",
             "each pane on its own",
-            "the spectrum over its spectrograph",
+            "the spectrograph",
             "jumps to each new frame",
             "by the GPU (lite here)",
             "normal",

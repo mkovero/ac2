@@ -194,9 +194,10 @@ impl AppState {
 
     /// Some spectrum pane shows the spectrograph: its history is kept.
     pub fn spectrograph_shown(&self) -> bool {
-        self.layout.views.values().any(|v| {
-            self.ours(v) && v.kind == PaneKind::Spectrum && v.modes.spectrum.spectrograph()
-        })
+        self.layout
+            .views
+            .values()
+            .any(|v| self.ours(v) && v.shows_spectrograph())
     }
 
     /// The tree drawn now: the whole layout, or the focused pane alone when maximised.

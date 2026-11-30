@@ -407,7 +407,7 @@ pub struct SpectrumView {
     /// it, and each scale keeps its own range, so calibrating doesn't push the curves off
     /// a dBFS-sized axis.
     pub level_spl: Range,
-    /// What the pane shows: the spectrum, the spectrograph or both.
+    /// What the pane shows: the spectrum, the spectrograph or the 3D spectrograph.
     pub mode: SpectrumMode,
     pub spectrograph: SpectrographView,
     /// The level axis just moved to follow the content: its gutter's shade, 0 (none) to 1,
@@ -415,16 +415,14 @@ pub struct SpectrumView {
     pub follow_shade: f32,
 }
 
-/// What the spectrum pane shows.
+/// What the spectrum pane shows: one view at a time. The curve and the spectrograph side
+/// by side are two panes on the same measurement, each with its own view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum SpectrumMode {
-    /// The spectrum (or RTA) alone.
+    /// The spectrum (or RTA).
     #[default]
     Spectrum,
-    /// The spectrum on top, the spectrograph of the pane's measurement under it, on the same
-    /// frequency pixels.
-    Split,
-    /// The spectrograph alone, the whole pane (full screen with W / F11).
+    /// The spectrograph, the whole pane (full screen with W / F11).
     Spectrograph,
     /// The 3D spectrograph: level as height, the whole pane, the pane's measurement only
     /// ([`crate::spectrograph_3d`]).
@@ -432,16 +430,13 @@ pub enum SpectrumMode {
 }
 
 impl SpectrumMode {
-    /// G: spectrum → spectrum + spectrograph → spectrograph → 3D → spectrum. The
-    /// spectrograph first comes in beside the curve it is made of, so its history (kept only
-    /// while it is shown) builds while the spectrum is still in view; it then takes the
-    /// whole pane with its history, stands up in 3D on the same history, and the last step
-    /// back hides it. Without `three_d` (a GPU too slow to fill the spikes) the chain skips
-    /// the 3D view.
+    /// G: spectrum → spectrograph → 3D → spectrum. The 3D view stands up on the flat
+    /// view's history, so the two sit next to each other; the last step back hides the
+    /// history. Without `three_d` (a GPU too slow to fill the spikes) the chain skips the 3D
+    /// view.
     pub fn next(self, three_d: bool) -> Self {
         match self {
-            Self::Spectrum => Self::Split,
-            Self::Split => Self::Spectrograph,
+            Self::Spectrum => Self::Spectrograph,
             Self::Spectrograph if three_d => Self::Spectrograph3d,
             Self::Spectrograph | Self::Spectrograph3d => Self::Spectrum,
         }
@@ -452,11 +447,10 @@ impl SpectrumMode {
         match self {
             Self::Spectrum if three_d => Self::Spectrograph3d,
             Self::Spectrum => Self::Spectrograph,
-            Self::Split => Self::Spectrum,
             Self::Spectrograph3d if three_d => Self::Spectrograph,
             // Without the 3D view a layout's 3D pane is drawn as the spectrograph: it steps
             // as that one does.
-            Self::Spectrograph | Self::Spectrograph3d => Self::Split,
+            Self::Spectrograph | Self::Spectrograph3d => Self::Spectrum,
         }
     }
 

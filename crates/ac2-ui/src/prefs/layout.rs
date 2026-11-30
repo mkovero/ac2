@@ -246,7 +246,6 @@ impl PaneEntryFile {
             },
             spectrum_view: match m.spectrum {
                 SpectrumMode::Spectrum => SpectrumViewFile::Spectrum,
-                SpectrumMode::Split => SpectrumViewFile::SpectrumSpectrograph,
                 SpectrumMode::Spectrograph => SpectrumViewFile::Spectrograph,
                 SpectrumMode::Spectrograph3d => SpectrumViewFile::Spectrograph3d,
             },
@@ -301,7 +300,6 @@ impl PaneEntryFile {
                 },
                 spectrum: match self.spectrum_view {
                     SpectrumViewFile::Spectrum => SpectrumMode::Spectrum,
-                    SpectrumViewFile::SpectrumSpectrograph => SpectrumMode::Split,
                     SpectrumViewFile::Spectrograph => SpectrumMode::Spectrograph,
                     SpectrumViewFile::Spectrograph3d => SpectrumMode::Spectrograph3d,
                 },

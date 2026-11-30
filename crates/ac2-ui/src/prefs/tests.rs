@@ -509,7 +509,6 @@ fn pane_views_default_and_keep_a_choice() {
     }
     for (mode, name) in [
         (SpectrumMode::Spectrum, "spectrum"),
-        (SpectrumMode::Split, "spectrum_spectrograph"),
         (SpectrumMode::Spectrograph, "spectrograph"),
     ] {
         let mut p = UiPrefs::default();

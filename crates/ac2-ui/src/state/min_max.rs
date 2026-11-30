@@ -77,7 +77,7 @@ impl RigState {
 
 impl AppState {
     /// The live measurements drawn on this rig's panes whose min / max is on: a transfer
-    /// pane's, a spectrum pane's while it draws the curve (not the spectrograph alone).
+    /// pane's, a spectrum pane's while it draws the curve view (not a spectrograph view).
     pub(super) fn min_max_wanted(&self) -> BTreeSet<MeasId> {
         let mut out = BTreeSet::new();
         for (&id, v) in &self.layout.views {
@@ -134,7 +134,7 @@ impl AppState {
 fn min_max_drawn(v: &View) -> bool {
     match v.kind {
         PaneKind::Transfer => v.modes.transfer == TransferView::Magnitude,
-        PaneKind::Spectrum => !v.shows_spectrograph(),
+        PaneKind::Spectrum => v.modes.spectrum == SpectrumMode::Spectrum,
         _ => false,
     }
 }

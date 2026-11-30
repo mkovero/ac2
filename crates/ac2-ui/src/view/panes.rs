@@ -243,26 +243,16 @@ fn build_scene(
                 },
             )
         }
-        PaneKind::Spectrum if view.modes.spectrum.spectrograph() => {
+        PaneKind::Spectrum if view.shows_spectrograph() => {
             let s = scenes::spectrograph(st, id, theme, vp, now);
             plates = s.plates();
-            legend = s.legend().cloned();
+            legend = s.legend_box.clone();
             legend_hits = s.legend_hits.clone();
-            if let Some(sp) = &s.spectrum {
-                legend_hits = sp.legend_hits.clone();
-                let r = sp.unit_rect;
-                unit_tip = sp.unit_help.clone().map(|h| {
-                    (
-                        egui::Rect::from_min_size(egui::pos2(r.x, r.y), egui::vec2(r.w, r.h)),
-                        h,
-                    )
-                });
-            }
             (
                 s.scene,
                 Axes {
                     x: Some(s.x_axis.mapping),
-                    y_level: s.spectrum.as_ref().map(|sp| sp.y_axis.mapping),
+                    y_level: None,
                     time: Some(s.time_axis.mapping),
                     ir: None,
                     strip: None,

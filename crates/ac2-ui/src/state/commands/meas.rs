@@ -216,8 +216,8 @@ impl AppState {
                 Err(why) => self.warn(why),
             },
             C::NewMeasurement => self.open_new_measurement(self.layout.focus, keymap),
-            // A spectrograph alone draws no trace colour, only its colour map: there the
-            // same key steps what the pane shows in colour.
+            // A spectrograph draws no trace colour, only its colour map: there the same key
+            // steps what the pane shows in colour.
             C::NextColour | C::PrevColour if self.layout.focused().shows_spectrograph() => {
                 self.spectrograph_colours(Err(if c == C::NextColour { 1 } else { -1 }), out)
             }

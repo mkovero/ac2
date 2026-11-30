@@ -14,7 +14,7 @@ fn on_3d() -> T {
         MeasId(2),
         ac2_scene::spectrograph::SpectrographHistory::new(30),
     );
-    for _ in 0..3 {
+    for _ in 0..2 {
         t.key("G");
     }
     assert_eq!(
@@ -33,7 +33,7 @@ fn tick(t: &mut T, dt_s: f64) {
 }
 
 #[test]
-fn g_walks_four_views_and_back() {
+fn g_walks_three_views_and_back() {
     let mut t = on_3d();
     assert_eq!(t.st.cam3d_target(), Some(t.st.layout.focus));
     t.key("G");
@@ -49,7 +49,7 @@ fn g_walks_four_views_and_back() {
     );
 }
 
-/// A GPU without the 3D view (a Pi's V3D): G walks three views, and a layout that names
+/// A GPU without the 3D view (a Pi's V3D): G walks two views, and a layout that names
 /// the 3D one has the spectrograph's keys, not the camera's.
 #[test]
 fn without_the_3d_view_g_skips_it() {
@@ -64,19 +64,11 @@ fn without_the_3d_view_g_skips_it() {
     t.key("G");
     let mode = |t: &T| t.st.kind_modes(PaneKind::Spectrum).spectrum;
     assert_eq!(mode(&t), SpectrumMode::Spectrum);
-    for want in [
-        SpectrumMode::Split,
-        SpectrumMode::Spectrograph,
-        SpectrumMode::Spectrum,
-    ] {
+    for want in [SpectrumMode::Spectrograph, SpectrumMode::Spectrum] {
         t.key("G");
         assert_eq!(mode(&t), want);
     }
-    for want in [
-        SpectrumMode::Spectrograph,
-        SpectrumMode::Split,
-        SpectrumMode::Spectrum,
-    ] {
+    for want in [SpectrumMode::Spectrograph, SpectrumMode::Spectrum] {
         t.key("Shift+G");
         assert_eq!(mode(&t), want);
     }

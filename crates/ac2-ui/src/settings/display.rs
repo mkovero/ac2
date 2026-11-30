@@ -197,7 +197,6 @@ pub fn step_hold(h: Option<u32>, d: i32) -> Option<u32> {
 pub fn spectrum_view_name(m: SpectrumMode) -> &'static str {
     match m {
         SpectrumMode::Spectrum => "the spectrum",
-        SpectrumMode::Split => "the spectrum over its spectrograph",
         SpectrumMode::Spectrograph => "the spectrograph",
         SpectrumMode::Spectrograph3d => "the 3D spectrograph",
     }

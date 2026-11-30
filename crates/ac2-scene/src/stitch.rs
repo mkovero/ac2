@@ -66,15 +66,14 @@ pub fn windows_at(bands: &SpecBands, hz: f64) -> Option<String> {
     ))
 }
 
-/// The lines in `plot`, labelled at its foot when `labels` (a label that would run into
-/// the one before is left out; the line stays). Returns the height the labels take at the
+/// The lines in `plot`, labelled at its foot (a label that would run into the one before
+/// is left out; the line stays). Returns the height the labels take at the
 /// plot's foot (0 with none drawn), for what else stands there to keep above them.
 pub(crate) fn draw(
     c: &mut Canvas,
     plot: Rect,
     xm: &Mapping,
     stitches: &[Stitch],
-    labels: bool,
     theme: &Theme,
 ) -> f32 {
     let font = theme.small_font_size;
@@ -91,7 +90,7 @@ pub(crate) fn draw(
             plot,
         ));
         let w = text_width(&s.label, font);
-        if labels && x + 3.0 >= free_from && x + 3.0 + w <= plot.right() - 2.0 {
+        if x + 3.0 >= free_from && x + 3.0 + w <= plot.right() - 2.0 {
             c.base.labels.push(label(
                 s.label.clone(),
                 [x + 3.0, plot.bottom() - 3.0],

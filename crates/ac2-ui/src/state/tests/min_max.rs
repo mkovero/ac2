@@ -130,7 +130,8 @@ fn m_in_a_phase_view_stays_off() {
     }
 }
 
-/// The spectrum pane's curves, a band each; the spectrograph alone has no curve for one.
+/// The spectrum pane's curves, a band each, in the curve view only: the spectrograph and
+/// its 3D view have no curve for one.
 #[test]
 fn m_on_a_spectrum_pane_bands_its_curve_view_alone() {
     let mut t = T::new();
@@ -159,17 +160,22 @@ fn m_on_a_spectrum_pane_bands_its_curve_view_alone() {
     spectrum(&mut t, 11, -50.0);
     spectrum(&mut t, 12, -45.0);
     assert_eq!(band(&t), Some((-50.0, -40.0)));
-    // Off, then the spectrograph alone: M stays off there.
+    // Off, then each spectrograph view: M stays off there.
     t.key("M");
     assert_eq!(band(&t), None);
-    t.st.modes_mut().spectrum = ac2_scene::view::SpectrumMode::Spectrograph;
-    t.key("M");
-    assert!(!t.st.pane_modes(p).min_max);
-    assert!(
-        t.last_toast().contains("curve view only"),
-        "{}",
-        t.last_toast()
-    );
+    for view in [
+        ac2_scene::view::SpectrumMode::Spectrograph,
+        ac2_scene::view::SpectrumMode::Spectrograph3d,
+    ] {
+        t.st.modes_mut().spectrum = view;
+        t.key("M");
+        assert!(!t.st.pane_modes(p).min_max, "{view:?}");
+        assert!(
+            t.last_toast().contains("curve view only"),
+            "{view:?}: {}",
+            t.last_toast()
+        );
+    }
 }
 
 /// The switch is the pane's: a split takes it with the pane's other modes, and M on one

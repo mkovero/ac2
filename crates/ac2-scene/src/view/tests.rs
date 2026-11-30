@@ -107,29 +107,37 @@ fn view_chains_wrap_both_ways() {
         (SweepMode::Response, &SweepMode::ALL[..])
     );
     assert_eq!(SweepMode::Response.prev(), SweepMode::Room);
-    for m in [
-        SpectrumMode::Spectrum,
-        SpectrumMode::Split,
-        SpectrumMode::Spectrograph,
-        SpectrumMode::Spectrograph3d,
-    ] {
+    // G: curve → spectrograph → 3D → curve, one view at a time; Shift+G the other way.
+    let forward: Vec<_> = std::iter::successors(Some(SpectrumMode::Spectrum), |m| {
+        Some(m.next(true)).filter(|n| *n != SpectrumMode::Spectrum)
+    })
+    .collect();
+    assert_eq!(
+        forward,
+        [
+            SpectrumMode::Spectrum,
+            SpectrumMode::Spectrograph,
+            SpectrumMode::Spectrograph3d
+        ]
+    );
+    let back: Vec<_> = std::iter::successors(Some(SpectrumMode::Spectrum), |m| {
+        Some(m.prev(true)).filter(|n| *n != SpectrumMode::Spectrum)
+    })
+    .collect();
+    assert_eq!(
+        back,
+        [
+            SpectrumMode::Spectrum,
+            SpectrumMode::Spectrograph3d,
+            SpectrumMode::Spectrograph
+        ]
+    );
+    for m in forward {
         assert_eq!(m.next(true).prev(true), m);
     }
-    assert_eq!(
-        SpectrumMode::Spectrograph.next(true),
-        SpectrumMode::Spectrograph3d
-    );
-    assert_eq!(
-        SpectrumMode::Spectrum.prev(true),
-        SpectrumMode::Spectrograph3d
-    );
-    // A GPU without the 3D view: the chain is three views, and a layout that named the 3D
+    // A GPU without the 3D view: the chain is two views, and a layout that named the 3D
     // view steps on as from the spectrograph it is drawn as.
-    for m in [
-        SpectrumMode::Spectrum,
-        SpectrumMode::Split,
-        SpectrumMode::Spectrograph,
-    ] {
+    for m in [SpectrumMode::Spectrum, SpectrumMode::Spectrograph] {
         assert_eq!(m.next(false).prev(false), m);
         assert_ne!(m.next(false), SpectrumMode::Spectrograph3d);
         assert_ne!(m.prev(false), SpectrumMode::Spectrograph3d);
@@ -140,7 +148,7 @@ fn view_chains_wrap_both_ways() {
     );
     assert_eq!(
         SpectrumMode::Spectrograph3d.prev(false),
-        SpectrumMode::Split
+        SpectrumMode::Spectrum
     );
     for bands in [false, true] {
         let modes: &[SplMode] = if bands {
