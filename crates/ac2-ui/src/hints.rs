@@ -43,7 +43,7 @@ pub fn line(keymap: &Keymap, scope: Scope, style: LabelStyle) -> Vec<KeyHint> {
             let chord = keymap.first_chord(h.command, scope)?;
             let mut keys = chord.label_in(style);
             // The view keys are one pair, forward and back: one hint names both. So are the
-            // delay nudges and the 3D camera's, where one direction alone reads as a key
+            // delay nudges, the peak steps and the 3D camera's, where one direction alone reads as a key
             // that only goes one way.
             if let Some(back) = partner(h.command, scope).and_then(|p| keymap.first_chord(p, scope))
             {
@@ -95,6 +95,7 @@ fn partner(c: CommandId, scope: Scope) -> Option<CommandId> {
     match (c, scope) {
         (C::NextView, _) => Some(C::PrevView),
         (C::NudgeEarlier, _) => Some(C::NudgeLater),
+        (C::PrevPeak, _) => Some(C::NextPeak),
         (C::PanLeft, Scope::Spectrograph3d) => Some(C::PanRight),
         (C::TiltUp, Scope::Spectrograph3d) => Some(C::TiltDown),
         (C::ZoomIn, Scope::Spectrograph3d) => Some(C::ZoomOut),
@@ -199,7 +200,7 @@ mod tests {
                 "V select trace",
                 "G/Shift+G view",
                 "E reference",
-                "Alt+P next peak",
+                "←/→ peak",
                 "Alt+D mark",
                 "W maximise",
                 "Q close pane",

@@ -72,3 +72,62 @@ fn a_compared_spectrum_hangs_below_the_floor_until_the_compare_is_cleared() {
     assert_eq!(drawn_3d(&t, p, &mut sky), (false, vec!["Sub".to_owned()]));
     assert!(sky.mirror.is_none());
 }
+
+/// The legend's corner and show/hide commands act on the 3D view's plate as on every
+/// view's, and the palette offers them there.
+#[test]
+fn the_legend_commands_move_and_hide_the_3d_legend() {
+    let mut t = T::new();
+    t.conn(mirror(daemon_state()));
+    let p = sp(&t);
+    t.drop_meas(p, MeasId(2));
+    if let Some(v) = t.st.layout.view_mut(p) {
+        v.modes.spectrum = ac2_scene::view::SpectrumMode::Spectrograph3d;
+    }
+    let mut c = Clock::new();
+    c.run(&mut t, 2.0, &[(2, -30.0)]);
+    t.st.apply(Msg::FocusPane(p), &t.keys);
+    assert_eq!(t.st.scope(), crate::keys::Scope::Spectrograph3d);
+    let mut sky = crate::scenes::PaneSkylines::default();
+    let mut legend = |t: &T| {
+        crate::scenes::spectrograph_3d(
+            &t.st,
+            p,
+            &mut sky,
+            (ac2_scene::primitives::SkylineTier::Full, false),
+            (0.0, 0.0),
+            &Theme::dark(),
+            Viewport::new(800.0, 500.0),
+            now(),
+        )
+        .legend_box
+        .map(|b| (b.plate.area, b.rect))
+    };
+    let (area, at_rest) = legend(&t).expect("the legend plate");
+    let keys = t.keys.clone();
+    t.st.apply(Msg::Command(CommandId::LegendBottomRight), &keys);
+    let (_, moved) = legend(&t).expect("the legend plate");
+    assert_ne!(moved, at_rest);
+    // In the bottom-right corner, its inset from the edges.
+    let near = |gap: f32| (0.0..=ac2_scene::legend::INSET + 1.0).contains(&gap);
+    assert!(
+        near(area.x + area.w - (moved.x + moved.w)),
+        "{moved:?} in {area:?}"
+    );
+    assert!(
+        near(area.y + area.h - (moved.y + moved.h)),
+        "{moved:?} in {area:?}"
+    );
+    t.st.apply(Msg::Command(CommandId::LegendHide), &keys);
+    assert_eq!(legend(&t), None);
+    t.st.apply(Msg::Command(CommandId::LegendHide), &keys);
+    assert!(legend(&t).is_some());
+    let mut pal = crate::palette::Palette::default();
+    pal.type_text("legend bottom-right");
+    assert_eq!(
+        pal.entries(&keys, crate::keys::Scope::Spectrograph3d)
+            .first()
+            .map(|e| e.command),
+        Some(CommandId::LegendBottomRight)
+    );
+}

@@ -70,6 +70,57 @@ fn spectrograph_colours_from_the_palette() {
     assert_eq!(colours(&t), Colormap::Grey);
 }
 
+/// Shift+C is the next colour of what the focused pane draws: a spectrograph's colour map
+/// where the pane shows one alone (flat or 3D), the selected measurement's trace colour
+/// where curves are drawn.
+#[test]
+fn shift_c_steps_the_colour_map_on_a_spectrograph() {
+    use ac2_scene::view::SpectrumMode;
+    let mut t = T::new();
+    let keys = t.keys.clone();
+    t.key("Alt+2");
+    let pane = t.st.layout.focus;
+    t.st.apply(Msg::SelectMeas(MeasId(1)), &keys);
+    let colours = |t: &T| {
+        let m = t.st.meas(MeasId(2)).expect("Sub");
+        t.st.display_of(m).spectrograph_colours
+    };
+    let trace_colour = |r: &[Request]| {
+        matches!(
+            r,
+            [Request::Call {
+                cmd: Command::MeasColour {
+                    meas: MeasId(1),
+                    ..
+                },
+                ..
+            }]
+        )
+    };
+    let show = |t: &mut T, mode| {
+        t.st.layout.view_mut(pane).expect("pane").modes.spectrum = mode;
+    };
+    for mode in [SpectrumMode::Spectrum, SpectrumMode::Split] {
+        show(&mut t, mode);
+        assert!(trace_colour(&t.key("Shift+C")), "{mode:?}");
+        assert_eq!(colours(&t), Colormap::Viridis, "{mode:?}");
+    }
+    show(&mut t, SpectrumMode::Spectrograph);
+    let r = t.key("Shift+C");
+    assert!(!trace_colour(&r));
+    t.answer(&r);
+    assert_eq!(colours(&t), Colormap::Magma);
+    assert_eq!(t.last_toast(), "Sub: spectrograph colours: magma");
+    let r = t.st.apply(Msg::Command(CommandId::PrevColour), &keys);
+    t.answer(&r);
+    assert_eq!(colours(&t), Colormap::Viridis);
+    show(&mut t, SpectrumMode::Spectrograph3d);
+    assert_eq!(t.st.scope(), crate::keys::Scope::Spectrograph3d);
+    let r = t.key("Shift+C");
+    t.answer(&r);
+    assert_eq!(colours(&t), Colormap::Magma);
+}
+
 #[test]
 fn the_old_dialog_keys_open_their_pages_and_ctrl_p_the_last_one() {
     let mut t = T::new();

@@ -70,7 +70,8 @@ fn cursor_keys() {
     t.st.apply(Msg::Command(CommandId::ToggleCursor), &t.keys);
     let hz = t.st.view.cursor_hz.expect("cursor");
     assert!((hz - (20.0f64 * 20_000.0).sqrt()).abs() < 1e-9);
-    t.key("Shift+Right");
+    // The palette's step: the side arrows are the peak jumps.
+    t.st.apply(Msg::Command(CommandId::CursorRight), &t.keys);
     let up = t.st.view.cursor_hz.expect("cursor");
     assert!((up / hz - 2f64.powf(1.0 / 12.0)).abs() < 1e-12);
     t.st.apply(Msg::Command(CommandId::ToggleCursor), &t.keys);

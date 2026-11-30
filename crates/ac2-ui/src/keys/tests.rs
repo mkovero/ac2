@@ -165,6 +165,9 @@ fn every_command_is_reachable() {
         CommandId::CoherenceMask,
         // It discards a show's log, and Shift+R on the other meters only resets readings.
         CommandId::SplNewLog,
+        // The cursor is put with a click; the side arrows are the jumps to peaks and notches.
+        CommandId::CursorLeft,
+        CommandId::CursorRight,
     ];
     let m = Keymap::default();
     for c in CommandId::ALL {
@@ -775,7 +778,12 @@ fn the_3d_view_keeps_the_spectrum_panes_keys() {
     for b in m
         .bindings()
         .iter()
-        .filter(|b| b.scope == Scope::Spectrograph3d)
+        // Ctrl+←/→ orbit there as they pan in 2D; the plain arrows, the 2D peak jumps, orbit
+        // too, there being no curve to jump along.
+        .filter(|b| {
+            b.scope == Scope::Spectrograph3d
+                && !matches!(b.command, CommandId::PanLeft | CommandId::PanRight)
+        })
     {
         if let Some(two_d) = m.first_chord(b.command, Scope::Spectrum) {
             assert_eq!(
@@ -858,7 +866,19 @@ fn the_ir_view_keeps_the_transfer_measurement_keys() {
     }
     // What reads the frequency plot, or changes only how it is drawn.
     for chord in [
-        "K", "Shift+K", "P", "Shift+P", "Alt+P", "Alt+N", "Alt+D", "Z", "E", "U", "J", "M", "B",
+        "K",
+        "Shift+K",
+        "P",
+        "Shift+P",
+        "Right",
+        "Shift+Right",
+        "Alt+D",
+        "Z",
+        "E",
+        "U",
+        "J",
+        "M",
+        "B",
     ] {
         let own = m
             .bindings()
@@ -903,4 +923,67 @@ fn an_overlay_scope_takes_only_its_own_chords() {
         m.lookup_over(None, Scope::Transfer, c("R")),
         Some(CommandId::ResetAverage)
     );
+}
+
+/// The side arrows step the cursor between peaks (Shift: notches) where a curve has them,
+/// Ctrl on them pans frequency everywhere, and the 3D view's own orbit its camera.
+#[test]
+fn side_arrows_step_peaks_and_ctrl_pans() {
+    let m = Keymap::default();
+    let c = |s: &str| Chord::parse(s).expect(s);
+    for scope in [Scope::Transfer, Scope::Spectrum, Scope::Distortion] {
+        for (chord, want) in [
+            ("Right", CommandId::NextPeak),
+            ("Left", CommandId::PrevPeak),
+            ("Shift+Right", CommandId::NextNotch),
+            ("Shift+Left", CommandId::PrevNotch),
+        ] {
+            assert_eq!(
+                m.lookup(scope, c(chord)),
+                Some(want),
+                "{chord} in {scope:?}"
+            );
+        }
+    }
+    for scope in Scope::ALL {
+        assert_eq!(
+            m.lookup(scope, c("Ctrl+Right")),
+            Some(CommandId::PanRight),
+            "{scope:?}"
+        );
+        assert_eq!(
+            m.lookup(scope, c("Ctrl+Left")),
+            Some(CommandId::PanLeft),
+            "{scope:?}"
+        );
+    }
+    assert_eq!(
+        m.lookup(Scope::Spectrograph3d, c("Left")),
+        Some(CommandId::PanLeft)
+    );
+    assert_eq!(
+        m.lookup(Scope::Spectrograph3d, c("Right")),
+        Some(CommandId::PanRight)
+    );
+    // Without peaks to step to, the plain and shifted side arrows are free.
+    for scope in [
+        Scope::Ir,
+        Scope::Spl,
+        Scope::Programme,
+        Scope::Spectrograph3d,
+    ] {
+        for chord in ["Shift+Left", "Shift+Right"] {
+            assert_eq!(m.lookup(scope, c(chord)), None, "{chord} in {scope:?}");
+        }
+    }
+    for scope in [Scope::Ir, Scope::Spl, Scope::Programme, Scope::Dynamics] {
+        assert_eq!(m.lookup(scope, c("Left")), None, "{scope:?}");
+    }
+    // The comparison cursor's steps are the palette's.
+    for cmd in [CommandId::CursorLeft, CommandId::CursorRight] {
+        assert!(
+            m.bindings().iter().all(|b| b.command != cmd),
+            "{cmd:?} has a key"
+        );
+    }
 }

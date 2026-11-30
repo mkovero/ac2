@@ -116,8 +116,10 @@ pub fn defaults() -> Vec<Binding> {
         (C::Sessions, S::Global, alt(K::S)),
         // Ctrl+S: save is rare enough for a Ctrl chord, and it is the key every editor uses.
         (C::SessionSave, S::Global, cmd(K::S)),
-        (C::PanLeft, S::Global, k(K::ArrowLeft)),
-        (C::PanRight, S::Global, k(K::ArrowRight)),
+        // Ctrl on the side arrows pans frequency, as Ctrl on the level arrows pans level: the
+        // plain side arrows are the cursor's steps along the curve, used far more often.
+        (C::PanLeft, S::Global, cmd(K::ArrowLeft)),
+        (C::PanRight, S::Global, cmd(K::ArrowRight)),
         (C::ResetView, S::Global, k(K::Home)),
         // The level (vertical) axis of the focused pane, beside the frequency axis's keys:
         // Ctrl+I / Ctrl+O zoom it as I / O zoom frequency, Ctrl on the arrows that move the
@@ -148,13 +150,10 @@ pub fn defaults() -> Vec<Binding> {
         // End: back to the live measurement from a selected trace, the end of the list the
         // traces are stepped through (Esc only stops: a reflex must not move the selection).
         (C::SelectLive, S::Global, k(K::End)),
-        // Shift+T, a step on from T (the plot's chrome): the comparison cursor, which
-        // Shift+←/→ move.
+        // Shift+T, a step on from T (the plot's chrome): the comparison cursor.
         (C::ToggleCursor, S::Global, sh(K::T)),
         // Shift+E: the notifications (errors, warnings) behind the toasts.
         (C::Notifications, S::Global, sh(K::E)),
-        (C::CursorLeft, S::Global, sh(K::ArrowLeft)),
-        (C::CursorRight, S::Global, sh(K::ArrowRight)),
         (C::Slot1, S::Global, cmd(K::Num1)),
         (C::Slot2, S::Global, cmd(K::Num2)),
         (C::Slot3, S::Global, cmd(K::Num3)),
@@ -226,26 +225,26 @@ pub fn defaults() -> Vec<Binding> {
         (C::SmoothFiner, S::Spectrum, sh(K::K)),
         (C::PhaseView, S::Transfer, sh(K::P)),
         // The cursor's jumps and mark, alike on every pane with a response or a spectrum
-        // (the sweep pane's are along its fundamental): Alt+P to a peak, as
-        // P tracks them, Alt+N to a notch; Shift with either goes down in frequency, as
-        // Shift goes back with V and G. Alt+D drops the mark (Δ: the cursor then reads its
+        // (the sweep pane's are along its fundamental): the side arrows step it to the next
+        // peak up or down in frequency, the way the curve runs on screen; Shift on them
+        // to a notch, the other extreme. Alt+D drops the mark (Δ: the cursor then reads its
         // differences from there), Alt+Shift+D clears it; Esc stays the stimulus's stop.
-        (C::NextPeak, S::Transfer, alt(K::P)),
-        (C::PrevPeak, S::Transfer, alt_sh(K::P)),
-        (C::NextNotch, S::Transfer, alt(K::N)),
-        (C::PrevNotch, S::Transfer, alt_sh(K::N)),
+        (C::NextPeak, S::Transfer, k(K::ArrowRight)),
+        (C::PrevPeak, S::Transfer, k(K::ArrowLeft)),
+        (C::NextNotch, S::Transfer, sh(K::ArrowRight)),
+        (C::PrevNotch, S::Transfer, sh(K::ArrowLeft)),
         (C::CursorMark, S::Transfer, alt(K::D)),
         (C::ClearMark, S::Transfer, alt_sh(K::D)),
-        (C::NextPeak, S::Spectrum, alt(K::P)),
-        (C::PrevPeak, S::Spectrum, alt_sh(K::P)),
-        (C::NextNotch, S::Spectrum, alt(K::N)),
-        (C::PrevNotch, S::Spectrum, alt_sh(K::N)),
+        (C::NextPeak, S::Spectrum, k(K::ArrowRight)),
+        (C::PrevPeak, S::Spectrum, k(K::ArrowLeft)),
+        (C::NextNotch, S::Spectrum, sh(K::ArrowRight)),
+        (C::PrevNotch, S::Spectrum, sh(K::ArrowLeft)),
         (C::CursorMark, S::Spectrum, alt(K::D)),
         (C::ClearMark, S::Spectrum, alt_sh(K::D)),
-        (C::NextPeak, S::Distortion, alt(K::P)),
-        (C::PrevPeak, S::Distortion, alt_sh(K::P)),
-        (C::NextNotch, S::Distortion, alt(K::N)),
-        (C::PrevNotch, S::Distortion, alt_sh(K::N)),
+        (C::NextPeak, S::Distortion, k(K::ArrowRight)),
+        (C::PrevPeak, S::Distortion, k(K::ArrowLeft)),
+        (C::NextNotch, S::Distortion, sh(K::ArrowRight)),
+        (C::PrevNotch, S::Distortion, sh(K::ArrowLeft)),
         (C::CursorMark, S::Distortion, alt(K::D)),
         (C::ClearMark, S::Distortion, alt_sh(K::D)),
         (C::ResetAverage, S::Transfer, k(K::R)),
@@ -320,6 +319,9 @@ pub fn defaults() -> Vec<Binding> {
         (C::SpectrographSpan, S::Spectrograph3d, sh(K::B)),
         (C::Peaks, S::Spectrograph3d, k(K::P)),
         (C::Offset, S::Spectrograph3d, k(K::J)),
+        // The plain side arrows orbit the 3D camera: no cursor runs along a curve there.
+        (C::PanLeft, S::Spectrograph3d, k(K::ArrowLeft)),
+        (C::PanRight, S::Spectrograph3d, k(K::ArrowRight)),
         (C::TiltUp, S::Spectrograph3d, k(K::PageUp)),
         (C::TiltDown, S::Spectrograph3d, k(K::PageDown)),
         // The spike spacing on the spectrum's smoothing keys: K coarser (looser), Shift+K
@@ -431,7 +433,7 @@ pub fn hints(scope: Scope) -> &'static [Hint] {
                     hint(C::NextTrace, "select trace", 80),
                     hint(C::NextView, "view", 75),
                     hint(C::ReferenceHarmonics, "reference", 60),
-                    hint(C::NextPeak, "next peak", 56),
+                    hint(C::PrevPeak, "peak", 56),
                     hint(C::CursorMark, "mark", 52),
                     hint(C::MaximisePane, "maximise", 50),
                     hint(C::ClosePane, "close pane", 40),

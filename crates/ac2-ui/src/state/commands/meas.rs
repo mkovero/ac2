@@ -216,6 +216,11 @@ impl AppState {
                 Err(why) => self.warn(why),
             },
             C::NewMeasurement => self.open_new_measurement(self.layout.focus, keymap),
+            // A spectrograph alone draws no trace colour, only its colour map: there the
+            // same key steps what the pane shows in colour.
+            C::NextColour | C::PrevColour if self.layout.focused().shows_spectrograph() => {
+                self.spectrograph_colours(Err(if c == C::NextColour { 1 } else { -1 }), out)
+            }
             C::NextColour | C::PrevColour => self.step_colour(c == C::NextColour, out),
             C::EditMeas => {
                 // A focused Programme pane shows no measurement, so the selection is not what

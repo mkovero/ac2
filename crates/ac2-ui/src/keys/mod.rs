@@ -189,8 +189,8 @@ commands! {
     PlotChrome => "plot_chrome", "Plot chrome", [Global];
     ZoomIn => "zoom_in", "Zoom in", [Global];
     ZoomOut => "zoom_out", "Zoom out", [Global];
-    PanLeft => "pan_left", "Pan left", [Global];
-    PanRight => "pan_right", "Pan right", [Global];
+    PanLeft => "pan_left", "Pan left", [Global, Spectrograph3d];
+    PanRight => "pan_right", "Pan right", [Global, Spectrograph3d];
     ResetView => "reset_view", "Reset zoom", [Global];
     LevelZoomIn => "level_zoom_in", "Zoom level in", [Global];
     LevelZoomOut => "level_zoom_out", "Zoom level out", [Global];
@@ -309,11 +309,11 @@ commands! {
     TargetLoudness => "target_loudness", "Loudness shift…", [Transfer];
     CoherenceMask => "coherence_mask", "Coherence mask", [Transfer];
     CoherencePlacement => "coherence_placement", "Coherence placement", [Transfer];
-    LegendTopLeft => "legend_top_left", "Legend top-left", [Transfer, Spectrum, Distortion];
-    LegendTopRight => "legend_top_right", "Legend top-right", [Transfer, Spectrum, Distortion];
-    LegendBottomLeft => "legend_bottom_left", "Legend bottom-left", [Transfer, Spectrum, Distortion];
-    LegendBottomRight => "legend_bottom_right", "Legend bottom-right", [Transfer, Spectrum, Distortion];
-    LegendHide => "legend_hide", "Show/hide legend", [Transfer, Spectrum, Distortion];
+    LegendTopLeft => "legend_top_left", "Legend top-left", [Transfer, Spectrum, Distortion, Spectrograph3d];
+    LegendTopRight => "legend_top_right", "Legend top-right", [Transfer, Spectrum, Distortion, Spectrograph3d];
+    LegendBottomLeft => "legend_bottom_left", "Legend bottom-left", [Transfer, Spectrum, Distortion, Spectrograph3d];
+    LegendBottomRight => "legend_bottom_right", "Legend bottom-right", [Transfer, Spectrum, Distortion, Spectrograph3d];
+    LegendHide => "legend_hide", "Show/hide legend", [Transfer, Spectrum, Distortion, Spectrograph3d];
     Average => "average", "Average power", [Transfer];
     AverageComplex => "average_complex", "Average complex", [Transfer];
     AverageCoherence => "average_coherence", "Average coherence-weighted", [Transfer];

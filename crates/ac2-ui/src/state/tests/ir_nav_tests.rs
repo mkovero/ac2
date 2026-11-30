@@ -86,8 +86,8 @@ fn the_ir_pane_zooms_and_pans_time_and_value() {
     assert!(close(r, 0.5 - 2.0 / 3.0, 0.5 + 2.0 / 3.0), "{r:?}");
     t.key("Home");
     assert_eq!(live(&t).time_ms, None);
-    // →: a tenth of the span, on a round step.
-    t.key("Right");
+    // Ctrl+→: a tenth of the span, on a round step.
+    t.key("Ctrl+Right");
     assert!(close(live(&t).time_ms.expect("panned"), -0.3, 1.7));
     t.key("Home");
     // The wheel about t = 0, a quarter of the way along: it stays there.
@@ -186,7 +186,7 @@ fn the_ir_cursor_reads_time_and_value() {
     t.st.apply(Msg::Command(CommandId::ToggleCursor), &t.keys);
     assert_eq!(cursor(&t), Some(0.5));
     assert_eq!(reading(&t).as_deref(), Some("0.5 ms · 0 FS"));
-    t.key("Shift+Left");
+    t.st.apply(Msg::Command(CommandId::CursorLeft), &t.keys);
     assert!((cursor(&t).expect("on") - 0.4).abs() < 1e-9);
     assert_eq!(reading(&t).as_deref(), Some("0.4 ms · +0.0500 FS"));
     // A click: on the nearest sample.
@@ -248,7 +248,7 @@ fn the_sweep_ir_view_has_its_own_navigation() {
     assert_eq!(t.st.ir_target(), None);
     let before = axes(&t, IrPane::Sweep);
     t.key("I");
-    t.key("Shift+Right");
+    t.key("Ctrl+Right");
     assert_eq!(axes(&t, IrPane::Sweep), before);
 }
 

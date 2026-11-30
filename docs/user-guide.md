@@ -1645,7 +1645,7 @@ whose measurement has since been deleted comes back empty, of its kind.
 
 ### Zoom, pan and the level axis
 
-The frequency axis is shared by the panes: **I** / **O** zoom, **←** / **→** pan, **Home**
+The frequency axis is shared by the panes: **I** / **O** zoom, **Ctrl+←** / **Ctrl+→** pan, **Home**
 resets to its **home range**; the wheel zooms about the pointer, a drag pans. The home
 range is 20 Hz – 20 kHz, and with a stream above 48 kHz it runs up to half the sample
 rate: 48 kHz at 96 kHz, 96 kHz at 192 kHz (a 44.1 or 48 kHz stream ends in its converter's
@@ -1743,12 +1743,12 @@ the bars. On its Goniometer view no grid takes the grid and traces only the **L*
 labels; the correlation chip stays at every step. The theme is in
 Settings › Display and the palette (*Theme*).
 
-#### Cursor jumps and the mark (Alt+P, Alt+N, Alt+D)
+#### Cursor jumps and the mark (←/→, Shift+←/→, Alt+D)
 
 On a transfer magnitude, a spectrum or a sweep response pane the comparison cursor
 (**Shift+T**) can jump, along the focused pane's curve only (no other pane stands in):
-**Alt+P** to the next peak up in frequency, **Alt+Shift+P** to the one below, **Alt+N** /
-**Alt+Shift+N** the same for notches. A jump turns the cursor on when it is off. It reads
+**→** to the next peak up in frequency, **←** to the one below, **Shift+→** /
+**Shift+←** the same for notches. A jump turns the cursor on when it is off. It reads
 one curve, the one peak tracking follows: the selected curve when the pane draws it,
 else the pane's own; on a sweep pane the fundamental of the run it shows. It reads that curve as drawn (smoothed, with its offset, without
 blanked or invalid columns) and only the part the pane shows: a peak off screen is not
@@ -1865,14 +1865,14 @@ The transfer pane's IR views and the sweep pane's IR views share keys and mouse 
 | Action | Time axis | Value axis |
 |---|---|---|
 | zoom | **I** / **O** and the wheel (about the pointer; the keys about the cursor while it is in view) | **Ctrl+I** / **Ctrl+O**, **Ctrl+wheel** |
-| pan | **←** / **→**, a drag | **Ctrl+↑** / **Ctrl+↓**, **Shift+wheel** |
+| pan | **Ctrl+←** / **Ctrl+→**, a drag | **Ctrl+↑** / **Ctrl+↓**, **Shift+wheel** |
 | show all | **Home**: the whole IR | **Shift+Home**: the whole IR, the value axis framing the curve (linear: ±110 % of its peak; log / ETC: from the noise to the peak); **G** into an IR view, or its first IR, does the same |
 | defaults | **Ctrl+Home**: the whole IR, ±110 % of the peak, −60 … +3 dB | |
 
 - The value axis is amplitude in FS (linear) or dB re the peak (log, ETC).
 - Time zooms no closer than four samples and pans at most one IR length outside the IR.
-- A click (or **Shift+T**, palette *Comparison cursor*) puts a time cursor; **Shift+←/→** step
-  it (a sample when zoomed in, else 1/100 of the span); it reads `1.25 ms · +0.500 FS` or
+- A click (or **Shift+T**, palette *Comparison cursor*) puts a time cursor; palette *Cursor
+  left* / *Cursor right* step it (a sample when zoomed in, else 1/100 of the span); it reads `1.25 ms · +0.500 FS` or
   `1.25 ms · −12.3 dB` on the cursor values' plate, under the origin line at the plot's
   right edge until you drag it ([Moving the plates and their text
   size](#moving-the-plates-and-their-text-size)). **T** hides the cursor and its plate with
@@ -2127,8 +2127,9 @@ alone ([spectrograph.md](design/spectrograph.md)). Frequency runs across on the 
 axis, time down with the newest at the top, level as colour (viridis by default). The colour
 bar spans the pane's level axis, so the level-axis keys change the colours.
 
-- The palette (`spectrograph colours`, `magma`, …) picks the colour map of the pane's
-  measurement: viridis, magma, inferno, cividis, grey or ice. Magma, inferno and grey stay
+- **Shift+C** on a pane showing the spectrograph alone (flat or 3D) steps the colour map of
+  the pane's measurement (palette *Previous colour* steps back), and the palette
+  (`spectrograph colours`, `magma`, …) picks one: viridis, magma, inferno, cividis, grey or ice. Magma, inferno and grey stay
   dark for most of their range, easier on the eyes in a dark room; ice (deep blue to pale
   blue) is made for the 3D view; all six are perceptual (brighter is always louder) and
   colour-blind safe. The measurement keeps it (`ac2 meas set
@@ -2170,7 +2171,7 @@ per frequency and moment, as tall as its level. **G** once more is the spectrum 
 
 | Key | In the 3D view |
 |---|---|
-| **← / →** | orbit the camera left / right (15° a step, ±80°) |
+| **← / →** (or **Ctrl+← / →**) | orbit the camera left / right (15° a step, ±80°) |
 | **PageUp / PageDown** | tilt up / down (5° a step, 2° … 75°) |
 | **I / O** | dolly in / out |
 | **Home** | reset the camera (frequency left to right, just above the floor) |
@@ -2191,7 +2192,7 @@ per frequency and moment, as tall as its level. **G** once more is the spectrum 
 - **Mouse**: drag orbits and tilts (a drag down looks from higher; **Settings › Display ›
   Invert vertical drag** off: a drag up does, touch the same), the wheel or a pinch dollies; Ctrl+wheel and
   Shift+wheel still zoom and pan the level range. The camera is kept with the pane and the
-  measurement's layout. The cursor's steps (Shift+←/→) do nothing here: the cursor is put
+  measurement's layout. The palette's cursor steps do nothing here: the cursor is put
   with the mouse.
 - **Stereo, the lake mirror**: compare a second live spectrum into the pane's measurement
   (**C**, e.g. the right channel into the left's pane) and the 3D view draws it mirrored
@@ -3040,7 +3041,7 @@ Beside the panes, one tree lists every measurement with what it owns
   of their own in list order (unused hues first, then shades, grey last); a moved trace takes
   its new measurement's colours. Deleting a measurement leaves the others' colours alone.
 - **Shift+C** steps the selected measurement to the next colour no other measurement has
-  (grey last); palette *Previous colour* steps back. The daemon keeps it (sessions,
+  (grey last; on a pane showing a spectrograph alone it steps that pane's colour map instead); palette *Previous colour* steps back. The daemon keeps it (sessions,
   autosave), so every app shows it. `ac2 meas set <meas> --colour 1…8|grey|auto`. A math
   trace takes its measurement's colours.
 
@@ -3154,7 +3155,7 @@ as a level difference. A locked trace keeps its offset.
 - Overlays are drawn relative to the selected trace's measured delay, so relative arrival
   between traces stays visible.
 - A click (or **Shift+T**, palette *Comparison cursor*) puts the comparison cursor, synchronised
-  across panes; **Shift+←/→** move it.
+  across panes; palette *Cursor left* / *Cursor right* step it.
 - **C** on a pane ticks other measurements into it: their groups draw behind its lead
   (an Imported trace draws nowhere: move it under a measurement first).
 - **M** averages the shown stored traces of the focused transfer pane's group (power; complex and
@@ -4223,7 +4224,7 @@ the time before.
   longest window (2 min … 2 h) up to the newest second, its last 4 hours rebuilt by the
   daemon for a restarted or second app. A new log clears it.
 - **The strip as a graph**, over the whole log the daemon keeps (48 hours): the **wheel**
-  zooms time about the pointer, a **drag** pans it, **I** / **O** zoom and **←** / **→** pan
+  zooms time about the pointer, a **drag** pans it, **I** / **O** zoom and **Ctrl+←** / **Ctrl+→** pan
   the focused pane's strip. Looking back, the caption at its top right says
   **`history · 14:02–15:10 · Home: live`** (local times; seconds under 10 minutes, "loading"
   while the span is fetched) and the axis reads the clock; **Home** returns to live. Older
@@ -4231,8 +4232,8 @@ the time before.
   else each point the **highest** of its seconds, red if any of them was over.
 - **A click on the strip** puts its **cursor** there, as on every graph: a line in the
   cursor's colour that stays at that time until it is moved or turned off. **Shift+T**
-  turns it off and on (on: at the middle of the span shown), **Shift+←** / **Shift+→** step
-  it, **I** / **O** zoom about it; with the strip shown and the SPL pane focused these keys
+  turns it off and on (on: at the middle of the span shown), palette *Cursor left* / *Cursor
+  right* step it, **I** / **O** zoom about it; with the strip shown and the SPL pane focused these keys
   are the strip's. Its values are on the **cursor values plate**: the second (or
   `16:42:00–16:43:00 · highest` span), then a row per window with its Leq, limit and state
   (`LAeq 15 min  101.0 dB SPL · limit 100.0 dB SPL · over`; dBFS, signed, on an uncalibrated
@@ -4906,8 +4907,8 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | `T` | Plot chrome | `plot_chrome` |
 | `I` | Zoom in | `zoom_in` |
 | `O` | Zoom out | `zoom_out` |
-| `←` | Pan left | `pan_left` |
-| `→` | Pan right | `pan_right` |
+| `Ctrl+←` | Pan left | `pan_left` |
+| `Ctrl+→` | Pan right | `pan_right` |
 | `Home` | Reset zoom | `reset_view` |
 | `Ctrl+I` | Zoom level in | `level_zoom_in` |
 | `Ctrl+O` | Zoom level out | `level_zoom_out` |
@@ -4917,8 +4918,6 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | `Ctrl+Home` | Reset axes | `level_reset` |
 | `Shift+T` | Comparison cursor | `toggle_cursor` |
 | `C` | Compare… | `compare` |
-| `Shift+←` | Cursor left | `cursor_left` |
-| `Shift+→` | Cursor right | `cursor_right` |
 | `Ctrl+1` | Capture pane to slot 1 | `slot_1` |
 | `Ctrl+2` | Capture pane to slot 2 | `slot_2` |
 | `Ctrl+3` | Capture pane to slot 3 | `slot_3` |
@@ -4990,10 +4989,10 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | `Shift+K` | Smoothing finer | `smooth_finer` |
 | `Alt+K` | Resolution coarser | `resolution_coarser` |
 | `Alt+Shift+K` | Resolution finer | `resolution_finer` |
-| `Alt+P` | Next peak | `next_peak` |
-| `Alt+Shift+P` | Previous peak | `prev_peak` |
-| `Alt+N` | Next notch | `next_notch` |
-| `Alt+Shift+N` | Previous notch | `prev_notch` |
+| `→` | Next peak | `next_peak` |
+| `←` | Previous peak | `prev_peak` |
+| `Shift+→` | Next notch | `next_notch` |
+| `Shift+←` | Previous notch | `prev_notch` |
 | `Alt+D` | Cursor mark | `cursor_mark` |
 | `Alt+Shift+D` | Clear cursor mark | `clear_mark` |
 | `P` | Peaks | `peaks` |
@@ -5009,10 +5008,10 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | `J` | Set offset… | `offset` |
 | `K` | Smoothing coarser | `smooth_coarser` |
 | `Shift+K` | Smoothing finer | `smooth_finer` |
-| `Alt+P` | Next peak | `next_peak` |
-| `Alt+Shift+P` | Previous peak | `prev_peak` |
-| `Alt+N` | Next notch | `next_notch` |
-| `Alt+Shift+N` | Previous notch | `prev_notch` |
+| `→` | Next peak | `next_peak` |
+| `←` | Previous peak | `prev_peak` |
+| `Shift+→` | Next notch | `next_notch` |
+| `Shift+←` | Previous notch | `prev_notch` |
 | `Alt+D` | Cursor mark | `cursor_mark` |
 | `Alt+Shift+D` | Clear cursor mark | `clear_mark` |
 | `B` | Spectrum style | `spectrum_style` |
@@ -5055,10 +5054,10 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 
 | Keys | Command | `keys.toml` |
 |---|---|---|
-| `Alt+P` | Next peak | `next_peak` |
-| `Alt+Shift+P` | Previous peak | `prev_peak` |
-| `Alt+N` | Next notch | `next_notch` |
-| `Alt+Shift+N` | Previous notch | `prev_notch` |
+| `→` | Next peak | `next_peak` |
+| `←` | Previous peak | `prev_peak` |
+| `Shift+→` | Next notch | `next_notch` |
+| `Shift+←` | Previous notch | `prev_notch` |
 | `Alt+D` | Cursor mark | `cursor_mark` |
 | `Alt+Shift+D` | Clear cursor mark | `clear_mark` |
 | `G` | Next view | `next_view` |
@@ -5086,6 +5085,8 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 
 | Keys | Command | `keys.toml` |
 |---|---|---|
+| `←` | Pan left | `pan_left` |
+| `→` | Pan right | `pan_right` |
 | `R` | Reset averaging | `reset_average` |
 | `S` | Start/stop | `start_stop` |
 | `J` | Set offset… | `offset` |
@@ -5130,6 +5131,8 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | Transfer stack | `transfer_stack` |
 | Theme | `cycle_theme` |
 | Clear compare | `clear_compare` |
+| Cursor left | `cursor_left` |
+| Cursor right | `cursor_right` |
 | Move trace to slot… | `trace_slot` |
 | Rename trace… | `trace_rename` |
 | Export trace… | `trace_export` |
@@ -5226,7 +5229,7 @@ The least used go first on a narrow pane; `G/Shift+G` steps the pane's views for
 | Spectrum / RTA | `S` start/stop · `P` peaks · `G/Shift+G` view · `K` smoothing · `Shift+Home` fit level · `Ctrl+1` capture · `W` maximise · `H` all keys |
 | Transfer: impulse response view | `G/Shift+G` view · `S` start/stop · `X` find delay · `,/.` delay · `R` reset · `I` zoom time · `Shift+Home` fit level · `H` all keys |
 | SPL | `G/Shift+G` view · `Shift+F` F/S/I · `Z` A/C/Z · `Shift+L` windows · `W` maximise · `H` all keys |
-| Sweep / distortion | `Shift+S` new sweep · `V` select trace · `G/Shift+G` view · `E` reference · `Alt+P` next peak · `Alt+D` mark · `W` maximise · `Q` close pane · `H` all keys |
+| Sweep / distortion | `Shift+S` new sweep · `V` select trace · `G/Shift+G` view · `E` reference · `←/→` peak · `Alt+D` mark · `W` maximise · `Q` close pane · `H` all keys |
 | Programme | `R` reset · `Shift+R` reset all · `G/Shift+G` view · `T` grid · `W` maximise · `Q` close pane · `H` all keys |
 | Inputs list row | `R` reset · `Shift+R` reset all · `Tab` measurements · `Shift+Tab` back · `H` all keys |
 | Spatial walk | `Shift+W` walks · `Space` stimulus · `W` maximise · `Q` close pane · `H` all keys |

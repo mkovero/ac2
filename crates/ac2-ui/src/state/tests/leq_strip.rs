@@ -89,7 +89,7 @@ fn keys_walk_the_strip_and_fetch_what_is_not_held() {
     assert!(step >= 1 && f64::from(step) <= (to - from) / 100.0);
     assert!(t.st.strip_view(pane, MeasId(4), None).loading);
     // The same span again: already asked.
-    assert_eq!(span_asked(&t.key("ArrowRight")), None);
+    assert_eq!(span_asked(&t.key("Ctrl+ArrowRight")), None);
     // Its reply: the strip draws it.
     let n = ((b - a) / f64::from(step)) as u64;
     t.conn(ConnEvent::LeqSpan {
@@ -100,9 +100,9 @@ fn keys_walk_the_strip_and_fetch_what_is_not_held() {
     let v = t.st.strip_view(pane, MeasId(4), None);
     assert!(!v.loading);
     assert_eq!(v.points.map(|p| p.step()), Some(step));
-    // ← moves a tenth of the span back.
+    // Ctrl+← moves a tenth of the span back.
     let before = t.st.leq_panes.strips[&pane];
-    t.key("ArrowLeft");
+    t.key("Ctrl+ArrowLeft");
     let after = t.st.leq_panes.strips[&pane];
     assert!((before.0 - after.0 - (before.1 - before.0) / 10.0).abs() < 1e-6);
     // I zooms in again.
@@ -223,16 +223,21 @@ fn a_click_places_the_strip_cursor_and_the_cursor_keys_move_it() {
     t.key("I");
     let (a, b) = t.st.leq_panes.strips[&pane];
     assert!(((49_700.0 - a) / (b - a) - k).abs() < 1e-9, "{a}..{b}");
-    // Shift+→ / ← step it by a step of the log's points, within the span.
+    // The cursor steps (the palette's) move it by a step of the log's points, within the
+    // span.
     let hz = t.st.view.cursor_hz;
-    t.key("Shift+ArrowRight");
+    let step = |t: &mut T, c: CommandId| {
+        let keys = t.keys.clone();
+        t.st.apply(Msg::Command(c), &keys);
+    };
+    step(&mut t, CommandId::CursorRight);
     let stepped = t.st.leq_panes.cursors[&pane];
     assert!(stepped > 49_700.0 && stepped <= b, "{stepped}");
     assert_eq!((stepped - 49_700.0).fract(), 0.0, "whole seconds");
-    t.key("Shift+ArrowLeft");
+    step(&mut t, CommandId::CursorLeft);
     assert_eq!(t.st.leq_panes.cursors[&pane], 49_700.0);
     for _ in 0..500 {
-        t.key("Shift+ArrowRight");
+        step(&mut t, CommandId::CursorRight);
     }
     assert_eq!(t.st.leq_panes.cursors[&pane], b);
     // Shift+T: off, then on at the middle of what is shown.

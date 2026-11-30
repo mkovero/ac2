@@ -21,11 +21,11 @@ fn transfer(s: &AppState) -> ac2_scene::tf::TfScene {
 
 /// From an empty daemon, on the measurement made and stopped (its curve holds still): the
 /// rig's mic path is flat to the eye but its last average is ragged at the top, where the
-/// stimulus stopped feeding it. Alt+P puts the cursor on a peak, a second Alt+P on a higher
-/// one and Alt+Shift+P back; Alt+D marks it, Alt+N goes on to a notch above, and the
-/// readout reads the cursor against the mark on the measurement's curve, with no comb from
-/// a peak to a notch; Alt+P to the next peak reads what the curve says of the comb that
-/// spacing would make.
+/// stimulus stopped feeding it. → puts the cursor on a peak, a second → on a higher one
+/// and ← back; Alt+D marks it, Shift+→ goes on to a notch above, and the readout reads
+/// the cursor against the mark on the measurement's curve, with no comb from a peak to a
+/// notch; → to the next peak reads what the curve says of the comb that spacing would
+/// make.
 /// Alt+Shift+D clears the mark.
 #[test]
 fn cursor_jumps_and_mark_from_an_empty_daemon() -> R {
@@ -37,17 +37,17 @@ fn cursor_jumps_and_mark_from_an_empty_daemon() -> R {
     })?;
     assert_eq!(d.st.view.cursor_hz, None);
 
-    d.key("Alt+P");
+    d.key("ArrowRight");
     let first = d.st.view.cursor_hz.ok_or("a peak")?;
-    d.key("Alt+P");
+    d.key("ArrowRight");
     let second = d.st.view.cursor_hz.ok_or("cursor")?;
     assert!(second > first, "{first} → {second}");
-    d.key("Alt+Shift+P");
+    d.key("ArrowLeft");
     assert_eq!(d.st.view.cursor_hz, Some(first));
 
     d.key("Alt+D");
     assert_eq!(d.st.view.cursor_mark_hz, Some(first));
-    d.key("Alt+N");
+    d.key("Shift+ArrowRight");
     let notch = d.st.view.cursor_hz.ok_or("cursor")?;
     assert!(notch > first, "{first} → {notch}");
     let s = transfer(&d.st);
@@ -63,7 +63,7 @@ fn cursor_jumps_and_mark_from_an_empty_daemon() -> R {
     // Peak to peak spaces one, if the curve repeats the spacing. This ripple is the
     // average's noise, so whether a third peak falls one spacing beyond is chance from run
     // to run: either verdict, but nothing else (the scene's tests pin which is which).
-    d.key("Alt+P");
+    d.key("ArrowRight");
     let peak = d.st.view.cursor_hz.ok_or("cursor")?;
     assert!(peak > notch, "{notch} → {peak}");
     let m = transfer(&d.st).mark.ok_or("mark readout")?;

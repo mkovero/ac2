@@ -50,17 +50,17 @@ fn jumps_mark_and_delta_on_the_transfer_pane() {
     t.go(PaneKind::Transfer);
     assert_eq!(t.st.view.cursor_hz, None);
     // A jump turns the cursor on, on the peak.
-    t.key("Alt+P");
+    t.key("ArrowRight");
     assert_eq!(cursor(&t), 1000.0);
     // Nothing higher stands out: the cursor stays, and a toast says why.
-    t.key("Alt+P");
+    t.key("ArrowRight");
     assert_eq!(cursor(&t), 1000.0);
     assert_eq!(t.last_toast(), "no higher peak in view stands out by 3 dB");
-    t.key("Alt+N");
+    t.key("Shift+ArrowRight");
     assert_eq!(cursor(&t), 4000.0);
     t.key("Alt+D");
     assert_eq!(t.st.view.cursor_mark_hz, Some(4000.0));
-    t.key("Alt+Shift+P");
+    t.key("ArrowLeft");
     assert_eq!(cursor(&t), 1000.0);
     let theme = Theme::dark();
     let s = crate::scenes::transfer(&t.st, t.pane(PaneKind::Transfer), &theme, SIZE, now());
@@ -81,7 +81,7 @@ fn jumps_mark_and_delta_on_the_transfer_pane() {
     );
     // Above the setting's prominence the 6 dB features are passed by.
     t.st.view.jump_prominence_db = 10.0;
-    t.key("Alt+Shift+N");
+    t.key("Shift+ArrowLeft");
     assert_eq!(t.st.view.cursor_hz, None);
     assert_eq!(t.last_toast(), "no lower notch in view stands out by 10 dB");
 }
@@ -100,13 +100,13 @@ fn jumps_on_the_spectrum_pane_and_outside_the_view() {
     t.conn(with_traces(vec![sp.clone()]));
     t.conn(bumpy(&sp));
     t.go(PaneKind::Spectrum);
-    t.key("Alt+Shift+N");
+    t.key("Shift+ArrowLeft");
     assert_eq!(cursor(&t), 4000.0);
     t.key("Alt+D");
-    t.key("Alt+P");
+    t.key("ArrowRight");
     // Up from the notch: nothing; the peak is below it.
     assert_eq!(cursor(&t), 4000.0);
-    t.key("Alt+Shift+P");
+    t.key("ArrowLeft");
     assert_eq!(cursor(&t), 1000.0);
     let s = crate::scenes::spectrum(
         &t.st,
@@ -122,7 +122,7 @@ fn jumps_on_the_spectrum_pane_and_outside_the_view() {
         lo: 2000.0,
         hi: 20_000.0,
     });
-    t.key("Alt+Shift+P");
+    t.key("ArrowLeft");
     assert_eq!(cursor(&t), 1000.0);
     assert_eq!(t.last_toast(), "no lower peak in view stands out by 3 dB");
 }
@@ -170,15 +170,15 @@ fn jumps_and_mark_on_the_sweep_pane() {
     assert_eq!(t.st.scope(), Scope::Distortion);
     let near = |t: &T, hz: f64| (cursor(t) / hz - 1.0).abs() < 1e-9;
     t.st.view.cursor_hz = None;
-    t.key("Alt+P");
+    t.key("ArrowRight");
     assert!(near(&t, 1000.0), "{}", cursor(&t));
-    t.key("Alt+P");
+    t.key("ArrowRight");
     assert!(near(&t, 1000.0));
     assert_eq!(t.last_toast(), "no higher peak in view stands out by 3 dB");
     t.key("Alt+D");
-    t.key("Alt+N");
+    t.key("Shift+ArrowRight");
     assert!(near(&t, 1000.0), "no notch above the peak");
-    t.key("Alt+Shift+N");
+    t.key("Shift+ArrowLeft");
     assert!(near(&t, 250.0), "{}", cursor(&t));
     let s = sweep_scene(&t);
     let m = s.mark.as_ref().expect("mark readout");
@@ -194,7 +194,7 @@ fn jumps_and_mark_on_the_sweep_pane() {
     assert!(sweep_scene(&t).mark.is_none());
     // The impulse response has no response curve: the jump says where it works.
     t.key("G");
-    t.key("Alt+P");
+    t.key("ArrowRight");
     assert!(near(&t, 250.0));
     assert_eq!(t.last_toast(), ac2_scene::cursor_jump::NO_PANE);
 }

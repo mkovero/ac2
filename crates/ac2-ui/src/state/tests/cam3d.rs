@@ -137,8 +137,12 @@ fn camera_limits_hold() {
 fn cursor_steps_are_inert_compare_opens_and_the_cursor_toggles() {
     let mut t = on_3d();
     let freq = t.st.view.freq;
+    for c in [CommandId::CursorLeft, CommandId::CursorRight] {
+        t.st.apply(Msg::Command(c), &t.keys);
+    }
+    // No notch to step to: Shift on the side arrows is free in the 3D view.
     for k in ["Shift+ArrowLeft", "Shift+ArrowRight"] {
-        t.key(k);
+        assert!(t.key(k).is_empty(), "{k}");
     }
     // C picks what hangs mirrored below the floor, as it picks what 2D draws behind.
     t.key("C");

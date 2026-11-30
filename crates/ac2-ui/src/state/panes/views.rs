@@ -235,6 +235,16 @@ impl View {
             && self.modes.spectrum == ac2_scene::view::SpectrumMode::Spectrograph3d
     }
 
+    /// A spectrum pane drawing its spectrograph alone, flat or in 3D: no curve on it.
+    pub fn shows_spectrograph(&self) -> bool {
+        use ac2_scene::view::SpectrumMode;
+        self.kind == PaneKind::Spectrum
+            && matches!(
+                self.modes.spectrum,
+                SpectrumMode::Spectrograph | SpectrumMode::Spectrograph3d
+            )
+    }
+
     /// The keys that act while this view has the focus: an IR has its own (time axis, IR
     /// mode), the 3D spectrograph its own (camera), the kind's otherwise.
     pub fn scope(&self, three_d: bool) -> Scope {

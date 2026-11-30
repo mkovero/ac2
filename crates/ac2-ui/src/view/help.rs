@@ -213,7 +213,7 @@ const DIGITS: [Key; 9] = [
 
 /// Opposite steps shown on one row (`↑/↓ Stimulus level ±1 dB`) when their keys fit the
 /// key column side by side.
-const PAIRS: [(CommandId, CommandId, &str); 21] = {
+const PAIRS: [(CommandId, CommandId, &str); 23] = {
     use CommandId as C;
     [
         (C::LevelUp, C::LevelDown, "Stimulus level ±1 dB"),
@@ -223,6 +223,8 @@ const PAIRS: [(CommandId, CommandId, &str); 21] = {
         (C::ZoomIn, C::ZoomOut, "Zoom in/out"),
         (C::PanLeft, C::PanRight, "Pan left/right"),
         (C::CursorLeft, C::CursorRight, "Cursor left/right"),
+        (C::PrevPeak, C::NextPeak, "Previous/next peak"),
+        (C::PrevNotch, C::NextNotch, "Previous/next notch"),
         (C::NudgeEarlier, C::NudgeLater, "Delay −/+0.1 ms"),
         (C::DelayDown, C::DelayUp, "Delay −/+1 sample"),
         (C::DelayDownFine, C::DelayUpFine, "Delay −/+0.1 sample"),
@@ -296,7 +298,11 @@ const KEY_COLUMN_CHARS: usize = 11;
 pub(crate) fn help_rows(keymap: &Keymap, active: Scope) -> Vec<HelpRow> {
     let mut rows = Vec::new();
     if active != Scope::Global {
-        let pane = scope_rows(keymap, active, |_| true);
+        // The 3D view's own pan keys orbit: they are listed with the camera's below.
+        let pane = scope_rows(keymap, active, |c| {
+            active != Scope::Spectrograph3d
+                || !matches!(c, CommandId::PanLeft | CommandId::PanRight)
+        });
         if !pane.is_empty() || active == Scope::Walk {
             rows.push(HelpRow::Header(format!("{} pane", active.title())));
             rows.extend(pane);
@@ -333,15 +339,21 @@ pub(crate) fn help_rows(keymap: &Keymap, active: Scope) -> Vec<HelpRow> {
                             || (c == CommandId::PanLeft && x == CommandId::PanRight)
                             || (c == CommandId::ZoomIn && x == CommandId::ZoomOut)
                     };
-                    rows.extend(scope_rows(keymap, Scope::Global, keep).into_iter().map(
-                        |r| match r {
-                            HelpRow::Bind { keys, .. } => HelpRow::Bind {
-                                keys,
-                                title: title.into(),
-                            },
-                            h => h,
+                    // The view's own keys for a step where it has them, else the global ones,
+                    // which act on the camera there too.
+                    let own = scope_rows(keymap, Scope::Spectrograph3d, keep);
+                    let bound = if own.is_empty() {
+                        scope_rows(keymap, Scope::Global, keep)
+                    } else {
+                        own
+                    };
+                    rows.extend(bound.into_iter().map(|r| match r {
+                        HelpRow::Bind { keys, .. } => HelpRow::Bind {
+                            keys,
+                            title: title.into(),
                         },
-                    ));
+                        h => h,
+                    }));
                 }
                 rows.extend(CAMERA_MOUSE.iter().map(|(keys, title)| HelpRow::Bind {
                     keys: (*keys).into(),

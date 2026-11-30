@@ -167,7 +167,7 @@ fn the_ir_view_has_the_transfer_measurement_keys() {
     ));
     t.key("Esc");
     // Smoothing, peaks and the cursor jumps belong to the frequency plot.
-    for key in ["K", "Shift+K", "P", "Alt+P", "Alt+N", "B"] {
+    for key in ["K", "Shift+K", "P", "ArrowRight", "Shift+ArrowRight", "B"] {
         assert!(t.key(key).is_empty(), "{key}");
     }
     assert_eq!(t.st.view.cursor_hz, None);
@@ -190,7 +190,7 @@ fn a_cursor_jump_reads_the_focused_pane_only() {
     assert_ne!(t.st.pane_modes(pane).transfer, TransferView::Magnitude);
     assert_eq!(t.st.scope(), Scope::Transfer);
     assert!(t.st.layout.lead(PaneKind::Spectrum).is_some());
-    t.key("Alt+P");
+    t.key("ArrowRight");
     assert_eq!(t.st.view.cursor_hz, None);
     assert_eq!(t.last_toast(), ac2_scene::cursor_jump::NO_PANE);
 }

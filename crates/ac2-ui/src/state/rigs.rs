@@ -341,9 +341,12 @@ impl AppState {
         };
         let focused = pane(self.layout.focus);
         let free = matches!(self.overlay, Overlay::None) && self.rig.input_pick.is_none();
+        // The colour keys step a spectrograph's colour map, the focused pane's measurement's.
+        let spectrograph = self.layout.focused().shows_spectrograph();
         let pane_command = |c: CommandId| {
             let s = c.scopes();
-            !s.contains(&Scope::Global) && !s.contains(&Scope::Inputs)
+            (!s.contains(&Scope::Global) && !s.contains(&Scope::Inputs))
+                || (spectrograph && matches!(c, CommandId::NextColour | CommandId::PrevColour))
         };
         match msg {
             Msg::Conn(r, _) | Msg::OnRig(r, _) => *r,
