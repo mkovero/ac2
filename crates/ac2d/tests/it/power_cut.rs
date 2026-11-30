@@ -577,3 +577,38 @@ fn a_damaged_trace_costs_only_itself() {
         h.shutdown();
     }
 }
+
+/// A start that set a session meter's log aside writes the autosave, though nothing is
+/// edited: the manifest then names the meter's new log, so the next start restores it
+/// rather than finding the old file missing and starting yet another log.
+#[test]
+fn a_start_that_set_a_log_aside_names_the_new_one() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("rig");
+    seed(&dir);
+    let a = dir.join("autosave");
+    let log_of = |meas| {
+        let m = ac2_traces::session::read_manifest(&a).unwrap();
+        a.join(&m.spl_logs.iter().find(|l| l.meas == meas).unwrap().file)
+    };
+    let m = ac2_traces::session::read_manifest(&a).unwrap();
+    let meas = m.spl_logs.iter().find(|l| l.bands.is_some()).unwrap().meas;
+    let spl = log_of(meas);
+    std::fs::write(&spl, b"").unwrap();
+    let (h, _backend) = start("power-cut-aside-1", &dir);
+    let (mut c, _sub) = connect(&h, &[b"evt"]);
+    assert_eq!(kinds(&damaged(&mut c)), [StateFile::SplLog]);
+    drop(c);
+    h.shutdown();
+
+    let new = log_of(meas);
+    assert_ne!(new, spl, "the manifest names the new log");
+    assert!(new.exists());
+    let (h, _backend) = start("power-cut-aside-2", &dir);
+    let (mut c, _sub) = connect(&h, &[b"evt"]);
+    let d = damaged(&mut c);
+    assert!(d.is_empty(), "nothing set aside again: {d:?}");
+    drop(c);
+    h.shutdown();
+    assert_eq!(log_of(meas), new, "the new log carried on");
+}

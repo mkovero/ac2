@@ -67,6 +67,9 @@ impl Control {
             return;
         }
         let (restored, damage) = autosave::restore(&dir);
+        // A restore that left anything out (a file set aside) names on disk what the
+        // session no longer holds: the meter's new log goes unnamed until it is written.
+        let whole = damage.is_empty();
         for d in damage {
             self.note_damage(d);
         }
@@ -109,13 +112,16 @@ impl Control {
                     from.display(),
                     epoch.0
                 );
+                // Read from the previous manifest (the current one gone), what is on disk is
+                // not what a restart reads first.
+                let as_read = whole && !salvaged && from == dir.join(ac2_traces::session::MANIFEST);
                 let fp = self.fingerprint();
                 let specs = self.spl_log_specs(MeasScope::Session, &logs);
                 if let Some(a) = self.autosave.as_mut() {
-                    a.restored((!salvaged).then_some(fp), specs);
+                    a.restored(as_read.then_some(fp), specs);
                 }
                 self.set_autosave(AutosaveState::Saved, Some(at));
-                if salvaged {
+                if !as_read {
                     self.autosave_changed();
                 }
                 self.start_working(true);
