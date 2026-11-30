@@ -379,3 +379,33 @@ fn the_coherence_placement_of_a_stack_is_its_magnitude_panes() {
     t.st.apply(Msg::Command(CommandId::CoherencePlacement), &t.keys);
     assert_eq!(t.st.coherence_placement(), CoherencePlacement::Pane);
 }
+
+/// The IR view of one curve draws no legend: its legend commands say so rather than do
+/// nothing, and leave the pane's legend settings alone.
+#[test]
+fn the_legend_commands_of_a_one_curve_ir_view_say_there_is_none() {
+    let mut t = T::fresh();
+    t.connect(rig());
+    select(&mut t, 2);
+    t.conn(super::ir_nav_tests::ir_event(2));
+    let pane = t.st.layout.focus;
+    t.st.layout.view_mut(pane).expect("the pane").modes.transfer =
+        TransferView::Ir(ac2_scene::view::IrMode::Linear);
+    assert!(t.st.ir_draws_one_curve(pane));
+    let before = t.st.pane_modes(pane);
+    for c in [CommandId::LegendHide, CommandId::LegendBottomLeft] {
+        t.st.apply(Msg::Command(c), &t.keys);
+        assert!(
+            t.last_toast()
+                .starts_with("legend: the IR view of one curve"),
+            "{}",
+            t.last_toast()
+        );
+    }
+    assert_eq!(t.st.pane_modes(pane), before);
+    // In the magnitude view the legend is there to hide.
+    t.st.layout.view_mut(pane).expect("the pane").modes.transfer = TransferView::Magnitude;
+    assert!(!t.st.ir_draws_one_curve(pane));
+    t.st.apply(Msg::Command(CommandId::LegendHide), &t.keys);
+    assert!(t.st.pane_modes(pane).legend_hidden);
+}

@@ -52,6 +52,17 @@ impl AppState {
         }
     }
 
+    /// Pane `pane` is a transfer pane in an impulse-response view drawing a single curve,
+    /// which has no legend ([`ac2_scene::ir::overlay::ir_overlay_scene`]).
+    pub(crate) fn ir_draws_one_curve(&self, pane: PaneId) -> bool {
+        let ir = self.layout.view(pane).is_some_and(|v| {
+            v.kind == PaneKind::Transfer && matches!(v.modes.transfer, TransferView::Ir(_))
+        });
+        ir && usize::from(self.pane_meas(pane).is_some())
+            + crate::scenes::stored_irs(self, pane).len()
+            <= 1
+    }
+
     /// The pane whose legend speaks for pane `id`: the top of a transfer stack's column,
     /// else `id` itself.
     pub(in crate::state) fn legend_pane(&self, mut id: PaneId) -> PaneId {

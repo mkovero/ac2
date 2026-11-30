@@ -165,6 +165,17 @@ impl AppState {
                 });
             }
             C::CoherencePlacement => self.toggle_coherence_placement(self.layout.focus),
+            C::LegendTopLeft
+            | C::LegendTopRight
+            | C::LegendBottomLeft
+            | C::LegendBottomRight
+            | C::LegendHide
+                if self.ir_draws_one_curve(self.layout.focus) =>
+            {
+                // The IR view of one curve draws no legend: there is nothing to move or
+                // hide, and a silent key would read as broken.
+                self.warn("legend: the IR view of one curve has none (a stored trace drawn over it brings one)");
+            }
             C::LegendTopLeft => self.snap_legend(LegendCorner::TopLeft),
             C::LegendTopRight => self.snap_legend(LegendCorner::TopRight),
             C::LegendBottomLeft => self.snap_legend(LegendCorner::BottomLeft),
