@@ -5,8 +5,9 @@
 //! started the meter (or never before a shutdown, then at the shutdown's last append).
 //! Unnamed in the manifest, the next start sets it aside and the meter begins a new one:
 //! one more file per start, and the history never carried on. So each write thread keeps
-//! the manifest it last put on disk and, after every job and tick, writes it again when the
-//! files it names are not the logs' files any more. That rewrite is the manifest alone
+//! the manifest it last put on disk and, after every job and tick and at shutdown, writes it
+//! again when the files it names are not the logs' files any more. That rewrite is the manifest
+//! alone
 //! ([`session::rewrite_autosave`]): no trace is exported again, nothing else is written.
 
 use std::path::Path;
