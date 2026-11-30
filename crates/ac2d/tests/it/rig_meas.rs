@@ -19,7 +19,7 @@ use common::*;
 
 const T: Duration = Duration::from_secs(10);
 
-fn start(name: &str, dir: &Path) -> (Handle, ac2_audio::FakeBackend) {
+pub(crate) fn start(name: &str, dir: &Path) -> (Handle, ac2_audio::FakeBackend) {
     init_log();
     let backend = manual_rig();
     let mut cfg = config(backend.clone(), inproc(&unique(name)));
@@ -35,7 +35,7 @@ fn start(name: &str, dir: &Path) -> (Handle, ac2_audio::FakeBackend) {
     (Daemon::start(cfg).unwrap(), backend)
 }
 
-fn rig_meter(name: &str) -> MeasConfig {
+pub(crate) fn rig_meter(name: &str) -> MeasConfig {
     MeasConfig {
         scope: MeasScope::Rig,
         ..spl(name, 1)
@@ -72,11 +72,11 @@ fn listed(c: &mut Client) -> Vec<(u32, String, MeasScope)> {
     v
 }
 
-fn rig_json(dir: &Path) -> serde_json::Value {
+pub(crate) fn rig_json(dir: &Path) -> serde_json::Value {
     serde_json::from_slice(&std::fs::read(dir.join("rig.json")).unwrap()).unwrap()
 }
 
-fn log_total(c: &mut Client, meas: MeasId) -> u64 {
+pub(crate) fn log_total(c: &mut Client, meas: MeasId) -> u64 {
     c.spl_log_page(Command::SplLogGet {
         meas,
         log: SplLogWhich::Current,
@@ -635,158 +635,4 @@ fn a_rig_meter_changed_while_starting_keeps_the_paired_rigs() {
     );
     let peers: Vec<RigPeer> = serde_json::from_value(rj["peers"].clone()).unwrap();
     assert_eq!(peers, [peer], "the paired rig is still in the rig settings");
-}
-
-/// The rig log directory's SPL log files (the band logs left out).
-fn rig_log_files(dir: &Path) -> Vec<String> {
-    let spl = dir.join("rig-logs").join(ac2_traces::session::SPL_DIR);
-    let mut v: Vec<String> = std::fs::read_dir(spl)
-        .map(|d| {
-            d.flatten()
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .filter(|n| n.ends_with(".csv") && !n.ends_with(".bands.csv"))
-                .collect()
-        })
-        .unwrap_or_default();
-    v.sort();
-    v
-}
-
-/// The rig log manifest's (meter, file) pairs.
-fn manifest_logs(dir: &Path) -> Vec<(u32, String)> {
-    let m = ac2_traces::session::read_manifest(&dir.join("rig-logs")).unwrap();
-    m.spl_logs
-        .iter()
-        .map(|l| (l.meas.0, l.file.clone()))
-        .collect()
-}
-
-/// One start of a daemon whose rig meter 1 is in the rig settings, running: the audio
-/// opened, the meter metering until its log holds `rows` more rows than it came back with. Returns
-/// the log's rows and the `leq` windows' measured seconds from a frame after them.
-fn meter_one_start(name: &str, dir: &Path, rows: u64) -> (Vec<SplLogRow>, Vec<f32>) {
-    let (h, backend) = start(name, dir);
-    let (mut c, sub) = connect(&h, &[b"d/1/leq"]);
-    c.ok(Command::StreamOpen {
-        config: stream(false),
-    });
-    // Running from the rig settings: nothing here edits the meter.
-    assert!(c.meas(MeasId(1)).running);
-    let want = log_total(&mut c, MeasId(1)) + rows;
-    let mut d = driver(&backend);
-    let deadline = Instant::now() + T;
-    while log_total(&mut c, MeasId(1)) < want {
-        assert!(Instant::now() < deadline, "the rig meter never logged");
-        run(&mut d, 0.5);
-    }
-    let page = c.spl_log_page(Command::SplLogGet {
-        meas: MeasId(1),
-        log: SplLogWhich::Current,
-        from: 0,
-        max: 10_000,
-    });
-    let measured = loop {
-        run(&mut d, 0.5);
-        if let Some(f) = sub.frame(
-            Duration::from_millis(200),
-            |f| matches!(&f.data, ac2_proto::FrameData::Leq(l) if l.meta.logged > page.total),
-        ) && let ac2_proto::FrameData::Leq(l) = f.data
-        {
-            break l.measured;
-        }
-        assert!(Instant::now() < deadline, "no leq frame");
-    };
-    drop((c, sub));
-    shutdown_driving(h, Some(d));
-    (page.rows, measured)
-}
-
-/// A rig meter provisioned in the rig settings with no log manifest beside it (a fresh
-/// host, a lost manifest) and never edited: the first start writes the manifest, so the
-/// next start carries its log on in the same file, its Leq windows holding both runs.
-#[test]
-fn a_rig_meter_without_a_manifest_carries_its_log_into_the_next_start() {
-    let dir = tempfile::tempdir().unwrap();
-    let (h, _backend) = start("rig-meas-nomanifest-0", dir.path());
-    let (mut c, _sub) = connect(&h, &[]);
-    c.ok(Command::MeasCreate {
-        config: rig_meter("Stage"),
-    });
-    // Saved running: the starts below change nothing a manifest would name.
-    c.ok(Command::MeasStart { meas: MeasId(1) });
-    drop(c);
-    h.shutdown();
-    // The rig settings alone, as provisioned.
-    std::fs::remove_dir_all(dir.path().join("rig-logs")).unwrap();
-
-    let (first, _) = meter_one_start("rig-meas-nomanifest-1", dir.path(), 3);
-    assert!(first.iter().all(|r| r.run == 0), "{first:?}");
-    let files = rig_log_files(dir.path());
-    assert_eq!(files.len(), 1, "{files:?}");
-
-    let (rows, measured) = meter_one_start("rig-meas-nomanifest-2", dir.path(), 2);
-    assert_eq!(
-        rig_log_files(dir.path()),
-        files,
-        "the log went on in its file"
-    );
-    assert!(
-        rows.len() > first.len() && rows.iter().any(|r| r.run >= 1),
-        "the log carried on: {} rows after {}, runs {:?}",
-        rows.len(),
-        first.len(),
-        rows.iter().map(|r| r.run).collect::<Vec<_>>()
-    );
-    let before: f32 = rows
-        .iter()
-        .filter(|r| r.run == 0)
-        .map(|r| r.measured.0 as f32)
-        .sum();
-    assert!(before > 0.0);
-    assert!(
-        measured[0] > before + 0.5,
-        "the minute window holds the first start's {before} s and the new run: {measured:?}"
-    );
-}
-
-/// A manifest naming a measurement that is not a rig meter in the rig settings: its log
-/// file is left where it is, the manifest is written without it, and the rig meter that is
-/// still there carries on in its file.
-#[test]
-fn a_manifest_entry_of_no_rig_meter_is_left_on_disk() {
-    let dir = tempfile::tempdir().unwrap();
-    let (h, _backend) = start("rig-meas-unknown-0", dir.path());
-    let (mut c, _sub) = connect(&h, &[]);
-    for name in ["Stage", "Gone"] {
-        c.ok(Command::MeasCreate {
-            config: rig_meter(name),
-        });
-    }
-    c.ok(Command::MeasStart { meas: MeasId(1) });
-    drop(c);
-    h.shutdown();
-    let (first, _) = meter_one_start("rig-meas-unknown-1", dir.path(), 3);
-    let both = manifest_logs(dir.path());
-    assert_eq!(both.len(), 2, "{both:?}");
-    let gone = both.iter().find(|(m, _)| *m == 2).unwrap().1.clone();
-    let kept = both.iter().find(|(m, _)| *m == 1).unwrap().1.clone();
-
-    let mut rj = rig_json(dir.path());
-    let meters = rj["meters"].as_array_mut().unwrap();
-    meters.retain(|m| m["config"]["name"] != "Gone");
-    assert_eq!(meters.len(), 1);
-    std::fs::write(
-        dir.path().join("rig.json"),
-        serde_json::to_vec_pretty(&rj).unwrap(),
-    )
-    .unwrap();
-
-    let (rows, _) = meter_one_start("rig-meas-unknown-2", dir.path(), 2);
-    assert!(
-        rows.len() > first.len() && rows.iter().any(|r| r.run >= 1),
-        "the kept meter's log carried on"
-    );
-    let rig_logs = dir.path().join("rig-logs");
-    assert!(rig_logs.join(&gone).exists(), "{gone} left where it was");
-    assert_eq!(manifest_logs(dir.path()), [(1, kept.clone())]);
 }

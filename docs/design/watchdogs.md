@@ -118,6 +118,7 @@ Reads, when a file is damaged:
 | autosave `session.json` reads, but holds items this build refuses (a check added since) | each refused item (measurement, trace, SPL log, plan, walk) alone is taken out, then what depended on it, and kept as a session of its own in `<autosave>.set-aside-<unix s>/`; a measurement's traces stay, filed under no measurement (as `meas.delete` keeping them), its EQ curves and SPL log go with it; the rest is restored and written back without them; one damage entry per item, naming it and the reason |
 | a trace, or an SPL / band log without its header | that file alone is moved to `<autosave>.damaged-files/`; the trace is left out, the meter starts a new log or goes on without its band history |
 | rig meters' log manifest | as the autosave; the rig meters (from `rig.json`) run either way |
+| a log file no meter carries on (in `spl/` but not named by the manifest read, or none read; named for a meter no longer there; one that cannot be appended to) | moved to `<dir>.unnamed-files/` as `<file>.unnamed-<unix s>`, never deleted; the meter starts a new log, and the manifest is written at once so the next start carries that one on |
 | `working.json` | set aside; the session reads as untitled |
 | network `server.key` | set aside, a new pair generated (clients must pin it again) |
 | `authorized_clients` | the lines that parse are kept and the file rewritten with them, the original set aside |

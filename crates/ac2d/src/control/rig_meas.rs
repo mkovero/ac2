@@ -404,7 +404,7 @@ impl Control {
             self.note_damage(d);
         }
         let had_manifest = read.is_some();
-        let (mut spl_logs, resume): (Vec<_>, Vec<SplLogOnDisk>) =
+        let (mut spl_logs, mut resume): (Vec<_>, Vec<SplLogOnDisk>) =
             read.map(|r| (r.data.spl_logs, r.logs)).unwrap_or_default();
         spl_logs.retain(|l| {
             let known = saved.iter().any(|m| m.id == l.info.meas);
@@ -415,7 +415,7 @@ impl Control {
                     .map_or("-", |r| r.file.as_str());
                 tracing::warn!(
                     "rig SPL log manifest names measurement {}, not a rig meter in the rig \
-                     settings: its log {file} is left where it is, unread",
+                     settings: its log {file} is set aside, unread",
                     l.info.meas.0
                 );
             }
@@ -439,6 +439,28 @@ impl Control {
                 super::load_check::check_session(&data).unwrap_or_default()
             }
         };
+        resume.retain(|r| data.spl_logs.iter().any(|l| l.info.meas == r.meas));
+        if let Some(l) = logs.as_ref() {
+            // What the manifest written below will not name, its sweep would delete: a log
+            // of a run that never wrote one, or of a meter whose log is not read back.
+            let keep: Vec<String> = resume
+                .iter()
+                .flat_map(|r| {
+                    [r.file.clone(), ac2_traces::log_mark::rel_of(&r.file)]
+                        .into_iter()
+                        .chain(r.bands.as_ref().map(|b| b.file.clone()))
+                })
+                .collect();
+            let aside = l.set_aside_unnamed(&keep);
+            if !aside.is_empty() {
+                tracing::warn!(
+                    "{} file(s) in {} no rig SPL meter carries on are set aside in {}",
+                    aside.len(),
+                    l.dir().join(ac2_traces::session::SPL_DIR).display(),
+                    crate::autosave::unnamed_dir(l.dir()).display()
+                );
+            }
+        }
         for l in data.spl_logs {
             self.set_spl_log(l.info.meas, crate::leq_log::LeqLog::restored(l));
         }

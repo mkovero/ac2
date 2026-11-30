@@ -291,8 +291,9 @@ pub fn set_aside_into(path: &Path, into: &Path, name: &str, tag: &str) -> io::Re
     Ok(to)
 }
 
-/// Whether file name `name` is one [`set_aside_as`] gives (`damaged` or `v<version>`):
-/// a directory swept of files it no longer names keeps these, kept for the operator.
+/// Whether file name `name` is one [`set_aside_as`] gives (`damaged`, `unnamed` or
+/// `v<version>`): a directory swept of files it no longer names keeps these, kept for the
+/// operator.
 pub fn is_set_aside(name: &str) -> bool {
     let Some((_, tail)) = name.rsplit_once('.') else {
         return false;
@@ -301,7 +302,7 @@ pub fn is_set_aside(name: &str) -> bool {
         return false;
     };
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    let tag_ok = tag == "damaged" || tag.strip_prefix('v').is_some_and(digits);
+    let tag_ok = tag == "damaged" || tag == "unnamed" || tag.strip_prefix('v').is_some_and(digits);
     let stamp_ok = match stamp.split_once('-') {
         Some((t, n)) => digits(t) && digits(n),
         None => digits(stamp),
@@ -343,6 +344,7 @@ mod tests {
             "4-5.csv.damaged-1795646484",
             "4-5.csv.damaged-1795646484-2",
             "spl_4-5.csv.v2-1795646484",
+            "spl_4-5.csv.unnamed-1795646484",
         ] {
             assert!(is_set_aside(n), "{n}");
         }
@@ -354,6 +356,7 @@ mod tests {
             "x.vx-1",
             "x.damaged-",
             "x.damaged-1-",
+            "x.unnamed-",
         ] {
             assert!(!is_set_aside(n), "{n}");
         }

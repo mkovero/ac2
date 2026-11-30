@@ -9,6 +9,8 @@
 //! <dir>.v<N>                an autosave of session format N that this build cannot read, set aside
 //! <dir>.damaged-<time>      an unreadable autosave, set aside
 //! <dir>.damaged-files/      trace and log files an autosave named but could not read
+//! <dir>.unnamed-files/      log files no meter carries on (left by a run whose manifest
+//!                           never named them, or a log that could not be appended to)
 //! <dir>.set-aside-<time>    the items of a readable autosave this build refuses, a session
 //! <dir>.unrestored          the autosave a `--no-restore` start did not load
 //! ```
@@ -174,6 +176,46 @@ fn whole(e: &SessionError, path: &Path, to: Option<PathBuf>, what: &str) -> Dama
     d
 }
 
+/// Moves file `rel` of `dir` into directory `into` as `<rel flattened>.<tag>-<time>`, out of
+/// reach of the sweep that deletes the files a manifest no longer names; set aside under
+/// that name where it lies (which the sweep also leaves) when it cannot be moved there.
+fn move_aside(dir: &Path, rel: &str, into: &Path, tag: &str) -> std::io::Result<PathBuf> {
+    let from = dir.join(rel);
+    let flat = rel.replace(['/', '\\'], "_");
+    fs::create_dir_all(into)
+        .and_then(|()| ac2_paths::set_aside_into(&from, into, &flat, tag))
+        .or_else(|e| {
+            tracing::warn!(
+                "autosave: cannot move {} to {}: {e}; set aside where it is",
+                from.display(),
+                into.display()
+            );
+            ac2_paths::set_aside_as(&from, tag)
+        })
+}
+
+/// The directory [`set_unnamed_aside`] moves files into.
+pub(crate) fn unnamed_dir(dir: &Path) -> PathBuf {
+    sibling(dir, "", ".unnamed-files")
+}
+
+/// Sets aside the log files `rels` of `dir` that no meter carries on, so that no write's
+/// sweep deletes a log the daemon did not end itself: into [`unnamed_dir`], tagged
+/// `unnamed`. Returns those set aside.
+pub(crate) fn set_unnamed_aside(dir: &Path, rels: &[String]) -> Vec<PathBuf> {
+    let into = unnamed_dir(dir);
+    rels.iter()
+        .filter(|r| dir.join(r).is_file())
+        .filter_map(|r| match move_aside(dir, r, &into, "unnamed") {
+            Ok(to) => Some(to),
+            Err(e) => {
+                tracing::warn!("autosave: cannot set {} aside: {e}", dir.join(r).display());
+                None
+            }
+        })
+        .collect()
+}
+
 /// Moves the files a lenient read left out (`dropped`, relative to `dir`) out of the
 /// autosave, where the next write would delete them as unnamed: into `<dir>.damaged-files/`,
 /// each named `<file>.damaged-<time>`; a log of another format version, which is not
@@ -195,17 +237,7 @@ pub(crate) fn set_dropped_aside(dir: &Path, dropped: Vec<Dropped>) -> Vec<Damage
                 .old_version
                 .map_or_else(|| "damaged".into(), |v| format!("v{v}"));
             let from = dir.join(&d.file);
-            let flat = d.file.replace(['/', '\\'], "_");
-            let moved = fs::create_dir_all(into)
-                .and_then(|()| ac2_paths::set_aside_into(&from, into, &flat, &tag))
-                .or_else(|e| {
-                    tracing::warn!(
-                        "autosave: cannot move {} to {}: {e}; set aside where it is",
-                        from.display(),
-                        into.display()
-                    );
-                    ac2_paths::set_aside_as(&from, &tag)
-                });
+            let moved = move_aside(dir, &d.file, into, &tag);
             let (set_aside_as, what) = match moved {
                 Ok(to) => (Some(to), "left out"),
                 Err(_) if !from.exists() => (None, "left out"),
@@ -388,8 +420,17 @@ impl Writer {
                 let mut files = SplFiles::new(dir.clone(), Instant::now())
                     .reporting(done.clone())
                     .waking(waker);
+                // With nobody to report to (the rig logs) the thread keeps the manifest
+                // itself; the autosave's control thread follows its own writes.
+                let keeps = done.is_none();
+                let mut kept: Option<rig_logs::Kept> = None;
                 loop {
-                    let job = match files.due() {
+                    let due = files
+                        .due()
+                        .into_iter()
+                        .chain(kept.as_ref().and_then(rig_logs::Kept::due))
+                        .min();
+                    let job = match due {
                         Some(at) => rx.recv_timeout(at.saturating_duration_since(Instant::now())),
                         None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
                     };
@@ -408,6 +449,10 @@ impl Writer {
                             } else {
                                 tracing::debug!("saved to {}", dir.display());
                             }
+                            if keeps {
+                                let named = result.is_ok().then_some(linked);
+                                kept = Some(rig_logs::Kept::new(data, named, Instant::now()));
+                            }
                             if let Some(done) = &done {
                                 let _ = done.send(ControlMsg::Autosaved {
                                     result: Box::new(result),
@@ -417,7 +462,18 @@ impl Writer {
                         Ok(Job::Run(work)) => work(),
                         Ok(Job::Marks) => files.marks(),
                         Err(RecvTimeoutError::Timeout) => files.tick(Instant::now()),
-                        Err(RecvTimeoutError::Disconnected) => break,
+                        Err(RecvTimeoutError::Disconnected) => {
+                            // The last rows may start a file (a band log's first): named
+                            // before the thread ends.
+                            files.append_all();
+                            if let Some(k) = kept.as_mut() {
+                                k.follow(&dir, &files, Instant::now());
+                            }
+                            break;
+                        }
+                    }
+                    if let Some(k) = kept.as_mut() {
+                        k.follow(&dir, &files, Instant::now());
                     }
                 }
                 files.close_all();

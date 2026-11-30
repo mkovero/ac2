@@ -295,6 +295,7 @@ impl SplFiles {
                     f.info = s.info.clone();
                     continue;
                 }
+                let given = resume.as_ref().map(|r| r.file.clone());
                 let resume = resume.filter(|_| !spl_new);
                 if let Some(old) = self.files.remove(&key) {
                     self.close(old);
@@ -318,11 +319,30 @@ impl SplFiles {
                 }
                 let resumed = resume.is_some_and(|r| self.resume(&mut f, r));
                 if !resumed {
+                    if let Some(file) = given {
+                        self.set_aside_unresumed(kind, file);
+                    }
                     spl_new = kind == Kind::Spl;
                     self.start(s.meas, &mut f);
                 }
                 self.files.insert(key, f);
             }
+        }
+    }
+
+    /// A restored log's file this log does not carry on in (it starts a new one): set aside,
+    /// as the next write's sweep would delete it unnamed.
+    fn set_aside_unresumed(&self, kind: Kind, file: String) {
+        let mut rels = vec![file];
+        if kind == Kind::Spl {
+            rels.push(log_mark::rel_of(&rels[0]));
+        }
+        for to in super::set_unnamed_aside(&self.dir, &rels) {
+            tracing::warn!(
+                "autosave: a {} log not carried on is set aside as {}",
+                kind.name(),
+                to.display()
+            );
         }
     }
 

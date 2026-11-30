@@ -173,3 +173,74 @@ fn a_log_of_another_version_is_set_aside_by_its_version() {
     assert_eq!(fs::read_to_string(aside).expect("aside"), old, "kept whole");
     assert!(!path.exists());
 }
+
+/// A restored log whose file cannot be carried on (shorter than when it was read) starts a
+/// new file; the old one and its mark are set aside, never left to a write's sweep.
+#[test]
+fn a_log_file_not_carried_on_is_set_aside() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let dir = root.path().join("a");
+    let spl = dir.join(ac2_traces::session::SPL_DIR);
+    fs::create_dir_all(&spl).expect("spl");
+    fs::write(spl.join("1-5.csv"), b"cut short").expect("log");
+    fs::write(spl.join("1-5.csv.mark"), b"mark").expect("mark");
+    let log: SharedLog = Arc::new(Mutex::new(LeqLog::from_rows(Vec::new(), Vec::new())));
+    let mut files = SplFiles::new(dir.clone(), Instant::now());
+    files.apply(vec![spec(
+        &log,
+        Some(Resume {
+            file: "spl/1-5.csv".into(),
+            rows: 0,
+            complete_len: 4096,
+        }),
+    )]);
+    let new = files.path_of(MeasId(1)).expect("a new file");
+    assert_ne!(new, spl.join("1-5.csv"));
+    assert!(!spl.join("1-5.csv").exists());
+    let mut aside: Vec<String> = fs::read_dir(unnamed_dir(&dir))
+        .expect("set aside")
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    aside.sort();
+    assert_eq!(aside.len(), 2, "{aside:?}");
+    assert!(
+        aside[0].starts_with("spl_1-5.csv.mark.unnamed-"),
+        "{aside:?}"
+    );
+    assert!(aside[1].starts_with("spl_1-5.csv.unnamed-"), "{aside:?}");
+    files.close_all();
+}
+
+/// The rig manifest its write thread keeps: a failed write is tried again after RETRY,
+/// not before, and a log file started after the write is named by a write of its own.
+#[test]
+fn the_kept_rig_manifest_retries_and_names_a_new_file() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let dir = root.path().join("rig-logs");
+    // A file where the directory goes: the write fails until it is gone.
+    fs::write(&dir, b"in the way").expect("blocker");
+    let mut files = SplFiles::new(dir.clone(), Instant::now());
+    let t0 = Instant::now();
+    let mut k = rig_logs::Kept::new(super::tests::with_meter(1), None, t0);
+    assert_eq!(k.due(), Some(t0 + RETRY));
+    fs::remove_file(&dir).expect("unblock");
+    k.follow(&dir, &files, t0 + Duration::from_secs(1));
+    assert!(!dir.join(MANIFEST).exists(), "not before RETRY");
+    k.follow(&dir, &files, t0 + RETRY);
+    assert!(dir.join(MANIFEST).exists(), "tried again");
+    assert_eq!(k.due(), None);
+    assert!(
+        session::read_manifest(&dir)
+            .expect("read")
+            .spl_logs
+            .is_empty()
+    );
+
+    let log: SharedLog = Arc::new(Mutex::new(LeqLog::from_rows(Vec::new(), Vec::new())));
+    files.apply(vec![spec(&log, None)]);
+    k.follow(&dir, &files, t0 + RETRY);
+    let m = session::read_manifest(&dir).expect("read");
+    assert_eq!(m.spl_logs.len(), 1, "the new file named");
+    files.close_all();
+}

@@ -364,13 +364,15 @@ What the run does and says:
   new file; the original kept as `<name>.v3-<time>` (band: `.v2-`), a hard link to it. A log
   without room is refused, the rest converted, and the run exits non-zero; so does a `--logs`
   directory with no log in it, converted or not (`<dir>: nothing to convert`: a wrong path).
-- A second run changes nothing and exits 0.
+- A second run changes nothing; it exits 0 where nothing was refused (see the next point).
 - A non-zero exit is not a failed run by itself: a host that still holds files of older
   versions (sidecars at 2 or 3, logs inside set-aside `autosave.vN` directories, which `--logs`
   on the data directory walks too) has each of them refused by name and the rest converted.
   Read the lines, not the exit code.
-- A rehearsal on copies needs its own `XDG_RUNTIME_DIR` (an empty directory): with the
-  daemon's, the lock check refuses while the daemon runs. A host with no data directory (the
+- A rehearsal on copies needs a runtime directory of its own: set `AC2_RUNTIME_DIR` to an
+  empty directory the user owns (it wins over `XDG_RUNTIME_DIR`, which counts only when
+  `AC2_RUNTIME_DIR` is unset). With the daemon's, the lock check refuses while the daemon
+  runs. A host with no data directory (the
   netboot Pi 4) takes `--rig` only.
 
 Keep its output in the deploy log. Dry run of a sidecar first, on one real sidecar, on the host
@@ -400,9 +402,13 @@ included: the converter is the way back, not a delete.
   where the log manifest names it: the autosave's for a session meter, `session.json` in the
   rig-logs directory for a rig meter (its id with a log file that reads back, the meter still
   in `rig.json` under that id). Otherwise that meter begins a new log with its Leq windows
-  empty and the old file is left where it is. A daemon writes the rig manifest at every start,
-  so a host that had none (a provisioned `rig.json`) begins new logs once and continues them
-  from then on. Then delete the `.v3-` / `.v2-` backups by hand (the autosave keeps set-aside names forever).
+  empty. A rig meter's band log continues the same way; the manifest names its file from the
+  first band row on. A daemon writes the rig manifest at every start, and again as soon as a
+  log file appears that it does not name, so a host that had none (a provisioned `rig.json`)
+  begins new logs once and continues them from then on. A log file in `rig-logs/spl/` that the
+  manifest does not name, or that no meter carries on, is never deleted: the start moves it to
+  `rig-logs.unnamed-files/` as `spl_<name>.unnamed-<time>` and says so in the journal (on a
+  host that had no rig manifest, every earlier rig log goes there at the first start). Then delete the `.v3-` / `.v2-` backups by hand (the autosave keeps set-aside names forever).
 - DMX, where an Art-Net target is set (`ac2 rig status`): the frames counting, and the *Art-Net
   socket* line without `artnet_cannot_open` (another program holding 6454 makes ac2 send from
   another port, which nodes that check the source port drop).
