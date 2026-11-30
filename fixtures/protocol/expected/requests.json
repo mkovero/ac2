@@ -1,6 +1,6 @@
 [
  {
-  "v": 107,
+  "v": 108,
   "id": 0,
   "cmd": {
    "op": "hello",
@@ -10,7 +10,7 @@
   }
  },
  {
-  "v": 107,
+  "v": 108,
   "id": 2,
   "cmd": {
    "op": "stream.open",
@@ -52,47 +52,83 @@
   }
  },
  {
-  "v": 107,
+  "v": 108,
   "id": 6,
   "cmd": {
-   "op": "gen.set",
+   "op": "gen.arm",
    "args": {
     "lease_token": {
      "$bin": "0123456789abcdeffedcba9876543210"
     },
-    "desired": {
-     "settings": {
-      "signal": {
-       "type": "periodic_pink",
-       "period": 131072
-      },
-      "level": -20.0,
-      "band": {
-       "highpass": 30.0,
-       "lowpass": null,
-       "order": "fourth"
-      },
-      "outputs": [
-       0,
-       1
-      ]
+    "settings": {
+     "signal": {
+      "type": "periodic_pink",
+      "period": 131072
      },
-     "armed": true,
-     "firing": false
+     "level": -20.0,
+     "band": {
+      "highpass": 30.0,
+      "lowpass": null,
+      "order": "fourth"
+     },
+     "outputs": [
+      0,
+      1
+     ]
     }
    }
   }
  },
  {
-  "v": 107,
-  "id": 9,
+  "v": 108,
+  "id": 7,
+  "cmd": {
+   "op": "gen.fire",
+   "args": {
+    "lease_token": {
+     "$bin": "0123456789abcdeffedcba9876543210"
+    }
+   }
+  }
+ },
+ {
+  "v": 108,
+  "id": 8,
+  "cmd": {
+   "op": "gen.settings",
+   "args": {
+    "lease_token": {
+     "$bin": "0123456789abcdeffedcba9876543210"
+    },
+    "settings": {
+     "signal": {
+      "type": "periodic_pink",
+      "period": 131072
+     },
+     "level": -20.0,
+     "band": {
+      "highpass": 30.0,
+      "lowpass": null,
+      "order": "fourth"
+     },
+     "outputs": [
+      0,
+      1
+     ]
+    }
+   }
+  }
+ },
+ {
+  "v": 108,
+  "id": 11,
   "cmd": {
    "op": "gen.stop"
   }
  },
  {
-  "v": 107,
-  "id": 10,
+  "v": 108,
+  "id": 12,
   "cmd": {
    "op": "meas.create",
    "args": {
@@ -128,8 +164,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 16,
+  "v": 108,
+  "id": 18,
   "cmd": {
    "op": "delay.find",
    "args": {
@@ -142,8 +178,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 17,
+  "v": 108,
+  "id": 19,
   "cmd": {
    "op": "delay.insert",
    "args": {
@@ -156,8 +192,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 26,
+  "v": 108,
+  "id": 28,
   "cmd": {
    "op": "trace.import",
    "args": {
@@ -181,8 +217,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 29,
+  "v": 108,
+  "id": 31,
   "cmd": {
    "op": "cal.curve_import",
    "args": {
@@ -197,8 +233,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 31,
+  "v": 108,
+  "id": 33,
   "cmd": {
    "op": "spl.log_get",
    "args": {
@@ -210,8 +246,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 32,
+  "v": 108,
+  "id": 34,
   "cmd": {
    "op": "sweep.run",
    "args": {
@@ -219,13 +255,14 @@
      "$bin": "0123456789abcdeffedcba9876543210"
     },
     "meas": 7,
+    "base": 41,
     "name": "1083 sweep"
    }
   }
  },
  {
-  "v": 107,
-  "id": 39,
+  "v": 108,
+  "id": 41,
   "cmd": {
    "op": "stream.inputs",
    "args": {
@@ -297,8 +334,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 40,
+  "v": 108,
+  "id": 42,
   "cmd": {
    "op": "cal.delete",
    "args": {
@@ -311,8 +348,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 41,
+  "v": 108,
+  "id": 43,
   "cmd": {
    "op": "stream.preview",
    "args": {
@@ -343,15 +380,15 @@
   }
  },
  {
-  "v": 107,
-  "id": 42,
+  "v": 108,
+  "id": 44,
   "cmd": {
    "op": "stream.preview_stop"
   }
  },
  {
-  "v": 107,
-  "id": 43,
+  "v": 108,
+  "id": 45,
   "cmd": {
    "op": "stream.detect_loopback",
    "args": {
@@ -367,8 +404,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 44,
+  "v": 108,
+  "id": 46,
   "cmd": {
    "op": "trace.mic_curve",
    "args": {
@@ -381,8 +418,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 46,
+  "v": 108,
+  "id": 48,
   "cmd": {
    "op": "cal.curve_delete",
    "args": {
@@ -394,8 +431,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 47,
+  "v": 108,
+  "id": 49,
   "cmd": {
    "op": "spl.log_new",
    "args": {
@@ -404,8 +441,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 48,
+  "v": 108,
+  "id": 50,
   "cmd": {
    "op": "cal.spl_electrical",
    "args": {
@@ -425,8 +462,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 49,
+  "v": 108,
+  "id": 51,
   "cmd": {
    "op": "spl.history_get",
    "args": {
@@ -441,8 +478,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 50,
+  "v": 108,
+  "id": 52,
   "cmd": {
    "op": "delay.nudge",
    "args": {
@@ -452,8 +489,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 51,
+  "v": 108,
+  "id": 53,
   "cmd": {
    "op": "rec.start",
    "args": {
@@ -470,15 +507,15 @@
   }
  },
  {
-  "v": 107,
-  "id": 53,
+  "v": 108,
+  "id": 55,
   "cmd": {
    "op": "rec.list"
   }
  },
  {
-  "v": 107,
-  "id": 54,
+  "v": 108,
+  "id": 56,
   "cmd": {
    "op": "stream.replay",
    "args": {
@@ -491,8 +528,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 55,
+  "v": 108,
+  "id": 57,
   "cmd": {
    "op": "gen.ceiling",
    "args": {
@@ -502,8 +539,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 56,
+  "v": 108,
+  "id": 58,
   "cmd": {
    "op": "stream.outputs",
    "args": {
@@ -521,15 +558,15 @@
   }
  },
  {
-  "v": 107,
-  "id": 57,
+  "v": 108,
+  "id": 59,
   "cmd": {
    "op": "server.info"
   }
  },
  {
-  "v": 107,
-  "id": 59,
+  "v": 108,
+  "id": 61,
   "cmd": {
    "op": "auth.revoke",
    "args": {
@@ -538,8 +575,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 60,
+  "v": 108,
+  "id": 62,
   "cmd": {
    "op": "auth.admit_rig",
    "args": {
@@ -550,8 +587,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 61,
+  "v": 108,
+  "id": 63,
   "cmd": {
    "op": "rig.pair",
    "args": {
@@ -565,15 +602,15 @@
   }
  },
  {
-  "v": 107,
-  "id": 62,
+  "v": 108,
+  "id": 64,
   "cmd": {
    "op": "source.state"
   }
  },
  {
-  "v": 107,
-  "id": 63,
+  "v": 108,
+  "id": 65,
   "cmd": {
    "op": "spl.band_transfer",
    "args": {
@@ -623,8 +660,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 64,
+  "v": 108,
+  "id": 66,
   "cmd": {
    "op": "spl.band_log_get",
    "args": {
@@ -636,8 +673,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 65,
+  "v": 108,
+  "id": 67,
   "cmd": {
    "op": "meas.colour",
    "args": {
@@ -650,8 +687,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 66,
+  "v": 108,
+  "id": 68,
   "cmd": {
    "op": "file.new",
    "args": {
@@ -660,8 +697,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 70,
+  "v": 108,
+  "id": 72,
   "cmd": {
    "op": "file.upload_chunk",
    "args": {
@@ -674,8 +711,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 74,
+  "v": 108,
+  "id": 76,
   "cmd": {
    "op": "file.download_end",
    "args": {
@@ -685,8 +722,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 76,
+  "v": 108,
+  "id": 78,
   "cmd": {
    "op": "stream.control_panel",
    "args": {
@@ -696,8 +733,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 77,
+  "v": 108,
+  "id": 79,
   "cmd": {
    "op": "osc.target",
    "args": {
@@ -707,8 +744,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 78,
+  "v": 108,
+  "id": 80,
   "cmd": {
    "op": "osc.test",
    "args": {
@@ -726,8 +763,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 79,
+  "v": 108,
+  "id": 81,
   "cmd": {
    "op": "rig.monitor_at_start",
    "args": {
@@ -737,8 +774,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 80,
+  "v": 108,
+  "id": 82,
   "cmd": {
    "op": "artnet.target",
    "args": {
@@ -751,8 +788,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 81,
+  "v": 108,
+  "id": 83,
   "cmd": {
    "op": "artnet.test",
    "args": {
@@ -770,8 +807,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 82,
+  "v": 108,
+  "id": 84,
   "cmd": {
    "op": "artnet.fade",
    "args": {
@@ -781,8 +818,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 84,
+  "v": 108,
+  "id": 86,
   "cmd": {
    "op": "cal.line",
    "args": {
@@ -792,8 +829,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 114,
+  "v": 108,
+  "id": 116,
   "cmd": {
    "op": "sacn.target",
    "args": {
@@ -810,8 +847,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 87,
+  "v": 108,
+  "id": 89,
   "cmd": {
    "op": "levels.set",
    "args": {
@@ -825,8 +862,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 88,
+  "v": 108,
+  "id": 90,
   "cmd": {
    "op": "levels.reset",
    "args": {
@@ -838,15 +875,15 @@
   }
  },
  {
-  "v": 107,
-  "id": 90,
+  "v": 108,
+  "id": 92,
   "cmd": {
    "op": "plan.list"
   }
  },
  {
-  "v": 107,
-  "id": 91,
+  "v": 108,
+  "id": 93,
   "cmd": {
    "op": "plan.delete",
    "args": {
@@ -855,8 +892,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 92,
+  "v": 108,
+  "id": 94,
   "cmd": {
    "op": "walk.new",
    "args": {
@@ -889,8 +926,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 94,
+  "v": 108,
+  "id": 96,
   "cmd": {
    "op": "walk.goto",
    "args": {
@@ -900,8 +937,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 95,
+  "v": 108,
+  "id": 97,
   "cmd": {
    "op": "walk.capture",
    "args": {
@@ -910,8 +947,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 96,
+  "v": 108,
+  "id": 98,
   "cmd": {
    "op": "walk.skip",
    "args": {
@@ -921,8 +958,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 97,
+  "v": 108,
+  "id": 99,
   "cmd": {
    "op": "walk.swap",
    "args": {
@@ -935,8 +972,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 98,
+  "v": 108,
+  "id": 100,
   "cmd": {
    "op": "walk.redo",
    "args": {
@@ -946,8 +983,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 100,
+  "v": 108,
+  "id": 102,
   "cmd": {
    "op": "sim.run",
    "args": {
@@ -980,8 +1017,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 101,
+  "v": 108,
+  "id": 103,
   "cmd": {
    "op": "sim.fit",
    "args": {
@@ -999,8 +1036,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 102,
+  "v": 108,
+  "id": 104,
   "cmd": {
    "op": "sim.map",
    "args": {
@@ -1018,15 +1055,15 @@
   }
  },
  {
-  "v": 107,
-  "id": 103,
+  "v": 108,
+  "id": 105,
   "cmd": {
    "op": "sim.cancel"
   }
  },
  {
-  "v": 107,
-  "id": 104,
+  "v": 108,
+  "id": 106,
   "cmd": {
    "op": "server.network",
    "args": {
@@ -1040,8 +1077,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 105,
+  "v": 108,
+  "id": 107,
   "cmd": {
    "op": "dynamics.run",
    "args": {
@@ -1049,14 +1086,15 @@
      "$bin": "0123456789abcdeffedcba9876543210"
     },
     "meas": 12,
+    "base": 52,
     "name": null,
     "rests_from": 14
    }
   }
  },
  {
-  "v": 107,
-  "id": 106,
+  "v": 108,
+  "id": 108,
   "cmd": {
    "op": "dynamics.table",
    "args": {
@@ -1065,8 +1103,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 107,
+  "v": 108,
+  "id": 109,
   "cmd": {
    "op": "dynamics.envelope",
    "args": {
@@ -1077,8 +1115,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 108,
+  "v": 108,
+  "id": 110,
   "cmd": {
    "op": "rig.unpair",
    "args": {
@@ -1087,8 +1125,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 109,
+  "v": 108,
+  "id": 111,
   "cmd": {
    "op": "auth.revoke_rig",
    "args": {
@@ -1097,8 +1135,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 110,
+  "v": 108,
+  "id": 112,
   "cmd": {
    "op": "file.upload_abort",
    "args": {
@@ -1107,8 +1145,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 111,
+  "v": 108,
+  "id": 113,
   "cmd": {
    "op": "file.delete",
    "args": {
@@ -1117,8 +1155,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 112,
+  "v": 108,
+  "id": 114,
   "cmd": {
    "op": "file.rename",
    "args": {
@@ -1128,8 +1166,8 @@
   }
  },
  {
-  "v": 107,
-  "id": 113,
+  "v": 108,
+  "id": 115,
   "cmd": {
    "op": "rec.delete",
    "args": {

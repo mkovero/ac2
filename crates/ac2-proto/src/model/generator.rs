@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::units::{ClientId, Dbfs, Hz, Samples, Seconds, WallNs};
+use crate::units::{ClientId, Dbfs, Hz, Rev, Samples, Seconds, WallNs};
 
 /// Butterworth band-limit slope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -108,18 +108,6 @@ pub struct GeneratorSettings {
     pub outputs: Vec<u16>,
 }
 
-/// Full desired generator state for `gen.set`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct GeneratorDesired {
-    /// Settings.
-    pub settings: GeneratorSettings,
-    /// Armed (does not emit).
-    pub armed: bool,
-    /// Firing; requires `armed`.
-    pub firing: bool,
-}
-
 /// Audited generator action (Q6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -132,7 +120,7 @@ pub enum GenAction {
     Arm,
     /// Fired.
     Fire,
-    /// Settings changed.
+    /// Settings changed while armed or firing (`gen.settings`).
     Set,
     /// Stopped (universal).
     Stop,
@@ -165,6 +153,16 @@ pub struct GenAudit {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Generator {
+    /// The generator's own revision: the state rev of the last commit that changed its
+    /// owner, lease, armed, firing or settings (whoever made it: a command, a run, the
+    /// daemon disarming on a lowered max or an expiry). Every generator command's reply
+    /// carries it, so a client tells which of a reply and a published state is newer by it
+    /// alone, never by comparing values.
+    pub rev: Rev,
+    /// The lease the state belongs to: the generator `rev` its acquisition made (the same
+    /// as the `lease` of its `gen.acquire` reply); `None` without a holder. A state of an
+    /// earlier lease names another.
+    pub lease: Option<Rev>,
     /// Lease holder.
     pub owner: Option<ClientId>,
     /// The lease holder is connected on the rig's own host (the local pair), as the daemon
@@ -196,4 +194,7 @@ pub struct Lease {
     pub lease_token: crate::units::LeaseToken,
     /// Time until expiry without refresh.
     pub expires_in_ms: u32,
+    /// The lease's id: the generator `rev` its acquisition made, which every state of this
+    /// lease carries as `generator.lease`.
+    pub lease: Rev,
 }

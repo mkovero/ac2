@@ -17,7 +17,7 @@ use ac2_audio::fake::{FakeDrive, FakePath};
 use ac2_audio::{FakeBackend, FakeConfig};
 use ac2_cli::{Cli, Out, run_reporting};
 use ac2_client::{Client, ClientConfig, Endpoints, OnDrop, StimulusLease};
-use ac2_proto::model::{GeneratorDesired, GeneratorSettings, Signal};
+use ac2_proto::model::{GeneratorSettings, Signal};
 use ac2_proto::units::Dbfs;
 use ac2d::Handle;
 use clap::Parser;
@@ -116,18 +116,27 @@ impl Rig {
 
 /// `lease`'s generator playing `signal` at `level` dBFS on `outputs`.
 async fn set_tone(lease: &StimulusLease, signal: Signal, level: f64, outputs: Vec<u16>) -> R {
-    lease
-        .set(GeneratorDesired {
-            settings: GeneratorSettings {
-                signal,
-                level: Dbfs(level),
-                band: None,
-                outputs,
-            },
-            armed: true,
-            firing: true,
-        })
-        .await?;
+    let settings = GeneratorSettings {
+        signal,
+        level: Dbfs(level),
+        band: None,
+        outputs,
+    };
+    // A playing generator takes new settings without a fade out and in; one that is not
+    // armed yet is armed and fired.
+    match lease.settings(settings.clone()).await {
+        Ok(g) if g.firing => {}
+        Ok(_) => {
+            lease.fire().await?;
+        }
+        Err(ac2_client::ClientError::Daemon(e))
+            if e.detail == Some(ac2_proto::ErrorDetail::NotArmed) =>
+        {
+            lease.arm(settings).await?;
+            lease.fire().await?;
+        }
+        Err(e) => return Err(e.into()),
+    }
     Ok(())
 }
 

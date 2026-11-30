@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use ac2_audio::fake::{FakeDrive, FakePath};
 use ac2_audio::{FakeBackend, FakeConfig};
 use ac2_client::{Endpoints, OnDrop};
-use ac2_proto::model::{GeneratorDesired, GeneratorSettings, LoopbackRoute, Signal, StreamConfig};
+use ac2_proto::model::{GeneratorSettings, LoopbackRoute, Signal, StreamConfig};
 use ac2_proto::units::Dbfs;
 use ac2_proto::{Command, ReplyBody};
 
@@ -71,18 +71,15 @@ async fn slow_status_shows_the_clock_domain_and_the_drift() {
         .await
         .unwrap();
     lease
-        .set(GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Pink,
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+        .arm(GeneratorSettings {
+            signal: Signal::Pink,
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         })
         .await
         .unwrap();
+    lease.fire().await.unwrap();
     let mut d = {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {

@@ -1,14 +1,17 @@
-//! The generator (Q6): stimulus lease, audit log, mute checks and `gen.set`.
+//! The generator (Q6): stimulus lease, audit log, mute checks and `gen.arm` / `gen.fire` /
+//! `gen.settings`.
 
 use std::sync::Arc;
 use std::time::Instant;
 
 use ac2_audio::{Gain, GeneratorHandle, OutputState};
-use ac2_core::generator::{Generator as CoreGenerator, GeneratorConfig, dbfs_to_rms};
+use ac2_core::generator::{
+    Generator as CoreGenerator, GeneratorConfig, Signal as CoreSignal, dbfs_to_rms,
+};
 use ac2_proto::event::Change;
 use ac2_proto::model::MeasKind;
 use ac2_proto::model::{
-    GenAction, GenAudit, Generator, GeneratorDesired, Lease as WireLease, Signal, SweepFailure,
+    GenAction, GenAudit, Generator, GeneratorSettings, Lease as WireLease, Signal, SweepFailure,
     SweepStatus,
 };
 use ac2_proto::units::{LeaseToken, WallNs};
@@ -67,6 +70,7 @@ impl Control {
         WireLease {
             lease_token: token,
             expires_in_ms: u32::try_from(self.s.lease_expiry.as_millis()).unwrap_or(u32::MAX),
+            lease: self.store.state().generator.lease.unwrap_or_default(),
         }
     }
 
@@ -274,22 +278,17 @@ impl Control {
         });
         g.owner = Some(client.id().clone());
         g.owner_local = client.is_local();
+        // No lease id: the commit names the new lease by its rev.
+        g.lease = None;
         self.audit(&mut g, action, Some(client));
         self.commit(Change::Generator(g));
         Ok(ReplyBody::Lease(self.wire_lease(token)))
     }
 
-    pub(super) fn gen_set(
-        &mut self,
-        client: &Peer,
-        token: LeaseToken,
-        desired: GeneratorDesired,
-    ) -> Result<ReplyBody, ProtoError> {
-        self.lease_check(client, token)?;
-        let st = &desired.settings;
-        if desired.firing && !desired.armed {
-            return Err(refused("firing requires armed"));
-        }
+    /// What every generator command checks of `st` before the generator takes it: a finite
+    /// level under the max, at least one output, each listed once and of the stream, a
+    /// signal the core builds.
+    fn check_settings(&self, st: &GeneratorSettings) -> Result<CoreSignal, ProtoError> {
         if !st.level.0.is_finite() {
             return Err(invalid("level must be finite"));
         }
@@ -304,7 +303,7 @@ impl Control {
                 return Err(invalid(format!("output {o} listed twice")));
             }
         }
-        if desired.armed && st.outputs.is_empty() {
+        if st.outputs.is_empty() {
             return Err(invalid("no output channels"));
         }
         let signal = conv::signal(st.signal).ok_or_else(|| invalid("invalid signal"))?;
@@ -315,14 +314,11 @@ impl Control {
                 "output {o} is not an output of the stream"
             )));
         }
-        if desired.firing && self.stream.is_none() {
-            return Err(refused("no open stream to emit on"));
-        }
-        if desired.firing && self.pending.detecting.is_some() {
-            return Err(refused(
-                "a loopback detection is playing its burst; fire once it is done",
-            ));
-        }
+        Ok(signal)
+    }
+
+    /// A run plays the generator: no command of the generator's own may change it.
+    fn check_no_run(&self) -> Result<(), ProtoError> {
         if self
             .sweep
             .as_ref()
@@ -337,78 +333,167 @@ impl Control {
                 "a dynamics run is playing: stop it (gen.stop) or let it finish",
             ));
         }
+        Ok(())
+    }
 
+    /// The lease's deadline moved out by a command under it.
+    fn refresh_deadline(&mut self) -> Instant {
         let deadline = Instant::now() + self.s.lease_expiry;
         if let Some(l) = &mut self.out.lease {
             l.deadline = deadline;
         }
-        let prev = self.store.state().generator.clone();
+        deadline
+    }
 
+    /// Plays `st` on the stream: a new source when the signal or band changed (or nothing
+    /// plays), else the playing source at the new level.
+    fn sound(
+        &mut self,
+        st: &GeneratorSettings,
+        signal: CoreSignal,
+        deadline: Instant,
+    ) -> Result<(), ProtoError> {
+        if self.stream.is_none() {
+            return Err(refused("no open stream to emit on"));
+        }
+        if self.pending.detecting.is_some() {
+            return Err(refused(
+                "a loopback detection is playing its burst; fire once it is done",
+            ));
+        }
+        let key = SourceKey {
+            signal: st.signal,
+            band: st.band,
+        };
+        let rt = self.stream.as_mut().ok_or_else(|| refused("no stream"))?;
+        if self.out.source != Some(key) || self.out.level.is_none() {
+            let g = CoreGenerator::new(&GeneratorConfig {
+                signal,
+                sample_rate: f64::from(rt.sample_rate),
+                seed: random_u64(),
+                band: conv::band_limit(st.band),
+                level_dbfs: st.level.0,
+                ceiling_dbfs: self.s.ceiling_dbfs,
+            })
+            .map_err(gen_err)?;
+            let peak = dbfs_to_rms(st.level.0) * g.crest_factor();
+            if !self.s.max_level.admits_peak(peak) {
+                return Err(refused("the signal's peak would exceed the output limit"));
+            }
+            let lc = g.level_control();
+            // A fresh gate state for the new source; the old one fades on its own.
+            self.out.gate.open_until(deadline);
+            rt.gen_handle
+                .set_source(Box::new(LeasedSource::new(
+                    Box::new(g),
+                    Arc::clone(&self.out.gate),
+                )))
+                .map_err(|e| internal(e.to_string()))?;
+            self.out.level = Some(lc);
+            self.out.source = Some(key);
+        } else if let Some(lc) = &self.out.level {
+            lc.set_level_dbfs(st.level.0).map_err(gen_err)?;
+            self.out.gate.open_until(deadline);
+        }
+        if start_output(&rt.gen_handle) {
+            self.generator_edge(GeneratorEdge::Started);
+        }
+        Ok(())
+    }
+
+    /// `gen.arm`: armed with `settings`, silent (a firing generator fades out).
+    pub(super) fn gen_arm(
+        &mut self,
+        client: &Peer,
+        token: LeaseToken,
+        settings: GeneratorSettings,
+    ) -> Result<ReplyBody, ProtoError> {
+        self.lease_check(client, token)?;
+        self.check_settings(&settings)?;
+        self.check_no_run()?;
+        self.refresh_deadline();
         // The stream carries every stream output: arming routes the generator (and
         // connects the chosen outputs) without reopening it, so the stream, its jobs and
         // every port connection stay as they are.
-        if desired.armed
-            && let Some(rt) = self.stream.as_mut()
-        {
-            rt.set_routes(&st.outputs)?;
+        if let Some(rt) = self.stream.as_mut() {
+            rt.set_routes(&settings.outputs)?;
         }
-
-        if desired.firing {
-            let key = SourceKey {
-                signal: st.signal,
-                band: st.band,
-            };
-            let rt = self.stream.as_mut().ok_or_else(|| refused("no stream"))?;
-            if self.out.source != Some(key) || self.out.level.is_none() {
-                let g = CoreGenerator::new(&GeneratorConfig {
-                    signal,
-                    sample_rate: f64::from(rt.sample_rate),
-                    seed: random_u64(),
-                    band: conv::band_limit(st.band),
-                    level_dbfs: st.level.0,
-                    ceiling_dbfs: self.s.ceiling_dbfs,
-                })
-                .map_err(gen_err)?;
-                let peak = dbfs_to_rms(st.level.0) * g.crest_factor();
-                if !self.s.max_level.admits_peak(peak) {
-                    return Err(refused("the signal's peak would exceed the output limit"));
-                }
-                let lc = g.level_control();
-                // A fresh gate state for the new source; the old one fades on its own.
-                self.out.gate.open_until(deadline);
-                rt.gen_handle
-                    .set_source(Box::new(LeasedSource::new(
-                        Box::new(g),
-                        Arc::clone(&self.out.gate),
-                    )))
-                    .map_err(|e| internal(e.to_string()))?;
-                self.out.level = Some(lc);
-                self.out.source = Some(key);
-            } else if let Some(lc) = &self.out.level {
-                lc.set_level_dbfs(st.level.0).map_err(gen_err)?;
-                self.out.gate.open_until(deadline);
-            }
-            let starts = start_output(&rt.gen_handle);
-            if starts {
-                self.generator_edge(GeneratorEdge::Started);
-            }
-        } else {
-            self.stop_output();
-        }
-
+        self.stop_output();
         let mut g = self.store.state().generator.clone();
-        let action = if desired.firing && !prev.firing {
-            GenAction::Fire
-        } else if desired.armed && !prev.armed {
-            GenAction::Arm
-        } else {
-            GenAction::Set
-        };
-        g.armed = desired.armed;
-        g.firing = desired.firing;
-        g.settings = Some(desired.settings.clone());
-        self.audit(&mut g, action, Some(client));
-        self.commit(Change::Generator(g.clone()));
-        Ok(ReplyBody::Generator(g))
+        g.armed = true;
+        g.firing = false;
+        g.settings = Some(settings);
+        self.audit(&mut g, GenAction::Arm, Some(client));
+        self.commit_generator(g)
     }
+
+    /// `gen.fire`: the armed settings, played.
+    pub(super) fn gen_fire(
+        &mut self,
+        client: &Peer,
+        token: LeaseToken,
+    ) -> Result<ReplyBody, ProtoError> {
+        self.lease_check(client, token)?;
+        let held = self.store.state().generator.clone();
+        let settings = match (&held.settings, held.armed) {
+            (Some(s), true) => s.clone(),
+            _ => return Err(not_armed("fire")),
+        };
+        let signal = self.check_settings(&settings)?;
+        self.check_no_run()?;
+        let deadline = self.refresh_deadline();
+        self.sound(&settings, signal, deadline)?;
+        let mut g = self.store.state().generator.clone();
+        let was = g.firing;
+        g.firing = true;
+        self.audit(
+            &mut g,
+            if was { GenAction::Set } else { GenAction::Fire },
+            Some(client),
+        );
+        self.commit_generator(g)
+    }
+
+    /// `gen.settings`: new settings for the armed (or firing) generator, which stays as
+    /// armed and as firing as it was.
+    pub(super) fn gen_settings(
+        &mut self,
+        client: &Peer,
+        token: LeaseToken,
+        settings: GeneratorSettings,
+    ) -> Result<ReplyBody, ProtoError> {
+        self.lease_check(client, token)?;
+        if !self.store.state().generator.armed {
+            return Err(not_armed("change the settings of"));
+        }
+        let signal = self.check_settings(&settings)?;
+        self.check_no_run()?;
+        let deadline = self.refresh_deadline();
+        if let Some(rt) = self.stream.as_mut() {
+            rt.set_routes(&settings.outputs)?;
+        }
+        if self.store.state().generator.firing {
+            self.sound(&settings, signal, deadline)?;
+        }
+        let mut g = self.store.state().generator.clone();
+        g.settings = Some(settings);
+        self.audit(&mut g, GenAction::Set, Some(client));
+        self.commit_generator(g)
+    }
+
+    /// Commits `g` and answers with it as committed: its `rev` stamped.
+    pub(super) fn commit_generator(&mut self, g: Generator) -> Result<ReplyBody, ProtoError> {
+        self.commit(Change::Generator(g));
+        Ok(ReplyBody::Generator(self.store.state().generator.clone()))
+    }
+}
+
+/// A command that needs the caller's lease armed, refused on a lease that is not: typed, so
+/// a client takes it as the daemon having disarmed, never as a settings problem.
+fn not_armed(what: &str) -> ProtoError {
+    perr_detail(
+        ErrorCode::Refused,
+        format!("not armed: arm (gen.arm) before trying to {what} the generator"),
+        ErrorDetail::NotArmed,
+    )
 }

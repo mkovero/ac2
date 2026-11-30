@@ -2,7 +2,7 @@
 
 `samples/old` holds a file of every format the converter converts, as the 105 daemon wrote
 them (a raw-capture sidecar as the 106 daemon wrote it; the logs: as a 107 daemon before
-`rtc` wrote them); `samples/new` what the converter makes of them, which the 107 daemon loads
+`rtc` wrote them); `samples/new` what the converter makes of them, which the 108 daemon loads
 whole and whose logs it continues (`crates/ac2d/tests/it/converted.rs`, which also writes
 both logs from this build's format code).
 """
@@ -58,7 +58,7 @@ def args(d):
 
 def kept(f):
     """Where the converter keeps the original of sample file `f`."""
-    return f + (".pre107" if f.endswith(".ac2rec.json") else ".pre106")
+    return f + (".pre108" if f.endswith(".ac2rec.json") else ".pre106")
 
 
 def read(p):
@@ -159,7 +159,7 @@ def sidecar():
 class Sidecars(unittest.TestCase):
     def test_each_remote_channel_is_placed_exactly_from_the_first_frame(self):
         new = convert.convert_sidecar(sidecar())
-        self.assertEqual(new["version"], 5)
+        self.assertEqual(new["version"], 6)
         self.assertEqual(
             new["remote_timing"],
             [
@@ -178,6 +178,26 @@ class Sidecars(unittest.TestCase):
         doc["end"] = None
         self.assertEqual(len(convert.convert_sidecar(doc)["remote_timing"]), 2)
 
+    def test_a_107_capture_gains_the_generator_stamps_alone(self):
+        with open(os.path.join(NEW, "recordings", "take.ac2rec.json"), encoding="utf-8") as f:
+            new = json.load(f)
+        old = json.loads(json.dumps(new))
+        old["version"] = 5
+        del old["initial"]["generator"]["rev"]
+        del old["initial"]["generator"]["lease"]
+        self.assertEqual(convert.convert_sidecar(old), new)
+
+    def test_each_recorded_generator_change_is_stamped(self):
+        doc = sidecar()
+        g = dict(doc["initial"]["generator"])
+        doc["timeline"] = [
+            {"at_sample": 1, "frame": 0, "wall_ns": "1", "change": {"type": "generator", "value": g}},
+            {"at_sample": 2, "frame": 1, "wall_ns": "2", "change": {"type": "inputs", "value": []}},
+        ]
+        new = convert.convert_sidecar(doc)
+        self.assertEqual(new["timeline"][0]["change"]["value"], {**g, "rev": 0, "lease": None})
+        self.assertEqual(new["timeline"][1], doc["timeline"][1])
+
     def test_a_105_capture_is_refused_saying_to_keep_the_wav(self):
         doc = sidecar()
         doc["version"] = 3
@@ -191,7 +211,7 @@ class Sidecars(unittest.TestCase):
                 "take.wav",
                 ".gone.ac2rec.json.deleting",
                 "notes.json",
-                "older.ac2rec.json.pre107",
+                "older.ac2rec.json.pre108",
             ]:
                 with open(os.path.join(d, n), "w") as f:
                     f.write("not a sidecar\n")
@@ -200,8 +220,8 @@ class Sidecars(unittest.TestCase):
             self.assertEqual(
                 sorted(os.listdir(d)),
                 sorted([
-                    ".gone.ac2rec.json.deleting", "notes.json", "older.ac2rec.json.pre107",
-                    "take.ac2rec.json", "take.ac2rec.json.pre107", "take.wav",
+                    ".gone.ac2rec.json.deleting", "notes.json", "older.ac2rec.json.pre108",
+                    "take.ac2rec.json", "take.ac2rec.json.pre108", "take.wav",
                 ]),
             )
 

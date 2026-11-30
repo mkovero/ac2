@@ -303,10 +303,12 @@ fn inputs_that_make_no_run_are_refused() {
         },
     );
     arm(&mut c, token);
+    let base = c.edit_rev(uncaptured);
     let e = c
         .call(Command::SweepRun(ac2_proto::SweepRunArgs {
             lease_token: token,
             meas: uncaptured,
+            base,
             name: None,
         }))
         .unwrap_err();

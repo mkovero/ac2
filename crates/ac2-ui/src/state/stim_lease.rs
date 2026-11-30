@@ -2,16 +2,12 @@
 //! answered, and the daemon's settings taken as the live ones while armed or playing.
 //!
 //! One rule set: while this client's lease is armed or playing, the daemon's settings are
-//! the truth, copied into the live settings on each mirror while no change is on its way.
-//! A change builds on the live settings, which nothing overwrites while one is on its way,
-//! so they are what was last sent. A refused change is never undone by hand: once nothing is
-//! on its way the daemon's settings come back, from its newest answer or else the mirror.
-//!
-//! A reply and the mirror travel apart, so a mirror published before a change was taken can
-//! arrive after its reply. The reply's settings are therefore expected: a mirror that differs
-//! from them but equals the mirror before it is older and is passed over; one that differs
-//! from both is the daemon changing them itself (a lowered max, a field it normalised) and is
-//! taken.
+//! the truth. The daemon stamps every generator state with its own revision and the lease it
+//! belongs to; a reply and the mirror travel apart, so of the two the one with the higher
+//! revision of this lease is the newest the app knows, whatever order they arrive in. A
+//! change builds on the live settings, which nothing overwrites while one is on its way, so
+//! they are what was last sent; once nothing is on its way the newest known come back, which
+//! also undoes a refused change.
 
 use super::*;
 
@@ -21,24 +17,40 @@ pub(crate) struct LeaseBook {
     /// Settings sent with the arm or the generator's fire on its way: a change made before
     /// it lands is sent once it has.
     pub(super) phase_with: Option<GeneratorSettings>,
-    /// Changes sent and not yet answered. While any is, a mirror may predate it, so none is
-    /// copied into the live settings.
+    /// Changes sent and not yet answered. While any is, the live settings are the last
+    /// one sent, so nothing the daemon held before it is copied into them.
     pub(super) sets_in_flight: u32,
-    /// The mirror has shown this client's lease armed or playing since the arm: only then
-    /// does a mirror without it mean the daemon disarmed it (an older mirror may arrive after
-    /// the arm's reply).
-    pub(super) seen: bool,
-    /// The settings the newest accepted reply says the daemon holds, until a mirror shows
-    /// them or shows the daemon changing them itself.
-    pub(super) expected: Option<GeneratorSettings>,
-    /// The settings of the last mirror of this lease armed or playing.
-    pub(super) mirrored: Option<GeneratorSettings>,
-    /// Armed for a sweep or dynamics run, and no change of the generator's own taken since:
-    /// what the daemon holds is the run's, never to become the generator's own.
-    pub(super) run_held: bool,
-    /// The place in the changes on their way of the first of the generator's own sent
-    /// since the run's: its acceptance ends `run_held`.
-    pub(super) own_set_at: Option<u32>,
+    /// The lease the arm's answer named: a generator state naming another is not this
+    /// lease's.
+    pub(super) lease: Option<Rev>,
+    /// The daemon's newest generator state of this lease, from a reply or the mirror,
+    /// whichever has the higher revision.
+    pub(super) newest: Option<Generator>,
+    /// The newest revision known when a run's set-up ended under this lease: a state up to
+    /// it holds the run's settings, which never become the generator's own.
+    pub(super) run_until: Option<Rev>,
+}
+
+impl LeaseBook {
+    /// `g`, when it is of this lease and newer than any known: says whether it was.
+    pub(super) fn know(&mut self, g: &Generator) -> bool {
+        let newer = self.lease.is_some()
+            && g.lease == self.lease
+            && self.newest.as_ref().is_none_or(|n| g.rev > n.rev);
+        if newer {
+            self.newest = Some(g.clone());
+        }
+        newer
+    }
+
+    /// A generator state newer than any known of this lease that shows it ended or
+    /// disarmed: another lease's, or this one's neither armed nor firing.
+    pub(super) fn ended_by(&self, g: &Generator) -> bool {
+        let Some(n) = &self.newest else {
+            return false;
+        };
+        g.rev > n.rev && (g.lease != self.lease || !(g.armed || g.firing))
+    }
 }
 
 impl RigState {
@@ -65,19 +77,21 @@ impl AppState {
         self.rig.stimulus.arms_due += 1;
         self.rig.due.lease = LeaseBook {
             phase_with: Some(settings.clone()),
-            run_held: self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some(),
             ..LeaseBook::default()
         };
         out.push(Request::StimArm { settings, force });
     }
 
-    /// Enter on the generator armed: it plays the settings as they are now.
+    /// Enter on the generator armed: it plays what is armed, a sine moved onto another bin
+    /// since sent as a change first (the link sends in order, so the fire follows it).
     pub(super) fn send_fire(&mut self, out: &mut Vec<Request>) {
-        self.sync_generator_signal();
+        if self.sync_generator_signal() {
+            self.resend_stimulus(out);
+        }
         let settings = self.rig.stimulus.settings();
         self.rig.stimulus.phase = StimPhase::FireRequested;
-        self.rig.due.lease.phase_with = Some(settings.clone());
-        out.push(Request::StimFire(settings));
+        self.rig.due.lease.phase_with = Some(settings);
+        out.push(Request::StimFire);
     }
 
     /// An arm or a fire answered: a change made while it was on its way is sent now, at the
@@ -91,31 +105,19 @@ impl AppState {
         }
     }
 
-    /// A change of the armed or playing settings, counted until its reply.
-    pub(super) fn send_stim_set(
-        &mut self,
-        settings: GeneratorSettings,
-        firing: bool,
-        out: &mut Vec<Request>,
-    ) {
-        let plan = self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some();
-        let lease = &mut self.rig.due.lease;
-        lease.sets_in_flight += 1;
-        if lease.run_held && !plan && lease.own_set_at.is_none() {
-            lease.own_set_at = Some(lease.sets_in_flight);
-        }
-        out.push(Request::StimSet(GeneratorDesired {
-            settings,
-            armed: true,
-            firing,
-        }));
+    /// A change of the armed or playing settings, counted until its reply. It can never
+    /// arm or fire: the daemon refuses it on a lease that is not armed.
+    pub(super) fn send_stim_set(&mut self, settings: GeneratorSettings, out: &mut Vec<Request>) {
+        self.rig.due.lease.sets_in_flight += 1;
+        out.push(Request::StimSettings(settings));
     }
 
-    /// A change answered: taken with the settings the daemon then holds, or refused with its
-    /// words. Only a lease armed or playing counts it: one answered after its lease ended, or
-    /// before a new arm landed, was sent under a lease that is gone. A refusal leaves the
-    /// lease as the daemon holds it, taken back once nothing else is on its way.
-    pub(super) fn stim_set_answered(&mut self, answer: Result<Option<GeneratorSettings>, &str>) {
+    /// A change answered: taken with the generator the daemon then holds, or refused with
+    /// its words. Only a lease armed or playing counts it: one answered after its lease
+    /// ended, or before a new arm landed, was sent under a lease that is gone. A refusal
+    /// leaves the lease as the daemon holds it, taken back once nothing else is on its way;
+    /// a refusal because the lease is not armed is the daemon's own disarm.
+    pub(super) fn stim_set_answered(&mut self, answer: Result<&Generator, (StimRefusal, &str)>) {
         let counted = matches!(
             self.rig.stimulus.phase,
             StimPhase::Armed | StimPhase::FireRequested | StimPhase::Firing
@@ -123,38 +125,25 @@ impl AppState {
         if counted {
             let lease = &mut self.rig.due.lease;
             lease.sets_in_flight = lease.sets_in_flight.saturating_sub(1);
-            if let Some(at) = &mut lease.own_set_at {
-                *at = at.saturating_sub(1);
-                if *at == 0 {
-                    lease.own_set_at = None;
-                    lease.run_held &= answer.is_err();
-                }
-            }
         }
         match answer {
-            Ok(taken) if counted => self.reply_taken(taken),
+            Ok(g) if counted => self.reply_taken(g),
             Ok(_) => {}
-            Err(why) => {
+            Err((StimRefusal::NotArmed, _)) if counted => self.disarmed_by_daemon(),
+            Err((_, why)) => {
                 if counted {
-                    self.settle_refused();
+                    self.settle();
                 }
                 self.fault(ac2_scene::stim_bar::refused(why));
             }
         }
     }
 
-    /// An arm, a fire or a change taken, with the settings its reply says the daemon holds:
-    /// expected from now on, and the live ones when nothing else is on its way.
-    pub(super) fn reply_taken(&mut self, taken: Option<GeneratorSettings>) {
-        let Some(g) = taken else {
-            return;
-        };
-        // The mirror showing it came first: nothing later will, so it is remembered now.
-        let mirrored = self.rig.due.lease.mirrored.as_ref() == Some(&g);
-        self.rig.due.lease.expected = (!mirrored).then(|| g.clone());
-        if self.settles() {
-            self.take_settings(&g, mirrored);
-        }
+    /// An arm, a fire or a change taken, with the generator its reply says the daemon
+    /// holds: the live one when nothing else is on its way and it is the newest known.
+    pub(super) fn reply_taken(&mut self, g: &Generator) {
+        self.rig.due.lease.know(g);
+        self.settle();
     }
 
     /// Nothing on its way, armed or playing: the live settings may be the daemon's again.
@@ -165,56 +154,51 @@ impl AppState {
         ) && self.rig.due.lease.sets_in_flight == 0
     }
 
-    /// A refusal with nothing else on its way: the daemon's newest answer, else its mirror.
-    fn settle_refused(&mut self) {
+    /// With nothing on its way, the newest settings the daemon is known to hold become the
+    /// live ones.
+    fn settle(&mut self) {
         if !self.settles() {
             return;
         }
-        match self.rig.due.lease.expected.clone() {
-            Some(g) => self.take_settings(&g, false),
-            None => self.follow_mirror_settings(),
+        let lease = &self.rig.due.lease;
+        let newest = lease
+            .newest
+            .as_ref()
+            .filter(|g| lease.run_until.is_none_or(|r| g.rev > r))
+            .and_then(|g| g.settings.clone());
+        if let Some(m) = newest {
+            self.take_settings(&m);
         }
     }
 
-    /// The daemon's settings as the live ones: while this client's lease is armed or
-    /// playing (as both the phase and the mirror say), no change is on its way, and the
-    /// mirror is not older than the newest reply. Another client's settings are never
-    /// taken.
+    /// The mirror's generator, when it is this lease's and newer than any reply: the live
+    /// settings follow it once nothing is on its way. Another client's (another lease's)
+    /// settings are never taken.
     pub(super) fn follow_mirror_settings(&mut self) {
         if !matches!(
             self.rig.stimulus.phase,
             StimPhase::Armed | StimPhase::Firing
-        ) || !self.mirror_lease_mine()
-        {
+        ) {
             return;
         }
-        let Some(m) = self.daemon().and_then(|s| s.generator.settings.clone()) else {
+        let Some(g) = self.daemon().map(|s| s.generator.clone()) else {
             return;
         };
-        let lease = &mut self.rig.due.lease;
-        let before = lease.mirrored.replace(m.clone());
-        if lease.sets_in_flight > 0 {
-            return;
+        if (g.armed || g.firing) && self.rig.due.lease.know(&g) {
+            self.settle();
         }
-        if let Some(e) = &lease.expected {
-            if *e != m && before.as_ref() == Some(&m) {
-                return;
-            }
-            lease.expected = None;
-        }
-        self.take_settings(&m, true);
     }
 
     /// `m` as the live settings: under a sweep or dynamics run set up, the run's borrowed
-    /// settings, the generator's own never touched. `remember`: the daemon's state shows
-    /// them, so they are kept for the rig's next run.
+    /// settings, the generator's own never touched; otherwise the generator's own, kept for
+    /// the rig's next run since the daemon took them.
     ///
-    /// A run's settings never become the generator's own: with no plan, nothing is taken
-    /// while the daemon may still hold the run's (no change of the generator's own taken
-    /// since its arm), nor a sweep at all.
-    fn take_settings(&mut self, m: &GeneratorSettings, remember: bool) {
+    /// A run's settings never become the generator's own: with no plan, a sweep is not
+    /// taken, nor a carrier armed for a dynamics run whose set-up has ended (the generator's
+    /// own follow from the change sent when it ended, newer by revision).
+    fn take_settings(&mut self, m: &GeneratorSettings) {
         let plan = self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some();
-        if !plan && (self.rig.due.lease.run_held || matches!(m.signal, Signal::Ess { .. })) {
+        if !plan && matches!(m.signal, Signal::Ess { .. }) {
             return;
         }
         let s = &mut self.rig.stimulus;
@@ -251,10 +235,8 @@ impl AppState {
         if self.rig.stimulus.generator.noise() {
             self.rig.stimulus.band = m.band;
         }
-        if remember {
-            self.store_stimulus_prefs();
-            self.remember_outputs();
-        }
+        self.store_stimulus_prefs();
+        self.remember_outputs();
     }
 
     /// The generator's outputs as the open output device's, for its next stream.

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::units::{LeaseToken, MeasId, TraceId};
+use crate::units::{LeaseToken, MeasId, Rev, TraceId};
 
 /// Run a sweep measurement with its settings: plays its `repeats` synchronised sweeps,
 /// records the reference and measurement inputs and stores a `sweep` trace it owns
@@ -16,6 +16,9 @@ pub struct SweepRunArgs {
     pub lease_token: LeaseToken,
     /// The sweep measurement.
     pub meas: MeasId,
+    /// The measurement's `edit_rev` the client last saw: the run plays only the settings
+    /// its maker saw, so another is refused with `conflict` (`stale_meas`) and nothing plays.
+    pub base: Rev,
     /// Name of the resulting trace; `None` = `Run <number>`.
     pub name: Option<String>,
 }
@@ -32,6 +35,9 @@ pub struct DynamicsRunArgs {
     pub lease_token: LeaseToken,
     /// The dynamics measurement.
     pub meas: MeasId,
+    /// The measurement's `edit_rev` the client last saw: the run plays only the settings
+    /// its maker saw, so another is refused with `conflict` (`stale_meas`) and nothing plays.
+    pub base: Rev,
     /// Name of the resulting trace; `None` = `Run <number>`.
     pub name: Option<String>,
     /// A dynamics trace whose rests to replay instead of adapting them, so an A/B pair

@@ -20,8 +20,8 @@ pub(super) fn request_name(r: &Request) -> String {
         Request::Call { what, .. } => what.clone(),
         Request::Act { failed, .. } => failed.clone(),
         Request::StimArm { .. } => "arm".into(),
-        Request::StimSet(_) => "stimulus".into(),
-        Request::StimFire(_) => "fire".into(),
+        Request::StimSettings(_) => "stimulus".into(),
+        Request::StimFire => "fire".into(),
         Request::StimStop => "stop".into(),
         Request::Sweep { label, .. } => format!("sweep {label}"),
         Request::DynamicsRun { .. } => "dynamics run".into(),
@@ -398,20 +398,30 @@ pub(super) fn handle(
         Request::StimArm { settings, force } => {
             let _ = stim.send(StimOp::Arm { settings, force });
         }
-        Request::StimSet(d) => {
-            let _ = stim.send(StimOp::Set(d));
+        Request::StimSettings(settings) => {
+            let _ = stim.send(StimOp::Settings(settings));
         }
-        Request::StimFire(settings) => {
-            let _ = stim.send(StimOp::Fire(settings));
+        Request::StimFire => {
+            let _ = stim.send(StimOp::Fire);
         }
         Request::StimStop => {
             let _ = stim.send(StimOp::Stop);
         }
-        Request::Sweep { meas, update, .. } => {
-            let _ = stim.send(StimOp::Sweep { meas, update });
+        Request::Sweep {
+            meas, base, update, ..
+        } => {
+            let _ = stim.send(StimOp::Sweep { meas, base, update });
         }
-        Request::DynamicsRun { meas, rests_from } => {
-            let _ = stim.send(StimOp::Dynamics { meas, rests_from });
+        Request::DynamicsRun {
+            meas,
+            base,
+            rests_from,
+        } => {
+            let _ = stim.send(StimOp::Dynamics {
+                meas,
+                base,
+                rests_from,
+            });
         }
         Request::LeqBackfill { meas, ask } => {
             let (c, o) = (client.clone(), out.clone());

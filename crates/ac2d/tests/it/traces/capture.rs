@@ -335,19 +335,15 @@ fn transfer_capture_keeps_its_ir() {
 
     // The stimulus stops (and has faded out) before a second measurement starts: its
     // reference never carries signal, so it has a result but no IR.
-    c.ok(Command::GenSet {
-        lease_token: r.tok,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Pink,
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: false,
+    c.arm(
+        r.tok,
+        GeneratorSettings {
+            signal: Signal::Pink,
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         },
-    });
+    );
     run(&mut r.d, 1.0);
     c.ok(Command::MeasCreate {
         config: transfer("no-ref"),

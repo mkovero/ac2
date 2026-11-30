@@ -56,6 +56,8 @@ pub fn events() -> Vec<Event> {
         ev(
             65,
             Change::Generator(Generator {
+                rev: crate::units::Rev(0),
+                lease: None,
                 owner: None,
                 owner_local: false,
                 armed: false,

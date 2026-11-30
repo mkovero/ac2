@@ -279,16 +279,12 @@ pub fn on_rig(rig: &crate::window::Rig) -> R<Driver> {
 /// Pink noise on out 1 at −20 dBFS from a client of its own, playing until the lease is
 /// dropped: the rig's paths carry something to measure (the simulated rig only).
 pub fn noise(cli: &Cli) -> R<ac2_client::StimulusLease> {
-    use ac2_proto::model::{GeneratorDesired, GeneratorSettings, Signal};
-    cli.lease(GeneratorDesired {
-        settings: GeneratorSettings {
-            signal: Signal::Pink,
-            level: ac2_proto::units::Dbfs(-20.0),
-            band: None,
-            outputs: vec![0],
-        },
-        armed: true,
-        firing: true,
+    use ac2_proto::model::{GeneratorSettings, Signal};
+    cli.lease(GeneratorSettings {
+        signal: Signal::Pink,
+        level: ac2_proto::units::Dbfs(-20.0),
+        band: None,
+        outputs: vec![0],
     })
 }
 
@@ -388,7 +384,7 @@ pub fn measure_from_empty(d: &mut Driver) -> R {
 /// the lease back.
 pub fn calibrate(config: &ClientConfig) -> R {
     use ac2_client::{Client, ClientError, OnDrop};
-    use ac2_proto::model::{GeneratorDesired, GeneratorSettings, Signal};
+    use ac2_proto::model::{GeneratorSettings, Signal};
     use ac2_proto::units::{DbSpl, Dbfs, Hz};
     use ac2_proto::{Command, ReplyBody};
     let rt = tokio::runtime::Runtime::new()?;
@@ -399,17 +395,14 @@ pub fn calibrate(config: &ClientConfig) -> R {
         c.wait_synced(Duration::from_secs(10)).await?;
         let lease = c.acquire_lease(false, OnDrop::Release).await?;
         lease
-            .set(GeneratorDesired {
-                settings: GeneratorSettings {
-                    signal: Signal::Sine { freq: Hz(1000.0) },
-                    level: Dbfs(-20.0),
-                    band: None,
-                    outputs: vec![0],
-                },
-                armed: true,
-                firing: true,
+            .arm(GeneratorSettings {
+                signal: Signal::Sine { freq: Hz(1000.0) },
+                level: Dbfs(-20.0),
+                band: None,
+                outputs: vec![0],
             })
             .await?;
+        lease.fire().await?;
         let end = Instant::now() + DEADLINE;
         loop {
             match c
@@ -527,18 +520,35 @@ impl Cli {
         &self.c
     }
 
-    /// The stimulus lease taken and the generator set to `desired`; held (refreshed in the
-    /// background) until the lease is dropped.
+    /// The stimulus lease taken and the generator armed with `settings` and fired; held
+    /// (refreshed in the background) until the lease is dropped.
     pub fn lease(
         &self,
-        desired: ac2_proto::model::GeneratorDesired,
+        settings: ac2_proto::model::GeneratorSettings,
     ) -> R<ac2_client::StimulusLease> {
         self.rt.block_on(async {
             let lease = self
                 .c
                 .acquire_lease(false, ac2_client::OnDrop::StopAndRelease)
                 .await?;
-            lease.set(desired).await?;
+            lease.arm(settings).await?;
+            lease.fire().await?;
+            Ok(lease)
+        })
+    }
+
+    /// The stimulus lease taken and the generator armed with `settings`, silent; held
+    /// (refreshed in the background) until the lease is dropped.
+    pub fn armed_lease(
+        &self,
+        settings: ac2_proto::model::GeneratorSettings,
+    ) -> R<ac2_client::StimulusLease> {
+        self.rt.block_on(async {
+            let lease = self
+                .c
+                .acquire_lease(false, ac2_client::OnDrop::StopAndRelease)
+                .await?;
+            lease.arm(settings).await?;
             Ok(lease)
         })
     }

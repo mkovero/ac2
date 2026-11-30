@@ -44,6 +44,8 @@ impl Store {
                 delay_findings: Vec::new(),
                 traces: Vec::new(),
                 generator: Generator {
+                    rev: Rev(0),
+                    lease: None,
                     owner: None,
                     owner_local: false,
                     armed: false,
@@ -172,9 +174,13 @@ impl Store {
     /// rev when the measurement is new or its configuration differs from the stored one,
     /// else the stored token: a `meas.update` replaces the configuration and nothing else,
     /// so only a commit that changes the configuration can make one built before it
-    /// overwrite what its maker never saw.
+    /// overwrite what its maker never saw. A generator's `rev` and `lease` are stamped the
+    /// same way ([`stamp_generator`]).
     pub(crate) fn commit(&mut self, mut change: Change, now: Instant) -> Event {
         self.rev = Rev(self.rev.0 + 1);
+        if let Change::Generator(g) = &mut change {
+            stamp_generator(&self.state.generator, g, self.rev);
+        }
         if let Change::Measurement(Patch::Set(m)) = &mut change {
             let stored = self.state.measurements.iter().find(|o| o.id == m.id);
             m.edit_rev = match stored {
@@ -242,6 +248,24 @@ impl Store {
             stream_epoch: self.state.stream.epoch,
         }
     }
+}
+
+/// Stamps a generator commit at `rev`: its `rev` moves only when what it plays or may play
+/// (owner, lease, armed, firing, settings) changes, so an audit or a ceiling alone leaves it;
+/// a holder without a lease id is a new lease, named by this commit's rev; no holder, no
+/// lease. Stamped here so no command path can set either.
+fn stamp_generator(stored: &Generator, g: &mut Generator, rev: Rev) {
+    if g.owner.is_none() {
+        g.lease = None;
+    } else if g.lease.is_none() {
+        g.lease = Some(rev);
+    }
+    let same = stored.owner == g.owner
+        && stored.lease == g.lease
+        && stored.armed == g.armed
+        && stored.firing == g.firing
+        && stored.settings == g.settings;
+    g.rev = if same { stored.rev } else { rev };
 }
 
 /// Replaces the entity with the same key, or appends it (ids are allocated increasing, so

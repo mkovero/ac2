@@ -10,9 +10,7 @@
 use std::io::IsTerminal;
 
 use ac2_client::{Client, LeaseLost, OnDrop, StimulusLease, expect_body};
-use ac2_proto::model::{
-    BandLimit, FilterOrder, GeneratorDesired, GeneratorSettings, MeasKind, Signal, State,
-};
+use ac2_proto::model::{BandLimit, FilterOrder, GeneratorSettings, MeasKind, Signal, State};
 use ac2_proto::units::{Hz, Samples};
 use ac2_proto::{Command, ReplyBody};
 use serde_json::json;
@@ -268,7 +266,7 @@ pub(crate) async fn run(cli: &Cli, cmd: &GenCmd, out: &mut Out<'_>) -> Result<()
     let Some((mut settings, force)) = settings(cmd)? else {
         let c = connect(cli, false).await?;
         let r = c.call(Command::GenStop).await?;
-        let rev = expect_body!("gen.stop", r, ReplyBody::Ack { rev } => rev)?;
+        let rev = expect_body!("gen.stop", r, ReplyBody::Generator(g) => g.rev)?;
         out.emit(&json!({ "stopped": true, "rev": rev }), || {
             "stopped: output faded out and disarmed".to_owned()
         })?;
@@ -327,12 +325,7 @@ async fn foreground(
     out: &mut Out<'_>,
     (term, mut rx): (Option<RawTerm>, mpsc::UnboundedReceiver<Input>),
 ) -> Result<(), CliError> {
-    let desired = |armed, firing| GeneratorDesired {
-        settings: settings.clone(),
-        armed,
-        firing,
-    };
-    lease.set(desired(true, false)).await?;
+    lease.arm(settings.clone()).await?;
     let what = signal_text(&settings);
     let raw = term.is_some();
     say(
@@ -357,7 +350,9 @@ async fn foreground(
                 None | Some(Input::Eof) | Some(Input::Key(Key::Quit)) => break Ok(()),
                 Some(Input::Key(Key::Enter)) => {
                     firing = !firing;
-                    match lease.set(desired(true, firing)).await {
+                    // Holding re-arms what was armed: silent, the same settings.
+                    let r = if firing { lease.fire().await } else { lease.arm(settings.clone()).await };
+                    match r {
                         Ok(_) if firing => say(out, raw, "firing", &format!("FIRING {what}"), json!({})),
                         Ok(_) => say(out, raw, "holding", "HOLD   armed, not emitting", json!({})),
                         Err(e) => break Err(e.into()),

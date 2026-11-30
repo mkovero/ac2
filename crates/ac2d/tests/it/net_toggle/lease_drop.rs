@@ -3,19 +3,15 @@
 
 use super::*;
 
-use ac2_proto::model::{GeneratorDesired, GeneratorSettings, Signal};
+use ac2_proto::model::{GeneratorSettings, Signal};
 use ac2_proto::units::{Dbfs, Hz};
 
-fn desired(firing: bool) -> GeneratorDesired {
-    GeneratorDesired {
-        settings: GeneratorSettings {
-            signal: Signal::Sine { freq: Hz(1000.0) },
-            level: Dbfs(-30.0),
-            band: None,
-            outputs: vec![0],
-        },
-        armed: true,
-        firing,
+fn tone() -> GeneratorSettings {
+    GeneratorSettings {
+        signal: Signal::Sine { freq: Hz(1000.0) },
+        level: Dbfs(-30.0),
+        band: None,
+        outputs: vec![0],
     }
 }
 
@@ -70,7 +66,7 @@ async fn cut_network_app_loses_its_lease(cut: Cut) {
         .acquire_lease(false, ac2_client::OnDrop::StopAndRelease)
         .await
         .unwrap();
-    lease.set(desired(true)).await.unwrap();
+    play(&lease, tone()).await.unwrap();
     let poll = Poll::new(T, 20);
     mirror_until(&local, poll, "the remote app's tone", |s| {
         (s.generator.firing && s.generator.owner.as_ref().is_some_and(|o| o.0 == "laptop"))

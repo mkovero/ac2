@@ -30,6 +30,7 @@ mod eq;
 mod file_jobs;
 mod file_ops;
 mod file_wait;
+mod generator_rev;
 mod harmonics;
 mod inputs;
 mod jack;

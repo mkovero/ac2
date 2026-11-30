@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use ac2_audio::{FakeBackend, FakeDriver};
 use ac2_client::{Client, OnDrop, StimulusLease};
-use ac2_proto::model::{GeneratorDesired, GeneratorSettings, Signal};
+use ac2_proto::model::{GeneratorSettings, Signal};
 use ac2_proto::units::{Dbfs, MeasId};
 use ac2_proto::{Command, ErrorCode, GridId, Stream, Subscription, Topic};
 use ac2d::{Daemon, Handle};
@@ -53,18 +53,15 @@ impl TfRig {
             .unwrap();
         let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
         lease
-            .set(GeneratorDesired {
-                settings: GeneratorSettings {
-                    signal: Signal::Pink,
-                    level: Dbfs(-20.0),
-                    band: None,
-                    outputs: vec![0],
-                },
-                armed: true,
-                firing: true,
+            .arm(GeneratorSettings {
+                signal: Signal::Pink,
+                level: Dbfs(-20.0),
+                band: None,
+                outputs: vec![0],
             })
             .await
             .unwrap();
+        lease.fire().await.unwrap();
         let d = tokio::task::block_in_place(|| driver(&backend));
         Self { h, d, c, lease }
     }

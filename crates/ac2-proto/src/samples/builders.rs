@@ -531,6 +531,8 @@ pub(super) fn spectrum_measurement() -> Measurement {
 
 pub(super) fn generator() -> Generator {
     Generator {
+        rev: crate::units::Rev(42),
+        lease: Some(crate::units::Rev(40)),
         owner: Some(ClientId("alice".into())),
         owner_local: false,
         armed: true,

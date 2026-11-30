@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use ac2_client::{Endpoints, OnDrop};
 use ac2_proto::model::{
-    GeneratorDesired, GeneratorSettings, MeasConfig, MeasKind, PeakWeighting, Signal, SplConfig,
-    TimeWeighting, Weighting,
+    GeneratorSettings, MeasConfig, MeasKind, PeakWeighting, Signal, SplConfig, TimeWeighting,
+    Weighting,
 };
 use ac2_proto::units::{Dbfs, Hz};
 use ac2_proto::{Command, ReplyBody};
@@ -81,18 +81,15 @@ async fn slow_spl_watch_reads_its_input_on_a_fresh_meter() {
         .await
         .unwrap();
     lease
-        .set(GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Sine { freq: Hz(1000.0) },
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+        .arm(GeneratorSettings {
+            signal: Signal::Sine { freq: Hz(1000.0) },
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         })
         .await
         .unwrap();
+    lease.fire().await.unwrap();
     // The tone settles on both inputs.
     tokio::time::sleep(Duration::from_millis(500)).await;
 

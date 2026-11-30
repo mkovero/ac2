@@ -152,7 +152,7 @@ impl AppState {
                 self.rig.choice.meas_seen.extend(seen);
                 // The first mirror after a stop ends the wait, whatever it shows: a generator
                 // still "ours" then is a same-name client playing, which Space stops.
-                let after_stop = std::mem::take(&mut self.rig.stimulus.stopped_unmirrored);
+                self.rig.stimulus.stopped_unmirrored = false;
                 let ids: Vec<MeasId> = self.measurements().iter().map(|m| m.id).collect();
                 if let Some(p) = self.rig.pending.select
                     && ids.contains(&p)
@@ -226,7 +226,7 @@ impl AppState {
                 self.follow_output_device();
                 // Before the level is brought under a lowered max: whether the max is why
                 // the daemon disarmed is read from the level armed.
-                self.follow_lease(after_stop);
+                self.follow_lease();
                 self.follow_stimulus_prefs();
                 self.follow_settings();
                 self.follow_sweep(out);

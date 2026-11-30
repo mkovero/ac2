@@ -10,8 +10,8 @@ use std::time::Duration;
 use ac2_audio::FakeDriver;
 use ac2_proto::frame::{Frame, FrameData, ProtectionFlags, TfFrame, ValidityMask};
 use ac2_proto::model::{
-    DelayOutcome, DelayPick, DepthPolicy, FinderBand, GeneratorDesired, GeneratorSettings,
-    LfWindow, MeasKind, NoEstimateReason, Resolution, Signal, TimingState,
+    DelayOutcome, DelayPick, DepthPolicy, FinderBand, GeneratorSettings, LfWindow, MeasKind,
+    NoEstimateReason, Resolution, Signal, TimingState,
 };
 use ac2_proto::units::{Dbfs, Hz, MeasId, Samples, Seconds};
 use ac2_proto::{Command, ErrorCode, ReplyBody};
@@ -211,19 +211,15 @@ fn transfer_magnitude_delay_timing_and_ir() {
         assert_eq!(e.code, ErrorCode::Invalid, "{band:?} {obs:?}: {e:?}");
     }
     let tok = c.acquire();
-    c.ok(Command::GenSet {
-        lease_token: tok,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Pink,
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+    c.arm_fire(
+        tok,
+        GeneratorSettings {
+            signal: Signal::Pink,
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         },
-    });
+    );
     let mut d = driver(&backend);
 
     // Unaligned: |H| = gain, phase = −360°·f·D/fs.
@@ -552,19 +548,15 @@ fn an_ambiguous_finding_awaits_a_pick() {
     });
     assert!(st.tracking && !st.awaiting_pick);
     let tok = c.acquire();
-    c.ok(Command::GenSet {
-        lease_token: tok,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Pink,
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+    c.arm_fire(
+        tok,
+        GeneratorSettings {
+            signal: Signal::Pink,
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         },
-    });
+    );
     let mut d = driver(&backend);
     for _ in 0..6 {
         run_tf(&mut d, &sub, 0.5, 0);
@@ -688,19 +680,15 @@ fn tracking_applies_a_fractional_arrival() {
         .tracking
     );
     let tok = c.acquire();
-    c.ok(Command::GenSet {
-        lease_token: tok,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Pink,
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+    c.arm_fire(
+        tok,
+        GeneratorSettings {
+            signal: Signal::Pink,
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         },
-    });
+    );
     let mut d = driver(&backend);
     for _ in 0..8 {
         run_tf(&mut d, &sub, 0.5, 0);
@@ -863,19 +851,15 @@ fn filled_rises_after_a_reset_and_a_delay_step_restarts_it() {
     c.ok(Command::MeasCreate { config: m });
     c.ok(Command::MeasStart { meas: MeasId(1) });
     let tok = c.acquire();
-    c.ok(Command::GenSet {
-        lease_token: tok,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Pink,
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+    c.arm_fire(
+        tok,
+        GeneratorSettings {
+            signal: Signal::Pink,
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         },
-    });
+    );
     let mut d = driver(&backend);
     // Runs until `filled` reads 1, checking it never falls on the way; the readings seen.
     let fill_up = |d: &mut FakeDriver, c: &mut Client, min_rev: u64| {
@@ -946,19 +930,15 @@ fn a_find_across_a_generator_stop_says_so() {
         o => panic!("{o:?}"),
     };
     let tok = c.acquire();
-    c.ok(Command::GenSet {
-        lease_token: tok,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Pink,
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+    c.arm_fire(
+        tok,
+        GeneratorSettings {
+            signal: Signal::Pink,
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         },
-    });
+    );
     let mut d = driver(&backend);
     for _ in 0..4 {
         run_tf(&mut d, &sub, 0.5, 0);

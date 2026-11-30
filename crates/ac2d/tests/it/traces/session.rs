@@ -146,19 +146,15 @@ fn session_save_load_round_trip() {
     // The restarted measurement runs in the new epoch; a fresh capture there is not in the
     // loaded trace's time base.
     let tok = c.acquire();
-    c.ok(Command::GenSet {
-        lease_token: tok,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Pink,
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+    c.arm_fire(
+        tok,
+        GeneratorSettings {
+            signal: Signal::Pink,
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         },
-    });
+    );
     let mut d = driver(&r.backend);
     settle(&mut d, c, &r.sub, tok, 0);
     let fresh = c.trace(Command::TraceCapture {

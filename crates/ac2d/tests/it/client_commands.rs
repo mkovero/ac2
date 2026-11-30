@@ -104,18 +104,15 @@ async fn traces_and_sessions() {
     c.call(Command::MeasStart { meas }).await.unwrap();
     let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
     lease
-        .set(GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Pink,
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+        .arm(GeneratorSettings {
+            signal: Signal::Pink,
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         })
         .await
         .unwrap();
+    lease.fire().await.unwrap();
     let mut d = tokio::task::block_in_place(|| driver(&backend));
     tokio::task::block_in_place(|| run(&mut d, 1.0));
     // A capture needs a result to hold; one is there once a frame was published.

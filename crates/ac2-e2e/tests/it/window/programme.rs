@@ -4,23 +4,18 @@
 use super::*;
 use crate::harness::R;
 use ac2_proto::model::{
-    Ballistic, CurveChoice, GeneratorDesired, GeneratorSettings, InputKind, InputSetup, Pair,
-    Signal,
+    Ballistic, CurveChoice, GeneratorSettings, InputKind, InputSetup, Pair, Signal,
 };
 use ac2_proto::units::{Dbfs, Hz};
 use ac2_scene::programme::loudness::LoudnessReadout;
 
 /// A steady 1 kHz sine on out 1 at `level` dBFS (0 dBFS: a full-scale sine), playing.
-fn tone(level: f64) -> GeneratorDesired {
-    GeneratorDesired {
-        settings: GeneratorSettings {
-            signal: Signal::Sine { freq: Hz(1000.0) },
-            level: Dbfs(level),
-            band: None,
-            outputs: vec![0],
-        },
-        armed: true,
-        firing: true,
+fn tone(level: f64) -> GeneratorSettings {
+    GeneratorSettings {
+        signal: Signal::Sine { freq: Hz(1000.0) },
+        level: Dbfs(level),
+        band: None,
+        outputs: vec![0],
     }
 }
 
@@ -291,7 +286,7 @@ fn r_resets_the_picked_inputs_max() -> R {
         max_of(a).is_some_and(|m| m > -20.0)
     });
     let loud = max_of(h.state()).ok_or("no max")?;
-    rig.cli.block_on(lease.set(tone(-30.0)))?;
+    rig.cli.block_on(lease.settings(tone(-30.0)))?;
     step_until(&mut h, "in 2 reading the quieter tone", |a| {
         input(a).is_some_and(|(_, ppm)| ppm.is_some_and(|p| p < loud as f32 - 18.0))
     });
@@ -441,7 +436,7 @@ fn inputs_rows_keep_their_geometry() -> R {
         left(a).is_some_and(|i| i.overs > 0 && !i.clipped && i.ppm.is_some_and(|p| p.is_finite()))
     });
     check(&mut h, "overs");
-    rig.cli.block_on(lease.set(tone(-10.0)))?;
+    rig.cli.block_on(lease.settings(tone(-10.0)))?;
     step_until(&mut h, "CLIP", |a| left(a).is_some_and(|i| i.clipped));
     check(&mut h, "CLIP");
     rig.cli.block_on(lease.end())?;

@@ -8,9 +8,7 @@ use std::time::{Duration, Instant};
 
 use ac2_audio::{FakeBackend, FakeDriver};
 use ac2_proto::frame::FrameData;
-use ac2_proto::model::{
-    BandLimit, FilterOrder, GenAction, GeneratorDesired, GeneratorSettings, Signal,
-};
+use ac2_proto::model::{BandLimit, FilterOrder, GenAction, GeneratorSettings, Signal};
 use ac2_proto::units::{ClientId, Dbfs, Hz, LeaseToken, MeasId, RequestId};
 use ac2_proto::{Command, ErrorCode, ErrorDetail, ReplyBody, Request};
 use ac2_zmq::{AuthorizedKeys, CurveClient, KeyPair};
@@ -37,20 +35,16 @@ fn acquire(c: &mut Client, force: bool) -> Result<LeaseToken, ac2_proto::ProtoEr
 /// meter span holds one or two cycles: its RMS over such a span scatters by up to +2.7 /
 /// −1.6 dB from seed to seed (about 1 % of seeds beyond ±1.5 dB), and the daemon picks a fresh
 /// seed every time. Above 50 Hz the same spans stay within ±0.75 dB.
-fn fire(level: f64) -> GeneratorDesired {
-    GeneratorDesired {
-        settings: GeneratorSettings {
-            signal: Signal::Pink,
-            level: Dbfs(level),
-            band: Some(BandLimit {
-                highpass: Some(Hz(50.0)),
-                lowpass: None,
-                order: FilterOrder::Second,
-            }),
-            outputs: vec![0],
-        },
-        armed: true,
-        firing: true,
+pub(crate) fn pink(level: f64) -> GeneratorSettings {
+    GeneratorSettings {
+        signal: Signal::Pink,
+        level: Dbfs(level),
+        band: Some(BandLimit {
+            highpass: Some(Hz(50.0)),
+            lowpass: None,
+            order: FilterOrder::Second,
+        }),
+        outputs: vec![0],
     }
 }
 
@@ -131,9 +125,9 @@ fn lease_acquire_force_expiry_and_universal_stop() {
     );
     // Stimulus commands need the lease.
     let e = b
-        .call(Command::GenSet {
+        .call(Command::GenArm {
             lease_token: tok_a,
-            desired: fire(-20.0),
+            settings: pink(-20.0),
         })
         .unwrap_err();
     assert_eq!(
@@ -142,28 +136,21 @@ fn lease_acquire_force_expiry_and_universal_stop() {
         "a token is bound to its client"
     );
     // Firing requires armed; levels above the ceiling are refused.
-    let mut unarmed = fire(-20.0);
-    unarmed.armed = false;
+    let e = a.call(Command::GenFire { lease_token: tok_a }).unwrap_err();
+    assert_eq!(
+        (e.code, e.detail),
+        (ErrorCode::Refused, Some(ErrorDetail::NotArmed))
+    );
     let e = a
-        .call(Command::GenSet {
+        .call(Command::GenArm {
             lease_token: tok_a,
-            desired: unarmed,
-        })
-        .unwrap_err();
-    assert_eq!(e.code, ErrorCode::Refused);
-    let e = a
-        .call(Command::GenSet {
-            lease_token: tok_a,
-            desired: fire(-3.0),
+            settings: pink(-3.0),
         })
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused);
 
     // Fire: routes the generator within the running stream.
-    a.ok(Command::GenSet {
-        lease_token: tok_a,
-        desired: fire(-20.0),
-    });
+    a.arm_fire(tok_a, pink(-20.0));
     let mut d = driver(&backend);
     // Fade-in plus a full 300 ms RMS window of signal before the meter is read.
     let _fade_in = m.level(&mut d, 0.35);
@@ -220,15 +207,12 @@ fn lease_acquire_force_expiry_and_universal_stop() {
 
     // B takes the free lease and fires; A stops it without a lease (stop is universal).
     let tok_b = acquire(&mut b, false).unwrap();
-    b.ok(Command::GenSet {
-        lease_token: tok_b,
-        desired: fire(-26.0),
-    });
+    b.arm_fire(tok_b, pink(-26.0));
     // Fade-in plus a full 300 ms RMS window of signal before the meter is read.
     let _fade_in = m.level(&mut d, 0.35);
     let (_, rms) = m.level(&mut d, 0.2);
     assert!((rms + 26.0).abs() < 1.5, "{rms}");
-    a.ack(Command::GenStop);
+    a.generator(Command::GenStop);
     let _ = m.level(&mut d, 0.05);
     let (peak, _) = m.level(&mut d, 0.2);
     assert_eq!(
@@ -253,10 +237,7 @@ fn lease_acquire_force_expiry_and_universal_stop() {
 
     // Force takeover: B fires again, A forces; output stops and A owns a disarmed lease.
     b.ok(Command::GenRefresh { lease_token: tok_b });
-    b.ok(Command::GenSet {
-        lease_token: tok_b,
-        desired: fire(-26.0),
-    });
+    b.arm_fire(tok_b, pink(-26.0));
     // Fade-in plus a full 300 ms RMS window of signal before the meter is read.
     let _fade_in = m.level(&mut d, 0.35);
     let (_, rms) = m.level(&mut d, 0.2);
@@ -271,7 +252,7 @@ fn lease_acquire_force_expiry_and_universal_stop() {
         .call(Command::GenRefresh { lease_token: tok_b })
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::LeaseRequired);
-    a.ack(Command::GenRelease {
+    a.generator(Command::GenRelease {
         lease_token: tok_a2,
     });
     // Keep the device running while the stream fades out on shutdown.
@@ -352,10 +333,7 @@ fn same_key_new_connection_acquires_disarmed() {
     });
     a.ok(Command::MeasStart { meas: MeasId(1) });
     let tok_a = acquire(&mut a, false).unwrap();
-    a.ok(Command::GenSet {
-        lease_token: tok_a,
-        desired: fire(-20.0),
-    });
+    a.arm_fire(tok_a, pink(-20.0));
     let mut d = driver(&backend);
     let _fade_in = m.level(&mut d, 0.35);
     let (_, rms) = m.level(&mut d, 0.3);
@@ -393,9 +371,9 @@ fn same_key_new_connection_acquires_disarmed() {
     let e = call_as(
         &mut a2,
         2001,
-        Command::GenSet {
+        Command::GenArm {
             lease_token: tok_a,
-            desired: fire(-20.0),
+            settings: pink(-20.0),
         },
     )
     .unwrap_err();
@@ -404,12 +382,13 @@ fn same_key_new_connection_acquires_disarmed() {
     call_as(
         &mut b,
         1002,
-        Command::GenSet {
+        Command::GenArm {
             lease_token: tok_b,
-            desired: fire(-26.0),
+            settings: pink(-26.0),
         },
     )
     .unwrap();
+    call_as(&mut b, 1003, Command::GenFire { lease_token: tok_b }).unwrap();
     let _fade_in = m.level(&mut d, 0.35);
     let (_, rms) = m.level(&mut d, 0.2);
     assert!((rms + 26.0).abs() < 1.5, "B fires: {rms}");
@@ -428,10 +407,7 @@ fn lease_refresh_with_token_survives_a_new_socket() {
         config: stream(false),
     });
     let tok = acquire(&mut a, false).unwrap();
-    a.ok(Command::GenSet {
-        lease_token: tok,
-        desired: fire(-20.0),
-    });
+    a.arm_fire(tok, pink(-20.0));
     a.ok(Command::GenRefresh { lease_token: tok });
     let g = generator(&mut a, 500);
     assert!(g.armed && g.firing);
@@ -467,10 +443,7 @@ fn a_device_change_disarms_the_stimulus() {
     });
     let mut d = driver(&backend);
     let tok = acquire(&mut c, false).unwrap();
-    c.ok(Command::GenSet {
-        lease_token: tok,
-        desired: fire(-20.0),
-    });
+    c.arm_fire(tok, pink(-20.0));
     assert!(c.state().generator.firing);
     let epoch = c.state().stream.epoch;
     d.run_blocks(8);

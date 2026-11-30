@@ -14,8 +14,8 @@ use ac2_audio::{FakeBackend, FakeConfig, FakeDriver};
 use ac2_proto::event::Change;
 use ac2_proto::model::{
     DynamicsConfig, DynamicsFailure, DynamicsOnset, DynamicsRun, DynamicsStatus, DynamicsTime,
-    ExportFormat, GeneratorDesired, GeneratorSettings, ImportFormat, ImportRole, MeasConfig,
-    MeasKind, OwnedTraces, Signal, TraceKind, TraceOwner, TraceSource,
+    ExportFormat, GeneratorSettings, ImportFormat, ImportRole, MeasConfig, MeasKind, OwnedTraces,
+    Signal, TraceKind, TraceOwner, TraceSource,
 };
 use ac2_proto::units::{Blob, Dbfs, Hz, LeaseToken, MeasId, Seconds, TraceId};
 use ac2_proto::{Command, ErrorCode};
@@ -74,19 +74,15 @@ fn arm(c: &mut Client, token: LeaseToken) {
 }
 
 fn arm_at(c: &mut Client, token: LeaseToken, level: Dbfs) {
-    c.ok(Command::GenSet {
-        lease_token: token,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Sine { freq: Hz(1000.0) },
-                level,
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: false,
+    c.arm(
+        token,
+        GeneratorSettings {
+            signal: Signal::Sine { freq: Hz(1000.0) },
+            level,
+            band: None,
+            outputs: vec![0],
         },
-    });
+    );
 }
 
 /// Runs device time in 0.25 s steps, refreshing the lease, until the run has ended.
@@ -125,10 +121,12 @@ fn play(
     rests_from: Option<TraceId>,
 ) -> TraceId {
     arm(c, token);
+    let base = c.edit_rev(meas);
     let r = c
         .call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
             lease_token: token,
             meas,
+            base,
             name: None,
             rests_from,
         }))
@@ -175,10 +173,12 @@ fn slow_dynamics_run_stores_one_trace_that_exports_and_imports() {
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Invalid, "{}", e.msg);
     let meas = create(&mut c, config());
+    let base = c.edit_rev(meas);
     let e = c
         .call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
             lease_token: token,
             meas,
+            base,
             name: None,
             rests_from: None,
         }))
@@ -187,10 +187,12 @@ fn slow_dynamics_run_stores_one_trace_that_exports_and_imports() {
     assert!(e.msg.contains("arm"), "{}", e.msg);
 
     arm(&mut c, token);
+    let base = c.edit_rev(meas);
     let r = c
         .call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
             lease_token: token,
             meas,
+            base,
             name: None,
             rests_from: None,
         }))
@@ -214,13 +216,9 @@ fn slow_dynamics_run_stores_one_trace_that_exports_and_imports() {
     let st = c.state();
     assert!(st.generator.firing);
     let e = c
-        .call(Command::GenSet {
+        .call(Command::GenSettings {
             lease_token: token,
-            desired: GeneratorDesired {
-                settings: st.generator.settings.clone().unwrap(),
-                armed: true,
-                firing: true,
-            },
+            settings: st.generator.settings.clone().unwrap(),
         })
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);
@@ -357,9 +355,11 @@ fn slow_an_ended_run_leaves_its_measurement_free() {
     let token = c.acquire();
     let start = |c: &mut Client, meas: MeasId| {
         arm(c, token);
+        let base = c.edit_rev(meas);
         c.call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
             lease_token: token,
             meas,
+            base,
             name: None,
             rests_from: None,
         }))
@@ -435,9 +435,11 @@ fn a_programme_above_the_global_maximum_is_kept_and_refused_when_run() {
     });
     let token = c.acquire();
     let run = |c: &mut Client, meas| {
+        let base = c.edit_rev(meas);
         c.call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
             lease_token: token,
             meas,
+            base,
             name: None,
             rests_from: None,
         }))
@@ -458,19 +460,7 @@ fn a_programme_above_the_global_maximum_is_kept_and_refused_when_run() {
     assert!(e.msg.contains("-6.0 dBFS"), "{}", e.msg);
 
     // Brought down below the quiet one's −20 dBFS: it is refused too.
-    c.ok(Command::GenSet {
-        lease_token: token,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Sine { freq: Hz(1000.0) },
-                level: Dbfs(-40.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: false,
-            firing: false,
-        },
-    });
+    c.ok(Command::GenStop);
     c.ok(Command::GenCeiling {
         ceiling: Dbfs(-30.0),
         confirm_raise: false,

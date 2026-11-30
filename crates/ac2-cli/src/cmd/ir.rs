@@ -15,8 +15,8 @@
 
 use ac2_client::{Client, LeaseLost, OnDrop, StimulusLease, expect_body};
 use ac2_proto::model::{
-    EssSpec, GeneratorDesired, GeneratorSettings, LfHarmonics, MeasConfig, MeasKind, Measurement,
-    Resolution, Signal, State, SweepConfig, SweepStatus, TraceData,
+    EssSpec, GeneratorSettings, LfHarmonics, MeasConfig, MeasKind, Measurement, Resolution, Signal,
+    State, SweepConfig, SweepStatus, TraceData,
 };
 use ac2_proto::units::{Dbfs, Hz, Seconds, SweepId, TraceId};
 use ac2_proto::{Command, ReplyBody};
@@ -294,13 +294,7 @@ async fn foreground(
         band: None,
         outputs: req.outputs.clone(),
     };
-    lease
-        .set(GeneratorDesired {
-            settings,
-            armed: true,
-            firing: false,
-        })
-        .await?;
+    lease.arm(settings).await?;
     say(
         out,
         raw,
@@ -334,6 +328,7 @@ async fn foreground(
                         .call(Command::SweepRun(ac2_proto::SweepRunArgs {
                             lease_token: lease.token(),
                             meas: meas.id,
+                            base: meas.edit_rev,
                             name: name.clone(),
                         }))
                         .await

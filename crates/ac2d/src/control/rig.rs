@@ -151,8 +151,7 @@ impl Control {
             },
             Some(client),
         );
-        self.commit(Change::Generator(g.clone()));
-        Ok(ReplyBody::Generator(g))
+        self.commit_generator(g)
     }
 
     /// `stream.outputs`.

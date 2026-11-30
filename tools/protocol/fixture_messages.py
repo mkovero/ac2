@@ -587,31 +587,41 @@ def requests():
         ),
         req(
             6,
-            "gen.set",
+            "gen.arm",
             {
                 "lease_token": TOKEN,
-                "desired": {
-                    "settings": {
-                        "signal": {"type": "periodic_pink", "period": 131072},
-                        "level": -20.0,
-                        "band": {"highpass": 30.0, "lowpass": None, "order": "fourth"},
-                        "outputs": [0, 1],
-                    },
-                    "armed": True,
-                    "firing": False,
+                "settings": {
+                    "signal": {"type": "periodic_pink", "period": 131072},
+                    "level": -20.0,
+                    "band": {"highpass": 30.0, "lowpass": None, "order": "fourth"},
+                    "outputs": [0, 1],
                 },
             },
         ),
-        req(9, "gen.stop"),
-        req(10, "meas.create", {"config": BINS_MEAS_CONFIG}),
+        req(7, "gen.fire", {"lease_token": TOKEN}),
         req(
-            16,
+            8,
+            "gen.settings",
+            {
+                "lease_token": TOKEN,
+                "settings": {
+                    "signal": {"type": "periodic_pink", "period": 131072},
+                    "level": -20.0,
+                    "band": {"highpass": 30.0, "lowpass": None, "order": "fourth"},
+                    "outputs": [0, 1],
+                },
+            },
+        ),
+        req(11, "gen.stop"),
+        req(12, "meas.create", {"config": BINS_MEAS_CONFIG}),
+        req(
+            18,
             "delay.find",
             {"meas": 1, "band": {"type": "sub"}, "observation": 8.0},
         ),
-        req(17, "delay.insert", {"meas": 1, "pick": {"type": "ranked", "index": 1}}),
+        req(19, "delay.insert", {"meas": 1, "pick": {"type": "ranked", "index": 1}}),
         req(
-            26,
+            28,
             "trace.import",
             {
                 "transfer": 3,
@@ -627,7 +637,7 @@ def requests():
             },
         ),
         req(
-            29,
+            31,
             "cal.curve_import",
             {
                 "mic": "M30 #1234",
@@ -638,23 +648,23 @@ def requests():
             },
         ),
         req(
-            31,
+            33,
             "spl.log_get",
             {"meas": 4, "log": "previous", "from": 120, "max": 3600},
         ),
         req(
-            32,
+            34,
             "sweep.run",
-            {"lease_token": TOKEN, "meas": 7, "name": "1083 sweep"},
+            {"lease_token": TOKEN, "meas": 7, "base": 41, "name": "1083 sweep"},
         ),
-        req(39, "stream.inputs", INPUTS),
+        req(41, "stream.inputs", INPUTS),
         req(
-            40,
+            42,
             "cal.delete",
             {"key": {"type": "line", "device": "hw:UMC1820", "channel": 4}},
         ),
         req(
-            41,
+            43,
             "stream.preview",
             {
                 "backend": "jack",
@@ -663,9 +673,9 @@ def requests():
                 "pairs": PREVIEW_PAIRS,
             },
         ),
-        req(42, "stream.preview_stop"),
+        req(44, "stream.preview_stop"),
         req(
-            43,
+            45,
             "stream.detect_loopback",
             {
                 "lease_token": TOKEN,
@@ -676,11 +686,11 @@ def requests():
                 "level": -30.0,
             },
         ),
-        req(44, "trace.mic_curve", {"trace": 8, "curve": {"mic": "M30 #1234", "label": "0°"}}),
-        req(46, "cal.curve_delete", {"curve": {"mic": "M30 #1234", "label": "0°"}}),
-        req(47, "spl.log_new", {"meas": 4}),
+        req(46, "trace.mic_curve", {"trace": 8, "curve": {"mic": "M30 #1234", "label": "0°"}}),
+        req(48, "cal.curve_delete", {"curve": {"mic": "M30 #1234", "label": "0°"}}),
+        req(49, "spl.log_new", {"meas": 4}),
         req(
-            48,
+            50,
             "cal.spl_electrical",
             {
                 "channel": 1,
@@ -695,7 +705,7 @@ def requests():
             },
         ),
         req(
-            49,
+            51,
             "spl.history_get",
             {
                 "meas": 4,
@@ -707,9 +717,9 @@ def requests():
                 },
             },
         ),
-        req(50, "delay.nudge", {"meas": 1, "by": -0.25 / 48000.0}),
+        req(52, "delay.nudge", {"meas": 1, "by": -0.25 / 48000.0}),
         req(
-            51,
+            53,
             "rec.start",
             {
                 "request": {
@@ -720,29 +730,29 @@ def requests():
                 }
             },
         ),
-        req(53, "rec.list"),
+        req(55, "rec.list"),
         req(
-            54,
+            56,
             "stream.replay",
             {"recording": {"type": "name", "name": "soundcheck"}, "pace": "fast"},
         ),
-        req(55, "gen.ceiling", {"ceiling": -40.0, "confirm_raise": True}),
+        req(57, "gen.ceiling", {"ceiling": -40.0, "confirm_raise": True}),
         req(
-            56,
+            58,
             "stream.outputs",
             {"outputs": [{"channel": 0, "label": "Main L"}, {"channel": 1, "label": None}]},
         ),
-        req(57, "server.info"),
-        req(59, "auth.revoke", {"name": "laptop"}),
+        req(59, "server.info"),
+        req(61, "auth.revoke", {"name": "laptop"}),
         req(
-            60,
+            62,
             "auth.admit_rig",
             {"key": "D:)Q[IlAW!ahhC2ac:9*A}h:p?([4%wOTJ%JR%cs", "rig_id": 0x70757075, "name": "pupu"},
         ),
-        req(61, "rig.pair", {"peer": KETUNKOLO_PEER}),
-        req(62, "source.state"),
+        req(63, "rig.pair", {"peer": KETUNKOLO_PEER}),
+        req(64, "source.state"),
         req(
-            63,
+            65,
             "spl.band_transfer",
             {
                 "meas": 4,
@@ -761,7 +771,7 @@ def requests():
             },
         ),
         req(
-            64,
+            66,
             "spl.band_log_get",
             {
                 "meas": 4,
@@ -770,40 +780,40 @@ def requests():
                 "step": 10,
             },
         ),
-        req(65, "meas.colour", {"meas": 3, "colour": {"type": "hue", "index": 2}}),
-        req(66, "file.new", {"discard": False}),
+        req(67, "meas.colour", {"meas": 3, "colour": {"type": "hue", "index": 2}}),
+        req(68, "file.new", {"discard": False}),
         req(
-            70,
+            72,
             "file.upload_chunk",
             {"transfer": 3, "offset": 1048576, "data": bytes([0x1F, 0x8B, 0x08, 0x00])},
         ),
         req(
-            74,
+            76,
             "file.download_end",
             {"transfer": 4, "saved_as": "/run/media/foh/STICK/friday show.ac2session"},
         ),
         req(
-            76,
+            78,
             "stream.control_panel",
             {"backend": "asio", "device": "Fireface USB"},
         ),
-        req(77, "osc.target", {"base": 38, "addr": "[fe80::1]:9000"}),
+        req(79, "osc.target", {"base": 38, "addr": "[fe80::1]:9000"}),
         req(
-            78,
+            80,
             "osc.test",
             {"msg": osc_message("/light/red", [{"type": "int", "value": 1}], True)},
         ),
-        req(79, "rig.monitor_at_start", {"base": 38, "on": True}),
+        req(81, "rig.monitor_at_start", {"base": 38, "on": True}),
         req(
-            80,
+            82,
             "artnet.target",
             {"base": 38, "target": {"addr": "2.255.255.255:6454", "universe": 18}},
         ),
-        req(81, "artnet.test", {"channels": dmx([(12, 255), (13, 40)])}),
-        req(82, "artnet.fade", {"base": 38, "seconds": 2.5}),
-        req(84, "cal.line", {"channel": 4, "volts": 1.2277}),
+        req(83, "artnet.test", {"channels": dmx([(12, 255), (13, 40)])}),
+        req(84, "artnet.fade", {"base": 38, "seconds": 2.5}),
+        req(86, "cal.line", {"channel": 4, "volts": 1.2277}),
         req(
-            114,
+            116,
             "sacn.target",
             {
                 "base": 38,
@@ -815,7 +825,7 @@ def requests():
             },
         ),
         req(
-            87,
+            89,
             "levels.set",
             {
                 "base": 38,
@@ -826,11 +836,11 @@ def requests():
                 "loudness_target": -16.0,
             },
         ),
-        req(88, "levels.reset", {"channels": [0, 1]}),
-        req(90, "plan.list"),
-        req(91, "plan.delete", {"name": "Club"}),
+        req(90, "levels.reset", {"channels": [0, 1]}),
+        req(92, "plan.list"),
+        req(93, "plan.delete", {"name": "Club"}),
         req(
-            92,
+            94,
             "walk.new",
             {
                 "name": "Mains",
@@ -843,13 +853,13 @@ def requests():
                 ],
             },
         ),
-        req(94, "walk.goto", {"walk": 1, "step": 1}),
-        req(95, "walk.capture", {"walk": 1}),
-        req(96, "walk.skip", {"walk": 1, "point": 1}),
-        req(97, "walk.swap", {"walk": 1, "points": [2, 3]}),
-        req(98, "walk.redo", {"walk": 1, "point": 0}),
+        req(96, "walk.goto", {"walk": 1, "step": 1}),
+        req(97, "walk.capture", {"walk": 1}),
+        req(98, "walk.skip", {"walk": 1, "point": 1}),
+        req(99, "walk.swap", {"walk": 1, "points": [2, 3]}),
+        req(100, "walk.redo", {"walk": 1, "point": 0}),
         req(
-            100,
+            102,
             "sim.run",
             {
                 "request": {
@@ -869,7 +879,7 @@ def requests():
             },
         ),
         req(
-            101,
+            103,
             "sim.fit",
             {
                 "request": {
@@ -885,7 +895,7 @@ def requests():
             },
         ),
         req(
-            102,
+            104,
             "sim.map",
             {
                 "request": {
@@ -898,26 +908,26 @@ def requests():
                 }
             },
         ),
-        req(103, "sim.cancel"),
+        req(105, "sim.cancel"),
         req(
-            104,
+            106,
             "server.network",
             {"enabled": True, "bind": {"type": "addr", "addr": "192.168.1.20"}, "port": 47830},
         ),
         req(
-            105,
+            107,
             "dynamics.run",
-            {"lease_token": TOKEN, "meas": 12, "name": None, "rests_from": 14},
+            {"lease_token": TOKEN, "meas": 12, "base": 52, "name": None, "rests_from": 14},
         ),
-        req(106, "dynamics.table", {"trace": 14}),
-        req(107, "dynamics.envelope", {"trace": 14, "input": 4, "step": 0}),
-        req(108, "rig.unpair", {"rig_id": 0x6B657475}),
-        req(109, "auth.revoke_rig", {"rig_id": 0x70757075}),
-        req(110, "file.upload_abort", {"transfer": 3}),
-        req(111, "file.delete", {"name": "thursday soundcheck"}),
-        req(112, "file.rename", {"name": "friday show", "to": "friday show final"}),
+        req(108, "dynamics.table", {"trace": 14}),
+        req(109, "dynamics.envelope", {"trace": 14, "input": 4, "step": 0}),
+        req(110, "rig.unpair", {"rig_id": 0x6B657475}),
+        req(111, "auth.revoke_rig", {"rig_id": 0x70757075}),
+        req(112, "file.upload_abort", {"transfer": 3}),
+        req(113, "file.delete", {"name": "thursday soundcheck"}),
+        req(114, "file.rename", {"name": "friday show", "to": "friday show final"}),
         req(
-            113,
+            115,
             "rec.delete",
             {"recording": {"type": "name", "name": "rec-2026-11-25T20-14-03Z"}},
         ),

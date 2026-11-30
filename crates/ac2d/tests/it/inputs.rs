@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use ac2_proto::frame::FrameData;
 use ac2_proto::model::{
-    BackendKind, CalRef, CalStatus, DeviceId, GeneratorDesired, GeneratorSettings, InputKind,
-    InputSetup, Pair, PairSide, PreviewInput, Signal,
+    BackendKind, CalRef, CalStatus, DeviceId, GeneratorSettings, InputKind, InputSetup, Pair,
+    PairSide, PreviewInput, Signal,
 };
 use ac2_proto::units::{Dbfs, Hz, Volts};
 use ac2_proto::{Command, ErrorCode, ReplyBody, Subscription, Warning};
@@ -237,19 +237,15 @@ fn slow_a_line_calibration_measures_the_tone_and_lands_in_the_list() {
     let level = -12.0;
     let measured = level + 20.0 * f64::from(ACOUSTIC_GAIN).log10();
     let lease = c.lease(Command::GenAcquire { force: false });
-    c.ok(Command::GenSet {
-        lease_token: lease.lease_token,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Sine { freq: Hz(1000.0) },
-                level: Dbfs(level),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+    c.arm_fire(
+        lease.lease_token,
+        GeneratorSettings {
+            signal: Signal::Sine { freq: Hz(1000.0) },
+            level: Dbfs(level),
+            band: None,
+            outputs: vec![0],
         },
-    });
+    );
     // A +4 dBu tone (1.2277 V) measured at −18.02 dBFS: full scale is +22.02 dBu, 9.775 V.
     let v_fs = 1.2277 / 10f64.powf(measured / 20.0);
     let dbu_fs = 20.0 * (v_fs / 0.774_597).log10();

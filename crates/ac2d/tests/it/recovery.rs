@@ -15,8 +15,8 @@ use ac2_audio::FakeBackend;
 use ac2_client::{Client, OnDrop};
 use ac2_proto::frame::{FrameData, LeqRun};
 use ac2_proto::model::{
-    DriverChange, DriverReset, DriverResetReason, GeneratorDesired, GeneratorSettings, Recovery,
-    Signal, State, StopCause, Stream,
+    DriverChange, DriverReset, DriverResetReason, GeneratorSettings, Recovery, Signal, State,
+    StopCause, Stream,
 };
 use ac2_proto::units::{Dbfs, MeasId};
 use ac2_proto::{Command, ReplyBody, Subscription, Topic};
@@ -111,18 +111,15 @@ async fn slow_a_stalled_device_is_reported_and_the_stream_reopens_by_itself() {
     c.subscribe(Subscription::Meas(meter)).unwrap();
     let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
     lease
-        .set(GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Pink,
-                level: Dbfs(-30.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+        .arm(GeneratorSettings {
+            signal: Signal::Pink,
+            level: Dbfs(-30.0),
+            band: None,
+            outputs: vec![0],
         })
         .await
         .unwrap();
+    lease.fire().await.unwrap();
     run_until(&c, meter, "two seconds logged", |r| r.measured.0 >= 2.0).await;
     let before = state(&c);
     let epoch = before.stream.epoch;
@@ -347,18 +344,15 @@ async fn a_driver_panel_change_reopens_the_stream_at_the_drivers_new_rate() {
     let (_h, c, _tf, _meter) = start(&backend).await;
     let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
     lease
-        .set(GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Pink,
-                level: Dbfs(-30.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+        .arm(GeneratorSettings {
+            signal: Signal::Pink,
+            level: Dbfs(-30.0),
+            band: None,
+            outputs: vec![0],
         })
         .await
         .unwrap();
+    lease.fire().await.unwrap();
     let before = until(
         &c,
         "the measurements running, the generator firing",

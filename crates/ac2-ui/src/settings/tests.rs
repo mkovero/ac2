@@ -9,6 +9,8 @@ use ac2_scene::view::{
 
 fn generator(ceiling: f64, bound: f64) -> Generator {
     Generator {
+        rev: ac2_proto::units::Rev(0),
+        lease: None,
         owner: None,
         owner_local: false,
         armed: false,

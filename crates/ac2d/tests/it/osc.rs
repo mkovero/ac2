@@ -12,9 +12,9 @@ use std::time::{Duration, Instant};
 
 use ac2_client::{Client, ClientError, OnDrop};
 use ac2_proto::model::{
-    Cue, CueAction, CueState, CueSubject, GeneratorDesired, GeneratorSettings, LeqConfig,
-    LeqWindow, MeasConfig, MeasKind, OscArg, OscMessage, OscPath, OwnedTraces, PeakWeighting,
-    Signal, SplConfig, TimeWeighting, Weighting,
+    Cue, CueAction, CueState, CueSubject, GeneratorSettings, LeqConfig, LeqWindow, MeasConfig,
+    MeasKind, OscArg, OscMessage, OscPath, OwnedTraces, PeakWeighting, Signal, SplConfig,
+    TimeWeighting, Weighting,
 };
 use ac2_proto::units::{Db, DbSpl, Dbfs, Hz, MeasId, Rev, Seconds};
 use ac2_proto::{Command, ErrorCode, ErrorDetail, ReplyBody};
@@ -272,16 +272,12 @@ async fn cues_follow_the_meters_and_repeat() {
     rx.until("/b/ok");
 }
 
-fn tone(level: f64) -> GeneratorDesired {
-    GeneratorDesired {
-        settings: GeneratorSettings {
-            signal: Signal::Sine { freq: Hz(1000.0) },
-            level: Dbfs(level),
-            band: None,
-            outputs: vec![0],
-        },
-        armed: true,
-        firing: true,
+fn tone(level: f64) -> GeneratorSettings {
+    GeneratorSettings {
+        signal: Signal::Sine { freq: Hz(1000.0) },
+        level: Dbfs(level),
+        band: None,
+        outputs: vec![0],
     }
 }
 
@@ -338,7 +334,7 @@ async fn slow_a_tone_over_the_limit_lights_over_and_back_ok() {
     c.call(Command::MeasStart { meas: m }).await.unwrap();
     let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
     // The tone reaches input 1 at −26 dBFS, calibrated as 94 dB SPL: over the 90 dB limit.
-    lease.set(tone(-20.0)).await.unwrap();
+    play(&lease, tone(-20.0)).await.unwrap();
     calibrate(&c).await;
     let (w, _) = rx.until("/w/over");
     assert!((level_of(&w) - 94.0).abs() < 0.5, "{:?}", w.args);
@@ -347,7 +343,7 @@ async fn slow_a_tone_over_the_limit_lights_over_and_back_ok() {
     rig_cue_until(&c, m, CueState::Over).await;
 
     // 20 dB down (74 dB SPL): the 1 s window is back under at once, so ok.
-    lease.set(tone(-40.0)).await.unwrap();
+    lease.settings(tone(-40.0)).await.unwrap();
     let (w, _) = rx.until("/w/ok");
     assert!(level_of(&w) < 87.0, "{:?}", w.args);
     rx.until("/meter/ok");

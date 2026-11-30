@@ -109,6 +109,9 @@ pub enum ErrorDetail {
         /// Reason.
         reason: MicCurveFileReason,
     },
+    /// `refused` from `gen.settings`: the caller's lease is not armed (the daemon disarmed
+    /// it, or it was never armed), so a settings change cannot play anything.
+    NotArmed,
     /// `refused`: the client's key is authorized as a viewer, and the command is not one a
     /// viewer may send.
     ViewOnly,

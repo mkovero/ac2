@@ -15,7 +15,7 @@ fn a_disarm_after_an_arm_mirrored_before_its_answer_is_followed() {
     t.key("Space");
     let g = t.st.rig.stimulus.settings();
     daemon_holds(&mut t, false, g);
-    stim(&mut t, StimEvent::Armed(None));
+    stim(&mut t, StimEvent::Armed(armed_reply()));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
     t.remirror(|s| {
         s.generator.armed = false;
@@ -67,7 +67,7 @@ fn a_runs_settings_never_become_the_generators_own() {
 
 fn taken_at(t: &mut T, db: f64) {
     let g = at(t, db);
-    stim(t, StimEvent::Set(Some(g)));
+    stim(t, StimEvent::Set(gen_reply(Some(g), false)));
 }
 
 /// The mirror showing a change arrives before the change's reply: the reply is the last
@@ -82,7 +82,7 @@ fn a_change_mirrored_before_its_reply_is_remembered() {
     assert_ne!(remembered(&t), Some(Dbfs(-19.0)));
     taken_at(&mut t, -19.0);
     assert_eq!(remembered(&t), Some(Dbfs(-19.0)));
-    assert!(t.st.rig.due.lease.expected.is_none());
+    assert_eq!(t.st.rig.due.lease.sets_in_flight, 0);
     assert_eq!(level_text(&t), "−19.0 dBFS");
 }
 
@@ -104,7 +104,7 @@ fn a_take_over_behind_a_refused_arm_still_arms() {
     );
     stim(&mut t, refused(StimCall::Arm));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Arming);
-    stim(&mut t, StimEvent::Armed(None));
+    stim(&mut t, StimEvent::Armed(armed_reply()));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
     assert_eq!(t.st.stim_state(), Some(StimState::Armed));
 }
@@ -115,7 +115,7 @@ fn a_take_over_behind_a_refused_arm_still_arms() {
 fn a_taken_sweep_update_is_not_sent_again() {
     let mut t = sweep_live();
     assert_eq!(levels(&bar(&mut t, BarMsg::Level(-1))), [-51.0]);
-    stim(&mut t, StimEvent::Set(None));
+    stim(&mut t, StimEvent::Set(taken()));
     assert_eq!(sweep_update(&t.key("Enter")), Some(Some(Dbfs(-51.0))));
     stim(&mut t, refused(StimCall::SweepRun));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
@@ -154,7 +154,7 @@ fn a_bin_frequency_from_the_daemon_never_replaces_the_typed_one() {
     t.st.rig.stimulus.generator = SignalKind::Sine;
     assert!(t.st.rig.stimulus.sine.on_bin);
     t.key("Space");
-    stim(&mut t, StimEvent::Armed(None));
+    stim(&mut t, StimEvent::Armed(armed_reply()));
     let mut g = t.st.rig.stimulus.settings();
     g.signal = Signal::Sine {
         freq: Hz(21.0 * 48_000.0 / 1024.0),
@@ -175,7 +175,7 @@ fn a_dynamics_runs_settings_never_become_the_generators_own() {
     t.pink_at(-30.0);
     let mut r = Vec::new();
     t.st.arm_dynamics(super::dynamics::MEAS, None, false, &mut r);
-    stim(&mut t, StimEvent::Armed(None));
+    stim(&mut t, StimEvent::Armed(armed_reply()));
     let held = t.st.rig.stimulus.settings();
     daemon_holds(&mut t, false, held.clone());
     let (own, own_outputs) = t.st.rig.stimulus.own.clone().expect("the generator's own");

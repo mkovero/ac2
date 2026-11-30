@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 107`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 108`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -191,11 +191,13 @@ from the store.
 | `stream.status` | — | `stream` | read |
 | `stream.inputs` | `inputs: [InputSetup]` (upserted by channel), `pairs: [Pair]` (the whole list) | `inputs` (`inputs`: the whole setup, `pairs`) | |
 | `stream.outputs` | `outputs: [OutputSetup]` (upserted by channel; `label: nil` clears) | `outputs` (every label) | |
-| `gen.acquire` | `force: bool` | `lease` (`lease_token`, `expires_in_ms`) | |
-| `gen.set` | `lease_token`, `desired: {settings, armed, firing}` | `generator` | L |
+| `gen.acquire` | `force: bool` | `lease` (`lease_token`, `expires_in_ms`, `lease: Rev`) | |
+| `gen.arm` | `lease_token`, `settings: GeneratorSettings` | `generator` | L |
+| `gen.fire` | `lease_token` | `generator` | L, armed |
+| `gen.settings` | `lease_token`, `settings: GeneratorSettings` | `generator` | L, armed |
 | `gen.refresh` | `lease_token` | `lease` | L |
-| `gen.release` | `lease_token` | `ack` | L |
-| `gen.stop` | — | `ack` | universal |
+| `gen.release` | `lease_token` | `generator` | L |
+| `gen.stop` | — | `generator` | universal |
 | `gen.ceiling` | `ceiling: Dbfs`, `confirm_raise: bool` | `generator` | any client |
 | `osc.target` | `base: Rev` (`rig.rev`), `addr: "ip:port" \| nil` | `ack` (`rig` event) | |
 | `osc.test` | `msg: OscMessage` | `ack` (`rig` event: the sent count) | |
@@ -302,18 +304,30 @@ expiry and, while the generator fires, keeps the output gate open until that dea
 `delay.track` sets `delay.tracking` on a transfer measurement and tells its job.
 
 ```
-GeneratorDesired  { settings: GeneratorSettings, armed: bool, firing: bool }
 GeneratorSettings { signal: Signal, level: Dbfs, band: BandLimit | nil, outputs: [u16] }
 Signal = {type: "white"} | {type: "pink"} | {type: "periodic_pink", period: Samples}
        | {type: "sine", freq: Hz} | {type: "ess", sweep: EssSpec}
 BandLimit { highpass: Hz | nil, lowpass: Hz | nil, order: FilterOrder }
 ```
 
-`GeneratorDesired` is `gen.set`'s `desired`. `level` is RMS; `band` applies to noise only;
+`level` is RMS; `band` applies to noise only;
 `outputs` are zero-based output channels; a `periodic_pink` `period` is a power of two.
 
-Rules (Q6): `firing` requires `armed`; arming does not emit. `gen.set` carries the full
-desired state and refreshes the lease. Refresh at least every 0.5 s; expiry 1.5 s after
+Rules (Q6): each generator command does one thing and none can do another's: `gen.arm`
+arms with its settings and never emits (a firing generator fades out and stays armed);
+`gen.fire` carries no settings and plays what is armed; `gen.settings` replaces the settings
+of the armed or firing generator and keeps armed and firing exactly as the daemon holds them.
+`gen.fire` and `gen.settings` on a lease that is not armed (never armed, or disarmed by the
+daemon: a lowered max, a run that has played, a reopened stream) are `refused` with detail
+`not_armed`, so a settings change sent just after such a disarm can never arm or fire again.
+Every one refreshes the lease. Each answers with the `generator` as committed: its `rev` is
+the generator's own revision, the state rev of the last commit that changed its owner, lease,
+armed, firing or settings (an audit or a max change alone leaves it), whoever made it — a
+command, a run, the daemon's own disarm, an expiry. A client takes whichever of a reply and a
+published `generator` has the higher `rev`, never comparing values. `generator.lease` names
+the lease the state belongs to: the generator `rev` its `gen.acquire` made, also the
+acquire's (and every refresh's) `lease`; `nil` without a holder, so a state of an earlier
+lease is recognisable. `gen.stop` and `gen.release` answer with the `generator` as well. Refresh at least every 0.5 s; expiry 1.5 s after
 the last refresh fades out (20 ms), disarms and clears the owner. `gen.acquire{force}`
 stops and disarms before handing over. A lease belongs to the instance holding its token,
 not to the key: an acquire by the current owner's key (a reconnect, or a second process
@@ -340,7 +354,7 @@ generator (`stop` event, no owner change): the stimulus does not survive the old
 asked again is answered with it.
 
 **System max level (`gen.ceiling`).** `generator.ceiling` (dBFS RMS) is the system
-maximum: `gen.set`, `sweep.run`, `dynamics.run` and `stream.detect_loopback` above it are
+maximum: `gen.arm`, `gen.fire`, `gen.settings`, `sweep.run`, `dynamics.run` and `stream.detect_loopback` above it are
 `refused`, and the output path limits every sample to 6 × the ceiling's RMS in amplitude
 (+15.6 dB of crest; at most full scale) on the running stream at once; generators already
 refuse a level whose own crest would pass it. `generator.ceiling_bound` is the hard upper bound fixed at
@@ -552,7 +566,7 @@ With `monitor_at_start` on, each `stream.open` that succeeds while rig measureme
 recorded in the rig settings (turning it on with a stream open records that one). A daemon
 started with it on and a recorded stream opens that device itself, after restoring the
 autosave: the same inputs, rate and buffer, no output channels and no loopback, so the
-generator has nothing to play on (`gen.set` is `invalid`) until a client opens a stream of
+generator has nothing to play on (`gen.arm` is `invalid`) until a client opens a stream of
 its own. A failed open is logged and tried again on the audio recovery's backoff (1 s
 doubling to 30 s) until it opens or a client opens or closes a stream. `stream.close`, and
 a `stream.open` of another backend or input device, are allowed while rig measurements
@@ -1854,7 +1868,7 @@ the session. One runs at a time (runs, fits and maps share the worker).
 
 #### Sweep runs (`sweep.run`)
 
-Design: `docs/design/sweep-distortion.md`. `sweep.run {lease_token, meas, name}` runs the
+Design: `docs/design/sweep-distortion.md`. `sweep.run {lease_token, meas, base, name}` runs the
 sweep measurement `meas` (`MeasKind::Sweep`, `SweepConfig` above) with its settings:
 `sweep: EssSpec` {`start: Hz`, `end: Hz`, `duration`, `fade_in`, `fade_out`}, `tail`
 (silence recorded after each sweep: the room's decay and its noise, at most 20 s; nil or
@@ -1872,9 +1886,12 @@ in up to `start` in place of `fade_in`, so a path's switch-on transient lies bel
 analysed band; responses are reported from `start`. `fade_in` applies to a `gen` ESS and to
 a sweep run whose start cannot be extended lower (a start of about 1 Hz, the lowest emitted
 start); otherwise the onset fade is derived. `name` nil names the trace `Run <number>`.
+`base` is the measurement's `edit_rev` the client last saw: a measurement edited since (by
+anyone) is not what its maker saw, so the run is refused with `conflict` (`stale_meas`, as
+`meas.update`) and nothing plays.
 
 - Refused (`refused`) above the ceiling, or while the generator is not armed by the caller
-  (arm with `gen.set` first: like firing, the run needs it), while it fires, while a
+  (arm with `gen.arm` first: like firing, the run needs it), while it fires, while a
   loopback detection or another sweep runs, or without an open stream. `invalid`: not a
   sweep measurement, inputs not captured, outputs not in the stream, sweep parameters the
   generator refuses at the stream's rate.
@@ -1936,7 +1953,7 @@ start); otherwise the onset fade is derived. `name` nil names the trace `Run <nu
 
 #### Dynamics runs (`dynamics.run`)
 
-Design: `docs/design/dynamics.md`. `dynamics.run {lease_token, meas, name, rests_from}` plays
+Design: `docs/design/dynamics.md`. `dynamics.run {lease_token, meas, base, name, rests_from}` plays
 the dynamics measurement `meas`'s programme, all in whole carrier periods: a linearity check
 (`pilot − 6 dB`, then `pilot`, 2 s each), then for each burst level (outer) and length (inner)
 a burst at that level followed by a rest at the pilot, then a 20 ms fade. The carrier is
@@ -1947,7 +1964,8 @@ A rest ends at the first onset point after the analysis has seen the processor r
 itself; with `rests_from` (a dynamics trace) the rests are those of that trace, replayed, so
 an A/B pair plays an identical programme. The generator's level is the highest burst level
 (crest factor √2), checked against the ceiling at every run. `name` nil names the trace
-`Run <number>`.
+`Run <number>`. `base` is the measurement's `edit_rev` the client last saw, refused with
+`conflict` (`stale_meas`) when it moved, as for `sweep.run`.
 
 - Refused (`refused`) above the ceiling, while the generator is not armed by the caller,
   while it fires, while a loopback detection, a sweep or another dynamics run plays, or
@@ -1955,7 +1973,7 @@ an A/B pair plays an identical programme. The generator's level is the highest b
   outputs not in the stream, a carrier the stream's rate cannot play (period below 12
   samples), `rests_from` not a dynamics trace or with another step count.
 - While it plays the generator is `firing` with `sine` {`freq`: the carrier played} at the
-  highest level as its settings, and `gen.set` is `refused`; stop, release, lease expiry
+  highest level as its settings, and `gen.arm`, `gen.fire` and `gen.settings` are `refused`; stop, release, lease expiry
   and a closed stream abort it with the ordinary fade-out. When the last rest is in, the
   generator is disarmed (as after a sweep) and one trace of `kind: dynamics` is stored, owned
   by the measurement (source `dynamics` {`meas`, `meas_name`, `run`, `number` — the
@@ -2520,7 +2538,7 @@ math | eq | average | generated | sweep | dynamics}, `grid_id`, `delay`, `depth`
 and `walk`), `captured_unsettled` (captured before the walk measurement was ready),
 `superseded` (a redone or skipped point's capture: kept, out of the walk's average);
 `kind` one of
-`transfer`, `target`, `spectrum`, `rta`, `sweep`, `dynamics`), `generator` (`owner`, `owner_local` (the owner is a client of the local pair, which has
+`transfer`, `target`, `spectrum`, `rta`, `sweep`, `dynamics`), `generator` (`rev` (its own revision, above), `lease` (the lease the state belongs to, above), `owner`, `owner_local` (the owner is a client of the local pair, which has
 no name of its own: show it as an app on this rig),
 `armed`, `firing`, `settings`, `ceiling`, `ceiling_bound`, `last_action` {`action`: acquire
 \| force \| arm \| fire \| set \| stop \| release \| expiry \| ceiling_lowered \|
@@ -3323,7 +3341,7 @@ What a daemon reads of each artefact; any other version is refused:
 |---|---|
 | trace CSV (§7.1) | `v1` … `v7` |
 | session directory (§7.2) | manifest version 50 only |
-| raw capture sidecar (§7.5) | version 5 only; the protocol types it holds must still decode |
+| raw capture sidecar (§7.5) | version 6 only; the protocol types it holds must still decode |
 | SPL log (§7.4) | `v3` only |
 | band log (§7.4) | `v2` only |
 | log high-water mark (§7.4) | version 1 only; any other is a missing mark |

@@ -10,7 +10,7 @@ use ac2_proto::model::*;
 use ac2_proto::units::*;
 
 use super::*;
-use crate::conn::{ConnEvent, Request, StimCall, StimEvent};
+use crate::conn::{ConnEvent, Request, StimCall, StimEvent, StimRefusal};
 use crate::keys::{Chord, Keymap};
 use crate::prefs::KindPref;
 use crate::stream_dialog::{RoleKey, Row, StreamDialog};
@@ -460,10 +460,12 @@ impl T {
     }
 
     /// The daemon's state changed by `f`, as the next mirror shows it.
-    fn remirror(&mut self, f: impl FnOnce(&mut State)) {
+    fn remirror(&mut self, f: impl FnOnce(&mut State)) -> Vec<Request> {
         let mut s = self.st.daemon().cloned().expect("a daemon state");
+        let before = s.generator.clone();
         f(&mut s);
-        self.conn(mirror(s));
+        stamp(&before, &mut s);
+        self.conn(mirror(s))
     }
 
     /// What the daemon makes of the measurement calls in `r` (display, offset), as
@@ -482,11 +484,13 @@ impl T {
                         }
                     });
                 }
-                Command::MeasOffset { meas, offset } => self.remirror(|s| {
-                    if let Some(m) = s.measurements.iter_mut().find(|m| m.id == meas) {
-                        m.offset = offset;
-                    }
-                }),
+                Command::MeasOffset { meas, offset } => {
+                    self.remirror(|s| {
+                        if let Some(m) = s.measurements.iter_mut().find(|m| m.id == meas) {
+                            m.offset = offset;
+                        }
+                    });
+                }
                 _ => continue,
             }
             // As the connection answers an edit of a measurement: with it as committed.
@@ -546,10 +550,10 @@ fn calls(r: &[Request]) -> Vec<(&Command, &str)> {
         .collect()
 }
 
-fn set_level(r: &Request) -> Option<(f64, bool, bool)> {
+/// The level of a settings change in `r`.
+fn set_level(r: &Request) -> Option<f64> {
     match r {
-        Request::StimSet(d) => Some((d.settings.level.0, d.armed, d.firing)),
-        Request::StimFire(s) => Some((s.level.0, true, true)),
+        Request::StimSettings(s) => Some(s.level.0),
         _ => None,
     }
 }
@@ -777,6 +781,8 @@ fn prompt_text(t: &mut T, c: CommandId, text: &str) -> Vec<Request> {
 
 mod fixtures;
 use fixtures::*;
+mod gen_stamp;
+use gen_stamp::*;
 
 mod display;
 
@@ -835,6 +841,7 @@ mod stim_keys;
 mod stim_lease;
 mod stim_live;
 mod stim_plans;
+mod stim_revs;
 mod stim_table;
 mod stimulus;
 

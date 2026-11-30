@@ -8,10 +8,10 @@ use ac2_scene::stim_rows::StimRow;
 fn play(t: &mut T, fire: bool) {
     t.pink_at(-20.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     if fire {
         t.key("Enter");
-        t.conn(ConnEvent::Stimulus(StimEvent::Fired(None)));
+        t.conn(ConnEvent::Stimulus(StimEvent::Fired(taken())));
     }
 }
 
@@ -35,10 +35,10 @@ fn space_and_enter_in_every_phase() {
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Arming);
     assert!(t.key("Space").is_empty());
     assert!(t.key("Enter").is_empty());
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     // Armed: Enter fires.
     let r = t.key("Enter");
-    assert!(matches!(r.as_slice(), [Request::StimFire(_)]), "{r:?}");
+    assert!(matches!(r.as_slice(), [Request::StimFire]), "{r:?}");
     // Fire pending: Space or Enter stop.
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::FireRequested);
     assert!(only_stop(&t.key("Enter")));
@@ -75,7 +75,7 @@ fn a_stop_in_flight_takes_no_key() {
         !r.iter().any(|x| {
             matches!(
                 x,
-                Request::StimArm { .. } | Request::StimSet(_) | Request::StimFire(_)
+                Request::StimArm { .. } | Request::StimSettings(_) | Request::StimFire
             )
         })
     };
@@ -182,6 +182,7 @@ fn a_refused_fire_returns_to_armed() {
     t.key("Enter");
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::FireRequested);
     t.conn(ConnEvent::Stimulus(StimEvent::Failed {
+        why: StimRefusal::Other,
         call: StimCall::Fire,
         msg: "no stimulus lease held".into(),
     }));
@@ -199,7 +200,7 @@ fn the_bar_follows_the_local_phase_where_the_mirror_lags() {
     assert_eq!(t.st.stim_state(), Some(StimState::Armed));
     t.key("Enter");
     assert_eq!(t.st.stim_state(), Some(StimState::FirePending));
-    t.conn(ConnEvent::Stimulus(StimEvent::Fired(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Fired(taken())));
     mirror_mine(&mut t, true, true);
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
@@ -414,7 +415,7 @@ fn another_clients_stop_or_a_lost_lease_stops_no_transfer() {
     let mut t = T::new();
     with_transfers(&mut t);
     play(&mut t, true);
-    let r = t.conn(ConnEvent::Stimulus(StimEvent::Set(None)));
+    let r = t.conn(ConnEvent::Stimulus(StimEvent::Set(taken())));
     assert!(meas_stops(&r).is_empty(), "{r:?}");
     assert!(!t.st.rig.stimulus.stop_transfers);
 }

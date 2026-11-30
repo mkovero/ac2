@@ -10,12 +10,13 @@ use ac2_scene::stimulus::SignalRow;
 /// apart, the 171st nearest 1 kHz.
 const BIN_1K: f64 = 171.0 * 48_000.0 / 8192.0;
 
-fn signals(r: &[Request]) -> Vec<(Signal, bool, bool)> {
+/// The signals the arms and settings changes in `r` send (a fire sends none: it plays
+/// what is armed).
+fn signals(r: &[Request]) -> Vec<Signal> {
     r.iter()
         .filter_map(|x| match x {
-            Request::StimSet(d) => Some((d.settings.signal, d.armed, d.firing)),
-            Request::StimFire(s) => Some((s.signal, true, true)),
-            Request::StimArm { settings, .. } => Some((settings.signal, true, false)),
+            Request::StimSettings(s) => Some(s.signal),
+            Request::StimArm { settings, .. } => Some(settings.signal),
             _ => None,
         })
         .collect()
@@ -85,7 +86,7 @@ fn a_sweep_arm_leaves_the_generators_signal() {
         "{r:?}"
     );
     assert_eq!(t.st.overlay, Overlay::None);
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     // Armed with the sweep, Space on a live view disarms it, as on every view; the next
     // arms the generator's pink noise.
     t.go(PaneKind::Transfer);
@@ -93,7 +94,7 @@ fn a_sweep_arm_leaves_the_generators_signal() {
     assert!(matches!(r.as_slice(), [Request::StimStop]), "{r:?}");
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
     let r = t.key("Space");
-    assert_eq!(signals(&r), [(Signal::Pink, true, false)]);
+    assert_eq!(signals(&r), [Signal::Pink]);
 }
 
 /// A chosen sine is what Space arms on the live views before and after a sweep ran; the
@@ -122,7 +123,7 @@ fn a_chosen_sine_outlives_a_sweep() {
         [Request::StimArm { settings, .. }] => assert_eq!(settings.signal, sine(1000.0)),
         other => panic!("{other:?}"),
     }
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
 
     // Armed and silent, over to the sweep view: Space there disarms, the next arms the
     // sweep's own signal.
@@ -132,7 +133,7 @@ fn a_chosen_sine_outlives_a_sweep() {
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
     let r = t.key("Space");
     assert!(
-        matches!(signals(&r).as_slice(), [(Signal::Ess { .. }, true, false)]),
+        matches!(signals(&r).as_slice(), [Signal::Ess { .. }]),
         "{r:?}"
     );
     // The rows lock as the bar does while the sweep is set up: the armed sweep is left alone.
@@ -143,7 +144,7 @@ fn a_chosen_sine_outlives_a_sweep() {
     assert_eq!(t.st.rig.stimulus.generator, SignalKind::Sine);
     assert!(matches!(t.st.rig.stimulus.signal, Signal::Ess { .. }));
     t.key("Escape");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     assert_eq!(
         next_hint(&t).as_deref(),
         Some("Enter fires: sweep Sweep 1 · 3 s −50 dBFS")
@@ -152,7 +153,7 @@ fn a_chosen_sine_outlives_a_sweep() {
     assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
     let r = t.key("Space");
-    assert_eq!(signals(&r), [(sine(1000.0), true, false)]);
+    assert_eq!(signals(&r), [sine(1000.0)]);
     assert_eq!(t.st.rig.stimulus.signal, sine(1000.0));
 }
 
@@ -201,10 +202,10 @@ fn the_sine_rows_are_typed_toggled_and_sent_while_live() {
     let mut t = T::new();
     t.pink_at(-20.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     open_rows(&mut t);
     let r = t.key("ArrowLeft");
-    assert_eq!(signals(&r), [(sine(BIN_1K), true, false)]);
+    assert_eq!(signals(&r), [sine(BIN_1K)]);
     t.key("ArrowDown");
     assert_eq!(rows(&t).focus, Some(SignalRow::Frequency));
     assert!(t.st.overlay.settings().is_some_and(Settings::typing));
@@ -233,7 +234,7 @@ fn the_sine_rows_are_typed_toggled_and_sent_while_live() {
     assert_eq!(rows(&t).text, "2k");
     let r = t.key("Enter");
     let bin_2k = 341.0 * 48_000.0 / 8192.0;
-    assert_eq!(signals(&r), [(sine(bin_2k), true, false)]);
+    assert_eq!(signals(&r), [sine(bin_2k)]);
     assert_eq!(rows(&t).text, "");
     assert_eq!(t.st.rig.stimulus.sine.freq, Hz(2000.0));
     assert_eq!(
@@ -244,19 +245,19 @@ fn the_sine_rows_are_typed_toggled_and_sent_while_live() {
     // Playing: the bin row off sends the typed frequency, on again the bin.
     t.key("Escape");
     t.key("Enter");
-    t.conn(ConnEvent::Stimulus(StimEvent::Fired(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Fired(taken())));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
     open_rows(&mut t);
     t.key("ArrowDown");
     t.key("ArrowDown");
     assert_eq!(rows(&t).focus, Some(SignalRow::OnBin));
     let r = t.key("ArrowRight");
-    assert_eq!(signals(&r), [(sine(2000.0), true, true)]);
+    assert_eq!(signals(&r), [sine(2000.0)]);
     assert!(!t.st.rig.stimulus.sine.on_bin);
     let r = t.key("ArrowLeft");
-    assert_eq!(signals(&r), [(sine(bin_2k), true, true)]);
+    assert_eq!(signals(&r), [sine(bin_2k)]);
     assert!(t.st.rig.stimulus.sine.on_bin);
-    assert_eq!(set_level(&r[0]), Some((-20.0, true, true)));
+    assert_eq!(set_level(&r[0]), Some(-20.0));
     // The mouse: ‹/› act on a choice row, a click on the frequency row focuses it.
     let r = t.st.apply(
         Msg::Settings(SettingsMsg::Signal(SignalRow::Frequency, 0)),
@@ -268,7 +269,7 @@ fn the_sine_rows_are_typed_toggled_and_sent_while_live() {
         Msg::Settings(SettingsMsg::Signal(SignalRow::Signal, 1)),
         &t.keys,
     );
-    assert_eq!(signals(&r), [(Signal::Pink, true, true)]);
+    assert_eq!(signals(&r), [Signal::Pink]);
     assert_eq!(rows(&t).focus, Some(SignalRow::Signal));
 }
 
@@ -330,7 +331,7 @@ fn a_playing_sine_follows_the_spectrum_measurements() {
         [Request::StimArm { settings, .. }] => assert_eq!(settings.signal, sine(BIN_1K)),
         other => panic!("{other:?}"),
     }
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     let sent = |t: &mut T, f: &dyn Fn(&mut State)| {
         let mut s = t.st.daemon().cloned().expect("a daemon state");
         f(&mut s);
@@ -360,14 +361,14 @@ fn a_playing_sine_follows_the_spectrum_measurements() {
         }
     };
     let bin_1024 = 21.0 * 48_000.0 / 1024.0;
-    assert_eq!(sent(&mut t, &shorter), [(sine(bin_1024), true, false)]);
+    assert_eq!(sent(&mut t, &shorter), [sine(bin_1024)]);
     t.key("Enter");
-    t.conn(ConnEvent::Stimulus(StimEvent::Fired(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Fired(taken())));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
     // Playing: the same state again sends nothing; the short one stopped, back to 8192.
     assert_eq!(sent(&mut t, &|_| {}), []);
     let stop = |s: &mut State| by_id(s, 7).running = false;
-    assert_eq!(sent(&mut t, &stop), [(sine(BIN_1K), true, true)]);
+    assert_eq!(sent(&mut t, &stop), [sine(BIN_1K)]);
     // Removed altogether: nothing changes for the sine.
     let remove = |s: &mut State| s.measurements.retain(|m| m.id != MeasId(7));
     assert_eq!(sent(&mut t, &remove), []);
@@ -377,17 +378,14 @@ fn a_playing_sine_follows_the_spectrum_measurements() {
             config.resolution = SpecResolution::MULTI;
         }
     };
-    assert_eq!(
-        sent(&mut t, &multi),
-        [(sine(683.0 * 48_000.0 / 32_768.0), true, true)]
-    );
+    assert_eq!(sent(&mut t, &multi), [sine(683.0 * 48_000.0 / 32_768.0)]);
     // The last spectrum gone: the sine as typed.
     let none = |s: &mut State| s.measurements.retain(|m| m.id != MeasId(2));
-    assert_eq!(sent(&mut t, &none), [(sine(1000.0), true, true)]);
+    assert_eq!(sent(&mut t, &none), [sine(1000.0)]);
     // A noise never follows them.
     let rta_added = |s: &mut State| s.measurements.push(meas(8, "RTA", rta()));
     t.st.rig.stimulus.generator = SignalKind::Pink;
     let r = t.key("ArrowUp");
-    assert_eq!(signals(&r), [(Signal::Pink, true, true)]);
+    assert_eq!(signals(&r), [Signal::Pink]);
     assert_eq!(sent(&mut t, &rta_added), []);
 }

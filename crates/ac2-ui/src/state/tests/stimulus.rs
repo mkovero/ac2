@@ -55,29 +55,20 @@ fn arm_fire_level_stop() {
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Arming);
     // A second Space while arming sends nothing.
     assert!(t.key("Space").is_empty());
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
 
     let r = t.key("Enter");
-    assert_eq!(
-        r.iter().filter_map(set_level).collect::<Vec<_>>(),
-        [(-20.0, true, true)]
-    );
+    assert!(matches!(r.as_slice(), [Request::StimFire]), "{r:?}");
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::FireRequested);
-    t.conn(ConnEvent::Stimulus(StimEvent::Fired(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Fired(taken())));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
 
     // ↑/↓ change the level of the running stimulus; Shift steps 3 dB.
     let r = t.key("Up");
-    assert_eq!(
-        r.iter().filter_map(set_level).collect::<Vec<_>>(),
-        [(-19.0, true, true)]
-    );
+    assert_eq!(r.iter().filter_map(set_level).collect::<Vec<_>>(), [-19.0]);
     let r = t.key("Shift+Down");
-    assert_eq!(
-        r.iter().filter_map(set_level).collect::<Vec<_>>(),
-        [(-22.0, true, true)]
-    );
+    assert_eq!(r.iter().filter_map(set_level).collect::<Vec<_>>(), [-22.0]);
 
     let r = t.key("Esc");
     assert!(matches!(r.as_slice(), [Request::StimStop]), "{r:?}");
@@ -112,6 +103,7 @@ fn space_during_a_stop_arms_nothing() {
     stopping(&mut t);
     assert!(
         t.conn(ConnEvent::Stimulus(StimEvent::Failed {
+            why: StimRefusal::Other,
             call: StimCall::Stop,
             msg: "timeout".into()
         }))
@@ -150,10 +142,7 @@ fn level_never_exceeds_the_ceiling() {
     t.pink_at(-11.0);
     t.st.rig.stimulus.phase = StimPhase::Armed;
     let r = t.key("Shift+Up");
-    assert_eq!(
-        r.iter().filter_map(set_level).collect::<Vec<_>>(),
-        [(-10.0, true, false)]
-    );
+    assert_eq!(r.iter().filter_map(set_level).collect::<Vec<_>>(), [-10.0]);
     assert!(t.key("Up").is_empty());
     assert_eq!(t.last_toast(), "at the max level −10.0 dBFS");
 }
@@ -171,7 +160,7 @@ fn escape_closes_a_window_or_stops() {
     let mut t = T::new();
     t.pink_at(-20.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     // Esc from inside the palette only closes it; the next Esc, with nothing open, stops.
     t.key("Ctrl+K");
     assert!(matches!(t.st.overlay, Overlay::Palette(_)));
@@ -211,7 +200,7 @@ fn lost_lease_returns_to_idle() {
     let mut t = T::new();
     t.pink_at(-20.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     t.conn(ConnEvent::Stimulus(StimEvent::Lost("taken over".into())));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
     assert!(t.last_toast().contains("taken over"));
@@ -219,6 +208,7 @@ fn lost_lease_returns_to_idle() {
     // A failed arm also returns to idle.
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Failed {
+        why: StimRefusal::Other,
         call: StimCall::Arm,
         msg: "lease held".into(),
     }));
@@ -556,10 +546,10 @@ fn transfer_commands_need_a_transfer_measurement() {
 fn play_noise(t: &mut T, fire: bool) {
     t.pink_at(-20.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     if fire {
         t.key("Enter");
-        t.conn(ConnEvent::Stimulus(StimEvent::Fired(None)));
+        t.conn(ConnEvent::Stimulus(StimEvent::Fired(taken())));
         assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
     }
 }
@@ -742,11 +732,11 @@ fn the_stimulus_never_changes_the_layout() {
         t.pink_at(-20.0);
         t.key("Space");
         check(&mut t, "arming");
-        t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+        t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
         check(&mut t, "armed");
         t.key("Enter");
         check(&mut t, "fire requested");
-        t.conn(ConnEvent::Stimulus(StimEvent::Fired(None)));
+        t.conn(ConnEvent::Stimulus(StimEvent::Fired(taken())));
         let mut s = daemon_state();
         s.generator.owner = Some(ClientId("c1".into()));
         s.generator.armed = true;

@@ -16,6 +16,9 @@ pub struct DynamicsPlan {
     pub config: DynamicsConfig,
     /// The run whose rests are replayed; `None`: adaptive rests.
     pub rests_from: Option<TraceId>,
+    /// The measurement's `edit_rev` `config` was read at: the run is sent on it, and the
+    /// daemon refuses it once the measurement changed.
+    pub edit_rev: ac2_proto::units::Rev,
 }
 
 /// Dynamics runs as this client runs them.
@@ -208,6 +211,7 @@ impl AppState {
             name: m.config.name.clone(),
             config: config.clone(),
             rests_from,
+            edit_rev: m.edit_rev,
         });
         match self.rig.stimulus.phase {
             StimPhase::Idle => {
@@ -228,9 +232,13 @@ impl AppState {
         let Some(p) = &self.rig.dynamics_run.plan else {
             return;
         };
-        let (meas, rests_from) = (p.meas, p.rests_from);
+        let (meas, base, rests_from) = (p.meas, p.edit_rev, p.rests_from);
         self.rig.stimulus.phase = StimPhase::FireRequested;
-        out.push(Request::DynamicsRun { meas, rests_from });
+        out.push(Request::DynamicsRun {
+            meas,
+            base,
+            rests_from,
+        });
     }
 
     /// The run's progress for the title of a Dynamics pane showing its measurement: any

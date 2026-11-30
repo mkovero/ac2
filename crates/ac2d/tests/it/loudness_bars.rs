@@ -19,9 +19,7 @@ use ac2_audio::fake::{FakeDrive, FakePath};
 use ac2_audio::{FakeBackend, FakeConfig, FakeDriver};
 use ac2_core::generator::RAMP_SECONDS;
 use ac2_proto::frame::{FrameData, LoudnessSource, SourceLoudness, StreamLevelsFrame};
-use ac2_proto::model::{
-    Ballistic, GeneratorDesired, GeneratorSettings, InputKind, InputSetup, Pair, Signal,
-};
+use ac2_proto::model::{Ballistic, GeneratorSettings, InputKind, InputSetup, Pair, Signal};
 use ac2_proto::units::{Dbfs, Hz, LeaseToken};
 use ac2_proto::{Command, Subscription};
 use ac2d::{Daemon, Handle};
@@ -132,19 +130,15 @@ fn open(name: &str, ballistic: Ballistic, start: f64) -> Prog {
 impl Prog {
     /// The generator at `db` from the next block on.
     fn level(&mut self, db: f64) {
-        self.c.ok(Command::GenSet {
-            lease_token: self.lease,
-            desired: GeneratorDesired {
-                settings: GeneratorSettings {
-                    signal: Signal::Sine { freq: Hz(1000.0) },
-                    level: Dbfs(db),
-                    band: None,
-                    outputs: vec![0, 1],
-                },
-                armed: true,
-                firing: true,
+        self.c.sound(
+            self.lease,
+            GeneratorSettings {
+                signal: Signal::Sine { freq: Hz(1000.0) },
+                level: Dbfs(db),
+                band: None,
+                outputs: vec![0, 1],
             },
-        });
+        );
         self.steps.push((self.d.blocks(), db));
     }
 

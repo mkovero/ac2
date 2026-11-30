@@ -14,9 +14,9 @@ use ac2_client::{Client, ClientError, OnDrop, StimulusLease};
 use ac2_proto::frame::{BandLeqFrame, FrameData};
 use ac2_proto::model::{
     AlarmSubject, BAND_COUNT, BandLeqConfig, BandLeqPreset, BandLevelSource, BandLimitPlace,
-    BandPeriod, BandTransferBand, BandTransferSet, BandWindow, GeneratorDesired, GeneratorSettings,
-    LeqAlarmKind, LeqConfig, LeqJudgement, LevelScale, MeasConfig, MeasKind, PeakWeighting,
-    SessionRef, Signal, SplConfig, SplLog, TimeWeighting, Weighting,
+    BandPeriod, BandTransferBand, BandTransferSet, BandWindow, GeneratorSettings, LeqAlarmKind,
+    LeqConfig, LeqJudgement, LevelScale, MeasConfig, MeasKind, PeakWeighting, SessionRef, Signal,
+    SplConfig, SplLog, TimeWeighting, Weighting,
 };
 use ac2_proto::units::{Db, DbSpl, Dbfs, Hz, MeasId, Seconds, WallNs};
 use ac2_proto::{Command, ErrorCode, ReplyBody, Stream, Subscription};
@@ -44,16 +44,12 @@ fn clock_at(at_s: u32) -> LocalClock {
     }
 }
 
-fn tone(freq: f64, level: f64) -> GeneratorDesired {
-    GeneratorDesired {
-        settings: GeneratorSettings {
-            signal: Signal::Sine { freq: Hz(freq) },
-            level: Dbfs(level),
-            band: None,
-            outputs: vec![0],
-        },
-        armed: true,
-        firing: true,
+fn tone(freq: f64, level: f64) -> GeneratorSettings {
+    GeneratorSettings {
+        signal: Signal::Sine { freq: Hz(freq) },
+        level: Dbfs(level),
+        band: None,
+        outputs: vec![0],
     }
 }
 
@@ -143,7 +139,7 @@ async fn log_until(c: &Client, what: &str, ok: impl Fn(&SplLog) -> bool) -> SplL
 }
 
 async fn calibrate(c: &Client, lease: &StimulusLease) {
-    lease.set(tone(1000.0, -20.0)).await.unwrap();
+    play(lease, tone(1000.0, -20.0)).await.unwrap();
     let deadline = Instant::now() + WAIT;
     loop {
         match c
@@ -273,7 +269,7 @@ async fn slow_two_band_windows_judge_a_63_hz_tone_at_the_mic_and_the_transfer_mo
     // neighbours'; A-weighted 25.8 dB, over 20.
     let level = 52.0;
     let tone_from = WallNs(wall_now_ns());
-    lease.set(tone(63.0, level - TO_SPL)).await.unwrap();
+    play(&lease, tone(63.0, level - TO_SPL)).await.unwrap();
     let f = band_until(&c, "63 Hz over in both windows", |f| {
         let (z, _, zj) = cell(f, Z63);
         let (_, _, aj) = cell(f, A63W);
@@ -563,7 +559,7 @@ async fn slow_a_band_log_span_reads_back_and_averages_as_the_transfer_does() {
     let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
     calibrate(&c, &lease).await;
     let level = 70.0;
-    lease.set(tone(63.0, level - TO_SPL)).await.unwrap();
+    play(&lease, tone(63.0, level - TO_SPL)).await.unwrap();
     band_until(&c, "the tone in its band", |f| {
         f.meta.scale == LevelScale::DbSpl && (b63(f).0 - level).abs() < 0.5
     })

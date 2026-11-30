@@ -14,7 +14,7 @@ fn dynamics_armed() -> T {
     t.pink_at(-30.0);
     let mut out = Vec::new();
     t.st.arm_dynamics(super::dynamics::MEAS, None, false, &mut out);
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     t
 }
 
@@ -77,6 +77,7 @@ fn no_set_up_outlives_the_arm_it_was_made_for() {
         ("arm refused", |t| {
             t.st.rig.stimulus.phase = StimPhase::Arming;
             t.conn(ConnEvent::Stimulus(StimEvent::Failed {
+                why: StimRefusal::Other,
                 call: StimCall::Arm,
                 msg: "busy".into(),
             }));
@@ -85,6 +86,7 @@ fn no_set_up_outlives_the_arm_it_was_made_for() {
             t.st.rig.stimulus.phase = StimPhase::Stopping;
             t.st.rig.sweep.arm_after_stop = true;
             t.conn(ConnEvent::Stimulus(StimEvent::Failed {
+                why: StimRefusal::Other,
                 call: StimCall::Stop,
                 msg: "gone".into(),
             }));
@@ -133,8 +135,12 @@ fn outputs_set_under_a_sweep_are_the_generators() {
     let mut t = T::new();
     super::sweep::sweep_armed(&mut t);
     let run_outputs = t.st.rig.stimulus.outputs.clone();
-    // The open stream on the simulated rig the dialog lists, so a tick applies at once.
+    let held = t.st.rig.stimulus.settings();
+    // The open stream on the simulated rig the dialog lists, so a tick applies at once; the
+    // generator armed with the sweep's settings, as the daemon holds it after the arm.
     t.remirror(|s| {
+        s.generator.armed = true;
+        s.generator.settings = Some(held);
         if let Some(o) = &mut s.stream.open {
             o.backend = BackendKind::Fake;
         }
@@ -166,7 +172,7 @@ fn a_wheel_fling_raises_the_level_one_decibel() {
     let mut t = T::new();
     t.pink_at(-30.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     bar(&mut t, BarMsg::Wheel(BarField::Level, 12));
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-29.0));
     // The fling's next frames, within the tenth of a second: no further rise.
@@ -284,7 +290,7 @@ fn a_rate_change_never_changes_an_armed_signal() {
     t.st.rig.stimulus.generator = SignalKind::Sine;
     t.st.rig.stimulus.sine.freq = Hz(20_000.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     let rate = |t: &mut T, hz: u32| {
         t.remirror(|s| {
             if let Some(o) = s.stream.open.as_mut() {
@@ -310,9 +316,9 @@ fn firing_with_menu_open() -> T {
     t.put(PaneKind::Transfer);
     t.pink_at(-20.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     t.key("Enter");
-    t.conn(ConnEvent::Stimulus(StimEvent::Fired(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Fired(taken())));
     let mut s = daemon_state();
     s.generator.owner = Some(ClientId("c1".into()));
     s.generator.armed = true;
@@ -470,7 +476,7 @@ fn a_refused_change_takes_back_what_the_daemon_plays() {
     let mut t = T::new();
     t.pink_at(-30.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     let settings = t.st.rig.stimulus.settings();
     t.remirror(|s| {
         s.generator.owner = Some(ClientId("c1".into()));
@@ -481,6 +487,7 @@ fn a_refused_change_takes_back_what_the_daemon_plays() {
     assert!(!r.is_empty());
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-29.0));
     t.conn(ConnEvent::Stimulus(StimEvent::Failed {
+        why: StimRefusal::Other,
         call: StimCall::Set,
         msg: "refused".into(),
     }));
@@ -492,7 +499,7 @@ fn lowered_while_arming(t: &mut T) {
     t.st.rig.stimulus.phase = StimPhase::Arming;
     t.st.rig.stimulus.arms_due = 1;
     t.remirror(|s| s.generator.ceiling = Dbfs(-60.0));
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
 }
 
 /// Pink armed at −50 dBFS by this app.
@@ -500,7 +507,7 @@ fn pink_armed() -> T {
     let mut t = T::new();
     t.pink_at(-50.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     t
 }
 
@@ -527,6 +534,7 @@ fn a_refused_change_never_takes_another_clients_settings() {
     generator(&mut t, "c9", false, theirs);
     bar(&mut t, BarMsg::Level(1));
     t.conn(ConnEvent::Stimulus(StimEvent::Failed {
+        why: StimRefusal::Other,
         call: StimCall::Set,
         msg: "held by another".into(),
     }));
@@ -551,7 +559,7 @@ fn the_daemon_disarming_for_a_lowered_max_makes_the_app_idle() {
         let ours = t.st.rig.stimulus.settings();
         if firing {
             t.key("Enter");
-            t.conn(ConnEvent::Stimulus(StimEvent::Fired(None)));
+            t.conn(ConnEvent::Stimulus(StimEvent::Fired(taken())));
         }
         generator(&mut t, "c1", firing, ours);
         t.remirror(|s| {
@@ -571,7 +579,7 @@ fn the_daemon_disarming_for_a_lowered_max_makes_the_app_idle() {
         assert!(
             !r.iter().any(|x| matches!(
                 x,
-                Request::StimSet(_) | Request::StimFire(_) | Request::StimArm { .. }
+                Request::StimSettings(_) | Request::StimFire | Request::StimArm { .. }
             )),
             "{r:?}"
         );
@@ -618,6 +626,7 @@ fn a_refused_sweep_run_keeps_the_set_up_it_sent() {
         "{r:?}"
     );
     t.conn(ConnEvent::Stimulus(StimEvent::Failed {
+        why: StimRefusal::Other,
         call: StimCall::SweepRun,
         msg: "busy".into(),
     }));

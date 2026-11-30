@@ -11,7 +11,7 @@ use std::time::Duration;
 use ac2_audio::fake::{FakeDrive, FakeFault, FakePath};
 use ac2_audio::{FakeBackend, FakeConfig, FakeDriver};
 use ac2_proto::frame::{FrameData, LoudnessSource, SourceLoudness, StreamLevelsFrame};
-use ac2_proto::model::{GeneratorDesired, GeneratorSettings, InputKind, InputSetup, Pair, Signal};
+use ac2_proto::model::{GeneratorSettings, InputKind, InputSetup, Pair, Signal};
 use ac2_proto::units::{Dbfs, Hz, WallNs};
 use ac2_proto::{Command, Subscription};
 use ac2d::{Daemon, Handle};
@@ -80,19 +80,15 @@ fn open(name: &str, backend: FakeBackend, sample_rate: u32, tone: bool) -> Rig {
     });
     if tone {
         let lease = c.lease(Command::GenAcquire { force: false });
-        c.ok(Command::GenSet {
-            lease_token: lease.lease_token,
-            desired: GeneratorDesired {
-                settings: GeneratorSettings {
-                    signal: Signal::Sine { freq: Hz(1000.0) },
-                    level: Dbfs(-18.0),
-                    band: None,
-                    outputs: vec![0, 1],
-                },
-                armed: true,
-                firing: true,
+        c.arm_fire(
+            lease.lease_token,
+            GeneratorSettings {
+                signal: Signal::Sine { freq: Hz(1000.0) },
+                level: Dbfs(-18.0),
+                band: None,
+                outputs: vec![0, 1],
             },
-        });
+        );
     }
     let d = driver(&backend);
     Rig {

@@ -18,7 +18,7 @@ use crate::grid::GridId;
 use crate::model::{
     ArtnetTarget, AverageMethod, BackendKind, Ballistic, CalRef, ClientRole, ColourFamily,
     CorrelationWindow, DelayPick, DelayReference, DeviceId, DmxLevel, ExportFormat, FinderBand,
-    GeneratorDesired, InputSetup, MeasConfig, MicCurveId, NetBind, OscMessage, OutputSetup,
+    GeneratorSettings, InputSetup, MeasConfig, MicCurveId, NetBind, OscMessage, OutputSetup,
     OwnedTraces, Pair, PaneLayout, PlanSpec, PreviewInput, RecordRequest, RecordingRef, ReplayPace,
     RigPeer, SacnTarget, SessionRef, SimFitRequest, SimMapRequest, SimRequest, SplLogWhich,
     StreamConfig, TargetCurve, TraceEdit, TraceOwner,
@@ -135,13 +135,31 @@ pub enum Command {
         /// Take over from another holder (stops output and disarms first).
         force: bool,
     },
-    /// Set the full desired generator state; refreshes the lease.
-    #[serde(rename = "gen.set")]
-    GenSet {
+    /// Arm with `settings` (does not emit; a firing generator stops and stays armed).
+    /// Refreshes the lease.
+    #[serde(rename = "gen.arm")]
+    GenArm {
         /// Lease.
         lease_token: LeaseToken,
-        /// Desired state.
-        desired: GeneratorDesired,
+        /// What to arm.
+        settings: GeneratorSettings,
+    },
+    /// Fire the armed generator with the settings it holds: carries none, so a fire can
+    /// never play anything but what was armed. `refused` unless armed. Refreshes the lease.
+    #[serde(rename = "gen.fire")]
+    GenFire {
+        /// Lease.
+        lease_token: LeaseToken,
+    },
+    /// Change the settings of the armed or firing generator, keeping armed and firing as
+    /// the daemon holds them: it can never arm or fire. `refused` (detail `not_armed`) when
+    /// the caller's lease is not armed. Refreshes the lease.
+    #[serde(rename = "gen.settings")]
+    GenSettings {
+        /// Lease.
+        lease_token: LeaseToken,
+        /// New settings.
+        settings: GeneratorSettings,
     },
     /// Refresh the lease.
     #[serde(rename = "gen.refresh")]

@@ -636,7 +636,7 @@ fn a_sweep_walk_from_the_setup_to_its_run() {
             .iter()
             .any(|(c, _)| matches!(c, Command::WalkCapture { .. }))
     );
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     let r = run(&mut t, CommandId::WalkCapture);
     let [Request::Sweep { meas, .. }] = r.as_slice() else {
         panic!("{r:?}");

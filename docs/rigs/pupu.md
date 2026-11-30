@@ -429,6 +429,35 @@ JACK's process thread (libjack threads take the name of the thread that opened t
 the control loop. Most of the daemon's RSS is JACK's `/dev/shm/jack-*` mapping; compare
 `Anonymous` in `/proc/<pid>/smaps_rollup`.
 
+### Deploying PROTO 108 (one time)
+
+PROTO 108 splits the generator's one settings command into `gen.arm`, `gen.fire` and
+`gen.settings`, stamps every generator state with its own revision and its lease, and makes
+`sweep.run` / `dynamics.run` name the measurement revision they were set up from. A 107 and a
+108 build refuse each other at the protocol check, so every host and client (the Android viewer
+too) moves in one window, as in the 107 round.
+
+On disk, against 107:
+
+| file | 107 → 108 | converter option |
+|---|---|---|
+| raw-capture sidecars (`*.ac2rec.json`) | 5 → 6: the generator state (at the start and in each timeline change) gains `rev: 0`, `lease: null` | `--recordings` |
+
+Unchanged: `rig.json` (13), the calibration store (5), plan files (1), the SPL and band logs,
+the authorized-clients grammar.
+
+**The converter run**, each host, the units stopped and disabled first as in the 107 round, as
+the daemon's user with its environment (copy `tools/proto-next/convert.py` to the host):
+
+- pupu and ketunkolo, as mui: `python3 convert.py --recordings ~/.local/share/ac2/recordings`
+- the meters: `sudo -u ac2 XDG_RUNTIME_DIR=/run/user/$(id -u ac2) python3 convert.py --recordings /home/ac2/.local/share/ac2/recordings`, then `sync`
+
+A host that has never recorded has no recordings directory: leave `--recordings` out, and the
+run has nothing to do. Each original is kept as `<name>.ac2rec.json.pre108`; a sidecar at 4 (a
+106 capture never converted) takes both steps; a sidecar at 6 is reported current; a second run
+changes nothing and exits 0. An unconverted sidecar is skipped by the 108 daemon as the 107 one
+skipped a 4 (above). Then the binaries, start and checks as for 107.
+
 ### Deploy log
 
 Last few only; `git log` and `STATUS.md` have the rest. All three hosts unless noted.

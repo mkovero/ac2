@@ -16,6 +16,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use super::validate::stale_meas;
 use ac2_core::dynamics::{
     self as core, DynamicsResult, Onset, Phase, Programme, ProgrammeConfig, Release,
 };
@@ -24,7 +25,7 @@ use ac2_proto::model::{
     DynamicsLevel, DynamicsOnset, DynamicsOvershoot, DynamicsPhase, DynamicsRow, DynamicsRun,
     DynamicsStatus, DynamicsStep, DynamicsThump, DynamicsTime, DynamicsWindows, Signal, TraceOwner,
 };
-use ac2_proto::units::{Db, Dbfs, DynamicsId, Hz, MeasId, TraceId};
+use ac2_proto::units::{Db, Dbfs, DynamicsId, Hz, MeasId, Rev, TraceId};
 use ac2_traces::meta;
 
 use super::{
@@ -68,12 +69,16 @@ impl Control {
         client: &Peer,
         token: LeaseToken,
         meas: MeasId,
+        base: Rev,
         name: Option<String>,
         rests_from: Option<TraceId>,
     ) -> Result<ReplyBody, ProtoError> {
         self.check_lease(Instant::now());
         self.lease_check(client, token)?;
         let m = self.meas(meas)?;
+        if m.edit_rev != base {
+            return Err(stale_meas(meas, m.edit_rev));
+        }
         let MeasKind::Dynamics { config } = &m.config.kind else {
             return Err(invalid(format!(
                 "{} is not a dynamics measurement",
@@ -102,7 +107,7 @@ impl Control {
         }
         if !g.armed {
             return Err(refused(
-                "arm the stimulus first (gen.set armed): a dynamics run fires like any stimulus",
+                "arm the stimulus first (gen.arm): a dynamics run fires like any stimulus",
             ));
         }
         let replay = match rests_from {

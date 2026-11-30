@@ -14,9 +14,9 @@ use ac2_client::{Client, ClientError, OnDrop, StimulusLease};
 use ac2_proto::frame::{FrameData, SpecFrame, SplMeta, TfFrame};
 use ac2_proto::model::{
     BandFraction, CalBasis, CalKey, CalMethod, CalRef, CalState, CalStatus, CurveChoice,
-    ElectricalConnection, GeneratorDesired, GeneratorSettings, InputKind, InputSetup, LevelScale,
-    MeasConfig, MeasKind, Mic, MicCurveId, MicLoading, RtaConfig, SensitivitySource, Signal,
-    SpecAveraging, SpectrumConfig, State, TraceMeta, Weighting, Window,
+    ElectricalConnection, GeneratorSettings, InputKind, InputSetup, LevelScale, MeasConfig,
+    MeasKind, Mic, MicCurveId, MicLoading, RtaConfig, SensitivitySource, Signal, SpecAveraging,
+    SpectrumConfig, State, TraceMeta, Weighting, Window,
 };
 use ac2_proto::units::{Blob, Db, DbSpl, Dbfs, Hz, MeasId, MvPerPa, Ohms, Seconds, Volts};
 use ac2_proto::{Command, ErrorCode, ErrorDetail, ReplyBody, Stream, Subscription, Topic};
@@ -39,17 +39,13 @@ fn start(store: &std::path::Path) -> Handle {
     Daemon::start(cfg).unwrap()
 }
 
-fn sine(freq: f64, signal: Signal) -> GeneratorDesired {
+fn sine(freq: f64, signal: Signal) -> GeneratorSettings {
     let _ = freq;
-    GeneratorDesired {
-        settings: GeneratorSettings {
-            signal,
-            level: Dbfs(-20.0),
-            band: None,
-            outputs: vec![0],
-        },
-        armed: true,
-        firing: true,
+    GeneratorSettings {
+        signal,
+        level: Dbfs(-20.0),
+        band: None,
+        outputs: vec![0],
     }
 }
 
@@ -169,5 +165,5 @@ fn fixture(name: &str) -> Vec<u8> {
 }
 
 async fn fire(lease: &StimulusLease, signal: Signal) {
-    lease.set(sine(0.0, signal)).await.unwrap();
+    play(lease, sine(0.0, signal)).await.unwrap();
 }

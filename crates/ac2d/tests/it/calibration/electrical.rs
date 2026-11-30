@@ -130,17 +130,13 @@ async fn slow_electrical_calibration_end_to_end() {
 
     // A tone too low for a good reading: −70 dBFS out, −76 dBFS in.
     let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
-    let tone = |level: f64| GeneratorDesired {
-        settings: GeneratorSettings {
-            signal: Signal::Sine { freq: Hz(1000.0) },
-            level: Dbfs(level),
-            band: None,
-            outputs: vec![0],
-        },
-        armed: true,
-        firing: true,
+    let tone = |level: f64| GeneratorSettings {
+        signal: Signal::Sine { freq: Hz(1000.0) },
+        level: Dbfs(level),
+        band: None,
+        outputs: vec![0],
     };
-    lease.set(tone(-70.0)).await.unwrap();
+    play(&lease, tone(-70.0)).await.unwrap();
     let msg = refused(
         steady(&c, electrical("MM1 34804", 0.015, None, false)).await,
         "too low",
@@ -150,7 +146,7 @@ async fn slow_electrical_calibration_end_to_end() {
     // The tone at −20 dBFS out reads −26.02 dBFS on the input. "Measured" 15 mV there with
     // 15 mV/Pa: 0 dBFS = 15 mV · 10^(26.02/20) ≈ 0.300 V, sensitivity
     // 20·lg(15 mV / (15 mV/Pa · 20 µPa)) − L = 93.98 + 26.02 = 120.0 dB.
-    lease.set(tone(-20.0)).await.unwrap();
+    lease.settings(tone(-20.0)).await.unwrap();
     spl_until(&c, "the louder tone", |m| (m.level + 26.02).abs() < 0.3).await;
     let e = steady(&c, electrical("MM1 34804", 0.015, None, false))
         .await

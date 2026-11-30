@@ -9,8 +9,7 @@ use std::time::{Duration, Instant};
 
 use ac2_client::{ClientError, OnDrop};
 use ac2_proto::model::{
-    GeneratorDesired, GeneratorSettings, MeasConfig, MeasKind, Signal, SplConfig, TimeWeighting,
-    Weighting,
+    GeneratorSettings, MeasConfig, MeasKind, Signal, SplConfig, TimeWeighting, Weighting,
 };
 use ac2_proto::units::{DbSpl, Dbfs, Hz};
 use ac2_proto::{Command, ReplyBody};
@@ -69,18 +68,15 @@ async fn slow_leq_set_watch_and_export() {
         .await
         .unwrap();
     lease
-        .set(GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Sine { freq: Hz(1000.0) },
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+        .arm(GeneratorSettings {
+            signal: Signal::Sine { freq: Hz(1000.0) },
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         })
         .await
         .unwrap();
+    lease.fire().await.unwrap();
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         match c

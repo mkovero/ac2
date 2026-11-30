@@ -14,8 +14,7 @@ use std::time::Duration;
 use ac2_client::{Client, ClientConfig, Endpoints, OnDrop};
 use ac2_proto::frame::{FrameData, SplMeta};
 use ac2_proto::model::{
-    GenAction, GeneratorDesired, GeneratorSettings, Signal, SplConfig, State, TimeWeighting,
-    Weighting,
+    GenAction, GeneratorSettings, Signal, SplConfig, State, TimeWeighting, Weighting,
 };
 use ac2_proto::units::{Dbfs, Hz, MeasId, StreamEpoch};
 use ac2_proto::{Command, Stream, Topic};
@@ -25,16 +24,12 @@ use common::*;
 
 const LEVEL: f64 = -20.0;
 
-fn desired(outputs: Vec<u16>, armed: bool, firing: bool) -> GeneratorDesired {
-    GeneratorDesired {
-        settings: GeneratorSettings {
-            signal: Signal::Sine { freq: Hz(1000.0) },
-            level: Dbfs(LEVEL),
-            band: None,
-            outputs,
-        },
-        armed,
-        firing,
+fn tone(outputs: Vec<u16>) -> GeneratorSettings {
+    GeneratorSettings {
+        signal: Signal::Sine { freq: Hz(1000.0) },
+        level: Dbfs(LEVEL),
+        band: None,
+        outputs,
     }
 }
 
@@ -131,7 +126,7 @@ async fn slow_remote_client_fires_reroutes_and_recovers_from_expiry() {
         .acquire_lease(false, OnDrop::StopAndRelease)
         .await
         .unwrap();
-    lease.set(desired(vec![0], true, false)).await.unwrap();
+    lease.arm(tone(vec![0])).await.unwrap();
     let armed = spl_until(&c, "the meter after arming", |m| {
         m.duration.0 > before.duration.0 + 0.3
     })
@@ -144,14 +139,14 @@ async fn slow_remote_client_fires_reroutes_and_recovers_from_expiry() {
     );
 
     // Fire: the tone leaves while the state says firing.
-    lease.set(desired(vec![0], true, true)).await.unwrap();
+    lease.fire().await.unwrap();
     spl_until(&c, "the tone on the output path", plays).await;
     let s = c.view().state.clone().unwrap();
     assert!(s.generator.firing && same_epoch(&s));
 
     // Hold and fire again at once: the stopped source never mutes the new one.
-    lease.set(desired(vec![0], true, false)).await.unwrap();
-    lease.set(desired(vec![0], true, true)).await.unwrap();
+    lease.arm(tone(vec![0])).await.unwrap();
+    lease.fire().await.unwrap();
     tokio::time::sleep(Duration::from_millis(800)).await;
     let m = spl_until(&c, "the tone after a re-fire", plays).await;
     assert!(plays(&m));
@@ -159,9 +154,9 @@ async fn slow_remote_client_fires_reroutes_and_recovers_from_expiry() {
 
     // Re-route while firing: output 1 goes quiet (the stream stays, nothing reopens) and
     // comes back when routed again.
-    lease.set(desired(vec![1], true, true)).await.unwrap();
+    lease.settings(tone(vec![1])).await.unwrap();
     spl_until(&c, "output 1 silent once routed away", silent).await;
-    lease.set(desired(vec![0, 1], true, true)).await.unwrap();
+    lease.settings(tone(vec![0, 1])).await.unwrap();
     spl_until(&c, "the tone back on output 1", plays).await;
     let s = c.view().state.clone().unwrap();
     assert!(
@@ -177,9 +172,14 @@ async fn slow_remote_client_fires_reroutes_and_recovers_from_expiry() {
         .await
         .unwrap()
         .lease();
-    c.call(Command::GenSet {
+    c.call(Command::GenArm {
         lease_token: l.lease_token,
-        desired: desired(vec![0], true, true),
+        settings: tone(vec![0]),
+    })
+    .await
+    .unwrap();
+    c.call(Command::GenFire {
+        lease_token: l.lease_token,
     })
     .await
     .unwrap();
@@ -199,7 +199,8 @@ async fn slow_remote_client_fires_reroutes_and_recovers_from_expiry() {
         .acquire_lease(false, OnDrop::StopAndRelease)
         .await
         .unwrap();
-    lease.set(desired(vec![0], true, true)).await.unwrap();
+    lease.arm(tone(vec![0])).await.unwrap();
+    lease.fire().await.unwrap();
     spl_until(&c, "the tone under a fresh lease", plays).await;
     assert_eq!(
         c.view().state.clone().unwrap().stream.epoch,

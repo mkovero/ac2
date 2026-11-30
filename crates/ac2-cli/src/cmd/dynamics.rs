@@ -7,7 +7,7 @@ use ac2_client::{Client, LeaseLost, OnDrop, StimulusLease, expect_body};
 use ac2_core::dynamics::{Onset, Programme, ProgrammeConfig};
 use ac2_proto::model::{
     DynamicsConfig, DynamicsLevel, DynamicsOnset, DynamicsPhase, DynamicsStatus, DynamicsTable,
-    DynamicsTime, GeneratorDesired, GeneratorSettings, MeasKind, Measurement, Signal, State,
+    DynamicsTime, GeneratorSettings, MeasKind, Measurement, Signal, State,
 };
 use ac2_proto::units::{Dbfs, DynamicsId, Hz, TraceId};
 use ac2_proto::{Command, ReplyBody};
@@ -139,17 +139,13 @@ async fn foreground(
     let raw = term.is_some();
     // Armed as the carrier at the highest level: the loudest the programme plays.
     lease
-        .set(GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Sine {
-                    freq: Hz(plan.carrier),
-                },
-                level: Dbfs(plan.top),
-                band: None,
-                outputs: config.outputs.clone(),
+        .arm(GeneratorSettings {
+            signal: Signal::Sine {
+                freq: Hz(plan.carrier),
             },
-            armed: true,
-            firing: false,
+            level: Dbfs(plan.top),
+            band: None,
+            outputs: config.outputs.clone(),
         })
         .await?;
     say(
@@ -196,6 +192,7 @@ async fn foreground(
                         .call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
                             lease_token: lease.token(),
                             meas: meas.id,
+                            base: meas.edit_rev,
                             name: name.clone(),
                             rests_from,
                         }))

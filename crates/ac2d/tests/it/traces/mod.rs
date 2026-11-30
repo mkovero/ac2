@@ -193,19 +193,15 @@ fn rig(name: &str) -> Rig {
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Invalid, "{e:?}");
     let tok = c.acquire();
-    c.ok(Command::GenSet {
-        lease_token: tok,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Pink,
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+    c.arm_fire(
+        tok,
+        GeneratorSettings {
+            signal: Signal::Pink,
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         },
-    });
+    );
     let mut d = driver(&backend);
     settle(&mut d, &mut c, &sub, tok, 0);
     Rig {

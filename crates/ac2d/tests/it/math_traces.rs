@@ -20,9 +20,9 @@ use ac2_audio::fake::FakePath;
 use ac2_audio::{FakeBackend, FakeConfig, FakeDriver};
 use ac2_proto::frame::{Frame, FrameData, OperandStatus, ProtectionFlags, TfFrame, ValidityMask};
 use ac2_proto::model::{
-    AverageMethod, GeneratorDesired, GeneratorSettings, ImportFormat, ImportRole, MathConfig,
-    MathDomain, MathExpr, MathOp, MeasConfig, MeasKind, Operand, PhaseBasis, Signal,
-    SpectrumConfig, TraceKind, TraceSource,
+    AverageMethod, GeneratorSettings, ImportFormat, ImportRole, MathConfig, MathDomain, MathExpr,
+    MathOp, MeasConfig, MeasKind, Operand, PhaseBasis, Signal, SpectrumConfig, TraceKind,
+    TraceSource,
 };
 use ac2_proto::units::{Blob, Dbfs, LeaseToken, MeasId, Seconds, TraceId};
 use ac2_proto::{Command, ErrorCode};
@@ -188,19 +188,15 @@ fn rig(name: &str, prefixes: &[&[u8]]) -> Rig {
         c.ok(Command::MeasStart { meas: MeasId(meas) });
     }
     let tok = c.acquire();
-    c.ok(Command::GenSet {
-        lease_token: tok,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Pink,
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+    c.arm_fire(
+        tok,
+        GeneratorSettings {
+            signal: Signal::Pink,
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         },
-    });
+    );
     let d = driver(&backend);
     Rig { h, c, sub, d, tok }
 }

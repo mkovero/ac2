@@ -12,8 +12,7 @@ use std::time::Duration;
 use ac2_audio::{FakeBackend, FakeDriver};
 use ac2_proto::frame::{BinLayout, BinsFrame, Frame, FrameData};
 use ac2_proto::model::{
-    GeneratorDesired, GeneratorSettings, LfWindow, MeasKind, OwnedTraces, Resolution, Signal,
-    TransferResolution,
+    GeneratorSettings, LfWindow, MeasKind, OwnedTraces, Resolution, Signal, TransferResolution,
 };
 use ac2_proto::units::{Dbfs, MeasId, Seconds};
 use ac2_proto::{Command, ReplyBody, Subscription, Topic};
@@ -77,19 +76,15 @@ fn start(
     c.ok(Command::MeasStart { meas: MeasId(1) });
     if play {
         let tok = c.acquire();
-        c.ok(Command::GenSet {
-            lease_token: tok,
-            desired: GeneratorDesired {
-                settings: GeneratorSettings {
-                    signal: Signal::Pink,
-                    level: Dbfs(-20.0),
-                    band: None,
-                    outputs: vec![0],
-                },
-                armed: true,
-                firing: true,
+        c.arm_fire(
+            tok,
+            GeneratorSettings {
+                signal: Signal::Pink,
+                level: Dbfs(-20.0),
+                band: None,
+                outputs: vec![0],
             },
-        });
+        );
     }
     let d = driver(&backend);
     (Run { h, c, sub, d }, backend)

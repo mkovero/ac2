@@ -9,9 +9,7 @@ use crate::common;
 use std::time::{Duration, Instant};
 
 use ac2_proto::frame::FrameData;
-use ac2_proto::model::{
-    ClientRole, GenAction, Generator, GeneratorDesired, GeneratorSettings, Signal,
-};
+use ac2_proto::model::{ClientRole, GenAction, Generator, GeneratorSettings, Signal};
 use ac2_proto::units::{Dbfs, Hz, MeasId};
 use ac2_proto::{Command, DataMessage, ErrorCode, ErrorDetail, ProtoError, Topic};
 use ac2_zmq::{AuthorizedKeys, CurveClient, KeyPair, Role};
@@ -99,16 +97,12 @@ fn generator(c: &mut Client) -> Generator {
     c.state().generator
 }
 
-fn tone() -> GeneratorDesired {
-    GeneratorDesired {
-        settings: GeneratorSettings {
-            signal: Signal::Sine { freq: Hz(1000.0) },
-            level: Dbfs(-20.0),
-            band: None,
-            outputs: vec![0],
-        },
-        armed: true,
-        firing: true,
+fn tone() -> GeneratorSettings {
+    GeneratorSettings {
+        signal: Signal::Sine { freq: Hz(1000.0) },
+        level: Dbfs(-20.0),
+        band: None,
+        outputs: vec![0],
     }
 }
 
@@ -247,21 +241,25 @@ fn a_viewer_takes_no_lease_and_stops_the_output() {
         assert!(is_view_only(&e), "{e:?}");
     }
     let token = laptop.acquire();
-    laptop.ok(Command::GenSet {
-        lease_token: token,
-        desired: tone(),
-    });
+    laptop.arm_fire(token, tone());
     let e = phone
         .call(Command::GenRefresh { lease_token: token })
         .unwrap_err();
     assert!(is_view_only(&e), "{e:?}");
-    let e = phone
-        .call(Command::GenSet {
+    for cmd in [
+        Command::GenArm {
             lease_token: token,
-            desired: tone(),
-        })
-        .unwrap_err();
-    assert!(is_view_only(&e), "{e:?}");
+            settings: tone(),
+        },
+        Command::GenFire { lease_token: token },
+        Command::GenSettings {
+            lease_token: token,
+            settings: tone(),
+        },
+    ] {
+        let e = phone.call(cmd).unwrap_err();
+        assert!(is_view_only(&e), "{e:?}");
+    }
     assert!(
         levels.peak(&mut d, 0.4) > -30.0,
         "the operator's tone plays"
@@ -296,10 +294,7 @@ fn demotion_mid_lease_stops_the_output_and_refuses_the_next_command() {
     laptop.ok(Command::MeasStart { meas: MeasId(1) });
     let mut d = driver(&backend);
     let token = laptop.acquire();
-    laptop.ok(Command::GenSet {
-        lease_token: token,
-        desired: tone(),
-    });
+    laptop.arm_fire(token, tone());
     assert!(levels.peak(&mut d, 0.4) > -30.0, "the tone plays");
 
     // Its own key it may not demote: that would lock the operator out.

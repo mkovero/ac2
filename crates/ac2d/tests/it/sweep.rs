@@ -12,9 +12,8 @@ use ac2_audio::fake::{FakeDrive, FakePath};
 use ac2_audio::{FakeBackend, FakeConfig, FakeDriver};
 use ac2_proto::event::Change;
 use ac2_proto::model::{
-    EssSpec, GeneratorDesired, GeneratorSettings, ImportFormat, ImportRole, MeasConfig, MeasKind,
-    OwnedTraces, Signal, SweepConfig, SweepFailure, SweepRun, SweepStatus, TraceKind, TraceOwner,
-    TraceSource,
+    EssSpec, GeneratorSettings, ImportFormat, ImportRole, MeasConfig, MeasKind, OwnedTraces,
+    Signal, SweepConfig, SweepFailure, SweepRun, SweepStatus, TraceKind, TraceOwner, TraceSource,
 };
 use ac2_proto::units::{Blob, Dbfs, Hz, LeaseToken, MeasId, Seconds, TraceId};
 use ac2_proto::{Command, ErrorCode};
@@ -71,29 +70,27 @@ pub(crate) fn create(c: &mut Client, name: &str, config: SweepConfig) -> MeasId 
 }
 
 pub(crate) fn start(c: &mut Client, token: LeaseToken, meas: MeasId) -> SweepRun {
+    let base = c.edit_rev(meas);
     c.sweep(Command::SweepRun(ac2_proto::SweepRunArgs {
         lease_token: token,
         meas,
+        base,
         name: None,
     }))
 }
 
 pub(crate) fn arm(c: &mut Client, token: LeaseToken) {
-    c.ok(Command::GenSet {
-        lease_token: token,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Ess {
-                    sweep: request(LEVEL).sweep,
-                },
-                level: Dbfs(LEVEL),
-                band: None,
-                outputs: vec![0],
+    c.arm(
+        token,
+        GeneratorSettings {
+            signal: Signal::Ess {
+                sweep: request(LEVEL).sweep,
             },
-            armed: true,
-            firing: false,
+            level: Dbfs(LEVEL),
+            band: None,
+            outputs: vec![0],
         },
-    });
+    );
 }
 
 /// Runs device time in 0.25 s steps, refreshing the lease, until a sweep event matches.
@@ -188,9 +185,11 @@ fn slow_sweep_measures_the_rigs_harmonics_from_an_empty_daemon() {
 
     // Refused before it is armed, above the ceiling.
     let capture = |c: &mut Client, meas: MeasId| {
+        let base = c.edit_rev(meas);
         c.call(Command::SweepRun(ac2_proto::SweepRunArgs {
             lease_token: token,
             meas,
+            base,
             name: None,
         }))
     };
@@ -218,13 +217,9 @@ fn slow_sweep_measures_the_rigs_harmonics_from_an_empty_daemon() {
     assert!(st.generator.firing && st.generator.armed);
     assert_eq!(st.sweep.as_ref().map(|s| s.id), Some(run0.id));
     assert_eq!(
-        c.call(Command::GenSet {
+        c.call(Command::GenSettings {
             lease_token: token,
-            desired: GeneratorDesired {
-                settings: st.generator.settings.clone().unwrap(),
-                armed: true,
-                firing: true,
-            },
+            settings: st.generator.settings.clone().unwrap(),
         })
         .unwrap_err()
         .code,

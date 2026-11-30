@@ -453,7 +453,7 @@ fn escape_stops_the_stimulus_and_keeps_the_selected_slot() {
     t.conn(with_traces(vec![stored(10, Some(1), 2)]));
     t.pink_at(-20.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     t.key("V");
     assert_eq!(t.st.rig.selected_trace, Some(TraceId(10)));
     let r = t.key("Esc");

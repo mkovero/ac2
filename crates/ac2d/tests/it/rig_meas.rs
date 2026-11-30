@@ -293,19 +293,15 @@ fn monitor_at_start_meters_with_no_client() {
     // The generator has no output to play on.
     let tok = c.acquire();
     let e = c
-        .call(Command::GenSet {
-            lease_token: tok,
-            desired: GeneratorDesired {
-                settings: GeneratorSettings {
-                    signal: Signal::Pink,
-                    level: Dbfs(-40.0),
-                    band: None,
-                    outputs: vec![0],
-                },
-                armed: true,
-                firing: true,
+        .try_arm_fire(
+            tok,
+            GeneratorSettings {
+                signal: Signal::Pink,
+                level: Dbfs(-40.0),
+                band: None,
+                outputs: vec![0],
             },
-        })
+        )
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Invalid, "{e:?}");
     drop((c, sub, d));

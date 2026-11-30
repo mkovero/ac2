@@ -290,19 +290,15 @@ fn multires_spectrum_live_and_captured() {
 fn spectrum_live_columns_are_the_captured_bins_maxima() {
     let mut r = rig("spec-columns");
     let (mut c2, sub) = connect(&r.h, &[b"d/2/spec"]);
-    r.c.ok(Command::GenSet {
-        lease_token: r.tok,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Sine { freq: Hz(1234.5) },
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+    r.c.arm_fire(
+        r.tok,
+        GeneratorSettings {
+            signal: Signal::Sine { freq: Hz(1234.5) },
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         },
-    });
+    );
     c2.ok(Command::MeasCreate {
         config: MeasConfig {
             scope: ac2_proto::model::MeasScope::Session,

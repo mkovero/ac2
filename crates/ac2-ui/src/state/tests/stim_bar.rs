@@ -21,8 +21,7 @@ fn typing(t: &T) -> Option<(&str, Option<&str>)> {
 fn signals(r: &[Request]) -> Vec<Signal> {
     r.iter()
         .filter_map(|x| match x {
-            Request::StimSet(d) => Some(d.settings.signal),
-            Request::StimFire(s) => Some(s.signal),
+            Request::StimSettings(s) => Some(s.signal),
             Request::StimArm { settings, .. } => Some(settings.signal),
             _ => None,
         })
@@ -76,15 +75,15 @@ fn l_types_the_level_and_keeps_space_enter_and_esc_from_the_stimulus() {
 fn a_level_typed_while_playing_is_sent_at_once() {
     let mut t = T::new();
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     t.key("Enter");
-    t.conn(ConnEvent::Stimulus(StimEvent::Fired(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Fired(taken())));
     t.type_key("L", "l");
     t.text("-24");
     let r = t.key("Enter");
     assert!(
-        r.iter().any(|x| matches!(x, Request::StimSet(d)
-            if d.settings.level == Dbfs(-24.0) && d.firing)),
+        r.iter().any(|x| matches!(x, Request::StimSettings(d)
+            if d.level == Dbfs(-24.0))),
         "{r:?}"
     );
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
@@ -114,7 +113,7 @@ fn the_signal_key_opens_the_menu_and_arrows_pick() {
     assert!(t.st.prefs_dirty);
 
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     t.type_key("0", "0");
     t.key("ArrowUp");
     t.key("ArrowUp");
@@ -281,15 +280,15 @@ fn the_badge_never_fires_and_the_fire_button_does() {
         r.iter().any(|x| matches!(x, Request::StimArm { .. })),
         "{r:?}"
     );
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     assert_eq!(t.st.stim_bar().fire, Some(ac2_scene::stim_bar::FIRE));
     let r = bar(&mut t, BarMsg::Badge);
     assert!(matches!(r.as_slice(), [Request::StimStop]), "{r:?}");
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped));
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     let r = bar(&mut t, BarMsg::Fire);
-    assert!(r.iter().any(|x| matches!(x, Request::StimFire(_))), "{r:?}");
+    assert!(r.iter().any(|x| matches!(x, Request::StimFire)), "{r:?}");
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::FireRequested);
 }
 
@@ -337,6 +336,7 @@ fn a_sweep_hands_the_generator_its_level_back() {
     t.key("Space");
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-50.0));
     t.conn(ConnEvent::Stimulus(StimEvent::Failed {
+        why: StimRefusal::Other,
         call: StimCall::Arm,
         msg: "busy".into(),
     }));
@@ -360,7 +360,7 @@ fn a_lowered_max_brings_the_level_down_in_any_phase() {
     let mut t = T::new();
     t.pink_at(-20.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     t.remirror(|s| s.generator.ceiling = Dbfs(-30.0));
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
 }

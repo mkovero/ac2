@@ -28,7 +28,7 @@ fn sent(r: &[Request]) -> Sent {
     match r {
         [] => Sent::Nothing,
         [Request::StimArm { .. }] => Sent::Arm,
-        [Request::StimFire(_)] => Sent::Fire,
+        [Request::StimFire] => Sent::Fire,
         [Request::StimStop] => Sent::Stop,
         r => panic!("not a stimulus key's: {r:?}"),
     }
@@ -163,7 +163,7 @@ fn an_arm_landing_behind_a_stop_stays_stopped() {
     assert_eq!(sent(&t.key("Esc")), Sent::Stop);
     let n = t.st.toasts.list.len();
     assert!(
-        t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)))
+        t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())))
             .is_empty()
     );
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Stopping);
@@ -180,7 +180,7 @@ fn a_second_stop_landing_leaves_the_next_arm_alone() {
     let mut t = T::new();
     t.pink_at(-30.0);
     t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     assert_eq!(sent(&t.key("Esc")), Sent::Stop);
     assert_eq!(sent(&t.key("Esc")), Sent::Stop);
     t.conn(mirror(super::sweep::sweep_state()));
@@ -198,6 +198,6 @@ fn a_second_stop_landing_leaves_the_next_arm_alone() {
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Arming);
     assert!(t.st.rig.sweep.plan.is_some(), "the sweep mode stays");
     assert_eq!(t.st.toasts.list.len(), n);
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(None)));
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
 }

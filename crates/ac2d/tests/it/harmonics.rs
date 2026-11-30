@@ -75,19 +75,17 @@ impl Rig {
     }
 
     fn sine(&mut self, freq: f64, firing: bool) {
-        self.c.ok(Command::GenSet {
-            lease_token: self.tok,
-            desired: GeneratorDesired {
-                settings: GeneratorSettings {
-                    signal: Signal::Sine { freq: Hz(freq) },
-                    level: Dbfs(LEVEL),
-                    band: None,
-                    outputs: vec![0],
-                },
-                armed: true,
-                firing,
-            },
-        });
+        let settings = GeneratorSettings {
+            signal: Signal::Sine { freq: Hz(freq) },
+            level: Dbfs(LEVEL),
+            band: None,
+            outputs: vec![0],
+        };
+        if firing {
+            self.c.sound(self.tok, settings);
+        } else {
+            self.c.arm(self.tok, settings);
+        }
     }
 
     /// Runs a second of audio (the longest window, 0.68 s, filled with what plays now) and
@@ -197,19 +195,15 @@ fn spectra_read_the_firing_sine_and_stop_with_it() {
     assert!(thd_n.0 < leakage.0 + 3.0, "{thd_n:?} against {leakage:?}");
 
     // Noise is no sine.
-    r.c.ok(Command::GenSet {
-        lease_token: r.tok,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Pink,
-                level: Dbfs(LEVEL),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+    r.c.arm_fire(
+        r.tok,
+        GeneratorSettings {
+            signal: Signal::Pink,
+            level: Dbfs(LEVEL),
+            band: None,
+            outputs: vec![0],
         },
-    });
+    );
     assert_eq!(r.reading(bh), None, "pink noise");
     r.sine(OFF_BIN, true);
     assert!(r.reading(bh).is_some());

@@ -5,7 +5,7 @@
 use crate::harness::{Cli, DEADLINE, Driver, NAME, R, calibrate, measure_from_empty};
 use ac2_client::StimulusLease;
 use ac2_e2e::{Setup, SimDaemon, sim_daemon};
-use ac2_proto::model::{BandLeqConfig, GeneratorDesired, GeneratorSettings, MeasKind, Signal};
+use ac2_proto::model::{BandLeqConfig, GeneratorSettings, MeasKind, Signal};
 use ac2_proto::topic::{Stream, Topic};
 use ac2_proto::units::{Dbfs, MeasId, WallNs};
 use ac2_scene::theme::Theme;
@@ -53,16 +53,12 @@ fn bands_of(s: &AppState, meas: MeasId) -> Option<&BandLeqConfig> {
 }
 
 /// Pink noise on out 1 at `level`, from the CLI's client.
-fn pink(level: f64) -> GeneratorDesired {
-    GeneratorDesired {
-        settings: GeneratorSettings {
-            signal: Signal::Pink,
-            level: Dbfs(level),
-            band: None,
-            outputs: vec![0],
-        },
-        armed: true,
-        firing: true,
+fn pink(level: f64) -> GeneratorSettings {
+    GeneratorSettings {
+        signal: Signal::Pink,
+        level: Dbfs(level),
+        band: None,
+        outputs: vec![0],
     }
 }
 
@@ -353,7 +349,7 @@ fn band_transfer_step(d: &mut Driver, cli: &Cli, lease: StimulusLease, meas: Mea
             SpanRole::Foh => {}
             SpanRole::Place => {
                 let l = lease.as_ref().ok_or("lease")?;
-                cli.block_on(l.set(pink(-50.0)))?;
+                cli.block_on(l.settings(pink(-50.0)))?;
                 d.until("the meter reading the noise 30 dB down", |s| {
                     level(s).is_some_and(|l| l < foh - 25.0)
                 })?;

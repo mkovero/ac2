@@ -17,8 +17,8 @@ use ac2_audio::{FakeBackend, FakeConfig, FakeDriver};
 use ac2_core::average::coherence_weight;
 use ac2_proto::frame::{BinsFrame, Frame, OperandStatus, ValidityMask};
 use ac2_proto::model::{
-    AverageMethod, GeneratorDesired, GeneratorSettings, LfWindow, MathConfig, MathDomain, MathExpr,
-    MathOp, MeasConfig, MeasKind, Operand, Resolution, Signal, TransferResolution,
+    AverageMethod, GeneratorSettings, LfWindow, MathConfig, MathDomain, MathExpr, MathOp,
+    MeasConfig, MeasKind, Operand, Resolution, Signal, TransferResolution,
 };
 use ac2_proto::topic::Topic;
 use ac2_proto::units::{Dbfs, MeasId, Seconds};
@@ -116,19 +116,15 @@ fn rig(name: &str, seats: &[(u16, TransferResolution, LfWindow, u32)], prefixes:
         c.ok(Command::MeasStart { meas: m });
     }
     let tok = c.acquire();
-    c.ok(Command::GenSet {
-        lease_token: tok,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Pink,
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+    c.arm_fire(
+        tok,
+        GeneratorSettings {
+            signal: Signal::Pink,
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         },
-    });
+    );
     let d = driver(&b);
     Rig { h, c, sub, d }
 }

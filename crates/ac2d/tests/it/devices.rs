@@ -13,9 +13,7 @@ use ac2_audio::{
     FakeBackend, FakeConfig, OutputSource,
 };
 use ac2_proto::frame::{ClipFlags, FrameData};
-use ac2_proto::model::{
-    Availability, BackendKind, DeviceId, GenAction, GeneratorDesired, GeneratorSettings, Signal,
-};
+use ac2_proto::model::{Availability, BackendKind, DeviceId, GenAction, GeneratorSettings, Signal};
 use ac2_proto::units::{Dbfs, LeaseToken};
 use ac2_proto::{Command, ErrorCode, ReplyBody, Subscription, Topic};
 use ac2d::{Daemon, DaemonConfig};
@@ -375,19 +373,15 @@ fn detect_loopback_finds_in_1_on_the_fake_rig() {
         config: stream(true),
     });
     let token = c.acquire();
-    c.ok(Command::GenSet {
-        lease_token: token,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Pink,
-                level: Dbfs(-30.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: false,
+    c.arm(
+        token,
+        GeneratorSettings {
+            signal: Signal::Pink,
+            level: Dbfs(-30.0),
+            band: None,
+            outputs: vec![0],
         },
-    });
+    );
     let e = c.call(detect(token, Dbfs(-30.0))).unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused);
 }

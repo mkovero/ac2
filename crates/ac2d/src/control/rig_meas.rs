@@ -22,7 +22,7 @@
 //! rig meters exist is recorded in the rig settings, and a restarted daemon reopens that
 //! device capture-only (no output channels, no loopback), so the rig meters meter with no
 //! client connected. With no output stream the generator cannot be routed anywhere
-//! (`gen.set` refuses a session without outputs) and it starts disarmed as always, so
+//! (`gen.arm` refuses a session without outputs) and it starts disarmed as always, so
 //! nothing can be emitted.
 
 use std::collections::{BTreeSet, HashMap};
@@ -233,7 +233,9 @@ impl Control {
             | Command::StreamInputs { .. }
             | Command::StreamOutputs { .. }
             | Command::GenAcquire { .. }
-            | Command::GenSet { .. }
+            | Command::GenArm { .. }
+            | Command::GenFire { .. }
+            | Command::GenSettings { .. }
             | Command::GenRefresh { .. }
             | Command::GenRelease { .. }
             | Command::GenStop

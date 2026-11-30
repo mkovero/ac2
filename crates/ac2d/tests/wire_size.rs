@@ -24,8 +24,8 @@ use std::time::{Duration, Instant};
 use ac2_audio::fake::{FakeDrive, FakePath, Pace};
 use ac2_audio::{FakeBackend, FakeConfig};
 use ac2_proto::model::{
-    BandFraction, BandLeqPreset, GeneratorDesired, GeneratorSettings, MathConfig, MathDomain,
-    MeasConfig, MeasKind, Operand, RtaConfig, Signal, SpectrumConfig, StreamConfig, TraceOwner,
+    BandFraction, BandLeqPreset, GeneratorSettings, MathConfig, MathDomain, MeasConfig, MeasKind,
+    Operand, RtaConfig, Signal, SpectrumConfig, StreamConfig, TraceOwner,
 };
 use ac2_proto::units::{Dbfs, MeasId};
 use ac2_proto::{Command, ReplyBody, WireFrame, decode_wire};
@@ -263,19 +263,15 @@ fn run_with(setup: &Setup<'_>, seconds: f64) -> (Sizes, Option<Starved>) {
             ReplyBody::Lease(l) => l.lease_token,
             other => panic!("{other:?}"),
         };
-        c.ok(Command::GenSet {
+        c.arm_fire(
             lease_token,
-            desired: GeneratorDesired {
-                settings: GeneratorSettings {
-                    signal: Signal::Pink,
-                    level: Dbfs(-20.0),
-                    band: None,
-                    outputs: vec![0],
-                },
-                armed: true,
-                firing: true,
+            GeneratorSettings {
+                signal: Signal::Pink,
+                level: Dbfs(-20.0),
+                band: None,
+                outputs: vec![0],
             },
-        });
+        );
     }
     let arrivals = Arrivals::default();
     let stop = Arc::new(AtomicBool::new(false));

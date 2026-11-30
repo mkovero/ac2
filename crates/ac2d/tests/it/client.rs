@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use ac2_client::{Client, ClientConfig, Endpoints, OnDrop};
 use ac2_proto::frame::FrameData;
-use ac2_proto::model::{GeneratorDesired, GeneratorSettings, Signal};
+use ac2_proto::model::{GeneratorSettings, Signal};
 use ac2_proto::units::{Dbfs, MeasId};
 use ac2_proto::{Command, Stream, Subscription, Topic};
 use ac2d::Daemon;
@@ -46,18 +46,15 @@ async fn ac2_client_drives_the_daemon() {
 
     let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
     lease
-        .set(GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Pink,
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+        .arm(GeneratorSettings {
+            signal: Signal::Pink,
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         })
         .await
         .unwrap();
+    lease.fire().await.unwrap();
     c.subscribe(Subscription::Meas(MeasId(1))).unwrap();
 
     // A fresh levels frame at the generator's level: the tone went round the loopback.

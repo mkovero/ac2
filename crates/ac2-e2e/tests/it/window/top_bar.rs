@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::harness::R;
-use ac2_proto::model::{GeneratorDesired, GeneratorSettings, Signal};
+use ac2_proto::model::{GeneratorSettings, Signal};
 use ac2_proto::units::Dbfs;
 
 /// A set of two sweeps run by another client while the app watches: the progress strip
@@ -57,19 +57,16 @@ fn sweep_progress_strip() -> R {
     else {
         return Err("no measurement".into());
     };
-    let lease = rig.cli.lease(GeneratorDesired {
-        settings: GeneratorSettings {
-            signal: Signal::Ess { sweep },
-            level,
-            band: None,
-            outputs: vec![0],
-        },
-        armed: true,
-        firing: false,
+    let lease = rig.cli.armed_lease(GeneratorSettings {
+        signal: Signal::Ess { sweep },
+        level,
+        band: None,
+        outputs: vec![0],
     })?;
     rig.cli.call(Command::SweepRun(ac2_proto::SweepRunArgs {
         lease_token: lease.token(),
         meas: m.id,
+        base: m.edit_rev,
         name: None,
     }))?;
     step_until(&mut h, "the progress strip", |a| {
@@ -122,15 +119,11 @@ fn top_bar_never_overlaps() -> R {
     let rig = Rig::start()?;
     let mut h = harness(options(&rig));
     step_until(&mut h, "live frames", live);
-    let _held = rig.cli.lease(GeneratorDesired {
-        settings: GeneratorSettings {
-            signal: Signal::Pink,
-            level: Dbfs(-30.0),
-            band: None,
-            outputs: vec![0],
-        },
-        armed: true,
-        firing: false,
+    let _held = rig.cli.armed_lease(GeneratorSettings {
+        signal: Signal::Pink,
+        level: Dbfs(-30.0),
+        band: None,
+        outputs: vec![0],
     })?;
     // A client on the rig's own host has only a routing tag for an id: named by the rig,
     // which saw it connect locally.

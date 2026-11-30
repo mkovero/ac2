@@ -14,6 +14,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use super::validate::stale_meas;
 use super::{
     ActiveSweep, CalState, Change, Control, ControlMsg, CoreBandLimit, CoreGenerator, CoreSignal,
     GenAction, GeneratorConfig, GeneratorSettings, LeaseToken, LeasedSource, MeasKind, ProtoError,
@@ -26,7 +27,7 @@ use crate::sweep;
 use crate::util::{internal, invalid, refused, wall_ns};
 use ac2_proto::model::TraceOwner;
 use ac2_proto::model::{DynamicsFailure, Signal};
-use ac2_proto::units::MeasId;
+use ac2_proto::units::{MeasId, Rev};
 use ac2_traces::meta;
 
 impl Control {
@@ -35,11 +36,15 @@ impl Control {
         client: &Peer,
         token: LeaseToken,
         meas: MeasId,
+        base: Rev,
         name: Option<String>,
     ) -> Result<ReplyBody, ProtoError> {
         self.check_lease(Instant::now());
         self.lease_check(client, token)?;
         let m = self.meas(meas)?;
+        if m.edit_rev != base {
+            return Err(stale_meas(meas, m.edit_rev));
+        }
         let MeasKind::Sweep { config } = &m.config.kind else {
             return Err(invalid(format!(
                 "{} is not a sweep measurement",
@@ -75,7 +80,7 @@ impl Control {
         }
         if !g.armed {
             return Err(refused(
-                "arm the stimulus first (gen.set armed): a sweep fires like any stimulus",
+                "arm the stimulus first (gen.arm): a sweep fires like any stimulus",
             ));
         }
         let Some(rt) = self.stream.as_ref() else {

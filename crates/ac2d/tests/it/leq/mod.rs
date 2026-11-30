@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 use ac2_client::{Client, ClientError, OnDrop, StimulusLease};
 use ac2_proto::frame::{FrameData, LeqFlags, LeqFrame};
 use ac2_proto::model::{
-    GeneratorDesired, GeneratorSettings, HistorySpan, LeqAlarmKind, LeqConfig, LeqJudgement,
-    LeqWindow, LevelScale, MeasConfig, MeasKind, PeakWeighting, SessionRef, Signal, SplConfig,
-    SplHistory, SplLog, SplLogPage, SplLogWhich, State, TimeWeighting, Weighting,
+    GeneratorSettings, HistorySpan, LeqAlarmKind, LeqConfig, LeqJudgement, LeqWindow, LevelScale,
+    MeasConfig, MeasKind, PeakWeighting, SessionRef, Signal, SplConfig, SplHistory, SplLog,
+    SplLogPage, SplLogWhich, State, TimeWeighting, Weighting,
 };
 use ac2_proto::units::{Db, DbSpl, Dbfs, Hz, MeasId, Seconds};
 use ac2_proto::{Command, ErrorCode, ReplyBody, Stream, Subscription};
@@ -30,16 +30,12 @@ async fn connect(h: &Handle) -> Client {
     mirror(h, "ac2d-leq-test").await
 }
 
-fn tone(level: f64) -> GeneratorDesired {
-    GeneratorDesired {
-        settings: GeneratorSettings {
-            signal: Signal::Sine { freq: Hz(1000.0) },
-            level: Dbfs(level),
-            band: None,
-            outputs: vec![0],
-        },
-        armed: true,
-        firing: true,
+fn tone(level: f64) -> GeneratorSettings {
+    GeneratorSettings {
+        signal: Signal::Sine { freq: Hz(1000.0) },
+        level: Dbfs(level),
+        band: None,
+        outputs: vec![0],
     }
 }
 
@@ -136,7 +132,7 @@ async fn calibrate(c: &Client) {
 }
 
 async fn set_level(lease: &StimulusLease, level: f64) {
-    lease.set(tone(level)).await.unwrap();
+    play(lease, tone(level)).await.unwrap();
 }
 
 /// The newest `spl` frame (with its stamp's rev) once `ok` holds.

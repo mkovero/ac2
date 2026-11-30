@@ -135,7 +135,7 @@ struct Tone {
 impl Tone {
     fn start(config: &ClientConfig) -> R<Self> {
         use ac2_client::{Client, OnDrop};
-        use ac2_proto::model::{GeneratorDesired, GeneratorSettings, Signal};
+        use ac2_proto::model::{GeneratorSettings, Signal};
         use ac2_proto::units::{Dbfs, Hz};
         let rt = tokio::runtime::Runtime::new()?;
         let (client, lease) = rt.block_on(async {
@@ -145,17 +145,14 @@ impl Tone {
             c.wait_synced(Duration::from_secs(10)).await?;
             let lease = c.acquire_lease(false, OnDrop::Release).await?;
             lease
-                .set(GeneratorDesired {
-                    settings: GeneratorSettings {
-                        signal: Signal::Sine { freq: Hz(1000.0) },
-                        level: Dbfs(-20.0),
-                        band: None,
-                        outputs: vec![0],
-                    },
-                    armed: true,
-                    firing: true,
+                .arm(GeneratorSettings {
+                    signal: Signal::Sine { freq: Hz(1000.0) },
+                    level: Dbfs(-20.0),
+                    band: None,
+                    outputs: vec![0],
                 })
                 .await?;
+            lease.fire().await?;
             Ok::<_, Box<dyn std::error::Error>>((c, lease))
         })?;
         Ok(Self {

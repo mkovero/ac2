@@ -52,19 +52,15 @@ fn rig(name: &str, backend: FakeBackend) -> Rig {
     c.ok(Command::MeasCreate { config: m });
     c.ok(Command::MeasStart { meas: MeasId(1) });
     let tok = c.acquire();
-    c.ok(Command::GenSet {
-        lease_token: tok,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Pink,
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+    c.arm_fire(
+        tok,
+        GeneratorSettings {
+            signal: Signal::Pink,
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         },
-    });
+    );
     c.ok(Command::PlanSave {
         plan: ac2_proto::samples::plan(),
     });
@@ -766,19 +762,15 @@ fn a_loaded_walk_restarts_its_measurements_on_their_first_run_only() {
 fn resume_audio(r: &mut Rig) {
     r.d = driver(&r.backend);
     r.tok = r.c.acquire();
-    r.c.ok(Command::GenSet {
-        lease_token: r.tok,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Pink,
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+    r.c.arm_fire(
+        r.tok,
+        GeneratorSettings {
+            signal: Signal::Pink,
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         },
-    });
+    );
 }
 
 #[test]

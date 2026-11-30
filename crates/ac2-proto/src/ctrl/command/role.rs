@@ -81,7 +81,9 @@ impl Command {
             | Self::StreamInputs { .. }
             | Self::StreamOutputs { .. }
             | Self::GenAcquire { .. }
-            | Self::GenSet { .. }
+            | Self::GenArm { .. }
+            | Self::GenFire { .. }
+            | Self::GenSettings { .. }
             | Self::GenRefresh { .. }
             | Self::GenRelease { .. }
             | Self::GenCeiling { .. }

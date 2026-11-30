@@ -20,9 +20,9 @@ use ac2_audio::{FakeBackend, FakeConfig};
 use ac2_proto::Change;
 use ac2_proto::frame::FrameData;
 use ac2_proto::model::{
-    BackendKind, BandFraction, DiscontinuityCause, GeneratorDesired, GeneratorSettings, MeasConfig,
-    MeasKind, RecordRequest, RecordingEnd, RecordingRef, RecordingStatus, ReplayPace, RtaConfig,
-    Signal, SpecAveraging, SpectrumConfig, TraceData,
+    BackendKind, BandFraction, DiscontinuityCause, GeneratorSettings, MeasConfig, MeasKind,
+    RecordRequest, RecordingEnd, RecordingRef, RecordingStatus, ReplayPace, RtaConfig, Signal,
+    SpecAveraging, SpectrumConfig, TraceData,
 };
 use ac2_proto::units::{Dbfs, MeasId, Seconds, StreamEpoch, TraceId};
 use ac2_proto::{Command, ErrorCode, Warning};
@@ -207,19 +207,15 @@ fn slow_replayed_recording_reproduces_the_live_analyses() {
         c.ok(Command::MeasStart { meas: MeasId(m) });
     }
     let tok = c.acquire();
-    c.ok(Command::GenSet {
-        lease_token: tok,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Pink,
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+    c.arm_fire(
+        tok,
+        GeneratorSettings {
+            signal: Signal::Pink,
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         },
-    });
+    );
 
     // Inputs the stream does not capture, and bad bounds, are refused.
     for bad in [
@@ -462,21 +458,17 @@ fn replayed_rta_reads_a_steady_tone_alike() {
     });
     c.ok(Command::MeasStart { meas: MeasId(1) });
     let tok = c.acquire();
-    c.ok(Command::GenSet {
-        lease_token: tok,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Sine {
-                    freq: ac2_proto::units::Hz(1000.0),
-                },
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
+    c.arm_fire(
+        tok,
+        GeneratorSettings {
+            signal: Signal::Sine {
+                freq: ac2_proto::units::Hz(1000.0),
             },
-            armed: true,
-            firing: true,
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         },
-    });
+    );
     let mut d = driver(&backend);
     // The tone settles (fade-in, the filter bank's transients) before the recording starts.
     run(&mut d, 0.5);

@@ -20,14 +20,14 @@ use ac2_client::{
     Client, ClientConfig, ClientError, Latest, MirrorView, OnDrop, StimulusLease, expect_body,
 };
 use ac2_proto::model::{
-    BackendInfo, BackendKind, DelayFinding, DelayPick, DeviceId, FinderBand, GeneratorDesired,
+    BackendInfo, BackendKind, DelayFinding, DelayPick, DeviceId, FinderBand, Generator,
     GeneratorSettings, ImportFormat, ImportRole, InputSetup, LoopbackDetection, MeasConfig,
     Measurement, OwnedTraces, Preview, Smoothing, SplHistory, StreamConfig, TraceData, TraceMeta,
     TraceMicCurve, TraceSource,
 };
 use ac2_proto::topic::{Stream, Topic};
-use ac2_proto::units::{ClientId, MeasId, RigId, Seconds, TraceId};
-use ac2_proto::{Command, GridDef, GridId, ReplyBody, Subscription};
+use ac2_proto::units::{ClientId, MeasId, Rev, RigId, Seconds, TraceId};
+use ac2_proto::{Command, ErrorDetail, GridDef, GridId, ReplyBody, Subscription};
 use tokio::sync::mpsc;
 
 mod event;
@@ -41,7 +41,7 @@ use pacing::*;
 use request::*;
 use stimulus::*;
 
-pub use event::{ConnEvent, StimCall, StimEvent};
+pub use event::{ConnEvent, StimCall, StimEvent, StimRefusal};
 pub use meas_edit::{Edited, MeasRefusal, target as meas_edit_target};
 pub use pacing::{mirror_differs, same_picture};
 pub use request::{export_format, write_new_file};
@@ -114,10 +114,11 @@ pub enum Request {
         settings: GeneratorSettings,
         force: bool,
     },
-    /// `gen.set` under the held lease: a change of the armed or playing settings.
-    StimSet(GeneratorDesired),
-    /// `gen.set` firing the armed generator with `settings`.
-    StimFire(GeneratorSettings),
+    /// `gen.settings` under the held lease: a change of the armed or playing settings,
+    /// which can never arm or fire.
+    StimSettings(GeneratorSettings),
+    /// `gen.fire` of what is armed.
+    StimFire,
     /// Stop and release; without a lease, `gen.stop` (any client may stop the output).
     StimStop,
     /// `sweep.run` of sweep measurement `meas` under the held lease (the generator armed
@@ -127,13 +128,19 @@ pub enum Request {
         meas: MeasId,
         /// The measurement's name, for messages.
         label: String,
-        /// With the `edit_rev` it was made on.
-        update: Option<(ac2_proto::units::Rev, Box<ac2_proto::model::MeasConfig>)>,
+        /// The measurement's `edit_rev` the bar showed it at: the daemon refuses the run
+        /// when it moved.
+        base: ac2_proto::units::Rev,
+        /// The settings to store first, made on `base`; the run then goes on the edit rev
+        /// that update answers with.
+        update: Option<Box<ac2_proto::model::MeasConfig>>,
     },
     /// `dynamics.run` of dynamics measurement `meas` under the held lease (the generator
     /// armed with its carrier at the loudest burst), replaying `rests_from`'s rests if set.
     DynamicsRun {
         meas: MeasId,
+        /// The measurement's `edit_rev` the set-up was read at.
+        base: ac2_proto::units::Rev,
         rests_from: Option<TraceId>,
     },
     /// `delay.find` on `meas` in `band` over `observation`, to insert `pick` from; the

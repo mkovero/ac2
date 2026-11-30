@@ -514,7 +514,7 @@ fn an_idle_gen_stop_changes_nothing() {
     let mut phone = rig.ctrl(&rig.phone);
     let mut laptop = rig.ctrl(&rig.laptop);
     for c in [&mut phone, &mut laptop, &mut host] {
-        assert_eq!(c.ack(Command::GenStop), rev);
+        assert_eq!(c.generator(Command::GenStop), generator);
     }
     assert_eq!(host.state_rev(), rev);
     assert_eq!(host.state().generator, generator);

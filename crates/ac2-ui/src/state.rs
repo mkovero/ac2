@@ -17,13 +17,13 @@ use ac2_proto::Command;
 use ac2_proto::GridDef;
 use ac2_proto::model::{
     AverageMethod, CalKey, CurveChoice, DelayFinding, DelayOutcome, DelayPick, DelayReference,
-    FinderBand, GeneratorDesired, GeneratorSettings, ImportRole, InputKind, InputSetup, MathDomain,
+    FinderBand, Generator, GeneratorSettings, ImportRole, InputKind, InputSetup, MathDomain,
     MeasKind, Measurement, MicCurveId, Operand, Polarity, SessionRef, Signal, Smoothing,
     SmoothingFraction, SmoothingMode, State, SweepStatus, TraceData, TraceKind, TraceMeta,
     TraceOwner,
 };
 use ac2_proto::topic::{Stream, Topic};
-use ac2_proto::units::{ClientId, Db, Dbfs, Hz, MeasId, RigId, Seconds, SweepId, TraceId};
+use ac2_proto::units::{ClientId, Db, Dbfs, Hz, MeasId, Rev, RigId, Seconds, SweepId, TraceId};
 pub use ac2_scene::banner::Severity;
 use ac2_scene::format;
 // The reducer tests read these through `super::*`.
@@ -42,7 +42,7 @@ use ac2_scene::{axis::Range, view::PhaseView};
 
 use crate::anim::FreqNav;
 use crate::cal_view::{CalAction, CalView};
-use crate::conn::{ConnEvent, DataSnapshot, Request, StimCall, StimEvent};
+use crate::conn::{ConnEvent, DataSnapshot, Request, StimCall, StimEvent, StimRefusal};
 use crate::forms::{Form, FormKind};
 use crate::keys::{Chord, CommandId, Keymap, RESERVED, STOP_ANYWHERE, Scope};
 use crate::leq_dialog::LeqDialog;
@@ -168,6 +168,9 @@ pub struct SweepPlan {
     /// The settings Enter sent as the measurement's own (a level or outputs changed while
     /// armed), until the mirror shows them taken.
     pub sent: Option<ac2_proto::model::SweepConfig>,
+    /// The measurement's `edit_rev` `config` was read at: the run is sent on it, and the
+    /// daemon refuses it once the measurement changed.
+    pub edit_rev: ac2_proto::units::Rev,
 }
 
 /// Sweep measurements as this client runs them.

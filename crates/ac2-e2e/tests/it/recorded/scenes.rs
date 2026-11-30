@@ -384,15 +384,11 @@ pub fn calibrations(cli: &Cli) -> R {
         }],
         pairs: Vec::new(),
     })?;
-    let lease = cli.lease(ac2_proto::model::GeneratorDesired {
-        settings: ac2_proto::model::GeneratorSettings {
-            signal: ac2_proto::model::Signal::Sine { freq: Hz(1000.0) },
-            level: ac2_proto::units::Dbfs(-20.0),
-            band: None,
-            outputs: vec![0],
-        },
-        armed: true,
-        firing: true,
+    let lease = cli.lease(ac2_proto::model::GeneratorSettings {
+        signal: ac2_proto::model::Signal::Sine { freq: Hz(1000.0) },
+        level: ac2_proto::units::Dbfs(-20.0),
+        band: None,
+        outputs: vec![0],
     })?;
     // The tone reaches in 2 a block or two after the generator fires: until then the
     // daemon finds no calibrator signal there.

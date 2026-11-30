@@ -63,7 +63,7 @@ pub enum ReplyBody {
     Stream(Stream),
     /// `gen.acquire` / `gen.refresh`.
     Lease(Lease),
-    /// `gen.set`.
+    /// `gen.arm` / `gen.fire` / `gen.settings` / `gen.stop` / `gen.release` / `gen.ceiling`.
     Generator(Generator),
     /// `meas.*` that return the entity.
     Measurement(Measurement),

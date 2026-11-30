@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use ac2_audio::fake::{FakeDrive, FakeFault, FakePath};
 use ac2_audio::{FakeBackend, FakeConfig, FakeDriver};
 use ac2_proto::frame::FrameData;
-use ac2_proto::model::{GeneratorDesired, GeneratorSettings, Signal, TimingState, TimingStatus};
+use ac2_proto::model::{GeneratorSettings, Signal, TimingState, TimingStatus};
 use ac2_proto::units::{Dbfs, LeaseToken, Samples};
 use ac2_proto::{Change, Command, DataMessage};
 use ac2d::Daemon;
@@ -59,19 +59,15 @@ fn start(name: &str, backend: FakeBackend) -> Rig {
         config: stream(true),
     });
     let tok = c.acquire();
-    c.ok(Command::GenSet {
-        lease_token: tok,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Pink,
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+    c.arm_fire(
+        tok,
+        GeneratorSettings {
+            signal: Signal::Pink,
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         },
-    });
+    );
     let d = driver(&backend);
     Rig {
         _h: h,

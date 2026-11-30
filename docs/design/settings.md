@@ -92,7 +92,7 @@ the channels, with *applies when the session opens (Enter)* until it is the open
   moved out of the way is never written (the daemon refuses changes with the reason); one
   of any other format version, older or newer, is set aside as `rig.json.v<N>` (renamed,
   never deleted) and nothing is read from it: the daemon starts as with no file.
-- Every emitting path keeps enforcing it: `gen.set`, `sweep.run`, `session.detect_loopback`
+- Every emitting path keeps enforcing it: `gen.arm`, `gen.fire`, `gen.settings`, `sweep.run`, `session.detect_loopback`
   refuse levels above it; the peak limit of the running stream and of the detection burst's
   stream follow it.
 - CLI: `ac2 gen ceiling` shows it (with the bound and who changed it last),

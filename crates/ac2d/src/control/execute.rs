@@ -66,10 +66,15 @@ impl Control {
             Command::StreamStatus => Ok(ReplyBody::Stream(self.store.state().stream.clone())),
 
             Command::GenAcquire { force } => self.gen_acquire(peer, force),
-            Command::GenSet {
+            Command::GenArm {
                 lease_token,
-                desired,
-            } => self.gen_set(peer, lease_token, desired),
+                settings,
+            } => self.gen_arm(peer, lease_token, settings),
+            Command::GenFire { lease_token } => self.gen_fire(peer, lease_token),
+            Command::GenSettings {
+                lease_token,
+                settings,
+            } => self.gen_settings(peer, lease_token, settings),
             Command::GenRefresh { lease_token } => {
                 self.lease_check(peer, lease_token)?;
                 let deadline = Instant::now() + self.s.lease_expiry;
@@ -92,7 +97,7 @@ impl Control {
                 g.armed = false;
                 g.firing = false;
                 self.audit(&mut g, GenAction::Release, Some(peer));
-                ack(self.commit(Change::Generator(g)))
+                self.commit_generator(g)
             }
             Command::GenCeiling {
                 ceiling,
@@ -144,7 +149,7 @@ impl Control {
                 // repeating it can neither flood every client with events nor write over
                 // who last acted on the generator.
                 if !self.generator_active() {
-                    return ack(self.store.rev());
+                    return Ok(ReplyBody::Generator(self.store.state().generator.clone()));
                 }
                 self.abort_runs(SweepFailure::Stopped, "the stimulus was stopped");
                 self.stop_output();
@@ -152,7 +157,7 @@ impl Control {
                 g.armed = false;
                 g.firing = false;
                 self.audit(&mut g, GenAction::Stop, Some(peer));
-                ack(self.commit(Change::Generator(g)))
+                self.commit_generator(g)
             }
 
             Command::MeasCreate { config } => self.meas_create(config).map(ReplyBody::Measurement),
@@ -368,14 +373,16 @@ impl Control {
             Command::SweepRun(ac2_proto::SweepRunArgs {
                 lease_token,
                 meas,
+                base,
                 name,
-            }) => self.sweep_run(peer, lease_token, meas, name),
+            }) => self.sweep_run(peer, lease_token, meas, base, name),
             Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
                 lease_token,
                 meas,
+                base,
                 name,
                 rests_from,
-            }) => self.dynamics_run(peer, lease_token, meas, name, rests_from),
+            }) => self.dynamics_run(peer, lease_token, meas, base, name, rests_from),
 
             Command::StateSnapshot => self.state_snapshot(peer),
             Command::StateSince { rev } => self.state_since(rev),

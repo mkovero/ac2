@@ -588,19 +588,18 @@ impl AppState {
             })
             .map(|(o, local)| ac2_scene::stimulus::holder(o, local, &st.rig_name(st.active())));
         // Armed or sounding: what the daemon plays, which is the truth once it has it.
-        // This app's own lease: the daemon's newest reply, while a mirror may predate it.
-        let mirrored = g
-            .filter(|g| g.armed || g.firing)
-            .and_then(|g| g.settings.as_ref())
-            .map(|m| {
-                st.rig
-                    .due
-                    .lease
-                    .expected
-                    .as_ref()
-                    .filter(|_| mine)
-                    .unwrap_or(m)
-            });
+        // This app's own lease: the daemon's newest state known, by revision, since a
+        // reply may be newer than the mirror.
+        let mirrored = g.filter(|g| g.armed || g.firing).and_then(|g| {
+            let newest = st
+                .rig
+                .due
+                .lease
+                .newest
+                .as_ref()
+                .filter(|n| mine && n.lease == g.lease && n.rev > g.rev);
+            newest.unwrap_or(g).settings.as_ref()
+        });
         let sweep_meas = st.sweep_meas().and_then(|m| match &m.config.kind {
             ac2_proto::model::MeasKind::Sweep { config } => Some((m.config.name.as_str(), config)),
             _ => None,

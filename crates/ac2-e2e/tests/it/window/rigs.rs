@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::harness::R;
-use ac2_proto::model::{GeneratorDesired, GeneratorSettings, SessionRef, Signal};
+use ac2_proto::model::{GeneratorSettings, SessionRef, Signal};
 use ac2_proto::units::{Dbfs, Hz, RigId};
 use ac2_ui::connect::Choice;
 use ac2_ui::prefs::RigAddr;
@@ -166,16 +166,12 @@ fn a_rig_down_and_back() -> R {
 }
 
 /// A tone on out 1 at `level` dBFS: in 1, the loop return, reads it.
-fn tone(level: f64) -> GeneratorDesired {
-    GeneratorDesired {
-        settings: GeneratorSettings {
-            signal: Signal::Sine { freq: Hz(1000.0) },
-            level: Dbfs(level),
-            band: None,
-            outputs: vec![0],
-        },
-        armed: true,
-        firing: true,
+fn tone(level: f64) -> GeneratorSettings {
+    GeneratorSettings {
+        signal: Signal::Sine { freq: Hz(1000.0) },
+        level: Dbfs(level),
+        band: None,
+        outputs: vec![0],
     }
 }
 
@@ -213,12 +209,12 @@ fn the_inputs_meter_the_rig_shown() -> R {
     step_until(&mut h, "pupu's in 1 metered", in1_reads(-33.0));
     connect_kettu(&mut h, pupu_id, &kettu, Duration::from_secs(10));
     step_until(&mut h, "kettu's in 1 metered", in1_reads(-28.0));
-    kettu.cli.block_on(kettu_tone.set(tone(-23.0)))?;
+    kettu.cli.block_on(kettu_tone.settings(tone(-23.0)))?;
     step_until(&mut h, "kettu's in 1 following it", in1_reads(-23.0));
 
     pick_first_rig(&mut h);
     step_until(&mut h, "pupu shown", |a| a.state.active() == pupu_id);
-    pupu.cli.block_on(pupu_tone.set(tone(-13.0)))?;
+    pupu.cli.block_on(pupu_tone.settings(tone(-13.0)))?;
     step_until(&mut h, "pupu's in 1 following it again", in1_reads(-13.0));
     pupu.cli.block_on(pupu_tone.end())?;
     kettu.cli.block_on(kettu_tone.end())?;

@@ -80,14 +80,15 @@ impl AppState {
     /// ([`Self::send_change_made_meanwhile`]); a run's is locked until it starts or is
     /// refused, so its run never plays settings it was not fired with.
     pub(super) fn resend_stimulus(&mut self, out: &mut Vec<Request>) {
-        let firing = match self.rig.stimulus.phase {
-            StimPhase::Armed => false,
-            StimPhase::Firing => true,
-            _ => return,
-        };
+        if !matches!(
+            self.rig.stimulus.phase,
+            StimPhase::Armed | StimPhase::Firing
+        ) {
+            return;
+        }
         self.sync_generator_signal();
         let settings = self.rig.stimulus.settings();
-        self.send_stim_set(settings, firing, out);
+        self.send_stim_set(settings, out);
     }
 
     pub(super) fn step_level(&mut self, db: f64, out: &mut Vec<Request>) {
@@ -237,6 +238,7 @@ impl AppState {
                 name: m.config.name.clone(),
                 config: config.clone(),
                 sent: None,
+                edit_rev: m.edit_rev,
             }),
             _ => None,
         }) else {
@@ -446,27 +448,24 @@ impl AppState {
         if let Signal::Ess { sweep } = self.rig.stimulus.signal {
             c.sweep = sweep;
         }
-        let held = self.meas(plan.meas).map(|m| {
-            let config = match &m.config.kind {
-                MeasKind::Sweep { config } => Some(config),
-                _ => None,
-            };
-            (m.edit_rev, config)
+        let held = self.meas(plan.meas).and_then(|m| match &m.config.kind {
+            MeasKind::Sweep { config } => Some(config),
+            _ => None,
         });
-        let base = held.map_or(ac2_proto::units::Rev(0), |h| h.0);
-        // Taken before and not mirrored yet (its run refused): sent again on the old edit rev
-        // it would be refused as stale.
+        // Taken before and not mirrored yet (its run refused): stored already, so the run
+        // goes on the edit rev that update made, which the mirror will show.
         let taken = plan.sent.as_ref() == Some(&c);
-        let update = (!taken && held.and_then(|h| h.1) != Some(&c)).then(|| {
-            (
-                base,
-                Box::new(ac2_proto::model::MeasConfig {
-                    name: plan.name.clone(),
-                    kind: MeasKind::Sweep { config: c.clone() },
-                    scope: ac2_proto::model::MeasScope::Session,
-                }),
-            )
+        let update = (!taken && held != Some(&c)).then(|| {
+            Box::new(ac2_proto::model::MeasConfig {
+                name: plan.name.clone(),
+                kind: MeasKind::Sweep { config: c.clone() },
+                scope: ac2_proto::model::MeasScope::Session,
+            })
         });
+        let base = match (taken, self.meas(plan.meas)) {
+            (true, Some(m)) => m.edit_rev,
+            _ => plan.edit_rev,
+        };
         let (meas, label) = (plan.meas, plan.name.clone());
         // Taken once the mirror shows it (`follow_plan_config`): a refused run then leaves
         // the sweep armed with what the daemon holds, not "changed".
@@ -477,6 +476,7 @@ impl AppState {
         out.push(Request::Sweep {
             meas,
             label,
+            base,
             update,
         });
     }
@@ -530,11 +530,19 @@ impl AppState {
                 )
                 .then(|| sent.clone())
         });
-        if let Some(c) = taken
-            && let Some(p) = &mut self.rig.sweep.plan
-        {
-            p.config = c;
-            p.sent = None;
+        if let Some(c) = taken {
+            let rev = self
+                .rig
+                .sweep
+                .plan
+                .as_ref()
+                .and_then(|p| self.meas(p.meas))
+                .map(|m| m.edit_rev);
+            if let Some(p) = &mut self.rig.sweep.plan {
+                p.config = c;
+                p.sent = None;
+                p.edit_rev = rev.unwrap_or(p.edit_rev);
+            }
         }
         if !matches!(
             self.rig.stimulus.phase,
@@ -609,6 +617,8 @@ impl AppState {
     pub(super) fn restore_stimulus(&mut self) {
         self.rig.stimulus.clamped = false;
         if let Some((level, outputs)) = self.rig.stimulus.own.take() {
+            let lease = &mut self.rig.due.lease;
+            lease.run_until = lease.newest.as_ref().map(|g| g.rev);
             self.rig.stimulus.level = level;
             self.rig.stimulus.outputs = outputs;
         }

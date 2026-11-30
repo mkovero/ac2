@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use ac2_proto::model::{Generator, GeneratorDesired, Lease};
-use ac2_proto::units::LeaseToken;
+use ac2_proto::model::{Generator, GeneratorSettings, Lease};
+use ac2_proto::units::{LeaseToken, Rev};
 use ac2_proto::{Command, ErrorCode, ReplyBody};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -55,6 +55,7 @@ pub enum LeaseLost {
 pub struct StimulusLease {
     client: Client,
     token: LeaseToken,
+    id: Rev,
     expires_in: Duration,
     on_drop: OnDrop,
     lost: watch::Receiver<Option<LeaseLost>>,
@@ -83,6 +84,7 @@ impl Client {
         Ok(StimulusLease {
             client: self.clone(),
             token: lease.lease_token,
+            id: lease.lease,
             expires_in: Duration::from_millis(u64::from(lease.expires_in_ms)),
             on_drop,
             lost: lost_rx,
@@ -154,17 +156,46 @@ impl StimulusLease {
         }
     }
 
-    /// `gen.set` with the full desired state (also refreshes the lease).
-    pub async fn set(&self, desired: GeneratorDesired) -> Result<Generator, ClientError> {
-        let op = "gen.set";
-        let r = self
-            .client
-            .call(Command::GenSet {
-                lease_token: self.token,
-                desired,
-            })
-            .await?;
+    /// The lease's id: the generator `rev` its acquisition made, which every published
+    /// state of this lease carries as `generator.lease`.
+    pub fn id(&self) -> Rev {
+        self.id
+    }
+
+    async fn generator_call(
+        &self,
+        op: &'static str,
+        cmd: Command,
+    ) -> Result<Generator, ClientError> {
+        let r = self.client.call(cmd).await?;
         expect_body!(op, r, ReplyBody::Generator(g) => g)
+    }
+
+    /// `gen.arm`: armed with `settings`, silent (also refreshes the lease).
+    pub async fn arm(&self, settings: GeneratorSettings) -> Result<Generator, ClientError> {
+        let cmd = Command::GenArm {
+            lease_token: self.token,
+            settings,
+        };
+        self.generator_call("gen.arm", cmd).await
+    }
+
+    /// `gen.fire`: the armed settings played (also refreshes the lease).
+    pub async fn fire(&self) -> Result<Generator, ClientError> {
+        let cmd = Command::GenFire {
+            lease_token: self.token,
+        };
+        self.generator_call("gen.fire", cmd).await
+    }
+
+    /// `gen.settings`: new settings for the armed or firing generator, never arming or
+    /// firing it (also refreshes the lease).
+    pub async fn settings(&self, settings: GeneratorSettings) -> Result<Generator, ClientError> {
+        let cmd = Command::GenSettings {
+            lease_token: self.token,
+            settings,
+        };
+        self.generator_call("gen.settings", cmd).await
     }
 
     /// Stops output (per [`OnDrop`]) and releases the lease, waiting for the replies.

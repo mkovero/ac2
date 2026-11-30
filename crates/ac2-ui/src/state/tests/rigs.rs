@@ -428,7 +428,11 @@ fn replies_after_a_switch_reach_their_rig() {
     t.key("Space");
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Arming);
     pick(&mut t, RigRow::Rig(PUPU));
-    let r = to(&mut t, RIG, ConnEvent::Stimulus(StimEvent::Armed(None)));
+    let r = to(
+        &mut t,
+        RIG,
+        ConnEvent::Stimulus(StimEvent::Armed(armed_reply())),
+    );
     assert!(r.iter().all(|(rig, _)| *rig == RIG), "{r:?}");
     assert_eq!(
         t.st.find_rig(RIG).expect("rig").stimulus.phase,

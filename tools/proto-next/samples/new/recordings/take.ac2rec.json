@@ -1,6 +1,6 @@
 {
   "format": "ac2-raw-capture",
-  "version": 5,
+  "version": 6,
   "software": {
     "ac2": "ac2d 0.1.0",
     "build": "2b008841",
@@ -100,6 +100,8 @@
     "measurements": [],
     "delays": [],
     "generator": {
+      "rev": 0,
+      "lease": null,
       "armed": false,
       "ceiling": -10.0,
       "ceiling_bound": -10.0,

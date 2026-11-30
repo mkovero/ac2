@@ -105,7 +105,7 @@ never claim an identity. A lease belongs to the client instance holding its toke
 acquire without the token, even under the owner's own key, is a new instance and starts
 disarmed (the old output fades out first, the old token dies).
 
-Commands and rules: protocol §3.2 (`gen.acquire {force}`, `gen.set`, `gen.refresh`,
+Commands and rules: protocol §3.2 (`gen.acquire {force}`, `gen.arm`, `gen.fire`, `gen.settings`, `gen.refresh`,
 `gen.release` need the lease token; `gen.stop` is universal: any authorized client fades out
 and disarms, keeping the owner, because stopping must never wait on whoever holds the lease).
 

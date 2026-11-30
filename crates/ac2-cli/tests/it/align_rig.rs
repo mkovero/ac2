@@ -6,7 +6,7 @@
 use ac2_cli::Cli;
 use ac2_client::{Endpoints, OnDrop};
 use ac2_proto::Command;
-use ac2_proto::model::{GeneratorDesired, GeneratorSettings, LoopbackRoute, Signal, StreamConfig};
+use ac2_proto::model::{GeneratorSettings, LoopbackRoute, Signal, StreamConfig};
 use ac2_proto::units::Dbfs;
 use clap::Parser;
 use serde_json::Value;
@@ -49,18 +49,15 @@ async fn alignment_by_name() {
         .await
         .unwrap();
     lease
-        .set(GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Pink,
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+        .arm(GeneratorSettings {
+            signal: Signal::Pink,
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         })
         .await
         .unwrap();
+    lease.fire().await.unwrap();
 
     // The band is asked and must make sense; A and B differ.
     for (args, says) in [

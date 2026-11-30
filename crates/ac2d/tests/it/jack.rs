@@ -120,9 +120,7 @@ impl Recorder {
 /// a recorder patched to our output ports once keeps hearing them.
 #[test]
 fn chosen_outputs_reach_playback_and_connections_survive_routing() {
-    use ac2_proto::model::{
-        DeviceSelector, GeneratorDesired, GeneratorSettings, Signal, StreamConfig,
-    };
+    use ac2_proto::model::{DeviceSelector, GeneratorSettings, Signal, StreamConfig};
     use ac2_proto::units::{Dbfs, Hz};
     if std::env::var_os("AC2_JACK_DUMMY").is_none() {
         eprintln!("skipping: patching playback ports needs AC2_JACK_DUMMY=1 (dummy driver only)");
@@ -178,22 +176,13 @@ fn chosen_outputs_reach_playback_and_connections_survive_routing() {
         confirm_raise: true,
     });
     let l = c.lease(Command::GenAcquire { force: false });
-    let set = |c: &mut Client, outputs: Vec<u16>, firing: bool| {
-        c.ok(Command::GenSet {
-            lease_token: l.lease_token,
-            desired: GeneratorDesired {
-                settings: GeneratorSettings {
-                    signal: Signal::Sine { freq: Hz(1000.0) },
-                    level: Dbfs(-30.0),
-                    band: None,
-                    outputs,
-                },
-                armed: true,
-                firing,
-            },
-        });
+    let tone = |outputs: Vec<u16>| GeneratorSettings {
+        signal: Signal::Sine { freq: Hz(1000.0) },
+        level: Dbfs(-30.0),
+        band: None,
+        outputs,
     };
-    set(&mut c, vec![0], false);
+    c.arm(l.lease_token, tone(vec![0]));
     assert!(
         rec.linked("ac2:out_1", &phys(0)),
         "the chosen output is connected"
@@ -202,7 +191,9 @@ fn chosen_outputs_reach_playback_and_connections_survive_routing() {
         !rec.linked("ac2:out_2", &phys(1)),
         "never an output not chosen"
     );
-    set(&mut c, vec![0], true);
+    c.generator(Command::GenFire {
+        lease_token: l.lease_token,
+    });
     let p = rec.peaks(Duration::from_millis(400));
     assert!(
         p[0] > 0.03 && p[1] == 0.0,
@@ -210,7 +201,10 @@ fn chosen_outputs_reach_playback_and_connections_survive_routing() {
     );
 
     // Re-route: the daemon moves its own connection; the recorder's stay.
-    set(&mut c, vec![1], true);
+    c.generator(Command::GenSettings {
+        lease_token: l.lease_token,
+        settings: tone(vec![1]),
+    });
     std::thread::sleep(Duration::from_millis(100));
     assert!(!rec.linked("ac2:out_1", &phys(0)));
     assert!(rec.linked("ac2:out_2", &phys(1)));

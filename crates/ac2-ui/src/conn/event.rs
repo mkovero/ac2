@@ -125,13 +125,14 @@ pub enum ConnEvent {
 #[derive(Clone, Debug, PartialEq)]
 pub enum StimEvent {
     /// Lease held and the generator armed (not emitting). Each accepted call carries the
-    /// settings the daemon's reply says it then holds: its own answer, newer than any
-    /// mirror published before it.
-    Armed(Option<GeneratorSettings>),
-    /// A change of the armed or playing settings ([`super::Request::StimSet`]) was taken.
-    Set(Option<GeneratorSettings>),
+    /// generator as the daemon's reply has it: its `rev` says whether it is newer than a
+    /// mirror, its `lease` which lease the mirror's states belong to.
+    Armed(Box<Generator>),
+    /// A change of the armed or playing settings ([`super::Request::StimSettings`]) was
+    /// taken.
+    Set(Box<Generator>),
     /// The fire ([`super::Request::StimFire`]) was taken: the generator plays.
-    Fired(Option<GeneratorSettings>),
+    Fired(Box<Generator>),
     /// Output stopped and the lease released (or no lease was held and `gen.stop` was sent).
     Stopped,
     /// The daemon refused a refresh: the lease expired or was taken over.
@@ -141,11 +142,38 @@ pub enum StimEvent {
     /// holds it, a refused arm leaves nothing armed, a refused run leaves it armed.
     Failed {
         call: StimCall,
+        why: StimRefusal,
         msg: String,
     },
     /// `ir.capture` started this run.
     SweepStarted(Box<ac2_proto::model::SweepRun>),
     DynamicsStarted(Box<ac2_proto::model::DynamicsRun>),
+}
+
+/// What the daemon's refusal of a stimulus call says, as its typed detail has it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StimRefusal {
+    /// The lease is not armed (the daemon disarmed it): nothing the app sent can play.
+    NotArmed,
+    /// The run's measurement was changed since the app read it: it would play settings
+    /// nobody here saw.
+    MeasChanged,
+    /// Anything else, said in the daemon's words.
+    Other,
+}
+
+impl StimRefusal {
+    /// The refusal `e` carries.
+    pub fn of(e: &ac2_client::ClientError) -> Self {
+        match e {
+            ac2_client::ClientError::Daemon(e) => match e.detail {
+                Some(ErrorDetail::NotArmed) => Self::NotArmed,
+                Some(ErrorDetail::StaleMeas { .. }) => Self::MeasChanged,
+                _ => Self::Other,
+            },
+            _ => Self::Other,
+        }
+    }
 }
 
 /// The stimulus call a [`StimEvent::Failed`] answers.

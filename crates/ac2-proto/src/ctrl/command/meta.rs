@@ -21,7 +21,9 @@ impl Command {
             Self::StreamInputs { .. } => "stream.inputs",
             Self::StreamOutputs { .. } => "stream.outputs",
             Self::GenAcquire { .. } => "gen.acquire",
-            Self::GenSet { .. } => "gen.set",
+            Self::GenArm { .. } => "gen.arm",
+            Self::GenFire { .. } => "gen.fire",
+            Self::GenSettings { .. } => "gen.settings",
             Self::GenRefresh { .. } => "gen.refresh",
             Self::GenRelease { .. } => "gen.release",
             Self::GenStop => "gen.stop",
@@ -162,7 +164,9 @@ impl Command {
             | Self::StreamInputs { .. }
             | Self::StreamOutputs { .. }
             | Self::GenAcquire { .. }
-            | Self::GenSet { .. }
+            | Self::GenArm { .. }
+            | Self::GenFire { .. }
+            | Self::GenSettings { .. }
             | Self::GenRefresh { .. }
             | Self::GenRelease { .. }
             | Self::GenStop
@@ -274,7 +278,9 @@ impl Command {
     /// The lease token, for commands that require the stimulus lease.
     pub fn lease_token(&self) -> Option<LeaseToken> {
         match self {
-            Self::GenSet { lease_token, .. }
+            Self::GenArm { lease_token, .. }
+            | Self::GenFire { lease_token }
+            | Self::GenSettings { lease_token, .. }
             | Self::GenRefresh { lease_token }
             | Self::GenRelease { lease_token }
             | Self::StreamDetectLoopback { lease_token, .. }

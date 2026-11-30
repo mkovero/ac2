@@ -16,8 +16,7 @@ use std::time::{Duration, Instant};
 
 use ac2_client::{ClientError, Endpoints, OnDrop};
 use ac2_proto::model::{
-    GeneratorDesired, GeneratorSettings, MeasConfig, MeasKind, Signal, SplConfig, TimeWeighting,
-    Weighting,
+    GeneratorSettings, MeasConfig, MeasKind, Signal, SplConfig, TimeWeighting, Weighting,
 };
 use ac2_proto::units::{DbSpl, Dbfs, Hz};
 use ac2_proto::{Command, ReplyBody};
@@ -37,18 +36,15 @@ async fn watch_last(ep: &Endpoints, secs: &str) -> Value {
 
 async fn tone(lease: &ac2_client::StimulusLease, hz: f64) {
     lease
-        .set(GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Sine { freq: Hz(hz) },
-                level: Dbfs(-20.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+        .arm(GeneratorSettings {
+            signal: Signal::Sine { freq: Hz(hz) },
+            level: Dbfs(-20.0),
+            band: None,
+            outputs: vec![0],
         })
         .await
         .unwrap();
+    lease.fire().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

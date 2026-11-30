@@ -256,7 +256,7 @@ the hand that starts it. (b) stays possible later behind a default-off switch.
   state**: a level is never carried from one rig to another.
 - **Moving the dialog's output to another rig while one is armed or playing is refused**
   (*stop ketunkolo's stimulus first*): two machines never change hands in one keystroke.
-- **A session the monitor opened at start has no outputs** (`capture_only`; `gen.set`
+- **A session the monitor opened at start has no outputs** (`capture_only`; `gen.arm`
   refuses *no output channels*). The dialog's group reads *ketunkolo's session has no
   outputs (opened at start): open it on ketunkolo*; reopening is a new incarnation, so the
   clock minute starts again.
@@ -507,7 +507,7 @@ stated system clocks); scene text asserted.
   rig's; moving to another rig while playing refused; a monitor-opened session's words;
   Esc with another rig shown. **Link-loss fade:** drop the app's connection to the playing
   rig → disarmed within the lease expiry, the fake output ramps to zero; reconnect → still
-  disarmed, no `gen.set` sent. Only the rig-to-rig link dropped → still playing. A one-rig
+  disarmed, no `gen.settings` sent. Only the rig-to-rig link dropped → still playing. A one-rig
   client: *connect there to stop*; a rig key's `gen.*` and §4.4's cases refused.
 - **Rig acceptance** (operator present, sound only by his hand): both walk-throughs.
 

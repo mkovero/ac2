@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""One-shot converter of a host's stored files to the PROTO 107 shapes.
+"""One-shot converter of a host's stored files to the PROTO 108 shapes.
 
-Run once per host with the old daemon stopped, before the first start of a 107 daemon
-(a 105 host's files and a 106 host's rig.json and recordings alike). A 105 host takes
-every option:
+Run once per host with the old daemon stopped, before the first start of a 108 daemon
+(a 105 host's files, a 106 host's rig.json, recordings and logs, and a 107 host's
+recordings alike). A 105 host takes every option:
 
     python3 tools/proto-next/convert.py --rig ~/.config/ac2/rig.json \
         --cal ~/.config/ac2/calibrations.json --plans ~/.local/share/ac2/plans \
@@ -11,7 +11,8 @@ every option:
         --logs ~/.local/share/ac2
 
 A 106 host takes `--rig`, `--recordings` and `--logs`: of the 106 round's files only
-rig.json changed; the raw-capture sidecars and the SPL and band logs changed too.
+rig.json changed; the raw-capture sidecars and the SPL and band logs changed too. A 107
+host takes `--recordings` alone: of its files only the raw-capture sidecars changed.
 
 A daemon of 106 or later started before that sets an old authorized-clients file aside as
 `authorized_clients.damaged-<time>`: convert that file and put it back as
@@ -32,7 +33,7 @@ daemon that starts while the converter holds the lock exits as "another ac2d is 
 which its unit counts as a clean exit and does not restart.
 
 Each file is rewritten atomically; the original is kept beside it as `<name>.pre106` (the
-name the first run of this converter gave its backups; a sidecar: `<name>.pre107`; `.1`,
+name the first run of this converter gave its backups; a sidecar: `<name>.pre108`; `.1`,
 `.2`, … appended when an earlier run's backup is there: none is ever written over).
 A file already in the new shape is left alone, so a second run changes nothing and exits 0.
 A directory argument (`--plans`, `--logs`) in which no file is of a kind this converts, none
@@ -59,11 +60,13 @@ be set aside by the new daemon. A directory with every file already converted pr
   becomes `operator` (what every key could do before roles); a rig's `rig=<id>` stays. No
   key is printed.
 - raw-capture sidecars (`--recordings DIR`: every `*.ac2rec.json` in it, the daemon's
-  recording directory, default `~/.local/share/ac2/recordings`) 4 -> 5, for the PROTO 107
-  round (run with the 106 daemon stopped, before the first 107 start): `remote_timing`
+  recording directory, default `~/.local/share/ac2/recordings`) 4 or 5 -> 6. 4 -> 5 (a
+  106 capture): `remote_timing`
   written out, one entry per remote channel from file frame 0, placed `exact`, since a
-  recording made before clock tracking never resampled a remote channel. The WAV beside it
-  is not touched. A version-3 sidecar (a 105 capture) is refused: those are not converted
+  recording made before clock tracking never resampled a remote channel. 5 -> 6 (a 107
+  capture, or a 106 one after its first step): the generator state, at the start and in
+  each timeline change, stamped with revision 0 and no lease, as a state from before the
+  daemon stamped them. The WAV beside it is not touched. A version-3 sidecar (a 105 capture) is refused: those are not converted
   (keep the WAV).
 - SPL logs v3 -> v4 and band logs v2 -> v3 (every `*.csv` under a `--logs` directory whose
   first line names one; of any file only the first line, at most 4 KiB, is read to tell):
@@ -108,9 +111,10 @@ AUTH_HEADER = "# ac2 authorized clients: <name> <Z85 CURVE public key> <operator
 AUTH_ROLES = ("operator", "viewer")
 RAW_FORMAT = "ac2-raw-capture"
 RAW_SUFFIX = ".ac2rec.json"
-# Originals of the 106 round's files, and of the 107 round's sidecars.
+# Originals of the 106 round's files, and of the 108 round's sidecars (a 107 round's
+# backup beside one is `.pre107`).
 PRE106 = ".pre106"
-PRE107 = ".pre107"
+PRE108 = ".pre108"
 
 
 def retag(obj, old):
@@ -291,23 +295,31 @@ def convert_plan(doc):
 
 
 def convert_sidecar(doc):
-    """The raw-capture sidecar in version 5; raises ValueError on another version.
+    """The raw-capture sidecar in version 6; raises ValueError on another version.
 
-    Every remote channel (one whose `remote` is set) gets the entry the version-5 recorder
-    writes at its first block for a channel the clock servo does not steer: from file frame
-    0, at the recording's first stream sample, placed exactly. A recording that wrote no
-    frames gets none, as the recorder writes none before a frame. An unfinished one (`end`
-    null) keeps its entries: the daemon's recovery drops those past what reached the disk."""
+    A version-4 sidecar (a 106 capture) takes both steps, 4 -> 5 then 5 -> 6."""
     if not isinstance(doc, dict) or doc.get("format") != RAW_FORMAT:
         raise ValueError(f"not {RAW_FORMAT}")
     version = doc.get("version")
-    if version == 5:
+    if version == 6:
         return None
-    if version != 4:
+    if version == 4:
+        doc = sidecar_4_to_5(doc)
+    elif version != 5:
         raise ValueError(
-            f"sidecar version {version!r}; this converter reads 4 (captures from before"
+            f"sidecar version {version!r}; this converter reads 4 and 5 (captures from before"
             " PROTO 106 are not converted: keep the WAV)"
         )
+    return sidecar_5_to_6(doc)
+
+
+def sidecar_4_to_5(doc):
+    """Version 4 -> 5: every remote channel (one whose `remote` is set) gets the entry the
+    version-5 recorder writes at its first block for a channel the clock servo does not
+    steer: from file frame 0, at the recording's first stream sample, placed exactly. A
+    recording that wrote no frames gets none, as the recorder writes none before a frame. An
+    unfinished one (`end` null) keeps its entries: the daemon's recovery drops those past
+    what reached the disk."""
     end = doc.get("end")
     written = end is None or int(end["frames"]) > 0
     start = int(doc["start"]["stream_sample"])
@@ -318,6 +330,35 @@ def convert_sidecar(doc):
         for i, c in enumerate(doc["audio"]["channels"])
         if written and c.get("remote") is not None
     ]
+    return out
+
+
+def stamped_generator(g):
+    """A generator state as PROTO 108 writes it: with the daemon's generator revision and
+    the lease it belongs to. A recording made before either was stamped reads revision 0 and
+    no lease: nothing orders a recorded state against a live one."""
+    if not isinstance(g, dict):
+        raise ValueError("a generator state that is not an object")
+    out = {"rev": 0, "lease": None}
+    out.update(g)
+    return out
+
+
+def sidecar_5_to_6(doc):
+    """Version 5 -> 6: the initial generator state and every generator change in the
+    timeline stamped as `stamped_generator` says."""
+    out = dict(doc)
+    out["version"] = 6
+    initial = dict(doc["initial"])
+    initial["generator"] = stamped_generator(initial["generator"])
+    out["initial"] = initial
+    timeline = []
+    for e in doc.get("timeline", []):
+        change = e.get("change") if isinstance(e, dict) else None
+        if isinstance(change, dict) and change.get("type") == "generator":
+            e = {**e, "change": {**change, "value": stamped_generator(change.get("value"))}}
+        timeline.append(e)
+    out["timeline"] = timeline
     return out
 
 
@@ -495,7 +536,7 @@ def rewrite_auth(path, _convert, keep_suffix=PRE106):
     return CONVERTED
 
 
-# First line of each log kind: (version the 107 daemon reads, version this converts from).
+# First line of each log kind: (version the 107 and 108 daemons read, version this converts from).
 LOG_HEADERS = {"# ac2 spl log v": (4, 3), "# ac2 band log v": (3, 2)}
 
 
@@ -725,7 +766,7 @@ def convert_all(args):
             return 1
         jobs += [(os.path.join(d, n), rewrite, convert_plan, PRE106, d) for n in names]
         dirs.append(d)
-    # Taken by suffix, so neither a kept original (`….ac2rec.json.pre107`) nor a recording
+    # Taken by suffix, so neither a kept original (`….ac2rec.json.pre108`) nor a recording
     # being deleted (a hidden `.<name>.ac2rec.json.deleting`) is converted. A recording
     # directory with no sidecar is a host that has kept no recording, not a wrong path.
     for d in args.recordings:
@@ -734,7 +775,7 @@ def convert_all(args):
         except OSError as e:
             print(f"{d}: {e}", file=sys.stderr)
             return 1
-        jobs += [(os.path.join(d, n), rewrite, convert_sidecar, PRE107, None) for n in names]
+        jobs += [(os.path.join(d, n), rewrite, convert_sidecar, PRE108, None) for n in names]
     for d in args.logs:
         try:
             jobs += [(p, rewrite_log, None, None, d) for p in log_files(d)]

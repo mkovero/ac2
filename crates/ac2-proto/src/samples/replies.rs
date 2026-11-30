@@ -199,6 +199,7 @@ pub fn replies() -> Vec<Result<ReplyBody, ProtoError>> {
         Ok(ReplyBody::Lease(Lease {
             lease_token: token(),
             expires_in_ms: 1500,
+            lease: crate::units::Rev(40),
         })),
         Ok(ReplyBody::Generator(generator())),
         Ok(ReplyBody::Measurement(measurement())),

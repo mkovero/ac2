@@ -19,13 +19,16 @@ pub fn commands() -> Vec<Command> {
         Command::StreamClose,
         Command::StreamStatus,
         Command::GenAcquire { force: false },
-        Command::GenSet {
+        Command::GenArm {
             lease_token: token(),
-            desired: GeneratorDesired {
-                settings: settings(),
-                armed: true,
-                firing: false,
-            },
+            settings: settings(),
+        },
+        Command::GenFire {
+            lease_token: token(),
+        },
+        Command::GenSettings {
+            lease_token: token(),
+            settings: settings(),
         },
         Command::GenRefresh {
             lease_token: token(),
@@ -147,6 +150,7 @@ pub fn commands() -> Vec<Command> {
         Command::SweepRun(crate::SweepRunArgs {
             lease_token: token(),
             meas: MeasId(7),
+            base: Rev(41),
             name: Some("1083 sweep".into()),
         }),
         Command::StateSnapshot,
@@ -479,6 +483,7 @@ pub fn commands() -> Vec<Command> {
         Command::DynamicsRun(crate::DynamicsRunArgs {
             lease_token: token(),
             meas: MeasId(12),
+            base: Rev(52),
             name: None,
             rests_from: Some(TraceId(14)),
         }),

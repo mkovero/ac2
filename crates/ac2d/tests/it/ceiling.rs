@@ -11,9 +11,7 @@ use std::time::Duration;
 
 use ac2_audio::FakeDriver;
 use ac2_proto::frame::FrameData;
-use ac2_proto::model::{
-    GenAction, Generator, GeneratorDesired, GeneratorSettings, OutputSetup, Signal,
-};
+use ac2_proto::model::{GenAction, Generator, GeneratorSettings, OutputSetup, Signal};
 use ac2_proto::units::{Dbfs, MeasId};
 use ac2_proto::{Change, Command, ErrorCode};
 use ac2d::Daemon;
@@ -29,16 +27,12 @@ fn hello(c: &mut Client) -> String {
     .0
 }
 
-fn fire(level: f64) -> GeneratorDesired {
-    GeneratorDesired {
-        settings: GeneratorSettings {
-            signal: Signal::White,
-            level: Dbfs(level),
-            band: None,
-            outputs: vec![0],
-        },
-        armed: true,
-        firing: true,
+fn white(level: f64) -> GeneratorSettings {
+    GeneratorSettings {
+        signal: Signal::White,
+        level: Dbfs(level),
+        band: None,
+        outputs: vec![0],
     }
 }
 
@@ -111,10 +105,7 @@ fn lowering_applies_at_once_raising_needs_a_confirmation_and_silence() {
     });
     a.ok(Command::MeasStart { meas: MeasId(1) });
     let tok = a.acquire();
-    a.ok(Command::GenSet {
-        lease_token: tok,
-        desired: fire(-20.0),
-    });
+    a.arm_fire(tok, white(-20.0));
     let mut d = driver(&backend);
     let peak = m.peak(&mut d, 0.3);
     assert!(peak > -20.0, "playing: {peak}");
@@ -160,21 +151,11 @@ fn lowering_applies_at_once_raising_needs_a_confirmation_and_silence() {
     let peak = m.peak(&mut d, 0.2);
     assert_eq!(peak, f32::NEG_INFINITY, "silent after the lowering");
     // Requests above it are refused from now on.
-    let e = a
-        .call(Command::GenSet {
-            lease_token: tok,
-            desired: fire(-20.0),
-        })
-        .unwrap_err();
+    let e = a.try_arm_fire(tok, white(-20.0)).unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused);
 
     // Raising: refused while armed, refused without the confirmation.
-    let mut armed = fire(-35.0);
-    armed.firing = false;
-    a.ok(Command::GenSet {
-        lease_token: tok,
-        desired: armed,
-    });
+    a.arm(tok, white(-35.0));
     assert_eq!(ceiling(&mut b, -20.0, true), Err(ErrorCode::Refused));
     a.ok(Command::GenStop);
     assert_eq!(ceiling(&mut b, -20.0, false), Err(ErrorCode::Refused));
@@ -185,10 +166,7 @@ fn lowering_applies_at_once_raising_needs_a_confirmation_and_silence() {
         (audit.action, audit.client.map(|c| c.0)),
         (GenAction::CeilingRaised, Some(id_b))
     );
-    a.ok(Command::GenSet {
-        lease_token: tok,
-        desired: fire(-25.0),
-    });
+    a.arm_fire(tok, white(-25.0));
     let _fade = m.peak(&mut d, 0.1);
     let peak = m.peak(&mut d, 0.2);
     assert!(peak > -25.0, "plays again under the raised maximum: {peak}");
@@ -552,17 +530,9 @@ fn a_rig_with_no_level_stored_starts_quiet() {
         config: stream(false),
     });
     let tok = c.acquire();
-    let e = c
-        .call(Command::GenSet {
-            lease_token: tok,
-            desired: fire(-40.0),
-        })
-        .unwrap_err();
+    let e = c.try_arm_fire(tok, white(-40.0)).unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused, "{e:?}");
-    c.ok(Command::GenSet {
-        lease_token: tok,
-        desired: fire(-50.0),
-    });
+    c.arm_fire(tok, white(-50.0));
     drop(c);
     h.shutdown();
     fresh();
@@ -655,12 +625,7 @@ fn a_simulated_rig_never_stores_its_level() {
             config: stream(false),
         });
         let tok = c.acquire();
-        let e = c
-            .call(Command::GenSet {
-                lease_token: tok,
-                desired: fire(level + 10.0),
-            })
-            .unwrap_err();
+        let e = c.try_arm_fire(tok, white(level + 10.0)).unwrap_err();
         assert_eq!(e.code, ErrorCode::Refused, "{e:?}");
         drop(c);
         h.shutdown();

@@ -1,5 +1,5 @@
 {
-  "proto_version": 107,
+  "proto_version": 108,
   "value": {
     "autosave": {
       "log_failures": [],
@@ -29,8 +29,10 @@
       "ceiling_bound": -10.0,
       "firing": false,
       "last_action": null,
+      "lease": null,
       "owner": null,
       "owner_local": false,
+      "rev": 0,
       "settings": null
     },
     "inputs": [],

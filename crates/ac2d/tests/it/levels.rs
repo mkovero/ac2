@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use ac2_proto::frame::{FrameData, GONIO_POINTS, StreamLevelsFrame};
 use ac2_proto::model::{
-    Ballistic, CorrelationWindow, GeneratorDesired, GeneratorSettings, InputKind, InputSetup,
-    LevelsSettings, Pair, PairSide, Signal,
+    Ballistic, CorrelationWindow, GeneratorSettings, InputKind, InputSetup, LevelsSettings, Pair,
+    PairSide, Signal,
 };
 use ac2_proto::units::{Dbfs, Dbtp, Hz, Lufs, Rev};
 use ac2_proto::{Command, ErrorCode, ReplyBody, Subscription};
@@ -262,19 +262,15 @@ fn slow_stream_meters_carry_the_programme_columns_and_count_an_over_once() {
     // (ACOUSTIC_GAIN down) −18; both above −20 dBTP, so both go over, once.
     let acoustic = -12.0 + 20.0 * ACOUSTIC_GAIN.log10();
     let lease = c.lease(Command::GenAcquire { force: false });
-    c.ok(Command::GenSet {
-        lease_token: lease.lease_token,
-        desired: GeneratorDesired {
-            settings: GeneratorSettings {
-                signal: Signal::Sine { freq: Hz(1000.0) },
-                level: Dbfs(-12.0),
-                band: None,
-                outputs: vec![0],
-            },
-            armed: true,
-            firing: true,
+    c.arm_fire(
+        lease.lease_token,
+        GeneratorSettings {
+            signal: Signal::Sine { freq: Hz(1000.0) },
+            level: Dbfs(-12.0),
+            band: None,
+            outputs: vec![0],
         },
-    });
+    );
     let f = meters(&s, "tone", |l| l.overs[1] >= 1 && l.ppm[1] > acoustic - 1.0);
     assert!((f.true_peak[1] - acoustic).abs() < 0.5, "{:?}", f.true_peak);
     assert!((f.ppm[1] - acoustic).abs() < 0.5, "{:?}", f.ppm);
