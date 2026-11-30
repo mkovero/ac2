@@ -104,6 +104,18 @@ impl AppState {
         self.caption_trace(f)
     }
 
+    /// The run the focused sweep pane shows, when it is one: what a curve key acts on there
+    /// with no trace selected, as a live curve is elsewhere.
+    pub fn pane_run(&self) -> Option<&TraceMeta> {
+        let f = self.layout.focus;
+        if self.layout.kind(f) != PaneKind::Distortion {
+            return None;
+        }
+        let id = self.pane_sweep(f)?.0.meta.id;
+        // The mirror's: fetched data keeps the smoothing it was served with.
+        self.daemon()?.traces.iter().find(|t| t.id == id)
+    }
+
     /// The live curve a pane key acts on: the selected measurement's when the focused pane
     /// draws it (its own, a math trace of its group, or one compared behind it), else the
     /// pane's own measurement. Never a measurement the pane does not show, whatever the

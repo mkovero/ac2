@@ -235,3 +235,63 @@ fn traces_only_leaves_every_view_its_curves_legend_and_caption() {
         );
     }
 }
+
+/// A run's display offset shifts its fundamental as drawn and read (cursor, mark, peaks,
+/// the level axis's frame), as a transfer curve's does; the orders are re the fundamental
+/// and stay.
+#[test]
+fn an_offset_shifts_the_fundamental_and_what_reads_it() {
+    let mut d = bumpy(200.0, 1000.0);
+    d.meta.edit.offset = Db(10.0);
+    let f = grid().centres();
+    let t = SweepView {
+        data: &d,
+        freqs: &f,
+        color: Color::from_rgba8([1, 2, 3, 255]),
+        selected: false,
+    };
+    let view = ViewState {
+        cursor_hz: Some(1000.0),
+        cursor_mark_hz: Some(200.0),
+        distortion: crate::view::DistortionView {
+            peaks: true,
+            ..Default::default()
+        },
+        ..ViewState::default()
+    };
+    let sc = distortion_scene(
+        Some(t),
+        &[],
+        MISSING,
+        &status(),
+        &view,
+        &Theme::dark(),
+        SIZE,
+    );
+    let cur = sc.cursor.as_ref().expect("cursor");
+    assert_eq!(
+        cur.rows[0],
+        (FUNDAMENTAL.to_string(), "+16.0 dB".to_string())
+    );
+    assert_eq!(cur.rows[1].1, data_h2_text());
+    assert_eq!(sc.extremes.unwrap().max[0].level, 16.0);
+    assert!(
+        sc.legend[0].name.ends_with(" · offset +10.0 dB"),
+        "{}",
+        sc.legend[0].name
+    );
+    // The fundamental's axis frames the shifted curve: 16 dB rounds up to 25.
+    assert_eq!(sc.y_fundamental.mapping.range.hi, 25.0);
+}
+
+/// H2's reading at 1 kHz in [`data`], whatever the fundamental's offset.
+fn data_h2_text() -> String {
+    let d = data();
+    let s = d.sweep.as_ref().unwrap();
+    let f = grid().centres();
+    let i = nearest_column(&f, 1000.0).unwrap();
+    reading_text(
+        reading(&s.harmonics[0].curve, i, s.info.floor_margin.0),
+        crate::view::DistortionUnit::Db,
+    )
+}

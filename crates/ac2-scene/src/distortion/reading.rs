@@ -217,6 +217,26 @@ impl SweepView<'_> {
     pub fn key(&self) -> TraceKey {
         TraceKey::Stored(self.data.meta.id)
     }
+
+    /// The fundamental at column `i` as drawn and read: the response with the run's display
+    /// offset (a level shift to compare runs, as on the transfer view); NaN where it has no
+    /// value. The orders are re the fundamental, so the offset leaves them as they are.
+    pub fn level(&self, i: usize) -> f64 {
+        self.data
+            .mag_db
+            .get(i)
+            .map_or(f64::NAN, |v| f64::from(*v) + self.data.meta.edit.offset.0)
+    }
+
+    /// The run's legend name, with its offset when it has one (`Run 2 · offset +3.0 dB`), as
+    /// the transfer legend says it: a spread is never read as a level difference.
+    pub fn legend_name(&self, name: String) -> String {
+        let offset = self.data.meta.edit.offset.0;
+        if offset == 0.0 {
+            return name;
+        }
+        format!("{name} · offset {}", format::db_readout(offset))
+    }
 }
 
 /// How a legend entry shows what it names.

@@ -858,6 +858,7 @@ mod stream;
 mod sessions;
 
 mod sweep;
+mod sweep_curve;
 
 mod dynamics;
 

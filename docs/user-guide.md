@@ -3198,12 +3198,14 @@ response on an IR view is not named there.
 | **Alt+↑** / **Alt+↓** | up / down by 1 dB |
 | **Alt+Shift+↑** / **Alt+Shift+↓** | up / down by 3 dB |
 | **Alt+Home** | back to 0 dB |
-| **J** | to a typed value (transfer and spectrum panes) |
+| **J** | to a typed value (transfer, spectrum and sweep panes) |
 
 The selected curve is the selected stored trace (any kind) when the focused pane draws
 it, else a live curve compared into the focused pane once picked there (legend or list),
 else the focused pane's measurement. A pane with no curves (SPL, Programme) has nothing to
-offset. A trace's offset is part of its record (`ac2 trace list`, sessions, exports); a
+offset. On a sweep pane the offset moves the fundamental of the run it shows (cursor, peaks
+and mark read it shifted); the orders stay where they are, being re the fundamental. A
+trace's offset is part of its record (`ac2 trace list`, sessions, exports); a
 live measurement's is kept with the measurement on the daemon (`ac2 meas set <meas> --offset
 6`, sessions), levels as measured: the curve keeps it in every pane that draws it. The plot says it beside the curve
 (`Main L S2 · Δt 0.00 ms · +3.0 dB`, `Main L S2 · offset +3.0 dB`), so a spread is never read
@@ -5150,6 +5152,7 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 
 | Keys | Command | `keys.toml` |
 |---|---|---|
+| `J` | Set offset… | `offset` |
 | `→` | Next peak | `next_peak` |
 | `←` | Previous peak | `prev_peak` |
 | `Shift+→` | Next notch | `next_notch` |

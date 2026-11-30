@@ -239,7 +239,7 @@ pub fn compared_name(name: &str) -> String {
 /// A compared run's legend row, in the run's own colour.
 fn compared_entry(v: &SweepView<'_>) -> LegendEntry {
     LegendEntry {
-        name: compared_name(&v.data.meta.edit.name),
+        name: v.legend_name(compared_name(&v.data.meta.edit.name)),
         color: v.color,
         mark: LegendMark::Line,
         key: v.key(),
@@ -289,14 +289,7 @@ fn draw_compared(
             ));
         }
     }
-    let ys: Vec<f32> = cols
-        .map(|i| {
-            v.data
-                .mag_db
-                .get(i)
-                .map_or(f32::NAN, |m| fm.to_px(f64::from(*m)))
-        })
-        .collect();
+    let ys: Vec<f32> = cols.map(|i| fm.to_px(v.level(i))).collect();
     let (points, _) = gapped(&xs, &ys, None, |_, _| false);
     if !points.is_empty() {
         c.data.polylines.push(Polyline::clipped(
@@ -350,7 +343,7 @@ pub fn distortion_scene(
         .map(|(t, _)| t)
         .into_iter()
         .chain(compared.iter().map(|(v, _)| **v))
-        .flat_map(|t| t.data.mag_db.iter().map(|v| f64::from(*v)))
+        .flat_map(|t| (0..t.data.mag_db.len()).map(move |i| t.level(i)))
         .filter(|v| v.is_finite())
         .fold(f64::NAN, f64::max);
     let fund_range = if fund_max.is_finite() {
@@ -521,7 +514,7 @@ pub fn distortion_scene(
             .chain(std::iter::once(("THD".to_string(), 0u8, &s.thd)))
             .collect();
         legend.push(LegendEntry {
-            name: t.data.meta.edit.name.clone(),
+            name: t.legend_name(t.data.meta.edit.name.clone()),
             color: t.color,
             mark: LegendMark::Line,
             key: t.key(),
@@ -592,15 +585,7 @@ pub fn distortion_scene(
         legend.push(sample(NOISE, LegendMark::Shade));
         // Fundamental magnitude.
         let fm = y_fundamental.mapping;
-        let ys: Vec<f32> = cols
-            .clone()
-            .map(|i| {
-                t.data
-                    .mag_db
-                    .get(i)
-                    .map_or(f32::NAN, |v| fm.to_px(f64::from(*v)))
-            })
-            .collect();
+        let ys: Vec<f32> = cols.clone().map(|i| fm.to_px(t.level(i))).collect();
         let (points, _) = gapped(&xs, &ys, None, |_, _| false);
         if !points.is_empty() {
             c.data.polylines.push(Polyline::clipped(
@@ -634,10 +619,7 @@ pub fn distortion_scene(
     let cursor = cursor_hz.zip(sweep).and_then(|(hz, (t, s))| {
         let i = nearest_column(t.freqs, hz)?;
         let f = t.freqs[i];
-        let mut rows = vec![(
-            FUNDAMENTAL.to_string(),
-            format::db_readout(t.data.mag_db.get(i).map_or(f64::NAN, |v| f64::from(*v))),
-        )];
+        let mut rows = vec![(FUNDAMENTAL.to_string(), format::db_readout(t.level(i)))];
         row_colors.push(t.color);
         for h in &s.harmonics {
             rows.push((

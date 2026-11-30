@@ -298,7 +298,7 @@ commands! {
     FinderCustom => "finder_custom", "Finder band custom…", [Transfer, Ir];
     FinderObservation => "finder_observation", "Finder observation…", [Transfer, Ir];
     Invert => "invert", "Invert polarity", [Transfer];
-    Offset => "offset", "Set offset…", [Transfer, Spectrum, Spectrograph3d];
+    Offset => "offset", "Set offset…", [Transfer, Spectrum, Spectrograph3d, Distortion];
     NudgeEarlier => "nudge_earlier", "Delay −0.1 ms", [Transfer, Ir];
     NudgeLater => "nudge_later", "Delay +0.1 ms", [Transfer, Ir];
     PhaseReference => "phase_reference", "Set phase reference", [Transfer];

@@ -8,11 +8,9 @@ use crate::cursor_jump::{self, Landmark, Step};
 use crate::readout::{MarkPoint, MarkReadout, mark_readout};
 use crate::view::PhaseView;
 
-/// The fundamental's magnitude, one value per column.
+/// The fundamental's magnitude as drawn ([`SweepView::level`]), one value per column.
 pub(super) fn values(t: &SweepView<'_>) -> Vec<f64> {
-    (0..t.freqs.len())
-        .map(|i| t.data.mag_db.get(i).map_or(f64::NAN, |v| f64::from(*v)))
-        .collect()
+    (0..t.freqs.len()).map(|i| t.level(i)).collect()
 }
 
 /// The fundamental at its column nearest `hz` (returned beside it), where the cursor

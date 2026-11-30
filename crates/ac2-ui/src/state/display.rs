@@ -157,9 +157,10 @@ impl AppState {
 
     /// The selected stored trace when the focused pane draws it (any kind: every curve
     /// takes an offset), else the live curve of the focused pane the keys act on
-    /// ([`Self::focused_live`]). A locked trace refuses, saying so.
+    /// ([`Self::focused_live`]), on a sweep pane the run it shows (a sweep's result is a
+    /// stored run, never live). A locked trace refuses, saying so.
     fn offset_target(&mut self) -> Option<OffsetTarget> {
-        if let Some(t) = self.focused_trace().cloned() {
+        if let Some(t) = self.focused_trace().or_else(|| self.pane_run()).cloned() {
             if t.edit.locked {
                 self.warn(format!("{} is locked: its offset stays", trace_label(&t)));
                 return None;

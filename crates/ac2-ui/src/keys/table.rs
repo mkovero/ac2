@@ -199,6 +199,7 @@ pub fn defaults() -> Vec<Binding> {
         (C::Invert, S::Transfer, k(K::U)),
         (C::Offset, S::Transfer, k(K::J)),
         (C::Offset, S::Spectrum, k(K::J)),
+        (C::Offset, S::Distortion, k(K::J)),
         (C::NudgeEarlier, S::Transfer, k(K::Comma)),
         (C::NudgeLater, S::Transfer, k(K::Period)),
         // The measurement's own delay on the same two keys as the display nudge: Ctrl for a
