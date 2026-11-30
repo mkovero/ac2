@@ -287,11 +287,14 @@ pub(super) struct Read {
 }
 
 /// Whether a rig's inputs on arrival for clocks that disagreed may go back to system time:
-/// once each second's least frame age has lain inside the anchor's span `[−period, link]`,
-/// a guard in from either edge, for the wait. The anchor judges each frame against the lower
-/// edge and the least over a second against the upper one; the second's least, a guard
-/// inside both, passes either with margin, so a clock that agrees only at the span's very
-/// edge, where one frame's delivery decides, does not re-anchor. Nothing asks the clocks to
+/// once in each second some frame's age has lain inside the anchor's span `[−period, link]`,
+/// a guard in from either edge, for the wait. The anchor decides on system time at any frame
+/// inside the span, and the frame nearest it decides how far apart the clocks are; so does
+/// the second here. Frames of a second that lie outside the band beside one inside it are
+/// delivery, not the clocks: a frame queued past the link offset, or one read ahead while
+/// this rig's own hand-off fell behind a period or more, which any hiccup of it does. A
+/// guard inside both edges, so a clock that agrees only at the span's very edge, where one
+/// frame's delivery decides, does not re-anchor. Nothing asks the clocks to
 /// stand still: the age carries the phase of both rigs' hand-offs, which walks at their
 /// clocks' rate apart and wraps by a period, and no reading of the age tells that walk from
 /// a slew. An anchor during a slew fixes the map where the clocks stood then; the servo,
@@ -304,8 +307,8 @@ pub(super) struct Read {
 pub(super) struct Agreeing {
     /// This rig's index from which every second's least age lay in the inner band.
     since: Option<u64>,
-    /// The second being read: its first index of this rig, and the least age, in samples,
-    /// of the rig's frames placed in it.
+    /// The second being read: its first index of this rig, and the age, in samples, of the
+    /// rig's frame placed in it nearest the inner band.
     second: Option<(u64, i64)>,
     /// This rig's index at the rig's last frame read.
     last: Option<u64>,
@@ -360,23 +363,26 @@ impl Agreeing {
             _ => {}
         }
         self.last = Some(latest);
-        let (from, least) = self.second.get_or_insert((latest, age));
-        *least = (*least).min(age);
+        let guard = span.period / 8;
+        let inner = -span.period + guard..=span.link - guard;
+        let outside = |a: i64| (inner.start() - a).max(a - inner.end()).max(0);
+        let (from, nearest) = self.second.get_or_insert((latest, age));
+        if outside(age) < outside(*nearest) {
+            *nearest = age;
+        }
         if (latest.saturating_sub(*from) as f64) < span.rate {
             return None;
         }
-        let (from, least) = (*from, *least);
+        let (from, nearest) = (*from, *nearest);
         self.second = None;
-        let by = if least < -span.period {
-            Some((-least - span.period) as f64 / span.rate)
-        } else if least > span.link {
-            Some(-(least - span.link) as f64 / span.rate)
+        let by = if nearest < -span.period {
+            Some((-nearest - span.period) as f64 / span.rate)
+        } else if nearest > span.link {
+            Some(-(nearest - span.link) as f64 / span.rate)
         } else {
             None
         };
-        let guard = span.period / 8;
-        let inner = -span.period + guard..=span.link - guard;
-        if !inner.contains(&least) {
+        if !inner.contains(&nearest) {
             self.since = None;
             return Some(Read {
                 by,

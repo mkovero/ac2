@@ -424,8 +424,8 @@ fn slow_interfaces_100_ppm_apart_are_tracked_after_the_wait() {
     }
 }
 
-/// Clocks 50 ms apart at boot, the source's slewing in at 100 ppm to 5 ms ahead: its least
-/// age enters the band two to three minutes before the slew ends, so the inputs re-anchor
+/// Clocks 50 ms apart at boot, the source's slewing in at 100 ppm to 5 ms ahead: its frames'
+/// ages enter the band two to three minutes before the slew ends, so the inputs re-anchor
 /// with a minute or more of it to go, and the hand-over carries what it moved meanwhile
 /// ([`handed_over`]). With the audio clocks 7 ppm apart the servo acquires the slew as rate
 /// and takes over during it; at −100 ppm the slew cancels the audio clocks' drift, which the
@@ -759,8 +759,8 @@ mod agreeing {
         about(&[fired.expect("re-anchored")], &[AGREE_S]);
     }
 
-    /// One second whose least lies outside the inner band starts the run over: the wait
-    /// counts from the next second inside it.
+    /// One second with no frame inside the inner band starts the run over: the wait counts
+    /// from the next second with one.
     #[test]
     fn a_second_outside_the_band_starts_the_wait_over() {
         let mut a = Agreeing::new();
@@ -772,6 +772,33 @@ mod agreeing {
         // 62nd lie wholly in the stretch outside, and the run starts with the 63rd.
         let second = 188.0 * 256.0 / SPAN.rate;
         about(&[fired.expect("re-anchored")], &[62.0 * second + AGREE_S]);
+    }
+
+    /// This rig's hand-off falling behind for a moment every 20 s: a few frames of the second
+    /// read ahead of the band, beside the frames inside it. Delivery, not the clocks: the
+    /// wait runs on. A second whose frames all lie ahead reads the disagreement from the one
+    /// nearest the band.
+    #[test]
+    fn frames_read_ahead_beside_ones_in_the_band_keep_the_wait() {
+        let mut a = Agreeing::new();
+        let mut at = 1 << 20;
+        let ahead = -3 * SPAN.period;
+        let fired = walk(&mut a, &mut at, SPAN, 200.0, |t| {
+            if t % 20.0 < 0.03 { ahead } else { 0 }
+        });
+        about(&[fired.expect("re-anchored")], &[AGREE_S]);
+        let mut a = Agreeing::new();
+        let mut n = 0;
+        let read = loop {
+            at += SPAN.period as u64;
+            n += 1;
+            let age = if n % 2 == 0 { ahead } else { ahead / 2 };
+            if let Some(r) = a.read(at, age, SPAN) {
+                break r;
+            }
+        };
+        let by = (-ahead / 2 - SPAN.period) as f64 / SPAN.rate;
+        assert_eq!(read.by, Some(by), "{read:?}");
     }
 
     /// A re-anchor that lands on arrival for want of a synced clock compared nothing: the
@@ -792,7 +819,7 @@ mod agreeing {
     }
 
     /// Clocks that agree, free-running audio clocks 20 ppm apart, periods of 1024: each
-    /// second's least age walks with the block edges' phase (0.96 samples a second) and
+    /// second's frame ages walk with the block edges' phase (0.96 samples a second) and
     /// wraps by a period. With the wait backed off to 720 s or the hour the inputs re-anchor
     /// once it has passed.
     #[test]

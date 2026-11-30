@@ -592,21 +592,24 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
 - **Clocks that agree again.** Inputs on `Arrival { ClocksDisagree }` have no servo (none is
   started off system time), so nothing would see the clocks come back: after a re-anchor a
   step that reverses, a slew into agreement (500 ppm, no step ever seen) or a boot that
-  anchored mid-ramp would stay on arrival. So the joiner reads each second's least age of
-  the rig's frames by system time, as the anchor does, on every channel of the rig (its
-  first may not be captured). The shown `by` follows it; while it lies within the anchor's
-  span the relation reads Can't tell `ClocksAgreeAgain` (the inputs are still placed on
-  arrival, so nothing across the rigs may average). Once it has lain inside the span, an
-  eighth of a period in from either edge, `[−period + period/8, link − period/8]`, for
-  the wait (the least is the freshest frame's, so every frame passes the anchor's lower
-  test and the second's least its upper one; a source a little ahead is where agreeing
-  clocks sit over a fast link, one standing far behind over a slow one), the inputs
-  re-anchor as above, the count of forward re-anchors kept. `AGREE_S` is 90 s, the stamp
-  line's minute and slack, so a step's ramp is behind it. A least standing within the
-  eighth of a period at either edge (0.67 ms at 256 frames, 2.7 ms at 1024) reads
+  anchored mid-ramp would stay on arrival. So the joiner reads the ages of the rig's frames
+  by system time, as the anchor does, on every channel of the rig (its first may not be
+  captured), and keeps each second's frame nearest the inner band below, as the anchor
+  decides on the frame nearest its span. The shown `by` follows that frame; while it lies
+  within the anchor's span the relation reads Can't tell `ClocksAgreeAgain` (the inputs are
+  still placed on arrival, so nothing across the rigs may average). Once it has lain in the
+  inner band, an eighth of a period in from either edge of the span,
+  `[−period + period/8, link − period/8]`, for the wait (a source a little ahead is where
+  agreeing clocks sit over a fast link, one standing far behind over a slow one), the
+  inputs re-anchor as above, the count of forward re-anchors kept. Frames of a second
+  outside the band beside one inside it are delivery, not the clocks: one queued past the
+  link offset, or one read ahead while this rig's own hand-off fell behind by a period or
+  more, which any hiccup of it longer than a period does. `AGREE_S` is 90 s, the stamp
+  line's minute and slack, so a step's ramp is behind it. A nearest frame standing within
+  the eighth of a period at either edge (0.67 ms at 256 frames, 2.7 ms at 1024) reads
   `ClocksAgreeAgain` for as long as it stands there: accepted, as there one frame's
   delivery decides the anchor.
-- **No stillness asked.** The least age carries the phase of both rigs' hand-offs: this
+- **No stillness asked.** The frames' ages carry the phase of both rigs' hand-offs: this
   rig's block end, and the source's fan-out timer, which runs at its nominal period on its
   own system clock and which the audio callback cannot wake, so a frame waits from its
   capture end up to a source period. Both phases walk at an audio clock's rate against the
@@ -628,7 +631,7 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   second it fell in and is not counted into the wait, which runs on from the next fresh
   second (a run started over at each stall would keep a link that stalls now and then on
   arrival for good at the hour's wait). An index that steps back starts the run over, and
-  so does one second whose least lies outside the inner band. The anchor then lies inside
+  so does one second with no frame inside the inner band. The anchor then lies inside
   its span, so it costs the ring and one slip, no wait. A re-anchor
   that finds them disagreeing after all doubles the wait (to an hour), and so does a
   disagreement that comes within ten minutes of the inputs going back to system time; ten
