@@ -96,7 +96,7 @@ impl Rig {
                     channel,
                 })
                 .collect(),
-            rigs: vec![(RigId(2), rx)],
+            rigs: vec![(RigId(2), "far".to_owned(), rx)],
             local_columns: 1,
             rate: RATE,
             period: BLOCK,

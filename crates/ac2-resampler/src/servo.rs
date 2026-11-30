@@ -242,7 +242,9 @@ pub enum StampUse {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stamp {
     pub used: StampUse,
-    /// `None` for a stamp that started the line or came out of order: nothing predicted it.
+    /// `None` for a stamp that started a new line or came out of order: nothing predicted
+    /// it. A line restarted after [`ServoConfig::acquire_min_s`] of stamps beyond the gate
+    /// while acquiring returns the innovation that restarted it.
     pub innovation: Option<Innovation>,
 }
 
@@ -306,7 +308,7 @@ pub struct Status {
     /// stamps worse than configured show in [`Status::stamp_scatter_s`], not here.
     pub phase_sd_s: Option<f64>,
     /// Measured: the rms of one-second means of the stamps about the tracked phase,
-    /// exponentially weighted over the last ten minutes; `None` until a second of stamps
+    /// exponentially weighted over the last half hour (`SCATTER_WINDOW_S`, 1800 s); `None` until a second of stamps
     /// after acquiring. With stamps as the config describes it reads about the part of the
     /// wander faster than the tracker follows (13–15 µs at the defaults on the simulated
     /// rig); well above that, the stamps are worse than configured and the phase error is
@@ -518,26 +520,22 @@ impl Servo {
             self.start(input_index, m);
             return unpredicted(StampUse::Started);
         };
-        if input_index <= t.last_index {
+        let Some(Judged {
+            spacing,
+            h,
+            z,
+            r,
+            nu,
+            s,
+            c,
+        }) = judge(t, &self.cfg, self.fs, &self.model, input_index, m)
+        else {
             return unpredicted(StampUse::OutOfOrder);
-        }
-        let gap = (input_index - t.last_index) as f64 / self.fs;
-        let spacing = t.last_spacing.map_or(gap, |s| gap.min(s));
-        t.last_spacing = Some(gap);
-        t.last_index = input_index;
-        let r = (self.cfg.stamp_white_s * self.fs).powi(2) / spacing;
-        let lag = advance(t, m, self.fs, &self.model);
-        let device = fix::from_int(i128::from(input_index));
-        let z = fix::to_f64(device - m - t.line);
-        // The state is at `m` or later; θ at the stamp is θ − rate·lag. The wander is taken
-        // as unchanged over the lag (seconds against its correlation time of minutes).
-        let h = [1.0, -lag, 1.0, 0.0];
-        let (nu, s) = t.f.innovation(&h, z, r);
+        };
         if t.acquired {
             // The stamp about the tracked phase: the innovation plus the wander estimate.
             t.scatter.add((nu + t.f.x[WANDER]) / self.fs, spacing);
         }
-        let c = self.cfg.stamp_gate * s.sqrt();
         let outlier = nu.abs() > c;
         let innovation = Some(Innovation {
             ahead_s: nu / self.fs,
@@ -582,6 +580,27 @@ impl Servo {
             t.acquired = true;
         }
         Stamp { used, innovation }
+    }
+
+    /// What [`Servo::observe_stamp`] would find of this stamp now, changing nothing: its
+    /// innovation and gate against the line as it stands (coasting, or restored), for a
+    /// journal that follows stamps the caller sets aside. `None` where `observe_stamp` would
+    /// find none: no line, or the stamp not after the newest taken. The judgement runs on a
+    /// copy of the line, through the same arithmetic as `observe_stamp`.
+    pub fn innovation_of(&self, input_index: u64, at: MediaTime) -> Option<Innovation> {
+        let mut t = self.track?;
+        let j = judge(
+            &mut t,
+            &self.cfg,
+            self.fs,
+            &self.model,
+            input_index,
+            self.media(at),
+        )?;
+        Some(Innovation {
+            ahead_s: j.nu / self.fs,
+            gate_s: j.c / self.fs,
+        })
     }
 
     /// The first stamp after a (re)start: the nominal line through it, the phase from it.
@@ -783,6 +802,56 @@ impl Servo {
 
 /// Moves the filter forward to media position `m` if it is ahead; returns how far (seconds)
 /// the state is past `m`.
+/// A stamp judged against a line: its spacing, measurement row, value and variance, its
+/// innovation and the innovation's variance, and the gate.
+struct Judged {
+    spacing: f64,
+    h: [f64; 4],
+    z: f64,
+    r: f64,
+    nu: f64,
+    s: f64,
+    c: f64,
+}
+
+/// Stamp `input_index` at media position `m` against `t`, which takes the stamp's index and
+/// spacing and is predicted to `m`; `None` (and `t` untouched) for a stamp not after the
+/// newest taken.
+fn judge(
+    t: &mut Track,
+    cfg: &ServoConfig,
+    fs: f64,
+    model: &Model,
+    input_index: u64,
+    m: i128,
+) -> Option<Judged> {
+    if input_index <= t.last_index {
+        return None;
+    }
+    let gap = (input_index - t.last_index) as f64 / fs;
+    let spacing = t.last_spacing.map_or(gap, |s| gap.min(s));
+    t.last_spacing = Some(gap);
+    t.last_index = input_index;
+    let r = (cfg.stamp_white_s * fs).powi(2) / spacing;
+    let lag = advance(t, m, fs, model);
+    let device = fix::from_int(i128::from(input_index));
+    let z = fix::to_f64(device - m - t.line);
+    // The state is at `m` or later; θ at the stamp is θ − rate·lag. The wander is taken
+    // as unchanged over the lag (seconds against its correlation time of minutes).
+    let h = [1.0, -lag, 1.0, 0.0];
+    let (nu, s) = t.f.innovation(&h, z, r);
+    let c = cfg.stamp_gate * s.sqrt();
+    Some(Judged {
+        spacing,
+        h,
+        z,
+        r,
+        nu,
+        s,
+        c,
+    })
+}
+
 fn advance(t: &mut Track, m: i128, fs: f64, model: &Model) -> f64 {
     let dt = fix::to_f64(m - t.at) / fs;
     if dt > 0.0 {

@@ -457,14 +457,19 @@ impl Control {
             let mut rigs = Vec::new();
             let mut feeds = Vec::new();
             for r in &inputs {
-                if rigs.iter().any(|(rig, _)| *rig == r.rig) {
+                if rigs.iter().any(|(rig, _, _)| *rig == r.rig) {
                     continue;
                 }
                 let (tx, rx) = std::sync::mpsc::sync_channel(LINK_QUEUE);
                 if let Some(src) = self.remote.sources.get(&r.rig) {
                     let _ = tx.try_send(LinkFrame::Source(src.clone()));
                 }
-                rigs.push((r.rig, rx));
+                let name = self
+                    .remote
+                    .sources
+                    .get(&r.rig)
+                    .map_or_else(|| r.rig_name.clone(), |s| s.name.clone());
+                rigs.push((r.rig, name, rx));
                 let channels: Vec<u16> = inputs
                     .iter()
                     .filter(|o| o.rig == r.rig)

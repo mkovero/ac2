@@ -68,8 +68,8 @@ pub(crate) struct JoinInput {
 /// What the joiner is made from.
 pub(crate) struct JoinSetup {
     pub(crate) inputs: Vec<JoinInput>,
-    /// Per remote rig, the frames its link hands on.
-    pub(crate) rigs: Vec<(RigId, Receiver<LinkFrame>)>,
+    /// Per remote rig, its name (for the journal) and the frames its link hands on.
+    pub(crate) rigs: Vec<(RigId, String, Receiver<LinkFrame>)>,
     /// Columns of the local blocks.
     pub(crate) local_columns: usize,
     pub(crate) rate: u32,
@@ -240,7 +240,7 @@ impl Joiner {
         let rigs: Vec<RigState> = s
             .rigs
             .into_iter()
-            .map(|(rig, rx)| RigState {
+            .map(|(rig, name, rx)| RigState {
                 rig,
                 rx,
                 source: None,
@@ -249,7 +249,7 @@ impl Joiner {
                 window_gap: false,
                 since: None,
                 disagree: None,
-                track: RigTrack::new(s.rate),
+                track: RigTrack::new(s.rate, format!("{name} ({rig})")),
                 agree: place::Agreeing::new(),
                 deciding: anchor::Deciding::default(),
                 fed: None,
@@ -795,15 +795,7 @@ impl Joiner {
             .inputs
             .iter_mut()
             .map(|i| {
-                if let Some(e) = i.late_log.end(now) {
-                    tracing::info!(
-                        "remote input {}: late frames over: {} in {:.1} s, worst arrival margin {:+.1} ms",
-                        i.slot,
-                        e.frames,
-                        e.span.as_secs_f64(),
-                        e.worst_s * 1e3
-                    );
-                }
+                count::journal_late(i, now);
                 while i
                     .late_at
                     .front()

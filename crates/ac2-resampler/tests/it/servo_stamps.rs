@@ -119,6 +119,42 @@ fn a_stamp_off_the_line_returns_its_innovation_and_gate() {
     assert_eq!(first.innovation, None);
 }
 
+/// The read-only innovation changes nothing (the servo reads the same, bit for bit, after
+/// it) and finds what feeding the stamp would: the same innovation and gate, exactly; none
+/// with no line or for a stamp not after the newest.
+#[test]
+fn innovation_of_reads_what_a_stamp_would_find_and_changes_nothing() {
+    let fs = f64::from(FS);
+    let at = |t: f64, off: f64| {
+        let ns = 1_000_000_000_000 + ((t / (1.0 + 7e-6) + off) * 1e9).round() as u64;
+        (
+            (1u64 << 34) + (t * fs).round() as u64,
+            MediaTime::from_nanos(ns),
+        )
+    };
+    let mut s = Servo::new(ServoConfig::default(), FS).unwrap();
+    let (i, m) = at(0.0, 0.0);
+    assert_eq!(s.innovation_of(i, m), None, "no line");
+    for t in 0..=300 {
+        let (i, m) = at(f64::from(t), 0.0);
+        s.observe_stamp(i, m);
+    }
+    let before = format!("{s:?}");
+    let now = MediaTime::from_nanos(1_000_000_000_000 + 330_000_000_000);
+    let status = s.status(now);
+    // Coasting 30 s past the newest stamp, then a stamp 500 µs late.
+    for (t, off) in [(301.0, 0.0), (330.0, 500e-6), (330.0, -500e-6)] {
+        let (i, m) = at(t, off);
+        let read = s.innovation_of(i, m);
+        assert_eq!(format!("{s:?}"), before, "state moved");
+        assert_eq!(s.status(now), status);
+        assert_eq!(read, s.clone().observe_stamp(i, m).innovation);
+        assert!(read.is_some());
+    }
+    let (i, m) = at(300.0, 0.0);
+    assert_eq!(s.innovation_of(i, m), None, "not after the newest");
+}
+
 /// Stamps from 32- and 64-frame blocks at 96 kHz weigh by their spacing, not by a floor:
 /// after the same seconds of noise-free stamps the stated phase sd is the same whatever the
 /// block length.

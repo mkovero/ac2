@@ -192,7 +192,7 @@ impl Pair {
                     channel,
                 })
                 .collect(),
-            rigs: vec![(RIG, rx)],
+            rigs: vec![(RIG, "far".to_owned(), rx)],
             local_columns: 1,
             rate: RATE,
             period: OURS,

@@ -26,7 +26,7 @@ struct Sim {
 
 impl Sim {
     fn new(ppm: f64, frames: u32) -> Self {
-        let mut t = RigTrack::new(RATE);
+        let mut t = RigTrack::new(RATE, "far (2)".to_owned());
         assert!(t.start(0, 0));
         Self {
             t,
@@ -181,7 +181,7 @@ fn a_second_cut_by_missing_stamps_is_dropped_and_names_whose() {
 
 #[test]
 fn a_stale_or_duplicate_start_is_ignored() {
-    let mut t = RigTrack::new(RATE);
+    let mut t = RigTrack::new(RATE, "far (2)".to_owned());
     assert!(!t.start(1, 0), "stale");
     assert!(t.start(0, 0));
     assert!(!t.start(0, 0), "duplicate");
@@ -392,7 +392,7 @@ fn the_mark_holds_its_rate_between_full_resets() {
 #[test]
 fn a_track_at_a_rate_no_servo_runs_at_is_refused_and_reported() {
     let rate = ac2_resampler::servo::Servo::MAX_NOMINAL_RATE + 1;
-    let mut t = RigTrack::new(rate);
+    let mut t = RigTrack::new(rate, "far (2)".to_owned());
     assert_eq!(t.report(0).refused_s, None);
     assert!(!t.start(0, 0));
     assert!(!t.started());
@@ -691,31 +691,75 @@ fn stamps_before_the_stream_hold_only_after_a_second_of_them_in_a_row() {
     assert!(!s.t.held(), "a good frame clears it");
 }
 
-/// The step's journal line gives the four stamps against the line oldest first, as how much
-/// later than the line the capture lies here: the servo's innovation negated.
+impl Sim {
+    /// `secs` seconds, every frame's capture placed `late` samples later than the clocks say.
+    fn run_late(&mut self, secs: f64, late: f64) {
+        let until = self.clock + secs * f64::from(RATE);
+        self.clock = until;
+        while self.local(self.next) < until {
+            self.frame(Ok(self.local(self.next) + late));
+        }
+    }
+}
+
+/// Stamps late (or early) by a steady 200 µs from some second on: the step's line gives
+/// each of them as +200 µs (−200) against the line put back, where as judged when each came
+/// they read smaller and falling (each against a line the ones before had pulled); the hold's
+/// line gives the seconds set aside against the coasting line, +200 µs while still late and
+/// back inside the gate once they are not.
 #[test]
-fn a_step_tells_the_last_stamps_against_the_line() {
-    let i = |ahead_us: f64, gate_us: f64| {
-        Some(Innovation {
-            ahead_s: ahead_us * 1e-6,
-            gate_s: gate_us * 1e-6,
-        })
-    };
-    let text = stamps_against_line(&[
-        i(-412.4, 180.0),
-        i(95.0, 180.2),
-        i(-530.0, 181.0),
-        i(-610.0, 180.0),
-    ]);
-    assert!(
-        text.starts_with(
-            "the last 4 stamps against the line, oldest first: +412 µs*, -95 µs, +530 µs*, +610 µs* (gate ±180–181 µs, * beyond it; + = the capture placed later"
-        ),
-        "{text}"
-    );
-    let text = stamps_against_line(&[None, i(-0.2, 20.0), i(30.0, 20.0), i(-40.0, 20.0)]);
-    assert!(
-        text.contains("oldest first: none, +0 µs, -30 µs*, +40 µs* (gate ±20 µs,"),
-        "{text}"
-    );
+fn a_steady_offset_reads_as_itself_in_the_step_and_its_hold() {
+    for sign in [1.0, -1.0] {
+        let mut s = Sim::new(7.0, 256);
+        while !s.report().engaged {
+            s.run(1.0);
+        }
+        s.run(5.0);
+        let late = sign * 9.6;
+        let mut t = 0;
+        while !s.report().stepped {
+            assert!(t < 10, "no step");
+            s.run_late(1.0, late);
+            t += 1;
+        }
+        let st = s.t.step_stamps;
+        let us = |i: Option<ac2_resampler::servo::Innovation>| -i.expect("predicted").ahead_s * 1e6;
+        assert!(us(st.against[0]).abs() < 5.0, "{st:?}");
+        for j in 1..4 {
+            assert!(
+                (us(st.against[j]) - sign * 200.0).abs() < 5.0,
+                "{j}: {st:?}"
+            );
+            assert!(st.kept[j].expect("kept").beyond, "{j}: {st:?}");
+        }
+        assert!(
+            sign * us(st.kept[3].and_then(|k| k.judged)) < 190.0,
+            "as judged, pulled: {st:?}"
+        );
+        let text = st.text();
+        let want = if sign > 0.0 { "+200 µs*" } else { "-200 µs*" };
+        assert_eq!(text.matches(want).count(), 3, "{text}");
+        println!("{text}");
+
+        // Still late for 4 s of the hold, then on time.
+        s.run_late(4.0, late);
+        s.run(70.0);
+        assert!(!s.report().stepped, "hold over");
+        let h = s.t.hold.expect("a hold");
+        let (t0, i0) = h.each[0].expect("a second set aside");
+        assert!(t0 <= 1, "{h:?}");
+        assert!((-i0.ahead_s * 1e6 - sign * 200.0).abs() < 10.0, "{h:?}");
+        let back = h.back.expect("back inside");
+        assert!((4..=7).contains(&back), "{h:?}");
+        let (lo, hi, _, n) = h.rest.expect("more than ten seconds");
+        assert!(n > 40 && lo.abs() < 20e-6 && hi.abs() < 20e-6, "{h:?}");
+        let text = h.text();
+        assert!(
+            text.contains(&format!(
+                "back inside the gate from {back} s, 0 s beyond it after"
+            )),
+            "{text}"
+        );
+        println!("{text}");
+    }
 }

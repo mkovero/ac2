@@ -22,22 +22,61 @@ pub(super) fn late(i: &mut InputState, now: Instant, margin_s: f64, servo: bool)
             "on the count path"
         };
         tracing::info!(
-            "remote input {}: frames arrive late ({path}): arrival margin {:+.1} ms",
+            "remote input {}: frames arrive late ({path}): arrival margin {:+.1} ms ({MARGIN_SIGN})",
             i.slot,
             margin_s * 1e3
         );
     }
 }
 
+/// What a negative arrival margin says, in each late line.
+const MARGIN_SIGN: &str = "negative: the frame came that long after its first sample was wanted";
+
+/// The joiner's once-a-second report: an episode of late frames that ended, or one still
+/// going a while after it was last told.
+pub(super) fn journal_late(i: &mut InputState, now: Instant) {
+    if let Some(e) = i.late_log.end(now) {
+        tracing::info!(
+            "remote input {}: late frames over: {} in {:.1} s, worst arrival margin {:+.1} ms ({MARGIN_SIGN})",
+            i.slot,
+            e.frames,
+            e.span.as_secs_f64(),
+            e.worst_s * 1e3
+        );
+    } else if let Some(e) = i.late_log.still(now) {
+        tracing::info!(
+            "remote input {}: frames still arrive late: {} in {:.0} s so far, worst arrival margin {:+.1} ms ({MARGIN_SIGN})",
+            i.slot,
+            e.frames,
+            e.span.as_secs_f64(),
+            e.worst_s * 1e3
+        );
+    }
+}
+
 /// No late frame this long ends an episode of them.
 pub(super) const LATE_QUIET: Duration = Duration::from_secs(10);
+/// An episode that never goes quiet is told again this often, so it is not one line for
+/// hours.
+pub(super) const LATE_STILL: Duration = Duration::from_secs(600);
 
 /// Late frames as the journal tells them: a line where an episode begins, one where it ends,
-/// none per frame (a loaded link sends them by the hundred).
+/// one every [`LATE_STILL`] while it lasts, none per frame (a loaded link sends them by the
+/// hundred).
 #[derive(Debug, Default)]
 pub(super) struct LateEpisode {
+    open: Option<Open>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Open {
     /// The episode's first and last late frame, its frames and least margin, s.
-    open: Option<(Instant, Instant, u64, f64)>,
+    from: Instant,
+    last: Instant,
+    frames: u64,
+    worst_s: f64,
+    /// When it was last told.
+    told: Instant,
 }
 
 /// An episode of late frames, once over.
@@ -52,14 +91,20 @@ impl LateEpisode {
     /// A late frame: true when it begins an episode.
     pub(super) fn frame(&mut self, now: Instant, margin_s: f64) -> bool {
         match &mut self.open {
-            Some((_, last, n, worst)) => {
-                *last = now;
-                *n += 1;
-                *worst = worst.min(margin_s);
+            Some(o) => {
+                o.last = now;
+                o.frames += 1;
+                o.worst_s = o.worst_s.min(margin_s);
                 false
             }
             None => {
-                self.open = Some((now, now, 1, margin_s));
+                self.open = Some(Open {
+                    from: now,
+                    last: now,
+                    frames: 1,
+                    worst_s: margin_s,
+                    told: now,
+                });
                 true
             }
         }
@@ -67,16 +112,32 @@ impl LateEpisode {
 
     /// The episode, once [`LATE_QUIET`] has passed without a late frame.
     pub(super) fn end(&mut self, now: Instant) -> Option<LateEnded> {
-        let (from, last, frames, worst_s) = self.open?;
-        if now.duration_since(last) < LATE_QUIET {
+        let o = self.open?;
+        if now.duration_since(o.last) < LATE_QUIET {
             return None;
         }
         self.open = None;
-        Some(LateEnded {
-            frames,
-            span: last.duration_since(from),
-            worst_s,
-        })
+        Some(o.so_far())
+    }
+
+    /// The episode so far, once [`LATE_STILL`] has passed since it was last told.
+    pub(super) fn still(&mut self, now: Instant) -> Option<LateEnded> {
+        let o = self.open.as_mut()?;
+        if now.duration_since(o.told) < LATE_STILL {
+            return None;
+        }
+        o.told = now;
+        Some(o.so_far())
+    }
+}
+
+impl Open {
+    fn so_far(&self) -> LateEnded {
+        LateEnded {
+            frames: self.frames,
+            span: self.last.duration_since(self.from),
+            worst_s: self.worst_s,
+        }
     }
 }
 
@@ -203,5 +264,21 @@ mod tests {
         );
         // The next late frame begins a new episode.
         assert!(e.frame(at(20_000), -0.002));
+    }
+
+    /// An episode with no quiet in it is told again every ten minutes, so far.
+    #[test]
+    fn an_episode_that_never_goes_quiet_is_told_every_ten_minutes() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut e = LateEpisode::default();
+        let mut told = Vec::new();
+        assert!(e.frame(at(0), -0.001));
+        for s in 1..=1300u64 {
+            e.frame(at(s), -0.001 * (s % 5) as f64);
+            assert_eq!(e.end(at(s)), None);
+            told.extend(e.still(at(s)).map(|x| (s, x.frames)));
+        }
+        assert_eq!(told, [(600, 601), (1200, 1201)]);
     }
 }
