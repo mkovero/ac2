@@ -1399,8 +1399,10 @@ and impulse response (**N**, then **G** the new half). The layout is remembered.
 The transfer pane's **impulse response** views show the IR of that pane's measurement as
 linear amplitude, dB re its peak, or energy-time curve (**Shift+G** from magnitude reaches
 the ETC in one step). Coherence is always a view of its own; Settings › Display can also
-draw it over the magnitude. A stopped measurement keeps its last IR, tagged `stopped`, as
-its other views keep the last curve: the daemon sends a transfer's final curve and IR as it
+draw it over the magnitude. On a transfer stack the setting is the stack's magnitude
+pane's, where the overlay is drawn, whichever of the stack's panes has the focus. A
+stopped measurement keeps its last IR, tagged `stopped`, as its other views keep the last
+curve: the daemon sends a transfer's final curve and IR as it
 stops, so an IR view opened after the stop (or an app connected later) shows them too. The
 stored traces the magnitude view draws are drawn over it with their own IRs
 ([A stored IR](#the-impulse-response-view)).
@@ -1582,7 +1584,7 @@ pane it acts on (the focused one); a Settings › Display row changes the pane o
 keys mean (focused, or the last one focused). A pane split off (**N**) starts with the
 settings of the pane it came from. They are saved with the pane in `ui.toml` and with a
 measurement's own panes, so its row brings them back on any app. The frequency axis stays
-one for all panes ([Zoom, pan and the level axis](#zoom-pan-and-the-level-axis)). The theme,
+one for all panes and the app's own ([Zoom, pan and the level axis](#zoom-pan-and-the-level-axis)). The theme,
 the focus, a maximised or full-screen pane, folded rigs and groups and hidden live curves stay
 the app's.
 
@@ -1666,11 +1668,14 @@ resets to its **home range**; the wheel zooms about the pointer, a drag pans. Th
 range is 20 Hz – 20 kHz, and with a stream above 48 kHz it runs up to half the sample
 rate: 48 kHz at 96 kHz, 96 kHz at 192 kHz (a 44.1 or 48 kHz stream ends in its converter's
 filter just above 20 kHz). A view still on the home range moves to the new one when a
-stream opens at another rate; a range you zoomed or panned to stays. The axis zooms
-out to 1 Hz – 256 kHz: what a measurement has below 20 Hz (a sub's bottom octave) is there
-once you zoom out or pan to it. The frequency range is saved with the layout (in `ui.toml`
-and with a measurement's own panes), so a measurement's row brings back the range its panes
-were stored with. It stays one for all panes: stacked panes read one frequency at one x.
+stream opens at another rate; a range you zoomed or panned to stays, cut at the new
+rate's half when it reaches above it. The axis zooms out to 1 Hz – 256 kHz: what a
+measurement has below 20 Hz (a sub's bottom octave) is there once you zoom out or pan to
+it. The frequency range is the app's own, one for all panes (stacked panes read one
+frequency at one x): it is kept in `ui.toml` for the next start, never in a layout, so
+choosing another measurement's row keeps it, another app's zoom does not move it, and a
+zoom is no layout change. A range kept from a faster stream is cut at the rig's half
+sample rate when it comes back.
 
 Each pane's **level axis** (transfer magnitude, spectrum / RTA level, sweep distortion) is
 its own: two transfer panes side by side zoom and pan apart, and the keys and the wheel move
@@ -1910,7 +1915,10 @@ The transfer pane's IR views and the sweep pane's IR views share keys and mouse 
   names the inputs and where t = 0 is. **T** hides the cursor and its plate with
   the axis labels.
 - Each pane's IR view keeps its own zoom (time, amplitude, dB) and cursor: two IR panes
-  zoom apart. The axes are saved with the pane, the cursor is not. The stored transfer traces the pane draws have their IRs drawn
+  zoom apart. The axes are saved with the pane, the cursor is not; a wheel or drag on them
+  is stored once it rests, and another app's layout meanwhile waits. A kept time range that
+  misses the IR (set on another measurement or rate) shows the whole IR until you move the
+  axis again. The stored transfer traces the pane draws have their IRs drawn
   over the live one in the transfer IR view ([The impulse-response view](#the-impulse-response-view)).
 
 The sweep's response & distortion view uses the frequency keys of the other panes, its
