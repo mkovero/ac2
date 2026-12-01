@@ -415,7 +415,7 @@ mod agreeing {
         while n < 400 * 188 {
             at += SPAN.period as u64;
             n += 1;
-            let age = if n % 188 == 0 { 0 } else { ahead };
+            let age = if n.is_multiple_of(188) { 0 } else { ahead };
             if let Some(r) = a.read(at, age, SPAN) {
                 assert!(!r.reanchor, "re-anchored after {n} frames");
                 reads.push(r.by);
