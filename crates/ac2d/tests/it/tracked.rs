@@ -303,28 +303,44 @@ fn slow_a_free_running_source_is_tracked_and_its_delay_holds() {
         let (frames, late, spans) = &gaps;
         // After the first entry the servo leaves the column to the count path only for blocks
         // its kernel read past what had arrived, and takes it back on the rate it held:
-        // stretches placed by count, each an entry each way. Each block of a stretch read a
-        // frame that had not come, a frame late for it (one period both sides here), so the
-        // stretches' audio is at most the late frames' and there are no more stretches than
-        // late frames. The delays above, read across them, hold within half a sample: the
-        // count path's map follows the servo to the nearest sample.
+        // stretches placed by count, each an entry each way (the last may run to the
+        // recording's end). Each block of a stretch read a frame that had not come, a frame
+        // late for it; with one period on both rigs here, the stretches' audio is at most the
+        // late frames' and there are no more stretches than late frames. The delays above,
+        // read across them, hold within half a sample: the count path's map follows the servo
+        // to the nearest sample.
         let rest = &timing[1..];
-        assert!(rest.len().is_multiple_of(2), "{timing:?}");
+        let recorded = s.end.as_ref().expect("ended").frames;
         let mut by_count = 0;
         for pair in rest.chunks(2) {
             assert_eq!(pair[0].placed, raw::RemotePlacement::Exact, "{timing:?}");
-            assert_eq!(
-                pair[1].placed,
-                raw::RemotePlacement::Tracked { ppm: rate },
-                "{timing:?}"
-            );
-            by_count += pair[1].frame - pair[0].frame;
+            let back = match pair.get(1) {
+                Some(back) => {
+                    assert_eq!(
+                        back.placed,
+                        raw::RemotePlacement::Tracked { ppm: rate },
+                        "{timing:?}"
+                    );
+                    back.frame
+                }
+                None => recorded,
+            };
+            by_count += back - pair[0].frame;
         }
-        let stretches = (rest.len() / 2) as u64;
+        let stretches = rest.len().div_ceil(2) as u64;
         assert!(stretches <= *late, "{late} frames late: {timing:?}");
         assert!(
             by_count <= late * u64::from(BLOCK),
             "{by_count} frames by count, {late} frames late: {timing:?}"
+        );
+        // And in all: a stretch is one block, two where the frame is held up past the next
+        // release too, since the servo leaves the column only while the count path holds the
+        // block whole, short of the kernel's lookahead alone. A host that kept time stalls
+        // the frames that often only a few times in a recording, so the count path places
+        // under 1 % of it; a lasting fault would place most of it.
+        assert!(
+            by_count * 100 <= recorded,
+            "{by_count} of {recorded} frames by count: {timing:?}"
         );
         assert!(
             *frames <= late * u64::from(BLOCK),
