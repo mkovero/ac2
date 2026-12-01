@@ -539,7 +539,7 @@ pub fn transfer_scene(
         if kind == TfPaneKind::Magnitude && view.range_band_shown() {
             for (i, (t, d)) in traces.iter().zip(&shown).enumerate() {
                 if let Some(band) = t.range.and_then(|r| r.band) {
-                    let mut edges = crate::range_band::edges(band, d.offset_db, &view.tf.coherence);
+                    let mut edges = crate::range_band::edges(band, d.offset_db, t.blank_below);
                     if let Some(s) = &spliced {
                         bins::band_outside(&d.freqs, &mut edges, &s.traces[i], &s.spans[i]);
                     }

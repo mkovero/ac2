@@ -363,11 +363,10 @@ impl PhaseView {
 /// Coherence-driven display of TF traces (magnitude and phase panes).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CoherenceStyle {
-    /// Columns with γ² below this are not drawn (a gap). `None` = no blanking.
-    pub blank_below: Option<f32>,
     /// Fade traces where coherence is low.
     pub alpha: bool,
-    /// Opacity at γ² = 0 (or at the blanking threshold when blanking is on).
+    /// Opacity at γ² = 0 (or at the curve's blanking threshold when it has one,
+    /// [`TfTrace::blank_below`](crate::trace::TfTrace::blank_below)).
     pub alpha_floor: f32,
     /// γ² at and above which a trace is fully opaque.
     pub alpha_full_at: f32,
@@ -376,7 +375,6 @@ pub struct CoherenceStyle {
 impl Default for CoherenceStyle {
     fn default() -> Self {
         Self {
-            blank_below: None,
             alpha: true,
             alpha_floor: 0.15,
             alpha_full_at: 0.9,

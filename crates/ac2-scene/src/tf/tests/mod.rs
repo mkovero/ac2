@@ -46,6 +46,7 @@ fn trace(c: &Cols, key: TraceKey, delay: f64) -> TfTrace<'_> {
         min_max: None,
         tracks: false,
         bins: None,
+        blank_below: None,
         range: None,
         faint_phase: false,
         delay_between: None,

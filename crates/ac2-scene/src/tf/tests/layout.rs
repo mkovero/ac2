@@ -152,16 +152,15 @@ fn overlay_keeps_alpha_and_blanking() {
     c.coh[30] = 0.7;
     let blank = |placement| ViewState {
         tf: crate::view::TfView {
-            coherence: crate::view::CoherenceStyle {
-                blank_below: Some(0.5),
-                ..Default::default()
-            },
             coherence_placement: placement,
             ..Default::default()
         },
         ..ViewState::default()
     };
-    let t = [trace(&c, TraceKey::Live(MeasId(1)), 0.0)];
+    let t = [TfTrace {
+        blank_below: Some(0.5),
+        ..trace(&c, TraceKey::Live(MeasId(1)), 0.0)
+    }];
     let build = |v: &ViewState| {
         transfer_scene(
             &t,

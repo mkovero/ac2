@@ -91,6 +91,7 @@ impl Data {
             min_max: None,
             tracks: false,
             bins: None,
+            blank_below: None,
             range: None,
             faint_phase: false,
             delay_between: None,
@@ -271,10 +272,7 @@ fn stored_display_math_is_kept_until_what_it_depends_on_changes() {
     let freqs = crate::distortion::tests::grid().centres();
     let live = Data::delay(n, 0.001, 0.001);
     let cache = DisplayCache::default();
-    let style = CoherenceStyle {
-        blank_below: Some(0.3),
-        ..CoherenceStyle::default()
-    };
+    let style = CoherenceStyle::default();
     // NaN gaps make `==` useless on whole traces; their debug text compares them.
     let fresh = |traces: &[TfTrace<'_>], style: &CoherenceStyle| {
         format!(
@@ -289,6 +287,9 @@ fn stored_display_math_is_kept_until_what_it_depends_on_changes() {
         live.trace(1, shared(0.001)),
         TfTrace::stored(&data, &freqs, Color::WHITE),
     ];
+    for t in &mut traces {
+        t.blank_below = Some(0.3);
+    }
     let first = kept(&traces, &style);
     assert_eq!(first, fresh(&traces, &style));
     assert_eq!(cache.len(), 1);
@@ -307,13 +308,22 @@ fn stored_display_math_is_kept_until_what_it_depends_on_changes() {
     // The reference moves: its delay changes the stored trace's rotation.
     traces[0] = live.trace(1, shared(0.002));
     assert_eq!(kept(&traces, &style), fresh(&traces, &style));
-    let other = CoherenceStyle::default();
+    // The curve's own coherence mask, and the pane's fade.
+    traces[1].blank_below = Some(0.5);
+    assert_eq!(kept(&traces, &style), fresh(&traces, &style));
+    let other = CoherenceStyle {
+        alpha: false,
+        ..style
+    };
     assert_eq!(kept(&traces, &other), fresh(&traces, &other));
     // New data for the trace (a re-fetch) replaces the kept result.
     let mut refetched = (*data).clone();
     refetched.mag_db[9] = 12.0;
     let refetched = Arc::new(refetched);
-    traces[1] = TfTrace::stored(&refetched, &freqs, Color::WHITE);
+    traces[1] = TfTrace {
+        blank_below: Some(0.5),
+        ..TfTrace::stored(&refetched, &freqs, Color::WHITE)
+    };
     assert_eq!(kept(&traces, &other), fresh(&traces, &other));
     let (_, d) = display_traces(&traces, &cache, None, &other);
     assert_eq!(d[1].magnitude_db[9], 12.0);
@@ -348,27 +358,31 @@ fn invalid_columns_are_gaps_everywhere() {
 #[test]
 fn coherence_blanking_and_alpha() {
     let style = CoherenceStyle {
-        blank_below: Some(0.5),
         alpha: true,
         alpha_floor: 0.2,
         alpha_full_at: 0.9,
     };
-    assert_eq!(coherence_alpha(0.5, &style), 0.2);
-    assert_eq!(coherence_alpha(0.9, &style), 1.0);
-    assert_eq!(coherence_alpha(0.95, &style), 1.0);
-    assert!((coherence_alpha(0.7, &style) - 0.6).abs() < 1e-6);
-    assert_eq!(coherence_alpha(f64::NAN, &style), 1.0);
+    let mask = Some(0.5);
+    assert_eq!(coherence_alpha(0.5, mask, &style), 0.2);
+    assert_eq!(coherence_alpha(0.9, mask, &style), 1.0);
+    assert_eq!(coherence_alpha(0.95, mask, &style), 1.0);
+    assert!((coherence_alpha(0.7, mask, &style) - 0.6).abs() < 1e-6);
+    assert_eq!(coherence_alpha(f64::NAN, mask, &style), 1.0);
     let off = CoherenceStyle {
         alpha: false,
         ..style
     };
-    assert_eq!(coherence_alpha(0.1, &off), 1.0);
+    assert_eq!(coherence_alpha(0.1, mask, &off), 1.0);
     let default = CoherenceStyle::default();
-    assert_eq!(coherence_alpha(0.0, &default), 0.15);
+    assert_eq!(coherence_alpha(0.0, None, &default), 0.15);
 
     let mut a = Data::delay(10, 0.0, 0.0);
     a.coh[3] = 0.3;
-    let d = display_trace(&a.trace(1, shared(0.0)), None, &style);
+    let t = TfTrace {
+        blank_below: mask,
+        ..a.trace(1, shared(0.0))
+    };
+    let d = display_trace(&t, None, &style);
     // Blanked: gap in magnitude and phase, coherence itself still shown.
     assert!(d.magnitude_db[3].is_nan() && d.phase_wrapped_deg[3].is_nan());
     assert!((d.coherence[3] - 0.3).abs() < 1e-6);

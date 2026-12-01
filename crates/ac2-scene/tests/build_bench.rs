@@ -235,6 +235,7 @@ fn transfer_view_with_a_live_trace_and_eight_stored() {
         min_max: None,
         tracks: false,
         bins: None,
+        blank_below: None,
         range: None,
         faint_phase: false,
         delay_between: None,

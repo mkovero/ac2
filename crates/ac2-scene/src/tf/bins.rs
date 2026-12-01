@@ -341,12 +341,13 @@ pub fn splice(
     }
     let (traces, spans) = shown
         .iter()
+        .zip(traces)
         .zip(all)
-        .map(|(d, runs)| {
+        .map(|((d, t), runs)| {
             if runs.is_empty() {
                 (d.clone(), Vec::new())
             } else {
-                with_bins(d, &runs, &view.tf.coherence)
+                with_bins(d, &runs, t.blank_below, &view.tf.coherence)
             }
         })
         .unzip();
@@ -358,6 +359,7 @@ pub fn splice(
 fn with_bins(
     d: &DisplayTrace,
     runs: &[Run<'_>],
+    blank_below: Option<f32>,
     style: &CoherenceStyle,
 ) -> (DisplayTrace, Vec<BinSpan>) {
     let mut out = DisplayTrace {
@@ -416,9 +418,7 @@ fn with_bins(
             let mag = at(&r.frame.mag);
             let valid = mag.is_finite();
             let g2 = if valid { at(&r.frame.coh) } else { f64::NAN };
-            let blanked = style
-                .blank_below
-                .is_some_and(|th| g2.is_finite() && g2 < f64::from(th));
+            let blanked = blank_below.is_some_and(|th| g2.is_finite() && g2 < f64::from(th));
             let shown = valid && !blanked;
             let ph = at(&r.frame.phase) + flip;
             out.freqs.push(f);
@@ -433,7 +433,7 @@ fn with_bins(
             out.phase_unwrapped_deg.push(f64::NAN);
             out.group_delay_s.push(f64::NAN);
             out.coherence.push(g2);
-            out.alpha.push(coherence_alpha(g2, style));
+            out.alpha.push(coherence_alpha(g2, blank_below, style));
             if joined {
                 out.joined.push(None);
             }

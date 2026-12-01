@@ -135,10 +135,13 @@ fn blanked_columns_hold_no_dip_and_off_tracks_nothing() {
             c.coh[i] = 0.1;
         }
     }
-    let mut v = view(PlotChrome::Full);
-    v.tf.coherence.blank_below = Some(0.5);
+    let v = view(PlotChrome::Full);
     let cache = DisplayCache::default();
-    let s = scene(&c, &v, &cache);
+    let t = TfTrace {
+        blank_below: Some(0.5),
+        ..tracking(&c, TraceKey::Live(MeasId(1)))
+    };
+    let s = transfer_scene(&[t], &cache, &Status::default(), &v, &Theme::dark(), SIZE);
     let e = s.extremes.expect("extremes");
     assert!(
         e.min.iter().all(|r| !(1300.0..1700.0).contains(&r.freq_hz)),

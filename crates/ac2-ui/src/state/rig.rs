@@ -314,16 +314,17 @@ impl RigState {
         }
     }
 
-    /// The rig's measurements as this app has them, by id: each as [`Self::meas`] reads it,
-    /// so a list and a lookup never disagree about an edit still on its way.
-    /// The coherence under which measurement `id`'s panes leave a transfer curve's columns
-    /// out (its `coherence_mask`), as the scene takes it.
-    pub(super) fn blank_below(&self, id: MeasId) -> Option<f32> {
+    /// The coherence below which measurement `id`'s live transfer curve leaves a column
+    /// out (its `coherence_mask`), as the scene takes it: one rule for its line, peak hold,
+    /// min / max band and readout in every pane that draws it.
+    pub(crate) fn blank_below(&self, id: MeasId) -> Option<f32> {
         let m = self.daemon()?.measurements.iter().find(|m| m.id == id)?;
         let m = self.meas_edits.view(id).unwrap_or(m);
         m.coherence_mask.map(|b| b as f32)
     }
 
+    /// The rig's measurements as this app has them, by id: each as [`Self::meas`] reads it,
+    /// so a list and a lookup never disagree about an edit still on its way.
     pub fn measurements(&self) -> Vec<&Measurement> {
         let mut v: Vec<&Measurement> = self
             .daemon()

@@ -6,8 +6,8 @@
 //! - **Offset and polarity.** `mag + offset_db`; inverted polarity adds 180° to phase.
 //! - **Validity.** A column with a non-zero validity mask or a non-finite value is a gap
 //!   (NaN), so the line breaks instead of bridging over missing data.
-//! - **Coherence.** Optional blanking (γ² below a threshold → gap) and an opacity curve
-//!   (low coherence fades). Coherence itself is never blanked or faded.
+//! - **Coherence.** Optional blanking (γ² below the curve's own threshold → gap) and an
+//!   opacity curve (low coherence fades). Coherence itself is never blanked or faded.
 //! - **Phase comparison time reference (decision 8b).** See below.
 //! - **Unwrapped phase and group delay** for the alternative phase views. Group delay is
 //!   the slope of a line fitted to the unwrapped phase over a stated span, not a
@@ -150,6 +150,10 @@ pub struct TfTrace<'a> {
     pub tracks: bool,
     /// The measurement's own analysis bins ([`crate::tf::bins`]); `None` for a stored curve.
     pub bins: Option<crate::tf::bins::BinSource<'a>>,
+    /// Columns with γ² below this are not drawn (a gap): the coherence mask of the
+    /// measurement the curve belongs to, so its line, hold, band and readout leave out the
+    /// same columns whichever pane draws it. `None` = no blanking.
+    pub blank_below: Option<f32>,
 }
 
 /// A live transfer frame's magnitude as a peak hold may take it: NaN where the curve is
@@ -228,6 +232,7 @@ impl<'a> TfTrace<'a> {
             min_max: None,
             tracks: false,
             bins: None,
+            blank_below: None,
         }
     }
 
@@ -300,6 +305,7 @@ impl<'a> TfTrace<'a> {
             min_max: None,
             tracks: false,
             bins: None,
+            blank_below: None,
         }
     }
 }
@@ -364,12 +370,13 @@ pub fn wrap_deg(d: f64) -> f64 {
     if w == -180.0 { 180.0 } else { w }
 }
 
-/// Opacity for coherence `g2` under `style` (1 when coherence is unknown).
-pub fn coherence_alpha(g2: f64, style: &CoherenceStyle) -> f32 {
+/// Opacity for coherence `g2` under `style`, of a curve blanked below `blank_below` (1 when
+/// coherence is unknown).
+pub fn coherence_alpha(g2: f64, blank_below: Option<f32>, style: &CoherenceStyle) -> f32 {
     if !style.alpha || !g2.is_finite() {
         return 1.0;
     }
-    let lo = f64::from(style.blank_below.unwrap_or(0.0));
+    let lo = f64::from(blank_below.unwrap_or(0.0));
     let hi = f64::from(style.alpha_full_at);
     let t = if hi > lo {
         ((g2 - lo) / (hi - lo)).clamp(0.0, 1.0)
@@ -609,8 +616,7 @@ pub fn display_trace(
         .collect();
     let blanked: Vec<bool> = (0..n)
         .map(|i| {
-            style
-                .blank_below
+            t.blank_below
                 .is_some_and(|th| coherence[i].is_finite() && coherence[i] < f64::from(th))
         })
         .collect();
@@ -699,7 +705,7 @@ pub fn display_trace(
     }
     let alpha = coherence
         .iter()
-        .map(|&g| coherence_alpha(g, style))
+        .map(|&g| coherence_alpha(g, t.blank_below, style))
         .collect();
 
     DisplayTrace {
@@ -743,6 +749,7 @@ struct CacheKey {
     polarity: Polarity,
     shift_s: f64,
     relation: PhaseRelation,
+    blank_below: Option<f32>,
     style: CoherenceStyle,
 }
 
@@ -761,6 +768,7 @@ impl CacheKey {
             && self.polarity == t.polarity
             && self.shift_s.to_bits() == shift.0.to_bits()
             && self.relation == shift.1
+            && self.blank_below == t.blank_below
             && self.style == *style
     }
 }
@@ -879,6 +887,7 @@ pub fn display_traces(
                         polarity: t.polarity,
                         shift_s: shift.0,
                         relation: shift.1,
+                        blank_below: t.blank_below,
                         style: *style,
                     },
                     display_trace(t, reference.as_ref(), style),

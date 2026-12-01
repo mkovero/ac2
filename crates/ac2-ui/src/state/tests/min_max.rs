@@ -19,29 +19,36 @@ pub(super) fn tf_frame(t: &mut T, seq: u64, mag: f32, coh: f32, rev: u64) {
 
 /// [`tf_frame`] of measurement `meas`.
 fn tf_frame_of(t: &mut T, meas: MeasId, seq: u64, mag: f32, coh: f32, rev: u64) {
+    tf_frames(t, &[(meas, seq, mag, coh)], rev);
+}
+
+/// One transfer frame per `(meas, seq, mag, coh)` in one snapshot, as [`tf_frame`] makes it.
+fn tf_frames(t: &mut T, frames: &[(MeasId, u64, f32, f32)], rev: u64) {
     use ac2_client::{Latest, TopicFrame};
     use ac2_proto::FrameData;
-    let mut f = ac2_proto::samples::tf_frame();
-    f.stamp.seq = seq;
-    f.stamp.config_rev = Rev(rev);
-    if let FrameData::Tf(tf) = &mut f.data {
-        tf.meas = meas;
-        tf.meta.math = None;
-        tf.validity = vec![ac2_proto::frame::ValidityMask::NONE; tf.mag.len()];
-        tf.coh = vec![coh; tf.mag.len()];
-        tf.mag = vec![mag; tf.mag.len()];
-    }
-    let f = TopicFrame {
-        topic: f.data.topic(),
-        frame: Arc::new(f),
-        received: Instant::now(),
-        since_new: std::time::Duration::ZERO,
-        age: Some(0.0),
-        stale: false,
-        broken: false,
-    };
     let mut latest = Latest::default();
-    latest.frames.insert(f.topic.to_string().into(), f);
+    for &(meas, seq, mag, coh) in frames {
+        let mut f = ac2_proto::samples::tf_frame();
+        f.stamp.seq = seq;
+        f.stamp.config_rev = Rev(rev);
+        if let FrameData::Tf(tf) = &mut f.data {
+            tf.meas = meas;
+            tf.meta.math = None;
+            tf.validity = vec![ac2_proto::frame::ValidityMask::NONE; tf.mag.len()];
+            tf.coh = vec![coh; tf.mag.len()];
+            tf.mag = vec![mag; tf.mag.len()];
+        }
+        let f = TopicFrame {
+            topic: f.data.topic(),
+            frame: Arc::new(f),
+            received: Instant::now(),
+            since_new: std::time::Duration::ZERO,
+            age: Some(0.0),
+            stale: false,
+            broken: false,
+        };
+        latest.frames.insert(f.topic.to_string().into(), f);
+    }
     let mut grids = std::collections::BTreeMap::new();
     let g = ac2_proto::samples::log_grid();
     grids.insert(g.id(), Arc::new(g));
@@ -431,4 +438,62 @@ fn a_new_threshold_or_smoothing_starts_the_band_over_and_an_offset_moves_it() {
         Some((4.0, 4.0)),
         "smoothed: of the new frames alone"
     );
+}
+
+/// A coherence mask is its measurement's: in a pane drawing the curves of two measurements
+/// with different masks, each curve is blanked by its own, and its peak hold and min / max
+/// band fold the same columns its line draws, whichever measurement the pane leads with.
+#[test]
+fn each_curve_is_blanked_by_its_own_measurements_mask() {
+    let mut t = T::fresh();
+    let mut s = daemon_state();
+    s.measurements
+        .push(super::meas(3, "Delay tower", super::transfer()));
+    t.connect(s);
+    t.st.apply(Msg::SelectMeas(MeasId(1)), &t.keys);
+    let p = t.pane(PaneKind::Transfer);
+    let picks = [Pick::here(EntryRef::Live { meas: MeasId(3) })];
+    t.st.layout.view_mut(p).expect("pane").with = With::of(&picks);
+    t.st.layout.focus = p;
+    t.key("M");
+    let drawn = |t: &T| {
+        let s = crate::scenes::transfer(
+            &t.st,
+            p,
+            &Theme::dark(),
+            ac2_scene::primitives::Viewport::new(1000.0, 600.0),
+            now(),
+        );
+        [MeasId(1), MeasId(3)].map(|m| {
+            let d = s
+                .traces
+                .iter()
+                .find(|d| d.key == ac2_scene::trace::TraceKey::Live(m))
+                .expect("both curves drawn");
+            d.magnitude_db.iter().any(|v| v.is_finite())
+        })
+    };
+    let banded = |t: &T| {
+        [MeasId(1), MeasId(3)].map(|m| {
+            t.st.rig
+                .folded
+                .min_max
+                .get(&m)
+                .is_some_and(|f| f.band.lo().iter().any(|v| v.is_finite()))
+        })
+    };
+    // The pane's own measurement masks at 0.5, the compared one not at all; every column at
+    // γ² 0.3.
+    t.set_mask(MeasId(1), Some(0.5));
+    tf_frames(&mut t, &[(MeasId(1), 2, 3.0, 0.3), (MeasId(3), 2, 3.0, 0.3)], 40);
+    assert_eq!(drawn(&t), [false, true], "the compared curve is not the lead's to mask");
+    assert_eq!(banded(&t), drawn(&t), "each band folds what its line draws");
+    // The other way round: the compared measurement's own mask blanks it, under a lead
+    // without one.
+    t.set_mask(MeasId(1), None);
+    t.set_mask(MeasId(3), Some(0.5));
+    t.key("R");
+    tf_frames(&mut t, &[(MeasId(1), 3, 3.0, 0.3), (MeasId(3), 3, 3.0, 0.3)], 40);
+    assert_eq!(drawn(&t), [true, false]);
+    assert_eq!(banded(&t), drawn(&t));
 }

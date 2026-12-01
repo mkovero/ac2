@@ -520,6 +520,7 @@ fn with_transfer<R>(
         );
         t.offset_db = st.meas_offset(l.meas.id);
         t.polarity = l.meas.polarity;
+        t.blank_below = st.rig.blank_below(l.meas.id);
         t.note = eq_prediction_note(st, l.meas)
             .or_else(|| math_status(st, l.meas, &l.tf.frame.data).map(|a| a.tag()));
         t.compared = st.live_compared_on(PaneKind::Transfer, l.meas, pane);
@@ -555,9 +556,13 @@ fn with_transfer<R>(
         }
         traces.push(t);
     }
+    // A stored curve keeps no mask of its own: the pane's measurement's blanks it, as a
+    // capture is compared against what the pane shows.
+    let stored_mask = pane_tf(st, pane).and_then(|m| st.rig.blank_below(m.id));
     for (data, cols) in &stored {
         ranks.push(rank(ac2_scene::meas_list::group_of(&data.meta, &ms)));
         let mut t = TfTrace::stored(data, &cols.freqs, colours.trace(data.meta.id));
+        t.blank_below = stored_mask;
         t.selected = st.rig.selected_trace == Some(data.meta.id);
         t.tracks = tracks;
         if let Some(tags) = eq_curve_tags(st, &data.meta) {

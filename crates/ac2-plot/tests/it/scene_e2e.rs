@@ -74,6 +74,7 @@ fn trace<'a>(c: &'a Cols, meas: u32, color: usize, delay: f64) -> TfTrace<'a> {
         min_max: None,
         tracks: false,
         bins: None,
+        blank_below: None,
         range: None,
         faint_phase: false,
         delay_between: None,
@@ -319,6 +320,7 @@ fn transfer_view_range_band() {
     };
     let mut t = trace(&a, 1, 0, 0.010);
     t.name = "Average of 8".into();
+    t.blank_below = Some(0.5);
     t.range = Some(ac2_scene::range_band::Source {
         spread: RangeSpread::of(8),
         band: Some(&band),
@@ -327,7 +329,6 @@ fn transfer_view_range_band() {
         cursor_hz: Some(1000.0),
         ..ViewState::default()
     };
-    view.tf.coherence.blank_below = Some(0.5);
     let theme = Theme::dark();
     let size = Viewport::new(560.0, 360.0);
     let s = ac2_scene::tf::transfer_scene(

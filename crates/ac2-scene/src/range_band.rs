@@ -3,9 +3,9 @@
 //! it faintly behind the average's magnitude, dashed at its edges, in the plot-hint style of
 //! the resolution marker ([`crate::unresolved`]), and the legend says what it spans.
 //!
-//! A column where any position's γ² is below the view's coherence mask is left out: there
-//! the band would be the spread of noise, not of seats. That is the threshold that blanks a
-//! single curve, so the band never runs where its own positions would show a gap.
+//! A column where any position's γ² is below the curve's coherence mask is left out: there
+//! the band would be the spread of noise, not of seats. That is the threshold that blanks
+//! the curve, so the band never runs where its own positions would show a gap.
 //!
 //! The wire carries that γ² in hundredths rounded down (`docs/protocol.md` §5.3): the mask's
 //! steps are hundredths, and `k / 100` as `f32` orders like `k`, so `γ² < mask` on the
@@ -18,7 +18,6 @@ use crate::axis::Mapping;
 use crate::canvas::{Canvas, gapped};
 use crate::primitives::{Band, BandPoint, Polyline, Rect};
 use crate::theme::Theme;
-use crate::view::CoherenceStyle;
 
 /// What a curve's range band spans, and the band when there is one.
 #[derive(Clone, Copy, Debug)]
@@ -45,14 +44,15 @@ pub fn legend_text(spread: RangeSpread) -> String {
 }
 
 /// The band's edges per column of `band` in dB plus `offset_db` (the curve's display offset);
-/// NaN where it is left out ([module docs](self)).
-pub fn edges(band: &RangeBand, offset_db: f64, style: &CoherenceStyle) -> Vec<(f64, f64)> {
+/// NaN where it is left out ([module docs](self)): below the curve's coherence mask
+/// `blank_below`.
+pub fn edges(band: &RangeBand, offset_db: f64, blank_below: Option<f32>) -> Vec<(f64, f64)> {
     band.lo
         .iter()
         .zip(&band.hi)
         .zip(band.coh.iter().chain(std::iter::repeat(&f32::NAN)))
         .map(|((lo, hi), g)| {
-            let masked = style.blank_below.is_some_and(|th| g.is_finite() && *g < th);
+            let masked = blank_below.is_some_and(|th| g.is_finite() && *g < th);
             if masked || !lo.is_finite() || !hi.is_finite() {
                 (f64::NAN, f64::NAN)
             } else {
@@ -119,17 +119,12 @@ mod tests {
             hi: vec![3.0, 2.0, 1.0, 0.0],
             coh: vec![0.9, 0.4, f32::NAN, 0.9],
         };
-        let off = CoherenceStyle::default();
-        let e = edges(&band, 1.0, &off);
+        let e = edges(&band, 1.0, None);
         assert_eq!(e[0], (-2.0, 4.0));
         assert_eq!(e[1], (-1.0, 3.0));
         assert_eq!(e[2], (0.0, 2.0));
         assert!(e[3].0.is_nan());
-        let masked = CoherenceStyle {
-            blank_below: Some(0.5),
-            ..off
-        };
-        let e = edges(&band, 0.0, &masked);
+        let e = edges(&band, 0.0, Some(0.5));
         assert_eq!(e[0], (-3.0, 3.0));
         // A position below the mask: out. No coherence known: kept, as a curve is.
         assert!(e[1].0.is_nan() && e[1].1.is_nan());
@@ -166,11 +161,7 @@ mod tests {
             coh: got.coh[10..16].to_vec(),
         };
         let at = |th: f32| {
-            let style = CoherenceStyle {
-                blank_below: Some(th),
-                ..CoherenceStyle::default()
-            };
-            edges(&band, 0.0, &style)
+            edges(&band, 0.0, Some(th))
                 .iter()
                 .map(|e| e.0.is_nan())
                 .collect::<Vec<_>>()

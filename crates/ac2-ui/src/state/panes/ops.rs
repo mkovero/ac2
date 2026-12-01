@@ -107,10 +107,10 @@ impl AppState {
         v.distortion.peaks = modes.sweep_peaks;
         v.tf.phase = modes.phase;
         v.tf.coherence_placement = modes.coherence_placement;
-        // The coherence mask and the phase reference are the pane's measurement's, kept by
-        // its daemon, so every client draws its panes alike.
+        // The phase reference is the pane's measurement's, kept by its daemon, so every
+        // client draws its panes alike. A coherence mask is each curve's own measurement's
+        // (`TfTrace::blank_below`), not the pane's.
         let lead = self.pane_meas(id);
-        v.tf.coherence.blank_below = lead.and_then(|m| m.coherence_mask).map(|b| b as f32);
         v.tf.phase_reference = lead.and_then(|m| m.phase_reference).map(|r| match r {
             CurveRef::Live { meas } => TraceKey::Live(meas),
             CurveRef::Trace { trace } => TraceKey::Stored(trace),
