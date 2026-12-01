@@ -364,6 +364,49 @@ mod agreeing {
         assert_eq!(read.by, Some(by), "{read:?}");
     }
 
+    /// A source 20 periods ahead whose delivery delays one frame a second by its lead: that
+    /// frame reads inside the band, the rest ahead of it. Delay only adds age, so on the
+    /// read-ahead side one frame inside is no agreement: no re-anchor, and the disagreement
+    /// is read from the frames ahead.
+    #[test]
+    fn a_source_ahead_with_one_delayed_frame_a_second_never_reanchors() {
+        let ahead = -20 * SPAN.period;
+        let mut a = Agreeing::new();
+        let mut at = 1 << 20;
+        let mut n = 0u64;
+        let mut reads = Vec::new();
+        while n < 400 * 188 {
+            at += SPAN.period as u64;
+            n += 1;
+            let age = if n % 188 == 0 { 0 } else { ahead };
+            if let Some(r) = a.read(at, age, SPAN) {
+                assert!(!r.reanchor, "re-anchored after {n} frames");
+                reads.push(r.by);
+            }
+        }
+        let by = (-ahead - SPAN.period) as f64 / SPAN.rate;
+        assert!(reads.len() > 300 && reads.iter().all(|b| *b == Some(by)));
+    }
+
+    /// Agreeing clocks, the source a little ahead over a link whose delivery adds up to
+    /// 3000 samples, and this rig's hand-off falling behind for three frames every 7 s: the
+    /// inputs re-anchor once the wait has passed.
+    #[test]
+    fn clocks_in_the_band_with_jitter_and_hiccups_reanchor_after_the_wait() {
+        let mut a = Agreeing::new();
+        let mut at = 1 << 20;
+        let mut n = 0u64;
+        let fired = walk(&mut a, &mut at, SPAN, 200.0, |t| {
+            n += 1;
+            if t % 7.0 < 0.015 {
+                -3 * SPAN.period
+            } else {
+                -200 + (n * 7919 % 3001) as i64
+            }
+        });
+        about(&[fired.expect("re-anchored")], &[AGREE_S]);
+    }
+
     /// A re-anchor that lands on arrival for want of a synced clock compared nothing: the
     /// wait neither doubles nor counts as the inputs back on system time.
     #[test]
@@ -415,7 +458,7 @@ mod agreeing {
         at: &mut u64,
         span: Span,
         secs: f64,
-        age: impl Fn(f64) -> i64,
+        mut age: impl FnMut(f64) -> i64,
     ) -> Option<f64> {
         let from = *at;
         while ((*at - from) as f64) < secs * span.rate {

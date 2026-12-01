@@ -610,14 +610,21 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   inner band, an eighth of a period in from either edge of the span,
   `[−period + period/8, link − period/8]`, for the wait (a source a little ahead is where
   agreeing clocks sit over a fast link, one standing far behind over a slow one), the
-  inputs re-anchor as above, the count of forward re-anchors kept. Frames of a second
-  outside the band beside one inside it are delivery, not the clocks: one queued past the
-  link offset, or one read ahead while this rig's own hand-off fell behind by a period or
-  more, which any hiccup of it longer than a period does. `AGREE_S` is 90 s, the stamp
-  line's minute and slack, so a step's ramp is behind it. A nearest frame standing within
-  the eighth of a period at either edge (0.67 ms at 256 frames, 2.7 ms at 1024) reads
-  `ClocksAgreeAgain` for as long as it stands there: accepted, as there one frame's
-  delivery decides the anchor.
+  inputs re-anchor as above, the count of forward re-anchors kept. Delivery only ever adds
+  to a frame's age, so the two sides of the band differ. Past the link side a source behind
+  cannot be brought inside by delay: frames there beside one inside are queued past the
+  link offset, and the frame inside decides. On the read-ahead side two things put frames
+  beside ones inside: this rig's own hand-off falling behind by a period or more, which any
+  hiccup of it longer than a period does and which reads the hiccup's few frames ahead; and
+  a source ahead, whose frames read inside wherever delivery delayed them by its lead less
+  a period, the rest ahead. So a second with frames read ahead counts as inside only when
+  most of its frames lie inside; short of that, its `by` is read from the read-ahead frame
+  nearest the band. A source ahead by less than a link's delivery jitter can still pass
+  where most of its frames are delayed that much, as it would at the anchor. `AGREE_S` is
+  90 s, the stamp line's minute and slack, so a step's ramp is behind it. A nearest frame
+  standing within the eighth of a period at either edge (0.67 ms at 256 frames, 2.7 ms at
+  1024) reads `ClocksAgreeAgain` for as long as it stands there: accepted, as there one
+  frame's delivery decides the anchor.
 - **No stillness asked.** The frames' ages carry the phase of both rigs' hand-offs: this
   rig's block end, and the source's fan-out timer, which runs at its nominal period on its
   own system clock and which the audio callback cannot wake, so a frame waits from its

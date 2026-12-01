@@ -228,9 +228,9 @@ impl Joiner {
     /// `r`'s inputs re-anchor as a new stream of the rig does: `forward`, the servo placed
     /// its audio outside what arrived ([`super::super::track::REANCHOR_S`]), whose next one
     /// waits longer; else the clocks agree again (the count of re-anchors kept: only clean
-    /// placement refills it). They anchor on system time where the clocks
-    /// are within the link offset (the servo started afresh), else on arrival with how far
-    /// apart they are. The move of each input's map is one slip.
+    /// placement refills it). They anchor on system time where the clocks are within the
+    /// link offset (the servo started afresh), else on arrival with how far apart they are.
+    /// The move of each input's map is one slip.
     fn reanchor(&mut self, r: usize, now: Instant, forward: bool) {
         let rig = &mut self.rigs[r];
         rig.since = Some(now);
@@ -287,29 +287,34 @@ pub(super) struct Read {
 }
 
 /// Whether a rig's inputs on arrival for clocks that disagreed may go back to system time:
-/// once in each second some frame's age has lain inside the anchor's span `[−period, link]`,
-/// a guard in from either edge, for the wait. The anchor decides on system time at any frame
-/// inside the span, and the frame nearest it decides how far apart the clocks are; so does
-/// the second here. Frames of a second that lie outside the band beside one inside it are
-/// delivery, not the clocks: a frame queued past the link offset, or one read ahead while
-/// this rig's own hand-off fell behind a period or more, which any hiccup of it does. A
-/// guard inside both edges, so a clock that agrees only at the span's very edge, where one
-/// frame's delivery decides, does not re-anchor. Nothing asks the clocks to
-/// stand still: the age carries the phase of both rigs' hand-offs, which walks at their
-/// clocks' rate apart and wraps by a period, and no reading of the age tells that walk from
-/// a slew. An anchor during a slew fixes the map where the clocks stood then; the servo,
-/// some 30 s acquiring from it, takes over where the slew has carried them since, so its
-/// hand-over moves the map by the slew's rate over that (about 140 samples at 100 ppm, 700
-/// at 500 ppm), plus what the stamp line's fit was off by at the anchor: one marked slip.
-/// The slew's end is a step of the rate, which the servo re-acquires, the inputs taken by
-/// count meanwhile (about 80 s).
+/// once each second's frames have read inside the anchor's span `[−period, link]`, a guard
+/// in from either edge, for the wait. A frame's age is this rig's index less the frame's end
+/// by system time (negative: read ahead, the source ahead), so delivery only ever adds to
+/// it. Past the link side delay cannot bring a source behind into the band: a frame inside
+/// it beside ones past it decides, those being frames queued past the link offset. On the
+/// read-ahead side two things put frames beside ones inside: this rig's own hand-off
+/// falling behind a period or more, which any hiccup of it does and which reads the few
+/// frames of the hiccup ahead; and a source ahead, whose frames read inside wherever
+/// delivery delayed them by its lead less a period, the rest reading ahead. A hiccup holds
+/// a few frames of a second, a source ahead all but its delayed ones, so on that side the
+/// frames inside must be most of the second's. How far apart the clocks are is read from
+/// the frame nearest the band, as the anchor reads it; in a second short of that majority,
+/// from the read-ahead frame nearest it. A guard inside both edges, so a clock that agrees
+/// only at the span's very edge, where one frame's delivery decides, does not re-anchor.
+/// Nothing asks the clocks to stand still: the age carries the phase of both rigs'
+/// hand-offs, which walks at their clocks' rate apart and wraps by a period, and no reading
+/// of the age tells that walk from a slew. An anchor during a slew fixes the map where the
+/// clocks stood then; the servo, some 30 s acquiring from it, takes over where the slew has
+/// carried them since, so its hand-over moves the map by the slew's rate over that (about
+/// 140 samples at 100 ppm, 700 at 500 ppm), plus what the stamp line's fit was off by at the
+/// anchor: one marked slip. The slew's end is a step of the rate, which the servo
+/// re-acquires, the inputs taken by count meanwhile (about 80 s).
 #[derive(Debug)]
 pub(super) struct Agreeing {
-    /// This rig's index from which every second's least age lay in the inner band.
+    /// This rig's index from which every second read inside the inner band.
     since: Option<u64>,
-    /// The second being read: its first index of this rig, and the age, in samples, of the
-    /// rig's frame placed in it nearest the inner band.
-    second: Option<(u64, i64)>,
+    /// The second being read.
+    second: Option<Second>,
     /// This rig's index at the rig's last frame read.
     last: Option<u64>,
     wait_s: f64,
@@ -317,6 +322,20 @@ pub(super) struct Agreeing {
     agreed_at: Option<u64>,
     /// A re-anchor for agreeing clocks has yet to anchor.
     pending: bool,
+}
+
+/// The frames of a second read by [`Agreeing`], ages in samples.
+#[derive(Clone, Copy, Debug)]
+struct Second {
+    /// Its first index of this rig.
+    from: u64,
+    /// The age nearest the inner band.
+    nearest: i64,
+    /// The age nearest the band of the frames read ahead of it.
+    ahead: Option<i64>,
+    frames: u32,
+    /// Frames inside the inner band.
+    inside: u32,
 }
 
 impl Agreeing {
@@ -366,15 +385,37 @@ impl Agreeing {
         let guard = span.period / 8;
         let inner = -span.period + guard..=span.link - guard;
         let outside = |a: i64| (inner.start() - a).max(a - inner.end()).max(0);
-        let (from, nearest) = self.second.get_or_insert((latest, age));
-        if outside(age) < outside(*nearest) {
-            *nearest = age;
+        let s = self.second.get_or_insert(Second {
+            from: latest,
+            nearest: age,
+            ahead: None,
+            frames: 0,
+            inside: 0,
+        });
+        if outside(age) < outside(s.nearest) {
+            s.nearest = age;
         }
-        if (latest.saturating_sub(*from) as f64) < span.rate {
+        s.frames += 1;
+        if inner.contains(&age) {
+            s.inside += 1;
+        } else if age < *inner.start() {
+            s.ahead = Some(s.ahead.map_or(age, |a| a.max(age)));
+        }
+        if (latest.saturating_sub(s.from) as f64) < span.rate {
             return None;
         }
-        let (from, nearest) = (*from, *nearest);
+        let Second {
+            from,
+            nearest,
+            ahead,
+            frames,
+            inside,
+        } = *s;
         self.second = None;
+        let nearest = match ahead {
+            Some(a) if inner.contains(&nearest) && 2 * inside <= frames => a,
+            _ => nearest,
+        };
         let by = if nearest < -span.period {
             Some((-nearest - span.period) as f64 / span.rate)
         } else if nearest > span.link {
