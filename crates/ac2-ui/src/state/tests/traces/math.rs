@@ -123,7 +123,7 @@ fn ctrl_digit_captures_every_live_curve_of_the_pane() {
         Pick::here(EntryRef::Live { meas: MeasId(6) }),
     ];
     t.st.layout.view_mut(p).expect("the pane").with = With::of(&picks);
-    t.st.rig.hidden_meas.insert(MeasId(6));
+    t.set_visible(MeasId(6), false);
     let r = t.key("Ctrl+1");
     assert_eq!(
         captures(&r),

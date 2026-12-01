@@ -10,10 +10,11 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use ac2_proto::model::{
-    BandFraction, ColourFamily, MeasConfig, MeasKind, PaneLayout, RtaConfig, SpectrumConfig,
-    SplConfig, TimeWeighting, TraceOwner, TransferConfig, TransferResolution, Weighting,
+    BandFraction, ColourFamily, CurveRef, MeasConfig, MeasKind, PaneLayout, Polarity, RtaConfig,
+    SpectrumConfig, SplConfig, TimeWeighting, TraceOwner, TransferConfig, TransferResolution,
+    Weighting,
 };
-use ac2_proto::units::{MeasId, TraceId};
+use ac2_proto::units::{Db, MeasId, TraceId};
 use ac2_traces::session::{self, SavedDelay, SavedMeasurement};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -49,8 +50,34 @@ pub(crate) struct OldMeas {
     pub colour: Option<ColourFamily>,
     /// Its own pane layout.
     pub layout: Option<PaneLayout>,
+    /// How its live curves read: offset, polarity, coherence mask, the curve its phase is
+    /// referred to (by old ids), shown or hidden.
+    pub curves: OldCurves,
     /// What was not read as saved.
     pub notes: Vec<String>,
+}
+
+/// How an old measurement's live curves read; a format that kept none of it reads as
+/// measured, shown.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct OldCurves {
+    pub offset: Db,
+    pub polarity: Polarity,
+    pub coherence_mask: Option<f64>,
+    pub phase_reference: Option<CurveRef>,
+    pub visible: bool,
+}
+
+impl Default for OldCurves {
+    fn default() -> Self {
+        Self {
+            offset: Db(0.0),
+            polarity: Polarity::Normal,
+            coherence_mask: None,
+            phase_reference: None,
+            visible: true,
+        }
+    }
 }
 
 /// A stored trace entry of the old manifest.
@@ -190,6 +217,7 @@ fn meas_keys() -> Vec<String> {
         polarity: ac2_proto::model::Polarity::Normal,
         coherence_mask: None,
         phase_reference: None,
+        visible: true,
         eq: Vec::new(),
         next_run: 1,
     };
@@ -208,6 +236,13 @@ fn old_meas(v: &Value) -> Result<OldMeas, String> {
             delay: m.delay,
             colour: m.colour,
             layout: m.layout,
+            curves: OldCurves {
+                offset: m.offset,
+                polarity: m.polarity,
+                coherence_mask: m.coherence_mask,
+                phase_reference: m.phase_reference,
+                visible: m.visible,
+            },
             notes: Vec::new(),
         });
     }
@@ -247,6 +282,23 @@ fn old_meas(v: &Value) -> Result<OldMeas, String> {
             None
         }
     });
+    // Each kept on its own: a format before it took the default, nothing to say.
+    let d = OldCurves::default();
+    let curves = OldCurves {
+        offset: optional("offset")
+            .and_then(|v| lenient::<Db>(v, None, "offset", &mut notes))
+            .unwrap_or(d.offset),
+        polarity: optional("polarity")
+            .and_then(|v| lenient::<Polarity>(v, None, "polarity", &mut notes))
+            .unwrap_or(d.polarity),
+        coherence_mask: optional("coherence_mask")
+            .and_then(|v| lenient::<f64>(v, None, "coherence_mask", &mut notes)),
+        phase_reference: optional("phase_reference")
+            .and_then(|v| lenient::<CurveRef>(v, None, "phase_reference", &mut notes)),
+        visible: optional("visible")
+            .and_then(|v| lenient::<bool>(v, None, "visible", &mut notes))
+            .unwrap_or(d.visible),
+    };
     // The compare list of an older version has no place of its own in this one: its curves
     // are picked into a pane again.
     if let Some(n) = obj
@@ -272,6 +324,7 @@ fn old_meas(v: &Value) -> Result<OldMeas, String> {
         delay,
         colour,
         layout,
+        curves,
         notes,
     })
 }

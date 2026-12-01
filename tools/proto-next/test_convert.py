@@ -2,7 +2,7 @@
 
 `samples/old` holds a file of every format the converter converts, as the 105 daemon wrote
 them (a raw-capture sidecar as the 106 daemon wrote it; the logs: as a 107 daemon before
-`rtc` wrote them); `samples/new` what the converter makes of them, which the 110 daemon loads
+`rtc` wrote them); `samples/new` what the converter makes of them, which the 111 daemon loads
 whole and whose logs it continues (`crates/ac2d/tests/it/converted.rs`, which also writes
 both logs from this build's format code).
 """
@@ -59,7 +59,7 @@ def args(d):
 def kept(f):
     """Where the converter keeps the original of sample file `f`."""
     if f == "rig.json":
-        return f + ".pre110"
+        return f + ".pre111"
     return f + (".pre108" if f.endswith(".ac2rec.json") else ".pre106")
 
 
@@ -130,7 +130,7 @@ class Samples(unittest.TestCase):
         self.assertEqual(convert.main(args(self.d)), 0)
         mode = lambda f: os.stat(os.path.join(self.d, f)).st_mode & 0o777  # noqa: E731
         self.assertEqual(mode("rig.json"), 0o640)
-        self.assertEqual(mode("rig.json.pre110"), 0o640)
+        self.assertEqual(mode("rig.json.pre111"), 0o640)
         self.assertEqual(mode("authorized_clients"), 0o600)
         self.assertEqual(mode("authorized_clients.pre106"), 0o600)
         take = "recordings/take.ac2rec.json"
@@ -548,18 +548,26 @@ def without_freq(node):
     return node
 
 
+def rig_16(new):
+    """`new` as a 110 daemon wrote it: no meter keeps whether it is shown."""
+    v16 = dict(new)
+    v16["meters"] = [{k: v for k, v in m.items() if k != "visible"} for m in new["meters"]]
+    v16["version"] = 16
+    return v16
+
+
 def rig_15(new):
     """`new` as a 109 daemon wrote it: no pane keeps a frequency axis."""
-    v15 = dict(new)
-    v15["meters"] = without_freq(new["meters"])
+    v15 = rig_16(new)
+    v15["meters"] = without_freq(v15["meters"])
     v15["version"] = 15
     return v15
 
 
 def rig_14(new):
     """`new` as a 108 daemon wrote it: no pane keeps its display switches."""
-    v14 = dict(new)
-    v14["meters"] = without_display(new["meters"])
+    v14 = rig_16(new)
+    v14["meters"] = without_display(v14["meters"])
     v14["version"] = 14
     return v14
 
@@ -615,6 +623,15 @@ class Rig12(unittest.TestCase):
             self.assertIn("freq_hz", p["display"])
             self.assertIsNone(p["display"]["freq_hz"])
 
+    def test_a_110_rig_file_gains_the_meters_shown_alone(self):
+        new = new_rig()
+        v16 = rig_16(new)
+        self.assertTrue(v16["meters"])
+        self.assertNotIn("visible", json.dumps(v16))
+        self.assertEqual(convert.convert_rig(v16), new)
+        for m in new["meters"]:
+            self.assertIs(m["visible"], True)
+
     def test_a_split_spectrum_pane_shows_the_curve_and_the_input_is_left_as_it_was(self):
         new = new_rig()
         v14 = rig_14(new)
@@ -623,7 +640,7 @@ class Rig12(unittest.TestCase):
         before = json.dumps(v14, sort_keys=True)
         out = convert.convert_rig(v14)
         self.assertEqual(json.dumps(v14, sort_keys=True), before)
-        self.assertEqual(out["version"], 16)
+        self.assertEqual(out["version"], 17)
         for p in panes(out["meters"]):
             self.assertEqual(p["spectrum_view"], "spectrum")
             self.assertIs(p["sweep_reference"], True)
@@ -634,15 +651,15 @@ class Rig12(unittest.TestCase):
         self.assertIn("spectrograph_3d", [p["spectrum_view"] for p in panes(new["meters"])])
 
     def test_a_rig_file_without_meters_steps_its_version_alone(self):
-        for version in (14, 15):
+        for version in (14, 15, 16):
             doc = {"format": convert.RIG_FORMAT, "version": version, "peers": []}
-            self.assertEqual(convert.convert_rig(doc), {**doc, "version": 16})
+            self.assertEqual(convert.convert_rig(doc), {**doc, "version": 17})
 
     def test_another_version_is_refused(self):
         with self.assertRaises(ValueError):
             convert.convert_rig({"format": convert.RIG_FORMAT, "version": 10})
         with self.assertRaises(ValueError):
-            convert.convert_rig({"format": convert.RIG_FORMAT, "version": 17})
+            convert.convert_rig({"format": convert.RIG_FORMAT, "version": 18})
 
 
 class Backups(unittest.TestCase):

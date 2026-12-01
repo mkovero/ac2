@@ -43,6 +43,7 @@ pub fn dynamics_measurement() -> Measurement {
         polarity: Polarity::Normal,
         coherence_mask: None,
         phase_reference: None,
+        visible: true,
         eq: Vec::new(),
     }
 }

@@ -568,7 +568,7 @@ formats, the authorized-clients grammar.
 
 **Salvage of a 50, 51 or 52 folder** comes over whole, nothing noted on any measurement: its
 live curves as measured (polarity normal, no mask, no reference) and its panes on the home
-frequency range. Tested in `ac2-cli`: `salvage_rig::formats_50_to_52_come_back_whole` (a
+frequency range. Tested in `ac2-cli`: `salvage_rig::formats_50_to_53_come_back_whole` (a
 whole folder of each format, made from this build's save less what that format lacked,
 salvaged into a real daemon), and per measurement `salvage::read::tests::a_measurement_of_format_50_comes_over_with_no_stimulus`,
 `a_layout_of_format_51_comes_over_split_view_as_the_curve` and
@@ -614,6 +614,63 @@ meters with band limits):
   brings it back, and another app showing the same panes follows it once the wheel or keys
   rest.
 - Keys, plates, legends (`inv` on an inverted live curve) and Settings rows read as before.
+
+Then the binaries, start and checks as for 107.
+
+### Deploying PROTO 111 (one time)
+
+PROTO 111 keeps a measurement's live curves shown or hidden (**A**, **Shift+A**, the tree
+dot) with the measurement in the daemon, set by `meas.visible`: a hidden curve stays hidden
+after a restart and a session load, and every app showing the measurement hides it. Before,
+each app kept its own hidden set in `ui.toml`. Hiding still means what it did: the live
+curve leaves every pane (an SPL meter its wall), the row dims, the measurement keeps
+measuring. Only an operator's app can hide or show; a viewer sees what the operator chose.
+A 111 build refuses a 110 one at the protocol check, so every host and client (the Android
+viewer too) moves in one window.
+
+This is a pure 110 → 111 step: every host runs 110 (deploy log, 2026-12-01). On disk:
+
+| file | 110 → 111 | converter option |
+|---|---|---|
+| `rig.json` | 16 → 17: each rig meter gains `visible` (`true`, shown) | `--rig` |
+| session folders and the autosave (`session.json`) | 53 → 54: a measurement gains `visible` | none: the 111 daemon sets a 53 autosave aside as `autosave.v53` (`-<time>` when taken); `ac2 session salvage` brings a 50 to 53 folder back whole (below) |
+| the rig meters' log directory (`rig-logs`) | its manifest is a session manifest, 53 → 54 | none: set aside as `rig-logs.v53` by the same code as every earlier round; the rig meters start new logs, their Leq windows start again |
+| `ui.toml` (the apps) | no version: the `[layout]` `hidden` list is no longer read or written | none: an old `hidden` is an unknown key, dropped (logged), the rest of the layout loads (`prefs::tests::hidden_curves_left_in_the_file_are_dropped`) |
+
+Unchanged in this step: raw-capture sidecars (6), the calibration store (5), plan files (1),
+the SPL and band log formats, the authorized-clients grammar.
+
+**Salvage of a 53 folder** comes over whole, nothing noted, every curve shown, and keeps
+each transfer's polarity, coherence mask and phase reference (the reference moved to the
+new id of its measurement or trace; one whose curve did not come over is noted and
+dropped); a 50, 51 or 52 folder comes over as in the 110 round. Tested in `ac2-cli`:
+`salvage_rig::formats_50_to_53_come_back_whole` and
+`salvage::read::tests::a_measurement_of_format_53_keeps_how_its_curves_read`.
+
+**The converter run**, each host, the units stopped and disabled first as in the 110 round,
+as the daemon's user with its environment (copy `tools/proto-next/convert.py` to the host):
+
+- pupu and ketunkolo, as mui: `python3 convert.py --rig ~/.config/ac2/rig.json`
+- the meters: `sudo -u ac2 XDG_RUNTIME_DIR=/run/user/$(id -u ac2) python3 convert.py --rig /home/ac2/.config/ac2/rig.json`, then `sync`
+
+The original is kept as `rig.json.pre111` (a `.pre110` from the last round is left alone).
+A `rig.json` left unconverted is set aside by the 111 daemon as `rig.json.v16-<time>`
+(convert it and put it back). A second run changes nothing and exits 0.
+
+**Before the stop**: `ac2 spl leq export` every SPL meter, as in the 110 round.
+
+**What the operator sees change**:
+
+- Hidden curves from `ui.toml` are NOT carried: after the deploy every live curve is shown,
+  on every app, including any hidden before. Hide them again with **A**; from then on the
+  daemon keeps it.
+- Hiding on one app hides on every app showing that rig (ketunkolo's, a kiosk), and a
+  hidden curve stays hidden after a restart or a session load.
+- After salvage of `autosave.v53` every measurement is back as in the 110 round, now with
+  its polarity, mask and phase reference; nothing is hidden.
+- A viewer's app can no longer hide a curve for itself: the daemon refuses its **A**
+  (viewers may not edit).
+- Keys, plates and legends read as before.
 
 Then the binaries, start and checks as for 107.
 

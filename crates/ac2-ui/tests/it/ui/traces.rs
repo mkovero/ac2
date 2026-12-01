@@ -10,7 +10,7 @@ fn measurement_hidden_and_delete_confirm() {
     if !have_gpu("measurement_hidden_and_delete_confirm") {
         return;
     }
-    let _rig = Rig::start();
+    let rig = Rig::start();
     let mut h = harness(options());
     step_until(&mut h, "live frames", live);
     // On the transfer pane first: its row then only selects, the panes staying as they are.
@@ -22,8 +22,10 @@ fn measurement_hidden_and_delete_confirm() {
         a.state.rig.selected == Some(MeasId(2))
     });
     h.key_press(Key::A);
+    // The rig answers no command: it hides the curve as the daemon would on the app's call.
+    rig.set_visible(MeasId(2), false);
     step_until(&mut h, "delay tower hidden", |a| {
-        a.state.rig.hidden_meas.contains(&MeasId(2))
+        a.state.meas(MeasId(2)).is_some_and(|m| !m.visible)
     });
     let caption = h
         .state()

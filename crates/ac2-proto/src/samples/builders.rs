@@ -386,6 +386,7 @@ pub fn sweep_measurement() -> Measurement {
         polarity: Polarity::Normal,
         coherence_mask: None,
         phase_reference: None,
+        visible: true,
         eq: Vec::new(),
     }
 }
@@ -432,6 +433,7 @@ pub fn math_measurement() -> Measurement {
         polarity: Polarity::Normal,
         coherence_mask: None,
         phase_reference: None,
+        visible: true,
         eq: Vec::new(),
     }
 }
@@ -523,6 +525,7 @@ pub(super) fn measurement() -> Measurement {
         polarity: Polarity::Inverted,
         coherence_mask: Some(0.5),
         phase_reference: Some(CurveRef::Live { meas: MeasId(2) }),
+        visible: false,
         eq: Vec::new(),
     }
 }
@@ -574,6 +577,7 @@ pub(super) fn spectrum_measurement() -> Measurement {
         polarity: Polarity::Normal,
         coherence_mask: None,
         phase_reference: None,
+        visible: true,
         eq: Vec::new(),
     }
 }

@@ -175,6 +175,44 @@ fn a_measurement_of_format_52_comes_over_whole() {
     assert_eq!(layout.panes()[0].display.freq_hz, None);
 }
 
+/// A measurement of format 53 keeps how its live curves read (offset, polarity, coherence
+/// mask, phase reference by its old ids) and has no shown-or-hidden: it comes over whole,
+/// shown, nothing said.
+#[test]
+fn a_measurement_of_format_53_keeps_how_its_curves_read() {
+    let mut v = with_layout(current_pane(PaneContent::Nothing));
+    let o = v.as_object_mut().unwrap();
+    o.insert("offset".into(), json!(-3.0));
+    o.insert("polarity".into(), json!("inverted"));
+    o.insert("coherence_mask".into(), json!(0.5));
+    o.insert(
+        "phase_reference".into(),
+        json!({ "type": "live", "meas": 3 }),
+    );
+    o.insert("eq".into(), json!([]));
+    o.insert("next_run".into(), json!(1));
+    let m = old_meas(&v).unwrap();
+    assert!(m.notes.is_empty(), "{:?}", m.notes);
+    assert_eq!(
+        m.curves,
+        OldCurves {
+            offset: Db(-3.0),
+            polarity: Polarity::Inverted,
+            coherence_mask: Some(0.5),
+            phase_reference: Some(CurveRef::Live { meas: MeasId(3) }),
+            visible: true,
+        }
+    );
+    // One of this version's shape keeps its hidden curves.
+    v.as_object_mut()
+        .unwrap()
+        .insert("visible".into(), json!(false));
+    let m = old_meas(&v).unwrap();
+    assert!(m.notes.is_empty(), "{:?}", m.notes);
+    assert!(!m.curves.visible);
+    assert_eq!(m.curves.polarity, Polarity::Inverted);
+}
+
 /// A measurement of format 50 has no stimulus: it comes over whole, with none set and
 /// nothing to say (the app arms the rig's own settings and stores them on first use).
 #[test]

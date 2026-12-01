@@ -13,12 +13,12 @@ use std::path::{Path, PathBuf};
 
 use ac2_client::{Client, Endpoints};
 use ac2_proto::Command;
-use ac2_proto::MeasPolarityArgs;
 use ac2_proto::model::layout::{AxisSpan, PaneContent, PaneKind};
 use ac2_proto::model::{
-    ColourFamily, MathExpr, MeasKind, Measurement, Operand, Polarity, SessionRef, SpecLevel,
-    SpecResolution, TfAveraging, TraceOwner, Weighting, Window,
+    ColourFamily, CurveRef, MathExpr, MeasKind, Measurement, Operand, Polarity, SessionRef,
+    SpecLevel, SpecResolution, TfAveraging, TraceOwner, Weighting, Window,
 };
+use ac2_proto::{MeasCoherenceMaskArgs, MeasPhaseReferenceArgs, MeasPolarityArgs, MeasVisibleArgs};
 use serde_json::Value;
 
 use super::common::{client, document, fake_backend, rig_on, run_json as run, stream};
@@ -318,9 +318,10 @@ const ZOOM: AxisSpan = AxisSpan {
     hi: 8_000.0,
 };
 
-/// The format-23 fixture salvaged into this build, `TF 1` inverted and laid out on
-/// [`ZOOM`], saved, and the folder written as format `version` (50, 51 or 52) would have
-/// it: less what that version did not keep.
+/// The format-23 fixture salvaged into this build, `TF 1` inverted, masked at 0.5, its phase
+/// referred to its own live curve, hidden and laid out on [`ZOOM`], saved, and the folder
+/// written as format `version` (50 to 53) would have it: less what that version did not
+/// keep.
 async fn saved_as(version: u32, into: &Path) -> PathBuf {
     let r = rig(Some(vec![0, 1])).await;
     salvage(&r, 23).await;
@@ -331,6 +332,22 @@ async fn saved_as(version: u32, into: &Path) -> PathBuf {
     }))
     .await
     .unwrap();
+    for cmd in [
+        Command::MeasCoherenceMask(MeasCoherenceMaskArgs {
+            meas: tf.id,
+            below: Some(0.5),
+        }),
+        Command::MeasPhaseReference(MeasPhaseReferenceArgs {
+            meas: tf.id,
+            reference: Some(CurveRef::Live { meas: tf.id }),
+        }),
+        Command::MeasVisible(MeasVisibleArgs {
+            meas: tf.id,
+            visible: false,
+        }),
+    ] {
+        r.c.call(cmd).await.unwrap();
+    }
     let mut layout = ac2_proto::samples::pane_layout();
     for p in layout.panes_mut() {
         p.kind = PaneKind::Transfer;
@@ -353,12 +370,15 @@ async fn saved_as(version: u32, into: &Path) -> PathBuf {
     copy_dir(&r.dir.path().join("sessions/now"), &dir);
     let file = dir.join("session.json");
     let mut doc: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-    assert_eq!(doc["version"], 53, "this build's save");
+    assert_eq!(doc["version"], 54, "this build's save");
     doc["version"] = version.into();
     for m in doc["measurements"].as_array_mut().unwrap() {
         let o = m.as_object_mut().unwrap();
-        for k in ["polarity", "coherence_mask", "phase_reference"] {
-            assert!(o.remove(k).is_some(), "{k}");
+        assert!(o.remove("visible").is_some());
+        if version <= 52 {
+            for k in ["polarity", "coherence_mask", "phase_reference"] {
+                assert!(o.remove(k).is_some(), "{k}");
+            }
         }
         if version == 50 {
             o["config"].as_object_mut().unwrap().remove("stimulus");
@@ -368,7 +388,7 @@ async fn saved_as(version: u32, into: &Path) -> PathBuf {
                 for k in ["sweep_reference", "sweep_peaks", "min_max", "display"] {
                     p.remove(k);
                 }
-            } else {
+            } else if version == 52 {
                 p["display"].as_object_mut().unwrap().remove("freq_hz");
             }
         });
@@ -377,13 +397,15 @@ async fn saved_as(version: u32, into: &Path) -> PathBuf {
     dir
 }
 
-/// A folder a 107, 108 or 109 daemon saved (format 50, 51 or 52; the 110 daemon sets such
-/// an autosave aside) comes over whole: every measurement restored with nothing to say,
-/// its live curve as measured and its panes on the home frequency range.
+/// A folder a 107 to 110 daemon saved (format 50 to 53; the 111 daemon sets such an
+/// autosave aside) comes over whole: every measurement restored with nothing to say, shown.
+/// Before 53 its live curve reads as measured and its panes are on the home frequency
+/// range; a 53 one keeps its polarity, mask and phase reference (on the new id) and its
+/// panes' zoom.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn formats_50_to_52_come_back_whole() {
+async fn formats_50_to_53_come_back_whole() {
     let tmp = tempfile::tempdir().unwrap();
-    for version in [50, 51, 52] {
+    for version in [50, 51, 52, 53] {
         let dir = saved_as(version, tmp.path()).await;
         let r = rig(Some(vec![0, 1])).await;
         let (code, text) = run(&r.ep, &["session", "salvage", dir.to_str().unwrap()]).await;
@@ -401,11 +423,33 @@ async fn formats_50_to_52_come_back_whole() {
             );
         }
         let tf = meas(&r.c, "TF 1").await;
-        assert_eq!(tf.polarity, Polarity::Normal, "{version}");
+        assert!(tf.visible, "{version}");
         let layout = tf.layout.expect("the layout");
-        assert!(
-            layout.panes().iter().all(|p| p.display.freq_hz.is_none()),
-            "{version}"
-        );
+        if version <= 52 {
+            assert_eq!(
+                (tf.polarity, tf.coherence_mask, tf.phase_reference),
+                (Polarity::Normal, None, None),
+                "{version}"
+            );
+            assert!(
+                layout.panes().iter().all(|p| p.display.freq_hz.is_none()),
+                "{version}"
+            );
+        } else {
+            assert_eq!(
+                (tf.polarity, tf.coherence_mask, tf.phase_reference),
+                (
+                    Polarity::Inverted,
+                    Some(0.5),
+                    Some(CurveRef::Live { meas: tf.id })
+                ),
+            );
+            assert!(
+                layout
+                    .panes()
+                    .iter()
+                    .all(|p| p.display.freq_hz == Some(ZOOM))
+            );
+        }
     }
 }

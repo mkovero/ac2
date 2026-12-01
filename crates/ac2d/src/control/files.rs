@@ -664,6 +664,7 @@ impl Control {
                     .coherence_mask
                     .filter(|b| transfer && Measurement::coherence_mask_ok(*b)),
                 phase_reference: sm.phase_reference.filter(|_| transfer),
+                visible: sm.visible,
                 eq: sm.eq,
             };
             self.ensure_spl_log(&meas, None);

@@ -246,8 +246,8 @@ impl AppState {
 
     // ----- the selected curve: show / hide, delete ----------------------------------------
 
-    /// A: shows or hides the selected stored trace (the daemon keeps that), else the selected
-    /// measurement's live curves in every pane (this app's display only: it keeps measuring).
+    /// A: shows or hides the selected stored trace, else the selected measurement's live
+    /// curves in every pane (it keeps measuring). The daemon keeps either.
     pub(super) fn toggle_selected(&mut self, keymap: &crate::keys::Keymap, out: &mut Vec<Request>) {
         if let Some(id) = self.rig.selected_trace.filter(|_| self.keys_on_trace()) {
             self.toggle_shown(id, out);
@@ -257,16 +257,23 @@ impl AppState {
             self.warn(self.select_first("first"));
             return;
         };
-        self.toggle_meas_hidden(id, Some(keymap));
+        self.toggle_meas_hidden(id, Some(keymap), out);
     }
 
-    /// Shows or hides measurement `id`'s live curves (this app's display only).
-    pub(super) fn toggle_meas_hidden(&mut self, id: MeasId, keymap: Option<&crate::keys::Keymap>) {
-        let Some(name) = self.meas(id).map(|m| m.config.name.clone()) else {
+    /// Shows or hides measurement `id`'s live curves. The daemon keeps the choice with the
+    /// measurement: the curves go once its state says so, in every app showing it.
+    pub(super) fn toggle_meas_hidden(
+        &mut self,
+        id: MeasId,
+        keymap: Option<&crate::keys::Keymap>,
+        out: &mut Vec<Request>,
+    ) {
+        let Some(m) = self.meas(id) else {
             return;
         };
-        if self.rig.hidden_meas.remove(&id) {
-            self.toast(format!("{name} shown"));
+        let (name, visible) = (m.config.name.clone(), !m.visible);
+        let what = if visible {
+            format!("{name} shown")
         } else {
             let key = keymap
                 .and_then(|k| {
@@ -276,11 +283,13 @@ impl AppState {
                     )
                 })
                 .map_or_else(|| "its dot".to_owned(), |c| c.label());
-            self.toast(format!(
-                "{name} hidden: it keeps measuring · {key} shows it"
-            ));
-            self.rig.hidden_meas.insert(id);
-        }
+            format!("{name} hidden: it keeps measuring · {key} shows it")
+        };
+        self.call(
+            out,
+            Command::MeasVisible(ac2_proto::MeasVisibleArgs { meas: id, visible }),
+            what,
+        );
     }
 
     /// Shift+A: hides the selected measurement's whole group — its live curve, its stored
@@ -298,13 +307,13 @@ impl AppState {
             .filter(|t| ac2_scene::meas_list::group_of(t, &ms) == group)
             .cloned()
             .collect();
-        let live: Vec<MeasId> = ms
+        let live: Vec<(MeasId, bool, String)> = ms
             .iter()
             .filter(|m| match &m.config.kind {
                 MeasKind::Math { config } => config.owner == group,
                 _ => group == TraceOwner::Meas { meas: m.id },
             })
-            .map(|m| m.id)
+            .map(|m| (m.id, m.visible, m.config.name.clone()))
             .collect();
         let name = match group {
             TraceOwner::Meas { meas } => self
@@ -312,14 +321,16 @@ impl AppState {
                 .map_or_else(|| "the group".to_owned(), |m| m.config.name.clone()),
             TraceOwner::Imported => "Imported".to_owned(),
         };
-        let any_shown = traces.iter().any(|t| t.edit.visible)
-            || live.iter().any(|id| !self.rig.hidden_meas.contains(id));
-        for id in &live {
-            if any_shown {
-                self.rig.hidden_meas.insert(*id);
-            } else {
-                self.rig.hidden_meas.remove(id);
-            }
+        let any_shown =
+            traces.iter().any(|t| t.edit.visible) || live.iter().any(|(_, visible, _)| *visible);
+        for (meas, _, live_name) in live.into_iter().filter(|(_, v, _)| *v == any_shown) {
+            out.push(Request::Call {
+                what: format!("{live_name} {}", if any_shown { "hidden" } else { "shown" }),
+                cmd: Command::MeasVisible(ac2_proto::MeasVisibleArgs {
+                    meas,
+                    visible: !any_shown,
+                }),
+            });
         }
         for t in traces.into_iter().filter(|t| t.edit.visible == any_shown) {
             let mut edit = t.edit.clone();
@@ -421,7 +432,6 @@ impl AppState {
                     ac2_scene::meas_list::DELETE => OwnedTraces::Delete,
                     _ => return,
                 };
-                self.rig.hidden_meas.remove(&meas);
                 let mut what = match traces {
                     OwnedTraces::Keep => {
                         format!("{} deleted; its traces are under Imported", c.label)
@@ -596,7 +606,6 @@ impl AppState {
         match target {
             DeleteTarget::Trace(id) => self.delete_trace(id, label, out),
             DeleteTarget::Meas(meas) => {
-                self.rig.hidden_meas.remove(&meas);
                 // It owns nothing (else the three-answer question was asked).
                 let mut what = format!("{label} deleted");
                 self.stimulus_with_deleted(meas, &mut what, out);

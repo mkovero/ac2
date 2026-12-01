@@ -3,8 +3,8 @@
 //! Each top-level key is a section read on its own: one that cannot be read (a type this
 //! build changed, a value a person edited wrong) costs that section only, never the
 //! ceiling, the outputs, the monitor or the cues beside it. The rig meters are read one by
-//! one, and within a meter its display choices (colour, layout) on their own: a meter that
-//! has lost its colour still watches its limit.
+//! one, and within a meter its display choices (colour, layout, shown or hidden) on their
+//! own: a meter that has lost its colour still watches its limit.
 //!
 //! A rig meter is kept as [`RigMeter`], what the operator set for it, not as a session
 //! measurement: a field a session measurement gains (compare picks, display offsets, the
@@ -25,7 +25,7 @@ use serde_json::{Map, Value};
 use super::{RigMeter, RigSettings};
 
 pub(super) const FORMAT: &str = "ac2-rig-settings";
-pub(super) const VERSION: u32 = 16;
+pub(super) const VERSION: u32 = 17;
 
 /// The file as written: every section always present (`null` for none), so that a key
 /// missing on read is damage, not a default.
@@ -289,6 +289,12 @@ fn meter(v: Value, kept: &[RigMeter]) -> Result<(RigMeter, Vec<String>), String>
             notes.push(e);
             None
         });
+    // A meter whose choice cannot be read is shown: a level missing from the wall reads as
+    // a meter not working.
+    let visible = field::<bool>(&mut o, "visible").unwrap_or_else(|e| {
+        notes.push(e);
+        true
+    });
     notes.extend(
         o.keys()
             .map(|k| format!("{k}: not a rig meter setting this ac2d knows")),
@@ -300,6 +306,7 @@ fn meter(v: Value, kept: &[RigMeter]) -> Result<(RigMeter, Vec<String>), String>
             running,
             colour,
             layout,
+            visible,
         },
         notes,
     ))

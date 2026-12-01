@@ -159,64 +159,26 @@ impl AppState {
                 })
                 .collect(),
         });
-        // The hidden ones are the rig shown's: while another rig's message is handled, as
-        // they were.
-        let hidden = match self.others.visiting {
-            Some(_) => self.prefs.layout.hidden.clone(),
-            None => self.remembered_names(&self.rig.hidden_meas, &self.rig.pending.hidden),
-        };
         crate::prefs::LayoutPrefs {
             panes,
             maximized: self.layout.maximized,
             fullscreen: self.fullscreen,
             panes_only: self.panes_only,
-            hidden,
         }
     }
 
-    /// The names `ui.toml` keeps for the measurements `ids` (hidden) and the
-    /// names still waiting in `pending`. A name only when it is that measurement's alone: a
-    /// name several measurements share would apply to none of them in the next run
-    /// ([`Self::restore_meas_choices`]), and kept, it would come to mean whichever of them
-    /// was left once the others went. A deleted one's name must not hide a new one of that
-    /// name in a later run, so a waiting name is kept only while the daemon lists no
-    /// measurements at all (a stream reopening): until the daemon's state is known, all.
-    fn remembered_names(
-        &self,
-        ids: &BTreeSet<MeasId>,
-        pending: &BTreeSet<String>,
-    ) -> BTreeSet<String> {
-        if self.daemon().is_none() {
-            return pending.clone();
-        }
-        let ms = self.measurements();
-        let mut names: BTreeSet<String> = ms
-            .iter()
-            .filter(|m| ids.contains(&m.id))
-            .map(|m| &m.config.name)
-            .filter(|n| ms.iter().filter(|o| o.config.name == **n).count() == 1)
-            .cloned()
-            .collect();
-        if ms.is_empty() {
-            names.extend(pending.iter().cloned());
-        }
-        names
-    }
-
-    /// Hidden measurements remembered by name (`ui.toml`, or ones the daemon took away)
-    /// become ids once the daemon lists a measurement of that name; after that, a rename
-    /// keeps the choice on the measurement and a new one of an old name starts shown.
+    /// Folded measurements remembered by name (ones the daemon took away) become ids once
+    /// the daemon lists a measurement of that name; after that, a rename keeps the fold on
+    /// the measurement and a new one of an old name starts open.
     ///
     /// A name several measurements share applies to none of them, and is forgotten: the
-    /// name cannot say which was meant, and a hide is the riskier guess (a curve missing
-    /// from the plot reads as a measurement not working; one shown too many is seen and
-    /// hidden again with one key). Forgotten rather than kept waiting, so it never lands
-    /// later on whichever duplicate is left after the others are deleted or renamed. A
-    /// name no measurement has waits as a pane's remembered measurement does: while the
-    /// daemon lists none, or once listed (it comes back with a stream reopening).
+    /// name cannot say which was meant, and rows missing from the list read as traces lost.
+    /// Forgotten rather than kept waiting, so it never lands later on whichever duplicate
+    /// is left after the others are deleted or renamed. A name no measurement has waits as
+    /// a pane's remembered measurement does: while the daemon lists none, or once listed
+    /// (it comes back with a stream reopening).
     pub(in crate::state) fn restore_meas_choices(&mut self) {
-        let p = &self.rig.pending;
-        if self.daemon().is_none() || (p.hidden.is_empty() && p.folded.is_empty()) {
+        if self.daemon().is_none() || self.rig.pending.folded.is_empty() {
             return;
         }
         let ms: Vec<(MeasId, String)> = self
@@ -238,9 +200,6 @@ impl AppState {
                 }
             });
         };
-        resolve(&mut self.rig.pending.hidden, &mut self.rig.hidden_meas);
-        // A fold waits the same way, and a shared name folds none: rows missing from the
-        // list read as traces lost.
         let mut folded = BTreeSet::new();
         resolve(&mut self.rig.pending.folded, &mut folded);
         self.rig
@@ -422,8 +381,6 @@ impl AppState {
         self.view.range_band = prefs.range_band;
         self.view.sim_hints = prefs.sim_hints;
         self.view.jump_prominence_db = prefs.jump_prominence_db;
-        self.rig.hidden_meas.clear();
-        self.rig.pending.hidden = l.hidden.clone();
         self.prefs = prefs;
         self.restore_meas_choices();
     }

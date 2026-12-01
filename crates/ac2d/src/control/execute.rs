@@ -259,6 +259,13 @@ impl Control {
                 m.phase_reference = reference;
                 Ok(self.reply_meas(m))
             }
+            Command::MeasVisible(ac2_proto::MeasVisibleArgs { meas, visible }) => {
+                let mut m = self.meas(meas)?.clone();
+                // Display only, for every kind: the job runs on and its frames flow, so a
+                // hidden curve shown again is current at once.
+                m.visible = visible;
+                Ok(self.reply_meas(m))
+            }
             Command::MeasDelete { meas, traces } => self.meas_delete(meas, traces),
             Command::MeasEq { meas, edit } => self.meas_eq(peer, meas, edit),
             Command::MeasStart { meas } => self.meas_start(meas).map(ReplyBody::Measurement),
@@ -537,6 +544,7 @@ impl Control {
             polarity: ac2_proto::model::Polarity::Normal,
             coherence_mask: None,
             phase_reference: None,
+            visible: true,
             eq: Vec::new(),
         };
         let m = self.commit_meas_with_delay(m, None)?;

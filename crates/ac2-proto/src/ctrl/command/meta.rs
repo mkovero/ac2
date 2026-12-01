@@ -44,6 +44,7 @@ impl Command {
             Self::MeasPolarity { .. } => "meas.polarity",
             Self::MeasCoherenceMask { .. } => "meas.coherence_mask",
             Self::MeasPhaseReference { .. } => "meas.phase_reference",
+            Self::MeasVisible { .. } => "meas.visible",
             Self::MeasLayout { .. } => "meas.layout",
             Self::MeasDelete { .. } => "meas.delete",
             Self::MeasEq { .. } => "meas.eq",
@@ -190,6 +191,7 @@ impl Command {
             | Self::MeasPolarity { .. }
             | Self::MeasCoherenceMask { .. }
             | Self::MeasPhaseReference { .. }
+            | Self::MeasVisible { .. }
             | Self::MeasLayout { .. }
             | Self::MeasDelete { .. }
             | Self::MeasEq { .. }

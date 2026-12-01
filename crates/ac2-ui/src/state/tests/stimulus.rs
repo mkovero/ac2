@@ -916,7 +916,7 @@ fn delay_steps_need_the_live_curve() {
             .iter()
             .find(|m| m.config.name == "Main L")
             .map(|m| m.id);
-    t.st.rig.hidden_meas.insert(main.expect("Main L"));
+    t.set_visible(main.expect("Main L"), false);
     assert!(t.key("Ctrl+.").is_empty());
     assert!(
         t.last_toast().starts_with("Main L is hidden"),

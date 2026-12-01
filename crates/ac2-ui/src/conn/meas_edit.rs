@@ -18,6 +18,7 @@ pub fn target(cmd: &Command) -> Option<MeasId> {
         | Command::MeasPolarity(ac2_proto::MeasPolarityArgs { meas, .. })
         | Command::MeasCoherenceMask(ac2_proto::MeasCoherenceMaskArgs { meas, .. })
         | Command::MeasPhaseReference(ac2_proto::MeasPhaseReferenceArgs { meas, .. })
+        | Command::MeasVisible(ac2_proto::MeasVisibleArgs { meas, .. })
         | Command::MeasLayout { meas, .. }
         | Command::MeasEq { meas, .. }
         | Command::MeasStart { meas }

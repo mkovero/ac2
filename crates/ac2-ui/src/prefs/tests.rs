@@ -168,6 +168,22 @@ fn a_frequency_axis_left_in_the_file_is_dropped() {
     assert!(!r.to_toml().contains("freq_hz"));
 }
 
+/// Hidden live curves are kept by the daemon with their measurements, not here: a
+/// `hidden` under `[layout]` is an unknown key, dropped with the layout around it kept, and
+/// not written back.
+#[test]
+fn hidden_curves_left_in_the_file_are_dropped() {
+    let mut p = UiPrefs::default();
+    p.layout.panes = Some(two_panes());
+    let text = p
+        .to_toml()
+        .replace("[layout]\n", "[layout]\nhidden = [\"TF 2\"]\n");
+    assert!(text.contains("hidden"), "{text}");
+    let r = UiPrefs::from_toml(&text).expect("loads");
+    assert_eq!(r, p);
+    assert!(!r.to_toml().contains("hidden"));
+}
+
 #[test]
 fn an_unknown_setting_is_dropped_and_the_rest_kept() {
     let p = UiPrefs::from_toml("key_hints = false\nno_such_setting = true\n").expect("loads");
@@ -251,9 +267,13 @@ fn settings_now_the_measurements_are_dropped_and_the_rest_kept() {
                 [layout]\nfocus = 2\nhidden = [\"Sub\"]\ncompared = [\"Main\"]\n";
     let p = UiPrefs::from_toml(text).expect("loads");
     assert!(!p.key_hints);
-    assert_eq!(p.layout.hidden, ["Sub".to_owned()].into());
     let out = p.to_toml();
-    for gone in ["spectrograph_span_s", "spectrograph_colours", "compared"] {
+    for gone in [
+        "spectrograph_span_s",
+        "spectrograph_colours",
+        "compared",
+        "hidden",
+    ] {
         assert!(!out.contains(gone), "{out}");
     }
 }
@@ -438,7 +458,6 @@ fn layout_window_and_hold_round_trip() {
         maximized: true,
         fullscreen: true,
         panes_only: true,
-        hidden: ["TF 2".to_owned()].into(),
     };
     p.window = Some(WindowPrefs {
         width: 1600,
@@ -452,7 +471,6 @@ fn layout_window_and_hold_round_trip() {
         "focus = 2",
         "fullscreen = true",
         "panes_only = true",
-        "hidden = [\"TF 2\"]",
         "[layout.tree]",
         "split = \"row\"",
         "[[layout.panes]]",

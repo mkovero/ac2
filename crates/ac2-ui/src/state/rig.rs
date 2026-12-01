@@ -97,10 +97,6 @@ pub struct RigState {
     /// header → live curve → stored traces. Meaningful while it is the selected measurement
     /// and no stored trace has the keys ([`AppState::live_row_selected`]).
     pub selected_live: Option<MeasId>,
-    /// Measurements whose live curves this app hides: display only, they keep measuring.
-    /// By id: names may repeat, and hiding one `Main` must not hide another. `ui.toml`
-    /// keeps them by name ([`AppState::restore_meas_choices`]).
-    pub hidden_meas: BTreeSet<MeasId>,
     /// Groups of the measurement tree folded in this app (their rows not listed).
     pub collapsed: BTreeSet<ac2_proto::model::TraceOwner>,
     pub stimulus: Stimulus,
@@ -207,7 +203,6 @@ impl RigState {
             selected_trace: None,
             capturing: 0,
             selected_live: None,
-            hidden_meas: BTreeSet::new(),
             collapsed: BTreeSet::new(),
             stimulus: Stimulus::default(),
             sweep: SweepUi::default(),

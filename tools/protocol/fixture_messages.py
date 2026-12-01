@@ -244,6 +244,7 @@ SPL_MEASUREMENT = {
     "polarity": "normal",
     "coherence_mask": None,
     "phase_reference": None,
+    "visible": True,
     "eq": [],
 }
 
@@ -490,6 +491,7 @@ def measurement():
         "polarity": "inverted",
         "coherence_mask": 0.5,
         "phase_reference": {"type": "live", "meas": 2},
+        "visible": False,
         "eq": [],
     }
 
@@ -530,6 +532,7 @@ MATH_MEASUREMENT = {
     "polarity": "normal",
     "coherence_mask": None,
     "phase_reference": None,
+    "visible": True,
     "eq": [],
 }
 
@@ -596,6 +599,7 @@ SWEEP_MEASUREMENT = {
     "polarity": "normal",
     "coherence_mask": None,
     "phase_reference": None,
+    "visible": True,
     "eq": [],
 }
 
@@ -976,6 +980,7 @@ def requests():
             "meas.phase_reference",
             {"meas": 4, "reference": {"type": "trace", "trace": 7}},
         ),
+        req(120, "meas.visible", {"meas": 4, "visible": False}),
     ]
 
 

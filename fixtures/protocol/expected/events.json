@@ -450,6 +450,7 @@
      "type": "live",
      "meas": 2
     },
+    "visible": false,
     "eq": []
    }
   }
@@ -1159,6 +1160,7 @@
     "polarity": "normal",
     "coherence_mask": null,
     "phase_reference": null,
+    "visible": true,
     "eq": []
    }
   }
@@ -1225,6 +1227,7 @@
     "polarity": "normal",
     "coherence_mask": null,
     "phase_reference": null,
+    "visible": true,
     "eq": []
    }
   }
@@ -1506,6 +1509,7 @@
     "polarity": "normal",
     "coherence_mask": null,
     "phase_reference": null,
+    "visible": true,
     "eq": []
    }
   }
@@ -1694,6 +1698,7 @@
     "polarity": "normal",
     "coherence_mask": null,
     "phase_reference": null,
+    "visible": true,
     "eq": []
    }
   }

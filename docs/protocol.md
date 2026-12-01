@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 110`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 111`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -216,6 +216,7 @@ from the store.
 | `meas.polarity` | `meas`, `polarity: normal \| inverted` | `measurement` | |
 | `meas.coherence_mask` | `meas`, `below: f64 \| nil` | `measurement` | |
 | `meas.phase_reference` | `meas`, `reference: CurveRef \| nil` | `measurement` | |
+| `meas.visible` | `meas`, `visible: bool` | `measurement` | |
 | `meas.eq` | `meas`, `edit: EqEdit` | `measurement` | |
 | `meas.delete` | `meas`, `traces: keep \| delete` (what becomes of the stored traces and math traces it owns) | `ack` | |
 | `meas.start` | `meas` | `measurement` | |
@@ -834,6 +835,12 @@ on a measurement that is not a transfer one, which always holds `normal`, nil, n
 session file's that does not hold them is those on load. A reference whose curve is deleted
 later stays and draws no relative phase, as a pane's entry of it would.
 
+`meas.visible` shows or hides the measurement's live curves (`Measurement.visible`, `true`
+for a new one), on every client and in every pane that would draw them: display only, the
+job runs on and its frames keep coming, so a curve shown again is current at once. Any kind
+of measurement takes it; it is kept like the offset (sessions, the autosave, and a rig
+meter's in the rig settings; job, averages, `config_rev` and `edit_rev` untouched).
+
 `meas.eq` edits the measurement's EQ what-if sets (`Measurement.eq: [EqSet]`, transfer and
 sweep measurements; `docs/design/eq-overlay.md`); the job and `config_rev` are untouched.
 `EqEdit` (tagged by `type`): `new` {`name` \| nil (the next free `EQ n`), `realisation` \|
@@ -919,10 +926,10 @@ measurement rather than overwrite that change. `edit_rev` is the rev of the comm
 created the measurement or last changed its `config` (name, kind with all its settings,
 display ones included, scope); the daemon stamps it on every commit by comparing the
 configuration with the stored one, so a commit that leaves it (running, `grid_id`, colour,
-offset, polarity, coherence mask, phase reference, layout, EQ sets: a start or stop, a job restarted or moved to another grid, panes
+offset, polarity, coherence mask, phase reference, shown or hidden, layout, EQ sets: a start or stop, a job restarted or moved to another grid, panes
 laid out or pruned) leaves `edit_rev`, and a `meas.update` made before it still goes
 through: it writes none of those fields. `meas.colour`, `meas.offset`, `meas.polarity`,
-`meas.coherence_mask`, `meas.phase_reference`, `meas.layout` and `meas.eq` take no
+`meas.coherence_mask`, `meas.phase_reference`, `meas.visible`, `meas.layout` and `meas.eq` take no
 `edit_rev` base and are last write wins (`meas.eq put` names its set's
 `rev`). Every reply that carries a measurement carries it as committed, so a client making
 several configuration edits in a row takes the next `base` from the reply before, or from
@@ -2580,7 +2587,7 @@ AudioStopped | nil`; §4.1.1),
 what its job computes), `edit_rev` (the rev of the commit that created it or last
 changed its `config`: the `base` of `meas.update`), `rev` (the rev of its last commit,
 whatever changed: which of two copies, a reply and the mirror's, is the newer; never a base), `running`, `grid_id`, `colour`, `layout`, `offset`, `polarity`,
-`coherence_mask`, `phase_reference`, `eq`),
+`coherence_mask`, `phase_reference`, `visible`, `eq`),
 `delays` (`Delay`, §3.2 delay finder: one per transfer measurement, sorted by `meas`),
 `delay_findings` (`DelayFinding`: a transfer measurement's last finding, sorted by `meas`),
 `traces` (`TraceMeta`: `id`, `edit` {name, colour, visible, locked, order, offset,
@@ -3469,10 +3476,10 @@ need a magnitude. `auto` picks ac2 CSV when the first line starts with
 <dir>/spl/<name>.csv.mark    the SPL log's high-water mark (§7.4)
 ```
 
-`session.json`: `{format: "ac2-session", version: 53, saved_at, measurements:
+`session.json`: `{format: "ac2-session", version: 54, saved_at, measurements:
 [{id, config: MeasConfig, running, delay: {applied, nudged, tracking} | null, colour:
 ColourFamily | null, layout: PaneLayout | null, offset: Db, polarity: Polarity,
-coherence_mask: f64 | null, phase_reference: CurveRef | null, eq: [EqSet], next_run: u32}], spl_logs:
+coherence_mask: f64 | null, phase_reference: CurveRef | null, visible: bool, eq: [EqSet], next_run: u32}], spl_logs:
 [{meas, file, bands: file | null}], traces: [{meta: TraceMeta, grid: GridDef, file, mic_curve_points: [[Hz,
 dB]] | null}], walks: [WalkState], plans: [PlanSpec], remote_inputs: [RemoteInput]}` (JSON, field names as in this
 document; `plans` are the session's copies of the plans its walks walk; `remote_inputs` are

@@ -504,7 +504,8 @@ fn a_curve_without_a_pane_gets_one_in_its_measurements_layout() {
 fn a_curves_pane_is_never_added_to_panes_that_were_open() {
     let mut t = T::new();
     t.conn(mirror(tree_with_spectra()));
-    t.st.apply(Msg::ToggleMeasShown(MeasId(7)), &t.keys);
+    let r = t.st.apply(Msg::ToggleMeasShown(MeasId(7)), &t.keys);
+    t.answer(&r);
     assert_eq!(t.st.visible_panes().len(), 4, "the grid");
     assert_eq!(t.st.rig.choice.own_panes, None);
     let r = t.st.apply(Msg::SelectMath(MeasId(7)), &t.keys);

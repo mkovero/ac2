@@ -182,11 +182,13 @@ fn tree_dots_have_the_colours_of_their_curves() {
     }
     // Hidden: a ring of the same colour.
     let sub = curve("Sub");
-    t.st.apply(Msg::ToggleMeasShown(MeasId(2)), &t.keys);
+    let r = t.st.apply(Msg::ToggleMeasShown(MeasId(2)), &t.keys);
+    t.answer(&r);
     let rows = t.st.tree_rows();
     let row = rows.iter().find(|r| r.name == "Sub (live)").expect("row");
     assert_eq!(row.dot, Some((sub, false)));
-    t.st.apply(Msg::ToggleMeasShown(MeasId(6)), &t.keys);
+    let r = t.st.apply(Msg::ToggleMeasShown(MeasId(6)), &t.keys);
+    t.answer(&r);
     let rows = t.st.tree_rows();
     let row = rows.iter().find(|r| r.name == "pre ÷ post").expect("row");
     assert_eq!(row.dot.map(|d| d.1), Some(false));
@@ -246,14 +248,26 @@ fn the_tree_lists_what_each_measurement_owns_and_folds() {
     assert_eq!(tree_names(&t).len(), 9);
 }
 
+/// The measurements `r` shows (`true`) or hides.
+fn meas_visible(r: &[Request], visible: bool) -> usize {
+    r.iter()
+        .filter(|x| {
+            matches!(x, Request::Call { cmd: Command::MeasVisible(a), .. } if a.visible == visible)
+        })
+        .count()
+}
+
 /// Shift+A on a measurement hides its live curve, its stored traces and its math trace; again
-/// shows them.
+/// shows them. The daemon keeps all of it: nothing hides before its state says so.
 #[test]
 fn shift_a_hides_a_measurement_with_everything_under_it() {
     let mut t = T::new();
     t.conn(mirror(tree_state()));
     t.st.apply(Msg::SelectMeas(MeasId(1)), &t.keys);
     let r = t.key("Shift+A");
+    assert_eq!(meas_visible(&r, false), 2, "{r:?}");
+    assert!(!hidden_named(&t, "Main L"));
+    t.answer(&r);
     let hidden: Vec<TraceId> = r
         .iter()
         .filter_map(|x| match x {
@@ -268,13 +282,15 @@ fn shift_a_hides_a_measurement_with_everything_under_it() {
     assert!(hidden_named(&t, "Main L"));
     assert!(hidden_named(&t, "pre ÷ post"));
     assert!(!hidden_named(&t, "Sub"));
-    // The daemon hid them: Shift+A again shows the whole group.
-    let mut s = tree_state();
-    for tr in &mut s.traces[..2] {
-        tr.edit.visible = false;
-    }
-    t.conn(mirror(s));
+    // The daemon hid the traces too: Shift+A again shows the whole group.
+    t.remirror(|s| {
+        for tr in &mut s.traces[..2] {
+            tr.edit.visible = false;
+        }
+    });
     let r = t.key("Shift+A");
+    assert_eq!(meas_visible(&r, true), 2, "{r:?}");
+    t.answer(&r);
     let shown = r
         .iter()
         .filter(|x| {
@@ -495,20 +511,18 @@ fn tab_stops_on_live_curves_and_a_hides_them() {
     t.st.apply(Msg::SelectMeas(MeasId(1)), &t.keys);
     assert!(!t.st.live_row_selected());
     assert_eq!(tab(&mut t, "Tab"), "l1");
-    t.key("A");
-    assert!(
-        t.st.rig.hidden_meas.contains(&MeasId(1)),
-        "{}",
-        t.last_toast()
-    );
+    let r = t.key("A");
+    t.answer(&r);
+    assert!(t.st.meas(MeasId(1)).is_some_and(|m| !m.visible), "{r:?}");
     assert_eq!(tab(&mut t, "Tab"), "t3");
     assert_eq!(
         tab(&mut t, "Shift+Tab"),
         "l1",
         "a hidden live curve is still a stop"
     );
-    t.key("A");
-    assert!(!t.st.rig.hidden_meas.contains(&MeasId(1)));
+    let r = t.key("A");
+    t.answer(&r);
+    assert!(t.st.meas(MeasId(1)).is_some_and(|m| m.visible));
 
     let pane = t.st.layout.focus;
     t.st.apply(Msg::SelectMeas(MeasId(2)), &t.keys);

@@ -421,6 +421,7 @@ fn the_leq_log_exports_as_csv_in_a_new_folder() -> R {
                 polarity: ac2_proto::model::Polarity::Normal,
                 coherence_mask: None,
                 phase_reference: None,
+                visible: true,
                 eq: Vec::new(),
                 next_run: 1,
             }],

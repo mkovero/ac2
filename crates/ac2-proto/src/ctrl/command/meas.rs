@@ -1,6 +1,6 @@
-//! Arguments of the commands that set how a transfer measurement's curves read: display
-//! only, kept by the daemon with the measurement so every client draws the same. Each
-//! leaves the job, its averages, `config_rev` and `edit_rev`; last write wins.
+//! Arguments of the commands that set how a measurement's curves read: display only, kept
+//! by the daemon with the measurement so every client draws the same. Each leaves the job,
+//! its averages, `config_rev` and `edit_rev`; last write wins.
 
 use serde::{Deserialize, Serialize};
 
@@ -37,4 +37,14 @@ pub struct MeasPhaseReferenceArgs {
     /// The curve whose measured delay the panes it leads refer phase to: a live curve or
     /// stored trace of this rig; `None`: the first curve with a shared time base.
     pub reference: Option<CurveRef>,
+}
+
+/// Arguments of `meas.visible`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MeasVisibleArgs {
+    /// Measurement, of any kind.
+    pub meas: MeasId,
+    /// Whether its live curves are drawn; hidden, it keeps measuring.
+    pub visible: bool,
 }

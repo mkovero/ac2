@@ -518,7 +518,7 @@ pub enum Msg {
     Sessions(sessions_impl::SessionsMsg),
     /// A group's arrow in the measurement tree: folds or unfolds it.
     ToggleGroup(ac2_proto::model::TraceOwner),
-    /// A live curve's dot in the tree: shown / hidden (this app's display).
+    /// A live curve's dot in the tree: shown / hidden (kept by the daemon).
     ToggleMeasShown(MeasId),
     /// Ctrl+wheel on a pane: its level axis zooms by `factor` (> 1 in) about `about_db`.
     LevelZoom {

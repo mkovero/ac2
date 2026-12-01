@@ -301,10 +301,12 @@ fn a_hides_and_backspace_deletes_the_selected_measurement() -> R {
     };
     d.until("both curves", |s| names(s).len() == 2)?;
 
-    // Select the first in the list; A hides its curve.
+    // Select the first in the list; A hides its curve once the daemon keeps that.
     d.send(Msg::SelectMeas(first.id));
     d.key("A");
-    assert_eq!(names(&d.st), std::slice::from_ref(&second.config.name));
+    d.until("the first curve hidden", |s| {
+        names(s) == std::slice::from_ref(&second.config.name)
+    })?;
     let row =
         d.st.meas_rows()
             .into_iter()
@@ -336,8 +338,9 @@ fn a_hides_and_backspace_deletes_the_selected_measurement() -> R {
             .is_some_and(|m| m.running)
     );
     d.key("A");
-    assert_eq!(names(&d.st).len(), 2);
+    d.until("both curves again", |s| names(s).len() == 2)?;
     d.key("A");
+    d.until("the first curve hidden again", |s| names(s).len() == 1)?;
 
     // Backspace asks first; Enter, the stimulus's key, deletes nothing; Backspace again does.
     d.key("Backspace");
@@ -353,7 +356,6 @@ fn a_hides_and_backspace_deletes_the_selected_measurement() -> R {
     d.until("the first measurement gone", |s| {
         s.measurements().len() == 1 && s.meas(first.id).is_none()
     })?;
-    assert!(d.st.rig.hidden_meas.is_empty());
     assert!(d.st.meas(second.id).is_some_and(|m| m.running));
     // A pane never stands in another measurement for a deleted one: the other's row
     // dropped on the transfer pane shows it alone.

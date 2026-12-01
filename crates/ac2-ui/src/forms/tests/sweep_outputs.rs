@@ -122,6 +122,7 @@ fn sweep_edit_shows_its_outputs() {
         polarity: ac2_proto::model::Polarity::Normal,
         coherence_mask: None,
         phase_reference: None,
+        visible: true,
         eq: Vec::new(),
     };
     let e = Form::edit_sweep(&m, Some(&o), &names(&o), &outs()).expect("edit");

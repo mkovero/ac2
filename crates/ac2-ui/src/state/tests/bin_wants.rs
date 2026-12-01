@@ -201,9 +201,11 @@ fn what_keeps_the_grid_wants_no_stage() {
     });
     assert_eq!(stages(&t), [(1, 0)]);
     // Its curve hidden: the pane draws only stored traces.
-    t.st.apply(Msg::ToggleMeasShown(MeasId(1)), &t.keys);
+    let r = t.st.apply(Msg::ToggleMeasShown(MeasId(1)), &t.keys);
+    t.answer(&r);
     assert_eq!(stages(&t), []);
-    t.st.apply(Msg::ToggleMeasShown(MeasId(1)), &t.keys);
+    let r = t.st.apply(Msg::ToggleMeasShown(MeasId(1)), &t.keys);
+    t.answer(&r);
     assert_eq!(stages(&t), [(1, 0)]);
     // Smoothed: its columns are, its bins are not.
     let mut smoothed = at_bins();

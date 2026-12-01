@@ -43,7 +43,7 @@ store after the commit (never the clone made before it), so the caller's next `b
 current. `meas.update.base` is compared against `edit_rev`; a mismatch is `conflict` whose
 detail (`stale_meas`) carries the current `edit_rev`. The commands that change other fields
 (`meas.colour`, `meas.offset`, `meas.polarity`, `meas.coherence_mask`, `meas.phase_reference`,
-`meas.layout`, `meas.eq`, `meas.start`, `meas.stop`) take no
+`meas.visible`, `meas.layout`, `meas.eq`, `meas.start`, `meas.stop`) take no
 `edit_rev` base, are last write wins and leave `edit_rev`, as do the daemon's own commits of
 those fields (a job started or restarted on a new grid, a stream reopen, panes pruned when a
 measurement or trace they draw goes). Two configuration edits made on one base: the second
@@ -63,7 +63,7 @@ Because a configuration edit moves `edit_rev`, a second one built from the mirro
 first one's event arrives (a key repeat) would be refused. The app chains the edits of each
 measurement (`meas.update`,
 `meas.colour`, `meas.offset`, `meas.polarity`, `meas.coherence_mask`, `meas.phase_reference`,
-`meas.layout`, `meas.eq`, `meas.start`, `meas.stop`; each
+`meas.visible`, `meas.layout`, `meas.eq`, `meas.start`, `meas.stop`; each
 answers with the measurement as committed). An edit that carries a base (`meas.update`,
 `meas.eq put`) waits for the replies of the edits of that measurement in flight and takes
 its `base` from the newer (by `rev`) of the measurement the last reply carries and the
@@ -967,11 +967,13 @@ Every serde writer of the workspace was walked; stored formats that change shape
 | session format (PROTO 109) | 51 → 52 | a pane layout as in `rig.json` 15 | autosave of 51 set aside at start; `ac2 session salvage` reads it whole (split view → curve view) |
 | rig settings (`rig.json`, PROTO 110) | 15 → 16 | a pane layout's `display.freq_hz` (the frequency axis) | converter (`--rig`: `freq_hz` `null`, the home range) |
 | session format (PROTO 110) | 52 → 53 | a measurement's `polarity`, `coherence_mask` and `phase_reference`; a pane layout as in `rig.json` 16 | autosave of 52 set aside at start; `ac2 session salvage` reads a 50, 51 or 52 one whole (live curves as measured, panes on the home range) |
+| rig settings (`rig.json`, PROTO 111) | 16 → 17 | a rig meter's `visible` (its live curves shown or hidden, `meas.visible`) | converter (`--rig`: `visible` `true`) |
+| session format (PROTO 111) | 53 → 54 | a measurement's `visible` | autosave of 53 set aside at start; `ac2 session salvage` reads a 50 to 53 one whole, shown (a 53 one with its polarity, coherence mask and phase reference) |
 | authorized clients | grammar | role on every line (§3) | converter adds `operator` |
 | plan files (`plans/*.json`) | unversioned → `version: 1` | `Surface` tag `type` | converter |
 | trace export | v6 → v7 | sweep info, `ir` header and dynamics info carry `sample_rate_hz`, `lo_hz` / `hi_hz`, `type` tags; a `mic_curve` header's `imported_at` a string | none: older exports are refused (open question 1) |
 | network settings | 2, unchanged | no affected type | — |
-| `ui.toml` | unchanged | its own file types; rig ids already hex strings | — |
+| `ui.toml` | unchanged | its own file types; rig ids already hex strings; PROTO 111: its `hidden` names are no longer read (hiding is the daemon's) | — |
 
 CLI `--json` output and selftest reports follow the wire types and are not read back.
 

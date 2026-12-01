@@ -22,6 +22,7 @@ fn meas(id: u32, name: &str, kind: MeasKind) -> Measurement {
         polarity: ac2_proto::model::Polarity::Normal,
         coherence_mask: None,
         phase_reference: None,
+        visible: true,
         eq: Vec::new(),
     }
 }

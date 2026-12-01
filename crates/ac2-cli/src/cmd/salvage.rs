@@ -4,14 +4,17 @@
 //! ([`read`]); the daemon only ever reads its own version and checks each command as usual.
 //!
 //! Measurements first (math traces last: they name other measurements and traces), each
-//! with its colour, layout and delay; then each trace file imported, given its old
+//! with its colour, layout, delay and how its live curves read; then each trace file imported, given its old
 //! properties and filed under its measurement; then the measurements that were running are
 //! started where the open audio I/O captures their inputs. A summary names what was
 //! restored, what was skipped and every setting not read as saved.
 
 mod read;
 
-use ac2_proto::{DelaySetArgs, DelayTrackArgs};
+use ac2_proto::{
+    DelaySetArgs, DelayTrackArgs, MeasCoherenceMaskArgs, MeasPhaseReferenceArgs, MeasPolarityArgs,
+    MeasVisibleArgs,
+};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -19,8 +22,8 @@ use ac2_client::Client;
 use ac2_proto::Command;
 use ac2_proto::model::layout::{EntryRef, PaneContent, RigRef};
 use ac2_proto::model::{
-    ImportFormat, ImportRole, MathConfig, MathExpr, MathReference, MeasConfig, MeasKind, Operand,
-    PaneLayout, TraceEdit, TraceKind, TraceOwner,
+    CurveRef, ImportFormat, ImportRole, MathConfig, MathExpr, MathReference, MeasConfig, MeasKind,
+    Operand, PaneLayout, TraceEdit, TraceKind, TraceOwner,
 };
 use ac2_proto::units::{MeasId, TraceId};
 use serde::Serialize;
@@ -132,7 +135,7 @@ async fn restore(
     let mut meas_ids: HashMap<MeasId, MeasId> = HashMap::new();
     let mut trace_ids: HashMap<TraceId, TraceId> = HashMap::new();
     let mut running: Vec<(usize, MeasId, MeasKind)> = Vec::new();
-    let mut layouts: Vec<(usize, MeasId, PaneLayout)> = Vec::new();
+    let mut later = Later::default();
 
     let names: HashMap<MeasId, String> = plan
         .measurements
@@ -152,7 +155,7 @@ async fn restore(
             &mut items,
             &mut meas_ids,
             &mut running,
-            &mut layouts,
+            &mut later,
         )
         .await;
     }
@@ -177,7 +180,7 @@ async fn restore(
                         &mut items,
                         &mut meas_ids,
                         &mut running,
-                        &mut layouts,
+                        &mut later,
                     )
                     .await;
                 }
@@ -204,7 +207,7 @@ async fn restore(
         });
     }
     let old_ids: std::collections::HashSet<MeasId> = names.keys().copied().collect();
-    for (i, id, mut l) in layouts {
+    for (i, id, mut l) in later.layouts {
         // Each reference of this rig names a measurement or trace by its id in the old
         // session: one made again follows its new id, one not made again leaves the pane
         // (a graph pane left with no entry, or a meter pane, holds nothing). An id the old
@@ -227,6 +230,32 @@ async fn restore(
             .await
         {
             items[i].notes.push(format!("layout not set: {e}"));
+        }
+    }
+
+    for (i, id, old) in later.references {
+        // A curve not made again (or, of another rig, never this session's) cannot be
+        // referred to: dropped and said, as a pane's reference to it is.
+        let reference = match old {
+            CurveRef::Live { meas } => meas_ids.get(&meas).map(|&meas| CurveRef::Live { meas }),
+            CurveRef::Trace { trace } => trace_ids
+                .get(&trace)
+                .map(|&trace| CurveRef::Trace { trace }),
+        };
+        let Some(reference) = reference else {
+            items[i]
+                .notes
+                .push("its phase reference was not restored: dropped".into());
+            continue;
+        };
+        if let Err(e) = c
+            .call(Command::MeasPhaseReference(MeasPhaseReferenceArgs {
+                meas: id,
+                reference: Some(reference),
+            }))
+            .await
+        {
+            items[i].notes.push(format!("phase reference not set: {e}"));
         }
     }
 
@@ -325,7 +354,7 @@ async fn restore_meas(
     items: &mut Vec<Item>,
     meas_ids: &mut HashMap<MeasId, MeasId>,
     running: &mut Vec<(usize, MeasId, MeasKind)>,
-    layouts: &mut Vec<(usize, MeasId, PaneLayout)>,
+    later: &mut Later,
 ) {
     let mut notes = m.notes;
     let name = config.name.clone();
@@ -358,9 +387,14 @@ async fn restore_meas(
     {
         notes.push(format!("colour not set: {e}"));
     }
-    // Set once every measurement is made: its panes may be picked for one made later.
+    set_curves(c, id, &m.curves, &mut notes).await;
+    // Set once every measurement and trace is made: its panes and its phase reference may
+    // name one made later.
     if let Some(l) = m.layout {
-        layouts.push((items.len(), id, l));
+        later.layouts.push((items.len(), id, l));
+    }
+    if let Some(r) = m.curves.phase_reference {
+        later.references.push((items.len(), id, r));
     }
     if let Some(d) = m.delay {
         if d.applied.0 != 0.0 {
@@ -406,6 +440,62 @@ async fn restore_meas(
         restored: true,
         notes,
     });
+}
+
+/// What is set once every measurement and trace is made again, since it names them by
+/// their new ids: (report row, measurement, as the old session named it).
+#[derive(Default)]
+struct Later {
+    layouts: Vec<(usize, MeasId, PaneLayout)>,
+    references: Vec<(usize, MeasId, CurveRef)>,
+}
+
+/// How the old measurement's live curves read, onto the one made again as `id`; each
+/// setting left at what a new measurement has is not sent.
+async fn set_curves(c: &Client, id: MeasId, curves: &read::OldCurves, notes: &mut Vec<String>) {
+    let d = read::OldCurves::default();
+    let mut calls = Vec::new();
+    if curves.offset != d.offset {
+        calls.push((
+            "offset",
+            Command::MeasOffset {
+                meas: id,
+                offset: curves.offset,
+            },
+        ));
+    }
+    if curves.polarity != d.polarity {
+        calls.push((
+            "polarity",
+            Command::MeasPolarity(MeasPolarityArgs {
+                meas: id,
+                polarity: curves.polarity,
+            }),
+        ));
+    }
+    if curves.coherence_mask.is_some() {
+        calls.push((
+            "coherence mask",
+            Command::MeasCoherenceMask(MeasCoherenceMaskArgs {
+                meas: id,
+                below: curves.coherence_mask,
+            }),
+        ));
+    }
+    if !curves.visible {
+        calls.push((
+            "hidden",
+            Command::MeasVisible(MeasVisibleArgs {
+                meas: id,
+                visible: false,
+            }),
+        ));
+    }
+    for (what, cmd) in calls {
+        if let Err(e) = c.call(cmd).await {
+            notes.push(format!("{what} not set: {e}"));
+        }
+    }
 }
 
 /// Starts the measurements that were running, each only where the open audio I/O

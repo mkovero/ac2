@@ -27,6 +27,7 @@ mod dynamics;
 mod edit_chain;
 mod eq;
 mod harness;
+mod hidden_curves;
 mod ir_overlay;
 mod keep;
 mod link;

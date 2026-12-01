@@ -245,7 +245,8 @@ async fn session_meas_delay_trace_flow() -> R {
             "offset": 0.0,
             "polarity": "normal",
             "coherence_mask": null,
-            "phase_reference": null
+            "phase_reference": null,
+            "visible": true
         })
     );
     // Clearing panes it never had leaves it as it is.

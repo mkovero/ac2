@@ -50,6 +50,7 @@ pub(super) fn meter() -> SavedMeasurement {
         polarity: ac2_proto::model::Polarity::Normal,
         coherence_mask: None,
         phase_reference: None,
+        visible: true,
         eq: Vec::new(),
         next_run: 1,
     }
@@ -654,6 +655,7 @@ fn debounce_waits_for_quiet_and_caps_the_wait() {
             polarity: ac2_proto::model::Polarity::Normal,
             coherence_mask: None,
             phase_reference: None,
+            visible: true,
             eq: Vec::new(),
             next_run: 1,
         }],

@@ -34,6 +34,7 @@ mod file_wait;
 mod freq_axis;
 mod generator_rev;
 mod harmonics;
+mod hidden_curves;
 mod inputs;
 mod jack;
 mod leq;

@@ -1521,16 +1521,11 @@ trace (or **Tab** onto one) gives them to the measurement; a click on a trace (o
 the measurement. The tree shows which: the measurement row is filled while it has the keys,
 only outlined while a later-selected trace has them.
 
-- **A** on a measurement hides its live curve in every pane of this app (the measurement
-  keeps running; other clients still see it). Its list row says `hidden` (dimmed), its
-  pane title starts `TF 2 hidden`, the IR view says `TF 2 hidden — A shows it`. Hidden
-  measurements are remembered by name (`hidden = ["TF 2"]` under `[layout]` in `ui.toml`).
-  While the app runs, hiding follows the measurement itself: renaming it keeps it hidden,
-  a new one made under its old name starts shown, and of two measurements with the same
-  name **A** hides only the selected one. On the next start a remembered name hides the
-  one measurement of that name; a name two or more measurements share hides none of them
-  and is forgotten (the name cannot say which was meant), so such a duplicate is not
-  written to `ui.toml` either.
+- **A** on a measurement hides its live curve in every pane, on every app showing that rig
+  (the measurement keeps running; the daemon keeps it hidden with the measurement, in a
+  saved session and, for a rig meter, in the rig settings). Its list row says `hidden`
+  (dimmed), its pane title starts `TF 2 hidden`, the IR view says `TF 2 hidden — A shows
+  it`. The curve hides once the daemon has it; a viewer cannot hide one.
   A click on a legend row selects that curve, so click then **A** hides it.
 - **Shift+A** hides a measurement and everything under it (live curve, traces, math
   traces), and shows them all when all are hidden (with a trace selected: its group).
@@ -1588,8 +1583,7 @@ keys mean (focused, or the last one focused). A pane split off (**N**) starts wi
 settings of the pane it came from. They are saved with the pane in `ui.toml` and with a
 measurement's own panes, so its row brings them back on any app. The frequency axis is one
 for all panes, kept with the measurement's panes ([Zoom, pan and the level axis](#zoom-pan-and-the-level-axis)). The theme,
-the focus, a maximised or full-screen pane, folded rigs and groups and hidden live curves stay
-the app's.
+the focus, a maximised or full-screen pane and folded rigs and groups stay the app's.
 
 #### Layouts follow the measurement
 

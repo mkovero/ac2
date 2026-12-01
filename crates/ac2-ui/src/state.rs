@@ -612,7 +612,7 @@ impl AppState {
                     self.rig.collapsed.insert(g);
                 }
             }
-            Msg::ToggleMeasShown(id) => self.toggle_meas_hidden(id, None),
+            Msg::ToggleMeasShown(id) => self.toggle_meas_hidden(id, None, out),
             Msg::Choose(pick) => self.choose(pick, out),
             Msg::Sessions(m) => self.sessions_msg(m, out),
             Msg::RenameTrace(id) => {

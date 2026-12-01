@@ -111,6 +111,7 @@ pub(super) fn saved_of(
         polarity: m.polarity,
         coherence_mask: m.coherence_mask,
         phase_reference: m.phase_reference,
+        visible: m.visible,
         eq: m.eq.clone(),
         next_run,
     }
@@ -220,6 +221,7 @@ impl Control {
             }
             Command::MeasColour { meas, .. }
             | Command::MeasLayout { meas, .. }
+            | Command::MeasVisible(ac2_proto::MeasVisibleArgs { meas, .. })
             | Command::MeasDelete { meas, .. }
             | Command::MeasStart { meas }
             | Command::MeasStop { meas } => self.is_rig(*meas),
@@ -478,6 +480,7 @@ impl Control {
                 polarity: ac2_proto::model::Polarity::Normal,
                 coherence_mask: None,
                 phase_reference: None,
+                visible: sm.visible,
                 eq: Vec::new(),
             };
             self.ensure_spl_log(&m, None);

@@ -223,6 +223,7 @@ fn spectrum_and_rta_dialogs_set_averaging_and_edit_keeps_the_rest() {
         polarity: ac2_proto::model::Polarity::Normal,
         coherence_mask: None,
         phase_reference: None,
+        visible: true,
         eq: Vec::new(),
     };
     let mut f = Form::edit_spec(&m, &names(&o), Some(&o)).expect("edit");
@@ -292,6 +293,7 @@ fn a_spectrums_fft_size_and_window_are_editable() {
         polarity: ac2_proto::model::Polarity::Normal,
         coherence_mask: None,
         phase_reference: None,
+        visible: true,
         eq: Vec::new(),
     };
     let mut e = Form::edit_spec(&m, &names(&o), Some(&o)).expect("edit");
@@ -506,6 +508,7 @@ fn resolution_in_the_transfer_and_sweep_dialogs() {
         polarity: ac2_proto::model::Polarity::Normal,
         coherence_mask: None,
         phase_reference: None,
+        visible: true,
         eq: Vec::new(),
     };
     let mut e = Form::edit_spec(&m, &names(&o), Some(&o)).expect("edit");
@@ -564,6 +567,7 @@ fn resolution_in_the_transfer_and_sweep_dialogs() {
         polarity: ac2_proto::model::Polarity::Normal,
         coherence_mask: None,
         phase_reference: None,
+        visible: true,
         eq: Vec::new(),
     };
     let se = Form::edit_sweep(&sm, Some(&o), &names(&o), &outs()).expect("edit");
@@ -804,6 +808,7 @@ fn a_sweep_records_several_mics_picked_row_by_row() {
         polarity: ac2_proto::model::Polarity::Normal,
         coherence_mask: None,
         phase_reference: None,
+        visible: true,
         eq: Vec::new(),
     };
     let e = Form::edit_sweep(&m, Some(&o), &inputs, &outs()).expect("edit");

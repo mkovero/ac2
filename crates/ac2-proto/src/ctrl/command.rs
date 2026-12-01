@@ -12,7 +12,7 @@ mod walk;
 
 pub use delay::{DelayFindArgs, DelayInsertArgs, DelayNudgeArgs, DelaySetArgs, DelayTrackArgs};
 pub use import::{CalCurveImportArgs, CalSplElectricalArgs, TraceImportArgs, TraceTargetArgs};
-pub use meas::{MeasCoherenceMaskArgs, MeasPhaseReferenceArgs, MeasPolarityArgs};
+pub use meas::{MeasCoherenceMaskArgs, MeasPhaseReferenceArgs, MeasPolarityArgs, MeasVisibleArgs};
 pub use run::{DynamicsEnvelopeArgs, DynamicsRunArgs, SweepRunArgs};
 pub use sim::{SimFitArgs, SimMapArgs, SimRunArgs};
 pub use spl::SplBandLogGetArgs;
@@ -348,6 +348,9 @@ pub enum Command {
     /// Set a transfer measurement's phase reference ([`MeasPhaseReferenceArgs`]).
     #[serde(rename = "meas.phase_reference")]
     MeasPhaseReference(MeasPhaseReferenceArgs),
+    /// Show or hide a measurement's live curves ([`MeasVisibleArgs`]).
+    #[serde(rename = "meas.visible")]
+    MeasVisible(MeasVisibleArgs),
     /// Delete a measurement, and say what becomes of the stored traces and math traces
     /// it owns. Refused while a math trace that stays computes from it or from a trace
     /// deleted with it, and while a run of it (a sweep measurement) plays.

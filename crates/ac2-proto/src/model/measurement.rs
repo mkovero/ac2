@@ -797,6 +797,9 @@ pub struct Measurement {
     /// shared time base. The curve may have been deleted since, which reads as `None`.
     /// `None` on all but a transfer measurement.
     pub phase_reference: Option<CurveRef>,
+    /// Whether its live curves are drawn (`meas.visible`), on every client and in every pane:
+    /// display only, the job runs on and its frames flow either way.
+    pub visible: bool,
     /// EQ what-if sets (`meas.eq`), transfer and sweep measurements only.
     pub eq: Vec<super::EqSet>,
 }

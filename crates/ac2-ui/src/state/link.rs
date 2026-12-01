@@ -24,13 +24,9 @@ pub(crate) struct Pending {
     /// daemon's state is known, each takes the id of what has its name now (a daemon
     /// restarted numbers afresh), else keeps its id.
     pub(super) with_names: BTreeMap<PaneId, Vec<(Pick, String)>>,
-    /// Hidden measurements by name, waiting for the daemon to list one of that name: read
-    /// from `ui.toml`, or a hidden one the daemon took away (a stream reopening, a daemon
-    /// restarting renumbers them).
-    pub(super) hidden: BTreeSet<String>,
-    /// Folded measurements by name, waiting as the hidden ones do: a fold is the
-    /// operator's arrangement of the list, and a daemon restarting takes the ids it was
-    /// kept by.
+    /// Folded measurements by name, waiting for the daemon to list one of that name: a fold
+    /// is the operator's arrangement of the list, and a daemon restarting (or a stream
+    /// reopening) takes the ids it was kept by.
     pub(super) folded: BTreeSet<String>,
 }
 
@@ -548,24 +544,14 @@ impl AppState {
                 }
             }
         }
-        // Hidden ones wait by name as a pane's measurement does, unless one
-        // that stays has that name: it is another measurement, and the choice was not its.
+        // Folded ones wait by name as a pane's measurement does, unless one that stays has
+        // that name: it is another measurement, and the choice was not its.
         let staying: BTreeSet<String> = self
             .measurements()
             .iter()
             .filter(|m| !gone(m.id))
             .map(|m| m.config.name.clone())
             .collect();
-        let pending = &mut self.rig.pending.hidden;
-        self.rig.hidden_meas.retain(|id| {
-            if !gone(*id) {
-                return true;
-            }
-            if let Some(n) = names.get(id).filter(|n| !staying.contains(*n)) {
-                pending.insert(n.clone());
-            }
-            false
-        });
         let folded = &mut self.rig.pending.folded;
         self.rig.collapsed.retain(|g| {
             let TraceOwner::Meas { meas } = g else {

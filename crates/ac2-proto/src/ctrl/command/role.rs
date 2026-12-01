@@ -103,6 +103,7 @@ impl Command {
             | Self::MeasPolarity { .. }
             | Self::MeasCoherenceMask { .. }
             | Self::MeasPhaseReference { .. }
+            | Self::MeasVisible { .. }
             | Self::MeasLayout { .. }
             | Self::MeasDelete { .. }
             | Self::MeasEq { .. }

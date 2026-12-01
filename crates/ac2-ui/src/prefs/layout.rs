@@ -397,8 +397,6 @@ pub(super) struct LayoutFile {
     fullscreen: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     panes_only: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    hidden: Vec<String>,
     /// Last: tables.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tree: Option<NodeFile>,
@@ -482,7 +480,6 @@ impl LayoutFile {
             maximized: self.maximized,
             fullscreen: self.fullscreen,
             panes_only: self.panes_only,
-            hidden: self.hidden.into_iter().collect(),
         }
     }
 
@@ -492,7 +489,6 @@ impl LayoutFile {
             maximized: l.maximized,
             fullscreen: l.fullscreen,
             panes_only: l.panes_only,
-            hidden: l.hidden.iter().cloned().collect(),
             tree: l.panes.as_ref().map(|p| NodeFile::of(&p.root)),
             panes: l
                 .panes

@@ -254,6 +254,7 @@ fn no_delay_estimate_says_why() {
         polarity: ac2_proto::model::Polarity::Normal,
         coherence_mask: None,
         phase_reference: None,
+        visible: true,
         eq: Vec::new(),
     };
     let mut d = Delay::zero(m.id, Rev(1));

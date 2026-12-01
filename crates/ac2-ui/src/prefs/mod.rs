@@ -33,7 +33,6 @@
 //! focus = 2
 //! maximized = true
 //! fullscreen = true
-//! hidden = ["TF 2"]
 //! compared = ["Main R"]
 //!
 //! [layout.tree]
@@ -178,8 +177,6 @@ pub struct LayoutPrefs {
     pub fullscreen: bool,
     /// With `fullscreen`: the panes alone, no top bar or lists (F's second step).
     pub panes_only: bool,
-    /// Measurements whose live curves are hidden (A), by name.
-    pub hidden: BTreeSet<String>,
 }
 
 /// The pane tree as left.

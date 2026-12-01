@@ -164,7 +164,8 @@ fn the_transfer_pane_draws_its_measurements_group_only() {
     assert_eq!(legend(&t), ["L ÷ tower", "Main L", "t10", "t13"]);
     // A hidden measurement leaves its live curve out; its group stays.
     t.st.apply(Msg::SelectMeas(MeasId(1)), &t.keys);
-    t.key("A");
+    let r = t.key("A");
+    t.answer(&r);
     assert_eq!(legend(&t), ["L ÷ tower", "t10", "t13"]);
 }
 
@@ -617,9 +618,11 @@ fn a_stopped_transfer_measurement_keeps_its_curve_tagged() {
         t.key("Shift+G");
     }
     t.st.apply(Msg::SelectMeas(MeasId(1)), &t.keys);
-    t.key("A");
+    let r = t.key("A");
+    t.answer(&r);
     assert_eq!(legend(&t), ["t10"]);
-    t.key("A");
+    let r = t.key("A");
+    t.answer(&r);
 
     s.measurements[1].running = true;
     t.conn(mirror(s));
@@ -710,14 +713,16 @@ fn a_legend_row_click_selects_its_curve_for_a() {
     }
     // A on a compared measurement picked in the legend hides it there.
     click(&mut t, "Delay tower");
-    t.key("A");
+    let r = t.key("A");
+    t.answer(&r);
     assert!(
         t.last_toast().starts_with("Delay tower hidden"),
         "{}",
         t.last_toast()
     );
     assert!(!legend(&t).contains(&"Delay tower".to_owned()));
-    t.key("A");
+    let r = t.key("A");
+    t.answer(&r);
     assert!(legend(&t).contains(&"Delay tower".to_owned()));
     // A on a compared capture picked in the legend asks the daemon to hide that trace.
     click(&mut t, "t11");

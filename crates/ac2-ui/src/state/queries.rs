@@ -66,9 +66,10 @@ impl AppState {
         self.meas(self.rig.selected?)
     }
 
-    /// Whether `m`'s live curves are hidden in this app.
+    /// Whether `m`'s live curves are hidden: the measurement's own setting, kept by its
+    /// daemon, so every app showing it hides the same.
     pub fn meas_hidden(&self, m: &Measurement) -> bool {
-        self.rig.hidden_meas.contains(&m.id)
+        !m.visible
     }
 
     /// The keys that act on "the selected curve" (Delete, A) act on the selected stored

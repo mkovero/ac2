@@ -86,7 +86,7 @@ fn seeded() -> Seeded {
 }
 
 /// The format version this build reads.
-const VERSION: u32 = 16;
+const VERSION: u32 = 17;
 
 /// A rig settings file of the current version holding the seeded settings and `meters`.
 fn file_with_meters(s: &Seeded, meters: Value) -> Value {
@@ -123,7 +123,8 @@ fn meter_json(s: &Seeded) -> Value {
         "config": s.meter,
         "running": true,
         "colour": null,
-        "layout": null
+        "layout": null,
+        "visible": true
     })
 }
 
@@ -265,11 +266,13 @@ fn unreadable_meters_keep_the_ceiling_monitor_and_artnet() {
     drop(c);
     h.shutdown();
 
-    // One meter of a shape this build does not know, and one whose layout it cannot read
-    // (a pane type that changed): the first is lost, the second meters without its layout.
+    // One meter of a shape this build does not know, and one whose layout and shown choice
+    // it cannot read (a pane type that changed): the first is lost, the second meters
+    // without its layout, shown.
     let dir = tempfile::tempdir().unwrap();
     let mut bad_layout = meter.clone();
     bad_layout["layout"] = json!({ "a pane": "of another build" });
+    bad_layout["visible"] = json!("no");
     let unknown = json!({ "id": 2, "config": { "kind": "a later kind" }, "running": true });
     write_with_meters(dir.path(), &s, json!([bad_layout, unknown]));
     let h = start("rig-file-meter", dir.path());
@@ -280,9 +283,15 @@ fn unreadable_meters_keep_the_ceiling_monitor_and_artnet() {
     assert_eq!(ids, [MeasId(1)]);
     assert_eq!(st.measurements[0].config, s.meter);
     assert_eq!(st.measurements[0].layout, None);
+    assert!(st.measurements[0].visible);
     let d = damage(&st);
     assert!(
         d.reason.contains("meters: meter 1: layout:"),
+        "{}",
+        d.reason
+    );
+    assert!(
+        d.reason.contains("meters: meter 1: visible:"),
         "{}",
         d.reason
     );

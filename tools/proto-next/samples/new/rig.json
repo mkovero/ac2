@@ -776,7 +776,8 @@
         "ratio": 0.625,
         "type": "split"
       },
-      "running": true
+      "running": true,
+      "visible": true
     }
   ],
   "monitor_at_start": true,
@@ -824,5 +825,5 @@
     }
   ],
   "sacn_target": null,
-  "version": 16
+  "version": 17
 }

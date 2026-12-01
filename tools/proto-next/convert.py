@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""One-shot converter of a host's stored files to the PROTO 110 shapes.
+"""One-shot converter of a host's stored files to the PROTO 111 shapes.
 
-Run once per host with the old daemon stopped, before the first start of a 110 daemon
-(a 105 host's files, a 106 host's rig.json, recordings and logs, and a 107, 108 or 109
-host's rig.json and recordings alike). A 105 host takes every option:
+Run once per host with the old daemon stopped, before the first start of a 111 daemon
+(a 105 host's files, a 106 host's rig.json, recordings and logs, a 107, 108 or 109
+host's rig.json and recordings, and a 110 host's rig.json alike). A 105 host takes every option:
 
     python3 tools/proto-next/convert.py --rig ~/.config/ac2/rig.json \
         --cal ~/.config/ac2/calibrations.json --plans ~/.local/share/ac2/plans \
@@ -13,7 +13,8 @@ host's rig.json and recordings alike). A 105 host takes every option:
 A 106 host takes `--rig`, `--recordings` and `--logs`: of the 106 round's files only
 rig.json changed; the raw-capture sidecars and the SPL and band logs changed too. A 107,
 108 or 109 host takes `--rig` and `--recordings`: of its files only rig.json and the
-raw-capture sidecars changed (a 108 or 109 host's sidecars are reported current).
+raw-capture sidecars changed (a 108 or 109 host's sidecars are reported current). A 110
+host takes `--rig` alone.
 
 A daemon of 106 or later started before that sets an old authorized-clients file aside as
 `authorized_clients.damaged-<time>`: convert that file and put it back as
@@ -35,7 +36,7 @@ which its unit counts as a clean exit and does not restart.
 
 Each file is rewritten atomically; the original is kept beside it as `<name>.pre106` (the
 name the first run of this converter gave its backups; a sidecar: `<name>.pre108`;
-rig.json: `<name>.pre110`; `.1`, `.2`, … appended when an earlier run's backup is there:
+rig.json: `<name>.pre111`; `.1`, `.2`, … appended when an earlier run's backup is there:
 none is ever written over).
 A file already in the new shape is left alone, so a second run changes nothing and exits 0.
 A directory argument (`--plans`, `--logs`) in which no file is of a kind this converts, none
@@ -45,7 +46,7 @@ wrong path (`~` under `sudo -u` is the invoking user's home), and the files left
 be set aside by the new daemon. A directory with every file already converted prints
 `<dir>: <n> already converted`. Covers, per file:
 
-- rig.json (rig settings) 11, 12, 13, 14 or 15 -> 16. 11 or 12 -> 13: `monitor_session` ->
+- rig.json (rig settings) 11, 12, 13, 14, 15 or 16 -> 17. 11 or 12 -> 13: `monitor_session` ->
   `monitor_stream`; a band transfer's bands tagged by `type`, not `status`; a paired rig without `data` (its data
   endpoint is the port after `ctrl`); a pane layout's `levels` and `plates` written out
   where missing (none set, every plate at its default place and size); every rig id (a
@@ -61,9 +62,11 @@ be set aside by the new daemon. A directory with every file already converted pr
   Leq columns without history, the legend shown), what a pane showed before it kept them,
   and a spectrum pane split over its spectrograph
   (`spectrum_spectrograph`, a view no longer offered) shows the curve (`spectrum`).
-  15 -> 16 (a 109 daemon's file, and the last step of every older one): every pane's
+  15 -> 16 (a 109 daemon's file, and a step of every older one): every pane's
   `display` gains `freq_hz: null`, the frequency axis on the home range of the rig's rate
-  (the app kept its zoom to itself before).
+  (the app kept its zoom to itself before). 16 -> 17 (a 110 daemon's file, and the last
+  step of every older one): every rig meter gains `visible: true`, shown (an app hid a
+  curve in its own `ui.toml` before, which this does not read).
 - calibration store 4 -> 5: an input's `InputKind` tagged by `type`, not `kind`; an
   electrical calibration's `loading` written out (`null`, unloaded) where missing; every
   `calibrated_at` and `imported_at` a decimal string.
@@ -126,11 +129,11 @@ AUTH_ROLES = ("operator", "viewer")
 RAW_FORMAT = "ac2-raw-capture"
 RAW_SUFFIX = ".ac2rec.json"
 # Originals of the 106 round's files, of the 108 round's sidecars (a 107 round's sidecar
-# backup beside one is `.pre107`) and of the 110 round's rig.json (a 109 round's backup
-# beside one is `.pre109`).
+# backup beside one is `.pre107`) and of the 111 round's rig.json (an earlier round's
+# backup beside one is `.pre109` or `.pre110`).
 PRE106 = ".pre106"
 PRE108 = ".pre108"
-PRE110 = ".pre110"
+PRE111 = ".pre111"
 
 
 def retag(obj, old):
@@ -232,22 +235,24 @@ def electrical_loading(node):
 
 
 def convert_rig(doc):
-    """The rig settings document in format 16; raises ValueError on another version."""
+    """The rig settings document in format 17; raises ValueError on another version."""
     if doc.get("format") != RIG_FORMAT:
         raise ValueError(f"not {RIG_FORMAT}")
     version = doc.get("version")
-    if version == 16:
+    if version == 17:
         return None
+    if version == 16:
+        return rig_16_to_17(doc)
     if version == 15:
-        return rig_15_to_16(doc)
+        return rig_16_to_17(rig_15_to_16(doc))
     if version == 14:
-        return rig_15_to_16(rig_14_to_15(doc))
+        return rig_16_to_17(rig_15_to_16(rig_14_to_15(doc)))
     if version == 13:
-        return rig_15_to_16(rig_14_to_15(rig_13_to_14(doc)))
+        return rig_16_to_17(rig_15_to_16(rig_14_to_15(rig_13_to_14(doc))))
     if version == 12:
-        return rig_15_to_16(rig_14_to_15(rig_13_to_14(rig_12_to_13(doc))))
+        return rig_16_to_17(rig_15_to_16(rig_14_to_15(rig_13_to_14(rig_12_to_13(doc)))))
     if version != 11:
-        raise ValueError(f"format version {version!r}; this converter reads 11 to 15")
+        raise ValueError(f"format version {version!r}; this converter reads 11 to 16")
     out = {}
     for key, value in doc.items():
         out["monitor_stream" if key == "monitor_session" else key] = value
@@ -262,7 +267,7 @@ def convert_rig(doc):
     rig_ids(out.get("monitor_stream"))
     dmx_snaps(out.get("meters"))
     out["version"] = 12
-    return rig_15_to_16(rig_14_to_15(rig_13_to_14(rig_12_to_13(out))))
+    return rig_16_to_17(rig_15_to_16(rig_14_to_15(rig_13_to_14(rig_12_to_13(out)))))
 
 
 def rig_12_to_13(doc):
@@ -363,6 +368,19 @@ def rig_15_to_16(doc):
     if "meters" in doc:
         out["meters"] = pane_freq(doc["meters"])
     out["version"] = 16
+    return out
+
+
+def rig_16_to_17(doc):
+    """Format 16 -> 17: every rig meter gains `visible`, `true` (the file kept no hidden
+    meter before: an app kept that to itself); nothing else changes."""
+    out = dict(doc)
+    if "meters" in doc:
+        out["meters"] = [
+            {**m, "visible": m.get("visible", True)} if isinstance(m, dict) else m
+            for m in doc["meters"]
+        ]
+    out["version"] = 17
     return out
 
 
@@ -865,7 +883,7 @@ def convert_all(args):
     """Every job `args` names, the daemon's lock held: 1 when any failed."""
     # Each job: (file, rewrite, convert, backup suffix, the directory argument it was found
     # under or None).
-    jobs = [(p, rewrite, convert_rig, PRE110, None) for p in args.rig]
+    jobs = [(p, rewrite, convert_rig, PRE111, None) for p in args.rig]
     jobs += [(p, rewrite, convert_cal, PRE106, None) for p in args.cal]
     jobs += [(p, rewrite_auth, None, PRE106, None) for p in args.auth]
     dirs = []

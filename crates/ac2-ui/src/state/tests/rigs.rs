@@ -158,7 +158,6 @@ fn selection_and_choices_stay_with_their_rig() {
     let mut t = two_rigs();
     to(&mut t, PUPU, mirror(with_spl()));
     t.st.others.background[0].selected = Some(MeasId(4));
-    t.st.others.background[0].hidden_meas.insert(MeasId(2));
     assert_eq!(t.st.rig.selected, Some(MeasId(1)));
     t.st.apply(Msg::SelectMeas(MeasId(2)), &t.keys);
     assert_eq!(t.st.rig.selected, Some(MeasId(2)));
@@ -166,8 +165,6 @@ fn selection_and_choices_stay_with_their_rig() {
     t.remirror(|s| s.measurements.retain(|m| m.id != MeasId(4)));
     let p = pupu(&t);
     assert_eq!(p.selected, Some(MeasId(4)));
-    assert!(p.hidden_meas.contains(&MeasId(2)));
-    assert!(t.st.rig.hidden_meas.is_empty());
     // Pupu's daemon drops measurement 1: the active rig's selection stays.
     let mut s = with_spl();
     s.measurements.retain(|m| m.id != MeasId(1));

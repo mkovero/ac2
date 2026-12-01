@@ -136,6 +136,20 @@ impl Rig {
             .unwrap_or_else(|| panic!("{name} takes no peak mode")) = mode;
     }
 
+    /// Measurement `id` shown or hidden in the state the app mirrors from its next pass on:
+    /// the rig answers no command, so a test hides a curve as the daemon would on the app's
+    /// `meas.visible`.
+    pub fn set_visible(&self, id: MeasId, visible: bool) {
+        let mut inner = self.inner.borrow_mut();
+        let state = Arc::make_mut(&mut inner.state);
+        let m = state
+            .measurements
+            .iter_mut()
+            .find(|m| m.id == id)
+            .unwrap_or_else(|| panic!("no measurement {id}"));
+        m.visible = visible;
+    }
+
     /// The generator in the state the app is about to mirror: armed (sounding when
     /// `firing`) with `settings`, by no client the app knows.
     pub fn set_generator(&self, settings: ac2_proto::model::GeneratorSettings, firing: bool) {

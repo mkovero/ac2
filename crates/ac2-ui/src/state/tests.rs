@@ -64,6 +64,7 @@ fn meas(id: u32, name: &str, kind: MeasKind) -> Measurement {
         polarity: ac2_proto::model::Polarity::Normal,
         coherence_mask: None,
         phase_reference: None,
+        visible: true,
         eq: Vec::new(),
     }
 }
@@ -481,9 +482,17 @@ impl T {
         });
     }
 
+    /// Measurement `id` shown or hidden, as the next mirror shows it.
+    fn set_visible(&mut self, id: MeasId, visible: bool) {
+        self.remirror(|s| {
+            if let Some(m) = s.measurements.iter_mut().find(|m| m.id == id) {
+                m.visible = visible;
+            }
+        });
+    }
+
     /// What the daemon makes of the measurement calls in `r` (display, offset, curve
-    /// settings), as
-    /// its mirror then shows: the success toast each names, as the reply brings it.
+    /// settings, shown or hidden), as its mirror then shows: the success toast each names, as the reply brings it.
     fn answer(&mut self, r: &[Request]) {
         for r in r {
             let Request::Call { cmd, what } = r else {
@@ -518,6 +527,9 @@ impl T {
                             m.coherence_mask = below;
                         }
                     });
+                }
+                Command::MeasVisible(ac2_proto::MeasVisibleArgs { meas, visible }) => {
+                    self.set_visible(meas, visible);
                 }
                 Command::MeasPhaseReference(ac2_proto::MeasPhaseReferenceArgs {
                     meas,

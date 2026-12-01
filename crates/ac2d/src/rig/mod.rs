@@ -45,6 +45,8 @@ pub(crate) struct RigMeter {
     pub(crate) colour: Option<ColourFamily>,
     /// The panes clients show while it is selected; `None`: none of its own.
     pub(crate) layout: Option<PaneLayout>,
+    /// Whether its live curves are drawn (its level on the meter wall).
+    pub(crate) visible: bool,
 }
 
 impl RigMeter {
@@ -56,6 +58,7 @@ impl RigMeter {
             running: m.running,
             colour: m.colour,
             layout: m.layout.clone(),
+            visible: m.visible,
         }
     }
 
@@ -72,6 +75,7 @@ impl RigMeter {
             polarity: ac2_proto::model::Polarity::Normal,
             coherence_mask: None,
             phase_reference: None,
+            visible: self.visible,
             eq: Vec::new(),
             // An SPL meter makes no runs.
             next_run: 1,
@@ -559,6 +563,7 @@ mod tests {
             running: true,
             colour: None,
             layout: None,
+            visible: true,
         }
     }
 

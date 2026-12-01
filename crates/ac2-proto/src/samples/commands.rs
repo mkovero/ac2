@@ -542,6 +542,10 @@ pub fn commands() -> Vec<Command> {
                 trace: crate::units::TraceId(7),
             }),
         }),
+        Command::MeasVisible(crate::MeasVisibleArgs {
+            meas: MeasId(4),
+            visible: false,
+        }),
     ])
     .collect()
 }
