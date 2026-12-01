@@ -1176,7 +1176,7 @@ sweep or dynamics measurement plays its own and keeps none.
 
 - **Idle**, the bar shows the stimulus of the focused pane's measurement, else of the
   selected one, and names it before the signal. An edit in the bar is stored with that
-  measurement; if the daemon refuses it, a warning says why and the bar shows what the
+  measurement, with no message (the bar shows it); if the daemon refuses it, a warning says why and the bar shows what the
   measurement still holds. **Space** arms exactly what the bar shows.
 - A measurement that keeps **no stimulus yet** shows the rig's own settings (the bar says
   `<name> · rig settings`) and edits them as if none were focused: nothing is stored with

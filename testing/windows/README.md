@@ -76,8 +76,9 @@ interface out 2 ── cable 2 ──► in 2   (measurement: here a wire, so th
   level; turn both inputs' preamp gain to minimum, pads on if they have them).
 - **No speaker connected for the first tests.** If one is connected, keep the amp or
   monitor level low.
-- ac2 never plays anything without a typed level: **L** types it, **Space** arms,
-  **Enter** plays, **Shift+Esc** stops from anywhere. Start at **−40 dBFS** and stay at or
+- ac2 plays only after two keys, and the row along the window's bottom edge (the stimulus
+  bar) always says what and how loud: it starts at −50 dBFS, **L** types another level,
+  **Space** arms, **Enter** plays, **Shift+Esc** stops from anywhere. Start at **−40 dBFS** and stay at or
   below **−20 dBFS** unless you know your gain structure. If you play noise from another
   program instead (see Test 1), set the Windows volume of that output low first and keep
   the noise file itself quiet (about −40 dBFS).

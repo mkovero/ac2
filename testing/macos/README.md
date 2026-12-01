@@ -98,8 +98,9 @@ interface out 2 ── cable 2 ──► in 2   (measurement: here a wire, so th
 - **No speaker connected for the first tests.** If one is connected, keep the amp or
   monitor level low.
 - Shortcuts use the Mac keys: ⌘ where ac2 on Linux uses Ctrl, ⌥ (Option) for Alt.
-- ac2 never plays anything without a typed level: **L** types it, **Space** arms,
-  **Enter** plays, **Shift+Esc** stops from anywhere. Start at **−40 dBFS** and stay at or
+- ac2 plays only after two keys, and the row along the window's bottom edge (the stimulus
+  bar) always says what and how loud: it starts at −50 dBFS, **L** types another level,
+  **Space** arms, **Enter** plays, **Shift+Esc** stops from anywhere. Start at **−40 dBFS** and stay at or
   below **−20 dBFS** unless you know your gain structure.
 - Note your interface model, its driver or firmware version, the macOS version, and
   whether the Mac is Apple silicon or Intel. These go in the report.

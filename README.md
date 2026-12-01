@@ -55,8 +55,9 @@ ZeroMQ, on the same machine or across the network (encrypted and paired).
 - **Keyboard first**: one remappable binding table, layout-safe defaults, a command palette,
   **H** for every key, per-pane key hints and tooltips; per-pane level-axis zoom / pan / fit;
   layouts split → one pane → full screen (**W**), remembered between runs.
-- **Safe stimulus**: typed level, arm then fire, Esc stops, **Shift+Esc** stops from
-  anywhere; an open window owns the keyboard and never touches the stimulus.
+- **Safe stimulus**: one bar at the window's bottom says what plays, how loud and
+  whether it is off, armed or playing; it starts at −50 dBFS, arm then fire, Esc stops,
+  **Shift+Esc** stops from anywhere; an open window owns the keyboard and never touches the stimulus.
 - **Several clients at once**, FOH and stage, discovered over mDNS, paired with pinned keys;
   a CLI and a documented protocol for scripts.
 

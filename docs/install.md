@@ -232,11 +232,11 @@ Settings › Audio I/O (type `-30`, **Enter**, type `raise`, **Enter**) or with
 `ac2 gen pink --out 1 --level -30dbfs`, which runs in the foreground: **Enter** fires,
 **Esc** stops):
 
-1. Press **L**, type a level such as `-30` (dBFS) and Enter. ac2 never plays anything at a
-   default level.
-2. Press **Space**: the first time a dialog asks what to play; it shows *pink noise*, and
-   **Enter** takes it.
-   Press **Space** again to arm and **Enter** to fire: pink noise plays on output 1.
+1. Look at the stimulus bar, the row along the window's bottom edge: it says what will
+   play (*pink*, the level, output 1) and whether it is off, armed or playing. The level
+   starts at −50 dBFS; press **L**, type a level such as `-30` (dBFS) and Enter.
+2. Press **Space** to arm and **Enter** to fire: pink noise plays on output 1. No dialog
+   comes first; the bar shows *ARMED*, then *FIRING*.
 3. Press **X** to find the delay and insert it. The phase trace flattens; coherence (the
    transparency of the trace) shows where the data is trustworthy.
 4. **Esc** stops the noise (with a window open, Esc closes the window first; **Shift+Esc**
