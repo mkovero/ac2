@@ -149,27 +149,6 @@ impl MapWindow {
     pub fn newest_stamp(&self) -> Option<u64> {
         self.points.back().map(|p| p.0)
     }
-
-    /// The sd of [`Self::line`]'s slope from the scatter of the pairs about it,
-    /// `√(SSE/(n − 2)/Sxx)` (dimensionless: ns of system time per ns of stamps): how fast
-    /// the line drifts from the pairs' own line, by their noise alone, once it goes on its
-    /// slope.
-    pub fn slope_sd(&self) -> Option<f64> {
-        let (&(s0, y0), &(s1, _)) = (self.points.front()?, self.points.back()?);
-        if s1 - s0 < self.min_span_ns || self.points.len() < 3 {
-            return None;
-        }
-        let pts = self.points.iter().copied();
-        let fit = Fit::of(pts.clone(), s0, y0)?;
-        let sse: f64 = pts
-            .map(|(s, y)| {
-                let x = (i128::from(s) - i128::from(s0)) as f64;
-                let r = (i128::from(y) - i128::from(y0)) as f64 - fit.at(x);
-                r * r
-            })
-            .sum();
-        Some((sse / (fit.n - 2.0) / fit.sxx).sqrt())
-    }
 }
 
 /// A least-squares line through pairs, in ns from the first pair given, without storing
@@ -281,9 +260,6 @@ mod tests {
         // The line's own anchor is formed in an f64 of system time: good to 256 ns.
         assert!((moved - h * r).abs() < 300e-9, "{moved} against {}", h * r);
         assert!(moved < 6e-6, "{moved}");
-        // The slope's sd from pairs on a line (rounded to the ns) is next to nothing; from 2 µs
-        // sd of jitter over a minute, 2 µs / √Sxx (Sxx = n·L²/12): 7.5·10⁻⁹, 0.0075 ppm.
-        assert!(w.slope_sd().expect("fitted") < 1e-11);
         assert_eq!(w.newest_stamp(), Some(5_000_000_000 + 239 * 250_000_000));
         // ±3 µs of uniform read jitter (sd √3 µs): the residual of a pair on the line is that
         // jitter, the others' line good to a fraction of it.
@@ -291,10 +267,6 @@ mod tests {
         let noisy = window_with_newest_off(300_000, jit);
         let r = noisy.residual_of_newest().expect("fitted") - jit(239) * 1e-9;
         assert!((r - 300e-6).abs() < 1e-6, "{r}");
-        let jittered = window_with_newest_off(0, jit);
-        let sd = jittered.slope_sd().expect("fitted");
-        let want = 2e-6 / (240.0f64 * 60.0 * 60.0 / 12.0).sqrt();
-        assert!(sd > want / 3.0 && sd < want * 3.0, "{sd} against {want}");
     }
 
     #[test]

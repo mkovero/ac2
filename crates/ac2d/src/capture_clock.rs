@@ -37,8 +37,6 @@ pub(crate) struct CaptureClock {
     /// episodes in this rig's.
     pairs: PairTally,
     episode: MapEpisode,
-    /// [`age_bound_s`] of the line, refitted with it.
-    age_bound_s: f64,
 }
 
 /// A part of a cross-rig capture stamp beyond this moved it half way to the clock servo's
@@ -67,21 +65,12 @@ pub(crate) struct PairTally {
     pub(crate) age_s: Option<f64>,
 }
 
-/// How fast the line can drift from the clocks once it goes on its slope, beyond the
-/// slope's sd from the pairs' scatter ([`MapWindow::slope_sd`], 0.0075 ppm from 2 µs of read
-/// noise over a minute): the line's slope is the minute's mean rate of the system clock
-/// against the stamp clock, and a discipline daemon steers that rate as it corrects the
-/// system clock's offset. A PTP- or NTP-disciplined clock holding its offset to a few
-/// hundred ns with updates every second moves its rate by about 0.1 ppm: the fit's scatter
-/// does not carry that, so it is this stated floor.
-const STEER_PPM: f64 = 0.1;
-
-/// The age at which a line going on its slope has drifted by [`part_bound_s`] at one sd of
-/// its slope: `bound / √(slope_sd² + floor²)`, 140 s at the floor alone.
-pub(crate) fn age_bound_s(slope_sd: Option<f64>) -> f64 {
-    let sd = slope_sd.unwrap_or(0.0).hypot(STEER_PPM * 1e-6);
-    part_bound_s() / sd
-}
+/// A line gone this long on its slope opens an episode. An assumption about a disciplined
+/// system clock under correction: its rate is steered by parts per million (a correction of
+/// a few ppm is ordinary, larger ones occur). The map is the stamp clock against system time
+/// on one rig, so that steering is the whole of its slope's error while no pair is kept: at
+/// 7 ppm the line is [`part_bound_s`] (14 µs) off after 2 s, eight reads at 250 ms.
+pub(crate) const AGE_BOUND_S: f64 = 2.0;
 
 /// `n` reads refused, or not told.
 pub(crate) fn refused_text(n: Option<u64>) -> String {
@@ -99,7 +88,7 @@ struct MapEpisode {
     /// First and last pair beyond, on the stamp clock, ns; pairs; worst residual and move,
     /// s; when last told, ns.
     open: Option<(u64, u64, u64, f64, f64, u64)>,
-    /// The line going on its slope past [`age_bound_s`]: the newest kept pair's stamp, ns,
+    /// The line going on its slope past [`AGE_BOUND_S`]: the newest kept pair's stamp, ns,
     /// and the refused count, when it began.
     stale: Option<(u64, Option<u64>)>,
 }
@@ -128,7 +117,6 @@ impl CaptureClock {
             line: None,
             pairs,
             episode: MapEpisode::default(),
-            age_bound_s: age_bound_s(None),
         }
     }
 
@@ -148,7 +136,6 @@ impl CaptureClock {
                 SystemRead::Pair(p) => {
                     if self.system.push(p.stamp_ns, p.system_ns) {
                         self.line = self.system.line();
-                        self.age_bound_s = age_bound_s(self.system.slope_sd());
                         let newest = self
                             .system
                             .residual_of_newest()
@@ -171,9 +158,8 @@ impl CaptureClock {
             };
             let newest = self.system.newest_stamp();
             self.pairs.age_s = newest.map(|k| at.saturating_sub(k) as f64 * 1e-9);
-            let bound = self.age_bound_s;
             self.episode
-                .age(newest, self.pairs.age_s, bound, self.pairs.refused);
+                .age(newest, self.pairs.age_s, self.pairs.refused);
         }
     }
 
@@ -243,13 +229,13 @@ impl MapEpisode {
 }
 
 impl MapEpisode {
-    /// A read at which the newest kept pair is at `newest` and `age_s` old, against `bound`.
-    fn age(&mut self, newest: Option<u64>, age_s: Option<f64>, bound: f64, refused: Option<u64>) {
+    /// A read at which the newest kept pair is at `newest` and `age_s` old.
+    fn age(&mut self, newest: Option<u64>, age_s: Option<f64>, refused: Option<u64>) {
         let since = |r0: Option<u64>| refused.zip(r0).map(|(n, n0)| n - n0);
         match (self.stale, newest, age_s) {
-            (None, Some(k), Some(a)) if a > bound => {
+            (None, Some(k), Some(a)) if a > AGE_BOUND_S => {
                 tracing::info!(
-                    "stamp clock map: no pair kept for {a:.1} s ({} so far): the map goes on its slope, which drifts ±{:.0} µs at one sd by {bound:.0} s",
+                    "stamp clock map: no pair kept for {a:.1} s ({} so far): the map goes on its slope, ±{:.0} µs off after {AGE_BOUND_S:.0} s of a clock steered by 7 ppm",
                     refused_text(refused),
                     part_bound_s() * 1e6
                 );
@@ -378,13 +364,13 @@ mod tests {
         );
     }
 
-    /// Reads refused for 160 s after a minute of good ones: each counted, the line's age
-    /// growing by the read; past the bound (140 s on exact pairs, the steering floor alone)
-    /// a stale episode begins, and the next kept pair ends it.
+    /// Reads refused for 5 s after a minute of good ones: each counted, the line's age
+    /// growing by the read; within a read past the 2 s bound a stale episode begins, and the
+    /// next kept pair ends it.
     #[test]
     fn refused_reads_are_counted_and_the_lines_age_opens_an_episode_past_its_bound() {
-        // Reads 240..880 refused: 640 reads, 160 s.
-        let clock = Scripted::new(|_| 0, |n| (240..880).contains(&n), true);
+        // Reads 240..260 refused: 20 reads, 5 s.
+        let clock = Scripted::new(|_| 0, |n| (240..260).contains(&n), true);
         let mut c = CaptureClock::new(48e3, Some(clock));
         for _ in 0..240 {
             c.pair();
@@ -392,10 +378,9 @@ mod tests {
         let t = c.pair_tally();
         assert_eq!(t.refused, Some(0), "{t:?}");
         assert!(t.age_s.is_some_and(|a| a < 1e-9), "{t:?}");
-        let bound = age_bound_s(c.system.slope_sd());
-        assert!((bound - 140.0).abs() < 1.0, "{bound}");
+        let bound = AGE_BOUND_S;
         let mut opened = None;
-        for k in 1..=640u64 {
+        for k in 1..=20u64 {
             c.pair();
             let age = c.pair_tally().age_s.expect("a line");
             assert!((age - k as f64 * 0.25).abs() < 1e-9, "{k}: {age}");
@@ -404,7 +389,7 @@ mod tests {
             }
         }
         let t = c.pair_tally();
-        assert_eq!(t.refused, Some(640), "{t:?}");
+        assert_eq!(t.refused, Some(20), "{t:?}");
         let opened = opened.expect("a stale episode");
         assert!(
             opened > bound && opened <= bound + 0.25,

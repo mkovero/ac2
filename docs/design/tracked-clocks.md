@@ -646,9 +646,10 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   What that costs is the slope's error times the age, so the WARN gives our map's longest
   age in the step's seconds and our refused reads there; theirs reach no header (*their
   refused pairs not told*), and A's journal tells them: an episode (*stamp clock map: no
-  pair kept for … s*) begins once the age passes ±14 µs / √(slope sd² + (0.1 ppm)²), the
-  slope sd from the pairs' scatter and 0.1 ppm the rate a discipline daemon steers by
-  (140 s on clean pairs), and ends when a pair is kept again.
+  pair kept for … s*) begins once no pair has been kept for 2 s (eight reads) and ends when
+  one is kept again. The 2 s is an assumption about a disciplined clock under correction:
+  its rate is steered by parts per million, which is the whole of a one-rig map's slope
+  error while it goes on its slope, and at 7 ppm that is the ±14 µs bound after 2 s.
 - **Stamps before A's stream** (a step back on B or forward on A by more than A's stream is
   old): they place the remote capture before A's index 0, which no servo can take. Once
   that has stood a second of consecutive frames (`BEFORE_S`: a stray stamp is no step)
