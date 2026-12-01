@@ -111,7 +111,7 @@ impl MeasEdits {
 /// What an edit sets on the measurement, the next edit to be made on it.
 #[derive(Debug, Clone)]
 enum Intent {
-    Config(MeasConfig),
+    Config(Box<MeasConfig>),
     Visible(bool),
     Polarity(ac2_proto::model::Polarity),
     CoherenceMask(Option<f64>),
@@ -124,7 +124,7 @@ impl Intent {
     /// pressed again before the reply then acts on what was asked, not on the mirror.
     fn of(cmd: &Command) -> Option<Self> {
         Some(match cmd {
-            Command::MeasUpdate { config, .. } => Self::Config(config.clone()),
+            Command::MeasUpdate { config, .. } => Self::Config(Box::new(config.clone())),
             Command::MeasVisible(a) => Self::Visible(a.visible),
             Command::MeasPolarity(a) => Self::Polarity(a.polarity),
             Command::MeasCoherenceMask(a) => Self::CoherenceMask(a.below),
@@ -140,7 +140,7 @@ impl Intent {
 
     fn apply(&self, m: &mut Measurement) {
         match self {
-            Self::Config(c) => m.config = c.clone(),
+            Self::Config(c) => m.config = (**c).clone(),
             Self::Visible(v) => m.visible = *v,
             Self::Polarity(p) => m.polarity = *p,
             Self::CoherenceMask(b) => m.coherence_mask = *b,
