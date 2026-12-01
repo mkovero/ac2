@@ -620,7 +620,12 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   a period, the rest ahead. So a second with frames read ahead counts as inside only when
   most of its frames lie inside; short of that, its `by` is read from the read-ahead frame
   nearest the band. A source ahead by less than a link's delivery jitter can still pass
-  where most of its frames are delayed that much, as it would at the anchor. `AGREE_S` is
+  where most of its frames are delayed that much, as it would at the anchor. The ages of a
+  second sweep about a period of this rig, so a source coming in from ahead passes once
+  the sweep's middle is inside, not its edge: a slew at 100 ppm with periods of 1024 waits
+  some 100 s longer than one frame inside would (simulated: anchors 100 and 106 s later).
+  A source standing past the band's ahead edge by less than half that sweep, which the
+  anchor would take, reads apart here and stays on arrival. `AGREE_S` is
   90 s, the stamp line's minute and slack, so a step's ramp is behind it. A nearest frame
   standing within the eighth of a period at either edge (0.67 ms at 256 frames, 2.7 ms at
   1024) reads `ClocksAgreeAgain` for as long as it stands there: accepted, as there one
@@ -633,9 +638,11 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   several ms in a minute and a half. A slew is a straight walk of the age as well, so no
   reading of the age tells one from the other at any rate. The wait therefore asks the
   band alone. A slew enters the band long before it ends. The anchor fixes the map where
-  the clocks stand then, read through the stamp line's fit (off by about 100 samples at
-  48 kHz 40 s after a 500 ppm slew, its minute holding the slew's end); the servo acquires
-  for some 30 s from the anchor and takes over where the slew has carried the clocks since.
+  the clocks stand then, read through the stamp line's fit. A fit whose minute holds the
+  slew's end, a bend no line follows, is off: about 200 samples at 48 kHz for an anchor 5
+  to 10 s after a 500 ppm slew ends (−213 and −199 in the simulation); one inside a
+  straight stretch of the slew is not. The servo acquires for
+  some 30 s from the anchor and takes over where the slew has carried the clocks since.
   So the hand-over moves the map by the drift since the anchor, the slew's rate over the
   acquisition (about 140 samples at 100 ppm, 700, 15 ms, at 500 ppm) and the fit's error at
   the anchor: one marked slip, no audio lost. From there the servo follows the rest of the

@@ -22,11 +22,9 @@ struct Ran {
     slips: usize,
     /// The slips counted on the input over the run: audio lost or doubled.
     counted: u32,
-    /// Each slip: the second of the run from which the map it set holds audio, its size in
-    /// samples. A re-anchor's k pairs the samples of the frame it was taken from, which lands
-    /// after a gap the restart leaves (up to a link offset and a period past the marked
-    /// block): its moment is where the column's audio resumes. The hand-over's is its block.
-    slipped: Vec<(f64, i64)>,
+    slipped: Vec<Slip>,
+    /// The first second of the run, on the slips' clock, the relation read Tracked.
+    first_tracked: Option<f64>,
     tracked_at_end: bool,
     relation: Option<PeerRelation>,
     /// Seconds the rig reported its clocks agreeing again while its inputs waited.
@@ -45,6 +43,23 @@ struct Ran {
     ahead: Vec<(f64, f64)>,
     /// The source's sample clock against this rig's, ppm.
     ppm: f64,
+}
+
+/// A slip marked on input 0's column.
+#[derive(Debug)]
+struct Slip {
+    /// The second of the run from which the map it set holds audio. A re-anchor's k pairs
+    /// the samples of the frame it was taken from, which lands after a gap the restart
+    /// leaves (up to a link offset and a period past the marked block): its moment is where
+    /// the column's audio resumes. The hand-over's is its block.
+    at: f64,
+    /// Samples.
+    by: i64,
+    /// Its block is marked tracked: the servo's hand-over (a re-anchor's never is, its
+    /// servo started afresh).
+    hand_over: bool,
+    /// Blocks marked tracked since the slip before it.
+    tracked_before: usize,
 }
 
 /// What the fits of both rigs' stamp lines add to where their clocks place the remote
@@ -75,6 +90,7 @@ fn ran(p: &mut Pair, tracked: &mut u32, secs: u32) -> Ran {
     let mut disagree = Vec::new();
     let mut blocks = Vec::new();
     let mut relation = None;
+    let mut first_tracked = None;
     let (mut waited, mut vouched, mut mixed) = (0, 0, 0);
     let mut errs = Vec::new();
     let mut aheads = Vec::new();
@@ -107,30 +123,44 @@ fn ran(p: &mut Pair, tracked: &mut u32, secs: u32) -> Ran {
         relation = report.servo.as_ref().map(|_| {
             crate::remote::tracked::tracked_relation(PeerRelation::Agree, true, Some(&report), RIG)
         });
+        if relation == Some(PeerRelation::Tracked) {
+            first_tracked.get_or_insert(p.next);
+        }
         blocks.extend(p.take());
     }
     let from = blocks.first().map_or(0, |b: &Block| b.start_sample);
     let resumes = |n: usize| {
         blocks[n..].iter().find_map(|b| {
-            let gaps = &b.marks.get(1)?.gaps;
+            // A block with no mark has no gap: the audio resumed at its start.
+            let gaps = b.marks.gaps(1);
             (0..b.frames)
                 .find(|f| !gaps.iter().any(|g| g.contains(f)))
                 .map(|f| b.start_sample + u64::from(f))
         })
     };
+    let tracked = |b: &Block| b.marks.get(1).is_some_and(|m| m.tracked.is_some());
+    let mut prev = 0;
     let slipped = blocks
         .iter()
         .enumerate()
         .filter_map(|(n, b)| {
-            let m = b.marks.get(1)?;
+            let m = b.marks.get(1).filter(|m| m.slip != 0)?;
             let at = resumes(n)?;
-            (m.slip != 0).then(|| ((at - from) as f64 / f64::from(RATE), m.slip))
+            let tracked_before = blocks[prev..n].iter().filter(|b| tracked(b)).count();
+            prev = n + 1;
+            Some(Slip {
+                at: (at - from) as f64 / f64::from(RATE),
+                by: m.slip,
+                hand_over: tracked(b),
+                tracked_before,
+            })
         })
         .collect();
     Ran {
         counted: p.joiner.inputs[0].slips - counted,
         anchors,
         slipped,
+        first_tracked: first_tracked.map(|n| (n - from) as f64 / f64::from(RATE)),
         streams: p.joiner.rigs[0].track.report(p.joiner.latest).stream - first,
         disagree,
         gap_s: gap_s(&blocks, 1),
@@ -173,7 +203,13 @@ fn interp(v: &[(f64, f64)], t: f64) -> f64 {
 /// change between the two, less the fits' error at the anchor. A sample of slack for the
 /// rounding of k at each end.
 fn handed_over(r: &Ran, h: usize, case: &str) {
-    let ((at, _), (t, slip)) = (r.slipped[h - 1], r.slipped[h]);
+    let (
+        at,
+        Slip {
+            at: t, by: slip, ..
+        },
+    ) = (r.slipped[h - 1].at, &r.slipped[h]);
+    let (t, slip) = (*t, *slip);
     let drift_rate = -r.ppm * 1e-6 * f64::from(RATE);
     let ahead = |t: f64| interp(&r.ahead, t);
     let want = drift_rate * (t - at) + ahead(t) - ahead(at) - interp(&r.line_err, at);
@@ -240,14 +276,29 @@ fn agreed_restarting(r: &Ran, case: &str, restarts: usize) {
         (2 + restarts, 1 + restarts as u32),
         "{case}: {r:?}"
     );
-    // Within the link offset, and what the source drifted against the arrival's k while it
-    // held: from the run's start, 10 s after the stream's.
-    let drifted = r.ppm.abs() * 1e-6 * f64::from(RATE) * (r.slipped[0].0 + 10.0);
+    // Every slip is the anchor's or a restart's but the last, the hand-over: so there is a
+    // hand-over after the last anchor, and it is measured from that anchor.
+    let h = 1 + restarts;
+    assert_eq!(r.slipped.len(), h + 1, "{case}: {r:?}");
     assert!(
-        (r.slipped[0].1.abs() as f64) < 2400.0 + drifted,
+        r.slipped[..h].iter().all(|s| !s.hand_over) && r.slipped[h].hand_over,
         "{case}: {r:?}"
     );
-    handed_over(r, 1 + restarts, case);
+    // Within the link offset, and what the source drifted against the arrival's k while it
+    // held: from the run's start, 10 s after the stream's.
+    let drifted = r.ppm.abs() * 1e-6 * f64::from(RATE) * (r.slipped[0].at + 10.0);
+    assert!(
+        (r.slipped[0].by.abs() as f64) < 2400.0 + drifted,
+        "{case}: {r:?}"
+    );
+    handed_over(r, h, case);
+    // Until the hand-over the inputs are taken by count off a servo still acquiring: no
+    // block marked tracked, and the relation never Tracked.
+    assert_eq!(r.slipped[h].tracked_before, 0, "{case}: {r:?}");
+    assert!(
+        r.first_tracked.is_some_and(|t| t >= r.slipped[h].at),
+        "{case}: {r:?}"
+    );
     assert!(r.gap_s < 0.25, "{case}: {r:?}");
     assert!(r.tracked_at_end, "{case}: {r:?}");
     assert_eq!(r.relation, Some(PeerRelation::Tracked), "{case}: {r:?}");
@@ -413,6 +464,11 @@ fn slow_a_step_of_a_second_that_reverses_is_tracked_again_unattended() {
     assert_eq!(r.streams, 2, "{r:?}");
     // Onto arrival, back onto system time, then the hand-over.
     assert_eq!((r.slips, r.counted), (3, 2), "{r:?}");
+    assert_eq!(
+        r.slipped.iter().map(|s| s.hand_over).collect::<Vec<_>>(),
+        [false, false, true],
+        "{r:?}"
+    );
     handed_over(&r, 2, "reversing");
     assert!(r.gap_s < 1.5, "{r:?}");
     assert!(r.waited >= 85, "{r:?}");
@@ -457,12 +513,15 @@ fn slow_interfaces_100_to_500_ppm_apart_are_tracked_after_the_wait() {
     }
 }
 
-/// Clocks 50 ms apart at boot, the source's slewing in at 100 ppm to 5 ms ahead: its frames'
-/// ages enter the band two to three minutes before the slew ends, so the inputs re-anchor
-/// with a minute or more of it to go, and the hand-over carries what it moved meanwhile
-/// ([`handed_over`]). With the audio clocks 7 ppm apart the servo acquires the slew as rate
-/// and takes over during it; at −100 ppm the slew cancels the audio clocks' drift, which the
-/// servo does not engage on, and it takes over once the slew's end leaves the drift.
+/// Clocks 50 ms apart at boot, the source's slewing in at 100 ppm to 5 ms ahead: most of
+/// each second's frames lie in the band three and a half minutes or more before the slew
+/// ends, so the inputs re-anchor with two minutes or so of it to go, and the hand-over
+/// carries what it moved meanwhile ([`handed_over`]). With the audio clocks 7 ppm apart the servo
+/// acquires the slew as rate and takes over during it (30 s after the anchor); at −100 ppm
+/// the slew cancels the audio clocks' drift, which the servo does not engage on, and it
+/// takes over once the slew's end leaves the drift (240 s after the anchor). Either way,
+/// until the hand-over the inputs are taken by count and nothing reads tracked
+/// ([`agreed`]).
 #[test]
 fn slow_clocks_reanchor_with_a_slew_under_way() {
     for ppm in [7.0, -100.0] {
