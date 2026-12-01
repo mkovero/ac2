@@ -212,13 +212,63 @@ fn a_measurement_deleted_mid_gesture_stores_nothing() {
     assert!(t.st.rig.layout_queue.gesture.is_none());
 }
 
-/// The link dropped: the gesture and its rest go with the calls in flight.
+/// The link dropped mid-gesture (a split dragged, not yet at rest): nothing can be sent, so
+/// the gesture and its rest go with the calls in flight, and its step stays on this screen
+/// alone (resting stores nothing). The reconnect does not take it back: the panes wait for
+/// the measurement by name while the link is down, so the daemon's copy that comes with
+/// the mirror is no change of the panes' measurement's layout to show. The step goes out
+/// with the next edit of the panes at rest, which sends them whole.
 #[test]
-fn a_link_drop_clears_the_gesture() {
+fn a_link_drop_mid_gesture_keeps_its_step_on_screen_and_the_next_edit_stores_it() {
     let mut t = T::fresh();
-    zoomed(&mut t, 0);
+    t.connect(rig());
+    select(&mut t, 2);
+    let daemons = rig().measurements[1].layout.clone().expect("a layout");
+    let ratio = |l: &PaneLayout| match l {
+        PaneLayout::Split { ratio, b, .. } => match &**b {
+            PaneLayout::Split { ratio: inner, .. } => (*ratio, *inner),
+            other => panic!("{other:?}"),
+        },
+        other => panic!("{other:?}"),
+    };
+    let drag = |t: &mut T, path: Vec<Side>, ratio: f32| {
+        let r = t.st.apply(Msg::DragSplit { path, ratio }, &t.keys);
+        assert!(layout_calls(&r).is_empty(), "{r:?}");
+    };
+    let (outer, inner) = ratio(&daemons);
+    let start = t.st.now_s;
+    drag(&mut t, vec![], 0.7);
     assert!(t.st.rig.layout_queue.gesture.is_some());
-    t.st.rig.forget_layout_calls();
+    t.conn(ConnEvent::Failed {
+        down: ac2_scene::chrome::RigDown::Unreachable,
+        target: "local daemon".into(),
+        error: "lost".into(),
+        retry_in: std::time::Duration::from_secs(1),
+    });
     assert!(t.st.rig.layout_queue.gesture.is_none());
     assert!(t.st.rig.layout_queue.due.is_none());
+    let moved = (0.7, inner);
+    let near = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6;
+    assert!(near(ratio(&t.st.pane_layout()), moved), "still on screen");
+    let r = rest(&mut t, start);
+    assert!(layout_calls(&r).is_empty(), "{r:?}");
+    t.connect(rig());
+    assert!(t.st.rig.layout_queue.calls.is_empty() && t.st.rig.layout_queue.queued.is_empty());
+    assert!(
+        near(ratio(&t.st.pane_layout()), moved),
+        "kept after the reconnect"
+    );
+    assert_eq!(
+        t.st.meas(MeasId(2)).and_then(|m| m.layout.clone()),
+        Some(daemons)
+    );
+    assert!(outer != 0.7);
+    // The next gesture, on the other split, at rest: both steps go out.
+    let start = t.st.now_s;
+    drag(&mut t, vec![Side::B], 0.4);
+    let calls = layout_calls(&rest(&mut t, start));
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0].0, MeasId(2));
+    let sent = calls[0].1.clone().expect("a layout");
+    assert!(near(ratio(&sent), (0.7, 0.4)), "{sent:?}");
 }

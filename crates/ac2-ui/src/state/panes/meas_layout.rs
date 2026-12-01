@@ -913,7 +913,11 @@ pub(in crate::state) fn ui_content(
 }
 
 impl RigState {
-    /// The link went down or came up: no answer to an earlier call comes.
+    /// The link went down or came up: no answer to an earlier call comes, and a gesture not
+    /// yet at rest goes with the calls, unsent, its rest storing nothing. Its steps stay on
+    /// this screen: the panes wait for their measurement by name while the link is down, so
+    /// the daemon's copy the reconnect mirrors is no change to show over them. They are
+    /// stored with the next edit of those panes at rest, which sends the layout whole.
     pub(in crate::state) fn forget_layout_calls(&mut self) {
         self.layout_queue.calls.clear();
         self.layout_queue.queued.clear();
