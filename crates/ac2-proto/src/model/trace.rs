@@ -161,6 +161,14 @@ pub enum TraceKind {
     Dynamics,
 }
 
+impl TraceKind {
+    /// Whether a trace of this kind holds a phase: only then can a measurement's phase be
+    /// referred to it (`meas.phase_reference`). A target curve is a magnitude alone.
+    pub fn carries_phase(self) -> bool {
+        matches!(self, Self::Transfer | Self::Sweep)
+    }
+}
+
 /// Export format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

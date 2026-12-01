@@ -144,7 +144,7 @@ impl AppState {
             // draws that measurement's panes' phase against the same curve.
             C::PhaseReference => match self.transfer_trace_for_edit() {
                 Err(()) => {}
-                Ok(Some(t)) if t.kind == TraceKind::Target => {
+                Ok(Some(t)) if !t.kind.carries_phase() => {
                     self.warn(format!("{}: a target curve has no phase", trace_label(&t)));
                 }
                 Ok(Some(t)) => {

@@ -225,15 +225,30 @@ impl Control {
                 let mut m = self.meas(meas)?.clone();
                 only_transfer(&m, "phase reference")?;
                 match reference {
+                    // Its own live curve names the one it draws; another transfer
+                    // measurement's live curve is a phase measured in the same time base.
                     Some(CurveRef::Live { meas: r }) => {
-                        self.meas(r)?;
+                        let target = self.meas(r)?;
+                        if !matches!(target.config.kind, MeasKind::Transfer { .. }) {
+                            return Err(invalid(format!(
+                                "{}: a phase reference is a transfer measurement's curve",
+                                target.config.name
+                            )));
+                        }
                     }
-                    Some(CurveRef::Trace { trace })
-                        if !self.store.state().traces.iter().any(|t| t.id == trace) =>
-                    {
-                        return Err(missing(format!("no trace {trace}")));
+                    Some(CurveRef::Trace { trace }) => {
+                        let Some(t) = self.store.state().traces.iter().find(|t| t.id == trace)
+                        else {
+                            return Err(missing(format!("no trace {trace}")));
+                        };
+                        if !t.kind.carries_phase() {
+                            return Err(invalid(format!(
+                                "{}: a phase reference is a curve with a phase",
+                                t.edit.name
+                            )));
+                        }
                     }
-                    Some(CurveRef::Trace { .. }) | None => {}
+                    None => {}
                 }
                 m.phase_reference = reference;
                 Ok(self.reply_meas(m))

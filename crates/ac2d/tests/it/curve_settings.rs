@@ -139,6 +139,63 @@ fn curve_settings_are_refused_where_they_mean_nothing() {
     h.shutdown();
 }
 
+/// The daemon decides what a phase reference may name, whatever a client sends: a curve with
+/// a phase that exists. Its own live curve and another transfer measurement's are taken, as
+/// is a stored transfer curve; a spectrum's live curve and a target curve (magnitude only)
+/// are `invalid`, an id it does not hold `not_found`; a refusal leaves the reference as it was.
+#[test]
+fn a_phase_reference_names_an_existing_curve_with_a_phase() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = start("phase-reference-refused", dir.path());
+    let (mut c, _sub) = connect(&h, &[]);
+    let c = &mut c;
+    let s = c.measurement(Command::MeasCreate {
+        config: spectrum("Spec"),
+    });
+    let a = c.measurement(Command::MeasCreate {
+        config: transfer("Main"),
+    });
+    let b = c.measurement(Command::MeasCreate {
+        config: transfer("Other"),
+    });
+    let target = c.trace(Command::TraceTarget(ac2_proto::TraceTargetArgs {
+        curve: TargetCurve::Flat,
+        name: "flat".into(),
+        owner: TraceOwner::Meas { meas: a.id },
+    }));
+    assert_eq!(target.kind, TraceKind::Target);
+    let stored = import_fixture(c, "rew_export.txt", "rew_export.txt", TraceOwner::Imported);
+    assert_eq!(stored.kind, TraceKind::Transfer);
+    let set = |c: &mut Client, reference| {
+        c.call(Command::MeasPhaseReference(
+            ac2_proto::MeasPhaseReferenceArgs {
+                meas: a.id,
+                reference: Some(reference),
+            },
+        ))
+    };
+    let kept = Some(CurveRef::Live { meas: a.id });
+    for ok in [
+        CurveRef::Live { meas: b.id },
+        CurveRef::Trace { trace: stored.id },
+        CurveRef::Live { meas: a.id },
+    ] {
+        let m = set(c, ok).unwrap().measurement();
+        assert_eq!(m.phase_reference, Some(ok));
+    }
+    for (refused, code) in [
+        (CurveRef::Live { meas: s.id }, ErrorCode::Invalid),
+        (CurveRef::Trace { trace: target.id }, ErrorCode::Invalid),
+        (CurveRef::Live { meas: MeasId(99) }, ErrorCode::NotFound),
+        (CurveRef::Trace { trace: TraceId(99) }, ErrorCode::NotFound),
+    ] {
+        let e = set(c, refused).unwrap_err();
+        assert_eq!(e.code, code, "{refused:?}");
+        assert_eq!(meas_of(c, a.id).phase_reference, kept, "{refused:?}");
+    }
+    h.shutdown();
+}
+
 #[test]
 fn curve_settings_survive_a_session_save_and_load() {
     let dir = tempfile::tempdir().unwrap();
