@@ -1,7 +1,7 @@
 # Upgrades and versioning
 
-Status: proposal, nothing decided. Each item ends with a decision question and a
-recommendation. File references are to `main` at the commit this note was written on.
+Status: decided by the operator, not built. Each item ends with the question, the
+recommendation and the decision; *Order* at the end is the order to build in. File references are to `main` at the commit this note was written on.
 
 ## Problem
 
@@ -75,7 +75,7 @@ and the calibration store only log a warning. The operator learns about it from 
 - No compatibility with `ac`. Serde enums, no stringly-typed modes. No feature removed.
 
 Proposals 1, 2 and 5 fit these rules. Proposals 3 and 4 do not: they need **one rule change**,
-stated in §3.
+stated in §3. The operator accepted it; until §3 or §4 is built the rules above stand as written.
 
 ## 1. The rig logs get their own version
 
@@ -133,6 +133,10 @@ an old shape, so it falls under the rule question of §3, at its smallest.
 v1, log index only)? Ship via (a) or (b)?
 **Recommendation: yes.** Use (b) with 111 unless a deploy before 111 happens anyway, in
 which case use (a).
+**Decided: yes, by neither (a) nor (b).** Keeping a rig meter's log across this one change is
+not worth a reader or a deploy: 111 goes out as it is, the manifest is built after it with no
+reader of the old shape, and the old `rig-logs` is set aside once at the first start of that
+build.
 
 ## 2. The session format in parts
 
@@ -194,6 +198,7 @@ one file?
 turn "lose everything" into "lose the layouts", which is a real gain for the most frequent
 change. With §3, they make each in-daemon reader smaller (one section per bump). On its own,
 before §3, it is a large change that still loses data at every layout bump.
+**Decided: yes, after §3.**
 
 ## 3. The daemon reads the previous session version at start
 
@@ -269,6 +274,8 @@ version; readers deleted at the next all-host deploy", for the session format?
 **Recommendation: yes, decided together with §4.** Fix the salvage gaps listed above either
 way. Salvage is the fallback for anything older, and it currently drops EQ sets and offsets
 silently.
+**Decided: yes.** The rule becomes: the daemon upgrades in place from the version the hosts
+last ran, nothing older; the readers are deleted at the next all-host deploy.
 
 ## 4. The daemon converts `rig.json` itself
 
@@ -310,6 +317,7 @@ sample. `convert.py --rig` is retired once the floor passes 16.
 they next change)?
 **Recommendation: yes, with §3, as one rule change.** If only one is accepted, take this one
 first: it is smaller, and losing `rig.json` is what blinds the standalone meter.
+**Decided: yes, and built before §3.**
 
 ## 5. Splitting the protocol version
 
@@ -355,6 +363,7 @@ uses control; the fixture test computes a lock per surface; the Python fixtures 
 upgraded in one visit anyway, and the next wire change (112) would bump the peer version
 too. At 1.0 a stable peer surface is what lets mixed rigs work, and (a) is the shape to
 take then.
+**Decided: not now; at release planning.**
 
 ## Fragile, not a versioning matter
 
@@ -372,7 +381,7 @@ Option: a rig setting "resume stream at start" that reopens the last full `Strea
 with the generator disarmed (outputs open, silent; the max level and its fade apply as
 always). With §3, the restored measurements then start without any step.
 *Decision:* add it, given that open outputs emit nothing until armed? *Recommendation:*
-yes, as an explicit per-rig setting, off by default.
+yes, as an explicit per-rig setting, off by default. **Decided: yes.**
 
 **Max level and calibrations are checked by hand.** Proposals:
 - *At start:* a version set-aside of the autosave, rig logs, `rig.json` or calibration
@@ -389,18 +398,21 @@ yes, as an explicit per-rig setting, off by default.
   rows, run number +1); no new `*.v<N>`, `*.damaged-*` or `*.unnamed-files` beside the data.
 
 *Decision:* both? *Recommendation:* yes. The notice is small and belongs with whichever
-item lands first. The script can be written now and used at the 111 deploy.
+item lands first. The script can be written now and used at the 111 deploy. **Decided: both.**
 
 ## Order
 
-| step | what | rides |
-|---|---|---|
-| 1 | §1 rig-log manifest | with PROTO 111 (session 53 → 54, `rig.json` 16 → 17), migration (b); or a build before it, migration (a) |
-| 2 | set-aside notice + deploy check script | 111 |
-| 3 | §3 + §4, one rule change; §4 first if split | decided before 112; if accepted, the 112 build reads the 111 floor in the daemon, and `convert.py` is not needed for 112 |
-| 4 | §2 sections, with the §3 readers | the bump after the rule is in place |
-| 5 | §5 peer version | release planning |
+Decided; nothing is built yet, and nothing here starts without the operator's word. The
+cheap items that remove hand work at a deploy and the one dangerous failure come first; the
+session work pays off at release and follows.
 
-This differs from the suggested order in one place: §2 comes after the §3/§4 decision, not
-before it. Without §3, sections only shrink the loss. With §3, they shrink the readers. In
-both cases §3 decides how §2 is built.
+| step | what | note |
+|---|---|---|
+| 1 | §4 the daemon converts `rig.json` | brings the rule change; `convert.py --rig` retired once the floor passes it |
+| 2 | deploy check script | tools only; replaces the checks done by hand |
+| 3 | resume the full stream at start | per-rig setting, off by default, generator disarmed |
+| 4 | set-aside notice in the app and `ac2 status` | with whichever of the above lands first |
+| 5 | §1 rig-log manifest | after PROTO 111 is on main; no reader of the old shape |
+| 6 | §3 the daemon upgrades the session | fix salvage's silent drops with it |
+| 7 | §2 session sections, with the §3 readers | the bump after §3 is in place; needs the on-disk format lock test |
+| — | §5 peer protocol version | release planning |

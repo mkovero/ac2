@@ -143,9 +143,11 @@ several curves per mic and an active curve per input, §10; electrical calibrati
 relative to the selected trace's measured delay, **E** picks the phase reference, per-trace
 nudge, traces from another session epoch or imported marked independent.
 
-## Q9 — Upgrades and versioning (open)
+## Q9 — Upgrades and versioning (decided, not built)
 
-**Proposal:** [upgrade-versioning.md](upgrade-versioning.md), nothing decided: rig logs
-versioned apart from the session; session manifest in versioned sections; the daemon
-upgrading the session and `rig.json` from the last deployed version (a rule change); a peer
-protocol version; stream resume and a deploy check.
+**Decided:** [upgrade-versioning.md](upgrade-versioning.md): the daemon converts `rig.json`
+and upgrades the session in place from the last deployed version (a rule change: readers
+deleted at the next all-host deploy); rig logs versioned apart from the session; the session
+manifest in versioned sections; a deploy check script, a set-aside notice in the app, and
+resuming the full stream at start. A peer protocol version waits for release planning. The
+note's *Order* is the order to build in.
