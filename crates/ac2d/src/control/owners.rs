@@ -6,9 +6,9 @@
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::layout::{EntryRef, PaneContent, RigRef};
 use ac2_proto::model::{
-    MeasConfig, MeasKind, Measurement, Operand, OwnedTraces, TraceOwner, TraceSource,
+    CurveRef, MeasConfig, MeasKind, Measurement, Operand, OwnedTraces, TraceOwner, TraceSource,
 };
-use ac2_proto::units::{MeasId, TraceId, WalkId};
+use ac2_proto::units::{MeasId, Rev, TraceId, WalkId};
 use ac2_proto::{ProtoError, ReplyBody};
 
 use super::Control;
@@ -127,6 +127,34 @@ impl Control {
             }
             _ => {}
         }
+    }
+
+    /// After the commit of `change`: a deleted measurement's live curve or a deleted trace is
+    /// no longer what any measurement's phase is referred to. Left named, the reference would
+    /// resolve to nothing and the pane would quietly fall back to another curve while it
+    /// still reads as referred; an id given out again would name a curve nobody chose. Each
+    /// such measurement is committed with no reference, as `meas.phase_reference` would, so
+    /// every client hears it. Returns the rev of the last change committed, if any.
+    pub(super) fn drop_phase_references(&mut self, change: &Change) -> Option<Rev> {
+        let gone = match change {
+            Change::Measurement(Patch::Deleted(meas)) => CurveRef::Live { meas: *meas },
+            Change::Trace(Patch::Deleted(trace)) => CurveRef::Trace { trace: *trace },
+            _ => return None,
+        };
+        let naming: Vec<Measurement> = self
+            .store
+            .state()
+            .measurements
+            .iter()
+            .filter(|m| m.phase_reference == Some(gone))
+            .cloned()
+            .collect();
+        let mut rev = None;
+        for mut m in naming {
+            m.phase_reference = None;
+            rev = Some(self.commit(Change::Measurement(Patch::Set(m))));
+        }
+        rev
     }
 
     /// `meas.delete`: the measurement goes; what it owns is kept under the imported group or

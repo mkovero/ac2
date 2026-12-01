@@ -8,12 +8,16 @@
 use crate::common;
 
 use std::path::Path;
+use std::time::Duration;
 
 use ac2_proto::model::*;
 use ac2_proto::units::*;
+use ac2_proto::event::{Change, Patch};
 use ac2_proto::{Command, ErrorCode};
 use ac2d::{AutosaveConfig, Daemon, Handle};
 use common::*;
+
+const T: Duration = Duration::from_secs(5);
 
 fn start(name: &str, dir: &Path) -> Handle {
     init_log();
@@ -259,6 +263,55 @@ fn curve_settings_survive_a_daemon_restart() {
         settings(&meas_of(&mut c, a)),
         (Polarity::Normal, None, None)
     );
+    drop(c);
+    h.shutdown();
+}
+
+/// Deleting the curve a measurement's phase is referred to clears the reference, as
+/// `meas.phase_reference` with none would: clients hear it as a change of that measurement,
+/// and a restart finds none, rather than a name that resolves to nothing (or, given out
+/// again, to a curve nobody chose).
+#[test]
+fn deleting_the_referenced_curve_clears_the_reference() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = start("phase-reference-deleted", dir.path());
+    let (mut c, sub) = connect(&h, &[b"evt"]);
+    let (a, b, _) = set_all(&mut c);
+    let cleared = |sub: &Sub| {
+        sub.event(T, |e| {
+            matches!(&e.change, Change::Measurement(Patch::Set(m))
+                if m.id == a && m.phase_reference.is_none())
+        })
+        .expect("the referencing measurement's change")
+    };
+    let rev = c.ack(Command::MeasDelete {
+        meas: b,
+        traces: OwnedTraces::Keep,
+    });
+    let e = cleared(&sub);
+    assert!(
+        rev.0 >= e.rev.0,
+        "the deletion's answer covers the reference it cleared"
+    );
+    assert_eq!(meas_of(&mut c, a).phase_reference, None);
+
+    let stored = import_fixture(&mut c, "rew_export.txt", "rew_export.txt", TraceOwner::Imported);
+    c.ok(Command::MeasPhaseReference(
+        ac2_proto::MeasPhaseReferenceArgs {
+            meas: a,
+            reference: Some(CurveRef::Trace { trace: stored.id }),
+        },
+    ));
+    c.ok(Command::TraceDelete { trace: stored.id });
+    cleared(&sub);
+    assert_eq!(meas_of(&mut c, a).phase_reference, None);
+    drop(c);
+    h.shutdown();
+
+    let h = start("phase-reference-deleted-again", dir.path());
+    let (mut c, _sub) = connect(&h, &[]);
+    assert_eq!(meas_of(&mut c, a).phase_reference, None);
+    assert_eq!(meas_of(&mut c, a).coherence_mask, Some(0.7), "the rest is kept");
     drop(c);
     h.shutdown();
 }

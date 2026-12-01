@@ -868,6 +868,11 @@ impl Control {
         self.rig_meas_committing(&change);
         self.runs_committing(&change);
         let sim_stops = self.sim_stopped_by(&change);
+        let deleted = matches!(
+            change,
+            Change::Measurement(Patch::Deleted(_)) | Change::Trace(Patch::Deleted(_))
+        )
+        .then(|| change.clone());
         let ev = self.store.commit(change, Instant::now());
         // After the commit: the timeline keeps the measurement as committed, `edit_rev`
         // included.
@@ -913,7 +918,10 @@ impl Control {
             self.autosave_changed();
         }
         self.sim_after(sim_stops);
-        ev.rev
+        // The answer's rev covers what the deletion cleared with it.
+        deleted
+            .and_then(|d| self.drop_phase_references(&d))
+            .unwrap_or(ev.rev)
     }
 
     fn epoch(&self) -> StreamEpoch {
