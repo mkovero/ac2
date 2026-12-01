@@ -425,3 +425,118 @@ fn a_leq_apply_on_an_older_rev_goes_as_made() {
     });
     assert_eq!(update(&r).map(|u| u.0), Some(opened), "{r:?}");
 }
+
+/// A toggle pressed twice before the daemon's reply acts on what the operator last asked
+/// for, not on the mirror: A hides then shows, U inverts then restores, the coherence mask
+/// steps on, Alt+Up steps twice. What is drawn waits for the daemon's state; answered in
+/// order, the measurement ends where the presses left it.
+#[test]
+fn a_toggle_pressed_twice_before_the_reply_acts_on_what_was_asked() {
+    use ac2_proto::model::Polarity;
+    let mut t = T::new();
+    t.st.apply(Msg::SelectMeas(MeasId(1)), &t.keys);
+    let first = t.key("A");
+    let second = t.key("A");
+    let shown = |r: &[Request]| -> Vec<bool> {
+        calls(r)
+            .into_iter()
+            .filter_map(|(c, _)| match c {
+                Command::MeasVisible(a) => Some(a.visible),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(shown(&first), [false]);
+    assert_eq!(shown(&second), [true], "the second press shows it again");
+    assert!(
+        t.st.meas(MeasId(1)).expect("Main L").visible,
+        "drawn as the daemon's state says"
+    );
+    t.answer(&first);
+    t.answer(&second);
+    assert!(t.st.meas(MeasId(1)).expect("Main L").visible, "ends shown");
+
+    let polarity = |r: &[Request]| -> Vec<Polarity> {
+        calls(r)
+            .into_iter()
+            .filter_map(|(c, _)| match c {
+                Command::MeasPolarity(a) => Some(a.polarity),
+                _ => None,
+            })
+            .collect()
+    };
+    let (u1, u2) = (t.key("U"), t.key("U"));
+    assert_eq!(polarity(&u1), [Polarity::Inverted]);
+    assert_eq!(polarity(&u2), [Polarity::Normal]);
+    t.answer(&u1);
+    t.answer(&u2);
+    assert_eq!(
+        t.st.meas(MeasId(1)).expect("Main L").polarity,
+        Polarity::Normal
+    );
+
+    let mask = |r: &[Request]| -> Vec<Option<f64>> {
+        calls(r)
+            .into_iter()
+            .filter_map(|(c, _)| match c {
+                Command::MeasCoherenceMask(a) => Some(a.below),
+                _ => None,
+            })
+            .collect()
+    };
+    let e1 =
+        t.st.apply(Msg::Command(crate::keys::CommandId::CoherenceMask), &t.keys);
+    let e2 =
+        t.st.apply(Msg::Command(crate::keys::CommandId::CoherenceMask), &t.keys);
+    assert_eq!(mask(&e1), [COHERENCE_MASKS[1]]);
+    assert_eq!(mask(&e2), [COHERENCE_MASKS[2]], "the mask steps on");
+
+    let offset = |r: &[Request]| -> Vec<f64> {
+        calls(r)
+            .into_iter()
+            .filter_map(|(c, _)| match c {
+                Command::MeasOffset { offset, .. } => Some(offset.0),
+                _ => None,
+            })
+            .collect()
+    };
+    let at = t.st.meas(MeasId(1)).expect("Main L").offset.0;
+    assert_eq!(offset(&t.key("Alt+Up")), [at + 1.0]);
+    assert_eq!(offset(&t.key("Alt+Up")), [at + 2.0], "steps twice");
+}
+
+/// Shift+A on a group whose calls are partly refused: the group's toast at once, nothing
+/// per call that went through, and one message once all are answered saying how many were
+/// hidden and which were refused, with the daemon's words.
+#[test]
+fn shift_a_says_its_outcome_once_for_the_group() {
+    let mut t = T::new();
+    let mine = |id| {
+        let mut t = stored(id, Some(1), 2);
+        t.edit.owner = TraceOwner::Meas { meas: MeasId(1) };
+        t
+    };
+    t.conn(with_traces(vec![mine(10), mine(11)]));
+    t.st.apply(Msg::SelectMeas(MeasId(1)), &t.keys);
+    let r = t.key("Shift+A");
+    let whats: Vec<String> = calls(&r).into_iter().map(|(_, w)| w.to_owned()).collect();
+    assert_eq!(whats.len(), 3, "{r:?}");
+    let before = toasts(&t).len();
+    for (i, w) in whats.iter().enumerate() {
+        let result = if i == 2 {
+            Err("not found: trace 11".to_owned())
+        } else {
+            Ok(())
+        };
+        t.conn(ConnEvent::Reply {
+            what: w.clone(),
+            result,
+        });
+    }
+    let said = &toasts(&t)[before..];
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].contains("2 of 3 hidden") && said[0].contains("not found: trace 11"),
+        "{said:?}"
+    );
+}

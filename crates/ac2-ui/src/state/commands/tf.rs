@@ -86,7 +86,8 @@ impl AppState {
                 // Display only, kept by the daemon with the measurement: every pane and
                 // every client draws its live curve so.
                 Ok(None) => {
-                    if let Some(m) = self.need_tf() {
+                    // On what was last asked: pressed again before the reply, it flips back.
+                    if let Some(m) = self.need_tf().and_then(|m| self.meas_asked(m.id)) {
                         let polarity = match m.polarity {
                             Polarity::Normal => Polarity::Inverted,
                             Polarity::Inverted => Polarity::Normal,
@@ -196,7 +197,8 @@ impl AppState {
             // The mask is the pane's measurement's, kept by the daemon with it: the band and
             // the peak hold fold again once the mirror carries it.
             C::CoherenceMask => {
-                if let Some(m) = self.need_tf() {
+                // On what was last asked: pressed again before the reply, it steps on.
+                if let Some(m) = self.need_tf().and_then(|m| self.meas_asked(m.id)) {
                     let cur = m.coherence_mask;
                     let i = COHERENCE_MASKS.iter().position(|b| *b == cur).unwrap_or(0);
                     let below = COHERENCE_MASKS[(i + 1) % COHERENCE_MASKS.len()];

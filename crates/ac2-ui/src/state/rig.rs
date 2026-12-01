@@ -136,6 +136,8 @@ pub struct RigState {
     pub(super) layout_queue: LayoutQueue,
     /// Measurement edits in flight and the ones waiting for them.
     pub(super) meas_edits: super::meas_edits::MeasEdits,
+    /// The calls of the last Shift+A not all answered: their outcome is said once.
+    pub(super) group_shown: Option<super::display::GroupShown>,
     /// The file on this machine this app last opened the working state from or exported
     /// it to ([`OwnFile`]).
     pub(super) own_file: Option<OwnFile>,
@@ -221,6 +223,7 @@ impl RigState {
             input_pick: None,
             layout_queue: LayoutQueue::default(),
             meas_edits: Default::default(),
+            group_shown: None,
             own_file: None,
         }
     }

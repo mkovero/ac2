@@ -10,8 +10,11 @@
 //!
 //! The next edit is made on what this app will have made of the measurement: the newer of
 //! the mirror and the last reply, with the configuration of the newest `meas.update` sent
-//! or waiting ([`AppState::meas`] reads it). A step key pressed twice before the first
-//! step's reply steps twice; a toggle pressed twice ends where it began. A waiting edit then
+//! or waiting ([`AppState::meas`] reads it). A display edit (visibility, polarity, coherence
+//! mask, offset) changes what is drawn only once the daemon's state says so, but the next
+//! such edit is made on what the edits sent or waiting ask ([`AppState::meas_asked`]). A
+//! step key pressed twice before the first step's reply steps twice; a toggle pressed twice
+//! ends where it began. A waiting edit then
 //! only takes the newer token, and only when what it replaces is still what it was made on
 //! (nothing but this app's own edits changed it); otherwise it goes as made and the daemon
 //! refuses it.
@@ -26,6 +29,7 @@ use std::collections::{HashMap, VecDeque};
 
 use ac2_proto::Command;
 use ac2_proto::model::{EqEdit, MeasConfig, Measurement};
+use ac2_proto::units::Db;
 use ac2_proto::units::MeasId;
 
 use super::{AppState, Overlay};
@@ -43,9 +47,8 @@ pub struct MeasEdits {
 
 #[derive(Debug, Default)]
 struct Chain {
-    /// Edits sent on the current link and not answered, oldest first: the configuration of
-    /// each `meas.update`.
-    sent: VecDeque<Option<MeasConfig>>,
+    /// Edits sent on the current link and not answered, oldest first: what each sets.
+    sent: VecDeque<Option<Intent>>,
     /// The measurement as the last answered edit committed it, while the mirror is behind.
     known: Option<Measurement>,
     queued: VecDeque<Queued>,
@@ -93,35 +96,90 @@ impl MeasEdits {
     pub(super) fn view(&self, id: MeasId) -> Option<&Measurement> {
         self.chains.get(&id)?.view.as_ref()
     }
+
+    /// `m` with the display edits of it sent or waiting applied in order.
+    fn asked(&self, mut m: Measurement) -> Measurement {
+        if let Some(c) = self.chains.get(&m.id) {
+            for i in c.intents().filter(|i| !i.is_config()) {
+                i.apply(&mut m);
+            }
+        }
+        m
+    }
+}
+
+/// What an edit sets on the measurement, the next edit to be made on it.
+#[derive(Debug, Clone)]
+enum Intent {
+    Config(MeasConfig),
+    Visible(bool),
+    Polarity(ac2_proto::model::Polarity),
+    CoherenceMask(Option<f64>),
+    PhaseReference(Option<ac2_proto::model::CurveRef>),
+    Offset(Db),
+}
+
+impl Intent {
+    /// What `cmd` sets, when it sets a value a later edit is made on: a toggle or a step
+    /// pressed again before the reply then acts on what was asked, not on the mirror.
+    fn of(cmd: &Command) -> Option<Self> {
+        Some(match cmd {
+            Command::MeasUpdate { config, .. } => Self::Config(config.clone()),
+            Command::MeasVisible(a) => Self::Visible(a.visible),
+            Command::MeasPolarity(a) => Self::Polarity(a.polarity),
+            Command::MeasCoherenceMask(a) => Self::CoherenceMask(a.below),
+            Command::MeasPhaseReference(a) => Self::PhaseReference(a.reference),
+            Command::MeasOffset { offset, .. } => Self::Offset(*offset),
+            _ => return None,
+        })
+    }
+
+    fn is_config(&self) -> bool {
+        matches!(self, Self::Config(_))
+    }
+
+    fn apply(&self, m: &mut Measurement) {
+        match self {
+            Self::Config(c) => m.config = c.clone(),
+            Self::Visible(v) => m.visible = *v,
+            Self::Polarity(p) => m.polarity = *p,
+            Self::CoherenceMask(b) => m.coherence_mask = *b,
+            Self::PhaseReference(r) => m.phase_reference = *r,
+            Self::Offset(o) => m.offset = *o,
+        }
+    }
 }
 
 impl Chain {
-    /// The configuration the newest `meas.update` waiting or sent sets.
-    fn intent(&self) -> Option<&MeasConfig> {
-        let waiting = self.queued.iter().rev().find_map(|q| match &q.cmd {
-            Command::MeasUpdate { config, .. } => Some(config),
-            _ => None,
-        });
-        waiting.or_else(|| self.sent.iter().rev().find_map(Option::as_ref))
+    /// What the edits sent and waiting set, oldest first.
+    fn intents(&self) -> impl Iterator<Item = Intent> + '_ {
+        let waiting = self.queued.iter().map(|q| Intent::of(&q.cmd));
+        self.sent.iter().cloned().chain(waiting).flatten()
     }
 
     fn refresh(&mut self, mirror: Option<&Measurement>) {
         self.view = mirror.and_then(|m| {
             let known = self.known.as_ref().filter(|k| k.rev > m.rev);
-            let intent = self.intent();
-            if known.is_none() && intent.is_none_or(|c| *c == m.config) {
-                return None;
-            }
+            let config = self.intents().filter(Intent::is_config).last();
             let mut v = known.unwrap_or(m).clone();
-            if let Some(c) = intent {
-                v.config = c.clone();
+            if let Some(c) = config {
+                c.apply(&mut v);
             }
-            Some(v)
+            (known.is_some() || v != *m).then_some(v)
         });
     }
 }
 
 impl AppState {
+    /// Measurement `id` as this app has asked for it: [`Self::meas`] with the display edits
+    /// sent or not yet answered applied. A toggle or step is made on this, so one pressed
+    /// again before the daemon's reply acts on what the operator last asked for; what is
+    /// drawn follows the daemon's state.
+    pub(super) fn meas_asked(&self, id: MeasId) -> Option<Measurement> {
+        let m = self.meas(id)?.clone();
+        Some(self.rig.meas_edits.asked(m))
+    }
+
     /// Holds back each measurement edit in `out` while an earlier one of the same
     /// measurement is unanswered, and sends the next waiting edit of an answered one. `out`
     /// is what the rig in `rig` is asked.
@@ -180,10 +238,7 @@ impl AppState {
             // what the last reply said, and the chain then forgot the reply.
             let newest = [chain.known.as_ref(), mirror].into_iter().flatten();
             let cmd = made_on(newest, q.built_on.as_ref(), q.cmd);
-            chain.sent.push_back(match &cmd {
-                Command::MeasUpdate { config, .. } => Some(config.clone()),
-                _ => None,
-            });
+            chain.sent.push_back(Intent::of(&cmd));
             out.push(Request::Call { cmd, what: q.what });
         }
     }
@@ -311,6 +366,9 @@ impl AppState {
     /// the daemon's set again, and an SPL / Leq page whose Apply it was opens again with its
     /// edits. Nothing more is said here: what dropped the edit says so once for all.
     pub(super) fn answer_unsent(&mut self, what: &str, why: Unsent, out: &mut Vec<Request>) {
+        if self.group_shown_answered(what, &Err(why.words())) {
+            return;
+        }
         if self.layout_unsent(what, out) {
             return;
         }

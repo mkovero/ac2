@@ -13,6 +13,20 @@ use ac2_scene::format;
 use super::{AppState, Overlay, PaneKind, trace_label};
 use crate::conn::Request;
 
+/// The calls of a Shift+A not yet answered, and what the answers said.
+#[derive(Debug)]
+pub(super) struct GroupShown {
+    /// The group's name.
+    name: String,
+    /// "hidden" or "shown".
+    verb: &'static str,
+    /// The calls' words, one per call not answered.
+    waiting: Vec<String>,
+    done: usize,
+    /// Each refusal: the call's words and the daemon's.
+    refused: Vec<String>,
+}
+
 /// What a delete confirmation would delete.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeleteTarget {
@@ -204,7 +218,9 @@ impl AppState {
                 self.call(out, Command::TraceUpdate { trace: t.id, edit }, what);
             }
             OffsetTarget::Live(m) => {
-                let v = new(m.offset.0);
+                // On what was last asked: a step pressed again before the reply steps on.
+                let at = self.meas_asked(m.id).map_or(m.offset, |a| a.offset);
+                let v = new(at.0);
                 self.set_live_offset(m.id, v, out);
             }
         }
@@ -268,7 +284,8 @@ impl AppState {
         keymap: Option<&crate::keys::Keymap>,
         out: &mut Vec<Request>,
     ) {
-        let Some(m) = self.meas(id) else {
+        // On what was last asked: a second A before the daemon's reply undoes the first.
+        let Some(m) = self.meas_asked(id) else {
             return;
         };
         let (name, visible) = (m.config.name.clone(), !m.visible);
@@ -323,9 +340,11 @@ impl AppState {
         };
         let any_shown =
             traces.iter().any(|t| t.edit.visible) || live.iter().any(|(_, visible, _)| *visible);
+        let verb = if any_shown { "hidden" } else { "shown" };
+        let mut calls = Vec::new();
         for (meas, _, live_name) in live.into_iter().filter(|(_, v, _)| *v == any_shown) {
-            out.push(Request::Call {
-                what: format!("{live_name} {}", if any_shown { "hidden" } else { "shown" }),
+            calls.push(Request::Call {
+                what: format!("{live_name} {verb}"),
                 cmd: Command::MeasVisible(ac2_proto::MeasVisibleArgs {
                     meas,
                     visible: !any_shown,
@@ -335,15 +354,32 @@ impl AppState {
         for t in traces.into_iter().filter(|t| t.edit.visible == any_shown) {
             let mut edit = t.edit.clone();
             edit.visible = !any_shown;
-            out.push(Request::Call {
-                what: format!(
-                    "{} {}",
-                    t.edit.name,
-                    if any_shown { "hidden" } else { "shown" }
-                ),
+            calls.push(Request::Call {
+                what: format!("{} {verb}", t.edit.name),
                 cmd: Command::TraceUpdate { trace: t.id, edit },
             });
         }
+        // A viewer's calls are refused before they go, with one message of their own.
+        if self.view_only() {
+            out.extend(calls);
+            return;
+        }
+        // One message for the group: this one now, and once every call is answered, one
+        // more only when some were refused, saying how many and why.
+        self.rig.group_shown = (!calls.is_empty()).then(|| GroupShown {
+            name: name.clone(),
+            verb,
+            waiting: calls
+                .iter()
+                .filter_map(|c| match c {
+                    Request::Call { what, .. } => Some(what.clone()),
+                    _ => None,
+                })
+                .collect(),
+            done: 0,
+            refused: Vec::new(),
+        });
+        out.extend(calls);
         self.toast(if any_shown {
             format!("{name} and everything under it hidden (it keeps measuring)")
         } else {
@@ -351,6 +387,37 @@ impl AppState {
         });
     }
 
+    /// The answer to call `what`, when it is one of the last Shift+A's: counted, and said
+    /// with the others once all are answered. Returns whether it was one.
+    pub(super) fn group_shown_answered(&mut self, what: &str, result: &Result<(), String>) -> bool {
+        let Some(g) = self.rig.group_shown.as_mut() else {
+            return false;
+        };
+        let Some(i) = g.waiting.iter().position(|w| w == what) else {
+            return false;
+        };
+        g.waiting.remove(i);
+        match result {
+            Ok(()) => g.done += 1,
+            Err(e) => g.refused.push(format!("{what}: {e}")),
+        }
+        if g.waiting.is_empty()
+            && let Some(g) = self.rig.group_shown.take()
+            && !g.refused.is_empty()
+        {
+            let n = g.done + g.refused.len();
+            let not = if g.verb == "hidden" { "hide" } else { "show" };
+            self.fault(format!(
+                "{}: {} of {n} {}; {} refused — could not {not} {}",
+                g.name,
+                g.done,
+                g.verb,
+                g.refused.len(),
+                g.refused.join("; ")
+            ));
+        }
+        true
+    }
     /// "Move to measurement…": asks where the selected stored trace (or math trace) is
     /// filed: under another measurement, or in the imported group.
     pub(super) fn ask_move(&mut self) {
