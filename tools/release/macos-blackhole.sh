@@ -13,9 +13,20 @@
 # ac2 never emits: nothing here passes --emit or starts ac2's generator. coreaudio-loop
 # plays -20 dBFS impulses into BlackHole under the same guards as sox. A capture check needs
 # non-zero samples, so sox plays the stimulus into BlackHole: a -40 dBFS sine during the
-# self-test, and pink noise on both channels with the second 480 samples late during the
-# session, which the delay finder must read back. sox plays only on a GitHub-hosted runner
+# self-test, and during the session a stereo file rendered here (pink noise with a fixed
+# seed, the second channel the first 480 samples late, circularly so the file loops without
+# a seam), which the delay finder must read back. A wrong delay keeps the session's
+# recording and the stimulus in the keep directory. sox plays only on a GitHub-hosted runner
 # (no audio hardware) and only to a device named BlackHole.
+#
+# Judging (AC2_BLACKHOLE_JUDGE):
+#   strict (default)  any xrun, gap or discontinuity fails.
+#   lenient           for a shared hosted runner, whose VM can starve the HAL's I/O thread:
+#                     an overload the backend flagged (XRUN | DISCONTINUITY) is printed as a
+#                     "reported runner event" and does not fail, as long as every other check
+#                     still holds outside the flagged blocks. More than 2 such events in the
+#                     run fail as "runner too loaded to judge". A gap without the backend's
+#                     flag, an overflow, a configuration change or a stopped stream always fails.
 #
 # Without the microphone grant a Core Audio capture blocks on a consent prompt nobody can
 # answer instead of returning silence, so every ac2 call runs under a deadline.
@@ -30,18 +41,34 @@ SECONDS_REC=${AC2_BLACKHOLE_SECONDS:-30}
 # a CI check must not flake on VM scheduling.
 BUFFER=2048
 DELAY=480
+JUDGE=${AC2_BLACKHOLE_JUDGE:-strict}
+MAX_EVENTS=2
 
 mkdir -p "$LOG"
 LOG=$(cd "$LOG" && pwd)
 AC2=$(cd "$BIN" && pwd)/ac2
 AC2D=$(cd "$BIN" && pwd)/ac2d
 WORK=$(mktemp -d)
+KEEP=${AC2_BLACKHOLE_KEEP:-$LOG/kept}
 STIM=""
 DAEMON=""
+PINK=""
 
 fail() {
     echo "FAIL: $*" >&2
     exit 1
+}
+
+[[ "$JUDGE" == strict || "$JUDGE" == lenient ]] || fail "AC2_BLACKHOLE_JUDGE=$JUDGE: expected strict or lenient"
+
+# Flagged HAL overloads seen in lenient mode, one line each.
+events=()
+EVENT_COUNT=0
+runner_event() {
+    local n=$1
+    shift
+    EVENT_COUNT=$((EVENT_COUNT + n))
+    events+=("$*")
 }
 
 # A command with a deadline; perl because macOS has no timeout(1). Exit 142 is the alarm.
@@ -57,14 +84,38 @@ stimulus_start() {
     fi
     [[ "$DEV" == BlackHole* ]] || fail "the sox stimulus plays only into BlackHole, not '$DEV'"
     if [[ $1 == pink ]]; then
-        sox -q -V1 -r 48000 -c 1 -n -t coreaudio "$DEV" synth 3600 pinknoise remix 1 1 delay 0 "${DELAY}s" gain -30 \
-            2> "$LOG/sox-$1.stderr.txt" &
+        # 180 passes of the 20 s file: an hour, as long as the sine.
+        sox -q -V1 "$PINK" -t coreaudio "$DEV" repeat 179 2> "$LOG/sox-$1.stderr.txt" &
     else
         sox -q -V1 -n -t coreaudio "$DEV" synth 3600 sine 997 gain -40 2> "$LOG/sox-$1.stderr.txt" &
     fi
     STIM=$!
     sleep 1
     kill -0 "$STIM" 2> /dev/null || fail "sox could not play into '$DEV' (see sox-$1.stderr.txt)"
+}
+
+# The session's stimulus as a file, so the player only copies samples. -R seeds sox's noise
+# generator the same every run. Channel 2 is channel 1 rotated by DELAY samples (its last
+# DELAY samples first), so every repeat continues the same 480-sample offset seamlessly.
+render_pink() {
+    local len=$((48000 * 20)) d=$WORK/pink
+    mkdir -p "$d"
+    sox -R -q -n -r 48000 -c 1 -e float -b 32 "$d/ch1.wav" synth "${len}s" pinknoise gain -30 &&
+        sox -R -q "$d/ch1.wav" "$d/tail.wav" trim "$((len - DELAY))s" &&
+        sox -R -q "$d/ch1.wav" "$d/head.wav" trim 0 "$((len - DELAY))s" &&
+        sox -R -q "$d/tail.wav" "$d/head.wav" "$d/ch2.wav" &&
+        sox -R -q -M "$d/ch1.wav" "$d/ch2.wav" "$d/pink-$DELAY.wav" ||
+        fail "sox could not render the pink-noise stimulus"
+    PINK=$d/pink-$DELAY.wav
+    echo "  stimulus $(basename "$PINK"): $(soxi -s "$PINK") frames x $(soxi -c "$PINK") ch, sha256 $(shasum -a 256 "$PINK" | cut -d' ' -f1)"
+}
+
+# On a wrong delay: the session's recording (synthetic audio only) and the stimulus played.
+keep_capture() {
+    mkdir -p "$KEEP"
+    find "$WORK" -maxdepth 2 -name "blackhole-$1*" -exec cp {} "$KEEP/" \;
+    cp "$PINK" "$KEEP/"
+    echo "  kept the recording and the stimulus in $KEEP: $(ls "$KEEP" | tr '\n' ' ')"
 }
 
 stimulus_stop() {
@@ -151,7 +202,7 @@ problems=()
 # The default backend's pass; a failure goes to problems, prefixed by the backend, so the
 # later checks still run and every failure shows up.
 run_backend() {
-    local b=$1 code rate half stopped frames disc expected outcome found kinds
+    local b=$1 code rate half stopped frames disc expected outcome found kinds ev=0
     echo "== [$b] ac2d (default backend): '$DEV' in the device list"
     daemon_start "$b-devices"
     ac2j "$b-devices" 15 devices
@@ -185,16 +236,34 @@ run_backend() {
         "$LOG/$b-selftest-duplex.json" 2> /dev/null; then
         cat "$LOG/$b-selftest-duplex.stderr.txt" >&2
         problems+=("[$b] selftest duplex exited $code with no report")
-    elif [[ $(jq -r .pass "$LOG/$b-selftest-duplex.json") != true ]]; then
-        problems+=("[$b] selftest duplex failed: $(jq -c .failures "$LOG/$b-selftest-duplex.json")")
-    elif ! jq -e '.capture.peak_dbfs | length == 2 and all(. > -41 and . < -39)' "$LOG/$b-selftest-duplex.json" > /dev/null; then
-        # The sine arrives unchanged on both inputs: BlackHole is a bit-exact loop.
-        problems+=("[$b] captured peak $(jq -c .capture.peak_dbfs "$LOG/$b-selftest-duplex.json") dBFS, expected the -40 dBFS sine on both inputs")
     else
-        echo "  pass"
+        # The self-test reports counts, not blocks: an overload is excused only when xruns and
+        # gaps are the only failures and every gap came on a block flagged DISCONTINUITY.
+        # One overload is an xrun block and a gap block, so the event count is the larger.
+        local st=$LOG/$b-selftest-duplex.json
+        if [[ $(jq -r .pass "$st") != true ]]; then
+            if [[ $JUDGE == lenient ]] && jq -e '[.failures[].reason] - ["xruns", "index_gaps"] == []
+                and .capture.index_gaps <= .capture.discontinuity_blocks
+                and .capture.index_regressions == 0' "$st" > /dev/null; then
+                ev=$(jq '[([.failures[] | select(.reason == "xruns") | .count] | add // 0),
+                    .capture.discontinuity_blocks] | max' "$st")
+                runner_event "$ev" "[$b] selftest duplex: $ev flagged HAL overload(s): $(jq -c .failures "$st")"
+            else
+                problems+=("[$b] selftest duplex failed: $(jq -c .failures "$st")")
+            fi
+        fi
+        if ! jq -e '.capture.peak_dbfs | length == 2 and all(. > -41 and . < -39)' "$st" > /dev/null; then
+            # The sine arrives unchanged on both inputs: BlackHole is a bit-exact loop.
+            problems+=("[$b] captured peak $(jq -c .capture.peak_dbfs "$st") dBFS, expected the -40 dBFS sine on both inputs")
+        elif [[ $(jq -r .pass "$st") == true ]]; then
+            echo "  pass"
+        elif ((ev)); then
+            echo "  reported runner event: $ev flagged HAL overload(s); every other check held"
+        fi
     fi
 
     echo "== [$b] session on $ID, recording $SECONDS_REC s; delay finder on in 2 vs in 1 (sox delays in 2 by $DELAY samples)"
+    render_pink
     daemon_start "$b-session"
     stimulus_start pink
     ac2j "$b-stream-open" 30 stream open --backend "$b" --device "$ID" --out-device "$ID" --in 1-2 --outputs 2 \
@@ -213,6 +282,9 @@ run_backend() {
     ac2j "$b-stream-close" 15 stream close
     stimulus_stop
     daemon_stop
+    local sidecar
+    sidecar=$(find "$WORK" -maxdepth 2 -name "blackhole-$b*.ac2rec.json" | head -1)
+    [[ -n "$sidecar" ]] && jq -c '.discontinuities' "$sidecar" > "$LOG/$b-rec-discontinuities.json"
 
     stopped=$(jq -c '.stopped // empty' "$LOG/$b-stream-status.json")
     [[ -z "$stopped" ]] || problems+=("[$b] audio stopped: $stopped")
@@ -221,15 +293,33 @@ run_backend() {
     expected=$((rate * SECONDS_REC))
     echo "  recorded $frames frames (expected about $expected), $disc discontinuities"
     ((frames * 10 >= expected * 9)) || problems+=("[$b] recorded $frames frames, expected at least 90 % of $expected")
-    [[ "$disc" == 0 ]] || problems+=("[$b] $disc discontinuities in the capture")
+    if [[ "$disc" != 0 ]]; then
+        # The recording's sidecar names each discontinuity's causes. Only xrun and gap (the
+        # backend's flags for a HAL overload) are the runner's; a discontinuity whose lost
+        # frames end where the previous one's block ended is the same overload.
+        local dj=$LOG/$b-rec-discontinuities.json bf
+        bf=$(jq -r .open.buffer_frames "$LOG/$b-stream-open.json")
+        if [[ $JUDGE == lenient && -s "$dj" ]] &&
+            jq -e 'length > 0 and all(.causes | length > 0 and (. - ["xrun", "gap"] == []))' "$dj" > /dev/null; then
+            ev=$(jq --argjson bf "$bf" 'sort_by(.stream_sample) | reduce .[] as $d ({n: 0, end: null};
+                if .end != null and ($d.stream_sample - $d.lost_frames) <= .end then . else .n += 1 end
+                | .end = $d.stream_sample + $bf) | .n' "$dj")
+            runner_event "$ev" "[$b] session: $ev flagged HAL overload(s): $(jq -c '[.[] | {at: .stream_sample, lost: .lost_frames, causes}]' "$dj")"
+            echo "  reported runner event: $ev flagged HAL overload(s) in the recording"
+        else
+            problems+=("[$b] $disc discontinuities in the capture$([[ -s "$dj" ]] && echo ": $(jq -c '[.[] | {at: .stream_sample, lost: .lost_frames, causes}]' "$dj")")")
+        fi
+    fi
     jq -c '.finding | {outcome: .outcome.type, first: .outcome.first.delay_samples, psr_db: .confidence.psr_db,
         uncertainty: .confidence.uncertainty_samples, reasons: .outcome.reasons}' "$LOG/$b-delay-find.json"
     outcome=$(jq -r .finding.outcome.type "$LOG/$b-delay-find.json")
     found=$(jq -r '.finding.outcome.first.delay_samples // empty' "$LOG/$b-delay-find.json")
     if [[ "$outcome" != accepted ]]; then
         problems+=("[$b] delay finder: $outcome, expected an accepted $DELAY-sample delay")
+        keep_capture "$b"
     elif ! jq -en --argjson f "$found" --argjson d "$DELAY" '($f - $d) | (if . < 0 then -. else . end) <= 1' > /dev/null; then
         problems+=("[$b] delay finder read $found samples, expected $DELAY ± 1")
+        keep_capture "$b"
     fi
     echo "$b: selftest $(jq -c '.capture | {xruns: .xrun_blocks, gaps: .index_gaps, disc: .discontinuity_blocks}' \
         "$LOG/$b-selftest-duplex.json" 2> /dev/null), session $frames frames, $disc discontinuities, delay $found" \
@@ -246,18 +336,36 @@ if [[ -n "$LOOP" ]]; then
     # coreaudio-loop checks the same guards itself; this is the script's own refusal.
     [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] ||
         fail "coreaudio-loop plays only on a GitHub-hosted runner"
-    tmo 300 "$LOOP" loop > "$LOG/coreaudio-loop.txt" 2>&1
+    JUDGE=$JUDGE MAX_EVENTS=$MAX_EVENTS tmo 300 "$LOOP" loop > "$LOG/coreaudio-loop.txt" 2>&1
     code=$?
-    grep -E '^(device|listed|RESULT|probe|PASS|FAIL)' "$LOG/coreaudio-loop.txt"
-    [[ $code -eq 0 ]] || problems+=("[coreaudio] exact-index loop exited $code (see coreaudio-loop.txt)")
+    grep -E '^(device|listed|RESULT|probe|PASS|FAIL|EVENTS)' "$LOG/coreaudio-loop.txt"
+    ev=$(sed -n 's/^EVENTS \([0-9]*\)$/\1/p' "$LOG/coreaudio-loop.txt")
+    if [[ $code -eq 0 && $JUDGE == lenient && ${ev:-0} -gt 0 ]]; then
+        runner_event "$ev" "[coreaudio] exact-index loop: $ev flagged HAL overload(s) (see the cycles' breaks in coreaudio-loop.txt)"
+    elif [[ $code -eq 3 ]]; then
+        runner_event "$ev" "[coreaudio] exact-index loop: $ev flagged HAL overload(s), over the limit on its own"
+    elif [[ $code -ne 0 ]]; then
+        problems+=("[coreaudio] exact-index loop exited $code (see coreaudio-loop.txt)")
+    fi
 fi
 
+if ((${#events[@]})); then
+    echo "== runner events (lenient judging: flagged HAL overloads, reported, not judged)"
+    printf 'reported runner event: %s\n' "${events[@]}"
+fi
 if ((${#problems[@]})); then
     printf 'FAIL: %s\n' "${problems[@]}" >&2
     exit 1
 fi
+if ((EVENT_COUNT > MAX_EVENTS)); then
+    echo "FAIL: runner too loaded to judge: $EVENT_COUNT flagged HAL overloads in this run (more than $MAX_EVENTS); \
+every check outside them held. Not a product failure: rerun the job." >&2
+    exit 1
+fi
 
-if [[ -n "$LOOP" ]]; then
+# AC2_BLACKHOLE_SKIP_REVOKE keeps the grant, for repeated runs on one runner
+# (macos-blackhole-loop.sh).
+if [[ -n "$LOOP" && -z "${AC2_BLACKHOLE_SKIP_REVOKE:-}" ]]; then
     # Last, because it takes the runner's microphone grant away: what a request and an open
     # do when nobody has decided. The request runs on a thread of its own, bounded at 10 s;
     # the whole call is bounded again here in case the status query itself blocks.
@@ -273,4 +381,8 @@ if [[ -n "$LOOP" ]]; then
     cat "$LOG/coreaudio-consent.txt"
     [[ $code -eq 142 ]] && echo "  (the consent check itself did not finish in 60 s)"
 fi
-echo "== BlackHole ($DEV): pass"
+if ((EVENT_COUNT)); then
+    echo "== BlackHole ($DEV): pass, $EVENT_COUNT reported runner event(s)"
+else
+    echo "== BlackHole ($DEV): pass"
+fi

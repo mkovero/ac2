@@ -167,10 +167,22 @@ The id is the device UID, stable across runs and both architectures; select by i
 - **Clock.** Measured against the host clock the device runs at 48 000 Hz within 1e-4 ppm:
   BlackHole is clocked from the host clock, so this checks the arithmetic, not a crystal.
 - **`TimestampClock` looks sane.** Capture interval spread is ~2 ns (the timestamps are
-  computed from Core Audio's ideal `mHostTime`, not wall time), so a gap appears as an exact
-  multiple of the buffer: 1536 = 3 × 512, 4096 = 8 × 512, 8192 = 16 × 512 (whole cycles), and
-  nothing is flagged otherwise. `input lag` and
-  `playback lead` are exactly one buffer each, and constant; see Q4 for what that means.
+  computed from Core Audio's ideal `mHostTime`, not wall time), and nothing is flagged
+  outside an overload. The cpal runs above happened to show gaps of whole cycles (1536 =
+  3 × 512, 4096 = 8 × 512, 8192 = 16 × 512), but **a gap is not a whole number of buffers**:
+  20 runs of the smoke on the coreaudio backend at 2048 frames (`macos-26` arm64 image) lost
+  880, 1604 and 2648 frames, and a session gap sat 1212 frames past a 2048 boundary. On those
+  gap blocks the host time still advances by exactly the index step, so the two clocks agree
+  about the size of the gap. Every failure in those 20 runs was such an overload, flagged
+  `XRUN|DISCONTINUITY` by the backend, at most one per run. `input lag` and `playback lead`
+  are exactly one buffer each, and constant; see Q4 for what that means.
+- **A delay of −481.** Once the finder read −481 instead of +480 at PSR 74 dB: the right
+  size with the channels swapped, plus one sample. Inferred, not proven, to be the player
+  (sox's Core Audio output, then synthesising the noise itself) starting one interleaved
+  sample late, which turns "channel 2 = channel 1 + 480" into "channel 1 = channel 2 + 481";
+  if so, the finder was right about what it was given. The recording was not kept. The smoke
+  now plays a pre-rendered file and keeps the recording on any wrong delay, so the next one
+  shows it.
 
 ## Q4. Core Audio's own timestamps beside cpal's
 
@@ -236,8 +248,28 @@ result and its label ends in 2027), after the tests, with the debug binaries the
    - `selftest duplex --buffer 2048samples --duration 20s` with the sox sine: pass, and the
      captured peak −40 ± 1 dBFS on both inputs;
    - a 30 s daemon session at `--buffer 2048samples` with a recording and the tf running on
-     the sox pink noise: frames ≥ 90 % of expected, 0 discontinuities, and `delay find`
-     accepted at 480 ± 1 samples.
+     pink noise: frames ≥ 90 % of expected, 0 discontinuities, and `delay find` accepted at
+     480 ± 1 samples. The noise is a stereo file the script renders with sox (`-R`, a fixed
+     seed; channel 2 is channel 1 rotated by 480 samples, so it loops without a seam), which
+     sox only plays. On a wrong delay the recording and that file are uploaded as
+     `virtual-audio-captures-macOS`;
+   - `coreaudio-loop`: every impulse back at T + stated latency, every impulse played
+     returned, no stray sample, the stream ran to the end.
+
+   **Judging.** The script's default (`AC2_BLACKHOLE_JUDGE=strict`) fails on any xrun, gap
+   or discontinuity. CI sets `lenient`, because the hosted runner's VM starves the HAL's I/O
+   thread now and then (Q3): an overload the backend flagged (`XRUN|DISCONTINUITY`; in the
+   recording, causes `xrun`/`gap` only) is printed as `reported runner event: …` and does not
+   fail, provided every other check still holds outside the flagged blocks (delay, levels,
+   frames, and in the loop every impulse whose round trip does not touch a flagged block).
+   A round trip touches a break when the break's frames overlap `[T, T + latency]`, the
+   rendering block included. More than 2 events in one run fail as `runner too loaded to
+   judge` (not a product failure: rerun). A gap without the flag, an overflow, a
+   configuration change, an index regression, a stopped stream or any wrong sample fails in
+   either mode. The self-test reports counts, not blocks, so it is excused only when xruns
+   and gaps are its only failures and no gap came without a `DISCONTINUITY` block. The
+   outcome lines: `== BlackHole (…): pass`, `… pass, N reported runner event(s)`, or
+   `FAIL: …`.
 
    Every ac2 call runs under a deadline, since a missing grant hangs instead of failing.
    2048 frames because 1024 lost cycles on Intel and 512 on both, and a CI check must not

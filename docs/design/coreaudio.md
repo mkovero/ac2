@@ -475,9 +475,11 @@ existing checks with `--backend coreaudio`, then a new **exact-index loopback ch
   single-sample impulses on output 1 at known output indexes T, and finds them on input 1.
 - Pass: every impulse read at exactly `T + input + output` from the stated
   `StaticLatency::Frames` (2 buffers on BlackHole), over 20 open/close cycles at 1024 and
-  2048 frames, and no other nonzero sample; an impulse inside a flagged gap may be missing,
-  never misplaced. This proves the shared index, the gap rule and the latency arithmetic on
-  the real HAL in one check.
+  2048 frames, no impulse missing and no other nonzero sample. This proves the shared
+  index, the gap rule and the latency arithmetic on the real HAL in one check. Strict (the
+  default) fails on any break; CI judges leniently, reporting up to 2 overloads the backend
+  flagged and judging only round trips that touch no flagged block
+  (`docs/design/macos-ci-audio.md`, *In CI*).
 - Also: `ac2 devices` lists `coreaudio:BlackHole2ch_UID` with `index exact`, `clock
   single_callback`. A last step removes the grant and expects `MicrophoneDenied` /
   `…Pending` within its deadline instead of a hang (last, because a pending request may

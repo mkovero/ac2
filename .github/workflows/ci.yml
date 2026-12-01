@@ -324,10 +324,15 @@ jobs:
         run: cargo build --manifest-path tools/release/coreaudio-loop/Cargo.toml --target-dir target
 
       # ac2d's default backend (coreaudio); then coreaudio-loop's impulses and, last, a
-      # revoked microphone grant.
+      # revoked microphone grant. Lenient judging: the shared VM can starve the HAL's I/O
+      # thread, so up to 2 overloads the backend flagged are reported, not failed; anything
+      # else wrong still fails (docs/design/macos-ci-audio.md, "In CI").
       - name: ac2 on BlackHole (Core Audio)
         if: runner.os == 'macOS' && !cancelled()
         timeout-minutes: 20
+        env:
+          AC2_BLACKHOLE_JUDGE: lenient
+          AC2_BLACKHOLE_KEEP: virtual-audio-captures
         run: tools/release/macos-blackhole.sh target/debug virtual-audio-logs target/debug/coreaudio-loop
 
       - name: Upload virtual-audio logs
@@ -336,6 +341,15 @@ jobs:
         with:
           name: virtual-audio-logs-${{ runner.os }}
           path: virtual-audio-logs/
+          if-no-files-found: ignore
+
+      # Only on a wrong delay: the session's recording and the stimulus (synthetic audio).
+      - name: Upload delay-finder capture
+        if: runner.os == 'macOS' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: virtual-audio-captures-${{ runner.os }}
+          path: virtual-audio-captures/
           if-no-files-found: ignore
 
       - name: Disk headroom
