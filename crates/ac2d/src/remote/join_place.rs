@@ -427,7 +427,9 @@ impl Agreeing {
         // ahead stand against the ones inside, which must outnumber them by a tenth of both.
         // The ages of a second sweep a few levels of the periods' beat, and a second holds
         // no whole number of sweeps: with exactly half the levels inside, a bare majority
-        // would flip with each second's count of frames.
+        // would flip with each second's count of frames. The margin moves the boundary off
+        // the shares whole periods can hold (halves, thirds, quarters) to 55 %; a second
+        // that alternates there only costs time, as the wait needs its whole run inside.
         let short = ahead.filter(|_| inner.contains(&nearest) && 9 * inside <= 11 * read_ahead);
         let by = if let Some(a) = short {
             // Most of the second read ahead: the source is ahead of where the wait would

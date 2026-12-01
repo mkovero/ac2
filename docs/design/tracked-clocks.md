@@ -620,7 +620,10 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   a period, the rest ahead. So a second with frames read ahead counts as inside only when
   its frames inside outnumber those read ahead by a tenth of both; frames past the link
   side count for neither, and the margin keeps a sweep exactly half inside from flipping
-  with each second's count of frames. A source ahead by less than a link's delivery jitter
+  with each second's count of frames. The margin removes no boundary: it moves it off the
+  shares a sweep of whole periods can hold (halves, thirds, quarters) to 55 %. A second
+  that does alternate there costs only time, since the wait needs its whole run inside, and
+  the failing seconds read apart. A source ahead by less than a link's delivery jitter
   can still pass where most of its frames are delayed that much, as it would at the
   anchor. The ages of a second sweep about a period (of this rig, or of the source where
   that is longer), so a source coming in from ahead passes once a little over half the
