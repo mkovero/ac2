@@ -86,7 +86,7 @@ fn seeded() -> Seeded {
 }
 
 /// The format version this build reads.
-const VERSION: u32 = 15;
+const VERSION: u32 = 16;
 
 /// A rig settings file of the current version holding the seeded settings and `meters`.
 fn file_with_meters(s: &Seeded, meters: Value) -> Value {

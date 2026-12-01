@@ -1,13 +1,13 @@
 //! A pane's display settings are its own: the phase view, the coherence placement, the
 //! distortion unit, the impulse-response axes, the Leq windows and the legend change on the
 //! pane the command acts on alone, a split takes them along, and they travel with the
-//! layout (to the daemon and ui.toml). The frequency axis stays one for all panes and is
-//! the app's own: kept in ui.toml, never in a layout.
+//! layout (to the daemon and ui.toml). The frequency axis is one for all panes, kept in the
+//! layout (`freq_zoom`).
 
 use super::meas_layout::*;
 use super::*;
 use ac2_proto::model::layout as wire;
-use ac2_scene::view::{CoherencePlacement, DistortionUnit, FreqRange, LeqStyle, PhaseView};
+use ac2_scene::view::{CoherencePlacement, DistortionUnit, LeqStyle, PhaseView};
 
 /// The focused pane split (N): the new pane, which takes the focus.
 fn split(t: &mut T) -> PaneId {
@@ -187,84 +187,7 @@ fn a_layouts_display_settings_come_on_screen_and_go_back_out() {
     assert_eq!(sent, want);
 }
 
-/// A frequency zoom or pan, by key, wheel or drag, is the app's alone: no layout goes to the
-/// daemon (a wheel tick each would be a call and a broadcast each), the preferences are to
-/// be saved, and selecting another measurement with panes of its own keeps the range.
-#[test]
-fn a_frequency_zoom_stays_in_the_app() {
-    let mut s = rig();
-    s.measurements.push(meas(4, "TF 2", transfer()));
-    s.measurements[3].layout = Some(three_transfer(4));
-    let mut t = T::fresh();
-    t.connect(s);
-    select(&mut t, 2);
-    let home = t.st.nav.target;
-    t.st.prefs_dirty = false;
-    let mut r = t.key("I");
-    r.extend(t.st.apply(
-        Msg::Zoom {
-            about_hz: 1_000.0,
-            factor: 1.5,
-        },
-        &t.keys,
-    ));
-    r.extend(t.st.apply(Msg::Pan { octaves: 0.5 }, &t.keys));
-    r.extend(t.st.apply(
-        Msg::Tick {
-            now_s: 0.5,
-            dt_s: 0.016,
-        },
-        &t.keys,
-    ));
-    assert!(layout_calls(&r).is_empty(), "{r:?}");
-    let zoomed = t.st.nav.target;
-    assert_ne!(zoomed, home);
-    assert!(t.st.prefs_dirty, "the range is kept for the next start");
-    let r = select(&mut t, 4);
-    assert_eq!(t.st.pane_layout(), three_transfer(4), "its panes came");
-    assert!(layout_calls(&r).is_empty(), "{r:?}");
-    assert_eq!(t.st.nav.target, zoomed);
-}
-
-/// A range kept from a 96 kHz session comes back on a 48 kHz rig cut at 24 kHz, its bottom
-/// kept; one under 24 kHz comes back as it was.
-#[test]
-fn a_kept_range_above_the_rigs_nyquist_is_cut() {
-    let start = |freq: FreqRange| {
-        let mut t = T::fresh();
-        t.st.set_prefs(crate::prefs::UiPrefs {
-            layout: crate::prefs::LayoutPrefs {
-                freq,
-                ..Default::default()
-            },
-            ..Default::default()
-        });
-        assert_eq!(t.st.nav.target, freq);
-        t.connect(rig());
-        // Saved as kept: the next start on a faster rig shows it whole.
-        assert_eq!(t.st.layout_prefs().freq, freq);
-        t.st.nav.target
-    };
-    let high = FreqRange {
-        lo: 100.0,
-        hi: 48_000.0,
-    };
-    assert_eq!(
-        start(high),
-        FreqRange {
-            lo: 100.0,
-            hi: 24_000.0
-        }
-    );
-    let low = FreqRange {
-        lo: 100.0,
-        hi: 10_000.0,
-    };
-    assert_eq!(start(low), low);
-}
-
-/// What the panes show and how they draw it comes back on the next start, and the frequency
-/// axis with it.
+/// What the panes show and how they draw it comes back on the next start.
 #[test]
 fn the_display_settings_come_back_on_the_next_start() {
     let mut t = T::new();
@@ -273,7 +196,6 @@ fn the_display_settings_come_back_on_the_next_start() {
     t.key("Alt+4");
     t.st.apply(Msg::Command(CommandId::SplLeqStyle), &t.keys);
     t.key("Alt+1");
-    t.key("I");
     let prefs = crate::prefs::UiPrefs {
         layout: t.st.layout_prefs(),
         ..Default::default()
@@ -284,8 +206,6 @@ fn the_display_settings_come_back_on_the_next_start() {
     for p in t.st.layout.panes() {
         assert_eq!(u.st.pane_modes(p), t.st.pane_modes(p), "pane {p:?}");
     }
-    assert_eq!(u.st.nav.target, t.st.nav.target);
-    assert_ne!(u.st.nav.target, FreqRange::default());
 }
 
 /// The wheel and drags on an IR picture's axes (and on a level axis) are many a second:

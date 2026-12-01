@@ -263,6 +263,10 @@ pub fn pane_layout() -> PaneLayout {
                 history: true,
             },
             legend_hidden: true,
+            freq_hz: Some(AxisSpan {
+                lo: 50.0,
+                hi: 8_000.0,
+            }),
         },
         content: PaneContent::Nothing,
         levels: LayoutLevels::default(),

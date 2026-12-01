@@ -47,13 +47,13 @@ fn a_range_cut_at_a_slower_rigs_nyquist_stays_the_operators() {
     t.st.view.freq = wide;
     at_rate(&mut t, 48_000);
     assert_eq!(t.st.nav.target.hi, 24_000.0, "drawn within the rig's band");
-    assert_eq!(t.st.layout_prefs().freq, wide, "saved as chosen");
+    assert_eq!(t.st.chosen_freq(), wide, "saved as chosen");
     at_rate(&mut t, 96_000);
     assert_eq!(t.st.nav.target, wide, "back whole on the faster rig");
     at_rate(&mut t, 48_000);
     t.key("I");
     let zoomed = t.st.nav.target;
-    assert_eq!(t.st.layout_prefs().freq, zoomed);
+    assert_eq!(t.st.chosen_freq(), zoomed);
     at_rate(&mut t, 96_000);
     assert_eq!(t.st.nav.target, zoomed);
 }
@@ -72,13 +72,13 @@ fn back_on_the_cut_range_after_navigating_is_the_operators_new_range() {
     t.st.view.freq = wide;
     at_rate(&mut t, 48_000);
     let cut = t.st.nav.target;
-    assert_eq!(t.st.layout_prefs().freq, wide);
+    assert_eq!(t.st.chosen_freq(), wide);
     t.key("I");
     assert_ne!(t.st.nav.target, cut);
     // Back exactly on the cut's range (as a pan and zoom can land).
     t.st.nav.set_target(cut);
     t.tick(1.0);
-    assert_eq!(t.st.layout_prefs().freq, cut, "what the operator set");
+    assert_eq!(t.st.chosen_freq(), cut, "what the operator set");
     at_rate(&mut t, 96_000);
     assert_eq!(t.st.nav.target, cut, "no wide range comes back");
 }

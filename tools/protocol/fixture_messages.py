@@ -388,6 +388,7 @@ def _layout_pane(
             },
             "leq": {"style": "tiles", "history": True},
             "legend_hidden": True,
+            "freq_hz": {"lo": 50.0, "hi": 8000.0},
         },
         "content": content or {"type": "nothing"},
         "levels": {

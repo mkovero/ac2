@@ -13,9 +13,11 @@ use std::path::{Path, PathBuf};
 
 use ac2_client::{Client, Endpoints};
 use ac2_proto::Command;
+use ac2_proto::MeasPolarityArgs;
+use ac2_proto::model::layout::{AxisSpan, PaneContent, PaneKind};
 use ac2_proto::model::{
-    ColourFamily, MathExpr, MeasKind, Measurement, Operand, SpecLevel, SpecResolution, TfAveraging,
-    TraceOwner, Weighting, Window,
+    ColourFamily, MathExpr, MeasKind, Measurement, Operand, Polarity, SessionRef, SpecLevel,
+    SpecResolution, TfAveraging, TraceOwner, Weighting, Window,
 };
 use serde_json::Value;
 
@@ -280,4 +282,130 @@ async fn a_running_measurement_on_an_input_not_captured_is_left_stopped() {
     );
     assert!(!meas(&r.c, "FOH SPL").await.running);
     assert!(!meas(&r.c, "Spectrum 1").await.running);
+}
+
+/// Every pane layout under `node` (a map with `chrome` and `content`).
+fn each_pane(node: &mut Value, f: &mut impl FnMut(&mut serde_json::Map<String, Value>)) {
+    match node {
+        Value::Object(o) => {
+            if o.contains_key("chrome") && o.contains_key("content") {
+                f(o);
+            }
+            for v in o.values_mut() {
+                each_pane(v, f);
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(|v| each_pane(v, f)),
+        _ => {}
+    }
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        if e.file_type().unwrap().is_dir() {
+            copy_dir(&e.path(), &to.join(e.file_name()));
+        } else {
+            std::fs::copy(e.path(), to.join(e.file_name())).unwrap();
+        }
+    }
+}
+
+/// 50 Hz – 8 kHz, the axis `TF 1`'s panes are left on before the save.
+const ZOOM: AxisSpan = AxisSpan {
+    lo: 50.0,
+    hi: 8_000.0,
+};
+
+/// The format-23 fixture salvaged into this build, `TF 1` inverted and laid out on
+/// [`ZOOM`], saved, and the folder written as format `version` (50, 51 or 52) would have
+/// it: less what that version did not keep.
+async fn saved_as(version: u32, into: &Path) -> PathBuf {
+    let r = rig(Some(vec![0, 1])).await;
+    salvage(&r, 23).await;
+    let tf = meas(&r.c, "TF 1").await;
+    r.c.call(Command::MeasPolarity(MeasPolarityArgs {
+        meas: tf.id,
+        polarity: Polarity::Inverted,
+    }))
+    .await
+    .unwrap();
+    let mut layout = ac2_proto::samples::pane_layout();
+    for p in layout.panes_mut() {
+        p.kind = PaneKind::Transfer;
+        p.content = PaneContent::group(tf.id);
+        p.display.freq_hz = Some(ZOOM);
+    }
+    r.c.call(Command::MeasLayout {
+        meas: tf.id,
+        layout: Some(layout),
+    })
+    .await
+    .unwrap();
+    r.c.call(Command::FileSave {
+        session: SessionRef::Name { name: "now".into() },
+        overwrite: true,
+    })
+    .await
+    .unwrap();
+    let dir = into.join(format!("autosave.v{version}"));
+    copy_dir(&r.dir.path().join("sessions/now"), &dir);
+    let file = dir.join("session.json");
+    let mut doc: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(doc["version"], 53, "this build's save");
+    doc["version"] = version.into();
+    for m in doc["measurements"].as_array_mut().unwrap() {
+        let o = m.as_object_mut().unwrap();
+        for k in ["polarity", "coherence_mask", "phase_reference"] {
+            assert!(o.remove(k).is_some(), "{k}");
+        }
+        if version == 50 {
+            o["config"].as_object_mut().unwrap().remove("stimulus");
+        }
+        each_pane(m, &mut |p| {
+            if version <= 51 {
+                for k in ["sweep_reference", "sweep_peaks", "min_max", "display"] {
+                    p.remove(k);
+                }
+            } else {
+                p["display"].as_object_mut().unwrap().remove("freq_hz");
+            }
+        });
+    }
+    std::fs::write(&file, serde_json::to_vec_pretty(&doc).unwrap()).unwrap();
+    dir
+}
+
+/// A folder a 107, 108 or 109 daemon saved (format 50, 51 or 52; the 110 daemon sets such
+/// an autosave aside) comes over whole: every measurement restored with nothing to say,
+/// its live curve as measured and its panes on the home frequency range.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn formats_50_to_52_come_back_whole() {
+    let tmp = tempfile::tempdir().unwrap();
+    for version in [50, 51, 52] {
+        let dir = saved_as(version, tmp.path()).await;
+        let r = rig(Some(vec![0, 1])).await;
+        let (code, text) = run(&r.ep, &["session", "salvage", dir.to_str().unwrap()]).await;
+        assert_eq!(code, 0, "{text}");
+        let report = document(&text);
+        assert_eq!(report["version"], version, "{report:#}");
+        check_common(&r, &report).await;
+        for i in report["items"].as_array().unwrap() {
+            if i["what"] != "measurement" {
+                continue;
+            }
+            assert!(
+                i["notes"].as_array().is_none_or(Vec::is_empty),
+                "{version}: {report:#}"
+            );
+        }
+        let tf = meas(&r.c, "TF 1").await;
+        assert_eq!(tf.polarity, Polarity::Normal, "{version}");
+        let layout = tf.layout.expect("the layout");
+        assert!(
+            layout.panes().iter().all(|p| p.display.freq_hz.is_none()),
+            "{version}"
+        );
+    }
 }

@@ -153,36 +153,19 @@ fn a_panes_display_settings_round_trip() {
     assert!(!views[1].modes.legend_hidden);
 }
 
-/// The frequency axis is written once for the app, not under any pane, and comes back; one
-/// the view cannot show (upside down, past the limits, narrower than a zoom goes) is
-/// 20 Hz – 20 kHz.
+/// The frequency axis is kept with a measurement's panes, not here: a `freq_hz` under
+/// `[layout]` is an unknown key, dropped with the layout around it kept, and not written back.
 #[test]
-fn the_frequency_axis_is_written_once() {
-    use ac2_scene::view::FreqRange;
+fn a_frequency_axis_left_in_the_file_is_dropped() {
     let mut p = UiPrefs::default();
     p.layout.panes = Some(two_panes());
-    p.layout.freq = FreqRange {
-        lo: 50.0,
-        hi: 8_000.0,
-    };
-    let text = p.to_toml();
-    assert!(text.contains("freq_hz = [50.0, 8000.0]"), "{text}");
-    assert!(!text.contains("display"), "{text}");
-    assert_eq!(UiPrefs::from_toml(&text), Ok(p.clone()));
-    assert!(!UiPrefs::default().to_toml().contains("freq_hz"));
-    for bad in [
-        "[8000.0, 50.0]",
-        "[0.0, 8000.0]",
-        "[20.0, 1e9]",
-        "[1000.0, 1000.5]",
-    ] {
-        let r = UiPrefs::from_toml(&text.replace("[50.0, 8000.0]", bad)).expect("parse");
-        assert_eq!(r.layout.freq, FreqRange::default(), "{bad}");
-        assert!(r.layout.panes.is_some(), "{bad}: the layout stays");
-    }
-    let narrowest = FreqRange::default().zoom(1000.0, 1e9);
-    p.layout.freq = narrowest;
-    assert_eq!(UiPrefs::from_toml(&p.to_toml()), Ok(p));
+    let text = p
+        .to_toml()
+        .replace("[layout]\n", "[layout]\nfreq_hz = [50.0, 8000.0]\n");
+    assert!(text.contains("freq_hz"), "{text}");
+    let r = UiPrefs::from_toml(&text).expect("loads");
+    assert_eq!(r, p);
+    assert!(!r.to_toml().contains("freq_hz"));
 }
 
 #[test]
@@ -456,10 +439,6 @@ fn layout_window_and_hold_round_trip() {
         fullscreen: true,
         panes_only: true,
         hidden: ["TF 2".to_owned()].into(),
-        freq: ac2_scene::view::FreqRange {
-            lo: 31.5,
-            hi: 16_000.0,
-        },
     };
     p.window = Some(WindowPrefs {
         width: 1600,

@@ -2,6 +2,7 @@
 
 mod edit;
 mod focus;
+mod freq_zoom;
 mod harmonics;
 mod new_meas;
 mod own;

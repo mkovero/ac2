@@ -171,7 +171,6 @@ impl AppState {
             fullscreen: self.fullscreen,
             panes_only: self.panes_only,
             hidden,
-            freq: self.chosen_freq(),
         }
     }
 
@@ -408,9 +407,12 @@ impl AppState {
                 self.pane_auto = true;
             }
         }
-        // Checked against the rig's rate once a session says it (`follow_freq_home`).
-        self.nav = crate::anim::FreqNav::new(l.freq);
-        self.view.freq = l.freq;
+        // The frequency axis is the measurement's, kept with its panes: home until a
+        // measurement's layout brings its range (`show_freq_of`), checked against the rig's
+        // rate once a session says it (`follow_freq_home`).
+        let home = self.freq_home();
+        self.nav = crate::anim::FreqNav::new(home);
+        self.view.freq = home;
         self.freq_rate = None;
         self.freq_uncut = None;
         self.layout.maximized = l.maximized;

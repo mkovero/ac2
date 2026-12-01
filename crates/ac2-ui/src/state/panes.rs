@@ -9,6 +9,7 @@ pub(super) mod drag;
 pub(super) mod dyn_layout;
 pub(super) mod entries;
 pub(super) mod follow;
+pub(super) mod freq_layout;
 pub(super) mod levels;
 pub(super) mod local;
 pub(super) mod meas_display;

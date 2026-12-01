@@ -220,6 +220,8 @@ pub struct AppState {
     pub theme: ThemeName,
     /// What the scene builders get; `view.freq` follows `nav`.
     pub view: ViewState,
+    /// The frequency axis of every frequency pane (stacked panes read one frequency at one
+    /// x), kept with the own panes' measurement in its layout ([`AppState::stored_freq`]).
     pub nav: FreqNav,
     /// The frequency range Home went to when the app last looked ([`AppState::freq_home`]):
     /// a view still on it moves with it when the session's rate changes.
@@ -417,9 +419,9 @@ impl AppState {
                 )
         );
         let conn = matches!(msg, Msg::Conn(..));
-        // The wheel or a drag on a pane's axes: many a second, so the layout goes out once
-        // it rests, as a dragged split's does. No undo step: an axis is no layout edit to
-        // step back through (the frequency zoom has none either).
+        // The wheel or a drag on a pane's axes, or a zoom or pan key held: many a second,
+        // so the layout goes out once it rests, as a dragged split's does. No undo step: an
+        // axis is no layout edit to step back through.
         let gesture = matches!(
             msg,
             Msg::IrNav(
@@ -430,7 +432,9 @@ impl AppState {
                     | IrNavMsg::ValuePan { .. }
             ) | Msg::LevelZoom { .. }
                 | Msg::LevelPan { .. }
-        );
+                | Msg::Zoom { .. }
+                | Msg::Pan { .. }
+        ) || self.zoom_key(&msg, keymap);
         let rests = drag || gesture;
         // A click anywhere else in the list or the panes gives the keys back to the panes.
         if matches!(

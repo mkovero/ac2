@@ -66,8 +66,8 @@ fn same_structure(a: &PaneLayout, b: &PaneLayout) -> bool {
 }
 
 /// What the gesture (`base` → `ours`) changed carried onto `out`, place by place: a split's
-/// ratio, a pane's IR axes, level axes and plates (all a gesture moves). The three have the
-/// same structure.
+/// ratio, a pane's IR axes, frequency axis, level axes and plates (all a gesture moves). The
+/// three have the same structure.
 fn carry(base: &PaneLayout, ours: &PaneLayout, out: &mut PaneLayout) {
     match (base, ours, out) {
         (
@@ -77,6 +77,9 @@ fn carry(base: &PaneLayout, ours: &PaneLayout, out: &mut PaneLayout) {
         ) => {
             if b.display.ir_axes != o.display.ir_axes {
                 t.display.ir_axes = o.display.ir_axes;
+            }
+            if b.display.freq_hz != o.display.freq_hz {
+                t.display.freq_hz = o.display.freq_hz;
             }
             if b.levels != o.levels {
                 t.levels = o.levels;

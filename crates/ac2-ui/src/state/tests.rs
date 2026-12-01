@@ -990,6 +990,7 @@ fn shift_c_steps_the_selected_measurements_colour() {
     }
 }
 
+mod freq_zoom;
 mod meas_display;
 mod min_max;
 mod pane_display;

@@ -749,11 +749,15 @@ sent, so a client showing the layout starts it empty), how it draws (`display`, 
 `coherence_placement`: `pane` \| `overlay_on_magnitude`; `distortion_unit`: `db` \|
 `percent`; `ir_axes`: {`time_ms`, `amplitude`: {`lo`, `hi`} or nil for the whole response
 and the fitted amplitude, `level_db`: {`lo`, `hi`} dB re the peak}; `leq`: {`style`:
-`columns` \| `tiles`, `history` bool}; `legend_hidden` bool}; an axis not finite with `hi`
-above `lo`, a time axis beyond ±86 400 000 ms (a day, the longest capture), an amplitude
-beyond ±100 FS or narrower than 1e-6 FS, or a level beyond ±300 dB or narrower than 1 dB
-is refused with `invalid`; the frequency axis is no pane's: a client keeps its
-own, shared by all its panes, so a zoom never changes a layout), the
+`columns` \| `tiles`, `history` bool}; `legend_hidden` bool; `freq_hz`: {`lo`, `hi`} Hz or
+nil for the home range of the rig's rate, the frequency axis of a `transfer`, `spectrum` or
+`distortion` pane (nil on every other kind's), the range the operator zoomed to, never cut at
+a rig's Nyquist frequency: a client shows it cut there and stores it whole; a client puts one
+range on every frequency pane of a layout, stacked panes reading one frequency at one x, and
+stores a zoom or pan once it rests, not each step}; an axis not finite with `hi` above `lo`,
+a time axis beyond ±86 400 000 ms (a day, the longest capture), an amplitude beyond ±100 FS
+or narrower than 1e-6 FS, a level beyond ±300 dB or narrower than 1 dB, or a frequency axis
+outside 0.1 Hz … 1 MHz is refused with `invalid`), the
 Dynamics pane's view and picks (`dynamics`, required: {`view`: `steps` \| `envelopes` \|
 `release` \| `table`; `a`, `b`: a `DynamicsSide`, `{type: default}`, `{type: off}` (B only;
 A off is `invalid`) or `{type: curve, rig, trace, input}`; `step`: {`level` dBFS, `burst` s},

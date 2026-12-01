@@ -965,6 +965,8 @@ Every serde writer of the workspace was walked; stored formats that change shape
 | rig settings (`rig.json`, PROTO 108) | 13 → 14 | a rig meter's `config.stimulus` | converter (`--rig`: `stimulus` `null`) |
 | rig settings (`rig.json`, PROTO 109) | 14 → 15 | a pane layout's `sweep_reference`, `sweep_peaks`, `min_max` and `display` (phase view, coherence placement, distortion unit, IR axes, Leq layout, legend hidden); the `spectrum_spectrograph` view gone | converter (`--rig`: `sweep_reference` `true`, `sweep_peaks` `false`, `min_max` `false`, `display` a new pane's (wrapped, coherence in its pane, dB, whole IR at −60 … 3 dB, Leq columns, legend shown), `spectrum_spectrograph` → `spectrum`) |
 | session format (PROTO 109) | 51 → 52 | a pane layout as in `rig.json` 15 | autosave of 51 set aside at start; `ac2 session salvage` reads it whole (split view → curve view) |
+| rig settings (`rig.json`, PROTO 110) | 15 → 16 | a pane layout's `display.freq_hz` (the frequency axis) | converter (`--rig`: `freq_hz` `null`, the home range) |
+| session format (PROTO 110) | 52 → 53 | a measurement's `polarity`, `coherence_mask` and `phase_reference`; a pane layout as in `rig.json` 16 | autosave of 52 set aside at start; `ac2 session salvage` reads a 50, 51 or 52 one whole (live curves as measured, panes on the home range) |
 | authorized clients | grammar | role on every line (§3) | converter adds `operator` |
 | plan files (`plans/*.json`) | unversioned → `version: 1` | `Surface` tag `type` | converter |
 | trace export | v6 → v7 | sweep info, `ir` header and dynamics info carry `sample_rate_hz`, `lo_hz` / `hi_hz`, `type` tags; a `mic_curve` header's `imported_at` a string | none: older exports are refused (open question 1) |

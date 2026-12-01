@@ -804,10 +804,14 @@ mod tests {
     }
 
     /// A measurement of format 52 has no polarity, coherence mask or phase reference of its
-    /// live curve: it comes over whole, nothing said (a salvaged curve starts as measured).
+    /// live curve, nor a frequency axis on its panes: it comes over whole, nothing said (a
+    /// salvaged curve starts as measured, its panes on the home range).
     #[test]
     fn a_measurement_of_format_52_comes_over_whole() {
-        let mut v = with_layout(current_pane(PaneContent::Nothing));
+        let mut layout = current_pane(PaneContent::Nothing);
+        let display = layout["pane"]["display"].as_object_mut().unwrap();
+        assert!(display.remove("freq_hz").is_some());
+        let mut v = with_layout(layout);
         let o = v.as_object_mut().unwrap();
         o.insert("offset".into(), json!(0.0));
         o.insert("eq".into(), json!([]));
@@ -817,7 +821,8 @@ mod tests {
         assert_eq!(m.config, spl());
         assert_eq!(m.old_id, Some(MeasId(7)));
         assert!(m.running);
-        assert!(m.layout.is_some());
+        let layout = m.layout.expect("the layout");
+        assert_eq!(layout.panes()[0].display.freq_hz, None);
     }
 
     /// A measurement of format 50 has no stimulus: it comes over whole, with none set and

@@ -1,7 +1,6 @@
 //! How a pane draws what it shows, besides its views: the phase picture, where coherence
 //! goes, the distortion unit, the impulse-response axes, the Leq windows' layout, the
-//! legend shown or hidden. The frequency axis is not here: a client shares one across all
-//! its panes and keeps it to itself, so a zoom is never a layout change.
+//! legend shown or hidden, the frequency axis.
 
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +22,10 @@ pub struct PaneDisplay {
     pub leq: LeqLayout,
     /// The curves' legend is hidden (where it sits is the pane's `plates.legend`).
     pub legend_hidden: bool,
+    /// A frequency pane's (transfer, spectrum, distortion) frequency axis, Hz; `None`: the home
+    /// range of the rig's rate. The operator's range as zoomed, never cut at a rig's Nyquist
+    /// frequency: a slower rig only shows it cut, a faster one shows it whole again.
+    pub freq_hz: Option<AxisSpan>,
 }
 
 impl Default for PaneDisplay {
@@ -35,6 +38,7 @@ impl Default for PaneDisplay {
             ir_axes: IrAxes::default(),
             leq: LeqLayout::default(),
             legend_hidden: false,
+            freq_hz: None,
         }
     }
 }
@@ -52,15 +56,32 @@ pub const IR_AMPLITUDE_MIN_SPAN_FS: f64 = 1e-6;
 pub const LEVEL_LIMIT_DB: f64 = 300.0;
 /// The narrowest dB span: a tenth of a dB still gets its own label.
 pub const LEVEL_MIN_SPAN_DB: f64 = 1.0;
+/// The lowest bottom a frequency axis is kept with, Hz: a decade under the 1 Hz a client
+/// zooms out to, so a range written from log-axis arithmetic (rounding in the last bit)
+/// is never refused, while a nonsense one (0 Hz, where a log axis has no place) is.
+pub const FREQ_AXIS_LO_HZ: f64 = 0.1;
+/// The highest top a frequency axis is kept with, Hz: well above the half rate of any
+/// stream a rig runs, with the same room for rounding.
+pub const FREQ_AXIS_HI_HZ: f64 = 1e6;
 
 impl PaneDisplay {
     /// Why the settings cannot be shown: an impulse-response axis not finite with its top
     /// above its bottom, or outside what a client navigates to: time within
     /// ±[`IR_TIME_LIMIT_MS`], amplitude within ±[`IR_AMPLITUDE_LIMIT_FS`] and at least
     /// [`IR_AMPLITUDE_MIN_SPAN_FS`] wide, level within ±[`LEVEL_LIMIT_DB`] and at least
-    /// [`LEVEL_MIN_SPAN_DB`] wide (refused, never clamped: it came from another client or
-    /// a file).
+    /// [`LEVEL_MIN_SPAN_DB`] wide; a frequency axis not finite with its top above its
+    /// bottom, or outside [`FREQ_AXIS_LO_HZ`] … [`FREQ_AXIS_HI_HZ`] (refused, never clamped:
+    /// it came from another client or a file).
     pub fn check(&self) -> Result<(), String> {
+        if let Some(f) = self.freq_hz
+            && !(f.is_ordered() && f.lo >= FREQ_AXIS_LO_HZ && f.hi <= FREQ_AXIS_HI_HZ)
+        {
+            return Err(format!(
+                "a pane's frequency axis is finite with its top above its bottom, within \
+                 {FREQ_AXIS_LO_HZ} … {FREQ_AXIS_HI_HZ} Hz, not {} … {}",
+                f.lo, f.hi
+            ));
+        }
         let a = self.ir_axes;
         for (name, r, limit, min_span, unit) in [
             ("time", a.time_ms, IR_TIME_LIMIT_MS, 0.0, "ms"),
@@ -214,5 +235,26 @@ mod tests {
         assert!(with(&|a| a.level_db = span(-1e6, 0.0)).is_err());
         assert!(with(&|a| a.level_db = span(0.0, 0.5)).is_err());
         assert!(with(&|a| a.level_db = span(f64::NAN, 0.0)).is_err());
+    }
+
+    /// A frequency axis is refused upside down, not finite or outside its bounds, and kept
+    /// at them.
+    #[test]
+    fn a_frequency_axis_is_bounded() {
+        let with = |lo: f64, hi: f64| {
+            PaneDisplay {
+                freq_hz: Some(AxisSpan { lo, hi }),
+                ..PaneDisplay::default()
+            }
+            .check()
+        };
+        assert!(with(FREQ_AXIS_LO_HZ, FREQ_AXIS_HI_HZ).is_ok());
+        assert!(with(20.0, 20_000.0).is_ok());
+        assert!(with(1000.0, 1000.0).is_err());
+        assert!(with(8000.0, 50.0).is_err());
+        assert!(with(0.0, 20_000.0).is_err());
+        assert!(with(20.0, 2e6).is_err());
+        assert!(with(f64::NAN, 20_000.0).is_err());
+        assert!(with(20.0, f64::INFINITY).is_err());
     }
 }

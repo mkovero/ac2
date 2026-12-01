@@ -81,7 +81,9 @@ pub(crate) struct PanesWatch {
     panes: PaneLayout,
 }
 
-/// A split dragged is sent once it rests this long (s): a drag is many steps.
+/// A split dragged, an axis wheeled or a zoom key held is sent once it rests this long (s):
+/// a gesture is many steps, each of which would otherwise be a store to the daemon and an
+/// echo to every client.
 const DRAG_REST_S: f64 = 0.4;
 
 impl AppState {
@@ -105,8 +107,12 @@ impl AppState {
                     pane: self.pane_rig(&v),
                     names: &self.others.rig_names,
                 };
+                let mut pane = wire_pane(&v, self.operator_levels(*id), &refs);
+                if super::freq_layout::on_freq_axis(pane.kind) {
+                    pane.display.freq_hz = self.stored_freq();
+                }
                 PaneLayout::Pane {
-                    pane: Box::new(wire_pane(&v, self.operator_levels(*id), &refs)),
+                    pane: Box::new(pane),
                 }
             }
             PaneNode::Split { axis, ratio, a, b } => PaneLayout::Split {
@@ -332,9 +338,12 @@ impl AppState {
         }
     }
 
-    /// Layout `l` is what the panes show.
+    /// Layout `l` is what the panes show (a frequency axis stored on this rate's home
+    /// range reads as home, as the panes write it).
     fn on_screen(&self, l: &PaneLayout) -> bool {
-        *l == self.pane_layout()
+        let mut l = l.clone();
+        self.home_freq_as_none(&mut l);
+        l == self.pane_layout()
     }
 
     /// Calls of measurements whose panes are not on screen whose layout the daemon's copy
@@ -585,6 +594,7 @@ impl AppState {
         for (id, w) in levels {
             self.set_operator_levels(id, &w);
         }
+        self.show_freq_of(l);
     }
 
     /// The panes a measurement of `id`'s kind starts on when made, on screen for one that

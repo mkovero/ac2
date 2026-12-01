@@ -560,7 +560,8 @@
                 "style": "columns",
                 "history": false
               },
-              "legend_hidden": false
+              "legend_hidden": false,
+              "freq_hz": null
             }
           },
           "type": "pane"
@@ -662,7 +663,8 @@
                   "style": "columns",
                   "history": false
                 },
-                "legend_hidden": false
+                "legend_hidden": false,
+                "freq_hz": null
               }
             },
             "type": "pane"
@@ -762,7 +764,8 @@
                   "style": "columns",
                   "history": false
                 },
-                "legend_hidden": false
+                "legend_hidden": false,
+                "freq_hz": null
               }
             },
             "type": "pane"
@@ -821,5 +824,5 @@
     }
   ],
   "sacn_target": null,
-  "version": 15
+  "version": 16
 }

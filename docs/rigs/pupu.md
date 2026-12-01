@@ -539,6 +539,84 @@ the round its shape last changed in); a `rig.json` left unconverted is set aside
 daemon as `rig.json.v<N>-<time>` (convert it and put it back, as in the 107 round). A second
 run changes nothing and exits 0. Then the binaries, start and checks as for 107.
 
+### Deploying PROTO 110 (one time)
+
+PROTO 110 keeps three more things with a transfer measurement and one with its panes, so they
+come back after a restart, a session load and on another app showing the same measurement:
+the live curve's polarity (**U**), the coherence under which its panes leave columns out
+(the coherence mask) and the curve its phase is referred to (**E**), set by `meas.polarity`,
+`meas.coherence_mask` and `meas.phase_reference`; and the frequency axis (zoom and pan) on
+every frequency pane of the measurement's layout. Before, the three lived in the app while it
+ran and the zoom in `ui.toml`. A 110 build refuses every older one at the protocol check, so
+every host and client (the Android viewer too) moves in one window.
+
+Nothing here assumes a host ran 108 or 109: the hosts run 107, and one converter run takes a
+107 host through every step it missed, in order (107 → 108 → 109 → 110), telling each file's
+version from the file itself. On disk, against 109 (the 108 and 109 sections list the earlier
+steps, which the same run makes):
+
+| file | 109 → 110 | converter option |
+|---|---|---|
+| `rig.json` | 15 → 16: each pane of a rig meter's layout gains `display.freq_hz` (`null`, the home range); a 107 host's 13 takes 13 → 14 → 15 → 16 in the same run | `--rig` |
+| raw-capture sidecars (`*.ac2rec.json`) | unchanged in this step (6); a 107 host's 5 takes 5 → 6 (the 108 step) in the same run | `--recordings` |
+| session folders and the autosave (`session.json`) | 52 → 53: a measurement gains `polarity`, `coherence_mask` and `phase_reference`; its pane layout as in `rig.json` 16 | none: the 110 daemon sets an older autosave aside, a 107 host's format-50 one as `autosave.v50` (`autosave.v50-<time>` when that name is taken); `ac2 session salvage` brings a 50, 51 or 52 folder back whole (below) |
+| the rig meters' log directory (`rig-logs`) | its manifest is a session manifest, 50 → 53 | none: set aside as `rig-logs.v50` (`-<time>` when taken) by the same code as every earlier round (`crates/ac2d/src/autosave.rs` `restore` / `set_aside`, unchanged in this round); the rig meters start new logs, their Leq windows start again |
+| `ui.toml` (the apps) | no version: the `[layout]` `freq_hz` is no longer read or written | none: an old `freq_hz` is an unknown key, dropped (logged), the rest of the layout loads (`prefs::tests::a_frequency_axis_left_in_the_file_is_dropped`) |
+
+Unchanged in this step: the calibration store (5), plan files (1), the SPL and band log
+formats, the authorized-clients grammar.
+
+**Salvage of a 50, 51 or 52 folder** comes over whole, nothing noted on any measurement: its
+live curves as measured (polarity normal, no mask, no reference) and its panes on the home
+frequency range. Tested in `ac2-cli`: `salvage_rig::formats_50_to_52_come_back_whole` (a
+whole folder of each format, made from this build's save less what that format lacked,
+salvaged into a real daemon), and per measurement `salvage::read::tests::a_measurement_of_format_50_comes_over_with_no_stimulus`,
+`a_layout_of_format_51_comes_over_split_view_as_the_curve` and
+`a_measurement_of_format_52_comes_over_whole`. The set-aside itself:
+`autosave::another_version_is_set_aside` (`ac2d`).
+
+**The converter run**, each host, the units stopped and disabled first as in the 107 round, as
+the daemon's user with its environment (copy `tools/proto-next/convert.py` to the host). One
+run takes a 107 host to 110:
+
+- pupu and ketunkolo, as mui: `python3 convert.py --rig ~/.config/ac2/rig.json --recordings ~/.local/share/ac2/recordings`
+- the meters: `sudo -u ac2 XDG_RUNTIME_DIR=/run/user/$(id -u ac2) python3 convert.py --rig /home/ac2/.config/ac2/rig.json --recordings /home/ac2/.local/share/ac2/recordings`, then `sync`
+
+A host that has never recorded has no recordings directory: leave `--recordings` out; the
+netboot Pi 4 has no data directory: `--rig` only. The original `rig.json` is kept as
+`rig.json.pre110` (a `rig.json.pre109` from a rehearsal is left alone), a sidecar's as
+`<name>.ac2rec.json.pre108`; sidecars older than 4 are refused and left, and the run then exits
+1: read its lines, not the exit code. A `rig.json` left unconverted is set aside by the 110
+daemon as `rig.json.v13-<time>` (convert it and put it back, as in the 107 round). A second
+run changes nothing and exits 0.
+
+**Before the stop**: `ac2 spl leq export` every SPL meter (session meters and the rig meter):
+their Leq windows start again after the deploy.
+
+**What the operator sees change** on a host like pupu (34 measurements, 8 running, two SPL
+meters with band limits):
+
+- At start the daemon holds the rig meters from `rig.json` only (FOH SPL, metering once the
+  monitor opens); the 34 measurements are in `autosave.v50` until `ac2 session salvage` of it,
+  after the stream is reopened with its inputs. Then all 34 come back with nothing noted on
+  them (ids after the rig meters may be renumbered), the 8 that ran start again where their
+  inputs are captured, the rest stay stopped.
+- The two SPL meters keep their windows, peaks and band limits; their per-second Leq history
+  stays in the old folder (the salvage report's one skipped item each), so their windows and
+  band columns start again from the restart, as does the rig meter's (its logs in
+  `rig-logs.v50`).
+- Every transfer's live curve draws as measured, with no coherence mask and phase on its own
+  reference: an **U**, mask or **E** set in an app before the deploy lived only in that app.
+  Set again, they stay, and every app (ketunkolo's, a kiosk) showing the measurement draws
+  them.
+- Every frequency pane starts on the home range (20 Hz – 20 kHz at 48 kHz): the app's old
+  zoom in `ui.toml` is dropped. A zoom is then kept with the measurement's panes: its row
+  brings it back, and another app showing the same panes follows it once the wheel or keys
+  rest.
+- Keys, plates, legends (`inv` on an inverted live curve) and Settings rows read as before.
+
+Then the binaries, start and checks as for 107.
+
 ### Deploy log
 
 Last few only; `git log` and `STATUS.md` have the rest. All three hosts unless noted.

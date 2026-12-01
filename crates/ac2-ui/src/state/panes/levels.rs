@@ -796,13 +796,11 @@ impl AppState {
             self.freq_home = home;
         }
         let rate = self.open_stream().map(|o| o.sample_rate_hz);
-        if let Some(r) = rate
-            && rate != self.freq_rate
-        {
+        if rate.is_some() && rate != self.freq_rate {
             self.freq_rate = rate;
             // The operator's range, not the cut a slower rig made of it.
             let chosen = self.chosen_freq();
-            let cut = chosen.below(f64::from(r) / 2.0);
+            let cut = self.freq_shown(chosen);
             self.freq_uncut = (cut != chosen).then_some((cut, chosen));
             if cut != self.nav.target {
                 self.nav = crate::anim::FreqNav::new(cut);

@@ -142,7 +142,11 @@
          "style": "tiles",
          "history": true
         },
-        "legend_hidden": true
+        "legend_hidden": true,
+        "freq_hz": {
+         "lo": 50.0,
+         "hi": 8000.0
+        }
        },
        "content": {
         "type": "curves",
@@ -282,7 +286,11 @@
           "style": "tiles",
           "history": true
          },
-         "legend_hidden": true
+         "legend_hidden": true,
+         "freq_hz": {
+          "lo": 50.0,
+          "hi": 8000.0
+         }
         },
         "content": {
          "type": "meter",
@@ -385,7 +393,11 @@
           "style": "tiles",
           "history": true
          },
-         "legend_hidden": true
+         "legend_hidden": true,
+         "freq_hz": {
+          "lo": 50.0,
+          "hi": 8000.0
+         }
         },
         "content": {
          "type": "pair",

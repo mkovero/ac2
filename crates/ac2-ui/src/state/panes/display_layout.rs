@@ -43,6 +43,9 @@ pub(crate) fn wire_display(m: &PaneModes) -> wire::PaneDisplay {
             history: m.leq.history,
         },
         legend_hidden: m.legend_hidden,
+        // The app's one frequency axis, not a pane mode: the layout adds it
+        // (`AppState::pane_layout`).
+        freq_hz: None,
     }
 }
 

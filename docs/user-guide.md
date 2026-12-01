@@ -1568,8 +1568,9 @@ stays maximised.
 `ui.toml` (written on layout change and exit) keeps the panes (split, kind, focus,
 maximised / full screen / panes only), each pane's measurement by name, its views and **T**
 step, the level axis ranges set on it by hand (`[layout.panes.levels]`), its display settings
-(`[layout.panes.display]`, [below](#display-settings-are-each-panes)) with the frequency axis
-the panes share, and the window's size and position. The next start restores them without arming anything. A measurement
+(`[layout.panes.display]`, [below](#display-settings-are-each-panes)), and the window's size
+and position (the frequency axis is kept with the measurement's panes in the session, [Zoom,
+pan and the level axis](#zoom-pan-and-the-level-axis)). The next start restores them without arming anything. A measurement
 that is gone leaves its pane on its usual choice; one the daemon loses while the app runs
 (restart, reopened or salvaged session) comes back to its pane and selection as soon as one
 of that name exists again. A layout from an older version is dropped (one pane); a window
@@ -1585,8 +1586,8 @@ delay, two SPL panes columns beside tiles. A key, the palette or a title toggle 
 pane it acts on (the focused one); a Settings › Display row changes the pane of its kind the
 keys mean (focused, or the last one focused). A pane split off (**N**) starts with the
 settings of the pane it came from. They are saved with the pane in `ui.toml` and with a
-measurement's own panes, so its row brings them back on any app. The frequency axis stays
-one for all panes and the app's own ([Zoom, pan and the level axis](#zoom-pan-and-the-level-axis)). The theme,
+measurement's own panes, so its row brings them back on any app. The frequency axis is one
+for all panes, kept with the measurement's panes ([Zoom, pan and the level axis](#zoom-pan-and-the-level-axis)). The theme,
 the focus, a maximised or full-screen pane, folded rigs and groups and hidden live curves stay
 the app's.
 
@@ -1673,11 +1674,15 @@ filter just above 20 kHz). A view still on the home range moves to the new one w
 stream opens at another rate; a range you zoomed or panned to stays, cut at the new
 rate's half when it reaches above it. The axis zooms out to 1 Hz – 256 kHz: what a
 measurement has below 20 Hz (a sub's bottom octave) is there once you zoom out or pan to
-it. The frequency range is the app's own, one for all panes (stacked panes read one
-frequency at one x): it is kept in `ui.toml` for the next start, never in a layout, so
-choosing another measurement's row keeps it, another app's zoom does not move it, and a
-zoom is no layout change. A range kept from a faster stream is cut at the rig's half
-sample rate when it comes back.
+it. The frequency range is one for all panes (stacked panes read one frequency at one x)
+and is kept with the chosen measurement's own panes in the session, as their views are:
+the measurement's row brings back the range its panes were left on, a restart of the app or
+the daemon and a session load bring it back, and another app showing the same panes follows
+your zoom. A zoom or pan (the wheel, a drag, **I** / **O** or **Ctrl+←** / **Ctrl+→** held)
+is stored once it rests; another app's zoom meanwhile waits, and two apps zooming at once end
+on the range stored last. Panes left on the home range follow the home range when the rate
+changes. A range kept from a faster stream is shown cut at the rig's half sample rate and
+kept whole, so the faster rig shows it whole again.
 
 Each pane's **level axis** (transfer magnitude, spectrum / RTA level, sweep distortion) is
 its own: two transfer panes side by side zoom and pan apart, and the keys and the wheel move
