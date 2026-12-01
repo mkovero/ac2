@@ -23,6 +23,10 @@ use super::peer_clock::{BOUND_PPM, SHORT_BOUND_PPM};
 #[path = "track_journal.rs"]
 mod journal;
 use journal::{HoldTally, Kept, StepStamps};
+#[path = "track_parts.rs"]
+mod parts;
+pub(crate) use parts::{FrameParts, Split};
+use parts::{HoldSplit, Parts};
 
 /// Below this the servo's rate is not told from a pair whose clocks agree (ten steady sd of
 /// a servo on stamps as configured): such a pair stays bit-exact.
@@ -330,6 +334,9 @@ pub(crate) struct RigTrack {
     /// them.
     step_stamps: StepStamps,
     hold: Option<HoldTally>,
+    /// The seconds fed, split by clock, and the last step's split, for the journal.
+    parts: Parts,
+    pub(crate) split: Option<Split>,
     /// The cross-rate windows hold a step of system time: the joiner starts them over.
     windows_stale: bool,
     /// An input's pull fell outside the input it holds in the block being placed.
@@ -391,6 +398,8 @@ impl RigTrack {
             who,
             step_stamps: StepStamps::default(),
             hold: None,
+            parts: Parts::default(),
+            split: None,
             windows_stale: false,
             fault_now: false,
             unplaced_from: None,
@@ -437,6 +446,12 @@ impl RigTrack {
         self.clean_from
     }
 
+    /// The last hold's seconds split by clock: the mean innovation and each part's, s.
+    #[cfg(test)]
+    pub(crate) fn hold_split(&self) -> Option<(f64, [f64; 4])> {
+        self.hold.as_ref()?.split.as_ref()?.means()
+    }
+
     /// Re-anchors of this incarnation not yet refilled.
     #[cfg(test)]
     pub(crate) fn reanchors(&self) -> u32 {
@@ -460,6 +475,7 @@ impl RigTrack {
         self.fast_run = 0;
         self.outliers = (0, 0);
         self.snaps = [None; STEP_OF as usize];
+        self.parts.clear();
         self.step_hold = None;
         self.stepped = false;
         self.windows_stale = false;
@@ -514,6 +530,7 @@ impl RigTrack {
         self.fast_run = 0;
         self.outliers = (0, 0);
         self.snaps = [None; STEP_OF as usize];
+        self.parts.clear();
     }
 
     /// Re-acquires the phase, keeping the rate: a gap on the remote rig, a break on this one,
@@ -528,6 +545,7 @@ impl RigTrack {
         self.second = None;
         self.outliers = (0, 0);
         self.snaps = [None; STEP_OF as usize];
+        self.parts.clear();
         if self.acquired_since_reset {
             self.last_reset = (ResetKind::Phase, at);
             self.acquired_since_reset = false;
@@ -536,13 +554,14 @@ impl RigTrack {
 
     /// One frame of the rig's stamp channel: its remote index and frames, and its capture
     /// placed on this rig's index, or whose stamps are missing (`None`: a system clock not
-    /// synced). `windows`: the cross-rig rate windows (short, long). `latest`: one past this
-    /// rig's newest sample.
+    /// synced), with both rigs' clocks `f` that placed it. `windows`: the cross-rig rate
+    /// windows (short, long). `latest`: one past this rig's newest sample.
     pub(crate) fn frame(
         &mut self,
         start: u64,
         frames: u32,
         placed: Result<f64, Option<RigId>>,
+        f: Option<&FrameParts>,
         windows: [&RateWindow; 2],
         latest: u64,
     ) {
@@ -576,7 +595,7 @@ impl RigTrack {
                 self.second = None;
                 if let (Some(h), Some(servo)) = (&mut self.hold, &self.servo) {
                     match placed {
-                        Ok(l) => h.frame(servo, start, frames, l),
+                        Ok(l) => h.frame(servo, start, frames, l, f),
                         Err(_) => h.second = None,
                     }
                 }
@@ -620,14 +639,24 @@ impl RigTrack {
             // An unsynced clock may have stepped meanwhile: the phase is not trusted across.
             self.reset_phase(latest);
         }
-        if let Some(s) = Second::add(&mut self.second, self.rate, start, frames, local) {
-            self.close(s, windows, latest);
+        let rate = self.rate;
+        if let Some((s, m)) = self
+            .parts
+            .add(&mut self.second, rate, start, frames, local, f)
+        {
+            self.close(s, m, windows, latest);
         }
     }
 
     /// A second closed: its stamp fed if it is full, then the re-acquire and the engage
     /// checks, in that order.
-    fn close(&mut self, s: Second, windows: [&RateWindow; 2], latest: u64) {
+    fn close(
+        &mut self,
+        s: Second,
+        m: Option<parts::Means>,
+        windows: [&RateWindow; 2],
+        latest: u64,
+    ) {
         if !s.full(self.rate) {
             return;
         }
@@ -639,6 +668,7 @@ impl RigTrack {
         let window = (1u8 << STEP_OF) - 1;
         let kept = self.acquired_since_reset.then(|| servo.snapshot());
         let stamp = servo.observe_stamp(stamped, at);
+        self.parts.fed(m);
         if let Some(k) = kept {
             let stamp = Kept {
                 index: stamped,
@@ -667,7 +697,8 @@ impl RigTrack {
                 }
                 let stamps = StepStamps::new(servo, kept.map(|k| k.map(|k| k.1)));
                 self.snaps = [None; STEP_OF as usize];
-                self.step(latest, stamps);
+                let split = self.parts.split(&stamps);
+                self.step(latest, stamps, split);
                 return;
             }
         }
@@ -716,15 +747,17 @@ impl RigTrack {
     /// on it, or an engagement), so the stamps are set aside until the lines are clean, the
     /// servo coasting meanwhile; the placement is unvouched back to where the step can have
     /// begun.
-    fn step(&mut self, latest: u64, stamps: StepStamps) {
+    fn step(&mut self, latest: u64, stamps: StepStamps, split: Split) {
         let rate = f64::from(self.rate);
         tracing::warn!(
-            "{}: capture stamps jumped against the clock servo's line (a step of system time on either rig, or of rate): set aside for {STEP_HOLD_S:.0} s, its inputs taken by count; {}",
+            "{}: capture stamps jumped against the clock servo's line (a step of system time on either rig, or of rate): set aside for {STEP_HOLD_S:.0} s, its inputs taken by count; {}; {}",
             self.who,
-            stamps.text()
+            stamps.text(),
+            split.text()
         );
         self.step_stamps = stamps;
-        self.hold = Some(HoldTally::new(latest, self.rate));
+        self.hold = Some(HoldTally::new(latest, self.rate, HoldSplit::of(&split)));
+        self.split = Some(split);
         let from = self.outliers.1.saturating_sub((STEP_REACH_S * rate) as u64);
         self.vouched = Some(self.vouched.map_or(from, |v| v.min(from)));
         self.step_hold = Some(latest + (STEP_HOLD_S * rate) as u64);

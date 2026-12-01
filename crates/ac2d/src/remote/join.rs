@@ -40,7 +40,7 @@ use crate::control::ControlMsg;
 use crate::fanout::Block;
 
 use super::link::LinkFrame;
-use super::track::{RigTrack, local_of_system};
+use super::track::{FrameParts, RigTrack, local_of_system};
 use super::track_input::InputTrack;
 use super::{ColumnMarks, InputReport, RemoteMsg, RigReport};
 
@@ -235,6 +235,8 @@ pub(crate) struct Joiner {
     own: RigId,
     /// Per rig, where the block being joined falls in its samples (engaged rigs only).
     placing: Vec<Option<Result<(Pos, Step), NotReady>>>,
+    /// This rig's stamp-clock map pairs, for the journal's split of a step.
+    pairs: crate::capture_clock::PairTally,
 }
 
 impl Joiner {
@@ -313,6 +315,7 @@ impl Joiner {
             next_report: Instant::now(),
             own: s.own,
             placing: Vec::new(),
+            pairs: Default::default(),
         };
         j.placing = vec![None; j.rigs.len()];
         j.link = j.link_frames();
@@ -341,6 +344,11 @@ impl Joiner {
     /// device period).
     pub(crate) fn link_seconds(&self) -> f64 {
         self.link as f64 / self.rate
+    }
+
+    /// This rig's stamp-clock map pairs as they now stand.
+    pub(crate) fn own_pairs(&mut self, p: crate::capture_clock::PairTally) {
+        self.pairs = p;
     }
 
     /// Takes a hand-off's local blocks and whatever the links brought; returns the joined
@@ -502,10 +510,12 @@ impl Joiner {
             }
             // An unsynced system clock may step: its stamps are not fed.
             let stamped = if synced { placed } else { Err(None) };
+            let parts = FrameParts::of(h, self.reference, line, self.pairs);
             rig.track.frame(
                 h.start_sample,
                 h.frames,
                 stamped,
+                parts.as_ref(),
                 [&rig.short, &rig.long],
                 latest,
             );

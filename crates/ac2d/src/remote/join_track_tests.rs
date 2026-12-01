@@ -113,6 +113,12 @@ struct Pair {
     /// Delivery after capture, samples of this rig: the link's transit.
     transit: f64,
     a_line: Option<SteppedLine>,
+    /// The remote rig's capture system times moved by ns for captures at these samples of
+    /// this rig; its capture stamps and system times moved together; this rig's stamp line
+    /// moved for blocks ending in them.
+    their_map: Option<(Range<u64>, i64)>,
+    their_stamps: Option<(Range<u64>, i64)>,
+    our_map: Option<(Range<u64>, i64)>,
 }
 
 /// A host's stamp line as the daemon fits it (`capture_clock`: a minute of pairs, one per
@@ -234,6 +240,9 @@ impl Pair {
             b_line: None,
             transit: 0.0,
             a_line: None,
+            their_map: None,
+            their_stamps: None,
+            our_map: None,
         }
     }
 
@@ -312,6 +321,12 @@ impl Pair {
                     .as_mut()
                     .map_or(0.0, |n| n.next_s() * f64::from(RATE))
                 + line_ns * 1e-9 * f64::from(RATE);
+            let moved = |m: &Option<(Range<u64>, i64)>| {
+                m.as_ref()
+                    .filter(|m| m.0.contains(&(local as u64)))
+                    .map_or(0.0, |m| m.1 as f64 * 1e-9 * f64::from(RATE))
+            };
+            let (map, stamps) = (moved(&self.their_map), moved(&self.their_stamps));
             for channel in [3u16, 4] {
                 if self.silent == Some(channel)
                     || channel == 4 && self.lose.as_ref().is_some_and(|l| l.contains(&start))
@@ -323,8 +338,8 @@ impl Pair {
                     start_sample: start,
                     frames: self.theirs,
                     flags: self.flags,
-                    capture_ns: Some(stamp(local)),
-                    capture_system_ns: stamped.then(|| stamp(system)),
+                    capture_ns: Some(stamp(local + stamps)),
+                    capture_system_ns: stamped.then(|| stamp(system + stamps + map)),
                     sample_rate_hz: RATE,
                     incarnation: self.incarnation,
                 };
@@ -360,7 +375,7 @@ impl Pair {
         b.host_ns = stamp(self.next as f64);
         b.capture_stamp = true;
         self.next = end;
-        let line = match &mut self.a_line {
+        let mut line = match &mut self.a_line {
             Some(l) => l.line(stamp(end as f64)),
             None => StampLine {
                 epoch_stamp_ns: 0,
@@ -368,6 +383,11 @@ impl Pair {
                 ppm: 0.0,
             },
         };
+        if let Some((r, ns)) = &self.our_map
+            && r.contains(&end)
+        {
+            line.system_ns = line.system_ns.saturating_add_signed(*ns);
+        }
         let now = self.t0 + Duration::from_nanos(stamp(end as f64));
         let out = self.joiner.push(&[b], Some(line), now);
         self.blocks.extend(out);
@@ -445,6 +465,9 @@ mod redecide;
 
 #[path = "join_anchoring_tests.rs"]
 mod anchoring;
+
+#[path = "join_split_tests.rs"]
+mod split;
 
 #[test]
 fn a_tracked_rig_hands_over_then_resamples_onto_its_true_time() {

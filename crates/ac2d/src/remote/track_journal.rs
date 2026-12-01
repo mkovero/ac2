@@ -12,6 +12,7 @@ use std::fmt::Write as _;
 use ac2_resampler::servo::{Innovation, MediaTime, Servo};
 
 use super::Second;
+use super::parts::{FrameParts, HoldSplit};
 
 /// Seconds of the hold given one by one; the rest as min, max and mean.
 pub(super) const HOLD_EACH: usize = 10;
@@ -112,10 +113,12 @@ pub(super) struct HoldTally {
     beyond_after: u32,
     /// The least and largest gate.
     gates: Option<(f64, f64)>,
+    /// The seconds' parts against the lines from before the step.
+    pub(super) split: Option<HoldSplit>,
 }
 
 impl HoldTally {
-    pub(super) fn new(from: u64, rate: u32) -> Self {
+    pub(super) fn new(from: u64, rate: u32, split: Option<HoldSplit>) -> Self {
         Self {
             from,
             rate,
@@ -126,13 +129,26 @@ impl HoldTally {
             back: None,
             beyond_after: 0,
             gates: None,
+            split,
         }
     }
 
-    /// A frame set aside, its capture placed at this rig's `local`: a second it closes is
-    /// judged against `servo`'s line, which is only read.
-    pub(super) fn frame(&mut self, servo: &Servo, start: u64, frames: u32, local: f64) {
-        let Some(s) = Second::add(&mut self.second, self.rate, start, frames, local) else {
+    /// A frame set aside, its capture placed at this rig's `local`, its clocks `f`: a second
+    /// it closes is judged against `servo`'s line, which is only read.
+    pub(super) fn frame(
+        &mut self,
+        servo: &Servo,
+        start: u64,
+        frames: u32,
+        local: f64,
+        f: Option<&FrameParts>,
+    ) {
+        let (rate, second) = (self.rate, &mut self.second);
+        let closed = match &mut self.split {
+            Some(h) => h.add(second, rate, start, frames, local, f),
+            None => Second::add(second, rate, start, frames, local).map(|s| (s, None)),
+        };
+        let Some((s, means)) = closed else {
             return;
         };
         if !s.full(self.rate) {
@@ -144,6 +160,9 @@ impl HoldTally {
                 .ceil()
                 .max(0.0) as u32;
             self.add(t, i);
+            if let Some(h) = &mut self.split {
+                h.second(means, &i);
+            }
         }
     }
 
@@ -207,6 +226,9 @@ impl HoldTally {
             " ({}, widening as the line coasts; * beyond it)",
             gate_range(gates)
         );
+        if let Some(h) = &self.split {
+            _ = write!(out, "; {}", h.text());
+        }
         out
     }
 }

@@ -111,6 +111,84 @@ impl MapWindow {
             ppm: (slope - 1.0) * 1e6,
         })
     }
+
+    /// The newest pair's distance from the least-squares line through the pairs before it,
+    /// extrapolated to its stamp, s (positive: the system clock read later than that line
+    /// says); `None` while the others are too few for a line, or [`Self::line`] gives none.
+    ///
+    /// A system read the scheduler delayed after its stamp read shows here as itself.
+    pub fn residual_of_newest(&self) -> Option<f64> {
+        let n = self.points.len();
+        let (&(s0, y0), &(s1, y1)) = (self.points.front()?, self.points.back()?);
+        if s1 - s0 < self.min_span_ns || n < 4 {
+            return None;
+        }
+        let fit = Fit::of(self.points.iter().take(n - 1).copied(), s0, y0)?;
+        let x1 = (s1 - s0) as f64;
+        let y = (i128::from(y1) - i128::from(y0)) as f64;
+        Some((y - fit.at(x1)) * 1e-9)
+    }
+
+    /// The newest pair's leverage on [`Self::line`] at its own stamp, `1/n + (x₁ − x̄)²/Sxx`:
+    /// the line is the fit's value there, not the pair's, so a newest pair off the others'
+    /// line by `r` ([`Self::residual_of_newest`]) moves the line there by this times `r`
+    /// (about 4/n for evenly spaced pairs: 1/60 over a full minute of pairs every 250 ms).
+    pub fn leverage_of_newest(&self) -> Option<f64> {
+        let (&(s0, y0), &(s1, _)) = (self.points.front()?, self.points.back()?);
+        if s1 - s0 < self.min_span_ns || self.points.len() < 3 {
+            return None;
+        }
+        let fit = Fit::of(self.points.iter().copied(), s0, y0)?;
+        let d = (s1 - s0) as f64 - fit.mx;
+        Some(1.0 / fit.n + d * d / fit.sxx)
+    }
+}
+
+/// A least-squares line through pairs, in ns from the first pair given, without storing
+/// them.
+struct Fit {
+    n: f64,
+    mx: f64,
+    my: f64,
+    sxx: f64,
+    slope: f64,
+}
+
+impl Fit {
+    fn of(points: impl Iterator<Item = (u64, u64)> + Clone, s0: u64, y0: u64) -> Option<Self> {
+        let xy = |(s, y): (u64, u64)| {
+            (
+                (i128::from(s) - i128::from(s0)) as f64,
+                (i128::from(y) - i128::from(y0)) as f64,
+            )
+        };
+        let (mut n, mut sx, mut sy) = (0.0, 0.0, 0.0);
+        for (x, y) in points.clone().map(xy) {
+            n += 1.0;
+            sx += x;
+            sy += y;
+        }
+        if n < 2.0 {
+            return None;
+        }
+        let (mx, my) = (sx / n, sy / n);
+        let (mut sxx, mut sxy) = (0.0, 0.0);
+        for (x, y) in points.map(xy) {
+            sxx += (x - mx) * (x - mx);
+            sxy += (x - mx) * (y - my);
+        }
+        (sxx > 0.0).then(|| Self {
+            n,
+            mx,
+            my,
+            sxx,
+            slope: sxy / sxx,
+        })
+    }
+
+    fn at(&self, x: f64) -> f64 {
+        self.my + self.slope * (x - self.mx)
+    }
 }
 
 #[cfg(test)]
@@ -136,6 +214,51 @@ mod tests {
         // System time near 1.7·10¹⁸ ns is held in an f64 to 256 ns, far below a sample.
         let back = l.stamp_of(l.system_of(s + 123_456));
         assert!((back - (s + 123_456) as f64).abs() <= 512.0, "{back}");
+    }
+
+    /// A window over a minute of pairs every 250 ms on `y = x·(1 + 8.2 ppm)`, the newest
+    /// pair off by `d_ns`.
+    fn window_with_newest_off(d_ns: i64, jitter: impl Fn(u64) -> f64) -> MapWindow {
+        let mut w = MapWindow::new(60.0, 0.25, 2.0);
+        let origin = 1_700_000_000_000_000_000u64;
+        for i in 0..240u64 {
+            let s = 5_000_000_000 + i * 250_000_000;
+            let off = if i == 239 { d_ns as f64 } else { 0.0 };
+            // Formed in integers past the origin: an f64 near 1.7·10¹⁸ ns rounds to 256 ns.
+            let dy = (s - 5_000_000_000) as f64 * (1.0 + 8.2e-6) + jitter(i) + off;
+            w.push(s, origin.saturating_add_signed(dy.round() as i64));
+        }
+        w
+    }
+
+    #[test]
+    fn the_newest_pair_reads_as_its_distance_from_the_others_line() {
+        // On the line: 0 (to the ns the pairs are rounded to).
+        let w = window_with_newest_off(0, |_| 0.0);
+        assert!(w.residual_of_newest().expect("fitted").abs() < 2e-9);
+        // Evenly spaced pairs: the newest's leverage is 1/n + 3(n − 1)/(n(n + 1)), about 4/n.
+        let h = w.leverage_of_newest().expect("fitted");
+        let n = 240.0;
+        assert!(
+            (h - (1.0 / n + 3.0 * (n - 1.0) / (n * (n + 1.0)))).abs() < 1e-9,
+            "{h}"
+        );
+        // Read 300 µs late: the residual is the 300 µs, and the line at the newest stamp
+        // moves by the leverage times it, not by the 300 µs.
+        let off = window_with_newest_off(300_000, |_| 0.0);
+        let r = off.residual_of_newest().expect("fitted");
+        assert!((r - 300e-6).abs() < 2e-9, "{r}");
+        let (a, b) = (w.line().expect("fitted"), off.line().expect("fitted"));
+        let moved = (b.system_ns as f64 - a.system_ns as f64) * 1e-9;
+        // The line's own anchor is formed in an f64 of system time: good to 256 ns.
+        assert!((moved - h * r).abs() < 300e-9, "{moved} against {}", h * r);
+        assert!(moved < 6e-6, "{moved}");
+        // ±3 µs of uniform read jitter (sd √3 µs): the residual of a pair on the line is that
+        // jitter, the others' line good to a fraction of it.
+        let jit = |i: u64| ((i * 7919) % 7) as f64 * 1000.0 - 3000.0;
+        let noisy = window_with_newest_off(300_000, jit);
+        let r = noisy.residual_of_newest().expect("fitted") - jit(239) * 1e-9;
+        assert!((r - 300e-6).abs() < 1e-6, "{r}");
     }
 
     #[test]

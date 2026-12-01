@@ -788,6 +788,9 @@ fn run(
             blocks.iter().for_each(|b| t.send(b, line));
         }
         if let Some(j) = &mut joiner {
+            if let Some((w, _)) = &clock {
+                j.own_pairs(w.pair_tally());
+            }
             let joined = j.push(blocks, line, now);
             for b in &joined {
                 if let Some((l, _)) = &mut levels {

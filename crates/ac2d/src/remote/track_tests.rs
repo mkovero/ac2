@@ -70,6 +70,7 @@ impl Sim {
             self.next,
             self.frames,
             placed,
+            None,
             [&self.short, &self.long],
             latest,
         );

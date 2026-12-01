@@ -612,6 +612,34 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   only ten minutes of clean placement (`REANCHOR_REFILL_S`) refill it: a later step is met
   at the first wait again, and a clock that keeps stepping away and back costs a meter at
   most a re-anchor an hour each way once the waits have grown, never a loop.
+- **The step's journal line, by clock** (`remote/track_parts.rs`). A's capture of sample n
+  lands on B's index through four relations, each a line in time (a rate offset) that the
+  servo's line sums: **their capture stamps** (A's `capture_ns` against `start_sample`: the
+  audio server's cycle time against the device), **their system map** (`capture_system_ns −
+  capture_ns`: A's stamp line), **our system map** (B's stamp line at its newest stamped
+  block) and **our capture stamps** (that block's stamp against its index). Per second fed,
+  the joiner keeps each part's mean over the second's frames (a ring of 20 s, no
+  allocation); at a step each part's line is fitted over the 4–16 s before the step's four
+  stamps, and the WARN gives, for the mean of the stamps beyond the gate, each part's
+  distance from its line, signed as the stamps are (+: the capture placed later here, so our
+  parts enter negated), and *unexplained*, the rest: the servo's own error and anything the
+  four do not hold. The largest is named. A part of about the whole is where it moved: a map
+  part is that host's stamp line (a step or slew of system time, the fit's ramp), a capture
+  stamp part is that host's audio server stamping late or early against its audio for
+  seconds (no clock moved; the hypothesis of §4.2), unexplained is the servo. Then our newest
+  map pair, off the line of the pairs before it and how far it moved our map (its leverage
+  times that: the line is the fit's value at the newest stamp, not the pair's, about 1/60 of
+  a pair's error over a full window, and Linux brackets a system pair's reads to 20 µs, so a
+  late pair read cannot move the map by a gate's worth); how many of our pairs and of their
+  seconds moved a map past ±14 µs in those seconds (half the gate's floor, 4 × the 7 µs
+  stamp white noise: a part that size takes a stamp beyond the gate with 2 sd more noise);
+  and whether the same stamps, each with both map parts taken out and judged against its own
+  gate, would **still have been a step**. *No step* says the maps made it, *still a step* the
+  capture stamps or the servo. The hold's end gives the same split for the mean over the
+  seconds set aside, against the lines from before the step. Each rig's own journal logs its
+  map's episodes (*stamp clock map: a pair read … moved the map …*, its end and a line a
+  minute while it lasts) when a pair moves its map past the same ±14 µs, so A's journal
+  shows A's side by time.
 - **Stamps before A's stream** (a step back on B or forward on A by more than A's stream is
   old): they place the remote capture before A's index 0, which no servo can take. Once
   that has stood a second of consecutive frames (`BEFORE_S`: a stray stamp is no step)

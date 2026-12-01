@@ -13,6 +13,7 @@ use ac2_core::clock_map::{MapWindow, StampLine};
 use ac2_core::clock_rate::{ClockRate, RateWindow};
 use ac2_proto::model::{ClockBasis, SampleClock};
 use ac2_proto::units::Seconds;
+use ac2_resampler::servo::ServoConfig;
 
 /// The device's stamps are fitted over the last minute of audio, a point kept per 50 ms.
 pub(crate) const WINDOW_S: f64 = 60.0;
@@ -32,7 +33,45 @@ pub(crate) struct CaptureClock {
     system: MapWindow,
     /// `system`'s line, refitted only when it keeps a pair: it is read at every hand-off.
     line: Option<StampLine>,
+    /// The kept pairs as another rig's journal reads them beside the line, and their
+    /// episodes in this rig's.
+    pairs: PairTally,
+    episode: MapEpisode,
 }
+
+/// A part of a cross-rig capture stamp beyond this moved it half way to the clock servo's
+/// gate on its own: the gate is `stamp_gate` sd of the innovation, at least that many of the
+/// stamps' own white noise (28 µs as configured), so such a part takes a stamp past the gate
+/// with two sd more of noise, and three stamps of four past it are a step.
+pub(crate) fn part_bound_s() -> f64 {
+    let c = ServoConfig::cross_rig();
+    c.stamp_gate * c.stamp_white_s / 2.0
+}
+
+/// This rig's kept (stamp clock, system time) pairs, as the joiner reads them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct PairTally {
+    /// Pairs since the stream opened that moved the line at their stamp by more than
+    /// [`part_bound_s`].
+    pub(crate) beyond: u64,
+    /// The newest pair: its residual against the line of the pairs before it, and how far it
+    /// moved the line at its stamp (its leverage times that), s.
+    pub(crate) newest: Option<(f64, f64)>,
+}
+
+/// A run of pairs that moved the line beyond the bound, in this rig's journal: a line when
+/// it begins, one when it ends, one every [`EPISODE_STILL_NS`] while it lasts. Another rig
+/// that took this rig's stamps can only see their sum; the times here say which run it was.
+#[derive(Debug, Default)]
+struct MapEpisode {
+    /// First and last pair beyond, on the stamp clock, ns; pairs; worst residual and move,
+    /// s; when last told, ns.
+    open: Option<(u64, u64, u64, f64, f64, u64)>,
+}
+
+/// Pairs back within the bound this long end an episode.
+const EPISODE_QUIET_NS: u64 = 10_000_000_000;
+const EPISODE_STILL_NS: u64 = 60_000_000_000;
 
 /// The system map is given once its pairs span this much.
 const MAP_MIN_SPAN_S: f64 = 2.0;
@@ -46,6 +85,8 @@ impl CaptureClock {
             stamps: stamps.map(|c| (c, RateWindow::new(NS_PER_S, WINDOW_S, PAIR_STEP_S))),
             system: MapWindow::new(WINDOW_S, PAIR_STEP_S, MAP_MIN_SPAN_S),
             line: None,
+            pairs: PairTally::default(),
+            episode: MapEpisode::default(),
         }
     }
 
@@ -65,8 +106,22 @@ impl CaptureClock {
                 && self.system.push(p.stamp_ns, p.system_ns)
             {
                 self.line = self.system.line();
+                let newest = self
+                    .system
+                    .residual_of_newest()
+                    .zip(self.system.leverage_of_newest())
+                    .map(|(r, h)| (r, r * h));
+                self.pairs.newest = newest;
+                let beyond = newest.filter(|n| n.1.abs() > part_bound_s());
+                self.pairs.beyond += u64::from(beyond.is_some());
+                self.episode.pair(p.stamp_ns, beyond);
             }
         }
+    }
+
+    /// The kept pairs, for the joiner.
+    pub(crate) fn pair_tally(&self) -> PairTally {
+        self.pairs
     }
 
     /// The stamp clock on the system clock, once fitted.
@@ -80,6 +135,52 @@ impl CaptureClock {
             self.audio.rate(),
             self.stamps.as_ref().map(|(_, w)| w.rate()),
         )
+    }
+}
+
+impl MapEpisode {
+    /// A pair kept at stamp `at`, with its residual and move when the move was beyond the
+    /// bound.
+    fn pair(&mut self, at: u64, beyond: Option<(f64, f64)>) {
+        let us = |s: f64| (s * 1e6 * 10.0).round() / 10.0 + 0.0;
+        let bound = part_bound_s() * 1e6;
+        match (&mut self.open, beyond) {
+            (None, Some((r, m))) => {
+                tracing::info!(
+                    "stamp clock map: a pair read {:+.1} µs off the line of the pairs before it moved the map {:+.1} µs (beyond ±{bound:.0} µs): the system time of this rig's capture stamps moved with it",
+                    us(r),
+                    us(m)
+                );
+                self.open = Some((at, at, 1, r, m, at));
+            }
+            (Some(o), Some((r, m))) => {
+                o.1 = at;
+                o.2 += 1;
+                o.3 = if r.abs() > o.3.abs() { r } else { o.3 };
+                o.4 = if m.abs() > o.4.abs() { m } else { o.4 };
+                if at.saturating_sub(o.5) >= EPISODE_STILL_NS {
+                    o.5 = at;
+                    tracing::info!(
+                        "stamp clock map: still moving, {} pairs beyond ±{bound:.0} µs in {:.0} s, worst read {:+.1} µs, worst move {:+.1} µs",
+                        o.2,
+                        (at - o.0) as f64 * 1e-9,
+                        us(o.3),
+                        us(o.4)
+                    );
+                }
+            }
+            (Some(o), None) if at.saturating_sub(o.1) >= EPISODE_QUIET_NS => {
+                tracing::info!(
+                    "stamp clock map: back within ±{bound:.0} µs after {} pairs beyond in {:.0} s, worst read {:+.1} µs, worst move {:+.1} µs",
+                    o.2,
+                    (o.1 - o.0) as f64 * 1e-9,
+                    us(o.3),
+                    us(o.4)
+                );
+                self.open = None;
+            }
+            _ => {}
+        }
     }
 }
 
@@ -116,6 +217,63 @@ mod tests {
             SampleClock::Measured { ppm, against, .. } => (ppm, against),
             other => panic!("{other:?}"),
         }
+    }
+
+    /// A stamp clock whose system reads are scripted: the n-th kept read is `n·step` on the
+    /// stamp clock and that plus `off(n)` on the system clock.
+    #[derive(Debug)]
+    struct Scripted {
+        n: std::sync::atomic::AtomicU64,
+        off: fn(u64) -> i64,
+    }
+
+    impl StampClock for Scripted {
+        fn pair(&self) -> Option<ac2_audio::ClockPair> {
+            None
+        }
+        fn now_ns(&self) -> Option<u64> {
+            None
+        }
+        fn system_pair(&self) -> Option<ac2_audio::SystemPair> {
+            let n = self.n.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let stamp_ns = 1_000_000_000 + n * 250_000_000;
+            Some(ac2_audio::SystemPair {
+                stamp_ns,
+                system_ns: (1_700_000_000_000_000_000 + stamp_ns)
+                    .saturating_add_signed((self.off)(n)),
+            })
+        }
+    }
+
+    /// A pair read 40 ms late after a minute of good ones moves the map by its leverage
+    /// (about 1/60 of it, 0.67 ms), beyond the bound: counted, its residual and move given;
+    /// the good ones before it move it by nothing.
+    #[test]
+    fn a_pair_off_the_others_line_is_counted_by_how_far_it_moved_the_map() {
+        let clock = Arc::new(Scripted {
+            n: 0.into(),
+            off: |n| if n == 240 { 40_000_000 } else { 0 },
+        });
+        let mut c = CaptureClock::new(48e3, Some(clock));
+        for _ in 0..240 {
+            c.pair();
+        }
+        let t = c.pair_tally();
+        assert_eq!(t.beyond, 0, "{t:?}");
+        assert!(
+            t.newest
+                .is_some_and(|(r, m)| r.abs() < 1e-9 && m.abs() < 1e-9),
+            "{t:?}"
+        );
+        c.pair();
+        let t = c.pair_tally();
+        assert_eq!(t.beyond, 1, "{t:?}");
+        let (r, m) = t.newest.expect("fitted");
+        assert!((r - 0.04).abs() < 1e-8, "{t:?}");
+        assert!(
+            (m - 0.04 * 4.0 / 240.0).abs() < 1e-5 && m > part_bound_s(),
+            "{t:?}"
+        );
     }
 
     #[test]
