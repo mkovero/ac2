@@ -640,7 +640,8 @@ This is a pure 110 → 111 step: every host runs 110 (deploy log, 2026-12-01). O
 Unchanged in this step: raw-capture sidecars (6), the calibration store (5), plan files (1),
 the SPL and band log formats, the authorized-clients grammar.
 
-**Salvage of a 53 folder** comes over whole, nothing noted, every curve shown, and keeps
+**Salvage of a 53 folder** comes over whole, nothing noted unless a phase reference could
+not be carried, every curve shown, and keeps
 each transfer's polarity, coherence mask and phase reference (the reference moved to the
 new id of its measurement or trace; one whose curve did not come over is noted and
 dropped); a 50, 51 or 52 folder comes over as in the 110 round. Tested in `ac2-cli`:
@@ -668,8 +669,9 @@ A `rig.json` left unconverted is set aside by the 111 daemon as `rig.json.v16-<t
   hidden curve stays hidden after a restart or a session load.
 - After salvage of `autosave.v53` every measurement is back as in the 110 round, now with
   its polarity, mask and phase reference; nothing is hidden.
-- A viewer's app can no longer hide a curve for itself: the daemon refuses its **A**
-  (viewers may not edit).
+- A viewer's app can no longer hide a curve for itself: the app refuses a viewer's **A**
+  itself, with one message (viewers may not edit), and sends nothing; the daemon would
+  refuse it too.
 - Keys, plates and legends read as before.
 
 Then the binaries, start and checks as for 107.

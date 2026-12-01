@@ -397,11 +397,12 @@ async fn saved_as(version: u32, into: &Path) -> PathBuf {
     dir
 }
 
-/// A folder a 107 to 110 daemon saved (format 50 to 53; the 111 daemon sets such an
-/// autosave aside) comes over whole: every measurement restored with nothing to say, shown.
-/// Before 53 its live curve reads as measured and its panes are on the home frequency
-/// range; a 53 one keeps its polarity, mask and phase reference (on the new id) and its
-/// panes' zoom.
+/// A session folder of format 50 to 53 comes over whole: the reader restores every
+/// measurement with no note, shown (those formats hold no hidden live curve). A 50 to 52
+/// folder holds no polarity, mask, phase reference or pane zoom, so its live curve reads as
+/// measured and its panes are on the home frequency range; from a 53 folder the reader
+/// carries the polarity, the mask and the phase reference (moved to the measurement's new
+/// id) and the panes' zoom.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn formats_50_to_53_come_back_whole() {
     let tmp = tempfile::tempdir().unwrap();

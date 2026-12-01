@@ -289,8 +289,10 @@ fn meter(v: Value, kept: &[RigMeter]) -> Result<(RigMeter, Vec<String>), String>
             notes.push(e);
             None
         });
-    // A meter whose choice cannot be read is shown: a level missing from the wall reads as
-    // a meter not working.
+    // Shown or hidden is a display choice like colour and layout: missing or malformed in
+    // a file of this version it is damage, noted, but it costs only itself, as a meter
+    // that measures beats a standalone meter that refuses to start over one cosmetic field.
+    // Such a meter is shown: a level missing from the wall reads as a meter not working.
     let visible = field::<bool>(&mut o, "visible").unwrap_or_else(|e| {
         notes.push(e);
         true
