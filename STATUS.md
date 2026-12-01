@@ -46,6 +46,10 @@ Short orientation; read this instead of the whole of `PLAN.md`. Versions live in
   desktops only: on the CM4 (V3D) every test passes but Bare is 8–10× over a frame, so V3D
   has no 3D view (G skips it, a layout's 3D pane draws the 2D spectrograph with a note);
   RTX 2070 Full 1.57 ms GPU at 1080p.
+  Stereo as a lake mirror: the first live spectrum compared into the pane's measurement
+  (**C**) hangs mirrored below the floor, no gap. Spike spacing in five steps, **K** looser /
+  **Shift+K** tighter, kept in `ui.toml` (`spike_spacing`). Design doc *Stereo: the lake
+  mirror*, `docs/user-guide.md` *3D spectrograph*.
 - **Many rigs in one app** (tabs, mixed panes, remote inputs, clocks across PTP
   hosts): `docs/design/multi-rig.md`, decisions N1–N6. Stage 1a (wire and files) landed: a
   daemon keeps its identity in `rig-id`, the hello carries `rig_id` and `name` (`ac2d
@@ -104,6 +108,7 @@ Short orientation; read this instead of the whole of `PLAN.md`. Versions live in
 - Cursor peak / notch jumps and the mark's Δ / comb readout (Alt+P, Alt+N, Alt+D): `crates/ac2-scene/src/cursor_jump.rs`, `docs/user-guide.md` *Cursor jumps and the mark*.
 - Stimulus bar (one row at the window's bottom: state badge, signal **0**, frequency / band / period, level **L** from −50 dBFS, outputs, running time, take over, stop; remembered per rig in `ui.toml`): `crates/ac2-scene/src/stim_bar.rs`, `crates/ac2-ui/src/state/stim_bar.rs`, `crates/ac2-ui/src/view/stim_bar.rs`, `docs/user-guide.md` *Stimulus*.
 - Harmonics plate (a fired sine's H1…H10, THD, THD+N on every live spectrum; `ac2 gen sine --lock`; in the app the signal is picked in the stimulus bar (**0**) or Settings › Audio I/O, a sine resolved onto a bin of the shortest running spectrum FFT, `crates/ac2-ui/src/state/stimulus.rs` `sine_bins`): `crates/ac2-scene/src/spectrum/harmonics.rs`, `docs/user-guide.md` *Harmonics of a sine*.
+- Plates keep their rows on a live reading (operator's rule: no plate changes its row count with the signal, a row without a value stays in its place, dim, reading `—`): the harmonics plate has a row per order, a limit `< …` under the floor and every row kept while the sine is not read (`HarmonicRow.absent`); a peak list has five rows per group and, on a transfer, its comb line, and shows whenever peaks are shown (**P**), with or without peaks (`crates/ac2-scene/src/peak_marks.rs` `list_text`, `list_plate`).
 - A live measurement keeps its stimulus (`MeasConfig.stimulus`, checked in `crates/ac2d/src/control/meas_stimulus.rs`; `ac2 meas new/set --stim …`); the bar follows the focused measurement at idle and stays with the armed-from one while armed or playing (`crates/ac2-ui/src/state/stim_meas.rs`, `docs/user-guide.md` *A measurement keeps its stimulus*, `docs/design/open-questions.md` N11).
 
 ## Where to look
