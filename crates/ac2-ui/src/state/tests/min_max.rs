@@ -485,15 +485,27 @@ fn each_curve_is_blanked_by_its_own_measurements_mask() {
     // The pane's own measurement masks at 0.5, the compared one not at all; every column at
     // γ² 0.3.
     t.set_mask(MeasId(1), Some(0.5));
-    tf_frames(&mut t, &[(MeasId(1), 2, 3.0, 0.3), (MeasId(3), 2, 3.0, 0.3)], 40);
-    assert_eq!(drawn(&t), [false, true], "the compared curve is not the lead's to mask");
+    tf_frames(
+        &mut t,
+        &[(MeasId(1), 2, 3.0, 0.3), (MeasId(3), 2, 3.0, 0.3)],
+        40,
+    );
+    assert_eq!(
+        drawn(&t),
+        [false, true],
+        "the compared curve is not the lead's to mask"
+    );
     assert_eq!(banded(&t), drawn(&t), "each band folds what its line draws");
     // The other way round: the compared measurement's own mask blanks it, under a lead
     // without one.
     t.set_mask(MeasId(1), None);
     t.set_mask(MeasId(3), Some(0.5));
     t.key("R");
-    tf_frames(&mut t, &[(MeasId(1), 3, 3.0, 0.3), (MeasId(3), 3, 3.0, 0.3)], 40);
+    tf_frames(
+        &mut t,
+        &[(MeasId(1), 3, 3.0, 0.3), (MeasId(3), 3, 3.0, 0.3)],
+        40,
+    );
     assert_eq!(drawn(&t), [true, false]);
     assert_eq!(banded(&t), drawn(&t));
 }

@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
-    CurveRef, Delay, GenAction, ImportFormat, ImportRole, MeasKind, MeasScope, Measurement, Polarity,
-    RemoteInput, Salvage, SalvageRefusal, SessionFile, SessionOrigin, SessionRef, Stream,
+    CurveRef, Delay, GenAction, ImportFormat, ImportRole, MeasKind, MeasScope, Measurement,
+    Polarity, RemoteInput, Salvage, SalvageRefusal, SessionFile, SessionOrigin, SessionRef, Stream,
     StreamConfig, SweepFailure, TraceKind, TraceOwner,
 };
 use ac2_proto::units::{Db, MeasId, Rev, Seconds, StreamEpoch, TraceId, TransferId, WallNs};
