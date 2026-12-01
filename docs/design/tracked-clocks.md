@@ -287,9 +287,13 @@ block comes from the count path (above).
   the window's stretch to the ring: the map follows the servo's place to the nearest sample
   on each of them as on the servo's own blocks (a whole sample repeated or skipped as that
   place crosses a half, some every 3 s at 7 ppm, no slip), so each still lies within half a
-  sample of its true time, each counts a late frame and the margin stays the servo's,
-  negative. It is the link's lateness, not the servo's placement: no re-anchor is armed by
-  it, though the blocks count as unplaced (§4.3).
+  sample of its true time (and the block's own walk at the clocks' rate, ppm × its length),
+  each counts a late frame and the margin stays the servo's, negative. The blocks count as
+  unplaced (§4.3): the edge crosses the window in 28 samples / (ppm × rate), some 80 s at
+  7 ppm, so a delay that lasts holds the servo off for `REANCHOR_S` (20 s) and the inputs
+  re-anchor on the arrival as it now is, which ends the lateness, at the cost of about a
+  second of gap and one slip. At 50 ppm and above the edge leaves the window first. A frame
+  held up once or twice never lasts that long and costs nothing beyond its late count.
 - **Link-side loss** (a hole in B's `start_sample` without `AudioFlags::GAP`): B's index still
   counts B's samples, so the servo keeps its phase and the resampler its input: zeros hold
   the hole's place, remembered as a hole (eight at once within the retained input), and the
@@ -1091,10 +1095,13 @@ pub enum RemotePlacement {
   on the servo, a gap, no switch; B's frame edge 9 and 19 samples past A's block end and the
   next frame held up past one block's release (one block) and two (two), placed by count
   within half a sample of the true time, back on the servo, no slip, 1 and 5 late frames
-  and one block marked late; a delay that lasts with the edge in the window (50 ppm, and
-  7 ppm through the whole window of some 80 s) late-marking every block from the stretch's
-  second to the servo's first, the margin negative throughout, the last block within half
-  a sample of the true time, no slip, no re-anchor; nothing late after a source's own restart of 0.5, 1.5 and 3 s,
+  and one block marked late; a delay that lasts with the edge in the window late-marking
+  every block from the stretch's second on, the margin negative throughout, the last whole
+  block within half a sample and the block's walk of the true time: at 50, −450, +520 and
+  −520 ppm the stretch ends with the window, back on the servo, no slip, no re-anchor; at
+  7 ppm with one re-anchor 20 s in, one slip, the margin positive after and nothing placed
+  by count again; the map's move onto the servo filling no head the ring never held;
+  nothing late after a source's own restart of 0.5, 1.5 and 3 s,
   on the servo or in a counted stretch, after the dry ring's slip once the link's delay rose
   for good, or while a step past the arrival margin leaves the servo's pulls short; a system-time step of 20 µs on either rig followed as
   wander; of +2 ms and −2 ms on B, +2 ms on A, ±50 ms on either rig either way round and

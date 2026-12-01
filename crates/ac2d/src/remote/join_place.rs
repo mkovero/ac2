@@ -114,8 +114,12 @@ impl Joiner {
                         // audio no map placed: the count path's read alone was released.
                         let count_at = i.k.map(|k| b.start_sample as i64 - k);
                         let at = pos.index() as f64 + pos.fraction();
+                        // k sits within half a sample of the servo's place on the block before;
+                        // the place has walked by the block's own length off one since (the
+                        // clocks apart), which at hundreds of ppm passes half a sample.
+                        let walk = frames as f64 * (step.get() - 1.0).abs();
                         let short_by_lookahead =
-                            count_at.is_some_and(|c| (at - c as f64).abs() <= 1.0);
+                            count_at.is_some_and(|c| (at - c as f64).abs() <= 1.0 + walk);
                         if short_by_lookahead {
                             // k follows the servo's place to the nearest sample through the
                             // stretch, as on the servo's own blocks: the clocks apart move
@@ -136,10 +140,11 @@ impl Joiner {
                             }
                             margin_seen(i, margin, now);
                         }
-                        // Short by the lookahead alone, the servo's place is right and the
-                        // link late: a stall on the link, which is no reason to move the map
-                        // however long it lasts.
-                        rig.track.faulted(ring_has && !short_by_lookahead);
+                        // Unplaced either way: a delay that lasts in the window holds the servo
+                        // off its own blocks until the inputs re-anchor on the arrival as it
+                        // now is, which ends the lateness; a frame held up once or twice
+                        // never lasts that long.
+                        rig.track.faulted(ring_has);
                         None
                     }
                     Pulled::Head => {
