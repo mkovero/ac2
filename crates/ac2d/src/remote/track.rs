@@ -25,8 +25,10 @@ mod journal;
 use journal::{HoldTally, Kept, StepStamps};
 #[path = "track_parts.rs"]
 mod parts;
+use parts::Parts;
 pub(crate) use parts::{FrameParts, Split};
-use parts::{HoldSplit, Parts};
+#[cfg(test)]
+pub(crate) use parts::{HoldMeans, MapsOut};
 
 /// Below this the servo's rate is not told from a pair whose clocks agree (ten steady sd of
 /// a servo on stamps as configured): such a pair stays bit-exact.
@@ -334,9 +336,8 @@ pub(crate) struct RigTrack {
     /// them.
     step_stamps: StepStamps,
     hold: Option<HoldTally>,
-    /// The seconds fed, split by clock, and the last step's split, for the journal.
+    /// The seconds fed, split by clock, for the journal.
     parts: Parts,
-    pub(crate) split: Option<Split>,
     /// The cross-rate windows hold a step of system time: the joiner starts them over.
     windows_stale: bool,
     /// An input's pull fell outside the input it holds in the block being placed.
@@ -399,7 +400,6 @@ impl RigTrack {
             step_stamps: StepStamps::default(),
             hold: None,
             parts: Parts::default(),
-            split: None,
             windows_stale: false,
             fault_now: false,
             unplaced_from: None,
@@ -446,10 +446,11 @@ impl RigTrack {
         self.clean_from
     }
 
-    /// The last hold's seconds split by clock: the mean innovation and each part's, s.
+    /// The last step's split, and its hold's by clock: the mean innovation and each part, s.
     #[cfg(test)]
-    pub(crate) fn hold_split(&self) -> Option<(f64, [f64; 4])> {
-        self.hold.as_ref()?.split.as_ref()?.means()
+    pub(crate) fn split(&self) -> Option<(Split, Option<HoldMeans>)> {
+        let h = self.hold.as_ref()?;
+        Some((h.step, h.split.as_ref().and_then(|s| s.means())))
     }
 
     /// Re-anchors of this incarnation not yet refilled.
@@ -668,7 +669,7 @@ impl RigTrack {
         let window = (1u8 << STEP_OF) - 1;
         let kept = self.acquired_since_reset.then(|| servo.snapshot());
         let stamp = servo.observe_stamp(stamped, at);
-        self.parts.fed(m);
+        self.parts.fed(m, stamp.used == StampUse::Outlier);
         if let Some(k) = kept {
             let stamp = Kept {
                 index: stamped,
@@ -686,7 +687,7 @@ impl RigTrack {
             let (bits, first) = self.outliers;
             let first = if bits & window == 0 { index } else { first };
             self.outliers = ((bits << 1 | u8::from(beyond)) & window, first);
-            if beyond && (self.outliers.0 & window).count_ones() >= STEP_STAMPS {
+            if journal::is_step(self.outliers.0) {
                 // The oldest kept: from before the window's first stamp. Fewer are kept when
                 // the step came within a few stamps of acquisition; the oldest of those then.
                 let n = self.snaps.len();
@@ -756,8 +757,7 @@ impl RigTrack {
             split.text()
         );
         self.step_stamps = stamps;
-        self.hold = Some(HoldTally::new(latest, self.rate, HoldSplit::of(&split)));
-        self.split = Some(split);
+        self.hold = Some(HoldTally::new(latest, self.rate, &split));
         let from = self.outliers.1.saturating_sub((STEP_REACH_S * rate) as u64);
         self.vouched = Some(self.vouched.map_or(from, |v| v.min(from)));
         self.step_hold = Some(latest + (STEP_HOLD_S * rate) as u64);

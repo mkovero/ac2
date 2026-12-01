@@ -37,6 +37,14 @@ pub(super) struct StepStamps {
     pub(super) kept: [Option<Kept>; super::STEP_OF as usize],
 }
 
+/// The step rule on a window of stamps, the newest in bit 0, each set when beyond the gate:
+/// the newest beyond and [`STEP_STAMPS`](super::STEP_STAMPS) of the last
+/// [`STEP_OF`](super::STEP_OF). A ramp's stamps that are back inside are no step yet.
+pub(super) fn is_step(bits: u8) -> bool {
+    let window = (1u8 << super::STEP_OF) - 1;
+    bits & 1 != 0 && (bits & window).count_ones() >= super::STEP_STAMPS
+}
+
 fn later_us(i: &Innovation) -> f64 {
     (-i.ahead_s * 1e6).round() + 0.0
 }
@@ -115,10 +123,13 @@ pub(super) struct HoldTally {
     gates: Option<(f64, f64)>,
     /// The seconds' parts against the lines from before the step.
     pub(super) split: Option<HoldSplit>,
+    /// The step's split, as its journal line gave it.
+    #[cfg(test)]
+    pub(super) step: super::Split,
 }
 
 impl HoldTally {
-    pub(super) fn new(from: u64, rate: u32, split: Option<HoldSplit>) -> Self {
+    pub(super) fn new(from: u64, rate: u32, split: &super::Split) -> Self {
         Self {
             from,
             rate,
@@ -129,7 +140,9 @@ impl HoldTally {
             back: None,
             beyond_after: 0,
             gates: None,
-            split,
+            split: HoldSplit::of(split),
+            #[cfg(test)]
+            step: *split,
         }
     }
 

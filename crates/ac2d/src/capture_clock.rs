@@ -66,10 +66,12 @@ pub(crate) struct PairTally {
 }
 
 /// A line gone this long on its slope opens an episode. An assumption about a disciplined
-/// system clock under correction: its rate is steered by parts per million (a correction of
-/// a few ppm is ordinary, larger ones occur). The map is the stamp clock against system time
-/// on one rig, so that steering is the whole of its slope's error while no pair is kept: at
-/// 7 ppm the line is [`part_bound_s`] (14 µs) off after 2 s, eight reads at 250 ms.
+/// system clock under correction: its rate is steered by parts per million (a change of a
+/// few ppm is ordinary, larger ones occur). The line's slope is the rate fitted over the
+/// pairs it holds, so a steady correction is already in it; what builds up while no pair is
+/// kept is the change of the steered rate since those pairs. A rate that has changed by 7 ppm
+/// since the pairs the line was fitted on puts it [`part_bound_s`] (14 µs) off after 2 s,
+/// eight reads at 250 ms.
 pub(crate) const AGE_BOUND_S: f64 = 2.0;
 
 /// `n` reads refused, or not told.
@@ -85,12 +87,24 @@ pub(crate) fn refused_text(n: Option<u64>) -> String {
 /// that took this rig's stamps can only see their sum; the times here say which run it was.
 #[derive(Debug, Default)]
 struct MapEpisode {
-    /// First and last pair beyond, on the stamp clock, ns; pairs; worst residual and move,
-    /// s; when last told, ns.
-    open: Option<(u64, u64, u64, f64, f64, u64)>,
+    open: Option<Run>,
     /// The line going on its slope past [`AGE_BOUND_S`]: the newest kept pair's stamp, ns,
     /// and the refused count, when it began.
     stale: Option<(u64, Option<u64>)>,
+}
+
+/// A run of pairs beyond the bound.
+#[derive(Debug)]
+struct Run {
+    /// First and last pair beyond, on the stamp clock, ns.
+    first: u64,
+    last: u64,
+    pairs: u64,
+    /// Worst residual and move, s.
+    read: f64,
+    moved: f64,
+    /// When last told, ns.
+    told: u64,
 }
 
 /// Pairs back within the bound this long end an episode.
@@ -195,31 +209,38 @@ impl MapEpisode {
                     us(r),
                     us(m)
                 );
-                self.open = Some((at, at, 1, r, m, at));
+                self.open = Some(Run {
+                    first: at,
+                    last: at,
+                    pairs: 1,
+                    read: r,
+                    moved: m,
+                    told: at,
+                });
             }
             (Some(o), Some((r, m))) => {
-                o.1 = at;
-                o.2 += 1;
-                o.3 = if r.abs() > o.3.abs() { r } else { o.3 };
-                o.4 = if m.abs() > o.4.abs() { m } else { o.4 };
-                if at.saturating_sub(o.5) >= EPISODE_STILL_NS {
-                    o.5 = at;
+                o.last = at;
+                o.pairs += 1;
+                o.read = if r.abs() > o.read.abs() { r } else { o.read };
+                o.moved = if m.abs() > o.moved.abs() { m } else { o.moved };
+                if at.saturating_sub(o.told) >= EPISODE_STILL_NS {
+                    o.told = at;
                     tracing::info!(
                         "stamp clock map: still moving, {} pairs beyond ±{bound:.0} µs in {:.0} s, worst read {:+.1} µs, worst move {:+.1} µs",
-                        o.2,
-                        (at - o.0) as f64 * 1e-9,
-                        us(o.3),
-                        us(o.4)
+                        o.pairs,
+                        at.saturating_sub(o.first) as f64 * 1e-9,
+                        us(o.read),
+                        us(o.moved)
                     );
                 }
             }
-            (Some(o), None) if at.saturating_sub(o.1) >= EPISODE_QUIET_NS => {
+            (Some(o), None) if at.saturating_sub(o.last) >= EPISODE_QUIET_NS => {
                 tracing::info!(
                     "stamp clock map: back within ±{bound:.0} µs after {} pairs beyond in {:.0} s, worst read {:+.1} µs, worst move {:+.1} µs",
-                    o.2,
-                    (o.1 - o.0) as f64 * 1e-9,
-                    us(o.3),
-                    us(o.4)
+                    o.pairs,
+                    o.last.saturating_sub(o.first) as f64 * 1e-9,
+                    us(o.read),
+                    us(o.moved)
                 );
                 self.open = None;
             }
@@ -231,11 +252,11 @@ impl MapEpisode {
 impl MapEpisode {
     /// A read at which the newest kept pair is at `newest` and `age_s` old.
     fn age(&mut self, newest: Option<u64>, age_s: Option<f64>, refused: Option<u64>) {
-        let since = |r0: Option<u64>| refused.zip(r0).map(|(n, n0)| n - n0);
+        let since = |r0: Option<u64>| refused.zip(r0).map(|(n, n0)| n.saturating_sub(n0));
         match (self.stale, newest, age_s) {
             (None, Some(k), Some(a)) if a > AGE_BOUND_S => {
                 tracing::info!(
-                    "stamp clock map: no pair kept for {a:.1} s ({} so far): the map goes on its slope, ±{:.0} µs off after {AGE_BOUND_S:.0} s of a clock steered by 7 ppm",
+                    "stamp clock map: no pair kept for {a:.1} s ({} so far): the map goes on its slope, ±{:.0} µs off after {AGE_BOUND_S:.0} s of a rate that has changed by 7 ppm since the pairs the line was fitted on",
                     refused_text(refused),
                     part_bound_s() * 1e6
                 );
@@ -291,22 +312,30 @@ mod tests {
         }
     }
 
+    /// What the n-th system read gives.
+    #[derive(Debug)]
+    enum Read {
+        Kept,
+        Refused,
+        Gone,
+    }
+
     /// A stamp clock whose system reads are scripted: the n-th read is at `n·step` on the
-    /// stamp clock and that plus `off(n)` on the system clock, refused where `refuse(n)`.
+    /// stamp clock and that plus `off(n)` on the system clock, or as `read(n)` says.
     #[derive(Debug)]
     struct Scripted {
         n: std::sync::atomic::AtomicU64,
         off: fn(u64) -> i64,
-        refuse: fn(u64) -> bool,
+        read: fn(u64) -> Read,
         refuses: bool,
     }
 
     impl Scripted {
-        fn new(off: fn(u64) -> i64, refuse: fn(u64) -> bool, refuses: bool) -> Arc<Self> {
+        fn new(off: fn(u64) -> i64, read: fn(u64) -> Read, refuses: bool) -> Arc<Self> {
             Arc::new(Self {
                 n: 0.into(),
                 off,
-                refuse,
+                read,
                 refuses,
             })
         }
@@ -322,8 +351,10 @@ mod tests {
         fn system_pair(&self) -> SystemRead {
             let n = self.n.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let stamp_ns = 1_000_000_000 + n * 250_000_000;
-            if (self.refuse)(n) {
-                return SystemRead::Refused { stamp_ns };
+            match (self.read)(n) {
+                Read::Kept => {}
+                Read::Refused => return SystemRead::Refused { stamp_ns },
+                Read::Gone => return SystemRead::Gone,
             }
             SystemRead::Pair(ac2_audio::SystemPair {
                 stamp_ns,
@@ -341,7 +372,11 @@ mod tests {
     /// the good ones before it move it by nothing.
     #[test]
     fn a_pair_off_the_others_line_is_counted_by_how_far_it_moved_the_map() {
-        let clock = Scripted::new(|n| if n == 240 { 40_000_000 } else { 0 }, |_| false, true);
+        let clock = Scripted::new(
+            |n| if n == 240 { 40_000_000 } else { 0 },
+            |_| Read::Kept,
+            true,
+        );
         let mut c = CaptureClock::new(48e3, Some(clock));
         for _ in 0..240 {
             c.pair();
@@ -370,7 +405,11 @@ mod tests {
     #[test]
     fn refused_reads_are_counted_and_the_lines_age_opens_an_episode_past_its_bound() {
         // Reads 240..260 refused: 20 reads, 5 s.
-        let clock = Scripted::new(|_| 0, |n| (240..260).contains(&n), true);
+        let refused = |n| match n {
+            240..260 => Read::Refused,
+            _ => Read::Kept,
+        };
+        let clock = Scripted::new(|_| 0, refused, true);
         let mut c = CaptureClock::new(48e3, Some(clock));
         for _ in 0..240 {
             c.pair();
@@ -404,7 +443,7 @@ mod tests {
     /// told, never 0; the age still is.
     #[test]
     fn a_stamp_clock_refusing_no_read_tells_no_count() {
-        let mut c = CaptureClock::new(48e3, Some(Scripted::new(|_| 0, |_| false, false)));
+        let mut c = CaptureClock::new(48e3, Some(Scripted::new(|_| 0, |_| Read::Kept, false)));
         for _ in 0..20 {
             c.pair();
         }
@@ -415,6 +454,25 @@ mod tests {
         // No stamp clock at all: nothing told.
         let c = CaptureClock::new(48e3, None);
         assert_eq!(c.pair_tally(), PairTally::default());
+    }
+
+    /// The stream's client gone after a minute of pairs: its reads are neither pairs nor
+    /// refused, so nothing is counted, the age stays where the last read left it and no
+    /// episode opens, however long it lasts.
+    #[test]
+    fn a_gone_client_counts_nothing_and_opens_no_episode() {
+        let gone = |n| if n < 240 { Read::Kept } else { Read::Gone };
+        let mut c = CaptureClock::new(48e3, Some(Scripted::new(|_| 0, gone, true)));
+        for _ in 0..240 {
+            c.pair();
+        }
+        let before = c.pair_tally();
+        for _ in 0..40 {
+            c.pair();
+        }
+        assert_eq!(c.pair_tally(), before);
+        assert_eq!(before.refused, Some(0), "{before:?}");
+        assert!(c.episode.stale.is_none());
     }
 
     #[test]

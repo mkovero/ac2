@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::capture_clock::PairTally;
-use crate::remote::track::Split;
+use crate::remote::track::{MapsOut, Split};
 
 /// 300 µs, in ns.
 const MOVE_NS: i64 = 300_000;
@@ -24,7 +24,7 @@ fn split_of(moved: impl FnOnce(&mut Pair, Range<u64>), secs: u64) -> (Split, Pai
     moved(&mut p, from..to);
     for _ in 0..12 {
         p.run(1.0);
-        if let Some(s) = p.joiner.rigs[0].track.split {
+        if let Some((s, _)) = p.joiner.rigs[0].track.split() {
             p.run(20.0);
             return (s, p);
         }
@@ -45,13 +45,11 @@ fn near(got: [f64; 5], want: [f64; 5], s: &Split) {
     }
 }
 
-/// The remote rig's system map off by 300 µs for 3 s (its capture stamps on time): a step,
-/// all of it their map's; both maps taken out, no step.
-#[test]
-fn a_remote_map_off_for_seconds_is_its_maps_and_no_step_without_it() {
-    // Our map pairs as the fan-out hands them over: 4 reads refused before, 9 by a second
-    // into the step's seconds, the map then 2.75 s on its slope.
-    let tally = |refused, age_s| PairTally {
+/// The remote rig's system map off by 300 µs for 3 s (its capture stamps on time), our
+/// map pairs handed over as the fan-out does (4 reads refused before, 9 by a second into the
+/// step's seconds, our map then `age_s` on its slope): a step, all of it their map's.
+fn their_map_off(age_s: f64) -> (Split, Option<(f64, [f64; 4])>) {
+    let tally = move |refused, age_s| PairTally {
         beyond: 0,
         newest: Some((1.5e-6, 3e-8)),
         refused: Some(refused),
@@ -62,7 +60,7 @@ fn a_remote_map_off_for_seconds_is_its_maps_and_no_step_without_it() {
             let rate = u64::from(RATE);
             p.own_pairs = vec![
                 (r.start - 3 * rate, tally(4, 0.2)),
-                (r.start + rate, tally(9, 2.75)),
+                (r.start + rate, tally(9, age_s)),
             ];
             p.their_map = Some((r, MOVE_NS));
         },
@@ -71,28 +69,51 @@ fn a_remote_map_off_for_seconds_is_its_maps_and_no_step_without_it() {
     assert!(s.beyond >= 3, "{s:?}");
     assert!((s.total_s * 1e6 - 300.0).abs() < 15.0, "{s:?}");
     near(parts_us(&s), [300.0, 0.0, 0.0, 0.0, 0.0], &s);
-    assert_eq!(s.maps_out_step, Some(false), "{s:?}");
     assert_eq!(s.their_seconds.0, s.beyond, "{s:?}");
-    assert_eq!(s.our_pairs, 0, "{s:?}");
+    assert_eq!(s.our_pairs, Some(0), "{s:?}");
     assert_eq!(s.our_refused, Some(5), "{s:?}");
-    assert_eq!(s.our_age_s, Some(2.75), "{s:?}");
-    let text = s.text();
-    assert!(text.contains("the most their system map"), "{text}");
+    assert_eq!(s.our_age_s, Some(age_s), "{s:?}");
     assert!(
-        text.contains("both maps' parts taken out: no step"),
+        s.text().contains("the most their system map"),
+        "{}",
+        s.text()
+    );
+    println!("{}", s.text());
+    (s, p.joiner.rigs[0].track.split().expect("held").1)
+}
+
+/// Their map off with ours on its line: both maps' parts taken out, no step. Every figure
+/// is signed as the stamps: our newest pair read above its line moves the capture earlier.
+#[test]
+fn a_remote_map_off_for_seconds_is_its_maps_and_no_step_without_it() {
+    let (s, hold) = their_map_off(1.75);
+    assert_eq!(s.maps_out, MapsOut::NoStep, "{s:?}");
+    let text = s.text();
+    for want in [
+        "our newest map pair -1.5 µs off the line of those before it, moving the capture -0.03 µs",
+        "in the last 4 s 0 of our map pairs moved our map past ±14 µs, our 5 reads refused",
+        "their refused pairs not told",
+        "our map on its slope 1.75 s at most (bound 2 s)",
+        "both maps' parts taken out: no step",
+    ] {
+        assert!(text.contains(want), "{want}: {text}");
+    }
+    // The hold: the map back on its line, the seconds set aside split near nothing.
+    let hold = hold.expect("hold split");
+    assert!(hold.1.iter().all(|v| v.abs() < 20e-6), "{hold:?}");
+}
+
+/// The same with our map on its slope for 2.75 s, past the 2 s bound: what its part is
+/// cannot be told, so neither can what the stamps are without it.
+#[test]
+fn our_map_on_its_slope_past_the_bound_cannot_tell() {
+    let (s, _) = their_map_off(2.75);
+    assert_eq!(s.maps_out, MapsOut::OurMapOnSlope, "{s:?}");
+    let text = s.text();
+    assert!(
+        text.contains("both maps' parts taken out: our map on its slope: can't tell"),
         "{text}"
     );
-    for want in [
-        "our newest map pair +1.5 µs off the line of those before it, moving our map +0.03 µs",
-        "our map on its slope 2.75 s at most, our 5 reads refused, their refused pairs not told",
-    ] {
-        assert!(text.contains(want), "{text}");
-    }
-    println!("{text}");
-    // The hold: the map back on its line, the seconds set aside split near nothing (the
-    // first of them, the map still off, among 20).
-    let hold = p.joiner.rigs[0].track.hold_split().expect("hold split");
-    assert!(hold.1.iter().all(|v| v.abs() < 20e-6), "{hold:?}");
 }
 
 /// This rig's own stamp line off by 300 µs for 3 s: the captures placed 300 µs earlier, all
@@ -102,13 +123,18 @@ fn our_map_off_for_seconds_is_ours_and_no_step_without_it() {
     let (s, _) = split_of(|p, r| p.our_map = Some((r, MOVE_NS)), 3);
     assert!((s.total_s * 1e6 + 300.0).abs() < 20.0, "{s:?}");
     near(parts_us(&s), [0.0, 0.0, -300.0, 0.0, 0.0], &s);
-    assert_eq!(s.maps_out_step, Some(false), "{s:?}");
+    assert_eq!(s.maps_out, MapsOut::NoStep, "{s:?}");
     assert_eq!(s.their_seconds.0, 0, "{s:?}");
     let text = s.text();
     assert!(text.contains("the most our system map"), "{text}");
     // No pairs handed over: not told, never 0.
-    let want = "our map's age not told, our refused reads not told, their refused pairs not told";
-    assert!(text.contains(want), "{text}");
+    for want in [
+        "our map pairs not told",
+        "their refused pairs not told",
+        "our map's age not told",
+    ] {
+        assert!(text.contains(want), "{want}: {text}");
+    }
 }
 
 /// The remote rig's capture stamps and system times moved together for good (its audio
@@ -120,11 +146,28 @@ fn a_step_of_the_remote_stamps_against_its_audio_is_its_stamps_and_a_step() {
     let (s, p) = split_of(|p, r| p.their_stamps = Some((r, MOVE_NS)), 0);
     assert!((s.total_s * 1e6 - 300.0).abs() < 15.0, "{s:?}");
     near(parts_us(&s), [0.0, 300.0, 0.0, 0.0, 0.0], &s);
-    assert_eq!(s.maps_out_step, Some(true), "{s:?}");
+    assert_eq!(s.maps_out, MapsOut::Step, "{s:?}");
     assert_eq!(s.their_seconds.0, 0, "{s:?}");
     assert!(s.text().contains("still a step"), "{}", s.text());
-    let (total, parts) = p.joiner.rigs[0].track.hold_split().expect("hold split");
+    let hold = p.joiner.rigs[0].track.split().and_then(|s| s.1);
+    let (total, parts) = hold.expect("hold split");
     assert!((parts[1] * 1e6 - 300.0).abs() < 20.0, "{total} {parts:?}");
+}
+
+/// This rig's capture stamps moved 300 µs late against its audio index for good (its stamp
+/// line not): the captures placed 300 µs earlier, all of it our capture stamps'; a step
+/// either way.
+#[test]
+fn a_step_of_our_stamps_against_our_audio_is_ours_and_a_step() {
+    let (s, _) = split_of(|p, r| p.our_stamps = Some((r, MOVE_NS)), 0);
+    assert!((s.total_s * 1e6 + 300.0).abs() < 20.0, "{s:?}");
+    near(parts_us(&s), [0.0, 0.0, 0.0, -300.0, 0.0], &s);
+    assert_eq!(s.maps_out, MapsOut::Step, "{s:?}");
+    assert!(
+        s.text().contains("the most our capture stamps"),
+        "{}",
+        s.text()
+    );
 }
 
 /// Stamps with the noise the servo is configured for, two minutes tracked: no step, no
@@ -135,6 +178,6 @@ fn slow_steady_stamps_split_nothing() {
     p.track();
     p.engage(100.0);
     p.run(120.0);
-    assert!(p.joiner.rigs[0].track.split.is_none());
+    assert!(p.joiner.rigs[0].track.split().is_none());
     assert!(!p.joiner.rigs[0].track.held());
 }

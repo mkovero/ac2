@@ -619,11 +619,15 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   capture_ns`: A's stamp line), **our system map** (B's stamp line at its newest stamped
   block) and **our capture stamps** (that block's stamp against its index). Per second fed,
   the joiner keeps each part's mean over the second's frames (a ring of 20 s, no
-  allocation); at a step each part's line is fitted over the 4–16 s before the step's four
-  stamps, and the WARN gives, for the mean of the stamps beyond the gate, each part's
-  distance from its line, signed as the stamps are (+: the capture placed later here, so our
-  parts enter negated), and *unexplained*, the rest: the servo's own error and anything the
-  four do not hold. The largest is named. A part of about the whole is where it moved: a map
+  allocation); at a step each part's line is fitted over 4–16 s before the run of stamps
+  beyond the gate that the step's four end (a stamp beyond within three seconds of the run
+  belongs to it; any other second beyond is left out, as the servo left it out). The WARN
+  says how many, and gives, for the mean of the stamps beyond the gate, each part's distance
+  from its line, and *unexplained*, the rest: the servo's own error and anything the four do
+  not hold. Every signed figure in the line is as the stamps are (+: the capture placed
+  later here), so our parts and our newest pair enter negated. A part's line absorbs a
+  steady drift of that part over those seconds; the split names what moved against it. The
+  largest is named. A part of about the whole is where it moved: a map
   part is that host's stamp line (a step or slew of system time, the fit's ramp), a capture
   stamp part is that host's audio server stamping late or early against its audio for
   seconds (no clock moved; the hypothesis of §4.2), unexplained is the servo. Then our newest
@@ -634,9 +638,17 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   seconds moved a map past ±14 µs in those seconds (half the gate's floor, 4 × the 7 µs
   stamp white noise: a part that size takes a stamp beyond the gate with 2 sd more noise);
   and whether the same stamps, each with both map parts taken out and judged against its own
-  gate, would **still have been a step**. *No step* says the maps made it, *still a step* the
-  capture stamps or the servo. The hold's end gives the same split for the mean over the
-  seconds set aside, against the lines from before the step. Each rig's own journal logs its
+  gate by the step rule (the newest beyond and three of four), would **still have been a
+  step**. *Still a step* points away from the maps, at the capture stamps or the servo, as
+  far as the lines over those seconds tell. *No step* is given only when a map's part was
+  itself past ±14 µs (a pair or a second of theirs counted, or a mean map part); otherwise
+  taking the maps out moved the stamps by no more than the noise, and it reads *can't tell*.
+  So does a map gone on its slope past the 2 s bound below in the seconds told (*our map on
+  its slope: can't tell*): its part there is the slope's guess. The hold's end gives the
+  same split for the mean over its first seconds, against the lines from before the step:
+  past the lines' end their error grows with the distance squared over their span, so it
+  reaches no further past their end, the step's own seconds included, than the seconds they
+  were fitted on (12 of a 16 s fit), and says how many. Each rig's own journal logs its
   map's episodes (*stamp clock map: a pair read … moved the map …*, its end and a line a
   minute while it lasts) when a pair moves its map past the same ±14 µs, so A's journal
   shows A's side by time.
@@ -647,9 +659,12 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   age in the step's seconds and our refused reads there; theirs reach no header (*their
   refused pairs not told*), and A's journal tells them: an episode (*stamp clock map: no
   pair kept for … s*) begins once no pair has been kept for 2 s (eight reads) and ends when
-  one is kept again. The 2 s is an assumption about a disciplined clock under correction:
-  its rate is steered by parts per million, which is the whole of a one-rig map's slope
-  error while it goes on its slope, and at 7 ppm that is the ±14 µs bound after 2 s.
+  one is kept again; the WARN prints the bound beside the age. The 2 s is an assumption
+  about a disciplined clock under correction: its rate is steered by parts per million. The
+  line's slope is the rate fitted over its pairs, so a steady correction is already in it;
+  what builds up while no pair is kept is the change of the steered rate since those pairs,
+  and a rate that has changed by 7 ppm since the pairs the line was fitted on is the ±14 µs
+  bound after 2 s.
 - **Stamps before A's stream** (a step back on B or forward on A by more than A's stream is
   old): they place the remote capture before A's index 0, which no servo can take. Once
   that has stood a second of consecutive frames (`BEFORE_S`: a stray stamp is no step)

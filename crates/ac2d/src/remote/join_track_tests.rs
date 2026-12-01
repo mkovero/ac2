@@ -115,10 +115,12 @@ struct Pair {
     a_line: Option<SteppedLine>,
     /// The remote rig's capture system times moved by ns for captures at these samples of
     /// this rig; its capture stamps and system times moved together; this rig's stamp line
-    /// moved for blocks ending in them.
+    /// moved for blocks ending in them; this rig's capture stamps moved for blocks ending in
+    /// them.
     their_map: Option<(Range<u64>, i64)>,
     their_stamps: Option<(Range<u64>, i64)>,
     our_map: Option<(Range<u64>, i64)>,
+    our_stamps: Option<(Range<u64>, i64)>,
     /// This rig's map pairs as they stand from blocks ending at each index, in order.
     own_pairs: Vec<(u64, crate::capture_clock::PairTally)>,
 }
@@ -245,6 +247,7 @@ impl Pair {
             their_map: None,
             their_stamps: None,
             our_map: None,
+            our_stamps: None,
             own_pairs: Vec::new(),
         }
     }
@@ -376,6 +379,11 @@ impl Pair {
         }
         let mut b = Block::new(self.next, OURS, 1, flags, 0, vec![0.25; OURS as usize]);
         b.host_ns = stamp(self.next as f64);
+        if let Some((r, ns)) = &self.our_stamps
+            && r.contains(&end)
+        {
+            b.host_ns = b.host_ns.saturating_add_signed(*ns);
+        }
         b.capture_stamp = true;
         self.next = end;
         let mut line = match &mut self.a_line {
