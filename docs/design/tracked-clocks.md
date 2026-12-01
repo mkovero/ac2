@@ -242,11 +242,18 @@ block comes from the count path (above).
 - **k** follows the servo (above) and feeds only the count path; the system-time anchor's
   check still decides whether an input may be tracked. On the tracked path, **late** = a
   frame of B arriving below what a released block already read of it, whichever path placed
-  the block: the servo's pull reads to the kernel's lookahead past the block, the count
-  path's only to its end, and the resampler keeps the furthest either read
+  the block, read from audio that the count path's map, as it stands, says should have
+  arrived: the servo's pull reads to the kernel's lookahead past the block, the count
+  path's only to its end, and the resampler keeps the furthest read of a released block
   (`InputTrack::read_to`), so one rule counts each frame once (cue *link offset too small*);
-  the count path's own *behind* then only tells a dry ring. A frame that never comes is
-  loss, a gap, not late. **`arrival_margin`** = (B's newest pushed index − (`pos` + lookahead)) / rate at the
+  the count path's own *behind* then only tells a dry ring. A servo pull that was not used
+  is no read: where the block falls back on the ring, the servo's read counts only if it
+  places the block where the map does (within a sample), short by the lookahead alone;
+  placed elsewhere (stamps stepped, a restarted source) it read audio no map placed. Every
+  move of the map forgets the reads before it (`forget_reads`): a slip and a held slip, a
+  realign onto the servo (the block placed there then sets the read again), and a reset of
+  the resampler, a re-anchor or a new stream, which start the read over. A frame that never
+  comes is loss, a gap, not late. **`arrival_margin`** = (B's newest pushed index − (`pos` + lookahead)) / rate at the
   block's end. **No slip counted per stream** but audio lost (above): the hand-over's mark
   moves the map only.
 - **`BeforeHistory`** (`available` with `pos − base` < 27, the kernel's history) after every
@@ -272,10 +279,11 @@ block comes from the count path (above).
   time, whole samples, not resampled (simulated: within 0.5 sample, `join_fallback_tests`).
   The frame counts late (above), as the same delay at any other phase of the edge would; the
   rig reads Measuring for that block (`unplaced_s`, §4.3). Held up past the next block's
-  release as well, that block is the count path's too, a gap where its ring is short, a
-  frame late for each block. Seen on real-time fake rigs under load (Linux, 48 runs each of
-  two commits: 25 such blocks in 8 runs, as often on either) and on CI's macOS runners
-  (about 0.9 s of host stalls within a second).
+  release as well, that block is the count path's too, a gap where its ring is short, and
+  each frame either block read counts late once (at A 1024 and B 256 samples a period, five:
+  the second block reads a period of A and the lookahead past the first's end). A host that
+  stalls its own audio for some milliseconds holds the frames up so; the event needs no
+  fault on the link.
 - **Link-side loss** (a hole in B's `start_sample` without `AudioFlags::GAP`): B's index still
   counts B's samples, so the servo keeps its phase and the resampler its input: zeros hold
   the hole's place, remembered as a hole (eight at once within the retained input), and the
@@ -1029,8 +1037,10 @@ pub enum RemotePlacement {
     (the hand-over is the servo taking over, not loss) and **0 re-acquired**, no gap in the
     recording unless a frame came late (a delivery stall on a loaded machine); a recording
     opens with a `Tracked` entry, and on a host that kept time any entry after it is a
-    stretch placed by count and the servo back on the same rate, an entry each way, no more
-    stretches than late frames and no more audio in them than the late frames' (§3.2, *a
+    stretch placed by count and the servo back on the same rate, an entry each way (the last
+    may run to the recording's end), no more stretches than late frames, no more audio in
+    them than the late frames' (A and B share a period there; with B's period longer one
+    late frame stands for several blocks), and under 1 % of the recording in all (§3.2, *a
     pull past what arrived*);
   - an agreeing pair stays Agree, no servo started, its recording placed `Exact`;
   - one run of faults: a source gap (`GAP`, the relation Tracked throughout);
@@ -1074,7 +1084,10 @@ pub enum RemotePlacement {
   count path with no lasting gap and **no slip**; a frame later than the link offset kept
   on the servo, a gap, no switch; B's frame edge 9 and 19 samples past A's block end and the
   next frame held up past one block's release (one block) and two (two), placed by count
-  within half a sample of the true time, back on the servo, no slip, a late frame each; a system-time step of 20 µs on either rig followed as
+  within half a sample of the true time, back on the servo, no slip, 1 and 5 late frames
+  and one block marked late; nothing late after a source's own restart of 0.5, 1.5 and 3 s,
+  on the servo or in a counted stretch, after the dry ring's slip once the link's delay rose
+  for good, or while a step past the arrival margin leaves the servo's pulls short; a system-time step of 20 µs on either rig followed as
   wander; of +2 ms and −2 ms on B, +2 ms on A, ±50 ms on either rig either way round and
   +1 s on B, a minute into tracking: detected (the estimate from before it put back, no
   re-acquire on the windows), held with the columns counted, then *measuring* and
@@ -1161,12 +1174,12 @@ Each lands green on its own.
    innovations (the figure LOCKED reads), so no setting is ever needed.
 4. **Stored traces under TRACKED** carry phase good to about 30 µs rms against a later live
    one. *Recommendation:* not in these stages; later record the relation with the trace.
-5. **A rate step that read Measuring with no re-acquire counted.** *Closed:* one block the
+5. **A rate step that read Measuring with no re-acquire counted.** Answered: one block the
    servo read past what had arrived while the ring held it (§3.2, *a pull past what arrived*):
    B's frame edge within the kernel's lookahead past A's block end, open about 11 % of the
    time at 7 ppm in stretches of some 80 s, and the next frame more than about 5 ms later than
    steady. That block comes from the ring within half a sample of its true time and reads
-   Measuring (`unplaced_s` ≤ 10 s, §4.3); the servo takes the next. Its frame now counts late.
+   Measuring (`unplaced_s` ≤ 10 s, §4.3); the servo takes the next. Its frame counts late.
 6. **Capture stamps from a line over the source's own sample index** instead of the per-block
    cycle time: a fit of system time against the sample index removes the wake jitter and the
    load-dependent lateness of the cycle time from the stamps, if §4.2's hypothesis holds. It

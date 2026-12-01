@@ -19,11 +19,14 @@ const ZEROS: [f32; 256] = [0.0; 256];
 pub(crate) enum Pulled {
     /// The block's first `n` outputs; `margin`: how far the input reaches past the block's
     /// end, s (the input's arrival margin); `hole`: the outputs within them whose kernel
-    /// reaches into samples lost on the link (zeros in their place), a gap.
+    /// reaches into samples lost on the link (zeros in their place), a gap; `need`: one past
+    /// the last remote index the whole block reads, the kernel's lookahead included, for
+    /// [`InputTrack::read_to`] once the block is released with this read.
     Out {
         n: usize,
         margin: f64,
         hole: Option<(usize, usize)>,
+        need: u64,
     },
     /// The position lies before the input pushed since the resampler's last reset, or within
     /// the kernel's history of it: the reset's head, a gap and nothing amiss.
@@ -44,9 +47,11 @@ pub(crate) struct InputTrack {
     live: bool,
     /// The remote index the next frame continues from.
     expect: u64,
-    /// One past the last input index a released read of the input needed since the last
-    /// reset, the servo's pulls and the count path's blocks alike: a frame below it came
-    /// after a block that wanted it was released.
+    /// One past the last input index a released block read of the input, since the last
+    /// reset of the resampler or move of the count path's map: a frame below it came after a
+    /// block that wanted it was released. Raised only by [`Self::read_to`], for the read a
+    /// block was released with (the servo's pull or the count path's samples); a pull whose
+    /// outputs were not used raises nothing.
     needed: u64,
     /// Input indices lost on the link, zeros in the ring: `[from, to)`, oldest first.
     holes: [(u64, u64); HOLES],
@@ -172,15 +177,21 @@ impl InputTrack {
         span
     }
 
-    /// A block the count path placed in the servo's stead read the remote rig's samples up
-    /// to `end`, exclusive: a frame below it that comes after is late as for a pull. The
-    /// servo's own pull of a block reaches the kernel's lookahead past it, the count path's
-    /// only its end, so the furthest either read of a released block is what a frame is
-    /// late against.
+    /// A released block read the remote rig's samples up to `end`, exclusive: a frame below
+    /// it that comes after is late. The servo's pull of a block reaches the kernel's
+    /// lookahead past it, the count path's only its end, so the furthest read of a released
+    /// block is what a frame is late against.
     pub(crate) fn read_to(&mut self, end: u64) {
         if self.live {
             self.needed = self.needed.max(end.saturating_sub(self.base));
         }
+    }
+
+    /// The count path's map moved: the reads released before it were of audio placed on a
+    /// map that no longer says when it should have arrived, so no frame is late against
+    /// them. The next released block's read sets what is needed again.
+    pub(crate) fn forget_reads(&mut self) {
+        self.needed = 0;
     }
 
     /// Pulls a block of `len` outputs from remote position `pos` into [`Self::out`].
@@ -208,9 +219,7 @@ impl InputTrack {
         let last = at
             .advanced(step, len.saturating_sub(1) as u64)
             .unwrap_or(at);
-        self.needed = self
-            .needed
-            .max(last.index() + self.rs.kernel().lookahead() + 1);
+        let need = self.base + last.index() + self.rs.kernel().lookahead() + 1;
         let reach = self
             .rs
             .pushed()
@@ -219,6 +228,7 @@ impl InputTrack {
             n,
             margin: Pos::from_index(reach).diff(end) / rate,
             hole: self.holes_in(at, step, n),
+            need,
         }
     }
 }

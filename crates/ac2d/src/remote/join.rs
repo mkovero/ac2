@@ -638,10 +638,13 @@ impl Joiner {
             // alone, so it is counted. In the hand-over stretch k is still the anchor's, which
             // the first placed block's slip moves from: a move of it is marked.
             let mut owned = false;
-            // Once the input is on the servo, a frame is late against the furthest any
-            // released block read of it, whichever path placed that block: the resampler
-            // keeps that need (`InputTrack::read_to`), and the count path below only tells
-            // a dry ring by it, so no frame counts twice.
+            // Once the input is on the servo, a frame is late only against a read released
+            // from audio that the count path's map, as it stands now, says should have
+            // arrived: the furthest any released block read of it, whichever path placed
+            // that block (`InputTrack::read_to`). Whatever moves the map (a slip, a held
+            // slip, a realign onto the servo, a re-anchor, a new stream, a resampler reset)
+            // forgets the reads before it. The count path below only tells a dry ring by
+            // it, so no frame counts twice.
             let mut on_track = false;
             let mut late_frame = None;
             if tracking

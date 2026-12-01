@@ -78,10 +78,15 @@ impl Joiner {
                 Ok((pos, step)) => match t.pull(pos, step, frames, self.rate) {
                     // Wholly placed, or the part that arrived where the count path holds
                     // none of it either (a frame on its way: the rest a gap).
-                    Pulled::Out { n, margin, hole } if n == frames || (n > 0 && !ring_has) => {
-                        Some((n, margin, hole, pos))
-                    }
-                    Pulled::Out { n, margin, .. } => {
+                    Pulled::Out {
+                        n,
+                        margin,
+                        hole,
+                        need,
+                    } if n == frames || (n > 0 && !ring_has) => Some((n, margin, hole, pos, need)),
+                    Pulled::Out {
+                        n, margin, need, ..
+                    } => {
                         // Not all of the block's input has arrived where the servo places it.
                         // Where the count path holds the whole block, the servo places beyond
                         // the audio held and the column falls back on the ring, which loses
@@ -91,6 +96,7 @@ impl Joiner {
                             // the link offset): a stall on the link, not the servo's
                             // placement. The column stays the servo's, a gap, rather than
                             // switching paths for nothing.
+                            t.read_to(need);
                             margin_seen(i, margin, now);
                             i.pulled = Some(0);
                             if let Some(ppb) = rig.track.mark() {
@@ -98,9 +104,18 @@ impl Joiner {
                             }
                             continue;
                         }
-                        // The arrival margin is the servo's all the same: what it read short
-                        // of is what came late.
-                        margin_seen(i, margin, now);
+                        // Where the servo places the block where the count path does (to the
+                        // sample its map rounds to), it fell short only by the kernel's
+                        // lookahead past the block: audio the map says should have arrived,
+                        // so the servo's read is the block's and what it lacked comes late.
+                        // Placed elsewhere (stamps stepped, a restarted source), its read is of
+                        // audio no map placed: the count path's read alone was released.
+                        let count_at = i.k.map(|k| b.start_sample as i64 - k);
+                        let at = pos.index() as f64 + pos.fraction();
+                        if count_at.is_some_and(|c| (at - c as f64).abs() <= 1.0) {
+                            t.read_to(need);
+                            margin_seen(i, margin, now);
+                        }
                         rig.track.faulted(ring_has);
                         None
                     }
@@ -128,7 +143,7 @@ impl Joiner {
                     None
                 }
             };
-            let Some((n, margin, hole, pos)) = pulled else {
+            let Some((n, margin, hole, pos, need)) = pulled else {
                 // k stays where the servo last placed the input: the count path takes over
                 // from there.
                 if let (Some(t), Some(end)) = (&mut i.track, remote_end(b.end_sample(), i.k)) {
@@ -147,6 +162,14 @@ impl Joiner {
             // local = remote + k, to the nearest sample of the servo's position.
             let k = b.start_sample as i64 - pos.index() as i64 - i64::from(pos.fraction() >= 0.5);
             let by = realign(i, k);
+            if let Some(t) = &mut i.track {
+                // The map moved to the servo's place: what blocks before read through the old
+                // one is no measure of lateness, this block's read is.
+                if by != 0 {
+                    t.forget_reads();
+                }
+                t.read_to(need);
+            }
             if std::mem::take(&mut i.counted) {
                 marks.switched(col);
                 // Only the hand-over moves the input's map: k was the anchor's, the servo's

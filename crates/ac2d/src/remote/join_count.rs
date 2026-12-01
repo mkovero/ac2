@@ -163,6 +163,7 @@ pub(super) fn slip(i: &mut InputState, by: i64, released: u64, quiet: bool, owne
     if let Some(k) = &mut i.k {
         *k += by;
     }
+    forget_reads(i);
     i.late_run = None;
     i.ahead_run = None;
     i.ring.clear();
@@ -181,6 +182,7 @@ pub(super) fn slip_held(i: &mut InputState, by: i64, released: u64, quiet: bool,
     if let Some(k) = &mut i.k {
         *k += by;
     }
+    forget_reads(i);
     i.late_run = None;
     i.ahead_run = None;
     let start = i.ring_start as i64 + by;
@@ -192,6 +194,13 @@ pub(super) fn slip_held(i: &mut InputState, by: i64, released: u64, quiet: bool,
     }
     if !quiet {
         slip_counted(i, by, !owned);
+    }
+}
+
+/// k moved: no frame is late against what was read through the old map.
+fn forget_reads(i: &mut InputState) {
+    if let Some(t) = &mut i.track {
+        t.forget_reads();
     }
 }
 

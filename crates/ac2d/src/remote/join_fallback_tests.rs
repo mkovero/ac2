@@ -157,7 +157,7 @@ fn shift_of(p: &Pair, b: &Block, col: usize) -> (f64, f32) {
 /// nearest sample, so the block lies within half a sample of its true time, whole samples
 /// unresampled. The frame came after a block that read it: late, though the count path had
 /// all it needed. Held up past the next block's release as well, that block is the count
-/// path's too (its ring short of it, a gap), and each counted block has a frame late for it.
+/// path's too (its ring short of it, a gap), and each frame either block read counts late once.
 #[test]
 fn a_frame_the_kernel_alone_reads_late_falls_back_on_the_ring_and_counts_late() {
     // This rig's capture of the source's index moved on by `edge` samples: the source's
@@ -213,37 +213,103 @@ fn a_frame_the_kernel_alone_reads_late_falls_back_on_the_ring_and_counts_late() 
         );
         assert_eq!(slips(&blocks, 1), 0);
         let (inputs, _) = p.report().expect("reported");
-        assert!(
-            inputs[0].late_frames >= n as u64,
+        // Late: the frames the released blocks read that came after. Held up past one
+        // release, the next frame only, which the kernel alone read past the block's end.
+        // Past two, the second block read a period of this rig further, its kernel's
+        // lookahead with it: from the next frame's edge (9 or 19 samples past the first
+        // block's end) to 1024 + 28 samples past it, five of the source's 256-sample frames,
+        // each counted once. They came at once, before one release: one block marked late.
+        let want = if n == 1 { 1 } else { 5 };
+        assert_eq!(
+            inputs[0].late_frames, want,
             "edge {edge}, {held_s} s: {:?}",
             inputs[0]
         );
+        let marked = blocks
+            .iter()
+            .filter(|b| b.marks.get(1).is_some_and(|m| m.late))
+            .count();
+        assert_eq!(marked, 1, "edge {edge}, {held_s} s");
         assert_eq!(inputs[0].slips, 0);
         together(&blocks);
     }
 }
 
-/// A source's own IO restart longer than the link offset in a counted stretch, its index
-/// counting on over the loss: the frames after it come as late as the loss on the count
-/// path's old map, which is the source's loss, not the link's: none counts late (a late
-/// frame reads as a link offset too small).
+/// A source's own IO restart longer than the link offset, its index counting on over the
+/// loss: the frames after it come as late as the loss on the count path's old map, which is
+/// the source's loss, not the link's: none counts late (a late frame reads as a link offset
+/// too small), whether the loss is shorter or longer than the dry run that slips the map, and
+/// whether the input is on the servo or in a counted stretch.
 #[test]
-fn a_long_source_restart_in_a_counted_stretch_is_not_late() {
+fn a_long_source_restart_is_not_late() {
+    for counted_stretch in [true, false] {
+        for loss_s in [0.5, 1.5, 3.0] {
+            let mut p = Pair::new(7.0);
+            p.track();
+            p.engage(100.0);
+            p.run(3.0);
+            p.take();
+            if counted_stretch {
+                let from = p.remote;
+                p.unstamped = Some(from..from + 40 * u64::from(RATE));
+                p.run(5.0);
+            }
+            let lost = (loss_s * f64::from(RATE)) as u64;
+            p.restart = Some((p.remote + u64::from(THEIRS) * 4, lost));
+            p.run(10.0);
+            let blocks = p.take();
+            let case = format!("{loss_s} s, counted stretch {counted_stretch}");
+            // Without stamps the servo cannot take the restarted capture's phase: the count
+            // path places the column after the loss.
+            if counted_stretch {
+                assert!(counted(&blocks, 1) > 0, "{case}");
+            }
+            for i in &p.joiner.inputs {
+                assert_eq!(i.late, 0, "{case}: slot {}", i.slot);
+            }
+            let late = blocks
+                .iter()
+                .filter(|b| b.marks.get(1).is_some_and(|m| m.late))
+                .count();
+            assert_eq!(late, 0, "{case}");
+        }
+    }
+}
+
+/// The link's delay rising for good past the link offset in a counted stretch, no gap on the
+/// source: the ring runs
+/// dry, the frames that came after their blocks are late, then the map slips onto their
+/// arrival. From the slip on the frames come in time for the new map: none is late.
+#[test]
+fn a_dry_ring_slip_in_a_counted_stretch_ends_the_lateness() {
     let mut p = Pair::new(7.0);
     p.track();
     p.engage(100.0);
     p.run(3.0);
-    p.take();
     let from = p.remote;
-    p.unstamped = Some(from..from + 40 * u64::from(RATE));
+    // Stamps stopped and a loss the index counts: the servo cannot take its phase back, so
+    // the columns are the count path's.
+    p.unstamped = Some(from..from + 60 * u64::from(RATE));
     p.run(5.0);
-    p.restart = Some((p.remote + u64::from(THEIRS) * 4, u64::from(RATE / 2)));
-    p.run(10.0);
-    let blocks = p.take();
-    assert!(counted(&blocks, 1) > blocks.len() / 2);
-    for i in &p.joiner.inputs {
-        assert_eq!(i.late, 0, "slot {}", i.slot);
+    p.gap = Some((p.remote + u64::from(THEIRS) * 4, 2400));
+    p.run(5.0);
+    assert!(p.joiner.inputs[0].counted, "a counted stretch");
+    p.take();
+    p.transit += 0.3 * f64::from(RATE);
+    let k = |p: &Pair| p.joiner.inputs.iter().map(|i| i.k).collect::<Vec<_>>();
+    let late = |p: &Pair| p.joiner.inputs.iter().map(|i| i.late).sum::<u64>();
+    let was = k(&p);
+    let until = p.next + 5 * u64::from(RATE);
+    while k(&p) == was && p.next < until {
+        p.push();
     }
+    assert_ne!(k(&p), was, "the ring ran dry and slipped");
+    let at_slip = late(&p);
+    assert!(at_slip > 0, "the frames that came after their blocks");
+    p.run(5.0);
+    assert_eq!(late(&p), at_slip, "late after the slip");
+    let blocks = p.take();
+    assert_eq!(counted(&blocks, 1), blocks.len());
 }
 
 /// Stamps stop, then the remote rig loses capture while they are stopped: the servo cannot
@@ -542,6 +608,8 @@ struct Stood {
     gap_s: f64,
     slips: usize,
     tracked_at_end: bool,
+    /// Frames counted late, every input.
+    late: u64,
 }
 
 /// A step of system time that stands, a minute into tracking: the relation each second
@@ -599,6 +667,7 @@ fn stands_from(
             .last()
             .and_then(|b| b.marks.get(1))
             .is_some_and(|m| m.tracked.is_some()),
+        late: p.joiner.inputs.iter().map(|i| i.late).sum(),
     }
 }
 
@@ -740,6 +809,9 @@ fn slow_a_step_past_the_margin_loses_no_audio_to_short_pulls() {
             reason: CantTellReason::NotPlaced { rig: RIG },
         };
         assert!(st.relations.contains(&not_placed), "{case}: {st:?}");
+        // The servo's short pulls read audio the count map never said had arrived: none of
+        // the frames came late for a released block.
+        assert_eq!(st.late, 0, "{case}: {st:?}");
     }
 }
 
