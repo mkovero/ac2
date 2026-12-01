@@ -631,6 +631,11 @@ fn slow_a_measurement_delay_step_moves_only_its_live_curve() -> R {
         "V moved no pane"
     );
     d.send(Msg::Command(CommandId::PhaseReference));
+    // The reference is the measurement's, kept by the daemon: drawn once the mirror has it.
+    d.until("the run the measurement's phase reference", |s| {
+        s.meas(m.id).and_then(|x| x.phase_reference)
+            == Some(ac2_proto::model::CurveRef::Trace { trace: run })
+    })?;
     let pre = drawn_phase(&d.st, 1000.0);
     let live_pre = drawn_curve(&d.st, live);
     assert!(

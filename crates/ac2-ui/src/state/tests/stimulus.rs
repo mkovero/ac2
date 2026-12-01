@@ -369,7 +369,10 @@ fn transfer_commands() {
         "{r:?}"
     );
     t.answer(&r);
-    assert_eq!(t.st.meas(MeasId(1)).unwrap().polarity, Polarity::Inverted);
+    assert_eq!(
+        t.st.meas(MeasId(1)).expect("TF").polarity,
+        Polarity::Inverted
+    );
     t.type_key("J", "j");
     t.text("+3,5 dB");
     let r = t.key("Enter");
@@ -456,11 +459,11 @@ fn transfer_commands() {
     );
     // View toggles. The coherence mask is the palette's: B is no key here.
     t.key("B");
-    assert_eq!(t.st.meas(MeasId(1)).unwrap().coherence_mask, None);
+    assert_eq!(t.st.meas(MeasId(1)).expect("TF").coherence_mask, None);
     let r =
         t.st.apply(Msg::Command(CommandId::CoherenceMask), &t.keys.clone());
     t.answer(&r);
-    assert_eq!(t.st.meas(MeasId(1)).unwrap().coherence_mask, Some(0.3));
+    assert_eq!(t.st.meas(MeasId(1)).expect("TF").coherence_mask, Some(0.3));
     // Shift+P steps wrapped → unwrapped → group delay → wrapped.
     t.key("Shift+P");
     assert!(matches!(t.st.modes().phase, PhaseView::Unwrapped { .. }));
@@ -478,7 +481,7 @@ fn transfer_commands() {
     let r = t.key("E");
     t.answer(&r);
     assert_eq!(
-        t.st.meas(MeasId(1)).unwrap().phase_reference,
+        t.st.meas(MeasId(1)).expect("TF").phase_reference,
         Some(ac2_proto::model::CurveRef::Live { meas: MeasId(1) })
     );
     // Z asks which target curve; Average with no stored traces says what it needs.

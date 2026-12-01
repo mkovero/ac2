@@ -228,12 +228,12 @@ impl Control {
                     Some(CurveRef::Live { meas: r }) => {
                         self.meas(r)?;
                     }
-                    Some(CurveRef::Trace { trace }) => {
-                        if !self.store.state().traces.iter().any(|t| t.id == trace) {
-                            return Err(missing(format!("no trace {trace}")));
-                        }
+                    Some(CurveRef::Trace { trace })
+                        if !self.store.state().traces.iter().any(|t| t.id == trace) =>
+                    {
+                        return Err(missing(format!("no trace {trace}")));
                     }
-                    None => {}
+                    Some(CurveRef::Trace { .. }) | None => {}
                 }
                 m.phase_reference = reference;
                 Ok(self.reply_meas(m))

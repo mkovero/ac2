@@ -345,7 +345,7 @@ fn trace_keys_act_on_the_selected_trace() {
     let r = t.key("E");
     t.answer(&r);
     assert_eq!(
-        t.st.meas(MeasId(1)).unwrap().phase_reference,
+        t.st.meas(MeasId(1)).expect("TF").phase_reference,
         Some(ac2_proto::model::CurveRef::Trace { trace: TraceId(13) })
     );
     assert_eq!(t.last_toast(), "Main L: phase reference t13");

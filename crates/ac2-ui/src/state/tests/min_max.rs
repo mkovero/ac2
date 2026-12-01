@@ -380,7 +380,7 @@ fn a_new_threshold_refolds_the_frame_in_hand() {
     // keeps the new mask.
     let r = t.st.apply(Msg::Command(CommandId::CoherenceMask), &t.keys);
     t.answer(&r);
-    assert_eq!(t.st.meas(MeasId(1)).unwrap().coherence_mask, None);
+    assert_eq!(t.st.meas(MeasId(1)).expect("TF").coherence_mask, None);
     assert_eq!(tf_band(&t), Some((1.0, 1.0)), "without a new frame");
 }
 
