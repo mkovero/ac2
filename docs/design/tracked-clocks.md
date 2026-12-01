@@ -652,6 +652,11 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   map's episodes (*stamp clock map: a pair read … moved the map …*, its end and a line a
   minute while it lasts) when a pair moves its map past the same ±14 µs, so A's journal
   shows A's side by time.
+  Reading it: a change of a JACK port's latency under a running client is not signalled to
+  ac2, and the capture stamps keep the latency read when the stream opened. Such a change
+  shows as one trip whose *our capture stamps* part (*their capture stamps* when it happened
+  on the other rig) carries a constant new offset that stays through the hold: that says
+  the audio path's latency moved, not a clock.
   Load reaches a map mostly through refused reads: a system pair whose two `CLOCK_REALTIME`
   reads lie over 20 µs apart is refused (JACK; the fake backend refuses none, and the count
   then reads *not told*, never 0), and the line goes on its slope from its newest kept pair.

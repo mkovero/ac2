@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::capture_clock::PairTally;
-use crate::remote::track::{MapsOut, Split};
+use crate::remote::track::{MapsOut, STEP_OF, Split};
 
 /// 300 µs, in ns.
 const MOVE_NS: i64 = 300_000;
@@ -34,7 +34,7 @@ fn split_of(moved: impl FnOnce(&mut Pair, Range<u64>), secs: u64) -> (Split, Pai
 
 /// The split's parts, µs: their map, their stamps, our map, our stamps, unexplained.
 fn parts_us(s: &Split) -> [f64; 5] {
-    let p = s.parts.expect("parts told");
+    let (p, _) = s.parts.expect("parts told");
     let u = s.total_s - p.iter().sum::<f64>();
     [p[0], p[1], p[2], p[3], u].map(|v| v * 1e6)
 }
@@ -78,7 +78,6 @@ fn their_map_off(age_s: f64) -> (Split, Option<(f64, [f64; 4])>) {
         "{}",
         s.text()
     );
-    println!("{}", s.text());
     (s, p.joiner.rigs[0].track.split().expect("held").1)
 }
 
@@ -180,4 +179,47 @@ fn slow_steady_stamps_split_nothing() {
     p.run(120.0);
     assert!(p.joiner.rigs[0].track.split().is_none());
     assert!(!p.joiner.rigs[0].track.held());
+}
+
+/// Two trips, the second as soon after the first's hold as the servo can trip again (once
+/// acquired afresh and its gate narrower than the step): the hold's end starts the servo
+/// over and the seconds fed with it, so the second split's lines are fitted only on seconds
+/// fed since, before the second run, never on the first step's or those before it.
+#[test]
+fn a_second_trip_soon_after_a_hold_fits_only_on_seconds_since() {
+    let (_, mut p) = split_of(|p, r| p.their_map = Some((r, MOVE_NS)), 3);
+    let rate = u64::from(RATE);
+    while p.joiner.rigs[0].track.held() {
+        p.run(1.0);
+    }
+    let since = p.next;
+    // Acquired again (its stamps can trip from then on), then the map off for 3 s.
+    let acquired = |p: &mut Pair| {
+        let (_, rigs) = p.report().expect("reported");
+        let servo = rigs[0].tracking.servo.as_ref().expect("a servo");
+        servo.status.mode != ac2_resampler::servo::Mode::Acquiring
+    };
+    while !acquired(&mut p) {
+        assert!(p.next - since < 200 * rate, "not acquired again");
+        p.run(1.0);
+    }
+    // Its gate narrowed past the step's size: a fresh servo's still holds it.
+    p.run(30.0);
+    let from = (p.next / rate + 2) * rate;
+    p.their_map = Some((from..from + 3 * rate, MOVE_NS));
+    let mut tripped = false;
+    for _ in 0..12 {
+        p.run(1.0);
+        tripped |= p.joiner.rigs[0].track.held();
+    }
+    assert!(tripped, "no second trip: {:?}", p.report());
+    let (s, _) = p.joiner.rigs[0].track.split().expect("a second trip");
+    let fed_s = (p.next - since) / rate;
+    match s.parts {
+        Ok((_, n)) => assert!(
+            n as u64 + u64::from(STEP_OF) <= fed_s,
+            "{n} of {fed_s}: {s:?}"
+        ),
+        Err(why) => assert!(why.starts_with("under 4 seconds"), "{s:?}"),
+    }
 }

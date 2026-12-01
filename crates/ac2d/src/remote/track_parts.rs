@@ -27,7 +27,7 @@ use ac2_proto::frame::AudioHeader;
 use ac2_resampler::servo::Innovation;
 
 use super::journal::{StepStamps, is_step};
-use super::{STEP_OF, Second};
+use super::{STEP_OF, STEP_STAMPS, Second};
 use crate::capture_clock::{AGE_BOUND_S, PairTally, part_bound_s, refused_text};
 
 /// The parts, in this order.
@@ -220,15 +220,17 @@ fn add(
 /// Each part's line over seconds before the ones judged.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Trends {
-    /// The seconds fitted on.
+    /// The seconds fitted on, and how many seconds before the newest fed the newest of them
+    /// lies at most: where the lines end.
     n: usize,
+    ends: usize,
     mx: f64,
     my: [f64; 4],
     slope: [f64; 4],
 }
 
 impl Trends {
-    fn of<'a>(seconds: impl Iterator<Item = &'a Means> + Clone) -> Option<Self> {
+    fn of<'a>(seconds: impl Iterator<Item = &'a Means> + Clone, ends: usize) -> Option<Self> {
         let n = seconds.clone().count();
         if n < TREND_MIN {
             return None;
@@ -251,6 +253,7 @@ impl Trends {
         }
         (sxx > 0.0).then(|| Self {
             n,
+            ends,
             mx,
             my,
             slope: sxy.map(|s| s / sxx),
@@ -353,17 +356,18 @@ impl Parts {
             .filter_map(|k| self.back(k))
             .filter(|f| !f.beyond)
             .filter_map(|f| f.m.as_ref());
-        let trends = Trends::of(fitted.clone());
+        let trends = Trends::of(fitted.clone(), from);
         let bound = part_bound_s() * 1e9;
         let mut split = Split {
             beyond: 0,
             total_s: 0.0,
-            parts: Err(if trends.is_some() {
-                "a stamp's second without its parts"
-            } else {
-                "under 4 seconds of parts before the run of stamps beyond the gate to fit their lines on"
+            parts: Err(match trends {
+                Some(_) => "a stamp's second without its parts",
+                None if fitted.clone().count() < TREND_MIN => {
+                    "under 4 seconds of parts before the run of stamps beyond the gate to fit their lines on"
+                }
+                None => "the seconds before the run all at one time, no line through them",
             }),
-            lines_s: trends.map(|t| t.n),
             newest_pair: second(n - 1).and_then(|m| m.pairs.newest),
             our_pairs: None,
             our_refused: None,
@@ -426,15 +430,15 @@ impl Parts {
         if split.beyond > 0 {
             let n = f64::from(split.beyond);
             split.total_s /= n;
-            if parts_whole {
-                split.parts = Ok(sum.map(|s| s / n * 1e-9));
+            if let (true, Some(t)) = (parts_whole, trends) {
+                split.parts = Ok((sum.map(|s| s / n * 1e-9), t.n));
             }
         } else if trends.is_some() {
             split.parts = Err("no stamp beyond the gate against the line put back");
         }
         let map_part = split.their_seconds.0 > 0
             || split.our_pairs.is_some_and(|p| p > 0)
-            || split.parts.is_ok_and(|p| {
+            || split.parts.is_ok_and(|(p, _)| {
                 [p[THEIR_MAP], p[OUR_MAP]]
                     .iter()
                     .any(|m| m.abs() > part_bound_s())
@@ -443,6 +447,7 @@ impl Parts {
             None => MapsOut::NotTold,
             Some(_) if split.our_age_s.is_some_and(|a| a > AGE_BOUND_S) => MapsOut::OurMapOnSlope,
             Some(b) if is_step(b) => MapsOut::Step,
+            Some(b) if b.count_ones() >= STEP_STAMPS => MapsOut::StillBeyond(b.count_ones()),
             Some(_) if map_part => MapsOut::NoStep,
             Some(_) => MapsOut::NoMapPart,
         };
@@ -463,6 +468,9 @@ pub(crate) enum MapsOut {
     /// Our map went on its slope past [`AGE_BOUND_S`] in the seconds told: its part is the
     /// slope's guess, which the stamps cannot be judged against.
     OurMapOnSlope,
+    /// Not a step at the newest stamp, but this many of the window still beyond: the rule
+    /// would most likely trip on the next, so the maps did not make it either way.
+    StillBeyond(u32),
     /// No step, but neither map's part past [`part_bound_s`]: within the noise the parts
     /// are told to, the maps' taking out may have moved the stamps only by that noise.
     NoMapPart,
@@ -476,10 +484,9 @@ pub(crate) struct Split {
     /// Their mean against the servo's line from before them, as how much later the capture
     /// lies, s.
     pub(crate) total_s: f64,
-    /// Each part's mean, in [`NAMES`]' order, the same sign, s; else why not told.
-    pub(crate) parts: Result<[f64; 4], &'static str>,
-    /// The seconds the parts' lines were fitted on.
-    pub(crate) lines_s: Option<usize>,
+    /// Each part's mean, in [`NAMES`]' order, the same sign, s, and the seconds their lines
+    /// were fitted on; else why not told.
+    pub(crate) parts: Result<([f64; 4], usize), &'static str>,
     /// This rig's newest map pair when the step was told: off the line of the pairs before
     /// it, and how far it moved the map, s, each as the pair moved this rig's map.
     pub(crate) newest_pair: Option<(f64, f64)>,
@@ -535,13 +542,12 @@ impl Split {
             "the {} stamps beyond the gate, by clock, each figure signed as the stamps (+: the capture placed later here), ",
             self.beyond
         );
-        match (self.parts, self.lines_s) {
-            (Ok(p), Some(n)) => {
+        match self.parts {
+            Ok((p, n)) => {
                 _ = write!(out, "against lines fitted on {n} s before the run, ");
                 parts_text(&mut out, self.total_s, p);
             }
-            (Ok(p), None) => parts_text(&mut out, self.total_s, p),
-            (Err(why), _) => _ = write!(out, "not told ({why})"),
+            Err(why) => _ = write!(out, "not told ({why})"),
         }
         match self.newest_pair {
             Some((r, m)) => {
@@ -586,6 +592,12 @@ impl Split {
             MapsOut::NoStep => out.push_str("no step"),
             MapsOut::NotTold => out.push_str("can't tell (a stamp's parts not told)"),
             MapsOut::OurMapOnSlope => out.push_str("our map on its slope: can't tell"),
+            MapsOut::StillBeyond(c) => {
+                _ = write!(
+                    out,
+                    "no step at this stamp, {c} of {STEP_OF} still beyond: can't tell"
+                )
+            }
             MapsOut::NoMapPart => {
                 _ = write!(
                     out,
@@ -602,8 +614,8 @@ pub(crate) type HoldMeans = (f64, [f64; 4]);
 
 /// The parts of the hold's first seconds, against the lines fitted before the step. Past
 /// its end a line's error grows with the distance squared over its span, so the seconds
-/// told reach no further past the lines' end, the step's own seconds included, than the
-/// seconds the lines were fitted on.
+/// told reach no further past the lines' end, the run of stamps beyond the gate included,
+/// than the seconds the lines were fitted on.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct HoldSplit {
     base: Base,
@@ -628,7 +640,7 @@ impl HoldSplit {
             later: 0.0,
             n: 0,
             seen: 0,
-            reach: (trends.n as u32).saturating_sub(STEP_OF),
+            reach: trends.n.saturating_sub(trends.ends) as u32,
         })
     }
 
@@ -672,9 +684,15 @@ impl HoldSplit {
     }
 
     pub(super) fn text(&self) -> String {
+        let n = self.trends.n;
+        if self.reach == 0 {
+            return format!(
+                "over the seconds set aside, by clock, not told (lines too short: fitted on {n} s, they reach no further than the step)"
+            );
+        }
         let mut out = format!(
-            "over the first {} s set aside (no further past the lines' end than the {} s they were fitted on), by clock, ",
-            self.reach, self.trends.n
+            "over the first {} s set aside (no further past the lines' end than the {n} s they were fitted on), by clock, ",
+            self.reach
         );
         match self.means() {
             Some((t, p)) => parts_text(&mut out, t, p),

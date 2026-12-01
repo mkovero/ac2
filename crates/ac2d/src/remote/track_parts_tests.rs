@@ -41,7 +41,10 @@ fn stamp(later: f64, beyond: bool) -> Kept {
 /// The seconds before the step's, oldest first: (their map ns, the stamp beyond, our map's
 /// age s); then the step's four: (their map ns, the stamp's later ns, beyond).
 fn split(before: &[(f64, bool, f64)], step: [(f64, f64, bool); 4]) -> Split {
-    let mut p = Parts::default();
+    let mut p = Parts {
+        base: Some(Base::of(&frame_at(0))),
+        ..Parts::default()
+    };
     let mut x = 0.0;
     for &(m, beyond, age) in before {
         p.fed(Some(second(x, m, age)), beyond);
@@ -57,6 +60,22 @@ fn split(before: &[(f64, bool, f64)], step: [(f64, f64, bool); 4]) -> Split {
         kept,
     };
     p.split(&stamps)
+}
+
+/// A frame whose own stamp is `stamp`, its map and stamps on their lines.
+fn frame_at(stamp: u64) -> FrameParts {
+    FrameParts {
+        start: 0,
+        capture_ns: 1,
+        system_ns: 1,
+        reference: (0, stamp),
+        line: StampLine {
+            epoch_stamp_ns: 0,
+            system_ns: 0,
+            ppm: 0.0,
+        },
+        pairs: PairTally::default(),
+    }
 }
 
 fn steady(n: usize) -> Vec<(f64, bool, f64)> {
@@ -158,7 +177,6 @@ fn our_map_on_its_slope_where_the_lines_were_fitted_cannot_tell() {
     let s = split(&before, [(0.0, 300_000.0, true); 4]);
     assert_eq!(s.our_age_s, Some(2.5), "{s:?}");
     assert_eq!(s.maps_out, MapsOut::OurMapOnSlope, "{s:?}");
-    println!("{}", s.text());
 }
 
 /// Their map moved 300 µs two seconds before the step's stamps, those two already beyond
@@ -169,8 +187,8 @@ fn the_lines_end_before_the_run_of_stamps_beyond_the_gate() {
     let mut before = steady(14);
     before.extend([(300_000.0, true, 0.1); 2]);
     let s = split(&before, [(300_000.0, 300_000.0, true); 4]);
-    assert_eq!(s.lines_s, Some(14), "{s:?}");
-    let p = s.parts.expect("parts told");
+    let (p, n) = s.parts.expect("parts told");
+    assert_eq!(n, 14, "{s:?}");
     assert!((p[THEIR_MAP] * 1e6 - 300.0).abs() < 1.0, "{p:?}");
     assert_eq!(s.maps_out, MapsOut::NoStep, "{s:?}");
 }
@@ -189,10 +207,10 @@ fn no_step_without_a_map_part_past_the_bound_cannot_tell() {
     );
 }
 
-/// Their map took the newest stamp only back inside: three of four still beyond, but the
-/// rule wants the newest beyond too, as the step rule does, so the maps made it.
+/// Their map took the newest stamp only back inside: three of four still beyond, which the
+/// rule would most likely trip on a stamp later, so the maps did not make it: can't tell.
 #[test]
-fn the_maps_out_stamps_are_judged_by_the_step_rule() {
+fn the_maps_out_stamps_three_still_beyond_cannot_tell() {
     let s = split(
         &steady(16),
         [
@@ -203,5 +221,51 @@ fn the_maps_out_stamps_are_judged_by_the_step_rule() {
         ],
     );
     assert_eq!(s.their_seconds, (1, 4), "{s:?}");
+    assert_eq!(s.maps_out, MapsOut::StillBeyond(3), "{s:?}");
+    let text = s.text();
+    let want = "both maps' parts taken out: no step at this stamp, 3 of 4 still beyond: can't tell";
+    assert!(text.contains(want), "{text}");
+}
+
+/// Their map took the two newest stamps back inside: two of four still beyond, short of
+/// the rule's three, and a map part past the bound: the maps made it.
+#[test]
+fn the_maps_out_stamps_two_still_beyond_is_no_step() {
+    let s = split(
+        &steady(16),
+        [
+            (0.0, 300_000.0, true),
+            (0.0, 300_000.0, true),
+            (300_000.0, 300_000.0, true),
+            (300_000.0, 300_000.0, true),
+        ],
+    );
     assert_eq!(s.maps_out, MapsOut::NoStep, "{s:?}");
+}
+
+/// A run of stamps beyond reaching 8 s back ends the lines there: the hold's seconds told
+/// reach no further past that end than the 12 s fitted, so 4 of them, not 8; a fit no
+/// longer than the run reaches none.
+#[test]
+fn the_hold_reaches_from_where_the_lines_end() {
+    let hold = |steady_s: usize| {
+        let mut before = steady(steady_s);
+        before.extend([(300_000.0, true, 0.1); 4]);
+        let s = split(&before, [(300_000.0, 300_000.0, true); 4]);
+        HoldSplit::of(&s).expect("lines")
+    };
+    let h = hold(12);
+    assert_eq!((h.trends.n, h.reach), (12, 4), "{h:?}");
+    assert!(
+        h.text().starts_with("over the first 4 s set aside"),
+        "{}",
+        h.text()
+    );
+    let h = hold(8);
+    assert_eq!((h.trends.n, h.reach), (8, 0), "{h:?}");
+    assert!(
+        h.text().contains("not told (lines too short"),
+        "{}",
+        h.text()
+    );
 }
