@@ -1,6 +1,7 @@
 //! Math traces on the transfer and spectrum panes.
 
 use super::harness::{R, measuring, measuring_kept};
+use ac2_proto::DelaySetArgs;
 use ac2_proto::FrameData;
 use ac2_proto::model::MeasKind;
 use ac2_proto::topic::{Stream, Topic};
@@ -218,10 +219,10 @@ fn math_traces_from_an_empty_daemon() -> R {
     // are, to 0.1 µs, by the delays each one's phase is referred to — the second position,
     // over the capture of the average taken at no delay.
     d.conn.send(Request::Call {
-        cmd: Command::DelaySet {
+        cmd: Command::DelaySet(DelaySetArgs {
             meas: second,
             delay: ac2_proto::units::Seconds(12.3e-6),
-        },
+        }),
         what: "delay".into(),
     });
     d.until("the delay set", |s| {

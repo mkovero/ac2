@@ -1,5 +1,6 @@
 //! The wire side of the control thread: keepalive frames, request decoding, dedup and replies.
 
+use ac2_proto::DelayFindArgs;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
@@ -269,11 +270,11 @@ impl Control {
                     Err(e) => Err(e),
                 }
             }
-            Command::DelayFind {
+            Command::DelayFind(DelayFindArgs {
                 meas,
                 band,
                 observation,
-            } => match self.start_find(meas, band, observation) {
+            }) => match self.start_find(meas, band, observation) {
                 Ok(token) => {
                     self.pending.finds.insert(
                         token,

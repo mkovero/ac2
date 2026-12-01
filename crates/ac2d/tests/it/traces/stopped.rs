@@ -4,6 +4,7 @@
 //! it starts again or changes.
 
 use super::*;
+use ac2_proto::DelaySetArgs;
 
 use ac2_proto::Frame;
 
@@ -221,10 +222,10 @@ fn a_delay_set_to_its_own_value_keeps_the_result() {
     let mut r = rig("stopped-same-delay");
     r.c.ok(Command::MeasStop { meas: MeasId(1) });
     let d = r.c.delay_now(MeasId(1));
-    let ac2_proto::ReplyBody::Delay(after) = r.c.ok(Command::DelaySet {
+    let ac2_proto::ReplyBody::Delay(after) = r.c.ok(Command::DelaySet(DelaySetArgs {
         meas: MeasId(1),
         delay: d.applied,
-    }) else {
+    })) else {
         panic!("delay.set answers with the delay")
     };
     assert_eq!((after.rev, after.applied), (d.rev, d.applied));
@@ -243,10 +244,10 @@ fn slow_what_keeps_and_what_drops_the_kept_result() {
     capture(&mut r.c, "twice stopped").unwrap();
     assert!(!meas_frames(&r, MeasId(1)).is_empty());
 
-    r.c.ok(Command::DelaySet {
+    r.c.ok(Command::DelaySet(DelaySetArgs {
         meas: MeasId(1),
         delay: Seconds(0.001),
-    });
+    }));
     nothing_kept(&mut r);
 
     run_and_stop(&mut r);

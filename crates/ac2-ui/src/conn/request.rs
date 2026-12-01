@@ -1,6 +1,7 @@
 //! Requests from the UI turned into daemon calls, and their names and errors.
 
 use super::*;
+use ac2_proto::DelayFindArgs;
 
 pub(super) fn describe_err(e: &ClientError, target: &Target) -> String {
     match e {
@@ -104,11 +105,11 @@ pub(super) fn handle(
             let (c, o) = (client.clone(), out.clone());
             tokio::spawn(async move {
                 let r = c
-                    .call(Command::DelayFind {
+                    .call(Command::DelayFind(DelayFindArgs {
                         meas,
                         band,
                         observation,
-                    })
+                    }))
                     .await
                     .and_then(|r| expect_body!("delay.find", r, ReplyBody::DelayFinding(f) => f));
                 match r {

@@ -11,6 +11,7 @@
 
 mod read;
 
+use ac2_proto::{DelaySetArgs, DelayTrackArgs};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -364,10 +365,10 @@ async fn restore_meas(
     if let Some(d) = m.delay {
         if d.applied.0 != 0.0 {
             match c
-                .call(Command::DelaySet {
+                .call(Command::DelaySet(DelaySetArgs {
                     meas: id,
                     delay: d.applied,
-                })
+                }))
                 .await
             {
                 // `delay.set` measures the offset from the arrival of the last insert; a
@@ -386,10 +387,10 @@ async fn restore_meas(
         }
         if d.tracking
             && let Err(e) = c
-                .call(Command::DelayTrack {
+                .call(Command::DelayTrack(DelayTrackArgs {
                     meas: id,
                     enabled: true,
-                })
+                }))
                 .await
         {
             notes.push(format!("delay tracking not enabled: {e}"));

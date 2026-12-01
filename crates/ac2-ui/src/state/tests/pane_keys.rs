@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::keys::{LabelStyle, Scope};
+use ac2_proto::{DelayNudgeArgs, DelayTrackArgs};
 
 fn hint_texts(t: &T) -> Vec<String> {
     t.st.pane_hints(&t.keys, t.st.layout.focus, LabelStyle::Pc)
@@ -136,10 +137,10 @@ fn the_ir_view_has_the_transfer_measurement_keys() {
             matches!(
                 calls(&r).as_slice(),
                 [(
-                    Command::DelayNudge {
+                    Command::DelayNudge(DelayNudgeArgs {
                         meas: MeasId(1),
                         ..
-                    },
+                    }),
                     _
                 )]
             ),
@@ -151,10 +152,10 @@ fn the_ir_view_has_the_transfer_measurement_keys() {
         matches!(
             calls(&r).as_slice(),
             [(
-                Command::DelayTrack {
+                Command::DelayTrack(DelayTrackArgs {
                     meas: MeasId(1),
                     ..
-                },
+                }),
                 _
             )]
         ),

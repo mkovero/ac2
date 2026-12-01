@@ -3,6 +3,7 @@
 
 use super::walk::{hall, mains};
 use super::*;
+use ac2_proto::{SimFitArgs, SimMapArgs, SimRunArgs};
 
 fn speaker(name: &str, x: f64) -> Marker {
     Marker {
@@ -55,7 +56,7 @@ fn the_palette_simulates_the_focused_walks_plan() {
 
     let mut t = walk_pane(vec![speaker("Main L", 6.0), speaker("Main R", 14.0)]);
     match run(&mut t, CommandId::SimRun).as_slice() {
-        [(Command::SimRun { request }, what)] => {
+        [(Command::SimRun(SimRunArgs { request }), what)] => {
             assert_eq!(request.plan, "Hall");
             assert_eq!(request.sources, ["Main L", "Main R"]);
             assert_eq!(request.receivers, SimReceivers::Walk { walk: WalkId(1) });
@@ -65,7 +66,7 @@ fn the_palette_simulates_the_focused_walks_plan() {
         c => panic!("{c:?}"),
     }
     match run(&mut t, CommandId::SimMap).as_slice() {
-        [(Command::SimMap { request }, _)] => {
+        [(Command::SimMap(SimMapArgs { request }), _)] => {
             assert_eq!(request.sources, ["Main L", "Main R"]);
             assert_eq!(request.spacing, SimMapRequest::DEFAULT_SPACING_M);
             assert_eq!(request.band, None);
@@ -91,7 +92,7 @@ fn a_fit_asks_which_speaker_the_sweep_walk_was_measured_from() {
     t.key("Down");
     let r = t.key("Enter");
     match calls(&r).as_slice() {
-        [(Command::SimFit { request }, what)] => {
+        [(Command::SimFit(SimFitArgs { request }), what)] => {
             assert_eq!(request.walk, WalkId(1));
             assert_eq!(request.source, "Main R");
             assert_eq!(*what, "fit the simulation to Mains");
@@ -103,7 +104,7 @@ fn a_fit_asks_which_speaker_the_sweep_walk_was_measured_from() {
     let mut t = walk_pane(vec![speaker("Main", 10.0)]);
     t.remirror(|s| s.walks[0].kind = WalkKind::Sweep);
     match run(&mut t, CommandId::SimFit).as_slice() {
-        [(Command::SimFit { request }, _)] => assert_eq!(request.source, "Main"),
+        [(Command::SimFit(SimFitArgs { request }), _)] => assert_eq!(request.source, "Main"),
         c => panic!("{c:?}"),
     }
 }

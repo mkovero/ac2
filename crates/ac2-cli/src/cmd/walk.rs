@@ -9,6 +9,7 @@ use ac2_proto::model::{
 };
 use ac2_proto::units::MeasId;
 use ac2_proto::{Command, ReplyBody};
+use ac2_proto::{WalkCaptureArgs, WalkGotoArgs, WalkRedoArgs, WalkSkipArgs, WalkSwapArgs};
 use ac2_room::pattern::{Preset, suggest};
 use ac2_scene::room::BandSet;
 
@@ -85,7 +86,7 @@ pub(crate) async fn walk(cli: &Cli, cmd: &WalkCmd, out: &mut Out<'_>) -> Result<
                     w.name
                 )));
             }
-            walk_call(&c, Command::WalkCapture { walk: w.id }).await?
+            walk_call(&c, Command::WalkCapture(WalkCaptureArgs { walk: w.id })).await?
         }
         WalkCmd::Next { walk } | WalkCmd::Prev { walk } => {
             let w = find_walk(&s, walk.as_ref())?;
@@ -96,7 +97,7 @@ pub(crate) async fn walk(cli: &Cli, cmd: &WalkCmd, out: &mut Out<'_>) -> Result<
                 (_, Some(i)) => (i + n - 1) % n,
                 (_, None) => n - 1,
             };
-            walk_call(&c, Command::WalkGoto { walk: w.id, step }).await?
+            walk_call(&c, Command::WalkGoto(WalkGotoArgs { walk: w.id, step })).await?
         }
         WalkCmd::Skip { point, walk } => {
             let w = find_walk(&s, walk.as_ref())?;
@@ -112,14 +113,14 @@ pub(crate) async fn walk(cli: &Cli, cmd: &WalkCmd, out: &mut Out<'_>) -> Result<
             }
             let mut last = w.clone();
             for point in points {
-                last = walk_call(&c, Command::WalkSkip { walk: w.id, point }).await?;
+                last = walk_call(&c, Command::WalkSkip(WalkSkipArgs { walk: w.id, point })).await?;
             }
             last
         }
         WalkCmd::Redo { point, walk } => {
             let w = find_walk(&s, walk.as_ref())?;
             let point = find_point(w, point)?;
-            walk_call(&c, Command::WalkRedo { walk: w.id, point }).await?
+            walk_call(&c, Command::WalkRedo(WalkRedoArgs { walk: w.id, point })).await?
         }
         WalkCmd::Swap { points, walk } => {
             let w = find_walk(&s, walk.as_ref())?;
@@ -127,7 +128,7 @@ pub(crate) async fn walk(cli: &Cli, cmd: &WalkCmd, out: &mut Out<'_>) -> Result<
                 .iter()
                 .map(|p| find_point(w, p))
                 .collect::<Result<_, _>>()?;
-            walk_call(&c, Command::WalkSwap { walk: w.id, points }).await?
+            walk_call(&c, Command::WalkSwap(WalkSwapArgs { walk: w.id, points })).await?
         }
     };
     let s = state(&c).await?;

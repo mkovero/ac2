@@ -1,6 +1,7 @@
 //! Reducer tests of the stimulus (arm, fire, level, stop) and the transfer commands.
 
 use super::*;
+use ac2_proto::{DelayNudgeArgs, DelaySetArgs, DelayTrackArgs};
 
 #[test]
 fn selects_the_first_transfer_measurement() {
@@ -349,7 +350,7 @@ fn transfer_commands() {
     assert!(matches!(
         r.as_slice(),
         [Request::Call {
-            cmd: Command::DelayTrack { enabled: true, .. },
+            cmd: Command::DelayTrack(DelayTrackArgs { enabled: true, .. }),
             ..
         }]
     ));
@@ -417,7 +418,7 @@ fn transfer_commands() {
         match r.as_slice() {
             [
                 Request::Call {
-                    cmd: Command::DelayNudge { meas, by: b },
+                    cmd: Command::DelayNudge(DelayNudgeArgs { meas, by: b }),
                     what: w,
                 },
             ] => {
@@ -438,7 +439,7 @@ fn transfer_commands() {
     assert!(
         matches!(
             r.as_slice(),
-            [Request::Call { cmd: Command::DelaySet { delay: Seconds(d), .. }, what }]
+            [Request::Call { cmd: Command::DelaySet(DelaySetArgs { delay: Seconds(d), .. }), what }]
                 if (*d - 0.0125).abs() < 1e-12 && what == "Main L: delay 12.50 ms"
         ),
         "{r:?}"
@@ -452,7 +453,7 @@ fn transfer_commands() {
     assert!(
         matches!(
             r.as_slice(),
-            [Request::Call { cmd: Command::DelaySet { delay: Seconds(d), .. }, .. }]
+            [Request::Call { cmd: Command::DelaySet(DelaySetArgs { delay: Seconds(d), .. }), .. }]
                 if (*d + 0.0025).abs() < 1e-12
         ),
         "{r:?}"

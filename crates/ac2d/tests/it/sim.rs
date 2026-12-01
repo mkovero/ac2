@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
+use ac2_proto::{SimFitArgs, SimMapArgs, SimRunArgs};
 
 use std::time::Duration;
 
@@ -135,9 +136,9 @@ fn refusal(r: Result<ReplyBody, ac2_proto::ProtoError>) -> SimRefusal {
 #[test]
 fn a_run_reports_progress_and_its_t20_follows_eyring() {
     let mut r = rig("sim-run");
-    let s = r.c.sim(Command::SimRun {
+    let s = r.c.sim(Command::SimRun(SimRunArgs {
         request: request("Box", 6_000, 30.0),
-    });
+    }));
     assert!(s.active());
     assert_eq!(s.absorption, SimAbsorption::Assumed);
     let running = wait(&r.sub, s.id, |s| {
@@ -196,9 +197,9 @@ fn refusals_name_their_reason() {
     outdoor.surfaces.retain(|t| t.surface != Surface::Ceiling);
     r.c.ok(Command::PlanSave { plan: outdoor });
     assert_eq!(
-        refusal(r.c.call(Command::SimRun {
+        refusal(r.c.call(Command::SimRun(SimRunArgs {
             request: request("Field", 100, 1.0)
-        })),
+        }))),
         SimRefusal::Outdoor
     );
     let mut lino = panelled();
@@ -206,9 +207,9 @@ fn refusals_name_their_reason() {
     lino.surfaces[0].material = "lino".into();
     r.c.ok(Command::PlanSave { plan: lino });
     assert_eq!(
-        refusal(r.c.call(Command::SimRun {
+        refusal(r.c.call(Command::SimRun(SimRunArgs {
             request: request("Lino", 100, 1.0)
-        })),
+        }))),
         SimRefusal::UnknownMaterial {
             surface: Surface::Floor,
             name: "lino".into()
@@ -217,7 +218,7 @@ fn refusals_name_their_reason() {
     let mut sub = request("Box", 100, 1.0);
     sub.sources = vec!["Sub".into()];
     assert_eq!(
-        refusal(r.c.call(Command::SimRun { request: sub })),
+        refusal(r.c.call(Command::SimRun(SimRunArgs { request: sub }))),
         SimRefusal::NoSpeaker { name: "Sub".into() }
     );
     let mut out = request("Box", 100, 1.0);
@@ -228,19 +229,19 @@ fn refusals_name_their_reason() {
         }],
     };
     assert_eq!(
-        refusal(r.c.call(Command::SimRun { request: out })),
+        refusal(r.c.call(Command::SimRun(SimRunArgs { request: out }))),
         SimRefusal::Outside {
             name: "Car park".into()
         }
     );
     let e =
-        r.c.call(Command::SimFit {
+        r.c.call(Command::SimFit(SimFitArgs {
             request: SimFitRequest {
                 walk: WalkId(9),
                 source: "Main".into(),
                 settings: SimSettings::default(),
             },
-        })
+        }))
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::NotFound);
     let e = r.c.call(Command::SimCancel).unwrap_err();
@@ -249,9 +250,9 @@ fn refusals_name_their_reason() {
 
 /// A run long enough to be stopped: a million rays per band under a minute's budget.
 fn long_run(r: &mut Rig) -> SimState {
-    let s = r.c.sim(Command::SimRun {
+    let s = r.c.sim(Command::SimRun(SimRunArgs {
         request: request("Box", 1_000_000, 60.0),
-    });
+    }));
     wait(&r.sub, s.id, |s| {
         matches!(
             s.status,
@@ -269,9 +270,9 @@ fn cancel_a_plan_change_and_a_stream_close_stop_a_run() {
     let mut r = rig("sim-cancel");
     let s = long_run(&mut r);
     assert_eq!(
-        refusal(r.c.call(Command::SimRun {
+        refusal(r.c.call(Command::SimRun(SimRunArgs {
             request: request("Box", 100, 1.0)
-        })),
+        }))),
         SimRefusal::Busy
     );
     let stopped = r.c.sim(Command::SimCancel);
@@ -310,9 +311,9 @@ fn cancel_a_plan_change_and_a_stream_close_stop_a_run() {
         }
     );
     // A new run starts at once.
-    let s = r.c.sim(Command::SimRun {
+    let s = r.c.sim(Command::SimRun(SimRunArgs {
         request: request("Box", 1_000, 10.0),
-    });
+    }));
     assert_eq!(wait(&r.sub, s.id, |s| !s.active()).status, SimStatus::Done);
 }
 
@@ -338,29 +339,29 @@ fn a_coverage_map_is_the_states_map_and_too_fine_is_refused() {
         image_order: SimMapRequest::DEFAULT_IMAGE_ORDER,
     };
     assert_eq!(
-        refusal(r.c.call(Command::SimMap {
+        refusal(r.c.call(Command::SimMap(SimMapArgs {
             request: req("Box", 1.0)
-        })),
+        }))),
         SimRefusal::NoZones
     );
     assert!(matches!(
-        refusal(r.c.call(Command::SimMap {
+        refusal(r.c.call(Command::SimMap(SimMapArgs {
             request: req("Seated", 0.1)
-        })),
+        }))),
         SimRefusal::MapTooFine { max: 4096, .. }
     ));
     let e =
-        r.c.call(Command::SimMap {
+        r.c.call(Command::SimMap(SimMapArgs {
             request: SimMapRequest {
                 band: Some(Hz(1200.0)),
                 ..req("Seated", 1.0)
             },
-        })
+        }))
         .expect_err("not a band");
     assert_eq!(e.code, ErrorCode::Invalid);
-    let s = r.c.sim(Command::SimMap {
+    let s = r.c.sim(Command::SimMap(SimMapArgs {
         request: req("Seated", 1.0),
-    });
+    }));
     assert_eq!(s.kind, SimKind::Map);
     let done = wait(&r.sub, s.id, |s| !s.active());
     assert_eq!(done.status, SimStatus::Done, "{:?}", done.status);

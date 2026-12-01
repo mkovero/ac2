@@ -8,6 +8,7 @@
 use crate::bin_streams::{bins, column, covering, layout, stage, tf_topic};
 use crate::common;
 use crate::transfer::tf;
+use ac2_proto::DelaySetArgs;
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -110,10 +111,10 @@ fn rig(name: &str, seats: &[(u16, TransferResolution, LfWindow, u32)], prefixes:
         c.ok(Command::MeasCreate {
             config: seat(&format!("Seat {}", i + 1), *input, *res, *lf),
         });
-        c.ok(Command::DelaySet {
+        c.ok(Command::DelaySet(DelaySetArgs {
             meas: m,
             delay: Seconds(f64::from(n * ACOUSTIC_DELAY) / f64::from(FS)),
-        });
+        }));
         c.ok(Command::MeasStart { meas: m });
     }
     let tok = c.acquire();

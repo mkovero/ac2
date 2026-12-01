@@ -3,6 +3,7 @@
 //! findings. `pub(super)`: every area of `state::tests` reaches them through `super::*`.
 
 use super::*;
+use ac2_proto::DelayInsertArgs;
 
 pub(super) fn no_stream_state() -> State {
     let mut s = empty_state();
@@ -574,10 +575,10 @@ pub(super) fn inserted(r: &[Request]) -> Option<DelayPick> {
         [
             Request::Call {
                 cmd:
-                    Command::DelayInsert {
+                    Command::DelayInsert(DelayInsertArgs {
                         meas: MeasId(1),
                         pick,
-                    },
+                    }),
                 ..
             },
         ] => Some(*pick),

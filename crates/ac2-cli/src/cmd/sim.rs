@@ -28,15 +28,15 @@ pub(crate) async fn run(cli: &Cli, cmd: &SimCmd, out: &mut Out<'_>) -> Result<()
     let started = match cmd {
         SimCmd::Run(a) => {
             let request = run_request(&s, a)?;
-            sim_call(&c, Command::SimRun { request }).await?
+            sim_call(&c, Command::SimRun(ac2_proto::SimRunArgs { request })).await?
         }
         SimCmd::Fit(a) => {
             let request = fit_request(&s, a)?;
-            sim_call(&c, Command::SimFit { request }).await?
+            sim_call(&c, Command::SimFit(ac2_proto::SimFitArgs { request })).await?
         }
         SimCmd::Map(a) => {
             let request = map_request(&s, a)?;
-            sim_call(&c, Command::SimMap { request }).await?
+            sim_call(&c, Command::SimMap(ac2_proto::SimMapArgs { request })).await?
         }
         SimCmd::Status => [&s.sim, &s.sim_map]
             .into_iter()

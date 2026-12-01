@@ -13,6 +13,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
+use ac2_proto::DelaySetArgs;
 
 use std::time::{Duration, Instant};
 
@@ -183,10 +184,10 @@ fn rig(name: &str, prefixes: &[&[u8]]) -> Rig {
         });
     }
     for (meas, n) in [(1u32, 1u32), (2, 2), (3, 1)] {
-        c.ok(Command::DelaySet {
+        c.ok(Command::DelaySet(DelaySetArgs {
             meas: MeasId(meas),
             delay: Seconds(f64::from(n * ACOUSTIC_DELAY) / f64::from(FS)),
-        });
+        }));
         c.ok(Command::MeasStart { meas: MeasId(meas) });
     }
     let tok = c.acquire();

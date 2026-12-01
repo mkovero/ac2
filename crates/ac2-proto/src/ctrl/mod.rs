@@ -11,9 +11,12 @@ mod reply;
 mod warning;
 
 pub use command::{
-    CalCurveImportArgs, CalSplElectricalArgs, Command, DynamicsEnvelopeArgs, DynamicsRunArgs,
-    MeasCoherenceMaskArgs, MeasPhaseReferenceArgs, MeasPolarityArgs, SplBandLogGetArgs,
-    SweepRunArgs, TraceImportArgs, TraceTargetArgs, WalkNewArgs, WalkUpdateArgs,
+    CalCurveImportArgs, CalSplElectricalArgs, Command, DelayFindArgs, DelayInsertArgs,
+    DelayNudgeArgs, DelaySetArgs, DelayTrackArgs, DynamicsEnvelopeArgs, DynamicsRunArgs,
+    MeasCoherenceMaskArgs, MeasPhaseReferenceArgs, MeasPolarityArgs, SimFitArgs, SimMapArgs,
+    SimRunArgs, SplBandLogGetArgs, SweepRunArgs, TraceImportArgs, TraceTargetArgs, WalkCaptureArgs,
+    WalkDeleteArgs, WalkGotoArgs, WalkNewArgs, WalkRedoArgs, WalkSkipArgs, WalkSwapArgs,
+    WalkUpdateArgs,
 };
 pub use error::{ErrorCode, ErrorDetail, ImportProblem, MicCurveFileReason, ProtoError};
 pub use reply::{Reply, ReplyBody, Welcome};

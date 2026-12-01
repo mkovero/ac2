@@ -1,6 +1,7 @@
 //! Events from the daemon link: connection, mirror and data updates, stimulus events, found delays, spectrograph and peak folding.
 
 use super::*;
+use ac2_proto::DelayInsertArgs;
 
 /// What waits for the mirror to list it: this client's creations, and choices remembered by
 /// measurement name from the app's last run.
@@ -469,7 +470,7 @@ impl AppState {
                 };
                 self.call(
                     out,
-                    Command::DelayInsert { meas, pick },
+                    Command::DelayInsert(DelayInsertArgs { meas, pick }),
                     format!("{name}: {what}"),
                 );
             }

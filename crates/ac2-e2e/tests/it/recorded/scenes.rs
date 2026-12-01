@@ -12,6 +12,7 @@ use ac2_proto::model::{
 };
 use ac2_proto::units::{Db, DbSpl, Hz, MeasId, Seconds};
 use ac2_proto::{Command, ReplyBody};
+use ac2_proto::{DelaySetArgs, DelayTrackArgs};
 
 use crate::harness::{Cli, R};
 
@@ -106,18 +107,18 @@ pub fn rig(cli: &Cli) -> R {
             },
         ),
     )?;
-    cli.call(Command::DelaySet {
+    cli.call(Command::DelaySet(DelaySetArgs {
         meas: main,
         delay: Seconds(0.0125),
-    })?;
-    cli.call(Command::DelayTrack {
+    }))?;
+    cli.call(Command::DelayTrack(DelayTrackArgs {
         meas: main,
         enabled: true,
-    })?;
-    cli.call(Command::DelaySet {
+    }))?;
+    cli.call(Command::DelaySet(DelaySetArgs {
         meas: tower,
         delay: Seconds(677.0 / 48_000.0),
-    })?;
+    }))?;
     Ok(())
 }
 

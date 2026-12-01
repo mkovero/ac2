@@ -26,11 +26,13 @@ pub mod units;
 pub const PROTO_VERSION: u16 = 110;
 
 pub use ctrl::{
-    CalCurveImportArgs, CalSplElectricalArgs, Command, CtrlError, DynamicsEnvelopeArgs,
-    DynamicsRunArgs, Envelope, ErrorCode, ErrorDetail, ImportProblem, MAX_CTRL_BYTES,
-    MeasCoherenceMaskArgs, MeasPhaseReferenceArgs, MeasPolarityArgs, MicCurveFileReason,
-    ProtoError, Reply, ReplyBody, Request, SplBandLogGetArgs, SweepRunArgs, TraceImportArgs,
-    TraceTargetArgs, WalkNewArgs, WalkUpdateArgs, Warning, Welcome, decode_reply, decode_request,
+    CalCurveImportArgs, CalSplElectricalArgs, Command, CtrlError, DelayFindArgs, DelayInsertArgs,
+    DelayNudgeArgs, DelaySetArgs, DelayTrackArgs, DynamicsEnvelopeArgs, DynamicsRunArgs, Envelope,
+    ErrorCode, ErrorDetail, ImportProblem, MAX_CTRL_BYTES, MeasCoherenceMaskArgs,
+    MeasPhaseReferenceArgs, MeasPolarityArgs, MicCurveFileReason, ProtoError, Reply, ReplyBody,
+    Request, SimFitArgs, SimMapArgs, SimRunArgs, SplBandLogGetArgs, SweepRunArgs, TraceImportArgs,
+    TraceTargetArgs, WalkCaptureArgs, WalkDeleteArgs, WalkGotoArgs, WalkNewArgs, WalkRedoArgs,
+    WalkSkipArgs, WalkSwapArgs, WalkUpdateArgs, Warning, Welcome, decode_reply, decode_request,
     encode_reply, encode_request, peek_envelope,
 };
 pub use event::{

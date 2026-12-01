@@ -1,6 +1,7 @@
 //! Keyboard input: the scoped key dispatch, typed text and the prompts it fills.
 
 use crate::state::*;
+use ac2_proto::{DelayInsertArgs, DelaySetArgs};
 
 impl AppState {
     /// The wheel moves a list window's highlight; it never reaches what is behind it.
@@ -242,10 +243,10 @@ impl AppState {
                     self.overlay = Overlay::None;
                     self.call(
                         out,
-                        Command::DelayInsert {
+                        Command::DelayInsert(DelayInsertArgs {
                             meas,
                             pick: DelayPick::Ranked { index },
-                        },
+                        }),
                         format!("{name}: candidate {} inserted", index + 1),
                     );
                     return;
@@ -603,10 +604,10 @@ impl AppState {
                             (m.config.name.clone(), offset)
                         });
                         out.push(Request::Call {
-                            cmd: Command::DelaySet {
+                            cmd: Command::DelaySet(DelaySetArgs {
                                 meas: id,
                                 delay: Seconds(delay),
-                            },
+                            }),
                             what: format::typed_delay_toast(&name, delay, offset),
                         });
                         Ok(())

@@ -3,6 +3,7 @@
 use ac2_client::expect_body;
 use ac2_proto::model::*;
 use ac2_proto::{Command, ReplyBody};
+use ac2_proto::{DelayFindArgs, DelayInsertArgs, DelayNudgeArgs, DelaySetArgs, DelayTrackArgs};
 use serde_json::json;
 
 use super::{connect, find_meas, rate, state};
@@ -140,11 +141,11 @@ pub(crate) async fn delay(cli: &Cli, cmd: &DelayCmd, out: &mut Out<'_>) -> Resul
             let m = transfer(&s, meas)?;
             let id = m.id;
             let r = c
-                .call(Command::DelayFind {
+                .call(Command::DelayFind(DelayFindArgs {
                     meas: id,
                     band: band(*b),
                     observation: observation.map(|t| t.0),
-                })
+                }))
                 .await?;
             let f = expect_body!("delay.find", r, ReplyBody::DelayFinding(f) => f)?;
             // A refusal inserts nothing; the finding (with its reasons) is still printed.
@@ -152,10 +153,10 @@ pub(crate) async fn delay(cli: &Cli, cmd: &DelayCmd, out: &mut Out<'_>) -> Resul
                 Some(p) => Some(
                     delay_call(
                         &c,
-                        Command::DelayInsert {
+                        Command::DelayInsert(DelayInsertArgs {
                             meas: id,
                             pick: pick(p),
-                        },
+                        }),
                     )
                     .await?,
                 ),
@@ -175,10 +176,10 @@ pub(crate) async fn delay(cli: &Cli, cmd: &DelayCmd, out: &mut Out<'_>) -> Resul
             let id = m.id;
             let d = delay_call(
                 &c,
-                Command::DelayInsert {
+                Command::DelayInsert(DelayInsertArgs {
                     meas: id,
                     pick: pick(*p),
-                },
+                }),
             )
             .await?;
             out.emit(&d, || output::measurement(m, Some(&d)))?;
@@ -189,7 +190,7 @@ pub(crate) async fn delay(cli: &Cli, cmd: &DelayCmd, out: &mut Out<'_>) -> Resul
             let d = delay
                 .seconds(rate(&s), *temp)
                 .map_err(|e| CliError::Usage(e.0))?;
-            let d = delay_call(&c, Command::DelaySet { meas: id, delay: d }).await?;
+            let d = delay_call(&c, Command::DelaySet(DelaySetArgs { meas: id, delay: d })).await?;
             out.emit(&d, || output::measurement(m, Some(&d)))?;
         }
         DelayCmd::Nudge { meas, by, temp } => {
@@ -198,7 +199,7 @@ pub(crate) async fn delay(cli: &Cli, cmd: &DelayCmd, out: &mut Out<'_>) -> Resul
             let by = by
                 .seconds(rate(&s), *temp)
                 .map_err(|e| CliError::Usage(e.0))?;
-            let d = delay_call(&c, Command::DelayNudge { meas: id, by }).await?;
+            let d = delay_call(&c, Command::DelayNudge(DelayNudgeArgs { meas: id, by })).await?;
             out.emit(&d, || output::measurement(m, Some(&d)))?;
         }
         DelayCmd::Track { meas, state: on } => {
@@ -206,10 +207,10 @@ pub(crate) async fn delay(cli: &Cli, cmd: &DelayCmd, out: &mut Out<'_>) -> Resul
             let id = m.id;
             let d = delay_call(
                 &c,
-                Command::DelayTrack {
+                Command::DelayTrack(DelayTrackArgs {
                     meas: id,
                     enabled: *on == Switch::On,
-                },
+                }),
             )
             .await?;
             out.emit(&d, || output::measurement(m, Some(&d)))?;

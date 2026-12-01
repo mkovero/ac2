@@ -7,6 +7,7 @@ use crate::walk_setup::{PlanEditor, PlanMsg, WalkSetup};
 use ac2_proto::model::{Operand, PlanSpec, WalkKind, WalkMic, WalkState};
 use ac2_proto::topic::{Stream, Topic};
 use ac2_proto::units::WalkId;
+use ac2_proto::{WalkCaptureArgs, WalkGotoArgs, WalkRedoArgs, WalkSkipArgs, WalkSwapArgs};
 use ac2_scene::walk::controls::Action;
 use ac2_scene::walk::setup::SetupField;
 use ac2_scene::walk::{Ready, SweepAt};
@@ -528,7 +529,7 @@ impl AppState {
                 .map(|i| w.points[i].label.as_str())
                 .collect();
             (
-                Command::WalkCapture { walk: w.id },
+                Command::WalkCapture(WalkCaptureArgs { walk: w.id }),
                 format!("{} captured at {}", w.name, labels.join(", ")),
             )
         });
@@ -546,10 +547,10 @@ impl AppState {
             let to = (from + d).rem_euclid(n) as u16;
             let at = w.step_points(to);
             (
-                Command::WalkGoto {
+                Command::WalkGoto(WalkGotoArgs {
                     walk: w.id,
                     step: to,
-                },
+                }),
                 format!(
                     "{}: move {}",
                     w.name,
@@ -607,10 +608,10 @@ impl AppState {
                     after.points[i].mic = w.points[points[(k + n - 1) % n]].mic;
                 }
                 (
-                    Command::WalkSwap {
+                    Command::WalkSwap(WalkSwapArgs {
                         walk: w.id,
                         points: points.iter().map(|&i| i as u16).collect(),
-                    },
+                    }),
                     format!(
                         "{}: move {}",
                         w.name,
@@ -689,12 +690,12 @@ impl AppState {
         for (&point, label) in points.iter().zip(&labels) {
             let (cmd, what) = if redo {
                 (
-                    Command::WalkRedo { walk, point },
+                    Command::WalkRedo(WalkRedoArgs { walk, point }),
                     format!("{name}: {label} pending again, its capture out of the average"),
                 )
             } else {
                 (
-                    Command::WalkSkip { walk, point },
+                    Command::WalkSkip(WalkSkipArgs { walk, point }),
                     format!("{name}: {label} skipped"),
                 )
             };

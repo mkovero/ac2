@@ -1,6 +1,7 @@
 //! Calibration and a mic curve end to end, and an unreadable store refused untouched.
 
 use super::*;
+use ac2_proto::DelaySetArgs;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn slow_calibration_mic_curve_and_matching_end_to_end() {
@@ -198,10 +199,10 @@ async fn slow_calibration_mic_curve_and_matching_end_to_end() {
     assert!(matches!(s_on.meta.cal, CalStatus::Verified { .. }));
 
     // Pink noise: TF magnitude at ~10 kHz drops by the curve's 6 dB; phase is untouched.
-    c.call(Command::DelaySet {
+    c.call(Command::DelaySet(DelaySetArgs {
         meas: MeasId(2),
         delay: Seconds(f64::from(ACOUSTIC_DELAY) / f64::from(FS)),
-    })
+    }))
     .await
     .unwrap();
     fire(&lease, Signal::Pink).await;

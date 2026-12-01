@@ -6,6 +6,7 @@
 
 use crate::common;
 use crate::sweep::{LEVEL, arm, create, request, run_until, start};
+use ac2_proto::{WalkCaptureArgs, WalkGotoArgs, WalkSkipArgs};
 
 use ac2_audio::fake::{FakeDrive, FakePath};
 use ac2_audio::{FakeBackend, FakeConfig, FakeReverb};
@@ -110,7 +111,9 @@ fn slow_a_two_mic_sweep_walk_captures_each_step_with_one_run() {
     let first = standing(&w);
     assert_eq!(first.len(), 2);
     // Its capture is the sweep's run, not walk.capture; it cannot change its mics.
-    let e = c.call(Command::WalkCapture { walk: w.id }).unwrap_err();
+    let e = c
+        .call(Command::WalkCapture(WalkCaptureArgs { walk: w.id }))
+        .unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);
     let m = c
         .state()
@@ -143,10 +146,10 @@ fn slow_a_two_mic_sweep_walk_captures_each_step_with_one_run() {
     arm(&mut c, token);
     let r = start(&mut c, token, meas);
     let e = c
-        .call(Command::WalkGoto {
+        .call(Command::WalkGoto(WalkGotoArgs {
             walk: w.id,
             step: 1,
-        })
+        }))
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);
     run(&mut d, 0.5);
@@ -254,9 +257,9 @@ fn slow_a_two_mic_sweep_walk_captures_each_step_with_one_run() {
     assert!(seen >= 3, "T20 in too few bands: {room:?}");
 
     // A skip takes the position out of the room parameters.
-    let skipped = c.walk(Command::WalkSkip {
+    let skipped = c.walk(Command::WalkSkip(WalkSkipArgs {
         walk: w.id,
         point: 0,
-    });
+    }));
     assert_eq!(skipped.room.expect("three positions").positions, 3);
 }

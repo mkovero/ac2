@@ -256,8 +256,8 @@ proptest! {
     ) {
         let m = MeasId(meas);
         let cmds = vec![
-            Command::DelaySet { meas: m, delay: Seconds(delay) },
-            Command::DelayInsert { meas: m, pick: DelayPick::Ranked { index: idx } },
+            Command::DelaySet(DelaySetArgs { meas: m, delay: Seconds(delay) }),
+            Command::DelayInsert(DelayInsertArgs { meas: m, pick: DelayPick::Ranked { index: idx } }),
             Command::TraceCapture { meas: m, name: name.clone(), slot: None },
             Command::GenRefresh { lease_token: LeaseToken(token) },
             Command::GenAcquire { force: flag },

@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
+use ac2_proto::{DelayFindArgs, DelayInsertArgs};
 
 use std::time::Duration;
 
@@ -47,11 +48,11 @@ async fn delay_find_outcome_and_insert() {
     };
     c.call(Command::MeasStart { meas: m.id }).await.unwrap();
     // Nothing captured: no estimate, with its reason.
-    let find = Command::DelayFind {
+    let find = Command::DelayFind(DelayFindArgs {
         meas: m.id,
         band: FinderBand::Auto,
         observation: None,
-    };
+    });
     let want = DelayOutcome::NoEstimate {
         reasons: vec![NoEstimateReason::ObservationTooShort],
     };
@@ -60,10 +61,10 @@ async fn delay_find_outcome_and_insert() {
         other => panic!("{other:?}"),
     }
     let e = c
-        .call(Command::DelayInsert {
+        .call(Command::DelayInsert(DelayInsertArgs {
             meas: m.id,
             pick: DelayPick::FirstArrival,
-        })
+        }))
         .await
         .unwrap_err();
     assert_eq!(e.code(), Some(ErrorCode::Refused), "{e}");

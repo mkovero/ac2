@@ -1,6 +1,7 @@
 //! Session save/load round trip and a mic curve on a stored trace.
 
 use super::*;
+use ac2_proto::DelaySetArgs;
 
 #[test]
 fn session_save_load_round_trip() {
@@ -36,10 +37,10 @@ fn session_save_load_round_trip() {
         trace: tgt.id,
         edit: e,
     });
-    c.ok(Command::DelaySet {
+    c.ok(Command::DelaySet(DelaySetArgs {
         meas: MeasId(1),
         delay: Seconds(0.0025),
-    });
+    }));
     // Owners travel with the session: a math trace under the transfer measurement, a
     // sweep measurement (settings only) owning nothing yet.
     c.ok(Command::MeasCreate {

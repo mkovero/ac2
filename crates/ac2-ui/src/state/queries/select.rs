@@ -1,6 +1,7 @@
 //! Selection steps: the selected trace, tree rows, and what each pane shows.
 
 use crate::state::*;
+use ac2_proto::DelayNudgeArgs;
 
 impl AppState {
     /// The trace selection alone, every pane keeping what it shows: a sweep selected is
@@ -215,10 +216,10 @@ impl AppState {
         let what = format::delay_step_toast(&m.config.name, step, applied, offset);
         self.call(
             out,
-            Command::DelayNudge {
+            Command::DelayNudge(DelayNudgeArgs {
                 meas: m.id,
                 by: Seconds(by),
-            },
+            }),
             what,
         );
     }

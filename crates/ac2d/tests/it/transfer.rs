@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
+use ac2_proto::{DelayFindArgs, DelayInsertArgs, DelayNudgeArgs, DelaySetArgs, DelayTrackArgs};
 
 use std::time::Duration;
 
@@ -53,11 +54,11 @@ fn band(t: &TfFrame, hi: f64) -> Vec<usize> {
 }
 
 fn find(band: FinderBand, observation: Option<f64>) -> Command {
-    Command::DelayFind {
+    Command::DelayFind(DelayFindArgs {
         meas: MeasId(1),
         band,
         observation: observation.map(Seconds),
-    }
+    })
 }
 
 #[test]
@@ -188,10 +189,10 @@ fn transfer_magnitude_delay_timing_and_ir() {
         }
     );
     let e = c
-        .call(Command::DelayInsert {
+        .call(Command::DelayInsert(DelayInsertArgs {
             meas: MeasId(1),
             pick: DelayPick::FirstArrival,
-        })
+        }))
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused, "{e:?}");
     // Requests the finder cannot run as asked are errors, not refusals.
@@ -294,10 +295,10 @@ fn transfer_magnitude_delay_timing_and_ir() {
     }
     // The finder's estimate goes in exactly, fraction included.
     let (rev, inserted) = {
-        let d = c.delay(Command::DelayInsert {
+        let d = c.delay(Command::DelayInsert(DelayInsertArgs {
             meas: MeasId(1),
             pick: ac2_proto::model::DelayPick::FirstArrival,
-        });
+        }));
         assert!(
             (d.applied_samples - f64::from(ACOUSTIC_DELAY)).abs() < 0.5,
             "{}",
@@ -339,10 +340,10 @@ fn transfer_magnitude_delay_timing_and_ir() {
 
     // A one-sample nudge keeps the averages: the very next frame shows the phase of the
     // one-sample residual (−360°·f/fs) with no column settling, and a nudge back restores it.
-    let nudge = |c: &mut Client, by: f64| match c.ok(Command::DelayNudge {
+    let nudge = |c: &mut Client, by: f64| match c.ok(Command::DelayNudge(DelayNudgeArgs {
         meas: MeasId(1),
         by: Seconds(by / f64::from(FS)),
-    }) {
+    })) {
         ReplyBody::Delay(d) => (d.rev.0, d.applied_samples),
         other => panic!("{other:?}"),
     };
@@ -394,10 +395,10 @@ fn transfer_magnitude_delay_timing_and_ir() {
     // Tracking follows the arrival and keeps the operator's steps from it: two agreeing
     // windows at the inserted arrival leave a delay stepped 3 samples later where it is.
     let (rev, _) = nudge(&mut c, 3.0);
-    let tracked = c.delay(Command::DelayTrack {
+    let tracked = c.delay(Command::DelayTrack(DelayTrackArgs {
         meas: MeasId(1),
         enabled: true,
-    });
+    }));
     assert!(tracked.tracking);
     run_tf(&mut d, &sub, 1.0, rev);
     let st = snapshot_delay(&mut c);
@@ -411,10 +412,10 @@ fn transfer_magnitude_delay_timing_and_ir() {
     // A typed value keeps the arrival and moves the live curve alone, as steps do: nudged
     // by its distance from the arrival, whatever steps came before it.
     nudge(&mut c, 2.0);
-    let typed = |c: &mut Client, samples: f64| match c.ok(Command::DelaySet {
+    let typed = |c: &mut Client, samples: f64| match c.ok(Command::DelaySet(DelaySetArgs {
         meas: MeasId(1),
         delay: Seconds(samples / f64::from(FS)),
-    }) {
+    })) {
         ReplyBody::Delay(d) => (d.rev.0, d),
         other => panic!("{other:?}"),
     };
@@ -542,10 +543,10 @@ fn an_ambiguous_finding_awaits_a_pick() {
         config: transfer("main"),
     });
     c.ok(Command::MeasStart { meas: MeasId(1) });
-    let st = c.delay(Command::DelayTrack {
+    let st = c.delay(Command::DelayTrack(DelayTrackArgs {
         meas: MeasId(1),
         enabled: true,
-    });
+    }));
     assert!(st.tracking && !st.awaiting_pick);
     let tok = c.acquire();
     c.arm_fire(
@@ -588,20 +589,20 @@ fn an_ambiguous_finding_awaits_a_pick() {
 
     // The operator picks a candidate: resolved, tracking resumes; the finding stays (the
     // other ranked picks remain insertable).
-    let st = c.delay(Command::DelayInsert {
+    let st = c.delay(Command::DelayInsert(DelayInsertArgs {
         meas: MeasId(1),
         pick: DelayPick::Ranked { index: 0 },
-    });
+    }));
     assert!(!st.awaiting_pick);
     assert!(c.state().delay_finding(MeasId(1)).is_some());
 
     // A new ambiguous finding pauses again; a typed value resolves it too.
     c.ok(find(FinderBand::Full, None));
     assert!(snapshot_delay(&mut c).awaiting_pick);
-    let st = c.delay(Command::DelaySet {
+    let st = c.delay(Command::DelaySet(DelaySetArgs {
         meas: MeasId(1),
         delay: Seconds(early),
-    });
+    }));
     assert!(!st.awaiting_pick);
     assert!(c.state().delay_finding(MeasId(1)).is_none());
 
@@ -673,10 +674,10 @@ fn tracking_applies_a_fractional_arrival() {
     });
     c.ok(Command::MeasStart { meas: MeasId(1) });
     assert!(
-        c.delay(Command::DelayTrack {
+        c.delay(Command::DelayTrack(DelayTrackArgs {
             meas: MeasId(1),
             enabled: true,
-        })
+        }))
         .tracking
     );
     let tok = c.acquire();
@@ -768,16 +769,16 @@ fn tenth_millisecond_steps_at_96_khz_return_exactly() {
     c.ok(Command::MeasCreate {
         config: transfer("main"),
     });
-    let start = c.delay(Command::DelaySet {
+    let start = c.delay(Command::DelaySet(DelaySetArgs {
         meas: MeasId(1),
         delay: Seconds(1201.0 / f64::from(fs)),
-    });
+    }));
     let arrival = start.applied_samples - start.nudged_samples;
     let step = |c: &mut Client, by: f64| {
-        c.delay(Command::DelayNudge {
+        c.delay(Command::DelayNudge(DelayNudgeArgs {
             meas: MeasId(1),
             by: Seconds(by),
-        })
+        }))
     };
     let mut st = start.clone();
     for _ in 0..10 {
@@ -897,10 +898,10 @@ fn filled_rises_after_a_reset_and_a_delay_step_restarts_it() {
     assert!(after_reset[0] < 0.5, "{after_reset:?}");
 
     let rev = c
-        .delay(Command::DelaySet {
+        .delay(Command::DelaySet(DelaySetArgs {
             meas: MeasId(1),
             delay: Seconds(0.05),
-        })
+        }))
         .rev
         .0;
     let after_step = fill_up(&mut d, &mut c, rev);

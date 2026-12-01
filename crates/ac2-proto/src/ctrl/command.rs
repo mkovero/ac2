@@ -1,18 +1,25 @@
 //! Every ctrl command and its wire name, mutation flag and lease token.
 
+mod delay;
 mod import;
 mod meas;
 mod meta;
 mod role;
 mod run;
+mod sim;
 mod spl;
 mod walk;
 
+pub use delay::{DelayFindArgs, DelayInsertArgs, DelayNudgeArgs, DelaySetArgs, DelayTrackArgs};
 pub use import::{CalCurveImportArgs, CalSplElectricalArgs, TraceImportArgs, TraceTargetArgs};
 pub use meas::{MeasCoherenceMaskArgs, MeasPhaseReferenceArgs, MeasPolarityArgs};
 pub use run::{DynamicsEnvelopeArgs, DynamicsRunArgs, SweepRunArgs};
+pub use sim::{SimFitArgs, SimMapArgs, SimRunArgs};
 pub use spl::SplBandLogGetArgs;
-pub use walk::{WalkNewArgs, WalkUpdateArgs};
+pub use walk::{
+    WalkCaptureArgs, WalkDeleteArgs, WalkGotoArgs, WalkNewArgs, WalkRedoArgs, WalkSkipArgs,
+    WalkSwapArgs, WalkUpdateArgs,
+};
 
 use std::net::SocketAddr;
 
@@ -21,15 +28,14 @@ use serde::{Deserialize, Serialize};
 use crate::grid::GridId;
 use crate::model::{
     ArtnetTarget, AverageMethod, BackendKind, Ballistic, CalRef, ClientRole, ColourFamily,
-    CorrelationWindow, DelayPick, DelayReference, DeviceId, DmxLevel, ExportFormat, FinderBand,
-    GeneratorSettings, InputSetup, MeasConfig, MicCurveId, NetBind, OscMessage, OutputSetup,
-    OwnedTraces, Pair, PaneLayout, PlanSpec, PreviewInput, RecordRequest, RecordingRef, ReplayPace,
-    RigPeer, SacnTarget, SessionRef, SimFitRequest, SimMapRequest, SimRequest, SplLogWhich,
-    StreamConfig, TraceEdit,
+    CorrelationWindow, DelayReference, DeviceId, DmxLevel, ExportFormat, GeneratorSettings,
+    InputSetup, MeasConfig, MicCurveId, NetBind, OscMessage, OutputSetup, OwnedTraces, Pair,
+    PaneLayout, PlanSpec, PreviewInput, RecordRequest, RecordingRef, ReplayPace, RigPeer,
+    SacnTarget, SessionRef, SplLogWhich, StreamConfig, TraceEdit,
 };
 use crate::units::{
     Blob, Db, DbSpl, Dbfs, Dbtp, Hz, LeaseToken, Lufs, MeasId, Rev, RigId, Seconds, TraceId,
-    TransferId, Volts, WalkId,
+    TransferId, Volts,
 };
 
 /// Every command. Wire: `{"op": "<group>.<name>", "args": {…}}`; `args` is absent for
@@ -382,51 +388,21 @@ pub enum Command {
     },
 
     // -- delay --------------------------------------------------------------------------
-    /// Run the delay finder.
+    /// Run the delay finder ([`DelayFindArgs`]).
     #[serde(rename = "delay.find")]
-    DelayFind {
-        /// Measurement.
-        meas: MeasId,
-        /// Analysis band.
-        band: FinderBand,
-        /// Measurement block length; nil = as much audio as there is, up to the band's
-        /// default (decision D2: sub 2, 4 or 8 s, default 4 s).
-        observation: Option<Seconds>,
-    },
-    /// Apply a finder result; replies with the delay.
+    DelayFind(DelayFindArgs),
+    /// Apply a finder result ([`DelayInsertArgs`]).
     #[serde(rename = "delay.insert")]
-    DelayInsert {
-        /// Measurement.
-        meas: MeasId,
-        /// Which result.
-        pick: DelayPick,
-    },
-    /// Set the delay explicitly; replies with the delay. Last write wins.
+    DelayInsert(DelayInsertArgs),
+    /// Set the delay explicitly ([`DelaySetArgs`]).
     #[serde(rename = "delay.set")]
-    DelaySet {
-        /// Measurement.
-        meas: MeasId,
-        /// Delay.
-        delay: Seconds,
-    },
-    /// Move the applied delay by `by` (either sign, fractions of a sample allowed). The
-    /// transfer function keeps its averages where it can, so the curve moves at once.
-    /// Replies with the delay.
+    DelaySet(DelaySetArgs),
+    /// Move the applied delay ([`DelayNudgeArgs`]).
     #[serde(rename = "delay.nudge")]
-    DelayNudge {
-        /// Measurement.
-        meas: MeasId,
-        /// Step.
-        by: Seconds,
-    },
-    /// Enable or disable tracking; replies with the delay.
+    DelayNudge(DelayNudgeArgs),
+    /// Enable or disable tracking ([`DelayTrackArgs`]).
     #[serde(rename = "delay.track")]
-    DelayTrack {
-        /// Measurement.
-        meas: MeasId,
-        /// Enabled.
-        enabled: bool,
-    },
+    DelayTrack(DelayTrackArgs),
 
     // -- trace --------------------------------------------------------------------------
     /// Capture the live result into a trace.
@@ -801,87 +777,35 @@ pub enum Command {
     /// write wins.
     #[serde(rename = "walk.update")]
     WalkUpdate(WalkUpdateArgs),
-    /// Go to step `step` (moving the mics restarts the walk's measurements).
+    /// Go to a step of a walk ([`WalkGotoArgs`]).
     #[serde(rename = "walk.goto")]
-    WalkGoto {
-        /// The walk.
-        walk: WalkId,
-        /// Step index.
-        step: u16,
-    },
-    /// Capture every pending point of the current step by its mic's measurement (trace
-    /// *<point> · <mic>* with its position), then go to the next step with a pending point. A
-    /// measurement not ready (averages full, no delay move since restart, no arrival to pick,
-    /// no fault) marks its trace `captured_unsettled`. The walk's average follows from the
-    /// second capture. A sweep walk refuses it: its capture is a `sweep.run`.
+    WalkGoto(WalkGotoArgs),
+    /// Capture the current step of a walk ([`WalkCaptureArgs`]).
     #[serde(rename = "walk.capture")]
-    WalkCapture {
-        /// The walk.
-        walk: WalkId,
-    },
-    /// Skip point `point` (a captured one's trace becomes superseded, out of the average); when
-    /// that leaves the current step nothing pending, go to the next step with a pending point.
+    WalkCapture(WalkCaptureArgs),
+    /// Skip a point of a walk ([`WalkSkipArgs`]).
     #[serde(rename = "walk.skip")]
-    WalkSkip {
-        /// The walk.
-        walk: WalkId,
-        /// Point index.
-        point: u16,
-    },
-    /// Redo point `point`: its capture becomes superseded (kept, out of the average), it is
-    /// pending again for the mic that captured it, and the walk goes to its step.
+    WalkSkip(WalkSkipArgs),
+    /// Redo a point of a walk ([`WalkRedoArgs`]).
     #[serde(rename = "walk.redo")]
-    WalkRedo {
-        /// The walk.
-        walk: WalkId,
-        /// Point index.
-        point: u16,
-    },
-    /// The mics standing at `points` (pending points of the current step, at least two) move
-    /// round by one: the mic at each goes to the next listed point, the last one's to the
-    /// first, so two points trade mics. Later steps follow the mics: the same exchange
-    /// applies to their pending points, so each mic goes on from where it now stands.
+    WalkRedo(WalkRedoArgs),
+    /// Move the mics round between points of a walk's step ([`WalkSwapArgs`]).
     #[serde(rename = "walk.swap")]
-    WalkSwap {
-        /// The walk.
-        walk: WalkId,
-        /// Point indices.
-        points: Vec<u16>,
-    },
-    /// Delete a walk. Its traces and its average stay, as ordinary traces and an ordinary
-    /// average of them.
+    WalkSwap(WalkSwapArgs),
+    /// Delete a walk ([`WalkDeleteArgs`]).
     #[serde(rename = "walk.delete")]
-    WalkDelete {
-        /// The walk.
-        walk: WalkId,
-    },
+    WalkDelete(WalkDeleteArgs),
 
     // -- sim (docs/design/spatial-walk.md §7) ------------------------------------------------
-    /// Simulate the plan's speakers at the receivers on a worker; the reply is the started
-    /// [`crate::model::SimState`], its progress and results follow as `sim` events. Refused
-    /// with [`crate::ErrorDetail::Sim`] (an outdoor plan, an unknown material, a marker
-    /// outside, a run already going). A plan change, `sim.cancel` or a stream close stops it.
+    /// Simulate the plan's speakers at the receivers ([`SimRunArgs`]).
     #[serde(rename = "sim.run")]
-    SimRun {
-        /// What to simulate.
-        request: SimRequest,
-    },
-    /// Fit the absorption per band to a sweep walk's measured T20, then simulate at its captured
-    /// positions with it (`absorption fitted`); later runs on the unchanged plan keep the fit.
+    SimRun(SimRunArgs),
+    /// Fit the absorption to a sweep walk's T20, then simulate ([`SimFitArgs`]).
     #[serde(rename = "sim.fit")]
-    SimFit {
-        /// What to fit.
-        request: SimFitRequest,
-    },
-    /// Map the direct and early energy of the plan's speakers over its zones on a grid
-    /// (image sources only), on the same worker as `sim.run`; the reply is the started
-    /// state, its result `State.sim_map`. Refused with [`crate::ErrorDetail::Sim`] as
-    /// `sim.run` is, and `no_zones` / `map_too_fine`.
+    SimFit(SimFitArgs),
+    /// Map the direct and early energy over the plan's zones ([`SimMapArgs`]).
     #[serde(rename = "sim.map")]
-    SimMap {
-        /// What to map.
-        request: SimMapRequest,
-    },
+    SimMap(SimMapArgs),
     /// Stop the running simulation.
     #[serde(rename = "sim.cancel")]
     SimCancel,

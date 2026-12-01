@@ -5,6 +5,7 @@
 
 use crate::common;
 use crate::transfer::tf;
+use ac2_proto::DelaySetArgs;
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -261,10 +262,10 @@ fn a_partial_delay_restart_empties_only_the_reset_stages() {
         &[b"d/1/tf", b"bins/1/0", b"bins/1/1", b"bins/1/2"],
     );
     run(&mut r.d, 2.0);
-    let rev = match r.c.ok(Command::DelaySet {
+    let rev = match r.c.ok(Command::DelaySet(DelaySetArgs {
         meas: MeasId(1),
         delay: Seconds(300.0 / f64::from(FS)),
-    }) {
+    })) {
         ReplyBody::Delay(d) => d.rev.0,
         other => panic!("{other:?}"),
     };

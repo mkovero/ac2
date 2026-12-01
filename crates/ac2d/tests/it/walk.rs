@@ -5,6 +5,10 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
+use ac2_proto::{
+    DelayFindArgs, DelaySetArgs, DelayTrackArgs, WalkCaptureArgs, WalkDeleteArgs, WalkGotoArgs,
+    WalkRedoArgs, WalkSkipArgs, WalkSwapArgs,
+};
 
 use std::time::Duration;
 
@@ -147,7 +151,7 @@ impl Rig {
     /// Fills, captures; the walk after.
     fn capture(&mut self, walk: WalkId) -> WalkState {
         self.fill();
-        self.walk(Command::WalkCapture { walk })
+        self.walk(Command::WalkCapture(WalkCaptureArgs { walk }))
     }
 
     /// The operands of the walk's average.
@@ -210,15 +214,15 @@ fn moving_to_a_point_resets_each_walk_measurement_and_turns_tracking_on() {
     let first = r.fill();
     assert!(first < 0.5, "walk.new restarts the averages: {first}");
 
-    r.walk(Command::WalkGoto {
+    r.walk(Command::WalkGoto(WalkGotoArgs {
         walk: w.id,
         step: 2,
-    });
+    }));
     let first = r.fill();
     assert!(first < 0.5, "walk.goto restarts the averages: {first}");
 
     // The capture's advance is a move too.
-    let w = r.walk(Command::WalkCapture { walk: w.id });
+    let w = r.walk(Command::WalkCapture(WalkCaptureArgs { walk: w.id }));
     assert_eq!(w.step, Some(0), "on to the next pending point, wrapping");
     let first = r.fill();
     assert!(first < 0.5, "the advance restarts the averages: {first}");
@@ -232,15 +236,15 @@ fn captures_carry_positions_and_a_delay_step_restarts_filled() {
     r.fill();
     // A delay step mid-walk starts the stages over: a capture now is unsettled.
     let rev =
-        r.c.delay(Command::DelaySet {
+        r.c.delay(Command::DelaySet(DelaySetArgs {
             meas: MeasId(1),
             delay: Seconds(0.05),
-        })
+        }))
         .rev
         .0;
     let f = filled(&r.frame(0.1, rev));
     assert!(f < 1.0, "{f}");
-    let w = r.walk(Command::WalkCapture { walk: w.id });
+    let w = r.walk(Command::WalkCapture(WalkCaptureArgs { walk: w.id }));
     let t1 = r.trace(captured(&w, 0));
     assert!(t1.captured_unsettled);
     assert_eq!(t1.edit.name, "P1 · main");
@@ -282,11 +286,13 @@ fn captures_carry_positions_and_a_delay_step_restarts_filled() {
 
     // Capturing a captured point is refused; the walk is at P3.
     assert_eq!(w.step, Some(2));
-    r.walk(Command::WalkGoto {
+    r.walk(Command::WalkGoto(WalkGotoArgs {
         walk: w.id,
         step: 0,
-    });
-    let e = r.c.call(Command::WalkCapture { walk: w.id }).unwrap_err();
+    }));
+    let e =
+        r.c.call(Command::WalkCapture(WalkCaptureArgs { walk: w.id }))
+            .unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused, "{e:?}");
     r.shutdown();
 }
@@ -302,10 +308,10 @@ fn redo_and_skip_supersede_and_the_average_follows() {
     let (t1, t2, t3) = (captured(&w, 0), captured(&w, 1), captured(&w, 2));
     assert_eq!(r.average_of(&w), vec![t1, t2, t3]);
 
-    let w = r.walk(Command::WalkRedo {
+    let w = r.walk(Command::WalkRedo(WalkRedoArgs {
         walk: w.id,
         point: 0,
-    });
+    }));
     assert_eq!(w.step, Some(0));
     assert_eq!(w.points[0].state, PointState::Pending);
     assert!(r.trace(t1).superseded, "kept, superseded");
@@ -313,38 +319,38 @@ fn redo_and_skip_supersede_and_the_average_follows() {
     let first = r.fill();
     assert!(first < 0.5, "a redo is a move: {first}");
 
-    let w = r.walk(Command::WalkCapture { walk: w.id });
+    let w = r.walk(Command::WalkCapture(WalkCaptureArgs { walk: w.id }));
     let t1b = captured(&w, 0);
     assert_ne!(t1b, t1);
     assert_eq!(r.average_of(&w), vec![t1b, t2, t3], "in point order");
 
-    let w = r.walk(Command::WalkSkip {
+    let w = r.walk(Command::WalkSkip(WalkSkipArgs {
         walk: w.id,
         point: 1,
-    });
+    }));
     assert_eq!(w.points[1].state, PointState::Skipped);
     assert!(r.trace(t2).superseded);
     assert_eq!(r.average_of(&w), vec![t1b, t3]);
 
     // Fewer than two captures: the average stays, with what is left, and says NO AVERAGE.
     let avg = w.average;
-    let w = r.walk(Command::WalkRedo {
+    let w = r.walk(Command::WalkRedo(WalkRedoArgs {
         walk: w.id,
         point: 2,
-    });
+    }));
     assert_eq!(w.average, avg, "the panes showing it keep it");
     assert_eq!(r.average_of(&w), vec![t1b]);
-    let w = r.walk(Command::WalkRedo {
+    let w = r.walk(Command::WalkRedo(WalkRedoArgs {
         walk: w.id,
         point: 0,
-    });
+    }));
     assert_eq!(w.average, avg);
     assert!(r.average_of(&w).is_empty());
     // The next captures fill the same average again.
-    r.walk(Command::WalkGoto {
+    r.walk(Command::WalkGoto(WalkGotoArgs {
         walk: w.id,
         step: 0,
-    });
+    }));
     let w = r.capture(w.id);
     let w = r.capture(w.id);
     assert_eq!(w.average, avg);
@@ -405,10 +411,10 @@ fn two_mics_capture_a_step_at_a_time_and_swap_skip_redo_per_point() {
     assert!(tracking(&mut r, MeasId(1)) && tracking(&mut r, m2));
 
     // One capture, both mics: two traces at two points, and the average of them.
-    r.c.ok(Command::DelayTrack {
+    r.c.ok(Command::DelayTrack(DelayTrackArgs {
         meas: m2,
         enabled: false,
-    });
+    }));
     let w = r.capture(w.id);
     let (t1, t2) = (captured(&w, 0), captured(&w, 1));
     assert_eq!(r.trace(t1).edit.name, "P1 · main");
@@ -426,28 +432,28 @@ fn two_mics_capture_a_step_at_a_time_and_swap_skip_redo_per_point() {
 
     // The mics trade places at P3 and P4; P5, planned from where the second mic stood at P3,
     // goes to the mic that stands there now.
-    let w = r.walk(Command::WalkSwap {
+    let w = r.walk(Command::WalkSwap(WalkSwapArgs {
         walk: w.id,
         points: vec![2, 3],
-    });
+    }));
     assert_eq!(
         (w.points[2].mic.meas, w.points[3].mic.meas),
         (MeasId(1), m2)
     );
     assert_eq!(w.points[4].mic.meas, MeasId(1));
     let e =
-        r.c.call(Command::WalkSwap {
+        r.c.call(Command::WalkSwap(WalkSwapArgs {
             walk: w.id,
             points: vec![0, 2],
-        })
+        }))
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused, "P1 is captured: {e:?}");
 
     // Skipping one point of a step leaves the other mic standing.
-    let w = r.walk(Command::WalkSkip {
+    let w = r.walk(Command::WalkSkip(WalkSkipArgs {
         walk: w.id,
         point: 3,
-    });
+    }));
     assert_eq!(w.points[3].state, PointState::Skipped);
     assert_eq!(w.step, Some(1));
     assert_eq!(w.standing(), vec![2]);
@@ -459,10 +465,10 @@ fn two_mics_capture_a_step_at_a_time_and_swap_skip_redo_per_point() {
     assert_eq!(r.average_of(&w), vec![t1, t2, t3]);
 
     // Redoing one point goes back to its step with only its mic: the other's capture stays.
-    let w = r.walk(Command::WalkRedo {
+    let w = r.walk(Command::WalkRedo(WalkRedoArgs {
         walk: w.id,
         point: 0,
-    });
+    }));
     assert_eq!(w.step, Some(0));
     assert_eq!(w.standing(), vec![0]);
     assert!(r.trace(t1).superseded);
@@ -516,7 +522,7 @@ fn what_a_walk_names_cannot_be_deleted_and_its_delete_keeps_them() {
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused, "{e:?}");
 
-    r.c.ok(Command::WalkDelete { walk: w.id });
+    r.c.ok(Command::WalkDelete(WalkDeleteArgs { walk: w.id }));
     let st = r.state();
     assert!(st.walks.is_empty());
     assert!(st.walk_plans.is_empty(), "no walk walks the copy");
@@ -617,11 +623,11 @@ fn awaiting_pick_reaches_the_walk_pane_and_marks_the_capture_unsettled() {
     for _ in 0..6 {
         r.frame(0.5, 0);
     }
-    let f = r.c.delay_finding(Command::DelayFind {
+    let f = r.c.delay_finding(Command::DelayFind(DelayFindArgs {
         meas: MeasId(1),
         band: FinderBand::Full,
         observation: None,
-    });
+    }));
     assert!(matches!(f.outcome, DelayOutcome::Ambiguous { .. }), "{f:?}");
     // What the walk pane reads: its walk, at P1, with the measurement waiting for a pick.
     let st = r.state();
@@ -686,10 +692,10 @@ fn a_session_round_trip_keeps_the_walk_and_its_plan() {
     // where it was.
     let w = back.walks[0].clone();
     assert_eq!(r.average_of(&w), vec![captured(&w, 0), captured(&w, 1)]);
-    let w = r.walk(Command::WalkSkip {
+    let w = r.walk(Command::WalkSkip(WalkSkipArgs {
         walk: w.id,
         point: w.standing()[0] as u16,
-    });
+    }));
     assert_eq!(w.points[2].state, PointState::Skipped);
     r.h.shutdown();
 }
@@ -701,10 +707,10 @@ fn a_loaded_walk_restarts_its_measurements_on_their_first_run_only() {
     r.capture(w.id);
     // Saved stopped and not tracking: the load alone must not restart anything.
     r.c.ok(Command::MeasStop { meas: MeasId(1) });
-    r.c.ok(Command::DelayTrack {
+    r.c.ok(Command::DelayTrack(DelayTrackArgs {
         meas: MeasId(1),
         enabled: false,
-    });
+    }));
     r.c.ok(Command::FileSave {
         session: SessionRef::Name {
             name: "resumed".into(),
@@ -729,10 +735,10 @@ fn a_loaded_walk_restarts_its_measurements_on_their_first_run_only() {
     assert!(first < 0.5, "the first run restarts the averages: {first}");
 
     // Once: a second start neither resets the full average nor turns tracking back on.
-    r.c.ok(Command::DelayTrack {
+    r.c.ok(Command::DelayTrack(DelayTrackArgs {
         meas: MeasId(1),
         enabled: false,
-    });
+    }));
     let rev = r.meas(MeasId(1)).config_rev.0;
     r.c.ok(Command::MeasStart { meas: MeasId(1) });
     assert!(!r.tracking(MeasId(1)));

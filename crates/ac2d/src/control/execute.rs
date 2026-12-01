@@ -1,6 +1,11 @@
 //! [`Control::execute`]: one command against the state store, the dispatch from each
 //! [`Command`] to the handler that runs it.
 
+use ac2_proto::{
+    DelayInsertArgs, DelayNudgeArgs, DelaySetArgs, DelayTrackArgs, SimFitArgs, SimMapArgs,
+    SimRunArgs, WalkCaptureArgs, WalkDeleteArgs, WalkGotoArgs, WalkRedoArgs, WalkSkipArgs,
+    WalkSwapArgs,
+};
 use std::time::Instant;
 
 use ac2_proto::event::{Change, Patch};
@@ -291,7 +296,7 @@ impl Control {
             }
 
             Command::DelayFind { .. } => Err(internal("delay.find is answered asynchronously")),
-            Command::DelayInsert { meas, pick } => {
+            Command::DelayInsert(DelayInsertArgs { meas, pick }) => {
                 self.transfer_delay(meas)?;
                 let Some(f) = self.store.state().delay_finding(meas) else {
                     return Err(invalid(
@@ -312,8 +317,10 @@ impl Control {
                     .delay;
                 self.set_delay(meas, delay, DelaySource::Insert)
             }
-            Command::DelaySet { meas, delay } => self.set_delay(meas, delay, DelaySource::Typed),
-            Command::DelayNudge { meas, by } => {
+            Command::DelaySet(DelaySetArgs { meas, delay }) => {
+                self.set_delay(meas, delay, DelaySource::Typed)
+            }
+            Command::DelayNudge(DelayNudgeArgs { meas, by }) => {
                 let d = self.transfer_delay(meas)?;
                 if !by.0.is_finite() {
                     return Err(invalid("the step must be finite"));
@@ -321,7 +328,7 @@ impl Control {
                 let delay = Seconds(d.applied.0 + by.0);
                 self.set_delay(meas, delay, DelaySource::Nudge)
             }
-            Command::DelayTrack { meas, enabled } => {
+            Command::DelayTrack(DelayTrackArgs { meas, enabled }) => {
                 // Tracking on or off moves neither `applied` nor `nudged`: the delay's rev
                 // stays, and so does the stamp of the frames computed under it.
                 let mut d = self.transfer_delay(meas)?.clone();
@@ -492,15 +499,15 @@ impl Control {
             Command::WalkUpdate(ac2_proto::WalkUpdateArgs { walk, name, points }) => {
                 self.walk_update(walk, name, points)
             }
-            Command::WalkGoto { walk, step } => self.walk_goto(walk, step),
-            Command::WalkCapture { walk } => self.walk_capture(walk),
-            Command::WalkSkip { walk, point } => self.walk_skip(walk, point),
-            Command::WalkRedo { walk, point } => self.walk_redo(walk, point),
-            Command::WalkSwap { walk, points } => self.walk_swap(walk, &points),
-            Command::WalkDelete { walk } => self.walk_delete(walk),
-            Command::SimRun { request } => self.sim_run(request),
-            Command::SimFit { request } => self.sim_fit(request),
-            Command::SimMap { request } => self.sim_map(request),
+            Command::WalkGoto(WalkGotoArgs { walk, step }) => self.walk_goto(walk, step),
+            Command::WalkCapture(WalkCaptureArgs { walk }) => self.walk_capture(walk),
+            Command::WalkSkip(WalkSkipArgs { walk, point }) => self.walk_skip(walk, point),
+            Command::WalkRedo(WalkRedoArgs { walk, point }) => self.walk_redo(walk, point),
+            Command::WalkSwap(WalkSwapArgs { walk, points }) => self.walk_swap(walk, &points),
+            Command::WalkDelete(WalkDeleteArgs { walk }) => self.walk_delete(walk),
+            Command::SimRun(SimRunArgs { request }) => self.sim_run(request),
+            Command::SimFit(SimFitArgs { request }) => self.sim_fit(request),
+            Command::SimMap(SimMapArgs { request }) => self.sim_map(request),
             Command::SimCancel => self.sim_cancel(),
         }
     }

@@ -2,6 +2,7 @@
 //! views.
 
 use crate::state::*;
+use ac2_proto::DelayTrackArgs;
 use ac2_proto::model::CurveRef;
 
 impl AppState {
@@ -53,10 +54,10 @@ impl AppState {
                     let what = if enabled { "on" } else { "off" };
                     self.call(
                         out,
-                        Command::DelayTrack {
+                        Command::DelayTrack(DelayTrackArgs {
                             meas: m.id,
                             enabled,
-                        },
+                        }),
                         format!("{}: tracking {what}", m.config.name),
                     );
                 }

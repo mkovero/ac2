@@ -2,7 +2,7 @@
 
 use super::builders::*;
 use super::state::*;
-use crate::ctrl::{CalSplElectricalArgs, Command, TraceImportArgs};
+use crate::ctrl::*;
 use crate::model::*;
 use crate::units::*;
 
@@ -74,23 +74,23 @@ pub fn commands() -> Vec<Command> {
         Command::MeasStart { meas: MeasId(1) },
         Command::MeasStop { meas: MeasId(1) },
         Command::MeasReset { meas: MeasId(1) },
-        Command::DelayFind {
+        Command::DelayFind(DelayFindArgs {
             meas: MeasId(1),
             band: FinderBand::Sub,
             observation: Some(Seconds(8.0)),
-        },
-        Command::DelayInsert {
+        }),
+        Command::DelayInsert(DelayInsertArgs {
             meas: MeasId(1),
             pick: DelayPick::Ranked { index: 1 },
-        },
-        Command::DelaySet {
+        }),
+        Command::DelaySet(DelaySetArgs {
             meas: MeasId(1),
             delay: Seconds(0.012_5),
-        },
-        Command::DelayTrack {
+        }),
+        Command::DelayTrack(DelayTrackArgs {
             meas: MeasId(1),
             enabled: true,
-        },
+        }),
         Command::TraceCapture {
             meas: MeasId(1),
             name: "Main L".into(),
@@ -239,10 +239,10 @@ pub fn commands() -> Vec<Command> {
                 step_s: 30,
             },
         },
-        Command::DelayNudge {
+        Command::DelayNudge(DelayNudgeArgs {
             meas: MeasId(1),
             by: Seconds(-0.25 / 48_000.0),
-        },
+        }),
         Command::RecStart {
             request: RecordRequest {
                 inputs: vec![0, 1],
@@ -446,33 +446,33 @@ pub fn commands() -> Vec<Command> {
                 at: [5.0, 12.0, 1.2],
             }],
         }),
-        Command::WalkGoto {
+        Command::WalkGoto(WalkGotoArgs {
             walk: WalkId(1),
             step: 1,
-        },
-        Command::WalkCapture { walk: WalkId(1) },
-        Command::WalkSkip {
+        }),
+        Command::WalkCapture(WalkCaptureArgs { walk: WalkId(1) }),
+        Command::WalkSkip(WalkSkipArgs {
             walk: WalkId(1),
             point: 1,
-        },
-        Command::WalkSwap {
+        }),
+        Command::WalkSwap(WalkSwapArgs {
             walk: WalkId(1),
             points: vec![2, 3],
-        },
-        Command::WalkRedo {
+        }),
+        Command::WalkRedo(WalkRedoArgs {
             walk: WalkId(1),
             point: 0,
-        },
-        Command::WalkDelete { walk: WalkId(1) },
-        Command::SimRun {
+        }),
+        Command::WalkDelete(WalkDeleteArgs { walk: WalkId(1) }),
+        Command::SimRun(SimRunArgs {
             request: super::sim::sim_request(),
-        },
-        Command::SimFit {
+        }),
+        Command::SimFit(SimFitArgs {
             request: super::sim::sim_fit_request(),
-        },
-        Command::SimMap {
+        }),
+        Command::SimMap(SimMapArgs {
             request: super::sim::sim_map_request(),
-        },
+        }),
         Command::SimCancel,
         Command::ServerNetwork {
             enabled: true,

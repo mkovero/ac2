@@ -5,6 +5,7 @@
 
 use crate::common;
 use crate::remote_inputs::{Net, client, remote, rig_with};
+use ac2_proto::{DelayFindArgs, DelaySetArgs};
 
 use std::time::{Duration, Instant};
 
@@ -172,11 +173,11 @@ fn tracked(r: &RemoteRig) -> bool {
 
 /// The first arrival of a delay find on `meas`, samples.
 fn find(c: &mut Client, meas: ac2_proto::units::MeasId) -> Option<f64> {
-    let f = c.delay_finding(Command::DelayFind {
+    let f = c.delay_finding(Command::DelayFind(DelayFindArgs {
         meas,
         band: FinderBand::Auto,
         observation: None,
-    });
+    }));
     match f.outcome {
         DelayOutcome::Accepted { first, .. } => Some(first.delay_samples),
         _ => None,
@@ -426,10 +427,10 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
         },
     });
     p.ca.ok(Command::MeasStart { meas: m.id });
-    p.ca.ok(Command::DelaySet {
+    p.ca.ok(Command::DelaySet(DelaySetArgs {
         meas: m.id,
         delay: Seconds(0.0005),
-    });
+    }));
     let fixed = delay_of(&mut p.ca, m.id);
     let arrival = found(&mut p.ca, m.id);
     let slips = remote(&mut p.ca).inputs[0].slips;

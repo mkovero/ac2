@@ -2,6 +2,7 @@
 //! delay-finding entities, and which retried requests run again, against the real daemon.
 
 use crate::common;
+use ac2_proto::{DelayFindArgs, DelayNudgeArgs, DelaySetArgs, DelayTrackArgs};
 
 use std::time::Duration;
 
@@ -365,23 +366,23 @@ fn delay_commands_commit_the_delay_entity() {
             other => panic!("{other:?}"),
         }
     };
-    let set = c.delay(Command::DelaySet {
+    let set = c.delay(Command::DelaySet(DelaySetArgs {
         meas: m.id,
         delay: Seconds(0.002),
-    });
+    }));
     let (rev, d) = delay_event(&sub);
     assert_eq!((d.rev, rev, &d), (rev, set.rev, &set));
-    let nudged = c.delay(Command::DelayNudge {
+    let nudged = c.delay(Command::DelayNudge(DelayNudgeArgs {
         meas: m.id,
         by: Seconds(0.001),
-    });
+    }));
     let (rev, d) = delay_event(&sub);
     assert_eq!((d.rev, &d), (rev, &nudged));
     assert!(nudged.rev > set.rev);
-    let tracked = c.delay(Command::DelayTrack {
+    let tracked = c.delay(Command::DelayTrack(DelayTrackArgs {
         meas: m.id,
         enabled: true,
-    });
+    }));
     let (rev, d) = delay_event(&sub);
     assert!(d.tracking && rev > nudged.rev);
     assert_eq!(tracked.rev, nudged.rev, "tracking moves no delay");
@@ -393,11 +394,11 @@ fn delay_commands_commit_the_delay_entity() {
     );
 
     c.ok(Command::MeasStart { meas: m.id });
-    let f = c.delay_finding(Command::DelayFind {
+    let f = c.delay_finding(Command::DelayFind(DelayFindArgs {
         meas: m.id,
         band: FinderBand::Auto,
         observation: None,
-    });
+    }));
     assert_eq!(f.meas, m.id);
     sub.event(
         T,
@@ -405,10 +406,10 @@ fn delay_commands_commit_the_delay_entity() {
     )
     .expect("the finding's event");
     assert_eq!(c.state().delay_finding(m.id), Some(&f));
-    c.delay(Command::DelaySet {
+    c.delay(Command::DelaySet(DelaySetArgs {
         meas: m.id,
         delay: Seconds(0.001),
-    });
+    }));
     sub.event(
         T,
         |e| matches!(e.change, Change::DelayFinding(Patch::Deleted(x)) if x == m.id),

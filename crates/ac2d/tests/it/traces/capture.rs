@@ -1,6 +1,7 @@
 //! Capture, averaging, math traces, export/import of stored traces, and transfer IRs.
 
 use super::*;
+use ac2_proto::DelaySetArgs;
 
 #[test]
 fn capture_average_math_export_import() {
@@ -45,10 +46,10 @@ fn capture_average_math_export_import() {
     // Aligned capture into slot 2.
     let delay = f64::from(ACOUSTIC_DELAY) / f64::from(FS);
     let rev = c
-        .delay(Command::DelaySet {
+        .delay(Command::DelaySet(DelaySetArgs {
             meas: MeasId(1),
             delay: Seconds(delay),
-        })
+        }))
         .rev
         .0;
     settle(&mut r.d, c, &r.sub, r.tok, rev);
@@ -300,10 +301,10 @@ fn transfer_capture_keeps_its_ir() {
 
     // Aligned: the arrival moves to time zero with the inserted delay.
     let rev = c
-        .delay(Command::DelaySet {
+        .delay(Command::DelaySet(DelaySetArgs {
             meas: MeasId(1),
             delay: Seconds(path_s),
-        })
+        }))
         .rev
         .0;
     settle(&mut r.d, c, &r.sub, r.tok, rev);

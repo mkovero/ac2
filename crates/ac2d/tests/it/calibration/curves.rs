@@ -1,6 +1,7 @@
 //! Two curves of one mic switched on an input.
 
 use super::*;
+use ac2_proto::DelaySetArgs;
 
 /// Two curves of one capsule (beyerdynamic MM1, 0° and 90° incidence, the manufacturer's
 /// files): labels from the files, the first import chosen on the input, the second not;
@@ -30,10 +31,10 @@ async fn two_curves_of_one_mic_switched_on_an_input() {
         .measurement();
     c.call(Command::MeasStart { meas: m.id }).await.unwrap();
     c.subscribe(Subscription::Meas(m.id)).unwrap();
-    c.call(Command::DelaySet {
+    c.call(Command::DelaySet(DelaySetArgs {
         meas: m.id,
         delay: Seconds(f64::from(ACOUSTIC_DELAY) / f64::from(FS)),
-    })
+    }))
     .await
     .unwrap();
     const MIC: &str = "MM1 34804";

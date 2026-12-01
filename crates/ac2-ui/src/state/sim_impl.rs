@@ -8,6 +8,7 @@ use ac2_proto::model::{
     SimStatus, WalkKind, WalkState,
 };
 use ac2_proto::units::{Seconds, WalkId};
+use ac2_proto::{SimFitArgs, SimMapArgs, SimRunArgs};
 
 /// The speaker markers of `plan`, by name: the sources a simulation of it has.
 pub(super) fn speakers(plan: &PlanSpec) -> Vec<String> {
@@ -70,14 +71,14 @@ impl AppState {
         let what = format!("simulate {plan}");
         self.call(
             out,
-            Command::SimRun {
+            Command::SimRun(SimRunArgs {
                 request: SimRequest {
                     plan,
                     sources,
                     receivers: SimReceivers::Walk { walk },
                     settings: SimSettings::default(),
                 },
-            },
+            }),
             what,
         );
     }
@@ -125,13 +126,13 @@ impl AppState {
             .map_or_else(|| "the walk".to_owned(), |w| w.name.clone());
         self.call(
             out,
-            Command::SimFit {
+            Command::SimFit(SimFitArgs {
                 request: SimFitRequest {
                     walk,
                     source,
                     settings: SimSettings::default(),
                 },
-            },
+            }),
             format!("fit the simulation to {name}"),
         );
     }
@@ -145,7 +146,7 @@ impl AppState {
         let what = format!("map coverage of {plan}");
         self.call(
             out,
-            Command::SimMap {
+            Command::SimMap(SimMapArgs {
                 request: SimMapRequest {
                     plan,
                     sources,
@@ -154,7 +155,7 @@ impl AppState {
                     window: Seconds(SimMapRequest::DEFAULT_WINDOW_S),
                     image_order: SimMapRequest::DEFAULT_IMAGE_ORDER,
                 },
-            },
+            }),
             what,
         );
     }

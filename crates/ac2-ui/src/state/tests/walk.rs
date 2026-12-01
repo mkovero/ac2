@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::walk_setup::PlanMsg;
+use ac2_proto::{WalkCaptureArgs, WalkGotoArgs, WalkRedoArgs, WalkSkipArgs, WalkSwapArgs};
 use ac2_scene::walk::SweepAt;
 use ac2_scene::walk::setup::{EditorField, Layer, SetupField};
 
@@ -350,41 +351,41 @@ fn the_walk_pane_actions_drive_the_walk() {
         _ => panic!("{r:?}"),
     };
     let (c, what) = only(run(&mut t, CommandId::WalkCapture));
-    assert_eq!(c, Command::WalkCapture { walk: WalkId(1) });
+    assert_eq!(c, Command::WalkCapture(WalkCaptureArgs { walk: WalkId(1) }));
     assert_eq!(what, "Mains captured at P2");
     let (c, _) = only(run(&mut t, CommandId::WalkNext));
     assert_eq!(
         c,
-        Command::WalkGoto {
+        Command::WalkGoto(WalkGotoArgs {
             walk: WalkId(1),
             step: 2
-        }
+        })
     );
     let (c, _) = only(run(&mut t, CommandId::WalkPrev));
     assert_eq!(
         c,
-        Command::WalkGoto {
+        Command::WalkGoto(WalkGotoArgs {
             walk: WalkId(1),
             step: 0
-        }
+        })
     );
     // The mic at a pending point: the redo is of the last one captured before it.
     let (c, what) = only(run(&mut t, CommandId::WalkRedo));
     assert_eq!(
         c,
-        Command::WalkRedo {
+        Command::WalkRedo(WalkRedoArgs {
             walk: WalkId(1),
             point: 0
-        }
+        })
     );
     assert!(what.contains("out of the average"), "{what}");
     let (c, _) = only(run(&mut t, CommandId::WalkSkip));
     assert_eq!(
         c,
-        Command::WalkSkip {
+        Command::WalkSkip(WalkSkipArgs {
             walk: WalkId(1),
             point: 1
-        }
+        })
     );
     // One mic: no other to trade places with.
     assert!(calls(&run(&mut t, CommandId::WalkSwap)).is_empty());
@@ -475,15 +476,15 @@ fn a_walk_with_two_mics() {
         _ => panic!("{r:?}"),
     };
     let (c, what) = only(run(&mut t, CommandId::WalkCapture));
-    assert_eq!(c, Command::WalkCapture { walk: WalkId(1) });
+    assert_eq!(c, Command::WalkCapture(WalkCaptureArgs { walk: WalkId(1) }));
     assert_eq!(what, "Mains captured at P4, P3");
     let (c, what) = only(run(&mut t, CommandId::WalkSwap));
     assert_eq!(
         c,
-        Command::WalkSwap {
+        Command::WalkSwap(WalkSwapArgs {
             walk: WalkId(1),
             points: vec![3, 2]
-        }
+        })
     );
     assert_eq!(what, "Mains: move Main R to P4, Main L to P3");
     // The skip: which point, the whole step first.
@@ -501,10 +502,10 @@ fn a_walk_with_two_mics() {
     let (c, _) = only(t.key("Enter"));
     assert_eq!(
         c,
-        Command::WalkSkip {
+        Command::WalkSkip(WalkSkipArgs {
             walk: WalkId(1),
             point: 2
-        }
+        })
     );
     // Esc closes the chooser, nothing sent.
     run(&mut t, CommandId::WalkSkip);

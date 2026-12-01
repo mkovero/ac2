@@ -14,6 +14,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
+use ac2_proto::DelaySetArgs;
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -140,10 +141,10 @@ fn rig() -> Rig {
     c.ok(Command::MeasCreate {
         config: transfer("Main L"),
     });
-    c.ok(Command::DelaySet {
+    c.ok(Command::DelaySet(DelaySetArgs {
         meas: MeasId(1),
         delay: Seconds(f64::from(ACOUSTIC_DELAY) / f64::from(FS)),
-    });
+    }));
     c.ok(Command::MeasStart { meas: MeasId(1) });
     let tok = c.acquire();
     c.arm_fire(
