@@ -325,7 +325,7 @@ fn transfer_view_range_band() {
         spread: RangeSpread::of(8),
         band: Some(&band),
     });
-    let mut view = ViewState {
+    let view = ViewState {
         cursor_hz: Some(1000.0),
         ..ViewState::default()
     };
