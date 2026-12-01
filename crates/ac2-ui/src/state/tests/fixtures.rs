@@ -1,6 +1,6 @@
 //! Fixtures for the state tests: the stream dialog and its devices, sweeps, the mic
-//! calibration views and SPL meters with their Leq data. `pub(super)`: every area of
-//! `state::tests` reaches them through `super::*`.
+//! calibration views and SPL meters with their Leq data, stored traces, mics and delay
+//! findings. `pub(super)`: every area of `state::tests` reaches them through `super::*`.
 
 use super::*;
 
@@ -385,4 +385,211 @@ pub(super) fn leq_data_of(
         grids: Default::default(),
         drained: Instant::now(),
     }))
+}
+
+pub(super) fn smoothing(f: SmoothingFraction, mode: SmoothingMode) -> Option<Smoothing> {
+    Some(Smoothing { fraction: f, mode })
+}
+
+/// The TraceUpdate a reply carries, with its toast text.
+pub(super) fn trace_update(r: &[Request]) -> (TraceId, TraceEdit, String) {
+    match r {
+        [
+            Request::Call {
+                cmd: Command::TraceUpdate { trace, edit },
+                what,
+            },
+        ] => (*trace, edit.clone(), what.clone()),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A capture filed under Main L (1), as the daemon files captures: the transfer pane draws
+/// it while it shows Main L.
+pub(super) fn captured(id: u32, slot: Option<u8>, epoch: u32) -> TraceMeta {
+    let mut t = stored(id, slot, epoch);
+    t.edit.owner = TraceOwner::Meas { meas: MeasId(1) };
+    t
+}
+
+/// A stored transfer trace under Imported: the transfer pane leaves it out ([`captured`] is
+/// one it draws while it shows Main L).
+pub(super) fn stored(id: u32, slot: Option<u8>, epoch: u32) -> TraceMeta {
+    TraceMeta {
+        id: TraceId(id),
+        edit: TraceEdit {
+            owner: ac2_proto::model::TraceOwner::Imported,
+            name: format!("t{id}"),
+            colour: Rgb { r: 1, g: 2, b: 3 },
+            visible: true,
+            locked: false,
+            order: id,
+            offset: Db(0.0),
+            polarity: Polarity::Normal,
+            delay_nudge: Seconds(0.0),
+            slot,
+            smoothing: None,
+        },
+        kind: TraceKind::Transfer,
+        source: TraceSource::Captured {
+            meas: MeasId(1),
+            meas_name: "Main L".into(),
+            epoch: StreamEpoch(epoch),
+            at_sample: SampleIndex(0),
+        },
+        grid_id: ac2_proto::GridId(1),
+        delay: Seconds(0.0),
+        depth: Some(DepthPolicy::EqualConfidence),
+        lf_window: Some(ac2_proto::model::LfWindow::Standard),
+        cal: CalState::Uncalibrated,
+        mic: None,
+        mic_curve: None,
+        created_at: WallNs(0),
+        eq_in: Vec::new(),
+        position: None,
+        captured_unsettled: false,
+        superseded: false,
+    }
+}
+
+pub(super) fn curve_ref(label: &str) -> MicCurveRef {
+    MicCurveRef {
+        label: label.into(),
+        file_name: format!("{label}.txt"),
+        content_hash: "0".into(),
+        points: 2,
+        f_lo: Hz(20.0),
+        f_hi: Hz(20_000.0),
+        imported_at: WallNs(0),
+        stated_sensitivity: Some(15.0),
+    }
+}
+
+/// MM1 34804 with its 0° and 90° curves.
+pub(super) fn mm1() -> Mic {
+    Mic {
+        name: "MM1 34804".into(),
+        curves: vec![curve_ref("0°"), curve_ref("90°")],
+    }
+}
+
+pub(super) fn with_traces(traces: Vec<TraceMeta>) -> ConnEvent {
+    let mut s = daemon_state();
+    s.traces = traces;
+    mirror(s)
+}
+
+/// `with_traces` with the sweep measurement that owns the `sweep_meta` runs listed too.
+pub(super) fn with_sweeps(traces: Vec<TraceMeta>) -> ConnEvent {
+    let mut s = daemon_state();
+    s.measurements.push(sweep_measurement());
+    s.traces = traces;
+    mirror(s)
+}
+
+/// The sweep measurement the dialog makes in the sweep tests, as the mirror lists it: the
+/// owner of every `sweep_meta` run.
+pub(super) fn sweep_measurement() -> Measurement {
+    meas(
+        5,
+        "Sweep 1",
+        MeasKind::Sweep {
+            config: SweepConfig {
+                reference_input: 0,
+                measurement_inputs: vec![1],
+                outputs: vec![0],
+                level: Dbfs(-50.0),
+                sweep: EssSpec::with_fades(Hz(20.0), Hz(20_000.0), Seconds(3.0)),
+                repeats: 1,
+                gate: None,
+                tail: Some(Seconds(1.0)),
+                lf_harmonics: ac2_proto::model::LfHarmonics::Standard,
+                resolution: ac2_proto::model::Resolution::FortyEighth,
+            },
+        },
+    )
+}
+
+impl T {
+    pub(super) fn tick(&mut self, now_s: f64) {
+        let keys = self.keys.clone();
+        self.st.apply(Msg::Tick { now_s, dt_s: 0.016 }, &keys);
+    }
+}
+
+pub(super) fn arrival(ms: f64, level: f64) -> DelayArrival {
+    DelayArrival {
+        delay: Seconds(ms / 1000.0),
+        delay_samples: ms * 48.0,
+        level: Db(level),
+        phase: Degrees(0.0),
+        uncertainty_samples: 0.2,
+        misfit: 0.0,
+        refined: true,
+    }
+}
+
+pub(super) fn finding(outcome: DelayOutcome) -> Box<DelayFinding> {
+    Box::new(DelayFinding {
+        meas: MeasId(1),
+        outcome,
+        confidence: DelayConfidence {
+            psr_db: Some(Db(20.0)),
+            psr_acq_db: None,
+            band_snr_db: Some(Db(25.0)),
+            excited_fraction: Some(1.0),
+            uncertainty_samples: Some(0.2),
+            pulse_width_samples: None,
+            period: None,
+        },
+        band: DelayBand::Full,
+        observation: Seconds(0.25),
+        candidates: vec![],
+        found_at: WallNs(0),
+    })
+}
+
+pub(super) fn ambiguous() -> Box<DelayFinding> {
+    finding(DelayOutcome::Ambiguous {
+        reasons: vec![AmbiguityReason::BorderlineLevel],
+        ranked: vec![
+            arrival(12.5, -11.5),
+            arrival(12.7, 0.0),
+            arrival(13.4, -6.0),
+        ],
+        strongest: arrival(12.7, 0.0),
+    })
+}
+
+pub(super) fn found(t: &mut T, pick: DelayPick, f: Box<DelayFinding>) -> Vec<Request> {
+    t.conn(ConnEvent::DelayFound {
+        meas: MeasId(1),
+        pick,
+        finding: f,
+    })
+}
+
+pub(super) fn inserted(r: &[Request]) -> Option<DelayPick> {
+    match r {
+        [
+            Request::Call {
+                cmd:
+                    Command::DelayInsert {
+                        meas: MeasId(1),
+                        pick,
+                    },
+                ..
+            },
+        ] => Some(*pick),
+        _ => None,
+    }
+}
+
+pub(super) fn prompt_text(t: &mut T, c: CommandId, text: &str) -> Vec<Request> {
+    t.st.apply(Msg::Command(c), &t.keys);
+    if let Overlay::Prompt(p) = &mut t.st.overlay {
+        p.text.clear();
+    }
+    t.text(text);
+    t.key("Enter")
 }
