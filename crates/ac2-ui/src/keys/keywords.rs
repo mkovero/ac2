@@ -303,7 +303,9 @@ impl CommandId {
             C::DynamicsCycleA | C::DynamicsCycleB => &["dynamics", "compare", "input", "curve"],
             C::DynamicsThd => &["dynamics", "distortion", "harmonics", "gain reduction"],
             C::DynamicsAllLevels => &["dynamics", "release", "levels", "family"],
-            C::LevelsReset | C::LevelsResetAll => &["peak", "ppm", "clear", "overs", "max"],
+            C::LevelsReset | C::LevelsResetAll => &[
+                "peak", "ppm", "clear", "overs", "max", "loudness", "lufs", "levels",
+            ],
         }
     }
 }

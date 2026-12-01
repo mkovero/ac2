@@ -381,8 +381,8 @@ commands! {
     DynamicsThd => "dynamics_thd", "Gain reduction or THD", [Dynamics];
     DynamicsAllLevels => "dynamics_all_levels", "Every level of A", [Dynamics];
 
-    LevelsReset => "levels_reset", "Reset overs, max, loudness", [Programme, Inputs];
-    LevelsResetAll => "levels_reset_all", "Reset every input", [Programme, Inputs];
+    LevelsReset => "levels_reset", "Reset input meters", [Programme, Inputs];
+    LevelsResetAll => "levels_reset_all", "Reset every input's meters", [Programme, Inputs];
 
     Walks => "walks", "Spatial walk…", [Global];
     WalkCapture => "walk_capture", "Capture here and go on", [Walk];

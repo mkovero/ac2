@@ -5182,15 +5182,15 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 |---|---|---|
 | `G` | Next view | `next_view` |
 | `Shift+G` | Previous view | `prev_view` |
-| `R` | Reset overs, max, loudness | `levels_reset` |
-| `Shift+R` | Reset every input | `levels_reset_all` |
+| `R` | Reset input meters | `levels_reset` |
+| `Shift+R` | Reset every input's meters | `levels_reset_all` |
 
 #### Inputs list row
 
 | Keys | Command | `keys.toml` |
 |---|---|---|
-| `R` | Reset overs, max, loudness | `levels_reset` |
-| `Shift+R` | Reset every input | `levels_reset_all` |
+| `R` | Reset input meters | `levels_reset` |
+| `Shift+R` | Reset every input's meters | `levels_reset_all` |
 
 #### Spectrum / RTA: 3D spectrograph
 
