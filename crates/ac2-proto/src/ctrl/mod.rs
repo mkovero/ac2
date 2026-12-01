@@ -12,7 +12,8 @@ mod warning;
 
 pub use command::{
     CalCurveImportArgs, CalSplElectricalArgs, Command, DynamicsEnvelopeArgs, DynamicsRunArgs,
-    SweepRunArgs, TraceImportArgs, WalkNewArgs, WalkUpdateArgs,
+    MeasCoherenceMaskArgs, MeasPhaseReferenceArgs, MeasPolarityArgs, SplBandLogGetArgs,
+    SweepRunArgs, TraceImportArgs, TraceTargetArgs, WalkNewArgs, WalkUpdateArgs,
 };
 pub use error::{ErrorCode, ErrorDetail, ImportProblem, MicCurveFileReason, ProtoError};
 pub use reply::{Reply, ReplyBody, Welcome};

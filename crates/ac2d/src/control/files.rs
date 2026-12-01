@@ -11,9 +11,9 @@ use std::path::{Path, PathBuf};
 
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
-    Delay, GenAction, ImportFormat, ImportRole, MeasKind, MeasScope, Measurement, RemoteInput,
-    Salvage, SalvageRefusal, SessionFile, SessionOrigin, SessionRef, Stream, StreamConfig,
-    SweepFailure, TraceKind, TraceOwner,
+    Delay, GenAction, ImportFormat, ImportRole, MeasKind, MeasScope, Measurement, Polarity,
+    RemoteInput, Salvage, SalvageRefusal, SessionFile, SessionOrigin, SessionRef, Stream,
+    StreamConfig, SweepFailure, TraceKind, TraceOwner,
 };
 use ac2_proto::units::{Db, MeasId, Rev, Seconds, StreamEpoch, TransferId, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, ProtoError, ReplyBody};
@@ -635,6 +635,9 @@ impl Control {
                 .filter(|c| c.is_valid() && !matches!(sm.config.kind, MeasKind::Math { .. }));
             // A layout no client could draw is no layout.
             let layout = sm.layout.filter(|l| l.check().is_ok());
+            // Only a transfer curve has a phase and a coherence to set: a curve setting on
+            // another kind is one no command could set, so none.
+            let transfer = matches!(sm.config.kind, MeasKind::Transfer { .. });
             let mut meas = Measurement {
                 id: sm.id,
                 config: sm.config,
@@ -650,6 +653,15 @@ impl Control {
                 offset: Some(sm.offset)
                     .filter(|o| Measurement::offset_ok(*o))
                     .unwrap_or(Db(0.0)),
+                polarity: if transfer {
+                    sm.polarity
+                } else {
+                    Polarity::Normal
+                },
+                coherence_mask: sm
+                    .coherence_mask
+                    .filter(|b| transfer && Measurement::coherence_mask_ok(*b)),
+                phase_reference: sm.phase_reference.filter(|_| transfer),
                 eq: sm.eq,
             };
             self.ensure_spl_log(&meas, None);

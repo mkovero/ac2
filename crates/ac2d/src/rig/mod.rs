@@ -69,6 +69,9 @@ impl RigMeter {
             colour: self.colour,
             layout: self.layout.clone(),
             offset: Db(0.0),
+            polarity: ac2_proto::model::Polarity::Normal,
+            coherence_mask: None,
+            phase_reference: None,
             eq: Vec::new(),
             // An SPL meter makes no runs.
             next_run: 1,

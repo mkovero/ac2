@@ -60,7 +60,7 @@ use ac2_proto::spl_log::{self, SplLogInfo};
 /// `format` of every manifest.
 pub const FORMAT: &str = "ac2-session";
 /// The one manifest version this build reads and writes.
-pub const VERSION: u32 = 52;
+pub const VERSION: u32 = 53;
 /// Manifest file name.
 pub const MANIFEST: &str = "session.json";
 /// The autosave's previous manifest, beside [`MANIFEST`].
@@ -87,6 +87,12 @@ pub struct SavedMeasurement {
     pub layout: Option<PaneLayout>,
     /// Display offset of its live curves.
     pub offset: Db,
+    /// Polarity of its live curve (a transfer measurement's).
+    pub polarity: ac2_proto::model::Polarity,
+    /// The coherence under which the panes it leads leave a transfer curve's columns out.
+    pub coherence_mask: Option<f64>,
+    /// The curve the panes it leads refer phase to.
+    pub phase_reference: Option<ac2_proto::model::CurveRef>,
     /// EQ what-if sets (their filter curves are recomputed on load).
     pub eq: Vec<ac2_proto::model::EqSet>,
     /// The number its next sweep or dynamics run takes: past every run it has made, those

@@ -241,6 +241,9 @@ SPL_MEASUREMENT = {
     "colour": None,
     "layout": None,
     "offset": 0.0,
+    "polarity": "normal",
+    "coherence_mask": None,
+    "phase_reference": None,
     "eq": [],
 }
 
@@ -482,7 +485,10 @@ def measurement():
         "grid_id": p.grid_id(LOG_GRID),
         "colour": {"type": "hue", "index": 5},
         "layout": PANE_LAYOUT,
-            "offset": 0.0,
+        "offset": 0.0,
+        "polarity": "inverted",
+        "coherence_mask": 0.5,
+        "phase_reference": {"type": "live", "meas": 2},
         "eq": [],
     }
 
@@ -520,6 +526,9 @@ MATH_MEASUREMENT = {
     "colour": None,
     "layout": None,
     "offset": 0.0,
+    "polarity": "normal",
+    "coherence_mask": None,
+    "phase_reference": None,
     "eq": [],
 }
 
@@ -583,6 +592,9 @@ SWEEP_MEASUREMENT = {
     "colour": {"type": "neutral"},
     "layout": None,
     "offset": 0.0,
+    "polarity": "normal",
+    "coherence_mask": None,
+    "phase_reference": None,
     "eq": [],
 }
 
@@ -955,6 +967,13 @@ def requests():
             115,
             "rec.delete",
             {"recording": {"type": "name", "name": "rec-2026-11-25T20-14-03Z"}},
+        ),
+        req(117, "meas.polarity", {"meas": 4, "polarity": "inverted"}),
+        req(118, "meas.coherence_mask", {"meas": 4, "below": 0.5}),
+        req(
+            119,
+            "meas.phase_reference",
+            {"meas": 4, "reference": {"type": "trace", "trace": 7}},
         ),
     ]
 

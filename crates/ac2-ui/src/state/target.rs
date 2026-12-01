@@ -42,7 +42,11 @@ impl AppState {
         let name = name(&curve);
         let owner = self.curve_owner();
         let what = ac2_scene::target_curve::added(&name, self.owner_name(owner).as_deref());
-        self.call(out, Command::TraceTarget { curve, name, owner }, what);
+        self.call(
+            out,
+            Command::TraceTarget(ac2_proto::TraceTargetArgs { curve, name, owner }),
+            what,
+        );
     }
 
     /// Where a new target curve is listed: the transfer or sweep measurement of the selected

@@ -8,7 +8,7 @@ use std::time::Instant;
 use ac2_client::TopicFrame;
 use ac2_proto::FrameData;
 use ac2_proto::frame::ProtectionFlags;
-use ac2_proto::model::{MeasKind, Measurement, PhaseBasis, Polarity};
+use ac2_proto::model::{MeasKind, Measurement, PhaseBasis};
 use ac2_proto::topic::{Stream, Topic};
 use ac2_proto::units::{MeasId, WallNs};
 use ac2_scene::banner::{Status, no_delay_estimate};
@@ -518,13 +518,8 @@ fn with_transfer<R>(
             colours.meas(l.meas.id),
             freshness(st, l.tf),
         );
-        let e = st.edit(l.meas.id);
         t.offset_db = st.meas_offset(l.meas.id);
-        t.polarity = if e.inverted {
-            Polarity::Inverted
-        } else {
-            Polarity::Normal
-        };
+        t.polarity = l.meas.polarity;
         t.note = eq_prediction_note(st, l.meas)
             .or_else(|| math_status(st, l.meas, &l.tf.frame.data).map(|a| a.tag()));
         t.compared = st.live_compared_on(PaneKind::Transfer, l.meas, pane);

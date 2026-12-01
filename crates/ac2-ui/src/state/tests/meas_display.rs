@@ -499,7 +499,7 @@ fn a_transfer_holds_its_highest_shown_magnitude() {
     transfer_frame(&mut t, 1, 0.0, 1.0);
     assert_eq!(hold(&t), None, "no hold while the mode is off");
     assert!(scene(&t).extremes.is_none(), "nor any tracking");
-    t.st.view.tf.coherence.blank_below = Some(0.5);
+    t.set_mask(MeasId(1), Some(0.5));
     t.key_answered("P");
     assert_eq!(mode(&t), Some(PeakMode::Hold));
     transfer_frame(&mut t, 2, 3.0, 1.0);

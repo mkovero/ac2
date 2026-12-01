@@ -497,12 +497,12 @@ pub(super) fn handle(
             let (c, o) = (client.clone(), out.clone());
             tokio::spawn(async move {
                 let result = c
-                    .call(Command::SplBandLogGet {
+                    .call(Command::SplBandLogGet(ac2_proto::SplBandLogGetArgs {
                         meas: ask.meas,
                         from: ask.from,
                         until: ask.until,
                         step: None,
-                    })
+                    }))
                     .await
                     .and_then(
                         |r| expect_body!("spl.band_log_get", r, ReplyBody::SplBandLog(l) => l),

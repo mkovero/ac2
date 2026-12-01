@@ -159,9 +159,6 @@ fn selection_and_choices_stay_with_their_rig() {
     to(&mut t, PUPU, mirror(with_spl()));
     t.st.others.background[0].selected = Some(MeasId(4));
     t.st.others.background[0].hidden_meas.insert(MeasId(2));
-    t.st.others.background[0]
-        .edits
-        .insert(MeasId(1), LiveEdit { inverted: true });
     assert_eq!(t.st.rig.selected, Some(MeasId(1)));
     t.st.apply(Msg::SelectMeas(MeasId(2)), &t.keys);
     assert_eq!(t.st.rig.selected, Some(MeasId(2)));
@@ -170,15 +167,11 @@ fn selection_and_choices_stay_with_their_rig() {
     let p = pupu(&t);
     assert_eq!(p.selected, Some(MeasId(4)));
     assert!(p.hidden_meas.contains(&MeasId(2)));
-    assert_eq!(p.edits.get(&MeasId(1)), Some(&LiveEdit { inverted: true }));
     assert!(t.st.rig.hidden_meas.is_empty());
-    // Pupu's daemon drops measurement 1: pupu's edit of it goes, the active rig's stays.
-    let had = t.st.rig.edits.get(&MeasId(1)).copied();
+    // Pupu's daemon drops measurement 1: the active rig's selection stays.
     let mut s = with_spl();
     s.measurements.retain(|m| m.id != MeasId(1));
     to(&mut t, PUPU, mirror(s));
-    assert!(!pupu(&t).edits.contains_key(&MeasId(1)));
-    assert_eq!(t.st.rig.edits.get(&MeasId(1)).copied(), had);
     assert_eq!(t.st.rig.selected, Some(MeasId(2)));
 }
 

@@ -353,9 +353,23 @@ fn transfer_commands() {
             ..
         }]
     ));
-    // U / J are display edits, not commands.
-    assert!(t.key("U").is_empty());
-    assert!(t.st.edit(MeasId(1)).inverted);
+    // U: the live curve's polarity, kept by the daemon with the measurement.
+    let r = t.key("U");
+    assert!(
+        matches!(
+            r.as_slice(),
+            [Request::Call {
+                cmd: Command::MeasPolarity(ac2_proto::MeasPolarityArgs {
+                    meas: MeasId(1),
+                    polarity: Polarity::Inverted
+                }),
+                ..
+            }]
+        ),
+        "{r:?}"
+    );
+    t.answer(&r);
+    assert_eq!(t.st.meas(MeasId(1)).unwrap().polarity, Polarity::Inverted);
     t.type_key("J", "j");
     t.text("+3,5 dB");
     let r = t.key("Enter");
@@ -442,9 +456,11 @@ fn transfer_commands() {
     );
     // View toggles. The coherence mask is the palette's: B is no key here.
     t.key("B");
-    assert_eq!(t.st.view.tf.coherence.blank_below, None);
-    t.st.apply(Msg::Command(CommandId::CoherenceMask), &t.keys.clone());
-    assert_eq!(t.st.view.tf.coherence.blank_below, Some(0.3));
+    assert_eq!(t.st.meas(MeasId(1)).unwrap().coherence_mask, None);
+    let r =
+        t.st.apply(Msg::Command(CommandId::CoherenceMask), &t.keys.clone());
+    t.answer(&r);
+    assert_eq!(t.st.meas(MeasId(1)).unwrap().coherence_mask, Some(0.3));
     // Shift+P steps wrapped → unwrapped → group delay → wrapped.
     t.key("Shift+P");
     assert!(matches!(t.st.modes().phase, PhaseView::Unwrapped { .. }));
@@ -459,10 +475,11 @@ fn transfer_commands() {
         t.st.modes().coherence_placement,
         ac2_scene::view::CoherencePlacement::OverlayOnMagnitude
     );
-    t.key("E");
+    let r = t.key("E");
+    t.answer(&r);
     assert_eq!(
-        t.st.view.tf.phase_reference,
-        Some(TraceKey::Live(MeasId(1)))
+        t.st.meas(MeasId(1)).unwrap().phase_reference,
+        Some(ac2_proto::model::CurveRef::Live { meas: MeasId(1) })
     );
     // Z asks which target curve; Average with no stored traces says what it needs.
     assert!(t.key("Z").is_empty());

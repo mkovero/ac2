@@ -217,13 +217,9 @@ impl AppState {
                     self.rig.choice.standin = self.rig.selected;
                 }
                 self.rig.keep_listed(reborn, keep);
-                if let Some(TraceKey::Stored(r)) = self.view.tf.phase_reference
-                    && !self
-                        .daemon()
-                        .is_some_and(|st| st.traces.iter().any(|t| t.id == r))
-                {
-                    self.view.tf.phase_reference = None;
-                }
+                // A coherence mask changed shows other columns: the bands fold again at
+                // once, as a stopped measurement brings no frame to fold them.
+                self.refold_min_max();
                 self.rig.follow_spectrum_starts();
                 // Before the bin a sine is on is checked: the daemon's settings are the
                 // live ones while this client's lease is armed or playing.
@@ -734,9 +730,8 @@ impl RigState {
 
     /// Folds each newest frame into the hold of the measurements whose peak mode holds (P),
     /// from when it went on: a spectrum's or an RTA's level, a transfer function's
-    /// magnitude where it is drawn (`blank_below`: the coherence threshold under which it
-    /// is not).
-    pub(super) fn fold_peaks(&mut self, d: &DataSnapshot, blank_below: Option<f32>) {
+    /// magnitude where its own panes draw it (its coherence mask leaves columns out).
+    pub(super) fn fold_peaks(&mut self, d: &DataSnapshot) {
         use ac2_proto::FrameData;
         // Held only for the measurements whose peak hold is on (P), from when it went on.
         let held: BTreeSet<MeasId> = self
@@ -755,6 +750,7 @@ impl RigState {
                 FrameData::Spec(f) => (f.meas, &f.level, None),
                 FrameData::Rta(f) => (f.meas, &f.level, Some(f.validity.as_slice())),
                 FrameData::Tf(f) if held.contains(&f.meas) => {
+                    let blank_below = self.blank_below(f.meas);
                     shown = ac2_scene::trace::shown_magnitude(&f.mag, &f.coh, blank_below);
                     (f.meas, &shown, Some(f.validity.as_slice()))
                 }
@@ -897,12 +893,11 @@ impl RigState {
         self.stimulus.stop_rev = None;
     }
 
-    /// Drops what is kept by an id the mirror no longer lists: live edits, folds, fetched
+    /// Drops what is kept by an id the mirror no longer lists: folds, fetched
     /// traces, the selected trace. `reborn`: another daemon numbers afresh, so no fold
     /// carries over; `keep`: a measurement made here, not listed yet.
     pub(super) fn keep_listed(&mut self, reborn: bool, keep: Option<MeasId>) {
         let ids: Vec<MeasId> = self.measurements().iter().map(|m| m.id).collect();
-        self.edits.retain(|k, _| ids.contains(k));
         // A fold belongs to the measurement folded: one listed later under its id
         // (a session loaded, a daemon numbering afresh) starts unfolded.
         self.collapsed.retain(|g| match g {

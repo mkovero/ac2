@@ -84,7 +84,11 @@ fn offset_steps_change_the_selected_trace() {
     let (_, edit, what) = trace_update(&t.key("Alt+Home"));
     assert_eq!(edit.offset, Db(0.0));
     assert_eq!(what, "slot 2 (t13): no offset");
-    assert_eq!(t.st.edit(MeasId(1)), LiveEdit::default(), "live untouched");
+    assert_eq!(
+        t.st.meas(MeasId(1)).map(|m| m.polarity),
+        Some(Polarity::Normal),
+        "live untouched"
+    );
 
     // Tenths stay tenths however many steps.
     t.conn(with_traces(vec![

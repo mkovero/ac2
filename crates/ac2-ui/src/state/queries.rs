@@ -375,10 +375,6 @@ impl AppState {
         self.meas(id).map_or(0.0, |m| m.offset.0)
     }
 
-    pub fn edit(&self, id: MeasId) -> LiveEdit {
-        self.rig.edits.get(&id).copied().unwrap_or_default()
-    }
-
     /// Stored trace metadata as mirrored (edits, slots and visibility are the daemon's).
     pub fn stored_traces(&self) -> Vec<&TraceMeta> {
         let mut v: Vec<&TraceMeta> = self
@@ -495,7 +491,6 @@ impl AppState {
         self.measurements()
             .into_iter()
             .map(|m| {
-                let e = self.edit(m.id);
                 let expression = match &m.config.kind {
                     MeasKind::Math { config } => {
                         Some(ac2_scene::math::expression(&config.expr, |o| {
@@ -509,7 +504,7 @@ impl AppState {
                     delay: self.delay(m.id),
                     expression,
                     offset_db: m.offset.0,
-                    inverted: e.inverted,
+                    inverted: m.polarity == ac2_proto::model::Polarity::Inverted,
                     hidden: self.meas_hidden(m),
                     color: colours.meas(m.id),
                     cue: self

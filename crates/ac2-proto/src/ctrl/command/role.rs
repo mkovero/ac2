@@ -100,6 +100,9 @@ impl Command {
             | Self::MeasUpdate { .. }
             | Self::MeasColour { .. }
             | Self::MeasOffset { .. }
+            | Self::MeasPolarity { .. }
+            | Self::MeasCoherenceMask { .. }
+            | Self::MeasPhaseReference { .. }
             | Self::MeasLayout { .. }
             | Self::MeasDelete { .. }
             | Self::MeasEq { .. }

@@ -263,7 +263,11 @@ fn average_takes_the_shown_stored_traces() {
     assert_eq!(*reference, DelayReference::Trace { trace: TraceId(5) });
     assert_eq!(name, "avg S1+S2");
     // The phase reference (decision 8b) wins when it is one of them.
-    t.st.view.tf.phase_reference = Some(TraceKey::Stored(TraceId(4)));
+    t.remirror(|s| {
+        for m in s.measurements.iter_mut().filter(|m| m.id == MeasId(1)) {
+            m.phase_reference = Some(ac2_proto::model::CurveRef::Trace { trace: TraceId(4) });
+        }
+    });
     let r =
         t.st.apply(Msg::Command(CommandId::Average), &t.keys.clone());
     assert!(matches!(

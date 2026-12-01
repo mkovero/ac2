@@ -1,13 +1,17 @@
 //! Every ctrl command and its wire name, mutation flag and lease token.
 
 mod import;
+mod meas;
 mod meta;
 mod role;
 mod run;
+mod spl;
 mod walk;
 
-pub use import::{CalCurveImportArgs, CalSplElectricalArgs, TraceImportArgs};
+pub use import::{CalCurveImportArgs, CalSplElectricalArgs, TraceImportArgs, TraceTargetArgs};
+pub use meas::{MeasCoherenceMaskArgs, MeasPhaseReferenceArgs, MeasPolarityArgs};
 pub use run::{DynamicsEnvelopeArgs, DynamicsRunArgs, SweepRunArgs};
+pub use spl::SplBandLogGetArgs;
 pub use walk::{WalkNewArgs, WalkUpdateArgs};
 
 use std::net::SocketAddr;
@@ -21,7 +25,7 @@ use crate::model::{
     GeneratorSettings, InputSetup, MeasConfig, MicCurveId, NetBind, OscMessage, OutputSetup,
     OwnedTraces, Pair, PaneLayout, PlanSpec, PreviewInput, RecordRequest, RecordingRef, ReplayPace,
     RigPeer, SacnTarget, SessionRef, SimFitRequest, SimMapRequest, SimRequest, SplLogWhich,
-    StreamConfig, TargetCurve, TraceEdit, TraceOwner,
+    StreamConfig, TraceEdit,
 };
 use crate::units::{
     Blob, Db, DbSpl, Dbfs, Dbtp, Hz, LeaseToken, Lufs, MeasId, Rev, RigId, Seconds, TraceId,
@@ -329,6 +333,15 @@ pub enum Command {
         /// Offset, finite and at most [`crate::model::Measurement::OFFSET_MAX_DB`] either way.
         offset: Db,
     },
+    /// Set a transfer measurement's live-curve polarity ([`MeasPolarityArgs`]).
+    #[serde(rename = "meas.polarity")]
+    MeasPolarity(MeasPolarityArgs),
+    /// Set a transfer measurement's coherence mask ([`MeasCoherenceMaskArgs`]).
+    #[serde(rename = "meas.coherence_mask")]
+    MeasCoherenceMask(MeasCoherenceMaskArgs),
+    /// Set a transfer measurement's phase reference ([`MeasPhaseReferenceArgs`]).
+    #[serde(rename = "meas.phase_reference")]
+    MeasPhaseReference(MeasPhaseReferenceArgs),
     /// Delete a measurement, and say what becomes of the stored traces and math traces
     /// it owns. Refused while a math trace that stays computes from it or from a trace
     /// deleted with it, and while a run of it (a sweep measurement) plays.
@@ -469,14 +482,7 @@ pub enum Command {
     /// file), listed under `owner`. Refused (`invalid`) for parameters
     /// [`TargetCurve::check`] refuses, and for an owner `trace.import` refuses.
     #[serde(rename = "trace.target")]
-    TraceTarget {
-        /// The curve.
-        curve: TargetCurve,
-        /// The trace's name.
-        name: String,
-        /// The measurement it is listed under, or the imported group.
-        owner: TraceOwner,
-    },
+    TraceTarget(TraceTargetArgs),
     /// Apply a curve of the mic library to a stored trace, or remove the one applied
     /// (`curve: None`). A display edit: the stored columns stay as measured
     /// ([`TraceMeta::mic_curve`](crate::model::TraceMeta::mic_curve)). Refused for a trace
@@ -611,21 +617,9 @@ pub enum Command {
         place: String,
     },
 
-    /// A span of an SPL meter's band log (its current log): the energy average over
-    /// `[from, until)` as `spl.band_transfer` takes it from a log source, and with `step`
-    /// every `step`-th logged second (at most [`crate::model::SplBandLog::MAX_ROWS`] rows,
-    /// else refused).
+    /// A span of an SPL meter's band log ([`SplBandLogGetArgs`]).
     #[serde(rename = "spl.band_log_get")]
-    SplBandLogGet {
-        /// SPL meter.
-        meas: MeasId,
-        /// Start (inclusive).
-        from: crate::units::WallNs,
-        /// End (exclusive).
-        until: crate::units::WallNs,
-        /// Rows wanted: every `step`-th second (1: each); `None`: the average alone.
-        step: Option<u32>,
-    },
+    SplBandLogGet(SplBandLogGetArgs),
 
     // -- sweep --------------------------------------------------------------------------
     /// Run a sweep measurement ([`SweepRunArgs`]).

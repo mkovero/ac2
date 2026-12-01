@@ -342,13 +342,18 @@ fn trace_keys_act_on_the_selected_trace() {
     let (_, edit, what) = trace_update(&t.key(","));
     assert!((edit.delay_nudge.0 + 0.000_1).abs() < 1e-15);
     assert_eq!(what, "t13: delay −0.1 ms → −0.10 ms from arrival");
-    assert!(t.key("E").is_empty());
+    let r = t.key("E");
+    t.answer(&r);
     assert_eq!(
-        t.st.view.tf.phase_reference,
-        Some(TraceKey::Stored(TraceId(13)))
+        t.st.meas(MeasId(1)).unwrap().phase_reference,
+        Some(ac2_proto::model::CurveRef::Trace { trace: TraceId(13) })
     );
-    assert_eq!(t.last_toast(), "phase reference: t13");
-    assert_eq!(t.st.edit(MeasId(1)), LiveEdit::default(), "live untouched");
+    assert_eq!(t.last_toast(), "Main L: phase reference t13");
+    assert_eq!(
+        t.st.meas(MeasId(1)).map(|m| m.polarity),
+        Some(Polarity::Normal),
+        "live untouched"
+    );
     // A sweep result too.
     t.st.apply(Msg::SelectTrace(TraceId(14)), &t.keys);
     assert_eq!(trace_update(&t.key("U")).0, TraceId(14));
@@ -379,8 +384,20 @@ fn trace_keys_act_on_the_selected_trace() {
     // the keys act on the live measurement.
     t.st.apply(Msg::SelectTrace(TraceId(16)), &t.keys);
     assert_eq!(t.st.layout.focus_kind(), PaneKind::Transfer);
-    assert!(t.key("U").is_empty());
-    assert!(t.st.edit(MeasId(1)).inverted);
+    let r = t.key("U");
+    assert!(
+        matches!(
+            r.as_slice(),
+            [Request::Call {
+                cmd: Command::MeasPolarity(ac2_proto::MeasPolarityArgs {
+                    meas: MeasId(1),
+                    ..
+                }),
+                ..
+            }]
+        ),
+        "{r:?}"
+    );
 }
 
 /// One selection: a sweep selected in the transfer pane is what the sweep pane shows, and
@@ -435,8 +452,20 @@ fn the_sweep_pane_follows_the_selection_and_selects() {
     // selected run: U there inverts what it shows, the live curve.
     assert!(t.key("U").is_empty());
     t.key("Alt+1");
-    assert!(t.key("U").is_empty());
-    assert!(t.st.edit(MeasId(1)).inverted);
+    let r = t.key("U");
+    assert!(
+        matches!(
+            r.as_slice(),
+            [Request::Call {
+                cmd: Command::MeasPolarity(ac2_proto::MeasPolarityArgs {
+                    meas: MeasId(1),
+                    polarity: Polarity::Inverted
+                }),
+                ..
+            }]
+        ),
+        "{r:?}"
+    );
     // Showing the sweep, the transfer pane draws its runs: U inverts the selected one.
     let pane = t.st.layout.focus;
     t.drop_meas(pane, MeasId(5));

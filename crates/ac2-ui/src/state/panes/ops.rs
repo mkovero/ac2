@@ -3,7 +3,9 @@
 
 use crate::state::panes::MIN_RATIO;
 use crate::state::*;
+use ac2_proto::model::CurveRef;
 use ac2_scene::freq_column::{FreqPlot, natural_right};
+use ac2_scene::trace::TraceKey;
 
 impl AppState {
     /// Measurement `own` when pane kind `kind` can show it. An unpicked pane shows nothing:
@@ -105,6 +107,14 @@ impl AppState {
         v.distortion.peaks = modes.sweep_peaks;
         v.tf.phase = modes.phase;
         v.tf.coherence_placement = modes.coherence_placement;
+        // The coherence mask and the phase reference are the pane's measurement's, kept by
+        // its daemon, so every client draws its panes alike.
+        let lead = self.pane_meas(id);
+        v.tf.coherence.blank_below = lead.and_then(|m| m.coherence_mask).map(|b| b as f32);
+        v.tf.phase_reference = lead.and_then(|m| m.phase_reference).map(|r| match r {
+            CurveRef::Live { meas } => TraceKey::Live(meas),
+            CurveRef::Trace { trace } => TraceKey::Stored(trace),
+        });
         v.distortion.unit = modes.distortion_unit;
         // A pane shows one impulse-response picture, of its kind: its axes are that one's.
         v.ir.axes = modes.ir;

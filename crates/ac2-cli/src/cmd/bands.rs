@@ -454,12 +454,12 @@ async fn log(cli: &Cli, a: &BandsLog, out: &mut Out<'_>) -> Result<(), CliError>
         return Err(CliError::Usage("the span ends before it starts".into()));
     }
     let r = c
-        .call(Command::SplBandLogGet {
+        .call(Command::SplBandLogGet(ac2_proto::SplBandLogGetArgs {
             meas: m.id,
             from: WallNs(from),
             until: WallNs(until),
             step: a.step,
-        })
+        }))
         .await?;
     let l = expect_body!("spl.band_log_get", r, ReplyBody::SplBandLog(l) => l)?;
     if let Some(p) = &a.levels_out {

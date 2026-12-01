@@ -14,6 +14,7 @@
 mod common;
 mod connect;
 mod cross_rig;
+mod curve_settings;
 
 mod advice;
 mod align;

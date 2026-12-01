@@ -23,14 +23,15 @@ pub mod units;
 
 /// The one protocol version this build speaks. Peers on any other version are refused
 /// (`version_mismatch`); there is no negotiation and no fallback.
-pub const PROTO_VERSION: u16 = 109;
+pub const PROTO_VERSION: u16 = 110;
 
 pub use ctrl::{
     CalCurveImportArgs, CalSplElectricalArgs, Command, CtrlError, DynamicsEnvelopeArgs,
     DynamicsRunArgs, Envelope, ErrorCode, ErrorDetail, ImportProblem, MAX_CTRL_BYTES,
-    MicCurveFileReason, ProtoError, Reply, ReplyBody, Request, SweepRunArgs, TraceImportArgs,
-    WalkNewArgs, WalkUpdateArgs, Warning, Welcome, decode_reply, decode_request, encode_reply,
-    encode_request, peek_envelope,
+    MeasCoherenceMaskArgs, MeasPhaseReferenceArgs, MeasPolarityArgs, MicCurveFileReason,
+    ProtoError, Reply, ReplyBody, Request, SplBandLogGetArgs, SweepRunArgs, TraceImportArgs,
+    TraceTargetArgs, WalkNewArgs, WalkUpdateArgs, Warning, Welcome, decode_reply, decode_request,
+    encode_reply, encode_request, peek_envelope,
 };
 pub use event::{
     Change, Event, EventError, Patch, SnapshotTransfer, StateSnapshot, decode_event,

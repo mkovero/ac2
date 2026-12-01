@@ -338,7 +338,7 @@ pub(super) enum Muted {
 /// Most toasts kept up at once; older ones go first (the log keeps them).
 pub const MAX_TOASTS: usize = 32;
 /// Coherence mask thresholds `B` cycles through (decision: blanking below γ²).
-pub const COHERENCE_MASKS: [Option<f32>; 5] = [None, Some(0.3), Some(0.5), Some(0.7), Some(0.9)];
+pub const COHERENCE_MASKS: [Option<f64>; 5] = [None, Some(0.3), Some(0.5), Some(0.7), Some(0.9)];
 /// Pan step, octaves.
 pub const PAN_OCTAVES: f64 = 1.0 / 3.0;
 /// Zoom step: half an octave of span per key press each side.

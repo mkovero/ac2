@@ -379,6 +379,9 @@ pub fn sweep_measurement() -> Measurement {
         colour: Some(ColourFamily::Neutral),
         layout: None,
         offset: Db(0.0),
+        polarity: Polarity::Normal,
+        coherence_mask: None,
+        phase_reference: None,
         eq: Vec::new(),
     }
 }
@@ -422,6 +425,9 @@ pub fn math_measurement() -> Measurement {
         colour: None,
         layout: None,
         offset: Db(0.0),
+        polarity: Polarity::Normal,
+        coherence_mask: None,
+        phase_reference: None,
         eq: Vec::new(),
     }
 }
@@ -510,6 +516,9 @@ pub(super) fn measurement() -> Measurement {
         colour: Some(ColourFamily::Hue { index: 5 }),
         layout: Some(pane_layout()),
         offset: Db(0.0),
+        polarity: Polarity::Inverted,
+        coherence_mask: Some(0.5),
+        phase_reference: Some(CurveRef::Live { meas: MeasId(2) }),
         eq: Vec::new(),
     }
 }
@@ -558,6 +567,9 @@ pub(super) fn spectrum_measurement() -> Measurement {
         colour: None,
         layout: None,
         offset: Db(-6.5),
+        polarity: Polarity::Normal,
+        coherence_mask: None,
+        phase_reference: None,
         eq: Vec::new(),
     }
 }

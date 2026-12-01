@@ -41,6 +41,9 @@ impl Command {
             Self::MeasUpdate { .. } => "meas.update",
             Self::MeasColour { .. } => "meas.colour",
             Self::MeasOffset { .. } => "meas.offset",
+            Self::MeasPolarity { .. } => "meas.polarity",
+            Self::MeasCoherenceMask { .. } => "meas.coherence_mask",
+            Self::MeasPhaseReference { .. } => "meas.phase_reference",
             Self::MeasLayout { .. } => "meas.layout",
             Self::MeasDelete { .. } => "meas.delete",
             Self::MeasEq { .. } => "meas.eq",
@@ -184,6 +187,9 @@ impl Command {
             | Self::MeasUpdate { .. }
             | Self::MeasColour { .. }
             | Self::MeasOffset { .. }
+            | Self::MeasPolarity { .. }
+            | Self::MeasCoherenceMask { .. }
+            | Self::MeasPhaseReference { .. }
             | Self::MeasLayout { .. }
             | Self::MeasDelete { .. }
             | Self::MeasEq { .. }

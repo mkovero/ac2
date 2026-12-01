@@ -187,6 +187,9 @@ fn meas_keys() -> Vec<String> {
         colour: None,
         layout: None,
         offset: ac2_proto::units::Db(0.0),
+        polarity: ac2_proto::model::Polarity::Normal,
+        coherence_mask: None,
+        phase_reference: None,
         eq: Vec::new(),
         next_run: 1,
     };
@@ -798,6 +801,23 @@ mod tests {
         assert_eq!(pane.chrome, PlotChrome::NoGrid);
         assert_eq!(m.notes.len(), 1, "{:?}", m.notes);
         assert!(m.notes[0].contains("pane of its own"), "{:?}", m.notes);
+    }
+
+    /// A measurement of format 52 has no polarity, coherence mask or phase reference of its
+    /// live curve: it comes over whole, nothing said (a salvaged curve starts as measured).
+    #[test]
+    fn a_measurement_of_format_52_comes_over_whole() {
+        let mut v = with_layout(current_pane(PaneContent::Nothing));
+        let o = v.as_object_mut().unwrap();
+        o.insert("offset".into(), json!(0.0));
+        o.insert("eq".into(), json!([]));
+        o.insert("next_run".into(), json!(1));
+        let m = old_meas(&v).unwrap();
+        assert!(m.notes.is_empty(), "{:?}", m.notes);
+        assert_eq!(m.config, spl());
+        assert_eq!(m.old_id, Some(MeasId(7)));
+        assert!(m.running);
+        assert!(m.layout.is_some());
     }
 
     /// A measurement of format 50 has no stimulus: it comes over whole, with none set and

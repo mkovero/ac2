@@ -785,8 +785,30 @@ pub struct Measurement {
     /// another measurement's panes too): display only, its frames carry the
     /// measured levels. At most [`Measurement::OFFSET_MAX_DB`] either way.
     pub offset: Db,
+    /// Polarity of its live curve (`meas.polarity`), wherever it is drawn: display only,
+    /// its frames carry the phase as measured. Normal on all but a transfer measurement.
+    pub polarity: super::Polarity,
+    /// The coherence under which the panes it leads leave a transfer curve's columns out
+    /// (`meas.coherence_mask`): γ² strictly between 0 and 1, `None` for every column
+    /// drawn. Display only. `None` on all but a transfer measurement.
+    pub coherence_mask: Option<f64>,
+    /// The curve whose measured delay the panes it leads refer every transfer curve's phase
+    /// to (`meas.phase_reference`), a curve of this rig; `None`: the first curve with a
+    /// shared time base. The curve may have been deleted since, which reads as `None`.
+    /// `None` on all but a transfer measurement.
+    pub phase_reference: Option<CurveRef>,
     /// EQ what-if sets (`meas.eq`), transfer and sweep measurements only.
     pub eq: Vec<super::EqSet>,
+}
+
+/// One curve of a rig, as a phase reference names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CurveRef {
+    /// A measurement's live curve (a math trace's too).
+    Live { meas: MeasId },
+    /// A stored trace.
+    Trace { trace: TraceId },
 }
 
 impl Measurement {
@@ -797,5 +819,11 @@ impl Measurement {
     /// A display offset `meas.offset` takes: finite, within [`Self::OFFSET_MAX_DB`].
     pub fn offset_ok(offset: Db) -> bool {
         offset.0.is_finite() && offset.0.abs() <= Self::OFFSET_MAX_DB
+    }
+
+    /// A coherence mask `meas.coherence_mask` takes: γ² strictly between 0 and 1, since a
+    /// mask at 0 leaves every column in and one at 1 leaves every column out.
+    pub fn coherence_mask_ok(below: f64) -> bool {
+        below > 0.0 && below < 1.0
     }
 }

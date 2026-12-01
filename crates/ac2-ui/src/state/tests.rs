@@ -61,6 +61,9 @@ fn meas(id: u32, name: &str, kind: MeasKind) -> Measurement {
         colour: None,
         layout: None,
         offset: ac2_proto::units::Db(0.0),
+        polarity: ac2_proto::model::Polarity::Normal,
+        coherence_mask: None,
+        phase_reference: None,
         eq: Vec::new(),
     }
 }
@@ -469,7 +472,17 @@ impl T {
         self.conn(mirror(s))
     }
 
-    /// What the daemon makes of the measurement calls in `r` (display, offset), as
+    /// The coherence mask of measurement `id` set to `below`, as the next mirror shows it.
+    fn set_mask(&mut self, id: MeasId, below: Option<f64>) {
+        self.remirror(|s| {
+            if let Some(m) = s.measurements.iter_mut().find(|m| m.id == id) {
+                m.coherence_mask = below;
+            }
+        });
+    }
+
+    /// What the daemon makes of the measurement calls in `r` (display, offset, curve
+    /// settings), as
     /// its mirror then shows: the success toast each names, as the reply brings it.
     fn answer(&mut self, r: &[Request]) {
         for r in r {
@@ -489,6 +502,30 @@ impl T {
                     self.remirror(|s| {
                         if let Some(m) = s.measurements.iter_mut().find(|m| m.id == meas) {
                             m.offset = offset;
+                        }
+                    });
+                }
+                Command::MeasPolarity(ac2_proto::MeasPolarityArgs { meas, polarity }) => {
+                    self.remirror(|s| {
+                        if let Some(m) = s.measurements.iter_mut().find(|m| m.id == meas) {
+                            m.polarity = polarity;
+                        }
+                    });
+                }
+                Command::MeasCoherenceMask(ac2_proto::MeasCoherenceMaskArgs { meas, below }) => {
+                    self.remirror(|s| {
+                        if let Some(m) = s.measurements.iter_mut().find(|m| m.id == meas) {
+                            m.coherence_mask = below;
+                        }
+                    });
+                }
+                Command::MeasPhaseReference(ac2_proto::MeasPhaseReferenceArgs {
+                    meas,
+                    reference,
+                }) => {
+                    self.remirror(|s| {
+                        if let Some(m) = s.measurements.iter_mut().find(|m| m.id == meas) {
+                            m.phase_reference = reference;
                         }
                     });
                 }

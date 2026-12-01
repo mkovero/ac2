@@ -2,6 +2,7 @@
 //! views.
 
 use crate::state::*;
+use ac2_proto::model::CurveRef;
 
 impl AppState {
     /// The delay, offset, average, legend, spectrum and SPL [`CommandId`]s [`AppState::command`]
@@ -81,10 +82,30 @@ impl AppState {
                     );
                     self.call(out, Command::TraceUpdate { trace: t.id, edit }, what);
                 }
+                // Display only, kept by the daemon with the measurement: every pane and
+                // every client draws its live curve so.
                 Ok(None) => {
                     if let Some(m) = self.need_tf() {
-                        let e = self.rig.edits.entry(m.id).or_default();
-                        e.inverted = !e.inverted;
+                        let polarity = match m.polarity {
+                            Polarity::Normal => Polarity::Inverted,
+                            Polarity::Inverted => Polarity::Normal,
+                        };
+                        let what = format!(
+                            "{}: polarity {}",
+                            m.config.name,
+                            match polarity {
+                                Polarity::Normal => "normal",
+                                Polarity::Inverted => "inverted",
+                            }
+                        );
+                        self.call(
+                            out,
+                            Command::MeasPolarity(ac2_proto::MeasPolarityArgs {
+                                meas: m.id,
+                                polarity,
+                            }),
+                            what,
+                        );
                     }
                 }
             },
@@ -119,19 +140,40 @@ impl AppState {
                     Ok(None) => self.step_delay(format::DelayStep::Seconds(d), out),
                 }
             }
+            // The reference is the pane's measurement's, kept by the daemon: every client
+            // draws that measurement's panes' phase against the same curve.
             C::PhaseReference => match self.transfer_trace_for_edit() {
                 Err(()) => {}
                 Ok(Some(t)) if t.kind == TraceKind::Target => {
                     self.warn(format!("{}: a target curve has no phase", trace_label(&t)));
                 }
                 Ok(Some(t)) => {
-                    self.view.tf.phase_reference = Some(TraceKey::Stored(t.id));
-                    self.toast(format!("phase reference: {}", trace_label(&t)));
+                    if let Some(m) = self.need_tf() {
+                        let what =
+                            format!("{}: phase reference {}", m.config.name, trace_label(&t));
+                        let reference = Some(CurveRef::Trace { trace: t.id });
+                        self.call(
+                            out,
+                            Command::MeasPhaseReference(ac2_proto::MeasPhaseReferenceArgs {
+                                meas: m.id,
+                                reference,
+                            }),
+                            what,
+                        );
+                    }
                 }
                 Ok(None) => {
                     if let Some(m) = self.need_tf() {
-                        self.view.tf.phase_reference = Some(TraceKey::Live(m.id));
-                        self.toast(format!("phase reference: {}", m.config.name));
+                        let what = format!("{}: phase reference its live curve", m.config.name);
+                        let reference = Some(CurveRef::Live { meas: m.id });
+                        self.call(
+                            out,
+                            Command::MeasPhaseReference(ac2_proto::MeasPhaseReferenceArgs {
+                                meas: m.id,
+                                reference,
+                            }),
+                            what,
+                        );
                     }
                 }
             },
@@ -150,19 +192,30 @@ impl AppState {
             C::Average => self.average(AverageMethod::Power, out),
             C::AverageComplex => self.average(AverageMethod::Complex, out),
             C::AverageCoherence => self.average(AverageMethod::CoherenceWeighted, out),
+            // The mask is the pane's measurement's, kept by the daemon with it: the band and
+            // the peak hold fold again once the mirror carries it.
             C::CoherenceMask => {
-                let cur = self.view.tf.coherence.blank_below;
-                let i = COHERENCE_MASKS.iter().position(|m| *m == cur).unwrap_or(0);
-                let next = COHERENCE_MASKS[(i + 1) % COHERENCE_MASKS.len()];
-                self.view.tf.coherence.blank_below = next;
-                self.refold_min_max();
-                self.toast(match next {
-                    None => "coherence mask off".to_string(),
-                    Some(t) => format!(
-                        "coherence mask: hide γ² < {}",
-                        format::coherence_readout(f64::from(t))
-                    ),
-                });
+                if let Some(m) = self.need_tf() {
+                    let cur = m.coherence_mask;
+                    let i = COHERENCE_MASKS.iter().position(|b| *b == cur).unwrap_or(0);
+                    let below = COHERENCE_MASKS[(i + 1) % COHERENCE_MASKS.len()];
+                    let what = match below {
+                        None => format!("{}: coherence mask off", m.config.name),
+                        Some(t) => format!(
+                            "{}: coherence mask: hide γ² < {}",
+                            m.config.name,
+                            format::coherence_readout(t)
+                        ),
+                    };
+                    self.call(
+                        out,
+                        Command::MeasCoherenceMask(ac2_proto::MeasCoherenceMaskArgs {
+                            meas: m.id,
+                            below,
+                        }),
+                        what,
+                    );
+                }
             }
             C::CoherencePlacement => self.toggle_coherence_placement(self.layout.focus),
             C::LegendTopLeft

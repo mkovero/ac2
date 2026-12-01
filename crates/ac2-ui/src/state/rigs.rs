@@ -297,10 +297,6 @@ impl AppState {
         let index = self.others.background.iter().position(|r| r.id == id)?;
         let tab = self.rig.id;
         std::mem::swap(&mut self.rig, &mut self.others.background[index]);
-        std::mem::swap(
-            &mut self.view.tf.phase_reference,
-            &mut self.rig.phase_reference,
-        );
         self.others.visiting = Some(tab);
         Some(Visit {
             index,
@@ -315,10 +311,6 @@ impl AppState {
         let opened = !matches!(self.overlay, Overlay::None);
         self.overlay = v.overlay;
         self.window_rig = v.window_rig;
-        std::mem::swap(
-            &mut self.view.tf.phase_reference,
-            &mut self.rig.phase_reference,
-        );
         std::mem::swap(&mut self.rig, &mut self.others.background[v.index]);
         self.others.visiting = None;
         opened
@@ -551,12 +543,7 @@ impl AppState {
         else {
             return;
         };
-        std::mem::swap(
-            &mut self.view.tf.phase_reference,
-            &mut self.rig.phase_reference,
-        );
         std::mem::swap(&mut self.rig, &mut self.others.background[i]);
-        self.view.tf.phase_reference = self.rig.phase_reference.take();
         // The screen shown is the one the operator set up; one kept for the held rig is
         // superseded by it.
         self.others.screens.remove(&held);
@@ -610,12 +597,7 @@ impl AppState {
         self.rig.input_pick = None;
         // What was asked so far is the rig left's: its edits wait in its own chains.
         self.finish_requests(out, 0);
-        std::mem::swap(
-            &mut self.view.tf.phase_reference,
-            &mut self.rig.phase_reference,
-        );
         std::mem::swap(&mut self.rig, &mut self.others.background[i]);
-        self.view.tf.phase_reference = self.rig.phase_reference.take();
         self.others.switched_at = Some(out.len());
         let left = Screen {
             layout: self.layout.clone(),

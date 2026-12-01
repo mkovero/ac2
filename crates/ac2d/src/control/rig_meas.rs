@@ -108,6 +108,9 @@ pub(super) fn saved_of(
         colour: m.colour,
         layout: m.layout.clone(),
         offset: m.offset,
+        polarity: m.polarity,
+        coherence_mask: m.coherence_mask,
+        phase_reference: m.phase_reference,
         eq: m.eq.clone(),
         next_run,
     }
@@ -251,6 +254,9 @@ impl Control {
             | Command::LevelsSet { .. }
             | Command::LevelsReset { .. }
             | Command::MeasOffset { .. }
+            | Command::MeasPolarity(_)
+            | Command::MeasCoherenceMask(_)
+            | Command::MeasPhaseReference(_)
             | Command::MeasEq { .. }
             | Command::MeasReset { .. }
             | Command::DelayFind { .. }
@@ -267,7 +273,7 @@ impl Control {
             | Command::TraceDelete { .. }
             | Command::TraceAverage { .. }
             | Command::TraceImport(..)
-            | Command::TraceTarget { .. }
+            | Command::TraceTarget(_)
             | Command::TraceMicCurve { .. }
             | Command::TraceExport { .. }
             | Command::CalSpl { .. }
@@ -281,7 +287,7 @@ impl Control {
             | Command::SplLogGet { .. }
             | Command::SplLogNew { .. }
             | Command::SplBandTransfer { .. }
-            | Command::SplBandLogGet { .. }
+            | Command::SplBandLogGet(_)
             | Command::SplHistoryGet { .. }
             | Command::SweepRun(..)
             | Command::DynamicsRun(..)
@@ -469,6 +475,9 @@ impl Control {
                 colour: sm.colour,
                 layout: sm.layout,
                 offset: Db(0.0),
+                polarity: ac2_proto::model::Polarity::Normal,
+                coherence_mask: None,
+                phase_reference: None,
                 eq: Vec::new(),
             };
             self.ensure_spl_log(&m, None);
@@ -781,6 +790,9 @@ pub(super) fn remap_ids(
         // where no rig meter held that id; one naming an id the file has no measurement of
         // names a rig meter of this rig and stays. Another rig's references are that rig's
         // ids, which this load does not move. Walks and traces keep their ids on a load.
+        if let Some(ac2_proto::model::CurveRef::Live { meas }) = &mut m.phase_reference {
+            re(meas);
+        }
         for c in m.layout.iter_mut().flat_map(|l| l.contents_mut()) {
             match c {
                 PaneContent::Curves { entries } => {

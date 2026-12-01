@@ -40,6 +40,9 @@ pub fn dynamics_measurement() -> Measurement {
         colour: Some(ColourFamily::Neutral),
         layout: None,
         offset: Db(0.0),
+        polarity: Polarity::Normal,
+        coherence_mask: None,
+        phase_reference: None,
         eq: Vec::new(),
     }
 }

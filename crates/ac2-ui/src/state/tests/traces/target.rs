@@ -26,7 +26,7 @@ fn target_owned(r: &[Request]) -> (&TargetCurve, &str, &str, TraceOwner) {
     match r {
         [
             Request::Call {
-                cmd: Command::TraceTarget { curve, name, owner },
+                cmd: Command::TraceTarget(ac2_proto::TraceTargetArgs { curve, name, owner }),
                 what,
             },
         ] => (curve, name, what, *owner),

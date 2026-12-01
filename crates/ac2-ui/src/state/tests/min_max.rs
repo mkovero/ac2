@@ -93,7 +93,7 @@ fn m_on_a_transfer_pane_keeps_the_magnitudes_extremes() {
     assert_eq!(t.st.scope(), Scope::Transfer);
     tf_frame(&mut t, 2, 0.0, 1.0, 40);
     assert_eq!(tf_band(&t), None, "off: no band");
-    t.st.view.tf.coherence.blank_below = Some(0.5);
+    t.set_mask(MeasId(1), Some(0.5));
     let r = t.key("M");
     assert!(r.is_empty(), "M sends nothing: no average is made");
     assert!(t.st.modes().min_max);
@@ -370,15 +370,17 @@ fn r_starts_over_the_compared_curves_bands_too() {
 #[test]
 fn a_new_threshold_refolds_the_frame_in_hand() {
     let mut t = T::new();
-    t.st.view.tf.coherence.blank_below = Some(0.9);
+    t.set_mask(MeasId(1), Some(0.9));
     t.key("M");
     tf_frame(&mut t, 2, 3.0, 1.0, 40);
     tf_frame(&mut t, 3, -3.0, 1.0, 40);
     tf_frame(&mut t, 4, 1.0, 0.3, 40);
     assert_eq!(tf_band(&t), Some((-3.0, 3.0)), "the last frame is blanked");
-    // 0.9 steps round to no mask: the last frame's columns are all shown.
-    t.st.apply(Msg::Command(CommandId::CoherenceMask), &t.keys);
-    assert_eq!(t.st.view.tf.coherence.blank_below, None);
+    // 0.9 steps round to no mask: the last frame's columns are all shown, once the daemon
+    // keeps the new mask.
+    let r = t.st.apply(Msg::Command(CommandId::CoherenceMask), &t.keys);
+    t.answer(&r);
+    assert_eq!(t.st.meas(MeasId(1)).unwrap().coherence_mask, None);
     assert_eq!(tf_band(&t), Some((1.0, 1.0)), "without a new frame");
 }
 
@@ -388,16 +390,18 @@ fn a_new_threshold_refolds_the_frame_in_hand() {
 #[test]
 fn a_new_threshold_or_smoothing_starts_the_band_over_and_an_offset_moves_it() {
     let mut t = T::new();
-    t.st.view.tf.coherence.blank_below = Some(0.5);
+    t.set_mask(MeasId(1), Some(0.5));
     t.key("M");
     tf_frame(&mut t, 2, 3.0, 1.0, 40);
     tf_frame(&mut t, 3, -3.0, 1.0, 40);
     assert_eq!(tf_band(&t), Some((-3.0, 3.0)));
-    t.st.view.tf.coherence.blank_below = None;
+    t.set_mask(MeasId(1), None);
     tf_frame(&mut t, 4, 1.0, 0.3, 40);
+    // Started over from the frame in hand when the new mask came: the band the old
+    // threshold kept (frame 2's top) is gone.
     assert_eq!(
         tf_band(&t),
-        Some((1.0, 1.0)),
+        Some((-3.0, 1.0)),
         "kept under the old threshold: gone"
     );
 
@@ -408,7 +412,7 @@ fn a_new_threshold_or_smoothing_starts_the_band_over_and_an_offset_moves_it() {
         }
     }
     t.conn(mirror(s.clone()));
-    assert_eq!(tf_band(&t), Some((7.0, 7.0)), "the offset moves the band");
+    assert_eq!(tf_band(&t), Some((3.0, 7.0)), "the offset moves the band");
 
     for m in &mut s.measurements {
         if m.id == MeasId(1)

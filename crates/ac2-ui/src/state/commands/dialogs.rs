@@ -516,8 +516,8 @@ impl AppState {
             return;
         }
         let ids: Vec<TraceId> = shown.iter().map(|t| t.id).collect();
-        let reference = match self.view.tf.phase_reference {
-            Some(TraceKey::Stored(r)) if ids.contains(&r) => r,
+        let reference = match self.pane_meas(f).and_then(|m| m.phase_reference) {
+            Some(ac2_proto::model::CurveRef::Trace { trace }) if ids.contains(&trace) => trace,
             _ => ids[0],
         };
         let label = |t: &TraceMeta| {

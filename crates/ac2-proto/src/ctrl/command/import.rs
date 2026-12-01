@@ -4,9 +4,21 @@
 use serde::{Deserialize, Serialize};
 
 use crate::model::{
-    ElectricalConnection, ImportFormat, ImportRole, IrImport, MicLoading, TraceOwner,
+    ElectricalConnection, ImportFormat, ImportRole, IrImport, MicLoading, TargetCurve, TraceOwner,
 };
 use crate::units::{Blob, Db, Hz, MvPerPa, TransferId, Volts};
+
+/// Arguments of `trace.target`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TraceTargetArgs {
+    /// The curve.
+    pub curve: TargetCurve,
+    /// The trace's name.
+    pub name: String,
+    /// The measurement it is listed under, or the imported group.
+    pub owner: TraceOwner,
+}
 
 /// Arguments of `trace.import`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

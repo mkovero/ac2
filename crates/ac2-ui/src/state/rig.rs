@@ -75,9 +75,6 @@ pub struct RigState {
     /// The daemon said hello as this rig, which the app already holds in another slot
     /// (the same daemon reached at another address): the app closes this link.
     pub duplicate: Option<RigId>,
-    /// The transfer panes' phase reference while another rig is shown: it names this rig's
-    /// traces.
-    pub(super) phase_reference: Option<TraceKey>,
     pub conn: ConnState,
     pub mirror: Option<Arc<MirrorView>>,
     pub data: Option<Arc<DataSnapshot>>,
@@ -106,7 +103,6 @@ pub struct RigState {
     pub hidden_meas: BTreeSet<MeasId>,
     /// Groups of the measurement tree folded in this app (their rows not listed).
     pub collapsed: BTreeSet<ac2_proto::model::TraceOwner>,
-    pub edits: BTreeMap<MeasId, LiveEdit>,
     pub stimulus: Stimulus,
     pub sweep: SweepUi,
     /// Dynamics runs as this client runs them.
@@ -173,9 +169,6 @@ pub(super) struct Folding {
     pub pairs_shown: Vec<(u16, u16)>,
     /// A spectrum pane shows a spectrograph: only then are histories kept.
     pub spectrograph_shown: bool,
-    /// Transfer columns with γ² below this are not drawn, so a transfer's peak hold takes
-    /// nothing from them.
-    pub blank_below: Option<f32>,
     /// The live measurements whose min / max band a pane draws (M).
     pub min_max: BTreeSet<MeasId>,
 }
@@ -205,7 +198,6 @@ impl RigState {
             daemon_addr: None,
             server: None,
             duplicate: None,
-            phase_reference: None,
             conn: ConnState::Connecting { target },
             mirror: None,
             data: None,
@@ -217,7 +209,6 @@ impl RigState {
             selected_live: None,
             hidden_meas: BTreeSet::new(),
             collapsed: BTreeSet::new(),
-            edits: BTreeMap::new(),
             stimulus: Stimulus::default(),
             sweep: SweepUi::default(),
             dynamics_run: super::dynamics_run::DynamicsRunUi::default(),
@@ -249,9 +240,9 @@ impl RigState {
         fold: &Folding,
         out: &mut Vec<Request>,
     ) -> Vec<MeasId> {
-        self.fold_peaks(&d, fold.blank_below);
+        self.fold_peaks(&d);
         self.fold_peak_tracks(&d);
-        self.fold_min_max(&d, &fold.min_max, fold.blank_below);
+        self.fold_min_max(&d, &fold.min_max);
         if fold.spectrograph_shown {
             self.fold_spectrographs(&d, fold.spec_ease);
         }
@@ -325,6 +316,14 @@ impl RigState {
 
     /// The rig's measurements as this app has them, by id: each as [`Self::meas`] reads it,
     /// so a list and a lookup never disagree about an edit still on its way.
+    /// The coherence under which measurement `id`'s panes leave a transfer curve's columns
+    /// out (its `coherence_mask`), as the scene takes it.
+    pub(super) fn blank_below(&self, id: MeasId) -> Option<f32> {
+        let m = self.daemon()?.measurements.iter().find(|m| m.id == id)?;
+        let m = self.meas_edits.view(id).unwrap_or(m);
+        m.coherence_mask.map(|b| b as f32)
+    }
+
     pub fn measurements(&self) -> Vec<&Measurement> {
         let mut v: Vec<&Measurement> = self
             .daemon()
@@ -409,7 +408,6 @@ impl AppState {
             cooling: self.ember_cooling(),
             pairs_shown: self.programme_pairs_shown(),
             spectrograph_shown: self.spectrograph_shown(),
-            blank_below: self.view.tf.coherence.blank_below,
             min_max: self.min_max_wanted(),
         }
     }

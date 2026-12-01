@@ -1354,7 +1354,9 @@ Each is its own view of the pane (**G** steps them).
   computed per FFT bin and averaged over each column, weighted by the reference's power in
   each bin, so it does not drop at a coarser resolution or where phase turns quickly. It is drawn as trace transparency, its own curve,
   or a mask blanking the traces where γ² is below a threshold (palette *Coherence mask*:
-  off, 0.3, 0.5, 0.7, 0.9; it has no key, **B** is the spectrum pane's style).
+  off, 0.3, 0.5, 0.7, 0.9; it has no key, **B** is the spectrum pane's style). The mask is
+  the measurement's, kept by the rig with it: every app showing the measurement blanks the
+  same, and it comes back after a restart or with the session.
 - **Averaging** accumulates the cross- and auto-spectra; **R** resets it. To keep a result,
   capture it (**Ctrl+1 … 9**) or stop the measurement (**S**).
 - **Smoothing** (1/3 … 1/48 octave) is applied after coherence, so it never makes bad data
@@ -3191,6 +3193,10 @@ On the selected trace when the focused pane draws it (else on the pane's live me
 | **E** | makes it the phase reference |
 | **K** / **Shift+K** | smooth it |
 | palette *Set trace mic curve…* | corrects it ([below](#mic-curve-on-a-stored-trace)) |
+
+On the live measurement, the inversion (**U**) and the phase reference (**E**) are the
+measurement's, kept by the rig with it like its offset: every app showing it draws the same,
+and they come back after a restart and with the session.
 
 A stored trace keeps only its offset from the arrival it was measured at, so no absolute
 delay is shown. A target curve takes an offset only; a locked trace refuses. A pane whose

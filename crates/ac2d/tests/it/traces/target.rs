@@ -15,11 +15,11 @@ fn a_generated_target_is_a_target_trace_with_its_parameters_and_survives_a_reloa
             corner: Hz(100.0),
         }),
     };
-    let t = c.trace(Command::TraceTarget {
+    let t = c.trace(Command::TraceTarget(ac2_proto::TraceTargetArgs {
         curve,
         name: "house".into(),
         owner: ac2_proto::model::TraceOwner::Imported,
-    });
+    }));
     assert_eq!(t.kind, TraceKind::Target);
     assert_eq!(t.source, TraceSource::Generated { curve });
     assert_eq!(t.edit.owner, TraceOwner::Imported);
@@ -30,22 +30,22 @@ fn a_generated_target_is_a_target_trace_with_its_parameters_and_survives_a_reloa
     // About 10 octaves of −1 dB/oct, and the shelf's 6 dB at the bottom.
     assert!(first > 10.0 && last < -4.0, "{first} … {last}");
 
-    let loud = c.trace(Command::TraceTarget {
+    let loud = c.trace(Command::TraceTarget(ac2_proto::TraceTargetArgs {
         curve: TargetCurve::loudness_shift(),
         name: "loudness 85 → 100 phon".into(),
         owner: ac2_proto::model::TraceOwner::Imported,
-    });
+    }));
     assert!(data(c, loud.id).mag_db[0] > 7.0);
 
     let e = c
-        .call(Command::TraceTarget {
+        .call(Command::TraceTarget(ac2_proto::TraceTargetArgs {
             curve: TargetCurve::LoudnessShift {
                 from: Phon(85.0),
                 to: Phon(140.0),
             },
             name: "too loud".into(),
             owner: ac2_proto::model::TraceOwner::Imported,
-        })
+        }))
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Invalid, "{e:?}");
     assert!(e.msg.contains("phon"), "{e:?}");
@@ -76,11 +76,11 @@ fn a_target_is_filed_under_the_measurement_it_was_made_for_and_stays_there() {
     let mut r = rig("target_owned");
     let c = &mut r.c;
     let main = TraceOwner::Meas { meas: MeasId(1) };
-    let loud = c.trace(Command::TraceTarget {
+    let loud = c.trace(Command::TraceTarget(ac2_proto::TraceTargetArgs {
         curve: TargetCurve::loudness_shift(),
         name: "loudness 85 → 100 phon".into(),
         owner: main,
-    });
+    }));
     assert_eq!(loud.edit.owner, main);
     // A file loaded as a target goes under the same measurement.
     let file = c.import_trace(Import {
@@ -94,11 +94,11 @@ fn a_target_is_filed_under_the_measurement_it_was_made_for_and_stays_there() {
     assert_eq!(file.edit.owner, main);
     // A measurement that does not exist is refused.
     let e = c
-        .call(Command::TraceTarget {
+        .call(Command::TraceTarget(ac2_proto::TraceTargetArgs {
             curve: TargetCurve::Flat,
             name: "flat".into(),
             owner: TraceOwner::Meas { meas: MeasId(99) },
-        })
+        }))
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::NotFound, "{e:?}");
     assert!(e.msg.contains("no measurement 99"), "{e:?}");

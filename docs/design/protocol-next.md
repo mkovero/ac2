@@ -42,7 +42,8 @@ can move it or forget to. Every reply that carries a measurement reads it back f
 store after the commit (never the clone made before it), so the caller's next `base` is
 current. `meas.update.base` is compared against `edit_rev`; a mismatch is `conflict` whose
 detail (`stale_meas`) carries the current `edit_rev`. The commands that change other fields
-(`meas.colour`, `meas.offset`, `meas.layout`, `meas.eq`, `meas.start`, `meas.stop`) take no
+(`meas.colour`, `meas.offset`, `meas.polarity`, `meas.coherence_mask`, `meas.phase_reference`,
+`meas.layout`, `meas.eq`, `meas.start`, `meas.stop`) take no
 `edit_rev` base, are last write wins and leave `edit_rev`, as do the daemon's own commits of
 those fields (a job started or restarted on a new grid, a stream reopen, panes pruned when a
 measurement or trace they draw goes). Two configuration edits made on one base: the second
@@ -61,7 +62,8 @@ for a band transfer; in the CLI `cmd/leq.rs`, `cmd/osc.rs`, `cmd/bands.rs`, `cmd
 Because a configuration edit moves `edit_rev`, a second one built from the mirror before the
 first one's event arrives (a key repeat) would be refused. The app chains the edits of each
 measurement (`meas.update`,
-`meas.colour`, `meas.offset`, `meas.layout`, `meas.eq`, `meas.start`, `meas.stop`; each
+`meas.colour`, `meas.offset`, `meas.polarity`, `meas.coherence_mask`, `meas.phase_reference`,
+`meas.layout`, `meas.eq`, `meas.start`, `meas.stop`; each
 answers with the measurement as committed). An edit that carries a base (`meas.update`,
 `meas.eq put`) waits for the replies of the edits of that measurement in flight and takes
 its `base` from the newer (by `rev`) of the measurement the last reply carries and the

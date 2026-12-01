@@ -66,7 +66,7 @@ pub struct MeasItem<'a> {
     pub expression: Option<String>,
     /// Display offset, dB (this app's).
     pub offset_db: f64,
-    /// Drawn inverted (this app's).
+    /// Its live curve drawn inverted (the measurement's polarity).
     pub inverted: bool,
     /// Its live curves are hidden in this app (it keeps measuring).
     pub hidden: bool,

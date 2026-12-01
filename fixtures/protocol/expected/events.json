@@ -432,6 +432,12 @@
      }
     },
     "offset": 0.0,
+    "polarity": "inverted",
+    "coherence_mask": 0.5,
+    "phase_reference": {
+     "type": "live",
+     "meas": 2
+    },
     "eq": []
    }
   }
@@ -1138,6 +1144,9 @@
     "colour": null,
     "layout": null,
     "offset": 0.0,
+    "polarity": "normal",
+    "coherence_mask": null,
+    "phase_reference": null,
     "eq": []
    }
   }
@@ -1201,6 +1210,9 @@
     "colour": null,
     "layout": null,
     "offset": 0.0,
+    "polarity": "normal",
+    "coherence_mask": null,
+    "phase_reference": null,
     "eq": []
    }
   }
@@ -1479,6 +1491,9 @@
     },
     "layout": null,
     "offset": 0.0,
+    "polarity": "normal",
+    "coherence_mask": null,
+    "phase_reference": null,
     "eq": []
    }
   }
@@ -1664,6 +1679,9 @@
     "colour": null,
     "layout": null,
     "offset": 0.0,
+    "polarity": "normal",
+    "coherence_mask": null,
+    "phase_reference": null,
     "eq": []
    }
   }

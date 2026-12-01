@@ -265,13 +265,6 @@ impl ConnState {
     }
 }
 
-/// Display edits of a live trace this app keeps: polarity is display only and goes to the
-/// scene, which applies it. Its offset and delay are the measurement's, in the daemon.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct LiveEdit {
-    pub inverted: bool,
-}
-
 /// What a measurement stop's or delete's toast adds when the stimulus stopped with it.
 pub(crate) const STIMULUS_STOPPED_TOO: &str =
     " · stimulus stopped (no transfer measurement left running)";

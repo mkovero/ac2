@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
-    ClientRole, ColourFamily, GenAction, MeasConfig, MeasKind, Measurement, SweepFailure,
+    ClientRole, ColourFamily, CurveRef, GenAction, MeasConfig, MeasKind, Measurement, SweepFailure,
 };
 use ac2_proto::units::{Db, MeasId, Rev, Seconds};
 use ac2_proto::{CalSplElectricalArgs, Command, ProtoError, ReplyBody, TraceImportArgs, Welcome};
@@ -203,6 +203,41 @@ impl Control {
                 m.offset = offset;
                 Ok(self.reply_meas(m))
             }
+            Command::MeasPolarity(ac2_proto::MeasPolarityArgs { meas, polarity }) => {
+                let mut m = self.meas(meas)?.clone();
+                only_transfer(&m, "polarity")?;
+                // Display only: the job and its frames go on, phase as measured.
+                m.polarity = polarity;
+                Ok(self.reply_meas(m))
+            }
+            Command::MeasCoherenceMask(ac2_proto::MeasCoherenceMaskArgs { meas, below }) => {
+                let mut m = self.meas(meas)?.clone();
+                only_transfer(&m, "coherence mask")?;
+                if below.is_some_and(|b| !Measurement::coherence_mask_ok(b)) {
+                    return Err(invalid(
+                        "a coherence mask is a γ² strictly between 0 and 1".to_string(),
+                    ));
+                }
+                m.coherence_mask = below;
+                Ok(self.reply_meas(m))
+            }
+            Command::MeasPhaseReference(ac2_proto::MeasPhaseReferenceArgs { meas, reference }) => {
+                let mut m = self.meas(meas)?.clone();
+                only_transfer(&m, "phase reference")?;
+                match reference {
+                    Some(CurveRef::Live { meas: r }) => {
+                        self.meas(r)?;
+                    }
+                    Some(CurveRef::Trace { trace }) => {
+                        if !self.store.state().traces.iter().any(|t| t.id == trace) {
+                            return Err(missing(format!("no trace {trace}")));
+                        }
+                    }
+                    None => {}
+                }
+                m.phase_reference = reference;
+                Ok(self.reply_meas(m))
+            }
             Command::MeasDelete { meas, traces } => self.meas_delete(meas, traces),
             Command::MeasEq { meas, edit } => self.meas_eq(peer, meas, edit),
             Command::MeasStart { meas } => self.meas_start(meas).map(ReplyBody::Measurement),
@@ -303,7 +338,9 @@ impl Control {
                 ir,
                 owner,
             }) => self.trace_import(peer, transfer, format, role, ir, owner),
-            Command::TraceTarget { curve, name, owner } => self.trace_target(curve, name, owner),
+            Command::TraceTarget(ac2_proto::TraceTargetArgs { curve, name, owner }) => {
+                self.trace_target(curve, name, owner)
+            }
             Command::TraceExport { trace, format } => self.trace_export(peer, trace, format),
             Command::TraceMicCurve { trace, curve } => self.trace_mic_curve(trace, curve),
 
@@ -363,12 +400,12 @@ impl Control {
                 place,
             } => self.spl_band_transfer(peer, meas, &foh, &at_place, background.as_ref(), &place),
             Command::SplHistoryGet { meas, span } => self.spl_history_get(meas, span),
-            Command::SplBandLogGet {
+            Command::SplBandLogGet(ac2_proto::SplBandLogGetArgs {
                 meas,
                 from,
                 until,
                 step,
-            } => self.spl_band_log_get(meas, from, until, step),
+            }) => self.spl_band_log_get(meas, from, until, step),
 
             Command::SweepRun(ac2_proto::SweepRunArgs {
                 lease_token,
@@ -474,6 +511,9 @@ impl Control {
             colour: None,
             layout: None,
             offset: Db(0.0),
+            polarity: ac2_proto::model::Polarity::Normal,
+            coherence_mask: None,
+            phase_reference: None,
             eq: Vec::new(),
         };
         let m = self.commit_meas_with_delay(m, None)?;
@@ -601,5 +641,17 @@ impl Control {
         self.commit(Change::Measurement(Patch::Set(m.clone())));
         self.resume_walks();
         Ok(self.meas(meas)?.clone())
+    }
+}
+
+/// Refuses a curve setting on a measurement whose curves have no phase or coherence: only a
+/// transfer measurement's live curve carries both.
+fn only_transfer(m: &Measurement, what: &str) -> Result<(), ProtoError> {
+    match m.config.kind {
+        MeasKind::Transfer { .. } => Ok(()),
+        _ => Err(invalid(format!(
+            "{}: a {what} is a transfer measurement's",
+            m.config.name
+        ))),
     }
 }

@@ -32,7 +32,6 @@ use ac2_scene::stimulus::{
     Drive, Next as NextKey, SignalChoice, SignalKind, SineSetting, Stimulus as NextStimulus,
 };
 use ac2_scene::theme::ThemeName;
-use ac2_scene::trace::TraceKey;
 use ac2_scene::view::{
     DistortionUnit, FreqRange, IrMode, IrPane, PlotChrome, SpectrumMode, SplMode, SweepMode,
     ViewState,
@@ -148,9 +147,9 @@ mod types;
 pub(crate) use types::STIMULUS_STOPPED_TOO;
 use types::trace_mic_request;
 pub use types::{
-    ConnState, FinderChoice, LiveEdit, MAX_OBSERVATION_S, PaneKind, RigMenu, RigRow,
-    SMOOTHING_STEPS, SUB_OBSERVATIONS_S, SmoothTarget, Smoothable, StimPhase, Stimulus,
-    outputs_text, parse_curve, parse_input_curve, spectrum_smoothing,
+    ConnState, FinderChoice, MAX_OBSERVATION_S, PaneKind, RigMenu, RigRow, SMOOTHING_STEPS,
+    SUB_OBSERVATIONS_S, SmoothTarget, Smoothable, StimPhase, Stimulus, outputs_text, parse_curve,
+    parse_input_curve, spectrum_smoothing,
 };
 mod msg;
 pub use msg::{

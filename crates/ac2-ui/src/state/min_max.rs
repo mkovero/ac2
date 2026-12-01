@@ -24,14 +24,9 @@ pub struct MinMaxFold {
 
 impl RigState {
     /// Folds each newest frame of the measurements in `wanted` into its band: a spectrum's
-    /// or an RTA's level, a transfer function's magnitude where it is drawn (`blank_below`:
-    /// the coherence threshold under which it is not), as the peak hold takes them.
-    pub(super) fn fold_min_max(
-        &mut self,
-        d: &DataSnapshot,
-        wanted: &BTreeSet<MeasId>,
-        blank_below: Option<f32>,
-    ) {
+    /// or an RTA's level, a transfer function's magnitude where its own panes draw it (its
+    /// coherence mask leaves columns out), as the peak hold takes them.
+    pub(super) fn fold_min_max(&mut self, d: &DataSnapshot, wanted: &BTreeSet<MeasId>) {
         use ac2_proto::FrameData;
         let revs: BTreeMap<MeasId, Rev> = self
             .measurements()
@@ -48,6 +43,7 @@ impl RigState {
                 FrameData::Spec(f) => (f.meas, &f.level, None, None),
                 FrameData::Rta(f) => (f.meas, &f.level, Some(f.validity.as_slice()), None),
                 FrameData::Tf(f) if revs.contains_key(&f.meas) => {
+                    let blank_below = self.blank_below(f.meas);
                     shown = ac2_scene::trace::shown_magnitude(&f.mag, &f.coh, blank_below);
                     (f.meas, &shown, Some(f.validity.as_slice()), blank_below)
                 }
@@ -94,7 +90,7 @@ impl AppState {
     pub(super) fn refold_min_max(&mut self) {
         if let Some(d) = self.rig.data.clone() {
             let f = self.folding();
-            self.rig.fold_min_max(&d, &f.min_max, f.blank_below);
+            self.rig.fold_min_max(&d, &f.min_max);
         }
     }
 

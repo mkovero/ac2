@@ -532,12 +532,12 @@ async fn slow_a_band_log_span_reads_back_and_averages_as_the_transfer_does() {
         let c = &c;
         async move {
             match c
-                .call(Command::SplBandLogGet {
+                .call(Command::SplBandLogGet(ac2_proto::SplBandLogGetArgs {
                     meas: M,
                     from,
                     until,
                     step,
-                })
+                }))
                 .await
             {
                 Ok(ReplyBody::SplBandLog(l)) => Ok(*l),
@@ -639,12 +639,12 @@ async fn slow_a_band_log_span_reads_back_and_averages_as_the_transfer_does() {
         assert!(matches!(e, ClientError::Daemon(p) if p.code == ErrorCode::Invalid));
     }
     let e = c
-        .call(Command::SplBandLogGet {
+        .call(Command::SplBandLogGet(ac2_proto::SplBandLogGetArgs {
             meas: MeasId(99),
             from,
             until,
             step: None,
-        })
+        }))
         .await
         .unwrap_err();
     assert!(
@@ -832,12 +832,12 @@ async fn slow_a_recorders_wav_replayed_gives_the_bedroom_spans_of_a_transfer() {
         until,
     };
     let l = c
-        .call(Command::SplBandLogGet {
+        .call(Command::SplBandLogGet(ac2_proto::SplBandLogGetArgs {
             meas: M,
             from: bedroom.0,
             until: bedroom.1,
             step: None,
-        })
+        }))
         .await
         .unwrap()
         .spl_band_log();

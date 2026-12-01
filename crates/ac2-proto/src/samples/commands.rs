@@ -308,12 +308,12 @@ pub fn commands() -> Vec<Command> {
             background: None,
             place: "flat 4 bedroom".into(),
         },
-        Command::SplBandLogGet {
+        Command::SplBandLogGet(crate::SplBandLogGetArgs {
             meas: MeasId(4),
             from: WallNs(1_789_500_000_000_000_000),
             until: WallNs(1_789_500_030_000_000_000),
             step: Some(10),
-        },
+        }),
         Command::MeasColour {
             meas: MeasId(3),
             colour: Some(ColourFamily::Hue { index: 2 }),
@@ -393,7 +393,7 @@ pub fn commands() -> Vec<Command> {
     ]
     .into_iter()
     .chain(super::eq::eq_commands())
-    .chain([Command::TraceTarget {
+    .chain([Command::TraceTarget(crate::TraceTargetArgs {
         curve: TargetCurve::Tilt {
             slope_db_per_oct: -1.0,
             pivot: Hz(1000.0),
@@ -404,7 +404,7 @@ pub fn commands() -> Vec<Command> {
         },
         name: "tilt −1.0 dB/oct @ 1 kHz, LF +6.0 dB @ 100 Hz".into(),
         owner: crate::model::TraceOwner::Meas { meas: MeasId(4) },
-    }])
+    })])
     .chain([
         Command::LevelsSet {
             base: Rev(38),
@@ -525,6 +525,23 @@ pub fn commands() -> Vec<Command> {
                 priority: SacnPriority::new(120).expect("valid sample priority"),
             }),
         },
+    ])
+    // A request's fixture id is its index here: a new one goes at the end.
+    .chain([
+        Command::MeasPolarity(crate::MeasPolarityArgs {
+            meas: MeasId(4),
+            polarity: crate::model::Polarity::Inverted,
+        }),
+        Command::MeasCoherenceMask(crate::MeasCoherenceMaskArgs {
+            meas: MeasId(4),
+            below: Some(0.5),
+        }),
+        Command::MeasPhaseReference(crate::MeasPhaseReferenceArgs {
+            meas: MeasId(4),
+            reference: Some(crate::model::CurveRef::Trace {
+                trace: crate::units::TraceId(7),
+            }),
+        }),
     ])
     .collect()
 }

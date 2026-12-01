@@ -18,6 +18,7 @@ mod client_sync;
 mod clocks;
 mod common;
 mod converted;
+mod curve_settings;
 mod dedup;
 mod devices;
 mod discovery;
