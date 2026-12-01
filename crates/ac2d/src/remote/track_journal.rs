@@ -138,9 +138,9 @@ impl HoldTally {
         if !s.full(self.rate) {
             return;
         }
-        let (newest, local) = s.stamp();
-        if let Some(i) = servo.innovation_of(newest, super::media_of_local(local, self.rate)) {
-            let t = ((local - self.from as f64) / f64::from(self.rate))
+        let (stamped, local) = s.stamp();
+        if let Some(i) = servo.innovation_of(stamped, super::media_of_local(local, self.rate)) {
+            let t = ((s.reach() - self.from as f64) / f64::from(self.rate))
                 .ceil()
                 .max(0.0) as u32;
             self.add(t, i);

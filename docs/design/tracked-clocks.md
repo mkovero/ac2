@@ -59,12 +59,21 @@ input samples for output index k at media time k / rate. On A:
   `observe_stamp` weights by the seconds since the last stamp). Second j is `[j·rate,
   (j+1)·rate)` of A's index; a B frame (one channel per rig) belongs to the second its placed
   capture falls in; a second closes when a capture passes its end, and its stamp is the mean of
-  its captures, each moved to its newest B index at the nominal rate. Frames sharing an A block
-  then count as often as they occur, whatever the periods or bunching. **Only full seconds are
-  fed** (frames covering ≥ 90 % of a second of B): a one-frame second carries one block's noise
+  its captures paired with the mean of their B indices (rounded to a whole index, the
+  placement moved with it at the nominal rate). Over a map linear in B's index the mean
+  capture is the map at the mean index whatever the frames' spacing, so the stamp lies on the
+  map. Both means are over the same frames, unweighted. Paired with the second's newest index
+  instead, the stamp is the map of 0.5 s less half a source period earlier (0.498 s at 256
+  frames, 0.49 s at 1024, 0.46 s at 4096, simulated at ±500 ppm), so the placement trails a
+  map moving at r samples a second by r times that: 0.17 samples at 7 ppm, 12 at 500 ppm; on
+  the mean index, 0.000 samples at every period. The stamp's index and media time are then
+  the second's mean, half a second before its newest capture: the servo's `since_stamp_s`
+  reads that much older, while what the stamps vouch for (`vouched`, the joiner's
+  `since_stamp_s`) still reaches the newest capture. Frames sharing an A block then count as
+  often as they occur, whatever the periods or bunching. **Only full seconds are fed** (frames covering ≥ 90 % of a second of B): a one-frame second carries one block's noise
   (≈ 135 µs) weighted as 7 µs. A second cut by a servo reset or by `capture_system_ns` going
-  `None` is dropped. The nominal-rate move leaves a constant rate × mean age, 3.6 µs at
-  +7.3 ppm: part of the unmeasured offset (§9).
+  `None` is dropped. The rounding's nominal-rate move leaves the rate's departure times under
+  half a sample: 5·10⁻⁴ samples at 1000 ppm.
 
 **What a stamp errs by**: B's stamp path, A's, and the wander between the hosts' system
 clocks. On the rigs (`timing-study.md` §7b, servo docs) stamps alone leave a locked interface
@@ -896,7 +905,7 @@ pub enum RemotePlacement {
 
 ## 9. Not claimed
 
-- **The constant offset** between the rigs (path, interface latencies, §2's 3.6 µs): unmeasured,
+- **The constant offset** between the rigs (path, interface latencies): unmeasured,
   as today; the delay readout keeps saying it includes it (operator: no calibration step).
 - **Phase above a few kHz over minutes on stamps alone** (§4.4): an estimated 20–25 µs sd.
   LOCKED improves the short term only; the long term is still the stamps'.
@@ -1035,7 +1044,10 @@ pub enum RemotePlacement {
   (100 and 1000 ppm apart either way, periods of 1024 and 4096, the phase's period against
   either edge of the inner band, the wait first and at the hour), and during a slew; a
   second outside the inner band starting the wait over, a stall not counted into it;
-  interfaces 100 ppm apart, the source's period 1024 or 4096, tracked after the wait; a
+  interfaces 100 or 500 ppm apart, the source's period 1024 or 4096, tracked after the wait,
+  each hand-over the drift since the anchor to a sample, the anchor's moment being where its
+  frame's audio resumes after the restart's gap (up to a link offset and a period past the
+  block its slip is marked on); a
   re-anchor with a 100 ppm slew under way, the audio clocks 7 and −100 ppm apart, its
   hand-over the drift, the slew over the acquisition and the fit's error at the anchor to
   a sample.

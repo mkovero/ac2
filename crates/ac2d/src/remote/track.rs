@@ -5,10 +5,10 @@
 //! The servo's time axis is this rig's: its *media time* is this rig's sample index over the
 //! rate, and a stamp pairs a remote sample index with the index of this rig's captured at the
 //! same system time (`Joiner::local_of`). It is fed one stamp a second, as its white noise is
-//! configured: the mean of that second's captures, each moved to the second's newest remote
-//! index at the nominal rate, so frames count as often as they occur whatever the two rigs'
-//! periods. A second the frames cover less than nine tenths of is not fed: one block's
-//! capture carries far more noise than a second's mean.
+//! configured: the mean of that second's captures paired with the mean of their remote
+//! indices, which lies on the map whatever its rate, so frames count as often as they occur
+//! whatever the two rigs' periods. A second the frames cover less than nine tenths of is not
+//! fed: one block's capture carries far more noise than a second's mean.
 
 use ac2_core::clock_map::StampLine;
 use ac2_core::clock_rate::RateWindow;
@@ -194,6 +194,10 @@ struct Second {
     j: u64,
     /// The newest remote index among its frames.
     newest: u64,
+    /// The first frame's remote index, and the sum over the frames of theirs minus it: exact
+    /// in integers, where a sum of raw indices near 2⁴⁰ would round in `f64`.
+    first_index: u64,
+    index_sum: i64,
     /// The first frame's placed index minus its remote index, and the sum over the frames
     /// of theirs minus that (so the sum keeps its precision).
     first: f64,
@@ -221,6 +225,7 @@ impl Second {
         match open {
             Some(s) if s.j == j => {
                 s.newest = s.newest.max(start);
+                s.index_sum += start.wrapping_sub(s.first_index) as i64;
                 s.sum += offset - s.first;
                 s.n += 1;
                 s.frames += u64::from(frames);
@@ -230,6 +235,8 @@ impl Second {
             _ => open.replace(Self {
                 j,
                 newest: start,
+                first_index: start,
+                index_sum: 0,
                 first: offset,
                 sum: 0.0,
                 n: 1,
@@ -238,11 +245,26 @@ impl Second {
         }
     }
 
-    /// The second's stamp: its newest remote index and the mean of its frames' placed
-    /// captures, each moved to that index at the nominal rate.
+    /// The second's stamp: the mean of its frames' remote indices, paired with the mean of
+    /// their placed captures. Over a map linear in the remote index, the mean of the placed
+    /// captures is the map at the mean index whatever the frames' spacing, so the pair lies
+    /// on the map; a pair at any other index would be the map of another moment, off by the
+    /// map's rate times the distance. The servo takes a whole index: the mean is rounded and
+    /// the placement moved with it at the nominal rate, which leaves the rate's departure
+    /// from nominal times under half a sample (5·10⁻⁴ samples at 1000 ppm).
     fn stamp(&self) -> (u64, f64) {
-        let mean = self.first + self.sum / f64::from(self.n);
-        (self.newest, self.newest as f64 + mean)
+        let n = i64::from(self.n);
+        let offset = self.first + self.sum / f64::from(self.n);
+        // Rounded half away from zero in integers: the sum's division exact, no `f64` near
+        // the index's size.
+        let ahead = (2 * self.index_sum + self.index_sum.signum() * n) / (2 * n);
+        let index = self.first_index.wrapping_add_signed(ahead);
+        (index, index as f64 + offset)
+    }
+
+    /// This rig's index at the second's newest capture: how far its stamps reach.
+    fn reach(&self) -> f64 {
+        self.newest as f64 + self.first + self.sum / f64::from(self.n)
     }
 
     /// Its frames cover enough of it to be fed.
@@ -602,17 +624,17 @@ impl RigTrack {
         if !s.full(self.rate) {
             return;
         }
-        let (newest, local) = s.stamp();
+        let (stamped, local) = s.stamp();
         let at = media_of_local(local, self.rate);
         let Some(servo) = &mut self.servo else {
             return;
         };
         let window = (1u8 << STEP_OF) - 1;
         let kept = self.acquired_since_reset.then(|| servo.snapshot());
-        let stamp = servo.observe_stamp(newest, at);
+        let stamp = servo.observe_stamp(stamped, at);
         if let Some(k) = kept {
             let stamp = Kept {
-                index: newest,
+                index: stamped,
                 at,
                 judged: stamp.innovation,
                 beyond: stamp.used == StampUse::Outlier,
@@ -620,7 +642,7 @@ impl RigTrack {
             self.snaps[self.snap] = Some((k, stamp));
             self.snap = (self.snap + 1) % self.snaps.len();
         }
-        let index = local.round().max(0.0) as u64;
+        let index = s.reach().round().max(0.0) as u64;
         self.last_stamp_at = Some(index);
         if self.acquired_since_reset {
             let beyond = stamp.used == StampUse::Outlier;

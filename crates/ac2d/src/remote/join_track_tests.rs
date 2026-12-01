@@ -443,6 +443,9 @@ mod fallback;
 #[path = "join_redecide_tests.rs"]
 mod redecide;
 
+#[path = "join_anchoring_tests.rs"]
+mod anchoring;
+
 #[test]
 fn a_tracked_rig_hands_over_then_resamples_onto_its_true_time() {
     let mut p = Pair::new(7.0);

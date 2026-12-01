@@ -98,7 +98,7 @@ impl Sim {
 }
 
 #[test]
-fn a_seconds_stamp_is_the_mean_of_its_frames_moved_to_its_newest_index() {
+fn a_seconds_stamp_is_the_mean_of_its_frames_at_their_mean_index() {
     for frames in [256u32, 1024] {
         let mut open = None;
         let jitter = [30.0, -10.0, 5.0, -25.0];
@@ -119,14 +119,47 @@ fn a_seconds_stamp_is_the_mean_of_its_frames_moved_to_its_newest_index() {
                 .iter()
                 .filter(|(_, l)| (l / f64::from(RATE)).floor() as usize == j)
                 .collect();
-            let newest = of.iter().map(|(s, _)| *s).max().expect("frames");
-            let mean =
-                of.iter().map(|(s, l)| l + (newest - s) as f64).sum::<f64>() / of.len() as f64;
+            let n = of.len() as f64;
+            let index = of.iter().map(|(s, _)| *s as f64).sum::<f64>() / n;
+            let mean = of.iter().map(|(_, l)| l).sum::<f64>() / n;
             let (at, local) = sec.stamp();
-            assert_eq!(at, newest);
-            assert!((local - mean).abs() < 1e-6, "{frames}: {local} {mean}");
+            assert!((at as f64 - index).abs() <= 0.5, "{frames}: {at} {index}");
+            // Moved from the mean index to the whole one at the nominal rate.
+            let want = mean + (at as f64 - index);
+            assert!((local - want).abs() < 1e-6, "{frames}: {local} {want}");
             assert!(sec.full(RATE));
         }
+    }
+}
+
+/// Frames at uneven spacing, out of order within the second, on a map exactly linear in the
+/// remote index at 1000 ppm and far from index 0: the stamp lies on the map, whatever
+/// the frames' spacing.
+#[test]
+fn a_seconds_stamp_lies_on_a_linear_map_whatever_the_frames_spacing() {
+    let from = 1u64 << 40;
+    let map = |remote: u64| 1.0e9 + (remote - from) as f64 * (1.0 + 1000e-6);
+    let lengths = [64u32, 1024, 300, 7, 4096, 513, 2048, 129];
+    let mut starts = Vec::new();
+    let mut at = from;
+    for k in 0..400 {
+        starts.push((at, lengths[k % lengths.len()]));
+        at += u64::from(lengths[k % lengths.len()]);
+    }
+    // Neighbours swapped now and then, as bunched frames arrive.
+    for k in (0..starts.len() - 1).step_by(5) {
+        starts.swap(k, k + 1);
+    }
+    let mut open = None;
+    let mut closed = Vec::new();
+    for &(s, frames) in &starts {
+        closed.extend(Second::add(&mut open, RATE, s, frames, map(s)));
+    }
+    assert!(closed.len() >= 5, "{}", closed.len());
+    for sec in &closed {
+        let (index, local) = sec.stamp();
+        let off = local - map(index);
+        assert!(off.abs() < 1e-3, "{index}: {off} samples off the map");
     }
 }
 
