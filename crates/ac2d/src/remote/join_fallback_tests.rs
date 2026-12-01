@@ -249,21 +249,24 @@ fn a_long_source_restart_is_not_late() {
             p.engage(100.0);
             p.run(3.0);
             p.take();
+            let case = format!("{loss_s} s, counted stretch {counted_stretch}");
             if counted_stretch {
+                // Stamps stopped and a loss the index counts: the servo cannot take its phase
+                // back, so the columns are the count path's when the restart comes.
                 let from = p.remote;
                 p.unstamped = Some(from..from + 40 * u64::from(RATE));
+                p.run(3.0);
+                p.gap = Some((p.remote + u64::from(THEIRS) * 4, 2400));
                 p.run(5.0);
+                let before = p.take();
+                assert!(p.joiner.inputs[0].counted, "{case}");
+                let tail = &before[before.len() - 100..];
+                assert_eq!(counted(tail, 1), tail.len(), "{case}");
             }
             let lost = (loss_s * f64::from(RATE)) as u64;
             p.restart = Some((p.remote + u64::from(THEIRS) * 4, lost));
             p.run(10.0);
             let blocks = p.take();
-            let case = format!("{loss_s} s, counted stretch {counted_stretch}");
-            // Without stamps the servo cannot take the restarted capture's phase: the count
-            // path places the column after the loss.
-            if counted_stretch {
-                assert!(counted(&blocks, 1) > 0, "{case}");
-            }
             for i in &p.joiner.inputs {
                 assert_eq!(i.late, 0, "{case}: slot {}", i.slot);
             }
@@ -835,4 +838,76 @@ fn slow_a_link_that_stalls_holds_off_a_reanchor() {
     assert_eq!(st.reanchors, 0, "stalling: {st:?}");
     let st = stands_from(Pair::new(7.0), false, 5_000_000_000, 250, stall(120));
     assert_eq!(st.reanchors, 1, "stalls stopped: {st:?}");
+}
+
+/// The link's delay up for good to where the servo's kernel lacks only its lookahead past
+/// each block while the count path holds the block whole: B's frame edge in that window,
+/// every block of the stretch falls back on the ring, and every one read a frame that came
+/// after it. The map follows the servo through the stretch, so each block is late against
+/// the servo's read, its margin the servo's (negative), and the last of them still lies
+/// within half a sample of its true time. Edge offset `edge` puts the window at the start.
+fn a_lasting_delay_in_the_window(ppm: f64, edge: f64, secs: u32) {
+    let mut p = Pair::new(ppm);
+    p.origin.1 = edge;
+    p.track();
+    p.engage(100.0);
+    p.run(2.0);
+    p.take();
+    // 25 ms past the steady arrival margin at this offset of the edge.
+    p.transit += 0.0758 * f64::from(RATE);
+    let mut blocks = Vec::new();
+    let mut margins = Vec::new();
+    for _ in 0..secs {
+        p.run(1.0);
+        let got = p.take();
+        if got.iter().any(|b| b.marks.counted(1)) {
+            margins.push(p.joiner.inputs[0].margins.back().expect("margin").1);
+        }
+        blocks.extend(got);
+    }
+    let by_count: Vec<usize> = (0..blocks.len())
+        .filter(|&j| blocks[j].marks.counted(1))
+        .collect();
+    let (first, last) = (by_count[0], by_count[by_count.len() - 1]);
+    assert_eq!(by_count.len(), last - first + 1, "{ppm} ppm: one stretch");
+    assert!(by_count.len() > 300, "{ppm} ppm: {} blocks", by_count.len());
+    assert!(last + 1 < blocks.len(), "{ppm} ppm: the stretch ended");
+    let back = blocks[last + 1].marks.get(1).expect("marked");
+    assert!(back.switched && back.tracked.is_some(), "{back:?}");
+    // Each block's late frame comes before the next release, and the mark goes on the block
+    // released after it came: the stretch's blocks from the second on, and the servo's first.
+    for (j, b) in blocks.iter().enumerate().take(last + 2).skip(first) {
+        let late = b.marks.get(1).is_some_and(|m| m.late);
+        assert_eq!(
+            late,
+            j > first,
+            "{ppm} ppm: block {} of the stretch",
+            j - first
+        );
+    }
+    assert_eq!(p.joiner.rigs[0].track.reanchors(), 0, "{ppm} ppm");
+    assert!(margins.iter().all(|&m| m < 0.0), "{ppm} ppm: {margins:?}");
+    // A whole-sample copy within half a sample of the true time; over the block the clocks
+    // apart move the true time by ppm × 1024 samples, which no single shift fits, so the
+    // error is the 200 Hz sine's slope over half of that, and the scan's step.
+    let (d, err) = shift_of(&p, &blocks[last], 1);
+    let slope = std::f64::consts::TAU * 200.0 / f64::from(RATE);
+    let most = slope * (0.5 * ppm.abs() * 1e-6 * f64::from(OURS) + 0.01);
+    assert!(
+        d.abs() <= 0.505 && f64::from(err) < most,
+        "{ppm} ppm: {d} samples, {err} (at most {most})"
+    );
+    assert_eq!(slips(&blocks, 1), 0);
+    assert_eq!(p.joiner.inputs[0].slips, 0);
+    together(&blocks);
+}
+
+#[test]
+fn a_lasting_delay_in_the_window_counts_late_throughout() {
+    a_lasting_delay_in_the_window(50.0, 112.0, 20);
+}
+
+#[test]
+fn slow_a_lasting_delay_in_the_window_counts_late_throughout_at_7_ppm() {
+    a_lasting_delay_in_the_window(7.0, 40.0, 130);
 }

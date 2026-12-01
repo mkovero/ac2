@@ -909,7 +909,9 @@ fn source_fault(source: Option<&SourceState>, channel: u16, ours: u32) -> Option
 
 #[path = "join_count.rs"]
 mod count;
-use count::{behind, late, margin_seen, realign, slip, slip_counted, slip_held, write};
+use count::{
+    behind, late, margin_seen, realign, realign_held, slip, slip_counted, slip_held, write,
+};
 
 #[path = "join_anchor.rs"]
 mod anchor;

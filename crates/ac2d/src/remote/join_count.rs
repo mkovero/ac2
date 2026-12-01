@@ -232,6 +232,32 @@ pub(super) fn realign(i: &mut InputState, to: i64) -> i64 {
     by
 }
 
+/// Moves k to `to` with the ring, as [`realign`], for a block `[start, end)` the count path
+/// places from it: only where the ring still holds the whole block on the new map. A move
+/// forward leaves the block's first sample before what the ring holds (the sample k now puts
+/// there was released with the block before): the first held sample stands in for it, one
+/// sample repeated, as a move back skips one. Whether k moved.
+pub(super) fn realign_held(i: &mut InputState, to: i64, start: u64, end: u64) -> bool {
+    let Some(k) = i.k else {
+        return false;
+    };
+    let by = to - k;
+    let Some(first) = i.ring.front().copied() else {
+        return false;
+    };
+    let held_from = i.ring_start.saturating_add_signed(by);
+    let held_to = i.ring_end().saturating_add_signed(by);
+    if by == 0 || held_from > start + 1 || held_to < end {
+        return false;
+    }
+    realign(i, to);
+    while i.ring_start > start {
+        i.ring.push_front(first);
+        i.ring_start -= 1;
+    }
+    true
+}
+
 pub(super) fn margin_seen(i: &mut InputState, margin: f64, now: Instant) {
     match i.margins.back_mut() {
         Some((t, m)) if now.duration_since(*t) < Duration::from_secs(1) => *m = m.min(margin),

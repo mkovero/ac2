@@ -9,7 +9,9 @@ use ac2_proto::model::{Anchor, ArrivalReason};
 use ac2_resampler::servo::NotReady;
 
 use super::super::track_input::Pulled;
-use super::{CROSS_LONG_S, CROSS_SHORT_S, CROSS_STEP_S, Joiner, margin_seen, realign};
+use super::{
+    CROSS_LONG_S, CROSS_SHORT_S, CROSS_STEP_S, Joiner, margin_seen, realign, realign_held,
+};
 use crate::fanout::Block;
 use crate::remote::ColumnMarks;
 use ac2_core::clock_rate::RateWindow;
@@ -112,11 +114,32 @@ impl Joiner {
                         // audio no map placed: the count path's read alone was released.
                         let count_at = i.k.map(|k| b.start_sample as i64 - k);
                         let at = pos.index() as f64 + pos.fraction();
-                        if count_at.is_some_and(|c| (at - c as f64).abs() <= 1.0) {
-                            t.read_to(need);
+                        let short_by_lookahead =
+                            count_at.is_some_and(|c| (at - c as f64).abs() <= 1.0);
+                        if short_by_lookahead {
+                            // k follows the servo's place to the nearest sample through the
+                            // stretch, as on the servo's own blocks: the clocks apart move
+                            // that place a sample in 1/ppm samples (some 3 s at 7 ppm), each
+                            // a whole sample repeated or skipped, the step the map takes
+                            // onto the servo's place at every switch, no slip. So the block
+                            // lies within half a sample of its true time however long the
+                            // delay lasts, and the next block's place agrees again.
+                            let to = b.start_sample as i64
+                                - pos.index() as i64
+                                - i64::from(pos.fraction() >= 0.5);
+                            let moved = realign_held(i, to, b.start_sample, b.end_sample());
+                            if let Some(t) = &mut i.track {
+                                if moved {
+                                    t.forget_reads();
+                                }
+                                t.read_to(need);
+                            }
                             margin_seen(i, margin, now);
                         }
-                        rig.track.faulted(ring_has);
+                        // Short by the lookahead alone, the servo's place is right and the
+                        // link late: a stall on the link, which is no reason to move the map
+                        // however long it lasts.
+                        rig.track.faulted(ring_has && !short_by_lookahead);
                         None
                     }
                     Pulled::Head => {

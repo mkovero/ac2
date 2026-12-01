@@ -333,13 +333,13 @@ fn slow_a_free_running_source_is_tracked_and_its_delay_holds() {
             by_count <= late * u64::from(BLOCK),
             "{by_count} frames by count, {late} frames late: {timing:?}"
         );
-        // And in all: a stretch is one block, two where the frame is held up past the next
-        // release too, since the servo leaves the column only while the count path holds the
-        // block whole, short of the kernel's lookahead alone. A host that kept time stalls
-        // the frames that often only a few times in a recording, so the count path places
-        // under 1 % of it; a lasting fault would place most of it.
+        // And in all: a stretch lasts as long as frames are held up past the servo's margin
+        // with the source's frame edge in the kernel's lookahead past a block end, and its
+        // audio is no more than the late frames'. A host that kept time holds its frames up
+        // under a second of the recording's six, so the count path places under a quarter of
+        // it; a lasting fault places most of it.
         assert!(
-            by_count * 100 <= recorded,
+            by_count * 4 <= recorded,
             "{by_count} of {recorded} frames by count: {timing:?}"
         );
         assert!(
