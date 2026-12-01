@@ -94,8 +94,8 @@ pub fn stored_outputs_missing(name: &str, outputs: u16) -> String {
     )
 }
 
-/// What the `meas.update` storing the bar's settings with `name` is called in its toast
-/// and its refusal.
+/// What the `meas.update` storing the bar's settings with `name` is called when it is
+/// refused (done, it says nothing: the bar shows what was stored).
 pub fn stored_with(name: &str) -> String {
     format!("{name}: stimulus")
 }

@@ -226,6 +226,31 @@ fn a_bar_step_is_stored_with_the_measurement() {
     assert_eq!(stored(&r), [(MeasId(1), Some(pink(-29.0, &[0])))]);
 }
 
+/// A store that is done says nothing (the bar shows what was stored); one refused says
+/// why, under the measurement's name.
+#[test]
+fn a_store_done_says_nothing_and_one_refused_says_why() {
+    let mut t = T::new();
+    keeps(&mut t, 1, Some(pink(-30.0, &[0])));
+    let toasts = t.st.toasts.list.len();
+    let refused = crate::conn::MeasRefusal::Failed("no".into());
+    for result in [Ok(None), Err(refused)] {
+        let r = bar(&mut t, BarMsg::Level(1));
+        let what: Vec<_> = calls(&r).into_iter().map(|(_, w)| w.to_owned()).collect();
+        assert_eq!(what.len(), 1, "{r:?}");
+        let said = result.is_err();
+        t.conn(ConnEvent::MeasEdited {
+            meas: MeasId(1),
+            what: what[0].clone(),
+            link: t.st.rig.meas_edits.link(),
+            result,
+        });
+        let texts: Vec<_> = t.st.toasts.list.iter().map(|t| t.text.as_str()).collect();
+        assert_eq!(texts.len(), toasts + usize::from(said), "{texts:?}");
+    }
+    assert!(t.st.rig.stimulus.stores_sent.is_empty());
+}
+
 /// The mirror showing a lease under this client's name that this run of the app did not
 /// arm (an earlier connection's, a link blip while it played): the bar neither follows focus
 /// nor takes an edit, so nothing moves a measurement's stored settings unseen, and names no

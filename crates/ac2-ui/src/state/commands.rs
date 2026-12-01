@@ -356,12 +356,20 @@ impl AppState {
             C::StimulusTakeOver => self.take_over(keymap, out),
             C::StimulusFire => self.enter_key(out),
             C::StimulusStop | C::StopAnywhere => self.stop_stimulus_here(out),
+            // The stage view draws no bar: a level step there would change what plays with
+            // the level nowhere on screen, and nothing opens a field or menu of the bar.
+            C::LevelUp
+            | C::LevelDown
+            | C::LevelUpCoarse
+            | C::LevelDownCoarse
+            | C::StimulusLevel
+            | C::StimulusSignal
+            | C::StimulusOutputs
+                if self.stage_view() => {}
             C::LevelUp => self.step_level_unlocked(1.0, out),
             C::LevelDown => self.step_level_unlocked(-1.0, out),
             C::LevelUpCoarse => self.step_level_unlocked(3.0, out),
             C::LevelDownCoarse => self.step_level_unlocked(-3.0, out),
-            // The stage view draws no bar, so nothing opens one there.
-            C::StimulusLevel | C::StimulusSignal | C::StimulusOutputs if self.stage_view() => {}
             C::StimulusLevel => self.bar_type(ac2_scene::stim_bar::BarField::Level),
             C::StimulusSignal => self.bar_menu(ac2_scene::stim_bar::BarMenu::Signal),
             C::StimulusOutputs => self.bar_menu(ac2_scene::stim_bar::BarMenu::Outputs),

@@ -463,7 +463,8 @@ fn a_run_set_up_locks_the_signal_in_the_bar() {
 }
 
 /// The stage view is the panes alone: the level, signal-menu and outputs-menu commands open
-/// nothing there (no bar, menu, prompt or toast), while Space still arms.
+/// nothing there (no bar, menu, prompt or toast) and the level arrows leave the level as it
+/// is (it is drawn nowhere there), while Space still arms.
 #[test]
 fn the_stage_view_opens_nothing_of_the_generator() {
     let mut t = T::new();
@@ -472,7 +473,12 @@ fn the_stage_view_opens_nothing_of_the_generator() {
     t.key("F11");
     assert!(t.st.stage_view());
     let toasts = t.st.toasts.list.len();
+    let level = t.st.rig.stimulus.level;
     for c in [
+        CommandId::LevelUp,
+        CommandId::LevelDown,
+        CommandId::LevelUpCoarse,
+        CommandId::LevelDownCoarse,
         CommandId::StimulusLevel,
         CommandId::StimulusSignal,
         CommandId::StimulusOutputs,
@@ -485,7 +491,11 @@ fn the_stage_view_opens_nothing_of_the_generator() {
             t.st.overlay
         );
         assert_eq!(t.st.toasts.list.len(), toasts, "{c:?}");
+        assert_eq!(t.st.rig.stimulus.level, level, "{c:?}");
     }
+    let r = t.key("Up");
+    assert!(r.is_empty(), "{r:?}");
+    assert_eq!(t.st.rig.stimulus.level, level);
     let r = t.key("L");
     assert!(r.is_empty(), "{r:?}");
     assert!(matches!(t.st.overlay, Overlay::None));

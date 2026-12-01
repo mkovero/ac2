@@ -241,7 +241,16 @@ impl AppState {
         if let Some(b) = &mut self.rig.stimulus.bound {
             b.loaded = Some(st);
         }
-        self.call(out, cmd, ac2_scene::stim_bar::stored_with(&name));
+        let what = ac2_scene::stim_bar::stored_with(&name);
+        self.rig.stimulus.stores_sent.push(what.clone());
+        self.call(out, cmd, what);
+    }
+
+    /// `what` answered: `true` when it was a store of the bar's settings (no longer due).
+    pub(super) fn stim_store_answered(&mut self, what: &str) -> bool {
+        let sent = &mut self.rig.stimulus.stores_sent;
+        let at = sent.iter().position(|w| w == what);
+        at.map(|i| sent.remove(i)).is_some()
     }
 
     /// Space at idle: the measurement shown, with which what it arms is stored once the arm

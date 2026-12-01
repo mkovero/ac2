@@ -350,6 +350,9 @@ pub struct Stimulus {
     pub stash: Option<OwnStimulus>,
     /// An edit at idle to store with the bound measurement once the message is handled.
     pub write_due: bool,
+    /// The stores of the bar's settings sent and not answered, by what each is called: the
+    /// bar already shows what was stored, so a store that is done says nothing.
+    pub stores_sent: Vec<String>,
     /// The measurement Space armed from, while the bar stays with it: only it takes what
     /// the daemon takes.
     pub armed_from: Option<ArmedFrom>,
@@ -382,6 +385,7 @@ impl Default for Stimulus {
             bound: None,
             stash: None,
             write_due: false,
+            stores_sent: Vec::new(),
             armed_from: None,
         }
     }

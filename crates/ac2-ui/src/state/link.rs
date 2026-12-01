@@ -370,6 +370,9 @@ impl AppState {
             ConnEvent::DynamicsEnvelope { key, result } => {
                 self.dynamics_envelope_arrived(key, result);
             }
+            // Done says nothing (the bar shows it); refused falls through and says why.
+            ConnEvent::Reply { what, result }
+                if self.stim_store_answered(&what) && result.is_ok() => {}
             ConnEvent::Reply { what, result } if self.layout_reply(&what, &result, out) => {}
             ConnEvent::Reply { what, result } if self.eq_reply(&what, &result, out) => {}
             ConnEvent::Reply { what, result } => {
