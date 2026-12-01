@@ -161,8 +161,11 @@ impl Joiner {
                 marks.tracked(col, ppb);
             }
         }
+        let rate = self.rate;
         for rig in &mut self.rigs {
             rig.track.placed(b.start_sample);
+            rig.agree
+                .placed(rig.track.clean_from(), b.start_sample, rate);
         }
         for r in 0..self.rigs.len() {
             if self.rigs[r].track.wants_reanchor(self.latest) {
@@ -258,11 +261,14 @@ impl Joiner {
 /// the stamp line's minute plus slack, so a step's ramp is behind it.
 pub(super) const AGREE_S: f64 = 90.0;
 /// Each re-anchor that found the clocks disagreeing after all, and each disagreement that
-/// comes within [`AGREE_REFILL_S`] of the inputs going back to system time, doubles the
-/// wait, up to this.
+/// comes before the servo has placed cleanly for [`AGREE_REFILL_S`] since the inputs went
+/// back to system time, doubles the wait, up to this.
 pub(super) const AGREE_MAX_S: f64 = 3600.0;
-/// The inputs on system time this long before the clocks disagree again: a separate event,
-/// met at the first wait again.
+/// The servo placing every block of the rig, unheld, this long after its inputs went back
+/// to system time: a disagreement after it is a separate event, met at the first wait
+/// again. Time on system time alone is not enough: a disagreement the wait let through
+/// leaves the servo placing outside what arrived, and the tracker's own re-anchor, which
+/// backs off to the hour, would keep the inputs there past any fixed time.
 const AGREE_REFILL_S: f64 = 600.0;
 /// Frames of the rig this far apart have a stall between them: the second it fell in reads
 /// stale.
@@ -320,6 +326,8 @@ pub(super) struct Agreeing {
     wait_s: f64,
     /// This rig's index when the inputs last went back to system time.
     agreed_at: Option<u64>,
+    /// The servo has placed cleanly for [`AGREE_REFILL_S`] since then.
+    refilled: bool,
     /// A re-anchor for agreeing clocks has yet to anchor.
     pending: bool,
 }
@@ -346,6 +354,7 @@ impl Agreeing {
             last: None,
             wait_s: AGREE_S,
             agreed_at: None,
+            refilled: false,
             pending: false,
         }
     }
@@ -360,10 +369,10 @@ impl Agreeing {
     /// A frame of the rig `age` samples old at this rig's index `latest`: the second it
     /// closes, if it closes one.
     pub(super) fn read(&mut self, latest: u64, age: i64, span: Span) -> Option<Read> {
-        if let Some(t) = self.agreed_at.take() {
+        if self.agreed_at.take().is_some() {
             // Disagreeing again after system time: a clock that keeps going away and coming
             // back costs at most a re-anchor a wait, each twice the last.
-            self.wait_s = if latest.saturating_sub(t) as f64 >= AGREE_REFILL_S * span.rate {
+            self.wait_s = if std::mem::take(&mut self.refilled) {
                 AGREE_S
             } else {
                 (self.wait_s * 2.0).min(AGREE_MAX_S)
@@ -439,11 +448,23 @@ impl Agreeing {
         Some(Read { by, reanchor })
     }
 
+    /// The block from this rig's index `at` is placed, the servo having placed every block
+    /// cleanly from `clean_from`.
+    pub(super) fn placed(&mut self, clean_from: Option<u64>, at: u64, rate: f64) {
+        if let (Some(t), Some(from)) = (self.agreed_at, clean_from) {
+            let from = from.max(t);
+            self.refilled |= at.saturating_sub(from) as f64 >= AGREE_REFILL_S * rate;
+        }
+    }
+
     /// An input of the rig anchored at this rig's index `latest`, on `anchor`.
     pub(super) fn anchored(&mut self, anchor: &Anchor, latest: u64) {
         if std::mem::take(&mut self.pending) {
             match anchor {
-                Anchor::SystemTime => self.agreed_at = Some(latest),
+                Anchor::SystemTime => {
+                    self.agreed_at = Some(latest);
+                    self.refilled = false;
+                }
                 Anchor::Arrival {
                     reason: ArrivalReason::ClocksDisagree { .. },
                 } => self.wait_s = (self.wait_s * 2.0).min(AGREE_MAX_S),

@@ -430,6 +430,11 @@ impl RigTrack {
         self.drop_stream();
     }
 
+    /// This rig's index from which the servo has placed every block, unheld.
+    pub(crate) fn clean_from(&self) -> Option<u64> {
+        self.clean_from
+    }
+
     /// Re-anchors of this incarnation not yet refilled.
     #[cfg(test)]
     pub(crate) fn reanchors(&self) -> u32 {

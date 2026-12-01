@@ -192,6 +192,7 @@ mod deciding {
 
 mod agreeing {
     use super::super::place::{AGREE_MAX_S, AGREE_S, Agreeing, Read, Span};
+    use crate::remote::track::REANCHOR_S;
     use ac2_proto::model::{Anchor, ArrivalReason};
     use ac2_proto::units::Seconds;
 
@@ -287,9 +288,21 @@ mod agreeing {
         );
     }
 
-    /// Clocks that go away and come back within ten minutes of the inputs going back to
-    /// system time: each time the wait doubles, so they cost at most a re-anchor an hour;
-    /// ten minutes on system time first, and the wait starts over.
+    /// `secs` on system time from `*at`, the servo placing every block cleanly for the first
+    /// `clean` of them and outside what arrived after.
+    fn on_system_time(a: &mut Agreeing, at: &mut u64, secs: f64, clean: f64) {
+        let from = *at;
+        a.drop_run();
+        while ((*at - from) as f64) < secs * SPAN.rate {
+            *at += 1024;
+            let t = (*at - from) as f64 / SPAN.rate;
+            a.placed((t < clean).then_some(from), *at, SPAN.rate);
+        }
+    }
+
+    /// Clocks that go away and come back before the servo has placed cleanly for ten
+    /// minutes: each time the wait doubles, so they cost at most a re-anchor an hour; ten
+    /// minutes of clean placement first, and the wait starts over.
     #[test]
     fn clocks_that_keep_coming_back_wait_longer_each_time() {
         let mut a = Agreeing::new();
@@ -299,14 +312,38 @@ mod agreeing {
             let (_, fired) = feed(&mut a, &mut at, AGREE_MAX_S + 10.0, 0);
             waits.push(fired[0]);
             a.anchored(&Anchor::SystemTime, at);
-            a.drop_run();
-            at += 300 * 48_000;
+            on_system_time(&mut a, &mut at, 300.0, 300.0);
         }
         about(&waits, &[90.0, 180.0, 360.0, 720.0, 1440.0, 2880.0, 3600.0]);
-        a.drop_run();
-        at += 600 * 48_000;
+        a.anchored(&Anchor::SystemTime, at);
+        on_system_time(&mut a, &mut at, 610.0, 610.0);
         let (_, fired) = feed(&mut a, &mut at, AGREE_MAX_S, 0);
         about(&fired[..1], &[AGREE_S]);
+    }
+
+    /// A disagreement the wait lets through each time: back on system time the servo places
+    /// cleanly for its 30 s of acquiring, then outside what arrived, and the tracker
+    /// re-anchors after its own wait, 20 s doubled at each of its re-anchors to the hour.
+    /// Its stays outgrow ten minutes from the sixth, none of them clean: the wait still
+    /// doubles to the hour and holds there.
+    #[test]
+    fn the_wait_holds_the_hour_beside_the_trackers_back_off() {
+        let mut a = Agreeing::new();
+        let mut at = 1 << 20;
+        let mut waits = Vec::new();
+        for n in 0..10 {
+            let (_, fired) = feed(&mut a, &mut at, AGREE_MAX_S + 10.0, 0);
+            waits.push(fired[0]);
+            a.anchored(&Anchor::SystemTime, at);
+            let stay = (REANCHOR_S * f64::from(1u32 << n)).min(AGREE_MAX_S) + 30.0;
+            on_system_time(&mut a, &mut at, stay, 30.0);
+        }
+        about(
+            &waits,
+            &[
+                90.0, 180.0, 360.0, 720.0, 1440.0, 2880.0, 3600.0, 3600.0, 3600.0, 3600.0,
+            ],
+        );
     }
 
     /// Clocks slewing within the band (500 ppm, 24 samples a second): nothing tells a slew

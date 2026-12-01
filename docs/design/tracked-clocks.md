@@ -648,10 +648,14 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   second (a run started over at each stall would keep a link that stalls now and then on
   arrival for good at the hour's wait). An index that steps back starts the run over, and
   so does one second with no frame inside the inner band. The anchor then lies inside
-  its span, so it costs the ring and one slip, no wait. A re-anchor
-  that finds them disagreeing after all doubles the wait (to an hour), and so does a
-  disagreement that comes within ten minutes of the inputs going back to system time; ten
-  minutes on system time first, and it starts over at 90 s. A re-anchor that lands on
+  its span, so it costs the ring and one slip, no wait. A re-anchor that finds them
+  disagreeing after all doubles the wait (to an hour), and so does a disagreement that
+  comes before the servo has placed every block cleanly for ten minutes since the inputs
+  went back to system time (`AGREE_REFILL_S`, counted as `REANCHOR_REFILL_S` is); after
+  that it starts over at 90 s. Time on system time alone would not do: a disagreement the
+  wait let through leaves the servo placing outside what arrived, the tracker's own
+  re-anchor backs off from 20 s to the hour, and its stays pass ten minutes from the sixth,
+  which would reset the wait to 90 s for good. A re-anchor that lands on
   arrival for want of a synced clock, a map or stamps compared nothing and leaves the wait
   alone. A later disagreement leaves through the step, `NotPlaced` and re-anchor path,
   which needs a real step, its hold and 20 s: no flapping at the band's edge.
