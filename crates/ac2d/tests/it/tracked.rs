@@ -253,15 +253,16 @@ fn slow_a_free_running_source_is_tracked_and_its_delay_holds() {
     // kept time nothing explains. A host stalling both rigs at once can leave a hole no
     // frame of the joiner was late for (the source's frames held up with it).
     let gaps = (run.remote_gaps.frames, late, s.remote_gaps.clone());
-    // The recording starts on the servo; a stall of the host may hand a block to the count
-    // path after (an entry each way), which only a run that kept time rules out.
+    // The recording starts on the servo; a frame that comes after a block whose servo read
+    // wanted it hands that block to the count path (an entry each way).
     let timing = s.remote_timing.clone();
     let first = timing[0];
     assert_eq!((first.channel, first.frame), (1, 0));
-    match first.placed {
-        raw::RemotePlacement::Tracked { ppm } => assert!((ppm - 7.0).abs() < 0.5, "{ppm}"),
+    let rate = match first.placed {
+        raw::RemotePlacement::Tracked { ppm } => ppm,
         x => panic!("{x:?}"),
-    }
+    };
+    assert!((rate - 7.0).abs() < 0.5, "{rate}");
 
     let t0 = Instant::now();
     let mut delays = Vec::new();
@@ -299,8 +300,32 @@ fn slow_a_free_running_source_is_tracked_and_its_delay_holds() {
     if kept.exact(&mut p.ca) {
         // No audio lost: the hand-over's move is the servo taking over, no slip.
         assert_eq!(input.slips, 0, "{input:?}");
-        assert_eq!(timing.len(), 1, "{timing:?}");
         let (frames, late, spans) = &gaps;
+        // After the first entry the servo leaves the column to the count path only for blocks
+        // its kernel read past what had arrived, and takes it back on the rate it held:
+        // stretches placed by count, each an entry each way. Each block of a stretch read a
+        // frame that had not come, a frame late for it (one period both sides here), so the
+        // stretches' audio is at most the late frames' and there are no more stretches than
+        // late frames. The delays above, read across them, hold within half a sample: the
+        // count path's map follows the servo to the nearest sample.
+        let rest = &timing[1..];
+        assert!(rest.len().is_multiple_of(2), "{timing:?}");
+        let mut by_count = 0;
+        for pair in rest.chunks(2) {
+            assert_eq!(pair[0].placed, raw::RemotePlacement::Exact, "{timing:?}");
+            assert_eq!(
+                pair[1].placed,
+                raw::RemotePlacement::Tracked { ppm: rate },
+                "{timing:?}"
+            );
+            by_count += pair[1].frame - pair[0].frame;
+        }
+        let stretches = (rest.len() / 2) as u64;
+        assert!(stretches <= *late, "{late} frames late: {timing:?}");
+        assert!(
+            by_count <= late * u64::from(BLOCK),
+            "{by_count} frames by count, {late} frames late: {timing:?}"
+        );
         assert!(
             *frames <= late * u64::from(BLOCK),
             "{late} frames late: {spans:?}"
