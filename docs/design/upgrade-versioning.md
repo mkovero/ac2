@@ -1,0 +1,406 @@
+# Upgrades and versioning
+
+Status: proposal, nothing decided. Each item ends with a decision question and a
+recommendation. File references are to `main` at the commit this note was written on.
+
+## Problem
+
+Almost every file the daemon or app keeps has a version, and a mismatch never deletes
+anything. Upgrades are still fragile for two reasons:
+
+1. **Coupling.** A few numbers cover far more than they describe. The rig meters' log
+   directory uses the session format, so a change to a measurement field restarts a
+   standalone meter's log. One `PROTO_VERSION`, matched exactly, covers app ↔ daemon and
+   rig ↔ rig alike.
+2. **Old data is set aside, not converted.** The daemon renames the old file and starts
+   without it. Getting the data back is a manual step per host: an external Python converter
+   before the start, `ac2 session salvage` after it. Some data comes back only in part.
+
+At the last protocol deploy (107 → 110), on each host the operator stopped the daemon, ran
+`tools/proto-next/convert.py` on `rig.json` and the recording sidecars, installed the new
+build and started it. The new daemon set the format-50 autosave aside as `autosave.v50`.
+The 34 measurements and 227 traces came back only through `ac2 session salvage`, run from
+another host once the stream had been reopened by hand. SPL 2's per-second history was not
+restored. `rig-logs` was set aside as `rig-logs.v50` on pupu, so the rig meter's Leq windows
+started again (`docs/rigs/pupu.md:626`).
+
+## Inventory
+
+How often each version changed: `git log -G'<const line>' -- <file>`, counting commits that
+changed the line. The repository has about nine weeks of history. Where a file moved, the
+count only covers its current path (`rig/file.rs`, `spl_log.rs`, `band_log.rs`).
+
+| file on disk | writer | version (file:line) | changes total / last 30 days | other version → | operator loses / must do |
+|---|---|---|---|---|---|
+| wire (all sockets) | daemon, CLI, app | `PROTO_VERSION` 110, `ac2-proto/src/lib.rs:26`; exact match at `ctrl/mod.rs:110`, `ctrl/reply.rs:191`, `frame/wire.rs:446,464`, `frame/audio.rs:124` | 110 / 31 | refused (`version_mismatch`) | every host and client upgraded in one visit; rigs refuse each other |
+| autosave `session.json` (also saved sessions, `.ac2session`) | ac2d | `ac2-traces/src/session.rs:63` (53), exact match `:585` | 53 / 13 | whole folder renamed `autosave.v<N>` (`ac2d/src/autosave.rs:395-398`); logged only (`:444`), no damage entry | every measurement, trace, walk, plan; brought back by `ac2 session salvage`, in part |
+| `rig-logs/session.json` (rig meters' log manifest) | ac2d | the **session** format, through `autosave::restore` (`autosave/rig_logs.rs:50`) | as the session | whole folder renamed `rig-logs.v<N>` | the meters' logs and Leq windows start again; old CSV stays on disk |
+| SPL log CSV | ac2d | `ac2-proto/src/spl_log.rs:40` (4) | 2 here (since the move) | file moved to `<dir>.old-version-files/` (`autosave.rs:306-336`) | that meter starts a new log |
+| band log CSV | ac2d | `ac2-traces/src/band_log.rs:41` (3) | 2 here | as SPL log | meter starts without band history |
+| log mark `.mark` | ac2d | `ac2-traces/src/log_mark.rs:21` (1), check `:124` | 1 | read as unreadable, no mark | gap after a cut is unknown |
+| `rig.json` | ac2d | `ac2d/src/rig/file.rs:28` (16) | 15 here / 8 | renamed `rig.json.v<N>`, nothing read (`rig/mod.rs:204-221`); logged only | max level back to −50 dBFS (R5), output labels, **rig meters**, monitor at start, cues and peers all gone until converted (`convert.py --rig`) |
+| `calibrations.json` | ac2d | `ac2d/src/calstore.rs:31` (5), check `:208-231` | 5 | renamed `.v<N>`, empty writable store | every calibration and mic curve: calibrate again |
+| `network.json` | ac2d | `ac2d/src/network_store.rs:22` (2) | 2 | set aside as damaged, network **off** (`:7-9`) | a headless rig is unreachable until someone on the rig turns it on |
+| recording sidecar `*.ac2rec.json` | ac2d | `ac2-traces/src/raw/mod.rs:31` (6), check `:437-440` | 6 | skipped by `rec.list` (`:460`) | recording invisible until converted (`convert.py --recordings`) |
+| plan files `plans/*.json` | ac2d | `ac2d/src/control/walks.rs:714` (1) | 1 | left in place, reported as damage (`:716-719`) | plan missing from the library |
+| `working.json` | ac2d | none; `deny_unknown_fields` (`control/working.rs:44`) | — | set aside with its autosave | origin / unsaved flag |
+| RTC vouch | ac2d | `ac2d/src/hostclock/vouch.rs:31` (1) | 1 | ignored (valid for one boot only) | nothing |
+| `server.key`, `authorized_clients` | ac2d | none; line grammar (`ac2d/src/keys.rs:1-8`) | — | bad lines dropped; a list without roles set aside whole | clients re-admitted by hand |
+| `ui.toml` | app | none; top-level unknown keys warned (`ac2-ui/src/prefs/file.rs:595-599`), nested `deny_unknown_fields` (`prefs/layout.rs:67,113,171,179`) | — | parse failure: whole file set aside `ui.toml.damaged-<time>`, defaults (`prefs/file.rs:786-819`) | app prefs, per-rig stimulus settings, screen |
+| mDNS TXT | ac2d | `ac2-discovery/src/lib.rs:35` (`"2"`); the app hides rigs whose advert `proto` differs (`ac2-ui/src/connect.rs:66,98`) | — | rig not listed | — |
+
+Two version changes churn: PROTO (about 3.5 a week overall, 31 in the last 30 days) and the
+session format (13 in the last 30 days). `rig.json` follows at 8. The log, mark, sidecar,
+calibration and network formats are stable.
+
+The churn has one cause. The session manifest and `rig.json` embed wire types:
+`SavedMeasurement` holds `MeasConfig` and `PaneLayout` (`session.rs:74-101`) and `RigMeter`
+holds them as well (`rig/mod.rs:39-48`). A wire change to either type therefore bumps PROTO,
+the session format and `rig.json` together, and through the session format also `rig-logs`.
+
+A version set-aside also does not reach the app's damage notice. `autosave::restore`
+returns no damage for `SessionError::Version` (`autosave.rs:395-398`), and `RigStore::open`
+and the calibration store only log a warning. The operator learns about it from the journal.
+
+## Standing rules this note must respect
+
+- CLAUDE.md *Rules*: no compatibility shims; pre-1.0, any wire change bumps
+  `PROTO_VERSION`, with no compatibility.
+- `docs/design/protocol-next.md:999`: the converter is outside the daemon, and "no reader of
+  old shapes enters the daemon".
+- The operator's standing positions: before release, no reader chains for old formats (hosts
+  run latest); at release, every on-disk format converts automatically and seamlessly.
+- The standalone meter runs for years through nightly power cuts with no intervention and
+  never shows a stuck value. The daemon never deletes a log file; it sets files aside.
+- No compatibility with `ac`. Serde enums, no stringly-typed modes. No feature removed.
+
+Proposals 1, 2 and 5 fit these rules. Proposals 3 and 4 do not: they need **one rule change**,
+stated in §3.
+
+## 1. The rig logs get their own version
+
+**Today.** `rig-logs/` is a session directory, and its manifest is a full `Session`
+(`control/rig_meas.rs:538-547`). It is read by `autosave::restore`
+(`autosave/rig_logs.rs:50`), so any session bump sets the whole directory aside. Each
+meter's log then starts anew. The start logs this at info level only
+(`rig_meas.rs:492-497`).
+
+On read, only the manifest's `spl_logs` are used. The meters come from `rig.json`
+(`rig_meas.rs:405, 416-441, 465`), so the `measurements` written at `:541` are never read
+back. The manifest therefore depends on `MeasConfig` and `PaneLayout` without needing either.
+
+None of the last 12 session bumps touched a log row. Log rows have their own versions
+(`spl_log.rs:40`, `band_log.rs:41`).
+
+**Proposed.** The directory gets its own manifest under a new name, `rig-logs/logs.json`:
+
+```
+{ "format": "ac2-rig-logs", "version": 1,
+  "logs": [ { "meas": 3, "file": "spl/…-3.csv", "bands": "spl/…-3.bands.csv" | null } ] }
+```
+
+That is `SavedSplLogFile` (`session.rs:133-140`) and nothing else. The `.mark` file stays
+implied by `log_mark::rel_of(file)`. The meters, their settings and their layouts stay in
+`rig.json`. Its version changes only when the manifest's own shape changes: a new per-meter
+file kind (say, a third log beside SPL and bands), a different naming scheme for log files,
+or a change to what identifies a meter (`MeasId`). A change to the log rows changes the SPL
+or band log version, which costs that one file (`autosave.rs:306-336`), never the directory.
+
+**Costs and risks.** Small. The write thread (`autosave::Writer`, `Job::Save`) writes a
+`Session` today and needs a variant that writes this manifest. The sweep that removes
+unnamed files (`set_aside_not_carried`, `autosave.rs:256-269`) must use the new list. The
+rig meters' ids still come from `rig.json`, so a `rig.json` set aside without conversion
+still orphans the logs (see §4).
+
+**Code.** `ac2-traces`: a `rig_logs` module (manifest type, `read`, `write`, `VERSION`),
+reusing the lenient per-file log reading in `session.rs` (`load_inner`, `keep`). `ac2d`:
+`RigLogs::read` / `changed` (`autosave/rig_logs.rs`), `rig_logs_manifest` and
+`load_rig_meas` (`control/rig_meas.rs:401-555`), and the `Fingerprint` passed with it.
+Tests: the existing `crates/ac2d/tests/it/rig_logs.rs` and `power_cut.rs` cases, plus one
+where a session bump leaves the rig logs continuing.
+
+**Migration.** The first build with the new manifest finds `rig-logs/session.json` in the
+current session format. There are two clean ways:
+(a) Ship it in a build that keeps session format 53. That build still reads the old
+manifest with today's code and writes `logs.json`. The next build drops the old read. This
+needs a deploy before PROTO 111.
+(b) Ship it with 111. The new build reads only the `spl_logs` array of an old
+`session.json` in `rig-logs/` (three keys whose shape has not changed since the logs got
+versions), writes `logs.json`, and sets the old manifest aside. This is a one-time reader of
+an old shape, so it falls under the rule question of §3, at its smallest.
+
+**Decision.** Should the rig meters' log directory get a manifest of its own (`ac2-rig-logs`
+v1, log index only)? Ship via (a) or (b)?
+**Recommendation: yes.** Use (b) with 111 unless a deploy before 111 happens anyway, in
+which case use (a).
+
+## 2. The session format in parts
+
+**Today.** One `VERSION` covers the whole manifest (`session.rs:144-165`). Any mismatch sets
+all of it aside. The last 12 bumps by what they changed:
+
+| to | commit | change | part touched |
+|---|---|---|---|
+| 53 | 988fc9f1 | polarity, coherence mask, phase reference; pane `freq_hz` | measurement + layout |
+| 52 | 0a38e54e | pane min/max and harmonics switches | layout |
+| 51 | 54b400ab | `MeasConfig.stimulus` | measurement |
+| 50 | cd897146 | one name for each thing on the wire | all |
+| 49 | d3755555 | transfer resolution in bins | measurement |
+| 48 | 9a92f8e5 | transfer grid to 256 kHz, LF window | measurement + traces |
+| 47 | 520b910c | Dynamics pane layout | layout |
+| 46 | 24b4c663 | dynamics traces | traces |
+| 45 | 29a8a359 | P is Peaks (display) | layout |
+| 44 | 85507b49 | harmonics plate place | layout |
+| 43 | 5ced8c7c | remote inputs | new section + measurement |
+| 42 | 0886b19a | 3D spectrograph view | layout |
+
+Six of the 12 touched the layout, five a measurement's config or fields, two the traces, and
+one everything. None touched the SPL log index.
+
+**Proposed.** Keep **one manifest file**, with sections versioned on their own, as `rig.json`
+already does (`ac2d/src/rig/file.rs:1-12`): `measurements` (config and per-measurement
+fields), `layouts` (moved out of `SavedMeasurement` into a map from `MeasId` to `PaneLayout`),
+`traces`, `spl_logs`, `walks` + `plans`, and `remote_inputs`, each with `{ "version": n,
+"items": [...] }`. A section of another version costs only that section. Items that refer to
+it are then dropped one by one by the existing `control/load_check.rs:241-269` salvage,
+never the whole autosave. With sections, the bumps above would have cost: layouts only (6 of
+12), measurements and what hangs off them (5), traces only (2).
+
+**Where it is awkward.**
+- *References.* Layouts name measurements, traces and walks. Traces are owned by
+  measurements (`TraceOwner`), and logs belong to measurements. Measurements are the root: if
+  their section is lost, nearly everything else is orphaned. A split helps for layout and
+  trace changes, not measurement ones (5 of 12).
+- *Atomic write.* Several files would lose the single rename that makes a save consistent
+  (`save_into`, `session.rs:392`; `ac2_paths::write_atomic`, `ac2-paths/src/lib.rs:202`), and
+  a power cut between files leaves a mix of versions. One file with sections keeps the
+  single rename. That is why this note proposes sections, not files.
+- *Wire coupling remains.* `MeasConfig` and `PaneLayout` are wire types, so a section bump
+  is still a PROTO bump.
+- *No lock.* Nothing enforces an on-disk version bump the way `WIRE_LOCK` does for the wire
+  (I found no such test under `crates/` or `fixtures/`). Per-section versions need one: a
+  sample manifest per section, hashed, beside its version.
+
+**Code.** `ac2-traces/src/session.rs` (`Manifest`, `read_manifest_named`, `load_inner`,
+`save_into`), `SavedMeasurement.layout` moved, `ac2d` load and save paths (`control/files.rs`,
+`autosave.rs`), the CLI salvage reader, and a new format lock test in `ac2-traces`.
+
+**Migration.** One last whole-format bump (54 → sections), set aside as today, or read once
+under §3.
+
+**Decision.** Should the session manifest be split into independently versioned sections in
+one file?
+**Recommendation: yes, but after §3 is decided and together with it.** Without §3, sections
+turn "lose everything" into "lose the layouts", which is a real gain for the most frequent
+change. With §3, they make each in-daemon reader smaller (one section per bump). On its own,
+before §3, it is a large change that still loses data at every layout bump.
+
+## 3. The daemon reads the previous session version at start
+
+**Today.** A session of another version is set aside, and the operator runs `ac2 session
+salvage <dir>` once the stream is open (`docs/rigs/pupu.md:89-103`). The reader is the CLI's
+(`crates/ac2-cli/src/cmd/salvage/read.rs`, 975 lines, near CI's 1000-line limit; the restore
+is in `cmd/salvage.rs`, 652 lines). It is a lenient JSON overlay onto current types with
+per-version fixups (`panes_of_format_51`, `cue_messages_as_actions`, `transfer_resolution`;
+`read.rs:536-613`). It rebuilds the session with client commands, so the daemon checks each
+one (`read.rs:1-7`).
+
+What salvage does not bring back today:
+- **Per-second Leq history** of session SPL meters (`salvage.rs:234-249`). The meters' Leq
+  windows start again.
+- **Delay arrival**: the applied delay is set again, so nudges count from 0
+  (`salvage.rs:373-376`).
+- **Display offset, polarity, coherence mask, phase reference, EQ sets and `next_run`.**
+  `OldMeas` has no field for them (`read.rs:39-55, 203-212`), so they are dropped even when
+  the old measurement reads whole. Math traces predicting after EQ are skipped
+  (`salvage.rs:556-558`). The 110 deploy did not notice, because format 50 had none of these
+  except offset and EQ.
+- **Walks, plans and remote inputs**: `read` reads `measurements`, `traces` and `spl_logs`
+  only (`read.rs:94-155`).
+- **Mic curve applied after capture** (`pupu.md:101-102`).
+- Running it twice adds copies (`pupu.md:102-103`).
+
+A second, daemon-side `file.salvage` imports trace files and current-version SPL logs as
+stopped meters (`ac2d/src/control/files.rs:375-397`). It does not restore measurements.
+
+**Proposed.** At start (and on `session.load`), a manifest of the previous version is
+upgraded in the daemon: an `upgrade` step turns the old JSON into the current `Manifest`,
+then goes through `load_lenient` and the item-by-item `load_check::salvage` like any
+current file. The original is kept beside it as `session.json.v<N>` (copied, not renamed).
+Anything older is set aside as today. Because the step works on the manifest and leaves the
+log and trace files in place, the things salvage loses come along unchanged: Leq history
+(the logs have their own version), the delay arrival (`SavedDelay` read directly), offsets,
+EQ sets, walks, plans and remote inputs. It runs without an open stream: measurements that
+were running start when their inputs are captured, as after any restart.
+
+**The rule change.** Pre-release, the daemon would carry readers of old shapes. Proposed
+form: *the daemon upgrades in place from the version the hosts last ran, nothing older; the
+readers are deleted at the next all-host deploy*. Note that the reader must cover the
+**last deployed** version, not N−1 per bump. The 110 deploy jumped session 50 → 53 and
+`rig.json` 13 → 16 (`pupu.md:553-562`), because deploys skip versions: 13 session bumps and
+31 PROTO bumps in 30 days against a handful of deploys. Plain N−1 would not have saved the
+deploy that prompted this note. Either the readers chain from the deployed floor (as
+`convert.py` already does for `rig.json`, 11 → 16, `tools/proto-next/convert.py:234-250`),
+or every format bump is deployed before the next one.
+
+*Against:* every bump ships a tested reader, with a fixture of the old file. The code near
+bumps grows (the calibration store had such a reader, `19a8a352`, removed in `9eb1dfb5` at
+about 130 lines). There is a second path to keep correct. It is a step back from "hosts run
+latest".
+*For:* no manual step and no ordering. The standalone meter survives upgrades unattended,
+which its requirement demands. The release requirement (seamless conversion of every format)
+gets exercised on real hosts from now on instead of being built at the end. The Python
+converter, which is a reader chain already, only outside the tests that cover the daemon,
+goes away.
+
+**Code.** Move the version-specific JSON fixups out of `ac2-cli` into `ac2-traces` (a
+`session::upgrade` module: old `serde_json::Value` → `Manifest`). `ac2-traces` already
+depends on everything the reader uses (`ac2-proto` types, `serde_json`), and `ac2d` links
+`ac2-traces`, so no crate-map change is needed. Call it from `session::read_manifest_named`
+(`session.rs:558-592`) on `found == floor..VERSION`, and from `autosave::restore`
+(`autosave.rs:393-398`) with the copy-aside. The CLI salvage keeps its command-based
+restore for files older than the floor and for foreign folders, calling the same upgrade
+module. That also takes `read.rs` back under the line limit. Tests: one fixture folder per
+supported old version, loaded by a real daemon (the pattern already in
+`salvage_rig::formats_50_to_52_come_back_whole`, `pupu.md:571-576`).
+
+**Decision.** Accept the rule change "the daemon upgrades in place from the last deployed
+version; readers deleted at the next all-host deploy", for the session format?
+**Recommendation: yes, decided together with §4.** Fix the salvage gaps listed above either
+way. Salvage is the fallback for anything older, and it currently drops EQ sets and offsets
+silently.
+
+## 4. The daemon converts `rig.json` itself
+
+**Today.** A `rig.json` of another version is renamed and nothing is read
+(`rig/mod.rs:15-16, 204-221`). The max level falls back to quiet −50 dBFS
+(`open-questions.md:75`, R5), and the rig meters, monitor at start, output labels, cues and
+peers are gone. On the standalone meter that means **no meter and no audio**. The repair is
+`tools/proto-next/convert.py` (923 lines, a Python chain 11 → 16), run per host with
+ordering constraints (`convert.py:1-40`, `pupu.md:578-594`):
+- units stopped **and disabled** first; a daemon started during the run exits "another ac2d
+  is running", which systemd counts as clean;
+- run as the daemon's user **with its environment** (the `ac2d.lock` runtime dir; `sudo -u
+  ac2` needs `XDG_RUNTIME_DIR`), or the lock is not seen and `~` names the wrong home;
+- before the first start of the new daemon; if the daemon started first, the file is already
+  set aside and must be converted and moved back by hand;
+- read the output, not the exit code (old sidecars refused → exit 1);
+- `sync` on the meter, whose root is otherwise read-only.
+
+`rig.json` is already read section by section (`rig/file.rs:1-12`), so a section that fails
+costs only itself. The version gate is what makes a whole-file loss of it.
+
+**Proposed.** On a `rig.json` of a version from the deployed floor up to N−1, the daemon
+copies it to `rig.json.v<old>` and applies the per-step JSON transforms in Rust (`rig/file.rs`,
+`fn upgrade(Value, from) -> Value`; each step the size of `convert.py`'s `rig_15_to_16`). It
+then reads the result through the usual section reader and writes it. Calibrations, network
+settings, sidecars and plans get the same treatment when they next change (they rarely do).
+
+**Costs and risks.** As §3: a reader per bump while bumps are frequent (8 in 30 days), and a
+fixture per old version. A transform bug could write a wrong max level. The upgraded file
+must therefore pass the same checks as an operator-written one, and the max level must be
+compared before and after (see the closing section). Safety favours the daemon: today a
+missed converter run silently starts the rig at −50 dBFS with no meters.
+
+**Code.** `ac2d/src/rig/file.rs` (`read`, `Read::OtherVersion` at `:153, :172`),
+`rig/mod.rs::RigStore::open`, a test per step from a fixture of the old file to the current
+sample. `convert.py --rig` is retired once the floor passes 16.
+
+**Decision.** Same rule change as §3, for `rig.json` (and the other daemon-owned files when
+they next change)?
+**Recommendation: yes, with §3, as one rule change.** If only one is accepted, take this one
+first: it is smaller, and losing `rig.json` is what blinds the standalone meter.
+
+## 5. Splitting the protocol version
+
+**Today.** One `PROTO_VERSION`, matched exactly on every envelope and frame
+(`ac2-proto/src/lib.rs:24-26`). `WIRE_LOCK` (`fixtures/protocol/WIRE_LOCK`: version + one
+SHA-256) is checked by `wire_changes_bump_the_protocol_version`
+(`ac2-proto/tests/it/fixtures.rs:221-261`) over every Rust fixture (`:63`). Any encoded change
+fails the test until the version is bumped. The rig ↔ rig link (`ac2d/src/remote/link.rs:1-11`)
+uses a small part of the wire: `hello`, `source.state` (`SourceState`,
+`model/remote.rs:106-119`, the `Access::Rig` command, `ctrl/command/role.rs:41`), audio
+frames (`frame/audio.rs`) and source levels, plus data requests and flow notices.
+
+**Options.**
+- (a) **Separate exact versions per surface**: `PROTO_CONTROL` (app/CLI ↔ daemon commands,
+  events, client frames) and `PROTO_PEER` (the rig link subset above). Each surface gets its
+  own lock over its own fixture subset (the samples already split by kind: frames, chains,
+  commands, events, data requests). A change to a type both use bumps both. Each surface
+  still has exact match and no compatibility code.
+- (b) **Capability negotiation** (features listed at `hello`, behaviour per feature):
+  compatibility code by definition, untested combinations, and against "no shims". Not
+  proposed pre-1.0.
+- (c) **Version ranges** (a daemon accepts min..max): the same objection as (b), plus a
+  reader per accepted version on the wire.
+
+**What (a) buys, honestly.** Rigs keep taking each other's audio across an app-only wire
+change. A peer surface carries `Clocks`, stream and input setup, and nothing of
+measurements, layouts or panes, so most of the 31 bumps in 30 days would not touch it.
+It does **not** let the standalone meter skip app features: the CM4 runs its own kiosk app,
+and any app showing the CM4 talks control to its daemon, so a control bump still needs the
+CM4 upgraded before an app of the new version can show it. Nor does it help PROTO 112, whose
+clock/sync status changes are mostly peer-surface types (`Clocks`, `SourceState`).
+The stored-format coupling (`MeasConfig`, `PaneLayout` in the session and `rig.json`) is
+untouched by a wire split.
+
+**Code.** `ac2-proto`: version constants per surface, the check in `ctrl/mod.rs:110`,
+`ctrl/reply.rs:191`, `frame/wire.rs:446-468`, `frame/audio.rs:124`; `Welcome` carries both;
+the advert's `proto` (`ac2-discovery`) carries both, so the app's filter (`connect.rs:66,98`)
+uses control; the fixture test computes a lock per surface; the Python fixtures in
+`tools/protocol` follow.
+
+**Decision.** Should the peer surface get its own exact-match version and lock?
+**Recommendation: not now; decide at release planning.** Pre-release, all hosts are
+upgraded in one visit anyway, and the next wire change (112) would bump the peer version
+too. At 1.0 a stable peer surface is what lets mixed rigs work, and (a) is the shape to
+take then.
+
+## Fragile, not a versioning matter
+
+**The stream is not reopened after a restart on the x86 rigs.** "Monitor at start"
+(`control/rig_meas.rs:670-688`) reopens the device recorded at the last `stream.open`
+(`rig/mod.rs:91-94`, recorded only while rig meters exist and the setting is on,
+`rig_meas.rs:640-652`). It opens it **capture-only**, without outputs or loopback
+(`capture_only`, `rig_meas.rs:119-127`), so the generator cannot play. The CM4 meter needs
+nothing more, so it comes back whole. On pupu the rig meter comes back the same way, but
+the session's stream (outputs, loopback, more inputs, remote inputs) is not stored anywhere
+the daemon reopens: the session manifest has no stream (`session.rs:144-165`). The deployer
+types `ac2 stream open …` (`pupu.md:76-79`).
+
+Option: a rig setting "resume stream at start" that reopens the last full `StreamConfig`
+with the generator disarmed (outputs open, silent; the max level and its fade apply as
+always). With §3, the restored measurements then start without any step.
+*Decision:* add it, given that open outputs emit nothing until armed? *Recommendation:*
+yes, as an explicit per-rig setting, off by default.
+
+**Max level and calibrations are checked by hand.** Proposals:
+- *At start:* a version set-aside of the autosave, rig logs, `rig.json` or calibration
+  store becomes a `damaged_files` entry with its own reason, for example a
+  `SetAside::OtherVersion` kind, shown in the app and `ac2 status`. Today it is only a log
+  line (`autosave.rs:395-398`, `rig/mod.rs:204-221`, `calstore.rs:213-226`). A start that
+  reads no max level while a set-aside `rig.json` exists says so in the same notice.
+- *Deploy check script* (`tools/release/deploy-check.sh`, using the global `--json`,
+  `ac2-cli/src/args/mod.rs:62`): capture before the stop, compare after the start, and fail
+  loudly on any difference in: PROTO and format versions as expected; max level in force and
+  bound unchanged; each input's calibration and active mic curve unchanged; rig meters (ids,
+  names, limits), monitor at start and network on unchanged; measurement and trace counts
+  unchanged and the same ones running; each rig meter's log continuing (same file, more
+  rows, run number +1); no new `*.v<N>`, `*.damaged-*` or `*.unnamed-files` beside the data.
+
+*Decision:* both? *Recommendation:* yes. The notice is small and belongs with whichever
+item lands first. The script can be written now and used at the 111 deploy.
+
+## Order
+
+| step | what | rides |
+|---|---|---|
+| 1 | §1 rig-log manifest | with PROTO 111 (session 53 → 54, `rig.json` 16 → 17), migration (b); or a build before it, migration (a) |
+| 2 | set-aside notice + deploy check script | 111 |
+| 3 | §3 + §4, one rule change; §4 first if split | decided before 112; if accepted, the 112 build reads the 111 floor in the daemon, and `convert.py` is not needed for 112 |
+| 4 | §2 sections, with the §3 readers | the bump after the rule is in place |
+| 5 | §5 peer version | release planning |
+
+This differs from the suggested order in one place: §2 comes after the §3/§4 decision, not
+before it. Without §3, sections only shrink the loss. With §3, they shrink the readers. In
+both cases §3 decides how §2 is built.

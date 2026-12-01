@@ -142,3 +142,10 @@ several curves per mic and an active curve per input, §10; electrical calibrati
 **Answered by decisions 8a/8b** (no separate note); implemented in `ac2-scene`: overlays
 relative to the selected trace's measured delay, **E** picks the phase reference, per-trace
 nudge, traces from another session epoch or imported marked independent.
+
+## Q9 — Upgrades and versioning (open)
+
+**Proposal:** [upgrade-versioning.md](upgrade-versioning.md), nothing decided: rig logs
+versioned apart from the session; session manifest in versioned sections; the daemon
+upgrading the session and `rig.json` from the last deployed version (a rule change); a peer
+protocol version; stream resume and a deploy check.
