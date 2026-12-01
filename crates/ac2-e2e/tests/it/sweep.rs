@@ -509,21 +509,25 @@ fn slow_two_sweeps_chosen_between_in_the_transfer_pane() -> R {
         instant: Instant::now(),
         wall: ac2_proto::units::WallNs(0),
     };
-    let caption = |s: &AppState| match ac2_ui::scenes::sweep(
+    // The legend's first row names the run the sweep pane shows; its caption says how the
+    // sweep was measured, never which one it is.
+    let named = |s: &AppState| match ac2_ui::scenes::sweep(
         s,
         crate::common::pane(s, ac2_ui::state::PaneKind::Distortion),
         &theme,
         size,
         now,
     ) {
-        ac2_ui::scenes::SweepPane::Distortion(x) => x.caption.clone(),
+        ac2_ui::scenes::SweepPane::Distortion(x) => {
+            x.legend.first().map(|e| e.name.clone()).unwrap_or_default()
+        }
         ac2_ui::scenes::SweepPane::Ir(_) | ac2_ui::scenes::SweepPane::Room(_) => String::new(),
     };
-    assert!(caption(&d.st).starts_with(&n1), "{}", caption(&d.st));
+    assert!(named(&d.st).starts_with(&n1), "{}", named(&d.st));
     d.key("V");
     assert_eq!(d.st.rig.selected_trace, Some(second));
     assert_eq!(shown(&d.st), Some(second));
-    assert!(caption(&d.st).starts_with(&n2), "{}", caption(&d.st));
+    assert!(named(&d.st).starts_with(&n2), "{}", named(&d.st));
 
     // A hides the selected sweep: the transfer pane stops drawing it, V skips it.
     d.key("A");
