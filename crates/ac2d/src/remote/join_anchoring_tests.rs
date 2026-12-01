@@ -193,6 +193,7 @@ mod deciding {
 mod agreeing {
     use super::super::place::{AGREE_MAX_S, AGREE_S, Agreeing, Read, Span};
     use crate::remote::track::REANCHOR_S;
+    use crate::remote::track::tests::Sim;
     use ac2_proto::model::{Anchor, ArrivalReason};
     use ac2_proto::units::Seconds;
 
@@ -344,6 +345,43 @@ mod agreeing {
                 90.0, 180.0, 360.0, 720.0, 1440.0, 2880.0, 3600.0, 3600.0, 3600.0, 3600.0,
             ],
         );
+    }
+
+    /// The refill through the tracker's own clean run: an engaged servo placing cleanly
+    /// for 30 s, then outside what arrived for 700 s, its blocks faulted. The disagreement
+    /// after that stay doubles the wait (time alone, over ten minutes, would have reset it);
+    /// after 610 s of clean placement it is met at the first wait again.
+    #[test]
+    fn the_wait_refills_on_the_trackers_clean_run_not_a_faulted_stay() {
+        let mut s = Sim::noisy(7.0, 256, 9);
+        s.engage();
+        let mut a = Agreeing::new();
+        let mut at = 1 << 30;
+        let mut waits = Vec::new();
+        for (clean, faulted) in [(30.0, 700.0), (610.0, 0.0)] {
+            let (_, fired) = feed(&mut a, &mut at, AGREE_MAX_S, 0);
+            waits.push(fired[0]);
+            a.anchored(&Anchor::SystemTime, at);
+            // This rig's index as the tracker counts it, moved onto the reads'.
+            let off = at - s.latest();
+            let block = 1024.0 / SPAN.rate;
+            let mut t = 0.0;
+            while t < clean + faulted {
+                s.run(block);
+                if t >= clean {
+                    s.t.faulted(true);
+                }
+                s.t.placed(s.latest());
+                let from = s.t.clean_from().map(|f| f + off);
+                a.placed(from, s.latest() + off, SPAN.rate);
+                t += block;
+            }
+            at = s.latest() + off;
+            a.drop_run();
+        }
+        let (_, fired) = feed(&mut a, &mut at, AGREE_MAX_S, 0);
+        waits.push(fired[0]);
+        about(&waits, &[AGREE_S, 2.0 * AGREE_S, AGREE_S]);
     }
 
     /// Clocks slewing within the band (500 ppm, 24 samples a second): nothing tells a slew

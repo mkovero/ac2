@@ -195,9 +195,10 @@ struct Second {
     /// The newest remote index among its frames.
     newest: u64,
     /// The first frame's remote index, and the sum over the frames of theirs minus it: exact
-    /// in integers, where a sum of raw indices near 2⁴⁰ would round in `f64`.
+    /// in integers, where a sum of raw indices near 2⁴⁰ would round in `f64`, and wide
+    /// enough that no indices a peer sends, however far apart, can overflow it.
     first_index: u64,
-    index_sum: i64,
+    index_sum: i128,
     /// The first frame's placed index minus its remote index, and the sum over the frames
     /// of theirs minus that (so the sum keeps its precision).
     first: f64,
@@ -225,7 +226,7 @@ impl Second {
         match open {
             Some(s) if s.j == j => {
                 s.newest = s.newest.max(start);
-                s.index_sum += start.wrapping_sub(s.first_index) as i64;
+                s.index_sum += i128::from(start) - i128::from(s.first_index);
                 s.sum += offset - s.first;
                 s.n += 1;
                 s.frames += u64::from(frames);
@@ -253,12 +254,13 @@ impl Second {
     /// the placement moved with it at the nominal rate, which leaves the rate's departure
     /// from nominal times under half a sample (5·10⁻⁴ samples at 1000 ppm).
     fn stamp(&self) -> (u64, f64) {
-        let n = i64::from(self.n);
+        let n = i128::from(self.n);
         let offset = self.first + self.sum / f64::from(self.n);
         // Rounded half away from zero in integers: the sum's division exact, no `f64` near
         // the index's size.
         let ahead = (2 * self.index_sum + self.index_sum.signum() * n) / (2 * n);
-        let index = self.first_index.wrapping_add_signed(ahead);
+        // The mean of the frames' indices lies among them, so inside `u64`.
+        let index = u64::try_from(i128::from(self.first_index) + ahead).unwrap_or(self.newest);
         (index, index as f64 + offset)
     }
 
@@ -895,4 +897,4 @@ impl RigTrack {
 
 #[cfg(test)]
 #[path = "track_tests.rs"]
-mod tests;
+pub(super) mod tests;

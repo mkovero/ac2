@@ -278,15 +278,18 @@ fn the_wire_says_what_the_servo_does() {
             phase_sd: Seconds(29e-6),
         })
     );
+    // The coast shows the servo's count, which tripped it (from the mean stamp's time), not
+    // the joiner's from the newest capture.
     let mut s = engaged();
     s.status.mode = Mode::Coasting;
+    s.status.since_stamp_s = Some(12.5);
     s.since_stamp_s = Some(12.0);
     assert_eq!(
         mode(Some(s)),
         Some(TrackingMode::Coasting {
             rate_ppm: 7.3,
             phase_sd: Seconds(29e-6),
-            since_stamp: Seconds(12.0),
+            since_stamp: Seconds(12.5),
         })
     );
     // Stamps set aside: its own mode, not a coast for want of stamps.

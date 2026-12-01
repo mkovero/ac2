@@ -292,9 +292,12 @@ fn agreed_restarting(r: &Ran, case: &str, restarts: usize) {
         "{case}: {r:?}"
     );
     handed_over(r, h, case);
-    // Until the hand-over the inputs are taken by count off a servo still acquiring: no
-    // block marked tracked, and the relation never Tracked.
-    assert_eq!(r.slipped[h].tracked_before, 0, "{case}: {r:?}");
+    // From the anchor to the hand-over, restarts and all, the inputs are taken by count off
+    // a servo still acquiring: no block marked tracked, and the relation never Tracked.
+    assert!(
+        r.slipped[1..=h].iter().all(|s| s.tracked_before == 0),
+        "{case}: {r:?}"
+    );
     assert!(
         r.first_tracked.is_some_and(|t| t >= r.slipped[h].at),
         "{case}: {r:?}"

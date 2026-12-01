@@ -154,7 +154,9 @@ pub(crate) fn tracking_of(sent: bool, track: Option<&TrackReport>) -> Option<Tra
         Some(rate_ppm) if s.status.mode == Mode::Coasting => TrackingMode::Coasting {
             rate_ppm,
             phase_sd,
-            since_stamp: Seconds(s.since_stamp_s.unwrap_or(0.0)),
+            // The servo's own count, which tripped the coast: from the time of the last
+            // stamp fed, a second's mean, half a second before its newest capture.
+            since_stamp: Seconds(s.status.since_stamp_s.or(s.since_stamp_s).unwrap_or(0.0)),
         },
         Some(rate_ppm) => TrackingMode::Tracking { rate_ppm, phase_sd },
     };

@@ -75,7 +75,7 @@
 //! | `path_jitter_s` | 5 µs | an indoor path up to 20 m: air moving along it at `v` changes the travel time by `L·v/c²`, 5 µs for draughts of 3 cm/s, and a path-averaged temperature change of 0.05 °C does the same; outdoors, wind gusts of 0.1–0.2 m/s over 30 m make it 25–50 µs |
 //! | `steer_s` | 60 s | the step changes at most 0.08 ppm in a second on the real stamps of the software-PTP host (0.33 at the earlier 30 s and faster rate walk) |
 //! | `audio_gate` | 5 sd | a re-anchored tracker or a moved path jumps by far more |
-//! | `coast_after_s` | 3 s | three times the spacing of one-second stamp means, the sparsest a caller feeds |
+//! | `coast_after_s` | 3 s | three times the spacing of one-second stamp means, the sparsest a caller feeds; counted from the stamp's own time, and a second's mean is half a second old when fed, so two and a half seconds after the newest capture it was fed |
 //! | `acquire_*` | 100 µs, 1 ppm, 1 s | a phase and rate good enough to start; reached in 11.3 s from cold |
 //!
 //! # What it delivers

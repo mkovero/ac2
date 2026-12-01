@@ -6,8 +6,8 @@ const RATE: u32 = 48_000;
 
 /// Frames of `frames` samples from remote index `next`, each captured at local
 /// `origin.1 + (remote − origin.0) / (1 + ppm)`.
-struct Sim {
-    t: RigTrack,
+pub(in crate::remote) struct Sim {
+    pub(in crate::remote) t: RigTrack,
     short: RateWindow,
     long: RateWindow,
     ppm: f64,
@@ -42,7 +42,7 @@ impl Sim {
     }
 
     /// With the stamp noise the servo is configured for.
-    fn noisy(ppm: f64, frames: u32, seed: u64) -> Self {
+    pub(in crate::remote) fn noisy(ppm: f64, frames: u32, seed: u64) -> Self {
         let mut s = Self::new(ppm, frames);
         s.noise = Some(StampNoise::new(seed, RATE, frames));
         s
@@ -76,7 +76,7 @@ impl Sim {
         self.next += u64::from(self.frames);
     }
 
-    fn run(&mut self, secs: f64) {
+    pub(in crate::remote) fn run(&mut self, secs: f64) {
         let until = self.clock + secs * f64::from(RATE);
         self.clock = until;
         while self.local(self.next) < until {
@@ -88,7 +88,7 @@ impl Sim {
         }
     }
 
-    fn latest(&self) -> u64 {
+    pub(in crate::remote) fn latest(&self) -> u64 {
         self.local(self.next) as u64
     }
 
@@ -161,6 +161,20 @@ fn a_seconds_stamp_lies_on_a_linear_map_whatever_the_frames_spacing() {
         let off = local - map(index);
         assert!(off.abs() < 1e-3, "{index}: {off} samples off the map");
     }
+}
+
+/// A broken peer's indices at either end of `u64` within one second: the sum neither wraps
+/// nor overflows, and the stamp's index is their mean.
+#[test]
+fn indices_at_either_end_of_their_range_sum_exactly() {
+    let mut open = None;
+    let ends = [0, u64::MAX - 1, 0, u64::MAX - 1];
+    for (n, start) in ends.into_iter().enumerate() {
+        let local = 47_000.0 + n as f64;
+        assert!(Second::add(&mut open, RATE, start, 256, local).is_none());
+    }
+    let s = open.expect("open");
+    assert_eq!((s.n, s.stamp().0), (4, u64::MAX / 2));
 }
 
 #[test]
@@ -636,7 +650,7 @@ fn a_stray_frame_far_ahead_never_wedges_the_seconds() {
 }
 
 impl Sim {
-    fn engage(&mut self) {
+    pub(in crate::remote) fn engage(&mut self) {
         let mut t = 0;
         while !self.report().engaged {
             assert!(t < 120, "not engaged: {:?}", self.report());
