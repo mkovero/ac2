@@ -376,7 +376,9 @@ offset** (Dante's receiver latency).
   sample is late by construction) up to 500 ms (WAN). A value set below the default is raised
   to it, and the line says both (*1 ms set · 17.8 ms in force, the least that works*).
   Changing it re-anchors and restarts averages, so it is a session setting, not a live knob.
-- **Late frames** are gaps, and a gap costs a transfer function its averages: today any
+- **Late frames** are gaps (on a tracked input, a block the servo read short while the
+  count path held it whole comes from the count path instead, its frame late all the same:
+  `tracked-clocks.md` §3.2), and a gap costs a transfer function its averages: today any
   non-contiguous block restarts the MTW and the finder (`jobs/transfer.rs`). For a gap only
   in a remote channel the map k has not moved, so the MTW restarts and the finder keeps its
   delay (a slip, below, is the case where k moves). Late frames are counted per input (*2 late frames in the last hour*) on the input row

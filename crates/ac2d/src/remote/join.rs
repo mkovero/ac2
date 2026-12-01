@@ -638,30 +638,40 @@ impl Joiner {
             // alone, so it is counted. In the hand-over stretch k is still the anchor's, which
             // the first placed block's slip moves from: a move of it is marked.
             let mut owned = false;
+            // Once the input is on the servo, a frame is late against the furthest any
+            // released block read of it, whichever path placed that block: the resampler
+            // keeps that need (`InputTrack::read_to`), and the count path below only tells
+            // a dry ring by it, so no frame counts twice.
+            let mut on_track = false;
+            let mut late_frame = None;
             if tracking
                 && i.anchor == Some(Anchor::SystemTime)
                 && let Some(t) = &mut i.track
             {
                 // Late only for a frame that came after a block wanting it was released;
                 // one that never came is loss, a gap.
-                let late_frame = t
+                late_frame = t
                     .push(h.start_sample, &a.samples, gap)
                     .filter(|_| t.on_track);
                 if gap && t.on_track {
                     i.gap_at = Some(now);
                 }
+                on_track = t.on_track;
                 quiet = t.on_track && !i.counted;
                 owned = t.on_track && !i.handing;
-                if let Some(n) = late_frame.filter(|_| quiet) {
-                    late(i, now, -(n as f64) / self.rate, true);
-                }
+            }
+            // Behind the count path's map for a while after the source's own gap: its loss,
+            // not lateness (a restart of unknown size leaves that map behind; the servo's
+            // resampler starts over at the gap).
+            let lost = i
+                .gap_at
+                .is_some_and(|t| now.duration_since(t) < 2 * DRY_AFTER);
+            if let Some(n) = late_frame.filter(|_| !(lost && i.counted)) {
+                late(i, now, -(n as f64) / self.rate, true);
             }
             let start = h.start_sample as i64 + k;
             let stop = end as i64 + k;
-            // Behind the map for a while after the source's own gap: its loss, not lateness.
-            let shadow = quiet
-                || i.gap_at
-                    .is_some_and(|t| now.duration_since(t) < 2 * DRY_AFTER);
+            let shadow = on_track || lost;
             let margin = (start - released as i64) as f64 / self.rate;
             if stop <= released as i64 {
                 // Not ahead: a run of frames ahead ends here.

@@ -125,6 +125,104 @@ fn a_frame_later_than_the_link_offset_leaves_the_column_on_the_servo() {
     }
 }
 
+/// The shift, samples, that best lays column `col` of `b` onto the signal at the remote
+/// rig's true sample time, and the worst error left at it, over the block's frames that are
+/// not gaps.
+fn shift_of(p: &Pair, b: &Block, col: usize) -> (f64, f32) {
+    let gaps = b.marks.gaps(col);
+    let frames: Vec<usize> = (0..b.frames as usize)
+        .filter(|&f| !gaps.iter().any(|g| g.contains(&(f as u32))))
+        .collect();
+    assert!(frames.len() > b.frames as usize / 2, "{gaps:?}");
+    (-300..=300)
+        .map(|j| {
+            let d = f64::from(j) * 0.005;
+            let err = frames
+                .iter()
+                .map(|&f| {
+                    let want = value(p.remote_at(b.start_sample + f as u64) + d);
+                    (b.data[3 * f + col] - want).abs()
+                })
+                .fold(0.0f32, f32::max);
+            (d, err)
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .expect("shifts")
+}
+
+/// The source's frame edge a few samples past this rig's block end: the count path holds the
+/// block with the frame before it, the servo's kernel reads past the edge into the next. That
+/// frame held up on the link beyond the margin leaves the servo short for the block alone,
+/// and the column falls back on the ring: the count path's map follows the servo to the
+/// nearest sample, so the block lies within half a sample of its true time, whole samples
+/// unresampled. The frame came after a block that read it: late, though the count path had
+/// all it needed. Held up past the next block's release as well, that block is the count
+/// path's too (its ring short of it, a gap), and each counted block has a frame late for it.
+#[test]
+fn a_frame_the_kernel_alone_reads_late_falls_back_on_the_ring_and_counts_late() {
+    // This rig's capture of the source's index moved on by `edge` samples: the source's
+    // frame edges land 9 and 19 samples past this rig's block ends on the count path's map
+    // once engaged (the drift since the anchor takes the rest).
+    for (edge, held_s, n) in [
+        (20.0, 0.02, 1),
+        (30.0, 0.02, 1),
+        (20.0, 0.05, 2),
+        (30.0, 0.05, 2),
+    ] {
+        let mut p = Pair::new(7.0);
+        p.origin.1 = edge;
+        p.track();
+        p.engage(100.0);
+        p.run(2.0);
+        p.take();
+        let (inputs, _) = p.report().expect("reported");
+        let steady = inputs[0].arrival_margin.expect("margin").0;
+        assert_eq!(inputs[0].late_frames, 0);
+        // The frames handed on until 320 samples into this rig's next block, the rest held
+        // up `held_s` past the margin.
+        let until = p.next + ((steady + held_s) * f64::from(RATE)) as u64;
+        p.send(p.next + 320);
+        while p.next < until {
+            p.push_with(BlockFlags::NONE, false);
+        }
+        p.run(1.0);
+        let blocks = p.take();
+        let by_count: Vec<usize> = (0..blocks.len())
+            .filter(|&j| blocks[j].marks.counted(1))
+            .collect();
+        assert_eq!(by_count.len(), n, "edge {edge}, {held_s} s: {by_count:?}");
+        let last = by_count[0] + n - 1;
+        assert_eq!(by_count[n - 1], last, "edge {edge}: one stretch");
+        for &j in &by_count {
+            assert_eq!(blocks[j].marks.get(1).and_then(|m| m.tracked), None);
+        }
+        // The first lacks only what the kernel reads past its end: the ring holds it whole.
+        assert!(blocks[by_count[0]].marks.gaps(1).is_empty(), "edge {edge}");
+        let (d, err) = shift_of(&p, &blocks[by_count[0]], 1);
+        // Within half a sample (plus the scan's step) of the true time, as a whole-sample
+        // copy: a 200 Hz sine off by 0.01 sample errs by 3e-4.
+        assert!(
+            d.abs() <= 0.505 && err < 5e-4,
+            "edge {edge}: {d} samples, {err}"
+        );
+        // Back on the servo with the next block, its map unmoved.
+        let back = blocks[last + 1].marks.get(1).expect("marked");
+        assert!(
+            back.switched && back.tracked.is_some() && !back.count_placed,
+            "{back:?}"
+        );
+        assert_eq!(slips(&blocks, 1), 0);
+        let (inputs, _) = p.report().expect("reported");
+        assert!(
+            inputs[0].late_frames >= n as u64,
+            "edge {edge}, {held_s} s: {:?}",
+            inputs[0]
+        );
+        assert_eq!(inputs[0].slips, 0);
+        together(&blocks);
+    }
+}
+
 /// A source's own IO restart longer than the link offset in a counted stretch, its index
 /// counting on over the loss: the frames after it come as late as the loss on the count
 /// path's old map, which is the source's loss, not the link's: none counts late (a late

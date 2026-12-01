@@ -44,8 +44,9 @@ pub(crate) struct InputTrack {
     live: bool,
     /// The remote index the next frame continues from.
     expect: u64,
-    /// One past the last input index a pull since the last reset needed: a frame below it
-    /// came after outputs that wanted it were released.
+    /// One past the last input index a released read of the input needed since the last
+    /// reset, the servo's pulls and the count path's blocks alike: a frame below it came
+    /// after a block that wanted it was released.
     needed: u64,
     /// Input indices lost on the link, zeros in the ring: `[from, to)`, oldest first.
     holes: [(u64, u64); HOLES],
@@ -169,6 +170,17 @@ impl InputTrack {
             }
         }
         span
+    }
+
+    /// A block the count path placed in the servo's stead read the remote rig's samples up
+    /// to `end`, exclusive: a frame below it that comes after is late as for a pull. The
+    /// servo's own pull of a block reaches the kernel's lookahead past it, the count path's
+    /// only its end, so the furthest either read of a released block is what a frame is
+    /// late against.
+    pub(crate) fn read_to(&mut self, end: u64) {
+        if self.live {
+            self.needed = self.needed.max(end.saturating_sub(self.base));
+        }
     }
 
     /// Pulls a block of `len` outputs from remote position `pos` into [`Self::out`].

@@ -19,6 +19,12 @@ use ac2_core::clock_rate::RateWindow;
 /// the audio held (which the count path covers) would be a line per block.
 const BACK_LOGGED_S: f64 = 1.0;
 
+/// The remote rig's index at local index `end` on the count path's map `k` (local = remote
+/// + k).
+fn remote_end(end: u64, k: Option<i64>) -> Option<u64> {
+    u64::try_from(end as i64 - k?).ok()
+}
+
 impl Joiner {
     /// The tracked inputs' outputs for block `b`, pulled where each rig's servo places it. A
     /// block of an engaged rig that the servo does not place (still acquiring, a pull before
@@ -51,6 +57,9 @@ impl Joiner {
                 // The hand-over: this block still from the count path, as the blocks before
                 // it, the servo's from the next.
                 t.on_track = true;
+                if let Some(end) = remote_end(b.end_sample(), i.k) {
+                    t.read_to(end);
+                }
                 i.counted = true;
                 i.counted_from = b.start_sample;
                 i.handing = true;
@@ -89,6 +98,9 @@ impl Joiner {
                             }
                             continue;
                         }
+                        // The arrival margin is the servo's all the same: what it read short
+                        // of is what came late.
+                        margin_seen(i, margin, now);
                         rig.track.faulted(ring_has);
                         None
                     }
@@ -119,6 +131,9 @@ impl Joiner {
             let Some((n, margin, hole, pos)) = pulled else {
                 // k stays where the servo last placed the input: the count path takes over
                 // from there.
+                if let (Some(t), Some(end)) = (&mut i.track, remote_end(b.end_sample(), i.k)) {
+                    t.read_to(end);
+                }
                 if !std::mem::replace(&mut i.counted, true) {
                     marks.switched(col);
                     i.counted_from = b.start_sample;
