@@ -303,9 +303,10 @@ pub(super) struct Read {
 /// frames of the hiccup ahead; and a source ahead, whose frames read inside wherever
 /// delivery delayed them by its lead less a period, the rest reading ahead. A hiccup holds
 /// a few frames of a second, a source ahead all but its delayed ones, so on that side the
-/// frames inside must be most of the second's. How far apart the clocks are is read from
-/// the frame nearest the band, as the anchor reads it; in a second short of that majority,
-/// from the read-ahead frame nearest it. A guard inside both edges, so a clock that agrees
+/// frames inside must clearly outnumber those read ahead (frames past the link side count
+/// for neither). How far apart the clocks are is read from the frame nearest the band, as the
+/// anchor reads it; in a second short of that majority, from the read-ahead frame nearest
+/// it against the inner edge, never as agreeing. A guard inside both edges, so a clock that agrees
 /// only at the span's very edge, where one frame's delivery decides, does not re-anchor.
 /// Nothing asks the clocks to stand still: the age carries the phase of both rigs'
 /// hand-offs, which walks at their clocks' rate apart and wraps by a period, and no reading
@@ -341,7 +342,8 @@ struct Second {
     nearest: i64,
     /// The age nearest the band of the frames read ahead of it.
     ahead: Option<i64>,
-    frames: u32,
+    /// Frames read ahead of the inner band.
+    read_ahead: u32,
     /// Frames inside the inner band.
     inside: u32,
 }
@@ -398,16 +400,16 @@ impl Agreeing {
             from: latest,
             nearest: age,
             ahead: None,
-            frames: 0,
+            read_ahead: 0,
             inside: 0,
         });
         if outside(age) < outside(s.nearest) {
             s.nearest = age;
         }
-        s.frames += 1;
         if inner.contains(&age) {
             s.inside += 1;
         } else if age < *inner.start() {
+            s.read_ahead += 1;
             s.ahead = Some(s.ahead.map_or(age, |a| a.max(age)));
         }
         if (latest.saturating_sub(s.from) as f64) < span.rate {
@@ -417,22 +419,29 @@ impl Agreeing {
             from,
             nearest,
             ahead,
-            frames,
+            read_ahead,
             inside,
         } = *s;
         self.second = None;
-        let nearest = match ahead {
-            Some(a) if inner.contains(&nearest) && 2 * inside <= frames => a,
-            _ => nearest,
-        };
-        let by = if nearest < -span.period {
+        // Frames queued past the link offset say nothing of a source ahead: only those read
+        // ahead stand against the ones inside, which must outnumber them by a tenth of both.
+        // The ages of a second sweep a few levels of the periods' beat, and a second holds
+        // no whole number of sweeps: with exactly half the levels inside, a bare majority
+        // would flip with each second's count of frames.
+        let short = ahead.filter(|_| inner.contains(&nearest) && 9 * inside <= 11 * read_ahead);
+        let by = if let Some(a) = short {
+            // Most of the second read ahead: the source is ahead of where the wait would
+            // pass it, by at least this. Measured from the inner edge, as that is the edge
+            // the wait asks for, so the reading is never the none of agreeing clocks.
+            Some((inner.start() - a) as f64 / span.rate)
+        } else if nearest < -span.period {
             Some((-nearest - span.period) as f64 / span.rate)
         } else if nearest > span.link {
             Some(-(nearest - span.link) as f64 / span.rate)
         } else {
             None
         };
-        if !inner.contains(&nearest) {
+        if short.is_some() || !inner.contains(&nearest) {
             self.since = None;
             return Some(Read {
                 by,

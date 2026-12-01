@@ -618,15 +618,20 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   hiccup of it longer than a period does and which reads the hiccup's few frames ahead; and
   a source ahead, whose frames read inside wherever delivery delayed them by its lead less
   a period, the rest ahead. So a second with frames read ahead counts as inside only when
-  most of its frames lie inside; short of that, its `by` is read from the read-ahead frame
-  nearest the band. A source ahead by less than a link's delivery jitter can still pass
-  where most of its frames are delayed that much, as it would at the anchor. The ages of a
-  second sweep about a period of this rig, so a source coming in from ahead passes once
-  the sweep's middle is inside, not its edge: a slew at 100 ppm with periods of 1024 waits
-  some 100 s longer than one frame inside would (simulated: anchors 100 and 106 s later).
-  A source standing past the band's ahead edge by less than half that sweep, which the
-  anchor would take, reads apart here and stays on arrival. `AGREE_S` is
-  90 s, the stamp line's minute and slack, so a step's ramp is behind it. A nearest frame
+  its frames inside outnumber those read ahead by a tenth of both; frames past the link
+  side count for neither, and the margin keeps a sweep exactly half inside from flipping
+  with each second's count of frames. A source ahead by less than a link's delivery jitter
+  can still pass where most of its frames are delayed that much, as it would at the
+  anchor. The ages of a second sweep about a period (of this rig, or of the source where
+  that is longer), so a source coming in from ahead passes once a little over half the
+  sweep is inside, not its edge: a slew at 100 ppm with periods of 1024 waits some 100 s
+  longer than one frame inside would (simulated: anchors 100 and 106 s later). So there is
+  a zone the anchor takes (one frame at or past −period) and the wait does not: a source
+  ahead of where the wait passes it by up to a little over half the sweep plus the guard,
+  an eighth of this rig's period (about 14 ms at 1024 frames and 48 kHz). A source there
+  reads apart every second, by how far the read-ahead frame nearest the band lies outside
+  the inner edge, never `ClocksAgreeAgain`, and stays on arrival. `AGREE_S` is 90 s, the
+  stamp line's minute and slack, so a step's ramp is behind it. A nearest frame
   standing within the eighth of a period at either edge (0.67 ms at 256 frames, 2.7 ms at
   1024) reads `ClocksAgreeAgain` for as long as it stands there: accepted, as there one
   frame's delivery decides the anchor.
@@ -638,11 +643,11 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   several ms in a minute and a half. A slew is a straight walk of the age as well, so no
   reading of the age tells one from the other at any rate. The wait therefore asks the
   band alone. A slew enters the band long before it ends. The anchor fixes the map where
-  the clocks stand then, read through the stamp line's fit. A fit whose minute holds the
-  slew's end, a bend no line follows, is off: about 200 samples at 48 kHz for an anchor 5
-  to 10 s after a 500 ppm slew ends (−213 and −199 in the simulation); one inside a
-  straight stretch of the slew is not. The servo acquires for
-  some 30 s from the anchor and takes over where the slew has carried the clocks since.
+  the clocks stand then, read through the stamp line's fit. A fit whose minute holds a
+  bend of the system clocks' offset (a slew's end, or a step's ramp), which no line
+  follows, is off by up to about 200 samples at 48 kHz for slews up to 500 ppm; one inside
+  a straight stretch of a slew is not. The servo acquires for some 30 s from the anchor
+  and takes over where the slew has carried the clocks since.
   So the hand-over moves the map by the drift since the anchor, the slew's rate over the
   acquisition (about 140 samples at 100 ppm, 700, 15 ms, at 500 ppm) and the fit's error at
   the anchor: one marked slip, no audio lost. From there the servo follows the rest of the

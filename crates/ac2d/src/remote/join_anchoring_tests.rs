@@ -421,7 +421,8 @@ mod agreeing {
                 reads.push(r.by);
             }
         }
-        let by = (-ahead - SPAN.period) as f64 / SPAN.rate;
+        // Read from the frames ahead, against the inner edge.
+        let by = (-SPAN.period + SPAN.period / 8 - ahead) as f64 / SPAN.rate;
         assert!(reads.len() > 300 && reads.iter().all(|b| *b == Some(by)));
     }
 
@@ -439,6 +440,65 @@ mod agreeing {
                 -3 * SPAN.period
             } else {
                 -200 + (n * 7919 % 3001) as i64
+            }
+        });
+        about(&[fired.expect("re-anchored")], &[AGREE_S]);
+    }
+
+    /// The ages of a second sweeping 1024 samples in steps of 256 (periods unequal), the top
+    /// of the sweep `top` samples inside the inner edge: with 1 or 2 of the 4 inside, most
+    /// of the second reads ahead and the source is ahead of where the wait passes it. Every
+    /// second reads apart, by a positive amount, never as agreeing, and none re-anchors;
+    /// with 3 or 4 inside the inputs re-anchor after the wait.
+    #[test]
+    fn a_second_mostly_read_ahead_reads_apart_every_second() {
+        let edge = -SPAN.period + SPAN.period / 8;
+        for (top, inside) in [(0, 1), (100, 1), (300, 2), (500, 2), (600, 3), (800, 4)] {
+            let mut a = Agreeing::new();
+            let mut at = 1 << 20;
+            let mut n = 0i64;
+            let (mut reads, mut fired) = (Vec::new(), None);
+            while fired.is_none() && reads.len() < 400 {
+                at += SPAN.period as u64;
+                n += 1;
+                let age = edge + top - 256 * (n % 4);
+                if let Some(r) = a.read(at, age, SPAN) {
+                    if r.reanchor {
+                        fired = Some(reads.len());
+                    }
+                    reads.push(r.by);
+                }
+            }
+            if inside > 2 {
+                assert!(fired.is_some_and(|s| s <= 92), "top {top}: {fired:?}");
+                assert!(reads.iter().all(Option::is_none), "top {top}: {reads:?}");
+            } else {
+                assert_eq!(fired, None, "top {top}");
+                assert!(
+                    reads.iter().all(|b| b.is_some_and(|b| b > 0.0)),
+                    "top {top}: {reads:?}"
+                );
+            }
+        }
+    }
+
+    /// Two thirds of the frames queued past the link offset, a third inside, and this rig's
+    /// hand-off falling behind for three frames every 7 s: the late frames count neither way,
+    /// so the frames inside outnumber those read ahead and the inputs re-anchor after the
+    /// wait.
+    #[test]
+    fn frames_queued_late_do_not_count_against_the_ones_inside() {
+        let mut a = Agreeing::new();
+        let mut at = 1 << 20;
+        let mut n = 0u64;
+        let fired = walk(&mut a, &mut at, SPAN, 400.0, |t| {
+            n += 1;
+            if t % 7.0 < 0.015 {
+                -3 * SPAN.period
+            } else if n.is_multiple_of(3) {
+                1000
+            } else {
+                SPAN.link + 2000
             }
         });
         about(&[fired.expect("re-anchored")], &[AGREE_S]);
