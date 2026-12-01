@@ -437,7 +437,7 @@ fn stream_close_and_device_change_warn_of_rig_meters() {
 }
 
 /// Copies a saved session folder (flat: manifest, data files, subfolders of files).
-fn copy_dir(from: &Path, to: &Path) {
+pub(crate) fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for e in std::fs::read_dir(from).unwrap() {
         let e = e.unwrap();

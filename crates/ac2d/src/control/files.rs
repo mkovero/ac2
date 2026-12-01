@@ -7,15 +7,16 @@
 //! traces: a trace captured in another run must never look like it shares the live time
 //! base just because the epoch counters happen to match.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
-    Delay, GenAction, ImportFormat, ImportRole, MeasKind, MeasScope, Measurement, Polarity,
+    CurveRef, Delay, GenAction, ImportFormat, ImportRole, MeasKind, MeasScope, Measurement, Polarity,
     RemoteInput, Salvage, SalvageRefusal, SessionFile, SessionOrigin, SessionRef, Stream,
     StreamConfig, SweepFailure, TraceKind, TraceOwner,
 };
-use ac2_proto::units::{Db, MeasId, Rev, Seconds, StreamEpoch, TransferId, WallNs};
+use ac2_proto::units::{Db, MeasId, Rev, Seconds, StreamEpoch, TraceId, TransferId, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, ProtoError, ReplyBody};
 use ac2_traces::session::{
     self, Manifest, SavedDelay, SavedMeasurement, Session as SessionData, SessionError,
@@ -505,6 +506,7 @@ impl Control {
         // Everything is checked before anything changes: a refused load leaves the state
         // as it was.
         self.prepare_load(&mut data)?;
+        drop_unheld_references(&mut data);
         let mut grids = check_session(&data)?;
         let ids: Vec<MeasId> = data.measurements.iter().map(|m| m.id).collect();
         super::walks::check_walks(&data.walks, &data.plans, &ids)?;
@@ -693,6 +695,41 @@ impl Control {
         self.load_walks(data.walks, data.plans);
         self.prune_layouts();
         Ok(epoch)
+    }
+}
+
+/// Drops each phase reference of `data` that does not name a curve with a phase the file
+/// holds. Its ids are the file's (moved with them by [`super::rig_meas::remap_ids`]), and a
+/// load replaces every curve the daemon held but the rig meters, which are SPL meters and
+/// so never a reference: one naming anything else would resolve to nothing, or to whatever
+/// is later given that id.
+fn drop_unheld_references(data: &mut SessionData) {
+    let live: BTreeSet<MeasId> = data
+        .measurements
+        .iter()
+        .filter(|m| m.config.kind.publishes_tf())
+        .map(|m| m.id)
+        .collect();
+    let traces: BTreeSet<TraceId> = data
+        .traces
+        .iter()
+        .filter(|t| t.meta.kind.carries_phase())
+        .map(|t| t.meta.id)
+        .collect();
+    for m in &mut data.measurements {
+        let held = match m.phase_reference {
+            Some(CurveRef::Live { meas }) => live.contains(&meas),
+            Some(CurveRef::Trace { trace }) => traces.contains(&trace),
+            None => true,
+        };
+        if !held {
+            tracing::warn!(
+                "session load: the phase reference of {} names no curve with a phase in the \
+                 session; dropped",
+                m.config.name
+            );
+            m.phase_reference = None;
+        }
     }
 }
 

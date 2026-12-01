@@ -789,7 +789,9 @@ pub(super) fn remap_ids(
         // A pane reference of this rig naming a moved measurement named it in the file,
         // where no rig meter held that id; one naming an id the file has no measurement of
         // names a rig meter of this rig and stays. Another rig's references are that rig's
-        // ids, which this load does not move. Walks and traces keep their ids on a load.
+        // ids, which this load does not move. Walks and traces keep their ids on a load. A
+        // phase reference moves with the measurement it names; one naming what the file does
+        // not hold is dropped after ([`super::files`]): a rig meter has no phase.
         if let Some(ac2_proto::model::CurveRef::Live { meas }) = &mut m.phase_reference {
             re(meas);
         }

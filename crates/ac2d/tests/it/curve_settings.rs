@@ -315,3 +315,111 @@ fn deleting_the_referenced_curve_clears_the_reference() {
     drop(c);
     h.shutdown();
 }
+
+/// A loaded session's phase references name its own curves: one naming a measurement moved
+/// off an id a rig meter holds moves with it, and one naming what the file does not hold (a
+/// trace or measurement it has not, a spectrum's live curve, a target curve) is dropped
+/// rather than kept to name nothing, or whatever later takes that id. A session file load and
+/// the autosave restore at start read alike.
+#[test]
+fn a_loaded_phase_reference_names_a_curve_the_session_holds() {
+    use crate::rig_meas::{copy_dir, rig_meter, start};
+    let dx = tempfile::tempdir().unwrap();
+    let (hx, _bx) = start("phase-reference-load-x", dx.path());
+    let (mut c, _sub) = connect(&hx, &[]);
+    let c = &mut c;
+    let tf = |c: &mut Client, name: &str| {
+        c.measurement(Command::MeasCreate {
+            config: transfer(name),
+        })
+        .id
+    };
+    let (a, b) = (tf(c, "A"), tf(c, "B"));
+    let s = c
+        .measurement(Command::MeasCreate {
+            config: spectrum("S"),
+        })
+        .id;
+    let dangling = ["C", "D", "E", "G"].map(|n| tf(c, n));
+    let stored = import_fixture(c, "rew_export.txt", "rew_export.txt", TraceOwner::Imported);
+    let target = c.trace(Command::TraceTarget(ac2_proto::TraceTargetArgs {
+        curve: TargetCurve::Flat,
+        name: "flat".into(),
+        owner: TraceOwner::Imported,
+    }));
+    for (meas, to) in [
+        (a, CurveRef::Live { meas: b }),
+        (b, CurveRef::Trace { trace: stored.id }),
+    ] {
+        c.ok(Command::MeasPhaseReference(
+            ac2_proto::MeasPhaseReferenceArgs {
+                meas,
+                reference: Some(to),
+            },
+        ));
+    }
+    c.ok(Command::FileSave {
+        session: SessionRef::Name { name: "s".into() },
+        overwrite: true,
+    });
+    let st = c.state();
+    drop(_sub);
+    hx.shutdown();
+
+    // The autosave, as a file another build (or a hand) could have left it.
+    let file = dx.path().join("autosave/session.json");
+    let mut doc: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let unheld = [
+        CurveRef::Trace { trace: TraceId(99) },
+        CurveRef::Live { meas: MeasId(42) },
+        CurveRef::Live { meas: s },
+        CurveRef::Trace { trace: target.id },
+    ];
+    for m in doc["measurements"].as_array_mut().unwrap() {
+        if let Some(i) = dangling.iter().position(|d| m["id"] == serde_json::json!(d.0)) {
+            m["phase_reference"] = serde_json::to_value(unheld[i]).unwrap();
+        }
+    }
+    std::fs::write(&file, serde_json::to_vec_pretty(&doc).unwrap()).unwrap();
+    let (hx, _bx) = start("phase-reference-load-x-again", dx.path());
+    let (mut c, _sub) = connect(&hx, &[]);
+    let back = c.state();
+    let reference = |st: &State, name: &str| {
+        let m = st.measurements.iter().find(|m| m.config.name == name).unwrap();
+        (m.id, m.phase_reference)
+    };
+    assert_eq!(reference(&back, "A"), (a, Some(CurveRef::Live { meas: b })));
+    assert_eq!(
+        reference(&back, "B"),
+        (b, Some(CurveRef::Trace { trace: stored.id }))
+    );
+    for (n, id) in ["C", "D", "E", "G"].iter().zip(dangling) {
+        assert_eq!(reference(&back, n), (id, None), "{n}");
+    }
+    drop(c);
+    hx.shutdown();
+
+    // Rig Y's meters hold ids 1 and 2: A and B are numbered past them, and A's reference
+    // follows B.
+    let dy = tempfile::tempdir().unwrap();
+    let (hy, _by) = start("phase-reference-load-y", dy.path());
+    let (mut c, _sub) = connect(&hy, &[]);
+    for n in ["Stage", "Side"] {
+        c.ok(Command::MeasCreate {
+            config: rig_meter(n),
+        });
+    }
+    copy_dir(&dx.path().join("sessions/s"), &dy.path().join("sessions/s"));
+    c.ok(Command::FileLoad {
+        session: SessionRef::Name { name: "s".into() },
+        discard: true,
+    });
+    let loaded = c.state();
+    let (a_now, a_ref) = reference(&loaded, "A");
+    let (b_now, b_ref) = reference(&loaded, "B");
+    assert_ne!((a_now, b_now), (a, b), "{:?}", st.measurements);
+    assert_eq!(a_ref, Some(CurveRef::Live { meas: b_now }));
+    assert_eq!(b_ref, Some(CurveRef::Trace { trace: stored.id }));
+    drop(c);
+    hy.shutdown();
+}
