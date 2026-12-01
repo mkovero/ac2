@@ -119,6 +119,8 @@ struct Pair {
     their_map: Option<(Range<u64>, i64)>,
     their_stamps: Option<(Range<u64>, i64)>,
     our_map: Option<(Range<u64>, i64)>,
+    /// This rig's map pairs as they stand from blocks ending at each index, in order.
+    own_pairs: Vec<(u64, crate::capture_clock::PairTally)>,
 }
 
 /// A host's stamp line as the daemon fits it (`capture_clock`: a minute of pairs, one per
@@ -243,6 +245,7 @@ impl Pair {
             their_map: None,
             their_stamps: None,
             our_map: None,
+            own_pairs: Vec::new(),
         }
     }
 
@@ -387,6 +390,12 @@ impl Pair {
             && r.contains(&end)
         {
             line.system_ns = line.system_ns.saturating_add_signed(*ns);
+        }
+        while let Some(&(at, t)) = self.own_pairs.first()
+            && at <= end
+        {
+            self.joiner.own_pairs(t);
+            self.own_pairs.remove(0);
         }
         let now = self.t0 + Duration::from_nanos(stamp(end as f64));
         let out = self.joiner.push(&[b], Some(line), now);

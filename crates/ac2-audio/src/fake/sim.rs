@@ -555,7 +555,7 @@ impl crate::stamp::StampClock for FakeStampClock {
         Some(self.cfg.host_ns(self.now_frames.load(Ordering::Acquire)))
     }
 
-    fn system_pair(&self) -> Option<crate::stamp::SystemPair> {
+    fn system_pair(&self) -> crate::stamp::SystemRead {
         let frames = self.now_frames.load(Ordering::Acquire);
         // The simulated system clock keeps true time, offset by the host's stated error.
         let system = self
@@ -563,9 +563,14 @@ impl crate::stamp::StampClock for FakeStampClock {
             .saturating_add(self.cfg.true_ns(frames))
             .saturating_add_signed(self.cfg.system_offset_ns)
             .saturating_add_signed(self.cfg.system_step_ns(frames));
-        Some(crate::stamp::SystemPair {
+        crate::stamp::SystemRead::Pair(crate::stamp::SystemPair {
             stamp_ns: self.cfg.host_ns(frames),
             system_ns: system,
         })
+    }
+
+    /// Simulated reads are exact: none is ever late, so none is refused.
+    fn refuses_late_reads(&self) -> bool {
+        false
     }
 }

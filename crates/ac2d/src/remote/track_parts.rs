@@ -28,7 +28,7 @@ use ac2_resampler::servo::Innovation;
 
 use super::journal::StepStamps;
 use super::{STEP_OF, STEP_STAMPS, Second};
-use crate::capture_clock::{PairTally, part_bound_s};
+use crate::capture_clock::{PairTally, part_bound_s, refused_text};
 
 /// The parts, in this order.
 const NAMES: [&str; 4] = [
@@ -132,6 +132,8 @@ pub(super) struct Sums {
     v: [f64; 4],
     n: u32,
     pairs: PairTally,
+    /// The oldest our map was, going on its slope, as any of the frames was placed, s.
+    age_s: Option<f64>,
 }
 
 /// A second's parts: the mean over its frames.
@@ -140,6 +142,7 @@ pub(super) struct Means {
     x: f64,
     v: [f64; 4],
     pairs: PairTally,
+    age_s: Option<f64>,
 }
 
 impl Sums {
@@ -150,6 +153,7 @@ impl Sums {
         }
         self.n += 1;
         self.pairs = pairs;
+        self.age_s = older(self.age_s, pairs.age_s);
     }
 
     /// The means, when every frame of `s` brought its parts.
@@ -160,8 +164,16 @@ impl Sums {
                 x: self.x / n,
                 v: self.v.map(|v| v / n),
                 pairs: self.pairs,
+                age_s: self.age_s,
             }
         })
+    }
+}
+
+fn older(a: Option<f64>, b: Option<f64>) -> Option<f64> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
     }
 }
 
@@ -308,6 +320,10 @@ impl Parts {
             parts: None,
             newest_pair: second(n - 1).and_then(|m| m.pairs.newest),
             our_pairs: 0,
+            our_refused: None,
+            our_age_s: (0..n)
+                .filter_map(second)
+                .fold(None, |a, m| older(a, m.age_s)),
             their_seconds: (0, 0),
             maps_out_step: None,
             lines: self.base.zip(trends),
@@ -315,6 +331,7 @@ impl Parts {
         let first = self.back(n).flatten().or_else(|| second(0));
         if let (Some(a), Some(b)) = (first, second(n - 1)) {
             split.our_pairs = b.pairs.beyond.saturating_sub(a.pairs.beyond);
+            split.our_refused = b.pairs.refused.zip(a.pairs.refused).map(|(b, a)| b - a);
         }
         let mut sum = [0.0; 4];
         let mut parts_whole = trends.is_some();
@@ -373,6 +390,11 @@ pub(crate) struct Split {
     pub(crate) newest_pair: Option<(f64, f64)>,
     /// This rig's map pairs that moved its map beyond [`part_bound_s`] in the step's seconds.
     pub(crate) our_pairs: u64,
+    /// This rig's map reads refused in the step's seconds; `None` where its stamp clock
+    /// refuses none.
+    pub(crate) our_refused: Option<u64>,
+    /// The longest this rig's map had gone on its slope as the step's frames were placed, s.
+    pub(crate) our_age_s: Option<f64>,
     /// The step's seconds whose part of the remote rig's map was beyond [`part_bound_s`], of
     /// those whose parts are told.
     pub(crate) their_seconds: (u32, u32),
@@ -437,6 +459,16 @@ impl Split {
             out,
             "; in these seconds {} of our map pairs and {} of {} of their seconds moved a map past ±{bound:.0} µs",
             self.our_pairs, self.their_seconds.0, self.their_seconds.1
+        );
+        match self.our_age_s {
+            Some(a) => _ = write!(out, "; our map on its slope {a:.2} s at most"),
+            None => out.push_str("; our map's age not told"),
+        }
+        // Another rig's refused reads reach no header: its own journal tells them.
+        _ = write!(
+            out,
+            ", our {}, their refused pairs not told",
+            refused_text(self.our_refused)
         );
         out.push_str(match self.maps_out_step {
             Some(true) => "; both maps' parts taken out: still a step",

@@ -640,6 +640,15 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   map's episodes (*stamp clock map: a pair read … moved the map …*, its end and a line a
   minute while it lasts) when a pair moves its map past the same ±14 µs, so A's journal
   shows A's side by time.
+  Load reaches a map mostly through refused reads: a system pair whose two `CLOCK_REALTIME`
+  reads lie over 20 µs apart is refused (JACK; the fake backend refuses none, and the count
+  then reads *not told*, never 0), and the line goes on its slope from its newest kept pair.
+  What that costs is the slope's error times the age, so the WARN gives our map's longest
+  age in the step's seconds and our refused reads there; theirs reach no header (*their
+  refused pairs not told*), and A's journal tells them: an episode (*stamp clock map: no
+  pair kept for … s*) begins once the age passes ±14 µs / √(slope sd² + (0.1 ppm)²), the
+  slope sd from the pairs' scatter and 0.1 ppm the rate a discipline daemon steers by
+  (140 s on clean pairs), and ends when a pair is kept again.
 - **Stamps before A's stream** (a step back on B or forward on A by more than A's stream is
   old): they place the remote capture before A's index 0, which no servo can take. Once
   that has stood a second of consecutive frames (`BEFORE_S`: a stray stamp is no step)

@@ -30,6 +30,29 @@ pub struct SystemPair {
     pub system_ns: u64,
 }
 
+/// A read of the stamp clock beside the system clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SystemRead {
+    /// Both clocks, read close enough together to pair.
+    Pair(SystemPair),
+    /// The stamp clock read at `stamp_ns`, but the system reads around it lay too far apart
+    /// to say when (the thread was preempted between them, or the system clock stepped back):
+    /// no pair, and a map of the two clocks goes on on its slope.
+    Refused { stamp_ns: u64 },
+    /// The stream is gone.
+    Gone,
+}
+
+impl SystemRead {
+    /// The pair, if the read made one.
+    pub fn pair(self) -> Option<SystemPair> {
+        match self {
+            Self::Pair(p) => Some(p),
+            Self::Refused { .. } | Self::Gone => None,
+        }
+    }
+}
+
 /// A stream's stamp clock, readable beside the host's disciplined clock. A stream has one
 /// only where its backend can read the clock it stamps on and the OS has a disciplined
 /// monotonic clock to read it against.
@@ -43,9 +66,12 @@ pub trait StampClock: Send + Sync + fmt::Debug {
     /// takes this rather than the disciplined pair.
     fn now_ns(&self) -> Option<u64>;
 
-    /// The stamp clock and the system clock now; `None` when this read is no good (the
-    /// stream is gone, or the thread was preempted between the reads).
-    fn system_pair(&self) -> Option<SystemPair>;
+    /// The stamp clock and the system clock now.
+    fn system_pair(&self) -> SystemRead;
+
+    /// Whether [`Self::system_pair`] refuses reads whose system reads lie too far apart:
+    /// where it does not, a count of refused reads says nothing.
+    fn refuses_late_reads(&self) -> bool;
 }
 
 /// The longest the two disciplined reads around a stamp-clock read may lie apart. Read
@@ -119,18 +145,24 @@ pub fn bracket_host_clocks(clock: &dyn StampClock) -> Option<HostClocks> {
     })
 }
 
-/// `stamp_now` read between two reads of `CLOCK_REALTIME`, paired with their midpoint; `None`
-/// when the reads lie too far apart to say when the stamp clock was read (or the system
-/// clock stepped back between them).
+/// `stamp_now` read between two reads of `CLOCK_REALTIME`, paired with their midpoint;
+/// refused when the reads lie too far apart to say when the stamp clock was read (or the
+/// system clock stepped back between them).
 #[cfg(target_os = "linux")]
-pub(crate) fn pair_with_realtime(stamp_now: impl FnOnce() -> Option<u64>) -> Option<SystemPair> {
+pub(crate) fn pair_with_realtime(stamp_now: impl FnOnce() -> Option<u64>) -> SystemRead {
     let before = clock_ns(libc::CLOCK_REALTIME);
-    let stamp_ns = stamp_now()?;
+    let Some(stamp_ns) = stamp_now() else {
+        return SystemRead::Gone;
+    };
     let after = clock_ns(libc::CLOCK_REALTIME);
-    (after >= before && after - before <= MAX_BRACKET_NS).then_some(SystemPair {
-        stamp_ns,
-        system_ns: before + (after - before) / 2,
-    })
+    if after >= before && after - before <= MAX_BRACKET_NS {
+        SystemRead::Pair(SystemPair {
+            stamp_ns,
+            system_ns: before + (after - before) / 2,
+        })
+    } else {
+        SystemRead::Refused { stamp_ns }
+    }
 }
 
 /// `stamp_now` read between two reads of `CLOCK_MONOTONIC`, paired with their midpoint.
@@ -172,8 +204,11 @@ mod tests {
         fn now_ns(&self) -> Option<u64> {
             Some(clock_ns(libc::CLOCK_MONOTONIC_RAW))
         }
-        fn system_pair(&self) -> Option<SystemPair> {
+        fn system_pair(&self) -> SystemRead {
             pair_with_realtime(|| self.now_ns())
+        }
+        fn refuses_late_reads(&self) -> bool {
+            true
         }
     }
 

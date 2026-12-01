@@ -2,6 +2,7 @@
 //! moved them, with the sign the journal gives (positive: the capture placed later here).
 
 use super::*;
+use crate::capture_clock::PairTally;
 use crate::remote::track::Split;
 
 /// 300 µs, in ns.
@@ -48,19 +49,45 @@ fn near(got: [f64; 5], want: [f64; 5], s: &Split) {
 /// all of it their map's; both maps taken out, no step.
 #[test]
 fn a_remote_map_off_for_seconds_is_its_maps_and_no_step_without_it() {
-    let (s, p) = split_of(|p, r| p.their_map = Some((r, MOVE_NS)), 3);
+    // Our map pairs as the fan-out hands them over: 4 reads refused before, 9 by a second
+    // into the step's seconds, the map then 2.75 s on its slope.
+    let tally = |refused, age_s| PairTally {
+        beyond: 0,
+        newest: Some((1.5e-6, 3e-8)),
+        refused: Some(refused),
+        age_s: Some(age_s),
+    };
+    let (s, p) = split_of(
+        |p, r| {
+            let rate = u64::from(RATE);
+            p.own_pairs = vec![
+                (r.start - 3 * rate, tally(4, 0.2)),
+                (r.start + rate, tally(9, 2.75)),
+            ];
+            p.their_map = Some((r, MOVE_NS));
+        },
+        3,
+    );
     assert!(s.beyond >= 3, "{s:?}");
     assert!((s.total_s * 1e6 - 300.0).abs() < 15.0, "{s:?}");
     near(parts_us(&s), [300.0, 0.0, 0.0, 0.0, 0.0], &s);
     assert_eq!(s.maps_out_step, Some(false), "{s:?}");
     assert_eq!(s.their_seconds.0, s.beyond, "{s:?}");
     assert_eq!(s.our_pairs, 0, "{s:?}");
+    assert_eq!(s.our_refused, Some(5), "{s:?}");
+    assert_eq!(s.our_age_s, Some(2.75), "{s:?}");
     let text = s.text();
     assert!(text.contains("the most their system map"), "{text}");
     assert!(
         text.contains("both maps' parts taken out: no step"),
         "{text}"
     );
+    for want in [
+        "our newest map pair +1.5 µs off the line of those before it, moving our map +0.03 µs",
+        "our map on its slope 2.75 s at most, our 5 reads refused, their refused pairs not told",
+    ] {
+        assert!(text.contains(want), "{text}");
+    }
     println!("{text}");
     // The hold: the map back on its line, the seconds set aside split near nothing (the
     // first of them, the map still off, among 20).
@@ -77,7 +104,11 @@ fn our_map_off_for_seconds_is_ours_and_no_step_without_it() {
     near(parts_us(&s), [0.0, 0.0, -300.0, 0.0, 0.0], &s);
     assert_eq!(s.maps_out_step, Some(false), "{s:?}");
     assert_eq!(s.their_seconds.0, 0, "{s:?}");
-    assert!(s.text().contains("the most our system map"), "{}", s.text());
+    let text = s.text();
+    assert!(text.contains("the most our system map"), "{text}");
+    // No pairs handed over: not told, never 0.
+    let want = "our map's age not told, our refused reads not told, their refused pairs not told";
+    assert!(text.contains(want), "{text}");
 }
 
 /// The remote rig's capture stamps and system times moved together for good (its audio

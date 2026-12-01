@@ -591,10 +591,17 @@ impl crate::stamp::StampClock for JackStampClock {
         Some(self.client.upgrade()?.as_client().time() * 1000)
     }
 
-    fn system_pair(&self) -> Option<crate::stamp::SystemPair> {
-        let active = self.client.upgrade()?;
+    fn system_pair(&self) -> crate::stamp::SystemRead {
+        let Some(active) = self.client.upgrade() else {
+            return crate::stamp::SystemRead::Gone;
+        };
         let c = active.as_client();
         crate::stamp::pair_with_realtime(|| Some(c.time() * 1000))
+    }
+
+    /// The reads are bracketed: a pair whose system reads lie far apart is refused.
+    fn refuses_late_reads(&self) -> bool {
+        true
     }
 }
 

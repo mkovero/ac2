@@ -34,7 +34,7 @@ fn open(cfg: FakeConfig) -> (DuplexStream, FakeDriver, u64) {
         .expect("open");
     let origin = stream
         .stamp_clock()
-        .and_then(|c| c.system_pair())
+        .and_then(|c| c.system_pair().pair())
         .expect("system pair")
         .system_ns;
     (stream, driver, origin)
@@ -401,7 +401,10 @@ fn a_system_time_step_moves_the_system_side_of_the_pairs_alone() {
     let mut base = None;
     for (blocks, step) in [(5, 0i64), (10, 2_000_000), (10, 1_500_000)] {
         run(&mut s, &mut d, blocks);
-        let p = s.stamp_clock().and_then(|c| c.system_pair()).expect("pair");
+        let p = s
+            .stamp_clock()
+            .and_then(|c| c.system_pair().pair())
+            .expect("pair");
         let off = p.system_ns as i64 - p.stamp_ns as i64;
         let base = *base.get_or_insert(off);
         assert!(
