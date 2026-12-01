@@ -226,10 +226,11 @@ impl Control {
                 only_transfer(&m, "phase reference")?;
                 match reference {
                     // Its own live curve names the one it draws; another transfer
-                    // measurement's live curve is a phase measured in the same time base.
+                    // function's live curve (a transfer math trace's too) is a phase drawn
+                    // beside it.
                     Some(CurveRef::Live { meas: r }) => {
                         let target = self.meas(r)?;
-                        if !matches!(target.config.kind, MeasKind::Transfer { .. }) {
+                        if !target.config.kind.publishes_tf() {
                             return Err(invalid(format!(
                                 "{}: a phase reference is a transfer measurement's curve",
                                 target.config.name

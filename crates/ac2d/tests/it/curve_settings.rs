@@ -10,9 +10,9 @@ use crate::common;
 use std::path::Path;
 use std::time::Duration;
 
+use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::*;
 use ac2_proto::units::*;
-use ac2_proto::event::{Change, Patch};
 use ac2_proto::{Command, ErrorCode};
 use ac2d::{AutosaveConfig, Daemon, Handle};
 use common::*;
@@ -144,8 +144,8 @@ fn curve_settings_are_refused_where_they_mean_nothing() {
 }
 
 /// The daemon decides what a phase reference may name, whatever a client sends: a curve with
-/// a phase that exists. Its own live curve and another transfer measurement's are taken, as
-/// is a stored transfer curve; a spectrum's live curve and a target curve (magnitude only)
+/// a phase that exists. Its own live curve, another transfer measurement's and a transfer
+/// math trace's are taken, as is a stored transfer curve; a spectrum's live curve and a target curve (magnitude only)
 /// are `invalid`, an id it does not hold `not_found`; a refusal leaves the reference as it was.
 #[test]
 fn a_phase_reference_names_an_existing_curve_with_a_phase() {
@@ -178,9 +178,24 @@ fn a_phase_reference_names_an_existing_curve_with_a_phase() {
             },
         ))
     };
+    let sum = c.measurement(Command::MeasCreate {
+        config: MeasConfig {
+            scope: MeasScope::Session,
+            name: "Sum".into(),
+            kind: MeasKind::Math {
+                config: MathConfig::power_average(
+                    TraceOwner::Imported,
+                    MathDomain::Transfer,
+                    vec![Operand::Meas { meas: a.id }, Operand::Meas { meas: b.id }],
+                ),
+            },
+            stimulus: None,
+        },
+    });
     let kept = Some(CurveRef::Live { meas: a.id });
     for ok in [
         CurveRef::Live { meas: b.id },
+        CurveRef::Live { meas: sum.id },
         CurveRef::Trace { trace: stored.id },
         CurveRef::Live { meas: a.id },
     ] {
@@ -295,7 +310,12 @@ fn deleting_the_referenced_curve_clears_the_reference() {
     );
     assert_eq!(meas_of(&mut c, a).phase_reference, None);
 
-    let stored = import_fixture(&mut c, "rew_export.txt", "rew_export.txt", TraceOwner::Imported);
+    let stored = import_fixture(
+        &mut c,
+        "rew_export.txt",
+        "rew_export.txt",
+        TraceOwner::Imported,
+    );
     c.ok(Command::MeasPhaseReference(
         ac2_proto::MeasPhaseReferenceArgs {
             meas: a,
@@ -311,7 +331,11 @@ fn deleting_the_referenced_curve_clears_the_reference() {
     let h = start("phase-reference-deleted-again", dir.path());
     let (mut c, _sub) = connect(&h, &[]);
     assert_eq!(meas_of(&mut c, a).phase_reference, None);
-    assert_eq!(meas_of(&mut c, a).coherence_mask, Some(0.7), "the rest is kept");
+    assert_eq!(
+        meas_of(&mut c, a).coherence_mask,
+        Some(0.7),
+        "the rest is kept"
+    );
     drop(c);
     h.shutdown();
 }
@@ -368,7 +392,8 @@ fn a_loaded_phase_reference_names_a_curve_the_session_holds() {
 
     // The autosave, as a file another build (or a hand) could have left it.
     let file = dx.path().join("autosave/session.json");
-    let mut doc: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let mut doc: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     let unheld = [
         CurveRef::Trace { trace: TraceId(99) },
         CurveRef::Live { meas: MeasId(42) },
@@ -376,7 +401,10 @@ fn a_loaded_phase_reference_names_a_curve_the_session_holds() {
         CurveRef::Trace { trace: target.id },
     ];
     for m in doc["measurements"].as_array_mut().unwrap() {
-        if let Some(i) = dangling.iter().position(|d| m["id"] == serde_json::json!(d.0)) {
+        if let Some(i) = dangling
+            .iter()
+            .position(|d| m["id"] == serde_json::json!(d.0))
+        {
             m["phase_reference"] = serde_json::to_value(unheld[i]).unwrap();
         }
     }
@@ -385,7 +413,11 @@ fn a_loaded_phase_reference_names_a_curve_the_session_holds() {
     let (mut c, _sub) = connect(&hx, &[]);
     let back = c.state();
     let reference = |st: &State, name: &str| {
-        let m = st.measurements.iter().find(|m| m.config.name == name).unwrap();
+        let m = st
+            .measurements
+            .iter()
+            .find(|m| m.config.name == name)
+            .unwrap();
         (m.id, m.phase_reference)
     };
     assert_eq!(reference(&back, "A"), (a, Some(CurveRef::Live { meas: b })));
