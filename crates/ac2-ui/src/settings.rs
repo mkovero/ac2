@@ -164,7 +164,8 @@ impl Page {
             Page::Rig => {
                 "↑↓ Tab move · type a target or a test, ←→ Home End move the caret, Delete \
                  deletes at it · Enter applies the target, sends the test · ←→ or Enter on \
-                 Monitor at start and the programme meters' rows · Esc closes"
+                 Monitor at start, Resume stream at start and the programme meters' rows · \
+                 Esc closes"
             }
         };
         text.to_owned()

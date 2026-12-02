@@ -62,7 +62,20 @@ pub(super) fn rig_page(
                         super::settings::reveal_focused(&r);
                     }
                     if r.clicked() {
-                        *msg = Some(Msg::Settings(SettingsMsg::RigMonitor(!on)));
+                        *msg = Some(Msg::Settings(SettingsMsg::RigToggle(row, !on)));
+                    }
+                }
+                RigRow::Resume => {
+                    let on = rig.resume_stream_at_start;
+                    let r = ui.add(egui::Button::selectable(
+                        focused,
+                        RichText::new(osc::resume_text(rig)).color(ch.text),
+                    ));
+                    if focused {
+                        super::settings::reveal_focused(&r);
+                    }
+                    if r.clicked() {
+                        *msg = Some(Msg::Settings(SettingsMsg::RigToggle(row, !on)));
                     }
                 }
                 // A programme-meter value: a click steps it on as → does.
@@ -118,6 +131,7 @@ pub(super) fn rig_page(
         let note = match row {
             RigRow::Target => Some(osc::TARGET_NOTE),
             RigRow::Test => Some(osc::TEST_NOTE),
+            RigRow::Resume => Some(osc::RESUME_NOTE),
             RigRow::ArtnetTarget => Some(artnet::TARGET_NOTE),
             RigRow::Universe => Some(artnet::UNIVERSE_NOTE),
             RigRow::SacnTarget => Some(sacn::TARGET_NOTE),

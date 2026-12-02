@@ -22,6 +22,7 @@ use ac2_scene::{artnet, sacn};
 pub enum RigRow {
     Target,
     Monitor,
+    Resume,
     Test,
     ArtnetTarget,
     Universe,
@@ -38,9 +39,10 @@ pub enum RigRow {
 }
 
 impl RigRow {
-    pub const ALL: [RigRow; 15] = [
+    pub const ALL: [RigRow; 16] = [
         RigRow::Target,
         RigRow::Monitor,
+        RigRow::Resume,
         RigRow::Test,
         RigRow::ArtnetTarget,
         RigRow::Universe,
@@ -60,6 +62,7 @@ impl RigRow {
         match self {
             RigRow::Target => ac2_scene::osc::TARGET_TITLE,
             RigRow::Monitor => ac2_scene::osc::MONITOR_TITLE,
+            RigRow::Resume => ac2_scene::osc::RESUME_TITLE,
             RigRow::Test => ac2_scene::osc::TEST_TITLE,
             RigRow::ArtnetTarget => artnet::TARGET_TITLE,
             RigRow::Universe => artnet::UNIVERSE_TITLE,
@@ -77,7 +80,12 @@ impl RigRow {
     }
 
     pub fn is_text(self) -> bool {
-        !matches!(self, RigRow::Monitor) && !self.is_levels()
+        !self.is_toggle() && !self.is_levels()
+    }
+
+    /// An on/off row: ←/→ set it, Enter flips it, each change sent.
+    pub fn is_toggle(self) -> bool {
+        matches!(self, RigRow::Monitor | RigRow::Resume)
     }
 
     /// A programme-meter row: a value ←/→ steps, each step sent.
@@ -435,17 +443,27 @@ impl RigPage {
         }
     }
 
-    /// Monitor at start set to `on`: the command, or nothing when it already is.
-    pub fn monitor(&mut self, rig: &Rig, on: bool) -> Option<(Command, String)> {
-        self.focus_row(RigRow::Monitor);
+    /// On/off row `row` (monitor or resume stream at start) set to `on`: the command, or
+    /// nothing when it already is.
+    pub fn toggle(&mut self, row: RigRow, rig: &Rig, on: bool) -> Option<(Command, String)> {
+        self.focus_row(row);
         self.sent = None;
-        (rig.monitor_at_start != on).then(|| {
-            let word = if on { "on" } else { "off" };
-            (
-                Command::RigMonitorAtStart { base: self.rev, on },
-                format!("monitor at start {word}"),
-            )
-        })
+        let word = if on { "on" } else { "off" };
+        match row {
+            RigRow::Monitor => (rig.monitor_at_start != on).then(|| {
+                (
+                    Command::RigMonitorAtStart { base: self.rev, on },
+                    format!("monitor at start {word}"),
+                )
+            }),
+            RigRow::Resume => (rig.resume_stream_at_start != on).then(|| {
+                (
+                    Command::RigResumeStreamAtStart { base: self.rev, on },
+                    format!("resume stream at start {word}"),
+                )
+            }),
+            _ => None,
+        }
     }
 
     /// ←/→ (`d`) on programme-meter row `row`: the rig's value one step on, as a
@@ -603,7 +621,10 @@ impl RigPage {
                     what,
                 )
             }),
-            RigRow::Monitor => return self.monitor(rig, !rig.monitor_at_start),
+            RigRow::Monitor => return self.toggle(RigRow::Monitor, rig, !rig.monitor_at_start),
+            RigRow::Resume => {
+                return self.toggle(RigRow::Resume, rig, !rig.resume_stream_at_start);
+            }
             row @ (RigRow::Ballistic
             | RigRow::LoudnessTarget
             | RigRow::CorrelationWindow

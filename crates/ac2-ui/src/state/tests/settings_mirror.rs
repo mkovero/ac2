@@ -112,6 +112,7 @@ fn the_rig_page_types_through_mirror_updates() {
     t.st.apply(Msg::OpenRig, &t.keys);
     t.key("ArrowDown");
     t.key("ArrowDown");
+    t.key("ArrowDown");
     assert_eq!(settings(&t).rig.focus, RigRow::Test);
     // The caret at the end of the default message: Backspace empties it, keys append.
     for _ in 0..settings(&t).rig.test.chars().count() {
@@ -139,6 +140,7 @@ fn the_rig_page_types_through_mirror_updates() {
     assert!(what.contains("/fx/go 4"), "{what}");
     // The target: the rig's, edited in place key by key through updates (Home, then
     // Delete the old one away).
+    t.key("ArrowUp");
     t.key("ArrowUp");
     t.key("ArrowUp");
     assert_eq!(settings(&t).rig.focus, RigRow::Target);

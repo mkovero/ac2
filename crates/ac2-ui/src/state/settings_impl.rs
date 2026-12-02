@@ -44,8 +44,8 @@ pub enum SettingsMsg {
     RigCaret(RigRow, usize),
     /// A row of the Rig monitor page acted on (Enter).
     RigApply(RigRow),
-    /// Monitor at start set.
-    RigMonitor(bool),
+    /// An on/off row (monitor or resume stream at start) set.
+    RigToggle(RigRow, bool),
 }
 
 impl AppState {
@@ -254,12 +254,12 @@ impl AppState {
         }
     }
 
-    fn rig_monitor(&mut self, on: bool, out: &mut Vec<Request>) {
+    fn rig_toggle(&mut self, row: RigRow, on: bool, out: &mut Vec<Request>) {
         let rig = self.daemon().map(|s| s.rig.clone()).unwrap_or_default();
         let Overlay::Settings(s) = &mut self.overlay else {
             return;
         };
-        if let Some((cmd, what)) = s.rig.monitor(&rig, on) {
+        if let Some((cmd, what)) = s.rig.toggle(row, &rig, on) {
             self.call(out, cmd, what);
         }
     }
@@ -284,8 +284,8 @@ impl AppState {
             Key::Tab if chord.shift => s.rig.move_row(-1),
             Key::ArrowDown | Key::Tab => s.rig.move_row(1),
             Key::Enter => self.rig_apply(focus, out),
-            Key::ArrowLeft if focus == RigRow::Monitor => self.rig_monitor(false, out),
-            Key::ArrowRight if focus == RigRow::Monitor => self.rig_monitor(true, out),
+            Key::ArrowLeft if focus.is_toggle() => self.rig_toggle(focus, false, out),
+            Key::ArrowRight if focus.is_toggle() => self.rig_toggle(focus, true, out),
             Key::ArrowLeft if focus.is_levels() => self.rig_levels(focus, -1, out),
             Key::ArrowRight if focus.is_levels() => self.rig_levels(focus, 1, out),
             Key::ArrowLeft => s.rig.caret_step(-1),
@@ -788,7 +788,7 @@ impl AppState {
                 }
             }
             SettingsMsg::RigApply(row) => self.rig_apply(row, out),
-            SettingsMsg::RigMonitor(on) => self.rig_monitor(on, out),
+            SettingsMsg::RigToggle(row, on) => self.rig_toggle(row, on, out),
         }
     }
 }

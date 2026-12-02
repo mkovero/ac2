@@ -71,6 +71,19 @@ fn the_rig_page_sends_its_edits_on_the_rev_it_shows() {
     );
     // ← on an off setting sends nothing.
     assert!(call(&t.key("ArrowLeft")).is_none());
+    // Resume stream at start: → turns it on, Enter flips it back.
+    t.key("ArrowDown");
+    let r = t.key("ArrowRight");
+    assert_eq!(
+        call(&r),
+        Some((
+            &Command::RigResumeStreamAtStart {
+                base: Rev(7),
+                on: true,
+            },
+            "resume stream at start on"
+        ))
+    );
     // The test message: the default, sent as typed.
     t.key("ArrowDown");
     let r = t.key("Enter");
