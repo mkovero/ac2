@@ -215,7 +215,8 @@ impl Control {
             return;
         }
         if self.rig.settings.check().is_err() {
-            // Unreadable: never written, and said so at open.
+            // Read-only, either unreadable or in force but not stored (an original or a
+            // damaged file that could not be kept): never written, and said so at open.
             return;
         }
         let s = crate::rig::RigSettings {

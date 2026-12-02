@@ -256,9 +256,8 @@ fn current(s: &RigSettings) -> Vec<u8> {
 }
 
 /// The previous copy's name taken by a directory, so that a write of the file fails: the
-/// write keeps the file it replaces as that copy first. A directory cannot be renamed over
-/// on Unix; elsewhere this is not relied on.
-#[cfg(unix)]
+/// write keeps the file it replaces as that copy first. A file is never renamed over a
+/// directory, on Unix or on Windows (`std::fs::rename`).
 fn block_writes(dir: &Path) -> PathBuf {
     let prev = dir.join("rig.json.prev");
     std::fs::create_dir(&prev).unwrap();
@@ -389,7 +388,6 @@ fn an_original_that_cannot_be_kept_leaves_the_file_and_the_upgrade_in_force() {
 /// A start cut (or failing) between keeping the original and writing the upgrade: the
 /// file stays version 16 and the upgrade is in force; the next start upgrades it again
 /// and keeps the copy already there instead of adding another.
-#[cfg(unix)]
 #[test]
 fn a_write_that_fails_after_the_copy_upgrades_again_without_a_second_copy() {
     let dir = tempfile::tempdir().unwrap();
@@ -397,9 +395,14 @@ fn a_write_that_fails_after_the_copy_upgrades_again_without_a_second_copy() {
     let old = bytes(&full());
     std::fs::write(&p, &old).unwrap();
     let prev = block_writes(dir.path());
-    let (store, s) = RigStore::open(&p);
+    let (mut store, s) = RigStore::open(&p);
     assert_eq!(s, expected(&full()));
     assert!(store.check().is_ok());
+    // Whole, but not stored: the app is told the file may still be version 16.
+    let d = store.take_damage().unwrap();
+    assert!(d.reason.contains("upgraded and in force"), "{}", d.reason);
+    assert!(d.reason.contains("version 16"), "{}", d.reason);
+    assert_eq!(d.set_aside_as, Some(kept(dir.path())));
     assert_eq!(std::fs::read(&p).unwrap(), old);
     assert_eq!(std::fs::read(kept(dir.path())).unwrap(), old);
 
@@ -413,7 +416,6 @@ fn a_write_that_fails_after_the_copy_upgrades_again_without_a_second_copy() {
 
 /// The same with a meter lost: the file is never moved away, so a failed write leaves the
 /// version 16 file where it was.
-#[cfg(unix)]
 #[test]
 fn a_failed_write_with_a_lost_meter_leaves_the_file() {
     let dir = tempfile::tempdir().unwrap();
@@ -426,7 +428,11 @@ fn a_failed_write_with_a_lost_meter_leaves_the_file() {
     assert_eq!(s.meters.len(), 1);
     assert_eq!(s.ceiling_dbfs, Some(-30.0));
     let d = store.take_damage().unwrap();
-    assert!(d.reason.contains("not replaced"), "{}", d.reason);
+    assert!(
+        d.reason.contains("may not have been replaced"),
+        "{}",
+        d.reason
+    );
     assert_eq!(std::fs::read(&p).unwrap(), bytes(&old));
 
     std::fs::remove_dir_all(&prev).unwrap();
@@ -499,7 +505,6 @@ fn a_refused_file_never_starts_above_its_level() {
 
 /// A refused file that cannot be replaced stays where it is, refused again at the next
 /// start, the carried level in force each time.
-#[cfg(unix)]
 #[test]
 fn a_refused_file_that_cannot_be_replaced_stays() {
     let dir = tempfile::tempdir().unwrap();
@@ -513,33 +518,71 @@ fn a_refused_file_that_cannot_be_replaced_stays() {
         assert_eq!(s, level_only(Some(-60.0)));
         let d = store.take_damage().unwrap();
         assert!(d.reason.contains("in force: -60 dBFS"), "{}", d.reason);
-        assert!(d.reason.contains("not replaced"), "{}", d.reason);
+        assert!(
+            d.reason.contains("may not have been replaced"),
+            "{}",
+            d.reason
+        );
         assert_eq!(std::fs::read(&p).unwrap(), bytes(&old));
     }
     assert_eq!(names(dir.path(), "rig.json.v"), ["rig.json.v16"]);
 }
 
-/// A level that cannot be read on its own (written twice) is no level to hold the upgrade
-/// to: refused, and the start is quiet.
+/// A level written twice is refused (the section reader would take the last); the lowest
+/// of its values is carried. One value that is not a level leaves no level to hold the
+/// upgrade to: the start is quiet.
 #[test]
 fn a_level_written_twice_is_refused() {
+    for (first, second, carry) in [
+        ("-60.0", "-70.0", Some(-70.0)),
+        ("-70.0", "-60.0", Some(-70.0)),
+        ("-60.0", "\"loud\"", None),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("rig.json");
+        let text = String::from_utf8(bytes(&full())).unwrap().replacen(
+            "\"ceiling_dbfs\": -30.0,",
+            &format!("\"ceiling_dbfs\": {first}, \"ceiling_dbfs\": {second},"),
+            1,
+        );
+        assert!(text.contains(first));
+        std::fs::write(&p, &text).unwrap();
+        let (mut store, s) = RigStore::open(&p);
+        let d = store.take_damage().unwrap();
+        assert!(d.reason.contains("written 2 times"), "{}", d.reason);
+        assert_eq!(s, level_only(carry));
+        let want = carry.unwrap_or(UNSTORED_START_DBFS);
+        assert_eq!(
+            start_ceiling(s.ceiling_dbfs, 0.0, OutputsReach::Loudspeakers),
+            want
+        );
+        assert_eq!(on_disk(&p), s);
+    }
+}
+
+/// After a refusal the previous copy holds at most the carried level: one higher is
+/// replaced before the file, so the new file torn at the next start brings up at most
+/// that level.
+#[test]
+fn a_refusal_leaves_no_higher_previous_copy() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("rig.json");
-    let text = String::from_utf8(bytes(&full())).unwrap().replacen(
-        "\"ceiling_dbfs\": -30.0,",
-        "\"ceiling_dbfs\": -60.0, \"ceiling_dbfs\": -30.0,",
-        1,
+    let prev = crate::damage::prev_path(&p);
+    let mut old = full();
+    old["ceiling_dbfs"] = json!(-60.0);
+    std::fs::write(&p, bytes(&old)).unwrap();
+    std::fs::write(&prev, current(&level_only(Some(-10.0)))).unwrap();
+    let (_, s) = RigStore::open_with(&p, raises);
+    assert_eq!(s, level_only(Some(-60.0)));
+    let at_most = |l: Option<f64>| l.is_some_and(|l| l <= -60.0);
+    assert!(at_most(on_disk(&prev).ceiling_dbfs), "{:?}", on_disk(&prev));
+
+    std::fs::write(&p, b"{\"format\":\"ac2-rig").unwrap();
+    let (_, torn) = RigStore::open(&p);
+    assert!(
+        start_ceiling(torn.ceiling_dbfs, 0.0, OutputsReach::Loudspeakers) <= -60.0,
+        "{torn:?}"
     );
-    assert!(text.contains("-60.0"));
-    std::fs::write(&p, &text).unwrap();
-    let (mut store, s) = RigStore::open(&p);
-    assert!(store.take_damage().unwrap().reason.contains("max level"));
-    assert_eq!(s, level_only(None));
-    assert_eq!(
-        start_ceiling(s.ceiling_dbfs, 0.0, OutputsReach::Loudspeakers),
-        UNSTORED_START_DBFS
-    );
-    assert_eq!(on_disk(&p), s);
 }
 
 /// A torn file whose previous copy is version 16: the copy is upgraded and read; one whose

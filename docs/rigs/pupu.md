@@ -113,7 +113,12 @@ costs what it costs in a current file (the item, reported as a damaged file). Th
 never moved away: a cut or failed write leaves the 16 file, read again at the next start. An
 upgrade that would change the max level is refused and reported as a damaged file: the
 original is kept as above and `rig.json` holds only the max level, no higher than the file
-held (or −50 dBFS if lower); set the rest again from the kept copy. Any other format change: the old file is set aside
+held (or −50 dBFS if lower); set the rest again from the kept copy. A refused file whose
+level cannot be read (missing, or written twice with one value not a level) holds no level:
+the start is quiet. If the original cannot be copied (disk full, directory not writable),
+`rig.json` is left as it is and the upgrade is in force in memory only, reported as a
+damaged file that is not stored: every settings change is refused, a lowering of the max
+level too, until space is freed and ac2d restarted. Any other format change: the old file is set aside
 as `rig.json.v<N>` / `calibrations.json.v<N>` (`-<unix time>` appended when that name is
 taken; N the old format; never deleted) and nothing is read from it. When a converter for
 that change exists (PROTO 106: *Deploying PROTO 106* below), stop the daemon, convert the set-aside file, put it back under

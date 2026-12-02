@@ -20,12 +20,14 @@
 
 use std::path::Path;
 
+use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
 use super::file::{self, Read, VERSION};
 use super::keep::keep_original;
 use super::{LOST_WITH_IT, ReadOnly, RigSettings, RigStore, UNSTORED_START_DBFS};
+use ac2_proto::ProtoError;
 
 /// The one older format version this build reads.
 pub(super) const PREVIOUS: u32 = 16;
@@ -74,35 +76,74 @@ pub(super) fn upgrade(version: u32, text: &[u8]) -> Option<Result<Upgraded, Refu
     (version == PREVIOUS).then(|| upgrade_with(text, v16_to_17))
 }
 
-/// A field that must be present, `null` or not: serde reads a missing `Option` as `None`,
-/// which would read a file whose level is lost as one that never held a level.
-fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
-    Option::deserialize(d)
+/// Every max level a file holds, read apart from everything else. A level written twice
+/// is kept as its lowest value: a duplicate key is read by the section reader as its last
+/// value, which may be the higher one.
+#[derive(Debug, Default)]
+struct Levels {
+    /// How many times the key is written.
+    seen: usize,
+    /// One of them is not a level (nor `null`).
+    bad: bool,
+    /// The lowest of those that are; `None`: all `null`.
+    lowest: Option<f64>,
 }
 
-/// Only the max level of a file, read apart from everything else.
-#[derive(Deserialize)]
-struct Level {
-    #[serde(deserialize_with = "present")]
-    ceiling_dbfs: Option<f64>,
+impl<'de> Deserialize<'de> for Levels {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Each;
+        impl<'de> Visitor<'de> for Each {
+            type Value = Levels;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a rig settings object")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut m: A) -> Result<Levels, A::Error> {
+                let mut l = Levels::default();
+                while let Some(k) = m.next_key::<String>()? {
+                    if k != "ceiling_dbfs" {
+                        m.next_value::<IgnoredAny>()?;
+                        continue;
+                    }
+                    l.seen += 1;
+                    // Read as a value first, so that one that is not a level does not stop
+                    // the others being seen.
+                    match serde_json::from_value::<Option<f64>>(m.next_value::<Value>()?) {
+                        Ok(Some(x)) => l.lowest = Some(l.lowest.map_or(x, |y| y.min(x))),
+                        Ok(None) => {}
+                        Err(_) => l.bad = true,
+                    }
+                }
+                Ok(l)
+            }
+        }
+        d.deserialize_map(Each)
+    }
 }
 
-/// The max level `text` holds: `Some(None)`, none; `None`, it cannot be read.
-pub(super) fn level(text: &[u8]) -> Option<Option<f64>> {
-    serde_json::from_slice::<Level>(text)
-        .ok()
-        .map(|l| l.ceiling_dbfs)
+/// The max level `text` holds (`Some(None)`: none; `None`: it cannot be read: missing, or
+/// one of its values not a level), and how many times it is written.
+fn level(text: &[u8]) -> (Option<Option<f64>>, usize) {
+    match serde_json::from_slice::<Levels>(text) {
+        Ok(l) if l.seen > 0 && !l.bad => (Some(l.lowest), l.seen),
+        Ok(l) => (None, l.seen),
+        Err(_) => (None, 0),
+    }
 }
 
 fn upgrade_with(
     text: &[u8],
     step: impl FnOnce(&mut Map<String, Value>),
 ) -> Result<Upgraded, Refused> {
-    let before = level(text);
+    let (before, times) = level(text);
     let refuse = |reason: String| Refused {
         reason,
         carry: before.flatten().map(|l| l.min(UNSTORED_START_DBFS)),
     };
+    if times > 1 {
+        return Err(refuse(format!(
+            "the system max level is written {times} times"
+        )));
+    }
     let mut doc: Map<String, Value> =
         serde_json::from_slice(text).map_err(|e| refuse(e.to_string()))?;
     step(&mut doc);
@@ -189,8 +230,8 @@ impl RigStore {
             Err(e) => {
                 let mut why = format!(
                     "format version {from}, read and in force (system max level {}), but \
-                     not stored: the original cannot be kept beside it ({e}); the file is \
-                     left as it is",
+                     not stored: the original cannot be kept beside it ({e}; a copy may be \
+                     left there); the file is left as it is",
                     in_force(s.ceiling_dbfs)
                 );
                 if let Some(r) = reason {
@@ -202,19 +243,44 @@ impl RigStore {
             }
         };
         let written = self.persist(&s);
-        if let Some(mut why) = reason {
-            match &written {
-                Ok(()) if refused => why += "; the file now holds only that level",
-                Ok(()) => {}
-                Err(e) => {
-                    why += &format!(
-                        "; not replaced ({}): the file stays as it is, read the same way at \
-                         the next start",
-                        e.msg
-                    );
-                }
+        // A failed write may still have replaced the file (a failed directory sync after the
+        // rename): either way the next start reads whatever is there, the same way.
+        let may_not = |e: &ProtoError| {
+            format!(
+                "may not have been replaced ({}): if not, the file stays as it is, version \
+                 {from}, read the same way at the next start",
+                e.msg
+            )
+        };
+        match (reason, &written) {
+            (Some(why), Ok(())) if refused => {
+                self.report(
+                    path,
+                    Some(kept.clone()),
+                    why + "; the file now holds only that level",
+                );
             }
-            self.report(path, Some(kept.clone()), why);
+            (Some(why), Ok(())) => self.report(path, Some(kept.clone()), why),
+            (Some(why), Err(e)) => {
+                self.report(
+                    path,
+                    Some(kept.clone()),
+                    format!("{why}; it {}", may_not(e)),
+                );
+            }
+            // Read whole, but not stored: the app is told the file may still be the old
+            // version.
+            (None, Err(e)) => self.report(
+                path,
+                Some(kept.clone()),
+                format!(
+                    "format version {from}, upgraded and in force (system max level {}), but \
+                     the file {}",
+                    in_force(s.ceiling_dbfs),
+                    may_not(e)
+                ),
+            ),
+            (None, Ok(())) => {}
         }
         match written {
             Ok(()) if refused => {}
@@ -226,11 +292,10 @@ impl RigStore {
             ),
             Err(e) => tracing::error!(
                 "rig settings {} read from format version {from} and in force (system max \
-                 level {}), but not written ({}): the file stays as it is, read the same \
-                 way at the next start; the original is kept as {}",
+                 level {}), but the file {}; the original is kept as {}",
                 path.display(),
                 in_force(s.ceiling_dbfs),
-                e.msg,
+                may_not(&e),
                 kept.display()
             ),
         }

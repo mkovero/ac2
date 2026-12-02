@@ -329,7 +329,11 @@ read on its own from the old file must equal the level that results; otherwise t
 is refused, reported as a damaged file, and `rig.json` replaced by a file holding only that
 level or the quiet start, whichever is lower. A version 16 previous copy (`rig.json.prev`) is
 read the same way when the file is torn or loses a section, a refused one giving only its
-carried level; no original is kept for it.
+carried level; no original is kept for it. An original that cannot be copied leaves the file
+as it is and the store read-only, the upgrade in force but not stored, so every settings
+change is refused until ac2d restarts with room to write. A damaged current file (torn, or a
+section lost) follows the same order: copied to `rig.json.damaged-<time>` first, then
+`rig.json` replaced atomically by what was recovered, never renamed away before it.
 
 ## 5. Splitting the protocol version
 
