@@ -6,11 +6,17 @@
 //! applied to the old file's JSON ([`v16_to_17`]) and the result goes through the same
 //! section reader as a current file ([`file::read`]): each section typed and checked on its
 //! own, and damage in it costs exactly what it costs in a current file. Only one version
-//! back is read; older ones are set aside as before.
+//! back is read; older ones are set aside whole.
 //!
 //! The max level is held to what the old file says, read on its own ([`level`]): a step
 //! that would change it is refused, and a refused file carries at most that level (or the
 //! quiet start, if lower) into the start, never more.
+//!
+//! On disk the old file is never moved away: its original is copied beside it
+//! ([`keep_original`]) and only then is the file replaced, atomically, by what is in force.
+//! A cut or a failed write at any point leaves the old file in place, read the same way at
+//! the next start, so there is never a moment when the file is gone and the level lives
+//! only in memory.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -18,8 +24,11 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
+use ac2_proto::model::StateFile;
+
 use super::file::{self, Read, VERSION};
-use super::{UNSTORED_START_DBFS, free_name};
+use super::{LOST_WITH_IT, ReadOnly, RigSettings, RigStore, UNSTORED_START_DBFS, free_name};
+use crate::damage::Damage;
 
 /// The one older format version this build reads.
 pub(super) const PREVIOUS: u32 = 16;
@@ -66,21 +75,6 @@ pub(super) type Upgrader = fn(u32, &[u8]) -> Option<Result<Upgraded, Refused>>;
 /// does not read that version.
 pub(super) fn upgrade(version: u32, text: &[u8]) -> Option<Result<Upgraded, Refused>> {
     (version == PREVIOUS).then(|| upgrade_with(text, v16_to_17))
-}
-
-/// `text` read through [`file::read`], a file of the previous version upgraded on the way;
-/// one that is not upgraded reads as another version, as before.
-pub(super) fn read(text: &[u8]) -> Result<Read, String> {
-    match file::read(text)? {
-        Read::OtherVersion(v) => match upgrade(v, text) {
-            Some(Ok(u)) => Ok(Read::File {
-                sections: Box::new(u.sections),
-                lost: u.lost,
-            }),
-            _ => Ok(Read::OtherVersion(v)),
-        },
-        r => Ok(r),
-    }
 }
 
 /// A field that must be present, `null` or not: serde reads a missing `Option` as `None`,
@@ -173,6 +167,121 @@ pub(super) fn keep_original(
         .ok_or_else(|| io::Error::other("no file name to keep it under"))?;
     ac2_paths::write_private_atomic(&to, text)?;
     Ok(to)
+}
+
+/// How a level in force is said in the journal.
+fn in_force(level: Option<f64>) -> String {
+    level.map_or_else(
+        || {
+            "as with none stored (quiet: −50 dBFS, or the --max-level bound if lower; the \
+             bound on a simulated rig)"
+                .into()
+        },
+        |l| format!("{l} dBFS"),
+    )
+}
+
+impl RigStore {
+    /// Opens `text`, the file at `path` of the previous format `from`, as `r` read it: the
+    /// original copied beside it first, then the file replaced by what is in force: the
+    /// upgrade, or, refused, a file holding only the level it carries. Damage in the
+    /// upgrade and a refusal are reported as damage, the kept original as the copy set
+    /// aside. An original that cannot be kept leaves the file as it is and the store
+    /// read-only ([`ReadOnly::NotStored`]).
+    pub(super) fn open_previous(
+        &mut self,
+        path: &Path,
+        from: u32,
+        text: &[u8],
+        r: Result<Upgraded, Refused>,
+    ) -> RigSettings {
+        let now_s = crate::util::wall_ns() / 1_000_000_000;
+        let kept = keep_original(path, from, text, now_s);
+        let refused = r.is_err();
+        let (s, reason) = match r {
+            Ok(u) if u.lost.is_empty() => (u.sections.settings(), None),
+            Ok(u) => {
+                let (s, why) = super::salvage(path, u.sections, &u.lost, self.upgrade);
+                (s, Some(why))
+            }
+            Err(r) => {
+                let s = RigSettings {
+                    ceiling_dbfs: r.carry,
+                    ..RigSettings::default()
+                };
+                let why = format!(
+                    "format version {from} could not be upgraded ({}); nothing read but the \
+                     system max level, in force: {}; {LOST_WITH_IT}",
+                    r.reason,
+                    in_force(r.carry)
+                );
+                (s, Some(why))
+            }
+        };
+        let kept = match kept {
+            Ok(kept) => kept,
+            Err(e) => {
+                let mut why = format!(
+                    "format version {from}, read and in force (system max level {}), but \
+                     not stored: the original cannot be kept beside it ({e}); the file is \
+                     left as it is",
+                    in_force(s.ceiling_dbfs)
+                );
+                if let Some(r) = reason {
+                    why += &format!("; {r}");
+                }
+                self.report(path, None, why.clone());
+                self.read_only = Some(ReadOnly::NotStored(why));
+                return s;
+            }
+        };
+        let written = self.persist(&s);
+        if let Some(mut why) = reason {
+            match &written {
+                Ok(()) if refused => why += "; the file now holds only that level",
+                Ok(()) => {}
+                Err(e) => {
+                    why += &format!(
+                        "; not replaced ({}): the file stays as it is, read the same way at \
+                         the next start",
+                        e.msg
+                    );
+                }
+            }
+            self.report(path, Some(kept.clone()), why);
+        }
+        match written {
+            Ok(()) if refused => {}
+            Ok(()) => tracing::info!(
+                "rig settings {} upgraded from format version {from} to {VERSION}; the \
+                 original is kept as {}",
+                path.display(),
+                kept.display()
+            ),
+            Err(e) => tracing::error!(
+                "rig settings {} read from format version {from} and in force (system max \
+                 level {}), but not written ({}): the file stays as it is, read the same \
+                 way at the next start; the original is kept as {}",
+                path.display(),
+                in_force(s.ceiling_dbfs),
+                e.msg,
+                kept.display()
+            ),
+        }
+        s
+    }
+
+    /// Reports the file at `path` as damaged, `kept`: where its original is.
+    fn report(&mut self, path: &Path, kept: Option<PathBuf>, reason: String) {
+        let d = Damage {
+            kind: StateFile::RigSettings,
+            path: path.to_owned(),
+            set_aside_as: kept,
+            reason,
+        };
+        d.log();
+        self.damage = Some(d);
+    }
 }
 
 #[cfg(test)]

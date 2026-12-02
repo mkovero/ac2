@@ -310,8 +310,9 @@ must therefore pass the same checks as an operator-written one, and the max leve
 compared before and after (see the closing section). Safety favours the daemon: today a
 missed converter run silently starts the rig at −50 dBFS with no meters.
 
-**Code.** `ac2d/src/rig/upgrade.rs` (`PREVIOUS`, `v16_to_17`, `upgrade`, `read` for the
-previous copy, `keep_original`), called from `rig/mod.rs::RigStore::open_with`; tests in
+**Code.** `ac2d/src/rig/upgrade.rs` (`PREVIOUS`, `v16_to_17`, `upgrade`, `keep_original`,
+`RigStore::open_previous`), called from `rig/mod.rs::RigStore::open_with`, and from
+`rig/mod.rs::sections_of` for the previous copy; tests in
 `rig/upgrade_tests.rs` from a real version 16 file (`ac2d/tests/data/rig-v16.json`) and in
 `ac2d/tests/it/rig_file.rs` with a real daemon. `convert.py --rig` is retired once the floor
 passes 16.
@@ -321,9 +322,14 @@ they next change)?
 **Recommendation: yes, with §3, as one rule change.** If only one is accepted, take this one
 first: it is smaller, and losing `rig.json` is what blinds the standalone meter.
 **Decided: yes, and built before §3.** **Built** as *Proposed* and *Code* say, with a floor of 16:
-one step back only (a compile-time check makes each bump decide its step); the level read
-on its own from the old file must equal the level that results, else the file is set aside
-and the start carries no more than that level; the previous copy is upgraded the same way.
+one step back only (a compile-time check makes each bump decide its step). The old file is
+never moved away: its original is copied to `rig.json.v16` and only then is `rig.json`
+replaced atomically, so a cut or failed write leaves the 16 file to be read again. The level
+read on its own from the old file must equal the level that results; otherwise the upgrade
+is refused, reported as a damaged file, and `rig.json` replaced by a file holding only that
+level or the quiet start, whichever is lower. A version 16 previous copy (`rig.json.prev`) is
+read the same way when the file is torn or loses a section, a refused one giving only its
+carried level; no original is kept for it.
 
 ## 5. Splitting the protocol version
 

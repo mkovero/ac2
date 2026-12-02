@@ -109,9 +109,11 @@ as `rig.json.v<N>` (`-<unix time>` appended when that name is taken; a copy with
 bytes already there is reused), the journal says so in one INFO line (`rig settings …
 upgraded from format version 16 to 17; the original is kept as …`), and everything in it is
 in force, the max level unchanged; `convert.py --rig` is not needed for it. Damage in it
-costs what it costs in a current file (the item, reported as a damaged file). An upgrade
-that would change the max level is refused and the file set aside as below, the level
-starting no higher than the file held. Any other format change: the old file is set aside
+costs what it costs in a current file (the item, reported as a damaged file). The file is
+never moved away: a cut or failed write leaves the 16 file, read again at the next start. An
+upgrade that would change the max level is refused and reported as a damaged file: the
+original is kept as above and `rig.json` holds only the max level, no higher than the file
+held (or −50 dBFS if lower); set the rest again from the kept copy. Any other format change: the old file is set aside
 as `rig.json.v<N>` / `calibrations.json.v<N>` (`-<unix time>` appended when that name is
 taken; N the old format; never deleted) and nothing is read from it. When a converter for
 that change exists (PROTO 106: *Deploying PROTO 106* below), stop the daemon, convert the set-aside file, put it back under

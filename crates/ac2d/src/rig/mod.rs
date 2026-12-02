@@ -117,8 +117,10 @@ pub(crate) struct RigSettings {
 #[derive(Debug)]
 pub(crate) struct RigStore {
     path: Option<PathBuf>,
-    /// Why the file could not be read; the store is then read-only.
-    unreadable: Option<String>,
+    /// Why nothing may be written; the store is then read-only.
+    read_only: Option<ReadOnly>,
+    /// What reads a file of an older format version ([`upgrade::upgrade`]).
+    upgrade: upgrade::Upgrader,
     /// The file was damaged at start and set aside.
     damage: Option<crate::damage::Damage>,
     /// The max level the file on disk holds, as last read whole or written: `None` when
@@ -126,6 +128,16 @@ pub(crate) struct RigStore {
     stored: std::cell::Cell<Option<f64>>,
     /// What a write puts in the file's max level.
     level: LevelWrites,
+}
+
+/// Why the rig settings may not be written.
+#[derive(Debug)]
+enum ReadOnly {
+    /// The file could not be read: a write would replace what was not read.
+    Unreadable(String),
+    /// The file was upgraded and is in force, but its original could not be kept beside
+    /// it: a write would replace the only copy of the original.
+    NotStored(String),
 }
 
 /// What a write of the rig settings puts in the file's max level.
@@ -145,7 +157,8 @@ impl RigStore {
     pub(crate) fn memory() -> Self {
         Self {
             path: None,
-            unreadable: None,
+            read_only: None,
+            upgrade: upgrade::upgrade,
             damage: None,
             stored: std::cell::Cell::new(None),
             level: LevelWrites::InForce,
@@ -183,13 +196,12 @@ impl RigStore {
     }
 
     /// Reads `path`. Missing → nothing set. The previous format version → upgraded and read
-    /// as a current file, the original kept beside it ([`upgrade`]). Another format version,
-    /// older or newer, or the previous one not upgraded → set aside, nothing set (a refused
-    /// upgrade carries no more than its max level). Not a rig settings file at all (torn,
-    /// garbage) → set aside and the previous copy read ([`crate::damage::recover`]), else
-    /// nothing set. Sections that cannot be read → set aside, those sections from the
-    /// previous copy where they read there, the rest kept, and the file written again. A
-    /// file that cannot be read at all (or moved) → what could be read, and read-only.
+    /// as a current file, never moved away ([`upgrade`]). Another format version, older or
+    /// newer → set aside, nothing set. Not a rig settings file at all (torn, garbage) → set
+    /// aside and the previous copy read ([`crate::damage::recover`]), else nothing set.
+    /// Sections that cannot be read → set aside, those sections from the previous copy where
+    /// they read there, the rest kept, and the file written again. A file that cannot be
+    /// read at all (or moved) → what could be read, and read-only.
     pub(crate) fn open(path: &Path) -> (Self, RigSettings) {
         Self::open_with(path, upgrade::upgrade)
     }
@@ -197,7 +209,8 @@ impl RigStore {
     fn open_with(path: &Path, upgrade: upgrade::Upgrader) -> (Self, RigSettings) {
         let mut store = Self {
             path: Some(path.to_owned()),
-            unreadable: None,
+            read_only: None,
+            upgrade,
             damage: None,
             stored: std::cell::Cell::new(None),
             level: LevelWrites::InForce,
@@ -212,27 +225,20 @@ impl RigStore {
                 return (store, RigSettings::default());
             }
         };
-        let (sections, lost, from) = match file::read(&text) {
-            Ok(Read::File { sections, lost }) => (*sections, lost, None),
-            Ok(Read::OtherVersion(v)) => match upgrade(v, &text) {
-                Some(Ok(u)) => (u.sections, u.lost, Some(v)),
-                refused => {
-                    let refused = refused.and_then(Result::err);
-                    let s = RigSettings {
-                        ceiling_dbfs: refused.as_ref().and_then(|r| r.carry),
-                        ..RigSettings::default()
-                    };
-                    store.other_version(path, v, refused);
+        let (sections, lost) = match file::read(&text) {
+            Ok(Read::File { sections, lost }) => (*sections, lost),
+            Ok(Read::OtherVersion(v)) => {
+                if let Some(r) = upgrade(v, &text) {
+                    let s = store.open_previous(path, v, &text, r);
                     return (store, s);
                 }
-            },
+                store.other_version(path, v);
+                return (store, RigSettings::default());
+            }
             Err(reason) => {
-                return match crate::damage::recover(
-                    path,
-                    StateFile::RigSettings,
-                    &reason,
-                    read_whole,
-                ) {
+                return match crate::damage::recover(path, StateFile::RigSettings, &reason, |t| {
+                    read_whole(t, upgrade)
+                }) {
                     Ok((s, d)) => {
                         store.damage = Some(d);
                         (store, s.unwrap_or_default())
@@ -244,33 +250,12 @@ impl RigStore {
                 };
             }
         };
-        let kept = match from {
-            Some(v) => {
-                let now_s = crate::util::wall_ns() / 1_000_000_000;
-                match upgrade::keep_original(path, v, &text, now_s) {
-                    Ok(kept) => Some((v, kept)),
-                    Err(e) => {
-                        let s = if lost.is_empty() {
-                            sections.settings()
-                        } else {
-                            salvage(path, sections, &lost).0
-                        };
-                        store.unkept(path, v, &e);
-                        return (store, s);
-                    }
-                }
-            }
-            None => None,
-        };
         if lost.is_empty() {
             let s = sections.settings();
-            match &kept {
-                Some((from, kept)) => store.write_upgrade(path, *from, kept, &s),
-                None => store.stored.set(s.ceiling_dbfs),
-            }
+            store.stored.set(s.ceiling_dbfs);
             return (store, s);
         }
-        let (s, reason) = salvage(path, sections, &lost);
+        let (s, reason) = salvage(path, sections, &lost, upgrade);
         match ac2_paths::set_aside_damaged(path) {
             Ok(to) => {
                 let d = crate::damage::Damage {
@@ -289,84 +274,31 @@ impl RigStore {
         }
         // Written now, so that the next start reads it whole; what was not read stays in
         // the copy set aside.
-        match &kept {
-            Some((from, kept)) => store.write_upgrade(path, *from, kept, &s),
-            None => {
-                if let Err(e) = store.persist(&s) {
-                    tracing::error!("rig settings not written back: {}", e.msg);
-                }
-            }
+        if let Err(e) = store.persist(&s) {
+            tracing::error!("rig settings not written back: {}", e.msg);
         }
         (store, s)
     }
 
-    /// A file of another format version at `path`, `v`, not read (`refused`: the previous
-    /// version, not upgraded): set aside whole, and the journal says what is lost with it.
-    fn other_version(&mut self, path: &Path, v: u32, refused: Option<upgrade::Refused>) {
-        let why = refused.as_ref().map_or_else(String::new, |r| {
-            format!(" and could not be upgraded ({})", r.reason)
-        });
+    /// A file of another format version at `path`, `v`, that this build does not read: set
+    /// aside whole, and the journal says what is lost with it.
+    fn other_version(&mut self, path: &Path, v: u32) {
         let now_s = crate::util::wall_ns() / 1_000_000_000;
         let Some(to) = set_aside(path, &format!("v{v}"), now_s) else {
             self.refuse(format!(
-                "format version {v} (this ac2d reads {VERSION}){why} and it cannot be renamed \
-                 out of the way"
+                "format version {v} (this ac2d reads {VERSION}) and it cannot be renamed out \
+                 of the way"
             ));
             return;
         };
-        let level = match refused.and_then(|r| r.carry) {
-            Some(c) => {
-                format!("starts no higher than {c} dBFS (the level it held, or −50 dBFS if lower)")
-            }
-            None => "starts as with none stored (quiet: −50 dBFS, or the --max-level bound if \
-                     lower; the bound on a simulated rig)"
-                .into(),
-        };
         tracing::warn!(
-            "rig settings {} are format version {v} (this ac2d reads {VERSION}){why}; set \
-             aside as {} and nothing read from it — the system max level {level}, and the rig \
-             meters, output labels, monitor at start, cue targets (OSC, Art-Net, sACN), \
-             programme meter settings and paired rigs it held are gone until set again",
+            "rig settings {} are format version {v} (this ac2d reads {VERSION}); set aside as \
+             {} and nothing read from it — the system max level starts as with none stored \
+             (quiet: −50 dBFS, or the --max-level bound if lower; the bound on a simulated \
+             rig), and {LOST_WITH_IT} until set again",
             path.display(),
             to.display()
         );
-    }
-
-    /// The upgrade of the file at `path` from format `from` is in force but its original
-    /// could not be kept (`e`): the file is left as it is and the store made read-only, as
-    /// a write would replace the only copy of the original.
-    fn unkept(&mut self, path: &Path, from: u32, e: &io::Error) {
-        tracing::error!(
-            "rig settings {} upgraded from format version {from} to {VERSION} and in force, \
-             but not stored: the original cannot be kept beside it ({e}); the file is left as \
-             it is, and no rig setting can be changed until that is fixed and ac2d restarted",
-            path.display()
-        );
-        self.unreadable = Some(format!(
-            "format version {from}, upgraded, but the original cannot be kept beside it: {e}"
-        ));
-    }
-
-    /// Writes `s`, the upgrade of the file at `path` from format `from` whose original is
-    /// `kept`. A write that fails leaves the file at `path` as it was (or, if it was
-    /// damaged, set aside), to be read again at the next start; `s` is in force meanwhile.
-    fn write_upgrade(&self, path: &Path, from: u32, kept: &Path, s: &RigSettings) {
-        match self.persist(s) {
-            Ok(()) => tracing::info!(
-                "rig settings {} upgraded from format version {from} to {VERSION}; the \
-                 original is kept as {}",
-                path.display(),
-                kept.display()
-            ),
-            Err(e) => tracing::error!(
-                "rig settings {} upgraded from format version {from} to {VERSION} and in \
-                 force, but not written ({}); the next start reads the file again; the \
-                 original is kept as {}",
-                path.display(),
-                e.msg,
-                kept.display()
-            ),
-        }
     }
 
     pub(crate) fn refuse(&mut self, reason: String) {
@@ -380,15 +312,20 @@ impl RigStore {
                 p.display()
             );
         }
-        self.unreadable = Some(reason);
+        self.read_only = Some(ReadOnly::Unreadable(reason));
     }
 
-    /// Ok unless the file could not be read at start.
+    /// Ok unless the file could not be read at start, or its upgrade cannot be stored.
     pub(crate) fn check(&self) -> Result<(), ProtoError> {
-        match (&self.unreadable, &self.path) {
-            (Some(reason), Some(path)) => Err(refused(format!(
+        match (&self.read_only, &self.path) {
+            (Some(ReadOnly::Unreadable(reason)), Some(path)) => Err(refused(format!(
                 "rig settings {} are unreadable ({reason}); they are never overwritten — \
                  fix or move the file away and restart ac2d",
+                path.display()
+            ))),
+            (Some(ReadOnly::NotStored(reason)), Some(path)) => Err(refused(format!(
+                "rig settings {} are in force but cannot be stored ({reason}); keep the file \
+                 where it is, free space or make its directory writable, then restart ac2d",
                 path.display()
             ))),
             _ => Ok(()),
@@ -429,7 +366,10 @@ impl RigStore {
         // file's own none), whose start is quiet.
         let above = |bytes: Option<Vec<u8>>| {
             bytes.is_some_and(|b| {
-                copy_above(read_whole(&b).ok().map(|p| p.ceiling_dbfs), s.ceiling_dbfs)
+                copy_above(
+                    read_whole(&b, self.upgrade).ok().map(|p| p.ceiling_dbfs),
+                    s.ceiling_dbfs,
+                )
             })
         };
         let prev = crate::damage::prev_path(path);
@@ -447,9 +387,14 @@ impl RigStore {
 /// The settings of a file of which `lost` could not be read: each section not read taken
 /// from the previous copy where it reads there, else as never set. Returns them and the
 /// reason to report, naming every section and meter lost.
-fn salvage(path: &Path, sections: file::Sections, lost: &[String]) -> (RigSettings, String) {
+fn salvage(
+    path: &Path,
+    sections: file::Sections,
+    lost: &[String],
+    upgrade: upgrade::Upgrader,
+) -> (RigSettings, String) {
     let unread = sections.unread();
-    let sections = match previous(path) {
+    let sections = match previous(path, upgrade) {
         Some(prev) if !unread.is_empty() => sections.or(prev),
         _ => sections,
     };
@@ -472,13 +417,11 @@ fn salvage(path: &Path, sections: file::Sections, lost: &[String]) -> (RigSettin
     )
 }
 
-/// The settings in a previous copy (one of the previous format version upgraded), each
-/// section not read there as never set.
-fn read_whole(text: &[u8]) -> Result<RigSettings, String> {
-    match upgrade::read(text)? {
-        Read::File { sections, .. } => Ok((*sections).settings()),
-        Read::OtherVersion(v) => Err(format!("format version {v} (this ac2d reads {VERSION})")),
-    }
+/// The settings in a previous copy, each section not read there as never set. One of the
+/// previous format version is upgraded; one whose upgrade is refused holds only the level
+/// it carries ([`upgrade::Refused::carry`]), so a torn file never starts above it.
+fn read_whole(text: &[u8], upgrade: upgrade::Upgrader) -> Result<RigSettings, String> {
+    sections_of(text, upgrade).map(file::Sections::settings)
 }
 
 /// Whether a copy on disk whose max level reads `was` (`None`: unreadable as settings;
@@ -493,13 +436,25 @@ fn copy_above(was: Option<Option<f64>>, now: Option<f64>) -> bool {
     }
 }
 
-/// The sections of the previous copy of `path`, if it is a rig settings file this ac2d reads
-/// (one of the previous format version upgraded).
-fn previous(path: &Path) -> Option<file::Sections> {
+/// The sections of the previous copy of `path`, read as [`read_whole`] reads it.
+fn previous(path: &Path, upgrade: upgrade::Upgrader) -> Option<file::Sections> {
     let text = std::fs::read(crate::damage::prev_path(path)).ok()?;
-    match upgrade::read(&text) {
-        Ok(Read::File { sections, .. }) => Some(*sections),
-        _ => None,
+    sections_of(&text, upgrade).ok()
+}
+
+/// The sections of `text`, a current file or one of the previous version (upgraded, or
+/// refused: only its carried level).
+fn sections_of(text: &[u8], upgrade: upgrade::Upgrader) -> Result<file::Sections, String> {
+    match file::read(text)? {
+        Read::File { sections, .. } => Ok(*sections),
+        Read::OtherVersion(v) => match upgrade(v, text) {
+            Some(Ok(u)) => Ok(u.sections),
+            Some(Err(r)) => Ok(file::Sections {
+                ceiling_dbfs: r.carry.map(Some),
+                ..file::Sections::default()
+            }),
+            None => Err(format!("format version {v} (this ac2d reads {VERSION})")),
+        },
     }
 }
 
@@ -513,7 +468,12 @@ fn join(keys: &[impl AsRef<str>]) -> String {
 /// Renames `p` to [`free_name`]. Returns where it went.
 fn set_aside(p: &Path, tag: &str, now_s: u64) -> Option<PathBuf> {
     let to = free_name(p, tag, now_s)?;
-    std::fs::rename(p, &to).ok().map(|()| to)
+    std::fs::rename(p, &to).ok()?;
+    // Moved either way; an unsynced rename undone by a power cut is set aside again.
+    if let Some(dir) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
+        let _ = ac2_paths::sync_dir(dir);
+    }
+    Some(to)
 }
 
 /// `<p>.<tag>`, else `<p>.<tag>-<now_s>`, else that with `-2`, `-3`, …: the first name no
@@ -526,6 +486,12 @@ fn free_name(p: &Path, tag: &str, now_s: u64) -> Option<PathBuf> {
         .map(|n| p.with_file_name(n))
         .find(|to| !to.exists())
 }
+
+/// Everything but the max level a rig settings file holds, as the journal names it when
+/// the file is not read.
+const LOST_WITH_IT: &str = "the rig meters, output labels, monitor at start, cue targets \
+                            (OSC, Art-Net, sACN), programme meter settings and paired rigs it \
+                            held are gone";
 
 /// The system max level a rig starts with when none was stored and its outputs can reach
 /// loudspeakers, dBFS RMS (never above the `--max-level` bound). A rig nobody has set up
@@ -848,7 +814,7 @@ mod tests {
         let prev = crate::damage::prev_path(&p);
         std::fs::copy(&p, &prev).expect("copy");
         let level = |p: &Path| {
-            read_whole(&std::fs::read(p).expect("read"))
+            read_whole(&std::fs::read(p).expect("read"), upgrade::upgrade)
                 .expect("whole")
                 .ceiling_dbfs
         };
