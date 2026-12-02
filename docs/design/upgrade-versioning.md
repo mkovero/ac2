@@ -38,7 +38,7 @@ count only covers its current path (`rig/file.rs`, `spl_log.rs`, `band_log.rs`).
 | SPL log CSV | ac2d | `ac2-proto/src/spl_log.rs:40` (4) | 2 here (since the move) | file moved to `<dir>.old-version-files/` (`autosave.rs:306-336`) | that meter starts a new log |
 | band log CSV | ac2d | `ac2-traces/src/band_log.rs:41` (3) | 2 here | as SPL log | meter starts without band history |
 | log mark `.mark` | ac2d | `ac2-traces/src/log_mark.rs:21` (1), check `:124` | 1 | read as unreadable, no mark | gap after a cut is unknown |
-| `rig.json` | ac2d | `ac2d/src/rig/file.rs:28` (16) | 15 here / 8 | renamed `rig.json.v<N>`, nothing read (`rig/mod.rs:204-221`); logged only | max level back to −50 dBFS (R5), output labels, **rig meters**, monitor at start, cues and peers all gone until converted (`convert.py --rig`) |
+| `rig.json` | ac2d | `ac2d/src/rig/file.rs:28` (16) | 15 here / 8 | renamed `rig.json.v<N>`, nothing read (`rig/mod.rs::RigStore::other_version`); logged only | max level back to −50 dBFS (R5), output labels, **rig meters**, monitor at start, cues and peers all gone until converted (`convert.py --rig`) |
 | `calibrations.json` | ac2d | `ac2d/src/calstore.rs:31` (5), check `:208-231` | 5 | renamed `.v<N>`, empty writable store | every calibration and mic curve: calibrate again |
 | `network.json` | ac2d | `ac2d/src/network_store.rs:22` (2) | 2 | set aside as damaged, network **off** (`:7-9`) | a headless rig is unreachable until someone on the rig turns it on |
 | recording sidecar `*.ac2rec.json` | ac2d | `ac2-traces/src/raw/mod.rs:31` (6), check `:437-440` | 6 | skipped by `rec.list` (`:460`) | recording invisible until converted (`convert.py --recordings`) |
@@ -280,7 +280,7 @@ last ran, nothing older; the readers are deleted at the next all-host deploy.
 ## 4. The daemon converts `rig.json` itself
 
 **Today.** A `rig.json` of another version is renamed and nothing is read
-(`rig/mod.rs:15-16, 204-221`). The max level falls back to quiet −50 dBFS
+(`rig/mod.rs`, `RigStore::other_version`; the version 16 file is now upgraded, below). The max level falls back to quiet −50 dBFS
 (`open-questions.md:75`, R5), and the rig meters, monitor at start, output labels, cues and
 peers are gone. On the standalone meter that means **no meter and no audio**. The repair is
 `tools/proto-next/convert.py` (923 lines, a Python chain 11 → 16), run per host with
@@ -298,9 +298,10 @@ ordering constraints (`convert.py:1-40`, `pupu.md:578-594`):
 costs only itself. The version gate is what makes a whole-file loss of it.
 
 **Proposed.** On a `rig.json` of a version from the deployed floor up to N−1, the daemon
-copies it to `rig.json.v<old>` and applies the per-step JSON transforms in Rust (`rig/file.rs`,
-`fn upgrade(Value, from) -> Value`; each step the size of `convert.py`'s `rig_15_to_16`). It
-then reads the result through the usual section reader and writes it. Calibrations, network
+copies it to `rig.json.v<old>` and applies the per-step JSON transforms in Rust
+(`rig/upgrade.rs`, one `fn vN_to_M(&mut Map<String, Value>)` per step, each the size of
+`convert.py`'s `rig_15_to_16`). It then reads the result through the usual section reader
+and salvage, so damage costs what it costs in a current file, and writes it. Calibrations, network
 settings, sidecars and plans get the same treatment when they next change (they rarely do).
 
 **Costs and risks.** As §3: a reader per bump while bumps are frequent (8 in 30 days), and a
@@ -309,17 +310,20 @@ must therefore pass the same checks as an operator-written one, and the max leve
 compared before and after (see the closing section). Safety favours the daemon: today a
 missed converter run silently starts the rig at −50 dBFS with no meters.
 
-**Code.** `ac2d/src/rig/file.rs` (`read`, `Read::OtherVersion` at `:153, :172`),
-`rig/mod.rs::RigStore::open`, a test per step from a fixture of the old file to the current
-sample. `convert.py --rig` is retired once the floor passes 16.
+**Code.** `ac2d/src/rig/upgrade.rs` (`PREVIOUS`, `v16_to_17`, `upgrade`, `read` for the
+previous copy, `keep_original`), called from `rig/mod.rs::RigStore::open_with`; tests in
+`rig/upgrade_tests.rs` from a real version 16 file (`ac2d/tests/data/rig-v16.json`) and in
+`ac2d/tests/it/rig_file.rs` with a real daemon. `convert.py --rig` is retired once the floor
+passes 16.
 
 **Decision.** Same rule change as §3, for `rig.json` (and the other daemon-owned files when
 they next change)?
 **Recommendation: yes, with §3, as one rule change.** If only one is accepted, take this one
 first: it is smaller, and losing `rig.json` is what blinds the standalone meter.
-**Decided: yes, and built before §3.** **Built:** `ac2d/src/rig/upgrade.rs`, from 16 (a typed
-reader of the 16 shape, one step to 17, the result checked by the current reader and its max
-level compared; refused → set aside as before).
+**Decided: yes, and built before §3.** **Built** as *Proposed* and *Code* say, with a floor of 16:
+one step back only (a compile-time check makes each bump decide its step); the level read
+on its own from the old file must equal the level that results, else the file is set aside
+and the start carries no more than that level; the previous copy is upgraded the same way.
 
 ## 5. Splitting the protocol version
 
@@ -389,7 +393,7 @@ yes, as an explicit per-rig setting, off by default. **Decided: yes.**
 - *At start:* a version set-aside of the autosave, rig logs, `rig.json` or calibration
   store becomes a `damaged_files` entry with its own reason, for example a
   `SetAside::OtherVersion` kind, shown in the app and `ac2 status`. Today it is only a log
-  line (`autosave.rs:395-398`, `rig/mod.rs:204-221`, `calstore.rs:213-226`). A start that
+  line (`autosave.rs:395-398`, `rig/mod.rs::RigStore::other_version`, `calstore.rs:213-226`). A start that
   reads no max level while a set-aside `rig.json` exists says so in the same notice.
 - *Deploy check script* (`tools/release/deploy-check.sh`, using the global `--json`,
   `ac2-cli/src/args/mod.rs:62`): capture before the stop, compare after the start, and fail

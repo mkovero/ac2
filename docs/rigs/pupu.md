@@ -103,16 +103,18 @@ per-second Leq history (their windows start again; before the deploy, `spl leq e
 once: a second run adds copies.
 The rig settings (`~/.config/ac2/rig.json`: system max level, output labels, rig meters,
 cue targets, paired rigs) and the calibration store (`~/.config/ac2/calibrations.json`)
-survive unless their own format changes. A `rig.json` one format version back (the version
-the hosts last ran; 16 for a 17 daemon) is upgraded by the daemon at start: the original is
-kept as `rig.json.v<N>` (`-<unix time>` when that name is taken), the journal says so in one
-INFO line (`rig settings … upgraded from format version 16 to 17; the original is kept as …`),
-and everything in it, the max level unchanged, is in force; `convert.py --rig` is not needed
-for it. An upgrade that cannot read the file whole or would change the max level is refused
-and the file set aside as below (the journal line says why). Any other format change: the
-old file is set aside as `rig.json.v<N>-<unix time>` / `calibrations.json.v<N>-<unix time>`
-(N the old format; never deleted) and nothing is read from it. When a converter for that change exists (PROTO 106:
-*Deploying PROTO 106* below), stop the daemon, convert the set-aside file, put it back under
+survive unless their own format changes. A `rig.json` one format version back (16 for a 17
+daemon) is upgraded by the daemon at start and read as a current file: the original is kept
+as `rig.json.v<N>` (`-<unix time>` appended when that name is taken; a copy with the same
+bytes already there is reused), the journal says so in one INFO line (`rig settings …
+upgraded from format version 16 to 17; the original is kept as …`), and everything in it is
+in force, the max level unchanged; `convert.py --rig` is not needed for it. Damage in it
+costs what it costs in a current file (the item, reported as a damaged file). An upgrade
+that would change the max level is refused and the file set aside as below, the level
+starting no higher than the file held. Any other format change: the old file is set aside
+as `rig.json.v<N>` / `calibrations.json.v<N>` (`-<unix time>` appended when that name is
+taken; N the old format; never deleted) and nothing is read from it. When a converter for
+that change exists (PROTO 106: *Deploying PROTO 106* below), stop the daemon, convert the set-aside file, put it back under
 its own name and start again; without one, set the max level, labels, meters and cues again
 from the old file and redo the electrical calibration with the operator.
 A deploy that set `rig.json` aside (a format change without conversion, a damaged file) starts
@@ -661,9 +663,10 @@ as the daemon's user with its environment (copy `tools/proto-next/convert.py` to
 - the meters: `sudo -u ac2 XDG_RUNTIME_DIR=/run/user/$(id -u ac2) python3 convert.py --rig /home/ac2/.config/ac2/rig.json`, then `sync`
 
 The original is kept as `rig.json.pre111` (a `.pre110` from the last round is left alone).
-A `rig.json` left unconverted is set aside by the 111 daemon as `rig.json.v16-<time>`
-(convert it and put it back). A later build upgrades a 16 file itself (*Deploying a build*),
-so the `--rig` run is needed only on hosts deployed with the 111 build itself. A second run changes nothing and exits 0.
+A `rig.json` left unconverted is set aside by the 111 daemon as `rig.json.v16`
+(`-<unix time>` appended when that name is taken; convert it and put it back). A later
+build upgrades a 16 file itself (*Deploying a build*), so the `--rig` run is needed only on
+hosts deployed with the 111 build itself. A second run changes nothing and exits 0.
 
 **Before the stop**: `ac2 spl leq export` every SPL meter, as in the 110 round.
 

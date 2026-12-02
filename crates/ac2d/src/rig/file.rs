@@ -9,7 +9,8 @@
 //! A rig meter is kept as [`RigMeter`], what the operator set for it, not as a session
 //! measurement: a field a session measurement gains (compare picks, display offsets, the
 //! transfer delay) never changes this file. A change to [`RigMeter`] or to a section's
-//! shape bumps [`VERSION`]; a file of any other version is not read.
+//! shape bumps [`VERSION`]; a file of any other version is not read here (the previous one
+//! is upgraded first, [`super::upgrade`]).
 
 use std::net::SocketAddr;
 
@@ -320,7 +321,7 @@ fn field<T: DeserializeOwned>(o: &mut Map<String, Value>, key: &str) -> Result<T
     serde_json::from_value(v).map_err(|e| format!("{key}: {e}"))
 }
 
-fn check_ceiling(c: &Option<f64>) -> Result<(), String> {
+pub(super) fn check_ceiling(c: &Option<f64>) -> Result<(), String> {
     match c {
         Some(c) if !(c.is_finite() && *c <= 0.0) => {
             Err(format!("{c} is not a level at or below 0 dBFS"))
