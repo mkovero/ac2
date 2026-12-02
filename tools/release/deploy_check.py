@@ -4,6 +4,10 @@
 Reads the daemon only through `ac2 --json status` and `ac2 --json state dump`, and the
 host's ac2 config and data directories by file name, size, row count, run number and format
 header. It never prints or copies a log's rows.
+
+Every value read is checked for its key and type: a field missing, null where a value
+belongs, or of another type makes its check NOT CHECKED, never a quiet `ok` of two
+missing values.
 """
 
 import argparse
@@ -16,15 +20,15 @@ import subprocess
 import sys
 
 FORMAT = "ac2-deploy-check"
-VERSION = 1
+VERSION = 2
 
 USAGE = """\
-deploy-check.sh capture <file> [options] [-- <ac2 global args>]
+deploy-check.sh capture <file> [--force] [options] [-- <ac2 global args>]
 deploy-check.sh compare <file> [options] [-- <ac2 global args>]"""
 
 ORDER = """\
 order at a deploy:
-  1. deploy-check.sh capture before.json   (daemon still running, before the stop)
+  1. deploy-check.sh capture before.json   (daemon still running, just before the stop)
   2. stop ac2d, swap binaries, start ac2d
   3. reopen the stream as the operator had it (an x86 rig: `ac2 stream open ...`;
      a rig with monitor at start on reopens it itself); when the session format
@@ -35,35 +39,59 @@ Expected changes are stated, never guessed: --expect-proto, --expect-session-for
 --expect-rig-format, --expect-cal-format, --expect-bound, and --allow-new for a set-aside
 file the deploy is known to make (e.g. --allow-new 'rig.json.v16*').
 
+PROTO is the protocol version the ac2 run was built with (`status --json` `proto`). ac2
+refuses a daemon on any other version, so a PROTO read at all is the daemon's too.
+
+After `--` only ac2's global options: --remote, --key-dir, --timeout, --ctrl-endpoint,
+--data-endpoint (as `--opt value` or `--opt=value`).
+
 Output: one line per check, `ok: ...`, `DIFF: what, before → after`, `NOT CHECKED: what: why`
-or `SKIPPED: what (flag)`. Exit 0 only when every check is ok or skipped by flag; 1 on any
-DIFF or NOT CHECKED; 2 on unusable arguments."""
+or `SKIPPED: what (flag)`; `WARN:` when the daemon has not restarted since the capture. Exit 0
+only when every check is ok or skipped by flag; 1 on any DIFF or NOT CHECKED; 2 on unusable
+arguments or capture file."""
 
 DISK_CHECKS = ["session-format", "rig-format", "cal-format", "rig-logs", "set-asides"]
-CHECKS = [
-    "proto",
-    "session-format",
-    "rig-format",
-    "cal-format",
-    "max-level",
-    "bound",
-    "calibrations",
-    "rig-meters",
-    "monitor-at-start",
-    "network",
-    "stream",
-    "measurements",
-    "running",
-    "traces",
-    "rig-logs",
-    "set-asides",
-    "damaged-files",
-]
+STATE_CHECKS = {
+    "max-level": "max level in force",
+    "bound": "max level bound",
+    "calibrations": "calibrations",
+    "rig-meters": "rig meters",
+    "monitor-at-start": "monitor at start",
+    "network": "network",
+    "stream": "stream",
+    "measurements": "measurements",
+    "running": "running measurements",
+    "traces": "traces",
+    "damaged-files": "damaged files the daemon reports",
+}
+CHECKS = ["proto", "rig-id"] + list(STATE_CHECKS) + DISK_CHECKS
 
-# The names the daemon gives what it sets aside: another format version (`rig.json.v16`,
-# `autosave.v53-<time>`), a damaged file or directory, files it could not name, an autosave
-# not restored.
-SET_ASIDE = re.compile(r"(\.v\d+(-\d+)*$|\.damaged|\.unnamed-files|\.unrestored)")
+# ac2's global options, each taking a value: all that may follow `--`.
+AC2_GLOBALS = ["--remote", "--key-dir", "--timeout", "--ctrl-endpoint", "--data-endpoint"]
+
+# What the daemon sets aside (`ac2_paths::is_set_aside` and the autosave's own names):
+# `<name>.{damaged,unnamed,ended,v<N>}-<time>[-<n>]`; `<name>.v<N>` and `<name>.damaged`
+# without a time; `<dir>.unrestored`; `<dir>.set-aside-<time>[-<n>]`.
+SET_ASIDE = re.compile(
+    r"\.(damaged|unnamed|ended|v\d+)-\d+(-\d+)?$"
+    r"|\.(v\d+|damaged|unrestored)$"
+    r"|\.set-aside-\d+(-\d+)?$"
+)
+# Directories the daemon moves set-aside files into, one by one over time: every entry in
+# them is recorded, so one added to a directory already there is new.
+SET_ASIDE_DIR = re.compile(r"\.(damaged|unnamed|old-version)-files$")
+
+
+class Unusable(Exception):
+    """Unusable arguments or capture file: exit 2."""
+
+
+class Ac2Error(Exception):
+    pass
+
+
+class Shape(Exception):
+    """A field missing or of another type than the check needs."""
 
 
 def default_dirs():
@@ -79,12 +107,30 @@ def default_dirs():
     return config, data
 
 
-class Ac2Error(Exception):
-    pass
+def checked_globals(extra):
+    """The arguments after `--`, as long as each is one of ac2's global options with its
+    value."""
+    out = []
+    i = 0
+    while i < len(extra):
+        a = extra[i]
+        name, eq, value = a.partition("=")
+        if name not in AC2_GLOBALS:
+            raise Unusable(f"after `--` only {', '.join(AC2_GLOBALS)}: not {a!r}")
+        if not eq:
+            if i + 1 >= len(extra):
+                raise Unusable(f"{name} needs a value")
+            value = extra[i + 1]
+            i += 1
+        out += [name, value]
+        i += 1
+    return out
 
 
 def run_ac2(args, cmd):
-    argv = [args.ac2, "--json"] + ac2_globals(args) + cmd
+    # The subcommand first, the global options after it, so nothing given can be read as
+    # another subcommand.
+    argv = [args.ac2, "--json"] + cmd + args.globals
     try:
         p = subprocess.run(argv, capture_output=True, text=True, timeout=120)
     except FileNotFoundError:
@@ -95,7 +141,7 @@ def run_ac2(args, cmd):
         doc = json.loads(p.stdout) if p.stdout.strip() else None
     except ValueError:
         doc = None
-    if p.returncode != 0 or doc is None:
+    if p.returncode != 0 or not isinstance(doc, dict):
         msg = None
         if isinstance(doc, dict) and isinstance(doc.get("error"), dict):
             msg = doc["error"].get("msg")
@@ -104,22 +150,13 @@ def run_ac2(args, cmd):
     return doc
 
 
-def ac2_globals(args):
-    g = []
-    if args.remote:
-        g += ["--remote", args.remote]
-    if args.key_dir:
-        g += ["--key-dir", args.key_dir]
-    if args.timeout:
-        g += ["--timeout", args.timeout]
-    return g + args.passthrough
-
-
 def ac2_version(args):
     try:
         p = subprocess.run([args.ac2, "--version"], capture_output=True, text=True, timeout=30)
-    except (FileNotFoundError, subprocess.TimeoutExpired) as e:
+    except (OSError, subprocess.TimeoutExpired) as e:
         raise Ac2Error(f"{args.ac2}: {e}")
+    if p.returncode != 0:
+        raise Ac2Error(f"{args.ac2} --version: exit code {p.returncode}")
     return p.stdout.strip()
 
 
@@ -132,6 +169,51 @@ def short(v, n=160):
     return s if len(s) <= n else s[: n - 1] + "…"
 
 
+# --- strict reading of ac2's JSON -----------------------------------------------------
+
+NUM = "number"
+INT = "integer"
+BOOL = "bool"
+STR = "string"
+LIST = "list"
+DICT = "object"
+
+
+def is_type(v, t):
+    if t == NUM:
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+    if t == INT:
+        return isinstance(v, int) and not isinstance(v, bool)
+    return isinstance(v, {BOOL: bool, STR: str, LIST: list, DICT: dict}[t])
+
+
+def need(obj, path, t, nullable=False):
+    """`obj` at the dotted `path`, of type `t` (or None when `nullable`); Shape otherwise."""
+    v = obj
+    done = []
+    for key in path.split("."):
+        if not isinstance(v, dict):
+            raise Shape(f"`{'.'.join(done) or 'document'}` is not an object")
+        if key not in v:
+            raise Shape(f"no `{'.'.join(done + [key])}`")
+        v = v[key]
+        done.append(key)
+    if v is None and nullable:
+        return None
+    if not is_type(v, t):
+        raise Shape(f"`{path}` is {'null' if v is None else type(v).__name__}, not a {t}")
+    return v
+
+
+def items(obj, path):
+    """A list of objects at `path`."""
+    lst = need(obj, path, LIST)
+    for i, x in enumerate(lst):
+        if not isinstance(x, dict):
+            raise Shape(f"`{path}[{i}]` is not an object")
+    return lst
+
+
 # --- snapshot -------------------------------------------------------------------------
 
 
@@ -141,79 +223,131 @@ def daemon_part(args, snap):
     except Ac2Error as e:
         snap["errors"]["daemon"] = str(e)
         return
-    snap["daemon"] = {
-        "proto": status.get("proto"),
-        "build_id": status.get("build_id"),
-        "server": status.get("server"),
-        "name": status.get("name"),
-        "rig_id": status.get("rig_id"),
-        "incarnation": status.get("daemon_incarnation"),
-    }
-    if status.get("proto") is None:
+    try:
+        snap["daemon"] = {
+            "build_id": need(status, "build_id", STR, nullable=True),
+            "server": need(status, "server", STR),
+            "name": need(status, "name", STR),
+            "rig_id": need(status, "rig_id", STR),
+            "incarnation": need(status, "daemon_incarnation", STR),
+        }
+    except Shape as e:
+        snap["errors"]["daemon"] = f"`status --json`: {e}"
+        return
+    if "proto" not in status:
         snap["errors"]["proto"] = "this ac2 prints no `proto` in `status --json` (an older build)"
+    else:
+        try:
+            snap["daemon"]["proto"] = need(status, "proto", INT)
+        except Shape as e:
+            snap["errors"]["proto"] = f"`status --json`: {e}"
     try:
         dump = run_ac2(args, ["state", "dump"])
-    except Ac2Error as e:
+        st = need(dump, "state", DICT)
+    except (Ac2Error, Shape) as e:
         snap["errors"]["state"] = str(e)
         return
-    st = dump.get("state", dump)
-    snap["state"] = extract(st)
+    snap["state"] = {}
+    for check, read in STATE_READERS.items():
+        try:
+            snap["state"][check] = read(st)
+        except Shape as e:
+            snap["errors"][f"state:{check}"] = f"`state dump`: {e}"
 
 
-def meas_name(m):
-    return m.get("config", {}).get("name")
-
-
-def extract(st):
-    g = st.get("generator") or {}
-    meas = st.get("measurements") or []
-    o = (st.get("stream") or {}).get("open")
-    stream = None
-    if o:
-        stream = {
-            "backend": o.get("backend"),
-            "input_device": o.get("input_device"),
-            "output_device": o.get("output_device"),
-            "sample_rate_hz": o.get("sample_rate_hz"),
-            "inputs": (o.get("config") or {}).get("input_channels"),
-        }
-    srv = st.get("server") or {}
-    rig = st.get("rig") or {}
-    return {
-        "max_level": g.get("ceiling"),
-        "bound": g.get("ceiling_bound"),
-        # Channels are 0-based on the wire and 1-based wherever the operator reads them.
-        "inputs": {str(i.get("channel", -1) + 1): i.get("kind") for i in st.get("inputs") or []},
-        "sensitivities": {canon(c.get("key")): c.get("spl") for c in st.get("calibrations") or []},
-        "line_calibrations": sorted(canon(c) for c in st.get("line_calibrations") or []),
-        "mics": {
-            m.get("name"): sorted([c.get("label"), c.get("content_hash")] for c in m.get("curves") or [])
-            for m in st.get("mics") or []
-        },
-        "rig_meters": {
-            str(m["id"]): {"name": meas_name(m), "config": m.get("config")}
-            for m in meas
-            if m.get("config", {}).get("scope") == "rig"
-        },
-        "monitor_at_start": rig.get("monitor_at_start"),
-        "network": {"status": srv.get("status"), "port": srv.get("port"), "ctrl": srv.get("ctrl")},
-        "stream": stream,
-        "measurements": [
+def meas_rows(st):
+    rows = []
+    for m in items(st, "measurements"):
+        rows.append(
             {
-                "id": m.get("id"),
-                "name": meas_name(m),
-                "kind": ((m.get("config") or {}).get("kind") or {}).get("type"),
-                "scope": (m.get("config") or {}).get("scope"),
-                "running": bool(m.get("running")),
+                "id": need(m, "id", INT),
+                "name": need(m, "config.name", STR),
+                "kind": need(m, "config.kind.type", STR),
+                "scope": need(m, "config.scope", STR),
+                "running": need(m, "running", BOOL),
             }
-            for m in meas
-        ],
-        "traces": [{"id": t.get("id"), "name": (t.get("edit") or {}).get("name")} for t in st.get("traces") or []],
-        "damaged_files": sorted(
-            canon({k: d.get(k) for k in ("kind", "path", "set_aside_as", "reason")})
-            for d in rig.get("damaged_files") or []
-        ),
+        )
+    return rows
+
+
+def read_calibrations(st):
+    inputs = {}
+    for i in items(st, "inputs"):
+        # Channels are 0-based on the wire and 1-based wherever the operator reads them.
+        inputs[str(need(i, "channel", INT) + 1)] = need(i, "kind", DICT)
+    sens = {}
+    for c in items(st, "calibrations"):
+        sens[canon(need(c, "key", DICT))] = need(c, "spl", DICT)
+    mics = {}
+    for m in items(st, "mics"):
+        mics[need(m, "name", STR)] = sorted(
+            [need(c, "label", STR), need(c, "content_hash", STR)] for c in items(m, "curves")
+        )
+    return {
+        "inputs": inputs,
+        "sensitivities": sens,
+        "line_calibrations": sorted(canon(c) for c in items(st, "line_calibrations")),
+        "mics": mics,
     }
+
+
+def read_rig_meters(st):
+    out = {}
+    for m in items(st, "measurements"):
+        if need(m, "config.scope", STR) == "rig":
+            out[str(need(m, "id", INT))] = {
+                "name": need(m, "config.name", STR),
+                "kind": need(m, "config.kind.type", STR),
+                "config": need(m, "config", DICT),
+            }
+    return out
+
+
+def read_stream(st):
+    o = need(st, "stream.open", DICT, nullable=True)
+    if o is None:
+        return None
+    return {
+        "backend": need(o, "backend", STR),
+        "input_device": need(o, "input_device", STR),
+        "output_device": need(o, "output_device", STR),
+        "sample_rate_hz": need(o, "sample_rate_hz", INT),
+        "inputs": need(o, "config.input_channels", LIST),
+    }
+
+
+STATE_READERS = {
+    "max-level": lambda st: need(st, "generator.ceiling", NUM),
+    "bound": lambda st: need(st, "generator.ceiling_bound", NUM),
+    "calibrations": read_calibrations,
+    "rig-meters": read_rig_meters,
+    "monitor-at-start": lambda st: need(st, "rig.monitor_at_start", BOOL),
+    "network": lambda st: {
+        "status": need(st, "server.status", STR),
+        "port": need(st, "server.port", INT, nullable=True),
+        "ctrl": need(st, "server.ctrl", STR, nullable=True),
+        "fingerprint": need(st, "server.fingerprint", STR, nullable=True),
+    },
+    "stream": read_stream,
+    "measurements": meas_rows,
+    "traces": lambda st: [
+        {"id": need(t, "id", INT), "name": need(t, "edit.name", STR)} for t in items(st, "traces")
+    ],
+    "damaged-files": lambda st: sorted(
+        canon(
+            {
+                "kind": need(d, "kind", STR),
+                "path": need(d, "path", STR),
+                "set_aside_as": need(d, "set_aside_as", STR, nullable=True),
+                "reason": need(d, "reason", STR),
+            }
+        )
+        for d in items(st, "rig.damaged_files")
+    ),
+    # Which meters the daemon keeps an SPL log for: the rig-logs manifest must name each
+    # rig meter among them.
+    "spl-logs": lambda st: sorted(str(need(s, "meas", INT)) for s in items(st, "spl_logs")),
+}
 
 
 def read_json(path):
@@ -225,33 +359,76 @@ def file_version(path):
     """The `version` of an ac2 JSON file; None when absent."""
     if not os.path.exists(path):
         return None
-    v = read_json(path).get("version")
-    if not isinstance(v, int):
+    v = read_json(path)
+    if not isinstance(v, dict) or not is_type(v.get("version"), INT):
         raise ValueError(f"{path}: no format version")
-    return v
+    return v["version"]
 
 
-def log_facts(path):
-    """Name-level facts of an SPL log: size, data rows, format header, highest run (its
-    `.mark`). Reads the rows only to count them."""
-    facts = {"size": os.path.getsize(path), "rows": 0, "format": None, "highest_run": None}
+def log_facts(path, header):
+    """Name-level facts of a per-second log: size, data rows, format header (only a line
+    starting with `header`), highest run (its `.mark`). Rows are counted by newlines; no
+    row is kept."""
+    facts = {"size": os.path.getsize(path), "rows": 0, "format": "no header", "highest_run": None}
+    newlines = 0
+    head = b""
     with open(path, "rb") as f:
-        first = True
-        header_seen = False
-        for line in f:
-            if first:
-                facts["format"] = line.decode("utf-8", "replace").strip()
-                first = False
-            if line.startswith(b"#") or not line.strip():
-                continue
-            if not header_seen:
-                header_seen = True
-                continue
-            facts["rows"] += 1
+        while True:
+            chunk = f.read(1 << 20)
+            if not chunk:
+                break
+            if len(head) < 1 << 16:
+                head += chunk[: (1 << 16) - len(head)]
+            newlines += chunk.count(b"\n")
+    lines = head.split(b"\n")
+    if lines and lines[0].startswith(header):
+        facts["format"] = lines[0].decode("utf-8", "replace").strip()
+    # The comment lines and the column line come first; every newline after them ends a row.
+    preamble = 0
+    for line in lines[:-1]:
+        if line.startswith(b"#"):
+            preamble += 1
+        else:
+            preamble += 1
+            break
+    facts["rows"] = max(0, newlines - preamble)
     mark = path + ".mark"
     if os.path.exists(mark):
-        facts["highest_run"] = read_json(mark).get("highest_run")
+        m = read_json(mark)
+        if not isinstance(m, dict) or not is_type(m.get("highest_run"), INT):
+            raise ValueError(f"{mark}: no highest_run")
+        facts["highest_run"] = m["highest_run"]
     return facts
+
+
+def walk_set_asides(label, root, out, errors):
+    visited = set()
+
+    def visit(path, rel, inside):
+        real = os.path.realpath(path)
+        if real in visited:
+            return
+        visited.add(real)
+        try:
+            names = sorted(os.listdir(path))
+        except OSError as e:
+            errors.setdefault("set-asides", f"{path}: {e}")
+            return
+        for name in names:
+            p = os.path.join(path, name)
+            r = os.path.join(rel, name) if rel else name
+            # Directories are followed through symbolic links (each real one once).
+            is_dir = os.path.isdir(p)
+            if inside or SET_ASIDE_DIR.search(name):
+                out.append(f"{label}:{r}")
+                if is_dir:
+                    visit(p, r, True)
+            elif SET_ASIDE.search(name):
+                out.append(f"{label}:{r}")
+            elif is_dir:
+                visit(p, r, False)
+
+    visit(root, "", False)
 
 
 def disk_part(args, snap):
@@ -272,34 +449,35 @@ def disk_part(args, snap):
             disk["formats"][k] = file_version(p)
         except (OSError, ValueError) as e:
             snap["errors"][f"format:{k}"] = str(e)
-    manifest = os.path.join(data, "rig-logs", "session.json")
+    base = os.path.join(data, "rig-logs")
+    manifest = os.path.join(base, "session.json")
     try:
-        logs = read_json(manifest).get("spl_logs") or [] if os.path.exists(manifest) else []
+        logs = items(read_json(manifest), "spl_logs") if os.path.exists(manifest) else []
         for entry in logs:
-            rel = entry.get("file")
-            p = os.path.join(data, "rig-logs", rel)
+            rel = need(entry, "file", STR)
             facts = {"file": rel}
+            p = os.path.join(base, rel)
             if os.path.exists(p):
-                facts.update(log_facts(p))
+                facts.update(log_facts(p, b"# ac2 spl log"))
             else:
                 facts["missing"] = True
-            disk["rig_logs"][str(entry.get("meas"))] = facts
-    except (OSError, ValueError) as e:
+            bands = need(entry, "bands", STR, nullable=True)
+            if bands is not None:
+                bp = os.path.join(base, bands)
+                facts["bands"] = {"file": bands}
+                if os.path.exists(bp):
+                    facts["bands"].update(log_facts(bp, b"# ac2 band log"))
+                else:
+                    facts["bands"]["missing"] = True
+            disk["rig_logs"][str(need(entry, "meas", INT))] = facts
+    except (OSError, ValueError, Shape) as e:
         snap["errors"]["rig-logs"] = f"{manifest}: {e}"
-    seen = set()
+    roots = []
     for label, root in (("config", cfg), ("data", data)):
-        if os.path.realpath(root) in seen:
-            continue
-        seen.add(os.path.realpath(root))
-        for dirpath, dirnames, filenames in os.walk(root, onerror=lambda e: snap["errors"].setdefault("set-asides", str(e))):
-            keep = []
-            for name in sorted(dirnames) + sorted(filenames):
-                rel = os.path.relpath(os.path.join(dirpath, name), root)
-                if SET_ASIDE.search(name):
-                    disk["set_asides"].append(f"{label}:{rel}")
-                elif name in dirnames:
-                    keep.append(name)
-            dirnames[:] = keep
+        if os.path.realpath(root) not in [os.path.realpath(r) for _, r in roots]:
+            roots.append((label, root))
+    for label, root in roots:
+        walk_set_asides(label, root, disk["set_asides"], snap["errors"])
     disk["set_asides"].sort()
     snap["disk"] = disk
 
@@ -335,7 +513,7 @@ def snapshot(args):
 class Report:
     def __init__(self, skip):
         self.skip = skip
-        self.counts = {"ok": 0, "DIFF": 0, "NOT CHECKED": 0, "SKIPPED": 0}
+        self.counts = {"ok": 0, "DIFF": 0, "NOT CHECKED": 0, "SKIPPED": 0, "WARN": 0}
 
     def line(self, kind, text):
         self.counts[kind] += 1
@@ -356,26 +534,18 @@ class Report:
     def skipped(self, what, flag):
         self.line("SKIPPED", f"{what} ({flag})")
 
+    def warn(self, text):
+        self.line("WARN", text)
+
     def failed(self):
         return self.counts["DIFF"] + self.counts["NOT CHECKED"] > 0
 
 
-def get(snap, *path):
-    v = snap
-    for p in path:
-        if not isinstance(v, dict):
-            return None
-        v = v.get(p)
-    return v
-
-
-def why_missing(b, a, part, err_keys):
+def first_error(b, a, keys):
     for which, s in (("before", b), ("after", a)):
-        for k in err_keys:
+        for k in keys:
             if k in s["errors"]:
                 return f"{which}: {s['errors'][k]}"
-        if s.get(part) is None:
-            return f"{which}: not read"
     return None
 
 
@@ -386,13 +556,13 @@ def check_equal(r, what, bv, av, fmt=str):
         r.diff(what, fmt(bv), fmt(av))
 
 
-def check_expected(r, what, bv, av, expected):
+def check_expected(r, what, bv, av, expected, fmt=str):
     if expected is None:
-        check_equal(r, what, bv, av)
+        check_equal(r, what, bv, av, fmt)
     elif av == expected:
-        r.ok(f"{what} {av} (expected; was {bv})" if bv != av else f"{what} {av} (expected)")
+        r.ok(f"{what} {fmt(av)} (expected; was {fmt(bv)})" if bv != av else f"{what} {fmt(av)} (expected)")
     else:
-        r.diff(what, bv, av, f" (expected {expected})")
+        r.diff(what, fmt(bv), fmt(av), f" (expected {fmt(expected)})")
 
 
 def keyed_diff(r, what, bd, ad, fmt=short):
@@ -412,72 +582,77 @@ def multiset_diff(bl, al):
     return sorted(set(gone), key=str), sorted(set(new), key=str)
 
 
+def dbfs(v):
+    # repr: the compare is exact, so a DIFF shows the digits that differ.
+    return f"{v!r} dBFS"
+
+
+def restarted(b, a):
+    ib, ia = b.get("daemon"), a.get("daemon")
+    if ib is None or ia is None:
+        return None
+    return ib["incarnation"] != ia["incarnation"]
+
+
 def compare_daemon(r, args, b, a):
-    miss = why_missing(b, a, "daemon", ["ac2", "daemon"])
-    info_b, info_a = b.get("daemon") or {}, a.get("daemon") or {}
-    if not miss:
-        restarted = info_b.get("incarnation") != info_a.get("incarnation")
-        print(
-            f"info: daemon {info_a.get('name')} build {info_b.get('build_id')} → {info_a.get('build_id')}, "
-            f"{'restarted' if restarted else 'not restarted'}"
-        )
-        if info_b.get("rig_id") != info_a.get("rig_id"):
-            r.diff("rig id", info_b.get("rig_id"), info_a.get("rig_id"))
-    if miss or "proto" in b["errors"] or "proto" in a["errors"]:
-        why = miss or b["errors"].get("proto") or a["errors"].get("proto")
-        r.not_checked("proto", "PROTO", why)
+    err = first_error(b, a, ["ac2", "daemon"])
+    if err:
+        r.not_checked("rig-id", "rig id", err)
+        r.not_checked("proto", "PROTO", err)
     else:
-        check_expected(r, "PROTO", info_b["proto"], info_a["proto"], args.expect_proto)
+        info_b, info_a = b["daemon"], a["daemon"]
+        print(f"info: daemon {info_a['name']} build {info_b['build_id']} → {info_a['build_id']}")
+        if not restarted(b, a):
+            r.warn("the daemon has not restarted since the capture")
+        check_equal(r, "rig id", info_b["rig_id"], info_a["rig_id"])
+        err = first_error(b, a, ["proto"])
+        if err:
+            r.not_checked("proto", "PROTO", err)
+        else:
+            check_expected(r, "PROTO", info_b["proto"], info_a["proto"], args.expect_proto)
 
-    miss = why_missing(b, a, "state", ["ac2", "daemon", "state"])
-    names = {
-        "max-level": "max level in force",
-        "bound": "max level bound",
-        "calibrations": "calibrations",
-        "rig-meters": "rig meters",
-        "monitor-at-start": "monitor at start",
-        "network": "network",
-        "stream": "stream",
-        "measurements": "measurements",
-        "running": "running measurements",
-        "traces": "traces",
-        "damaged-files": "damaged files the daemon reports",
-    }
-    if miss:
-        for c, what in names.items():
-            r.not_checked(c, what, miss)
-        return
-    sb, sa = b["state"], a["state"]
+    sb, sa = b.get("state"), a.get("state")
+    for check, what in STATE_CHECKS.items():
+        keys = ["ac2", "daemon", "state", f"state:{check}"]
+        if check == "running":
+            keys.append("state:measurements")
+        err = first_error(b, a, keys)
+        if err:
+            r.not_checked(check, what, err)
+            continue
+        COMPARERS[check](r, args, sb, sa)
 
-    def dbfs(v):
-        return "none" if v is None else f"{v:.1f} dBFS"
 
-    check_equal(r, "max level in force", sb["max_level"], sa["max_level"], dbfs)
-    if args.expect_bound is None:
-        check_equal(r, "max level bound", sb["bound"], sa["bound"], dbfs)
-    elif sa["bound"] == args.expect_bound:
-        r.ok(f"max level bound {dbfs(sa['bound'])} (expected; was {dbfs(sb['bound'])})")
-    else:
-        r.diff("max level bound", dbfs(sb["bound"]), dbfs(sa["bound"]), f" (expected {dbfs(args.expect_bound)})")
+def cmp_max_level(r, args, sb, sa):
+    check_equal(r, "max level in force", sb["max-level"], sa["max-level"], dbfs)
 
-    same = keyed_diff(r, "input", sb["inputs"], sa["inputs"])
-    same &= keyed_diff(r, "sensitivity calibration", sb["sensitivities"], sa["sensitivities"])
-    gone, new = multiset_diff(sb["line_calibrations"], sa["line_calibrations"])
+
+def cmp_bound(r, args, sb, sa):
+    check_expected(r, "max level bound", sb["bound"], sa["bound"], args.expect_bound, dbfs)
+
+
+def cmp_calibrations(r, args, sb, sa):
+    cb, ca = sb["calibrations"], sa["calibrations"]
+    same = keyed_diff(r, "input", cb["inputs"], ca["inputs"])
+    same &= keyed_diff(r, "sensitivity calibration", cb["sensitivities"], ca["sensitivities"])
+    gone, new = multiset_diff(cb["line_calibrations"], ca["line_calibrations"])
     for x in gone:
         r.diff("line calibration", short(x), "none")
         same = False
     for x in new:
         r.diff("line calibration", "none", short(x))
         same = False
-    same &= keyed_diff(r, "mic library", sb["mics"], sa["mics"])
+    same &= keyed_diff(r, "mic library", cb["mics"], ca["mics"])
     if same:
         r.ok(
-            f"calibrations: {len(sa['inputs'])} inputs (kind, mic, active curve), "
-            f"{len(sa['sensitivities'])} sensitivity, {len(sa['line_calibrations'])} line, "
-            f"{len(sa['mics'])} mics in the library"
+            f"calibrations: {len(ca['inputs'])} inputs (kind, mic, active curve), "
+            f"{len(ca['sensitivities'])} sensitivity, {len(ca['line_calibrations'])} line, "
+            f"{len(ca['mics'])} mics in the library"
         )
 
-    rb, ra = sb["rig_meters"], sa["rig_meters"]
+
+def cmp_rig_meters(r, args, sb, sa):
+    rb, ra = sb["rig-meters"], sa["rig-meters"]
     same = True
     for k in sorted(set(rb) | set(ra), key=int):
         mb, ma = rb.get(k), ra.get(k)
@@ -496,25 +671,42 @@ def compare_daemon(r, args, b, a):
         listed = ", ".join(f"{k} {m['name']}" for k, m in sorted(ra.items(), key=lambda i: int(i[0])))
         r.ok(f"rig meters (ids, names, limits): {listed or 'none'}")
 
-    check_equal(r, "monitor at start", sb["monitor_at_start"], sa["monitor_at_start"],
+
+def cmp_monitor(r, args, sb, sa):
+    check_equal(r, "monitor at start", sb["monitor-at-start"], sa["monitor-at-start"],
                 lambda v: "on" if v else "off")
-    check_equal(r, "network", sb["network"], sa["network"],
-                lambda v: f"{v['status']}" + (f" port {v['port']}" if v.get("port") else ""))
+
+
+def cmp_network(r, args, sb, sa):
+    def text(v):
+        s = v["status"] + (f" port {v['port']}" if v["port"] is not None else "")
+        return s + (f", key {v['fingerprint']}" if v["fingerprint"] else "")
+
+    check_equal(r, "network", sb["network"], sa["network"], text)
+
+
+def cmp_stream(r, args, sb, sa):
     if sb["stream"] == sa["stream"]:
         r.ok(f"stream {stream_text(sa['stream'])}")
     else:
         note = " (reopen the stream before compare)" if sa["stream"] is None else ""
         r.diff("stream", stream_text(sb["stream"]), stream_text(sa["stream"]), note)
 
+
+def cmp_measurements(r, args, sb, sa):
     def named(ms):
         return [f"{m['name']} ({m['scope']} {m['kind']})" for m in ms]
 
-    gone, new = multiset_diff(named(sb["measurements"]), named(sa["measurements"]))
+    mb, ma = sb["measurements"], sa["measurements"]
+    gone, new = multiset_diff(named(mb), named(ma))
     if gone or new:
-        r.diff("measurements", len(sb["measurements"]), len(sa["measurements"]),
+        r.diff("measurements", len(mb), len(ma),
                (f", gone: {'; '.join(gone)}" if gone else "") + (f", new: {'; '.join(new)}" if new else ""))
     else:
-        r.ok(f"measurements: {len(sa['measurements'])}")
+        r.ok(f"measurements: {len(ma)}")
+
+
+def cmp_running(r, args, sb, sa):
     run_b = sorted(m["name"] for m in sb["measurements"] if m["running"])
     run_a = sorted(m["name"] for m in sa["measurements"] if m["running"])
     if run_b == run_a:
@@ -523,6 +715,9 @@ def compare_daemon(r, args, b, a):
         gone, new = multiset_diff(run_b, run_a)
         r.diff("running measurements", len(run_b), len(run_a),
                (f", stopped: {', '.join(gone)}" if gone else "") + (f", started: {', '.join(new)}" if new else ""))
+
+
+def cmp_traces(r, args, sb, sa):
     tb = [t["name"] for t in sb["traces"]]
     ta = [t["name"] for t in sa["traces"]]
     gone, new = multiset_diff(tb, ta)
@@ -531,12 +726,29 @@ def compare_daemon(r, args, b, a):
                (f", gone: {', '.join(gone)}" if gone else "") + (f", new: {', '.join(new)}" if new else ""))
     else:
         r.ok(f"traces: {len(ta)}")
-    new = [d for d in sa["damaged_files"] if d not in sb["damaged_files"]]
-    if new:
-        for d in new:
-            r.diff("damaged file the daemon reports", "none", short(json.loads(d), 200))
-    else:
-        r.ok(f"no new damaged file reported by the daemon ({len(sa['damaged_files'])} listed)")
+
+
+def cmp_damaged(r, args, sb, sa):
+    new = [d for d in sa["damaged-files"] if d not in sb["damaged-files"]]
+    for d in new:
+        r.diff("damaged file the daemon reports", "none", short(json.loads(d), 200))
+    if not new:
+        r.ok(f"no new damaged file reported by the daemon ({len(sa['damaged-files'])} listed)")
+
+
+COMPARERS = {
+    "max-level": cmp_max_level,
+    "bound": cmp_bound,
+    "calibrations": cmp_calibrations,
+    "rig-meters": cmp_rig_meters,
+    "monitor-at-start": cmp_monitor,
+    "network": cmp_network,
+    "stream": cmp_stream,
+    "measurements": cmp_measurements,
+    "running": cmp_running,
+    "traces": cmp_traces,
+    "damaged-files": cmp_damaged,
+}
 
 
 def json_paths(x, y, path=""):
@@ -562,9 +774,9 @@ def json_paths(x, y, path=""):
 def stream_text(s):
     if s is None:
         return "closed"
-    ins = s.get("inputs") or []
-    return (f"open on {s.get('backend')} {s.get('input_device')} / {s.get('output_device')}, "
-            f"inputs {','.join(str(i + 1) for i in ins)}, {s.get('sample_rate_hz')} Hz")
+    ins = ",".join(str(i + 1) if isinstance(i, int) else str(i) for i in s["inputs"])
+    return (f"open on {s['backend']} {s['input_device']} / {s['output_device']}, "
+            f"inputs {ins}, {s['sample_rate_hz']} Hz")
 
 
 def compare_disk(r, args, b, a):
@@ -576,29 +788,33 @@ def compare_disk(r, args, b, a):
         for c in DISK_CHECKS:
             r.not_checked(c, c, "the capture was taken with --no-files")
         return
-    if (b.get("config_dir"), b.get("data_dir")) != (a.get("config_dir"), a.get("data_dir")):
-        print(f"info: directories differ from the capture's: {b.get('config_dir')}, {b.get('data_dir')}")
-    miss = why_missing(b, a, "disk", ["files"])
-    if miss:
+    dirs_b = (b.get("config_dir"), b.get("data_dir"))
+    dirs_a = (a.get("config_dir"), a.get("data_dir"))
+    if dirs_b != dirs_a:
+        r.diff("config and data directories", ", ".join(map(str, dirs_b)), ", ".join(map(str, dirs_a)))
+    err = first_error(b, a, ["files"])
+    if err or b.get("disk") is None or a.get("disk") is None:
         for c in DISK_CHECKS:
-            r.not_checked(c, c, miss)
+            r.not_checked(c, c, err or "not read")
         return
     db, da = b["disk"], a["disk"]
 
     def fmt_check(check, what, key, expected):
-        ek = f"format:{key}"
-        err = b["errors"].get(ek) or a["errors"].get(ek)
+        err = first_error(b, a, [f"format:{key}"])
         if err:
             r.not_checked(check, what, err)
             return
-        bv, av = db["formats"].get(key), da["formats"].get(key)
-        if bv is None and av is None and expected is None:
-            r.ok(f"{what}: no file, before and after")
+        bv, av = db["formats"][key], da["formats"][key]
+        if bv is None and av is None:
+            if expected is None:
+                r.ok(f"{what}: no file, before and after")
+            else:
+                r.diff(what, "no file", "no file", f" (expected format {expected}: there is no file to read it from)")
         elif bv is None and expected is None:
             # Nothing on disk at the capture had a format to change.
             r.ok(f"{what} {av} (no file at the capture)")
         else:
-            check_expected(r, what, bv if bv is not None else "none", av if av is not None else "none", expected)
+            check_expected(r, what, "no file" if bv is None else bv, "no file" if av is None else av, expected)
 
     fmt_check("session-format", "session format (autosave/session.json)", "autosave", args.expect_session_format)
     fmt_check("session-format", "session format (rig-logs/session.json)", "rig_logs", args.expect_session_format)
@@ -607,82 +823,112 @@ def compare_disk(r, args, b, a):
 
     compare_rig_logs(r, b, a)
 
-    err = b["errors"].get("set-asides") or a["errors"].get("set-asides")
+    err = first_error(b, a, ["set-asides"])
     if err:
         r.not_checked("set-asides", "set-aside files", err)
-    else:
-        new = [n for n in da["set_asides"] if n not in db["set_asides"]]
-        bad = []
-        for n in new:
-            rel = n.split(":", 1)[1]
-            if any(fnmatch.fnmatchcase(rel, g) or fnmatch.fnmatchcase(os.path.basename(rel), g) for g in args.allow_new):
-                r.ok(f"new set-aside {n} (expected by --allow-new)")
-            else:
-                bad.append(n)
-        for n in bad:
+        return
+    new = [n for n in da["set_asides"] if n not in db["set_asides"]]
+    for n in new:
+        rel = n.split(":", 1)[1]
+        if any(fnmatch.fnmatchcase(rel, g) or fnmatch.fnmatchcase(os.path.basename(rel), g) for g in args.allow_new):
+            r.ok(f"new set-aside {n} (expected by --allow-new)")
+        else:
             r.diff("set-aside file", "none", n)
-        if not new:
-            r.ok(f"no new set-aside file (*.v<N>, *.damaged*, *.unnamed-files, *.unrestored; {len(da['set_asides'])} there before and after)")
+    if not new:
+        r.ok(
+            "no new set-aside file (*.v<N>[-t], *.damaged[-t], *.unnamed-t, *.ended-t, *.unrestored, "
+            f"*.set-aside-t, entries of *.damaged-files / *.unnamed-files / *.old-version-files; "
+            f"{len(da['set_asides'])} there before and after)"
+        )
 
 
 def compare_rig_logs(r, b, a):
-    err = b["errors"].get("rig-logs") or a["errors"].get("rig-logs")
+    err = first_error(b, a, ["rig-logs", "ac2", "daemon", "state", "state:measurements",
+                             "state:rig-meters", "state:spl-logs"])
     if err:
         r.not_checked("rig-logs", "rig meter logs", err)
         return
-    if b.get("state") is None or a.get("state") is None:
-        r.not_checked("rig-logs", "rig meter logs", "the daemon's state was not read, so which meters run is unknown")
-        return
     lb, la = b["disk"]["rig_logs"], a["disk"]["rig_logs"]
-    running_b = {str(m["id"]) for m in b["state"]["measurements"] if m["running"]}
-    running_a = {str(m["id"]) for m in a["state"]["measurements"] if m["running"]}
-    names = {k: m["name"] for k, m in {**b["state"]["rig_meters"], **a["state"]["rig_meters"]}.items()}
+    sb, sa = b["state"], a["state"]
+    running_b = {str(m["id"]) for m in sb["measurements"] if m["running"]}
+    running_a = {str(m["id"]) for m in sa["measurements"] if m["running"]}
+    meters = {**sb["rig-meters"], **sa["rig-meters"]}
+    logged = set(sb["spl-logs"]) | set(sa["spl-logs"])
     # Across a restart a running meter's log goes on in a new run of the same file; with no
     # restart between the two snapshots the run in progress is the same one.
-    restarted = get(b, "daemon", "incarnation") != get(a, "daemon", "incarnation")
-    ids = sorted(set(lb) | set(la) | set(names), key=lambda k: int(k) if k.isdigit() else 0)
+    new_daemon = restarted(b, a)
+    ids = sorted(set(lb) | set(la) | set(meters), key=int)
     if not ids:
         r.ok("rig meter logs: no rig meter")
     for k in ids:
-        what = f"rig meter {k} ({names.get(k, '?')}) log"
+        m = meters.get(k)
+        what = f"rig meter {k} ({m['name'] if m else 'not a rig meter'}) log"
         fb, fa = lb.get(k), la.get(k)
+        if m is None:
+            r.not_checked("rig-logs", what, "rig-logs/session.json names it, but the daemon has no such rig meter")
+            continue
         if fb is None and fa is None:
-            r.ok(f"{what}: none, before and after")
+            if k in logged or m["kind"] == "spl":
+                r.not_checked("rig-logs", what, "an SPL meter the daemon logs, but rig-logs/session.json "
+                              "names no file for it, before and after")
+            else:
+                r.ok(f"{what}: none (a {m['kind']} meter keeps no log)")
             continue
         if fb is None or fa is None:
             r.diff(f"{what} file", fb["file"] if fb else "none", fa["file"] if fa else "none")
             continue
-        if fb["file"] != fa["file"]:
-            r.diff(f"{what} file", fb["file"], fa["file"])
-            continue
-        if fa.get("missing"):
-            r.diff(f"{what} file", fb["file"], "missing on disk")
-            continue
-        if fb.get("missing"):
-            r.diff(f"{what} file", "missing on disk", fa["file"])
-            continue
-        problems = []
-        if fb["format"] != fa["format"]:
-            problems.append(("format", fb["format"], fa["format"], ""))
-        # A meter running at the capture logs rows until the stop flushes them; one that
-        # was not adds none.
-        if restarted and k in running_b and fa["rows"] <= fb["rows"]:
-            problems.append(("rows", fb["rows"], fa["rows"], " (expected more)"))
-        elif fa["rows"] < fb["rows"]:
-            problems.append(("rows", fb["rows"], fa["rows"], " (fewer)"))
+        compare_one_log(r, what, fb, fa, k in running_b, k in running_a, new_daemon, True)
+        if "bands" in fb or "bands" in fa:
+            bb, ba = fb.get("bands"), fa.get("bands")
+            bwhat = f"rig meter {k} ({m['name']}) band log"
+            if bb is None or ba is None:
+                r.diff(f"{bwhat} file", bb["file"] if bb else "none", ba["file"] if ba else "none")
+            else:
+                compare_one_log(r, bwhat, bb, ba, k in running_b, k in running_a, new_daemon, False)
+
+
+def compare_one_log(r, what, fb, fa, ran, runs, new_daemon, with_run):
+    """One log file: the same file, its header unchanged, rows only added (more across a
+    restart of a meter that was running), and across a restart of a running meter a new run."""
+    if fb["file"] != fa["file"]:
+        r.diff(f"{what} file", fb["file"], fa["file"])
+        return
+    if fa.get("missing") or fb.get("missing"):
+        r.diff(f"{what} file", "missing on disk" if fb.get("missing") else fb["file"],
+               "missing on disk" if fa.get("missing") else fa["file"])
+        return
+    name = f"{what} {fa['file']}"
+    bad = False
+    if fb["format"] != fa["format"]:
+        r.diff(f"{name} header", fb["format"], fa["format"])
+        bad = True
+    # A meter running at the capture logs rows until the stop flushes them; one that was not
+    # adds none.
+    if new_daemon and ran and fa["rows"] <= fb["rows"]:
+        r.diff(f"{name} rows", fb["rows"], fa["rows"], " (expected more)")
+        bad = True
+    elif fa["rows"] < fb["rows"]:
+        r.diff(f"{name} rows", fb["rows"], fa["rows"], " (fewer)")
+        bad = True
+    runs_text = ""
+    if with_run:
         before_run = -1 if fb["highest_run"] is None else fb["highest_run"]
-        new_run = restarted and k in running_a
-        expect_run = before_run + 1 if new_run else before_run
         after_run = -1 if fa["highest_run"] is None else fa["highest_run"]
-        if after_run != expect_run:
-            note = " (expected +1; reopen the stream before compare)" if new_run else (
-                " (expected unchanged: no restart, or the meter is not running)")
-            problems.append(("run", run_name(before_run), run_name(after_run), note))
-        for field, x, y, note in problems:
-            r.diff(f"{what} {fa['file']} {field}", x, y, note)
-        if not problems:
-            r.ok(f"{what} {fa['file']}: rows {fb['rows']} → {fa['rows']}, "
-                 f"run {run_name(before_run)} → {run_name(after_run)}, {fb['size']} → {fa['size']} bytes")
+        if new_daemon and runs:
+            if after_run == before_run:
+                r.diff(f"{name} run", run_name(before_run), run_name(after_run),
+                       " (no new run on disk yet: rerun the compare in a few seconds; was the stream reopened?)")
+                bad = True
+            elif after_run < before_run:
+                r.diff(f"{name} run", run_name(before_run), run_name(after_run), " (went back)")
+                bad = True
+        elif after_run != before_run:
+            r.diff(f"{name} run", run_name(before_run), run_name(after_run),
+                   " (expected unchanged: no restart, or the meter is not running)")
+            bad = True
+        runs_text = f", run {run_name(before_run)} → {run_name(after_run)}"
+    if not bad:
+        r.ok(f"{name}: rows {fb['rows']} → {fa['rows']}{runs_text}, {fb['size']} → {fa['size']} bytes")
 
 
 def run_name(v):
@@ -693,29 +939,35 @@ def load(path):
     try:
         snap = read_json(path)
     except (OSError, ValueError) as e:
-        sys.exit(f"deploy-check: {path}: {e}")
-    if snap.get("format") != FORMAT or snap.get("version") != VERSION:
-        sys.exit(f"deploy-check: {path}: not a deploy-check capture of version {VERSION}")
+        raise Unusable(f"{path}: {e}")
+    if not isinstance(snap, dict) or snap.get("format") != FORMAT or snap.get("version") != VERSION:
+        raise Unusable(f"{path}: not a deploy-check capture of version {VERSION} (capture again with this script)")
     return snap
 
 
 def print_not_read(snap, skip):
     bad = 0
     for k, v in sorted(snap["errors"].items()):
-        if k in skip:
-            print(f"SKIPPED: {k} not read (--skip {k}): {v}")
+        check = k.split(":", 1)[1] if k.startswith("state:") else k
+        if check in skip:
+            print(f"SKIPPED: {k} not read (--skip {check}): {v}")
             continue
         print(f"NOT READ: {k}: {v}")
         bad += 1
     return bad
 
 
-def main(argv):
+def age_text(taken_at):
+    try:
+        t = datetime.datetime.fromisoformat(taken_at)
+    except (TypeError, ValueError):
+        return "age unknown"
+    s = int((datetime.datetime.now(datetime.timezone.utc) - t).total_seconds())
+    return f"{s // 3600} h {s % 3600 // 60} min ago" if s >= 3600 else f"{s // 60} min {s % 60} s ago"
+
+
+def parser():
     config, data = default_dirs()
-    passthrough = []
-    if "--" in argv:
-        i = argv.index("--")
-        argv, passthrough = argv[:i], argv[i + 1 :]
     p = argparse.ArgumentParser(
         prog="deploy-check.sh",
         usage=USAGE,
@@ -727,6 +979,7 @@ def main(argv):
     )
     p.add_argument("action", choices=["capture", "compare"])
     p.add_argument("file", help="the capture (written by capture, read by compare)")
+    p.add_argument("--force", action="store_true", help="capture: replace an existing capture file")
     p.add_argument("--ac2", default="ac2", help="the ac2 to run (default: ac2 on PATH)")
     p.add_argument("--remote", metavar="HOST[:PORT]", help="passed to ac2: a daemon on another host")
     p.add_argument("--key-dir", metavar="DIR", help="passed to ac2")
@@ -744,13 +997,28 @@ def main(argv):
                    help="compare: a new set-aside file matching GLOB (path in the config or data dir, or its name) is expected")
     p.add_argument("--skip", action="append", default=[], metavar="CHECK", choices=CHECKS,
                    help=f"a check expected not to be checkable: SKIPPED, not failed ({', '.join(CHECKS)})")
+    return p
+
+
+def run(argv):
+    extra = []
+    if "--" in argv:
+        i = argv.index("--")
+        argv, extra = argv[:i], argv[i + 1 :]
+    p = parser()
     args = p.parse_args(argv)
-    args.passthrough = passthrough
+    args.globals = []
+    for flag, value in (("--remote", args.remote), ("--key-dir", args.key_dir), ("--timeout", args.timeout)):
+        if value:
+            args.globals += [flag, value]
+    args.globals += checked_globals(extra)
     if args.action == "capture":
         compare_only = [args.expect_proto, args.expect_session_format, args.expect_rig_format,
                         args.expect_cal_format, args.expect_bound]
         if any(v is not None for v in compare_only) or args.allow_new:
-            p.error("--expect-* and --allow-new belong to compare")
+            raise Unusable("--expect-* and --allow-new belong to compare")
+        if os.path.exists(args.file) and not args.force:
+            raise Unusable(f"{args.file} exists: a capture is not replaced without --force")
         snap = snapshot(args)
         tmp = args.file + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
@@ -759,19 +1027,32 @@ def main(argv):
         os.replace(tmp, args.file)
         st = snap.get("state") or {}
         disk = snap.get("disk") or {}
-        print(f"captured {args.file}: PROTO {get(snap, 'daemon', 'proto')}, "
+        print(f"captured {args.file}: PROTO {(snap.get('daemon') or {}).get('proto')}, "
               f"{len(st.get('measurements') or [])} measurements, {len(st.get('traces') or [])} traces, "
-              f"{len(st.get('rig_meters') or {})} rig meters, {len(disk.get('rig_logs') or {})} rig meter logs"
+              f"{len(st.get('rig-meters') or {})} rig meters, {len(disk.get('rig_logs') or {})} rig meter logs"
               + ("" if snap["files"] else " (--no-files)"))
         return 1 if print_not_read(snap, args.skip) else 0
+    if args.force:
+        raise Unusable("--force belongs to capture")
     before = load(args.file)
+    print(f"capture: {args.file}, taken {before.get('taken_at')} ({age_text(before.get('taken_at'))}), "
+          f"by {before.get('ac2_version')}, daemon build {(before.get('daemon') or {}).get('build_id')}")
     after = snapshot(args)
     r = Report(set(args.skip))
     compare_daemon(r, args, before, after)
     compare_disk(r, args, before, after)
     c = r.counts
-    print(f"deploy-check: {c['ok']} ok, {c['DIFF']} DIFF, {c['NOT CHECKED']} NOT CHECKED, {c['SKIPPED']} SKIPPED")
+    warn = " (WARN: the daemon has not restarted since the capture)" if c["WARN"] else ""
+    print(f"deploy-check: {c['ok']} ok, {c['DIFF']} DIFF, {c['NOT CHECKED']} NOT CHECKED, {c['SKIPPED']} SKIPPED{warn}")
     return 1 if r.failed() else 0
+
+
+def main(argv):
+    try:
+        return run(argv)
+    except Unusable as e:
+        print(f"deploy-check: {e}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

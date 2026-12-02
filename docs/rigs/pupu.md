@@ -55,14 +55,15 @@ binaries in `~/ac2-test/bin`, the previous set in `~/ac2-test/bin.prev`. Wrap ev
 2. Ship: on each host `cd ~/ac2-test && rm -rf bin.prev bin.new && cp -a bin bin.prev && mkdir
    bin.new`, then `scp target/release/{ac2d,ac2,ac2-ui} mui@<host>:ac2-test/bin.new/`; to pupu
    also `scp tools/release/{deploy-check.sh,deploy_check.py} mui@192.168.9.27:ac2-test/bin.new/`.
-   Capture the state on pupu with the daemon still running (the old `ac2` talks to the old
-   daemon): `cd ~/ac2-test && bin.new/deploy-check.sh capture deploy-before.json --ac2 bin/ac2`.
-   It prints the counts and exits 0; a `NOT READ` line names what it could not read (an
-   `ac2` from before the script prints no PROTO: pass `--skip proto` to both calls then). The
-   on-disk checks need pupu's own files, so both calls run on pupu; if `bin/ac2 status` there
-   does not reach the daemon locally, give both `--remote 192.168.9.27` (its key pinned on pupu
-   with `ac2 auth pair`).
-3. Swap: on ketunkolo `pkill -x ac2-ui`; on pupu `systemctl --user stop ac2d` (SIGTERM: clean
+3. Capture, then swap. Capture the state on pupu just before the stop, with the daemon still
+   running (the old `ac2` talks to the old daemon):
+   `cd ~/ac2-test && bin.new/deploy-check.sh capture deploy-before.json --ac2 bin/ac2` (an
+   older capture there is not replaced without `--force`). It prints the counts and exits 0;
+   a `NOT READ` line names what it could not read (an `ac2` from before the script prints no
+   PROTO: pass `--skip proto` to both calls then). The on-disk checks need pupu's own files,
+   so both calls run on pupu; if `bin/ac2 status` there does not reach the daemon locally,
+   give both `--remote 192.168.9.27` (its key pinned on pupu with `ac2 auth pair`).
+   Then swap: on ketunkolo `pkill -x ac2-ui`; on pupu `systemctl --user stop ac2d` (SIGTERM: clean
    shutdown flushes the autosave and SPL logs), then `cp -f bin.new/* bin/` on both (`cp`, not a
    directory swap, keeps `ac2-jack-dut` in pupu's `bin/` for `tools/crosscheck`).
 4. Start the daemon on pupu: `systemctl --user start ac2d` (flags in
@@ -91,9 +92,15 @@ binaries in `~/ac2-test/bin`, the previous set in `~/ac2-test/bin.prev`. Wrap ev
    (`rig.json`, `calibrations.json`, autosave and rig-log `session.json`), the max level in force
    and its bound, each input's kind, mic and active curve and the calibrations, the rig meters
    (ids, names, limits), monitor at start, network, the stream, measurement and trace counts and
-   which run, each rig meter's log (same file, more rows, run number +1), damaged files the
-   daemon reports and any new `*.v<N>`, `*.damaged*`, `*.unnamed-files`, `*.unrestored` in
-   `~/.config/ac2` and `~/.local/share/ac2`. A change the deploy makes on purpose is stated, not
+   which run, each rig meter's log and band log (same file, same header, more rows, a new run
+   number; a new log file or a header change is always a `DIFF`), damaged files the daemon
+   reports, and any new set-aside name in `~/.config/ac2` and `~/.local/share/ac2`
+   (`*.v<N>`, `*.damaged*`, `*.unnamed-<t>`, `*.ended-<t>`, `*.unrestored`, `*.set-aside-<t>`, and
+   every entry added to a `*.damaged-files`, `*.unnamed-files` or `*.old-version-files`
+   directory). The compare first prints when the capture was taken and by which build; `WARN:
+   the daemon has not restarted since the capture` means the stop/start did not happen.
+   A rig meter's run reaches the disk a moment after the stream opens: a `DIFF` on its run
+   that says "rerun the compare in a few seconds" goes away on a rerun once the stream is open. A change the deploy makes on purpose is stated, not
    ignored: `--expect-proto N`, `--expect-session-format N`, `--expect-rig-format N`,
    `--expect-cal-format N`, `--expect-bound DBFS` (a new `--max-level`), `--allow-new
    'rig.json.v16*'` for a set-aside the deploy is known to make. Every `DIFF` and `NOT CHECKED`

@@ -1,6 +1,7 @@
 //! `tools/release/deploy-check.sh` run for real against a daemon on the simulated rig with
 //! its stores in a config and a data directory of the test's own: a capture compares clean
-//! with nothing changed (also across a restart), and each change it watches is named.
+//! with nothing changed (also across a restart), each change it watches is named, and what
+//! it cannot read fails as not checked.
 #![allow(clippy::unwrap_used)]
 
 use std::path::{Path, PathBuf};
@@ -8,7 +9,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use ac2_client::Endpoints;
-use ac2d::{AutosaveConfig, Handle, RigIdSource};
+use ac2d::{AutosaveConfig, DaemonConfig, Handle, RigIdSource};
 
 use super::common::{self, fake_backend, rig_on};
 
@@ -16,14 +17,19 @@ fn script() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/release/deploy-check.sh")
 }
 
-/// Whether python3 runs here; the script needs it. Said on stderr when it does not, so a
-/// host without it shows the test as not run rather than passed.
+/// Whether python3 runs here; the script needs it. Without it the test returns early, which
+/// the runner counts as passed: the line on stderr says it did not run, and under CI (`CI`
+/// set) a missing python3 fails the test instead, so CI never passes it unrun.
 fn have_python() -> bool {
     let ok = Command::new("python3")
         .arg("--version")
         .output()
         .is_ok_and(|o| o.status.success());
     if !ok {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "no python3 under CI; deploy-check.sh needs it"
+        );
         eprintln!("SKIPPED: no python3 on this host; deploy-check.sh needs it");
     }
     ok
@@ -31,7 +37,7 @@ fn have_python() -> bool {
 
 /// The two directories a host's daemon keeps its files in.
 struct Dirs {
-    _tmp: tempfile::TempDir,
+    tmp: tempfile::TempDir,
     config: PathBuf,
     data: PathBuf,
     keys: PathBuf,
@@ -47,7 +53,7 @@ impl Dirs {
             std::fs::create_dir_all(d).unwrap();
         }
         Self {
-            _tmp: tmp,
+            tmp,
             config,
             data,
             keys,
@@ -55,11 +61,15 @@ impl Dirs {
     }
 
     fn capture(&self) -> PathBuf {
-        self.config.parent().unwrap().join("before.json")
+        self.tmp.path().join("before.json")
     }
 
     /// A daemon on the fake backend storing what a host's daemon stores, where it does.
     fn daemon(&self) -> (Handle, Endpoints) {
+        self.daemon_with(|_| {})
+    }
+
+    fn daemon_with(&self, more: impl FnOnce(&mut DaemonConfig)) -> (Handle, Endpoints) {
         rig_on(fake_backend(), |cfg| {
             cfg.rig_settings = Some(self.config.join("rig.json"));
             cfg.cal_store = Some(self.config.join("calibrations.json"));
@@ -69,18 +79,23 @@ impl Dirs {
                 dir: self.data.join("autosave"),
                 restore: true,
             });
+            more(cfg);
         })
     }
 
     /// `deploy-check.sh <action> <capture> <extra…>` against the daemon at `ep`: exit code
     /// and stdout followed by stderr.
     fn run(&self, ep: &Endpoints, action: &str, extra: &[&str]) -> (i32, String) {
+        self.run_with(Path::new(env!("CARGO_BIN_EXE_ac2")), ep, action, extra)
+    }
+
+    fn run_with(&self, ac2: &Path, ep: &Endpoints, action: &str, extra: &[&str]) -> (i32, String) {
         let out = Command::new("bash")
             .arg(script())
             .arg(action)
             .arg(self.capture())
             .arg("--ac2")
-            .arg(env!("CARGO_BIN_EXE_ac2"))
+            .arg(ac2)
             .arg("--config-dir")
             .arg(&self.config)
             .arg("--data-dir")
@@ -89,7 +104,9 @@ impl Dirs {
             .arg("--")
             .arg("--key-dir")
             .arg(&self.keys)
-            .args(["--ctrl-endpoint", &ep.ctrl, "--data-endpoint", &ep.data])
+            .args(["--ctrl-endpoint", &ep.ctrl])
+            .arg(format!("--data-endpoint={}", ep.data))
+            .env("REAL_AC2", env!("CARGO_BIN_EXE_ac2"))
             .output()
             .unwrap();
         let text = format!(
@@ -100,16 +117,30 @@ impl Dirs {
         (out.status.code().unwrap_or(-1), text)
     }
 
-    /// The highest run in the rig meter's log mark, once one is there.
-    fn highest_run(&self) -> Option<u64> {
+    /// The rig meter's log file.
+    fn log(&self) -> Option<PathBuf> {
         let spl = self.data.join("rig-logs/spl");
-        let mark = std::fs::read_dir(spl)
+        std::fs::read_dir(spl)
             .ok()?
             .filter_map(Result::ok)
-            .find(|e| e.file_name().to_string_lossy().ends_with(".csv.mark"))?;
-        let v: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(mark.path()).ok()?).ok()?;
+            .map(|e| e.path())
+            .find(|p| p.extension().is_some_and(|x| x == "csv"))
+    }
+
+    /// The highest run in the rig meter's log mark, once one is there.
+    fn highest_run(&self) -> Option<u64> {
+        let mut mark = self.log()?.into_os_string();
+        mark.push(".mark");
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(mark).ok()?).ok()?;
         v["highest_run"].as_u64()
+    }
+
+    /// Waits up to 10 s for the rig log's mark to hold a run other than `run`.
+    async fn wait_run_past(&self, run: Option<u64>) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.highest_run() == run && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 }
 
@@ -127,21 +158,18 @@ async fn set_up(ep: &Endpoints, dirs: &Dirs) {
         &["meas", "new", "spl", "--input", "1", "--name", "Stage"],
     )
     .await;
-    ok(
-        ep,
-        &[
-            "spl",
-            "leq",
-            "set",
-            "--meas",
-            "Stage",
-            "--windows",
-            "1min",
-            "--limit",
-            "1min=99db",
-        ],
-    )
-    .await;
+    let leq = [
+        "spl",
+        "leq",
+        "set",
+        "--meas",
+        "Stage",
+        "--windows",
+        "1min",
+        "--limit",
+        "1min=99db",
+    ];
+    ok(ep, &leq).await;
     ok(ep, &["meas", "scope", "Stage", "rig"]).await;
     ok(ep, &["meas", "start", "Stage"]).await;
     ok(
@@ -152,7 +180,7 @@ async fn set_up(ep: &Endpoints, dirs: &Dirs) {
     ok(ep, &["meas", "start", "Room"]).await;
     ok(ep, &["trace", "target", "flat"]).await;
     for (label, top) in [("0deg", "1.5"), ("90deg", "-3")] {
-        let f = dirs.data.parent().unwrap().join(format!("{label}.frd"));
+        let f = dirs.tmp.path().join(format!("{label}.frd"));
         std::fs::write(&f, format!("20 0\n1000 0\n20000 {top}\n")).unwrap();
         let f = f.to_str().unwrap().to_owned();
         let args = [
@@ -178,12 +206,24 @@ fn assert_clean(code: i32, text: &str) {
     assert!(!text.contains("NOT CHECKED:"), "{text}");
 }
 
-fn assert_names(code: i32, text: &str, line: &str) {
+fn has_line(text: &str, kind: &str, part: &str) -> bool {
+    text.lines()
+        .any(|l| l.starts_with(&format!("{kind}: ")) && l.contains(part))
+}
+
+fn assert_names(code: i32, text: &str, part: &str) {
     assert_eq!(code, 1, "{text}");
     assert!(
-        text.lines()
-            .any(|l| l.starts_with("DIFF: ") && l.contains(line)),
-        "no DIFF line with {line:?} in:\n{text}"
+        has_line(text, "DIFF", part),
+        "no DIFF line with {part:?} in:\n{text}"
+    );
+}
+
+fn assert_not_checked(code: i32, text: &str, part: &str) {
+    assert_eq!(code, 1, "{text}");
+    assert!(
+        has_line(text, "NOT CHECKED", part),
+        "no NOT CHECKED line with {part:?} in:\n{text}"
     );
 }
 
@@ -204,15 +244,19 @@ async fn unchanged_is_clean_and_each_change_is_named() {
         text.contains("ok: rig meters (ids, names, limits): 1 Stage"),
         "{text}"
     );
+    let proto = format!("ok: PROTO {}", ac2_proto::PROTO_VERSION);
+    assert!(text.contains(&proto), "{text}");
+    // No restart between the two: said, and repeated in the summary.
+    assert!(has_line(&text, "WARN", "has not restarted"), "{text}");
     assert!(
-        text.contains(&format!("ok: PROTO {}", ac2_proto::PROTO_VERSION)),
+        text.contains("SKIPPED (WARN: the daemon has not restarted"),
         "{text}"
     );
 
     // Each change below stays, so every compare from here names it again with the next.
-    ok(&ep, &["gen", "ceiling", "-30dbfs"]).await;
+    ok(&ep, &["gen", "ceiling", "-30.25dbfs"]).await;
     let (code, text) = dirs.run(&ep, "compare", &[]);
-    assert_names(code, &text, "max level in force, -10.0 dBFS → -30.0 dBFS");
+    assert_names(code, &text, "max level in force, -10.0 dBFS → -30.25 dBFS");
 
     ok(
         &ep,
@@ -231,6 +275,10 @@ async fn unchanged_is_clean_and_each_change_is_named() {
     assert_names(code, &text, "input 1, ");
     assert!(text.contains("90deg"), "{text}");
 
+    ok(&ep, &["rig", "monitor-at-start", "on"]).await;
+    let (code, text) = dirs.run(&ep, "compare", &[]);
+    assert_names(code, &text, "monitor at start, off → on");
+
     // A stated expectation that does not hold is a difference too.
     let wrong = (ac2_proto::PROTO_VERSION + 1).to_string();
     let (code, text) = dirs.run(&ep, "compare", &["--expect-proto", &wrong]);
@@ -246,17 +294,31 @@ async fn new_set_aside_files_are_named_unless_allowed() {
     let dirs = Dirs::new();
     let (h, ep) = dirs.daemon();
     set_up(&ep, &dirs).await;
+    // A directory of set-aside logs there before the capture: what is added to it is new.
+    let unnamed = dirs.data.join("rig-logs.unnamed-files");
+    std::fs::create_dir_all(&unnamed).unwrap();
+    std::fs::write(unnamed.join("1-1.csv.unnamed-100"), b"#").unwrap();
     let (code, text) = dirs.run(&ep, "capture", &[]);
     assert_eq!(code, 0, "{text}");
 
     std::fs::write(dirs.config.join("rig.json.v16"), b"{}").unwrap();
     std::fs::write(dirs.config.join("calibrations.json.damaged-1"), b"{}").unwrap();
+    std::fs::write(unnamed.join("1-2.csv.ended-200"), b"#").unwrap();
+    std::fs::create_dir_all(dirs.data.join("autosave.set-aside-300")).unwrap();
+    std::fs::write(dirs.data.join("rig-logs/spl/9-9.csv.unnamed-400"), b"#").unwrap();
     let (code, text) = dirs.run(&ep, "compare", &[]);
-    assert_names(code, &text, "set-aside file, none → config:rig.json.v16");
-    assert_names(
-        code,
-        &text,
-        "set-aside file, none → config:calibrations.json.damaged-1",
+    for name in [
+        "config:rig.json.v16",
+        "config:calibrations.json.damaged-1",
+        "data:rig-logs.unnamed-files/1-2.csv.ended-200",
+        "data:autosave.set-aside-300",
+        "data:rig-logs/spl/9-9.csv.unnamed-400",
+    ] {
+        assert_names(code, &text, &format!("set-aside file, none → {name}"));
+    }
+    assert!(
+        !text.contains("1-1.csv.unnamed-100"),
+        "there before: {text}"
     );
 
     let (code, text) = dirs.run(&ep, "compare", &["--allow-new", "rig.json.v16*"]);
@@ -283,30 +345,140 @@ async fn an_unreachable_daemon_is_not_checked_and_fails() {
 
     // No daemon answers: a short reply deadline keeps the test short.
     let (code, text) = dirs.run(&ep, "compare", &["--timeout", "200ms"]);
-    assert_eq!(code, 1, "{text}");
-    assert!(
-        text.contains("NOT CHECKED: max level in force: after:"),
-        "{text}"
-    );
+    assert_not_checked(code, &text, "max level in force: after:");
     assert!(!text.contains("ok: max level"), "{text}");
     // The on-disk items need no daemon; the logs do, to know which meters run.
     assert!(text.contains("ok: rig.json format"), "{text}");
-    assert!(text.contains("NOT CHECKED: rig meter logs"), "{text}");
+    assert_not_checked(code, &text, "rig meter logs");
 
     // Named as expected, a check that cannot be made is reported and does not fail; one
     // not named still does.
-    let (code, text) = dirs.run(
-        &ep,
-        "compare",
-        &["--timeout", "200ms", "--no-files", "--skip", "proto"],
-    );
+    let extra = ["--timeout", "200ms", "--no-files", "--skip", "proto"];
+    let (code, text) = dirs.run(&ep, "compare", &extra);
     assert!(text.contains("SKIPPED: rig-logs (--no-files)"), "{text}");
     assert!(text.contains("SKIPPED: PROTO (--skip proto"), "{text}");
     assert_eq!(code, 1, "{text}");
 }
 
+/// An `ac2` whose `state dump` lost a field and holds null for another: each check that
+/// needs one is not checked, never an `ok` of two missing values.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_field_missing_from_the_state_is_not_checked() {
+    if !have_python() {
+        return;
+    }
+    let dirs = Dirs::new();
+    let (h, ep) = dirs.daemon();
+    set_up(&ep, &dirs).await;
+    let (code, text) = dirs.run(&ep, "capture", &[]);
+    assert_eq!(code, 0, "{text}");
+
+    let doctored = dirs.tmp.path().join("ac2-doctored");
+    std::fs::write(
+        &doctored,
+        "#!/bin/sh\n\
+         if [ \"$2\" = state ]; then\n\
+         \"$REAL_AC2\" \"$@\" | python3 -c 'import json, sys\n\
+         d = json.load(sys.stdin)\n\
+         del d[\"state\"][\"generator\"][\"ceiling\"]\n\
+         d[\"state\"][\"rig\"][\"monitor_at_start\"] = None\n\
+         json.dump(d, sys.stdout)'\n\
+         else exec \"$REAL_AC2\" \"$@\"; fi\n",
+    )
+    .unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&doctored, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let (code, text) = dirs.run_with(&doctored, &ep, "compare", &["--no-files"]);
+    assert_not_checked(
+        code,
+        &text,
+        "max level in force: after: `state dump`: no `generator.ceiling`",
+    );
+    assert_not_checked(
+        code,
+        &text,
+        "monitor at start: after: `state dump`: `rig.monitor_at_start` is null",
+    );
+    assert!(text.contains("ok: max level bound"), "{text}");
+    h.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn unusable_arguments_and_captures_exit_2() {
+    if !have_python() {
+        return;
+    }
+    let dirs = Dirs::new();
+    let (h, ep) = dirs.daemon();
+    let (code, text) = dirs.run(&ep, "capture", &[]);
+    assert_eq!(code, 0, "{text}");
+    // A capture is not replaced by accident.
+    let (code, text) = dirs.run(&ep, "capture", &[]);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("without --force"), "{text}");
+    let (code, text) = dirs.run(&ep, "capture", &["--force"]);
+    assert_eq!(code, 0, "{text}");
+
+    // A capture of another version of the script.
+    let mut v: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dirs.capture()).unwrap()).unwrap();
+    v["version"] = serde_json::json!(1);
+    std::fs::write(dirs.capture(), v.to_string()).unwrap();
+    let (code, text) = dirs.run(&ep, "compare", &[]);
+    assert_eq!(code, 2, "{text}");
+    assert!(
+        text.contains("not a deploy-check capture of version"),
+        "{text}"
+    );
+
+    // After `--` only ac2's global options.
+    let out = Command::new("bash")
+        .arg(script())
+        .args(["compare", "x.json", "--", "gen", "sine"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("after `--` only"),
+        "{out:?}"
+    );
+    h.shutdown();
+}
+
+/// Another rig answering, or a daemon started with another bound: named, unless the bound
+/// is stated as expected.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn another_rig_or_bound_is_named() {
+    if !have_python() {
+        return;
+    }
+    let dirs = Dirs::new();
+    let (h, ep) = dirs.daemon();
+    let (code, text) = dirs.run(&ep, "capture", &[]);
+    assert_eq!(code, 0, "{text}");
+    h.shutdown();
+
+    let (h, ep) = dirs.daemon_with(|cfg| {
+        cfg.rig_id = RigIdSource::Ephemeral;
+        cfg.max_level_dbfs = -20.0;
+    });
+    let (code, text) = dirs.run(&ep, "compare", &[]);
+    assert_names(code, &text, "rig id, ");
+    assert_names(code, &text, "max level bound, -10.0 dBFS → -20.0 dBFS");
+    let (code, text) = dirs.run(&ep, "compare", &["--expect-bound", "-20"]);
+    assert!(
+        text.contains("ok: max level bound -20.0 dBFS (expected; was -10.0 dBFS)"),
+        "{text}"
+    );
+    assert_names(code, &text, "rig id, ");
+    h.shutdown();
+}
+
 /// The deploy: capture, stop, start, reopen the stream, compare. The rig meter's log goes
-/// on in the same file with the rows the stop flushed and one run more.
+/// on in the same file with the rows the stop flushed and one run more; a compare before the
+/// stream is reopened names the run not advanced, and a log cut short is named.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn restart_with_nothing_changed_is_clean() {
     if !have_python() {
@@ -331,21 +503,33 @@ async fn restart_with_nothing_changed_is_clean() {
     let (h, ep) = dirs.daemon();
     let (code, text) = dirs.run(&ep, "compare", &[]);
     assert_names(code, &text, "stream, open on fake");
+    assert_names(code, &text, "rerun the compare in a few seconds");
     ok(&ep, &["stream", "open", "--backend", "fake", "--in", "1-4"]).await;
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while dirs.highest_run() == run && Instant::now() < deadline {
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    dirs.wait_run_past(run).await;
     let (code, text) = dirs.run(&ep, "compare", &[]);
     assert_clean(code, &text);
-    assert!(text.contains("restarted"), "{text}");
+    assert!(!text.contains("WARN"), "{text}");
     assert!(text.contains("ok: rig meter 1 (Stage) log"), "{text}");
-    assert!(
-        text.contains(&format!(
-            "ok: session format (autosave/session.json) {}",
-            ac2_traces::session::VERSION
-        )),
-        "{text}"
+    let session = format!(
+        "ok: session format (autosave/session.json) {}",
+        ac2_traces::session::VERSION
     );
+    assert!(text.contains(&session), "{text}");
+
+    // The log cut back to its header lines after a capture that counted rows in it.
+    let (code, text) = dirs.run(&ep, "capture", &["--force"]);
+    assert_eq!(code, 0, "{text}");
+    let log = dirs.log().unwrap();
+    let body = std::fs::read_to_string(&log).unwrap();
+    let head: String = body
+        .lines()
+        .take_while(|l| l.starts_with('#'))
+        .chain(body.lines().find(|l| !l.starts_with('#')))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(&log, head).unwrap();
+    let (code, text) = dirs.run(&ep, "compare", &[]);
+    assert_names(code, &text, "rows, ");
+    assert_names(code, &text, "(fewer)");
     h.shutdown();
 }
