@@ -721,7 +721,14 @@ fn a_damaged_file_that_cannot_be_kept_stays_and_nothing_is_stored() {
     mode(dir.path(), 0o755);
     assert_eq!(c, good());
     let e = s.check().expect_err("read-only");
-    assert!(e.msg.contains("in force but not stored"), "{}", e.msg);
+    assert!(
+        e.msg
+            .contains("was damaged; what was recovered is in force but cannot be stored"),
+        "{}",
+        e.msg
+    );
+    assert_eq!(e.msg.matches("free space").count(), 1, "{}", e.msg);
+    s.check_readable().expect("in force");
     assert_eq!(s.take_damage().expect("damage").set_aside_as, None);
     assert_eq!(std::fs::read(&path).expect("file"), TORN);
     assert_eq!(kept(dir.path()), names);

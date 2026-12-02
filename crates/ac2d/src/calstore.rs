@@ -109,8 +109,8 @@ impl InputCal {
 #[derive(Debug)]
 pub(crate) struct CalStore {
     path: Option<PathBuf>,
-    /// Why the file could not be read; the store is then read-only.
-    unreadable: Option<String>,
+    /// Why nothing may be written; the store is then read-only.
+    read_only: Option<ReadOnly>,
     curves: Curves,
     /// The file was damaged at start and kept as a copy.
     damage: Option<crate::damage::Damage>,
@@ -118,6 +118,17 @@ pub(crate) struct CalStore {
     /// never kept as the previous copy, which holds what was recovered, until a write
     /// replaces it.
     damaged_in_place: bool,
+}
+
+/// Why the calibration store may not be written.
+#[derive(Debug)]
+enum ReadOnly {
+    /// The file could not be read: a write would replace what was not read, and nothing
+    /// from it is in force.
+    Unreadable(String),
+    /// The file was damaged and what was recovered is in force, but the damaged file could
+    /// not be kept beside it: a write would replace the only copy of it.
+    NotStored(String),
 }
 
 /// Validates a mic name: 1 … 64 characters, no control characters, no surrounding space.
@@ -178,7 +189,7 @@ impl CalStore {
     pub(crate) fn memory() -> Self {
         Self {
             path: None,
-            unreadable: None,
+            read_only: None,
             curves: HashMap::new(),
             damage: None,
             damaged_in_place: false,
@@ -192,12 +203,13 @@ impl CalStore {
 
     /// Reads `path`. Missing → empty. Another format version → set aside, empty. Damaged
     /// (torn, garbage) → the previous copy read, else empty, and the file kept as damaged
-    /// and replaced by that ([`Self::replace_damaged`]). A file that cannot be read at all,
-    /// or moved → empty and read-only.
+    /// and replaced by that ([`Self::replace_damaged`]); when it cannot be kept, what was
+    /// recovered is in force and the store read-only. A file that cannot be read at all, or
+    /// set aside → empty and read-only.
     pub(crate) fn open(path: &Path) -> (Self, Contents) {
         let mut store = Self {
             path: Some(path.to_owned()),
-            unreadable: None,
+            read_only: None,
             curves: HashMap::new(),
             damage: None,
             damaged_in_place: false,
@@ -305,10 +317,9 @@ impl CalStore {
                 self.curves = curves;
                 reason = format!(
                     "{reason}, and it may not have been kept aside ({e}); what was read is in \
-                     force but not stored, the file left as it is — free space or make its \
-                     directory writable, then restart ac2d"
+                     force but not stored, the file left as it is"
                 );
-                self.unreadable = Some(reason.clone());
+                self.read_only = Some(ReadOnly::NotStored(reason.clone()));
                 None
             }
         };
@@ -330,24 +341,50 @@ impl CalStore {
                 p.display()
             );
         }
-        self.unreadable = Some(reason);
+        self.read_only = Some(ReadOnly::Unreadable(reason));
     }
 
-    /// Ok unless the file could not be read at start.
+    /// Ok unless the store is read-only: the file could not be read at start, or what was
+    /// recovered from a damaged one cannot be stored.
     pub(crate) fn check(&self) -> Result<(), ProtoError> {
-        match (&self.unreadable, &self.path) {
-            (Some(reason), Some(path)) => Err(perr_detail(
-                ErrorCode::Refused,
+        let (Some(ro), Some(path)) = (&self.read_only, &self.path) else {
+            return Ok(());
+        };
+        let (msg, reason) = match ro {
+            ReadOnly::Unreadable(reason) => (
                 format!(
                     "calibration store {} is unreadable ({reason}); it is never overwritten — \
                      fix or move it away and restart ac2d",
                     path.display()
                 ),
-                ErrorDetail::CalStore {
-                    path: path.display().to_string(),
-                    reason: reason.clone(),
-                },
-            )),
+                reason,
+            ),
+            ReadOnly::NotStored(reason) => (
+                format!(
+                    "calibration store {} was damaged; what was recovered is in force but \
+                     cannot be stored ({reason}); leave the file where it is, free space or \
+                     make its directory writable, then restart ac2d",
+                    path.display()
+                ),
+                reason,
+            ),
+        };
+        Err(perr_detail(
+            ErrorCode::Refused,
+            msg,
+            ErrorDetail::CalStore {
+                path: path.display().to_string(),
+                reason: reason.clone(),
+            },
+        ))
+    }
+
+    /// Ok unless the file could not be read at start: the store is then empty in place of
+    /// the file's calibrations, and an empty list would read as none kept. Recovered
+    /// calibrations that cannot be stored are in force and read as usual.
+    pub(crate) fn check_readable(&self) -> Result<(), ProtoError> {
+        match self.read_only {
+            Some(ReadOnly::Unreadable(_)) => self.check(),
             _ => Ok(()),
         }
     }

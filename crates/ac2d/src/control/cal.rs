@@ -755,7 +755,7 @@ impl Control {
     }
 
     pub(super) fn cal_list(&self) -> Result<ReplyBody, ProtoError> {
-        self.cal.check()?;
+        self.cal.check_readable()?;
         let st = self.store.state();
         Ok(ReplyBody::Calibrations {
             calibrations: st.calibrations.clone(),

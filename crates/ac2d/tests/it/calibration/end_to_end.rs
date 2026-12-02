@@ -418,3 +418,71 @@ async fn a_damaged_store_is_set_aside_and_a_new_one_written() {
         .await
         .unwrap();
 }
+
+/// A torn store whose damaged copy cannot be made (the directory read-only): what its
+/// previous copy holds is in force and listed, and every change is refused with words that
+/// say so.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_recovered_store_that_cannot_be_stored_lists_and_refuses_changes() {
+    use std::os::unix::fs::PermissionsExt;
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path().join("calibrations.json");
+    let import = |mic: &str| {
+        Command::CalCurveImport(ac2_proto::CalCurveImportArgs {
+            mic: mic.into(),
+            label: None,
+            file_name: "c.txt".into(),
+            content: Blob(CURVE.as_bytes().to_vec()),
+            channel: None,
+        })
+    };
+    let h = start(&store);
+    let c = connect(&h).await;
+    c.call(import("M30")).await.unwrap();
+    drop(c);
+    tokio::task::spawn_blocking(move || h.shutdown())
+        .await
+        .unwrap();
+    std::fs::copy(&store, dir.path().join("calibrations.json.prev")).unwrap();
+    std::fs::write(&store, b"{\"format\": \"ac2-calibr").unwrap();
+    let mode =
+        |m: u32| std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o555);
+    // Restores the mode however the test ends, so the directory can be removed.
+    struct Writable<'a>(&'a std::path::Path);
+    impl Drop for Writable<'_> {
+        fn drop(&mut self) {
+            let _ = std::fs::set_permissions(self.0, std::fs::Permissions::from_mode(0o755));
+        }
+    }
+    let _guard = Writable(dir.path());
+    // Root writes anyway: nothing to test then.
+    if std::fs::write(dir.path().join("probe"), b"").is_ok() {
+        return;
+    }
+    let h = start(&store);
+    let c = connect(&h).await;
+    let r = c.call(Command::CalList).await.unwrap();
+    let ReplyBody::Calibrations { mics, .. } = r else {
+        panic!("{r:?}");
+    };
+    assert_eq!(mics.len(), 1);
+    assert_eq!(mics[0].name, "M30");
+    let e = c.call(import("M50")).await.unwrap_err();
+    let ClientError::Daemon(p) = e else {
+        panic!("{e:?}");
+    };
+    assert_eq!(p.code, ErrorCode::Refused);
+    assert!(
+        p.msg
+            .contains("was damaged; what was recovered is in force but cannot be stored"),
+        "{}",
+        p.msg
+    );
+    drop(c);
+    tokio::task::spawn_blocking(move || h.shutdown())
+        .await
+        .unwrap();
+}
