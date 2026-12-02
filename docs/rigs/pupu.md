@@ -60,7 +60,9 @@ binaries in `~/ac2-test/bin`, the previous set in `~/ac2-test/bin.prev`. Wrap ev
    `cd ~/ac2-test && bin.new/deploy-check.sh capture deploy-before.json --ac2 bin/ac2` (an
    older capture there is not replaced without `--force`). It prints the counts and exits 0;
    a `NOT READ` line names what it could not read (an `ac2` from before the script prints no
-   PROTO: pass `--skip proto` to both calls then). The on-disk checks need pupu's own files,
+   PROTO: pass `--skip proto` to both calls then; a daemon before PROTO 112 has no resume
+   stream at start: at the deploy that brings 112, pass `--skip resume-stream-at-start` to
+   both calls). The on-disk checks need pupu's own files,
    so both calls run on pupu; if `bin/ac2 status` there does not reach the daemon locally,
    give both `--remote 192.168.9.27` (its key pinned on pupu with `ac2 auth pair`).
    Then swap: on ketunkolo `pkill -x ac2-ui`; on pupu `systemctl --user stop ac2d` (SIGTERM: clean
@@ -89,7 +91,8 @@ binaries in `~/ac2-test/bin`, the previous set in `~/ac2-test/bin.prev`. Wrap ev
    It reopens nothing after a `stream close`, and a stream that does not open as stored (the
    journal says why) opens nothing with outputs: it is tried for two minutes after the start
    (`ac2 status` *at start*: "resuming: waiting for …"); on "not resumed", open it by hand
-   (from ketunkolo):
+   (from ketunkolo). A JACK server restarted at another rate or buffer size is "does not open
+   as stored" too, until a client opens the stream at the new one:
    `bin/ac2 --remote 192.168.9.27 stream open --backend jack --in 1-8 --outputs 6 --loopback-out 5 --loopback-in 7 --mic "1=MM1 34804" --mic "2=Vilppu behringer #3"`.
    Use the inputs and outputs the operator had (lately `--in 1-10`; the old autosave's
    `session.json` records them). Restored measurements resume.

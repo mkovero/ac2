@@ -20,7 +20,7 @@ import subprocess
 import sys
 
 FORMAT = "ac2-deploy-check"
-VERSION = 2
+VERSION = 3
 
 USAGE = """\
 deploy-check.sh capture <file> [--force] [options] [-- <ac2 global args>]

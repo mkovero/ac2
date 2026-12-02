@@ -4259,16 +4259,17 @@ A stream that does not open as stored (the device gone or with fewer channels) n
 something else with outputs: with monitor at start on, its capture-only open stands in so the
 rig meters meter; otherwise the audio stays closed and the stored stream is tried again (1 s
 doubling to 30 s) for two minutes after the start, while no device preview is open, until it
-opens or someone opens or closes a stream; after that, open the stream by hand. The stored
-stream is kept for the next start either way. A rig settings file that cannot be written
-(a read-only or full disk) shows as a warning on the open or close: the change is in force
-but a restart would still reopen what the file holds, which the status rows say, until the
-daemon manages to write it; a daemon that starts unable to write the file resumes nothing.
-The daemon's journal says what was reopened, or why not; `ac2 status` (AUDIO, *at start*),
-`ac2 rig status` and the Settings row say what a restart reopens and, after a start, how the
-attempts go ("resuming: waiting for hw:UMC1820, 87 s left", "not resumed: … open the
-stream by hand"). An input from another rig that is not up waits for that rig and does not
-hold the local inputs back.
+opens or someone opens or closes a stream; after that, open the stream by hand (with monitor at
+start on, its capture-only open takes over then and keeps waiting for the device, so the rig
+meters meter whenever it comes). The stored stream is kept for the next start either way. A rig
+settings file that cannot be written (a read-only or full disk) shows as a warning on every open
+or close until it is written: the change is in force but a restart would still reopen what the
+file holds, which the status rows say, until the daemon manages to write it; a daemon that
+starts unable to write the file resumes nothing. The daemon's journal says what was reopened, or
+why not; `ac2 status` (AUDIO, *at start*), `ac2 rig status` and the Settings row say what a
+restart reopens and, after a start, how the attempts go ("resuming: waiting for hw:UMC1820, up
+to 120 s after the start", "not resumed: … open the stream by hand"). An input from another rig
+that is not up waits for that rig and does not hold the local inputs back.
 
 From the terminal:
 
