@@ -1,8 +1,9 @@
 """Checks of convert.py: `python3 -I tools/proto-next/test_convert.py`.
 
 `samples/old` holds a file of every format the converter converts, as the 105 daemon wrote
-them (a raw-capture sidecar as the 106 daemon wrote it; the logs: as a 107 daemon before
-`rtc` wrote them); `samples/new` what the converter makes of them, which the 111 daemon loads
+them (a raw-capture sidecar as the 106 daemon wrote it; the logs: as a 111, 112 or 113 daemon
+wrote them, one row of every clock they knew); `samples/new` what the converter makes of
+them, which the 114 daemon loads
 whole and whose logs it continues (`crates/ac2d/tests/it/converted.rs`, which also writes
 both logs from this build's format code).
 """
@@ -262,21 +263,19 @@ class Logs(unittest.TestCase):
         names = [os.path.basename(p) for p in log_backups(self.spl)]
         self.assertEqual(
             names,
-            ["1-1.csv.v3-1795867200", "1-1.csv.v3-1795867200-2", "1-1.csv.v3-1795867200-3"],
+            ["1-1.csv.v4-1795867200", "1-1.csv.v4-1795867200-2", "1-1.csv.v4-1795867200-3"],
         )
         self.assertTrue(all(set_aside_shaped(n) for n in names), names)
         band = log_backups(os.path.join(self.d, "spl", "1-1.bands.csv"))
-        self.assertEqual([os.path.basename(p) for p in band], ["1-1.bands.csv.v2-1795867200"])
+        self.assertEqual([os.path.basename(p) for p in band], ["1-1.bands.csv.v3-1795867200"])
 
-    def test_only_the_first_line_changes_and_a_torn_row_stays(self):
-        torn = read(self.spl) + b"9,0,2026-11-25T12:\x00\xff"
-        with open(self.spl, "wb") as f:
-            f.write(torn)
+    def test_the_clock_column_becomes_two_and_a_torn_row_stays(self):
+        tail = b"9,0,2026-11-25T12:\x00\xff"
+        with open(self.spl, "ab") as f:
+            f.write(tail)
         os.chmod(self.spl, 0o640)
         self.assertEqual(convert.main(["--logs", self.d]), 0)
-        new = read(self.spl)
-        self.assertTrue(new.startswith(b"# ac2 spl log v4\n"))
-        self.assertEqual(new.split(b"\n", 1)[1], torn.split(b"\n", 1)[1])
+        self.assertEqual(read(self.spl), read(os.path.join(NEW, "logs/spl/1-1.csv")) + tail)
         self.assertEqual(os.stat(self.spl).st_mode & 0o777, 0o640)
         self.assertEqual(os.stat(log_backups(self.spl)[0]).st_mode & 0o777, 0o640)
 
@@ -292,6 +291,52 @@ class Logs(unittest.TestCase):
         self.assertEqual(listing(self.d), sorted(before))
         self.assertEqual(read(mark), b"ac2 log mark v1\n")
         self.assertEqual(read(other), b"a,b\n1,2\n")
+
+    def test_every_old_clock_has_its_two_columns(self):
+        self.assertEqual(convert.main(["--logs", self.d]), 0)
+        for name in LOGS:
+            rows = [
+                r.split(b",")
+                for r in read(os.path.join(self.d, name.split("/", 1)[1])).splitlines()
+                if r[:1].isdigit()
+            ]
+            old = [
+                r.split(b",")[4]
+                for r in read(os.path.join(OLD, name)).splitlines()
+                if r[:1].isdigit()
+            ]
+            self.assertEqual(sorted(old), sorted(convert.CLOCKS), name)
+            self.assertEqual(
+                [b",".join(r[4:6]) for r in rows], [convert.CLOCKS[c] for c in old], name
+            )
+
+    def test_a_clock_outside_the_old_six_is_refused_with_its_line(self):
+        band = os.path.join(self.d, "spl", "1-1.bands.csv")
+        for p, line in [(self.spl, 9), (band, 10)]:
+            lines = read(p).split(b"\n")
+            f = lines[line - 1].split(b",")
+            f[4] = b"maybe"
+            lines[line - 1] = b",".join(f)
+            with open(p, "wb") as out:
+                out.write(b"\n".join(lines))
+        before = {f: read(os.path.join(self.d, f)) for f in listing(self.d)}
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(convert.main(["--logs", self.d]), 1)
+        self.assertIn(f"{self.spl}: line 9: clock `maybe`", err.getvalue())
+        self.assertIn(f"{band}: line 10: clock `maybe`", err.getvalue())
+        self.assertEqual({f: read(os.path.join(self.d, f)) for f in listing(self.d)}, before)
+
+    def test_a_log_already_in_the_new_version_is_reported_and_left_alone(self):
+        shutil.rmtree(self.d)
+        shutil.copytree(os.path.join(NEW, "logs"), self.d)
+        before = {f: read(os.path.join(self.d, f)) for f in listing(self.d)}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(convert.main(["--logs", self.d]), 0)
+        self.assertIn(f"{self.spl}: already converted", out.getvalue())
+        self.assertIn(f"{self.d}: {len(LOGS)} already converted", out.getvalue())
+        self.assertEqual({f: read(os.path.join(self.d, f)) for f in listing(self.d)}, before)
 
     def test_a_log_of_another_version_is_refused_untouched(self):
         v2 = b"# ac2 spl log v2\n# meas: 1\n"

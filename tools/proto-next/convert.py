@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""One-shot converter of a host's stored files to the PROTO 111 shapes.
+"""One-shot converter of a host's stored files to the PROTO 114 shapes.
 
-Run once per host with the old daemon stopped, before the first start of a 111 daemon
-(a 105 host's files, a 106 host's rig.json, recordings and logs, a 107, 108 or 109
-host's rig.json and recordings, and a 110 host's rig.json alike). A 105 host takes every option:
+Run once per host with the old daemon stopped, before the first start of a 114 daemon.
+A 111, 112 or 113 host takes `--logs` alone: of its files only the SPL and band logs changed.
+Its rig.json (format 17 on a 111 host, 18 on a 112 or 113 one) is not this tool's: the daemon
+itself reads the one format before its own and rewrites it (17 -> 18, keeping the original
+beside it), and `--rig` here stops at 17. The options below are the earlier rounds', kept
+for a host that missed one: a 105 host took every option:
 
     python3 tools/proto-next/convert.py --rig ~/.config/ac2/rig.json \
         --cal ~/.config/ac2/calibrations.json --plans ~/.local/share/ac2/plans \
@@ -84,13 +87,19 @@ be set aside by the new daemon. A directory with every file already converted pr
   each timeline change, stamped with revision 0 and no lease, as a state from before the
   daemon stamped them. The WAV beside it is not touched. A version-3 sidecar (a 105 capture) is refused: those are not converted
   (keep the WAV).
-- SPL logs v3 -> v4 and band logs v2 -> v3 (every `*.csv` under a `--logs` directory whose
-  first line names one; of any file only the first line, at most 4 KiB, is read to tell):
-  the first line alone. The new version adds clock values (`rtc`, `synced_rtc`) and
-  changes no row, so every row keeps its clock; the `.mark` beside a log has its own
-  version and is left alone. The rows are streamed into the new file, never read whole
+- SPL logs v4 -> v5 and band logs v3 -> v4 (every `*.csv` under a `--logs` directory whose
+  first line names one; of any file only the first line, at most 4 KiB, is read to tell;
+  a log of v3 or v2, which no 111, 112 or 113 host keeps, is refused). The one `clock` column
+  becomes two, `system_time,board_clock`, in the column line and every row: `synced` ->
+  `corrected,none`, `synced_rtc` -> `corrected,agrees`, `unsynced` -> `not corrected,none`,
+  `rtc` -> `not corrected,agrees`, `derived` -> `counted back,none`, `not_stated` ->
+  `not stated,none`; nothing else in a row changes. A row with any other clock value is
+  refused with its line named, the log left as it was (every row is checked before
+  anything is written). A torn last row (no newline) stays the bytes it was: the daemon
+  cuts it off before its next append. The `.mark` beside a log has its own version and is
+  left alone. The rows are streamed into the new file, never read whole
   (a log grows by a row a second, gigabytes on a meter that runs for years). The original
-  is kept as `<name>.v3-<unix seconds>` (band: `.v2-`, `-2`, `-3`, … when taken), the name
+  is kept as `<name>.v4-<unix seconds>` (band: `.v3-`, `-2`, `-3`, … when taken), the name
   the daemon gives a file it sets aside: a hard link to the original. The new file is a new
   inode and the old one lives on through the backup, so every converted log is on disk
   twice (three times where the filesystem has no hard links: the original is then copied
@@ -665,8 +674,25 @@ def rewrite_auth(path, _convert, keep_suffix=PRE106):
     return CONVERTED
 
 
-# First line of each log kind: (version the 107 and 108 daemons read, version this converts from).
-LOG_HEADERS = {"# ac2 spl log v": (4, 3), "# ac2 band log v": (3, 2)}
+# First line of each log kind: (version the 114 daemon reads, version this converts from).
+LOG_HEADERS = {"# ac2 spl log v": (5, 4), "# ac2 band log v": (4, 3)}
+
+# Both logs' columns up to the old one-column clock, and what takes their place.
+OLD_COLUMNS = b"second,run,start_utc,start_ns,clock,"
+NEW_COLUMNS = b"second,run,start_utc,start_ns,system_time,board_clock,"
+
+# The old clock words and the two columns each becomes, in the words the new daemon writes.
+# Lossless: each old value named one system time and whether the board clock agreed.
+CLOCKS = {
+    b"synced": b"corrected,none",
+    b"synced_rtc": b"corrected,agrees",
+    b"unsynced": b"not corrected,none",
+    b"rtc": b"not corrected,agrees",
+    b"derived": b"counted back,none",
+    b"not_stated": b"not stated,none",
+}
+# Columns before the clock in both logs.
+CLOCK_AT = 4
 
 
 def convert_log(first):
@@ -706,8 +732,46 @@ def rewrite_log(path, _convert, _keep):
     if new == "":
         return None
     tag = "v" + first[:-1].decode("utf-8").rsplit("v", 1)[1]
+    # Every row is checked before anything is written: a value outside the old six is
+    # refused with the log left as it was and no backup made.
+    with open(path, "rb") as f:
+        f.seek(len(first))
+        for _ in log_rows(f, 2):
+            pass
     write_log(path, new.encode("utf-8") + b"\n", len(first), keep_log(tag))
     return CONVERTED
+
+
+def log_rows(src, line):
+    """The lines of a log after its first (line `line` on), the clock column split in two:
+    the header comments as they are, the column line and every whole row rewritten. A last
+    line without its newline is a torn row, which the daemon cuts off before its next
+    append: it stays the bytes it was. Raises ValueError naming the line of a column line or
+    row that is not of the old shape, or of a clock that is none of the old six."""
+    columns = False
+    for raw in src:
+        if not raw.endswith(b"\n"):
+            yield raw
+            return
+        if not columns:
+            if raw.startswith(b"#"):
+                yield raw
+            elif raw.startswith(OLD_COLUMNS):
+                columns = True
+                yield NEW_COLUMNS + raw[len(OLD_COLUMNS):]
+            else:
+                raise ValueError(f"line {line}: no `{OLD_COLUMNS.decode()}` column line")
+        else:
+            fields = raw.split(b",", CLOCK_AT + 1)
+            clock = CLOCKS.get(fields[CLOCK_AT]) if len(fields) > CLOCK_AT + 1 else None
+            if clock is None:
+                shown = fields[CLOCK_AT][:40] if len(fields) > CLOCK_AT else b""
+                raise ValueError(
+                    f"line {line}: clock `{shown.decode('utf-8', 'replace')}` is none of "
+                    f"{', '.join(k.decode() for k in CLOCKS)}; not converted"
+                )
+            yield b",".join(fields[:CLOCK_AT]) + b"," + clock + b"," + fields[CLOCK_AT + 1]
+        line += 1
 
 
 # Free space a log's conversion leaves on its filesystem at least, bytes: room for the
@@ -733,10 +797,9 @@ def check_space(path, size):
 
 
 def write_log(path, head, skip, keep_fn):
-    """Writes `head` and then the bytes of `path` after its first `skip` over `path`
-    atomically, streamed; the original kept beside it by `keep_fn`. The bytes after the
-    first line are the rows as logged, written back untouched: a torn last row stays the
-    torn row the daemon cuts off before its next append."""
+    """Writes `head` and then the lines of `path` after its first `skip` bytes, each as
+    [`log_rows`] rewrites it, over `path` atomically, streamed; the original kept beside it
+    by `keep_fn`."""
     st = os.stat(path)
     check_owner(st)
     check_space(path, st.st_size)
@@ -749,7 +812,7 @@ def write_log(path, head, skip, keep_fn):
         with os.fdopen(fd, "wb") as out, open(keep, "rb") as src:
             out.write(head)
             src.seek(skip)
-            shutil.copyfileobj(src, out)
+            out.writelines(log_rows(src, 2))
             out.flush()
             os.fsync(out.fileno())
         os.replace(tmp, path)

@@ -117,7 +117,9 @@ fn the_converters_sidecars_read_whole() {
 fn log_rows() -> (Vec<SplLogRow>, Vec<ac2_traces::band_log::BandLogRow>) {
     let clocks = [
         LogClock::CORRECTED,
+        LogClock::CORRECTED_AGREES,
         LogClock::NOT_CORRECTED,
+        LogClock::NOT_CORRECTED_AGREES,
         LogClock::COUNTED_BACK,
         LogClock::NOT_STATED,
     ];
@@ -162,8 +164,8 @@ fn log_rows() -> (Vec<SplLogRow>, Vec<ac2_traces::band_log::BandLogRow>) {
 }
 
 /// The converter's log samples are this build's logs: `samples/new` as written here, and
-/// `samples/old` the same with the previous version's first line, which is all the
-/// versions differ by. `AC2_UPDATE_FIXTURES=1` writes them.
+/// `samples/old` the same in the previous version's shape ([`older`]): its first line and
+/// one `clock` column for the two. `AC2_UPDATE_FIXTURES=1` writes them.
 #[test]
 fn the_converters_log_samples_are_this_builds_logs() {
     use ac2_proto::spl_log::{self, SplLogInfo};
@@ -179,14 +181,13 @@ fn the_converters_log_samples_are_this_builds_logs() {
     let (spl_rows, band_rows) = log_rows();
     let spl = spl_log::export_csv(&info, &spl_rows);
     let bands = band_log::export_csv(&info, &band_rows);
-    let old = |text: &str, line: &str| format!("{line}{}", &text[text.find('\n').unwrap()..]);
     let files = [
         ("new/logs/spl/1-1.csv", spl.clone()),
         ("new/logs/spl/1-1.bands.csv", bands.clone()),
-        ("old/logs/spl/1-1.csv", old(&spl, "# ac2 spl log v3")),
+        ("old/logs/spl/1-1.csv", older(&spl, "# ac2 spl log v4")),
         (
             "old/logs/spl/1-1.bands.csv",
-            old(&bands, "# ac2 band log v2"),
+            older(&bands, "# ac2 band log v3"),
         ),
     ];
     let root = samples().join("..");
@@ -202,6 +203,38 @@ fn the_converters_log_samples_are_this_builds_logs() {
     assert_eq!(read.rows, spl_rows);
     let read = band_log::import_csv(bands.as_bytes()).unwrap();
     assert_eq!(read.rows, band_rows);
+}
+
+/// A log of this build in the shape of the version before: first line `first`, and the
+/// `system_time,board_clock` columns one `clock` column in the old words.
+fn older(text: &str, first: &str) -> String {
+    let old = |system: &str, board: &str| match (system, board) {
+        ("corrected", "none") => "synced",
+        ("corrected", "agrees") => "synced_rtc",
+        ("not corrected", "none") => "unsynced",
+        ("not corrected", "agrees") => "rtc",
+        ("counted back", "none") => "derived",
+        ("not stated", "none") => "not_stated",
+        other => panic!("no old clock for {other:?}"),
+    };
+    let mut lines = text.lines();
+    lines.next();
+    let mut out = vec![first.to_string()];
+    let mut rows = false;
+    for line in lines {
+        if line.starts_with('#') {
+            out.push(line.into());
+        } else if !rows {
+            rows = true;
+            out.push(line.replacen(",system_time,board_clock,", ",clock,", 1));
+        } else {
+            let mut f: Vec<&str> = line.split(',').collect();
+            let clock = old(f[4], f[5]);
+            f.splice(4..6, [clock]);
+            out.push(f.join(","));
+        }
+    }
+    out.join("\n") + "\n"
 }
 
 /// Seconds between the converted log's last row and the restore.
