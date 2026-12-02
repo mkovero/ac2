@@ -18,17 +18,14 @@
 //! the next start, so there is never a moment when the file is gone and the level lives
 //! only in memory.
 
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
-use ac2_proto::model::StateFile;
-
 use super::file::{self, Read, VERSION};
-use super::{LOST_WITH_IT, ReadOnly, RigSettings, RigStore, UNSTORED_START_DBFS, free_name};
-use crate::damage::Damage;
+use super::keep::keep_original;
+use super::{LOST_WITH_IT, ReadOnly, RigSettings, RigStore, UNSTORED_START_DBFS};
 
 /// The one older format version this build reads.
 pub(super) const PREVIOUS: u32 = 16;
@@ -138,37 +135,6 @@ fn show(l: Option<f64>) -> String {
     l.map_or_else(|| "none".into(), |l| format!("{l} dBFS"))
 }
 
-/// Keeps `text`, the file at `path` of format `from`, beside it as `<path>.v<from>`: a copy
-/// already there with the same bytes (from a start cut short before the upgrade was
-/// written) is kept as it is, and no existing file is ever replaced.
-pub(super) fn keep_original(
-    path: &Path,
-    from: u32,
-    text: &[u8],
-    now_s: u64,
-) -> io::Result<PathBuf> {
-    let tag = format!("v{from}");
-    if let (Some(dir), Some(name)) = (path.parent(), path.file_name()) {
-        let stem = format!("{}.{tag}", name.to_string_lossy());
-        let dir = if dir.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            dir
-        };
-        for e in std::fs::read_dir(dir)?.flatten() {
-            let n = e.file_name().to_string_lossy().into_owned();
-            let ours = n == stem || n.strip_prefix(&stem).is_some_and(|r| r.starts_with('-'));
-            if ours && std::fs::read(e.path()).is_ok_and(|b| b == text) {
-                return Ok(e.path());
-            }
-        }
-    }
-    let to = free_name(path, &tag, now_s)
-        .ok_or_else(|| io::Error::other("no file name to keep it under"))?;
-    ac2_paths::write_private_atomic(&to, text)?;
-    Ok(to)
-}
-
 /// How a level in force is said in the journal.
 fn in_force(level: Option<f64>) -> String {
     level.map_or_else(
@@ -269,18 +235,6 @@ impl RigStore {
             ),
         }
         s
-    }
-
-    /// Reports the file at `path` as damaged, `kept`: where its original is.
-    fn report(&mut self, path: &Path, kept: Option<PathBuf>, reason: String) {
-        let d = Damage {
-            kind: StateFile::RigSettings,
-            path: path.to_owned(),
-            set_aside_as: kept,
-            reason,
-        };
-        d.log();
-        self.damage = Some(d);
     }
 }
 

@@ -1,0 +1,208 @@
+#![allow(clippy::unwrap_used)]
+
+use super::super::file::{self, Read};
+use super::*;
+use ac2_proto::model::OutputSetup;
+use serde_json::{Value, json};
+
+fn settings(level: f64) -> RigSettings {
+    RigSettings {
+        ceiling_dbfs: Some(level),
+        outputs: vec![OutputSetup {
+            channel: 0,
+            label: Some("Main L".into()),
+        }],
+        monitor_at_start: true,
+        ..RigSettings::default()
+    }
+}
+
+/// A current file holding `s` with its outputs section broken: that section is lost.
+fn lost_outputs(s: &RigSettings) -> Vec<u8> {
+    let mut v: Value = serde_json::from_slice(&file::write(s).unwrap()).unwrap();
+    v["outputs"] = json!("garbage");
+    serde_json::to_vec_pretty(&v).unwrap()
+}
+
+const TORN: &[u8] = b"{\"format\":\"ac2-rig-se";
+
+fn names(dir: &Path) -> Vec<String> {
+    let mut n: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.starts_with("rig.json."))
+        .collect();
+    n.sort();
+    n
+}
+
+/// The settings the file at `p` reads as, a current file with nothing lost.
+fn on_disk(p: &Path) -> RigSettings {
+    let Ok(Read::File { sections, lost }) = file::read(&std::fs::read(p).unwrap()) else {
+        panic!("{} is a current file", p.display())
+    };
+    assert!(lost.is_empty(), "{lost:?}");
+    sections.settings()
+}
+
+/// The one damaged copy beside `p`, holding `bytes`.
+fn the_damaged_copy(dir: &Path, bytes: &[u8]) -> PathBuf {
+    let copies: Vec<_> = names(dir)
+        .into_iter()
+        .filter(|n| n.starts_with("rig.json.damaged-"))
+        .collect();
+    assert_eq!(copies.len(), 1, "{copies:?}");
+    let to = dir.join(&copies[0]);
+    assert_eq!(std::fs::read(&to).unwrap(), bytes);
+    to
+}
+
+/// What a start leaves: `s` in force and in the file, the damaged original kept and
+/// reported as where it is; a second start reads the same and adds nothing.
+fn opens_and_replaces(dir: &Path, damaged: &[u8], want: &RigSettings) {
+    let p = dir.join("rig.json");
+    let (mut store, s) = RigStore::open(&p);
+    assert_eq!(&s, want);
+    let d = store.take_damage().unwrap();
+    let to = the_damaged_copy(dir, damaged);
+    assert_eq!(d.set_aside_as, Some(to));
+    assert_eq!(&on_disk(&p), want);
+    let before = names(dir);
+
+    let (mut again, s2) = RigStore::open(&p);
+    assert!(again.take_damage().is_none());
+    assert_eq!(&s2, want);
+    assert_eq!(names(dir), before);
+}
+
+/// A torn file is kept as damaged and replaced by its previous copy, never moved away
+/// first: a cut at any point leaves either the torn file (read the same way again) or
+/// the replacement, and every start comes up at the copy's level.
+#[test]
+fn a_torn_file_is_replaced_by_its_previous_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("rig.json"), TORN).unwrap();
+    std::fs::write(
+        dir.path().join("rig.json.prev"),
+        file::write(&settings(-60.0)).unwrap(),
+    )
+    .unwrap();
+    opens_and_replaces(dir.path(), TORN, &settings(-60.0));
+}
+
+/// A current file with a section lost is kept as damaged and replaced by what was read,
+/// the section from the previous copy.
+#[test]
+fn a_file_with_a_lost_section_is_replaced_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut held = settings(-30.0);
+    held.outputs[0].label = Some("Sub".into());
+    let damaged = lost_outputs(&held);
+    std::fs::write(dir.path().join("rig.json"), &damaged).unwrap();
+    std::fs::write(
+        dir.path().join("rig.json.prev"),
+        file::write(&settings(-60.0)).unwrap(),
+    )
+    .unwrap();
+    // The level its own; the outputs from the previous copy.
+    let want = RigSettings {
+        ceiling_dbfs: Some(-30.0),
+        ..settings(-60.0)
+    };
+    opens_and_replaces(dir.path(), &damaged, &want);
+}
+
+#[cfg(unix)]
+fn read_only(dir: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+    // Root writes regardless of the mode: then nothing here can be tested.
+    std::fs::write(dir.join("probe"), b"").is_err()
+}
+
+#[cfg(unix)]
+fn writable(dir: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// A start cut after the damaged copy was made, then the replacement failing: the copy
+/// already there is used (nothing written for it) and the write of the file fails. The
+/// damaged file stays where it is, what was recovered is in force, and the next start is
+/// the same; once writes work, it is replaced and no second copy is added.
+#[cfg(unix)]
+fn a_failed_replacement_leaves_the_damaged_file(
+    damaged: &[u8],
+    prev: &RigSettings,
+    want: &RigSettings,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("rig.json");
+    std::fs::write(&p, damaged).unwrap();
+    std::fs::write(dir.path().join("rig.json.prev"), file::write(prev).unwrap()).unwrap();
+    std::fs::write(dir.path().join("rig.json.damaged-1"), damaged).unwrap();
+    if !read_only(dir.path()) {
+        writable(dir.path());
+        return;
+    }
+    for _ in 0..2 {
+        let (mut store, s) = RigStore::open(&p);
+        assert_eq!(&s, want);
+        let d = store.take_damage().unwrap();
+        assert!(
+            d.reason.contains("may not have been replaced"),
+            "{}",
+            d.reason
+        );
+        assert_eq!(d.set_aside_as, Some(dir.path().join("rig.json.damaged-1")));
+        assert_eq!(std::fs::read(&p).unwrap(), damaged);
+    }
+    writable(dir.path());
+    opens_and_replaces(dir.path(), damaged, want);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_torn_file_whose_replacement_fails_stays() {
+    a_failed_replacement_leaves_the_damaged_file(TORN, &settings(-60.0), &settings(-60.0));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_with_a_lost_section_whose_replacement_fails_stays() {
+    let mut held = settings(-30.0);
+    held.outputs[0].label = Some("Sub".into());
+    let want = RigSettings {
+        ceiling_dbfs: Some(-30.0),
+        ..settings(-60.0)
+    };
+    a_failed_replacement_leaves_the_damaged_file(&lost_outputs(&held), &settings(-60.0), &want);
+}
+
+/// No copy can be made at all: the file stays, what was recovered is in force, the store
+/// is read-only with words that say so, and the app is told.
+#[cfg(unix)]
+#[test]
+fn a_damaged_file_that_cannot_be_kept_stays_and_nothing_is_stored() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("rig.json");
+    std::fs::write(&p, TORN).unwrap();
+    std::fs::write(
+        dir.path().join("rig.json.prev"),
+        file::write(&settings(-60.0)).unwrap(),
+    )
+    .unwrap();
+    if !read_only(dir.path()) {
+        writable(dir.path());
+        return;
+    }
+    let (mut store, s) = RigStore::open(&p);
+    let e = store.persist(&settings(-70.0)).unwrap_err();
+    writable(dir.path());
+    assert_eq!(s, settings(-60.0));
+    assert!(e.msg.contains("in force but cannot be stored"), "{}", e.msg);
+    let d = store.take_damage().unwrap();
+    assert_eq!(d.set_aside_as, None);
+    assert_eq!(std::fs::read(&p).unwrap(), TORN);
+    assert_eq!(names(dir.path()), ["rig.json.prev"]);
+}

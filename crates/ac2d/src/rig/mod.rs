@@ -18,6 +18,7 @@
 //! from it.
 
 mod file;
+mod keep;
 mod upgrade;
 
 use std::io;
@@ -27,7 +28,7 @@ use std::path::{Path, PathBuf};
 use ac2_proto::ProtoError;
 use ac2_proto::model::{
     ArtnetFade, ArtnetTarget, ColourFamily, LevelsSettings, MeasConfig, Measurement, OutputSetup,
-    PaneLayout, RigPeer, StateFile, StreamConfig,
+    PaneLayout, RigPeer, StreamConfig,
 };
 use ac2_proto::units::{Db, MeasId};
 use ac2_traces::session::SavedMeasurement;
@@ -35,6 +36,7 @@ use serde::Serialize;
 
 use crate::util::{internal, refused};
 use file::{Read, VERSION};
+use keep::set_aside;
 
 /// A rig SPL meter as the rig settings keep it: what the operator set for it, and nothing
 /// a session measurement holds for its session (compare picks, display offset, delay).
@@ -196,16 +198,19 @@ impl RigStore {
     }
 
     /// Reads `path`. Missing → nothing set. The previous format version → upgraded and read
-    /// as a current file, never moved away ([`upgrade`]). Another format version, older or
-    /// newer → set aside, nothing set. Not a rig settings file at all (torn, garbage) → set
-    /// aside and the previous copy read ([`crate::damage::recover`]), else nothing set.
-    /// Sections that cannot be read → set aside, those sections from the previous copy where
-    /// they read there, the rest kept, and the file written again. A file that cannot be
-    /// read at all (or moved) → what could be read, and read-only.
+    /// as a current file ([`upgrade`]). Another format version, older or newer → set aside,
+    /// nothing set. Not a rig settings file at all (torn, garbage) → kept as damaged and
+    /// replaced by its previous copy where that reads, else by nothing set
+    /// ([`Self::recover_torn`]). Sections that cannot be read → kept as damaged, those
+    /// sections from the previous copy where they read there, the rest kept, and the file
+    /// replaced ([`Self::replace_damaged`]). The file is never moved away before it is
+    /// replaced. A file that cannot be read at all, or kept → what could be read, and
+    /// read-only.
     pub(crate) fn open(path: &Path) -> (Self, RigSettings) {
         Self::open_with(path, upgrade::upgrade)
     }
 
+    /// [`Self::open`] with `upgrade` reading older formats; only tests pass another.
     fn open_with(path: &Path, upgrade: upgrade::Upgrader) -> (Self, RigSettings) {
         let mut store = Self {
             path: Some(path.to_owned()),
@@ -236,18 +241,8 @@ impl RigStore {
                 return (store, RigSettings::default());
             }
             Err(reason) => {
-                return match crate::damage::recover(path, StateFile::RigSettings, &reason, |t| {
-                    read_whole(t, upgrade)
-                }) {
-                    Ok((s, d)) => {
-                        store.damage = Some(d);
-                        (store, s.unwrap_or_default())
-                    }
-                    Err(reason) => {
-                        store.refuse(reason);
-                        (store, RigSettings::default())
-                    }
-                };
+                let s = store.recover_torn(path, &text, &reason);
+                return (store, s);
             }
         };
         if lost.is_empty() {
@@ -256,27 +251,9 @@ impl RigStore {
             return (store, s);
         }
         let (s, reason) = salvage(path, sections, &lost, upgrade);
-        match ac2_paths::set_aside_damaged(path) {
-            Ok(to) => {
-                let d = crate::damage::Damage {
-                    kind: StateFile::RigSettings,
-                    path: path.to_owned(),
-                    set_aside_as: Some(to),
-                    reason,
-                };
-                d.log();
-                store.damage = Some(d);
-            }
-            Err(e) => {
-                store.refuse(format!("{reason}, and it cannot be set aside: {e}"));
-                return (store, s);
-            }
-        }
         // Written now, so that the next start reads it whole; what was not read stays in
-        // the copy set aside.
-        if let Err(e) = store.persist(&s) {
-            tracing::error!("rig settings not written back: {}", e.msg);
-        }
+        // the damaged copy.
+        store.replace_damaged(path, &text, &s, reason);
         (store, s)
     }
 
@@ -335,6 +312,13 @@ impl RigStore {
     /// Writes `s` atomically. `Err` (the store read-only, or a write failed) leaves the file
     /// as it was, and the caller changes nothing.
     pub(crate) fn persist(&self, s: &RigSettings) -> Result<(), ProtoError> {
+        self.write(s, false)
+    }
+
+    /// [`Self::persist`]; `damaged`: the file now there is damaged and kept elsewhere, so it
+    /// is neither weighed nor kept as the previous copy, which stays as it is unless it
+    /// holds a higher level.
+    fn write(&self, s: &RigSettings, damaged: bool) -> Result<(), ProtoError> {
         self.check()?;
         let as_read;
         let s = match self.level {
@@ -373,7 +357,12 @@ impl RigStore {
             })
         };
         let prev = crate::damage::prev_path(path);
-        if above(std::fs::read(path).ok()) || above(std::fs::read(&prev).ok()) {
+        if damaged {
+            if above(std::fs::read(&prev).ok()) {
+                ac2_paths::write_private_atomic(&prev, &text).map_err(failed)?;
+            }
+            ac2_paths::write_private_atomic(path, &text).map_err(failed)?;
+        } else if above(std::fs::read(path).ok()) || above(std::fs::read(&prev).ok()) {
             ac2_paths::write_private_atomic(&prev, &text).map_err(failed)?;
             ac2_paths::write_private_atomic(path, &text).map_err(failed)?;
         } else {
@@ -465,28 +454,6 @@ fn join(keys: &[impl AsRef<str>]) -> String {
         .join(", ")
 }
 
-/// Renames `p` to [`free_name`]. Returns where it went.
-fn set_aside(p: &Path, tag: &str, now_s: u64) -> Option<PathBuf> {
-    let to = free_name(p, tag, now_s)?;
-    std::fs::rename(p, &to).ok()?;
-    // Moved either way; an unsynced rename undone by a power cut is set aside again.
-    if let Some(dir) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
-        let _ = ac2_paths::sync_dir(dir);
-    }
-    Some(to)
-}
-
-/// `<p>.<tag>`, else `<p>.<tag>-<now_s>`, else that with `-2`, `-3`, …: the first name no
-/// file holds, so that nothing set aside or kept is ever replaced.
-fn free_name(p: &Path, tag: &str, now_s: u64) -> Option<PathBuf> {
-    let name = p.file_name()?.to_string_lossy().into_owned();
-    std::iter::once(format!("{name}.{tag}"))
-        .chain(std::iter::once(format!("{name}.{tag}-{now_s}")))
-        .chain((2..).map(|n| format!("{name}.{tag}-{now_s}-{n}")))
-        .map(|n| p.with_file_name(n))
-        .find(|to| !to.exists())
-}
-
 /// Everything but the max level a rig settings file holds, as the journal names it when
 /// the file is not read.
 const LOST_WITH_IT: &str = "the rig meters, output labels, monitor at start, cue targets \
@@ -557,7 +524,7 @@ pub(crate) fn upsert_outputs(current: &[OutputSetup], rows: &[OutputSetup]) -> V
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ac2_proto::model::{MeasKind, MeasScope};
+    use ac2_proto::model::{MeasKind, MeasScope, StateFile};
 
     fn label(channel: u16, l: &str) -> OutputSetup {
         OutputSetup {
