@@ -241,3 +241,36 @@ fn a_later_write_never_keeps_the_damaged_file_as_the_previous_copy() {
         assert_eq!(on_disk(&prev), s);
     }
 }
+
+/// Both read-only states take a lowering of the max level without writing, and refuse
+/// anything else.
+#[cfg(unix)]
+#[test]
+fn a_read_only_store_takes_a_lowering_without_writing() {
+    // Unreadable: the path is a directory.
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("rig.json");
+    std::fs::create_dir(&p).unwrap();
+    let (store, _) = RigStore::open(&p);
+    store.store_level(&settings(-60.0), true).unwrap();
+    assert!(store.store_level(&settings(-60.0), false).is_err());
+    assert!(store.persist(&settings(-60.0)).is_err());
+    assert!(p.is_dir());
+    assert!(names(dir.path()).is_empty());
+
+    // Not stored: a torn file whose damaged copy cannot be made.
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("rig.json");
+    std::fs::write(&p, TORN).unwrap();
+    if !read_only(dir.path()) {
+        writable(dir.path());
+        return;
+    }
+    let (store, _) = RigStore::open(&p);
+    store.store_level(&settings(-60.0), true).unwrap();
+    assert!(store.store_level(&settings(-60.0), false).is_err());
+    writable(dir.path());
+    assert!(store.store_level(&settings(-60.0), false).is_err());
+    assert_eq!(std::fs::read(&p).unwrap(), TORN);
+    assert!(names(dir.path()).is_empty());
+}

@@ -383,6 +383,82 @@ fn a_level_not_stored_at_start_is_stored_when_set() {
     assert_eq!(v["ceiling_dbfs"], serde_json::json!(-40.0));
 }
 
+/// Settings in force but not stored (a torn file whose damaged copy cannot be made): a
+/// lowering takes force for this run without writing; a raise, even back to the file's own
+/// level, and any other change stay refused; a restart reads the file's level again.
+#[cfg(unix)]
+#[test]
+fn a_lowering_takes_force_when_the_settings_cannot_be_stored() {
+    use std::os::unix::fs::PermissionsExt;
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("rig.json");
+    let start = || {
+        let mut cfg = hardware_config(manual_rig(), inproc("ceiling-not-stored"));
+        cfg.max_level_dbfs = -10.0;
+        cfg.rig_settings = Some(file.clone());
+        Daemon::start(cfg).unwrap()
+    };
+    let h = start();
+    let (mut c, _) = connect(&h, &[b"evt"]);
+    hello(&mut c);
+    ceiling(&mut c, -20.0, true).unwrap();
+    h.shutdown();
+    std::fs::copy(&file, dir.path().join("rig.json.prev")).unwrap();
+    let torn = b"{\"ceil";
+    std::fs::write(&file, torn).unwrap();
+    let mode =
+        |m: u32| std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o555);
+    // Root writes anyway: nothing to test then.
+    if std::fs::write(dir.path().join("probe"), b"").is_ok() {
+        mode(0o755);
+        return;
+    }
+    let names = || {
+        let mut n: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        n.sort();
+        n
+    };
+    let before = names();
+    let h = start();
+    let (mut c, _) = connect(&h, &[b"evt"]);
+    hello(&mut c);
+    assert_eq!(c.state().generator.ceiling, Dbfs(-20.0));
+
+    let g = ceiling(&mut c, -30.0, false).unwrap();
+    assert_eq!(g.ceiling, Dbfs(-30.0));
+    assert_eq!(g.last_action.unwrap().action, GenAction::CeilingLowered);
+    assert_eq!(c.state().generator.ceiling, Dbfs(-30.0));
+    // The bound for a raise is the level in force: back to the file's level is a raise.
+    assert_eq!(ceiling(&mut c, -25.0, true), Err(ErrorCode::Refused));
+    assert_eq!(ceiling(&mut c, -20.0, true), Err(ErrorCode::Refused));
+    assert_eq!(c.state().generator.ceiling, Dbfs(-30.0));
+    let other = c.call(Command::StreamOutputs {
+        outputs: vec![OutputSetup {
+            channel: 0,
+            label: Some("Main L".into()),
+        }],
+    });
+    assert_eq!(
+        other.map(|_| ()).map_err(|e| e.code),
+        Err(ErrorCode::Refused)
+    );
+    h.shutdown();
+    mode(0o755);
+    assert_eq!(std::fs::read(&file).unwrap(), torn);
+    assert_eq!(names(), before);
+
+    // The next start reads the file again: the level it recovers, not the lowering.
+    let h = start();
+    let (mut c, _) = connect(&h, &[b"evt"]);
+    assert_eq!(c.state().generator.ceiling, Dbfs(-20.0));
+    h.shutdown();
+}
+
 /// Lowering the level leaves no copy on disk with a higher one: torn after a lowering, the
 /// file's previous copy gives the lowered level back, never the one before.
 #[test]
