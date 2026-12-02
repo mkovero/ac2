@@ -12,28 +12,7 @@ use std::path::{Path, PathBuf};
 use ac2_proto::model::StateFile;
 
 use super::{ReadOnly, RigSettings, RigStore, read_whole};
-use crate::damage::Damage;
-
-/// `<p>.<tag>`, else [`timed_name`]: the first name no file holds.
-pub(super) fn free_name(p: &Path, tag: &str, now_s: u64) -> Option<PathBuf> {
-    let name = p.file_name()?.to_string_lossy().into_owned();
-    let to = p.with_file_name(format!("{name}.{tag}"));
-    if to.exists() {
-        timed_name(p, tag, now_s)
-    } else {
-        Some(to)
-    }
-}
-
-/// `<p>.<tag>-<now_s>`, else that with `-2`, `-3`, …: the first name no file holds, so
-/// nothing set aside or kept is ever replaced.
-fn timed_name(p: &Path, tag: &str, now_s: u64) -> Option<PathBuf> {
-    let name = p.file_name()?.to_string_lossy().into_owned();
-    std::iter::once(format!("{name}.{tag}-{now_s}"))
-        .chain((2..).map(|n| format!("{name}.{tag}-{now_s}-{n}")))
-        .map(|n| p.with_file_name(n))
-        .find(|to| !to.exists())
-}
+use crate::damage::{Damage, free_name, keep_copy};
 
 /// Renames `p` to [`free_name`]. Returns where it went.
 pub(super) fn set_aside(p: &Path, tag: &str, now_s: u64) -> io::Result<PathBuf> {
@@ -44,37 +23,6 @@ pub(super) fn set_aside(p: &Path, tag: &str, now_s: u64) -> io::Result<PathBuf> 
     if let Some(dir) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
         let _ = ac2_paths::sync_dir(dir);
     }
-    Ok(to)
-}
-
-/// Copies `text`, the file at `path`, beside it as `<path>.<tag>` (`timed`: always with the
-/// time, as a damaged file is named). A copy already there with the same bytes (from a
-/// start cut short before the file was replaced) is kept as it is and named instead; no
-/// existing file is ever replaced. `Err` may leave a copy behind (a failed sync after it
-/// was written).
-fn keep_copy(path: &Path, tag: &str, text: &[u8], now_s: u64, timed: bool) -> io::Result<PathBuf> {
-    if let (Some(dir), Some(name)) = (path.parent(), path.file_name()) {
-        let stem = format!("{}.{tag}", name.to_string_lossy());
-        let dir = if dir.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            dir
-        };
-        for e in std::fs::read_dir(dir)?.flatten() {
-            let n = e.file_name().to_string_lossy().into_owned();
-            let ours = n == stem || n.strip_prefix(&stem).is_some_and(|r| r.starts_with('-'));
-            if ours && std::fs::read(e.path()).is_ok_and(|b| b == text) {
-                return Ok(e.path());
-            }
-        }
-    }
-    let to = if timed {
-        timed_name(path, tag, now_s)
-    } else {
-        free_name(path, tag, now_s)
-    }
-    .ok_or_else(|| io::Error::other("no file name to keep it under"))?;
-    ac2_paths::write_private_atomic(&to, text)?;
     Ok(to)
 }
 

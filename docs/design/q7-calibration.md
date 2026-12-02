@@ -219,9 +219,11 @@ it by. The peak readout therefore never carries the curve; this is stated in the
   nothing about which incidence angle it was, which is exactly what the new format makes
   explicit, and every later version lacks something the current one states.
   **Unparseable** (bad JSON, unknown `format`, an entry that fails §4
-  validation) → the file is set aside as `<file>.damaged-<time>` (never deleted) and its
-  previous copy is read instead, else the store starts empty (`ac2d` `damage::recover`; the rig
-  lists the damaged file). A file that cannot be read at all, or cannot be moved aside → the
+  validation) → the file is copied to `<file>.damaged-<time>` (never deleted), its previous
+  copy is read instead, else the store starts empty, and the file is replaced atomically by
+  that, so it is never missing (`ac2d` `damage::keep_copy`; the rig lists the damaged file). A
+  damaged file that cannot be copied stays as it is, what was read in force and the store
+  read-only. A file that cannot be read at all, or cannot be moved aside → the
   daemon starts with an empty, **read-only** store: the file is never
   overwritten; `cal.spl`, `cal.curve_*`, `cal.delete`, `session.inputs` and `cal.list` are refused
   (`refused`, detail `cal_store {path, reason}`) with "calibration store … is unreadable

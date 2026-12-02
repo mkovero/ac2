@@ -112,8 +112,12 @@ pub(crate) struct CalStore {
     /// Why the file could not be read; the store is then read-only.
     unreadable: Option<String>,
     curves: Curves,
-    /// The file was damaged at start and set aside.
+    /// The file was damaged at start and kept as a copy.
     damage: Option<crate::damage::Damage>,
+    /// The file on disk is damaged (kept as a copy, its replacement not yet written): it is
+    /// never kept as the previous copy, which holds what was recovered, until a write
+    /// replaces it.
+    damaged_in_place: bool,
 }
 
 /// Validates a mic name: 1 … 64 characters, no control characters, no surrounding space.
@@ -177,6 +181,7 @@ impl CalStore {
             unreadable: None,
             curves: HashMap::new(),
             damage: None,
+            damaged_in_place: false,
         }
     }
 
@@ -186,14 +191,16 @@ impl CalStore {
     }
 
     /// Reads `path`. Missing → empty. Another format version → set aside, empty. Damaged
-    /// (torn, garbage) → set aside and the previous copy read ([`crate::damage::recover`]),
-    /// else empty. A file that cannot be read at all (or moved) → empty and read-only.
+    /// (torn, garbage) → the previous copy read, else empty, and the file kept as damaged
+    /// and replaced by that ([`Self::replace_damaged`]). A file that cannot be read at all,
+    /// or moved → empty and read-only.
     pub(crate) fn open(path: &Path) -> (Self, Contents) {
         let mut store = Self {
             path: Some(path.to_owned()),
             unreadable: None,
             curves: HashMap::new(),
             damage: None,
+            damaged_in_place: false,
         };
         let text = match std::fs::read(path) {
             Ok(t) => t,
@@ -248,20 +255,71 @@ impl CalStore {
                 (store, contents)
             }
             Err(reason) => {
-                match crate::damage::recover(path, StateFile::Calibrations, &reason, parse) {
-                    Ok((got, d)) => {
-                        store.damage = Some(d);
-                        let (contents, curves) = got.unwrap_or_default();
-                        store.curves = curves;
-                        (store, contents)
-                    }
-                    Err(reason) => {
-                        store.refuse(reason);
-                        (store, Contents::default())
-                    }
-                }
+                let prev = crate::damage::prev_path(path);
+                let (got, what) = match std::fs::read(&prev)
+                    .map_err(|e| e.to_string())
+                    .and_then(|b| parse(&b))
+                {
+                    Ok(v) => (
+                        Some(v),
+                        format!("read the previous copy {}", prev.display()),
+                    ),
+                    Err(_) => (None, "started without it".to_owned()),
+                };
+                let (contents, curves) = got.unwrap_or_default();
+                store.replace_damaged(path, &text, &contents, curves, format!("{reason}; {what}"));
+                (store, contents)
             }
         }
+    }
+
+    /// Keeps `text`, the damaged file at `path`, as `<path>.damaged-<time>`, then replaces
+    /// the file with what was recovered (`reason`: what was wrong, and from where the rest
+    /// came), and reports it. Renaming it away first would leave no file at all until the
+    /// next save: a power cut then starts with an empty store although the previous copy
+    /// is on disk. A copy that cannot be made leaves the file as it is and the store
+    /// read-only, what was recovered in force but not stored.
+    fn replace_damaged(
+        &mut self,
+        path: &Path,
+        text: &[u8],
+        contents: &Contents,
+        curves: Curves,
+        mut reason: String,
+    ) {
+        let now_s = crate::util::wall_ns() / 1_000_000_000;
+        let kept = match crate::damage::keep_copy(path, "damaged", text, now_s, true) {
+            Ok(to) => {
+                self.damaged_in_place = true;
+                if let Err(e) = self.persist(contents, curves.clone()) {
+                    self.curves = curves;
+                    reason += &format!(
+                        "; it may not have been replaced ({}): if not, the damaged file stays \
+                         where it is and is read the same way at the next start",
+                        e.msg
+                    );
+                }
+                Some(to)
+            }
+            Err(e) => {
+                self.curves = curves;
+                reason = format!(
+                    "{reason}, and it may not have been kept aside ({e}); what was read is in \
+                     force but not stored, the file left as it is — free space or make its \
+                     directory writable, then restart ac2d"
+                );
+                self.unreadable = Some(reason.clone());
+                None
+            }
+        };
+        let d = crate::damage::Damage {
+            kind: StateFile::Calibrations,
+            path: path.to_owned(),
+            set_aside_as: kept,
+            reason,
+        };
+        d.log();
+        self.damage = Some(d);
     }
 
     fn refuse(&mut self, reason: String) {
@@ -343,12 +401,18 @@ impl CalStore {
             };
             let text = serde_json::to_vec_pretty(&file)
                 .map_err(|e| internal(format!("calibration store: {e}")))?;
-            crate::damage::write_with_prev(path, &text).map_err(|e| {
+            let written = if self.damaged_in_place {
+                ac2_paths::write_private_atomic(path, &text)
+            } else {
+                crate::damage::write_with_prev(path, &text)
+            };
+            written.map_err(|e| {
                 internal(format!(
                     "cannot write calibration store {}: {e}",
                     path.display()
                 ))
             })?;
+            self.damaged_in_place = false;
         }
         self.curves = curves;
         Ok(())

@@ -1,10 +1,14 @@
 //! State files found damaged at start. A standalone meter is power-cut every night: any file
 //! may come back torn, zero-length or garbage, and the daemon must start and meter anyway.
-//! A damaged file is set aside (`<name>.damaged-<time>`, never deleted), its backup copy
-//! read instead where one is kept (the rig settings keep theirs by copy and replace the
-//! file in place instead: `rig::keep`), logged as an error and listed in the rig entity
-//! (`Rig::damaged_files`) for clients.
+//! A damaged file is kept (never deleted) and its backup copy read instead where one is
+//! kept, logged as an error and listed in the rig entity (`Rig::damaged_files`) for clients.
+//! The rig settings and the calibration store keep it by copy ([`keep_copy`],
+//! `<name>.damaged-<time>`) and only then replace the file atomically with what was
+//! recovered: renaming it away first would leave a moment with no file at all, and a power
+//! cut then starts the next run without what the backup copy holds. Other files are set
+//! aside by renaming.
 
+use std::io;
 use std::path::{Path, PathBuf};
 
 use ac2_proto::model::{DamagedFile, StateFile};
@@ -87,69 +91,75 @@ pub(crate) fn write_with_prev(path: &Path, bytes: &[u8]) -> std::io::Result<()> 
     ac2_paths::write_private_atomic(path, bytes)
 }
 
-/// `path` cannot be used (`reason`): set aside, and its backup copy parsed instead when
-/// there is one that parses. `Err` when it cannot even be moved (the caller then must not
-/// overwrite it).
-pub(crate) fn recover<T>(
+/// `<p>.<tag>`, else [`timed_name`]: the first name no file holds.
+pub(crate) fn free_name(p: &Path, tag: &str, now_s: u64) -> Option<PathBuf> {
+    let name = p.file_name()?.to_string_lossy().into_owned();
+    let to = p.with_file_name(format!("{name}.{tag}"));
+    if to.exists() {
+        timed_name(p, tag, now_s)
+    } else {
+        Some(to)
+    }
+}
+
+/// `<p>.<tag>-<now_s>`, else that with `-2`, `-3`, …: the first name no file holds, so
+/// nothing set aside or kept is ever replaced.
+fn timed_name(p: &Path, tag: &str, now_s: u64) -> Option<PathBuf> {
+    let name = p.file_name()?.to_string_lossy().into_owned();
+    std::iter::once(format!("{name}.{tag}-{now_s}"))
+        .chain((2..).map(|n| format!("{name}.{tag}-{now_s}-{n}")))
+        .map(|n| p.with_file_name(n))
+        .find(|to| !to.exists())
+}
+
+/// Copies `text`, the file at `path`, beside it as `<path>.<tag>` (`timed`: always with the
+/// time, as a damaged file is named). A copy already there with the same bytes (from a
+/// start cut short before the file was replaced) is kept as it is and named instead; no
+/// existing file is ever replaced. `Err` may leave a copy behind (a failed sync after it
+/// was written).
+pub(crate) fn keep_copy(
     path: &Path,
-    kind: StateFile,
-    reason: &str,
-    parse: impl Fn(&[u8]) -> Result<T, String>,
-) -> Result<(Option<T>, Damage), String> {
-    let to = ac2_paths::set_aside_damaged(path)
-        .map_err(|e| format!("{reason}, and it cannot be set aside: {e}"))?;
-    let prev = prev_path(path);
-    let (value, what) = match std::fs::read(&prev)
-        .map_err(|e| e.to_string())
-        .and_then(|b| parse(&b))
-    {
-        Ok(v) => (
-            Some(v),
-            format!("read the previous copy {}", prev.display()),
-        ),
-        Err(_) => (None, "started without it".to_owned()),
-    };
-    let d = Damage {
-        kind,
-        path: path.to_owned(),
-        set_aside_as: Some(to),
-        reason: format!("{reason}; {what}"),
-    };
-    d.log();
-    Ok((value, d))
+    tag: &str,
+    text: &[u8],
+    now_s: u64,
+    timed: bool,
+) -> io::Result<PathBuf> {
+    if let (Some(dir), Some(name)) = (path.parent(), path.file_name()) {
+        let stem = format!("{}.{tag}", name.to_string_lossy());
+        let dir = if dir.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            dir
+        };
+        for e in std::fs::read_dir(dir)?.flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            let ours = n == stem || n.strip_prefix(&stem).is_some_and(|r| r.starts_with('-'));
+            if ours && std::fs::read(e.path()).is_ok_and(|b| b == text) {
+                return Ok(e.path());
+            }
+        }
+    }
+    let to = if timed {
+        timed_name(path, tag, now_s)
+    } else {
+        free_name(path, tag, now_s)
+    }
+    .ok_or_else(|| io::Error::other("no file name to keep it under"))?;
+    ac2_paths::write_private_atomic(&to, text)?;
+    Ok(to)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn parse(b: &[u8]) -> Result<u32, String> {
-        std::str::from_utf8(b)
-            .map_err(|e| e.to_string())?
-            .trim()
-            .parse()
-            .map_err(|e: std::num::ParseIntError| e.to_string())
-    }
-
     #[test]
-    fn a_damaged_store_falls_back_to_its_previous_copy() {
+    fn a_write_keeps_the_file_it_replaces_as_the_previous_copy() {
         let dir = tempfile::tempdir().expect("tempdir");
         let p = dir.path().join("store.json");
         write_with_prev(&p, b"1").expect("first");
         write_with_prev(&p, b"2").expect("second");
         assert_eq!(std::fs::read(prev_path(&p)).expect("prev"), b"1");
-        std::fs::write(&p, b"\0\0\0").expect("tear");
-        let (v, d) = recover(&p, StateFile::RigSettings, "garbage", parse).expect("recover");
-        assert_eq!(v, Some(1));
-        assert!(d.reason.contains("previous copy"), "{}", d.reason);
-        let aside = d.set_aside_as.expect("aside");
-        assert_eq!(std::fs::read(aside).expect("kept"), b"\0\0\0");
-        assert!(!p.exists());
-
-        std::fs::write(&p, b"x").expect("garbage");
-        std::fs::write(prev_path(&p), b"").expect("empty prev");
-        let (v, d) = recover(&p, StateFile::RigSettings, "garbage", parse).expect("recover");
-        assert_eq!(v, None);
-        assert!(d.reason.ends_with("started without it"), "{}", d.reason);
+        assert_eq!(std::fs::read(&p).expect("file"), b"2");
     }
 }

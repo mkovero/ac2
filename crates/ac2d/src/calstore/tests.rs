@@ -493,7 +493,7 @@ fn a_store_of_an_older_format_is_set_aside() {
 }
 
 #[test]
-fn a_damaged_file_is_set_aside_and_its_previous_copy_read() {
+fn a_damaged_file_is_kept_and_its_previous_copy_read() {
     let dir = tempfile::tempdir().expect("tmp");
     let path = dir.path().join("calibrations.json");
     let good = Contents {
@@ -568,4 +568,161 @@ fn mic_names_labels_and_curve_errors() {
     );
     assert_eq!(content_hash(b""), "cbf29ce484222325");
     assert_eq!(content_hash(b"a"), "af63dc4c8601ec8c");
+}
+
+const TORN: &[u8] = b"{\"format\":\"ac2-calibr";
+
+fn good() -> Contents {
+    Contents {
+        calibrations: vec![entry(key("hw:A", 2, "M30"), spl(1.0, 1, 1000.0))],
+        ..Contents::default()
+    }
+}
+
+/// The files beside the store whose names start with `calibrations.json.`.
+fn kept(dir: &Path) -> Vec<String> {
+    let mut n: Vec<String> = std::fs::read_dir(dir)
+        .expect("dir")
+        .map(|e| e.expect("entry").file_name().into_string().expect("utf-8"))
+        .filter(|n| n.starts_with("calibrations.json."))
+        .collect();
+    n.sort();
+    n
+}
+
+/// `calibrations.json` holding `good()` with the same as its previous copy, then torn.
+fn torn_with_prev(dir: &Path) -> (PathBuf, Vec<u8>) {
+    let path = dir.join("calibrations.json");
+    let (mut s, _) = CalStore::open(&path);
+    s.persist(&good(), HashMap::new()).expect("write");
+    let prev = crate::damage::prev_path(&path);
+    std::fs::copy(&path, &prev).expect("prev");
+    std::fs::write(&path, TORN).expect("tear");
+    let prev_bytes = std::fs::read(&prev).expect("prev");
+    (path, prev_bytes)
+}
+
+/// A torn file is kept by copy and replaced in place by its previous copy: the store is never
+/// without its file, so a cut at any point starts with the previous copy's calibrations.
+#[test]
+fn a_torn_file_is_replaced_by_its_previous_copy() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (path, prev_bytes) = torn_with_prev(dir.path());
+    let (mut s, c) = CalStore::open(&path);
+    assert_eq!(c, good());
+    s.check().expect("writable");
+    let d = s.take_damage().expect("damage");
+    assert!(d.reason.contains("previous copy"), "{}", d.reason);
+    let copy = d.set_aside_as.expect("kept");
+    assert_eq!(std::fs::read(&copy).expect("copy"), TORN);
+    let names = kept(dir.path());
+    assert_eq!(names.len(), 2, "{names:?}");
+
+    // The file now reads whole: a clean start, nothing new beside it.
+    let (mut s, c) = CalStore::open(&path);
+    assert_eq!(c, good());
+    assert!(s.take_damage().is_none());
+    assert_eq!(kept(dir.path()), names);
+    assert_eq!(
+        std::fs::read(crate::damage::prev_path(&path)).expect("prev"),
+        prev_bytes
+    );
+}
+
+#[test]
+fn a_torn_file_without_a_previous_copy_is_replaced_by_an_empty_store() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let path = dir.path().join("calibrations.json");
+    std::fs::write(&path, TORN).expect("tear");
+    let (mut s, c) = CalStore::open(&path);
+    assert_eq!(c, Contents::default());
+    assert!(
+        s.take_damage()
+            .expect("damage")
+            .reason
+            .ends_with("started without it")
+    );
+    assert!(path.exists());
+    let (mut s, c) = CalStore::open(&path);
+    assert_eq!(c, Contents::default());
+    assert!(s.take_damage().is_none());
+}
+
+#[cfg(unix)]
+fn mode(dir: &Path, m: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(m)).expect("mode");
+}
+
+/// The directory read-only; `false` when writes go through anyway (root).
+#[cfg(unix)]
+fn read_only(dir: &Path) -> bool {
+    mode(dir, 0o555);
+    if std::fs::write(dir.join("probe"), b"").is_ok() {
+        mode(dir, 0o755);
+        return false;
+    }
+    true
+}
+
+/// A start cut after the damaged copy was made, then the replacement failing: the copy
+/// already there is used, the damaged file stays, and the next start is the same. A later
+/// save never keeps the damaged text as the previous copy.
+#[cfg(unix)]
+#[test]
+fn a_failed_replacement_leaves_the_damaged_file() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (path, prev_bytes) = torn_with_prev(dir.path());
+    let copy = dir.path().join("calibrations.json.damaged-1");
+    std::fs::write(&copy, TORN).expect("copy");
+    if !read_only(dir.path()) {
+        return;
+    }
+    let names = kept(dir.path());
+    let mut last = None;
+    for _ in 0..2 {
+        let (mut s, c) = CalStore::open(&path);
+        assert_eq!(c, good());
+        let d = s.take_damage().expect("damage");
+        assert!(
+            d.reason.contains("may not have been replaced"),
+            "{}",
+            d.reason
+        );
+        assert_eq!(d.set_aside_as.as_ref(), Some(&copy));
+        assert_eq!(std::fs::read(&path).expect("file"), TORN);
+        assert_eq!(kept(dir.path()), names);
+        last = Some(s);
+    }
+    mode(dir.path(), 0o755);
+    let mut s = last.expect("store");
+    s.persist(&Contents::default(), HashMap::new())
+        .expect("write");
+    assert_eq!(
+        std::fs::read(crate::damage::prev_path(&path)).expect("prev"),
+        prev_bytes
+    );
+    let (_, c) = CalStore::open(&path);
+    assert_eq!(c, Contents::default());
+}
+
+/// No copy can be made: the file stays, what was recovered is in force, and the store is
+/// read-only with words that say so.
+#[cfg(unix)]
+#[test]
+fn a_damaged_file_that_cannot_be_kept_stays_and_nothing_is_stored() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (path, _) = torn_with_prev(dir.path());
+    if !read_only(dir.path()) {
+        return;
+    }
+    let names = kept(dir.path());
+    let (mut s, c) = CalStore::open(&path);
+    mode(dir.path(), 0o755);
+    assert_eq!(c, good());
+    let e = s.check().expect_err("read-only");
+    assert!(e.msg.contains("in force but not stored"), "{}", e.msg);
+    assert_eq!(s.take_damage().expect("damage").set_aside_as, None);
+    assert_eq!(std::fs::read(&path).expect("file"), TORN);
+    assert_eq!(kept(dir.path()), names);
 }
