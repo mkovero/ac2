@@ -10,7 +10,7 @@ pub(super) fn row(t: u64, level: f64) -> SplLogRow {
         second: t / NS,
         run: 0,
         start: WallNs(t),
-        clock: LogClock::Synced,
+        clock: LogClock::CORRECTED,
         gap: None,
         measured: Seconds(1.0),
         laeq: Dbfs(level),

@@ -5,7 +5,7 @@ AUDIO     open · jack · 96 kHz · 256 samples
           link offset 15 ms
   out     6
   clock   one clock · drift +1.3 ppm over 2.0 s
-          +1 ppm vs system clock · system clock synced ±2.5 ms
+          +1 ppm vs system clock · system time corrected ±2.5 ms
 
 RIGS
 ! ac2 on ac2pi-0ab1c6   CLOCKS NOT LOCKED +7.8 ppm                link up, 3.2 Mbit/s

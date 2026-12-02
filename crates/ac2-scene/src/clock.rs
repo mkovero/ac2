@@ -4,15 +4,17 @@
 //! is said as its bound, never as a "PTP" or "NTP" label, and no figure is shown before a
 //! minute of audio.
 
-use ac2_proto::model::{ClockBasis, Clocks, DeviceClock, RtcState, SampleClock, SystemClock};
+use ac2_proto::model::{
+    ClockBasis, Clocks, DeviceClock, RtcState, SampleClock, SystemClock, TimeCorrection,
+};
 
 use crate::format;
 
 /// The capture clock: `+6 ppm against the system clock`, `measuring…`, `no audio open`.
 ///
 /// A figure is said against the system clock only when it was measured against the
-/// disciplined clock and the OS says that clock is synchronised; unsynced (or not stated),
-/// the system clock follows nothing but the crystal, so the figure is against this
+/// disciplined clock and the OS says that time is corrected
+/// ([`SystemClock::correction`]); otherwise the system clock follows nothing but the crystal, so the figure is against this
 /// computer's own clock, as one measured against the crystal directly is.
 pub fn sample_clock_text(c: Option<&DeviceClock>, system: &SystemClock) -> String {
     match c.map(|c| c.rate) {
@@ -20,7 +22,9 @@ pub fn sample_clock_text(c: Option<&DeviceClock>, system: &SystemClock) -> Strin
         Some(SampleClock::Measuring) => "measuring…".into(),
         Some(SampleClock::Measured { ppm, against, .. }) => {
             let basis = match (against, system) {
-                (ClockBasis::SystemClock, SystemClock::Synced { .. }) => "the system clock",
+                (ClockBasis::SystemClock, s) if s.correction() == TimeCorrection::Corrected => {
+                    "the system clock"
+                }
                 _ => "this computer's own clock",
             };
             format!("{} ppm against {basis}", format::signed(ppm, 0))
@@ -29,22 +33,27 @@ pub fn sample_clock_text(c: Option<&DeviceClock>, system: &SystemClock) -> Strin
     }
 }
 
-/// The system clock, after the words *system clock*: `synced, OS bound ±3.0 ms`.
+/// The system time, after the words *system time*: `corrected, OS bound ±3.0 ms`; judged
+/// by [`SystemClock::correction`], so a clear flag with a bound past it reads not corrected.
 pub fn system_clock_text(s: &SystemClock) -> String {
-    match s {
-        SystemClock::Synced { maxerror_us } => format!("synced, OS bound {}", bound(*maxerror_us)),
-        SystemClock::Unsynced { maxerror_us } => {
-            format!("unsynced, OS bound {}", bound(*maxerror_us))
+    match (s.correction(), s) {
+        (_, SystemClock::NotStated) => "not stated by this OS".into(),
+        (c, SystemClock::Synced { maxerror_us } | SystemClock::Unsynced { maxerror_us }) => {
+            let word = if c == TimeCorrection::Corrected {
+                "corrected"
+            } else {
+                "not corrected"
+            };
+            format!("{word}, OS bound {}", bound(*maxerror_us))
         }
-        SystemClock::NotStated => "not stated by the OS".into(),
     }
 }
 
 /// The Connection page's line:
-/// `clock: +6 ppm against the system clock · system clock synced, OS bound ±3.0 ms`.
+/// `clock: +6 ppm against the system clock · system time corrected, OS bound ±3.0 ms`.
 pub fn clock_line(c: &Clocks) -> String {
     format!(
-        "clock: {} · system clock {}",
+        "clock: {} · system time {}",
         sample_clock_text(c.capture.as_ref(), &c.system),
         system_clock_text(&c.system)
     )
@@ -64,34 +73,41 @@ pub fn status_lines(c: &Clocks) -> [String; 2] {
     };
     [
         format!("sample clock {sample}"),
-        format!("system clock {}", system_clock_text(&c.system)),
+        format!("system time {}", system_clock_text(&c.system)),
     ]
 }
 
-/// `ac2 status`'s short line: `+1 ppm vs system clock · system clock synced ±2.5 ms`.
+/// `ac2 status`'s short line: `+1 ppm vs system clock · system time corrected ±2.5 ms`.
 pub fn status_short(c: &Clocks) -> String {
     let sample = match c.capture.as_ref().map(|c| c.rate) {
         None => "no audio open".to_owned(),
         Some(SampleClock::Measuring) => "sample clock measuring…".to_owned(),
         Some(SampleClock::Measured { ppm, against, .. }) => {
             let basis = match (against, &c.system) {
-                (ClockBasis::SystemClock, SystemClock::Synced { .. }) => "system clock",
+                (ClockBasis::SystemClock, s) if s.correction() == TimeCorrection::Corrected => {
+                    "system clock"
+                }
                 _ => "this computer's clock",
             };
             format!("{} ppm vs {basis}", format::signed(ppm, 0))
         }
         Some(SampleClock::Synthetic) => "no sample clock (a replay)".to_owned(),
     };
-    let system = match c.system {
-        SystemClock::Synced { maxerror_us } => format!("synced {}", bound(maxerror_us)),
-        SystemClock::Unsynced { maxerror_us } => format!("unsynced {}", bound(maxerror_us)),
-        SystemClock::NotStated => "not stated".to_owned(),
+    let system = match (c.system.correction(), c.system) {
+        (_, SystemClock::NotStated) => "not stated".to_owned(),
+        (
+            TimeCorrection::Corrected,
+            SystemClock::Synced { maxerror_us } | SystemClock::Unsynced { maxerror_us },
+        ) => format!("corrected {}", bound(maxerror_us)),
+        (_, SystemClock::Synced { maxerror_us } | SystemClock::Unsynced { maxerror_us }) => {
+            format!("not corrected {}", bound(maxerror_us))
+        }
     };
-    format!("{sample} · system clock {system}")
+    format!("{sample} · system time {system}")
 }
 
 /// What the rig's wall clock is trusted as, and what a power cut does to the Leq windows:
-/// `RTC (clock not synced) · Leq windows carry across a power cut unless synced first`. A
+/// `RTC (not corrected) · Leq windows carry across a power cut unless corrected first`. A
 /// daemon restart within one boot always carries them (the boot clock spans it), so the
 /// line speaks of the cut, after which the windows carry only when the time before and
 /// after rests on one base: both synchronised, or the RTC vouching before the cut and the
@@ -102,42 +118,45 @@ pub fn status_short(c: &Clocks) -> String {
 pub fn trust_line(c: &Clocks) -> String {
     const CARRY: &str = "Leq windows carry across a power cut";
     const OVER: &str = "Leq windows start over after a power cut";
-    const OVER_UNSYNCED: &str = "Leq windows start over after a power cut unless synced first";
-    // The cases of `ClockTrust::of`: not stated or synced is `Synced`, unsynced with the RTC
-    // agreeing `Rtc`, the rest `Unknown`.
-    match (c.system, c.rtc) {
-        (SystemClock::NotStated, _) => format!("system clock (OS states nothing) · {CARRY}"),
-        (SystemClock::Synced { .. }, rtc) => match rtc {
-            RtcState::Valid => format!("synced, RTC agrees · {CARRY}"),
-            RtcState::Absent => format!("synced, no RTC · {OVER_UNSYNCED}"),
-            RtcState::Invalid => format!("synced, RTC time invalid · {OVER_UNSYNCED}"),
+    // Short enough that every line fits a status column beside the longest RTC state.
+    const OVER_UNCORRECTED: &str = "Leq windows start over after a cut unless corrected first";
+    // The cases of `ClockTrust::of`: not stated or corrected is `Synced`, not corrected with
+    // the RTC agreeing `Rtc`, the rest `Unknown`.
+    match (c.system.correction(), c.rtc) {
+        (TimeCorrection::NotStated, _) => {
+            format!("system time not stated by this OS · {CARRY}")
+        }
+        (TimeCorrection::Corrected, rtc) => match rtc {
+            RtcState::Valid => format!("system time corrected, board clock agrees · {CARRY}"),
+            RtcState::Absent => format!("corrected, no RTC · {OVER_UNCORRECTED}"),
+            RtcState::Invalid => format!("corrected, RTC time invalid · {OVER_UNCORRECTED}"),
             RtcState::Disagrees { by_s } => format!(
-                "synced, RTC off by {} s · {OVER_UNSYNCED}",
+                "corrected, RTC off by {} s · {OVER_UNCORRECTED}",
                 by_s.unsigned_abs()
             ),
-            RtcState::NotRead => format!("synced, RTC not read · {OVER_UNSYNCED}"),
+            RtcState::NotRead => format!("corrected, RTC not read · {OVER_UNCORRECTED}"),
         },
-        (SystemClock::Unsynced { .. }, RtcState::Valid) => {
-            format!("RTC (clock not synced) · {CARRY} unless synced first")
+        (TimeCorrection::NotCorrected, RtcState::Valid) => {
+            format!("RTC (not corrected) · {CARRY} unless corrected first")
         }
-        (SystemClock::Unsynced { .. }, RtcState::Absent) => {
-            format!("clock not trusted: no RTC, not synced · {OVER}")
+        (TimeCorrection::NotCorrected, RtcState::Absent) => {
+            format!("time not trusted: no RTC, not corrected · {OVER}")
         }
-        (SystemClock::Unsynced { .. }, RtcState::Invalid) => {
-            format!("clock not trusted: RTC time invalid · {OVER}")
+        (TimeCorrection::NotCorrected, RtcState::Invalid) => {
+            format!("time not trusted: RTC time invalid · {OVER}")
         }
-        (SystemClock::Unsynced { .. }, RtcState::Disagrees { by_s }) => format!(
-            "RTC and system clock disagree by {} s · {OVER}",
+        (TimeCorrection::NotCorrected, RtcState::Disagrees { by_s }) => format!(
+            "RTC and system time disagree by {} s · {OVER}",
             by_s.unsigned_abs()
         ),
-        (SystemClock::Unsynced { .. }, RtcState::NotRead) => {
-            format!("clock not trusted: not synced · {OVER}")
+        (TimeCorrection::NotCorrected, RtcState::NotRead) => {
+            format!("time not trusted: not corrected · {OVER}")
         }
     }
 }
 
 /// The hover of [`trust_line`] in the app.
-pub const TRUST_TIP: &str = "What the meters' wall times rest on: synced clock, RTC, or nothing";
+pub const TRUST_TIP: &str = "What the meters' wall times rest on: corrected time, RTC, or nothing";
 
 /// [`trust_line`] with the rig named, for a page listing more than one rig.
 pub fn rig_trust_line(rig: &str, c: &Clocks) -> String {
@@ -192,14 +211,14 @@ mod tests {
         let synced = SystemClock::Synced { maxerror_us: 3027 };
         assert_eq!(
             clock_line(&clocks(measured(6.3), synced)),
-            "clock: +6 ppm against the system clock · system clock synced, OS bound ±3.0 ms"
+            "clock: +6 ppm against the system clock · system time corrected, OS bound ±3.0 ms"
         );
         assert_eq!(
             clock_line(&clocks(
                 measured(-8.25),
                 SystemClock::Synced { maxerror_us: 504 }
             )),
-            "clock: −8 ppm against the system clock · system clock synced, OS bound ±0.5 ms"
+            "clock: −8 ppm against the system clock · system time corrected, OS bound ±0.5 ms"
         );
         assert_eq!(
             clock_line(&clocks(
@@ -208,22 +227,22 @@ mod tests {
                     maxerror_us: 16_000_000
                 }
             )),
-            "clock: measuring… · system clock unsynced, OS bound ±16.0 s"
+            "clock: measuring… · system time not corrected, OS bound ±16.0 s"
         );
         assert_eq!(
             clock_line(&clocks(None, SystemClock::NotStated)),
-            "clock: no audio open · system clock not stated by the OS"
+            "clock: no audio open · system time not stated by this OS"
         );
         assert_eq!(
             clock_line(&clocks(
                 Some(SampleClock::Synthetic),
                 SystemClock::Synced { maxerror_us: 40 }
             )),
-            "clock: none (a replayed recording) · system clock synced, OS bound ±40 µs"
+            "clock: none (a replayed recording) · system time corrected, OS bound ±40 µs"
         );
         assert_eq!(
             rig_clock_line("pupu", &clocks(measured(0.2), synced)),
-            "pupu · clock: 0 ppm against the system clock · system clock synced, OS bound ±3.0 ms"
+            "pupu · clock: 0 ppm against the system clock · system time corrected, OS bound ±3.0 ms"
         );
     }
 
@@ -233,14 +252,14 @@ mod tests {
     fn a_figure_off_a_synced_clock_is_against_the_computers_own() {
         assert_eq!(
             clock_line(&clocks(on_crystal(8.2), SystemClock::NotStated)),
-            "clock: +8 ppm against this computer's own clock · system clock not stated by the OS"
+            "clock: +8 ppm against this computer's own clock · system time not stated by this OS"
         );
         assert_eq!(
             clock_line(&clocks(
                 on_crystal(8.2),
                 SystemClock::Synced { maxerror_us: 504 }
             )),
-            "clock: +8 ppm against this computer's own clock · system clock synced, OS bound ±0.5 ms"
+            "clock: +8 ppm against this computer's own clock · system time corrected, OS bound ±0.5 ms"
         );
         let unsynced = clocks(
             measured(5.6),
@@ -252,7 +271,7 @@ mod tests {
             status_lines(&unsynced),
             [
                 "sample clock +6 ppm against this computer's own clock (last minute)".to_string(),
-                "system clock unsynced, OS bound ±16.0 s".to_string(),
+                "system time not corrected, OS bound ±16.0 s".to_string(),
             ]
         );
     }
@@ -264,19 +283,19 @@ mod tests {
             status_lines(&c),
             [
                 "sample clock +6 ppm against the system clock (last minute)".to_string(),
-                "system clock synced, OS bound ±3.0 ms".to_string(),
+                "system time corrected, OS bound ±3.0 ms".to_string(),
             ]
         );
         let c = clocks(Some(SampleClock::Measuring), SystemClock::NotStated);
         assert_eq!(status_lines(&c)[0], "sample clock measuring…");
         assert_eq!(
             status_short(&c),
-            "sample clock measuring… · system clock not stated"
+            "sample clock measuring… · system time not stated"
         );
         let c = clocks(measured(6.0), SystemClock::Synced { maxerror_us: 3027 });
         assert_eq!(
             status_short(&c),
-            "+6 ppm vs system clock · system clock synced ±3.0 ms"
+            "+6 ppm vs system clock · system time corrected ±3.0 ms"
         );
     }
 
@@ -294,14 +313,14 @@ mod tests {
         let off = RtcState::Disagrees { by_s: -1800 };
         let carry = "Leq windows carry across a power cut";
         let over = "Leq windows start over after a power cut";
-        let unless = "Leq windows start over after a power cut unless synced first";
-        let s = "synced";
-        let os = "system clock (OS states nothing)";
+        let unless = "Leq windows start over after a cut unless corrected first";
+        let s = "corrected";
+        let os = "system time not stated by this OS";
         let cases = [
             (
                 synced,
                 RtcState::Valid,
-                format!("{s}, RTC agrees · {carry}"),
+                format!("system time {s}, board clock agrees · {carry}"),
             ),
             (synced, RtcState::Absent, format!("{s}, no RTC · {unless}")),
             (
@@ -318,27 +337,27 @@ mod tests {
             (
                 unsynced,
                 RtcState::Valid,
-                format!("RTC (clock not synced) · {carry} unless synced first"),
+                format!("RTC (not corrected) · {carry} unless corrected first"),
             ),
             (
                 unsynced,
                 RtcState::Absent,
-                format!("clock not trusted: no RTC, not synced · {over}"),
+                format!("time not trusted: no RTC, not corrected · {over}"),
             ),
             (
                 unsynced,
                 RtcState::Invalid,
-                format!("clock not trusted: RTC time invalid · {over}"),
+                format!("time not trusted: RTC time invalid · {over}"),
             ),
             (
                 unsynced,
                 off,
-                format!("RTC and system clock disagree by 1800 s · {over}"),
+                format!("RTC and system time disagree by 1800 s · {over}"),
             ),
             (
                 unsynced,
                 RtcState::NotRead,
-                format!("clock not trusted: not synced · {over}"),
+                format!("time not trusted: not corrected · {over}"),
             ),
             (
                 SystemClock::NotStated,
@@ -382,7 +401,7 @@ mod tests {
         };
         assert_eq!(
             rig_trust_line("meter", &c),
-            "meter · RTC (clock not synced) · Leq windows carry across a power cut unless synced first"
+            "meter · RTC (not corrected) · Leq windows carry across a power cut unless corrected first"
         );
     }
 

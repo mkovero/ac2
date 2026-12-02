@@ -54,7 +54,7 @@ async fn slow_status_shows_the_clock_domain_and_the_drift() {
         "{before}"
     );
     // A stream just opened has no minute of stamps: no figure for its sample clock yet, and
-    // the system clock is named on the clock row's continuation.
+    // the system time is named on the clock row's continuation.
     let clocks = before
         .lines()
         .skip_while(|l| !l.starts_with("  clock "))
@@ -64,7 +64,7 @@ async fn slow_status_shows_the_clock_domain_and_the_drift() {
         clocks.trim_start().starts_with("sample clock measuring…"),
         "{before}"
     );
-    assert!(clocks.contains("system clock "), "{before}");
+    assert!(clocks.contains("system time "), "{before}");
 
     let lease = c
         .acquire_lease(false, OnDrop::StopAndRelease)

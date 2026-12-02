@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use ac2_audio::BlockFlags;
 use ac2_proto::PROTO_VERSION;
 use ac2_proto::frame::AudioHeader;
-use ac2_proto::model::{CalStatus, Clocks, SourceInput, SourceStream};
+use ac2_proto::model::{CalStatus, Clocks, SourceInput, SourceStream, SystemClock};
 use ac2_proto::units::DaemonIncarnation;
 
 use super::super::track::ResetKind;

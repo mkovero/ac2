@@ -1,5 +1,5 @@
 pupu            ac2d 0.1.0 (build 0.1.0+202486c60e44)
-  time          synced, RTC not read · Leq windows start over after a power cut unless synced first
+  time          corrected, RTC not read · Leq windows start over after a cut unless corrected first
   rig id        26b1c286d80b073e
   client id     local-006b8b4567
   incarnation   af476c4afd9ff09b
@@ -13,7 +13,7 @@ AUDIO     open · jack · 96 kHz · 256 samples
   clock   one clock · drift +1.3 ppm over 2.0 s
           one callback for input and output
           sample clock +1 ppm against the system clock (last minute)
-          system clock synced, OS bound ±2.5 ms
+          system time corrected, OS bound ±2.5 ms
 
 RIGS
   ac2 on ac2pi-0ab1c6   TRACKED +7.3 ppm                          link up, 3.2 Mbit/s

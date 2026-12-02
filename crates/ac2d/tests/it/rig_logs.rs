@@ -410,3 +410,106 @@ fn copy_tree(from: &Path, to: &Path) {
         }
     }
 }
+
+/// `text`, a log of this build, in the shape of the version before: `first` as its first
+/// line, and the two clock columns as the one class column that version wrote.
+fn older(text: &str, first: &str) -> String {
+    let mut lines = text.lines();
+    let mut s = format!("{first}\n");
+    lines.next();
+    for l in lines {
+        let l = l
+            .replacen(",system_time,board_clock,", ",clock,", 1)
+            .replacen(",corrected,agrees,", ",synced_rtc,", 1)
+            .replacen(",corrected,none,", ",synced,", 1)
+            .replacen(",not corrected,agrees,", ",rtc,", 1)
+            .replacen(",not corrected,none,", ",unsynced,", 1)
+            .replacen(",counted back,none,", ",derived,", 1)
+            .replacen(",not stated,none,", ",not_stated,", 1);
+        s.push_str(&l);
+        s.push('\n');
+    }
+    s
+}
+
+/// Every file under `dir` whose bytes are `want`.
+fn holding(dir: &Path, want: &[u8]) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let p = e.path();
+        if e.file_type().unwrap().is_dir() {
+            found.extend(holding(&p, want));
+        } else if std::fs::read(&p).unwrap() == want {
+            found.push(p);
+        }
+    }
+    found
+}
+
+/// A standalone meter upgraded over logs of the format version before: the daemon starts
+/// and meters with no intervention, beginning a log in this build's shape; each old SPL log
+/// and band log keeps its bytes whole somewhere in the data directory (never truncated,
+/// rewritten or appended to in the new shape); and the rig lists the old SPL log it does not
+/// read by its path, as of the version before, not as damaged.
+#[test]
+fn logs_of_the_version_before_are_kept_whole_and_the_meter_logs_anew() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    provision(dir, &[band_rig_meter("Stage")]);
+    let mut up = Up::new("rig-logs-old-0", dir);
+    up.meter_rows(3);
+    up.stop();
+    let named = manifest_logs(dir);
+    let (log, bands) = (named[0].1.clone(), named[0].2.clone().expect("a band log"));
+    let mut old = Vec::new();
+    for (file, prev) in [
+        (&log, ac2_proto::spl_log::VERSION - 1),
+        (&bands, ac2_traces::band_log::VERSION - 1),
+    ] {
+        let p = rig_logs(dir).join(file);
+        let text = std::fs::read_to_string(&p).unwrap();
+        let first = text.lines().next().unwrap();
+        let prefix = first.trim_end_matches(char::is_numeric);
+        let bytes = older(&text, &format!("{prefix}{prev}")).into_bytes();
+        assert!(
+            !text.contains(",clock,"),
+            "this build writes two clock columns"
+        );
+        std::fs::write(&p, &bytes).unwrap();
+        old.push((file.clone(), bytes));
+    }
+
+    let mut up = Up::new("rig-logs-old-1", dir);
+    up.meter_rows(3);
+    let rows = up.rows();
+    let st = up.c.state();
+    up.stop();
+
+    assert!(rows.len() >= 3, "the meter logs: {rows:?}");
+    let now = manifest_logs(dir);
+    let fresh = std::fs::read(rig_logs(dir).join(&now[0].1)).unwrap();
+    let read = ac2_proto::spl_log::import_csv(&fresh).expect("a log of this build's shape");
+    assert!(read.rows.len() >= 3, "{}", read.rows.len());
+    for (file, bytes) in &old {
+        assert!(
+            !holding(dir, bytes).is_empty(),
+            "{file}: its bytes kept whole somewhere under the data directory"
+        );
+    }
+    {
+        let file = &log;
+        let listed = st
+            .rig
+            .damaged_files
+            .iter()
+            .find(|d| d.path.ends_with(file.as_str()))
+            .unwrap_or_else(|| panic!("{file} not listed: {:?}", st.rig.damaged_files));
+        let (found, reads) = (ac2_proto::spl_log::VERSION - 1, ac2_proto::spl_log::VERSION);
+        assert_eq!(
+            listed.cause,
+            SetAsideCause::OtherVersion { found, reads },
+            "{listed:?}"
+        );
+        assert_eq!(listed.kind, StateFile::SplLog, "{listed:?}");
+    }
+}

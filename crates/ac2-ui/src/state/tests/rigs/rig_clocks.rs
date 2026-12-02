@@ -70,7 +70,7 @@ fn the_connection_page_says_each_rigs_clock() {
     });
     assert_eq!(
         t.st.clock_lines(),
-        vec!["clock: measuring… · system clock synced, OS bound ±0.5 ms".to_string()]
+        vec!["clock: measuring… · system time corrected, OS bound ±0.5 ms".to_string()]
     );
     let mut t = two_mirrored();
     let mut s = pupu(&t).daemon().cloned().expect("pupu's state");
@@ -92,15 +92,15 @@ fn the_connection_page_says_each_rigs_clock() {
     assert_eq!(lines.len(), 2, "{lines:?}");
     assert_eq!(
         lines[1],
-        "pupu · clock: +6 ppm against the system clock · system clock synced, OS bound ±3.0 ms"
+        "pupu · clock: +6 ppm against the system clock · system time corrected, OS bound ±3.0 ms"
     );
     assert!(
-        lines[0].ends_with("clock: no audio open · system clock synced, OS bound ±1.0 ms"),
+        lines[0].ends_with("clock: no audio open · system time corrected, OS bound ±1.0 ms"),
         "{lines:?}"
     );
     assert_eq!(
         t.st.trust_lines()[1],
-        "pupu · synced, RTC agrees · Leq windows carry across a power cut"
+        "pupu · system time corrected, board clock agrees · Leq windows carry across a power cut"
     );
 }
 
@@ -121,7 +121,7 @@ fn the_connection_page_says_what_the_time_rests_on() {
     assert_eq!(
         t.st.trust_lines(),
         vec![
-            "RTC (clock not synced) · Leq windows carry across a power cut unless synced first"
+            "RTC (not corrected) · Leq windows carry across a power cut unless corrected first"
                 .to_string()
         ]
     );

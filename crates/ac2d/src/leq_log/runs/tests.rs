@@ -73,8 +73,8 @@ fn now(boot_id: &str, boot_ms: u64, wall_s: u64, clock: LogClock) -> RunClock<'_
 /// same boot leaves 30 seconds out.
 #[test]
 fn the_same_boot_counts_the_seconds_off_the_boot_clock() {
-    let mut log = restored(rows(100, LogClock::Synced), Some(mark(99, 1_000_000)));
-    let s = log.begin_run(&now(BOOT, 1_030_000, 0, LogClock::Unsynced));
+    let mut log = restored(rows(100, LogClock::CORRECTED), Some(mark(99, 1_000_000)));
+    let s = log.begin_run(&now(BOOT, 1_030_000, 0, LogClock::NOT_CORRECTED));
     assert_eq!(
         s,
         RunStart {
@@ -82,7 +82,7 @@ fn the_same_boot_counts_the_seconds_off_the_boot_clock() {
             first: 130,
             gap: LogGap::Known,
             since: Since::Row {
-                clock: Some(LogClock::Synced),
+                clock: Some(LogClock::CORRECTED),
                 gap: Ok((30, Basis::Boot, 0)),
             },
         }
@@ -99,11 +99,11 @@ fn the_same_boot_counts_the_seconds_off_the_boot_clock() {
 #[test]
 fn a_new_boot_counts_trusted_wall_clocks_and_keeps_above_the_reservation() {
     let m = mark(99 + RESERVE_S, 1_600_000);
-    let mut log = restored(rows(100, LogClock::Synced), Some(m.clone()));
-    let s = log.begin_run(&now("boot-b", 5_000, T0 + 99 + 3_600, LogClock::NotStated));
+    let mut log = restored(rows(100, LogClock::CORRECTED), Some(m.clone()));
+    let s = log.begin_run(&now("boot-b", 5_000, T0 + 99 + 3_600, LogClock::NOT_STATED));
     assert_eq!((s.first, s.gap), (99 + 3_600, LogGap::Known));
-    let mut log = restored(rows(100, LogClock::Synced), Some(m));
-    let s = log.begin_run(&now("boot-b", 5_000, T0 + 99 + 20, LogClock::Synced));
+    let mut log = restored(rows(100, LogClock::CORRECTED), Some(m));
+    let s = log.begin_run(&now("boot-b", 5_000, T0 + 99 + 20, LogClock::CORRECTED));
     assert_eq!((s.first, s.gap), (100 + RESERVE_S, LogGap::Known));
 }
 
@@ -112,13 +112,13 @@ fn a_new_boot_counts_trusted_wall_clocks_and_keeps_above_the_reservation() {
 /// window reaches below the new run.
 #[test]
 fn a_clock_stepped_back_or_unsynced_leaves_the_gap_unknown() {
-    for clock in [LogClock::Synced, LogClock::Unsynced] {
-        let wall = if clock == LogClock::Synced {
+    for clock in [LogClock::CORRECTED, LogClock::NOT_CORRECTED] {
+        let wall = if clock == LogClock::CORRECTED {
             T0 - 86_400
         } else {
             T0 + 500
         };
-        let mut log = restored(rows(100, LogClock::Synced), Some(mark(699, 1_600_000)));
+        let mut log = restored(rows(100, LogClock::CORRECTED), Some(mark(699, 1_600_000)));
         let s = log.begin_run(&now("boot-b", 5_000, wall, clock));
         assert_eq!((s.first, s.gap), (700, LogGap::Unknown), "{clock:?}");
         assert_eq!(log.runs.floor, 700);
@@ -136,9 +136,9 @@ fn a_clock_stepped_back_or_unsynced_leaves_the_gap_unknown() {
 #[test]
 fn a_missing_or_stale_mark_starts_the_log_anew() {
     for m in [None, Some(mark(50, 1_000_000))] {
-        let mut log = restored(rows(100, LogClock::Synced), m.clone());
+        let mut log = restored(rows(100, LogClock::CORRECTED), m.clone());
         assert_ne!(log.started(), WallNs(T0 * NS), "{m:?}");
-        let s = log.begin_run(&now(BOOT, 1_030_000, T0 + 130, LogClock::Synced));
+        let s = log.begin_run(&now(BOOT, 1_030_000, T0 + 130, LogClock::CORRECTED));
         assert_eq!((s.first, s.gap), (100, LogGap::Unknown), "{m:?}");
     }
 }
@@ -148,10 +148,10 @@ fn a_missing_or_stale_mark_starts_the_log_anew() {
 #[test]
 fn within_a_process_the_next_run_follows_the_boot_clock() {
     let mut log = LeqLog::default();
-    let a = log.begin_run(&now(BOOT, 10_000, T0, LogClock::Synced));
+    let a = log.begin_run(&now(BOOT, 10_000, T0, LogClock::CORRECTED));
     assert_eq!((a.run, a.first, a.gap), (0, 0, LogGap::Known));
     log.issue(0, 41, 52_000);
-    let b = log.begin_run(&now(BOOT, 351_500, T0 + 341, LogClock::Synced));
+    let b = log.begin_run(&now(BOOT, 351_500, T0 + 341, LogClock::CORRECTED));
     assert_eq!((b.run, b.first, b.gap), (1, 341, LogGap::Known));
 }
 
@@ -165,7 +165,7 @@ fn rows_wait_for_their_runs_anchor() {
     log.attach(Waker(Arc::new(move || {
         w.fetch_add(1, Ordering::Relaxed);
     })));
-    let s = log.begin_run(&now(BOOT, 10_000, T0, LogClock::Synced));
+    let s = log.begin_run(&now(BOOT, 10_000, T0, LogClock::CORRECTED));
     assert_eq!(woken.load(Ordering::Relaxed), 1);
     log.push_row(SplLogRow {
         second: 0,
@@ -190,7 +190,7 @@ fn rows_wait_for_their_runs_anchor() {
 fn a_failed_mark_write_is_retried_not_taken_as_written() {
     let mut log = LeqLog::default();
     log.attach(Waker(Arc::new(|| {})));
-    let s = log.begin_run(&now(BOOT, 10_000, T0, LogClock::Synced));
+    let s = log.begin_run(&now(BOOT, 10_000, T0, LogClock::CORRECTED));
     let m = log.take_want().expect("anchor asked for");
     log.mark_written(MeasId(1), &m, Err("disk full".into()));
     for k in 0..RETRY_S {
@@ -211,7 +211,7 @@ fn a_failed_mark_write_is_retried_not_taken_as_written() {
 fn rows_held_for_an_anchor_never_written_are_bounded() {
     let mut log = LeqLog::default();
     log.attach(Waker(Arc::new(|| {})));
-    let s = log.begin_run(&now(BOOT, 10_000, T0, LogClock::Synced));
+    let s = log.begin_run(&now(BOOT, 10_000, T0, LogClock::CORRECTED));
     let n = MAX_HELD as u64 + 5;
     for k in 0..n {
         log.push_row(SplLogRow {
@@ -242,7 +242,7 @@ fn rows_held_past_the_reservation_wait_for_a_covering_mark() {
     let held_for = |seconds: u64| {
         let mut log = LeqLog::default();
         log.attach(Waker(Arc::new(|| {})));
-        let s = log.begin_run(&now(BOOT, 10_000, T0, LogClock::Synced));
+        let s = log.begin_run(&now(BOOT, 10_000, T0, LogClock::CORRECTED));
         let m = log.take_want().expect("anchor asked for");
         for k in 0..seconds {
             log.issue(s.run, k, 11_000 + k * 1000);
@@ -275,7 +275,7 @@ fn band_row(second: u64, run: u32) -> BandLogRow {
         second,
         run,
         start: WallNs((T0 + second) * NS),
-        clock: LogClock::Synced,
+        clock: LogClock::CORRECTED,
         gap: None,
         measured: Seconds(1.0),
         utc_offset_s: 0,
@@ -292,7 +292,7 @@ fn band_row(second: u64, run: u32) -> BandLogRow {
 fn an_unknown_gap_survives_its_runs_rows_being_dropped() {
     let mut log = LeqLog::default();
     log.attach(Waker(Arc::new(|| {})));
-    let a = log.begin_run(&now(BOOT, 10_000, T0, LogClock::Synced));
+    let a = log.begin_run(&now(BOOT, 10_000, T0, LogClock::CORRECTED));
     log.runs.open = Some((a.run, LogGap::Unknown));
     log.push_row(SplLogRow {
         second: 0,
@@ -305,7 +305,7 @@ fn an_unknown_gap_survives_its_runs_rows_being_dropped() {
         ..band_row(0, a.run)
     });
     // A suspend: a new run, its gap known, its rows held behind the first.
-    let b = log.begin_run(&now(BOOT, 20_000, T0 + 10, LogClock::Synced));
+    let b = log.begin_run(&now(BOOT, 20_000, T0 + 10, LogClock::CORRECTED));
     for k in 0..MAX_HELD as u64 {
         log.push_row(SplLogRow {
             second: 10 + k,
@@ -327,14 +327,14 @@ fn an_unknown_gap_survives_its_runs_rows_being_dropped() {
 /// second it did, and marked derived; synchronised rows and other runs stay as logged.
 #[test]
 fn a_synchronised_clock_restamps_the_runs_unsynced_rows() {
-    let mut r = rows(5, LogClock::Unsynced);
-    r[4].clock = LogClock::Synced;
+    let mut r = rows(5, LogClock::NOT_CORRECTED);
+    r[4].clock = LogClock::CORRECTED;
     let mut log = LeqLog::from_rows(r, Vec::new());
     let synced = WallNs((T0 + 10_000) * NS);
     log.restamp(0, 4, synced);
     let back = log.rows();
     for (k, r) in back.iter().enumerate().take(4) {
-        assert_eq!(r.clock, LogClock::Derived);
+        assert_eq!(r.clock, LogClock::COUNTED_BACK);
         assert_eq!(r.start.0, synced.0 - (4 - k as u64) * NS);
     }
     assert_eq!(back[4].start.0, (T0 + 4) * NS);
@@ -347,17 +347,17 @@ fn a_synchronised_clock_restamps_the_runs_unsynced_rows() {
 /// not make the run's wall times jump. Rows already on a synchronised clock keep theirs.
 #[test]
 fn rtc_rows_are_restamped_when_the_clock_synchronises() {
-    let mut r = rows(6, LogClock::Rtc);
-    r[2].clock = LogClock::Unsynced;
-    r[4].clock = LogClock::Synced;
-    r[5].clock = LogClock::SyncedRtc;
+    let mut r = rows(6, LogClock::NOT_CORRECTED_AGREES);
+    r[2].clock = LogClock::NOT_CORRECTED;
+    r[4].clock = LogClock::CORRECTED;
+    r[5].clock = LogClock::CORRECTED_AGREES;
     let mut log = LeqLog::from_rows(r.clone(), Vec::new());
     // The RTC ran 3 min fast: the synchronised time at second 4 is behind the RTC's.
     let synced = WallNs((T0 + 4 - 180) * NS);
     log.restamp(0, 4, synced);
     let back = log.rows();
     for (k, row) in back.iter().enumerate().take(4) {
-        assert_eq!(row.clock, LogClock::Derived, "{k}");
+        assert_eq!(row.clock, LogClock::COUNTED_BACK, "{k}");
         assert_eq!(row.start.0, synced.0 - (4 - k as u64) * NS, "{k}");
     }
     assert_eq!(&back[4..], &r[4..], "the synchronised rows as logged");
@@ -374,22 +374,25 @@ fn rtc_rows_are_restamped_when_the_clock_synchronises() {
 /// is anything unsynced.
 #[test]
 fn a_gap_across_a_reboot_is_known_only_on_one_time_base() {
-    use LogClock::*;
-    let all = [Synced, SyncedRtc, Unsynced, Rtc, Derived, NotStated];
+    const C: LogClock = LogClock::CORRECTED;
+    const CA: LogClock = LogClock::CORRECTED_AGREES;
+    const NA: LogClock = LogClock::NOT_CORRECTED_AGREES;
+    const D: LogClock = LogClock::COUNTED_BACK;
+    let all = LogClock::ALL;
     let known = |last: LogClock, at_start: LogClock| {
-        let on_sync = |c| matches!(c, Synced | SyncedRtc | Derived | NotStated);
-        let on_rtc = |c| matches!(c, Rtc | SyncedRtc);
-        (on_sync(last) && on_sync(at_start)) || (on_rtc(last) && at_start == Rtc)
+        let on_sync = |c| matches!(c, C | CA | D | LogClock::NOT_STATED);
+        let on_rtc = |c| matches!(c, NA | CA);
+        (on_sync(last) && on_sync(at_start)) || (on_rtc(last) && at_start == NA)
     };
     // The cases the meter meets, said out.
-    assert!(known(Rtc, Rtc));
-    assert!(known(Synced, Synced));
-    assert!(known(SyncedRtc, Rtc));
-    assert!(known(SyncedRtc, SyncedRtc));
-    assert!(!known(Rtc, SyncedRtc));
-    assert!(!known(Synced, Rtc));
-    assert!(!known(Rtc, Synced));
-    assert!(!known(Derived, Rtc));
+    assert!(known(NA, NA));
+    assert!(known(C, C));
+    assert!(known(CA, NA));
+    assert!(known(CA, CA));
+    assert!(!known(NA, CA));
+    assert!(!known(C, NA));
+    assert!(!known(NA, C));
+    assert!(!known(D, NA));
     let mark = || Some(mark(99 + RESERVE_S, 1_600_000));
     let cut = T0 + 99 + 3_600;
     for last in all {
@@ -416,8 +419,8 @@ fn a_gap_across_a_reboot_is_known_only_on_one_time_base() {
 fn a_clock_behind_the_last_row_leaves_the_gap_unknown() {
     let mark = || Some(mark(99 + RESERVE_S, 1_600_000));
     for wall in [T0 + 99, T0 + 50, T0 - 86_400] {
-        let mut log = restored(rows(100, LogClock::Rtc), mark());
-        let s = log.begin_run(&now("boot-b", 5_000, wall, LogClock::Rtc));
+        let mut log = restored(rows(100, LogClock::NOT_CORRECTED_AGREES), mark());
+        let s = log.begin_run(&now("boot-b", 5_000, wall, LogClock::NOT_CORRECTED_AGREES));
         assert_eq!(
             (s.first, s.gap),
             (100 + RESERVE_S, LogGap::Unknown),
@@ -431,77 +434,83 @@ fn a_clock_behind_the_last_row_leaves_the_gap_unknown() {
 #[test]
 fn each_run_start_says_how_its_gap_was_decided() {
     let mut log = LeqLog::default();
-    let a = log.begin_run(&now(BOOT, 10_000, T0, LogClock::Synced));
+    let a = log.begin_run(&now(BOOT, 10_000, T0, LogClock::CORRECTED));
     assert_eq!(a.since, Since::NoRow);
     log.push_row(SplLogRow {
         second: 41,
-        clock: LogClock::Rtc,
+        clock: LogClock::NOT_CORRECTED_AGREES,
         ..row((T0 + 41) * NS, -30.0)
     });
     log.issue(0, 41, 52_000);
-    let b = log.begin_run(&now(BOOT, 351_500, T0 + 341, LogClock::Synced));
+    let b = log.begin_run(&now(BOOT, 351_500, T0 + 341, LogClock::CORRECTED));
     let row = |clock, gap| Since::Row {
         clock: Some(clock),
         gap,
     };
-    assert_eq!(b.since, row(LogClock::Rtc, Ok((299, Basis::Process, 0))));
+    assert_eq!(
+        b.since,
+        row(LogClock::NOT_CORRECTED_AGREES, Ok((299, Basis::Process, 0)))
+    );
 
     let cases = [
         // A power cut, trusted wall clocks on both sides.
         (
             Some(mark(99, 1_600_000)),
-            now("boot-b", 5_000, T0 + 99 + 3_600, LogClock::NotStated),
+            now("boot-b", 5_000, T0 + 99 + 3_600, LogClock::NOT_STATED),
             Ok((3_599, Basis::Wall, 0)),
         ),
         // A crash's reservation past the wall clocks' gap: the run starts after it.
         (
             Some(mark(700, 1_600_000)),
-            now("boot-b", 5_000, T0 + 99 + 30, LogClock::NotStated),
+            now("boot-b", 5_000, T0 + 99 + 30, LogClock::NOT_STATED),
             Ok((29, Basis::Wall, 572)),
         ),
         (
             None,
-            now(BOOT, 1_030_000, T0 + 130, LogClock::Synced),
+            now(BOOT, 1_030_000, T0 + 130, LogClock::CORRECTED),
             Err(Unknown::NoMark),
         ),
         (
             Some(mark(99, 1_000_000)),
-            now(BOOT, 500_000, T0 + 130, LogClock::Synced),
+            now(BOOT, 500_000, T0 + 130, LogClock::CORRECTED),
             Err(Unknown::BootNotLater),
         ),
         (
             Some(mark(99, 1_000_000)),
-            now("boot-b", 5_000, T0 - 86_400, LogClock::Synced),
+            now("boot-b", 5_000, T0 - 86_400, LogClock::CORRECTED),
             Err(Unknown::WallNotLater),
         ),
         (
             Some(mark(99, 1_000_000)),
-            now("boot-b", 5_000, T0 + 500, LogClock::Unsynced),
+            now("boot-b", 5_000, T0 + 500, LogClock::NOT_CORRECTED),
             Err(Unknown::NoSpan),
         ),
     ];
     for (m, at, gap) in cases {
-        let mut log = restored(rows(100, LogClock::Synced), m);
+        let mut log = restored(rows(100, LogClock::CORRECTED), m);
         assert_eq!(
             log.begin_run(&at).since,
-            row(LogClock::Synced, gap),
+            row(LogClock::CORRECTED, gap),
             "{at:?}"
         );
     }
     let mut log = restored(Vec::new(), Some(mark(99, 1_000_000)));
     assert_eq!(
-        log.begin_run(&now(BOOT, 1_030_000, T0, LogClock::Synced))
+        log.begin_run(&now(BOOT, 1_030_000, T0, LogClock::CORRECTED))
             .since,
         Since::NoRow
     );
     // The journal's words: the log's own clock names, and the reservation told apart.
-    let mut log = restored(rows(100, LogClock::SyncedRtc), Some(mark(700, 1_600_000)));
+    let mut log = restored(
+        rows(100, LogClock::CORRECTED_AGREES),
+        Some(mark(700, 1_600_000)),
+    );
     let text = log
-        .begin_run(&now("boot-b", 5_000, T0 + 99 + 30, LogClock::NotStated))
+        .begin_run(&now("boot-b", 5_000, T0 + 99 + 30, LogClock::NOT_STATED))
         .since
         .to_string();
     assert_eq!(
         text,
-        "last row's clock synced_rtc, gap known: 29 s on the two wall clocks, and the run starts 572 s further on, past seconds the log had reserved"
+        "last row's clock system time corrected, board clock agrees, gap known: 29 s on the two wall clocks, and the run starts 572 s further on, past seconds the log had reserved"
     );
 }

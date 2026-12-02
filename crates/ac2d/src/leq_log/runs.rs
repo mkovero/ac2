@@ -17,7 +17,6 @@ use std::fmt;
 use std::sync::Arc;
 
 use ac2_proto::model::{LogClock, LogGap, SplLogRow};
-use ac2_proto::spl_log::clock_name;
 use ac2_proto::units::{MeasId, WallNs};
 use ac2_traces::band_log::BandLogRow;
 use ac2_traces::log_mark::{Anchor, LogMark};
@@ -119,7 +118,7 @@ impl fmt::Display for Since {
             Self::Row { clock, gap } => (clock, gap),
         };
         match clock {
-            Some(c) => write!(f, "last row's clock {}, ", clock_name(*c))?,
+            Some(c) => write!(f, "last row's clock {}, ", c.words())?,
             None => f.write_str("last row's clock not kept, ")?,
         }
         match gap {
@@ -554,7 +553,7 @@ impl LeqLog {
             .chain(self.runs.held.iter_mut().rev());
         for r in spl.filter(|r| r.run == run && restamped(r.clock)) {
             r.start = stamp(r.second);
-            r.clock = LogClock::Derived;
+            r.clock = LogClock::COUNTED_BACK;
         }
         let bands = self
             .bands
@@ -563,7 +562,7 @@ impl LeqLog {
             .chain(self.runs.held_bands.iter_mut().rev());
         for r in bands.filter(|r| r.run == run && restamped(r.clock)) {
             r.start = stamp(r.second);
-            r.clock = LogClock::Derived;
+            r.clock = LogClock::COUNTED_BACK;
         }
     }
 }
@@ -571,7 +570,7 @@ impl LeqLog {
 /// Whether a row stamped under `c` is re-stamped when its run's clock becomes
 /// synchronised: its time rests on no synchronised clock.
 fn restamped(c: LogClock) -> bool {
-    matches!(c, LogClock::Unsynced | LogClock::Rtc)
+    matches!(c, LogClock::NOT_CORRECTED | LogClock::NOT_CORRECTED_AGREES)
 }
 
 impl Runs {

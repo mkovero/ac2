@@ -13,7 +13,7 @@ use ac2_proto::model::{
     Anchor, BackendKind, CalStatus, InputKind, MeasKind, NotLockedReason, PeerClock, PeerRelation,
     RemoteAudio, RemoteInput, RemoteInputStatus, RemoteLink, RemoteRig, RemoteState, RigPeer,
     SourceCurve, SourceInput, SourceState, SourceStream, StreamConfig, StreamIncarnation,
-    SystemClock, remote_slot,
+    TimeCorrection, remote_slot,
 };
 use ac2_proto::units::{RigId, Seconds, StreamEpoch, WallNs};
 use ac2_proto::{ProtoError, ReplyBody};
@@ -661,7 +661,7 @@ impl Control {
         let st = self.store.state();
         let ours = st.clocks.clone();
         self.remote.system_synced.store(
-            matches!(ours.system, SystemClock::Synced { .. }),
+            ours.system.correction() == TimeCorrection::Corrected,
             Ordering::Relaxed,
         );
         // Without a server key there is nothing to link with.

@@ -27,7 +27,7 @@ pub struct Clocks {
 impl Clocks {
     /// What the daemon takes its wall clock's time from ([`ClockTrust::of`]).
     pub fn trust(&self) -> ClockTrust {
-        ClockTrust::of(self.system, self.rtc)
+        ClockTrust::of(self.system.correction(), self.rtc)
     }
 }
 
@@ -68,10 +68,10 @@ pub enum RtcState {
 /// reads the RTC again before it publishes the clocks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClockTrust {
-    /// The OS holds the system clock synchronised, or states nothing (macOS, Windows,
+    /// The OS says the system time is corrected, or states nothing (macOS, Windows,
     /// which keep it by network time without saying so).
     Synced,
-    /// Unsynchronised, but the RTC vouches for it ([`RtcState::Valid`]): a host that was off
+    /// Not corrected, but the RTC vouches for it ([`RtcState::Valid`]): a host that was off
     /// keeps the time across the cut, so the cut's gap is known.
     Rtc,
     /// Neither: the time of day and the length of a power cut's gap are not known.
@@ -79,15 +79,15 @@ pub enum ClockTrust {
 }
 
 impl ClockTrust {
-    /// The trust for the system clock's status and the RTC's state. A synchronised clock
-    /// needs nothing else; one the OS states nothing about is a desktop's, kept by network
-    /// time without saying so; an unsynchronised one is as good as an RTC that agrees with
-    /// it.
-    pub fn of(system: SystemClock, rtc: RtcState) -> Self {
+    /// The trust for the system time's correction ([`SystemClock::correction`]) and the
+    /// RTC's state. A corrected time needs nothing else; one the OS states nothing about is
+    /// a desktop's, kept by network time without saying so; one not corrected is as good as
+    /// an RTC that agrees with it.
+    pub fn of(system: TimeCorrection, rtc: RtcState) -> Self {
         match system {
-            SystemClock::Synced { .. } | SystemClock::NotStated => Self::Synced,
-            SystemClock::Unsynced { .. } if rtc == RtcState::Valid => Self::Rtc,
-            SystemClock::Unsynced { .. } => Self::Unknown,
+            TimeCorrection::Corrected | TimeCorrection::NotStated => Self::Synced,
+            TimeCorrection::NotCorrected if rtc == RtcState::Valid => Self::Rtc,
+            TimeCorrection::NotCorrected => Self::Unknown,
         }
     }
 }
@@ -194,6 +194,44 @@ pub enum SystemClock {
     },
     /// The OS states nothing (macOS, Windows, or the call failed).
     NotStated,
+}
+
+/// Largest maximum error, µs, the kernel may state for a system time still taken as
+/// corrected ([`SystemClock::correction`]). A bound is needed besides the unsynchronised
+/// flag: when corrections stop arriving the kernel grows its stated error by 500 µs every
+/// second, but leaves the flag clear until that error reaches its own 16 s limit, nearly
+/// nine hours later; a clear flag alone would keep a drifting time trusted all that while.
+/// 1.5 s stays above what a host whose corrections keep arriving states, and is reached
+/// within an hour of them stopping.
+pub const MAX_CORRECTED_ERROR_US: u32 = 1_500_000;
+
+/// Whether the system time is being corrected, as far as the OS says
+/// ([`SystemClock::correction`]): the one judgement every user of the system time's
+/// status takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimeCorrection {
+    /// Corrected: the unsynchronised flag clear and the stated error within
+    /// [`MAX_CORRECTED_ERROR_US`].
+    Corrected,
+    /// Not corrected: the flag set, or the stated error beyond the bound.
+    NotCorrected,
+    /// The OS states nothing.
+    NotStated,
+}
+
+impl SystemClock {
+    /// Whether this system time is being corrected, as far as the kernel says: not when its
+    /// unsynchronised flag is set or its stated maximum error exceeds
+    /// [`MAX_CORRECTED_ERROR_US`].
+    pub fn correction(self) -> TimeCorrection {
+        match self {
+            Self::Synced { maxerror_us } if maxerror_us <= MAX_CORRECTED_ERROR_US => {
+                TimeCorrection::Corrected
+            }
+            Self::Synced { .. } | Self::Unsynced { .. } => TimeCorrection::NotCorrected,
+            Self::NotStated => TimeCorrection::NotStated,
+        }
+    }
 }
 
 impl Default for Clocks {

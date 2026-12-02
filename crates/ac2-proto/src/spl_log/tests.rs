@@ -7,7 +7,7 @@ fn rows() -> Vec<SplLogRow> {
             second: 0,
             run: 0,
             start: WallNs(1_790_000_245_000_000_000),
-            clock: LogClock::Synced,
+            clock: LogClock::CORRECTED,
             gap: Some(LogGap::Known),
             measured: Seconds(1.0),
             laeq: Dbfs(-24.9),
@@ -25,7 +25,7 @@ fn rows() -> Vec<SplLogRow> {
             second: 1,
             run: 0,
             start: WallNs(1_790_000_246_000_000_000),
-            clock: LogClock::Synced,
+            clock: LogClock::CORRECTED,
             gap: None,
             measured: Seconds(0.25),
             laeq: Dbfs(f64::NEG_INFINITY),
@@ -111,12 +111,12 @@ fn round_trip() {
     assert_eq!(lines[7], COLUMNS);
     assert_eq!(
         lines[8],
-        "0,0,2026-09-21T14:17:25.000Z,1790000245000000000,synced,known,1,dB SPL,95.1200,\
+        "0,0,2026-09-21T14:17:25.000Z,1790000245000000000,corrected,none,known,1,dB SPL,95.1200,\
          98.0200,99.5200,121.2500,101.0000,120.0200,3.0000,2.0000"
     );
     assert_eq!(
         lines[9],
-        "1,0,2026-09-21T14:17:26.000Z,1790000246000000000,synced,,0.25,dBFS,-inf,-90.1250,\
+        "1,0,2026-09-21T14:17:26.000Z,1790000246000000000,corrected,none,,0.25,dBFS,-inf,-90.1250,\
          -80.0000,-70.0000,-inf,,,"
     );
     let read = import_csv(csv.as_bytes()).expect("reads back");
@@ -198,13 +198,13 @@ fn refuses_what_it_did_not_write() {
         import_csv(bad.as_bytes()),
         Err(SplLogError::Line { line: 9, .. })
     ));
-    let bad = format!("{h}0,0,x,1,synced,known,1,dBFS,1,1,1,1,1,120,,\n");
+    let bad = format!("{h}0,0,x,1,corrected,none,known,1,dBFS,1,1,1,1,1,120,,\n");
     assert!(matches!(
         import_csv(bad.as_bytes()),
         Err(SplLogError::Line { line: 9, .. })
     ));
     // A correction is energy and peak together.
-    let bad = format!("{h}0,0,x,1,synced,known,1,dB SPL,1,1,1,1,1,120,3,\n");
+    let bad = format!("{h}0,0,x,1,corrected,none,known,1,dB SPL,1,1,1,1,1,120,3,\n");
     assert!(matches!(
         import_csv(bad.as_bytes()),
         Err(SplLogError::Line { line: 9, .. })
@@ -220,10 +220,10 @@ fn refuses_what_it_did_not_write() {
 /// A log of the previous version is named as such, never read as this one.
 #[test]
 fn another_version_is_named() {
-    let v3 = "# ac2 spl log v3\n# meas: 4\nstart_utc,start_ns,measured_s\n";
+    let v4 = "# ac2 spl log v4\n# meas: 4\nstart_utc,start_ns,measured_s\n";
     assert_eq!(
-        import_csv(v3.as_bytes()),
-        Err(SplLogError::Version { found: 3, reads: 4 })
+        import_csv(v4.as_bytes()),
+        Err(SplLogError::Version { found: 4, reads: 5 })
     );
 }
 
@@ -321,18 +321,15 @@ fn utc_text_parses_back() {
     }
 }
 
-/// Every clock a row can rest on reads back as written, `rtc` and `synced_rtc` among them.
+/// Every clock a row can rest on reads back as written, the board clock agreeing among them.
 #[test]
 fn every_clock_column_value_reads_back() {
-    for c in [
-        LogClock::Synced,
-        LogClock::SyncedRtc,
-        LogClock::Unsynced,
-        LogClock::Rtc,
-        LogClock::Derived,
-        LogClock::NotStated,
-    ] {
-        assert_eq!(parse_clock(clock_name(c)), Some(c));
+    for c in LogClock::ALL {
+        let names = (
+            system_time_name(c.system_time()),
+            board_clock_name(c.board_clock()),
+        );
+        assert_eq!(parse_clock(names.0, names.1), Some(c));
         let row = SplLogRow {
             clock: c,
             ..rows()[0]
@@ -341,6 +338,17 @@ fn every_clock_column_value_reads_back() {
         let back = import_csv(csv.as_bytes()).expect("reads back");
         assert_eq!(back.rows[0].clock, c);
     }
-    assert_eq!(clock_name(LogClock::Rtc), "rtc");
-    assert_eq!(clock_name(LogClock::SyncedRtc), "synced_rtc");
+    assert_eq!(
+        system_time_name(LogClock::NOT_CORRECTED_AGREES.system_time()),
+        "not corrected"
+    );
+    assert_eq!(
+        board_clock_name(LogClock::CORRECTED_AGREES.board_clock()),
+        "agrees"
+    );
+    // The two pairs no row is stamped with are a malformed row, never another clock.
+    assert_eq!(parse_clock("counted back", "agrees"), None);
+    assert_eq!(parse_clock("not stated", "agrees"), None);
+    let csv = export_csv(&info(), &rows()[..1]).replace(",corrected,none,", ",not stated,agrees,");
+    assert!(import_csv(csv.as_bytes()).is_err());
 }

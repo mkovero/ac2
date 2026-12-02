@@ -62,7 +62,7 @@ fn rows() -> (
             second: 700 + k,
             run: 1,
             start: wall,
-            clock: LogClock::Unsynced,
+            clock: LogClock::NOT_CORRECTED,
             gap,
             laeq: Dbfs(-30.25),
             ..row(0)
@@ -71,7 +71,7 @@ fn rows() -> (
             second: 700 + k,
             run: 1,
             start: wall,
-            clock: LogClock::Unsynced,
+            clock: LogClock::NOT_CORRECTED,
             gap,
             utc_offset_s: 10_800,
             period: None,

@@ -6,6 +6,11 @@
 //! bound on the error, which it grows by 500 µs every second until the discipline daemon
 //! resets it, so it is reported as the bound it is and never as the clock's offset. macOS
 //! and Windows state neither.
+//!
+//! What the status means for trust is judged in one place, [`SystemClock::correction`]
+//! (flag and bound, [`ac2_proto::model::MAX_CORRECTED_ERROR_US`]): the log rows, the RTC's
+//! vouch, the band meter's day and night and the cross-rig line all take it from there,
+//! for this rig's status and for a peer's alike.
 
 use ac2_proto::model::SystemClock;
 
@@ -79,6 +84,29 @@ mod tests {
             SystemClock::Synced { maxerror_us: 0 },
             "a negative bound is no bound"
         );
+    }
+
+    /// Corrected only with the flag clear and the stated error within 1.5 s; the bound
+    /// itself still counts as corrected.
+    #[test]
+    fn the_flag_or_a_stated_error_past_the_bound_is_not_corrected() {
+        use ac2_proto::model::{MAX_CORRECTED_ERROR_US, TimeCorrection::*};
+        assert_eq!(MAX_CORRECTED_ERROR_US, 1_500_000);
+        for (status, maxerror, want) in [
+            (0x0, 3027, Corrected),
+            (0x2001, 1_500_000, Corrected),
+            (0x0, 1_500_001, NotCorrected),
+            (0x0, 16_000_000, NotCorrected),
+            (0x0041, 1, NotCorrected),
+            (0x0040, 16_000_000, NotCorrected),
+        ] {
+            assert_eq!(
+                from_status(status, maxerror).correction(),
+                want,
+                "{status:#x} {maxerror}"
+            );
+        }
+        assert_eq!(SystemClock::NotStated.correction(), NotStated);
     }
 
     #[cfg(target_os = "linux")]

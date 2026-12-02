@@ -4,18 +4,18 @@
 //! windows by wall time.
 //!
 //! ```text
-//! # ac2 band log v3
+//! # ac2 band log v4
 //! # meas: 4
 //! # name: FOH SPL
 //! # input: 2
 //! # mic: M30
 //! # zone: Europe/Helsinki
 //! # started: 2026-10-03T21:50:00.000Z
-//! second,run,start_utc,start_ns,clock,gap,measured_s,unit,utc_offset_s,period,correction_db,sensitivity_db,z20hz,z25hz,…,z10000hz
-//! 0,0,2026-10-03T21:57:25.000Z,1790000245000000000,synced,known,1,dB SPL,10800,day,5,120.02,61.25,…,30.10
+//! second,run,start_utc,start_ns,system_time,board_clock,gap,measured_s,unit,utc_offset_s,period,correction_db,sensitivity_db,z20hz,z25hz,…,z10000hz
+//! 0,0,2026-10-03T21:57:25.000Z,1790000245000000000,corrected,none,known,1,dB SPL,10800,day,5,120.02,61.25,…,30.10
 //! ```
 //!
-//! `second`, `run`, `clock` and `gap` are the SPL log's ([`ac2_proto::spl_log`]): the same
+//! `second`, `run`, `system_time`, `board_clock` and `gap` are the SPL log's ([`ac2_proto::spl_log`]): the same
 //! index keys a second in both logs. `utc_offset_s` is the zone's offset in force when the
 //! period was judged, so a logged period can be checked afterwards across a daylight-saving
 //! change; `period` is empty when the time of day was not known (can't tell).
@@ -38,14 +38,14 @@ use ac2_proto::units::{Db, DbSpl, MeasId, Seconds, WallNs};
 use ac2_proto::spl_log::{self, LogRead, LogRow, RowKey, SplLogError, SplLogInfo};
 
 /// The version this build writes and reads.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 /// First line of every band log file.
-pub const HEADER_LINE: &str = "# ac2 band log v3";
+pub const HEADER_LINE: &str = "# ac2 band log v4";
 /// What the first line of a band log of any version starts with.
 pub const HEADER_PREFIX: &str = "# ac2 band log v";
-const FIXED_COLUMNS: &str = "second,run,start_utc,start_ns,clock,gap,measured_s,unit,\
-                             utc_offset_s,period,correction_db,sensitivity_db";
-const FIXED: usize = 12;
+const FIXED_COLUMNS: &str = "second,run,start_utc,start_ns,system_time,board_clock,gap,\
+                             measured_s,unit,utc_offset_s,period,correction_db,sensitivity_db";
+const FIXED: usize = 13;
 
 /// Largest §13 correction, dB: impulse +10 dB with tonal +6 dB
 /// ([`ac2_proto::model::BandCorrection::db`]).
@@ -220,34 +220,34 @@ fn parse_row(l: &str, line: usize) -> Result<BandLogRow, SplLogError> {
         return Err(bad(&format!("expected {} fields", FIXED + BAND_COUNT)));
     }
     let key = spl_log::parse_key(&f, line)?;
-    let measured: f64 = f[6].parse().map_err(|_| bad("bad measured_s"))?;
+    let measured: f64 = f[7].parse().map_err(|_| bad("bad measured_s"))?;
     if !(0.0..=1.0).contains(&measured) {
         return Err(bad("measured_s outside 0…1"));
     }
-    let utc_offset_s: i32 = f[8].parse().map_err(|_| bad("bad utc_offset_s"))?;
+    let utc_offset_s: i32 = f[9].parse().map_err(|_| bad("bad utc_offset_s"))?;
     if utc_offset_s.unsigned_abs() > 18 * 3600 {
         return Err(bad("utc_offset_s beyond ±18 h"));
     }
-    let period = match f[9] {
+    let period = match f[10] {
         "day" => Some(BandPeriod::Day),
         "night" => Some(BandPeriod::Night),
         "" => None,
         _ => return Err(bad("period is day, night or empty")),
     };
-    let correction: f64 = f[10].parse().map_err(|_| bad("bad correction_db"))?;
+    let correction: f64 = f[11].parse().map_err(|_| bad("bad correction_db"))?;
     if !correction.is_finite() {
         return Err(bad("bad correction_db"));
     }
-    let sensitivity = if f[11].is_empty() {
+    let sensitivity = if f[12].is_empty() {
         None
     } else {
         Some(
-            f[11]
+            f[12]
                 .parse::<f64>()
                 .map_err(|_| bad("bad sensitivity_db"))?,
         )
     };
-    match (f[7], sensitivity) {
+    match (f[8], sensitivity) {
         ("dB SPL", Some(_)) | ("dBFS", None) => {}
         _ => return Err(bad("unit and sensitivity disagree")),
     }
@@ -458,7 +458,7 @@ mod tests {
                 second: 0,
                 run: 0,
                 start: WallNs(1_790_000_245_000_000_000),
-                clock: LogClock::Synced,
+                clock: LogClock::CORRECTED,
                 gap: Some(LogGap::Known),
                 measured: Seconds(1.0),
                 utc_offset_s: 10_800,
@@ -471,7 +471,7 @@ mod tests {
                 second: 1,
                 run: 0,
                 start: WallNs(1_790_000_246_000_000_000),
-                clock: LogClock::Synced,
+                clock: LogClock::CORRECTED,
                 gap: None,
                 measured: Seconds(0.25),
                 utc_offset_s: 7200,
@@ -529,10 +529,13 @@ mod tests {
             (r.rows.len(), r.complete_len, r.tail),
             (1, one, z.len() - one)
         );
-        assert!(import_csv(b"# ac2 spl log v4\n").is_err());
+        assert!(import_csv(b"# ac2 spl log v5\n").is_err());
         assert_eq!(
             import_csv(b"# ac2 band log v2\n# meas: 1\n"),
-            Err(SplLogError::Version { found: 2, reads: 3 })
+            Err(SplLogError::Version {
+                found: 2,
+                reads: VERSION
+            })
         );
         let bad = text.replace(",night,", ",evening,");
         assert!(matches!(

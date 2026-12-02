@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use ac2_proto::model::{
     CantTellReason, ClockBasis, Clocks, NotLockedReason, PeerClock, PeerRelation, SampleClock,
-    SystemClock,
+    TimeCorrection,
 };
 use ac2_proto::units::{RigId, Seconds, WallNs};
 
@@ -91,10 +91,10 @@ impl PeerClockWatch {
 }
 
 fn system_reason(rig: RigId, c: &Clocks) -> Option<CantTellReason> {
-    match c.system {
-        SystemClock::Synced { .. } => None,
-        SystemClock::Unsynced { .. } => Some(CantTellReason::SystemClockUnsynced { rig }),
-        SystemClock::NotStated => Some(CantTellReason::SystemClockNotStated { rig }),
+    match c.system.correction() {
+        TimeCorrection::Corrected => None,
+        TimeCorrection::NotCorrected => Some(CantTellReason::SystemClockUnsynced { rig }),
+        TimeCorrection::NotStated => Some(CantTellReason::SystemClockNotStated { rig }),
     }
 }
 
@@ -268,7 +268,7 @@ impl PeerClockWatch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ac2_proto::model::DeviceClock;
+    use ac2_proto::model::{DeviceClock, SystemClock};
 
     fn clocks(system: SystemClock, ppm: Option<f64>) -> Clocks {
         Clocks {

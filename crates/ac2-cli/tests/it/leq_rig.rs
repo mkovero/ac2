@@ -195,7 +195,7 @@ async fn slow_leq_set_watch_and_export() {
     assert!(n >= 12, "{summary}");
     let csv = std::fs::read_to_string(&file).unwrap();
     let mut it = csv.lines();
-    assert_eq!(it.next(), Some("# ac2 spl log v4"));
+    assert_eq!(it.next(), Some(ac2_proto::spl_log::HEADER_LINE));
     assert!(csv.contains("# name: FOH SPL"));
     assert!(csv.contains("# mic: M30"));
     let rows: Vec<&str> = csv
