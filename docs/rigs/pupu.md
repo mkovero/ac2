@@ -120,11 +120,14 @@ the start is quiet. If the original cannot be copied (disk full, directory not w
 damaged file that is not stored: every settings change is refused until space is freed and
 ac2d restarted, except a lowering of the max level, which takes force for that run only
 (journal: "for this run only, not stored"); a raise stays refused, even back to the file's
-level, and the next start reads the file's level again. A damaged current-version `rig.json`
+level, and the next start does not know of the lowering and takes its level as this start
+did. A damaged current-version `rig.json`
 (torn, or a part lost) that cannot be copied to `rig.json.damaged-<time>` is the same
 not-stored case: what was recovered is in force, a lowering takes force for the run only, and
 every other change is refused until space is freed and ac2d restarted. An unreadable
-`rig.json` (never written over) takes a lowering the same way. Any other format change: the old file is set aside
+`rig.json` (never written over) takes a lowering the same way, and so does a writable one
+whose write fails (disk filled or remounted read-only since the start); there a raise whose
+write fails stays refused. Any other format change: the old file is set aside
 as `rig.json.v<N>` / `calibrations.json.v<N>` (`-<unix time>` appended when that name is
 taken; N the old format; never deleted) and nothing is read from it. When a converter for
 that change exists (PROTO 106: *Deploying PROTO 106* below), stop the daemon, convert the set-aside file, put it back under

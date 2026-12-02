@@ -383,13 +383,38 @@ fn a_level_not_stored_at_start_is_stored_when_set() {
     assert_eq!(v["ceiling_dbfs"], serde_json::json!(-40.0));
 }
 
+/// A directory made read-only, its mode restored however the test ends so that it can be
+/// removed. `None` when writes go through anyway (root): nothing to test then.
+#[cfg(unix)]
+struct ReadOnlyDir<'a>(&'a std::path::Path);
+
+#[cfg(unix)]
+impl<'a> ReadOnlyDir<'a> {
+    fn new(dir: &'a std::path::Path) -> Option<Self> {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let guard = Self(dir);
+        std::fs::write(dir.join("probe"), b"")
+            .is_err()
+            .then_some(guard)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for ReadOnlyDir<'_> {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(self.0, std::fs::Permissions::from_mode(0o755));
+    }
+}
+
 /// Settings in force but not stored (a torn file whose damaged copy cannot be made): a
-/// lowering takes force for this run without writing; a raise, even back to the file's own
-/// level, and any other change stay refused; a restart reads the file's level again.
+/// lowering takes force for this run without writing, and asking for it again changes
+/// nothing; a raise, even back to the file's own level, and any other change stay refused;
+/// a restart does not know of the lowering.
 #[cfg(unix)]
 #[test]
 fn a_lowering_takes_force_when_the_settings_cannot_be_stored() {
-    use std::os::unix::fs::PermissionsExt;
     init_log();
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("rig.json");
@@ -407,14 +432,9 @@ fn a_lowering_takes_force_when_the_settings_cannot_be_stored() {
     std::fs::copy(&file, dir.path().join("rig.json.prev")).unwrap();
     let torn = b"{\"ceil";
     std::fs::write(&file, torn).unwrap();
-    let mode =
-        |m: u32| std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(m)).unwrap();
-    mode(0o555);
-    // Root writes anyway: nothing to test then.
-    if std::fs::write(dir.path().join("probe"), b"").is_ok() {
-        mode(0o755);
+    let Some(ro) = ReadOnlyDir::new(dir.path()) else {
         return;
-    }
+    };
     let names = || {
         let mut n: Vec<_> = std::fs::read_dir(dir.path())
             .unwrap()
@@ -433,6 +453,7 @@ fn a_lowering_takes_force_when_the_settings_cannot_be_stored() {
     assert_eq!(g.ceiling, Dbfs(-30.0));
     assert_eq!(g.last_action.unwrap().action, GenAction::CeilingLowered);
     assert_eq!(c.state().generator.ceiling, Dbfs(-30.0));
+    assert_eq!(ceiling(&mut c, -30.0, false).unwrap().ceiling, Dbfs(-30.0));
     // The bound for a raise is the level in force: back to the file's level is a raise.
     assert_eq!(ceiling(&mut c, -25.0, true), Err(ErrorCode::Refused));
     assert_eq!(ceiling(&mut c, -20.0, true), Err(ErrorCode::Refused));
@@ -448,11 +469,11 @@ fn a_lowering_takes_force_when_the_settings_cannot_be_stored() {
         Err(ErrorCode::Refused)
     );
     h.shutdown();
-    mode(0o755);
+    drop(ro);
     assert_eq!(std::fs::read(&file).unwrap(), torn);
     assert_eq!(names(), before);
 
-    // The next start reads the file again: the level it recovers, not the lowering.
+    // The next start does not know of the lowering: it recovers the file as before.
     let h = start();
     let (mut c, _) = connect(&h, &[b"evt"]);
     assert_eq!(c.state().generator.ceiling, Dbfs(-20.0));
@@ -532,10 +553,10 @@ fn another_setting_saved_stores_the_level_in_force() {
 }
 
 /// Lowering the level writes the previous copy first: when that write fails the file keeps
-/// its level and the lowering is refused, so no copy on disk ever holds more than the
-/// level in force.
+/// its level, so no copy on disk ever holds more than the file, and the lowering takes
+/// force for this run only. A raise whose write fails is refused.
 #[test]
-fn a_lowering_that_cannot_write_its_copy_changes_nothing() {
+fn a_lowering_that_cannot_write_its_copy_takes_force_unstored() {
     init_log();
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("rig.json");
@@ -554,9 +575,39 @@ fn a_lowering_that_cannot_write_its_copy_changes_nothing() {
     let prev = dir.path().join("rig.json.prev");
     let _ = std::fs::remove_file(&prev);
     std::fs::create_dir(&prev).unwrap();
-    assert!(ceiling(&mut c, -30.0, false).is_err());
+    assert_eq!(ceiling(&mut c, -30.0, false).unwrap().ceiling, Dbfs(-30.0));
     assert_eq!(std::fs::read(&file).unwrap(), before, "the file as it was");
-    assert_eq!(c.state().generator.ceiling, Dbfs(-20.0));
+    assert_eq!(c.state().generator.ceiling, Dbfs(-30.0));
+    assert!(ceiling(&mut c, -25.0, true).is_err());
+    assert_eq!(c.state().generator.ceiling, Dbfs(-30.0));
+    h.shutdown();
+}
+
+/// A writable store whose directory turns read-only while running (a filled disk, a
+/// read-only remount): a lowering takes force unstored, a raise is refused.
+#[cfg(unix)]
+#[test]
+fn a_lowering_whose_write_fails_takes_force_unstored() {
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("rig.json");
+    let mut cfg = hardware_config(manual_rig(), inproc("ceiling-write-fails"));
+    cfg.max_level_dbfs = -10.0;
+    cfg.rig_settings = Some(file.clone());
+    let h = Daemon::start(cfg).unwrap();
+    let (mut c, _) = connect(&h, &[b"evt"]);
+    hello(&mut c);
+    ceiling(&mut c, -20.0, true).unwrap();
+    let before = std::fs::read(&file).unwrap();
+    let Some(_ro) = ReadOnlyDir::new(dir.path()) else {
+        h.shutdown();
+        return;
+    };
+    assert_eq!(ceiling(&mut c, -30.0, false).unwrap().ceiling, Dbfs(-30.0));
+    assert_eq!(c.state().generator.ceiling, Dbfs(-30.0));
+    assert!(ceiling(&mut c, -25.0, true).is_err());
+    assert_eq!(c.state().generator.ceiling, Dbfs(-30.0));
+    assert_eq!(std::fs::read(&file).unwrap(), before);
     h.shutdown();
 }
 

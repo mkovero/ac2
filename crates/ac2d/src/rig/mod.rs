@@ -183,34 +183,45 @@ impl RigStore {
     }
 
     /// Keeps a new max level in force (`gen.ceiling`, the start's own level) with the rest
-    /// of `s`. Where the outputs reach nothing the level is not stored and nothing else
-    /// changed, so nothing is written and nothing can refuse it. `lowering`: the level is
-    /// below the one in force; a read-only store then takes it for this run without
-    /// writing, as a lower level is always safe and refusing it would keep the outputs
-    /// louder than asked. The next start reads the file's level again, never higher than
-    /// the level the file held before.
-    pub(crate) fn store_level(&self, s: &RigSettings, lowering: bool) -> Result<(), ProtoError> {
-        if lowering
-            && self.level == LevelWrites::InForce
-            && let (Some(ro), Some(path)) = (&self.read_only, &self.path)
-        {
-            let why = match ro {
-                ReadOnly::Unreadable(r) => format!("they are unreadable ({r})"),
-                ReadOnly::NotStored(r) => format!("they cannot be stored ({r})"),
-            };
-            tracing::warn!(
-                "system max level lowered to {} for this run only, not stored: rig settings {} \
-                 are read-only as {why}; the next start reads the file's level again",
-                s.ceiling_dbfs
-                    .map_or_else(|| "none".to_owned(), |l| format!("{l:.1} dBFS")),
-                path.display()
-            );
+    /// of `s`; `in_force`: the level in force now. Where the outputs reach nothing the level
+    /// is not stored and nothing else changed, so nothing is written and nothing can refuse
+    /// it. A level below `in_force` that cannot be stored (the store read-only, or the
+    /// write failing) is taken for this run anyway, with a warning: a lower level is always
+    /// safe, and refusing it would keep the outputs louder than asked. The next start does
+    /// not know of it. Anything else that cannot be stored is refused.
+    pub(crate) fn store_level(&self, s: &RigSettings, in_force: f64) -> Result<(), ProtoError> {
+        if self.level != LevelWrites::InForce {
             return Ok(());
         }
-        match self.level {
-            LevelWrites::InForce => self.persist(s),
-            LevelWrites::AsRead(_) => Ok(()),
-        }
+        let Err(e) = self.persist(s) else {
+            return Ok(());
+        };
+        let lowering = s.ceiling_dbfs.is_some_and(|l| l < in_force);
+        let (true, Some(path)) = (lowering, &self.path) else {
+            return Err(e);
+        };
+        let (why, next) = match &self.read_only {
+            Some(ReadOnly::Unreadable(r)) => (
+                format!("are unreadable ({r})"),
+                "takes its level as this start did",
+            ),
+            Some(ReadOnly::NotStored(r)) => (
+                format!("cannot be stored ({r})"),
+                "takes its level as this start did",
+            ),
+            None => (
+                format!("could not be written ({})", e.msg),
+                "takes the level last stored",
+            ),
+        };
+        tracing::warn!(
+            "system max level lowered to {} for this run only, not stored: rig settings {} \
+             {why}; the next start does not know of it and {next}",
+            s.ceiling_dbfs
+                .map_or_else(|| "none".to_owned(), |l| format!("{l:.1} dBFS")),
+            path.display()
+        );
+        Ok(())
     }
 
     /// The max level the file on disk holds, as last read whole or written; `None` when

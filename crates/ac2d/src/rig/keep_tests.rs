@@ -252,8 +252,8 @@ fn a_read_only_store_takes_a_lowering_without_writing() {
     let p = dir.path().join("rig.json");
     std::fs::create_dir(&p).unwrap();
     let (store, _) = RigStore::open(&p);
-    store.store_level(&settings(-60.0), true).unwrap();
-    assert!(store.store_level(&settings(-60.0), false).is_err());
+    store.store_level(&settings(-60.0), -50.0).unwrap();
+    assert!(store.store_level(&settings(-60.0), -70.0).is_err());
     assert!(store.persist(&settings(-60.0)).is_err());
     assert!(p.is_dir());
     assert!(names(dir.path()).is_empty());
@@ -267,10 +267,10 @@ fn a_read_only_store_takes_a_lowering_without_writing() {
         return;
     }
     let (store, _) = RigStore::open(&p);
-    store.store_level(&settings(-60.0), true).unwrap();
-    assert!(store.store_level(&settings(-60.0), false).is_err());
+    store.store_level(&settings(-60.0), -50.0).unwrap();
+    assert!(store.store_level(&settings(-60.0), -70.0).is_err());
     writable(dir.path());
-    assert!(store.store_level(&settings(-60.0), false).is_err());
+    assert!(store.store_level(&settings(-60.0), -70.0).is_err());
     assert_eq!(std::fs::read(&p).unwrap(), TORN);
     assert!(names(dir.path()).is_empty());
 }

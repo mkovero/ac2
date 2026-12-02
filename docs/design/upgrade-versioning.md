@@ -332,8 +332,9 @@ read the same way when the file is torn or loses a section, a refused one giving
 carried level; no original is kept for it. An original that cannot be copied leaves the file
 as it is and the store read-only, the upgrade in force but not stored, so every settings
 change is refused until ac2d restarts with room to write, except a lowering of the max level:
-it takes force for that run only, unwritten, and the next start reads the file's level again
-(a raise, even back to that level, stays refused). A damaged current file (torn, or a
+it takes force for that run only, unwritten, and the next start does not know of it and
+takes its level as this start did (a raise, even back to that level, stays refused). A
+lowering whose write fails on a writable store takes force the same way. A damaged current file (torn, or a
 section lost) follows the same order: copied to `rig.json.damaged-<time>` first, then
 `rig.json` replaced atomically by what was recovered, never renamed away before it.
 
