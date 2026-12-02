@@ -22,7 +22,9 @@ pub(super) const HOLD_EACH: usize = 10;
 /// when it was, and is beyond the line from before the run as well.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Kept {
+    /// The remote rig's index stamped, and this rig's index at its capture.
     pub(super) index: u64,
+    pub(super) local: u64,
     pub(super) at: MediaTime,
     pub(super) judged: Option<Innovation>,
     pub(super) beyond: bool,

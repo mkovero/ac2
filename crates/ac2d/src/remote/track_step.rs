@@ -16,15 +16,19 @@ use super::journal::{Kept, Side, StepStamps, is_step};
 const N: usize = STEP_OF as usize;
 /// A run's line is dropped after this many stamps: a step declares itself in
 /// [`STEP_STAMPS`](super::STEP_STAMPS), and a line older than this has its gate widened by
-/// the time it coasts and misses a rate the servo has since followed.
+/// the time it coasts and misses a rate the servo has since followed. The line a run is
+/// judged on is from before the window it opened in, so the line a step puts back is at
+/// most [`LINE_STAMPS`] stamps old.
 const RUN_STAMPS: u32 = 2 * STEP_OF;
+/// The most stamps the line a step puts back can lie behind the newest: a run's
+/// [`RUN_STAMPS`] and the rest of the window it opened in.
+pub(super) const LINE_STAMPS: u32 = RUN_STAMPS + STEP_OF - 1;
 
-/// A run of stamps beyond the gate: the servo's line from before it, this rig's index at its
-/// first stamp, and the stamps judged against the line so far.
+/// A run of stamps beyond the gate: the servo's line from before it, and the stamps judged
+/// against the line so far.
 #[derive(Debug, Clone, Copy)]
 struct Run {
     line: Snapshot,
-    first: u64,
     age: u32,
 }
 
@@ -36,8 +40,8 @@ pub(super) struct Found {
     /// This rig's index at the first stamp of the run beyond the gate as the stamps came,
     /// which the step can have begun up to [`STEP_REACH_S`](super::STEP_REACH_S) before.
     pub(super) outliers_from: u64,
-    /// This rig's index at the first stamp of the run judged against the line put back.
-    pub(super) run_from: u64,
+    /// This rig's index at the oldest stamp of the window that counted towards the step.
+    pub(super) counted_from: u64,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -71,14 +75,19 @@ impl StepWatch {
         let stamp = servo.observe_stamp(stamped, at);
         let beyond = stamp.used == StampUse::Outlier;
         let Some(before) = before else {
+            #[cfg(test)]
+            tap::fed(None);
             return (beyond, None);
         };
         let window = (1u8 << STEP_OF) - 1;
         let (bits, first) = self.outliers;
         let first = if bits & window == 0 { index } else { first };
         self.outliers = ((bits << 1 | u8::from(beyond)) & window, first);
+        #[cfg(test)]
+        tap::fed(Some(beyond));
         let kept = Kept {
             index: stamped,
+            local: index,
             at,
             judged: stamp.innovation,
             beyond,
@@ -93,11 +102,7 @@ impl StepWatch {
         }
         if self.run.is_none() && beyond {
             let line = self.window().into_iter().flatten().next().map(|k| k.0);
-            self.run = line.map(|line| Run {
-                line,
-                first: index,
-                age: 1,
-            });
+            self.run = line.map(|line| Run { line, age: 1 });
         }
         let Some(run) = self.run else {
             return (beyond, None);
@@ -113,6 +118,16 @@ impl StepWatch {
             _ => Side::Inside,
         });
         if is_step(&sides) {
+            // Where the stamps the step is made of begin, however long the run was open
+            // before them (a run opened on an outlier, or as the last one's line expired).
+            let newest = sides[N - 1];
+            let counted_from = self
+                .window()
+                .iter()
+                .zip(sides)
+                .find(|(_, s)| *s == newest)
+                .and_then(|(k, _)| k.map(|k| k.1.local))
+                .unwrap_or(index);
             servo.restore(run.line);
             let stamps = StepStamps::new(servo, self.window().map(|k| k.map(|k| k.1)));
             let outliers_from = self.outliers.1;
@@ -122,7 +137,7 @@ impl StepWatch {
                 Some(Found {
                     stamps,
                     outliers_from,
-                    run_from: run.first,
+                    counted_from,
                 }),
             );
         }
@@ -153,4 +168,23 @@ impl StepWatch {
 #[cfg(test)]
 pub(super) fn three_of_four_beyond_as_came(window: &[bool; N]) -> bool {
     window[N - 1] && window.iter().filter(|b| **b).count() as u32 >= super::STEP_STAMPS
+}
+
+/// Each stamp fed, as the servo judged it when it came: `None` before the rule runs.
+#[cfg(test)]
+pub(super) mod tap {
+    use std::cell::RefCell;
+
+    thread_local! {
+        static FED: RefCell<Vec<Option<bool>>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub(super) fn fed(beyond: Option<bool>) {
+        FED.with(|f| f.borrow_mut().push(beyond));
+    }
+
+    /// The stamps fed since the last take.
+    pub(in crate::remote) fn take() -> Vec<Option<bool>> {
+        FED.with(|f| std::mem::take(&mut *f.borrow_mut()))
+    }
 }

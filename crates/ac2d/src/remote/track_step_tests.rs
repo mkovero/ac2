@@ -3,7 +3,7 @@
 //! judged them as they came. Every step it finds, the rule counting three of four beyond the
 //! gate as they came would find at the same stamp.
 
-use super::step_watch::three_of_four_beyond_as_came;
+use super::step_watch::{LINE_STAMPS, tap, three_of_four_beyond_as_came};
 use super::*;
 
 impl Sim {
@@ -38,15 +38,9 @@ impl Sim {
         s.run(10.0);
         s
     }
-
-    /// The step's stamps beyond the gate as each came, oldest first.
-    fn as_came(&self) -> [bool; STEP_OF as usize] {
-        self.t.step_stamps.kept.map(|k| k.is_some_and(|k| k.beyond))
-    }
 }
 
-/// Two seconds of stamps late, then back (the shape of a transient seen on a rig, as gates:
-/// against the line from before them about +1.6, +3.2, +0.7, −0.9): the servo's line, pulled
+/// Two seconds of stamps late, then back (as gates against the line from before them about +1.6, +3.2, +0.7, −0.9): the servo's line, pulled
 /// by the two late ones, reads the fourth beyond on the early side, so three of the four
 /// were beyond the gate as they came. Against the line from before them the last two are
 /// inside: no step, no hold, tracking on.
@@ -80,11 +74,6 @@ fn three_lasting_stamps_on_one_side_are_a_step_either_sign() {
         let mut s = Sim::engaged_and_settled();
         let at = s.seconds_late(&[2.5, 2.4, 2.3, 2.2].map(|g| sign * g));
         assert_eq!(at, Some(4), "{sign}: {:?}", s.report());
-        assert!(
-            three_of_four_beyond_as_came(&s.as_came()),
-            "{:?}",
-            s.as_came()
-        );
     }
 }
 
@@ -122,22 +111,59 @@ fn stamps_beyond_by_turns_either_side_are_no_step() {
 }
 
 /// Minutes of a stamp beyond the gate every third second, then a step of 2.5 gates: the run
-/// the outliers keep opening is judged on a line at most eight stamps old, so the step is
-/// set aside at its third stamp, the run's first stamp the step's own. (A step of 1.5 gates
+/// the outliers keep opening is judged on a line at most [`LINE_STAMPS`] stamps old, so the
+/// step is set aside at its third stamp, the run's first stamp the step's own, and the
+/// seconds before the run its trace's line is fitted on end no further back than that line,
+/// not chained back through every outlier. (A step of 1.5 gates
 /// the servo takes as phase, with or without the outliers: only its first stamp is beyond
 /// the gate as it came, the line pulling towards it.)
 #[test]
 fn a_step_after_minutes_of_outliers_trips_on_a_recent_line() {
     let mut s = Sim::engaged_and_settled();
     s.run_with_outliers(180);
-    assert!(!s.report().stepped, "{:?}", s.report());
+    let r = s.report();
+    assert!(!r.stepped && r.reacquired == 0, "{r:?}");
     let from = s.latest();
     let at = s.seconds_late(&[2.5; 6]);
     assert_eq!(at, Some(4), "{:?}", s.report());
     let trip = s.t.take_trip().expect("a trip");
+    // The outlier a second or two before the step is on its side too, and counts with it
+    // when still in the window: 0 can be its second.
+    let rate = u64::from(RATE);
     assert!(
-        trip.first + u64::from(RATE) >= from && trip.first <= from + u64::from(RATE),
+        trip.first + 3 * rate > from && trip.first <= from + rate,
         "{trip:?} from {from}"
+    );
+    assert!(
+        trip.first - trip.fit_end <= u64::from(LINE_STAMPS) * rate,
+        "{trip:?}: the line ends {} s before 0",
+        (trip.first - trip.fit_end) / rate
+    );
+}
+
+/// Stamps beyond the gate every other second keep a run open until its line expires, and
+/// a step comes as it does: the step's stamps are counted from its first, already in the
+/// window when the new run opened, so the trip's second 0 is the step's first.
+#[test]
+fn a_run_reopened_as_its_line_expires_starts_at_the_steps_first_stamp() {
+    let mut s = Sim::engaged_and_settled();
+    // Seven stamps, every other one early beyond the gate (never three of four): the
+    // step's first stamp is the run's eighth, and the line expires at its second.
+    s.seconds_late(&[-3.0, 0.0, -3.0, 0.0, -3.0, 0.0, -3.0]);
+    assert!(
+        s.t.watch.run_open() && !s.report().stepped,
+        "{:?}",
+        s.report()
+    );
+    let from = s.latest();
+    let at = s.seconds_late(&[6.0; 6]);
+    assert!(at.is_some(), "{:?}", s.report());
+    let trip = s.t.take_trip().expect("a trip");
+    let rate = u64::from(RATE);
+    assert!(
+        trip.first + rate > from && trip.first <= from + rate,
+        "{trip:?} from {from}: {} s late",
+        (trip.first as f64 - from as f64) / f64::from(RATE)
     );
 }
 
@@ -210,20 +236,36 @@ fn every_step_found_is_three_of_four_beyond_as_they_came() {
     }
     let mut sequences = 0;
     let (mut steps, mut seen) = (0, 0);
+    // The last four stamps beyond the gate as each came, kept here from the servo's own
+    // judgement at each feed, apart from anything the rule keeps.
     let mut check = |s: &mut Sim, gates: &[f64]| {
         sequences += 1;
         let g = s.gate();
         let mut stepped = false;
+        let mut register = [false; STEP_OF as usize];
+        tap::take();
         for late in gates {
             s.run_late(1.0, late * g);
+            let mut at_trip = None;
+            for fed in tap::take() {
+                match fed {
+                    Some(b) => {
+                        register.rotate_left(1);
+                        register[STEP_OF as usize - 1] = b;
+                    }
+                    None => register = [false; STEP_OF as usize],
+                }
+                at_trip = Some(register);
+            }
             let now = s.report().stepped;
             if now && !stepped {
                 steps += 1;
+                let window = at_trip.expect("the step's stamp was fed");
                 assert!(
-                    three_of_four_beyond_as_came(&s.as_came()),
-                    "{gates:?}: {:?}",
-                    s.t.step_stamps
+                    three_of_four_beyond_as_came(&window),
+                    "{gates:?}: {window:?}"
                 );
+                register = [false; STEP_OF as usize];
             }
             seen += 1;
             stepped = now;

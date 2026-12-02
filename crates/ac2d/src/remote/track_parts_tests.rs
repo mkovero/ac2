@@ -29,6 +29,7 @@ fn second(x: f64, their_map: f64, age_s: f64) -> Means {
 fn stamp(later: f64, beyond: bool) -> Kept {
     Kept {
         index: 0,
+        local: 0,
         at: MediaTime::from_nanos(0),
         judged: Some(Innovation {
             ahead_s: -later * 1e-9,
@@ -191,6 +192,28 @@ fn the_lines_end_before_the_run_of_stamps_beyond_the_gate() {
     assert_eq!(n, 14, "{s:?}");
     assert!((p[THEIR_MAP] * 1e6 - 300.0).abs() < 1.0, "{p:?}");
     assert_eq!(s.maps_out, MapsOut::NoStep, "{s:?}");
+}
+
+/// A minute with a stamp beyond the gate every third second, then a step: the run the
+/// step ends reaches back no further than the rule's line, so the seconds before it still
+/// hold the lines, fitted on the seconds between the outliers.
+#[test]
+fn outliers_every_third_second_do_not_chain_the_run_back() {
+    let before: Vec<_> = (0..60).map(|n| (0.0, n % 3 == 0, 0.1)).collect();
+    let s = split(&before, [(300_000.0, 300_000.0, true); 4]);
+    let (_, n) = s.parts.expect("parts told");
+    assert!(n >= TREND_MIN, "{n}: {s:?}");
+    let mut p = Parts {
+        base: Some(Base::of(&frame_at(0))),
+        ..Parts::default()
+    };
+    for (x, &(m, beyond, age)) in before.iter().enumerate() {
+        p.fed(Some(second(x as f64, m, age)), beyond);
+    }
+    for x in 60..64 {
+        p.fed(Some(second(f64::from(x), 300_000.0, 0.1)), true);
+    }
+    assert!(p.before_run() <= LINE_STAMPS as usize, "{}", p.before_run());
 }
 
 /// Stamps 25 µs late against a 20 µs gate, their map 10 µs of it: with the map out they

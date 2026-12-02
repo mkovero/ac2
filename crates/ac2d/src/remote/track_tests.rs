@@ -573,6 +573,7 @@ fn stamps_beyond_the_gate_now_and_then_never_hold_the_servo() {
     s.run_with_outliers(100);
     let r = s.report();
     assert!(r.engaged && !r.stepped, "{r:?}");
+    let onset = s.latest();
     s.step(12.6);
     // The rate step's lag places the capture earlier, the outliers later. The step rule
     // counts stamps on one side only, and the lag's own stamps, each pulled towards as it
@@ -591,7 +592,14 @@ fn stamps_beyond_the_gate_now_and_then_never_hold_the_servo() {
         }
     }
     let at = at.unwrap_or_else(|| panic!("not re-acquired in 90 s: {:?}", s.report()));
-    assert!(at <= 75, "after {at} s");
+    // Re-acquired by the short window, its reach unvouching back over the rate step's onset:
+    // the placement that lagged the new rate is not left vouched for.
+    assert!(at < 40, "after {at} s");
+    let vouched = s.t.vouched.expect("vouched");
+    assert!(
+        vouched <= onset,
+        "vouched to {vouched}, the rate stepped at {onset}"
+    );
     s.run_with_outliers(60);
     let rate = s.report().status.rate_ppm.expect("acquired");
     assert!((rate - 12.6).abs() < 0.5, "{rate}");
@@ -742,11 +750,16 @@ fn stamps_before_the_stream_hold_only_after_a_second_of_them_in_a_row() {
 
 impl Sim {
     /// `secs` seconds, every frame's capture placed `late` samples later than the clocks say.
+    /// With the stamp noise of a [`Sim::noisy`] on top, as [`Sim::run`].
     fn run_late(&mut self, secs: f64, late: f64) {
         let until = self.clock + secs * f64::from(RATE);
         self.clock = until;
         while self.local(self.next) < until {
-            self.frame(Ok(self.local(self.next) + late));
+            let err = self
+                .noise
+                .as_mut()
+                .map_or(0.0, |n| n.next_s() * f64::from(RATE));
+            self.frame(Ok(self.local(self.next) + late + err));
         }
     }
 }

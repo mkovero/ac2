@@ -27,6 +27,7 @@ use ac2_proto::frame::AudioHeader;
 use ac2_resampler::servo::Innovation;
 
 use super::journal::{Side, StepStamps, is_step, most_on_a_side};
+use super::step_watch::LINE_STAMPS;
 use super::{STEP_OF, STEP_STAMPS, Second};
 use crate::capture_clock::{AGE_BOUND_S, PairTally, part_bound_s, refused_text};
 
@@ -330,12 +331,15 @@ impl Parts {
     /// in the step's does not reach: a stamp beyond within [`STEP_OF`] − 1 seconds before
     /// the run's oldest could have counted towards the step under the rule, so it belongs
     /// to the run (the step's own stamps taken as starting at their oldest). A line fitted
-    /// over the run's start would take part of what moved for the clocks' trend.
+    /// over the run's start would take part of what moved for the clocks' trend. The rule's
+    /// line reaches no further back than [`LINE_STAMPS`] stamps, so neither does the run:
+    /// outliers every few seconds would otherwise chain it back over every second held.
     pub(super) fn before_run(&self) -> usize {
         let n = STEP_OF as usize;
+        let reach = LINE_STAMPS as usize;
         let mut from = n;
         let mut k = n;
-        while k + 1 < from + n && self.back(k).is_some() {
+        while k + 1 < from + n && k < reach && self.back(k).is_some() {
             if self.back(k).is_some_and(|f| f.beyond) {
                 from = k + 1;
             }
@@ -405,14 +409,16 @@ impl Parts {
                 split.their_seconds.1 += 1;
                 split.their_seconds.0 += u32::from(r[THEIR_MAP].abs() > bound);
             }
-            out_sides = match (out_sides, k.and(stamps.against[j]), res) {
+            // Only a stamp beyond the gate as it came counts, as under the rule.
+            let counted = k.filter(|k| k.beyond).and(stamps.against[j]);
+            out_sides = match (out_sides, counted, res) {
                 (Some(mut w), Some(i), Some(r)) => {
                     let later = -i.ahead_s * 1e9 - r[THEIR_MAP] - r[OUR_MAP];
                     w[j] = Side::of(later, i.gate_s * 1e9);
                     Some(w)
                 }
-                // No stamp in the slot, or one the line does not predict: inside, as the
-                // rule counted it.
+                // No stamp in the slot, one not beyond the gate as it came, or one the line
+                // does not predict: inside, as the rule counts it.
                 (Some(w), None, _) => Some(w),
                 _ => None,
             };

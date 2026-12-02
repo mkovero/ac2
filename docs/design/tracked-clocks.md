@@ -572,8 +572,12 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   (`every_step_found_is_three_of_four_beyond_as_they_came`, 51 scripted and seeded-random
   sequences). A large step, every stamp beyond both ways, trips at its third stamp either
   sign. The line from before the run is dropped after `2 × STEP_OF` stamps, a later stamp
-  beyond opening a new run on a newer line: an old line's gate has widened with the time it
-  coasted, and a rate the servo has since followed would carry steady stamps past it. The
+  beyond opening a new run on a newer line (from the oldest stamp of the window beyond as it
+  came on its side): an old line's gate has widened with the time it coasted, and a rate the
+  servo has since followed would carry steady stamps past it. The line a step puts back is
+  so at most `2 × STEP_OF + STEP_OF − 1` = 11 stamps old, and the seconds before the run the
+  split fits on start no further back. A rate change under outliers beyond on the other side
+  is no step: the windows re-acquire it (§4.2), with no hold. The
   placement is unvouched from the first stamp beyond the gate as it came, `STEP_REACH_S`
   before it. The servo's line from
   before the run is put back (`Servo::snapshot` / `restore`: the handed positions continue and
@@ -657,8 +661,8 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   seconds moved a map past ±14 µs in those seconds (half the gate's floor, 4 × the 7 µs
   stamp white noise: a part that size takes a stamp beyond the gate with 2 sd more noise);
   and whether the same stamps, each with both map parts taken out and judged against its own
-  gate by the step rule (against the line put back, the newest beyond and three of four on
-  its side), would **still have been a
+  gate by the step rule (against the line put back, only stamps beyond the gate as they
+  came counting, the newest beyond and three of four on its side), would **still have been a
   step**. *Still a step* points away from the maps, at the capture stamps or the servo, as
   far as the lines over those seconds tell. *No step* is given only when a map's part was
   itself past ±14 µs (a pair or a second of theirs counted, or a mean map part); otherwise
@@ -677,16 +681,20 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   (storage taken at the stream's open: 32 bytes a block, 240 kB at 48 kHz / 256). When any
   tracked rig trips, the journal gets, beside the step's line, this rig's stamps against
   their own line (fitted by least squares over the same seconds before the run the split
-  fits on), in 100 ms rows from 3 s before the first second beyond the gate to 3 s after,
-  1 s rows for the rest of 10 s either side, and 10 s into the hold the seconds the first
-  could not yet see. Each row gives the capture stamp's min / mean / max and the wake's
+  fits on), in 100 ms rows from 3 s before the first second whose stamp counted towards the
+  step to 3 s after, 1 s rows for the rest of 10 s either side, and 10 s into the hold the
+  seconds the first could not yet see. Each row gives the capture stamp's min / mean / max and the wake's
   least-late value and mean, the wake less its constant offset over the fitted seconds,
   with any xrun, signed as the split signs this rig's part (+ = early: a split of "our
   capture stamps −69 µs" reads as stamp rows about −69). A continuity break in the seconds
   before the run can move the stamps against the sample count, so the line is fitted only
   after the last one there, the header saying so, or not at all with under 4 s left. Each
   line is its own journal event, prefixed `<rig>: step at <s> s:` so one search gives the
-  block; a second rig's trip gives the first's later block early, cut short. The block
+  block; a second rig's trip gives the first's later block early, cut short. A step of this
+  rig's own stamps trips every rig tracked on them over the same seconds: the first gets the
+  trace, each other one line naming it. The fan-out writes a block's ~90 lines at once: the
+  capture queue ahead of it holds 2 s of audio, and the lines are about 15 kB, well inside a
+  pipe's buffer even if the journal stalls. The block
   index a row is placed by only grows within a stream (a counter going back continues from
   the next index, flagged), and the ring is the fan-out run's, new with each stream open.
   Reading the trace: the capture stamp is the audio server's filtered

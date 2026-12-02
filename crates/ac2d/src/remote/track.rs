@@ -674,9 +674,9 @@ impl RigTrack {
             let split = self.parts.split(&found.stamps);
             let before = self.parts.before_run() as u64 * u64::from(self.rate);
             let (who, fit_end) = (self.who.clone(), index.saturating_sub(before));
-            // The second whose stamp was first beyond the gate, from its start.
+            // The first second whose stamp counted towards the step, from its start.
             let rate = u64::from(self.rate);
-            let first = found.run_from / rate * rate;
+            let first = found.counted_from / rate * rate;
             let fit_end = fit_end.min(first);
             self.trip = Some(TripNote {
                 who,

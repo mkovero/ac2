@@ -37,11 +37,11 @@ const TARGET: &str = "ac2d::remote::track";
 pub(crate) struct TripNote {
     /// The tracked rig, as the journal names it.
     pub(crate) who: String,
-    /// This rig's index at the start of the second whose stamp was the first beyond the
-    /// gate in the run that tripped.
+    /// This rig's index at the start of the first second whose stamp counted towards the
+    /// step (beyond the gate as it came and against the line put back, on the step's side).
     pub(crate) first: u64,
     /// This rig's index where the seconds before the run end (the split's own rule): the
-    /// line is fitted on the [`FIT_S`](crate::remote::track::TREND) seconds before it.
+    /// line is fitted on the [`TREND`](crate::remote::track::TREND) seconds before it.
     pub(crate) fit_end: u64,
 }
 
@@ -185,6 +185,7 @@ impl Told {
 struct Pending {
     who: String,
     first: u64,
+    fit_end: u64,
     line: Line,
     /// This rig's index the first block's rows reached, and when the second is due.
     seen: u64,
@@ -266,6 +267,15 @@ impl StampTrace {
                 vec![told]
             }
             Ok(r) => {
+                // A step of this rig's own stamps trips every rig tracked on them at once,
+                // each with the same seconds: their trace is the one already given.
+                if let Some(p) = &r.pending
+                    && (p.first, p.fit_end) == (t.first, t.fit_end)
+                {
+                    let mut told = Told::new(&t.who, t.first, r.rate);
+                    told.text = format!("same trace as {}'s", p.who);
+                    return vec![told];
+                }
                 let cut = r.later(Some(&t.who));
                 cut.into_iter().chain([r.first(t)]).collect()
             }
@@ -327,14 +337,7 @@ impl Ring {
             }
             prev = Some(e.breaks);
         }
-        let span_s = |a: u64| (i128::from(fit_end) - i128::from(a)) as f64 / self.rate;
         if let Some(a) = after {
-            if span_s(a) < min_s {
-                return Err(format!(
-                    "{cut} continuity break(s) in the seconds before the run leave {:.1} s after the last, under the {min_s:.0} s a line is fitted on",
-                    span_s(a)
-                ));
-            }
             from = a;
         }
         let fitted = || {
@@ -361,8 +364,15 @@ impl Ring {
         }
         let secs = (i128::from(hi) - i128::from(lo)) as f64 / self.rate;
         if secs < min_s {
+            let held = if cut > 0 {
+                format!(
+                    "{cut} continuity break(s) in the seconds before the run leave {secs:.1} s of stamped blocks after the last"
+                )
+            } else {
+                format!("{secs:.1} s of stamped blocks before the run held")
+            };
             return Err(format!(
-                "{secs:.1} s of stamped blocks before the run held, under the {min_s:.0} s a line is fitted on"
+                "{held}, under the {min_s:.0} s a line is fitted on"
             ));
         }
         let nf = n as f64;
@@ -421,6 +431,7 @@ impl Ring {
         self.pending = Some(Pending {
             who: t.who,
             first: t.first,
+            fit_end: t.fit_end,
             line,
             seen: rows.last().map_or(newest + 1, |r| {
                 (t.first as f64 + r.to_s * self.rate).round().max(0.0) as u64
@@ -489,7 +500,7 @@ impl Ring {
         };
         _ = write!(
             out,
-            "\nline: capture stamp against block index, least squares over {:.1} s ({} blocks) ending {gap:.1} s before 0 (the seconds before the run, as the step's split fits){cut}, {ppm:+.2} ppm against nominal\ntime from 0, the start of the first second whose stamp was beyond the gate; {from:+.1} … {to:+.1} s: {blocks} blocks, {} continuity break(s) (xruns among them)\nµs, + = early: stamp = the line less the capture stamp, min / mean / max; wake = the line, plus the callback's least lateness over the fitted seconds, less the callback time, least late / mean (a wake is only ever late: its least-late value is the honest one)\nsigned as the split signs this rig's part: a split of \"our capture stamps −69 µs\" reads here as stamp rows about −69\nstamp displaced with the wake on the line: the server's filter holds the offset; both displaced: the cycle moved against the sample count",
+            "\nline: capture stamp against block index, least squares over {:.1} s ({} blocks) ending {gap:.1} s before 0 (the seconds before the run, as the step's split fits){cut}, {ppm:+.2} ppm against nominal\ntime from 0, the start of the first second whose stamp counted towards the step; {from:+.1} … {to:+.1} s: {blocks} blocks, {} continuity break(s) (xruns among them)\nµs, + = early: stamp = the line less the capture stamp, min / mean / max; wake = the line, plus the callback's least lateness over the fitted seconds, less the callback time, least late / mean (a wake is only ever late: its least-late value is the honest one)\nsigned as the split signs this rig's part: a split of \"our capture stamps −69 µs\" reads here as stamp rows about −69\nstamp displaced with the wake on the line: the server's filter holds the offset; both displaced: the cycle moved against the sample count",
             line.secs,
             line.blocks,
             breaks.map_or(0, |(a, b)| b - a),

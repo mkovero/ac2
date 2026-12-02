@@ -215,7 +215,7 @@ fn a_break_before_the_run_cuts_the_fit_to_after_it() {
     feed(&mut t, 0.0, 33.5, |_| (0, 0), flags);
     let text = ring_of(&mut t).first(note(30.0, 2.0)).text;
     assert!(
-        text.ends_with("not told: 1 continuity break(s) in the seconds before the run leave 3.0 s after the last, under the 4 s a line is fitted on"),
+        text.ends_with("not told: 1 continuity break(s) in the seconds before the run leave 3.0 s of stamped blocks after the last, under the 4 s a line is fitted on"),
         "{text}"
     );
 }
@@ -290,6 +290,28 @@ fn a_second_rigs_step_cuts_the_first_ones_later_block_short() {
         told[0].text
     );
     assert_eq!(told[1].prefix, "near (3): step at 31.0 s:");
+}
+
+/// A step of this rig's own stamps trips both rigs tracked on them at once, with the same
+/// seconds: the second's trip gives one line naming the trace already given, and the first's
+/// later block still comes when due.
+#[test]
+fn rigs_tripped_by_one_step_of_ours_share_one_trace() {
+    let mut t = ring();
+    feed(&mut t, 0.0, 33.5, |_| (0, 0), |_| BlockFlags::NONE);
+    t.trip_text(note(30.0, 2.0));
+    let near = TripNote {
+        who: "near (3)".to_owned(),
+        ..note(30.0, 2.0)
+    };
+    let told = t.trip_text(near);
+    let [told] = &told[..] else {
+        panic!("one line: {told:?}");
+    };
+    assert_eq!(told.prefix, "near (3): step at 30.0 s:");
+    assert_eq!(told.text, "same trace as far (2)'s");
+    let later = feed(&mut t, 33.5, 10.2, |_| (0, 0), |_| BlockFlags::NONE).expect("due");
+    assert!(row(&later, "+3.5 s").contains("stamp +0"), "{later}");
 }
 
 /// A replay and a backend without a stamp clock are not traced; a trip says why.
