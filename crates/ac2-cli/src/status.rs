@@ -190,15 +190,23 @@ fn input_name(r: &RemoteState, remote: &[RemoteInput], ch: u16) -> String {
 fn audio(i: &Input<'_>, remote: &[RemoteInput]) -> Section {
     let st = i.state;
     let mut rows = Vec::new();
+    let live = i
+        .stream
+        .open
+        .as_ref()
+        .filter(|o| o.replay.is_none())
+        .map(|o| &o.config);
+    let at_start = ac2_scene::osc::at_start_text(&st.rig, live).map(|t| Row::new(["at start", &t]));
     let Some(o) = &i.stream.open else {
+        let mut rows = Vec::new();
+        if i.verbose {
+            rows.push(Row::new(["epoch", &i.stream.epoch.to_string()]));
+        }
+        rows.extend(at_start);
         return Section {
             heading: "AUDIO".into(),
             summary: Some(Line::plain("closed")),
-            rows: if i.verbose {
-                vec![Row::new(["epoch", &i.stream.epoch.to_string()])]
-            } else {
-                Vec::new()
-            },
+            rows,
         };
     };
     let rate = ac2_scene::audio::rate_text(o.sample_rate_hz);
@@ -270,6 +278,7 @@ fn audio(i: &Input<'_>, remote: &[RemoteInput]) -> Section {
     }
     rows.push(clock_row(i, o));
     driver_rows(o, &mut rows);
+    rows.extend(at_start);
     Section {
         heading: "AUDIO".into(),
         summary: Some(Line::plain(summary)),

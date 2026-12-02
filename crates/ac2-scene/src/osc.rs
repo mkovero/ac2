@@ -6,7 +6,8 @@ use std::net::SocketAddr;
 
 use ac2_proto::Warning;
 use ac2_proto::model::{
-    CueState, MeasScope, Measurement, OscArg, OscMessage, OscPath, RecordingRef, Rig,
+    CueState, DeviceSelector, MeasScope, Measurement, OscArg, OscMessage, OscPath, RecordingRef,
+    Rig, StreamConfig,
 };
 use ac2_proto::units::MeasId;
 
@@ -26,10 +27,14 @@ pub const PAGE: &str = "Rig monitor";
 /// The Rig monitor page's rows.
 pub const TARGET_TITLE: &str = "OSC target";
 pub const MONITOR_TITLE: &str = "Monitor at start";
+pub const RESUME_TITLE: &str = "Resume stream at start";
 pub const TEST_TITLE: &str = "Send test";
 /// Under the target row.
 pub const TARGET_NOTE: &str =
     "IP address and port of the receiver (a lighting desk, a stage display); empty: off";
+/// Under the resume row.
+pub const RESUME_NOTE: &str =
+    "the stream open at the stop, outputs included, generator disarmed; a close leaves nothing";
 /// Under the test row.
 pub const TEST_NOTE: &str = "Enter sends this message once: an address, then its arguments";
 /// The cues' section of an SPL meter's limit editor.
@@ -279,6 +284,54 @@ pub fn monitor_text(on: bool) -> &'static str {
     }
 }
 
+/// A stream in a few words: `hw:UMC1820 · 3 in · 2 out · loopback`.
+pub fn stream_short(c: &StreamConfig) -> String {
+    let dev = match &c.input_device {
+        DeviceSelector::Default => "default device",
+        DeviceSelector::Id { id } => id.0.as_str(),
+    };
+    let mut s = format!(
+        "{dev} · {} in · {} out",
+        c.input_channels.len(),
+        c.output_channels
+    );
+    if c.loopback.is_some() {
+        s.push_str(" · loopback");
+    }
+    if !c.remote_inputs.is_empty() {
+        s.push_str(&format!(" · {} from other rigs", c.remote_inputs.len()));
+    }
+    s
+}
+
+/// The resume-stream-at-start choice as shown, with the stream it reopens.
+pub fn resume_text(rig: &Rig) -> String {
+    match (rig.resume_stream_at_start, &rig.resume_stream) {
+        (false, _) => "off: a restart does not reopen the stream".to_owned(),
+        (true, None) => "on: nothing to resume (no stream open, or closed)".to_owned(),
+        (true, Some(c)) => format!(
+            "on: a restart reopens {}, generator disarmed",
+            stream_short(c)
+        ),
+    }
+}
+
+/// What a restarted daemon opens by itself, beside the stream open now (`open`, `None`
+/// when closed or replaying); `None` when it opens nothing.
+pub fn at_start_text(rig: &Rig, open: Option<&StreamConfig>) -> Option<String> {
+    let monitor = rig.monitor_at_start;
+    match (rig.resume_stream_at_start, &rig.resume_stream) {
+        (true, Some(c)) if Some(c) == open => Some("reopens this stream (resume)".to_owned()),
+        (true, Some(c)) => Some(format!("reopens {} (resume)", stream_short(c))),
+        (true, None) if monitor => {
+            Some("nothing to resume; capture only for the rig meters (monitor)".to_owned())
+        }
+        (true, None) => Some("nothing to resume (resume on)".to_owned()),
+        (false, _) if monitor => Some("capture only for the rig meters (monitor)".to_owned()),
+        (false, _) => None,
+    }
+}
+
 /// The scope toggle's value as shown.
 pub fn scope_text(on_rig: bool) -> &'static str {
     if on_rig {
@@ -430,6 +483,75 @@ mod tests {
             args,
             append_level: false,
         }
+    }
+
+    fn stream() -> StreamConfig {
+        StreamConfig {
+            backend: None,
+            input_device: DeviceSelector::Id {
+                id: ac2_proto::model::DeviceId("hw:UMC1820".into()),
+            },
+            output_device: DeviceSelector::Default,
+            input_channels: vec![0, 1, 2],
+            spare_inputs: 0,
+            output_channels: 2,
+            sample_rate_hz: Some(48_000),
+            buffer_frames: None,
+            loopback: Some(ac2_proto::model::LoopbackRoute {
+                output: 1,
+                input: 0,
+            }),
+            remote_inputs: Vec::new(),
+            link_offset: None,
+        }
+    }
+
+    #[test]
+    fn resume_says_what_a_restart_reopens() {
+        let mut rig = Rig::default();
+        assert_eq!(
+            resume_text(&rig),
+            "off: a restart does not reopen the stream"
+        );
+        assert_eq!(at_start_text(&rig, None), None);
+        rig.monitor_at_start = true;
+        assert_eq!(
+            at_start_text(&rig, None).as_deref(),
+            Some("capture only for the rig meters (monitor)")
+        );
+        rig.resume_stream_at_start = true;
+        assert_eq!(
+            resume_text(&rig),
+            "on: nothing to resume (no stream open, or closed)"
+        );
+        assert_eq!(
+            at_start_text(&rig, None).as_deref(),
+            Some("nothing to resume; capture only for the rig meters (monitor)")
+        );
+        rig.monitor_at_start = false;
+        assert_eq!(
+            at_start_text(&rig, None).as_deref(),
+            Some("nothing to resume (resume on)")
+        );
+        rig.resume_stream = Some(stream());
+        assert_eq!(
+            resume_text(&rig),
+            "on: a restart reopens hw:UMC1820 · 3 in · 2 out · loopback, generator disarmed"
+        );
+        assert_eq!(
+            at_start_text(&rig, Some(&stream())).as_deref(),
+            Some("reopens this stream (resume)")
+        );
+        let capture = StreamConfig {
+            output_channels: 0,
+            loopback: None,
+            ..stream()
+        };
+        assert_eq!(
+            at_start_text(&rig, Some(&capture)).as_deref(),
+            Some("reopens hw:UMC1820 · 3 in · 2 out · loopback (resume)")
+        );
+        assert_eq!(stream_short(&capture), "hw:UMC1820 · 3 in · 0 out");
     }
 
     #[test]

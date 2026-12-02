@@ -64,6 +64,17 @@ pub(crate) async fn rig(cli: &Cli, cmd: &RigCmd, out: &mut Out<'_>) -> Result<()
                 }
             })?;
         }
+        RigCmd::ResumeStreamAtStart { on } => {
+            let on = on.on();
+            let rig =
+                rig_edit(&c, out, |base| Command::RigResumeStreamAtStart { base, on }).await?;
+            out.emit(&rig, || {
+                format!(
+                    "resume stream at start {}",
+                    ac2_scene::osc::resume_text(&rig)
+                )
+            })?;
+        }
         RigCmd::Status => {
             let st = state(&c).await?;
             let meters: Vec<_> = st
@@ -87,6 +98,8 @@ pub(crate) async fn rig(cli: &Cli, cmd: &RigCmd, out: &mut Out<'_>) -> Result<()
                 "sacn_target": st.rig.sacn_target,
                 "artnet_fade": st.rig.artnet_fade,
                 "monitor_at_start": st.rig.monitor_at_start,
+                "resume_stream_at_start": st.rig.resume_stream_at_start,
+                "resume_stream": st.rig.resume_stream,
                 "osc": st.rig.osc,
                 "artnet": st.rig.artnet,
                 "artnet_socket": st.rig.artnet_socket,
@@ -114,6 +127,10 @@ pub(crate) async fn rig(cli: &Cli, cmd: &RigCmd, out: &mut Out<'_>) -> Result<()
                 s.push_str(&format!(
                     "monitor at start: {}\n",
                     if st.rig.monitor_at_start { "on" } else { "off" }
+                ));
+                s.push_str(&format!(
+                    "resume stream at start: {}\n",
+                    ac2_scene::osc::resume_text(&st.rig)
                 ));
                 if meters.is_empty() {
                     s.push_str("rig SPL meters: none (`ac2 meas scope <meter> rig`)");

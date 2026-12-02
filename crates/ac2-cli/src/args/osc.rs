@@ -140,11 +140,19 @@ Example: ac2 cue Stage window:15min --near \"/light/amber i:1\" --over \"/light/
 #[derive(Debug, Subcommand)]
 pub enum RigCmd {
     /// OSC and Art-Net targets and counters, the universe's lit channels, the monitor at
-    /// start, and every rig SPL meter with the state of each of its cues.
+    /// start, the resume stream at start, and every rig SPL meter with the state of each of its cues.
     Status,
     /// With it on, a restarted daemon reopens the last stream's device capture-only and
     /// the rig SPL meters meter with no client connected.
     MonitorAtStart {
+        /// `on` or `off`.
+        #[arg(value_enum)]
+        on: OnOffArg,
+    },
+    /// With it on, a restarted daemon reopens the stream a client had open when it stopped
+    /// (outputs and loopback included), the generator disarmed. A `stream close` leaves
+    /// nothing to resume; turning it on opens nothing, off forgets the stream.
+    ResumeStreamAtStart {
         /// `on` or `off`.
         #[arg(value_enum)]
         on: OnOffArg,

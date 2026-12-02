@@ -31,13 +31,14 @@ order at a deploy:
   1. deploy-check.sh capture before.json   (daemon still running, just before the stop)
   2. stop ac2d, swap binaries, start ac2d
   3. reopen the stream as the operator had it (an x86 rig: `ac2 stream open ...`;
-     a rig with monitor at start on reopens it itself); when the session format
+     a rig with resume stream at start on reopens it whole itself, one with only
+     monitor at start on reopens it capture-only); when the session format
      changed, salvage the set-aside autosave first
   4. deploy-check.sh compare before.json   (exit 0: nothing changed)
 
 Expected changes are stated, never guessed: --expect-proto, --expect-session-format,
 --expect-rig-format, --expect-cal-format, --expect-bound, and --allow-new for a set-aside
-file the deploy is known to make (e.g. --allow-new 'rig.json.v16*').
+file the deploy is known to make (e.g. --allow-new 'rig.json.v17*').
 
 PROTO is the protocol version the ac2 run was built with (`status --json` `proto`). ac2
 refuses a daemon on any other version, so a PROTO read at all is the daemon's too.
@@ -57,6 +58,7 @@ STATE_CHECKS = {
     "calibrations": "calibrations",
     "rig-meters": "rig meters",
     "monitor-at-start": "monitor at start",
+    "resume-stream-at-start": "resume stream at start",
     "network": "network",
     "stream": "stream",
     "measurements": "measurements",
@@ -322,6 +324,10 @@ STATE_READERS = {
     "calibrations": read_calibrations,
     "rig-meters": read_rig_meters,
     "monitor-at-start": lambda st: need(st, "rig.monitor_at_start", BOOL),
+    "resume-stream-at-start": lambda st: {
+        "on": need(st, "rig.resume_stream_at_start", BOOL),
+        "stream": need(st, "rig.resume_stream", DICT, nullable=True),
+    },
     "network": lambda st: {
         "status": need(st, "server.status", STR),
         "port": need(st, "server.port", INT, nullable=True),
@@ -677,6 +683,20 @@ def cmp_monitor(r, args, sb, sa):
                 lambda v: "on" if v else "off")
 
 
+def cmp_resume(r, args, sb, sa):
+    def text(v):
+        if not v["on"]:
+            return "off"
+        c = v["stream"]
+        if c is None:
+            return "on, nothing to resume"
+        ins = ",".join(str(i + 1) for i in c["input_channels"])
+        return f"on, reopens inputs {ins} and {c['output_channels']} output(s)"
+
+    check_equal(r, "resume stream at start", sb["resume-stream-at-start"],
+                sa["resume-stream-at-start"], text)
+
+
 def cmp_network(r, args, sb, sa):
     def text(v):
         s = v["status"] + (f" port {v['port']}" if v["port"] is not None else "")
@@ -742,6 +762,7 @@ COMPARERS = {
     "calibrations": cmp_calibrations,
     "rig-meters": cmp_rig_meters,
     "monitor-at-start": cmp_monitor,
+    "resume-stream-at-start": cmp_resume,
     "network": cmp_network,
     "stream": cmp_stream,
     "measurements": cmp_measurements,

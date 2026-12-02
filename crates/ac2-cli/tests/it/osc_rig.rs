@@ -102,12 +102,19 @@ async fn rig_meter_cues_status_and_close_warning() {
     let (rig, _) = ok(&ep, &["osc", "target", &addr]).await;
     assert_eq!(rig["osc_target"], addr.as_str(), "{rig}");
     ok(&ep, &["rig", "monitor-at-start", "on"]).await;
+    let (r, _) = ok(&ep, &["rig", "resume-stream-at-start", "on"]).await;
+    assert_eq!(r["resume_stream_at_start"], true, "{r}");
+    assert!(
+        r["resume_stream"].is_object(),
+        "the open stream is kept: {r}"
+    );
     let (t, _) = ok(&ep, &["osc", "test", "/ping", "i:7", "-3", "s:hi"]).await;
     assert_eq!(t["sent"]["args"][1]["value"], -3, "{t}");
 
     let (st, _) = ok(&ep, &["rig", "status"]).await;
     assert_eq!(st["osc_target"], addr.as_str(), "{st}");
     assert_eq!(st["monitor_at_start"], true, "{st}");
+    assert_eq!(st["resume_stream_at_start"], true, "{st}");
     assert!(st["osc"]["sent"].as_u64().unwrap() >= 1, "{st}");
     let meters = st["meters"].as_array().unwrap();
     assert_eq!(meters.len(), 1, "{st}");
@@ -135,6 +142,9 @@ async fn rig_meter_cues_status_and_close_warning() {
     // Closed already: nothing to warn about.
     let (_, se) = ok(&ep, &["stream", "close"]).await;
     assert!(se.is_empty(), "{se}");
+    // A close leaves nothing to resume.
+    let (st, _) = ok(&ep, &["rig", "status"]).await;
+    assert!(st["resume_stream"].is_null(), "{st}");
 
     ok(&ep, &["osc", "target", "off"]).await;
     let (m, _) = ok(&ep, &["meas", "scope", "Stage", "session"]).await;

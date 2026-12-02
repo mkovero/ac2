@@ -181,6 +181,10 @@ fn clock(relation: PeerRelation, ppm: Option<f64>) -> PeerClock {
 /// A rig with nothing remote: the sample state's odds and ends cleared.
 fn lone(input_channels: Vec<u16>) -> State {
     let mut st = ac2_proto::samples::state();
+    // A rig that opens nothing by itself at start.
+    st.rig.monitor_at_start = false;
+    st.rig.resume_stream_at_start = false;
+    st.rig.resume_stream = None;
     st.stream = Stream {
         epoch: StreamEpoch(12),
         open: Some(open_stream(input_channels, 6)),
@@ -556,6 +560,32 @@ fn a_stale_local_daemon_says_how_to_restart_it() {
              ! STALE   daemon build 0.1.0+aaaa, this ac2 is 0.1.0+bbbb\n\
              !         restart it: `ac2 daemon stop && ac2 daemon start`\n"
         ),
+        "{t}"
+    );
+}
+
+#[test]
+fn audio_says_what_a_restart_opens() {
+    let mut st = lone(vec![0, 1]);
+    assert!(!page("pi", &st, false).contains("at start"));
+    st.rig.resume_stream_at_start = true;
+    st.rig.resume_stream = st.stream.open.as_ref().map(|o| o.config.clone());
+    let t = page("pi", &st, false);
+    assert!(
+        t.contains("at start") && t.contains("reopens this stream (resume)"),
+        "{t}"
+    );
+    st.stream.open = None;
+    let t = page("pi", &st, false);
+    assert!(
+        t.contains("reopens default device · 2 in · 6 out · loopback (resume)"),
+        "{t}"
+    );
+    st.rig.resume_stream = None;
+    st.rig.monitor_at_start = true;
+    let t = page("pi", &st, false);
+    assert!(
+        t.contains("nothing to resume; capture only for the rig meters (monitor)"),
         "{t}"
     );
 }

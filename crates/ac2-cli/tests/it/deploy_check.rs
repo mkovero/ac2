@@ -279,6 +279,10 @@ async fn unchanged_is_clean_and_each_change_is_named() {
     let (code, text) = dirs.run(&ep, "compare", &[]);
     assert_names(code, &text, "monitor at start, off → on");
 
+    ok(&ep, &["rig", "resume-stream-at-start", "on"]).await;
+    let (code, text) = dirs.run(&ep, "compare", &[]);
+    assert_names(code, &text, "resume stream at start, off → on, ");
+
     // A stated expectation that does not hold is a difference too.
     let wrong = (ac2_proto::PROTO_VERSION + 1).to_string();
     let (code, text) = dirs.run(&ep, "compare", &["--expect-proto", &wrong]);

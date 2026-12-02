@@ -773,6 +773,12 @@ fn osc_and_rig_grammar() {
         }
     ));
     assert!(matches!(
+        ok(&["rig", "resume-stream-at-start", "off"]).cmd,
+        Cmd::Rig {
+            cmd: RigCmd::ResumeStreamAtStart { on: OnOffArg::Off }
+        }
+    ));
+    assert!(matches!(
         ok(&["rig", "status"]).cmd,
         Cmd::Rig {
             cmd: RigCmd::Status
