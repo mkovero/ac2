@@ -87,7 +87,9 @@ binaries in `~/ac2-test/bin`, the previous set in `~/ac2-test/bin.prev`. Wrap ev
    restart reopens) the daemon reopens the stream that was open at the stop by itself, outputs
    and loopback included, the generator disarmed: check `ac2 status` and skip the open below.
    It reopens nothing after a `stream close`, and a stream that does not open as stored (the
-   journal says why) opens nothing with outputs; then open it by hand (from ketunkolo):
+   journal says why) opens nothing with outputs: it is tried for two minutes after the start
+   (`ac2 status` *at start*: "resuming: waiting for …"); on "not resumed", open it by hand
+   (from ketunkolo):
    `bin/ac2 --remote 192.168.9.27 stream open --backend jack --in 1-8 --outputs 6 --loopback-out 5 --loopback-in 7 --mic "1=MM1 34804" --mic "2=Vilppu behringer #3"`.
    Use the inputs and outputs the operator had (lately `--in 1-10`; the old autosave's
    `session.json` records them). Restored measurements resume.

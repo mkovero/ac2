@@ -327,6 +327,8 @@ STATE_READERS = {
     "resume-stream-at-start": lambda st: {
         "on": need(st, "rig.resume_stream_at_start", BOOL),
         "stream": need(st, "rig.resume_stream", DICT, nullable=True),
+        "not_stored": need(st, "rig.resume_not_stored", STR, nullable=True),
+        "progress": need(st, "rig.resume_progress.type", STR),
     },
     "network": lambda st: {
         "status": need(st, "server.status", STR),
@@ -685,13 +687,20 @@ def cmp_monitor(r, args, sb, sa):
 
 def cmp_resume(r, args, sb, sa):
     def text(v):
+        # The run's attempts and an unwritten change say the start did not come back as
+        # the stop left it, whatever the setting.
+        extra = ""
+        if v["progress"] != "idle":
+            extra += f", {v['progress'].replace('_', ' ')}"
+        if v["not_stored"] is not None:
+            extra += f", not stored ({v['not_stored']})"
         if not v["on"]:
-            return "off"
+            return "off" + extra
         c = v["stream"]
         if c is None:
-            return "on, nothing to resume"
+            return "on, nothing to resume" + extra
         ins = ",".join(str(i + 1) for i in c["input_channels"])
-        return f"on, reopens inputs {ins} and {c['output_channels']} output(s)"
+        return f"on, reopens inputs {ins} and {c['output_channels']} output(s)" + extra
 
     check_equal(r, "resume stream at start", sb["resume-stream-at-start"],
                 sa["resume-stream-at-start"], text)
