@@ -223,3 +223,72 @@ fn a_second_trip_soon_after_a_hold_fits_only_on_seconds_since() {
         Err(why) => assert!(why.starts_with("under 4 seconds"), "{s:?}"),
     }
 }
+
+/// This rig's capture stamps 300 µs late for good from a whole second (its wake on time, as
+/// a server filter holding an offset would leave it): the joiner's step hands the fan-out a
+/// trip at the second the move began, its line fitted on seconds before it, and the trace of
+/// this rig's block stamps over the same blocks reads the stamp −300 µs from that second on,
+/// the wake on the line.
+#[test]
+fn a_step_of_our_stamps_hands_the_fan_out_a_trip_its_trace_reads() {
+    let moved = std::cell::Cell::new(0..0);
+    let (_, mut p) = split_of(
+        |p, r| {
+            moved.set(r.clone());
+            p.our_stamps = Some((r, MOVE_NS));
+        },
+        0,
+    );
+    let mut trips = Vec::new();
+    p.joiner.take_trips(|t| trips.push(t));
+    let [t] = &trips[..] else {
+        panic!("one trip: {trips:?}");
+    };
+    let from = moved.take().start;
+    assert_eq!(t.first, from, "{t:?}");
+    assert!(
+        t.fit_end <= t.first && t.first - t.fit_end <= 4 * u64::from(RATE),
+        "{t:?}"
+    );
+    p.joiner.take_trips(|t| panic!("taken once: {t:?}"));
+
+    // The fan-out's blocks of this rig up to 3.5 s past the move, through the trace.
+    let mut trace = crate::stamp_trace::StampTrace::new(f64::from(RATE), OURS, true, false);
+    let period_ns = stamp(f64::from(OURS));
+    let mut start = 0;
+    while start + u64::from(OURS) < from + 7 * u64::from(RATE) / 2 {
+        let end = start + u64::from(OURS);
+        let mut b = Block::new(
+            start,
+            OURS,
+            1,
+            BlockFlags::NONE,
+            0,
+            vec![0.0; OURS as usize],
+        );
+        b.capture_stamp = true;
+        b.host_ns = stamp(start as f64).saturating_add_signed(if end > from { MOVE_NS } else { 0 });
+        b.callback_ns = stamp(start as f64) + period_ns;
+        trace.block(&b);
+        start = end;
+    }
+    let text = trace.trip_text(t.clone());
+    println!("{text}");
+    let row = |at: &str| {
+        text.lines()
+            .find(|l| l.trim_start().starts_with(at))
+            .unwrap_or_else(|| panic!("no row {at}: {text}"))
+    };
+    assert!(
+        row("-1.0 s").contains("stamp +0 / +0 / +0   wake +0 / +0"),
+        "{text}"
+    );
+    assert!(
+        row("+0.1 s").contains("stamp -300 / -300 / -300   wake +0 / +0"),
+        "{text}"
+    );
+    assert!(
+        row("+3.0 s").contains("stamp -300 / -300 / -300   wake +0 / +0"),
+        "{text}"
+    );
+}

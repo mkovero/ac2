@@ -37,6 +37,7 @@ use crate::remote::ColumnMarks;
 use crate::remote::join::Joiner;
 use crate::remote::standing::{LocalClock, LocalMark};
 use crate::remote::tap::SourceTap;
+use crate::stamp_trace::StampTrace;
 use crate::util::wall_ns;
 
 /// Sum of squares and peak magnitude of one channel of one block.
@@ -576,6 +577,8 @@ fn run(
         .map_or(0, |p| (p.as_secs_f64() * cfg.rate).round() as u32);
     let slack = (cfg.handoff.as_secs_f64() * cfg.rate) as u64 + u64::from(period_frames);
     let mut gaps = Discontinuities::default();
+    let has_clock = stream.stamp_clock().is_some();
+    let mut trace = StampTrace::new(cfg.rate, period_frames, has_clock, cfg.lossless.is_some());
     let mut pool = Pool::default();
     let queue_limit = (JOB_QUEUE_S * cfg.rate) as u64;
     // Meter frames are due every other hand-off; a frame may go half a hand-off ahead of
@@ -692,6 +695,7 @@ fn run(
             if block.capture_stamp {
                 stamped = Some((block.start_sample, block.host_ns));
             }
+            trace.block(&block);
             if let Some((w, _)) = &mut clock {
                 w.block(
                     block.start_sample,
@@ -792,6 +796,7 @@ fn run(
                 j.own_pairs(w.pair_tally());
             }
             let joined = j.push(blocks, line, now);
+            j.take_trips(|t| trace.trip(t));
             for b in &joined {
                 if let Some((l, _)) = &mut levels {
                     l.push_remote(b);
@@ -922,26 +927,9 @@ fn stamp_arrivals(batch: &mut [Block], rate: f64) {
     }
 }
 
-/// Running per-input mean square, τ = 1 s and 0.2 s, and the clip marks.
-fn update_input_meters(meters: &InputMeters, ms: &mut [(f64, f64)], block: &Block, rate: f64) {
-    let n = usize::from(block.channels).max(1);
-    let frames = block.data.len() / n;
-    if frames == 0 {
-        return;
-    }
-    let alpha = |tau: f64| 1.0 - (-f64::from(block.frames) / (rate * tau)).exp();
-    let (a_slow, a_fast) = (alpha(METER_SLOW_S), alpha(METER_FAST_S));
-    for (ch, (m, st)) in ms.iter_mut().zip(&block.stats).enumerate().take(n) {
-        let sq = st.sum_sq / frames as f64;
-        if st.peak >= CLIP_FULL_SCALE {
-            meters.clip_end[ch].store(block.end_sample(), Ordering::Release);
-        }
-        m.0 += a_slow * (sq - m.0);
-        m.1 += a_fast * (sq - m.1);
-        meters.ms[ch].store(m.0.to_bits(), Ordering::Release);
-        meters.fast[ch].store(m.1.to_bits(), Ordering::Release);
-    }
-}
+#[path = "fanout_meters.rs"]
+mod input_meters;
+use input_meters::update_input_meters;
 
 #[cfg(test)]
 #[path = "fanout_tests.rs"]

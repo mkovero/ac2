@@ -340,17 +340,6 @@ impl Joiner {
         (s * self.rate).round() as u64
     }
 
-    /// Whether a remote input waits for this rig's audio (the fan-out then hands off every
-    /// device period).
-    pub(crate) fn link_seconds(&self) -> f64 {
-        self.link as f64 / self.rate
-    }
-
-    /// This rig's stamp-clock map pairs as they now stand.
-    pub(crate) fn own_pairs(&mut self, p: crate::capture_clock::PairTally) {
-        self.pairs = p;
-    }
-
     /// Takes a hand-off's local blocks and whatever the links brought; returns the joined
     /// blocks now due. `line`: this rig's stamp clock on its system clock.
     pub(crate) fn push(
@@ -925,6 +914,8 @@ use count::{
 
 #[path = "join_anchor.rs"]
 mod anchor;
+#[path = "join_fanout.rs"]
+mod fanout;
 
 #[path = "join_place.rs"]
 mod place;

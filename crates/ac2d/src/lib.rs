@@ -74,6 +74,7 @@ mod route;
 mod rtc;
 mod runtime_dir;
 mod sim;
+mod stamp_trace;
 mod state;
 mod stimulus;
 mod stream;
