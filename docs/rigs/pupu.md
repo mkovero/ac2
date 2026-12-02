@@ -82,7 +82,12 @@ binaries in `~/ac2-test/bin`, the previous set in `~/ac2-test/bin.prev`. Wrap ev
    level (no `rig.json`, one set aside as damaged with no readable previous copy, or one
    holding no level) comes up at −50 dBFS, under the bound, and stores that: raise it in
    Settings › Audio I/O or with `gen ceiling -20dbfs --yes`.
-5. Reopen audio (from ketunkolo):
+5. Reopen audio. With resume stream at start on (`bin/ac2 --remote 192.168.9.27 rig
+   resume-stream-at-start on`, kept in `rig.json`; `ac2 status` AUDIO *at start* says what a
+   restart reopens) the daemon reopens the stream that was open at the stop by itself, outputs
+   and loopback included, the generator disarmed: check `ac2 status` and skip the open below.
+   It reopens nothing after a `stream close`, and a stream that does not open as stored (the
+   journal says why) opens nothing with outputs; then open it by hand (from ketunkolo):
    `bin/ac2 --remote 192.168.9.27 stream open --backend jack --in 1-8 --outputs 6 --loopback-out 5 --loopback-in 7 --mic "1=MM1 34804" --mic "2=Vilppu behringer #3"`.
    Use the inputs and outputs the operator had (lately `--in 1-10`; the old autosave's
    `session.json` records them). Restored measurements resume.
@@ -91,7 +96,8 @@ binaries in `~/ac2-test/bin`, the previous set in `~/ac2-test/bin.prev`. Wrap ev
    check; exit 0 only when all are `ok`. It covers PROTO and the format versions on disk
    (`rig.json`, `calibrations.json`, autosave and rig-log `session.json`), the max level in force
    and its bound, each input's kind, mic and active curve and the calibrations, the rig meters
-   (ids, names, limits), monitor at start, network, the stream, measurement and trace counts and
+   (ids, names, limits), monitor at start, resume stream at start (and the stream it
+   reopens), network, the stream, measurement and trace counts and
    which run, each rig meter's log and band log (same file, same header, more rows, a new run
    number; a new log file or a header change is always a `DIFF`), damaged files the daemon
    reports, and any new set-aside name in `~/.config/ac2` and `~/.local/share/ac2`
@@ -103,7 +109,7 @@ binaries in `~/ac2-test/bin`, the previous set in `~/ac2-test/bin.prev`. Wrap ev
    that says "rerun the compare in a few seconds" goes away on a rerun once the stream is open. A change the deploy makes on purpose is stated, not
    ignored: `--expect-proto N`, `--expect-session-format N`, `--expect-rig-format N`,
    `--expect-cal-format N`, `--expect-bound DBFS` (a new `--max-level`), `--allow-new
-   'rig.json.v16*'` for a set-aside the deploy is known to make. Every `DIFF` and `NOT CHECKED`
+   'rig.json.v17*'` for a set-aside the deploy is known to make. Every `DIFF` and `NOT CHECKED`
    line goes in the deploy log with what was done about it; a `DIFF` on the max level is the
    case below (raise it back with `gen ceiling <dBFS> --yes`), one on a rig meter's log run
    means the stream was not reopened before the compare. From another host only the daemon's
@@ -136,7 +142,7 @@ once: a second run adds copies. Then compare (step 5) with `--expect-session-for
 match what was captured.
 The rig settings (`~/.config/ac2/rig.json`: system max level, output labels, rig meters,
 cue targets, paired rigs) and the calibration store (`~/.config/ac2/calibrations.json`)
-survive unless their own format changes. A `rig.json` one format version back (16 for a 17
+survive unless their own format changes. A `rig.json` one format version back (17 for an 18
 daemon) is upgraded by the daemon at start and read as a current file: the original is kept
 as `rig.json.v<N>` (`-<unix time>` appended when that name is taken; a copy with the same
 bytes already there is reused), the journal says so in one INFO line (`rig settings …

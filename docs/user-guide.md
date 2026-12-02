@@ -4245,12 +4245,28 @@ the stream, or opening another device, while rig meters run is allowed; the repl
 (the CLI prints it, the app shows it as a toast even with warning toasts off, the daemon
 logs it) that the rig meters stop metering, or meter the new device's inputs.
 
+With **resume stream at start** on (Settings › Rig monitor, beside monitor at start; off by
+default), a restarted daemon reopens the whole stream that was open when it stopped or lost
+power: the same device, inputs, outputs, loopback and inputs from other rigs, so the
+restored measurements run with nothing typed. The generator comes up disarmed and nothing
+plays until someone arms it; the max level is the one kept, as at every start. Closing the
+stream (`ac2 stream close`, or Close in Audio I/O) leaves nothing to resume; turning the
+setting on opens nothing and keeps the stream open then; turning it off forgets the stream.
+A stream that does not open as stored (the device gone or with fewer channels) never opens
+something else with outputs: with monitor at start on, its capture-only open stands in so the
+rig meters meter, otherwise the audio stays closed; the stored stream is tried again (1 s
+doubling to 30 s) until it opens or someone opens or closes a stream. The daemon's journal
+says what was reopened, or why not; `ac2 status` (AUDIO, *at start*) and `ac2 rig status`
+say what a restart reopens. An input from another rig that is not up waits for that rig and
+does not hold the local inputs back.
+
 From the terminal:
 
 ```
 ac2 meas new spl --input 1 --name Stage
 ac2 meas scope Stage rig          # the rig's from now on (`session` makes it the session's again)
 ac2 rig monitor-at-start on       # a restarted daemon reopens the device for it
+ac2 rig resume-stream-at-start on # or: it reopens the whole stream open at the stop
 ac2 rig status                    # OSC target, counters, monitor at start, rig meters and cues
 ac2 stream close
 ac2: warning: rig SPL meter(s) Stage (1) stop metering until a stream opens again; their cues report fault
