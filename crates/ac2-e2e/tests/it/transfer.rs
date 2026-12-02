@@ -351,22 +351,27 @@ fn delay_nudges_from_the_keys_keep_the_curve() -> R {
     Ok(())
 }
 
-/// The transfer pane as drawn: each curve's wrapped phase at its column nearest `f` Hz, and
-/// its legend. Curves sit on different grids (a sweep run's is not the live transfer grid),
-/// so the column is looked up per curve by frequency.
-fn drawn_phase(s: &AppState, f: f64) -> Vec<(ac2_scene::trace::TraceKey, f64, String)> {
+/// The transfer pane as drawn now.
+fn transfer_scene(s: &AppState) -> ac2_scene::tf::TfScene {
     let now = ac2_ui::scenes::Now {
         instant: Instant::now(),
         wall: ac2_proto::units::WallNs(0),
     };
     let size = ac2_scene::primitives::Viewport::new(1100.0, 600.0);
-    let sc = ac2_ui::scenes::transfer(
+    ac2_ui::scenes::transfer(
         s,
         crate::common::pane(s, ac2_ui::state::PaneKind::Transfer),
         &Theme::dark(),
         size,
         now,
-    );
+    )
+}
+
+/// The transfer pane as drawn: each curve's wrapped phase at its column nearest `f` Hz, and
+/// its legend. Curves sit on different grids (a sweep run's is not the live transfer grid),
+/// so the column is looked up per curve by frequency.
+fn drawn_phase(s: &AppState, f: f64) -> Vec<(ac2_scene::trace::TraceKey, f64, String)> {
+    let sc = transfer_scene(s);
     sc.traces
         .iter()
         .map(|t| {
@@ -388,23 +393,18 @@ fn drawn_phase(s: &AppState, f: f64) -> Vec<(ac2_scene::trace::TraceKey, f64, St
 
 /// The transfer pane's drawn curve `k`: its column frequencies and wrapped phases.
 fn drawn_curve(s: &AppState, k: ac2_scene::trace::TraceKey) -> (Vec<f64>, Vec<f64>) {
-    let now = ac2_ui::scenes::Now {
-        instant: Instant::now(),
-        wall: ac2_proto::units::WallNs(0),
-    };
-    let size = ac2_scene::primitives::Viewport::new(1100.0, 600.0);
-    let sc = ac2_ui::scenes::transfer(
-        s,
-        crate::common::pane(s, ac2_ui::state::PaneKind::Transfer),
-        &Theme::dark(),
-        size,
-        now,
-    );
+    let sc = transfer_scene(s);
     sc.traces
         .iter()
         .find(|t| t.key == k)
         .map(|t| (t.freqs.clone(), t.phase_wrapped_deg.clone()))
         .unwrap_or_default()
+}
+
+/// The rotation the transfer pane applies to curve `k`'s phase, seconds.
+fn drawn_shift(s: &AppState, k: ac2_scene::trace::TraceKey) -> Option<f64> {
+    let sc = transfer_scene(s);
+    sc.traces.iter().find(|t| t.key == k).map(|t| t.shift_s)
 }
 
 /// How far a curve's phase moved between two drawings, less the rotation a step of `samples`
@@ -548,11 +548,29 @@ fn slow_a_measurement_delay_step_moves_only_its_live_curve() -> R {
     d.until("the second capture's data", |s| {
         s.rig.traces.contains_key(&cap2.id)
     })?;
-    let with2 = drawn_phase(&d.st, 1000.0);
-    let off = wrap(phase_of(&with2, TraceKey::Stored(cap2.id)) - phase_of(&with2, live));
+    // The capture holds the average at the command's instant; the live curve drawn now is
+    // a later average, and one column of it wanders several degrees per frame (a 1 kHz
+    // column moved 3–4° within 40 ms of a capture). So the drawing rule is checked exactly
+    // (the same rotation on both curves) and the curves by their median over 500 Hz – 2 kHz,
+    // which stays within about 0.5° of the capture for seconds: a capture drawn even half a
+    // sample off the live curve (3.75° at 1 kHz) fails it.
+    let (s_cap, s_live) = (
+        drawn_shift(&d.st, TraceKey::Stored(cap2.id)).ok_or("the capture drawn")?,
+        drawn_shift(&d.st, live).ok_or("the live curve drawn")?,
+    );
     assert!(
-        off.abs() < 3.0,
-        "capture {off:.1}° off the live curve: {with2:?}"
+        (s_cap - s_live).abs() < 1e-12,
+        "the capture is rotated {s_cap} s, the live curve {s_live} s"
+    );
+    let off = rotation_residual(
+        &drawn_curve(&d.st, live),
+        &drawn_curve(&d.st, TraceKey::Stored(cap2.id)),
+        0.0,
+        rate,
+    );
+    assert!(
+        off.abs() < 1.0,
+        "capture drawn {off:+.2}° off the live curve"
     );
     // The same direction as `.` on the stored capture: a 0.1 ms step leads by 36°.
     for _ in 0..6 {
