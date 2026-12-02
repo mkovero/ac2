@@ -62,10 +62,15 @@ impl Control {
             Command::StreamControlPanel { .. } => {
                 Err(internal("stream.control_panel is answered asynchronously"))
             }
-            Command::StreamOpen { config } => self.rig_stream_open(peer, config),
+            Command::StreamOpen { config } => {
+                let r = self.rig_stream_open(peer, config);
+                self.resume_follow();
+                r
+            }
             Command::StreamClose => {
                 self.rig_stream_closing();
                 self.stream_close(peer);
+                self.resume_follow();
                 ack(self.store.rev())
             }
             Command::StreamStatus => Ok(ReplyBody::Stream(self.store.state().stream.clone())),
@@ -127,6 +132,9 @@ impl Control {
             Command::RigUnpair { rig_id: rig } => self.rig_unpair(rig),
             Command::SourceState => Ok(ReplyBody::SourceState(Box::new(self.source_state()))),
             Command::RigMonitorAtStart { base, on } => self.rig_monitor_at_start(base, on),
+            Command::RigResumeStreamAtStart { base, on } => {
+                self.rig_resume_stream_at_start(base, on)
+            }
             Command::OscTarget { base, addr } => self.osc_target(base, addr),
             Command::OscTest { msg } => self.osc_test(&msg),
             Command::ArtnetTarget { base, target } => self.artnet_target(base, target),
@@ -492,7 +500,11 @@ impl Control {
             Command::RecStop => self.rec_stop(),
             Command::RecList => self.rec_list(),
             Command::RecDelete { recording } => self.rec_delete(peer, &recording),
-            Command::StreamReplay { recording, pace } => self.stream_replay(peer, &recording, pace),
+            Command::StreamReplay { recording, pace } => {
+                let r = self.stream_replay(peer, &recording, pace);
+                self.resume_follow();
+                r
+            }
             Command::PlanSave { plan } => self.plan_save(plan),
             Command::PlanList => Ok(ReplyBody::Plans(self.store.state().plans.clone())),
             Command::PlanDelete { name } => self.plan_delete(&name),

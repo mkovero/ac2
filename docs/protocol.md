@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 111`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 112`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -202,6 +202,7 @@ from the store.
 | `osc.target` | `base: Rev` (`rig.rev`), `addr: "ip:port" \| nil` | `ack` (`rig` event) | |
 | `osc.test` | `msg: OscMessage` | `ack` (`rig` event: the sent count) | |
 | `rig.monitor_at_start` | `base: Rev` (`rig.rev`), `on: bool` | `ack` (`rig` event) | |
+| `rig.resume_stream_at_start` | `base: Rev` (`rig.rev`), `on: bool` | `ack` (`rig` event) | |
 | `artnet.target` | `base: Rev` (`rig.rev`), `target: ArtnetTarget \| nil` | `ack` (`rig` event) | |
 | `artnet.test` | `channels: [DmxLevel]` | `ack` (`rig` event: the sent count) | |
 | `artnet.fade` | `base: Rev` (`rig.rev`), `seconds: f64` | `ack` (`rig` event) | |
@@ -395,7 +396,10 @@ to the daemon's machine rather than to a session: `rev` (the rev of its last set
 (`SacnTarget` \| nil: where the same universe goes as sACN), `artnet_fade` (f64
 seconds, 0–60: how long the DMX channels take to move to a new cue frame; 0 jumps; 1 until
 set), `monitor_at_start` (at start the daemon reopens the last stream's device capture-only so the
-rig measurements meter with no client connected; the generator stays disarmed), `levels`
+rig measurements meter with no client connected; the generator stays disarmed),
+`resume_stream_at_start` (at start the daemon reopens `resume_stream` whole, the generator
+disarmed, so the restored measurements run with no client connected), `resume_stream`
+(`StreamConfig` \| nil: the stream a start reopens; nil: nothing to resume), `levels`
 (`LevelsSettings` {`ballistic`: `Ballistic`, `correlation_window`: `CorrelationWindow`,
 `over_threshold`: Dbtp, `correlation_gate`: Dbfs, `loudness_target`: Lufs}: the programme meters' settings, below), `osc`,
 `artnet` and `sacn` (each an `OutputStatus` {`sent`: packets since the daemon started, u64,
@@ -426,7 +430,8 @@ tagged by `type`: `meter` (the whole meter: the worst state of its limits), `win
 {duration, weighting}, `peak` {quantity}, `band` {duration, weighting, nominal},
 `predicted`. `CueState` is `ok` (under the limit, or none), `near`, `over` or `fault` (the rig
 cannot judge: no audio, device lost, not calibrated).
-`osc.target`, `artnet.target`, `sacn.target`, `artnet.fade`, `rig.monitor_at_start` and `levels.set` carry the `rig.rev` they were made on; another is
+`osc.target`, `artnet.target`, `sacn.target`, `artnet.fade`, `rig.monitor_at_start`,
+`rig.resume_stream_at_start` and `levels.set` carry the `rig.rev` they were made on; another is
 `conflict` with `detail: conflict {rev}` (the current one). `osc.test` sends one message to
 the target now (setup); `invalid` without a target, `internal` with the operating system's
 reason when the send fails; `append_level` appends 0 dB. `osc.target` refuses an unspecified
@@ -577,6 +582,25 @@ a `stream.open` of another backend or input device, are allowed while rig measur
 run; the daemon logs a warning and the reply carries one (§3.1): `rig_monitor_blind` (the rig
 meters stop metering) or `rig_monitor_moved` (they meter the new device's inputs), each
 listing the rig measurements (`meas`).
+With `resume_stream_at_start` on, `resume_stream` follows a client's `stream.open`,
+`stream.replay` and `stream.close`: after each (whether it succeeded or not) it is the live
+stream open then, as opened (outputs, loopback, remote inputs and all), or nil when none is
+open, a recording plays, or the close came from a client; the rig settings file holds it
+before the reply goes out, so a power cut a moment later resumes it. The streams the daemon
+opens itself (monitor at start, the resume) change nothing. Turning the setting on opens
+nothing and takes the stream open then (if any); turning it off sets `resume_stream` to nil.
+A daemon started with it on and a `resume_stream` opens exactly that stream after restoring
+the autosave and before any client, with the generator disarmed (a session never holds it
+armed) and the system max level computed as at every start; the restored measurements start
+on it. A remote input whose rig is not up does not hold the open back: it waits for its rig as
+at a client's `stream.open`. A stream that does not open as stored (a device gone or with
+fewer channels, a backend error) opens nothing else with outputs: where the monitor at start
+applies (on, rig measurements, a recorded stream) its capture-only open stands in; else the
+audio stays closed; either way `resume_stream` is kept, and without a stream open the stored
+one is tried again on the recovery backoff until it opens or a client opens or closes a
+stream. A rig settings file that cannot be written at start (so a close could not be kept)
+resumes nothing. A previous copy of the file, read when the file is damaged, never supplies
+`resume_stream`. The journal says what was reopened or why not.
 A `Cue` = {`ok`, `near`, `over`, `fault`: `CueAction` \| nil} says what each state does;
 `CueAction` = {`osc`: `OscMessage` \| nil (sent on entering the state and repeated), `dmx`:
 [`DmxSet`] (the levels the state holds while it is current)}. `DmxSet` = {`channel`: u16

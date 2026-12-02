@@ -121,6 +121,11 @@ struct Probe {
 }
 
 impl Recovery {
+    /// The stream being reopened, as it was opened (a replay's too).
+    pub(crate) fn open(&self) -> &OpenStream {
+        &self.open
+    }
+
     /// When the control loop must wake to start the next attempt.
     pub(crate) fn due(&self) -> Option<Instant> {
         match self.phase {

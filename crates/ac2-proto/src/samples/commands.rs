@@ -546,6 +546,10 @@ pub fn commands() -> Vec<Command> {
             meas: MeasId(4),
             visible: false,
         }),
+        Command::RigResumeStreamAtStart {
+            base: Rev(38),
+            on: true,
+        },
     ])
     .collect()
 }

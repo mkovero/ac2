@@ -262,6 +262,18 @@ pub enum Command {
         /// On or off.
         on: bool,
     },
+    /// Whether the daemon reopens, when it starts, the stream a client had open when it
+    /// stopped (`rig.resume_stream`: outputs, loopback, remote inputs and all), with the
+    /// generator disarmed, so the restored measurements run with no client connected
+    /// (`rig.resume_stream_at_start`). Turned on with a client's stream open, that stream is
+    /// the one kept; turning it on opens nothing; turned off, the kept stream is forgotten.
+    #[serde(rename = "rig.resume_stream_at_start")]
+    RigResumeStreamAtStart {
+        /// The `rig.rev` the edit was made on; another is refused with `conflict`.
+        base: Rev,
+        /// On or off.
+        on: bool,
+    },
     /// Set the rig's programme-meter settings (`rig.levels`): bar ballistic, correlator
     /// window, over threshold, correlation gate, loudness target; `None` keeps a value. Every
     /// detector runs all the time, so a change reads settled at once. A threshold outside

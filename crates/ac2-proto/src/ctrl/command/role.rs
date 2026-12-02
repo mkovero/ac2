@@ -94,6 +94,7 @@ impl Command {
             | Self::ArtnetFade { .. }
             | Self::ArtnetTest { .. }
             | Self::RigMonitorAtStart { .. }
+            | Self::RigResumeStreamAtStart { .. }
             | Self::LevelsSet { .. }
             | Self::LevelsReset { .. }
             | Self::MeasCreate { .. }

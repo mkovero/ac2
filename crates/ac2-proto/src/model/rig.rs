@@ -34,8 +34,8 @@ pub struct OutputStatus {
 #[serde(deny_unknown_fields)]
 pub struct Rig {
     /// Rev at which these settings were last committed; `osc.target`, `artnet.target`,
-    /// `sacn.target`, `artnet.fade`, `rig.monitor_at_start` and `levels.set` name it as
-    /// their `base`.
+    /// `sacn.target`, `artnet.fade`, `rig.monitor_at_start`, `rig.resume_stream_at_start` and
+    /// `levels.set` name it as their `base`.
     pub rev: Rev,
     /// Where OSC cues go (an IP literal and port); `None`: nowhere.
     #[serde(with = "opt_addr")]
@@ -50,6 +50,14 @@ pub struct Rig {
     /// At start the daemon reopens the last stream's device capture-only, so the rig
     /// measurements meter with no client connected.
     pub monitor_at_start: bool,
+    /// At start the daemon reopens [`Self::resume_stream`], outputs and all, with the
+    /// generator disarmed, so the restored measurements run with no client connected.
+    pub resume_stream_at_start: bool,
+    /// The stream a start reopens while [`Self::resume_stream_at_start`] is on: the one a
+    /// client opened and the daemon had open when it stopped, kept on disk from the moment
+    /// it opened. `None`: nothing to resume (the setting off, the stream closed by a client,
+    /// a recording replayed, or nothing opened since the setting was turned on).
+    pub resume_stream: Option<super::StreamConfig>,
     /// The programme meters' ballistic, correlator window, over threshold and correlation
     /// gate: the daemon computes these quantities, so it owns the choice and every client
     /// reads the same bar.
@@ -175,6 +183,20 @@ mod tests {
                 priority: crate::model::SacnPriority::DEFAULT,
             }),
             monitor_at_start: true,
+            resume_stream_at_start: true,
+            resume_stream: Some(crate::model::StreamConfig {
+                backend: None,
+                input_device: crate::model::DeviceSelector::Default,
+                output_device: crate::model::DeviceSelector::Default,
+                input_channels: vec![0, 1],
+                spare_inputs: 0,
+                output_channels: 2,
+                sample_rate_hz: Some(48_000),
+                buffer_frames: None,
+                loopback: None,
+                remote_inputs: Vec::new(),
+                link_offset: None,
+            }),
             levels: LevelsSettings {
                 ballistic: crate::model::Ballistic::Type2,
                 ..LevelsSettings::default()

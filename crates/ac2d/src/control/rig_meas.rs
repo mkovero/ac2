@@ -53,8 +53,9 @@ pub(crate) struct RigMeas {
     stream: Option<StreamConfig>,
     /// Their logs on disk; `None`: in memory only.
     logs: Option<RigLogs>,
-    /// The next attempt of the monitor at start to open the audio, and its number.
-    retry: Option<(Instant, u32)>,
+    /// The next attempt to open the audio at start (the monitor's, or the resume's), and
+    /// its number.
+    pub(super) retry: Option<(Instant, u32, super::resume::StartOpen)>,
 }
 
 impl RigMeas {
@@ -149,7 +150,7 @@ impl Control {
     }
 
     /// Whether the rig has meters.
-    fn has_rig_meters(&self) -> bool {
+    pub(super) fn has_rig_meters(&self) -> bool {
         !self.rig.meas.saved.is_empty()
     }
 
@@ -176,6 +177,8 @@ impl Control {
             meters: self.rig.meas.saved.clone(),
             monitor_at_start: self.store.state().rig.monitor_at_start,
             monitor_stream: self.rig.meas.stream.clone(),
+            resume_at_start: self.store.state().rig.resume_stream_at_start,
+            resume_stream: self.store.state().rig.resume_stream.clone(),
             osc_target: self.store.state().rig.osc_target,
             artnet_target: self.store.state().rig.artnet_target,
             artnet_fade: self.store.state().rig.artnet_fade,
@@ -186,7 +189,8 @@ impl Control {
     }
 
     /// `conflict` unless `base` is the rig's rev (`osc.target`, `artnet.target`,
-    /// `sacn.target`, `artnet.fade`, `rig.monitor_at_start`, `levels.set`).
+    /// `sacn.target`, `artnet.fade`, `rig.monitor_at_start`, `rig.resume_stream_at_start`,
+    /// `levels.set`).
     pub(super) fn rig_base(&self, base: Rev) -> Result<(), ProtoError> {
         let rev = self.store.state().rig.rev;
         if base == rev {
@@ -253,6 +257,7 @@ impl Control {
             | Command::ArtnetFade { .. }
             | Command::ArtnetTest { .. }
             | Command::RigMonitorAtStart { .. }
+            | Command::RigResumeStreamAtStart { .. }
             | Command::LevelsSet { .. }
             | Command::LevelsReset { .. }
             | Command::MeasOffset { .. }
@@ -610,7 +615,7 @@ impl Control {
     }
 
     /// The configuration the open stream was opened with by a client (never a replay).
-    fn open_config(&self) -> Option<StreamConfig> {
+    pub(super) fn open_config(&self) -> Option<StreamConfig> {
         self.stream
             .as_ref()
             .filter(|rt| rt.open.replay.is_none())
@@ -690,53 +695,68 @@ impl Control {
         self.monitor_open(1);
     }
 
+    /// Whether the monitor at start would open the audio now: on, with rig meters and a
+    /// stream recorded.
+    pub(super) fn monitor_applies(&self) -> bool {
+        self.store.state().rig.monitor_at_start
+            && self.has_rig_meters()
+            && self.rig.meas.stream.is_some()
+    }
+
     /// Attempt `attempt` of the monitor at start to open the audio.
     fn monitor_open(&mut self, attempt: u32) {
         self.rig.meas.retry = None;
-        let Some(cfg) = self.rig.meas.stream.as_ref().map(capture_only) else {
-            return;
-        };
-        let daemon = Peer::Local(ac2_proto::units::ClientId("ac2d".into()));
-        match self.open_stream(&daemon, cfg, None) {
-            Ok(s) => {
-                let dev = s
-                    .open
-                    .as_ref()
-                    .map_or_else(String::new, |o| format!("{:?}", o.input_device));
-                tracing::info!(
-                    target: crate::AUDIT_TARGET,
-                    "monitor at start: audio opened capture-only on {dev} (no outputs, the \
-                     generator disarmed); {} rig SPL meter(s) metering",
-                    self.rig.meas.saved.len()
-                );
-            }
-            Err(e) => {
-                let wait = recovery::backoff(attempt);
-                tracing::warn!(
-                    "monitor at start: attempt {attempt} to open the audio failed: {}; next in \
-                     {} s",
-                    e.msg,
-                    wait.as_secs()
-                );
-                self.rig.meas.retry = Some((Instant::now() + wait, attempt + 1));
-            }
+        if let Err(e) = self.monitor_try() {
+            let wait = recovery::backoff(attempt);
+            tracing::warn!(
+                "monitor at start: attempt {attempt} to open the audio failed: {}; next in {} s",
+                e.msg,
+                wait.as_secs()
+            );
+            self.rig.meas.retry = Some((
+                Instant::now() + wait,
+                attempt + 1,
+                super::resume::StartOpen::Monitor,
+            ));
         }
     }
 
-    /// When the control loop must wake for the monitor at start.
-    pub(super) fn rig_due(&self) -> Option<Instant> {
-        self.rig.meas.retry.map(|(at, _)| at)
+    /// One open of the recorded stream capture-only, said in the journal when it opens.
+    pub(super) fn monitor_try(&mut self) -> Result<(), ProtoError> {
+        let Some(cfg) = self.rig.meas.stream.as_ref().map(capture_only) else {
+            return Err(invalid("no stream recorded"));
+        };
+        let s = self.open_stream(&super::resume::daemon_peer(), cfg, None)?;
+        let dev = s
+            .open
+            .as_ref()
+            .map_or_else(String::new, |o| format!("{:?}", o.input_device));
+        tracing::info!(
+            target: crate::AUDIT_TARGET,
+            "monitor at start: audio opened capture-only on {dev} (no outputs, the generator \
+             disarmed); {} rig SPL meter(s) metering",
+            self.rig.meas.saved.len()
+        );
+        Ok(())
     }
 
-    /// The monitor at start's next attempt, when due and no stream came meanwhile.
+    /// When the control loop must wake for an attempt to open the audio at start.
+    pub(super) fn rig_due(&self) -> Option<Instant> {
+        self.rig.meas.retry.map(|(at, _, _)| at)
+    }
+
+    /// The next attempt to open the audio at start, when due and no stream came meanwhile.
     pub(super) fn rig_tick(&mut self, now: Instant) {
-        let Some((at, attempt)) = self.rig.meas.retry else {
+        let Some((at, attempt, what)) = self.rig.meas.retry else {
             return;
         };
         if self.stream.is_some() || self.audio_recovery.is_some() {
             self.rig.meas.retry = None;
         } else if now >= at {
-            self.monitor_open(attempt);
+            match what {
+                super::resume::StartOpen::Monitor => self.monitor_open(attempt),
+                super::resume::StartOpen::Resume => self.resume_open(attempt),
+            }
         }
     }
 }

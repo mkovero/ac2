@@ -87,7 +87,7 @@ fn seeded() -> Seeded {
 }
 
 /// The format version this build reads.
-const VERSION: u32 = 17;
+const VERSION: u32 = 18;
 
 /// A rig settings file of the current version holding the seeded settings and `meters`.
 fn file_with_meters(s: &Seeded, meters: Value) -> Value {
@@ -99,6 +99,8 @@ fn file_with_meters(s: &Seeded, meters: Value) -> Value {
         "meters": meters,
         "monitor_at_start": true,
         "monitor_stream": s.monitor,
+        "resume_at_start": false,
+        "resume_stream": null,
         "osc_target": null,
         "artnet_target": s.target,
         "artnet_fade": 2.5,
@@ -196,18 +198,19 @@ fn a_current_file_loads_whole_and_round_trips() {
     assert_eq!(std::fs::read(dir.path().join("rig.json")).unwrap(), written);
 }
 
-/// The seeded settings in the version 16 shape: its meters have no `visible`.
+/// The seeded settings in the version 17 shape: no resume stream at start.
 fn previous_file(s: &Seeded) -> Value {
-    let mut meter = meter_json(s);
-    meter.as_object_mut().unwrap().remove("visible");
-    let mut file = file_with_meters(s, json!([meter]));
+    let mut file = file_with_meters(s, json!([meter_json(s)]));
+    let o = file.as_object_mut().unwrap();
+    o.remove("resume_at_start");
+    o.remove("resume_stream");
     file["version"] = json!(VERSION - 1);
     file
 }
 
 /// A file of the previous format version is upgraded at start: everything in it in
-/// force, the max level the same, the meter metering and shown, the original kept beside it
-/// as `rig.json.v16`; nothing reported damaged, and the next start changes nothing.
+/// force, the max level the same, the meter metering and shown, the resume off, the
+/// original kept beside it as `rig.json.v17`; nothing reported damaged, and the next start changes nothing.
 #[test]
 fn the_previous_version_is_upgraded_and_the_original_kept() {
     let dir = tempfile::tempdir().unwrap();
@@ -231,6 +234,7 @@ fn the_previous_version_is_upgraded_and_the_original_kept() {
     assert_eq!(m.config, s.meter, "limits and cue intact");
     assert!(m.visible);
     assert!(m.running);
+    assert!(!st.rig.resume_stream_at_start && st.rig.resume_stream.is_none());
     drop(c);
     h.shutdown();
     assert_eq!(std::fs::read(&kept).unwrap(), bytes);
@@ -256,7 +260,7 @@ fn the_previous_version_is_upgraded_and_the_original_kept() {
     assert!(
         names
             .iter()
-            .all(|n| n == "rig.json.v16" || n == "rig.json.prev"),
+            .all(|n| n == "rig.json.v17" || n == "rig.json.prev"),
         "{names:?}"
     );
 }

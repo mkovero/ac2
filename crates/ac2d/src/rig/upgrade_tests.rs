@@ -8,10 +8,10 @@ use super::*;
 use ac2_proto::model::{Cue, CueAction, MeasKind, StateFile, parse_dmx_list};
 use serde_json::json;
 
-/// A version 16 file: the converter's sample of the previous format
-/// (`tools/proto-next/samples/new/rig.json` while 16 was the current format).
+/// A version 17 file, as a version 17 daemon wrote it: a rig meter with bands, cues and a
+/// layout, a label, a paired rig, and the monitor at start on with a stream recorded.
 fn fixture() -> Value {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/rig-v16.json");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/rig-v17.json");
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
 
@@ -70,7 +70,7 @@ fn expected(old: &Value) -> RigSettings {
             running: f(&m["running"]),
             colour: f(&m["colour"]),
             layout: f(&m["layout"]),
-            visible: true,
+            visible: f(&m["visible"]),
         })
         .collect();
     meters.sort_by_key(|m| m.id);
@@ -80,6 +80,10 @@ fn expected(old: &Value) -> RigSettings {
         meters,
         monitor_at_start: f(&old["monitor_at_start"]),
         monitor_stream: f(&old["monitor_stream"]),
+        // Version 17 resumed no stream: the upgrade turns the resume off, with nothing to
+        // resume.
+        resume_at_start: false,
+        resume_stream: None,
         osc_target: f(&old["osc_target"]),
         artnet_target: f(&old["artnet_target"]),
         artnet_fade: f(&old["artnet_fade"]),
@@ -95,13 +99,14 @@ fn upgraded(text: &[u8]) -> (RigSettings, Vec<String>) {
 }
 
 #[test]
-fn the_version_16_sample_comes_over_whole() {
+fn the_version_17_sample_comes_over_whole() {
     for old in [fixture(), full()] {
         let (s, lost) = upgraded(&bytes(&old));
         assert!(lost.is_empty(), "{lost:?}");
         assert_eq!(s, expected(&old));
         assert_eq!(s.ceiling_dbfs, Some(-30.0));
         assert!(s.monitor_at_start && s.monitor_stream.is_some());
+        assert!(!s.resume_at_start && s.resume_stream.is_none());
         assert_eq!(s.outputs[0].label.as_deref(), Some("Main L"));
         assert_eq!(s.peers[0].name, "rig-b");
         let m = &s.meters[0];
@@ -121,6 +126,20 @@ fn the_version_16_sample_comes_over_whole() {
         unreachable!()
     };
     assert!(config.cue.is_some());
+}
+
+/// Whatever a version 17 file holds under the new keys (written by hand), the upgrade
+/// comes up with the resume off and no stream to resume: the first start of this build
+/// opens no output a version 17 daemon would not have opened.
+#[test]
+fn the_upgrade_resumes_nothing() {
+    let mut old = fixture();
+    old["resume_at_start"] = json!(true);
+    old["resume_stream"] = old["monitor_stream"].clone();
+    let (s, lost) = upgraded(&bytes(&old));
+    assert!(lost.is_empty(), "{lost:?}");
+    assert!(!s.resume_at_start && s.resume_stream.is_none(), "{s:?}");
+    assert!(s.monitor_at_start && s.monitor_stream.is_some());
 }
 
 /// A paired measurement time is a u64: the daemon writes it as a decimal string, the
@@ -168,15 +187,15 @@ fn one_bad_meter_costs_only_itself() {
 #[test]
 fn a_step_that_changes_the_level_is_refused() {
     fn lose(d: &mut Map<String, Value>) {
-        v16_to_17(d);
+        v17_to_18(d);
         d.remove("ceiling_dbfs");
     }
     fn raise(d: &mut Map<String, Value>) {
-        v16_to_17(d);
+        v17_to_18(d);
         d.insert("ceiling_dbfs".into(), json!(-1.0));
     }
     fn clear(d: &mut Map<String, Value>) {
-        v16_to_17(d);
+        v17_to_18(d);
         d.insert("ceiling_dbfs".into(), Value::Null);
     }
     for (held, carry) in [(-60.0, -60.0), (-30.0, UNSTORED_START_DBFS)] {
@@ -218,7 +237,7 @@ fn the_store_keeps_the_original_and_upgrades_once() {
     assert!(store.check().is_ok());
     assert_eq!(s, expected(&full()));
     assert_eq!(store.stored_ceiling(), Some(-30.0));
-    assert_eq!(std::fs::read(dir.path().join("rig.json.v16")).unwrap(), old);
+    assert_eq!(std::fs::read(dir.path().join("rig.json.v17")).unwrap(), old);
     let written = std::fs::read(&p).unwrap();
     assert!(matches!(file::read(&written), Ok(Read::File { lost, .. }) if lost.is_empty()));
 
@@ -226,11 +245,11 @@ fn the_store_keeps_the_original_and_upgrades_once() {
     assert!(again.take_damage().is_none());
     assert_eq!(s2, s);
     assert_eq!(std::fs::read(&p).unwrap(), written);
-    assert_eq!(names(dir.path(), "rig.json.v"), ["rig.json.v16"]);
+    assert_eq!(names(dir.path(), "rig.json.v"), ["rig.json.v17"]);
 }
 
 fn kept(dir: &Path) -> PathBuf {
-    dir.join("rig.json.v16")
+    dir.join("rig.json.v17")
 }
 
 /// The settings a current file at `p` reads as, with nothing lost.
@@ -290,7 +309,7 @@ fn a_bad_meter_in_the_store_is_reported_as_damage() {
     assert_eq!(names(dir.path(), "rig.json.damaged"), Vec::<String>::new());
 }
 
-/// A damaged ceiling section in a version 16 file is taken from the previous copy, as in
+/// A damaged ceiling section in a version 17 file is taken from the previous copy, as in
 /// a current file.
 #[test]
 fn a_damaged_level_is_taken_from_the_previous_copy() {
@@ -317,12 +336,12 @@ fn a_damaged_level_is_taken_from_the_previous_copy() {
 /// write never starts louder.
 #[test]
 fn the_files_level_wins_over_any_previous_copy() {
-    let mut v15 = fixture();
-    v15["version"] = json!(15);
-    v15["ceiling_dbfs"] = json!(-10.0);
     let mut v16 = fixture();
+    v16["version"] = json!(16);
     v16["ceiling_dbfs"] = json!(-10.0);
-    for prev in [current(&level_only(Some(-10.0))), bytes(&v15), bytes(&v16)] {
+    let mut v17 = fixture();
+    v17["ceiling_dbfs"] = json!(-10.0);
+    for prev in [current(&level_only(Some(-10.0))), bytes(&v16), bytes(&v17)] {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("rig.json");
         std::fs::write(&p, bytes(&full())).unwrap();
@@ -386,7 +405,7 @@ fn an_original_that_cannot_be_kept_leaves_the_file_and_the_upgrade_in_force() {
 }
 
 /// A start cut (or failing) between keeping the original and writing the upgrade: the
-/// file stays version 16 and the upgrade is in force; the next start upgrades it again
+/// file stays version 17 and the upgrade is in force; the next start upgrades it again
 /// and keeps the copy already there instead of adding another.
 #[test]
 fn a_write_that_fails_after_the_copy_upgrades_again_without_a_second_copy() {
@@ -398,10 +417,10 @@ fn a_write_that_fails_after_the_copy_upgrades_again_without_a_second_copy() {
     let (mut store, s) = RigStore::open(&p);
     assert_eq!(s, expected(&full()));
     assert!(store.check().is_ok());
-    // Whole, but not stored: the app is told the file may still be version 16.
+    // Whole, but not stored: the app is told the file may still be version 17.
     let d = store.take_damage().unwrap();
     assert!(d.reason.contains("upgraded and in force"), "{}", d.reason);
-    assert!(d.reason.contains("version 16"), "{}", d.reason);
+    assert!(d.reason.contains("version 17"), "{}", d.reason);
     assert_eq!(d.set_aside_as, Some(kept(dir.path())));
     assert_eq!(std::fs::read(&p).unwrap(), old);
     assert_eq!(std::fs::read(kept(dir.path())).unwrap(), old);
@@ -411,11 +430,11 @@ fn a_write_that_fails_after_the_copy_upgrades_again_without_a_second_copy() {
     assert_eq!(s2, s);
     assert_eq!(store.stored_ceiling(), Some(-30.0));
     assert_eq!(on_disk(&p), s);
-    assert_eq!(names(dir.path(), "rig.json.v"), ["rig.json.v16"]);
+    assert_eq!(names(dir.path(), "rig.json.v"), ["rig.json.v17"]);
 }
 
 /// The same with a meter lost: the file is never moved away, so a failed write leaves the
-/// version 16 file where it was (the original's copy already made by a start cut short).
+/// version 17 file where it was (the original's copy already made by a start cut short).
 /// A write that does go through after it still leaves the previous copy alone.
 #[cfg(unix)]
 #[test]
@@ -446,39 +465,39 @@ fn a_failed_write_with_a_lost_meter_leaves_the_file() {
     store.persist(&s).unwrap();
     assert_eq!(std::fs::read(&prev).unwrap(), good);
     assert_eq!(on_disk(&p), s);
-    assert_eq!(names(dir.path(), "rig.json.v"), ["rig.json.v16"]);
+    assert_eq!(names(dir.path(), "rig.json.v"), ["rig.json.v17"]);
 }
 
 #[test]
 fn a_kept_name_already_taken_is_never_replaced() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("rig.json");
-    std::fs::write(dir.path().join("rig.json.v16"), b"a").unwrap();
-    std::fs::write(dir.path().join("rig.json.v16-100"), b"b").unwrap();
-    let to = keep_original(&p, 16, b"c", 100).unwrap();
-    assert_eq!(to, dir.path().join("rig.json.v16-100-2"));
+    std::fs::write(dir.path().join("rig.json.v17"), b"a").unwrap();
+    std::fs::write(dir.path().join("rig.json.v17-100"), b"b").unwrap();
+    let to = keep_original(&p, 17, b"c", 100).unwrap();
+    assert_eq!(to, dir.path().join("rig.json.v17-100-2"));
     assert_eq!(std::fs::read(&to).unwrap(), b"c");
     assert_eq!(
-        std::fs::read(dir.path().join("rig.json.v16")).unwrap(),
+        std::fs::read(dir.path().join("rig.json.v17")).unwrap(),
         b"a"
     );
     assert_eq!(
-        std::fs::read(dir.path().join("rig.json.v16-100")).unwrap(),
+        std::fs::read(dir.path().join("rig.json.v17-100")).unwrap(),
         b"b"
     );
     // The same bytes again: the copy there is kept, nothing added.
     assert_eq!(
-        keep_original(&p, 16, b"b", 200).unwrap(),
-        dir.path().join("rig.json.v16-100")
+        keep_original(&p, 17, b"b", 200).unwrap(),
+        dir.path().join("rig.json.v17-100")
     );
-    assert_eq!(names(dir.path(), "rig.json.v16").len(), 3);
+    assert_eq!(names(dir.path(), "rig.json.v17").len(), 3);
 }
 
 /// A stand-in step that raises the level: the upgrade is refused.
 fn raises(v: u32, text: &[u8]) -> Option<Result<Upgraded, Refused>> {
     (v == PREVIOUS).then(|| {
         upgrade_with(text, |d| {
-            v16_to_17(d);
+            v17_to_18(d);
             d.insert("ceiling_dbfs".into(), json!(0.0));
         })
     })
@@ -538,10 +557,10 @@ fn a_refused_file_that_cannot_be_replaced_stays() {
         assert_eq!(std::fs::read(&p).unwrap(), bytes(&old));
     }
     writable(dir.path());
-    assert_eq!(names(dir.path(), "rig.json.v"), ["rig.json.v16"]);
+    assert_eq!(names(dir.path(), "rig.json.v"), ["rig.json.v17"]);
 }
 
-/// A version 16 file with a part lost, or refused, is never kept as the previous copy: a
+/// A version 17 file with a part lost, or refused, is never kept as the previous copy: a
 /// good one stays byte for byte, so a torn file later still finds what it holds.
 #[test]
 fn a_damaged_or_refused_original_is_never_the_previous_copy() {
@@ -626,10 +645,10 @@ fn a_refusal_leaves_no_higher_previous_copy() {
     );
 }
 
-/// A torn file whose previous copy is version 16: the copy is upgraded and read; one whose
+/// A torn file whose previous copy is version 17: the copy is upgraded and read; one whose
 /// upgrade is refused gives only the level it carries.
 #[test]
-fn a_version_16_previous_copy_is_read() {
+fn a_version_17_previous_copy_is_read() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("rig.json");
     std::fs::write(&p, b"{\"format\":\"ac2-rig-se").unwrap();

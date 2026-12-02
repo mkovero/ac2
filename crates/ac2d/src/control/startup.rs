@@ -107,6 +107,8 @@ impl Control {
             .with_outputs(saved.outputs.clone())
             .with_rig(ac2_proto::model::Rig {
                 monitor_at_start: saved.monitor_at_start,
+                resume_stream_at_start: saved.resume_at_start,
+                resume_stream: saved.resume_stream.clone(),
                 osc_target: saved.osc_target,
                 artnet_target: saved.artnet_target,
                 artnet_fade: saved.artnet_fade,

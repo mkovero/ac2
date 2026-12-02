@@ -1,6 +1,7 @@
 //! The rig's settings the daemon keeps across restarts: the system max level (the
 //! generator ceiling), the output labels, the rig's own SPL meters, whether the daemon
-//! reopens their audio at start, and where cues go. They belong to the rig, not to a
+//! reopens their audio at start, whether it resumes the stream it had open, and where cues
+//! go. They belong to the rig, not to a
 //! session: a loaded session must never raise the level limit, the wiring outlives any
 //! session, and a meter watching a noise limit must keep watching whatever session a client
 //! loads.
@@ -101,6 +102,12 @@ pub(crate) struct RigSettings {
     pub(crate) monitor_at_start: bool,
     /// The audio configuration of the last `stream.open` while rig meters existed.
     pub(crate) monitor_stream: Option<StreamConfig>,
+    /// Reopen `resume_stream` whole (outputs and all, the generator disarmed) when the
+    /// daemon starts.
+    pub(crate) resume_at_start: bool,
+    /// The stream a client opened and the daemon has open, while `resume_at_start` is on;
+    /// `None` once a client closes it.
+    pub(crate) resume_stream: Option<StreamConfig>,
     /// Where OSC cues go; `None`: nowhere.
     pub(crate) osc_target: Option<SocketAddr>,
     /// Where the Art-Net universe goes; `None`: nowhere.
@@ -474,9 +481,18 @@ fn previous(path: &Path, upgrade: upgrade::Upgrader) -> Option<file::Sections> {
     sections_of(&text, upgrade).ok()
 }
 
-/// The sections of `text`, a current file or one of the previous version (upgraded, or
-/// refused: only its carried level).
+/// The sections of `text`, a previous copy: a current file or one of the previous version
+/// (upgraded, or refused: only its carried level); never the stream to resume.
 fn sections_of(text: &[u8], upgrade: upgrade::Upgrader) -> Result<file::Sections, String> {
+    sections_of_any(text, upgrade).map(|mut s| {
+        // A previous copy is older than the last write, which may have been a client's
+        // close: the stream it names is never reopened on its word.
+        s.resume_stream = None;
+        s
+    })
+}
+
+fn sections_of_any(text: &[u8], upgrade: upgrade::Upgrader) -> Result<file::Sections, String> {
     match file::read(text)? {
         Read::File { sections, .. } => Ok(*sections),
         Read::OtherVersion(v) => match upgrade(v, text) {
@@ -499,9 +515,9 @@ fn join(keys: &[impl AsRef<str>]) -> String {
 
 /// Everything but the max level a rig settings file holds, as the journal names it when
 /// the file is not read.
-const LOST_WITH_IT: &str = "the rig meters, output labels, monitor at start, cue targets \
-                            (OSC, Art-Net, sACN), programme meter settings and paired rigs it \
-                            held are gone";
+const LOST_WITH_IT: &str = "the rig meters, output labels, monitor at start, resume stream at \
+                            start, cue targets (OSC, Art-Net, sACN), programme meter settings \
+                            and paired rigs it held are gone";
 
 /// The system max level a rig starts with when none was stored and its outputs can reach
 /// loudspeakers, dBFS RMS (never above the `--max-level` bound). A rig nobody has set up

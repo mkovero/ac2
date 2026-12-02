@@ -2,7 +2,7 @@
 //!
 //! Each top-level key is a section read on its own: one that cannot be read (a type this
 //! build changed, a value a person edited wrong) costs that section only, never the
-//! ceiling, the outputs, the monitor or the cues beside it. The rig meters are read one by
+//! ceiling, the outputs, the monitor, the stream to resume or the cues beside it. The rig meters are read one by
 //! one, and within a meter its display choices (colour, layout, shown or hidden) on their
 //! own: a meter that has lost its colour still watches its limit.
 //!
@@ -26,7 +26,7 @@ use serde_json::{Map, Value};
 use super::{RigMeter, RigSettings};
 
 pub(super) const FORMAT: &str = "ac2-rig-settings";
-pub(super) const VERSION: u32 = 17;
+pub(super) const VERSION: u32 = 18;
 
 /// The file as written: every section always present (`null` for none), so that a key
 /// missing on read is damage, not a default.
@@ -39,6 +39,8 @@ struct Out<'a> {
     meters: &'a [RigMeter],
     monitor_at_start: bool,
     monitor_stream: Option<&'a StreamConfig>,
+    resume_at_start: bool,
+    resume_stream: Option<&'a StreamConfig>,
     osc_target: Option<SocketAddr>,
     artnet_target: Option<ArtnetTarget>,
     artnet_fade: ArtnetFade,
@@ -57,6 +59,8 @@ pub(super) fn write(s: &RigSettings) -> serde_json::Result<Vec<u8>> {
         meters: &s.meters,
         monitor_at_start: s.monitor_at_start,
         monitor_stream: s.monitor_stream.as_ref(),
+        resume_at_start: s.resume_at_start,
+        resume_stream: s.resume_stream.as_ref(),
         osc_target: s.osc_target,
         artnet_target: s.artnet_target,
         artnet_fade: s.artnet_fade,
@@ -74,6 +78,8 @@ pub(super) struct Sections {
     pub(super) meters: Option<Vec<RigMeter>>,
     pub(super) monitor_at_start: Option<bool>,
     pub(super) monitor_stream: Option<Option<StreamConfig>>,
+    pub(super) resume_at_start: Option<bool>,
+    pub(super) resume_stream: Option<Option<StreamConfig>>,
     pub(super) osc_target: Option<Option<SocketAddr>>,
     pub(super) artnet_target: Option<Option<ArtnetTarget>>,
     pub(super) artnet_fade: Option<ArtnetFade>,
@@ -91,6 +97,8 @@ impl Sections {
             meters: self.meters.or(other.meters),
             monitor_at_start: self.monitor_at_start.or(other.monitor_at_start),
             monitor_stream: self.monitor_stream.or(other.monitor_stream),
+            resume_at_start: self.resume_at_start.or(other.resume_at_start),
+            resume_stream: self.resume_stream.or(other.resume_stream),
             osc_target: self.osc_target.or(other.osc_target),
             artnet_target: self.artnet_target.or(other.artnet_target),
             artnet_fade: self.artnet_fade.or(other.artnet_fade),
@@ -108,6 +116,8 @@ impl Sections {
             ("meters", self.meters.is_none()),
             ("monitor_at_start", self.monitor_at_start.is_none()),
             ("monitor_stream", self.monitor_stream.is_none()),
+            ("resume_at_start", self.resume_at_start.is_none()),
+            ("resume_stream", self.resume_stream.is_none()),
             ("osc_target", self.osc_target.is_none()),
             ("artnet_target", self.artnet_target.is_none()),
             ("artnet_fade", self.artnet_fade.is_none()),
@@ -131,6 +141,8 @@ impl Sections {
             meters: self.meters.unwrap_or_default(),
             monitor_at_start: self.monitor_at_start.unwrap_or_default(),
             monitor_stream: self.monitor_stream.flatten(),
+            resume_at_start: self.resume_at_start.unwrap_or_default(),
+            resume_stream: self.resume_stream.flatten(),
             osc_target: self.osc_target.flatten(),
             artnet_target: self.artnet_target.flatten(),
             artnet_fade: self.artnet_fade.unwrap_or_default(),
@@ -181,10 +193,9 @@ pub(super) fn read(text: &[u8]) -> Result<Read, String> {
         outputs: r.section("outputs", |o: &Vec<OutputSetup>| check_outputs(o)),
         meters: r.meters(),
         monitor_at_start: r.section("monitor_at_start", |_| Ok(())),
-        monitor_stream: r.section("monitor_stream", |s: &Option<StreamConfig>| {
-            s.as_ref()
-                .map_or(Ok(()), |c| crate::stream::validate(c).map_err(|e| e.msg))
-        }),
+        monitor_stream: r.section("monitor_stream", check_stream),
+        resume_at_start: r.section("resume_at_start", |_| Ok(())),
+        resume_stream: r.section("resume_stream", check_stream),
         osc_target: r.section("osc_target", check_osc),
         artnet_target: r.section("artnet_target", |t: &Option<ArtnetTarget>| {
             t.map_or(Ok(()), |t| {
@@ -319,6 +330,11 @@ fn meter(v: Value, kept: &[RigMeter]) -> Result<(RigMeter, Vec<String>), String>
 fn field<T: DeserializeOwned>(o: &mut Map<String, Value>, key: &str) -> Result<T, String> {
     let v = o.remove(key).ok_or_else(|| format!("{key}: missing"))?;
     serde_json::from_value(v).map_err(|e| format!("{key}: {e}"))
+}
+
+fn check_stream(s: &Option<StreamConfig>) -> Result<(), String> {
+    s.as_ref()
+        .map_or(Ok(()), |c| crate::stream::validate(c).map_err(|e| e.msg))
 }
 
 pub(super) fn check_ceiling(c: &Option<f64>) -> Result<(), String> {

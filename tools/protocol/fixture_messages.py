@@ -77,6 +77,20 @@ RIG = {
         "priority": 100,
     },
     "monitor_at_start": True,
+    "resume_stream_at_start": True,
+    "resume_stream": {
+        "backend": "coreaudio",
+        "input_device": {"type": "id", "id": "hw:UMC1820"},
+        "output_device": {"type": "default"},
+        "input_channels": [0, 1, 2],
+        "spare_inputs": 0,
+        "output_channels": 2,
+        "sample_rate_hz": 48000,
+        "buffer_frames": None,
+        "loopback": {"output": 1, "input": 0},
+        "remote_inputs": [],
+        "link_offset": None,
+    },
     "levels": {
         "ballistic": "type1",
         "correlation_window": "short",
@@ -981,6 +995,7 @@ def requests():
             {"meas": 4, "reference": {"type": "trace", "trace": 7}},
         ),
         req(120, "meas.visible", {"meas": 4, "visible": False}),
+        req(121, "rig.resume_stream_at_start", {"base": 38, "on": True}),
     ]
 
 

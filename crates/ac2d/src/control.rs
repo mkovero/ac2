@@ -74,6 +74,7 @@ mod recovery;
 mod redact;
 mod remote;
 mod request;
+mod resume;
 pub(crate) mod rig;
 mod rig_meas;
 mod roles;
@@ -577,7 +578,7 @@ impl Control {
         self.load_rig_meas();
         self.start_autosave();
         self.start_links();
-        self.start_rig_monitor();
+        self.start_audio();
         self.recover_recordings();
         self.publish_damage();
         // The sockets were bound before this thread started; the restore and the rig

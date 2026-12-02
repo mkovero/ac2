@@ -274,3 +274,74 @@ fn a_read_only_store_takes_a_lowering_without_writing() {
     assert_eq!(std::fs::read(&p).unwrap(), TORN);
     assert!(names(dir.path()).is_empty());
 }
+
+/// A stream as a client opens it: two inputs, two outputs.
+fn open_stream() -> ac2_proto::model::StreamConfig {
+    ac2_proto::model::StreamConfig {
+        backend: None,
+        input_device: ac2_proto::model::DeviceSelector::Default,
+        output_device: ac2_proto::model::DeviceSelector::Default,
+        input_channels: vec![0, 1],
+        spare_inputs: 0,
+        output_channels: 2,
+        sample_rate_hz: Some(48_000),
+        buffer_frames: None,
+        loopback: None,
+        remote_inputs: Vec::new(),
+        link_offset: None,
+    }
+}
+
+/// The stream to resume is the current file's word only: a previous copy is older than
+/// the last write, which may have been a client's close, so neither a torn file read from
+/// its copy nor a damaged stream section taken from it ever reopens a stream. The setting
+/// itself comes over as any other section does.
+#[test]
+fn a_previous_copy_never_gives_the_stream_to_resume() {
+    let resuming = RigSettings {
+        resume_at_start: true,
+        resume_stream: Some(open_stream()),
+        ..settings(-30.0)
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("rig.json");
+    let (store, _) = RigStore::open(&p);
+    store.persist(&resuming).unwrap();
+    // The close: written as a new copy, so that the one still resuming is the previous.
+    store
+        .persist(&RigSettings {
+            resume_stream: None,
+            ..resuming.clone()
+        })
+        .unwrap();
+    std::fs::write(&p, TORN).unwrap();
+    let (mut store, s) = RigStore::open(&p);
+    assert!(store.take_damage().is_some());
+    assert!(s.resume_at_start && s.resume_stream.is_none(), "{s:?}");
+    assert_eq!(s.ceiling_dbfs, Some(-30.0));
+
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("rig.json");
+    let (store, _) = RigStore::open(&p);
+    store.persist(&resuming).unwrap();
+    store.persist(&resuming).unwrap();
+    let mut v: Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+    v["resume_stream"] = json!("garbage");
+    std::fs::write(&p, serde_json::to_vec_pretty(&v).unwrap()).unwrap();
+    let (mut store, s) = RigStore::open(&p);
+    let d = store.take_damage().unwrap();
+    assert!(
+        d.reason.contains("started without resume_stream"),
+        "{}",
+        d.reason
+    );
+    assert!(s.resume_at_start && s.resume_stream.is_none(), "{s:?}");
+    assert_eq!(on_disk(&p), s);
+
+    // Read whole from the current file, it is in force.
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("rig.json");
+    let (store, _) = RigStore::open(&p);
+    store.persist(&resuming).unwrap();
+    assert_eq!(RigStore::open(&p).1, resuming);
+}

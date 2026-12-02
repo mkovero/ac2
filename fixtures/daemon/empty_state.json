@@ -1,5 +1,5 @@
 {
-  "proto_version": 111,
+  "proto_version": 112,
   "value": {
     "autosave": {
       "log_failures": [],
@@ -77,6 +77,8 @@
         "sent": 0
       },
       "osc_target": null,
+      "resume_stream": null,
+      "resume_stream_at_start": false,
       "rev": 0,
       "sacn": {
         "last_error": null,

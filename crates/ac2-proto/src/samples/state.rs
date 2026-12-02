@@ -931,6 +931,8 @@ pub fn rig() -> Rig {
             priority: SacnPriority::DEFAULT,
         }),
         monitor_at_start: true,
+        resume_stream_at_start: true,
+        resume_stream: Some(stream_config()),
         levels: LevelsSettings {
             ballistic: Ballistic::Type1,
             correlation_window: CorrelationWindow::Short,

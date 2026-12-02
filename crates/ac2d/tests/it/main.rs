@@ -57,6 +57,7 @@ mod recording;
 mod recovery;
 mod remote_inputs;
 mod remote_stimulus;
+mod resume;
 mod rig_file;
 mod rig_logs;
 mod rig_meas;

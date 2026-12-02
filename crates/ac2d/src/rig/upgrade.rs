@@ -3,7 +3,7 @@
 //! The previous version ([`PREVIOUS`]) differs from the current one by a small, known step;
 //! a daemon that met it with nothing but "another version" would start with no max level,
 //! no meters and no cues, and a standalone meter with no meter at all. So the step is
-//! applied to the old file's JSON ([`v16_to_17`]) and the result goes through the same
+//! applied to the old file's JSON ([`v17_to_18`]) and the result goes through the same
 //! section reader as a current file ([`file::read`]): each section typed and checked on its
 //! own, and damage in it costs exactly what it costs in a current file. Only one version
 //! back is read; older ones are set aside whole.
@@ -30,24 +30,20 @@ use super::{LOST_WITH_IT, ReadOnly, RigSettings, RigStore, UNSTORED_START_DBFS};
 use ac2_proto::ProtoError;
 
 /// The one older format version this build reads.
-pub(super) const PREVIOUS: u32 = 16;
+pub(super) const PREVIOUS: u32 = 17;
 
 // A bump of the format must decide here what it reads from the version it replaces: a new
 // step, or none (and this one deleted).
 const _: () = assert!(VERSION == PREVIOUS + 1);
 
-/// 16 → 17: every rig meter gains whether it is shown; version 16 kept no hidden meter,
-/// so each is shown. Anything that is not a list of meter objects is left as it is, for the
-/// section reader to report as it reports the same damage in a current file.
-fn v16_to_17(doc: &mut Map<String, Value>) {
+/// 17 → 18: the rig gains "resume stream at start", off, with no stream to resume: a
+/// version 17 daemon reopened nothing but the monitor's capture side, and the first start
+/// of this one must open no output either. Every other section is left as it is, for the
+/// section reader to report damage in it as it does in a current file.
+fn v17_to_18(doc: &mut Map<String, Value>) {
     doc.insert("version".into(), Value::from(VERSION));
-    if let Some(Value::Array(meters)) = doc.get_mut("meters") {
-        for m in meters {
-            if let Value::Object(m) = m {
-                m.entry("visible").or_insert(Value::Bool(true));
-            }
-        }
-    }
+    doc.insert("resume_at_start".into(), Value::Bool(false));
+    doc.insert("resume_stream".into(), Value::Null);
 }
 
 /// A file of the previous version, upgraded and read as a current one.
@@ -73,7 +69,7 @@ pub(super) type Upgrader = fn(u32, &[u8]) -> Option<Result<Upgraded, Refused>>;
 /// `text`, a rig settings file of format `version`, upgraded and read. `None`: this build
 /// does not read that version.
 pub(super) fn upgrade(version: u32, text: &[u8]) -> Option<Result<Upgraded, Refused>> {
-    (version == PREVIOUS).then(|| upgrade_with(text, v16_to_17))
+    (version == PREVIOUS).then(|| upgrade_with(text, v17_to_18))
 }
 
 /// Every max level a file holds, read apart from everything else. A level written twice

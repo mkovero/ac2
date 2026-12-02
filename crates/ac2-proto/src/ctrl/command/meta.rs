@@ -35,6 +35,7 @@ impl Command {
             Self::ArtnetFade { .. } => "artnet.fade",
             Self::ArtnetTest { .. } => "artnet.test",
             Self::RigMonitorAtStart { .. } => "rig.monitor_at_start",
+            Self::RigResumeStreamAtStart { .. } => "rig.resume_stream_at_start",
             Self::LevelsSet { .. } => "levels.set",
             Self::LevelsReset { .. } => "levels.reset",
             Self::MeasCreate { .. } => "meas.create",
@@ -182,6 +183,7 @@ impl Command {
             | Self::ArtnetFade { .. }
             | Self::ArtnetTest { .. }
             | Self::RigMonitorAtStart { .. }
+            | Self::RigResumeStreamAtStart { .. }
             | Self::LevelsSet { .. }
             | Self::LevelsReset { .. }
             | Self::MeasCreate { .. }
