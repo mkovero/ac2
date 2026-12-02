@@ -568,7 +568,8 @@ impl Backend for JackBackend {
 
 /// JACK's clock (`jack_get_time`), which the process callback's stamps and the engine's
 /// cycle times are on: read through the stream's own client, whatever clock source the
-/// JACK library was built with (JACK2: `CLOCK_MONOTONIC_RAW`; PipeWire's: `CLOCK_MONOTONIC`).
+/// server runs with (JACK2: `CLOCK_MONOTONIC_RAW` with its default system source, the HPET
+/// counter with `-c h`; PipeWire's library: `CLOCK_MONOTONIC`).
 /// Held weakly, like [`JackPatch`].
 struct JackStampClock {
     client: Weak<Active>,

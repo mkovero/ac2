@@ -553,11 +553,22 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   follows it as phase (simulated at 20 µs on either rig: no detection, the placement moved
   by 36 µs at most, the line's 4D/3 and the servo's following). The relation stays Tracked;
   the delay track shows it.
-- **Beyond the gate**: three of the last four stamps outside it (`STEP_STAMPS`, `STEP_OF`)
-  while acquired is a step. Not one: a lone late stamp or a bunched second is one outlier
-  (`one_stamp_beyond_the_gate_is_no_step`); not strictly three in a row: the estimate the
-  gated stamps pull can let one ramp stamp fall inside. The servo's estimate from before the
-  four stamps is put back (`Servo::snapshot` / `restore`: the handed positions continue and
+- **Beyond the gate**: while acquired, a step is three of the last four stamps outside the
+  gate **on one side**, the newest among them (`STEP_STAMPS`, `STEP_OF`), each judged against
+  one line: the servo's estimate from before the run of stamps beyond the gate (from before
+  the four the run opened in; the run ends once none of the last four is beyond against
+  it). Not one: a lone late stamp or a bunched second is one outlier
+  (`one_stamp_beyond_the_gate_is_no_step`); not strictly three in a row: a ramp stamp can
+  fall inside. One side, against the line from before: once acquired, the servo takes a
+  stamp beyond its gate at a limited weight rather than dropping it, so two late seconds pull
+  its line and the next good stamp reads beyond on the *other* side of the pulled line. A
+  rule judging each stamp as it came counted that one too, and two late seconds that came
+  back tripped a minute's hold (`a_late_pair_that_comes_back_is_no_step`). A step displaces
+  every later stamp to one side of the line from before it; a disturbance that comes back
+  leaves stamps on both sides of a line it pulled, and against the line from before it the
+  ones after it read back inside. A true step trips at the same second as when each stamp
+  was judged as it came, either sign (`remote/track_step_tests.rs`). The servo's line from
+  before the run is put back (`Servo::snapshot` / `restore`: the handed positions continue and
   steer back to it), so no stamp of the ramp is taken for rate (simulated: the rate back to
   7.000 ppm after it had been pulled to 5.4 by three ramp stamps; fewer than four kept, the
   oldest kept). The stamps are then set aside for the lines' minute (`STEP_HOLD_S` = 60 s
@@ -638,7 +649,8 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   seconds moved a map past ±14 µs in those seconds (half the gate's floor, 4 × the 7 µs
   stamp white noise: a part that size takes a stamp beyond the gate with 2 sd more noise);
   and whether the same stamps, each with both map parts taken out and judged against its own
-  gate by the step rule (the newest beyond and three of four), would **still have been a
+  gate by the step rule (against the line put back, the newest beyond and three of four on
+  its side), would **still have been a
   step**. *Still a step* points away from the maps, at the capture stamps or the servo, as
   far as the lines over those seconds tell. *No step* is given only when a map's part was
   itself past ±14 µs (a pair or a second of theirs counted, or a mean map part); otherwise
@@ -652,6 +664,23 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   map's episodes (*stamp clock map: a pair read … moved the map …*, its end and a line a
   minute while it lasts) when a pair moves its map past the same ±14 µs, so A's journal
   shows A's side by time.
+- **This rig's block stamps around a step** (`stamp_trace.rs`, journal only). The fan-out
+  keeps every block's capture stamp, callback wake time and index for the last 40 s
+  (storage taken at the stream's open: 32 bytes a block, 240 kB at 48 kHz / 256). When any
+  tracked rig trips, the journal gets, beside the step's line, this rig's stamps against
+  their own line (fitted by least squares over the same seconds before the run the split
+  fits on), in 100 ms rows from 3 s before the first second beyond the gate to 3 s after,
+  1 s rows for the rest of 10 s either side, and 10 s into the hold the seconds the first
+  could not yet see. Each row gives the capture stamp's min / mean / max and the wake's
+  least-late value and mean, the wake less its constant offset over the fitted seconds,
+  with any xrun. Reading the trace: the capture stamp is the audio server's filtered
+  cycle time, the wake an unfiltered read of the same clock, and a wake is only ever late.
+  The stamp displaced while the wake's least-late value stays on the line: the server's own
+  smoothing holds the offset, and the cycle never moved. Both displaced alike: the cycle's
+  timing against the sample count moved. Only this rig's stamps are traced; a trip whose
+  main part was a remote rig's own stamps is traced on that rig only if it trips there too.
+  A backend without a callback time on its capture stamps' clock, or a replay, has no trace,
+  and a trip says so.
   Reading it: a change of a JACK port's latency under a running client is not signalled to
   ac2, and the capture stamps keep the latency read when the stream opened. Such a change
   shows as one trip whose *our capture stamps* part (*their capture stamps* when it happened
