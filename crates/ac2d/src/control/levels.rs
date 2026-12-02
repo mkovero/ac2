@@ -36,7 +36,7 @@ impl Control {
                 rev: self.store.rev(),
             });
         }
-        self.rig.settings.persist(&RigSettings {
+        self.persist_rig(&RigSettings {
             levels,
             ..self.rig_settings_now()
         })?;

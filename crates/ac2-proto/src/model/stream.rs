@@ -252,8 +252,8 @@ pub struct OpenStream {
 
 impl OpenStream {
     /// The stream as it opened: its request with the backend, devices, rate and buffer it
-    /// resolved to. Opened again, it opens on these or fails, where the request's defaults
-    /// may resolve to another device by then.
+    /// resolved to (a buffer the driver varies stays as asked). Opened again, it opens on
+    /// these or fails, where the request's defaults may resolve to another device by then.
     pub fn as_opened(&self) -> StreamConfig {
         StreamConfig {
             backend: Some(self.backend),
@@ -264,7 +264,10 @@ impl OpenStream {
                 id: self.output_device.clone(),
             },
             sample_rate_hz: Some(self.sample_rate_hz),
-            buffer_frames: Some(self.buffer_frames),
+            // 0: a buffer the driver varies per callback (Core Audio), not one to ask for.
+            buffer_frames: (self.buffer_frames > 0)
+                .then_some(self.buffer_frames)
+                .or(self.config.buffer_frames),
             ..self.config.clone()
         }
     }
@@ -470,4 +473,30 @@ pub struct LoopbackDetection {
     pub loopback: Option<u16>,
     /// Clock relation of the stream the burst played on.
     pub clock: ClockRelation,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A buffer the driver varies (Core Audio reports 0) is never stored as one to ask
+    /// for: what was asked stays.
+    #[test]
+    fn as_opened_keeps_a_varying_buffer_as_asked() {
+        let mut o = crate::samples::state().stream.open.expect("sample stream");
+        o.buffer_frames = 256;
+        assert_eq!(o.as_opened().buffer_frames, Some(256));
+        assert_eq!(o.as_opened().sample_rate_hz, Some(o.sample_rate_hz));
+        assert_eq!(
+            o.as_opened().input_device,
+            DeviceSelector::Id {
+                id: o.input_device.clone()
+            }
+        );
+        o.buffer_frames = 0;
+        o.config.buffer_frames = None;
+        assert_eq!(o.as_opened().buffer_frames, None);
+        o.config.buffer_frames = Some(512);
+        assert_eq!(o.as_opened().buffer_frames, Some(512));
+    }
 }

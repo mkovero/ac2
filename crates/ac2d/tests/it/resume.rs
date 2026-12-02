@@ -407,10 +407,20 @@ fn a_stream_that_does_not_open_as_stored_falls_back_capture_only() {
     assert!(c.call(Command::StreamOpen { config: refused }).is_err());
     assert_eq!(c.state().rig.resume_stream, Some(wider.clone()));
     assert_eq!(on_disk(dir.path()), Some(wider.clone()));
+    // A client's open ends what the attempts said.
     monitor(&mut c, false);
+    c.ok(Command::StreamOpen { config: full() });
+    assert_eq!(c.state().rig.resume_progress, ResumeProgress::Idle);
     drop(c);
     drop(d);
     h.shutdown();
+    // The wider stream stored again, the monitor off as set.
+    rj["monitor_at_start"] = false.into();
+    std::fs::write(
+        dir.path().join("rig.json"),
+        serde_json::to_vec(&rj).unwrap(),
+    )
+    .unwrap();
 
     // Without the monitor at start: nothing opens, then or at the next attempts.
     let (h, _backend) = start("resume-fallback-3", dir.path());
@@ -515,18 +525,10 @@ fn a_device_that_comes_late_is_resumed_when_it_comes() {
         matches!(st.rig.resume_progress, ResumeProgress::Waiting { .. })
     });
     assert!(st.stream.open.is_none());
-    let ResumeProgress::Waiting { until: end, .. } = st.rig.resume_progress else {
+    let ResumeProgress::Waiting { window_s, .. } = st.rig.resume_progress else {
         panic!("{:?}", st.rig.resume_progress)
     };
-    let wall = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let left = end.0.saturating_sub(u64::try_from(wall).unwrap());
-    assert!(
-        left > 100_000_000_000 && left <= 120_000_000_000,
-        "{left} ns left"
-    );
+    assert_eq!(window_s, 120);
     backend.restore();
     let open = opened(&mut c, "once the device is back");
     assert_eq!(open.config, stored);
@@ -572,6 +574,169 @@ fn the_attempts_end_with_the_window() {
     std::thread::sleep(Duration::from_millis(1500));
     assert!(c.state().stream.open.is_none());
     assert!(st.rig.resume_stream.is_some(), "kept for the next start");
+    // A client's close ends what the attempts said, and is a close: nothing to resume.
+    c.ok(Command::StreamClose);
+    let st = c.state();
+    assert_eq!(st.rig.resume_progress, ResumeProgress::Idle);
+    assert_eq!(st.rig.resume_stream, None);
+    drop(c);
+    h.shutdown();
+}
+
+/// With the monitor at start on, the give-up hands over to its capture-only attempts,
+/// which run without end: a device that comes after the window is opened capture-only,
+/// the rig meter meters, no outputs open, and the stored stream is kept.
+#[test]
+fn after_the_window_the_monitor_takes_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _backend) = start("resume-handover-1", dir.path());
+    let (mut c, _sub) = connect(&h, &[]);
+    c.ok(Command::MeasCreate {
+        config: rig_meter("Stage"),
+    });
+    c.ok(Command::MeasStart { meas: MeasId(1) });
+    monitor(&mut c, true);
+    resume(&mut c, true);
+    c.ok(Command::StreamOpen { config: full() });
+    let stored = open_now(&mut c);
+    drop(c);
+    h.shutdown();
+
+    let backend = manual_rig();
+    backend.vanish(None);
+    let mut cfg = daemon("resume-handover-2", dir.path(), backend.clone(), false);
+    cfg.resume_window = Duration::from_secs(2);
+    let h = Daemon::start(cfg).unwrap();
+    let (mut c, _sub) = connect(&h, &[]);
+    until(&mut c, "given up", |st| {
+        matches!(
+            st.rig.resume_progress,
+            ResumeProgress::NotResumed {
+                capture_only: true,
+                ..
+            }
+        )
+    });
+    assert!(c.state().stream.open.is_none());
+    backend.restore();
+    let open = opened(&mut c, "the monitor's capture-only open");
+    assert_eq!(open.config.output_channels, 0, "capture only");
+    assert_eq!(open.config.loopback, None);
+    let st = c.state();
+    assert!(!st.generator.armed);
+    assert_eq!(st.rig.resume_stream, Some(stored.clone()), "kept");
+    let mut d = driver(&backend);
+    let before = log_total(&mut c, MeasId(1));
+    let deadline = Instant::now() + T;
+    while log_total(&mut c, MeasId(1)) <= before {
+        assert!(Instant::now() < deadline, "the rig meter never metered");
+        run(&mut d, 1.2);
+    }
+    assert_eq!(on_disk(dir.path()), Some(stored));
+    drop((c, d));
+    h.shutdown();
+}
+
+/// A stored stream that opens, but as something other than stored (here: rig.json asks
+/// for no rate, the device runs at one), is closed again at once; the file is unchanged
+/// and the progress says what it opened as.
+#[test]
+fn a_stream_that_opens_as_another_is_closed_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _backend) = start("resume-other-1", dir.path());
+    let (mut c, _sub) = connect(&h, &[]);
+    resume(&mut c, true);
+    c.ok(Command::StreamOpen { config: full() });
+    drop(c);
+    h.shutdown();
+    let mut rj = rig_json(dir.path());
+    rj["resume_stream"]["sample_rate_hz"] = serde_json::Value::Null;
+    std::fs::write(
+        dir.path().join("rig.json"),
+        serde_json::to_vec(&rj).unwrap(),
+    )
+    .unwrap();
+    let stored = on_disk(dir.path());
+
+    let (h, _backend) = start("resume-other-2", dir.path());
+    let (mut c, _sub) = connect(&h, &[]);
+    let st = until(&mut c, "an attempt", |st| {
+        matches!(st.rig.resume_progress, ResumeProgress::Waiting { .. })
+    });
+    let ResumeProgress::Waiting { error, .. } = &st.rig.resume_progress else {
+        unreachable!()
+    };
+    assert!(error.contains("opened as"), "{error}");
+    assert!(st.stream.open.is_none(), "closed again");
+    assert_eq!(st.rig.resume_stream, stored);
+    assert_eq!(on_disk(dir.path()), stored);
+    drop(c);
+    h.shutdown();
+}
+
+/// A client's `stream.replay` refused in its checks (no such recording) forgets nothing.
+#[test]
+fn a_refused_replay_keeps_the_stored_stream() {
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _backend) = start("resume-replay", dir.path());
+    let (mut c, _sub) = connect(&h, &[]);
+    resume(&mut c, true);
+    c.ok(Command::StreamOpen { config: full() });
+    let stored = open_now(&mut c);
+    let r = c.call(Command::StreamReplay {
+        recording: RecordingRef::Name {
+            name: "no-such-recording".into(),
+        },
+        pace: ReplayPace::Fast,
+    });
+    assert!(r.is_err(), "{r:?}");
+    let st = c.state();
+    assert!(st.stream.open.is_some());
+    assert_eq!(st.rig.resume_stream, Some(stored.clone()));
+    assert_eq!(on_disk(dir.path()), Some(stored));
+    drop(c);
+    h.shutdown();
+}
+
+/// A client's session load on the stream the resume reopened moves the stored stream:
+/// the resumed stream is the stored one.
+#[test]
+fn a_session_load_on_a_resumed_stream_moves_the_stored_stream() {
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _backend) = start("resume-load-resumed-1", dir.path());
+    let (mut c, _sub) = connect(&h, &[]);
+    let w = c.welcome(Command::Hello {
+        client: "test".into(),
+    });
+    resume(&mut c, true);
+    c.ok(Command::StreamOpen {
+        config: with_remote(&w),
+    });
+    c.ok(Command::FileSave {
+        session: SessionRef::Name {
+            name: "remote".into(),
+        },
+        overwrite: true,
+    });
+    c.ok(Command::StreamOpen { config: full() });
+    let local = open_now(&mut c);
+    drop(c);
+    h.shutdown();
+
+    let (h, _backend) = start("resume-load-resumed-2", dir.path());
+    let (mut c, _sub) = connect(&h, &[]);
+    assert_eq!(opened(&mut c, "resumed").config, local);
+    c.ok(Command::FileLoad {
+        session: SessionRef::Name {
+            name: "remote".into(),
+        },
+        discard: true,
+    });
+    let st = c.state();
+    let stored = st.rig.resume_stream.clone().unwrap();
+    assert_eq!(stored.remote_inputs.len(), 1, "{stored:?}");
+    assert_eq!(st.rig.resume_stream, Some(open_now(&mut c)));
+    assert_eq!(on_disk(dir.path()), Some(stored));
     drop(c);
     h.shutdown();
 }

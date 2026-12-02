@@ -460,7 +460,7 @@ impl Control {
         }
         // Kept first: a target that would come back different after a restart would send
         // the lights' cues somewhere the operator did not choose.
-        self.rig.settings.persist(&RigSettings {
+        self.persist_rig(&RigSettings {
             osc_target: addr,
             ..self.rig_settings_now()
         })?;

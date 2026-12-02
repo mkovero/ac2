@@ -328,7 +328,7 @@ impl Control {
         check_peers(&peers).map_err(invalid)?;
         let before = self.store.state().remote.peers.clone();
         if peers != before {
-            self.rig.settings.persist(&RigSettings {
+            self.persist_rig(&RigSettings {
                 peers: peers.clone(),
                 ..self.rig_settings_now()
             })?;

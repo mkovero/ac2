@@ -17,22 +17,38 @@ use ac2_proto::{Command, Request, Warning};
 use ac2d::Daemon;
 use common::*;
 
-/// Makes `dir` read-only (`true`) or writable again. `false` when read-only does not stop
-/// a write here (a test run with rights over every file): the test has nothing to show.
-fn read_only(dir: &Path, on: bool) -> bool {
-    let mode = if on { 0o555 } else { 0o755 };
-    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap();
-    if !on {
-        return true;
+/// `dir` read-only while held; writable again when dropped, a failed assertion included,
+/// so the temporary directory can be removed.
+struct ReadOnly<'a>(&'a Path);
+
+impl ReadOnly<'_> {
+    /// Writable again now.
+    fn lift(self) {}
+}
+
+impl Drop for ReadOnly<'_> {
+    fn drop(&mut self) {
+        let _ = std::fs::set_permissions(self.0, std::fs::Permissions::from_mode(0o755));
     }
+}
+
+/// Makes `dir` read-only; `None` when read-only does not stop a write here (a run with
+/// rights over every file), so the test has nothing to show. On CI that is a failure: a
+/// test that passes without testing hides the gap.
+fn read_only(dir: &Path) -> Option<ReadOnly<'_>> {
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let guard = ReadOnly(dir);
     let probe = dir.join(".probe");
     if std::fs::write(&probe, b"").is_ok() {
         let _ = std::fs::remove_file(&probe);
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "a read-only directory is writable for this user: nothing tested"
+        );
         eprintln!("skipped: a read-only directory is writable for this user");
-        return false;
+        return None;
     }
-    true
+    Some(guard)
 }
 
 /// `cmd`'s warnings; it must succeed.
@@ -58,9 +74,11 @@ fn a_close_not_written_is_written_once_it_can_be() {
     resume(&mut c, true);
     c.ok(Command::StreamOpen { config: full() });
     let stored = open_now(&mut c);
-    if !read_only(dir.path(), true) {
+    let Some(ro) = read_only(dir.path()) else {
         return;
-    }
+    };
+    assert!(not_stored(&warned(&mut c, Command::StreamClose)));
+    // Every reply that touches it warns while it is not stored.
     assert!(not_stored(&warned(&mut c, Command::StreamClose)));
     let st = c.state();
     assert!(st.stream.open.is_none(), "closed anyway");
@@ -72,7 +90,7 @@ fn a_close_not_written_is_written_once_it_can_be() {
     assert!(st.rig.resume_not_stored.is_some());
     assert_eq!(on_disk(dir.path()), Some(stored));
     // Writable again: the close is written within a second or so.
-    read_only(dir.path(), false);
+    ro.lift();
     until(&mut c, "the close written", |st| {
         st.rig.resume_not_stored.is_none() && st.rig.resume_stream.is_none()
     });
@@ -98,14 +116,14 @@ fn a_close_never_written_is_reopened_as_the_state_said() {
     resume(&mut c, true);
     c.ok(Command::StreamOpen { config: full() });
     let stored = open_now(&mut c);
-    if !read_only(dir.path(), true) {
+    let Some(ro) = read_only(dir.path()) else {
         return;
-    }
+    };
     assert!(not_stored(&warned(&mut c, Command::StreamClose)));
     assert_eq!(c.state().rig.resume_stream, Some(stored.clone()));
     drop(c);
     h.shutdown();
-    read_only(dir.path(), false);
+    ro.lift();
 
     let (h, _backend) = start("resume-disk-never-2", dir.path());
     let (mut c, _sub) = connect(&h, &[]);
@@ -121,9 +139,9 @@ fn an_open_not_written_is_not_claimed_stored() {
     let (h, _backend) = start("resume-disk-open", dir.path());
     let (mut c, _sub) = connect(&h, &[]);
     resume(&mut c, true);
-    if !read_only(dir.path(), true) {
+    let Some(ro) = read_only(dir.path()) else {
         return;
-    }
+    };
     assert!(not_stored(&warned(
         &mut c,
         Command::StreamOpen { config: full() }
@@ -135,7 +153,7 @@ fn an_open_not_written_is_not_claimed_stored() {
         "the file holds nothing to resume"
     );
     assert!(st.rig.resume_not_stored.is_some());
-    read_only(dir.path(), false);
+    ro.lift();
     let stored = open_now(&mut c);
     until(&mut c, "the open written", |st| {
         st.rig.resume_stream.as_ref() == Some(&stored)
@@ -165,9 +183,14 @@ fn turned_off_unwritten_still_ends_the_attempts() {
     until(&mut c, "waiting", |st| {
         matches!(st.rig.resume_progress, ResumeProgress::Waiting { .. })
     });
-    if !read_only(dir.path(), true) {
+    let Some(ro) = read_only(dir.path()) else {
         return;
-    }
+    };
+    let base = c.state().rig.rev;
+    assert!(not_stored(&warned(
+        &mut c,
+        Command::RigResumeStreamAtStart { base, on: false }
+    )));
     let base = c.state().rig.rev;
     assert!(not_stored(&warned(
         &mut c,
@@ -184,7 +207,7 @@ fn turned_off_unwritten_still_ends_the_attempts() {
     backend.restore();
     std::thread::sleep(Duration::from_millis(2500));
     assert!(c.state().stream.open.is_none(), "no attempt after off");
-    read_only(dir.path(), false);
+    ro.lift();
     until(&mut c, "the off written", |st| {
         st.rig.resume_not_stored.is_none() && st.rig.resume_stream.is_none()
     });
@@ -204,9 +227,9 @@ fn a_start_that_cannot_write_resumes_nothing() {
     c.ok(Command::StreamOpen { config: full() });
     drop(c);
     h.shutdown();
-    if !read_only(dir.path(), true) {
+    let Some(ro) = read_only(dir.path()) else {
         return;
-    }
+    };
     let h = Daemon::start(daemon(
         "resume-disk-start-2",
         dir.path(),
@@ -226,7 +249,7 @@ fn a_start_that_cannot_write_resumes_nothing() {
     assert!(c.state().stream.open.is_none());
     drop(c);
     h.shutdown();
-    read_only(dir.path(), false);
+    ro.lift();
 }
 
 fn rig_json_at(dir: &Path) -> serde_json::Value {

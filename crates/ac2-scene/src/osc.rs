@@ -9,7 +9,7 @@ use ac2_proto::model::{
     CueState, DeviceSelector, MeasScope, Measurement, OpenStream, OscArg, OscMessage, OscPath,
     RecordingRef, ResumeProgress, Rig, StreamConfig,
 };
-use ac2_proto::units::{MeasId, WallNs};
+use ac2_proto::units::MeasId;
 
 use crate::primitives::Color;
 use crate::theme::Theme;
@@ -315,21 +315,18 @@ pub fn stream_short(c: &StreamConfig) -> String {
     s
 }
 
-/// The stored stream's attempts in this run at `now`, `None` when there are none to tell
-/// (resumed, nothing to resume, or a client opened a stream since).
-pub fn resume_progress_text(rig: &Rig, now: WallNs) -> Option<String> {
+/// The stored stream's attempts in this run, `None` when there are none to tell (resumed,
+/// nothing to resume, or a client opened or closed a stream since).
+pub fn resume_progress_text(rig: &Rig) -> Option<String> {
     let dev = rig
         .resume_stream
         .as_ref()
         .map_or_else(|| "the stored device".to_owned(), stream_devices);
     match &rig.resume_progress {
         ResumeProgress::Idle => None,
-        ResumeProgress::Waiting { until, error } => {
-            let left = until.0.saturating_sub(now.0).div_ceil(1_000_000_000);
-            Some(format!(
-                "resuming: waiting for {dev}, {left} s left ({error})"
-            ))
-        }
+        ResumeProgress::Waiting { window_s, error } => Some(format!(
+            "resuming: waiting for {dev}, up to {window_s} s after the start ({error})"
+        )),
         ResumeProgress::NotResumed {
             error,
             capture_only: false,
@@ -359,9 +356,9 @@ fn not_stored_text(rig: &Rig) -> Option<String> {
     })
 }
 
-/// The resume-stream-at-start choice as shown at `now`: what a restart reopens, as the
-/// rig settings file holds it, and this run's attempts.
-pub fn resume_text(rig: &Rig, now: WallNs) -> String {
+/// The resume-stream-at-start choice as shown: what a restart reopens, as the rig settings
+/// file holds it, and this run's attempts.
+pub fn resume_text(rig: &Rig) -> String {
     let on = if rig.resume_stream_at_start {
         "on"
     } else {
@@ -376,16 +373,16 @@ pub fn resume_text(rig: &Rig, now: WallNs) -> String {
             }
         }
     });
-    match resume_progress_text(rig, now) {
+    match resume_progress_text(rig) {
         Some(p) => format!("{on}: {p}; {stored}"),
         None => format!("{on}: {stored}"),
     }
 }
 
 /// What a restarted daemon opens by itself, beside the stream open now (`open`, `None`
-/// when closed or replaying), with this run's attempts at `now`; `None` when it opens
-/// nothing and nothing is being tried.
-pub fn at_start_text(rig: &Rig, open: Option<&OpenStream>, now: WallNs) -> Option<String> {
+/// when closed or replaying), with this run's attempts; `None` when it opens nothing and
+/// nothing is being tried.
+pub fn at_start_text(rig: &Rig, open: Option<&OpenStream>) -> Option<String> {
     let open = open.map(OpenStream::as_opened);
     let open = open.as_ref();
     let monitor = rig.monitor_at_start;
@@ -404,7 +401,7 @@ pub fn at_start_text(rig: &Rig, open: Option<&OpenStream>, now: WallNs) -> Optio
         _ if monitor => Some("capture only for the rig meters (monitor)".to_owned()),
         _ => None,
     };
-    match (resume_progress_text(rig, now), reopens) {
+    match (resume_progress_text(rig), reopens) {
         (Some(p), Some(r)) => Some(format!("{p}; {r}")),
         (p, r) => p.or(r),
     }
@@ -592,35 +589,35 @@ mod tests {
 
     #[test]
     fn resume_says_what_a_restart_reopens() {
-        let now = WallNs(1_790_000_000_000_000_000);
+        let now = ac2_proto::units::WallNs(1_790_000_000_000_000_000);
         let mut rig = Rig::default();
         assert_eq!(
-            resume_text(&rig, now),
+            resume_text(&rig),
             "off: a restart does not reopen the stream"
         );
-        assert_eq!(at_start_text(&rig, None, now), None);
+        assert_eq!(at_start_text(&rig, None), None);
         rig.monitor_at_start = true;
         assert_eq!(
-            at_start_text(&rig, None, now).as_deref(),
+            at_start_text(&rig, None).as_deref(),
             Some("capture only for the rig meters (monitor)")
         );
         rig.resume_stream_at_start = true;
         assert_eq!(
-            resume_text(&rig, now),
+            resume_text(&rig),
             "on: nothing to resume (no stream open, or closed)"
         );
         assert_eq!(
-            at_start_text(&rig, None, now).as_deref(),
+            at_start_text(&rig, None).as_deref(),
             Some("nothing to resume; capture only for the rig meters (monitor)")
         );
         rig.monitor_at_start = false;
         assert_eq!(
-            at_start_text(&rig, None, now).as_deref(),
+            at_start_text(&rig, None).as_deref(),
             Some("nothing to resume (resume on)")
         );
         rig.resume_stream = Some(stream());
         assert_eq!(
-            resume_text(&rig, now),
+            resume_text(&rig),
             "on: a restart reopens hw:UMC1820 (out: default device) · 3 in · 2 out · loopback, \
              generator disarmed"
         );
@@ -642,13 +639,13 @@ mod tests {
             spare_ports: Vec::new(),
         };
         assert_eq!(
-            at_start_text(&rig, Some(&open), now).as_deref(),
+            at_start_text(&rig, Some(&open)).as_deref(),
             Some("reopens hw:UMC1820 (out: default device) · 3 in · 2 out · loopback (resume)"),
             "asked for the default output: not the same stream"
         );
         rig.resume_stream = Some(open.as_opened());
         assert_eq!(
-            at_start_text(&rig, Some(&open), now).as_deref(),
+            at_start_text(&rig, Some(&open)).as_deref(),
             Some("reopens this stream (resume)")
         );
         let capture = StreamConfig {
@@ -666,20 +663,20 @@ mod tests {
         // This run's attempts.
         rig.resume_stream = Some(same.clone());
         rig.resume_progress = ResumeProgress::Waiting {
-            until: WallNs(now.0 + 41_500_000_000),
+            window_s: 120,
             error: "no such device".into(),
         };
         assert_eq!(
-            resume_text(&rig, now),
-            "on: resuming: waiting for hw:UMC1820, 42 s left (no such device); a restart \
-             reopens hw:UMC1820 · 3 in · 2 out · loopback, generator disarmed"
+            resume_text(&rig),
+            "on: resuming: waiting for hw:UMC1820, up to 120 s after the start (no such \
+             device); a restart reopens hw:UMC1820 · 3 in · 2 out · loopback, generator disarmed"
         );
         rig.resume_progress = ResumeProgress::NotResumed {
             error: "no such device".into(),
             capture_only: false,
         };
         assert_eq!(
-            at_start_text(&rig, None, now).as_deref(),
+            at_start_text(&rig, None).as_deref(),
             Some(
                 "not resumed: hw:UMC1820 did not open (no such device); open the stream by \
                  hand; reopens hw:UMC1820 · 3 in · 2 out · loopback (resume)"
@@ -691,12 +688,12 @@ mod tests {
         rig.resume_stream_at_start = false;
         rig.resume_not_stored = Some("Read-only file system (os error 30)".into());
         assert_eq!(
-            resume_text(&rig, now),
+            resume_text(&rig),
             "off: a restart still reopens hw:UMC1820 · 3 in · 2 out · loopback: the change \
              could not be stored (Read-only file system (os error 30))"
         );
         assert_eq!(
-            at_start_text(&rig, None, now),
+            at_start_text(&rig, None),
             Some(
                 "a restart still reopens hw:UMC1820 · 3 in · 2 out · loopback: the change \
                  could not be stored (Read-only file system (os error 30))"
@@ -705,7 +702,7 @@ mod tests {
         );
         rig.resume_stream = None;
         assert_eq!(
-            resume_text(&rig, now),
+            resume_text(&rig),
             "off: a restart reopens nothing: the change could not be stored (Read-only file \
              system (os error 30))"
         );

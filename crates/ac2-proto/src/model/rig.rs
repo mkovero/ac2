@@ -115,11 +115,12 @@ pub enum ResumeProgress {
     /// Nothing pending: the setting off, nothing stored, or the stream reopened.
     #[default]
     Idle,
-    /// The stored stream did not open as stored yet: tried again until `until` (a bounded
-    /// time after the daemon's start), never later.
+    /// The stored stream did not open as stored yet: tried again for up to `window_s`
+    /// after the daemon's start, never later. A span, not a time of day, so that no viewer
+    /// reads it against a clock other than the daemon's.
     Waiting {
-        /// The last attempt allowed, on the daemon's wall clock.
-        until: WallNs,
+        /// How long after the daemon's start the attempts run, in seconds.
+        window_s: u32,
         /// Why the last attempt did not open it, in the backend's words.
         error: String,
     },
@@ -233,7 +234,7 @@ mod tests {
             }),
             resume_not_stored: Some("Read-only file system (os error 30)".into()),
             resume_progress: ResumeProgress::Waiting {
-                until: WallNs(1_790_000_120_000_000_000),
+                window_s: 120,
                 error: "no such device".into(),
             },
             levels: LevelsSettings {

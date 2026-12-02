@@ -129,8 +129,8 @@ Warning { type: "<name>", … }
   `dmx_send_failed` {output: `DmxOutput` (`artnet` \| `sacn`), error: str} (`artnet.test`
   sent its frame to the other output but not to this one) and `resume_not_stored` {error:
   str} (`stream.open`, `stream.close`, `stream.replay`, `rig.resume_stream_at_start` or a
-  `file.load` took effect, but the rig settings file could not be written with the stream to
-  resume; `rig.resume_not_stored` says the same until the daemon has written it). A client
+  `file.load` took effect, but the rig settings file does not hold the stream to resume in
+  force: on every such reply while `rig.resume_not_stored` is set). A client
   shows them to the operator; they change nothing in `result`.
 
 - `args` is absent for commands without arguments.
@@ -590,21 +590,24 @@ run; the daemon logs a warning and the reply carries one (§3.1): `rig_monitor_b
 meters stop metering) or `rig_monitor_moved` (they meter the new device's inputs), each
 listing the rig measurements (`meas`).
 With `resume_stream_at_start` on, `resume_stream` follows a client's `stream.open`,
-`stream.replay` and `stream.close`: after each (whether it succeeded or not) it is the live
-stream open then as it opened (outputs, loopback, remote inputs and all, with the backend,
-devices, sample rate and buffer it resolved to, never a default), or nil when none is open, a
-recording plays, or the close came from a client; a client's `file.load` that gives the open
-stream other remote inputs moves it too. A close (and a replay) is written before the stream
-closes, an open before the reply goes out, so a power cut a moment later resumes what was in
-force. A write that fails leaves the change in force for this run: the reply warns
-(`resume_not_stored`), `resume_stream` keeps saying what the file holds, `resume_not_stored`
-gives the reason, and the daemon writes the change again every second until it can. The
-streams the daemon opens itself (monitor at start, the resume) are never stored, nor does a
-command that leaves the stream as it was change what is. Turning the setting on opens
-nothing and takes the stream a client opened, if one is open; turning it off sets
-`resume_stream` to nil and ends this run's attempts. The stored stream, its reason and
-`resume_progress` change without moving `rig.rev`, so an open or a close never makes a
-client's pending rig setting a conflict.
+`stream.replay` and `stream.close`: after each that opened or closed a stream (whether it
+succeeded or not) it is the live stream open then as it opened (outputs, loopback, remote inputs
+and all, with the backend, devices, sample rate and buffer it resolved to, never a default), or
+nil when none is open, a recording plays, or the close came from a client; a client's
+`file.load` that gives the open stream other remote inputs moves it too. A close (and a replay,
+once its checks pass) is written before the stream closes, an open before the reply goes out, so
+a power cut a moment later resumes what was in force; a replay refused in its checks forgets
+nothing. A write that fails leaves the change in force for this run: every reply that touches it
+warns (`resume_not_stored`), `resume_stream` keeps saying what the file holds,
+`resume_not_stored` gives the reason, and the daemon writes the change again 1 s doubling to 60
+s apart until it can, or never, when the rig settings store refuses every write
+(`resume_not_stored` then ends "until ac2d is restarted"). The monitor at start's capture-only
+stream is never stored; the stream the resume reopened is the stored one, and a client's change
+to it (a session load) moves it. A command that leaves the stream as it was changes nothing
+stored. Turning the setting on opens nothing and takes the stream a client opened, if one is
+open; turning it off sets `resume_stream` to nil and ends this run's attempts. The stored
+stream, its reason and `resume_progress` change without moving `rig.rev`, so an open or a close
+never makes a client's pending rig setting a conflict.
 A daemon started with it on and a `resume_stream` first writes the rig settings file; one
 that cannot be written resumes nothing (a close it took could not be kept): the monitor at
 start stands in where it applies, and `resume_progress` is `not_resumed` with the reason.
@@ -619,11 +622,15 @@ monitor at start applies (on, rig measurements, a recorded stream) its capture-o
 stands in and the stored stream is not tried again in this run; else the audio stays closed
 and the stored stream is tried again on the recovery backoff for 120 s after the start, never
 while a client's device preview is open (the preview is never closed for it), until it opens
-or a client opens or closes a stream; then this run gives up. `ResumeProgress` is `{type:
-"idle"}` (resumed, nothing to resume, or a client's stream since), `{type: "waiting", until:
-WallNs, error: str}` (the next attempt is due; the attempts end at `until`; `error` is the
-last one's) or `{type: "not_resumed", error: str, capture_only: bool}` (given up for this
-run; `capture_only`: the monitor at start's open stands in). The setting and the stream are
+or a client opens or closes a stream; then this run gives up, and where the monitor at start
+applies its capture-only attempts take over, without end as with the resume off (a device
+that comes later opens capture-only, never with outputs). `ResumeProgress` is `{type:
+"idle"}` (resumed, nothing to resume, or a client opened or closed a stream or turned the
+setting off since), `{type: "waiting", window_s: u32, error: str}` (the next attempt is due;
+the attempts end `window_s` seconds after the daemon's start, a span so that no viewer reads
+it against its own clock; `error` is the last one's) or `{type: "not_resumed", error: str,
+capture_only: bool}` (given up for this run; `capture_only`: the monitor at start's
+capture-only open stands in, or is tried). The setting and the stream are
 the current file's word only: a previous copy of the file, read when the file is damaged,
 never turns the setting on nor supplies `resume_stream`, and a lost setting reads as off.
 The journal says what was reopened (and at which attempt, for a late device) or why not.

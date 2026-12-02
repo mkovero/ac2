@@ -71,7 +71,7 @@ pub(crate) async fn rig(cli: &Cli, cmd: &RigCmd, out: &mut Out<'_>) -> Result<()
             out.emit(&rig, || {
                 format!(
                     "resume stream at start {}",
-                    ac2_scene::osc::resume_text(&rig, crate::watch::now_wall())
+                    ac2_scene::osc::resume_text(&rig)
                 )
             })?;
         }
@@ -132,7 +132,7 @@ pub(crate) async fn rig(cli: &Cli, cmd: &RigCmd, out: &mut Out<'_>) -> Result<()
                 ));
                 s.push_str(&format!(
                     "resume stream at start: {}\n",
-                    ac2_scene::osc::resume_text(&st.rig, crate::watch::now_wall())
+                    ac2_scene::osc::resume_text(&st.rig)
                 ));
                 if meters.is_empty() {
                     s.push_str("rig SPL meters: none (`ac2 meas scope <meter> rig`)");

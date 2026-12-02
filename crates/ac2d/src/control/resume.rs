@@ -7,31 +7,48 @@
 //! now, as it opened (backend, devices, rate and buffer resolved: a default resolves anew
 //! at each open and could land on a device nobody chose). A close is written before the
 //! stream closes; an open after it opens. A write that fails leaves the change in force
-//! for this run, says so in the reply and in the state (what the file still holds), and is
-//! tried again every second. Streams the daemon opens itself (the monitor's, the resume's)
-//! are never stored.
+//! for this run, says so in every reply that touches it and in the state (what the file
+//! still holds), and is tried again, 1 s doubling to 60 s (never, when the store refuses
+//! every write until a restart). The monitor's capture-only stream is never stored; a
+//! stream the resume reopened is the stored one, and follows a client's changes to it.
 //!
 //! The resume opens exactly what is stored or nothing with outputs, and only within
 //! [`crate::config::RESUME_WINDOW`] of the daemon's start: a stream that does not open as
 //! stored is tried again on the recovery backoff until then (deferred while a client's
 //! device preview is open), and given up for the run after: an unattended open much later
-//! would surprise whoever is at the rig by then. Where the monitor at start applies its capture-only
-//! open stands in at once. The generator is disarmed as at every start (a session never
+//! would surprise whoever is at the rig by then. Where the monitor at start applies, its
+//! capture-only open stands in at once, or at the give-up, and keeps trying without end as
+//! it does with the resume off: it has no outputs. The generator is disarmed as at every
+//! start (a session never
 //! holds it armed), and the system max level is the one the start computed before anything
 //! opened.
 
 use std::time::{Duration, Instant};
 
 use ac2_proto::model::{DeviceSelector, OpenStream, ResumeProgress, StreamConfig};
-use ac2_proto::units::{ClientId, Rev, StreamEpoch, WallNs};
+use ac2_proto::units::{ClientId, Rev, StreamEpoch};
 use ac2_proto::{ProtoError, ReplyBody, Warning};
 
 use super::{Change, Control, recovery};
 use crate::rig::RigSettings;
 use crate::route::Peer;
 
-/// How often a change that could not be written is tried again.
-const WRITE_AGAIN: Duration = Duration::from_secs(1);
+/// How long after its `n`th failure (from 1) a change that could not be written is tried
+/// again: soon for a moment's trouble, at most a minute apart for a disk that stays so.
+fn write_again(n: u32) -> Duration {
+    Duration::from_secs((1u64 << n.saturating_sub(1).min(6)).min(60))
+}
+
+/// Who opened the stream open now (or being reopened).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Opener {
+    /// A client: the stream to resume, with the setting on.
+    Client,
+    /// The resume: the stored stream itself, which a client's change to it moves.
+    Resume,
+    /// The monitor at start, capture only: never the stream to resume.
+    Monitor,
+}
 
 /// The setting and the stream to resume, as kept in force or as on disk.
 #[derive(Debug, Clone, PartialEq)]
@@ -48,11 +65,13 @@ pub(crate) struct ResumeRun {
     disk: Kept,
     /// Why the last write of `wanted` failed, while it differs from `disk`.
     not_stored: Option<String>,
-    /// When to write `wanted` again.
+    /// When to write `wanted` again; `None` with `not_stored` when the store refuses every
+    /// write until a restart.
     write_at: Option<Instant>,
-    /// The stream open (or being reopened) was opened by the daemon itself (monitor at
-    /// start, the resume, its stand-in): never stored.
-    pub(crate) daemon_opened: bool,
+    /// Writes of `wanted` failed in a row.
+    write_failures: u32,
+    /// Who opened the stream open now.
+    pub(crate) opener: Opener,
     /// The next attempt to reopen the stored stream, and its number.
     retry: Option<(Instant, u32)>,
     /// No attempt after this.
@@ -73,7 +92,8 @@ impl ResumeRun {
             disk: kept,
             not_stored: None,
             write_at: None,
-            daemon_opened: false,
+            write_failures: 0,
+            opener: Opener::Client,
             retry: None,
             window_end: Instant::now() + window,
             progress: ResumeProgress::Idle,
@@ -118,12 +138,6 @@ fn short(cfg: &StreamConfig) -> String {
     s
 }
 
-/// `at` on the wall clock.
-fn wall_at(at: Instant) -> WallNs {
-    let left = at.saturating_duration_since(Instant::now());
-    WallNs(crate::util::wall_ns() + u64::try_from(left.as_nanos()).unwrap_or(u64::MAX))
-}
-
 impl Control {
     /// Which stream is open: its epoch, and whether one is open or being reopened. A
     /// client's command that leaves it alike opened and closed nothing.
@@ -134,10 +148,10 @@ impl Control {
         )
     }
 
-    /// The live stream a client opened, open now or being reopened after its audio
-    /// stopped, as it opened; `None` for none, a replay or one the daemon opened.
+    /// The live stream a client opened or the resume reopened, open now or being reopened
+    /// after its audio stopped, as it opened; `None` for none, a replay or the monitor's.
     fn client_held(&self) -> Option<StreamConfig> {
-        if self.rig.resume.daemon_opened {
+        if self.rig.resume.opener == Opener::Monitor {
             return None;
         }
         self.stream
@@ -168,9 +182,31 @@ impl Control {
         self.commit(Change::Rig(rig));
     }
 
+    /// Writes the rig settings `s`; what the file then holds to resume is what the state
+    /// says it holds. Every write of the rig settings goes through here.
+    pub(super) fn persist_rig(&mut self, s: &RigSettings) -> Result<(), ProtoError> {
+        self.rig.settings.persist(s)?;
+        let r = &mut self.rig.resume;
+        r.disk = Kept {
+            on: s.resume_at_start,
+            stream: s.resume_stream.clone(),
+        };
+        if r.disk == r.wanted && r.not_stored.is_some() {
+            r.not_stored = None;
+            r.write_at = None;
+            r.write_failures = 0;
+            tracing::info!(
+                target: crate::AUDIT_TARGET,
+                "resume stream at start: the change not stored before is stored now"
+            );
+        }
+        self.publish_resume();
+        Ok(())
+    }
+
     /// Keeps `k` in force and writes it unless the file holds it already. A failed write
-    /// keeps the change in force, marks it not stored (written again on the tick) and
-    /// returns the reason.
+    /// keeps the change in force, marks it not stored (written again later, unless the store
+    /// refuses every write until a restart) and returns the reason.
     fn store_resume(&mut self, k: Kept) -> Result<(), String> {
         self.rig.resume.wanted = k;
         let r = &self.rig.resume;
@@ -183,41 +219,58 @@ impl Control {
             .as_ref()
             .filter(|_| r.wanted.on)
             .map_or_else(|| "nothing to resume".to_owned(), short);
-        let out = match self.rig.settings.persist(&self.rig_settings_now()) {
+        match self.persist_rig(&self.rig_settings_now()) {
             Ok(()) => {
                 tracing::info!("resume stream at start: stored {what}");
-                self.rig.resume.disk = self.rig.resume.wanted.clone();
-                self.rig.resume.not_stored = None;
-                self.rig.resume.write_at = None;
                 Ok(())
             }
             Err(e) => {
-                tracing::error!(
-                    "resume stream at start: {what} not stored ({}): until it is, a \
-                     restart reopens what the file holds; written again every second",
+                let for_good = self.rig.settings.check().is_err();
+                let reason = if for_good {
+                    format!("{}; until ac2d is restarted", e.msg)
+                } else {
                     e.msg
-                );
-                self.rig.resume.not_stored = Some(e.msg.clone());
-                self.rig.resume.write_at = Some(Instant::now() + WRITE_AGAIN);
-                Err(e.msg)
+                };
+                let r = &mut self.rig.resume;
+                r.write_failures += 1;
+                r.write_at = (!for_good).then(|| Instant::now() + write_again(r.write_failures));
+                // Said once per reason: a disk that stays read-only fills no journal.
+                if r.not_stored.as_ref() != Some(&reason) {
+                    tracing::error!(
+                        "resume stream at start: {what} not stored ({reason}): until it is, a \
+                         restart reopens what the file holds"
+                    );
+                    r.not_stored = Some(reason.clone());
+                }
+                self.publish_resume();
+                Err(reason)
             }
-        };
-        self.publish_resume();
-        out
+        }
     }
 
-    /// [`Self::store_resume`] for a client's command: a failed write is a reply warning.
-    fn store_for_client(&mut self, k: Kept) {
-        if let Err(error) = self.store_resume(k) {
+    /// The reply warns while a change to the stream to resume is not stored, once per reply.
+    fn warn_unstored(&mut self) {
+        let Some(error) = self.rig.resume.not_stored.clone() else {
+            return;
+        };
+        let warned =
+            (self.reply_warnings.iter()).any(|w| matches!(w, Warning::ResumeNotStored { .. }));
+        if !warned {
             self.reply_warnings.push(Warning::ResumeNotStored { error });
         }
     }
 
-    /// Ends this run's attempts to reopen the stored stream (a client opened, closed or
-    /// turned the setting off).
+    /// [`Self::store_resume`] for a client's command: not stored is a reply warning.
+    fn store_for_client(&mut self, k: Kept) {
+        let _ = self.store_resume(k);
+        self.warn_unstored();
+    }
+
+    /// Ends this run's attempts to reopen the stored stream, and what they said (a client
+    /// opened, closed or turned the setting off).
     fn end_attempts(&mut self) {
         self.rig.resume.retry = None;
-        if matches!(self.rig.resume.progress, ResumeProgress::Waiting { .. }) {
+        if self.rig.resume.progress != ResumeProgress::Idle {
             self.rig.resume.progress = ResumeProgress::Idle;
             self.publish_resume();
         }
@@ -233,6 +286,7 @@ impl Control {
     ) -> Result<ReplyBody, ProtoError> {
         self.rig_base(base)?;
         if self.store.state().rig.resume_stream_at_start == on {
+            self.warn_unstored();
             return Ok(ReplyBody::Ack {
                 rev: self.store.rev(),
             });
@@ -264,8 +318,8 @@ impl Control {
         })
     }
 
-    /// Before a client's `stream.close` or `stream.replay` ends the live stream: nothing
-    /// to resume, on disk before the stream closes.
+    /// Before a client's `stream.close` or `stream.replay` ends the live stream (after its
+    /// checks): nothing to resume, on disk before the stream closes.
     pub(super) fn resume_forget(&mut self) {
         self.end_attempts();
         if self.rig.resume.wanted.on && self.rig.resume.wanted.stream.is_some() {
@@ -274,27 +328,26 @@ impl Control {
                 stream: None,
             });
         }
+        self.warn_unstored();
     }
 
     /// After a client's `stream.open`, `stream.replay` or session load (whether it
     /// succeeded or not; `mark`: [`Self::stream_mark`] before it): with the resume on, the
     /// stream to resume becomes the one the client has open now, or none. A command that
-    /// opened and closed nothing changes nothing, nor does one that left the daemon's own
+    /// opened and closed nothing changes nothing, nor does one that left the monitor's
     /// stream open.
     pub(super) fn resume_follow(&mut self, mark: (StreamEpoch, bool)) {
         let changed = self.stream_mark() != mark;
         if changed {
             self.end_attempts();
         }
-        if !self.rig.resume.wanted.on {
-            return;
-        }
         let live = self.stream_mark().1;
-        if (live && self.rig.resume.daemon_opened) || (!live && !changed) {
-            return;
+        let monitor = live && self.rig.resume.opener == Opener::Monitor;
+        if self.rig.resume.wanted.on && !monitor && (live || changed) {
+            let stream = self.client_held();
+            self.store_for_client(Kept { on: true, stream });
         }
-        let stream = self.client_held();
-        self.store_for_client(Kept { on: true, stream });
+        self.warn_unstored();
     }
 
     /// Daemon start, after the autosave restore: reopens the stored stream with the resume
@@ -315,7 +368,7 @@ impl Control {
         }
         // A close this run makes must be kept, or the next start reopens what the operator
         // closed: the file is written once before anything opens.
-        if let Err(e) = self.rig.settings.persist(&self.rig_settings_now()) {
+        if let Err(e) = self.persist_rig(&self.rig_settings_now()) {
             tracing::warn!(
                 target: crate::AUDIT_TARGET,
                 "resume stream at start: the stored stream is not reopened: the rig settings \
@@ -340,7 +393,7 @@ impl Control {
             .map_err(|e| e.msg)?;
         match opened.open.as_ref().map(OpenStream::as_opened) {
             Some(o) if o == *cfg => {
-                self.rig.resume.daemon_opened = true;
+                self.rig.resume.opener = Opener::Resume;
                 Ok(())
             }
             other => {
@@ -354,7 +407,7 @@ impl Control {
     }
 
     /// Whether a client's device preview is open or opening: never closed from here.
-    fn previewing(&self) -> bool {
+    pub(super) fn previewing(&self) -> bool {
         self.preview.is_some() || self.pending.preview.is_some()
     }
 
@@ -428,28 +481,39 @@ impl Control {
         );
         self.rig.resume.retry = Some((at, attempt + 1));
         self.rig.resume.progress = ResumeProgress::Waiting {
-            until: wall_at(end),
+            window_s: u32::try_from(self.s.resume_window.as_secs()).unwrap_or(u32::MAX),
             error: failed,
         };
         self.publish_resume();
     }
 
     /// The stored stream did not open within the window: given up for this run, kept for
-    /// the next start.
+    /// the next start. Where the monitor at start applies, it takes over with its own
+    /// capture-only attempts, which run without end: the rig meters must not stay dead
+    /// for a device that comes late.
     fn resume_give_up(&mut self, error: String) {
         let what = (self.rig.resume.wanted.stream.as_ref()).map_or_else(String::new, short);
+        let monitor = self.monitor_applies();
+        let then = if monitor {
+            "the monitor at start opens the device capture-only when it comes"
+        } else {
+            "open the stream by hand"
+        };
         tracing::warn!(
             target: crate::AUDIT_TARGET,
             "resume stream at start: given up: the stored stream ({what}) did not open within \
-             {} s of the start: {error}; open the stream by hand",
+             {} s of the start: {error}; {then}",
             self.s.resume_window.as_secs()
         );
         self.rig.resume.retry = None;
         self.rig.resume.progress = ResumeProgress::NotResumed {
             error,
-            capture_only: false,
+            capture_only: monitor,
         };
         self.publish_resume();
+        if monitor {
+            self.monitor_open(1);
+        }
     }
 
     /// When the control loop must wake for the resume: an attempt, or a write again.
@@ -465,12 +529,7 @@ impl Control {
     pub(super) fn resume_tick(&mut self, now: Instant) {
         if self.rig.resume.write_at.is_some_and(|at| now >= at) {
             let k = self.rig.resume.wanted.clone();
-            if self.store_resume(k).is_ok() {
-                tracing::info!(
-                    target: crate::AUDIT_TARGET,
-                    "resume stream at start: the change not stored before is stored now"
-                );
-            }
+            let _ = self.store_resume(k);
         }
         let Some((at, attempt)) = self.rig.resume.retry else {
             return;
@@ -486,5 +545,17 @@ impl Control {
         } else if now >= at {
             self.resume_open(attempt);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A write that keeps failing is tried again 1 s doubling to a minute apart.
+    #[test]
+    fn a_failing_write_backs_off_to_a_minute() {
+        let s: Vec<u64> = (1..=9).map(|n| write_again(n).as_secs()).collect();
+        assert_eq!(s, [1, 2, 4, 8, 16, 32, 60, 60, 60]);
     }
 }

@@ -376,7 +376,7 @@ impl Control {
             meters: next.clone(),
             ..self.rig_settings_now()
         };
-        if let Err(e) = self.rig.settings.persist(&s) {
+        if let Err(e) = self.persist_rig(&s) {
             // The commands checked the store is writable first; this is a failed write.
             tracing::error!("rig SPL meters not saved: {}", e.msg);
         }
@@ -598,7 +598,7 @@ impl Control {
             Some(c) if on && self.has_rig_meters() => Some(c),
             _ => self.rig.meas.stream.clone(),
         };
-        self.rig.settings.persist(&RigSettings {
+        self.persist_rig(&RigSettings {
             monitor_at_start: on,
             monitor_stream: stream.clone(),
             ..self.rig_settings_now()
@@ -652,7 +652,7 @@ impl Control {
                 monitor_stream: Some(config.clone()),
                 ..self.rig_settings_now()
             };
-            match self.rig.settings.persist(&s) {
+            match self.persist_rig(&s) {
                 Ok(()) => self.rig.meas.stream = Some(config),
                 Err(e) => tracing::warn!("monitor at start: stream not recorded: {}", e.msg),
             }
@@ -702,10 +702,16 @@ impl Control {
             && self.rig.meas.stream.is_some()
     }
 
-    /// Attempt `attempt` of the monitor at start to open the audio.
-    fn monitor_open(&mut self, attempt: u32) {
+    /// Attempt `attempt` of the monitor at start to open the audio; deferred while a
+    /// client's device preview is open, which an open would close.
+    pub(super) fn monitor_open(&mut self, attempt: u32) {
         self.rig.meas.retry = None;
-        if let Err(e) = self.monitor_try() {
+        let tried = if self.previewing() {
+            Err(invalid("a device preview is open"))
+        } else {
+            self.monitor_try()
+        };
+        if let Err(e) = tried {
             let wait = recovery::backoff(attempt);
             tracing::warn!(
                 "monitor at start: attempt {attempt} to open the audio failed: {}; next in {} s",
@@ -722,7 +728,7 @@ impl Control {
             return Err(invalid("no stream recorded"));
         };
         let s = self.open_stream(&super::resume::daemon_peer(), cfg, None)?;
-        self.rig.resume.daemon_opened = true;
+        self.rig.resume.opener = super::resume::Opener::Monitor;
         let dev = s
             .open
             .as_ref()

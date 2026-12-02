@@ -686,6 +686,7 @@ impl Control {
             recorded_start_sample: s.start.stream_sample,
             recorded_at: s.start.wall_ns,
         };
+        self.resume_forget();
         self.replay_backend = Some(backend);
         self.replay_marks = marks;
         let r = self.open_stream(client, config, Some(replay));

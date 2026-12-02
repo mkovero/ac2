@@ -40,7 +40,7 @@ impl Control {
         }
         // Kept first: a target that would come back different after a restart would send
         // the lights' levels somewhere the operator did not choose.
-        self.rig.settings.persist(&RigSettings {
+        self.persist_rig(&RigSettings {
             sacn_target: target,
             ..self.rig_settings_now()
         })?;

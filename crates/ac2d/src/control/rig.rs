@@ -179,7 +179,7 @@ impl Control {
         }
         let all = upsert_outputs(&self.store.state().outputs, &rows);
         if all != self.store.state().outputs {
-            self.rig.settings.persist(&RigSettings {
+            self.persist_rig(&RigSettings {
                 outputs: all.clone(),
                 ..self.rig_settings_now()
             })?;

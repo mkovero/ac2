@@ -580,7 +580,7 @@ fn audio_says_what_a_restart_opens() {
     let t = page("pi", &st, false);
     assert!(t.contains("· 2 in · 6 out · loopback (resume)"), "{t}");
     st.rig.resume_progress = ac2_proto::model::ResumeProgress::Waiting {
-        until: ac2_proto::units::WallNs(u64::MAX),
+        window_s: 120,
         error: "no such device".into(),
     };
     let t = page("pi", &st, false);

@@ -503,9 +503,9 @@ impl Control {
             Command::RecList => self.rec_list(),
             Command::RecDelete { recording } => self.rec_delete(peer, &recording),
             Command::StreamReplay { recording, pace } => {
-                // A replay ends the live stream: nothing to resume on disk before it does.
+                // A replay ends the live stream: it forgets the stream to resume once its
+                // checks pass, before the stream closes.
                 let mark = self.stream_mark();
-                self.resume_forget();
                 let r = self.stream_replay(peer, &recording, pace);
                 self.resume_follow(mark);
                 r

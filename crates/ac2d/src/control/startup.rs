@@ -226,7 +226,7 @@ impl Control {
             ceiling_dbfs: Some(now),
             ..self.rig_settings_now()
         };
-        match self.rig.settings.persist(&s) {
+        match self.persist_rig(&s) {
             Ok(()) => {}
             Err(e) => {
                 let then = match stored {

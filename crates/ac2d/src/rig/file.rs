@@ -2,9 +2,9 @@
 //!
 //! Each top-level key is a section read on its own: one that cannot be read (a type this
 //! build changed, a value a person edited wrong) costs that section only, never the
-//! ceiling, the outputs, the monitor, the stream to resume or the cues beside it. The rig meters are read one by
-//! one, and within a meter its display choices (colour, layout, shown or hidden) on their
-//! own: a meter that has lost its colour still watches its limit.
+//! ceiling, the outputs, the monitor, the stream to resume or the cues beside it. The rig
+//! meters are read one by one, and within a meter its display choices (colour, layout,
+//! shown or hidden) on their own: a meter that has lost its colour still watches its limit.
 //!
 //! A rig meter is kept as [`RigMeter`], what the operator set for it, not as a session
 //! measurement: a field a session measurement gains (compare picks, display offsets, the
