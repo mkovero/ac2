@@ -143,7 +143,10 @@ several curves per mic and an active curve per input, §10; electrical calibrati
 relative to the selected trace's measured delay, **E** picks the phase reference, per-trace
 nudge, traces from another session epoch or imported marked independent.
 
-## Q9 — Upgrades and versioning (decided, not built)
+## Q9 — Upgrades and versioning (decided; §4 built)
+
+**Built:** §4, the daemon upgrades a `rig.json` one version back (16 → 17) itself
+(`ac2d/src/rig/upgrade.rs`); the rest is not built yet.
 
 **Decided:** [upgrade-versioning.md](upgrade-versioning.md): the daemon converts `rig.json`
 and upgrades the session in place from the last deployed version (a rule change: readers

@@ -12,10 +12,13 @@
 //! and the file written again with what was read. A file that cannot be read at all is set
 //! aside and its previous copy read instead. A file that cannot be moved out of the way is
 //! never written: every change is refused with the reason, so a lowered limit is never
-//! silently replaced. A file of any other format version, older or newer, is set aside
-//! (renamed, never deleted) and nothing is read from it.
+//! silently replaced. A file of the format version the hosts last ran is upgraded
+//! ([`upgrade`]), its original kept beside it; one of any other version, older or newer, or
+//! one of that version that cannot be upgraded, is set aside (renamed, never deleted) and
+//! nothing is read from it.
 
 mod file;
+mod upgrade;
 
 use std::io;
 use std::net::SocketAddr;
@@ -179,8 +182,9 @@ impl RigStore {
         self.damage.take()
     }
 
-    /// Reads `path`. Missing → nothing set. Another format version, older or newer → set
-    /// aside, nothing set. Not a rig settings file at all (torn, garbage) → set aside and the previous
+    /// Reads `path`. Missing → nothing set. The previous format version → upgraded, the
+    /// original kept beside it ([`upgrade`]). Another format version, older or newer, or the
+    /// previous one not upgraded → set aside, nothing set. Not a rig settings file at all (torn, garbage) → set aside and the previous
     /// copy read ([`crate::damage::recover`]), else nothing set. Sections that cannot be
     /// read → set aside, those sections from the previous copy where they read there, the
     /// rest kept, and the file written again. A file that cannot be read at all (or moved)
@@ -206,13 +210,22 @@ impl RigStore {
         let (sections, lost) = match file::read(&text) {
             Ok(Read::File { sections, lost }) => (*sections, lost),
             Ok(Read::OtherVersion(v)) => {
+                let not_upgraded = match upgrade::upgrade(v, &text) {
+                    Some(Ok(s)) => match store.upgraded(path, v, &text, s) {
+                        Ok(s) => return (store, s),
+                        Err(reason) => format!(" and could not be upgraded ({reason})"),
+                    },
+                    Some(Err(reason)) => format!(" and could not be upgraded ({reason})"),
+                    None => String::new(),
+                };
                 match set_aside(path, &format!("v{v}")) {
                     Some(to) => {
                         tracing::warn!(
                             "rig settings {} are format version {v} (this ac2d reads \
-                             {VERSION}); set aside as {} — the system max level starts as with \
-                             none stored (quiet: −50 dBFS, or the --max-level bound if lower; \
-                             the bound on a simulated rig) and the output labels are empty",
+                             {VERSION}){not_upgraded}; set aside as {} — the system max level \
+                             starts as with none stored (quiet: −50 dBFS, or the --max-level \
+                             bound if lower; the bound on a simulated rig) and the output \
+                             labels are empty",
                             path.display(),
                             to.display()
                         );
@@ -270,6 +283,39 @@ impl RigStore {
             tracing::error!("rig settings not written back: {}", e.msg);
         }
         (store, s)
+    }
+
+    /// Keeps `text`, the file at `path` of format `from`, beside it, then writes `s`, its
+    /// upgrade, in its place. `Err`: the original could not be kept, and nothing was
+    /// written. A write that fails leaves the old file where it was, to be upgraded again
+    /// at the next start; `s` is in force meanwhile, as it holds the same max level.
+    fn upgraded(
+        &self,
+        path: &Path,
+        from: u32,
+        text: &[u8],
+        s: RigSettings,
+    ) -> Result<RigSettings, String> {
+        let kept = free_name(path, &format!("v{from}")).ok_or("no name to keep it under")?;
+        ac2_paths::write_private_atomic(&kept, text)
+            .map_err(|e| format!("cannot keep the original as {}: {e}", kept.display()))?;
+        match self.persist(&s) {
+            Ok(()) => tracing::info!(
+                "rig settings {} upgraded from format version {from} to {VERSION}; the \
+                 original is kept as {}",
+                path.display(),
+                kept.display()
+            ),
+            Err(e) => tracing::error!(
+                "rig settings {} upgraded from format version {from} to {VERSION} but not \
+                 written ({}); in force until the next start, which upgrades the file again; \
+                 a copy of the original is {}",
+                path.display(),
+                e.msg,
+                kept.display()
+            ),
+        }
+        Ok(s)
     }
 
     pub(crate) fn refuse(&mut self, reason: String) {
@@ -411,17 +457,23 @@ fn join(keys: &[impl AsRef<str>]) -> String {
         .join(", ")
 }
 
-/// Renames `p` to `<p>.<tag>` (the time appended if that exists). Returns where it went.
+/// Renames `p` to [`free_name`]. Returns where it went.
 fn set_aside(p: &Path, tag: &str) -> Option<PathBuf> {
-    let name = p.file_name()?.to_string_lossy().into_owned();
-    let mut to = p.with_file_name(format!("{name}.{tag}"));
-    if to.exists() {
-        to = p.with_file_name(format!(
-            "{name}.{tag}-{}",
-            crate::util::wall_ns() / 1_000_000_000
-        ));
-    }
+    let to = free_name(p, tag)?;
     std::fs::rename(p, &to).ok().map(|()| to)
+}
+
+/// `<p>.<tag>`, the time appended if that exists.
+fn free_name(p: &Path, tag: &str) -> Option<PathBuf> {
+    let name = p.file_name()?.to_string_lossy().into_owned();
+    let to = p.with_file_name(format!("{name}.{tag}"));
+    if !to.exists() {
+        return Some(to);
+    }
+    Some(p.with_file_name(format!(
+        "{name}.{tag}-{}",
+        crate::util::wall_ns() / 1_000_000_000
+    )))
 }
 
 /// The system max level a rig starts with when none was stored and its outputs can reach
@@ -638,8 +690,9 @@ mod tests {
             std::fs::remove_file(&p).expect("remove");
         }
 
-        // Another version, older or newer: set aside whole, nothing read from it, and not
-        // reported as damage — it is a file of another build, not a broken one.
+        // Another version, older or newer, or the previous one that does not upgrade (this
+        // one lacks sections): set aside whole, nothing read from it, and not reported as
+        // damage — it is a file of another build, not a broken one.
         for v in [VERSION - 1, 1, VERSION + 88] {
             let text = format!(
                 r#"{{"format":"ac2-rig-settings","version":{v},"ceiling_dbfs":-3.0,"outputs":[]}}"#

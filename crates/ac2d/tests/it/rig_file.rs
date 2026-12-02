@@ -1,5 +1,6 @@
 //! The rig settings file (`rig.json`) across builds: a file of the current format version
-//! loads whole; one of another version is set aside and nothing read from it; a meters
+//! loads whole; one of the previous version is upgraded, its original kept; one of any
+//! other version is set aside and nothing read from it; a meters
 //! section that cannot be read costs the meters only, never the ceiling, the outputs, the
 //! monitor at start or the Art-Net cues; and what a daemon writes, the next one reads
 //! unchanged.
@@ -195,17 +196,88 @@ fn a_current_file_loads_whole_and_round_trips() {
     assert_eq!(std::fs::read(dir.path().join("rig.json")).unwrap(), written);
 }
 
-/// A file of an older version (as every build before the current one wrote) or a newer one
-/// is set aside under its version and nothing is read from it: the rig starts as with no
-/// file, the ceiling at the `--max-level` bound, never at a level read from a shape this
-/// build does not know.
+/// The seeded settings as a version 16 daemon wrote them: its meters had no `visible`.
+fn previous_file(s: &Seeded) -> Value {
+    let mut meter = meter_json(s);
+    meter.as_object_mut().unwrap().remove("visible");
+    let mut file = file_with_meters(s, json!([meter]));
+    file["version"] = json!(VERSION - 1);
+    file
+}
+
+/// A file of the version the hosts last ran is upgraded at start: everything in it in
+/// force, the max level the same, the meter metering and shown, the original kept beside it
+/// as `rig.json.v16`; nothing reported damaged, and the next start changes nothing.
+#[test]
+fn the_previous_version_is_upgraded_and_the_original_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = seeded();
+    let bytes = serde_json::to_vec_pretty(&previous_file(&s)).unwrap();
+    std::fs::write(dir.path().join("rig.json"), &bytes).unwrap();
+    let kept = dir.path().join(format!("rig.json.v{}", VERSION - 1));
+
+    let h = start("rig-file-upgrade", dir.path());
+    let (mut c, _sub) = connect(&h, &[]);
+    let st = c.state();
+    assert!(
+        st.rig.damaged_files.is_empty(),
+        "{:?}",
+        st.rig.damaged_files
+    );
+    assert_rig_kept(&st, &s);
+    assert_eq!(st.remote.peers[0].rig, RigId(PEER_RIG.parse().unwrap()));
+    assert_eq!(st.remote.peers[0].name, "rig-b");
+    let m = st.measurements.iter().find(|m| m.id == MeasId(1)).unwrap();
+    assert_eq!(m.config, s.meter, "limits and cue intact");
+    assert!(m.visible);
+    assert!(m.running);
+    drop(c);
+    h.shutdown();
+    assert_eq!(std::fs::read(&kept).unwrap(), bytes);
+    let rj = rig_json(dir.path());
+    assert_eq!(rj, file_with_meters(&s, json!([meter_json(&s)])));
+    let written = std::fs::read(dir.path().join("rig.json")).unwrap();
+
+    let h = start("rig-file-upgrade-again", dir.path());
+    let (mut c, _sub) = connect(&h, &[]);
+    let again = c.state();
+    assert!(again.rig.damaged_files.is_empty());
+    assert_rig_kept(&again, &s);
+    assert!(again.measurements.iter().any(|m| m.id == MeasId(1)));
+    drop(c);
+    h.shutdown();
+    assert_eq!(std::fs::read(dir.path().join("rig.json")).unwrap(), written);
+    assert_eq!(std::fs::read(&kept).unwrap(), bytes);
+    let names: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.starts_with("rig.json."))
+        .collect();
+    assert!(
+        names
+            .iter()
+            .all(|n| n == "rig.json.v16" || n == "rig.json.prev"),
+        "{names:?}"
+    );
+}
+
+/// A file of an older version (as every build before the last deployed one wrote), a newer
+/// one, or one of the last deployed version that does not upgrade whole (a section a
+/// person broke) is set aside under its version and nothing is read from it: the rig starts
+/// as with no file, the ceiling at the `--max-level` bound, never at a level read from a
+/// shape this build does not know.
 #[test]
 fn another_version_is_set_aside_and_nothing_read() {
     let s = seeded();
-    for v in [VERSION - 1, 1, VERSION + 1] {
-        let dir = tempfile::tempdir().unwrap();
+    let mut broken = previous_file(&s);
+    broken["meters"] = json!("garbage");
+    let files = [VERSION - 2, 1, VERSION + 1].map(|v| {
         let mut file = file_with_meters(&s, json!([meter_json(&s)]));
         file["version"] = json!(v);
+        (v, file)
+    });
+    for (v, file) in files.into_iter().chain([(VERSION - 1, broken)]) {
+        let dir = tempfile::tempdir().unwrap();
         let bytes = serde_json::to_vec_pretty(&file).unwrap();
         std::fs::write(dir.path().join("rig.json"), &bytes).unwrap();
 

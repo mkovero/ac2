@@ -317,7 +317,9 @@ sample. `convert.py --rig` is retired once the floor passes 16.
 they next change)?
 **Recommendation: yes, with §3, as one rule change.** If only one is accepted, take this one
 first: it is smaller, and losing `rig.json` is what blinds the standalone meter.
-**Decided: yes, and built before §3.**
+**Decided: yes, and built before §3.** **Built:** `ac2d/src/rig/upgrade.rs`, from 16 (a typed
+reader of the 16 shape, one step to 17, the result checked by the current reader and its max
+level compared; refused → set aside as before).
 
 ## 5. Splitting the protocol version
 
@@ -402,13 +404,13 @@ item lands first. The script can be written now and used at the 111 deploy. **De
 
 ## Order
 
-Decided; nothing is built yet, and nothing here starts without the operator's word. The
+Decided; step 1 is built, and nothing else here starts without the operator's word. The
 cheap items that remove hand work at a deploy and the one dangerous failure come first; the
 session work pays off at release and follows.
 
 | step | what | note |
 |---|---|---|
-| 1 | §4 the daemon converts `rig.json` | brings the rule change; `convert.py --rig` retired once the floor passes it |
+| 1 | §4 the daemon converts `rig.json` | **built**; brings the rule change; `convert.py --rig` retired once the floor passes it |
 | 2 | deploy check script | tools only; replaces the checks done by hand |
 | 3 | resume the full stream at start | per-rig setting, off by default, generator disarmed |
 | 4 | set-aside notice in the app and `ac2 status` | with whichever of the above lands first |

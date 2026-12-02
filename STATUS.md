@@ -11,7 +11,9 @@ Short orientation; read this instead of the whole of `PLAN.md`. Versions live in
   Windows and macOS: tester guides and builds in `testing/windows/`, `testing/macos/`.
 - CI on push is Linux only; macOS/Windows run before a release or on dispatch
   (`CLAUDE.md` *Rules*). Rigs run locally built binaries: `docs/rigs/pupu.md` *Deploy log*.
-  A session format change on deploy is restored with `ac2 session salvage`.
+  A session format change on deploy is restored with `ac2 session salvage`; a `rig.json` one
+  format version back is upgraded by the daemon at start, the original kept beside it
+  (`docs/design/upgrade-versioning.md` §4).
 - Programme metering on the console feed, stages 1–5 landed: input kinds mic / line /
   digital, stereo pairs (mic pairs too: true peak and correlation, no loudness), line
   calibration in dBu (`cal.line`, `stream.inputs`); PPM ballistics, true peak, overs, gated
