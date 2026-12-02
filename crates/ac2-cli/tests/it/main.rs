@@ -6,6 +6,8 @@ mod align_rig;
 mod artnet_rig;
 mod band_rig;
 mod common;
+#[cfg(unix)]
+mod deploy_check;
 mod discover;
 mod drift_rig;
 mod eq_rig;

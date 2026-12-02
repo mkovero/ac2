@@ -50,6 +50,9 @@ fn status_json(
         "build_id": build,
         "client_build_id": BUILD_ID,
         "build_matches": matches,
+        // Every reply carries the sender's protocol version and one that differs fails to
+        // decode, so a status printed at all is the daemon's version as well as ours.
+        "proto": ac2_proto::PROTO_VERSION,
         // Only a local daemon can be "stale": a remote one is simply another build.
         "stale": if local { matches.map(|m| !m) } else { None },
         "client_id": w.client_id,

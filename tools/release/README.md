@@ -6,6 +6,7 @@ Scripts the release and all-OS CI runs use (`.github/workflows/`); each file's h
 |---|---|
 | `check-windows-deps.ps1` | fails if a Windows executable imports the Visual C++ runtime DLLs (the build links the static CRT) |
 | `coreaudio-loop/` | standalone crate (not a workspace member, it emits impulses): exact-index check of the Core Audio backend on BlackHole's own loop |
+| `deploy-check.sh` | at a rig deploy: `capture` the daemon's state before the stop, `compare` after the start and the stream reopened; one `ok` / `DIFF` / `NOT CHECKED` line per check (PROTO and formats, max level and bound, calibrations and mic curves, rig meters, monitor at start, network, measurements and traces, rig meter logs continuing, new set-aside files), exit 1 on any difference; read-only, `python3` (`deploy_check.py`) for the JSON, no jq; tested in `crates/ac2-cli/tests/it/deploy_check.rs` |
 | `fetch-libsodium.sh` | vendors the prebuilt MSVC libsodium for Windows builds and prints its directory for `SODIUM_DIST_DIR` |
 | `first-measurement.sh` | times a clean install of the Linux tarball to a first transfer measurement on the simulated rig, in a temp HOME |
 | `loc-check.sh` | fails if any `crates/**/*.rs` is over 1000 lines (CI's rustfmt job) |

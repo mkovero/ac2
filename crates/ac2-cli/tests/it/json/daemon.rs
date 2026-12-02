@@ -59,6 +59,7 @@ async fn status_reports_build_ids() -> R {
     assert_eq!(v["build_id"], ac2_cli::BUILD_ID);
     assert_eq!(v["client_build_id"], ac2_cli::BUILD_ID);
     assert_eq!(v["build_matches"], true);
+    assert_eq!(v["proto"], ac2_proto::PROTO_VERSION);
     // Not a local daemon: "stale" is not judged.
     assert_eq!(v["stale"], Value::Null);
     assert!(

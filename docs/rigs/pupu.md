@@ -53,7 +53,15 @@ binaries in `~/ac2-test/bin`, the previous set in `~/ac2-test/bin.prev`. Wrap ev
 
 1. Build locally: `cargo build --release -p ac2d -p ac2-cli -p ac2-ui` (never on the rig).
 2. Ship: on each host `cd ~/ac2-test && rm -rf bin.prev bin.new && cp -a bin bin.prev && mkdir
-   bin.new`, then `scp target/release/{ac2d,ac2,ac2-ui} mui@<host>:ac2-test/bin.new/`.
+   bin.new`, then `scp target/release/{ac2d,ac2,ac2-ui} mui@<host>:ac2-test/bin.new/`; to pupu
+   also `scp tools/release/{deploy-check.sh,deploy_check.py} mui@192.168.9.27:ac2-test/bin.new/`.
+   Capture the state on pupu with the daemon still running (the old `ac2` talks to the old
+   daemon): `cd ~/ac2-test && bin.new/deploy-check.sh capture deploy-before.json --ac2 bin/ac2`.
+   It prints the counts and exits 0; a `NOT READ` line names what it could not read (an
+   `ac2` from before the script prints no PROTO: pass `--skip proto` to both calls then). The
+   on-disk checks need pupu's own files, so both calls run on pupu; if `bin/ac2 status` there
+   does not reach the daemon locally, give both `--remote 192.168.9.27` (its key pinned on pupu
+   with `ac2 auth pair`).
 3. Swap: on ketunkolo `pkill -x ac2-ui`; on pupu `systemctl --user stop ac2d` (SIGTERM: clean
    shutdown flushes the autosave and SPL logs), then `cp -f bin.new/* bin/` on both (`cp`, not a
    directory swap, keeps `ac2-jack-dut` in pupu's `bin/` for `tools/crosscheck`).
@@ -76,7 +84,23 @@ binaries in `~/ac2-test/bin`, the previous set in `~/ac2-test/bin.prev`. Wrap ev
 5. Reopen audio (from ketunkolo):
    `bin/ac2 --remote 192.168.9.27 stream open --backend jack --in 1-8 --outputs 6 --loopback-out 5 --loopback-in 7 --mic "1=MM1 34804" --mic "2=Vilppu behringer #3"`.
    Use the inputs and outputs the operator had (lately `--in 1-10`; the old autosave's
-   `session.json` records them). Restored measurements resume; check `meas list`.
+   `session.json` records them). Restored measurements resume.
+   Compare on pupu (after the salvage below when the session format changed):
+   `cd ~/ac2-test && bin/deploy-check.sh compare deploy-before.json --ac2 bin/ac2`. One line per
+   check; exit 0 only when all are `ok`. It covers PROTO and the format versions on disk
+   (`rig.json`, `calibrations.json`, autosave and rig-log `session.json`), the max level in force
+   and its bound, each input's kind, mic and active curve and the calibrations, the rig meters
+   (ids, names, limits), monitor at start, network, the stream, measurement and trace counts and
+   which run, each rig meter's log (same file, more rows, run number +1), damaged files the
+   daemon reports and any new `*.v<N>`, `*.damaged*`, `*.unnamed-files`, `*.unrestored` in
+   `~/.config/ac2` and `~/.local/share/ac2`. A change the deploy makes on purpose is stated, not
+   ignored: `--expect-proto N`, `--expect-session-format N`, `--expect-rig-format N`,
+   `--expect-cal-format N`, `--expect-bound DBFS` (a new `--max-level`), `--allow-new
+   'rig.json.v16*'` for a set-aside the deploy is known to make. Every `DIFF` and `NOT CHECKED`
+   line goes in the deploy log with what was done about it; a `DIFF` on the max level is the
+   case below (raise it back with `gen ceiling <dBFS> --yes`), one on a rig meter's log run
+   means the stream was not reopened before the compare. From another host only the daemon's
+   view can be compared (`--remote 192.168.9.27 --no-files`).
 6. App on ketunkolo:
    `cd ~/ac2-test && DISPLAY=:0 setsid nohup bin/ac2-ui --remote 192.168.9.27 > ui-net.log 2>&1 </dev/null &`.
    Screenshot: `DISPLAY=:0 xfce4-screenshooter -f -s <file>`.
@@ -100,7 +124,9 @@ running, and prints a table of what was restored or skipped and every setting no
 saved; keep that summary in the deploy log below. It does not bring back the SPL meters'
 per-second Leq history (their windows start again; before the deploy, `spl leq export
 --meas <name> -o <file>` keeps it) or a mic curve applied to a trace after capture. Run it
-once: a second run adds copies.
+once: a second run adds copies. Then compare (step 5) with `--expect-session-format <new>
+--allow-new 'autosave.v*'`: measurements and traces are compared by name, so the salvaged ones
+match what was captured.
 The rig settings (`~/.config/ac2/rig.json`: system max level, output labels, rig meters,
 cue targets, paired rigs) and the calibration store (`~/.config/ac2/calibrations.json`)
 survive unless their own format changes. A `rig.json` one format version back (16 for a 17
@@ -134,8 +160,8 @@ that change exists (PROTO 106: *Deploying PROTO 106* below), stop the daemon, co
 its own name and start again; without one, set the max level, labels, meters and cues again
 from the old file and redo the electrical calibration with the operator.
 A deploy that set `rig.json` aside (a format change without conversion, a damaged file) starts
-the max level at −50 dBFS: compare the max level line before and after (`ac2 gen ceiling`
-with no level) and raise it back to the level noted before with
+the max level at −50 dBFS: the compare names it (`DIFF: max level in force, <before> → -50.0
+dBFS`) with the set-aside file; raise it back to the level before with
 `ac2 gen ceiling <dBFS> --yes`.
 When an enum in the app's `ui.toml` loses a value, the app drops the whole section holding it
 (no compatibility shims): edit the value on ketunkolo and the Pi with the app stopped.
