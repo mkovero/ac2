@@ -10,6 +10,14 @@ use crate::units::{Dbu, MeasId};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Warning {
+    /// The change this command made to the stream a restart reopens (resume stream at
+    /// start) could not be written: the change is in force for this run, the file still
+    /// holds the stream before it (`rig.resume_stream`), and the daemon writes it again
+    /// every second until it can (`rig.resume_not_stored`).
+    ResumeNotStored {
+        /// The system's words.
+        error: String,
+    },
     /// `stream.close` ended the audio the rig SPL meters meter: they read nothing and their
     /// OSC cues report a fault until a stream opens again.
     RigMonitorBlind {

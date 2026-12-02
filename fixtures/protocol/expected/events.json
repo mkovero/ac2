@@ -1602,6 +1602,12 @@
     "remote_inputs": [],
     "link_offset": null
    },
+   "resume_not_stored": null,
+   "resume_progress": {
+    "type": "not_resumed",
+    "error": "no device hw:UMC1820",
+    "capture_only": true
+   },
    "levels": {
     "ballistic": "type1",
     "correlation_window": "short",
@@ -1794,6 +1800,12 @@
     "remote_inputs": [],
     "link_offset": null
    },
+   "resume_not_stored": null,
+   "resume_progress": {
+    "type": "not_resumed",
+    "error": "no device hw:UMC1820",
+    "capture_only": true
+   },
    "levels": {
     "ballistic": "type1",
     "correlation_window": "short",
@@ -1907,6 +1919,12 @@
     },
     "remote_inputs": [],
     "link_offset": null
+   },
+   "resume_not_stored": null,
+   "resume_progress": {
+    "type": "not_resumed",
+    "error": "no device hw:UMC1820",
+    "capture_only": true
    },
    "levels": {
     "ballistic": "type1",

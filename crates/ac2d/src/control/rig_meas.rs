@@ -53,9 +53,8 @@ pub(crate) struct RigMeas {
     stream: Option<StreamConfig>,
     /// Their logs on disk; `None`: in memory only.
     logs: Option<RigLogs>,
-    /// The next attempt to open the audio at start (the monitor's, or the resume's), and
-    /// its number.
-    pub(super) retry: Option<(Instant, u32, super::resume::StartOpen)>,
+    /// The next attempt of the monitor at start to open the audio, and its number.
+    pub(super) retry: Option<(Instant, u32)>,
 }
 
 impl RigMeas {
@@ -177,8 +176,8 @@ impl Control {
             meters: self.rig.meas.saved.clone(),
             monitor_at_start: self.store.state().rig.monitor_at_start,
             monitor_stream: self.rig.meas.stream.clone(),
-            resume_at_start: self.store.state().rig.resume_stream_at_start,
-            resume_stream: self.store.state().rig.resume_stream.clone(),
+            resume_at_start: self.rig.resume.wanted.on,
+            resume_stream: self.rig.resume.wanted.stream.clone(),
             osc_target: self.store.state().rig.osc_target,
             artnet_target: self.store.state().rig.artnet_target,
             artnet_fade: self.store.state().rig.artnet_fade,
@@ -713,11 +712,7 @@ impl Control {
                 e.msg,
                 wait.as_secs()
             );
-            self.rig.meas.retry = Some((
-                Instant::now() + wait,
-                attempt + 1,
-                super::resume::StartOpen::Monitor,
-            ));
+            self.rig.meas.retry = Some((Instant::now() + wait, attempt + 1));
         }
     }
 
@@ -727,6 +722,7 @@ impl Control {
             return Err(invalid("no stream recorded"));
         };
         let s = self.open_stream(&super::resume::daemon_peer(), cfg, None)?;
+        self.rig.resume.daemon_opened = true;
         let dev = s
             .open
             .as_ref()
@@ -742,21 +738,20 @@ impl Control {
 
     /// When the control loop must wake for an attempt to open the audio at start.
     pub(super) fn rig_due(&self) -> Option<Instant> {
-        self.rig.meas.retry.map(|(at, _, _)| at)
+        let monitor = self.rig.meas.retry.map(|(at, _)| at);
+        [monitor, self.resume_due()].into_iter().flatten().min()
     }
 
     /// The next attempt to open the audio at start, when due and no stream came meanwhile.
     pub(super) fn rig_tick(&mut self, now: Instant) {
-        let Some((at, attempt, what)) = self.rig.meas.retry else {
+        self.resume_tick(now);
+        let Some((at, attempt)) = self.rig.meas.retry else {
             return;
         };
         if self.stream.is_some() || self.audio_recovery.is_some() {
             self.rig.meas.retry = None;
         } else if now >= at {
-            match what {
-                super::resume::StartOpen::Monitor => self.monitor_open(attempt),
-                super::resume::StartOpen::Resume => self.resume_open(attempt),
-            }
+            self.monitor_open(attempt);
         }
     }
 }

@@ -91,6 +91,12 @@ RIG = {
         "remote_inputs": [],
         "link_offset": None,
     },
+    "resume_not_stored": None,
+    "resume_progress": {
+        "type": "not_resumed",
+        "error": "no device hw:UMC1820",
+        "capture_only": True,
+    },
     "levels": {
         "ballistic": "type1",
         "correlation_window": "short",

@@ -510,6 +510,7 @@ impl Control {
         let mut grids = check_session(&data)?;
         let ids: Vec<MeasId> = data.measurements.iter().map(|m| m.id).collect();
         super::walks::check_walks(&data.walks, &data.plans, &ids)?;
+        let mark = self.stream_mark();
         let config = self.config_after_load(&data.remote_inputs)?;
         // A new epoch, newer than every epoch the loaded traces were captured in.
         // `check_session` bounds those, so only a rig whose own epoch ran out is refused.
@@ -695,6 +696,10 @@ impl Control {
         }
         self.load_walks(data.walks, data.plans);
         self.prune_layouts();
+        // A client's load may reopen the stream with the session's remote inputs.
+        if client.is_some() {
+            self.resume_follow(mark);
+        }
         Ok(epoch)
     }
 }

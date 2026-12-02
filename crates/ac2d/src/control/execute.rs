@@ -63,14 +63,16 @@ impl Control {
                 Err(internal("stream.control_panel is answered asynchronously"))
             }
             Command::StreamOpen { config } => {
+                let mark = self.stream_mark();
                 let r = self.rig_stream_open(peer, config);
-                self.resume_follow();
+                self.resume_follow(mark);
                 r
             }
             Command::StreamClose => {
+                // Nothing to resume is on disk before the stream closes.
+                self.resume_forget();
                 self.rig_stream_closing();
                 self.stream_close(peer);
-                self.resume_follow();
                 ack(self.store.rev())
             }
             Command::StreamStatus => Ok(ReplyBody::Stream(self.store.state().stream.clone())),
@@ -501,8 +503,11 @@ impl Control {
             Command::RecList => self.rec_list(),
             Command::RecDelete { recording } => self.rec_delete(peer, &recording),
             Command::StreamReplay { recording, pace } => {
+                // A replay ends the live stream: nothing to resume on disk before it does.
+                let mark = self.stream_mark();
+                self.resume_forget();
                 let r = self.stream_replay(peer, &recording, pace);
-                self.resume_follow();
+                self.resume_follow(mark);
                 r
             }
             Command::PlanSave { plan } => self.plan_save(plan),

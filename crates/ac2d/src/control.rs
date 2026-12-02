@@ -285,6 +285,7 @@ pub(crate) struct Setup {
     /// How the daemon serves clients (`server.*`).
     pub(crate) server: rig::Server,
     pub(crate) lease_expiry: Duration,
+    pub(crate) resume_window: Duration,
     pub(crate) transfers: TransferLimits,
     pub(crate) keepalive: Duration,
     pub(crate) replay: ReplayLimits,
@@ -558,6 +559,8 @@ struct RigState {
     settings: crate::rig::RigStore,
     /// The rig's SPL meters and the monitor at start.
     meas: rig_meas::RigMeas,
+    /// Resume stream at start: what is kept and what is on disk, this run's attempts.
+    resume: resume::ResumeRun,
     /// The OSC cues' states and their sender.
     osc: osc::Cues,
     /// The DMX universe the cue states make, and its Art-Net and sACN outputs.

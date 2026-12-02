@@ -523,6 +523,7 @@ impl Daemon {
             rig_logs: config.rig_logs.clone(),
             server,
             lease_expiry: config.lease_expiry,
+            resume_window: config.resume_window,
             transfers: config.transfers.clone(),
             keepalive: config.keepalive,
             replay: config.replay,

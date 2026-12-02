@@ -933,6 +933,11 @@ pub fn rig() -> Rig {
         monitor_at_start: true,
         resume_stream_at_start: true,
         resume_stream: Some(stream_config()),
+        resume_not_stored: None,
+        resume_progress: ResumeProgress::NotResumed {
+            error: "no device hw:UMC1820".into(),
+            capture_only: true,
+        },
         levels: LevelsSettings {
             ballistic: Ballistic::Type1,
             correlation_window: CorrelationWindow::Short,

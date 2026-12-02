@@ -71,7 +71,7 @@ pub(crate) async fn rig(cli: &Cli, cmd: &RigCmd, out: &mut Out<'_>) -> Result<()
             out.emit(&rig, || {
                 format!(
                     "resume stream at start {}",
-                    ac2_scene::osc::resume_text(&rig)
+                    ac2_scene::osc::resume_text(&rig, crate::watch::now_wall())
                 )
             })?;
         }
@@ -100,6 +100,8 @@ pub(crate) async fn rig(cli: &Cli, cmd: &RigCmd, out: &mut Out<'_>) -> Result<()
                 "monitor_at_start": st.rig.monitor_at_start,
                 "resume_stream_at_start": st.rig.resume_stream_at_start,
                 "resume_stream": st.rig.resume_stream,
+                "resume_not_stored": st.rig.resume_not_stored,
+                "resume_progress": st.rig.resume_progress,
                 "osc": st.rig.osc,
                 "artnet": st.rig.artnet,
                 "artnet_socket": st.rig.artnet_socket,
@@ -130,7 +132,7 @@ pub(crate) async fn rig(cli: &Cli, cmd: &RigCmd, out: &mut Out<'_>) -> Result<()
                 ));
                 s.push_str(&format!(
                     "resume stream at start: {}\n",
-                    ac2_scene::osc::resume_text(&st.rig)
+                    ac2_scene::osc::resume_text(&st.rig, crate::watch::now_wall())
                 ));
                 if meters.is_empty() {
                     s.push_str("rig SPL meters: none (`ac2 meas scope <meter> rig`)");
@@ -523,7 +525,8 @@ pub(crate) fn warning_text(w: &Warning, st: Option<&State>) -> String {
             "rig SPL meter(s) {} now meter this device's inputs",
             names(meas)
         ),
-        Warning::RecordingEnded { .. }
+        Warning::ResumeNotStored { .. }
+        | Warning::RecordingEnded { .. }
         | Warning::LineLevelUnusual { .. }
         | Warning::ArtnetNotConforming { .. }
         | Warning::ArtnetCannotOpen { .. }

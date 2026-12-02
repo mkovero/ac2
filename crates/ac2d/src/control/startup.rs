@@ -108,7 +108,7 @@ impl Control {
             .with_rig(ac2_proto::model::Rig {
                 monitor_at_start: saved.monitor_at_start,
                 resume_stream_at_start: saved.resume_at_start,
-                resume_stream: saved.resume_stream.clone(),
+                resume_stream: super::resume::reopens(&saved),
                 osc_target: saved.osc_target,
                 artnet_target: saved.artnet_target,
                 artnet_fade: saved.artnet_fade,
@@ -189,6 +189,7 @@ impl Control {
             rig: RigState {
                 settings: rig,
                 meas: rigm,
+                resume: super::resume::ResumeRun::new(&saved, s.resume_window),
                 osc: osc::Cues::default(),
                 artnet: artnet::Universe::new(s.dmx, s.rig_id, &s.name),
             },

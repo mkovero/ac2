@@ -250,6 +250,26 @@ pub struct OpenStream {
     pub spare_ports: Vec<SparePort>,
 }
 
+impl OpenStream {
+    /// The stream as it opened: its request with the backend, devices, rate and buffer it
+    /// resolved to. Opened again, it opens on these or fails, where the request's defaults
+    /// may resolve to another device by then.
+    pub fn as_opened(&self) -> StreamConfig {
+        StreamConfig {
+            backend: Some(self.backend),
+            input_device: DeviceSelector::Id {
+                id: self.input_device.clone(),
+            },
+            output_device: DeviceSelector::Id {
+                id: self.output_device.clone(),
+            },
+            sample_rate_hz: Some(self.sample_rate_hz),
+            buffer_frames: Some(self.buffer_frames),
+            ..self.config.clone()
+        }
+    }
+}
+
 /// A spare input of an open stream.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

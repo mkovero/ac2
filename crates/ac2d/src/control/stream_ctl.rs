@@ -170,6 +170,7 @@ impl Control {
         } else {
             self.stop_output();
         }
+        self.rig.resume.daemon_opened = false;
         // A close ends the attempts to reopen a stopped stream too; an attempt still
         // running closes what it opens.
         let recovering = self.audio_recovery.take().is_some();

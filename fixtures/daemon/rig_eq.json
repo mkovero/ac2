@@ -431,6 +431,10 @@
           "sent": 0
         },
         "osc_target": null,
+        "resume_not_stored": null,
+        "resume_progress": {
+          "type": "idle"
+        },
         "resume_stream": null,
         "resume_stream_at_start": false,
         "rev": 0,
@@ -460,11 +464,11 @@
           "peaks": {
             "lafmax": {
               "judgement": "no_limit",
-              "since": "now-22703187"
+              "since": "now-19944676"
             },
             "lcpeak": {
               "judgement": "no_limit",
-              "since": "now-22703187"
+              "since": "now-19944676"
             }
           },
           "started_at": null,
@@ -472,31 +476,31 @@
             {
               "duration": 60.0,
               "judgement": "no_limit",
-              "since": "now-22703187",
+              "since": "now-19944676",
               "weighting": "a"
             },
             {
               "duration": 300.0,
               "judgement": "no_limit",
-              "since": "now-22703187",
+              "since": "now-19944676",
               "weighting": "a"
             },
             {
               "duration": 600.0,
               "judgement": "no_limit",
-              "since": "now-22703187",
+              "since": "now-19944676",
               "weighting": "a"
             },
             {
               "duration": 1800.0,
               "judgement": "no_limit",
-              "since": "now-22703187",
+              "since": "now-19944676",
               "weighting": "a"
             },
             {
               "duration": 3600.0,
               "judgement": "no_limit",
-              "since": "now-22703187",
+              "since": "now-19944676",
               "weighting": "a"
             }
           ]
@@ -537,7 +541,7 @@
           "driver_change": null,
           "driver_reset": null,
           "input_device": "fake",
-          "opened_at": "now-66781370",
+          "opened_at": "now-91417361",
           "output_device": "fake",
           "replay": null,
           "sample_rate_hz": 48000,
@@ -562,7 +566,7 @@
             "type": "uncalibrated"
           },
           "captured_unsettled": false,
-          "created_at": "now-16032048",
+          "created_at": "now-12663859",
           "delay": 0.0,
           "depth": null,
           "edit": {
@@ -613,7 +617,7 @@
           "type": "name"
         },
         "recover": null,
-        "saved_at": "now-13069035"
+        "saved_at": "now-9337281"
       }
     },
     "traces": [
@@ -1349,7 +1353,7 @@
             "type": "uncalibrated"
           },
           "captured_unsettled": false,
-          "created_at": "now-16032048",
+          "created_at": "now-12663859",
           "delay": 0.0,
           "depth": null,
           "edit": {

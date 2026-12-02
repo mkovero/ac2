@@ -482,11 +482,13 @@ fn previous(path: &Path, upgrade: upgrade::Upgrader) -> Option<file::Sections> {
 }
 
 /// The sections of `text`, a previous copy: a current file or one of the previous version
-/// (upgraded, or refused: only its carried level); never the stream to resume.
+/// (upgraded, or refused: only its carried level); never resume stream at start.
 fn sections_of(text: &[u8], upgrade: upgrade::Upgrader) -> Result<file::Sections, String> {
     sections_of_any(text, upgrade).map(|mut s| {
         // A previous copy is older than the last write, which may have been a client's
-        // close: the stream it names is never reopened on its word.
+        // close or the setting turned off: neither the setting nor the stream it names
+        // opens anything on its word, and a section lost with the file reads as off.
+        s.resume_at_start = None;
         s.resume_stream = None;
         s
     })

@@ -292,10 +292,10 @@ fn open_stream() -> ac2_proto::model::StreamConfig {
     }
 }
 
-/// The stream to resume is the current file's word only: a previous copy is older than
-/// the last write, which may have been a client's close, so neither a torn file read from
-/// its copy nor a damaged stream section taken from it ever reopens a stream. The setting
-/// itself comes over as any other section does.
+/// Resume stream at start is the current file's word only: a previous copy is older than
+/// the last write, which may have been a client's close or the setting turned off, so
+/// neither a torn file read from its copy nor a damaged section taken from it ever turns
+/// the setting on or reopens a stream; a lost section reads as off.
 #[test]
 fn a_previous_copy_never_gives_the_stream_to_resume() {
     let resuming = RigSettings {
@@ -307,9 +307,10 @@ fn a_previous_copy_never_gives_the_stream_to_resume() {
     let p = dir.path().join("rig.json");
     let (store, _) = RigStore::open(&p);
     store.persist(&resuming).unwrap();
-    // The close: written as a new copy, so that the one still resuming is the previous.
+    // Turned off: written as a new copy, so that the one still resuming is the previous.
     store
         .persist(&RigSettings {
+            resume_at_start: false,
             resume_stream: None,
             ..resuming.clone()
         })
@@ -317,8 +318,21 @@ fn a_previous_copy_never_gives_the_stream_to_resume() {
     std::fs::write(&p, TORN).unwrap();
     let (mut store, s) = RigStore::open(&p);
     assert!(store.take_damage().is_some());
-    assert!(s.resume_at_start && s.resume_stream.is_none(), "{s:?}");
+    assert!(!s.resume_at_start && s.resume_stream.is_none(), "{s:?}");
     assert_eq!(s.ceiling_dbfs, Some(-30.0));
+
+    // The setting's own section lost: off, though the copy has it on.
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("rig.json");
+    let (store, _) = RigStore::open(&p);
+    store.persist(&resuming).unwrap();
+    store.persist(&resuming).unwrap();
+    let mut v: Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+    v["resume_at_start"] = json!("garbage");
+    std::fs::write(&p, serde_json::to_vec_pretty(&v).unwrap()).unwrap();
+    let (mut store, s) = RigStore::open(&p);
+    assert!(store.take_damage().is_some());
+    assert!(!s.resume_at_start, "{s:?}");
 
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("rig.json");

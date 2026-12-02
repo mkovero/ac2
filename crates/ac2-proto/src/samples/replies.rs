@@ -37,6 +37,9 @@ pub fn warnings() -> Vec<Warning> {
             os_error: "Cannot assign requested address (os error 99)".into(),
         },
         Warning::ArtnetUniverseZero,
+        Warning::ResumeNotStored {
+            error: "No space left on device (os error 28)".into(),
+        },
         Warning::DmxSendFailed {
             output: DmxOutput::Sacn,
             error: "cannot send sACN universe 1 to 192.168.1.60:5568: No route to host".into(),

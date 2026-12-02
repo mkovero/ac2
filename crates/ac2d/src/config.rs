@@ -10,6 +10,11 @@ use ac2_audio::Backend;
 
 pub use crate::network::{NetBind, NetListen, NetPort, NetworkChoice};
 
+/// How long after the daemon's start a stored stream that does not open is tried again:
+/// long enough for a USB interface or a sound server that comes up after ac2d at boot.
+/// Outputs never open unattended later than that.
+pub const RESUME_WINDOW: Duration = Duration::from_secs(120);
+
 /// Everything [`crate::Daemon::start`] needs.
 #[derive(Clone)]
 pub struct DaemonConfig {
@@ -44,6 +49,9 @@ pub struct DaemonConfig {
     pub rig_logs: Option<PathBuf>,
     /// Stimulus lease expiry after the last refresh (Q6: 1.5 s).
     pub lease_expiry: Duration,
+    /// How long after the start a stored stream that does not open is tried again (resume
+    /// stream at start): [`RESUME_WINDOW`].
+    pub resume_window: Duration,
     /// What session transfers may take: lifetime and the disk they spool to.
     pub transfers: crate::TransferLimits,
     /// State-event replay buffer.
@@ -339,6 +347,7 @@ impl fmt::Debug for DaemonConfig {
             .field("rig_settings", &self.rig_settings)
             .field("rig_logs", &self.rig_logs)
             .field("lease_expiry", &self.lease_expiry)
+            .field("resume_window", &self.resume_window)
             .field("transfers", &self.transfers)
             .field("replay", &self.replay)
             .field("dedup", &self.dedup)
@@ -379,6 +388,7 @@ impl DaemonConfig {
             rig_settings: None,
             rig_logs: None,
             lease_expiry: Duration::from_millis(1500),
+            resume_window: RESUME_WINDOW,
             transfers: crate::TransferLimits::default(),
             replay: ReplayLimits::default(),
             dedup: DedupLimits::default(),

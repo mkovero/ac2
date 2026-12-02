@@ -69,7 +69,7 @@ pub(super) fn rig_page(
                     let on = rig.resume_stream_at_start;
                     let r = ui.add(egui::Button::selectable(
                         focused,
-                        RichText::new(osc::resume_text(rig)).color(ch.text),
+                        RichText::new(osc::resume_text(rig, super::now().wall)).color(ch.text),
                     ));
                     if focused {
                         super::settings::reveal_focused(&r);

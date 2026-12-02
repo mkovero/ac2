@@ -50,14 +50,22 @@ pub struct Rig {
     /// At start the daemon reopens the last stream's device capture-only, so the rig
     /// measurements meter with no client connected.
     pub monitor_at_start: bool,
-    /// At start the daemon reopens [`Self::resume_stream`], outputs and all, with the
-    /// generator disarmed, so the restored measurements run with no client connected.
+    /// In force this run: at start the daemon reopens the stream a client had open when
+    /// it stopped, outputs and all, with the generator disarmed, so the restored
+    /// measurements run with no client connected.
     pub resume_stream_at_start: bool,
-    /// The stream a start reopens while [`Self::resume_stream_at_start`] is on: the one a
-    /// client opened and the daemon had open when it stopped, kept on disk from the moment
-    /// it opened. `None`: nothing to resume (the setting off, the stream closed by a client,
-    /// a recording replayed, or nothing opened since the setting was turned on).
+    /// The stream a restart reopens, as the rig settings file holds it: as it opened
+    /// (backend, devices, rate and buffer resolved, never a default), kept on disk from
+    /// the moment it opened. `None`: a restart reopens nothing (the setting off on disk,
+    /// the stream closed by a client, a recording replayed, or nothing opened since the
+    /// setting was turned on). Changes without moving [`Self::rev`].
     pub resume_stream: Option<super::StreamConfig>,
+    /// The latest change of the two above could not be written, in the system's words: the
+    /// file still holds [`Self::resume_stream`] (and the setting as before), and the daemon
+    /// writes it again every second until it can. Changes without moving [`Self::rev`].
+    pub resume_not_stored: Option<String>,
+    /// This run's resume at start. Changes without moving [`Self::rev`].
+    pub resume_progress: ResumeProgress,
     /// The programme meters' ballistic, correlator window, over threshold and correlation
     /// gate: the daemon computes these quantities, so it owns the choice and every client
     /// reads the same bar.
@@ -98,6 +106,32 @@ pub struct DamagedFile {
     pub reason: String,
     /// When the daemon found it.
     pub at: WallNs,
+}
+
+/// Where this run's resume at start stands ([`Rig::resume_progress`]).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ResumeProgress {
+    /// Nothing pending: the setting off, nothing stored, or the stream reopened.
+    #[default]
+    Idle,
+    /// The stored stream did not open as stored yet: tried again until `until` (a bounded
+    /// time after the daemon's start), never later.
+    Waiting {
+        /// The last attempt allowed, on the daemon's wall clock.
+        until: WallNs,
+        /// Why the last attempt did not open it, in the backend's words.
+        error: String,
+    },
+    /// Given up for this run: the stored stream did not open as stored (or the rig
+    /// settings could not be written, so a close would not be kept). The stored stream is
+    /// kept for the next start.
+    NotResumed {
+        /// Why, in the backend's or the system's words.
+        error: String,
+        /// The monitor at start's capture-only open stands in.
+        capture_only: bool,
+    },
 }
 
 /// Which of the daemon's state files.
@@ -197,6 +231,11 @@ mod tests {
                 remote_inputs: Vec::new(),
                 link_offset: None,
             }),
+            resume_not_stored: Some("Read-only file system (os error 30)".into()),
+            resume_progress: ResumeProgress::Waiting {
+                until: WallNs(1_790_000_120_000_000_000),
+                error: "no such device".into(),
+            },
             levels: LevelsSettings {
                 ballistic: crate::model::Ballistic::Type2,
                 ..LevelsSettings::default()

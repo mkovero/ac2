@@ -190,13 +190,9 @@ fn input_name(r: &RemoteState, remote: &[RemoteInput], ch: u16) -> String {
 fn audio(i: &Input<'_>, remote: &[RemoteInput]) -> Section {
     let st = i.state;
     let mut rows = Vec::new();
-    let live = i
-        .stream
-        .open
-        .as_ref()
-        .filter(|o| o.replay.is_none())
-        .map(|o| &o.config);
-    let at_start = ac2_scene::osc::at_start_text(&st.rig, live).map(|t| Row::new(["at start", &t]));
+    let live = i.stream.open.as_ref().filter(|o| o.replay.is_none());
+    let at_start =
+        ac2_scene::osc::at_start_text(&st.rig, live, i.now).map(|t| Row::new(["at start", &t]));
     let Some(o) = &i.stream.open else {
         let mut rows = Vec::new();
         if i.verbose {

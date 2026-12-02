@@ -185,6 +185,7 @@ fn lone(input_channels: Vec<u16>) -> State {
     st.rig.monitor_at_start = false;
     st.rig.resume_stream_at_start = false;
     st.rig.resume_stream = None;
+    st.rig.resume_progress = ac2_proto::model::ResumeProgress::Idle;
     st.stream = Stream {
         epoch: StreamEpoch(12),
         open: Some(open_stream(input_channels, 6)),
@@ -569,7 +570,7 @@ fn audio_says_what_a_restart_opens() {
     let mut st = lone(vec![0, 1]);
     assert!(!page("pi", &st, false).contains("at start"));
     st.rig.resume_stream_at_start = true;
-    st.rig.resume_stream = st.stream.open.as_ref().map(|o| o.config.clone());
+    st.rig.resume_stream = st.stream.open.as_ref().map(OpenStream::as_opened);
     let t = page("pi", &st, false);
     assert!(
         t.contains("at start") && t.contains("reopens this stream (resume)"),
@@ -577,10 +578,21 @@ fn audio_says_what_a_restart_opens() {
     );
     st.stream.open = None;
     let t = page("pi", &st, false);
+    assert!(t.contains("· 2 in · 6 out · loopback (resume)"), "{t}");
+    st.rig.resume_progress = ac2_proto::model::ResumeProgress::Waiting {
+        until: ac2_proto::units::WallNs(u64::MAX),
+        error: "no such device".into(),
+    };
+    let t = page("pi", &st, false);
+    assert!(t.contains("resuming: waiting for "), "{t}");
+    st.rig.resume_progress = ac2_proto::model::ResumeProgress::Idle;
+    st.rig.resume_not_stored = Some("Read-only file system (os error 30)".into());
+    let t = page("pi", &st, false);
     assert!(
-        t.contains("reopens default device · 2 in · 6 out · loopback (resume)"),
+        t.contains("a restart still reopens") && t.contains("could not be stored"),
         "{t}"
     );
+    st.rig.resume_not_stored = None;
     st.rig.resume_stream = None;
     st.rig.monitor_at_start = true;
     let t = page("pi", &st, false);

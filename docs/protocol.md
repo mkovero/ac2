@@ -125,10 +125,13 @@ Warning { type: "<name>", … }
   (`artnet.target` set universe 0, which Art-Net 4 deprecates; the target is kept),
   `artnet_cannot_open` {os_error: str} (`artnet.target` set a target, or the same one again,
   but no Art-Net socket could be opened: nothing is sent; `rig.artnet_socket` is
-  `cannot_open`) and
+  `cannot_open`),
   `dmx_send_failed` {output: `DmxOutput` (`artnet` \| `sacn`), error: str} (`artnet.test`
-  sent its frame to the other output but not to this one). A client shows them to the operator; they change nothing in
-  `result`.
+  sent its frame to the other output but not to this one) and `resume_not_stored` {error:
+  str} (`stream.open`, `stream.close`, `stream.replay`, `rig.resume_stream_at_start` or a
+  `file.load` took effect, but the rig settings file could not be written with the stream to
+  resume; `rig.resume_not_stored` says the same until the daemon has written it). A client
+  shows them to the operator; they change nothing in `result`.
 
 - `args` is absent for commands without arguments.
 - `id` is unique per client within the dedup window. The window is keyed by (authorized
@@ -399,7 +402,11 @@ set), `monitor_at_start` (at start the daemon reopens the last stream's device c
 rig measurements meter with no client connected; the generator stays disarmed),
 `resume_stream_at_start` (at start the daemon reopens `resume_stream` whole, the generator
 disarmed, so the restored measurements run with no client connected), `resume_stream`
-(`StreamConfig` \| nil: the stream a start reopens; nil: nothing to resume), `levels`
+(`StreamConfig` \| nil: the stream a start reopens, as the rig settings file holds it; nil:
+nothing to resume), `resume_not_stored` (str \| nil: the last change to the stream to
+resume, or to the setting, is in force but could not be written, with the reason; nil when
+the file holds what is in force), `resume_progress` (`ResumeProgress`: this run's attempts
+at the stored stream, below), `levels`
 (`LevelsSettings` {`ballistic`: `Ballistic`, `correlation_window`: `CorrelationWindow`,
 `over_threshold`: Dbtp, `correlation_gate`: Dbfs, `loudness_target`: Lufs}: the programme meters' settings, below), `osc`,
 `artnet` and `sacn` (each an `OutputStatus` {`sent`: packets since the daemon started, u64,
@@ -584,23 +591,42 @@ meters stop metering) or `rig_monitor_moved` (they meter the new device's inputs
 listing the rig measurements (`meas`).
 With `resume_stream_at_start` on, `resume_stream` follows a client's `stream.open`,
 `stream.replay` and `stream.close`: after each (whether it succeeded or not) it is the live
-stream open then, as opened (outputs, loopback, remote inputs and all), or nil when none is
-open, a recording plays, or the close came from a client; the rig settings file holds it
-before the reply goes out, so a power cut a moment later resumes it. The streams the daemon
-opens itself (monitor at start, the resume) change nothing. Turning the setting on opens
-nothing and takes the stream open then (if any); turning it off sets `resume_stream` to nil.
-A daemon started with it on and a `resume_stream` opens exactly that stream after restoring
+stream open then as it opened (outputs, loopback, remote inputs and all, with the backend,
+devices, sample rate and buffer it resolved to, never a default), or nil when none is open, a
+recording plays, or the close came from a client; a client's `file.load` that gives the open
+stream other remote inputs moves it too. A close (and a replay) is written before the stream
+closes, an open before the reply goes out, so a power cut a moment later resumes what was in
+force. A write that fails leaves the change in force for this run: the reply warns
+(`resume_not_stored`), `resume_stream` keeps saying what the file holds, `resume_not_stored`
+gives the reason, and the daemon writes the change again every second until it can. The
+streams the daemon opens itself (monitor at start, the resume) are never stored, nor does a
+command that leaves the stream as it was change what is. Turning the setting on opens
+nothing and takes the stream a client opened, if one is open; turning it off sets
+`resume_stream` to nil and ends this run's attempts. The stored stream, its reason and
+`resume_progress` change without moving `rig.rev`, so an open or a close never makes a
+client's pending rig setting a conflict.
+A daemon started with it on and a `resume_stream` first writes the rig settings file; one
+that cannot be written resumes nothing (a close it took could not be kept): the monitor at
+start stands in where it applies, and `resume_progress` is `not_resumed` with the reason.
+Otherwise it opens exactly that stream after restoring
 the autosave and before any client, with the generator disarmed (a session never holds it
 armed) and the system max level computed as at every start; the restored measurements start
 on it. A remote input whose rig is not up does not hold the open back: it waits for its rig as
 at a client's `stream.open`. A stream that does not open as stored (a device gone or with
-fewer channels, a backend error) opens nothing else with outputs: where the monitor at start
-applies (on, rig measurements, a recorded stream) its capture-only open stands in; else the
-audio stays closed; either way `resume_stream` is kept, and without a stream open the stored
-one is tried again on the recovery backoff until it opens or a client opens or closes a
-stream. A rig settings file that cannot be written at start (so a close could not be kept)
-resumes nothing. A previous copy of the file, read when the file is damaged, never supplies
-`resume_stream`. The journal says what was reopened or why not.
+fewer channels, a default that resolves to another device now, a backend error) opens
+nothing else with outputs; `resume_stream` is kept for the next start either way. Where the
+monitor at start applies (on, rig measurements, a recorded stream) its capture-only open
+stands in and the stored stream is not tried again in this run; else the audio stays closed
+and the stored stream is tried again on the recovery backoff for 120 s after the start, never
+while a client's device preview is open (the preview is never closed for it), until it opens
+or a client opens or closes a stream; then this run gives up. `ResumeProgress` is `{type:
+"idle"}` (resumed, nothing to resume, or a client's stream since), `{type: "waiting", until:
+WallNs, error: str}` (the next attempt is due; the attempts end at `until`; `error` is the
+last one's) or `{type: "not_resumed", error: str, capture_only: bool}` (given up for this
+run; `capture_only`: the monitor at start's open stands in). The setting and the stream are
+the current file's word only: a previous copy of the file, read when the file is damaged,
+never turns the setting on nor supplies `resume_stream`, and a lost setting reads as off.
+The journal says what was reopened (and at which attempt, for a late device) or why not.
 A `Cue` = {`ok`, `near`, `over`, `fault`: `CueAction` \| nil} says what each state does;
 `CueAction` = {`osc`: `OscMessage` \| nil (sent on entering the state and repeated), `dmx`:
 [`DmxSet`] (the levels the state holds while it is current)}. `DmxSet` = {`channel`: u16

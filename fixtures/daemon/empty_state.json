@@ -77,6 +77,10 @@
         "sent": 0
       },
       "osc_target": null,
+      "resume_not_stored": null,
+      "resume_progress": {
+        "type": "idle"
+      },
       "resume_stream": null,
       "resume_stream_at_start": false,
       "rev": 0,
