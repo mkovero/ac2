@@ -26,7 +26,7 @@ use ac2_core::clock_map::StampLine;
 use ac2_proto::frame::AudioHeader;
 use ac2_resampler::servo::Innovation;
 
-use super::journal::{StepStamps, is_step};
+use super::journal::{Side, StepStamps, is_step, most_on_a_side};
 use super::{STEP_OF, STEP_STAMPS, Second};
 use crate::capture_clock::{AGE_BOUND_S, PairTally, part_bound_s, refused_text};
 
@@ -42,8 +42,8 @@ const OUR_MAP: usize = 2;
 /// Seconds kept: the trend's and a step's.
 const RING: usize = TREND + STEP_OF as usize;
 /// Seconds a part's line is fitted over, and the fewest it is fitted on.
-const TREND: usize = 16;
-const TREND_MIN: usize = 4;
+pub(crate) const TREND: usize = 16;
+pub(crate) const TREND_MIN: usize = 4;
 
 /// One remote frame's clocks, as the joiner holds them when it places the frame.
 #[derive(Debug, Clone, Copy)]
@@ -331,7 +331,7 @@ impl Parts {
     /// the run's oldest could have counted towards the step under the rule, so it belongs
     /// to the run (the step's own stamps taken as starting at their oldest). A line fitted
     /// over the run's start would take part of what moved for the clocks' trend.
-    fn before_run(&self) -> usize {
+    pub(super) fn before_run(&self) -> usize {
         let n = STEP_OF as usize;
         let mut from = n;
         let mut k = n;
@@ -394,8 +394,9 @@ impl Parts {
         }
         let mut sum = [0.0; 4];
         let mut parts_whole = trends.is_some();
-        // The step rule's window again, each stamp with both maps' parts taken out.
-        let mut out_bits = Some(0u8);
+        // The step rule's window again, each stamp against the same line put back, with both
+        // maps' parts taken out.
+        let mut out_sides = Some([Side::Inside; STEP_OF as usize]);
         for (j, k) in stamps.kept.iter().enumerate() {
             let res = trends.zip(second(j)).map(|(t, m)| t.residual(m));
             if k.is_some()
@@ -404,14 +405,15 @@ impl Parts {
                 split.their_seconds.1 += 1;
                 split.their_seconds.0 += u32::from(r[THEIR_MAP].abs() > bound);
             }
-            out_bits = match (out_bits, k.and_then(|k| k.judged), res) {
-                (Some(b), Some(i), Some(r)) => {
+            out_sides = match (out_sides, k.and(stamps.against[j]), res) {
+                (Some(mut w), Some(i), Some(r)) => {
                     let later = -i.ahead_s * 1e9 - r[THEIR_MAP] - r[OUR_MAP];
-                    Some(b << 1 | u8::from(later.abs() > i.gate_s * 1e9))
+                    w[j] = Side::of(later, i.gate_s * 1e9);
+                    Some(w)
                 }
-                // No stamp in the slot, or one the servo did not judge: not beyond, as the
+                // No stamp in the slot, or one the line does not predict: inside, as the
                 // rule counted it.
-                (Some(b), None, _) => Some(b << 1),
+                (Some(w), None, _) => Some(w),
                 _ => None,
             };
             if !k.is_some_and(|k| k.beyond) {
@@ -443,11 +445,13 @@ impl Parts {
                     .iter()
                     .any(|m| m.abs() > part_bound_s())
             });
-        split.maps_out = match out_bits {
+        split.maps_out = match out_sides {
             None => MapsOut::NotTold,
             Some(_) if split.our_age_s.is_some_and(|a| a > AGE_BOUND_S) => MapsOut::OurMapOnSlope,
-            Some(b) if is_step(b) => MapsOut::Step,
-            Some(b) if b.count_ones() >= STEP_STAMPS => MapsOut::StillBeyond(b.count_ones()),
+            Some(w) if is_step(&w) => MapsOut::Step,
+            Some(w) if most_on_a_side(&w) >= STEP_STAMPS => {
+                MapsOut::StillBeyond(most_on_a_side(&w))
+            }
             Some(_) if map_part => MapsOut::NoStep,
             Some(_) => MapsOut::NoMapPart,
         };
@@ -468,8 +472,8 @@ pub(crate) enum MapsOut {
     /// Our map went on its slope past [`AGE_BOUND_S`] in the seconds told: its part is the
     /// slope's guess, which the stamps cannot be judged against.
     OurMapOnSlope,
-    /// Not a step at the newest stamp, but this many of the window still beyond: the rule
-    /// would most likely trip on the next, so the maps did not make it either way.
+    /// Not a step at the newest stamp, but this many of the window still beyond on one side:
+    /// the rule would most likely trip on the next, so the maps did not make it either way.
     StillBeyond(u32),
     /// No step, but neither map's part past [`part_bound_s`]: within the noise the parts
     /// are told to, the maps' taking out may have moved the stamps only by that noise.

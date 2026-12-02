@@ -588,7 +588,19 @@ impl Servo {
     /// find none: no line, or the stamp not after the newest taken. The judgement runs on a
     /// copy of the line, through the same arithmetic as `observe_stamp`.
     pub fn innovation_of(&self, input_index: u64, at: MediaTime) -> Option<Innovation> {
-        let mut t = self.track?;
+        self.innovation_against(&self.snapshot(), input_index, at)
+    }
+
+    /// [`Servo::innovation_of`] against the line of an earlier [`Servo::snapshot`] rather
+    /// than the one standing, changing nothing: what the stamp reads against a line that the
+    /// stamps since have not pulled.
+    pub fn innovation_against(
+        &self,
+        line: &Snapshot,
+        input_index: u64,
+        at: MediaTime,
+    ) -> Option<Innovation> {
+        let mut t = line.track?;
         let j = judge(
             &mut t,
             &self.cfg,

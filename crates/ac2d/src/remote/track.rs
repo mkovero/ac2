@@ -13,20 +13,22 @@
 use ac2_core::clock_map::StampLine;
 use ac2_core::clock_rate::RateWindow;
 use ac2_proto::units::RigId;
-use ac2_resampler::servo::{
-    MediaTime, Mode, NotReady, Servo, ServoConfig, Snapshot, StampUse, Status,
-};
+use ac2_resampler::servo::{MediaTime, Mode, NotReady, Servo, ServoConfig, Status};
 use ac2_resampler::{Pos, Step};
 
 use super::peer_clock::{BOUND_PPM, SHORT_BOUND_PPM};
+use crate::stamp_trace::TripNote;
 
 #[path = "track_journal.rs"]
 mod journal;
-use journal::{HoldTally, Kept, StepStamps};
+use journal::{HoldTally, StepStamps};
+#[path = "track_step.rs"]
+mod step_watch;
+use step_watch::StepWatch;
 #[path = "track_parts.rs"]
 mod parts;
 use parts::Parts;
-pub(crate) use parts::{FrameParts, Split};
+pub(crate) use parts::{FrameParts, Split, TREND, TREND_MIN};
 #[cfg(test)]
 pub(crate) use parts::{HoldMeans, MapsOut};
 
@@ -316,15 +318,10 @@ pub(crate) struct RigTrack {
     /// Acquired stamps in a row, up to now, clear by the slow and the fast tier.
     clear_run: u32,
     fast_run: u32,
-    /// The last stamps' outcome against the servo's gate, newest in bit 0 (set: beyond it),
-    /// and this rig's index at the first of the current run.
-    outliers: (u8, u64),
-    /// The servo's estimate before each of the last [`STEP_OF`] stamps, oldest at `snap`:
-    /// a step's ramp can pass its first stamp inside the gate, so the one put back when the
-    /// stamps are a step is from before all of them, and no stamp of it is taken for rate.
-    /// With each, that stamp, for the journal when they are a step.
-    snaps: [Option<(Snapshot, Kept)>; STEP_OF as usize],
-    snap: usize,
+    /// The step rule's window and the line it judges a run against.
+    watch: StepWatch,
+    /// The last step, for the fan-out's trace of this rig's block stamps.
+    trip: Option<TripNote>,
     /// Stamps are set aside until this rig's index: a step of system time is still in a
     /// stamp line.
     step_hold: Option<u64>,
@@ -391,9 +388,8 @@ impl RigTrack {
             refused_at: None,
             clear_run: 0,
             fast_run: 0,
-            outliers: (0, 0),
-            snaps: [None; STEP_OF as usize],
-            snap: 0,
+            watch: StepWatch::default(),
+            trip: None,
             step_hold: None,
             stepped: false,
             who,
@@ -413,6 +409,11 @@ impl RigTrack {
             clean_from: None,
             warned: false,
         }
+    }
+
+    /// The last step not yet taken by the fan-out.
+    pub(crate) fn take_trip(&mut self) -> Option<TripNote> {
+        self.trip.take()
     }
 
     pub(crate) fn started(&self) -> bool {
@@ -474,8 +475,7 @@ impl RigTrack {
         self.refused_at = None;
         self.clear_run = 0;
         self.fast_run = 0;
-        self.outliers = (0, 0);
-        self.snaps = [None; STEP_OF as usize];
+        self.watch = StepWatch::default();
         self.parts.clear();
         self.step_hold = None;
         self.stepped = false;
@@ -529,8 +529,7 @@ impl RigTrack {
         self.rate_held = false;
         self.clear_run = 0;
         self.fast_run = 0;
-        self.outliers = (0, 0);
-        self.snaps = [None; STEP_OF as usize];
+        self.watch = StepWatch::default();
         self.parts.clear();
     }
 
@@ -544,8 +543,7 @@ impl RigTrack {
             s.reset_phase();
         }
         self.second = None;
-        self.outliers = (0, 0);
-        self.snaps = [None; STEP_OF as usize];
+        self.watch = StepWatch::default();
         self.parts.clear();
         if self.acquired_since_reset {
             self.last_reset = (ResetKind::Phase, at);
@@ -666,42 +664,26 @@ impl RigTrack {
         let Some(servo) = &mut self.servo else {
             return;
         };
-        let window = (1u8 << STEP_OF) - 1;
-        let kept = self.acquired_since_reset.then(|| servo.snapshot());
-        let stamp = servo.observe_stamp(stamped, at);
-        self.parts.fed(m, stamp.used == StampUse::Outlier);
-        if let Some(k) = kept {
-            let stamp = Kept {
-                index: stamped,
-                at,
-                judged: stamp.innovation,
-                beyond: stamp.used == StampUse::Outlier,
-            };
-            self.snaps[self.snap] = Some((k, stamp));
-            self.snap = (self.snap + 1) % self.snaps.len();
-        }
         let index = s.reach().round().max(0.0) as u64;
+        let (beyond, step) = self
+            .watch
+            .feed(servo, stamped, at, index, self.acquired_since_reset);
+        self.parts.fed(m, beyond);
         self.last_stamp_at = Some(index);
-        if self.acquired_since_reset {
-            let beyond = stamp.used == StampUse::Outlier;
-            let (bits, first) = self.outliers;
-            let first = if bits & window == 0 { index } else { first };
-            self.outliers = ((bits << 1 | u8::from(beyond)) & window, first);
-            if journal::is_step(self.outliers.0) {
-                // The oldest kept: from before the window's first stamp. Fewer are kept when
-                // the step came within a few stamps of acquisition; the oldest of those then.
-                let n = self.snaps.len();
-                let kept: [_; STEP_OF as usize] =
-                    std::array::from_fn(|j| self.snaps[(self.snap + j) % n]);
-                if let Some((c, _)) = kept.iter().find_map(|k| *k) {
-                    servo.restore(c);
-                }
-                let stamps = StepStamps::new(servo, kept.map(|k| k.map(|k| k.1)));
-                self.snaps = [None; STEP_OF as usize];
-                let split = self.parts.split(&stamps);
-                self.step(latest, stamps, split);
-                return;
-            }
+        if let Some((stamps, first)) = step {
+            let split = self.parts.split(&stamps);
+            let before = self.parts.before_run() as u64 * u64::from(self.rate);
+            let (who, fit_end) = (self.who.clone(), index.saturating_sub(before));
+            // The second whose stamp was first beyond the gate, from its start.
+            let first = first / u64::from(self.rate) * u64::from(self.rate);
+            let fit_end = fit_end.min(first);
+            self.trip = Some(TripNote {
+                who,
+                first,
+                fit_end,
+            });
+            self.step(latest, stamps, split, first);
+            return;
         }
         let status = servo.status(media_of_index(latest, self.rate));
         let Some(rate_ppm) = status.rate_ppm.filter(|_| status.mode != Mode::Acquiring) else {
@@ -714,8 +696,8 @@ impl RigTrack {
             self.rate_ppb = Some((rate_ppm * 1e3).round() as i64);
             self.rate_held = self.engaged;
         }
-        if self.outliers.0 != 0
-            && index.saturating_sub(self.outliers.1) as f64 <= DEFER_S * f64::from(self.rate)
+        if (self.watch.run_from())
+            .is_some_and(|f| index.saturating_sub(f) as f64 <= DEFER_S * f64::from(self.rate))
         {
             // A stamp of the last few beyond the gate may be a step's ramp starting, which
             // the windows already hold from its first stamp: neither a re-acquire on them nor
@@ -748,7 +730,7 @@ impl RigTrack {
     /// on it, or an engagement), so the stamps are set aside until the lines are clean, the
     /// servo coasting meanwhile; the placement is unvouched back to where the step can have
     /// begun.
-    fn step(&mut self, latest: u64, stamps: StepStamps, split: Split) {
+    fn step(&mut self, latest: u64, stamps: StepStamps, split: Split, first: u64) {
         let rate = f64::from(self.rate);
         tracing::warn!(
             "{}: capture stamps jumped against the clock servo's line (a step of system time on either rig, or of rate): set aside for {STEP_HOLD_S:.0} s, its inputs taken by count; {}; {}",
@@ -758,13 +740,12 @@ impl RigTrack {
         );
         self.step_stamps = stamps;
         self.hold = Some(HoldTally::new(latest, self.rate, &split));
-        let from = self.outliers.1.saturating_sub((STEP_REACH_S * rate) as u64);
+        let from = first.saturating_sub((STEP_REACH_S * rate) as u64);
         self.vouched = Some(self.vouched.map_or(from, |v| v.min(from)));
         self.step_hold = Some(latest + (STEP_HOLD_S * rate) as u64);
         self.stepped = true;
         self.second = None;
-        self.outliers = (0, 0);
-        self.snaps = [None; STEP_OF as usize];
+        self.watch = StepWatch::default();
         self.clear_run = 0;
         self.fast_run = 0;
     }

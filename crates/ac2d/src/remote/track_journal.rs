@@ -37,12 +37,52 @@ pub(super) struct StepStamps {
     pub(super) kept: [Option<Kept>; super::STEP_OF as usize],
 }
 
-/// The step rule on a window of stamps, the newest in bit 0, each set when beyond the gate:
-/// the newest beyond and [`STEP_STAMPS`](super::STEP_STAMPS) of the last
-/// [`STEP_OF`](super::STEP_OF). A ramp's stamps that are back inside are no step yet.
-pub(super) fn is_step(bits: u8) -> bool {
-    let window = (1u8 << super::STEP_OF) - 1;
-    bits & 1 != 0 && (bits & window).count_ones() >= super::STEP_STAMPS
+/// Where a stamp of the step rule's window lies against its gate.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Side {
+    #[default]
+    Inside,
+    /// Beyond the gate, the capture placed later than the line.
+    Later,
+    /// Beyond the gate, the capture placed earlier.
+    Earlier,
+}
+
+impl Side {
+    /// `later_s`: how much later than the line the capture lies; `gate_s`: its gate.
+    pub(super) fn of(later_s: f64, gate_s: f64) -> Self {
+        match later_s {
+            l if l > gate_s => Self::Later,
+            l if l < -gate_s => Self::Earlier,
+            _ => Self::Inside,
+        }
+    }
+
+    /// A stamp against a line; one the line does not predict counts as inside.
+    pub(super) fn of_innovation(i: Option<Innovation>) -> Self {
+        i.map_or(Self::Inside, |i| Self::of(-i.ahead_s, i.gate_s))
+    }
+}
+
+/// The step rule on a window of stamps, oldest first, each against one line from before the
+/// run of stamps beyond the gate: the newest beyond, and [`STEP_STAMPS`](super::STEP_STAMPS)
+/// of the last [`STEP_OF`](super::STEP_OF) beyond on its side. A step displaces every stamp
+/// after it to one side of the line from before it, so its stamps pile up there; a
+/// disturbance that comes back leaves stamps on both sides of a line it has pulled, and
+/// against the line from before it the ones after it read back inside. A ramp's stamps
+/// that are back inside are no step yet.
+pub(super) fn is_step(window: &[Side; super::STEP_OF as usize]) -> bool {
+    let newest = window[window.len() - 1];
+    newest != Side::Inside && same_side(window, newest) >= super::STEP_STAMPS
+}
+
+/// The most stamps of the window beyond the gate on one side.
+pub(super) fn most_on_a_side(window: &[Side; super::STEP_OF as usize]) -> u32 {
+    same_side(window, Side::Later).max(same_side(window, Side::Earlier))
+}
+
+fn same_side(window: &[Side; super::STEP_OF as usize], side: Side) -> u32 {
+    window.iter().filter(|s| **s == side).count() as u32
 }
 
 fn later_us(i: &Innovation) -> f64 {
