@@ -3,10 +3,10 @@
 //! Block stamps ([`BlockHeader::callback_ns`](crate::BlockHeader), `capture_ns`) are on
 //! the backend's own clock, which need not be the one the OS disciplines. JACK2 on Linux
 //! reads the clock source its server runs with: with the system source, its default,
-//! `CLOCK_MONOTONIC_RAW`, the bare crystal, which a discipline daemon never touches (JACK2
-//! 1.9.22's libjack, disassembled); with the HPET source, the HPET counter. PipeWire's JACK
-//! library reads `CLOCK_MONOTONIC`. [`HostClocks::monotonic_raw_ns`] beside a stamp read says
-//! which a running stream is on. A device's rate fitted from those stamps is its rate against the crystal. Pairs
+//! `CLOCK_MONOTONIC_RAW`, the bare crystal, which a discipline daemon never touches; with
+//! the HPET source, the HPET counter. PipeWire's JACK library reads `CLOCK_MONOTONIC`.
+//! [`HostClocks::monotonic_raw_ns`] beside a stamp read says which a running stream is on.
+//! A device's rate fitted from those stamps is its rate against the crystal. Pairs
 //! of reads of both clocks, taken over the same minute, measure the crystal against the
 //! disciplined clock, so the device's rate can be said against the latter.
 

@@ -574,25 +574,24 @@ fn stamps_beyond_the_gate_now_and_then_never_hold_the_servo() {
     let r = s.report();
     assert!(r.engaged && !r.stepped, "{r:?}");
     s.step(12.6);
-    // The rate step's lag places the capture earlier, the outliers later: only its own
-    // stamps beyond the gate on the early side count, three of four once the lag has grown
-    // past the gate against the line from before them, so it reads as a step of time, set
-    // aside for the hold, then re-acquired.
-    let mut stepped = false;
+    // The rate step's lag places the capture earlier, the outliers later. The step rule
+    // counts stamps on one side only, and the lag's own stamps, each pulled towards as it
+    // comes, are not three of four beyond the gate on the early side: no step of time. The
+    // outliers defer the windows only for the first seconds of their run, so the windows
+    // re-acquire the new rate, with no hold.
     let mut at = None;
     for n in 0..30 {
         // Three seconds at a time: the pattern's period.
         s.run_with_outliers(3);
         let r = s.report();
-        stepped |= r.stepped;
+        assert!(!r.stepped, "{r:?}");
         if r.reacquired >= 1 {
             at = Some(3 * n);
             break;
         }
     }
-    assert!(stepped, "{:?}", s.report());
     let at = at.unwrap_or_else(|| panic!("not re-acquired in 90 s: {:?}", s.report()));
-    assert!(at <= 80, "after {at} s");
+    assert!(at <= 75, "after {at} s");
     s.run_with_outliers(60);
     let rate = s.report().status.rate_ppm.expect("acquired");
     assert!((rate - 12.6).abs() < 0.5, "{rate}");

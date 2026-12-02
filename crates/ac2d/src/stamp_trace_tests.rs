@@ -45,7 +45,7 @@ fn feed(
     for k in from..from + n {
         let start = k * u64::from(PERIOD);
         let (s, w) = off(start as f64 / f64::from(RATE));
-        later = later.or(r.push(&block(start, s, w, flags(k))));
+        later = later.or(r.push(&block(start, s, w, flags(k))).map(|t| t.text));
     }
     later
 }
@@ -86,7 +86,7 @@ fn a_kick_in_the_filtered_stamp_only_leaves_the_wake_on_the_line() {
     let mut t = ring();
     let kick = |s: f64| if (30.0..31.5).contains(&s) { 60_000 } else { 0 };
     feed(&mut t, 0.0, 33.5, |s| (kick(s), 0), |_| BlockFlags::NONE);
-    let text = ring_of(&mut t).first(note(30.0, 2.0));
+    let text = ring_of(&mut t).first(note(30.0, 2.0)).text;
     println!("{text}");
     assert!(
         text.contains("least squares over 16.0 s (3000 blocks) ending 2.0 s before 0"),
@@ -124,7 +124,7 @@ fn a_kick_in_both_stamps_reads_both_displaced() {
         |s| (kick(s), kick(s)),
         |_| BlockFlags::NONE,
     );
-    let text = ring_of(&mut t).first(note(30.0, 2.0));
+    let text = ring_of(&mut t).first(note(30.0, 2.0)).text;
     assert!(row(&text, "+0.5 s").contains("stamp -60 / -60 / -60   wake -60 / -60"));
     assert!(row(&text, "-2.0 s").contains("stamp +0 / +0 / +0   wake +0 / +0"));
 }
@@ -142,7 +142,7 @@ fn an_xrun_in_the_window_is_counted_in_its_row() {
         }
     };
     feed(&mut t, 0.0, 33.5, |_| (0, 0), flags);
-    let text = ring_of(&mut t).first(note(30.0, 2.0));
+    let text = ring_of(&mut t).first(note(30.0, 2.0)).text;
     assert!(row(&text, "+2.2 s").contains("1 break(s)"), "{text}");
     assert!(!row(&text, "+2.1 s").contains("break"), "{text}");
     assert!(text.contains("1 continuity break(s)"), "{text}");
@@ -154,7 +154,7 @@ fn an_xrun_in_the_window_is_counted_in_its_row() {
 fn too_few_seconds_before_the_run_is_not_told() {
     let mut t = ring();
     feed(&mut t, 0.0, 6.0, |_| (0, 0), |_| BlockFlags::NONE);
-    let text = ring_of(&mut t).first(note(3.0, 1.0));
+    let text = ring_of(&mut t).first(note(3.0, 1.0)).text;
     assert!(
         text.ends_with("not told: 2.0 s of stamped blocks before the run held, under the 4 s a line is fitted on"),
         "{text}"
@@ -163,11 +163,133 @@ fn too_few_seconds_before_the_run_is_not_told() {
     // The seconds before the run gone from the ring.
     let mut t = ring();
     feed(&mut t, 0.0, 80.0, |_| (0, 0), |_| BlockFlags::NONE);
-    let text = ring_of(&mut t).first(note(30.0, 2.0));
+    let text = ring_of(&mut t).first(note(30.0, 2.0)).text;
     assert!(
         text.ends_with("not told: the ring no longer holds the seconds before the run"),
         "{text}"
     );
+}
+
+/// A break inside the seconds before the run, the stamps offset 200 µs before it: the line
+/// is fitted on the blocks after it only, and the header says so and how long they span. A
+/// break that leaves under four seconds after it refuses, and says why.
+#[test]
+fn a_break_before_the_run_cuts_the_fit_to_after_it() {
+    let at = |secs: f64| (secs * f64::from(RATE)) as u64 / u64::from(PERIOD);
+    // At 20.496 s, inside the row from −10 s.
+    let brk = at(20.5);
+    let flags = move |k| {
+        if k == brk {
+            BlockFlags::DISCONTINUITY
+        } else {
+            BlockFlags::NONE
+        }
+    };
+    let mut t = ring();
+    let late = |s: f64| (if s < 20.49 { 200_000 } else { 0 }, 0);
+    feed(&mut t, 0.0, 33.5, late, flags);
+    let text = ring_of(&mut t).first(note(30.0, 2.0)).text;
+    println!("{text}");
+    assert!(
+        text.contains(
+            "only after the last of 1 continuity break(s) there (7.5 s of them remained)"
+        ),
+        "{text}"
+    );
+    assert!(
+        row(&text, "-9.0 s").contains("stamp +0 / +0 / +0"),
+        "{text}"
+    );
+    assert!(row(&text, "-10.0 s").contains("stamp -200 / "), "{text}");
+    assert!(row(&text, "-10.0 s").contains("1 break(s)"), "{text}");
+
+    let brk = at(25.0);
+    let flags = move |k| {
+        if k == brk {
+            BlockFlags::DISCONTINUITY
+        } else {
+            BlockFlags::NONE
+        }
+    };
+    let mut t = ring();
+    feed(&mut t, 0.0, 33.5, |_| (0, 0), flags);
+    let text = ring_of(&mut t).first(note(30.0, 2.0)).text;
+    assert!(
+        text.ends_with("not told: 1 continuity break(s) in the seconds before the run leave 3.0 s after the last, under the 4 s a line is fitted on"),
+        "{text}"
+    );
+}
+
+/// The ring's oldest block inside a row, a break flagged on it: nothing before it to count
+/// the break from, so its row reads none (and a row with no stamped block still gives its
+/// breaks).
+#[test]
+fn the_rings_oldest_block_counts_no_break_of_its_own() {
+    let mut t = ring();
+    feed(
+        &mut t,
+        0.0,
+        33.5,
+        |_| (0, 0),
+        |k| {
+            if k == 0 {
+                BlockFlags::DISCONTINUITY
+            } else {
+                BlockFlags::NONE
+            }
+        },
+    );
+    let r = ring_of(&mut t);
+    let mut rows = [Row::new(-30.0, -29.0)];
+    let line = r.fit(note(30.0, 2.0).fit_end).expect("a line");
+    r.fill(&mut rows, &line, note(30.0, 0.0).first);
+    let mut text = String::new();
+    rows[0].text(&mut text);
+    assert!(!text.contains("break"), "{text}");
+    let mut empty = Row::new(0.0, 1.0);
+    empty.breaks = Some((0, 2));
+    let mut text = String::new();
+    empty.text(&mut text);
+    assert!(text.ends_with("no stamped block   2 break(s)"), "{text}");
+}
+
+/// A second rig's step while the first's later block is pending: the first's is given
+/// now, cut short and saying by whose step; with nothing new since its first block it is
+/// not given at all. Each block's lines carry one prefix naming its rig and step.
+#[test]
+fn a_second_rigs_step_cuts_the_first_ones_later_block_short() {
+    let near = TripNote {
+        who: "near (3)".to_owned(),
+        ..note(31.0, 2.0)
+    };
+    let mut t = ring();
+    feed(&mut t, 0.0, 33.5, |_| (0, 0), |_| BlockFlags::NONE);
+    let first = t.trip_text(note(30.0, 2.0));
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].prefix, "far (2): step at 30.0 s:");
+    // Nothing new since the first block: no later block.
+    let told = t.trip_text(near.clone());
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0].prefix, "near (3): step at 31.0 s:");
+
+    let mut t = ring();
+    feed(&mut t, 0.0, 33.5, |_| (0, 0), |_| BlockFlags::NONE);
+    t.trip_text(note(30.0, 2.0));
+    feed(&mut t, 33.5, 2.0, |_| (0, 0), |_| BlockFlags::NONE);
+    let told = t.trip_text(near);
+    assert_eq!(told.len(), 2, "{told:?}");
+    assert_eq!(told[0].prefix, "far (2): step at 30.0 s:");
+    assert!(
+        told[0].text.starts_with("this rig's own block stamps since the step's first trace, against the same line, cut short by near (3)'s step"),
+        "{}",
+        told[0].text
+    );
+    assert!(
+        row(&told[0].text, "+4.5 s").contains("stamp +0"),
+        "{}",
+        told[0].text
+    );
+    assert_eq!(told[1].prefix, "near (3): step at 31.0 s:");
 }
 
 /// A replay and a backend without a stamp clock are not traced; a trip says why.
@@ -216,7 +338,7 @@ fn a_fake_devices_clock_step_reads_both_displaced() {
             reuse = Some(b);
         }
     }
-    let text = ring_of(&mut t).first(note(30.0, 2.0));
+    let text = ring_of(&mut t).first(note(30.0, 2.0)).text;
     println!("{text}");
     assert!(
         row(&text, "-1.0 s").contains("stamp +0 / +0 / +0   wake +0 / +0"),

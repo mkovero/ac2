@@ -72,6 +72,9 @@ pub(crate) struct Line {
     blocks: usize,
     /// How far before the first stamp beyond the gate the fitted seconds end, s.
     before_s: f64,
+    /// Continuity breaks in the seconds before the run: a break can move the stamps against
+    /// the sample count, so the line is fitted only on the blocks after the last.
+    cut: u32,
 }
 
 impl Line {
@@ -133,22 +136,46 @@ impl Row {
         _ = write!(out, "\n  {:+6.1} s ", self.from_s);
         if self.n == 0 {
             out.push_str(" no stamped block");
-            return;
+        } else {
+            let n = f64::from(self.n);
+            _ = write!(
+                out,
+                " stamp {:+.0} / {:+.0} / {:+.0}   wake {:+.0} / {:+.0}",
+                us(self.stamp.2),
+                us(self.stamp.1 / n),
+                us(self.stamp.0),
+                us(self.wake.0),
+                us(self.wake.1 / n),
+            );
         }
-        let n = f64::from(self.n);
-        _ = write!(
-            out,
-            " stamp {:+.0} / {:+.0} / {:+.0}   wake {:+.0} / {:+.0}",
-            us(self.stamp.2),
-            us(self.stamp.1 / n),
-            us(self.stamp.0),
-            us(self.wake.0),
-            us(self.wake.1 / n),
-        );
         if let Some((a, b)) = self.breaks
             && b > a
         {
             _ = write!(out, "   {} break(s)", b - a);
+        }
+    }
+}
+
+/// A journal block: each line its own event under one prefix naming the rig and the step,
+/// so one search for the prefix gives the whole block, and each line keeps its level and
+/// target in the journal.
+#[derive(Debug, Clone)]
+pub(crate) struct Told {
+    prefix: String,
+    pub(crate) text: String,
+}
+
+impl Told {
+    fn new(who: &str, first: u64, rate: f64) -> Self {
+        Self {
+            prefix: format!("{who}: step at {:.1} s:", first as f64 / rate),
+            text: String::new(),
+        }
+    }
+
+    fn log(&self) {
+        for line in self.text.lines() {
+            tracing::warn!(target: TARGET, "{} {}", self.prefix, line.trim_start());
         }
     }
 }
@@ -214,29 +241,33 @@ impl StampTrace {
     /// A block popped: its stamps kept, and the later block of a trip given when due.
     pub(crate) fn block(&mut self, b: &Block) {
         if let Ok(r) = &mut self.0
-            && let Some(text) = r.push(b)
+            && let Some(told) = r.push(b)
         {
-            tracing::warn!(target: TARGET, "{text}");
+            told.log();
         }
     }
 
     /// A tracked rig tripped: the first journal block now, the second [`LATER_S`] into the
     /// hold. A trip while another's second block is pending gives that one now.
     pub(crate) fn trip(&mut self, t: TripNote) {
-        let text = self.trip_text(t);
-        tracing::warn!(target: TARGET, "{text}");
+        for told in self.trip_text(t) {
+            told.log();
+        }
     }
 
-    /// The first journal block of a trip, or why there is none.
-    pub(crate) fn trip_text(&mut self, t: TripNote) -> String {
+    /// The journal blocks of a trip: another's later block cut short by it, if pending,
+    /// and its own first block, or why there is none.
+    pub(crate) fn trip_text(&mut self, t: TripNote) -> Vec<Told> {
         match &mut self.0 {
-            Err(why) => format!("{}: no trace of this rig's block stamps: {why}", t.who),
+            Err(why) => {
+                let mut told = Told::new(&t.who, t.first, 1.0);
+                told.prefix = format!("{}:", t.who);
+                told.text = format!("no trace of this rig's block stamps: {why}");
+                vec![told]
+            }
             Ok(r) => {
-                if r.pending.is_some() {
-                    let text = r.later();
-                    tracing::warn!(target: TARGET, "{text}");
-                }
-                r.first(t)
+                let cut = r.later(Some(&t.who));
+                cut.into_iter().chain([r.first(t)]).collect()
             }
         }
     }
@@ -244,7 +275,7 @@ impl StampTrace {
 
 impl Ring {
     /// Keeps `b`'s stamps; the later block of a trip once due.
-    fn push(&mut self, b: &Block) -> Option<String> {
+    fn push(&mut self, b: &Block) -> Option<Told> {
         self.breaks += u32::from(b.flags.breaks_continuity());
         let cap = self.entries.len();
         self.entries[self.head] = Entry {
@@ -259,7 +290,7 @@ impl Ring {
             .pending
             .as_ref()
             .is_some_and(|p| b.start_sample >= p.due);
-        due.then(|| self.later())
+        if due { self.later(None) } else { None }
     }
 
     fn iter(&self) -> impl Iterator<Item = &Entry> {
@@ -281,8 +312,31 @@ impl Ring {
     fn fit(&self, fit_end: u64) -> Result<Line, String> {
         let fit_s = crate::remote::track::TREND as f64;
         let min_s = crate::remote::track::TREND_MIN as f64;
-        let from = fit_end.saturating_sub((fit_s * self.rate) as u64);
+        let mut from = fit_end.saturating_sub((fit_s * self.rate) as u64);
         let oldest = self.iter().next().map(|e| e.start);
+        // A block flagged with a break starts after it: the fit starts at the last such block.
+        let (mut cut, mut prev) = (0, None);
+        let mut after = None;
+        for e in self.iter().filter(|e| e.start < fit_end) {
+            if e.start >= from
+                && let Some(p) = prev
+                && e.breaks > p
+            {
+                cut += e.breaks - p;
+                after = Some(e.start);
+            }
+            prev = Some(e.breaks);
+        }
+        let span_s = |a: u64| (i128::from(fit_end) - i128::from(a)) as f64 / self.rate;
+        if let Some(a) = after {
+            if span_s(a) < min_s {
+                return Err(format!(
+                    "{cut} continuity break(s) in the seconds before the run leave {:.1} s after the last, under the {min_s:.0} s a line is fitted on",
+                    span_s(a)
+                ));
+            }
+            from = a;
+        }
         let fitted = || {
             self.iter()
                 .filter(move |e| (from..fit_end).contains(&e.start) && e.capture_ns != 0)
@@ -299,13 +353,13 @@ impl Ring {
         let (mut n, mut sx, mut sy, mut sxx, mut sxy) = (0usize, 0.0, 0.0, 0.0, 0.0);
         let (mut lo, mut hi) = (u64::MAX, 0u64);
         for e in fitted() {
-            let x = (e.start - x0) as f64;
+            let x = (i128::from(e.start) - i128::from(x0)) as f64;
             let y = (i128::from(e.capture_ns) - i128::from(y0)) as f64;
             n += 1;
             (sx, sy, sxx, sxy) = (sx + x, sy + y, sxx + x * x, sxy + x * y);
             (lo, hi) = (lo.min(e.start), hi.max(e.start));
         }
-        let secs = (hi - lo) as f64 / self.rate;
+        let secs = (i128::from(hi) - i128::from(lo)) as f64 / self.rate;
         if secs < min_s {
             return Err(format!(
                 "{secs:.1} s of stamped blocks before the run held, under the {min_s:.0} s a line is fitted on"
@@ -323,20 +377,20 @@ impl Ring {
             secs,
             blocks: n,
             before_s: 0.0,
+            cut,
         };
         line.wake_ns = fitted().map(|e| line.wake(e)).fold(f64::INFINITY, f64::min);
         Ok(line)
     }
 
     /// The first journal block of a trip.
-    fn first(&mut self, t: TripNote) -> String {
-        let mut out = format!(
-            "{}: this rig's own block stamps around the step (this rig's only: a remote rig's own stamps are traced on its daemon, which is not told of this step)",
-            t.who
-        );
+    fn first(&mut self, t: TripNote) -> Told {
+        let mut told = Told::new(&t.who, t.first, self.rate);
+        let out = &mut told.text;
+        out.push_str("this rig's own block stamps around the step (this rig's only: a remote rig's own stamps are traced on its daemon, which is not told of this step)");
         let Some(newest) = self.newest().map(|e| e.start) else {
             out.push_str(": not told: no block held");
-            return out;
+            return told;
         };
         let line = match self.fit(t.fit_end) {
             Ok(l) => Line {
@@ -345,7 +399,7 @@ impl Ring {
             },
             Err(why) => {
                 _ = write!(out, ": not told: {why}");
-                return out;
+                return told;
             }
         };
         let now_s = self.secs(newest, t.first) + 1.0 / self.rate;
@@ -361,9 +415,9 @@ impl Ring {
             rows.push(Row::new(at, (at + len).min(now_s)));
             at = ((at + len) / FINE_S).round() * FINE_S;
         }
-        self.header(&mut out, t.first, &line, &rows);
+        self.header(out, t.first, &line, &rows);
         self.fill(&mut rows, &line, t.first);
-        rows.iter().for_each(|r| r.text(&mut out));
+        rows.iter().for_each(|r| r.text(out));
         self.pending = Some(Pending {
             who: t.who,
             first: t.first,
@@ -373,21 +427,14 @@ impl Ring {
             }),
             due: newest + (LATER_S * self.rate) as u64,
         });
-        out
+        told
     }
 
-    /// The second journal block: 1 s rows over what the first could not yet see.
-    fn later(&mut self) -> String {
-        let Some(p) = self.pending.take() else {
-            return String::new();
-        };
-        let mut out = format!(
-            "{}: this rig's own block stamps since the step's first trace, against the same line",
-            p.who
-        );
-        let Some(newest) = self.newest().map(|e| e.start) else {
-            return out;
-        };
+    /// The second journal block: 1 s rows over what the first could not yet see, none when
+    /// there is nothing new; early when `cut_by` another rig's step.
+    fn later(&mut self, cut_by: Option<&str>) -> Option<Told> {
+        let p = self.pending.take()?;
+        let newest = self.newest().map(|e| e.start)?;
         let from = self.secs(p.seen, p.first);
         let to = self.secs(newest, p.first) + 1.0 / self.rate;
         let mut rows = Vec::new();
@@ -396,10 +443,21 @@ impl Ring {
             rows.push(Row::new(at, (at + 1.0).min(to)));
             at += 1.0;
         }
-        self.header(&mut out, p.first, &p.line, &rows);
+        if rows.is_empty() {
+            return None;
+        }
+        let mut told = Told::new(&p.who, p.first, self.rate);
+        let out = &mut told.text;
+        out.push_str(
+            "this rig's own block stamps since the step's first trace, against the same line",
+        );
+        if let Some(who) = cut_by {
+            _ = write!(out, ", cut short by {who}'s step");
+        }
+        self.header(out, p.first, &p.line, &rows);
         self.fill(&mut rows, &p.line, p.first);
-        rows.iter().for_each(|r| r.text(&mut out));
-        out
+        rows.iter().for_each(|r| r.text(out));
+        Some(told)
     }
 
     fn header(&self, out: &mut String, first: u64, line: &Line, rows: &[Row]) {
@@ -421,9 +479,17 @@ impl Ring {
         }
         let ppm = ((line.slope * self.rate / 1e9 - 1.0) * 1e8).round() / 100.0 + 0.0;
         let gap = line.before_s;
+        let cut = if line.cut > 0 {
+            format!(
+                ", only after the last of {} continuity break(s) there ({:.1} s of them remained)",
+                line.cut, line.secs
+            )
+        } else {
+            String::new()
+        };
         _ = write!(
             out,
-            "; line: capture stamp against block index, least squares over {:.1} s ({} blocks) ending {gap:.1} s before 0 (the seconds before the run, as the step's split fits), {ppm:+.2} ppm against nominal; time from 0, the start of the first second whose stamp was beyond the gate; {from:+.1} … {to:+.1} s: {blocks} blocks, {} continuity break(s) (xruns among them); µs, + = this rig's stamp early against the line (a remote capture placed later here, as the split signs it); stamp = capture stamp less the line, min / mean / max; wake = callback time less the line and less its least over the fitted seconds, least late / mean (a wake is only ever late: its least-late value is the honest one); stamp displaced with the wake on the line: the server's filter holds the offset; both displaced: the cycle moved against the sample count",
+            "\nline: capture stamp against block index, least squares over {:.1} s ({} blocks) ending {gap:.1} s before 0 (the seconds before the run, as the step's split fits){cut}, {ppm:+.2} ppm against nominal\ntime from 0, the start of the first second whose stamp was beyond the gate; {from:+.1} … {to:+.1} s: {blocks} blocks, {} continuity break(s) (xruns among them)\nµs, + = early: stamp = the line less the capture stamp, min / mean / max; wake = the line, plus the callback's least lateness over the fitted seconds, less the callback time, least late / mean (a wake is only ever late: its least-late value is the honest one)\nsigned as the split signs this rig's part: a split of \"our capture stamps −69 µs\" reads here as stamp rows about −69\nstamp displaced with the wake on the line: the server's filter holds the offset; both displaced: the cycle moved against the sample count",
             line.secs,
             line.blocks,
             breaks.map_or(0, |(a, b)| b - a),
@@ -431,7 +497,7 @@ impl Ring {
     }
 
     fn fill(&self, rows: &mut [Row], line: &Line, first: u64) {
-        let mut before = 0;
+        let mut before = None;
         let mut k = 0;
         for e in self.iter() {
             let s = self.secs(e.start, first);
@@ -442,9 +508,10 @@ impl Ring {
                 break;
             }
             if s >= rows[k].from_s {
-                rows[k].add(line, e, before);
+                // The ring's oldest block has no block before it to count its break from.
+                rows[k].add(line, e, before.unwrap_or(e.breaks));
             }
-            before = e.breaks;
+            before = Some(e.breaks);
         }
     }
 }

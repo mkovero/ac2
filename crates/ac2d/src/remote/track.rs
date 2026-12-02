@@ -670,19 +670,20 @@ impl RigTrack {
             .feed(servo, stamped, at, index, self.acquired_since_reset);
         self.parts.fed(m, beyond);
         self.last_stamp_at = Some(index);
-        if let Some((stamps, first)) = step {
-            let split = self.parts.split(&stamps);
+        if let Some(found) = step {
+            let split = self.parts.split(&found.stamps);
             let before = self.parts.before_run() as u64 * u64::from(self.rate);
             let (who, fit_end) = (self.who.clone(), index.saturating_sub(before));
             // The second whose stamp was first beyond the gate, from its start.
-            let first = first / u64::from(self.rate) * u64::from(self.rate);
+            let rate = u64::from(self.rate);
+            let first = found.run_from / rate * rate;
             let fit_end = fit_end.min(first);
             self.trip = Some(TripNote {
                 who,
                 first,
                 fit_end,
             });
-            self.step(latest, stamps, split, first);
+            self.step(latest, found.stamps, split, found.outliers_from);
             return;
         }
         let status = servo.status(media_of_index(latest, self.rate));
@@ -696,7 +697,7 @@ impl RigTrack {
             self.rate_ppb = Some((rate_ppm * 1e3).round() as i64);
             self.rate_held = self.engaged;
         }
-        if (self.watch.run_from())
+        if (self.watch.outliers_from())
             .is_some_and(|f| index.saturating_sub(f) as f64 <= DEFER_S * f64::from(self.rate))
         {
             // A stamp of the last few beyond the gate may be a step's ramp starting, which

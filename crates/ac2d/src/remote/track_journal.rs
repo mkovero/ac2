@@ -18,7 +18,8 @@ use super::parts::{FrameParts, HoldSplit};
 pub(super) const HOLD_EACH: usize = 10;
 
 /// A stamp of the step rule's window: where it was fed, what the servo found against the
-/// line as it then stood, and whether the rule counted it beyond the gate.
+/// line as it then stood, and whether that put it beyond the gate. The rule counts it only
+/// when it was, and is beyond the line from before the run as well.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Kept {
     pub(super) index: u64,

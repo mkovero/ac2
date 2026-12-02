@@ -1,7 +1,9 @@
 //! The step rule on scripted stamps: a step keeps its stamps on one side of the line from
 //! before it; a disturbance that comes back does not, however the servo's pulled line
-//! judged them as they came.
+//! judged them as they came. Every step it finds, the rule counting three of four beyond the
+//! gate as they came would find at the same stamp.
 
+use super::step_watch::three_of_four_beyond_as_came;
 use super::*;
 
 impl Sim {
@@ -15,7 +17,9 @@ impl Sim {
     }
 
     /// One second per entry, each second's stamps `late` gates later than the clocks say;
-    /// the second (from 1) at which the stamps were set aside as a step, if any.
+    /// the second (from 1) at whose end the stamps were set aside as a step, if any. A
+    /// second's stamp is fed when the next second's first frame closes it, so a step whose
+    /// third stamp beyond is second `n`'s reads at second `n + 1`.
     fn seconds_late(&mut self, gates: &[f64]) -> Option<usize> {
         let g = self.gate();
         let mut at = None;
@@ -34,14 +38,18 @@ impl Sim {
         s.run(10.0);
         s
     }
+
+    /// The step's stamps beyond the gate as each came, oldest first.
+    fn as_came(&self) -> [bool; STEP_OF as usize] {
+        self.t.step_stamps.kept.map(|k| k.is_some_and(|k| k.beyond))
+    }
 }
 
 /// Two seconds of stamps late, then back (the shape of a transient seen on a rig, as gates:
 /// against the line from before them about +1.6, +3.2, +0.7, −0.9): the servo's line, pulled
-/// by the two late ones, read the fourth beyond on the early side, and the rule that judged
-/// each stamp against the line as it came counted three of four and set the stamps aside.
-/// Against the line from before them the last two are inside: no step, no hold, tracking on.
-/// Failed before the rule took sides.
+/// by the two late ones, reads the fourth beyond on the early side, so three of the four
+/// were beyond the gate as they came. Against the line from before them the last two are
+/// inside: no step, no hold, tracking on.
 #[test]
 fn a_late_pair_that_comes_back_is_no_step() {
     let mut s = Sim::engaged_and_settled();
@@ -54,21 +62,37 @@ fn a_late_pair_that_comes_back_is_no_step() {
     assert_eq!(r.status.mode, Mode::Tracking);
 }
 
+/// Two seconds five gates late, then on time: no step, and once the window is clean of
+/// them no run is left open on their line.
+#[test]
+fn a_late_pair_then_on_time_leaves_no_run_open() {
+    let mut s = Sim::engaged_and_settled();
+    let at = s.seconds_late(&[5.0, 5.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    assert_eq!(at, None, "{:?}", s.report());
+    assert!(!s.t.watch.run_open(), "{:?}", s.t.watch);
+}
+
 /// Three seconds beyond the gate on one side that stay there (decaying slowly) are a step,
-/// either sign: set aside at the third.
+/// either sign: its third stamp, second 3's, is fed as second 4 begins.
 #[test]
 fn three_lasting_stamps_on_one_side_are_a_step_either_sign() {
     for sign in [1.0, -1.0] {
         let mut s = Sim::engaged_and_settled();
         let at = s.seconds_late(&[2.5, 2.4, 2.3, 2.2].map(|g| sign * g));
         assert_eq!(at, Some(4), "{sign}: {:?}", s.report());
+        assert!(
+            three_of_four_beyond_as_came(&s.as_came()),
+            "{:?}",
+            s.as_came()
+        );
     }
 }
 
-/// A step of either sign trips at the third second after it, as under the rule that judged
-/// each stamp as it came: the line from before the run changes nothing for a step.
+/// A step of either sign is set aside at its third stamp, second 3's, fed as second 4
+/// begins: each of its stamps is beyond the gate as it came and against the line from
+/// before it alike.
 #[test]
-fn a_true_step_trips_at_its_third_second_either_sign() {
+fn a_true_step_trips_at_its_third_stamp_either_sign() {
     for sign in [1.0, -1.0] {
         let mut s = Sim::engaged_and_settled();
         let at = s.seconds_late(&[sign * 6.0; 6]);
@@ -86,8 +110,7 @@ fn a_late_pair_into_a_step_the_same_way_still_trips() {
 }
 
 /// Stamps beyond the gate by turns either side: each side of the line from before them,
-/// never three on one. Under the rule that took no sides, three of four beyond tripped at the
-/// third. Failed before the rule took sides.
+/// never three on one, so no step, though three of four lie beyond the gate.
 #[test]
 fn stamps_beyond_by_turns_either_side_are_no_step() {
     let mut s = Sim::engaged_and_settled();
@@ -96,4 +119,146 @@ fn stamps_beyond_by_turns_either_side_are_no_step() {
     s.run(20.0);
     let r = s.report();
     assert!(r.engaged && !r.stepped && r.reacquired == 0, "{r:?}");
+}
+
+/// Minutes of a stamp beyond the gate every third second, then a step of 2.5 gates: the run
+/// the outliers keep opening is judged on a line at most eight stamps old, so the step is
+/// set aside at its third stamp, the run's first stamp the step's own. (A step of 1.5 gates
+/// the servo takes as phase, with or without the outliers: only its first stamp is beyond
+/// the gate as it came, the line pulling towards it.)
+#[test]
+fn a_step_after_minutes_of_outliers_trips_on_a_recent_line() {
+    let mut s = Sim::engaged_and_settled();
+    s.run_with_outliers(180);
+    assert!(!s.report().stepped, "{:?}", s.report());
+    let from = s.latest();
+    let at = s.seconds_late(&[2.5; 6]);
+    assert_eq!(at, Some(4), "{:?}", s.report());
+    let trip = s.t.take_trip().expect("a trip");
+    assert!(
+        trip.first + u64::from(RATE) >= from && trip.first <= from + u64::from(RATE),
+        "{trip:?} from {from}"
+    );
+}
+
+/// The remote rate moving by 0.8 ppm under a stamp beyond the gate every third second: the
+/// servo follows the rate; no run's line lasts long enough for the rate to carry the
+/// stamps past it, so nothing is set aside.
+#[test]
+fn a_slow_rate_change_under_outliers_is_no_step() {
+    let mut s = Sim::engaged_and_settled();
+    s.run_with_outliers(30);
+    s.step(7.8);
+    s.run_with_outliers(180);
+    let r = s.report();
+    assert!(!r.stepped && r.reacquired == 0, "{r:?}");
+}
+
+/// A step's placement is unvouched back to where it can have begun, counted from the first
+/// stamp beyond the gate as it came (fed at its second's newest capture, near the second's
+/// end), not from the start of its second.
+#[test]
+fn a_step_unvouches_from_its_first_stamp_as_it_came() {
+    let mut s = Sim::engaged_and_settled();
+    let at = s.latest();
+    s.seconds_late(&[6.0; 6]);
+    let vouched = s.t.vouched.expect("vouched");
+    let first = vouched + (STEP_REACH_S * f64::from(RATE)) as u64;
+    assert!(
+        first > at + u64::from(RATE) / 2 && first <= at + u64::from(RATE),
+        "{first} for a step from {at}"
+    );
+}
+
+/// xorshift64: the sequences repeat from their seeds.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    fn sign(&mut self) -> f64 {
+        if self.next() < 0.5 { -1.0 } else { 1.0 }
+    }
+}
+
+/// Every step the rule finds is one the rule counting three of four beyond the gate as they
+/// came, sign and line aside, finds at the same stamp on the same stamps: scripted shapes,
+/// and seeded random seconds over the configured stamp noise (a spike of 1–6 gates either
+/// way one second in seven; a level of 1–8 gates either way, kept 1–8 s, one in thirty).
+#[test]
+fn every_step_found_is_three_of_four_beyond_as_they_came() {
+    let mut scripted: Vec<Vec<f64>> = vec![
+        vec![1.6, 3.2, 0.7, -0.9],
+        vec![1.6, 3.2, 1.1, 0.0],
+        vec![5.0, 5.0, 0.0, 0.0],
+        vec![2.5, 2.4, 2.3, 2.2],
+        vec![-2.5, -2.4, -2.3, -2.2],
+        vec![1.5; 6],
+        vec![1.2; 6],
+        vec![3.0, -3.0, 3.0, -3.0, 3.0, -3.0],
+        vec![1.6, 3.2, 6.0, 6.0, 6.0],
+        vec![6.0; 6],
+        vec![-6.0; 6],
+    ];
+    for v in &mut scripted {
+        v.extend([0.0; 70]);
+    }
+    let mut sequences = 0;
+    let (mut steps, mut seen) = (0, 0);
+    let mut check = |s: &mut Sim, gates: &[f64]| {
+        sequences += 1;
+        let g = s.gate();
+        let mut stepped = false;
+        for late in gates {
+            s.run_late(1.0, late * g);
+            let now = s.report().stepped;
+            if now && !stepped {
+                steps += 1;
+                assert!(
+                    three_of_four_beyond_as_came(&s.as_came()),
+                    "{gates:?}: {:?}",
+                    s.t.step_stamps
+                );
+            }
+            seen += 1;
+            stepped = now;
+        }
+    };
+    for gates in &scripted {
+        check(&mut Sim::engaged_and_settled(), gates);
+    }
+    for seed in 1..=40u64 {
+        let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let mut s = Sim::noisy(7.0, 256, seed);
+        s.engage();
+        s.run(10.0);
+        let (mut level, mut left) = (0.0, 0u32);
+        let gates: Vec<f64> = (0..150)
+            .map(|_| {
+                if left == 0 {
+                    level = 0.0;
+                    if rng.next() < 1.0 / 30.0 {
+                        level = rng.sign() * (1.0 + 7.0 * rng.next());
+                        left = 1 + (rng.next() * 8.0) as u32;
+                    }
+                } else {
+                    left -= 1;
+                }
+                let spike = if rng.next() < 1.0 / 7.0 {
+                    rng.sign() * (1.0 + 5.0 * rng.next())
+                } else {
+                    0.0
+                };
+                level + spike
+            })
+            .collect();
+        check(&mut s, &gates);
+    }
+    println!("{sequences} sequences, {seen} seconds, {steps} steps found");
+    assert!(steps >= 10, "{steps} steps in {sequences} sequences");
 }

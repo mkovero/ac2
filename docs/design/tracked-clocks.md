@@ -561,13 +561,21 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   (`one_stamp_beyond_the_gate_is_no_step`); not strictly three in a row: a ramp stamp can
   fall inside. One side, against the line from before: once acquired, the servo takes a
   stamp beyond its gate at a limited weight rather than dropping it, so two late seconds pull
-  its line and the next good stamp reads beyond on the *other* side of the pulled line. A
-  rule judging each stamp as it came counted that one too, and two late seconds that came
-  back tripped a minute's hold (`a_late_pair_that_comes_back_is_no_step`). A step displaces
-  every later stamp to one side of the line from before it; a disturbance that comes back
-  leaves stamps on both sides of a line it pulled, and against the line from before it the
-  ones after it read back inside. A true step trips at the same second as when each stamp
-  was judged as it came, either sign (`remote/track_step_tests.rs`). The servo's line from
+  its line and the next good stamp reads beyond on the *other* side of the pulled line.
+  Counting that one too would trip a minute's hold on two late seconds that came back
+  (`a_late_pair_that_comes_back_is_no_step`). A step displaces every later stamp to one side
+  of the line from before it; a disturbance that comes back leaves stamps on both sides of a
+  line it pulled, and against the line from before it the ones after it read back inside. A
+  stamp counts only when it was beyond the gate as it came *and* is beyond the line from
+  before the run on the newest stamp's side, so the rule trips only where three of four
+  beyond as they came would, at the same stamp: never sooner, never on more
+  (`every_step_found_is_three_of_four_beyond_as_they_came`, 51 scripted and seeded-random
+  sequences). A large step, every stamp beyond both ways, trips at its third stamp either
+  sign. The line from before the run is dropped after `2 × STEP_OF` stamps, a later stamp
+  beyond opening a new run on a newer line: an old line's gate has widened with the time it
+  coasted, and a rate the servo has since followed would carry steady stamps past it. The
+  placement is unvouched from the first stamp beyond the gate as it came, `STEP_REACH_S`
+  before it. The servo's line from
   before the run is put back (`Servo::snapshot` / `restore`: the handed positions continue and
   steer back to it), so no stamp of the ramp is taken for rate (simulated: the rate back to
   7.000 ppm after it had been pulled to 5.4 by three ramp stamps; fewer than four kept, the
@@ -673,7 +681,15 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   1 s rows for the rest of 10 s either side, and 10 s into the hold the seconds the first
   could not yet see. Each row gives the capture stamp's min / mean / max and the wake's
   least-late value and mean, the wake less its constant offset over the fitted seconds,
-  with any xrun. Reading the trace: the capture stamp is the audio server's filtered
+  with any xrun, signed as the split signs this rig's part (+ = early: a split of "our
+  capture stamps −69 µs" reads as stamp rows about −69). A continuity break in the seconds
+  before the run can move the stamps against the sample count, so the line is fitted only
+  after the last one there, the header saying so, or not at all with under 4 s left. Each
+  line is its own journal event, prefixed `<rig>: step at <s> s:` so one search gives the
+  block; a second rig's trip gives the first's later block early, cut short. The block
+  index a row is placed by only grows within a stream (a counter going back continues from
+  the next index, flagged), and the ring is the fan-out run's, new with each stream open.
+  Reading the trace: the capture stamp is the audio server's filtered
   cycle time, the wake an unfiltered read of the same clock, and a wake is only ever late.
   The stamp displaced while the wake's least-late value stays on the line: the server's own
   smoothing holds the offset, and the cycle never moved. Both displaced alike: the cycle's

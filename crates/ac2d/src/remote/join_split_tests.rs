@@ -232,7 +232,7 @@ fn a_second_trip_soon_after_a_hold_fits_only_on_seconds_since() {
 #[test]
 fn a_step_of_our_stamps_hands_the_fan_out_a_trip_its_trace_reads() {
     let moved = std::cell::Cell::new(0..0);
-    let (_, mut p) = split_of(
+    let (s, mut p) = split_of(
         |p, r| {
             moved.set(r.clone());
             p.our_stamps = Some((r, MOVE_NS));
@@ -272,7 +272,11 @@ fn a_step_of_our_stamps_hands_the_fan_out_a_trip_its_trace_reads() {
         trace.block(&b);
         start = end;
     }
-    let text = trace.trip_text(t.clone());
+    let told = trace.trip_text(t.clone());
+    let [told] = &told[..] else {
+        panic!("one block: {told:?}");
+    };
+    let text = &told.text;
     println!("{text}");
     let row = |at: &str| {
         text.lines()
@@ -290,5 +294,17 @@ fn a_step_of_our_stamps_hands_the_fan_out_a_trip_its_trace_reads() {
     assert!(
         row("+3.0 s").contains("stamp -300 / -300 / -300   wake +0 / +0"),
         "{text}"
+    );
+    // The split's figure for this rig's stamps and the trace's rows: one sign, one size.
+    let ours = parts_us(&s)[3];
+    let mean: f64 = row("+3.0 s")
+        .split(" / ")
+        .nth(1)
+        .and_then(|m| m.trim().parse().ok())
+        .unwrap_or_else(|| panic!("a mean: {text}"));
+    assert!(
+        (ours - mean).abs() < 5.0,
+        "split {ours} µs, trace {mean} µs: {}",
+        s.text()
     );
 }
