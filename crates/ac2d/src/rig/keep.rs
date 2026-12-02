@@ -121,6 +121,7 @@ impl RigStore {
     ) {
         match keep_copy(path, "damaged", text, now_s(), true) {
             Ok(to) => {
+                self.damaged_in_place.set(true);
                 if let Err(e) = self.write(s, true) {
                     reason += &format!(
                         "; it may not have been replaced ({}): if not, the damaged file stays \

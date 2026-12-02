@@ -61,7 +61,10 @@ fn the_damaged_copy(dir: &Path, bytes: &[u8]) -> PathBuf {
 /// reported as where it is; a second start reads the same and adds nothing.
 fn opens_and_replaces(dir: &Path, damaged: &[u8], want: &RigSettings) {
     let p = dir.join("rig.json");
+    let prev = std::fs::read(dir.join("rig.json.prev")).ok();
     let (mut store, s) = RigStore::open(&p);
+    // The previous copy is the good one read, never replaced by the damaged text.
+    assert_eq!(std::fs::read(dir.join("rig.json.prev")).ok(), prev);
     assert_eq!(&s, want);
     let d = store.take_damage().unwrap();
     let to = the_damaged_copy(dir, damaged);
@@ -205,4 +208,36 @@ fn a_damaged_file_that_cannot_be_kept_stays_and_nothing_is_stored() {
     assert_eq!(d.set_aside_as, None);
     assert_eq!(std::fs::read(&p).unwrap(), TORN);
     assert_eq!(names(dir.path()), ["rig.json.prev"]);
+}
+
+/// A failed replacement leaves the damaged file in place: a later write while the store
+/// is open still never keeps it as the previous copy, which stays the good one.
+#[cfg(unix)]
+#[test]
+fn a_later_write_never_keeps_the_damaged_file_as_the_previous_copy() {
+    let mut held = settings(-30.0);
+    held.outputs[0].label = Some("Sub".into());
+    for damaged in [lost_outputs(&held), TORN.to_vec()] {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("rig.json");
+        let prev = dir.path().join("rig.json.prev");
+        let good = file::write(&settings(-60.0)).unwrap();
+        std::fs::write(&p, &damaged).unwrap();
+        std::fs::write(&prev, &good).unwrap();
+        std::fs::write(dir.path().join("rig.json.damaged-1"), &damaged).unwrap();
+        if !read_only(dir.path()) {
+            writable(dir.path());
+            return;
+        }
+        let (store, s) = RigStore::open(&p);
+        writable(dir.path());
+        assert_eq!(std::fs::read(&p).unwrap(), damaged);
+        store.persist(&s).unwrap();
+        assert_eq!(std::fs::read(&prev).unwrap(), good);
+        assert_eq!(on_disk(&p), s);
+        // Once written, writes keep the previous copy as usual (a higher level here, so
+        // the copy is the file it replaces).
+        store.persist(&settings(-20.0)).unwrap();
+        assert_eq!(on_disk(&prev), s);
+    }
 }

@@ -118,7 +118,10 @@ level cannot be read (missing, or written twice with one value not a level) hold
 the start is quiet. If the original cannot be copied (disk full, directory not writable),
 `rig.json` is left as it is and the upgrade is in force in memory only, reported as a
 damaged file that is not stored: every settings change is refused, a lowering of the max
-level too, until space is freed and ac2d restarted. Any other format change: the old file is set aside
+level too, until space is freed and ac2d restarted. A damaged current-version `rig.json` (torn,
+or a part lost) that cannot be copied to `rig.json.damaged-<time>` is the same not-stored case:
+what was recovered is in force and every change is refused until space is freed and ac2d
+restarted. Any other format change: the old file is set aside
 as `rig.json.v<N>` / `calibrations.json.v<N>` (`-<unix time>` appended when that name is
 taken; N the old format; never deleted) and nothing is read from it. When a converter for
 that change exists (PROTO 106: *Deploying PROTO 106* below), stop the daemon, convert the set-aside file, put it back under

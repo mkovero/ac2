@@ -1,7 +1,8 @@
 //! State files found damaged at start. A standalone meter is power-cut every night: any file
 //! may come back torn, zero-length or garbage, and the daemon must start and meter anyway.
 //! A damaged file is set aside (`<name>.damaged-<time>`, never deleted), its backup copy
-//! read instead where one is kept, logged as an error and listed in the rig entity
+//! read instead where one is kept (the rig settings keep theirs by copy and replace the
+//! file in place instead: `rig::keep`), logged as an error and listed in the rig entity
 //! (`Rig::damaged_files`) for clients.
 
 use std::path::{Path, PathBuf};

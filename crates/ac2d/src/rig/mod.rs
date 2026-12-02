@@ -128,6 +128,10 @@ pub(crate) struct RigStore {
     /// The max level the file on disk holds, as last read whole or written: `None` when
     /// the file was missing, set aside, recovered or salvaged and not written since.
     stored: std::cell::Cell<Option<f64>>,
+    /// The file on disk is damaged (kept as a copy, its replacement not yet written): it is
+    /// never kept as the previous copy, so every write is [`Self::write`]'s damaged one
+    /// until one succeeds.
+    damaged_in_place: std::cell::Cell<bool>,
     /// What a write puts in the file's max level.
     level: LevelWrites,
 }
@@ -137,8 +141,9 @@ pub(crate) struct RigStore {
 enum ReadOnly {
     /// The file could not be read: a write would replace what was not read.
     Unreadable(String),
-    /// The file was upgraded and is in force, but its original could not be kept beside
-    /// it: a write would replace the only copy of the original.
+    /// The file was upgraded, or recovered from damage, and is in force, but its original
+    /// (the old format's, or the damaged file) could not be kept beside it: a write would
+    /// replace the only copy of it.
     NotStored(String),
 }
 
@@ -163,6 +168,7 @@ impl RigStore {
             upgrade: upgrade::upgrade,
             damage: None,
             stored: std::cell::Cell::new(None),
+            damaged_in_place: std::cell::Cell::new(false),
             level: LevelWrites::InForce,
         }
     }
@@ -218,6 +224,7 @@ impl RigStore {
             upgrade,
             damage: None,
             stored: std::cell::Cell::new(None),
+            damaged_in_place: std::cell::Cell::new(false),
             level: LevelWrites::InForce,
         };
         let text = match std::fs::read(path) {
@@ -312,7 +319,7 @@ impl RigStore {
     /// Writes `s` atomically. `Err` (the store read-only, or a write failed) leaves the file
     /// as it was, and the caller changes nothing.
     pub(crate) fn persist(&self, s: &RigSettings) -> Result<(), ProtoError> {
-        self.write(s, false)
+        self.write(s, self.damaged_in_place.get())
     }
 
     /// [`Self::persist`]; `damaged`: the file now there is damaged and kept elsewhere, so it
@@ -368,6 +375,7 @@ impl RigStore {
         } else {
             crate::damage::write_with_prev(path, &text).map_err(failed)?;
         }
+        self.damaged_in_place.set(false);
         self.stored.set(s.ceiling_dbfs);
         Ok(())
     }
