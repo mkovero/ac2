@@ -70,6 +70,11 @@ pub(crate) struct ResumeRun {
     write_at: Option<Instant>,
     /// Writes of `wanted` failed in a row.
     write_failures: u32,
+    /// A write made within a commit changed what the state should say: published on the
+    /// next tick.
+    publish_due: bool,
+    /// Set while a commit runs the rig meters' part: no commit may nest in it.
+    pub(crate) in_commit: bool,
     /// Who opened the stream open now.
     pub(crate) opener: Opener,
     /// The next attempt to reopen the stored stream, and its number.
@@ -93,6 +98,8 @@ impl ResumeRun {
             not_stored: None,
             write_at: None,
             write_failures: 0,
+            publish_due: false,
+            in_commit: false,
             opener: Opener::Client,
             retry: None,
             window_end: Instant::now() + window,
@@ -165,6 +172,7 @@ impl Control {
     /// The resume's part of the rig as the state shows it, committed when it changed:
     /// it is not a setting a client sets, so `rig.rev` stays.
     fn publish_resume(&mut self) {
+        debug_assert!(!self.rig.resume.in_commit, "a commit nested in a commit");
         let r = &self.rig.resume;
         let stream = r.disk.on.then(|| r.disk.stream.clone()).flatten();
         let (not_stored, progress) = (r.not_stored.clone(), r.progress.clone());
@@ -183,25 +191,52 @@ impl Control {
     }
 
     /// Writes the rig settings `s`; what the file then holds to resume is what the state
-    /// says it holds. Every write of the rig settings goes through here.
+    /// says it holds. Every write of the rig settings goes through here or
+    /// [`Self::persist_rig_in_commit`], or is a level write followed by
+    /// [`Self::rig_written`].
     pub(super) fn persist_rig(&mut self, s: &RigSettings) -> Result<(), ProtoError> {
         self.rig.settings.persist(s)?;
-        let r = &mut self.rig.resume;
-        r.disk = Kept {
+        self.rig_written(s);
+        Ok(())
+    }
+
+    /// [`Self::persist_rig`] from within a commit, which must not commit again (a nested
+    /// event would take the rev its caller counted on): the state follows on the next tick.
+    pub(super) fn persist_rig_in_commit(&mut self, s: &RigSettings) -> Result<(), ProtoError> {
+        self.rig.settings.persist(s)?;
+        self.note_written(s);
+        self.rig.resume.publish_due = true;
+        Ok(())
+    }
+
+    /// After `s` was written to the rig settings file: what it holds to resume, in the
+    /// state.
+    pub(super) fn rig_written(&mut self, s: &RigSettings) {
+        self.note_written(s);
+        self.publish_resume();
+    }
+
+    /// `s` is on disk: the marker goes once the file holds what is in force.
+    fn note_written(&mut self, s: &RigSettings) {
+        self.rig.resume.disk = Kept {
             on: s.resume_at_start,
             stream: s.resume_stream.clone(),
         };
+        self.heal_if_stored();
+    }
+
+    /// Clears the not-stored marker when the file holds what is in force.
+    fn heal_if_stored(&mut self) {
+        let r = &mut self.rig.resume;
         if r.disk == r.wanted && r.not_stored.is_some() {
             r.not_stored = None;
             r.write_at = None;
             r.write_failures = 0;
             tracing::info!(
                 target: crate::AUDIT_TARGET,
-                "resume stream at start: the change not stored before is stored now"
+                "resume stream at start: the file holds the stream to resume in force again"
             );
         }
-        self.publish_resume();
-        Ok(())
     }
 
     /// Keeps `k` in force and writes it unless the file holds it already. A failed write
@@ -210,7 +245,11 @@ impl Control {
     fn store_resume(&mut self, k: Kept) -> Result<(), String> {
         self.rig.resume.wanted = k;
         let r = &self.rig.resume;
-        if r.wanted == r.disk && r.not_stored.is_none() {
+        if r.wanted == r.disk {
+            // The file holds it already (a close not written, then the same stream opened
+            // again): nothing to write, nothing missing.
+            self.heal_if_stored();
+            self.publish_resume();
             return Ok(());
         }
         let what = r
@@ -519,7 +558,8 @@ impl Control {
     /// When the control loop must wake for the resume: an attempt, or a write again.
     pub(super) fn resume_due(&self) -> Option<Instant> {
         let r = &self.rig.resume;
-        [r.retry.map(|(at, _)| at), r.write_at]
+        let publish = r.publish_due.then(Instant::now);
+        [r.retry.map(|(at, _)| at), r.write_at, publish]
             .into_iter()
             .flatten()
             .min()
@@ -527,6 +567,9 @@ impl Control {
 
     /// A write again of a change not stored, and the next attempt, when due.
     pub(super) fn resume_tick(&mut self, now: Instant) {
+        if std::mem::take(&mut self.rig.resume.publish_due) {
+            self.publish_resume();
+        }
         if self.rig.resume.write_at.is_some_and(|at| now >= at) {
             let k = self.rig.resume.wanted.clone();
             let _ = self.store_resume(k);

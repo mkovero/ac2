@@ -195,13 +195,14 @@ impl RigStore {
     /// it. A level below `in_force` that cannot be stored (the store read-only, or the
     /// write failing) is taken for this run anyway, with a warning: a lower level is always
     /// safe, and refusing it would keep the outputs louder than asked. The next start does
-    /// not know of it. Anything else that cannot be stored is refused.
-    pub(crate) fn store_level(&self, s: &RigSettings, in_force: f64) -> Result<(), ProtoError> {
+    /// not know of it. Anything else that cannot be stored is refused. `Ok(true)` when the
+    /// file was written.
+    pub(crate) fn store_level(&self, s: &RigSettings, in_force: f64) -> Result<bool, ProtoError> {
         if self.level != LevelWrites::InForce {
-            return Ok(());
+            return Ok(false);
         }
         let Err(e) = self.persist(s) else {
-            return Ok(());
+            return Ok(true);
         };
         let lowering = s.ceiling_dbfs.is_some_and(|l| l < in_force);
         let (true, Some(path)) = (lowering, &self.path) else {
@@ -228,7 +229,7 @@ impl RigStore {
                 .map_or_else(|| "none".to_owned(), |l| format!("{l:.1} dBFS")),
             path.display()
         );
-        Ok(())
+        Ok(false)
     }
 
     /// The max level the file on disk holds, as last read whole or written; `None` when

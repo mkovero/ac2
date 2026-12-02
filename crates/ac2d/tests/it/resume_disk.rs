@@ -255,3 +255,52 @@ fn a_start_that_cannot_write_resumes_nothing() {
 fn rig_json_at(dir: &Path) -> serde_json::Value {
     crate::rig_meas::rig_json(dir)
 }
+
+/// A close not written, then the same stream opened again before anything was written:
+/// the file holds it already, so nothing is missing and nothing warns.
+#[test]
+fn the_same_stream_opened_again_needs_no_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _backend) = start("resume-disk-same", dir.path());
+    let (mut c, _sub) = connect(&h, &[]);
+    resume(&mut c, true);
+    c.ok(Command::StreamOpen { config: full() });
+    let stored = open_now(&mut c);
+    let Some(ro) = read_only(dir.path()) else {
+        return;
+    };
+    assert!(not_stored(&warned(&mut c, Command::StreamClose)));
+    assert!(warned(&mut c, Command::StreamOpen { config: full() }).is_empty());
+    let st = c.state();
+    assert_eq!(st.rig.resume_not_stored, None);
+    assert_eq!(st.rig.resume_stream, Some(stored));
+    ro.lift();
+    drop(c);
+    h.shutdown();
+}
+
+/// A rig meter's change written while a close waits to be written writes the close too
+/// (within the commit of the meter's change, which commits nothing more): the state says
+/// so right after.
+#[test]
+fn a_rig_meter_write_heals_a_close_not_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _backend) = start("resume-disk-meter", dir.path());
+    let (mut c, _sub) = connect(&h, &[]);
+    resume(&mut c, true);
+    c.ok(Command::StreamOpen { config: full() });
+    let Some(ro) = read_only(dir.path()) else {
+        return;
+    };
+    assert!(not_stored(&warned(&mut c, Command::StreamClose)));
+    ro.lift();
+    c.ok(Command::MeasCreate {
+        config: crate::rig_meas::rig_meter("Stage"),
+    });
+    assert_eq!(on_disk(dir.path()), None, "written with the meter");
+    until(&mut c, "the state follows", |st| {
+        st.rig.resume_not_stored.is_none() && st.rig.resume_stream.is_none()
+    });
+    drop(c);
+    h.shutdown();
+}

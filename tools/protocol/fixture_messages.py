@@ -1217,4 +1217,22 @@ def events():
                 },
             },
         },
+        {
+            "kind": "rig",
+            "rev": 111,
+            "payload": {
+                **RIG,
+                "resume_not_stored": "Read-only file system (os error 30)",
+                "resume_progress": {
+                    "type": "waiting",
+                    "window_s": 120,
+                    "error": "no such device",
+                },
+            },
+        },
+        {
+            "kind": "rig",
+            "rev": 112,
+            "payload": {**RIG, "resume_progress": {"type": "idle"}},
+        },
     ]

@@ -571,8 +571,15 @@ impl Control {
             // The stream reopens without generator routes: nothing is armed after a load.
             // A device that fails to reopen leaves the stream open with its audio stopped
             // and being reopened (`reopen_at`); the saved state still loads.
-            if let Err(e) = self.reopen_at(&[], epoch) {
-                tracing::warn!("session load: the audio stream did not reopen: {}", e.msg);
+            match self.reopen_at(&[], epoch) {
+                // A client's load reopened the stream with the session's remote inputs: the
+                // stream to resume moves with it. One that did not reopen never opened as
+                // loaded, and the stored stream stays.
+                Ok(_) if client.is_some() => self.resume_follow(mark),
+                Ok(_) => {}
+                Err(e) => {
+                    tracing::warn!("session load: the audio stream did not reopen: {}", e.msg);
+                }
             }
         } else if self.audio_recovery.is_some() {
             // The stream's audio is stopped: it stays open and keeps being reopened, now in
@@ -696,10 +703,6 @@ impl Control {
         }
         self.load_walks(data.walks, data.plans);
         self.prune_layouts();
-        // A client's load may reopen the stream with the session's remote inputs.
-        if client.is_some() {
-            self.resume_follow(mark);
-        }
         Ok(epoch)
     }
 }

@@ -21,15 +21,22 @@ pub(super) fn cue_chip(ui: &mut egui::Ui, s: CueState, theme: &Theme) -> egui::R
     ui.add(egui::Label::new(t).selectable(false))
 }
 
+/// The page for the daemon's `state` (`None` before its first state: the defaults).
 pub(super) fn rig_page(
     ui: &mut egui::Ui,
     s: &Settings,
-    rig: &Rig,
-    meters: &[&ac2_proto::model::Measurement],
+    state: Option<&ac2_proto::model::State>,
     theme: &Theme,
     ch: &Chrome,
     msg: &mut Option<Msg>,
 ) {
+    let fallback = Rig::default();
+    let rig = state.map_or(&fallback, |d| &d.rig);
+    let open = state.is_some_and(|d| d.stream.open.is_some());
+    let meters: Vec<&ac2_proto::model::Measurement> = state
+        .map(|d| d.measurements.iter().filter(|m| osc::on_rig(m)).collect())
+        .unwrap_or_default();
+    let meters = &meters[..];
     let p = &s.rig;
     for row in RigRow::ALL {
         let focused = p.focus == row;
@@ -69,7 +76,7 @@ pub(super) fn rig_page(
                     let on = rig.resume_stream_at_start;
                     let r = ui.add(egui::Button::selectable(
                         focused,
-                        RichText::new(osc::resume_text(rig)).color(ch.text),
+                        RichText::new(osc::resume_text(rig, open)).color(ch.text),
                     ));
                     if focused {
                         super::settings::reveal_focused(&r);

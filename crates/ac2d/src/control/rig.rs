@@ -73,13 +73,13 @@ impl Control {
             // A read-only store cannot keep it, and it is in force already: nothing to do.
             if self.rig.settings.stored_ceiling() != Some(new) && self.rig.settings.check().is_ok()
             {
-                self.rig.settings.store_level(
-                    &RigSettings {
-                        ceiling_dbfs: Some(new),
-                        ..self.rig_settings_now()
-                    },
-                    old,
-                )?;
+                let s = RigSettings {
+                    ceiling_dbfs: Some(new),
+                    ..self.rig_settings_now()
+                };
+                if self.rig.settings.store_level(&s, old)? {
+                    self.rig_written(&s);
+                }
             }
             return Ok(ReplyBody::Generator(self.store.state().generator.clone()));
         }
@@ -104,13 +104,14 @@ impl Control {
         // Kept first: a level that would quietly come back different after a restart is
         // worse than a refused change. A lowering that cannot be stored is the exception
         // (`store_level`): louder than asked is worse than a lowering lost at a restart.
-        self.rig.settings.store_level(
-            &RigSettings {
-                ceiling_dbfs: Some(new),
-                ..self.rig_settings_now()
-            },
-            old,
-        )?;
+        let s = RigSettings {
+            ceiling_dbfs: Some(new),
+            ..self.rig_settings_now()
+        };
+        let written = self.rig.settings.store_level(&s, old)?;
+        if written {
+            self.rig_written(&s);
+        }
         self.s.ceiling_dbfs = new;
         self.s.max_level = peak;
         if let Some(rt) = &self.stream {

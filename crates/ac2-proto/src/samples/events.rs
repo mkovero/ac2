@@ -209,5 +209,23 @@ pub fn events() -> Vec<Event> {
                 ..rig()
             }),
         ),
+        ev(
+            111,
+            Change::Rig(Rig {
+                resume_not_stored: Some("Read-only file system (os error 30)".into()),
+                resume_progress: ResumeProgress::Waiting {
+                    window_s: 120,
+                    error: "no such device".into(),
+                },
+                ..rig()
+            }),
+        ),
+        ev(
+            112,
+            Change::Rig(Rig {
+                resume_progress: ResumeProgress::Idle,
+                ..rig()
+            }),
+        ),
     ]
 }

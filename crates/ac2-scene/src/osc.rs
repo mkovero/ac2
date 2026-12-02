@@ -315,9 +315,10 @@ pub fn stream_short(c: &StreamConfig) -> String {
     s
 }
 
-/// The stored stream's attempts in this run, `None` when there are none to tell (resumed,
-/// nothing to resume, or a client opened or closed a stream since).
-pub fn resume_progress_text(rig: &Rig) -> Option<String> {
+/// The stored stream's attempts in this run, with a stream open now (`open`) or not;
+/// `None` when there are none to tell (resumed, nothing to resume, or a client opened or
+/// closed a stream since).
+pub fn resume_progress_text(rig: &Rig, open: bool) -> Option<String> {
     let dev = rig
         .resume_stream
         .as_ref()
@@ -332,6 +333,13 @@ pub fn resume_progress_text(rig: &Rig) -> Option<String> {
             capture_only: false,
         } => Some(format!(
             "not resumed: {dev} did not open ({error}); open the stream by hand"
+        )),
+        ResumeProgress::NotResumed {
+            error,
+            capture_only: true,
+        } if !open => Some(format!(
+            "not resumed: {dev} did not open ({error}); the monitor opens it capture-only when \
+             the device comes"
         )),
         ResumeProgress::NotResumed {
             error,
@@ -357,8 +365,8 @@ fn not_stored_text(rig: &Rig) -> Option<String> {
 }
 
 /// The resume-stream-at-start choice as shown: what a restart reopens, as the rig settings
-/// file holds it, and this run's attempts.
-pub fn resume_text(rig: &Rig) -> String {
+/// file holds it, and this run's attempts (`open`: a stream is open now).
+pub fn resume_text(rig: &Rig, open: bool) -> String {
     let on = if rig.resume_stream_at_start {
         "on"
     } else {
@@ -373,7 +381,7 @@ pub fn resume_text(rig: &Rig) -> String {
             }
         }
     });
-    match resume_progress_text(rig) {
+    match resume_progress_text(rig, open) {
         Some(p) => format!("{on}: {p}; {stored}"),
         None => format!("{on}: {stored}"),
     }
@@ -383,6 +391,7 @@ pub fn resume_text(rig: &Rig) -> String {
 /// when closed or replaying), with this run's attempts; `None` when it opens nothing and
 /// nothing is being tried.
 pub fn at_start_text(rig: &Rig, open: Option<&OpenStream>) -> Option<String> {
+    let progress = resume_progress_text(rig, open.is_some());
     let open = open.map(OpenStream::as_opened);
     let open = open.as_ref();
     let monitor = rig.monitor_at_start;
@@ -401,7 +410,7 @@ pub fn at_start_text(rig: &Rig, open: Option<&OpenStream>) -> Option<String> {
         _ if monitor => Some("capture only for the rig meters (monitor)".to_owned()),
         _ => None,
     };
-    match (resume_progress_text(rig), reopens) {
+    match (progress, reopens) {
         (Some(p), Some(r)) => Some(format!("{p}; {r}")),
         (p, r) => p.or(r),
     }
@@ -592,7 +601,7 @@ mod tests {
         let now = ac2_proto::units::WallNs(1_790_000_000_000_000_000);
         let mut rig = Rig::default();
         assert_eq!(
-            resume_text(&rig),
+            resume_text(&rig, false),
             "off: a restart does not reopen the stream"
         );
         assert_eq!(at_start_text(&rig, None), None);
@@ -603,7 +612,7 @@ mod tests {
         );
         rig.resume_stream_at_start = true;
         assert_eq!(
-            resume_text(&rig),
+            resume_text(&rig, false),
             "on: nothing to resume (no stream open, or closed)"
         );
         assert_eq!(
@@ -617,7 +626,7 @@ mod tests {
         );
         rig.resume_stream = Some(stream());
         assert_eq!(
-            resume_text(&rig),
+            resume_text(&rig, false),
             "on: a restart reopens hw:UMC1820 (out: default device) · 3 in · 2 out · loopback, \
              generator disarmed"
         );
@@ -667,7 +676,7 @@ mod tests {
             error: "no such device".into(),
         };
         assert_eq!(
-            resume_text(&rig),
+            resume_text(&rig, false),
             "on: resuming: waiting for hw:UMC1820, up to 120 s after the start (no such \
              device); a restart reopens hw:UMC1820 · 3 in · 2 out · loopback, generator disarmed"
         );
@@ -682,13 +691,32 @@ mod tests {
                  hand; reopens hw:UMC1820 · 3 in · 2 out · loopback (resume)"
             )
         );
+        // Given up with the monitor's attempts taking over: not done until it opens.
+        rig.resume_progress = ResumeProgress::NotResumed {
+            error: "no such device".into(),
+            capture_only: true,
+        };
+        assert_eq!(
+            resume_progress_text(&rig, false).as_deref(),
+            Some(
+                "not resumed: hw:UMC1820 did not open (no such device); the monitor opens it \
+                 capture-only when the device comes"
+            )
+        );
+        assert_eq!(
+            resume_progress_text(&rig, true).as_deref(),
+            Some(
+                "not resumed: hw:UMC1820 did not open (no such device); capture only for the \
+                 rig meters (monitor)"
+            )
+        );
         rig.resume_progress = ResumeProgress::Idle;
 
         // A change the file could not take: what the file holds.
         rig.resume_stream_at_start = false;
         rig.resume_not_stored = Some("Read-only file system (os error 30)".into());
         assert_eq!(
-            resume_text(&rig),
+            resume_text(&rig, false),
             "off: a restart still reopens hw:UMC1820 · 3 in · 2 out · loopback: the change \
              could not be stored (Read-only file system (os error 30))"
         );
@@ -702,7 +730,7 @@ mod tests {
         );
         rig.resume_stream = None;
         assert_eq!(
-            resume_text(&rig),
+            resume_text(&rig, false),
             "off: a restart reopens nothing: the change could not be stored (Read-only file \
              system (os error 30))"
         );

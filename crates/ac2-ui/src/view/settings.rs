@@ -215,18 +215,8 @@ fn page(
             Page::Connection => connection_page(app, ui, s, ch, msg),
             Page::Rig => {
                 let st = &app.state;
-                let rig = st.daemon().map(|d| d.rig.clone()).unwrap_or_default();
-                let meters: Vec<&ac2_proto::model::Measurement> = st
-                    .daemon()
-                    .map(|d| {
-                        d.measurements
-                            .iter()
-                            .filter(|m| ac2_scene::osc::on_rig(m))
-                            .collect()
-                    })
-                    .unwrap_or_default();
                 let theme = ac2_scene::theme::Theme::by_name(st.theme);
-                super::rig::rig_page(ui, s, &rig, &meters, &theme, ch, msg);
+                super::rig::rig_page(ui, s, st.daemon(), &theme, ch, msg);
             }
         });
     if opens {

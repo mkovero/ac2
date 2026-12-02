@@ -59,6 +59,7 @@ mod remote_inputs;
 mod remote_stimulus;
 mod resume;
 mod resume_disk;
+mod resume_paths;
 mod rig_file;
 mod rig_logs;
 mod rig_meas;

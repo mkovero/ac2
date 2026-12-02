@@ -68,10 +68,11 @@ pub(crate) async fn rig(cli: &Cli, cmd: &RigCmd, out: &mut Out<'_>) -> Result<()
             let on = on.on();
             let rig =
                 rig_edit(&c, out, |base| Command::RigResumeStreamAtStart { base, on }).await?;
+            let open = state(&c).await?.stream.open.is_some();
             out.emit(&rig, || {
                 format!(
                     "resume stream at start {}",
-                    ac2_scene::osc::resume_text(&rig)
+                    ac2_scene::osc::resume_text(&rig, open)
                 )
             })?;
         }
@@ -132,7 +133,7 @@ pub(crate) async fn rig(cli: &Cli, cmd: &RigCmd, out: &mut Out<'_>) -> Result<()
                 ));
                 s.push_str(&format!(
                     "resume stream at start: {}\n",
-                    ac2_scene::osc::resume_text(&st.rig)
+                    ac2_scene::osc::resume_text(&st.rig, st.stream.open.is_some())
                 ));
                 if meters.is_empty() {
                     s.push_str("rig SPL meters: none (`ac2 meas scope <meter> rig`)");

@@ -27,7 +27,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::layout::{EntryRef, PaneContent, RigRef};
@@ -376,7 +376,10 @@ impl Control {
             meters: next.clone(),
             ..self.rig_settings_now()
         };
-        if let Err(e) = self.persist_rig(&s) {
+        self.rig.resume.in_commit = true;
+        let written = self.persist_rig_in_commit(&s);
+        self.rig.resume.in_commit = false;
+        if let Err(e) = written {
             // The commands checked the store is writable first; this is a failed write.
             tracing::error!("rig SPL meters not saved: {}", e.msg);
         }
@@ -706,12 +709,13 @@ impl Control {
     /// client's device preview is open, which an open would close.
     pub(super) fn monitor_open(&mut self, attempt: u32) {
         self.rig.meas.retry = None;
-        let tried = if self.previewing() {
-            Err(invalid("a device preview is open"))
-        } else {
-            self.monitor_try()
-        };
-        if let Err(e) = tried {
+        if self.previewing() {
+            // Not an attempt: the device may be there, and the backoff stays where it was.
+            tracing::debug!("monitor at start: a device preview is open; next look in 1 s");
+            self.rig.meas.retry = Some((Instant::now() + Duration::from_secs(1), attempt));
+            return;
+        }
+        if let Err(e) = self.monitor_try() {
             let wait = recovery::backoff(attempt);
             tracing::warn!(
                 "monitor at start: attempt {attempt} to open the audio failed: {}; next in {} s",

@@ -65,7 +65,7 @@ pub(crate) fn resume(c: &mut Client, on: bool) {
     c.ok(Command::RigResumeStreamAtStart { base, on });
 }
 
-fn monitor(c: &mut Client, on: bool) {
+pub(crate) fn monitor(c: &mut Client, on: bool) {
     let base = c.state().rig.rev;
     c.ok(Command::RigMonitorAtStart { base, on });
 }
@@ -840,7 +840,7 @@ fn a_session_load_moves_the_stored_stream() {
 }
 
 /// [`full`] with one more input from a rig that is never up.
-fn with_remote(w: &ac2_proto::Welcome) -> StreamConfig {
+pub(crate) fn with_remote(w: &ac2_proto::Welcome) -> StreamConfig {
     StreamConfig {
         input_channels: vec![0, 1, REMOTE_BASE],
         remote_inputs: vec![RemoteInput {

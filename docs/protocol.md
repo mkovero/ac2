@@ -584,7 +584,8 @@ started with it on and a recorded stream opens that device itself, after restori
 autosave: the same inputs, rate and buffer, no output channels and no loopback, so the
 generator has nothing to play on (`gen.arm` is `invalid`) until a client opens a stream of
 its own. A failed open is logged and tried again on the audio recovery's backoff (1 s
-doubling to 30 s) until it opens or a client opens or closes a stream. `stream.close`, and
+doubling to 30 s) until it opens or a client opens or closes a stream, never while a client's
+device preview is open (its open would close the preview). `stream.close`, and
 a `stream.open` of another backend or input device, are allowed while rig measurements
 run; the daemon logs a warning and the reply carries one (§3.1): `rig_monitor_blind` (the rig
 meters stop metering) or `rig_monitor_moved` (they meter the new device's inputs), each
@@ -594,20 +595,21 @@ With `resume_stream_at_start` on, `resume_stream` follows a client's `stream.ope
 succeeded or not) it is the live stream open then as it opened (outputs, loopback, remote inputs
 and all, with the backend, devices, sample rate and buffer it resolved to, never a default), or
 nil when none is open, a recording plays, or the close came from a client; a client's
-`file.load` that gives the open stream other remote inputs moves it too. A close (and a replay,
-once its checks pass) is written before the stream closes, an open before the reply goes out, so
-a power cut a moment later resumes what was in force; a replay refused in its checks forgets
-nothing. A write that fails leaves the change in force for this run: every reply that touches it
-warns (`resume_not_stored`), `resume_stream` keeps saying what the file holds,
-`resume_not_stored` gives the reason, and the daemon writes the change again 1 s doubling to 60
-s apart until it can, or never, when the rig settings store refuses every write
-(`resume_not_stored` then ends "until ac2d is restarted"). The monitor at start's capture-only
-stream is never stored; the stream the resume reopened is the stored one, and a client's change
-to it (a session load) moves it. A command that leaves the stream as it was changes nothing
-stored. Turning the setting on opens nothing and takes the stream a client opened, if one is
-open; turning it off sets `resume_stream` to nil and ends this run's attempts. The stored
-stream, its reason and `resume_progress` change without moving `rig.rev`, so an open or a close
-never makes a client's pending rig setting a conflict.
+`file.load` that reopens the open stream with other remote inputs moves it too (one whose stream
+does not reopen leaves the stored stream as it was). A close (and a replay, once its checks
+pass) is written before the stream closes, an open before the reply goes out, so a power cut a
+moment later resumes what was in force; a replay refused in its checks forgets nothing. A write
+that fails leaves the change in force for this run: every reply that touches it warns
+(`resume_not_stored`), `resume_stream` keeps saying what the file holds, `resume_not_stored`
+gives the reason, and the daemon writes the change again 1 s doubling to 60 s apart until it
+can, or never, when the rig settings store refuses every write (`resume_not_stored` then ends
+"until ac2d is restarted"). The monitor at start's capture-only stream is never stored; the
+stream the resume reopened is the stored one, and a client's change to it (a session load) moves
+it. A command that leaves the stream as it was changes nothing stored. Turning the setting on
+opens nothing and takes the stream a client opened, if one is open; turning it off sets
+`resume_stream` to nil and ends this run's attempts. The stored stream, its reason and
+`resume_progress` change without moving `rig.rev`, so an open or a close never makes a client's
+pending rig setting a conflict.
 A daemon started with it on and a `resume_stream` first writes the rig settings file; one
 that cannot be written resumes nothing (a close it took could not be kept): the monitor at
 start stands in where it applies, and `resume_progress` is `not_resumed` with the reason.
