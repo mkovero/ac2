@@ -242,7 +242,14 @@ impl RigStore {
                 return s;
             }
         };
-        let written = self.persist(&s);
+        // A damaged or refused original is never kept as the previous copy, as for a damaged
+        // current file: until a write succeeds, every write leaves that copy as it is.
+        let written = if refused || reason.is_some() {
+            self.damaged_in_place.set(true);
+            self.write(&s, true)
+        } else {
+            self.persist(&s)
+        };
         // A failed write may still have replaced the file (a failed directory sync after the
         // rename): either way the next start reads whatever is there, the same way.
         let may_not = |e: &ProtoError| {

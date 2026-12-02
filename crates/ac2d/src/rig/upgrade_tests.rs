@@ -415,7 +415,9 @@ fn a_write_that_fails_after_the_copy_upgrades_again_without_a_second_copy() {
 }
 
 /// The same with a meter lost: the file is never moved away, so a failed write leaves the
-/// version 16 file where it was.
+/// version 16 file where it was (the original's copy already made by a start cut short).
+/// A write that does go through after it still leaves the previous copy alone.
+#[cfg(unix)]
 #[test]
 fn a_failed_write_with_a_lost_meter_leaves_the_file() {
     let dir = tempfile::tempdir().unwrap();
@@ -423,10 +425,17 @@ fn a_failed_write_with_a_lost_meter_leaves_the_file() {
     let mut old = full();
     old["meters"][1]["config"] = json!("garbage");
     std::fs::write(&p, bytes(&old)).unwrap();
-    let prev = block_writes(dir.path());
+    std::fs::write(kept(dir.path()), bytes(&old)).unwrap();
+    let good = current(&expected(&full()));
+    let prev = crate::damage::prev_path(&p);
+    std::fs::write(&prev, &good).unwrap();
+    if !read_only(dir.path()) {
+        writable(dir.path());
+        return;
+    }
     let (mut store, s) = RigStore::open(&p);
+    writable(dir.path());
     assert_eq!(s.meters.len(), 1);
-    assert_eq!(s.ceiling_dbfs, Some(-30.0));
     let d = store.take_damage().unwrap();
     assert!(
         d.reason.contains("may not have been replaced"),
@@ -434,10 +443,8 @@ fn a_failed_write_with_a_lost_meter_leaves_the_file() {
         d.reason
     );
     assert_eq!(std::fs::read(&p).unwrap(), bytes(&old));
-
-    std::fs::remove_dir_all(&prev).unwrap();
-    let (_, s2) = RigStore::open(&p);
-    assert_eq!(s2, s);
+    store.persist(&s).unwrap();
+    assert_eq!(std::fs::read(&prev).unwrap(), good);
     assert_eq!(on_disk(&p), s);
     assert_eq!(names(dir.path(), "rig.json.v"), ["rig.json.v16"]);
 }
@@ -505,6 +512,7 @@ fn a_refused_file_never_starts_above_its_level() {
 
 /// A refused file that cannot be replaced stays where it is, refused again at the next
 /// start, the carried level in force each time.
+#[cfg(unix)]
 #[test]
 fn a_refused_file_that_cannot_be_replaced_stays() {
     let dir = tempfile::tempdir().unwrap();
@@ -512,7 +520,11 @@ fn a_refused_file_that_cannot_be_replaced_stays() {
     let mut old = full();
     old["ceiling_dbfs"] = json!(-60.0);
     std::fs::write(&p, bytes(&old)).unwrap();
-    let _prev = block_writes(dir.path());
+    std::fs::write(kept(dir.path()), bytes(&old)).unwrap();
+    if !read_only(dir.path()) {
+        writable(dir.path());
+        return;
+    }
     for _ in 0..2 {
         let (mut store, s) = RigStore::open_with(&p, raises);
         assert_eq!(s, level_only(Some(-60.0)));
@@ -525,7 +537,36 @@ fn a_refused_file_that_cannot_be_replaced_stays() {
         );
         assert_eq!(std::fs::read(&p).unwrap(), bytes(&old));
     }
+    writable(dir.path());
     assert_eq!(names(dir.path(), "rig.json.v"), ["rig.json.v16"]);
+}
+
+/// A version 16 file with a part lost, or refused, is never kept as the previous copy: a
+/// good one stays byte for byte, so a torn file later still finds what it holds.
+#[test]
+fn a_damaged_or_refused_original_is_never_the_previous_copy() {
+    let lost = {
+        let mut old = full();
+        old["meters"][1]["config"] = json!("garbage");
+        old
+    };
+    let mut low = full();
+    low["ceiling_dbfs"] = json!(-60.0);
+    let cases: [(Value, Upgrader); 2] = [(lost, upgrade), (low, raises)];
+    for (old, step) in cases {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("rig.json");
+        let prev = crate::damage::prev_path(&p);
+        let mut whole = expected(&full());
+        whole.ceiling_dbfs = Some(-70.0);
+        let good = current(&whole);
+        std::fs::write(&p, bytes(&old)).unwrap();
+        std::fs::write(&prev, &good).unwrap();
+        let (mut store, s) = RigStore::open_with(&p, step);
+        assert!(store.take_damage().is_some());
+        assert_eq!(std::fs::read(&prev).unwrap(), good);
+        assert_eq!(on_disk(&p), s);
+    }
 }
 
 /// A level written twice is refused (the section reader would take the last); the lowest

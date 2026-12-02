@@ -36,14 +36,15 @@ fn timed_name(p: &Path, tag: &str, now_s: u64) -> Option<PathBuf> {
 }
 
 /// Renames `p` to [`free_name`]. Returns where it went.
-pub(super) fn set_aside(p: &Path, tag: &str, now_s: u64) -> Option<PathBuf> {
-    let to = free_name(p, tag, now_s)?;
-    std::fs::rename(p, &to).ok()?;
+pub(super) fn set_aside(p: &Path, tag: &str, now_s: u64) -> io::Result<PathBuf> {
+    let to = free_name(p, tag, now_s)
+        .ok_or_else(|| io::Error::other("no file name to set it aside under"))?;
+    std::fs::rename(p, &to)?;
     // Moved either way; an unsynced rename undone by a power cut is set aside again.
     if let Some(dir) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
         let _ = ac2_paths::sync_dir(dir);
     }
-    Some(to)
+    Ok(to)
 }
 
 /// Copies `text`, the file at `path`, beside it as `<path>.<tag>` (`timed`: always with the

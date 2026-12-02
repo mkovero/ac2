@@ -213,23 +213,33 @@ fn write_atomic_mode(path: &Path, contents: &[u8], private: bool) -> io::Result<
         .file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no file name"))?;
     static SEQ: AtomicU64 = AtomicU64::new(0);
-    let tmp = dir.join(format!(
-        ".{}.tmp-{}-{}",
-        name.to_string_lossy(),
-        std::process::id(),
-        SEQ.fetch_add(1, Ordering::Relaxed)
-    ));
-    let written = (|| {
-        let mut opts = fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        #[cfg(unix)]
-        if private {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    if private {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = private;
+    // A temporary file left by a power cut mid-write may hold the name this process would
+    // take next (a host that boots the same way every night gets the same pid): the next
+    // free name is taken, and a file this call did not create is never removed or reused.
+    let mut tries = 0;
+    let (tmp, mut f) = loop {
+        let tmp = dir.join(format!(
+            ".{}.tmp-{}-{}",
+            name.to_string_lossy(),
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        match opts.open(&tmp) {
+            Ok(f) => break (tmp, f),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && tries < 64 => tries += 1,
+            Err(e) => return Err(e),
         }
-        #[cfg(not(unix))]
-        let _ = private;
-        let mut f = opts.open(&tmp)?;
+    };
+    let written = (|| {
         f.write_all(contents)?;
         f.sync_all()?;
         drop(f);
@@ -322,6 +332,30 @@ fn file_name(path: &Path) -> io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Temporary files left by a power cut under the names this process would take next
+    /// (the same pid after an identical boot): the write takes a free name and leaves them.
+    #[test]
+    fn a_stale_temporary_file_is_left_and_another_name_taken() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("rig.json");
+        let pid = std::process::id();
+        let stale: Vec<_> = (0..4)
+            .map(|n| dir.path().join(format!(".rig.json.tmp-{pid}-{n}")))
+            .collect();
+        for (n, p) in stale.iter().enumerate() {
+            fs::write(p, format!("stale {n}")).expect("stale");
+        }
+        write_private_atomic(&path, b"new").expect("write");
+        assert_eq!(fs::read(&path).expect("read"), b"new");
+        for (n, p) in stale.iter().enumerate() {
+            assert_eq!(fs::read_to_string(p).expect("left"), format!("stale {n}"));
+        }
+        assert_eq!(
+            fs::read_dir(dir.path()).expect("dir").count(),
+            stale.len() + 1
+        );
+    }
 
     #[test]
     fn a_damaged_file_is_set_aside_with_a_time_and_never_replaced() {

@@ -268,12 +268,15 @@ impl RigStore {
     /// aside whole, and the journal says what is lost with it.
     fn other_version(&mut self, path: &Path, v: u32) {
         let now_s = crate::util::wall_ns() / 1_000_000_000;
-        let Some(to) = set_aside(path, &format!("v{v}"), now_s) else {
-            self.refuse(format!(
-                "format version {v} (this ac2d reads {VERSION}) and it cannot be renamed out \
-                 of the way"
-            ));
-            return;
+        let to = match set_aside(path, &format!("v{v}"), now_s) {
+            Ok(to) => to,
+            Err(e) => {
+                self.refuse(format!(
+                    "format version {v} (this ac2d reads {VERSION}) and it cannot be renamed \
+                     out of the way ({e})"
+                ));
+                return;
+            }
         };
         tracing::warn!(
             "rig settings {} are format version {v} (this ac2d reads {VERSION}); set aside as \
