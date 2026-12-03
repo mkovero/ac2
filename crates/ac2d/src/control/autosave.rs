@@ -64,6 +64,9 @@ impl Control {
     /// Files left in place at start that a write's retry set aside since: their entries
     /// say where they went.
     pub(super) fn note_late_set_asides(&mut self) {
+        if !autosave::unmoved::any_late() {
+            return;
+        }
         let dirs: Vec<std::path::PathBuf> = [
             self.autosave.as_ref().map(|a| a.dir.clone()),
             self.rig_logs_dir(),

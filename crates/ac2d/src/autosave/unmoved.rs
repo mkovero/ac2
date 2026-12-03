@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use ac2_traces::session::{MANIFEST, SessionError};
@@ -22,6 +23,9 @@ static LISTS: Mutex<Lists> = Mutex::new(Lists {
     pending: BTreeMap::new(),
     late: Vec::new(),
 });
+
+/// Whether [`Lists::late`] may hold anything: the control loop asks on every pass.
+static ANY_LATE: AtomicBool = AtomicBool::new(false);
 
 fn with<T>(f: impl FnOnce(&mut Lists) -> T) -> T {
     f(&mut LISTS.lock().unwrap_or_else(PoisonError::into_inner))
@@ -50,9 +54,14 @@ fn retry(dir: &Path) -> BTreeSet<String> {
     let mut done = Vec::new();
     for (rel, tag) in &pending {
         let p = dir.join(rel);
-        if !p.exists() {
-            done.push(((rel.clone(), tag.clone()), None));
-            continue;
+        // Only a file not there at all is gone; one that cannot be looked at now stays.
+        match super::present(&p) {
+            Ok(false) => {
+                done.push(((rel.clone(), tag.clone()), None));
+                continue;
+            }
+            Ok(true) => {}
+            Err(_) => continue,
         }
         if let Ok(to) = ac2_paths::set_aside_as(&p, tag) {
             tracing::warn!("{} set aside as {} at last", p.display(), to.display());
@@ -63,7 +72,10 @@ fn retry(dir: &Path) -> BTreeSet<String> {
         let list = l.pending.entry(dir.to_owned()).or_default();
         for (k, moved) in done {
             list.remove(&k);
-            l.late.extend(moved);
+            if let Some(m) = moved {
+                l.late.push(m);
+                ANY_LATE.store(true, Ordering::Release);
+            }
         }
         list.iter().map(|(r, _)| r.clone()).collect()
     })
@@ -89,14 +101,71 @@ pub(crate) fn in_place(dir: &Path, rel: &str) -> bool {
     retry(dir).contains(rel)
 }
 
+/// Whether a retry may have set anything aside since [`take_late`] was last asked.
+pub(crate) fn any_late() -> bool {
+    ANY_LATE.load(Ordering::Acquire)
+}
+
 /// The files of the folders `dirs` set aside by a retry since last asked, and where each
 /// went.
 pub(crate) fn take_late(dirs: &[&Path]) -> Vec<(PathBuf, PathBuf)> {
     with(|l| {
+        ANY_LATE.store(false, Ordering::Release);
         let (mine, rest) = std::mem::take(&mut l.late)
             .into_iter()
             .partition(|(p, _)| dirs.iter().any(|d| p.starts_with(d)));
         l.late = rest;
+        if !l.late.is_empty() {
+            ANY_LATE.store(true, Ordering::Release);
+        }
         mine
     })
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// A noted file whose folder cannot be searched for a moment is not taken for gone:
+    /// it stays on the list, kept from the write's sweep.
+    #[test]
+    fn a_file_that_cannot_be_looked_at_stays_noted() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let dir = root.path().join("autosave");
+        let sub = dir.join("spl");
+        std::fs::create_dir_all(&sub).expect("dir");
+        std::fs::write(sub.join("a.csv"), b"x").expect("file");
+        note(&dir, "spl/a.csv", "v1");
+        let mode = |m| std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(m));
+        mode(0o000).expect("mode");
+        if std::fs::metadata(sub.join("a.csv")).is_ok() {
+            mode(0o755).expect("mode");
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "mode 000 had no effect under CI"
+            );
+            return;
+        }
+        let kept = keep(&dir);
+        mode(0o755).expect("mode");
+        assert_eq!(kept.expect("keep"), ["spl/a.csv"]);
+        // Searchable again: set aside, and off the list.
+        assert_eq!(keep(&dir).expect("keep"), Vec::<String>::new());
+        assert!(!sub.join("a.csv").exists());
+        let late = take_late(&[&dir]);
+        assert_eq!(late.len(), 1, "{late:?}");
+        assert_eq!(std::fs::read(&late[0].1).expect("set aside"), b"x");
+    }
+
+    /// A noted file deleted meanwhile leaves the list.
+    #[test]
+    fn a_file_not_there_leaves_the_list() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let dir = root.path().join("autosave");
+        std::fs::create_dir_all(&dir).expect("dir");
+        note(&dir, "working.json", "damaged");
+        assert!(!in_place(&dir, "working.json"));
+        assert!(take_late(&[&dir]).is_empty());
+    }
 }
