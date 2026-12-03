@@ -26,7 +26,7 @@
 //! nothing can be emitted.
 
 use std::collections::{BTreeSet, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use ac2_proto::event::{Change, Patch};
@@ -443,7 +443,19 @@ impl Control {
                     .as_ref()
                     .is_some_and(|l| ac2_traces::session::read_manifest(l.dir()).is_ok());
                 if !current {
+                    let before = self.damaged.len();
                     self.read_rig_logs();
+                    // Read only to set aside what this build would not read: with no meter,
+                    // nothing of it is restored.
+                    for d in &mut self.damaged[before..] {
+                        d.reason = d
+                            .reason
+                            .replace(
+                                "restored the previous manifest",
+                                "the damaged session.json was set aside",
+                            )
+                            .replace("restored from the previous copy; ", "");
+                    }
                 }
                 // Not when the read set the folder aside whole: nothing left to find.
                 if let Some(l) = self.rig.meas.logs.as_mut()
@@ -618,37 +630,9 @@ impl Control {
         }
         let (data, fp) = self.rig_logs_manifest();
         let specs = self.spl_log_specs(MeasScope::Rig, &[]);
-        let Some(l) = self.rig.meas.logs.as_mut() else {
-            return;
-        };
-        let moved = l.changed(data, fp, specs);
-        if !moved.is_empty() {
-            let dir = l.dir().to_owned();
-            self.logs_of_meters_gone(&dir, &moved);
+        if let Some(l) = self.rig.meas.logs.as_mut() {
+            l.changed(data, fp, specs);
         }
-    }
-
-    /// The first write after a start without rig meters set aside the logs found then
-    /// (`moved`, of `dir`): their entry names where each went.
-    fn logs_of_meters_gone(&mut self, dir: &Path, moved: &[(String, PathBuf)]) {
-        let named: Vec<String> = moved
-            .iter()
-            .map(|(rel, to)| format!("{rel} as {}", crate::damage::shown(to)))
-            .collect();
-        self.note_damage(crate::damage::Damage {
-            kind: ac2_proto::model::StateFile::RigLogs,
-            cause: crate::damage::Cause::Damaged,
-            path: dir.to_owned(),
-            set_aside_as: Some(crate::autosave::unnamed_dir(dir)),
-            reason: format!(
-                "logs of rig meters no longer in the rig settings, not carried on; set aside \
-                 before the first write: {}",
-                named.join(", ")
-            ),
-            unread: Vec::new(),
-            start_max_level: None,
-        });
-        self.publish_damage();
     }
 
     /// Shutdown: the rig meters' logs reach the disk.

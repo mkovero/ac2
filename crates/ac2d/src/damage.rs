@@ -130,7 +130,7 @@ fn file_name(p: &Path) -> String {
 }
 
 /// `<directory>/<file>`: where a file went, short enough for one line of a notice.
-pub(crate) fn shown(p: &Path) -> String {
+fn shown(p: &Path) -> String {
     match p.parent().and_then(Path::file_name) {
         Some(d) => format!("{}/{}", d.to_string_lossy(), file_name(p)),
         None => file_name(p),

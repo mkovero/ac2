@@ -109,8 +109,9 @@ fn set_target_aside(link: &Path, tag: &str) -> SetAside {
         }
         return SetAside::Held;
     }
-    // Both renames on disk before anything is written through the link: a cut between
-    // them leaves the link to nothing, which the next start holds until the operator acts.
+    // The rename and the create on disk before anything is written through the link: a cut
+    // between them leaves the link to nothing, which the next start holds until the
+    // operator acts.
     if let Some(parent) = target.parent() {
         let _ = ac2_paths::sync_dir(parent);
     }

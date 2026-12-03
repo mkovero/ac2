@@ -297,24 +297,8 @@ fn logs_of_meters_gone_are_set_aside_not_swept() {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
-    // Their entry names where they went.
-    let st = c.state();
-    let [e] = st.rig.damaged_files.as_slice() else {
-        panic!("{:?}", st.rig.damaged_files)
-    };
-    assert_eq!(e.kind, StateFile::RigLogs);
-    assert_eq!(
-        e.set_aside_as.as_deref(),
-        Some(shown(&dir.join("rig-logs.unnamed-files")).as_str())
-    );
-    assert!(
-        e.reason.starts_with(
-            "logs of rig meters no longer in the rig settings, not carried on; set aside \
-             before the first write: spl/"
-        ),
-        "{}",
-        e.reason
-    );
+    // Nothing is damaged: the journal alone says where they went.
+    assert_eq!(c.state().rig.damaged_files, []);
     drop((c, sub));
     h.shutdown();
     let found = files_under(dir);
@@ -427,13 +411,15 @@ fn a_damaged_manifest_beside_a_good_previous_is_set_aside_without_meters() {
     let (mut c, sub) = connect(&h, &[]);
     // The start has read the folder once the state answers.
     let st = c.state();
+    let [d] = st.rig.damaged_files.as_slice() else {
+        panic!("{:?}", st.rig.damaged_files)
+    };
+    assert_eq!(d.kind, StateFile::RigLogs);
     assert!(
-        st.rig
-            .damaged_files
-            .iter()
-            .any(|d| d.kind == StateFile::RigLogs),
-        "{:?}",
-        st.rig.damaged_files
+        d.reason
+            .ends_with("; the damaged session.json was set aside"),
+        "nothing restored without a meter: {}",
+        d.reason
     );
     let aside: Vec<_> = files_under(&logs)
         .into_iter()
