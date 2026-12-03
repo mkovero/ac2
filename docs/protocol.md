@@ -3619,11 +3619,36 @@ and is not converted: it is moved whole to `<dir>.old-version-files/` as
 `rig.damaged_files` (kind `spl_log` / `band_log`, cause `other_version`), and the
 meter starts a new log; the band log and high-water mark of such an SPL log, not read, go
 to `<dir>.unnamed-files/` and the SPL log's entry names them in its `reason`. The autosave
-or rig logs directory of another session format version, `rig.json` of a version neither
+directory of another session format version, the rig logs directory of another rig logs
+format version (below), `rig.json` of a version neither
 current nor the previous one, `calibrations.json`, the network setting and a plan file of
 another version are reported there too, cause `other_version` (the network setting keeps
 its `.damaged-<time>` name). The band log and mark of a damaged SPL log are named the same
 way.
+The rig meters' logs (`ac2d --rig-logs <dir>`, default `rig-logs` in the data directory) are
+kept the same way in a folder of their own, whose manifest `<dir>/logs.json` names files and
+nothing else:
+
+```json
+{ "format": "ac2-rig-logs", "version": 1,
+  "logs": [ { "meas": 3, "file": "spl/3-1795867200000000000.csv",
+      "bands": "spl/3-1795867200000000000.bands.csv" } ] }
+```
+
+one entry per rig meter with a log (`bands` null without a band log), every path inside the
+folder. The meters, their names, inputs and settings are `rig.json`'s, and a log's columns are
+its own file's (§7.4), so neither a session format nor a log format change touches this
+manifest: its version changes only with its own shape. A write renames `logs.json` to
+`logs.prev.json` and puts the new one in place, as the autosave does; a damaged `logs.json` is
+renamed `logs.json.damaged` and `logs.prev.json` read. A folder of another rig logs version
+is set aside whole as `<dir>.v<N>`, a damaged one as `<dir>.damaged`. A folder with a
+`session.json` and no `logs.json` (the rig logs in the session format, before they had a
+format of their own) is not read: it is set aside whole once as `<dir>.session-v<N>` (`<N>`
+its session format), reported in `rig.damaged_files` (kind `rig_logs`, cause `other_version`
+with `found` 0 and `reads` 1), and the rig meters start new logs; one whose `session.json` does
+not read is set aside as damaged. Either is held (`autosave.rig_logs_held`) when it cannot be
+moved.
+
 An autosave that reads but holds items `file.load` would refuse (a check added since they
 were written) costs only those items: each is taken out with what depended on it, kept as a
 session of its own in `<dir>.set-aside-<time>`, and reported in `rig.damaged_files` (kind
@@ -3730,9 +3755,6 @@ cut), or zeros or garbage after the last newline, is left out and cut off before
 append. An SPL log or band log of another version is refused naming both versions (`a log of
 version N; this build reads version M`): a session holding one does not load
 (`unsupported`), the autosave sets it aside (§7.3), and `file.salvage` reports it.
-`tools/proto-next/convert.py --logs <dir>` converts an SPL log of version 3 and a band log of
-version 2 (only the first line changes: every row keeps its clock), writing a new file and
-replacing the old, which it keeps as a hard-linked backup.
 
 ### 7.5 Raw capture files (`rec.start`)
 

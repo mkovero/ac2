@@ -99,21 +99,21 @@ binaries in `~/ac2-test/bin`, the previous set in `~/ac2-test/bin.prev`. Wrap ev
    Compare on pupu (after the salvage below when the session format changed):
    `cd ~/ac2-test && bin/deploy-check.sh compare deploy-before.json --ac2 bin/ac2`. One line per
    check; exit 0 only when all are `ok`. It covers PROTO and the format versions on disk
-   (`rig.json`, `calibrations.json`, autosave and rig-log `session.json`), the max level in force
+   (`rig.json`, `calibrations.json`, autosave `session.json`, rig logs `logs.json`), the max level in force
    and its bound, each input's kind, mic and active curve and the calibrations, the rig meters
    (ids, names, limits), monitor at start, resume stream at start (and the stream it
    reopens), network, the stream, measurement and trace counts and
    which run, each rig meter's log and band log (same file, same header, more rows, a new run
    number; a new log file or a header change is always a `DIFF`), damaged or other-version
    files the daemon reports, and any new set-aside name in `~/.config/ac2` and `~/.local/share/ac2`
-   (`*.v<N>`, `*.damaged*`, `*.unnamed-<t>`, `*.ended-<t>`, `*.unrestored`, `*.set-aside-<t>`, and
+   (`*.v<N>`, `*.session-v<N>`, `*.damaged*`, `*.unnamed-<t>`, `*.ended-<t>`, `*.unrestored`, `*.set-aside-<t>`, and
    every entry added to a `*.damaged-files`, `*.unnamed-files` or `*.old-version-files`
    directory). The compare first prints when the capture was taken and by which build; `WARN:
    the daemon has not restarted since the capture` means the stop/start did not happen.
    A rig meter's run reaches the disk a moment after the stream opens: a `DIFF` on its run
    that says "rerun the compare in a few seconds" goes away on a rerun once the stream is open. A change the deploy makes on purpose is stated, not
    ignored: `--expect-proto N`, `--expect-session-format N`, `--expect-rig-format N`,
-   `--expect-cal-format N`, `--expect-bound DBFS` (a new `--max-level`), `--allow-new
+   `--expect-cal-format N`, `--expect-rig-logs-format N`, `--expect-bound DBFS` (a new `--max-level`), `--allow-new
    'rig.json.v17*'` for a set-aside the deploy is known to make. An `--expect-*-format N` also
    takes the daemon's report of that file set aside as another format version, this build
    reading N (`ok: … (expected by --expect-rig-format N)`), but only when the file was moved:
@@ -135,6 +135,29 @@ The Pi kiosk is the third host: cross build with `~/src/sys/ac2pi/build-ac2.sh` 
 sys repo), then restart the kiosk after the nfsroot update — an old kiosk is refused at the
 protocol check. If the cross build fails on types the checkout no longer has, it reused stale
 crates: `find crates -name '*.rs' -exec touch {} +` and rebuild.
+
+**The deploy that brings the rig logs' own manifest (one time).** Before it, the rig meters'
+log folder `~/.local/share/ac2/rig-logs` is named by a `session.json` in the session format;
+from it on, by `logs.json` (`ac2-rig-logs` 1), and the new daemon has no reader of the old
+one. At its first start it sets the whole folder aside once as `rig-logs.session-v<N>` (N the
+session format, 54 at the time of writing), reports it as other format (`ac2 status`: `rig meters'
+logs rig-logs set aside: written by format 0, this build reads 1; a rig logs folder in session
+format 54, from before the rig logs had a format of their own; the rig meters' logs and Leq
+windows start anew · kept as rig-logs.session-v54`; the app: **OTHER FORMAT · rig meters'
+logs**), and every
+rig meter starts a new log and its Leq windows again; the old CSVs stay in the set-aside
+folder. Export each rig meter's Leq history before the stop if it is wanted (`spl leq export
+--meas <name> -o <file>`). Capture and compare with this build's `deploy-check.sh` (copied to
+`bin.new` in step 2, which step 3 runs): its capture finds no `logs.json` and so records no
+rig logs format and no rig meter log. Compare with
+`--expect-rig-logs-format 1 --allow-new 'rig-logs.session-v*'`; expected then: `ok: rig logs
+format (rig-logs/logs.json) 1 (expected; was no file)`, the set-aside report `ok … (expected
+by --expect-rig-logs-format 1)` and `ok: new set-aside data:rig-logs.session-v<N> (expected by
+--allow-new)`, and one `DIFF` per rig meter with a log, `rig meter K (<name>) log file, none →
+spl/<new>.csv`: the new log, which is the point of this deploy; note it in the deploy log. Any
+other `DIFF` is not expected. Should the folder not be moved (`rig logs, … → held this run`),
+the meters run without a log: move `rig-logs` away by hand with the daemon stopped and
+start it again. A session format change in a later build leaves `rig-logs` alone.
 
 **When the session format changes**, the daemon sets the old autosave aside as
 `~/.local/share/ac2/autosave.v<N>-<unix time>` (N the old format) and starts empty. After step 5 (audio reopened with the

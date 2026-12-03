@@ -13,7 +13,9 @@ Short orientation; read this instead of the whole of `PLAN.md`. Versions live in
   (`CLAUDE.md` *Rules*). Rigs run locally built binaries: `docs/rigs/pupu.md` *Deploy log*.
   A session format change on deploy is restored with `ac2 session salvage`; a `rig.json` one
   format version back is upgraded by the daemon at start, the original kept beside it
-  (`docs/design/upgrade-versioning.md` §4).
+  (`docs/design/upgrade-versioning.md` §4). The rig meters' logs have a manifest of their own
+  (`rig-logs/logs.json`, `ac2-rig-logs` 1, §1), so a session format change leaves them carrying
+  on; a `rig-logs` folder of the session format is set aside once as `rig-logs.session-v<N>`.
 - Programme metering on the console feed, stages 1–5 landed: input kinds mic / line /
   digital, stereo pairs (mic pairs too: true peak and correlation, no loudness), line
   calibration in dBu (`cal.line`, `stream.inputs`); PPM ballistics, true peak, overs, gated

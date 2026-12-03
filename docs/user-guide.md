@@ -3810,6 +3810,9 @@ Support/ac2` on macOS, `%APPDATA%\ac2\data` on Windows):
 | `autosave.set-aside-<time>/` | the measurements (traces, logs, plans, walks) of a readable autosave this build refuses — a check added since they were saved — set aside on their own while the rest is restored |
 | `autosave.unrestored/` | what `ac2d --no-restore` did not load (`autosave.unrestored-<time>/` when an older one is there: it is kept) |
 | `autosave.replaced/` | what the last New or Open replaced with unsaved changes (**Recover previous**) |
+| `rig-logs/` | the rig meters' logs (`spl/`), named by `logs.json` (`logs.prev.json` the one before); the meters themselves are in `rig.json` |
+| `rig-logs.v<N>/`, `rig-logs.damaged/` | a rig logs folder of another format, or unreadable, set aside at start; the rig meters start new logs |
+| `rig-logs.session-v<N>/` | a rig logs folder from before they had a format of their own (`session.json` in it, `<N>` its session format), set aside once at the first start of a build that reads `logs.json`; the rig meters start new logs and Leq windows. Plain CSV in `spl/`; delete it by hand when not needed |
 | `autosave.unnamed-files/`, `rig-logs.unnamed-files/` | SPL and band logs no meter carries on, moved out at a start (`spl_<file>.unnamed-<time>`: left unnamed by a cut, refused, or not appendable) or when their log ended (`spl_<file>.ended-<time>`: *New SPL log…* ([A new log](#a-new-log)), the meter deleted, a session loaded over it). Never deleted: it grows only when you end logs or a file is damaged; clear it by hand. Plain CSV: drop the `spl_` prefix and the `.unnamed-<time>` / `.ended-<time>` suffix and it opens in a spreadsheet; put it under that name in `spl/` of a copy of a session folder and `ac2 session salvage <folder>` brings it back as a stopped meter (salvage reads `spl/*.csv` only) |
 
 Any of these loads by path: `ac2 session load ~/.local/share/ac2/autosave.unrestored`.

@@ -137,6 +137,12 @@ which case use (a).
 not worth a reader or a deploy: 111 goes out as it is, the manifest is built after it with no
 reader of the old shape, and the old `rig-logs` is set aside once at the first start of that
 build.
+**Built.** `rig-logs/logs.json` (`ac2-traces::rig_logs`, previous `logs.prev.json`) names each
+rig meter's log files and nothing else; the meters' names and inputs come from `rig.json`. A
+folder with `session.json` and no `logs.json` is set aside whole as `rig-logs.session-v<N>`
+(`<N>` its session format), one `rig.damaged_files` entry (kind `rig_logs`, cause
+`other_version`, found 0, reads 1); held (`autosave.rig_logs_held`) when it cannot be moved.
+`convert.py --logs` is retired with it.
 
 ## 2. The session format in parts
 
@@ -431,7 +437,7 @@ session work pays off at release and follows.
 | 2 | deploy check script | **built** (`tools/release/deploy-check.sh`); replaces the checks done by hand |
 | 3 | resume the full stream at start | **built** (`rig.resume_stream_at_start`, PROTO 112, `rig.json` 18); per-rig setting, off by default, generator disarmed |
 | 4 | set-aside notice in the app and `ac2 status` | **built** (`DamagedFile.cause` `other_version`, PROTO 113) |
-| 5 | §1 rig-log manifest | after PROTO 111 is on main; no reader of the old shape |
+| 5 | §1 rig-log manifest | **built** (`rig-logs/logs.json`, `ac2-rig-logs` 1, `ac2-traces/src/rig_logs.rs`); no reader of the old shape: a session-format `rig-logs` is set aside once as `rig-logs.session-v<N>`; no wire change (PROTO 113) |
 | 6 | §3 the daemon upgrades the session | fix salvage's silent drops with it |
 | 7 | §2 session sections, with the §3 readers | the bump after §3 is in place; needs the on-disk format lock test |
 | — | §5 peer protocol version | release planning |
