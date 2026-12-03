@@ -459,7 +459,7 @@ async fn an_expected_format_left_in_place_is_named() {
     h.shutdown();
     let cal = older(&dirs.config.join("calibrations.json")).to_string();
     let session = older(&dirs.data.join("autosave/session.json")).to_string();
-    older(&dirs.data.join("rig-logs/session.json"));
+    let rig_logs = older(&dirs.data.join("rig-logs/logs.json")).to_string();
     let (Some(_config), Some(_data)) = (ReadOnly::new(&dirs.config), ReadOnly::new(&dirs.data))
     else {
         return;
@@ -470,6 +470,8 @@ async fn an_expected_format_left_in_place_is_named() {
         &cal,
         "--expect-session-format",
         &session,
+        "--expect-rig-logs-format",
+        &rig_logs,
     ];
     let (code, text) = dirs.run(&ep, "compare", &expect);
     let store = dirs.config.join("calibrations.json");
@@ -769,6 +771,11 @@ async fn restart_with_nothing_changed_is_clean() {
         ac2_traces::session::VERSION
     );
     assert!(text.contains(&session), "{text}");
+    let rig_logs = format!(
+        "ok: rig logs format (rig-logs/logs.json) {}",
+        ac2_traces::rig_logs::VERSION
+    );
+    assert!(text.contains(&rig_logs), "{text}");
 
     // The log cut back to its header lines after a capture that counted rows in it.
     let (code, text) = dirs.run(&ep, "capture", &["--force"]);
@@ -785,5 +792,69 @@ async fn restart_with_nothing_changed_is_clean() {
     let (code, text) = dirs.run(&ep, "compare", &[]);
     assert_names(code, &text, "rows, ");
     assert_names(code, &text, "(fewer)");
+    h.shutdown();
+}
+
+/// The one deploy that brings the rig logs' own manifest, onto a host whose rig logs are of
+/// the session format (`rig-logs/session.json`). This script's capture there sees no
+/// `logs.json` and no log of it; the compare with `--expect-rig-logs-format 1` and
+/// `--allow-new 'rig-logs.session-v*'` takes the folder set aside once and the new format as
+/// expected, and names each rig meter's new log file: the one DIFF of that deploy.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_deploy_that_brings_the_rig_logs_manifest_is_described() {
+    if !have_python() {
+        return;
+    }
+    let dirs = Dirs::new();
+    let (h, ep) = dirs.daemon();
+    set_up(&ep, &dirs).await;
+    let (code, text) = dirs.run(&ep, "capture", &[]);
+    assert_eq!(code, 0, "{text}");
+    h.shutdown();
+    // The host before the deploy: its rig logs named by a session manifest, which this
+    // script does not read, so its capture holds neither a rig logs format nor a log.
+    let logs = dirs.data.join("rig-logs");
+    let m = ac2_traces::rig_logs::read_manifest(&logs).unwrap();
+    std::fs::remove_file(logs.join(ac2_traces::rig_logs::MANIFEST)).unwrap();
+    let _ = std::fs::remove_file(logs.join(ac2_traces::rig_logs::PREV_MANIFEST));
+    let v = ac2_traces::session::VERSION;
+    let old = serde_json::json!({
+        "format": "ac2-session", "version": v, "saved_at": 1, "measurements": [],
+        "spl_logs": m.logs, "traces": [], "walks": [], "plans": [], "remote_inputs": [],
+    });
+    std::fs::write(logs.join("session.json"), old.to_string()).unwrap();
+    let cap = dirs.capture();
+    let mut snap: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&cap).unwrap()).unwrap();
+    snap["disk"]["formats"]["rig_logs"] = serde_json::Value::Null;
+    snap["disk"]["rig_logs"] = serde_json::json!({});
+    std::fs::write(&cap, snap.to_string()).unwrap();
+
+    let (h, ep) = dirs.daemon();
+    ok(&ep, &["stream", "open", "--backend", "fake", "--in", "1-4"]).await;
+    let n = ac2_traces::rig_logs::VERSION.to_string();
+    let expect = [
+        "--expect-rig-logs-format",
+        n.as_str(),
+        "--allow-new",
+        "rig-logs.session-v*",
+    ];
+    let (code, text) = dirs.run(&ep, "compare", &expect);
+    let ok_line = |part: &str| assert!(has_line(&text, "ok", part), "no ok line {part:?}:\n{text}");
+    ok_line(&format!(
+        "rig_logs {} set aside as format 0, this build reads {n} (expected by \
+         --expect-rig-logs-format {n})",
+        logs.display()
+    ));
+    ok_line(&format!(
+        "rig logs format (rig-logs/logs.json) {n} (expected; was no file)"
+    ));
+    ok_line(&format!(
+        "new set-aside data:rig-logs.session-v{v} (expected by --allow-new)"
+    ));
+    assert_names(code, &text, "rig meter 1 (Stage) log file, none → spl/");
+    let diffs: Vec<&str> = text.lines().filter(|l| l.starts_with("DIFF:")).collect();
+    assert_eq!(diffs.len(), 1, "{text}");
+    assert!(!text.contains("NOT CHECKED:"), "{text}");
     h.shutdown();
 }

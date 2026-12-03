@@ -20,7 +20,7 @@ import subprocess
 import sys
 
 FORMAT = "ac2-deploy-check"
-VERSION = 4
+VERSION = 5
 
 USAGE = """\
 deploy-check.sh capture <file> [--force] [options] [-- <ac2 global args>]
@@ -37,8 +37,9 @@ order at a deploy:
   4. deploy-check.sh compare before.json   (exit 0: nothing changed)
 
 Expected changes are stated, never guessed: --expect-proto, --expect-session-format,
---expect-rig-format, --expect-cal-format, --expect-bound, and --allow-new for a set-aside
-file the deploy is known to make (e.g. --allow-new 'rig.json.v17*'). An --expect-*-format N
+--expect-rig-format, --expect-cal-format, --expect-rig-logs-format, --expect-bound, and
+--allow-new for a set-aside file the deploy is known to make (e.g. --allow-new
+'rig.json.v17*'). An --expect-*-format N
 also takes the daemon's report of that file set aside as another format version, this build
 reading N, as `ok (expected by …)`.
 
@@ -53,7 +54,7 @@ or `SKIPPED: what (flag)`; `WARN:` when the daemon has not restarted since the c
 only when every check is ok or skipped by flag; 1 on any DIFF or NOT CHECKED; 2 on unusable
 arguments or capture file."""
 
-DISK_CHECKS = ["session-format", "rig-format", "cal-format", "rig-logs", "set-asides"]
+DISK_CHECKS = ["session-format", "rig-format", "cal-format", "rig-logs-format", "rig-logs", "set-asides"]
 STATE_CHECKS = {
     "max-level": "max level in force",
     "bound": "max level bound",
@@ -78,8 +79,8 @@ AC2_GLOBALS = ["--remote", "--key-dir", "--timeout", "--ctrl-endpoint", "--data-
 # `<name>.{damaged,unnamed,ended,v<N>}-<time>[-<n>]`; `<name>.v<N>` and `<name>.damaged`
 # without a time; `<dir>.unrestored`; `<dir>.set-aside-<time>[-<n>]`.
 SET_ASIDE = re.compile(
-    r"\.(damaged|unnamed|ended|v\d+)-\d+(-\d+)?$"
-    r"|\.(v\d+|damaged|unrestored)$"
+    r"\.(damaged|unnamed|ended|v\d+|session-v\d+)-\d+(-\d+)?$"
+    r"|\.(v\d+|session-v\d+|damaged|unrestored)$"
     r"|\.set-aside-\d+(-\d+)?$"
 )
 # Directories the daemon moves set-aside files into, one by one over time: every entry in
@@ -462,7 +463,7 @@ def disk_part(args, snap):
         "rig": os.path.join(cfg, "rig.json"),
         "calibrations": os.path.join(cfg, "calibrations.json"),
         "autosave": os.path.join(data, "autosave", "session.json"),
-        "rig_logs": os.path.join(data, "rig-logs", "session.json"),
+        "rig_logs": os.path.join(data, "rig-logs", "logs.json"),
     }
     for k, p in formats.items():
         try:
@@ -470,9 +471,9 @@ def disk_part(args, snap):
         except (OSError, ValueError) as e:
             snap["errors"][f"format:{k}"] = str(e)
     base = os.path.join(data, "rig-logs")
-    manifest = os.path.join(base, "session.json")
+    manifest = os.path.join(base, "logs.json")
     try:
-        logs = items(read_json(manifest), "spl_logs") if os.path.exists(manifest) else []
+        logs = items(read_json(manifest), "logs") if os.path.exists(manifest) else []
         for entry in logs:
             rel = need(entry, "file", STR)
             facts = {"file": rel}
@@ -793,7 +794,7 @@ EXPECT_FORMAT = {
     "rig_settings": ("--expect-rig-format", "expect_rig_format"),
     "calibrations": ("--expect-cal-format", "expect_cal_format"),
     "autosave": ("--expect-session-format", "expect_session_format"),
-    "rig_logs": ("--expect-session-format", "expect_session_format"),
+    "rig_logs": ("--expect-rig-logs-format", "expect_rig_logs_format"),
 }
 
 
@@ -940,7 +941,7 @@ def compare_disk(r, args, b, a):
             check_expected(r, what, "no file" if bv is None else bv, "no file" if av is None else av, expected)
 
     fmt_check("session-format", "session format (autosave/session.json)", "autosave", args.expect_session_format)
-    fmt_check("session-format", "session format (rig-logs/session.json)", "rig_logs", args.expect_session_format)
+    fmt_check("rig-logs-format", "rig logs format (rig-logs/logs.json)", "rig_logs", args.expect_rig_logs_format)
     fmt_check("rig-format", "rig.json format", "rig", args.expect_rig_format)
     fmt_check("cal-format", "calibrations.json format", "calibrations", args.expect_cal_format)
 
@@ -988,11 +989,11 @@ def compare_rig_logs(r, b, a):
         what = f"rig meter {k} ({m['name'] if m else 'not a rig meter'}) log"
         fb, fa = lb.get(k), la.get(k)
         if m is None:
-            r.not_checked("rig-logs", what, "rig-logs/session.json names it, but the daemon has no such rig meter")
+            r.not_checked("rig-logs", what, "rig-logs/logs.json names it, but the daemon has no such rig meter")
             continue
         if fb is None and fa is None:
             if k in logged or m["kind"] == "spl":
-                r.not_checked("rig-logs", what, "an SPL meter the daemon logs, but rig-logs/session.json "
+                r.not_checked("rig-logs", what, "an SPL meter the daemon logs, but rig-logs/logs.json "
                               "names no file for it, before and after")
             else:
                 r.ok(f"{what}: none (a {m['kind']} meter keeps no log)")
@@ -1115,6 +1116,7 @@ def parser():
     p.add_argument("--expect-session-format", type=int, metavar="N", help="compare: session format after the start is N")
     p.add_argument("--expect-rig-format", type=int, metavar="N", help="compare: rig.json format after the start is N")
     p.add_argument("--expect-cal-format", type=int, metavar="N", help="compare: calibrations.json format after the start is N")
+    p.add_argument("--expect-rig-logs-format", type=int, metavar="N", help="compare: rig-logs/logs.json format after the start is N")
     p.add_argument("--expect-bound", type=float, metavar="DBFS", help="compare: the max level bound after the start (ac2d --max-level)")
     p.add_argument("--allow-new", action="append", default=[], metavar="GLOB",
                    help="compare: a new set-aside file matching GLOB (path in the config or data dir, or its name) is expected")
@@ -1137,7 +1139,7 @@ def run(argv):
     args.globals += checked_globals(extra)
     if args.action == "capture":
         compare_only = [args.expect_proto, args.expect_session_format, args.expect_rig_format,
-                        args.expect_cal_format, args.expect_bound]
+                        args.expect_cal_format, args.expect_rig_logs_format, args.expect_bound]
         if any(v is not None for v in compare_only) or args.allow_new:
             raise Unusable("--expect-* and --allow-new belong to compare")
         if os.path.exists(args.file) and not args.force:

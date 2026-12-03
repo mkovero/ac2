@@ -10,6 +10,7 @@
 # Options (all in `deploy-check.sh --help`): --ac2 PATH, --remote HOST[:PORT], --key-dir DIR,
 # --config-dir DIR, --data-dir DIR, --no-files (another host: daemon-visible checks only),
 # --expect-proto N, --expect-session-format N, --expect-rig-format N, --expect-cal-format N,
+# --expect-rig-logs-format N,
 # --expect-bound DBFS, --allow-new GLOB, --skip CHECK. After `--` only ac2's global options
 # (--remote, --key-dir, --timeout, --ctrl-endpoint, --data-endpoint).
 #
