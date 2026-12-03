@@ -604,6 +604,22 @@ fn a_rig_meter_without_a_log_this_run_is_trouble() {
     );
 }
 
+/// A max level in force for this run only is trouble under AUDIO.
+#[test]
+fn a_level_not_stored_is_trouble() {
+    let mut st = lone(vec![0]);
+    st.generator.ceiling = ac2_proto::units::Dbfs(-30.0);
+    st.generator.ceiling_not_stored = Some(ac2_proto::model::CeilingNotStored {
+        reason: "x".into(),
+        restart_takes: None,
+    });
+    let t = page("pupu", &st, false);
+    assert!(
+        t.contains("! max level   −30.0 dBFS · for this run only: not stored"),
+        "{t}"
+    );
+}
+
 #[test]
 fn a_stale_local_daemon_says_how_to_restart_it() {
     let st = lone(vec![0]);

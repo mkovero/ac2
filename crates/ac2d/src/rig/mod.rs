@@ -29,10 +29,10 @@ use std::path::{Path, PathBuf};
 
 use ac2_proto::ProtoError;
 use ac2_proto::model::{
-    ArtnetFade, ArtnetTarget, ColourFamily, LevelsSettings, MeasConfig, Measurement, OutputSetup,
-    PaneLayout, RigPeer, StreamConfig,
+    ArtnetFade, ArtnetTarget, CeilingNotStored, ColourFamily, LevelsSettings, MeasConfig,
+    Measurement, OutputSetup, PaneLayout, RigPeer, StreamConfig,
 };
-use ac2_proto::units::{Db, MeasId};
+use ac2_proto::units::{Db, Dbfs, MeasId};
 use ac2_traces::session::SavedMeasurement;
 use serde::Serialize;
 
@@ -155,6 +155,17 @@ enum ReadOnly {
     NotStored(String),
 }
 
+/// What [`RigStore::store_level`] did with a level.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum LevelStored {
+    /// The file holds it.
+    Written,
+    /// Not a level the file keeps (the outputs reach nothing).
+    NotKept,
+    /// A lowering the file could not keep: in force for this run only.
+    ForThisRun(CeilingNotStored),
+}
+
 /// What a write of the rig settings puts in the file's max level.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum LevelWrites {
@@ -196,31 +207,41 @@ impl RigStore {
     /// it. A level below `in_force` that cannot be stored (the store read-only, or the
     /// write failing) is taken for this run anyway, with a warning: a lower level is always
     /// safe, and refusing it would keep the outputs louder than asked. The next start does
-    /// not know of it. Anything else that cannot be stored is refused. `Ok(true)` when the
-    /// file was written.
-    pub(crate) fn store_level(&self, s: &RigSettings, in_force: f64) -> Result<bool, ProtoError> {
+    /// not know of it. Anything else that cannot be stored is refused. Says which it was.
+    pub(crate) fn store_level(
+        &self,
+        s: &RigSettings,
+        in_force: f64,
+    ) -> Result<LevelStored, ProtoError> {
         if self.level != LevelWrites::InForce {
-            return Ok(false);
+            return Ok(LevelStored::NotKept);
         }
         let Err(e) = self.persist(s) else {
-            return Ok(true);
+            return Ok(LevelStored::Written);
         };
         let lowering = s.ceiling_dbfs.is_some_and(|l| l < in_force);
         let (true, Some(path)) = (lowering, &self.path) else {
             return Err(e);
         };
-        let (why, next) = match &self.read_only {
+        // What a restart takes is said only as the file was read or last written.
+        let (why, next, reason, restart_takes) = match &self.read_only {
             Some(ReadOnly::Unreadable(r)) => (
                 format!("are unreadable ({r})"),
                 "takes its level as this start did",
+                format!("the rig settings are unreadable: {r}"),
+                None,
             ),
             Some(ReadOnly::NotStored(r)) => (
                 format!("cannot be stored ({r})"),
                 "takes its level as this start did",
+                format!("the rig settings cannot be stored: {r}"),
+                None,
             ),
             None => (
                 format!("could not be written ({})", e.msg),
                 "takes the level last stored",
+                e.msg.clone(),
+                self.stored_ceiling(),
             ),
         };
         tracing::warn!(
@@ -230,7 +251,10 @@ impl RigStore {
                 .map_or_else(|| "none".to_owned(), |l| format!("{l:.1} dBFS")),
             path.display()
         );
-        Ok(false)
+        Ok(LevelStored::ForThisRun(CeilingNotStored {
+            reason,
+            restart_takes: restart_takes.map(Dbfs),
+        }))
     }
 
     /// The max level the file on disk holds, as last read whole or written; `None` when

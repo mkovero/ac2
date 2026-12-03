@@ -40,6 +40,13 @@ pub fn warnings() -> Vec<Warning> {
         Warning::ResumeNotStored {
             error: "No space left on device (os error 28)".into(),
         },
+        Warning::CeilingNotStored {
+            ceiling: Dbfs(-30.0),
+            not_stored: CeilingNotStored {
+                reason: "Read-only file system (os error 30)".into(),
+                restart_takes: Some(Dbfs(-20.0)),
+            },
+        },
         Warning::DmxSendFailed {
             output: DmxOutput::Sacn,
             error: "cannot send sACN universe 1 to 192.168.1.60:5568: No route to host".into(),

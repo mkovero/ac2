@@ -500,6 +500,11 @@ higher level back. Either way the start writes the file again with the level in 
 the daemon says so at start). With such a file the level stays at the quiet start: a raise
 must be stored first, so it is refused with `rig settings … are unreadable …; they are never
 overwritten — fix or move the file away and restart ac2d`; do that, and raise it again.
+A lowering the file cannot keep still takes force, for this run only: the toast and `ac2 gen
+ceiling` say `max level −30.0 dBFS for this run only: could not be stored (<why>); a restart
+takes −20.0 dBFS` (or `… the level the next start reads` when no level was read from the
+file), and the max-level row and `ac2 status` (under AUDIO) read `−30.0 dBFS · for this run
+only: not stored` until a write of the rig settings holds it.
 CLI: `ac2 gen ceiling`,
 `ac2 gen ceiling -40dbfs`, `ac2 gen ceiling -30dbfs --yes`.
 

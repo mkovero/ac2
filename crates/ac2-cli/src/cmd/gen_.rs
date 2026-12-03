@@ -234,12 +234,13 @@ async fn ceiling(
             ac2_scene::format::dbfs(to.0)
         )));
     }
-    let r = c
-        .call(Command::GenCeiling {
+    let (r, warnings) = c
+        .call_warned(Command::GenCeiling {
             ceiling: to,
             confirm_raise: yes,
         })
         .await?;
+    super::osc::note_warnings(&c, &warnings, out).await;
     let now = expect_body!("gen.ceiling", r, ReplyBody::Generator(g) => g)?;
     out.emit(
         &json!({

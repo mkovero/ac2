@@ -28,6 +28,7 @@
       "armed": false,
       "ceiling": -10.0,
       "ceiling_bound": -10.0,
+      "ceiling_not_stored": null,
       "firing": false,
       "last_action": null,
       "lease": null,

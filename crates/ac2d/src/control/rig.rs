@@ -13,11 +13,11 @@ use ac2_proto::model::{
     check_output_label,
 };
 use ac2_proto::units::{Dbfs, RigId, WallNs};
-use ac2_proto::{ErrorCode, ProtoError, ReplyBody};
+use ac2_proto::{ErrorCode, ProtoError, ReplyBody, Warning};
 use ac2_zmq::{PublicKey, Role};
 
 use super::Control;
-use crate::rig::{RigSettings, upsert_outputs};
+use crate::rig::{LevelStored, RigSettings, upsert_outputs};
 use crate::route::Peer;
 use crate::util::{internal, invalid, missing, perr, refused};
 
@@ -77,7 +77,7 @@ impl Control {
                     ceiling_dbfs: Some(new),
                     ..self.rig_settings_now()
                 };
-                if self.rig.settings.store_level(&s, old)? {
+                if self.rig.settings.store_level(&s, old)? == LevelStored::Written {
                     self.rig_written(&s);
                 }
             }
@@ -108,8 +108,8 @@ impl Control {
             ceiling_dbfs: Some(new),
             ..self.rig_settings_now()
         };
-        let written = self.rig.settings.store_level(&s, old)?;
-        if written {
+        let stored = self.rig.settings.store_level(&s, old)?;
+        if stored == LevelStored::Written {
             self.rig_written(&s);
         }
         self.s.ceiling_dbfs = new;
@@ -152,6 +152,17 @@ impl Control {
             client.id().0
         );
         g.ceiling = ceiling;
+        match stored {
+            LevelStored::Written => g.ceiling_not_stored = None,
+            LevelStored::NotKept => {}
+            LevelStored::ForThisRun(n) => {
+                self.reply_warnings.push(Warning::CeilingNotStored {
+                    ceiling,
+                    not_stored: n.clone(),
+                });
+                g.ceiling_not_stored = Some(n);
+            }
+        }
         self.audit(
             &mut g,
             if raising {

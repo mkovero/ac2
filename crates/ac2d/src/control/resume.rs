@@ -214,6 +214,13 @@ impl Control {
     pub(super) fn rig_written(&mut self, s: &RigSettings) {
         self.note_written(s);
         self.publish_resume();
+        // A level in force for this run only is kept once a write holds it.
+        let g = &self.store.state().generator;
+        if g.ceiling_not_stored.is_some() && s.ceiling_dbfs == Some(g.ceiling.0) {
+            let mut g = g.clone();
+            g.ceiling_not_stored = None;
+            self.commit(Change::Generator(g));
+        }
     }
 
     /// `s` is on disk: the marker goes once the file holds what is in force.

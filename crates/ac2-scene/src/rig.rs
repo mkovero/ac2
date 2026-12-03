@@ -3,8 +3,8 @@
 //! the authorized client keys and the keys it refused).
 
 use ac2_proto::model::{
-    AuthorizedClient, ClientRole, GenAction, Generator, LocalServer, NetReason, NetReasonKind,
-    OutputSetup, Recordings, RefusedKey, ServerInfo,
+    AuthorizedClient, CeilingNotStored, ClientRole, GenAction, Generator, LocalServer, NetReason,
+    NetReasonKind, OutputSetup, Recordings, RefusedKey, ServerInfo,
 };
 use ac2_proto::units::{Dbfs, WallNs};
 
@@ -24,19 +24,52 @@ pub const RAISE_WHERE: &str = "ac2 gen ceiling <dBFS> --yes, or Settings › Aud
 /// `−50.0 dBFS · below the rig's bound −10.0 dBFS (ac2d --max-level) · raise: ac2 gen
 /// ceiling <dBFS> --yes, or Settings › Audio I/O`. Whether a level below the bound was set
 /// by an operator or is the quiet start is not in the state, so the line does not say.
+/// A level in force that the rig settings could not keep reads `−30.0 dBFS · for this run
+/// only: not stored · …`.
 pub fn ceiling_line(g: &Generator) -> String {
     if g.ceiling.0 >= g.ceiling_bound.0 {
-        format!(
-            "{} · the rig's bound (ac2d --max-level)",
-            format::dbfs(g.ceiling.0)
-        )
+        format!("{} · the rig's bound (ac2d --max-level)", level_in_force(g))
     } else {
         format!(
             "{} · below the rig's bound {} (ac2d --max-level) · raise: {RAISE_WHERE}",
-            format::dbfs(g.ceiling.0),
+            level_in_force(g),
             format::dbfs(g.ceiling_bound.0)
         )
     }
+}
+
+/// What a level in force for this run only is marked with.
+pub const NOT_STORED: &str = "for this run only: not stored";
+
+/// `−30.0 dBFS · for this run only: not stored` while the level in force is not in the rig
+/// settings (`ac2 status`); `None` while it is.
+pub fn ceiling_unstored(g: &Generator) -> Option<String> {
+    g.ceiling_not_stored.as_ref()?;
+    Some(level_in_force(g))
+}
+
+/// The level in force, marked [`NOT_STORED`] while the rig settings do not hold it.
+fn level_in_force(g: &Generator) -> String {
+    match g.ceiling_not_stored {
+        Some(_) => format!("{} · {NOT_STORED}", format::dbfs(g.ceiling.0)),
+        None => format::dbfs(g.ceiling.0),
+    }
+}
+
+/// A lowering the rig settings could not keep, for `ac2 gen ceiling` and the app's toast:
+/// `max level −30.0 dBFS for this run only: could not be stored (<why>); a restart takes
+/// −20.0 dBFS`, or `…; a restart takes the level the next start reads` when the daemon read
+/// no level from the file.
+pub fn ceiling_not_stored_text(ceiling: Dbfs, n: &CeilingNotStored) -> String {
+    let restart = n.restart_takes.map_or_else(
+        || "the level the next start reads".to_owned(),
+        |l| format::dbfs(l.0),
+    );
+    format!(
+        "max level {} for this run only: could not be stored ({}); a restart takes {restart}",
+        format::dbfs(ceiling.0),
+        n.reason
+    )
 }
 
 /// The same for the app's Settings › Audio I/O row, which is where the level is raised: at
@@ -48,7 +81,7 @@ pub fn ceiling_row(g: &Generator) -> String {
     } else {
         format!(
             "{} · below the rig's bound {} · type a level to raise",
-            format::dbfs(g.ceiling.0),
+            level_in_force(g),
             format::dbfs(g.ceiling_bound.0)
         )
     }
@@ -276,6 +309,7 @@ mod tests {
             firing: false,
             settings: None,
             ceiling: Dbfs(ceiling),
+            ceiling_not_stored: None,
             ceiling_bound: Dbfs(bound),
             last_action: action.map(|action| GenAudit {
                 action,
@@ -333,6 +367,43 @@ mod tests {
             "Raise the system max level from \u{2212}50.0 dBFS to \u{2212}40.0 dBFS?"
         ));
         assert!(raise_prompt(Dbfs(-50.0), Dbfs(-40.0)).contains("Type raise and press Enter"));
+    }
+
+    /// A lowering the rig settings could not keep: marked on the row and in `ac2 status`,
+    /// and the reply says what a restart takes only as the file was read.
+    #[test]
+    fn a_level_for_this_run_only() {
+        let mut g = generator(-30.0, -10.0, None);
+        assert_eq!(ceiling_unstored(&g), None);
+        g.ceiling_not_stored = Some(CeilingNotStored {
+            reason: "Read-only file system (os error 30)".into(),
+            restart_takes: Some(Dbfs(-20.0)),
+        });
+        assert_eq!(
+            ceiling_unstored(&g).as_deref(),
+            Some("−30.0 dBFS · for this run only: not stored")
+        );
+        assert_eq!(
+            ceiling_row(&g),
+            "−30.0 dBFS · for this run only: not stored · below the rig's bound −10.0 dBFS · \
+             type a level to raise"
+        );
+        assert!(ceiling_line(&g).starts_with("−30.0 dBFS · for this run only: not stored · "));
+        let n = g.ceiling_not_stored.clone().unwrap();
+        assert_eq!(
+            ceiling_not_stored_text(Dbfs(-30.0), &n),
+            "max level −30.0 dBFS for this run only: could not be stored (Read-only file \
+             system (os error 30)); a restart takes −20.0 dBFS"
+        );
+        let unknown = CeilingNotStored {
+            reason: "the rig settings cannot be stored: x".into(),
+            restart_takes: None,
+        };
+        assert_eq!(
+            ceiling_not_stored_text(Dbfs(-30.0), &unknown),
+            "max level −30.0 dBFS for this run only: could not be stored (the rig settings \
+             cannot be stored: x); a restart takes the level the next start reads"
+        );
     }
 
     #[test]

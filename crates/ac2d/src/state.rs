@@ -52,6 +52,7 @@ impl Store {
                     firing: false,
                     settings: None,
                     ceiling,
+                    ceiling_not_stored: None,
                     ceiling_bound,
                     last_action: None,
                 },

@@ -17,6 +17,7 @@ fn generator(ceiling: f64, bound: f64) -> Generator {
         firing: false,
         settings: None,
         ceiling: Dbfs(ceiling),
+        ceiling_not_stored: None,
         ceiling_bound: Dbfs(bound),
         last_action: None::<GenAudit>,
     }

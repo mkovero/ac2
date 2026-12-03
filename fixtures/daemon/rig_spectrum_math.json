@@ -69,6 +69,7 @@
         "armed": false,
         "ceiling": -10.0,
         "ceiling_bound": -10.0,
+        "ceiling_not_stored": null,
         "firing": false,
         "last_action": null,
         "lease": null,
@@ -456,11 +457,11 @@
           "peaks": {
             "lafmax": {
               "judgement": "no_limit",
-              "since": "now-16317412"
+              "since": "now-25264111"
             },
             "lcpeak": {
               "judgement": "no_limit",
-              "since": "now-16317412"
+              "since": "now-25264111"
             }
           },
           "started_at": null,
@@ -468,31 +469,31 @@
             {
               "duration": 60.0,
               "judgement": "no_limit",
-              "since": "now-16317412",
+              "since": "now-25264111",
               "weighting": "a"
             },
             {
               "duration": 300.0,
               "judgement": "no_limit",
-              "since": "now-16317412",
+              "since": "now-25264111",
               "weighting": "a"
             },
             {
               "duration": 600.0,
               "judgement": "no_limit",
-              "since": "now-16317412",
+              "since": "now-25264111",
               "weighting": "a"
             },
             {
               "duration": 1800.0,
               "judgement": "no_limit",
-              "since": "now-16317412",
+              "since": "now-25264111",
               "weighting": "a"
             },
             {
               "duration": 3600.0,
               "judgement": "no_limit",
-              "since": "now-16317412",
+              "since": "now-25264111",
               "weighting": "a"
             }
           ]
@@ -533,7 +534,7 @@
           "driver_change": null,
           "driver_reset": null,
           "input_device": "fake",
-          "opened_at": "now-72059690",
+          "opened_at": "now-77469052",
           "output_device": "fake",
           "replay": null,
           "sample_rate_hz": 48000,
@@ -562,7 +563,7 @@
           "type": "name"
         },
         "recover": null,
-        "saved_at": "now-6903957"
+        "saved_at": "now-10953458"
       }
     },
     "traces": []

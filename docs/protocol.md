@@ -130,7 +130,10 @@ Warning { type: "<name>", … }
   sent its frame to the other output but not to this one) and `resume_not_stored` {error:
   str} (`stream.open`, `stream.close`, `stream.replay`, `rig.resume_stream_at_start` or a
   `file.load` took effect, but the rig settings file does not hold the stream to resume in
-  force: on every such reply while `rig.resume_not_stored` is set). A client
+  force: on every such reply while `rig.resume_not_stored` is set), and `ceiling_not_stored`
+  {ceiling: Dbfs, not_stored: `CeilingNotStored`} (`gen.ceiling` lowered the max level but
+  the rig settings file could not keep it: in force for this run only; §System max level).
+  A client
   shows them to the operator; they change nothing in `result`.
 
 - `args` is absent for commands without arguments.
@@ -384,7 +387,11 @@ daemon start (`ac2d --max-level`); `gen.ceiling` above it, above 0 dBFS or not f
   reach no loudspeaker) starts at the bound and never stores a max level: its rig settings
   file keeps the level it held, so a real daemon on the same file later still starts quiet
   (or at what a real rig stored); a level stored by a real rig is read back, under the bound. A change that cannot be written is `internal` and leaves the
-  maximum as it was.
+  maximum as it was, except a lowering: it takes force for this run only, the reply carries
+  the `ceiling_not_stored` warning and `generator.ceiling_not_stored` says so
+  (`reason`; `restart_takes`, the level the file holds as read whole or last written, or
+  nil when the daemon read none there) until a write of the rig settings holds the level in
+  force.
 
 **Output labels (`stream.outputs`).** `OutputSetup` = {`channel`: u16 (zero-based), `label`: string |
 nil}. Labels name the rig's outputs (`Main L`, `Sub`) for every client; they are kept with
@@ -2674,7 +2681,9 @@ and `walk`), `captured_unsettled` (captured before the walk measurement was read
 `kind` one of
 `transfer`, `target`, `spectrum`, `rta`, `sweep`, `dynamics`), `generator` (`rev` (its own revision, above), `lease` (the lease the state belongs to, above), `owner`, `owner_local` (the owner is a client of the local pair, which has
 no name of its own: show it as an app on this rig),
-`armed`, `firing`, `settings`, `ceiling`, `ceiling_bound`, `last_action` {`action`: acquire
+`armed`, `firing`, `settings`, `ceiling`, `ceiling_not_stored` (`CeilingNotStored` \| nil:
+{`reason`: str, `restart_takes`: Dbfs \| nil}; set while `ceiling` is in force for this run
+only), `ceiling_bound`, `last_action` {`action`: acquire
 \| force \| arm \| fire \| set \| stop \| release \| expiry \| ceiling_lowered \|
 ceiling_raised \| loopback_burst, `client`, `at`}), `calibrations` (`CalEntry`:
 `key` {device, channel, mic}, `spl`: SplCal), `line_calibrations` ([LineCalEntry]), `mics`

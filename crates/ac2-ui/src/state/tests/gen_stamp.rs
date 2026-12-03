@@ -35,6 +35,7 @@ pub(super) fn gen_reply(settings: Option<GeneratorSettings>, firing: bool) -> Bo
         firing,
         settings,
         ceiling: Dbfs(0.0),
+        ceiling_not_stored: None,
         ceiling_bound: Dbfs(0.0),
         last_action: None,
     })

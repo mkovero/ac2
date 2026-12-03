@@ -266,11 +266,26 @@ pub struct Generator {
     /// an explicit confirmation and nothing armed or playing (`gen.ceiling`). Kept by the
     /// daemon across restarts when its outputs reach hardware.
     pub ceiling: Dbfs,
+    /// Set while `ceiling` is in force for this run only: a lowering the rig settings file
+    /// could not keep (a lower level is always taken). Cleared once the file holds it.
+    pub ceiling_not_stored: Option<CeilingNotStored>,
     /// The hard upper bound of `ceiling`, fixed when the daemon started (`ac2d
     /// --max-level`): `ceiling` never exceeds it.
     pub ceiling_bound: Dbfs,
     /// Last audited action.
     pub last_action: Option<GenAudit>,
+}
+
+/// Why the max level in force is not in the rig settings file, and what a restart takes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CeilingNotStored {
+    /// Why the file does not hold it.
+    pub reason: String,
+    /// The level the file holds, as read whole or last written: what a restart takes.
+    /// `None` when the file says nothing the daemon read (the next start takes what it
+    /// reads there, or starts quiet).
+    pub restart_takes: Option<Dbfs>,
 }
 
 /// Lease grant (reply to `gen.acquire` / `gen.refresh`).

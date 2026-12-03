@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{ArtnetBindFailure, DmxOutput, RecordingRef};
-use crate::units::{Dbu, MeasId};
+use crate::model::{ArtnetBindFailure, CeilingNotStored, DmxOutput, RecordingRef};
+use crate::units::{Dbfs, Dbu, MeasId};
 
 /// Something the command did that the caller should know about, beside its outcome.
 /// Wire: `{"type": "<name>", …}` in the reply's `warnings`.
@@ -17,6 +17,14 @@ pub enum Warning {
     ResumeNotStored {
         /// The system's words.
         error: String,
+    },
+    /// `gen.ceiling` lowered the max level, but the rig settings file could not keep it:
+    /// the level is in force for this run only (`generator.ceiling_not_stored`).
+    CeilingNotStored {
+        /// The level now in force.
+        ceiling: Dbfs,
+        /// Why, and what a restart takes.
+        not_stored: CeilingNotStored,
     },
     /// `stream.close` ended the audio the rig SPL meters meter: they read nothing and their
     /// OSC cues report a fault until a stream opens again.

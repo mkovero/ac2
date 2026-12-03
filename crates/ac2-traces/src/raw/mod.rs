@@ -676,6 +676,7 @@ pub fn import_wav(src: &Path, dir: &Path, name: &str, now_ns: u64) -> Result<Sid
                 firing: false,
                 settings: None,
                 ceiling: ac2_proto::units::Dbfs(0.0),
+                ceiling_not_stored: None,
                 ceiling_bound: ac2_proto::units::Dbfs(0.0),
                 last_action: None,
             },

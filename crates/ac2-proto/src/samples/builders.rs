@@ -592,6 +592,7 @@ pub(super) fn generator() -> Generator {
         firing: true,
         settings: Some(settings()),
         ceiling: Dbfs(-6.0),
+        ceiling_not_stored: None,
         ceiling_bound: Dbfs(-3.0),
         last_action: Some(GenAudit {
             action: GenAction::Fire,

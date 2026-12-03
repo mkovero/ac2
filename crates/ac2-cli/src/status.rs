@@ -192,6 +192,9 @@ fn audio(i: &Input<'_>, remote: &[RemoteInput]) -> Section {
     let mut rows = Vec::new();
     let live = i.stream.open.as_ref().filter(|o| o.replay.is_none());
     let at_start = ac2_scene::osc::at_start_text(&st.rig, live).map(|t| Row::new(["at start", &t]));
+    let unstored = ac2_scene::rig::ceiling_unstored(&st.generator)
+        .map(|t| Row::new(["max level", &t]).trouble(true));
+    let at_start = at_start.into_iter().chain(unstored);
     let Some(o) = &i.stream.open else {
         let mut rows = Vec::new();
         if i.verbose {

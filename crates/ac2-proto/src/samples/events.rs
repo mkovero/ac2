@@ -239,5 +239,16 @@ pub fn events() -> Vec<Event> {
                 rig_logs_held: true,
             }),
         ),
+        ev(
+            114,
+            Change::Generator(Generator {
+                ceiling: Dbfs(-30.0),
+                ceiling_not_stored: Some(CeilingNotStored {
+                    reason: "the rig settings cannot be stored: read-only".into(),
+                    restart_takes: None,
+                }),
+                ..generator()
+            }),
+        ),
     ]
 }

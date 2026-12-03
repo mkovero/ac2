@@ -11,9 +11,11 @@ use std::time::Duration;
 
 use ac2_audio::FakeDriver;
 use ac2_proto::frame::FrameData;
-use ac2_proto::model::{GenAction, Generator, GeneratorSettings, OutputSetup, Signal};
+use ac2_proto::model::{
+    CeilingNotStored, GenAction, Generator, GeneratorSettings, OutputSetup, Signal,
+};
 use ac2_proto::units::{Dbfs, MeasId};
-use ac2_proto::{Change, Command, ErrorCode};
+use ac2_proto::{Change, Command, ErrorCode, Request, Warning};
 use ac2d::Daemon;
 use common::*;
 
@@ -43,6 +45,34 @@ fn ceiling(c: &mut Client, dbfs: f64, confirm_raise: bool) -> Result<Generator, 
     })
     .map(|r| r.generator())
     .map_err(|e| e.code)
+}
+
+/// A lowering to `dbfs` that takes force unstored: what the reply warns, which the state
+/// then carries beside the level.
+fn lowered_unstored(c: &mut Client, dbfs: f64) -> CeilingNotStored {
+    let id = c.next_id();
+    let r = c.call_req(Request::new(
+        id,
+        Command::GenCeiling {
+            ceiling: Dbfs(dbfs),
+            confirm_raise: false,
+        },
+    ));
+    assert!(r.result.is_ok(), "{:?}", r.result);
+    let [
+        Warning::CeilingNotStored {
+            ceiling,
+            not_stored,
+        },
+    ] = r.warnings.as_slice()
+    else {
+        panic!("{:?}", r.warnings)
+    };
+    assert_eq!(*ceiling, Dbfs(dbfs));
+    let g = c.state().generator;
+    assert_eq!(g.ceiling, Dbfs(dbfs));
+    assert_eq!(g.ceiling_not_stored.as_ref(), Some(not_stored));
+    not_stored.clone()
 }
 
 /// Loopback input meter: a levels subscription that remembers how far it has read.
@@ -449,8 +479,11 @@ fn a_lowering_takes_force_when_the_settings_cannot_be_stored() {
     hello(&mut c);
     assert_eq!(c.state().generator.ceiling, Dbfs(-20.0));
 
-    let g = ceiling(&mut c, -30.0, false).unwrap();
-    assert_eq!(g.ceiling, Dbfs(-30.0));
+    // The level the file holds is not known (it is torn): no figure for the restart.
+    let n = lowered_unstored(&mut c, -30.0);
+    assert!(n.reason.starts_with("the rig settings "), "{}", n.reason);
+    assert_eq!(n.restart_takes, None);
+    let g = c.state().generator;
     assert_eq!(g.last_action.unwrap().action, GenAction::CeilingLowered);
     assert_eq!(c.state().generator.ceiling, Dbfs(-30.0));
     assert_eq!(ceiling(&mut c, -30.0, false).unwrap().ceiling, Dbfs(-30.0));
@@ -575,11 +608,16 @@ fn a_lowering_that_cannot_write_its_copy_takes_force_unstored() {
     let prev = dir.path().join("rig.json.prev");
     let _ = std::fs::remove_file(&prev);
     std::fs::create_dir(&prev).unwrap();
-    assert_eq!(ceiling(&mut c, -30.0, false).unwrap().ceiling, Dbfs(-30.0));
+    // The file holds the level last written: a restart takes it.
+    let n = lowered_unstored(&mut c, -30.0);
+    assert_eq!(n.restart_takes, Some(Dbfs(-20.0)));
     assert_eq!(std::fs::read(&file).unwrap(), before, "the file as it was");
-    assert_eq!(c.state().generator.ceiling, Dbfs(-30.0));
     assert!(ceiling(&mut c, -25.0, true).is_err());
     assert_eq!(c.state().generator.ceiling, Dbfs(-30.0));
+    // Once a write holds the level in force, it is no longer for this run only.
+    std::fs::remove_dir(&prev).unwrap();
+    let g = ceiling(&mut c, -35.0, false).unwrap();
+    assert_eq!((g.ceiling, g.ceiling_not_stored), (Dbfs(-35.0), None));
     h.shutdown();
 }
 
@@ -603,11 +641,21 @@ fn a_lowering_whose_write_fails_takes_force_unstored() {
         h.shutdown();
         return;
     };
-    assert_eq!(ceiling(&mut c, -30.0, false).unwrap().ceiling, Dbfs(-30.0));
-    assert_eq!(c.state().generator.ceiling, Dbfs(-30.0));
+    let n = lowered_unstored(&mut c, -30.0);
+    assert_eq!(n.restart_takes, Some(Dbfs(-20.0)));
     assert!(ceiling(&mut c, -25.0, true).is_err());
     assert_eq!(c.state().generator.ceiling, Dbfs(-30.0));
     assert_eq!(std::fs::read(&file).unwrap(), before);
+    // Writable again: another setting written stores the level in force with it.
+    drop(_ro);
+    c.outputs(Command::StreamOutputs {
+        outputs: vec![OutputSetup {
+            channel: 0,
+            label: Some("Main L".into()),
+        }],
+    });
+    let g = c.state().generator;
+    assert_eq!((g.ceiling, g.ceiling_not_stored), (Dbfs(-30.0), None));
     h.shutdown();
 }
 
