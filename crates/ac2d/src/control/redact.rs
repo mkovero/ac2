@@ -7,6 +7,8 @@
 //! Applied to every reply to a network client ([`super::Control::answer`]) and to every
 //! event sent on the network pair ([`change`]).
 
+use std::path::Path;
+
 use ac2_proto::event::Change;
 use ac2_proto::model::{
     Autosave, AutosaveState, DamagedFile, RecordingRun, Rig, SessionOrigin, State, Stream,
@@ -29,10 +31,13 @@ impl Hide {
             s.rig_settings.as_deref(),
             s.cal_store.as_deref(),
         ];
-        let mut dirs: Vec<String> = files
-            .into_iter()
-            .flatten()
-            .filter_map(std::path::Path::parent)
+        Self::of_dirs(files.into_iter().flatten().filter_map(Path::parent))
+    }
+
+    /// The directories `dirs`, a root left out: stripping it would take every path apart.
+    fn of_dirs<'a>(dirs: impl Iterator<Item = &'a Path>) -> Self {
+        let mut dirs: Vec<String> = dirs
+            .filter(|d| d.parent().is_some())
             .map(|d| d.display().to_string())
             .filter(|d| !d.is_empty())
             .collect();
@@ -47,8 +52,11 @@ impl Hide {
         for w in whole.iter().filter(|w| !w.is_empty()) {
             *text = text.replace(w, file_part(w));
         }
+        // Either separator: Windows shows paths with `\`, and a path may mix them.
         for d in &self.0 {
-            *text = text.replace(&format!("{d}/"), "");
+            for sep in ['/', '\\'] {
+                *text = text.replace(&format!("{d}{sep}"), "");
+            }
         }
     }
 }
@@ -159,5 +167,31 @@ fn body_of(body: &mut ReplyBody, setup: &Setup) {
         ReplyBody::Recording(r) => recording(r),
         ReplyBody::Recordings(rs) => rs.iter_mut().for_each(|r| base(&mut r.path)),
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A state directory is stripped before either separator; a root is never stripped.
+    #[test]
+    fn a_state_directory_is_stripped_before_either_separator() {
+        let hide = Hide::of_dirs(
+            [
+                Path::new("/"),
+                Path::new("/home/op/.local/share/ac2"),
+                Path::new(r"C:\Users\op\AppData\ac2"),
+            ]
+            .into_iter(),
+        );
+        let mut t = "cannot read /home/op/.local/share/ac2/autosave/session.json; \
+                     C:\\Users\\op\\AppData\\ac2\\rig.json torn; /etc/hosts"
+            .to_owned();
+        hide.reduce(&mut t, &[]);
+        assert_eq!(
+            t,
+            "cannot read autosave/session.json; rig.json torn; /etc/hosts"
+        );
     }
 }
