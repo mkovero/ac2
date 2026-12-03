@@ -12,6 +12,7 @@ use crate::common;
 use crate::rig_file::VERSION as RIG_VERSION;
 use crate::rig_meas::{log_total, rig_meter};
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -297,22 +298,11 @@ fn logs_of_meters_gone_are_set_aside_not_swept() {
     }
     drop((c, sub));
     h.shutdown();
-    let mut found = Vec::new();
-    let mut walk = vec![dir.to_owned()];
-    while let Some(d) = walk.pop() {
-        for e in std::fs::read_dir(&d).unwrap().flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                walk.push(p);
-            } else if let Ok(b) = std::fs::read(&p) {
-                found.push((p, b));
-            }
-        }
-    }
+    let found = files_under(dir);
     for bytes in &files {
         let at: Vec<_> = found
             .iter()
-            .filter(|(_, b)| b == bytes)
+            .filter(|(_, b)| *b == bytes)
             .map(|(p, _)| p)
             .collect();
         let [p] = at.as_slice() else {
@@ -324,6 +314,89 @@ fn logs_of_meters_gone_are_set_aside_not_swept() {
             p.display()
         );
     }
+    // The manifest written names what is there: the next start reports nothing.
+    let (h, _backend) = start("set-aside-gone-again", dir, false);
+    let (mut c, sub) = connect(&h, &[]);
+    assert_eq!(c.state().rig.damaged_files, []);
+    drop((c, sub));
+    h.shutdown();
+}
+
+/// Every file under `dir`, by path.
+fn files_under(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    let mut walk = vec![dir.to_owned()];
+    while let Some(d) = walk.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk.push(p);
+            } else if let Ok(b) = std::fs::read(&p) {
+                found.insert(p, b);
+            }
+        }
+    }
+    found
+}
+
+/// The names in `dir` that begin with `rig-logs`.
+fn rig_logs_names(dir: &Path) -> Vec<String> {
+    let mut n: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with("rig-logs"))
+        .collect();
+    n.sort();
+    n
+}
+
+/// Rig logs with their meters gone from the rig settings: `dir`'s rig.json removed (and
+/// returned) after a meter logged.
+fn logs_without_meters(dir: &Path, name: &str) -> Vec<u8> {
+    provision_rig_meter(dir, with_bands(rig_meter("Stage")));
+    log_with_bands(dir, name, &dir.join("rig-logs"), RIG_METER);
+    let rig = std::fs::read(dir.join("rig.json")).unwrap();
+    std::fs::remove_file(dir.join("rig.json")).unwrap();
+    rig
+}
+
+/// Starts without rig meters, one after another, leave the rig logs exactly as they are:
+/// nothing renamed or reported.
+#[test]
+fn starts_without_rig_meters_leave_their_logs_as_they_are() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    logs_without_meters(dir, "no-meter-seed");
+    let logs = dir.join("rig-logs");
+    let (before, names) = (files_under(&logs), rig_logs_names(dir));
+    for run in ["no-meter-1", "no-meter-2"] {
+        let (h, _backend) = start(run, dir, false);
+        let (mut c, sub) = connect(&h, &[]);
+        assert_eq!(c.state().rig.damaged_files, [], "{run}");
+        drop((c, sub));
+        h.shutdown();
+        assert_eq!(files_under(&logs), before, "{run}");
+        assert_eq!(rig_logs_names(dir), names, "{run}");
+    }
+}
+
+/// Rig meters put back in the rig settings after a run without them (no meter made): the
+/// meter carries its log on.
+#[test]
+fn rig_meters_put_back_carry_their_logs_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let rig = logs_without_meters(dir, "put-back-seed");
+    let (h, _backend) = start("put-back-none", dir, false);
+    h.shutdown();
+    std::fs::write(dir.join("rig.json"), rig).unwrap();
+    let (h, _backend) = start("put-back", dir, false);
+    let (mut c, sub) = connect(&h, &[]);
+    assert_eq!(c.state().rig.damaged_files, []);
+    assert!(crate::rig_meas::log_total(&mut c, RIG_METER) >= 3);
+    drop((c, sub));
+    h.shutdown();
 }
 
 /// A meter config with band Leq, so that its log has a band log beside it.

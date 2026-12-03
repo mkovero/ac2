@@ -424,8 +424,9 @@ impl Control {
     /// with their logs from the rig log directory.
     pub(super) fn load_rig_meas(&mut self) {
         if !self.has_rig_meters() {
-            // Read as with meters, so that what this build would not read as its own is
-            // set aside (or held): a meter made later writes the directory.
+            // A folder of this version stays exactly as it is: rig meters put back in the
+            // rig settings carry its logs on. One this build would not read as its own is
+            // read as with meters (set aside or held), since a meter made later writes it.
             let there = self
                 .rig
                 .meas
@@ -433,17 +434,15 @@ impl Control {
                 .as_ref()
                 .is_some_and(RigLogs::anything_there);
             if there {
-                self.read_rig_logs();
-                // Read but held by no meter: the logs of meters that no longer exist would
-                // be swept by a later meter's second write. Set aside, never swept.
-                let moved = self
-                    .rig
-                    .meas
-                    .logs
-                    .as_ref()
-                    .map(|l| (l.dir().to_owned(), l.set_aside_not_carried(&[])));
-                if let Some((dir, moved)) = moved {
-                    self.name_unread(&dir, &moved);
+                let current = self.rig.meas.logs.as_ref().is_some_and(|l| {
+                    ac2_traces::session::peek(l.dir())
+                        .is_some_and(|p| p.version == ac2_traces::session::VERSION)
+                });
+                if !current {
+                    self.read_rig_logs();
+                }
+                if let Some(l) = self.rig.meas.logs.as_mut() {
+                    l.leave_found();
                 }
             }
             return;

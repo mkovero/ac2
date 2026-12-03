@@ -35,6 +35,9 @@ pub(crate) struct RigLogs {
     writer: Writer,
     /// What the last write asked held.
     asked: Option<Fingerprint>,
+    /// Logs found at a start without rig meters, left as they are: set aside only before
+    /// the first write, whose sweep would reach them.
+    found: bool,
 }
 
 impl RigLogs {
@@ -45,6 +48,7 @@ impl RigLogs {
             dir,
             writer,
             asked: None,
+            found: false,
         })
     }
 
@@ -61,8 +65,8 @@ impl RigLogs {
     }
 
     /// Whether anything is at the directory's path (a path that cannot be looked at
-    /// counts): a start without rig meters still reads it, since a meter made later would
-    /// write over what this build does not read as its own.
+    /// counts): a start without rig meters still looks at it, since a meter made later
+    /// would write over what this build does not read as its own.
     pub(crate) fn anything_there(&self) -> bool {
         !matches!(super::present(&self.dir), Ok(false))
     }
@@ -71,6 +75,13 @@ impl RigLogs {
     /// that none of `specs` carries on. Returns each one and where it went.
     pub(crate) fn set_aside_not_carried(&self, specs: &[LogSpec]) -> Vec<(String, PathBuf)> {
         super::set_aside_not_carried(&self.dir, specs)
+    }
+
+    /// A start without rig meters found logs here and leaves them as they are: rig meters
+    /// put back in the rig settings carry them on at the next start. Only a write of this
+    /// run (a meter made) would sweep them, so the first one sets them aside before it.
+    pub(crate) fn leave_found(&mut self) {
+        self.found = true;
     }
 
     /// The logs `logs` carry on in their files. Claims nothing about the manifest: what was
@@ -85,6 +96,9 @@ impl RigLogs {
         // A rig that never had a meter gets no directory.
         if self.asked.as_ref() == Some(&fp) || (self.asked.is_none() && fp.0.is_empty()) {
             return;
+        }
+        if std::mem::take(&mut self.found) {
+            self.set_aside_not_carried(&[]);
         }
         if self.writer.send(Job::Save { data, logs }) {
             self.asked = Some(fp);
