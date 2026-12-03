@@ -424,15 +424,15 @@ impl Control {
     /// with their logs from the rig log directory.
     pub(super) fn load_rig_meas(&mut self) {
         if !self.has_rig_meters() {
-            // A directory this build would not read as its own is set aside (or held) as
-            // with meters: a meter made later writes the directory.
-            let foreign = self
+            // Read as with meters, so that what this build would not read as its own is
+            // set aside (or held): a meter made later writes the directory.
+            let there = self
                 .rig
                 .meas
                 .logs
                 .as_ref()
-                .is_some_and(RigLogs::not_this_builds);
-            if foreign {
+                .is_some_and(RigLogs::anything_there);
+            if there {
                 self.read_rig_logs();
             }
             return;

@@ -231,6 +231,42 @@ fn rig_logs_of_another_version_without_rig_meters_are_set_aside() {
     assert_eq!(std::fs::read(kept.join("session.json")).unwrap(), bytes);
 }
 
+/// Rig logs of this version whose manifest is cut short past its version, on a start with
+/// no rig meter: read all the same (not judged by the head alone), and set aside damaged.
+#[test]
+fn damaged_rig_logs_without_rig_meters_are_set_aside() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    provision_rig_meter(dir, rig_meter("Stage"));
+    let m = dir.join("rig-logs/session.json");
+    let text = std::fs::read_to_string(&m).unwrap();
+    let cut = &text[..text.len() / 2];
+    assert!(
+        cut.contains(&format!("\"version\": {SESSION_VERSION}")),
+        "{cut}"
+    );
+    std::fs::write(&m, cut).unwrap();
+    let _ = std::fs::remove_file(dir.join("rig-logs/session.prev.json"));
+    std::fs::remove_file(dir.join("rig.json")).unwrap();
+
+    let (h, backend) = start("damaged-rig-logs-no-meter", dir, false);
+    let st = meters(h, &backend);
+    let [d] = st.rig.damaged_files.as_slice() else {
+        panic!("{:?}", st.rig.damaged_files)
+    };
+    assert_eq!(
+        (d.kind, d.cause),
+        (StateFile::RigLogs, SetAsideCause::Damaged)
+    );
+    let to = d.set_aside_as.clone().expect("set aside");
+    let to = Path::new(&to);
+    assert!(to.to_string_lossy().contains("rig-logs.damaged"), "{to:?}");
+    assert_eq!(
+        std::fs::read_to_string(dir.join(to.file_name().unwrap()).join("session.json")).unwrap(),
+        cut
+    );
+}
+
 /// A meter config with band Leq, so that its log has a band log beside it.
 fn with_bands(mut config: MeasConfig) -> MeasConfig {
     if let MeasKind::Spl { config } = &mut config.kind {

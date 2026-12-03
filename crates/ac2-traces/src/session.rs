@@ -551,7 +551,7 @@ pub fn peek(dir: &Path) -> Option<Peek> {
 }
 
 /// [`peek`] at the manifest named `name` in `dir` (the current or the previous one).
-pub fn peek_named(dir: &Path, name: &str) -> Option<Peek> {
+fn peek_named(dir: &Path, name: &str) -> Option<Peek> {
     #[derive(Deserialize)]
     struct Head {
         format: String,

@@ -18,7 +18,7 @@
 use std::path::{Path, PathBuf};
 
 use ac2_proto::model::StateFile;
-use ac2_traces::session::{self, Session as SessionData};
+use ac2_traces::session::Session as SessionData;
 
 use super::{Fingerprint, Job, LogSpec, Writer};
 
@@ -60,21 +60,11 @@ impl RigLogs {
         super::restore_as(&self.dir, StateFile::RigLogs, STARTED, HELD)
     }
 
-    /// Whether the directory holds a manifest this build would not read as its own (of
-    /// another format version, or unreadable): a start without rig meters reads nothing
-    /// there, but a meter made later would write over it. The previous manifest speaks
-    /// when the current one is gone, as it does for a read.
-    pub(crate) fn not_this_builds(&self) -> bool {
-        let readable = |name| {
-            session::peek_named(&self.dir, name).is_some_and(|p| p.version == session::VERSION)
-        };
-        if self.dir.join(session::MANIFEST).exists() {
-            !readable(session::MANIFEST)
-        } else if self.dir.join(session::PREV_MANIFEST).exists() {
-            !readable(session::PREV_MANIFEST)
-        } else {
-            false
-        }
+    /// Whether anything is at the directory's path (a path that cannot be looked at
+    /// counts): a start without rig meters still reads it, since a meter made later would
+    /// write over what this build does not read as its own.
+    pub(crate) fn anything_there(&self) -> bool {
+        !matches!(super::present(&self.dir), Ok(false))
     }
 
     /// At the start, before [`restored`](Self::restored): sets aside the files in `spl/`
