@@ -3,7 +3,7 @@
 //! files it names the same way.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Component, Path};
 
 use ac2_proto::spl_log::{self, SplLogInfo};
 
@@ -64,9 +64,15 @@ fn log_error(path: &Path, what: &'static str, e: spl_log::SplLogError) -> Sessio
     }
 }
 
-/// Whether `rel` stays inside the folder it is relative to.
+/// Whether `rel` stays inside the folder it is relative to. A path with a root and no drive
+/// (`/x` on Windows) is not absolute there, yet joined to a folder it replaces the folder's
+/// path, so every component has to be a plain name.
 pub(crate) fn inside(rel: &str) -> bool {
-    !rel.contains("..") && !Path::new(rel).is_absolute()
+    !rel.contains("..")
+        && !rel.starts_with(['/', '\\'])
+        && Path::new(rel)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
 }
 
 /// Checks the log entries of the manifest `manifest` (of a folder called `folder` in the
