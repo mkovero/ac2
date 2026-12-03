@@ -836,18 +836,18 @@ def cmp_damaged(r, args, sb, sa):
 
 def cmp_autosave(r, args, sb, sa):
     b, a = sb["autosave"], sa["autosave"]
-    if a["rig_logs_held"] is None:
-        r.not_checked("autosave", "autosave", "after: `state dump`: no `autosave.rig_logs_held`")
-        return
     same = True
     # Off for the run (its folder not out of the way), failing, or no longer on: the
-    # session is not kept.
+    # session is not kept. Said whatever else the capture lacks.
     if a["type"] in ("off_this_run", "failed"):
         r.diff("autosave", b["type"], f"{a['type']} ({a['reason']})")
         same = False
     elif a["type"] == "off" and b["type"] != "off":
         r.diff("autosave", b["type"], "off")
         same = False
+    if a["rig_logs_held"] is None:
+        r.not_checked("autosave", "rig logs", "after: `state dump`: no `autosave.rig_logs_held`")
+        return
     # The rig meters' history not written this run (its folder not out of the way).
     if a["rig_logs_held"]:
         r.diff("rig logs", "written" if not b["rig_logs_held"] else "held", "held this run")

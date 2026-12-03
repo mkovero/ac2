@@ -627,6 +627,7 @@ async fn a_field_missing_from_the_state_is_not_checked() {
          d = json.load(sys.stdin)\n\
          del d[\"state\"][\"generator\"][\"ceiling\"]\n\
          del d[\"state\"][\"autosave\"][\"rig_logs_held\"]\n\
+         d[\"state\"][\"autosave\"][\"state\"] = {\"type\": \"failed\", \"reason\": \"disk full\"}\n\
          d[\"state\"][\"rig\"][\"monitor_at_start\"] = None\n\
          json.dump(d, sys.stdout)'\n\
          else exec \"$REAL_AC2\" \"$@\"; fi\n",
@@ -650,8 +651,10 @@ async fn a_field_missing_from_the_state_is_not_checked() {
     assert_not_checked(
         code,
         &text,
-        "autosave: after: `state dump`: no `autosave.rig_logs_held`",
+        "rig logs: after: `state dump`: no `autosave.rig_logs_held`",
     );
+    // The state still read: a failing autosave is named all the same.
+    assert_names(code, &text, " → failed (disk full)");
     assert!(text.contains("ok: max level bound"), "{text}");
     h.shutdown();
 }
