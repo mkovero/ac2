@@ -366,6 +366,93 @@ async fn a_file_set_aside_as_another_version_is_named() {
         reads - 1
     );
     assert_names(code, &text, &versions);
+    // The reason leads, so a cut line keeps what the start runs without.
+    assert_names(
+        code,
+        &text,
+        "set aside, none → {\"reason\":\"started with an empty store",
+    );
+    // Expected: the deploy says which calibration format the new build reads.
+    let n = reads.to_string();
+    let (_, text) = dirs.run(&ep, "compare", &["--expect-cal-format", &n]);
+    assert!(
+        has_line(
+            &text,
+            "ok",
+            &format!(
+                "calibrations {} set aside as format {}, this build reads {reads} (expected by \
+                 --expect-cal-format {reads})",
+                store.display(),
+                reads - 1
+            )
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("the daemon set aside, none →"), "{text}");
+    // Another number expected: still a DIFF.
+    let other = (reads + 1).to_string();
+    let (code, text) = dirs.run(&ep, "compare", &["--expect-cal-format", &other]);
+    assert_names(
+        code,
+        &text,
+        "file of another format version the daemon set aside, none → ",
+    );
+    h.shutdown();
+}
+
+/// A capture from a daemon before PROTO 113, whose entries carry no `cause`: the check is
+/// not checked, saying why, never an `ok` or a DIFF it cannot tell.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_capture_without_a_cause_is_not_checked() {
+    if !have_python() {
+        return;
+    }
+    let dirs = Dirs::new();
+    let (h, ep) = dirs.daemon();
+    set_up(&ep, &dirs).await;
+    let old = dirs.tmp.path().join("ac2-112");
+    std::fs::write(
+        &old,
+        "#!/bin/sh\n\
+         if [ \"$2\" = state ]; then\n\
+         \"$REAL_AC2\" \"$@\" | python3 -c 'import json, sys\n\
+         d = json.load(sys.stdin)\n\
+         d[\"state\"][\"rig\"][\"damaged_files\"] = [{\"kind\": \"rig_settings\", \
+         \"path\": \"/c/rig.json\", \"set_aside_as\": \"/c/rig.json.v16\", \"reason\": \"r\", \
+         \"at\": 1}]\n\
+         json.dump(d, sys.stdout)'\n\
+         else exec \"$REAL_AC2\" \"$@\"; fi\n",
+    )
+    .unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let why = "an entry without `cause` (a daemon before PROTO 113";
+    let (code, text) = dirs.run_with(&old, &ep, "capture", &[]);
+    assert_eq!(code, 1, "{text}");
+    assert!(
+        text.contains(&format!(
+            "NOT READ: state:damaged-files: `state dump`: {why}"
+        )),
+        "{text}"
+    );
+    let (code, text) = dirs.run(&ep, "compare", &["--no-files"]);
+    assert_not_checked(
+        code,
+        &text,
+        &format!("damaged or other-version files the daemon reports: before: `state dump`: {why}"),
+    );
+    // What pupu.md says to pass across that deploy.
+    let skip = ["--skip", "damaged-files"];
+    let (code, text) = dirs.run_with(&old, &ep, "capture", &[&skip[..], &["--force"]].concat());
+    assert_eq!(code, 0, "{text}");
+    let (code, text) = dirs.run(&ep, "compare", &[&skip[..], &["--no-files"]].concat());
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        text.contains("SKIPPED: damaged or other-version files the daemon reports"),
+        "{text}"
+    );
     h.shutdown();
 }
 

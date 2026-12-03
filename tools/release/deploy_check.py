@@ -38,7 +38,9 @@ order at a deploy:
 
 Expected changes are stated, never guessed: --expect-proto, --expect-session-format,
 --expect-rig-format, --expect-cal-format, --expect-bound, and --allow-new for a set-aside
-file the deploy is known to make (e.g. --allow-new 'rig.json.v17*').
+file the deploy is known to make (e.g. --allow-new 'rig.json.v17*'). An --expect-*-format N
+also takes the daemon's report of that file set aside as another format version, this build
+reading N, as `ok (expected by …)`.
 
 PROTO is the protocol version the ac2 run was built with (`status --json` `proto`). ac2
 refuses a daemon on any other version, so a PROTO read at all is the daemon's too.
@@ -761,6 +763,14 @@ def cmp_traces(r, args, sb, sa):
 def read_cause(d):
     """Why the daemon did not read a file: `damaged`, or `other_version` with the version
     found and the one it reads."""
+    if isinstance(d, dict) and "cause" not in d:
+        # Before PROTO 113 the daemon did not say why: a damaged file and one of another
+        # format version read alike, so a new entry cannot be told expected or not.
+        raise Shape(
+            "an entry without `cause` (a daemon before PROTO 113, which does not say whether "
+            "a file was damaged or of another format version); across the deploy that brings "
+            "PROTO 113 pass --skip damaged-files to capture and compare"
+        )
     t = need(d, "cause.type", STR)
     if t == "other_version":
         return {"type": t, "found": need(d, "cause.found", INT), "reads": need(d, "cause.reads", INT)}
@@ -769,16 +779,38 @@ def read_cause(d):
     return {"type": t}
 
 
+# The `--expect-*-format` flag that expects each kind's set-aside as another version.
+EXPECT_FORMAT = {
+    "rig_settings": ("--expect-rig-format", "expect_rig_format"),
+    "calibrations": ("--expect-cal-format", "expect_cal_format"),
+    "autosave": ("--expect-session-format", "expect_session_format"),
+    "rig_logs": ("--expect-session-format", "expect_session_format"),
+}
+
+
 def cmp_damaged(r, args, sb, sa):
     new = [d for d in sa["damaged-files"] if d not in sb["damaged-files"]]
     for d in new:
         v = json.loads(d)
+        cause = v["cause"]
+        other = cause["type"] == "other_version"
+        flag, attr = EXPECT_FORMAT.get(v["kind"], (None, None))
+        expected = getattr(args, attr) if attr else None
+        if other and expected is not None and cause["reads"] == expected:
+            r.ok(
+                f"{v['kind']} {v['path']} set aside as format {cause['found']}, this build "
+                f"reads {cause['reads']} (expected by {flag} {expected})"
+            )
+            continue
         what = (
             "file of another format version the daemon set aside"
-            if v["cause"]["type"] == "other_version"
+            if other
             else "damaged file the daemon reports"
         )
-        r.diff(what, "none", short(v, 200))
+        # The reason first: it says what the start runs without (the max level), and the
+        # line is cut at its end.
+        shown = {"reason": v["reason"], **{k: x for k, x in v.items() if k != "reason"}}
+        r.diff(what, "none", short(json.dumps(shown, separators=(",", ":"), ensure_ascii=False), 200))
     if not new:
         r.ok(f"no new damaged or other-version file reported by the daemon ({len(sa['damaged-files'])} listed)")
 

@@ -114,7 +114,12 @@ binaries in `~/ac2-test/bin`, the previous set in `~/ac2-test/bin.prev`. Wrap ev
    that says "rerun the compare in a few seconds" goes away on a rerun once the stream is open. A change the deploy makes on purpose is stated, not
    ignored: `--expect-proto N`, `--expect-session-format N`, `--expect-rig-format N`,
    `--expect-cal-format N`, `--expect-bound DBFS` (a new `--max-level`), `--allow-new
-   'rig.json.v17*'` for a set-aside the deploy is known to make. Every `DIFF` and `NOT CHECKED`
+   'rig.json.v17*'` for a set-aside the deploy is known to make. An `--expect-*-format N` also
+   takes the daemon's report of that file set aside as another format version, this build
+   reading N (`ok: … (expected by --expect-rig-format N)`); any other new report is a `DIFF`,
+   its `reason` first. The deploy that brings PROTO 113 captures from a daemon whose reports
+   carry no cause: pass `--skip damaged-files` to both the capture and the compare of that
+   deploy only, and read `ac2 status` after it instead. Every `DIFF` and `NOT CHECKED`
    line goes in the deploy log with what was done about it; a `DIFF` on the max level is the
    case below (raise it back with `gen ceiling <dBFS> --yes`), one on a rig meter's log run
    means the stream was not reopened before the compare. From another host only the daemon's
