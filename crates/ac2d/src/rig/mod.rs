@@ -526,7 +526,7 @@ fn salvage(
         what += &format!(
             "; {} from the previous copy {}",
             join(&from_prev),
-            crate::damage::prev_path(path).display()
+            keep::name_of(&crate::damage::prev_path(path))
         );
     }
     if !still.is_empty() {

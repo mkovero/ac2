@@ -322,7 +322,7 @@ impl Control {
     ) {
         let mut result = result;
         if client.curve().is_some() {
-            super::redact::reply(&mut result);
+            super::redact::reply(&mut result, &self.s);
         }
         let reply = Reply::new(id, result).with_warnings(std::mem::take(&mut self.reply_warnings));
         let Some(bytes) = encode_bounded(&reply) else {

@@ -922,7 +922,7 @@ impl Control {
                     );
                 }
                 // The network pair is sent its own copy where the change names host paths.
-                let net = redact::change(&ev.change).and_then(|change| {
+                let net = redact::change(&ev.change, &self.s).and_then(|change| {
                     let mut n = ev.clone();
                     n.change = change;
                     ac2_proto::encode_event(&n)

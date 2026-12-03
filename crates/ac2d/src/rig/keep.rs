@@ -50,7 +50,8 @@ impl RigStore {
             .map_err(|e| e.to_string())
             .and_then(|b| read_whole(&b, self.upgrade))
         {
-            Ok(s) => (s, format!("read the previous copy {}", prev.display())),
+            // By name only: the reason reaches every client, the network's among them.
+            Ok(s) => (s, format!("read the previous copy {}", name_of(&prev))),
             Err(_) => (RigSettings::default(), "started without it".to_owned()),
         };
         self.replace_damaged(path, text, &s, format!("{reason}; {what}"));
@@ -110,3 +111,11 @@ impl RigStore {
 #[cfg(test)]
 #[path = "keep_tests.rs"]
 mod tests;
+
+/// A file's name, without the directories above it.
+pub(super) fn name_of(p: &Path) -> String {
+    p.file_name().map_or_else(
+        || p.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    )
+}

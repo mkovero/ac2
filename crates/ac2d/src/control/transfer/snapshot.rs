@@ -178,7 +178,7 @@ impl Control {
             None => {
                 let mut snap: StateSnapshot = self.store.snapshot(self.s.incarnation);
                 if redacted {
-                    super::super::redact::snapshot(&mut snap);
+                    super::super::redact::snapshot(&mut snap, &self.s);
                 }
                 let data = ac2_proto::encode_snapshot(&snap)
                     .map_err(|e| internal(format!("snapshot not encodable: {e}")))?;

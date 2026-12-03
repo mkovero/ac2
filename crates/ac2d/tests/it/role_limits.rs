@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use ac2_proto::model::{
-    ClientRole, ExportFormat, Recordings, SessionOrigin, SessionRef, StateFile, TraceOwner,
+    AutosaveState, ClientRole, ExportFormat, Recordings, SessionOrigin, SessionRef, State,
+    StateFile, TraceOwner,
 };
 use ac2_proto::units::{MeasId, TransferId};
 use ac2_proto::{Change, Command, DataMessage, DataUp, ErrorCode, ProtoError, Request, Topic};
@@ -695,5 +696,100 @@ fn a_viewer_deletes_nothing_and_an_operator_reads_base_names() {
         })
         .unwrap();
     assert!(!rig.sessions().join("friday show").exists());
+    rig.h.shutdown();
+}
+
+/// The reasons of damaged files' entries and of a failing autosave reach a network client
+/// without the directories the state files lie in; the local pair reads them whole.
+#[cfg(unix)]
+#[test]
+fn a_network_client_reads_no_host_paths_in_reasons() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let (config, data) = (dir.path().join("config"), dir.path().join("data"));
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::create_dir_all(data.join("autosave")).unwrap();
+    let files = |c: &mut DaemonConfig| {
+        c.rig_settings = Some(config.join("rig.json"));
+        c.autosave = Some(ac2d::AutosaveConfig {
+            dir: data.join("autosave"),
+            restore: true,
+        });
+    };
+    let rig = start_with(dir.path(), manual_rig(), files);
+    rig.local().ok(Command::StreamOutputs {
+        outputs: vec![ac2_proto::model::OutputSetup {
+            channel: 0,
+            label: Some("Main L".into()),
+        }],
+    });
+    rig.h.shutdown();
+    // Rig settings torn, read from the previous copy; an autosave whose manifest is damaged.
+    let file = config.join("rig.json");
+    std::fs::copy(&file, config.join("rig.json.prev")).unwrap();
+    std::fs::write(&file, b"{\"ceil").unwrap();
+    std::fs::write(data.join("autosave/session.json"), b"{").unwrap();
+
+    let rig = start_with(dir.path(), manual_rig(), files);
+    let mut host = rig.local();
+    let mut phone = rig.ctrl(&rig.phone);
+    // A write that fails: the autosave's folder (set aside) cannot be made again.
+    std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let held = std::fs::create_dir(data.join("probe")).is_err();
+    if held {
+        host.ok(Command::MeasCreate {
+            config: spl("level", 1),
+        });
+        let deadline = Instant::now() + T;
+        while !matches!(host.state().autosave.state, AutosaveState::Failed { .. }) {
+            assert!(Instant::now() < deadline, "the write never failed");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    } else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "a read-only directory had no effect under CI"
+        );
+    }
+    let root = dir.path().display().to_string();
+    let reasons = |st: &State| {
+        let mut r: Vec<String> = st
+            .rig
+            .damaged_files
+            .iter()
+            .map(|d| d.reason.clone())
+            .collect();
+        if let AutosaveState::Failed { reason } = &st.autosave.state {
+            r.push(reason.clone());
+        }
+        r
+    };
+    let local = reasons(&host.state());
+    let net = reasons(&phone.state());
+    std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let kinds: Vec<_> = host
+        .state()
+        .rig
+        .damaged_files
+        .iter()
+        .map(|d| d.kind)
+        .collect();
+    assert!(
+        kinds.contains(&StateFile::RigSettings) && kinds.contains(&StateFile::Autosave),
+        "{kinds:?}"
+    );
+    assert_eq!(local.len(), net.len());
+    assert!(local.iter().any(|r| r.contains(&root)), "{local:?}");
+    for r in &net {
+        assert!(!r.contains(&root), "{r}");
+    }
+    assert!(
+        net.iter()
+            .any(|r| r.contains("read the previous copy rig.json.prev")),
+        "{net:?}"
+    );
+    if held {
+        assert!(net.len() >= 3, "{net:?}");
+    }
     rig.h.shutdown();
 }
