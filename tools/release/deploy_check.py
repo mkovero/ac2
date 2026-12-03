@@ -360,6 +360,9 @@ STATE_READERS = {
         "type": need(st, "autosave.state.type", STR),
         "reason": need(st, "autosave.state.reason", STR) if need(st, "autosave.state.type", STR)
         in ("failed", "off_this_run") else None,
+        # A daemon before PROTO 113 has no such key; the comparison allows that before only.
+        "rig_logs_held": need(st, "autosave.rig_logs_held", BOOL)
+        if "rig_logs_held" in need(st, "autosave", DICT) else None,
     },
     # Which meters the daemon keeps an SPL log for: the rig-logs manifest must name each
     # rig meter among them.
@@ -833,10 +836,23 @@ def cmp_damaged(r, args, sb, sa):
 
 def cmp_autosave(r, args, sb, sa):
     b, a = sb["autosave"], sa["autosave"]
-    # Off for the run (its folder not out of the way) or failing: the session is not kept.
+    if a["rig_logs_held"] is None:
+        r.not_checked("autosave", "autosave", "after: `state dump`: no `autosave.rig_logs_held`")
+        return
+    same = True
+    # Off for the run (its folder not out of the way), failing, or no longer on: the
+    # session is not kept.
     if a["type"] in ("off_this_run", "failed"):
         r.diff("autosave", b["type"], f"{a['type']} ({a['reason']})")
-    else:
+        same = False
+    elif a["type"] == "off" and b["type"] != "off":
+        r.diff("autosave", b["type"], "off")
+        same = False
+    # The rig meters' history not written this run (its folder not out of the way).
+    if a["rig_logs_held"]:
+        r.diff("rig logs", "written" if not b["rig_logs_held"] else "held", "held this run")
+        same = False
+    if same:
         r.ok(f"autosave {a['type']}")
 
 

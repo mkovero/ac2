@@ -118,8 +118,9 @@ binaries in `~/ac2-test/bin`, the previous set in `~/ac2-test/bin.prev`. Wrap ev
    takes the daemon's report of that file set aside as another format version, this build
    reading N (`ok: … (expected by --expect-rig-format N)`), but only when the file was moved:
    one left in place reads `DIFF: … could not be set aside`; any other new report is a
-   `DIFF`, its `reason` first. An autosave `off_this_run` or `failed` after the deploy is a
-   `DIFF` too (its folder held or unwritable: the session is not kept). The deploy that brings PROTO 113 captures from a daemon whose reports
+   `DIFF`, its `reason` first. An autosave `off_this_run`, `failed`, or `off` where it was
+   on, after the deploy is a `DIFF` too (its folder held or unwritable: the session is not
+   kept), as are rig logs held this run (`rig logs, … → held this run`). The deploy that brings PROTO 113 captures from a daemon whose reports
    carry no cause: pass `--skip damaged-files` to both the capture and the compare of that
    deploy only, and read `ac2 status` after it instead. Every `DIFF` and `NOT CHECKED`
    line goes in the deploy log with what was done about it; a `DIFF` on the max level is the

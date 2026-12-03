@@ -400,7 +400,8 @@ async fn a_file_set_aside_as_another_version_is_named() {
     h.shutdown();
 }
 
-/// Marks `dir` read-only until dropped; `None` where that does not stop a write (root).
+/// Marks `dir` read-only until dropped; `None` where that does not stop a write (root),
+/// which under CI fails instead.
 #[cfg(unix)]
 struct ReadOnly(PathBuf);
 
@@ -413,6 +414,11 @@ impl ReadOnly {
         let probe = dir.join(".probe");
         if std::fs::write(&probe, b"").is_ok() {
             let _ = std::fs::remove_file(probe);
+            // CI never passes a test whose read-only folder did not hold.
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "a read-only directory had no effect under CI"
+            );
             return None;
         }
         Some(g)
@@ -438,7 +444,7 @@ fn older(p: &Path) -> u64 {
 
 /// A deploy whose new format was expected but whose files could not be set aside (their
 /// folders refuse changes): the calibration store is named as not set aside, never `ok`,
-/// and the autosave off for the run is named too.
+/// and the autosave off for the run and the rig logs held are named too.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_expected_format_left_in_place_is_named() {
@@ -453,6 +459,7 @@ async fn an_expected_format_left_in_place_is_named() {
     h.shutdown();
     let cal = older(&dirs.config.join("calibrations.json")).to_string();
     let session = older(&dirs.data.join("autosave/session.json")).to_string();
+    older(&dirs.data.join("rig-logs/session.json"));
     let (Some(_config), Some(_data)) = (ReadOnly::new(&dirs.config), ReadOnly::new(&dirs.data))
     else {
         return;
@@ -481,6 +488,32 @@ async fn an_expected_format_left_in_place_is_named() {
         &text,
         " → off_this_run (autosave folder of another format; move it away, restart ac2d)",
     );
+    assert_names(code, &text, "rig logs, written → held this run");
+    h.shutdown();
+}
+
+/// A deploy after which the daemon no longer autosaves at all is named, never `ok`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn autosave_no_longer_on_is_named() {
+    if !have_python() {
+        return;
+    }
+    let dirs = Dirs::new();
+    let (h, ep) = dirs.daemon();
+    set_up(&ep, &dirs).await;
+    let (code, text) = dirs.run(&ep, "capture", &[]);
+    assert_eq!(code, 0, "{text}");
+    h.shutdown();
+    let (h, ep) = dirs.daemon_with(|cfg| cfg.autosave = None);
+    let (code, text) = dirs.run(&ep, "compare", &["--no-files"]);
+    // Before: saved or pending, as the capture caught it.
+    assert_eq!(code, 1, "{text}");
+    assert!(
+        text.lines()
+            .any(|l| l.starts_with("DIFF: autosave, ") && l.ends_with(" → off")),
+        "{text}"
+    );
+    assert!(!has_line(&text, "ok", "autosave "), "{text}");
     h.shutdown();
 }
 
@@ -501,6 +534,7 @@ async fn a_capture_without_a_cause_is_not_checked() {
          if [ \"$2\" = state ]; then\n\
          \"$REAL_AC2\" \"$@\" | python3 -c 'import json, sys\n\
          d = json.load(sys.stdin)\n\
+         del d[\"state\"][\"autosave\"][\"rig_logs_held\"]\n\
          d[\"state\"][\"rig\"][\"damaged_files\"] = [{\"kind\": \"rig_settings\", \
          \"path\": \"/c/rig.json\", \"set_aside_as\": \"/c/rig.json.v16\", \"reason\": \"r\", \
          \"at\": 1}]\n\
@@ -537,6 +571,8 @@ async fn a_capture_without_a_cause_is_not_checked() {
         text.contains("SKIPPED: damaged or other-version files the daemon reports"),
         "{text}"
     );
+    // That capture has no `rig_logs_held` either: allowed before, not after.
+    assert!(has_line(&text, "ok", "autosave "), "{text}");
     h.shutdown();
 }
 
@@ -590,6 +626,7 @@ async fn a_field_missing_from_the_state_is_not_checked() {
          \"$REAL_AC2\" \"$@\" | python3 -c 'import json, sys\n\
          d = json.load(sys.stdin)\n\
          del d[\"state\"][\"generator\"][\"ceiling\"]\n\
+         del d[\"state\"][\"autosave\"][\"rig_logs_held\"]\n\
          d[\"state\"][\"rig\"][\"monitor_at_start\"] = None\n\
          json.dump(d, sys.stdout)'\n\
          else exec \"$REAL_AC2\" \"$@\"; fi\n",
@@ -609,6 +646,11 @@ async fn a_field_missing_from_the_state_is_not_checked() {
         code,
         &text,
         "monitor at start: after: `state dump`: `rig.monitor_at_start` is null",
+    );
+    assert_not_checked(
+        code,
+        &text,
+        "autosave: after: `state dump`: no `autosave.rig_logs_held`",
     );
     assert!(text.contains("ok: max level bound"), "{text}");
     h.shutdown();
