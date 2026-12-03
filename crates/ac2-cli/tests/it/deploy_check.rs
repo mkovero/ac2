@@ -795,11 +795,13 @@ async fn restart_with_nothing_changed_is_clean() {
     h.shutdown();
 }
 
-/// The one deploy that brings the rig logs' own manifest, onto a host whose rig logs are of
-/// the session format (`rig-logs/session.json`). This script's capture there sees no
-/// `logs.json` and no log of it; the compare with `--expect-rig-logs-format 1` and
-/// `--allow-new 'rig-logs.session-v*'` takes the folder set aside once and the new format as
-/// expected, and names each rig meter's new log file: the one DIFF of that deploy.
+/// The one deploy that brings the rig logs' own manifest, onto a host whose rig logs are in
+/// the session format (`rig-logs/session.json`, no `logs.json`). The capture there, by a
+/// daemon that keeps no rig logs of this shape (it runs without a rig logs folder, so the
+/// folder stays as it is), finds no `logs.json` and no log; the compare with
+/// `--expect-rig-logs-format 1` and `--allow-new 'rig-logs.session-v*'` takes the folder set
+/// aside once and the new format as expected, and names each rig meter's new log file: the
+/// one DIFF of that deploy.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_deploy_that_brings_the_rig_logs_manifest_is_described() {
     if !have_python() {
@@ -808,11 +810,8 @@ async fn the_deploy_that_brings_the_rig_logs_manifest_is_described() {
     let dirs = Dirs::new();
     let (h, ep) = dirs.daemon();
     set_up(&ep, &dirs).await;
-    let (code, text) = dirs.run(&ep, "capture", &[]);
-    assert_eq!(code, 0, "{text}");
+    dirs.wait_run_past(None).await;
     h.shutdown();
-    // The host before the deploy: its rig logs named by a session manifest, which this
-    // script does not read, so its capture holds neither a rig logs format nor a log.
     let logs = dirs.data.join("rig-logs");
     let m = ac2_traces::rig_logs::read_manifest(&logs).unwrap();
     std::fs::remove_file(logs.join(ac2_traces::rig_logs::MANIFEST)).unwrap();
@@ -823,15 +822,24 @@ async fn the_deploy_that_brings_the_rig_logs_manifest_is_described() {
         "spl_logs": m.logs, "traces": [], "walks": [], "plans": [], "remote_inputs": [],
     });
     std::fs::write(logs.join("session.json"), old.to_string()).unwrap();
-    let cap = dirs.capture();
-    let mut snap: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&cap).unwrap()).unwrap();
-    snap["disk"]["formats"]["rig_logs"] = serde_json::Value::Null;
-    snap["disk"]["rig_logs"] = serde_json::json!({});
-    std::fs::write(&cap, snap.to_string()).unwrap();
+    let (h, ep) = dirs.daemon_with(|cfg| cfg.rig_logs = None);
+    ok(&ep, &["stream", "open", "--backend", "fake", "--in", "1-4"]).await;
+    let (code, text) = dirs.run(&ep, "capture", &[]);
+    assert_eq!(code, 0, "{text}");
+    h.shutdown();
+    let snap: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dirs.capture()).unwrap()).unwrap();
+    assert!(
+        snap["disk"]["formats"]["rig_logs"].is_null(),
+        "{}",
+        snap["disk"]
+    );
+    assert_eq!(snap["disk"]["rig_logs"], serde_json::json!({}));
 
     let (h, ep) = dirs.daemon();
     ok(&ep, &["stream", "open", "--backend", "fake", "--in", "1-4"]).await;
+    // The new log has a file once the meter logs: before that, the line is NOT CHECKED.
+    dirs.wait_run_past(None).await;
     let n = ac2_traces::rig_logs::VERSION.to_string();
     let expect = [
         "--expect-rig-logs-format",
