@@ -306,7 +306,7 @@ pub struct AutosaveConfig {
     /// (`session.prev.json`), set-aside copies live beside it (`<dir>.damaged`, …).
     pub dir: PathBuf,
     /// Load the autosave at start (disarmed, as `file.load`). `false` moves it aside to
-    /// `<dir>.unrestored` and starts empty.
+    /// `<dir>.unrestored` (an older one kept: then `<dir>.unrestored-<time>`) and starts empty.
     pub restore: bool,
 }
 

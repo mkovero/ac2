@@ -314,11 +314,22 @@ fn shutdown_writes_what_is_pending() {
 /// A directory that cannot be written shows as a failure with the file system's reason.
 #[test]
 fn an_unwritable_directory_is_reported() {
+    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
-    // A file where the autosave's parent directory should be: no user can create it.
-    let blocker = dir.path().join("blocker");
-    std::fs::write(&blocker, b"").unwrap();
-    let (h, _backend) = start("autosave-fail", &blocker, true);
+    // Nothing there yet, and the parent refuses a new directory.
+    let parent = dir.path().join("locked");
+    std::fs::create_dir(&parent).unwrap();
+    std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let unlock = || std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o755));
+    if std::fs::create_dir(parent.join("probe")).is_ok() {
+        unlock().unwrap();
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "a read-only directory had no effect under CI"
+        );
+        return;
+    }
+    let (h, _backend) = start("autosave-fail", &parent, true);
     let (mut c, sub) = connect(&h, &[b"evt"]);
     c.ok(Command::MeasCreate {
         config: spl("level", 1),
@@ -327,9 +338,36 @@ fn an_unwritable_directory_is_reported() {
     let AutosaveState::Failed { reason } = &a.state else {
         unreachable!()
     };
-    assert!(reason.contains("blocker"), "{reason}");
+    assert!(reason.contains("locked"), "{reason}");
     assert_eq!(a.saved_at, None);
     assert_eq!(c.state().autosave, a);
+    drop((c, sub));
+    h.shutdown();
+    unlock().unwrap();
+}
+
+/// A path the autosave cannot even be looked for at (a file where its parent should be)
+/// is not "nothing there": it is reported, and autosave is off for the run.
+#[test]
+fn an_autosave_path_that_cannot_be_looked_at_is_held() {
+    let dir = tempfile::tempdir().unwrap();
+    let blocker = dir.path().join("blocker");
+    std::fs::write(&blocker, b"").unwrap();
+    let (h, _backend) = start("autosave-blocked", &blocker, true);
+    let (mut c, sub) = connect(&h, &[]);
+    let st = c.state();
+    let [d] = st.rig.damaged_files.as_slice() else {
+        panic!("{:?}", st.rig.damaged_files)
+    };
+    assert_eq!(d.kind, StateFile::Autosave);
+    assert_eq!(d.set_aside_as, None);
+    assert!(d.reason.contains("Not a directory"), "{}", d.reason);
+    assert!(
+        matches!(st.autosave.state, AutosaveState::OffThisRun { .. }),
+        "{:?}",
+        st.autosave.state
+    );
+    assert_eq!(std::fs::read(&blocker).unwrap(), b"");
     drop((c, sub));
     h.shutdown();
 }

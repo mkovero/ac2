@@ -246,6 +246,85 @@ fn no_restore_moves_the_autosave_aside() {
     assert!(restore(&dir).restored.is_none());
 }
 
+/// A second `--no-restore` keeps the first one's folder: the new one takes a free name.
+#[test]
+fn no_restore_keeps_an_older_unrestored() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let dir = root.path().join("autosave");
+    write(&dir, &data(1), &[]).expect("first");
+    assert!(skip_restore(&dir));
+    write(&dir, &data(2), &[]).expect("second");
+    assert!(skip_restore(&dir));
+    let mut names: Vec<_> = fs::read_dir(root.path())
+        .expect("root")
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert_eq!(names[0], "autosave.unrestored");
+    assert!(names[1].starts_with("autosave.unrestored-"), "{names:?}");
+    for n in &names {
+        assert!(root.path().join(n).join(session::MANIFEST).exists(), "{n}");
+    }
+}
+
+/// A folder that cannot be looked into is not "nothing there": it is set aside whole as
+/// damaged, never written over.
+#[test]
+fn an_unreadable_folder_is_set_aside() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().expect("tempdir");
+    let dir = root.path().join("autosave");
+    write(&dir, &data(1), &[]).expect("first");
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o000)).expect("mode");
+    if fs::read_dir(&dir).is_ok() {
+        // Privileged: permissions do not hold.
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).expect("mode");
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "mode 000 had no effect under CI"
+        );
+        return;
+    }
+    let r = restore(&dir);
+    let names: Vec<_> = fs::read_dir(root.path())
+        .expect("root")
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    for p in &names {
+        let _ = fs::set_permissions(p, fs::Permissions::from_mode(0o755));
+    }
+    assert!(r.restored.is_none());
+    assert!(r.held.is_none());
+    let [d] = r.damage.as_slice() else {
+        panic!("{}", r.damage.len())
+    };
+    let to = d.set_aside_as.clone().expect("set aside");
+    assert!(to.join(session::MANIFEST).exists(), "{}", to.display());
+    assert!(!dir.exists());
+}
+
+/// A dangling link where the autosave goes is not "nothing there": it is set aside, and
+/// what it points at never written.
+#[test]
+fn a_dangling_link_is_set_aside() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let dir = root.path().join("autosave");
+    let gone = root.path().join("elsewhere");
+    std::os::unix::fs::symlink(&gone, &dir).expect("link");
+    let r = restore(&dir);
+    assert!(r.restored.is_none());
+    let [d] = r.damage.as_slice() else {
+        panic!("{}", r.damage.len())
+    };
+    let to = d.set_aside_as.clone().expect("set aside");
+    assert_eq!(fs::read_link(&to).expect("the link"), gone);
+    assert!(fs::symlink_metadata(&dir).is_err());
+    assert!(!gone.exists());
+}
+
 /// A meter with a day of log runs for an hour of simulated minutes, each minute's rows
 /// appended and an autosave written every minute regardless: what reaches the disk is
 /// the log once, then the new rows and the manifests, never the log again.

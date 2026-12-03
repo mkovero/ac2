@@ -39,6 +39,7 @@ mod spl_files;
 mod unmoved;
 
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -89,24 +90,6 @@ fn sibling(dir: &Path, prefix: &str, suffix: &str) -> PathBuf {
     dir.with_file_name(format!("{prefix}{name}{suffix}"))
 }
 
-fn remove_dir(p: &Path) -> Result<(), SessionError> {
-    match fs::remove_dir_all(p) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(SessionError::Io {
-            path: p.to_owned(),
-            msg: e.to_string(),
-        }),
-    }
-}
-
-fn rename(from: &Path, to: &Path) -> Result<(), SessionError> {
-    fs::rename(from, to).map_err(|e| SessionError::Io {
-        path: to.to_owned(),
-        msg: e.to_string(),
-    })
-}
-
 /// Writes `data` as the current autosave in `dir`, naming the `linked` SPL log files; the
 /// current manifest becomes the previous one. Returns the manifest written.
 pub(crate) fn write(
@@ -126,16 +109,18 @@ pub(crate) fn write(
     Ok(m)
 }
 
-/// Renames `p` to `<p>.<tag>` (with the time appended if that exists), keeping it for the
+/// Renames `p` to `<p>.<tag>` (with the time, then a count, appended while that is taken), keeping it for the
 /// operator to inspect or load by path. Returns where it went.
 pub(crate) fn set_aside(p: &Path, tag: &str) -> Option<PathBuf> {
     let mut to = sibling(p, "", &format!(".{tag}"));
-    if to.exists() {
-        to = sibling(
-            p,
-            "",
-            &format!(".{tag}-{}", crate::util::wall_ns() / 1_000_000_000),
-        );
+    let t = crate::util::wall_ns() / 1_000_000_000;
+    let mut n = 1;
+    while !matches!(present(&to), Ok(false)) {
+        to = match n {
+            1 => sibling(p, "", &format!(".{tag}-{t}")),
+            _ => sibling(p, "", &format!(".{tag}-{t}-{n}")),
+        };
+        n += 1;
     }
     match fs::rename(p, &to) {
         Ok(()) => Some(to),
@@ -146,27 +131,25 @@ pub(crate) fn set_aside(p: &Path, tag: &str) -> Option<PathBuf> {
     }
 }
 
-/// Moves the autosave out of the way for a `--no-restore` start: to `<dir>.unrestored`,
-/// replacing an older one, so that the work is still on disk (`session load <path>`).
-/// Whether `dir` is out of the way (or was never there): when not, it is not this run's to
-/// write.
+/// Moves the autosave out of the way for a `--no-restore` start: to `<dir>.unrestored`
+/// (`.unrestored-<time>` when that is taken: an older one is kept), so that the work is
+/// still on disk (`session load <path>`). Whether `dir` is out of the way (or was never
+/// there): when not, it is not this run's to write.
 pub(crate) fn skip_restore(dir: &Path) -> bool {
-    if !dir.exists() {
+    if matches!(present(dir), Ok(false)) {
         return true;
     }
-    let to = sibling(dir, "", ".unrestored");
-    match remove_dir(&to).and_then(|()| rename(dir, &to)) {
-        Ok(()) => {
+    match set_aside(dir, "unrestored") {
+        Some(to) => {
             tracing::info!(
                 "autosave not restored (--no-restore); it is kept in {}",
                 to.display()
             );
             true
         }
-        Err(e) => {
+        None => {
             tracing::warn!(
-                "autosave not restored (--no-restore) and left in place ({e}); not written \
-                 this run"
+                "autosave not restored (--no-restore) and left in place; not written this run"
             );
             false
         }
@@ -454,13 +437,40 @@ pub(crate) struct Read {
 pub(crate) fn restore_as(dir: &Path, kind: StateFile, instead: &str, held: &str) -> Read {
     unmoved::clear(dir);
     let (cur, prev) = (dir.join(MANIFEST), dir.join(PREV_MANIFEST));
-    if !cur.exists() && !prev.exists() {
-        // Nothing, or the SPL logs of a first write that never completed.
-        return Read {
+    let unreadable = |e: &SessionError| match ac2_paths::set_aside_damaged(dir) {
+        Ok(to) => Read {
             restored: None,
-            damage: Vec::new(),
+            damage: vec![whole(kind, e, dir, Some(to), instead)],
             held: None,
-        };
+        },
+        Err(_) => Read {
+            restored: None,
+            damage: vec![whole(
+                kind,
+                e,
+                dir,
+                None,
+                &format!("{instead}; never written over; {held}"),
+            )],
+            held: Some(Held::Damaged),
+        },
+    };
+    match manifests_there(dir) {
+        // Nothing, or the SPL logs of a first write that never completed.
+        Ok(false) => {
+            return Read {
+                restored: None,
+                damage: Vec::new(),
+                held: None,
+            };
+        }
+        Ok(true) => {}
+        Err(e) => {
+            return unreadable(&SessionError::Io {
+                path: dir.to_owned(),
+                msg: format!("cannot read {}: {e}", dir.display()),
+            });
+        }
     }
     let restored = |data, from, logs: Vec<SplLogOnDisk>, dropped| {
         note_torn_tails(dir, &logs);
@@ -538,25 +548,33 @@ pub(crate) fn restore_as(dir: &Path, kind: StateFile, instead: &str, held: &str)
             r
         }
         Err(SessionError::Version { found, .. }) => other(found),
-        Err(_) => match ac2_paths::set_aside_damaged(dir) {
-            Ok(to) => Read {
-                restored: None,
-                damage: vec![whole(kind, &e, dir, Some(to), instead)],
-                held: None,
-            },
-            Err(_) => Read {
-                restored: None,
-                damage: vec![whole(
-                    kind,
-                    &e,
-                    dir,
-                    None,
-                    &format!("{instead}; never written over; {held}"),
-                )],
-                held: Some(Held::Damaged),
-            },
-        },
+        Err(_) => unreadable(&e),
     }
+}
+
+/// Whether anything is at `p`: only a path that is not there at all is nothing. A
+/// dangling link, or a path its directory refuses to show, is something not read.
+pub(crate) fn present(p: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(p) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Whether `dir` holds a manifest of either name; an error when something is at `dir`
+/// that cannot be looked into as a directory.
+fn manifests_there(dir: &Path) -> io::Result<bool> {
+    if !present(dir)? {
+        return Ok(false);
+    }
+    if !fs::metadata(dir)?.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotADirectory,
+            "not a directory",
+        ));
+    }
+    Ok(present(&dir.join(MANIFEST))? || present(&dir.join(PREV_MANIFEST))?)
 }
 
 /// Writes the items a restore took out of the autosave in `dir` (`aside`) as a session of

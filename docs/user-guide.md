@@ -3808,7 +3808,7 @@ Support/ac2` on macOS, `%APPDATA%\ac2\data` on Windows):
 | `autosave.v<N>/` | an autosave of another session format, set aside at start, not deleted |
 | `autosave.damaged/` | an unreadable autosave, set aside |
 | `autosave.set-aside-<time>/` | the measurements (traces, logs, plans, walks) of a readable autosave this build refuses — a check added since they were saved — set aside on their own while the rest is restored |
-| `autosave.unrestored/` | what `ac2d --no-restore` did not load |
+| `autosave.unrestored/` | what `ac2d --no-restore` did not load (`autosave.unrestored-<time>/` when an older one is there: it is kept) |
 | `autosave.replaced/` | what the last New or Open replaced with unsaved changes (**Recover previous**) |
 | `autosave.unnamed-files/`, `rig-logs.unnamed-files/` | SPL and band logs no meter carries on, moved out at a start (`spl_<file>.unnamed-<time>`: left unnamed by a cut, refused, or not appendable) or when their log ended (`spl_<file>.ended-<time>`: *New SPL log…* ([A new log](#a-new-log)), the meter deleted, a session loaded over it). Never deleted: it grows only when you end logs or a file is damaged; clear it by hand. Plain CSV: drop the `spl_` prefix and the `.unnamed-<time>` / `.ended-<time>` suffix and it opens in a spreadsheet; put it under that name in `spl/` of a copy of a session folder and `ac2 session salvage <folder>` brings it back as a stopped meter (salvage reads `spl/*.csv` only) |
 
