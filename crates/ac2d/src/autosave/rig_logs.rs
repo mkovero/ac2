@@ -18,10 +18,17 @@
 use std::path::{Path, PathBuf};
 
 use ac2_proto::model::StateFile;
-use ac2_traces::session::Session as SessionData;
+use ac2_traces::session::{self, Session as SessionData};
 
 use super::{Fingerprint, Job, LogSpec, Restored, Writer};
 use crate::damage::Damage;
+
+/// What a start does without the directory's logs.
+const STARTED: &str = "the rig meters' logs and Leq windows start anew";
+
+/// What a run does with the directory left in place and not written.
+const HELD: &str = "the rig meters meter without a log, their Leq windows not kept across a \
+                    restart, until the folder is moved away and ac2d restarted";
 
 /// The rig meters' log directory and its write thread.
 pub(crate) struct RigLogs {
@@ -51,11 +58,13 @@ impl RigLogs {
     pub(crate) fn read(&self) -> (Option<Restored>, Vec<Damage>) {
         // The meters come from the rig settings: a directory of another version costs only
         // their history.
-        super::restore_as(
-            &self.dir,
-            StateFile::RigLogs,
-            "the rig meters' logs and Leq windows start anew",
-        )
+        super::restore_as(&self.dir, StateFile::RigLogs, STARTED, HELD)
+    }
+
+    /// Whether the directory holds a session of another format version: a start without
+    /// rig meters reads nothing there, but a meter made later would write over it.
+    pub(crate) fn of_other_version(&self) -> bool {
+        session::peek(&self.dir).is_some_and(|p| p.version != session::VERSION)
     }
 
     /// At the start, before [`restored`](Self::restored): sets aside the files in `spl/`

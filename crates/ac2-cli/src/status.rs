@@ -657,6 +657,7 @@ fn autosave(i: &Input<'_>) -> Section {
     let a = &st.autosave;
     let (text, failed) = match &a.state {
         AutosaveState::Failed { reason } => (format!("FAILED: {reason}"), true),
+        AutosaveState::OffThisRun { reason } => (format!("OFF FOR THIS RUN: {reason}"), true),
         _ => (
             ac2_scene::autosave::autosave_label(a, i.now, ClockOffset(0))
                 .map_or_else(|| "off".to_owned(), |l| l.text),

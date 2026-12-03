@@ -226,4 +226,11 @@ pub enum AutosaveState {
         /// Why, as the file system said it.
         reason: String,
     },
+    /// Not written this run: the directory holds a session this build may not write over
+    /// (another format version that could not be set aside). A restart once it is moved
+    /// away autosaves again.
+    OffThisRun {
+        /// Why, and what lifts it.
+        reason: String,
+    },
 }

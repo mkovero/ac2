@@ -405,22 +405,56 @@ impl Control {
         Ok(())
     }
 
+    /// Notes what the read of the rig logs reported. A directory of another version left in
+    /// place is never written: the meters run without logs for the run (dropping the
+    /// writer, which has written nothing yet).
+    fn hold_rig_logs(&mut self, damage: Vec<crate::damage::Damage>) {
+        if damage.iter().any(crate::damage::Damage::holds_in_place) {
+            self.rig.meas.logs = None;
+        }
+        for d in damage {
+            self.note_damage(d);
+        }
+    }
+
     /// Daemon start, before the autosave restore: the rig meters from the rig settings,
     /// with their logs from the rig log directory.
     pub(super) fn load_rig_meas(&mut self) {
         if !self.has_rig_meters() {
+            // Another version's directory is set aside as with meters: a meter made later
+            // writes the directory.
+            if self
+                .rig
+                .meas
+                .logs
+                .as_ref()
+                .is_some_and(RigLogs::of_other_version)
+            {
+                let (_, damage) = self
+                    .rig
+                    .meas
+                    .logs
+                    .as_ref()
+                    .map(RigLogs::read)
+                    .unwrap_or_default();
+                self.hold_rig_logs(damage);
+            }
             return;
         }
         let saved = self.rig.meas.saved.clone();
+        let (read, damage) = self
+            .rig
+            .meas
+            .logs
+            .as_ref()
+            .map(RigLogs::read)
+            .unwrap_or_default();
+        // A directory set aside whole says why in its damage entry.
+        let found_none = damage.is_empty();
+        self.hold_rig_logs(damage);
         // Out while the meters load: their logs are handed over once, with where their
         // files stand.
         let mut logs = self.rig.meas.logs.take();
-        let (read, damage) = logs.as_ref().map(RigLogs::read).unwrap_or_default();
-        // A directory set aside whole says why in its damage entry.
-        let found_none = damage.is_empty();
-        for d in damage {
-            self.note_damage(d);
-        }
         let had_manifest = read.is_some();
         let (mut spl_logs, mut resume): (Vec<_>, Vec<SplLogOnDisk>) =
             read.map(|r| (r.data.spl_logs, r.logs)).unwrap_or_default();

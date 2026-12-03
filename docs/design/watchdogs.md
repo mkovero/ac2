@@ -131,6 +131,7 @@ the next start: the app shows FILE DAMAGED · what (an info banner, last), `ac2 
 `damaged` line per file. Another build's file (another format version) is not damage: it is
 set aside under its version (`.v<N>`), logged as a warning and listed there too as
 `other_version` with both versions (OTHER FORMAT · what, an `other format` line; the top bar
-note's hover holds every line whole). Set-aside files are never deleted by the programs; an
-autosave of another version that could not be renamed aside is not set aside, and this
-build's writes replace it.
+note's hover holds every line whole). Set-aside files are never deleted by the programs. A
+file of another version that could not be renamed aside is left in place and never written
+over for the run: its store read-only, the autosave off (`off_this_run`), the rig meters
+without logs.

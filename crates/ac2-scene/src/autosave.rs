@@ -83,6 +83,11 @@ pub fn autosave_label(
             tone: AutosaveTone::Warning,
             detail: format!("Autosave failed: {reason}. Retrying."),
         },
+        AutosaveState::OffThisRun { reason } => AutosaveLabel {
+            text: "autosave off".to_owned(),
+            tone: AutosaveTone::Warning,
+            detail: format!("Autosave off for this run: {reason}."),
+        },
     })
 }
 
@@ -199,7 +204,8 @@ fn file_name(p: &str) -> &str {
 /// as rig.json.damaged-1792191433`. Another format version: `rig settings rig.json set
 /// aside: written by format 16, this build reads 18; <reason> · kept as rig.json.v16`; such
 /// a file is whole, so the line names no fault, only the versions and what the daemon did
-/// without it. One the daemon tried and failed to move ends `· could not be set aside`.
+/// without it. One left where it was reads `not read:` instead of `set aside:`, and ends
+/// `· could not be set aside` (a plan, never moved: `· left where it is`).
 pub fn damaged_file_lines(files: &[DamagedFile]) -> Vec<String> {
     files
         .iter()
@@ -221,8 +227,14 @@ pub fn damaged_file_lines(files: &[DamagedFile]) -> Vec<String> {
                         (None, StateFile::Plan) => "left where it is".to_owned(),
                         (None, _) => "could not be set aside".to_owned(),
                     };
+                    // A file never moved is not said to be set aside.
+                    let done = if d.set_aside_as.is_some() {
+                        "set aside"
+                    } else {
+                        "not read"
+                    };
                     format!(
-                        "{what} {name} set aside: written by format {found}, this build reads \
+                        "{what} {name} {done}: written by format {found}, this build reads \
                          {reads}; {} · {kept}",
                         d.reason
                     )
@@ -385,9 +397,9 @@ mod tests {
             [
                 "autosave autosave set aside: written by format 53, this build reads 54; \
                  started with an empty session · kept as autosave.v53",
-                "calibrations calibrations.json set aside: written by format 4, this build \
+                "calibrations calibrations.json not read: written by format 4, this build \
                  reads 5; started with an empty store · could not be set aside",
-                "plan file hall.json set aside: written by format 2, this build reads 1; left \
+                "plan file hall.json not read: written by format 2, this build reads 1; left \
                  on disk, not in the plan library · left where it is",
             ]
         );
@@ -499,6 +511,27 @@ mod tests {
         )
         .expect("label");
         assert_eq!(short.text, "autosave failed: disk full");
+    }
+
+    /// Off for the run, the folder another version's: a warning saying why in full.
+    #[test]
+    fn off_this_run_is_a_warning_with_the_reason() {
+        let reason = "/a/autosave holds a session of another format version that could not be \
+                      set aside; move it away and restart ac2d";
+        let l = autosave_label(
+            &at(
+                AutosaveState::OffThisRun {
+                    reason: reason.into(),
+                },
+                None,
+            ),
+            WallNs(S),
+            ClockOffset::default(),
+        )
+        .expect("label");
+        assert_eq!(l.text, "autosave off");
+        assert_eq!(l.tone, AutosaveTone::Warning);
+        assert_eq!(l.detail, format!("Autosave off for this run: {reason}."));
     }
 
     #[test]

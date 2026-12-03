@@ -70,8 +70,26 @@ impl Control {
         // A restore that left anything out (a file set aside) names on disk what the
         // session no longer holds: the meter's new log goes unnamed until it is written.
         let whole = damage.is_empty();
+        let held = damage.iter().any(crate::damage::Damage::holds_in_place);
         for d in damage {
             self.note_damage(d);
+        }
+        if held {
+            // Another version's session left in place: no write, sweep or move goes there
+            // this run (the writer, which has written nothing, goes with the autosaver).
+            self.autosave = None;
+            self.set_autosave(
+                AutosaveState::OffThisRun {
+                    reason: format!(
+                        "{} holds a session of another format version that could not be set \
+                         aside; move it away and restart ac2d",
+                        dir.display()
+                    ),
+                },
+                None,
+            );
+            self.start_working(false);
+            return;
         }
         let Some(autosave::Restored {
             mut data,

@@ -6,13 +6,16 @@
 
 use crate::common;
 use crate::rig_file::VERSION as RIG_VERSION;
+use crate::rig_meas::rig_meter;
 use crate::set_aside::{
-    LOST, ceiling, curve, entry, meters, old_rig_json, set_version, shown, start_with,
+    LOST, RIG_METER, ceiling, curve, entry, meters, meters_for, old_rig_json, set_version, shown,
+    start_with,
 };
 use ac2_traces::session::VERSION as SESSION_VERSION;
 
+use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ac2_proto::model::*;
 use ac2_proto::units::*;
@@ -134,9 +137,31 @@ fn a_calibration_store_of_another_version_that_cannot_be_set_aside() {
     assert_eq!(std::fs::read(&store).unwrap(), bytes, "never written over");
 }
 
+/// Every file under `dir` and its bytes.
+fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = BTreeMap::new();
+    let mut todo = vec![dir.to_owned()];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                todo.push(p);
+            } else {
+                out.insert(p.clone(), std::fs::read(&p).unwrap());
+            }
+        }
+    }
+    out
+}
+
+/// Longer than the autosave waits after a change before it writes.
+const PAST_AN_AUTOSAVE: f64 = 3.0;
+
 /// The autosave of another session format version that cannot be renamed aside (its
-/// parent read-only, itself writable): the start is empty, and the entry says what this
-/// build's writes do to it, which the files then show.
+/// parent read-only, itself writable): left in place and never written over. The start is
+/// empty and autosaves nothing for the run, saying so in the entry and the autosave status;
+/// it still meters. Every file of the old folder is as it was after a measurement was made
+/// and the autosave's wait had passed, and after the shutdown.
 #[test]
 fn an_autosave_of_another_version_that_cannot_be_set_aside() {
     let dir = tempfile::tempdir().unwrap();
@@ -150,37 +175,97 @@ fn an_autosave_of_another_version_that_cannot_be_set_aside() {
             restore: true,
         });
     };
+    // A session with a logging meter, so the folder holds a log and its manifest.
     let (h, backend) = start_with("set-aside-autosave-ro-seed", dir, false, at_ro);
     meters(h, &backend);
-    let manifest = autosave.join("session.json");
-    let written: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
-    let logs: Vec<String> = written["spl_logs"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|l| l["file"].as_str().unwrap().to_owned())
-        .collect();
-    assert!(!logs.is_empty());
-    assert!(logs.iter().all(|f| autosave.join(f).is_file()));
     let found = SESSION_VERSION - 1;
-    set_version(&manifest, found);
+    set_version(&autosave.join("session.json"), found);
+    let before = files(&autosave);
+    assert!(
+        before.keys().any(|p| p.starts_with(autosave.join("spl"))),
+        "{before:?}"
+    );
     let Some(_guard) = read_only(&ro) else {
         return;
     };
 
     let (h, backend) = start_with("set-aside-autosave-ro", dir, false, at_ro);
-    let st = meters(h, &backend);
+    let st = meters_for(h, &backend, &[], PAST_AN_AUTOSAVE);
     let d = entry(&st, StateFile::Autosave, found, SESSION_VERSION);
     assert_eq!(d.path, shown(&autosave));
     assert_eq!(d.set_aside_as, None);
     assert_eq!(
         d.reason,
-        "started with an empty session; left in place, where the next writes delete its \
-         trace and log files and then its manifest"
+        "started with an empty session; left in place and never written over; the session is \
+         not autosaved until the folder is moved away and ac2d restarted"
+    );
+    assert_eq!(
+        st.autosave.state,
+        AutosaveState::OffThisRun {
+            reason: format!(
+                "{} holds a session of another format version that could not be set aside; \
+                 move it away and restart ac2d",
+                autosave.display()
+            )
+        }
     );
     assert!(
-        logs.iter().all(|f| !autosave.join(f).exists()),
-        "the first write deletes them"
+        st.measurements
+            .iter()
+            .any(|m| m.config.name == "check" && m.running)
     );
+    assert_eq!(files(&autosave), before, "the old folder as it was");
+}
+
+/// The rig meters' log folder of another session format version that cannot be renamed
+/// aside: left in place and never written over. The rig meter comes from the rig settings
+/// and meters, without a log on disk for the run, and the entry says so; every file of the
+/// old folder is as it was.
+#[test]
+fn rig_logs_of_another_version_that_cannot_be_set_aside() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let ro = dir.join("ro");
+    std::fs::create_dir(&ro).unwrap();
+    let logs = ro.join("rig-logs");
+    let at_ro = |cfg: &mut ac2d::DaemonConfig| cfg.rig_logs = Some(logs.clone());
+    let (h, _backend) = start_with("set-aside-rig-logs-ro-provision", dir, false, at_ro);
+    let (mut c, _sub) = connect(&h, &[]);
+    c.ok(Command::MeasCreate {
+        config: rig_meter("Stage"),
+    });
+    c.ok(Command::MeasStart { meas: RIG_METER });
+    drop(c);
+    h.shutdown();
+    // A run that logs, so the folder holds the rig meter's log.
+    let (h, backend) = start_with("set-aside-rig-logs-ro-seed", dir, false, at_ro);
+    meters_for(h, &backend, &[RIG_METER], 0.0);
+    let found = SESSION_VERSION - 1;
+    set_version(&logs.join("session.json"), found);
+    let before = files(&logs);
+    assert!(
+        before.keys().any(|p| p.starts_with(logs.join("spl"))),
+        "{before:?}"
+    );
+    let Some(_guard) = read_only(&ro) else {
+        return;
+    };
+
+    let (h, backend) = start_with("set-aside-rig-logs-ro", dir, false, at_ro);
+    let st = meters_for(h, &backend, &[RIG_METER], PAST_AN_AUTOSAVE);
+    let d = entry(&st, StateFile::RigLogs, found, SESSION_VERSION);
+    assert_eq!(d.path, shown(&logs));
+    assert_eq!(d.set_aside_as, None);
+    assert_eq!(
+        d.reason,
+        "the rig meters' logs and Leq windows start anew; left in place and never written \
+         over; the rig meters meter without a log, their Leq windows not kept across a \
+         restart, until the folder is moved away and ac2d restarted"
+    );
+    assert!(
+        st.measurements
+            .iter()
+            .any(|m| m.id == RIG_METER && m.running)
+    );
+    assert_eq!(files(&logs), before, "the old folder as it was");
 }

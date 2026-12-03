@@ -3852,11 +3852,12 @@ rig.json set aside: written by format 16, this build reads 18; no max level read
 began at −50.0 dBFS; … · kept as rig.json.v16`. When no max level was read, the banner says
 so second, where a narrow window keeps it: **OTHER FORMAT · started at −50.0 dBFS · rig
 settings**. The top bar shows **n files set aside** while any are listed; hover it for every
-line in full. A file that could not be renamed aside ends **· could not be set aside**: a
-`rig.json` or `calibrations.json` is then left in place and never written over (the max
-level cannot be raised, the calibration store is read-only) until it is moved away and
-ac2d restarted; an autosave left in place is this build's to write, and its trace and log
-files go with the next write. A `rig.json` of the previous version is upgraded in place and
+line in full. A file that could not be renamed aside reads **not read:** and ends **· could
+not be set aside**: it is left in place and never written over until it is moved away and
+ac2d restarted. Meanwhile with `rig.json` the max level cannot be raised, with
+`calibrations.json` the calibration store is read-only, with the autosave folder the session
+is not autosaved (**autosave off** in the top bar, `OFF FOR THIS RUN` in `ac2 status`), and
+with the rig logs folder the rig meters meter without a log on disk. A `rig.json` of the previous version is upgraded in place and
 not listed, unless the upgrade fails: then it is listed as damaged.
 
 | Flag | Does |

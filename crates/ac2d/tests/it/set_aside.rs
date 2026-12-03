@@ -24,7 +24,7 @@ use ac2d::{AutosaveConfig, Daemon, Handle};
 use common::*;
 
 pub(crate) const T: Duration = Duration::from_secs(10);
-const RIG_METER: MeasId = MeasId(1);
+pub(crate) const RIG_METER: MeasId = MeasId(1);
 
 /// A daemon with every state file in `dir`; `hardware`: its outputs may reach loudspeakers,
 /// so a start without a stored max level is quiet.
@@ -69,6 +69,16 @@ pub(crate) fn meters(h: Handle, backend: &ac2_audio::FakeBackend) -> State {
 
 /// [`meters`], the meters `also` (already running) logging too.
 fn meters_with(h: Handle, backend: &ac2_audio::FakeBackend, also: &[MeasId]) -> State {
+    meters_for(h, backend, also, 0.0)
+}
+
+/// [`meters_with`], metering `more_s` seconds of audio more before the state is taken.
+pub(crate) fn meters_for(
+    h: Handle,
+    backend: &ac2_audio::FakeBackend,
+    also: &[MeasId],
+    more_s: f64,
+) -> State {
     let (mut c, sub) = connect(&h, &[]);
     c.ok(Command::StreamOpen {
         config: stream(false),
@@ -92,6 +102,9 @@ fn meters_with(h: Handle, backend: &ac2_audio::FakeBackend, also: &[MeasId]) -> 
     {
         assert!(Instant::now() < deadline, "the start never metered");
         run(&mut d, 0.5);
+    }
+    if more_s > 0.0 {
+        run(&mut d, more_s);
     }
     let st = c.state();
     drop((c, sub));
@@ -186,6 +199,25 @@ fn rig_logs_of_another_version_are_reported_and_kept() {
             .iter()
             .any(|m| m.id == RIG_METER && m.running)
     );
+    assert_eq!(std::fs::read(kept.join("session.json")).unwrap(), bytes);
+}
+
+/// Rig logs of another version on a start with no rig meter (the rig settings gone): set
+/// aside all the same, as a meter made later writes the folder.
+#[test]
+fn rig_logs_of_another_version_without_rig_meters_are_set_aside() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    provision_rig_meter(dir, rig_meter("Stage"));
+    let found = SESSION_VERSION - 1;
+    let bytes = set_version(&dir.join("rig-logs/session.json"), found);
+    std::fs::remove_file(dir.join("rig.json")).unwrap();
+
+    let (h, backend) = start("set-aside-rig-logs-no-meter", dir, false);
+    let st = meters(h, &backend);
+    let d = entry(&st, StateFile::RigLogs, found, SESSION_VERSION);
+    let kept = dir.join(format!("rig-logs.v{found}"));
+    assert_eq!(d.set_aside_as, Some(shown(&kept)));
     assert_eq!(std::fs::read(kept.join("session.json")).unwrap(), bytes);
 }
 

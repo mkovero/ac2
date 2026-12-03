@@ -425,11 +425,12 @@ pub fn devices(backends: &[BackendInfo]) -> String {
 
 /// Stream, as lines.
 /// The daemon's autosave as one line: `autosave     autosaved 5 min ago`, `saving…`,
-/// `failed: <reason>` (in full), `off`. The age assumes this machine's clock matches the
+/// `failed: <reason>` (in full), `OFF FOR THIS RUN: <reason>`, `off`. The age assumes this machine's clock matches the
 /// daemon's.
 pub fn autosave(a: &Autosave, now: WallNs) -> String {
     let text = match &a.state {
         AutosaveState::Failed { reason } => format!("FAILED: {reason}"),
+        AutosaveState::OffThisRun { reason } => format!("OFF FOR THIS RUN: {reason}"),
         _ => ac2_scene::autosave::autosave_label(a, now, ac2_scene::time::ClockOffset(0))
             .map_or_else(|| "off".to_owned(), |l| l.text),
     };

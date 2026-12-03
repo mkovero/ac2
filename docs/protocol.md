@@ -435,9 +435,10 @@ was wrong and what was done) or `other_version` {`found`: u32, the format versio
 was written by (one beyond u32 reads as u32::MAX); `reads`: u32, the one version of that
 file this build reads} (whole, kept for the build that wrote it; `reason` says what the
 daemon did instead). `set_aside_as` nil on an `other_version` entry: the file could not be
-renamed aside and is left in place; `reason` says what that means (`rig_settings` and
-`calibrations`: never written over, the store read-only for the run, a max level raise
-refused; `autosave`: this build's writes delete its trace and log files, then its manifest).
+renamed aside and is left in place, never written over; `reason` says what the run does
+without it (`rig_settings` and `calibrations`: the store read-only for the run, a max level
+raise refused; `autosave`: not autosaved for the run, `autosave.state` `off_this_run`;
+`rig_logs`: the rig meters meter without a log on disk).
 A `plan` is never moved. `start_max_level`: on `rig_settings` from which no max level was
 read (either cause), the system max level this start began at, a fact of the start that a
 later change leaves true; nil otherwise. A `rig_settings` file of the version before
@@ -3631,7 +3632,9 @@ is kept in memory.
 The `autosave` entity: `off` (no autosave directory), `saved` (the disk holds the current
 state; `saved_at` nil until the first write), `pending` (a change is waiting or being
 written), `failed{reason}` (the last write failed; shown until a write succeeds, retried
-10 s later). `saved_at` is when the autosave on disk was written (after a restore, when the
+10 s later), `off_this_run{reason}` (the directory holds a session of another format version
+that could not be set aside: nothing is written into it, deleted or moved until it is moved
+away and ac2d restarted; listed in `rig.damaged_files` too). `saved_at` is when the autosave on disk was written (after a restore, when the
 restored one was). Status changes are ordinary events, so they bump `rev`.
 
 `log_failures` lists the SPL meters' log files the daemon cannot write at the moment, each

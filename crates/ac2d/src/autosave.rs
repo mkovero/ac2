@@ -396,15 +396,23 @@ fn note_torn_tails(dir: &Path, logs: &[SplLogOnDisk]) {
 /// reads but that a load refuses is the control thread's to take out (its `salvage`, then
 /// [`keep_set_aside`]).
 pub(crate) fn restore(dir: &Path) -> (Option<Restored>, Vec<Damage>) {
-    restore_as(dir, StateFile::Autosave, "started with an empty session")
+    restore_as(
+        dir,
+        StateFile::Autosave,
+        "started with an empty session",
+        "the session is not autosaved until the folder is moved away and ac2d restarted",
+    )
 }
 
 /// [`restore`], a directory set aside whole (damaged, or of another version) reported as
-/// `kind`, with `instead`: what the start does without it.
+/// `kind`, with `instead`: what the start does without it. A directory of another version
+/// that cannot be renamed aside is left as it is ([`held_in_place`], `held`: what the run
+/// does without writing there); its entry says so ([`Damage::holds_in_place`]).
 pub(crate) fn restore_as(
     dir: &Path,
     kind: StateFile,
     instead: &str,
+    held: &str,
 ) -> (Option<Restored>, Vec<Damage>) {
     let (cur, prev) = (dir.join(MANIFEST), dir.join(PREV_MANIFEST));
     if !cur.exists() && !prev.exists() {
@@ -420,21 +428,16 @@ pub(crate) fn restore_as(
         Ok((data, logs, dropped)) => return restored(data, cur, logs, dropped),
         Err(SessionError::Version { found, .. }) => {
             // Not damage: another build's autosave, kept for it.
-            let to = set_aside(dir, &format!("v{found}"));
-            // Left in place, it is this build's directory to write: a write keeps only the
-            // files its own manifest or the previous one names, and a manifest of another
-            // version names nothing this build reads. So the first write deletes its trace
-            // and log files and keeps its manifest as the previous one, the second replaces
-            // that.
-            let instead = match to {
-                Some(_) => instead.to_owned(),
-                None => format!(
-                    "{instead}; left in place, where the next writes delete its trace and log \
-                     files and then its manifest"
+            let d = match set_aside(dir, &format!("v{found}")) {
+                Some(to) => Damage::other_version(
+                    kind,
+                    dir.to_owned(),
+                    Some(to),
+                    (found, session::VERSION),
+                    instead.to_owned(),
                 ),
+                None => held_in_place(kind, dir, found, instead, held),
             };
-            let d =
-                Damage::other_version(kind, dir.to_owned(), to, (found, session::VERSION), instead);
             d.log();
             return (None, vec![d]);
         }
@@ -457,6 +460,26 @@ pub(crate) fn restore_as(
             (None, vec![whole(kind, &e, dir, to, instead)])
         }
     }
+}
+
+/// The entry for a session directory of format `found` that could not be renamed aside.
+/// It is left whole: a write keeps only the files its own manifest or the previous one
+/// names, and a manifest of another version names nothing this build reads, so a single
+/// write would delete its logs and traces. Nothing writes there for the run (`held`).
+pub(crate) fn held_in_place(
+    kind: StateFile,
+    dir: &Path,
+    found: u32,
+    instead: &str,
+    held: &str,
+) -> Damage {
+    Damage::other_version(
+        kind,
+        dir.to_owned(),
+        None,
+        (found, session::VERSION),
+        format!("{instead}; left in place and never written over; {held}"),
+    )
 }
 
 /// Writes the items a restore took out of the autosave in `dir` (`aside`) as a session of
