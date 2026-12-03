@@ -18,7 +18,7 @@
 //! | 11 | CLOCK DRIFT · ppm | warning | loopback timing drift `warning` (output and input on different clocks) |
 //! | 12 | LOG NOT SAVED · reason | warning | the daemon cannot write an SPL meter's log (`autosave.log_failures`; the detail names the logs and for how long) |
 //! | 13 | NO DELAY ESTIMATE | info | TF measurement without a delay, the finder refused, or an ambiguous finding awaits a pick (the detail says which) |
-//! | 14 | FILE DAMAGED · what | info | the daemon started on a damaged state file, set it aside and went on (`rig.damaged_files`; the detail names each file and what was done) |
+//! | 14 | FILE DAMAGED · what / OTHER FORMAT · what / FILES SET ASIDE · d damaged, o other format | info | the daemon started on a damaged state file, or one written by another format version, set it aside and went on (`rig.damaged_files`; the detail names each file, the versions, and what was done) |
 //! | 15 | LOWER STIMULUS / RAISE STIMULUS · step / STIMULUS AT MAX LEVEL | info | transfer pane headroom advice ([`crate::advice`]); never with a fault or STALE up |
 //!
 //! AUDIO STOPPED comes right after the daemon itself: no audio invalidates everything
@@ -35,8 +35,8 @@
 //! it ranks under every measurement warning. It shows on every pane, like the daemon's
 //! own faults: the operator must free space before more of the history is lost.
 //!
-//! FILE DAMAGED is history: the daemon already recovered (a power cut tore a file), and
-//! what is measured now is sound. It ranks last, and stays until the daemon restarts so
+//! FILE DAMAGED (and OTHER FORMAT, a deploy across a format change) is history: the daemon
+//! already went on without the file, and what is measured now is sound. It ranks last, and stays until the daemon restarts so
 //! the operator who next looks learns that a trace, a log or a setting may be missing.
 //!
 //! Headroom advice ranks last: it is a suggestion, not a state, and every other banner
@@ -156,7 +156,8 @@ pub struct Status {
     pub math: Option<(String, MathStatus)>,
     /// SPL logs the daemon cannot write ([`crate::autosave::log_failure_text`]).
     pub log_not_saved: Option<crate::autosave::LogFailureText>,
-    /// State files the daemon found damaged at start ([`crate::autosave::damage_text`]).
+    /// State files the daemon did not read at start, damaged or of another format version
+    /// ([`crate::autosave::damage_text`]).
     pub file_damaged: Option<crate::autosave::DamageText>,
     /// What this app's stimulus is doing: NO REFERENCE's detail names the keys that start
     /// it while nothing here plays.

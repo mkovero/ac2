@@ -7,51 +7,147 @@
 //! recovered: renaming it away first would leave a moment with no file at all, and a power
 //! cut then starts the next run without what the backup copy holds. Other files are set
 //! aside by renaming.
+//!
+//! A file of another format version is not damaged, but it is not read either: it is set
+//! aside whole and listed the same way, as [`Cause::OtherVersion`], because a deploy that
+//! starts without the measurements, the calibrations or the max level it had must be seen,
+//! not found in a journal.
 
 use std::io;
 use std::path::{Path, PathBuf};
 
-use ac2_proto::model::{DamagedFile, StateFile};
+use ac2_proto::model::{DamagedFile, SetAsideCause, StateFile};
 use ac2_proto::units::WallNs;
 
-/// One damaged file and what was done about it.
+/// Why a file was not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Cause {
+    Damaged,
+    OtherVersion {
+        found: u32,
+        reads: u32,
+        /// Files that belong with it and were not read because it was not (an SPL log's
+        /// band log and high-water mark). A start's sweep sets them aside later
+        /// ([`Damage::name_unread`]), and this entry names where.
+        unread: Vec<PathBuf>,
+    },
+}
+
+/// One file not read at start and what was done about it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Damage {
     pub(crate) kind: StateFile,
+    pub(crate) cause: Cause,
     pub(crate) path: PathBuf,
     pub(crate) set_aside_as: Option<PathBuf>,
-    /// What was wrong, and what the daemon did instead.
+    /// What was wrong (when damaged), and what the daemon did instead.
     pub(crate) reason: String,
 }
 
 impl Damage {
-    /// Logs it (an error: something the operator should know about the morning after).
+    /// A file of format version `found` set aside whole (`to`), `reason` saying what the
+    /// daemon did instead.
+    pub(crate) fn other_version(
+        kind: StateFile,
+        path: PathBuf,
+        set_aside_as: Option<PathBuf>,
+        (found, reads): (u32, u32),
+        reason: String,
+    ) -> Self {
+        Self {
+            kind,
+            cause: Cause::OtherVersion {
+                found,
+                reads,
+                unread: Vec::new(),
+            },
+            path,
+            set_aside_as,
+            reason,
+        }
+    }
+
+    /// Logs it: damage as an error (something the operator should know about the morning
+    /// after), another version as a warning in its own words, as nothing is wrong with it.
     pub(crate) fn log(&self) {
-        match &self.set_aside_as {
-            Some(to) => tracing::error!(
-                "damaged {}: {} ({}); set aside as {}",
+        let aside = self
+            .set_aside_as
+            .as_ref()
+            .map_or_else(String::new, |to| format!("; set aside as {}", to.display()));
+        match &self.cause {
+            Cause::Damaged => tracing::error!(
+                "damaged {}: {} ({}){aside}",
                 kind_name(self.kind),
                 self.path.display(),
                 self.reason,
-                to.display()
             ),
-            None => tracing::error!(
-                "damaged {}: {} ({})",
+            Cause::OtherVersion { found, reads, .. } => tracing::warn!(
+                "{} {}: written by format version {found}, this build reads {reads} ({}){aside}",
                 kind_name(self.kind),
                 self.path.display(),
-                self.reason
+                self.reason,
             ),
         }
+    }
+
+    /// `moved`: files a start's sweep set aside (the file, where it went). Those of them
+    /// this entry did not read are named in its reason, so that the one entry says where
+    /// everything that belonged with the file went.
+    pub(crate) fn name_unread(&mut self, moved: &[(PathBuf, PathBuf)]) {
+        let Cause::OtherVersion { unread, .. } = &mut self.cause else {
+            return;
+        };
+        let named: Vec<String> = moved
+            .iter()
+            .filter(|(from, _)| unread.contains(from))
+            .map(|(from, to)| format!("{} as {}", file_name(from), shown(to)))
+            .collect();
+        unread.clear();
+        if named.is_empty() {
+            return;
+        }
+        self.reason = format!(
+            "{}; not read with it, set aside: {}",
+            self.reason,
+            named.join(", ")
+        );
+        tracing::warn!(
+            "{} {}: not read with it, set aside: {}",
+            kind_name(self.kind),
+            self.path.display(),
+            named.join(", ")
+        );
     }
 
     pub(crate) fn wire(&self, at: WallNs) -> DamagedFile {
         DamagedFile {
             kind: self.kind,
+            cause: match self.cause {
+                Cause::Damaged => SetAsideCause::Damaged,
+                Cause::OtherVersion { found, reads, .. } => {
+                    SetAsideCause::OtherVersion { found, reads }
+                }
+            },
             path: self.path.display().to_string(),
             set_aside_as: self.set_aside_as.as_ref().map(|p| p.display().to_string()),
             reason: self.reason.clone(),
             at,
         }
+    }
+}
+
+fn file_name(p: &Path) -> String {
+    p.file_name().map_or_else(
+        || p.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    )
+}
+
+/// `<directory>/<file>`: where a file went, short enough for one line of a notice.
+fn shown(p: &Path) -> String {
+    match p.parent().and_then(Path::file_name) {
+        Some(d) => format!("{}/{}", d.to_string_lossy(), file_name(p)),
+        None => file_name(p),
     }
 }
 

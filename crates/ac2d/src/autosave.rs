@@ -44,7 +44,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use ac2_proto::model::{PlanSpec, StateFile, TraceMeta, WalkState};
+use ac2_proto::model::{PlanSpec, SetAsideCause, StateFile, TraceMeta, WalkState};
 use ac2_proto::units::MeasId;
 use ac2_traces::session::{
     self, MANIFEST, Manifest, PREV_MANIFEST, SavedMeasurement, SavedSplLogFile,
@@ -57,7 +57,7 @@ pub(crate) use self::rig_logs::RigLogs;
 use self::spl_files::SplFiles;
 pub(crate) use self::spl_files::{LogSpec, Resume};
 use crate::control::ControlMsg;
-use crate::damage::Damage;
+use crate::damage::{Cause, Damage};
 use crate::leq_log::runs::Waker;
 
 /// Quiet time after the last change before a write: a burst of edits (a slot moved, a
@@ -170,9 +170,16 @@ pub(crate) struct Restored {
 }
 
 /// Damage found by [`restore`] for an unreadable whole (`path`, `to`).
-fn whole(e: &SessionError, path: &Path, to: Option<PathBuf>, what: &str) -> Damage {
+fn whole(
+    kind: StateFile,
+    e: &SessionError,
+    path: &Path,
+    to: Option<PathBuf>,
+    what: &str,
+) -> Damage {
     let d = Damage {
-        kind: StateFile::Autosave,
+        kind,
+        cause: crate::damage::Cause::Damaged,
         path: path.to_owned(),
         set_aside_as: to,
         reason: format!("{e}; {what}"),
@@ -309,14 +316,12 @@ pub(crate) fn set_dropped_aside(dir: &Path, dropped: Vec<Dropped>) -> Vec<Damage
     dropped
         .into_iter()
         .map(|d| {
-            let into = if d.old_version.is_some() {
-                &old
-            } else {
-                &damaged
+            let version = match d.cause {
+                SetAsideCause::OtherVersion { found, reads } => Some((found, reads)),
+                SetAsideCause::Damaged => None,
             };
-            let tag = d
-                .old_version
-                .map_or_else(|| "damaged".into(), |v| format!("v{v}"));
+            let into = if version.is_some() { &old } else { &damaged };
+            let tag = version.map_or_else(|| "damaged".into(), |(v, _)| format!("v{v}"));
             let from = dir.join(&d.file);
             let moved = move_aside(dir, &d.file, into, &tag);
             let (set_aside_as, what) = match moved {
@@ -329,21 +334,33 @@ pub(crate) fn set_dropped_aside(dir: &Path, dropped: Vec<Dropped>) -> Vec<Damage
             };
             let what = match d.kind {
                 DroppedKind::Trace => format!("{what}; the trace is not restored"),
-                DroppedKind::SplLog if d.old_version.is_some() => {
+                DroppedKind::SplLog if version.is_some() => {
                     format!("{what} as plain CSV of its own version; the meter starts a new log")
                 }
                 DroppedKind::SplLog => format!("{what}; the meter starts a new log"),
                 DroppedKind::BandLog => format!("{what}; the meter starts without band history"),
             };
-            let damage = Damage {
-                kind: match d.kind {
-                    DroppedKind::Trace => StateFile::Trace,
-                    DroppedKind::SplLog => StateFile::SplLog,
-                    DroppedKind::BandLog => StateFile::BandLog,
+            let kind = match d.kind {
+                DroppedKind::Trace => StateFile::Trace,
+                DroppedKind::SplLog => StateFile::SplLog,
+                DroppedKind::BandLog => StateFile::BandLog,
+            };
+            let damage = match version {
+                // The versions are the cause's, so the reason is only what was done.
+                Some(v) => {
+                    let mut damage = Damage::other_version(kind, from, set_aside_as, v, what);
+                    if let Cause::OtherVersion { unread, .. } = &mut damage.cause {
+                        *unread = d.unread.iter().map(|r| dir.join(r)).collect();
+                    }
+                    damage
+                }
+                None => Damage {
+                    kind,
+                    cause: Cause::Damaged,
+                    path: from,
+                    set_aside_as,
+                    reason: format!("{}; {what}", d.reason),
                 },
-                path: from,
-                set_aside_as,
-                reason: format!("{}; {what}", d.reason),
             };
             damage.log();
             damage
@@ -380,6 +397,16 @@ fn note_torn_tails(dir: &Path, logs: &[SplLogOnDisk]) {
 /// reads but that a load refuses is the control thread's to take out (its `salvage`, then
 /// [`keep_set_aside`]).
 pub(crate) fn restore(dir: &Path) -> (Option<Restored>, Vec<Damage>) {
+    restore_as(dir, StateFile::Autosave, "started with an empty session")
+}
+
+/// [`restore`], a directory set aside whole (damaged, or of another version) reported as
+/// `kind`, with `instead`: what the start does without it.
+pub(crate) fn restore_as(
+    dir: &Path,
+    kind: StateFile,
+    instead: &str,
+) -> (Option<Restored>, Vec<Damage>) {
     let (cur, prev) = (dir.join(MANIFEST), dir.join(PREV_MANIFEST));
     if !cur.exists() && !prev.exists() {
         // Nothing, or the SPL logs of a first write that never completed.
@@ -392,10 +419,17 @@ pub(crate) fn restore(dir: &Path) -> (Option<Restored>, Vec<Damage>) {
     };
     let e = match session::load_lenient(dir, MANIFEST) {
         Ok((data, logs, dropped)) => return restored(data, cur, logs, dropped),
-        Err(e @ SessionError::Version { found, .. }) => {
+        Err(SessionError::Version { found, .. }) => {
             // Not damage: another build's autosave, kept for it.
-            warn_aside(&e, dir, set_aside(dir, &format!("v{found}")));
-            return (None, Vec::new());
+            let d = Damage::other_version(
+                kind,
+                dir.to_owned(),
+                set_aside(dir, &format!("v{found}")),
+                (found, session::VERSION),
+                instead.into(),
+            );
+            d.log();
+            return (None, vec![d]);
         }
         Err(e) => e,
     };
@@ -405,7 +439,7 @@ pub(crate) fn restore(dir: &Path) -> (Option<Restored>, Vec<Damage>) {
             if cur.exists() {
                 // Kept for inspection; a manifest of that name is not read.
                 let to = ac2_paths::set_aside_damaged(&cur).ok();
-                damage.push(whole(&e, &cur, to, "restored the previous manifest"));
+                damage.push(whole(kind, &e, &cur, to, "restored the previous manifest"));
             }
             let (r, more) = restored(data, prev, logs, dropped);
             damage.extend(more);
@@ -413,10 +447,7 @@ pub(crate) fn restore(dir: &Path) -> (Option<Restored>, Vec<Damage>) {
         }
         Err(_) => {
             let to = ac2_paths::set_aside_damaged(dir).ok();
-            (
-                None,
-                vec![whole(&e, dir, to, "started with an empty session")],
-            )
+            (None, vec![whole(kind, &e, dir, to, instead)])
         }
     }
 }
@@ -439,13 +470,6 @@ pub(crate) fn keep_set_aside(dir: &Path, aside: &SessionData) -> Option<PathBuf>
             None
         }
     }
-}
-
-fn warn_aside(e: &SessionError, p: &Path, to: Option<PathBuf>) {
-    tracing::warn!(
-        "autosave not restored: {e}; set aside as {}",
-        to.map_or_else(|| p.display().to_string(), |t| t.display().to_string())
-    );
 }
 
 /// What the write thread is asked to do.

@@ -1,10 +1,11 @@
 //! The autosave indicator: `autosaved 5 min ago`, `saving…`, `autosave failed: <reason>`.
 //! Shared by the app's top bar and `ac2 session status`. Also the SPL logs the daemon
-//! cannot write (`LOG NOT SAVED · disk full`), and the state files the daemon found damaged
-//! at start (`FILE DAMAGED · rig settings`), for the banners and `ac2 status`.
+//! cannot write (`LOG NOT SAVED · disk full`), and the state files the daemon did not read
+//! at start, found damaged (`FILE DAMAGED · rig settings`) or written by another format
+//! version (`OTHER FORMAT · rig settings`), for the banners and `ac2 status`.
 
 use ac2_proto::model::{
-    Autosave, AutosaveState, DamagedFile, LogWriteFailure, MeterLog, StateFile,
+    Autosave, AutosaveState, DamagedFile, LogWriteFailure, MeterLog, SetAsideCause, StateFile,
 };
 use ac2_proto::units::{MeasId, WallNs};
 
@@ -147,10 +148,11 @@ pub fn log_failure_text(
     })
 }
 
-/// What the FILE DAMAGED banner says.
+/// What the banner for the files not read at start says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DamageText {
-    /// `FILE DAMAGED · <what>` (one file), or `FILE DAMAGED · <n> files`.
+    /// `FILE DAMAGED · <what>` / `OTHER FORMAT · <what>` (one file, or `<n> files`), or
+    /// `FILES SET ASIDE · <d> damaged, <o> other format` when both.
     pub banner: String,
     /// A [`damaged_file_lines`] line per file.
     pub detail: String,
@@ -175,41 +177,74 @@ pub fn state_file_name(k: StateFile) -> &'static str {
     }
 }
 
+/// Why a file was not read, in a word: the row label of `ac2 status`.
+pub fn set_aside_label(c: SetAsideCause) -> &'static str {
+    match c {
+        SetAsideCause::Damaged => "damaged",
+        SetAsideCause::OtherVersion { .. } => "other format",
+    }
+}
+
 fn file_name(p: &str) -> &str {
     p.rsplit(['/', '\\']).next().unwrap_or(p)
 }
 
-/// One line per damaged file: `rig settings rig.json damaged: <reason>; set aside as
-/// rig.json.damaged-1792191433`.
+/// One line per file not read. Damaged: `rig settings rig.json damaged: <reason>; set aside
+/// as rig.json.damaged-1792191433`. Another format version: `rig settings rig.json set
+/// aside: written by format 16, this build reads 18; <reason> · kept as rig.json.v16`; such
+/// a file is whole, so the line names no fault, only the versions and what the daemon did
+/// without it.
 pub fn damaged_file_lines(files: &[DamagedFile]) -> Vec<String> {
     files
         .iter()
         .map(|d| {
-            let aside = d
-                .set_aside_as
-                .as_deref()
-                .map_or_else(String::new, |a| format!("; set aside as {}", file_name(a)));
-            format!(
-                "{} {} damaged: {}{aside}",
-                state_file_name(d.kind),
-                file_name(&d.path),
-                d.reason
-            )
+            let what = state_file_name(d.kind);
+            let name = file_name(&d.path);
+            match d.cause {
+                SetAsideCause::Damaged => {
+                    let aside = d
+                        .set_aside_as
+                        .as_deref()
+                        .map_or_else(String::new, |a| format!("; set aside as {}", file_name(a)));
+                    format!("{what} {name} damaged: {}{aside}", d.reason)
+                }
+                SetAsideCause::OtherVersion { found, reads } => {
+                    let kept = d.set_aside_as.as_deref().map_or_else(
+                        || "left where it is".to_owned(),
+                        |a| format!("kept as {}", file_name(a)),
+                    );
+                    format!(
+                        "{what} {name} set aside: written by format {found}, this build reads \
+                         {reads}; {} · {kept}",
+                        d.reason
+                    )
+                }
+            }
         })
         .collect()
 }
 
-/// The FILE DAMAGED banner, or `None` when the daemon started on sound files. It stays
-/// until the daemon restarts: what was lost (a trace, a log, a setting) is for the operator
-/// to check, whenever they next look.
+/// The banner for the files not read at start, or `None` when the daemon started on sound
+/// files of its own format. It stays until the daemon restarts: what was lost (a trace, a
+/// log, a setting, the max level) is for the operator to check, whenever they next look.
 pub fn damage_text(files: &[DamagedFile]) -> Option<DamageText> {
+    let damaged = files
+        .iter()
+        .filter(|d| d.cause == SetAsideCause::Damaged)
+        .count();
+    let other = files.len() - damaged;
     let what = match files {
         [] => return None,
         [one] => state_file_name(one.kind).to_owned(),
         many => format!("{} files", many.len()),
     };
+    let banner = match (damaged, other) {
+        (_, 0) => format!("FILE DAMAGED · {what}"),
+        (0, _) => format!("OTHER FORMAT · {what}"),
+        (d, o) => format!("FILES SET ASIDE · {d} damaged, {o} other format"),
+    };
     Some(DamageText {
-        banner: format!("FILE DAMAGED · {what}"),
+        banner,
         detail: damaged_file_lines(files).join("; "),
     })
 }
@@ -223,6 +258,7 @@ mod tests {
         assert_eq!(damage_text(&[]), None);
         let rig = DamagedFile {
             kind: StateFile::RigSettings,
+            cause: SetAsideCause::Damaged,
             path: "/home/m/.config/ac2/rig.json".into(),
             set_aside_as: Some("/home/m/.config/ac2/rig.json.damaged-17".into()),
             reason: "EOF while parsing; read the previous copy".into(),
@@ -237,6 +273,7 @@ mod tests {
         );
         let log = DamagedFile {
             kind: StateFile::SplLog,
+            cause: SetAsideCause::Damaged,
             path: "spl/1.csv".into(),
             set_aside_as: None,
             reason: "missing".into(),
@@ -248,6 +285,95 @@ mod tests {
             t.detail.ends_with("; SPL log 1.csv damaged: missing"),
             "{}",
             t.detail
+        );
+    }
+
+    fn other(
+        kind: StateFile,
+        path: &str,
+        aside: Option<&str>,
+        v: (u32, u32),
+        r: &str,
+    ) -> DamagedFile {
+        DamagedFile {
+            kind,
+            cause: SetAsideCause::OtherVersion {
+                found: v.0,
+                reads: v.1,
+            },
+            path: path.into(),
+            set_aside_as: aside.map(Into::into),
+            reason: r.into(),
+            at: WallNs(1),
+        }
+    }
+
+    /// A file of another format version reads as whole and set aside, with both versions
+    /// and what the daemon did without it; never as damaged.
+    #[test]
+    fn other_format_files() {
+        let rig = other(
+            StateFile::RigSettings,
+            "/home/m/.config/ac2/rig.json",
+            Some("/home/m/.config/ac2/rig.json.v16"),
+            (16, 18),
+            "nothing read from it: the system max level in force is −50.0 dBFS until it is \
+             set again; the rig meters are gone",
+        );
+        let t = damage_text(std::slice::from_ref(&rig)).expect("text");
+        assert_eq!(t.banner, "OTHER FORMAT · rig settings");
+        assert_eq!(
+            t.detail,
+            "rig settings rig.json set aside: written by format 16, this build reads 18; \
+             nothing read from it: the system max level in force is −50.0 dBFS until it is \
+             set again; the rig meters are gone · kept as rig.json.v16"
+        );
+        let autosave = other(
+            StateFile::Autosave,
+            "/home/m/.local/share/ac2/autosave",
+            Some("/home/m/.local/share/ac2/autosave.v53"),
+            (53, 54),
+            "started with an empty session",
+        );
+        let cal = other(
+            StateFile::Calibrations,
+            "/c/calibrations.json",
+            None,
+            (4, 5),
+            "started with an empty store",
+        );
+        let lines = damaged_file_lines(&[autosave.clone(), cal]);
+        assert_eq!(
+            lines,
+            [
+                "autosave autosave set aside: written by format 53, this build reads 54; \
+                 started with an empty session · kept as autosave.v53",
+                "calibrations calibrations.json set aside: written by format 4, this build \
+                 reads 5; started with an empty store · left where it is",
+            ]
+        );
+        assert_eq!(
+            damage_text(&[autosave.clone(), rig.clone()])
+                .expect("text")
+                .banner,
+            "OTHER FORMAT · 2 files"
+        );
+        let torn = DamagedFile {
+            kind: StateFile::Working,
+            cause: SetAsideCause::Damaged,
+            path: "working.json".into(),
+            set_aside_as: None,
+            reason: "EOF".into(),
+            at: WallNs(1),
+        };
+        assert_eq!(
+            damage_text(&[torn, autosave, rig]).expect("text").banner,
+            "FILES SET ASIDE · 1 damaged, 2 other format"
+        );
+        assert_eq!(set_aside_label(SetAsideCause::Damaged), "damaged");
+        assert_eq!(
+            set_aside_label(SetAsideCause::OtherVersion { found: 1, reads: 2 }),
+            "other format"
         );
     }
 

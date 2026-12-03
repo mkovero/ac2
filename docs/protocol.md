@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 112`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 113`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -426,9 +426,16 @@ whether or not a target is set), `cues` ([`RigCue`] {`meas`, `subject`:
 gives only an offset (a POSIX `TZ` rule); `utc_offset_s`: i32, the offset in force now, s
 east}: read from the OS at start and once a minute, committed when either part changes,
 so a daylight-saving change is an ordinary `rig` event),
-`damaged_files` ([`DamagedFile`] {`kind`: `StateFile`, `path`, `set_aside_as`: str \| nil,
-`reason`, `at`: `WallNs`}: state files found damaged at this start, set aside and replaced
-by their previous copy or a default; empty on a sound start, kept until the daemon restarts).
+`damaged_files` ([`DamagedFile`] {`kind`: `StateFile`, `cause`: `SetAsideCause`, `path`,
+`set_aside_as`: str \| nil, `reason`, `at`: `WallNs`}: state files this start did not read,
+set aside and replaced by their previous copy or a default; empty on a sound start, kept
+until the daemon restarts). `SetAsideCause` is tagged by `type`: `damaged` (torn, garbage,
+or holding what this build refuses; `reason` says what was wrong and what was done) or
+`other_version` {`found`: u32, the format version the file was written by; `reads`: u32,
+the one version of that file this build reads} (whole, kept for the build that wrote it;
+`reason` says what the daemon did instead: for `rig_settings`, the system max level in
+force until it is set again). A `rig_settings` file of the version before `reads` is
+upgraded in place and is not listed.
 `StateFile` is `autosave`, `trace`, `spl_log`, `band_log`, `working`, `rig_settings`,
 `rig_logs`, `calibrations`, `server_key`, `authorized_clients`, `rig_id`,
 `network_settings` or `plan` (a plan file the library left out: another version, unreadable,
@@ -3592,8 +3599,12 @@ another session format version is renamed to `<dir>.v<N>`, an unreadable one to
 An SPL or band log of another log version (§7.4) in an autosave that reads is not damage
 and is not converted: it is moved whole to `<dir>.old-version-files/` as
 `<file>.v<N>-<time>`, plain CSV of its own version, logged and reported in
-`rig.damaged_files` (kind `spl_log` / `band_log`, the reason naming both versions), and the
-meter starts a new log.
+`rig.damaged_files` (kind `spl_log` / `band_log`, cause `other_version`), and the
+meter starts a new log; the band log and high-water mark of such an SPL log, not read, go
+to `<dir>.unnamed-files/` and the SPL log's entry names them in its `reason`. The autosave
+or rig logs directory of another session format version, `rig.json` of a version neither
+current nor the previous one, and `calibrations.json` of another version are reported
+there too, cause `other_version`.
 An autosave that reads but holds items `file.load` would refuse (a check added since they
 were written) costs only those items: each is taken out with what depended on it, kept as a
 session of its own in `<dir>.set-aside-<time>`, and reported in `rig.damaged_files` (kind

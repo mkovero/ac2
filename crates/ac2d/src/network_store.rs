@@ -124,6 +124,7 @@ impl NetStore {
                 };
                 let damage = Damage {
                     kind: StateFile::NetworkSettings,
+                    cause: crate::damage::Cause::Damaged,
                     path: path.clone(),
                     set_aside_as,
                     reason: format!("{reason}; the network starts off"),

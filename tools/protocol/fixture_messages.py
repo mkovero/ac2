@@ -121,11 +121,20 @@ RIG = {
     "damaged_files": [
         {
             "kind": "rig_settings",
+            "cause": {"type": "damaged"},
             "path": "/home/op/.config/ac2/rig.json",
             "set_aside_as": "/home/op/.config/ac2/rig.json.damaged-1790000000",
             "reason": "EOF while parsing an object at line 3 column 0; restored the previous copy",
             "at": 1790000000000000000,
-        }
+        },
+        {
+            "kind": "rig_settings",
+            "cause": {"type": "other_version", "found": 16, "reads": 18},
+            "path": "/home/op/.config/ac2/rig.json",
+            "set_aside_as": "/home/op/.config/ac2/rig.json.v16",
+            "reason": "nothing read from it: the system max level in force is −50.0 dBFS until it is set again",
+            "at": 1790000000000000000,
+        },
     ],
 }
 

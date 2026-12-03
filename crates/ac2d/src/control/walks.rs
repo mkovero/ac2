@@ -748,6 +748,7 @@ pub(crate) fn load_plans(dir: &Path) -> (Vec<PlanSpec>, Vec<crate::damage::Damag
             Err(e) => {
                 let d = crate::damage::Damage {
                     kind: StateFile::Plan,
+                    cause: crate::damage::Cause::Damaged,
                     path,
                     set_aside_as: None,
                     reason: format!("{e}; left on disk, not in the plan library"),

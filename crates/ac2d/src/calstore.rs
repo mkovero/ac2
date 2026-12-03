@@ -241,6 +241,15 @@ impl CalStore {
                         h.version,
                         to.display()
                     );
+                    store.damage = Some(crate::damage::Damage::other_version(
+                        StateFile::Calibrations,
+                        path.to_owned(),
+                        Some(to),
+                        (h.version, VERSION),
+                        "started with an empty store: every calibration and mic curve must be \
+                         made or imported again"
+                            .into(),
+                    ));
                     return (store, Contents::default());
                 }
                 None => {
@@ -325,6 +334,7 @@ impl CalStore {
         };
         let d = crate::damage::Damage {
             kind: StateFile::Calibrations,
+            cause: crate::damage::Cause::Damaged,
             path: path.to_owned(),
             set_aside_as: kept,
             reason,

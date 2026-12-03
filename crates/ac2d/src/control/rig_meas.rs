@@ -513,6 +513,9 @@ impl Control {
             .as_ref()
             .map(|l| l.set_aside_not_carried(&specs))
             .unwrap_or_default();
+        if let Some(l) = logs.as_ref() {
+            self.name_unread(l.dir(), &moved);
+        }
         for (reason, file) in refused {
             let Some(f) = file else {
                 // No log file lost: the meter itself comes from the rig settings, and the
@@ -522,6 +525,7 @@ impl Control {
             };
             let d = crate::damage::Damage {
                 kind: StateFile::SplLog,
+                cause: crate::damage::Cause::Damaged,
                 path: logs
                     .as_ref()
                     .map_or_else(|| f.clone().into(), |l| l.dir().join(&f)),

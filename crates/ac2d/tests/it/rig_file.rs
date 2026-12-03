@@ -87,7 +87,7 @@ fn seeded() -> Seeded {
 }
 
 /// The format version this build reads.
-const VERSION: u32 = 18;
+pub(crate) const VERSION: u32 = 18;
 
 /// A rig settings file of the current version holding the seeded settings and `meters`.
 fn file_with_meters(s: &Seeded, meters: Value) -> Value {
@@ -343,10 +343,25 @@ fn another_version_is_set_aside_and_nothing_read() {
         assert!(st.measurements.is_empty(), "version {v}");
         assert!(!st.rig.monitor_at_start, "version {v}");
         assert_eq!(st.rig.artnet_target, None, "version {v}");
+        let kept = dir.path().join(format!("rig.json.v{v}"));
+        assert_eq!(std::fs::read(&kept).unwrap(), bytes, "version {v}");
+        let [d] = st.rig.damaged_files.as_slice() else {
+            panic!("version {v}: {:?}", st.rig.damaged_files)
+        };
+        assert_eq!(d.kind, StateFile::RigSettings);
         assert_eq!(
-            std::fs::read(dir.path().join(format!("rig.json.v{v}"))).unwrap(),
-            bytes,
-            "version {v}"
+            d.cause,
+            SetAsideCause::OtherVersion {
+                found: v,
+                reads: VERSION
+            }
+        );
+        assert_eq!(d.set_aside_as, Some(kept.display().to_string()));
+        assert!(
+            d.reason
+                .starts_with("nothing read from it: the system max level in force is "),
+            "{}",
+            d.reason
         );
         drop(c);
         h.shutdown();
@@ -365,6 +380,7 @@ fn damage(st: &State) -> &DamagedFile {
     assert_eq!(st.rig.damaged_files.len(), 1, "{:?}", st.rig.damaged_files);
     let d = &st.rig.damaged_files[0];
     assert_eq!(d.kind, StateFile::RigSettings);
+    assert_eq!(d.cause, SetAsideCause::Damaged);
     d
 }
 

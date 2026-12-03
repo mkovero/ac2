@@ -3835,7 +3835,8 @@ aside keeps what was lost. An SPL log cut mid-row keeps every whole row and carr
 after it (nothing is reported). An SPL or band log written by a build with another log
 version is not damage and is never converted: it is moved whole to
 `<autosave>.old-version-files/` as `<file>.v<N>-<time>` (plain CSV, readable in any
-spreadsheet), reported like a damaged file, and the meter starts a new log. A damaged trace or SPL log costs only itself (moved to
+spreadsheet), and the meter starts a new log; its band log and mark, not read with it, go to
+`<autosave>.unnamed-files/`. A damaged trace or SPL log costs only itself (moved to
 `<autosave>.damaged-files/`). So does a measurement (trace, SPL log, plan, walk) the autosave
 holds but this build refuses, say a setting a newer check no longer allows: it is kept as a
 session of its own in `<autosave>.set-aside-<time>/`, the reason names it (id and name), the
@@ -3843,7 +3844,13 @@ rest of the session is restored, and the traces it owned stay, filed under no me
 (as **Delete, keep traces** leaves them). Whatever depended on it (a math trace computed from
 it, a walk with it) is set aside with it. The app shows **FILE DAMAGED · what** until the daemon
 restarts, and `ac2 status` prints a `! damaged` line under *AUTOSAVE* for each file with what
-was done.
+was done. A file of another format version (the autosave, the rig logs, `rig.json`,
+`calibrations.json`, an SPL or band log) is whole, so it reads differently: **OTHER FORMAT ·
+what** in the app (**FILES SET ASIDE · d damaged, o other format** when both kinds were
+found) and a `! other format` line, e.g. `rig settings rig.json set aside: written by format
+16, this build reads 18; nothing read from it: the system max level in force is −50.0 dBFS
+until it is set again; … · kept as rig.json.v16`. A `rig.json` of the previous version is
+upgraded in place and not listed.
 
 | Flag | Does |
 |---|---|

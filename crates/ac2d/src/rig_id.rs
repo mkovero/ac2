@@ -54,6 +54,7 @@ fn load_file(path: &Path) -> (RigId, Option<Damage>) {
     };
     let damage = Damage {
         kind: StateFile::RigId,
+        cause: crate::damage::Cause::Damaged,
         path: path.to_owned(),
         set_aside_as,
         reason: format!("{reason}; made a new rig id {id}, apps see this rig as a new one"),

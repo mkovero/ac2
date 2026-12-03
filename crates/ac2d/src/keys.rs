@@ -131,6 +131,7 @@ pub(crate) fn load_or_create_server_keys(
                     let to = ac2_paths::set_aside_damaged(path).map_err(io_err(path))?;
                     damage = Some(Damage {
                         kind: StateFile::ServerKey,
+                        cause: crate::damage::Cause::Damaged,
                         path: path.to_owned(),
                         set_aside_as: Some(to),
                         reason: format!(
@@ -218,6 +219,7 @@ pub(crate) fn load_or_create_authorized(
         // write, or following a link to wherever it points.
         let d = Damage {
             kind: StateFile::AuthorizedClients,
+            cause: crate::damage::Cause::Damaged,
             path: path.to_owned(),
             set_aside_as: None,
             reason: format!(
@@ -238,6 +240,7 @@ pub(crate) fn load_or_create_authorized(
                     .map_err(io_err(path))?;
                 let d = Damage {
                     kind: StateFile::AuthorizedClients,
+                    cause: crate::damage::Cause::Damaged,
                     path: path.to_owned(),
                     reason: format!(
                         "its lines name a client and a key but no role, and every line needs \
@@ -268,6 +271,7 @@ pub(crate) fn load_or_create_authorized(
             reason.push_str(&format!("; kept {} client(s)", keys.len()));
             let d = Damage {
                 kind: StateFile::AuthorizedClients,
+                cause: crate::damage::Cause::Damaged,
                 path: path.to_owned(),
                 set_aside_as: Some(to),
                 reason,

@@ -86,26 +86,48 @@ pub struct Rig {
     pub dmx: Vec<DmxLevel>,
     /// Every cued subject's state.
     pub cues: Vec<RigCue>,
-    /// State files the daemon found damaged when it started (a power cut, a full disk, a
-    /// hand edit) and set aside or left out, so that it started and metered anyway; for
-    /// the daemon's lifetime.
+    /// State files the daemon did not read when it started, so that it started and metered
+    /// anyway: found damaged (a power cut, a full disk, a hand edit), or written by another
+    /// format version (a deploy across a format change); set aside or left out. For the
+    /// daemon's lifetime.
     pub damaged_files: Vec<DamagedFile>,
 }
 
-/// A state file found damaged at start.
+/// A state file the daemon did not read at start ([`Rig::damaged_files`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DamagedFile {
     /// What the file held.
     pub kind: StateFile,
+    /// Why it was not read.
+    pub cause: SetAsideCause,
     /// The file as found, on the daemon host.
     pub path: String,
     /// Where it was moved; `None`: left where it was (overwritten by the next write).
     pub set_aside_as: Option<String>,
-    /// What was wrong with it, and what the daemon did instead.
+    /// What was wrong with it (for [`SetAsideCause::Damaged`]), and what the daemon did
+    /// instead.
     pub reason: String,
     /// When the daemon found it.
     pub at: WallNs,
+}
+
+/// Why a state file was not read at start ([`DamagedFile::cause`]). A file of another
+/// format version is whole: it is kept for the build that wrote it, or for a converter,
+/// and what it held is lost to this run only, which the operator must hear in other words
+/// than for a torn file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SetAsideCause {
+    /// Torn, garbage, or holding what this build refuses.
+    Damaged,
+    /// Written by another format version of that file, which this build does not read.
+    OtherVersion {
+        /// The format version the file was written by.
+        found: u32,
+        /// The one format version of that file this build reads.
+        reads: u32,
+    },
 }
 
 /// Where this run's resume at start stands ([`Rig::resume_progress`]).

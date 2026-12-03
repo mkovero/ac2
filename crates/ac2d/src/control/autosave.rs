@@ -93,6 +93,7 @@ impl Control {
             for r in aside.reasons {
                 let d = crate::damage::Damage {
                     kind: StateFile::Autosave,
+                    cause: crate::damage::Cause::Damaged,
                     path: from.clone(),
                     set_aside_as: to.clone(),
                     reason: format!("{r}; set aside, the rest of the session restored"),
@@ -121,7 +122,8 @@ impl Control {
                 let specs = self.spl_log_specs(MeasScope::Session, &logs);
                 // What no meter carries on (a log named only by an unreadable manifest, or
                 // of an item set aside) the next write's sweep would delete.
-                autosave::set_aside_not_carried(&dir, &specs);
+                let moved = autosave::set_aside_not_carried(&dir, &specs);
+                self.name_unread(&dir, &moved);
                 if let Some(a) = self.autosave.as_mut() {
                     a.restored(as_read.then_some(fp), specs);
                 }
@@ -135,6 +137,7 @@ impl Control {
                 let to = ac2_paths::set_aside_damaged(&dir).ok();
                 let d = crate::damage::Damage {
                     kind: StateFile::Autosave,
+                    cause: crate::damage::Cause::Damaged,
                     path: from,
                     set_aside_as: to,
                     reason: format!("{}; started with an empty session", e.msg),

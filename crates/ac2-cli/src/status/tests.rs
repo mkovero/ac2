@@ -4,8 +4,8 @@ use ac2_proto::model::{
     CrossRigTransfer, CurveChoice, DamagedFile, DeviceClock, DeviceId, DeviceSelector, Drift,
     ElectricalConnection, InputSetup, LoopbackRoute, Mic, MicCurveRef, MinuteCount,
     NotLockedReason, OpenStream, Pair, PairSide, PeerClock, Recovery, RemoteAudio, RemoteRig,
-    RemoteSide, SampleClock, SensitivitySource, SplCal, StandingRig, StandingStream, StateFile,
-    StopCause, StreamConfig, SystemClock,
+    RemoteSide, SampleClock, SensitivitySource, SetAsideCause, SplCal, StandingRig, StandingStream,
+    StateFile, StopCause, StreamConfig, SystemClock,
 };
 use ac2_proto::units::{
     ClientId, DaemonIncarnation, Db, DbSpl, Dbfs, Hz, MvPerPa, Rev, RigId, Seconds, StreamEpoch,
@@ -515,6 +515,7 @@ fn stopped_audio_failed_autosave_and_damaged_files_are_trouble() {
     };
     st.rig.damaged_files.push(DamagedFile {
         kind: StateFile::Calibrations,
+        cause: SetAsideCause::Damaged,
         path: "/c/calibrations.json".into(),
         set_aside_as: Some("/c/calibrations.json.damaged-5".into()),
         reason: "expected value; started without it".into(),
@@ -537,6 +538,35 @@ fn stopped_audio_failed_autosave_and_damaged_files_are_trouble() {
     assert!(
         v.contains("attempt 2 failed: the simulated device is gone · next in 3 s"),
         "{v}"
+    );
+}
+
+/// A file of another format version is a trouble row of its own, in the scene's words:
+/// whole, both versions, and the max level the rig settings' loss left in force.
+#[test]
+fn a_file_of_another_format_is_trouble_in_its_own_words() {
+    let mut st = lone(vec![0]);
+    st.rig.damaged_files.push(DamagedFile {
+        kind: StateFile::RigSettings,
+        cause: SetAsideCause::OtherVersion {
+            found: 16,
+            reads: 18,
+        },
+        path: "/c/rig.json".into(),
+        set_aside_as: Some("/c/rig.json.v16".into()),
+        reason: "nothing read from it: the system max level in force is −50.0 dBFS until it is \
+                 set again"
+            .into(),
+        at: WallNs(0),
+    });
+    let t = page("pupu", &st, false);
+    assert!(
+        t.contains(
+            "! other format   rig settings rig.json set aside: written by format 16, this \
+             build reads 18; nothing read from it: the system max level in force is −50.0 \
+             dBFS until it is set again\n!                kept as rig.json.v16"
+        ),
+        "{t}"
     );
 }
 

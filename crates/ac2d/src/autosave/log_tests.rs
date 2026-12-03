@@ -7,6 +7,7 @@ use super::tests::{band_row, data, meter, row, spec, with_meter};
 use super::*;
 use crate::leq_log::{LeqLog, SharedLog};
 use ac2_proto::model::{BandPeriod, LogClock, LogGap};
+use ac2_proto::spl_log;
 use ac2_proto::units::{Dbfs, MeasId, WallNs};
 use ac2_traces::log_mark::{self, MarkRead};
 use std::sync::{Arc, Mutex};
@@ -141,11 +142,13 @@ fn a_log_of_another_version_is_set_aside_by_its_version() {
     write(&dir, &with_meter(1), &files.linked(&[meter()])).expect("write");
     let path = files.path_of(MeasId(1)).expect("log file");
     files.close_all();
-    let old =
-        fs::read_to_string(&path)
-            .expect("log")
-            .replacen("# ac2 spl log v4", "# ac2 spl log v3", 1);
-    fs::write(&path, &old).expect("v3");
+    let (reads, found) = (spl_log::VERSION, spl_log::VERSION - 1);
+    let old = fs::read_to_string(&path).expect("log").replacen(
+        spl_log::HEADER_LINE,
+        &format!("{}{found}", spl_log::HEADER_PREFIX),
+        1,
+    );
+    fs::write(&path, &old).expect("older");
 
     let (r, damage) = restore(&dir);
     let r = r.expect("restore");
@@ -153,7 +156,11 @@ fn a_log_of_another_version_is_set_aside_by_its_version() {
     assert_eq!(damage.len(), 1, "{damage:?}");
     let d = &damage[0];
     assert_eq!(d.kind, StateFile::SplLog);
-    assert!(d.reason.contains("version 3"), "{}", d.reason);
+    assert!(
+        matches!(d.cause, crate::damage::Cause::OtherVersion { found: f, reads: r, .. } if (f, r) == (found, reads)),
+        "{:?}",
+        d.cause
+    );
     assert!(
         d.reason.contains("plain CSV of its own version"),
         "{}",
@@ -169,7 +176,7 @@ fn a_log_of_another_version_is_set_aside_by_its_version() {
         .expect("a file name")
         .to_string_lossy()
         .into_owned();
-    assert!(name.contains(".csv.v3-"), "{name}");
+    assert!(name.contains(&format!(".csv.v{found}-")), "{name}");
     assert_eq!(fs::read_to_string(aside).expect("aside"), old, "kept whole");
     assert!(!path.exists());
 }

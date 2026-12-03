@@ -326,6 +326,14 @@ impl RigStore {
             path.display(),
             to.display()
         );
+        // The level in force is the start's to say (`Control::new`), once it is settled.
+        self.damage = Some(crate::damage::Damage::other_version(
+            ac2_proto::model::StateFile::RigSettings,
+            path.to_owned(),
+            Some(to),
+            (v, VERSION),
+            format!("nothing read from it; {LOST_WITH_IT}"),
+        ));
     }
 
     pub(crate) fn refuse(&mut self, reason: String) {
@@ -518,7 +526,7 @@ fn join(keys: &[impl AsRef<str>]) -> String {
 
 /// Everything but the max level a rig settings file holds, as the journal names it when
 /// the file is not read.
-const LOST_WITH_IT: &str = "the rig meters, output labels, monitor at start, resume stream at \
+pub(crate) const LOST_WITH_IT: &str = "the rig meters, output labels, monitor at start, resume stream at \
                             start, cue targets (OSC, Art-Net, sACN), programme meter settings \
                             and paired rigs it held are gone";
 
@@ -737,8 +745,8 @@ mod tests {
         }
 
         // Another version, older or newer, that this build does not upgrade: set aside
-        // whole, nothing read from it, and not reported as damage — it is a file of
-        // another build, not a broken one.
+        // whole, nothing read from it, and reported as another version, not as damage —
+        // it is a file of another build, not a broken one.
         for v in [VERSION - 2, 1, VERSION + 88] {
             let text = format!(
                 r#"{{"format":"ac2-rig-settings","version":{v},"ceiling_dbfs":-3.0,"outputs":[]}}"#
@@ -747,7 +755,15 @@ mod tests {
             let (mut store, s) = RigStore::open(&p);
             assert_eq!(s, RigSettings::default());
             assert!(store.check().is_ok());
-            assert!(store.take_damage().is_none());
+            let d = store.take_damage().expect("reported");
+            assert!(
+                matches!(d.cause, crate::damage::Cause::OtherVersion { found, reads, .. } if (found, reads) == (v, VERSION)),
+                "{d:?}"
+            );
+            assert_eq!(
+                d.set_aside_as,
+                Some(dir.path().join(format!("rig.json.v{v}")))
+            );
             assert!(!p.exists());
             assert_eq!(
                 std::fs::read_to_string(dir.path().join(format!("rig.json.v{v}"))).expect("kept"),

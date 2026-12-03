@@ -49,13 +49,13 @@ impl RigLogs {
     /// What the directory holds, read at start (a damaged one is set aside, never
     /// deleted, as is a damaged log file), and what was damaged.
     pub(crate) fn read(&self) -> (Option<Restored>, Vec<Damage>) {
-        let (r, mut damage) = super::restore(&self.dir);
-        for d in &mut damage {
-            if d.kind == StateFile::Autosave {
-                d.kind = StateFile::RigLogs;
-            }
-        }
-        (r, damage)
+        // The meters come from the rig settings: a directory of another version costs only
+        // their history.
+        super::restore_as(
+            &self.dir,
+            StateFile::RigLogs,
+            "the rig meters' logs and Leq windows start anew",
+        )
     }
 
     /// At the start, before [`restored`](Self::restored): sets aside the files in `spl/`

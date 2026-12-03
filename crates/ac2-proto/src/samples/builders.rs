@@ -707,3 +707,20 @@ pub(super) fn outputs() -> Vec<OutputSetup> {
         },
     ]
 }
+
+/// A rig settings file of another format version, set aside at start.
+pub fn other_version_file() -> DamagedFile {
+    DamagedFile {
+        kind: StateFile::RigSettings,
+        cause: SetAsideCause::OtherVersion {
+            found: 16,
+            reads: 18,
+        },
+        path: "/home/op/.config/ac2/rig.json".into(),
+        set_aside_as: Some("/home/op/.config/ac2/rig.json.v16".into()),
+        reason: "nothing read from it: the system max level in force is −50.0 dBFS until it is \
+                 set again"
+            .into(),
+        at: WallNs(1_790_000_000_000_000_000),
+    }
+}

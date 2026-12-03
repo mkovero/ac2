@@ -819,6 +819,22 @@ impl Control {
         self.damaged.push(d);
     }
 
+    /// `moved`: the files of `dir` a start's sweep set aside (relative, where each went),
+    /// named in the entries noted so far that left them unread.
+    pub(super) fn name_unread(
+        &mut self,
+        dir: &std::path::Path,
+        moved: &[(String, std::path::PathBuf)],
+    ) {
+        let moved: Vec<_> = moved
+            .iter()
+            .map(|(r, to)| (dir.join(r), to.clone()))
+            .collect();
+        for d in &mut self.damaged {
+            d.name_unread(&moved);
+        }
+    }
+
     /// Puts the damaged files noted so far in the rig entity.
     fn publish_damage(&mut self) {
         if self.damaged.is_empty() {

@@ -613,9 +613,12 @@ pub struct Dropped {
     pub file: String,
     /// What was wrong with it.
     pub reason: String,
-    /// A log of another format version (the version found): set aside under that name
-    /// rather than as damaged.
-    pub old_version: Option<u32>,
+    /// Damaged, or a log of another format version: that one is set aside under its
+    /// version rather than as damaged.
+    pub cause: ac2_proto::model::SetAsideCause,
+    /// Files of the session that belong with it and were not read because it was not (an
+    /// SPL log's band log and high-water mark), relative to the session directory.
+    pub unread: Vec<String>,
 }
 
 /// What a [`Dropped`] file held.
@@ -656,10 +659,13 @@ fn keep<T>(
                 kind,
                 file: file.to_owned(),
                 reason: e.to_string(),
-                old_version: match e {
-                    SessionError::LogVersion { found, .. } => Some(found),
-                    _ => None,
+                cause: match e {
+                    SessionError::LogVersion { found, reads, .. } => {
+                        ac2_proto::model::SetAsideCause::OtherVersion { found, reads }
+                    }
+                    _ => ac2_proto::model::SetAsideCause::Damaged,
                 },
+                unread: Vec::new(),
             });
             Ok(None)
         }
@@ -812,6 +818,15 @@ fn load_inner(
         // A meter whose log is lost keeps running with an empty one, which the daemon
         // writes to a new file.
         let Some(read) = keep(read, DroppedKind::SplLog, f, &mut dropped)? else {
+            if let Some(d) = dropped.as_deref_mut().and_then(|d| d.last_mut()) {
+                d.unread = l
+                    .bands
+                    .iter()
+                    .cloned()
+                    .chain([crate::log_mark::rel_of(f)])
+                    .filter(|r| dir.join(r).is_file())
+                    .collect();
+            }
             continue;
         };
         let (bands, bands_on_disk) = match &l.bands {

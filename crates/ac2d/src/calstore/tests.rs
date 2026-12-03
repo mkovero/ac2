@@ -482,7 +482,12 @@ fn a_store_of_an_older_format_is_set_aside() {
     std::fs::write(&path, &v3).expect("write");
     let (mut s, c) = CalStore::open(&path);
     s.check().expect("writable");
-    assert!(s.take_damage().is_none());
+    // Reported as a file of another version, never as damage.
+    let d = s.take_damage().expect("reported");
+    assert!(
+        matches!(d.cause, crate::damage::Cause::OtherVersion { found: 3, reads, .. } if reads == VERSION),
+        "{d:?}"
+    );
     assert_eq!(c, Contents::default());
     assert!(s.curve("M30", "0deg").is_none());
     assert!(!path.exists());

@@ -52,7 +52,7 @@ impl Control {
         let mut s = s;
         let mut damaged = std::mem::take(&mut s.damaged);
         damaged.extend(cal.take_damage());
-        damaged.extend(rig.take_damage());
+        let mut rig_damage = rig.take_damage();
         let (plans, plan_damage) = s
             .plan_dir
             .as_deref()
@@ -82,6 +82,20 @@ impl Control {
         };
         s.ceiling_dbfs = ceiling;
         s.max_level = m;
+        if let Some(d) = rig_damage.as_mut()
+            && matches!(d.cause, crate::damage::Cause::OtherVersion { .. })
+            && saved.ceiling_dbfs.is_none()
+        {
+            // The one setting whose loss changes what the rig may play: the operator must
+            // hear which level holds now, and that the one in the file is not it.
+            d.reason = format!(
+                "nothing read from it: the system max level in force is {} dBFS until it is \
+                 set again; {}",
+                format!("{ceiling:.1}").replace('-', "\u{2212}"),
+                crate::rig::LOST_WITH_IT
+            );
+        }
+        damaged.extend(rig_damage);
         if saved.ceiling_dbfs.is_none() && reach == crate::rig::OutputsReach::Loudspeakers {
             tracing::info!(
                 target: crate::AUDIT_TARGET,

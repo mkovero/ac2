@@ -128,6 +128,7 @@ Reads, when a file is damaged:
 
 Each damage is logged as an error and, in the daemon, listed in `rig.damaged_files` until
 the next start: the app shows FILE DAMAGED · what (an info banner, last), `ac2 status` a
-`damaged` line per file. Another build's file (a newer format version) is not damage: it is
-set aside under its version (`.v<N>`) as before. Set-aside files are never deleted by the
-programs.
+`damaged` line per file. Another build's file (another format version) is not damage: it is
+set aside under its version (`.v<N>`), logged as a warning and listed there too as
+`other_version` with both versions (OTHER FORMAT · what, an `other format` line). Set-aside
+files are never deleted by the programs.

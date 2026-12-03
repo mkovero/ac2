@@ -115,6 +115,7 @@ fn a_damaged_state_file_shows_a_banner() {
     let mut s = daemon_state();
     s.rig.damaged_files = vec![DamagedFile {
         kind: StateFile::Working,
+        cause: ac2_proto::model::SetAsideCause::Damaged,
         path: "/var/lib/ac2/autosave/working.json".into(),
         set_aside_as: Some("/var/lib/ac2/autosave/working.json.damaged-9".into()),
         reason: "EOF while parsing a value; the session is untitled".into(),
@@ -343,5 +344,35 @@ fn the_ir_pane_without_a_transfer_measurement_says_how_to_make_one() {
     assert_eq!(
         crate::scenes::ir(&T::fresh().st, pane, &t.keys, &Theme::dark(), SIZE, now()).note,
         Some(String::new())
+    );
+}
+
+/// A state file of another format version is an OTHER FORMAT banner with both versions.
+#[test]
+fn a_file_of_another_format_shows_a_banner() {
+    use ac2_proto::model::{DamagedFile, SetAsideCause, StateFile};
+    let mut t = T::new();
+    let mut s = daemon_state();
+    s.rig.damaged_files = vec![DamagedFile {
+        kind: StateFile::Autosave,
+        cause: SetAsideCause::OtherVersion {
+            found: 53,
+            reads: 54,
+        },
+        path: "/var/lib/ac2/autosave".into(),
+        set_aside_as: Some("/var/lib/ac2/autosave.v53".into()),
+        reason: "started with an empty session".into(),
+        at: WallNs(0),
+    }];
+    t.conn(mirror(s));
+    let b = ac2_scene::banner::banners(&crate::scenes::status(&t.st, &[], None, now()));
+    assert_eq!(b.len(), 1, "{b:?}");
+    assert_eq!(b[0].text, "OTHER FORMAT · autosave");
+    assert_eq!(
+        b[0].detail.as_deref(),
+        Some(
+            "autosave autosave set aside: written by format 53, this build reads 54; started \
+             with an empty session · kept as autosave.v53"
+        )
     );
 }
