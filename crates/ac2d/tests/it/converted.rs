@@ -1,6 +1,7 @@
 //! The stored files `tools/proto-next/convert.py` writes are what this daemon reads: its
 //! samples in the new shapes (`tools/proto-next/samples/new`, which its own test produces
-//! from the old ones) load whole, nothing set aside, and its logs are continued.
+//! from the old ones) load whole, nothing set aside. And a meter's logs written with every
+//! clock a row can state are restored and continued across a cut.
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
@@ -113,7 +114,7 @@ fn the_converters_sidecars_read_whole() {
     assert!(local.remote_timing.is_empty());
 }
 
-/// One row of every clock the old log versions knew, as this build writes them.
+/// One row of every clock a log row states.
 fn log_rows() -> (Vec<SplLogRow>, Vec<ac2_traces::band_log::BandLogRow>) {
     let clocks = [
         LogClock::Synced,
@@ -161,11 +162,8 @@ fn log_rows() -> (Vec<SplLogRow>, Vec<ac2_traces::band_log::BandLogRow>) {
     (spl, bands)
 }
 
-/// The converter's log samples are this build's logs: `samples/new` as written here, and
-/// `samples/old` the same with the previous version's first line, which is all the
-/// versions differ by. `AC2_UPDATE_FIXTURES=1` writes them.
-#[test]
-fn the_converters_log_samples_are_this_builds_logs() {
+/// The SPL and band logs of [`log_rows`], as this build writes them.
+fn log_texts() -> (String, String) {
     use ac2_proto::spl_log::{self, SplLogInfo};
     use ac2_traces::band_log;
     let info = SplLogInfo {
@@ -177,43 +175,22 @@ fn the_converters_log_samples_are_this_builds_logs() {
         started: WallNs(1_795_867_200_000_000_000),
     };
     let (spl_rows, band_rows) = log_rows();
-    let spl = spl_log::export_csv(&info, &spl_rows);
-    let bands = band_log::export_csv(&info, &band_rows);
-    let old = |text: &str, line: &str| format!("{line}{}", &text[text.find('\n').unwrap()..]);
-    let files = [
-        ("new/logs/spl/1-1.csv", spl.clone()),
-        ("new/logs/spl/1-1.bands.csv", bands.clone()),
-        ("old/logs/spl/1-1.csv", old(&spl, "# ac2 spl log v3")),
-        (
-            "old/logs/spl/1-1.bands.csv",
-            old(&bands, "# ac2 band log v2"),
-        ),
-    ];
-    let root = samples().join("..");
-    for (name, text) in &files {
-        let p = root.join(name);
-        if std::env::var_os("AC2_UPDATE_FIXTURES").is_some() {
-            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-            std::fs::write(&p, text).unwrap();
-        }
-        assert_eq!(&std::fs::read_to_string(&p).unwrap(), text, "{name}");
-    }
-    let read = spl_log::import_csv(spl.as_bytes()).unwrap();
-    assert_eq!(read.rows, spl_rows);
-    let read = band_log::import_csv(bands.as_bytes()).unwrap();
-    assert_eq!(read.rows, band_rows);
+    (
+        spl_log::export_csv(&info, &spl_rows),
+        band_log::export_csv(&info, &band_rows),
+    )
 }
 
-/// Seconds between the converted log's last row and the restore.
+/// Seconds between the log's last row and the restore.
 const CUT_S: u64 = 600;
 
-/// The converter's SPL log, band log and a `.mark` beside them, put where a meter's
-/// autosaved logs are, are what the daemon restores and continues: nothing set aside, the
-/// rows read back as converted, the new run's index above them by the gap the clocks give
+/// An SPL log, band log and a `.mark` beside them, put where a meter's autosaved logs are,
+/// are what the daemon restores and continues: nothing set aside, the rows read back as
+/// written, the new run's index above them by the gap the clocks give
 /// (the last row's `not_stated` and the new run's are one time base), the same files
 /// appended to.
 #[test]
-fn a_converted_log_is_restored_and_continued() {
+fn a_log_of_every_clock_is_restored_and_continued() {
     init_log();
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
@@ -240,8 +217,8 @@ fn a_converted_log_is_restored_and_continued() {
         }
     };
 
-    // A band meter's autosave, whose log files the converted ones then stand in for.
-    let (h, backend) = start("converted-seed", "boot-seed", &WallShift::new(0));
+    // A band meter's autosave, whose log files those of `log_texts` then stand in for.
+    let (h, backend) = start("continued-seed", "boot-seed", &WallShift::new(0));
     let (mut c, _sub) = connect(&h, &[b"evt"]);
     let mut meter = spl("FOH", 1);
     if let MeasKind::Spl { config } = &mut meter.kind {
@@ -257,8 +234,9 @@ fn a_converted_log_is_restored_and_continued() {
     let m = ac2_traces::session::read_manifest(&a).unwrap();
     let l = m.spl_logs.iter().find(|l| l.meas == MeasId(1)).unwrap();
     let (spl_file, band_file) = (a.join(&l.file), a.join(l.bands.as_ref().unwrap()));
-    std::fs::copy(samples().join("logs/spl/1-1.csv"), &spl_file).unwrap();
-    std::fs::copy(samples().join("logs/spl/1-1.bands.csv"), &band_file).unwrap();
+    let (spl_text, band_text) = log_texts();
+    std::fs::write(&spl_file, spl_text).unwrap();
+    std::fs::write(&band_file, band_text).unwrap();
     let (spl_rows, band_rows) = log_rows();
     let last = *spl_rows.last().unwrap();
     assert_eq!(last.clock, LogClock::NotStated);
@@ -276,7 +254,7 @@ fn a_converted_log_is_restored_and_continued() {
     // The next boot, `CUT_S` after the last row ended.
     let now_ms = i64::try_from(wall_now_ns() / 1_000_000).unwrap();
     let at_ms = i64::try_from(last.start.0 / 1_000_000).unwrap() + 1000 + CUT_S as i64 * 1000;
-    let (h, backend) = start("converted", "boot-new", &WallShift::new(at_ms - now_ms));
+    let (h, backend) = start("continued", "boot-new", &WallShift::new(at_ms - now_ms));
     let (mut c, _sub) = connect(&h, &[b"evt"]);
     let st = c.state();
     assert!(
@@ -313,7 +291,7 @@ fn a_converted_log_is_restored_and_continued() {
     let jump = first.second - last.second;
     assert!((CUT_S..CUT_S + 30).contains(&jump), "index jump {jump}");
 
-    // The same files, appended to: the converted rows first, then the new run's.
+    // The same files, appended to: the rows put there first, then the new run's.
     let m = ac2_traces::session::read_manifest(&a).unwrap();
     let l = m.spl_logs.iter().find(|l| l.meas == MeasId(1)).unwrap();
     assert_eq!(
@@ -359,7 +337,7 @@ enum NextBoot {
     Rtc,
 }
 
-/// What a restore of a converted log after the cut gave: the converted rows, the new run's
+/// What a restore of a log after the cut gave: the log's rows, the new run's
 /// first row, the clocks the new boot read, and a `leq` frame of the new run.
 struct Continued {
     rows: Vec<SplLogRow>,
@@ -368,10 +346,10 @@ struct Continued {
     leq: ac2_proto::frame::LeqFrame,
 }
 
-/// The converter's SPL and band logs cut to their first `keep` rows, with a `.mark` beside
+/// The SPL and band logs of [`log_texts`] cut to their first `keep` rows, with a `.mark` beside
 /// them, put where a meter's autosaved logs are and restored `CUT_S` after the last row by
 /// a daemon on `next`'s clocks, which meters until the new run has a few rows.
-fn continue_converted(name: &str, keep: usize, next: NextBoot) -> Continued {
+fn continue_log(name: &str, keep: usize, next: NextBoot) -> Continued {
     init_log();
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
@@ -420,13 +398,13 @@ fn continue_converted(name: &str, keep: usize, next: NextBoot) -> Continued {
     let l = m.spl_logs.iter().find(|l| l.meas == MeasId(1)).unwrap();
     let (spl_file, band_file) = (a.join(&l.file), a.join(l.bands.as_ref().unwrap()));
     // Six header lines and the column line, then the rows.
-    let cut = |from: &str, to: &Path| {
-        let text = std::fs::read_to_string(samples().join(from)).unwrap();
+    let cut = |text: &str, to: &Path| {
         let lines: Vec<&str> = text.lines().take(7 + keep).collect();
         std::fs::write(to, lines.join("\n") + "\n").unwrap();
     };
-    cut("logs/spl/1-1.csv", &spl_file);
-    cut("logs/spl/1-1.bands.csv", &band_file);
+    let (spl_text, band_text) = log_texts();
+    cut(&spl_text, &spl_file);
+    cut(&band_text, &band_file);
     let rows = log_rows().0[..keep].to_vec();
     let last = *rows.last().unwrap();
     let mark = ac2_traces::log_mark::LogMark::new(
@@ -507,12 +485,12 @@ fn power(db: f32) -> f64 {
     10f64.powf(f64::from(db) / 10.0)
 }
 
-/// A converted log whose last row is `synced`, restored on a boot synchronised before the
+/// A log whose last row is `synced`, restored on a boot synchronised before the
 /// meter starts: one time base, so the gap is known, and the windows longer than the cut
-/// refill with the converted row, its level energy-averaged with the new run's.
+/// refill with the logged row, its level energy-averaged with the new run's.
 #[test]
-fn a_converted_synced_log_continues_on_a_synced_boot() {
-    let c = continue_converted("converted-synced", 1, NextBoot::Synced);
+fn a_synced_log_continues_on_a_synced_boot() {
+    let c = continue_log("continued-synced", 1, NextBoot::Synced);
     assert_eq!(c.rows[0].clock, LogClock::Synced);
     assert_eq!(c.clocks.trust(), ClockTrust::Synced);
     assert_eq!(
@@ -523,7 +501,7 @@ fn a_converted_synced_log_continues_on_a_synced_boot() {
     );
     let jump = c.first.second - c.rows[0].second;
     assert!((CUT_S..CUT_S + 30).contains(&jump), "index jump {jump}");
-    // 1, 5 and 10 min hold the new run alone; 30 and 60 min the converted second too.
+    // 1, 5 and 10 min hold the new run alone; 30 and 60 min the logged second too.
     let (m, leq) = (&c.leq.measured, &c.leq.leq);
     assert!(m[..3].iter().all(|x| (x - m[0]).abs() < 0.5), "{m:?}");
     let old = c.rows[0].laeq.0 as f32;
@@ -541,12 +519,12 @@ fn a_converted_synced_log_continues_on_a_synced_boot() {
     }
 }
 
-/// A converted log whose last row is `synced`, restored on a boot whose clock rests on the
+/// A log whose last row is `synced`, restored on a boot whose clock rests on the
 /// RTC alone: the two times rest on different clocks, so the gap is unknown and every
 /// window starts over.
 #[test]
-fn a_converted_synced_log_starts_over_on_an_rtc_boot() {
-    let c = continue_converted("converted-rtc", 1, NextBoot::Rtc);
+fn a_synced_log_starts_over_on_an_rtc_boot() {
+    let c = continue_log("continued-rtc", 1, NextBoot::Rtc);
     assert_eq!(
         (c.clocks.rtc, c.clocks.trust()),
         (RtcState::Valid, ClockTrust::Rtc)

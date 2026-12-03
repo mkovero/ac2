@@ -2,19 +2,19 @@
 """One-shot converter of a host's stored files to the PROTO 111 shapes.
 
 Run once per host with the old daemon stopped, before the first start of a 111 daemon
-(a 105 host's files, a 106 host's rig.json, recordings and logs, a 107, 108 or 109
-host's rig.json and recordings, and a 110 host's rig.json alike). A 105 host takes every option:
+(a 105 host's files, a 106, 107, 108 or 109 host's rig.json and recordings, and a 110
+host's rig.json alike). A 105 host takes every option:
 
     python3 tools/proto-next/convert.py --rig ~/.config/ac2/rig.json \
         --cal ~/.config/ac2/calibrations.json --plans ~/.local/share/ac2/plans \
-        --auth ~/.config/ac2/authorized_clients --recordings ~/.local/share/ac2/recordings \
-        --logs ~/.local/share/ac2
+        --auth ~/.config/ac2/authorized_clients --recordings ~/.local/share/ac2/recordings
 
-A 106 host takes `--rig`, `--recordings` and `--logs`: of the 106 round's files only
-rig.json changed; the raw-capture sidecars and the SPL and band logs changed too. A 107,
-108 or 109 host takes `--rig` and `--recordings`: of its files only rig.json and the
-raw-capture sidecars changed (a 108 or 109 host's sidecars are reported current). A 110
+A 106, 107, 108 or 109 host takes `--rig` and `--recordings`: of its files only rig.json and
+the raw-capture sidecars changed (a 108 or 109 host's sidecars are reported current). A 110
 host takes `--rig` alone.
+
+The SPL and band logs of a 106 host (SPL log v3, band log v2) are not converted: this
+build's daemon sets them aside and its meters start new logs.
 
 A daemon of 106 or later started before that sets an old authorized-clients file aside as
 `authorized_clients.damaged-<time>`: convert that file and put it back as
@@ -39,7 +39,7 @@ name the first run of this converter gave its backups; a sidecar: `<name>.pre108
 rig.json: `<name>.pre111`; `.1`, `.2`, … appended when an earlier run's backup is there:
 none is ever written over).
 A file already in the new shape is left alone, so a second run changes nothing and exits 0.
-A directory argument (`--plans`, `--logs`) in which no file is of a kind this converts, none
+A directory argument (`--plans`) in which no file is of a kind this converts, none
 to convert and none already converted, prints `<dir>: nothing to convert` and the run exits
 non-zero, the other arguments converted all the same: such a directory is most likely the
 wrong path (`~` under `sudo -u` is the invoking user's home), and the files left behind would
@@ -84,23 +84,6 @@ be set aside by the new daemon. A directory with every file already converted pr
   each timeline change, stamped with revision 0 and no lease, as a state from before the
   daemon stamped them. The WAV beside it is not touched. A version-3 sidecar (a 105 capture) is refused: those are not converted
   (keep the WAV).
-- SPL logs v3 -> v4 and band logs v2 -> v3 (every `*.csv` under a `--logs` directory whose
-  first line names one; of any file only the first line, at most 4 KiB, is read to tell):
-  the first line alone. The new version adds clock values (`rtc`, `synced_rtc`) and
-  changes no row, so every row keeps its clock; the `.mark` beside a log has its own
-  version and is left alone. The rows are streamed into the new file, never read whole
-  (a log grows by a row a second, gigabytes on a meter that runs for years). The original
-  is kept as `<name>.v3-<unix seconds>` (band: `.v2-`, `-2`, `-3`, … when taken), the name
-  the daemon gives a file it sets aside: a hard link to the original. The new file is a new
-  inode and the old one lives on through the backup, so every converted log is on disk
-  twice (three times where the filesystem has no hard links: the original is then copied
-  to a hidden temporary file beside it, synced, and only then renamed to the backup's name,
-  so a backup that has that name is always whole). Before each log the free space on its
-  filesystem is checked: a log that would leave less than 64 MiB free beside its new copy
-  is refused with a message and left as it was, the others are converted, and the run
-  exits non-zero. The daemon's autosave keeps set-aside names forever: delete the backups
-  by hand once the new daemon has run and every meter's log is seen to continue (its rows
-  carry on from the old last row, `ac2 spl log` or the history strip).
 
 Deleted once every host has been converted.
 """
@@ -114,7 +97,6 @@ import shutil
 import stat
 import sys
 import tempfile
-import time
 
 try:
     import fcntl
@@ -558,66 +540,6 @@ def check_owner(st):
         )
 
 
-def keep_log(tag):
-    """A [`keep_original`] for a log: `<path>.<tag>-<unix seconds>`, `-2`, `-3`, … when
-    taken (as the daemon names a file it sets aside); a hard link to the original."""
-
-    def names(path):
-        t = int(time.time())
-        n = 1
-        while True:
-            yield f"{path}.{tag}-{t}" + (f"-{n}" if n > 1 else "")
-            n += 1
-
-    def keep(path, _mode):
-        d = os.path.dirname(os.path.abspath(path))
-        for dest in names(path):
-            try:
-                os.link(path, dest)
-            except FileExistsError:
-                continue
-            except OSError as e:
-                if e.errno not in NO_LINKS:
-                    raise
-                return copy_aside(path, names(path))
-            sync_dir(d)
-            return dest
-
-    return keep
-
-
-# Why a hard link cannot be made where a copy still can: the filesystem has none (FAT, some
-# network and FUSE mounts), or the file has as many as it may.
-NO_LINKS = {errno.EPERM, errno.EOPNOTSUPP, errno.ENOTSUP, errno.EMLINK, errno.EXDEV}
-
-
-def copy_aside(path, names):
-    """Copies `path` to a hidden temporary file beside it, synced, then renames it to the
-    first free name of `names`: a backup under its name is whole, and a run cut short leaves
-    only a `.convert-` file. Nothing else writes these names while the daemon's lock is
-    held (see the module), so the check before the rename is not raced."""
-    d = os.path.dirname(os.path.abspath(path))
-    # The copy and then the new file: twice the log's size.
-    check_space(path, 2 * os.stat(path).st_size)
-    fd, tmp = tempfile.mkstemp(dir=d, prefix=".convert-")
-    try:
-        with os.fdopen(fd, "wb") as out, open(path, "rb") as src:
-            shutil.copyfileobj(src, out)
-            out.flush()
-            os.fsync(out.fileno())
-        shutil.copystat(path, tmp)
-        for dest in names:
-            if not os.path.lexists(dest):
-                os.rename(tmp, dest)
-                break
-    except BaseException:
-        if os.path.lexists(tmp):
-            os.unlink(tmp)
-        raise
-    sync_dir(d)
-    return dest
-
-
 def write_beside(path, text, keep_suffix, mode=None):
     """Writes `text` over `path` atomically, with `mode` (default: its own); the original
     kept beside it as `<path><keep_suffix>` ([`keep_original`]), with the same mode."""
@@ -663,114 +585,6 @@ def rewrite_auth(path, _convert, keep_suffix=PRE106):
     # another user or the group could write.
     write_beside(path, new, keep_suffix, mode=0o600)
     return CONVERTED
-
-
-# First line of each log kind: (version the 107 and 108 daemons read, version this converts from).
-LOG_HEADERS = {"# ac2 spl log v": (4, 3), "# ac2 band log v": (3, 2)}
-
-
-def convert_log(first):
-    """The new first line for a log whose first line is `first`, `None` when it is already
-    the new version, or `""` when it is no ac2 log (left alone)."""
-    for prefix, (new, old) in LOG_HEADERS.items():
-        if not first.startswith(prefix):
-            continue
-        version = first[len(prefix):]
-        if version == str(new):
-            return None
-        if version == str(old):
-            return prefix + str(new)
-        raise ValueError(
-            f"`{first}`: version {version} is neither {old} nor {new}; "
-            "the daemon sets it aside"
-        )
-    return ""
-
-
-# Longest first line read to tell an ac2 log: theirs are a few dozen bytes.
-FIRST_LINE_MAX = 4096
-
-
-def rewrite_log(path, _convert, _keep):
-    with open(path, "rb") as f:
-        first = f.readline(FIRST_LINE_MAX)
-    if not first.endswith(b"\n"):
-        return None
-    try:
-        new = convert_log(first[:-1].decode("utf-8"))
-    except UnicodeDecodeError:
-        new = ""
-    if new is None:
-        print(f"{path}: already converted")
-        return ALREADY
-    if new == "":
-        return None
-    tag = "v" + first[:-1].decode("utf-8").rsplit("v", 1)[1]
-    write_log(path, new.encode("utf-8") + b"\n", len(first), keep_log(tag))
-    return CONVERTED
-
-
-# Free space a log's conversion leaves on its filesystem at least, bytes: room for the
-# daemon's next rows, its autosave and its marks after the run.
-SPACE_MARGIN = 64 << 20
-
-
-class NoSpace(ValueError):
-    pass
-
-
-def check_space(path, size):
-    """Refuses to write `size` bytes beside `path` when that would leave less than
-    [`SPACE_MARGIN`] free: a card filled by the conversion would stop the daemon's own
-    writes."""
-    free = shutil.disk_usage(os.path.dirname(os.path.abspath(path))).free
-    if free < size + SPACE_MARGIN:
-        raise NoSpace(
-            f"not converted: {free >> 20} MiB free, {(size + SPACE_MARGIN) >> 20} MiB needed "
-            f"(the new copy, {size >> 20} MiB, and {SPACE_MARGIN >> 20} MiB to spare); the "
-            "old file stays until its backup is deleted, so free space and run this again"
-        )
-
-
-def write_log(path, head, skip, keep_fn):
-    """Writes `head` and then the bytes of `path` after its first `skip` over `path`
-    atomically, streamed; the original kept beside it by `keep_fn`. The bytes after the
-    first line are the rows as logged, written back untouched: a torn last row stays the
-    torn row the daemon cuts off before its next append."""
-    st = os.stat(path)
-    check_owner(st)
-    check_space(path, st.st_size)
-    mode = st.st_mode & 0o777
-    keep = keep_fn(path, mode)
-    d = os.path.dirname(os.path.abspath(path))
-    fd, tmp = tempfile.mkstemp(dir=d, prefix=".convert-")
-    try:
-        os.chmod(tmp, mode)
-        with os.fdopen(fd, "wb") as out, open(keep, "rb") as src:
-            out.write(head)
-            src.seek(skip)
-            shutil.copyfileobj(src, out)
-            out.flush()
-            os.fsync(out.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        if os.path.lexists(tmp):
-            os.unlink(tmp)
-        raise
-    sync_dir(d)
-    print(f"{path}: converted (original kept as {keep})")
-
-
-def log_files(d):
-    """Every `*.csv` under `d`, in name order."""
-    def fail(e):
-        raise e
-
-    out = []
-    for root, dirs, names in os.walk(d, onerror=fail):
-        dirs.sort()
-        out += [os.path.join(root, n) for n in sorted(names) if n.endswith(".csv")]
-    return out
 
 
 def runtime_dir():
@@ -857,16 +671,11 @@ def main(argv):
         default=[],
         help=f"a recording directory: every *{RAW_SUFFIX} in it",
     )
-    ap.add_argument(
-        "--logs", action="append", default=[], help="a directory: every SPL and band log under it"
-    )
     args = ap.parse_args(argv)
-    if not (args.rig or args.cal or args.plans or args.auth or args.recordings or args.logs):
-        ap.error(
-            "nothing to convert: give --rig, --cal, --plans, --auth, --recordings or --logs PATH"
-        )
-    # Taken before anything is listed: a daemon started meanwhile could add a log or a plan
-    # that the run would then miss, or rotate one it is about to rewrite.
+    if not (args.rig or args.cal or args.plans or args.auth or args.recordings):
+        ap.error("nothing to convert: give --rig, --cal, --plans, --auth or --recordings PATH")
+    # Taken before anything is listed: a daemon started meanwhile could add a plan that the
+    # run would then miss, or rewrite one it is about to rewrite.
     try:
         lock = hold_daemon_lock(os.path.join(runtime_dir(), "ac2d.lock"))
     except (DaemonRunning, ForeignRuntimeDir, OSError) as e:
@@ -905,13 +714,6 @@ def convert_all(args):
             print(f"{d}: {e}", file=sys.stderr)
             return 1
         jobs += [(os.path.join(d, n), rewrite, convert_sidecar, PRE108, None) for n in names]
-    for d in args.logs:
-        try:
-            jobs += [(p, rewrite_log, None, None, d) for p in log_files(d)]
-        except OSError as e:
-            print(f"{d}: {e}", file=sys.stderr)
-            return 1
-        dirs.append(d)
     failed = False
     # Per directory argument: files of a kind converted here (failed ones too), and those
     # already in the new shape.
