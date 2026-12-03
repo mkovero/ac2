@@ -121,10 +121,13 @@ pub(crate) enum TimeBaseState {
     },
     /// Moved: `by_ns` the largest excursion, signed, from the line fitted before it began
     /// (raw time `since_ns`); Steady again in `settles_in_s` if it moves no more.
+    /// `unsettled_s`: once the disturbance has outlasted a settle window, the seconds since
+    /// its onset (a time base wandering for good rather than moved once).
     Unsteady {
         by_ns: f64,
         since_ns: u64,
         settles_in_s: u32,
+        unsettled_s: Option<u32>,
     },
     CannotTell(CannotTell),
     NotMeasured(NotMeasured),
@@ -137,11 +140,29 @@ pub(crate) enum CannotTell {
     FewSamples { held: usize, need: usize },
 }
 
+impl CannotTell {
+    pub(crate) fn words(&self) -> String {
+        match self {
+            Self::FewSamples { held, need } => {
+                format!("{held} good samples in the line's window of the {need} needed")
+            }
+        }
+    }
+}
+
 /// Why D is not measured at all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NotMeasured {
     /// The OS gives no free-running clock beside the steered one to read D from.
     NoFreeRunningClock,
+}
+
+impl NotMeasured {
+    pub(crate) fn words(&self) -> &'static str {
+        match self {
+            Self::NoFreeRunningClock => "the OS gives no free-running clock beside the steered one",
+        }
+    }
 }
 
 /// The spread (most less least) of the one-minute rates over the last `minutes` of them.
@@ -167,6 +188,14 @@ pub(crate) enum Told {
     Moved(Disturbance),
     /// Back on a line of its own: seconds from the onset, and the largest excursion.
     Settled { after_s: f64, by_ns: f64 },
+    /// Still moving a settle window after the onset or the last such word: seconds from
+    /// the onset, the size of the move, and the newest minute's largest distance from a
+    /// line of its own.
+    Unsettled {
+        after_s: f64,
+        by_ns: f64,
+        within_ns: f64,
+    },
 }
 
 impl Told {
@@ -182,6 +211,15 @@ impl Told {
             Self::Settled { after_s, by_ns } => tracing::info!(
                 "time base settled after {after_s:.0} s (largest {:+.0} µs; {in_hour} move(s) begun in the last hour)",
                 us(*by_ns)
+            ),
+            Self::Unsettled {
+                after_s,
+                by_ns,
+                within_ns,
+            } => tracing::info!(
+                "time base still unsettled after {after_s:.0} s (largest {:+.0} µs from its line before the move; over the last minute up to {:.0} µs off a line of its own)",
+                us(*by_ns),
+                us(*within_ns)
             ),
         }
     }
@@ -199,6 +237,8 @@ struct Open {
     by: f64,
     by_at: u64,
     told: bool,
+    /// Raw time of the newest word on it: the onset, or the newest still unsettled.
+    told_at: u64,
 }
 
 /// The detector: D's samples in, the time base's state out.
@@ -284,6 +324,7 @@ impl Detector {
                             by: r,
                             by_at: at,
                             told: false,
+                            told_at: at,
                         });
                         self.history.push_back(Disturbance {
                             at,
@@ -332,7 +373,13 @@ impl Detector {
         // The size is read where the move is: later, the old line's rate, fitted to a
         // fraction of a ppm over 16 s, puts it off by that much more every second (some
         // 10 µs a minute here), which is no move of the time base.
-        if (moved || secs(o.last_move, at) <= QUIET_S + 1e-6) && r.abs() > o.by.abs() {
+        // A settle window after the onset the line before it is far behind and runs off by its own rate error, and a time base steered
+        // at a new rate runs off it too: the size is that of the move up to then, and grows
+        // no more however long the disturbance lasts.
+        if secs(o.first, at) <= SETTLE_S + 1e-6
+            && (moved || secs(o.last_move, at) <= QUIET_S + 1e-6)
+            && r.abs() > o.by.abs()
+        {
             (o.by, o.by_at) = (r, at);
         }
         let mut told = None;
@@ -349,8 +396,24 @@ impl Detector {
                     by_ns: o.by,
                 });
             }
-            // The newest seconds left the window's own line: still moving.
-            (o.last_move, o.moved_to) = (at, r);
+            // The newest seconds left the window's own line: still moving. What follows is
+            // read against the line of what is there now.
+            if let Some(l) = fit(self.settle_window(&o, at, d)) {
+                o.line = l;
+            }
+            (o.last_move, o.moved_to) = (at, d - o.line.at(at));
+        }
+        if told.is_none() && secs(o.told_at, at) >= SETTLE_S - 1e-6 {
+            o.told_at = at;
+            let window = self.settle_window(&o, at, d);
+            let within = fit(window.clone()).map_or(0.0, |l| {
+                window.map(|(t, d)| (d - l.at(t)).abs()).fold(0.0, f64::max)
+            });
+            told = Some(Told::Unsettled {
+                after_s: secs(o.first, at),
+                by_ns: o.by,
+                within_ns: within,
+            });
         }
         *self.history.back_mut().expect("opened with one") = self.record(&o);
         self.open = Some(o);
@@ -365,12 +428,23 @@ impl Detector {
         }
     }
 
+    /// The samples of the [`SETTLE_S`] ending with `(at, d)` after the last move.
+    fn settle_window(
+        &self,
+        o: &Open,
+        at: u64,
+        d: f64,
+    ) -> impl Iterator<Item = (u64, f64)> + Clone + '_ {
+        let last = o.last_move;
+        good(&self.ring)
+            .chain([(at, d)])
+            .filter(move |&(t, _)| t > last && secs(t, at) <= SETTLE_S)
+    }
+
     /// The line of the [`SETTLE_S`] ending with `(at, d)`, all after the last move, has its
     /// newest [`QUIET_S`] inside the bound.
     fn settled(&self, o: &Open, at: u64, d: f64) -> bool {
-        let window = good(&self.ring)
-            .chain([(at, d)])
-            .filter(|&(t, _)| t > o.last_move && secs(t, at) <= SETTLE_S);
+        let window = self.settle_window(o, at, d);
         let Some(line) = fit(window.clone()) else {
             return false;
         };
@@ -425,6 +499,11 @@ impl Detector {
                 by_ns: o.by,
                 since_ns: o.first,
                 settles_in_s: (SETTLE_S - held).ceil().max(0.0) as u32,
+                unsettled_s: self
+                    .newest
+                    .map(|n| secs(o.first, n))
+                    .filter(|&s| s > SETTLE_S)
+                    .map(|s| s as u32),
             };
         }
         match self.steady {

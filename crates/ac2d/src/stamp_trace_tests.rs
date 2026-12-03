@@ -181,16 +181,20 @@ fn ramp(s: f64) -> f64 {
     100_000.0 * ((s - 30.0) / 1.5).clamp(0.0, 1.0)
 }
 
-/// D less L(D) read ten times a second from 0 to `to` s, as `d(seconds)`, on the stamp
-/// clock (index `s` s is `s` s + 5 s there).
+/// D read ten times a second from 0 to `to` s, its moves `d(seconds)` on a line of 8.4 ppm,
+/// on the stamp clock (index `s` s is `s` s + 5 s there), the stamps on the steered clock.
 fn fine(t: &mut StampTrace, to: f64, d: impl Fn(f64) -> f64) {
+    fine_with(t, to, d, StampClockRuns::Steered);
+}
+
+fn fine_with(t: &mut StampTrace, to: f64, d: impl Fn(f64) -> f64, runs: StampClockRuns) {
     t.time_base(|dt| {
         dt.rate_ppm = Some(8.4);
-        dt.long = Some((600.0, 8.4));
+        dt.runs = Some(runs);
         dt.fine = (0..(to * 10.0) as u32)
             .map(|k| {
                 let s = f64::from(k) / 10.0 + 0.03;
-                ((s * 1e9) as u64 + 5_000_000_000, d(s))
+                ((s * 1e9) as u64 + 5_000_000_000, 3e9 + 8_400.0 * s + d(s))
             })
             .collect();
     });
@@ -213,7 +217,7 @@ fn stamp_less_d_is_flat_through_a_ramp_of_the_time_base() {
     fine(&mut t, 33.6, ramp);
     let text = ring_of(&mut t).first(note(30.0, 2.0)).text;
     assert!(
-        text.contains("L(D) = D's line over the last 600 s, +8.400 ppm"),
+        text.contains("block stamps run with the steered clock\n"),
         "{text}"
     );
     assert!(
@@ -253,6 +257,33 @@ fn stamp_less_d_is_flat_through_a_ramp_of_the_time_base() {
         fine(&mut t, 33.6, d);
         let text = ring_of(&mut t).first(note(30.0, 2.0)).text;
         assert!(less(&text, "+2.0 s").abs() >= 99.0, "{text}");
+    }
+}
+
+/// What the shadow means is said for the clock the stamps run with.
+#[test]
+fn the_shadow_is_read_for_the_clock_the_stamps_run_with() {
+    for (runs, says) in [
+        (
+            StampClockRuns::Free,
+            "stamp less D then shows D's move inverted and proves nothing about the stamps",
+        ),
+        (
+            StampClockRuns::NotMeasured(crate::time_base::RunsNotMeasured::ClocksTooClose {
+                d_ppm: 0.2,
+            }),
+            "stamp less D cannot say which moved",
+        ),
+    ] {
+        let mut t = ring();
+        feed(&mut t, 0.0, 33.5, |_| (0, 0), |_| BlockFlags::NONE);
+        fine_with(&mut t, 33.6, |_| 0.0, runs);
+        let text = ring_of(&mut t).first(note(30.0, 2.0)).text;
+        assert!(text.contains(says), "{text}");
+        assert!(
+            text.contains(&format!("block stamps {}", runs.words())),
+            "{text}"
+        );
     }
 }
 

@@ -15,6 +15,10 @@ pub(crate) const MIN_READS: usize = 30;
 /// and a JACK stamp is whole µs: over a minute of reads the drift of a constant offset fits
 /// to a few hundredths of a ppm at the worst bracket kept.
 pub(crate) const CONSTANT_PPM: f64 = 0.1;
+/// A class of the stamp clock's run is told, and used, only once it has held this long: the
+/// drift fit's own window, so a host whose D rate sits by the threshold, or whose reads are
+/// sometimes too few, is not told a change each second.
+pub(crate) const HOLD_NS: u64 = WINDOW_S as u64 * 1_000_000_000;
 /// D must run at least this fast, ppm, to tell the clocks apart: five times
 /// [`CONSTANT_PPM`], so an offset constant against one clock drifts against the other at
 /// four times what still counts as constant, and neither reading can pass for the other.
@@ -44,6 +48,81 @@ pub(crate) enum RunsNotMeasured {
     /// Its offset drifts against both (ppm against the steered and the free-running clock):
     /// a third clock, such as a counter of its own.
     Neither { steered_ppm: f64, free_ppm: f64 },
+    /// Measured for `held_s` of the [`HOLD_NS`] a class must hold before it is told.
+    Holding { held_s: u32, need_s: u32 },
+}
+
+impl StampClockRuns {
+    /// In plain words, for the journal and the trace.
+    pub(crate) fn words(&self) -> String {
+        match self {
+            Self::Steered => "run with the steered clock".to_owned(),
+            Self::Free => "run with the free-running clock".to_owned(),
+            Self::NotMeasured(why) => format!("on a clock not measured: {}", why.words()),
+        }
+    }
+}
+
+impl RunsNotMeasured {
+    pub(crate) fn words(&self) -> String {
+        match self {
+            Self::NoStampClock => "the backend gives no stamp clock to read".to_owned(),
+            Self::NoFreeRunningClock => "the OS gives no free-running clock".to_owned(),
+            Self::FewReads { held, need } => format!("{held} good reads of the {need} needed"),
+            Self::ClocksTooClose { d_ppm } => format!(
+                "the steered and free-running clocks run {d_ppm:+.2} ppm apart, under the {D_RATE_MIN_PPM} ppm that tells them apart"
+            ),
+            Self::Neither {
+                steered_ppm,
+                free_ppm,
+            } => format!(
+                "a clock of its own, drifting {steered_ppm:+.2} ppm against the steered and {free_ppm:+.2} ppm against the free-running"
+            ),
+            Self::Holding { held_s, need_s } => {
+                format!("measured for {held_s} s of the {need_s} s a reading must hold")
+            }
+        }
+    }
+}
+
+/// The class of the stamp clock's run that has held for [`HOLD_NS`]: told once on a change
+/// of class, and the one used meanwhile.
+#[derive(Debug, Default)]
+pub(crate) struct Held {
+    told: Option<StampClockRuns>,
+    /// The newest reading, and since when its class has held, raw ns.
+    candidate: Option<(StampClockRuns, u64)>,
+}
+
+impl Held {
+    /// The reading `now` at raw time `at`: the class newly held, if one is.
+    pub(crate) fn push(&mut self, now: StampClockRuns, at: u64) -> Option<StampClockRuns> {
+        let kind = std::mem::discriminant(&now);
+        let since = match self.candidate {
+            Some((c, since)) if std::mem::discriminant(&c) == kind => since,
+            _ => at,
+        };
+        self.candidate = Some((now, since));
+        if at.saturating_sub(since) < HOLD_NS {
+            return None;
+        }
+        let changed = self.told.is_none_or(|t| std::mem::discriminant(&t) != kind);
+        self.told = Some(now);
+        changed.then_some(now)
+    }
+
+    /// The class held, or how long the newest has held so far.
+    pub(crate) fn runs(&self, at: Option<u64>) -> StampClockRuns {
+        self.told.unwrap_or_else(|| {
+            let held = self.candidate.zip(at).map_or(0, |((_, since), at)| {
+                at.saturating_sub(since) / 1_000_000_000
+            });
+            StampClockRuns::NotMeasured(RunsNotMeasured::Holding {
+                held_s: held as u32,
+                need_s: (HOLD_NS / 1_000_000_000) as u32,
+            })
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -211,6 +290,45 @@ mod tests {
             window(3.0, 8.4).runs(),
             StampClockRuns::NotMeasured(RunsNotMeasured::Neither { .. })
         ));
+    }
+
+    /// A reading flapping each second between two classes is never told; one that holds a
+    /// minute is told once, and its class used.
+    #[test]
+    fn a_class_is_told_once_it_has_held_a_minute() {
+        let mut h = Held::default();
+        let near = StampClockRuns::NotMeasured(RunsNotMeasured::ClocksTooClose { d_ppm: 0.49 });
+        let mut told = 0;
+        for k in 0..600u64 {
+            let now = if k % 2 == 0 {
+                StampClockRuns::Steered
+            } else {
+                near
+            };
+            told += usize::from(h.push(now, k * S).is_some());
+        }
+        assert_eq!(told, 0);
+        assert!(matches!(
+            h.runs(Some(599 * S)),
+            StampClockRuns::NotMeasured(RunsNotMeasured::Holding {
+                held_s: 0,
+                need_s: 60
+            })
+        ));
+        for k in 600..800u64 {
+            told += usize::from(h.push(StampClockRuns::Steered, k * S).is_some());
+        }
+        assert_eq!((told, h.runs(None)), (1, StampClockRuns::Steered));
+        // Back to flapping: the held class stays.
+        for k in 800..900u64 {
+            let now = if k % 2 == 0 {
+                near
+            } else {
+                StampClockRuns::Steered
+            };
+            told += usize::from(h.push(now, k * S).is_some());
+        }
+        assert_eq!((told, h.runs(None)), (1, StampClockRuns::Steered));
     }
 
     #[test]

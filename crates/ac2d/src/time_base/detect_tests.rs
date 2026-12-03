@@ -153,7 +153,7 @@ impl Run {
             .iter()
             .filter_map(|(_, t)| match t {
                 Told::Moved(d) => Some(*d),
-                Told::Settled { .. } => None,
+                Told::Settled { .. } | Told::Unsettled { .. } => None,
             })
             .collect()
     }
@@ -163,7 +163,7 @@ impl Run {
             .iter()
             .filter_map(|(at, t)| match t {
                 Told::Settled { by_ns, .. } => Some((*at, *by_ns)),
-                Told::Moved(_) => None,
+                Told::Moved(_) | Told::Unsettled { .. } => None,
             })
             .collect()
     }
@@ -505,4 +505,47 @@ fn too_few_samples_cannot_tell() {
         "{:?}",
         r.states[17]
     );
+}
+
+/// A time base that moves 50 µs and then wanders for good, ±30 µs with a 90 s period, for
+/// two hours: it is told still unsettled about once a minute and no more, and the move
+/// keeps its size, of the order of the wander. Steered 0.5 ppm faster after the onset as
+/// well (3.6 ms over the two hours against the line before it), the size still holds.
+#[test]
+fn a_wander_that_never_settles_keeps_its_size_and_tells_once_a_minute() {
+    for faster in [0.0, 500.0] {
+        let mut det = Detector::new();
+        let (mut told, mut unsettled) = (0, 0);
+        let mut by: f64 = 0.0;
+        for k in 0..(3 * 3600u64) {
+            let t = k as f64;
+            let wander = if k >= 3600 {
+                50_000.0
+                    + faster * (t - 3600.0)
+                    + 30_000.0 * (2.0 * std::f64::consts::PI * t / 90.0).sin()
+            } else {
+                0.0
+            };
+            let d = 8_400.0 * t + wander + 70.0 * ((k * 7_919) % 11) as f64;
+            if let Some(x) = det.push(((T0 + t) * 1e9) as u64, Some(d)) {
+                told += 1;
+                unsettled += usize::from(matches!(x, Told::Unsettled { .. }));
+            }
+            if let TimeBaseState::Unsteady { by_ns, .. } = det.state() {
+                by = by.max(by_ns.abs());
+            }
+        }
+        assert!(by > 40_000.0 && by < 150_000.0, "{faster}: {by}");
+        assert!(told <= 2 * 60 + 2, "{faster}: {told} lines over two hours");
+        if faster == 0.0 {
+            assert!(unsettled >= 2 * 60 - 2, "{unsettled} of {told} line(s)");
+            assert!(matches!(
+                det.state(),
+                TimeBaseState::Unsteady {
+                    unsettled_s: Some(7_100..),
+                    ..
+                }
+            ));
+        }
+    }
 }

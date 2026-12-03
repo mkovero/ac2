@@ -8,7 +8,7 @@
 use std::fmt::Write as _;
 
 use super::detect::TimeBaseState;
-use super::runs::{RunsNotMeasured, StampClockRuns};
+use super::runs::StampClockRuns;
 
 /// An hour of samples, ns of raw time.
 pub(crate) const HOUR_NS: u64 = 3_600_000_000_000;
@@ -20,14 +20,32 @@ const STAMP_SECONDS: usize = 3_700;
 const MAD_SD: f64 = 1.4826;
 
 /// One second's mean of this rig's block stamps less the line of the [`STAMP_LINE_S`]
-/// before it, ns: as they came, and with D less L(D) taken out (`None`: D did not cover
-/// the seconds).
+/// before it, ns: as they came, and with D taken out, both against their own lines
+/// (`None`: D did not cover the seconds); and the second's mean itself.
 ///
 /// [`STAMP_LINE_S`]: crate::stamp_trace::STAMP_LINE_S
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct StampMiss {
     pub(crate) raw_ns: f64,
     pub(crate) less_d_ns: Option<f64>,
+    pub(crate) mean: Option<SecondMean>,
+}
+
+/// One second's block stamps: the stamp clock at their middle, ns; their mean of capture
+/// stamp less index time (index · 10⁹ / rate), ns; and D as read there, ns (`None`: not
+/// read near it).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SecondMean {
+    pub(crate) stamp_ns: u64,
+    pub(crate) y_ns: f64,
+    pub(crate) d_ns: Option<f64>,
+}
+
+/// The hour's figures of this rig's block stamps.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct Stamps {
+    pub(crate) scatter: StampScatter,
+    pub(crate) minutes: super::minutes::Minutes,
 }
 
 /// The hour's one-second stamp misses, in storage taken once.
@@ -37,8 +55,8 @@ pub(crate) struct StampHour {
     less: Vec<f32>,
 }
 
-/// The hour's stamp scatter: robust sd, ns, of the misses as they came and with D taken
-/// out, and how many seconds each rests on.
+/// The hour's stamp scatter: the median |miss| × 1.48 (a normal sd from a median), ns, as
+/// they came and with D taken out, and how many seconds each rests on.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct StampScatter {
     pub(crate) raw: Option<(f64, usize)>,
@@ -150,11 +168,12 @@ impl Hour {
 /// free-running clock, ppm.
 pub(crate) fn text(
     f: &HourFigures,
-    stamps: &StampScatter,
+    stamps: &Stamps,
     state: TimeBaseState,
     moves: usize,
     runs: StampClockRuns,
     drifts: (Option<f64>, Option<f64>),
+    first_s: Option<u64>,
 ) -> String {
     let us = |ns: f64| ns / 1e3;
     let mut out = String::from("time base, last hour: ");
@@ -181,15 +200,20 @@ pub(crate) fn text(
                 None => out.push_str("one-minute rates: fewer than two yet"),
             }
         }
-        TimeBaseState::Unsteady { by_ns, .. } => {
+        TimeBaseState::Unsteady {
+            by_ns, unsettled_s, ..
+        } => {
             _ = write!(
                 out,
                 "D moving now ({:+.0} µs), so no rate, scatter or spread",
                 us(by_ns)
-            )
+            );
+            if let Some(u) = unsettled_s {
+                _ = write!(out, ", still unsettled after {u} s");
+            }
         }
-        TimeBaseState::CannotTell(why) => _ = write!(out, "D's line: can't tell ({why:?})"),
-        TimeBaseState::NotMeasured(why) => _ = write!(out, "D not measured ({why:?})"),
+        TimeBaseState::CannotTell(why) => _ = write!(out, "D's line: can't tell, {}", why.words()),
+        TimeBaseState::NotMeasured(why) => _ = write!(out, "D not measured: {}", why.words()),
     }
     match f.worst_miss_ns {
         Some(m) => {
@@ -203,17 +227,10 @@ pub(crate) fn text(
     }
     _ = write!(
         out,
-        ", {} refused read(s), {moves} move(s); block stamps ",
-        f.refused
+        ", {} refused read(s), {moves} move(s); block stamps {}",
+        f.refused,
+        runs.words()
     );
-    match runs {
-        StampClockRuns::Steered => out.push_str("run with the steered clock"),
-        StampClockRuns::Free => out.push_str("run with the free-running clock"),
-        StampClockRuns::NotMeasured(RunsNotMeasured::NoStampClock) => {
-            out.push_str("on no clock that can be read here")
-        }
-        StampClockRuns::NotMeasured(why) => _ = write!(out, "on a clock not told ({why:?})"),
-    }
     let ppm = |v: Option<f64>| v.map_or_else(|| "–".to_owned(), |v| format!("{v:+.3} ppm"));
     _ = write!(
         out,
@@ -222,20 +239,56 @@ pub(crate) fn text(
         ppm(drifts.1),
         f.samples
     );
-    match stamps.raw {
+    match stamps.scatter.raw {
         Some((raw, n)) => {
             _ = write!(
                 out,
-                "; one-second block stamp means against the {:.0} s line before them, robust sd: stamps {:.1} µs",
+                "; one-second block stamp means against the {:.0} s line before them, median miss × 1.48: stamps {:.1} µs",
                 crate::stamp_trace::STAMP_LINE_S,
                 us(raw)
             );
-            match stamps.less_d {
+            match stamps.scatter.less_d {
                 Some((l, m)) => _ = write!(out, ", less D {:.1} µs (on {n} and {m} s)", us(l)),
                 None => _ = write!(out, ", less D: no second D covered (on {n} s)"),
             }
         }
         None => out.push_str("; no second of block stamps against a line"),
+    }
+    let m = &stamps.minutes;
+    match m.raw {
+        Some(r) => {
+            _ = write!(
+                out,
+                "; over one-minute lines: stamps {:.1} / worst {:.0} µs, rates spread {:.3} ppm",
+                us(r.sd_ns),
+                us(r.worst_ns),
+                r.rate_spread_ppm
+            );
+            match m.less_d {
+                Some(l) => {
+                    _ = write!(
+                        out,
+                        ", less D against its 600 s line {:.1} / worst {:.0} µs, rates spread {:.3} ppm (on {} and {} minutes)",
+                        us(l.sd_ns),
+                        us(l.worst_ns),
+                        l.rate_spread_ppm,
+                        r.minutes,
+                        l.minutes
+                    )
+                }
+                None => {
+                    _ = write!(
+                        out,
+                        ", less D: no minute with D and its 600 s line (on {} minutes)",
+                        r.minutes
+                    )
+                }
+            }
+        }
+        None => out.push_str("; no one-minute line of block stamps"),
+    }
+    if let Some(s) = first_s {
+        _ = write!(out, "; the first row since the stream opened, {s} s ago");
     }
     out
 }
@@ -243,6 +296,7 @@ pub(crate) fn text(
 #[cfg(test)]
 mod tests {
     use super::super::detect::{Detector, RateChange};
+    use super::super::minutes::{MinuteFigures, Minutes};
     use super::*;
 
     const S: u64 = 1_000_000_000;
@@ -312,19 +366,34 @@ mod tests {
             h.push(StampMiss {
                 raw_ns: raw,
                 less_d_ns: (k < 3).then_some(raw / 4.0),
+                mean: None,
             });
         }
+        let fig = |sd: f64, worst: f64, rate: f64, n| MinuteFigures {
+            sd_ns: sd,
+            worst_ns: worst,
+            rate_spread_ppm: rate,
+            minutes: n,
+        };
+        let stamps = Stamps {
+            scatter: h.take(),
+            minutes: Minutes {
+                raw: Some(fig(14_200.0, 96_000.0, 0.31, 60)),
+                less_d: Some(fig(3_900.0, 9_000.0, 0.05, 58)),
+            },
+        };
         let t = text(
             &f,
-            &h.take(),
+            &stamps,
             steady,
             3,
             StampClockRuns::Steered,
             (Some(0.01), Some(-8.39)),
+            Some(3_612),
         );
         assert_eq!(
             t,
-            "time base, last hour: D +8.400 ppm, scatter 0.26 µs, one-minute rates spread 0.420 ppm over 10 minutes, worst miss of the 16 s line against the next sample 6.24 µs, 2 refused read(s), 3 move(s); block stamps run with the steered clock (drift +0.010 ppm against the steered, -8.390 ppm against the free-running); on 3598 sample(s); one-second block stamp means against the 16 s line before them, robust sd: stamps 15.6 µs, less D 4.1 µs (on 4 and 3 s)"
+            "time base, last hour: D +8.400 ppm, scatter 0.26 µs, one-minute rates spread 0.420 ppm over 10 minutes, worst miss of the 16 s line against the next sample 6.24 µs, 2 refused read(s), 3 move(s); block stamps run with the steered clock (drift +0.010 ppm against the steered, -8.390 ppm against the free-running); on 3598 sample(s); one-second block stamp means against the 16 s line before them, median miss × 1.48: stamps 15.6 µs, less D 4.1 µs (on 4 and 3 s); over one-minute lines: stamps 14.2 / worst 96 µs, rates spread 0.310 ppm, less D against its 600 s line 3.9 / worst 9 µs, rates spread 0.050 ppm (on 60 and 58 minutes); the first row since the stream opened, 3612 s ago"
         );
     }
 }

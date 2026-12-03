@@ -18,7 +18,7 @@
 use std::fmt::Write as _;
 
 use crate::fanout::Block;
-use crate::time_base::{DTrace, StampMiss};
+use crate::time_base::{DTrace, StampClockRuns, StampMiss};
 
 #[path = "stamp_trace_less_d.rs"]
 mod less_d;
@@ -286,6 +286,13 @@ impl StampTrace {
         }
     }
 
+    /// A block kept as [`StampTrace::block`] keeps it, the later journal block's text
+    /// returned rather than logged.
+    #[cfg(test)]
+    pub(crate) fn block_text(&mut self, b: &Block) -> Option<String> {
+        self.0.as_mut().ok()?.push(b).map(|t| t.text)
+    }
+
     /// The time base's D renewed by `f` (its storage reused), once a second: the newest
     /// second's stamps against the line before them, for the hourly row.
     pub(crate) fn time_base(&mut self, f: impl FnOnce(&mut DTrace)) -> Option<StampMiss> {
@@ -541,10 +548,21 @@ impl Ring {
             || "no line yet, so no D in the rows".to_owned(),
             |r| format!("its line {r:+.2} ppm"),
         );
-        let long = self.d.long.map_or_else(
-            || "L(D) not fitted yet, so no stamp less D".to_owned(),
-            |(span, rate)| format!("L(D) = D's line over the last {span:.0} s, {rate:+.3} ppm"),
+        let runs = self.d.runs.map_or_else(
+            || "not told: no reading of the time base yet".to_owned(),
+            |r| r.words(),
         );
+        let meaning = match self.d.runs {
+            Some(StampClockRuns::Steered) => {
+                "stamp less D flat through a ramp of stamp and D: the move is the time base's and removing D removes it; the ramp still in it: the stamps moved on their own"
+            }
+            Some(StampClockRuns::Free) => {
+                "the stamps do not move with the time base: stamp less D then shows D's move inverted and proves nothing about the stamps"
+            }
+            Some(StampClockRuns::NotMeasured(_)) | None => {
+                "which clock the stamps run with is not measured, so stamp less D cannot say which moved"
+            }
+        };
         let gap = line.before_s;
         let cut = if line.cut > 0 {
             format!(
@@ -556,7 +574,7 @@ impl Ring {
         };
         _ = write!(
             out,
-            "\nline: capture stamp against block index, least squares over {:.1} s ({} blocks) ending {gap:.1} s before 0 (the seconds before the run, as the step's split fits){cut}, {ppm:+.2} ppm against nominal\ntime from 0, the start of the first second whose stamp counted towards the step; {from:+.1} … {to:+.1} s: {blocks} blocks, {} continuity break(s) (xruns among them)\nµs, + = early: stamp = the line less the capture stamp, min / mean / max; wake = the line, plus the callback's least lateness over the fitted seconds, less the callback time, least late / mean (a wake is only ever late: its least-late value is the honest one)\nsigned as the split signs this rig's part: a split of \"our capture stamps −69 µs\" reads here as stamp rows about −69\nstamp displaced with the wake on the line: the server's filter holds the offset; both displaced: the cycle moved against the sample count\nD = the steered clock less the free-running one, against its line before any move ({d_line}), µs, + = the time base ahead, in the row its read falls in; stamps and D moving together = the time base moved: the time base moving +x shows as stamp rows of about −x (the stamp rows count + = early); stamps moving alone = the stamps\nstamp less D = the stamp with D less L(D) at its time taken out (D read ten times a second, linearly between reads), against its own line over the same seconds, mean; {long}; stamp less D flat through a ramp of stamp and D: the move is the time base's and removing D removes it",
+            "\nline: capture stamp against block index, least squares over {:.1} s ({} blocks) ending {gap:.1} s before 0 (the seconds before the run, as the step's split fits){cut}, {ppm:+.2} ppm against nominal\ntime from 0, the start of the first second whose stamp counted towards the step; {from:+.1} … {to:+.1} s: {blocks} blocks, {} continuity break(s) (xruns among them)\nµs, + = early: stamp = the line less the capture stamp, min / mean / max; wake = the line, plus the callback's least lateness over the fitted seconds, less the callback time, least late / mean (a wake is only ever late: its least-late value is the honest one)\nsigned as the split signs this rig's part: a split of \"our capture stamps −69 µs\" reads here as stamp rows about −69\nstamp displaced with the wake on the line: the server's filter holds the offset; both displaced: the cycle moved against the sample count\nD = the steered clock less the free-running one, against its line before any move ({d_line}), µs, + = the time base ahead, in the row its read falls in; stamps and D moving together = the time base moved: the time base moving +x shows as stamp rows of about −x (the stamp rows count + = early); stamps moving alone = the stamps\nblock stamps {runs}\nstamp less D = the stamp less D as read at its time (D read ten times a second, linearly between reads), both against their own lines over the fitted seconds, mean: the same lines for every block of this trace; {meaning}",
             line.secs,
             line.blocks,
             breaks.map_or(0, |(a, b)| b - a),
@@ -595,3 +613,7 @@ impl Ring {
 #[cfg(test)]
 #[path = "stamp_trace_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "stamp_trace_cost.rs"]
+mod cost;

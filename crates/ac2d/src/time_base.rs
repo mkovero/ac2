@@ -6,14 +6,18 @@
 //! with no audio in it. Neither a peer's view of this rig's stamps nor the stamp map can see
 //! such a move when the stamps and the system time move together; D sees it directly.
 //!
-//! Read ten times a second on the fan-out thread, never in the audio callback: the trace of
-//! this rig's block stamps takes D out of them between its reads, and a ramp of a second or
-//! two read once a second leaves a ramp's worth between them. The detector, the stamp clock
-//! and the stamp map's pairs are read once a second as before. The state is held here, in the fan-out's [`TimeBase`], for the stream's
-//! clock report to read. Other OSes are not measured, and say so.
+//! Read on the fan-out thread, never in the audio callback: D ten times a second, so the
+//! trace of this rig's block stamps can take D out of them between its reads (read once a
+//! second, a ramp of a second or two leaves a ramp's worth between reads); the detector, the
+//! stamp clock and the stamp map's pairs once a second. All of it belongs to the open
+//! stream: a reopened stream starts the detector, L(D) and the hour anew, and a replay is not
+//! measured. Nothing here changes what any relation does. Other OSes are not measured, and
+//! say so.
 
+mod clocks;
 mod detect;
 mod hour;
+mod minutes;
 mod runs;
 
 use std::collections::VecDeque;
@@ -21,8 +25,9 @@ use std::sync::Arc;
 
 use ac2_audio::StampClock;
 
+pub(crate) use clocks::Clocks;
 pub(crate) use detect::{Detector, TimeBaseState};
-pub(crate) use hour::StampMiss;
+pub(crate) use hour::{SecondMean, StampMiss};
 pub(crate) use runs::{Runs, RunsNotMeasured, StampClockRuns};
 
 /// The detector, the stamp clock and the stamp map read this often.
@@ -41,84 +46,103 @@ const LONG_NS: u64 = 600_000_000_000;
 const LONG_MIN: usize = 60;
 
 /// D around a step, for the step's trace: each sample's place on the stamp clock and its
-/// residual against the line D is judged by, and that line's rate.
+/// residual against the line D is judged by, and that line's rate; D's reads ten a second,
+/// as read; and the clock the block stamps run with.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct DTrace {
     pub(crate) rate_ppm: Option<f64>,
     /// Stamp clock, ns; D less the line, ns (+: the time base ahead of the line).
     pub(crate) points: Vec<(u64, f64)>,
-    /// L(D): the seconds it was fitted over, and its rate, ppm.
-    pub(crate) long: Option<(f64, f64)>,
-    /// Every read of D (ten a second) on the stamp clock, ns, less L(D), ns: what removing D
-    /// takes out of a stamp at that time.
+    /// Every read of D (ten a second): stamp clock, ns, and D as read, ns.
     pub(crate) fine: Vec<(u64, f64)>,
+    pub(crate) runs: Option<StampClockRuns>,
 }
 
 /// The fan-out's view of the time base.
 #[derive(Debug)]
 pub(crate) struct TimeBase {
+    /// `None`: the OS gives no free-running clock to read D against.
+    clocks: Option<Box<dyn Clocks>>,
     stamps: Option<Arc<dyn StampClock>>,
     next: Option<u64>,
+    next_fine: Option<u64>,
+    /// Raw time of the stream's first read, and of the newest once-a-second one.
+    opened: Option<u64>,
+    newest: Option<u64>,
+    rows: u32,
     detector: Detector,
     runs: Runs,
-    told_runs: Option<StampClockRuns>,
+    held: runs::Held,
     /// The stamp clock at each D sample: raw time, stamp clock, ns.
     on_stamps: VecDeque<(u64, u64)>,
-    next_fine: Option<u64>,
     /// D's reads ten a second: raw time and D, ns.
     fine: VecDeque<(u64, f64)>,
     /// D's reads once a second for L(D): raw time and D, ns.
     long: VecDeque<(u64, f64)>,
     /// The hour's one-second stamp misses.
     stamp_hour: hour::StampHour,
+    minutes: minutes::Gather,
 }
 
 impl TimeBase {
     /// For a stream whose stamp clock is `stamps` (`None`: the backend gives none to read
-    /// outside its callback).
+    /// outside its callback), on the kernel's clocks.
     pub(crate) fn new(stamps: Option<Arc<dyn StampClock>>) -> Self {
+        Self::with_clocks(stamps, clocks::kernel())
+    }
+
+    pub(crate) fn with_clocks(
+        stamps: Option<Arc<dyn StampClock>>,
+        clocks: Option<Box<dyn Clocks>>,
+    ) -> Self {
         Self {
+            clocks,
             stamps,
             next: None,
+            next_fine: None,
+            opened: None,
+            newest: None,
+            rows: 0,
             detector: Detector::new(),
             runs: Runs::new(),
-            told_runs: None,
+            held: runs::Held::default(),
             on_stamps: VecDeque::with_capacity(2 * detect::RING_S as usize),
-            next_fine: None,
             fine: VecDeque::with_capacity(2 * (FINE_KEEP_NS / FINE_NS) as usize),
             long: VecDeque::with_capacity(2 * (LONG_NS / SAMPLE_NS) as usize),
             stamp_hour: hour::StampHour::new(),
+            minutes: minutes::Gather::new(),
         }
     }
 
     /// Called on every fan-out wake: reads D ten times a second, and once a second the
     /// stamp clock beside both clocks too; whether it read the once-a-second set.
     pub(crate) fn tick(&mut self) -> bool {
-        let Some(now) = os::free_now() else {
+        let Some(c) = &self.clocks else {
             return false;
         };
+        let now = c.free_now();
         if !due(&mut self.next_fine, now, FINE_NS) {
             return false;
         }
+        let (at, d) = c.d();
+        let d = d.map(|d| d as f64);
+        if let Some(d) = d {
+            keep(&mut self.fine, (at, d), FINE_KEEP_NS);
+        }
         if !due(&mut self.next, now, SAMPLE_NS) {
-            if let (at, Some(d)) = os::read_d() {
-                self.keep_fine(at, d as f64);
-            }
             return false;
         }
-        let Some(r) = os::read(self.stamps.as_deref()) else {
-            return false;
-        };
-        let at = r.at;
-        if let Some(d) = r.d {
-            self.keep_fine(at, d as f64);
-            keep(&mut self.long, (at, d as f64), LONG_NS);
+        let offsets = self.stamps.as_deref().map(|s| c.stamp_less(s));
+        self.opened.get_or_insert(at);
+        self.newest = Some(at);
+        if let Some(d) = d {
+            keep(&mut self.long, (at, d), LONG_NS);
         }
-        if let Some(told) = self.detector.push(at, r.d.map(|d| d as f64)) {
+        if let Some(told) = self.detector.push(at, d) {
             told.log(self.detector.last_hour().0);
         }
-        if let Some((steered, free)) = r.offsets {
-            self.runs.push(at, steered, free, r.d);
+        if let Some((steered, free)) = offsets {
+            self.runs.push(at, steered, free, d.map(|d| d as i64));
             while self
                 .on_stamps
                 .front()
@@ -129,30 +153,47 @@ impl TimeBase {
             if let Some(f) = free {
                 self.on_stamps.push_back((at, at.saturating_add_signed(f)));
             }
-            self.tell_runs();
+            if let Some(now) = self.held.push(self.runs.runs(), at) {
+                tracing::info!("block stamps {}", runs_told(now));
+            }
         }
         if let Some(f) = self.detector.take_hour(at) {
+            let first = (self.rows == 0)
+                .then(|| self.opened.map(|o| at.saturating_sub(o) / 1_000_000_000))
+                .flatten();
+            self.rows += 1;
             let row = hour::text(
                 &f,
-                &self.stamp_hour.take(),
+                &hour::Stamps {
+                    scatter: self.stamp_hour.take(),
+                    minutes: self.minutes.take(),
+                },
                 self.state(),
                 self.last_hour().0,
                 self.stamp_clock_runs(),
                 self.runs.drifts(),
+                first,
             );
             tracing::info!("{row}");
         }
         true
     }
 
-    fn keep_fine(&mut self, at: u64, d: f64) {
-        keep(&mut self.fine, (at, d), FINE_KEEP_NS);
-    }
-
-    /// One second's mean of this rig's block stamps against the line of the seconds before
-    /// it, as the stamps came and with D less L(D) taken out, for the hour's row.
+    /// One second's block stamps against the line of the seconds before it, as they came
+    /// and with D taken out, and their mean, for the hour's row.
     pub(crate) fn stamp_miss(&mut self, m: StampMiss) {
         self.stamp_hour.push(m);
+        if let Some(mean) = m.mean {
+            let raw = self.stamp_to_raw(mean.stamp_ns);
+            let long = self.long_line().map(|(l, _)| l);
+            self.minutes.push(raw, mean, long);
+        }
+    }
+
+    /// Stamp-clock time `stamp_ns` as raw time, by the newest once-a-second offset.
+    fn stamp_to_raw(&self, stamp_ns: u64) -> Option<u64> {
+        let &(t, s) = self.on_stamps.back()?;
+        u64::try_from(i128::from(stamp_ns) - (i128::from(s) - i128::from(t))).ok()
     }
 
     /// L(D), once fitted on enough seconds.
@@ -164,49 +205,23 @@ impl TimeBase {
         detect::fit(self.long.iter().copied()).map(|l| (l, span))
     }
 
-    /// One journal line when the measured run of the stamp clock changes.
-    fn tell_runs(&mut self) {
-        let now = self.runs.runs();
-        let kind = |r: &StampClockRuns| std::mem::discriminant(r);
-        let changed = match (&self.told_runs, &now) {
-            (None, StampClockRuns::NotMeasured(_)) => false,
-            (None, _) => true,
-            (Some(a), b) => kind(a) != kind(b),
-        };
-        if !changed {
-            return;
-        }
-        match now {
-            StampClockRuns::Steered => tracing::info!(
-                "block stamps run with the steered time base: a move of the time base moves them"
-            ),
-            StampClockRuns::Free => tracing::info!(
-                "block stamps run with the free-running clock: a move of the time base leaves them"
-            ),
-            StampClockRuns::NotMeasured(why) => {
-                tracing::info!("which clock the block stamps run with: can't tell ({why:?})")
-            }
-        }
-        self.told_runs = Some(now);
-    }
-
     /// The time base now.
     pub(crate) fn state(&self) -> TimeBaseState {
-        if os::FREE_RUNNING {
+        if self.clocks.is_some() {
             self.detector.state()
         } else {
             TimeBaseState::NotMeasured(detect::NotMeasured::NoFreeRunningClock)
         }
     }
 
-    /// The clock the block stamps run with.
+    /// The clock the block stamps run with: a class once it has held a minute.
     pub(crate) fn stamp_clock_runs(&self) -> StampClockRuns {
-        if !os::FREE_RUNNING {
+        if self.clocks.is_none() {
             StampClockRuns::NotMeasured(RunsNotMeasured::NoFreeRunningClock)
         } else if self.stamps.is_none() {
             StampClockRuns::NotMeasured(RunsNotMeasured::NoStampClock)
         } else {
-            self.runs.runs()
+            self.held.runs(self.newest)
         }
     }
 
@@ -215,30 +230,29 @@ impl TimeBase {
         self.detector.last_hour()
     }
 
-    /// D on the stamp clock against its reference line, into `out` (its storage reused).
+    /// D on the stamp clock, into `out` (its storage reused): against its reference line
+    /// once a second, and as read ten times a second.
     pub(crate) fn trace(&self, out: &mut DTrace) {
         out.points.clear();
         out.fine.clear();
-        let long = self.long_line();
-        out.long = long.map(|(l, span)| (span, l.rate_ppm()));
-        if let Some((l, _)) = long {
-            // A read between the once-a-second ones is put on the stamp clock by the
-            // offset of the newest once-a-second read before it (the first, before those):
-            // that offset moves by the time base's rate, ns per second.
-            let mut on = self.on_stamps.iter().peekable();
-            let mut off = on.peek().map(|&&(t, s)| s as i128 - i128::from(t));
-            for &(at, d) in &self.fine {
-                while let Some(&&(t, s)) = on.peek()
-                    && t <= at
-                {
-                    off = Some(s as i128 - i128::from(t));
-                    on.next();
-                }
-                if let Some(o) = off
-                    && let Ok(s) = u64::try_from(i128::from(at) + o)
-                {
-                    out.fine.push((s, d - l.at(at)));
-                }
+        out.runs = Some(self.stamp_clock_runs());
+        // A read between the once-a-second ones is put on the stamp clock by the offset of
+        // the newest once-a-second read before it (the first, before those): that offset
+        // moves by the time base's rate, nanoseconds a second, and by a move's size, which
+        // puts the read microseconds off in time: nanoseconds of D.
+        let mut on = self.on_stamps.iter().peekable();
+        let mut off = on.peek().map(|&&(t, s)| i128::from(s) - i128::from(t));
+        for &(at, d) in &self.fine {
+            while let Some(&&(t, s)) = on.peek()
+                && t <= at
+            {
+                off = Some(i128::from(s) - i128::from(t));
+                on.next();
+            }
+            if let Some(o) = off
+                && let Ok(s) = u64::try_from(i128::from(at) + o)
+            {
+                out.fine.push((s, d));
             }
         }
         let line = self.detector.reference();
@@ -252,6 +266,21 @@ impl TimeBase {
             {
                 out.points.push((s, d - line.at(at)));
             }
+        }
+    }
+}
+
+/// The journal's words for a newly held class of the stamp clock's run.
+fn runs_told(r: StampClockRuns) -> String {
+    match r {
+        StampClockRuns::Steered => {
+            "run with the steered time base: a move of the time base moves them".to_owned()
+        }
+        StampClockRuns::Free => {
+            "run with the free-running clock: a move of the time base leaves them".to_owned()
+        }
+        StampClockRuns::NotMeasured(why) => {
+            format!("on a clock not measured: {}", why.words())
         }
     }
 }
@@ -280,93 +309,6 @@ fn keep(ring: &mut VecDeque<(u64, f64)>, v: (u64, f64), keep_ns: u64) {
     ring.push_back(v);
 }
 
-/// One second's reads: raw time (midpoint of the raw reads) and D, ns, and the stamp clock
-/// less the steered and less the free-running clock, ns, where there is a stamp clock; each
-/// `None` where its read was refused.
-#[derive(Debug, Clone, Copy)]
-struct Reads {
-    at: u64,
-    d: Option<i64>,
-    offsets: Option<(Option<i64>, Option<i64>)>,
-}
-
-/// These OSes give no free-running clock beside the steered one that is read here.
-#[cfg(not(target_os = "linux"))]
-mod os {
-    use ac2_audio::StampClock;
-
-    pub(super) const FREE_RUNNING: bool = false;
-
-    pub(super) fn free_now() -> Option<u64> {
-        None
-    }
-
-    pub(super) fn read(_stamps: Option<&dyn StampClock>) -> Option<super::Reads> {
-        None
-    }
-}
-
-#[cfg(target_os = "linux")]
-mod os {
-    use ac2_audio::{MAX_BRACKET_NS, StampClock};
-
-    /// D is read against `CLOCK_MONOTONIC_RAW`.
-    pub(super) const FREE_RUNNING: bool = true;
-
-    /// `CLOCK_MONOTONIC_RAW` now, ns.
-    pub(super) fn free_now() -> Option<u64> {
-        Some(clock_ns(libc::CLOCK_MONOTONIC_RAW))
-    }
-
-    /// D, then the stamp clock between steered reads and between free-running ones.
-    pub(super) fn read(stamps: Option<&dyn StampClock>) -> Option<super::Reads> {
-        let (at, d) = read_d();
-        let offsets = stamps.map(|c| {
-            (
-                stamp_less(c, libc::CLOCK_MONOTONIC),
-                stamp_less(c, libc::CLOCK_MONOTONIC_RAW),
-            )
-        });
-        Some(super::Reads { at, d, offsets })
-    }
-
-    /// `clock` now, ns.
-    pub(super) fn clock_ns(clock: libc::clockid_t) -> u64 {
-        let mut ts = libc::timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        };
-        // SAFETY: writes one timespec through a valid pointer; a vDSO read, no syscall.
-        #[allow(unsafe_code)]
-        unsafe {
-            libc::clock_gettime(clock, &mut ts)
-        };
-        (ts.tv_sec.max(0) as u64) * 1_000_000_000 + ts.tv_nsec.max(0) as u64
-    }
-
-    /// Raw time (midpoint of the raw reads) and D, ns. Refused (`None`) when the raw reads
-    /// lie farther apart than the stamp map's pairs may: the thread was preempted between
-    /// them, and the midpoint no longer says when the steered clock was read, so the reading
-    /// would carry the preemption as a move.
-    pub(super) fn read_d() -> (u64, Option<i64>) {
-        let a = clock_ns(libc::CLOCK_MONOTONIC_RAW);
-        let m = clock_ns(libc::CLOCK_MONOTONIC);
-        let b = clock_ns(libc::CLOCK_MONOTONIC_RAW);
-        let mid = a + b.saturating_sub(a) / 2;
-        let d = (b >= a && b - a <= MAX_BRACKET_NS).then(|| m as i64 - mid as i64);
-        (mid, d)
-    }
-
-    /// The stamp clock less `clock`, ns, read between two reads of `clock`; refused as
-    /// [`read_d`] is, or when the stream is gone.
-    pub(super) fn stamp_less(stamps: &dyn StampClock, clock: libc::clockid_t) -> Option<i64> {
-        let a = clock_ns(clock);
-        let s = stamps.now_ns()?;
-        let b = clock_ns(clock);
-        (b >= a && b - a <= MAX_BRACKET_NS).then(|| s as i64 - (a + (b - a) / 2) as i64)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -374,7 +316,7 @@ mod tests {
     #[test]
     fn with_no_reads_nothing_is_told_and_without_a_clock_that_is_said() {
         let tb = TimeBase::new(None);
-        let (state, runs) = if os::FREE_RUNNING {
+        let (state, runs) = if clocks::kernel().is_some() {
             (
                 TimeBaseState::CannotTell(detect::CannotTell::FewSamples {
                     held: 0,
@@ -393,7 +335,7 @@ mod tests {
         assert_eq!(tb.last_hour(), (0, None));
         let mut d = DTrace::default();
         tb.trace(&mut d);
-        assert!(d.rate_ppm.is_none() && d.points.is_empty());
+        assert!(d.rate_ppm.is_none() && d.points.is_empty() && d.fine.is_empty());
     }
 }
 
@@ -421,65 +363,6 @@ mod cadence_tests {
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
-mod linux_tests {
-    use super::*;
-
-    /// A stamp clock on the free-running clock, as JACK2's is with its default source.
-    #[derive(Debug)]
-    struct Raw;
-
-    impl StampClock for Raw {
-        fn pair(&self) -> Option<ac2_audio::ClockPair> {
-            None
-        }
-        fn now_ns(&self) -> Option<u64> {
-            Some(os::clock_ns(libc::CLOCK_MONOTONIC_RAW))
-        }
-        fn system_pair(&self) -> ac2_audio::SystemRead {
-            ac2_audio::SystemRead::Gone
-        }
-        fn refuses_late_reads(&self) -> bool {
-            true
-        }
-    }
-
-    /// Its offset from the clock it is read between is the bracket's half at most; from the
-    /// steered clock it is D's opposite.
-    #[test]
-    fn a_stamp_read_between_its_own_clock_lies_on_it() {
-        let free = (0..100)
-            .find_map(|_| os::stamp_less(&Raw, libc::CLOCK_MONOTONIC_RAW))
-            .expect("one unpreempted read in a hundred");
-        assert!(
-            free.unsigned_abs() <= ac2_audio::MAX_BRACKET_NS / 2,
-            "{free}"
-        );
-        let steered = (0..100)
-            .find_map(|_| os::stamp_less(&Raw, libc::CLOCK_MONOTONIC))
-            .expect("held");
-        let d = (0..100).find_map(|_| os::read_d().1).expect("held");
-        assert!(
-            (steered + d).unsigned_abs() <= ac2_audio::MAX_BRACKET_NS,
-            "{steered} {d}"
-        );
-    }
-
-    /// D read here: a refusal is rare, a kept read lies on a line within the floor.
-    #[test]
-    fn d_reads_on_this_host_are_mostly_kept_and_near_their_neighbours() {
-        let reads: Vec<_> = (0..200).map(|_| os::read_d()).collect();
-        let kept: Vec<_> = reads
-            .iter()
-            .filter_map(|&(t, d)| d.map(|d| (t, d)))
-            .collect();
-        assert!(kept.len() >= 150, "{} of 200 kept", kept.len());
-        // Back to back, D moves by the steered rate times microseconds: nanoseconds.
-        let spread = kept.iter().map(|k| k.1).max().expect("held")
-            - kept.iter().map(|k| k.1).min().expect("held");
-        assert!(
-            (spread as f64) < detect::FLOOR_NS,
-            "D spread {spread} ns over back-to-back reads"
-        );
-    }
-}
+#[cfg(test)]
+#[path = "time_base/trace_tests.rs"]
+mod trace_tests;

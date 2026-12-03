@@ -1,15 +1,16 @@
-//! This rig's block stamps with the time base's moves taken out: each stamp less D less
-//! L(D) at its time, D read between its reads linearly.
+//! This rig's block stamps with D taken out: each stamp less D at its time, D read between
+//! its reads linearly, both against their own lines over the same seconds.
 //!
 //! When the block stamps run with the steered clock, a move of the time base moves them by
-//! as much: the time base ahead by x makes a stamp late by x, and D less L(D) reads +x at
-//! that moment. Taking it out leaves what a servo fed such stamps would see; where that is
-//! flat through a ramp of the stamps and D together, the move was the time base's and D
-//! accounts for it. Nothing here changes what any relation does: it is read for the trace
-//! and the hourly row only.
+//! as much: the time base ahead by x makes a stamp late by x, and D reads +x more at that
+//! moment. Taking D out and the line of what is left leaves what a servo fed stamps on the
+//! free-running clock would see; where that is flat through a ramp of the stamps and D
+//! together, the move was the time base's and D accounts for it. D's own long line plays no
+//! part here: any line taken out of the stamps is taken up again by their own. Nothing here
+//! changes what any relation does: it is read for the trace and the hourly row only.
 
 use super::{Entry, Line, Ring, STAMP_LINE_S};
-use crate::time_base::StampMiss;
+use crate::time_base::{SecondMean, StampMiss};
 
 /// A stamp's time may lie this far past D's first or newest read and still take that read.
 const HOLD_NS: u64 = 150_000_000;
@@ -18,10 +19,21 @@ const GAP_NS: u64 = 1_500_000_000;
 /// A second's line is fitted only on this much of its [`STAMP_LINE_S`] at least.
 const LINE_SHARE: f64 = 0.75;
 
-/// D less L(D) at stamp-clock time `at`, ns, from reads `fine` in time order (stamp clock,
-/// ns; D less L(D), ns); `None` where D was not read near it.
+/// D at stamp-clock time `at`, ns, from reads `fine` in time order (stamp clock, ns; D as
+/// read, ns); `None` where D was not read near it.
 pub(super) fn d_at(fine: &[(u64, f64)], at: u64) -> Option<f64> {
-    let i = fine.partition_point(|p| p.0 <= at);
+    interpolate(fine, fine.partition_point(|p| p.0 <= at), at)
+}
+
+/// The reads either side of index `i` as a line: the earlier read and the slope between
+/// them, ns per ns; `None` at an end or across a gap.
+fn segment(fine: &[(u64, f64)], i: usize) -> Option<(u64, f64, f64)> {
+    let (a, b) = (fine.get(i.checked_sub(1)?)?, fine.get(i)?);
+    (b.0 - a.0 <= GAP_NS).then(|| (a.0, a.1, (b.1 - a.1) / (b.0 - a.0) as f64))
+}
+
+/// D at `at` from the reads either side of index `i`, the first read after `at`.
+fn interpolate(fine: &[(u64, f64)], i: usize, at: u64) -> Option<f64> {
     let (a, b) = (i.checked_sub(1).map(|j| fine[j]), fine.get(i));
     match (a, b) {
         (Some(a), Some(b)) if b.0 - a.0 <= GAP_NS => {
@@ -70,7 +82,7 @@ impl LessLine {
 }
 
 impl Ring {
-    /// D less L(D) at block `e`'s capture stamp.
+    /// D at block `e`'s capture stamp.
     fn d_of(&self, e: &Entry) -> Option<f64> {
         (e.capture_ns != 0)
             .then(|| d_at(&self.d.fine, e.capture_ns))
@@ -102,55 +114,137 @@ impl Ring {
     }
 
     /// The newest second's mean of the block stamps less the line of the [`STAMP_LINE_S`]
-    /// before it, as they came and with D taken out; `None` without enough unbroken stamped
-    /// seconds.
+    /// before it, as they came and with D taken out, and the second's own mean; `None`
+    /// without enough unbroken stamped seconds. Called once a second on the fan-out thread:
+    /// one walk back from the newest block gathering sums, D read with a cursor walking
+    /// back with it, nothing stored.
     pub(super) fn second_miss(&self) -> Option<StampMiss> {
-        let newest = self.newest()?.start;
+        let cap = self.entries.len();
+        if self.len == 0 {
+            return None;
+        }
+        let newest = self.entries[(self.head + cap - 1) % cap];
+        if newest.capture_ns == 0 {
+            return None;
+        }
         let rate = self.rate;
-        let second = newest.saturating_sub(rate as u64);
-        let from = newest.saturating_sub(((STAMP_LINE_S + 1.0) * rate) as u64);
-        let held = || {
-            self.iter()
-                .filter(move |e| e.start >= from && e.capture_ns != 0)
-        };
-        let first = held().next()?;
+        let second = newest.start.saturating_sub(rate as u64);
+        let from = newest
+            .start
+            .saturating_sub(((STAMP_LINE_S + 1.0) * rate) as u64);
+        let per_sample = 1e9 / rate;
+        let fine = &self.d.fine[..];
+        let mut j = fine.len();
+        let mut seg = None;
+        let g0 = d_at(fine, newest.capture_ns);
+        let (mut before, mut now) = (Sums::default(), Sums::default());
+        let mut all_d = g0.is_some();
+        let mut oldest = newest;
+        let mut i = self.head;
+        for _ in 0..self.len {
+            i = if i == 0 { cap - 1 } else { i - 1 };
+            let e = &self.entries[i];
+            if e.start < from {
+                break;
+            }
+            if e.capture_ns == 0 {
+                continue;
+            }
+            oldest = *e;
+            // Index and stamp from the newest block's, the stamp less its nominal time so
+            // the sums stay of the size of the stamps' wander.
+            // Differences of tens of seconds: i64 holds them (and converts in hardware).
+            let x = e.start.wrapping_sub(newest.start) as i64 as f64;
+            let y = e.capture_ns.wrapping_sub(newest.capture_ns) as i64 as f64 - x * per_sample;
+            if j > 0 && fine[j - 1].0 > e.capture_ns {
+                while j > 0 && fine[j - 1].0 > e.capture_ns {
+                    j -= 1;
+                }
+                seg = segment(fine, j);
+            }
+            let at = e.capture_ns;
+            let d = match seg {
+                Some((t, d, k)) => Some(d + at.wrapping_sub(t) as i64 as f64 * k),
+                None => interpolate(fine, j, at),
+            };
+            let g = match (d, g0) {
+                (Some(g), Some(g0)) => g - g0,
+                _ => {
+                    all_d = false;
+                    0.0
+                }
+            };
+            if e.start >= second {
+                &mut now
+            } else {
+                &mut before
+            }
+            .add(x, y, y - g);
+        }
         // A break can move the stamps against the sample count: no line across one.
-        if self.newest()?.breaks != first.breaks
-            || ((second.saturating_sub(first.start)) as f64) < LINE_SHARE * STAMP_LINE_S * rate
+        if oldest.breaks != newest.breaks
+            || (second.saturating_sub(oldest.start) as f64) < LINE_SHARE * STAMP_LINE_S * rate
         {
             return None;
         }
-        let (x0, y0) = (first.start, first.capture_ns);
-        let xy = move |e: &Entry| {
-            (
-                (e.start - x0) as f64,
-                (i128::from(e.capture_ns) - i128::from(y0)) as f64,
-            )
-        };
-        let miss = |pts: &[(f64, f64, bool)]| {
-            let (mx, my, slope) = fit(pts.iter().filter(|p| !p.2).map(|p| (p.0, p.1)))?;
-            let now: Vec<f64> = pts
-                .iter()
-                .filter(|p| p.2)
-                .map(|p| p.1 - my - slope * (p.0 - mx))
-                .collect();
-            (!now.is_empty()).then(|| now.iter().sum::<f64>() / now.len() as f64)
-        };
-        let raw: Vec<(f64, f64, bool)> = held()
-            .map(|e| {
-                let (x, y) = xy(e);
-                (x, y, e.start >= second)
-            })
-            .collect();
-        let less: Option<Vec<(f64, f64, bool)>> = held()
-            .map(|e| {
-                let (x, y) = xy(e);
-                self.d_of(e).map(|g| (x, y - g, e.start >= second))
-            })
-            .collect();
+        let raw_ns = before.miss(&now, |s| (s.y, s.xy))?;
+        let less_d_ns = all_d.then(|| before.miss(&now, |s| (s.z, s.xz))).flatten();
+        let n = now.n;
+        let stamp_ns = u64::try_from(
+            i128::from(newest.capture_ns) + ((now.y + now.x * per_sample) / n).round() as i128,
+        )
+        .ok();
+        let base = newest.capture_ns as f64 - newest.start as f64 * per_sample;
+        let mean = stamp_ns.map(|stamp_ns| SecondMean {
+            stamp_ns,
+            y_ns: base + now.y / n,
+            d_ns: d_at(fine, stamp_ns),
+        });
         Some(StampMiss {
-            raw_ns: miss(&raw)?,
-            less_d_ns: less.as_deref().and_then(miss),
+            raw_ns,
+            less_d_ns,
+            mean,
         })
+    }
+}
+
+/// Running sums over blocks: index `x`, stamp `y` and stamp less D `z`.
+#[derive(Debug, Default)]
+struct Sums {
+    n: f64,
+    x: f64,
+    y: f64,
+    z: f64,
+    xx: f64,
+    xy: f64,
+    xz: f64,
+}
+
+impl Sums {
+    fn add(&mut self, x: f64, y: f64, z: f64) {
+        self.n += 1.0;
+        self.x += x;
+        self.y += y;
+        self.z += z;
+        self.xx += x * x;
+        self.xy += x * y;
+        self.xz += x * z;
+    }
+
+    /// The mean over `now` less the least-squares line over `self`, of the value whose sum
+    /// and sum with x `pick` names.
+    fn miss(&self, now: &Sums, pick: impl Fn(&Sums) -> (f64, f64)) -> Option<f64> {
+        if self.n < 2.0 || now.n < 1.0 {
+            return None;
+        }
+        let (sy, sxy) = pick(self);
+        let (mx, my) = (self.x / self.n, sy / self.n);
+        let sxx = self.xx - self.n * mx * mx;
+        if sxx <= 0.0 {
+            return None;
+        }
+        let slope = (sxy - self.n * mx * my) / sxx;
+        let (ny, _) = pick(now);
+        Some(ny / now.n - my - slope * (now.x / now.n - mx))
     }
 }
