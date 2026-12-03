@@ -175,18 +175,31 @@ impl Control {
                 self.start_working(true);
             }
             Err(e) => {
+                // A folder not restored and still in place is not this run's to write.
                 let to = ac2_paths::set_aside_damaged(&dir).ok();
+                let held = to.is_none();
                 let d = crate::damage::Damage {
                     kind: StateFile::Autosave,
                     cause: crate::damage::Cause::Damaged,
                     unread: Vec::new(),
                     start_max_level: None,
                     path: from,
+                    reason: if held {
+                        format!(
+                            "{}; started with an empty session; never written over; the session \
+                             is not autosaved until the folder is moved away and ac2d restarted",
+                            e.msg
+                        )
+                    } else {
+                        format!("{}; started with an empty session", e.msg)
+                    },
                     set_aside_as: to,
-                    reason: format!("{}; started with an empty session", e.msg),
                 };
                 d.log();
                 self.note_damage(d);
+                if held {
+                    self.hold_autosave("autosave folder unreadable; move it away, restart ac2d");
+                }
                 self.start_working(false);
             }
         }
