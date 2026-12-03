@@ -845,3 +845,64 @@ fn an_unreadable_working_file_is_set_aside() {
     std::fs::set_permissions(&aside, std::fs::Permissions::from_mode(0o644)).unwrap();
     assert_eq!(std::fs::read(&aside).unwrap(), bytes);
 }
+
+/// The names in the folder `dir`, sorted.
+fn names_in(dir: &Path) -> Vec<String> {
+    let mut n: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    n.sort();
+    n
+}
+
+/// A link to an empty folder where the recovery copy goes is nothing there: start after
+/// start, nothing is set aside or reported.
+#[test]
+fn a_link_to_an_empty_recovery_folder_is_nothing_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let disk = dir.join("disk");
+    let real = disk.join("replaced-here");
+    std::fs::create_dir_all(&real).unwrap();
+    std::os::unix::fs::symlink(&real, dir.join("autosave.replaced")).unwrap();
+    for run in ["replaced-empty-1", "replaced-empty-2"] {
+        let h = crate::sessions::start(run, dir, true);
+        let (mut c, sub) = connect(&h, &[]);
+        assert_eq!(c.state().rig.damaged_files, [], "{run}");
+        drop((c, sub));
+        h.shutdown();
+        assert_eq!(names_in(&disk), ["replaced-here"], "{run}");
+    }
+}
+
+/// `--no-restore` starts with the autosave a link to a folder no run wrote in: nothing is
+/// set aside beside it, start after start.
+#[test]
+fn no_restore_with_a_link_to_an_empty_autosave_moves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let disk = dir.join("disk");
+    let real = disk.join("autosave-here");
+    std::fs::create_dir_all(&real).unwrap();
+    std::os::unix::fs::symlink(&real, dir.join("autosave")).unwrap();
+    for run in ["no-restore-empty-1", "no-restore-empty-2"] {
+        let (h, _backend) = crate::autosave::start(run, dir, false);
+        let (mut c, sub) = connect(&h, &[]);
+        let st = c.state();
+        assert_eq!(st.rig.damaged_files, [], "{run}");
+        assert!(
+            !matches!(st.autosave.state, AutosaveState::OffThisRun { .. }),
+            "{run}: {:?}",
+            st.autosave.state
+        );
+        drop((c, sub));
+        h.shutdown();
+        assert_eq!(names_in(&disk), ["autosave-here"], "{run}");
+        assert!(
+            names_in(dir).iter().all(|n| !n.contains("unrestored")),
+            "{run}"
+        );
+    }
+}

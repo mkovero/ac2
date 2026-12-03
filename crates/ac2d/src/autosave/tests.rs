@@ -5,7 +5,6 @@ use ac2_proto::model::{
 };
 use ac2_proto::spl_log::SplLogInfo;
 use ac2_proto::units::{Db, Dbfs, MeasId, Seconds, WallNs};
-use std::io;
 use std::sync::{Arc, Mutex};
 
 const NS: u64 = 1_000_000_000;
@@ -352,8 +351,6 @@ fn a_link_to_a_folder_reads() {
     assert!(r.damage.is_empty() && r.held.is_none());
 }
 
-/// A path whose parent is a file can be neither looked at nor set aside: no search for a
-/// free name runs on, and the folder is held.
 /// Every file under `dir` (relative) and its bytes.
 #[cfg(unix)]
 fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
@@ -427,6 +424,79 @@ fn no_restore_sets_a_linked_folder_aside_where_it_lies() {
     );
 }
 
+/// A link into a folder it lies in (`autosave -> .`) is never set aside: the move would
+/// take the link and all beside it along.
+#[cfg(unix)]
+#[test]
+fn a_link_into_its_own_folder_is_held() {
+    let root = tempfile::tempdir().expect("tempdir");
+    fs::write(root.path().join("other"), b"x").expect("file");
+    let dir = root.path().join("autosave");
+    std::os::unix::fs::symlink(".", &dir).expect("link");
+    assert_eq!(set_aside(&dir, "v1"), SetAside::Held);
+    assert_eq!(fs::read_link(&dir).expect("the link"), Path::new("."));
+    assert_eq!(fs::read(root.path().join("other")).expect("kept"), b"x");
+}
+
+/// A link to an empty folder is nothing there: nothing is set aside, again and again.
+#[cfg(unix)]
+#[test]
+fn a_link_to_an_empty_folder_is_nothing_to_set_aside() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let real = root.path().join("disk").join("autosave-here");
+    fs::create_dir_all(&real).expect("dir");
+    let dir = root.path().join("autosave");
+    std::os::unix::fs::symlink(&real, &dir).expect("link");
+    for _ in 0..2 {
+        assert_eq!(set_aside(&dir, "unrestored"), SetAside::Empty);
+        assert_eq!(skip_restore(&dir), Ok(()));
+    }
+    let names: Vec<_> = fs::read_dir(root.path().join("disk"))
+        .expect("disk")
+        .flatten()
+        .map(|e| e.file_name())
+        .collect();
+    assert_eq!(names, ["autosave-here"]);
+}
+
+/// A linked folder whose manifest is cut: set aside as damaged where it lies, the link
+/// kept.
+#[cfg(unix)]
+#[test]
+fn a_damaged_linked_folder_is_set_aside_where_it_lies() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let disk = root.path().join("disk");
+    let real = disk.join("autosave-here");
+    write(&real, &data(1), &[]).expect("first");
+    let m = real.join(session::MANIFEST);
+    let text = fs::read(&m).expect("manifest");
+    fs::write(&m, &text[..text.len() / 2]).expect("cut");
+    let before = tree(&real);
+    let dir = root.path().join("autosave");
+    std::os::unix::fs::symlink(&real, &dir).expect("link");
+    let r = restore(&dir);
+    assert!(r.restored.is_none() && r.held.is_none());
+    let [d] = r.damage.as_slice() else {
+        panic!("{}", r.damage.len())
+    };
+    let aside = d.set_aside_as.clone().expect("set aside");
+    assert_eq!(aside.parent(), Some(disk.as_path()));
+    assert!(
+        aside
+            .file_name()
+            .expect("name")
+            .to_string_lossy()
+            .starts_with("autosave-here.damaged"),
+        "{}",
+        aside.display()
+    );
+    assert_eq!(tree(&aside), before);
+    assert_eq!(fs::read_link(&dir).expect("still a link"), real);
+    assert!(tree(&real).is_empty());
+}
+
+/// A path whose parent is a file can be neither looked at nor set aside: no search for a
+/// free name runs on, and the folder is held.
 // Windows reports a path through a file as not found, which is nothing there.
 #[cfg(unix)]
 #[test]
@@ -435,14 +505,14 @@ fn a_file_as_parent_is_held_at_once() {
     let file = root.path().join("blocker");
     fs::write(&file, b"").expect("file");
     let dir = file.join("autosave");
-    assert_eq!(set_aside(&dir, "unrestored"), None);
+    assert_eq!(set_aside(&dir, "unrestored"), SetAside::Held);
     assert_eq!(
         skip_restore(&dir),
         Err("autosave path unusable (not a directory); fix it, restart ac2d".into())
     );
     assert_eq!(
         restore(&dir).held,
-        Some(Held::CannotLook(io::ErrorKind::NotADirectory))
+        Some(Held::CannotLook(std::io::ErrorKind::NotADirectory))
     );
 }
 

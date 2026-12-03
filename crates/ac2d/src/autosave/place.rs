@@ -9,45 +9,91 @@ use ac2_traces::session::{MANIFEST, PREV_MANIFEST};
 
 use super::{sibling, unmoved};
 
+/// What [`set_aside`] did.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum SetAside {
+    /// Moved there.
+    Moved(PathBuf),
+    /// A link to an empty folder: nothing there to keep, nothing moved.
+    Empty,
+    /// Not moved: left as it is, for the run to hold.
+    Held,
+}
+
 /// Renames `p` to `<p>.<tag>` (with the time, then a count, appended while that is
-/// taken), keeping it for the operator to inspect or load by path. Returns where it went.
+/// taken), keeping it for the operator to inspect or load by path.
 ///
 /// A link to a folder stays: the operator put the folder elsewhere (another disk), so the
 /// folder it points at is set aside beside itself there and made again, empty, for the
-/// link to lead to.
-pub(crate) fn set_aside(p: &Path, tag: &str) -> Option<PathBuf> {
-    let linked = fs::symlink_metadata(p).is_ok_and(|m| m.is_symlink())
-        && fs::metadata(p).is_ok_and(|m| m.is_dir());
-    if linked {
+/// link to lead to. An empty one has nothing to keep and stays as it is.
+pub(crate) fn set_aside(p: &Path, tag: &str) -> SetAside {
+    if linked_folder(p) {
         return set_target_aside(p, tag);
     }
-    let to = free_name(p, tag)?;
+    let Some(to) = free_name(p, tag) else {
+        return SetAside::Held;
+    };
     match fs::rename(p, &to) {
-        Ok(()) => Some(to),
+        Ok(()) => SetAside::Moved(to),
         Err(e) => {
             tracing::warn!("cannot set {} aside: {e}", p.display());
-            None
+            SetAside::Held
         }
     }
 }
 
+/// Whether `p` is a link to a folder.
+pub(crate) fn linked_folder(p: &Path) -> bool {
+    fs::symlink_metadata(p).is_ok_and(|m| m.is_symlink())
+        && fs::metadata(p).is_ok_and(|m| m.is_dir())
+}
+
 /// [`set_aside`] of the folder the link `link` points at.
-fn set_target_aside(link: &Path, tag: &str) -> Option<PathBuf> {
-    let target = match fs::canonicalize(link) {
-        Ok(t) => t,
-        Err(e) => {
+fn set_target_aside(link: &Path, tag: &str) -> SetAside {
+    let canonical = |p: &Path| {
+        fs::canonicalize(p).inspect_err(|e| {
             tracing::warn!("cannot set {} aside: {e}", link.display());
-            return None;
-        }
+        })
     };
-    let to = free_name(&target, tag)?;
+    let Ok(target) = canonical(link) else {
+        return SetAside::Held;
+    };
+    let Some(at) = link
+        .parent()
+        .and_then(|d| canonical(d).ok())
+        .zip(link.file_name())
+        .map(|(d, n)| d.join(n))
+    else {
+        return SetAside::Held;
+    };
+    // A link into one of its own folders (`autosave -> .`): moving that folder would take
+    // the link, and all beside it, along.
+    if at.starts_with(&target) {
+        tracing::warn!(
+            "not set aside: {} leads to {}, a folder it lies in",
+            link.display(),
+            target.display()
+        );
+        return SetAside::Held;
+    }
+    if fs::read_dir(&target).is_ok_and(|mut d| d.next().is_none()) {
+        tracing::info!(
+            "{} (linked from {}) is empty: nothing to set aside",
+            target.display(),
+            link.display()
+        );
+        return SetAside::Empty;
+    }
+    let Some(to) = free_name(&target, tag) else {
+        return SetAside::Held;
+    };
     if let Err(e) = fs::rename(&target, &to) {
         tracing::warn!(
             "cannot set {} (linked from {}) aside: {e}",
             target.display(),
             link.display()
         );
-        return None;
+        return SetAside::Held;
     }
     if let Err(e) = fs::create_dir(&target) {
         // The link would lead nowhere: put the folder back and hold it, as any folder
@@ -59,11 +105,16 @@ fn set_target_aside(link: &Path, tag: &str) -> Option<PathBuf> {
         );
         if let Err(e) = fs::rename(&to, &target) {
             tracing::error!("{} is left at {}: {e}", target.display(), to.display());
-            return Some(to);
+            return SetAside::Moved(to);
         }
-        return None;
+        return SetAside::Held;
     }
-    Some(to)
+    // Both renames on disk before anything is written through the link: a cut between
+    // them leaves the link to nothing, which the next start holds until the operator acts.
+    if let Some(parent) = target.parent() {
+        let _ = ac2_paths::sync_dir(parent);
+    }
+    SetAside::Moved(to)
 }
 
 /// The first free name of `<p>.<tag>`, `<p>.<tag>-<time>`, `<p>.<tag>-<time>-<n>`.
@@ -115,14 +166,15 @@ pub(crate) fn skip_restore(dir: &Path) -> Result<(), String> {
         At::Held(h, _) => return Err(h.autosave_reason()),
     }
     match set_aside(dir, "unrestored") {
-        Some(to) => {
+        SetAside::Moved(to) => {
             tracing::info!(
                 "autosave not restored (--no-restore); it is kept in {}",
                 to.display()
             );
             Ok(())
         }
-        None => {
+        SetAside::Empty => Ok(()),
+        SetAside::Held => {
             tracing::warn!(
                 "autosave not restored (--no-restore) and left in place; not written this run"
             );

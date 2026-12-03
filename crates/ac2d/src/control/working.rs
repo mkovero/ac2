@@ -585,7 +585,12 @@ impl Control {
             .map(|p| p.version)
             .filter(|v| *v != session::VERSION);
         let tag = found.map_or_else(|| "damaged".to_owned(), |v| format!("v{v}"));
-        let to = crate::autosave::set_aside(rd, &tag);
+        let to = match crate::autosave::set_aside(rd, &tag) {
+            crate::autosave::SetAside::Moved(to) => Some(to),
+            // A link to an empty folder: nothing there to recover or keep.
+            crate::autosave::SetAside::Empty => return,
+            crate::autosave::SetAside::Held => None,
+        };
         let reason = if to.is_some() {
             format!("{what}: not read, set aside; nothing to recover")
         } else {

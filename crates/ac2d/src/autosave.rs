@@ -55,8 +55,8 @@ use ac2_traces::session::{
 use ac2_traces::session::{Dropped, DroppedKind};
 
 use self::kept::Kept;
-use self::place::{At, at, manifests_there};
-pub(crate) use self::place::{Held, dangling, present, set_aside, skip_restore};
+use self::place::{At, at, linked_folder, manifests_there};
+pub(crate) use self::place::{Held, SetAside, dangling, present, set_aside, skip_restore};
 pub(crate) use self::rig_logs::RigLogs;
 use self::spl_files::SplFiles;
 pub(crate) use self::spl_files::{LogSpec, Resume};
@@ -423,13 +423,23 @@ pub(crate) fn restore_as(dir: &Path, kind: StateFile, instead: &str, held: &str)
         };
     }
     let (cur, prev) = (dir.join(MANIFEST), dir.join(PREV_MANIFEST));
-    let unreadable = |e: &SessionError| match ac2_paths::set_aside_damaged(dir) {
-        Ok(to) => Read {
+    // A link stays: the folder it leads to is set aside where it lies.
+    let damaged_aside = || match linked_folder(dir) {
+        true => set_aside(dir, "damaged"),
+        false => ac2_paths::set_aside_damaged(dir).map_or(SetAside::Held, SetAside::Moved),
+    };
+    let unreadable = |e: &SessionError| match damaged_aside() {
+        SetAside::Moved(to) => Read {
             restored: None,
             damage: vec![whole(kind, e, dir, Some(to), instead)],
             held: None,
         },
-        Err(_) => Read {
+        SetAside::Empty => Read {
+            restored: None,
+            damage: Vec::new(),
+            held: None,
+        },
+        SetAside::Held => Read {
             restored: None,
             damage: vec![whole(
                 kind,
@@ -470,7 +480,7 @@ pub(crate) fn restore_as(dir: &Path, kind: StateFile, instead: &str, held: &str)
     // previous one alone after a cut between a write's rename and its new manifest).
     let other = |found: u32| {
         let (d, h) = match set_aside(dir, &format!("v{found}")) {
-            Some(to) => (
+            SetAside::Moved(to) => (
                 Damage::other_version(
                     kind,
                     dir.to_owned(),
@@ -480,7 +490,8 @@ pub(crate) fn restore_as(dir: &Path, kind: StateFile, instead: &str, held: &str)
                 ),
                 None,
             ),
-            None => (
+            // An empty folder has no manifest to be of another version.
+            SetAside::Empty | SetAside::Held => (
                 Damage::other_version(
                     kind,
                     dir.to_owned(),

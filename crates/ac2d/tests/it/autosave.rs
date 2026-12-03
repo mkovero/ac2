@@ -20,7 +20,7 @@ const T: Duration = Duration::from_secs(10);
 /// The daemon's wait before writing again after a failed autosave write.
 const RETRY: Duration = Duration::from_secs(10);
 
-fn start(name: &str, dir: &Path, restore: bool) -> (Handle, ac2_audio::FakeBackend) {
+pub(crate) fn start(name: &str, dir: &Path, restore: bool) -> (Handle, ac2_audio::FakeBackend) {
     init_log();
     let backend = manual_rig();
     let mut cfg = config(backend.clone(), inproc(&unique(name)));
