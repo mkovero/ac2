@@ -154,8 +154,11 @@ rig logs format and no rig meter log. Compare with
 format (rig-logs/logs.json) 1 (expected; was no file)`, the set-aside report `ok … (expected
 by --expect-rig-logs-format 1)` and `ok: new set-aside data:rig-logs.session-v<N> (expected by
 --allow-new)`, and one `DIFF` per rig meter with a log, `rig meter K (<name>) log file, none →
-spl/<new>.csv`: the new log, which is the point of this deploy; note it in the deploy log. Any
-other `DIFF` is not expected. Should the folder not be moved (`rig logs, … → held this run`),
+spl/<new>.csv`: the new log, which is the point of this deploy; note it in the deploy log. That
+line is a `DIFF` only once the new log has a file at compare time (the stream reopened and the
+meter logging); before that the meter reads `NOT CHECKED` (no file named for it before or
+after): rerun the compare a few seconds later. Any other `DIFF` is not expected. The two flags
+are for this one deploy only: a later deploy that passes them hides a real change. Should the folder not be moved (`rig logs, … → held this run`),
 the meters run without a log: move `rig-logs` away by hand with the daemon stopped and
 start it again. A session format change in a later build leaves `rig-logs` alone.
 
@@ -390,6 +393,10 @@ fresh `rig.json`: the converted file replaces it.
    verify as above.
 
 ### Deploying PROTO 107 (one time)
+
+*A record of the deploy done on 2026-11-30 (deploy log), not a procedure to repeat: the
+converter's `--logs` it describes no longer exists. A log of an older version is now set aside
+by the daemon, and that meter starts a new log.*
 
 PROTO 107 carries three features: tracked clocks (a free-running remote interface such as the
 CM4's USB mic resampled on the taking rig, `docs/design/tracked-clocks.md`), Art-Net from port
@@ -628,7 +635,9 @@ the SPL and band logs, the authorized-clients grammar.
 the daemon's user with its environment (copy `tools/proto-next/convert.py` to the host), with
 the options of the oldest round the host missed:
 
-- a 106 host: as in the 107 round, `--rig`, `--recordings` and `--logs`
+- a 106 host: as in the 107 round, `--rig` and `--recordings`; its SPL and band logs are of
+  an older version, which the converter no longer converts (`--logs` is gone): the daemon sets
+  them aside and the meters start new logs
 - a 107 or 108 host: `--rig` and `--recordings` (pupu and ketunkolo, as mui:
   `python3 convert.py --rig ~/.config/ac2/rig.json --recordings ~/.local/share/ac2/recordings`;
   the meters: `sudo -u ac2 XDG_RUNTIME_DIR=/run/user/$(id -u ac2) python3 convert.py --rig /home/ac2/.config/ac2/rig.json --recordings /home/ac2/.local/share/ac2/recordings`, then `sync`)

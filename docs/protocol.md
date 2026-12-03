@@ -3640,11 +3640,12 @@ folder. The meters, their names, inputs and settings are `rig.json`'s, and a log
 its own file's (§7.4), so neither a session format nor a log format change touches this
 manifest: its version changes only with its own shape. A write renames `logs.json` to
 `logs.prev.json` and puts the new one in place, as the autosave does; a damaged `logs.json` is
-renamed `logs.json.damaged` and `logs.prev.json` read. A folder of another rig logs version
-is set aside whole as `<dir>.v<N>`, a damaged one as `<dir>.damaged`. A folder with a
+renamed `logs.json.damaged-<time>` and `logs.prev.json` read. A folder of another rig logs
+version is set aside whole as `<dir>.v<N>`, a damaged one as `<dir>.damaged` (`-<time>`
+appended to either name when it is taken). A folder with a
 `session.json` and no `logs.json` (the rig logs in the session format, before they had a
 format of their own) is not read: it is set aside whole once as `<dir>.session-v<N>` (`<N>`
-its session format), reported in `rig.damaged_files` (kind `rig_logs`, cause `other_version`
+its session format; `-<time>` appended when that name is taken), reported in `rig.damaged_files` (kind `rig_logs`, cause `other_version`
 with `found` 0 and `reads` 1), and the rig meters start new logs; one whose `session.json` does
 not read is set aside as damaged. Either is held (`autosave.rig_logs_held`) when it cannot be
 moved.
