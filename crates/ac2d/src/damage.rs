@@ -60,11 +60,6 @@ impl Damage {
         }
     }
 
-    /// Another version's file left where it was, which the run must not write over.
-    pub(crate) fn holds_in_place(&self) -> bool {
-        matches!(self.cause, Cause::OtherVersion { .. }) && self.set_aside_as.is_none()
-    }
-
     /// Logs it: damage as an error (something the operator should know about the morning
     /// after), another version as a warning in its own words, as nothing is wrong with it.
     pub(crate) fn log(&self) {

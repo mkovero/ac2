@@ -52,6 +52,18 @@ impl Control {
         }
     }
 
+    /// No autosave this run: its folder is not out of the way and is not this run's to
+    /// write. Drops the autosaver, whose writer has written nothing yet.
+    fn hold_autosave(&mut self, reason: &str) {
+        self.autosave = None;
+        self.set_autosave(
+            AutosaveState::OffThisRun {
+                reason: reason.to_owned(),
+            },
+            None,
+        );
+    }
+
     /// Loads the autosave (disarmed, as `file.load`; the audio device is not opened), or
     /// with `--no-restore` moves it aside.
     pub(super) fn start_autosave(&mut self) {
@@ -62,32 +74,32 @@ impl Control {
         };
         self.clear_staging();
         if !self.restore {
-            autosave::skip_restore(&dir);
+            if !autosave::skip_restore(&dir) {
+                self.hold_autosave(
+                    "autosave folder not moved (--no-restore); move it, restart ac2d",
+                );
+            }
             self.start_working(false);
             return;
         }
-        let (restored, damage) = autosave::restore(&dir);
+        let autosave::Read {
+            restored,
+            damage,
+            held,
+        } = autosave::restore(&dir);
         // A restore that left anything out (a file set aside) names on disk what the
         // session no longer holds: the meter's new log goes unnamed until it is written.
         let whole = damage.is_empty();
-        let held = damage.iter().any(crate::damage::Damage::holds_in_place);
         for d in damage {
             self.note_damage(d);
         }
-        if held {
-            // Another version's session left in place: no write, sweep or move goes there
-            // this run (the writer, which has written nothing, goes with the autosaver).
-            self.autosave = None;
-            self.set_autosave(
-                AutosaveState::OffThisRun {
-                    reason: format!(
-                        "{} holds a session of another format version that could not be set \
-                         aside; move it away and restart ac2d",
-                        dir.display()
-                    ),
-                },
-                None,
-            );
+        if let Some(h) = held {
+            self.hold_autosave(match h {
+                autosave::Held::OtherVersion => {
+                    "autosave folder of another format; move it away, restart ac2d"
+                }
+                autosave::Held::Damaged => "autosave folder unreadable; move it away, restart ac2d",
+            });
             self.start_working(false);
             return;
         }

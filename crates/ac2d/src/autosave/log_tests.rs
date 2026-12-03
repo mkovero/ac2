@@ -97,7 +97,7 @@ fn keys_clocks_and_offsets_read_back_from_disk_with_the_mark_beside() {
 
     let text = fs::read_to_string(&path).expect("log");
     assert!(text.contains("2027-01-01T00:00:00.000Z"), "{text}");
-    let r = restore(&dir).0.expect("restore");
+    let r = restore(&dir).restored.expect("restore");
     let back = &r.data.spl_logs[0];
     assert_eq!(back.rows, spl);
     assert_eq!(back.bands.len(), bands.len());
@@ -150,7 +150,11 @@ fn a_log_of_another_version_is_set_aside_by_its_version() {
     );
     fs::write(&path, &old).expect("older");
 
-    let (r, damage) = restore(&dir);
+    let super::Read {
+        restored: r,
+        damage,
+        ..
+    } = restore(&dir);
     let r = r.expect("restore");
     assert!(r.data.spl_logs.is_empty(), "the meter starts a new log");
     assert_eq!(damage.len(), 1, "{damage:?}");

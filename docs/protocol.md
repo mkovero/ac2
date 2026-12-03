@@ -3632,9 +3632,10 @@ is kept in memory.
 The `autosave` entity: `off` (no autosave directory), `saved` (the disk holds the current
 state; `saved_at` nil until the first write), `pending` (a change is waiting or being
 written), `failed{reason}` (the last write failed; shown until a write succeeds, retried
-10 s later), `off_this_run{reason}` (the directory holds a session of another format version
-that could not be set aside: nothing is written into it, deleted or moved until it is moved
-away and ac2d restarted; listed in `rig.damaged_files` too). `saved_at` is when the autosave on disk was written (after a restore, when the
+10 s later), `off_this_run{reason}` (the directory is not out of the way and was not read: of another
+format version or damaged and could not be set aside, or not moved for `--no-restore`;
+nothing is written into it, deleted or moved until it is moved away and ac2d restarted; a
+set-aside failure is listed in `rig.damaged_files` too; `reason` is short and names no path). `saved_at` is when the autosave on disk was written (after a restore, when the
 restored one was). Status changes are ordinary events, so they bump `rev`.
 
 `log_failures` lists the SPL meters' log files the daemon cannot write at the moment, each

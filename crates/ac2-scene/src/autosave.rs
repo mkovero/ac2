@@ -86,7 +86,7 @@ pub fn autosave_label(
         AutosaveState::OffThisRun { reason } => AutosaveLabel {
             text: "autosave off".to_owned(),
             tone: AutosaveTone::Warning,
-            detail: format!("Autosave off for this run: {reason}."),
+            detail: format!("Off this run: {reason}."),
         },
     })
 }
@@ -516,8 +516,7 @@ mod tests {
     /// Off for the run, the folder another version's: a warning saying why in full.
     #[test]
     fn off_this_run_is_a_warning_with_the_reason() {
-        let reason = "/a/autosave holds a session of another format version that could not be \
-                      set aside; move it away and restart ac2d";
+        let reason = "autosave folder of another format; move it away, restart ac2d";
         let l = autosave_label(
             &at(
                 AutosaveState::OffThisRun {
@@ -531,7 +530,8 @@ mod tests {
         .expect("label");
         assert_eq!(l.text, "autosave off");
         assert_eq!(l.tone, AutosaveTone::Warning);
-        assert_eq!(l.detail, format!("Autosave off for this run: {reason}."));
+        assert_eq!(l.detail, format!("Off this run: {reason}."));
+        assert!(l.detail.chars().count() <= 80, "{}", l.detail);
     }
 
     #[test]

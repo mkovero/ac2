@@ -538,13 +538,18 @@ pub struct Peek {
 /// holds no readable `ac2-session` manifest. For a refusal to name, and to recognise a
 /// session before writing over it.
 pub fn peek(dir: &Path) -> Option<Peek> {
+    peek_named(dir, MANIFEST)
+}
+
+/// [`peek`] at the manifest named `name` in `dir` (the current or the previous one).
+pub fn peek_named(dir: &Path, name: &str) -> Option<Peek> {
     #[derive(Deserialize)]
     struct Head {
         format: String,
         version: u32,
         saved_at: Option<WallNs>,
     }
-    let b = fs::read(dir.join(MANIFEST)).ok()?;
+    let b = fs::read(dir.join(name)).ok()?;
     let h: Head = serde_json::from_slice(&b).ok()?;
     (h.format == FORMAT).then_some(Peek {
         version: h.version,

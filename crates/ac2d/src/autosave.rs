@@ -138,7 +138,7 @@ pub(crate) fn set_aside(p: &Path, tag: &str) -> Option<PathBuf> {
     match fs::rename(p, &to) {
         Ok(()) => Some(to),
         Err(e) => {
-            tracing::warn!("autosave: cannot set {} aside: {e}", p.display());
+            tracing::warn!("cannot set {} aside: {e}", p.display());
             None
         }
     }
@@ -146,17 +146,28 @@ pub(crate) fn set_aside(p: &Path, tag: &str) -> Option<PathBuf> {
 
 /// Moves the autosave out of the way for a `--no-restore` start: to `<dir>.unrestored`,
 /// replacing an older one, so that the work is still on disk (`session load <path>`).
-pub(crate) fn skip_restore(dir: &Path) {
+/// Whether `dir` is out of the way (or was never there): when not, it is not this run's to
+/// write.
+pub(crate) fn skip_restore(dir: &Path) -> bool {
     if !dir.exists() {
-        return;
+        return true;
     }
     let to = sibling(dir, "", ".unrestored");
     match remove_dir(&to).and_then(|()| rename(dir, &to)) {
-        Ok(()) => tracing::info!(
-            "autosave not restored (--no-restore); it is kept in {}",
-            to.display()
-        ),
-        Err(e) => tracing::warn!("autosave not restored (--no-restore); {e}"),
+        Ok(()) => {
+            tracing::info!(
+                "autosave not restored (--no-restore); it is kept in {}",
+                to.display()
+            );
+            true
+        }
+        Err(e) => {
+            tracing::warn!(
+                "autosave not restored (--no-restore) and left in place ({e}); not written \
+                 this run"
+            );
+            false
+        }
     }
 }
 
@@ -207,7 +218,7 @@ fn move_aside(dir: &Path, rel: &str, into: &Path, tag: &str) -> std::io::Result<
         })
         .or_else(|e| {
             tracing::warn!(
-                "autosave: cannot move {} to {}: {e}; set aside where it is",
+                "cannot move {} to {}: {e}; set aside where it is",
                 from.display(),
                 into.display()
             );
@@ -249,7 +260,7 @@ pub(crate) fn set_logs_aside(dir: &Path, rels: &[String], why: Aside) -> Vec<(St
         .filter_map(|r| match move_aside(dir, r, &into, why.tag()) {
             Ok(to) => Some((r.clone(), to)),
             Err(e) => {
-                tracing::warn!("autosave: cannot set {} aside: {e}", dir.join(r).display());
+                tracing::warn!("cannot set {} aside: {e}", dir.join(r).display());
                 None
             }
         })
@@ -329,9 +340,16 @@ pub(crate) fn set_dropped_aside(dir: &Path, dropped: Vec<Dropped>) -> Vec<Damage
             let (set_aside_as, what) = match moved {
                 Ok(to) => (Some(to), "left out"),
                 Err(_) if !from.exists() => (None, "left out"),
+                // Renaming it where it lies failed: its folder refuses changes, and so the
+                // sweep's removal of a file no manifest names. The meter starts a new file.
                 Err(e) => {
-                    tracing::warn!("autosave: cannot set {} aside: {e}", from.display());
-                    (None, "left out (it could not be set aside)")
+                    tracing::warn!("cannot set {} aside: {e}", from.display());
+                    (
+                        None,
+                        "left out; it could not be moved or renamed and stays where it is while \
+                         its folder refuses changes (a later write may remove it once the folder \
+                         accepts them)",
+                    )
                 }
             };
             let what = match d.kind {
@@ -395,7 +413,7 @@ fn note_torn_tails(dir: &Path, logs: &[SplLogOnDisk]) {
 /// [`set_dropped_aside`]). What was damaged comes back beside the autosave. An item that
 /// reads but that a load refuses is the control thread's to take out (its `salvage`, then
 /// [`keep_set_aside`]).
-pub(crate) fn restore(dir: &Path) -> (Option<Restored>, Vec<Damage>) {
+pub(crate) fn restore(dir: &Path) -> Read {
     restore_as(
         dir,
         StateFile::Autosave,
@@ -404,43 +422,82 @@ pub(crate) fn restore(dir: &Path) -> (Option<Restored>, Vec<Damage>) {
     )
 }
 
+/// A session folder that is not out of the way and was not read: nothing may write into
+/// it for the run, as a write keeps only the files its own manifest or the previous one
+/// names, and neither names what this build could not read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Held {
+    /// Its manifest is of another format version.
+    OtherVersion,
+    /// No manifest of it could be read.
+    Damaged,
+}
+
+/// What a start read from a session folder ([`restore_as`]).
+pub(crate) struct Read {
+    pub(crate) restored: Option<Restored>,
+    pub(crate) damage: Vec<Damage>,
+    /// The whole folder left in place unread: the run must not write there.
+    pub(crate) held: Option<Held>,
+}
+
 /// [`restore`], a directory set aside whole (damaged, or of another version) reported as
-/// `kind`, with `instead`: what the start does without it. A directory of another version
-/// that cannot be renamed aside is left as it is ([`held_in_place`], `held`: what the run
-/// does without writing there); its entry says so ([`Damage::holds_in_place`]).
-pub(crate) fn restore_as(
-    dir: &Path,
-    kind: StateFile,
-    instead: &str,
-    held: &str,
-) -> (Option<Restored>, Vec<Damage>) {
+/// `kind`, with `instead`: what the start does without it. A directory that cannot be
+/// renamed aside is left as it is and [`Read::held`] says so; `held` is what the run does
+/// without writing there, for its entry.
+pub(crate) fn restore_as(dir: &Path, kind: StateFile, instead: &str, held: &str) -> Read {
     let (cur, prev) = (dir.join(MANIFEST), dir.join(PREV_MANIFEST));
     if !cur.exists() && !prev.exists() {
         // Nothing, or the SPL logs of a first write that never completed.
-        return (None, Vec::new());
+        return Read {
+            restored: None,
+            damage: Vec::new(),
+            held: None,
+        };
     }
     let restored = |data, from, logs: Vec<SplLogOnDisk>, dropped| {
         note_torn_tails(dir, &logs);
-        let damage = set_dropped_aside(dir, dropped);
-        (Some(Restored { data, from, logs }), damage)
+        Read {
+            damage: set_dropped_aside(dir, dropped),
+            restored: Some(Restored { data, from, logs }),
+            held: None,
+        }
     };
-    let e = match session::load_lenient(dir, MANIFEST) {
-        Ok((data, logs, dropped)) => return restored(data, cur, logs, dropped),
-        Err(SessionError::Version { found, .. }) => {
-            // Not damage: another build's autosave, kept for it.
-            let d = match set_aside(dir, &format!("v{found}")) {
-                Some(to) => Damage::other_version(
+    // Not damage: another build's session, kept for it whichever manifest says so (the
+    // previous one alone after a cut between a write's rename and its new manifest).
+    let other = |found: u32| {
+        let (d, h) = match set_aside(dir, &format!("v{found}")) {
+            Some(to) => (
+                Damage::other_version(
                     kind,
                     dir.to_owned(),
                     Some(to),
                     (found, session::VERSION),
                     instead.to_owned(),
                 ),
-                None => held_in_place(kind, dir, found, instead, held),
-            };
-            d.log();
-            return (None, vec![d]);
+                None,
+            ),
+            None => (
+                Damage::other_version(
+                    kind,
+                    dir.to_owned(),
+                    None,
+                    (found, session::VERSION),
+                    format!("{instead}; left in place and never written over; {held}"),
+                ),
+                Some(Held::OtherVersion),
+            ),
+        };
+        d.log();
+        Read {
+            restored: None,
+            damage: vec![d],
+            held: h,
         }
+    };
+    let e = match session::load_lenient(dir, MANIFEST) {
+        Ok((data, logs, dropped)) => return restored(data, cur, logs, dropped),
+        Err(SessionError::Version { found, .. }) => return other(found),
         Err(e) => e,
     };
     match session::load_lenient(dir, PREV_MANIFEST) {
@@ -451,35 +508,31 @@ pub(crate) fn restore_as(
                 let to = ac2_paths::set_aside_damaged(&cur).ok();
                 damage.push(whole(kind, &e, &cur, to, "restored the previous manifest"));
             }
-            let (r, more) = restored(data, prev, logs, dropped);
-            damage.extend(more);
-            (r, damage)
+            let mut r = restored(data, prev, logs, dropped);
+            damage.append(&mut r.damage);
+            r.damage = damage;
+            r
         }
-        Err(_) => {
-            let to = ac2_paths::set_aside_damaged(dir).ok();
-            (None, vec![whole(kind, &e, dir, to, instead)])
-        }
+        Err(SessionError::Version { found, .. }) => other(found),
+        Err(_) => match ac2_paths::set_aside_damaged(dir) {
+            Ok(to) => Read {
+                restored: None,
+                damage: vec![whole(kind, &e, dir, Some(to), instead)],
+                held: None,
+            },
+            Err(_) => Read {
+                restored: None,
+                damage: vec![whole(
+                    kind,
+                    &e,
+                    dir,
+                    None,
+                    &format!("{instead}; left in place and never written over; {held}"),
+                )],
+                held: Some(Held::Damaged),
+            },
+        },
     }
-}
-
-/// The entry for a session directory of format `found` that could not be renamed aside.
-/// It is left whole: a write keeps only the files its own manifest or the previous one
-/// names, and a manifest of another version names nothing this build reads, so a single
-/// write would delete its logs and traces. Nothing writes there for the run (`held`).
-pub(crate) fn held_in_place(
-    kind: StateFile,
-    dir: &Path,
-    found: u32,
-    instead: &str,
-    held: &str,
-) -> Damage {
-    Damage::other_version(
-        kind,
-        dir.to_owned(),
-        None,
-        (found, session::VERSION),
-        format!("{instead}; left in place and never written over; {held}"),
-    )
 }
 
 /// Writes the items a restore took out of the autosave in `dir` (`aside`) as a session of

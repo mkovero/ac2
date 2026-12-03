@@ -20,8 +20,7 @@ use std::path::{Path, PathBuf};
 use ac2_proto::model::StateFile;
 use ac2_traces::session::{self, Session as SessionData};
 
-use super::{Fingerprint, Job, LogSpec, Restored, Writer};
-use crate::damage::Damage;
+use super::{Fingerprint, Job, LogSpec, Writer};
 
 /// What a start does without the directory's logs.
 const STARTED: &str = "the rig meters' logs and Leq windows start anew";
@@ -55,16 +54,27 @@ impl RigLogs {
 
     /// What the directory holds, read at start (a damaged one is set aside, never
     /// deleted, as is a damaged log file), and what was damaged.
-    pub(crate) fn read(&self) -> (Option<Restored>, Vec<Damage>) {
+    pub(crate) fn read(&self) -> super::Read {
         // The meters come from the rig settings: a directory of another version costs only
         // their history.
         super::restore_as(&self.dir, StateFile::RigLogs, STARTED, HELD)
     }
 
-    /// Whether the directory holds a session of another format version: a start without
-    /// rig meters reads nothing there, but a meter made later would write over it.
-    pub(crate) fn of_other_version(&self) -> bool {
-        session::peek(&self.dir).is_some_and(|p| p.version != session::VERSION)
+    /// Whether the directory holds a manifest this build would not read as its own (of
+    /// another format version, or unreadable): a start without rig meters reads nothing
+    /// there, but a meter made later would write over it. The previous manifest speaks
+    /// when the current one is gone, as it does for a read.
+    pub(crate) fn not_this_builds(&self) -> bool {
+        let readable = |name| {
+            session::peek_named(&self.dir, name).is_some_and(|p| p.version == session::VERSION)
+        };
+        if self.dir.join(session::MANIFEST).exists() {
+            !readable(session::MANIFEST)
+        } else if self.dir.join(session::PREV_MANIFEST).exists() {
+            !readable(session::PREV_MANIFEST)
+        } else {
+            false
+        }
     }
 
     /// At the start, before [`restored`](Self::restored): sets aside the files in `spl/`

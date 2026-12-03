@@ -69,15 +69,16 @@ pub(crate) fn meters(h: Handle, backend: &ac2_audio::FakeBackend) -> State {
 
 /// [`meters`], the meters `also` (already running) logging too.
 fn meters_with(h: Handle, backend: &ac2_audio::FakeBackend, also: &[MeasId]) -> State {
-    meters_for(h, backend, also, 0.0)
+    meters_for(h, backend, also, Duration::ZERO)
 }
 
-/// [`meters_with`], metering `more_s` seconds of audio more before the state is taken.
+/// [`meters_with`], the daemon left running `linger` longer (real time, as the autosave's
+/// wait is) before the state is taken.
 pub(crate) fn meters_for(
     h: Handle,
     backend: &ac2_audio::FakeBackend,
     also: &[MeasId],
-    more_s: f64,
+    linger: Duration,
 ) -> State {
     let (mut c, sub) = connect(&h, &[]);
     c.ok(Command::StreamOpen {
@@ -103,9 +104,7 @@ pub(crate) fn meters_for(
         assert!(Instant::now() < deadline, "the start never metered");
         run(&mut d, 0.5);
     }
-    if more_s > 0.0 {
-        run(&mut d, more_s);
-    }
+    std::thread::sleep(linger);
     let st = c.state();
     drop((c, sub));
     shutdown_driving(h, Some(d));

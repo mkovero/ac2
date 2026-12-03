@@ -55,6 +55,8 @@ pub(crate) struct RigMeas {
     logs: Option<RigLogs>,
     /// The next attempt of the monitor at start to open the audio, and its number.
     pub(super) retry: Option<(Instant, u32)>,
+    /// The log directory left in place unread at start: the meters keep no log this run.
+    pub(super) held: Option<crate::autosave::Held>,
 }
 
 impl RigMeas {
@@ -77,6 +79,7 @@ impl RigMeas {
             stream: s.monitor_stream.clone(),
             logs,
             retry: None,
+            held: None,
         }
     }
 
@@ -405,53 +408,43 @@ impl Control {
         Ok(())
     }
 
-    /// Notes what the read of the rig logs reported. A directory of another version left in
-    /// place is never written: the meters run without logs for the run (dropping the
-    /// writer, which has written nothing yet).
-    fn hold_rig_logs(&mut self, damage: Vec<crate::damage::Damage>) {
-        if damage.iter().any(crate::damage::Damage::holds_in_place) {
+    /// The rig logs as read, their damage noted. A directory left in place unread is
+    /// never written: the meters run without logs for the run (dropping the writer, which
+    /// has written nothing yet).
+    fn read_rig_logs(&mut self) -> Option<crate::autosave::Restored> {
+        let r = self.rig.meas.logs.as_ref().map(RigLogs::read)?;
+        if r.held.is_some() {
             self.rig.meas.logs = None;
+            self.rig.meas.held = r.held;
         }
-        for d in damage {
+        for d in r.damage {
             self.note_damage(d);
         }
+        r.restored
     }
 
     /// Daemon start, before the autosave restore: the rig meters from the rig settings,
     /// with their logs from the rig log directory.
     pub(super) fn load_rig_meas(&mut self) {
         if !self.has_rig_meters() {
-            // Another version's directory is set aside as with meters: a meter made later
-            // writes the directory.
-            if self
+            // A directory this build would not read as its own is set aside (or held) as
+            // with meters: a meter made later writes the directory.
+            let foreign = self
                 .rig
                 .meas
                 .logs
                 .as_ref()
-                .is_some_and(RigLogs::of_other_version)
-            {
-                let (_, damage) = self
-                    .rig
-                    .meas
-                    .logs
-                    .as_ref()
-                    .map(RigLogs::read)
-                    .unwrap_or_default();
-                self.hold_rig_logs(damage);
+                .is_some_and(RigLogs::not_this_builds);
+            if foreign {
+                self.read_rig_logs();
             }
             return;
         }
         let saved = self.rig.meas.saved.clone();
-        let (read, damage) = self
-            .rig
-            .meas
-            .logs
-            .as_ref()
-            .map(RigLogs::read)
-            .unwrap_or_default();
+        let before = self.damaged.len();
+        let read = self.read_rig_logs();
         // A directory set aside whole says why in its damage entry.
-        let found_none = damage.is_empty();
-        self.hold_rig_logs(damage);
+        let found_none = self.damaged.len() == before;
         // Out while the meters load: their logs are handed over once, with where their
         // files stand.
         let mut logs = self.rig.meas.logs.take();
