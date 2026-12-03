@@ -703,7 +703,6 @@ fn a_viewer_deletes_nothing_and_an_operator_reads_base_names() {
 /// without the directories the state files lie in; the local pair reads them whole.
 #[test]
 fn a_network_client_reads_no_host_paths_in_reasons() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let (config, data) = (dir.path().join("config"), dir.path().join("data"));
     std::fs::create_dir_all(&config).unwrap();
@@ -733,7 +732,7 @@ fn a_network_client_reads_no_host_paths_in_reasons() {
     let mut host = rig.local();
     let mut phone = rig.ctrl(&rig.phone);
     // A write that fails: the autosave's folder (set aside) cannot be made again.
-    std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let ro = ReadOnly::new(&data);
     let held = std::fs::create_dir(data.join("probe")).is_err();
     if held {
         host.ok(Command::MeasCreate {
@@ -765,7 +764,7 @@ fn a_network_client_reads_no_host_paths_in_reasons() {
     };
     let local = reasons(&host.state());
     let net = reasons(&phone.state());
-    std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o755)).unwrap();
+    drop(ro);
     let kinds: Vec<_> = host
         .state()
         .rig
@@ -791,4 +790,22 @@ fn a_network_client_reads_no_host_paths_in_reasons() {
         assert!(net.len() >= 3, "{net:?}");
     }
     rig.h.shutdown();
+}
+
+/// `dir` read-only while held; writable again when dropped, a failed assertion included.
+struct ReadOnly<'a>(&'a Path);
+
+impl<'a> ReadOnly<'a> {
+    fn new(dir: &'a Path) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        Self(dir)
+    }
+}
+
+impl Drop for ReadOnly<'_> {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(self.0, std::fs::Permissions::from_mode(0o755));
+    }
 }

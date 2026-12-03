@@ -845,12 +845,13 @@ def cmp_autosave(r, args, sb, sa):
     elif a["type"] == "off" and b["type"] != "off":
         r.diff("autosave", b["type"], "off")
         same = False
-    if a["rig_logs_held"] is None:
+    if a.get("rig_logs_held") is None:
         r.not_checked("autosave", "rig logs", "after: `state dump`: no `autosave.rig_logs_held`")
         return
     # The rig meters' history not written this run (its folder not out of the way).
     if a["rig_logs_held"]:
-        r.diff("rig logs", "written" if not b["rig_logs_held"] else "held", "held this run")
+        before = {None: "not stated", False: "written", True: "held"}[b.get("rig_logs_held")]
+        r.diff("rig logs", before, "held this run")
         same = False
     if same:
         r.ok(f"autosave {a['type']}")
