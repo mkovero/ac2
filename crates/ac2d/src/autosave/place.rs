@@ -5,8 +5,6 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use ac2_traces::session::{MANIFEST, PREV_MANIFEST};
-
 use super::{sibling, unmoved};
 
 /// What [`set_aside`] did.
@@ -252,9 +250,9 @@ pub(crate) fn present(p: &Path) -> io::Result<bool> {
     }
 }
 
-/// Whether `dir` holds a manifest of either name; an error when something is at `dir`
-/// that cannot be looked into as a directory.
-pub(super) fn manifests_there(dir: &Path) -> io::Result<bool> {
+/// Whether `dir` holds a manifest of any of the `names`; an error when something is at
+/// `dir` that cannot be looked into as a directory.
+pub(super) fn manifests_there(dir: &Path, names: &[&str]) -> io::Result<bool> {
     if !present(dir)? {
         return Ok(false);
     }
@@ -264,5 +262,10 @@ pub(super) fn manifests_there(dir: &Path) -> io::Result<bool> {
             "not a directory",
         ));
     }
-    Ok(present(&dir.join(MANIFEST))? || present(&dir.join(PREV_MANIFEST))?)
+    for n in names {
+        if present(&dir.join(n))? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }

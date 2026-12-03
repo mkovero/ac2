@@ -54,10 +54,10 @@ use ac2_traces::session::{
 };
 use ac2_traces::session::{Dropped, DroppedKind};
 
-use self::kept::Kept;
+use self::kept::{Kept, OnDisk, Saving};
 use self::place::{At, at, linked_folder, manifests_there};
 pub(crate) use self::place::{Held, SetAside, dangling, present, set_aside, skip_restore};
-pub(crate) use self::rig_logs::RigLogs;
+pub(crate) use self::rig_logs::{Fingerprint as RigLogsFingerprint, RigLogs};
 use self::spl_files::SplFiles;
 pub(crate) use self::spl_files::{LogSpec, Resume};
 use crate::control::ControlMsg;
@@ -99,7 +99,7 @@ pub(crate) fn write(
     data: &SessionData,
     linked: &[SavedSplLogFile],
 ) -> Result<Manifest, SessionError> {
-    let keep = unmoved::keep(dir)?;
+    let keep = unmoved::keep(dir, MANIFEST)?;
     let m = session::save_autosave(dir, data, linked, &keep)?;
     #[cfg(unix)]
     if let Some(parent) = dir.parent()
@@ -111,9 +111,9 @@ pub(crate) fn write(
     Ok(m)
 }
 
-/// An autosave read back.
-pub(crate) struct Restored {
-    pub(crate) data: SessionData,
+/// A session folder read back: the autosave (`D`, a session), or the rig logs (their logs).
+pub(crate) struct Restored<D = SessionData> {
+    pub(crate) data: D,
     /// The manifest it came from.
     pub(crate) from: PathBuf,
     /// Where its SPL logs were read from, to append to them.
@@ -123,7 +123,7 @@ pub(crate) struct Restored {
 /// Damage found by [`restore`] for an unreadable whole (`path`, `to`).
 fn whole(
     kind: StateFile,
-    e: &SessionError,
+    e: &dyn std::fmt::Display,
     path: &Path,
     to: Option<PathBuf>,
     what: &str,
@@ -356,10 +356,62 @@ fn note_torn_tails(dir: &Path, logs: &[SplLogOnDisk]) {
 pub(crate) fn restore(dir: &Path) -> Read {
     restore_as(
         dir,
-        StateFile::Autosave,
-        "started with an empty session",
-        "the session is not autosaved until the folder is moved away and ac2d restarted",
+        &Folder {
+            kind: StateFile::Autosave,
+            instead: "started with an empty session",
+            held: "the session is not autosaved until the folder is moved away and ac2d restarted",
+            manifest: MANIFEST,
+            prev: PREV_MANIFEST,
+            reads: session::VERSION,
+            load: |dir, name| {
+                session::load_lenient(dir, name).map_err(|e| match e {
+                    SessionError::Version { found, .. } => Unread::Version(found),
+                    e => Unread::Damaged(e.to_string()),
+                })
+            },
+            foreign: |_| Ok(None),
+        },
     )
+}
+
+/// A session folder [`restore_as`] reads: what it is, its manifests and how they read.
+pub(crate) struct Folder<D> {
+    /// What it is reported as.
+    pub(crate) kind: StateFile,
+    /// What a start does without it.
+    pub(crate) instead: &'static str,
+    /// What a run does without writing there.
+    pub(crate) held: &'static str,
+    /// Its manifest, and the previous one.
+    pub(crate) manifest: &'static str,
+    pub(crate) prev: &'static str,
+    /// The manifest version this build reads.
+    pub(crate) reads: u32,
+    /// Reads the folder by the manifest named.
+    pub(crate) load: Load<D>,
+    /// With neither manifest there, whether the folder is one of another format.
+    pub(crate) foreign: fn(&Path) -> std::io::Result<Option<Foreign>>,
+}
+
+/// What a [`Folder`] read gives: the data, where the logs were read from, what was left out.
+pub(crate) type Load<D> = fn(&Path, &str) -> Result<(D, Vec<SplLogOnDisk>, Vec<Dropped>), Unread>;
+
+/// Why a manifest did not read.
+pub(crate) enum Unread {
+    /// Of this format, another version.
+    Version(u32),
+    /// Damaged, or not there.
+    Damaged(String),
+}
+
+/// A folder of another format at a session folder's path.
+pub(crate) struct Foreign {
+    /// The set-aside name's tag.
+    pub(crate) tag: String,
+    /// Its version in the folder's own versions (`found` of the entry).
+    pub(crate) found: u32,
+    /// What it is, for the entry.
+    pub(crate) what: String,
 }
 
 /// The working state's file, beside an autosave's (or a recovery copy's) manifest.
@@ -368,7 +420,11 @@ pub(crate) const WORKING_FILE: &str = "working.json";
 /// What an entry of a file left in place says once a later try set it aside after all.
 pub(crate) fn set_aside_later(reason: &str) -> String {
     let mut r = reason.replace(STAYS, "it was set aside where it lies later in the run");
-    for (name, what) in [(MANIFEST, "the manifest"), (WORKING_FILE, "it")] {
+    for (name, what) in [
+        (MANIFEST, "the manifest"),
+        (ac2_traces::rig_logs::MANIFEST, "the manifest"),
+        (WORKING_FILE, "it"),
+    ] {
         r = r.replace(
             &stays_in_place(name, what),
             &format!("the damaged {name} was set aside later in the run"),
@@ -392,18 +448,18 @@ pub(crate) const REPLACED_STAYS: &str = "not read and left in place, never repla
      New or Open this run keeps its copy of unsaved changes in memory only";
 
 /// What a start read from a session folder ([`restore_as`]).
-pub(crate) struct Read {
-    pub(crate) restored: Option<Restored>,
+pub(crate) struct Read<D = SessionData> {
+    pub(crate) restored: Option<Restored<D>>,
     pub(crate) damage: Vec<Damage>,
     /// The whole folder left in place unread: the run must not write there.
     pub(crate) held: Option<Held>,
 }
 
-/// [`restore`], a directory set aside whole (damaged, or of another version) reported as
-/// `kind`, with `instead`: what the start does without it. A directory that cannot be
-/// renamed aside is left as it is and [`Read::held`] says so; `held` is what the run does
-/// without writing there, for its entry.
-pub(crate) fn restore_as(dir: &Path, kind: StateFile, instead: &str, held: &str) -> Read {
+/// [`restore`] of `folder`, a directory set aside whole (damaged, or of another version or
+/// format) reported as its kind, with what the start does without it. A directory that
+/// cannot be renamed aside is left as it is and [`Read::held`] says so.
+pub(crate) fn restore_as<D>(dir: &Path, folder: &Folder<D>) -> Read<D> {
+    let (kind, instead, held) = (folder.kind, folder.instead, folder.held);
     unmoved::clear(dir);
     if let At::Held(h, why) = at(dir) {
         let d = Damage {
@@ -422,13 +478,13 @@ pub(crate) fn restore_as(dir: &Path, kind: StateFile, instead: &str, held: &str)
             held: Some(h),
         };
     }
-    let (cur, prev) = (dir.join(MANIFEST), dir.join(PREV_MANIFEST));
+    let (cur, prev) = (dir.join(folder.manifest), dir.join(folder.prev));
     // A link stays: the folder it leads to is set aside where it lies.
     let damaged_aside = || match linked_folder(dir) {
         true => set_aside(dir, "damaged"),
         false => ac2_paths::set_aside_damaged(dir).map_or(SetAside::Held, SetAside::Moved),
     };
-    let unreadable = |e: &SessionError| match damaged_aside() {
+    let unreadable = |e: &dyn std::fmt::Display| match damaged_aside() {
         SetAside::Moved(to) => Read {
             restored: None,
             damage: vec![whole(kind, e, dir, Some(to), instead)],
@@ -451,23 +507,16 @@ pub(crate) fn restore_as(dir: &Path, kind: StateFile, instead: &str, held: &str)
             held: Some(Held::Damaged),
         },
     };
-    match manifests_there(dir) {
-        // Nothing, or the SPL logs of a first write that never completed.
-        Ok(false) => {
-            return Read {
-                restored: None,
-                damage: Vec::new(),
-                held: None,
-            };
-        }
-        Ok(true) => {}
-        Err(e) => {
-            return unreadable(&SessionError::Io {
-                path: dir.to_owned(),
-                msg: format!("cannot read it: {e}"),
-            });
-        }
-    }
+    let cannot_read =
+        |e: std::io::Error| unreadable(&format!("{}: cannot read it: {e}", dir.display()));
+    let (there, foreign) = match manifests_there(dir, &[folder.manifest, folder.prev]) {
+        Ok(true) => (true, None),
+        Ok(false) => match (folder.foreign)(dir) {
+            Ok(f) => (false, f),
+            Err(e) => return cannot_read(e),
+        },
+        Err(e) => return cannot_read(e),
+    };
     let restored = |data, from, logs: Vec<SplLogOnDisk>, dropped| {
         note_torn_tails(dir, &logs);
         Read {
@@ -478,16 +527,10 @@ pub(crate) fn restore_as(dir: &Path, kind: StateFile, instead: &str, held: &str)
     };
     // Not damage: another build's session, kept for it whichever manifest says so (the
     // previous one alone after a cut between a write's rename and its new manifest).
-    let other = |found: u32| {
-        let (d, h) = match set_aside(dir, &format!("v{found}")) {
+    let other_as = |tag: &str, found: u32, what: String| {
+        let (d, h) = match set_aside(dir, tag) {
             SetAside::Moved(to) => (
-                Damage::other_version(
-                    kind,
-                    dir.to_owned(),
-                    Some(to),
-                    (found, session::VERSION),
-                    instead.to_owned(),
-                ),
+                Damage::other_version(kind, dir.to_owned(), Some(to), (found, folder.reads), what),
                 None,
             ),
             // An empty folder has no manifest to be of another version.
@@ -496,8 +539,8 @@ pub(crate) fn restore_as(dir: &Path, kind: StateFile, instead: &str, held: &str)
                     kind,
                     dir.to_owned(),
                     None,
-                    (found, session::VERSION),
-                    format!("{instead}; never written over; {held}"),
+                    (found, folder.reads),
+                    format!("{what}; never written over; {held}"),
                 ),
                 Some(Held::OtherVersion),
             ),
@@ -509,12 +552,24 @@ pub(crate) fn restore_as(dir: &Path, kind: StateFile, instead: &str, held: &str)
             held: h,
         }
     };
-    let e = match session::load_lenient(dir, MANIFEST) {
+    let other = |found: u32| other_as(&format!("v{found}"), found, instead.to_owned());
+    if let Some(f) = foreign {
+        return other_as(&f.tag, f.found, format!("{}; {instead}", f.what));
+    }
+    if !there {
+        // Nothing, or the SPL logs of a first write that never completed.
+        return Read {
+            restored: None,
+            damage: Vec::new(),
+            held: None,
+        };
+    }
+    let e = match (folder.load)(dir, folder.manifest) {
         Ok((data, logs, dropped)) => return restored(data, cur, logs, dropped),
-        Err(SessionError::Version { found, .. }) => return other(found),
-        Err(e) => e,
+        Err(Unread::Version(found)) => return other(found),
+        Err(Unread::Damaged(e)) => e,
     };
-    match session::load_lenient(dir, PREV_MANIFEST) {
+    match (folder.load)(dir, folder.prev) {
         Ok((data, logs, dropped)) => {
             let mut damage = Vec::new();
             if cur.exists() {
@@ -524,7 +579,7 @@ pub(crate) fn restore_as(dir: &Path, kind: StateFile, instead: &str, held: &str)
                 let d = match ac2_paths::set_aside_damaged(&cur) {
                     Ok(to) => whole(kind, &e, &cur, Some(to), "restored the previous manifest"),
                     Err(_) => {
-                        unmoved::note(dir, MANIFEST, "damaged");
+                        unmoved::note(dir, folder.manifest, "damaged");
                         whole(
                             kind,
                             &e,
@@ -532,7 +587,7 @@ pub(crate) fn restore_as(dir: &Path, kind: StateFile, instead: &str, held: &str)
                             None,
                             &format!(
                                 "restored from the previous copy; {}",
-                                stays_in_place(MANIFEST, "the manifest")
+                                stays_in_place(folder.manifest, "the manifest")
                             ),
                         )
                     }
@@ -544,8 +599,8 @@ pub(crate) fn restore_as(dir: &Path, kind: StateFile, instead: &str, held: &str)
             r.damage = damage;
             r
         }
-        Err(SessionError::Version { found, .. }) => other(found),
-        Err(_) => unreadable(&e),
+        Err(Unread::Version(found)) => other(found),
+        Err(Unread::Damaged(_)) => unreadable(&e),
     }
 }
 
@@ -577,10 +632,7 @@ enum Job {
     /// appears before the next write is named.
     Keep,
     /// Write `data`, its SPL logs being these.
-    Save {
-        data: SessionData,
-        logs: Vec<LogSpec>,
-    },
+    Save { data: Saving, logs: Vec<LogSpec> },
     /// Small disk work beside the autosave (the working state's `working.json`, the
     /// recovery copy put in place or removed): in the order asked, after the writes asked
     /// before it, and finished before shutdown like a write.
@@ -644,7 +696,10 @@ impl Writer {
                     match job {
                         Ok(Job::Logs(logs)) => files.apply(logs),
                         Ok(Job::Keep) => match session::read_manifest(&dir) {
-                            Ok(m) => kept = Some(Kept::on_disk(m, retries, Instant::now())),
+                            Ok(m) => {
+                                let m = OnDisk::Session(m);
+                                kept = Some(Kept::on_disk(m, retries, Instant::now()));
+                            }
                             // Not kept: the next write asked names the files.
                             Err(e) => tracing::warn!(
                                 "{}: manifest not read again ({e}); the next write names \
@@ -655,21 +710,21 @@ impl Writer {
                         Ok(Job::Save { data, logs }) => {
                             files.apply(logs);
                             files.append_all();
-                            let at = data.saved_at;
-                            let linked = files.linked(&data.measurements);
-                            let written = write(&dir, &data, &linked).map_err(|e| e.to_string());
-                            let result = written.as_ref().map(|_| at).map_err(Clone::clone);
-                            let now = Instant::now();
-                            let k = Kept::after(kept.as_ref(), data, written, &dir, retries, now);
-                            kept = Some(k.0);
-                            if result.is_ok() {
+                            let linked = files.linked(&data.meters());
+                            let written = data.write(&dir, &linked);
+                            if written.is_ok() {
                                 tracing::debug!("saved to {}", dir.display());
                             }
-                            if let Some(done) = &done {
+                            if let (Some(done), Saving::Session(d)) = (&done, &data) {
+                                let at = d.saved_at;
+                                let result = written.as_ref().map(|_| at).map_err(Clone::clone);
                                 let _ = done.send(ControlMsg::Autosaved {
                                     result: Box::new(result),
                                 });
                             }
+                            let now = Instant::now();
+                            let k = Kept::after(kept.as_ref(), data, written, &dir, retries, now);
+                            kept = Some(k.0);
                         }
                         Ok(Job::Run(work)) => work(),
                         Ok(Job::Marks) => files.marks(),
@@ -786,7 +841,10 @@ impl Autosaver {
         if self.on_disk.as_ref() == Some(&fp) {
             return false;
         }
-        if self.writer.send(Job::Save { data, logs }) {
+        if self.writer.send(Job::Save {
+            data: Saving::Session(data),
+            logs,
+        }) {
             self.in_flight = Some(fp);
             true
         } else {
@@ -827,7 +885,10 @@ impl Autosaver {
             && self.on_disk.as_ref() != Some(&fp)
             && self.in_flight.as_ref() != Some(&fp)
         {
-            let _ = self.writer.send(Job::Save { data, logs });
+            let _ = self.writer.send(Job::Save {
+                data: Saving::Session(data),
+                logs,
+            });
         }
         self.writer.finish();
     }

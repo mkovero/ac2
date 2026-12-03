@@ -37,7 +37,7 @@ use ac2_proto::model::{
 };
 use ac2_proto::units::{Db, MeasId, Rev, WallNs};
 use ac2_proto::{Command, ErrorCode, ErrorDetail, ProtoError, ReplyBody, Warning};
-use ac2_traces::session::{SavedMeasurement, Session as SessionData, SplLogOnDisk};
+use ac2_traces::session::{SavedMeasurement, SavedSplLog, Session as SessionData, SplLogOnDisk};
 
 use super::{Control, recovery};
 use crate::autosave::RigLogs;
@@ -141,11 +141,6 @@ impl Control {
             .iter()
             .find(|m| m.id == id)
             .map_or(MeasScope::Session, |m| m.config.scope)
-    }
-
-    /// The rig meters as a session file keeps measurements (the rig log manifest).
-    fn rig_saved(&self) -> Vec<SavedMeasurement> {
-        self.rig.meas.saved.iter().map(RigMeter::saved).collect()
     }
 
     /// Whether the rig has meters.
@@ -408,7 +403,7 @@ impl Control {
     /// The rig logs as read, their damage noted. A directory left in place unread is
     /// never written: the meters run without logs for the run (dropping the writer, which
     /// has written nothing yet).
-    fn read_rig_logs(&mut self) -> Option<crate::autosave::Restored> {
+    fn read_rig_logs(&mut self) -> Option<crate::autosave::Restored<Vec<SavedSplLog>>> {
         let r = self.rig.meas.logs.as_ref().map(RigLogs::read)?;
         if r.held.is_some() {
             self.rig.meas.logs = None;
@@ -441,7 +436,7 @@ impl Control {
                     .meas
                     .logs
                     .as_ref()
-                    .is_some_and(|l| ac2_traces::session::read_manifest(l.dir()).is_ok());
+                    .is_some_and(|l| ac2_traces::rig_logs::read_manifest(l.dir()).is_ok());
                 if !current {
                     let before = self.damaged.len();
                     self.read_rig_logs();
@@ -452,7 +447,10 @@ impl Control {
                             .reason
                             .replace(
                                 "restored the previous manifest",
-                                "the damaged session.json was set aside",
+                                &format!(
+                                    "the damaged {} was set aside",
+                                    ac2_traces::rig_logs::MANIFEST
+                                ),
                             )
                             .replace("restored from the previous copy; ", "");
                     }
@@ -475,22 +473,30 @@ impl Control {
         // files stand.
         let mut logs = self.rig.meas.logs.take();
         let had_manifest = read.is_some();
-        let (mut spl_logs, mut resume): (Vec<_>, Vec<SplLogOnDisk>) =
-            read.map(|r| (r.data.spl_logs, r.logs)).unwrap_or_default();
-        spl_logs.retain(|l| {
-            let known = saved.iter().any(|m| m.id == l.info.meas);
-            if !known {
+        let (mut spl_logs, mut resume): (Vec<SavedSplLog>, Vec<SplLogOnDisk>) =
+            read.map(|r| (r.data, r.logs)).unwrap_or_default();
+        spl_logs.retain_mut(|l| {
+            // The log's meter is the rig settings' meter of its id: its name and input.
+            let meter = saved.iter().find(|m| m.id == l.info.meas);
+            let spl = meter.and_then(|m| match &m.config.kind {
+                MeasKind::Spl { config } => Some((m.config.name.clone(), config.input)),
+                _ => None,
+            });
+            let Some((name, input)) = spl else {
                 let file = resume
                     .iter()
                     .find(|r| r.meas == l.info.meas)
                     .map_or("-", |r| r.file.as_str());
                 tracing::warn!(
-                    "rig SPL log manifest names measurement {}, not a rig meter in the rig \
+                    "rig SPL log manifest names measurement {}, not a rig SPL meter in the rig \
                      settings: its log {file} is set aside, unread",
                     l.info.meas.0
                 );
-            }
-            known
+                return false;
+            };
+            l.info.name = name;
+            l.info.input = input;
+            true
         });
         let mut data = SessionData {
             saved_at: WallNs(wall_ns()),
@@ -603,24 +609,9 @@ impl Control {
         self.rig_logs_changed();
     }
 
-    /// The rig log directory's manifest as of now, and its fingerprint.
-    fn rig_logs_manifest(&self) -> (SessionData, crate::autosave::Fingerprint) {
-        let data = SessionData {
-            saved_at: WallNs(wall_ns()),
-            measurements: self.rig_saved(),
-            spl_logs: Vec::new(),
-            traces: Vec::new(),
-            walks: Vec::new(),
-            plans: Vec::new(),
-            remote_inputs: Vec::new(),
-        };
-        let fp = (
-            self.rig_saved(),
-            Vec::new(),
-            self.spl_log_ids(MeasScope::Rig),
-            (Vec::new(), Vec::new()),
-        );
-        (data, fp)
+    /// What the rig log directory's manifest names as of now: the rig meters and their logs.
+    fn rig_logs_manifest(&self) -> crate::autosave::RigLogsFingerprint {
+        (self.rig_meter_ids(), self.spl_log_ids(MeasScope::Rig))
     }
 
     /// The measurements or their logs changed: the rig log directory follows.
@@ -628,10 +619,10 @@ impl Control {
         if self.rig.meas.logs.is_none() {
             return;
         }
-        let (data, fp) = self.rig_logs_manifest();
+        let fp = self.rig_logs_manifest();
         let specs = self.spl_log_specs(MeasScope::Rig, &[]);
         if let Some(l) = self.rig.meas.logs.as_mut() {
-            l.changed(data, fp, specs);
+            l.changed(fp, specs);
         }
     }
 

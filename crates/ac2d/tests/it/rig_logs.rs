@@ -75,8 +75,8 @@ fn set_aside(dir: &Path) -> Vec<String> {
 
 /// The rig log manifest's (meter, file, band file).
 fn manifest_logs(dir: &Path) -> Vec<(u32, String, Option<String>)> {
-    let m = ac2_traces::session::read_manifest(&rig_logs(dir)).unwrap();
-    m.spl_logs
+    let m = ac2_traces::rig_logs::read_manifest(&rig_logs(dir)).unwrap();
+    m.logs
         .iter()
         .map(|l| (l.meas.0, l.file.clone(), l.bands.clone()))
         .collect()
@@ -205,7 +205,10 @@ fn logs_found_without_a_manifest_are_set_aside_and_the_new_log_carries_on() {
     let backup = format!("{log}.v3-1795646484");
     std::fs::copy(spl.join(&log), spl.join(&backup)).unwrap();
     let kept = std::fs::read(spl.join(&backup)).unwrap();
-    for m in ["session.json", "session.prev.json"] {
+    for m in [
+        ac2_traces::rig_logs::MANIFEST,
+        ac2_traces::rig_logs::PREV_MANIFEST,
+    ] {
         let _ = std::fs::remove_file(rig_logs(dir).join(m));
     }
     let old = spl_files(dir);
@@ -409,4 +412,133 @@ fn copy_tree(from: &Path, to: &Path) {
             std::fs::copy(e.path(), p).unwrap();
         }
     }
+}
+
+/// The entries of the start `up` reports.
+fn damaged(up: &mut Up) -> Vec<DamagedFile> {
+    up.c.state().rig.damaged_files
+}
+
+/// A session format change costs the autosave, never the rig logs: with an autosave of
+/// another session version beside them, the rig meter's log carries on in its file.
+#[test]
+fn a_session_format_change_leaves_the_rig_logs_carrying_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    provision(dir, &[rig_meter("Stage")]);
+    let mut up = Up::new("rig-logs-session-bump-1", dir);
+    up.meter_rows(2);
+    let before = up.rows().len();
+    up.stop();
+    let (files, named) = (spl_files(dir), manifest_logs(dir));
+    let found = ac2_traces::session::VERSION + 1;
+    std::fs::create_dir_all(dir.join("autosave")).unwrap();
+    std::fs::write(
+        dir.join("autosave").join(ac2_traces::session::MANIFEST),
+        format!(r#"{{"format":"ac2-session","version":{found}}}"#),
+    )
+    .unwrap();
+
+    let mut up = Up::new("rig-logs-session-bump-2", dir);
+    let d = damaged(&mut up);
+    assert_eq!(
+        d.iter().map(|d| d.kind).collect::<Vec<_>>(),
+        [StateFile::Autosave],
+        "{d:?}"
+    );
+    up.meter_rows(2);
+    let rows = up.rows();
+    let measured = up.windows();
+    up.stop();
+    carried(&rows, before, &measured);
+    assert_eq!(spl_files(dir), files, "the log went on in its file");
+    assert_eq!(manifest_logs(dir), named);
+    assert!(dir.join(format!("autosave.v{found}")).is_dir());
+}
+
+/// The names in `dir` that begin with `rig-logs.session`, sorted.
+fn session_shaped_aside(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with("rig-logs.session"))
+        .collect();
+    v.sort();
+    v
+}
+
+/// The first start of a build with the rig logs' own manifest, on rig logs whose manifest is
+/// a session (`session.json`, as every earlier build wrote it): the folder is set aside
+/// whole once, as one of another format, the meter starts a new log and meters, and the
+/// next start carries that log on and reports nothing.
+#[test]
+fn rig_logs_of_the_session_format_are_set_aside_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    provision(dir, &[rig_meter("Stage")]);
+    let mut up = Up::new("rig-logs-session-shaped-0", dir);
+    up.meter_rows(2);
+    up.stop();
+    // The folder as an earlier build left it: the same logs, named by a session manifest.
+    let logs = rig_logs(dir);
+    let m = ac2_traces::rig_logs::read_manifest(&logs).unwrap();
+    for f in [
+        ac2_traces::rig_logs::MANIFEST,
+        ac2_traces::rig_logs::PREV_MANIFEST,
+    ] {
+        let _ = std::fs::remove_file(logs.join(f));
+    }
+    let v = ac2_traces::session::VERSION;
+    let old = serde_json::json!({
+        "format": "ac2-session", "version": v, "saved_at": 1, "measurements": [],
+        "spl_logs": m.logs, "traces": [], "walks": [], "plans": [], "remote_inputs": [],
+    });
+    let old = serde_json::to_vec_pretty(&old).unwrap();
+    std::fs::write(logs.join(ac2_traces::session::MANIFEST), &old).unwrap();
+    let log = std::fs::read(logs.join(&m.logs[0].file)).unwrap();
+
+    let mut up = Up::new("rig-logs-session-shaped-1", dir);
+    let d = damaged(&mut up);
+    let [d] = d.as_slice() else { panic!("{d:?}") };
+    assert_eq!(d.kind, StateFile::RigLogs);
+    assert_eq!(
+        d.cause,
+        SetAsideCause::OtherVersion {
+            found: 0,
+            reads: ac2_traces::rig_logs::VERSION
+        }
+    );
+    let kept = dir.join(format!("rig-logs.session-v{v}"));
+    assert_eq!(d.path, logs.display().to_string());
+    assert_eq!(d.set_aside_as, Some(kept.display().to_string()));
+    assert_eq!(
+        d.reason,
+        format!(
+            "a rig logs folder in session format {v}, from before the rig logs had a format \
+             of their own; the rig meters' logs and Leq windows start anew"
+        )
+    );
+    up.meter_rows(2);
+    let first = up.rows();
+    up.stop();
+    assert!(first.iter().all(|r| r.run == 0), "a new log: {first:?}");
+    assert_eq!(std::fs::read(kept.join("session.json")).unwrap(), old);
+    assert_eq!(std::fs::read(kept.join(&m.logs[0].file)).unwrap(), log);
+    assert!(!logs.join("session.json").exists());
+    let named = manifest_logs(dir);
+    assert_eq!(named.len(), 1, "{named:?}");
+
+    let mut up = Up::new("rig-logs-session-shaped-2", dir);
+    assert_eq!(damaged(&mut up), [], "nothing new to report");
+    up.meter_rows(2);
+    let rows = up.rows();
+    let measured = up.windows();
+    up.stop();
+    carried(&rows, first.len(), &measured);
+    assert_eq!(manifest_logs(dir), named);
+    assert_eq!(
+        session_shaped_aside(dir),
+        [format!("rig-logs.session-v{v}")]
+    );
 }

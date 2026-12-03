@@ -532,7 +532,7 @@ fn a_running_meter_costs_its_new_rows() {
     push(&log, 0, day);
     let mut files = SplFiles::new(dir.clone(), Instant::now());
     files.apply(vec![spec(&log, None)]);
-    write(&dir, &with_meter(1), &files.linked(&[meter()])).expect("first");
+    write(&dir, &with_meter(1), &files.linked(&[meter().id])).expect("first");
     let whole = files.bytes;
     let path = files.path_of(MeasId(1)).expect("file");
     assert_eq!(fs::metadata(&path).expect("log").len(), whole);
@@ -543,7 +543,7 @@ fn a_running_meter_costs_its_new_rows() {
     for m in 0..minutes {
         push(&log, day + m * 60, 60);
         files.append_all();
-        write(&dir, &with_meter(2 + m), &files.linked(&[meter()])).expect("write");
+        write(&dir, &with_meter(2 + m), &files.linked(&[meter().id])).expect("write");
         manifests += fs::metadata(dir.join(MANIFEST)).expect("manifest").len();
     }
     let appended = files.bytes - whole;
@@ -589,7 +589,7 @@ fn restore_reads_past_a_cut_append_and_carries_on() {
     push(&log, 0, 100);
     let mut files = SplFiles::new(dir.clone(), Instant::now());
     files.apply(vec![spec(&log, None)]);
-    write(&dir, &with_meter(1), &files.linked(&[meter()])).expect("first");
+    write(&dir, &with_meter(1), &files.linked(&[meter().id])).expect("first");
     push(&log, 100, 50);
     files.append_all();
     files.close_all();
@@ -674,10 +674,10 @@ fn band_rows_are_appended_beside_and_resumed() {
     push_bands(&log, 0, 40);
     let mut files = SplFiles::new(dir.clone(), Instant::now());
     files.apply(vec![spec(&log, None)]);
-    write(&dir, &with_meter(1), &files.linked(&[meter()])).expect("first");
+    write(&dir, &with_meter(1), &files.linked(&[meter().id])).expect("first");
     push_bands(&log, 40, 20);
     files.append_all();
-    write(&dir, &with_meter(2), &files.linked(&[meter()])).expect("second");
+    write(&dir, &with_meter(2), &files.linked(&[meter().id])).expect("second");
     files.close_all();
 
     let r = restore(&dir).restored.expect("restore");
@@ -738,7 +738,7 @@ fn a_band_file_starts_anew_with_its_spl_file() {
     push_bands(&log, 0, 40);
     let mut files = SplFiles::new(dir.clone(), Instant::now());
     files.apply(vec![spec(&log, None)]);
-    write(&dir, &with_meter(1), &files.linked(&[meter()])).expect("first");
+    write(&dir, &with_meter(1), &files.linked(&[meter().id])).expect("first");
     files.close_all();
     let r = restore(&dir).restored.expect("restore");
     let disk = r.logs[0].bands.clone().expect("band file");
@@ -764,7 +764,7 @@ fn a_band_file_starts_anew_with_its_spl_file() {
             }),
         )
     }]);
-    write(&dir, &with_meter(2), &files.linked(&[meter()])).expect("second");
+    write(&dir, &with_meter(2), &files.linked(&[meter().id])).expect("second");
     files.close_all();
     let m = session::read_manifest(&dir).expect("manifest");
     let l = &m.spl_logs[0];
@@ -798,7 +798,7 @@ fn a_new_log_gets_a_new_file_and_long_logs_are_compacted() {
     files.append_all();
     let second = files.path_of(MeasId(1)).expect("file");
     assert_ne!(first, second);
-    write(&dir, &with_meter(1), &files.linked(&[meter()])).expect("write");
+    write(&dir, &with_meter(1), &files.linked(&[meter().id])).expect("write");
     let (back, _) = session::load_named(&dir, MANIFEST).expect("load");
     assert_eq!(back.spl_logs[0].rows.len(), 5);
 

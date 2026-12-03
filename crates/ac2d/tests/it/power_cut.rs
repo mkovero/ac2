@@ -305,8 +305,8 @@ fn cut_last_row(p: &Path, frac: f64, zeros: bool) -> usize {
 /// The rig meter's SPL log file.
 fn rig_log_file(dir: &Path) -> PathBuf {
     let d = dir.join("rig-logs");
-    let m = ac2_traces::session::read_manifest(&d).unwrap();
-    d.join(&m.spl_logs[0].file)
+    let m = ac2_traces::rig_logs::read_manifest(&d).unwrap();
+    d.join(&m.logs[0].file)
 }
 
 fn no_damaged_files(dir: &Path) {
@@ -466,7 +466,7 @@ fn damaged_small_stores_never_stop_the_start() {
             dir.join("rig.json"),
             dir.join("calibrations.json"),
             dir.join("autosave").join("working.json"),
-            dir.join("rig-logs").join(ac2_traces::session::MANIFEST),
+            dir.join("rig-logs").join(ac2_traces::rig_logs::MANIFEST),
         ] {
             std::fs::create_dir_all(f.parent().unwrap()).unwrap();
             std::fs::write(f, &bad).unwrap();

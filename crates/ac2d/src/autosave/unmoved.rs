@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use ac2_traces::session::{MANIFEST, SessionError};
+use ac2_traces::session::SessionError;
 
 struct Lists {
     /// Per folder: each file (relative) and the tag its set-aside name takes.
@@ -81,14 +81,14 @@ fn retry(dir: &Path) -> BTreeSet<String> {
     })
 }
 
-/// Before a write of `dir`: sets aside in place what can be now, and returns the files
-/// the write must keep. A damaged manifest still in place is an error: the write would
-/// rename it over the previous one, which a restore read.
-pub(crate) fn keep(dir: &Path) -> Result<Vec<String>, SessionError> {
+/// Before a write of `dir`, whose manifest is `manifest`: sets aside in place what can be
+/// now, and returns the files the write must keep. A damaged manifest still in place is an
+/// error: the write would rename it over the previous one, which a restore read.
+pub(crate) fn keep(dir: &Path, manifest: &str) -> Result<Vec<String>, SessionError> {
     let left = retry(dir);
-    if left.contains(MANIFEST) {
+    if left.contains(manifest) {
         return Err(SessionError::Io {
-            path: dir.join(MANIFEST),
+            path: dir.join(manifest),
             msg: "the damaged manifest cannot be set aside yet; not written over".into(),
         });
     }
@@ -146,11 +146,14 @@ mod tests {
             );
             return;
         }
-        let kept = keep(&dir);
+        let kept = keep(&dir, "session.json");
         drop(locked);
         assert_eq!(kept.expect("keep"), ["spl/a.csv"]);
         // Searchable again: set aside, and off the list.
-        assert_eq!(keep(&dir).expect("keep"), Vec::<String>::new());
+        assert_eq!(
+            keep(&dir, "session.json").expect("keep"),
+            Vec::<String>::new()
+        );
         assert!(!sub.join("a.csv").exists());
         let late = take_late(&[&dir]);
         assert_eq!(late.len(), 1, "{late:?}");

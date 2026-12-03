@@ -1,5 +1,5 @@
-//! The rig SPL meters' logs on disk: a session directory of their own, kept by a second
-//! write thread exactly as the autosave keeps the session's meters' logs
+//! The rig SPL meters' logs on disk: a folder of their own, kept by a second write thread
+//! exactly as the autosave keeps the session's meters' logs
 //! ([`SplFiles`](super::spl_files::SplFiles) appends, the manifest names the files).
 //!
 //! It lives apart from the autosave because the autosave belongs to the working session:
@@ -8,19 +8,23 @@
 //! that, and a restarted daemon must carry on from it, so its Leq windows (computed from
 //! the log) come back where they were.
 //!
-//! Its manifest holds the rig meters only to name their log files; their configuration is
-//! the rig settings' (`rig.json`). Every start writes it, and a change of the meters or
-//! their logs. Writes are not reported back: the write thread keeps the manifest itself
-//! ([`kept`](super::kept)), retrying a failed write and writing again when a log file
-//! appears that it does not name, as a band log's file does with its first band row. A
-//! meter that may log unattended for months has no later change to name either.
+//! Its manifest ([`ac2_traces::rig_logs`]) names each rig meter's log files and nothing
+//! else: the meters' configuration is the rig settings' (`rig.json`), and a log's columns
+//! are its file's own. So a session format change never costs the rig logs. Every start
+//! writes it, and a change of the meters or their logs. Writes are not reported back: the
+//! write thread keeps the manifest itself ([`kept`](super::kept)), retrying a failed write
+//! and writing again when a log file appears that it does not name, as a band log's file
+//! does with its first band row. A meter that may log unattended for months has no later
+//! change to name either.
 
 use std::path::{Path, PathBuf};
 
 use ac2_proto::model::StateFile;
-use ac2_traces::session::Session as SessionData;
+use ac2_proto::units::MeasId;
+use ac2_traces::rig_logs::{self, RigLogsError};
+use ac2_traces::session::{self, SavedSplLog, SavedSplLogFile};
 
-use super::{Fingerprint, Job, LogSpec, Writer};
+use super::{Folder, Foreign, Job, LogSpec, Saving, Unread, Writer};
 
 /// What a start does without the directory's logs.
 const STARTED: &str = "the rig meters' logs and Leq windows start anew";
@@ -28,6 +32,83 @@ const STARTED: &str = "the rig meters' logs and Leq windows start anew";
 /// What a run does with the directory left in place and not written.
 const HELD: &str = "the rig meters meter without a log, their Leq windows not kept across a \
                     restart, until the folder is moved away and ac2d restarted";
+
+/// What a write of the rig logs' manifest holds: the rig meters, and their logs (each by
+/// its id, which a new log of a meter changes).
+pub(crate) type Fingerprint = (Vec<MeasId>, Vec<(MeasId, u64)>);
+
+/// The rig logs' folder as [`super::restore_as`] reads it.
+const FOLDER: Folder<Vec<SavedSplLog>> = Folder {
+    kind: StateFile::RigLogs,
+    instead: STARTED,
+    held: HELD,
+    manifest: rig_logs::MANIFEST,
+    prev: rig_logs::PREV_MANIFEST,
+    reads: rig_logs::VERSION,
+    load: |dir, name| {
+        rig_logs::load_lenient(dir, name).map_err(|e| match e {
+            RigLogsError::Version { found, .. } => Unread::Version(found),
+            e => Unread::Damaged(e.to_string()),
+        })
+    },
+    foreign: session_shaped,
+};
+
+/// A rig logs folder of the session format: its manifest a whole session
+/// (`session.json`), from before the rig logs had a format of their own. Not read: it is
+/// set aside whole, once, as `<dir>.session-v<N>`, N its session format version. Its
+/// `found` is 0, the rig logs format before version 1: a session format version is no
+/// version of this format, so N is said in the name and the entry's words only. One whose
+/// session manifest does not read is unreadable, set aside as damaged.
+fn session_shaped(dir: &Path) -> std::io::Result<Option<Foreign>> {
+    let names = [session::MANIFEST, session::PREV_MANIFEST];
+    let mut there = false;
+    for name in names {
+        there |= super::present(&dir.join(name))?;
+    }
+    if !there {
+        return Ok(None);
+    }
+    let Some(v) = names
+        .into_iter()
+        .find_map(|n| session::peek_named(dir, n))
+        .map(|p| p.version)
+    else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!(
+                "it holds a {} that does not read and no {}",
+                session::MANIFEST,
+                rig_logs::MANIFEST
+            ),
+        ));
+    };
+    Ok(Some(Foreign {
+        tag: format!("session-v{v}"),
+        found: 0,
+        what: format!(
+            "a rig logs folder in session format {v}, from before the rig logs had a format \
+             of their own"
+        ),
+    }))
+}
+
+/// Writes the rig logs' manifest into `dir`, naming the `linked` log files. Returns the
+/// manifest written.
+pub(super) fn write(
+    dir: &Path,
+    linked: &[SavedSplLogFile],
+) -> Result<rig_logs::Manifest, RigLogsError> {
+    let keep = super::unmoved::keep(dir, rig_logs::MANIFEST)?;
+    let m = rig_logs::Manifest::new(linked.to_vec());
+    rig_logs::write(dir, &m, &keep)?;
+    #[cfg(unix)]
+    if let Some(parent) = dir.parent() {
+        // Persists a newly created directory.
+        let _ = ac2_paths::sync_dir(parent);
+    }
+    Ok(m)
+}
 
 /// The rig meters' log directory and its write thread.
 pub(crate) struct RigLogs {
@@ -58,10 +139,10 @@ impl RigLogs {
 
     /// What the directory holds, read at start (a damaged one is set aside, never
     /// deleted, as is a damaged log file), and what was damaged.
-    pub(crate) fn read(&self) -> super::Read {
+    pub(crate) fn read(&self) -> super::Read<Vec<SavedSplLog>> {
         // The meters come from the rig settings: a directory of another version costs only
         // their history.
-        super::restore_as(&self.dir, StateFile::RigLogs, STARTED, HELD)
+        super::restore_as(&self.dir, &FOLDER)
     }
 
     /// Whether anything is at the directory's path (a path that cannot be looked at
@@ -92,7 +173,7 @@ impl RigLogs {
     }
 
     /// Writes the manifest when what it names changed since the last write asked.
-    pub(crate) fn changed(&mut self, data: SessionData, fp: Fingerprint, logs: Vec<LogSpec>) {
+    pub(crate) fn changed(&mut self, fp: Fingerprint, logs: Vec<LogSpec>) {
         // A rig that never had a meter gets no directory.
         if self.asked.as_ref() == Some(&fp) || (self.asked.is_none() && fp.0.is_empty()) {
             return;
@@ -101,6 +182,7 @@ impl RigLogs {
         if std::mem::take(&mut self.found) {
             self.set_aside_not_carried(&[]);
         }
+        let data = Saving::RigLogs(fp.0.clone());
         if self.writer.send(Job::Save { data, logs }) {
             self.asked = Some(fp);
         }

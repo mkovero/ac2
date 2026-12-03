@@ -33,7 +33,7 @@ use ac2_proto::spl_log::{self, SplLogInfo};
 use ac2_proto::units::{MeasId, WallNs};
 use ac2_traces::band_log;
 use ac2_traces::log_mark::{self, LogMark};
-use ac2_traces::session::{SPL_DIR, SavedMeasurement, SavedSplLogFile};
+use ac2_traces::session::{SPL_DIR, SavedSplLogFile};
 
 use super::Aside;
 use crate::control::ControlMsg;
@@ -726,12 +726,10 @@ impl SplFiles {
     }
 
     /// The files of the logs of `measurements`, for the manifest.
-    pub(crate) fn linked(&self, measurements: &[SavedMeasurement]) -> Vec<SavedSplLogFile> {
+    pub(crate) fn linked(&self, meters: &[MeasId]) -> Vec<SavedSplLogFile> {
         self.files
             .iter()
-            .filter(|((m, kind), _)| {
-                *kind == Kind::Spl && measurements.iter().any(|sm| sm.id == *m)
-            })
+            .filter(|((m, kind), _)| *kind == Kind::Spl && meters.contains(m))
             .filter_map(|((m, _), f)| {
                 f.rel.as_ref().map(|rel| SavedSplLogFile {
                     meas: *m,

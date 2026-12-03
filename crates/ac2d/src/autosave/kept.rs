@@ -8,30 +8,108 @@
 //! the manifest it last put on disk and, after every job and tick and at shutdown, writes it
 //! again when the files it names are not the logs' files any more. That rewrite is the manifest
 //! alone
-//! ([`session::rewrite_autosave`]): no trace is exported again, nothing else is written.
+//! ([`session::rewrite_autosave`], or the rig logs' manifest): no trace is exported again,
+//! nothing else is written.
 
 use std::path::Path;
 use std::time::Instant;
 
-use ac2_proto::units::WallNs;
-use ac2_traces::session::{self, Manifest, SavedMeasurement, Session as SessionData};
+use ac2_proto::units::{MeasId, WallNs};
+use ac2_traces::rig_logs;
+use ac2_traces::session::{self, Manifest, SavedSplLogFile, Session as SessionData};
 
 use super::RETRY;
 use super::spl_files::SplFiles;
 
+/// What a write thread writes.
+pub(crate) enum Saving {
+    /// The autosave: a session.
+    Session(SessionData),
+    /// The rig logs' manifest, naming the logs of these rig meters.
+    RigLogs(Vec<MeasId>),
+}
+
+impl Saving {
+    /// The meters whose logs the manifest names.
+    pub(super) fn meters(&self) -> Vec<MeasId> {
+        match self {
+            Self::Session(d) => d.measurements.iter().map(|m| m.id).collect(),
+            Self::RigLogs(ids) => ids.clone(),
+        }
+    }
+
+    /// Writes it into `dir`, naming the `linked` log files.
+    pub(super) fn write(&self, dir: &Path, linked: &[SavedSplLogFile]) -> Result<OnDisk, String> {
+        match self {
+            Self::Session(d) => super::write(dir, d, linked)
+                .map(OnDisk::Session)
+                .map_err(|e| e.to_string()),
+            Self::RigLogs(meters) => super::rig_logs::write(dir, linked)
+                .map(|m| OnDisk::RigLogs {
+                    m,
+                    meters: meters.clone(),
+                })
+                .map_err(|e| e.to_string()),
+        }
+    }
+}
+
+/// A manifest a write put on disk.
+pub(crate) enum OnDisk {
+    Session(Manifest),
+    /// With the meters it was written for: a meter whose log file appears later is named
+    /// by a rewrite.
+    RigLogs {
+        m: rig_logs::Manifest,
+        meters: Vec<MeasId>,
+    },
+}
+
+impl OnDisk {
+    fn logs(&self) -> &[SavedSplLogFile] {
+        match self {
+            Self::Session(m) => &m.spl_logs,
+            Self::RigLogs { m, .. } => &m.logs,
+        }
+    }
+
+    fn meters(&self) -> Vec<MeasId> {
+        match self {
+            Self::Session(m) => m.measurements.iter().map(|m| m.id).collect(),
+            Self::RigLogs { meters, .. } => meters.clone(),
+        }
+    }
+
+    /// Writes it again into `dir`, naming `linked`: the manifest alone.
+    fn rewrite(&mut self, dir: &Path, linked: Vec<SavedSplLogFile>) -> Result<(), String> {
+        match self {
+            Self::Session(m) => {
+                m.saved_at = WallNs(crate::util::wall_ns());
+                m.spl_logs = linked;
+                super::unmoved::keep(dir, session::MANIFEST)
+                    .and_then(|keep| session::rewrite_autosave(dir, m, &keep))
+                    .map_err(|e| e.to_string())
+            }
+            Self::RigLogs { m, .. } => super::rig_logs::write(dir, &linked)
+                .map(|w| *m = w)
+                .map_err(|e| e.to_string()),
+        }
+    }
+}
+
 /// What the manifest on disk is to hold.
 enum Want {
     /// A write's data, not yet written whole (its write failed).
-    Data(SessionData),
+    Data(Saving),
     /// The manifest on disk.
-    Manifest(Manifest),
+    Manifest(OnDisk),
 }
 
 impl Want {
-    fn measurements(&self) -> &[SavedMeasurement] {
+    fn meters(&self) -> Vec<MeasId> {
         match self {
-            Self::Data(d) => &d.measurements,
-            Self::Manifest(m) => &m.measurements,
+            Self::Data(d) => d.meters(),
+            Self::Manifest(m) => m.meters(),
         }
     }
 }
@@ -59,7 +137,7 @@ pub(super) enum Said {
 
 impl Kept {
     /// The manifest on disk, read at start: what the session restored is what it holds.
-    pub(super) fn on_disk(m: Manifest, retries: bool, now: Instant) -> Self {
+    pub(super) fn on_disk(m: OnDisk, retries: bool, now: Instant) -> Self {
         Self {
             want: Want::Manifest(m),
             written: true,
@@ -72,8 +150,8 @@ impl Kept {
     /// `before`.
     pub(super) fn after(
         before: Option<&Self>,
-        data: SessionData,
-        written: Result<Manifest, String>,
+        data: Saving,
+        written: Result<OnDisk, String>,
         dir: &Path,
         retries: bool,
         now: Instant,
@@ -104,32 +182,27 @@ impl Kept {
     /// Writes the manifest again when the log files differ from those it names (a file
     /// started since), or a failed write is due again. Returns what it said.
     pub(super) fn follow(&mut self, dir: &Path, files: &SplFiles, now: Instant) -> Option<Said> {
-        let linked = files.linked(self.want.measurements());
+        let linked = files.linked(&self.want.meters());
         let stale = match (&self.want, self.written) {
-            (Want::Manifest(m), true) => m.spl_logs != linked,
+            (Want::Manifest(m), true) => m.logs() != linked,
             _ => self.retried() && now >= self.retry_at,
         };
         if !stale {
             return None;
         }
-        let at = WallNs(crate::util::wall_ns());
         let written = match &mut self.want {
             Want::Data(d) => {
-                d.saved_at = at;
-                super::write(dir, d, &linked)
+                if let Saving::Session(s) = d {
+                    s.saved_at = WallNs(crate::util::wall_ns());
+                }
+                d.write(dir, &linked).map(Some)
             }
-            Want::Manifest(m) => {
-                m.saved_at = at;
-                m.spl_logs = linked;
-                super::unmoved::keep(dir)
-                    .and_then(|keep| session::rewrite_autosave(dir, m, &keep))
-                    .map(|()| m.clone())
-            }
-        }
-        .map_err(|e| e.to_string());
+            // Rewritten in place: what is wanted is what is on disk again.
+            Want::Manifest(m) => m.rewrite(dir, linked).map(|()| None),
+        };
         let said = say(!self.written, &written, dir);
         self.written = written.is_ok();
-        if let Ok(m) = written {
+        if let Ok(Some(m)) = written {
             self.want = Want::Manifest(m);
         }
         self.retry_at = now + RETRY;

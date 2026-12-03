@@ -3,7 +3,7 @@
 //! so in `rig.damaged_files` as `other_version` with both versions, so that the operator
 //! sees in the app and in `ac2 status` what this start runs without. The versions here
 //! come from each format's own constant (`ac2d::RIG_SETTINGS_VERSION`,
-//! `session::VERSION`, `spl_log::VERSION`) or from a file the daemon wrote, never written
+//! `session::VERSION`, `rig_logs::VERSION`, `spl_log::VERSION`) or from a file the daemon wrote, never written
 //! out, so that a format bump changes nothing in them. A file that cannot be renamed aside
 //! is `set_aside_disk`'s.
 #![allow(clippy::unwrap_used)]
@@ -20,6 +20,7 @@ use ac2_proto::model::*;
 use ac2_proto::spl_log;
 use ac2_proto::units::*;
 use ac2_proto::{Command, ErrorCode};
+use ac2_traces::rig_logs::{self, MANIFEST as RIG_LOGS_MANIFEST, VERSION as RIG_LOGS_VERSION};
 use ac2_traces::session::VERSION as SESSION_VERSION;
 use ac2d::{AutosaveConfig, Daemon, Handle};
 use common::*;
@@ -187,20 +188,20 @@ fn an_autosave_of_another_version_is_reported_and_kept() {
     assert_eq!(std::fs::read(kept.join("session.json")).unwrap(), bytes);
 }
 
-/// The rig meters' log directory of another session format version: the meters come from
+/// The rig meters' log directory of another rig logs format version: the meters come from
 /// the rig settings and run; only their logs start anew, the old directory kept whole.
 #[test]
 fn rig_logs_of_another_version_are_reported_and_kept() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
     provision_rig_meter(dir, rig_meter("Stage"));
-    let found = SESSION_VERSION - 1;
-    let bytes = set_version(&dir.join("rig-logs/session.json"), found);
+    let found = RIG_LOGS_VERSION + 1;
+    let bytes = set_version(&dir.join("rig-logs").join(RIG_LOGS_MANIFEST), found);
 
     let (h, backend) = start("set-aside-rig-logs", dir, false);
     // The rig meter logs rows anew, not only runs.
     let st = meters_with(h, &backend, &[RIG_METER]);
-    let d = entry(&st, StateFile::RigLogs, found, SESSION_VERSION);
+    let d = entry(&st, StateFile::RigLogs, found, RIG_LOGS_VERSION);
     let kept = dir.join(format!("rig-logs.v{found}"));
     assert_eq!(d.path, shown(&dir.join("rig-logs")));
     assert_eq!(d.set_aside_as, Some(shown(&kept)));
@@ -210,7 +211,7 @@ fn rig_logs_of_another_version_are_reported_and_kept() {
             .iter()
             .any(|m| m.id == RIG_METER && m.running)
     );
-    assert_eq!(std::fs::read(kept.join("session.json")).unwrap(), bytes);
+    assert_eq!(std::fs::read(kept.join(RIG_LOGS_MANIFEST)).unwrap(), bytes);
 }
 
 /// Rig logs of another version on a start with no rig meter (the rig settings gone): set
@@ -220,16 +221,16 @@ fn rig_logs_of_another_version_without_rig_meters_are_set_aside() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
     provision_rig_meter(dir, rig_meter("Stage"));
-    let found = SESSION_VERSION - 1;
-    let bytes = set_version(&dir.join("rig-logs/session.json"), found);
+    let found = RIG_LOGS_VERSION + 1;
+    let bytes = set_version(&dir.join("rig-logs").join(RIG_LOGS_MANIFEST), found);
     std::fs::remove_file(dir.join("rig.json")).unwrap();
 
     let (h, backend) = start("set-aside-rig-logs-no-meter", dir, false);
     let st = meters(h, &backend);
-    let d = entry(&st, StateFile::RigLogs, found, SESSION_VERSION);
+    let d = entry(&st, StateFile::RigLogs, found, RIG_LOGS_VERSION);
     let kept = dir.join(format!("rig-logs.v{found}"));
     assert_eq!(d.set_aside_as, Some(shown(&kept)));
-    assert_eq!(std::fs::read(kept.join("session.json")).unwrap(), bytes);
+    assert_eq!(std::fs::read(kept.join(RIG_LOGS_MANIFEST)).unwrap(), bytes);
 }
 
 /// Rig logs of this version whose manifest is cut short past its version, on a start with
@@ -239,15 +240,15 @@ fn damaged_rig_logs_without_rig_meters_are_set_aside() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
     provision_rig_meter(dir, rig_meter("Stage"));
-    let m = dir.join("rig-logs/session.json");
+    let m = dir.join("rig-logs").join(RIG_LOGS_MANIFEST);
     let text = std::fs::read_to_string(&m).unwrap();
     let cut = &text[..text.len() / 2];
     assert!(
-        cut.contains(&format!("\"version\": {SESSION_VERSION}")),
+        cut.contains(&format!("\"version\": {RIG_LOGS_VERSION}")),
         "{cut}"
     );
     std::fs::write(&m, cut).unwrap();
-    let _ = std::fs::remove_file(dir.join("rig-logs/session.prev.json"));
+    let _ = std::fs::remove_file(dir.join("rig-logs").join(rig_logs::PREV_MANIFEST));
     std::fs::remove_file(dir.join("rig.json")).unwrap();
 
     let (h, backend) = start("damaged-rig-logs-no-meter", dir, false);
@@ -263,7 +264,7 @@ fn damaged_rig_logs_without_rig_meters_are_set_aside() {
     let to = Path::new(&to);
     assert!(to.to_string_lossy().contains("rig-logs.damaged"), "{to:?}");
     assert_eq!(
-        std::fs::read_to_string(dir.join(to.file_name().unwrap()).join("session.json")).unwrap(),
+        std::fs::read_to_string(dir.join(to.file_name().unwrap()).join(RIG_LOGS_MANIFEST)).unwrap(),
         cut
     );
 }
@@ -285,14 +286,21 @@ fn logs_of_meters_gone_are_set_aside_not_swept() {
     let (h, _backend) = start("set-aside-gone", dir, false);
     let (mut c, sub) = connect(&h, &[]);
     assert_eq!(c.state().rig.damaged_files, [], "nothing moved at start");
-    for name in ["One", "Two"] {
+    // The manifest names files only: a write is seen by what it no longer names, the
+    // second one rotating the manifest read at start out of the previous copy too.
+    let past = |name: &str| {
+        rig_logs::read_manifest_named(&logs, name)
+            .is_ok_and(|m| m.logs.iter().all(|e| e.file != l.file))
+    };
+    for (name, rotated) in [
+        ("One", rig_logs::MANIFEST),
+        ("Two", rig_logs::PREV_MANIFEST),
+    ] {
         c.ok(Command::MeasCreate {
             config: rig_meter(name),
         });
         let deadline = Instant::now() + T;
-        while !ac2_traces::session::read_manifest(&logs)
-            .is_ok_and(|m| m.measurements.iter().any(|m| m.config.name == name))
-        {
+        while !(past(rig_logs::MANIFEST) && past(rotated)) {
             assert!(Instant::now() < deadline, "{name} never written");
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -394,19 +402,18 @@ fn a_damaged_manifest_beside_a_good_previous_is_set_aside_without_meters() {
     let dir = dir.path();
     logs_without_meters(dir, "cut-manifest-seed");
     let logs = dir.join("rig-logs");
-    let (cur, prev) = (logs.join("session.json"), logs.join("session.prev.json"));
+    let (cur, prev) = (
+        logs.join(rig_logs::MANIFEST),
+        logs.join(rig_logs::PREV_MANIFEST),
+    );
     std::fs::copy(&cur, &prev).unwrap();
     let good = std::fs::read(&prev).unwrap();
     // Its head reads; what it holds does not.
     let mut v: serde_json::Value = serde_json::from_slice(&good).unwrap();
-    v["measurements"] = serde_json::json!("cut");
+    v["logs"] = serde_json::json!("cut");
     let cut = serde_json::to_vec(&v).unwrap();
     std::fs::write(&cur, &cut).unwrap();
-    assert_eq!(
-        ac2_traces::session::peek(&logs).map(|p| p.version),
-        Some(ac2_traces::session::VERSION),
-        "a head of this version"
-    );
+    assert_eq!(v["version"], RIG_LOGS_VERSION, "a head of this version");
     let (h, _backend) = start("cut-manifest", dir, false);
     let (mut c, sub) = connect(&h, &[]);
     // The start has read the folder once the state answers.
@@ -416,8 +423,7 @@ fn a_damaged_manifest_beside_a_good_previous_is_set_aside_without_meters() {
     };
     assert_eq!(d.kind, StateFile::RigLogs);
     assert!(
-        d.reason
-            .ends_with("; the damaged session.json was set aside"),
+        d.reason.ends_with("; the damaged logs.json was set aside"),
         "nothing restored without a meter: {}",
         d.reason
     );
@@ -434,7 +440,7 @@ fn a_damaged_manifest_beside_a_good_previous_is_set_aside_without_meters() {
             .file_name()
             .unwrap()
             .to_string_lossy()
-            .starts_with("session.json.damaged"),
+            .starts_with("logs.json.damaged"),
         "{}",
         aside.display()
     );
@@ -443,9 +449,7 @@ fn a_damaged_manifest_beside_a_good_previous_is_set_aside_without_meters() {
         config: rig_meter("One"),
     });
     let deadline = Instant::now() + T;
-    while !ac2_traces::session::read_manifest(&logs)
-        .is_ok_and(|m| m.measurements.iter().any(|m| m.config.name == "One"))
-    {
+    while rig_logs::read_manifest(&logs).is_err() {
         assert!(Instant::now() < deadline, "never written");
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -508,8 +512,11 @@ fn log_with_bands(dir: &Path, name: &str, logs: &Path, meas: MeasId) -> Logged {
     }
     drop((c, sub));
     shutdown_driving(h, Some(d));
-    let m = ac2_traces::session::read_manifest(logs).unwrap();
-    let l = m.spl_logs.iter().find(|l| l.meas == meas).unwrap();
+    let entries = rig_logs::read_manifest(logs).map_or_else(
+        |_| ac2_traces::session::read_manifest(logs).unwrap().spl_logs,
+        |m| m.logs,
+    );
+    let l = entries.iter().find(|l| l.meas == meas).unwrap();
     let bands = l.bands.clone().expect("a band log");
     let mark = ac2_traces::log_mark::rel_of(&l.file);
     let bytes = |rel: &str| std::fs::read(logs.join(rel)).unwrap();

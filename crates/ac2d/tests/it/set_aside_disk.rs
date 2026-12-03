@@ -11,6 +11,7 @@ use crate::set_aside::{
     LOST, RIG_METER, ceiling, curve, entry, meters, meters_for, meters_then, old_rig_json,
     set_version, shown, start_with,
 };
+use ac2_traces::rig_logs;
 use ac2_traces::session::VERSION as SESSION_VERSION;
 
 use std::collections::BTreeMap;
@@ -233,14 +234,20 @@ impl Seeded {
         })
     }
 
+    /// The folder's manifest, and the previous one.
+    fn manifests(&self) -> (PathBuf, PathBuf) {
+        let (cur, prev) = match self.which {
+            Which::Autosave => ("session.json", "session.prev.json"),
+            Which::RigLogs => (rig_logs::MANIFEST, rig_logs::PREV_MANIFEST),
+        };
+        (self.folder.join(cur), self.folder.join(prev))
+    }
+
     /// The folder's manifest moved to the previous one's name, as a cut between a write's
     /// rename and its new manifest leaves it.
     fn only_previous(&self) {
-        std::fs::rename(
-            self.folder.join("session.json"),
-            self.folder.join("session.prev.json"),
-        )
-        .unwrap();
+        let (cur, prev) = self.manifests();
+        std::fs::rename(cur, prev).unwrap();
     }
 
     /// A start with the folder's parent read-only (the folder itself writable), lingering
@@ -363,18 +370,18 @@ fn no_restore_with_an_autosave_that_cannot_be_moved_is_held() {
     );
 }
 
-/// The rig meters' log folder of another session format version that cannot be renamed
+/// The rig meters' log folder of another rig logs format version that cannot be renamed
 /// aside: never written over. The rig meter comes from the rig settings
 /// and meters, without a log on disk for the run, and the entry says so.
 #[test]
 fn rig_logs_of_another_version_that_cannot_be_set_aside() {
     let s = Seeded::new(Which::RigLogs, "held-rig-logs");
-    let found = SESSION_VERSION - 1;
-    set_version(&s.folder.join("session.json"), found);
+    let found = rig_logs::VERSION + 1;
+    set_version(&s.manifests().0, found);
     let Some(st) = s.held_run("held-rig-logs", true) else {
         return;
     };
-    let d = entry(&st, StateFile::RigLogs, found, SESSION_VERSION);
+    let d = entry(&st, StateFile::RigLogs, found, rig_logs::VERSION);
     assert_eq!(
         (d.path.clone(), d.set_aside_as.clone()),
         (shown(&s.folder), None)
@@ -392,13 +399,13 @@ fn rig_logs_of_another_version_that_cannot_be_set_aside() {
 #[test]
 fn rig_logs_with_only_a_previous_manifest_of_another_version_are_held() {
     let s = Seeded::new(Which::RigLogs, "held-rig-logs-prev");
-    let found = SESSION_VERSION - 1;
-    set_version(&s.folder.join("session.json"), found);
+    let found = rig_logs::VERSION + 1;
+    set_version(&s.manifests().0, found);
     s.only_previous();
     let Some(st) = s.held_run("held-rig-logs-prev", true) else {
         return;
     };
-    let d = entry(&st, StateFile::RigLogs, found, SESSION_VERSION);
+    let d = entry(&st, StateFile::RigLogs, found, rig_logs::VERSION);
     assert_eq!(d.reason, RIG_LOGS_HELD);
     assert!(st.autosave.rig_logs_held);
 }
@@ -407,8 +414,8 @@ fn rig_logs_with_only_a_previous_manifest_of_another_version_are_held() {
 #[test]
 fn damaged_rig_logs_that_cannot_be_set_aside_are_held() {
     let s = Seeded::new(Which::RigLogs, "held-rig-logs-damaged");
-    std::fs::write(s.folder.join("session.json"), b"{").unwrap();
-    let _ = std::fs::remove_file(s.folder.join("session.prev.json"));
+    std::fs::write(s.manifests().0, b"{").unwrap();
+    let _ = std::fs::remove_file(s.manifests().1);
     let Some(st) = s.held_run("held-rig-logs-damaged", true) else {
         return;
     };
@@ -428,6 +435,29 @@ fn damaged_rig_logs_that_cannot_be_set_aside_are_held() {
         st.measurements
             .iter()
             .any(|m| m.id == RIG_METER && m.running)
+    );
+    assert!(st.autosave.rig_logs_held);
+}
+
+/// Rig logs of the session format (from before the rig logs had their own) that cannot be
+/// renamed aside: held as one of another version, never written into.
+#[test]
+fn session_shaped_rig_logs_that_cannot_be_set_aside_are_held() {
+    let s = Seeded::new(Which::RigLogs, "held-rig-logs-session-shaped");
+    let (cur, prev) = s.manifests();
+    std::fs::remove_file(cur).unwrap();
+    let _ = std::fs::remove_file(prev);
+    let head = format!(r#"{{"format":"ac2-session","version":{SESSION_VERSION}}}"#);
+    std::fs::write(s.folder.join("session.json"), head).unwrap();
+    let Some(st) = s.held_run("held-rig-logs-session-shaped", true) else {
+        return;
+    };
+    let d = entry(&st, StateFile::RigLogs, 0, rig_logs::VERSION);
+    assert_eq!(d.set_aside_as, None);
+    assert!(
+        d.reason.ends_with(&format!("; {RIG_LOGS_HELD}")),
+        "{}",
+        d.reason
     );
     assert!(st.autosave.rig_logs_held);
 }
