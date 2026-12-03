@@ -514,7 +514,7 @@ fn log_with_bands(dir: &Path, name: &str, logs: &Path, meas: MeasId) -> Logged {
     shutdown_driving(h, Some(d));
     let entries = rig_logs::read_manifest(logs).map_or_else(
         |_| ac2_traces::session::read_manifest(logs).unwrap().spl_logs,
-        |m| m.logs,
+        |m| m.files(),
     );
     let l = entries.iter().find(|l| l.meas == meas).unwrap();
     let bands = l.bands.clone().expect("a band log");

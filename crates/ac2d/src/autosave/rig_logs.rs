@@ -54,11 +54,11 @@ const FOLDER: Folder<Vec<SavedSplLog>> = Folder {
     foreign: session_shaped,
 };
 
-/// A rig logs folder of the session format: its manifest a whole session
-/// (`session.json`), from before the rig logs had a format of their own. Not read: it is
-/// set aside whole, once, as `<dir>.session-v<N>`, N its session format version. Its
-/// `found` is 0, the rig logs format before version 1: a session format version is no
-/// version of this format, so N is said in the name and the entry's words only. One whose
+/// A rig logs folder of the session format: its manifest a whole session (`session.json`)
+/// and no `logs.json`. Not read: it is set aside whole, once, as `<dir>.session-v<N>`, N its
+/// session format version. Its `found` is 0, below every version of this format: a session
+/// format version is no version of this one, so N is said in the name and the entry's words
+/// only. One whose
 /// session manifest does not read is unreadable, set aside as damaged.
 fn session_shaped(dir: &Path) -> std::io::Result<Option<Foreign>> {
     let names = [session::MANIFEST, session::PREV_MANIFEST];
@@ -100,7 +100,7 @@ pub(super) fn write(
     linked: &[SavedSplLogFile],
 ) -> Result<rig_logs::Manifest, RigLogsError> {
     let keep = super::unmoved::keep(dir, rig_logs::MANIFEST)?;
-    let m = rig_logs::Manifest::new(linked.to_vec());
+    let m = rig_logs::Manifest::naming(linked);
     rig_logs::write(dir, &m, &keep)?;
     #[cfg(unix)]
     if let Some(parent) = dir.parent() {

@@ -66,10 +66,10 @@ pub(crate) enum OnDisk {
 }
 
 impl OnDisk {
-    fn logs(&self) -> &[SavedSplLogFile] {
+    fn logs(&self) -> Vec<SavedSplLogFile> {
         match self {
-            Self::Session(m) => &m.spl_logs,
-            Self::RigLogs { m, .. } => &m.logs,
+            Self::Session(m) => m.spl_logs.clone(),
+            Self::RigLogs { m, .. } => m.files(),
         }
     }
 

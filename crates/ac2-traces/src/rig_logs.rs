@@ -25,6 +25,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use ac2_proto::units::MeasId;
+
 use crate::log_files::{self, Replaced};
 use crate::session::{Dropped, SPL_DIR, SavedSplLog, SavedSplLogFile, SessionError, SplLogOnDisk};
 
@@ -46,18 +48,64 @@ pub struct Manifest {
     /// Always [`VERSION`].
     pub version: u32,
     /// Each rig meter's log files, by the meter's id.
-    pub logs: Vec<SavedSplLogFile>,
+    pub logs: Vec<LogFiles>,
+}
+
+/// One rig meter's log files. A type of its own, not the session manifest's entry: a field
+/// added to that one for sessions would otherwise change this file's shape under the same
+/// [`VERSION`], and a host reading it would set every rig meter's log aside.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LogFiles {
+    /// The rig SPL meter.
+    pub meas: MeasId,
+    /// Its SPL log, relative to the folder.
+    pub file: String,
+    /// Its band log beside it, if one is kept.
+    pub bands: Option<String>,
+}
+
+impl From<&SavedSplLogFile> for LogFiles {
+    fn from(l: &SavedSplLogFile) -> Self {
+        Self {
+            meas: l.meas,
+            file: l.file.clone(),
+            bands: l.bands.clone(),
+        }
+    }
+}
+
+impl From<&LogFiles> for SavedSplLogFile {
+    fn from(l: &LogFiles) -> Self {
+        Self {
+            meas: l.meas,
+            file: l.file.clone(),
+            bands: l.bands.clone(),
+        }
+    }
 }
 
 impl Manifest {
     /// A manifest of this version naming `logs`.
     #[must_use]
-    pub fn new(logs: Vec<SavedSplLogFile>) -> Self {
+    pub fn new(logs: Vec<LogFiles>) -> Self {
         Self {
             format: FORMAT.into(),
             version: VERSION,
             logs,
         }
+    }
+
+    /// A manifest of this version naming the log files `logs` (as the daemon keeps them).
+    #[must_use]
+    pub fn naming(logs: &[SavedSplLogFile]) -> Self {
+        Self::new(logs.iter().map(LogFiles::from).collect())
+    }
+
+    /// The log files it names, as the daemon keeps them.
+    #[must_use]
+    pub fn files(&self) -> Vec<SavedSplLogFile> {
+        self.logs.iter().map(SavedSplLogFile::from).collect()
     }
 }
 
@@ -96,14 +144,24 @@ pub enum RigLogsError {
     },
 }
 
+/// What the shared log reading and putting in place ([`crate::log_files`]) report, in the rig
+/// logs' terms. A log of another version or a session name never reaches here (the logs are
+/// read leniently, and the folder has no name to check); they read as the damage they
+/// would be.
 impl From<SessionError> for RigLogsError {
     fn from(e: SessionError) -> Self {
+        let msg = e.to_string();
         match e {
+            SessionError::NotFound(path) => Self::NotFound(path),
+            SessionError::NotASession(path) => Self::NotRigLogs(path),
             SessionError::Io { path, msg } => Self::Io { path, msg },
             SessionError::Corrupt { path, msg } => Self::Corrupt { path, msg },
-            e => Self::Io {
-                path: PathBuf::new(),
-                msg: e.to_string(),
+            SessionError::Version { path, .. } | SessionError::LogVersion { path, .. } => {
+                Self::Corrupt { path, msg }
+            }
+            SessionError::BadName(name) => Self::Corrupt {
+                path: PathBuf::from(name),
+                msg,
             },
         }
     }
@@ -147,7 +205,7 @@ pub fn read_manifest_named(dir: &Path, name: &str) -> Result<Manifest, RigLogsEr
         });
     }
     let m: Manifest = serde_json::from_value(v).map_err(|e| corrupt(e.to_string()))?;
-    log_files::check_named(&p, "rig logs folder", &m.logs)?;
+    log_files::check_named(&p, "rig logs folder", &m.files())?;
     Ok(m)
 }
 
@@ -169,7 +227,7 @@ pub fn load_lenient(dir: &Path, name: &str) -> Result<Loaded, RigLogsError> {
     let mut dropped = Vec::new();
     let mut logs = Vec::with_capacity(m.logs.len());
     let mut on_disk = Vec::with_capacity(m.logs.len());
-    for l in &m.logs {
+    for l in &m.files() {
         if let Some((log, at)) = log_files::read_log(dir, l, &mut Some(&mut dropped))? {
             logs.push(log);
             on_disk.push(at);
@@ -192,11 +250,11 @@ pub fn write(dir: &Path, m: &Manifest, keep: &[String]) -> Result<(), RigLogsErr
         path: dir.join(MANIFEST),
         msg: e.to_string(),
     })?;
-    let mut named: Vec<String> = log_files::files_of(&m.logs).collect();
+    let mut named: Vec<String> = log_files::files_of(&m.files()).collect();
     named.extend(keep.iter().cloned());
     let prev_files = |dir: &Path| {
         read_manifest_named(dir, PREV_MANIFEST)
-            .map(|pm| log_files::files_of(&pm.logs).collect())
+            .map(|pm| log_files::files_of(&pm.files()).collect())
             .unwrap_or_default()
     };
     let replaced = Replaced::Kept {

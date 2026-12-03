@@ -3,15 +3,15 @@ use super::*;
 use ac2_proto::spl_log::{SplLogInfo, export_csv};
 use ac2_proto::units::{MeasId, WallNs};
 
-fn entry(meas: u32) -> SavedSplLogFile {
-    SavedSplLogFile {
+fn entry(meas: u32) -> LogFiles {
+    LogFiles {
         meas: MeasId(meas),
         file: format!("spl/1-{meas}.csv"),
         bands: None,
     }
 }
 
-fn log_file(dir: &Path, e: &SavedSplLogFile) {
+fn log_file(dir: &Path, e: &LogFiles) {
     let info = SplLogInfo {
         meas: e.meas,
         name: "FOH".into(),
@@ -30,7 +30,7 @@ fn a_manifest_reads_back_as_written() {
     let dir = root.path().join("rig-logs");
     let m = Manifest::new(vec![
         entry(3),
-        SavedSplLogFile {
+        LogFiles {
             bands: Some("spl/1-4.bands.csv".into()),
             ..entry(4)
         },
@@ -41,6 +41,46 @@ fn a_manifest_reads_back_as_written() {
         serde_json::from_slice(&fs::read(dir.join(MANIFEST)).unwrap()).unwrap();
     assert_eq!(json["format"], FORMAT);
     assert_eq!(json["version"], VERSION);
+}
+
+/// The manifest's exact text. It fails on any change of the shape written, the entry's
+/// fields or how a meter's id is written included: such a change needs [`VERSION`] bumped,
+/// as a host's daemon of the other version cannot read it and sets every rig meter's log
+/// aside.
+#[test]
+fn the_manifest_text_is_its_version_one_shape() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("rig-logs");
+    let m = Manifest::new(vec![
+        entry(3),
+        LogFiles {
+            bands: Some("spl/1-4.bands.csv".into()),
+            ..entry(4)
+        },
+    ]);
+    write(&dir, &m, &[]).unwrap();
+    let text = String::from_utf8(fs::read(dir.join(MANIFEST)).unwrap()).unwrap();
+    assert_eq!(VERSION, 1, "a new version: write its shape here");
+    let want = r#"{
+  "format": "ac2-rig-logs",
+  "version": 1,
+  "logs": [
+    {
+      "meas": 3,
+      "file": "spl/1-3.csv",
+      "bands": null
+    },
+    {
+      "meas": 4,
+      "file": "spl/1-4.csv",
+      "bands": "spl/1-4.bands.csv"
+    }
+  ]
+}"#;
+    assert_eq!(
+        text, want,
+        "logs.json changed shape: bump rig_logs::VERSION, or keep the shape"
+    );
 }
 
 #[test]
@@ -100,11 +140,11 @@ fn files_outside_the_folder_or_two_logs_of_a_meter_are_damage() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path();
     for logs in [
-        vec![SavedSplLogFile {
+        vec![LogFiles {
             file: "../x.csv".into(),
             ..entry(1)
         }],
-        vec![SavedSplLogFile {
+        vec![LogFiles {
             bands: Some("/etc/x".into()),
             ..entry(1)
         }],
