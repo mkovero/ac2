@@ -987,6 +987,7 @@ pub fn rig() -> Rig {
                 reason: "EOF while parsing an object at line 3 column 0; restored the previous \
                      copy"
                     .into(),
+                start_max_level: None,
                 at: WallNs(1_790_000_000_000_000_000),
             },
             other_version_file(),

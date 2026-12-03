@@ -87,7 +87,7 @@ fn seeded() -> Seeded {
 }
 
 /// The format version this build reads.
-pub(crate) const VERSION: u32 = 18;
+pub(crate) const VERSION: u32 = ac2d::RIG_SETTINGS_VERSION;
 
 /// A rig settings file of the current version holding the seeded settings and `meters`.
 fn file_with_meters(s: &Seeded, meters: Value) -> Value {
@@ -357,9 +357,10 @@ fn another_version_is_set_aside_and_nothing_read() {
             }
         );
         assert_eq!(d.set_aside_as, Some(kept.display().to_string()));
+        assert_eq!(d.start_max_level, Some(st.generator.ceiling), "version {v}");
         assert!(
             d.reason
-                .starts_with("nothing read from it: the system max level in force is "),
+                .starts_with("no max level read: this start began at "),
             "{}",
             d.reason
         );

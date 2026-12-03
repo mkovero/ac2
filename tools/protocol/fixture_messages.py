@@ -125,6 +125,7 @@ RIG = {
             "path": "/home/op/.config/ac2/rig.json",
             "set_aside_as": "/home/op/.config/ac2/rig.json.damaged-1790000000",
             "reason": "EOF while parsing an object at line 3 column 0; restored the previous copy",
+            "start_max_level": None,
             "at": 1790000000000000000,
         },
         {
@@ -132,7 +133,8 @@ RIG = {
             "cause": {"type": "other_version", "found": 16, "reads": 18},
             "path": "/home/op/.config/ac2/rig.json",
             "set_aside_as": "/home/op/.config/ac2/rig.json.v16",
-            "reason": "nothing read from it: the system max level in force is −50.0 dBFS until it is set again",
+            "reason": "no max level read: this start began at −50.0 dBFS",
+            "start_max_level": -50.0,
             "at": 1790000000000000000,
         },
     ],

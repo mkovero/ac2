@@ -447,8 +447,6 @@ pub fn layout_banners(banners: &[Banner], area: Rect) -> Vec<BannerRow> {
     rows
 }
 
-/// Draws placed rows: a filled bar, the text on the left, the detail on the right. In a row
-/// too narrow for both, the detail is left out: the fault itself must stay readable.
 /// A banner's headline as it fits `width` at `size`: whole, else its ` · ` parts from the
 /// end off (`AUDIO STOPPED · audio host ended the stream at 22:36` → `AUDIO STOPPED`), the
 /// first part cut with `…` only when even it does not fit. The full text stays in the row.
@@ -471,6 +469,8 @@ pub fn fit_headline(text: &str, width: f32, size: f32) -> String {
     format!("{}…", out.trim_end())
 }
 
+/// Draws placed rows: a filled bar, the text on the left, the detail on the right. In a row
+/// too narrow for both, the detail is left out: the fault itself must stay readable.
 pub fn draw_banners(layer: &mut Layer, rows: &[BannerRow], theme: &Theme) {
     for r in rows {
         let colors = match r.severity {

@@ -506,6 +506,8 @@ impl Control {
                     let d = crate::damage::Damage {
                         kind: ac2_proto::model::StateFile::Working,
                         cause: crate::damage::Cause::Damaged,
+                        unread: Vec::new(),
+                        start_max_level: None,
                         set_aside_as: ac2_paths::set_aside_damaged(&f).ok(),
                         path: f,
                         reason: format!("{e}; the session is untitled"),

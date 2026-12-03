@@ -46,6 +46,14 @@ impl App {
                 hover: Some(l.detail),
             });
         }
+        // The banner's detail does not fit a banner row; the note's hover holds it whole.
+        if let Some(t) = st.set_aside_files() {
+            notes.push(Note {
+                text: t.note,
+                tone: Tone::Warn,
+                hover: Some(t.hover),
+            });
+        }
         if let Some(t) = st.replay_label() {
             notes.push(Note {
                 text: t,

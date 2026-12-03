@@ -109,7 +109,7 @@ impl NetStore {
         };
         match parse(&bytes) {
             Ok(s) => (Self::saved(path), s, None),
-            Err(reason) => {
+            Err((reason, cause)) => {
                 let set_aside_as = set_aside(&path);
                 let store = if set_aside_as.is_some() {
                     Self::saved(path.clone())
@@ -124,10 +124,23 @@ impl NetStore {
                 };
                 let damage = Damage {
                     kind: StateFile::NetworkSettings,
-                    cause: crate::damage::Cause::Damaged,
+                    cause,
+                    unread: Vec::new(),
+                    start_max_level: None,
                     path: path.clone(),
                     set_aside_as,
-                    reason: format!("{reason}; the network starts off"),
+                    reason: match cause {
+                        crate::damage::Cause::Damaged => {
+                            format!("{reason}; the network starts off")
+                        }
+                        // The versions are the cause's; the file is kept under the name
+                        // every unread network setting gets.
+                        crate::damage::Cause::OtherVersion { .. } => {
+                            "the network starts off; kept under a damaged-file name, though \
+                             it is whole"
+                                .into()
+                        }
+                    },
                 };
                 damage.log();
                 (store, NetSettings::default(), Some(damage))
@@ -215,20 +228,30 @@ fn set_aside(path: &std::path::Path) -> Option<PathBuf> {
 }
 
 /// The setting in the file, held to the rules `server.network` holds a new one to.
-fn parse(bytes: &[u8]) -> Result<NetSettings, String> {
-    let v: Version =
-        serde_json::from_slice(bytes).map_err(|e| format!("not a network setting: {e}"))?;
+/// Why the file was not read: what was wrong, and the cause.
+type Unread = (String, crate::damage::Cause);
+
+fn parse(bytes: &[u8]) -> Result<NetSettings, Unread> {
+    let damaged = |m: String| (m, crate::damage::Cause::Damaged);
+    let v: Version = serde_json::from_slice(bytes)
+        .map_err(|e| damaged(format!("not a network setting: {e}")))?;
     if v.version != VERSION {
-        return Err(format!(
-            "network setting version {} (this ac2d reads {VERSION})",
-            v.version
+        return Err((
+            format!(
+                "network setting version {} (this ac2d reads {VERSION})",
+                v.version
+            ),
+            crate::damage::Cause::OtherVersion {
+                found: v.version,
+                reads: VERSION,
+            },
         ));
     }
-    let f: File =
-        serde_json::from_slice(bytes).map_err(|e| format!("not a network setting: {e}"))?;
+    let f: File = serde_json::from_slice(bytes)
+        .map_err(|e| damaged(format!("not a network setting: {e}")))?;
     if let Some(c) = &f.settings.choice {
-        crate::network::check_port(c.port).map_err(|e| e.0)?;
-        crate::network::check_bind(&c.bind).map_err(|e| e.0)?;
+        crate::network::check_port(c.port).map_err(|e| damaged(e.0))?;
+        crate::network::check_bind(&c.bind).map_err(|e| damaged(e.0))?;
     }
     Ok(f.settings)
 }

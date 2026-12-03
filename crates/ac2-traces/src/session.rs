@@ -241,7 +241,7 @@ pub enum SessionError {
     Version {
         /// Directory.
         path: PathBuf,
-        /// Version in the manifest.
+        /// Version in the manifest; one beyond `u32` reads as `u32::MAX`.
         found: u32,
     },
     /// An unusable session name.

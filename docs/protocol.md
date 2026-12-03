@@ -427,15 +427,22 @@ gives only an offset (a POSIX `TZ` rule); `utc_offset_s`: i32, the offset in for
 east}: read from the OS at start and once a minute, committed when either part changes,
 so a daylight-saving change is an ordinary `rig` event),
 `damaged_files` ([`DamagedFile`] {`kind`: `StateFile`, `cause`: `SetAsideCause`, `path`,
-`set_aside_as`: str \| nil, `reason`, `at`: `WallNs`}: state files this start did not read,
-set aside and replaced by their previous copy or a default; empty on a sound start, kept
-until the daemon restarts). `SetAsideCause` is tagged by `type`: `damaged` (torn, garbage,
-or holding what this build refuses; `reason` says what was wrong and what was done) or
-`other_version` {`found`: u32, the format version the file was written by; `reads`: u32,
-the one version of that file this build reads} (whole, kept for the build that wrote it;
-`reason` says what the daemon did instead: for `rig_settings`, the system max level in
-force until it is set again). A `rig_settings` file of the version before `reads` is
-upgraded in place and is not listed.
+`set_aside_as`: str \| nil, `reason`, `start_max_level`: `Dbfs` \| nil, `at`: `WallNs`}:
+state files this start did not read, set aside and replaced by their previous copy or a
+default; empty on a sound start, kept until the daemon restarts). `SetAsideCause` is tagged
+by `type`: `damaged` (torn, garbage, or holding what this build refuses; `reason` says what
+was wrong and what was done) or `other_version` {`found`: u32, the format version the file
+was written by (one beyond u32 reads as u32::MAX); `reads`: u32, the one version of that
+file this build reads} (whole, kept for the build that wrote it; `reason` says what the
+daemon did instead). `set_aside_as` nil on an `other_version` entry: the file could not be
+renamed aside and is left in place; `reason` says what that means (`rig_settings` and
+`calibrations`: never written over, the store read-only for the run, a max level raise
+refused; `autosave`: this build's writes delete its trace and log files, then its manifest).
+A `plan` is never moved. `start_max_level`: on `rig_settings` from which no max level was
+read (either cause), the system max level this start began at, a fact of the start that a
+later change leaves true; nil otherwise. A `rig_settings` file of the version before
+`reads` is upgraded in place and not listed, unless the upgrade fails: then it is listed as
+`damaged`.
 `StateFile` is `autosave`, `trace`, `spl_log`, `band_log`, `working`, `rig_settings`,
 `rig_logs`, `calibrations`, `server_key`, `authorized_clients`, `rig_id`,
 `network_settings` or `plan` (a plan file the library left out: another version, unreadable,
@@ -3603,8 +3610,10 @@ and is not converted: it is moved whole to `<dir>.old-version-files/` as
 meter starts a new log; the band log and high-water mark of such an SPL log, not read, go
 to `<dir>.unnamed-files/` and the SPL log's entry names them in its `reason`. The autosave
 or rig logs directory of another session format version, `rig.json` of a version neither
-current nor the previous one, and `calibrations.json` of another version are reported
-there too, cause `other_version`.
+current nor the previous one, `calibrations.json`, the network setting and a plan file of
+another version are reported there too, cause `other_version` (the network setting keeps
+its `.damaged-<time>` name). The band log and mark of a damaged SPL log are named the same
+way.
 An autosave that reads but holds items `file.load` would refuse (a check added since they
 were written) costs only those items: each is taken out with what depended on it, kept as a
 session of its own in `<dir>.set-aside-<time>`, and reported in `rig.damaged_files` (kind

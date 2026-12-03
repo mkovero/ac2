@@ -526,6 +526,8 @@ impl Control {
             let d = crate::damage::Damage {
                 kind: StateFile::SplLog,
                 cause: crate::damage::Cause::Damaged,
+                unread: Vec::new(),
+                start_max_level: None,
                 path: logs
                     .as_ref()
                     .map_or_else(|| f.clone().into(), |l| l.dir().join(&f)),

@@ -196,9 +196,7 @@ pub fn status(
             .and_then(|m| no_delay_estimate(m, st.rig.delay(m.id), st.rig.delay_finding(m.id))),
         math: None,
         log_not_saved: log_not_saved(st, now.wall),
-        file_damaged: st
-            .daemon()
-            .and_then(|d| ac2_scene::autosave::damage_text(&d.rig.damaged_files)),
+        file_damaged: st.set_aside_files(),
         drive: st.drive(),
         advice: None,
         between_rigs: tf_meas

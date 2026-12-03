@@ -94,6 +94,8 @@ impl Control {
                 let d = crate::damage::Damage {
                     kind: StateFile::Autosave,
                     cause: crate::damage::Cause::Damaged,
+                    unread: Vec::new(),
+                    start_max_level: None,
                     path: from.clone(),
                     set_aside_as: to.clone(),
                     reason: format!("{r}; set aside, the rest of the session restored"),
@@ -138,6 +140,8 @@ impl Control {
                 let d = crate::damage::Damage {
                     kind: StateFile::Autosave,
                     cause: crate::damage::Cause::Damaged,
+                    unread: Vec::new(),
+                    start_max_level: None,
                     path: from,
                     set_aside_as: to,
                     reason: format!("{}; started with an empty session", e.msg),

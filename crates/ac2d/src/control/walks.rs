@@ -711,7 +711,7 @@ pub(super) fn check_walk_items(
 
 /// The one plan file version this build reads and writes: the plan's fields beside
 /// `version`.
-const PLAN_FILE_VERSION: u64 = 1;
+const PLAN_FILE_VERSION: u32 = 1;
 
 /// The plan library in `dir`: every `<name>.json` of [`PLAN_FILE_VERSION`] that parses, is
 /// named as its file and validates. One that does not is left on disk as it is (a plan of
@@ -728,30 +728,42 @@ pub(crate) fn load_plans(dir: &Path) -> (Vec<PlanSpec>, Vec<crate::damage::Damag
         if path.extension().and_then(|x| x.to_str()) != Some("json") {
             continue;
         }
+        let damaged = |e: String| (e, crate::damage::Cause::Damaged);
         let read = std::fs::read(&path)
-            .map_err(|e| e.to_string())
+            .map_err(|e| damaged(e.to_string()))
             .and_then(|b| read_plan(&b))
             .and_then(|p| {
                 let stem = path.file_stem().and_then(|s| s.to_str());
                 if stem == Some(p.name.as_str()) {
                     Ok(p)
                 } else {
-                    Err(format!("it holds the plan {}", p.name))
+                    Err(damaged(format!("it holds the plan {}", p.name)))
                 }
             })
             .and_then(|p| match ac2_room::plan::validate(&p) {
                 Ok(()) => Ok(p),
-                Err(e) => Err(e.to_string()),
+                Err(e) => Err(damaged(e.to_string())),
             });
         match read {
             Ok(p) => plans.push(p),
-            Err(e) => {
+            Err((e, cause)) => {
+                let reason = match cause {
+                    crate::damage::Cause::Damaged => {
+                        format!("{e}; left on disk, not in the plan library")
+                    }
+                    // The versions are the cause's.
+                    crate::damage::Cause::OtherVersion { .. } => {
+                        "left on disk, not in the plan library".into()
+                    }
+                };
                 let d = crate::damage::Damage {
                     kind: StateFile::Plan,
-                    cause: crate::damage::Cause::Damaged,
+                    cause,
+                    unread: Vec::new(),
+                    start_max_level: None,
                     path,
                     set_aside_as: None,
-                    reason: format!("{e}; left on disk, not in the plan library"),
+                    reason,
                 };
                 d.log();
                 damage.push(d);
@@ -762,18 +774,29 @@ pub(crate) fn load_plans(dir: &Path) -> (Vec<PlanSpec>, Vec<crate::damage::Damag
     (plans, damage)
 }
 
-fn read_plan(b: &[u8]) -> Result<PlanSpec, String> {
-    let mut v: serde_json::Value = serde_json::from_slice(b).map_err(|e| e.to_string())?;
+/// The plan in a plan file, or what was wrong with it and the cause: a file without a
+/// readable version is damaged, one with another version is not.
+fn read_plan(b: &[u8]) -> Result<PlanSpec, (String, crate::damage::Cause)> {
+    let damaged = |e: String| (e, crate::damage::Cause::Damaged);
+    let mut v: serde_json::Value = serde_json::from_slice(b).map_err(|e| damaged(e.to_string()))?;
     let version = v
         .as_object_mut()
         .and_then(|o| o.remove("version"))
         .and_then(|x| x.as_u64());
-    if version != Some(PLAN_FILE_VERSION) {
-        return Err(format!(
-            "plan file version {version:?}; this ac2d reads {PLAN_FILE_VERSION} only"
-        ));
+    match version {
+        Some(found) if found == u64::from(PLAN_FILE_VERSION) => {}
+        Some(found) => {
+            return Err((
+                format!("plan file version {found}; this ac2d reads {PLAN_FILE_VERSION} only"),
+                crate::damage::Cause::OtherVersion {
+                    found: u32::try_from(found).unwrap_or(u32::MAX),
+                    reads: PLAN_FILE_VERSION,
+                },
+            ));
+        }
+        None => return Err(damaged("plan file without a version".into())),
     }
-    serde_json::from_value(v).map_err(|e| e.to_string())
+    serde_json::from_value(v).map_err(|e| damaged(e.to_string()))
 }
 
 fn write_plan(dir: &Path, plan: &PlanSpec) -> std::io::Result<()> {

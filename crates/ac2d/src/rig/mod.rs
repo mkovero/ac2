@@ -19,6 +19,7 @@
 //! from it.
 
 mod file;
+pub(crate) use file::VERSION as FILE_VERSION;
 mod keep;
 mod upgrade;
 
@@ -314,6 +315,14 @@ impl RigStore {
                 self.refuse(format!(
                     "format version {v} (this ac2d reads {VERSION}) and it cannot be renamed \
                      out of the way ({e})"
+                ));
+                // The level in force is the start's to say (`Control::new`).
+                self.damage = Some(crate::damage::Damage::other_version(
+                    ac2_proto::model::StateFile::RigSettings,
+                    path.to_owned(),
+                    None,
+                    (v, VERSION),
+                    format!("left in place and never written over ({e})"),
                 ));
                 return;
             }

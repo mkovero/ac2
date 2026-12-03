@@ -519,6 +519,7 @@ fn stopped_audio_failed_autosave_and_damaged_files_are_trouble() {
         path: "/c/calibrations.json".into(),
         set_aside_as: Some("/c/calibrations.json.damaged-5".into()),
         reason: "expected value; started without it".into(),
+        start_max_level: None,
         at: WallNs(0),
     });
     let t = page("pupu", &st, false);
@@ -542,7 +543,7 @@ fn stopped_audio_failed_autosave_and_damaged_files_are_trouble() {
 }
 
 /// A file of another format version is a trouble row of its own, in the scene's words:
-/// whole, both versions, and the max level the rig settings' loss left in force.
+/// whole, both versions, and the max level the start began at without its rig settings.
 #[test]
 fn a_file_of_another_format_is_trouble_in_its_own_words() {
     let mut st = lone(vec![0]);
@@ -554,17 +555,16 @@ fn a_file_of_another_format_is_trouble_in_its_own_words() {
         },
         path: "/c/rig.json".into(),
         set_aside_as: Some("/c/rig.json.v16".into()),
-        reason: "nothing read from it: the system max level in force is −50.0 dBFS until it is \
-                 set again"
-            .into(),
+        reason: "no max level read: this start began at −50.0 dBFS".into(),
+        start_max_level: Some(ac2_proto::units::Dbfs(-50.0)),
         at: WallNs(0),
     });
     let t = page("pupu", &st, false);
     assert!(
         t.contains(
             "! other format   rig settings rig.json set aside: written by format 16, this \
-             build reads 18; nothing read from it: the system max level in force is −50.0 \
-             dBFS until it is set again\n!                kept as rig.json.v16"
+             build reads 18; no max level read: this start began at −50.0 dBFS\n\
+             !                kept as rig.json.v16"
         ),
         "{t}"
     );

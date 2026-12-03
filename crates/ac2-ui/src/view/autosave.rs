@@ -1,8 +1,9 @@
 //! The autosave status the top bar shows: `autosaved 5 min ago`, `saving…`, or the failure
-//! in warning colour (text from `ac2_scene::autosave`).
+//! in warning colour, and the files the daemon set aside at start (text from
+//! `ac2_scene::autosave`).
 
 use ac2_proto::units::WallNs;
-use ac2_scene::autosave::{AutosaveLabel, autosave_label};
+use ac2_scene::autosave::{AutosaveLabel, DamageText, autosave_label, damage_text};
 use ac2_scene::time::ClockOffset;
 
 use crate::state::AppState;
@@ -22,5 +23,11 @@ impl AppState {
                 }),
         );
         autosave_label(&daemon.autosave, client_now, offset)
+    }
+
+    /// The files the daemon did not read at start, for the banner and the top bar note
+    /// whose hover holds every line whole; `None` when it read them all.
+    pub fn set_aside_files(&self) -> Option<DamageText> {
+        damage_text(&self.daemon()?.rig.damaged_files)
     }
 }

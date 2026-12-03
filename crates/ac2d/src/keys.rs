@@ -132,6 +132,8 @@ pub(crate) fn load_or_create_server_keys(
                     damage = Some(Damage {
                         kind: StateFile::ServerKey,
                         cause: crate::damage::Cause::Damaged,
+                        unread: Vec::new(),
+                        start_max_level: None,
                         path: path.to_owned(),
                         set_aside_as: Some(to),
                         reason: format!(
@@ -220,6 +222,8 @@ pub(crate) fn load_or_create_authorized(
         let d = Damage {
             kind: StateFile::AuthorizedClients,
             cause: crate::damage::Cause::Damaged,
+            unread: Vec::new(),
+            start_max_level: None,
             path: path.to_owned(),
             set_aside_as: None,
             reason: format!(
@@ -241,6 +245,8 @@ pub(crate) fn load_or_create_authorized(
                 let d = Damage {
                     kind: StateFile::AuthorizedClients,
                     cause: crate::damage::Cause::Damaged,
+                    unread: Vec::new(),
+                    start_max_level: None,
                     path: path.to_owned(),
                     reason: format!(
                         "its lines name a client and a key but no role, and every line needs \
@@ -272,6 +278,8 @@ pub(crate) fn load_or_create_authorized(
             let d = Damage {
                 kind: StateFile::AuthorizedClients,
                 cause: crate::damage::Cause::Damaged,
+                unread: Vec::new(),
+                start_max_level: None,
                 path: path.to_owned(),
                 set_aside_as: Some(to),
                 reason,

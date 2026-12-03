@@ -180,6 +180,8 @@ fn whole(
     let d = Damage {
         kind,
         cause: crate::damage::Cause::Damaged,
+        unread: Vec::new(),
+        start_max_level: None,
         path: path.to_owned(),
         set_aside_as: to,
         reason: format!("{e}; {what}"),
@@ -345,23 +347,20 @@ pub(crate) fn set_dropped_aside(dir: &Path, dropped: Vec<Dropped>) -> Vec<Damage
                 DroppedKind::SplLog => StateFile::SplLog,
                 DroppedKind::BandLog => StateFile::BandLog,
             };
-            let damage = match version {
+            let mut damage = match version {
                 // The versions are the cause's, so the reason is only what was done.
-                Some(v) => {
-                    let mut damage = Damage::other_version(kind, from, set_aside_as, v, what);
-                    if let Cause::OtherVersion { unread, .. } = &mut damage.cause {
-                        *unread = d.unread.iter().map(|r| dir.join(r)).collect();
-                    }
-                    damage
-                }
+                Some(v) => Damage::other_version(kind, from, set_aside_as, v, what),
                 None => Damage {
                     kind,
                     cause: Cause::Damaged,
                     path: from,
                     set_aside_as,
                     reason: format!("{}; {what}", d.reason),
+                    unread: Vec::new(),
+                    start_max_level: None,
                 },
             };
+            damage.unread = d.unread.iter().map(|r| dir.join(r)).collect();
             damage.log();
             damage
         })
@@ -421,13 +420,21 @@ pub(crate) fn restore_as(
         Ok((data, logs, dropped)) => return restored(data, cur, logs, dropped),
         Err(SessionError::Version { found, .. }) => {
             // Not damage: another build's autosave, kept for it.
-            let d = Damage::other_version(
-                kind,
-                dir.to_owned(),
-                set_aside(dir, &format!("v{found}")),
-                (found, session::VERSION),
-                instead.into(),
-            );
+            let to = set_aside(dir, &format!("v{found}"));
+            // Left in place, it is this build's directory to write: a write keeps only the
+            // files its own manifest or the previous one names, and a manifest of another
+            // version names nothing this build reads. So the first write deletes its trace
+            // and log files and keeps its manifest as the previous one, the second replaces
+            // that.
+            let instead = match to {
+                Some(_) => instead.to_owned(),
+                None => format!(
+                    "{instead}; left in place, where the next writes delete its trace and log \
+                     files and then its manifest"
+                ),
+            };
+            let d =
+                Damage::other_version(kind, dir.to_owned(), to, (found, session::VERSION), instead);
             d.log();
             return (None, vec![d]);
         }

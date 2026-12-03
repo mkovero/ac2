@@ -148,14 +148,20 @@ pub fn log_failure_text(
     })
 }
 
-/// What the banner for the files not read at start says.
+/// What the banner and the top bar note for the files not read at start say.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DamageText {
     /// `FILE DAMAGED · <what>` / `OTHER FORMAT · <what>` (one file, or `<n> files`), or
-    /// `FILES SET ASIDE · <d> damaged, <o> other format` when both.
+    /// `FILES SET ASIDE · <d> damaged, <o> other format` when both. When rig settings gave
+    /// no max level, `started at −50.0 dBFS` comes second, so a narrow row drops it last.
     pub banner: String,
-    /// A [`damaged_file_lines`] line per file.
+    /// A [`damaged_file_lines`] line per file, joined by `; `: the banner's right side,
+    /// drawn only where the row has room.
     pub detail: String,
+    /// The top bar note, always shown: `1 file set aside` / `3 files set aside`.
+    pub note: String,
+    /// The note's hover: every [`damaged_file_lines`] line whole, one per line.
+    pub hover: String,
 }
 
 /// What a state file holds, as the operator calls it.
@@ -193,7 +199,7 @@ fn file_name(p: &str) -> &str {
 /// as rig.json.damaged-1792191433`. Another format version: `rig settings rig.json set
 /// aside: written by format 16, this build reads 18; <reason> · kept as rig.json.v16`; such
 /// a file is whole, so the line names no fault, only the versions and what the daemon did
-/// without it.
+/// without it. One the daemon tried and failed to move ends `· could not be set aside`.
 pub fn damaged_file_lines(files: &[DamagedFile]) -> Vec<String> {
     files
         .iter()
@@ -209,10 +215,12 @@ pub fn damaged_file_lines(files: &[DamagedFile]) -> Vec<String> {
                     format!("{what} {name} damaged: {}{aside}", d.reason)
                 }
                 SetAsideCause::OtherVersion { found, reads } => {
-                    let kept = d.set_aside_as.as_deref().map_or_else(
-                        || "left where it is".to_owned(),
-                        |a| format!("kept as {}", file_name(a)),
-                    );
+                    let kept = match (d.set_aside_as.as_deref(), d.kind) {
+                        (Some(a), _) => format!("kept as {}", file_name(a)),
+                        // A plan of another version is never moved: the library skips it.
+                        (None, StateFile::Plan) => "left where it is".to_owned(),
+                        (None, _) => "could not be set aside".to_owned(),
+                    };
                     format!(
                         "{what} {name} set aside: written by format {found}, this build reads \
                          {reads}; {} · {kept}",
@@ -238,14 +246,30 @@ pub fn damage_text(files: &[DamagedFile]) -> Option<DamageText> {
         [one] => state_file_name(one.kind).to_owned(),
         many => format!("{} files", many.len()),
     };
-    let banner = match (damaged, other) {
-        (_, 0) => format!("FILE DAMAGED · {what}"),
-        (0, _) => format!("OTHER FORMAT · {what}"),
-        (d, o) => format!("FILES SET ASIDE · {d} damaged, {o} other format"),
+    let head = match (damaged, other) {
+        (_, 0) => "FILE DAMAGED",
+        (0, _) => "OTHER FORMAT",
+        _ => "FILES SET ASIDE",
     };
+    let what = match (damaged, other) {
+        (d, o) if d > 0 && o > 0 => format!("{d} damaged, {o} other format"),
+        _ => what,
+    };
+    // What the rig may play is the one consequence the operator must see at any width.
+    let level = files
+        .iter()
+        .find_map(|d| d.start_max_level)
+        .map(|l| format!(" · started at {} dBFS", format::fixed(l.0, 1)));
+    let banner = format!("{head}{} · {what}", level.unwrap_or_default());
+    let lines = damaged_file_lines(files);
     Some(DamageText {
         banner,
-        detail: damaged_file_lines(files).join("; "),
+        detail: lines.join("; "),
+        note: match files.len() {
+            1 => "1 file set aside".to_owned(),
+            n => format!("{n} files set aside"),
+        },
+        hover: lines.join("\n"),
     })
 }
 
@@ -262,6 +286,7 @@ mod tests {
             path: "/home/m/.config/ac2/rig.json".into(),
             set_aside_as: Some("/home/m/.config/ac2/rig.json.damaged-17".into()),
             reason: "EOF while parsing; read the previous copy".into(),
+            start_max_level: None,
             at: WallNs(1),
         };
         let t = damage_text(std::slice::from_ref(&rig)).expect("text");
@@ -277,6 +302,7 @@ mod tests {
             path: "spl/1.csv".into(),
             set_aside_as: None,
             reason: "missing".into(),
+            start_max_level: None,
             at: WallNs(1),
         };
         let t = damage_text(&[rig, log]).expect("text");
@@ -304,6 +330,7 @@ mod tests {
             path: path.into(),
             set_aside_as: aside.map(Into::into),
             reason: r.into(),
+            start_max_level: None,
             at: WallNs(1),
         }
     }
@@ -312,22 +339,25 @@ mod tests {
     /// and what the daemon did without it; never as damaged.
     #[test]
     fn other_format_files() {
-        let rig = other(
+        let mut rig = other(
             StateFile::RigSettings,
             "/home/m/.config/ac2/rig.json",
             Some("/home/m/.config/ac2/rig.json.v16"),
             (16, 18),
-            "nothing read from it: the system max level in force is −50.0 dBFS until it is \
-             set again; the rig meters are gone",
+            "no max level read: this start began at −50.0 dBFS; the rig meters are gone",
         );
+        rig.start_max_level = Some(ac2_proto::units::Dbfs(-50.0));
         let t = damage_text(std::slice::from_ref(&rig)).expect("text");
-        assert_eq!(t.banner, "OTHER FORMAT · rig settings");
         assert_eq!(
-            t.detail,
-            "rig settings rig.json set aside: written by format 16, this build reads 18; \
-             nothing read from it: the system max level in force is −50.0 dBFS until it is \
-             set again; the rig meters are gone · kept as rig.json.v16"
+            t.banner,
+            "OTHER FORMAT · started at −50.0 dBFS · rig settings"
         );
+        let line = "rig settings rig.json set aside: written by format 16, this build reads 18; \
+                    no max level read: this start began at −50.0 dBFS; the rig meters are gone \
+                    · kept as rig.json.v16";
+        assert_eq!(t.detail, line);
+        assert_eq!(t.note, "1 file set aside");
+        assert_eq!(t.hover, line);
         let autosave = other(
             StateFile::Autosave,
             "/home/m/.local/share/ac2/autosave",
@@ -342,21 +372,34 @@ mod tests {
             (4, 5),
             "started with an empty store",
         );
-        let lines = damaged_file_lines(&[autosave.clone(), cal]);
+        let plan = other(
+            StateFile::Plan,
+            "/p/hall.json",
+            None,
+            (2, 1),
+            "left on disk, not in the plan library",
+        );
+        let lines = damaged_file_lines(&[autosave.clone(), cal, plan]);
         assert_eq!(
             lines,
             [
                 "autosave autosave set aside: written by format 53, this build reads 54; \
                  started with an empty session · kept as autosave.v53",
                 "calibrations calibrations.json set aside: written by format 4, this build \
-                 reads 5; started with an empty store · left where it is",
+                 reads 5; started with an empty store · could not be set aside",
+                "plan file hall.json set aside: written by format 2, this build reads 1; left \
+                 on disk, not in the plan library · left where it is",
             ]
         );
+        let two = damage_text(&[autosave.clone(), rig.clone()]).expect("text");
+        assert_eq!(two.banner, "OTHER FORMAT · started at −50.0 dBFS · 2 files");
+        assert_eq!(two.note, "2 files set aside");
+        assert_eq!(two.hover.lines().count(), 2);
         assert_eq!(
-            damage_text(&[autosave.clone(), rig.clone()])
+            damage_text(std::slice::from_ref(&autosave))
                 .expect("text")
                 .banner,
-            "OTHER FORMAT · 2 files"
+            "OTHER FORMAT · autosave"
         );
         let torn = DamagedFile {
             kind: StateFile::Working,
@@ -364,11 +407,12 @@ mod tests {
             path: "working.json".into(),
             set_aside_as: None,
             reason: "EOF".into(),
+            start_max_level: None,
             at: WallNs(1),
         };
         assert_eq!(
             damage_text(&[torn, autosave, rig]).expect("text").banner,
-            "FILES SET ASIDE · 1 damaged, 2 other format"
+            "FILES SET ASIDE · started at −50.0 dBFS · 1 damaged, 2 other format"
         );
         assert_eq!(set_aside_label(SetAsideCause::Damaged), "damaged");
         assert_eq!(

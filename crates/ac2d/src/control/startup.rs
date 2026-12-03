@@ -83,17 +83,32 @@ impl Control {
         s.ceiling_dbfs = ceiling;
         s.max_level = m;
         if let Some(d) = rig_damage.as_mut()
-            && matches!(d.cause, crate::damage::Cause::OtherVersion { .. })
             && saved.ceiling_dbfs.is_none()
         {
-            // The one setting whose loss changes what the rig may play: the operator must
-            // hear which level holds now, and that the one in the file is not it.
-            d.reason = format!(
-                "nothing read from it: the system max level in force is {} dBFS until it is \
-                 set again; {}",
-                format!("{ceiling:.1}").replace('-', "\u{2212}"),
-                crate::rig::LOST_WITH_IT
-            );
+            // The one setting whose loss changes what the rig may play. Said as a fact of
+            // the start, which stays true when the operator sets another level later.
+            d.start_max_level = Some(ceiling);
+            if matches!(d.cause, crate::damage::Cause::OtherVersion { .. }) {
+                let began = format!(
+                    "no max level read: this start began at {} dBFS",
+                    format!("{ceiling:.1}").replace('-', "\u{2212}")
+                );
+                let lost = crate::rig::LOST_WITH_IT;
+                d.reason = if d.set_aside_as.is_some() {
+                    format!("{began}; {lost}")
+                } else if reach != crate::rig::OutputsReach::Loudspeakers {
+                    // Where the outputs reach nothing the level is never stored, so a
+                    // read-only file holds no level back.
+                    format!("{}; {began}; {lost}", d.reason)
+                } else {
+                    // Read-only for the run: a raise must be stored, a lowering need not be.
+                    format!(
+                        "{}; {began}, and it cannot be raised until the file is moved away and \
+                         ac2d restarted (a lowering takes force for this run); {lost}",
+                        d.reason
+                    )
+                };
+            }
         }
         damaged.extend(rig_damage);
         if saved.ceiling_dbfs.is_none() && reach == crate::rig::OutputsReach::Loudspeakers {

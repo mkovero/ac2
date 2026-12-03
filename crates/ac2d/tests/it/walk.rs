@@ -814,6 +814,11 @@ fn the_plan_library_keeps_checked_plans_on_disk() {
     old.as_object_mut().unwrap().remove("version");
     old["name"] = "Old".into();
     std::fs::write(dir.join("Old.json"), old.to_string()).unwrap();
+    let reads = u32::try_from(file["version"].as_u64().unwrap()).unwrap();
+    let mut next = file.clone();
+    next["version"] = (reads + 1).into();
+    next["name"] = "Next".into();
+    std::fs::write(dir.join("Next.json"), next.to_string()).unwrap();
     let tmp = std::mem::replace(&mut r.dir, tempfile::tempdir().unwrap());
     r.shutdown();
 
@@ -825,13 +830,31 @@ fn the_plan_library_keeps_checked_plans_on_disk() {
     let p = c.plans(Command::PlanList);
     assert_eq!(p, vec![ac2_proto::samples::plan()]);
     // The plan left out is shown as such and stays on disk as it was.
-    let d = c.state().rig.damaged_files;
-    assert_eq!(d.len(), 1, "{d:?}");
-    assert_eq!(d[0].kind, StateFile::Plan);
-    assert!(d[0].path.ends_with("Old.json"), "{d:?}");
-    assert!(d[0].reason.contains("version"), "{d:?}");
-    assert_eq!(d[0].set_aside_as, None);
+    let mut d = c.state().rig.damaged_files;
+    d.sort_by(|a, b| a.path.cmp(&b.path));
+    assert_eq!(d.len(), 2, "{d:?}");
+    assert!(
+        d.iter()
+            .all(|d| d.kind == StateFile::Plan && d.set_aside_as.is_none())
+    );
+    // No version: damaged. A version, only not this build's: whole, of another version.
+    assert!(d[0].path.ends_with("Next.json"), "{d:?}");
+    assert_eq!(
+        d[0].cause,
+        SetAsideCause::OtherVersion {
+            found: reads + 1,
+            reads
+        }
+    );
+    assert_eq!(d[0].reason, "left on disk, not in the plan library");
+    assert!(d[1].path.ends_with("Old.json"), "{d:?}");
+    assert_eq!(d[1].cause, SetAsideCause::Damaged);
+    assert_eq!(
+        d[1].reason,
+        "plan file without a version; left on disk, not in the plan library"
+    );
     assert!(plan_dir.join("Old.json").is_file());
+    assert!(plan_dir.join("Next.json").is_file());
     c.ok(Command::PlanDelete {
         name: "Hall".into(),
     });

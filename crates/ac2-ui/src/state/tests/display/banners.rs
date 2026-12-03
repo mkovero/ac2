@@ -119,6 +119,7 @@ fn a_damaged_state_file_shows_a_banner() {
         path: "/var/lib/ac2/autosave/working.json".into(),
         set_aside_as: Some("/var/lib/ac2/autosave/working.json.damaged-9".into()),
         reason: "EOF while parsing a value; the session is untitled".into(),
+        start_max_level: None,
         at: WallNs(0),
     }];
     t.conn(mirror(s));
@@ -347,32 +348,43 @@ fn the_ir_pane_without_a_transfer_measurement_says_how_to_make_one() {
     );
 }
 
-/// A state file of another format version is an OTHER FORMAT banner with both versions.
+/// Rig settings of another format version: the banner as drawn on the widest row (a wide
+/// window) names
+/// the level the start began at; the top bar note's hover holds the whole line.
 #[test]
 fn a_file_of_another_format_shows_a_banner() {
     use ac2_proto::model::{DamagedFile, SetAsideCause, StateFile};
+    use ac2_scene::banner::{banners, draw_banners, layout_banners};
     let mut t = T::new();
     let mut s = daemon_state();
     s.rig.damaged_files = vec![DamagedFile {
-        kind: StateFile::Autosave,
+        kind: StateFile::RigSettings,
         cause: SetAsideCause::OtherVersion {
-            found: 53,
-            reads: 54,
+            found: 16,
+            reads: 18,
         },
-        path: "/var/lib/ac2/autosave".into(),
-        set_aside_as: Some("/var/lib/ac2/autosave.v53".into()),
-        reason: "started with an empty session".into(),
+        path: "/home/op/.config/ac2/rig.json".into(),
+        set_aside_as: Some("/home/op/.config/ac2/rig.json.v16".into()),
+        reason: "no max level read: this start began at −50.0 dBFS; the rig meters are gone".into(),
+        start_max_level: Some(ac2_proto::units::Dbfs(-50.0)),
         at: WallNs(0),
     }];
     t.conn(mirror(s));
-    let b = ac2_scene::banner::banners(&crate::scenes::status(&t.st, &[], None, now()));
-    assert_eq!(b.len(), 1, "{b:?}");
-    assert_eq!(b[0].text, "OTHER FORMAT · autosave");
+    let b = banners(&crate::scenes::status(&t.st, &[], None, now()));
+    let rows = layout_banners(&b, ac2_scene::primitives::Rect::new(0.0, 0.0, 800.0, 200.0));
+    let mut layer = ac2_scene::primitives::Layer::default();
+    draw_banners(&mut layer, &rows, &Theme::dark());
+    let drawn: Vec<&str> = layer.labels.iter().map(|l| l.text.as_str()).collect();
     assert_eq!(
-        b[0].detail.as_deref(),
-        Some(
-            "autosave autosave set aside: written by format 53, this build reads 54; started \
-             with an empty session · kept as autosave.v53"
-        )
+        drawn,
+        ["OTHER FORMAT · started at −50.0 dBFS · rig settings"]
+    );
+    let note = t.st.set_aside_files().expect("note");
+    assert_eq!(note.note, "1 file set aside");
+    assert_eq!(
+        note.hover,
+        "rig settings rig.json set aside: written by format 16, this build reads 18; no max \
+         level read: this start began at −50.0 dBFS; the rig meters are gone · kept as \
+         rig.json.v16"
     );
 }

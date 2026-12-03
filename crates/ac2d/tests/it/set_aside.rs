@@ -1,9 +1,11 @@
 //! A state file of another format version at start (a deploy across a format change): the
 //! daemon starts and meters without it, keeps it whole under its set-aside name, and says
 //! so in `rig.damaged_files` as `other_version` with both versions, so that the operator
-//! sees in the app and in `ac2 status` what this start runs without. The versions here are
-//! taken from each format's own constant, never written out, so that a format bump changes
-//! nothing in them.
+//! sees in the app and in `ac2 status` what this start runs without. The versions here
+//! come from each format's own constant (`ac2d::RIG_SETTINGS_VERSION`,
+//! `session::VERSION`, `spl_log::VERSION`) or from a file the daemon wrote, never written
+//! out, so that a format bump changes nothing in them. A file that cannot be renamed aside
+//! is `set_aside_disk`'s.
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
@@ -13,20 +15,30 @@ use crate::rig_meas::{log_total, rig_meter};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use ac2_proto::Command;
 use ac2_proto::model::*;
 use ac2_proto::spl_log;
 use ac2_proto::units::*;
+use ac2_proto::{Command, ErrorCode};
 use ac2_traces::session::VERSION as SESSION_VERSION;
 use ac2d::{AutosaveConfig, Daemon, Handle};
 use common::*;
 
-const T: Duration = Duration::from_secs(10);
+pub(crate) const T: Duration = Duration::from_secs(10);
 const RIG_METER: MeasId = MeasId(1);
 
 /// A daemon with every state file in `dir`; `hardware`: its outputs may reach loudspeakers,
 /// so a start without a stored max level is quiet.
 fn start(name: &str, dir: &Path, hardware: bool) -> (Handle, ac2_audio::FakeBackend) {
+    start_with(name, dir, hardware, |_| {})
+}
+
+/// [`start`], `edit` changing the config before it.
+pub(crate) fn start_with(
+    name: &str,
+    dir: &Path,
+    hardware: bool,
+    edit: impl FnOnce(&mut ac2d::DaemonConfig),
+) -> (Handle, ac2_audio::FakeBackend) {
     init_log();
     let backend = manual_rig();
     let listen = inproc(&unique(name));
@@ -45,12 +57,18 @@ fn start(name: &str, dir: &Path, hardware: bool) -> (Handle, ac2_audio::FakeBack
         dir: dir.join("autosave"),
         restore: true,
     });
+    edit(&mut cfg);
     (Daemon::start(cfg).unwrap(), backend)
 }
 
 /// The daemon meters: the stream opens and a new SPL meter logs. Returns the state then,
 /// and shuts the daemon down.
-fn meters(h: Handle, backend: &ac2_audio::FakeBackend) -> State {
+pub(crate) fn meters(h: Handle, backend: &ac2_audio::FakeBackend) -> State {
+    meters_with(h, backend, &[])
+}
+
+/// [`meters`], the meters `also` (already running) logging too.
+fn meters_with(h: Handle, backend: &ac2_audio::FakeBackend, also: &[MeasId]) -> State {
     let (mut c, sub) = connect(&h, &[]);
     c.ok(Command::StreamOpen {
         config: stream(false),
@@ -68,7 +86,10 @@ fn meters(h: Handle, backend: &ac2_audio::FakeBackend) -> State {
     c.ok(Command::MeasStart { meas: id });
     let mut d = driver(backend);
     let deadline = Instant::now() + T;
-    while log_total(&mut c, id) == 0 {
+    while std::iter::once(id)
+        .chain(also.iter().copied())
+        .any(|m| log_total(&mut c, m) == 0)
+    {
         assert!(Instant::now() < deadline, "the start never metered");
         run(&mut d, 0.5);
     }
@@ -80,7 +101,7 @@ fn meters(h: Handle, backend: &ac2_audio::FakeBackend) -> State {
 
 /// The one entry, of `kind`, of another version: written by `found`, this build reading
 /// `reads`.
-fn entry(st: &State, kind: StateFile, found: u32, reads: u32) -> &DamagedFile {
+pub(crate) fn entry(st: &State, kind: StateFile, found: u32, reads: u32) -> &DamagedFile {
     assert_eq!(st.rig.damaged_files.len(), 1, "{:?}", st.rig.damaged_files);
     let d = &st.rig.damaged_files[0];
     assert_eq!(d.kind, kind, "{d:?}");
@@ -92,12 +113,12 @@ fn entry(st: &State, kind: StateFile, found: u32, reads: u32) -> &DamagedFile {
     d
 }
 
-fn shown(p: &Path) -> String {
+pub(crate) fn shown(p: &Path) -> String {
     p.display().to_string()
 }
 
 /// Sets the `"version"` of the JSON file at `p` to `v`; returns the bytes written.
-fn set_version(p: &Path, v: u32) -> Vec<u8> {
+pub(crate) fn set_version(p: &Path, v: u32) -> Vec<u8> {
     let mut j: serde_json::Value = serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap();
     j["version"] = serde_json::json!(v);
     let bytes = serde_json::to_vec_pretty(&j).unwrap();
@@ -153,7 +174,8 @@ fn rig_logs_of_another_version_are_reported_and_kept() {
     let bytes = set_version(&dir.join("rig-logs/session.json"), found);
 
     let (h, backend) = start("set-aside-rig-logs", dir, false);
-    let st = meters(h, &backend);
+    // The rig meter logs rows anew, not only runs.
+    let st = meters_with(h, &backend, &[RIG_METER]);
     let d = entry(&st, StateFile::RigLogs, found, SESSION_VERSION);
     let kept = dir.join(format!("rig-logs.v{found}"));
     assert_eq!(d.path, shown(&dir.join("rig-logs")));
@@ -167,6 +189,98 @@ fn rig_logs_of_another_version_are_reported_and_kept() {
     assert_eq!(std::fs::read(kept.join("session.json")).unwrap(), bytes);
 }
 
+/// A meter config with band Leq, so that its log has a band log beside it.
+fn with_bands(mut config: MeasConfig) -> MeasConfig {
+    if let MeasKind::Spl { config } = &mut config.kind {
+        config.bands = Some(Box::new(BandLeqPreset::Finland545Lf.apply(None)));
+    }
+    config
+}
+
+/// An SPL log on disk with what belongs with it: the files relative to its directory and
+/// the bytes of its band log and high-water mark.
+struct Logged {
+    dir: PathBuf,
+    file: String,
+    companions: [(String, Vec<u8>); 2],
+}
+
+/// A run in which `meas` (already in the rig settings or the autosave, running) logs rows
+/// and band rows into `logs`; the log, its band log and its mark are then there.
+fn log_with_bands(dir: &Path, name: &str, logs: &Path, meas: MeasId) -> Logged {
+    let (h, backend) = start(name, dir, false);
+    let (mut c, sub) = connect(&h, &[]);
+    c.ok(Command::StreamOpen {
+        config: stream(false),
+    });
+    // Restored stopped or running, it runs now.
+    let _ = c.call(Command::MeasStart { meas });
+    let mut d = driver(&backend);
+    let deadline = Instant::now() + T;
+    while log_total(&mut c, meas) < 3 {
+        assert!(Instant::now() < deadline, "the meter never logged");
+        run(&mut d, 0.5);
+    }
+    drop((c, sub));
+    shutdown_driving(h, Some(d));
+    let m = ac2_traces::session::read_manifest(logs).unwrap();
+    let l = m.spl_logs.iter().find(|l| l.meas == meas).unwrap();
+    let bands = l.bands.clone().expect("a band log");
+    let mark = ac2_traces::log_mark::rel_of(&l.file);
+    let bytes = |rel: &str| std::fs::read(logs.join(rel)).unwrap();
+    Logged {
+        dir: logs.to_owned(),
+        file: l.file.clone(),
+        companions: [(bands.clone(), bytes(&bands)), (mark.clone(), bytes(&mark))],
+    }
+}
+
+/// `e`'s reason names where the band log and mark of its log went: into `unnamed`, each
+/// moved whole out of `spl/` with its path flattened into the name.
+fn names_companions(e: &DamagedFile, l: &Logged, unnamed: &str) {
+    let name = |rel: &str| {
+        Path::new(rel)
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned()
+    };
+    assert!(
+        e.reason.contains("; not read with it, set aside: "),
+        "{}",
+        e.reason
+    );
+    let at = l.dir.with_file_name(unnamed);
+    for (rel, bytes) in &l.companions {
+        let moved: Vec<_> = std::fs::read_dir(&at)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with(&format!("{}.unnamed", rel.replace('/', "_"))))
+            .collect();
+        assert_eq!(moved.len(), 1, "{rel}: {moved:?}");
+        assert!(
+            e.reason
+                .contains(&format!("{} as {unnamed}/{}", name(rel), moved[0])),
+            "{}",
+            e.reason
+        );
+        assert_eq!(&std::fs::read(at.join(&moved[0])).unwrap(), bytes);
+    }
+}
+
+/// Rewrites the log's header to the log format version `found`; returns the text.
+fn old_log(l: &Logged, found: u32) -> String {
+    let path = l.dir.join(&l.file);
+    let old = std::fs::read_to_string(&path).unwrap().replacen(
+        spl_log::HEADER_LINE,
+        &format!("{}{found}", spl_log::HEADER_PREFIX),
+        1,
+    );
+    std::fs::write(&path, &old).unwrap();
+    old
+}
+
 /// A rig SPL log of another log format version: moved whole into
 /// `rig-logs.old-version-files/`; its band log and high-water mark, then not read, are set
 /// aside with it, and the one entry names where each went.
@@ -174,44 +288,16 @@ fn rig_logs_of_another_version_are_reported_and_kept() {
 fn an_spl_log_of_another_version_is_reported_with_what_went_with_it() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
-    let mut meter = rig_meter("Stage");
-    if let MeasKind::Spl { config } = &mut meter.kind {
-        config.bands = Some(Box::new(BandLeqPreset::Finland545Lf.apply(None)));
-    }
-    provision_rig_meter(dir, meter);
-    // A run that logs rows and band rows, so the log, its band log and its mark are there.
-    let (h, backend) = start("set-aside-spl-log-seed", dir, false);
-    let (mut c, sub) = connect(&h, &[]);
-    c.ok(Command::StreamOpen {
-        config: stream(false),
-    });
-    let mut d = driver(&backend);
-    let deadline = Instant::now() + T;
-    while log_total(&mut c, RIG_METER) < 3 {
-        assert!(Instant::now() < deadline, "the rig meter never logged");
-        run(&mut d, 0.5);
-    }
-    drop((c, sub));
-    shutdown_driving(h, Some(d));
+    provision_rig_meter(dir, with_bands(rig_meter("Stage")));
     let logs = dir.join("rig-logs");
-    let m = ac2_traces::session::read_manifest(&logs).unwrap();
-    let file = m.spl_logs[0].file.clone();
-    let bands = m.spl_logs[0].bands.clone().expect("a band log");
-    let mark = ac2_traces::log_mark::rel_of(&file);
-    let band_bytes = std::fs::read(logs.join(&bands)).unwrap();
-    let mark_bytes = std::fs::read(logs.join(&mark)).unwrap();
+    let l = log_with_bands(dir, "set-aside-spl-log-seed", &logs, RIG_METER);
     let found = spl_log::VERSION - 1;
-    let old = std::fs::read_to_string(logs.join(&file)).unwrap().replacen(
-        spl_log::HEADER_LINE,
-        &format!("{}{found}", spl_log::HEADER_PREFIX),
-        1,
-    );
-    std::fs::write(logs.join(&file), &old).unwrap();
+    let old = old_log(&l, found);
 
     let (h, backend) = start("set-aside-spl-log", dir, false);
     let st = meters(h, &backend);
     let e = entry(&st, StateFile::SplLog, found, spl_log::VERSION);
-    assert_eq!(e.path, shown(&logs.join(&file)));
+    assert_eq!(e.path, shown(&logs.join(&l.file)));
     let aside = PathBuf::from(e.set_aside_as.clone().expect("set aside"));
     assert_eq!(
         aside.parent(),
@@ -223,13 +309,6 @@ fn an_spl_log_of_another_version_is_reported_with_what_went_with_it() {
             .iter()
             .any(|m| m.id == RIG_METER && m.running)
     );
-    let name = |rel: &str| {
-        Path::new(rel)
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned()
-    };
     assert!(
         e.reason.starts_with(
             "left out as plain CSV of its own version; the meter starts a new log; not read \
@@ -238,36 +317,67 @@ fn an_spl_log_of_another_version_is_reported_with_what_went_with_it() {
         "{}",
         e.reason
     );
-    let unnamed = dir.join("rig-logs.unnamed-files");
-    for (rel, bytes) in [(&bands, &band_bytes), (&mark, &mark_bytes)] {
-        let moved: Vec<_> = std::fs::read_dir(&unnamed)
-            .unwrap()
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            // Moved out of `spl/`, its path flattened into the name.
-            .filter(|n| n.starts_with(&format!("{}.unnamed", rel.replace('/', "_"))))
-            .collect();
-        assert_eq!(moved.len(), 1, "{rel}: {moved:?}");
-        assert!(
-            e.reason.contains(&format!(
-                "{} as rig-logs.unnamed-files/{}",
-                name(rel),
-                moved[0]
-            )),
-            "{}",
-            e.reason
-        );
-        assert_eq!(&std::fs::read(unnamed.join(&moved[0])).unwrap(), bytes);
-    }
+    names_companions(e, &l, "rig-logs.unnamed-files");
 }
 
-/// `rig.json` of a version neither current nor the previous one on a rig whose outputs
-/// may reach loudspeakers: nothing is read from it, the start is quiet, and the entry says
-/// which max level is in force and that it must be set again.
+/// The same in the session's autosave: a session meter's log of another log format
+/// version, its band log and mark set aside by the autosave's own start.
 #[test]
-fn rig_settings_of_another_version_say_the_max_level_in_force() {
+fn an_autosaved_spl_log_of_another_version_names_what_went_with_it() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
+    let (h, _backend) = start("set-aside-autosave-log-meter", dir, false);
+    let (mut c, _sub) = connect(&h, &[]);
+    c.ok(Command::MeasCreate {
+        config: with_bands(spl("hall", 1)),
+    });
+    let id = c
+        .state()
+        .measurements
+        .iter()
+        .find(|m| m.config.name == "hall")
+        .unwrap()
+        .id;
+    c.ok(Command::MeasStart { meas: id });
+    drop(c);
+    h.shutdown();
+    let logs = dir.join("autosave");
+    let l = log_with_bands(dir, "set-aside-autosave-log-seed", &logs, id);
+    let found = spl_log::VERSION - 1;
+    old_log(&l, found);
+
+    let (h, backend) = start("set-aside-autosave-log", dir, false);
+    let st = meters(h, &backend);
+    let e = entry(&st, StateFile::SplLog, found, spl_log::VERSION);
+    assert_eq!(e.path, shown(&logs.join(&l.file)));
+    names_companions(e, &l, "autosave.unnamed-files");
+}
+
+/// A damaged rig SPL log: its band log and mark, not read with it, are named the same way.
+#[test]
+fn a_damaged_spl_log_names_what_went_with_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    provision_rig_meter(dir, with_bands(rig_meter("Stage")));
+    let logs = dir.join("rig-logs");
+    let l = log_with_bands(dir, "set-aside-damaged-log-seed", &logs, RIG_METER);
+    std::fs::write(logs.join(&l.file), b"not a log at all\n").unwrap();
+
+    let (h, backend) = start("set-aside-damaged-log", dir, false);
+    let st = meters(h, &backend);
+    assert_eq!(st.rig.damaged_files.len(), 1, "{:?}", st.rig.damaged_files);
+    let e = &st.rig.damaged_files[0];
+    assert_eq!(
+        (e.kind, e.cause),
+        (StateFile::SplLog, SetAsideCause::Damaged)
+    );
+    assert_eq!(e.path, shown(&logs.join(&l.file)));
+    names_companions(e, &l, "rig-logs.unnamed-files");
+}
+
+/// `rig.json` of a version neither current nor the previous one, in `dir`; returns its
+/// path, bytes and version.
+pub(crate) fn old_rig_json(dir: &Path) -> (PathBuf, Vec<u8>, u32) {
     let found = RIG_VERSION - 2;
     let file = dir.join("rig.json");
     let bytes = serde_json::to_vec_pretty(&serde_json::json!({
@@ -277,23 +387,91 @@ fn rig_settings_of_another_version_say_the_max_level_in_force() {
     }))
     .unwrap();
     std::fs::write(&file, &bytes).unwrap();
+    (file, bytes, found)
+}
+
+/// What the daemon says of a level, as the entry does.
+fn dbfs(l: Dbfs) -> String {
+    format!("{:.1}", l.0).replace('-', "\u{2212}")
+}
+
+/// What the rig settings' loss takes with it, as the entry ends.
+pub(crate) const LOST: &str = "the rig meters, output labels,";
+
+pub(crate) fn ceiling(
+    c: &mut Client,
+    dbfs: f64,
+    confirm_raise: bool,
+) -> Result<Generator, ErrorCode> {
+    c.call(Command::GenCeiling {
+        ceiling: Dbfs(dbfs),
+        confirm_raise,
+    })
+    .map(|r| r.generator())
+    .map_err(|e| e.code)
+}
+
+/// `rig.json` of another version on a rig whose outputs may reach loudspeakers: nothing is
+/// read from it, the start is quiet, and the entry says the level the start began at, a
+/// fact that a raise afterwards leaves true.
+#[test]
+fn rig_settings_of_another_version_say_the_max_level_the_start_began_at() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let (file, bytes, found) = old_rig_json(dir);
 
     let (h, backend) = start("set-aside-rig-json", dir, true);
+    let (mut c, _sub) = connect(&h, &[]);
+    assert_eq!(c.state().generator.ceiling, Dbfs(-50.0));
+    assert_eq!(ceiling(&mut c, -40.0, true).unwrap().ceiling, Dbfs(-40.0));
+    drop(c);
     let st = meters(h, &backend);
-    assert_eq!(st.generator.ceiling, Dbfs(-50.0));
+    assert_eq!(st.generator.ceiling, Dbfs(-40.0));
     let d = entry(&st, StateFile::RigSettings, found, RIG_VERSION);
     let kept = dir.join(format!("rig.json.v{found}"));
     assert_eq!(d.path, shown(&file));
     assert_eq!(d.set_aside_as, Some(shown(&kept)));
+    assert_eq!(d.start_max_level, Some(Dbfs(-50.0)));
     assert!(
-        d.reason.starts_with(
-            "nothing read from it: the system max level in force is −50.0 dBFS until it is \
-             set again; the rig meters, output labels,"
-        ),
+        d.reason.starts_with(&format!(
+            "no max level read: this start began at −50.0 dBFS; {LOST}"
+        )),
         "{}",
         d.reason
     );
     assert_eq!(std::fs::read(&kept).unwrap(), bytes);
+}
+
+/// The same on a simulated rig, which starts at its own max level: the entry names that.
+#[test]
+fn rig_settings_of_another_version_on_a_simulated_rig_say_its_level() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let (_, _, found) = old_rig_json(dir);
+    let (h, backend) = start("set-aside-rig-json-sim", dir, false);
+    let st = meters(h, &backend);
+    let began = st.generator.ceiling;
+    let d = entry(&st, StateFile::RigSettings, found, RIG_VERSION);
+    assert_eq!(d.start_max_level, Some(began));
+    assert!(
+        d.reason.starts_with(&format!(
+            "no max level read: this start began at {} dBFS; {LOST}",
+            dbfs(began)
+        )),
+        "{}",
+        d.reason
+    );
+}
+
+/// A mic curve to import.
+pub(crate) fn curve() -> ac2_proto::CalCurveImportArgs {
+    ac2_proto::CalCurveImportArgs {
+        mic: "M30".into(),
+        label: None,
+        file_name: "c.txt".into(),
+        content: Blob(b"* test mic\n20 0\n1000 0\n4000 0\n8000 6\n24000 6\n".to_vec()),
+        channel: None,
+    }
 }
 
 /// The calibration store of another version: an empty store, the old one kept whole.
@@ -303,13 +481,7 @@ fn a_calibration_store_of_another_version_is_reported_and_kept() {
     let dir = dir.path();
     let (h, _backend) = start("set-aside-cal-seed", dir, false);
     let (mut c, _sub) = connect(&h, &[]);
-    c.ok(Command::CalCurveImport(ac2_proto::CalCurveImportArgs {
-        mic: "M30".into(),
-        label: None,
-        file_name: "c.txt".into(),
-        content: Blob(b"* test mic\n20 0\n1000 0\n4000 0\n8000 6\n24000 6\n".to_vec()),
-        channel: None,
-    }));
+    c.ok(Command::CalCurveImport(curve()));
     drop(c);
     h.shutdown();
     let store = dir.join("calibrations.json");
@@ -325,6 +497,11 @@ fn a_calibration_store_of_another_version_is_reported_and_kept() {
     let kept = dir.join(format!("calibrations.json.v{found}"));
     assert_eq!(d.path, shown(&store));
     assert_eq!(d.set_aside_as, Some(shown(&kept)));
+    assert_eq!(
+        d.reason,
+        "started with an empty store: every calibration and mic curve must be made or \
+         imported again"
+    );
     assert!(st.mics.is_empty(), "{:?}", st.mics);
     assert_eq!(std::fs::read(&kept).unwrap(), bytes);
 }

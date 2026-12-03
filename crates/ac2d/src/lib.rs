@@ -98,6 +98,8 @@ pub use config::{
     SystemClockSource, WallClockSource, WallShift, pid_file, runtime_dir,
 };
 pub use hostclock::vouch::FILE as RTC_VOUCH_FILE;
+/// The one `rig.json` format version this build reads and writes.
+pub const RIG_SETTINGS_VERSION: u32 = rig::FILE_VERSION;
 pub use network::{
     Backoff, Interfaces, NetBind, NetInterface, NetListen, NetPort, NetReason, NetStatus,
     NetworkChoice, check_port,

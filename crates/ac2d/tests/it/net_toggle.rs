@@ -588,6 +588,26 @@ fn a_damaged_or_other_version_setting_is_set_aside_and_means_off() {
                 saved: NetSaved::Saved
             }
         );
+        let cause = d.cause;
+        let reason = d.reason.clone();
+        // The version this build reads: the one it writes.
+        turn(&mut c, false, None);
+        let written: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(store(dir.path())).unwrap()).unwrap();
+        let reads = u32::try_from(written["version"].as_u64().unwrap()).unwrap();
+        if what == "torn" {
+            assert_eq!(cause, ac2_proto::model::SetAsideCause::Damaged);
+            assert!(reason.ends_with("; the network starts off"), "{reason}");
+        } else {
+            assert_eq!(
+                cause,
+                ac2_proto::model::SetAsideCause::OtherVersion { found: 1, reads }
+            );
+            assert_eq!(
+                reason,
+                "the network starts off; kept under a damaged-file name, though it is whole"
+            );
+        }
         h.shutdown();
     }
 }

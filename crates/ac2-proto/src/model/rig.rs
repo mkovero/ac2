@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use serde::{Deserialize, Serialize};
 
 use super::{ArtnetFade, ArtnetSocket, ArtnetTarget, DmxLevel, LevelsSettings, RigCue, SacnTarget};
-use crate::units::{Rev, WallNs};
+use crate::units::{Dbfs, Rev, WallNs};
 
 /// One of the rig's DMX outputs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,7 +94,7 @@ pub struct Rig {
 }
 
 /// A state file the daemon did not read at start ([`Rig::damaged_files`]).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DamagedFile {
     /// What the file held.
@@ -108,6 +108,10 @@ pub struct DamagedFile {
     /// What was wrong with it (for [`SetAsideCause::Damaged`]), and what the daemon did
     /// instead.
     pub reason: String,
+    /// Rig settings from which no max level was read (by any cause): the system max level
+    /// this start began at. A fact of the start, not the level now: the operator may have
+    /// set another since. `None` for every other file, and when a level was read.
+    pub start_max_level: Option<Dbfs>,
     /// When the daemon found it.
     pub at: WallNs,
 }
@@ -123,7 +127,8 @@ pub enum SetAsideCause {
     Damaged,
     /// Written by another format version of that file, which this build does not read.
     OtherVersion {
-        /// The format version the file was written by.
+        /// The format version the file was written by (one beyond `u32` reads as
+        /// `u32::MAX`).
         found: u32,
         /// The one format version of that file this build reads.
         reads: u32,

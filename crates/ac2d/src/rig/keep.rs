@@ -96,6 +96,8 @@ impl RigStore {
         let d = Damage {
             kind: StateFile::RigSettings,
             cause: crate::damage::Cause::Damaged,
+            unread: Vec::new(),
+            start_max_level: None,
             path: path.to_owned(),
             set_aside_as: kept,
             reason,

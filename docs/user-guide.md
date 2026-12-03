@@ -3845,12 +3845,19 @@ rest of the session is restored, and the traces it owned stay, filed under no me
 it, a walk with it) is set aside with it. The app shows **FILE DAMAGED · what** until the daemon
 restarts, and `ac2 status` prints a `! damaged` line under *AUTOSAVE* for each file with what
 was done. A file of another format version (the autosave, the rig logs, `rig.json`,
-`calibrations.json`, an SPL or band log) is whole, so it reads differently: **OTHER FORMAT ·
-what** in the app (**FILES SET ASIDE · d damaged, o other format** when both kinds were
-found) and a `! other format` line, e.g. `rig settings rig.json set aside: written by format
-16, this build reads 18; nothing read from it: the system max level in force is −50.0 dBFS
-until it is set again; … · kept as rig.json.v16`. A `rig.json` of the previous version is
-upgraded in place and not listed.
+`calibrations.json`, an SPL or band log, the network setting, a plan file) is whole, so it
+reads differently: **OTHER FORMAT · what** in the app (**FILES SET ASIDE · d damaged, o other
+format** when both kinds were found) and a `! other format` line, e.g. `rig settings
+rig.json set aside: written by format 16, this build reads 18; no max level read: this start
+began at −50.0 dBFS; … · kept as rig.json.v16`. When no max level was read, the banner says
+so second, where a narrow window keeps it: **OTHER FORMAT · started at −50.0 dBFS · rig
+settings**. The top bar shows **n files set aside** while any are listed; hover it for every
+line in full. A file that could not be renamed aside ends **· could not be set aside**: a
+`rig.json` or `calibrations.json` is then left in place and never written over (the max
+level cannot be raised, the calibration store is read-only) until it is moved away and
+ac2d restarted; an autosave left in place is this build's to write, and its trace and log
+files go with the next write. A `rig.json` of the previous version is upgraded in place and
+not listed, unless the upgrade fails: then it is listed as damaged.
 
 | Flag | Does |
 |---|---|

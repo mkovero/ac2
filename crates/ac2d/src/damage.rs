@@ -16,25 +16,14 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use ac2_proto::model::{DamagedFile, SetAsideCause, StateFile};
-use ac2_proto::units::WallNs;
+use ac2_proto::model::{DamagedFile, StateFile};
+use ac2_proto::units::{Dbfs, WallNs};
 
-/// Why a file was not read.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Cause {
-    Damaged,
-    OtherVersion {
-        found: u32,
-        reads: u32,
-        /// Files that belong with it and were not read because it was not (an SPL log's
-        /// band log and high-water mark). A start's sweep sets them aside later
-        /// ([`Damage::name_unread`]), and this entry names where.
-        unread: Vec<PathBuf>,
-    },
-}
+/// Why a file was not read: the wire's own type, which the daemon has nothing to add to.
+pub(crate) use ac2_proto::model::SetAsideCause as Cause;
 
 /// One file not read at start and what was done about it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Damage {
     pub(crate) kind: StateFile,
     pub(crate) cause: Cause,
@@ -42,6 +31,12 @@ pub(crate) struct Damage {
     pub(crate) set_aside_as: Option<PathBuf>,
     /// What was wrong (when damaged), and what the daemon did instead.
     pub(crate) reason: String,
+    /// Files that belong with it and were not read because it was not (an SPL log's band
+    /// log and high-water mark). A start's sweep sets them aside later
+    /// ([`Damage::name_unread`]), and this entry names where.
+    pub(crate) unread: Vec<PathBuf>,
+    /// Rig settings from which no max level was read: the level this start began at, dBFS.
+    pub(crate) start_max_level: Option<f64>,
 }
 
 impl Damage {
@@ -56,14 +51,12 @@ impl Damage {
     ) -> Self {
         Self {
             kind,
-            cause: Cause::OtherVersion {
-                found,
-                reads,
-                unread: Vec::new(),
-            },
+            cause: Cause::OtherVersion { found, reads },
             path,
             set_aside_as,
             reason,
+            unread: Vec::new(),
+            start_max_level: None,
         }
     }
 
@@ -81,7 +74,7 @@ impl Damage {
                 self.path.display(),
                 self.reason,
             ),
-            Cause::OtherVersion { found, reads, .. } => tracing::warn!(
+            Cause::OtherVersion { found, reads } => tracing::warn!(
                 "{} {}: written by format version {found}, this build reads {reads} ({}){aside}",
                 kind_name(self.kind),
                 self.path.display(),
@@ -94,15 +87,12 @@ impl Damage {
     /// this entry did not read are named in its reason, so that the one entry says where
     /// everything that belonged with the file went.
     pub(crate) fn name_unread(&mut self, moved: &[(PathBuf, PathBuf)]) {
-        let Cause::OtherVersion { unread, .. } = &mut self.cause else {
-            return;
-        };
         let named: Vec<String> = moved
             .iter()
-            .filter(|(from, _)| unread.contains(from))
+            .filter(|(from, _)| self.unread.contains(from))
             .map(|(from, to)| format!("{} as {}", file_name(from), shown(to)))
             .collect();
-        unread.clear();
+        self.unread.clear();
         if named.is_empty() {
             return;
         }
@@ -122,15 +112,11 @@ impl Damage {
     pub(crate) fn wire(&self, at: WallNs) -> DamagedFile {
         DamagedFile {
             kind: self.kind,
-            cause: match self.cause {
-                Cause::Damaged => SetAsideCause::Damaged,
-                Cause::OtherVersion { found, reads, .. } => {
-                    SetAsideCause::OtherVersion { found, reads }
-                }
-            },
+            cause: self.cause,
             path: self.path.display().to_string(),
             set_aside_as: self.set_aside_as.as_ref().map(|p| p.display().to_string()),
             reason: self.reason.clone(),
+            start_max_level: self.start_max_level.map(Dbfs),
             at,
         }
     }

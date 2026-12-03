@@ -42,6 +42,8 @@ fn a_log_not_saved_is_a_warning_under_the_measurement_warnings_a_damaged_file_la
         file_damaged: Some(crate::autosave::DamageText {
             banner: "FILE DAMAGED · rig settings".into(),
             detail: "rig settings rig.json damaged: torn".into(),
+            note: "1 file set aside".into(),
+            hover: "rig settings rig.json damaged: torn".into(),
         }),
         no_delay_estimate: Some(NoDelayEstimate::NotFound),
         clock_drift_ppm: Some(3.24),
@@ -516,6 +518,48 @@ fn narrow_rows_drop_the_detail() {
     assert_eq!(narrow.labels.len(), 1);
     assert_eq!(narrow.labels[0].text, "NO DELAY ESTIMATE");
     assert!(rows[0].detail.is_some());
+}
+
+/// Rig settings of another format at a narrow row: what is drawn keeps the level the start
+/// began at, and drops the file's name before it; the whole text is the top bar note's.
+#[test]
+fn a_narrow_row_keeps_the_start_max_level() {
+    use ac2_proto::model::{DamagedFile, SetAsideCause, StateFile};
+    let theme = Theme::dark();
+    let rig = DamagedFile {
+        kind: StateFile::RigSettings,
+        cause: SetAsideCause::OtherVersion {
+            found: 16,
+            reads: 18,
+        },
+        path: "/home/m/.config/ac2/rig.json".into(),
+        set_aside_as: Some("/home/m/.config/ac2/rig.json.v16".into()),
+        reason: "no max level read: this start began at −50.0 dBFS; the rig meters and \
+                 every other rig setting are gone with it"
+            .into(),
+        start_max_level: Some(ac2_proto::units::Dbfs(-50.0)),
+        at: ac2_proto::units::WallNs(1),
+    };
+    let s = Status {
+        file_damaged: crate::autosave::damage_text(std::slice::from_ref(&rig)),
+        ..Status::default()
+    };
+    let drawn = |w: f32| {
+        let rows = layout_banners(&banners(&s), Rect::new(0.0, 0.0, w, 200.0));
+        let mut layer = Layer::default();
+        draw_banners(&mut layer, &rows, &theme);
+        layer
+            .labels
+            .iter()
+            .map(|l| l.text.clone())
+            .collect::<Vec<_>>()
+    };
+    // The widest a banner row gets: the detail does not fit beside the headline.
+    assert_eq!(
+        drawn(BANNER_MAX_WIDTH + 16.0),
+        ["OTHER FORMAT · started at −50.0 dBFS · rig settings"]
+    );
+    assert_eq!(drawn(360.0), ["OTHER FORMAT · started at −50.0 dBFS"]);
 }
 
 /// A math average without enough positions is a fault right under the signal faults;

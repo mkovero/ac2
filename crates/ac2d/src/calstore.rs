@@ -258,6 +258,15 @@ impl CalStore {
                          out of the way",
                         h.version
                     ));
+                    store.damage = Some(crate::damage::Damage::other_version(
+                        StateFile::Calibrations,
+                        path.to_owned(),
+                        None,
+                        (h.version, VERSION),
+                        "left in place and never written over; the store is empty and \
+                         read-only until the file is moved away and ac2d restarted"
+                            .into(),
+                    ));
                     return (store, Contents::default());
                 }
             }
@@ -335,6 +344,8 @@ impl CalStore {
         let d = crate::damage::Damage {
             kind: StateFile::Calibrations,
             cause: crate::damage::Cause::Damaged,
+            unread: Vec::new(),
+            start_max_level: None,
             path: path.to_owned(),
             set_aside_as: kept,
             reason,
