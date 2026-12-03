@@ -129,6 +129,44 @@ fn a_kick_in_both_stamps_reads_both_displaced() {
     assert!(row(&text, "-2.0 s").contains("stamp +0 / +0 / +0   wake +0 / +0"));
 }
 
+/// The time base moved, the stamps with it: D read once a second beside the rows, in the
+/// row its read falls in, against its line; none in the rows without a read.
+#[test]
+fn d_reads_beside_the_stamps_in_their_rows() {
+    let mut t = ring();
+    let kick = |s: f64| if (30.0..31.5).contains(&s) { 60_000 } else { 0 };
+    feed(
+        &mut t,
+        0.0,
+        33.5,
+        |s| (kick(s), kick(s)),
+        |_| BlockFlags::NONE,
+    );
+    // The stamp clock of index `s` s is `s` s + 5 s (see `block`).
+    t.time_base(|d| {
+        d.rate_ppm = Some(8.4);
+        d.points = (20..34)
+            .map(|k| {
+                let s = f64::from(k) + 0.05;
+                ((s * 1e9) as u64 + 5_000_000_000, kick(s) as f64)
+            })
+            .collect();
+    });
+    let text = ring_of(&mut t).first(note(30.0, 2.0)).text;
+    assert!(text.contains("its line +8.40 ppm"), "{text}");
+    assert!(
+        text.contains("stamps and D moving together = the time base moved"),
+        "{text}"
+    );
+    assert!(row(&text, "+0.0 s").ends_with("D +60.0"), "{text}");
+    assert!(row(&text, "+1.0 s").ends_with("D +60.0"), "{text}");
+    assert!(row(&text, "+2.0 s").ends_with("D +0.0"), "{text}");
+    assert!(row(&text, "-1.0 s").ends_with("D +0.0"), "{text}");
+    assert!(!row(&text, "+0.5 s").contains(" D "), "{text}");
+    // One second rows further out take theirs too.
+    assert!(row(&text, "-8.0 s").ends_with("D +0.0"), "{text}");
+}
+
 /// An xrun inside the window: counted in its row and in the header's window.
 #[test]
 fn an_xrun_in_the_window_is_counted_in_its_row() {

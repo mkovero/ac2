@@ -38,6 +38,7 @@ use crate::remote::join::Joiner;
 use crate::remote::standing::{LocalClock, LocalMark};
 use crate::remote::tap::SourceTap;
 use crate::stamp_trace::StampTrace;
+use crate::time_base::TimeBase;
 use crate::util::wall_ns;
 
 /// Sum of squares and peak magnitude of one channel of one block.
@@ -597,6 +598,11 @@ fn run(
         .lossless
         .is_none()
         .then(|| (CaptureClock::new(cfg.rate, stream.stamp_clock()), 0u64));
+    // The time base, read beside the stamp map's pairs; a replay has no host timing to read.
+    let mut time_base = cfg
+        .lossless
+        .is_none()
+        .then(|| TimeBase::new(stream.stamp_clock()));
     loop {
         // Control messages wake the thread at once; otherwise it sleeps until the next
         // hand-off.
@@ -708,6 +714,11 @@ fn run(
         gaps.flush(now);
         if let Some((w, _)) = &mut clock {
             w.pair();
+        }
+        if let Some(tb) = &mut time_base
+            && tb.tick()
+        {
+            trace.time_base(|d| tb.trace(d));
         }
         // This wake took the block a spectrum frame waited for.
         let mut took_frame = false;

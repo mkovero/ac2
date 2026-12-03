@@ -86,7 +86,7 @@ pub use level::{Gain, LevelError, MaxLevel};
 pub use load::{LoadTotals, StreamHealth};
 pub use output::{FADE_SECONDS, OutputSource, OutputState, OutputStats, OutputTick};
 pub use replay::{FrameSource, OpenSource, ReplayBackend, ReplayConfig, ReplayMark, ReplaySpeed};
-#[cfg(target_os = "linux")]
-pub use stamp::bracket_host_clocks;
 pub use stamp::{ClockPair, HostClocks, StampClock, SystemPair, SystemRead};
+#[cfg(target_os = "linux")]
+pub use stamp::{MAX_BRACKET_NS, bracket_host_clocks};
 pub use stream::{DuplexStream, GraphPatch, PatchLink, PatchState, SpareLink, StopOutcome};
