@@ -398,6 +398,10 @@ fn a_level_not_stored_at_start_is_stored_when_set() {
     // Root writes anyway: nothing to test then.
     if std::fs::write(dir.path().join("probe"), b"").is_ok() {
         mode(0o755);
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "a read-only directory had no effect under CI"
+        );
         return;
     }
     // A lower bound caps the level; the cap cannot be stored.
@@ -424,9 +428,15 @@ impl<'a> ReadOnlyDir<'a> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o555)).unwrap();
         let guard = Self(dir);
-        std::fs::write(dir.join("probe"), b"")
-            .is_err()
-            .then_some(guard)
+        if std::fs::write(dir.join("probe"), b"").is_err() {
+            return Some(guard);
+        }
+        // CI never passes a test whose read-only folder did not hold.
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "a read-only directory had no effect under CI"
+        );
+        None
     }
 }
 
@@ -565,6 +575,10 @@ fn another_setting_saved_stores_the_level_in_force() {
     mode(0o555);
     if std::fs::write(dir.path().join("probe"), b"").is_ok() {
         mode(0o755);
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "a read-only directory had no effect under CI"
+        );
         return;
     }
     let h = start(-40.0);
