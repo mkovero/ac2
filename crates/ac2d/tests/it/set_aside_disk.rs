@@ -158,6 +158,10 @@ const PAST_AN_AUTOSAVE: Duration = Duration::from_secs(2);
 /// Longest wait for a write or an entry to change.
 const T: Duration = Duration::from_secs(10);
 
+/// Longest wait for a write after one failed: the next try waits out the writer's retry
+/// (10 s) and debounce first.
+const AFTER_A_FAILURE: Duration = Duration::from_secs(30);
+
 /// Which session folder a test holds.
 #[derive(Clone, Copy, PartialEq)]
 enum Which {
@@ -434,7 +438,7 @@ fn create_written(c: &mut Client, name: &str) {
     c.ok(Command::MeasCreate {
         config: common::spl(name, 1),
     });
-    let deadline = std::time::Instant::now() + T;
+    let deadline = std::time::Instant::now() + AFTER_A_FAILURE;
     loop {
         let a = c.state().autosave;
         if a.state == AutosaveState::Saved && a.saved_at != before {
@@ -546,7 +550,7 @@ fn a_log_that_cannot_be_set_aside_costs_only_itself() {
 /// goes on meanwhile; once the folder accepts changes mid-run, writes set it aside (never
 /// renaming it over the previous one or deleting it) and its entry says so.
 #[test]
-fn a_damaged_manifest_beside_a_restored_previous_is_kept() {
+fn slow_a_damaged_manifest_beside_a_restored_previous_is_kept() {
     let s = Seeded::new(Which::Autosave, "held-damaged-current");
     std::fs::copy(
         s.folder.join("session.json"),
@@ -776,4 +780,68 @@ fn an_unread_recovery_copy_that_cannot_be_set_aside_is_left_alone() {
     h.shutdown();
     drop(ro);
     assert_eq!(std::fs::read(rd.join("session.json")).unwrap(), b"{");
+}
+
+/// A link to nothing where the recovery copy goes: left as it is (a disk not mounted yet
+/// would be cut off for good were it moved); a New with unsaved changes keeps its copy in
+/// memory.
+#[test]
+fn a_dangling_link_for_the_recovery_copy_is_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let rd = dir.join("autosave.replaced");
+    let gone = dir.join("elsewhere");
+    std::os::unix::fs::symlink(&gone, &rd).unwrap();
+    let h = crate::sessions::start("replaced-dangling", dir, true);
+    let (mut c, sub) = connect(&h, &[]);
+    let d = entry_once(&mut c, |_| true);
+    assert_eq!((d.kind, d.set_aside_as), (StateFile::Autosave, None));
+    assert_eq!(
+        d.reason,
+        "the copy a New or Open kept of unsaved changes (Recover previous): a link to nothing, \
+         left as it is; never replaced or removed: a New or Open this run keeps its copy of \
+         unsaved changes in memory only"
+    );
+    crate::sessions::import(&mut c, "rew_export.txt");
+    c.ok(Command::FileNew { discard: true });
+    assert!(crate::sessions::working(&mut c).recover.is_some());
+    drop((c, sub));
+    h.shutdown();
+    assert_eq!(std::fs::read_link(&rd).unwrap(), gone);
+    assert!(!gone.exists());
+}
+
+/// A `working.json` that cannot be read (no read permission) is not taken for none: it is
+/// set aside, never replaced unseen.
+#[test]
+fn an_unreadable_working_file_is_set_aside() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    seed_autosave(dir, "unreadable-working-seed");
+    let file = dir.join("autosave").join("working.json");
+    let bytes = b"{\"saved_hash\": 1}".to_vec();
+    std::fs::write(&file, &bytes).unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&file).is_ok() {
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "mode 000 had no effect under CI"
+        );
+        return;
+    }
+    let h = crate::sessions::start("unreadable-working", dir, true);
+    let (mut c, sub) = connect(&h, &[]);
+    let d = entry_once(&mut c, |_| true);
+    drop((c, sub));
+    h.shutdown();
+    assert_eq!(d.kind, StateFile::Working);
+    assert!(
+        d.reason.starts_with("cannot read it (") && d.reason.ends_with("; the session is untitled"),
+        "{}",
+        d.reason
+    );
+    let aside = PathBuf::from(d.set_aside_as.expect("set aside"));
+    std::fs::set_permissions(&aside, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(std::fs::read(&aside).unwrap(), bytes);
 }

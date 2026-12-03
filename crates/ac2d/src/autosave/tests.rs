@@ -354,6 +354,79 @@ fn a_link_to_a_folder_reads() {
 
 /// A path whose parent is a file can be neither looked at nor set aside: no search for a
 /// free name runs on, and the folder is held.
+/// Every file under `dir` (relative) and its bytes.
+#[cfg(unix)]
+fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut walk = vec![dir.to_owned()];
+    while let Some(d) = walk.pop() {
+        for e in fs::read_dir(&d).expect("dir").flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk.push(p);
+            } else {
+                let rel = p.strip_prefix(dir).expect("under").to_owned();
+                out.push((rel, fs::read(&p).expect("file")));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// A link to a folder of another version: the folder is set aside beside itself where
+/// the link points (another disk, say), made again empty, and the link stays.
+#[cfg(unix)]
+#[test]
+fn a_linked_folder_of_another_version_is_set_aside_where_it_lies() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let disk = root.path().join("disk");
+    let real = disk.join("autosave-here");
+    write(&real, &data(1), &[]).expect("first");
+    let m = real.join(session::MANIFEST);
+    let text = fs::read_to_string(&m).expect("manifest");
+    fs::write(
+        &m,
+        text.replace(
+            &format!("\"version\": {}", session::VERSION),
+            "\"version\": 999",
+        ),
+    )
+    .expect("version");
+    let before = tree(&real);
+    let dir = root.path().join("autosave");
+    std::os::unix::fs::symlink(&real, &dir).expect("link");
+    let r = restore(&dir);
+    assert!(r.restored.is_none() && r.held.is_none());
+    let [d] = r.damage.as_slice() else {
+        panic!("{}", r.damage.len())
+    };
+    let aside = disk.join("autosave-here.v999");
+    assert_eq!(d.set_aside_as.as_deref(), Some(aside.as_path()));
+    assert_eq!(tree(&aside), before);
+    assert_eq!(fs::read_link(&dir).expect("still a link"), real);
+    assert!(tree(&real).is_empty());
+}
+
+/// `--no-restore` with a link to a folder: the same, as `.unrestored`.
+#[cfg(unix)]
+#[test]
+fn no_restore_sets_a_linked_folder_aside_where_it_lies() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let real = root.path().join("disk").join("autosave-here");
+    write(&real, &data(1), &[]).expect("first");
+    let before = tree(&real);
+    let dir = root.path().join("autosave");
+    std::os::unix::fs::symlink(&real, &dir).expect("link");
+    assert_eq!(skip_restore(&dir), Ok(()));
+    assert_eq!(fs::read_link(&dir).expect("still a link"), real);
+    assert!(tree(&real).is_empty());
+    assert_eq!(
+        tree(&real.with_file_name("autosave-here.unrestored")),
+        before
+    );
+}
+
 // Windows reports a path through a file as not found, which is nothing there.
 #[cfg(unix)]
 #[test]

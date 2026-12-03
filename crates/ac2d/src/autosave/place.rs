@@ -9,9 +9,65 @@ use ac2_traces::session::{MANIFEST, PREV_MANIFEST};
 
 use super::{sibling, unmoved};
 
-/// Renames `p` to `<p>.<tag>` (with the time, then a count, appended while that is taken), keeping it for the
-/// operator to inspect or load by path. Returns where it went.
+/// Renames `p` to `<p>.<tag>` (with the time, then a count, appended while that is
+/// taken), keeping it for the operator to inspect or load by path. Returns where it went.
+///
+/// A link to a folder stays: the operator put the folder elsewhere (another disk), so the
+/// folder it points at is set aside beside itself there and made again, empty, for the
+/// link to lead to.
 pub(crate) fn set_aside(p: &Path, tag: &str) -> Option<PathBuf> {
+    let linked = fs::symlink_metadata(p).is_ok_and(|m| m.is_symlink())
+        && fs::metadata(p).is_ok_and(|m| m.is_dir());
+    if linked {
+        return set_target_aside(p, tag);
+    }
+    let to = free_name(p, tag)?;
+    match fs::rename(p, &to) {
+        Ok(()) => Some(to),
+        Err(e) => {
+            tracing::warn!("cannot set {} aside: {e}", p.display());
+            None
+        }
+    }
+}
+
+/// [`set_aside`] of the folder the link `link` points at.
+fn set_target_aside(link: &Path, tag: &str) -> Option<PathBuf> {
+    let target = match fs::canonicalize(link) {
+        Ok(t) => t,
+        Err(e) => {
+            tracing::warn!("cannot set {} aside: {e}", link.display());
+            return None;
+        }
+    };
+    let to = free_name(&target, tag)?;
+    if let Err(e) = fs::rename(&target, &to) {
+        tracing::warn!(
+            "cannot set {} (linked from {}) aside: {e}",
+            target.display(),
+            link.display()
+        );
+        return None;
+    }
+    if let Err(e) = fs::create_dir(&target) {
+        // The link would lead nowhere: put the folder back and hold it, as any folder
+        // that cannot be set aside.
+        tracing::warn!(
+            "cannot make {} again for {}: {e}",
+            target.display(),
+            link.display()
+        );
+        if let Err(e) = fs::rename(&to, &target) {
+            tracing::error!("{} is left at {}: {e}", target.display(), to.display());
+            return Some(to);
+        }
+        return None;
+    }
+    Some(to)
+}
+
+/// The first free name of `<p>.<tag>`, `<p>.<tag>-<time>`, `<p>.<tag>-<time>-<n>`.
+fn free_name(p: &Path, tag: &str) -> Option<PathBuf> {
     let mut to = sibling(p, "", &format!(".{tag}"));
     let t = crate::util::wall_ns() / 1_000_000_000;
     let mut n = 1;
@@ -19,7 +75,7 @@ pub(crate) fn set_aside(p: &Path, tag: &str) -> Option<PathBuf> {
     // free; nor is any other there, so the search ends.
     loop {
         match present(&to) {
-            Ok(false) => break,
+            Ok(false) => return Some(to),
             Ok(true) if n <= FREE_NAME_TRIES => {}
             Ok(true) => {
                 tracing::warn!("cannot set {} aside: no free name", p.display());
@@ -36,13 +92,12 @@ pub(crate) fn set_aside(p: &Path, tag: &str) -> Option<PathBuf> {
         };
         n += 1;
     }
-    match fs::rename(p, &to) {
-        Ok(()) => Some(to),
-        Err(e) => {
-            tracing::warn!("cannot set {} aside: {e}", p.display());
-            None
-        }
-    }
+}
+
+/// Whether `p` is a link to nothing.
+pub(crate) fn dangling(p: &Path) -> bool {
+    fs::symlink_metadata(p).is_ok_and(|m| m.is_symlink())
+        && fs::metadata(p).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
 }
 
 /// Names [`set_aside`] tries past the first before it gives up.

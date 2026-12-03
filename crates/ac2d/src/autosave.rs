@@ -56,7 +56,7 @@ use ac2_traces::session::{Dropped, DroppedKind};
 
 use self::kept::Kept;
 use self::place::{At, at, manifests_there};
-pub(crate) use self::place::{Held, present, set_aside, skip_restore};
+pub(crate) use self::place::{Held, dangling, present, set_aside, skip_restore};
 pub(crate) use self::rig_logs::RigLogs;
 use self::spl_files::SplFiles;
 pub(crate) use self::spl_files::{LogSpec, Resume};

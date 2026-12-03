@@ -490,6 +490,34 @@ impl Control {
         })
     }
 
+    /// A `working.json` at `f` in the autosave `dir` that does not read (`why`): set aside
+    /// (one that cannot be renamed is never written over: writes wait until it can be),
+    /// the session untitled.
+    fn working_unread(&mut self, dir: &Path, f: PathBuf, why: String) -> Persist {
+        let to = ac2_paths::set_aside_damaged(&f).ok();
+        let reason = if to.is_some() {
+            format!("{why}; the session is untitled")
+        } else {
+            unmoved::note(dir, WORKING_FILE, "damaged");
+            format!(
+                "{why}; the session is untitled; {}",
+                crate::autosave::stays_in_place(WORKING_FILE, "it")
+            )
+        };
+        let d = crate::damage::Damage {
+            kind: ac2_proto::model::StateFile::Working,
+            cause: crate::damage::Cause::Damaged,
+            unread: Vec::new(),
+            start_max_level: None,
+            set_aside_as: to,
+            path: f,
+            reason,
+        };
+        d.log();
+        self.note_damage(d);
+        Persist::untitled()
+    }
+
     /// At start, after the autosave was (or was not) restored: what the working state
     /// belongs to, and the recovery copy on disk.
     pub(super) fn start_working(&mut self, restored: bool) {
@@ -500,33 +528,13 @@ impl Control {
         let p = if restored {
             let f = dir.join(WORKING_FILE);
             match fs::read(&f) {
-                Err(_) => Persist::untitled(),
-                Ok(b) => serde_json::from_slice::<Persist>(&b).unwrap_or_else(|e| {
-                    let to = ac2_paths::set_aside_damaged(&f).ok();
-                    // One that cannot be renamed is never written over (writes wait until it
-                    // can be set aside).
-                    let reason = if to.is_some() {
-                        format!("{e}; the session is untitled")
-                    } else {
-                        unmoved::note(&dir, WORKING_FILE, "damaged");
-                        format!(
-                            "{e}; the session is untitled; {}",
-                            crate::autosave::stays_in_place(WORKING_FILE, "it")
-                        )
-                    };
-                    let d = crate::damage::Damage {
-                        kind: ac2_proto::model::StateFile::Working,
-                        cause: crate::damage::Cause::Damaged,
-                        unread: Vec::new(),
-                        start_max_level: None,
-                        set_aside_as: to,
-                        path: f,
-                        reason,
-                    };
-                    d.log();
-                    self.note_damage(d);
-                    Persist::untitled()
-                }),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Persist::untitled(),
+                // Unreadable is not absent: the write would replace it unseen.
+                Err(e) => self.working_unread(&dir, f, format!("cannot read it ({e})")),
+                Ok(b) => match serde_json::from_slice::<Persist>(&b) {
+                    Ok(p) => p,
+                    Err(e) => self.working_unread(&dir, f, e.to_string()),
+                },
             }
         } else {
             Persist::untitled()
@@ -557,12 +565,27 @@ impl Control {
     /// `.v<N>`, else `.damaged`), never deleted; one that cannot be is left alone for the
     /// run, and a replace keeps its copy in memory instead.
     fn replaced_unread(&mut self, rd: &Path) {
+        let what = "the copy a New or Open kept of unsaved changes (Recover previous)";
+        if crate::autosave::dangling(rd) {
+            // As at the autosave's path: a link to a disk not mounted yet stays.
+            let d = crate::damage::Damage {
+                kind: ac2_proto::model::StateFile::Autosave,
+                cause: crate::damage::Cause::Damaged,
+                unread: Vec::new(),
+                start_max_level: None,
+                set_aside_as: None,
+                path: rd.to_owned(),
+                reason: format!("{what}: a link to nothing, left as it is; {REPLACED_MEMORY}"),
+            };
+            d.log();
+            self.note_damage(d);
+            return;
+        }
         let found = session::peek(rd)
             .map(|p| p.version)
             .filter(|v| *v != session::VERSION);
         let tag = found.map_or_else(|| "damaged".to_owned(), |v| format!("v{v}"));
         let to = crate::autosave::set_aside(rd, &tag);
-        let what = "the copy a New or Open kept of unsaved changes (Recover previous)";
         let reason = if to.is_some() {
             format!("{what}: not read, set aside; nothing to recover")
         } else {
@@ -698,6 +721,10 @@ fn retire(dir: &Path) {
     }
 }
 
+/// What a recovery copy left in place costs the run, in its entry.
+const REPLACED_MEMORY: &str = "never replaced or removed: a New or Open this run keeps its copy \
+                               of unsaved changes in memory only";
+
 /// `dir`'s parent and name, as [`unmoved`] keeps a recovery copy left in place.
 fn slot(dir: &Path) -> Option<(&Path, String)> {
     Some((
@@ -709,7 +736,8 @@ fn slot(dir: &Path) -> Option<(&Path, String)> {
 /// Whether an unread recovery copy is still at `dir` after another try to set it aside:
 /// it is never replaced or removed.
 fn held(dir: &Path) -> bool {
-    slot(dir).is_some_and(|(parent, name)| unmoved::in_place(parent, &name))
+    crate::autosave::dangling(dir)
+        || slot(dir).is_some_and(|(parent, name)| unmoved::in_place(parent, &name))
 }
 
 /// Writes `working.json` (on the autosave's write thread).
@@ -784,5 +812,67 @@ mod tests {
         // A fixed algorithm: a hash written before a restart compares after it.
         assert_eq!(fnv1a(b""), 0xcbf2_9ce4_8422_2325);
         assert_eq!(fnv1a(b"a"), 0xaf63_dc4c_8601_ec8c);
+    }
+
+    /// A recovery copy held for the run (here a link to nothing) is neither replaced by an
+    /// install nor removed by a retire: the link stays, the staged copy is not moved in.
+    #[cfg(unix)]
+    #[test]
+    fn a_held_recovery_copy_is_neither_replaced_nor_removed() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let rd = root.path().join("autosave.replaced");
+        let gone = root.path().join("elsewhere");
+        std::os::unix::fs::symlink(&gone, &rd).expect("link");
+        let tmp = root.path().join("staged");
+        fs::create_dir(&tmp).expect("staged");
+        assert_eq!(
+            install_replaced(&rd, &tmp),
+            Err("autosave.replaced: an unread copy is in its place this run".into())
+        );
+        assert!(tmp.exists());
+        retire(&rd);
+        assert_eq!(fs::read_link(&rd).expect("still the link"), gone);
+        let names: Vec<_> = fs::read_dir(root.path())
+            .expect("root")
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(names.len(), 2, "{names:?}");
+    }
+
+    /// The same for a copy noted as left in place whose folder still refuses its rename.
+    #[cfg(unix)]
+    #[test]
+    fn a_noted_recovery_copy_is_neither_replaced_nor_removed() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().expect("tempdir");
+        let parent = root.path().join("data");
+        let rd = parent.join("autosave.replaced");
+        fs::create_dir_all(&rd).expect("copy");
+        fs::write(rd.join("session.json"), b"{").expect("manifest");
+        let tmp = root.path().join("staged");
+        fs::create_dir(&tmp).expect("staged");
+        unmoved::note(&parent, "autosave.replaced", "damaged");
+        let mode = |m| fs::set_permissions(&parent, fs::Permissions::from_mode(m));
+        mode(0o555).expect("mode");
+        if fs::write(parent.join("probe"), b"").is_ok() {
+            mode(0o755).expect("mode");
+            unmoved::clear(&parent);
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "a read-only directory had no effect under CI"
+            );
+            return;
+        }
+        let installed = install_replaced(&rd, &tmp);
+        retire(&rd);
+        mode(0o755).expect("mode");
+        unmoved::clear(&parent);
+        assert_eq!(
+            installed,
+            Err("autosave.replaced: an unread copy is in its place this run".into())
+        );
+        assert_eq!(fs::read(rd.join("session.json")).expect("kept"), b"{");
+        assert!(tmp.exists());
     }
 }
