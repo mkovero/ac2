@@ -284,6 +284,7 @@ fn logs_of_meters_gone_are_set_aside_not_swept() {
 
     let (h, _backend) = start("set-aside-gone", dir, false);
     let (mut c, sub) = connect(&h, &[]);
+    assert_eq!(c.state().rig.damaged_files, [], "nothing moved at start");
     for name in ["One", "Two"] {
         c.ok(Command::MeasCreate {
             config: rig_meter(name),
@@ -296,6 +297,24 @@ fn logs_of_meters_gone_are_set_aside_not_swept() {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
+    // Their entry names where they went.
+    let st = c.state();
+    let [e] = st.rig.damaged_files.as_slice() else {
+        panic!("{:?}", st.rig.damaged_files)
+    };
+    assert_eq!(e.kind, StateFile::RigLogs);
+    assert_eq!(
+        e.set_aside_as.as_deref(),
+        Some(shown(&dir.join("rig-logs.unnamed-files")).as_str())
+    );
+    assert!(
+        e.reason.starts_with(
+            "logs of rig meters no longer in the rig settings, not carried on; set aside \
+             before the first write: spl/"
+        ),
+        "{}",
+        e.reason
+    );
     drop((c, sub));
     h.shutdown();
     let found = files_under(dir);
@@ -379,6 +398,76 @@ fn starts_without_rig_meters_leave_their_logs_as_they_are() {
         assert_eq!(files_under(&logs), before, "{run}");
         assert_eq!(rig_logs_names(dir), names, "{run}");
     }
+}
+
+/// A rig-logs manifest of this version whose body does not read, beside a good previous one, at a
+/// start without rig meters: read as with meters (the damaged one set aside, the previous
+/// one restored), so that a write of a meter made later never renames the damaged one
+/// over the previous one.
+#[test]
+fn a_damaged_manifest_beside_a_good_previous_is_set_aside_without_meters() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    logs_without_meters(dir, "cut-manifest-seed");
+    let logs = dir.join("rig-logs");
+    let (cur, prev) = (logs.join("session.json"), logs.join("session.prev.json"));
+    std::fs::copy(&cur, &prev).unwrap();
+    let good = std::fs::read(&prev).unwrap();
+    // Its head reads; what it holds does not.
+    let mut v: serde_json::Value = serde_json::from_slice(&good).unwrap();
+    v["measurements"] = serde_json::json!("cut");
+    let cut = serde_json::to_vec(&v).unwrap();
+    std::fs::write(&cur, &cut).unwrap();
+    assert_eq!(
+        ac2_traces::session::peek(&logs).map(|p| p.version),
+        Some(ac2_traces::session::VERSION),
+        "a head of this version"
+    );
+    let (h, _backend) = start("cut-manifest", dir, false);
+    let (mut c, sub) = connect(&h, &[]);
+    // The start has read the folder once the state answers.
+    let st = c.state();
+    assert!(
+        st.rig
+            .damaged_files
+            .iter()
+            .any(|d| d.kind == StateFile::RigLogs),
+        "{:?}",
+        st.rig.damaged_files
+    );
+    let aside: Vec<_> = files_under(&logs)
+        .into_iter()
+        .filter(|(_, b)| *b == cut)
+        .map(|(p, _)| p)
+        .collect();
+    let [aside] = aside.as_slice() else {
+        panic!("{aside:?}")
+    };
+    assert!(
+        aside
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("session.json.damaged"),
+        "{}",
+        aside.display()
+    );
+    assert_eq!(std::fs::read(&prev).unwrap(), good);
+    c.ok(Command::MeasCreate {
+        config: rig_meter("One"),
+    });
+    let deadline = Instant::now() + T;
+    while !ac2_traces::session::read_manifest(&logs)
+        .is_ok_and(|m| m.measurements.iter().any(|m| m.config.name == "One"))
+    {
+        assert!(Instant::now() < deadline, "never written");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // The writes rotated what they wrote, never the damaged one, which stays aside.
+    assert_ne!(std::fs::read(&prev).unwrap(), cut);
+    assert_eq!(std::fs::read(aside).unwrap(), cut);
+    drop((c, sub));
+    h.shutdown();
 }
 
 /// Rig meters put back in the rig settings after a run without them (no meter made): the

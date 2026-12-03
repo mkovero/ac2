@@ -91,18 +91,27 @@ impl RigLogs {
         self.writer.send(Job::Logs(logs));
     }
 
-    /// Writes the manifest when what it names changed since the last write asked.
-    pub(crate) fn changed(&mut self, data: SessionData, fp: Fingerprint, logs: Vec<LogSpec>) {
+    /// Writes the manifest when what it names changed since the last write asked. Returns
+    /// the logs found at start that this first write set aside, and where each went.
+    pub(crate) fn changed(
+        &mut self,
+        data: SessionData,
+        fp: Fingerprint,
+        logs: Vec<LogSpec>,
+    ) -> Vec<(String, PathBuf)> {
         // A rig that never had a meter gets no directory.
         if self.asked.as_ref() == Some(&fp) || (self.asked.is_none() && fp.0.is_empty()) {
-            return;
+            return Vec::new();
         }
-        if std::mem::take(&mut self.found) {
-            self.set_aside_not_carried(&[]);
-        }
+        let moved = if std::mem::take(&mut self.found) {
+            self.set_aside_not_carried(&[])
+        } else {
+            Vec::new()
+        };
         if self.writer.send(Job::Save { data, logs }) {
             self.asked = Some(fp);
         }
+        moved
     }
 
     /// Shutdown: the queued writes and the logs' last rows reach the disk.
