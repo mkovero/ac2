@@ -287,6 +287,7 @@ fn an_autosave_of_another_version_that_cannot_be_set_aside() {
             .iter()
             .any(|m| m.config.name == "check" && m.running)
     );
+    assert!(!st.autosave.rig_logs_held);
 }
 
 /// The same when only the previous manifest is there, of another version.
@@ -377,6 +378,7 @@ fn rig_logs_of_another_version_that_cannot_be_set_aside() {
             .iter()
             .any(|m| m.id == RIG_METER && m.running)
     );
+    assert!(st.autosave.rig_logs_held);
 }
 
 /// The same with only the previous manifest there, of another version.
@@ -391,6 +393,7 @@ fn rig_logs_with_only_a_previous_manifest_of_another_version_are_held() {
     };
     let d = entry(&st, StateFile::RigLogs, found, SESSION_VERSION);
     assert_eq!(d.reason, RIG_LOGS_HELD);
+    assert!(st.autosave.rig_logs_held);
 }
 
 /// Damaged rig logs that cannot be set aside: held the same way.
@@ -419,6 +422,7 @@ fn damaged_rig_logs_that_cannot_be_set_aside_are_held() {
             .iter()
             .any(|m| m.id == RIG_METER && m.running)
     );
+    assert!(st.autosave.rig_logs_held);
 }
 
 /// One SPL log of another version that can be neither moved nor renamed (its folder

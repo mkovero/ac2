@@ -103,6 +103,7 @@ fn traces_survive_a_restart() {
             state: AutosaveState::Saved,
             saved_at: None,
             log_failures: Vec::new(),
+            rig_logs_held: false,
         }
     );
 
@@ -225,6 +226,7 @@ fn traces_survive_a_restart() {
             state: AutosaveState::Saved,
             saved_at: Some(saved_at),
             log_failures: Vec::new(),
+            rig_logs_held: false,
         }
     );
 

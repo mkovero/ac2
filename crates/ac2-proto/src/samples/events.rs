@@ -44,6 +44,7 @@ pub fn events() -> Vec<Event> {
                     reason: "disk full".into(),
                     since: WallNs(1_790_000_030_000_000_000),
                 }],
+                rig_logs_held: false,
             }),
         ),
         ev(58, Change::Mic(Patch::Deleted("ECM".into()))),
@@ -235,6 +236,7 @@ pub fn events() -> Vec<Event> {
                 },
                 saved_at: None,
                 log_failures: Vec::new(),
+                rig_logs_held: true,
             }),
         ),
     ]

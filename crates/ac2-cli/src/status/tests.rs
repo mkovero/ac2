@@ -228,6 +228,7 @@ fn lone(input_channels: Vec<u16>) -> State {
         state: AutosaveState::Saved,
         saved_at: Some(WallNs(NOW.0 - 120 * S)),
         log_failures: Vec::new(),
+        rig_logs_held: false,
     };
     st.rig.damaged_files = Vec::new();
     st
@@ -583,6 +584,22 @@ fn autosave_off_for_this_run_is_trouble() {
             "AUTOSAVE\n!          OFF FOR THIS RUN: autosave folder of another format; move it \
              away, restart ac2d"
         ),
+        "{t}"
+    );
+}
+
+/// A rig meter whose log folder was held at start reads as without a log this run.
+#[test]
+fn a_rig_meter_without_a_log_this_run_is_trouble() {
+    let mut st = lone(vec![0]);
+    let mut m = ac2_proto::samples::spl_measurement();
+    m.config.scope = ac2_proto::model::MeasScope::Rig;
+    m.config.name = "Stage".into();
+    st.measurements = vec![m];
+    st.autosave.rig_logs_held = true;
+    let t = page("pupu", &st, false);
+    assert!(
+        t.contains("! log        NOT SAVED: Stage: no log this run"),
         "{t}"
     );
 }

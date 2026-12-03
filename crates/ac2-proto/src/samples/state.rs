@@ -668,6 +668,8 @@ pub fn state() -> State {
             saved_at: Some(WallNs(1_790_000_000_000_000_000)),
 
             log_failures: Vec::new(),
+
+            rig_logs_held: false,
         },
         recording: Some(RecordingRun {
             status: RecordingStatus::Recording,

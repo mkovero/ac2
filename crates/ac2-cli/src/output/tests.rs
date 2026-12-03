@@ -8,6 +8,7 @@ fn autosave_line() {
         state,
         saved_at: saved_at.map(WallNs),
         log_failures: Vec::new(),
+        rig_logs_held: false,
     };
     assert_eq!(
         autosave(&a(AutosaveState::Off, None), now),
@@ -58,6 +59,7 @@ fn log_failure_lines() {
         state: AutosaveState::Saved,
         saved_at: None,
         log_failures: Vec::new(),
+        rig_logs_held: false,
     };
     assert!(log_failures(&a, &[], now).is_empty());
     a.log_failures.push(LogWriteFailure {

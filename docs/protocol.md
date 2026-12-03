@@ -3646,6 +3646,11 @@ write of the run. The Leq history in memory is complete; the log on disk misses 
 since `since` until a write succeeds (retried every 30 s and with each autosave write), when
 the entry goes. An entry also goes with its meter. Each change is an `autosave` event.
 
+`rig_logs_held` is true when the rig meters' log folder was left in place unread at start (of
+another format version or damaged, and not set aside; its `rig.damaged_files` entry says
+so): every rig meter meters without a log on disk for the run, never retried; clients name
+each as `<meter>: no log this run`.
+
 ### 7.4 SPL log (CSV)
 
 What sessions store and `ac2 spl leq export` writes: the first line is exactly

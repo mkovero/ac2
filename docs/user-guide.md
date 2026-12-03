@@ -3862,7 +3862,8 @@ could not be set aside (damaged, too) is held the same way, as is an autosave th
 --no-restore` could not move. Meanwhile with `rig.json` the max level cannot be raised, with
 `calibrations.json` the calibration store is read-only, with the autosave folder the session
 is not autosaved (**autosave off** in the top bar, `OFF FOR THIS RUN` in `ac2 status`), and
-with the rig logs folder the rig meters meter without a log on disk. A `rig.json` of the previous version is upgraded in place and
+with the rig logs folder the rig meters meter without a log on disk (**LOG NOT SAVED · no
+log this run**, and `NOT SAVED: Stage: no log this run` in `ac2 status`). A `rig.json` of the previous version is upgraded in place and
 not listed, unless the upgrade fails: then it is listed as damaged.
 
 | Flag | Does |

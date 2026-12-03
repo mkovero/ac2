@@ -184,6 +184,10 @@ pub struct Autosave {
     /// disk misses the seconds logged since each `since` until its write succeeds again
     /// (retried every 30 s). Empty while every log is on disk.
     pub log_failures: Vec<LogWriteFailure>,
+    /// The rig meters' log folder was left in place unread at start (of another format
+    /// version or damaged, and not set aside): every rig meter meters without a log on disk
+    /// for the run, its Leq windows not kept across a restart.
+    pub rig_logs_held: bool,
 }
 
 /// An SPL meter's log file the daemon fails to write.

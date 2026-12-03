@@ -1202,6 +1202,7 @@ def events():
                         "since": 1790000030000000000,
                     }
                 ],
+                "rig_logs_held": False,
             },
         },
         {
@@ -1256,6 +1257,7 @@ def events():
                 },
                 "saved_at": None,
                 "log_failures": [],
+                "rig_logs_held": True,
             },
         },
     ]

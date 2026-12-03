@@ -510,6 +510,7 @@ fn autosave_indicator_follows_the_daemon() {
         state: AutosaveState::Saved,
         saved_at: Some(WallNs(1_000 * S - 3 * S)),
         log_failures: Vec::new(),
+        rig_logs_held: false,
     };
     t.conn(mirror(st.clone()));
     let l = t.st.autosave_label(now).expect("label");

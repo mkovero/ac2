@@ -295,6 +295,7 @@ fn every_hover_is_short() {
         },
         saved_at: None,
         log_failures: Vec::new(),
+        rig_logs_held: false,
     };
     let l = crate::autosave::autosave_label(&off, WallNs(0), Default::default()).expect("label");
     check("autosave off this run", &l.detail);

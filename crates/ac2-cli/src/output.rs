@@ -439,7 +439,8 @@ pub fn autosave(a: &Autosave, now: WallNs) -> String {
 
 /// The SPL logs the daemon cannot write, a line each:
 /// `log          NOT SAVED: SPL log of Main not saved for 12 min: disk full`. Empty while
-/// every log is on disk.
+/// every log is on disk. A rig meter without a log this run: `log          NOT SAVED: Stage:
+/// no log this run`.
 pub fn log_failures(a: &Autosave, measurements: &[Measurement], now: WallNs) -> Vec<String> {
     ac2_scene::autosave::log_failure_lines(
         &a.log_failures,
@@ -453,6 +454,7 @@ pub fn log_failures(a: &Autosave, measurements: &[Measurement], now: WallNs) -> 
         ac2_scene::time::ClockOffset(0),
     )
     .into_iter()
+    .chain(ac2_scene::autosave::no_log_lines(a, measurements))
     .map(|l| format!("log          NOT SAVED: {l}"))
     .collect()
 }

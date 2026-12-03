@@ -678,6 +678,9 @@ fn autosave(i: &Input<'_>) -> Section {
     ) {
         rows.push(Row::new(["log", &format!("NOT SAVED: {l}")]).trouble(true));
     }
+    for l in ac2_scene::autosave::no_log_lines(a, &st.measurements) {
+        rows.push(Row::new(["log", &format!("NOT SAVED: {l}")]).trouble(true));
+    }
     let lines = ac2_scene::autosave::damaged_file_lines(&st.rig.damaged_files);
     for (d, l) in st.rig.damaged_files.iter().zip(lines) {
         let label = ac2_scene::autosave::set_aside_label(d.cause);

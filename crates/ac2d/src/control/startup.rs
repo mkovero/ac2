@@ -153,6 +153,7 @@ impl Control {
                 state: status,
                 saved_at: None,
                 log_failures: Vec::new(),
+                rig_logs_held: false,
             })
             .with_server(s.server.network.summary());
         let dedup = Dedup::new(s.dedup);

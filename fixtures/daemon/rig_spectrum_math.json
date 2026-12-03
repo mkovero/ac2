@@ -18,6 +18,7 @@
     "state": {
       "autosave": {
         "log_failures": [],
+        "rig_logs_held": false,
         "saved_at": null,
         "state": {
           "type": "off"
@@ -455,11 +456,11 @@
           "peaks": {
             "lafmax": {
               "judgement": "no_limit",
-              "since": "now-24921265"
+              "since": "now-16317412"
             },
             "lcpeak": {
               "judgement": "no_limit",
-              "since": "now-24921265"
+              "since": "now-16317412"
             }
           },
           "started_at": null,
@@ -467,31 +468,31 @@
             {
               "duration": 60.0,
               "judgement": "no_limit",
-              "since": "now-24921265",
+              "since": "now-16317412",
               "weighting": "a"
             },
             {
               "duration": 300.0,
               "judgement": "no_limit",
-              "since": "now-24921265",
+              "since": "now-16317412",
               "weighting": "a"
             },
             {
               "duration": 600.0,
               "judgement": "no_limit",
-              "since": "now-24921265",
+              "since": "now-16317412",
               "weighting": "a"
             },
             {
               "duration": 1800.0,
               "judgement": "no_limit",
-              "since": "now-24921265",
+              "since": "now-16317412",
               "weighting": "a"
             },
             {
               "duration": 3600.0,
               "judgement": "no_limit",
-              "since": "now-24921265",
+              "since": "now-16317412",
               "weighting": "a"
             }
           ]
@@ -532,7 +533,7 @@
           "driver_change": null,
           "driver_reset": null,
           "input_device": "fake",
-          "opened_at": "now-104267763",
+          "opened_at": "now-72059690",
           "output_device": "fake",
           "replay": null,
           "sample_rate_hz": 48000,
@@ -561,7 +562,7 @@
           "type": "name"
         },
         "recover": null,
-        "saved_at": "now-8516610"
+        "saved_at": "now-6903957"
       }
     },
     "traces": []

@@ -79,6 +79,7 @@ impl Store {
                     state: AutosaveState::Off,
                     saved_at: None,
                     log_failures: Vec::new(),
+                    rig_logs_held: false,
                 },
                 recording: None,
                 working: WorkingSession {

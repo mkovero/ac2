@@ -222,6 +222,7 @@ pub fn log_not_saved(
     let d = st.daemon()?;
     ac2_scene::autosave::log_failure_text(
         &d.autosave.log_failures,
+        &ac2_scene::autosave::no_log_lines(&d.autosave, &d.measurements),
         |m| {
             d.measurements
                 .iter()

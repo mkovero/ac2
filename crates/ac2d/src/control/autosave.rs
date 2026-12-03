@@ -28,7 +28,7 @@ impl Control {
         let a = Autosave {
             state,
             saved_at,
-            log_failures: self.store.state().autosave.log_failures.clone(),
+            ..self.store.state().autosave.clone()
         };
         if self.store.state().autosave != a {
             self.commit(Change::Autosave(a));
@@ -48,6 +48,15 @@ impl Control {
         a.log_failures.extend(failure);
         a.log_failures.sort_by_key(|f| (f.meas, f.log));
         if self.store.state().autosave != a {
+            self.commit(Change::Autosave(a));
+        }
+    }
+
+    /// The rig meters' log folder is held for the run: clients say which meters keep no log.
+    pub(super) fn rig_logs_held(&mut self) {
+        let mut a = self.store.state().autosave.clone();
+        if !a.rig_logs_held {
+            a.rig_logs_held = true;
             self.commit(Change::Autosave(a));
         }
     }

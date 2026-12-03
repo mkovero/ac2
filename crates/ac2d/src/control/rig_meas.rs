@@ -55,8 +55,6 @@ pub(crate) struct RigMeas {
     logs: Option<RigLogs>,
     /// The next attempt of the monitor at start to open the audio, and its number.
     pub(super) retry: Option<(Instant, u32)>,
-    /// The log directory left in place unread at start: the meters keep no log this run.
-    pub(super) held: Option<crate::autosave::Held>,
 }
 
 impl RigMeas {
@@ -79,7 +77,6 @@ impl RigMeas {
             stream: s.monitor_stream.clone(),
             logs,
             retry: None,
-            held: None,
         }
     }
 
@@ -415,7 +412,7 @@ impl Control {
         let r = self.rig.meas.logs.as_ref().map(RigLogs::read)?;
         if r.held.is_some() {
             self.rig.meas.logs = None;
-            self.rig.meas.held = r.held;
+            self.rig_logs_held();
         }
         for d in r.damage {
             self.note_damage(d);

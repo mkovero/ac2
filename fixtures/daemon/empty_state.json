@@ -3,6 +3,7 @@
   "value": {
     "autosave": {
       "log_failures": [],
+      "rig_logs_held": false,
       "saved_at": null,
       "state": {
         "type": "off"

@@ -16,7 +16,7 @@
 //! | 9 | AVERAGE · n OF m POSITIONS | warning | the shown spatial average left positions out (the detail names them and why) |
 //! | 10 | OUTPUT TIMING JUMP | warning | loopback timing `jumped` |
 //! | 11 | CLOCK DRIFT · ppm | warning | loopback timing drift `warning` (output and input on different clocks) |
-//! | 12 | LOG NOT SAVED · reason | warning | the daemon cannot write an SPL meter's log (`autosave.log_failures`; the detail names the logs and for how long) |
+//! | 12 | LOG NOT SAVED · reason | warning | the daemon cannot write an SPL meter's log (`autosave.log_failures`; the detail names the logs and for how long), or a rig meter keeps no log this run (`autosave.rig_logs_held`: `· no log this run`) |
 //! | 13 | NO DELAY ESTIMATE | info | TF measurement without a delay, the finder refused, or an ambiguous finding awaits a pick (the detail says which) |
 //! | 14 | FILE DAMAGED · what / OTHER FORMAT · what / FILES SET ASIDE · d damaged, o other format | info | the daemon started on a damaged state file, or one written by another format version, set it aside and went on (`rig.damaged_files`; the detail names each file, the versions, and what was done) |
 //! | 15 | LOWER STIMULUS / RAISE STIMULUS · step / STIMULUS AT MAX LEVEL | info | transfer pane headroom advice ([`crate::advice`]); never with a fault or STALE up |

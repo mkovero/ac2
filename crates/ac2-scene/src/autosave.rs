@@ -5,7 +5,8 @@
 //! version (`OTHER FORMAT · rig settings`), for the banners and `ac2 status`.
 
 use ac2_proto::model::{
-    Autosave, AutosaveState, DamagedFile, LogWriteFailure, MeterLog, SetAsideCause, StateFile,
+    Autosave, AutosaveState, DamagedFile, LogWriteFailure, MeasScope, Measurement, MeterLog,
+    SetAsideCause, StateFile,
 };
 use ac2_proto::units::{MeasId, WallNs};
 
@@ -133,23 +134,50 @@ pub fn log_failure_lines(
         .collect()
 }
 
+/// What a rig meter without a log on disk for the run reads.
+pub const NO_LOG_THIS_RUN: &str = "no log this run";
+
+/// One line per rig meter that keeps no log on disk for the run (its log folder held at
+/// start, [`Autosave::rig_logs_held`]): `Stage: no log this run`.
+pub fn no_log_lines(a: &Autosave, measurements: &[Measurement]) -> Vec<String> {
+    if !a.rig_logs_held {
+        return Vec::new();
+    }
+    measurements
+        .iter()
+        .filter(|m| m.config.scope == MeasScope::Rig)
+        .map(|m| format!("{}: {NO_LOG_THIS_RUN}", m.config.name))
+        .collect()
+}
+
 /// The LOG NOT SAVED banner, or `None` while every log is on disk. The Leq history on
 /// screen is complete either way; what is missing is its copy on disk, which a restart, a
-/// session save or an export would need.
+/// session save or an export would need. `no_log`: the [`no_log_lines`], never retried.
 pub fn log_failure_text(
     failures: &[LogWriteFailure],
+    no_log: &[String],
     name: impl Fn(MeasId) -> Option<String>,
     client_now: WallNs,
     offset: ClockOffset,
 ) -> Option<LogFailureText> {
-    let oldest = failures.iter().min_by_key(|f| f.since)?;
-    let lines = log_failure_lines(failures, name, client_now, offset);
+    let oldest = failures.iter().min_by_key(|f| f.since);
+    let reason = match oldest {
+        Some(o) => shorten(&o.reason, MAX_REASON_CHARS),
+        None if !no_log.is_empty() => NO_LOG_THIS_RUN.to_owned(),
+        None => return None,
+    };
+    let mut detail = Vec::new();
+    if oldest.is_some() {
+        let lines = log_failure_lines(failures, name, client_now, offset);
+        detail.push(format!(
+            "{}; retried every {LOG_RETRY_S} s",
+            lines.join("; ")
+        ));
+    }
+    detail.extend(no_log.iter().cloned());
     Some(LogFailureText {
-        banner: format!(
-            "LOG NOT SAVED · {}",
-            shorten(&oldest.reason, MAX_REASON_CHARS)
-        ),
-        detail: format!("{}; retried every {LOG_RETRY_S} s", lines.join("; ")),
+        banner: format!("LOG NOT SAVED · {reason}"),
+        detail: detail.join("; "),
     })
 }
 
@@ -504,6 +532,7 @@ mod tests {
             state,
             saved_at: saved_at.map(WallNs),
             log_failures: Vec::new(),
+            rig_logs_held: false,
         }
     }
 
@@ -603,7 +632,7 @@ mod tests {
         let now = WallNs(10_000 * S);
         let off = ClockOffset::default();
         let name = |m: MeasId| (m == MeasId(1)).then(|| "Main".to_owned());
-        assert_eq!(log_failure_text(&[], name, now, off), None);
+        assert_eq!(log_failure_text(&[], &[], name, now, off), None);
         let fails = [
             LogWriteFailure {
                 meas: MeasId(1),
@@ -618,7 +647,7 @@ mod tests {
                 since: WallNs(10_000 * S - 5 * S),
             },
         ];
-        let t = log_failure_text(&fails, name, now, off).expect("banner");
+        let t = log_failure_text(&fails, &[], name, now, off).expect("banner");
         assert_eq!(t.banner, "LOG NOT SAVED · disk full");
         assert_eq!(
             t.detail,
@@ -629,6 +658,27 @@ mod tests {
             log_failure_lines(&fails[..1], name, now, off),
             ["SPL log of Main not saved for 12 min: disk full"]
         );
+    }
+
+    /// Rig meters whose log folder was held at start: each named as without a log this
+    /// run, in the LOG NOT SAVED banner too, never as retried.
+    #[test]
+    fn rig_meters_without_a_log_this_run() {
+        let mut stage = ac2_proto::samples::spl_measurement();
+        stage.config.scope = MeasScope::Rig;
+        stage.config.name = "Stage".into();
+        let session = ac2_proto::samples::spl_measurement();
+        let mut a = at(AutosaveState::Saved, None);
+        let ms = [stage, session];
+        assert!(no_log_lines(&a, &ms).is_empty());
+        a.rig_logs_held = true;
+        let lines = no_log_lines(&a, &ms);
+        assert_eq!(lines, ["Stage: no log this run"]);
+        let name = |_| None;
+        let t =
+            log_failure_text(&[], &lines, name, WallNs(0), ClockOffset::default()).expect("banner");
+        assert_eq!(t.banner, "LOG NOT SAVED · no log this run");
+        assert_eq!(t.detail, "Stage: no log this run");
     }
 
     /// Ages are on the daemon clock: a daemon 2 min ahead wrote "just now" in its time.

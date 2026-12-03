@@ -1768,7 +1768,8 @@
      "reason": "disk full",
      "since": 1790000030000000000
     }
-   ]
+   ],
+   "rig_logs_held": false
   }
  },
  {
@@ -2318,7 +2319,8 @@
     "reason": "autosave folder of another format; move it away, restart ac2d"
    },
    "saved_at": null,
-   "log_failures": []
+   "log_failures": [],
+   "rig_logs_held": true
   }
  }
 ]
