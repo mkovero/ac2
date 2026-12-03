@@ -280,3 +280,21 @@ fn ages() {
     assert_eq!(duration(83.9), "1 min 23 s");
     assert_eq!(duration(2.0 * 3600.0 + 5.0 * 60.0 + 30.0), "2 h 05 min");
 }
+
+#[test]
+fn small_times() {
+    assert_eq!(small_time(0.0), "0.0 µs");
+    assert_eq!(small_time(0.4e-6), "0.4 µs");
+    assert_eq!(small_time(9.94e-6), "9.9 µs");
+    assert_eq!(small_time(9.96e-6), "10 µs");
+    assert_eq!(small_time(104e-6), "104 µs");
+    assert_eq!(small_time(-104e-6), "104 µs");
+    assert_eq!(small_time(999.4e-6), "999 µs");
+    assert_eq!(small_time(999.6e-6), "1.0 ms");
+    assert_eq!(small_time(1.2e-3), "1.2 ms");
+    assert_eq!(small_time(999.94e-3), "999.9 ms");
+    assert_eq!(small_time(999.96e-3), "1.0 s");
+    assert_eq!(small_time(2.5), "2.5 s");
+    assert_eq!(small_time(f64::NAN), NO_VALUE);
+    assert_eq!(small_time(f64::NEG_INFINITY), NO_VALUE);
+}

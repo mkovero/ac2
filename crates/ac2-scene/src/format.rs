@@ -251,6 +251,28 @@ pub fn ms(seconds: f64, decimals: usize) -> String {
     with_unit(fixed(seconds * 1000.0, decimals), " ms")
 }
 
+/// A small span of time, unsigned, in the unit that fits it: `0.4 µs`, `104 µs`, `1.2 ms`,
+/// `2.5 s`. Below 10 µs one decimal, since a clock's offset and bound are read there to the
+/// tenth; whole µs up to a millisecond, then [`ms`] and seconds to one decimal. The unit is
+/// chosen on the rounded figure, so a span just under a unit's top never reads as a full one
+/// of the next (`1000 µs`, `1000.0 ms`).
+pub fn small_time(seconds: f64) -> String {
+    if !seconds.is_finite() {
+        return NO_VALUE.to_string();
+    }
+    let s = seconds.abs();
+    let us = s * 1e6;
+    if (us * 10.0).round() < 100.0 {
+        format!("{} µs", fixed(us, 1))
+    } else if us.round() < 1000.0 {
+        format!("{} µs", fixed(us, 0))
+    } else if (s * 1e4).round() < 10_000.0 {
+        ms(s, 1)
+    } else {
+        format!("{} s", fixed(s, 1))
+    }
+}
+
 /// Fractional-octave smoothing: `1/6 oct` (magnitude and phase, what front ends set),
 /// `1/12 oct mag only` (phase as measured), `off`.
 pub fn smoothing(s: Option<ac2_proto::model::Smoothing>) -> String {
