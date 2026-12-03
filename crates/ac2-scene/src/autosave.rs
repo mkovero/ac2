@@ -278,14 +278,15 @@ pub fn damaged_file_lines(files: &[DamagedFile]) -> Vec<String> {
 pub const HOVER_LINES: usize = 4;
 
 /// The note's hover: a short line per file, `<what> <name>: other format, kept as <name>`,
-/// `…: damaged, kept as <name>` or `…: not read, still in place`; past [`HOVER_LINES`]
+/// `…: damaged, kept as <name>`, `…: damaged, still in place` or `…: not read, still in place`; past [`HOVER_LINES`]
 /// the last line counts the rest (`+3 more · ac2 status`).
 pub fn hover_lines(files: &[DamagedFile]) -> Vec<String> {
     let line = |d: &DamagedFile| {
         let what = state_file_name(d.kind);
         let name = file_name(&d.path);
         let done = match (d.cause, d.set_aside_as.as_deref()) {
-            (_, None) => "not read, still in place".to_owned(),
+            (SetAsideCause::Damaged, None) => "damaged, still in place".to_owned(),
+            (SetAsideCause::OtherVersion { .. }, None) => "not read, still in place".to_owned(),
             (SetAsideCause::Damaged, Some(a)) => format!("damaged, kept as {}", file_name(a)),
             (SetAsideCause::OtherVersion { .. }, Some(a)) => {
                 format!("other format, kept as {}", file_name(a))
@@ -512,7 +513,7 @@ mod tests {
                 "working state working.json: damaged, kept as working.json.damaged-1",
                 "calibrations calibrations.json: not read, still in place",
                 "plan file hall.json: not read, still in place",
-                "working state working.json: not read, still in place",
+                "working state working.json: damaged, still in place",
             ]
         );
         let five = hover_lines(&[moved, cal, plan, torn, autosave]);

@@ -36,6 +36,7 @@
 mod kept;
 mod rig_logs;
 mod spl_files;
+mod unmoved;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -113,7 +114,8 @@ pub(crate) fn write(
     data: &SessionData,
     linked: &[SavedSplLogFile],
 ) -> Result<Manifest, SessionError> {
-    let m = session::save_autosave(dir, data, linked)?;
+    let keep = unmoved::keep(dir)?;
+    let m = session::save_autosave(dir, data, linked, &keep)?;
     #[cfg(unix)]
     if let Some(parent) = dir.parent()
         && let Ok(d) = fs::File::open(parent)
@@ -223,6 +225,11 @@ fn move_aside(dir: &Path, rel: &str, into: &Path, tag: &str) -> std::io::Result<
                 into.display()
             );
             ac2_paths::set_aside_as(&from, tag)
+        })
+        .inspect_err(|_| {
+            if from.exists() {
+                unmoved::note(dir, rel, tag);
+            }
         })
 }
 
@@ -347,8 +354,7 @@ pub(crate) fn set_dropped_aside(dir: &Path, dropped: Vec<Dropped>) -> Vec<Damage
                     (
                         None,
                         "left out; it could not be moved or renamed and stays where it is while \
-                         its folder refuses changes (a later write may remove it once the folder \
-                         accepts them)",
+                         its folder refuses changes",
                     )
                 }
             };
@@ -446,6 +452,7 @@ pub(crate) struct Read {
 /// renamed aside is left as it is and [`Read::held`] says so; `held` is what the run does
 /// without writing there, for its entry.
 pub(crate) fn restore_as(dir: &Path, kind: StateFile, instead: &str, held: &str) -> Read {
+    unmoved::clear(dir);
     let (cur, prev) = (dir.join(MANIFEST), dir.join(PREV_MANIFEST));
     if !cur.exists() && !prev.exists() {
         // Nothing, or the SPL logs of a first write that never completed.
@@ -504,9 +511,26 @@ pub(crate) fn restore_as(dir: &Path, kind: StateFile, instead: &str, held: &str)
         Ok((data, logs, dropped)) => {
             let mut damage = Vec::new();
             if cur.exists() {
-                // Kept for inspection; a manifest of that name is not read.
-                let to = ac2_paths::set_aside_damaged(&cur).ok();
-                damage.push(whole(kind, &e, &cur, to, "restored the previous manifest"));
+                // Kept for inspection; a manifest of that name is not read. One that cannot
+                // be renamed stays, and no write goes on until it is (a write would rename
+                // it over the previous one, the session just restored).
+                let d = match ac2_paths::set_aside_damaged(&cur) {
+                    Ok(to) => whole(kind, &e, &cur, Some(to), "restored the previous manifest"),
+                    Err(_) => {
+                        unmoved::note(dir, MANIFEST, "damaged");
+                        whole(
+                            kind,
+                            &e,
+                            &cur,
+                            None,
+                            &format!(
+                                "restored from the previous copy; the damaged {MANIFEST} stays \
+                                 in place"
+                            ),
+                        )
+                    }
+                };
+                damage.push(d);
             }
             let mut r = restored(data, prev, logs, dropped);
             damage.append(&mut r.damage);

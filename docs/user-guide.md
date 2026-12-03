@@ -3859,7 +3859,7 @@ so second, where a narrow window keeps it: **OTHER FORMAT · started at −50.0 
 settings**. The top bar shows **n files set aside** while any are listed (**n files not
 read**, and **FILES NOT READ** in a banner of both kinds, when any could not be moved);
 hover it for a short line per file (`rig settings rig.json: other format, kept as
-rig.json.v16`, `…: damaged, kept as …`, `…: not read, still in place`; past four, `+N more ·
+rig.json.v16`, `…: damaged, kept as …`, `…: damaged, still in place`, `…: not read, still in place`; past four, `+N more ·
 ac2 status`); `ac2 status` gives every line in full. A file that could not be renamed aside
 reads **not read:** and ends **· could not be set aside**: it is never written over until it
 is moved away and ac2d restarted. An autosave or rig-logs folder that could not be read and

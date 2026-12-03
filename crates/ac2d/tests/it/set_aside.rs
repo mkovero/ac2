@@ -80,6 +80,17 @@ pub(crate) fn meters_for(
     also: &[MeasId],
     linger: Duration,
 ) -> State {
+    meters_then(h, backend, also, |_| std::thread::sleep(linger))
+}
+
+/// [`meters_with`], `then` run against the daemon once it meters, before the state is
+/// taken.
+pub(crate) fn meters_then(
+    h: Handle,
+    backend: &ac2_audio::FakeBackend,
+    also: &[MeasId],
+    then: impl FnOnce(&mut Client),
+) -> State {
     let (mut c, sub) = connect(&h, &[]);
     c.ok(Command::StreamOpen {
         config: stream(false),
@@ -104,7 +115,7 @@ pub(crate) fn meters_for(
         assert!(Instant::now() < deadline, "the start never metered");
         run(&mut d, 0.5);
     }
-    std::thread::sleep(linger);
+    then(&mut c);
     let st = c.state();
     drop((c, sub));
     shutdown_driving(h, Some(d));

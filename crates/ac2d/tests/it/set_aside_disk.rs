@@ -8,8 +8,8 @@ use crate::common;
 use crate::rig_file::VERSION as RIG_VERSION;
 use crate::rig_meas::rig_meter;
 use crate::set_aside::{
-    LOST, RIG_METER, ceiling, curve, entry, meters, meters_for, old_rig_json, set_version, shown,
-    start_with,
+    LOST, RIG_METER, ceiling, curve, entry, meters, meters_for, meters_then, old_rig_json,
+    set_version, shown, start_with,
 };
 use ac2_traces::session::VERSION as SESSION_VERSION;
 
@@ -427,7 +427,8 @@ fn damaged_rig_logs_that_cannot_be_set_aside_are_held() {
 
 /// One SPL log of another version that can be neither moved nor renamed (its folder
 /// refuses changes) in an autosave that reads: only that log is left out, the session is
-/// restored and autosaved, and the file stays as it was.
+/// restored and autosaved, and the file stays as it was; also once the folder accepts
+/// changes again mid-run and two writes follow (set aside then, never deleted).
 #[test]
 fn a_log_that_cannot_be_set_aside_costs_only_itself() {
     let s = Seeded::new(Which::Autosave, "held-one-log");
@@ -442,14 +443,36 @@ fn a_log_that_cannot_be_set_aside_costs_only_itself() {
         1,
     );
     std::fs::write(&path, &old).unwrap();
-    let Some(_parent) = read_only(s.folder.parent().unwrap()) else {
+    let Some(parent) = read_only(s.folder.parent().unwrap()) else {
         return;
     };
-    let Some(_spl) = read_only(&spl) else {
+    let Some(ro_spl) = read_only(&spl) else {
         return;
     };
     let (h, backend) = s.start("held-one-log", true);
-    let st = meters_for(h, &backend, &[], PAST_AN_AUTOSAVE);
+    let mut during = None;
+    let st = meters_then(h, &backend, &[], |c| {
+        during = Some(std::fs::read_to_string(&path).unwrap());
+        drop((ro_spl, parent));
+        for name in ["one", "two"] {
+            c.ok(Command::MeasCreate {
+                config: common::spl(name, 1),
+            });
+            std::thread::sleep(PAST_AN_AUTOSAVE);
+        }
+    });
+    assert_eq!(
+        during.as_deref(),
+        Some(old.as_str()),
+        "as it was while held"
+    );
+    let same: Vec<_> = std::fs::read_dir(&spl)
+        .unwrap()
+        .flatten()
+        .filter(|e| std::fs::read_to_string(e.path()).is_ok_and(|t| t == old))
+        .map(|e| e.file_name())
+        .collect();
+    assert_eq!(same.len(), 1, "kept whole after two writes: {same:?}");
     let e = entry(&st, StateFile::SplLog, found, spl_log::VERSION);
     assert_eq!(e.set_aside_as, None);
     assert!(
@@ -464,6 +487,58 @@ fn a_log_that_cannot_be_set_aside_costs_only_itself() {
         st.autosave.state,
         AutosaveState::OffThisRun { .. }
     ));
-    assert!(st.measurements.iter().any(|m| m.config.name == "check"));
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), old);
+    assert!(st.measurements.iter().any(|m| m.config.name == "two"));
+}
+
+/// A damaged current manifest beside a readable previous one, in a folder that refuses
+/// changes: the previous one is restored, the damaged one stays and says so; once the
+/// folder accepts changes mid-run, writes set it aside and never rename it over the
+/// previous one or delete it.
+#[test]
+fn a_damaged_manifest_beside_a_restored_previous_is_kept() {
+    let s = Seeded::new(Which::Autosave, "held-damaged-current");
+    std::fs::copy(
+        s.folder.join("session.json"),
+        s.folder.join("session.prev.json"),
+    )
+    .unwrap();
+    std::fs::write(s.folder.join("session.json"), b"{").unwrap();
+    let Some(ro) = read_only(&s.folder) else {
+        return;
+    };
+    let (h, backend) = s.start("held-damaged-current", true);
+    let st = meters_then(h, &backend, &[], |c| {
+        drop(ro);
+        for name in ["one", "two"] {
+            c.ok(Command::MeasCreate {
+                config: spl(name, 1),
+            });
+            std::thread::sleep(PAST_AN_AUTOSAVE);
+        }
+    });
+    let [d] = st.rig.damaged_files.as_slice() else {
+        panic!("{:?}", st.rig.damaged_files)
+    };
+    assert_eq!(
+        (d.kind, d.cause, d.set_aside_as.clone()),
+        (StateFile::Autosave, SetAsideCause::Damaged, None)
+    );
+    assert!(
+        d.reason.ends_with(
+            "; restored from the previous copy; the damaged session.json stays in place"
+        ),
+        "{}",
+        d.reason
+    );
+    let kept: Vec<_> = std::fs::read_dir(&s.folder)
+        .unwrap()
+        .flatten()
+        .filter(|e| std::fs::read(e.path()).is_ok_and(|b| b == b"{"))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        matches!(kept.as_slice(), [n] if n.starts_with("session.json.damaged-")),
+        "{kept:?}"
+    );
+    assert!(st.measurements.iter().any(|m| m.config.name == "two"));
 }

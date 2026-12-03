@@ -121,7 +121,9 @@ impl Kept {
             Want::Manifest(m) => {
                 m.saved_at = at;
                 m.spl_logs = linked;
-                session::rewrite_autosave(dir, m).map(|()| m.clone())
+                super::unmoved::keep(dir)
+                    .and_then(|keep| session::rewrite_autosave(dir, m, &keep))
+                    .map(|()| m.clone())
             }
         }
         .map_err(|e| e.to_string());

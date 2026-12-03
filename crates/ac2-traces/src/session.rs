@@ -357,8 +357,11 @@ enum Mode<'a> {
     /// Every log written out whole; the old manifest goes.
     Whole,
     /// The logs are `linked` files kept up by the caller; the old manifest becomes
-    /// [`PREV_MANIFEST`] and its files stay.
-    Autosave { linked: &'a [SavedSplLogFile] },
+    /// [`PREV_MANIFEST`] and its files stay, as do the files `keep` names.
+    Autosave {
+        linked: &'a [SavedSplLogFile],
+        keep: &'a [String],
+    },
 }
 
 /// Saves `s` into `dir` (created if missing). Returns the manifest written.
@@ -384,11 +387,12 @@ pub fn save_autosave(
     dir: &Path,
     s: &Session,
     linked: &[SavedSplLogFile],
+    keep: &[String],
 ) -> Result<Manifest, SessionError> {
     if dir.exists() && !dir.is_dir() {
         return Err(SessionError::NotASession(dir.to_owned()));
     }
-    save_into(dir, s, &Mode::Autosave { linked })
+    save_into(dir, s, &Mode::Autosave { linked, keep })
 }
 
 fn save_into(dir: &Path, s: &Session, mode: &Mode<'_>) -> Result<Manifest, SessionError> {
@@ -423,7 +427,7 @@ fn save_into(dir: &Path, s: &Session, mode: &Mode<'_>) -> Result<Manifest, Sessi
             bands,
         });
     }
-    if let Mode::Autosave { linked } = mode {
+    if let Mode::Autosave { linked, .. } = mode {
         logs.extend(linked.iter().cloned());
     }
     let mut saved = Vec::with_capacity(s.traces.len());
@@ -457,31 +461,36 @@ fn save_into(dir: &Path, s: &Session, mode: &Mode<'_>) -> Result<Manifest, Sessi
         plans: s.plans.clone(),
         remote_inputs: s.remote_inputs.clone(),
     };
-    commit(dir, &m, matches!(mode, Mode::Autosave { .. }))?;
+    match mode {
+        Mode::Whole => commit(dir, &m, None)?,
+        Mode::Autosave { keep, .. } => commit(dir, &m, Some(keep))?,
+    }
     Ok(m)
 }
 
 /// Writes `m` as the manifest of the autosave in `dir`, every file it names being in
 /// place already: the current manifest becomes the previous one and files neither names
-/// are removed, as [`save_autosave`] does. Writes no trace or log file, so naming a log
-/// file that appeared since the last write costs the manifest alone.
-pub fn rewrite_autosave(dir: &Path, m: &Manifest) -> Result<(), SessionError> {
+/// are removed (but those `keep` names), as [`save_autosave`] does. Writes no trace or log
+/// file, so naming a log file that appeared since the last write costs the manifest alone.
+pub fn rewrite_autosave(dir: &Path, m: &Manifest, keep: &[String]) -> Result<(), SessionError> {
     if !dir.is_dir() {
         return Err(SessionError::NotASession(dir.to_owned()));
     }
-    commit(dir, m, true)
+    commit(dir, m, Some(keep))
 }
 
 /// Puts the manifest `m` in place and removes the files no kept manifest names; with
-/// `autosave` the current manifest becomes the previous one, whose files stay.
-fn commit(dir: &Path, m: &Manifest, autosave: bool) -> Result<(), SessionError> {
+/// `autosave` (the files the caller keeps besides) the current manifest becomes the
+/// previous one, whose files stay.
+fn commit(dir: &Path, m: &Manifest, autosave: Option<&[String]>) -> Result<(), SessionError> {
     let json = serde_json::to_vec_pretty(m).map_err(|e| SessionError::Corrupt {
         path: dir.join(MANIFEST),
         msg: e.to_string(),
     })?;
     let cur = dir.join(MANIFEST);
     let mut keep = files_of(m);
-    if autosave {
+    if let Some(also) = autosave {
+        keep.extend(also.iter().cloned());
         let prev = dir.join(PREV_MANIFEST);
         // A rename, not a copy: the previous manifest is not written again. Should the
         // write below not complete, the previous one is what a restore finds.
