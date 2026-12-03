@@ -120,6 +120,17 @@ impl Runs {
         });
     }
 
+    /// The stamp clock's offset's drift over the window against the steered and against
+    /// the free-running clock, ppm; `None` from too few reads.
+    pub(crate) fn drifts(&self) -> (Option<f64>, Option<f64>) {
+        let of = |f: fn(&Read) -> Option<i64>| {
+            self.reads
+                .iter()
+                .filter_map(move |r| f(r).map(|v| (r.at, v)))
+        };
+        (drift(of(|r| r.steered)).ok(), drift(of(|r| r.free)).ok())
+    }
+
     /// The clock the stamps run with over the window.
     pub(crate) fn runs(&self) -> StampClockRuns {
         let of = |f: fn(&Read) -> Option<i64>| {

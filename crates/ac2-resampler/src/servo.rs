@@ -153,6 +153,7 @@
 mod config;
 mod filter;
 mod handed;
+mod widen;
 
 pub use config::{BadConfig, ServoConfig};
 use filter::{Filter, Model, RATE, THETA, WANDER};

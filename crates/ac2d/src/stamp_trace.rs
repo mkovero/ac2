@@ -44,6 +44,29 @@ pub(crate) struct TripNote {
     /// This rig's index where the seconds before the run end (the split's own rule): the
     /// line is fitted on the [`TREND`](crate::remote::track::TREND) seconds before it.
     pub(crate) fit_end: u64,
+    /// The widenings of this relation's servo for moves of this rig's own time base, as far
+    /// back as the trace reaches: this rig's index at each, and its size, µs.
+    pub(crate) widened: Vec<(u64, f64)>,
+}
+
+/// The trace's line on the widenings of the relation that tripped: a step that tripped
+/// though the servo was told of a move is the one that says most of what the move was.
+fn widened_text(out: &mut String, widened: &[(u64, f64)], first: u64, rate: f64) {
+    out.push_str("\ntime base widening of this relation's servo (this rig's own time base moved, its block stamps on the steered clock): ");
+    if widened.is_empty() {
+        out.push_str("none in force");
+        return;
+    }
+    let total: f64 = widened.iter().map(|w| w.1).sum();
+    _ = write!(out, "+{total:.0} µs in all:");
+    for (i, &(at, us)) in widened.iter().enumerate() {
+        let s = (i128::from(at) - i128::from(first)) as f64 / rate;
+        _ = write!(
+            out,
+            "{} +{us:.0} µs at {s:+.1} s",
+            if i == 0 { "" } else { "," }
+        );
+    }
 }
 
 /// One block's stamps.
@@ -203,6 +226,7 @@ struct Pending {
     who: String,
     first: u64,
     fit_end: u64,
+    widened: Vec<(u64, f64)>,
     line: Line,
     /// This rig's index the first block's rows reached, and when the second is due.
     seen: u64,
@@ -301,6 +325,7 @@ impl StampTrace {
                 {
                     let mut told = Told::new(&t.who, t.first, r.rate);
                     told.text = format!("same trace as {}'s", p.who);
+                    widened_text(&mut told.text, &t.widened, t.first, r.rate);
                     return vec![told];
                 }
                 let cut = r.later(Some(&t.who));
@@ -453,12 +478,14 @@ impl Ring {
             at = ((at + len) / FINE_S).round() * FINE_S;
         }
         self.header(out, t.first, &line, &rows);
+        widened_text(out, &t.widened, t.first, self.rate);
         self.fill(&mut rows, &line, t.first);
         rows.iter().for_each(|r| r.text(out));
         self.pending = Some(Pending {
             who: t.who,
             first: t.first,
             fit_end: t.fit_end,
+            widened: t.widened,
             line,
             seen: rows.last().map_or(newest + 1, |r| {
                 (t.first as f64 + r.to_s * self.rate).round().max(0.0) as u64
@@ -493,6 +520,7 @@ impl Ring {
             _ = write!(out, ", cut short by {who}'s step");
         }
         self.header(out, p.first, &p.line, &rows);
+        widened_text(out, &p.widened, p.first, self.rate);
         self.fill(&mut rows, &p.line, p.first);
         rows.iter().for_each(|r| r.text(out));
         Some(told)
@@ -531,7 +559,7 @@ impl Ring {
         };
         _ = write!(
             out,
-            "\nline: capture stamp against block index, least squares over {:.1} s ({} blocks) ending {gap:.1} s before 0 (the seconds before the run, as the step's split fits){cut}, {ppm:+.2} ppm against nominal\ntime from 0, the start of the first second whose stamp counted towards the step; {from:+.1} … {to:+.1} s: {blocks} blocks, {} continuity break(s) (xruns among them)\nµs, + = early: stamp = the line less the capture stamp, min / mean / max; wake = the line, plus the callback's least lateness over the fitted seconds, less the callback time, least late / mean (a wake is only ever late: its least-late value is the honest one)\nsigned as the split signs this rig's part: a split of \"our capture stamps −69 µs\" reads here as stamp rows about −69\nstamp displaced with the wake on the line: the server's filter holds the offset; both displaced: the cycle moved against the sample count\nD = the steered clock less the free-running one, against its line before any move ({d_line}), µs, + = the time base ahead, in the row its read falls in; stamps and D moving together = the time base moved (a stamp row of −x beside D of +x: the stamp rows count + = early); stamps moving alone = the stamps",
+            "\nline: capture stamp against block index, least squares over {:.1} s ({} blocks) ending {gap:.1} s before 0 (the seconds before the run, as the step's split fits){cut}, {ppm:+.2} ppm against nominal\ntime from 0, the start of the first second whose stamp counted towards the step; {from:+.1} … {to:+.1} s: {blocks} blocks, {} continuity break(s) (xruns among them)\nµs, + = early: stamp = the line less the capture stamp, min / mean / max; wake = the line, plus the callback's least lateness over the fitted seconds, less the callback time, least late / mean (a wake is only ever late: its least-late value is the honest one)\nsigned as the split signs this rig's part: a split of \"our capture stamps −69 µs\" reads here as stamp rows about −69\nstamp displaced with the wake on the line: the server's filter holds the offset; both displaced: the cycle moved against the sample count\nD = the steered clock less the free-running one, against its line before any move ({d_line}), µs, + = the time base ahead, in the row its read falls in; stamps and D moving together = the time base moved: the time base moving +x shows as stamp rows of about −x (the stamp rows count + = early); stamps moving alone = the stamps",
             line.secs,
             line.blocks,
             breaks.map_or(0, |(a, b)| b - a),

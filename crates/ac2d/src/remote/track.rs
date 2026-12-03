@@ -27,6 +27,8 @@ mod step_watch;
 use step_watch::StepWatch;
 #[path = "track_parts.rs"]
 mod parts;
+#[path = "track_widen.rs"]
+mod widen;
 use parts::Parts;
 pub(crate) use parts::{FrameParts, Split, TREND, TREND_MIN};
 #[cfg(test)]
@@ -363,6 +365,8 @@ pub(crate) struct RigTrack {
     clean_from: Option<u64>,
     /// A position before the retained input was warned of in this stream.
     pub(crate) warned: bool,
+    /// Moves of this rig's own time base told to the servo.
+    widened: widen::Widened,
 }
 
 impl RigTrack {
@@ -408,6 +412,7 @@ impl RigTrack {
             reanchors: 0,
             clean_from: None,
             warned: false,
+            widened: widen::Widened::default(),
         }
     }
 
@@ -682,11 +687,13 @@ impl RigTrack {
                 who,
                 first,
                 fit_end,
+                widened: self.widened_recent(latest),
             });
             self.step(latest, found.stamps, split, found.outliers_from);
             return;
         }
         let status = servo.status(media_of_index(latest, self.rate));
+        self.widen_check(latest);
         let Some(rate_ppm) = status.rate_ppm.filter(|_| status.mode != Mode::Acquiring) else {
             return;
         };

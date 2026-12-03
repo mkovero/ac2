@@ -11,6 +11,8 @@
 //! clock report to read. Other OSes are not measured, and say so.
 
 mod detect;
+mod follow;
+mod hour;
 mod runs;
 
 use std::collections::VecDeque;
@@ -19,6 +21,7 @@ use std::sync::Arc;
 use ac2_audio::StampClock;
 
 pub(crate) use detect::{Detector, TimeBaseState};
+pub(crate) use follow::{Follow, Widening};
 pub(crate) use runs::{Runs, RunsNotMeasured, StampClockRuns};
 
 /// D is read this often.
@@ -43,6 +46,9 @@ pub(crate) struct TimeBase {
     told_runs: Option<StampClockRuns>,
     /// The stamp clock at each D sample: raw time, stamp clock, ns.
     on_stamps: VecDeque<(u64, u64)>,
+    follow: Follow,
+    /// What the newest sample tells the tracked rigs' servos, until taken.
+    widening: Option<Widening>,
 }
 
 impl TimeBase {
@@ -56,6 +62,8 @@ impl TimeBase {
             runs: Runs::new(),
             told_runs: None,
             on_stamps: VecDeque::with_capacity(2 * detect::RING_S as usize),
+            follow: Follow::default(),
+            widening: None,
         }
     }
 
@@ -94,7 +102,26 @@ impl TimeBase {
             }
             self.tell_runs();
         }
+        self.widening = self
+            .follow
+            .next(self.detector.open_move(), self.stamp_clock_runs());
+        if let Some(f) = self.detector.take_hour(at) {
+            let row = hour::text(
+                &f,
+                self.state(),
+                self.last_hour().0,
+                self.stamp_clock_runs(),
+                self.runs.drifts(),
+            );
+            tracing::info!("{row}");
+        }
         true
+    }
+
+    /// The widening the newest sample adds to every tracked rig's servo, once: taken by
+    /// the fan-out before it places the stamps of the same wake.
+    pub(crate) fn take_widening(&mut self) -> Option<Widening> {
+        self.widening.take()
     }
 
     /// One journal line when the measured run of the stamp clock changes.
@@ -124,10 +151,6 @@ impl TimeBase {
     }
 
     /// The time base now.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "held for the stream's clock report to carry")
-    )]
     pub(crate) fn state(&self) -> TimeBaseState {
         if os::FREE_RUNNING {
             self.detector.state()
@@ -137,10 +160,6 @@ impl TimeBase {
     }
 
     /// The clock the block stamps run with.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "held for the stream's clock report to carry")
-    )]
     pub(crate) fn stamp_clock_runs(&self) -> StampClockRuns {
         if !os::FREE_RUNNING {
             StampClockRuns::NotMeasured(RunsNotMeasured::NoFreeRunningClock)
@@ -152,10 +171,6 @@ impl TimeBase {
     }
 
     /// Disturbances begun in the last hour, and the newest.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "held for the stream's clock report to carry")
-    )]
     pub(crate) fn last_hour(&self) -> (usize, Option<detect::Disturbance>) {
         self.detector.last_hour()
     }

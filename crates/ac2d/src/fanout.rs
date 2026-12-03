@@ -719,6 +719,11 @@ fn run(
             && tb.tick()
         {
             trace.time_base(|d| tb.trace(d));
+            // Before the joiner below places this wake's stamps: a stamp is judged against
+            // a servo already told of every D sample read up to now.
+            if let (Some(w), Some(j)) = (tb.take_widening(), &mut joiner) {
+                j.time_base(&w);
+            }
         }
         // This wake took the block a spectrum frame waited for.
         let mut took_frame = false;

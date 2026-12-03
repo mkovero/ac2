@@ -9,6 +9,9 @@
 
 use std::collections::VecDeque;
 
+use super::hour::Hour;
+pub(crate) use super::hour::HourFigures;
+
 /// D is kept this long: the settle window and the line before it, with room for gaps.
 pub(crate) const RING_S: u64 = 80;
 /// The line a sample is judged against is fitted over this long before it. Long enough that
@@ -198,9 +201,29 @@ struct Open {
     told: bool,
 }
 
+/// The open disturbance as a follower of the time base reads it after each sample.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Moving {
+    /// Raw time of its first sample beyond the bound, ns: which disturbance this is.
+    pub(crate) since_ns: u64,
+    /// The largest excursion so far, signed, ns, as [`TimeBaseState::Unsteady`] gives it:
+    /// read only while the time base moves, so the old line's own rate error does not grow
+    /// it afterwards.
+    pub(crate) by_ns: f64,
+    /// The newest sample against the line before the onset, ns; `None`: refused.
+    pub(crate) residual_ns: Option<f64>,
+    /// D's rate on the samples since the last move less its rate before the onset, ppm,
+    /// once [`MIN_FIT`] of them fit a line.
+    pub(crate) rate_change_ppm: Option<f64>,
+    /// The newest sample moved, or came within [`QUIET_S`] of one that did: the time base
+    /// is still moving, as the size is read.
+    pub(crate) moving_now: bool,
+}
+
 /// The detector: D's samples in, the time base's state out.
 #[derive(Debug)]
 pub(crate) struct Detector {
+    hour: Hour,
     ring: VecDeque<Sample>,
     open: Option<Open>,
     /// The line of the [`FIT_S`] before the newest sample, with its scatter, or why none.
@@ -223,6 +246,7 @@ impl Detector {
         // One sample a second, with room for a sampler running a little fast.
         let cap = 2 * RING_S as usize;
         Self {
+            hour: Hour::default(),
             ring: VecDeque::with_capacity(cap),
             open: None,
             steady: Err(CannotTell::FewSamples {
@@ -257,6 +281,7 @@ impl Detector {
         }
         self.newest = Some(at);
         let Some(d) = d else {
+            self.hour.refused(at);
             self.ring.push_back(Sample { at, d: None });
             return None;
         };
@@ -266,6 +291,8 @@ impl Detector {
                 if let Ok((line, scatter)) = self.steady {
                     let bound = (SCATTER_K * scatter).max(FLOOR_NS);
                     let r = d - line.at(at);
+                    // A sample that opens a disturbance is the move, not the line's miss.
+                    self.hour.read(at, (r.abs() <= bound).then_some(r.abs()));
                     if r.abs() > bound {
                         self.open = Some(Open {
                             line,
@@ -286,10 +313,15 @@ impl Detector {
                         self.minutes.clear();
                         self.minute_from = None;
                     }
+                } else {
+                    self.hour.read(at, None);
                 }
                 None
             }
-            Some(o) => self.moving(o, at, d),
+            Some(o) => {
+                self.hour.read(at, None);
+                self.moving(o, at, d)
+            }
         };
         self.ring.push_back(Sample { at, d: Some(d) });
         if self.open.is_none() {
@@ -449,6 +481,35 @@ impl Detector {
             .filter(|h| now.saturating_sub(h.at) <= HOUR_NS)
             .count();
         (n, self.history.back().copied())
+    }
+
+    /// The open disturbance after the newest sample, if one is open.
+    pub(crate) fn open_move(&self) -> Option<Moving> {
+        let o = self.open?;
+        let residual_ns = (self.ring.back())
+            .filter(|s| Some(s.at) == self.newest)
+            .and_then(|s| s.d.map(|d| d - o.line.at(s.at)));
+        let since = good(&self.ring).filter(|&(t, _)| t > o.last_move);
+        let rate_change_ppm = (since.clone().count() >= MIN_FIT)
+            .then(|| fit(since))
+            .flatten()
+            .map(|l| l.rate_ppm() - o.line.rate_ppm());
+        let moving_now = self
+            .newest
+            .is_some_and(|n| secs(o.last_move, n) <= QUIET_S + 1e-6);
+        Some(Moving {
+            since_ns: o.first,
+            by_ns: o.by,
+            residual_ns,
+            rate_change_ppm,
+            moving_now,
+        })
+    }
+
+    /// The figures of the hour begun at its first sample, once that hour is over at `at`;
+    /// the next hour then begins.
+    pub(crate) fn take_hour(&mut self, at: u64) -> Option<HourFigures> {
+        self.hour.take(at)
     }
 
     /// The line D is read against: the one before the open disturbance, else the newest.

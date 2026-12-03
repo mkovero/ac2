@@ -2,6 +2,7 @@
 
 use super::Joiner;
 use crate::stamp_trace::TripNote;
+use crate::time_base::Widening;
 
 impl Joiner {
     /// Whether a remote input waits for this rig's audio (the fan-out then hands off every
@@ -22,5 +23,15 @@ impl Joiner {
             .iter_mut()
             .filter_map(|r| r.track.take_trip())
             .for_each(&mut f);
+    }
+
+    /// This rig's time base moved, its block stamps on the steered clock: every tracked
+    /// rig's servo told before the stamps of this wake are placed, since each of them is
+    /// placed through this rig's block stamps.
+    pub(crate) fn time_base(&mut self, w: &Widening) {
+        let latest = self.latest;
+        self.rigs
+            .iter_mut()
+            .for_each(|r| r.track.time_base(w, latest));
     }
 }

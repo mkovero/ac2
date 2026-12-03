@@ -831,6 +831,65 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   at all. When it is seen, no stamps are fed while it lasts and the phase re-acquires on its
   return (§3.2); when it is not, the gate above is the detector.
 
+### 4.6 A move of this rig's own time base
+
+Each daemon measures its own time base directly: once a second, on the fan-out thread, the
+difference D of the kernel's steered clock and its free-running clock (`time_base`). D
+changes only when the system time is steered, so a move of the time base is a move of D off
+its own line, read with no audio in it. The same thread reads which of the two clocks the
+block stamps run with.
+
+When the block stamps run with the steered clock, every tracked rig's stamps are placed
+through them, so a move of this rig's time base moves every placed stamp by as much, and
+there is nothing else to align the two rigs by: the relation follows the move rather than
+setting it aside.
+
+- **What is stated.** While D moves, each sample adds how far it lies from the one before
+  (from the line, at the first), so the size grows through a ramp after the first sample
+  beyond D's bound and counts the whole of a swing through the line; once D holds still,
+  its drift from the old line is that line's own rate error and adds nothing. D's change of
+  rate since before the move is stated likewise, once eight samples since the last move fit
+  a line.
+- **What the servo is told.** Each growth of the stated size widens the phase variance, by
+  3/10 of the growth as one sd; each growth of the rate change widens the rate variance by
+  that change as one sd. Nothing else of the estimate changes: with only the phase's
+  variance raised, the gain from a stamp to the rate falls, so the move is taken as phase and
+  does not leak into the rate. The relation's cross-rate windows start over, as after a step,
+  since they hold the move as rate.
+- **The bound on an unstated move.** The step rule still judges each stamp against the
+  servo's gate (4 sd) as it came. A stamp moved by the stated size lies about 3.3 sd out and
+  is taken; one moved by half again as much lies about 5 sd out and counts towards a step, as
+  ever. A variance of the whole size would have put the gate at four times the move.
+- **Order.** The fan-out reads D before the joiner places the stamps of the same wake, so a
+  stamp is judged against a servo told of every D sample read up to then. D is read once a
+  second, so the newest sample can be up to a second older than the newest placement in a
+  stamp's second; a second's stamp being the mean of its placements, it can carry up to
+  about half a second of a ramp's move past what D has stated. The 3.3 sd leaves room for
+  that, and the step rule needs three stamps of four beyond.
+- **Measured on simulated moves** (four read phases against the stamps' seconds, eight noise
+  seeds): a ramp of −125 µs over 2.9 s creeping back to −75 µs, a swing from +68 µs to a
+  lasting −121 µs, and 120 µs over 3.5 s: never a step, a hold or a re-acquire. Noiseless,
+  the ramp is placed within 10 µs of the stamps from 7 s after its peak and the phase sd is
+  back to normal 9 s after it; the rate moves by less than its own sd throughout. A lasting
+  +0.67 ppm of the steered clock with the move is found to 0.1 ppm in 100–127 s, against
+  504–539 s without the rate widened. Stamps moved 250 µs where D stated 100 µs trip at the
+  same second as with no D at all. D moving with the stamps still costs only a wider sd for
+  a few seconds and a placement within 12 µs of a twin whose D held still.
+- **Not done.** Stamps on the free-running clock never see the time base move, and a move
+  of D says nothing of them: no widening. Where which clock the stamps run with is not
+  measured, or the OS gives no free-running clock to read D against, nothing changes: a
+  move of the time base is seen only through the stamps, and trips the step rule as in §4.5.
+  A move of a remote rig's own time base is still seen only as a step of its stamps until
+  the rigs tell each other of their moves.
+- **Journal.** Each widening is a row `<rig>: time base widening:` with the size stated, D's
+  excursion, the sd applied and the phase (and rate) sd before and after; the relation says
+  once per move `this rig's time base moved −19 µs: following, ±40 µs` and, when its phase sd
+  is back within 5 % of what it was, `… settled`. A step's trace of this rig's block stamps
+  lists the widenings of the relation that tripped. Once an hour a row
+  `time base, last hour:` gives D's rate, its scatter, the worst miss of the 16 s line
+  against the next sample, the spread of the one-minute rates, the refused reads, the moves,
+  and which clock the block stamps run with with their drift against each.
+
 ## 5. Audio trim (stage 2)
 
 ### 5.1 What the job exports

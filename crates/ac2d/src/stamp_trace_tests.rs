@@ -54,6 +54,7 @@ fn note(first_s: f64, before_s: f64) -> TripNote {
     TripNote {
         who: "far (2)".to_owned(),
         first: (first_s * f64::from(RATE)) as u64,
+        widened: Vec::new(),
         fit_end: ((first_s - before_s) * f64::from(RATE)) as u64,
     }
 }
@@ -158,6 +159,15 @@ fn d_reads_beside_the_stamps_in_their_rows() {
         text.contains("stamps and D moving together = the time base moved"),
         "{text}"
     );
+    // The time base 60 µs ahead (D +60) put the block stamps 60 µs late: rows of −60.
+    assert!(
+        text.contains("the time base moving +x shows as stamp rows of about −x"),
+        "{text}"
+    );
+    assert!(
+        row(&text, "+0.5 s").contains("stamp -60 / -60 / -60"),
+        "{text}"
+    );
     assert!(row(&text, "+0.0 s").ends_with("D +60.0"), "{text}");
     assert!(row(&text, "+1.0 s").ends_with("D +60.0"), "{text}");
     assert!(row(&text, "+2.0 s").ends_with("D +0.0"), "{text}");
@@ -165,6 +175,29 @@ fn d_reads_beside_the_stamps_in_their_rows() {
     assert!(!row(&text, "+0.5 s").contains(" D "), "{text}");
     // One second rows further out take theirs too.
     assert!(row(&text, "-8.0 s").ends_with("D +0.0"), "{text}");
+}
+
+/// The widenings of the relation that tripped, in its trace's header: each at its second
+/// from 0, and their sum; none said so.
+#[test]
+fn the_widenings_in_force_are_in_the_header() {
+    let mut t = ring();
+    feed(&mut t, 0.0, 33.5, |_| (0, 0), |_| BlockFlags::NONE);
+    let at = |s: f64| (s * f64::from(RATE)) as u64;
+    let n = TripNote {
+        widened: vec![(at(29.3), 19.0), (at(30.3), 65.0)],
+        ..note(30.0, 2.0)
+    };
+    let text = ring_of(&mut t).first(n).text;
+    assert!(
+        text.contains("time base widening of this relation's servo (this rig's own time base moved, its block stamps on the steered clock): +84 µs in all: +19 µs at -0.7 s, +65 µs at +0.3 s"),
+        "{text}"
+    );
+    let text = ring_of(&mut ring()).first(note(30.0, 2.0)).text;
+    assert!(
+        text.contains("none in force") || text.contains("not told"),
+        "{text}"
+    );
 }
 
 /// An xrun inside the window: counted in its row and in the header's window.
@@ -347,7 +380,10 @@ fn rigs_tripped_by_one_step_of_ours_share_one_trace() {
         panic!("one line: {told:?}");
     };
     assert_eq!(told.prefix, "near (3): step at 30.0 s:");
-    assert_eq!(told.text, "same trace as far (2)'s");
+    assert_eq!(
+        told.text,
+        "same trace as far (2)'s\ntime base widening of this relation's servo (this rig's own time base moved, its block stamps on the steered clock): none in force"
+    );
     let later = feed(&mut t, 33.5, 10.2, |_| (0, 0), |_| BlockFlags::NONE).expect("due");
     assert!(row(&later, "+3.5 s").contains("stamp +0"), "{later}");
 }

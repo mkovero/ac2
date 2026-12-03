@@ -1,0 +1,226 @@
+//! One journal row an hour with the figures a bound on D's moves is set from: how far the
+//! line of the seconds before a sample misses it when nothing moved, how much D's rate
+//! wanders, how many reads were refused, and how many moves there were.
+
+use std::fmt::Write as _;
+
+use super::detect::TimeBaseState;
+use super::runs::{RunsNotMeasured, StampClockRuns};
+
+/// An hour of samples, ns of raw time.
+pub(crate) const HOUR_NS: u64 = 3_600_000_000_000;
+
+/// The hour being counted.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct Hour {
+    from: Option<u64>,
+    samples: u32,
+    refused: u32,
+    worst_miss_ns: Option<f64>,
+}
+
+/// A finished hour.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct HourFigures {
+    /// Samples read, refused ones with them.
+    pub(crate) samples: u32,
+    pub(crate) refused: u32,
+    /// The largest distance of a sample from the line of the seconds before it, ns, among
+    /// samples that did not open a move (`None`: no sample had a line to be judged by).
+    pub(crate) worst_miss_ns: Option<f64>,
+}
+
+impl Hour {
+    fn begin(&mut self, at: u64) {
+        self.from.get_or_insert(at);
+        self.samples += 1;
+    }
+
+    /// A read refused at `at`.
+    pub(crate) fn refused(&mut self, at: u64) {
+        self.begin(at);
+        self.refused += 1;
+    }
+
+    /// A sample read at `at`, `miss_ns` from the line before it when it had one and moved
+    /// nothing.
+    pub(crate) fn read(&mut self, at: u64, miss_ns: Option<f64>) {
+        self.begin(at);
+        if let Some(m) = miss_ns {
+            self.worst_miss_ns = Some(self.worst_miss_ns.map_or(m, |w| w.max(m)));
+        }
+    }
+
+    /// The hour's figures once an hour has passed since its first sample; the next hour
+    /// begins with the next sample.
+    pub(crate) fn take(&mut self, at: u64) -> Option<HourFigures> {
+        let from = self.from?;
+        if at.saturating_sub(from) < HOUR_NS {
+            return None;
+        }
+        let f = HourFigures {
+            samples: self.samples,
+            refused: self.refused,
+            worst_miss_ns: self.worst_miss_ns,
+        };
+        *self = Self::default();
+        Some(f)
+    }
+}
+
+/// The hour's row: `state` the time base now, `moves` begun in the hour, `runs` the clock the
+/// block stamps run with and `drifts` their offset's drift against the steered and the
+/// free-running clock, ppm.
+pub(crate) fn text(
+    f: &HourFigures,
+    state: TimeBaseState,
+    moves: usize,
+    runs: StampClockRuns,
+    drifts: (Option<f64>, Option<f64>),
+) -> String {
+    let us = |ns: f64| ns / 1e3;
+    let mut out = String::from("time base, last hour: ");
+    match state {
+        TimeBaseState::Steady {
+            rate_ppm,
+            scatter_ns,
+            rate_change,
+            ..
+        } => {
+            _ = write!(
+                out,
+                "D {rate_ppm:+.3} ppm, scatter {:.2} µs, ",
+                us(scatter_ns)
+            );
+            match rate_change {
+                Some(c) => {
+                    _ = write!(
+                        out,
+                        "one-minute rates spread {:.3} ppm over {} minutes",
+                        c.ppm, c.minutes
+                    )
+                }
+                None => out.push_str("one-minute rates: fewer than two yet"),
+            }
+        }
+        TimeBaseState::Unsteady { by_ns, .. } => {
+            _ = write!(
+                out,
+                "D moving now ({:+.0} µs), so no rate, scatter or spread",
+                us(by_ns)
+            )
+        }
+        TimeBaseState::CannotTell(why) => _ = write!(out, "D's line: can't tell ({why:?})"),
+        TimeBaseState::NotMeasured(why) => _ = write!(out, "D not measured ({why:?})"),
+    }
+    match f.worst_miss_ns {
+        Some(m) => {
+            _ = write!(
+                out,
+                ", worst miss of the 16 s line against the next sample {:.2} µs",
+                us(m)
+            )
+        }
+        None => out.push_str(", no sample judged against a line"),
+    }
+    _ = write!(
+        out,
+        ", {} refused read(s), {moves} move(s); block stamps ",
+        f.refused
+    );
+    match runs {
+        StampClockRuns::Steered => out.push_str("run with the steered clock"),
+        StampClockRuns::Free => out.push_str("run with the free-running clock"),
+        StampClockRuns::NotMeasured(RunsNotMeasured::NoStampClock) => {
+            out.push_str("on no clock that can be read here")
+        }
+        StampClockRuns::NotMeasured(why) => _ = write!(out, "on a clock not told ({why:?})"),
+    }
+    let ppm = |v: Option<f64>| v.map_or_else(|| "–".to_owned(), |v| format!("{v:+.3} ppm"));
+    _ = write!(
+        out,
+        " (drift {} against the steered, {} against the free-running); on {} sample(s)",
+        ppm(drifts.0),
+        ppm(drifts.1),
+        f.samples
+    );
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::detect::{Detector, RateChange};
+    use super::*;
+
+    const S: u64 = 1_000_000_000;
+
+    #[test]
+    fn an_hour_counts_its_samples_refusals_and_worst_miss_then_starts_over() {
+        let mut h = Hour::default();
+        assert_eq!(h.take(10 * HOUR_NS), None);
+        h.read(S, Some(300.0));
+        h.refused(2 * S);
+        h.read(3 * S, None);
+        h.read(4 * S, Some(6_200.0));
+        h.read(5 * S, Some(400.0));
+        assert_eq!(h.take(HOUR_NS), None);
+        let f = h.take(S + HOUR_NS).expect("an hour");
+        assert_eq!(
+            f,
+            HourFigures {
+                samples: 5,
+                refused: 1,
+                worst_miss_ns: Some(6_200.0)
+            }
+        );
+        assert_eq!(h.take(2 * HOUR_NS), None, "the next hour starts empty");
+    }
+
+    /// The detector feeds the hour: misses of samples that moved nothing, never the onset
+    /// of a move nor the samples of one.
+    #[test]
+    fn the_detector_counts_misses_of_quiet_samples_only() {
+        let mut det = Detector::new();
+        let mut at = 0;
+        for k in 0..3600u64 {
+            at = 1_000 * S + k * S;
+            let d = 8_400.0 * k as f64 + if k % 7 == 0 { 3_000.0 } else { 0.0 };
+            let d = if k == 100 { None } else { Some(d) };
+            // A lasting move of 120 µs at 2000 s.
+            det.push(at, d.map(|d| d + if k >= 2000 { 120_000.0 } else { 0.0 }));
+        }
+        let f = det.take_hour(at + S).expect("an hour");
+        assert_eq!((f.samples, f.refused), (3600, 1));
+        let worst = f.worst_miss_ns.expect("judged");
+        assert!((2_500.0..4_000.0).contains(&worst), "{worst}");
+    }
+
+    #[test]
+    fn the_row_names_every_figure() {
+        let f = HourFigures {
+            samples: 3598,
+            refused: 2,
+            worst_miss_ns: Some(6_240.0),
+        };
+        let steady = TimeBaseState::Steady {
+            rate_ppm: 8.4,
+            scatter_ns: 260.0,
+            bound_ns: 10_000.0,
+            rate_change: Some(RateChange {
+                ppm: 0.42,
+                minutes: 10,
+            }),
+        };
+        let t = text(
+            &f,
+            steady,
+            3,
+            StampClockRuns::Steered,
+            (Some(0.01), Some(-8.39)),
+        );
+        assert_eq!(
+            t,
+            "time base, last hour: D +8.400 ppm, scatter 0.26 µs, one-minute rates spread 0.420 ppm over 10 minutes, worst miss of the 16 s line against the next sample 6.24 µs, 2 refused read(s), 3 move(s); block stamps run with the steered clock (drift +0.010 ppm against the steered, -8.390 ppm against the free-running); on 3598 sample(s)"
+        );
+    }
+}
