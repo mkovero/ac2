@@ -137,10 +137,9 @@ mod tests {
         std::fs::create_dir_all(&sub).expect("dir");
         std::fs::write(sub.join("a.csv"), b"x").expect("file");
         note(&dir, "spl/a.csv", "v1");
-        let mode = |m| std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(m));
-        mode(0o000).expect("mode");
+        let locked = Locked::new(&sub);
         if std::fs::metadata(sub.join("a.csv")).is_ok() {
-            mode(0o755).expect("mode");
+            drop(locked);
             assert!(
                 std::env::var_os("CI").is_none(),
                 "mode 000 had no effect under CI"
@@ -148,7 +147,7 @@ mod tests {
             return;
         }
         let kept = keep(&dir);
-        mode(0o755).expect("mode");
+        drop(locked);
         assert_eq!(kept.expect("keep"), ["spl/a.csv"]);
         // Searchable again: set aside, and off the list.
         assert_eq!(keep(&dir).expect("keep"), Vec::<String>::new());
@@ -156,6 +155,23 @@ mod tests {
         let late = take_late(&[&dir]);
         assert_eq!(late.len(), 1, "{late:?}");
         assert_eq!(std::fs::read(&late[0].1).expect("set aside"), b"x");
+    }
+
+    /// `dir` at mode 000 while held; searchable again when dropped, a failed assertion
+    /// included.
+    struct Locked<'a>(&'a Path);
+
+    impl<'a> Locked<'a> {
+        fn new(dir: &'a Path) -> Self {
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o000)).expect("mode");
+            Self(dir)
+        }
+    }
+
+    impl Drop for Locked<'_> {
+        fn drop(&mut self) {
+            let _ = std::fs::set_permissions(self.0, std::fs::Permissions::from_mode(0o755));
+        }
     }
 
     /// A noted file deleted meanwhile leaves the list.
