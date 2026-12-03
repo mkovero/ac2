@@ -54,6 +54,7 @@ use thiserror::Error;
 
 use crate::band_log::{self, BandLogRow};
 use crate::columns::StoredTrace;
+use crate::log_files;
 use crate::text::{export_csv, import};
 use ac2_proto::spl_log::{self, SplLogInfo};
 
@@ -335,7 +336,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), SessionError> {
 
 /// Syncs directory `dir` (a rename or new file in it survives a power cut); nothing on
 /// Windows, where directories cannot be opened for sync.
-fn sync_dir(dir: &Path) -> std::io::Result<()> {
+pub(crate) fn sync_dir(dir: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     fs::File::open(dir)?.sync_all()?;
     #[cfg(not(unix))]
@@ -487,40 +488,23 @@ fn commit(dir: &Path, m: &Manifest, autosave: Option<&[String]>) -> Result<(), S
         path: dir.join(MANIFEST),
         msg: e.to_string(),
     })?;
-    let cur = dir.join(MANIFEST);
     let mut keep = files_of(m);
-    if let Some(also) = autosave {
-        keep.extend(also.iter().cloned());
-        let prev = dir.join(PREV_MANIFEST);
-        // A rename, not a copy: the previous manifest is not written again. Should the
-        // write below not complete, the previous one is what a restore finds.
-        if cur.is_file() {
-            fs::rename(&cur, &prev).map_err(io(&prev))?;
-        }
-        if let Ok(pm) = read_manifest_named(dir, PREV_MANIFEST) {
-            keep.extend(files_of(&pm));
-        }
-    }
-    write_atomic(&cur, &json)?;
-    for sub in [TRACE_DIR, SPL_DIR] {
-        let d = dir.join(sub);
-        if let Ok(rd) = fs::read_dir(&d) {
-            for e in rd.flatten() {
-                let name = e.file_name().to_string_lossy().into_owned();
-                let rel = format!("{sub}/{name}");
-                // A file set aside in place (one that could not be moved out) is the
-                // operator's, as everything set aside is.
-                if !keep.contains(&rel) && !ac2_paths::is_set_aside(&name) {
-                    let _ = fs::remove_file(e.path());
-                }
+    let prev_files = |dir: &Path| {
+        read_manifest_named(dir, PREV_MANIFEST)
+            .map(|pm| files_of(&pm))
+            .unwrap_or_default()
+    };
+    let replaced = match autosave {
+        Some(also) => {
+            keep.extend(also.iter().cloned());
+            log_files::Replaced::Kept {
+                name: PREV_MANIFEST,
+                files_of: &prev_files,
             }
         }
-    }
-    if let Ok(d) = fs::File::open(dir) {
-        // Persists the manifest rename on Unix; directories cannot be opened on Windows.
-        let _ = d.sync_all();
-    }
-    Ok(())
+        None => log_files::Replaced::Gone,
+    };
+    log_files::put_in_place(dir, MANIFEST, &json, keep, &replaced, &[TRACE_DIR, SPL_DIR])
 }
 
 /// The files a manifest names.
@@ -528,9 +512,7 @@ fn files_of(m: &Manifest) -> Vec<String> {
     m.traces
         .iter()
         .map(|t| t.file.clone())
-        .chain(m.spl_logs.iter().map(|l| l.file.clone()))
-        .chain(m.spl_logs.iter().map(|l| crate::log_mark::rel_of(&l.file)))
-        .chain(m.spl_logs.iter().filter_map(|l| l.bands.clone()))
+        .chain(log_files::files_of(&m.spl_logs))
         .collect()
 }
 
@@ -551,7 +533,7 @@ pub fn peek(dir: &Path) -> Option<Peek> {
 }
 
 /// [`peek`] at the manifest named `name` in `dir` (the current or the previous one).
-fn peek_named(dir: &Path, name: &str) -> Option<Peek> {
+pub fn peek_named(dir: &Path, name: &str) -> Option<Peek> {
     #[derive(Deserialize)]
     struct Head {
         format: String,
@@ -659,50 +641,6 @@ pub fn load_lenient(
     Ok((s, on_disk, dropped))
 }
 
-/// `Err` passes up, or (lenient) is recorded under `file` and gives `None`.
-fn keep<T>(
-    r: Result<T, SessionError>,
-    kind: DroppedKind,
-    file: &str,
-    dropped: &mut Option<&mut Vec<Dropped>>,
-) -> Result<Option<T>, SessionError> {
-    match (r, dropped) {
-        (Ok(v), _) => Ok(Some(v)),
-        (Err(e), Some(d)) => {
-            d.push(Dropped {
-                kind,
-                file: file.to_owned(),
-                reason: e.to_string(),
-                cause: match e {
-                    SessionError::LogVersion { found, reads, .. } => {
-                        ac2_proto::model::SetAsideCause::OtherVersion { found, reads }
-                    }
-                    _ => ac2_proto::model::SetAsideCause::Damaged,
-                },
-                unread: Vec::new(),
-            });
-            Ok(None)
-        }
-        (Err(e), None) => Err(e),
-    }
-}
-
-/// A log that did not read: of another version, or damaged.
-fn log_error(path: &Path, what: &'static str, e: spl_log::SplLogError) -> SessionError {
-    match e {
-        spl_log::SplLogError::Version { found, reads } => SessionError::LogVersion {
-            path: path.to_owned(),
-            what,
-            found,
-            reads,
-        },
-        e => SessionError::Corrupt {
-            path: path.to_owned(),
-            msg: e.to_string(),
-        },
-    }
-}
-
 fn load_trace(dir: &Path, name: &str, t: &SavedTrace) -> Result<StoredTrace, SessionError> {
     let p = dir.join(&t.file);
     let bytes = fs::read(&p).map_err(io(&p))?;
@@ -774,7 +712,7 @@ fn load_inner(
                 msg: format!("trace file {f:?} is outside the session"),
             });
         }
-        if let Some(trace) = keep(
+        if let Some(trace) = log_files::keep(
             load_trace(dir, name, t),
             DroppedKind::Trace,
             f,
@@ -785,20 +723,8 @@ fn load_inner(
     }
     let mut spl_logs = Vec::with_capacity(m.spl_logs.len());
     let mut on_disk = Vec::with_capacity(m.spl_logs.len());
+    log_files::check_named(&dir.join(name), "session", &m.spl_logs)?;
     for l in &m.spl_logs {
-        let f = &l.file;
-        if f.contains("..") || Path::new(f).is_absolute() {
-            return Err(SessionError::Corrupt {
-                path: dir.join(name),
-                msg: format!("SPL log file {f:?} is outside the session"),
-            });
-        }
-        if m.spl_logs.iter().filter(|o| o.meas == l.meas).count() > 1 {
-            return Err(SessionError::Corrupt {
-                path: dir.join(name),
-                msg: format!("measurement {} has two SPL logs", l.meas),
-            });
-        }
         let Some(sm) = m.measurements.iter().find(|sm| sm.id == l.meas) else {
             return Err(SessionError::Corrupt {
                 path: dir.join(name),
@@ -817,80 +743,13 @@ fn load_inner(
                 ),
             });
         };
-        if let Some(bf) = &l.bands
-            && (bf.contains("..") || Path::new(bf).is_absolute())
-        {
-            return Err(SessionError::Corrupt {
-                path: dir.join(name),
-                msg: format!("band log file {bf:?} is outside the session"),
-            });
-        }
-        let p = dir.join(f);
-        let read = fs::read(&p)
-            .map_err(io(&p))
-            .and_then(|bytes| spl_log::import_csv(&bytes).map_err(|e| log_error(&p, "SPL log", e)));
-        // A meter whose log is lost keeps running with an empty one, which the daemon
-        // writes to a new file.
-        let Some(read) = keep(read, DroppedKind::SplLog, f, &mut dropped)? else {
-            if let Some(d) = dropped.as_deref_mut().and_then(|d| d.last_mut()) {
-                d.unread = l
-                    .bands
-                    .iter()
-                    .cloned()
-                    .chain([crate::log_mark::rel_of(f)])
-                    .filter(|r| dir.join(r).is_file())
-                    .collect();
-            }
+        let Some((mut log, at)) = log_files::read_log(dir, l, &mut dropped)? else {
             continue;
         };
-        let (bands, bands_on_disk) = match &l.bands {
-            None => (Vec::new(), None),
-            Some(bf) => {
-                let bp = dir.join(bf);
-                let read = fs::read(&bp).map_err(io(&bp)).and_then(|bytes| {
-                    band_log::import_csv(&bytes).map_err(|e| log_error(&bp, "band log", e))
-                });
-                match keep(read, DroppedKind::BandLog, bf, &mut dropped)? {
-                    Some(read) => {
-                        let on = BandLogOnDisk {
-                            file: bf.clone(),
-                            rows: read.rows.len() as u64,
-                            complete_len: read.complete_len as u64,
-                        };
-                        (read.rows, Some(on))
-                    }
-                    None => (Vec::new(), None),
-                }
-            }
-        };
-        let (mark, mark_fault) = match crate::log_mark::read(&crate::log_mark::path_of(&p)) {
-            crate::log_mark::MarkRead::Read(m) => (Some(m), None),
-            crate::log_mark::MarkRead::Missing => (None, Some("no high-water mark".to_owned())),
-            crate::log_mark::MarkRead::Unreadable(e) => {
-                (None, Some(format!("high-water mark unreadable: {e}")))
-            }
-        };
-        on_disk.push(SplLogOnDisk {
-            meas: l.meas,
-            file: f.clone(),
-            rows: read.rows.len() as u64,
-            complete_len: read.complete_len as u64,
-            bands: bands_on_disk,
-            mark_fault,
-        });
-        spl_logs.push(SavedSplLog {
-            info: SplLogInfo {
-                meas: l.meas,
-                name: sm.config.name.clone(),
-                input: config.input,
-                mic: None,
-                zone: read.info.zone,
-                started: read.info.started,
-            },
-            rows: read.rows,
-            bands,
-            mark,
-        });
+        log.info.name = sm.config.name.clone();
+        log.info.input = config.input;
+        on_disk.push(at);
+        spl_logs.push(log);
     }
     Ok((
         Session {
