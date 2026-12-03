@@ -408,8 +408,11 @@ fn drawn_shift(s: &AppState, k: ac2_scene::trace::TraceKey) -> Option<f64> {
 }
 
 /// How far a curve's phase moved between two drawings, less the rotation a step of `samples`
-/// should give (360°·f·samples/fs): the median over 500 Hz – 2 kHz. Two live estimates scatter
-/// by several degrees per column on the noisy rig, so one column alone cannot judge the step.
+/// should give (360°·f·samples/fs): the median over 500 Hz – 2 kHz. The simulated rig's
+/// measured path is 240 samples later than its reference and the measurement's delay is left
+/// at 0, so that offset sits uncompensated inside each analysis window (coherence ≈ 0.96 at
+/// full rate) and a column's phase scatters by a few degrees from frame to frame: one column
+/// alone cannot judge the step, the median over a band can.
 fn rotation_residual(
     before: &(Vec<f64>, Vec<f64>),
     after: &(Vec<f64>, Vec<f64>),
