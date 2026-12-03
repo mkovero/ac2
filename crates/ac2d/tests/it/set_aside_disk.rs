@@ -1,6 +1,6 @@
 //! A state file of another format version that cannot be renamed aside (its directory
 //! read-only): never written over, and the entry says so and what the
-//! run is held to.
+//! run is held to. The rig logs' folder: `set_aside_rig_logs_disk`.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used)]
 
@@ -28,7 +28,7 @@ use common::*;
 
 /// `dir` read-only while held; writable again when dropped, a failed assertion included,
 /// so the temporary directory can be removed.
-struct ReadOnly<'a>(&'a Path);
+pub(crate) struct ReadOnly<'a>(&'a Path);
 
 impl Drop for ReadOnly<'_> {
     fn drop(&mut self) {
@@ -39,7 +39,7 @@ impl Drop for ReadOnly<'_> {
 /// Makes `dir` read-only; `None` when read-only does not stop a write here (a run with
 /// rights over every file), so the test has nothing to show. On CI that is a failure: a
 /// test that passes without testing hides the gap.
-fn read_only(dir: &Path) -> Option<ReadOnly<'_>> {
+pub(crate) fn read_only(dir: &Path) -> Option<ReadOnly<'_>> {
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o555)).unwrap();
     let guard = ReadOnly(dir);
     let probe = dir.join(".probe");
@@ -137,7 +137,7 @@ fn a_calibration_store_of_another_version_that_cannot_be_set_aside() {
 }
 
 /// Every file under `dir` and its bytes.
-fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+pub(crate) fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut out = BTreeMap::new();
     let mut todo = vec![dir.to_owned()];
     while let Some(d) = todo.pop() {
@@ -154,32 +154,32 @@ fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 }
 
 /// Longer than the autosave waits after a change before it writes (1.5 s).
-const PAST_AN_AUTOSAVE: Duration = Duration::from_secs(2);
+pub(crate) const PAST_AN_AUTOSAVE: Duration = Duration::from_secs(2);
 
 /// Longest wait for a write or an entry to change.
-const T: Duration = Duration::from_secs(10);
+pub(crate) const T: Duration = Duration::from_secs(10);
 
 /// Longest wait for a write after one failed: the next try waits out the writer's retry
 /// (10 s) and debounce first.
-const AFTER_A_FAILURE: Duration = Duration::from_secs(30);
+pub(crate) const AFTER_A_FAILURE: Duration = Duration::from_secs(30);
 
 /// Which session folder a test holds.
 #[derive(Clone, Copy, PartialEq)]
-enum Which {
+pub(crate) enum Which {
     Autosave,
     RigLogs,
 }
 
 /// A session folder of `which` with a log in it, inside `<tmp>/ro`: the autosave with a
 /// logging session meter, or the rig logs of a logging rig meter.
-struct Seeded {
+pub(crate) struct Seeded {
     tmp: tempfile::TempDir,
     which: Which,
-    folder: PathBuf,
+    pub(crate) folder: PathBuf,
 }
 
 impl Seeded {
-    fn new(which: Which, name: &str) -> Self {
+    pub(crate) fn new(which: Which, name: &str) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let ro = tmp.path().join("ro");
         std::fs::create_dir(&ro).unwrap();
@@ -213,14 +213,14 @@ impl Seeded {
     }
 
     /// The meters a run waits for: the rig meter when it is the rig logs.
-    fn also(&self) -> Vec<MeasId> {
+    pub(crate) fn also(&self) -> Vec<MeasId> {
         match self.which {
             Which::Autosave => Vec::new(),
             Which::RigLogs => vec![RIG_METER],
         }
     }
 
-    fn start(&self, name: &str, restore: bool) -> (Handle, ac2_audio::FakeBackend) {
+    pub(crate) fn start(&self, name: &str, restore: bool) -> (Handle, ac2_audio::FakeBackend) {
         let folder = self.folder.clone();
         let which = self.which;
         start_with(name, self.dir(), false, move |cfg| match which {
@@ -235,7 +235,7 @@ impl Seeded {
     }
 
     /// The folder's manifest, and the previous one.
-    fn manifests(&self) -> (PathBuf, PathBuf) {
+    pub(crate) fn manifests(&self) -> (PathBuf, PathBuf) {
         let (cur, prev) = match self.which {
             Which::Autosave => ("session.json", "session.prev.json"),
             Which::RigLogs => (rig_logs::MANIFEST, rig_logs::PREV_MANIFEST),
@@ -245,14 +245,14 @@ impl Seeded {
 
     /// The folder's manifest moved to the previous one's name, as a cut between a write's
     /// rename and its new manifest leaves it.
-    fn only_previous(&self) {
+    pub(crate) fn only_previous(&self) {
         let (cur, prev) = self.manifests();
         std::fs::rename(cur, prev).unwrap();
     }
 
     /// A start with the folder's parent read-only (the folder itself writable), lingering
     /// past an autosave's wait; the state then, and the folder unchanged throughout.
-    fn held_run(&self, name: &str, restore: bool) -> Option<State> {
+    pub(crate) fn held_run(&self, name: &str, restore: bool) -> Option<State> {
         let before = files(&self.folder);
         let _guard = read_only(self.folder.parent().unwrap())?;
         let (h, backend) = self.start(name, restore);
@@ -264,7 +264,7 @@ impl Seeded {
 
 const AUTOSAVE_HELD: &str = "started with an empty session; never written over; the session is not \
      autosaved until the folder is moved away and ac2d restarted";
-const RIG_LOGS_HELD: &str = "the rig meters' logs and Leq windows start anew; never written over; \
+pub(crate) const RIG_LOGS_HELD: &str = "the rig meters' logs and Leq windows start anew; never written over; \
      the rig meters meter without a log, their Leq windows not kept across a restart, until \
      the folder is moved away and ac2d restarted";
 
@@ -370,98 +370,6 @@ fn no_restore_with_an_autosave_that_cannot_be_moved_is_held() {
     );
 }
 
-/// The rig meters' log folder of another rig logs format version that cannot be renamed
-/// aside: never written over. The rig meter comes from the rig settings
-/// and meters, without a log on disk for the run, and the entry says so.
-#[test]
-fn rig_logs_of_another_version_that_cannot_be_set_aside() {
-    let s = Seeded::new(Which::RigLogs, "held-rig-logs");
-    let found = rig_logs::VERSION + 1;
-    set_version(&s.manifests().0, found);
-    let Some(st) = s.held_run("held-rig-logs", true) else {
-        return;
-    };
-    let d = entry(&st, StateFile::RigLogs, found, rig_logs::VERSION);
-    assert_eq!(
-        (d.path.clone(), d.set_aside_as.clone()),
-        (shown(&s.folder), None)
-    );
-    assert_eq!(d.reason, RIG_LOGS_HELD);
-    assert!(
-        st.measurements
-            .iter()
-            .any(|m| m.id == RIG_METER && m.running)
-    );
-    assert!(st.autosave.rig_logs_held);
-}
-
-/// The same with only the previous manifest there, of another version.
-#[test]
-fn rig_logs_with_only_a_previous_manifest_of_another_version_are_held() {
-    let s = Seeded::new(Which::RigLogs, "held-rig-logs-prev");
-    let found = rig_logs::VERSION + 1;
-    set_version(&s.manifests().0, found);
-    s.only_previous();
-    let Some(st) = s.held_run("held-rig-logs-prev", true) else {
-        return;
-    };
-    let d = entry(&st, StateFile::RigLogs, found, rig_logs::VERSION);
-    assert_eq!(d.reason, RIG_LOGS_HELD);
-    assert!(st.autosave.rig_logs_held);
-}
-
-/// Damaged rig logs that cannot be set aside: held the same way.
-#[test]
-fn damaged_rig_logs_that_cannot_be_set_aside_are_held() {
-    let s = Seeded::new(Which::RigLogs, "held-rig-logs-damaged");
-    std::fs::write(s.manifests().0, b"{").unwrap();
-    let _ = std::fs::remove_file(s.manifests().1);
-    let Some(st) = s.held_run("held-rig-logs-damaged", true) else {
-        return;
-    };
-    let [d] = st.rig.damaged_files.as_slice() else {
-        panic!("{:?}", st.rig.damaged_files)
-    };
-    assert_eq!(
-        (d.kind, d.cause),
-        (StateFile::RigLogs, SetAsideCause::Damaged)
-    );
-    assert!(
-        d.reason.ends_with(&format!("; {RIG_LOGS_HELD}")),
-        "{}",
-        d.reason
-    );
-    assert!(
-        st.measurements
-            .iter()
-            .any(|m| m.id == RIG_METER && m.running)
-    );
-    assert!(st.autosave.rig_logs_held);
-}
-
-/// Rig logs of the session format (from before the rig logs had their own) that cannot be
-/// renamed aside: held as one of another version, never written into.
-#[test]
-fn session_shaped_rig_logs_that_cannot_be_set_aside_are_held() {
-    let s = Seeded::new(Which::RigLogs, "held-rig-logs-session-shaped");
-    let (cur, prev) = s.manifests();
-    std::fs::remove_file(cur).unwrap();
-    let _ = std::fs::remove_file(prev);
-    let head = format!(r#"{{"format":"ac2-session","version":{SESSION_VERSION}}}"#);
-    std::fs::write(s.folder.join("session.json"), head).unwrap();
-    let Some(st) = s.held_run("held-rig-logs-session-shaped", true) else {
-        return;
-    };
-    let d = entry(&st, StateFile::RigLogs, 0, rig_logs::VERSION);
-    assert_eq!(d.set_aside_as, None);
-    assert!(
-        d.reason.ends_with(&format!("; {RIG_LOGS_HELD}")),
-        "{}",
-        d.reason
-    );
-    assert!(st.autosave.rig_logs_held);
-}
-
 /// Makes a measurement `name` and waits for the autosave write that follows.
 fn create_written(c: &mut Client, name: &str) {
     let before = c.state().autosave.saved_at;
@@ -479,9 +387,18 @@ fn create_written(c: &mut Client, name: &str) {
     }
 }
 
-/// The one entry of `kind`, once `ready` holds for it.
+/// The one entry, once `ready` holds for it.
 fn entry_once(c: &mut Client, ready: impl Fn(&DamagedFile) -> bool) -> DamagedFile {
-    let deadline = std::time::Instant::now() + T;
+    entry_within(c, T, ready)
+}
+
+/// The one entry, once `ready` holds for it within `wait`.
+pub(crate) fn entry_within(
+    c: &mut Client,
+    wait: Duration,
+    ready: impl Fn(&DamagedFile) -> bool,
+) -> DamagedFile {
+    let deadline = std::time::Instant::now() + wait;
     loop {
         let st = c.state();
         if let [d] = st.rig.damaged_files.as_slice()

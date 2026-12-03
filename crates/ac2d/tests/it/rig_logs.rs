@@ -468,19 +468,10 @@ fn session_shaped_aside(dir: &Path) -> Vec<String> {
     v
 }
 
-/// The first start of a build with the rig logs' own manifest, on rig logs whose manifest is
-/// a session (`session.json`, as every earlier build wrote it): the folder is set aside
-/// whole once, as one of another format, the meter starts a new log and meters, and the
-/// next start carries that log on and reports nothing.
-#[test]
-fn rig_logs_of_the_session_format_are_set_aside_once() {
-    let dir = tempfile::tempdir().unwrap();
-    let dir = dir.path();
-    provision(dir, &[rig_meter("Stage")]);
-    let mut up = Up::new("rig-logs-session-shaped-0", dir);
-    up.meter_rows(2);
-    up.stop();
-    // The folder as an earlier build left it: the same logs, named by a session manifest.
+/// The rig logs of `dir` named by a manifest in the session format (`session.json` holding
+/// the logs in `spl_logs`, no `logs.json`): the same log files. Returns the manifest's bytes
+/// and the logs it names.
+fn to_session_shaped(dir: &Path) -> (Vec<u8>, Vec<ac2_traces::rig_logs::LogFiles>) {
     let logs = rig_logs(dir);
     let m = ac2_traces::rig_logs::read_manifest(&logs).unwrap();
     for f in [
@@ -489,14 +480,36 @@ fn rig_logs_of_the_session_format_are_set_aside_once() {
     ] {
         let _ = std::fs::remove_file(logs.join(f));
     }
-    let v = ac2_traces::session::VERSION;
-    let old = serde_json::json!({
-        "format": "ac2-session", "version": v, "saved_at": 1, "measurements": [],
-        "spl_logs": m.logs, "traces": [], "walks": [], "plans": [], "remote_inputs": [],
-    });
-    let old = serde_json::to_vec_pretty(&old).unwrap();
+    let old = session_manifest(serde_json::to_value(&m.logs).unwrap());
     std::fs::write(logs.join(ac2_traces::session::MANIFEST), &old).unwrap();
-    let log = std::fs::read(logs.join(&m.logs[0].file)).unwrap();
+    (old, m.logs)
+}
+
+/// A session-format manifest of this build's session version naming `spl_logs`.
+fn session_manifest(spl_logs: serde_json::Value) -> Vec<u8> {
+    let old = serde_json::json!({
+        "format": "ac2-session", "version": ac2_traces::session::VERSION, "saved_at": 1,
+        "measurements": [], "spl_logs": spl_logs, "traces": [], "walks": [], "plans": [],
+        "remote_inputs": [],
+    });
+    serde_json::to_vec_pretty(&old).unwrap()
+}
+
+/// Rig logs whose manifest is in the session format (`session.json`, no `logs.json`): the
+/// folder is set aside whole once, as one of another format, the meter starts a new log and
+/// meters, and the next start carries that log on and reports nothing.
+#[test]
+fn rig_logs_of_the_session_format_are_set_aside_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    provision(dir, &[rig_meter("Stage")]);
+    let mut up = Up::new("rig-logs-session-shaped-0", dir);
+    up.meter_rows(2);
+    up.stop();
+    let logs = rig_logs(dir);
+    let (old, named_before) = to_session_shaped(dir);
+    let v = ac2_traces::session::VERSION;
+    let log = std::fs::read(logs.join(&named_before[0].file)).unwrap();
 
     let mut up = Up::new("rig-logs-session-shaped-1", dir);
     let d = damaged(&mut up);
@@ -524,7 +537,10 @@ fn rig_logs_of_the_session_format_are_set_aside_once() {
     up.stop();
     assert!(first.iter().all(|r| r.run == 0), "a new log: {first:?}");
     assert_eq!(std::fs::read(kept.join("session.json")).unwrap(), old);
-    assert_eq!(std::fs::read(kept.join(&m.logs[0].file)).unwrap(), log);
+    assert_eq!(
+        std::fs::read(kept.join(&named_before[0].file)).unwrap(),
+        log
+    );
     assert!(!logs.join("session.json").exists());
     let named = manifest_logs(dir);
     assert_eq!(named.len(), 1, "{named:?}");
@@ -541,4 +557,181 @@ fn rig_logs_of_the_session_format_are_set_aside_once() {
         session_shaped_aside(dir),
         [format!("rig-logs.session-v{v}")]
     );
+}
+
+/// Every name directly in `dir`, sorted.
+fn names(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    v.sort();
+    v
+}
+
+/// A `session.json` beside a readable `logs.json`: `logs.json` is what is read, nothing is
+/// reported, the log carries on in its file, and the session-format files are left as they
+/// are; a log only `session.json` names is no rig meter's log and is moved out.
+#[test]
+fn a_session_manifest_beside_logs_json_is_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    provision(dir, &[rig_meter("Stage")]);
+    let mut up = Up::new("rig-logs-both-1", dir);
+    up.meter_rows(2);
+    let before = up.rows().len();
+    up.stop();
+    let logs = rig_logs(dir);
+    let (files, named) = (spl_files(dir), manifest_logs(dir));
+    let stray = "spl/9-1.csv";
+    std::fs::copy(logs.join(&named[0].1), logs.join(stray)).unwrap();
+    let session = session_manifest(serde_json::json!([
+        { "meas": 9, "file": stray, "bands": null }
+    ]));
+    let prev = session_manifest(serde_json::json!([]));
+    std::fs::write(logs.join("session.json"), &session).unwrap();
+    std::fs::write(logs.join("session.prev.json"), &prev).unwrap();
+
+    let mut up = Up::new("rig-logs-both-2", dir);
+    assert_eq!(damaged(&mut up), [], "nothing to report");
+    up.meter_rows(2);
+    let rows = up.rows();
+    let measured = up.windows();
+    up.stop();
+    carried(&rows, before, &measured);
+    assert_eq!(spl_files(dir), files, "the log went on in its file");
+    assert_eq!(manifest_logs(dir), named);
+    assert_eq!(std::fs::read(logs.join("session.json")).unwrap(), session);
+    assert_eq!(std::fs::read(logs.join("session.prev.json")).unwrap(), prev);
+    let aside = set_aside(dir);
+    assert!(
+        aside.iter().any(|a| a.starts_with("spl_9-1.csv.unnamed-")),
+        "{aside:?}"
+    );
+}
+
+/// A `session.json` that does not read and no `logs.json`: the folder is set aside whole as
+/// damaged, and the rig meter starts a new log.
+#[test]
+fn rig_logs_with_an_unreadable_session_manifest_are_set_aside_as_damaged() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    provision(dir, &[rig_meter("Stage")]);
+    let mut up = Up::new("rig-logs-session-cut-1", dir);
+    up.meter_rows(2);
+    up.stop();
+    to_session_shaped(dir);
+    let logs = rig_logs(dir);
+    std::fs::write(logs.join("session.json"), b"{\"format\":\"ac2-ses").unwrap();
+
+    let mut up = Up::new("rig-logs-session-cut-2", dir);
+    let d = damaged(&mut up);
+    let [d] = d.as_slice() else { panic!("{d:?}") };
+    assert_eq!(
+        (d.kind, d.cause),
+        (StateFile::RigLogs, SetAsideCause::Damaged)
+    );
+    let aside = d.set_aside_as.clone().unwrap();
+    assert!(
+        Path::new(&aside)
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("rig-logs.damaged"),
+        "{aside}"
+    );
+    assert_eq!(
+        std::fs::read(Path::new(&aside).join("session.json")).unwrap(),
+        b"{\"format\":\"ac2-ses"
+    );
+    up.meter_rows(2);
+    let rows = up.rows();
+    up.stop();
+    assert!(rows.iter().all(|r| r.run == 0), "a new log: {rows:?}");
+}
+
+/// A session-format folder at a start without rig meters: set aside at that first start,
+/// and the starts after it report nothing and make nothing.
+#[test]
+fn session_shaped_rig_logs_without_rig_meters_are_set_aside_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    provision(dir, &[rig_meter("Stage")]);
+    let mut up = Up::new("rig-logs-session-no-meters-0", dir);
+    up.meter_rows(2);
+    up.stop();
+    to_session_shaped(dir);
+    let mut rj = rig_json(dir);
+    rj["meters"] = serde_json::json!([]);
+    std::fs::write(
+        dir.join("rig.json"),
+        serde_json::to_vec_pretty(&rj).unwrap(),
+    )
+    .unwrap();
+    let v = ac2_traces::session::VERSION;
+    let mut after_first = None;
+    for n in 1..4 {
+        let (h, _backend) = start(&format!("rig-logs-session-no-meters-{n}"), dir);
+        let (mut c, sub) = connect(&h, &[]);
+        let d = c.state().rig.damaged_files;
+        drop((c, sub));
+        h.shutdown();
+        if n == 1 {
+            let [d] = d.as_slice() else { panic!("{d:?}") };
+            assert_eq!(d.kind, StateFile::RigLogs);
+            assert_eq!(
+                d.set_aside_as,
+                Some(
+                    dir.join(format!("rig-logs.session-v{v}"))
+                        .display()
+                        .to_string()
+                )
+            );
+            after_first = Some(names(dir));
+        } else {
+            assert_eq!(d, [], "start {n}");
+            assert_eq!(Some(names(dir)), after_first, "start {n} made nothing");
+        }
+    }
+    assert_eq!(
+        session_shaped_aside(dir),
+        [format!("rig-logs.session-v{v}")]
+    );
+}
+
+/// The set-aside name `rig-logs.session-v<N>` already taken: the folder goes under a free
+/// name beside it, and what has the name is left as it is.
+#[test]
+fn a_taken_session_shaped_set_aside_name_is_not_written_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    provision(dir, &[rig_meter("Stage")]);
+    let mut up = Up::new("rig-logs-session-taken-1", dir);
+    up.meter_rows(2);
+    up.stop();
+    let (old, _) = to_session_shaped(dir);
+    let v = ac2_traces::session::VERSION;
+    let taken = dir.join(format!("rig-logs.session-v{v}"));
+    std::fs::create_dir(&taken).unwrap();
+    std::fs::write(taken.join("note"), b"there first").unwrap();
+
+    let mut up = Up::new("rig-logs-session-taken-2", dir);
+    let d = damaged(&mut up);
+    up.stop();
+    let [d] = d.as_slice() else { panic!("{d:?}") };
+    let aside = PathBuf::from(d.set_aside_as.clone().unwrap());
+    assert_ne!(aside, taken);
+    assert!(
+        aside
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with(&format!("rig-logs.session-v{v}-")),
+        "{}",
+        aside.display()
+    );
+    assert_eq!(std::fs::read(aside.join("session.json")).unwrap(), old);
+    assert_eq!(names(&taken), ["note"]);
+    assert_eq!(std::fs::read(taken.join("note")).unwrap(), b"there first");
 }
