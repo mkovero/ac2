@@ -370,12 +370,10 @@ impl Detector {
         if moved {
             (o.last_move, o.moved_to) = (at, r);
         }
-        // The size is read where the move is: later, the old line's rate, fitted to a
-        // fraction of a ppm over 16 s, puts it off by that much more every second (some
-        // 10 µs a minute here), which is no move of the time base.
-        // A settle window after the onset the line before it is far behind and runs off by its own rate error, and a time base steered
-        // at a new rate runs off it too: the size is that of the move up to then, and grows
-        // no more however long the disturbance lasts.
+        // The size is read where the move is, and only over the settle window after the
+        // onset: later the line before it is far behind, its rate fitted to a fraction of a
+        // ppm over 16 s, and a time base steered at a new rate runs off it too, neither of
+        // which is the move. The size is that of the move up to then however long it lasts.
         if secs(o.first, at) <= SETTLE_S + 1e-6
             && (moved || secs(o.last_move, at) <= QUIET_S + 1e-6)
             && r.abs() > o.by.abs()
@@ -405,10 +403,21 @@ impl Detector {
         }
         if told.is_none() && secs(o.told_at, at) >= SETTLE_S - 1e-6 {
             o.told_at = at;
-            let window = self.settle_window(&o, at, d);
-            let within = fit(window.clone()).map_or(0.0, |l| {
-                window.map(|(t, d)| (d - l.at(t)).abs()).fold(0.0, f64::max)
-            });
+            // The last minute, whatever moved in it, read against a line of its own; that
+            // line is the one read against from here. A time base steered at a new rate
+            // runs off the line before the onset a little more each second, and the few
+            // samples after each move are held at that line's rate: past a ppm or so they
+            // leave it within those few samples, every move is followed by another, and the
+            // settle window never begins unless the line takes the new rate.
+            let window = good(&self.ring)
+                .chain([(at, d)])
+                .filter(|&(t, _)| secs(t, at) <= SETTLE_S);
+            let mut within = 0.0;
+            if let Some(l) = fit(window.clone()) {
+                within = window.map(|(t, d)| (d - l.at(t)).abs()).fold(0.0, f64::max);
+                o.line = l;
+                o.moved_to = d - l.at(at);
+            }
             told = Some(Told::Unsettled {
                 after_s: secs(o.first, at),
                 by_ns: o.by,

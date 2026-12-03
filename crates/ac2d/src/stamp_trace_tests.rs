@@ -144,12 +144,9 @@ fn d_reads_beside_the_stamps_in_their_rows() {
     );
     // The stamp clock of index `s` s is `s` s + 5 s (see `block`).
     t.time_base(|d| {
-        d.rate_ppm = Some(8.4);
+        d.line = Some(d_line());
         d.points = (20..34)
-            .map(|k| {
-                let s = f64::from(k) + 0.05;
-                ((s * 1e9) as u64 + 5_000_000_000, kick(s) as f64)
-            })
+            .map(|k| d_point(f64::from(k) + 0.05, kick(f64::from(k) + 0.05) as f64))
             .collect();
     });
     let text = ring_of(&mut t).first(note(30.0, 2.0)).text;
@@ -176,20 +173,35 @@ fn d_reads_beside_the_stamps_in_their_rows() {
     assert!(row(&text, "-8.0 s").ends_with("D +0.0"), "{text}");
 }
 
+/// D's line, 8.4 ppm, with raw time read as the stamp clock.
+fn d_line() -> crate::time_base::DLine {
+    crate::time_base::fit_d([(0, 0.0), (1_000_000_000, 8_400.0)].into_iter()).expect("a line")
+}
+
+/// D at index `s` s moved `by` off [`d_line`]: stamp clock, raw time, D.
+fn d_point(s: f64, by: f64) -> (u64, u64, f64) {
+    let at = (s * 1e9) as u64 + 5_000_000_000;
+    (at, at, d_line().at(at) + by)
+}
+
 /// A ramp of the time base: +100 µs over 1.5 s from 30 s, held after.
 fn ramp(s: f64) -> f64 {
     100_000.0 * ((s - 30.0) / 1.5).clamp(0.0, 1.0)
 }
 
 /// D read ten times a second from 0 to `to` s, its moves `d(seconds)` on a line of 8.4 ppm,
-/// on the stamp clock (index `s` s is `s` s + 5 s there), the stamps on the steered clock.
+/// on the stamp clock (index `s` s is `s` s + 5 s there), and once a second for the D
+/// column; the stamps on the steered clock.
 fn fine(t: &mut StampTrace, to: f64, d: impl Fn(f64) -> f64) {
     fine_with(t, to, d, StampClockRuns::Steered);
 }
 
 fn fine_with(t: &mut StampTrace, to: f64, d: impl Fn(f64) -> f64, runs: StampClockRuns) {
     t.time_base(|dt| {
-        dt.rate_ppm = Some(8.4);
+        dt.line = Some(d_line());
+        dt.points = (0..to as u32)
+            .map(|k| d_point(f64::from(k) + 0.05, d(f64::from(k) + 0.05)))
+            .collect();
         dt.runs = Some(runs);
         dt.fine = (0..(to * 10.0) as u32)
             .map(|k| {
@@ -260,31 +272,88 @@ fn stamp_less_d_is_flat_through_a_ramp_of_the_time_base() {
     }
 }
 
-/// What the shadow means is said for the clock the stamps run with.
+/// What the shadow means is said for the clock the stamps run with. On the free-running
+/// clock the stamps stay put through a ramp of the time base: D reads +100 and `stamp less
+/// D` the same sign, +100.
 #[test]
 fn the_shadow_is_read_for_the_clock_the_stamps_run_with() {
-    for (runs, says) in [
-        (
-            StampClockRuns::Free,
-            "stamp less D then shows D's move inverted and proves nothing about the stamps",
-        ),
-        (
-            StampClockRuns::NotMeasured(crate::time_base::RunsNotMeasured::ClocksTooClose {
-                d_ppm: 0.2,
-            }),
-            "stamp less D cannot say which moved",
-        ),
-    ] {
-        let mut t = ring();
-        feed(&mut t, 0.0, 33.5, |_| (0, 0), |_| BlockFlags::NONE);
-        fine_with(&mut t, 33.6, |_| 0.0, runs);
-        let text = ring_of(&mut t).first(note(30.0, 2.0)).text;
-        assert!(text.contains(says), "{text}");
-        assert!(
-            text.contains(&format!("block stamps {}", runs.words())),
-            "{text}"
-        );
-    }
+    let mut t = ring();
+    feed(&mut t, 0.0, 33.5, |_| (0, 0), |_| BlockFlags::NONE);
+    fine_with(&mut t, 33.6, ramp, StampClockRuns::Free);
+    let text = ring_of(&mut t).first(note(30.0, 2.0)).text;
+    assert!(
+        text.contains("stamp less D then shows D's move, same sign as the D column, and proves nothing about the stamps"),
+        "{text}"
+    );
+    let r = row(&text, "+2.0 s");
+    assert!(r.contains("stamp +0 / +0 / +0"), "{text}");
+    assert!(r.ends_with("D +100.0   stamp less D +100"), "{text}");
+    let runs = StampClockRuns::NotMeasured(crate::time_base::RunsNotMeasured::ClocksTooClose {
+        d_ppm: 0.2,
+    });
+    let mut t = ring();
+    feed(&mut t, 0.0, 33.5, |_| (0, 0), |_| BlockFlags::NONE);
+    fine_with(&mut t, 33.6, |_| 0.0, runs);
+    let text = ring_of(&mut t).first(note(30.0, 2.0)).text;
+    assert!(
+        text.contains("stamp less D cannot say which moved"),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("block stamps {}", runs.words())),
+        "{text}"
+    );
+}
+
+/// Without D near enough of the fitted blocks the trace says there is no `stamp less D`
+/// rather than describe a column it does not give.
+#[test]
+fn no_shadow_is_said_and_not_described() {
+    let mut t = ring();
+    feed(&mut t, 0.0, 33.5, |_| (0, 0), |_| BlockFlags::NONE);
+    fine_with(&mut t, 33.6, |_| 0.0, StampClockRuns::Steered);
+    t.time_base(|d| d.fine.retain(|p| p.0 > 31_000_000_000));
+    let text = ring_of(&mut t).first(note(30.0, 2.0)).text;
+    assert!(text.contains("no stamp less D in this trace"), "{text}");
+    assert!(!text.contains("stamp less D ="), "{text}");
+    assert!(!text.contains("stamp less D +"), "{text}");
+}
+
+/// A ramp ending just before the trip: D handed over a second ago does not reach the
+/// first block's newest rows, which have no `stamp less D`. The later block gives that
+/// second again, with D read since, and the ramp's end is flat in it.
+#[test]
+fn the_later_block_gives_the_first_blocks_newest_second_again() {
+    let mut t = ring();
+    feed(
+        &mut t,
+        0.0,
+        33.5,
+        |s| (ramp(s) as i64, ramp(s) as i64),
+        |_| BlockFlags::NONE,
+    );
+    fine(&mut t, 32.6, ramp);
+    let first = ring_of(&mut t).first(note(30.0, 2.0)).text;
+    assert!(!row(&first, "+3.0 s").contains("stamp less D"), "{first}");
+    fine(&mut t, 44.0, ramp);
+    let later = feed(
+        &mut t,
+        33.5,
+        10.5,
+        |s| (ramp(s) as i64, ramp(s) as i64),
+        |_| BlockFlags::NONE,
+    )
+    .expect("later");
+    assert!(later.contains("its first second again"), "{later}");
+    let r = row(&later, "+2.5 s");
+    let v: f64 = r
+        .split("stamp less D ")
+        .nth(1)
+        .unwrap_or_else(|| panic!("{later}"))
+        .trim()
+        .parse()
+        .expect("a number");
+    assert!(v.abs() <= 1.0, "{later}");
 }
 
 /// D between its reads: linear; held a little way past the ends; nothing across a long
@@ -440,7 +509,12 @@ fn the_rings_oldest_block_counts_no_break_of_its_own() {
     let r = ring_of(&mut t);
     let mut rows = [Row::new(-30.0, -29.0)];
     let line = r.fit(note(30.0, 2.0).fit_end).expect("a line");
-    r.fill(&mut rows, &line, None, note(30.0, 0.0).first);
+    let lines = Lines {
+        stamps: &line,
+        less: None,
+        d: None,
+    };
+    r.fill(&mut rows, &lines, note(30.0, 0.0).first);
     let mut text = String::new();
     rows[0].text(&mut text);
     assert!(!text.contains("break"), "{text}");
@@ -478,7 +552,7 @@ fn a_second_rigs_step_cuts_the_first_ones_later_block_short() {
     assert_eq!(told.len(), 2, "{told:?}");
     assert_eq!(told[0].prefix, "far (2): step at 30.0 s:");
     assert!(
-        told[0].text.starts_with("this rig's own block stamps since the step's first trace, against the same line, cut short by near (3)'s step"),
+        told[0].text.starts_with("this rig's own block stamps since the step's first trace, against the same lines, its first second again (then given without D's newest reads), cut short by near (3)'s step"),
         "{}",
         told[0].text
     );

@@ -1,8 +1,9 @@
 //! One-minute lines through this rig's one-second block stamp means, as a relation's 60 s
-//! stamp map line would see them: as they came, and with D less L(D) taken out. A line
-//! fitted to the means takes up any line taken out of them, so L(D) leaves the residuals as
-//! D alone would; what L(D) sets is the rate each minute's line reads, D's minute rate less
-//! L(D)'s. The rates' spread over the hour is where the long line shows.
+//! stamp map line would see them: as they came, and with D less L(D) taken out, L(D) as it
+//! stood when the minute began and held through it. A line fitted to the means takes up a
+//! line taken out of them exactly, so the residuals are those of the means less D; what
+//! L(D) sets is the rate each minute's line reads, the means' less D plus L(D)'s rate then.
+//! The rates' spread over the hour is where the long line shows.
 
 use super::detect::Line;
 use super::hour::SecondMean;
@@ -48,6 +49,10 @@ type Second = (u64, f64, Option<f64>);
 pub(crate) struct Gather {
     seconds: Vec<Second>,
     from: Option<u64>,
+    /// L(D) as the minute began, held through it.
+    long: Option<Line>,
+    /// The newest second's place on the stamp clock, ns.
+    last_stamp: Option<u64>,
     raw: Vec<Minute>,
     less: Vec<Minute>,
     scratch: Vec<f64>,
@@ -68,25 +73,40 @@ impl Gather {
         Self {
             seconds: Vec::with_capacity(2 * 60),
             from: None,
+            long: None,
+            last_stamp: None,
             raw: Vec::with_capacity(MINUTES),
             less: Vec::with_capacity(MINUTES),
             scratch: Vec::with_capacity(2 * 60),
         }
     }
 
-    /// A second's stamp mean at raw time `at` (`None`: not placed on raw time yet), with
-    /// `long` = L(D) as it stands; a second a minute or more after the minute's first
-    /// closes it and starts the next.
-    pub(crate) fn push(&mut self, at: Option<u64>, m: SecondMean, long: Option<Line>) {
+    /// A second's stamp mean at raw time `at` (`None`: not placed on raw time yet); `long`
+    /// gives L(D) as it stands when a minute begins. A second a minute or more after the
+    /// minute's first closes it and starts the next. A second no later on the stamp clock
+    /// than the one before (the same second again after a stall) is not a second more.
+    pub(crate) fn push(
+        &mut self,
+        at: Option<u64>,
+        m: SecondMean,
+        long: impl FnOnce() -> Option<Line>,
+    ) {
         let Some(at) = at else { return };
+        if self.last_stamp.is_some_and(|s| m.stamp_ns <= s) {
+            return;
+        }
+        self.last_stamp = Some(m.stamp_ns);
         if self
             .from
             .is_some_and(|from| at.saturating_sub(from) >= MINUTE_NS)
         {
             self.close();
         }
-        self.from.get_or_insert(at);
-        let less = m.d_ns.zip(long).map(|(d, l)| d - l.at(at));
+        if self.from.is_none() {
+            self.from = Some(at);
+            self.long = long();
+        }
+        let less = m.d_ns.zip(self.long).map(|(d, l)| d - l.at(at));
         self.seconds.push((at, m.y_ns, less));
     }
 
@@ -148,7 +168,8 @@ impl Gather {
 /// and its rate.
 fn minute(pts: impl Iterator<Item = (u64, f64)> + Clone, scratch: &mut Vec<f64>) -> Option<Minute> {
     let t0 = pts.clone().next()?.0;
-    let xy = pts.map(move |(t, y)| ((t - t0) as f64 * 1e-9, y));
+    // Raw time of a second placed by the newest offset can fall before the minute's first.
+    let xy = pts.map(move |(t, y)| (t.wrapping_sub(t0) as i64 as f64 * 1e-9, y));
     let n = xy.clone().count() as f64;
     let (mx, my) = xy
         .clone()
@@ -194,7 +215,7 @@ mod tests {
                 y_ns: d + white,
                 d_ns: Some(d),
             };
-            g.push(Some(k * S), m, long);
+            g.push(Some(k * S), m, || long);
         }
         let m = g.take();
         let (raw, less) = (m.raw.expect("minutes"), m.less_d.expect("minutes"));
@@ -203,5 +224,28 @@ mod tests {
         assert!(less.rate_spread_ppm < 0.05, "{less:?}");
         assert!(less.worst_ns <= 2_500.0, "{less:?}");
         assert_eq!(g.take(), Minutes::default());
+    }
+
+    /// The same second again after a stall, and one placed before the minute's first: the
+    /// first is not counted, the second neither wraps nor stops the minute.
+    #[test]
+    fn a_repeated_or_earlier_second_neither_counts_nor_wraps() {
+        let mut g = Gather::new();
+        let mean = |k: u64| SecondMean {
+            stamp_ns: k * S,
+            y_ns: 1_000.0 * ((k * 7_919) % 13) as f64,
+            d_ns: Some(0.0),
+        };
+        g.push(Some(10 * S), mean(10), || None);
+        g.push(Some(10 * S - 500_000_000), mean(11), || None);
+        for k in 11..=70u64 {
+            g.push(Some(k * S), mean(k), || None);
+            g.push(Some(k * S), mean(k), || None);
+        }
+        let m = g.take();
+        let raw = m.raw.expect("a minute");
+        assert_eq!(raw.minutes, 1);
+        assert!(raw.worst_ns < 13_000.0, "{raw:?}");
+        assert_eq!(m.less_d, None);
     }
 }

@@ -549,3 +549,47 @@ fn a_wander_that_never_settles_keeps_its_size_and_tells_once_a_minute() {
         }
     }
 }
+
+/// A move followed by a lasting change of rate, 3 ppm: the samples after each move, held
+/// at the old line's rate, leave it within a few seconds, so the disturbance would never
+/// settle on the old line. The minute's refit takes the new rate, the time base is steady
+/// again within three minutes of the onset, and the next hour's figures are there.
+#[test]
+fn a_lasting_change_of_rate_settles_on_a_refitted_line() {
+    let mut det = Detector::new();
+    let onset = 3_600u64;
+    let (mut steady_again, mut opened) = (None, false);
+    let mut figures = None;
+    for k in 0..(3 * 3600u64) {
+        let t = k as f64;
+        let moved = if k >= onset {
+            50_000.0 + 3_000.0 * (t - onset as f64)
+        } else {
+            0.0
+        };
+        let d = 8_400.0 * t + moved + 70.0 * ((k * 7_919) % 11) as f64;
+        let at = ((T0 + t) * 1e9) as u64;
+        det.push(at, Some(d));
+        match det.state() {
+            TimeBaseState::Unsteady { .. } => opened = true,
+            TimeBaseState::Steady { .. } if opened && steady_again.is_none() => {
+                steady_again = Some(k - onset);
+            }
+            _ => {}
+        }
+        if let Some(f) = det.take_hour(at) {
+            figures = Some(f);
+        }
+    }
+    let back = steady_again.expect("steady again");
+    eprintln!("steady again {back} s after the onset");
+    assert!(back <= 180, "{back}");
+    assert!(
+        figures.is_some_and(|f| f.worst_miss_ns.is_some()),
+        "{figures:?}"
+    );
+    let TimeBaseState::Steady { rate_ppm, .. } = det.state() else {
+        panic!("{:?}", det.state());
+    };
+    assert!((rate_ppm - 11.4).abs() < 0.05, "{rate_ppm}");
+}

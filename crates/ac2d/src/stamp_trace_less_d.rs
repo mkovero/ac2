@@ -17,7 +17,7 @@ const HOLD_NS: u64 = 150_000_000;
 /// D is read between two reads no farther apart than this (a refused read or two).
 const GAP_NS: u64 = 1_500_000_000;
 /// A second's line is fitted only on this much of its [`STAMP_LINE_S`] at least.
-const LINE_SHARE: f64 = 0.75;
+pub(super) const LINE_SHARE: f64 = 0.75;
 
 /// D at stamp-clock time `at`, ns, from reads `fine` in time order (stamp clock, ns; D as
 /// read, ns); `None` where D was not read near it.
@@ -25,23 +25,31 @@ pub(super) fn d_at(fine: &[(u64, f64)], at: u64) -> Option<f64> {
     interpolate(fine, fine.partition_point(|p| p.0 <= at), at)
 }
 
+/// `to` less `from`, ns, signed: D's reads are placed on the stamp clock by an offset that
+/// moves with the time base, so a move back can place a read before the one ahead of it.
+fn ns(from: u64, to: u64) -> i64 {
+    to.wrapping_sub(from) as i64
+}
+
 /// The reads either side of index `i` as a line: the earlier read and the slope between
-/// them, ns per ns; `None` at an end or across a gap.
+/// them, ns per ns; `None` at an end, across a gap or out of order.
 fn segment(fine: &[(u64, f64)], i: usize) -> Option<(u64, f64, f64)> {
     let (a, b) = (fine.get(i.checked_sub(1)?)?, fine.get(i)?);
-    (b.0 - a.0 <= GAP_NS).then(|| (a.0, a.1, (b.1 - a.1) / (b.0 - a.0) as f64))
+    let span = ns(a.0, b.0);
+    (span > 0 && span as u64 <= GAP_NS).then(|| (a.0, a.1, (b.1 - a.1) / span as f64))
 }
 
 /// D at `at` from the reads either side of index `i`, the first read after `at`.
 fn interpolate(fine: &[(u64, f64)], i: usize, at: u64) -> Option<f64> {
-    let (a, b) = (i.checked_sub(1).map(|j| fine[j]), fine.get(i));
-    match (a, b) {
-        (Some(a), Some(b)) if b.0 - a.0 <= GAP_NS => {
-            let u = (at - a.0) as f64 / (b.0 - a.0) as f64;
-            Some(a.1 + (b.1 - a.1) * u)
-        }
-        (Some(a), _) if at - a.0 <= HOLD_NS => Some(a.1),
-        (_, Some(b)) if b.0 - at <= HOLD_NS => Some(b.1),
+    if let (Some(_), Some(a), Some(b)) =
+        (segment(fine, i), fine.get(i.wrapping_sub(1)), fine.get(i))
+    {
+        return Some(a.1 + (b.1 - a.1) * (ns(a.0, at) as f64 / ns(a.0, b.0) as f64));
+    }
+    let near = |t: u64| ns(t, at).unsigned_abs() <= HOLD_NS;
+    match (i.checked_sub(1).map(|j| fine[j]), fine.get(i)) {
+        (Some(a), _) if near(a.0) => Some(a.1),
+        (_, Some(b)) if near(b.0) => Some(b.1),
         _ => None,
     }
 }
@@ -164,7 +172,7 @@ impl Ring {
             }
             let at = e.capture_ns;
             let d = match seg {
-                Some((t, d, k)) => Some(d + at.wrapping_sub(t) as i64 as f64 * k),
+                Some((t, d, k)) => Some(d + ns(t, at) as f64 * k),
                 None => interpolate(fine, j, at),
             };
             let g = match (d, g0) {

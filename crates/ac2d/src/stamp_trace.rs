@@ -18,7 +18,7 @@
 use std::fmt::Write as _;
 
 use crate::fanout::Block;
-use crate::time_base::{DTrace, StampClockRuns, StampMiss};
+use crate::time_base::{DLine, DTrace, StampClockRuns, StampMiss};
 
 #[path = "stamp_trace_less_d.rs"]
 mod less_d;
@@ -37,6 +37,9 @@ const NEAR_S: f64 = 3.0;
 const FINE_S: f64 = 0.1;
 /// The second journal block comes once the hold has run this long.
 const LATER_S: f64 = 10.0;
+/// The later block gives the first block's newest second again: D is handed to the trace
+/// once a second, so that second may have lacked it.
+const OVERLAP_S: f64 = 1.0;
 /// The journal target of the step's own line, so the two read together.
 const TARGET: &str = "ac2d::remote::track";
 
@@ -214,6 +217,13 @@ impl Told {
     }
 }
 
+/// The lines a trace's rows are read against.
+struct Lines<'a> {
+    stamps: &'a Line,
+    less: Option<&'a LessLine>,
+    d: Option<&'a DLine>,
+}
+
 /// A trip's trace still to give its later seconds.
 #[derive(Debug, Clone)]
 struct Pending {
@@ -222,6 +232,8 @@ struct Pending {
     fit_end: u64,
     line: Line,
     less: Option<LessLine>,
+    /// D's line as the first block read it: the D column's for every block.
+    d_line: Option<DLine>,
     /// This rig's index the first block's rows reached, and when the second is due.
     seen: u64,
     due: u64,
@@ -479,8 +491,14 @@ impl Ring {
             at = ((at + len) / FINE_S).round() * FINE_S;
         }
         let less = self.less_line(&line, t.fit_end);
-        self.header(out, t.first, &line, &rows);
-        self.fill(&mut rows, &line, less.as_ref(), t.first);
+        let d_line = self.d.line;
+        let lines = Lines {
+            stamps: &line,
+            less: less.as_ref(),
+            d: d_line.as_ref(),
+        };
+        self.header(out, t.first, &lines, &rows);
+        self.fill(&mut rows, &lines, t.first);
         rows.iter().for_each(|r| r.text(out));
         self.pending = Some(Pending {
             who: t.who,
@@ -488,6 +506,7 @@ impl Ring {
             fit_end: t.fit_end,
             line,
             less,
+            d_line,
             seen: rows.last().map_or(newest + 1, |r| {
                 (t.first as f64 + r.to_s * self.rate).round().max(0.0) as u64
             }),
@@ -497,36 +516,46 @@ impl Ring {
     }
 
     /// The second journal block: 1 s rows over what the first could not yet see, none when
-    /// there is nothing new; early when `cut_by` another rig's step.
+    /// there is nothing new; early when `cut_by` another rig's step. It starts a second
+    /// before where the first ended: D is handed over once a second and read no further
+    /// than a little past its newest read, so the first block's newest second could lack
+    /// `stamp less D`, which these rows give.
     fn later(&mut self, cut_by: Option<&str>) -> Option<Told> {
         let p = self.pending.take()?;
         let newest = self.newest().map(|e| e.start)?;
-        let from = self.secs(p.seen, p.first);
+        let seen = self.secs(p.seen, p.first);
+        let from = seen - OVERLAP_S;
         let to = self.secs(newest, p.first) + 1.0 / self.rate;
+        if seen >= to - FINE_S / 2.0 {
+            return None;
+        }
         let mut rows = Vec::new();
         let mut at = from;
         while at < to - FINE_S / 2.0 {
             rows.push(Row::new(at, (at + 1.0).min(to)));
             at += 1.0;
         }
-        if rows.is_empty() {
-            return None;
-        }
         let mut told = Told::new(&p.who, p.first, self.rate);
         let out = &mut told.text;
         out.push_str(
-            "this rig's own block stamps since the step's first trace, against the same line",
+            "this rig's own block stamps since the step's first trace, against the same lines, its first second again (then given without D's newest reads)",
         );
         if let Some(who) = cut_by {
             _ = write!(out, ", cut short by {who}'s step");
         }
-        self.header(out, p.first, &p.line, &rows);
-        self.fill(&mut rows, &p.line, p.less.as_ref(), p.first);
+        let lines = Lines {
+            stamps: &p.line,
+            less: p.less.as_ref(),
+            d: p.d_line.as_ref(),
+        };
+        self.header(out, p.first, &lines, &rows);
+        self.fill(&mut rows, &lines, p.first);
         rows.iter().for_each(|r| r.text(out));
         Some(told)
     }
 
-    fn header(&self, out: &mut String, first: u64, line: &Line, rows: &[Row]) {
+    fn header(&self, out: &mut String, first: u64, lines: &Lines, rows: &[Row]) {
+        let line = lines.stamps;
         let (from, to) = (
             rows.first().map_or(0.0, |r| r.from_s),
             rows.last().map_or(0.0, |r| r.to_s),
@@ -544,9 +573,14 @@ impl Ring {
             }
         }
         let ppm = ((line.slope * self.rate / 1e9 - 1.0) * 1e8).round() / 100.0 + 0.0;
-        let d_line = self.d.rate_ppm.map_or_else(
+        let d_line = lines.d.map_or_else(
             || "no line yet, so no D in the rows".to_owned(),
-            |r| format!("its line {r:+.2} ppm"),
+            |l| {
+                format!(
+                    "its line {:+.2} ppm, the same for every block of this trace",
+                    l.rate_ppm()
+                )
+            },
         );
         let runs = self.d.runs.map_or_else(
             || "not told: no reading of the time base yet".to_owned(),
@@ -557,11 +591,21 @@ impl Ring {
                 "stamp less D flat through a ramp of stamp and D: the move is the time base's and removing D removes it; the ramp still in it: the stamps moved on their own"
             }
             Some(StampClockRuns::Free) => {
-                "the stamps do not move with the time base: stamp less D then shows D's move inverted and proves nothing about the stamps"
+                "the stamps do not move with the time base: stamp less D then shows D's move, same sign as the D column, and proves nothing about the stamps"
             }
             Some(StampClockRuns::NotMeasured(_)) | None => {
                 "which clock the stamps run with is not measured, so stamp less D cannot say which moved"
             }
+        };
+        let less = if lines.less.is_some() {
+            format!(
+                "stamp less D = the stamp less D as read at its time (D read ten times a second, linearly between reads), both against their own lines over the fitted seconds, mean: the same lines for every block of this trace; {meaning}"
+            )
+        } else {
+            format!(
+                "no stamp less D in this trace: D was read near under {:.0} % of the fitted blocks (the stream's first seconds, reads refused, or no stamp clock to place them on)",
+                less_d::LINE_SHARE * 100.0
+            )
         };
         let gap = line.before_s;
         let cut = if line.cut > 0 {
@@ -574,14 +618,15 @@ impl Ring {
         };
         _ = write!(
             out,
-            "\nline: capture stamp against block index, least squares over {:.1} s ({} blocks) ending {gap:.1} s before 0 (the seconds before the run, as the step's split fits){cut}, {ppm:+.2} ppm against nominal\ntime from 0, the start of the first second whose stamp counted towards the step; {from:+.1} … {to:+.1} s: {blocks} blocks, {} continuity break(s) (xruns among them)\nµs, + = early: stamp = the line less the capture stamp, min / mean / max; wake = the line, plus the callback's least lateness over the fitted seconds, less the callback time, least late / mean (a wake is only ever late: its least-late value is the honest one)\nsigned as the split signs this rig's part: a split of \"our capture stamps −69 µs\" reads here as stamp rows about −69\nstamp displaced with the wake on the line: the server's filter holds the offset; both displaced: the cycle moved against the sample count\nD = the steered clock less the free-running one, against its line before any move ({d_line}), µs, + = the time base ahead, in the row its read falls in; stamps and D moving together = the time base moved: the time base moving +x shows as stamp rows of about −x (the stamp rows count + = early); stamps moving alone = the stamps\nblock stamps {runs}\nstamp less D = the stamp less D as read at its time (D read ten times a second, linearly between reads), both against their own lines over the fitted seconds, mean: the same lines for every block of this trace; {meaning}",
+            "\nline: capture stamp against block index, least squares over {:.1} s ({} blocks) ending {gap:.1} s before 0 (the seconds before the run, as the step's split fits){cut}, {ppm:+.2} ppm against nominal\ntime from 0, the start of the first second whose stamp counted towards the step; {from:+.1} … {to:+.1} s: {blocks} blocks, {} continuity break(s) (xruns among them)\nµs, + = early: stamp = the line less the capture stamp, min / mean / max; wake = the line, plus the callback's least lateness over the fitted seconds, less the callback time, least late / mean (a wake is only ever late: its least-late value is the honest one)\nsigned as the split signs this rig's part: a split of \"our capture stamps −69 µs\" reads here as stamp rows about −69\nstamp displaced with the wake on the line: the server's filter holds the offset; both displaced: the cycle moved against the sample count\nD = the steered clock less the free-running one, against its line before any move ({d_line}), µs, + = the time base ahead, in the row its read falls in; stamps and D moving together = the time base moved: the time base moving +x shows as stamp rows of about −x (the stamp rows count + = early); stamps moving alone = the stamps\nblock stamps {runs}\n{less}",
             line.secs,
             line.blocks,
             breaks.map_or(0, |(a, b)| b - a),
         );
     }
 
-    fn fill(&self, rows: &mut [Row], line: &Line, less: Option<&LessLine>, first: u64) {
+    fn fill(&self, rows: &mut [Row], lines: &Lines, first: u64) {
+        let (line, less) = (lines.stamps, lines.less);
         let mut before = None;
         let mut k = 0;
         for e in self.iter() {
@@ -601,10 +646,11 @@ impl Ring {
             }
             before = Some(e.breaks);
         }
-        for &(stamp, resid) in &self.d.points {
+        let Some(d_line) = lines.d else { return };
+        for &(stamp, at, d) in &self.d.points {
             let s = (line.index_of(stamp) - first as f64) / self.rate;
             if let Some(r) = rows.iter_mut().find(|r| (r.from_s..r.to_s).contains(&s)) {
-                r.d = (r.d.0 + resid, r.d.1 + 1);
+                r.d = (r.d.0 + d - d_line.at(at), r.d.1 + 1);
             }
         }
     }

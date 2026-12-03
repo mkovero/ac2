@@ -26,7 +26,9 @@ use std::sync::Arc;
 use ac2_audio::StampClock;
 
 pub(crate) use clocks::Clocks;
-pub(crate) use detect::{Detector, TimeBaseState};
+#[cfg(test)]
+pub(crate) use detect::fit as fit_d;
+pub(crate) use detect::{Detector, Line as DLine, TimeBaseState};
 pub(crate) use hour::{SecondMean, StampMiss};
 pub(crate) use runs::{Runs, RunsNotMeasured, StampClockRuns};
 
@@ -42,17 +44,18 @@ const FINE_KEEP_NS: u64 = 45_000_000_000;
 /// stamps would then hold the free-running clock's time for minutes and glide onto the
 /// system time's over this long, so the same figure is that glide's duration.
 const LONG_NS: u64 = 600_000_000_000;
-/// L(D) is fitted on no fewer than this many seconds.
-const LONG_MIN: usize = 60;
+/// L(D) is fitted only once its reads span this much: [`LONG_NS`] but for a few reads
+/// refused at its old end.
+const LONG_MIN_NS: u64 = LONG_NS - 10 * SAMPLE_NS;
 
-/// D around a step, for the step's trace: each sample's place on the stamp clock and its
-/// residual against the line D is judged by, and that line's rate; D's reads ten a second,
-/// as read; and the clock the block stamps run with.
+/// D around a step, for the step's trace: each once-a-second sample on the stamp clock and
+/// the line D is judged by now (a trace keeps the one it began with); D's reads ten a
+/// second, as read; and the clock the block stamps run with.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct DTrace {
-    pub(crate) rate_ppm: Option<f64>,
-    /// Stamp clock, ns; D less the line, ns (+: the time base ahead of the line).
-    pub(crate) points: Vec<(u64, f64)>,
+    pub(crate) line: Option<DLine>,
+    /// Stamp clock, ns; raw time, ns; D, ns.
+    pub(crate) points: Vec<(u64, u64, f64)>,
     /// Every read of D (ten a second): stamp clock, ns, and D as read, ns.
     pub(crate) fine: Vec<(u64, f64)>,
     pub(crate) runs: Option<StampClockRuns>,
@@ -185,8 +188,8 @@ impl TimeBase {
         self.stamp_hour.push(m);
         if let Some(mean) = m.mean {
             let raw = self.stamp_to_raw(mean.stamp_ns);
-            let long = self.long_line().map(|(l, _)| l);
-            self.minutes.push(raw, mean, long);
+            let (minutes, long) = (&mut self.minutes, &self.long);
+            minutes.push(raw, mean, || long_line(long));
         }
     }
 
@@ -194,15 +197,6 @@ impl TimeBase {
     fn stamp_to_raw(&self, stamp_ns: u64) -> Option<u64> {
         let &(t, s) = self.on_stamps.back()?;
         u64::try_from(i128::from(stamp_ns) - (i128::from(s) - i128::from(t))).ok()
-    }
-
-    /// L(D), once fitted on enough seconds.
-    fn long_line(&self) -> Option<(detect::Line, f64)> {
-        if self.long.len() < LONG_MIN {
-            return None;
-        }
-        let span = self.long.back()?.0.saturating_sub(self.long.front()?.0) as f64 * 1e-9;
-        detect::fit(self.long.iter().copied()).map(|l| (l, span))
     }
 
     /// The time base now.
@@ -255,19 +249,25 @@ impl TimeBase {
                 out.fine.push((s, d));
             }
         }
-        let line = self.detector.reference();
-        out.rate_ppm = line.map(|l| l.rate_ppm());
-        let Some(line) = line else { return };
+        out.line = self.detector.reference();
         let mut stamps = self.on_stamps.iter().peekable();
         for (at, d) in self.detector.samples() {
             while stamps.next_if(|&&(t, _)| t < at).is_some() {}
             if let Some(&&(t, s)) = stamps.peek()
                 && t == at
             {
-                out.points.push((s, d - line.at(at)));
+                out.points.push((s, at, d));
             }
         }
     }
+}
+
+/// L(D) over the reads `long`, once they span [`LONG_MIN_NS`].
+fn long_line(long: &VecDeque<(u64, f64)>) -> Option<detect::Line> {
+    let span = long.back()?.0.saturating_sub(long.front()?.0);
+    (span >= LONG_MIN_NS)
+        .then(|| detect::fit(long.iter().copied()))
+        .flatten()
 }
 
 /// The journal's words for a newly held class of the stamp clock's run.
@@ -335,7 +335,7 @@ mod tests {
         assert_eq!(tb.last_hour(), (0, None));
         let mut d = DTrace::default();
         tb.trace(&mut d);
-        assert!(d.rate_ppm.is_none() && d.points.is_empty() && d.fine.is_empty());
+        assert!(d.line.is_none() && d.points.is_empty() && d.fine.is_empty());
     }
 }
 

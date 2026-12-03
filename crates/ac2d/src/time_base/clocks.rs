@@ -122,16 +122,20 @@ pub(super) mod linux {
             let kept: Vec<_> = (0..200)
                 .filter_map(|_| {
                     let free = stamp_less(&Raw, libc::CLOCK_MONOTONIC_RAW)?;
+                    // The steered read and D's bracketed together: a preemption between
+                    // them would put the time it took into their sum.
+                    let from = clock_ns(libc::CLOCK_MONOTONIC_RAW);
                     let steered = stamp_less(&Raw, libc::CLOCK_MONOTONIC)?;
                     let d = read_d().1?;
-                    Some((free, steered, d))
+                    let to = clock_ns(libc::CLOCK_MONOTONIC_RAW);
+                    (to.saturating_sub(from) <= MAX_BRACKET_NS).then_some((free, steered, d))
                 })
                 .collect();
             assert!(!kept.is_empty(), "no read of 200 kept");
             for (free, steered, d) in kept {
                 assert!(free.unsigned_abs() <= half, "{free}");
-                // Each read is good to half its bracket, and D moves by nanoseconds
-                // between them at the steered rate.
+                // Each read is good to half its bracket, the two within one bracket of
+                // each other, and D moves by nanoseconds between them at the steered rate.
                 assert!(
                     (steered + d).unsigned_abs() <= MAX_BRACKET_NS + 2 * half,
                     "{steered} {d}"

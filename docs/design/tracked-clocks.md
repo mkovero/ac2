@@ -851,28 +851,39 @@ stamps do before anything acts on it.
   against the line of the 16 s before it and opens a disturbance beyond max(4 × scatter,
   10 µs). Its size is read over the settle window after the onset only: later, the line
   before the onset is far behind and runs off by its own rate error. A disturbance that
-  outlasts the settle window is told `still unsettled after N s` once a settle window, and
-  a failed settle reads what follows against the line of what is there.
+  outlasts the settle window is told `still unsettled after N s` once a settle window; then
+  the line is refitted over the last minute of good samples, whatever moved in it, and
+  what follows is read against that line. Without the refit a lasting change of rate past
+  a ppm or so would keep it open for good: the few samples after each move are held at the
+  old line's rate and leave it within those few seconds. `within` in that word is the last
+  minute's largest distance from its own line, read before the refit.
 - **Which clock the stamps run with** is read beside both clocks: the steered one, the
   free-running one, or not measured with the reason. A class is told and used only once it
   has held for 60 s, the stamp map's window, and a change is logged once.
-- **L(D).** D's long line, least squares over the last ten minutes of once-a-second reads.
+- **L(D).** D's long line, least squares over the last ten minutes of once-a-second reads,
+  fitted only once those reads span the ten minutes (a few refused at the old end allowed).
   Were stamps ever fed with D less L(D) taken out, the stamps would hold the free-running
   clock's time over seconds and glide onto the system time's over that long: ten minutes
   is both how fast a lasting move of the system time would be taken over and that glide's
   duration.
 - **The step trace.** Each row of this rig's block stamps around a tracked rig's step gives
-  `stamp`, `wake`, `D` (against the detector's line before any move) and `stamp less D`:
-  each stamp less D as read at its capture time, D read linearly between its ten-a-second
-  reads, both against their own lines over the step's fitted seconds; the later block
-  reads against the same lines. L(D) plays no part: any line taken out of the stamps is
+  `stamp`, `wake`, `D` (against the detector's line as the trace's first block read it:
+  the line before the onset while a disturbance is open, else the newest 16 s line) and
+  `stamp less D`: each stamp less D as read at its capture time, D read linearly between
+  its ten-a-second reads, both against their own lines over the step's fitted seconds.
+  The later block reads against the same lines, all three, and starts a second before the
+  first block ended: D is handed to the trace once a second, so the first block's newest
+  second may lack `stamp less D`. Where D was read near under 75 % of the fitted blocks
+  (the stream's first seconds, refused reads, no stamp clock) there is no `stamp less D`
+  column and the header says so. L(D) plays no part: any line taken out of the stamps is
   taken up by their own. The time base moving +x shows as stamp rows of about −x (the rows
   count + = early). The header says which clock the stamps run with and what `stamp less
   D` then shows: on the steered clock, flat through a ramp of stamp and D means the move
   is the time base's and removing D removes it, the ramp still in it means the stamps
   moved on their own; on the free-running clock the stamps do not move with the time base,
-  so `stamp less D` shows D's move inverted and proves nothing about the stamps; not
-  measured, it cannot say which.
+  so `stamp less D` shows D's move, same sign as the D column (the time base +x: `D` +x,
+  `stamp less D` +x, the stamp rows 0), and proves nothing about the stamps; not measured,
+  it cannot say which.
 - **The hourly row.** `time base, last hour:` gives D's rate and scatter, the worst miss of
   the 16 s line against the next sample, the spread of the one-minute rates, the refused
   reads, the moves, which clock the block stamps run with and their drift against each.
@@ -881,11 +892,15 @@ stamps do before anything acts on it.
     D, both detrended over the fitted seconds (L(D) does not enter here either). Where the
     second is much the smaller, the stamps' scatter is the time base's.
   - against one-minute lines, as a relation's 60 s stamp map line sees them: each minute's
-    line through the means as they came and through the means less (D − L(D)), each
-    minute's robust sd and largest residual, the hour's median sd and worst residual, and
-    the robust spread of the minutes' rates. A line fitted to the means takes up any line
-    taken out, so the residuals read as D alone would; L(D) shows in the rates: their
-    spread less D − L(D) is what feeding the stamps with it would leave the stamp map.
+    line through the means as they came and through the means less (D − L(D)), L(D) as it
+    stood when the minute began and held through it; each minute's robust sd and largest
+    residual, the hour's median sd and worst residual, and the robust spread of the
+    minutes' rates, with how many minutes each rests on. A line fitted to the means takes
+    up the held L(D) exactly, so the residuals are those of the means less D; L(D) shows in
+    the rates, the means' less D plus L(D)'s rate then: their spread is what feeding the
+    stamps with D − L(D) would leave the stamp map. The less-D figure begins once L(D) is
+    fitted, ten minutes into the stream. A second no later on the stamp clock than the one
+    before (the same second again after a stall) is not counted.
 - **With stamps on the free-running clock**, a move of the time base reaches a relation
   through the stamp map rather than the stamps: a remote capture's system time is placed
   on this rig's stamp clock through the line of (stamp clock, system time) pairs over 60 s
