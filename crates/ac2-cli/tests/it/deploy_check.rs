@@ -335,6 +335,40 @@ async fn new_set_aside_files_are_named_unless_allowed() {
     h.shutdown();
 }
 
+/// A deploy whose start set a state file aside as of another format version: the daemon's
+/// new entry is a DIFF in those words, with both versions.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_set_aside_as_another_version_is_named() {
+    if !have_python() {
+        return;
+    }
+    let dirs = Dirs::new();
+    let (h, ep) = dirs.daemon();
+    set_up(&ep, &dirs).await;
+    let (code, text) = dirs.run(&ep, "capture", &[]);
+    assert_eq!(code, 0, "{text}");
+    h.shutdown();
+    let store = dirs.config.join("calibrations.json");
+    let mut j: serde_json::Value = serde_json::from_slice(&std::fs::read(&store).unwrap()).unwrap();
+    let reads = j["version"].as_u64().unwrap();
+    j["version"] = serde_json::json!(reads - 1);
+    std::fs::write(&store, serde_json::to_vec(&j).unwrap()).unwrap();
+
+    let (h, ep) = dirs.daemon();
+    let (code, text) = dirs.run(&ep, "compare", &[]);
+    assert_names(
+        code,
+        &text,
+        "file of another format version the daemon set aside, none → ",
+    );
+    let versions = format!(
+        "\"cause\":{{\"found\":{},\"reads\":{reads},\"type\":\"other_version\"}}",
+        reads - 1
+    );
+    assert_names(code, &text, &versions);
+    h.shutdown();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_unreachable_daemon_is_not_checked_and_fails() {
     if !have_python() {

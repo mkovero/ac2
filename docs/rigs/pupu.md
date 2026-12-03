@@ -104,8 +104,8 @@ binaries in `~/ac2-test/bin`, the previous set in `~/ac2-test/bin.prev`. Wrap ev
    (ids, names, limits), monitor at start, resume stream at start (and the stream it
    reopens), network, the stream, measurement and trace counts and
    which run, each rig meter's log and band log (same file, same header, more rows, a new run
-   number; a new log file or a header change is always a `DIFF`), damaged files the daemon
-   reports, and any new set-aside name in `~/.config/ac2` and `~/.local/share/ac2`
+   number; a new log file or a header change is always a `DIFF`), damaged or other-version
+   files the daemon reports, and any new set-aside name in `~/.config/ac2` and `~/.local/share/ac2`
    (`*.v<N>`, `*.damaged*`, `*.unnamed-<t>`, `*.ended-<t>`, `*.unrestored`, `*.set-aside-<t>`, and
    every entry added to a `*.damaged-files`, `*.unnamed-files` or `*.old-version-files`
    directory). The compare first prints when the capture was taken and by which build; `WARN:

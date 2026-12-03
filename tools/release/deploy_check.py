@@ -20,7 +20,7 @@ import subprocess
 import sys
 
 FORMAT = "ac2-deploy-check"
-VERSION = 3
+VERSION = 4
 
 USAGE = """\
 deploy-check.sh capture <file> [--force] [options] [-- <ac2 global args>]
@@ -64,7 +64,7 @@ STATE_CHECKS = {
     "measurements": "measurements",
     "running": "running measurements",
     "traces": "traces",
-    "damaged-files": "damaged files the daemon reports",
+    "damaged-files": "damaged or other-version files the daemon reports",
 }
 CHECKS = ["proto", "rig-id"] + list(STATE_CHECKS) + DISK_CHECKS
 
@@ -345,6 +345,7 @@ STATE_READERS = {
         canon(
             {
                 "kind": need(d, "kind", STR),
+                "cause": read_cause(d),
                 "path": need(d, "path", STR),
                 "set_aside_as": need(d, "set_aside_as", STR, nullable=True),
                 "reason": need(d, "reason", STR),
@@ -757,12 +758,29 @@ def cmp_traces(r, args, sb, sa):
         r.ok(f"traces: {len(ta)}")
 
 
+def read_cause(d):
+    """Why the daemon did not read a file: `damaged`, or `other_version` with the version
+    found and the one it reads."""
+    t = need(d, "cause.type", STR)
+    if t == "other_version":
+        return {"type": t, "found": need(d, "cause.found", INT), "reads": need(d, "cause.reads", INT)}
+    if t != "damaged":
+        raise Shape(f"`cause.type` is {t!r}, not damaged or other_version")
+    return {"type": t}
+
+
 def cmp_damaged(r, args, sb, sa):
     new = [d for d in sa["damaged-files"] if d not in sb["damaged-files"]]
     for d in new:
-        r.diff("damaged file the daemon reports", "none", short(json.loads(d), 200))
+        v = json.loads(d)
+        what = (
+            "file of another format version the daemon set aside"
+            if v["cause"]["type"] == "other_version"
+            else "damaged file the daemon reports"
+        )
+        r.diff(what, "none", short(v, 200))
     if not new:
-        r.ok(f"no new damaged file reported by the daemon ({len(sa['damaged-files'])} listed)")
+        r.ok(f"no new damaged or other-version file reported by the daemon ({len(sa['damaged-files'])} listed)")
 
 
 COMPARERS = {
