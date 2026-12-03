@@ -312,6 +312,7 @@ fn shutdown_writes_what_is_pending() {
 }
 
 /// A directory that cannot be written shows as a failure with the file system's reason.
+#[cfg(unix)]
 #[test]
 fn an_unwritable_directory_is_reported() {
     use std::os::unix::fs::PermissionsExt;
@@ -348,6 +349,8 @@ fn an_unwritable_directory_is_reported() {
 
 /// A path the autosave cannot even be looked for at (a file where its parent should be)
 /// is not "nothing there": it is reported, and autosave is off for the run.
+// Windows reports a path through a file as not found, which is nothing there.
+#[cfg(unix)]
 #[test]
 fn an_autosave_path_that_cannot_be_looked_at_is_held() {
     let dir = tempfile::tempdir().unwrap();
@@ -375,6 +378,8 @@ fn an_autosave_path_that_cannot_be_looked_at_is_held() {
 
 /// The same with `--no-restore`: no free name is looked for where none can be, the daemon
 /// starts, autosave off for the run.
+// Windows reports a path through a file as not found, which is nothing there.
+#[cfg(unix)]
 #[test]
 fn no_restore_with_a_file_as_parent_starts_held() {
     let dir = tempfile::tempdir().unwrap();

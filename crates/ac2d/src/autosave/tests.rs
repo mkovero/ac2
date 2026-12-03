@@ -271,6 +271,7 @@ fn no_restore_keeps_an_older_unrestored() {
 
 /// A folder that cannot be looked into is not "nothing there": it is set aside whole as
 /// damaged, never written over.
+#[cfg(unix)]
 #[test]
 fn an_unreadable_folder_is_set_aside() {
     use std::os::unix::fs::PermissionsExt;
@@ -308,6 +309,7 @@ fn an_unreadable_folder_is_set_aside() {
 
 /// A dangling link where the autosave goes is not "nothing there", nor moved (a disk not
 /// mounted yet would be cut off for good): left as it is, the folder held for the run.
+#[cfg(unix)]
 #[test]
 fn a_dangling_link_is_held() {
     let root = tempfile::tempdir().expect("tempdir");
@@ -336,6 +338,7 @@ fn a_dangling_link_is_held() {
 }
 
 /// A link to a folder reads as the folder.
+#[cfg(unix)]
 #[test]
 fn a_link_to_a_folder_reads() {
     let root = tempfile::tempdir().expect("tempdir");
@@ -350,6 +353,8 @@ fn a_link_to_a_folder_reads() {
 
 /// A path whose parent is a file can be neither looked at nor set aside: no search for a
 /// free name runs on, and the folder is held.
+// Windows reports a path through a file as not found, which is nothing there.
+#[cfg(unix)]
 #[test]
 fn a_file_as_parent_is_held_at_once() {
     let root = tempfile::tempdir().expect("tempdir");

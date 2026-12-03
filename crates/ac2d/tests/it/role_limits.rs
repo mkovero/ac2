@@ -701,7 +701,6 @@ fn a_viewer_deletes_nothing_and_an_operator_reads_base_names() {
 
 /// The reasons of damaged files' entries and of a failing autosave reach a network client
 /// without the directories the state files lie in; the local pair reads them whole.
-#[cfg(unix)]
 #[test]
 fn a_network_client_reads_no_host_paths_in_reasons() {
     use std::os::unix::fs::PermissionsExt;
