@@ -9,6 +9,9 @@
 
 use std::collections::VecDeque;
 
+use super::hour::Hour;
+pub(crate) use super::hour::HourFigures;
+
 /// D is kept this long: the settle window and the line before it, with room for gaps.
 pub(crate) const RING_S: u64 = 80;
 /// The line a sample is judged against is fitted over this long before it. Long enough that
@@ -70,7 +73,7 @@ fn secs(from: u64, to: u64) -> f64 {
 }
 
 /// Least squares over `pts`; `None` under two points or with no spread in time.
-fn fit(pts: impl Iterator<Item = (u64, f64)> + Clone) -> Option<Line> {
+pub(crate) fn fit(pts: impl Iterator<Item = (u64, f64)> + Clone) -> Option<Line> {
     let t0 = pts.clone().next()?.0;
     let (mut n, mut sx, mut sy, mut sxx, mut sxy) = (0.0, 0.0, 0.0, 0.0, 0.0);
     for (t, d) in pts {
@@ -201,6 +204,7 @@ struct Open {
 /// The detector: D's samples in, the time base's state out.
 #[derive(Debug)]
 pub(crate) struct Detector {
+    hour: Hour,
     ring: VecDeque<Sample>,
     open: Option<Open>,
     /// The line of the [`FIT_S`] before the newest sample, with its scatter, or why none.
@@ -223,6 +227,7 @@ impl Detector {
         // One sample a second, with room for a sampler running a little fast.
         let cap = 2 * RING_S as usize;
         Self {
+            hour: Hour::default(),
             ring: VecDeque::with_capacity(cap),
             open: None,
             steady: Err(CannotTell::FewSamples {
@@ -257,6 +262,7 @@ impl Detector {
         }
         self.newest = Some(at);
         let Some(d) = d else {
+            self.hour.refused(at);
             self.ring.push_back(Sample { at, d: None });
             return None;
         };
@@ -266,6 +272,8 @@ impl Detector {
                 if let Ok((line, scatter)) = self.steady {
                     let bound = (SCATTER_K * scatter).max(FLOOR_NS);
                     let r = d - line.at(at);
+                    // A sample that opens a disturbance is the move, not the line's miss.
+                    self.hour.read(at, (r.abs() <= bound).then_some(r.abs()));
                     if r.abs() > bound {
                         self.open = Some(Open {
                             line,
@@ -286,10 +294,15 @@ impl Detector {
                         self.minutes.clear();
                         self.minute_from = None;
                     }
+                } else {
+                    self.hour.read(at, None);
                 }
                 None
             }
-            Some(o) => self.moving(o, at, d),
+            Some(o) => {
+                self.hour.read(at, None);
+                self.moving(o, at, d)
+            }
         };
         self.ring.push_back(Sample { at, d: Some(d) });
         if self.open.is_none() {
@@ -449,6 +462,12 @@ impl Detector {
             .filter(|h| now.saturating_sub(h.at) <= HOUR_NS)
             .count();
         (n, self.history.back().copied())
+    }
+
+    /// The figures of the hour begun at its first sample, once that hour is over at `at`;
+    /// the next hour then begins.
+    pub(crate) fn take_hour(&mut self, at: u64) -> Option<HourFigures> {
+        self.hour.take(at)
     }
 
     /// The line D is read against: the one before the open disturbance, else the newest.

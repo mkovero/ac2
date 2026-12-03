@@ -717,8 +717,9 @@ fn run(
         }
         if let Some(tb) = &mut time_base
             && tb.tick()
+            && let Some(m) = trace.time_base(|d| tb.trace(d))
         {
-            trace.time_base(|d| tb.trace(d));
+            tb.stamp_miss(m);
         }
         // This wake took the block a spectrum frame waited for.
         let mut took_frame = false;

@@ -831,6 +831,44 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   at all. When it is seen, no stamps are fed while it lasts and the phase re-acquires on its
   return (§3.2); when it is not, the gate above is the detector.
 
+### 4.6 This rig's own time base, measured
+
+Each daemon measures its own time base directly, on the fan-out thread, never in the audio
+callback: D, the kernel's steered clock less its free-running one (`time_base`). D changes
+only when the system time is steered, so a move of the time base is a move of D off its own
+line, read with no audio in it. **Nothing here changes what any relation does**: D is
+measured and printed, so that real moves on the rigs show whether it accounts for what the
+stamps do before anything acts on it.
+
+- **Reads.** D ten times a second (three reads of the clocks' shared page); the detector,
+  the stamp clock and the stamp map's pairs once a second. The detector judges each
+  once-a-second sample against the line of the 16 s before it and opens a disturbance
+  beyond max(4 × scatter, 10 µs). Which clock the block stamps run with is read beside both
+  clocks: the steered one, the free-running one, or not measured.
+- **L(D).** D's long line, least squares over the last ten minutes of once-a-second reads.
+  Were stamps ever fed with D less L(D) taken out, the stamps would hold the free-running
+  clock's time over seconds and glide onto the system time's over that long: ten minutes
+  is both how fast a lasting move of the system time would be taken over and that glide's
+  duration.
+- **The step trace.** Each row of this rig's block stamps around a tracked rig's step gives
+  `stamp`, `wake`, `D` (against the detector's line before any move) and `stamp less D`:
+  each stamp less D − L(D) at its capture time, D read linearly between its ten-a-second
+  reads, against its own line over the step's fitted seconds. The time base moving +x
+  shows as stamp rows of about −x (the rows count + = early). `stamp less D` flat through a
+  ramp of stamp and D: the move is the time base's and removing D removes it; the ramp
+  still in it: the stamps moved on their own. The header gives L(D)'s span and rate.
+- **The hourly row.** `time base, last hour:` gives D's rate and scatter, the worst miss of
+  the 16 s line against the next sample, the spread of the one-minute rates, the refused
+  reads, the moves, which clock the block stamps run with and their drift against each,
+  and, side by side, the robust sd of one-second means of the block stamps against the
+  16 s line before them as they came and with D less L(D) taken out. Where the second is
+  much the smaller, the stamps' scatter is the time base's.
+- **With stamps on the free-running clock**, a move of the time base reaches a relation
+  through the stamp map rather than the stamps: a remote capture's system time is placed
+  on this rig's stamp clock through the line of (stamp clock, system time) pairs over 60 s
+  anchored at the newest (§4.5), so the move enters as that line's ramp and stays at its
+  full size once the window has rolled past it.
+
 ## 5. Audio trim (stage 2)
 
 ### 5.1 What the job exports

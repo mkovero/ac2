@@ -6,11 +6,14 @@
 //! with no audio in it. Neither a peer's view of this rig's stamps nor the stamp map can see
 //! such a move when the stamps and the system time move together; D sees it directly.
 //!
-//! Sampled once a second on the fan-out thread, beside the stamp map's pairs, never in the
-//! audio callback. The state is held here, in the fan-out's [`TimeBase`], for the stream's
+//! Read ten times a second on the fan-out thread, never in the audio callback: the trace of
+//! this rig's block stamps takes D out of them between its reads, and a ramp of a second or
+//! two read once a second leaves a ramp's worth between them. The detector, the stamp clock
+//! and the stamp map's pairs are read once a second as before. The state is held here, in the fan-out's [`TimeBase`], for the stream's
 //! clock report to read. Other OSes are not measured, and say so.
 
 mod detect;
+mod hour;
 mod runs;
 
 use std::collections::VecDeque;
@@ -19,10 +22,23 @@ use std::sync::Arc;
 use ac2_audio::StampClock;
 
 pub(crate) use detect::{Detector, TimeBaseState};
+pub(crate) use hour::StampMiss;
 pub(crate) use runs::{Runs, RunsNotMeasured, StampClockRuns};
 
-/// D is read this often.
+/// The detector, the stamp clock and the stamp map read this often.
 const SAMPLE_NS: u64 = 1_000_000_000;
+/// D alone is read this often, for the trace: three reads of the clocks' shared page, no
+/// system call.
+const FINE_NS: u64 = 100_000_000;
+/// D's ten-a-second reads are kept this long: the trace's depth and a little more.
+const FINE_KEEP_NS: u64 = 45_000_000_000;
+/// D's long line L(D) is fitted over this long. It sets how fast a lasting move of the
+/// system time would be taken over if the stamps were fed with D less L(D) taken out: the
+/// stamps would then hold the free-running clock's time for minutes and glide onto the
+/// system time's over this long, so the same figure is that glide's duration.
+const LONG_NS: u64 = 600_000_000_000;
+/// L(D) is fitted on no fewer than this many seconds.
+const LONG_MIN: usize = 60;
 
 /// D around a step, for the step's trace: each sample's place on the stamp clock and its
 /// residual against the line D is judged by, and that line's rate.
@@ -31,6 +47,11 @@ pub(crate) struct DTrace {
     pub(crate) rate_ppm: Option<f64>,
     /// Stamp clock, ns; D less the line, ns (+: the time base ahead of the line).
     pub(crate) points: Vec<(u64, f64)>,
+    /// L(D): the seconds it was fitted over, and its rate, ppm.
+    pub(crate) long: Option<(f64, f64)>,
+    /// Every read of D (ten a second) on the stamp clock, ns, less L(D), ns: what removing D
+    /// takes out of a stamp at that time.
+    pub(crate) fine: Vec<(u64, f64)>,
 }
 
 /// The fan-out's view of the time base.
@@ -43,6 +64,13 @@ pub(crate) struct TimeBase {
     told_runs: Option<StampClockRuns>,
     /// The stamp clock at each D sample: raw time, stamp clock, ns.
     on_stamps: VecDeque<(u64, u64)>,
+    next_fine: Option<u64>,
+    /// D's reads ten a second: raw time and D, ns.
+    fine: VecDeque<(u64, f64)>,
+    /// D's reads once a second for L(D): raw time and D, ns.
+    long: VecDeque<(u64, f64)>,
+    /// The hour's one-second stamp misses.
+    stamp_hour: hour::StampHour,
 }
 
 impl TimeBase {
@@ -56,27 +84,36 @@ impl TimeBase {
             runs: Runs::new(),
             told_runs: None,
             on_stamps: VecDeque::with_capacity(2 * detect::RING_S as usize),
+            next_fine: None,
+            fine: VecDeque::with_capacity(2 * (FINE_KEEP_NS / FINE_NS) as usize),
+            long: VecDeque::with_capacity(2 * (LONG_NS / SAMPLE_NS) as usize),
+            stamp_hour: hour::StampHour::new(),
         }
     }
 
-    /// Called on every fan-out wake: reads D (and the stamp clock beside both clocks) once a
-    /// second; whether it read.
+    /// Called on every fan-out wake: reads D ten times a second, and once a second the
+    /// stamp clock beside both clocks too; whether it read the once-a-second set.
     pub(crate) fn tick(&mut self) -> bool {
         let Some(now) = os::free_now() else {
             return false;
         };
-        if self.next.is_some_and(|n| now < n) {
+        if !due(&mut self.next_fine, now, FINE_NS) {
             return false;
         }
-        // Keep the cadence; start over after a wait longer than a second.
-        self.next = Some(match self.next {
-            Some(n) if now < n + SAMPLE_NS => n + SAMPLE_NS,
-            _ => now + SAMPLE_NS,
-        });
+        if !due(&mut self.next, now, SAMPLE_NS) {
+            if let (at, Some(d)) = os::read_d() {
+                self.keep_fine(at, d as f64);
+            }
+            return false;
+        }
         let Some(r) = os::read(self.stamps.as_deref()) else {
             return false;
         };
         let at = r.at;
+        if let Some(d) = r.d {
+            self.keep_fine(at, d as f64);
+            keep(&mut self.long, (at, d as f64), LONG_NS);
+        }
         if let Some(told) = self.detector.push(at, r.d.map(|d| d as f64)) {
             told.log(self.detector.last_hour().0);
         }
@@ -94,7 +131,37 @@ impl TimeBase {
             }
             self.tell_runs();
         }
+        if let Some(f) = self.detector.take_hour(at) {
+            let row = hour::text(
+                &f,
+                &self.stamp_hour.take(),
+                self.state(),
+                self.last_hour().0,
+                self.stamp_clock_runs(),
+                self.runs.drifts(),
+            );
+            tracing::info!("{row}");
+        }
         true
+    }
+
+    fn keep_fine(&mut self, at: u64, d: f64) {
+        keep(&mut self.fine, (at, d), FINE_KEEP_NS);
+    }
+
+    /// One second's mean of this rig's block stamps against the line of the seconds before
+    /// it, as the stamps came and with D less L(D) taken out, for the hour's row.
+    pub(crate) fn stamp_miss(&mut self, m: StampMiss) {
+        self.stamp_hour.push(m);
+    }
+
+    /// L(D), once fitted on enough seconds.
+    fn long_line(&self) -> Option<(detect::Line, f64)> {
+        if self.long.len() < LONG_MIN {
+            return None;
+        }
+        let span = self.long.back()?.0.saturating_sub(self.long.front()?.0) as f64 * 1e-9;
+        detect::fit(self.long.iter().copied()).map(|l| (l, span))
     }
 
     /// One journal line when the measured run of the stamp clock changes.
@@ -124,10 +191,6 @@ impl TimeBase {
     }
 
     /// The time base now.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "held for the stream's clock report to carry")
-    )]
     pub(crate) fn state(&self) -> TimeBaseState {
         if os::FREE_RUNNING {
             self.detector.state()
@@ -137,10 +200,6 @@ impl TimeBase {
     }
 
     /// The clock the block stamps run with.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "held for the stream's clock report to carry")
-    )]
     pub(crate) fn stamp_clock_runs(&self) -> StampClockRuns {
         if !os::FREE_RUNNING {
             StampClockRuns::NotMeasured(RunsNotMeasured::NoFreeRunningClock)
@@ -152,10 +211,6 @@ impl TimeBase {
     }
 
     /// Disturbances begun in the last hour, and the newest.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "held for the stream's clock report to carry")
-    )]
     pub(crate) fn last_hour(&self) -> (usize, Option<detect::Disturbance>) {
         self.detector.last_hour()
     }
@@ -163,6 +218,29 @@ impl TimeBase {
     /// D on the stamp clock against its reference line, into `out` (its storage reused).
     pub(crate) fn trace(&self, out: &mut DTrace) {
         out.points.clear();
+        out.fine.clear();
+        let long = self.long_line();
+        out.long = long.map(|(l, span)| (span, l.rate_ppm()));
+        if let Some((l, _)) = long {
+            // A read between the once-a-second ones is put on the stamp clock by the
+            // offset of the newest once-a-second read before it (the first, before those):
+            // that offset moves by the time base's rate, ns per second.
+            let mut on = self.on_stamps.iter().peekable();
+            let mut off = on.peek().map(|&&(t, s)| s as i128 - i128::from(t));
+            for &(at, d) in &self.fine {
+                while let Some(&&(t, s)) = on.peek()
+                    && t <= at
+                {
+                    off = Some(s as i128 - i128::from(t));
+                    on.next();
+                }
+                if let Some(o) = off
+                    && let Ok(s) = u64::try_from(i128::from(at) + o)
+                {
+                    out.fine.push((s, d - l.at(at)));
+                }
+            }
+        }
         let line = self.detector.reference();
         out.rate_ppm = line.map(|l| l.rate_ppm());
         let Some(line) = line else { return };
@@ -176,6 +254,30 @@ impl TimeBase {
             }
         }
     }
+}
+
+/// Whether the cadence held in `next` is due at `now`, moving it on if so; it starts over
+/// after a wait longer than its step.
+fn due(next: &mut Option<u64>, now: u64, step: u64) -> bool {
+    if next.is_some_and(|n| now < n) {
+        return false;
+    }
+    *next = Some(match *next {
+        Some(n) if now < n + step => n + step,
+        _ => now + step,
+    });
+    true
+}
+
+/// `v` pushed onto `ring`, and what is older than `keep_ns` before it dropped.
+fn keep(ring: &mut VecDeque<(u64, f64)>, v: (u64, f64), keep_ns: u64) {
+    while ring
+        .front()
+        .is_some_and(|&(t, _)| v.0.saturating_sub(t) > keep_ns)
+    {
+        ring.pop_front();
+    }
+    ring.push_back(v);
 }
 
 /// One second's reads: raw time (midpoint of the raw reads) and D, ns, and the stamp clock
@@ -292,6 +394,30 @@ mod tests {
         let mut d = DTrace::default();
         tb.trace(&mut d);
         assert!(d.rate_ppm.is_none() && d.points.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod cadence_tests {
+    use super::*;
+
+    /// Ten reads a second keep their cadence through a late wake, and start over after a
+    /// wait longer than a step; the rings keep their span.
+    #[test]
+    fn reads_keep_their_cadence_and_the_rings_their_span() {
+        let mut next = None;
+        let at = |ms: u64| ms * 1_000_000;
+        assert!(due(&mut next, at(0), FINE_NS));
+        assert!(!due(&mut next, at(60), FINE_NS));
+        assert!(due(&mut next, at(130), FINE_NS));
+        assert_eq!(next, Some(at(200)));
+        assert!(due(&mut next, at(900), FINE_NS));
+        assert_eq!(next, Some(at(1_000)));
+        let mut ring = VecDeque::new();
+        for k in 0..1_000u64 {
+            keep(&mut ring, (k * FINE_NS, 0.0), FINE_KEEP_NS);
+        }
+        assert_eq!(ring.len(), 451);
     }
 }
 

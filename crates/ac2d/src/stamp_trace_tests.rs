@@ -158,6 +158,15 @@ fn d_reads_beside_the_stamps_in_their_rows() {
         text.contains("stamps and D moving together = the time base moved"),
         "{text}"
     );
+    // The time base 60 µs ahead (D +60) put the block stamps 60 µs late: rows of −60.
+    assert!(
+        text.contains("the time base moving +x shows as stamp rows of about −x"),
+        "{text}"
+    );
+    assert!(
+        row(&text, "+0.5 s").contains("stamp -60 / -60 / -60"),
+        "{text}"
+    );
     assert!(row(&text, "+0.0 s").ends_with("D +60.0"), "{text}");
     assert!(row(&text, "+1.0 s").ends_with("D +60.0"), "{text}");
     assert!(row(&text, "+2.0 s").ends_with("D +0.0"), "{text}");
@@ -165,6 +174,126 @@ fn d_reads_beside_the_stamps_in_their_rows() {
     assert!(!row(&text, "+0.5 s").contains(" D "), "{text}");
     // One second rows further out take theirs too.
     assert!(row(&text, "-8.0 s").ends_with("D +0.0"), "{text}");
+}
+
+/// A ramp of the time base: +100 µs over 1.5 s from 30 s, held after.
+fn ramp(s: f64) -> f64 {
+    100_000.0 * ((s - 30.0) / 1.5).clamp(0.0, 1.0)
+}
+
+/// D less L(D) read ten times a second from 0 to `to` s, as `d(seconds)`, on the stamp
+/// clock (index `s` s is `s` s + 5 s there).
+fn fine(t: &mut StampTrace, to: f64, d: impl Fn(f64) -> f64) {
+    t.time_base(|dt| {
+        dt.rate_ppm = Some(8.4);
+        dt.long = Some((600.0, 8.4));
+        dt.fine = (0..(to * 10.0) as u32)
+            .map(|k| {
+                let s = f64::from(k) / 10.0 + 0.03;
+                ((s * 1e9) as u64 + 5_000_000_000, d(s))
+            })
+            .collect();
+    });
+}
+
+/// The time base ramped +100 µs and the block stamps with it (late by as much): the stamp
+/// rows read −100 through the ramp and after, `stamp less D` stays flat at 0 within the
+/// reading of D between its reads. D read with the sign flipped, or the stamps moving
+/// alone, leaves the ramp in it.
+#[test]
+fn stamp_less_d_is_flat_through_a_ramp_of_the_time_base() {
+    let mut t = ring();
+    feed(
+        &mut t,
+        0.0,
+        33.5,
+        |s| (ramp(s) as i64, ramp(s) as i64),
+        |_| BlockFlags::NONE,
+    );
+    fine(&mut t, 33.6, ramp);
+    let text = ring_of(&mut t).first(note(30.0, 2.0)).text;
+    assert!(
+        text.contains("L(D) = D's line over the last 600 s, +8.400 ppm"),
+        "{text}"
+    );
+    assert!(
+        text.contains("stamp less D flat through a ramp of stamp and D: the move is the time base's and removing D removes it"),
+        "{text}"
+    );
+    assert!(
+        row(&text, "+2.0 s").contains("stamp -100 / -100 / -100"),
+        "{text}"
+    );
+    assert!(
+        row(&text, "+0.7 s").contains("stamp -53 / -50 / -47"),
+        "{text}"
+    );
+    let less = |text: &str, at: &str| -> f64 {
+        let r = row(text, at);
+        let v = r
+            .split("stamp less D ")
+            .nth(1)
+            .unwrap_or_else(|| panic!("{r}"));
+        v.trim().parse().expect("a number")
+    };
+    for at in [
+        "-8.0 s", "-1.0 s", "+0.0 s", "+0.7 s", "+1.4 s", "+2.0 s", "+3.0 s",
+    ] {
+        assert!(less(&text, at).abs() <= 1.0, "{at}: {text}");
+    }
+    for d in [|s| -ramp(s), |_| 0.0] {
+        let mut t = ring();
+        feed(
+            &mut t,
+            0.0,
+            33.5,
+            |s| (ramp(s) as i64, ramp(s) as i64),
+            |_| BlockFlags::NONE,
+        );
+        fine(&mut t, 33.6, d);
+        let text = ring_of(&mut t).first(note(30.0, 2.0)).text;
+        assert!(less(&text, "+2.0 s").abs() >= 99.0, "{text}");
+    }
+}
+
+/// D between its reads: linear; held a little way past the ends; nothing across a long
+/// gap or far from any read.
+#[test]
+fn d_is_read_linearly_between_its_reads() {
+    let fine = [
+        (1_000_000_000, 0.0),
+        (1_100_000_000, 1_000.0),
+        (4_000_000_000, 0.0),
+    ];
+    assert_eq!(less_d::d_at(&fine, 1_050_000_000), Some(500.0));
+    assert_eq!(less_d::d_at(&fine, 1_100_000_000), Some(1_000.0));
+    assert_eq!(less_d::d_at(&fine, 900_000_000), Some(0.0));
+    assert_eq!(less_d::d_at(&fine, 800_000_000), None);
+    assert_eq!(less_d::d_at(&fine, 2_000_000_000), None);
+    assert_eq!(less_d::d_at(&fine, 4_100_000_000), Some(0.0));
+    assert_eq!(less_d::d_at(&[], 4_100_000_000), None);
+}
+
+/// The newest second against the 16 s line before it: a ramp of the time base of 40 µs
+/// over half a second in it is a miss of tens of µs as the stamps came, and under half a µs
+/// with D taken out; no figure without 12 s of line.
+#[test]
+fn the_seconds_miss_is_the_moves_and_none_less_d() {
+    let mut t = ring();
+    feed(&mut t, 0.0, 10.0, |_| (0, 0), |_| BlockFlags::NONE);
+    assert_eq!(t.time_base(|_| {}), None);
+    let step = |s: f64| 40_000.0 * ((s - 28.9) / 0.5).clamp(0.0, 1.0);
+    feed(
+        &mut t,
+        10.0,
+        20.0,
+        |s| (step(s) as i64, 0),
+        |_| BlockFlags::NONE,
+    );
+    fine(&mut t, 30.1, step);
+    let m = t.time_base(|_| {}).expect("a second");
+    assert!(m.raw_ns > 25_000.0, "{m:?}");
+    assert!(m.less_d_ns.expect("D held").abs() < 500.0, "{m:?}");
 }
 
 /// An xrun inside the window: counted in its row and in the header's window.
@@ -280,7 +409,7 @@ fn the_rings_oldest_block_counts_no_break_of_its_own() {
     let r = ring_of(&mut t);
     let mut rows = [Row::new(-30.0, -29.0)];
     let line = r.fit(note(30.0, 2.0).fit_end).expect("a line");
-    r.fill(&mut rows, &line, note(30.0, 0.0).first);
+    r.fill(&mut rows, &line, None, note(30.0, 0.0).first);
     let mut text = String::new();
     rows[0].text(&mut text);
     assert!(!text.contains("break"), "{text}");
