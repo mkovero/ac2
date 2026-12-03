@@ -570,6 +570,23 @@ fn a_file_of_another_format_is_trouble_in_its_own_words() {
     );
 }
 
+/// Autosave off for the run (its folder held) is trouble, with the daemon's reason.
+#[test]
+fn autosave_off_for_this_run_is_trouble() {
+    let mut st = lone(vec![0]);
+    st.autosave.state = AutosaveState::OffThisRun {
+        reason: "autosave folder of another format; move it away, restart ac2d".into(),
+    };
+    let t = page("pupu", &st, false);
+    assert!(
+        t.contains(
+            "AUTOSAVE\n!          OFF FOR THIS RUN: autosave folder of another format; move it \
+             away, restart ac2d"
+        ),
+        "{t}"
+    );
+}
+
 #[test]
 fn a_stale_local_daemon_says_how_to_restart_it() {
     let st = lone(vec![0]);

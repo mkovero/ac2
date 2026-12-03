@@ -322,7 +322,7 @@ impl RigStore {
                     path.to_owned(),
                     None,
                     (v, VERSION),
-                    format!("left in place and never written over ({e})"),
+                    format!("never written over ({e})"),
                 ));
                 return;
             }

@@ -263,7 +263,7 @@ impl CalStore {
                         path.to_owned(),
                         None,
                         (h.version, VERSION),
-                        "left in place and never written over; the store is empty and \
+                        "never written over; the store is empty and \
                          read-only until the file is moved away and ac2d restarted"
                             .into(),
                     ));

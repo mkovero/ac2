@@ -34,6 +34,19 @@ fn autosave_line() {
         ),
         format!("autosave     FAILED: {reason}")
     );
+    let held = "autosave folder of another format; move it away, restart ac2d";
+    assert_eq!(
+        autosave(
+            &a(
+                AutosaveState::OffThisRun {
+                    reason: held.into()
+                },
+                None
+            ),
+            now
+        ),
+        format!("autosave     OFF FOR THIS RUN: {held}")
+    );
 }
 
 #[test]

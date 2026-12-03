@@ -157,15 +157,17 @@ pub fn log_failure_text(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DamageText {
     /// `FILE DAMAGED · <what>` / `OTHER FORMAT · <what>` (one file, or `<n> files`), or
-    /// `FILES SET ASIDE · <d> damaged, <o> other format` when both. When rig settings gave
+    /// `FILES SET ASIDE · <d> damaged, <o> other format` when both (`FILES NOT READ` when
+    /// any of them could not be moved). When rig settings gave
     /// no max level, `started at −50.0 dBFS` comes second, so a narrow row drops it last.
     pub banner: String,
     /// A [`damaged_file_lines`] line per file, joined by `; `: the banner's right side,
     /// drawn only where the row has room.
     pub detail: String,
-    /// The top bar note, always shown: `1 file set aside` / `3 files set aside`.
+    /// The top bar note, always shown: `1 file set aside` / `3 files set aside`, or
+    /// `… not read` when any of them could not be moved.
     pub note: String,
-    /// The note's hover: every [`damaged_file_lines`] line whole, one per line.
+    /// The note's hover: a [`hover_lines`] line per file, at most [`HOVER_LINES`] lines.
     pub hover: String,
 }
 
@@ -244,6 +246,35 @@ pub fn damaged_file_lines(files: &[DamagedFile]) -> Vec<String> {
         .collect()
 }
 
+/// The most lines the note's hover holds; past it the rest is counted, for `ac2 status`.
+pub const HOVER_LINES: usize = 4;
+
+/// The note's hover: a short line per file, `<what> <name>: other format, kept as <name>`,
+/// `…: damaged, kept as <name>` or `…: not read, still in place`; past [`HOVER_LINES`]
+/// the last line counts the rest (`+3 more · ac2 status`).
+pub fn hover_lines(files: &[DamagedFile]) -> Vec<String> {
+    let line = |d: &DamagedFile| {
+        let what = state_file_name(d.kind);
+        let name = file_name(&d.path);
+        let done = match (d.cause, d.set_aside_as.as_deref()) {
+            (_, None) => "not read, still in place".to_owned(),
+            (SetAsideCause::Damaged, Some(a)) => format!("damaged, kept as {}", file_name(a)),
+            (SetAsideCause::OtherVersion { .. }, Some(a)) => {
+                format!("other format, kept as {}", file_name(a))
+            }
+        };
+        let full = format!("{what} {name}: {done}");
+        shorten(&full, 80)
+    };
+    if files.len() <= HOVER_LINES {
+        return files.iter().map(line).collect();
+    }
+    let shown = HOVER_LINES - 1;
+    let mut out: Vec<String> = files[..shown].iter().map(line).collect();
+    out.push(format!("+{} more · ac2 status", files.len() - shown));
+    out
+}
+
 /// The banner for the files not read at start, or `None` when the daemon started on sound
 /// files of its own format. It stays until the daemon restarts: what was lost (a trace, a
 /// log, a setting, the max level) is for the operator to check, whenever they next look.
@@ -258,10 +289,13 @@ pub fn damage_text(files: &[DamagedFile]) -> Option<DamageText> {
         [one] => state_file_name(one.kind).to_owned(),
         many => format!("{} files", many.len()),
     };
+    // A file left where it was is not said to be set aside.
+    let all_moved = files.iter().all(|d| d.set_aside_as.is_some());
     let head = match (damaged, other) {
         (_, 0) => "FILE DAMAGED",
         (0, _) => "OTHER FORMAT",
-        _ => "FILES SET ASIDE",
+        _ if all_moved => "FILES SET ASIDE",
+        _ => "FILES NOT READ",
     };
     let what = match (damaged, other) {
         (d, o) if d > 0 && o > 0 => format!("{d} damaged, {o} other format"),
@@ -277,11 +311,13 @@ pub fn damage_text(files: &[DamagedFile]) -> Option<DamageText> {
     Some(DamageText {
         banner,
         detail: lines.join("; "),
-        note: match files.len() {
-            1 => "1 file set aside".to_owned(),
-            n => format!("{n} files set aside"),
+        note: match (files.len(), all_moved) {
+            (1, true) => "1 file set aside".to_owned(),
+            (n, true) => format!("{n} files set aside"),
+            (1, false) => "1 file not read".to_owned(),
+            (n, false) => format!("{n} files not read"),
         },
-        hover: lines.join("\n"),
+        hover: hover_lines(files).join("\n"),
     })
 }
 
@@ -369,7 +405,10 @@ mod tests {
                     · kept as rig.json.v16";
         assert_eq!(t.detail, line);
         assert_eq!(t.note, "1 file set aside");
-        assert_eq!(t.hover, line);
+        assert_eq!(
+            t.hover,
+            "rig settings rig.json: other format, kept as rig.json.v16"
+        );
         let autosave = other(
             StateFile::Autosave,
             "/home/m/.local/share/ac2/autosave",
@@ -391,7 +430,7 @@ mod tests {
             (2, 1),
             "left on disk, not in the plan library",
         );
-        let lines = damaged_file_lines(&[autosave.clone(), cal, plan]);
+        let lines = damaged_file_lines(&[autosave.clone(), cal.clone(), plan.clone()]);
         assert_eq!(
             lines,
             [
@@ -422,10 +461,35 @@ mod tests {
             start_max_level: None,
             at: WallNs(1),
         };
+        // One never moved: not read, not set aside.
+        let held = damage_text(&[torn.clone(), autosave.clone(), rig.clone()]).expect("text");
         assert_eq!(
-            damage_text(&[torn, autosave, rig]).expect("text").banner,
+            held.banner,
+            "FILES NOT READ · started at −50.0 dBFS · 1 damaged, 2 other format"
+        );
+        assert_eq!(held.note, "3 files not read");
+        let moved = DamagedFile {
+            set_aside_as: Some("working.json.damaged-1".into()),
+            ..torn.clone()
+        };
+        let all = damage_text(&[moved.clone(), autosave.clone(), rig.clone()]).expect("text");
+        assert_eq!(
+            all.banner,
             "FILES SET ASIDE · started at −50.0 dBFS · 1 damaged, 2 other format"
         );
+        assert_eq!(all.note, "3 files set aside");
+        assert_eq!(
+            hover_lines(&[moved.clone(), cal.clone(), plan.clone(), torn.clone()]),
+            [
+                "working state working.json: damaged, kept as working.json.damaged-1",
+                "calibrations calibrations.json: not read, still in place",
+                "plan file hall.json: not read, still in place",
+                "working state working.json: not read, still in place",
+            ]
+        );
+        let five = hover_lines(&[moved, cal, plan, torn, autosave]);
+        assert_eq!(five.len(), HOVER_LINES);
+        assert_eq!(five[3], "+2 more · ac2 status");
         assert_eq!(set_aside_label(SetAsideCause::Damaged), "damaged");
         assert_eq!(
             set_aside_label(SetAsideCause::OtherVersion { found: 1, reads: 2 }),

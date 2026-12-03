@@ -261,6 +261,44 @@ fn every_hover_is_short() {
         ),
     ));
 
+    // The files not read at start: long names, every cause, more than the hover holds.
+    let long = "/home/op/.local/share/ac2/autosave/spl/12-1796315755586957516-front-of-house.csv";
+    let file = |kind, cause, aside: Option<&str>| ac2_proto::model::DamagedFile {
+        kind,
+        cause,
+        path: long.into(),
+        set_aside_as: aside.map(|a| format!("{long}.{a}")),
+        reason: "no max level read: this start began at −50.0 dBFS".into(),
+        start_max_level: None,
+        at: WallNs(0),
+    };
+    let other = ac2_proto::model::SetAsideCause::OtherVersion {
+        found: 16,
+        reads: 18,
+    };
+    let damaged = ac2_proto::model::SetAsideCause::Damaged;
+    use ac2_proto::model::StateFile;
+    let files = [
+        file(StateFile::SplLog, other, Some("v16-1796315755")),
+        file(StateFile::RigLogs, damaged, Some("damaged-1796315755")),
+        file(StateFile::Autosave, other, None),
+        file(StateFile::AuthorizedClients, damaged, None),
+        file(StateFile::BandLog, other, Some("v16")),
+    ];
+    for n in 1..=files.len() {
+        let t = crate::autosave::damage_text(&files[..n]).expect("text");
+        check(&format!("{n} files not read"), &t.hover);
+    }
+    let off = ac2_proto::model::Autosave {
+        state: ac2_proto::model::AutosaveState::OffThisRun {
+            reason: "autosave folder not moved (--no-restore); move it, restart ac2d".into(),
+        },
+        saved_at: None,
+        log_failures: Vec::new(),
+    };
+    let l = crate::autosave::autosave_label(&off, WallNs(0), Default::default()).expect("label");
+    check("autosave off this run", &l.detail);
+
     for (what, text) in &tips {
         check(what, text);
     }

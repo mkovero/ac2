@@ -231,8 +231,7 @@ pub fn events() -> Vec<Event> {
             113,
             Change::Autosave(Autosave {
                 state: AutosaveState::OffThisRun {
-                    reason: "autosave folder of another format; move it away, restart ac2d"
-                        .into(),
+                    reason: "autosave folder of another format; move it away, restart ac2d".into(),
                 },
                 saved_at: None,
                 log_failures: Vec::new(),

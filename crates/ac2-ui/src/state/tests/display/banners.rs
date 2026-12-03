@@ -383,8 +383,6 @@ fn a_file_of_another_format_shows_a_banner() {
     assert_eq!(note.note, "1 file set aside");
     assert_eq!(
         note.hover,
-        "rig settings rig.json set aside: written by format 16, this build reads 18; no max \
-         level read: this start began at −50.0 dBFS; the rig meters are gone · kept as \
-         rig.json.v16"
+        "rig settings rig.json: other format, kept as rig.json.v16"
     );
 }

@@ -1,5 +1,5 @@
 //! A state file of another format version that cannot be renamed aside (its directory
-//! read-only): left in place and never written over, and the entry says so and what the
+//! read-only): never written over, and the entry says so and what the
 //! run is held to.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used)]
@@ -80,12 +80,7 @@ fn rig_settings_of_another_version_that_cannot_be_set_aside() {
     assert_eq!(d.path, shown(&file));
     assert_eq!(d.set_aside_as, None);
     assert_eq!(d.start_max_level, Some(Dbfs(-50.0)));
-    assert!(
-        d.reason
-            .starts_with("left in place and never written over ("),
-        "{}",
-        d.reason
-    );
+    assert!(d.reason.starts_with("never written over ("), "{}", d.reason);
     assert!(
         d.reason.contains(&format!(
             "); no max level read: this start began at −50.0 dBFS, and it cannot be raised \
@@ -133,7 +128,7 @@ fn a_calibration_store_of_another_version_that_cannot_be_set_aside() {
     assert_eq!(d.set_aside_as, None);
     assert_eq!(
         d.reason,
-        "left in place and never written over; the store is empty and read-only until the \
+        "never written over; the store is empty and read-only until the \
          file is moved away and ac2d restarted"
     );
     assert!(st.mics.is_empty(), "{:?}", st.mics);
@@ -253,9 +248,9 @@ impl Seeded {
     }
 }
 
-const AUTOSAVE_HELD: &str = "started with an empty session; left in place and never written over; the session is not \
+const AUTOSAVE_HELD: &str = "started with an empty session; never written over; the session is not \
      autosaved until the folder is moved away and ac2d restarted";
-const RIG_LOGS_HELD: &str = "the rig meters' logs and Leq windows start anew; left in place and never written over; \
+const RIG_LOGS_HELD: &str = "the rig meters' logs and Leq windows start anew; never written over; \
      the rig meters meter without a log, their Leq windows not kept across a restart, until \
      the folder is moved away and ac2d restarted";
 
@@ -361,7 +356,7 @@ fn no_restore_with_an_autosave_that_cannot_be_moved_is_held() {
 }
 
 /// The rig meters' log folder of another session format version that cannot be renamed
-/// aside: left in place and never written over. The rig meter comes from the rig settings
+/// aside: never written over. The rig meter comes from the rig settings
 /// and meters, without a log on disk for the run, and the entry says so.
 #[test]
 fn rig_logs_of_another_version_that_cannot_be_set_aside() {
