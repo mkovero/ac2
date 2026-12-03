@@ -400,6 +400,90 @@ async fn a_file_set_aside_as_another_version_is_named() {
     h.shutdown();
 }
 
+/// Marks `dir` read-only until dropped; `None` where that does not stop a write (root).
+#[cfg(unix)]
+struct ReadOnly(PathBuf);
+
+#[cfg(unix)]
+impl ReadOnly {
+    fn new(dir: &Path) -> Option<Self> {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let g = Self(dir.to_owned());
+        let probe = dir.join(".probe");
+        if std::fs::write(&probe, b"").is_ok() {
+            let _ = std::fs::remove_file(probe);
+            return None;
+        }
+        Some(g)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for ReadOnly {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+    }
+}
+
+/// One less than the `version` of the JSON file at `p`, written back; the version it had.
+fn older(p: &Path) -> u64 {
+    let mut j: serde_json::Value = serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap();
+    let v = j["version"].as_u64().unwrap();
+    j["version"] = serde_json::json!(v - 1);
+    std::fs::write(p, serde_json::to_vec(&j).unwrap()).unwrap();
+    v
+}
+
+/// A deploy whose new format was expected but whose files could not be set aside (their
+/// folders refuse changes): the calibration store is named as not set aside, never `ok`,
+/// and the autosave off for the run is named too.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_expected_format_left_in_place_is_named() {
+    if !have_python() {
+        return;
+    }
+    let dirs = Dirs::new();
+    let (h, ep) = dirs.daemon();
+    set_up(&ep, &dirs).await;
+    let (code, text) = dirs.run(&ep, "capture", &[]);
+    assert_eq!(code, 0, "{text}");
+    h.shutdown();
+    let cal = older(&dirs.config.join("calibrations.json")).to_string();
+    let session = older(&dirs.data.join("autosave/session.json")).to_string();
+    let (Some(_config), Some(_data)) = (ReadOnly::new(&dirs.config), ReadOnly::new(&dirs.data))
+    else {
+        return;
+    };
+    let (h, ep) = dirs.daemon();
+    let expect = [
+        "--expect-cal-format",
+        &cal,
+        "--expect-session-format",
+        &session,
+    ];
+    let (code, text) = dirs.run(&ep, "compare", &expect);
+    let store = dirs.config.join("calibrations.json");
+    assert_names(
+        code,
+        &text,
+        &format!(
+            "calibrations {} of format {} could not be set aside, none → ",
+            store.display(),
+            cal.parse::<u64>().unwrap() - 1
+        ),
+    );
+    assert!(!has_line(&text, "ok", "calibrations "), "{text}");
+    assert_names(
+        code,
+        &text,
+        " → off_this_run (autosave folder of another format; move it away, restart ac2d)",
+    );
+    h.shutdown();
+}
+
 /// A capture from a daemon before PROTO 113, whose entries carry no `cause`: the check is
 /// not checked, saying why, never an `ok` or a DIFF it cannot tell.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

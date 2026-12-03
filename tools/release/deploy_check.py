@@ -67,6 +67,7 @@ STATE_CHECKS = {
     "running": "running measurements",
     "traces": "traces",
     "damaged-files": "damaged or other-version files the daemon reports",
+    "autosave": "autosave",
 }
 CHECKS = ["proto", "rig-id"] + list(STATE_CHECKS) + DISK_CHECKS
 
@@ -355,6 +356,11 @@ STATE_READERS = {
         )
         for d in items(st, "rig.damaged_files")
     ),
+    "autosave": lambda st: {
+        "type": need(st, "autosave.state.type", STR),
+        "reason": need(st, "autosave.state.reason", STR) if need(st, "autosave.state.type", STR)
+        in ("failed", "off_this_run") else None,
+    },
     # Which meters the daemon keeps an SPL log for: the rig-logs manifest must name each
     # rig meter among them.
     "spl-logs": lambda st: sorted(str(need(s, "meas", INT)) for s in items(st, "spl_logs")),
@@ -764,8 +770,8 @@ def read_cause(d):
     """Why the daemon did not read a file: `damaged`, or `other_version` with the version
     found and the one it reads."""
     if isinstance(d, dict) and "cause" not in d:
-        # Before PROTO 113 the daemon did not say why: a damaged file and one of another
-        # format version read alike, so a new entry cannot be told expected or not.
+        # Without a cause a damaged file and one of another format version read alike, so a
+        # new entry cannot be told expected or not.
         raise Shape(
             "an entry without `cause` (a daemon before PROTO 113, which does not say whether "
             "a file was damaged or of another format version); across the deploy that brings "
@@ -796,7 +802,17 @@ def cmp_damaged(r, args, sb, sa):
         other = cause["type"] == "other_version"
         flag, attr = EXPECT_FORMAT.get(v["kind"], (None, None))
         expected = getattr(args, attr) if attr else None
-        if other and expected is not None and cause["reads"] == expected:
+        expected_here = other and expected is not None and cause["reads"] == expected
+        if expected_here and v["set_aside_as"] is None:
+            # Expected to be set aside, but left where it was: the daemon holds it and runs
+            # without what it would have written there.
+            r.diff(
+                f"{v['kind']} {v['path']} of format {cause['found']} could not be set aside",
+                "none",
+                short(v["reason"], 200),
+            )
+            continue
+        if expected_here:
             r.ok(
                 f"{v['kind']} {v['path']} set aside as format {cause['found']}, this build "
                 f"reads {cause['reads']} (expected by {flag} {expected})"
@@ -815,6 +831,15 @@ def cmp_damaged(r, args, sb, sa):
         r.ok(f"no new damaged or other-version file reported by the daemon ({len(sa['damaged-files'])} listed)")
 
 
+def cmp_autosave(r, args, sb, sa):
+    b, a = sb["autosave"], sa["autosave"]
+    # Off for the run (its folder not out of the way) or failing: the session is not kept.
+    if a["type"] in ("off_this_run", "failed"):
+        r.diff("autosave", b["type"], f"{a['type']} ({a['reason']})")
+    else:
+        r.ok(f"autosave {a['type']}")
+
+
 COMPARERS = {
     "max-level": cmp_max_level,
     "bound": cmp_bound,
@@ -828,6 +853,7 @@ COMPARERS = {
     "running": cmp_running,
     "traces": cmp_traces,
     "damaged-files": cmp_damaged,
+    "autosave": cmp_autosave,
 }
 
 
