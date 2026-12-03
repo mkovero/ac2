@@ -14,6 +14,7 @@ mod frames;
 mod remote;
 mod replies;
 mod sim;
+mod spl;
 mod state;
 mod traces;
 
@@ -31,7 +32,8 @@ pub use sim::{
     sim_fit_kept, sim_fit_request, sim_map_request, sim_map_state, sim_request, sim_running,
     sim_state,
 };
+pub use spl::{band_leq_config, spl_config, spl_measurement};
 pub use state::{
-    band_leq_config, clocks, plan, recording_run, server_info, server_info_fixed, server_info_off,
-    server_summary, spl_config, spl_measurement, state, walk,
+    clocks, plan, recording_run, server_info, server_info_fixed, server_info_off, server_summary,
+    state, walk,
 };
