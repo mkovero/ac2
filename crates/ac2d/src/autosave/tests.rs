@@ -377,7 +377,9 @@ fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 #[test]
 fn a_linked_folder_of_another_version_is_set_aside_where_it_lies() {
     let root = tempfile::tempdir().expect("tempdir");
-    let disk = root.path().join("disk");
+    // The set-aside names the target by its canonical path, and a temp dir may itself lie
+    // behind a link.
+    let disk = root.path().canonicalize().expect("root").join("disk");
     let real = disk.join("autosave-here");
     write(&real, &data(1), &[]).expect("first");
     let m = real.join(session::MANIFEST);
@@ -465,7 +467,9 @@ fn a_link_to_an_empty_folder_is_nothing_to_set_aside() {
 #[test]
 fn a_damaged_linked_folder_is_set_aside_where_it_lies() {
     let root = tempfile::tempdir().expect("tempdir");
-    let disk = root.path().join("disk");
+    // The set-aside names the target by its canonical path, and a temp dir may itself lie
+    // behind a link.
+    let disk = root.path().canonicalize().expect("root").join("disk");
     let real = disk.join("autosave-here");
     write(&real, &data(1), &[]).expect("first");
     let m = real.join(session::MANIFEST);
