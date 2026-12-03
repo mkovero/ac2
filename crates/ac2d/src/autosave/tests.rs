@@ -235,7 +235,7 @@ fn no_restore_moves_the_autosave_aside() {
     let root = tempfile::tempdir().expect("tempdir");
     let dir = root.path().join("autosave");
     write(&dir, &data(1), &[]).expect("first");
-    skip_restore(&dir);
+    assert_eq!(skip_restore(&dir), Ok(()));
     assert!(!dir.exists());
     assert!(
         root.path()
@@ -252,9 +252,9 @@ fn no_restore_keeps_an_older_unrestored() {
     let root = tempfile::tempdir().expect("tempdir");
     let dir = root.path().join("autosave");
     write(&dir, &data(1), &[]).expect("first");
-    assert!(skip_restore(&dir));
+    assert_eq!(skip_restore(&dir), Ok(()));
     write(&dir, &data(2), &[]).expect("second");
-    assert!(skip_restore(&dir));
+    assert_eq!(skip_restore(&dir), Ok(()));
     let mut names: Vec<_> = fs::read_dir(root.path())
         .expect("root")
         .flatten()
@@ -306,23 +306,65 @@ fn an_unreadable_folder_is_set_aside() {
     assert!(!dir.exists());
 }
 
-/// A dangling link where the autosave goes is not "nothing there": it is set aside, and
-/// what it points at never written.
+/// A dangling link where the autosave goes is not "nothing there", nor moved (a disk not
+/// mounted yet would be cut off for good): left as it is, the folder held for the run.
 #[test]
-fn a_dangling_link_is_set_aside() {
+fn a_dangling_link_is_held() {
     let root = tempfile::tempdir().expect("tempdir");
     let dir = root.path().join("autosave");
     let gone = root.path().join("elsewhere");
     std::os::unix::fs::symlink(&gone, &dir).expect("link");
     let r = restore(&dir);
     assert!(r.restored.is_none());
+    assert_eq!(r.held, Some(Held::Dangling));
     let [d] = r.damage.as_slice() else {
         panic!("{}", r.damage.len())
     };
-    let to = d.set_aside_as.clone().expect("set aside");
-    assert_eq!(fs::read_link(&to).expect("the link"), gone);
-    assert!(fs::symlink_metadata(&dir).is_err());
+    assert_eq!(d.set_aside_as, None);
+    assert!(
+        d.reason.starts_with("a link to nothing, left as it is; "),
+        "{}",
+        d.reason
+    );
+    assert_eq!(fs::read_link(&dir).expect("the link"), gone);
     assert!(!gone.exists());
+    assert_eq!(
+        skip_restore(&dir),
+        Err("autosave path is a link to nothing; fix it, restart ac2d".into())
+    );
+    assert_eq!(fs::read_link(&dir).expect("the link"), gone);
+}
+
+/// A link to a folder reads as the folder.
+#[test]
+fn a_link_to_a_folder_reads() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let real = root.path().join("elsewhere");
+    write(&real, &data(1), &[]).expect("first");
+    let dir = root.path().join("autosave");
+    std::os::unix::fs::symlink(&real, &dir).expect("link");
+    let r = restore(&dir);
+    assert!(r.restored.is_some());
+    assert!(r.damage.is_empty() && r.held.is_none());
+}
+
+/// A path whose parent is a file can be neither looked at nor set aside: no search for a
+/// free name runs on, and the folder is held.
+#[test]
+fn a_file_as_parent_is_held_at_once() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let file = root.path().join("blocker");
+    fs::write(&file, b"").expect("file");
+    let dir = file.join("autosave");
+    assert_eq!(set_aside(&dir, "unrestored"), None);
+    assert_eq!(
+        skip_restore(&dir),
+        Err("autosave path unusable (not a directory); fix it, restart ac2d".into())
+    );
+    assert_eq!(
+        restore(&dir).held,
+        Some(Held::CannotLook(io::ErrorKind::NotADirectory))
+    );
 }
 
 /// A meter with a day of log runs for an hour of simulated minutes, each minute's rows

@@ -267,6 +267,65 @@ fn damaged_rig_logs_without_rig_meters_are_set_aside() {
     );
 }
 
+/// Rig logs of this version on a start with no rig meter (the rig settings gone): the logs
+/// of meters that no longer exist are set aside, never swept by the writes a meter made
+/// later asks for (the second of which no longer keeps the manifest read at start).
+#[test]
+fn logs_of_meters_gone_are_set_aside_not_swept() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    provision_rig_meter(dir, with_bands(rig_meter("Stage")));
+    let logs = dir.join("rig-logs");
+    let l = log_with_bands(dir, "set-aside-gone-seed", &logs, RIG_METER);
+    let mut files = vec![std::fs::read(logs.join(&l.file)).unwrap()];
+    files.extend(l.companions.iter().map(|(_, b)| b.clone()));
+    std::fs::remove_file(dir.join("rig.json")).unwrap();
+
+    let (h, _backend) = start("set-aside-gone", dir, false);
+    let (mut c, sub) = connect(&h, &[]);
+    for name in ["One", "Two"] {
+        c.ok(Command::MeasCreate {
+            config: rig_meter(name),
+        });
+        let deadline = Instant::now() + T;
+        while !ac2_traces::session::read_manifest(&logs)
+            .is_ok_and(|m| m.measurements.iter().any(|m| m.config.name == name))
+        {
+            assert!(Instant::now() < deadline, "{name} never written");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    drop((c, sub));
+    h.shutdown();
+    let mut found = Vec::new();
+    let mut walk = vec![dir.to_owned()];
+    while let Some(d) = walk.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk.push(p);
+            } else if let Ok(b) = std::fs::read(&p) {
+                found.push((p, b));
+            }
+        }
+    }
+    for bytes in &files {
+        let at: Vec<_> = found
+            .iter()
+            .filter(|(_, b)| b == bytes)
+            .map(|(p, _)| p)
+            .collect();
+        let [p] = at.as_slice() else {
+            panic!("{} copies kept: {at:?}", at.len())
+        };
+        assert!(
+            p.to_string_lossy().contains(".unnamed-"),
+            "kept under a set-aside name: {}",
+            p.display()
+        );
+    }
+}
+
 /// A meter config with band Leq, so that its log has a band log beside it.
 fn with_bands(mut config: MeasConfig) -> MeasConfig {
     if let MeasKind::Spl { config } = &mut config.kind {

@@ -61,6 +61,39 @@ impl Control {
         }
     }
 
+    /// Files left in place at start that a write's retry set aside since: their entries
+    /// say where they went.
+    pub(super) fn note_late_set_asides(&mut self) {
+        let dirs: Vec<std::path::PathBuf> = [
+            self.autosave.as_ref().map(|a| a.dir.clone()),
+            self.rig_logs_dir(),
+            self.autosave
+                .as_ref()
+                .map(|a| super::working::replaced_dir(&a.dir)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let refs: Vec<&std::path::Path> = dirs.iter().map(|d| d.as_path()).collect();
+        let late = autosave::unmoved::take_late(&refs);
+        if late.is_empty() {
+            return;
+        }
+        self.commit_rig(|r| {
+            for (from, to) in &late {
+                let from = from.display().to_string();
+                for d in r
+                    .damaged_files
+                    .iter_mut()
+                    .filter(|d| d.path == from && d.set_aside_as.is_none())
+                {
+                    d.set_aside_as = Some(to.display().to_string());
+                    d.reason = autosave::set_aside_later(&d.reason);
+                }
+            }
+        });
+    }
+
     /// No autosave this run: its folder is not out of the way and is not this run's to
     /// write. Drops the autosaver, whose writer has written nothing yet.
     fn hold_autosave(&mut self, reason: &str) {
@@ -83,10 +116,8 @@ impl Control {
         };
         self.clear_staging();
         if !self.restore {
-            if !autosave::skip_restore(&dir) {
-                self.hold_autosave(
-                    "autosave folder not moved (--no-restore); move it, restart ac2d",
-                );
+            if let Err(why) = autosave::skip_restore(&dir) {
+                self.hold_autosave(&why);
             }
             self.start_working(false);
             return;
@@ -103,12 +134,7 @@ impl Control {
             self.note_damage(d);
         }
         if let Some(h) = held {
-            self.hold_autosave(match h {
-                autosave::Held::OtherVersion => {
-                    "autosave folder of another format; move it away, restart ac2d"
-                }
-                autosave::Held::Damaged => "autosave folder unreadable; move it away, restart ac2d",
-            });
+            self.hold_autosave(&h.autosave_reason());
             self.start_working(false);
             return;
         }
@@ -198,7 +224,7 @@ impl Control {
                 d.log();
                 self.note_damage(d);
                 if held {
-                    self.hold_autosave("autosave folder unreadable; move it away, restart ac2d");
+                    self.hold_autosave("autosave not usable; move it away, restart ac2d");
                 }
                 self.start_working(false);
             }

@@ -362,10 +362,31 @@ fn an_autosave_path_that_cannot_be_looked_at_is_held() {
     assert_eq!(d.kind, StateFile::Autosave);
     assert_eq!(d.set_aside_as, None);
     assert!(d.reason.contains("Not a directory"), "{}", d.reason);
-    assert!(
-        matches!(st.autosave.state, AutosaveState::OffThisRun { .. }),
-        "{:?}",
-        st.autosave.state
+    assert_eq!(
+        st.autosave.state,
+        AutosaveState::OffThisRun {
+            reason: "autosave path unusable (not a directory); fix it, restart ac2d".into()
+        }
+    );
+    assert_eq!(std::fs::read(&blocker).unwrap(), b"");
+    drop((c, sub));
+    h.shutdown();
+}
+
+/// The same with `--no-restore`: no free name is looked for where none can be, the daemon
+/// starts, autosave off for the run.
+#[test]
+fn no_restore_with_a_file_as_parent_starts_held() {
+    let dir = tempfile::tempdir().unwrap();
+    let blocker = dir.path().join("blocker");
+    std::fs::write(&blocker, b"").unwrap();
+    let (h, _backend) = start("autosave-blocked-no-restore", &blocker, false);
+    let (mut c, sub) = connect(&h, &[]);
+    assert_eq!(
+        c.state().autosave.state,
+        AutosaveState::OffThisRun {
+            reason: "autosave path unusable (not a directory); fix it, restart ac2d".into()
+        }
     );
     assert_eq!(std::fs::read(&blocker).unwrap(), b"");
     drop((c, sub));

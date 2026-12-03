@@ -36,7 +36,7 @@
 mod kept;
 mod rig_logs;
 mod spl_files;
-mod unmoved;
+pub(crate) mod unmoved;
 
 use std::fs;
 use std::io;
@@ -115,7 +115,21 @@ pub(crate) fn set_aside(p: &Path, tag: &str) -> Option<PathBuf> {
     let mut to = sibling(p, "", &format!(".{tag}"));
     let t = crate::util::wall_ns() / 1_000_000_000;
     let mut n = 1;
-    while !matches!(present(&to), Ok(false)) {
+    // A name that cannot be looked at (its directory hidden, or not a directory) is never
+    // free; nor is any other there, so the search ends.
+    loop {
+        match present(&to) {
+            Ok(false) => break,
+            Ok(true) if n <= FREE_NAME_TRIES => {}
+            Ok(true) => {
+                tracing::warn!("cannot set {} aside: no free name", p.display());
+                return None;
+            }
+            Err(e) => {
+                tracing::warn!("cannot set {} aside: {e}", p.display());
+                return None;
+            }
+        }
         to = match n {
             1 => sibling(p, "", &format!(".{tag}-{t}")),
             _ => sibling(p, "", &format!(".{tag}-{t}-{n}")),
@@ -131,13 +145,19 @@ pub(crate) fn set_aside(p: &Path, tag: &str) -> Option<PathBuf> {
     }
 }
 
+/// Names [`set_aside`] tries past the first before it gives up.
+const FREE_NAME_TRIES: u32 = 1000;
+
 /// Moves the autosave out of the way for a `--no-restore` start: to `<dir>.unrestored`
 /// (`.unrestored-<time>` when that is taken: an older one is kept), so that the work is
-/// still on disk (`session load <path>`). Whether `dir` is out of the way (or was never
-/// there): when not, it is not this run's to write.
-pub(crate) fn skip_restore(dir: &Path) -> bool {
-    if matches!(present(dir), Ok(false)) {
-        return true;
+/// still on disk (`session load <path>`). `Err` when `dir` is not out of the way and so not
+/// this run's to write: why, for autosave off this run. A dangling link stays as it is.
+pub(crate) fn skip_restore(dir: &Path) -> Result<(), String> {
+    unmoved::clear(dir);
+    match at(dir) {
+        At::Nothing => return Ok(()),
+        At::Something => {}
+        At::Held(h, _) => return Err(h.autosave_reason()),
     }
     match set_aside(dir, "unrestored") {
         Some(to) => {
@@ -145,14 +165,43 @@ pub(crate) fn skip_restore(dir: &Path) -> bool {
                 "autosave not restored (--no-restore); it is kept in {}",
                 to.display()
             );
-            true
+            Ok(())
         }
         None => {
             tracing::warn!(
                 "autosave not restored (--no-restore) and left in place; not written this run"
             );
-            false
+            Err("autosave folder not moved (--no-restore); move it, restart ac2d".into())
         }
+    }
+}
+
+/// What is at a session folder's path before it is read.
+enum At {
+    Nothing,
+    Something,
+    /// Left as it is, unread: a link to nothing (a disk not mounted yet would be cut off
+    /// for good were the link moved), or a path that cannot be looked at. Why, for its
+    /// entry.
+    Held(Held, String),
+}
+
+fn at(dir: &Path) -> At {
+    let cannot = |e: io::Error| {
+        let why = format!("cannot be looked at ({e})");
+        At::Held(Held::CannotLook(e.kind()), why)
+    };
+    match fs::symlink_metadata(dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => At::Nothing,
+        Err(e) => cannot(e),
+        Ok(m) if m.is_symlink() => match fs::metadata(dir) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                At::Held(Held::Dangling, "a link to nothing, left as it is".into())
+            }
+            Err(e) => cannot(e),
+            Ok(_) => At::Something,
+        },
+        Ok(_) => At::Something,
     }
 }
 
@@ -328,17 +377,13 @@ pub(crate) fn set_dropped_aside(dir: &Path, dropped: Vec<Dropped>) -> Vec<Damage
             let from = dir.join(&d.file);
             let moved = move_aside(dir, &d.file, into, &tag);
             let (set_aside_as, what) = match moved {
-                Ok(to) => (Some(to), "left out"),
-                Err(_) if !from.exists() => (None, "left out"),
+                Ok(to) => (Some(to), "left out".to_owned()),
+                Err(_) if !from.exists() => (None, "left out".to_owned()),
                 // Renaming it where it lies failed: its folder refuses changes, and so the
                 // sweep's removal of a file no manifest names. The meter starts a new file.
                 Err(e) => {
                     tracing::warn!("cannot set {} aside: {e}", from.display());
-                    (
-                        None,
-                        "left out; it could not be moved or renamed and stays where it is while \
-                         its folder refuses changes",
-                    )
+                    (None, "left out; ".to_owned() + STAYS)
                 }
             };
             let what = match d.kind {
@@ -420,7 +465,54 @@ pub(crate) enum Held {
     OtherVersion,
     /// No manifest of it could be read.
     Damaged,
+    /// The path cannot be looked at (a parent hidden, or not a directory).
+    CannotLook(io::ErrorKind),
+    /// A link to nothing.
+    Dangling,
 }
+
+impl Held {
+    /// Why the autosave is off for the run, short enough for its one line.
+    pub(crate) fn autosave_reason(self) -> String {
+        match self {
+            Self::OtherVersion => {
+                "autosave folder of another format; move it away, restart ac2d".into()
+            }
+            Self::Damaged => "autosave folder unreadable; move it away, restart ac2d".into(),
+            Self::CannotLook(k) => format!("autosave path unusable ({k}); fix it, restart ac2d"),
+            Self::Dangling => "autosave path is a link to nothing; fix it, restart ac2d".into(),
+        }
+    }
+}
+
+/// The working state's file, beside an autosave's (or a recovery copy's) manifest.
+pub(crate) const WORKING_FILE: &str = "working.json";
+
+/// What an entry of a file left in place says once a later try set it aside after all.
+pub(crate) fn set_aside_later(reason: &str) -> String {
+    let mut r = reason.replace(STAYS, "it was set aside where it lies later in the run");
+    for (name, what) in [(MANIFEST, "the manifest"), (WORKING_FILE, "it")] {
+        r = r.replace(
+            &stays_in_place(name, what),
+            &format!("the damaged {name} was set aside later in the run"),
+        );
+    }
+    r.replace(REPLACED_STAYS, "not read, set aside later in the run")
+}
+
+/// A file that could be neither moved nor renamed, in its entry.
+const STAYS: &str =
+    "it could not be moved or renamed and stays where it is while its folder refuses changes";
+
+/// A damaged file `name` that could not be renamed, in its entry; `what` names it again.
+pub(crate) fn stays_in_place(name: &str, what: &str) -> String {
+    format!("the damaged {name} stays in place; {what} is not written until it can be renamed")
+}
+
+/// The recovery copy of a replaced session that does not read and could not be renamed,
+/// in its entry.
+pub(crate) const REPLACED_STAYS: &str = "not read and left in place, never replaced or removed: a \
+     New or Open this run keeps its copy of unsaved changes in memory only";
 
 /// What a start read from a session folder ([`restore_as`]).
 pub(crate) struct Read {
@@ -436,6 +528,23 @@ pub(crate) struct Read {
 /// without writing there, for its entry.
 pub(crate) fn restore_as(dir: &Path, kind: StateFile, instead: &str, held: &str) -> Read {
     unmoved::clear(dir);
+    if let At::Held(h, why) = at(dir) {
+        let d = Damage {
+            kind,
+            cause: crate::damage::Cause::Damaged,
+            unread: Vec::new(),
+            start_max_level: None,
+            path: dir.to_owned(),
+            set_aside_as: None,
+            reason: format!("{why}; {instead}; nothing is written there this run"),
+        };
+        d.log();
+        return Read {
+            restored: None,
+            damage: vec![d],
+            held: Some(h),
+        };
+    }
     let (cur, prev) = (dir.join(MANIFEST), dir.join(PREV_MANIFEST));
     let unreadable = |e: &SessionError| match ac2_paths::set_aside_damaged(dir) {
         Ok(to) => Read {
@@ -468,7 +577,7 @@ pub(crate) fn restore_as(dir: &Path, kind: StateFile, instead: &str, held: &str)
         Err(e) => {
             return unreadable(&SessionError::Io {
                 path: dir.to_owned(),
-                msg: format!("cannot read {}: {e}", dir.display()),
+                msg: format!("cannot read it: {e}"),
             });
         }
     }
@@ -534,8 +643,8 @@ pub(crate) fn restore_as(dir: &Path, kind: StateFile, instead: &str, held: &str)
                             &cur,
                             None,
                             &format!(
-                                "restored from the previous copy; the damaged {MANIFEST} stays \
-                                 in place"
+                                "restored from the previous copy; {}",
+                                stays_in_place(MANIFEST, "the manifest")
                             ),
                         )
                     }
@@ -639,6 +748,8 @@ impl Writer {
         done: Option<Sender<ControlMsg>>,
         name: &str,
     ) -> std::io::Result<Self> {
+        // What a start finds in place comes after this.
+        unmoved::clear(&dir);
         let (tx, rx) = mpsc::channel::<Job>();
         let wake = Arc::new(Mutex::new(Some(tx.clone())));
         let w = Arc::clone(&wake);

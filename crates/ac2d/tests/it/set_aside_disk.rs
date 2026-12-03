@@ -155,6 +155,9 @@ fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 /// Longer than the autosave waits after a change before it writes (1.5 s).
 const PAST_AN_AUTOSAVE: Duration = Duration::from_secs(2);
 
+/// Longest wait for a write or an entry to change.
+const T: Duration = Duration::from_secs(10);
+
 /// Which session folder a test holds.
 #[derive(Clone, Copy, PartialEq)]
 enum Which {
@@ -425,10 +428,47 @@ fn damaged_rig_logs_that_cannot_be_set_aside_are_held() {
     assert!(st.autosave.rig_logs_held);
 }
 
+/// Makes a measurement `name` and waits for the autosave write that follows.
+fn create_written(c: &mut Client, name: &str) {
+    let before = c.state().autosave.saved_at;
+    c.ok(Command::MeasCreate {
+        config: common::spl(name, 1),
+    });
+    let deadline = std::time::Instant::now() + T;
+    loop {
+        let a = c.state().autosave;
+        if a.state == AutosaveState::Saved && a.saved_at != before {
+            return;
+        }
+        assert!(std::time::Instant::now() < deadline, "no write: {a:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The one entry of `kind`, once `ready` holds for it.
+fn entry_once(c: &mut Client, ready: impl Fn(&DamagedFile) -> bool) -> DamagedFile {
+    let deadline = std::time::Instant::now() + T;
+    loop {
+        let st = c.state();
+        if let [d] = st.rig.damaged_files.as_slice()
+            && ready(d)
+        {
+            return d.clone();
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{:?}",
+            st.rig.damaged_files
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// One SPL log of another version that can be neither moved nor renamed (its folder
 /// refuses changes) in an autosave that reads: only that log is left out, the session is
-/// restored and autosaved, and the file stays as it was; also once the folder accepts
-/// changes again mid-run and two writes follow (set aside then, never deleted).
+/// restored and autosaved, and the file stays as it was; once the folder accepts changes
+/// again mid-run and two writes follow, it is set aside where it lies (never deleted) and
+/// its entry says so.
 #[test]
 fn a_log_that_cannot_be_set_aside_costs_only_itself() {
     let s = Seeded::new(Which::Autosave, "held-one-log");
@@ -450,38 +490,49 @@ fn a_log_that_cannot_be_set_aside_costs_only_itself() {
         return;
     };
     let (h, backend) = s.start("held-one-log", true);
-    let mut during = None;
+    let mut late = None;
     let st = meters_then(h, &backend, &[], |c| {
-        during = Some(std::fs::read_to_string(&path).unwrap());
+        let held = entry_once(c, |_| true);
+        assert_eq!(held.set_aside_as, None);
+        assert!(
+            held.reason.starts_with(
+                "left out; it could not be moved or renamed and stays where it is while its \
+                 folder refuses changes"
+            ),
+            "{}",
+            held.reason
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            old,
+            "as it was while held"
+        );
         drop((ro_spl, parent));
-        for name in ["one", "two"] {
-            c.ok(Command::MeasCreate {
-                config: common::spl(name, 1),
-            });
-            std::thread::sleep(PAST_AN_AUTOSAVE);
-        }
+        create_written(c, "one");
+        create_written(c, "two");
+        late = Some(entry_once(c, |d| d.set_aside_as.is_some()));
     });
-    assert_eq!(
-        during.as_deref(),
-        Some(old.as_str()),
-        "as it was while held"
-    );
     let same: Vec<_> = std::fs::read_dir(&spl)
         .unwrap()
         .flatten()
         .filter(|e| std::fs::read_to_string(e.path()).is_ok_and(|t| t == old))
-        .map(|e| e.file_name())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
-    assert_eq!(same.len(), 1, "kept whole after two writes: {same:?}");
-    let e = entry(&st, StateFile::SplLog, found, spl_log::VERSION);
-    assert_eq!(e.set_aside_as, None);
+    let [kept] = same.as_slice() else {
+        panic!("kept whole after two writes: {same:?}")
+    };
+    let late = late.unwrap();
     assert!(
-        e.reason.starts_with(
-            "left out; it could not be moved or renamed and stays where it is while its folder \
-             refuses changes"
-        ),
+        late.set_aside_as
+            .as_deref()
+            .is_some_and(|a| a.ends_with(kept.as_str())),
+        "{late:?} {kept}"
+    );
+    assert!(
+        late.reason
+            .starts_with("left out; it was set aside where it lies later in the run"),
         "{}",
-        e.reason
+        late.reason
     );
     assert!(!matches!(
         st.autosave.state,
@@ -491,9 +542,9 @@ fn a_log_that_cannot_be_set_aside_costs_only_itself() {
 }
 
 /// A damaged current manifest beside a readable previous one, in a folder that refuses
-/// changes: the previous one is restored, the damaged one stays and says so; once the
-/// folder accepts changes mid-run, writes set it aside and never rename it over the
-/// previous one or delete it.
+/// changes: the previous one is restored, the damaged one stays and says so, and no write
+/// goes on meanwhile; once the folder accepts changes mid-run, writes set it aside (never
+/// renaming it over the previous one or deleting it) and its entry says so.
 #[test]
 fn a_damaged_manifest_beside_a_restored_previous_is_kept() {
     let s = Seeded::new(Which::Autosave, "held-damaged-current");
@@ -507,38 +558,222 @@ fn a_damaged_manifest_beside_a_restored_previous_is_kept() {
         return;
     };
     let (h, backend) = s.start("held-damaged-current", true);
+    let mut late = None;
     let st = meters_then(h, &backend, &[], |c| {
-        drop(ro);
-        for name in ["one", "two"] {
-            c.ok(Command::MeasCreate {
-                config: spl(name, 1),
-            });
-            std::thread::sleep(PAST_AN_AUTOSAVE);
+        let d = entry_once(c, |_| true);
+        assert_eq!(
+            (d.kind, d.cause, d.set_aside_as.clone()),
+            (StateFile::Autosave, SetAsideCause::Damaged, None)
+        );
+        assert!(
+            d.reason.ends_with(
+                "; restored from the previous copy; the damaged session.json stays in place; \
+                 the manifest is not written until it can be renamed"
+            ),
+            "{}",
+            d.reason
+        );
+        // The write the restore asked for waits for the manifest to be renamed.
+        let deadline = std::time::Instant::now() + T;
+        loop {
+            let a = c.state().autosave;
+            if let AutosaveState::Failed { reason } = &a.state {
+                assert!(
+                    reason.ends_with(
+                        "session.json: the damaged manifest cannot be set aside yet; not \
+                         written over"
+                    ),
+                    "{reason}"
+                );
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "{a:?}");
+            std::thread::sleep(Duration::from_millis(20));
         }
+        drop(ro);
+        create_written(c, "one");
+        create_written(c, "two");
+        late = Some(entry_once(c, |d| d.set_aside_as.is_some()));
     });
-    let [d] = st.rig.damaged_files.as_slice() else {
-        panic!("{:?}", st.rig.damaged_files)
-    };
-    assert_eq!(
-        (d.kind, d.cause, d.set_aside_as.clone()),
-        (StateFile::Autosave, SetAsideCause::Damaged, None)
-    );
-    assert!(
-        d.reason.ends_with(
-            "; restored from the previous copy; the damaged session.json stays in place"
-        ),
-        "{}",
-        d.reason
-    );
     let kept: Vec<_> = std::fs::read_dir(&s.folder)
         .unwrap()
         .flatten()
         .filter(|e| std::fs::read(e.path()).is_ok_and(|b| b == b"{"))
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
+    let [kept] = kept.as_slice() else {
+        panic!("{kept:?}")
+    };
+    assert!(kept.starts_with("session.json.damaged-"), "{kept}");
+    let late = late.unwrap();
     assert!(
-        matches!(kept.as_slice(), [n] if n.starts_with("session.json.damaged-")),
-        "{kept:?}"
+        late.set_aside_as
+            .as_deref()
+            .is_some_and(|a| a.ends_with(kept.as_str())),
+        "{late:?}"
+    );
+    assert!(
+        late.reason.ends_with(
+            "; restored from the previous copy; the damaged session.json was set aside later \
+             in the run"
+        ),
+        "{}",
+        late.reason
     );
     assert!(st.measurements.iter().any(|m| m.config.name == "two"));
+}
+
+/// A session in `dir`'s autosave with an imported trace, written, the daemon stopped.
+fn seed_autosave(dir: &Path, name: &str) {
+    let h = crate::sessions::start(name, dir, true);
+    let (mut c, sub) = connect(&h, &[]);
+    let before = c.state().autosave.saved_at;
+    crate::sessions::import(&mut c, "rew_export.txt");
+    let deadline = std::time::Instant::now() + T;
+    while c.state().autosave.saved_at == before {
+        assert!(std::time::Instant::now() < deadline, "never written");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    drop((c, sub));
+    h.shutdown();
+}
+
+/// A damaged `working.json` that cannot be renamed aside is never written over: it stays
+/// as it was while its folder refuses changes, and once the folder accepts them the next
+/// write sets it aside first (never deleting it) and its entry says so.
+#[test]
+fn a_damaged_working_file_that_cannot_be_set_aside_is_not_written_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    seed_autosave(dir, "held-working-seed");
+    let auto = dir.join("autosave");
+    let file = auto.join("working.json");
+    std::fs::write(&file, b"{").unwrap();
+    let Some(ro) = read_only(&auto) else {
+        return;
+    };
+    let h = crate::sessions::start("held-working", dir, true);
+    let (mut c, sub) = connect(&h, &[]);
+    let d = entry_once(&mut c, |_| true);
+    assert_eq!((d.kind, d.set_aside_as.clone()), (StateFile::Working, None));
+    assert!(
+        d.reason.ends_with(
+            "; the session is untitled; the damaged working.json stays in place; it is not \
+             written until it can be renamed"
+        ),
+        "{}",
+        d.reason
+    );
+    crate::sessions::import(&mut c, "rew_export.txt");
+    assert_eq!(
+        std::fs::read(&file).unwrap(),
+        b"{",
+        "not written over while held"
+    );
+    drop(ro);
+    crate::sessions::import(&mut c, "rew_export.txt");
+    let late = entry_once(&mut c, |d| d.set_aside_as.is_some());
+    assert!(
+        late.reason
+            .ends_with("; the damaged working.json was set aside later in the run"),
+        "{}",
+        late.reason
+    );
+    let aside = PathBuf::from(late.set_aside_as.unwrap());
+    assert!(
+        aside
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("working.json.damaged"),
+        "{}",
+        aside.display()
+    );
+    assert_eq!(std::fs::read(&aside).unwrap(), b"{");
+    drop((c, sub));
+    h.shutdown();
+}
+
+/// A recovery copy (`autosave.replaced/`) that does not read is set aside at start, never
+/// deleted; nothing is offered to recover.
+#[test]
+fn an_unread_recovery_copy_is_set_aside_at_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let rd = dir.join("autosave.replaced");
+    std::fs::create_dir_all(&rd).unwrap();
+    std::fs::write(rd.join("session.json"), b"{").unwrap();
+    let h = crate::sessions::start("replaced-unread", dir, true);
+    let (mut c, sub) = connect(&h, &[]);
+    let st = c.state();
+    assert_eq!(st.working.recover, None);
+    let [d] = st.rig.damaged_files.as_slice() else {
+        panic!("{:?}", st.rig.damaged_files)
+    };
+    assert_eq!(
+        (d.kind, d.cause),
+        (StateFile::Autosave, SetAsideCause::Damaged)
+    );
+    assert_eq!(
+        d.reason,
+        "the copy a New or Open kept of unsaved changes (Recover previous): not read, set \
+         aside; nothing to recover"
+    );
+    let aside = PathBuf::from(d.set_aside_as.clone().expect("set aside"));
+    assert!(
+        aside
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("autosave.replaced.damaged"),
+        "{}",
+        aside.display()
+    );
+    assert_eq!(std::fs::read(aside.join("session.json")).unwrap(), b"{");
+    assert!(!rd.exists());
+    drop((c, sub));
+    h.shutdown();
+}
+
+/// The same copy where it cannot be set aside (its folder refuses changes): left as it is
+/// for the run; a New with unsaved changes keeps its copy in memory and neither replaces
+/// nor removes the unread one.
+#[test]
+fn an_unread_recovery_copy_that_cannot_be_set_aside_is_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    seed_autosave(dir, "replaced-held-seed");
+    let rd = dir.join("autosave.replaced");
+    std::fs::create_dir_all(&rd).unwrap();
+    std::fs::write(rd.join("session.json"), b"{").unwrap();
+    let Some(ro) = read_only(dir) else {
+        return;
+    };
+    let h = crate::sessions::start("replaced-held", dir, true);
+    let (mut c, sub) = connect(&h, &[]);
+    let d = entry_once(&mut c, |_| true);
+    assert_eq!((d.kind, d.set_aside_as), (StateFile::Autosave, None));
+    assert_eq!(
+        d.reason,
+        "the copy a New or Open kept of unsaved changes (Recover previous): not read and left \
+         in place, never replaced or removed: a New or Open this run keeps its copy of \
+         unsaved changes in memory only"
+    );
+    crate::sessions::import(&mut c, "rew_export.txt");
+    c.ok(Command::FileNew { discard: true });
+    assert!(crate::sessions::working(&mut c).recover.is_some());
+    let names: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        names.iter().all(|n| !n.starts_with("autosave.replaced.")),
+        "{names:?}"
+    );
+    assert_eq!(std::fs::read(rd.join("session.json")).unwrap(), b"{");
+    drop((c, sub));
+    h.shutdown();
+    drop(ro);
+    assert_eq!(std::fs::read(rd.join("session.json")).unwrap(), b"{");
 }

@@ -11,53 +11,92 @@ use std::sync::{Mutex, PoisonError};
 
 use ac2_traces::session::{MANIFEST, SessionError};
 
-/// Per folder: each file (relative) and the tag its set-aside name takes.
-static UNMOVED: Mutex<BTreeMap<PathBuf, BTreeSet<(String, String)>>> = Mutex::new(BTreeMap::new());
+struct Lists {
+    /// Per folder: each file (relative) and the tag its set-aside name takes.
+    pending: BTreeMap<PathBuf, BTreeSet<(String, String)>>,
+    /// Files set aside by a retry, and where they went, for their entries to say so.
+    late: Vec<(PathBuf, PathBuf)>,
+}
 
-fn with<T>(f: impl FnOnce(&mut BTreeMap<PathBuf, BTreeSet<(String, String)>>) -> T) -> T {
-    f(&mut UNMOVED.lock().unwrap_or_else(PoisonError::into_inner))
+static LISTS: Mutex<Lists> = Mutex::new(Lists {
+    pending: BTreeMap::new(),
+    late: Vec::new(),
+});
+
+fn with<T>(f: impl FnOnce(&mut Lists) -> T) -> T {
+    f(&mut LISTS.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
 /// A run starts on `dir`: nothing found there yet.
 pub(crate) fn clear(dir: &Path) {
-    with(|m| m.remove(dir));
+    with(|l| l.pending.remove(dir));
 }
 
 /// `rel` of `dir` could not be set aside as `<rel>.<tag>-<time>`.
 pub(crate) fn note(dir: &Path, rel: &str, tag: &str) {
-    with(|m| {
-        m.entry(dir.to_owned())
+    with(|l| {
+        l.pending
+            .entry(dir.to_owned())
             .or_default()
             .insert((rel.to_owned(), tag.to_owned()))
     });
+}
+
+/// Sets aside in place what of `dir` can be now; returns the files still in place. The
+/// renames run outside the lock; only what was set aside (or is gone) leaves the list, so
+/// a file noted meanwhile stays on it.
+fn retry(dir: &Path) -> BTreeSet<String> {
+    let pending = with(|l| l.pending.get(dir).cloned().unwrap_or_default());
+    let mut done = Vec::new();
+    for (rel, tag) in &pending {
+        let p = dir.join(rel);
+        if !p.exists() {
+            done.push(((rel.clone(), tag.clone()), None));
+            continue;
+        }
+        if let Ok(to) = ac2_paths::set_aside_as(&p, tag) {
+            tracing::warn!("{} set aside as {} at last", p.display(), to.display());
+            done.push(((rel.clone(), tag.clone()), Some((p, to))));
+        }
+    }
+    with(|l| {
+        let list = l.pending.entry(dir.to_owned()).or_default();
+        for (k, moved) in done {
+            list.remove(&k);
+            l.late.extend(moved);
+        }
+        list.iter().map(|(r, _)| r.clone()).collect()
+    })
 }
 
 /// Before a write of `dir`: sets aside in place what can be now, and returns the files
 /// the write must keep. A damaged manifest still in place is an error: the write would
 /// rename it over the previous one, which a restore read.
 pub(crate) fn keep(dir: &Path) -> Result<Vec<String>, SessionError> {
-    let pending = with(|m| m.get(dir).cloned().unwrap_or_default());
-    let mut left = BTreeSet::new();
-    for (rel, tag) in pending {
-        let p = dir.join(&rel);
-        if !p.exists() {
-            continue;
-        }
-        match ac2_paths::set_aside_as(&p, &tag) {
-            Ok(to) => tracing::warn!("{} set aside as {} at last", p.display(), to.display()),
-            Err(_) => {
-                left.insert((rel, tag));
-            }
-        }
-    }
-    let manifest = left.iter().any(|(r, _)| r == MANIFEST);
-    let keep = left.iter().map(|(r, _)| r.clone()).collect();
-    with(|m| m.insert(dir.to_owned(), left));
-    if manifest {
+    let left = retry(dir);
+    if left.contains(MANIFEST) {
         return Err(SessionError::Io {
             path: dir.join(MANIFEST),
             msg: "the damaged manifest cannot be set aside yet; not written over".into(),
         });
     }
-    Ok(keep)
+    Ok(left.into_iter().collect())
+}
+
+/// Whether `rel` of `dir` is still in place after another try to set it aside: nothing
+/// may be written under its name.
+pub(crate) fn in_place(dir: &Path, rel: &str) -> bool {
+    retry(dir).contains(rel)
+}
+
+/// The files of the folders `dirs` set aside by a retry since last asked, and where each
+/// went.
+pub(crate) fn take_late(dirs: &[&Path]) -> Vec<(PathBuf, PathBuf)> {
+    with(|l| {
+        let (mine, rest) = std::mem::take(&mut l.late)
+            .into_iter()
+            .partition(|(p, _)| dirs.iter().any(|d| p.starts_with(d)));
+        l.late = rest;
+        mine
+    })
 }

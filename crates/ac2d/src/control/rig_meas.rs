@@ -434,6 +434,17 @@ impl Control {
                 .is_some_and(RigLogs::anything_there);
             if there {
                 self.read_rig_logs();
+                // Read but held by no meter: the logs of meters that no longer exist would
+                // be swept by a later meter's second write. Set aside, never swept.
+                let moved = self
+                    .rig
+                    .meas
+                    .logs
+                    .as_ref()
+                    .map(|l| (l.dir().to_owned(), l.set_aside_not_carried(&[])));
+                if let Some((dir, moved)) = moved {
+                    self.name_unread(&dir, &moved);
+                }
             }
             return;
         }
@@ -782,9 +793,15 @@ impl Control {
         [monitor, self.resume_due()].into_iter().flatten().min()
     }
 
+    /// The rig log directory, while its writer runs.
+    pub(super) fn rig_logs_dir(&self) -> Option<std::path::PathBuf> {
+        self.rig.meas.logs.as_ref().map(|l| l.dir().to_owned())
+    }
+
     /// The next attempt to open the audio at start, when due and no stream came meanwhile.
     pub(super) fn rig_tick(&mut self, now: Instant) {
         self.resume_tick(now);
+        self.note_late_set_asides();
         let Some((at, attempt)) = self.rig.meas.retry else {
             return;
         };

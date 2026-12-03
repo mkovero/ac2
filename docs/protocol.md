@@ -3629,7 +3629,7 @@ were written) costs only those items: each is taken out with what depended on it
 session of its own in `<dir>.set-aside-<time>`, and reported in `rig.damaged_files` (kind
 `autosave`, the reason naming the item); a measurement's traces stay with owner `imported`,
 as `meas.delete` with `keep` leaves them. The rest is restored and written back without them.
-`--no-restore` starts empty and moves the autosave to `<dir>.unrestored` (`<dir>.unrestored-<time>` when that is taken; an older one is never replaced). Anything at the autosave path that cannot be looked into as a directory (a dangling link, a folder its parent hides, a file where a parent directory belongs) is not taken for "no autosave": it is set aside damaged, or, when it cannot be moved, autosave is off for the run.
+`--no-restore` starts empty and moves the autosave to `<dir>.unrestored` (`<dir>.unrestored-<time>` when that is taken; an older one is never replaced). Anything at the autosave or rig-logs path that cannot be looked at (a link to nothing, a folder its parent hides, a file where a parent directory belongs) is not taken for "no autosave": it is left as it is and the folder is off for the run (`off_this_run`, its reason saying what to fix), with or without `--no-restore`. A link to a readable folder reads like the folder.
 
 Beside the manifest the autosave keeps `working.json` (`{origin, saved_hash, saved_at}`),
 written with each autosave, so `working` (origin, dirty) is the same after a restart; an
