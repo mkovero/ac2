@@ -389,7 +389,7 @@ mod tests {
              type a level to raise"
         );
         assert!(ceiling_line(&g).starts_with("−30.0 dBFS · for this run only: not stored · "));
-        let n = g.ceiling_not_stored.clone().unwrap();
+        let n = g.ceiling_not_stored.clone().expect("not stored");
         assert_eq!(
             ceiling_not_stored_text(Dbfs(-30.0), &n),
             "max level −30.0 dBFS for this run only: could not be stored (Read-only file \

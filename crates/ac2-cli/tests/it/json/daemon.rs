@@ -74,7 +74,12 @@ async fn status_reports_build_ids() -> R {
     );
     assert_eq!(
         v["autosave"],
-        json!({ "state": { "type": "off" }, "saved_at": null, "log_failures": [] })
+        json!({
+            "state": { "type": "off" },
+            "saved_at": null,
+            "log_failures": [],
+            "rig_logs_held": false
+        })
     );
     let s = ok_json(&f, &["stream", "status", "--json"]).await?;
     assert_eq!(
@@ -90,7 +95,7 @@ async fn status_reports_build_ids() -> R {
     assert_eq!(
         s,
         json!({
-            "autosave": { "state": { "type": "off" }, "saved_at": null, "log_failures": [] },
+            "autosave": { "state": { "type": "off" }, "saved_at": null, "log_failures": [], "rig_logs_held": false },
             "working": { "origin": null, "dirty": false, "saved_at": null, "recover": null },
         })
     );

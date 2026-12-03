@@ -599,7 +599,7 @@ fn a_rig_meter_without_a_log_this_run_is_trouble() {
     st.autosave.rig_logs_held = true;
     let t = page("pupu", &st, false);
     assert!(
-        t.contains("! log        NOT SAVED: Stage: no log this run"),
+        t.contains("! log      NOT SAVED: Stage: no log this run"),
         "{t}"
     );
 }
