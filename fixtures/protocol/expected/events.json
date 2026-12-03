@@ -2308,5 +2308,17 @@
     }
    ]
   }
+ },
+ {
+  "kind": "autosave",
+  "rev": 113,
+  "payload": {
+   "state": {
+    "type": "off_this_run",
+    "reason": "autosave folder of another format; move it away, restart ac2d"
+   },
+   "saved_at": null,
+   "log_failures": []
+  }
  }
 ]

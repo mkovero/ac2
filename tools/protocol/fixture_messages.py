@@ -1246,4 +1246,16 @@ def events():
             "rev": 112,
             "payload": {**RIG, "resume_progress": {"type": "idle"}},
         },
+        {
+            "kind": "autosave",
+            "rev": 113,
+            "payload": {
+                "state": {
+                    "type": "off_this_run",
+                    "reason": "autosave folder of another format; move it away, restart ac2d",
+                },
+                "saved_at": None,
+                "log_failures": [],
+            },
+        },
     ]
