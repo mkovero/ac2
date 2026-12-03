@@ -214,9 +214,15 @@ impl Control {
     pub(super) fn rig_written(&mut self, s: &RigSettings) {
         self.note_written(s);
         self.publish_resume();
-        // A level in force for this run only is kept once a write holds it.
+        self.heal_ceiling_if_stored();
+    }
+
+    /// A level in force for this run only is kept once the file holds it; while the file
+    /// holds another level, a restart would take that one, so the marker stays.
+    fn heal_ceiling_if_stored(&mut self) {
         let g = &self.store.state().generator;
-        if g.ceiling_not_stored.is_some() && s.ceiling_dbfs == Some(g.ceiling.0) {
+        if g.ceiling_not_stored.is_some() && self.rig.settings.stored_ceiling() == Some(g.ceiling.0)
+        {
             let mut g = g.clone();
             g.ceiling_not_stored = None;
             self.commit(Change::Generator(g));
@@ -576,6 +582,7 @@ impl Control {
     pub(super) fn resume_tick(&mut self, now: Instant) {
         if std::mem::take(&mut self.rig.resume.publish_due) {
             self.publish_resume();
+            self.heal_ceiling_if_stored();
         }
         if self.rig.resume.write_at.is_some_and(|at| now >= at) {
             let k = self.rig.resume.wanted.clone();

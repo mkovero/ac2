@@ -659,6 +659,51 @@ fn a_lowering_whose_write_fails_takes_force_unstored() {
     h.shutdown();
 }
 
+/// A level in force for this run only stays marked while the file holds another level (a
+/// rig meter's write failing while the store cannot be written), and the marker goes once
+/// a rig meter's write stores the level in force with it.
+#[cfg(unix)]
+#[test]
+fn a_rig_meter_written_stores_the_level_in_force() {
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("rig.json");
+    let mut cfg = hardware_config(manual_rig(), inproc("ceiling-rig-meter"));
+    cfg.max_level_dbfs = -10.0;
+    cfg.rig_settings = Some(file.clone());
+    cfg.rig_logs = Some(dir.path().join("rig-logs"));
+    let h = Daemon::start(cfg).unwrap();
+    let (mut c, _) = connect(&h, &[b"evt"]);
+    hello(&mut c);
+    ceiling(&mut c, -20.0, true).unwrap();
+    let Some(ro) = ReadOnlyDir::new(dir.path()) else {
+        h.shutdown();
+        return;
+    };
+    lowered_unstored(&mut c, -30.0);
+    // Taken, its write failing: the file still holds -20.
+    c.ok(Command::MeasCreate {
+        config: crate::rig_meas::rig_meter("Stage"),
+    });
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let g = c.state().generator;
+    assert_eq!(g.ceiling, Dbfs(-30.0));
+    assert!(g.ceiling_not_stored.is_some(), "the file holds -20");
+    drop(ro);
+    c.ok(Command::MeasCreate {
+        config: crate::rig_meas::rig_meter("Stage 2"),
+    });
+    let deadline = std::time::Instant::now() + T;
+    while c.state().generator.ceiling_not_stored.is_some() {
+        assert!(std::time::Instant::now() < deadline, "still marked");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(c.state().generator.ceiling, Dbfs(-30.0));
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("-30"), "{text}");
+    h.shutdown();
+}
+
 /// A rig whose outputs may reach loudspeakers (here the fake rig presented as JACK) with no
 /// level stored (no file, or one set aside as damaged) starts at −50 dBFS, or at its bound
 /// when that is lower, and refuses to play above it; a stored level is taken back, under
