@@ -421,7 +421,7 @@ item lands first. The script can be written now and used at the 111 deploy. **De
 
 ## Order
 
-Decided; steps 1 to 3 are built, and nothing else here starts without the operator's word. The
+Decided; steps 1 to 4 are built, and nothing else here starts without the operator's word. The
 cheap items that remove hand work at a deploy and the one dangerous failure come first; the
 session work pays off at release and follows.
 
@@ -430,7 +430,7 @@ session work pays off at release and follows.
 | 1 | §4 the daemon converts `rig.json` | **built**; brings the rule change; `convert.py --rig` retired once the floor passes it |
 | 2 | deploy check script | **built** (`tools/release/deploy-check.sh`); replaces the checks done by hand |
 | 3 | resume the full stream at start | **built** (`rig.resume_stream_at_start`, PROTO 112, `rig.json` 18); per-rig setting, off by default, generator disarmed |
-| 4 | set-aside notice in the app and `ac2 status` | with whichever of the above lands first |
+| 4 | set-aside notice in the app and `ac2 status` | **built** (`DamagedFile.cause` `other_version`, PROTO 113) |
 | 5 | §1 rig-log manifest | after PROTO 111 is on main; no reader of the old shape |
 | 6 | §3 the daemon upgrades the session | fix salvage's silent drops with it |
 | 7 | §2 session sections, with the §3 readers | the bump after §3 is in place; needs the on-disk format lock test |
