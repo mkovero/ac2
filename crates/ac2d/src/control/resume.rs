@@ -271,17 +271,20 @@ impl Control {
             .as_ref()
             .filter(|_| r.wanted.on)
             .map_or_else(|| "nothing to resume".to_owned(), short);
-        match self.persist_rig(&self.rig_settings_now()) {
+        let s = self.rig_settings_now();
+        match self.rig.settings.persist_saying(&s) {
             Ok(()) => {
+                self.rig_written(&s);
                 tracing::info!("resume stream at start: stored {what}");
                 Ok(())
             }
-            Err(e) => {
+            Err(n) => {
+                tracing::warn!("resume stream at start: {}", n.err.msg);
                 let for_good = self.rig.settings.check().is_err();
                 let reason = if for_good {
-                    format!("{}; until ac2d is restarted", e.msg)
+                    format!("{}; until ac2d is restarted", n.why)
                 } else {
-                    e.msg
+                    n.why
                 };
                 let r = &mut self.rig.resume;
                 r.write_failures += 1;

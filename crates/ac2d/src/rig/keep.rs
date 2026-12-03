@@ -75,7 +75,7 @@ impl RigStore {
                     reason += &format!(
                         "; it may not have been replaced ({}): if not, the damaged file stays \
                          where it is and is read the same way at the next start",
-                        e.msg
+                        e.why
                     );
                 }
                 self.report(path, Some(to), reason);

@@ -27,7 +27,6 @@ use serde_json::{Map, Value};
 use super::file::{self, Read, VERSION};
 use super::keep::keep_original;
 use super::{LOST_WITH_IT, ReadOnly, RigSettings, RigStore, UNSTORED_START_DBFS};
-use ac2_proto::ProtoError;
 
 /// The one older format version this build reads.
 pub(super) const PREVIOUS: u32 = 17;
@@ -244,15 +243,15 @@ impl RigStore {
             self.damaged_in_place.set(true);
             self.write(&s, true)
         } else {
-            self.persist(&s)
+            self.persist_saying(&s)
         };
         // A failed write may still have replaced the file (a failed directory sync after the
         // rename): either way the next start reads whatever is there, the same way.
-        let may_not = |e: &ProtoError| {
+        let may_not = |e: &super::NotWritten| {
             format!(
                 "may not have been replaced ({}): if not, the file stays as it is, version \
                  {from}, read the same way at the next start",
-                e.msg
+                e.why
             )
         };
         match (reason, &written) {

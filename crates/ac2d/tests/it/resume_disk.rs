@@ -87,7 +87,11 @@ fn a_close_not_written_is_written_once_it_can_be() {
         Some(stored.clone()),
         "what the file holds"
     );
-    assert!(st.rig.resume_not_stored.is_some());
+    // Every client reads it: the reason names no path on this host.
+    assert_eq!(
+        st.rig.resume_not_stored.as_deref(),
+        Some("cannot write rig settings: Permission denied (os error 13)")
+    );
     assert_eq!(on_disk(dir.path()), Some(stored));
     // Writable again: the close is written within a second or so.
     ro.lift();

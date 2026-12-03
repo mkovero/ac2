@@ -155,6 +155,15 @@ enum ReadOnly {
     NotStored(String),
 }
 
+/// A write of the rig settings that did not happen: the error for the journal and the
+/// command's reply, and `why`, the same without the file's path for the state every
+/// client reads.
+#[derive(Debug)]
+pub(crate) struct NotWritten {
+    pub(crate) err: ProtoError,
+    pub(crate) why: String,
+}
+
 /// What [`RigStore::store_level`] did with a level.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum LevelStored {
@@ -216,7 +225,7 @@ impl RigStore {
         if self.level != LevelWrites::InForce {
             return Ok(LevelStored::NotKept);
         }
-        let Err(e) = self.persist(s) else {
+        let Err(NotWritten { err: e, why }) = self.persist_saying(s) else {
             return Ok(LevelStored::Written);
         };
         let lowering = s.ceiling_dbfs.is_some_and(|l| l < in_force);
@@ -240,7 +249,7 @@ impl RigStore {
             None => (
                 format!("could not be written ({})", e.msg),
                 "takes the level last stored",
-                e.msg.clone(),
+                why,
                 self.stored_ceiling(),
             ),
         };
@@ -403,14 +412,38 @@ impl RigStore {
     /// Writes `s` atomically. `Err` (the store read-only, or a write failed) leaves the file
     /// as it was, and the caller changes nothing.
     pub(crate) fn persist(&self, s: &RigSettings) -> Result<(), ProtoError> {
+        self.persist_saying(s).map_err(|n| n.err)
+    }
+
+    /// [`Self::persist`], saying why a write did not happen in words that name no path on
+    /// this host: they go to every client, the network's among them.
+    pub(crate) fn persist_saying(&self, s: &RigSettings) -> Result<(), NotWritten> {
         self.write(s, self.damaged_in_place.get())
+    }
+
+    /// Why the store refuses every write, as [`Self::check`] says it, without the path.
+    fn refused_why(&self) -> String {
+        match &self.read_only {
+            Some(ReadOnly::Unreadable(r)) => format!(
+                "the rig settings are unreadable ({r}); fix or move the file away and restart \
+                 ac2d"
+            ),
+            Some(ReadOnly::NotStored(r)) => format!(
+                "the rig settings cannot be stored ({r}); free space or make their directory \
+                 writable, then restart ac2d"
+            ),
+            None => "the rig settings cannot be stored".to_owned(),
+        }
     }
 
     /// [`Self::persist`]; `damaged`: the file now there is damaged and kept elsewhere, so it
     /// is neither weighed nor kept as the previous copy, which stays as it is unless it
     /// holds a higher level.
-    fn write(&self, s: &RigSettings, damaged: bool) -> Result<(), ProtoError> {
-        self.check()?;
+    fn write(&self, s: &RigSettings, damaged: bool) -> Result<(), NotWritten> {
+        self.check().map_err(|err| NotWritten {
+            err,
+            why: self.refused_why(),
+        })?;
         let as_read;
         let s = match self.level {
             LevelWrites::InForce => s,
@@ -426,9 +459,16 @@ impl RigStore {
             self.stored.set(s.ceiling_dbfs);
             return Ok(());
         };
-        let text = file::write(s).map_err(|e| internal(format!("rig settings: {e}")))?;
-        let failed = |e: std::io::Error| {
-            internal(format!("cannot write rig settings {}: {e}", path.display()))
+        let text = file::write(s).map_err(|e| {
+            let why = format!("rig settings: {e}");
+            NotWritten {
+                err: internal(why.clone()),
+                why,
+            }
+        })?;
+        let failed = |e: std::io::Error| NotWritten {
+            err: internal(format!("cannot write rig settings {}: {e}", path.display())),
+            why: format!("cannot write rig settings: {e}"),
         };
         // The previous copy is what a start reads when this file is torn: it must never
         // hold a higher max level than the one now in force, or a torn write would raise

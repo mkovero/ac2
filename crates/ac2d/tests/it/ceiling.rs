@@ -643,6 +643,11 @@ fn a_lowering_whose_write_fails_takes_force_unstored() {
     };
     let n = lowered_unstored(&mut c, -30.0);
     assert_eq!(n.restart_takes, Some(Dbfs(-20.0)));
+    // Every client reads it: the reason names no path on this host.
+    assert_eq!(
+        n.reason,
+        "cannot write rig settings: Permission denied (os error 13)"
+    );
     assert!(ceiling(&mut c, -25.0, true).is_err());
     assert_eq!(c.state().generator.ceiling, Dbfs(-30.0));
     assert_eq!(std::fs::read(&file).unwrap(), before);
