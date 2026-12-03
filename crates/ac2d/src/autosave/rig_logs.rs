@@ -58,8 +58,7 @@ const FOLDER: Folder<Vec<SavedSplLog>> = Folder {
 /// and no `logs.json`. Not read: it is set aside whole, once, as `<dir>.session-v<N>`, N its
 /// session format version. Its `found` is 0, below every version of this format: a session
 /// format version is no version of this one, so N is said in the name and the entry's words
-/// only. One whose
-/// session manifest does not read is unreadable, set aside as damaged.
+/// only. One whose session manifest does not read is unreadable, set aside as damaged.
 fn session_shaped(dir: &Path) -> std::io::Result<Option<Foreign>> {
     let names = [session::MANIFEST, session::PREV_MANIFEST];
     let mut there = false;

@@ -3612,7 +3612,7 @@ damaged `session.json` to `session.damaged.json`) exactly as `file.load` does �
 no owner, a new stream epoch, no audio I/O opened — logs what it restored, and carries
 on appending to the restored logs' files after their last whole line. An autosave of
 another session format version is renamed to `<dir>.v<N>`, an unreadable one to
-`<dir>.damaged` (a name taken gets the time appended), with a warning; neither is deleted.
+`<dir>.damaged-<time>` (a linked folder: `<dir>.damaged` at its target), with a warning; neither is deleted.
 An SPL or band log of another log version (§7.4) in an autosave that reads is not damage
 and is not converted: it is moved whole to `<dir>.old-version-files/` as
 `<file>.v<N>-<time>`, plain CSV of its own version, logged and reported in
@@ -3641,8 +3641,8 @@ its own file's (§7.4), so neither a session format nor a log format change touc
 manifest: its version changes only with its own shape. A write renames `logs.json` to
 `logs.prev.json` and puts the new one in place, as the autosave does; a damaged `logs.json` is
 renamed `logs.json.damaged-<time>` and `logs.prev.json` read. A folder of another rig logs
-version is set aside whole as `<dir>.v<N>`, a damaged one as `<dir>.damaged` (`-<time>`
-appended to either name when it is taken). A folder with a
+version is set aside whole as `<dir>.v<N>` (`-<time>` appended when that name is taken), a
+damaged one as `<dir>.damaged-<time>`. A folder with a
 `session.json` and no `logs.json` (the rig logs in the session format, before they had a
 format of their own) is not read: it is set aside whole once as `<dir>.session-v<N>` (`<N>`
 its session format; `-<time>` appended when that name is taken), reported in `rig.damaged_files` (kind `rig_logs`, cause `other_version`
