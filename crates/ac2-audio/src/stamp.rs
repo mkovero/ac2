@@ -81,7 +81,7 @@ pub trait StampClock: Send + Sync + fmt::Debug {
 /// back to back they are a few hundred ns apart; more means the thread was preempted in
 /// between, and the midpoint no longer says when the stamp clock was read.
 #[cfg(target_os = "linux")]
-const MAX_BRACKET_NS: u64 = 20_000;
+pub const MAX_BRACKET_NS: u64 = 20_000;
 
 /// `CLOCK_MONOTONIC`, ns.
 #[cfg(target_os = "linux")]

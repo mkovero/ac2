@@ -18,6 +18,7 @@
 use std::fmt::Write as _;
 
 use crate::fanout::Block;
+use crate::time_base::DTrace;
 
 /// How far back the ring reaches: the line's seconds before a run, the run's start, and
 /// the ten seconds after it that the second journal block gives.
@@ -87,6 +88,12 @@ impl Line {
         self.at0 + self.slope * (i128::from(start) - i128::from(self.x0)) as f64
     }
 
+    /// The index whose capture the line puts at `stamp_ns`, fractional.
+    fn index_of(&self, stamp_ns: u64) -> f64 {
+        let y = (i128::from(stamp_ns) - i128::from(self.y0)) as f64;
+        self.x0 as f64 + (y - self.at0) / self.slope
+    }
+
     /// The wake less the line and its constant, ns (positive: late).
     fn wake(&self, e: &Entry) -> f64 {
         (i128::from(e.callback_ns) - i128::from(self.y0)) as f64 - self.at(e.start) - self.wake_ns
@@ -103,6 +110,8 @@ struct Row {
     wake: (f64, f64),
     n: u32,
     breaks: Option<(u32, u32)>,
+    /// D's residuals in the row: sum, ns, and count.
+    d: (f64, u32),
 }
 
 impl Row {
@@ -114,6 +123,7 @@ impl Row {
             wake: (f64::INFINITY, 0.0),
             n: 0,
             breaks: None,
+            d: (0.0, 0),
         }
     }
 
@@ -152,6 +162,13 @@ impl Row {
             && b > a
         {
             _ = write!(out, "   {} break(s)", b - a);
+        }
+        if self.d.1 > 0 {
+            _ = write!(
+                out,
+                "   D {:+.1}",
+                (self.d.0 / f64::from(self.d.1) / 1e2).round() / 10.0 + 0.0
+            );
         }
     }
 }
@@ -200,6 +217,8 @@ struct Ring {
     rate: f64,
     breaks: u32,
     pending: Option<Pending>,
+    /// The time base's D on the stamp clock, renewed each second it is read.
+    d: DTrace,
 }
 
 /// The fan-out's ring of this rig's block stamps.
@@ -236,6 +255,7 @@ impl StampTrace {
             rate,
             breaks: 0,
             pending: None,
+            d: DTrace::default(),
         }))
     }
 
@@ -245,6 +265,13 @@ impl StampTrace {
             && let Some(told) = r.push(b)
         {
             told.log();
+        }
+    }
+
+    /// The time base's D renewed by `f` (its storage reused).
+    pub(crate) fn time_base(&mut self, f: impl FnOnce(&mut DTrace)) {
+        if let Ok(r) = &mut self.0 {
+            f(&mut r.d);
         }
     }
 
@@ -489,6 +516,10 @@ impl Ring {
             }
         }
         let ppm = ((line.slope * self.rate / 1e9 - 1.0) * 1e8).round() / 100.0 + 0.0;
+        let d_line = self.d.rate_ppm.map_or_else(
+            || "no line yet, so no D in the rows".to_owned(),
+            |r| format!("its line {r:+.2} ppm"),
+        );
         let gap = line.before_s;
         let cut = if line.cut > 0 {
             format!(
@@ -500,7 +531,7 @@ impl Ring {
         };
         _ = write!(
             out,
-            "\nline: capture stamp against block index, least squares over {:.1} s ({} blocks) ending {gap:.1} s before 0 (the seconds before the run, as the step's split fits){cut}, {ppm:+.2} ppm against nominal\ntime from 0, the start of the first second whose stamp counted towards the step; {from:+.1} … {to:+.1} s: {blocks} blocks, {} continuity break(s) (xruns among them)\nµs, + = early: stamp = the line less the capture stamp, min / mean / max; wake = the line, plus the callback's least lateness over the fitted seconds, less the callback time, least late / mean (a wake is only ever late: its least-late value is the honest one)\nsigned as the split signs this rig's part: a split of \"our capture stamps −69 µs\" reads here as stamp rows about −69\nstamp displaced with the wake on the line: the server's filter holds the offset; both displaced: the cycle moved against the sample count",
+            "\nline: capture stamp against block index, least squares over {:.1} s ({} blocks) ending {gap:.1} s before 0 (the seconds before the run, as the step's split fits){cut}, {ppm:+.2} ppm against nominal\ntime from 0, the start of the first second whose stamp counted towards the step; {from:+.1} … {to:+.1} s: {blocks} blocks, {} continuity break(s) (xruns among them)\nµs, + = early: stamp = the line less the capture stamp, min / mean / max; wake = the line, plus the callback's least lateness over the fitted seconds, less the callback time, least late / mean (a wake is only ever late: its least-late value is the honest one)\nsigned as the split signs this rig's part: a split of \"our capture stamps −69 µs\" reads here as stamp rows about −69\nstamp displaced with the wake on the line: the server's filter holds the offset; both displaced: the cycle moved against the sample count\nD = the steered clock less the free-running one, against its line before any move ({d_line}), µs, + = the time base ahead, in the row its read falls in; stamps and D moving together = the time base moved (a stamp row of −x beside D of +x: the stamp rows count + = early); stamps moving alone = the stamps",
             line.secs,
             line.blocks,
             breaks.map_or(0, |(a, b)| b - a),
@@ -523,6 +554,12 @@ impl Ring {
                 rows[k].add(line, e, before.unwrap_or(e.breaks));
             }
             before = Some(e.breaks);
+        }
+        for &(stamp, resid) in &self.d.points {
+            let s = (line.index_of(stamp) - first as f64) / self.rate;
+            if let Some(r) = rows.iter_mut().find(|r| (r.from_s..r.to_s).contains(&s)) {
+                r.d = (r.d.0 + resid, r.d.1 + 1);
+            }
         }
     }
 }
