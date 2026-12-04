@@ -40,6 +40,9 @@ fn mark(t: Instant) -> u64 {
 
 /// No pass under way.
 const IDLE: u64 = 0;
+/// Set on the mark while the thread ends its pass: the read waits the few atomic operations
+/// until the pass's time is added, so a read sees a pass either under way or wholly added.
+const ENDING: u64 = 1 << 63;
 
 /// One thread's passes since they were last read.
 ///
@@ -47,8 +50,15 @@ const IDLE: u64 = 0;
 /// a pass longer than a window would otherwise read as idle windows, then as one window
 /// several times busier than its wall time. The thread marks the instant its pass began;
 /// a read credits the time from that mark to the read and moves the mark there; the pass's
-/// end adds only what follows the mark. Each moves the mark with one atomic swap or
-/// compare-and-swap, so every piece of the pass is credited by exactly one of the two.
+/// end adds what follows the mark.
+///
+/// Exactly one of the two credits each piece. The end first claims the mark (a
+/// compare-and-swap setting [`ENDING`] on the value it read), adds from it, and only then
+/// clears it (release). A read moves the mark only by a compare-and-swap from a value
+/// without [`ENDING`]: if it moved first, the end's claim fails and it claims the moved
+/// mark, adding only what follows the read; if the end claimed first, the read waits for
+/// the clear (acquire), after which the pass's time, its count and its peak are all in the
+/// accumulators the read then takes. A read therefore never sees a pass that ran as none.
 #[derive(Debug, Default)]
 pub(crate) struct PassMeter {
     busy_ns: AtomicU64,
@@ -64,13 +74,25 @@ pub(crate) struct PassMeter {
 impl PassMeter {
     /// The thread woke for a pass at `at`.
     pub(crate) fn begin(&self, at: Instant) {
-        self.counted_to.store(mark(at), Ordering::Relaxed);
+        self.counted_to.store(mark(at), Ordering::Release);
     }
 
     /// The pass begun at `began` ended at `ended`, with `budget` to do it in before it falls
     /// behind; `None` when it had no such budget (its time still counts busy).
     pub(crate) fn end(&self, began: Instant, ended: Instant, budget: Option<Duration>) {
-        let from = self.counted_to.swap(IDLE, Ordering::Relaxed);
+        let mut from = self.counted_to.load(Ordering::Acquire);
+        // Only this thread sets ENDING, so a failed claim is a read having moved the mark.
+        while from != IDLE {
+            match self.counted_to.compare_exchange_weak(
+                from,
+                from | ENDING,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => break,
+                Err(now) => from = now,
+            }
+        }
         if from != IDLE {
             self.busy_ns
                 .fetch_add(mark(ended).saturating_sub(from), Ordering::Relaxed);
@@ -81,6 +103,15 @@ impl PassMeter {
             let ppm = to_ppm(busy.as_secs_f64() / b.as_secs_f64()).saturating_add(1);
             self.peak_ppm.fetch_max(ppm, Ordering::Relaxed);
         }
+        if from != IDLE {
+            self.counted_to.store(IDLE, Ordering::Release);
+        }
+    }
+
+    /// Ends a pass left under way when its thread leaves its loop by any path (a stop, a
+    /// closed channel, a panic): a mark left set would read as busy for ever after.
+    pub(crate) fn ends_on_exit(&self) -> EndOnExit<'_> {
+        EndOnExit(self)
     }
 
     /// A whole pass, begun at `began` and ended at `ended`.
@@ -94,15 +125,30 @@ impl PassMeter {
     /// take, both started again; `None` when no pass ran (none ended, none under way).
     pub(crate) fn take(&self, now: Instant) -> Option<(Duration, Option<f64>)> {
         let to = mark(now);
-        let running = self
-            .counted_to
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |m| {
-                (m != IDLE && m < to).then_some(to)
-            });
-        if let Ok(from) = running {
-            self.busy_ns.fetch_add(to - from, Ordering::Relaxed);
+        let mut m = self.counted_to.load(Ordering::Acquire);
+        loop {
+            if m & ENDING != 0 {
+                // The thread is between its claim and its clear: a few atomic operations,
+                // unless it was preempted, so let it run.
+                std::thread::yield_now();
+                m = self.counted_to.load(Ordering::Acquire);
+                continue;
+            }
+            if m == IDLE || m >= to {
+                break;
+            }
+            match self
+                .counted_to
+                .compare_exchange_weak(m, to, Ordering::AcqRel, Ordering::Acquire)
+            {
+                Ok(_) => {
+                    self.busy_ns.fetch_add(to - m, Ordering::Relaxed);
+                    break;
+                }
+                Err(now) => m = now,
+            }
         }
-        let under_way = self.counted_to.load(Ordering::Relaxed) != IDLE;
+        let under_way = m != IDLE;
         let busy = Duration::from_nanos(self.busy_ns.swap(0, Ordering::Relaxed));
         let passes = self.passes.swap(0, Ordering::Relaxed);
         let peak = match self.peak_ppm.swap(0, Ordering::Relaxed) {
@@ -113,10 +159,23 @@ impl PassMeter {
     }
 }
 
+/// Ends its meter's pass under way, if any, when dropped ([`PassMeter::ends_on_exit`]).
+pub(crate) struct EndOnExit<'a>(&'a PassMeter);
+
+impl Drop for EndOnExit<'_> {
+    fn drop(&mut self) {
+        if self.0.counted_to.load(Ordering::Acquire) != IDLE {
+            let now = Instant::now();
+            self.0.end(now, now, None);
+        }
+    }
+}
+
 /// `busy` as a share of the wall time `wall` it was measured over; `None` over no time.
-/// One thread cannot be busy for longer than the wall time: what a reading has past it is
-/// the read's own clock running ahead of the thread's last mark by microseconds, so it is
-/// cut at 1.0.
+/// One thread cannot be busy for longer than the wall time: a read that credits a running
+/// pass up to its own clock, read just before the thread's end clock, can leave the end
+/// nothing to add while having counted a few microseconds past it; the cut at 1.0 absorbs
+/// that.
 pub(crate) fn busy_share(busy: Duration, wall: Duration) -> Option<f64> {
     (!wall.is_zero()).then(|| (busy.as_secs_f64() / wall.as_secs_f64()).min(1.0))
 }
@@ -127,17 +186,15 @@ pub(crate) fn busy_share(busy: Duration, wall: Duration) -> Option<f64> {
 pub(crate) struct FanoutLoad {
     /// Every accumulator starts empty here: the first window runs from it.
     pub(crate) opened: Instant,
-    /// A replay's fan-out pops only what every job has room for: a full queue there is back
-    /// pressure, never a loss, so it is no share of load.
-    lossless: bool,
-    /// The fan-out's passes: wake to hand-off done, budgeted the interval to the next
-    /// hand-off; and the control messages it handles between them, without a budget.
+    /// The fan-out's passes: wake to hand-off done, against the hand-off cadence; and the
+    /// control messages it handles between them, without a budget.
     pub(crate) passes: PassMeter,
-    /// Hand-offs that finished after the next one was due.
+    /// Hand-offs that finished after the next one at the cadence was due.
     pub(crate) late: AtomicU64,
     /// Device blocks a job did not receive because its queue was full.
     pub(crate) lost_blocks: AtomicU64,
-    /// The fullest job queue at a hand-off since the last read, millionths of its bound.
+    /// The fullest job queue at a hand-off since the last read, millionths of its bound,
+    /// plus one: 0 is no fill recorded.
     queue_ppm: AtomicU64,
     /// The queues of the jobs attached. Only the control thread takes this lock, as it
     /// attaches a job and as it reads; the fan-out and the jobs never do.
@@ -152,19 +209,19 @@ pub(crate) struct LoadReading {
     /// The busiest job's busy time and the longest pass of any job; `None` when no job ran
     /// a pass.
     pub(crate) jobs: Option<(Duration, Option<f64>)>,
-    /// The fullest queue; `None` with no job, or on a replay.
+    /// The fullest queue; `None` when no fill was recorded (no job, or only queues that
+    /// cannot lose audio).
     pub(crate) queue: Option<f64>,
     pub(crate) late: u64,
     pub(crate) lost_blocks: u64,
 }
 
 impl FanoutLoad {
-    pub(crate) fn new(opened: Instant, lossless: bool) -> Self {
+    pub(crate) fn new(opened: Instant) -> Self {
         // Fixes the pass-mark origin here, on the control thread, not on a real-time one.
         origin();
         Self {
             opened,
-            lossless,
             passes: PassMeter::default(),
             late: AtomicU64::new(0),
             lost_blocks: AtomicU64::new(0),
@@ -173,22 +230,23 @@ impl FanoutLoad {
         }
     }
 
-    /// A fan-out pass that woke at `woke` for the hand-off due at `due`, finished it at
-    /// `done`, and scheduled the next one for `next`. Its budget is the interval it
-    /// scheduled, counted from its wake: from the due time when it woke on time, and from
-    /// the wake when an overslept schedule starts again there. Late is done more than that
-    /// interval after it was due, so an overslept wake counts as well as a slow pass.
-    pub(crate) fn hand_off(&self, woke: Instant, due: Instant, done: Instant, next: Instant) {
-        let budget = next.saturating_duration_since(woke);
-        self.passes.end(woke, done, Some(budget));
-        if done.saturating_duration_since(due) > budget {
+    /// A fan-out pass that woke at `woke` for the hand-off due at `due` and finished it at
+    /// `done`, handing off every `cadence`. Its peak is its time against the cadence. It is
+    /// late when done after the next hand-off at the cadence was due: a slow pass, or a
+    /// wake a whole cadence late. A wake the scheduler moved on purpose (onto a block's
+    /// end) is judged against the same cadence, as is a wake only a little late, which
+    /// leaves the next hand-off its time.
+    pub(crate) fn hand_off(&self, woke: Instant, due: Instant, done: Instant, cadence: Duration) {
+        self.passes.end(woke, done, Some(cadence));
+        if done.saturating_duration_since(due) > cadence {
             self.late.fetch_add(1, Ordering::Relaxed);
         }
     }
 
     /// The fullest queue at one hand-off, as a share of its bound.
     pub(crate) fn queue_fill(&self, share: f64) {
-        self.queue_ppm.fetch_max(to_ppm(share), Ordering::Relaxed);
+        self.queue_ppm
+            .fetch_max(to_ppm(share).saturating_add(1), Ordering::Relaxed);
     }
 
     /// A job's queue, read from now on until the job ends.
@@ -203,7 +261,6 @@ impl FanoutLoad {
         let fanout = self.passes.take(now);
         let mut jobs = self.jobs.lock().unwrap_or_else(PoisonError::into_inner);
         jobs.retain(|q| q.strong_count() > 0);
-        let any_job = !jobs.is_empty();
         let mut busiest: Option<(Duration, Option<f64>)> = None;
         for (busy, peak) in jobs
             .iter()
@@ -215,10 +272,13 @@ impl FanoutLoad {
                 Some((b, p)) => (b.max(busy), max(p, peak)),
             });
         }
-        let queue = self.queue_ppm.swap(0, Ordering::Relaxed);
+        let queue = match self.queue_ppm.swap(0, Ordering::Relaxed) {
+            0 => None,
+            q => Some(from_ppm(q - 1)),
+        };
         LoadReading {
             fanout,
-            queue: (any_job && !self.lossless).then(|| from_ppm(queue)),
+            queue,
             jobs: busiest,
             late: self.late.load(Ordering::Relaxed),
             lost_blocks: self.lost_blocks.load(Ordering::Relaxed),

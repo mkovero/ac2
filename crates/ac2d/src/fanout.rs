@@ -419,7 +419,7 @@ impl Fanout {
         let latest = Arc::new(AtomicU64::new(0));
         let m = Arc::clone(&meters);
         let l = Arc::clone(&latest);
-        let load = Arc::new(FanoutLoad::new(Instant::now(), lossless));
+        let load = Arc::new(FanoutLoad::new(Instant::now()));
         let cfg = Config {
             load: Arc::clone(&load),
             epoch,
@@ -626,10 +626,11 @@ fn run(
         .lossless
         .is_none()
         .then(|| TimeBase::new(stream.stamp_clock()));
+    let _end_on_exit = cfg.load.passes.ends_on_exit();
     loop {
         // Control messages wake the thread at once; otherwise it sleeps until the next
-        // hand-off. A message's handling is busy time too; its clock reads are paid only
-        // when one comes, so an idle hand-off reads the clock no more than before.
+        // hand-off. A message's handling is busy time too; its two clock reads are paid
+        // only when a message comes, so a hand-off with none reads the clock twice.
         while let Some(msg) = wait.until(next) {
             let began = Instant::now();
             cfg.load.passes.begin(began);
@@ -813,7 +814,10 @@ fn run(
         // cost the fan-out more per block than anything else here.
         let handed: Option<Batch> = (!batch.is_empty() && !jobs.is_empty()).then(|| {
             let b: Batch = Arc::new(std::mem::take(&mut batch));
-            deliver(&mut jobs, &b, frames, queue_limit, &cfg.load);
+            // A replay pops only what every job has room for: its queues cannot lose audio,
+            // so their fill is back pressure, not load.
+            let fill = cfg.lossless.is_none();
+            deliver(&mut jobs, &b, frames, queue_limit, &cfg.load, fill);
             b
         });
         if took_frame && handed.is_some() {
@@ -845,6 +849,9 @@ fn run(
                     n,
                     queue_limit,
                     &cfg.load,
+                    // The joiner hands on what the link brought, room or not, on a replay
+                    // too: these queues can lose audio, so their fill always counts.
+                    true,
                 );
             }
         }
@@ -862,6 +869,12 @@ fn run(
             || tap.as_mut().is_some_and(|t| t.active())
             || joined_jobs.values().any(|f| f.per_period.is_some());
         let due = next;
+        // The cadence the hand-offs keep; a wake the hop moves onto a block's end is judged
+        // against it too, not against the shortened interval to that end.
+        let cadence = cfg
+            .block_period
+            .filter(|_| every_period)
+            .unwrap_or(cfg.handoff);
         next = match (cfg.block_period, &mut hop) {
             (Some(p), _) if every_period => schedule(next, now, p),
             (Some(_), Some(h)) if jobs.values().any(|f| f.per_period.is_some()) => {
@@ -875,7 +888,7 @@ fn run(
 
         // Hand-off done: the pass's one clock read beyond its wake.
         let done = Instant::now();
-        cfg.load.hand_off(now, due, done, next);
+        cfg.load.hand_off(now, due, done, cadence);
         if hop.is_some() {
             wake_log.wake(done);
         }

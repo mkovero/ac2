@@ -10,13 +10,15 @@ use crate::jobs::JobMsg;
 use crate::load::FanoutLoad;
 
 /// Hands `batch` (`frames` long) to every job with room for it; drops the jobs gone. The
-/// blocks a job had no room for and the fullest queue go to `load`.
+/// blocks a job had no room for go to `load`, and the fullest queue when `fill` (queues
+/// that can lose audio).
 pub(super) fn deliver(
     jobs: &mut BTreeMap<u64, JobFeed>,
     batch: &Batch,
     frames: u64,
     queue_limit: u64,
     load: &FanoutLoad,
+    fill: bool,
 ) {
     let mut fullest = 0.0f64;
     jobs.retain(|id, feed| {
@@ -42,7 +44,7 @@ pub(super) fn deliver(
             false
         }
     });
-    if !jobs.is_empty() {
+    if fill && !jobs.is_empty() {
         load.queue_fill(fullest.min(1.0));
     }
 }

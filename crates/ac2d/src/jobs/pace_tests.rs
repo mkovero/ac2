@@ -666,3 +666,27 @@ fn an_idle_job_wakes_for_anything_but_audio() {
     drop(h);
     assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
 }
+
+#[test]
+fn a_stopped_job_reads_no_pass() {
+    let rig = Rig::new("stopped-job");
+    let (handle, feed) =
+        super::spawn("t".into(), rig.env.clone(), 0, Box::new(spectrum())).expect("job");
+    let mut seed = 1;
+    let batch: crate::fanout::Batch =
+        Arc::new((0..4).map(|i| block(i * 256, 0.1, &mut seed)).collect());
+    feed.queue
+        .frames
+        .fetch_add(4 * u64::from(BLOCK), Ordering::SeqCst);
+    feed.tx.send(JobMsg::Blocks(batch)).expect("send");
+    std::thread::sleep(Duration::from_millis(50));
+    // Stopped mid-life: the stop's pass begins, and the thread leaves without the loop's end.
+    drop(handle);
+    assert!(feed.queue.busy.take(Instant::now()).is_some(), "it ran");
+    std::thread::sleep(Duration::from_millis(20));
+    assert_eq!(
+        feed.queue.busy.take(Instant::now()),
+        None,
+        "no pass after the stop"
+    );
+}

@@ -561,6 +561,7 @@ fn run(
     let mut retry: Option<Instant> = None;
     // One past the newest sample taken in.
     let mut taken: Option<u64> = None;
+    let _end_on_exit = queue.busy.ends_on_exit();
     loop {
         // Sleep until audio or a command arrives, or until a frame held back is due.
         let first = if let Some(at) = retry {

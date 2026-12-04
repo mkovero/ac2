@@ -233,7 +233,7 @@ mod tests {
         assert_eq!(h.snapshot().audio, None, "no stream, no audio figures");
 
         let (a, mut drive_a) = fake_stream();
-        let load_a = Arc::new(FanoutLoad::new(t0, false));
+        let load_a = Arc::new(FanoutLoad::new(t0));
         h.tick(t0, StreamState::Running(&a.health(), &load_a));
         let first = h.snapshot().audio.expect("a stream");
         assert_eq!(first.load, None, "no window ended yet: nothing, not zero");
@@ -259,7 +259,7 @@ mod tests {
 
         // A recovery reopens the stream: the counts keep counting.
         let (b, _drive_b) = fake_stream();
-        let load_b = Arc::new(FanoutLoad::new(t0 + 2 * WINDOW, false));
+        let load_b = Arc::new(FanoutLoad::new(t0 + 2 * WINDOW));
         load_b.lost_blocks.fetch_add(2, Ordering::Relaxed);
         h.tick(t0 + 2 * WINDOW, StreamState::Running(&b.health(), &load_b));
         h.tick(t0 + 3 * WINDOW, StreamState::Running(&b.health(), &load_b));
@@ -286,7 +286,7 @@ mod tests {
         let mut h = Health::new();
         let t0 = crate::load::test_now();
         let (a, _drive) = fake_stream();
-        let load = Arc::new(FanoutLoad::new(t0, false));
+        let load = Arc::new(FanoutLoad::new(t0));
         h.tick(t0, StreamState::Running(&a.health(), &load));
         let queue = Arc::new(crate::fanout::Queue::default());
         load.watch(&queue);
@@ -295,11 +295,11 @@ mod tests {
         for k in 0..50u32 {
             let due = t0 + 20 * k * ms;
             load.passes.begin(due);
-            load.hand_off(due, due, due + 4 * ms, due + 20 * ms);
+            load.hand_off(due, due, due + 4 * ms, 20 * ms);
         }
         // One pass ran past the next hand-off: late.
         load.passes.begin(t0);
-        load.hand_off(t0, t0, t0 + 45 * ms, t0 + 20 * ms);
+        load.hand_off(t0, t0, t0 + 45 * ms, 20 * ms);
         queue.busy.pass(t0, t0 + 300 * ms, Some(400 * ms));
         load.queue_fill(0.1);
         h.tick(t0 + WINDOW, StreamState::Running(&a.health(), &load));

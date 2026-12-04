@@ -146,9 +146,10 @@ pub fn percent_digits(share: f64) -> String {
 }
 
 /// Whether the DSP figure at `share` names whose share it is and warns, `was` whether it
-/// did as last shown: from [`DSP_WARN`], and kept down to [`DSP_UNWARN`].
+/// did as last shown: from [`DSP_WARN`], and kept down to [`DSP_UNWARN`]. A share that is
+/// not a finite number is past any limit as far as an operator can tell.
 pub fn dsp_named(share: f64, was: bool) -> bool {
-    share >= DSP_WARN || (was && share >= DSP_UNWARN)
+    !share.is_finite() || share >= DSP_WARN || (was && share >= DSP_UNWARN)
 }
 
 /// A data rate's unit: bits with decimal prefixes, as network links are rated.
@@ -770,6 +771,7 @@ mod load_tests {
         assert!(!dropped.parts[1].warn);
         assert!(dsp_named(0.70, false) && !dsp_named(0.69, false));
         assert!(dsp_named(0.65, true) && !dsp_named(0.6499, true));
+        assert!(dsp_named(f64::NAN, false) && dsp_named(f64::INFINITY, false));
     }
 
     #[test]
@@ -789,6 +791,14 @@ mod load_tests {
             "{}",
             l.detail
         );
+        let mut nan = audio(0.2, 0, 0);
+        nan.busiest = Some(Busiest {
+            owner: LoadOwner::Job,
+            share: f64::NAN,
+        });
+        let l = line(&daemon(nan), None);
+        assert_eq!(l.text(), "CPU 23 % · DSP >999 % job · 0 xruns");
+        assert!(l.parts[1].warn, "not a number is named and warned");
         assert_eq!(percent_digits(9.99), "999");
         assert_eq!(percent_digits(9.995), ">999");
     }

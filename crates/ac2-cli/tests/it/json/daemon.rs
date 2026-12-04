@@ -136,6 +136,7 @@ async fn status_shows_the_load_and_the_overload_counts() -> R {
             break v;
         }
         assert!(std::time::Instant::now() < deadline, "no load named: {v}");
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     };
     let audio = &v["health"]["audio"];
     let owner = audio["busiest"]["owner"].as_str().unwrap_or_default();

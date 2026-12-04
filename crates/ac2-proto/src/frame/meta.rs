@@ -798,9 +798,10 @@ pub struct AudioHealth {
     pub xruns: u64,
     /// The fan-out thread, which pops every captured block and hands it to the jobs, the
     /// stream meters and other rigs; its share includes the control messages it handles.
-    /// Its peak is the longest pass (wake to hand-off done) as a share of the interval to
-    /// the next hand-off: past 1.0 the next hand-off is late. `None` when it ran no pass
-    /// over the span (no stream running).
+    /// Its peak is the longest pass (wake to hand-off done) as a share of its hand-off
+    /// cadence (the device period while it hands off every period, else its hand-off
+    /// period): past 1.0 the next hand-off is late. `None` when it ran no pass over the
+    /// span (no stream running).
     pub fanout: Option<ThreadLoad>,
     /// The busiest job thread (a measurement's analysis, a recording). Its peak is the
     /// longest pass of any job as a share of the audio that pass took in: past 1.0 that
@@ -808,8 +809,9 @@ pub struct AudioHealth {
     /// ran a pass over the span.
     pub jobs: Option<ThreadLoad>,
     /// The fullest job queue over about the last second, as a share of the audio a job may
-    /// have queued: at 1.0 the job loses blocks. `None` with no job, and on a replay, whose
-    /// fan-out waits for room instead of losing blocks.
+    /// have queued: at 1.0 the job loses blocks. `None` when no queue that can lose blocks
+    /// was handed audio: no job, or on a replay only its own jobs, which the fan-out waits
+    /// for rather than letting them lose blocks.
     pub queue: Option<f64>,
     /// The largest of the callback load, the fan-out's and the busiest job's busy share and
     /// the fullest queue: the stream's DSP figure, named by whose it is. `None` until one
@@ -818,7 +820,8 @@ pub struct AudioHealth {
     /// Device blocks a job did not receive since the stream opened, summed over the jobs:
     /// its queue was full, so it sees a gap and restarts its averages.
     pub lost_blocks: u64,
-    /// Hand-offs since the stream opened that finished after the next one was due.
+    /// Hand-offs since the stream opened that finished after the next one at the cadence
+    /// was due: a slow pass, or a wake a whole cadence late.
     pub late_handoffs: u64,
 }
 

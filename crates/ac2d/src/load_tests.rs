@@ -99,49 +99,107 @@ fn a_thread_that_ran_no_pass_reads_none() {
     let t = test_now();
     let m = PassMeter::default();
     assert_eq!(m.take(t), None);
-    let l = FanoutLoad::new(t, false);
+    let l = FanoutLoad::new(t);
     let r = l.read(t + MS);
     assert_eq!((r.fanout, r.jobs, r.queue), (None, None, None));
     let q = Arc::new(Queue::default());
     l.watch(&q);
     let r = l.read(t + 2 * MS);
     assert_eq!(r.jobs, None, "a job that ran no pass");
-    assert_eq!(r.queue, Some(0.0), "an empty queue is a fill of nothing");
+    assert_eq!(r.queue, None, "no hand-off recorded a fill");
 }
 
 #[test]
-fn an_overslept_or_slow_hand_off_is_late_and_its_budget_is_the_interval_it_scheduled() {
+fn a_pass_left_under_way_ends_when_its_thread_leaves() {
     let t = test_now();
-    let l = FanoutLoad::new(t, false);
-    let on_time = |woke, done, next| {
-        l.passes.begin(t + woke * MS);
-        l.hand_off(t + woke * MS, t, t + done * MS, t + next * MS);
-    };
-    // Woke on time, done in 2 of the 6 ms to the next hand-off.
-    on_time(0, 2, 6);
-    assert_eq!(l.late.load(Ordering::Relaxed), 0);
-    // Slow: still busy when the next hand-off was due.
-    on_time(0, 7, 6);
-    assert_eq!(l.late.load(Ordering::Relaxed), 1);
-    // Overslept 20 ms; the schedule starts again 5 ms after the wake.
-    on_time(20, 21, 25);
-    assert_eq!(l.late.load(Ordering::Relaxed), 2);
-    let peak = l
-        .read(t + 30 * MS)
-        .fanout
-        .expect("passes")
-        .1
-        .expect("a peak");
-    assert!(
-        (peak - 7.0 / 6.0).abs() < 1e-6,
-        "the slow pass against 6 ms: {peak}"
+    let m = PassMeter::default();
+    {
+        let _end = m.ends_on_exit();
+        m.begin(t);
+    }
+    assert!(m.take(Instant::now()).is_some(), "the pass that ran");
+    assert_eq!(m.take(Instant::now()), None, "and nothing after it");
+    {
+        let _end = m.ends_on_exit();
+        m.pass(t, t + MS, None);
+    }
+    assert!(m.take(Instant::now()).is_some());
+    assert_eq!(
+        m.take(Instant::now()),
+        None,
+        "an ended pass is not ended again"
     );
+}
+
+#[test]
+fn a_read_waits_for_a_pass_being_ended_and_sees_it_whole() {
+    // The end's claim made, its sums not yet added: the read must not take the window
+    // without them.
+    let t = test_now();
+    let m = Arc::new(PassMeter::default());
+    m.begin(t);
+    let claimed = m.counted_to.load(Ordering::Relaxed) | ENDING;
+    m.counted_to.store(claimed, Ordering::Relaxed);
+    let reader = {
+        let m = Arc::clone(&m);
+        std::thread::spawn(move || m.take(t + 10 * MS))
+    };
+    std::thread::sleep(Duration::from_millis(20));
+    assert!(!reader.is_finished(), "the read waits for the clear");
+    m.busy_ns.fetch_add(4_000_000, Ordering::Relaxed);
+    m.passes.fetch_add(1, Ordering::Relaxed);
+    m.counted_to.store(IDLE, Ordering::Release);
+    let (busy, _) = reader.join().expect("reader").expect("the pass");
+    assert_eq!(busy, 4 * MS);
+    assert_eq!(m.take(t + 20 * MS), None);
+}
+
+const P: Duration = Duration::from_millis(20);
+
+fn hand_off_at(l: &FanoutLoad, t: Instant, woke: Duration, pass: Duration) {
+    l.passes.begin(t + woke);
+    l.hand_off(t + woke, t, t + woke + pass, P);
+}
+
+#[test]
+fn a_wake_late_by_under_a_cadence_with_a_short_pass_is_not_late() {
+    let t = test_now();
+    let l = FanoutLoad::new(t);
+    hand_off_at(&l, t, 11 * MS, MS / 5);
+    hand_off_at(&l, t, 19 * MS, MS / 2);
+    assert_eq!(l.late.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn a_wake_a_whole_cadence_late_or_a_pass_past_it_is_late() {
+    let t = test_now();
+    let l = FanoutLoad::new(t);
+    hand_off_at(&l, t, P, MS / 10);
+    assert_eq!(l.late.load(Ordering::Relaxed), 1, "overslept a cadence");
+    hand_off_at(&l, t, Duration::ZERO, 21 * MS);
+    assert_eq!(l.late.load(Ordering::Relaxed), 2, "a pass past the cadence");
+    let peak = l.read(t + 30 * MS).fanout.expect("passes").1;
+    assert_eq!(peak, Some(1.05), "its time against the cadence");
+}
+
+#[test]
+fn a_hop_wake_just_before_its_target_is_judged_against_the_cadence() {
+    // The hop moved the wake to 50 us before a block's end; the pass takes 300 us.
+    let t = test_now();
+    let l = FanoutLoad::new(t);
+    let us = Duration::from_micros(1);
+    let woke = t + 30 * us;
+    l.passes.begin(woke);
+    l.hand_off(woke, t, woke + 300 * us, P);
+    assert_eq!(l.late.load(Ordering::Relaxed), 0);
+    let peak = l.read(t + MS).fanout.expect("a pass").1.expect("a peak");
+    assert!((peak - 0.015).abs() < 1e-9, "300 us of 20 ms: {peak}");
 }
 
 #[test]
 fn the_busiest_job_and_the_fullest_queue_are_read_and_ended_jobs_dropped() {
     let t = test_now();
-    let l = FanoutLoad::new(t, false);
+    let l = FanoutLoad::new(t);
     assert_eq!(l.read(t).jobs, None, "no job");
     assert_eq!(l.read(t).queue, None);
     let a = Arc::new(Queue::default());
@@ -150,8 +208,9 @@ fn the_busiest_job_and_the_fullest_queue_are_read_and_ended_jobs_dropped() {
     l.watch(&b);
     a.busy.pass(t, t + 3 * MS, Some(4 * MS));
     b.busy.pass(t, t + 7 * MS, Some(20 * MS));
-    l.queue_fill(0.25);
+    l.queue_fill(0.0);
     l.queue_fill(0.5);
+    l.queue_fill(0.25);
     l.lost_blocks.fetch_add(4, Ordering::Relaxed);
     let r = l.read(t + 10 * MS);
     let (busy, peak) = r.jobs.expect("jobs ran");
@@ -159,19 +218,10 @@ fn the_busiest_job_and_the_fullest_queue_are_read_and_ended_jobs_dropped() {
     assert_eq!(peak, Some(0.75), "worst pass of any");
     assert_eq!(r.queue, Some(0.5));
     assert_eq!(r.lost_blocks, 4);
+    l.queue_fill(0.0);
     let r = l.read(t + 20 * MS);
     assert_eq!(r.queue, Some(0.0), "the fill starts again; counts do not");
     assert_eq!(r.lost_blocks, 4);
     drop((a, b));
     assert_eq!(l.read(t + 30 * MS).jobs, None, "the jobs ended");
-}
-
-#[test]
-fn a_replay_queue_is_back_pressure_not_load() {
-    let t = test_now();
-    let l = FanoutLoad::new(t, true);
-    let q = Arc::new(Queue::default());
-    l.watch(&q);
-    l.queue_fill(1.0);
-    assert_eq!(l.read(t + MS).queue, None);
 }
