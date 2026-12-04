@@ -409,7 +409,7 @@ impl Fanout {
         let rate = f64::from(n.sample_rate);
         let block_period = n
             .buffer_frames
-            .filter(|_| rate > 0.0)
+            .filter(|&f| f > 0 && rate > 0.0)
             .map(|f| Duration::from_secs_f64(f64::from(f) / rate));
         let bursts = BurstDetector::new(n.sample_rate, crate::burst::label(n));
         let sample_rate = n.sample_rate;

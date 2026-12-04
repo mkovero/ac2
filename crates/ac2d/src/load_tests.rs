@@ -225,3 +225,20 @@ fn the_busiest_job_and_the_fullest_queue_are_read_and_ended_jobs_dropped() {
     drop((a, b));
     assert_eq!(l.read(t + 30 * MS).jobs, None, "the jobs ended");
 }
+
+#[test]
+fn time_counted_without_a_pass_in_the_window_is_kept() {
+    let t = test_now();
+    let m = PassMeter::default();
+    m.busy_ns.fetch_add(3_000_000, Ordering::Relaxed);
+    assert_eq!(m.take(t), Some((3 * MS, None)), "busy time alone");
+    m.peak_ppm.fetch_max(500_001, Ordering::Relaxed);
+    assert_eq!(m.take(t), Some((Duration::ZERO, Some(0.5))), "a peak alone");
+    assert_eq!(m.take(t), None);
+}
+
+#[test]
+fn a_mark_never_carries_the_ending_bit() {
+    let far = test_now() + Duration::from_secs(u64::MAX / 1_000_000_000);
+    assert_eq!(mark(far), ENDING - 1);
+}

@@ -31,11 +31,13 @@ fn origin() -> Instant {
     *ORIGIN.get_or_init(Instant::now)
 }
 
-/// `t` as a pass mark: nanoseconds since [`origin`], plus one so that no mark is [`IDLE`].
+/// `t` as a pass mark: nanoseconds since [`origin`], plus one so that no mark is [`IDLE`],
+/// and below [`ENDING`] so that no mark carries it.
 fn mark(t: Instant) -> u64 {
     u64::try_from(t.saturating_duration_since(origin()).as_nanos())
-        .unwrap_or(u64::MAX - 1)
+        .unwrap_or(u64::MAX)
         .saturating_add(1)
+        .min(ENDING - 1)
 }
 
 /// No pass under way.
@@ -81,9 +83,10 @@ impl PassMeter {
     /// behind; `None` when it had no such budget (its time still counts busy).
     pub(crate) fn end(&self, began: Instant, ended: Instant, budget: Option<Duration>) {
         let mut from = self.counted_to.load(Ordering::Acquire);
-        // Only this thread sets ENDING, so a failed claim is a read having moved the mark.
+        // Only this thread sets ENDING, so a failed claim is a read having moved the mark:
+        // one retry per read that runs meanwhile.
         while from != IDLE {
-            match self.counted_to.compare_exchange_weak(
+            match self.counted_to.compare_exchange(
                 from,
                 from | ENDING,
                 Ordering::AcqRel,
@@ -108,8 +111,9 @@ impl PassMeter {
         }
     }
 
-    /// Ends a pass left under way when its thread leaves its loop by any path (a stop, a
-    /// closed channel, a panic): a mark left set would read as busy for ever after.
+    /// Ends a pass left under way when its thread leaves its loop by any path: a stop or a
+    /// closed channel, and a panic where it unwinds (test builds; a release build aborts on
+    /// panic). A mark left set would read as busy for ever after.
     pub(crate) fn ends_on_exit(&self) -> EndOnExit<'_> {
         EndOnExit(self)
     }
@@ -122,7 +126,10 @@ impl PassMeter {
     }
 
     /// Busy time up to `now` and the longest pass's share of its budget since the last
-    /// take, both started again; `None` when no pass ran (none ended, none under way).
+    /// take, both started again; `None` when nothing was counted since the last take (no
+    /// pass ended or under way, no busy time, no peak). A pass's time may land beside the
+    /// window it ran in by the few microseconds a read and an end overlap, and what lands
+    /// is kept, not dropped with an empty-looking window.
     pub(crate) fn take(&self, now: Instant) -> Option<(Duration, Option<f64>)> {
         let to = mark(now);
         let mut m = self.counted_to.load(Ordering::Acquire);
@@ -155,7 +162,7 @@ impl PassMeter {
             0 => None,
             p => Some(from_ppm(p - 1)),
         };
-        (passes > 0 || under_way).then_some((busy, peak))
+        (passes > 0 || under_way || !busy.is_zero() || peak.is_some()).then_some((busy, peak))
     }
 }
 
@@ -235,7 +242,9 @@ impl FanoutLoad {
     /// late when done after the next hand-off at the cadence was due: a slow pass, or a
     /// wake a whole cadence late. A wake the scheduler moved on purpose (onto a block's
     /// end) is judged against the same cadence, as is a wake only a little late, which
-    /// leaves the next hand-off its time.
+    /// leaves the next hand-off its time. So hop wakes inside a cadence are not judged on
+    /// their own: the peak there is a lower bound, and a missed hop wake adds no late
+    /// count; the busy share stays right.
     pub(crate) fn hand_off(&self, woke: Instant, due: Instant, done: Instant, cadence: Duration) {
         self.passes.end(woke, done, Some(cadence));
         if done.saturating_duration_since(due) > cadence {

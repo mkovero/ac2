@@ -3243,7 +3243,9 @@ saturated thread loses audio however idle the host): `fanout` (`ThreadLoad` \| n
 fan-out thread, which pops every block and hands it to the jobs, the stream meters and
 other rigs, and handles control messages between hand-offs; its peak is the longest pass,
 wake to hand-off done, as a share of its hand-off cadence (the device period while it
-hands off every period, else its hand-off period); nil when it ran no
+hands off every period, else its hand-off period; wakes moved inside a cadence onto a
+block's end are not judged on their own, so the peak is a lower bound there and a missed
+one adds no late hand-off, while the busy share stays right); nil when it ran no
 pass over the span, as while a device stream is reopened), `jobs` (`ThreadLoad` \| nil: the
 busiest job thread's busy share, and the longest pass of any job as a share of the audio
 that pass took in; nil when no job ran a pass), `queue` (f64 \| nil: the fullest job queue
@@ -3251,12 +3253,13 @@ over about the last second as a share of the audio a job may have queued, 1.0 = 
 blocks; nil when no queue that can lose blocks was handed audio: no job, or on a replay
 only its own jobs, which the fan-out waits for rather than letting them lose blocks),
 `busiest` (`Busiest` \| nil: the largest of `load`, `fanout.load`, `jobs.load` and `queue`
-— the stream's DSP figure — named; on a tie the first in that order), `lost_blocks` (u64:
+— the stream's DSP figure — named; a share that is not a finite number wins; on a tie the
+first in that order), `lost_blocks` (u64:
 device blocks a job did not receive since the stream opened, summed over the jobs: its
 queue was full, so it saw a gap and restarted its averages), `late_handoffs` (u64:
 hand-offs since the stream opened that finished after the next one at the cadence was due:
-a slow pass, or a wake a whole cadence late). A pass's busy
-time counts in the span it falls in, so a pass longer than a span is busy in each.
+a slow pass, or a wake a whole cadence late). A pass's busy time counts in the span it
+falls in, so a pass longer than a span is busy in each.
 `ThreadLoad`: `load` (f64: busy time over wall time, over about the last second, at most 1.0),
 `peak` (f64 \| nil: the longest single pass over the same span as a share of its budget,
 as each field states it; nil when no pass had one). `Busiest`: `owner` (`LoadOwner`:

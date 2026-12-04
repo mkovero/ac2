@@ -875,10 +875,9 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   the share falls under 65 %, so the line does not jump as it hovers around 70 %. **xruns**
   count since the stream opened. **overload**, last on the line, appears in the warning
   colour for 5 s after a job lost blocks (its queue was full: it sees a gap and starts its
-  averages again) or a hand-off finished after the next one was due (a slow
-  pass, or a wake a whole hand-off period late), and only then. A share
-  past 999 % reads `>999`. The data rate is what this window receives from
-  the daemon; **fps** is shown while live data arrives — at most 60 on a GPU and
+  averages again) or a hand-off finished after the next one at the cadence was due (a slow
+  pass, or a wake a whole cadence late), and only then. A share past 999 % reads `>999`.
+  The data rate is what this window receives from the daemon; **fps** is shown while live data arrives — at most 60 on a GPU and
   30 on a software renderer, since the app paces its own frames rather than wait for the
   display, which keeps it responsive with the screen off or unplugged. CPU past 85 %, DSP past
   70 %, a frame rate under a third of the data's and an xrun in the last 5 s show in the

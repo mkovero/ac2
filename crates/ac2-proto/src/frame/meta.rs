@@ -800,8 +800,10 @@ pub struct AudioHealth {
     /// stream meters and other rigs; its share includes the control messages it handles.
     /// Its peak is the longest pass (wake to hand-off done) as a share of its hand-off
     /// cadence (the device period while it hands off every period, else its hand-off
-    /// period): past 1.0 the next hand-off is late. `None` when it ran no pass over the
-    /// span (no stream running).
+    /// period): past 1.0 the next hand-off is late. Wakes moved inside a cadence (onto a
+    /// block's end) are not judged on their own: the peak is a lower bound there, and a
+    /// missed one adds no late hand-off; the busy share stays right. `None` when it ran no
+    /// pass over the span (no stream running).
     pub fanout: Option<ThreadLoad>,
     /// The busiest job thread (a measurement's analysis, a recording). Its peak is the
     /// longest pass of any job as a share of the audio that pass took in: past 1.0 that

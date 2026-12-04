@@ -669,14 +669,15 @@ the item it belongs to. A bar with nothing wrong reads as today's.
    load, the fan-out's busy share (its hand-off passes and the control messages between
    them, over wall time), the busiest job's, the fullest job queue (share of the audio
    that job may queue: `JOB_QUEUE_S`, a recording's `record::QUEUE_S`; a replay's own jobs
-   are waited for, so their queues are no share). The stream meters and the tap run inside the fan-out
-   pass, so their cost is in the fan-out's share until they have threads of their own
-   (step 5). From 70 % the bar names it (*DSP 82 % fan-out*), and keeps the name down to
-   65 %; the detail lists each. *CPU* stays.
-2. **Overload counts**: blocks a job lost and hand-offs finished after the next one at
-   the cadence was due (*late hand-offs*: a slow pass, or a wake a whole cadence late); link frames dropped per column with NET (item 3). *overload*, last
-   on the bar, in the warning colour for 5 s after either rose; the detail: each count
-   since the stream opened. Xruns keep their own bar item. History: journal only (as 4.5).
+   are waited for, so their queues are no share). The stream meters and the tap run inside
+   the fan-out pass, so their cost is in the fan-out's share until they have threads of
+   their own (step 5). From 70 % the bar names it (*DSP 82 % fan-out*), and keeps the name
+   down to 65 %; the detail lists each. *CPU* stays.
+2. **Overload counts**: blocks a job lost and hand-offs finished after the next one at the
+   cadence was due (*late hand-offs*: a slow pass, or a wake a whole cadence late); link
+   frames dropped per column with NET (item 3). *overload*, last on the bar, in the warning
+   colour for 5 s after either rose; the detail: each count since the stream opened. Xruns
+   keep their own bar item. History: journal only (as 4.5).
 3. **NET**, network quality: one item, the worst link named; each link in the detail. No
    utilisation % (owner: *"percentage is equally difficult"*). Only what the rig measures
    on its own links over the last 10 s: send-queue fill (outbox, peer window; share of

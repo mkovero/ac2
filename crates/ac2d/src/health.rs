@@ -140,7 +140,14 @@ fn busiest(shares: [(LoadOwner, Option<f64>); 4]) -> Option<Busiest> {
     shares
         .into_iter()
         .filter_map(|(owner, s)| s.map(|share| Busiest { owner, share }))
-        .reduce(|a, b| if b.share > a.share { b } else { a })
+        // A share that is not a finite number is past any limit: it wins, the first such.
+        .reduce(|a, b| {
+            if a.share.is_finite() && (!b.share.is_finite() || b.share > a.share) {
+                b
+            } else {
+                a
+            }
+        })
 }
 
 /// What the stream's audio is, as the control thread knows it.
@@ -326,6 +333,26 @@ mod tests {
         ]);
         assert_eq!(b.map(|b| b.owner), Some(LoadOwner::Fanout));
         assert_eq!(busiest([(LoadOwner::Callback, None); 4]), None);
+        let owner = |shares| busiest(shares).map(|b| b.owner);
+        assert_eq!(
+            owner([
+                (LoadOwner::Callback, Some(0.9)),
+                (LoadOwner::Fanout, Some(f64::NAN)),
+                (LoadOwner::Job, Some(f64::INFINITY)),
+                (LoadOwner::Queue, Some(1.0)),
+            ]),
+            Some(LoadOwner::Fanout),
+            "not a number wins, the first such"
+        );
+        assert_eq!(
+            owner([
+                (LoadOwner::Callback, Some(0.9)),
+                (LoadOwner::Fanout, None),
+                (LoadOwner::Job, Some(f64::INFINITY)),
+                (LoadOwner::Queue, Some(1.0)),
+            ]),
+            Some(LoadOwner::Job)
+        );
     }
 
     #[test]
