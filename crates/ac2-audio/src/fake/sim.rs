@@ -455,7 +455,7 @@ impl Sim {
     fn capture(&mut self, start: u64, frames: usize, keep: bool) {
         let inputs = self.device_inputs;
         if let Some(t) = self.tones.as_mut() {
-            t.seek(start);
+            t.begin(start, frames as u64);
         }
         for f in 0..frames {
             let n = start + f as u64;

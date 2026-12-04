@@ -57,4 +57,4 @@ pub use device::FakeBackend;
 pub use noise::TrueTimeNoise;
 pub use outage::OutageKind;
 pub use sim::{FakeDriver, FakeStats};
-pub use tones::{TONE_MAX_HZ, tone_dbfs, tone_hz};
+pub use tones::{TONE_INPUTS, TONE_MAX_HZ, tone_dbfs, tone_hz};

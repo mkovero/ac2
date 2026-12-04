@@ -618,3 +618,29 @@ fn split_endpoints_open_input_and_output_on_two_devices() {
     assert_eq!(n.output_device.0, FAKE_OUTPUT_ID);
     assert_eq!(n.clock, ClockRelation::Unknown);
 }
+
+/// A simulation that cannot make a block within the device's period (1024 tones, 16 frames
+/// at 768 kHz: 20.8 µs a block) counts xruns instead of catching up unseen.
+#[test]
+fn a_fake_behind_real_time_counts_xruns() {
+    let backend = FakeBackend::new(FakeConfig {
+        drive: FakeDrive::Thread(Pace::Realtime),
+        sample_rate: 768_000,
+        block_frames: 16,
+        inputs: 1024,
+        input_content: InputContent::Tones,
+        late_xruns: true,
+        ..FakeConfig::default()
+    })
+    .expect("config");
+    let mut s = backend
+        .open(DuplexRequest::new(vec![0, 1], 2, max_level()))
+        .expect("open");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while s.events().xruns == 0 && Instant::now() < deadline {
+        drain(&mut s);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(s.events().xruns > 0, "behind real time, no xrun");
+    s.stop(Duration::from_millis(100));
+}

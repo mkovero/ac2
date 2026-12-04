@@ -68,7 +68,8 @@ pub enum InputContent {
     },
     /// One sine per input, each its own frequency and level ([`tone_hz`](super::tone_hz),
     /// [`tone_dbfs`](super::tone_dbfs)): audio-like content that tells the inputs apart.
-    /// The rate must be above twice [`TONE_MAX_HZ`](super::TONE_MAX_HZ).
+    /// The rate must be above twice [`TONE_MAX_HZ`](super::TONE_MAX_HZ), the inputs at most
+    /// [`TONE_INPUTS`](super::TONE_INPUTS).
     Tones,
 }
 
@@ -280,6 +281,11 @@ pub struct FakeConfig {
     pub output_names: Option<Vec<String>>,
     /// One device or one per direction.
     pub endpoints: FakeEndpoints,
+    /// A [`Pace::Realtime`] device that makes a block more than a period late counts an xrun
+    /// and goes on from then (no catch-up burst), so a load measured on it cannot pass for
+    /// real time when it was not. Off: it catches up unreported, which keeps a test on a
+    /// loaded host free of xruns no real device made.
+    pub late_xruns: bool,
 }
 
 impl Default for FakeConfig {
@@ -306,6 +312,7 @@ impl Default for FakeConfig {
             input_names: None,
             output_names: None,
             endpoints: FakeEndpoints::Duplex,
+            late_xruns: false,
         }
     }
 }
@@ -353,6 +360,9 @@ pub enum FakeConfigError {
     /// [`InputContent::Tones`] at a rate that cannot carry its highest tone.
     #[error("tones need a rate above {} Hz", 2 * super::TONE_MAX_HZ)]
     TonesAboveNyquist,
+    /// [`InputContent::Tones`] on more inputs than have distinct tones.
+    #[error("tones are distinct on at most {} inputs", super::TONE_INPUTS)]
+    TooManyTones,
     /// Channel names given, but not one per channel.
     #[error("channel names must name every channel of their direction")]
     ChannelNames,
@@ -371,6 +381,9 @@ impl FakeConfig {
         }
         if self.input_content == InputContent::Tones && self.sample_rate <= 2 * super::TONE_MAX_HZ {
             return Err(FakeConfigError::TonesAboveNyquist);
+        }
+        if self.input_content == InputContent::Tones && self.inputs > super::TONE_INPUTS {
+            return Err(FakeConfigError::TooManyTones);
         }
         if self
             .input_names

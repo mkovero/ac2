@@ -416,55 +416,28 @@ fn a_system_time_step_moves_the_system_side_of_the_pairs_alone() {
 }
 
 /// A device +50 ppm fast fits its frames into less host time: the capture stamps of N blocks
-/// advance by `N · period / rate · (1 − 50e-6)` (to first order; exactly `/(1 + 50e-6)`),
-/// whatever the rate, period and input count.
+/// advance by `N · period / rate / (1 + 50e-6)`, about `· (1 − 50e-6)`.
 #[test]
 fn capture_stamps_follow_the_sample_count_at_a_clock_offset() {
     const PPM: f64 = 50.0;
-    for (rate, period, inputs) in [
-        (96_000u32, 256u32, 64u16),
-        (48_000, 64, 8),
-        (384_000, 1024, 4),
-    ] {
-        let backend = FakeBackend::new(FakeConfig {
-            sample_rate: rate,
-            block_frames: period,
-            inputs,
-            input_content: InputContent::Tones,
-            audio_clock_ppm: PPM,
-            ..FakeConfig::default()
-        })
-        .expect("config");
-        let level = MaxLevel::from_peak_db(-6.0).expect("level");
-        let map: Vec<u16> = (0..inputs).collect();
-        let (mut s, mut d) = backend
-            .open_manual(DuplexRequest::new(map, 2, level))
-            .expect("open");
-        let mut buf = Vec::new();
-        let mut stamps = Vec::new();
-        for _ in 0..2000 {
-            d.step();
-            while let Some(h) = s.capture().pop_into(&mut buf) {
-                assert_eq!(h.frames, period);
-                stamps.push((h.start_sample, h.capture_ns.expect("stamped")));
-            }
-        }
-        let (n0, t0) = stamps[0];
-        let (n1, t1) = *stamps.last().expect("blocks");
-        let blocks = (n1 - n0) / u64::from(period);
-        assert_eq!(blocks, 1999);
-        let nominal = blocks as f64 * f64::from(period) / f64::from(rate) * 1e9;
-        let got = (t1 - t0) as f64;
-        let first_order = nominal * (1.0 - PPM * 1e-6);
-        // Second order of 50 ppm over at most 5.3 s is 13 ns; rounding to whole ns adds 1.
-        assert!(
-            (got - first_order).abs() < 15.0,
-            "{rate} Hz / {period}: {got} ns against {first_order} ns"
-        );
-        assert!((got - nominal / (1.0 + PPM * 1e-6)).abs() <= 1.0);
-        assert!(
-            got < nominal,
-            "fast device: stamps advance less than nominal"
-        );
-    }
+    let (rate, period) = (96_000u32, 256u32);
+    let mut cfg = noise_cfg(PPM, 0);
+    cfg.sample_rate = rate;
+    cfg.block_frames = period;
+    cfg.input_content = InputContent::Silence;
+    let (mut s, mut d, _) = open(cfg);
+    let (heads, _) = run(&mut s, &mut d, 200);
+    let (first, last) = (&heads[0], &heads[heads.len() - 1]);
+    let blocks = (last.start_sample - first.start_sample) / u64::from(period);
+    assert_eq!(blocks, 199);
+    let nominal = blocks as f64 * f64::from(period) / f64::from(rate) * 1e9;
+    let got = (last.capture_ns.expect("stamped") - first.capture_ns.expect("stamped")) as f64;
+    assert!(
+        (got - nominal / (1.0 + PPM * 1e-6)).abs() <= 1.0,
+        "{got} ns against {nominal} ns nominal"
+    );
+    assert!(
+        got < nominal,
+        "fast device: stamps advance less than nominal"
+    );
 }

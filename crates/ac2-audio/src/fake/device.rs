@@ -60,7 +60,9 @@ impl FakeBackend {
     /// The driver resets itself to run at `sample_rate` and `block_frames` from now on, as
     /// an ASIO driver does after a change in its control panel: a running stream ends with
     /// [`EventSnapshot::reset`](crate::EventSnapshot::reset), and the device lists and
-    /// opens at the new settings.
+    /// opens at the new settings. The new settings are not validated again: a rate that
+    /// cannot carry [`InputContent::Tones`](super::InputContent::Tones) is the caller's to
+    /// avoid.
     pub fn driver_reset(&self, sample_rate: u32, block_frames: u32) {
         *locked(&self.panel.now) = Some((sample_rate.max(1), block_frames.max(1)));
         self.panel.resets.fetch_add(1, Ordering::AcqRel);
@@ -380,11 +382,16 @@ fn spawn_driver(
     // Read before the thread starts: an outage begun after the open hits this stream.
     let born = outage.begun.load(Ordering::Acquire);
     let born_resets = panel.resets.load(Ordering::Acquire);
+    let period = Duration::from_nanos(c.ns(u64::from(c.block_frames)));
+    let late_xruns = c.late_xruns;
     let thread = std::thread::Builder::new()
         .name("ac2-fake-audio".into())
         .spawn(move || {
-            let t0 = Instant::now();
+            let mut t0 = Instant::now();
             let mut ended = false;
+            // Whether the device sat still (outage, reset, block limit) since the last block:
+            // the time it sat is not lateness of the simulation.
+            let mut paused = false;
             while !stop_t.load(Ordering::Acquire) {
                 if panel.resets.load(Ordering::Acquire) != born_resets {
                     // The driver reset itself under this stream, which is over.
@@ -396,6 +403,7 @@ fn spawn_driver(
                             .reset(crate::events::ResetReason::ResetRequest);
                     }
                     std::thread::sleep(Duration::from_millis(1));
+                    paused = true;
                     continue;
                 }
                 if outage.begun.load(Ordering::Acquire) != born {
@@ -406,10 +414,12 @@ fn spawn_driver(
                         driver.sim.events.end();
                     }
                     std::thread::sleep(Duration::from_millis(1));
+                    paused = true;
                     continue;
                 }
                 if limit.is_some_and(|l| driver.blocks() >= l) {
                     std::thread::sleep(Duration::from_millis(1));
+                    paused = true;
                     continue;
                 }
                 driver.step();
@@ -418,6 +428,20 @@ fn spawn_driver(
                     // nominal rate, a fast device's capture would fall behind its delivery
                     // (8.4 ms in 20 min at +7 ppm), late frames no real device makes.
                     let due = driver.true_elapsed();
+                    // A simulation that took longer than the device's period to make a
+                    // block cannot hold real time: like a real device whose callback ran
+                    // over, it counts an xrun and goes on from now, rather than catching up
+                    // in a burst that would hide it (and make a load reading on it wrong).
+                    if late_xruns {
+                        let late = Instant::now().saturating_duration_since(t0 + due);
+                        if late > period {
+                            if !paused {
+                                driver.sim.events.xrun();
+                            }
+                            t0 += late;
+                        }
+                        paused = false;
+                    }
                     // A coalesced sleep would deliver the audio in lumps a real device
                     // never produces.
                     while Instant::now() < t0 + due {

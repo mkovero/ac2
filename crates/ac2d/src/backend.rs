@@ -78,7 +78,9 @@ impl FromStr for BackendChoice {
 /// real delay and magnitude once a stimulus plays. The acoustic path's driver distorts
 /// ([`FAKE_RIG_DISTORTION`]): a sweep measurement shows known H2 and H3. Output 1 → input 3
 /// is a mic in a hall ([`FAKE_RIG_HALL`]): direct sound after 10 ms and a diffuse tail of a
-/// known reverberation time, for the room parameters of a sweep.
+/// known reverberation time, for the room parameters of a sweep. The times are at the
+/// default 48 kHz: the delays are in frames, so at another `--fake-rate` they scale by
+/// 48 kHz / rate (the T60 is in seconds and holds).
 pub const FAKE_RIG: &str = "fake rig: out 1 → in 1 loopback (32 samples), out 1 → in 2 \
                             acoustic (5 ms, −6 dB; H2 −40 dB, H3 −50 dB at −20 dBFS), out 1 → \
                             in 3 hall (10 ms, T60 0.8 s)";
@@ -169,8 +171,8 @@ fn fake_config(shape: FakeShape) -> Result<FakeConfig, String> {
     if shape.inputs < 3 || shape.outputs < 1 {
         return Err("the fake rig needs at least 3 inputs and 1 output".into());
     }
-    // Delays are in frames: the paths' times (5 ms, 10 ms) hold at 48 kHz and scale with
-    // the rate, which is all a load or clock harness needs of them.
+    // Delays are in frames: the paths' times (5 ms, 10 ms) hold at 48 kHz and scale by
+    // 48 kHz / rate otherwise, which is all a load or clock harness needs of them.
     Ok(FakeConfig {
         sample_rate: shape.sample_rate,
         block_frames: shape.period,
@@ -197,12 +199,19 @@ fn fake_config(shape: FakeShape) -> Result<FakeConfig, String> {
 /// The simulated rig ([`FAKE_RIG`]) as itself, for a test that makes its device stall or
 /// vanish (`FakeBackend::stall`, `vanish`) under a daemon running on a clone of it.
 pub fn fake_rig() -> Result<FakeBackend, String> {
-    fake_rig_shaped(FakeShape::default())
+    FakeBackend::new(fake_config(FakeShape::default())?).map_err(|e| e.to_string())
 }
 
 /// The simulated rig on a device of `shape`.
+///
+/// A shaped rig is a harness's: it counts an xrun whenever the simulation falls a period
+/// behind real time, so a load read on it is never taken on a fake that could not keep up.
 pub fn fake_rig_shaped(shape: FakeShape) -> Result<FakeBackend, String> {
-    FakeBackend::new(fake_config(shape)?).map_err(|e| e.to_string())
+    FakeBackend::new(FakeConfig {
+        late_xruns: true,
+        ..fake_config(shape)?
+    })
+    .map_err(|e| e.to_string())
 }
 
 /// The simulated rig listed as an input-only and an output-only device, the way an OS lists
@@ -243,18 +252,19 @@ pub fn backends(choice: BackendChoice) -> Result<Vec<Arc<dyn Backend>>, String> 
     Ok(vec![backend(choice)?])
 }
 
-/// [`backends`], the simulated rig on a device of `shape`; a shape other than the default
-/// is refused for a real backend, whose device decides its own.
+/// [`backends`], the simulated rig on a device of `shape` when one is given. Any shape
+/// given for a real backend is refused, the default one too: a harness line that lost its
+/// `--backend fake` must not open a real device.
 pub fn backends_shaped(
     choice: BackendChoice,
-    shape: FakeShape,
+    shape: Option<FakeShape>,
 ) -> Result<Vec<Arc<dyn Backend>>, String> {
-    match choice {
-        BackendChoice::Fake => Ok(vec![Arc::new(fake_rig_shaped(shape)?)]),
-        _ if shape != FakeShape::default() => Err(format!(
-            "--fake-* options need --backend fake, not {choice}"
+    match (choice, shape) {
+        (BackendChoice::Fake, Some(s)) => Ok(vec![Arc::new(fake_rig_shaped(s)?)]),
+        (_, None) => backends(choice),
+        (_, Some(_)) => Err(format!(
+            "--fake-* options need --backend fake; refused with --backend {choice}"
         )),
-        _ => backends(choice),
     }
 }
 
@@ -336,7 +346,13 @@ mod tests {
             4
         );
         assert!(fake_rig_shaped(FakeShape { inputs: 2, ..shape }).is_err());
-        assert!(backends_shaped(BackendChoice::platform(), shape).is_err());
+        assert!(backends_shaped(BackendChoice::platform(), Some(shape)).is_err());
+        let default = backends_shaped(BackendChoice::platform(), Some(FakeShape::default()));
+        assert!(
+            default.is_err_and(|e| e.contains("--backend fake")),
+            "a shape at its defaults is refused on a real backend too"
+        );
+        assert!(backends_shaped(BackendChoice::Fake, None).is_ok());
         assert_eq!("tones".parse::<FakeSignal>(), Ok(FakeSignal::Tones));
         assert!("noise".parse::<FakeSignal>().is_err());
     }
