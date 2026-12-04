@@ -446,7 +446,7 @@ pub(super) fn to_frame(c: &CodedFrame) -> Result<Frame, DecodeError> {
         FrameMeta::StreamGonio(meta) => FrameData::StreamGonio(gonio(&mut a, meta, h.n)?),
         FrameMeta::PreviewGonio(meta) => FrameData::PreviewGonio(gonio(&mut a, meta, h.n)?),
         FrameMeta::Timing(m) => FrameData::Timing(m),
-        FrameMeta::Ka(m) => FrameData::Ka(m),
+        FrameMeta::Ka(m) => FrameData::Ka(*m),
     };
     a.finish()?;
     Ok(Frame {

@@ -4,14 +4,15 @@ use super::builders::*;
 use super::state::*;
 use crate::frame::{
     AudioHealth, BandLeqFrame, BandLeqMeta, BandWindowState, BinLayout, BinStage, BinsFrame,
-    BinsMeta, ClipFlags, DaemonHealth, Frame, FrameData, FrameStamp, GONIO_POINTS, GenSummary,
-    GonioFrame, GonioPair, HarmonicLevel, HarmonicReading, IrFrame, IrMeta, KaMeta, LeqFlags,
-    LeqFrame, LeqMeta, LeqPeak, LeqRun, LevelAbsence, LevelsFrame, LevelsMark, LevelsMeta,
-    LoudnessSource, LoudnessSourceMeta, MathState, MeterPair, OperandState, OperandStatus,
-    PairLevels, PreviewLevelsFrame, PreviewLevelsMeta, ProtectionFlags, RemoteLevelState,
-    RemoteLevels, RtaFrame, RtaMeta, SourceLevelsFrame, SourceLevelsMeta, SourceLoudness, SpecBand,
-    SpecBands, SpecFrame, SpecHarmonics, SpecMeta, SplFrame, SplMeta, StreamLevelsFrame,
-    StreamLevelsMeta, TfFrame, TfMeta, TimingMeta, TimingWindow, ValidityMask,
+    BinsMeta, Busiest, ClipFlags, DaemonHealth, Frame, FrameData, FrameStamp, GONIO_POINTS,
+    GenSummary, GonioFrame, GonioPair, HarmonicLevel, HarmonicReading, IrFrame, IrMeta, KaMeta,
+    LeqFlags, LeqFrame, LeqMeta, LeqPeak, LeqRun, LevelAbsence, LevelsFrame, LevelsMark,
+    LevelsMeta, LoadOwner, LoudnessSource, LoudnessSourceMeta, MathState, MeterPair, OperandState,
+    OperandStatus, PairLevels, PreviewLevelsFrame, PreviewLevelsMeta, ProtectionFlags,
+    RemoteLevelState, RemoteLevels, RtaFrame, RtaMeta, SourceLevelsFrame, SourceLevelsMeta,
+    SourceLoudness, SpecBand, SpecBands, SpecFrame, SpecHarmonics, SpecMeta, SplFrame, SplMeta,
+    StreamLevelsFrame, StreamLevelsMeta, TfFrame, TfMeta, ThreadLoad, TimingMeta, TimingWindow,
+    ValidityMask,
 };
 use crate::grid::GridDef;
 use crate::model::*;
@@ -689,6 +690,21 @@ pub fn frames() -> Vec<Frame> {
                         stream_load: None,
                         stream_peak: Some(0.75),
                         xruns: 3,
+                        fanout: Some(ThreadLoad {
+                            load: 0.25,
+                            peak: Some(0.625),
+                        }),
+                        jobs: Some(ThreadLoad {
+                            load: 0.375,
+                            peak: None,
+                        }),
+                        queue: Some(0.0625),
+                        busiest: Some(Busiest {
+                            owner: LoadOwner::Job,
+                            share: 0.375,
+                        }),
+                        lost_blocks: 12,
+                        late_passes: 2,
                     }),
                 },
             }),

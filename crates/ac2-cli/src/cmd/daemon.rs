@@ -9,6 +9,7 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use ac2_client::{Client, Retry, expect_body};
+use ac2_proto::frame::DaemonHealth;
 use ac2_proto::{Command, ReplyBody};
 use serde_json::json;
 
@@ -39,6 +40,7 @@ fn status_json(
     stream: &ac2_proto::model::Stream,
     st: &ac2_proto::model::State,
     local: bool,
+    health: Option<&DaemonHealth>,
 ) -> serde_json::Value {
     let w = c.welcome();
     let build = parse_build_id(&w.server);
@@ -65,6 +67,7 @@ fn status_json(
         "remote": st.remote,
         "autosave": st.autosave,
         "inputs": output::inputs_json(st),
+        "health": health,
     })
 }
 
@@ -74,6 +77,7 @@ fn status_text(
     st: &ac2_proto::model::State,
     local: bool,
     verbose: bool,
+    health: Option<&DaemonHealth>,
 ) -> String {
     let w = c.welcome();
     let build = match parse_build_id(&w.server) {
@@ -96,7 +100,33 @@ fn status_text(
         now: crate::watch::now_wall(),
         offset_s: &output::local_offset_s,
         verbose,
+        health,
     })
+}
+
+/// Longest `status` waits for the daemon's figures: keepalives come every 250 ms and a
+/// window of figures ends every second, so one that spans a window arrives well within.
+const HEALTH_WAIT: Duration = Duration::from_millis(2500);
+
+/// The daemon's health from its keepalives; with a stream open, the first whose figures
+/// span a window (one sent before anyone listened may not yet), else the latest by
+/// [`HEALTH_WAIT`].
+async fn health(c: &Client, stream_open: bool) -> Option<DaemonHealth> {
+    let mut rx = c.watch();
+    let deadline = tokio::time::Instant::now() + HEALTH_WAIT;
+    loop {
+        let h = rx.borrow_and_update().health.clone();
+        let complete = h
+            .as_ref()
+            .is_some_and(|h| !stream_open || h.audio.is_some_and(|a| a.busiest.is_some()));
+        if complete {
+            return h;
+        }
+        match tokio::time::timeout_at(deadline, rx.changed()).await {
+            Ok(Ok(())) => {}
+            _ => return h,
+        }
+    }
 }
 
 pub(crate) async fn status(cli: &Cli, verbose: bool, out: &mut Out<'_>) -> Result<(), CliError> {
@@ -105,8 +135,9 @@ pub(crate) async fn status(cli: &Cli, verbose: bool, out: &mut Out<'_>) -> Resul
     let stream = expect_body!("stream.status", r, ReplyBody::Stream(s) => s)?;
     let st = super::state(&c).await?;
     let local = is_local(cli);
-    out.emit(&status_json(&c, &stream, &st, local), || {
-        status_text(&c, &stream, &st, local, verbose)
+    let h = health(&c, stream.open.is_some()).await;
+    out.emit(&status_json(&c, &stream, &st, local, h.as_ref()), || {
+        status_text(&c, &stream, &st, local, verbose, h.as_ref())
     })?;
     Ok(())
 }
@@ -171,13 +202,13 @@ async fn start(cli: &Cli, out: &mut Out<'_>) -> Result<(), CliError> {
         let r = c.call(Command::StreamStatus).await?;
         let stream = expect_body!("stream.status", r, ReplyBody::Stream(s) => s)?;
         let st = super::state(&c).await?;
-        let mut j = status_json(&c, &stream, &st, true);
+        let mut j = status_json(&c, &stream, &st, true, None);
         j["started"] = json!(false);
         j["already_running"] = json!(true);
         out.emit(&j, || {
             format!(
                 "already running\n{}",
-                status_text(&c, &stream, &st, true, false)
+                status_text(&c, &stream, &st, true, false, None)
             )
         })?;
         return Ok(());
@@ -246,14 +277,14 @@ async fn start(cli: &Cli, out: &mut Out<'_>) -> Result<(), CliError> {
     let r = c.call(Command::StreamStatus).await?;
     let stream = expect_body!("stream.status", r, ReplyBody::Stream(s) => s)?;
     let st = super::state(&c).await?;
-    let mut j = status_json(&c, &stream, &st, true);
+    let mut j = status_json(&c, &stream, &st, true, None);
     if lost_lock {
         j["started"] = json!(false);
         j["already_running"] = json!(true);
         out.emit(&j, || {
             format!(
                 "another ac2d is running for this user\n{}",
-                status_text(&c, &stream, &st, true, false)
+                status_text(&c, &stream, &st, true, false, None)
             )
         })?;
         return Ok(());
@@ -265,7 +296,7 @@ async fn start(cli: &Cli, out: &mut Out<'_>) -> Result<(), CliError> {
         format!(
             "started {} (pid {pid})\n{}",
             exe.display(),
-            status_text(&c, &stream, &st, true, false)
+            status_text(&c, &stream, &st, true, false, None)
         )
     })?;
     Ok(())

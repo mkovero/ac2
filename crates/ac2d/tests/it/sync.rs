@@ -347,6 +347,51 @@ fn keepalives_carry_the_host_the_callback_load_and_the_xruns() {
     h.shutdown();
 }
 
+/// With a job running, keepalives carry the fan-out's and the job's busy shares and name
+/// the busiest; nothing lost on an idle machine.
+#[test]
+fn keepalives_carry_the_real_time_shares_and_name_the_busiest() {
+    init_log();
+    let health = |sub: &Sub| match sub.ka(T).unwrap().data {
+        FrameData::Ka(k) => k.health,
+        _ => unreachable!(),
+    };
+    let backend = manual_rig();
+    let h = Daemon::start(config(backend.clone(), inproc("load"))).unwrap();
+    let (mut c, sub) = connect(&h, &[b"ka"]);
+    c.ok(Command::StreamOpen {
+        config: stream(false),
+    });
+    c.ok(Command::MeasCreate {
+        config: transfer("main"),
+    });
+    c.ok(Command::MeasStart { meas: MeasId(1) });
+    let mut d = driver(&backend);
+    let deadline = std::time::Instant::now() + 4 * T;
+    let audio = loop {
+        d.run_blocks(20);
+        let a = health(&sub).audio;
+        if let Some(a) = a.filter(|a| a.fanout.is_some() && a.jobs.is_some_and(|j| j.load > 0.0)) {
+            break a;
+        }
+        assert!(std::time::Instant::now() < deadline, "{a:?}");
+    };
+    let fanout = audio.fanout.unwrap().load;
+    assert!(fanout > 0.0 && fanout < 1.0, "{fanout}");
+    let job = audio.jobs.unwrap().load;
+    assert!(job < 1.0, "{job}");
+    let queue = audio.queue.expect("a job has a queue");
+    assert!((0.0..1.0).contains(&queue), "{queue}");
+    let busiest = audio.busiest.expect("named");
+    let shares = [audio.load, Some(fanout), Some(job), Some(queue)];
+    assert!(
+        shares.iter().flatten().all(|&s| s <= busiest.share),
+        "{audio:?}"
+    );
+    assert_eq!(audio.lost_blocks, 0, "{audio:?}");
+    h.shutdown();
+}
+
 fn welcome(h: &ac2d::Handle) -> ac2_proto::Welcome {
     let (mut c, _s) = connect(h, &[]);
     c.welcome(Command::Hello {

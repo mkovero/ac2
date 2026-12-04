@@ -2,7 +2,7 @@
 //! such lines. Every hover-producing function is called here with long typical inputs (a
 //! long rig name, long keys), so a new string that grows past the rule fails here first.
 
-use ac2_proto::frame::{AudioHealth, DaemonHealth};
+use ac2_proto::frame::{AudioHealth, Busiest, DaemonHealth, LoadOwner, ThreadLoad};
 use ac2_proto::model::{RecordingEnd, RecordingRun, RecordingStatus};
 use ac2_proto::units::{ClientId, SampleIndex, Seconds, StreamEpoch, WallNs};
 
@@ -129,6 +129,21 @@ fn every_hover_is_short() {
             stream_load: Some(0.99),
             stream_peak: Some(2.5),
             xruns: 12_345,
+            fanout: Some(ThreadLoad {
+                load: 1.0,
+                peak: Some(3.5),
+            }),
+            jobs: Some(ThreadLoad {
+                load: 1.0,
+                peak: Some(12.0),
+            }),
+            queue: Some(1.0),
+            busiest: Some(Busiest {
+                owner: LoadOwner::Fanout,
+                share: 1.0,
+            }),
+            lost_blocks: 123_456,
+            late_passes: 12_345,
         }),
     };
     let health = health_line(&HealthInputs {
@@ -144,6 +159,7 @@ fn every_hover_is_short() {
             wanted_fps: 144.0,
         }),
         since_xrun_s: None,
+        since_overload_s: Some(0.0),
         rate_unit: None,
     })
     .expect("figures");

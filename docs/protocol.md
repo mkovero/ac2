@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 114`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 115`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -3239,6 +3239,23 @@ of the block period the daemon's own audio callback took over about the last sec
 opened), `xruns` (u64: xruns the backend reported since the stream opened). The load is
 the daemon's callback only, not the whole audio graph (other JACK clients, the driver); a
 load is nil when no callback was timed over its span (a replay).
+Then the other threads that must keep pace with the audio, each measured on its own (one
+saturated thread loses audio however idle the host): `fanout` (`ThreadLoad` \| nil: the
+fan-out thread, which pops every block and hands it to the jobs, the stream meters and
+other rigs; its peak is the longest pass, wake to hand-off done, as a share of its hand-off
+period; nil until a span was read), `jobs` (`ThreadLoad` \| nil: the busiest job thread's
+busy share, and the longest pass of any job as a share of the audio that pass took in; nil
+with no job), `queue` (f64 \| nil: the fullest job queue over about the last second as a
+share of the audio a job may have queued, 1.0 = it loses blocks; nil with no job),
+`busiest` (`Busiest` \| nil: the largest of `load`, `fanout.load`, `jobs.load` and `queue`
+— the stream's DSP figure — named; on a tie the first in that order), `lost_blocks` (u64:
+device blocks a job did not receive since the stream opened, summed over the jobs: its
+queue was full, so it saw a gap and restarted its averages), `late_passes` (u64: fan-out
+passes since the stream opened that finished more than a hand-off period after they were
+due). `ThreadLoad`: `load` (f64: busy time over wall time, over about the last second),
+`peak` (f64 \| nil: the longest single pass over the same span as a share of its budget,
+as each field states it; nil when no pass had one). `Busiest`: `owner` (`LoadOwner`:
+`callback` \| `fanout` \| `job` \| `queue`), `share` (f64).
 
 `cal` is a `CalStatus` (§3.2, calibration); `mic_curve` says the mic curve was applied:
 subtracted from `mag` (tf, measurement input only; phase untouched) or `level` (spec per

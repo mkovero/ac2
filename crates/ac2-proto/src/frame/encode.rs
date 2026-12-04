@@ -231,7 +231,7 @@ pub(super) fn quantise(frame: &Frame) -> Result<CodedFrame, EncodeError> {
             FrameMeta::PreviewGonio(f.meta())
         }
         FrameData::Timing(m) => FrameMeta::Timing(*m),
-        FrameData::Ka(m) => FrameMeta::Ka(m.clone()),
+        FrameData::Ka(m) => FrameMeta::Ka(Box::new(m.clone())),
     };
 
     // Every array has one element per column, pair or source: `n` is the column arrays'

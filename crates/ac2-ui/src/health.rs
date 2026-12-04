@@ -1,13 +1,16 @@
 //! This window's side of the health meter: its frame rate, the bytes it receives from the
-//! daemon, this computer's CPU use, and when the daemon's xrun count last rose. The scene
+//! daemon, this computer's CPU use, and when the daemon's xrun and overload counts last
+//! rose. The scene
 //! ([`ac2_scene::health`]) turns these and the daemon's own figures into the text.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use ac2_proto::frame::DaemonHealth;
-use ac2_scene::health::{HealthInputs, RateUnit, UiFrames, rate_unit};
+use ac2_proto::frame::{AudioHealth, DaemonHealth};
+use ac2_scene::health::{
+    HealthInputs, OVERLOAD_WARN_S, RateUnit, UiFrames, XRUN_WARN_S, overload_count, rate_unit,
+};
 
 /// How long one reading spans: as the daemon's, so both sides' figures move together.
 pub const WINDOW: Duration = Duration::from_secs(1);
@@ -33,6 +36,32 @@ impl HostCpu {
         let primed = std::mem::replace(&mut self.primed, true);
         let pct = f64::from(self.sys.global_cpu_usage());
         (primed && pct.is_finite()).then(|| (pct / 100.0).clamp(0.0, 1.0))
+    }
+}
+
+/// A daemon count as last seen, and when it last rose.
+#[derive(Debug, Default, Clone, Copy)]
+struct Rise(Option<(u64, Option<Instant>)>);
+
+impl Rise {
+    fn follow(&mut self, n: Option<u64>, now: Instant) {
+        self.0 = match (n, self.0) {
+            (None, _) => None,
+            (Some(n), Some((seen, _))) if n > seen => Some((n, Some(now))),
+            // A new stream or daemon counts from zero again: no rise.
+            (Some(n), Some((_, at))) => Some((n, at)),
+            (Some(n), None) => Some((n, None)),
+        };
+    }
+
+    fn since_s(&self, now: Instant) -> Option<f64> {
+        let (_, at) = self.0?;
+        at.map(|t| now.saturating_duration_since(t).as_secs_f64())
+    }
+
+    fn until(&self, warn_s: f64) -> Option<Instant> {
+        let (_, at) = self.0?;
+        at.map(|t| t + Duration::from_secs_f64(warn_s))
     }
 }
 
@@ -62,7 +91,9 @@ pub struct LocalHealth {
     data_before: bool,
     shown: Shown,
     /// The daemon's xrun count as last seen, and when it last rose.
-    xruns: Option<(u64, Option<Instant>)>,
+    xruns: Rise,
+    /// The daemon's lost blocks and late hand-offs ([`overload_count`]), likewise.
+    overloads: Rise,
     /// The unit the data rate is shown in; kept until the rate moves well past its step.
     rate_unit: Option<RateUnit>,
 }
@@ -95,7 +126,8 @@ impl LocalHealth {
             data: 0,
             data_before: false,
             shown: Shown::default(),
-            xruns: None,
+            xruns: Rise::default(),
+            overloads: Rise::default(),
             rate_unit: None,
         }
     }
@@ -147,21 +179,18 @@ impl LocalHealth {
         self.longest_gap = Duration::ZERO;
     }
 
-    /// Follows the daemon's xrun count: a rise starts the warning.
-    pub fn daemon_xruns(&mut self, xruns: Option<u64>, now: Instant) {
-        self.xruns = match (xruns, self.xruns) {
-            (None, _) => None,
-            (Some(n), Some((seen, _))) if n > seen => Some((n, Some(now))),
-            // A new stream or daemon counts from zero again: no rise.
-            (Some(n), Some((_, at))) => Some((n, at)),
-            (Some(n), None) => Some((n, None)),
-        };
+    /// Follows the daemon's xrun and overload counts: a rise starts their warning.
+    pub fn daemon_counts(&mut self, audio: Option<&AudioHealth>, now: Instant) {
+        self.xruns.follow(audio.map(|a| a.xruns), now);
+        self.overloads.follow(audio.map(overload_count), now);
     }
 
-    /// When the xrun warning ends, for a repaint then.
-    pub fn xrun_warning_until(&self) -> Option<Instant> {
-        let (_, at) = self.xruns?;
-        at.map(|t| t + Duration::from_secs_f64(ac2_scene::health::XRUN_WARN_S))
+    /// When the xrun and the overload warnings end, for a repaint then.
+    pub fn warnings_until(&self) -> [Option<Instant>; 2] {
+        [
+            self.xruns.until(XRUN_WARN_S),
+            self.overloads.until(OVERLOAD_WARN_S),
+        ]
     }
 
     /// What the scene builds the meter from.
@@ -185,10 +214,8 @@ impl LocalHealth {
                 streaming,
                 wanted_fps,
             }),
-            since_xrun_s: self
-                .xruns
-                .and_then(|(_, at)| at)
-                .map(|t| now.saturating_duration_since(t).as_secs_f64()),
+            since_xrun_s: self.xruns.since_s(now),
+            since_overload_s: self.overloads.since_s(now),
         }
     }
 }
@@ -234,24 +261,55 @@ mod tests {
         assert_eq!(r, Some(1_000_000.0));
     }
 
+    fn audio(xruns: u64, lost_blocks: u64, late_passes: u64) -> AudioHealth {
+        AudioHealth {
+            load: None,
+            peak: None,
+            stream_load: None,
+            stream_peak: None,
+            xruns,
+            fanout: None,
+            jobs: None,
+            queue: None,
+            busiest: None,
+            lost_blocks,
+            late_passes,
+        }
+    }
+
     #[test]
     fn an_xrun_warns_from_the_rise_and_a_reset_count_is_no_rise() {
         let mut h = LocalHealth::new();
         let t0 = Instant::now();
-        h.daemon_xruns(Some(4), t0);
+        h.daemon_counts(Some(&audio(4, 0, 0)), t0);
         assert_eq!(
             h.inputs(None, None, 30.0, t0).since_xrun_s,
             None,
             "seen, not risen"
         );
-        h.daemon_xruns(Some(5), t0 + Duration::from_secs(1));
-        let since = h
-            .inputs(None, None, 30.0, t0 + Duration::from_secs(3))
-            .since_xrun_s;
-        assert_eq!(since, Some(2.0));
-        h.daemon_xruns(Some(0), t0 + Duration::from_secs(4));
-        h.daemon_xruns(Some(0), t0 + Duration::from_secs(5));
-        let at = h.xrun_warning_until().expect("the rise is kept");
-        assert_eq!(at, t0 + Duration::from_secs(1) + Duration::from_secs(5));
+        h.daemon_counts(Some(&audio(5, 0, 0)), t0 + Duration::from_secs(1));
+        let since = h.inputs(None, None, 30.0, t0 + Duration::from_secs(3));
+        assert_eq!(since.since_xrun_s, Some(2.0));
+        assert_eq!(since.since_overload_s, None, "an xrun is not an overload");
+        h.daemon_counts(Some(&audio(0, 0, 0)), t0 + Duration::from_secs(4));
+        h.daemon_counts(Some(&audio(0, 0, 0)), t0 + Duration::from_secs(5));
+        let [at, _] = h.warnings_until();
+        assert_eq!(
+            at,
+            Some(t0 + Duration::from_secs(1) + Duration::from_secs(5))
+        );
+    }
+
+    #[test]
+    fn a_lost_block_or_a_late_hand_off_starts_the_overload_warning() {
+        let mut h = LocalHealth::new();
+        let t0 = Instant::now();
+        h.daemon_counts(Some(&audio(0, 3, 0)), t0);
+        assert_eq!(h.inputs(None, None, 30.0, t0).since_overload_s, None);
+        h.daemon_counts(Some(&audio(0, 3, 1)), t0 + Duration::from_secs(2));
+        let i = h.inputs(None, None, 30.0, t0 + Duration::from_secs(3));
+        assert_eq!(i.since_overload_s, Some(1.0));
+        let [_, until] = h.warnings_until();
+        assert_eq!(until, Some(t0 + Duration::from_secs(7)));
     }
 }

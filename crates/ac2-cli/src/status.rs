@@ -1,5 +1,6 @@
 //! `ac2 status` as a terminal operator reads it: the rig and daemon first, then the audio
-//! I/O, the rigs this one takes audio or levels from (each once), the measurements between
+//! I/O with its real-time load and what overload cost it, the rigs this one takes audio or
+//! levels from (each once), the measurements between
 //! rigs, the inputs and the autosave, each a section of aligned rows. Trouble starts its
 //! line with `!`. The words are `ac2-scene`'s, the short forms where a column has no room
 //! for a sentence; `-v` adds the identifiers and the long sentences.
@@ -8,6 +9,7 @@ mod layout;
 
 use ac2_proto::Welcome;
 use ac2_proto::cal::state_input_use;
+use ac2_proto::frame::DaemonHealth;
 use ac2_proto::model::{
     AutosaveState, ClockRelation, ClockTrust, CrossTfState, InputKind, PeerClock, PeerRelation,
     RemoteInput, RemoteLink, RemoteState, State, StopWhy, Stream, TrackingMode, remote_slot,
@@ -46,6 +48,8 @@ pub struct Input<'a> {
     /// The local UTC offset at a wall time, for a time of day.
     pub offset_s: &'a dyn Fn(WallNs) -> i32,
     pub verbose: bool,
+    /// The daemon's health from its latest keepalive, when one came in time.
+    pub health: Option<&'a DaemonHealth>,
 }
 
 /// The status page.
@@ -276,12 +280,31 @@ fn audio(i: &Input<'_>, remote: &[RemoteInput]) -> Section {
     }
     rows.push(clock_row(i, o));
     driver_rows(o, &mut rows);
+    load_rows(i, &mut rows);
     rows.extend(at_start);
     Section {
         heading: "AUDIO".into(),
         summary: Some(Line::plain(summary)),
         rows,
     }
+}
+
+/// The busiest real-time share, named, with each share under it, and what overload cost
+/// since the stream opened: the health meter's figures, which the bar keeps to its hover.
+fn load_rows(i: &Input<'_>, rows: &mut Vec<Row>) {
+    use ac2_scene::health as h;
+    let Some(a) = i.health.and_then(|d| d.audio) else {
+        return;
+    };
+    if let Some(b) = a.busiest {
+        let mut row = Row::new(["load", &h::dsp_text(&b)]).trouble(b.share >= h::DSP_WARN);
+        if let Some(s) = h::shares_text(&a) {
+            row = row.more(Line::plain(s));
+        }
+        rows.push(row);
+    }
+    let text = format!("{} since audio opened", h::overload_text(&a));
+    rows.push(Row::new(["lost", &text]).trouble(h::overload_count(&a) > 0));
 }
 
 /// The stream's clock domain, its drift, then the sample and system clocks in the

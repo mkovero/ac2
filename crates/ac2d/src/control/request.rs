@@ -31,7 +31,7 @@ impl Control {
         }
         self.ka.seq += 1;
         let stream = match (&self.stream, &self.audio_recovery) {
-            (Some(rt), _) => StreamState::Running(&rt.health),
+            (Some(rt), _) => StreamState::Running(&rt.health, &rt.fanout.load),
             (None, Some(_)) => StreamState::Recovering,
             (None, None) => StreamState::Closed,
         };

@@ -576,6 +576,10 @@ fn run(
                 Err(_) => return,
             }
         };
+        // The pass runs from here to the sleep; its budget is the audio it took in, which
+        // it must handle in less time than that audio lasted to keep up.
+        let woke = Instant::now();
+        let mut pass_frames = 0u64;
         let mut next = first;
         let mut handled = 0;
         while let Some(m) = next.take() {
@@ -589,6 +593,7 @@ fn run(
                     }
                     taken = batch.last().map(|b| b.end_sample()).or(taken);
                     queue.frames.fetch_sub(frames, Ordering::AcqRel);
+                    pass_frames += frames;
                     true
                 }
                 JobMsg::Cmd(c) => {
@@ -679,6 +684,10 @@ fn run(
                 }
             }
         }
+        let rate = queue.rate_hz.load(Ordering::Relaxed);
+        let budget = (pass_frames > 0 && rate > 0)
+            .then(|| Duration::from_secs_f64(pass_frames as f64 / rate as f64));
+        queue.busy.pass(woke.elapsed(), budget);
         if retry.is_none()
             && !changed
             && let Some(n) = a.frames_needed().filter(|&n| n > 0)

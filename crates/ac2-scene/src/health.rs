@@ -1,22 +1,28 @@
-//! The health meter after the stream line: CPU use, the audio callback's load, xruns, the
-//! link's data rate and the UI's frame rate (`CPU 23 % · app CPU 41 % · DSP 14 % ·
+//! The health meter after the stream line: CPU use, the busiest real-time share, xruns,
+//! the link's data rate and the UI's frame rate (`CPU 23 % · app CPU 41 % · DSP 14 % ·
 //! 0 xruns · 14 Mbit/s · 60 fps`).
+//!
+//! The bar holds only what an operator must see at a glance: *DSP* names whose share it is
+//! only from the warning, and *overload* shows only while something was lost. Each share
+//! and every count since the stream opened are in the detail behind it.
 //!
 //! Every figure that is missing (one the daemon's system states none of, no stream, the
 //! first second) is left out rather than shown as zero: a zero reads as a measurement.
 
-use ac2_proto::frame::DaemonHealth;
+use ac2_proto::frame::{AudioHealth, Busiest, DaemonHealth, LoadOwner, ThreadLoad};
 
 use crate::format;
 
 /// CPU use, whole host, from which a figure reads as a warning: past it a busy host starts
 /// to delay the audio thread's wake-ups.
 pub const CPU_WARN: f64 = 0.85;
-/// Callback load from which a figure reads as a warning: past it a callback that runs a
-/// little long (a cache miss, an interrupt) misses its period.
+/// Real-time share from which the DSP figure reads as a warning and names whose it is: past
+/// it a pass that runs a little long (a cache miss, an interrupt) misses its period.
 pub const DSP_WARN: f64 = 0.70;
 /// How long the xrun count stays a warning after it rose, seconds.
 pub const XRUN_WARN_S: f64 = 5.0;
+/// How long *overload* stays on the bar after a lost block or a late hand-off, seconds.
+pub const OVERLOAD_WARN_S: f64 = 5.0;
 /// The frame rate warns below this share of the rate the UI asked its data at: a UI drawing
 /// a third of what arrives is stalling (a blanked screen, a starved compositor), not idle.
 pub const FPS_WARN_SHARE: f64 = 1.0 / 3.0;
@@ -53,6 +59,9 @@ pub struct HealthInputs<'a> {
     pub frames: Option<UiFrames>,
     /// Seconds since the daemon's xrun count last rose, as this UI saw it.
     pub since_xrun_s: Option<f64>,
+    /// Seconds since the daemon's lost blocks or late hand-offs last rose
+    /// ([`overload_count`]), as this UI saw it.
+    pub since_overload_s: Option<f64>,
     /// The unit the data rate was last shown in: it changes only past [`rate_unit`]'s
     /// hysteresis.
     pub rate_unit: Option<RateUnit>,
@@ -76,13 +85,14 @@ pub struct HealthPart {
 }
 
 impl HealthPart {
-    /// The figure as one string: label, number, unit.
+    /// The figure as one string: label, number, unit, each only when it says something.
     pub fn text(&self) -> String {
-        if self.label.is_empty() {
-            format!("{} {}", self.value, self.unit)
-        } else {
-            format!("{} {} {}", self.label, self.value, self.unit)
-        }
+        [&self.label, &self.value, &self.unit]
+            .into_iter()
+            .filter(|t| !t.is_empty())
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 }
 
@@ -192,6 +202,69 @@ fn xruns_text(n: u64) -> String {
     format!("{n} {}", xruns_unit(n))
 }
 
+/// Whose share, in the bar's and the detail's words.
+pub fn owner_text(o: LoadOwner) -> &'static str {
+    match o {
+        LoadOwner::Callback => "callback",
+        LoadOwner::Fanout => "fan-out",
+        LoadOwner::Job => "job",
+        LoadOwner::Queue => "job queue",
+    }
+}
+
+const OWNERS: [LoadOwner; 4] = [
+    LoadOwner::Callback,
+    LoadOwner::Fanout,
+    LoadOwner::Job,
+    LoadOwner::Queue,
+];
+
+/// The count whose rise puts *overload* on the bar: what a job or a hand-off lost. Xruns
+/// have their own figure.
+pub fn overload_count(a: &AudioHealth) -> u64 {
+    a.lost_blocks.saturating_add(a.late_passes)
+}
+
+/// The DSP figure in words: `DSP 82 % fan-out`.
+pub fn dsp_text(b: &Busiest) -> String {
+    format!("DSP {} {}", percent(b.share), owner_text(b.owner))
+}
+
+/// Each real-time share over the last second, in percent, mean and peak where there is
+/// one: `% mean/peak: callback 14/28 · fan-out 3/9 · job 6/40 · job queue 2`. Kept to
+/// numbers so all four fit a hover line. `None` before any.
+pub fn shares_text(a: &AudioHealth) -> Option<String> {
+    let pct = |x: f64| format::fixed(x * 100.0, 0);
+    let pair = |mean: Option<f64>, peak: Option<f64>| match (mean, peak) {
+        (Some(m), Some(p)) => Some(format!("{}/{}", pct(m), pct(p))),
+        (Some(m), None) => Some(pct(m)),
+        (None, _) => None,
+    };
+    let thread = |t: Option<ThreadLoad>| t.and_then(|t| pair(Some(t.load), t.peak));
+    let parts: Vec<String> = [
+        (LoadOwner::Callback, pair(a.load, a.peak)),
+        (LoadOwner::Fanout, thread(a.fanout)),
+        (LoadOwner::Job, thread(a.jobs)),
+        (LoadOwner::Queue, pair(a.queue, None)),
+    ]
+    .into_iter()
+    .filter_map(|(o, t)| t.map(|t| format!("{} {t}", owner_text(o))))
+    .collect();
+    (!parts.is_empty()).then(|| format!("% mean/peak: {}", parts.join(" · ")))
+}
+
+/// What overload cost since the stream opened: `0 xruns · 0 blocks lost · 0 late
+/// hand-offs`.
+pub fn overload_text(a: &AudioHealth) -> String {
+    let plural = |n: u64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    [
+        xruns_text(a.xruns),
+        plural(a.lost_blocks, "block lost", "blocks lost"),
+        plural(a.late_passes, "late hand-off", "late hand-offs"),
+    ]
+    .join(" · ")
+}
+
 /// A share as a figure: `CPU 23 %`. Loads past 100 % (an overrun callback) still fit.
 fn percent_part(label: String, share: f64, warn: bool) -> HealthPart {
     HealthPart {
@@ -216,6 +289,7 @@ pub fn health_line(i: &HealthInputs) -> Option<HealthLine> {
 
     if let Some(d) = daemon {
         let mut lines = Vec::new();
+        let mut shares = None;
         let mut since_open = None;
         if let Some(c) = d.cpu {
             // The bar says where the daemon runs before this meter, so its CPU needs no
@@ -227,8 +301,17 @@ pub fn health_line(i: &HealthInputs) -> Option<HealthLine> {
             parts.push(percent_part("app CPU".to_owned(), cpu, cpu >= CPU_WARN));
         }
         if let Some(a) = d.audio {
-            if let Some(l) = a.load {
-                parts.push(percent_part("DSP".to_owned(), l, l >= DSP_WARN));
+            if let Some(b) = a.busiest {
+                let mut p = percent_part("DSP".to_owned(), b.share, b.share >= DSP_WARN);
+                lines.push(dsp_text(&b));
+                // Named only from the warning: below it whose share it is changes nothing
+                // an operator does. Its slot then holds every name, so a change of owner
+                // moves nothing after it.
+                if p.warn {
+                    p.unit = format!("% {}", owner_text(b.owner));
+                    p.unit_slot = OWNERS.map(|o| format!("% {}", owner_text(o))).into();
+                }
+                parts.push(p);
             }
             let warn = i.since_xrun_s.is_some_and(|s| s < XRUN_WARN_S);
             // Four digits of room; a count past that widens its slot once, and the count
@@ -242,21 +325,18 @@ pub fn health_line(i: &HealthInputs) -> Option<HealthLine> {
                 unit_slot: vec!["xruns".into()],
                 warn,
             });
-            let span = |mean: Option<f64>, peak: Option<f64>| match (mean, peak) {
-                (Some(m), Some(p)) => Some(format!("{} mean, {} peak", percent(m), percent(p))),
-                (Some(m), None) => Some(format!("{} mean", percent(m))),
-                (None, Some(p)) => Some(format!("{} peak", percent(p))),
-                (None, None) => None,
-            };
-            if let Some(s) = span(a.load, a.peak) {
-                lines.push(format!("DSP {s}"));
+            if i.since_overload_s.is_some_and(|s| s < OVERLOAD_WARN_S) {
+                parts.push(HealthPart {
+                    label: String::new(),
+                    value: "overload".into(),
+                    value_slot: "overload".into(),
+                    unit: String::new(),
+                    unit_slot: Vec::new(),
+                    warn: true,
+                });
             }
-            let mut opened = Vec::new();
-            if let Some(s) = span(a.stream_load, a.stream_peak) {
-                opened.push(format!("DSP {s}"));
-            }
-            opened.push(xruns_text(a.xruns));
-            since_open = Some(format!("  since audio opened: {}", opened.join(" · ")));
+            shares = shares_text(&a).map(|s| format!("  {s}"));
+            since_open = Some(format!("  since audio opened: {}", overload_text(&a)));
         }
         if !lines.is_empty() || since_open.is_some() {
             let from = match i.daemon_addr {
@@ -264,6 +344,7 @@ pub fn health_line(i: &HealthInputs) -> Option<HealthLine> {
                 _ => d.host.clone(),
             };
             detail.push(format!("{from}: {}", lines.join(" · ")));
+            detail.extend(shares);
             detail.extend(since_open);
         }
     }
@@ -327,6 +408,7 @@ mod tests {
         }
     }
 
+    /// A stream whose callback is the busiest, with nothing lost.
     fn audio(load: Option<f64>, xruns: u64) -> AudioHealth {
         AudioHealth {
             load,
@@ -334,6 +416,18 @@ mod tests {
             stream_load: Some(0.12),
             stream_peak: Some(0.48),
             xruns,
+            fanout: load.map(|_| ThreadLoad {
+                load: 0.03,
+                peak: Some(0.09),
+            }),
+            jobs: None,
+            queue: None,
+            busiest: load.map(|share| Busiest {
+                owner: LoadOwner::Callback,
+                share,
+            }),
+            lost_blocks: 0,
+            late_passes: 0,
         }
     }
 
@@ -346,6 +440,7 @@ mod tests {
             received_per_s: None,
             frames: None,
             since_xrun_s: None,
+            since_overload_s: None,
             rate_unit: None,
         }
     }
@@ -377,8 +472,9 @@ mod tests {
         assert!(l.parts.iter().all(|p| !p.warn));
         assert_eq!(
             l.detail,
-            "pupu (192.168.9.27): CPU 23 % · DSP 14 % mean, 28 % peak\n  \
-             since audio opened: DSP 12 % mean, 48 % peak · 0 xruns\n\
+            "pupu (192.168.9.27): CPU 23 % · DSP 14 % callback\n  \
+             % mean/peak: callback 14/28 · fan-out 3/9\n  \
+             since audio opened: 0 xruns · 0 blocks lost · 0 late hand-offs\n\
              ketunkolo: CPU 41 % · 14 Mbit/s in · 60 fps, 30 asked · gap 34 ms"
         );
     }
@@ -439,7 +535,7 @@ mod tests {
             .filter(|p| p.warn)
             .map(HealthPart::text)
             .collect();
-        assert_eq!(warned, ["CPU 90 %", "DSP 75 %", "1 xrun", "1 fps"]);
+        assert_eq!(warned, ["CPU 90 %", "DSP 75 % callback", "1 xrun", "1 fps"]);
         let later = HealthInputs {
             since_xrun_s: Some(XRUN_WARN_S + 0.1),
             frames: Some(streaming(25.0)),
@@ -507,7 +603,8 @@ mod tests {
         let s = |v: &[&str]| v.iter().map(|&x| x.to_owned()).collect::<Vec<_>>();
         assert_eq!(slots[0], ("CPU", "9", "999", &s(&["%"])[..]));
         assert_eq!(slots[1], ("app CPU", "100", "999", &s(&["%"])[..]));
-        assert_eq!(slots[2], ("DSP", "100", "999", &s(&["%"])[..]));
+        let owners = s(&["% callback", "% fan-out", "% job", "% job queue"]);
+        assert_eq!(slots[2], ("DSP", "100", "999", &owners[..]));
         assert_eq!(slots[3], ("", "12", "9999", &s(&["xruns"])[..]));
         assert_eq!(
             slots[4],
@@ -518,5 +615,148 @@ mod tests {
         let d = daemon("pupu", None, Some(audio(None, 123_456)));
         let l = health_line(&inputs(Some(&d), "here")).expect("xruns");
         assert_eq!(l.parts[0].value_slot, "999999");
+    }
+}
+
+#[cfg(test)]
+mod load_tests {
+    use ac2_proto::frame::{AudioHealth, Busiest, DaemonHealth, LoadOwner, ThreadLoad};
+
+    use super::*;
+
+    /// A stream with a job, whose share is `job`; the fan-out is the busiest when `job` is
+    /// lower than its 0.40.
+    fn audio(job: f64, lost_blocks: u64, late_passes: u64) -> AudioHealth {
+        let fanout = ThreadLoad {
+            load: 0.40,
+            peak: Some(0.95),
+        };
+        let busiest = if job > fanout.load {
+            Busiest {
+                owner: LoadOwner::Job,
+                share: job,
+            }
+        } else {
+            Busiest {
+                owner: LoadOwner::Fanout,
+                share: fanout.load,
+            }
+        };
+        AudioHealth {
+            load: Some(0.12),
+            peak: Some(0.30),
+            stream_load: Some(0.11),
+            stream_peak: Some(0.52),
+            xruns: 0,
+            fanout: Some(fanout),
+            jobs: Some(ThreadLoad {
+                load: job,
+                peak: Some(1.4),
+            }),
+            queue: Some(0.05),
+            busiest: Some(busiest),
+            lost_blocks,
+            late_passes,
+        }
+    }
+
+    fn daemon(a: AudioHealth) -> DaemonHealth {
+        DaemonHealth {
+            host: "pupu".into(),
+            cpu: Some(0.23),
+            audio: Some(a),
+        }
+    }
+
+    fn line(d: &DaemonHealth, since_overload_s: Option<f64>) -> HealthLine {
+        health_line(&HealthInputs {
+            daemon: Some(d),
+            local_host: "pupu",
+            daemon_addr: None,
+            local_cpu: None,
+            received_per_s: None,
+            frames: None,
+            since_xrun_s: None,
+            since_overload_s,
+            rate_unit: None,
+        })
+        .expect("figures")
+    }
+
+    #[test]
+    fn a_bar_with_nothing_wrong_reads_as_before_and_names_no_owner() {
+        let l = line(&daemon(audio(0.20, 0, 0)), None);
+        assert_eq!(l.text(), "CPU 23 % · DSP 40 % · 0 xruns");
+        assert!(l.parts.iter().all(|p| !p.warn));
+        let dsp = &l.parts[1];
+        assert_eq!(
+            (dsp.unit.as_str(), dsp.unit_slot.as_slice()),
+            ("%", &["%".to_owned()][..])
+        );
+        assert_eq!(
+            l.detail,
+            "pupu: CPU 23 % · DSP 40 % fan-out\n  \
+             % mean/peak: callback 12/30 · fan-out 40/95 · job 20/140 · job queue 5\n  \
+             since audio opened: 0 xruns · 0 blocks lost · 0 late hand-offs"
+        );
+    }
+
+    #[test]
+    fn from_the_warning_the_dsp_figure_names_whose_share_it_is() {
+        let l = line(&daemon(audio(0.82, 0, 0)), None);
+        assert_eq!(l.text(), "CPU 23 % · DSP 82 % job · 0 xruns");
+        let dsp = &l.parts[1];
+        assert!(dsp.warn);
+        assert_eq!(
+            dsp.unit_slot,
+            ["% callback", "% fan-out", "% job", "% job queue"],
+            "every owner fits its slot"
+        );
+        let l = line(&daemon(audio(0.69, 0, 0)), None);
+        assert_eq!(
+            l.text(),
+            "CPU 23 % · DSP 69 % · 0 xruns",
+            "under the warning"
+        );
+        let l = line(&daemon(audio(0.70, 0, 0)), None);
+        assert_eq!(l.text(), "CPU 23 % · DSP 70 % job · 0 xruns", "at it");
+    }
+
+    #[test]
+    fn overload_shows_for_five_seconds_after_a_count_rose_and_the_detail_counts() {
+        let d = daemon(audio(0.20, 12, 3));
+        let l = line(&d, Some(0.5));
+        assert_eq!(l.text(), "CPU 23 % · DSP 40 % · 0 xruns · overload");
+        let warned: Vec<String> = l
+            .parts
+            .iter()
+            .filter(|p| p.warn)
+            .map(HealthPart::text)
+            .collect();
+        assert_eq!(warned, ["overload"]);
+        assert!(
+            l.detail
+                .ends_with("since audio opened: 0 xruns · 12 blocks lost · 3 late hand-offs"),
+            "{}",
+            l.detail
+        );
+        let l = line(&d, Some(OVERLOAD_WARN_S - 0.01));
+        assert!(l.text().ends_with("overload"));
+        let l = line(&d, Some(OVERLOAD_WARN_S));
+        assert_eq!(
+            l.text(),
+            "CPU 23 % · DSP 40 % · 0 xruns",
+            "gone after five seconds"
+        );
+        assert!(
+            l.detail.contains("12 blocks lost · 3 late hand-offs"),
+            "the counts stay in the detail"
+        );
+        let one = audio(0.20, 1, 1);
+        assert_eq!(
+            overload_text(&one),
+            "0 xruns · 1 block lost · 1 late hand-off"
+        );
+        assert_eq!(overload_count(&one), 2);
     }
 }

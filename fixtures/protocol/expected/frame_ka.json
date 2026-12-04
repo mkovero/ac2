@@ -1,7 +1,7 @@
 {
  "topic": "ka",
  "header": {
-  "v": 114,
+  "v": 115,
   "kind": "ka",
   "seq": 1234,
   "audio_sample": 172800000,
@@ -36,7 +36,22 @@
       "peak": 0.5,
       "stream_load": null,
       "stream_peak": 0.75,
-      "xruns": 3
+      "xruns": 3,
+      "fanout": {
+       "load": 0.25,
+       "peak": 0.625
+      },
+      "jobs": {
+       "load": 0.375,
+       "peak": null
+      },
+      "queue": 0.0625,
+      "busiest": {
+       "owner": "job",
+       "share": 0.375
+      },
+      "lost_blocks": 12,
+      "late_passes": 2
      }
     }
    }

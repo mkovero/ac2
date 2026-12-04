@@ -69,11 +69,11 @@ impl eframe::App for App {
             .as_ref()
             .and_then(|m| m.health.as_ref());
         let remote_host = daemon_health.is_some_and(|h| h.host != self.health.local_host());
-        let xruns = daemon_health.and_then(|h| h.audio).map(|a| a.xruns);
+        let audio = daemon_health.and_then(|h| h.audio);
         if self.health_measured {
             self.health.frame(now, remote_host);
         }
-        self.health.daemon_xruns(xruns, now);
+        self.health.daemon_counts(audio.as_ref(), now);
         let slots: Vec<u32> = self.state.rigs().map(|r| r.slot).collect();
         for slot in slots {
             if let Some(r) = self.state.rig_in_slot_mut(slot)
@@ -202,10 +202,10 @@ impl eframe::App for App {
         if let Some(wait) = self.save_prefs(Instant::now()) {
             ctx.request_repaint_after(wait);
         }
-        if let Some(t) = self.health.xrun_warning_until() {
-            let now = Instant::now();
+        let now = Instant::now();
+        for t in self.health.warnings_until().into_iter().flatten() {
             if t > now {
-                // The xrun count leaves its warning colour then.
+                // The xrun count leaves its warning colour, and *overload* the bar, then.
                 ctx.request_repaint_after(t - now);
             }
         }

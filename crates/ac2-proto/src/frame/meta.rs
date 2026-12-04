@@ -776,26 +776,88 @@ pub struct DaemonHealth {
     pub audio: Option<AudioHealth>,
 }
 
-/// The open stream's audio callback load and xruns.
+/// The open stream's real-time load and what it lost to overload.
 ///
-/// The load is the time the daemon's own audio callback takes as a share of the period
-/// its blocks cover (1.0 = the whole period, where the next block is late). It is this
-/// process's callback only: the rest of the audio graph (other JACK clients, the driver)
-/// is not in it. Each figure is `None` when no callback was timed over its span (a replay
-/// has no device callback).
+/// Audio is lost when any one of the threads that must keep pace with it falls behind,
+/// however idle the rest of the host is, so each is measured on its own and the busiest
+/// is the figure ([`AudioHealth::busiest`]).
+///
+/// The callback load is the time the daemon's own audio callback takes as a share of the
+/// period its blocks cover (1.0 = the whole period, where the next block is late). It is
+/// this process's callback only: the rest of the audio graph (other JACK clients, the
+/// driver) is not in it. Each callback figure is `None` when no callback was timed over its
+/// span (a replay has no device callback).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AudioHealth {
-    /// Mean load over about the last second.
+    /// Mean callback load over about the last second.
     pub load: Option<f64>,
     /// The largest load of a single callback over about the last second.
     pub peak: Option<f64>,
-    /// Mean load since the stream opened.
+    /// Mean callback load since the stream opened.
     pub stream_load: Option<f64>,
     /// The largest load of a single callback since the stream opened.
     pub stream_peak: Option<f64>,
     /// Xruns the backend reported since the stream opened.
     pub xruns: u64,
+    /// The fan-out thread, which pops every captured block and hands it to the jobs, the
+    /// stream meters and other rigs. Its peak is the longest pass (wake to hand-off done)
+    /// as a share of its hand-off period: past 1.0 the next hand-off is late. `None` until
+    /// a span has been read.
+    pub fanout: Option<ThreadLoad>,
+    /// The busiest job thread (a measurement's analysis, a recording). Its peak is the
+    /// longest pass of any job as a share of the audio that pass took in: past 1.0 that
+    /// job fell behind the audio for a moment, which its queue absorbs. `None` with no job.
+    pub jobs: Option<ThreadLoad>,
+    /// The fullest job queue over about the last second, as a share of the audio a job may
+    /// have queued: at 1.0 the job loses blocks. `None` with no job.
+    pub queue: Option<f64>,
+    /// The largest of the callback load, the fan-out's and the busiest job's busy share and
+    /// the fullest queue: the stream's DSP figure, named by whose it is. `None` until one
+    /// of them has a figure.
+    pub busiest: Option<Busiest>,
+    /// Device blocks a job did not receive since the stream opened, summed over the jobs:
+    /// its queue was full, so it sees a gap and restarts its averages.
+    pub lost_blocks: u64,
+    /// Fan-out passes since the stream opened that finished more than a hand-off period
+    /// after they were due.
+    pub late_passes: u64,
+}
+
+/// Whose real-time share a figure is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoadOwner {
+    /// The audio callback ([`AudioHealth::load`]).
+    Callback,
+    /// The fan-out thread ([`AudioHealth::fanout`]).
+    Fanout,
+    /// The busiest job thread ([`AudioHealth::jobs`]).
+    Job,
+    /// The fullest job queue ([`AudioHealth::queue`]).
+    Queue,
+}
+
+/// A thread's share of wall time spent busy.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThreadLoad {
+    /// Busy time over wall time, over about the last second: a thread handed work every
+    /// period keeps up on average only while this is under 1.0.
+    pub load: f64,
+    /// The longest single pass over about the last second, as a share of its budget (each
+    /// owner's field states the budget); `None` when no pass had one.
+    pub peak: Option<f64>,
+}
+
+/// The busiest real-time share and whose it is.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Busiest {
+    /// Whose share.
+    pub owner: LoadOwner,
+    /// The share, as its owner's field states it.
+    pub share: f64,
 }
 
 /// Per-kind metadata on the wire, keyed by kind: `{"tf": {…}}`.
@@ -832,8 +894,9 @@ pub enum FrameMeta {
     PreviewGonio(GonioMeta),
     /// Timing.
     Timing(TimingMeta),
-    /// Keepalive.
-    Ka(KaMeta),
+    /// Keepalive. Boxed: the daemon's health it carries is several times the size of any
+    /// other kind's metadata.
+    Ka(Box<KaMeta>),
 }
 
 impl FrameMeta {

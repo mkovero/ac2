@@ -324,7 +324,7 @@ fn fade_edge(painter: &egui::Painter, room: egui::Rect, left: bool, c: Color32) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ac2_proto::frame::{AudioHealth, DaemonHealth};
+    use ac2_proto::frame::{AudioHealth, Busiest, DaemonHealth, LoadOwner};
     use ac2_scene::health::{HealthInputs, health_line};
 
     /// A proportional font: digits of different widths, as in the UI's.
@@ -352,6 +352,15 @@ mod tests {
                 stream_load: None,
                 stream_peak: None,
                 xruns,
+                fanout: None,
+                jobs: None,
+                queue: None,
+                busiest: Some(Busiest {
+                    owner: LoadOwner::Callback,
+                    share: dsp,
+                }),
+                lost_blocks: 0,
+                late_passes: 0,
             }),
         };
         let i = HealthInputs {
@@ -367,6 +376,7 @@ mod tests {
                 wanted_fps: 60.0,
             }),
             since_xrun_s: None,
+            since_overload_s: None,
             rate_unit: None,
         };
         health_line(&i).expect("figures")
@@ -375,7 +385,9 @@ mod tests {
     #[test]
     fn changing_digits_move_no_label_and_keep_the_width() {
         let (a, wa) = lay_out_health(&line(0.09, 0.41, 0.01, 0, 1.8e6, 9.0), width);
-        let (b, wb) = lay_out_health(&line(1.0, 0.18, 0.88, 12, 34e3, 60.0), width);
+        // Under the DSP warning: from it the figure names its owner, a change of what the
+        // bar says rather than of its digits.
+        let (b, wb) = lay_out_health(&line(1.0, 0.18, 0.69, 12, 34e3, 60.0), width);
         assert_eq!(wa, wb);
         assert_eq!(a.len(), b.len());
         for (pa, pb) in a.iter().zip(&b) {

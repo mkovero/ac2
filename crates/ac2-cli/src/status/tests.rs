@@ -45,6 +45,7 @@ fn page(name: &str, st: &State, verbose: bool) -> String {
         now: NOW,
         offset_s: &utc,
         verbose,
+        health: None,
     })
 }
 
@@ -634,6 +635,7 @@ fn a_stale_local_daemon_says_how_to_restart_it() {
         now: NOW,
         offset_s: &utc,
         verbose: false,
+        health: None,
     });
     assert!(
         t.starts_with(
@@ -757,5 +759,80 @@ fn a_tracked_rig_whose_stamps_stop_is_trouble() {
         t.lines().any(|l| l.starts_with("! ac2 on ac2pi-0ab1c6")
             && l.contains("TRACKED +7.3 ppm · no capture stamps for 12 s")),
         "{t}"
+    );
+}
+
+#[test]
+fn the_load_is_named_under_the_audio_and_overload_is_trouble() {
+    use ac2_proto::frame::{AudioHealth, Busiest, DaemonHealth, LoadOwner, ThreadLoad};
+    let st = lone(vec![0]);
+    let health = |share: f64, lost_blocks: u64| DaemonHealth {
+        host: "pupu".into(),
+        cpu: Some(0.2),
+        audio: Some(AudioHealth {
+            load: Some(0.12),
+            peak: Some(0.3),
+            stream_load: Some(0.1),
+            stream_peak: Some(0.4),
+            xruns: 2,
+            fanout: Some(ThreadLoad {
+                load: share,
+                peak: Some(0.95),
+            }),
+            jobs: None,
+            queue: None,
+            busiest: Some(Busiest {
+                owner: LoadOwner::Fanout,
+                share,
+            }),
+            lost_blocks,
+            late_passes: 0,
+        }),
+    };
+    let page = |d: &DaemonHealth| {
+        text(&Input {
+            welcome: &welcome("pupu"),
+            stream: &st.stream,
+            state: &st,
+            build: Build::Same,
+            now: NOW,
+            offset_s: &utc,
+            verbose: false,
+            health: Some(d),
+        })
+    };
+    let rows = |t: &str| -> Vec<String> {
+        t.lines()
+            .skip_while(|l| !l.trim_start().starts_with("load") && !l.contains(" load "))
+            .take(3)
+            .map(str::to_owned)
+            .collect()
+    };
+    let quiet = page(&health(0.4, 0));
+    let r = rows(&quiet);
+    assert!(
+        r[0].contains("load") && r[0].ends_with("DSP 40 % fan-out"),
+        "{quiet}"
+    );
+    assert!(!r[0].starts_with('!'), "{quiet}");
+    assert!(
+        r[1].trim() == "% mean/peak: callback 12/30 · fan-out 40/95",
+        "{quiet}"
+    );
+    assert!(
+        r[2].contains("lost ")
+            && r[2].ends_with("2 xruns · 0 blocks lost · 0 late hand-offs since audio opened"),
+        "{quiet}"
+    );
+    assert!(!r[2].starts_with('!'), "{quiet}");
+    let loaded = page(&health(0.82, 12));
+    let r = rows(&loaded);
+    assert!(
+        r[0].starts_with('!') && r[0].ends_with("DSP 82 % fan-out"),
+        "{loaded}"
+    );
+    assert!(
+        r[2].starts_with('!') && r[2].contains("12 blocks lost"),
+        "{loaded}"
     );
 }

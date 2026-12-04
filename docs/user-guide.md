@@ -864,15 +864,27 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   `CPU 23 % · app CPU 41 % · DSP 14 % · 0 xruns · 14 Mbit/s · 30 fps`. **CPU** is the
   whole daemon host's use (every process, every core); with the daemon on another computer
   **app CPU** is this computer's, and with the daemon on this computer there is the single
-  `CPU 23 %`; **DSP** is the share of each buffer period ac2d's own
-  audio callback takes (not the whole JACK graph's load); **xruns** count since the stream
-  opened; the data rate is what this window receives from the daemon; **fps** is shown while live data arrives — at most 60 on a GPU and
+  `CPU 23 %`; **DSP** is the busiest of the threads that must keep pace with the audio,
+  since one saturated thread loses audio however idle the other cores are: ac2d's own audio
+  callback (its share of each buffer period, not the whole JACK graph's load), the fan-out
+  that hands every block on (busy time over wall time), the busiest measurement or
+  recording job, or the fullest job queue (how much of the 2 s of audio a job may hold back
+  it holds). From 70 % it turns the warning colour and names whose share it is
+  (`DSP 82 % fan-out`, `… callback`, `… job`, `… job queue`). **xruns** count since the
+  stream opened. **overload** appears in the warning colour for 5 s after a job lost blocks
+  (its queue was full: it sees a gap and starts its averages again) or a hand-off finished
+  more than a period late, and only then. The data rate is what this window receives from
+  the daemon; **fps** is shown while live data arrives — at most 60 on a GPU and
   30 on a software renderer, since the app paces its own frames rather than wait for the
   display, which keeps it responsive with the screen off or unplugged. CPU past 85 %, DSP past
   70 %, a frame rate under a third of the data's and an xrun in the last 5 s show in the
   warning colour; the hover gives a line per host (`pupu (192.168.9.27): CPU 23 % · DSP 14 %
-  mean, 28 % peak`, with the means and peaks since audio opened under it, and the app's
-  host or *this window* with its own CPU, data rate, frame rate and longest gap). Each number keeps a
+  callback`), each share under it in percent, mean over the last second and peak
+  (`% mean/peak: callback 14/28 · fan-out 3/9 · job 6/40 · job queue 2`: a pass's peak is
+  its time against its period or, for a job, against the audio it took in), what overload
+  cost since audio opened (`0 xruns · 0 blocks lost · 0 late hand-offs`), and the app's
+  host or *this window* with its own CPU, data rate, frame rate and longest gap. `ac2
+  status` prints the same under AUDIO, as `load` and `lost`. Each number keeps a
   fixed width, so the words after it stay put as its digits change. A figure not known yet
   is left out, never shown as zero.
 - When the line is wider than the room between the rig drop-down and the bar's right end,

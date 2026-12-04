@@ -14,7 +14,7 @@ import zlib
 
 import msgpack
 
-PROTO_VERSION = 114
+PROTO_VERSION = 115
 MAX_HEADER_BYTES = 8192
 MAX_N = 1 << 16
 MAX_ARRAYS = 20
@@ -254,6 +254,7 @@ _HARMONIC_READING = ("tagged", {
 _PEAK = [("level", None), ("judgement", None)]
 # A block's sample index with its capture time on system time, and the capture's breaks so far.
 _LEVELS_MARK = [("sample", None), ("system_ns", None), ("breaks", None)]
+_THREAD_LOAD = [("load", None), ("peak", None)]
 _METER_PAIR = [("left", None), ("right", None)]
 _LOUDNESS_SOURCE = [("source", ("tagged", {"pair": [("left", None), ("right", None)],
                                             "input": [("channel", None)]})),
@@ -319,7 +320,12 @@ META = {
            ("generator", [("owner", None), ("owner_local", None), ("armed", None), ("firing", None)]),
            ("health", [("host", None), ("cpu", None),
                        ("audio", ("opt", [("load", None), ("peak", None), ("stream_load", None),
-                                          ("stream_peak", None), ("xruns", None)]))])],
+                                          ("stream_peak", None), ("xruns", None),
+                                          ("fanout", ("opt", _THREAD_LOAD)),
+                                          ("jobs", ("opt", _THREAD_LOAD)),
+                                          ("queue", None),
+                                          ("busiest", ("opt", [("owner", None), ("share", None)])),
+                                          ("lost_blocks", None), ("late_passes", None)]))])],
 }
 HEADER = [
     ("v", None), ("form", None), ("kind", None), ("seq", None), ("audio_sample", None), ("stream_epoch", None),

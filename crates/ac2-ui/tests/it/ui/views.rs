@@ -11,7 +11,7 @@ mod settings;
 fn top_bar_health_meter() {
     use std::sync::atomic::Ordering;
 
-    use ac2_proto::frame::{AudioHealth, DaemonHealth};
+    use ac2_proto::frame::{AudioHealth, Busiest, DaemonHealth, LoadOwner};
     use egui::accesskit::Role;
     use egui_kittest::kittest::{By, NodeT};
     if !have_gpu("top_bar_health_meter") {
@@ -29,6 +29,15 @@ fn top_bar_health_meter() {
             stream_load: Some(0.12),
             stream_peak: Some(0.48),
             xruns: 0,
+            fanout: None,
+            jobs: None,
+            queue: None,
+            busiest: Some(Busiest {
+                owner: LoadOwner::Callback,
+                share: 0.14,
+            }),
+            lost_blocks: 0,
+            late_passes: 0,
         }),
     });
     step_until(&mut h, "the daemon's figures", |a| {
@@ -81,7 +90,7 @@ fn top_bar_health_meter() {
 fn top_bar_line_scrolls_when_narrow() {
     use std::sync::atomic::Ordering;
 
-    use ac2_proto::frame::{AudioHealth, DaemonHealth};
+    use ac2_proto::frame::{AudioHealth, Busiest, DaemonHealth, LoadOwner};
     use ac2_ui::marquee::{GAP_PX, Marquee, SPEED_PX_S};
     use egui::accesskit::Role;
     use egui_kittest::kittest::{By, NodeT};
@@ -102,6 +111,15 @@ fn top_bar_line_scrolls_when_narrow() {
             stream_load: Some(0.12),
             stream_peak: Some(0.48),
             xruns: 0,
+            fanout: None,
+            jobs: None,
+            queue: None,
+            busiest: Some(Busiest {
+                owner: LoadOwner::Callback,
+                share: 0.14,
+            }),
+            lost_blocks: 0,
+            late_passes: 0,
         }),
     });
     step_until(&mut h, "the daemon's figures", |a| {

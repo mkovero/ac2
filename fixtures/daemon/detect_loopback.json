@@ -1,5 +1,5 @@
 {
-  "proto_version": 114,
+  "proto_version": 115,
   "value": {
     "backend": "fake",
     "clock": "single_callback",
@@ -24,10 +24,10 @@
         "input": 1
       },
       {
-        "correlation": 0.727,
+        "correlation": 0.738,
         "delay": 0.010666666666666666,
         "delay_samples": 512,
-        "gain": -12.0,
+        "gain": -12.1,
         "input": 2
       },
       {

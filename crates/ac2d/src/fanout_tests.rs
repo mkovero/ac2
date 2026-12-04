@@ -62,3 +62,43 @@ fn older_blocks_of_a_hand_off_are_stamped_earlier_by_the_audio_after_them() {
     let walls: Vec<u64> = batch.iter().map(|b| b.wall_ns).collect();
     assert_eq!(walls, [980_000_000, 990_000_000, 1_000_000_000]);
 }
+
+#[test]
+fn a_job_with_no_room_loses_the_batch_and_it_is_counted() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let queue = Arc::new(Queue::default());
+    let feed = JobFeed {
+        tx,
+        queue: Arc::clone(&queue),
+        thread: std::thread::current(),
+        per_period: None,
+    };
+    let mut jobs = BTreeMap::from([(1u64, feed)]);
+    let load = FanoutLoad::new(Instant::now());
+    load.watch(&queue);
+    let batch: Batch = Arc::new(
+        (0..4)
+            .map(|i| Block::new(i * 480, 480, 1, BlockFlags::NONE, 0, vec![0.0; 480]))
+            .collect(),
+    );
+    // The job has a quarter of its bound queued: the batch fits, and the fill is read.
+    let limit = 96_000u64;
+    queue.frames.store(limit / 4, Ordering::SeqCst);
+    deliver(&mut jobs, &batch, 1920, limit, &load);
+    assert!(rx.try_recv().is_ok(), "handed on");
+    let r = load.read();
+    assert_eq!(r.lost_blocks, 0);
+    let fill = r.queue.expect("a job");
+    assert!(
+        (fill - (24_000.0 + 1920.0) / 96_000.0).abs() < 1e-6,
+        "{fill}"
+    );
+    // Its queue is full: the batch's four blocks are lost to it, and counted.
+    queue.frames.store(limit, Ordering::SeqCst);
+    deliver(&mut jobs, &batch, 1920, limit, &load);
+    assert!(rx.try_recv().is_err(), "nothing handed on");
+    let r = load.read();
+    assert_eq!(r.lost_blocks, 4);
+    assert_eq!(r.queue, Some(1.0), "a job losing blocks is a full queue");
+    assert_eq!(jobs.len(), 1, "the job stays attached and sees the gap");
+}

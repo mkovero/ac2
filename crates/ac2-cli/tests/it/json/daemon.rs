@@ -113,3 +113,39 @@ async fn status_reports_build_ids() -> R {
     assert_eq!(vv["session"], v["session"]);
     Ok(())
 }
+
+/// With a stream open, `status` carries the daemon's real-time load, named, and what
+/// overload cost since the stream opened, in the document and on the page.
+#[tokio::test(flavor = "multi_thread")]
+async fn status_shows_the_load_and_the_overload_counts() -> R {
+    let f = fake()?;
+    let v = ok_json(&f, &["status", "--json"]).await?;
+    assert_eq!(v["health"]["audio"], Value::Null, "no stream, no load: {v}");
+    ok_json(
+        &f,
+        &["stream", "open", "--backend", "fake", "--in", "1", "--json"],
+    )
+    .await?;
+    let v = ok_json(&f, &["status", "--json"]).await?;
+    let audio = &v["health"]["audio"];
+    let owner = audio["busiest"]["owner"].as_str().unwrap_or_default();
+    assert!(
+        ["callback", "fanout", "job", "queue"].contains(&owner),
+        "{audio}"
+    );
+    assert!(audio["busiest"]["share"].as_f64().is_some(), "{audio}");
+    assert_eq!(audio["lost_blocks"], 0, "{audio}");
+    let page = super::ac2(&f, &["status"]).await?.stdout;
+    let rows: Vec<&str> = page
+        .lines()
+        .map(str::trim_start)
+        .filter(|l| l.starts_with("load ") || l.starts_with("lost "))
+        .collect();
+    assert_eq!(rows.len(), 2, "{page}");
+    assert!(rows[0].contains("DSP "), "{page}");
+    assert!(
+        rows[1].ends_with("0 blocks lost · 0 late hand-offs since audio opened"),
+        "{page}"
+    );
+    Ok(())
+}

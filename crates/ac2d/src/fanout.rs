@@ -5,8 +5,8 @@
 //! whole block that arrived since, and hands the lot to every attached job as one shared
 //! [`Batch`]: one wakeup per hand-off for the fan-out and for each job, however short the
 //! device period. A job that falls behind by more than [`JOB_QUEUE_S`] of audio loses
-//! batches; it sees the gap as a jump in `start_sample` and restarts its averages, it never
-//! splices.
+//! batches, counted for the health meter ([`FanoutLoad`]); it sees the gap as a jump in
+//! `start_sample` and restarts its averages, it never splices.
 //!
 //! Per-channel block statistics (sum of squares, peak) are computed once, when a block is
 //! popped, and travel with it: the running levels for `cal.spl`, the stream meters
@@ -33,6 +33,7 @@ use crate::hop_wake::{HopWake, WakeLog, in_by, next_frame_end, schedule};
 use crate::jobs::meters::{StreamLevels, meter_period};
 use crate::jobs::programme::Programme;
 use crate::jobs::{Emitter, JobEnv, JobMsg};
+use crate::load::{FanoutLoad, PassMeter};
 use crate::remote::ColumnMarks;
 use crate::remote::join::Joiner;
 use crate::remote::peer_levels::RemoteRows;
@@ -234,6 +235,10 @@ pub(crate) struct Queue {
     /// its last drain ([`crate::jobs::Analysis::frames_needed`] past the audio it took); 0
     /// before it has said.
     pub(crate) due: AtomicU64,
+    /// The job's passes, for the health meter; a pass's budget is the audio it took in.
+    pub(crate) busy: PassMeter,
+    /// The stream's sample rate, to put the audio a pass took in on time.
+    pub(crate) rate_hz: AtomicU64,
 }
 
 /// What the fan-out feeds one job through.
@@ -288,6 +293,9 @@ pub(crate) struct Fanout {
     pub(crate) meters: Arc<InputMeters>,
     /// One past the newest captured sample.
     pub(crate) latest: Arc<AtomicU64>,
+    /// How busy the fan-out and its jobs are, and what they lost.
+    pub(crate) load: Arc<FanoutLoad>,
+    sample_rate: u32,
 }
 
 /// The capture clock is measured over the last minute of stamps (`docs/design/multi-rig.md`
@@ -404,13 +412,16 @@ impl Fanout {
             .filter(|_| rate > 0.0)
             .map(|f| Duration::from_secs_f64(f64::from(f) / rate));
         let bursts = BurstDetector::new(n.sample_rate, crate::burst::label(n));
+        let sample_rate = n.sample_rate;
         let (tx, rx) = std::sync::mpsc::channel();
         let (sleeper, waker) = ac2_audio::timer::sleeper()?;
         let meters = Arc::new(InputMeters::new(channels));
         let latest = Arc::new(AtomicU64::new(0));
         let m = Arc::clone(&meters);
         let l = Arc::clone(&latest);
+        let load = Arc::new(FanoutLoad::new(Instant::now()));
         let cfg = Config {
+            load: Arc::clone(&load),
             epoch,
             rate,
             sample_rate: n.sample_rate,
@@ -437,6 +448,8 @@ impl Fanout {
             thread: Some(thread),
             meters,
             latest,
+            load,
+            sample_rate,
         })
     }
 
@@ -446,11 +459,19 @@ impl Fanout {
     }
 
     pub(crate) fn attach(&self, id: u64, feed: JobFeed) {
+        self.watch(&feed);
         self.send(FanoutMsg::Attach(id, feed));
     }
 
     pub(crate) fn attach_joined(&self, id: u64, feed: JobFeed) {
+        self.watch(&feed);
         self.send(FanoutMsg::AttachJoined(id, feed));
+    }
+
+    fn watch(&self, feed: &JobFeed) {
+        let rate = u64::from(self.sample_rate);
+        feed.queue.rate_hz.store(rate, Ordering::Relaxed);
+        self.load.watch(&feed.queue);
     }
 
     pub(crate) fn tap(&self, tap: Option<SourceTap>) {
@@ -540,6 +561,7 @@ impl Wait {
 }
 
 struct Config {
+    load: Arc<FanoutLoad>,
     epoch: StreamEpoch,
     rate: f64,
     sample_rate: u32,
@@ -786,7 +808,7 @@ fn run(
         // cost the fan-out more per block than anything else here.
         let handed: Option<Batch> = (!batch.is_empty() && !jobs.is_empty()).then(|| {
             let b: Batch = Arc::new(std::mem::take(&mut batch));
-            deliver(&mut jobs, &b, frames, queue_limit);
+            deliver(&mut jobs, &b, frames, queue_limit, &cfg.load);
             b
         });
         if took_frame && handed.is_some() {
@@ -812,7 +834,13 @@ fn run(
             j.take_trips(|t| trace.trip(t));
             let n: u64 = joined.iter().map(|b| u64::from(b.frames)).sum();
             if !joined.is_empty() {
-                deliver(&mut joined_jobs, &Arc::new(joined), n, queue_limit);
+                deliver(
+                    &mut joined_jobs,
+                    &Arc::new(joined),
+                    n,
+                    queue_limit,
+                    &cfg.load,
+                );
             }
         }
         match handed {
@@ -828,6 +856,7 @@ fn run(
         let every_period = joiner.is_some()
             || tap.as_mut().is_some_and(|t| t.active())
             || joined_jobs.values().any(|f| f.per_period.is_some());
+        let due = next;
         next = match (cfg.block_period, &mut hop) {
             (Some(p), _) if every_period => schedule(next, now, p),
             (Some(_), Some(h)) if jobs.values().any(|f| f.per_period.is_some()) => {
@@ -839,8 +868,13 @@ fn run(
             _ => schedule(next, now, cfg.handoff),
         };
 
+        // Hand-off done: the pass's one clock read beyond its wake.
+        let done = Instant::now();
+        let period = cfg.block_period.filter(|_| every_period);
+        cfg.load
+            .hand_off(now, due, done, period.unwrap_or(cfg.handoff));
         if hop.is_some() {
-            wake_log.wake(Instant::now());
+            wake_log.wake(done);
         }
 
         // Output timing records are not used yet; keep the ring from overflowing.
@@ -887,36 +921,6 @@ fn run(
     }
 }
 
-/// Hands `batch` (`frames` long) to every job with room for it; drops the jobs gone.
-fn deliver(jobs: &mut BTreeMap<u64, JobFeed>, batch: &Batch, frames: u64, queue_limit: u64) {
-    jobs.retain(|id, feed| {
-        let q = feed.queue.frames.load(Ordering::Acquire);
-        if q > 0 && q + frames > consumer_limit(&feed.queue, queue_limit) {
-            // The job is behind; it sees the gap and restarts.
-            return true;
-        }
-        let queued = feed.queue.frames.fetch_add(frames, Ordering::SeqCst) + frames;
-        if feed.tx.send(JobMsg::Blocks(Arc::clone(batch))).is_ok() {
-            let wake_at = feed.queue.wake_at.load(Ordering::SeqCst);
-            if wake_at != 0 && queued >= wake_at {
-                feed.thread.unpark();
-            }
-            true
-        } else {
-            tracing::debug!("job {id} detached");
-            false
-        }
-    });
-}
-
-/// Frames `queue`'s consumer may have queued.
-fn consumer_limit(queue: &Queue, default: u64) -> u64 {
-    match queue.limit.load(Ordering::Relaxed) {
-        0 => default,
-        l => l,
-    }
-}
-
 /// Wall clock of each block of a hand-off, as if it had been received the moment its last
 /// sample was captured. All of them were popped at about the same instant, but the older
 /// ones arrived earlier by the audio captured after them; the SPL log places seconds by
@@ -938,6 +942,10 @@ fn stamp_arrivals(batch: &mut [Block], rate: f64) {
 #[path = "fanout_meters.rs"]
 mod input_meters;
 use input_meters::update_input_meters;
+
+#[path = "fanout_deliver.rs"]
+mod deliver;
+use deliver::{consumer_limit, deliver};
 
 #[cfg(test)]
 #[path = "fanout_tests.rs"]

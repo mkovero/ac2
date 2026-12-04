@@ -1,6 +1,6 @@
 use super::*;
 use crate::health::{HealthInputs, UiFrames, health_line};
-use ac2_proto::frame::{AudioHealth, DaemonHealth};
+use ac2_proto::frame::{AudioHealth, Busiest, DaemonHealth, LoadOwner};
 
 fn stream_line(changed: bool) -> StreamLine {
     StreamLine {
@@ -23,6 +23,15 @@ fn health(host: &str) -> HealthLine {
             stream_load: None,
             stream_peak: None,
             xruns: 0,
+            fanout: None,
+            jobs: None,
+            queue: None,
+            busiest: Some(Busiest {
+                owner: LoadOwner::Callback,
+                share: 0.0,
+            }),
+            lost_blocks: 0,
+            late_passes: 0,
         }),
     };
     health_line(&HealthInputs {
@@ -38,6 +47,7 @@ fn health(host: &str) -> HealthLine {
             wanted_fps: 60.0,
         }),
         since_xrun_s: None,
+        since_overload_s: None,
         rate_unit: None,
     })
     .expect("figures")
