@@ -657,7 +657,13 @@ meters, jobs or link; *xruns*; *Mbit/s* daemon to app; *fps*. Shown nowhere: a j
 falls behind loses batches and restarts its averages, uncounted (`fanout.rs:7-8,896-900`);
 link drops, journal only (`link.rs:612-615`, `peers.rs:167-186`); a paired rig's load.
 
-**Step 8** (`DaemonHealth` grows; PROTO bump):
+**Step 8** (`DaemonHealth` grows; PROTO bump). Owner, 2026-12-04: *"dont bloat the top bar,
+use mouse hover dialog to dig in with details if needed, show only relevant always"*. So the
+bar gains no item: *DSP* changes meaning (item 1), and an item appears only while it has
+something to say — *overload* while counts rise, *NET* only when not *good*, a rig taken
+from only when its DSP is past the warning or it drops. Everything else below (each share,
+counts, every link, Mbit/s between rigs, other rigs' figures) lives in the hover detail of
+the item it belongs to. A bar with nothing wrong reads as today's.
 1. **DSP %** = the busiest real-time-critical share, named: the largest of the callback
    load, the fan-out's busy share per period (wake to hand-off done), the busiest meter
    worker's and the tap's, the fullest job queue (share of `JOB_QUEUE_S`). From 70 % the
