@@ -112,6 +112,15 @@ impl PeerLevels {
         self.with(l, |s| s.up = up);
     }
 
+    /// The link `l` ended: down, and its last frame gone with it.
+    pub(crate) fn end(&self, l: LinkRun) {
+        let old = self.with(l, |s| {
+            s.up = false;
+            s.frame.take()
+        });
+        drop(old);
+    }
+
     /// Whether `rig` has a stream open, as its `source.state` said.
     pub(crate) fn stream(&self, l: LinkRun, open: bool) {
         self.with(l, |s| s.stream = Some(open));
@@ -146,6 +155,19 @@ fn whole(f: &SourceLevelsFrame) -> bool {
     ]
     .iter()
     .all(|&l| l >= n)
+        && f.meta.faces.iter().all(|&face| sane(face))
+}
+
+/// The dBu or dB SPL of 0 dBFS a peer states is shown as given: one that no input can have
+/// (not finite, or hundreds of dB away) would print a level with a full bar, so a frame
+/// carrying it is not taken.
+fn sane(face: MeterFace) -> bool {
+    let fs = match face {
+        MeterFace::Dbfs => return true,
+        MeterFace::Dbu { full_scale } => full_scale.0,
+        MeterFace::DbSpl { full_scale } => full_scale.0,
+    };
+    fs.is_finite() && fs.abs() <= 400.0
 }
 
 /// `channel` of the rig whose slot is `s`, at `now`.
@@ -296,6 +318,42 @@ mod tests {
         assert_eq!(
             p.columns(&[input(1, 0)], t),
             vec![Column::Absent(LevelAbsence::NoFrame)]
+        );
+    }
+
+    /// A stated full scale no input can have is not shown.
+    #[test]
+    fn a_frame_with_an_impossible_full_scale_is_not_kept() {
+        for bad in [f64::NAN, f64::INFINITY, 401.0, -401.0] {
+            let p = PeerLevels::default();
+            let t = Instant::now();
+            let r = p.begin(RigId(1));
+            p.link(r, true);
+            let mut f = (*frame()).clone();
+            f.meta.faces[1] = MeterFace::Dbu {
+                full_scale: Dbu(bad),
+            };
+            p.frame(r, Arc::new(f), t);
+            assert_eq!(
+                p.columns(&[input(1, 0)], t),
+                vec![Column::Absent(LevelAbsence::NoFrame)],
+                "{bad}"
+            );
+        }
+    }
+
+    /// An ended link leaves no frame behind to read as live.
+    #[test]
+    fn an_ended_link_leaves_no_frame() {
+        let p = PeerLevels::default();
+        let t = Instant::now();
+        let r = p.begin(RigId(1));
+        p.link(r, true);
+        p.frame(r, frame(), t);
+        p.end(r);
+        assert_eq!(
+            p.columns(&[input(1, 0)], t),
+            vec![Column::Absent(LevelAbsence::LinkDown)]
         );
     }
 

@@ -116,7 +116,7 @@ pub(crate) fn spawn(
             match Link::open(&ctx, &p, &curve, local, Arc::clone(&levels), run) {
                 Ok(mut l) => {
                     l.run(&rx, &to_control);
-                    levels.link(run, false);
+                    levels.end(run);
                 }
                 Err(e) => {
                     tracing::error!("link to {}: {e}", p.name);

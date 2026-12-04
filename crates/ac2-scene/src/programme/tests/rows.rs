@@ -336,3 +336,27 @@ fn a_remote_row_reads_in_its_rigs_units() {
         ]
     );
 }
+
+/// A remote mic row reads in its rig's dB SPL.
+#[test]
+fn a_remote_mic_row_reads_in_its_rigs_db_spl() {
+    use ac2_proto::model::{Detector, MeterFace};
+    use ac2_proto::units::DbSpl;
+    let i = remote(Ballistic::TruePeak).of_rig(
+        Some("ketunkolo".into()),
+        RemoteLevelState::Live {
+            reads: Detector::Type1,
+            face: MeterFace::DbSpl {
+                full_scale: DbSpl(130.0),
+            },
+        },
+    );
+    assert_eq!(i.unit(Ballistic::TruePeak), "dB SPL");
+    assert_eq!(i.scale, Scale::DbSpl { fs_db_spl: 130.0 });
+    let b = row_block(&[i], Ballistic::TruePeak, None);
+    assert!(
+        b.sides[0].reading.text.contains("79.4 dB SPL"),
+        "{:?}",
+        texts(&b)
+    );
+}

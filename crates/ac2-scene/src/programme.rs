@@ -161,8 +161,14 @@ pub enum RemoteLevel {
 impl RemoteRow {
     /// The rig as the row names it.
     pub fn rig(&self) -> &str {
-        self.rig.as_deref().unwrap_or("the other rig")
+        rig_word(self.rig.as_deref())
     }
+}
+
+/// A remote input's rig as named: its name, or "the other rig" once the stream names it no
+/// more.
+pub fn rig_word(rig: Option<&str>) -> &str {
+    rig.unwrap_or("the other rig")
 }
 
 /// The detector a remote rig's slot holds, as the pane names it.

@@ -15,7 +15,7 @@ use ac2_proto::model::{
     Ballistic, Detector, GeneratorSettings, InputKind, InputSetup, MeterFace, REMOTE_BASE,
     RemoteInput, Signal, StreamConfig,
 };
-use ac2_proto::units::{Dbfs, Dbtp, Hz, LeaseToken, Volts};
+use ac2_proto::units::{DbSpl, Dbfs, Dbtp, Hz, LeaseToken, Volts};
 use ac2_proto::{Command, ReplyBody};
 use ac2_zmq::{CurveClient, KeyPair};
 use ac2d::Handle;
@@ -55,16 +55,15 @@ fn stamped(
     within: Duration,
     mut pred: impl FnMut(&StreamLevelsFrame) -> bool,
 ) -> (u64, StreamLevelsFrame) {
-    let f = s
-        .frame(within, |f| match &f.data {
-            FrameData::StreamLevels(l) => pred(l),
-            _ => false,
-        })
-        .unwrap_or_else(|| panic!("no stream meter frame: {what}"));
-    match f.data {
-        FrameData::StreamLevels(l) => (f.stamp.audio_sample.0, l),
-        _ => unreachable!(),
-    }
+    let mut got = None;
+    s.frame(within, |f| match &f.data {
+        FrameData::StreamLevels(l) if pred(l) => {
+            got = Some((f.stamp.audio_sample.0, l.clone()));
+            true
+        }
+        _ => false,
+    });
+    got.unwrap_or_else(|| panic!("no stream meter frame: {what}"))
 }
 
 /// Remote slot `slot`'s column: its index, and its state.
@@ -143,8 +142,7 @@ fn ballistic(c: &mut Client, b: Ballistic) {
 }
 
 /// Rig B's input 1, rig A's remote slot 0: an over on B shows on A's row with B's own count
-/// and max; A's reset leaves them, B's clears them on both; the row reads what B's slot
-/// holds.
+/// and max; A's reset leaves them, B's clears them on both.
 #[test]
 fn a_remote_row_is_its_rigs_own_meters() {
     let Paired {
@@ -187,13 +185,21 @@ fn a_remote_row_is_its_rigs_own_meters() {
     ca.ok(Command::LevelsReset {
         channels: Vec::new(),
     });
+    // A frame without B's level says nothing of the count; a second must hold some.
     let until = Instant::now() + Duration::from_secs(1);
+    let mut seen = 0;
     while Instant::now() < until {
         let f = levels(&sa, "after A's reset", T, |_| true);
-        let (k, state) = remote(&f);
-        assert!(live(&f), "B's frames stopped reaching A: {state:?}");
-        assert_eq!(f.overs[k], n, "A's reset touched B's count");
+        if live(&f) {
+            let (k, _) = remote(&f);
+            assert_eq!(f.overs[k], n, "A's reset touched B's count");
+            seen += 1;
+        }
     }
+    assert!(
+        seen > 0,
+        "no frame of B's reached A in the second after A's reset"
+    );
     // B's reset clears it on both.
     cb.ok(Command::LevelsReset {
         channels: Vec::new(),
@@ -203,7 +209,23 @@ fn a_remote_row_is_its_rigs_own_meters() {
         let (k, _) = remote(l);
         live(l) && l.overs[k] == 0
     });
+    a.shutdown();
+    b.shutdown();
+}
 
+/// The row reads what B's slot holds, whatever A's ballistic.
+#[test]
+fn a_remote_row_reads_what_its_rigs_slot_holds() {
+    let Paired {
+        _dir,
+        app,
+        a,
+        b,
+        ca: _ca,
+        mut cb,
+    } = paired();
+    let sa = levels_sub(&a, &app);
+    levels(&sa, "live", T, live);
     // Type I is read as Type I. VU where B's input 1 (no line calibration) cannot read it
     // is B's true peak; a loudness ballistic too, with no loudness on A's row.
     ballistic(&mut cb, Ballistic::Type1);
@@ -265,7 +287,7 @@ fn a_remote_row_reads_in_its_rigs_units() {
     });
     let lease = tone(&mut cb);
     let deadline = Instant::now() + T;
-    loop {
+    let v_fs = loop {
         match cb.call(Command::CalLine {
             channel: 1,
             volts: Volts(1.2277),
@@ -273,17 +295,21 @@ fn a_remote_row_reads_in_its_rigs_units() {
             Err(e) if e.msg.contains("not steady") || e.msg.contains("no tone") => {
                 assert!(Instant::now() < deadline, "level never steady: {}", e.msg);
             }
-            other => {
-                other.unwrap();
-                break;
-            }
+            Ok(ReplyBody::LineCalibration(e)) => break e.line.v_fs.0,
+            other => panic!("{other:?}"),
         }
         cb.ok(Command::GenRefresh { lease_token: lease });
         std::thread::sleep(Duration::from_millis(300));
-    }
-    // What B's own meters read in, from B's state.
+    };
+    // What B's own meters read in, from B's state: the dBu of its full-scale volts.
     let want = ac2_proto::cal::state_input_use(&cb.state(), 1).face();
-    assert!(matches!(want, MeterFace::Dbu { .. }), "{want:?}");
+    let dbu = 20.0 * (v_fs / 0.774_597).log10();
+    match want {
+        MeterFace::Dbu { full_scale } => {
+            assert!((full_scale.0 - dbu).abs() < 0.01, "{full_scale:?} vs {dbu}");
+        }
+        other => panic!("{other:?}"),
+    }
     ballistic(&mut cb, Ballistic::Vu);
     let f = levels(
         &sa,
@@ -292,6 +318,70 @@ fn a_remote_row_reads_in_its_rigs_units() {
         |l| matches!(remote(l).1, RemoteLevelState::Live { reads: Detector::Vu, face } if face == want),
     );
     assert_eq!(reads(&f), Some(Detector::Vu));
+    a.shutdown();
+    b.shutdown();
+}
+
+/// A mic calibration made on B while A takes its input: A's row reads in B's dB SPL from
+/// then on, without either stream reopening.
+#[test]
+fn a_remote_row_follows_a_calibration_made_mid_stream() {
+    let Paired {
+        _dir,
+        app,
+        a,
+        b,
+        ca: _ca,
+        mut cb,
+    } = paired();
+    let sa = levels_sub(&a, &app);
+    let f = levels(&sa, "uncalibrated", T, live);
+    assert!(
+        matches!(
+            remote(&f).1,
+            RemoteLevelState::Live {
+                face: MeterFace::Dbfs,
+                ..
+            }
+        ),
+        "{:?}",
+        remote(&f).1
+    );
+    // B's input 1, undeclared, is a mic: the tone on it stands in for a calibrator.
+    let lease = tone(&mut cb);
+    let deadline = Instant::now() + T;
+    let sensitivity = loop {
+        match cb.call(Command::CalSpl {
+            channel: 1,
+            mic: "M30".into(),
+            calibrator_level: DbSpl(94.0),
+            calibrator_freq: Hz(1000.0),
+        }) {
+            Err(e) if e.msg.contains("not steady") || e.msg.contains("no calibrator") => {
+                assert!(Instant::now() < deadline, "level never steady: {}", e.msg);
+            }
+            Ok(ReplyBody::Calibration(e)) => break e.spl.sensitivity.0,
+            other => panic!("{other:?}"),
+        }
+        cb.ok(Command::GenRefresh { lease_token: lease });
+        std::thread::sleep(Duration::from_millis(300));
+    };
+    let f = levels(&sa, "B's dB SPL on A", T, |l| {
+        matches!(
+            remote(l).1,
+            RemoteLevelState::Live {
+                face: MeterFace::DbSpl { .. },
+                ..
+            }
+        )
+    });
+    match remote(&f).1 {
+        RemoteLevelState::Live {
+            face: MeterFace::DbSpl { full_scale },
+            ..
+        } => assert!((full_scale.0 - sensitivity).abs() < 1e-9, "{full_scale:?}"),
+        other => panic!("{other:?}"),
+    }
     a.shutdown();
     b.shutdown();
 }

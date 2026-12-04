@@ -897,4 +897,57 @@ mod tests {
         let u = input_use(&cals, &line, &[], &[], Some(&dev), 1);
         assert_eq!(u.sensitivity, Sensitivity::OtherMicOrInput(&cals[0]));
     }
+
+    /// What each kind of input reads in: a line calibration's dBu of full scale, a mic's
+    /// dB SPL of full scale whether its own calibration or another's, else dBFS.
+    #[test]
+    fn an_inputs_meter_face_follows_its_calibration() {
+        let dev = DeviceId("d".into());
+        let cals = [entry("d", 0, "MM1", 5), entry("d", 1, "ECM", 6)];
+        let line = [LineCalEntry {
+            key: LineCalKey {
+                device: dev.clone(),
+                channel: 2,
+            },
+            line: LineCal {
+                v_fs: Volts(DBU_REF_VOLTS * 10f64.powf(13.0 / 20.0)),
+                volts: Volts(1.0),
+                measured: Dbfs(-9.0),
+                calibrated_at: WallNs(7),
+            },
+        }];
+        let inputs = [
+            row(0, Some("MM1"), CurveChoice::Off),
+            row(1, Some("MM1"), CurveChoice::Off),
+            line_row(2),
+            InputSetup {
+                channel: 3,
+                kind: InputKind::Digital,
+                pair: None,
+            },
+            line_row(4),
+        ];
+        let face = |ch| input_use(&cals, &line, &[], &inputs, Some(&dev), ch).face();
+        let spl = MeterFace::DbSpl {
+            full_scale: DbSpl(130.0),
+        };
+        for (ch, want, what) in [
+            (0, Some(spl), "verified mic"),
+            (1, Some(spl), "another mic's calibration"),
+            (2, None, "line"),
+            (3, Some(MeterFace::Dbfs), "digital"),
+            (4, Some(MeterFace::Dbfs), "uncalibrated line"),
+        ] {
+            let got = face(ch);
+            match want {
+                Some(w) => assert_eq!(got, w, "{what}"),
+                None => match got {
+                    MeterFace::Dbu { full_scale } => {
+                        assert!((full_scale.0 - 13.0).abs() < 1e-9, "{what}: {full_scale:?}");
+                    }
+                    other => panic!("{what}: {other:?}"),
+                },
+            }
+        }
+    }
 }

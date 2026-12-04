@@ -626,7 +626,7 @@ fn remote_rows_read_their_rigs_meters_or_say_why_not() {
             channel: 3,
         }];
     }
-    t.conn(mirror(s));
+    t.conn(mirror(s.clone()));
     let frame = |seq: u64, reads: Detector, second: RemoteLevelState| {
         let data = FrameData::StreamLevels(StreamLevelsFrame {
             meta: StreamLevelsMeta {
@@ -744,4 +744,14 @@ fn remote_rows_read_their_rigs_meters_or_say_why_not() {
     };
     feed(&mut t, frame(4, Detector::Type1, lost));
     assert_eq!(flying(&t, gone), None);
+    // The stream reopened with slot 0 another rig's input, read alike: its marker is that
+    // input's, not the last one's.
+    feed(&mut t, with_ppm(frame(5, Detector::Type1, lost), 0, -5.0));
+    assert_eq!(flying(&t, live), Some(-5.0));
+    if let Some(o) = &mut s.stream.open {
+        o.config.remote_inputs[0].rig = RigId(8);
+    }
+    t.conn(mirror(s));
+    feed(&mut t, with_ppm(frame(6, Detector::Type1, lost), 0, -40.0));
+    assert_eq!(flying(&t, live), Some(-40.0));
 }

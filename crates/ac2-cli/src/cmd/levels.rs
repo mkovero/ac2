@@ -17,7 +17,7 @@ use ac2_proto::model::{Ballistic, LevelsSettings, MeterFace, PairSide, Rig, Stat
 use ac2_proto::topic::Topic;
 use ac2_proto::units::WallNs;
 use ac2_proto::{Command, ReplyBody, Subscription};
-use ac2_scene::programme::absence_text;
+use ac2_scene::programme::{absence_text, rig_word};
 use serde_json::json;
 
 use super::osc::rig_edit;
@@ -187,7 +187,7 @@ struct RemoteName<'a> {
 
 impl RemoteName<'_> {
     fn rig(&self) -> &str {
-        self.rig.unwrap_or("the other rig")
+        rig_word(self.rig)
     }
 
     /// `ketunkolo in 3`.
@@ -258,7 +258,7 @@ fn inputs_json(st: &State, f: &StreamLevelsFrame) -> Vec<serde_json::Value> {
                 "max": level_json(f.max[i]),
                 "overs": f.overs[i],
                 "clip": clipped(f.clip[i]),
-                "max_overs_of": input.rig(),
+                "max_overs_of": input.rig,
             }),
             Column::Absent { input, reason } => json!({
                 "remote": { "rig": input.rig, "input": input.channel.map(|c| u32::from(c) + 1) },

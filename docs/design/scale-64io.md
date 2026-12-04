@@ -289,7 +289,8 @@ remote row is metered from the joined feed: sample peak, NaN true peak and max, 
    peak where VU is not offered on the input and under a loudness ballistic
    (`data.rs:198-201`). The source frame gains a per-column *reads*, one of the four
    detectors (true peak, PPM I, PPM II, VU), so the row names what the value is (*ketunkolo: true peak*),
-   never a ballistic it is not.
+   never a ballistic it is not. It also carries each column's face (dBFS, or the dBu or
+   dB SPL of 0 dBFS from the source's calibration), and the row reads in the source's unit.
 6. **State.** A per-column state: *live*, or *absent* with its reason (no stream on the
    source, not captured, link down, no frame). On the wire per-column state and *reads*
    live in the frame meta, which a delta does not carry, so a state or *reads* change sends

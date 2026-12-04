@@ -12,6 +12,7 @@ use ac2_proto::FrameData;
 use ac2_proto::frame::RemoteLevelState;
 use ac2_proto::model::layout::{PaneContent, RigRef};
 use ac2_proto::topic::Topic;
+use ac2_proto::units::RigId;
 use ac2_scene::gonio::EmberRing;
 use ac2_scene::programme::loudness::{LoudnessFacts, NamedPair, plate_readout};
 use ac2_scene::programme::{
@@ -105,7 +106,7 @@ pub struct ProgrammeUi {
     /// The flying peak per input, fed from every levels frame.
     pub flying: BTreeMap<u16, FlyingPeak>,
     /// What each remote input's flying peak is of.
-    remote_reads: BTreeMap<u16, ac2_proto::model::Detector>,
+    remote_reads: BTreeMap<u16, (Option<(RigId, u16)>, ac2_proto::model::Detector)>,
     /// The embers of each pair a visible pane shows.
     pub rings: BTreeMap<(u16, u16), EmberRing>,
     /// The last levels and gonio frames folded (their sequence numbers).
@@ -548,10 +549,25 @@ impl RigState {
             && self.programme.levels_seq != Some(tf.frame.stamp.seq)
         {
             self.programme.levels_seq = Some(tf.frame.stamp.seq);
+            // Which rig's input each remote slot is now: a reopened stream may point a slot
+            // at another.
+            let source = |c: u16| {
+                self.daemon()
+                    .and_then(|s| s.stream.open.as_ref())
+                    .and_then(|o| {
+                        o.config
+                            .remote_inputs
+                            .iter()
+                            .find(|i| i.stream_channel() == c)
+                    })
+                    .map(|i| (i.rig, i.channel))
+            };
+            let sources: Vec<_> = f.meta.channels.iter().map(|&c| source(c)).collect();
             let p = &mut self.programme;
             for (i, c) in f.meta.channels.iter().enumerate() {
                 // A remote row's marker is of the reading its rig's slot holds: gone with the
-                // level, and begun again when that rig reads another detector.
+                // level, and begun again when that rig reads another detector or the slot is
+                // another rig's input.
                 match f
                     .meta
                     .remote
@@ -565,7 +581,8 @@ impl RigState {
                         continue;
                     }
                     Some(RemoteLevelState::Live { reads, .. })
-                        if p.remote_reads.insert(*c, reads) != Some(reads) =>
+                        if p.remote_reads.insert(*c, (sources[i], reads))
+                            != Some((sources[i], reads)) =>
                     {
                         p.flying.remove(c);
                     }
