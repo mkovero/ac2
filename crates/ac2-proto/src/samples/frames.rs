@@ -508,7 +508,10 @@ pub fn frames() -> Vec<Frame> {
                         RemoteLevels {
                             channel: REMOTE_BASE,
                             state: RemoteLevelState::Live {
-                                reads: Detector::TruePeak,
+                                reads: Detector::Vu,
+                                face: MeterFace::Dbu {
+                                    full_scale: Dbu(18.0),
+                                },
                             },
                         },
                         RemoteLevels {
@@ -570,6 +573,12 @@ pub fn frames() -> Vec<Frame> {
                     pairs: vec![PAIR_01],
                     sources: vec![pair_source()],
                     reads: vec![Detector::Type1, Detector::TruePeak],
+                    faces: vec![
+                        MeterFace::Dbfs,
+                        MeterFace::DbSpl {
+                            full_scale: DbSpl(127.5),
+                        },
+                    ],
                     sample_rate_hz: 96_000,
                     mark: Some(LevelsMark {
                         sample: SampleIndex(4_800_256),

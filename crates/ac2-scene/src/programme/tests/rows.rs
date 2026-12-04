@@ -3,6 +3,7 @@
 
 use super::super::*;
 use crate::meter::MeterState;
+use ac2_proto::frame::RemoteLevelState;
 
 fn input(label: &str, scale: Scale) -> ProgrammeInput {
     ProgrammeInput {
@@ -238,7 +239,7 @@ fn remote(reads: Ballistic) -> ProgrammeInput {
     let mut i = input("ketunkolo 3", Scale::Dbfs);
     i.overs = 3;
     i.remote = Some(RemoteRow {
-        rig: "ketunkolo".into(),
+        rig: Some("ketunkolo".into()),
         state: RemoteLevel::Live { reads },
     });
     i
@@ -286,13 +287,19 @@ fn an_absent_remote_row_is_blank_with_its_reason() {
         (LevelAbsence::LinkDown, "link down"),
         (LevelAbsence::NoFrame, "no levels for 1 s"),
     ] {
-        let i = ProgrammeInput::absent("ketunkolo 3".into(), Scale::Dbfs, "ketunkolo".into(), why);
+        let mut i = remote(Ballistic::Type1);
+        i.clipped = true;
+        i.flying_peak = Some(-3.0);
+        let i = i.of_rig(
+            Some("ketunkolo".into()),
+            RemoteLevelState::Absent { reason: why },
+        );
         let b = row_block(&[i], Ballistic::Type1, None);
         assert_eq!(
             texts(&b),
             [
-                "  ▮      — dBTP       ".to_owned(),
-                "  max            — dBTP             ".to_owned(),
+                "  ▮      —            ".to_owned(),
+                "  max            —                  ".to_owned(),
                 format!("  no level from ketunkolo: {text}"),
             ],
             "{why:?}"
@@ -301,4 +308,31 @@ fn an_absent_remote_row_is_blank_with_its_reason() {
         assert!(!b.lines[0].flagged && !b.sides[0].reading.flagged);
         assert_eq!(b.sides[0].tick, None);
     }
+}
+
+/// A live remote row reads in its rig's units: that rig's dBu on its calibrated line input,
+/// whatever this rig would show for the channel; a rig the stream no longer names is
+/// "the other rig".
+#[test]
+fn a_remote_row_reads_in_its_rigs_units() {
+    use ac2_proto::model::{Detector, MeterFace};
+    use ac2_proto::units::Dbu;
+    let i = remote(Ballistic::TruePeak).of_rig(
+        None,
+        RemoteLevelState::Live {
+            reads: Detector::Vu,
+            face: MeterFace::Dbu {
+                full_scale: Dbu(18.0),
+            },
+        },
+    );
+    assert_eq!(
+        texts(&row_block(&[i], Ballistic::TruePeak, None)),
+        [
+            "  ▮  −32.6 dBu        ",
+            "  max        −27.7 dBu       3 overs",
+            "  true peak   −6.4 dBTP             ",
+            "  the other rig: VU · the other rig's max / overs",
+        ]
+    );
 }

@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::units::{Dbfs, Dbtp, Lufs};
+use crate::units::{DbSpl, Dbfs, Dbtp, Dbu, Lufs};
 
 /// What a bar reads: one of the peak detectors (the standards' types, their constants in
 /// `ac2_core::ppm`) or a loudness window of the bar's source. Scales (Nordic, DIN, BBC, EBU)
@@ -79,6 +79,26 @@ impl Ballistic {
             Self::Momentary | Self::ShortTerm => "LUFS",
         }
     }
+}
+
+/// What 0 dBFS of an input reads as on its own rig's meters: a calibrated line input in
+/// dBu, a calibrated mic in dB SPL, anything else in dBFS. Levels go on the wire in dBFS;
+/// another rig showing the input converts with this, so one quantity reads the same on both.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MeterFace {
+    /// No calibration applies.
+    Dbfs,
+    /// A line calibration: 0 dBFS is `full_scale`.
+    Dbu {
+        /// dBu at 0 dBFS.
+        full_scale: Dbu,
+    },
+    /// A sensitivity calibration: 0 dBFS is `full_scale`.
+    DbSpl {
+        /// dB SPL at 0 dBFS.
+        full_scale: DbSpl,
+    },
 }
 
 /// Which detector an input's `ppm` column holds: the rig's ballistic where the input reads

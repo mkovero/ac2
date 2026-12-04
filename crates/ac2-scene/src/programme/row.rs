@@ -97,6 +97,8 @@ pub fn row_block(
     };
     let slot = |v: Option<String>| number_slot(v.as_deref().unwrap_or(NO_VALUE));
     let unit = |u: &str| format!("{u:<UNIT_SLOT$}");
+    // A remote row with no level has no unit to read its `—` in.
+    let unit_of = |i: &ProgrammeInput| if i.is_absent() { "" } else { i.unit(ballistic) };
     let sides = inputs
         .iter()
         .enumerate()
@@ -114,7 +116,7 @@ pub fn row_block(
                     text: format!(
                         "{} {} {clip:<CLIP_SLOT$}",
                         slot(i.scale.number(i.ppm)),
-                        unit(i.unit(ballistic))
+                        unit(unit_of(i))
                     ),
                     flagged: i.clipped,
                 },
@@ -130,7 +132,7 @@ pub fn row_block(
                 mark(k),
                 "max",
                 slot(i.scale.number(i.max)),
-                unit(i.unit(ballistic)),
+                unit(unit_of(i)),
                 overs_slot(i.overs)
             ),
             flagged: i.overs > 0,
@@ -153,7 +155,7 @@ pub fn row_block(
                         mark(k),
                         Ballistic::TruePeak.word(),
                         slot(tp),
-                        unit("dBTP"),
+                        unit(if i.is_absent() { "" } else { "dBTP" }),
                         "",
                         OVERS = super::OVERS_SLOT
                     ),

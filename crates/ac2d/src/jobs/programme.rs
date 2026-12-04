@@ -22,7 +22,8 @@ use ac2_proto::frame::{
     GONIO_POINTS, GonioFrame, GonioPair, LoudnessSourceMeta, MeterPair, PairLevels, SourceLoudness,
 };
 use ac2_proto::model::{
-    Ballistic, Detector, DeviceId, InputSetup, LevelsSettings, LineCalEntry, Pair, PairSide,
+    Ballistic, Detector, DeviceId, InputSetup, LevelsSettings, LineCalEntry, MeterFace, Pair,
+    PairSide,
 };
 
 use crate::fanout::Block;
@@ -44,6 +45,9 @@ pub(crate) struct LevelsPolicy {
     pub(crate) settings: LevelsSettings,
     pub(crate) inputs: Vec<InputSetup>,
     pub(crate) line_calibrations: Vec<LineCalEntry>,
+    /// What each captured input's levels read in, by device channel: the stream's
+    /// calibrations as its own meters show them, for another rig to show them alike.
+    pub(crate) faces: Vec<(u16, MeterFace)>,
     /// The stream's declared pairs; the preview keeps its own declaration.
     pub(crate) pairs: Vec<Pair>,
     /// `(seq, channels)` of each reset; empty `channels` = every input.
@@ -93,6 +97,8 @@ struct Input {
     /// The true peak fell below the threshold's release since the last over.
     armed: bool,
     vu_offered: bool,
+    /// What its levels read in on this rig's meters.
+    face: MeterFace,
 }
 
 impl Input {
@@ -107,6 +113,7 @@ impl Input {
             overs: 0,
             armed: true,
             vu_offered: false,
+            face: MeterFace::Dbfs,
         }
     }
 
@@ -340,6 +347,11 @@ impl Programme {
             for (i, &ch) in self.channels.iter().enumerate() {
                 self.inputs[i].vu_offered =
                     cal::offers_vu(&p.inputs, &p.line_calibrations, &self.device, ch);
+                self.inputs[i].face = p
+                    .faces
+                    .iter()
+                    .find(|(c, _)| *c == ch)
+                    .map_or(MeterFace::Dbfs, |(_, f)| *f);
             }
             for (seq, channels) in &p.resets {
                 if *seq <= self.resets_seen {
@@ -385,6 +397,7 @@ impl Programme {
             ballistic: chosen,
             ppm: Vec::with_capacity(self.inputs.len()),
             reads: Vec::with_capacity(self.inputs.len()),
+            faces: Vec::with_capacity(self.inputs.len()),
             true_peak: Vec::with_capacity(self.inputs.len()),
             max: Vec::with_capacity(self.inputs.len()),
             overs: Vec::with_capacity(self.inputs.len()),
@@ -401,6 +414,7 @@ impl Programme {
             // own column stays a peak reading, its true peak, so the frame says what it is.
             let d = Detector::reading(chosen, i.vu_offered);
             out.reads.push(d);
+            out.faces.push(i.face);
             let k = slot(d.ballistic());
             out.ppm.push(peak_dbfs(f64::from(i.interval[k])) as f32);
             out.true_peak
@@ -459,6 +473,8 @@ pub(crate) struct Readings {
     pub(crate) ppm: Vec<f32>,
     /// Which detector each `ppm` holds.
     pub(crate) reads: Vec<Detector>,
+    /// What each input's levels read in.
+    pub(crate) faces: Vec<MeterFace>,
     pub(crate) true_peak: Vec<f32>,
     pub(crate) max: Vec<f32>,
     pub(crate) overs: Vec<u32>,

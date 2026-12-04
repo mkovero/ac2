@@ -79,5 +79,12 @@ impl Control {
         if p.line_calibrations != st.line_calibrations {
             p.line_calibrations = st.line_calibrations.clone();
         }
+        p.faces = st
+            .stream
+            .open
+            .iter()
+            .flat_map(|o| &o.config.input_channels)
+            .map(|&c| (c, ac2_proto::cal::state_input_use(st, c).face()))
+            .collect();
     }
 }

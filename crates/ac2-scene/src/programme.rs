@@ -9,8 +9,8 @@
 //! `over` an event over the rig's threshold, `CLIP` samples at full scale, `max` the daemon's
 //! hold since reset — four quantities, four words, never swapped.
 
-use ac2_proto::frame::LevelAbsence;
-use ac2_proto::model::Detector;
+use ac2_proto::frame::{LevelAbsence, RemoteLevelState};
+use ac2_proto::model::{Detector, MeterFace};
 
 use crate::format::{self, NO_VALUE};
 use crate::meter::FLOOR_DBFS;
@@ -83,6 +83,19 @@ pub enum Scale {
 }
 
 impl Scale {
+    /// The scale of an input's meters on its own rig.
+    pub fn of(face: MeterFace) -> Self {
+        match face {
+            MeterFace::Dbfs => Scale::Dbfs,
+            MeterFace::Dbu { full_scale } => Scale::Dbu {
+                fs_dbu: full_scale.0 as f32,
+            },
+            MeterFace::DbSpl { full_scale } => Scale::DbSpl {
+                fs_db_spl: full_scale.0 as f32,
+            },
+        }
+    }
+
     /// A dBFS level as this scale's number without its unit: `−12.3`, `+4.0`, `94.0`;
     /// none for no level or silence.
     fn number(self, dbfs: Option<f32>) -> Option<String> {
@@ -130,8 +143,8 @@ pub struct ProgrammeInput {
 /// A remote input's row: the rig whose meters it shows, and whether they came.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RemoteRow {
-    /// The rig's name.
-    pub rig: String,
+    /// The rig's name, when the stream still names it.
+    pub rig: Option<String>,
     /// What its reading is, or why there is none.
     pub state: RemoteLevel,
 }
@@ -143,6 +156,13 @@ pub enum RemoteLevel {
     Live { reads: Ballistic },
     /// None, and why.
     Absent(LevelAbsence),
+}
+
+impl RemoteRow {
+    /// The rig as the row names it.
+    pub fn rig(&self) -> &str {
+        self.rig.as_deref().unwrap_or("the other rig")
+    }
 }
 
 /// The detector a remote rig's slot holds, as the pane names it.
@@ -166,24 +186,44 @@ pub fn absence_text(a: LevelAbsence) -> &'static str {
 }
 
 impl ProgrammeInput {
-    /// A remote input of `rig` with no level, `why`: every field blank, overs and CLIP
+    /// This row as another rig's input (`rig`, when the stream names it) in `state`: live,
+    /// its values read in that rig's units; absent, every field blank, overs and CLIP
     /// included, so a count or a flag of the last frame never stands as current.
-    pub fn absent(label: String, scale: Scale, rig: String, why: LevelAbsence) -> Self {
-        Self {
-            label,
-            scale,
-            ppm: None,
-            true_peak_dbtp: None,
-            max: None,
-            overs: 0,
-            clipped: false,
-            flying_peak: None,
-            offers_vu: false,
-            remote: Some(RemoteRow {
-                rig,
-                state: RemoteLevel::Absent(why),
-            }),
+    pub fn of_rig(self, rig: Option<String>, state: RemoteLevelState) -> Self {
+        match state {
+            RemoteLevelState::Live { reads, face } => Self {
+                scale: Scale::of(face),
+                remote: Some(RemoteRow {
+                    rig,
+                    state: RemoteLevel::Live {
+                        reads: detector(reads),
+                    },
+                }),
+                ..self
+            },
+            RemoteLevelState::Absent { reason } => Self {
+                label: self.label,
+                scale: self.scale,
+                ppm: None,
+                true_peak_dbtp: None,
+                max: None,
+                overs: 0,
+                clipped: false,
+                flying_peak: None,
+                offers_vu: false,
+                remote: Some(RemoteRow {
+                    rig,
+                    state: RemoteLevel::Absent(reason),
+                }),
+            },
         }
+    }
+
+    /// A remote row with no level: its numbers read `—` with no unit beside them.
+    pub fn is_absent(&self) -> bool {
+        self.remote
+            .as_ref()
+            .is_some_and(|r| matches!(r.state, RemoteLevel::Absent(_)))
     }
 
     pub fn bar_fill(&self) -> f32 {
@@ -269,7 +309,7 @@ impl ProgrammeInput {
     /// one it cannot read.
     pub fn note(&self, ballistic: Ballistic) -> Option<String> {
         if let Some(r) = &self.remote {
-            let rig = &r.rig;
+            let rig = r.rig();
             return Some(match r.state {
                 RemoteLevel::Live { reads } => {
                     format!("{rig}: {} · {rig}'s max / overs", reads.word())

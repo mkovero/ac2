@@ -554,7 +554,8 @@ def frames():
                 "sources": [PAIR_SOURCE, {"source": {"type": "input", "channel": 2},
                                           "since": 1_790_000_000_000_000_000}],
                 "remote": [
-                    {"channel": REMOTE_BASE, "state": {"type": "live", "reads": "true_peak"}},
+                    {"channel": REMOTE_BASE, "state": {"type": "live", "reads": "vu",
+                                                       "face": {"type": "dbu", "full_scale": 18.0}}},
                     {"channel": REMOTE_BASE + 1, "state": {"type": "absent", "reason": "no_stream"}},
                 ],
             },
@@ -574,6 +575,7 @@ def frames():
                 "pairs": [PAIR_01],
                 "sources": [PAIR_SOURCE],
                 "reads": ["type1", "true_peak"],
+                "faces": [{"type": "dbfs"}, {"type": "db_spl", "full_scale": 127.5}],
                 "sample_rate_hz": 96_000,
                 "mark": {"sample": 4_800_256, "system_ns": 1_790_000_000_123_456_789, "breaks": 1},
             },

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::grid::GridId;
 use crate::model::{
     BackendKind, Ballistic, BandFraction, BinRange, CalStatus, Detector, DeviceId, FreqRange,
-    LeqJudgement, LevelScale, Operand, Pair, PairSide, PeakWeighting, PhaseBasis,
+    LeqJudgement, LevelScale, MeterFace, Operand, Pair, PairSide, PeakWeighting, PhaseBasis,
     PositionCorrection, PreviewInput, Smoothing, SmoothingFraction, SpecLevel, TimeWeighting,
     TimingState, TimingStatus, Unresolved, Weighting, Window,
 };
@@ -578,10 +578,10 @@ pub struct StreamLevelsMeta {
     pub remote: Vec<RemoteLevels>,
 }
 
-/// A remote input's column of `session/levels`: its rig's own meters as that rig's newest
+/// A remote input's column of `stream/levels`: its rig's own meters as that rig's newest
 /// `source/levels` frame carries them (peak, RMS, clip, the ballistic slot, true peak, and
 /// that rig's max and overs since its own reset), or why there are none.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RemoteLevels {
     /// Its stream channel (`REMOTE_BASE + slot`).
@@ -591,13 +591,15 @@ pub struct RemoteLevels {
 }
 
 /// Whether a remote input's column holds its rig's meters.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RemoteLevelState {
     /// The column is the other rig's; `ppm` and `max` hold its `reads`.
     Live {
         /// What the other rig's ballistic slot holds for the input.
         reads: Detector,
+        /// What the levels read in on the other rig's own meters.
+        face: MeterFace,
     },
     /// No reading: every level of the column is NaN, overs 0, clip none.
     Absent {
@@ -635,6 +637,8 @@ pub struct SourceLevelsMeta {
     pub sources: Vec<LoudnessSourceMeta>,
     /// One per column: which detector its `ppm` and `max` hold.
     pub reads: Vec<Detector>,
+    /// One per column: what its levels read in on this rig's own meters.
+    pub faces: Vec<MeterFace>,
     /// The stream's nominal sample rate, Hz.
     pub sample_rate_hz: u32,
     /// The newest block's timing; `None` where the rig stamps no capture times or its stamp

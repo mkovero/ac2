@@ -287,8 +287,8 @@ remote row is metered from the joined feed: sample peak, NaN true peak and max, 
    owns the input; a remote reset command is not proposed.
 5. **Reads.** The source's `ppm` slot holds the chosen ballistic's reading, except true
    peak where VU is not offered on the input and under a loudness ballistic
-   (`data.rs:198-201`). The source frame gains a per-column *reads* (PPM I, PPM II, VU,
-   sample peak, true peak), so the row names what the value is (*ketunkolo: true peak*),
+   (`data.rs:198-201`). The source frame gains a per-column *reads*, one of the four
+   detectors (true peak, PPM I, PPM II, VU), so the row names what the value is (*ketunkolo: true peak*),
    never a ballistic it is not.
 6. **State.** A per-column state: *live*, or *absent* with its reason (no stream on the
    source, not captured, link down, no frame). On the wire per-column state and *reads*

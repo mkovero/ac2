@@ -155,7 +155,11 @@
       "channel": 32768,
       "state": {
        "type": "live",
-       "reads": "true_peak"
+       "reads": "vu",
+       "face": {
+        "type": "dbu",
+        "full_scale": 18.0
+       }
       }
      },
      {

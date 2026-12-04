@@ -74,8 +74,8 @@ fn health_shown(v: &MirrorView) -> Option<HealthShown<'_>> {
     })
 }
 
-/// Equal frame bodies, a meter's NaN (no reading, or not metered) equal to itself: a remote
-/// input's true peak is NaN in every levels frame and must not wake the UI each time.
+/// Equal frame bodies, a meter's NaN (no reading) equal to itself: an absent remote input's
+/// columns are NaN in every levels frame and must not wake the UI each time.
 fn same_data(a: &ac2_proto::FrameData, b: &ac2_proto::FrameData) -> bool {
     use ac2_proto::FrameData;
     use ac2_proto::frame::{LevelsFrame, StreamLevelsFrame};

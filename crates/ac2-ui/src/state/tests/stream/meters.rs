@@ -596,3 +596,152 @@ fn sidebar_meters_show_a_pair_as_one_row_and_line_inputs_in_dbfs_or_dbu() {
     let cal = t.st.stream_inputs()[0].cal.clone().unwrap_or_default();
     assert!(cal.starts_with("dBu · full scale +13.0 dBu · "), "{cal}");
 }
+
+/// One levels frame with a live remote column (its rig on VU in dBu) and an absent one: the
+/// live row reads its rig's units and names it, the absent one is blank with its reason;
+/// each flying peak goes with its level and begins again when its rig reads another
+/// detector.
+#[test]
+fn remote_rows_read_their_rigs_meters_or_say_why_not() {
+    use crate::state::Metered;
+    use ac2_client::{Latest, TopicFrame};
+    use ac2_proto::frame::{
+        ClipFlags, LevelAbsence, RemoteLevelState, RemoteLevels, StreamLevelsFrame,
+        StreamLevelsMeta,
+    };
+    use ac2_proto::model::{Detector, MeterFace, REMOTE_BASE, RemoteInput};
+    use ac2_proto::units::{Dbu, RigId};
+    use ac2_proto::{Frame, FrameData};
+    use ac2_scene::programme::row_block;
+    let (live, gone) = (REMOTE_BASE, REMOTE_BASE + 1);
+    let mut t = T::new();
+    let mut s = daemon_state();
+    if let Some(o) = &mut s.stream.open {
+        o.config.input_channels = vec![0, live, gone];
+        // Slot 1's rig no longer named by the stream: the row says "the other rig".
+        o.config.remote_inputs = vec![RemoteInput {
+            slot: 0,
+            rig: RigId(7),
+            rig_name: "ketunkolo".into(),
+            channel: 3,
+        }];
+    }
+    t.conn(mirror(s));
+    let frame = |seq: u64, reads: Detector, second: RemoteLevelState| {
+        let data = FrameData::StreamLevels(StreamLevelsFrame {
+            meta: StreamLevelsMeta {
+                channels: vec![live, gone],
+                ballistic: Default::default(),
+                pairs: vec![],
+                sources: vec![],
+                remote: vec![
+                    RemoteLevels {
+                        channel: live,
+                        state: RemoteLevelState::Live {
+                            reads,
+                            face: MeterFace::Dbu {
+                                full_scale: Dbu(18.0),
+                            },
+                        },
+                    },
+                    RemoteLevels {
+                        channel: gone,
+                        state: second,
+                    },
+                ],
+            },
+            peak: vec![-20.0, f32::NAN],
+            rms: vec![-26.0, f32::NAN],
+            clip: vec![ClipFlags::NONE; 2],
+            ppm: vec![-22.0, f32::NAN],
+            true_peak: vec![-19.5, f32::NAN],
+            max: vec![-14.0, f32::NAN],
+            overs: vec![2, 0],
+            pair_levels: vec![],
+            loudness: vec![],
+        });
+        let mut stamp = ac2_proto::samples::stamp(None);
+        stamp.seq = seq;
+        let f = TopicFrame {
+            topic: data.topic(),
+            frame: Arc::new(Frame { stamp, data }),
+            received: Instant::now(),
+            since_new: std::time::Duration::ZERO,
+            age: Some(0.0),
+            stale: false,
+            broken: false,
+        };
+        let mut latest = Latest::default();
+        latest.frames.insert(f.topic.to_string().into(), f);
+        Arc::new(crate::conn::DataSnapshot {
+            latest,
+            grids: Default::default(),
+            drained: Instant::now(),
+        })
+    };
+    let feed = |t: &mut T, d: Arc<crate::conn::DataSnapshot>| {
+        let fold = t.st.folding();
+        t.st.rig.fold_programme(&d, &fold);
+        t.st.rig.data = Some(d);
+    };
+    let absent = RemoteLevelState::Absent {
+        reason: LevelAbsence::LinkDown,
+    };
+    feed(&mut t, frame(1, Detector::Vu, absent));
+    let p =
+        t.st.programme_of(Metered::inputs_of(&[live, gone]).expect("two inputs"));
+    let text = |i: usize| -> Vec<String> {
+        let b = row_block(std::slice::from_ref(&p.inputs[i]), p.ballistic, None);
+        b.lines
+            .iter()
+            .map(|l| l.text.clone())
+            .chain(b.note)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(p.inputs[0].ppm_text(p.ballistic), "\u{2212}4.0 dBu");
+    assert_eq!(
+        text(0),
+        [
+            "  max         +4.0 dBu       2 overs",
+            "  true peak  \u{2212}19.5 dBTP             ",
+            "  ketunkolo: VU · ketunkolo's max / overs",
+        ]
+    );
+    assert_eq!(
+        text(1),
+        [
+            "  max            —                  ",
+            "  no level from the other rig: link down",
+        ]
+    );
+    let flying = |t: &T, c: u16| t.st.rig.programme.flying.get(&c).and_then(|f| f.value());
+    assert_eq!(flying(&t, live), Some(-22.0));
+    assert_eq!(flying(&t, gone), None);
+
+    let with_ppm = |mut d: Arc<crate::conn::DataSnapshot>, k: usize, v: f32| {
+        if let Some(tf) = Arc::get_mut(&mut d).and_then(|d| d.latest.frames.values_mut().next())
+            && let FrameData::StreamLevels(l) = &mut Arc::make_mut(&mut tf.frame).data
+        {
+            l.ppm[k] = v;
+        }
+        d
+    };
+    // Its rig turns to Type I: the marker begins from that reading, not VU's.
+    feed(
+        &mut t,
+        with_ppm(frame(2, Detector::Type1, absent), 0, -30.0),
+    );
+    assert_eq!(flying(&t, live), Some(-30.0));
+    // The level goes: so does its marker.
+    let back = RemoteLevelState::Live {
+        reads: Detector::Vu,
+        face: MeterFace::Dbfs,
+    };
+    feed(&mut t, with_ppm(frame(3, Detector::Type1, back), 1, -10.0));
+    assert_eq!(flying(&t, gone), Some(-10.0));
+    let lost = RemoteLevelState::Absent {
+        reason: LevelAbsence::NoFrame,
+    };
+    feed(&mut t, frame(4, Detector::Type1, lost));
+    assert_eq!(flying(&t, gone), None);
+}

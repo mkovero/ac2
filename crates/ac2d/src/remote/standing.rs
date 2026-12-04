@@ -20,7 +20,7 @@
 //! [`super::standing_verdict`]'s.
 
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ac2_core::clock_map::StampLine;
@@ -150,7 +150,7 @@ pub(crate) struct StandingReport {
     /// The two streams' nominal rates differ: (theirs, ours).
     pub(crate) other_rate: Option<(u32, u32)>,
     /// The other rig's newest frame, while frames come.
-    pub(crate) levels: Option<Box<SourceLevelsFrame>>,
+    pub(crate) levels: Option<Arc<SourceLevelsFrame>>,
 }
 
 /// The run both sample indices belong to: either side's new one starts the windows again.
@@ -181,7 +181,7 @@ pub(crate) struct StandingFeed {
     minute_from: Option<u64>,
     other_rate: Option<(u32, u32)>,
     no_local: bool,
-    levels: Option<Box<SourceLevelsFrame>>,
+    levels: Option<Arc<SourceLevelsFrame>>,
 }
 
 impl Default for StandingFeed {
@@ -250,7 +250,7 @@ impl StandingFeed {
     pub(crate) fn frame(
         &mut self,
         stamp: &FrameStamp,
-        f: SourceLevelsFrame,
+        f: Arc<SourceLevelsFrame>,
         local: Option<LocalMark>,
         their_period: Option<u32>,
         now: Instant,
@@ -258,7 +258,7 @@ impl StandingFeed {
         self.last_frame = Some(now);
         let mark = f.meta.mark;
         let theirs = f.meta.sample_rate_hz;
-        self.levels = Some(Box::new(f));
+        self.levels = Some(f);
         self.no_local = local.is_none();
         let Some(local) = local else {
             // Without a stream here there is no rate of this rig's to differ from.

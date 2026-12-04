@@ -129,6 +129,7 @@ impl Rigs {
                 pairs: Vec::new(),
                 sources: Vec::new(),
                 reads: vec![ac2_proto::model::Detector::Type1; 2],
+                faces: vec![ac2_proto::model::MeterFace::Dbfs; 2],
                 sample_rate_hz: self.theirs_rate,
                 mark,
             },
@@ -166,7 +167,8 @@ impl Rigs {
             let arrive = t + 0.005 + (self.jitter)(n);
             let local = self.local.then(|| self.local(arrive));
             let now = self.at(arrive);
-            self.feed.frame(&stamp, f, local, Some(PERIOD), now);
+            self.feed
+                .frame(&stamp, Arc::new(f), local, Some(PERIOD), now);
             if n % FPS as u64 == 0 {
                 let rep = self.feed.report(now);
                 let shown = self.judge(&rep, arrive);
@@ -221,7 +223,7 @@ impl Rigs {
         let arrive = t + 0.005;
         let local = self.local.then(|| self.local(arrive));
         self.feed
-            .frame(&stamp, f, local, Some(PERIOD), self.at(arrive));
+            .frame(&stamp, Arc::new(f), local, Some(PERIOD), self.at(arrive));
     }
 
     /// The relation shown at `t`, after the frames run so far.

@@ -883,7 +883,12 @@ impl Control {
         let generator = matches!(change, Change::Generator(_));
         let levels = matches!(
             change,
-            Change::Rig(_) | Change::Inputs(_) | Change::LineCalibration(_)
+            Change::Rig(_)
+                | Change::Inputs(_)
+                | Change::LineCalibration(_)
+                | Change::Calibration(_)
+                | Change::Mic(_)
+                | Change::Stream(_)
         );
         self.rig_meas_committing(&change);
         self.runs_committing(&change);

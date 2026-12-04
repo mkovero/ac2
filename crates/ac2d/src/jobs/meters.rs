@@ -227,6 +227,7 @@ impl StreamLevels {
                         pairs: r.pairs.clone(),
                         sources: r.sources.clone(),
                         reads: r.reads.clone(),
+                        faces: r.faces.clone(),
                         sample_rate_hz: self.sample_rate,
                         mark,
                     },
@@ -260,6 +261,7 @@ impl StreamLevels {
                     max,
                     overs,
                     reads,
+                    face,
                 } => {
                     peak.push(p);
                     rms.push(s);
@@ -268,7 +270,7 @@ impl StreamLevels {
                     r.true_peak.push(true_peak);
                     r.max.push(max);
                     r.overs.push(overs);
-                    RemoteLevelState::Live { reads }
+                    RemoteLevelState::Live { reads, face }
                 }
                 Column::Absent(reason) => {
                     peak.push(f32::NAN);

@@ -15,8 +15,8 @@ use ac2_proto::topic::Topic;
 use ac2_scene::gonio::EmberRing;
 use ac2_scene::programme::loudness::{LoudnessFacts, NamedPair, plate_readout};
 use ac2_scene::programme::{
-    Ballistic, Correlation, FlyingPeak, ProgrammeInput, ProgrammePair, ProgrammePane, RemoteLevel,
-    RemoteRow, Scale, Side, bars_of, peak_bars, sources,
+    Ballistic, Correlation, FlyingPeak, ProgrammeInput, ProgrammePair, ProgrammePane, Scale, Side,
+    bars_of, peak_bars, sources,
 };
 
 use crate::conn::{DataSnapshot, Request};
@@ -104,6 +104,8 @@ impl Metered {
 pub struct ProgrammeUi {
     /// The flying peak per input, fed from every levels frame.
     pub flying: BTreeMap<u16, FlyingPeak>,
+    /// What each remote input's flying peak is of.
+    remote_reads: BTreeMap<u16, ac2_proto::model::Detector>,
     /// The embers of each pair a visible pane shows.
     pub rings: BTreeMap<(u16, u16), EmberRing>,
     /// The last levels and gonio frames folded (their sequence numbers).
@@ -290,25 +292,7 @@ impl AppState {
             let device = st
                 .and_then(|s| s.stream.open.as_ref())
                 .map(|o| &o.input_device);
-            // A remote input's row is its rig's own meters, as the frame says they came.
-            let remote = frame
-                .and_then(|f| f.meta.remote.iter().find(|r| r.channel == c))
-                .map(|r| {
-                    let rig = self
-                        .open_stream()
-                        .and_then(|o| {
-                            o.config
-                                .remote_inputs
-                                .iter()
-                                .find(|i| i.stream_channel() == c)
-                        })
-                        .map_or_else(|| "the other rig".to_owned(), |i| i.rig_name.clone());
-                    (rig, r.state)
-                });
-            if let Some((rig, RemoteLevelState::Absent { reason })) = remote {
-                return ProgrammeInput::absent(name(c), self.programme_scale(c), rig, reason);
-            }
-            ProgrammeInput {
+            let row = ProgrammeInput {
                 label: name(c),
                 scale: self.programme_scale(c),
                 ppm: frame.and_then(|f| col(&f.ppm)),
@@ -332,15 +316,23 @@ impl AppState {
                     }
                     _ => false,
                 },
-                remote: remote.map(|(rig, state)| RemoteRow {
-                    rig,
-                    state: match state {
-                        RemoteLevelState::Live { reads } => RemoteLevel::Live {
-                            reads: ac2_scene::programme::detector(reads),
-                        },
-                        RemoteLevelState::Absent { reason } => RemoteLevel::Absent(reason),
-                    },
-                }),
+                remote: None,
+            };
+            // A remote input's row is its rig's own meters, as the frame says they came.
+            match frame.and_then(|f| f.meta.remote.iter().find(|r| r.channel == c)) {
+                Some(r) => {
+                    let rig = self
+                        .open_stream()
+                        .and_then(|o| {
+                            o.config
+                                .remote_inputs
+                                .iter()
+                                .find(|i| i.stream_channel() == c)
+                        })
+                        .map(|i| i.rig_name.clone());
+                    row.of_rig(rig, r.state)
+                }
+                None => row,
             }
         };
         let inputs: Vec<ProgrammeInput> = metered.inputs().into_iter().map(input_of).collect();
@@ -425,19 +417,9 @@ impl AppState {
     /// The scale input `c` reads on: dB SPL through a mic's calibration, dBu through a line
     /// calibration, dBFS otherwise.
     pub fn programme_scale(&self, c: u16) -> Scale {
-        use ac2_proto::cal::Sensitivity;
-        let Some(s) = self.daemon() else {
-            return Scale::Dbfs;
-        };
-        match ac2_proto::cal::state_input_use(s, c).sensitivity {
-            Sensitivity::Line(e) => Scale::Dbu {
-                fs_dbu: ac2_proto::cal::dbu_fs(e.line.v_fs.0).0 as f32,
-            },
-            Sensitivity::Verified(e) | Sensitivity::OtherMicOrInput(e) => Scale::DbSpl {
-                fs_db_spl: e.spl.sensitivity.0 as f32,
-            },
-            Sensitivity::Uncalibrated => Scale::Dbfs,
-        }
+        self.daemon().map_or(Scale::Dbfs, |s| {
+            Scale::of(ac2_proto::cal::state_input_use(s, c).face())
+        })
     }
 
     /// What the Inputs-list row of input `c` meters: its pair when `c` is the left of one
@@ -566,13 +548,31 @@ impl RigState {
             && self.programme.levels_seq != Some(tf.frame.stamp.seq)
         {
             self.programme.levels_seq = Some(tf.frame.stamp.seq);
+            let p = &mut self.programme;
             for (i, c) in f.meta.channels.iter().enumerate() {
+                // A remote row's marker is of the reading its rig's slot holds: gone with the
+                // level, and begun again when that rig reads another detector.
+                match f
+                    .meta
+                    .remote
+                    .iter()
+                    .find(|r| r.channel == *c)
+                    .map(|r| r.state)
+                {
+                    Some(RemoteLevelState::Absent { .. }) => {
+                        p.flying.remove(c);
+                        p.remote_reads.remove(c);
+                        continue;
+                    }
+                    Some(RemoteLevelState::Live { reads, .. })
+                        if p.remote_reads.insert(*c, reads) != Some(reads) =>
+                    {
+                        p.flying.remove(c);
+                    }
+                    Some(RemoteLevelState::Live { .. }) | None => {}
+                }
                 let ppm = f.ppm.get(i).copied().filter(|v| !v.is_nan());
-                self.programme
-                    .flying
-                    .entry(*c)
-                    .or_default()
-                    .update(now, ppm);
+                p.flying.entry(*c).or_default().update(now, ppm);
             }
         }
         let shown = &fold.pairs_shown;

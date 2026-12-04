@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ac2_proto::frame::{ClipFlags, LevelAbsence, SourceLevelsFrame};
-use ac2_proto::model::{Detector, RemoteInput};
+use ac2_proto::model::{Detector, MeterFace, RemoteInput};
 use ac2_proto::units::RigId;
 
 /// A rig whose last frame is older than this has no level shown: its frames come 15 a
@@ -24,11 +24,20 @@ struct Slot {
     up: bool,
     /// Whether the rig had a stream open at its last `source.state`; `None` before one.
     stream: Option<bool>,
+    /// The link writing this slot; another's late word is dropped.
+    run: u64,
 }
 
 /// The newest-frame slots of every link, shared by the links and the stream meters.
 #[derive(Default)]
-pub(crate) struct PeerLevels(Mutex<BTreeMap<RigId, Slot>>);
+pub(crate) struct PeerLevels(Mutex<(BTreeMap<RigId, Slot>, u64)>);
+
+/// One link's right to write its rig's slot, from [`PeerLevels::begin`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LinkRun {
+    rig: RigId,
+    run: u64,
+}
 
 /// The remote inputs of a stream and where their rows are read from.
 pub(crate) struct RemoteRows {
@@ -55,39 +64,88 @@ pub(crate) enum Column {
         max: f32,
         overs: u32,
         reads: Detector,
+        face: MeterFace,
     },
     Absent(LevelAbsence),
 }
 
 impl PeerLevels {
-    fn with(&self, rig: RigId, f: impl FnOnce(&mut Slot)) {
+    /// `f` on the slot `l` owns; nothing when a newer link has begun.
+    fn with<R>(&self, l: LinkRun, f: impl FnOnce(&mut Slot) -> R) -> Option<R> {
         let mut g = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        f(g.entry(rig).or_default());
+        g.0.get_mut(&l.rig).filter(|s| s.run == l.run).map(f)
     }
 
-    /// A frame of `rig` as it came at `now`.
-    pub(crate) fn frame(&self, rig: RigId, f: Arc<SourceLevelsFrame>, now: Instant) {
-        self.with(rig, |s| s.frame = Some((f, now)));
+    /// A new link to `rig` begins: the slot starts from nothing known, so what an earlier
+    /// link last said (a stream it saw closed, an `up` a panicked thread never took back, a
+    /// `down` it says after this one began) words none of this link's rows.
+    pub(crate) fn begin(&self, rig: RigId) -> LinkRun {
+        let mut g = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        g.1 += 1;
+        let run = g.1;
+        let old = g.0.insert(
+            rig,
+            Slot {
+                run,
+                ..Slot::default()
+            },
+        );
+        drop(g);
+        drop(old);
+        LinkRun { rig, run }
+    }
+
+    /// A frame of `rig` as it came at `now`. One whose per-column lists are shorter than
+    /// its channels cannot say what a column reads, so it is not kept: the rows read as
+    /// having no frame once the last whole one is a second old.
+    pub(crate) fn frame(&self, l: LinkRun, f: Arc<SourceLevelsFrame>, now: Instant) {
+        if !whole(&f) {
+            return;
+        }
+        let old = self.with(l, |s| s.frame.replace((f, now)));
+        // The last holder of the old frame frees it outside the lock the meters wait on.
+        drop(old);
     }
 
     /// Whether the link to `rig` is up.
-    pub(crate) fn link(&self, rig: RigId, up: bool) {
-        self.with(rig, |s| s.up = up);
+    pub(crate) fn link(&self, l: LinkRun, up: bool) {
+        self.with(l, |s| s.up = up);
     }
 
     /// Whether `rig` has a stream open, as its `source.state` said.
-    pub(crate) fn stream(&self, rig: RigId, open: bool) {
-        self.with(rig, |s| s.stream = Some(open));
+    pub(crate) fn stream(&self, l: LinkRun, open: bool) {
+        self.with(l, |s| s.stream = Some(open));
     }
 
     /// The column of each of `inputs` at `now`.
     pub(crate) fn columns(&self, inputs: &[RemoteInput], now: Instant) -> Vec<Column> {
+        if inputs.is_empty() {
+            return Vec::new();
+        }
         let g = self.0.lock().unwrap_or_else(|e| e.into_inner());
         inputs
             .iter()
-            .map(|i| column(g.get(&i.rig), i.channel, now))
+            .map(|i| column(g.0.get(&i.rig), i.channel, now))
             .collect()
     }
+}
+
+/// Every per-column list holds a value for each channel.
+fn whole(f: &SourceLevelsFrame) -> bool {
+    let n = f.meta.channels.len();
+    [
+        f.peak.len(),
+        f.rms.len(),
+        f.ppm.len(),
+        f.true_peak.len(),
+        f.max.len(),
+        f.clip.len(),
+        f.overs.len(),
+        f.meta.reads.len(),
+        f.meta.faces.len(),
+    ]
+    .iter()
+    .all(|&l| l >= n)
 }
 
 /// `channel` of the rig whose slot is `s`, at `now`.
@@ -113,16 +171,17 @@ fn column(s: Option<&Slot>, channel: u16, now: Instant) -> Column {
     let Some(k) = f.meta.channels.iter().position(|&c| c == channel) else {
         return Column::Absent(LevelAbsence::NotCaptured);
     };
-    let at = |v: &[f32]| v.get(k).copied().unwrap_or(f32::NAN);
+    // `whole` held when the frame was kept.
     Column::Live {
-        peak: at(&f.peak),
-        rms: at(&f.rms),
-        clip: f.clip.get(k).copied().unwrap_or(ClipFlags::NONE),
-        ppm: at(&f.ppm),
-        true_peak: at(&f.true_peak),
-        max: at(&f.max),
-        overs: f.overs.get(k).copied().unwrap_or(0),
-        reads: f.meta.reads.get(k).copied().unwrap_or(Detector::TruePeak),
+        peak: f.peak[k],
+        rms: f.rms[k],
+        clip: f.clip[k],
+        ppm: f.ppm[k],
+        true_peak: f.true_peak[k],
+        max: f.max[k],
+        overs: f.overs[k],
+        reads: f.meta.reads[k],
+        face: f.meta.faces[k],
     }
 }
 
@@ -131,6 +190,7 @@ mod tests {
     use super::*;
     use ac2_proto::frame::SourceLevelsMeta;
     use ac2_proto::model::Ballistic;
+    use ac2_proto::units::Dbu;
 
     fn frame() -> Arc<SourceLevelsFrame> {
         Arc::new(SourceLevelsFrame {
@@ -140,6 +200,12 @@ mod tests {
                 pairs: Vec::new(),
                 sources: Vec::new(),
                 reads: vec![Detector::Vu, Detector::TruePeak],
+                faces: vec![
+                    MeterFace::Dbfs,
+                    MeterFace::Dbu {
+                        full_scale: Dbu(18.0),
+                    },
+                ],
                 sample_rate_hz: 48_000,
                 mark: None,
             },
@@ -170,8 +236,9 @@ mod tests {
     fn a_column_is_the_sources_own() {
         let p = PeerLevels::default();
         let t = Instant::now();
-        p.link(RigId(1), true);
-        p.frame(RigId(1), frame(), t);
+        let r = p.begin(RigId(1));
+        p.link(r, true);
+        p.frame(r, frame(), t);
         let c = p.columns(&[input(1, 3), input(1, 2), input(2, 0)], t);
         assert_eq!(
             c[0],
@@ -184,6 +251,9 @@ mod tests {
                 max: 0.4,
                 overs: 7,
                 reads: Detector::TruePeak,
+                face: MeterFace::Dbu {
+                    full_scale: Dbu(18.0),
+                },
             }
         );
         assert_eq!(c[1], Column::Absent(LevelAbsence::NotCaptured));
@@ -196,18 +266,59 @@ mod tests {
     fn a_column_goes_absent_a_second_after_the_last_frame() {
         let p = PeerLevels::default();
         let t = Instant::now();
-        p.link(RigId(1), true);
-        p.frame(RigId(1), frame(), t);
+        let r = p.begin(RigId(1));
+        p.link(r, true);
+        p.frame(r, frame(), t);
         let at = |d: f64| p.columns(&[input(1, 0)], t + Duration::from_secs_f64(d))[0].clone();
         assert!(matches!(at(0.9), Column::Live { .. }));
         assert_eq!(at(1.1), Column::Absent(LevelAbsence::NoFrame));
-        p.stream(RigId(1), false);
+        p.stream(r, false);
         assert_eq!(at(1.1), Column::Absent(LevelAbsence::NoStream));
-        p.link(RigId(1), false);
+        p.link(r, false);
         assert_eq!(at(1.1), Column::Absent(LevelAbsence::LinkDown));
         // The first frame after: live again.
-        p.link(RigId(1), true);
-        p.frame(RigId(1), frame(), t + Duration::from_secs(5));
+        let r = p.begin(RigId(1));
+        p.link(r, true);
+        p.frame(r, frame(), t + Duration::from_secs(5));
         assert!(matches!(at(5.0), Column::Live { .. }));
+    }
+
+    /// A frame that cannot say what a column reads is not taken for one that can.
+    #[test]
+    fn a_frame_short_of_a_column_is_not_kept() {
+        let p = PeerLevels::default();
+        let t = Instant::now();
+        let r = p.begin(RigId(1));
+        p.link(r, true);
+        let mut short = (*frame()).clone();
+        short.meta.reads.pop();
+        p.frame(r, Arc::new(short), t);
+        assert_eq!(
+            p.columns(&[input(1, 0)], t),
+            vec![Column::Absent(LevelAbsence::NoFrame)]
+        );
+    }
+
+    /// A new link reads nothing its predecessor last said.
+    #[test]
+    fn a_new_link_starts_from_nothing() {
+        let p = PeerLevels::default();
+        let t = Instant::now();
+        let old = p.begin(RigId(1));
+        p.link(old, true);
+        p.stream(old, false);
+        let r = p.begin(RigId(1));
+        p.link(r, true);
+        // The old link's last word, after the new one began.
+        p.link(old, false);
+        p.frame(r, frame(), t);
+        assert!(matches!(
+            p.columns(&[input(1, 0)], t)[0],
+            Column::Live { .. }
+        ));
+        assert_eq!(
+            p.columns(&[input(1, 0)], t + Duration::from_secs(2)),
+            vec![Column::Absent(LevelAbsence::NoFrame)]
+        );
     }
 }

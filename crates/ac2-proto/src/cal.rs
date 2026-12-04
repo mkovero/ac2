@@ -5,8 +5,8 @@
 //! readouts from the same functions, so what is shown as in use is what is in use.
 
 use crate::model::{
-    CalEntry, CalStatus, CurveChoice, DeviceId, InputKind, InputSetup, LineCalEntry, Mic,
-    MicCurveRef, Pair, PairSide, State,
+    CalEntry, CalStatus, CurveChoice, DeviceId, InputKind, InputSetup, LineCalEntry, MeterFace,
+    Mic, MicCurveRef, Pair, PairSide, State,
 };
 
 /// Longest mic name, characters.
@@ -442,6 +442,22 @@ pub fn input_use<'a>(
         mic: mic_name,
         sensitivity,
         curve,
+    }
+}
+
+impl InputUse<'_> {
+    /// What its meters read in: dBu on a line calibration, dB SPL on a sensitivity
+    /// calibration, else dBFS.
+    pub fn face(&self) -> MeterFace {
+        match self.sensitivity {
+            Sensitivity::Line(e) => MeterFace::Dbu {
+                full_scale: dbu_fs(e.line.v_fs.0),
+            },
+            Sensitivity::Verified(e) | Sensitivity::OtherMicOrInput(e) => MeterFace::DbSpl {
+                full_scale: crate::units::DbSpl(e.spl.sensitivity.0),
+            },
+            Sensitivity::Uncalibrated => MeterFace::Dbfs,
+        }
     }
 }
 

@@ -10,12 +10,14 @@ use std::time::{Duration, Instant};
 use ac2_client::{Client, expect_body};
 use ac2_proto::cal;
 use ac2_proto::frame::{
-    ClipFlags, FrameData, LoudnessSource, LoudnessSourceMeta, SourceLoudness, StreamLevelsFrame,
+    ClipFlags, FrameData, LevelAbsence, LoudnessSource, LoudnessSourceMeta, RemoteLevelState,
+    SourceLoudness, StreamLevelsFrame,
 };
-use ac2_proto::model::{Ballistic, LevelsSettings, PairSide, Rig, State};
+use ac2_proto::model::{Ballistic, LevelsSettings, MeterFace, PairSide, Rig, State};
 use ac2_proto::topic::Topic;
 use ac2_proto::units::WallNs;
 use ac2_proto::{Command, ReplyBody, Subscription};
+use ac2_scene::programme::absence_text;
 use serde_json::json;
 
 use super::osc::rig_edit;
@@ -96,25 +98,7 @@ async fn show(cli: &Cli, out: &mut Out<'_>) -> Result<(), CliError> {
         ));
     }
     let (f, captured_at) = one_frame(&c, st.rig.levels.ballistic).await?;
-    let rows: Vec<serde_json::Value> = f
-        .meta
-        .channels
-        .iter()
-        .enumerate()
-        .map(|(i, &ch)| {
-            let b = ballistic_of(&st, &f, ch);
-            json!({
-                "input": u32::from(ch) + 1,
-                "kind": kind_word(&cal::input_kind(&st.inputs, ch)),
-                "ballistic": b,
-                "ppm": level_json(f.ppm[i]),
-                "true_peak": level_json(f.true_peak[i]),
-                "max": level_json(f.max[i]),
-                "overs": f.overs[i],
-                "clip": f.clip[i].contains(ClipFlags::CLIP) || f.clip[i].contains(ClipFlags::HELD),
-            })
-        })
-        .collect();
+    let rows = inputs_json(&st, &f);
     let pairs: Vec<serde_json::Value> = f
         .meta
         .pairs
@@ -145,32 +129,7 @@ async fn show(cli: &Cli, out: &mut Out<'_>) -> Result<(), CliError> {
             "loudness": loudness,
         }),
         || {
-            let mut t = table(&[
-                "in",
-                "kind",
-                "ballistic",
-                "ppm",
-                "true peak",
-                "max",
-                "overs",
-                "CLIP",
-            ]);
-            for (i, &ch) in f.meta.channels.iter().enumerate() {
-                let b = ballistic_of(&st, &f, ch);
-                let clip =
-                    f.clip[i].contains(ClipFlags::CLIP) || f.clip[i].contains(ClipFlags::HELD);
-                t.add_row([
-                    (u32::from(ch) + 1).to_string(),
-                    kind_word(&cal::input_kind(&st.inputs, ch)).to_owned(),
-                    b.word().to_owned(),
-                    level_text(f.ppm[i], b.unit()),
-                    level_text(f.true_peak[i], "dBTP"),
-                    level_text(f.max[i], b.unit()),
-                    f.overs[i].to_string(),
-                    if clip { "CLIP" } else { "" }.to_owned(),
-                ]);
-            }
-            let mut s = t.to_string();
+            let mut s = inputs_table(&st, &f);
             if !f.meta.pairs.is_empty() {
                 let mut p = table(&["pair", "correlation", "window"]);
                 for (pair, pl) in f.meta.pairs.iter().zip(&f.pair_levels) {
@@ -200,6 +159,189 @@ async fn show(cli: &Cli, out: &mut Out<'_>) -> Result<(), CliError> {
         },
     )?;
     Ok(())
+}
+
+/// What column `i` of a meter frame is.
+enum Column<'a> {
+    /// An input of this rig, read under the ballistic it reads.
+    Local { ch: u16, reads: Ballistic },
+    /// Another rig's input: its meters, max and overs as that rig holds them.
+    Live {
+        input: RemoteName<'a>,
+        reads: Ballistic,
+        face: MeterFace,
+    },
+    /// Another rig's input with no level, and why.
+    Absent {
+        input: RemoteName<'a>,
+        reason: LevelAbsence,
+    },
+}
+
+/// A remote input as the open stream names it: its rig (when still named) and that rig's
+/// input.
+struct RemoteName<'a> {
+    rig: Option<&'a str>,
+    channel: Option<u16>,
+}
+
+impl RemoteName<'_> {
+    fn rig(&self) -> &str {
+        self.rig.unwrap_or("the other rig")
+    }
+
+    /// `ketunkolo in 3`.
+    fn text(&self) -> String {
+        match self.channel {
+            Some(c) => format!("{} in {}", self.rig(), u32::from(c) + 1),
+            None => self.rig().to_owned(),
+        }
+    }
+}
+
+fn column<'a>(st: &'a State, f: &StreamLevelsFrame, ch: u16) -> Column<'a> {
+    let Some(r) = f.meta.remote.iter().find(|r| r.channel == ch) else {
+        return Column::Local {
+            ch,
+            reads: ballistic_of(st, f, ch),
+        };
+    };
+    let named = st.stream.open.as_ref().and_then(|o| {
+        o.config
+            .remote_inputs
+            .iter()
+            .find(|i| i.stream_channel() == ch)
+    });
+    let input = RemoteName {
+        rig: named.map(|i| i.rig_name.as_str()),
+        channel: named.map(|i| i.channel),
+    };
+    match r.state {
+        RemoteLevelState::Live { reads, face } => Column::Live {
+            input,
+            reads: reads.ballistic(),
+            face,
+        },
+        RemoteLevelState::Absent { reason } => Column::Absent { input, reason },
+    }
+}
+
+fn clipped(k: ClipFlags) -> bool {
+    k.contains(ClipFlags::CLIP) || k.contains(ClipFlags::HELD)
+}
+
+/// A row per input of the frame. Another rig's input says whose it is and, absent, why:
+/// its overs and clip are then none, not a zero that reads as a clean count.
+fn inputs_json(st: &State, f: &StreamLevelsFrame) -> Vec<serde_json::Value> {
+    f.meta
+        .channels
+        .iter()
+        .enumerate()
+        .map(|(i, &ch)| match column(st, f, ch) {
+            Column::Local { ch, reads } => json!({
+                "input": u32::from(ch) + 1,
+                "kind": kind_word(&cal::input_kind(&st.inputs, ch)),
+                "ballistic": reads,
+                "ppm": level_json(f.ppm[i]),
+                "true_peak": level_json(f.true_peak[i]),
+                "max": level_json(f.max[i]),
+                "overs": f.overs[i],
+                "clip": clipped(f.clip[i]),
+            }),
+            Column::Live { input, reads, face } => json!({
+                "remote": { "rig": input.rig, "input": input.channel.map(|c| u32::from(c) + 1) },
+                "state": "live",
+                "ballistic": reads,
+                "face": face,
+                "ppm": level_json(f.ppm[i]),
+                "true_peak": level_json(f.true_peak[i]),
+                "max": level_json(f.max[i]),
+                "overs": f.overs[i],
+                "clip": clipped(f.clip[i]),
+                "max_overs_of": input.rig(),
+            }),
+            Column::Absent { input, reason } => json!({
+                "remote": { "rig": input.rig, "input": input.channel.map(|c| u32::from(c) + 1) },
+                "state": "absent",
+                "reason": reason,
+                "ballistic": null,
+                "ppm": null,
+                "true_peak": null,
+                "max": null,
+                "overs": null,
+                "clip": null,
+            }),
+        })
+        .collect()
+}
+
+/// The input table, a line under it for each remote input: whose max and overs, or why
+/// there is no level.
+fn inputs_table(st: &State, f: &StreamLevelsFrame) -> String {
+    let mut t = table(&[
+        "in",
+        "kind",
+        "ballistic",
+        "ppm",
+        "true peak",
+        "max",
+        "overs",
+        "CLIP",
+    ]);
+    let mut notes = Vec::new();
+    for (i, &ch) in f.meta.channels.iter().enumerate() {
+        let clip = if clipped(f.clip[i]) { "CLIP" } else { "" }.to_owned();
+        let row = match column(st, f, ch) {
+            Column::Local { ch, reads } => [
+                (u32::from(ch) + 1).to_string(),
+                kind_word(&cal::input_kind(&st.inputs, ch)).to_owned(),
+                reads.word().to_owned(),
+                level_text(f.ppm[i], reads.unit()),
+                level_text(f.true_peak[i], "dBTP"),
+                level_text(f.max[i], reads.unit()),
+                f.overs[i].to_string(),
+                clip,
+            ],
+            Column::Live { input, reads, .. } => {
+                notes.push(format!("{}: {}'s max / overs", input.text(), input.rig()));
+                [
+                    input.text(),
+                    "remote".to_owned(),
+                    reads.word().to_owned(),
+                    level_text(f.ppm[i], reads.unit()),
+                    level_text(f.true_peak[i], "dBTP"),
+                    level_text(f.max[i], reads.unit()),
+                    f.overs[i].to_string(),
+                    clip,
+                ]
+            }
+            Column::Absent { input, reason } => {
+                notes.push(format!(
+                    "{}: no level from {}: {}",
+                    input.text(),
+                    input.rig(),
+                    absence_text(reason)
+                ));
+                [
+                    input.text(),
+                    "remote".to_owned(),
+                    "—".to_owned(),
+                    "—".to_owned(),
+                    "—".to_owned(),
+                    "—".to_owned(),
+                    "—".to_owned(),
+                    String::new(),
+                ]
+            }
+        };
+        t.add_row(row);
+    }
+    let mut s = t.to_string();
+    for n in notes {
+        s.push('\n');
+        s.push_str(&n);
+    }
+    s
 }
 
 /// The ballistic input `ch` reads: the rig's, or the true peak where VU is chosen but not
@@ -469,6 +611,65 @@ mod tests {
                 "{b:?}"
             );
         }
+    }
+
+    /// The sample frame's remote columns: slot 0 live, its rig on VU, slot 1 absent. The live
+    /// one is named by its rig's reading and says whose max and overs; the absent one has no
+    /// overs and no clip, only why, in both the JSON and the table.
+    #[test]
+    fn a_remote_row_reads_as_its_rigs_or_says_why_not() {
+        use ac2_proto::model::{REMOTE_BASE, RemoteInput};
+        use ac2_proto::units::RigId;
+        let mut st = samples::state();
+        if let Some(o) = st.stream.open.as_mut() {
+            o.config.remote_inputs = vec![RemoteInput {
+                slot: 0,
+                rig: RigId(7),
+                rig_name: "ketunkolo".into(),
+                channel: 2,
+            }];
+        }
+        // This rig on Type I: a remote row reads its own rig's choice regardless.
+        let f = frame(
+            Ballistic::Type1,
+            vec![0, 1, 2, REMOTE_BASE, REMOTE_BASE + 1],
+        );
+        let rows = inputs_json(&st, &f);
+        let live = &rows[3];
+        assert_eq!(live["state"], "live", "{live}");
+        assert_eq!(live["ballistic"], "vu", "{live}");
+        assert_eq!(live["remote"]["rig"], "ketunkolo", "{live}");
+        assert_eq!(live["remote"]["input"], 3, "{live}");
+        assert_eq!(live["max_overs_of"], "ketunkolo", "{live}");
+        assert_eq!(live["overs"], 2, "{live}");
+        assert_eq!(live["face"]["type"], "dbu", "{live}");
+        let absent = &rows[4];
+        assert_eq!(absent["state"], "absent", "{absent}");
+        assert_eq!(absent["reason"], "no_stream", "{absent}");
+        assert!(absent["remote"]["rig"].is_null(), "{absent}");
+        for k in ["overs", "clip", "max", "ppm", "ballistic"] {
+            assert!(absent[k].is_null(), "{k}: {absent}");
+        }
+
+        let t = inputs_table(&st, &f);
+        let line = |who: &str| {
+            t.lines()
+                .find(|l| l.contains(who) && l.contains("remote"))
+                .unwrap_or_else(|| panic!("{who}: {t}"))
+                .to_owned()
+        };
+        let l = line("ketunkolo in 3");
+        assert!(
+            l.contains("VU") && l.contains("dBFS") && !l.contains("Type I"),
+            "{l}"
+        );
+        let a = line("the other rig");
+        assert!(!a.contains('0') && !a.contains("CLIP"), "{a}");
+        assert!(t.contains("ketunkolo in 3: ketunkolo's max / overs"), "{t}");
+        assert!(
+            t.contains("the other rig: no level from the other rig: no stream open there"),
+            "{t}"
+        );
     }
 
     #[test]

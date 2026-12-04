@@ -144,6 +144,15 @@
      "type1",
      "true_peak"
     ],
+    "faces": [
+     {
+      "type": "dbfs"
+     },
+     {
+      "type": "db_spl",
+      "full_scale": 127.5
+     }
+    ],
     "sample_rate_hz": 96000,
     "mark": {
      "sample": 4800256,
