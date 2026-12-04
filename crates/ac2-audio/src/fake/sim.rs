@@ -12,6 +12,7 @@ use crate::rng::Rng;
 use super::analog::{Reverb, SINC_HALF, SINC_PHASES, shape, sinc_table};
 use super::config::{FakeConfig, FakeFault, InputContent, OutputFault, output_faults, signature};
 use super::noise::TrueTimeNoise;
+use super::tones::Tones;
 
 /// Counters of the simulated device.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -123,6 +124,8 @@ pub(super) struct Sim {
     stats: FakeStats,
     /// [`InputContent::TrueTimeNoise`]'s signal and where the current block reads it.
     noise: Option<NoiseRead>,
+    /// [`InputContent::Tones`]' phasors.
+    tones: Option<Tones>,
     /// Device frames simulated so far, for the stream's stamp clock.
     now_frames: Arc<AtomicU64>,
     /// The system time at frame 0, ns since the Unix epoch.
@@ -243,8 +246,10 @@ impl Sim {
                     offset: 0.0,
                     step: 1.0,
                 }),
-                InputContent::Silence | InputContent::Signature => None,
+                InputContent::Silence | InputContent::Signature | InputContent::Tones => None,
             },
+            tones: (cfg.input_content == InputContent::Tones)
+                .then(|| Tones::new(device_inputs, cfg.sample_rate)),
             now_frames: Arc::new(AtomicU64::new(0)),
             system_origin_ns: system_now_ns(),
             cfg,
@@ -449,6 +454,9 @@ impl Sim {
     /// `in_buf` when `keep`.
     fn capture(&mut self, start: u64, frames: usize, keep: bool) {
         let inputs = self.device_inputs;
+        if let Some(t) = self.tones.as_mut() {
+            t.seek(start);
+        }
         for f in 0..frames {
             let n = start + f as u64;
             // The shared signal is one value per frame on every input; frames a callback
@@ -461,6 +469,7 @@ impl Sim {
                 let base = match self.cfg.input_content {
                     InputContent::Silence | InputContent::TrueTimeNoise { .. } => shared,
                     InputContent::Signature => signature(i as u16, n),
+                    InputContent::Tones => self.tones.as_mut().map_or(0.0, |t| t.next(i)),
                 };
                 let noise = if self.cfg.input_noise_rms > 0.0 {
                     (f64::from(self.cfg.input_noise_rms) * self.input_rngs[i].gaussian()) as f32

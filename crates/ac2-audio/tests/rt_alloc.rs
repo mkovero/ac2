@@ -162,3 +162,23 @@ fn the_shared_signal_and_clock_steps_do_not_allocate() {
         "noise, steps, no stamps"
     );
 }
+
+#[test]
+fn tones_on_many_inputs_do_not_allocate() {
+    let backend = FakeBackend::new(FakeConfig {
+        sample_rate: 96_000,
+        inputs: 128,
+        input_content: InputContent::Tones,
+        audio_clock_ppm: 50.0,
+        ..FakeConfig::default()
+    })
+    .expect("config");
+    let req = DuplexRequest::new(
+        (0..128).collect(),
+        2,
+        MaxLevel::from_peak_db(-12.0).expect("level"),
+    );
+    let (_stream, mut driver) = backend.open_manual(req).expect("open");
+    driver.run_blocks(2);
+    assert_eq!(count(|| driver.run_blocks(20)), 0, "tones");
+}

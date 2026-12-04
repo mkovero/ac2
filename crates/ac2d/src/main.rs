@@ -10,8 +10,8 @@ use clap::Parser;
 
 use ac2d::instance::{Instance, LockError, exit};
 use ac2d::{
-    AutosaveConfig, BackendChoice, Daemon, DaemonConfig, Ended, Listen, Mdns, NetListen, NetPort,
-    NetworkChoice, NetworkSecurity, RigIdSource, Stopper,
+    AutosaveConfig, BackendChoice, Daemon, DaemonConfig, Ended, FakeShape, FakeSignal, Listen,
+    Mdns, NetListen, NetPort, NetworkChoice, NetworkSecurity, RigIdSource, Stopper,
 };
 
 /// Stores whose defaults live in the config and data dirs: `--ephemeral` keeps none.
@@ -57,6 +57,32 @@ struct Args {
     /// path; only when named here, never as a fallback).
     #[arg(long, value_name = "NAME")]
     backend: Option<BackendChoice>,
+    /// With --backend fake: the simulated device's input channels (at least 3: the rig's
+    /// paths end on inputs 1–3).
+    #[arg(long, value_name = "N", default_value_t = FakeShape::default().inputs,
+          value_parser = clap::value_parser!(u16).range(3..=1024))]
+    fake_inputs: u16,
+    /// With --backend fake: its output channels.
+    #[arg(long, value_name = "N", default_value_t = FakeShape::default().outputs,
+          value_parser = clap::value_parser!(u16).range(1..=1024))]
+    fake_outputs: u16,
+    /// With --backend fake: its rate, Hz (the only one it runs at).
+    #[arg(long, value_name = "HZ", default_value_t = FakeShape::default().sample_rate,
+          value_parser = clap::value_parser!(u32).range(22_050..=768_000))]
+    fake_rate: u32,
+    /// With --backend fake: its period, frames (the only one it runs at).
+    #[arg(long, value_name = "FRAMES", default_value_t = FakeShape::default().period,
+          value_parser = clap::value_parser!(u32).range(16..=8192))]
+    fake_period: u32,
+    /// With --backend fake: its clock against this host's, ppm; positive = fast (more
+    /// samples per host second, stamps advance by period/rate·(1 − ppm·1e-6) per block).
+    #[arg(long, value_name = "PPM", default_value_t = 0.0, allow_hyphen_values = true,
+          value_parser = fake_ppm)]
+    fake_ppm: f64,
+    /// With --backend fake: what its inputs carry beside the rig's paths: silence, or tones
+    /// (one sine per input, each its own frequency and level).
+    #[arg(long, value_name = "SIGNAL", default_value = "silence")]
+    fake_signal: FakeSignal,
     /// Also serve the network, fixed for this run: ctrl on port (default 47820), data on
     /// port+1, CURVE on both; IFACE is an interface name, an address or `*`. The local
     /// endpoints are served as well. An interface or address not there yet, or a port
@@ -139,6 +165,14 @@ struct Args {
     stop_on_stdin_eof: bool,
 }
 
+/// A clock offset within ±1000 ppm, as far as any interface's crystal is off.
+fn fake_ppm(v: &str) -> Result<f64, String> {
+    match v.parse::<f64>() {
+        Ok(p) if p.is_finite() && p.abs() <= 1000.0 => Ok(p),
+        _ => Err(format!("not a clock offset within ±1000 ppm: {v}")),
+    }
+}
+
 /// `-50` or `-50dbfs`.
 fn max_level(v: &str) -> Result<f64, String> {
     let n = v.strip_suffix("dbfs").unwrap_or(v);
@@ -203,7 +237,15 @@ fn main() -> ExitCode {
         i.clear_stale_sockets(&[ctrl, data]);
     }
     let backend = args.backend.unwrap_or_else(BackendChoice::platform);
-    let backends = match ac2d::backends(backend) {
+    let shape = FakeShape {
+        inputs: args.fake_inputs,
+        outputs: args.fake_outputs,
+        sample_rate: args.fake_rate,
+        period: args.fake_period,
+        clock_ppm: args.fake_ppm,
+        signal: args.fake_signal,
+    };
+    let backends = match ac2d::backends_shaped(backend, shape) {
         Ok(b) => b,
         Err(e) => {
             eprintln!("ac2d: {e}");

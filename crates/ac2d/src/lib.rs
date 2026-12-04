@@ -108,8 +108,8 @@ pub use network::{
 pub use rtc::FollowingRtc;
 
 pub use backend::{
-    BackendChoice, FAKE_RIG, FAKE_RIG_DISTORTION, FAKE_RIG_HALL, backend, backends, fake_rig,
-    fake_rig_endpoints,
+    BackendChoice, FAKE_RIG, FAKE_RIG_DISTORTION, FAKE_RIG_HALL, FakeShape, FakeSignal, backend,
+    backends, backends_shaped, fake_rig, fake_rig_endpoints, fake_rig_shaped,
 };
 use control::{Control, ControlMsg, Setup};
 use io::{Interest, IoSockets};

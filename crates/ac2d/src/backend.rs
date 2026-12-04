@@ -10,7 +10,7 @@ use std::fmt;
 use std::str::FromStr;
 use std::sync::Arc;
 
-use ac2_audio::fake::{FakeDrive, FakePath, FakeReverb, Pace};
+use ac2_audio::fake::{FakeDrive, FakePath, FakeReverb, InputContent, Pace};
 use ac2_audio::{Backend, FakeBackend, FakeConfig};
 
 /// A backend by name.
@@ -96,10 +96,91 @@ pub const FAKE_RIG_HALL: FakeReverb = FakeReverb {
 /// 20 dB per 10 dB less).
 pub const FAKE_RIG_DISTORTION: [f64; 2] = [0.2, 1.265];
 
-fn fake_config() -> FakeConfig {
+/// The simulated rig's device shape: what `ac2d --backend fake` can be told to simulate
+/// beyond [`FAKE_RIG`]'s paths, which every shape keeps (so it needs 3 inputs and 1 output).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FakeShape {
+    /// Device input channels.
+    pub inputs: u16,
+    /// Device output channels.
+    pub outputs: u16,
+    /// Rate, Hz: the device runs only at it.
+    pub sample_rate: u32,
+    /// Frames per callback: the device runs only at it.
+    pub period: u32,
+    /// Device clock against the host's clock, ppm; positive = the device fast, so it
+    /// delivers more samples per host second and its block stamps advance by
+    /// `period / rate · (1 − ppm·1e-6)` per block.
+    pub clock_ppm: f64,
+    /// What the inputs carry beside the rig's paths.
+    pub signal: FakeSignal,
+}
+
+impl Default for FakeShape {
+    fn default() -> Self {
+        Self {
+            inputs: 4,
+            outputs: 2,
+            sample_rate: 48_000,
+            period: 256,
+            clock_ppm: 0.0,
+            signal: FakeSignal::Silence,
+        }
+    }
+}
+
+/// Input content of the simulated rig beside its paths.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FakeSignal {
+    /// Nothing: an input hears only what a path brings from an output.
+    Silence,
+    /// One sine per input, each its own frequency and level
+    /// ([`ac2_audio::fake::tone_hz`], [`ac2_audio::fake::tone_dbfs`]).
+    Tones,
+}
+
+impl FromStr for FakeSignal {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s {
+            "silence" => Ok(Self::Silence),
+            "tones" => Ok(Self::Tones),
+            other => Err(format!("unknown signal {other} (silence or tones)")),
+        }
+    }
+}
+
+/// The fixed names of the rig's first inputs and outputs; the rest are numbered.
+const RIG_INPUTS: [&str; 4] = ["Loop return", "Room mic", "Hall mic", "Line 4"];
+const RIG_OUTPUTS: [&str; 2] = ["Out 1 (speaker + loop)", "Out 2"];
+
+fn names(fixed: &[&str], count: u16, prefix: &str) -> Vec<String> {
+    (0..usize::from(count))
+        .map(|i| {
+            fixed
+                .get(i)
+                .map_or_else(|| format!("{prefix} {}", i + 1), |s| (*s).to_owned())
+        })
+        .collect()
+}
+
+fn fake_config(shape: FakeShape) -> Result<FakeConfig, String> {
     const LOOP: u32 = 32;
-    let names = |n: &[&str]| Some(n.iter().map(|s| (*s).to_owned()).collect());
-    FakeConfig {
+    if shape.inputs < 3 || shape.outputs < 1 {
+        return Err("the fake rig needs at least 3 inputs and 1 output".into());
+    }
+    // Delays are in frames: the paths' times (5 ms, 10 ms) hold at 48 kHz and scale with
+    // the rate, which is all a load or clock harness needs of them.
+    Ok(FakeConfig {
+        sample_rate: shape.sample_rate,
+        block_frames: shape.period,
+        inputs: shape.inputs,
+        outputs: shape.outputs,
+        audio_clock_ppm: shape.clock_ppm,
+        input_content: match shape.signal {
+            FakeSignal::Silence => InputContent::Silence,
+            FakeSignal::Tones => InputContent::Tones,
+        },
         drive: FakeDrive::Thread(Pace::Realtime),
         paths: vec![
             FakePath::loopback(0, 0, LOOP),
@@ -107,16 +188,21 @@ fn fake_config() -> FakeConfig {
                 .distorting(FAKE_RIG_DISTORTION.to_vec()),
             FakePath::acoustic(0, 2, LOOP + 480, vec![0.25], 1e-5).reverberant(FAKE_RIG_HALL),
         ],
-        input_names: names(&["Loop return", "Room mic", "Hall mic", "Line 4"]),
-        output_names: names(&["Out 1 (speaker + loop)", "Out 2"]),
+        input_names: Some(names(&RIG_INPUTS, shape.inputs, "Line")),
+        output_names: Some(names(&RIG_OUTPUTS, shape.outputs, "Out")),
         ..FakeConfig::default()
-    }
+    })
 }
 
 /// The simulated rig ([`FAKE_RIG`]) as itself, for a test that makes its device stall or
 /// vanish (`FakeBackend::stall`, `vanish`) under a daemon running on a clone of it.
 pub fn fake_rig() -> Result<FakeBackend, String> {
-    FakeBackend::new(fake_config()).map_err(|e| e.to_string())
+    fake_rig_shaped(FakeShape::default())
+}
+
+/// The simulated rig on a device of `shape`.
+pub fn fake_rig_shaped(shape: FakeShape) -> Result<FakeBackend, String> {
+    FakeBackend::new(fake_config(shape)?).map_err(|e| e.to_string())
 }
 
 /// The simulated rig listed as an input-only and an output-only device, the way an OS lists
@@ -125,7 +211,7 @@ pub fn fake_rig() -> Result<FakeBackend, String> {
 pub fn fake_rig_endpoints() -> Result<FakeBackend, String> {
     FakeBackend::new(FakeConfig {
         endpoints: ac2_audio::FakeEndpoints::Split,
-        ..fake_config()
+        ..fake_config(FakeShape::default())?
     })
     .map_err(|e| e.to_string())
 }
@@ -155,6 +241,21 @@ pub(crate) fn describe(kind: ac2_audio::BackendKind) -> String {
 /// the simulated rig is offered only when named, and alone.
 pub fn backends(choice: BackendChoice) -> Result<Vec<Arc<dyn Backend>>, String> {
     Ok(vec![backend(choice)?])
+}
+
+/// [`backends`], the simulated rig on a device of `shape`; a shape other than the default
+/// is refused for a real backend, whose device decides its own.
+pub fn backends_shaped(
+    choice: BackendChoice,
+    shape: FakeShape,
+) -> Result<Vec<Arc<dyn Backend>>, String> {
+    match choice {
+        BackendChoice::Fake => Ok(vec![Arc::new(fake_rig_shaped(shape)?)]),
+        _ if shape != FakeShape::default() => Err(format!(
+            "--fake-* options need --backend fake, not {choice}"
+        )),
+        _ => backends(choice),
+    }
 }
 
 /// Builds the backend `choice` names; a backend this platform does not have is refused
@@ -205,6 +306,39 @@ mod tests {
         assert!("alsa".parse::<BackendChoice>().is_err());
         assert!("cpal".parse::<BackendChoice>().is_err());
         assert!(backend(BackendChoice::Fake).is_ok());
+    }
+
+    #[test]
+    fn a_shaped_rig_runs_at_its_shape_and_only_on_the_fake() {
+        let shape = FakeShape {
+            inputs: 64,
+            outputs: 8,
+            sample_rate: 96_000,
+            period: 128,
+            clock_ppm: 50.0,
+            signal: FakeSignal::Tones,
+        };
+        let c = fake_config(shape).expect("config");
+        assert_eq!(
+            (c.inputs, c.outputs, c.sample_rate, c.block_frames),
+            (64, 8, 96_000, 128)
+        );
+        assert_eq!(c.audio_clock_ppm, 50.0);
+        assert_eq!(c.input_content, InputContent::Tones);
+        let names = c.input_names.expect("named");
+        assert_eq!(
+            (names[0].as_str(), names[63].as_str()),
+            ("Loop return", "Line 64")
+        );
+        assert!(fake_rig_shaped(shape).is_ok());
+        assert_eq!(
+            fake_config(FakeShape::default()).expect("default").inputs,
+            4
+        );
+        assert!(fake_rig_shaped(FakeShape { inputs: 2, ..shape }).is_err());
+        assert!(backends_shaped(BackendChoice::platform(), shape).is_err());
+        assert_eq!("tones".parse::<FakeSignal>(), Ok(FakeSignal::Tones));
+        assert!("noise".parse::<FakeSignal>().is_err());
     }
 
     #[test]

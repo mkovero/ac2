@@ -66,6 +66,10 @@ pub enum InputContent {
         /// The device hears the signal this much late, ns (an integer: the config is `Eq`).
         delay_ns: i64,
     },
+    /// One sine per input, each its own frequency and level ([`tone_hz`](super::tone_hz),
+    /// [`tone_dbfs`](super::tone_dbfs)): audio-like content that tells the inputs apart.
+    /// The rate must be above twice [`TONE_MAX_HZ`](super::TONE_MAX_HZ).
+    Tones,
 }
 
 /// Deterministic per-channel content of [`InputContent::Signature`].
@@ -346,6 +350,9 @@ pub enum FakeConfigError {
     /// Two output faults overlap, or one has zero frames.
     #[error("output faults overlap or are empty")]
     OutputFaults,
+    /// [`InputContent::Tones`] at a rate that cannot carry its highest tone.
+    #[error("tones need a rate above {} Hz", 2 * super::TONE_MAX_HZ)]
+    TonesAboveNyquist,
     /// Channel names given, but not one per channel.
     #[error("channel names must name every channel of their direction")]
     ChannelNames,
@@ -361,6 +368,9 @@ impl FakeConfig {
         }
         if self.inputs == 0 {
             return Err(FakeConfigError::Zero("inputs"));
+        }
+        if self.input_content == InputContent::Tones && self.sample_rate <= 2 * super::TONE_MAX_HZ {
+            return Err(FakeConfigError::TonesAboveNyquist);
         }
         if self
             .input_names
