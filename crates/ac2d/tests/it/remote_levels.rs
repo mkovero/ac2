@@ -255,7 +255,7 @@ fn a_remote_row_reads_what_its_rigs_slot_holds() {
 /// B's input 1 calibrated as a line input: A's row carries B's dBu full scale, and reads
 /// B's VU, which B offers there.
 #[test]
-fn a_remote_row_reads_in_its_rigs_units() {
+fn slow_a_remote_row_reads_in_its_rigs_units() {
     let Paired {
         _dir,
         app,
@@ -325,7 +325,7 @@ fn a_remote_row_reads_in_its_rigs_units() {
 /// A mic calibration made on B while A takes its input: A's row reads in B's dB SPL from
 /// then on, without either stream reopening.
 #[test]
-fn a_remote_row_follows_a_calibration_made_mid_stream() {
+fn slow_a_remote_row_follows_a_calibration_made_mid_stream() {
     let Paired {
         _dir,
         app,
