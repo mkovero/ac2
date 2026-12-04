@@ -89,6 +89,10 @@ Short orientation; read this instead of the whole of `PLAN.md`. Versions live in
   return its delay is tracked again. Rig acceptance with the operator (§7 there: a cross-rig
   TF on pupu and ketunkolo, then the word clock pull) is open; both rigs run on the Orion's
   word clock / ADAT.
+  Proposed, not decided: `docs/design/scale-64io.md` (64 inputs local, remote or both: remote
+  audio and timing on demand, full local meters off the fan-out, no limits: load, overload
+  and network quality shown, corner cases; eighth revision: owner's decisions all closed
+  2026-12-04, one reading of `remote-auto.md` §2.4 awaits confirmation).
   Designed, not built: `docs/design/remote-auto.md` (paired rigs' inputs offered and streamed
   only while used, levels otherwise, the paired rig's own generator driven from the shown rig).
   Tracked clocks stage 1 built (`docs/design/tracked-clocks.md`): a free-running remote
