@@ -319,13 +319,12 @@ META = {
     "ka": [("rev", None), ("daemon_wall_ns", None), ("timing", _TIMING_STATE),
            ("generator", [("owner", None), ("owner_local", None), ("armed", None), ("firing", None)]),
            ("health", [("host", None), ("cpu", None),
-                       ("audio", ("opt", [("load", None), ("peak", None), ("stream_load", None),
-                                          ("stream_peak", None), ("xruns", None),
+                       ("audio", ("opt", [("load", None), ("peak", None), ("xruns", None),
                                           ("fanout", ("opt", _THREAD_LOAD)),
                                           ("jobs", ("opt", _THREAD_LOAD)),
                                           ("queue", None),
                                           ("busiest", ("opt", [("owner", None), ("share", None)])),
-                                          ("lost_blocks", None), ("late_passes", None)]))])],
+                                          ("lost_blocks", None), ("late_handoffs", None)]))])],
 }
 HEADER = [
     ("v", None), ("form", None), ("kind", None), ("seq", None), ("audio_sample", None), ("stream_epoch", None),

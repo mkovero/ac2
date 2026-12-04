@@ -687,8 +687,6 @@ pub fn frames() -> Vec<Frame> {
                     audio: Some(AudioHealth {
                         load: Some(0.125),
                         peak: Some(0.5),
-                        stream_load: None,
-                        stream_peak: Some(0.75),
                         xruns: 3,
                         fanout: Some(ThreadLoad {
                             load: 0.25,
@@ -704,7 +702,7 @@ pub fn frames() -> Vec<Frame> {
                             share: 0.375,
                         }),
                         lost_blocks: 12,
-                        late_passes: 2,
+                        late_handoffs: 2,
                     }),
                 },
             }),

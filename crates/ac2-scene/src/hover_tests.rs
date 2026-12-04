@@ -126,8 +126,6 @@ fn every_hover_is_short() {
         audio: Some(AudioHealth {
             load: Some(1.0),
             peak: Some(2.0),
-            stream_load: Some(0.99),
-            stream_peak: Some(2.5),
             xruns: 12_345,
             fanout: Some(ThreadLoad {
                 load: 1.0,
@@ -143,7 +141,7 @@ fn every_hover_is_short() {
                 share: 1.0,
             }),
             lost_blocks: 123_456,
-            late_passes: 12_345,
+            late_handoffs: 12_345,
         }),
     };
     let health = health_line(&HealthInputs {
@@ -161,6 +159,7 @@ fn every_hover_is_short() {
         since_xrun_s: None,
         since_overload_s: Some(0.0),
         rate_unit: None,
+        dsp_named: false,
     })
     .expect("figures");
     tips.push(("health".into(), health.detail));

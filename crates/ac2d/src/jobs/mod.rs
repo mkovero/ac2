@@ -579,6 +579,7 @@ fn run(
         // The pass runs from here to the sleep; its budget is the audio it took in, which
         // it must handle in less time than that audio lasted to keep up.
         let woke = Instant::now();
+        queue.busy.begin(woke);
         let mut pass_frames = 0u64;
         let mut next = first;
         let mut handled = 0;
@@ -687,7 +688,7 @@ fn run(
         let rate = queue.rate_hz.load(Ordering::Relaxed);
         let budget = (pass_frames > 0 && rate > 0)
             .then(|| Duration::from_secs_f64(pass_frames as f64 / rate as f64));
-        queue.busy.pass(woke.elapsed(), budget);
+        queue.busy.end(woke, Instant::now(), budget);
         if retry.is_none()
             && !changed
             && let Some(n) = a.frames_needed().filter(|&n| n > 0)

@@ -34,8 +34,6 @@
      "audio": {
       "load": 0.125,
       "peak": 0.5,
-      "stream_load": null,
-      "stream_peak": 0.75,
       "xruns": 3,
       "fanout": {
        "load": 0.25,
@@ -51,7 +49,7 @@
        "share": 0.375
       },
       "lost_blocks": 12,
-      "late_passes": 2
+      "late_handoffs": 2
      }
     }
    }

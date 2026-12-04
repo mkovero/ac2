@@ -868,12 +868,15 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   since one saturated thread loses audio however idle the other cores are: ac2d's own audio
   callback (its share of each buffer period, not the whole JACK graph's load), the fan-out
   that hands every block on (busy time over wall time), the busiest measurement or
-  recording job, or the fullest job queue (how much of the 2 s of audio a job may hold back
-  it holds). From 70 % it turns the warning colour and names whose share it is
-  (`DSP 82 % fan-out`, `… callback`, `… job`, `… job queue`). **xruns** count since the
-  stream opened. **overload** appears in the warning colour for 5 s after a job lost blocks
-  (its queue was full: it sees a gap and starts its averages again) or a hand-off finished
-  more than a period late, and only then. The data rate is what this window receives from
+  recording job, or the fullest job queue (how much of the audio a job may hold back it
+  holds: 2 s for a measurement, 10 s for a recording; a replay waits for room instead, so
+  its queues are left out). From 70 % it turns the warning colour and names whose share it
+  is (`DSP 82 % fan-out`, `… callback`, `… job`, `… job queue`); name and colour stay until
+  the share falls under 65 %, so the line does not jump as it hovers around 70 %. **xruns**
+  count since the stream opened. **overload**, last on the line, appears in the warning
+  colour for 5 s after a job lost blocks (its queue was full: it sees a gap and starts its
+  averages again) or a hand-off finished after the next one was due, and only then. A share
+  past 999 % reads `>999`. The data rate is what this window receives from
   the daemon; **fps** is shown while live data arrives — at most 60 on a GPU and
   30 on a software renderer, since the app paces its own frames rather than wait for the
   display, which keeps it responsive with the screen off or unplugged. CPU past 85 %, DSP past

@@ -334,7 +334,7 @@ fn keepalives_carry_the_host_the_callback_load_and_the_xruns() {
     };
     let load = audio.load.unwrap();
     assert!((0.0..1.0).contains(&load), "{load}");
-    assert!(audio.peak.unwrap() >= load && audio.stream_load.is_some());
+    assert!(audio.peak.unwrap() >= load);
 
     c.ok(Command::StreamClose);
     let deadline = std::time::Instant::now() + T;

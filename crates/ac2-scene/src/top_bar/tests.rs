@@ -20,8 +20,6 @@ fn health(host: &str) -> HealthLine {
         audio: Some(AudioHealth {
             load: Some(0.0),
             peak: None,
-            stream_load: None,
-            stream_peak: None,
             xruns: 0,
             fanout: None,
             jobs: None,
@@ -31,7 +29,7 @@ fn health(host: &str) -> HealthLine {
                 share: 0.0,
             }),
             lost_blocks: 0,
-            late_passes: 0,
+            late_handoffs: 0,
         }),
     };
     health_line(&HealthInputs {
@@ -49,6 +47,7 @@ fn health(host: &str) -> HealthLine {
         since_xrun_s: None,
         since_overload_s: None,
         rate_unit: None,
+        dsp_named: false,
     })
     .expect("figures")
 }

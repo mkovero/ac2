@@ -183,14 +183,18 @@ fn lay_out_health(line: &HealthLine, width: impl Fn(&str) -> f32) -> (Vec<Placed
         let vw = width(&p.value);
         let sw = slot(&p.value_slot).max(vw);
         put(Span::Value, &p.value, x + sw - vw);
-        x += sw + space;
+        x += sw;
+        // A figure that is its own word (`overload`) has no unit: no span, no gap for one.
         let uw = p
             .unit_slot
             .iter()
             .map(|u| width(u))
             .fold(width(&p.unit), f32::max);
-        put(Span::Unit, &p.unit, x);
-        x += uw;
+        if uw > 0.0 {
+            x += space;
+            put(Span::Unit, &p.unit, x);
+            x += uw;
+        }
     }
     (out, x)
 }
@@ -343,14 +347,26 @@ mod tests {
     }
 
     fn line(cpu: f64, local: f64, dsp: f64, xruns: u64, rate: f64, fps: f64) -> HealthLine {
+        line_with(cpu, local, dsp, xruns, rate, fps, false, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn line_with(
+        cpu: f64,
+        local: f64,
+        dsp: f64,
+        xruns: u64,
+        rate: f64,
+        fps: f64,
+        named: bool,
+        since_overload_s: Option<f64>,
+    ) -> HealthLine {
         let d = DaemonHealth {
             host: "pupu".into(),
             cpu: Some(cpu),
             audio: Some(AudioHealth {
                 load: Some(dsp),
                 peak: None,
-                stream_load: None,
-                stream_peak: None,
                 xruns,
                 fanout: None,
                 jobs: None,
@@ -360,7 +376,7 @@ mod tests {
                     share: dsp,
                 }),
                 lost_blocks: 0,
-                late_passes: 0,
+                late_handoffs: 0,
             }),
         };
         let i = HealthInputs {
@@ -376,18 +392,16 @@ mod tests {
                 wanted_fps: 60.0,
             }),
             since_xrun_s: None,
-            since_overload_s: None,
+            since_overload_s,
             rate_unit: None,
+            dsp_named: named,
         };
         health_line(&i).expect("figures")
     }
 
-    #[test]
-    fn changing_digits_move_no_label_and_keep_the_width() {
-        let (a, wa) = lay_out_health(&line(0.09, 0.41, 0.01, 0, 1.8e6, 9.0), width);
-        // Under the DSP warning: from it the figure names its owner, a change of what the
-        // bar says rather than of its digits.
-        let (b, wb) = lay_out_health(&line(1.0, 0.18, 0.69, 12, 34e3, 60.0), width);
+    fn same_layout(a: &HealthLine, b: &HealthLine) -> Vec<Placed> {
+        let (a, wa) = lay_out_health(a, width);
+        let (b, wb) = lay_out_health(b, width);
         assert_eq!(wa, wb);
         assert_eq!(a.len(), b.len());
         for (pa, pb) in a.iter().zip(&b) {
@@ -398,7 +412,37 @@ mod tests {
                 _ => assert_eq!(pa.x, pb.x, "{pa:?} {pb:?}"),
             }
         }
+        b
+    }
+
+    #[test]
+    fn changing_digits_move_no_label_and_keep_the_width() {
+        let b = same_layout(
+            &line(0.09, 0.41, 0.01, 0, 1.8e6, 9.0),
+            &line(1.0, 0.18, 0.69, 12, 34e3, 60.0),
+        );
         let texts: Vec<&str> = b.iter().map(|p| p.text.as_str()).collect();
         assert!(texts.contains(&"100") && texts.contains(&"12") && texts.contains(&"kbit/s"));
+        // Named, the DSP figure crosses back under the warning, its digits change, and
+        // nothing moves: the name holds down to 65 %.
+        let b = same_layout(
+            &line_with(0.09, 0.41, 0.88, 0, 1.8e6, 9.0, true, None),
+            &line_with(1.0, 0.18, 0.66, 12, 34e3, 60.0, true, None),
+        );
+        let texts: Vec<&str> = b.iter().map(|p| p.text.as_str()).collect();
+        assert!(
+            texts.contains(&"66") && texts.contains(&"% callback"),
+            "{texts:?}"
+        );
+    }
+
+    #[test]
+    fn a_figure_without_a_unit_leaves_no_gap_or_empty_span() {
+        let l = line_with(0.09, 0.41, 0.01, 0, 1.8e6, 9.0, false, Some(0.0));
+        let (placed, w) = lay_out_health(&l, width);
+        let last = placed.last().expect("spans");
+        assert_eq!((last.span, last.text.as_str()), (Span::Value, "overload"));
+        assert_eq!(w, last.x + width("overload"), "nothing after it");
+        assert!(placed.iter().all(|p| !p.text.is_empty()), "{placed:?}");
     }
 }

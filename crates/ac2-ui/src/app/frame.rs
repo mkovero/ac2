@@ -73,7 +73,8 @@ impl eframe::App for App {
         if self.health_measured {
             self.health.frame(now, remote_host);
         }
-        self.health.daemon_counts(audio.as_ref(), now);
+        self.health
+            .daemon_counts(self.state.rig.slot, audio.as_ref(), now);
         let slots: Vec<u32> = self.state.rigs().map(|r| r.slot).collect();
         for slot in slots {
             if let Some(r) = self.state.rig_in_slot_mut(slot)

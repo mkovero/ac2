@@ -419,7 +419,7 @@ impl Fanout {
         let latest = Arc::new(AtomicU64::new(0));
         let m = Arc::clone(&meters);
         let l = Arc::clone(&latest);
-        let load = Arc::new(FanoutLoad::new(Instant::now()));
+        let load = Arc::new(FanoutLoad::new(Instant::now(), lossless));
         let cfg = Config {
             load: Arc::clone(&load),
             epoch,
@@ -628,8 +628,11 @@ fn run(
         .then(|| TimeBase::new(stream.stamp_clock()));
     loop {
         // Control messages wake the thread at once; otherwise it sleeps until the next
-        // hand-off.
+        // hand-off. A message's handling is busy time too; its clock reads are paid only
+        // when one comes, so an idle hand-off reads the clock no more than before.
         while let Some(msg) = wait.until(next) {
+            let began = Instant::now();
+            cfg.load.passes.begin(began);
             match msg {
                 FanoutMsg::Attach(id, feed) => {
                     jobs.insert(id, feed);
@@ -680,8 +683,10 @@ fn run(
                     return;
                 }
             }
+            cfg.load.passes.end(began, Instant::now(), None);
         }
         let now = Instant::now();
+        cfg.load.passes.begin(now);
 
         pool.reclaim();
         let mut batch = pool.batch();
@@ -870,9 +875,7 @@ fn run(
 
         // Hand-off done: the pass's one clock read beyond its wake.
         let done = Instant::now();
-        let period = cfg.block_period.filter(|_| every_period);
-        cfg.load
-            .hand_off(now, due, done, period.unwrap_or(cfg.handoff));
+        cfg.load.hand_off(now, due, done, next);
         if hop.is_some() {
             wake_log.wake(done);
         }

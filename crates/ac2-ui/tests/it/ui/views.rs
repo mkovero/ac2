@@ -26,8 +26,6 @@ fn top_bar_health_meter() {
         audio: Some(AudioHealth {
             load: Some(0.14),
             peak: Some(0.31),
-            stream_load: Some(0.12),
-            stream_peak: Some(0.48),
             xruns: 0,
             fanout: None,
             jobs: None,
@@ -37,7 +35,7 @@ fn top_bar_health_meter() {
                 share: 0.14,
             }),
             lost_blocks: 0,
-            late_passes: 0,
+            late_handoffs: 0,
         }),
     });
     step_until(&mut h, "the daemon's figures", |a| {
@@ -108,8 +106,6 @@ fn top_bar_line_scrolls_when_narrow() {
         audio: Some(AudioHealth {
             load: Some(0.14),
             peak: Some(0.31),
-            stream_load: Some(0.12),
-            stream_peak: Some(0.48),
             xruns: 0,
             fanout: None,
             jobs: None,
@@ -119,7 +115,7 @@ fn top_bar_line_scrolls_when_narrow() {
                 share: 0.14,
             }),
             lost_blocks: 0,
-            late_passes: 0,
+            late_handoffs: 0,
         }),
     });
     step_until(&mut h, "the daemon's figures", |a| {

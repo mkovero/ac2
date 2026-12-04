@@ -3235,24 +3235,26 @@ the last second, every process on every core, as a share of capacity, 1.0 = ever
 busy; nil until sampled twice), `audio` (`AudioHealth` \| nil: nil with no stream open).
 `AudioHealth`: `load`, `peak` (f64 \| nil: the mean, and the largest single-callback, share
 of the block period the daemon's own audio callback took over about the last second;
-1.0 = the whole period), `stream_load`, `stream_peak` (the same since the stream
-opened), `xruns` (u64: xruns the backend reported since the stream opened). The load is
+1.0 = the whole period), `xruns` (u64: xruns the backend reported since the stream opened). The load is
 the daemon's callback only, not the whole audio graph (other JACK clients, the driver); a
 load is nil when no callback was timed over its span (a replay).
 Then the other threads that must keep pace with the audio, each measured on its own (one
 saturated thread loses audio however idle the host): `fanout` (`ThreadLoad` \| nil: the
 fan-out thread, which pops every block and hands it to the jobs, the stream meters and
-other rigs; its peak is the longest pass, wake to hand-off done, as a share of its hand-off
-period; nil until a span was read), `jobs` (`ThreadLoad` \| nil: the busiest job thread's
-busy share, and the longest pass of any job as a share of the audio that pass took in; nil
-with no job), `queue` (f64 \| nil: the fullest job queue over about the last second as a
-share of the audio a job may have queued, 1.0 = it loses blocks; nil with no job),
+other rigs, and handles control messages between hand-offs; its peak is the longest pass,
+wake to hand-off done, as a share of the interval to the next hand-off; nil when it ran no
+pass over the span, as while a device stream is reopened), `jobs` (`ThreadLoad` \| nil: the
+busiest job thread's busy share, and the longest pass of any job as a share of the audio
+that pass took in; nil when no job ran a pass), `queue` (f64 \| nil: the fullest job queue
+over about the last second as a share of the audio a job may have queued, 1.0 = it loses
+blocks; nil with no job, and on a replay, which waits for room rather than losing blocks),
 `busiest` (`Busiest` \| nil: the largest of `load`, `fanout.load`, `jobs.load` and `queue`
 — the stream's DSP figure — named; on a tie the first in that order), `lost_blocks` (u64:
 device blocks a job did not receive since the stream opened, summed over the jobs: its
-queue was full, so it saw a gap and restarted its averages), `late_passes` (u64: fan-out
-passes since the stream opened that finished more than a hand-off period after they were
-due). `ThreadLoad`: `load` (f64: busy time over wall time, over about the last second),
+queue was full, so it saw a gap and restarted its averages), `late_handoffs` (u64:
+hand-offs since the stream opened that finished after the next one was due). A pass's busy
+time counts in the span it falls in, so a pass longer than a span is busy in each.
+`ThreadLoad`: `load` (f64: busy time over wall time, over about the last second, at most 1.0),
 `peak` (f64 \| nil: the longest single pass over the same span as a share of its budget,
 as each field states it; nil when no pass had one). `Busiest`: `owner` (`LoadOwner`:
 `callback` \| `fanout` \| `job` \| `queue`), `share` (f64).

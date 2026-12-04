@@ -772,8 +772,6 @@ fn the_load_is_named_under_the_audio_and_overload_is_trouble() {
         audio: Some(AudioHealth {
             load: Some(0.12),
             peak: Some(0.3),
-            stream_load: Some(0.1),
-            stream_peak: Some(0.4),
             xruns: 2,
             fanout: Some(ThreadLoad {
                 load: share,
@@ -786,7 +784,7 @@ fn the_load_is_named_under_the_audio_and_overload_is_trouble() {
                 share,
             }),
             lost_blocks,
-            late_passes: 0,
+            late_handoffs: 0,
         }),
     };
     let page = |d: &DaemonHealth| {

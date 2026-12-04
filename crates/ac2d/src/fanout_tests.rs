@@ -74,7 +74,7 @@ fn a_job_with_no_room_loses_the_batch_and_it_is_counted() {
         per_period: None,
     };
     let mut jobs = BTreeMap::from([(1u64, feed)]);
-    let load = FanoutLoad::new(Instant::now());
+    let load = FanoutLoad::new(Instant::now(), false);
     load.watch(&queue);
     let batch: Batch = Arc::new(
         (0..4)
@@ -86,7 +86,7 @@ fn a_job_with_no_room_loses_the_batch_and_it_is_counted() {
     queue.frames.store(limit / 4, Ordering::SeqCst);
     deliver(&mut jobs, &batch, 1920, limit, &load);
     assert!(rx.try_recv().is_ok(), "handed on");
-    let r = load.read();
+    let r = load.read(Instant::now());
     assert_eq!(r.lost_blocks, 0);
     let fill = r.queue.expect("a job");
     assert!(
@@ -97,7 +97,7 @@ fn a_job_with_no_room_loses_the_batch_and_it_is_counted() {
     queue.frames.store(limit, Ordering::SeqCst);
     deliver(&mut jobs, &batch, 1920, limit, &load);
     assert!(rx.try_recv().is_err(), "nothing handed on");
-    let r = load.read();
+    let r = load.read(Instant::now());
     assert_eq!(r.lost_blocks, 4);
     assert_eq!(r.queue, Some(1.0), "a job losing blocks is a full queue");
     assert_eq!(jobs.len(), 1, "the job stays attached and sees the gap");

@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 
 use ac2_proto::frame::{AudioHealth, DaemonHealth};
 use ac2_scene::health::{
-    HealthInputs, OVERLOAD_WARN_S, RateUnit, UiFrames, XRUN_WARN_S, overload_count, rate_unit,
+    HealthInputs, OVERLOAD_WARN_S, RateUnit, UiFrames, XRUN_WARN_S, dsp_named, overload_count,
+    rate_unit,
 };
 
 /// How long one reading spans: as the daemon's, so both sides' figures move together.
@@ -96,6 +97,11 @@ pub struct LocalHealth {
     overloads: Rise,
     /// The unit the data rate is shown in; kept until the rate moves well past its step.
     rate_unit: Option<RateUnit>,
+    /// The rig whose counts `xruns` and `overloads` follow ([`crate::state::RigState`]'s
+    /// slot): another rig's counts are its own, and a switch to it is no rise.
+    counts_of: Option<u32>,
+    /// The DSP figure names whose share it is; kept until it falls well under the warning.
+    dsp_named: bool,
 }
 
 impl std::fmt::Debug for LocalHealth {
@@ -129,6 +135,8 @@ impl LocalHealth {
             xruns: Rise::default(),
             overloads: Rise::default(),
             rate_unit: None,
+            counts_of: None,
+            dsp_named: false,
         }
     }
 
@@ -179,10 +187,20 @@ impl LocalHealth {
         self.longest_gap = Duration::ZERO;
     }
 
-    /// Follows the daemon's xrun and overload counts: a rise starts their warning.
-    pub fn daemon_counts(&mut self, audio: Option<&AudioHealth>, now: Instant) {
+    /// Follows the xrun and overload counts of the rig shown (`rig`, its slot): a rise
+    /// starts their warning. Showing another rig starts again from its counts, without one.
+    /// Also follows whether the DSP figure is named.
+    pub fn daemon_counts(&mut self, rig: u32, audio: Option<&AudioHealth>, now: Instant) {
+        if self.counts_of.replace(rig) != Some(rig) {
+            self.xruns = Rise::default();
+            self.overloads = Rise::default();
+            self.dsp_named = false;
+        }
         self.xruns.follow(audio.map(|a| a.xruns), now);
         self.overloads.follow(audio.map(overload_count), now);
+        self.dsp_named = audio
+            .and_then(|a| a.busiest)
+            .is_some_and(|b| dsp_named(b.share, self.dsp_named));
     }
 
     /// When the xrun and the overload warnings end, for a repaint then.
@@ -216,6 +234,7 @@ impl LocalHealth {
             }),
             since_xrun_s: self.xruns.since_s(now),
             since_overload_s: self.overloads.since_s(now),
+            dsp_named: self.dsp_named,
         }
     }
 }
@@ -261,19 +280,17 @@ mod tests {
         assert_eq!(r, Some(1_000_000.0));
     }
 
-    fn audio(xruns: u64, lost_blocks: u64, late_passes: u64) -> AudioHealth {
+    fn audio(xruns: u64, lost_blocks: u64, late_handoffs: u64) -> AudioHealth {
         AudioHealth {
             load: None,
             peak: None,
-            stream_load: None,
-            stream_peak: None,
             xruns,
             fanout: None,
             jobs: None,
             queue: None,
             busiest: None,
             lost_blocks,
-            late_passes,
+            late_handoffs,
         }
     }
 
@@ -281,18 +298,18 @@ mod tests {
     fn an_xrun_warns_from_the_rise_and_a_reset_count_is_no_rise() {
         let mut h = LocalHealth::new();
         let t0 = Instant::now();
-        h.daemon_counts(Some(&audio(4, 0, 0)), t0);
+        h.daemon_counts(0, Some(&audio(4, 0, 0)), t0);
         assert_eq!(
             h.inputs(None, None, 30.0, t0).since_xrun_s,
             None,
             "seen, not risen"
         );
-        h.daemon_counts(Some(&audio(5, 0, 0)), t0 + Duration::from_secs(1));
+        h.daemon_counts(0, Some(&audio(5, 0, 0)), t0 + Duration::from_secs(1));
         let since = h.inputs(None, None, 30.0, t0 + Duration::from_secs(3));
         assert_eq!(since.since_xrun_s, Some(2.0));
         assert_eq!(since.since_overload_s, None, "an xrun is not an overload");
-        h.daemon_counts(Some(&audio(0, 0, 0)), t0 + Duration::from_secs(4));
-        h.daemon_counts(Some(&audio(0, 0, 0)), t0 + Duration::from_secs(5));
+        h.daemon_counts(0, Some(&audio(0, 0, 0)), t0 + Duration::from_secs(4));
+        h.daemon_counts(0, Some(&audio(0, 0, 0)), t0 + Duration::from_secs(5));
         let [at, _] = h.warnings_until();
         assert_eq!(
             at,
@@ -304,12 +321,45 @@ mod tests {
     fn a_lost_block_or_a_late_hand_off_starts_the_overload_warning() {
         let mut h = LocalHealth::new();
         let t0 = Instant::now();
-        h.daemon_counts(Some(&audio(0, 3, 0)), t0);
+        h.daemon_counts(0, Some(&audio(0, 3, 0)), t0);
         assert_eq!(h.inputs(None, None, 30.0, t0).since_overload_s, None);
-        h.daemon_counts(Some(&audio(0, 3, 1)), t0 + Duration::from_secs(2));
+        h.daemon_counts(0, Some(&audio(0, 3, 1)), t0 + Duration::from_secs(2));
         let i = h.inputs(None, None, 30.0, t0 + Duration::from_secs(3));
         assert_eq!(i.since_overload_s, Some(1.0));
         let [_, until] = h.warnings_until();
         assert_eq!(until, Some(t0 + Duration::from_secs(7)));
+    }
+
+    #[test]
+    fn showing_another_rig_is_no_rise() {
+        let mut h = LocalHealth::new();
+        let t0 = Instant::now();
+        h.daemon_counts(0, Some(&audio(1, 0, 0)), t0);
+        h.daemon_counts(1, Some(&audio(40, 12, 3)), t0 + Duration::from_secs(1));
+        let i = h.inputs(None, None, 30.0, t0 + Duration::from_secs(2));
+        assert_eq!((i.since_xrun_s, i.since_overload_s), (None, None));
+        h.daemon_counts(1, Some(&audio(41, 12, 3)), t0 + Duration::from_secs(3));
+        let i = h.inputs(None, None, 30.0, t0 + Duration::from_secs(3));
+        assert_eq!(i.since_xrun_s, Some(0.0), "that rig's own rise still warns");
+    }
+
+    #[test]
+    fn the_dsp_figure_is_named_from_the_warning_until_well_under_it() {
+        let mut h = LocalHealth::new();
+        let t0 = Instant::now();
+        let at = |h: &mut LocalHealth, share: f64| {
+            let mut a = audio(0, 0, 0);
+            a.busiest = Some(ac2_proto::frame::Busiest {
+                owner: ac2_proto::frame::LoadOwner::Job,
+                share,
+            });
+            h.daemon_counts(0, Some(&a), t0);
+            h.inputs(None, None, 30.0, t0).dsp_named
+        };
+        assert!(!at(&mut h, 0.69));
+        assert!(at(&mut h, 0.70));
+        assert!(at(&mut h, 0.66), "held between the two");
+        assert!(!at(&mut h, 0.64));
+        assert!(!at(&mut h, 0.69), "and not named again below the warning");
     }
 }

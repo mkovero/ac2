@@ -3,8 +3,8 @@
 //!
 //! Everything here runs on the control thread when a keepalive is due. The audio callback,
 //! the fan-out and the jobs only add to counters ([`ac2_audio::StreamHealth`],
-//! [`FanoutLoad`]); the windows, the stream totals and the CPU samples are made here, about
-//! once a second.
+//! [`FanoutLoad`]); the windows, the counts and the CPU samples are made here, about once
+//! a second.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use ac2_audio::{LoadTotals, StreamHealth};
 use ac2_proto::frame::{AudioHealth, Busiest, DaemonHealth, LoadOwner, ThreadLoad};
 
-use crate::load::{FanoutLoad, busy_share, max};
+use crate::load::{FanoutLoad, busy_share};
 
 /// How long one reading spans. A second holds hundreds of callbacks at any buffer size, so
 /// the mean is steady, and an operator reads a number that changes once a second.
@@ -43,21 +43,19 @@ impl HostCpu {
 }
 
 /// The open stream's audio across the device streams it ran on: a recovery opens a new
-/// device stream, and the totals keep counting across it.
+/// device stream, and the counts keep counting across it.
 struct StreamAudio {
     stream: StreamHealth,
     /// The current device stream's fan-out and jobs.
     load: Arc<FanoutLoad>,
     /// When the running window of the thread shares began.
     read_at: Instant,
-    /// Totals of the stream's earlier device streams.
-    carried: LoadTotals,
+    /// Counts of the stream's earlier device streams.
     carried_xruns: u64,
     carried_lost: u64,
     carried_late: u64,
-    /// The current stream's totals when the running window began.
+    /// The current stream's callback totals when the running window began.
     window_start: LoadTotals,
-    stream_peak: Option<f64>,
     shown: AudioHealth,
 }
 
@@ -70,39 +68,31 @@ impl StreamAudio {
             stream,
             read_at: load.opened,
             load,
-            carried: LoadTotals::default(),
             carried_xruns: 0,
             carried_lost: 0,
             carried_late: 0,
             window_start: LoadTotals::default(),
-            stream_peak: None,
             shown: AudioHealth {
                 load: None,
                 peak: None,
-                stream_load: None,
-                stream_peak: None,
                 xruns,
                 fanout: None,
                 jobs: None,
                 queue: None,
                 busiest: None,
                 lost_blocks: 0,
-                late_passes: 0,
+                late_handoffs: 0,
             },
         }
     }
 
-    /// The stream's audio moved to device stream `stream`, run by the fan-out `load`
-    /// reports on.
-    fn switch_to(&mut self, stream: StreamHealth, load: Arc<FanoutLoad>) {
-        let old = self.stream.load_totals();
-        self.carried.busy_ns += old.busy_ns;
-        self.carried.period_ns += old.period_ns;
+    /// The stream's audio moved, at `at`, to device stream `stream`, run by the fan-out
+    /// `load` reports on.
+    fn switch_to(&mut self, at: Instant, stream: StreamHealth, load: Arc<FanoutLoad>) {
         self.carried_xruns += self.stream.xruns();
-        let gone = self.load.read();
+        let gone = self.load.read(at);
         self.carried_lost += gone.lost_blocks;
         self.carried_late += gone.late;
-        self.stream_peak = max(self.stream_peak, self.stream.take_peak());
         self.window_start = LoadTotals::default();
         self.stream = stream;
         self.read_at = load.opened;
@@ -110,30 +100,24 @@ impl StreamAudio {
         self.shown.xruns = self.carried_xruns + self.stream.xruns();
     }
 
-    /// Ends a window at `at`: the reading over it, and the stream's totals.
+    /// Ends a window at `at`: the reading over it. A thread that ran no pass in it (a
+    /// stopped device stream, one not yet started) has no share, which is not a share of 0.
     fn read(&mut self, at: Instant) {
         let now = self.stream.load_totals();
         let load = now.since(&self.window_start);
         let peak = self.stream.take_peak();
         self.window_start = now;
-        self.stream_peak = max(self.stream_peak, peak);
-        let total = LoadTotals {
-            busy_ns: self.carried.busy_ns + now.busy_ns,
-            period_ns: self.carried.period_ns + now.period_ns,
-        };
         let wall = at.saturating_duration_since(self.read_at);
         self.read_at = at;
-        let r = self.load.read();
-        let thread = |busy: Duration, peak: Option<f64>| {
+        let r = self.load.read(at);
+        let thread = |(busy, peak): (Duration, Option<f64>)| {
             busy_share(busy, wall).map(|load| ThreadLoad { load, peak })
         };
-        let fanout = thread(r.fanout_busy, r.fanout_peak);
-        let jobs = r.jobs.and_then(|(busy, peak)| thread(busy, peak));
+        let fanout = r.fanout.and_then(thread);
+        let jobs = r.jobs.and_then(thread);
         self.shown = AudioHealth {
             load,
             peak,
-            stream_load: total.since(&LoadTotals::default()),
-            stream_peak: self.stream_peak,
             xruns: self.carried_xruns + self.stream.xruns(),
             fanout,
             jobs,
@@ -145,7 +129,7 @@ impl StreamAudio {
                 (LoadOwner::Queue, r.queue),
             ]),
             lost_blocks: self.carried_lost + r.lost_blocks,
-            late_passes: self.carried_late + r.late,
+            late_handoffs: self.carried_late + r.late,
         };
     }
 }
@@ -195,7 +179,7 @@ impl Health {
         match (state, &mut self.audio) {
             (StreamState::Closed, a) => *a = None,
             (StreamState::Running(s, l), Some(a)) if !a.stream.same_stream(s) => {
-                a.switch_to(s.clone(), Arc::clone(l));
+                a.switch_to(now, s.clone(), Arc::clone(l));
             }
             (StreamState::Running(s, l), a @ None) => {
                 *a = Some(StreamAudio::new(s.clone(), Arc::clone(l)));
@@ -244,80 +228,92 @@ mod tests {
     #[test]
     fn audio_figures_follow_the_stream_and_carry_across_a_reopen() {
         let mut h = Health::new();
-        let t0 = Instant::now();
+        let t0 = crate::load::test_now();
         h.tick(t0, StreamState::Closed);
         assert_eq!(h.snapshot().audio, None, "no stream, no audio figures");
 
         let (a, mut drive_a) = fake_stream();
-        let load_a = Arc::new(FanoutLoad::new(t0));
+        let load_a = Arc::new(FanoutLoad::new(t0, false));
         h.tick(t0, StreamState::Running(&a.health(), &load_a));
         let first = h.snapshot().audio.expect("a stream");
         assert_eq!(first.load, None, "no window ended yet: nothing, not zero");
 
         drive_a.run_blocks(20);
+        load_a.passes.pass(t0, t0 + WINDOW / 10, None);
         load_a.lost_blocks.fetch_add(3, Ordering::Relaxed);
         load_a.late.fetch_add(1, Ordering::Relaxed);
         h.tick(t0 + WINDOW, StreamState::Running(&a.health(), &load_a));
         let read = h.snapshot().audio.expect("a stream");
         let load = read.load.expect("the fake device's callback ran");
         assert!((0.0..1.0).contains(&load), "{load}");
-        assert!(read.stream_load.is_some() && read.peak.is_some());
+        assert!(read.peak.is_some() && read.fanout.is_some());
 
-        // A recovery reopens the stream: the stream's totals keep counting.
-        h.tick(t0 + WINDOW, StreamState::Recovering);
+        // The device stream stopped and is being reopened: its fan-out runs no pass, so a
+        // window ending now has no fan-out share, not a share of 0.
+        h.tick(t0 + 2 * WINDOW, StreamState::Recovering);
+        let stopped = h.snapshot().audio.expect("still the stream");
+        assert_eq!(
+            (stopped.fanout, stopped.jobs, stopped.busiest),
+            (None, None, None)
+        );
+
+        // A recovery reopens the stream: the counts keep counting.
         let (b, _drive_b) = fake_stream();
-        let load_b = Arc::new(FanoutLoad::new(t0 + WINDOW));
+        let load_b = Arc::new(FanoutLoad::new(t0 + 2 * WINDOW, false));
         load_b.lost_blocks.fetch_add(2, Ordering::Relaxed);
         h.tick(t0 + 2 * WINDOW, StreamState::Running(&b.health(), &load_b));
+        h.tick(t0 + 3 * WINDOW, StreamState::Running(&b.health(), &load_b));
         let after = h.snapshot().audio.expect("still the stream");
         assert_eq!(
-            (after.lost_blocks, after.late_passes),
+            (after.lost_blocks, after.late_handoffs),
             (5, 1),
             "the overload counts carry across the reopen"
         );
         assert_eq!(after.load, None, "no block on the new stream yet");
         assert_eq!(
-            after.stream_load, read.stream_load,
-            "the first stream's blocks still count"
+            (after.fanout, after.busiest),
+            (None, None),
+            "the new fan-out ran no pass yet"
         );
-        assert!(after.stream_peak >= read.stream_peak);
 
         h.stream_closed();
-        h.tick(t0 + 3 * WINDOW, StreamState::Closed);
+        h.tick(t0 + 4 * WINDOW, StreamState::Closed);
         assert_eq!(h.snapshot().audio, None);
     }
 
     #[test]
     fn the_thread_shares_are_busy_over_wall_and_the_busiest_is_named() {
         let mut h = Health::new();
-        let t0 = Instant::now();
+        let t0 = crate::load::test_now();
         let (a, _drive) = fake_stream();
-        let load = Arc::new(FanoutLoad::new(t0));
+        let load = Arc::new(FanoutLoad::new(t0, false));
         h.tick(t0, StreamState::Running(&a.health(), &load));
         let queue = Arc::new(crate::fanout::Queue::default());
         load.watch(&queue);
         let ms = Duration::from_millis(1);
-        // A second of 50 passes of 4 ms each with a 20 ms period: 20 % busy, 20 % peak.
+        // A second of 50 passes of 4 ms each, 20 ms apart: 20 % busy, 20 % peak.
         for k in 0..50u32 {
             let due = t0 + 20 * k * ms;
-            load.hand_off(due, due, due + 4 * ms, 20 * ms);
+            load.passes.begin(due);
+            load.hand_off(due, due, due + 4 * ms, due + 20 * ms);
         }
-        // One pass ran past its period and the next: late.
-        load.hand_off(t0, t0, t0 + 45 * ms, 20 * ms);
-        queue.busy.pass(300 * ms, Some(400 * ms));
+        // One pass ran past the next hand-off: late.
+        load.passes.begin(t0);
+        load.hand_off(t0, t0, t0 + 45 * ms, t0 + 20 * ms);
+        queue.busy.pass(t0, t0 + 300 * ms, Some(400 * ms));
         load.queue_fill(0.1);
         h.tick(t0 + WINDOW, StreamState::Running(&a.health(), &load));
         let r = h.snapshot().audio.expect("a stream");
         let f = r.fanout.expect("the fan-out");
-        assert!((f.load - 0.245).abs() < 1e-9, "{f:?}");
+        assert!((f.load - 0.245).abs() < 1e-6, "{f:?}");
         assert_eq!(f.peak, Some(2.25));
         let j = r.jobs.expect("a job");
-        assert!((j.load - 0.3).abs() < 1e-9 && j.peak == Some(0.75), "{j:?}");
+        assert!((j.load - 0.3).abs() < 1e-6 && j.peak == Some(0.75), "{j:?}");
         assert_eq!(r.queue, Some(0.1));
-        assert_eq!(r.late_passes, 1);
+        assert_eq!(r.late_handoffs, 1);
         let b = r.busiest.expect("named");
         assert_eq!(b.owner, LoadOwner::Job, "{r:?}");
-        assert!((b.share - 0.3).abs() < 1e-9);
+        assert!((b.share - 0.3).abs() < 1e-6);
     }
 
     #[test]

@@ -120,13 +120,23 @@ async fn status_reports_build_ids() -> R {
 async fn status_shows_the_load_and_the_overload_counts() -> R {
     let f = fake()?;
     let v = ok_json(&f, &["status", "--json"]).await?;
+    assert!(v["health"]["host"].is_string(), "the daemon's host: {v}");
     assert_eq!(v["health"]["audio"], Value::Null, "no stream, no load: {v}");
     ok_json(
         &f,
         &["stream", "open", "--backend", "fake", "--in", "1", "--json"],
     )
     .await?;
-    let v = ok_json(&f, &["status", "--json"]).await?;
+    // The first figures come with the first window to end after the stream opened, and a
+    // loaded test host may be slow to run it.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let v = loop {
+        let v = ok_json(&f, &["status", "--json"]).await?;
+        if !v["health"]["audio"]["busiest"].is_null() {
+            break v;
+        }
+        assert!(std::time::Instant::now() < deadline, "no load named: {v}");
+    };
     let audio = &v["health"]["audio"];
     let owner = audio["busiest"]["owner"].as_str().unwrap_or_default();
     assert!(
