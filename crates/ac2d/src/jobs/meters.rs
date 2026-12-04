@@ -2,13 +2,15 @@
 //! whether or not a measurement runs on it, so the operator sees which inputs carry signal
 //! before choosing what to measure. They run on the fan-out thread, from the block
 //! statistics it computes anyway, so they cost no thread and no rescan of the samples. The
-//! programme meters ([`super::programme`]) ride along and share the frame.
+//! programme meters ([`super::programme`]) ride along and share the frame. A remote
+//! input's column is its rig's own meters, as the link last received them
+//! ([`crate::remote::peer_levels`]).
 
 use std::time::{Duration, Instant};
 
 use ac2_proto::frame::{
-    ClipFlags, FrameData, LevelsMark, METER_FPS, ProtectionFlags, SourceLevelsFrame,
-    SourceLevelsMeta, StreamLevelsFrame, StreamLevelsMeta,
+    ClipFlags, FrameData, LevelsMark, METER_FPS, ProtectionFlags, RemoteLevelState, RemoteLevels,
+    SourceLevelsFrame, SourceLevelsMeta, StreamLevelsFrame, StreamLevelsMeta,
 };
 use ac2_proto::topic::Topic;
 use ac2_proto::units::Rev;
@@ -17,6 +19,7 @@ use super::programme::Programme;
 use super::{Emitter, LevelsMeter, Meters, StampArgs};
 use crate::cadence::Cadence;
 use crate::fanout::Block;
+use crate::remote::peer_levels::{Column, RemoteRows};
 
 /// Shortest interval between two meter frames.
 pub(crate) fn meter_period() -> Duration {
@@ -137,8 +140,8 @@ struct Held {
 
 pub(crate) struct StreamLevels {
     levels: LevelsMeter,
-    /// The remote inputs' meters, from the joined feed (its columns after the local ones).
-    remote: Option<LevelsMeter>,
+    /// The remote inputs, their columns after the local ones.
+    remote: RemoteRows,
     programme: Programme,
     sample_rate: u32,
     config_rev: Rev,
@@ -148,11 +151,12 @@ pub(crate) struct StreamLevels {
 }
 
 impl StreamLevels {
-    /// Meters every block channel of a stream capturing `input_map`. `early`: how far
-    /// ahead of its slot a frame may go, so a wakeup just before a slot takes it.
+    /// Meters every block channel of a stream capturing `input_map`, and shows `remote`
+    /// from their rigs' own meters. `early`: how far ahead of its slot a frame may go, so a wakeup just
+    /// before a slot takes it.
     pub(crate) fn new(
         input_map: &[u16],
-        remote: &[u16],
+        remote: RemoteRows,
         sample_rate: u32,
         config_rev: Rev,
         early: Duration,
@@ -164,14 +168,7 @@ impl StreamLevels {
                 input_map.to_vec(),
                 sample_rate,
             ),
-            remote: (!remote.is_empty()).then(|| {
-                let n = input_map.len();
-                LevelsMeter::new(
-                    (n..n + remote.len()).collect(),
-                    remote.to_vec(),
-                    sample_rate,
-                )
-            }),
+            remote,
             programme,
             sample_rate,
             config_rev,
@@ -185,13 +182,6 @@ impl StreamLevels {
         self.levels.push(b);
         self.programme.push(b);
         self.wall = b.wall_ns;
-    }
-
-    /// A block of the joined feed.
-    pub(crate) fn push_remote(&mut self, b: &Block) {
-        if let Some(r) = &mut self.remote {
-            r.push(b);
-        }
     }
 
     /// Publishes a frame if one is due; `mark`: the newest stamped block on system time,
@@ -236,6 +226,7 @@ impl StreamLevels {
                         ballistic: r.ballistic,
                         pairs: r.pairs.clone(),
                         sources: r.sources.clone(),
+                        reads: r.reads.clone(),
                         sample_rate_hz: self.sample_rate,
                         mark,
                     },
@@ -252,19 +243,48 @@ impl StreamLevels {
             );
         }
         let (mut channels, mut peak, mut rms, mut clip) = (meta.channels, peak, rms, clip);
-        // The programme meters run on the local inputs; a remote input's ballistic reads its
-        // sample peak, the one peak its block statistics give. Its true peak and maximum
-        // are not metered: a sample peak would read low as either.
-        if let Some(m) = self.remote.as_mut().and_then(LevelsMeter::take_meters) {
-            let n = m.peak.len();
-            channels.extend(m.meta.channels);
-            r.ppm.extend(&m.peak);
-            r.true_peak.extend(std::iter::repeat_n(f32::NAN, n));
-            r.max.extend(std::iter::repeat_n(f32::NAN, n));
-            r.overs.extend(std::iter::repeat_n(0, n));
-            peak.extend(m.peak);
-            rms.extend(m.rms);
-            clip.extend(m.clip);
+        // A remote input's row is its rig's own meters as its newest frame carries them: the
+        // max and overs that rig holds since its own reset against its own threshold, which
+        // a reset here leaves alone. Its rig's frames come at half this rate, so a frame
+        // may show twice.
+        let mut remote = Vec::with_capacity(self.remote.inputs.len());
+        for (input, c) in self.remote.inputs.iter().zip(self.remote.columns(now)) {
+            channels.push(input.stream_channel());
+            let state = match c {
+                Column::Live {
+                    peak: p,
+                    rms: s,
+                    clip: k,
+                    ppm,
+                    true_peak,
+                    max,
+                    overs,
+                    reads,
+                } => {
+                    peak.push(p);
+                    rms.push(s);
+                    clip.push(k);
+                    r.ppm.push(ppm);
+                    r.true_peak.push(true_peak);
+                    r.max.push(max);
+                    r.overs.push(overs);
+                    RemoteLevelState::Live { reads }
+                }
+                Column::Absent(reason) => {
+                    peak.push(f32::NAN);
+                    rms.push(f32::NAN);
+                    clip.push(ClipFlags::NONE);
+                    r.ppm.push(f32::NAN);
+                    r.true_peak.push(f32::NAN);
+                    r.max.push(f32::NAN);
+                    r.overs.push(0);
+                    RemoteLevelState::Absent { reason }
+                }
+            };
+            remote.push(RemoteLevels {
+                channel: input.stream_channel(),
+                state,
+            });
         }
         if e.wants(Topic::StreamLevels) {
             e.send(
@@ -275,6 +295,7 @@ impl StreamLevels {
                         ballistic: r.ballistic,
                         pairs: r.pairs,
                         sources: r.sources,
+                        remote,
                     },
                     pair_levels: r.pair_levels,
                     loudness: r.loudness,

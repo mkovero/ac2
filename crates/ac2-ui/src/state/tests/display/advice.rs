@@ -31,6 +31,7 @@ fn feed(t: &mut T, now_s: f64, coh: f32, ref_peak: f32, meas_rms: f32) {
                 ballistic: Default::default(),
                 pairs: vec![],
                 sources: vec![],
+                remote: Vec::new(),
             },
             peak: vec![ref_peak, meas_rms + 12.0],
             rms: vec![ref_peak - 12.0, meas_rms],

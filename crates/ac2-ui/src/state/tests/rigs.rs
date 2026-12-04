@@ -55,6 +55,7 @@ fn levels(ppm: f32) -> ConnEvent {
             ballistic: Default::default(),
             pairs: vec![],
             sources: vec![],
+            remote: Vec::new(),
         },
         peak: vec![ppm; 2],
         rms: vec![ppm; 2],

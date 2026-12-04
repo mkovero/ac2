@@ -22,6 +22,7 @@ fn frame(topic: Topic, seq: u64, peak: f32, stale: bool) -> TopicFrame {
                     ballistic: Default::default(),
                     pairs: vec![],
                     sources: vec![],
+                    remote: Vec::new(),
                 },
                 peak: vec![peak],
                 rms: vec![-30.0],

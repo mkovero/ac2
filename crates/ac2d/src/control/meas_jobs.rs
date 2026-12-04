@@ -14,6 +14,7 @@ use crate::conv;
 use crate::jobs::finder::Found;
 use crate::jobs::programme::{Captured, Declared, Programme};
 use crate::jobs::{self, Analysis, JobCmd, JobEnv, block_index};
+use crate::remote::peer_levels::RemoteRows;
 use crate::stream::Runtime;
 use crate::util::{internal, invalid, wall_ns};
 
@@ -442,7 +443,10 @@ impl Control {
         rt.fanout.start_levels(
             self.job_env(rt),
             rt.input_map.clone(),
-            Self::remote_channels(rt),
+            RemoteRows {
+                inputs: rt.open.config.remote_inputs.clone(),
+                peers: Arc::clone(&self.remote.peer_levels),
+            },
             self.store.rev(),
             programme,
             Arc::clone(&self.remote.local_clock),

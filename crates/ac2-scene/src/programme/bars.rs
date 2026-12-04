@@ -166,7 +166,7 @@ pub fn peak_bars(inputs: &[ProgrammeInput], ballistic: Ballistic) -> Vec<Program
         .iter()
         .map(|i| ProgrammeBar::Peak {
             input: i.clone(),
-            note: i.note(ballistic).map(str::to_owned),
+            note: i.note(ballistic),
         })
         .collect()
 }
@@ -189,12 +189,15 @@ pub fn bars_of(
     }
     let mut bars: Vec<ProgrammeBar> = resolved
         .iter()
-        .map(|r| ProgrammeBar::Peak {
-            input: input(r.input()),
-            note: match r {
+        .map(|r| {
+            let input = input(r.input());
+            // Another rig's input says whose reading it is; its loudness is that rig's.
+            let note = match r {
+                _ if input.remote.is_some() => input.note(ballistic),
                 Resolved::Reason { reason, .. } => Some(format!("{TRUE_PEAK_SHOWN} · {reason}")),
                 Resolved::Source { .. } => None,
-            },
+            };
+            ProgrammeBar::Peak { input, note }
         })
         .collect();
     let mut seen: Vec<LoudnessSource> = Vec::new();
@@ -235,5 +238,6 @@ fn empty_input(label: String) -> ProgrammeInput {
         clipped: false,
         flying_peak: None,
         offers_vu: false,
+        remote: None,
     }
 }

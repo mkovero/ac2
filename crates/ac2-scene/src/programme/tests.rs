@@ -36,6 +36,7 @@ fn input(scale: Scale) -> ProgrammeInput {
         clipped: false,
         flying_peak: Some(-6.0),
         offers_vu: false,
+        remote: None,
     }
 }
 
@@ -105,7 +106,7 @@ fn overs_clip_and_notes_keep_their_words() {
     assert_eq!(i.overs_text(), "2 overs");
     i.clipped = true;
     assert_eq!(i.clip_text(), "CLIP");
-    assert_eq!(i.note(Ballistic::Vu), Some(VU_FALLBACK));
+    assert_eq!(i.note(Ballistic::Vu).as_deref(), Some(VU_FALLBACK));
     assert_eq!(i.note(Ballistic::TruePeak), None);
     i.offers_vu = true;
     assert_eq!(i.note(Ballistic::Vu), None);

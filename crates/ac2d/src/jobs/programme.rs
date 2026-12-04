@@ -22,7 +22,7 @@ use ac2_proto::frame::{
     GONIO_POINTS, GonioFrame, GonioPair, LoudnessSourceMeta, MeterPair, PairLevels, SourceLoudness,
 };
 use ac2_proto::model::{
-    Ballistic, DeviceId, InputSetup, LevelsSettings, LineCalEntry, Pair, PairSide,
+    Ballistic, Detector, DeviceId, InputSetup, LevelsSettings, LineCalEntry, Pair, PairSide,
 };
 
 use crate::fanout::Block;
@@ -384,6 +384,7 @@ impl Programme {
         let mut out = Readings {
             ballistic: chosen,
             ppm: Vec::with_capacity(self.inputs.len()),
+            reads: Vec::with_capacity(self.inputs.len()),
             true_peak: Vec::with_capacity(self.inputs.len()),
             max: Vec::with_capacity(self.inputs.len()),
             overs: Vec::with_capacity(self.inputs.len()),
@@ -398,12 +399,9 @@ impl Programme {
         for i in &mut self.inputs {
             // Under a loudness ballistic the bars read the sources' loudness; each input's
             // own column stays a peak reading, its true peak, so the frame says what it is.
-            let b = if chosen.is_loudness() || (chosen == Ballistic::Vu && !i.vu_offered) {
-                Ballistic::TruePeak
-            } else {
-                chosen
-            };
-            let k = slot(b);
+            let d = Detector::reading(chosen, i.vu_offered);
+            out.reads.push(d);
+            let k = slot(d.ballistic());
             out.ppm.push(peak_dbfs(f64::from(i.interval[k])) as f32);
             out.true_peak
                 .push(dbtp(i.interval[slot(Ballistic::TruePeak)]));
@@ -459,6 +457,8 @@ fn slot(b: Ballistic) -> usize {
 pub(crate) struct Readings {
     pub(crate) ballistic: Ballistic,
     pub(crate) ppm: Vec<f32>,
+    /// Which detector each `ppm` holds.
+    pub(crate) reads: Vec<Detector>,
     pub(crate) true_peak: Vec<f32>,
     pub(crate) max: Vec<f32>,
     pub(crate) overs: Vec<u32>,

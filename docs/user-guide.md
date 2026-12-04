@@ -959,7 +959,14 @@ fixed-width font, numbers right-aligned, the overs and CLIP places kept when bla
 row shows *—* in each place until the daemon's first levels frame, so only the bars move. A
 pair's row ends with its correlation, *correlation +0.87*, red when negative, *right quiet*
 when a side is under the gate, *—* before the first value (see
-[Programme pane](#programme-pane)). Two mics make a pair as two line inputs do; what their
+[Programme pane](#programme-pane)). A remote input's row (another rig's input) shows that
+rig's own meters as it sends them: its reading, true peak, max and overs, counted since a
+reset on that rig and against its threshold, so **R** here leaves them; the last line says
+whose they are and what the value reads, *ketunkolo: true peak · ketunkolo's max / overs*
+(true peak where that rig's choice is VU and the input has no line calibration, or a loudness
+window). When no levels came from that rig for a second every field is blank, overs and CLIP
+too, and the line says why: *no level from ketunkolo: link down* (or *no stream open there*,
+*input not captured there*, *no levels for 1 s*). Two mics make a pair as two line inputs do; what their
 correlation means depends on how they are set up (a coincident XY pair reads high, a spaced
 AB pair low), and ac2 draws no conclusion from it.
 

@@ -81,6 +81,48 @@ impl Ballistic {
     }
 }
 
+/// Which detector an input's `ppm` column holds: the rig's ballistic where the input reads
+/// it, the true peak under a loudness ballistic (loudness is a source's, not an input's) and
+/// where VU is chosen but not offered on the input. A rig showing another rig's input names
+/// the reading by this, never by its own ballistic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Detector {
+    /// As [`Ballistic::TruePeak`].
+    TruePeak,
+    /// As [`Ballistic::Type1`].
+    Type1,
+    /// As [`Ballistic::Type2`].
+    Type2,
+    /// As [`Ballistic::Vu`].
+    Vu,
+}
+
+impl Detector {
+    /// What an input reads under the rig's `chosen` ballistic; `vu_offered`: whether the
+    /// input can read VU ([`crate::cal::offers_vu`]).
+    pub fn reading(chosen: Ballistic, vu_offered: bool) -> Self {
+        match chosen {
+            Ballistic::Type1 => Self::Type1,
+            Ballistic::Type2 => Self::Type2,
+            Ballistic::Vu if vu_offered => Self::Vu,
+            Ballistic::TruePeak | Ballistic::Vu | Ballistic::Momentary | Ballistic::ShortTerm => {
+                Self::TruePeak
+            }
+        }
+    }
+
+    /// The ballistic of the same detector.
+    pub fn ballistic(self) -> Ballistic {
+        match self {
+            Self::TruePeak => Ballistic::TruePeak,
+            Self::Type1 => Ballistic::Type1,
+            Self::Type2 => Ballistic::Type2,
+            Self::Vu => Ballistic::Vu,
+        }
+    }
+}
+
 /// The correlator's exponential window. Shown in seconds, never as *Fast* / *Slow*: those
 /// words mean 125 ms and 1 s on the SPL meter, and one word must not read as two quantities.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]

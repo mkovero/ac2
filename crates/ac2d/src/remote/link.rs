@@ -32,6 +32,7 @@ use crate::control::ControlMsg;
 use crate::util::wall_ns;
 
 use super::RemoteMsg;
+use super::peer_levels::PeerLevels;
 use super::standing::{LocalClock, StandingFeed};
 
 /// How often the other rig's filtered state is read: its clocks' map is refitted every 5 s,
@@ -101,6 +102,7 @@ pub(crate) fn spawn(
     ctx: Context,
     to_control: Sender<ControlMsg>,
     local: Arc<LocalClock>,
+    levels: Arc<PeerLevels>,
 ) -> std::io::Result<LinkHandle> {
     let server_key = PublicKey::from_z85(&peer.key)
         .map_err(|_| std::io::Error::other(format!("{}: not a server key", peer.name)))?;
@@ -110,8 +112,11 @@ pub(crate) fn spawn(
         .name(format!("ac2d-link-{:x}", peer.rig.0))
         .spawn(move || {
             let curve = CurveClient { keys, server_key };
-            match Link::open(&ctx, &p, &curve, local) {
-                Ok(mut l) => l.run(&rx, &to_control),
+            match Link::open(&ctx, &p, &curve, local, Arc::clone(&levels)) {
+                Ok(mut l) => {
+                    l.run(&rx, &to_control);
+                    levels.link(p.rig, false);
+                }
                 Err(e) => {
                     tracing::error!("link to {}: {e}", p.name);
                     report(
@@ -323,6 +328,8 @@ struct Link<'p> {
     /// This rig's own timing, as the fan-out writes it.
     local: Arc<LocalClock>,
     standing: StandingFeed,
+    /// Where the newest levels frame goes for this rig's stream meters.
+    peer_levels: Arc<PeerLevels>,
     /// The newest `source/levels` frame as coded, the base of the next delta.
     held: Option<CodedFrame>,
     /// When a keyframe was last asked for, after a delta that did not apply.
@@ -342,6 +349,7 @@ impl<'p> Link<'p> {
         peer: &'p RigPeer,
         curve: &CurveClient,
         local: Arc<LocalClock>,
+        peer_levels: Arc<PeerLevels>,
     ) -> ac2_zmq::Result<Self> {
         let (ctrl, ctrl_mon) = dealer(ctx, curve, &peer.ctrl, ac2_proto::MAX_CTRL_BYTES)?;
         let data_ep = peer.data_endpoint().ok_or(ac2_zmq::Error::InvalidArgument(
@@ -369,6 +377,7 @@ impl<'p> Link<'p> {
             warned: None,
             local,
             standing: StandingFeed::new(),
+            peer_levels,
             held: None,
             asked: None,
             their_period: None,
@@ -496,6 +505,7 @@ impl<'p> Link<'p> {
                     tracing::info!("link to {}: {link:?}", self.peer.name);
                     self.last = Some(link.clone());
                 }
+                self.peer_levels.link(self.peer.rig, link == RemoteLink::Up);
                 report(to_control, self.peer, link, rate, DATA_WINDOW_MAX);
                 let report = self.standing.report(now);
                 let _ = to_control.send(ControlMsg::Remote(RemoteMsg::Standing {
@@ -537,6 +547,7 @@ impl<'p> Link<'p> {
                         continue;
                     }
                     self.their_period = s.stream.as_ref().map(|x| x.buffer_frames);
+                    self.peer_levels.stream(self.peer.rig, s.stream.is_some());
                     if self.warned.take().is_some() {
                         tracing::info!("link to {}: answered again", self.peer.name);
                     }
@@ -655,6 +666,8 @@ impl<'p> Link<'p> {
         match frame {
             Ok(f) => {
                 if let FrameData::SourceLevels(l) = f.data {
+                    self.peer_levels
+                        .frame(self.peer.rig, Arc::new(l.clone()), now);
                     let local = self.local.get(now);
                     self.standing
                         .frame(&f.stamp, l, local, self.their_period, now);

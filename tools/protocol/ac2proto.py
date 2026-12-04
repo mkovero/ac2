@@ -14,7 +14,7 @@ import zlib
 
 import msgpack
 
-PROTO_VERSION = 113
+PROTO_VERSION = 114
 MAX_HEADER_BYTES = 8192
 MAX_N = 1 << 16
 MAX_ARRAYS = 20
@@ -258,6 +258,9 @@ _METER_PAIR = [("left", None), ("right", None)]
 _LOUDNESS_SOURCE = [("source", ("tagged", {"pair": [("left", None), ("right", None)],
                                             "input": [("channel", None)]})),
                     ("since", None)]
+# A remote input's column of stream levels: its stream channel, its rig's meters or why none.
+_REMOTE_LEVELS = [("channel", None),
+                  ("state", ("tagged", {"live": [("reads", None)], "absent": [("reason", None)]}))]
 _HARMONICS = ("opt", [("f0", None), ("on_bin", None), ("reading", _HARMONIC_READING)])
 _GONIO_PAIR = [("left", None), ("right", None), ("gain_dbfs", None)]
 META = {
@@ -296,9 +299,9 @@ META = {
                                         ("limit", None), ("judgement", None)]))],
     "levels": _LEVELS,
     "stream_levels": [("channels", None), ("ballistic", None), ("pairs", ("list", _METER_PAIR)),
-                      ("sources", ("list", _LOUDNESS_SOURCE))],
+                      ("sources", ("list", _LOUDNESS_SOURCE)), ("remote", ("list", _REMOTE_LEVELS))],
     "source_levels": [("channels", None), ("ballistic", None), ("pairs", ("list", _METER_PAIR)),
-                      ("sources", ("list", _LOUDNESS_SOURCE)), ("sample_rate_hz", None),
+                      ("sources", ("list", _LOUDNESS_SOURCE)), ("reads", None), ("sample_rate_hz", None),
                       ("mark", ("opt", _LEVELS_MARK))],
     "preview_levels": [("backend", None), ("device", None), ("channels", None),
                        ("inputs", ("list", _PREVIEW_INPUT)), ("pairs", ("list", _PAIR)),

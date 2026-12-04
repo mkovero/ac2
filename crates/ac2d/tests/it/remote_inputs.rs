@@ -186,18 +186,18 @@ fn create(c: &mut Client, config: MeasConfig) -> MeasId {
     m.id
 }
 
-struct Paired {
-    _dir: tempfile::TempDir,
-    app: KeyPair,
-    a: Handle,
-    b: Handle,
-    ca: Client,
-    cb: Client,
+pub(super) struct Paired {
+    pub(super) _dir: tempfile::TempDir,
+    pub(super) app: KeyPair,
+    pub(super) a: Handle,
+    pub(super) b: Handle,
+    pub(super) ca: Client,
+    pub(super) cb: Client,
 }
 
 /// Rig A takes rig B's input 1 as remote slot 0: B admits A, A pairs with B and opens its
 /// stream, checking on the way what an admitted rig may and may not do on B.
-fn paired() -> Paired {
+pub(super) fn paired() -> Paired {
     init_log();
     let dir = tempfile::tempdir().unwrap();
     let app = KeyPair::generate().unwrap();

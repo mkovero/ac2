@@ -78,6 +78,7 @@ impl Rig {
             clipped: self.clipped[usize::from(c)],
             flying_peak: Some(level),
             offers_vu: false,
+            remote: None,
         }
     }
 

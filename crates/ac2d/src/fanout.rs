@@ -35,6 +35,7 @@ use crate::jobs::programme::Programme;
 use crate::jobs::{Emitter, JobEnv, JobMsg};
 use crate::remote::ColumnMarks;
 use crate::remote::join::Joiner;
+use crate::remote::peer_levels::RemoteRows;
 use crate::remote::standing::{LocalClock, LocalMark};
 use crate::remote::tap::SourceTap;
 use crate::stamp_trace::StampTrace;
@@ -268,8 +269,8 @@ pub(crate) enum FanoutMsg {
     Levels {
         env: JobEnv,
         input_map: Vec<u16>,
-        /// Stream channels of the remote inputs, metered from the joined feed.
-        remote: Vec<u16>,
+        /// The remote inputs, their rows read from their rigs' own meters.
+        remote: RemoteRows,
         config_rev: Rev,
         programme: Box<Programme>,
         /// Where this rig's own timing mark goes for the links to other rigs.
@@ -479,7 +480,7 @@ impl Fanout {
         &self,
         env: JobEnv,
         input_map: Vec<u16>,
-        remote: Vec<u16>,
+        remote: RemoteRows,
         config_rev: Rev,
         programme: Programme,
         local: Arc<LocalClock>,
@@ -637,7 +638,7 @@ fn run(
                     Ok(em) => {
                         let l = StreamLevels::new(
                             &input_map,
-                            &remote,
+                            remote,
                             cfg.sample_rate,
                             config_rev,
                             meter_early,
@@ -809,11 +810,6 @@ fn run(
             }
             let joined = j.push(blocks, line, now);
             j.take_trips(|t| trace.trip(t));
-            for b in &joined {
-                if let Some((l, _)) = &mut levels {
-                    l.push_remote(b);
-                }
-            }
             let n: u64 = joined.iter().map(|b| u64::from(b.frames)).sum();
             if !joined.is_empty() {
                 deliver(&mut joined_jobs, &Arc::new(joined), n, queue_limit);

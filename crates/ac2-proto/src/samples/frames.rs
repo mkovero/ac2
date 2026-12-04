@@ -6,12 +6,12 @@ use crate::frame::{
     AudioHealth, BandLeqFrame, BandLeqMeta, BandWindowState, BinLayout, BinStage, BinsFrame,
     BinsMeta, ClipFlags, DaemonHealth, Frame, FrameData, FrameStamp, GONIO_POINTS, GenSummary,
     GonioFrame, GonioPair, HarmonicLevel, HarmonicReading, IrFrame, IrMeta, KaMeta, LeqFlags,
-    LeqFrame, LeqMeta, LeqPeak, LeqRun, LevelsFrame, LevelsMark, LevelsMeta, LoudnessSource,
-    LoudnessSourceMeta, MathState, MeterPair, OperandState, OperandStatus, PairLevels,
-    PreviewLevelsFrame, PreviewLevelsMeta, ProtectionFlags, RtaFrame, RtaMeta, SourceLevelsFrame,
-    SourceLevelsMeta, SourceLoudness, SpecBand, SpecBands, SpecFrame, SpecHarmonics, SpecMeta,
-    SplFrame, SplMeta, StreamLevelsFrame, StreamLevelsMeta, TfFrame, TfMeta, TimingMeta,
-    TimingWindow, ValidityMask,
+    LeqFrame, LeqMeta, LeqPeak, LeqRun, LevelAbsence, LevelsFrame, LevelsMark, LevelsMeta,
+    LoudnessSource, LoudnessSourceMeta, MathState, MeterPair, OperandState, OperandStatus,
+    PairLevels, PreviewLevelsFrame, PreviewLevelsMeta, ProtectionFlags, RemoteLevelState,
+    RemoteLevels, RtaFrame, RtaMeta, SourceLevelsFrame, SourceLevelsMeta, SourceLoudness, SpecBand,
+    SpecBands, SpecFrame, SpecHarmonics, SpecMeta, SplFrame, SplMeta, StreamLevelsFrame,
+    StreamLevelsMeta, TfFrame, TfMeta, TimingMeta, TimingWindow, ValidityMask,
 };
 use crate::grid::GridDef;
 use crate::model::*;
@@ -494,7 +494,7 @@ pub fn frames() -> Vec<Frame> {
             },
             data: FrameData::StreamLevels(StreamLevelsFrame {
                 meta: StreamLevelsMeta {
-                    channels: vec![0, 1, 2],
+                    channels: vec![0, 1, 2, REMOTE_BASE, REMOTE_BASE + 1],
                     ballistic: Ballistic::Type1,
                     pairs: vec![PAIR_01],
                     sources: vec![
@@ -502,6 +502,20 @@ pub fn frames() -> Vec<Frame> {
                         LoudnessSourceMeta {
                             source: LoudnessSource::Input { channel: 2 },
                             since: WallNs(1_790_000_000_000_000_000),
+                        },
+                    ],
+                    remote: vec![
+                        RemoteLevels {
+                            channel: REMOTE_BASE,
+                            state: RemoteLevelState::Live {
+                                reads: Detector::TruePeak,
+                            },
+                        },
+                        RemoteLevels {
+                            channel: REMOTE_BASE + 1,
+                            state: RemoteLevelState::Absent {
+                                reason: LevelAbsence::NoStream,
+                            },
                         },
                     ],
                 },
@@ -522,13 +536,19 @@ pub fn frames() -> Vec<Frame> {
                         duration: Seconds(0.0),
                     },
                 ],
-                peak: vec![-6.0, -0.0625, f32::NEG_INFINITY],
-                rms: vec![-18.5, -3.25, f32::NEG_INFINITY],
-                clip: vec![ClipFlags::NONE, ClipFlags::HELD, ClipFlags::NONE],
-                ppm: vec![-7.5, -1.25, f32::NEG_INFINITY],
-                true_peak: vec![-5.75, 0.5, f32::NEG_INFINITY],
-                max: vec![-2.0, 0.25, f32::NEG_INFINITY],
-                overs: vec![0, 3, 0],
+                peak: vec![-6.0, -0.0625, f32::NEG_INFINITY, -9.0, f32::NAN],
+                rms: vec![-18.5, -3.25, f32::NEG_INFINITY, -21.0, f32::NAN],
+                clip: vec![
+                    ClipFlags::NONE,
+                    ClipFlags::HELD,
+                    ClipFlags::NONE,
+                    ClipFlags::NONE,
+                    ClipFlags::NONE,
+                ],
+                ppm: vec![-7.5, -1.25, f32::NEG_INFINITY, -8.5, f32::NAN],
+                true_peak: vec![-5.75, 0.5, f32::NEG_INFINITY, -8.5, f32::NAN],
+                max: vec![-2.0, 0.25, f32::NEG_INFINITY, 0.75, f32::NAN],
+                overs: vec![0, 3, 0, 2, 0],
             }),
         },
         Frame {
@@ -549,6 +569,7 @@ pub fn frames() -> Vec<Frame> {
                     ballistic: Ballistic::Type1,
                     pairs: vec![PAIR_01],
                     sources: vec![pair_source()],
+                    reads: vec![Detector::Type1, Detector::TruePeak],
                     sample_rate_hz: 96_000,
                     mark: Some(LevelsMark {
                         sample: SampleIndex(4_800_256),

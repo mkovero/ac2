@@ -50,10 +50,11 @@ pub use flags::{ClipFlags, LeqFlags, ProtectionFlags, ValidityMask};
 pub use meta::{
     AudioHealth, BandLeqMeta, BandWindowState, DaemonHealth, FrameHeader, FrameMeta, GenSummary,
     GonioMeta, GonioPairMeta, HARMONIC_DB_MIN, HarmonicLevel, HarmonicReading, HarmonicUnreadable,
-    IrMeta, KaMeta, LeqMeta, LeqPeak, LeqRun, LevelsMark, LevelsMeta, LoudnessSource,
+    IrMeta, KaMeta, LeqMeta, LeqPeak, LeqRun, LevelAbsence, LevelsMark, LevelsMeta, LoudnessSource,
     LoudnessSourceMeta, MathState, MeterPair, OperandState, OperandStatus, PairLevels,
-    PreviewLevelsMeta, RtaMeta, SourceLevelsMeta, SourceLoudness, SpecBand, SpecBands,
-    SpecHarmonics, SpecMeta, SplMeta, StreamLevelsMeta, TfMeta, TimingMeta, TimingWindow,
+    PreviewLevelsMeta, RemoteLevelState, RemoteLevels, RtaMeta, SourceLevelsMeta, SourceLoudness,
+    SpecBand, SpecBands, SpecHarmonics, SpecMeta, SplMeta, StreamLevelsMeta, TfMeta, TimingMeta,
+    TimingWindow,
 };
 pub use schema::{ArrayDesc, ArrayName, ArrayPer, Elem, FrameKind, Unit};
 pub use wire::{DeltaFrame, Form, WireFrame, decode_frame, decode_wire, encode_delta, encode_key};

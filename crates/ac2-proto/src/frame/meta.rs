@@ -4,10 +4,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::grid::GridId;
 use crate::model::{
-    BackendKind, Ballistic, BandFraction, BinRange, CalStatus, DeviceId, FreqRange, LeqJudgement,
-    LevelScale, Operand, Pair, PairSide, PeakWeighting, PhaseBasis, PositionCorrection,
-    PreviewInput, Smoothing, SmoothingFraction, SpecLevel, TimeWeighting, TimingState,
-    TimingStatus, Unresolved, Weighting, Window,
+    BackendKind, Ballistic, BandFraction, BinRange, CalStatus, Detector, DeviceId, FreqRange,
+    LeqJudgement, LevelScale, Operand, Pair, PairSide, PeakWeighting, PhaseBasis,
+    PositionCorrection, PreviewInput, Smoothing, SmoothingFraction, SpecLevel, TimeWeighting,
+    TimingState, TimingStatus, Unresolved, Weighting, Window,
 };
 use crate::units::{
     ClientId, DaemonIncarnation, Db, Dbfs, Dbtp, Hz, Lufs, Rev, SampleIndex, Samples, Seconds,
@@ -573,6 +573,51 @@ pub struct StreamLevelsMeta {
     /// inputs ascending by channel; none for mic inputs. One element of each source array
     /// per source.
     pub sources: Vec<LoudnessSourceMeta>,
+    /// One per remote input among `channels`, in their order: whether its column holds its
+    /// rig's own meters, and which reading. Static, so a change goes as a keyframe.
+    pub remote: Vec<RemoteLevels>,
+}
+
+/// A remote input's column of `session/levels`: its rig's own meters as that rig's newest
+/// `source/levels` frame carries them (peak, RMS, clip, the ballistic slot, true peak, and
+/// that rig's max and overs since its own reset), or why there are none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteLevels {
+    /// Its stream channel (`REMOTE_BASE + slot`).
+    pub channel: u16,
+    /// Live or absent.
+    pub state: RemoteLevelState,
+}
+
+/// Whether a remote input's column holds its rig's meters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RemoteLevelState {
+    /// The column is the other rig's; `ppm` and `max` hold its `reads`.
+    Live {
+        /// What the other rig's ballistic slot holds for the input.
+        reads: Detector,
+    },
+    /// No reading: every level of the column is NaN, overs 0, clip none.
+    Absent {
+        /// Why.
+        reason: LevelAbsence,
+    },
+}
+
+/// Why a remote input's column holds no meters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LevelAbsence {
+    /// The other rig has no stream open.
+    NoStream,
+    /// Its stream does not capture the input.
+    NotCaptured,
+    /// The link to it is not up.
+    LinkDown,
+    /// No levels frame from it for a second, the link up.
+    NoFrame,
 }
 
 /// A rig's own input meters for another rig: [`StreamLevelsMeta`] over its captured inputs
@@ -588,6 +633,8 @@ pub struct SourceLevelsMeta {
     pub pairs: Vec<MeterPair>,
     /// As [`StreamLevelsMeta::sources`].
     pub sources: Vec<LoudnessSourceMeta>,
+    /// One per column: which detector its `ppm` and `max` hold.
+    pub reads: Vec<Detector>,
     /// The stream's nominal sample rate, Hz.
     pub sample_rate_hz: u32,
     /// The newest block's timing; `None` where the rig stamps no capture times or its stamp

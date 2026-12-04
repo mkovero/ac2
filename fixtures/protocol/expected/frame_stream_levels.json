@@ -1,7 +1,7 @@
 {
  "topic": "stream/levels",
  "header": {
-  "v": 113,
+  "v": 114,
   "kind": "stream_levels",
   "seq": 1234,
   "audio_sample": 172800000,
@@ -12,49 +12,49 @@
   "capture_wall_ns": 1790000000123456789,
   "grid_id": null,
   "protection": 0,
-  "n": 3,
+  "n": 5,
   "arrays": [
    {
     "name": "peak",
     "unit": "dbfs",
     "elem": "i16",
-    "len": 3
+    "len": 5
    },
    {
     "name": "rms",
     "unit": "dbfs",
     "elem": "i16",
-    "len": 3
+    "len": 5
    },
    {
     "name": "clip",
     "unit": "bitmask",
     "elem": "u32",
-    "len": 3
+    "len": 5
    },
    {
     "name": "ppm",
     "unit": "dbfs",
     "elem": "i16",
-    "len": 3
+    "len": 5
    },
    {
     "name": "true_peak",
     "unit": "dbtp",
     "elem": "i16",
-    "len": 3
+    "len": 5
    },
    {
     "name": "max",
     "unit": "dbfs",
     "elem": "i16",
-    "len": 3
+    "len": 5
    },
    {
     "name": "overs",
     "unit": "count",
     "elem": "u32",
-    "len": 3
+    "len": 5
    },
    {
     "name": "pair_corr",
@@ -122,7 +122,9 @@
     "channels": [
      0,
      1,
-     2
+     2,
+     32768,
+     32769
     ],
     "ballistic": "type1",
     "pairs": [
@@ -147,6 +149,22 @@
       },
       "since": 1790000000000000000
      }
+    ],
+    "remote": [
+     {
+      "channel": 32768,
+      "state": {
+       "type": "live",
+       "reads": "true_peak"
+      }
+     },
+     {
+      "channel": 32769,
+      "state": {
+       "type": "absent",
+       "reason": "no_stream"
+      }
+     }
     ]
    }
   }
@@ -155,36 +173,50 @@
   "peak": [
    -6.0,
    -0.06,
-   -Infinity
+   -Infinity,
+   -9.0,
+   NaN
   ],
   "rms": [
    -18.5,
    -3.25,
-   -Infinity
+   -Infinity,
+   -21.0,
+   NaN
   ],
   "clip": [
    0,
    2,
+   0,
+   0,
    0
   ],
   "ppm": [
    -7.5,
    -1.25,
-   -Infinity
+   -Infinity,
+   -8.5,
+   NaN
   ],
   "true_peak": [
    -5.75,
    0.5,
-   -Infinity
+   -Infinity,
+   -8.5,
+   NaN
   ],
   "max": [
    -2.0,
    0.25,
-   -Infinity
+   -Infinity,
+   0.75,
+   NaN
   ],
   "overs": [
    0,
    3,
+   0,
+   2,
    0
   ],
   "pair_corr": [

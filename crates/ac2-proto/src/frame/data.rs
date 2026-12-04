@@ -188,8 +188,11 @@ pub struct StreamLevelsFrame {
     pub pair_levels: Vec<PairLevels>,
     /// One per source of `meta.sources`, in its order.
     pub loudness: Vec<SourceLoudness>,
-    /// Peak per channel, dBFS (sample peak); NaN: no reading (a remote input whose samples
-    /// went missing this interval), where −∞ is digital silence.
+    /// Peak per channel, dBFS (sample peak); NaN: no reading (a remote input whose rig sent
+    /// no levels, [`StreamLevelsMeta::remote`]), where −∞ is digital silence. A remote
+    /// input's every column is its rig's own, as that rig's `source/levels` frame carries it.
+    ///
+    /// [`StreamLevelsMeta::remote`]: crate::frame::StreamLevelsMeta::remote
     pub peak: Vec<f32>,
     /// RMS per channel, dBFS; NaN as for `peak`.
     pub rms: Vec<f32>,
@@ -199,21 +202,21 @@ pub struct StreamLevelsFrame {
     /// RMS-scaled mean for VU); where VU is chosen but not offered on the input
     /// ([`crate::cal::offers_vu`]) the true peak, so a rig setting never blanks a bar. Under
     /// a loudness ballistic ([`Ballistic::is_loudness`]) each input's true peak, dBTP: the
-    /// loudness is per source, in `loudness`. A remote input's is its sample peak, the
-    /// one peak its block statistics give.
+    /// loudness is per source, in `loudness`. A remote input's is its rig's reading, the
+    /// detector its `reads` names.
     ///
     /// [`Ballistic::is_loudness`]: crate::model::Ballistic::is_loudness
     pub ppm: Vec<f32>,
-    /// True peak per channel this frame, dBTP; NaN where not metered (a remote input: its
-    /// block statistics give the sample peak only).
+    /// True peak per channel this frame, dBTP; NaN as for `peak`.
     pub true_peak: Vec<f32>,
     /// Highest `ppm` reading of the chosen ballistic since the last `levels.reset` (held per
     /// ballistic, so a ballistic change never splices one type's maximum onto another's);
-    /// under a loudness ballistic the true-peak hold. NaN where not metered, as for
-    /// `true_peak`.
+    /// under a loudness ballistic the true-peak hold. NaN as for `peak`; a remote input's is
+    /// its rig's, since that rig's own reset.
     pub max: Vec<f32>,
     /// Over events (true peak above the rig's threshold, counted once until it fell 1 dB
-    /// below) since the last `levels.reset`.
+    /// below) since the last `levels.reset`; a remote input's are its rig's, against its
+    /// threshold and since its reset (0 with no reading).
     pub overs: Vec<u32>,
 }
 

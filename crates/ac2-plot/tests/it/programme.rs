@@ -39,6 +39,7 @@ fn input(label: &str, scale: Scale, level: f32) -> ProgrammeInput {
         clipped: false,
         flying_peak: Some(level + 1.0),
         offers_vu: false,
+        remote: None,
     }
 }
 

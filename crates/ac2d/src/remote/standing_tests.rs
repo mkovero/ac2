@@ -128,6 +128,7 @@ impl Rigs {
                 ballistic: Ballistic::Type1,
                 pairs: Vec::new(),
                 sources: Vec::new(),
+                reads: vec![ac2_proto::model::Detector::Type1; 2],
                 sample_rate_hz: self.theirs_rate,
                 mark,
             },

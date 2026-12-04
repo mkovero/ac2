@@ -905,6 +905,7 @@ fn line_calibration_from_the_calibrations_view() {
             ballistic: Default::default(),
             pairs: vec![],
             sources: vec![],
+            remote: Vec::new(),
         },
         peak: vec![-6.0, -1.0],
         rms: vec![-9.0, -12.0],

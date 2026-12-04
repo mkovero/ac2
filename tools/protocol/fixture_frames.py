@@ -9,6 +9,8 @@ import ac2proto as p
 
 NAN = float("nan")
 INF = float("inf")
+# A remote input's stream channel is this plus its slot.
+REMOTE_BASE = 0x8000
 
 
 # --------------------------------------------------------------------------------------
@@ -546,15 +548,20 @@ def frames():
             "stream_levels",
             None,
             {
-                "channels": [0, 1, 2],
+                "channels": [0, 1, 2, REMOTE_BASE, REMOTE_BASE + 1],
                 "ballistic": "type1",
                 "pairs": [PAIR_01],
                 "sources": [PAIR_SOURCE, {"source": {"type": "input", "channel": 2},
                                           "since": 1_790_000_000_000_000_000}],
+                "remote": [
+                    {"channel": REMOTE_BASE, "state": {"type": "live", "reads": "true_peak"}},
+                    {"channel": REMOTE_BASE + 1, "state": {"type": "absent", "reason": "no_stream"}},
+                ],
             },
-            levels_arrays("dbfs", [-6.0, -0.0625, -INF], [-18.5, -3.25, -INF], [0, HELD, 0],
-                          [-7.5, -1.25, -INF], [-5.75, 0.5, -INF], [-2.0, 0.25, -INF], [0, 3, 0],
-                          [0.875], [0], [PAIR_LOUDNESS, SILENT_LOUDNESS]),
+            levels_arrays("dbfs", [-6.0, -0.0625, -INF, -9.0, NAN], [-18.5, -3.25, -INF, -21.0, NAN],
+                          [0, HELD, 0, 0, 0], [-7.5, -1.25, -INF, -8.5, NAN],
+                          [-5.75, 0.5, -INF, -8.5, NAN], [-2.0, 0.25, -INF, 0.75, NAN],
+                          [0, 3, 0, 2, 0], [0.875], [0], [PAIR_LOUDNESS, SILENT_LOUDNESS]),
             protection=0,
         ),
         "source_levels": frame(
@@ -566,6 +573,7 @@ def frames():
                 "ballistic": "type1",
                 "pairs": [PAIR_01],
                 "sources": [PAIR_SOURCE],
+                "reads": ["type1", "true_peak"],
                 "sample_rate_hz": 96_000,
                 "mark": {"sample": 4_800_256, "system_ns": 1_790_000_000_123_456_789, "breaks": 1},
             },

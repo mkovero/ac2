@@ -9,13 +9,14 @@
 use std::collections::BTreeMap;
 
 use ac2_proto::FrameData;
+use ac2_proto::frame::RemoteLevelState;
 use ac2_proto::model::layout::{PaneContent, RigRef};
 use ac2_proto::topic::Topic;
 use ac2_scene::gonio::EmberRing;
 use ac2_scene::programme::loudness::{LoudnessFacts, NamedPair, plate_readout};
 use ac2_scene::programme::{
-    Ballistic, Correlation, FlyingPeak, ProgrammeInput, ProgrammePair, ProgrammePane, Scale, Side,
-    bars_of, peak_bars, sources,
+    Ballistic, Correlation, FlyingPeak, ProgrammeInput, ProgrammePair, ProgrammePane, RemoteLevel,
+    RemoteRow, Scale, Side, bars_of, peak_bars, sources,
 };
 
 use crate::conn::{DataSnapshot, Request};
@@ -284,11 +285,29 @@ impl AppState {
         };
         let input_of = |c: u16| {
             let at = frame.and_then(|f| f.meta.channels.iter().position(|x| *x == c));
-            // NaN: not metered (a remote input's true peak), or no reading this interval.
+            // NaN: no reading (a remote input whose rig sent no levels).
             let col = |v: &[f32]| at.and_then(|i| v.get(i).copied()).filter(|v| !v.is_nan());
             let device = st
                 .and_then(|s| s.stream.open.as_ref())
                 .map(|o| &o.input_device);
+            // A remote input's row is its rig's own meters, as the frame says they came.
+            let remote = frame
+                .and_then(|f| f.meta.remote.iter().find(|r| r.channel == c))
+                .map(|r| {
+                    let rig = self
+                        .open_stream()
+                        .and_then(|o| {
+                            o.config
+                                .remote_inputs
+                                .iter()
+                                .find(|i| i.stream_channel() == c)
+                        })
+                        .map_or_else(|| "the other rig".to_owned(), |i| i.rig_name.clone());
+                    (rig, r.state)
+                });
+            if let Some((rig, RemoteLevelState::Absent { reason })) = remote {
+                return ProgrammeInput::absent(name(c), self.programme_scale(c), rig, reason);
+            }
             ProgrammeInput {
                 label: name(c),
                 scale: self.programme_scale(c),
@@ -313,6 +332,15 @@ impl AppState {
                     }
                     _ => false,
                 },
+                remote: remote.map(|(rig, state)| RemoteRow {
+                    rig,
+                    state: match state {
+                        RemoteLevelState::Live { reads } => RemoteLevel::Live {
+                            reads: ac2_scene::programme::detector(reads),
+                        },
+                        RemoteLevelState::Absent { reason } => RemoteLevel::Absent(reason),
+                    },
+                }),
             }
         };
         let inputs: Vec<ProgrammeInput> = metered.inputs().into_iter().map(input_of).collect();

@@ -57,6 +57,7 @@ mod publish;
 mod recording;
 mod recovery;
 mod remote_inputs;
+mod remote_levels;
 mod remote_stimulus;
 mod resume;
 mod resume_disk;

@@ -15,6 +15,7 @@ fn input(label: &str, scale: Scale) -> ProgrammeInput {
         clipped: false,
         flying_peak: Some(-48.0),
         offers_vu: false,
+        remote: None,
     }
 }
 
@@ -231,4 +232,73 @@ fn the_bar_state_is_the_pane_bars() {
             .text
             .ends_with("CLIP")
     );
+}
+
+fn remote(reads: Ballistic) -> ProgrammeInput {
+    let mut i = input("ketunkolo 3", Scale::Dbfs);
+    i.overs = 3;
+    i.remote = Some(RemoteRow {
+        rig: "ketunkolo".into(),
+        state: RemoteLevel::Live { reads },
+    });
+    i
+}
+
+/// A remote row is its rig's own meters: it reads what that rig's slot holds, whatever this
+/// rig's ballistic, and says whose max and overs they are.
+#[test]
+fn a_remote_row_names_its_rig_and_reading() {
+    for ballistic in [Ballistic::Type1, Ballistic::Vu, Ballistic::Momentary] {
+        let b = row_block(&[remote(Ballistic::TruePeak)], ballistic, None);
+        assert_eq!(
+            texts(&b),
+            [
+                "  ▮  −50.6 dBTP       ",
+                "  max        −45.7 dBTP      3 overs",
+                "  ketunkolo: true peak · ketunkolo's max / overs",
+            ],
+            "{ballistic:?}"
+        );
+        assert!(b.lines[0].flagged, "its rig's overs are flagged");
+    }
+    assert_eq!(
+        texts(&row_block(
+            &[remote(Ballistic::Type1)],
+            Ballistic::TruePeak,
+            None
+        )),
+        [
+            "  ▮  −50.6 dBFS       ",
+            "  max        −45.7 dBFS      3 overs",
+            "  true peak   −6.4 dBTP             ",
+            "  ketunkolo: Type I · ketunkolo's max / overs",
+        ]
+    );
+}
+
+/// A remote row without a level blanks every field, overs and CLIP included, and says why.
+#[test]
+fn an_absent_remote_row_is_blank_with_its_reason() {
+    use ac2_proto::frame::LevelAbsence;
+    for (why, text) in [
+        (LevelAbsence::NoStream, "no stream open there"),
+        (LevelAbsence::NotCaptured, "input not captured there"),
+        (LevelAbsence::LinkDown, "link down"),
+        (LevelAbsence::NoFrame, "no levels for 1 s"),
+    ] {
+        let i = ProgrammeInput::absent("ketunkolo 3".into(), Scale::Dbfs, "ketunkolo".into(), why);
+        let b = row_block(&[i], Ballistic::Type1, None);
+        assert_eq!(
+            texts(&b),
+            [
+                "  ▮      — dBTP       ".to_owned(),
+                "  max            — dBTP             ".to_owned(),
+                format!("  no level from ketunkolo: {text}"),
+            ],
+            "{why:?}"
+        );
+        assert_eq!(b.sides[0].state, MeterState::NoData);
+        assert!(!b.lines[0].flagged && !b.sides[0].reading.flagged);
+        assert_eq!(b.sides[0].tick, None);
+    }
 }

@@ -25,6 +25,7 @@ use crate::remote::follow::Followed;
 use crate::remote::join::{JoinInput, JoinSetup, Joiner};
 use crate::remote::link::{self, LinkFrame, LinkHandle};
 use crate::remote::peer_clock::{Evidence, PeerClockWatch};
+use crate::remote::peer_levels::PeerLevels;
 use crate::remote::standing::{LocalClock, StandingReport};
 use crate::remote::standing_verdict::StandingWatch;
 use crate::remote::tap::SourceTap;
@@ -78,6 +79,8 @@ pub(super) struct RemoteCtl {
     pub(super) started: Instant,
     /// This rig's own timing, written by the fan-out, read by every link.
     pub(super) local_clock: Arc<LocalClock>,
+    /// Each link's newest levels frame, written by the links, read by the stream meters.
+    pub(super) peer_levels: Arc<PeerLevels>,
     /// Each link's last standing-feed report.
     pub(super) standing: BTreeMap<RigId, StandingReport>,
     /// The clocks between this rig and each paired rig from the standing feed.
@@ -128,6 +131,7 @@ impl RemoteCtl {
             system_synced: Arc::new(AtomicBool::new(false)),
             started: Instant::now(),
             local_clock: Arc::new(LocalClock::default()),
+            peer_levels: Arc::new(PeerLevels::default()),
             standing: BTreeMap::new(),
             standing_watches: BTreeMap::new(),
             standing_shown: BTreeMap::new(),
@@ -269,6 +273,7 @@ impl Control {
                 self.s.ctx.clone(),
                 self.s.to_self.clone(),
                 Arc::clone(&self.remote.local_clock),
+                Arc::clone(&self.remote.peer_levels),
             ) {
                 Ok(h) => {
                     // A new link's feed counts its minutes from scratch; the hold over the
@@ -937,16 +942,6 @@ impl Control {
                 .map(|r| r.joined_map.clone())
                 .unwrap_or_default(),
         ))
-    }
-
-    /// The remote stream channels, for the stream input meters.
-    pub(super) fn remote_channels(rt: &Runtime) -> Vec<u16> {
-        rt.open
-            .config
-            .remote_inputs
-            .iter()
-            .map(RemoteInput::stream_channel)
-            .collect()
     }
 }
 

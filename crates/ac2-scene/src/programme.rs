@@ -9,6 +9,9 @@
 //! `over` an event over the rig's threshold, `CLIP` samples at full scale, `max` the daemon's
 //! hold since reset — four quantities, four words, never swapped.
 
+use ac2_proto::frame::LevelAbsence;
+use ac2_proto::model::Detector;
+
 use crate::format::{self, NO_VALUE};
 use crate::meter::FLOOR_DBFS;
 use crate::primitives::Rect;
@@ -120,9 +123,69 @@ pub struct ProgrammeInput {
     pub flying_peak: Option<f32>,
     /// A calibrated line input: the one kind that can read VU.
     pub offers_vu: bool,
+    /// Another rig's input: its row is that rig's own meters.
+    pub remote: Option<RemoteRow>,
+}
+
+/// A remote input's row: the rig whose meters it shows, and whether they came.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RemoteRow {
+    /// The rig's name.
+    pub rig: String,
+    /// What its reading is, or why there is none.
+    pub state: RemoteLevel,
+}
+
+/// Whether a remote row holds its rig's meters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemoteLevel {
+    /// The rig's meters; `reads`: what its ballistic slot holds for the input.
+    Live { reads: Ballistic },
+    /// None, and why.
+    Absent(LevelAbsence),
+}
+
+/// The detector a remote rig's slot holds, as the pane names it.
+pub fn detector(d: Detector) -> Ballistic {
+    match d {
+        Detector::TruePeak => Ballistic::TruePeak,
+        Detector::Type1 => Ballistic::Type1,
+        Detector::Type2 => Ballistic::Type2,
+        Detector::Vu => Ballistic::Vu,
+    }
+}
+
+/// Why a remote row has no level, after `no level from <rig>: `.
+pub fn absence_text(a: LevelAbsence) -> &'static str {
+    match a {
+        LevelAbsence::NoStream => "no stream open there",
+        LevelAbsence::NotCaptured => "input not captured there",
+        LevelAbsence::LinkDown => "link down",
+        LevelAbsence::NoFrame => "no levels for 1 s",
+    }
 }
 
 impl ProgrammeInput {
+    /// A remote input of `rig` with no level, `why`: every field blank, overs and CLIP
+    /// included, so a count or a flag of the last frame never stands as current.
+    pub fn absent(label: String, scale: Scale, rig: String, why: LevelAbsence) -> Self {
+        Self {
+            label,
+            scale,
+            ppm: None,
+            true_peak_dbtp: None,
+            max: None,
+            overs: 0,
+            clipped: false,
+            flying_peak: None,
+            offers_vu: false,
+            remote: Some(RemoteRow {
+                rig,
+                state: RemoteLevel::Absent(why),
+            }),
+        }
+    }
+
     pub fn bar_fill(&self) -> f32 {
         bar_fill(self.ppm)
     }
@@ -135,6 +198,13 @@ impl ProgrammeInput {
     /// is chosen but not offered, and under a loudness ballistic (loudness is a source's,
     /// never one input's).
     pub fn reads(&self, ballistic: Ballistic) -> Ballistic {
+        // Another rig's slot holds what that rig chose, whatever this rig's ballistic.
+        if let Some(r) = &self.remote {
+            return match r.state {
+                RemoteLevel::Live { reads } => reads,
+                RemoteLevel::Absent(_) => Ballistic::TruePeak,
+            };
+        }
         if ballistic.is_loudness() || self.note(ballistic).is_some() {
             Ballistic::TruePeak
         } else {
@@ -193,9 +263,21 @@ impl ProgrammeInput {
         if self.clipped { "CLIP" } else { "" }
     }
 
-    /// The note under the bar when the rig's `ballistic` is one this input cannot read.
-    pub fn note(&self, ballistic: Ballistic) -> Option<&'static str> {
-        (ballistic == Ballistic::Vu && !self.offers_vu).then_some(VU_FALLBACK)
+    /// The note under the bar: a remote row's rig and what its value reads
+    /// (`ketunkolo: Type I · ketunkolo's max / overs`) or why it has none
+    /// (`no level from ketunkolo: link down`); a local input's when the rig's `ballistic` is
+    /// one it cannot read.
+    pub fn note(&self, ballistic: Ballistic) -> Option<String> {
+        if let Some(r) = &self.remote {
+            let rig = &r.rig;
+            return Some(match r.state {
+                RemoteLevel::Live { reads } => {
+                    format!("{rig}: {} · {rig}'s max / overs", reads.word())
+                }
+                RemoteLevel::Absent(a) => format!("no level from {rig}: {}", absence_text(a)),
+            });
+        }
+        (ballistic == Ballistic::Vu && !self.offers_vu).then(|| VU_FALLBACK.to_owned())
     }
 }
 

@@ -34,6 +34,7 @@ fn frame(topic: Topic, seq: u64) -> TopicFrame {
                     ballistic: Default::default(),
                     pairs: vec![],
                     sources: vec![],
+                    remote: Vec::new(),
                 },
                 peak: vec![-20.0],
                 rms: vec![-30.0],
