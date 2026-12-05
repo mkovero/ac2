@@ -19,7 +19,7 @@ fn start(name: &str) -> (Handle, Client) {
     init_log();
     let h = Daemon::start(config(manual_rig(), inproc(name))).expect("daemon");
     let (mut c, sub) = connect(&h, &[b"ka"]);
-    sub.ka(T).expect("subscribed");
+    sub.subscribed(T);
     c.ok(Command::StreamOpen {
         config: stream(true),
     });

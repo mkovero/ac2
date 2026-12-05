@@ -134,7 +134,7 @@ fn snapshot_events_missed_final_patch_and_expired_replay() {
     // Observer A follows the Q5 procedure; B mutates.
     let (mut a, sub) = connect(&h, &[b"evt", b"ka"]);
     let mut b = Client::connect(h.context(), h.ctrl_endpoint());
-    sub.ka(T).expect("ka proves the subscription is live");
+    sub.subscribed(T);
     let (mut mirror, r0, inc) = snapshot(&mut a);
     assert_eq!(inc, h.incarnation());
 
@@ -258,7 +258,7 @@ fn daemon_restart_is_a_new_incarnation() {
     let ctx = ac2_zmq::Context::new().unwrap();
     let mut c = Client::connect(&ctx, &ctrl);
     let sub = Sub::connect(&ctx, &data, &[b"evt", b"ka"]);
-    sub.ka(T).unwrap();
+    sub.subscribed(T);
     c.ok(Command::MeasCreate {
         config: transfer("before"),
     });

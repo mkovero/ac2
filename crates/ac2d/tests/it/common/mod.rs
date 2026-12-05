@@ -25,12 +25,15 @@ use ac2d::{DaemonConfig, Handle, Listen};
 
 mod drive;
 mod generator;
+mod slots;
 // Test binaries that never drive the backend by hand, or play through a client lease,
 // share this module.
 #[allow(unused_imports)]
 pub use drive::*;
 #[allow(unused_imports)]
 pub use generator::*;
+#[allow(unused_imports)]
+pub use slots::*;
 
 pub const FS: u32 = 48_000;
 pub const BLOCK: u32 = 256;

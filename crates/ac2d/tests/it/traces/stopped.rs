@@ -8,39 +8,6 @@ use ac2_proto::DelaySetArgs;
 
 use ac2_proto::Frame;
 
-/// The frames a fresh subscriber to `prefixes` is served from the daemon's slots, for a
-/// check that something is absent: what came before its second keepalive.
-fn late_frames(r: &Rig, prefixes: &[&[u8]]) -> Vec<Frame> {
-    late_frames_until(r, prefixes, |_| true)
-}
-
-/// As [`late_frames`], read on until `done` also holds of what came. No keepalive marks the
-/// end of what the slots hold: a new connection is sent one as soon as it is known, which
-/// can be before its subscriptions are read or the slots served, and one goes out between
-/// two rounds of slot frames that a window too small for all of them splits.
-fn late_frames_until(r: &Rig, prefixes: &[&[u8]], done: impl Fn(&[Frame]) -> bool) -> Vec<Frame> {
-    let mut p = prefixes.to_vec();
-    p.push(b"ka");
-    let late = Sub::connect(r.h.context(), r.h.data_endpoint(), &p);
-    let mut got = Vec::new();
-    let mut kas = 0;
-    let deadline = std::time::Instant::now() + T;
-    loop {
-        let left = deadline.saturating_duration_since(std::time::Instant::now());
-        let Some(f) = late.frame(left, |_| true) else {
-            panic!("the slots never held what was waited for: {got:?}");
-        };
-        if !matches!(f.data, FrameData::Ka(_)) {
-            got.push(f);
-        } else {
-            kas += 1;
-        }
-        if kas >= 2 && done(&got) {
-            return got;
-        }
-    }
-}
-
 /// Whether `got` holds a frame of `k`.
 fn has(got: &[Frame], k: fn(&FrameData) -> bool) -> bool {
     got.iter().any(|f| k(&f.data))
@@ -61,14 +28,14 @@ const NOTHING_KEPT: &str =
 /// that there are none.
 fn meas_frames(r: &Rig, meas: MeasId) -> Vec<Frame> {
     let d = format!("d/{}/", meas.0);
-    late_frames(r, &[d.as_bytes()])
+    late_frames(&r.h, &[d.as_bytes()])
 }
 
 /// Measurement `meas`'s frames a late subscriber gets from the daemon's slots, read on until
 /// they include its curve (`tf` or `spec`).
 fn meas_curve(r: &Rig, meas: MeasId) -> Vec<Frame> {
     let d = format!("d/{}/", meas.0);
-    late_frames_until(r, &[d.as_bytes()], |g| {
+    late_frames_until(&r.h, &[d.as_bytes()], |g| {
         has(g, |d| matches!(d, FrameData::Tf(_) | FrameData::Spec(_)))
     })
 }
@@ -101,7 +68,7 @@ fn a_stopped_transfer_keeps_its_curve_and_ir() {
     run(&mut r.d, 0.5);
     r.c.ok(Command::MeasStop { meas: MeasId(1) });
 
-    let got = late_frames_until(&r, &[b"d/1/tf", b"d/1/ir"], |g| {
+    let got = late_frames_until(&r.h, &[b"d/1/tf", b"d/1/ir"], |g| {
         has(g, |d| matches!(d, FrameData::Tf(_))) && has(g, |d| matches!(d, FrameData::Ir(_)))
     });
     let tf = got
@@ -364,7 +331,7 @@ fn a_smoothing_change_while_stopped_relabels_the_kept_result() {
     }
     r.c.update_ok(MeasId(1), cfg);
     let rev = r.c.state().measurements[0].config_rev;
-    let got = late_frames_until(&r, &[b"d/1/tf"], |g| {
+    let got = late_frames_until(&r.h, &[b"d/1/tf"], |g| {
         has(g, |d| matches!(d, FrameData::Tf(_)))
     });
     let tf = got
@@ -553,7 +520,7 @@ fn a_slot_is_the_source_curves() {
 
 /// Main's newest `tf` frame a late subscriber gets.
 fn late_tf(r: &Rig) -> (Rev, ac2_proto::frame::TfFrame) {
-    late_frames_until(r, &[b"d/1/tf"], |g| {
+    late_frames_until(&r.h, &[b"d/1/tf"], |g| {
         has(g, |d| matches!(d, FrameData::Tf(_)))
     })
     .into_iter()
@@ -647,7 +614,7 @@ fn a_smoothing_change_while_stopped_resends_every_final_frame() {
         .chain((0..4).map(|s| format!("bins/{}/{s}", m.id.0)))
         .collect();
     let p: Vec<&[u8]> = topics.iter().map(|t| t.as_bytes()).collect();
-    let got = late_frames_until(&r, &p, |g| {
+    let got = late_frames_until(&r.h, &p, |g| {
         has(g, |d| matches!(d, FrameData::Tf(_)))
             && has(g, |d| matches!(d, FrameData::Ir(_)))
             && has(g, |d| matches!(d, FrameData::Bins(_)))

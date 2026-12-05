@@ -7,7 +7,7 @@ use crate::common;
 use crate::transfer::tf;
 use ac2_proto::DelaySetArgs;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use ac2_audio::{FakeBackend, FakeDriver};
@@ -375,22 +375,6 @@ fn only_a_transfer_at_bins_forms_stages() {
     r.h.shutdown();
 }
 
-/// Waits for the keepalive on a fresh subscriber to `prefixes` plus `ka`: what came before it
-/// is what the daemon's slots held.
-fn slots(r: &Run, prefixes: &[&[u8]]) -> Vec<Frame> {
-    let mut p = prefixes.to_vec();
-    p.push(b"ka");
-    let late = Sub::connect(r.h.context(), r.h.data_endpoint(), &p);
-    let mut got = Vec::new();
-    loop {
-        let f = late.frame(T, |_| true).expect("the keepalive");
-        if matches!(f.data, FrameData::Ka(_)) {
-            return got;
-        }
-        got.push(f);
-    }
-}
-
 const STAGES: [&[u8]; 3] = [b"bins/1/0", b"bins/1/1", b"bins/1/2"];
 
 /// A stop sends every stage once more, subscribed or not, under the final `tf`'s stamp; a
@@ -411,7 +395,12 @@ fn a_stop_leaves_every_stage_with_the_final_curve() {
 
     let mut p = STAGES.to_vec();
     p.push(b"d/1/tf");
-    let got: HashMap<Topic, Frame> = slots(&r, &p).into_iter().map(|f| (f.topic(), f)).collect();
+    let topics = |g: &[Frame]| g.iter().map(Frame::topic).collect::<HashSet<_>>().len();
+    // The curve and its three stages.
+    let got: HashMap<Topic, Frame> = late_frames_until(&r.h, &p, |g| topics(g) == 4)
+        .into_iter()
+        .map(|f| (f.topic(), f))
+        .collect();
     let t = &got[&tf_topic(1)];
     let l = layout(t);
     assert_eq!(l.stages.len(), 3);
@@ -426,7 +415,7 @@ fn a_stop_leaves_every_stage_with_the_final_curve() {
         meas: MeasId(1),
         traces: OwnedTraces::Delete,
     });
-    let left = slots(&r, &STAGES);
+    let left = late_frames(&r.h, &STAGES);
     assert!(
         left.is_empty(),
         "{:?}",
@@ -448,9 +437,9 @@ fn a_stream_close_leaves_no_stage() {
     run(&mut r.d, 1.0);
     let end = end_sample(&r.d);
     covering(&r.sub, end, 0, &[stage(1, 0)]);
-    assert!(!slots(&r, &STAGES).is_empty());
+    late_frames_until(&r.h, &STAGES, |g| !g.is_empty());
     r.c.ok(Command::StreamClose);
-    let left = slots(&r, &STAGES);
+    let left = late_frames(&r.h, &STAGES);
     assert!(
         left.is_empty(),
         "{:?}",

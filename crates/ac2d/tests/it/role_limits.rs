@@ -539,11 +539,11 @@ fn a_network_client_reads_no_host_paths() {
         },
         overwrite: false,
     });
-    // Subscribed once the keepalive subscribed with it arrives.
     let (evt, ka): (&[u8], &[u8]) = (b"evt", b"ka");
     let events = rig.data(&rig.laptop, &[evt, ka]);
     let local_events = Sub::connect(rig.h.context(), rig.h.data_endpoint(), &[evt, ka]);
-    assert!(events.ka(T).is_some() && local_events.ka(T).is_some());
+    events.subscribed(T);
+    local_events.subscribed(T);
     host.ok(Command::FileSave {
         session: SessionRef::Path {
             path: at.display().to_string(),
