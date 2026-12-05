@@ -114,7 +114,7 @@ pub use folded::Folded;
 mod min_max;
 pub use min_max::MinMaxFold;
 mod follow;
-use follow::{Away, Due, Made, MeasChoice};
+use follow::{Answered, Due, Made, MeasChoice, Seen};
 mod asked;
 use asked::LastAsked;
 mod sim_impl;

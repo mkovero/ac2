@@ -15,7 +15,7 @@ fn span(lo: f64, hi: f64) -> Option<AxisSpan> {
 
 /// Pupu laid out and away, then another client's edit of its own panes' layout (another
 /// frequency range): returns the measurement, the layout as left and theirs.
-fn pupu_edited_away(t: &mut T) -> (MeasId, PaneLayout, PaneLayout) {
+pub(super) fn pupu_edited_away(t: &mut T) -> (MeasId, PaneLayout, PaneLayout) {
     let (meas, l) = pupu_laid_out(t);
     let theirs = with_freq(&l, span(300.0, 3_000.0));
     let r = to(t, PUPU, mirror(pupu_state(48_000, meas, Some(&theirs))));

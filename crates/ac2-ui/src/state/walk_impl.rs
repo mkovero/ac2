@@ -304,10 +304,15 @@ impl AppState {
         if matches!(self.overlay, Overlay::WalkSetup(_)) {
             self.overlay = Overlay::None;
         }
-        // A rig in the background: the screen up is another rig's, its pane opens with its
-        // own screen.
-        if self.others.visiting.is_some() {
-            self.rig.due.away.push(Away::Walk(w.id));
+        // After what was made before it ([`Self::open_made`]): a screen of a measurement
+        // made, up until stored as that one's own, is no place for it, and a rig in the
+        // background opens it on its own screen when shown.
+        if self.others.visiting.is_some()
+            || self.rig.due.made_up.is_some()
+            || !self.rig.due.made.is_empty()
+        {
+            let under = self.rig.mirror.as_ref().and_then(|v| v.incarnation);
+            self.rig.due.made.push(Answered::Walk { walk: w.id, under });
         } else {
             self.open_walk_pane(w.id);
         }

@@ -23,8 +23,13 @@ impl AppState {
         // Not while a measurement made here is on its way: that one takes the pane.
         let making = self.rig.due.pane_on_create.is_some()
             || self.rig.due.split_on_create.is_some()
-            || self.rig.pending.stack.is_some()
-            || self.rig.due.away.iter().any(|a| matches!(a, Away::Made(_)));
+            || self.rig.due.made_up.is_some_and(|m| m.stack)
+            || self
+                .rig
+                .due
+                .made
+                .iter()
+                .any(|a| matches!(a, Answered::Meas(_)));
         if self.pane_auto
             && !making
             && self.pane_ours(self.layout.focus)

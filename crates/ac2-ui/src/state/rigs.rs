@@ -468,8 +468,18 @@ impl AppState {
             }
         }
         self.follow_rig_ids(&ids);
+        let was_shown = self.rig.slot;
         let shown = self.close_duplicates();
         let slot = self.rig.slot;
+        if slot != was_shown && self.rig_in_slot(was_shown).is_none() {
+            // The rig shown closed as the same daemon as the rig now shown: what the message
+            // asked of it (a window's last act, the layout stored) is asked of this one.
+            for (s, _) in &mut out {
+                if *s == was_shown {
+                    *s = slot;
+                }
+            }
+        }
         out.extend(shown.into_iter().map(|q| (slot, q)));
         self.settle_pins();
         // The stage view draws no bar: whatever led into it (W, F, undo, a layout

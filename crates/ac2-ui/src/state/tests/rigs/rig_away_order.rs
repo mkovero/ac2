@@ -4,9 +4,10 @@
 
 use super::rig_freq_layout::layout_calls;
 use super::*;
+use ac2_proto::model::layout as wire;
 
 /// An SPL meter of id `id` called `name`, as pupu lists it.
-fn meter(id: u32, name: &str) -> Measurement {
+pub(super) fn meter(id: u32, name: &str) -> Measurement {
     let kind = with_spl()
         .measurements
         .iter()
@@ -19,7 +20,11 @@ fn meter(id: u32, name: &str) -> Measurement {
 /// Pupu shown once and left (its first screen stored then), then a meter of id `id`
 /// submitted from its form there and answered while the first rig is shown. Returns the
 /// meter and pupu's screen as it was left.
-fn made_away(t: &mut T, id: u32, name: &str) -> (Measurement, (PaneNode, BTreeMap<PaneId, View>)) {
+pub(super) fn made_away(
+    t: &mut T,
+    id: u32,
+    name: &str,
+) -> (Measurement, (PaneNode, BTreeMap<PaneId, View>)) {
     pick(t, RigRow::Rig(PUPU));
     let left = (t.st.layout.root.clone(), t.st.layout.views.clone());
     pick(t, RigRow::Rig(RIG));
@@ -29,7 +34,7 @@ fn made_away(t: &mut T, id: u32, name: &str) -> (Measurement, (PaneNode, BTreeMa
 
 /// A meter of id `id` called `name`, its form submitted on pupu, created while the first
 /// rig is shown.
-fn answered_away(t: &mut T, id: u32, name: &str) -> Measurement {
+pub(super) fn answered_away(t: &mut T, id: u32, name: &str) -> Measurement {
     t.st.visit(PUPU, |st| st.rig.due.pane_on_create = Some(name.into()));
     let m = meter(id, name);
     let r = to(t, PUPU, ConnEvent::MeasCreated(Box::new(m.clone())));
@@ -39,24 +44,21 @@ fn answered_away(t: &mut T, id: u32, name: &str) -> Measurement {
 }
 
 /// Pupu's state listing `ms` too.
-fn pupu_with(ms: &[&Measurement]) -> State {
+pub(super) fn pupu_with(ms: &[&Measurement]) -> State {
     let mut s = with_spl();
     s.measurements.extend(ms.iter().map(|m| (*m).clone()));
     s
 }
 
 /// Nothing of pupu's waits to be shown.
-fn nothing_pending(t: &T) {
+pub(super) fn nothing_pending(t: &T) {
     let p = pupu(t);
-    assert!(p.due.away.is_empty(), "{:?}", p.due.away);
-    assert_eq!(
-        (p.pending.select, p.pending.stack, p.pending.own_layout),
-        (None, None, None)
-    );
+    assert!(p.due.made.is_empty(), "{:?}", p.due.made);
+    assert_eq!((p.pending.select, p.due.made_up), (None, None));
 }
 
 /// The pane focused shows meter `m`, alone on the screen.
-fn on_its_own_screen(t: &T, m: &Measurement) {
+pub(super) fn on_its_own_screen(t: &T, m: &Measurement) {
     assert_eq!(t.visible().len(), 1);
     let f = t.st.layout.focus;
     assert_eq!(t.st.layout.kind(f), PaneKind::Spl);
@@ -84,39 +86,54 @@ fn two_measurements_made_away_open_in_order() {
 }
 
 /// Nothing waits on the rig shown.
-fn nothing_pending_shown(t: &T) {
-    assert!(t.st.rig.due.away.is_empty());
-    assert_eq!(
-        (t.st.rig.pending.stack, t.st.rig.pending.own_layout),
-        (None, None)
-    );
+pub(super) fn nothing_pending_shown(t: &T) {
+    assert!(t.st.rig.due.made.is_empty(), "{:?}", t.st.rig.due.made);
+    assert_eq!(t.st.rig.due.made_up, None);
 }
 
-/// A meter, then a walk, answered while pupu is away: shown, the walk's pane is split off
-/// the meter's screen and focused, the panes the meter's.
+/// A meter, then a walk, answered: the walk's pane waits until the meter's screen is
+/// stored as its own, so the meter's panes are its own and the walk's pane is no part of
+/// them; then the walk's pane is split off that screen and focused. The same whether pupu
+/// was away (shown before the listing) or shown all along.
 #[test]
-fn a_measurement_then_a_walk_made_away_open_in_order() {
-    let mut t = two_mirrored();
-    let (a, _) = made_away(&mut t, 9, "First");
-    let w = super::super::walk::mains();
-    to(&mut t, PUPU, ConnEvent::WalkCreated(Box::new(w.clone())));
-    let r = pick(&mut t, RigRow::Rig(PUPU));
-    assert_eq!(t.visible().len(), 2);
-    assert_eq!(t.st.layout.focus_kind(), PaneKind::Walk);
-    assert_eq!(
-        t.st.layout.view(t.st.layout.focus).and_then(|v| v.walk),
-        Some(w.id)
-    );
-    let shows = |p: &PaneId| t.st.layout.view(*p).and_then(|v| v.meas) == Some(a.id);
-    assert!(t.st.layout.panes().iter().any(shows));
-    assert_eq!(t.st.rig.choice.own_panes, Some(a.id));
-    // Not listed yet: its store waits for the listing, as it would shown.
-    assert!(layout_calls(&r).is_empty(), "{r:?}");
-    let r = to(&mut t, PUPU, mirror(pupu_with(&[&a])));
-    assert!(
-        matches!(layout_calls(&r).as_slice(), [(PUPU, id, Some(_))] if *id == a.id),
-        "{r:?}"
-    );
+fn a_measurement_then_a_walk_open_in_order() {
+    for away in [true, false] {
+        let mut t = two_mirrored();
+        let w = super::super::walk::mains();
+        let a = if away {
+            let (a, _) = made_away(&mut t, 9, "First");
+            to(&mut t, PUPU, ConnEvent::WalkCreated(Box::new(w.clone())));
+            let r = pick(&mut t, RigRow::Rig(PUPU));
+            assert!(layout_calls(&r).is_empty(), "not listed yet: {r:?}");
+            a
+        } else {
+            pick(&mut t, RigRow::Rig(PUPU));
+            t.st.rig.due.pane_on_create = Some("First".into());
+            let a = meter(9, "First");
+            to(&mut t, PUPU, ConnEvent::MeasCreated(Box::new(a.clone())));
+            to(&mut t, PUPU, ConnEvent::WalkCreated(Box::new(w.clone())));
+            a
+        };
+        on_its_own_screen(&t, &a);
+        let mut s = pupu_with(&[&a]);
+        s.walks = vec![w.clone()];
+        let r = to(&mut t, PUPU, mirror(s));
+        let calls = layout_calls(&r);
+        let [(PUPU, id, Some(l))] = calls.as_slice() else {
+            panic!("away {away}: {r:?}");
+        };
+        assert_eq!(*id, a.id);
+        let kinds: Vec<_> = l.panes().iter().map(|p| p.kind).collect();
+        assert_eq!(kinds, [wire::PaneKind::Spl], "away {away}");
+        assert_eq!(t.visible().len(), 2, "away {away}");
+        assert_eq!(t.st.layout.focus_kind(), PaneKind::Walk);
+        assert_eq!(
+            t.st.layout.view(t.st.layout.focus).and_then(|v| v.walk),
+            Some(w.id)
+        );
+        assert_eq!(t.st.rig.choice.own_panes, Some(a.id));
+        nothing_pending_shown(&t);
+    }
 }
 
 /// Opened once: shown, away and shown again, and the listing after the show, open and
@@ -177,37 +194,6 @@ fn a_walk_made_away_and_deleted_opens_nothing() {
     assert_eq!((t.st.layout.root.clone(), t.st.layout.views.clone()), left);
 }
 
-/// Pupu's daemon restarted while a meter made there waits (its link lost, or another
-/// incarnation mirrored): its ids name nothing now, so nothing opens and nothing waits.
-#[test]
-fn a_restart_drops_what_was_made_away() {
-    for lost in [true, false] {
-        let mut t = two_mirrored();
-        let (a, left) = made_away(&mut t, 9, "First");
-        if lost {
-            to(
-                &mut t,
-                PUPU,
-                ConnEvent::Failed {
-                    down: ac2_scene::chrome::RigDown::Unreachable,
-                    target: "pupu".into(),
-                    error: "not responding".into(),
-                    retry_in: std::time::Duration::from_secs(2),
-                },
-            );
-        }
-        to(&mut t, PUPU, mirror_of(pupu_with(&[&a]), 2, Some("c1")));
-        nothing_pending(&t);
-        let r = pick(&mut t, RigRow::Rig(PUPU));
-        assert!(layout_calls(&r).is_empty(), "lost {lost}: {r:?}");
-        assert_eq!(
-            (t.st.layout.root.clone(), t.st.layout.views.clone()),
-            left,
-            "lost {lost}"
-        );
-    }
-}
-
 /// The rig shown closed with pupu holding a meter made away: pupu takes the screen on
 /// that meter's screen of its own.
 #[test]
@@ -266,31 +252,5 @@ fn what_to_measure_waits_for_the_rigs_state() {
         matches!(t.st.overlay, Overlay::Choose(_)),
         "{:?}",
         t.st.overlay
-    );
-}
-
-/// X on a pane pinned to pupu finds an ambiguous first arrival: the candidate list is a
-/// window, which acts on the rig shown, so a warning names pupu and says how to pick; no
-/// window opens unseen and nothing is inserted.
-#[test]
-fn an_ambiguous_arrival_on_a_rig_away_says_so() {
-    let mut t = two_mirrored();
-    let r = to(
-        &mut t,
-        PUPU,
-        ConnEvent::DelayFound {
-            meas: MeasId(1),
-            pick: DelayPick::FirstArrival,
-            finding: ambiguous(),
-        },
-    );
-    assert!(r.is_empty(), "{r:?}");
-    assert_eq!(t.st.overlay, Overlay::None);
-    let toast = t.last_toast();
-    let rig = t.st.rig_label(pupu(&t));
-    assert!(toast.contains("ambiguous"), "{toast}");
-    assert!(
-        toast.ends_with(&ac2_scene::chrome::rig_window_elsewhere(&rig)),
-        "{toast}"
     );
 }

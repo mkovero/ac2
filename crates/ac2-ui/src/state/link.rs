@@ -9,11 +9,6 @@ use ac2_proto::DelayInsertArgs;
 pub(crate) struct Pending {
     /// A measurement this client just created: selected once the mirror lists it.
     pub(super) select: Option<MeasId>,
-    /// That measurement, created: stacked once the mirror lists it.
-    pub(super) stack: Option<MeasId>,
-    /// That measurement, opened on a screen of its own: the screen stored as its own panes
-    /// once the mirror lists it, so its row brings them back before any edit.
-    pub(super) own_layout: Option<MeasId>,
     /// The measurement each pane showed when the app last ran, by name, until the daemon's
     /// state is known.
     pub(super) pane_meas: BTreeMap<PaneId, String>,
@@ -107,10 +102,6 @@ impl AppState {
                     .daemon()
                     .map(|s| s.traces.iter().map(|t| t.id).collect())
                     .unwrap_or_default();
-                let walks_before: BTreeSet<_> = self
-                    .daemon()
-                    .map(|s| s.walks.iter().map(|w| w.id).collect())
-                    .unwrap_or_default();
                 self.rig.mirror = Some(v);
                 if reborn {
                     // Another daemon holds no lease of this app's, nor any run it set up.
@@ -165,8 +156,7 @@ impl AppState {
                     self.rig.stimulus.stopped_unmirrored = false;
                     self.rig.stimulus.stop_rev = None;
                 }
-                let before: BTreeSet<MeasId> = names.keys().copied().collect();
-                self.drop_gone_made(&before, &walks_before, reborn);
+                self.drop_gone_made();
                 let ids: Vec<MeasId> = self.measurements().iter().map(|m| m.id).collect();
                 if let Some(p) = self.rig.pending.select
                     && ids.contains(&p)
@@ -175,7 +165,7 @@ impl AppState {
                     self.rig.choice.chosen = Some(p);
                     self.rig.pending.select = None;
                 }
-                self.made_listed(out);
+                self.open_made(out);
                 let waiting = self.rig.pending.select.is_some()
                     && self.rig.pending.select == self.rig.selected;
                 // A measurement this app made, selected before the daemon lists it, stays.
@@ -322,18 +312,16 @@ impl AppState {
                 if stack {
                     self.rig.due.stack_on_create = None;
                 }
-                let made = Made {
+                let under = self.rig.mirror.as_ref().and_then(|v| v.incarnation);
+                // Opened in the order answered, each once the one before is stored: a rig in
+                // the background waits until it is shown ([`Self::open_made`]).
+                self.rig.due.made.push(Answered::Meas(Made {
                     meas: m.id,
                     open,
                     stack,
-                };
-                // A rig in the background: the screen up is another rig's, so its screen of
-                // its own and its own panes wait for the rig to be shown
-                // ([`Self::open_made_away`]).
-                let away = self.others.visiting.is_some();
-                if !away {
-                    self.open_made_screen(made, out);
-                }
+                    under,
+                }));
+                self.open_made(out);
                 // Its header row is the selection, unfolded with its live curve under it.
                 self.rig.selected = Some(m.id);
                 self.rig.choice.chosen = Some(m.id);
@@ -341,11 +329,6 @@ impl AppState {
                 self.rig.selected_live = None;
                 self.rig.collapsed.remove(&TraceOwner::Meas { meas: m.id });
                 self.rig.pending.select = Some(m.id);
-                if away {
-                    self.rig.due.away.push(Away::Made(made));
-                } else {
-                    self.own_made(made);
-                }
             }
             ConnEvent::Data(d) => {
                 let fold = self.folding();
@@ -880,10 +863,6 @@ impl RigState {
         };
         self.forget_layout_calls();
         self.pending.select = None;
-        self.pending.stack = None;
-        self.pending.own_layout = None;
-        // What was made and not yet shown: the daemon reached next may number afresh.
-        self.due.away.clear();
         self.mirror = None;
         self.data = None;
         self.capturing = 0;
