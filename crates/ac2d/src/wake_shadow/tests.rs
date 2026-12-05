@@ -11,6 +11,8 @@ use super::*;
 
 mod bounds;
 mod breaks;
+mod budget;
+mod figures;
 mod glide;
 mod streams;
 mod wall;
@@ -29,10 +31,19 @@ type Log = Rc<RefCell<Vec<(Row, String)>>>;
 #[derive(Debug, Default, Clone)]
 struct Rows(Log);
 
+/// The longest a row of `kind` may be, for any input.
+fn limit(kind: Row) -> usize {
+    match kind {
+        Row::Seconds => 1400,
+        Row::Hour => 900,
+        _ => 600,
+    }
+}
+
 impl Out for Rows {
     fn row(&mut self, kind: Row, text: &str) {
         assert!(
-            text.len() < 600,
+            text.len() <= limit(kind),
             "{kind:?} row {} bytes: {text}",
             text.len()
         );
@@ -41,7 +52,9 @@ impl Out for Rows {
 }
 
 /// A simulated stream: blocks of `period` frames, wake jitter cycling through 0..84 µs
-/// often enough that every second holds a least-late wake on the floor.
+/// often enough that every second holds a least-late wake on the floor. Blocks are popped
+/// as the fan-out pops them, `batch` at a time, each reading the wall clock at its pop: the
+/// newest block's wake plus the hand-off's wait, the others a µs apart after it.
 struct Sim {
     shadow: Option<WakeShadow<Rows>>,
     log: Log,
@@ -56,7 +69,13 @@ struct Sim {
     wall_shift: i64,
     /// Whether blocks carry a capture stamp of their own.
     stamped: bool,
-    block: Block,
+    /// Blocks per hand-off, and the hand-off's blocks so far.
+    batch: usize,
+    pending: Vec<Block>,
+    held: usize,
+    /// The newest held block's wake, ns from `t0`, and hand-offs so far.
+    last_cb: i64,
+    passes: u64,
 }
 
 impl Sim {
@@ -68,7 +87,9 @@ impl Sim {
         let rows = Rows::default();
         let log = Rc::clone(&rows.0);
         let per_s = (u64::from(rate) / u64::from(period)).max(1);
-        Self {
+        // A hand-off about every 20 ms, as the fan-out's at its usual publish rates.
+        let batch = ((0.02 * f64::from(rate) / f64::from(period)).round() as usize).max(1);
+        let mut s = Self {
             shadow: Some(WakeShadow::with_out(f64::from(rate), replay, rows)),
             log,
             rate,
@@ -79,15 +100,23 @@ impl Sim {
             k: 0,
             wall_shift: 0,
             stamped: true,
-            block: Block::new(
-                0,
-                period,
-                1,
-                BlockFlags::NONE,
-                0,
-                vec![0.0; period as usize],
-            ),
-        }
+            batch: 0,
+            pending: Vec::new(),
+            held: 0,
+            last_cb: 0,
+            passes: 0,
+        };
+        s.set_batch(batch);
+        s
+    }
+
+    fn set_batch(&mut self, batch: usize) {
+        self.flush();
+        self.batch = batch.max(1);
+        let p = self.period;
+        self.pending = (0..self.batch)
+            .map(|_| Block::new(0, p, 1, BlockFlags::NONE, 0, vec![0.0; p as usize]))
+            .collect();
     }
 
     /// Stamp-clock ns of `frame` on the simulated device clock; integer origin so a
@@ -102,14 +131,25 @@ impl Sim {
     }
 
     /// Runs until `until_s` of audio; `level(t)` gives the extra wake latency and stamp
-    /// offset at time `t`, ns.
+    /// offset at time `t`, ns. Ends with a hand-off.
     fn run(&mut self, until_s: f64, level: impl Fn(f64) -> (f64, f64)) {
         while self.t() < until_s {
             self.step(BlockFlags::NONE, &level);
         }
+        self.flush();
     }
 
     fn step(&mut self, flags: BlockFlags, level: impl Fn(f64) -> (f64, f64)) {
+        self.step_edit(flags, level, |_| {});
+    }
+
+    /// One block, changed by `edit` before it is held for its hand-off.
+    fn step_edit(
+        &mut self,
+        flags: BlockFlags,
+        level: impl Fn(f64) -> (f64, f64),
+        edit: impl FnOnce(&mut Block),
+    ) {
         let start = self.frame0 + self.k * u64::from(self.period);
         let (wake, stamp) = level(self.t());
         let cap = self.capture_ns(start);
@@ -120,7 +160,7 @@ impl Sim {
             + LAT_NS
             + jitter
             + wake) as i64;
-        let b = &mut self.block;
+        let b = &mut self.pending[self.held];
         b.start_sample = start;
         b.flags = flags;
         b.callback_ns = self.t0.wrapping_add_signed(cb);
@@ -130,18 +170,39 @@ impl Sim {
             b.callback_ns
         };
         b.capture_stamp = self.stamped;
-        b.wall_ns = WALL0_NS.wrapping_add_signed(cb + self.wall_shift);
-        self.shadow.as_mut().expect("running").block(&self.block);
+        edit(b);
+        self.last_cb = cb;
+        self.held += 1;
         self.k += 1;
+        if self.held == self.batch {
+            self.flush();
+        }
+    }
+
+    /// The hand-off: every held block popped at once, after the newest one's wake.
+    fn flush(&mut self) {
+        let wait = 100_000 + (self.passes * 3 % 7) as i64 * 300_000;
+        let pop = WALL0_NS.wrapping_add_signed(self.last_cb + wait + self.wall_shift);
+        let shadow = self.shadow.as_mut().expect("running");
+        for (j, b) in self.pending[..self.held].iter_mut().enumerate() {
+            b.wall_ns = pop + j as u64 * 1_000;
+            shadow.block(b);
+        }
+        if self.held > 0 {
+            self.passes += 1;
+        }
+        self.held = 0;
     }
 
     /// Skips `n` blocks' worth of frames, as a gap in the sample index.
     fn skip(&mut self, n: u64) {
+        self.flush();
         self.k += n;
     }
 
     /// Ends the stream (the shadow is dropped).
     fn stop(&mut self) {
+        self.flush();
         self.shadow = None;
     }
 
@@ -167,6 +228,32 @@ fn after<'a>(row: &'a str, key: &str) -> &'a str {
         .split([' ', ';', ',', ')', '('])
         .next()
         .expect("a value")
+}
+
+/// A seconds row read back: its first wall second, its line, and per series each
+/// second's value in µs (`None` for `-` or `over`).
+fn decode(row: &str) -> (u64, u32, [Vec<Option<f64>>; 3]) {
+    let body = row
+        .strip_prefix("wake shadow, seconds: ")
+        .unwrap_or_else(|| panic!("not a seconds row: {row}"));
+    let mut it = body.split(' ');
+    let mut next = || it.next().unwrap_or_else(|| panic!("short: {row}"));
+    let first: u64 = next().parse().expect("a second");
+    assert_eq!(next(), "line", "{row}");
+    let line: u32 = next().parse().expect("a line");
+    assert_eq!([next(), next(), next()], ["in", "0.1", "µs:"], "{row}");
+    let series = ["floor", "stamp", "fit"].map(|name| {
+        assert_eq!(next(), name, "{row}");
+        let m = next().parse::<i64>().ok();
+        (0..60)
+            .map(|_| {
+                let d = next().parse::<i64>().ok();
+                Some((m? + d?) as f64 / 10.0)
+            })
+            .collect()
+    });
+    assert!(it.next().is_none(), "{row}");
+    (first, line, series)
 }
 
 fn num(row: &str, key: &str) -> f64 {
@@ -208,7 +295,9 @@ fn wake_shadow_steady_stream_gives_a_minute_row_a_minute() {
     let notices = s.rows(Row::Notice);
     assert_eq!(notices.len(), 1, "{notices:#?}");
     assert!(
-        notices[0].starts_with("wake shadow, line 1 frozen at 1764892860."),
+        notices[0].starts_with(
+            "wake shadow, line 1 of the stream opened at 1764892800 frozen at 1764892860."
+        ),
         "{}",
         notices[0]
     );
@@ -277,13 +366,16 @@ fn wake_shadow_level_shift_opens_an_event_window() {
     );
     // The trigger is the wall second the shift fell in, its blocks part before, part
     // after; the next second carries the whole move.
-    assert!(head.contains(": floor moved "), "{head}");
-    let moved = num(head, "moved ");
+    assert!(
+        head.contains(": µs off the trend of the previous 30 s floor "),
+        "{head}"
+    );
+    let moved = num(head, " floor ");
     assert!(moved > 40.0 && moved < 100.5, "{head}");
     assert!(head.contains("positive = later than it"));
-    assert!(seconds[1].starts_with("wake shadow, second: t-10 wall 1764892990 frame "));
-    assert!(seconds[11].starts_with("wake shadow, second: t+0 wall 1764893000 frame "));
-    assert!(seconds[31].starts_with("wake shadow, second: t+20 wall 1764893020 "));
+    assert!(seconds[1].starts_with("wake shadow, second: line 1 t-10 wall 1764892990 frame "));
+    assert!(seconds[11].starts_with("wake shadow, second: line 1 t+0 wall 1764893000 frame "));
+    assert!(seconds[31].starts_with("wake shadow, second: line 1 t+20 wall 1764893020 "));
     assert!(num(&seconds[10], "floor ").abs() < 0.2, "{}", seconds[10]);
     assert!(
         (num(&seconds[12], "floor ") - 100.0).abs() < 0.5,
@@ -346,9 +438,12 @@ fn wake_shadow_limits_event_windows_an_hour() {
         .collect();
     assert!(!capped.is_empty());
     let c = capped[0];
-    assert!(c.starts_with("wake shadow, event: "), "{c}");
-    assert!(c.contains(" µs off its trend at 17648"), "{c}");
-    assert!(c.contains(" frame ") && c.ends_with(" line 1"), "{c}");
+    assert!(c.starts_with("wake shadow, event: at 17648"), "{c}");
+    assert!(
+        c.contains(" frame ") && c.contains(" line 1; µs off trend floor "),
+        "{c}"
+    );
+    assert!(c.contains(" stamp ") && c.contains(" fit "), "{c}");
     // One capped line per toggle at most, and never two within 20 s.
     let at: Vec<f64> = capped.iter().map(|r| num(r, " at ")).collect();
     for w in at.windows(2) {
@@ -356,7 +451,7 @@ fn wake_shadow_limits_event_windows_an_hour() {
     }
     let h = &all[end].1;
     assert!(num(h, "events ") > f64::from(MAX_EVENTS_PER_HOUR), "{h}");
-    assert!(h.contains("(30 shown)"), "{h}");
+    assert!(h.contains("; 30 shown)"), "{h}");
 }
 
 #[test]

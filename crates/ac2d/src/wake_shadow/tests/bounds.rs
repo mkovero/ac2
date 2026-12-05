@@ -30,7 +30,7 @@ impl Lcg {
 }
 
 #[test]
-fn wake_shadow_rows_stay_under_600_bytes_for_any_values() {
+fn wake_shadow_rows_stay_within_their_bounds_for_any_values() {
     let mut g = Lcg(7);
     let secs: Vec<Sec> = (0..60)
         .map(|_| Sec {
@@ -68,7 +68,10 @@ fn wake_shadow_rows_stay_under_600_bytes_for_any_values() {
         };
         for end in [
             End::Turn,
-            End::Stepped,
+            End::Stepped {
+                by_ns: f64::NAN,
+                untold: 0,
+            },
             End::Break(Reason::IndexBack),
             End::Stop,
         ] {
@@ -87,32 +90,123 @@ fn wake_shadow_rows_stay_under_600_bytes_for_any_values() {
                     end,
                 },
             );
-            assert!(out.len() < 600, "{} B: {out}", out.len());
+            assert!(out.len() <= limit(Row::Minute), "{} B: {out}", out.len());
             out.clear();
-            rows::second(&mut out, i64::MIN, &secs[3], &frozen);
-            assert!(out.len() < 600, "{} B: {out}", out.len());
+            rows::second(&mut out, u32::MAX, i64::MIN, &secs[3], &frozen);
+            assert!(out.len() <= limit(Row::Second), "{} B: {out}", out.len());
+            out.clear();
+            rows::seconds(&mut out, u64::MAX, u32::MAX, &secs, &frozen);
+            assert!(out.len() <= limit(Row::Seconds), "{} B: {out}", out.len());
+            let g = stats::HourFigures {
+                mad: f64::MAX,
+                pp: -1e300,
+                lo: -1e300,
+                hi: f64::NAN,
+                run: u32::MAX,
+            };
             out.clear();
             rows::hour(
                 &mut out,
                 &rows::HourIn {
                     at_ns: u64::MAX,
                     seconds: usize::MAX,
-                    spreads: [(f64::MAX, f64::NAN), (-1e300, 1e300), (0.0, 0.0)],
+                    lost: u32::MAX,
+                    figures: [g; 3],
                     events: u32::MAX,
+                    series_events: [u32::MAX; 3],
                     shown: u32::MAX,
+                    withheld: u32::MAX,
                     breaks: u32::MAX,
                     settled_share: f64::NAN,
                     cost_mean_ns: u64::MAX,
                     cost_max_ns: u64::MAX,
+                    close_ns: u64::MAX,
                     rows: u32::MAX,
                     rows_max_ns: u64::MAX,
                     bytes: u64::MAX,
-                    end,
+                    end: End::Stepped {
+                        by_ns: -1e300,
+                        untold: u32::MAX,
+                    },
                 },
             );
-            assert!(out.len() < 600, "{} B: {out}", out.len());
+            assert!(out.len() <= limit(Row::Hour), "{} B: {out}", out.len());
         }
     }
+}
+
+/// The seconds row at its longest: every median and difference at the most characters it
+/// prints as a number.
+#[test]
+fn wake_shadow_seconds_row_stays_within_its_bound_at_the_extremes() {
+    let frozen = Frozen {
+        frame0: 0,
+        a: 0.0,
+        b: 0.0,
+    };
+    let base = Sec {
+        seq: 0,
+        wall_s: 0,
+        at_ns: 0,
+        frame: 0,
+        floor: 0.0,
+        floor_x: 0.0,
+        mean_x: 0.0,
+        stamp_x: 0.0,
+        wake: 0.0,
+        stamp: 0.0,
+        srv_cb: 0.0,
+        fit: 0.0,
+        lag: 0.0,
+        unc: 0.0,
+        mode: Fit::Settled,
+        blocks: 1,
+    };
+    let first = u64::MAX - 59;
+    // Half the seconds 99 999 tenths under a median of −9 999 999, half 99 999 over it,
+    // and the same mirrored: the widest numbers each side can print.
+    for m in [-9_999_999.0, 9_999_999.0, -9_999_998.6] {
+        let secs: Vec<Sec> = (0..60u64)
+            .map(|k| {
+                let d = if k % 2 == 0 { -99_999.0 } else { 99_999.0 };
+                let v = (m + d) * 100.0;
+                Sec {
+                    wall_s: first + k,
+                    floor: v,
+                    stamp: v,
+                    fit: v,
+                    ..base
+                }
+            })
+            .collect();
+        let mut out = String::new();
+        rows::seconds(&mut out, first, u32::MAX, &secs, &frozen);
+        assert!(out.len() <= limit(Row::Seconds), "{} B: {out}", out.len());
+        assert!(!out.contains("over"), "{out}");
+        assert!(out.contains(" -99999 "), "{out}");
+    }
+    // Beyond the bounds: `over`; no value: `-`.
+    let secs: Vec<Sec> = (0..60u64)
+        .map(|k| Sec {
+            wall_s: first + k,
+            floor: if k == 3 { 1e12 } else { 2e9 },
+            stamp: f64::NAN,
+            fit: if k < 30 { -1e300 } else { 1e300 },
+            ..base
+        })
+        .collect();
+    let mut out = String::new();
+    rows::seconds(&mut out, first, 7, &secs[..59], &frozen);
+    assert!(
+        out.starts_with(&format!(
+            "wake shadow, seconds: {first} line 7 in 0.1 µs: floor over"
+        )),
+        "{out}"
+    );
+    assert!(out.contains(" stamp - - - "), "{out}");
+    assert!(out.contains(" fit over 0 0 "), "{out}");
+    assert!(out.ends_with(" over -"), "{out}");
+    assert!(out.len() <= limit(Row::Seconds), "{} B: {out}", out.len());
 }
 
 #[test]
@@ -160,11 +254,7 @@ fn wake_shadow_skips_and_counts_a_block_without_a_wake_time() {
     let mut s = Sim::new(256);
     s.run(150.0, steady);
     // One block in the 150th second carries no wake time; the stream goes on.
-    s.step(BlockFlags::NONE, steady);
-    s.block.callback_ns = 0;
-    s.block.start_sample += 256;
-    s.shadow.as_mut().expect("running").block(&s.block);
-    s.k += 1;
+    s.step_edit(BlockFlags::NONE, steady, |b| b.callback_ns = 0);
     s.run(250.0, steady);
     assert!(s.rows(Row::Notice).iter().all(|r| !r.contains("wake time")));
     let minutes = s.rows(Row::Minute);
@@ -179,12 +269,13 @@ fn wake_shadow_skips_and_counts_a_block_without_a_wake_time() {
 #[test]
 fn wake_shadow_without_wake_times_says_so_once() {
     let mut s = Sim::new(256);
+    let mut b = Block::new(0, 256, 1, BlockFlags::NONE, 0, vec![0.0; 256]);
     for k in 0..40_000u64 {
-        s.block.start_sample = k * 256;
-        s.block.callback_ns = 0;
-        s.block.host_ns = 1_000 + k;
-        s.block.wall_ns = WALL0_NS + k * 5_333_333;
-        s.shadow.as_mut().expect("running").block(&s.block);
+        b.start_sample = k * 256;
+        b.callback_ns = 0;
+        b.host_ns = 1_000 + k;
+        b.wall_ns = WALL0_NS + k * 5_333_333;
+        s.shadow.as_mut().expect("running").block(&b);
     }
     s.stop();
     let rows = s.all();
@@ -193,6 +284,8 @@ fn wake_shadow_without_wake_times_says_so_once() {
     assert!(
         rows[0]
             .1
-            .contains("a whole minute of blocks without a wake time")
+            .contains("a whole minute of blocks without a wake time on this stream at 17648"),
+        "{}",
+        rows[0].1
     );
 }

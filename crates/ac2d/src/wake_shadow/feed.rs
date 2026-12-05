@@ -8,7 +8,7 @@ use ac2_core::capture_line::{CaptureLine, CaptureLineState};
 use super::rows::{self, At, Fit};
 use super::{
     Acc, BREAK_GAP_S, Block, Bucket, End, Frozen, HOUR_S, HourSec, Line, MINUTE_S, Out, RING_S,
-    Reason, Row, STEP_NS, Sec, Shadow, fit_of, stats,
+    Reason, Row, Sec, Series, Shadow, fit_of, stats,
 };
 
 const NS_PER_S: u64 = 1_000_000_000;
@@ -24,7 +24,15 @@ impl<O: Out> Shadow<O> {
             next_id: 1,
             line: None,
             expected: None,
-            last_wall: None,
+            elapsed: 0,
+            opened_s: None,
+            now_ns: 0,
+            map: None,
+            step_at: None,
+            steps_untold: 0,
+            budget_key: 0,
+            budget_n: 0,
+            withheld: 0,
             acc: None,
             freeze: [(0.0, 0.0); MINUTE_S],
             freeze_n: 0,
@@ -37,20 +45,26 @@ impl<O: Out> Shadow<O> {
             ring_n: 0,
             anchor: u64::MAX,
             window: None,
+            window_at: None,
             holdoff: 0,
             hour: vec![HourSec::default(); HOUR_S].into_boxed_slice(),
             hour_n: 0,
+            hour_lost: 0,
             hr: Bucket::default(),
             hour_events: 0,
+            series_events: [0; 3],
             hour_shown: 0,
+            cap_shown: 0,
             limit_told: false,
-            break_told_s: None,
+            break_told_at: None,
             breaks_untold: 0,
             no_wake_since: None,
             no_wake_told: false,
             cost_sum_ns: 0,
             cost_max_ns: 0,
             cost_blocks: 0,
+            closed_hour: false,
+            close_ns: 0,
             rows_n: 0,
             rows_max_ns: 0,
             bytes: 0,
@@ -61,16 +75,26 @@ impl<O: Out> Shadow<O> {
 
     pub(super) fn block(&mut self, b: &Block) {
         let t0 = Instant::now();
+        self.closed_hour = false;
         self.feed(b);
         let ns = u64::try_from(t0.elapsed().as_nanos()).unwrap_or(u64::MAX);
-        self.cost_sum_ns = self.cost_sum_ns.saturating_add(ns);
-        self.cost_max_ns = self.cost_max_ns.max(ns);
-        self.cost_blocks += 1;
+        // The hour's close is its own figure: in the per-block maximum it would hide every
+        // other block of the next hour.
+        if self.closed_hour {
+            self.close_ns = ns;
+        } else {
+            self.cost_sum_ns = self.cost_sum_ns.saturating_add(ns);
+            self.cost_max_ns = self.cost_max_ns.max(ns);
+            self.cost_blocks += 1;
+        }
     }
 
-    /// Writes `self.text` as a row of `kind`; times the write, which is where the shadow
-    /// spends most of a pass that writes.
+    /// Writes `self.text` as a row of `kind`, unless the budget holds it back; times the
+    /// write, which is where the shadow spends most of a pass that writes.
     pub(super) fn emit(&mut self, kind: Row) {
+        if self.withhold(kind) {
+            return;
+        }
         self.bytes += self.text.len() as u64;
         let t0 = Instant::now();
         self.out.row(kind, &self.text);
@@ -80,6 +104,8 @@ impl<O: Out> Shadow<O> {
     }
 
     fn feed(&mut self, b: &Block) {
+        self.elapsed = self.elapsed.saturating_add(u64::from(b.frames));
+        self.roll_budget();
         // The flags carry what the backend knows; a sample index that runs backwards or
         // skips more than a second is a break the fitter would take as one too.
         let reason = if b.flags.breaks_continuity() {
@@ -92,48 +118,50 @@ impl<O: Out> Shadow<O> {
             }
         };
         self.expected = Some(b.start_sample.saturating_add(u64::from(b.frames)));
-        if let Some(r) = reason
-            && self.line.is_some()
-        {
-            self.discontinuity(r, b);
+        if let Some(r) = reason {
+            if self.line.is_some() {
+                self.discontinuity(r, b);
+            }
+            // The frame index no longer carries the wall clock as before.
+            self.map = None;
         }
         if b.callback_ns == 0 {
             self.no_wake(b.wall_ns);
             return;
         }
         self.no_wake_since = None;
-        // The wall clock against the frames since the last block: a fan-out stall moves it
-        // by a hand-off, a stepped clock by far more.
-        let stepped = self.line.is_some()
-            && self.last_wall.is_some_and(|(w, f)| {
-                let dw = b.wall_ns.wrapping_sub(w) as i64 as f64;
-                let df = b.start_sample.wrapping_sub(f) as i64 as f64 * self.nom_ns;
-                (dw - df).abs() > STEP_NS
-            });
-        self.last_wall = Some((b.wall_ns, b.start_sample));
+        self.opened_s.get_or_insert(b.wall_ns / NS_PER_S);
+        let end_frame = b.start_sample.saturating_add(u64::from(b.frames));
+        let (wall, stepped) = self.place(b.wall_ns, end_frame);
+        self.now_ns = wall;
         let line = match self.line {
             Some(l) => l,
             None => self.open_line(b),
         };
-        let wall_s = b.wall_ns / NS_PER_S;
-        // Within a bucket the wall clock may read a little back (a late hand-off's wall
-        // reading, then the next one's back-dated blocks): such a block stays in the
-        // bucket, so buckets only move forward unless the clock stepped.
-        let new_second = self.acc.is_none_or(|a| stepped || wall_s > a.wall_s);
+        let wall_s = wall / NS_PER_S;
+        // Buckets only move forward unless wall time and frames disagree: a block placed a
+        // little back (the map's lateness moving down) stays in the bucket.
+        let new_second = stepped.is_some() || self.acc.is_none_or(|a| wall_s > a.wall_s);
         if new_second {
             self.close_second();
-            let end = if stepped { End::Stepped } else { End::Turn };
+            let end = match stepped {
+                Some(by_ns) => End::Stepped {
+                    by_ns,
+                    untold: std::mem::take(&mut self.steps_untold),
+                },
+                None => End::Turn,
+            };
             let minute = wall_s / 60;
-            if stepped || self.min.key != Some(minute) {
+            if stepped.is_some() || self.min.key.is_none_or(|k| minute > k) {
                 self.close_minute(end);
                 self.min.key = Some(minute);
-                self.min.at_ns = b.wall_ns;
+                self.min.at_ns = wall;
             }
             let hour = wall_s / 3600;
-            if stepped || self.hr.key != Some(hour) {
+            if stepped.is_some() || self.hr.key.is_none_or(|k| hour > k) {
                 self.close_hour(end);
                 self.hr.key = Some(hour);
-                self.hr.at_ns = b.wall_ns;
+                self.hr.at_ns = wall;
             }
         }
         let cb = self.residual(&line, b.start_sample, b.callback_ns);
@@ -145,7 +173,7 @@ impl<O: Out> Shadow<O> {
                 .map_or(f64::NAN, |c| self.residual(&line, b.start_sample, c as u64));
             self.acc = Some(Acc {
                 wall_s,
-                at_ns: b.wall_ns,
+                at_ns: wall,
                 frame: b.start_sample,
                 floor: f64::INFINITY,
                 floor_x: 0.0,
@@ -207,9 +235,11 @@ impl<O: Out> Shadow<O> {
         if !self.no_wake_told && wall_ns.saturating_sub(since) >= 60 * NS_PER_S {
             self.no_wake_told = true;
             self.text.clear();
-            self.text.push_str(
-                "wake shadow: a whole minute of blocks without a wake time on this stream; \
-                 they are skipped and counted in the minute rows",
+            let _ = write!(
+                self.text,
+                "wake shadow: a whole minute of blocks without a wake time on this stream at \
+                 {}; they are skipped and counted in the minute rows",
+                At(wall_ns),
             );
             self.emit(Row::Notice);
         }
@@ -229,8 +259,9 @@ impl<O: Out> Shadow<O> {
             self.text.clear();
             let _ = write!(
                 self.text,
-                "wake shadow, second: window of line {} closed by a break ({reason}) at t+{}",
+                "wake shadow, second: window of line {} closed by a break ({reason}) at {} t+{}",
                 l.id,
+                At(b.wall_ns),
                 l.seq.saturating_sub(w.trigger),
             );
             self.emit(Row::Second);
@@ -244,25 +275,24 @@ impl<O: Out> Shadow<O> {
         self.fitter.reset();
         self.line = None;
         self.acc = None;
-        self.last_wall = None;
         self.ring_n = 0;
         self.anchor = u64::MAX;
         self.holdoff = 0;
     }
 
-    /// One notice per break, at most one per [`BREAK_GAP_S`] of wall time so a stream
+    /// One notice per break, at most one per [`BREAK_GAP_S`] of audio so a stream
     /// breaking every block cannot flood the journal; those between are counted in the
     /// next notice and the hourly row.
     fn break_notice(&mut self, l: &Line, reason: Reason, b: &Block) {
-        let wall_s = b.wall_ns / NS_PER_S;
+        let gap = BREAK_GAP_S.saturating_mul(self.sec_frames);
         if self
-            .break_told_s
-            .is_some_and(|t| wall_s >= t && wall_s - t < BREAK_GAP_S)
+            .break_told_at
+            .is_some_and(|t| self.elapsed.saturating_sub(t) < gap)
         {
             self.breaks_untold = self.breaks_untold.saturating_add(1);
             return;
         }
-        self.break_told_s = Some(wall_s);
+        self.break_told_at = Some(self.elapsed);
         let lived = b.start_sample.saturating_sub(l.frame) as f64 / self.rate;
         self.text.clear();
         let _ = write!(
@@ -343,7 +373,9 @@ impl<O: Out> Shadow<O> {
         self.ring[self.ring_head] = sec;
         self.ring_head = (self.ring_head + 1) % RING_S;
         self.ring_n = (self.ring_n + 1).min(RING_S);
-        if self.hour_n < HOUR_S {
+        if self.hour_n >= HOUR_S {
+            self.hour_lost = self.hour_lost.saturating_add(1);
+        } else {
             self.hour[self.hour_n] = HourSec {
                 line: line.id,
                 wall_s: sec.wall_s,
@@ -387,8 +419,9 @@ impl<O: Out> Shadow<O> {
         self.text.clear();
         let _ = write!(
             self.text,
-            "wake shadow, line {} frozen at {}: ",
+            "wake shadow, line {} of the stream opened at {} frozen at {}: ",
             line.id,
+            self.opened_s.unwrap_or(0),
             At(sec.at_ns)
         );
         rows::epoch(&mut self.text, &line, &f, self.nom_ns);
@@ -431,6 +464,15 @@ impl<O: Out> Shadow<O> {
             },
         );
         self.emit(Row::Minute);
+        // The wall minute's first second: a minute cut short still files its seconds in
+        // their wall places, so two hosts' rows line up second by second.
+        let first_s = min
+            .key
+            .map_or(self.minute[0].wall_s / 60, |k| k)
+            .saturating_mul(60);
+        self.text.clear();
+        rows::seconds(&mut self.text, first_s, line.id, &self.minute[..n], &f);
+        self.emit(Row::Seconds);
     }
 
     pub(super) fn close_hour(&mut self, end: End) {
@@ -440,11 +482,10 @@ impl<O: Out> Shadow<O> {
             return;
         }
         let settled = self.hour[..n].iter().filter(|s| s.settled).count();
-        let mut spreads = [(f64::NAN, f64::NAN); 3];
-        for (s, out) in spreads.iter_mut().enumerate() {
-            *out = stats::hour_spread(&self.hour[..n], &mut self.scratch, |h| {
-                [(h.floor_x, h.floor), (h.stamp_x, h.stamp), (0.0, h.fit)][s]
-            });
+        let mut figures = [stats::HourFigures::NONE; 3];
+        for s in Series::ALL {
+            figures[s as usize] =
+                stats::hour_figures(&self.hour[..n], &mut self.scratch, |h| s.hour(h));
         }
         self.text.clear();
         rows::hour(
@@ -452,13 +493,17 @@ impl<O: Out> Shadow<O> {
             &rows::HourIn {
                 at_ns: hr.at_ns,
                 seconds: n,
-                spreads,
+                lost: self.hour_lost,
+                figures,
                 events: self.hour_events,
+                series_events: self.series_events,
                 shown: self.hour_shown,
+                withheld: self.withheld,
                 breaks: hr.breaks,
                 settled_share: settled as f64 / n.max(1) as f64,
                 cost_mean_ns: self.cost_sum_ns / self.cost_blocks.max(1),
                 cost_max_ns: self.cost_max_ns,
+                close_ns: self.close_ns,
                 rows: self.rows_n,
                 rows_max_ns: self.rows_max_ns,
                 bytes: self.bytes,
@@ -466,10 +511,19 @@ impl<O: Out> Shadow<O> {
             },
         );
         self.emit(Row::Hour);
+        self.closed_hour = true;
         self.hour_n = 0;
+        self.hour_lost = 0;
         self.hour_events = 0;
+        self.series_events = [0; 3];
         self.hour_shown = 0;
-        self.limit_told = false;
+        self.withheld = 0;
+        // The window cap and its notice belong to the wall hour: a wall clock that keeps
+        // stepping must not open a fresh allowance at every close it causes.
+        if !matches!(end, End::Stepped { .. }) {
+            self.cap_shown = 0;
+            self.limit_told = false;
+        }
         self.cost_sum_ns = 0;
         self.cost_max_ns = 0;
         self.cost_blocks = 0;
@@ -487,8 +541,9 @@ impl<O: Out> Shadow<O> {
             self.text.clear();
             let _ = write!(
                 self.text,
-                "wake shadow, second: window of line {} closed: stream stopped at t+{}",
+                "wake shadow, second: window of line {} closed: stream stopped at {} t+{}",
                 l.id,
+                At(self.now_ns),
                 l.seq.saturating_sub(w.trigger),
             );
             self.emit(Row::Second);

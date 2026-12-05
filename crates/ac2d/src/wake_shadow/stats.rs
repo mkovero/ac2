@@ -1,6 +1,6 @@
 //! The small statistics behind the rows, in fixed storage.
 
-use super::{HourSec, MINUTE_S, PIECE_S, Sec};
+use super::{EVENT_NS, HourSec, MINUTE_S, PIECE_S, Sec};
 
 /// The median of `v` (reordered); `None` for none.
 pub(super) fn median(v: &mut [f64]) -> Option<f64> {
@@ -62,18 +62,69 @@ pub(super) fn spread(secs: &[Sec], of: impl Fn(&Sec) -> f64) -> (f64, f64, f64) 
     }
 }
 
-/// Robust spread (1.48 · median absolute deviation) and peak-to-peak of one series over
-/// the hour, after a straight line through each piece of it is taken out. A piece is one
-/// frozen line's part of one 10-minute wall span: parts on different lines have different
-/// origins, and across 10 minutes a crystal's change of rate leaves under a µs of
-/// curvature, where across an hour it can leave tens.
-pub(super) fn hour_spread(
+/// One series' hour after the 10-minute detrend, ns: robust spread (1.48 · median
+/// absolute deviation), peak-to-peak, signed least and most, and the longest run of
+/// consecutive wall seconds beyond ±[`EVENT_NS`].
+#[derive(Debug, Clone, Copy)]
+pub(super) struct HourFigures {
+    pub(super) mad: f64,
+    pub(super) pp: f64,
+    pub(super) lo: f64,
+    pub(super) hi: f64,
+    pub(super) run: u32,
+}
+
+impl HourFigures {
+    pub(super) const NONE: Self = Self {
+        mad: f64::NAN,
+        pp: f64::NAN,
+        lo: f64::NAN,
+        hi: f64::NAN,
+        run: 0,
+    };
+
+    /// Each figure the worse of the two.
+    fn larger(self, o: Self) -> Self {
+        Self {
+            mad: self.mad.max(o.mad),
+            pp: self.pp.max(o.pp),
+            lo: self.lo.min(o.lo),
+            hi: self.hi.max(o.hi),
+            run: self.run.max(o.run),
+        }
+    }
+}
+
+/// [`HourFigures`] of one series, each the larger of two detrends: pieces on the wall's
+/// 10 minutes and pieces 5 minutes off them. A level step on a piece's edge is taken up by
+/// the lines either side of it and leaves almost no residual; the other placement has it
+/// mid-piece, where one line cannot follow it.
+pub(super) fn hour_figures(
     hour: &[HourSec],
     scratch: &mut [f64],
     of: impl Fn(&HourSec) -> (f64, f64),
-) -> (f64, f64) {
-    let piece = |h: &HourSec| (h.line, h.wall_s / PIECE_S);
+) -> HourFigures {
+    let on = detrended(hour, scratch, &of, 0);
+    on.larger(detrended(hour, scratch, &of, PIECE_S / 2))
+}
+
+/// One series after a straight line through each piece of it is taken out. A piece is one
+/// frozen line's part of one 10-minute wall span, `shift_s` seconds off the wall's: parts
+/// on different lines have different origins, and across 10 minutes a crystal's change of
+/// rate leaves under a µs of curvature, where across an hour it can leave tens. The least,
+/// most and runs are read while the residuals are in time order, before the medians
+/// reorder them.
+pub(super) fn detrended(
+    hour: &[HourSec],
+    scratch: &mut [f64],
+    of: &impl Fn(&HourSec) -> (f64, f64),
+    shift_s: u64,
+) -> HourFigures {
+    let piece = |h: &HourSec| (h.line, h.wall_s.wrapping_add(shift_s) / PIECE_S);
     let mut n = 0;
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    let (mut run, mut longest) = (0u32, 0u32);
+    let mut prev_s: Option<u64> = None;
     let mut start = 0;
     while start < hour.len() {
         let key = piece(&hour[start]);
@@ -91,23 +142,39 @@ pub(super) fn hour_spread(
             for h in part {
                 let (x, y) = point(h);
                 let v = y - a - b * x;
-                if v.is_finite() && n < scratch.len() {
-                    scratch[n] = v;
-                    n += 1;
+                if !v.is_finite() || n >= scratch.len() {
+                    run = 0;
+                    continue;
                 }
+                scratch[n] = v;
+                n += 1;
+                lo = lo.min(v);
+                hi = hi.max(v);
+                let next = prev_s.is_some_and(|p| h.wall_s.wrapping_sub(p) == 1);
+                run = match (v.abs() > EVENT_NS, next) {
+                    (false, _) => 0,
+                    (true, true) => run.saturating_add(1),
+                    (true, false) => 1,
+                };
+                longest = longest.max(run);
+                prev_s = Some(h.wall_s);
             }
         }
         start = end;
     }
     let v = &mut scratch[..n];
-    let lo = v.iter().copied().fold(f64::INFINITY, f64::min);
-    let hi = v.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let Some(m) = median(v) else {
-        return (f64::NAN, f64::NAN);
+        return HourFigures::NONE;
     };
     for x in v.iter_mut() {
         *x = (*x - m).abs();
     }
     let mad = median(v).unwrap_or(f64::NAN);
-    (1.4826 * mad, hi - lo)
+    HourFigures {
+        mad: 1.4826 * mad,
+        pp: hi - lo,
+        lo,
+        hi,
+        run: longest,
+    }
 }

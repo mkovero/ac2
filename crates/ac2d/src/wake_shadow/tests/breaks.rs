@@ -104,6 +104,7 @@ fn wake_shadow_break_notices_are_spaced_and_counted() {
     }
     s.run(40.0, steady);
     s.step(BlockFlags::XRUN, steady);
+    s.flush();
     let breaks = s.rows(Row::Break);
     assert!((3..=4).contains(&breaks.len()), "{breaks:#?}");
     let counted: u32 = breaks
@@ -129,7 +130,8 @@ fn wake_shadow_break_inside_an_event_window_closes_it() {
     let seconds = s.rows(Row::Second);
     let last = seconds.last().expect("rows");
     assert!(
-        last.starts_with("wake shadow, second: window of line 1 closed by a break (flag) at t+"),
+        last.starts_with("wake shadow, second: window of line 1 closed by a break (flag) at 17648")
+            && last.contains(" t+"),
         "{seconds:#?}"
     );
     assert_eq!(

@@ -3,8 +3,8 @@
 
 use std::fmt::{self, Write as _};
 
-use super::stats::{fit, spread};
-use super::{End, Frozen, Line, Sec};
+use super::stats::{HourFigures, fit, median, spread};
+use super::{End, Frozen, Line, MINUTE_S, Sec, Series};
 
 /// What the shadow fitter is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -61,6 +61,19 @@ impl fmt::Display for Ns {
             f.write_str("+")?;
         }
         bounded(f, self.0, 1e14, 0)
+    }
+}
+
+/// Whole seconds with their sign.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Signed(pub(super) f64);
+
+impl fmt::Display for Signed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.0.is_finite() && self.0.round() > 0.0 {
+            f.write_str("+")?;
+        }
+        bounded(f, self.0, 1e15, 0)
     }
 }
 
@@ -182,12 +195,61 @@ pub(super) fn minute(out: &mut String, m: &MinuteIn<'_>) {
     let _ = write!(out, "{}", m.end);
 }
 
-/// A second row, `offset` seconds from its event's trigger.
-pub(super) fn second(out: &mut String, offset: i64, s: &Sec, f: &Frozen) {
+/// Largest median and difference in tenths of a µs the seconds row writes as numbers.
+const SECONDS_MEDIAN: f64 = 9_999_999.0;
+const SECONDS_DIFF: f64 = 99_999.0;
+
+/// The seconds row: from the wall second `first_s` on, each of the minute's 60 seconds per
+/// series in tenths of a µs against the frozen line, as the minute's median and each
+/// second's difference from it; `-` for a second with no value. `secs` holds at most a
+/// minute, one second per wall second.
+pub(super) fn seconds(out: &mut String, first_s: u64, line: u32, secs: &[Sec], f: &Frozen) {
     let _ = write!(
         out,
-        "wake shadow, second: t{offset:+} wall {} frame {} floor {} wake {} stamp {} srv-cb {} \
-         fit {} lag {} unc {} {} blocks {}",
+        "wake shadow, seconds: {first_s} line {line} in 0.1 µs:"
+    );
+    for s in Series::ALL {
+        let mut tenths = [f64::NAN; MINUTE_S];
+        for sec in secs {
+            let k = sec.wall_s.wrapping_sub(first_s);
+            if k < MINUTE_S as u64 {
+                tenths[k as usize] = (s.of(sec, f) / 100.0).round();
+            }
+        }
+        let mut buf = [0.0; MINUTE_S];
+        let mut n = 0;
+        for v in tenths.iter().filter(|v| v.is_finite()) {
+            buf[n] = *v;
+            n += 1;
+        }
+        let m = median(&mut buf[..n]).map_or(f64::NAN, f64::round);
+        let _ = write!(out, " {} ", s.name());
+        if !m.is_finite() {
+            out.push('-');
+        } else if m.abs() > SECONDS_MEDIAN {
+            out.push_str("over");
+        } else {
+            let _ = write!(out, "{}", m as i64);
+        }
+        for v in tenths {
+            let d = v - m;
+            if v.is_nan() || m.is_nan() {
+                out.push_str(" -");
+            } else if d.abs() <= SECONDS_DIFF {
+                let _ = write!(out, " {}", d as i64);
+            } else {
+                out.push_str(" over");
+            }
+        }
+    }
+}
+
+/// A second row, `offset` seconds from its event's trigger.
+pub(super) fn second(out: &mut String, line: u32, offset: i64, s: &Sec, f: &Frozen) {
+    let _ = write!(
+        out,
+        "wake shadow, second: line {line} t{offset:+} wall {} frame {} floor {} wake {} stamp {} \
+         srv-cb {} fit {} lag {} unc {} {} blocks {}",
         s.wall_s,
         s.frame,
         Us(s.floor_r(f)),
@@ -206,14 +268,20 @@ pub(super) fn second(out: &mut String, offset: i64, s: &Sec, f: &Frozen) {
 pub(super) struct HourIn {
     pub(super) at_ns: u64,
     pub(super) seconds: usize,
-    /// Floor, stamp, fitter line: (robust spread, peak-to-peak), ns.
-    pub(super) spreads: [(f64, f64); 3],
+    /// Seconds past what the hour's store holds.
+    pub(super) lost: u32,
+    /// Floor, stamp, fitter line.
+    pub(super) figures: [HourFigures; 3],
     pub(super) events: u32,
+    /// Per series, events in which it stood beyond the gate.
+    pub(super) series_events: [u32; 3],
     pub(super) shown: u32,
+    pub(super) withheld: u32,
     pub(super) breaks: u32,
     pub(super) settled_share: f64,
     pub(super) cost_mean_ns: u64,
     pub(super) cost_max_ns: u64,
+    pub(super) close_ns: u64,
     pub(super) rows: u32,
     pub(super) rows_max_ns: u64,
     pub(super) bytes: u64,
@@ -223,24 +291,44 @@ pub(super) struct HourIn {
 pub(super) fn hour(out: &mut String, h: &HourIn) {
     let _ = write!(
         out,
-        "wake shadow, hour: at {} ({} s); µs 1.48·MAD/peak-to-peak less a line per 10 min \
-         per frozen line:",
+        "wake shadow, hour: at {} ({} s",
         At(h.at_ns),
         h.seconds
     );
-    for (name, (mad, pp)) in ["floor", "stamp", "fit"].iter().zip(h.spreads) {
-        let _ = write!(out, " {name} {}/{}", Us(mad), Us(pp));
+    if h.lost > 0 {
+        let _ = write!(out, ", {} more not kept", h.lost);
     }
+    out.push_str(
+        "); µs less a line per 10 min per frozen line, the larger of pieces on and 5 min off \
+         the wall's 10 min; 1.48·MAD/peak-to-peak, least, most, longest run beyond ±40:",
+    );
+    for s in Series::ALL {
+        let g = &h.figures[s as usize];
+        let _ = write!(
+            out,
+            " {} {}/{} lo {} hi {} run {} s",
+            s.name(),
+            Us(g.mad),
+            Us(g.pp),
+            Us(g.lo),
+            Us(g.hi),
+            g.run,
+        );
+    }
+    let [floor, stamp, fit] = h.series_events;
     let _ = write!(
         out,
-        "; events {} ({} shown); breaks {}; settled {:.0}%; cost per block mean {} ns max {} \
-         ns; rows {} longest write {} µs; journal {} B{}",
+        "; events {} (floor {floor} stamp {stamp} fit {fit} beyond the gate; {} shown); \
+         withheld {}; breaks {}; settled {:.0}%; cost per block mean {} ns max {} ns, hour \
+         close {} µs; rows {} longest write {} µs; journal {} B{}",
         h.events,
         h.shown,
+        h.withheld,
         h.breaks,
         100.0 * h.settled_share.clamp(0.0, 1.0),
         h.cost_mean_ns,
         h.cost_max_ns,
+        h.close_ns / 1_000,
         h.rows,
         h.rows_max_ns / 1_000,
         h.bytes,

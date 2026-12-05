@@ -46,7 +46,9 @@ fn wake_shadow_step_on_a_glide_is_one_event() {
             .find(|r| r.contains(": event on line"))
             .expect("an event");
         assert!(head.contains(" at 1764894600."), "{head}");
-        let moved = num(&head, "moved ");
+        // The trigger second holds blocks from both sides of the step: its floor, a least,
+        // may still read the level before, its mean stamp part of the step.
+        let moved = num(&head, " floor ").max(num(&head, " stamp "));
         assert!(moved > 40.0 && moved < 101.0, "{head}");
     }
 }

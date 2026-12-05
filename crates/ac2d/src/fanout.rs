@@ -753,7 +753,6 @@ fn run(
                 stamped = Some((block.start_sample, block.host_ns));
             }
             trace.block(&block);
-            shadow.block(&block);
             if let Some((w, _)) = &mut clock {
                 w.block(
                     block.start_sample,
@@ -832,6 +831,8 @@ fn run(
                 at: now,
             }));
         }
+        // After the pops: its rows' writes must not delay a later pop's wall reading.
+        batch.iter().for_each(|b| shadow.block(b));
         stamp_arrivals(&mut batch, cfg.rate);
         // The jobs first: a frame waits on its job, the meters below on nothing.
         let fed = !jobs.is_empty() || levels.is_some();

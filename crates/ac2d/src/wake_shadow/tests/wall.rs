@@ -11,7 +11,7 @@ fn wake_shadow_wall_time_stepping_back_closes_the_minute() {
     let minutes = s.rows(Row::Minute);
     let stepped: Vec<&String> = minutes
         .iter()
-        .filter(|r| r.ends_with("; wall time stepped"))
+        .filter(|r| r.contains("; wall time and frame count disagree by "))
         .collect();
     assert_eq!(stepped.len(), 1, "{minutes:#?}");
     assert!(stepped[0].starts_with("wake shadow, minute: at 1764892920."));
@@ -20,7 +20,7 @@ fn wake_shadow_wall_time_stepping_back_closes_the_minute() {
     // on: the stamp clock did not step.
     let next = minutes
         .iter()
-        .position(|r| r.ends_with("; wall time stepped"))
+        .position(|r| r.contains("; wall time and frame count disagree by "))
         .map(|k| &minutes[k + 1])
         .expect("a row after");
     assert!(
@@ -46,14 +46,18 @@ fn wake_shadow_wall_time_jumping_forward_closes_minute_and_hour() {
     assert_eq!(
         minutes
             .iter()
-            .filter(|r| r.ends_with("; wall time stepped"))
+            .filter(|r| r.contains("; wall time and frame count disagree by "))
             .count(),
         1,
         "{minutes:#?}"
     );
     let hours = s.rows(Row::Hour);
     assert_eq!(hours.len(), 1, "{hours:#?}");
-    assert!(hours[0].ends_with("; wall time stepped"), "{}", hours[0]);
+    assert!(
+        hours[0].contains("; wall time and frame count disagree by +7200 s"),
+        "{}",
+        hours[0]
+    );
     assert!(
         minutes
             .last()
@@ -73,5 +77,5 @@ fn wake_shadow_wall_reading_a_little_back_stays_in_its_bucket() {
     s.run(250.0, steady);
     let minutes = s.rows(Row::Minute);
     assert_eq!(minutes.len(), 3, "{minutes:#?}");
-    assert!(minutes.iter().all(|r| !r.contains("stepped")));
+    assert!(minutes.iter().all(|r| !r.contains("disagree")));
 }

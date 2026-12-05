@@ -26,8 +26,13 @@ fn check(rate: u32, period: u32, secs: f64) {
 
 #[test]
 fn wake_shadow_rates_and_periods() {
-    for rate in [44_100, 96_000, 768_000] {
-        for period in [16, 256, 4096] {
+    // 16 frames at 768 kHz would be 6 million blocks; 64 is the shortest period there.
+    for (rate, periods) in [
+        (44_100, [16, 256, 4096]),
+        (96_000, [16, 256, 4096]),
+        (768_000, [64, 256, 4096]),
+    ] {
+        for period in periods {
             check(rate, period, 125.0);
         }
     }
