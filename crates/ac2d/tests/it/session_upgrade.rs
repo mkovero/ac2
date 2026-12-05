@@ -11,13 +11,13 @@
 
 use std::path::{Path, PathBuf};
 
+use ac2_proto::Command;
+#[cfg(unix)]
+use ac2_proto::ErrorCode;
 use ac2_proto::model::{
     EqEdit, Polarity, SessionRef, SetAsideCause, StateFile, TraceOwner, TraceSource,
 };
 use ac2_proto::units::Db;
-use ac2_proto::Command;
-#[cfg(unix)]
-use ac2_proto::ErrorCode;
 use ac2_traces::session::upgrade::{STEPS, Step, Steps};
 use ac2_traces::session::{FLOOR, VERSION};
 use serde_json::{Map, Value};
