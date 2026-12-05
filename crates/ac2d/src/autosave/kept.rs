@@ -98,7 +98,7 @@ impl OnDisk {
             Self::Session(m) => {
                 m.saved_at = WallNs(crate::util::wall_ns());
                 m.spl_logs = linked;
-                super::unmoved::keep(dir, session::MANIFEST)
+                super::unmoved::keep(dir, (session::MANIFEST, session::PREV_MANIFEST))
                     .and_then(|keep| session::rewrite_autosave(dir, m, &keep, reads))
                     .map_err(|e| e.to_string())
             }

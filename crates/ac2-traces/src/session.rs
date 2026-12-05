@@ -584,14 +584,18 @@ pub fn peek(dir: &Path) -> Option<Peek> {
 
 /// [`peek`] at the manifest named `name` in `dir` (the current or the previous one).
 pub fn peek_named(dir: &Path, name: &str) -> Option<Peek> {
+    peek_bytes(&fs::read(dir.join(name)).ok()?)
+}
+
+/// [`peek`] at a manifest's bytes, as read.
+pub fn peek_bytes(b: &[u8]) -> Option<Peek> {
     #[derive(Deserialize)]
     struct Head {
         format: String,
         version: u32,
         saved_at: Option<WallNs>,
     }
-    let b = fs::read(dir.join(name)).ok()?;
-    let h: Head = serde_json::from_slice(&b).ok()?;
+    let h: Head = serde_json::from_slice(b).ok()?;
     (h.format == FORMAT).then_some(Peek {
         version: h.version,
         saved_at: h.saved_at,

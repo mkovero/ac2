@@ -103,7 +103,7 @@ pub(crate) fn write(
     linked: &[SavedSplLogFile],
     reads: &session::upgrade::Steps,
 ) -> Result<Manifest, SessionError> {
-    let keep = unmoved::keep(dir, MANIFEST)?;
+    let keep = unmoved::keep(dir, (MANIFEST, PREV_MANIFEST))?;
     let m = session::save_autosave(dir, data, linked, &keep, reads)?;
     #[cfg(unix)]
     if let Some(parent) = dir.parent()
@@ -353,15 +353,15 @@ fn note_torn_tails(dir: &Path, logs: &[SplLogOnDisk]) {
 
 /// The autosave in `dir`: its current manifest, else the previous one. A manifest of an
 /// earlier session format version that `steps` upgrade is read upgraded, the bytes read kept
-/// beside it first ([`upgrade::keep`]), the previous manifest's too; one whose original
-/// cannot be kept, or of
-/// another version, sets the autosave aside, as does an unreadable one; neither is
-/// deleted. A trace or log file that cannot be read costs only itself (moved out by
+/// beside it first ([`upgrade::keep`]). One whose original cannot be kept, or of another
+/// version, sets the autosave aside, as does an unreadable one; neither is deleted. Restored
+/// from the current manifest, a previous one of another version is kept too ([`upgrade::keep_prev`]).
+/// A trace or log file that cannot be read costs only itself (moved out by
 /// [`set_dropped_aside`]). What was damaged comes back beside the autosave. An item that
 /// reads but that a load refuses is the control thread's to take out (its `salvage`, then
 /// [`keep_set_aside`]).
 pub(crate) fn restore(dir: &Path, steps: &'static session::upgrade::Steps) -> Read {
-    restore_as(
+    let mut r = restore_as(
         dir,
         &Folder {
             kind: StateFile::Autosave,
@@ -376,21 +376,19 @@ pub(crate) fn restore(dir: &Path, steps: &'static session::upgrade::Steps) -> Re
                     SessionError::Unkept { found, msg, .. } => Unread::Unkept { found, why: msg },
                     e => Unread::Damaged(e.to_string()),
                 };
-                let reader = upgrade::keeping(steps);
-                // The first write renames the current manifest over the previous one: an
-                // earlier version's previous manifest is kept now, with the current one.
-                if name == MANIFEST
-                    && dir.join(PREV_MANIFEST).exists()
-                    && let Err(e @ SessionError::Unkept { .. }) =
-                        session::read_manifest_with(dir, PREV_MANIFEST, reader)
-                {
-                    return Err(unread(e));
-                }
-                session::load_lenient_with(dir, name, reader).map_err(unread)
+                session::load_lenient_with(dir, name, upgrade::keeping(steps)).map_err(unread)
             },
             foreign: |_| Ok(None),
         },
-    )
+    );
+    if r.restored
+        .as_ref()
+        .is_some_and(|x| x.from == dir.join(MANIFEST))
+        && let Some(d) = upgrade::keep_prev(dir)
+    {
+        r.damage.push(d);
+    }
+    r
 }
 
 /// A session folder [`restore_as`] reads: what it is, its manifests and how they read.
@@ -440,7 +438,12 @@ pub(crate) const WORKING_FILE: &str = "working.json";
 
 /// What an entry of a file left in place says once a later try set it aside after all.
 pub(crate) fn set_aside_later(reason: &str) -> String {
-    let mut r = reason.replace(STAYS, "it was set aside where it lies later in the run");
+    let mut r = reason
+        .replace(STAYS, "it was set aside where it lies later in the run")
+        .replace(
+            PREV_STAYS,
+            "it was set aside where it lies later in the run",
+        );
     for (name, what) in [
         (MANIFEST, "the manifest"),
         (ac2_traces::rig_logs::MANIFEST, "the manifest"),
@@ -453,6 +456,10 @@ pub(crate) fn set_aside_later(reason: &str) -> String {
     }
     r.replace(REPLACED_STAYS, "not read, set aside later in the run")
 }
+
+/// A previous manifest of another version not kept yet, in its entry.
+pub(crate) const PREV_STAYS: &str =
+    "never written over: the session is not autosaved until the previous manifest can be set aside";
 
 /// A file that could be neither moved nor renamed, in its entry.
 const STAYS: &str =

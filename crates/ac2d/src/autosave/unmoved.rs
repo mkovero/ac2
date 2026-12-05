@@ -81,15 +81,28 @@ fn retry(dir: &Path) -> BTreeSet<String> {
     })
 }
 
-/// Before a write of `dir`, whose manifest is `manifest`: sets aside in place what can be
-/// now, and returns the files the write must keep. A damaged manifest still in place is an
-/// error: the write would rename it over the previous one, which a restore read.
-pub(crate) fn keep(dir: &Path, manifest: &str) -> Result<Vec<String>, SessionError> {
+/// Before a write of `dir`, whose manifests are `manifest` and `prev`: sets aside in place
+/// what can be now, and returns the files the write must keep. Either manifest still in
+/// place is an error, as the write renames the one over the other: a damaged current one
+/// over the previous one, which a restore read; or over a previous one of another version
+/// whose original is not kept yet.
+pub(crate) fn keep(
+    dir: &Path,
+    (manifest, prev): (&str, &str),
+) -> Result<Vec<String>, SessionError> {
     let left = retry(dir);
     if left.contains(manifest) {
         return Err(SessionError::Io {
             path: dir.join(manifest),
             msg: "the damaged manifest cannot be set aside yet; not written over".into(),
+        });
+    }
+    if left.contains(prev) {
+        return Err(SessionError::Io {
+            path: dir.join(prev),
+            msg: "the previous manifest, of another version, cannot be kept beside it yet; \
+                  not written over"
+                .into(),
         });
     }
     Ok(left.into_iter().collect())
@@ -146,12 +159,12 @@ mod tests {
             );
             return;
         }
-        let kept = keep(&dir, "session.json");
+        let kept = keep(&dir, ("session.json", "session.prev.json"));
         drop(locked);
         assert_eq!(kept.expect("keep"), ["spl/a.csv"]);
         // Searchable again: set aside, and off the list.
         assert_eq!(
-            keep(&dir, "session.json").expect("keep"),
+            keep(&dir, ("session.json", "session.prev.json")).expect("keep"),
             Vec::<String>::new()
         );
         assert!(!sub.join("a.csv").exists());

@@ -172,7 +172,13 @@ path under the data folder and against the file name) and without `--expect-sess
 that flag also calls an autosave set aside as another format "expected", and here that would
 be one whose original could not be kept, which is not expected. The session format line then
 reads the old format (nothing changed yet, so nothing written) or a `DIFF <N> → <new>` (the
-first change written), both expected; an `autosave.v<N>-…` set-aside is not.
+first change written), both expected; an `autosave.v<N>-…` set-aside is not. A recovery
+copy of unsaved changes (`autosave.replaced`, there when a New or Open replaced unsaved
+changes before the stop) is never upgraded: one of the old format is set aside as
+`autosave.replaced.v<N>` (`-<unix time>` appended when that name is taken), and *Recover
+previous* is not offered for it. Its set-aside is then expected: add `--allow-new
+'autosave.replaced.v<N>*'` when the capture showed a recovery copy, and bring it back, if
+wanted, with `session salvage` as below.
 Only an autosave older than the floor (a host skipped a deploy) is set aside as
 `~/.local/share/ac2/autosave.v<N>-<unix time>` (N the old format), the start empty; then,
 after step 5 (audio reopened with the

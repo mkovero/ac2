@@ -126,6 +126,8 @@ async fn restore(
         if already_here(&m, &config, &here, dup) {
             continue;
         }
+        let beside = again::beside(&m, &config, &here);
+        let at = items.len();
         restore_meas(
             c,
             m,
@@ -136,6 +138,11 @@ async fn restore(
             &mut later,
         )
         .await;
+        if let Some(note) = beside
+            && let Some(item) = items.get_mut(at).filter(|i| i.restored)
+        {
+            item.notes.push(note);
+        }
     }
 
     // An EQ set's filter curve comes back with its set, which may multiply in other traces:

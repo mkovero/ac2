@@ -13,7 +13,9 @@ use ac2_proto::units::{MeasId, TraceId};
 use super::report::{Item, What};
 use super::{eq, read};
 
-/// Delays within this read the same: the daemon applies a delay in whole samples.
+/// Delays within this read the same: the daemon keeps a delay to a millionth of a sample,
+/// and the manifest's JSON keeps it whole, so one a run before set reads back within far
+/// less than this; a delay the operator set or found again differs by more.
 const SAME_DELAY_S: f64 = 1e-6;
 
 /// When an old measurement (`config`, its ids remapped) is one `here` a salvage run before
@@ -28,7 +30,7 @@ pub(super) fn already_here(
     let Some(same) = here
         .measurements
         .iter()
-        .find(|h| same_meas(m, config, h, here))
+        .find(|h| differs(m, config, h, here).is_some_and(|d| d.is_empty()))
     else {
         return false;
     };
@@ -75,7 +77,30 @@ pub(super) fn already_here(
     true
 }
 
-fn same_meas(m: &read::OldMeas, config: &MeasConfig, h: &Measurement, here: &State) -> bool {
+/// When an old measurement (`config`) is made again beside one here of the same settings
+/// that a run before did not make: what of it differs, for the new one's row.
+pub(super) fn beside(m: &read::OldMeas, config: &MeasConfig, here: &State) -> Option<String> {
+    here.measurements.iter().find_map(|h| {
+        let d = differs(m, config, h, here)?;
+        Some(format!(
+            "made beside measurement {} of the same settings (differs in: {})",
+            h.id.0,
+            d.join(", ")
+        ))
+    })
+}
+
+/// What of a run's measurement `h` differs from the old one (offset, delay, EQ sets);
+/// `None` when the settings do.
+fn differs(
+    m: &read::OldMeas,
+    config: &MeasConfig,
+    h: &Measurement,
+    here: &State,
+) -> Option<Vec<&'static str>> {
+    if h.config != *config {
+        return None;
+    }
     let old_delay = m.delay.as_ref().map_or(0.0, |d| d.applied.0);
     let here_delay = here
         .delays
@@ -84,10 +109,16 @@ fn same_meas(m: &read::OldMeas, config: &MeasConfig, h: &Measurement, here: &Sta
         .map_or(0.0, |d| d.applied.0);
     let old_sets: BTreeSet<&str> = m.eq.iter().map(|s| s.body.name.as_str()).collect();
     let here_sets: BTreeSet<&str> = h.eq.iter().map(|s| s.body.name.as_str()).collect();
-    h.config == *config
-        && h.offset == m.curves.offset
-        && (old_delay - here_delay).abs() < SAME_DELAY_S
-        && old_sets == here_sets
+    Some(
+        [
+            (h.offset != m.curves.offset, "offset"),
+            ((old_delay - here_delay).abs() >= SAME_DELAY_S, "delay"),
+            (old_sets != here_sets, "EQ sets"),
+        ]
+        .into_iter()
+        .filter_map(|(d, what)| d.then_some(what))
+        .collect(),
+    )
 }
 
 /// The trace `here` an old trace `t` is, when a salvage run before imported it: imported
@@ -103,8 +134,18 @@ pub(super) fn trace_here(
     };
     let now = *meas_ids.get(&meas)?;
     here.measurements.iter().find(|m| m.id == now)?;
-    // The daemon keeps an upload's file name, not the folder it came from.
+    // The daemon keeps an upload's file name, not the folder it came from. Only a name a
+    // session write gave (`<id>-<16 hex>.csv`, the hex a hash of the content) says what the
+    // file holds; any other name is imported.
     let file = std::path::Path::new(&t.file).file_name()?.to_str()?;
+    let (id, hash) = file.strip_suffix(".csv")?.split_once('-')?;
+    let hashed = !id.is_empty()
+        && id.bytes().all(|b| b.is_ascii_digit())
+        && hash.len() == 16
+        && hash.bytes().all(|b| b.is_ascii_hexdigit());
+    if !hashed {
+        return None;
+    }
     here.traces
         .iter()
         .find(|h| {

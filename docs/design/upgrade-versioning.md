@@ -306,9 +306,11 @@ last ran, nothing older; the readers are deleted at the next all-host deploy.
   before, never upgraded and then replaced). The hook is the daemon's
   (`ac2d/src/autosave/upgrade.rs`, `keep`, the `rig.json` one's `keep_copy`): the original
   as `<manifest>.v<N>`, an identical copy there reused, a different one never replaced (the
-  copy takes a `-<time>` name). Kept at the autosave's restore, `session.prev.json` at the
-  same time as `session.json` (the first write renames over it), and at `file.load` of a
-  folder. `file.list`, a rename, a download, an upload and the writer's previous-manifest
+  copy takes a `-<time>` name). Kept at the autosave's restore and at `file.load` of a
+  folder. Restored from `session.json`, a `session.prev.json` of any other version
+  (upgraded or not) is kept at once as `session.prev.json.v<N>`, as the first write renames
+  over it; when that copy cannot be made the session is restored anyway and writes are held
+  (the file noted unmoved) until it is set aside where it lies, the entry saying so. `file.list`, a rename, a download, an upload and the writer's previous-manifest
   read upgrade in memory and keep nothing (an upload's staging folder is removed after). A
   copy that cannot be made (`SessionError::Unkept`) sets the autosave aside as another
   version, the reason saying why, and refuses `file.load` (`refused`).

@@ -98,7 +98,7 @@ pub(super) fn write(
     dir: &Path,
     linked: &[SavedSplLogFile],
 ) -> Result<rig_logs::Manifest, RigLogsError> {
-    let keep = super::unmoved::keep(dir, rig_logs::MANIFEST)?;
+    let keep = super::unmoved::keep(dir, (rig_logs::MANIFEST, rig_logs::PREV_MANIFEST))?;
     let m = rig_logs::Manifest::naming(linked);
     rig_logs::write(dir, &m, &keep)?;
     #[cfg(unix)]

@@ -23,6 +23,8 @@ use serde_json::{Map, Value};
 use crate::common::{connect, import_fixture, spl, transfer};
 use crate::sessions::{download, named, upload};
 use crate::set_aside::{shown, start_with};
+#[cfg(unix)]
+use crate::set_aside_disk::read_only;
 
 /// The version the pretended old manifest says.
 const OLD: u32 = VERSION - 1;
@@ -272,6 +274,10 @@ fn a_change_after_the_upgrade_writes_this_version_and_sweeps_nothing_the_origina
         old
     );
     // The previous manifest, the old one read upgraded, still names the trace's file.
+    let prev: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("autosave/session.prev.json")).unwrap())
+            .unwrap();
+    assert_eq!(prev["version"], OLD);
     assert!(trace_file.is_file(), "swept: {}", trace_file.display());
 }
 
@@ -333,23 +339,41 @@ fn a_session_of_a_version_from_the_floor_loads_lists_and_uploads_its_original_ke
     );
 }
 
+/// Sets `paths` writable again when dropped, a failed assertion included, so the temporary
+/// directory can be removed: a folder set aside read-only is not where its guard looks.
+#[cfg(unix)]
+struct Writable(Vec<PathBuf>);
+
+#[cfg(unix)]
+impl Drop for Writable {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        for p in &self.0 {
+            let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755));
+        }
+    }
+}
+
 /// The original cannot be kept (its folder read-only): the autosave is set aside, saying
 /// why, and a load is refused.
 #[cfg(unix)]
 #[test]
 fn a_manifest_whose_original_cannot_be_kept_is_not_read() {
-    use std::os::unix::fs::PermissionsExt;
-    let mode = |p: &Path, mode: u32| {
-        std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
-    };
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     seed(dir);
     let bytes = pretend_old(&dir.join("autosave/session.json"), OLD);
     let kept = dir.join("sessions/kept");
     pretend_old(&kept.join("session.json"), OLD);
-    mode(&dir.join("autosave"), 0o555);
-    mode(&kept, 0o555);
+    let aside = dir.join(format!("autosave.v{OLD}"));
+    let _writable = Writable(vec![aside.clone()]);
+    let autosave = dir.join("autosave");
+    let Some(_autosave) = read_only(&autosave) else {
+        return;
+    };
+    let Some(_kept) = read_only(&kept) else {
+        return;
+    };
     let (h, _backend) = start_with("upgrade-unkept", dir, false, pretend);
     let (mut c, _sub) = connect(&h, &[]);
     let st = c.state();
@@ -361,9 +385,6 @@ fn a_manifest_whose_original_cannot_be_kept_is_not_read() {
         .unwrap_err();
     drop(c);
     h.shutdown();
-    let aside = dir.join(format!("autosave.v{OLD}"));
-    mode(&aside, 0o755);
-    mode(&kept, 0o755);
     assert_eq!(e.code, ErrorCode::Refused, "{e:?}");
     assert!(e.msg.contains("cannot be"), "{e:?}");
     let d = &st.rig.damaged_files;
@@ -380,6 +401,99 @@ fn a_manifest_whose_original_cannot_be_kept_is_not_read() {
     assert_eq!(d[0].set_aside_as, Some(shown(&aside)));
     assert_eq!(std::fs::read(aside.join("session.json")).unwrap(), bytes);
     assert!(originals(&kept.join("session.json")).is_empty());
+}
+
+/// A previous manifest of a version this build does not read, under a current one that
+/// reads: kept beside it at the start, as the first write renames over it.
+#[test]
+fn a_previous_manifest_of_a_version_not_read_is_kept_before_it_is_replaced() {
+    for found in [OLD - 1, VERSION + 1] {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        seed(dir);
+        let prev = dir.join("autosave/session.prev.json");
+        let old_prev = pretend_old(&prev, found);
+        let (h, _backend) = start_with("upgrade-prev-other", dir, false, pretend);
+        let (mut c, _sub) = connect(&h, &[]);
+        let st = c.state();
+        assert!(
+            st.rig.damaged_files.is_empty(),
+            "{found}: {:?}",
+            st.rig.damaged_files
+        );
+        check_whole(&st);
+        let tf = tf_of(&mut c);
+        c.ok(Command::MeasOffset {
+            meas: tf.id,
+            offset: Db(-6.0),
+        });
+        drop(c);
+        h.shutdown();
+        let now: Value = serde_json::from_slice(&std::fs::read(&prev).unwrap()).unwrap();
+        assert_eq!(now["version"], VERSION, "{found}");
+        assert_eq!(
+            std::fs::read(dir.join(format!("autosave/session.prev.json.v{found}"))).unwrap(),
+            old_prev,
+            "{found}"
+        );
+    }
+}
+
+/// The previous manifest's original cannot be kept (the folder read-only) under a current
+/// manifest that reads: the session is restored, the entry says why, and no write replaces
+/// the previous manifest until it is set aside where it lies, which it is once the folder
+/// takes changes again.
+#[cfg(unix)]
+#[test]
+fn a_previous_manifest_whose_original_cannot_be_kept_holds_writes_not_the_session() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    seed(dir);
+    let prev = dir.join("autosave/session.prev.json");
+    let old_prev = pretend_old(&prev, OLD);
+    let autosave = dir.join("autosave");
+    let Some(ro) = read_only(&autosave) else {
+        return;
+    };
+    let (h, _backend) = start_with("upgrade-prev-unkept", dir, false, pretend);
+    let (mut c, _sub) = connect(&h, &[]);
+    let st = c.state();
+    check_whole(&st);
+    let d = &st.rig.damaged_files;
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].path, shown(&prev));
+    assert_eq!(d[0].set_aside_as, None);
+    assert_eq!(
+        d[0].cause,
+        SetAsideCause::OtherVersion {
+            found: OLD,
+            reads: VERSION
+        }
+    );
+    assert!(d[0].reason.contains("cannot be kept"), "{}", d[0].reason);
+    assert!(d[0].reason.contains("not autosaved"), "{}", d[0].reason);
+    drop(ro);
+    let tf = tf_of(&mut c);
+    c.ok(Command::MeasOffset {
+        meas: tf.id,
+        offset: Db(-6.0),
+    });
+    drop(c);
+    h.shutdown();
+    let kept: Vec<PathBuf> = originals(&prev);
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert!(
+        kept[0]
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with(&format!("session.prev.json.v{OLD}-")),
+        "{kept:?}"
+    );
+    assert_eq!(std::fs::read(&kept[0]).unwrap(), old_prev);
+    let now: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("autosave/session.json")).unwrap()).unwrap();
+    assert_eq!(now["version"], VERSION);
 }
 
 /// Older than the floor and newer than this build: set aside whole.

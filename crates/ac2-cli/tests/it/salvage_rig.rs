@@ -686,6 +686,11 @@ async fn a_measurement_here_a_salvage_did_not_make_is_not_taken_for_the_old_one(
         let report = document(&text);
         let tf_item = item(&report, "TF 1");
         assert_eq!(tf_item["restored"], true, "{cut_short}: {report:#}");
+        let note = notes(tf_item);
+        assert!(
+            note.contains("made beside measurement") && note.contains("EQ sets"),
+            "{cut_short}: {report:#}"
+        );
         let st = r.c.snapshot().await.unwrap().state;
         let tfs: Vec<&Measurement> = st
             .measurements
