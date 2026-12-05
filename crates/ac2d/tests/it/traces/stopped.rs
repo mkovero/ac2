@@ -8,20 +8,42 @@ use ac2_proto::DelaySetArgs;
 
 use ac2_proto::Frame;
 
-/// The frames a fresh subscriber to `prefixes` is served from the daemon's slots: what came
-/// before the first keepalive.
+/// The frames a fresh subscriber to `prefixes` is served from the daemon's slots, for a
+/// check that something is absent: what came before its second keepalive.
 fn late_frames(r: &Rig, prefixes: &[&[u8]]) -> Vec<Frame> {
+    late_frames_until(r, prefixes, |_| true)
+}
+
+/// As [`late_frames`], read on until `done` also holds of what came. No keepalive marks the
+/// end of what the slots hold: a new connection is sent one as soon as it is known, which
+/// can be before its subscriptions are read or the slots served, and one goes out between
+/// two rounds of slot frames that a window too small for all of them splits.
+fn late_frames_until(r: &Rig, prefixes: &[&[u8]], done: impl Fn(&[Frame]) -> bool) -> Vec<Frame> {
     let mut p = prefixes.to_vec();
     p.push(b"ka");
     let late = Sub::connect(r.h.context(), r.h.data_endpoint(), &p);
     let mut got = Vec::new();
+    let mut kas = 0;
+    let deadline = std::time::Instant::now() + T;
     loop {
-        let f = late.frame(T, |_| true).expect("the keepalive");
-        if matches!(f.data, FrameData::Ka(_)) {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        let Some(f) = late.frame(left, |_| true) else {
+            panic!("the slots never held what was waited for: {got:?}");
+        };
+        if !matches!(f.data, FrameData::Ka(_)) {
+            got.push(f);
+        } else {
+            kas += 1;
+        }
+        if kas >= 2 && done(&got) {
             return got;
         }
-        got.push(f);
     }
+}
+
+/// Whether `got` holds a frame of `k`.
+fn has(got: &[Frame], k: fn(&FrameData) -> bool) -> bool {
+    got.iter().any(|f| k(&f.data))
 }
 
 fn capture(c: &mut Client, name: &str) -> Result<ac2_proto::ReplyBody, ac2_proto::ProtoError> {
@@ -35,10 +57,20 @@ fn capture(c: &mut Client, name: &str) -> Result<ac2_proto::ReplyBody, ac2_proto
 const NOTHING_KEPT: &str =
     "main: no result to capture (it has not measured with its current settings)";
 
-/// Measurement `meas`'s frames a late subscriber gets from the daemon's slots.
+/// Measurement `meas`'s frames a late subscriber gets from the daemon's slots, for a check
+/// that there are none.
 fn meas_frames(r: &Rig, meas: MeasId) -> Vec<Frame> {
     let d = format!("d/{}/", meas.0);
     late_frames(r, &[d.as_bytes()])
+}
+
+/// Measurement `meas`'s frames a late subscriber gets from the daemon's slots, read on until
+/// they include its curve (`tf` or `spec`).
+fn meas_curve(r: &Rig, meas: MeasId) -> Vec<Frame> {
+    let d = format!("d/{}/", meas.0);
+    late_frames_until(r, &[d.as_bytes()], |g| {
+        has(g, |d| matches!(d, FrameData::Tf(_) | FrameData::Spec(_)))
+    })
 }
 
 /// Measurement 1 run on, then stopped with a result kept.
@@ -46,7 +78,7 @@ fn run_and_stop(r: &mut Rig) {
     r.c.ok(Command::MeasStart { meas: MeasId(1) });
     settle(&mut r.d, &mut r.c, &r.sub, r.tok, 0);
     r.c.ok(Command::MeasStop { meas: MeasId(1) });
-    assert!(!meas_frames(r, MeasId(1)).is_empty());
+    meas_curve(r, MeasId(1));
 }
 
 /// Its kept result gone: a capture is refused and no frame of it is left to draw.
@@ -69,7 +101,9 @@ fn a_stopped_transfer_keeps_its_curve_and_ir() {
     run(&mut r.d, 0.5);
     r.c.ok(Command::MeasStop { meas: MeasId(1) });
 
-    let got = late_frames(&r, &[b"d/1/tf", b"d/1/ir"]);
+    let got = late_frames_until(&r, &[b"d/1/tf", b"d/1/ir"], |g| {
+        has(g, |d| matches!(d, FrameData::Tf(_))) && has(g, |d| matches!(d, FrameData::Ir(_)))
+    });
     let tf = got
         .iter()
         .find(|f| matches!(f.data, FrameData::Tf(_)))
@@ -230,7 +264,7 @@ fn a_delay_set_to_its_own_value_keeps_the_result() {
     };
     assert_eq!((after.rev, after.applied), (d.rev, d.applied));
     capture(&mut r.c, "same delay").unwrap();
-    assert!(!meas_frames(&r, MeasId(1)).is_empty());
+    meas_curve(&r, MeasId(1));
     r.h.shutdown();
 }
 
@@ -242,7 +276,7 @@ fn slow_what_keeps_and_what_drops_the_kept_result() {
     r.c.ok(Command::MeasStop { meas: MeasId(1) });
     r.c.ok(Command::MeasStop { meas: MeasId(1) });
     capture(&mut r.c, "twice stopped").unwrap();
-    assert!(!meas_frames(&r, MeasId(1)).is_empty());
+    meas_curve(&r, MeasId(1));
 
     r.c.ok(Command::DelaySet(DelaySetArgs {
         meas: MeasId(1),
@@ -275,7 +309,7 @@ fn slow_what_keeps_and_what_drops_the_kept_result() {
         r.c.ok(Command::GenRefresh { lease_token: r.tok });
     }
     r.c.ok(Command::MeasStop { meas: second });
-    assert!(!meas_frames(&r, second).is_empty());
+    meas_curve(&r, second);
     r.c.ok(Command::MeasDelete {
         meas: second,
         traces: OwnedTraces::Delete,
@@ -330,7 +364,9 @@ fn a_smoothing_change_while_stopped_relabels_the_kept_result() {
     }
     r.c.update_ok(MeasId(1), cfg);
     let rev = r.c.state().measurements[0].config_rev;
-    let got = late_frames(&r, &[b"d/1/tf"]);
+    let got = late_frames_until(&r, &[b"d/1/tf"], |g| {
+        has(g, |d| matches!(d, FrameData::Tf(_)))
+    });
     let tf = got
         .iter()
         .rev()
@@ -517,14 +553,16 @@ fn a_slot_is_the_source_curves() {
 
 /// Main's newest `tf` frame a late subscriber gets.
 fn late_tf(r: &Rig) -> (Rev, ac2_proto::frame::TfFrame) {
-    late_frames(r, &[b"d/1/tf"])
-        .into_iter()
-        .rev()
-        .find_map(|f| match f.data {
-            FrameData::Tf(t) => Some((f.stamp.config_rev, t)),
-            _ => None,
-        })
-        .expect("a tf frame")
+    late_frames_until(r, &[b"d/1/tf"], |g| {
+        has(g, |d| matches!(d, FrameData::Tf(_)))
+    })
+    .into_iter()
+    .rev()
+    .find_map(|f| match f.data {
+        FrameData::Tf(t) => Some((f.stamp.config_rev, t)),
+        _ => None,
+    })
+    .expect("a tf frame")
 }
 
 fn main_smoothing(c: &mut Client, s: Option<Smoothing>) {
@@ -609,11 +647,11 @@ fn a_smoothing_change_while_stopped_resends_every_final_frame() {
         .chain((0..4).map(|s| format!("bins/{}/{s}", m.id.0)))
         .collect();
     let p: Vec<&[u8]> = topics.iter().map(|t| t.as_bytes()).collect();
-    let got = late_frames(&r, &p);
-    let has = |k: fn(&FrameData) -> bool| got.iter().any(|f| k(&f.data));
-    assert!(has(|d| matches!(d, FrameData::Tf(_))), "tf");
-    assert!(has(|d| matches!(d, FrameData::Ir(_))), "ir");
-    assert!(has(|d| matches!(d, FrameData::Bins(_))), "bins");
+    let got = late_frames_until(&r, &p, |g| {
+        has(g, |d| matches!(d, FrameData::Tf(_)))
+            && has(g, |d| matches!(d, FrameData::Ir(_)))
+            && has(g, |d| matches!(d, FrameData::Bins(_)))
+    });
     for f in &got {
         assert_eq!(f.stamp.config_rev, rev, "{:?}", f.data.topic());
     }
@@ -797,8 +835,7 @@ fn a_stopped_spectrum_keeps_its_frames_and_result_at_one_rev() {
     let spec = spectrum_heard(&mut r);
     r.c.ok(Command::MeasStop { meas: spec.id });
     let rev = r.c.state().measurements[1].config_rev;
-    let got = meas_frames(&r, spec.id);
-    assert!(got.iter().any(|f| matches!(f.data, FrameData::Spec(_))));
+    let got = meas_curve(&r, spec.id);
     assert!(got.iter().all(|f| f.stamp.config_rev == rev), "{got:?}");
     r.c.ok(Command::TraceCapture {
         meas: spec.id,
