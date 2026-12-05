@@ -672,7 +672,10 @@ pub fn spectrograph_3d_scene(
                         ..LOOK
                     },
                     data,
-                    mirror: s.mirror.as_ref().and_then(|m| m.rows(range, s.lead_slots)),
+                    mirror: s
+                        .mirror
+                        .as_ref()
+                        .and_then(|m| m.rows(range, s.history.axis_s(s.lead_slots))),
                 });
                 if s.tier.bloom_taps().is_some() {
                     c.data.glows.push(SkylineGlow {

@@ -34,15 +34,22 @@ impl Mirror3dInput<'_> {
         format!("{MIRRORED} {name}")
     }
 
-    /// The mirrored rows for the renderer at the scroll `lead_slots` past the newest slot,
-    /// heights over the pane's level `range`; `None` while there is nothing to draw (no
-    /// frame yet, or no column within the span), which leaves the lake empty.
-    pub(super) fn rows(&self, range: Range, lead_slots: f64) -> Option<SkylineMirror> {
+    /// The mirrored rows for the renderer with the time axis at audio time `axis_s`, the
+    /// first channel's ([`SpectrographHistory::axis_s`]), heights over the pane's level
+    /// `range`; `None` while there is nothing to draw (no frame yet, or no column within
+    /// the span), which leaves the lake empty.
+    ///
+    /// Both channels are measured on the rig's one stream, so one audio time is one place
+    /// on the floor for both. Each channel's frames end at their own instants, though, a
+    /// slot or more apart: drawn at the first channel's lead past *its* newest slot, the
+    /// mirror would stand off by the difference and jump by whole slots at each frame of
+    /// either. Its own lead to the same audio time keeps the reflection under its spike.
+    pub(super) fn rows(&self, range: Range, axis_s: Option<f64>) -> Option<SkylineMirror> {
         let sk = self.skyline;
         if self.history.is_empty() || sk.span_hz().is_none() || sk.rows() == 0 {
             return None;
         }
-        let drawn = sk.drawn(lead_slots);
+        let drawn = sk.drawn(self.history.lead_slots(axis_s));
         let off = self.offset_db;
         Some(SkylineMirror {
             cols: sk.cols() as u32,

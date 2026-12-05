@@ -415,6 +415,19 @@ impl SpectrographHistory {
         (at / self.slot_s() - (n + 1) as f64).clamp(LEAD_SLOTS.0, LEAD_SLOTS.1)
     }
 
+    /// The audio time, s, the time axis stands at when drawn `lead_slots` past the end of
+    /// the newest slot: [`Self::lead_slots`]'s inverse, so a second history on the same
+    /// stream is drawn on the same axis. `None` without frames.
+    pub fn axis_s(&self, lead_slots: f64) -> Option<f64> {
+        let n = self.newest?;
+        let lead = if lead_slots.is_finite() {
+            lead_slots
+        } else {
+            0.0
+        };
+        Some(((n + 1) as f64 + lead) * self.slot_s())
+    }
+
     /// The level at `hz`, `before_s` seconds before the newest frame; `None` outside the
     /// history or where there is no value.
     pub fn value_at(&self, hz: f64, before_s: f64) -> Option<f32> {
