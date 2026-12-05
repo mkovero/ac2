@@ -39,11 +39,13 @@ mod mirror;
 mod pick;
 mod points;
 mod scene;
+mod spacing;
 pub use camera::*;
 pub use mirror::{MIRRORED, Mirror3dInput};
 pub use pick::{PICK_PX, PickFrame, Picked, Pointer3d, cell_at, col_hz, pick, row_age};
 pub use points::PeakPoint3d;
 pub use scene::*;
+pub use spacing::*;
 
 /// Floor half-width (frequency, x in −W … W): wider than deep keeps ten octaves readable
 /// from the default camera.
@@ -192,83 +194,6 @@ const CAPTION_H: f32 = 16.0;
 /// Room right of the plot: the 2D view's, so the plot keeps its place across G.
 const RIGHT_MARGIN: f32 = crate::spectrograph::RIGHT_MARGIN;
 
-/// The grid the skyline is made of: columns, and about how many rows of history. `tier`
-/// sets what the GPU can fill; `spacing` scales both axes alike, so the cells stay the
-/// same shape and the spikes as even in depth as across.
-pub fn grid(tier: SkylineTier, spacing: SpikeSpacing) -> (usize, usize) {
-    let (cols, rows) = match tier {
-        SkylineTier::Full => (192.0, 96.0),
-        SkylineTier::Lite | SkylineTier::Bare => (128.0, 48.0),
-    };
-    let d = spacing.density();
-    ((cols * d).round() as usize, (rows * d).round() as usize)
-}
-
-/// Settings › Display › 3D spike spacing: how close the spikes stand, this machine's like
-/// the quality. Tighter is more spikes on the same floor, finer in frequency and time, at
-/// more GPU time; looser is fewer and wider apart.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
-pub enum SpikeSpacing {
-    Tightest,
-    Tight,
-    #[default]
-    Normal,
-    Loose,
-    Loosest,
-}
-
-impl SpikeSpacing {
-    pub const ALL: [SpikeSpacing; 5] = [
-        SpikeSpacing::Tightest,
-        SpikeSpacing::Tight,
-        SpikeSpacing::Normal,
-        SpikeSpacing::Loose,
-        SpikeSpacing::Loosest,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            SpikeSpacing::Tightest => "tightest",
-            SpikeSpacing::Tight => "tight",
-            SpikeSpacing::Normal => "normal",
-            SpikeSpacing::Loose => "loose",
-            SpikeSpacing::Loosest => "loosest",
-        }
-    }
-
-    /// Spikes per unit of floor along each axis, of the normal step's. A step is √2 a
-    /// side, twice or half the spikes: the tightest stands four times the normal count,
-    /// which bounds each tier's fill at four times its present cost.
-    pub fn density(self) -> f64 {
-        match self {
-            SpikeSpacing::Tightest => 2.0,
-            SpikeSpacing::Tight => std::f64::consts::SQRT_2,
-            SpikeSpacing::Normal => 1.0,
-            SpikeSpacing::Loose => std::f64::consts::FRAC_1_SQRT_2,
-            SpikeSpacing::Loosest => 0.5,
-        }
-    }
-
-    /// `d` steps looser (negative: tighter), held at the ends.
-    pub fn step(self, d: i32) -> Self {
-        let i = Self::ALL.iter().position(|s| *s == self).unwrap_or(2) as i32;
-        Self::ALL[(i + d).clamp(0, Self::ALL.len() as i32 - 1) as usize]
-    }
-}
-
-/// History slots per row of the skyline: an integer, so rows are whole slots anchored on
-/// absolute slot numbers and never shift as the history scrolls.
-pub fn bucket_slots(slots: usize, tier: SkylineTier, spacing: SpikeSpacing) -> usize {
-    let rows = grid(tier, spacing).1;
-    ((slots as f64 / rows as f64).round() as usize).max(1)
-}
-
-/// Rows the ring holds for `slots` slots of `k` each: those the history covers and the
-/// partial one at the other end.
-pub fn ring_rows(slots: usize, k: usize) -> usize {
-    slots.div_ceil(k) + 1
-}
-
 // ---------------------------------------------------------------------------------------
 // The skyline: the decimated grid.
 
@@ -321,7 +246,6 @@ impl Skyline {
         tier: SkylineTier,
         spacing: SpikeSpacing,
     ) {
-        let (cols, _) = grid(tier, spacing);
         let key = h.rows().map(|r| {
             let lo = freq.lo.max(r.lo_hz());
             let hi = freq.hi.min(r.hi_hz());
@@ -344,7 +268,10 @@ impl Skyline {
                 cols: key
                     .as_ref()
                     .filter(|k| k.lo.is_finite() && k.hi > k.lo)
-                    .map_or_else(Vec::new, |k| column_rows(k, cols)),
+                    .map_or_else(Vec::new, |k| {
+                        let span = rows_within(k.rows, (k.rows_lo, k.rows_hi), k.lo, k.hi);
+                        column_rows(k, columns(tier, spacing, Some(span)))
+                    }),
                 key,
                 k: k as u64,
                 ring: vec![None; ring_rows(h.slots(), k)],

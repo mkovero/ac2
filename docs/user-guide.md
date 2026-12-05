@@ -2329,10 +2329,14 @@ per frequency and moment, as tall as its level. **G** once more is the spectrum 
   exported PNG is always Full.
 - **Settings › Display › 3D spike spacing** (**K** looser, **Shift+K** tighter in the 3D view, as
   smoothing coarser / finer on the spectrum):
-  *Tightest* (4× the spikes), *Tight* (2×), *Normal*, *Loose* (½), *Loosest* (¼). Columns
-  and rows scale together, so the floor keeps its look: tighter is finer in frequency and
-  time at more GPU time; looser is fewer, wider-apart spikes. Both halves of a mirrored view
-  follow it, and so does an exported PNG.
+  *16×* the spikes, *8×*, *4×*, *2×*, *Normal*, *½*, *¼*. Columns and rows scale together,
+  so the floor keeps its look: tighter is finer in frequency and time at more GPU time;
+  looser is fewer, wider-apart spikes. Both halves of a mirrored view follow it, and so does
+  an exported PNG. A step tighter than what can differ says so in its toast and on the
+  Settings row: *Lite* and *Bare* quality draw 4× at most; a row is never shorter than one
+  history slot (1/30 s), so on a short history 16× is finer in frequency only; and columns
+  stop at the spectrograph's own rows (96 an octave), so on a span zoomed to a few octaves
+  8× and 16× draw as 4×.
 - **Smoothing** in the 3D view: palette *Smoothing 1/6 oct* … *Smoothing off* (and
   *Smoothing coarser / finer*, unbound there) set the measurement's smoothing as on the
   spectrum; the rows that arrive after it are smoothed, the older ones stay as they came.

@@ -241,9 +241,10 @@ impl AppState {
             self.prefs.spike_spacing = next;
             self.prefs_dirty = true;
         }
+        let tier = self.prefs.quality_3d.tier(self.auto_tier).map(|t| t.0);
         self.toast(format!(
-            "3D spike spacing {}",
-            crate::settings::spike_spacing_text(next)
+            "3D spike spacing: {}",
+            crate::settings::spike_spacing_text(next, tier, self.spike_at())
         ));
     }
 

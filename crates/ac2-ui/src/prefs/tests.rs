@@ -283,23 +283,30 @@ fn spike_spacing_round_trip() {
     use ac2_scene::spectrograph_3d::SpikeSpacing;
     let mut p = UiPrefs::default();
     assert_eq!(p.spike_spacing, SpikeSpacing::Normal);
-    assert!(!p.to_toml().contains("spike_spacing"));
-    for s in [
-        SpikeSpacing::Tightest,
-        SpikeSpacing::Tight,
-        SpikeSpacing::Loose,
-        SpikeSpacing::Loosest,
+    assert!(!p.to_toml().contains("spike_count"));
+    for (s, file) in [
+        (SpikeSpacing::X16, "x16"),
+        (SpikeSpacing::X8, "x8"),
+        (SpikeSpacing::X4, "x4"),
+        (SpikeSpacing::X2, "x2"),
+        (SpikeSpacing::Half, "half"),
+        (SpikeSpacing::Quarter, "quarter"),
     ] {
         p.spike_spacing = s;
         let text = p.to_toml();
         assert!(
-            text.contains(&format!("spike_spacing = \"{}\"", s.name())),
+            text.contains(&format!("spike_count = \"{file}\"")),
             "{text}"
         );
         assert_eq!(UiPrefs::from_toml(&text), Ok(p.clone()));
     }
-    assert!(UiPrefs::from_toml("spike_spacing = \"normal\"\n").is_err());
-    assert!(UiPrefs::from_toml("spike_spacing = \"sparse\"\n").is_err());
+    assert!(UiPrefs::from_toml("spike_count = \"normal\"\n").is_err());
+    assert!(UiPrefs::from_toml("spike_count = \"tightest\"\n").is_err());
+    // The setting by its old name is an unknown setting: ignored, the spacing normal.
+    assert_eq!(
+        UiPrefs::from_toml("spike_spacing = \"tightest\"\n").map(|p| p.spike_spacing),
+        Ok(SpikeSpacing::Normal)
+    );
 }
 
 #[test]

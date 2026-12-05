@@ -317,25 +317,30 @@ fn k_steps_the_spike_spacing_in_3d_only() {
     assert_eq!(t.st.prefs.spike_spacing, S::Normal);
     t.st.prefs_dirty = false;
     t.key("Shift+K");
-    assert_eq!(t.st.prefs.spike_spacing, S::Tight);
+    assert_eq!(t.st.prefs.spike_spacing, S::X2);
     assert!(t.st.prefs_dirty);
     assert_eq!(
         t.last_toast(),
-        "3D spike spacing tight: 2× the spikes, more GPU time"
+        "3D spike spacing: 2× the spikes, more GPU time"
     );
-    t.key("Shift+K");
-    t.key("Shift+K");
-    assert_eq!(t.st.prefs.spike_spacing, S::Tightest);
+    for _ in 0..5 {
+        t.key("Shift+K");
+    }
+    assert_eq!(t.st.prefs.spike_spacing, S::X16, "held at the tight end");
+    assert_eq!(
+        t.last_toast(),
+        "3D spike spacing: 16× the spikes, more GPU time"
+    );
     t.st.prefs_dirty = false;
     let cam = camera(&t);
     t.key("K");
-    assert_eq!(t.st.prefs.spike_spacing, S::Tight);
-    for _ in 0..5 {
+    assert_eq!(t.st.prefs.spike_spacing, S::X8);
+    for _ in 0..7 {
         t.key("K");
     }
-    assert_eq!(t.st.prefs.spike_spacing, S::Loosest);
+    assert_eq!(t.st.prefs.spike_spacing, S::Quarter);
     assert!(t.st.prefs_dirty);
-    assert_eq!(t.last_toast(), "3D spike spacing loosest: ¼ the spikes");
+    assert_eq!(t.last_toast(), "3D spike spacing: ¼ the spikes");
     // The camera is untouched.
     assert_eq!(camera(&t), cam);
     // Back on the 2D spectrum, the keys are not the spacing's.
@@ -343,12 +348,53 @@ fn k_steps_the_spike_spacing_in_3d_only() {
     assert_eq!(t.st.cam3d_target(), None);
     t.key("Shift+K");
     t.key("K");
-    assert_eq!(t.st.prefs.spike_spacing, S::Loosest);
+    assert_eq!(t.st.prefs.spike_spacing, S::Quarter);
     // Nor on a GPU without the 3D view.
     t.key("Shift+G");
     t.st.auto_tier = None;
     t.key("Shift+K");
-    assert_eq!(t.st.prefs.spike_spacing, S::Loosest);
+    assert_eq!(t.st.prefs.spike_spacing, S::Quarter);
+}
+
+/// A step that draws no tighter where it is drawn says so: the lighter tiers stop at 4×,
+/// and on a 10 s history a row is already one slot at 8×, so 16× is finer in frequency
+/// only.
+#[test]
+fn a_step_held_back_says_so_in_its_toast() {
+    use ac2_scene::primitives::SkylineTier;
+    use ac2_scene::spectrograph_3d::{GridAt, SpikeSpacing as S};
+    let mut t = on_3d();
+    assert_eq!(
+        t.st.spike_at(),
+        Some(GridAt {
+            slots: 900,
+            span_rows: None
+        })
+    );
+    t.st.prefs.spike_spacing = S::X8;
+    t.st.auto_tier = Some(SkylineTier::Lite);
+    t.key("Shift+K");
+    assert_eq!(t.st.prefs.spike_spacing, S::X16);
+    assert_eq!(
+        t.last_toast(),
+        "3D spike spacing: 16× the spikes: drawn as 4×, the most lite quality draws"
+    );
+    t.st.auto_tier = Some(SkylineTier::Full);
+    t.st.rig.folded.spectrographs.insert(
+        MeasId(2),
+        ac2_scene::spectrograph::SpectrographHistory::new(10),
+    );
+    for _ in 0..3 {
+        t.key("Shift+B");
+    }
+    assert_eq!(t.st.spike_at().map(|a| a.slots), Some(300));
+    t.key("K");
+    t.key("Shift+K");
+    assert_eq!(
+        t.last_toast(),
+        "3D spike spacing: 16× the spikes, more GPU time; finer in frequency only, a row is \
+         already one history slot"
+    );
 }
 
 /// The smoothing presets and Off act on the 3D view's measurement (its next rows come

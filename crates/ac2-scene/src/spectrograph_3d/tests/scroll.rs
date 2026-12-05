@@ -100,7 +100,7 @@ impl Sim {
         }
     }
 
-    /// Runs the app's scroll at the tightest spacing of the full tier over 30 s (5 slots a
+    /// Runs the app's scroll at 4× spacing on the full tier over 30 s (5 slots a
     /// row), the scene's way: both channels drawn on the first one's axis.
     fn run(&self, run: Run) -> Trace {
         let g = log_bins();
@@ -113,7 +113,7 @@ impl Sim {
         let mut clock = ScrollClock::default();
         let mut tr = Trace::default();
         let (mut i, mut mi) = (0u64, 0u64);
-        let tier = (SkylineTier::Full, SpikeSpacing::Tightest);
+        let tier = (SkylineTier::Full, SpikeSpacing::X4);
         for p in 1..(SECONDS / PASS_S) as u64 {
             let now = p as f64 * PASS_S;
             while self.arrival_s(i) <= now.min(run.stop_s) {

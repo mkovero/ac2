@@ -468,6 +468,7 @@ fn display_page(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome, msg: &m
             spec_ease: st.prefs.spec_ease,
             quality_3d: st.prefs.quality_3d,
             spike_spacing: st.prefs.spike_spacing,
+            spike_at: st.spike_at(),
             invert_drag_3d: st.prefs.invert_drag_3d,
             auto_tier: st.auto_tier,
             plate_background: st.prefs.plate_background,

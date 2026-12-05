@@ -436,4 +436,49 @@ fn spectrograph_3d_view_with_a_full_history() {
         sky.cols(),
         sky.rows(),
     );
+    // The tightest step, with the pointer hovering mid-picture: the pick walks the grid
+    // every frame.
+    let tightest = ac2_scene::spectrograph_3d::SpikeSpacing::X16;
+    let mut sky16 = Skyline::default();
+    let rebuild_16 = time(5, || {
+        sky16 = Skyline::default();
+        sky16.update(&h, full, SkylineTier::Full, tightest);
+    });
+    let input16 = || Spectrograph3dInput {
+        skyline: &sky16,
+        ..input(1.5)
+    };
+    let hover = ViewState {
+        pointer_3d: Some(ac2_scene::spectrograph_3d::Pointer3d {
+            pos: [960.0, 600.0],
+            px_per_pt: 1.0,
+        }),
+        ..ViewState::default()
+    };
+    let still = time(20, || {
+        std::hint::black_box(spectrograph_3d_scene(
+            &[],
+            &Status::default(),
+            Ok(&input16()),
+            &view,
+            &theme,
+            FULL_HD,
+        ));
+    });
+    let hovered = time(20, || {
+        std::hint::black_box(spectrograph_3d_scene(
+            &[],
+            &Status::default(),
+            Ok(&input16()),
+            &hover,
+            &theme,
+            FULL_HD,
+        ));
+    });
+    eprintln!(
+        "3D spectrograph at 16x, {} columns x {} rows: skyline rebuild {rebuild_16:?}; \
+         scene {still:?}, with the pointer hovering {hovered:?}",
+        sky16.cols(),
+        sky16.rows(),
+    );
 }

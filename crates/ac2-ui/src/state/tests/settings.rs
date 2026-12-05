@@ -417,7 +417,7 @@ fn display_page_changes_apply_at_once_and_are_remembered() {
     t.key("Right");
     assert_eq!(
         t.st.prefs.spike_spacing,
-        ac2_scene::spectrograph_3d::SpikeSpacing::Loose
+        ac2_scene::spectrograph_3d::SpikeSpacing::Half
     );
     assert!(t.st.prefs_dirty);
     t.key("Left");

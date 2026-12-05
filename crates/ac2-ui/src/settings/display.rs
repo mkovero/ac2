@@ -342,16 +342,47 @@ pub fn quality_3d_text(
     }
 }
 
-/// What the 3D spike spacing setting says, on the Display page and in its toast: the step
-/// and, off the normal one, how many spikes it draws; a tighter step costs GPU time.
-pub fn spike_spacing_text(s: ac2_scene::spectrograph_3d::SpikeSpacing) -> &'static str {
-    use ac2_scene::spectrograph_3d::SpikeSpacing;
-    match s {
-        SpikeSpacing::Tightest => "tightest: 4× the spikes, more GPU time",
-        SpikeSpacing::Tight => "tight: 2× the spikes, more GPU time",
-        SpikeSpacing::Normal => "normal",
-        SpikeSpacing::Loose => "loose: ½ the spikes",
-        SpikeSpacing::Loosest => "loosest: ¼ the spikes",
+/// What the 3D spike spacing setting says, on the Display page and in its toast: the
+/// spike count against the normal step, the GPU time a tighter one costs, and what holds it
+/// back where it is drawn — on `tier` (`None`: no 3D view on this GPU), at `at` (the
+/// focused 3D view's history and span; `None`: none) — so a step that draws no tighter
+/// says so.
+pub fn spike_spacing_text(
+    s: ac2_scene::spectrograph_3d::SpikeSpacing,
+    tier: Option<ac2_scene::primitives::SkylineTier>,
+    at: Option<ac2_scene::spectrograph_3d::GridAt>,
+) -> String {
+    use ac2_scene::spectrograph_3d::{Held, SpikeSpacing, held, tier_name};
+    let count = match s {
+        SpikeSpacing::Normal => return "normal".into(),
+        SpikeSpacing::Half | SpikeSpacing::Quarter => return format!("{} the spikes", s.name()),
+        _ => format!("{} the spikes", s.name()),
+    };
+    match tier.and_then(|t| Some((t, held(s, t, at)?))) {
+        Some((t, Held::Tier(d))) => {
+            format!(
+                "{count}: drawn as {}, the most {} quality draws",
+                d.name(),
+                tier_name(t)
+            )
+        }
+        Some((_, Held::Same(d))) => {
+            format!(
+                "{count}: drawn as {} here, no finer in time or frequency",
+                d.name()
+            )
+        }
+        Some((_, Held::Time { k: 1 })) => format!(
+            "{count}, more GPU time; finer in frequency only, a row is already one history slot"
+        ),
+        Some((_, Held::Time { .. })) => {
+            format!("{count}, more GPU time; finer in frequency only here")
+        }
+        Some((_, Held::Frequency)) => format!(
+            "{count}, more GPU time; finer in time only, the columns are already the \
+             spectrograph's own rows"
+        ),
+        None => format!("{count}, more GPU time"),
     }
 }
 
@@ -369,6 +400,8 @@ pub struct DisplaySwitches {
     pub spec_ease: bool,
     pub quality_3d: ac2_scene::spectrograph_3d::Quality,
     pub spike_spacing: ac2_scene::spectrograph_3d::SpikeSpacing,
+    /// Where the focused 3D view draws its spikes, when one is focused.
+    pub spike_at: Option<ac2_scene::spectrograph_3d::GridAt>,
     pub invert_drag_3d: bool,
     /// The tier the GPU gets when the quality is auto.
     pub auto_tier: Option<ac2_scene::primitives::SkylineTier>,
@@ -421,7 +454,11 @@ pub fn display_rows(
                 DisplayRow::LeqScale => shared_scale_text(switches.shared_scale).into(),
                 DisplayRow::SpectrumGlide => spec_ease_text(switches.spec_ease).into(),
                 DisplayRow::Quality3d => quality_3d_text(switches.quality_3d, switches.auto_tier),
-                DisplayRow::SpikeSpacing3d => spike_spacing_text(switches.spike_spacing).into(),
+                DisplayRow::SpikeSpacing3d => spike_spacing_text(
+                    switches.spike_spacing,
+                    switches.quality_3d.tier(switches.auto_tier).map(|t| t.0),
+                    switches.spike_at,
+                ),
                 DisplayRow::InvertDrag3d => invert_drag_3d_text(switches.invert_drag_3d).into(),
                 DisplayRow::DistortionUnit => match views.distortion_unit {
                     DistortionUnit::Db => "dB re fundamental".into(),

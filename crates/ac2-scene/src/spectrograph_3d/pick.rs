@@ -77,40 +77,47 @@ pub fn pick(f: &PickFrame, sk: &Skyline, at: Pointer3d) -> Option<Picked> {
     let mut near: Option<(f32, f32, f64, usize, usize)> = None;
     for j in 0..rows {
         let Some(row) = sk.row_back(j) else { continue };
-        for (col, &v) in row.iter().enumerate().take(cols) {
-            let Some((foot, tip)) = spike(f, cols, rows, col, j, v) else {
-                continue;
-            };
-            let (Some(a), Some(b)) = (pj.point(foot), pj.point(tip)) else {
-                continue;
-            };
-            let d = to_segment(pos, a, b);
-            if d > PICK_PX {
+        let row = &row[..cols.min(row.len())];
+        for (b, block) in row.chunks(BLOCK).enumerate() {
+            if block_far(f, &pj, (cols, rows), (b * BLOCK, block, j), pos) {
                 continue;
             }
-            let w = f.view_proj.clip(foot)[3];
-            let next = [foot[0] + 2.0 * FLOOR_HALF_W / cols as f64, foot[1], foot[2]];
-            if let Some(nb) = pj.point(next)
-                && d <= look.half_width(dist(a, nb)) + COVER_PAD / look.scale
-            {
-                let n = level(f, v);
-                let light = look.light(n, foot, w, along(pos, a, b), dist(a, b));
-                // Two spikes in one step of the renderer's 8-bit level target show one colour.
-                let n = (n * 255.0).round() as u8;
-                let better = on.is_none_or(|(bn, bl, bw, _, _)| {
-                    n > bn || (n == bn && (light > bl || (light == bl && w < bw)))
+            for (i, &v) in block.iter().enumerate() {
+                let col = b * BLOCK + i;
+                let Some((foot, tip)) = spike(f, cols, rows, col, j, v) else {
+                    continue;
+                };
+                let (Some(a), Some(b)) = (pj.point(foot), pj.point(tip)) else {
+                    continue;
+                };
+                let d = to_segment(pos, a, b);
+                if d > PICK_PX {
+                    continue;
+                }
+                let w = f.view_proj.clip(foot)[3];
+                let next = [foot[0] + 2.0 * FLOOR_HALF_W / cols as f64, foot[1], foot[2]];
+                if let Some(nb) = pj.point(next)
+                    && d <= look.half_width(dist(a, nb)) + COVER_PAD / look.scale
+                {
+                    let n = level(f, v);
+                    let light = look.light(n, foot, w, along(pos, a, b), dist(a, b));
+                    // Two spikes in one step of the renderer's 8-bit level target show one colour.
+                    let n = (n * 255.0).round() as u8;
+                    let better = on.is_none_or(|(bn, bl, bw, _, _)| {
+                        n > bn || (n == bn && (light > bl || (light == bl && w < bw)))
+                    });
+                    if better {
+                        on = Some((n, light, w, col, j));
+                    }
+                }
+                let t = dist(pos, b);
+                let better = near.is_none_or(|(bd, bt, bw, _, _)| {
+                    d < bd - TIE_PX
+                        || (d <= bd + TIE_PX && (t < bt - TIE_PX || (t <= bt + TIE_PX && w < bw)))
                 });
                 if better {
-                    on = Some((n, light, w, col, j));
+                    near = Some((d, t, w, col, j));
                 }
-            }
-            let t = dist(pos, b);
-            let better = near.is_none_or(|(bd, bt, bw, _, _)| {
-                d < bd - TIE_PX
-                    || (d <= bd + TIE_PX && (t < bt - TIE_PX || (t <= bt + TIE_PX && w < bw)))
-            });
-            if better {
-                near = Some((d, t, w, col, j));
             }
         }
     }
@@ -125,6 +132,63 @@ pub fn pick(f: &PickFrame, sk: &Skyline, at: Pointer3d) -> Option<Picked> {
         at_s: sk.newest_end_s()? - before_s,
         cell: (col, j),
     })
+}
+
+/// Columns a pick tests together: every spike of a block stands inside one box, whose
+/// projection is a handful of points against the block's two each a spike.
+const BLOCK: usize = 16;
+
+/// Whether every spike of `block` (its first column `col0`, `j` rows back, in a skyline of
+/// `cols` × `rows`) is surely farther than [`PICK_PX`] from `pos`. The spikes stand inside
+/// the box over the block's cells (the scatter keeps each inside its cell) up to the
+/// tallest; with the whole box before the eye its projection lies within its corners'
+/// projected hull, so a pointer that far from the corners' bounds is that far from every
+/// spike. A box reaching behind the eye is never ruled out. The pick walks every cell of a
+/// grid of up to 768 × 576 while the pointer hovers, every frame: most blocks are ruled
+/// out here at four projections' cost a column less.
+fn block_far(
+    f: &PickFrame,
+    pj: &Projector,
+    (cols, rows): (usize, usize),
+    (col0, block, j): (usize, &[f32], usize),
+    pos: [f32; 2],
+) -> bool {
+    let top = block
+        .iter()
+        .filter(|v| v.is_finite())
+        .fold(f32::NEG_INFINITY, |a, &v| a.max(v));
+    if !top.is_finite() {
+        return true;
+    }
+    let n = super::spike_height(f64::from(top), f.range[0], f.range[1]);
+    if n <= 0.0 {
+        return true;
+    }
+    let pitch = 2.0 * FLOOR_HALF_W / cols.max(1) as f64;
+    let depth = FLOOR_DEPTH / rows.max(1) as f64;
+    let z = j as f64 + f64::from(f.phase);
+    let (x0, x1) = (
+        -FLOOR_HALF_W + col0 as f64 * pitch,
+        -FLOOR_HALF_W + (col0 + block.len()) as f64 * pitch,
+    );
+    let (z0, z1) = ((z - 0.5) * depth, (z + 0.5) * depth);
+    let (mut lo, mut hi) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]);
+    for x in [x0, x1] {
+        for y in [0.0, MAX_HEIGHT * n] {
+            for z in [z0, z1] {
+                let Some(p) = pj.point([x, y, z]) else {
+                    return false;
+                };
+                for a in 0..2 {
+                    lo[a] = lo[a].min(p[a]);
+                    hi[a] = hi[a].max(p[a]);
+                }
+            }
+        }
+    }
+    // A pixel's slack over the f32 rounding of the corners.
+    let reach = PICK_PX + 1.0;
+    (0..2).any(|a| pos[a] < lo[a] - reach || pos[a] > hi[a] + reach)
 }
 
 /// The level `v` (as stored) of a spike as a share of the picture's level range, as its

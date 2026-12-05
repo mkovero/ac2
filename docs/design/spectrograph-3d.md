@@ -423,11 +423,17 @@ list already says which curves a pane draws.
 - **Quality** is this machine's, not the wire's: Settings › Display › *3D quality*: Auto
   (default) / Full / Lite / Bare, in `ui.toml`. A forced tier is named in the caption.
 - **Spike spacing**, also this machine's: Settings › Display › *3D spike spacing*,
-  Tightest / Tight / Normal (default) / Loose / Loosest, in `ui.toml` (`spike_spacing`);
+  named by spike count against normal — 16× / 8× / 4× / 2× / normal (default) / ½ / ¼ —
+  in `ui.toml` (`spike_count = "x16"` … `"quarter"`, absent for normal);
   `K` / `Shift+K` step it looser / tighter in the 3D view (the spectrum's smoothing
-  coarser / finer keys). It scales `grid(tier, spacing)` by 2, √2, 1, 1/√2, ½ a
-  side, so the cell keeps its shape and the tightest is bounded at 4× the tier's fill; the
-  skyline keys on it and rebuilds on a change.
+  coarser / finer keys). It scales `grid(tier, spacing)` by 4, 2√2, 2, √2, 1, 1/√2, ½ a
+  side, so the cell keeps its shape; the skyline keys on it and rebuilds on a change.
+  Limits, each named in the toast and the Settings row when it holds a step back
+  (`spectrograph_3d::held`): Lite and Bare stop at 4× (their GPUs' budget, four times the
+  tier's fill); a row is whole history slots, at least one, so a short history's time axis
+  stops before the grid's; past 4× the columns stop at the spectrograph rows within the
+  span (a narrower column would repeat a row), never fewer than 4×'s. Full's 16× is
+  768 × 384, a ring under 768 × 600 texels and under 450 000 spikes a skyline.
 
 ## Performance
 

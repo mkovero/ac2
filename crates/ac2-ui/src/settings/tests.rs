@@ -108,6 +108,7 @@ fn display_and_recording_texts() {
         spec_ease: false,
         quality_3d: ac2_scene::spectrograph_3d::Quality::Auto,
         spike_spacing: ac2_scene::spectrograph_3d::SpikeSpacing::Normal,
+        spike_at: None,
         invert_drag_3d: true,
         auto_tier: Some(ac2_scene::primitives::SkylineTier::Lite),
         plate_background: ac2_scene::plate::PlateBackground::Solid,
