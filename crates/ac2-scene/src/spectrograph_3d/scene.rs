@@ -26,10 +26,11 @@ pub struct Spectrograph3dInput<'a> {
     /// How much the axis decorations show, 0 … 1 ([`AxesReveal::alpha`]); what the tier
     /// in `view.chrome` would show, faded. An exported picture shows them whole (1).
     pub axes: f32,
-    /// How many history slots past the end of the newest slot the time axis stands
-    /// ([`Skyline::drawn`], [`SpectrographHistory::lead_slots`]); 0 draws the rows at
+    /// The audio time, s, the time axis stands at (the scroll clock's position): both
+    /// channels' rows are drawn on it, each from its own history
+    /// ([`SpectrographHistory::lead_slots`], [`Skyline::drawn`]). `None` draws the rows at
     /// their places (scroll off, an exported picture).
-    pub lead_slots: f64,
+    pub axis_s: Option<f64>,
     /// A second channel drawn mirrored below the floor ([`super::mirror`]); `None` draws
     /// this one alone. Cursor, pick and tracked peaks stay with this one.
     pub mirror: Option<Mirror3dInput<'a>>,
@@ -638,7 +639,7 @@ pub fn spectrograph_3d_scene(
                 ));
             } else {
                 let off = s.offset_db;
-                let drawn = sk.drawn(s.lead_slots);
+                let drawn = sk.drawn(s.history.lead_slots(s.axis_s));
                 pick = Some(super::PickFrame {
                     view_proj: vp,
                     plot,
@@ -675,7 +676,7 @@ pub fn spectrograph_3d_scene(
                     mirror: s
                         .mirror
                         .as_ref()
-                        .and_then(|m| m.rows(range, s.history.axis_s(s.lead_slots))),
+                        .and_then(|m| m.rows(range, s.history.drawn_axis_s(s.axis_s))),
                 });
                 if s.tier.bloom_taps().is_some() {
                     c.data.glows.push(SkylineGlow {
@@ -700,7 +701,7 @@ pub fn spectrograph_3d_scene(
                     &mut c,
                     &pj,
                     s.skyline,
-                    s.skyline.drawn(s.lead_slots),
+                    s.skyline.drawn(s.history.lead_slots(s.axis_s)),
                     peaks,
                     t.offset_db,
                     (t.scale, t.quantity),

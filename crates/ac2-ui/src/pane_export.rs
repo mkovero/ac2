@@ -93,7 +93,7 @@ impl crate::App {
                 (ac2_scene::primitives::SkylineTier::Full, false),
                 // An export is a documented picture: its axes are read, not revealed, and
                 // its rows stand where the data puts them.
-                (1.0, 0.0),
+                (1.0, None),
                 &st.scene_theme(),
                 ac2_scene::primitives::Viewport::new(size[0], size[1]),
                 crate::view::now(),

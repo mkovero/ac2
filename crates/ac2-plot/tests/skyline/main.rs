@@ -791,7 +791,7 @@ fn bench_frame_cost() {
                     tier,
                     tier_forced: false,
                     axes: 1.0,
-                    lead_slots: 0.0,
+                    axis_s: None,
                     mirror: None,
                 };
                 let sc = spectrograph_3d_scene(

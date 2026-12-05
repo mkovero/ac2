@@ -66,7 +66,7 @@ fn scene_under(
         tier: SkylineTier::Full,
         tier_forced: false,
         axes: 1.0,
-        lead_slots: 0.0,
+        axis_s: None,
         mirror: lower.map(|(h, s)| Mirror3dInput {
             key: LOWER,
             history: h,

@@ -144,15 +144,15 @@ pub struct PaneSkylines {
 /// compared into it if any ([`AppState::lake_mirror`]): `skylines` (kept by the caller
 /// across frames) are brought up to their histories first.
 /// `tier` is how it is drawn and whether Settings forced it; `motion` how much its axis
-/// decorations show and how many history slots past the newest its time axis stands
-/// ([`AppState::scroll_lead`]; an export: 1 and 0).
+/// decorations show and the audio time its time axis stands at
+/// ([`AppState::scroll_axis_s`]; an export: 1 and `None`, the rows at their places).
 #[allow(clippy::too_many_arguments)]
 pub fn spectrograph_3d(
     st: &AppState,
     pane: PaneId,
     skylines: &mut PaneSkylines,
     tier: (SkylineTier, bool),
-    (axes, lead_slots): (f32, f64),
+    (axes, axis_s): (f32, Option<f64>),
     theme: &Theme,
     size: Viewport,
     now: Now,
@@ -212,7 +212,7 @@ pub fn spectrograph_3d(
             tier: tier.0,
             tier_forced: tier.1,
             axes,
-            lead_slots,
+            axis_s,
             mirror,
         }
     });

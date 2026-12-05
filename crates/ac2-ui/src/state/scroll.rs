@@ -28,20 +28,26 @@ impl AppState {
     /// places) with the scroll off (Settings › Display, "jumps to each new frame"), or
     /// without a history.
     pub fn scroll_lead(&self, pane: PaneId, now: Instant) -> f64 {
-        if !self.prefs.spec_ease {
-            return 0.0;
-        }
         // A hidden measurement's view draws no rows.
         let Some(m) = self.pane_meas(pane).filter(|m| !self.meas_hidden(m)) else {
             return 0.0;
         };
-        match (
-            self.rig.folded.scroll.get(&m.id),
-            self.rig.folded.spectrographs.get(&m.id),
-        ) {
-            (Some(c), Some(h)) => h.lead_slots(c.position_s(now)),
-            _ => 0.0,
+        match self.rig.folded.spectrographs.get(&m.id) {
+            Some(h) => h.lead_slots(self.scroll_axis_s(pane, now)),
+            None => 0.0,
         }
+    }
+
+    /// The audio time, s, pane `pane`'s spectrograph time axis stands at `now`
+    /// ([`ac2_scene::scroll_clock::ScrollClock::position_s`]): every history drawn in the
+    /// pane (the 3D view's mirror too) is placed on it. `None` with the scroll off, or
+    /// before a frame: the rows then stand at their places.
+    pub fn scroll_axis_s(&self, pane: PaneId, now: Instant) -> Option<f64> {
+        if !self.prefs.spec_ease {
+            return None;
+        }
+        let m = self.pane_meas(pane).filter(|m| !self.meas_hidden(m))?;
+        self.rig.folded.scroll.get(&m.id)?.position_s(now)
     }
 
     /// Audio time at the end of the newest frame's slot in pane `pane`'s spectrograph

@@ -416,8 +416,8 @@ impl SpectrographHistory {
     }
 
     /// The audio time, s, the time axis stands at when drawn `lead_slots` past the end of
-    /// the newest slot: [`Self::lead_slots`]'s inverse, so a second history on the same
-    /// stream is drawn on the same axis. `None` without frames.
+    /// the newest slot: [`Self::lead_slots`]'s inverse within its bounds. `None` without
+    /// frames.
     pub fn axis_s(&self, lead_slots: f64) -> Option<f64> {
         let n = self.newest?;
         let lead = if lead_slots.is_finite() {
@@ -426,6 +426,16 @@ impl SpectrographHistory {
             0.0
         };
         Some(((n + 1) as f64 + lead) * self.slot_s())
+    }
+
+    /// Where this history's rows are drawn with the time axis at audio time `at_s`, s:
+    /// `at_s` within [`LEAD_SLOTS`] of the newest slot's end. A second history drawn beside
+    /// this one (the 3D view's mirror) stands on it, so it is where this one's rows are
+    /// also when they wait past their newest frame. `None` (rows at their places) stays
+    /// `None`; without frames, `at_s` as given.
+    pub fn drawn_axis_s(&self, at_s: Option<f64>) -> Option<f64> {
+        let at = at_s.filter(|a| a.is_finite())?;
+        self.axis_s(self.lead_slots(Some(at))).or(Some(at))
     }
 
     /// The level at `hz`, `before_s` seconds before the newest frame; `None` outside the

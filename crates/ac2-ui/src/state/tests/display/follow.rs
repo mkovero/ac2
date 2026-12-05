@@ -460,7 +460,7 @@ fn a_step_in_the_3d_view_moves_the_skyline_heights() {
             p,
             &mut sky,
             (ac2_scene::primitives::SkylineTier::Full, false),
-            (0.0, 0.0),
+            (0.0, None),
             &Theme::dark(),
             Viewport::new(800.0, 500.0),
             now(),

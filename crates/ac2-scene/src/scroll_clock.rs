@@ -26,9 +26,11 @@
 use std::collections::VecDeque;
 use std::time::Instant;
 
-/// Frames over which the latest arrival is remembered: about two seconds at the 60 frames
-/// a second the daemon publishes, enough for the hand-off's beat against the analysis
-/// blocks to come back to its latest phase several times.
+/// Frames over which the earliest arrival is remembered, counted in frames so the window
+/// holds as many phases of the hand-off's beat against the analysis blocks at any frame
+/// rate, enough for its earliest to come back several times. In time it is 120 frame
+/// periods: 2 s at 60 frames a second, 11.5 s at a 96 ms hop. An early frame stays the
+/// earliest that long; the axis it moved on is out by no more than the arrivals' spread.
 pub const WINDOW: usize = 120;
 /// Fastest change of the offset, seconds per second: the axis runs between 0.95 and 1.05
 /// times real time while it settles.

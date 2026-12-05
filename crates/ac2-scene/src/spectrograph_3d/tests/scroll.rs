@@ -34,6 +34,42 @@ struct Sim {
     late: Option<(u64, f64)>,
 }
 
+/// A second measurement drawn mirrored.
+#[derive(Clone, Copy, Debug)]
+struct Mirror {
+    /// Its frames end this much later than the first channel's.
+    shift_s: f64,
+    /// Its history's length, s.
+    span_s: u32,
+}
+
+/// How a run goes besides the frames.
+#[derive(Clone, Copy, Debug)]
+struct Run {
+    mirror: Option<Mirror>,
+    /// Settings › Display: the scroll on.
+    scroll: bool,
+    /// No frame of the first channel, or of the mirror, arrives after these, s.
+    stop_s: f64,
+    mirror_stop_s: f64,
+}
+
+impl Run {
+    const PLAIN: Run = Run {
+        mirror: None,
+        scroll: true,
+        stop_s: f64::INFINITY,
+        mirror_stop_s: f64::INFINITY,
+    };
+
+    fn mirrored(shift_s: f64, span_s: u32) -> Run {
+        Run {
+            mirror: Some(Mirror { shift_s, span_s }),
+            ..Run::PLAIN
+        }
+    }
+}
+
 /// Audio time of the first frame, s: an hour into a session.
 const AUDIO0: f64 = 3600.0123;
 const SECONDS: f64 = 60.0;
@@ -47,8 +83,11 @@ struct Trace {
     pos: Vec<f64>,
     rows: Vec<f64>,
     mirror_rows: Vec<f64>,
+    /// Where the mirror's rows stand at their places (lead 0).
+    mirror_placed: Vec<f64>,
     flat: Vec<f64>,
     row_s: f64,
+    mirror_row_s: f64,
 }
 
 impl Sim {
@@ -62,14 +101,14 @@ impl Sim {
     }
 
     /// Runs the app's scroll at the tightest spacing of the full tier over 30 s (5 slots a
-    /// row); with `mirror_shift`, a second measurement on the stream whose frames end
-    /// that much later is drawn mirrored.
-    fn run(&self, mirror_shift: Option<f64>) -> Trace {
+    /// row), the scene's way: both channels drawn on the first one's axis.
+    fn run(&self, run: Run) -> Trace {
         let g = log_bins();
         let t0 = Instant::now();
         let at = |s: f64| t0 + Duration::from_secs_f64(s);
         let (mut feed, mut mfeed) = (Feed::new(&g), Feed::new(&g));
-        let (mut h, mut mh) = (SpectrographHistory::new(30), SpectrographHistory::new(30));
+        let span = run.mirror.map_or(30, |m| m.span_s);
+        let (mut h, mut mh) = (SpectrographHistory::new(30), SpectrographHistory::new(span));
         let (mut sk, mut msk) = (Skyline::default(), Skyline::default());
         let mut clock = ScrollClock::default();
         let mut tr = Trace::default();
@@ -77,33 +116,38 @@ impl Sim {
         let tier = (SkylineTier::Full, SpikeSpacing::Tightest);
         for p in 1..(SECONDS / PASS_S) as u64 {
             let now = p as f64 * PASS_S;
-            while self.arrival_s(i) <= now {
+            while self.arrival_s(i) <= now.min(run.stop_s) {
                 let audio = AUDIO0 + i as f64 * self.hop_s;
                 feed.push_at(&mut h, (audio * 1e9) as u64, -20.0);
-                clock.observe(at(self.arrival_s(i)), audio);
+                if run.scroll {
+                    clock.observe(at(self.arrival_s(i)), audio);
+                }
                 i += 1;
             }
-            if let Some(shift) = mirror_shift {
-                while self.arrival_s(mi) + shift <= now {
-                    let audio = AUDIO0 + mi as f64 * self.hop_s + shift;
+            if let Some(m) = run.mirror {
+                while self.arrival_s(mi) + m.shift_s <= now.min(run.mirror_stop_s) {
+                    let audio = AUDIO0 + mi as f64 * self.hop_s + m.shift_s;
                     mfeed.push_at(&mut mh, (audio * 1e9) as u64, -20.0);
                     mi += 1;
                 }
             }
-            let Some(pos) = clock.position_s(at(now)) else {
+            if h.is_empty() {
                 continue;
-            };
-            let lead = h.lead_slots(Some(pos));
+            }
+            // The app's `scroll_axis_s`: `None` with the scroll off.
+            let axis = clock.position_s(at(now));
+            let lead = h.lead_slots(axis);
             sk.update(&h, full_range(), tier.0, tier.1);
             let d = sk.drawn(lead);
             tr.row_s = sk.row_s();
             tr.t.push(now);
-            tr.pos.push(pos);
+            tr.pos.push(axis.unwrap_or(f64::NAN));
             tr.rows.push(f64::from(d.newest_id) + f64::from(d.phase));
             tr.flat
                 .push(h.newest_slot().expect("frames") as f64 + 1.0 + lead);
-            if mirror_shift.is_some() {
+            if run.mirror.is_some() {
                 msk.update(&mh, full_range(), tier.0, tier.1);
+                tr.mirror_row_s = msk.row_s();
                 let m = Mirror3dInput {
                     key: TraceKey::Live(MeasId(2)),
                     history: &mh,
@@ -111,11 +155,12 @@ impl Sim {
                     name: "R".into(),
                     offset_db: 0.0,
                 };
-                // As the scene asks it: on the first channel's axis.
-                let r = m
-                    .rows(full_range(), h.axis_s(lead))
-                    .map_or(f64::NAN, |r| f64::from(r.newest_id) + f64::from(r.phase));
-                tr.mirror_rows.push(r);
+                let row = |r: Option<SkylineMirror>| {
+                    r.map_or(f64::NAN, |r| f64::from(r.newest_id) + f64::from(r.phase))
+                };
+                tr.mirror_rows
+                    .push(row(m.rows(full_range(), h.drawn_axis_s(axis))));
+                tr.mirror_placed.push(row(m.rows(full_range(), None)));
             }
         }
         tr
@@ -154,7 +199,7 @@ fn the_rows_move_with_the_axis_whatever_the_hop() {
             arrival,
             late: None,
         }
-        .run(None);
+        .run(Run::PLAIN);
         let what = format!("hop {hop} s, {arrival:?}");
         // Rows against the axis: no slot or row rounding shows.
         let off: Vec<f64> = tr
@@ -189,7 +234,7 @@ fn only_a_late_frame_makes_the_axis_wait() {
         arrival: Arrival::Jitter(0.001),
         late: Some((300, 0.070)),
     };
-    let tr = sim.run(None);
+    let tr = sim.run(Run::PLAIN);
     let late_at = sim.arrival_s(300);
     let d = departures(&tr.pos, PASS_S);
     for (n, x) in d.iter().enumerate() {
@@ -204,28 +249,114 @@ fn only_a_late_frame_makes_the_axis_wait() {
     }
 }
 
+const JITTERED: Sim = Sim {
+    hop_s: HOP_S,
+    arrival: Arrival::Jitter(0.0025),
+    late: None,
+};
+
+/// The passes from `from_s` on with a mirror drawn, as (pass, first channel's front row,
+/// mirror's), both in seconds of audio on the floor.
+fn mirrored(tr: &Trace, from_s: f64) -> Vec<(usize, f64, f64)> {
+    tr.rows
+        .iter()
+        .zip(&tr.mirror_rows)
+        .enumerate()
+        .filter(|(k, (_, m))| tr.t[*k] >= from_s && !m.is_nan())
+        .map(|(k, (r, m))| (k, r * tr.row_s, m * tr.mirror_row_s))
+        .collect()
+}
+
 /// A second measurement on the same stream, its frames half a hop after the first's: its
 /// mirrored rows stand at the same audio time as the first's at every pass, so they move
-/// with them and never jump a slot when a frame of either comes in.
+/// with them and never jump a slot when a frame of either comes in. The same with a
+/// mirror history of another length (other slots, other rows): the axis is in seconds,
+/// each history takes it in its own slots.
 #[test]
 fn the_mirror_moves_with_the_first_channel() {
-    let tr = Sim {
-        hop_s: HOP_S,
-        arrival: Arrival::Jitter(0.0025),
-        late: None,
-    }
-    .run(Some(HOP_S / 2.0));
-    let mut n = 0;
-    for (k, (r, m)) in tr.rows.iter().zip(&tr.mirror_rows).enumerate() {
+    for span in [30, 300] {
+        let tr = JITTERED.run(Run::mirrored(HOP_S / 2.0, span));
         // From the second frame on: the first alone leaves the axis waiting at its end.
-        if m.is_nan() || tr.t[k] < 0.25 {
-            continue;
+        let m = mirrored(&tr, 0.25);
+        assert!(m.len() > 3000, "{} passes with a mirror", m.len());
+        for (k, r, m) in m {
+            assert!(
+                (r - m).abs() < 1e-5,
+                "span {span} s, pass {k}: mirror at {m} s, first at {r} s"
+            );
         }
-        n += 1;
-        assert!(
-            (r - m).abs() < 1e-5,
-            "pass {k}: mirror at {m} rows, first at {r}"
-        );
+    }
+}
+
+/// With the scroll off both channels stand at their places, the mirror's by its own newest
+/// slot, at every pass.
+#[test]
+fn without_the_scroll_the_mirror_stands_at_its_places() {
+    let tr = JITTERED.run(Run {
+        scroll: false,
+        ..Run::mirrored(HOP_S / 2.0, 30)
+    });
+    let mut n = 0;
+    for (k, (m, placed)) in tr.mirror_rows.iter().zip(&tr.mirror_placed).enumerate() {
+        if !placed.is_nan() {
+            n += 1;
+            assert_eq!(m.to_bits(), placed.to_bits(), "pass {k}");
+        }
     }
     assert!(n > 3000, "{n} passes with a mirror");
+}
+
+/// The mirror's frames stop while the first channel's run on: its rows follow the axis to
+/// the farthest lead and wait there, as a stalled first channel's do; they never move
+/// back or jump.
+#[test]
+fn a_stopped_mirror_waits_at_the_farthest_lead() {
+    let stop = 30.0;
+    let tr = JITTERED.run(Run {
+        mirror_stop_s: stop,
+        ..Run::mirrored(HOP_S / 2.0, 30)
+    });
+    let m = mirrored(&tr, stop - 1.0);
+    let step = PASS_S + 2e-4;
+    for w in m.windows(2) {
+        let d = w[1].2 - w[0].2;
+        assert!(
+            (0.0..=step).contains(&d),
+            "pass {}: the mirror moved {d} s",
+            w[1].0
+        );
+    }
+    let waited = m
+        .iter()
+        .filter(|x| tr.t[x.0] > stop + 1.0)
+        .collect::<Vec<_>>();
+    assert!(waited.windows(2).all(|w| w[0].2 == w[1].2), "it waits");
+    // On the first channel's axis until it reached its own farthest lead.
+    for (k, r, mm) in &m {
+        if tr.t[*k] < stop {
+            assert!((r - mm).abs() < 1e-5, "pass {k}");
+        }
+    }
+}
+
+/// The first channel's frames stop while the mirror's run on: the axis waits at the first
+/// channel's reach, and so does every row of it. The mirror, newer than the axis, shows
+/// its newest frame at the front edge as it comes (its nearest lead), as with the scroll
+/// off: rows ahead of the axis have no place on the floor.
+#[test]
+fn a_stopped_first_channel_leaves_the_mirror_at_the_front() {
+    let stop = 30.0;
+    let tr = JITTERED.run(Run {
+        stop_s: stop,
+        ..Run::mirrored(HOP_S / 2.0, 30)
+    });
+    let late: Vec<usize> = (0..tr.t.len()).filter(|k| tr.t[*k] > stop + 1.0).collect();
+    assert!(
+        late.windows(2).all(|w| tr.rows[w[0]] == tr.rows[w[1]]),
+        "the first waits"
+    );
+    for k in late {
+        let front = tr.mirror_placed[k] - 1.0 / 5.0;
+        assert!((tr.mirror_rows[k] - front).abs() < 1e-5, "pass {k}");
+    }
 }

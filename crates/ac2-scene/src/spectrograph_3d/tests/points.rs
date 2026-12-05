@@ -106,7 +106,7 @@ pub(super) fn scene_posed(
         tier,
         tier_forced: false,
         axes,
-        lead_slots,
+        axis_s: h.axis_s(lead_slots),
         mirror: None,
     };
     spectrograph_3d_scene(

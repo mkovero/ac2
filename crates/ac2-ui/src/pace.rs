@@ -64,12 +64,18 @@ impl Pacer {
         self.wait_for(now, self.interval)
     }
 
-    /// Whether frames must start evenly, new data too: a spectrograph scrolls.
+    /// Whether frames must start evenly, new data too: a spectrograph scrolls. Set at the
+    /// end of every frame, so it can stay set after the scroll stops or while the window
+    /// draws nothing; that costs data no more than [`Self::data_wait`] says: once an
+    /// interval has passed since the last frame's start the wait is none, as without it.
     pub fn set_steady(&self, steady: bool) {
         self.steady.store(steady, Ordering::Relaxed);
     }
 
-    /// How long from `now` until a frame for new data may start.
+    /// How long from `now` until a frame for new data may start: half an interval after
+    /// the last frame's start, or while steady a whole one. Steady, new data is drawn at
+    /// most half an interval later than it would be otherwise, and at most an interval
+    /// after it arrived (it arrived after the last frame's start, or that frame took it).
     pub fn data_wait(&self, now: Instant) -> Duration {
         if self.steady.load(Ordering::Relaxed) {
             self.wait(now)
@@ -170,6 +176,16 @@ mod tests {
     /// display refreshing at 60 Hz that shows the newest frame finished 4 ms before each
     /// refresh. Returns the frames' start gaps that were short, and per refresh how far the
     /// axis shown moved off an even step, worst, and how many times by over 5 ms.
+    ///
+    /// What the app does, modelled: each frame marks its start first thing
+    /// ([`Pacer::frame_started`] at the top of `App::ui`) and asks for the next paced frame
+    /// at its end ([`Pacer::request`]); each arrival asks for a data frame
+    /// ([`link_wake`]); egui keeps the earliest repaint asked and starts it then
+    /// ([`repaint_delay`] undoes its early wake). The axis is sampled at the frame's start;
+    /// the app samples it a little later in the frame (`view::now`), by the frame's own
+    /// work before the panes, which shifts every sample alike and adds only that work's
+    /// variation. The display model (newest finished frame shown at each refresh) is the
+    /// surface's without vblank waits ([`crate::gpu::PRESENT_MODE`]), assumed.
     fn scroll_on_display(steady: bool) -> (usize, f64, usize) {
         use ac2_scene::scroll_clock::ScrollClock;
         let interval = Duration::from_secs_f64(1.0 / 60.0);

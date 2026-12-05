@@ -390,7 +390,7 @@ fn spectrograph_3d_view_with_a_full_history() {
         tier: SkylineTier::Full,
         tier_forced: false,
         axes: 1.0,
-        lead_slots,
+        axis_s: h.axis_s(lead_slots),
         mirror: None,
     };
     let scene = time(50, || {

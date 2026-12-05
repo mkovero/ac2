@@ -85,9 +85,33 @@ fn the_bare_stage_keeps_faults_and_stale() {
         K::FileDamaged,
         K::Headroom,
     ];
+    // Decided per kind, so a new one does not build until it is: does it say the
+    // picture is not live or not valid?
+    let decided = |k: K| match k {
+        K::DaemonNotResponding
+        | K::AudioStopped
+        | K::Clip
+        | K::NoReference
+        | K::CheckRouting
+        | K::NoSignal
+        | K::NoMathResult
+        | K::Stale => true,
+        K::MathIncomplete
+        | K::OutputTimingJump
+        | K::ClockDrift
+        | K::BetweenRigs
+        | K::LogNotSaved
+        | K::NoDelayEstimate
+        | K::BetweenRigsNote
+        | K::FileDamaged
+        | K::Headroom => false,
+    };
     for k in all {
-        let want = k.severity() == Severity::Fault || k == K::Stale;
-        assert_eq!(k.says_picture_not_live(), want, "{k:?}");
+        assert_eq!(k.says_picture_not_live(), decided(k), "{k:?}");
+        // Every fault says so, whatever else is decided.
+        if k.severity() == Severity::Fault {
+            assert!(decided(k), "{k:?}");
+        }
     }
     // Through a scene: a stale picture keeps its STALE banner on the bare stage, the
     // notice beside it goes.

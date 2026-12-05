@@ -647,3 +647,34 @@ fn the_stage_has_no_caption_without_the_history() {
         }
     }
 }
+
+/// A stale reading says so at every chrome step, in a window and on the stage: with a
+/// caption the STALE word leads its right side, without one it stands there alone.
+#[test]
+fn a_stale_reading_says_so_at_every_chrome_step() {
+    use crate::view::PlotChrome;
+    let th = Theme::dark();
+    let (c, f) = many(5, false, LevelScale::DbSpl);
+    for style in [LeqStyle::Columns, LeqStyle::Tiles] {
+        for chrome in [PlotChrome::Full, PlotChrome::NoGrid, PlotChrome::Bare] {
+            for stage in [false, true] {
+                let v = LeqView {
+                    layout: LeqLayout {
+                        style,
+                        history: false,
+                    },
+                    stage,
+                    chrome,
+                    stale: Some("STALE 4.2 s".into()),
+                    ..columns_view(&c, &f, None)
+                };
+                let s = leq_scene(&v, &Status::default(), &th, size(1280.0, 720.0));
+                let all = texts(&s.scene);
+                assert!(
+                    all.iter().any(|t| t.starts_with("STALE 4.2 s")),
+                    "{style:?}, {chrome:?}, stage {stage}: {all:?}"
+                );
+            }
+        }
+    }
+}
