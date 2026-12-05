@@ -86,7 +86,8 @@ impl AppState {
                 if down == ac2_scene::chrome::RigDown::NetworkOff
                     && matches!(self.rig.conn, ConnState::Connected { .. })
                 {
-                    let rig = self.rig_name(self.active());
+                    // The rig whose link it is: in the background, not the one shown.
+                    let rig = self.rig_name(self.rig.id);
                     self.toast(ac2_scene::network::network_off_toast(&rig));
                 }
                 self.rig.failed(target, error, down);
@@ -168,20 +169,7 @@ impl AppState {
                     self.rig.choice.chosen = Some(p);
                     self.rig.pending.select = None;
                 }
-                if let Some(p) = self.rig.pending.stack
-                    && ids.contains(&p)
-                {
-                    self.rig.pending.stack = None;
-                    self.stack_created(p);
-                }
-                if let Some(p) = self.rig.pending.own_layout
-                    && ids.contains(&p)
-                {
-                    self.rig.pending.own_layout = None;
-                    if self.rig.choice.own_panes == Some(p) {
-                        self.store_layout(p, out);
-                    }
-                }
+                self.made_listed(out);
                 let waiting = self.rig.pending.select.is_some()
                     && self.rig.pending.select == self.rig.selected;
                 // A measurement this app made, selected before the daemon lists it, stays.
@@ -239,17 +227,7 @@ impl AppState {
                 self.follow_leq_alarms();
                 let data = self.rig.data.clone();
                 self.follow_leq_logs(data.as_deref(), out);
-                if self.rig.due.open_session_when_empty
-                    && self.connected()
-                    && self.daemon().is_some()
-                {
-                    self.rig.due.open_session_when_empty = false;
-                    // A session kept from before (autosave, a loaded file) is no fresh
-                    // start: its hint names the audio page, nothing opens over it.
-                    if self.nothing_kept() && self.overlay == Overlay::None {
-                        self.open_sessions(crate::sessions::Page::Main, out);
-                    }
-                }
+                self.open_sessions_when_empty(out);
                 self.choose_first();
             }
             ConnEvent::Devices(r) => {
@@ -324,31 +302,43 @@ impl AppState {
                     .take_if(|(name, _)| *name == m.config.name)
                     .map(|(_, view)| view);
                 let stack = mine(&self.rig.due.stack_on_create);
-                if mine(&self.rig.due.pane_on_create) || split.is_some() || stack {
+                let open =
+                    (mine(&self.rig.due.pane_on_create) || split.is_some() || stack).then(|| {
+                        let kind = match split {
+                            Some(_) => PaneKind::Transfer,
+                            None => PaneKind::for_kind(&m.config.kind),
+                        };
+                        (kind, split.unwrap_or_default())
+                    });
+                if open.is_some() {
                     self.rig.due.pane_on_create = None;
-                    self.flush_layout_drag(out);
-                    let kind = match split {
-                        Some(_) => PaneKind::Transfer,
-                        None => PaneKind::for_kind(&m.config.kind),
-                    };
-                    self.open_new(m.id, kind, split.unwrap_or_default(), stack);
-                    self.rig.pending.own_layout = Some(m.id);
                 }
-                // Its header row is the selection, unfolded with its live curve under it,
-                // and the list scrolls to it.
+                if stack {
+                    self.rig.due.stack_on_create = None;
+                }
+                let made = Made {
+                    meas: m.id,
+                    open,
+                    stack,
+                };
+                // A rig in the background: the screen up is another rig's, so its screen of
+                // its own and its own panes wait for the rig to be shown
+                // ([`Self::open_made_away`]).
+                let away = self.others.visiting.is_some();
+                if !away {
+                    self.open_made_screen(made, out);
+                }
+                // Its header row is the selection, unfolded with its live curve under it.
                 self.rig.selected = Some(m.id);
                 self.rig.choice.chosen = Some(m.id);
                 self.rig.selected_trace = None;
                 self.rig.selected_live = None;
                 self.rig.collapsed.remove(&TraceOwner::Meas { meas: m.id });
-                self.tree_reveal = true;
                 self.rig.pending.select = Some(m.id);
-                // Made here, by the operator: as if its row were chosen, the screen it opened
-                // on is its own.
-                self.rig.choice.own_panes = Some(m.id);
-                if self.rig.due.stack_on_create.as_ref() == Some(&m.config.name) {
-                    self.rig.due.stack_on_create = None;
-                    self.rig.pending.stack = Some(m.id);
+                if away {
+                    self.rig.due.made_away = Some(made);
+                } else {
+                    self.own_made(made);
                 }
             }
             ConnEvent::Data(d) => {

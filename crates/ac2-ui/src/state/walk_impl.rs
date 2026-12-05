@@ -304,7 +304,13 @@ impl AppState {
         if matches!(self.overlay, Overlay::WalkSetup(_)) {
             self.overlay = Overlay::None;
         }
-        self.open_walk_pane(w.id);
+        // A rig in the background: the screen up is another rig's, its pane opens with its
+        // own screen.
+        if self.others.visiting.is_some() {
+            self.rig.due.walk_away = Some(w.id);
+        } else {
+            self.open_walk_pane(w.id);
+        }
         let names = self.walk_mic_names(&w);
         let first = match w.standing().as_slice() {
             [] => String::new(),

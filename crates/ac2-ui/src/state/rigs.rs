@@ -658,7 +658,9 @@ impl AppState {
         self.history.layouts_mut(unpin);
         self.pane_local.plate_hover = None;
         self.pane_local.pointer3d = None;
-        self.rig.due.first_screen |= first_time && !self.others.row_follows;
+        // A measurement made while the rig was away brings the screen it opens on.
+        let made = self.open_made_away(out);
+        self.rig.due.first_screen |= first_time && !self.others.row_follows && !made;
         self.show_theirs_kept();
         self.others.switch_watch = Some(self.panes_watch());
     }

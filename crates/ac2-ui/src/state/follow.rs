@@ -39,6 +39,24 @@ pub(crate) struct Due {
     pub(super) row_curve: Option<RowCurve>,
     /// What was sent under this app's stimulus lease and is not yet answered.
     pub(super) lease: super::stim_lease::LeaseBook,
+    /// A measurement this app made, created while the rig was in the background (the switch
+    /// came before the daemon's answer): the screen up is another rig's, so the screen it
+    /// opens on, and its being the own panes' one, wait for the rig to be shown.
+    pub(super) made_away: Option<Made>,
+    /// A walk this app started, created while the rig was in the background: its pane opens
+    /// when the rig is shown.
+    pub(super) walk_away: Option<ac2_proto::units::WalkId>,
+}
+
+/// A measurement this app made, as its creation opens it ([`AppState::open_made`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Made {
+    pub(super) meas: MeasId,
+    /// The kind of the pane its screen of its own opens with, and that pane's transfer view;
+    /// `None`: no screen opens, the panes up become its own.
+    pub(super) open: Option<(PaneKind, TransferView)>,
+    /// A transfer laid out in its stack once listed.
+    pub(super) stack: bool,
 }
 
 /// A child row chosen in the list: a live curve, a math trace or a stored trace.

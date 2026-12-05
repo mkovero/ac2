@@ -903,6 +903,7 @@ fn a_stored_pane_names_its_rig() {
 }
 
 mod rig_away_layout;
+mod rig_away_made;
 mod rig_clocks;
 mod rig_cross_tf;
 mod rig_edits;

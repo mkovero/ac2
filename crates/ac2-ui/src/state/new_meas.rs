@@ -40,7 +40,11 @@ impl AppState {
     /// chooser says which kinds can be made from that state): a fresh stream's first step
     /// is choosing what to measure; one with measurements, or a window open, asks nothing.
     pub(super) fn choose_first(&mut self) {
-        if !self.rig.due.choose_when_open || self.open_stream().is_none() {
+        // A rig in the background asks when shown: a window acts on the rig shown.
+        if !self.rig.due.choose_when_open
+            || self.open_stream().is_none()
+            || self.others.visiting.is_some()
+        {
             return;
         }
         self.rig.due.choose_when_open = false;
@@ -274,6 +278,88 @@ impl AppState {
             });
         }
         v
+    }
+
+    /// A measurement this app made, its rig shown: the screen of its own it opens on
+    /// ([`Self::open_new`]), stored as its own panes once listed. The panes up stay the
+    /// layout of the one they belong to (a split still being dragged is stored there first).
+    pub(super) fn open_made_screen(&mut self, made: Made, out: &mut Vec<Request>) {
+        let Some((kind, view)) = made.open else {
+            return;
+        };
+        self.flush_layout_drag(out);
+        self.open_new(made.meas, kind, view, made.stack);
+        self.rig.pending.own_layout = Some(made.meas);
+    }
+
+    /// Made here, by the operator: as if its row were chosen, the screen it opened on is its
+    /// own, and the list scrolls to its row.
+    pub(super) fn own_made(&mut self, made: Made) {
+        self.tree_reveal = true;
+        self.rig.choice.own_panes = Some(made.meas);
+        if made.stack {
+            self.rig.pending.stack = Some(made.meas);
+        }
+    }
+
+    /// A measurement this app made, once listed: a transfer laid out in its stack, and the
+    /// screen it opened on stored as its own panes. Both are of the panes up, so a rig in
+    /// the background keeps them until it is shown.
+    pub(super) fn made_listed(&mut self, out: &mut Vec<Request>) {
+        if self.others.visiting.is_some() {
+            return;
+        }
+        let listed = |st: &Self, p: Option<MeasId>| p.filter(|id| st.meas(*id).is_some());
+        if let Some(p) = listed(self, self.rig.pending.stack) {
+            self.rig.pending.stack = None;
+            self.stack_created(p);
+        }
+        if let Some(p) = listed(self, self.rig.pending.own_layout) {
+            self.rig.pending.own_layout = None;
+            if self.rig.choice.own_panes == Some(p) {
+                self.store_layout(p, out);
+            }
+        }
+    }
+
+    /// The Sessions dialog, due once the daemon's state shows no audio I/O, opened on the
+    /// rig shown: a window acts on the rig shown, so a rig in the background waits.
+    pub(super) fn open_sessions_when_empty(&mut self, out: &mut Vec<Request>) {
+        if !self.rig.due.open_session_when_empty
+            || self.others.visiting.is_some()
+            || !self.connected()
+            || self.daemon().is_none()
+        {
+            return;
+        }
+        self.rig.due.open_session_when_empty = false;
+        // A session kept from before (autosave, a loaded file) is no fresh start: its hint
+        // names the audio page, nothing opens over it.
+        if self.nothing_kept() && self.overlay == Overlay::None {
+            self.open_sessions(crate::sessions::Page::Main, out);
+        }
+    }
+
+    /// The rig just shown, its screen up: what its own replies opened while it was in the
+    /// background comes now, as it would have had it been shown — a measurement made on its
+    /// screen of its own (and its panes its own), a walk in its pane, a window. True when a
+    /// measurement made took the screen.
+    pub(super) fn open_made_away(&mut self, out: &mut Vec<Request>) -> bool {
+        let made = self.rig.due.made_away.take();
+        if let Some(m) = made {
+            // The own panes are the new one's: a layout held for the ones before is not
+            // theirs to show.
+            self.rig.due.theirs_on_show = false;
+            self.open_made_screen(m, out);
+            self.own_made(m);
+        }
+        if let Some(w) = self.rig.due.walk_away.take() {
+            self.open_walk_pane(w);
+        }
+        self.made_listed(out);
+        self.open_sessions_when_empty(out);
+        self.choose_first();
+        made.is_some()
     }
 }
 
