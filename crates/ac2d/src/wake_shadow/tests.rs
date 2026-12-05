@@ -1,51 +1,84 @@
 //! The shadow fed simulated blocks: a device clock a little off nominal, callbacks that
-//! wake a scripted latency after each block's capture, and stamps a server filter would
-//! give.
+//! wake a scripted latency after each block's capture, stamps a server filter would give,
+//! and a wall clock beside the stamp clock.
+
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use ac2_audio::BlockFlags;
 
 use super::*;
 
+mod bounds;
+mod breaks;
+mod glide;
+mod streams;
+mod wall;
+
 const RATE: u32 = 48_000;
-const T0_NS: f64 = 1e12;
+const T0_NS: u64 = 1_000_000_000_000;
+/// A wall clock on a minute's turn, so the sim's buckets fall where the asserts expect.
+const WALL0_NS: u64 = 1_764_892_800_000_000_000;
 const PPM: f64 = 10.0;
 /// Least wake latency after a block's last frame, and the stamp's place after capture.
 const LAT_NS: f64 = 2e6;
 const STAMP_NS: f64 = 5e5;
 
-#[derive(Debug, Default)]
-struct Rows(Vec<(Row, String)>);
+type Log = Rc<RefCell<Vec<(Row, String)>>>;
+
+#[derive(Debug, Default, Clone)]
+struct Rows(Log);
 
 impl Out for Rows {
     fn row(&mut self, kind: Row, text: &str) {
         assert!(
-            kind != Row::Minute || text.len() < 600,
-            "minute row {} bytes: {text}",
+            text.len() < 600,
+            "{kind:?} row {} bytes: {text}",
             text.len()
         );
-        self.0.push((kind, text.to_owned()));
+        self.0.borrow_mut().push((kind, text.to_owned()));
     }
 }
 
-/// A simulated stream: blocks of `period` frames, wake jitter cycling through 0..84 µs over
-/// 13 blocks so every second holds a least-late wake on the floor.
+/// A simulated stream: blocks of `period` frames, wake jitter cycling through 0..84 µs
+/// often enough that every second holds a least-late wake on the floor.
 struct Sim {
-    shadow: WakeShadow<Rows>,
+    shadow: Option<WakeShadow<Rows>>,
+    log: Log,
+    rate: u32,
     period: u32,
+    frame0: u64,
+    t0: u64,
+    /// Blocks per jitter cycle.
+    cycle: u64,
     k: u64,
+    /// Added to the wall clock from now on, ns.
+    wall_shift: i64,
+    /// Whether blocks carry a capture stamp of their own.
+    stamped: bool,
     block: Block,
 }
 
 impl Sim {
     fn new(period: u32) -> Self {
-        Self::with(period, false)
+        Self::with(RATE, period, 0, T0_NS, false)
     }
 
-    fn with(period: u32, replay: bool) -> Self {
+    fn with(rate: u32, period: u32, frame0: u64, t0: u64, replay: bool) -> Self {
+        let rows = Rows::default();
+        let log = Rc::clone(&rows.0);
+        let per_s = (u64::from(rate) / u64::from(period)).max(1);
         Self {
-            shadow: WakeShadow::with_out(f64::from(RATE), replay, Rows::default()),
+            shadow: Some(WakeShadow::with_out(f64::from(rate), replay, rows)),
+            log,
+            rate,
             period,
+            frame0,
+            t0,
+            cycle: (per_s / 2).clamp(1, 13),
             k: 0,
+            wall_shift: 0,
+            stamped: true,
             block: Block::new(
                 0,
                 period,
@@ -57,45 +90,72 @@ impl Sim {
         }
     }
 
-    fn capture_ns(frame: u64) -> f64 {
-        T0_NS + frame as f64 * 1e9 / f64::from(RATE) * (1.0 + PPM * 1e-6)
+    /// Stamp-clock ns of `frame` on the simulated device clock; integer origin so a
+    /// Unix-sized clock keeps every ns.
+    fn capture_ns(&self, frame: u64) -> u64 {
+        let dt = (frame - self.frame0) as f64 * 1e9 / f64::from(self.rate) * (1.0 + PPM * 1e-6);
+        self.t0 + dt.round() as u64
+    }
+
+    fn t(&self) -> f64 {
+        (self.k * u64::from(self.period)) as f64 / f64::from(self.rate)
     }
 
     /// Runs until `until_s` of audio; `level(t)` gives the extra wake latency and stamp
     /// offset at time `t`, ns.
     fn run(&mut self, until_s: f64, level: impl Fn(f64) -> (f64, f64)) {
-        let p = u64::from(self.period);
-        while (self.k * p) as f64 / f64::from(RATE) < until_s {
+        while self.t() < until_s {
             self.step(BlockFlags::NONE, &level);
         }
     }
 
     fn step(&mut self, flags: BlockFlags, level: impl Fn(f64) -> (f64, f64)) {
-        let start = self.k * u64::from(self.period);
-        let t = start as f64 / f64::from(RATE);
-        let (wake, stamp) = level(t);
-        let cap = Self::capture_ns(start);
-        let jitter = (self.k * 7 % 13) as f64 * 7_000.0;
+        let start = self.frame0 + self.k * u64::from(self.period);
+        let (wake, stamp) = level(self.t());
+        let cap = self.capture_ns(start);
+        let jitter = (self.k * 7 % self.cycle) as f64 * 84_000.0 / self.cycle as f64;
+        // Offsets from the origin in integer ns first: an f64 of a Unix-sized clock
+        // reading is only good to 256 ns.
+        let cb = ((self.capture_ns(start + u64::from(self.period)) - self.t0) as f64
+            + LAT_NS
+            + jitter
+            + wake) as i64;
         let b = &mut self.block;
         b.start_sample = start;
         b.flags = flags;
-        b.callback_ns =
-            (Self::capture_ns(start + u64::from(self.period)) + LAT_NS + jitter + wake) as u64;
-        b.host_ns = (cap + STAMP_NS + stamp) as u64;
-        b.capture_stamp = true;
-        self.shadow.block(&self.block);
+        b.callback_ns = self.t0.wrapping_add_signed(cb);
+        b.host_ns = if self.stamped {
+            (cap as i64 + (STAMP_NS + stamp) as i64) as u64
+        } else {
+            b.callback_ns
+        };
+        b.capture_stamp = self.stamped;
+        b.wall_ns = WALL0_NS.wrapping_add_signed(cb + self.wall_shift);
+        self.shadow.as_mut().expect("running").block(&self.block);
         self.k += 1;
     }
 
-    fn rows(&self, kind: Row) -> Vec<&str> {
-        self.shadow
-            .out()
-            .expect("measured")
-            .0
+    /// Skips `n` blocks' worth of frames, as a gap in the sample index.
+    fn skip(&mut self, n: u64) {
+        self.k += n;
+    }
+
+    /// Ends the stream (the shadow is dropped).
+    fn stop(&mut self) {
+        self.shadow = None;
+    }
+
+    fn rows(&self, kind: Row) -> Vec<String> {
+        self.log
+            .borrow()
             .iter()
             .filter(|(k, _)| *k == kind)
-            .map(|(_, t)| t.as_str())
+            .map(|(_, t)| t.clone())
             .collect()
+    }
+
+    fn all(&self) -> Vec<(Row, String)> {
+        self.log.borrow().clone()
     }
 }
 
@@ -104,19 +164,21 @@ fn after<'a>(row: &'a str, key: &str) -> &'a str {
         .find(key)
         .unwrap_or_else(|| panic!("no {key:?} in {row}"));
     row[at + key.len()..]
-        .split([' ', ';', ',', ')'])
+        .split([' ', ';', ',', ')', '('])
         .next()
         .expect("a value")
 }
 
 fn num(row: &str, key: &str) -> f64 {
-    after(row, key).parse().expect("a number")
+    after(row, key)
+        .parse()
+        .unwrap_or_else(|_| panic!("no number after {key:?} in {row}"))
 }
 
 fn tri(row: &str, name: &str) -> [f64; 3] {
     let v: Vec<f64> = after(row, &format!(" {name} "))
         .split('/')
-        .map(|x| x.parse().expect("a number"))
+        .map(|x| x.parse().unwrap_or_else(|_| panic!("{name} in {row}")))
         .collect();
     [v[0], v[1], v[2]]
 }
@@ -126,43 +188,71 @@ fn steady(_: f64) -> (f64, f64) {
     (0.0, 0.0)
 }
 
-/// The block period in µs at 256 frames on the simulated device clock.
+/// The block period in µs on the simulated device clock.
 fn period_us(period: u32) -> f64 {
     f64::from(period) / f64::from(RATE) * 1e6 * (1.0 + PPM * 1e-6)
+}
+
+fn events(s: &Sim) -> usize {
+    s.rows(Row::Second)
+        .iter()
+        .filter(|r| r.contains(": event on line"))
+        .count()
+        + s.rows(Row::Event).len()
 }
 
 #[test]
 fn wake_shadow_steady_stream_gives_a_minute_row_a_minute() {
     let mut s = Sim::new(256);
-    s.run(300.0, steady);
-    s.step(BlockFlags::NONE, steady);
+    s.run(300.1, steady);
+    let notices = s.rows(Row::Notice);
+    assert_eq!(notices.len(), 1, "{notices:#?}");
+    assert!(
+        notices[0].starts_with("wake shadow, line 1 frozen at 1764892860."),
+        "{}",
+        notices[0]
+    );
+    assert!(notices[0].contains("epoch frame 0 host 1000007333387 ns "));
+    assert!(!notices[0].contains("no capture stamp"));
     let rows = s.rows(Row::Minute);
-    assert_eq!(rows.len(), 5, "{rows:#?}");
+    // The first wall minute closes before the line has its 60 whole seconds.
+    assert_eq!(rows.len(), 4, "{rows:#?}");
     assert!(s.rows(Row::Second).is_empty());
     let stamp = (STAMP_NS - LAT_NS) / 1e3 - period_us(256);
     for (m, r) in rows.iter().enumerate() {
-        assert!(r.starts_with("wake shadow, minute: "), "{r}");
-        assert_eq!(num(r, "frame "), (m * 60 * RATE as usize) as f64, "{r}");
+        assert!(
+            r.starts_with(&format!(
+                "wake shadow, minute: at {}.0",
+                1_764_892_860 + 60 * m
+            )),
+            "{r}"
+        );
+        assert_eq!(after(r, " ("), "60", "{r}");
         assert_eq!(after(r, " line "), "1");
         assert_eq!(after(r, "epoch frame "), "0");
-        assert!((num(r, "ns, ") - PPM).abs() < 0.01, "{r}");
+        assert_eq!(after(r, " host "), "1000007333387");
+        assert!((num(r, " ns, ") - PPM).abs() < 0.01, "{r}");
         for v in tri(r, "floor") {
             assert!(v.abs() <= 0.1, "{r}");
         }
         let wake = tri(r, "wake");
-        assert!((wake[1] - 42.0).abs() < 2.0, "{r}");
+        // The jitter's mean, 6/13 of 84 µs.
+        assert!((wake[1] - 38.8).abs() < 1.0, "{r}");
         for v in tri(r, "stamp") {
             assert!((v - stamp).abs() <= 0.2, "{r}");
         }
         let srv = tri(r, "srv-cb");
         assert!((srv[1] - (stamp - wake[1])).abs() <= 1.0, "{r}");
         assert!(num(r, "floor slope ").abs() < 0.01, "{r}");
-        assert_eq!(num(r, "blocks "), 11_250.0, "{r}");
+        let blocks = num(r, "blocks ");
+        assert!((blocks - 11_250.0).abs() <= 1.0, "{r}");
         assert_eq!(num(r, "breaks "), 0.0, "{r}");
+        assert!(!r.contains("no-wake"), "{r}");
+        assert!(r.len() < 480, "{} B: {r}", r.len());
     }
-    let last = rows[4];
+    let last = &rows[3];
     assert!(last.contains("; Settled (settled 60/60 s)"), "{last}");
-    for v in [num(last, "fit start "), num(last, " end ")] {
+    for v in tri(last, "fit") {
         assert!(v.abs() < 5.0, "{last}");
     }
 }
@@ -176,91 +266,57 @@ fn wake_shadow_level_shift_opens_an_event_window() {
         let w = if t >= 200.0 { 100_000.0 } else { 0.0 };
         (w, 100_000.0 * ((t - 200.0) / 2.0).clamp(0.0, 1.0))
     };
-    s.run(250.0, shift);
+    s.run(260.0, shift);
     let seconds = s.rows(Row::Second);
     assert_eq!(seconds.len(), 32, "{seconds:#?}");
-    eprintln!("{}\n{}", seconds[0], seconds[11]);
+    let head = &seconds[0];
     assert!(
-        seconds[0].starts_with("wake shadow, second: event on line 1: floor moved "),
-        "{}",
-        seconds[0]
+        head.starts_with("wake shadow, second: event on line 1 at 1764892800.0")
+            || head.starts_with("wake shadow, second: event on line 1 at 1764893000."),
+        "{head}"
     );
+    // The trigger is the wall second the shift fell in, its blocks part before, part
+    // after; the next second carries the whole move.
+    assert!(head.contains(": floor moved "), "{head}");
+    let moved = num(head, "moved ");
+    assert!(moved > 40.0 && moved < 100.5, "{head}");
+    assert!(head.contains("positive = later than it"));
+    assert!(seconds[1].starts_with("wake shadow, second: t-10 wall 1764892990 frame "));
+    assert!(seconds[11].starts_with("wake shadow, second: t+0 wall 1764893000 frame "));
+    assert!(seconds[31].starts_with("wake shadow, second: t+20 wall 1764893020 "));
+    assert!(num(&seconds[10], "floor ").abs() < 0.2, "{}", seconds[10]);
     assert!(
-        (num(seconds[0], "moved ") - 100.0).abs() < 0.2,
+        (num(&seconds[12], "floor ") - 100.0).abs() < 0.5,
         "{}",
-        seconds[0]
+        seconds[12]
     );
-    assert!(seconds[0].contains("positive = later than it"));
-    assert!(seconds[1].starts_with("wake shadow, second: t-10 frame 9120000 "));
-    assert!(seconds[11].starts_with("wake shadow, second: t+0 frame 9600000 "));
-    assert!(seconds[31].starts_with("wake shadow, second: t+20 "));
-    assert!((num(seconds[10], "floor ")).abs() < 0.2, "{}", seconds[10]);
-    assert!(
-        (num(seconds[11], "floor ") - 100.0).abs() < 0.2,
-        "{}",
-        seconds[11]
-    );
-    assert!((num(seconds[13], "stamp ") - num(seconds[1], "stamp ") - 100.0).abs() < 1.0);
+    assert!((num(&seconds[14], "stamp ") - num(&seconds[1], "stamp ") - 100.0).abs() < 1.0);
     let minutes = s.rows(Row::Minute);
-    let r = minutes[3];
-    assert_eq!(num(r, "frame "), 180.0 * f64::from(RATE));
+    let r = &minutes[2];
+    assert!(r.starts_with("wake shadow, minute: at 1764892980."), "{r}");
     let floor = tri(r, "floor");
     assert!(
-        floor[0].abs() < 0.2 && (floor[2] - 100.0).abs() < 0.2,
+        floor[0].abs() < 0.2 && (floor[2] - 100.0).abs() < 0.5,
         "{r}"
     );
     let stamp = tri(r, "stamp");
     assert!((stamp[2] - stamp[0] - 100.0).abs() < 0.5, "{r}");
-    assert!(!r.contains("(settled 60/60 s)"), "{r}");
     assert!(!r.contains("; Settled ("), "{r}");
 }
 
 #[test]
-fn wake_shadow_discontinuity_starts_a_new_line() {
-    let mut s = Sim::new(256);
-    s.run(90.0, steady);
-    s.step(BlockFlags::XRUN, steady);
-    s.run(151.0, steady);
-    let rows = s.rows(Row::Minute);
-    assert_eq!(rows.len(), 3, "{rows:#?}");
-    assert_eq!(after(rows[0], " line "), "1");
-    assert_eq!(after(rows[1], " line "), "1");
-    assert_eq!(num(rows[1], "frame "), 60.0 * f64::from(RATE));
-    assert_eq!(num(rows[1], "breaks "), 1.0, "{}", rows[1]);
-    assert_eq!(after(rows[2], " line "), "2");
-    assert_eq!(num(rows[2], "epoch frame "), 90.0 * f64::from(RATE));
-    assert_eq!(num(rows[2], "breaks "), 0.0);
-    for v in tri(rows[2], "floor") {
-        assert!(v.abs() <= 0.1, "{}", rows[2]);
-    }
-}
-
-#[test]
 fn wake_shadow_says_nothing_for_a_replay() {
-    let mut s = Sim::with(256, true);
+    let mut s = Sim::with(RATE, 256, 0, T0_NS, true);
     s.run(70.0, steady);
-    assert!(s.shadow.out().is_none());
-}
-
-#[test]
-fn wake_shadow_without_wake_times_says_so_once() {
-    let mut s = Sim::new(256);
-    for k in 0..20_000u64 {
-        s.block.start_sample = k * 256;
-        s.block.callback_ns = 0;
-        s.block.host_ns = 1_000 + k;
-        s.shadow.block(&s.block);
-    }
-    let rows = &s.shadow.out().expect("built").0;
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].0, Row::Notice);
-    assert!(rows[0].1.contains("no wake times on this stream"));
+    assert!(s.shadow.as_ref().expect("running").out().is_none());
+    s.stop();
+    assert!(s.all().is_empty());
 }
 
 #[test]
 fn wake_shadow_limits_event_windows_an_hour() {
     let mut s = Sim::new(1024);
-    // The wake level toggles every 35 s: each toggle stands 100 µs off its previous 30 s.
+    // The wake level toggles every 35 s: each toggle stands 100 µs off its previous trend.
     let toggle = |t: f64| {
         let w = if (t / 35.0) as u64 % 2 == 1 {
             100_000.0
@@ -269,28 +325,36 @@ fn wake_shadow_limits_event_windows_an_hour() {
         };
         (w, w)
     };
-    s.run(3_700.0, toggle);
-    // The hour's rows: up to its row, after which the count starts again.
-    let all = &s.shadow.out().expect("measured").0;
+    s.run(3_620.0, toggle);
+    let all = s.all();
     let end = all
         .iter()
         .position(|(k, _)| *k == Row::Hour)
         .expect("an hour row");
-    let seconds: Vec<&str> = all[..end]
+    let hour = &all[..end];
+    let windows = hour
         .iter()
-        .filter(|(k, _)| *k == Row::Second)
-        .map(|(_, t)| t.as_str())
-        .collect();
-    let windows = seconds
-        .iter()
-        .filter(|r| r.contains(": event on line"))
+        .filter(|(_, r)| r.contains(": event on line"))
         .count();
-    let limits = seconds.iter().filter(|r| r.contains("the limit")).count();
+    let limits = hour.iter().filter(|(_, r)| r.contains("the limit")).count();
     assert_eq!(windows, MAX_EVENTS_PER_HOUR as usize);
     assert_eq!(limits, 1);
-    let hours = s.rows(Row::Hour);
-    assert_eq!(hours.len(), 1, "{hours:#?}");
-    let h = hours[0];
+    let capped: Vec<&String> = hour
+        .iter()
+        .filter(|(k, _)| *k == Row::Event)
+        .map(|(_, r)| r)
+        .collect();
+    assert!(!capped.is_empty());
+    let c = capped[0];
+    assert!(c.starts_with("wake shadow, event: "), "{c}");
+    assert!(c.contains(" µs off its trend at 17648"), "{c}");
+    assert!(c.contains(" frame ") && c.ends_with(" line 1"), "{c}");
+    // One capped line per toggle at most, and never two within 20 s.
+    let at: Vec<f64> = capped.iter().map(|r| num(r, " at ")).collect();
+    for w in at.windows(2) {
+        assert!(w[1] - w[0] >= 20.0, "{at:?}");
+    }
+    let h = &all[end].1;
     assert!(num(h, "events ") > f64::from(MAX_EVENTS_PER_HOUR), "{h}");
     assert!(h.contains("(30 shown)"), "{h}");
 }
@@ -300,9 +364,15 @@ fn wake_shadow_hourly_row_of_a_steady_stream() {
     let mut s = Sim::new(1024);
     s.run(3_601.0, steady);
     let hours = s.rows(Row::Hour);
+    // The first, partial wall hour closes at the first block of the next.
     assert_eq!(hours.len(), 1, "{hours:#?}");
-    let h = hours[0];
-    assert!(h.starts_with("wake shadow, last hour: 3600 s; "), "{h}");
+    let h = &hours[0];
+    assert!(h.starts_with("wake shadow, hour: at 1764892800.0"), "{h}");
+    assert!(
+        h.contains(" (3599 s); ") || h.contains(" (3600 s); "),
+        "{h}"
+    );
+    assert!(h.contains("less a line per 10 min per frozen line"), "{h}");
     for name in ["floor", "stamp", "fit"] {
         let v: Vec<f64> = after(h, &format!(" {name} "))
             .split('/')
@@ -311,6 +381,7 @@ fn wake_shadow_hourly_row_of_a_steady_stream() {
         assert!(v[0] < 1.0 && v[1] < 5.0, "{name}: {h}");
     }
     assert_eq!(num(h, "events "), 0.0);
+    assert_eq!(num(h, "breaks "), 0.0);
     let settled: f64 = after(h, "; settled ")
         .trim_end_matches('%')
         .parse()
@@ -318,8 +389,26 @@ fn wake_shadow_hourly_row_of_a_steady_stream() {
     assert!(settled >= 90.0, "{h}");
     assert!(num(h, "journal ") > 59.0 * 300.0, "{h}");
     assert!(num(h, "mean ") > 0.0, "{h}");
+    assert!(num(h, "rows ") >= 59.0, "{h}");
+}
+
+#[test]
+fn wake_shadow_stop_writes_the_last_partial_minute_and_hour() {
+    let mut s = Sim::new(1024);
+    s.run(150.5, steady);
+    assert_eq!(s.rows(Row::Minute).len(), 1);
+    s.stop();
     let minutes = s.rows(Row::Minute);
-    let typical = minutes.last().expect("rows").len();
-    eprintln!("minute row {typical} B: {}", minutes.last().expect("rows"));
-    eprintln!("hour row: {h}");
+    assert_eq!(minutes.len(), 2, "{minutes:#?}");
+    let last = &minutes[1];
+    assert!(
+        last.starts_with("wake shadow, minute: at 1764892920.0"),
+        "{last}"
+    );
+    // 30 whole seconds and the one the stop fell in.
+    assert_eq!(after(last, " ("), "31", "{last}");
+    assert!(last.ends_with("; stream stopped"), "{last}");
+    let hours = s.rows(Row::Hour);
+    assert_eq!(hours.len(), 1, "{hours:#?}");
+    assert!(hours[0].ends_with("; stream stopped"), "{}", hours[0]);
 }
