@@ -138,7 +138,8 @@ fn the_operators_range_and_its_cut_survive_a_background_rig() {
 }
 
 /// The IR axes the operator zoomed on the shown rig's IR pane stay while pupu's link is
-/// busy: its messages do not make the pane's picture new, so nothing frames it.
+/// busy and after the shown rig's next messages: pupu's messages do not make the pane's
+/// picture new, so neither they nor the way back frame it.
 #[test]
 fn a_background_rig_leaves_the_shown_ir_zoom() {
     let mut t = two_rigs();
@@ -146,8 +147,11 @@ fn a_background_rig_leaves_the_shown_ir_zoom() {
     t.conn(crate::state::tests::ir_nav_tests::ir_event(1));
     t.key("Alt+3");
     t.key("I");
-    let zoomed = t.st.pane_modes(t.ir_pane()).ir;
+    let pane = t.ir_pane();
+    let zoomed = t.st.pane_modes(pane).ir;
     assert!(zoomed.time_ms.is_some(), "zoomed");
+    let framed = t.st.level_axes.framed.get(&pane).cloned();
+    assert!(framed.is_some(), "the IR picture framed once");
     for e in [
         levels(-20.0),
         ConnEvent::Connecting {
@@ -155,8 +159,12 @@ fn a_background_rig_leaves_the_shown_ir_zoom() {
         },
     ] {
         to(&mut t, PUPU, e);
+        assert_eq!(t.st.pane_modes(pane).ir, zoomed);
+        // The shown rig's own messages after: a frame tick, its next IR frame.
         now_s += 0.05;
         t.st.apply(Msg::Tick { now_s, dt_s: 0.05 }, &t.keys);
-        assert_eq!(t.st.pane_modes(t.ir_pane()).ir, zoomed);
+        t.conn(crate::state::tests::ir_nav_tests::ir_event(1));
+        assert_eq!(t.st.pane_modes(pane).ir, zoomed);
+        assert_eq!(t.st.level_axes.framed.get(&pane).cloned(), framed);
     }
 }

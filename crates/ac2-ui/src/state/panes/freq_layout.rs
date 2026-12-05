@@ -40,15 +40,70 @@ impl AppState {
     /// The frequency axis a frequency pane is stored with: the operator's range (never a
     /// rig's cut of it, which a faster rig would then not show whole), `None` while it is the
     /// home range, so a rate change moves it with home.
+    /// While a rig in the background is in `rig`, the screen's axis is not its range: it
+    /// keeps the one it has ([`Self::kept_freq`]).
     pub(in crate::state) fn stored_freq(&self) -> Option<wire::AxisSpan> {
+        if self.others.visiting.is_some() {
+            return self.kept_freq();
+        }
         let r = self.chosen_freq();
         (r != self.freq_home()).then_some(wire::AxisSpan { lo: r.lo, hi: r.hi })
+    }
+
+    /// The frequency range of the rig in `rig` while it is not shown: the one its own
+    /// panes' layout holds as this app last has it, else the one its screen was left on.
+    fn kept_freq(&self) -> Option<wire::AxisSpan> {
+        self.rig
+            .choice
+            .own_panes
+            .and_then(|id| self.own_layout(id))
+            .and_then(|l| {
+                l.panes()
+                    .into_iter()
+                    .find(|p| on_freq_axis(p.kind))
+                    .map(|p| p.display.freq_hz)
+            })
+            .unwrap_or_else(|| self.others.screens.get(&self.rig.id).and_then(|s| s.freq))
+    }
+
+    /// The sample rate of the shown rig's session. The frequency axis is the screen's, one
+    /// for every pane, so it answers to the rig shown also while a message for a rig in the
+    /// background is handled with that rig in `rig`: read from there, each of its messages
+    /// would move the axis to its band and the shown rig's next one move it back.
+    pub(in crate::state) fn shown_rate(&self) -> Option<u32> {
+        match self.others.visiting {
+            Some(v) => v.rate,
+            None => self.open_stream().map(|o| o.sample_rate_hz),
+        }
+    }
+
+    /// The home range of the rig in `rig`, the shown one or one in the background: what
+    /// its layouts store as `None`.
+    fn stored_home(&self) -> FreqRange {
+        FreqRange::home(self.open_stream().map(|o| o.sample_rate_hz))
+    }
+
+    /// The screen just put up shows range `stored` (as a layout keeps it, `None` home), cut
+    /// at the shown rig's Nyquist frequency: at once, as the panes changed at once.
+    pub(in crate::state) fn show_screen_freq(&mut self, stored: Option<wire::AxisSpan>) {
+        let home = self.freq_home();
+        let chosen = stored.map_or(home, |s| FreqRange { lo: s.lo, hi: s.hi });
+        let cut = self.freq_shown(chosen);
+        self.freq_uncut = (cut != chosen).then_some((cut, chosen));
+        self.freq_home = home;
+        self.freq_rate = self.shown_rate();
+        self.nav = crate::anim::FreqNav::new(cut);
+        self.view.freq = cut;
     }
 
     /// The frequency axis of stored layout `l` on screen: the range of its first frequency
     /// pane (they all carry the one range), home when it has none, cut at the rig's Nyquist
     /// frequency for display only. A layout with no frequency pane leaves the axis as it is.
     pub(in crate::state) fn show_freq_of(&mut self, l: &PaneLayout) {
+        // The screen's axis: a rig in the background shows its range once it is shown.
+        if self.others.visiting.is_some() {
+            return;
+        }
         let Some(stored) = l
             .panes()
             .into_iter()
@@ -90,7 +145,7 @@ impl AppState {
     /// rig's rate written as home (`None`), so a range another client stored at another rate
     /// that is this rate's home compares as the screen.
     pub(in crate::state) fn home_freq_as_none(&self, l: &mut PaneLayout) {
-        let home = self.freq_home();
+        let home = self.stored_home();
         for p in l.panes_mut() {
             if p.display
                 .freq_hz

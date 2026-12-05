@@ -780,24 +780,16 @@ impl AppState {
         ac2_scene::view::FreqRange::home(self.shown_rate())
     }
 
-    /// The sample rate of the shown rig's session. The frequency axis is the screen's, one
-    /// for every pane, so it answers to the rig shown also while a message for a rig in the
-    /// background is handled with that rig in `rig`: read from there, each of its messages
-    /// would move the axis to its band and the shown rig's next one move it back.
-    pub(in crate::state) fn shown_rate(&self) -> Option<u32> {
-        let shown = match self.others.visiting {
-            Some(id) => self.others.background.iter().find(|r| r.id == id)?,
-            None => &self.rig,
-        };
-        let open = shown.daemon()?.stream.open.as_ref()?;
-        Some(open.sample_rate_hz)
-    }
-
     /// After each message: a session opened at another rate has another home range, and a
     /// view still on the old one goes to the new. A range the operator zoomed or panned to
     /// stays, cut at the new rate's Nyquist frequency when it reaches above (a range kept
     /// from a 96 kHz session, or from the last run, shows nothing up there on a 48 kHz one).
     pub(in crate::state) fn follow_freq_home(&mut self) {
+        // The axis is the screen's: a rig in the background, in `rig` for its message, has
+        // no say in it, and its own range comes on screen when it is shown.
+        if self.others.visiting.is_some() {
+            return;
+        }
         // Any navigation off the cut makes the shown range the operator's: the wider one is
         // forgotten here, after the message that moved, so a later return to exactly the
         // cut's range is that new choice and does not bring the old wide range back.

@@ -26,6 +26,9 @@ pub(crate) struct Due {
     /// A row of the list was chosen: its measurement's own panes go on screen after the
     /// message.
     pub(super) own_panes_due: bool,
+    /// Another client changed the own panes' layout while the rig was not shown: its
+    /// panes are on its own screen, not the one up, and take the change when it is shown.
+    pub(super) theirs_on_show: bool,
     /// The rig was shown for the first time and has no screen yet: its selected (else
     /// first) measurement's row is chosen once the rig lists one, unless the operator put
     /// something on the pane first.

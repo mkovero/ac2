@@ -907,6 +907,7 @@ mod rig_cross_tf;
 mod rig_edits;
 mod rig_fold;
 mod rig_freq;
+mod rig_freq_layout;
 mod rig_pairing;
 mod rig_reach;
 mod rig_remote;

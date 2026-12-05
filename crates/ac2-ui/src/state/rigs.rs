@@ -19,6 +19,15 @@ pub(crate) struct Visit {
     window_rig: Option<RigId>,
 }
 
+/// The shown rig while a rig in the background is in `rig`: taken as the visit begins, so
+/// what follows the shown rig never reads the visited one's in its place.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Visiting {
+    pub(super) shown: RigId,
+    /// The sample rate of the shown rig's session: the frequency axis is the screen's.
+    pub(super) rate: Option<u32>,
+}
+
 /// The rigs this app holds besides the shown one, and what holding several takes: whose
 /// turn a message is, the links to close, the names and panes of rigs not held now.
 #[derive(Debug)]
@@ -26,8 +35,9 @@ pub(crate) struct OtherRigs {
     /// The rigs this app holds besides the active one, each with its own link.
     pub(super) background: Vec<RigState>,
     /// While a message for a rig in the background is handled, that rig is swapped in as
-    /// `rig` and this is the shown rig's id ([`AppState::visit`]).
-    pub(super) visiting: Option<RigId>,
+    /// `rig` and this is what of the shown rig the screen still answers to
+    /// ([`AppState::visit`]).
+    pub(super) visiting: Option<Visiting>,
     /// Requests for another rig than the one a message is handled for (pairing two rigs
     /// asks both): [`AppState::update`] sends them on that rig's link.
     pub(super) elsewhere: Vec<(RigId, Request)>,
@@ -62,6 +72,9 @@ pub(crate) struct OtherRigs {
 pub(super) struct Screen {
     pub(super) layout: Layout,
     steps: undo::Steps,
+    /// The frequency range the operator chose there, `None` on the rig's home range (as a
+    /// layout stores it): the axis is one for the screen up, and comes back with this one.
+    pub(super) freq: Option<ac2_proto::model::layout::AxisSpan>,
 }
 
 impl Default for OtherRigs {
@@ -86,7 +99,7 @@ impl Default for OtherRigs {
 impl AppState {
     /// The rig shown (the drop-down's): the one keys and windows act on.
     pub fn active(&self) -> RigId {
-        self.others.visiting.unwrap_or(self.rig.id)
+        self.others.visiting.map_or(self.rig.id, |v| v.shown)
     }
 
     /// Every rig this app holds, the shown one first.
@@ -295,9 +308,12 @@ impl AppState {
             return None;
         }
         let index = self.others.background.iter().position(|r| r.id == id)?;
-        let tab = self.rig.id;
+        let shown = Visiting {
+            shown: self.rig.id,
+            rate: self.open_stream().map(|o| o.sample_rate_hz),
+        };
         std::mem::swap(&mut self.rig, &mut self.others.background[index]);
-        self.others.visiting = Some(tab);
+        self.others.visiting = Some(shown);
         Some(Visit {
             index,
             overlay: std::mem::take(&mut self.overlay),
@@ -597,16 +613,21 @@ impl AppState {
         self.rig.input_pick = None;
         // What was asked so far is the rig left's: its edits wait in its own chains.
         self.finish_requests(out, 0);
+        // Read on the rig left's home range, before its session is swapped out.
+        let left_freq = self.stored_freq();
         std::mem::swap(&mut self.rig, &mut self.others.background[i]);
         self.others.switched_at = Some(out.len());
         let left = Screen {
             layout: self.layout.clone(),
             steps: self.history.take_steps(),
+            freq: left_freq,
         };
+        let mut freq = None;
         let first_time = match self.others.screens.remove(&to) {
             Some(screen) => {
                 self.layout.restore(&screen.layout);
                 self.history.put_steps(screen.steps);
+                freq = screen.freq;
                 false
             }
             None => {
@@ -620,6 +641,7 @@ impl AppState {
             }
         };
         self.others.screens.insert(from, left);
+        self.show_screen_freq(freq);
         let unpin = |l: &mut Layout| {
             for v in l.views.values_mut() {
                 if v.rig == PaneRig::Rig(to) {

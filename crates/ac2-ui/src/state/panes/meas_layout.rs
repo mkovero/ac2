@@ -140,7 +140,7 @@ impl AppState {
 
     /// The layout of measurement `id` as this app last has it: the edit waiting to be sent,
     /// else the last one sent that the daemon's copy has not shown yet, else that copy.
-    fn own_layout(&self, id: MeasId) -> Option<PaneLayout> {
+    pub(in crate::state) fn own_layout(&self, id: MeasId) -> Option<PaneLayout> {
         self.rig
             .layout_queue
             .queued
@@ -205,6 +205,16 @@ impl AppState {
     ) {
         self.settle_layout_calls();
         self.first_screen_due();
+        // Shown again after another client laid its panes out: they take that layout, and
+        // nothing of this message is an edit of them to store.
+        if self.others.visiting.is_none() && std::mem::take(&mut self.rig.due.theirs_on_show) {
+            if let Some(l) = self.meas_layout(self.rig.choice.own_panes)
+                && !self.on_screen(&l)
+            {
+                self.show_layout(&l);
+            }
+            return;
+        }
         let row = self.rig.due.row_curve.take();
         if std::mem::take(&mut self.rig.due.own_panes_due) {
             let owner = row.map_or(self.rig.selected, |r| Some(r.owner));
@@ -338,6 +348,13 @@ impl AppState {
         }
         // Another client's edit.
         self.rig.layout_queue.calls.retain(|c| c.meas != owner);
+        // A rig in the background: the screen up is another rig's, and its axis too. Shown
+        // over it, the edit would replace that screen; compared with it, the next store
+        // would send that screen back as this rig's layout.
+        if self.others.visiting.is_some() {
+            self.rig.due.theirs_on_show = true;
+            return;
+        }
         if let Some(l) = theirs.filter(|l| !self.on_screen(l)) {
             self.show_layout(&l);
         }
