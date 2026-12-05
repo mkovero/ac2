@@ -504,8 +504,79 @@ fn not_restored(report: &Value) -> Vec<(String, u64)> {
 /// said.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn eq_sets_come_back_and_what_cannot_is_said_once() {
-    use ac2_proto::model::{EqEdit, EqSet};
     let tmp = tempfile::tempdir().unwrap();
+    let (dir, _) = eq_folder(tmp.path()).await;
+    let r = rig(Some(vec![0, 1])).await;
+    let path = dir.to_str().unwrap();
+    let (code, text) = run(&r.ep, &["session", "salvage", path]).await;
+    assert_eq!(code, 0, "{text}");
+    let report = document(&text);
+    assert!(
+        notes(item(&report, "TF 1")) == "[]",
+        "nothing of TF 1 left out: {report:#}"
+    );
+    let tf = meas(&r.c, "TF 1").await;
+    let got: Vec<_> = tf
+        .eq
+        .iter()
+        .map(|s| (s.body.name.as_str(), s.body.enabled, s.in_console.is_some()))
+        .collect();
+    assert_eq!(got, [("house", true, true), ("bypassed", false, false)]);
+    let after = predictions(&r.c).await;
+    assert_eq!(
+        after,
+        [(tf.id, "bypassed".to_owned()), (tf.id, "house".to_owned())],
+        "{report:#}"
+    );
+    let imported = report["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["what"] == "trace" && i["restored"] == true)
+        .filter(|i| !notes(i).contains("with its set"))
+        .count() as u64;
+    assert_eq!(
+        not_restored(&report),
+        [
+            ("walks".to_owned(), 1),
+            ("plans".to_owned(), 2),
+            ("remote_inputs".to_owned(), 1),
+            ("run_numbers".to_owned(), 1),
+            ("provenance".to_owned(), imported),
+        ],
+        "{report:#}"
+    );
+
+    // Again: every measurement and every trace of one is already here; nothing is made
+    // twice.
+    let count = r.c.snapshot().await.unwrap().state.measurements.len();
+    let (code, text) = run(&r.ep, &["session", "salvage", path]).await;
+    assert_eq!(code, 0, "{text}");
+    let again = document(&text);
+    let st = r.c.snapshot().await.unwrap().state;
+    assert_eq!(st.measurements.len(), count, "{again:#}");
+    for i in again["items"].as_array().unwrap() {
+        if i["what"] == "measurement" || i["name"] == "TF 1 S1" {
+            assert_eq!(i["restored"], false, "{again:#}");
+            assert!(notes(i).contains("already here"), "{again:#}");
+        }
+    }
+    assert_eq!(
+        st.traces
+            .iter()
+            .filter(|t| t.edit.name == "TF 1 S1")
+            .count(),
+        1
+    );
+    assert_eq!(predictions(&r.c).await, after);
+    assert_eq!(again["traces_again"], 0, "{again:#}");
+}
+
+/// The 23 fixture taken into a rig, with EQ sets on TF 1 (one marked as in the console,
+/// one bypassed, each predicting the live curve), saved, its next run past 1, and walks,
+/// plans and other rigs' inputs written in. Returns the folder and TF 1's settings.
+async fn eq_folder(tmp: &Path) -> (PathBuf, ac2_proto::model::MeasConfig) {
+    use ac2_proto::model::{EqEdit, EqSet};
     let r = rig(Some(vec![0, 1])).await;
     salvage(&r, 23).await;
     let tf = meas(&r.c, "TF 1").await;
@@ -546,7 +617,7 @@ async fn eq_sets_come_back_and_what_cannot_is_said_once() {
     })
     .await
     .unwrap();
-    let dir = tmp.path().join("eq");
+    let dir = tmp.join("eq");
     copy_dir(&r.dir.path().join("sessions/eq"), &dir);
     let file = dir.join("session.json");
     let mut doc: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
@@ -559,66 +630,76 @@ async fn eq_sets_come_back_and_what_cannot_is_said_once() {
     doc["plans"] = serde_json::json!([{}, {}]);
     doc["remote_inputs"] = serde_json::json!([{}]);
     std::fs::write(&file, serde_json::to_vec_pretty(&doc).unwrap()).unwrap();
+    (dir, meas(&r.c, "TF 1").await.config)
+}
 
-    let r = rig(Some(vec![0, 1])).await;
+/// A measurement here with an old one's settings that a salvage did not make (the
+/// operator's own, or one a first run made before it was cut short, its EQ sets not yet
+/// made) is not taken for the old one: that is made again beside it, with its EQ sets and
+/// its traces, which are counted as imported beside traces of their name.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_measurement_here_a_salvage_did_not_make_is_not_taken_for_the_old_one() {
+    use ac2_proto::model::EqEdit;
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, config) = eq_folder(tmp.path()).await;
     let path = dir.to_str().unwrap();
-    let (code, text) = run(&r.ep, &["session", "salvage", path]).await;
-    assert_eq!(code, 0, "{text}");
-    let report = document(&text);
-    assert!(
-        notes(item(&report, "TF 1")) == "[]",
-        "nothing of TF 1 left out: {report:#}"
-    );
-    let tf = meas(&r.c, "TF 1").await;
-    let got: Vec<_> = tf
-        .eq
-        .iter()
-        .map(|s| (s.body.name.as_str(), s.body.enabled, s.in_console.is_some()))
-        .collect();
-    assert_eq!(got, [("house", true, true), ("bypassed", false, false)]);
-    let after = predictions(&r.c).await;
-    assert_eq!(
-        after,
-        [(tf.id, "bypassed".to_owned()), (tf.id, "house".to_owned())],
-        "{report:#}"
-    );
-    assert_eq!(
-        not_restored(&report),
-        [
-            ("walks".to_owned(), 1),
-            ("plans".to_owned(), 2),
-            ("remote_inputs".to_owned(), 1),
-            ("run_numbers".to_owned(), 1),
-        ],
-        "{report:#}"
-    );
-
-    // Again: every measurement and every trace of one is already here; nothing is made
-    // twice.
-    let count = r.c.snapshot().await.unwrap().state.measurements.len();
-    let (code, text) = run(&r.ep, &["session", "salvage", path]).await;
-    assert_eq!(code, 0, "{text}");
-    let again = document(&text);
-    let st = r.c.snapshot().await.unwrap().state;
-    assert_eq!(st.measurements.len(), count, "{again:#}");
-    for i in again["items"].as_array().unwrap() {
-        if i["what"] == "measurement" || i["name"] == "TF 1 S1" {
-            assert_eq!(i["restored"], false, "{again:#}");
-            assert!(notes(i).contains("already here"), "{again:#}");
+    for cut_short in [false, true] {
+        let r = rig(Some(vec![0, 1])).await;
+        if cut_short {
+            let (code, text) = run(&r.ep, &["session", "salvage", path]).await;
+            assert_eq!(code, 0, "{text}");
+            // As if cut short before the sets: they and their predictions are not there.
+            let st = r.c.snapshot().await.unwrap().state;
+            for m in &st.measurements {
+                if let MeasKind::Math { config } = &m.config.kind
+                    && let MathExpr::Binary {
+                        b: Operand::Eq { .. },
+                        ..
+                    } = config.expr
+                {
+                    r.c.call(Command::MeasDelete {
+                        meas: m.id,
+                        traces: ac2_proto::model::OwnedTraces::Delete,
+                    })
+                    .await
+                    .unwrap();
+                }
+            }
+            let tf = meas(&r.c, "TF 1").await;
+            for s in &tf.eq {
+                r.c.call(Command::MeasEq {
+                    meas: tf.id,
+                    edit: EqEdit::Delete { set: s.id },
+                })
+                .await
+                .unwrap();
+            }
+        } else {
+            r.c.call(Command::MeasCreate {
+                config: config.clone(),
+            })
+            .await
+            .unwrap();
         }
+        let (code, text) = run(&r.ep, &["session", "salvage", path]).await;
+        assert_eq!(code, 0, "{text}");
+        let report = document(&text);
+        let tf_item = item(&report, "TF 1");
+        assert_eq!(tf_item["restored"], true, "{cut_short}: {report:#}");
+        let st = r.c.snapshot().await.unwrap().state;
+        let tfs: Vec<&Measurement> = st
+            .measurements
+            .iter()
+            .filter(|m| m.config.name == "TF 1")
+            .collect();
+        assert_eq!(tfs.len(), 2, "{cut_short}: {report:#}");
+        let made = tfs
+            .iter()
+            .find(|m| m.id.0 == tf_item["id"].as_u64().unwrap() as u32)
+            .unwrap();
+        let sets: Vec<&str> = made.eq.iter().map(|s| s.body.name.as_str()).collect();
+        assert_eq!(sets, ["house", "bypassed"], "{cut_short}");
+        let traces_again = report["traces_again"].as_u64().unwrap();
+        assert_eq!(traces_again > 0, cut_short, "{cut_short}: {report:#}");
     }
-    assert_eq!(
-        st.traces
-            .iter()
-            .filter(|t| t.edit.name == "TF 1 S1")
-            .count(),
-        1
-    );
-    assert_eq!(predictions(&r.c).await, after);
-    assert!(
-        !not_restored(&again)
-            .iter()
-            .any(|(k, _)| k == "traces_again"),
-        "{again:#}"
-    );
 }

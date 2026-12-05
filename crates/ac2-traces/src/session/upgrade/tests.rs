@@ -14,23 +14,45 @@ fn manifest(version: u32) -> Value {
     })
 }
 
-fn mark(m: &mut Map<String, Value>, at: &str) {
+fn mark(m: &mut Map<String, Value>, at: &str) -> Result<(), String> {
     let seen = m.entry("seen").or_insert_with(|| Value::Array(Vec::new()));
-    seen.as_array_mut().unwrap().push(Value::from(at));
+    seen.as_array_mut()
+        .ok_or("`seen` is not a list")?
+        .push(Value::from(at));
+    Ok(())
 }
 
-fn first(m: &mut Map<String, Value>) {
-    mark(m, "first");
+fn first(m: &mut Map<String, Value>) -> Result<(), String> {
+    mark(m, "first")
 }
 
-fn second(m: &mut Map<String, Value>) {
-    mark(m, "second");
+fn second(m: &mut Map<String, Value>) -> Result<(), String> {
+    mark(m, "second")?;
     m.remove("seen");
     m.insert("walks".into(), Value::Array(Vec::new()));
+    Ok(())
 }
 
-fn recorded(m: &mut Map<String, Value>) {
-    mark(m, "second");
+fn recorded(m: &mut Map<String, Value>) -> Result<(), String> {
+    mark(m, "second")
+}
+
+fn refuses(_: &mut Map<String, Value>) -> Result<(), String> {
+    Err("no `walks` list to read".into())
+}
+
+fn renumbers(m: &mut Map<String, Value>) -> Result<(), String> {
+    m.insert("version".into(), Value::from(VERSION));
+    Ok(())
+}
+
+fn one(apply: fn(&mut Map<String, Value>) -> Result<(), String>) -> Steps {
+    // Leaked: a `Steps` holds its table for the life of the build, as a `static` does.
+    let steps: &'static [Step] = Box::leak(Box::new([Step {
+        from: VERSION - 1,
+        apply,
+    }]));
+    Steps::new(VERSION - 1, steps)
 }
 
 static TWO: Steps = Steps::new(
@@ -116,6 +138,31 @@ fn older_than_the_floor_and_newer_than_this_build_are_not_read() {
             .unwrap_err(),
         UpgradeError::Newer { found: VERSION + 1 }
     );
+}
+
+#[test]
+fn a_step_that_cannot_make_sense_of_the_manifest_refuses_it() {
+    assert_eq!(
+        one(refuses)
+            .upgrade_value(VERSION - 1, manifest(VERSION - 1))
+            .unwrap_err(),
+        UpgradeError::Step {
+            from: VERSION - 1,
+            why: "no `walks` list to read".into()
+        }
+    );
+    assert!(matches!(
+        one(renumbers).upgrade_value(VERSION - 1, manifest(VERSION - 1)),
+        Err(UpgradeError::Step { .. })
+    ));
+}
+
+#[test]
+fn a_manifest_not_of_the_version_found_is_not_upgraded() {
+    assert!(matches!(
+        one(first).upgrade_value(VERSION - 1, manifest(VERSION)),
+        Err(UpgradeError::Unreadable(_))
+    ));
 }
 
 #[test]

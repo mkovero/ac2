@@ -1,42 +1,29 @@
-//! A session manifest of an earlier format version, kept beside itself before it is read.
+//! A session manifest of an earlier format version, kept beside itself as it is read.
 //!
 //! The manifest is read upgraded ([`session::upgrade`]), and the next write replaces it: the
 //! autosave's next write within seconds of a change, a save to a loaded folder whenever the
-//! operator saves. So its original is copied beside it first, as `<manifest>.v<N>`, and
-//! never replaced: a start cut short and started again finds the copy there with the same
-//! bytes and keeps it as it is. A manifest whose original cannot be kept is not read.
+//! operator saves. So the bytes the read upgrades are copied beside it first, as
+//! `<manifest>.v<N>`, and never replaced: a start cut short and started again finds the copy
+//! there with the same bytes and keeps it as it is; a copy of other bytes there stays, and
+//! this one takes another name. A manifest whose original cannot be kept is not read.
 
 use std::path::Path;
 
-use ac2_traces::session::{self, upgrade::Steps};
+use ac2_traces::session::{
+    self,
+    upgrade::{Reader, Steps},
+};
 
-/// What [`keep_original`] did.
-#[derive(Debug)]
-pub(crate) enum Kept {
-    /// Not a manifest `steps` upgrades (this version, another, or none at all): nothing to
-    /// keep.
-    Unneeded,
-    /// Kept (its path logged).
-    Copied,
-    /// Of version `found`, not kept (`why`).
-    Failed { found: u32, why: String },
+/// Reads with `steps`, each manifest upgraded kept first ([`keep`]).
+pub(crate) const fn keeping(steps: &Steps) -> Reader<'_> {
+    Reader::keeping(steps, keep)
 }
 
-/// Copies the manifest `name` of `dir` beside it as `<name>.v<N>` when it is of a version
-/// N that `steps` upgrades.
-pub(crate) fn keep_original(dir: &Path, name: &str, steps: &Steps) -> Kept {
-    let Some(found) = session::peek_named(dir, name)
-        .map(|p| p.version)
-        .filter(|&v| steps.upgrades(v))
-    else {
-        return Kept::Unneeded;
-    };
-    let path = dir.join(name);
+/// Copies `bytes`, the manifest at `path` of version `found` as read, beside it as
+/// `<path>.v<found>`.
+pub(crate) fn keep(path: &Path, found: u32, bytes: &[u8]) -> std::io::Result<()> {
     let now_s = crate::util::wall_ns() / 1_000_000_000;
-    let kept = std::fs::read(&path).and_then(|bytes| {
-        crate::damage::keep_copy(&path, &format!("v{found}"), &bytes, now_s, false)
-    });
-    match kept {
+    match crate::damage::keep_copy(path, &format!("v{found}"), bytes, now_s, false) {
         Ok(to) => {
             tracing::info!(
                 "{}: session format version {found}, read upgraded to {}; the original is \
@@ -45,7 +32,7 @@ pub(crate) fn keep_original(dir: &Path, name: &str, steps: &Steps) -> Kept {
                 session::VERSION,
                 to.display()
             );
-            Kept::Copied
+            Ok(())
         }
         Err(e) => {
             tracing::warn!(
@@ -53,10 +40,7 @@ pub(crate) fn keep_original(dir: &Path, name: &str, steps: &Steps) -> Kept {
                  beside it ({e})",
                 path.display()
             );
-            Kept::Failed {
-                found,
-                why: e.to_string(),
-            }
+            Err(e)
         }
     }
 }

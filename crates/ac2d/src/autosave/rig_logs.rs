@@ -123,7 +123,12 @@ pub(crate) struct RigLogs {
 impl RigLogs {
     /// Starts the write thread for `dir`.
     pub(crate) fn spawn(dir: PathBuf) -> std::io::Result<Self> {
-        let writer = Writer::spawn_named(dir.clone(), None, "ac2d-rig-logs")?;
+        let writer = Writer::spawn_named(
+            dir.clone(),
+            None,
+            "ac2d-rig-logs",
+            &ac2_traces::session::upgrade::THIS_VERSION,
+        )?;
         Ok(Self {
             dir,
             writer,

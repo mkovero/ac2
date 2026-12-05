@@ -120,10 +120,10 @@ fn du(dir: &Path) -> u64 {
 fn write_keeps_the_previous_as_backup() {
     let root = tempfile::tempdir().expect("tempdir");
     let dir = root.path().join("autosave");
-    write(&dir, &data(1), &[]).expect("first");
+    write(&dir, &data(1), &[], &STEPS).expect("first");
     assert!(!dir.join(PREV_MANIFEST).exists());
-    write(&dir, &data(2), &[]).expect("second");
-    write(&dir, &data(3), &[]).expect("third");
+    write(&dir, &data(2), &[], &STEPS).expect("second");
+    write(&dir, &data(3), &[], &STEPS).expect("third");
     assert_eq!(
         session::read_manifest(&dir).expect("cur").saved_at,
         WallNs(3)
@@ -142,8 +142,8 @@ fn write_keeps_the_previous_as_backup() {
 fn restore_falls_back_to_the_backup_and_sets_damage_aside() {
     let root = tempfile::tempdir().expect("tempdir");
     let dir = root.path().join("autosave");
-    write(&dir, &data(1), &[]).expect("first");
-    write(&dir, &data(2), &[]).expect("second");
+    write(&dir, &data(1), &[], &STEPS).expect("first");
+    write(&dir, &data(2), &[], &STEPS).expect("second");
     fs::write(dir.join(MANIFEST), b"{ not json").expect("damage");
     let super::Read {
         restored: r,
@@ -165,7 +165,7 @@ fn restore_falls_back_to_the_backup_and_sets_damage_aside() {
         WallNs(1)
     );
     // The next write goes on from there.
-    write(&dir, &data(3), &[]).expect("third");
+    write(&dir, &data(3), &[], &STEPS).expect("third");
     assert_eq!(
         restore(&dir, &STEPS).restored.expect("third").data.saved_at,
         WallNs(3)
@@ -199,7 +199,7 @@ fn set_aside_count(dir: &Path, prefix: &str) -> usize {
 fn an_interrupted_write_restores_the_previous() {
     let root = tempfile::tempdir().expect("tempdir");
     let dir = root.path().join("autosave");
-    write(&dir, &data(1), &[]).expect("first");
+    write(&dir, &data(1), &[], &STEPS).expect("first");
     fs::rename(dir.join(MANIFEST), dir.join(PREV_MANIFEST)).expect("cut");
     assert_eq!(
         restore(&dir, &STEPS)
@@ -220,7 +220,7 @@ fn an_interrupted_write_restores_the_previous() {
 fn another_version_is_set_aside_not_deleted() {
     let root = tempfile::tempdir().expect("tempdir");
     let dir = root.path().join("autosave");
-    write(&dir, &data(1), &[]).expect("first");
+    write(&dir, &data(1), &[], &STEPS).expect("first");
     let m = dir.join(session::MANIFEST);
     let text = fs::read_to_string(&m).expect("manifest");
     let other = text.replace(
@@ -239,7 +239,7 @@ fn another_version_is_set_aside_not_deleted() {
 fn no_restore_moves_the_autosave_aside() {
     let root = tempfile::tempdir().expect("tempdir");
     let dir = root.path().join("autosave");
-    write(&dir, &data(1), &[]).expect("first");
+    write(&dir, &data(1), &[], &STEPS).expect("first");
     assert_eq!(skip_restore(&dir), Ok(()));
     assert!(!dir.exists());
     assert!(
@@ -256,9 +256,9 @@ fn no_restore_moves_the_autosave_aside() {
 fn no_restore_keeps_an_older_unrestored() {
     let root = tempfile::tempdir().expect("tempdir");
     let dir = root.path().join("autosave");
-    write(&dir, &data(1), &[]).expect("first");
+    write(&dir, &data(1), &[], &STEPS).expect("first");
     assert_eq!(skip_restore(&dir), Ok(()));
-    write(&dir, &data(2), &[]).expect("second");
+    write(&dir, &data(2), &[], &STEPS).expect("second");
     assert_eq!(skip_restore(&dir), Ok(()));
     let mut names: Vec<_> = fs::read_dir(root.path())
         .expect("root")
@@ -282,7 +282,7 @@ fn an_unreadable_folder_is_set_aside() {
     use std::os::unix::fs::PermissionsExt;
     let root = tempfile::tempdir().expect("tempdir");
     let dir = root.path().join("autosave");
-    write(&dir, &data(1), &[]).expect("first");
+    write(&dir, &data(1), &[], &STEPS).expect("first");
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o000)).expect("mode");
     if fs::read_dir(&dir).is_ok() {
         // Privileged: permissions do not hold.
@@ -348,7 +348,7 @@ fn a_dangling_link_is_held() {
 fn a_link_to_a_folder_reads() {
     let root = tempfile::tempdir().expect("tempdir");
     let real = root.path().join("elsewhere");
-    write(&real, &data(1), &[]).expect("first");
+    write(&real, &data(1), &[], &STEPS).expect("first");
     let dir = root.path().join("autosave");
     std::os::unix::fs::symlink(&real, &dir).expect("link");
     let r = restore(&dir, &STEPS);
@@ -386,7 +386,7 @@ fn a_linked_folder_of_another_version_is_set_aside_where_it_lies() {
     // behind a link.
     let disk = root.path().canonicalize().expect("root").join("disk");
     let real = disk.join("autosave-here");
-    write(&real, &data(1), &[]).expect("first");
+    write(&real, &data(1), &[], &STEPS).expect("first");
     let m = real.join(session::MANIFEST);
     let text = fs::read_to_string(&m).expect("manifest");
     fs::write(
@@ -418,7 +418,7 @@ fn a_linked_folder_of_another_version_is_set_aside_where_it_lies() {
 fn no_restore_sets_a_linked_folder_aside_where_it_lies() {
     let root = tempfile::tempdir().expect("tempdir");
     let real = root.path().join("disk").join("autosave-here");
-    write(&real, &data(1), &[]).expect("first");
+    write(&real, &data(1), &[], &STEPS).expect("first");
     let before = tree(&real);
     let dir = root.path().join("autosave");
     std::os::unix::fs::symlink(&real, &dir).expect("link");
@@ -476,7 +476,7 @@ fn a_damaged_linked_folder_is_set_aside_where_it_lies() {
     // behind a link.
     let disk = root.path().canonicalize().expect("root").join("disk");
     let real = disk.join("autosave-here");
-    write(&real, &data(1), &[]).expect("first");
+    write(&real, &data(1), &[], &STEPS).expect("first");
     let m = real.join(session::MANIFEST);
     let text = fs::read(&m).expect("manifest");
     fs::write(&m, &text[..text.len() / 2]).expect("cut");
@@ -537,7 +537,7 @@ fn a_running_meter_costs_its_new_rows() {
     push(&log, 0, day);
     let mut files = SplFiles::new(dir.clone(), Instant::now());
     files.apply(vec![spec(&log, None)]);
-    write(&dir, &with_meter(1), &files.linked(&[meter().id])).expect("first");
+    write(&dir, &with_meter(1), &files.linked(&[meter().id]), &STEPS).expect("first");
     let whole = files.bytes;
     let path = files.path_of(MeasId(1)).expect("file");
     assert_eq!(fs::metadata(&path).expect("log").len(), whole);
@@ -548,7 +548,13 @@ fn a_running_meter_costs_its_new_rows() {
     for m in 0..minutes {
         push(&log, day + m * 60, 60);
         files.append_all();
-        write(&dir, &with_meter(2 + m), &files.linked(&[meter().id])).expect("write");
+        write(
+            &dir,
+            &with_meter(2 + m),
+            &files.linked(&[meter().id]),
+            &STEPS,
+        )
+        .expect("write");
         manifests += fs::metadata(dir.join(MANIFEST)).expect("manifest").len();
     }
     let appended = files.bytes - whole;
@@ -594,7 +600,7 @@ fn restore_reads_past_a_cut_append_and_carries_on() {
     push(&log, 0, 100);
     let mut files = SplFiles::new(dir.clone(), Instant::now());
     files.apply(vec![spec(&log, None)]);
-    write(&dir, &with_meter(1), &files.linked(&[meter().id])).expect("first");
+    write(&dir, &with_meter(1), &files.linked(&[meter().id]), &STEPS).expect("first");
     push(&log, 100, 50);
     files.append_all();
     files.close_all();
@@ -679,10 +685,10 @@ fn band_rows_are_appended_beside_and_resumed() {
     push_bands(&log, 0, 40);
     let mut files = SplFiles::new(dir.clone(), Instant::now());
     files.apply(vec![spec(&log, None)]);
-    write(&dir, &with_meter(1), &files.linked(&[meter().id])).expect("first");
+    write(&dir, &with_meter(1), &files.linked(&[meter().id]), &STEPS).expect("first");
     push_bands(&log, 40, 20);
     files.append_all();
-    write(&dir, &with_meter(2), &files.linked(&[meter().id])).expect("second");
+    write(&dir, &with_meter(2), &files.linked(&[meter().id]), &STEPS).expect("second");
     files.close_all();
 
     let r = restore(&dir, &STEPS).restored.expect("restore");
@@ -743,7 +749,7 @@ fn a_band_file_starts_anew_with_its_spl_file() {
     push_bands(&log, 0, 40);
     let mut files = SplFiles::new(dir.clone(), Instant::now());
     files.apply(vec![spec(&log, None)]);
-    write(&dir, &with_meter(1), &files.linked(&[meter().id])).expect("first");
+    write(&dir, &with_meter(1), &files.linked(&[meter().id]), &STEPS).expect("first");
     files.close_all();
     let r = restore(&dir, &STEPS).restored.expect("restore");
     let disk = r.logs[0].bands.clone().expect("band file");
@@ -769,7 +775,7 @@ fn a_band_file_starts_anew_with_its_spl_file() {
             }),
         )
     }]);
-    write(&dir, &with_meter(2), &files.linked(&[meter().id])).expect("second");
+    write(&dir, &with_meter(2), &files.linked(&[meter().id]), &STEPS).expect("second");
     files.close_all();
     let m = session::read_manifest(&dir).expect("manifest");
     let l = &m.spl_logs[0];
@@ -803,7 +809,7 @@ fn a_new_log_gets_a_new_file_and_long_logs_are_compacted() {
     files.append_all();
     let second = files.path_of(MeasId(1)).expect("file");
     assert_ne!(first, second);
-    write(&dir, &with_meter(1), &files.linked(&[meter().id])).expect("write");
+    write(&dir, &with_meter(1), &files.linked(&[meter().id]), &STEPS).expect("write");
     let (back, _) = session::load_named(&dir, MANIFEST).expect("load");
     assert_eq!(back.spl_logs[0].rows.len(), 5);
 
@@ -835,7 +841,7 @@ fn an_unwritable_directory_fails_and_keeps_nothing_half_written() {
     let blocker = root.path().join("blocker");
     fs::write(&blocker, b"").expect("file");
     let dir = blocker.join("autosave");
-    assert!(write(&dir, &data(1), &[]).is_err());
+    assert!(write(&dir, &data(1), &[], &STEPS).is_err());
 }
 
 /// A log that cannot be written is reported once, with a short reason and since when;
@@ -903,7 +909,7 @@ fn a_failing_log_is_reported_and_cleared() {
 fn debounce_waits_for_quiet_and_caps_the_wait() {
     let (tx, _rx) = mpsc::channel();
     let root = tempfile::tempdir().expect("tempdir");
-    let w = Writer::spawn(root.path().join("a"), tx).expect("writer");
+    let w = Writer::spawn(root.path().join("a"), tx, &STEPS).expect("writer");
     let mut a = Autosaver::new(root.path().join("a"), w);
     let t0 = Instant::now();
     let fp: Fingerprint = (Vec::new(), Vec::new(), Vec::new(), (Vec::new(), Vec::new()));

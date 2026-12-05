@@ -32,6 +32,7 @@ use std::path::{Path, PathBuf};
 use ac2_proto::model::{RecordingRef, SessionOrigin};
 use ac2_proto::{ErrorCode, ProtoError, ReplyBody};
 use ac2_traces::raw;
+use ac2_traces::session::upgrade::{Reader, Steps};
 use ac2_traces::session::{self, Manifest};
 
 use super::Control;
@@ -121,13 +122,16 @@ fn rename_session(
     root: &Path,
     name: &str,
     to: &str,
-    cancel: &Cancel,
+    (cancel, reads): (&Cancel, &Steps),
 ) -> Result<Manifest, ProtoError> {
     let from = session_dir(root, name)?;
+    let read = |dir: &Path| {
+        session::read_manifest_with(dir, session::MANIFEST, Reader::new(reads)).map_err(session_err)
+    };
     session::validate_name(to).map_err(session_err)?;
     // Only a session this build reads: one of another version does not list, so it would
     // vanish from view under its new name as under its old.
-    session::read_manifest(&from).map_err(session_err)?;
+    read(&from)?;
     let target = root.join(to);
     if fs::symlink_metadata(&target).is_ok() && !same_entry(&from, &target) {
         return Err(match session::peek(&target) {
@@ -141,7 +145,7 @@ fn rename_session(
     cancel.check()?;
     fs::rename(&from, &target).map_err(|e| fs_err(name, &e))?;
     sync(root);
-    session::read_manifest(&target).map_err(session_err)
+    read(&target)
 }
 
 /// The recording files of `name` in `dir`: its sidecar, which must be a regular file, and
@@ -300,8 +304,9 @@ impl Control {
         }
         let root = self.s.session_dir.clone();
         let (n, t) = (name.clone(), to.clone());
+        let reads = self.s.session_upgrade;
         let work: Work = Box::new(move |cancel: &Cancel| {
-            FileDone::Rename(rename_session(&root, &n, &t, cancel))
+            FileDone::Rename(rename_session(&root, &n, &t, (cancel, reads)))
         });
         Ok((
             Pending::Rename {

@@ -62,7 +62,7 @@ pub(crate) fn save(
 }
 
 /// Uploads `bytes` in chunks of the daemon's size; returns the upload.
-fn upload(c: &mut Client, file: &str, bytes: &[u8]) -> TransferId {
+pub(crate) fn upload(c: &mut Client, file: &str, bytes: &[u8]) -> TransferId {
     let t = c.transfer(Command::FileUploadBegin {
         file: file.into(),
         bytes: bytes.len() as u64,
@@ -79,7 +79,7 @@ fn upload(c: &mut Client, file: &str, bytes: &[u8]) -> TransferId {
 }
 
 /// Downloads the working state (`None`) or a session; returns the transfer and the bytes.
-fn download(c: &mut Client, session: Option<SessionRef>) -> (Transfer, Vec<u8>) {
+pub(crate) fn download(c: &mut Client, session: Option<SessionRef>) -> (Transfer, Vec<u8>) {
     let t = c.transfer(Command::FileDownloadBegin { session });
     let mut data = Vec::new();
     while (data.len() as u64) < t.bytes {

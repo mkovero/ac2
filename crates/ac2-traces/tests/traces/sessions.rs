@@ -208,7 +208,7 @@ fn session_round_trip_and_generations() {
         ]
     );
     assert_eq!(session::load(&dir).unwrap().traces.len(), 1);
-    let listed = session::list(tmp.path()).unwrap();
+    let listed = session::list(tmp.path(), &session::upgrade::STEPS).unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].0, "show");
 }
@@ -234,7 +234,7 @@ fn autosave_in_place_writes_only_what_changed() {
         file: rel.clone(),
         bands: None,
     }];
-    let first = session::save_autosave(&dir, &s, &linked, &[]).unwrap();
+    let first = session::save_autosave(&dir, &s, &linked, &[], &session::upgrade::STEPS).unwrap();
     assert!(!dir.join(session::PREV_MANIFEST).exists());
     let stamp = |f: &str| {
         let m = std::fs::metadata(dir.join(f)).unwrap();
@@ -245,7 +245,7 @@ fn autosave_in_place_writes_only_what_changed() {
 
     // The same content again: the same files, untouched.
     s.saved_at = WallNs(s.saved_at.0 + 1);
-    let second = session::save_autosave(&dir, &s, &linked, &[]).unwrap();
+    let second = session::save_autosave(&dir, &s, &linked, &[], &session::upgrade::STEPS).unwrap();
     assert_eq!(
         first.traces.iter().map(|t| &t.file).collect::<Vec<_>>(),
         second.traces.iter().map(|t| &t.file).collect::<Vec<_>>()
@@ -253,14 +253,19 @@ fn autosave_in_place_writes_only_what_changed() {
     let after: Vec<_> = second.traces.iter().map(|t| stamp(&t.file)).collect();
     assert_eq!(before, after);
     assert_eq!(stamp(&rel), log_before);
-    let prev = session::read_manifest_named(&dir, session::PREV_MANIFEST).unwrap();
+    let prev = session::read_manifest_with(
+        &dir,
+        session::PREV_MANIFEST,
+        session::upgrade::Reader::this_version(),
+    )
+    .unwrap();
     assert_eq!(prev.saved_at, first.saved_at);
 
     // A rename: that trace's file is new, the other one stays; the previous manifest's
     // files are kept for it.
     s.saved_at = WallNs(s.saved_at.0 + 1);
     s.traces[0].meta.edit.name = "renamed".into();
-    let third = session::save_autosave(&dir, &s, &linked, &[]).unwrap();
+    let third = session::save_autosave(&dir, &s, &linked, &[], &session::upgrade::STEPS).unwrap();
     assert_ne!(third.traces[0].file, second.traces[0].file);
     assert_eq!(third.traces[1].file, second.traces[1].file);
     assert!(dir.join(&second.traces[0].file).exists());
@@ -268,7 +273,7 @@ fn autosave_in_place_writes_only_what_changed() {
     assert_eq!(old.traces[0].meta.edit.name, first.traces[0].meta.edit.name);
     // One save later the file only the oldest manifest named is gone.
     s.saved_at = WallNs(s.saved_at.0 + 1);
-    session::save_autosave(&dir, &s, &linked, &[]).unwrap();
+    session::save_autosave(&dir, &s, &linked, &[], &session::upgrade::STEPS).unwrap();
     assert!(!dir.join(&second.traces[0].file).exists());
 
     let (back, on_disk) = session::load_named(&dir, session::MANIFEST).unwrap();
@@ -341,4 +346,21 @@ fn session_refusals() {
     ] {
         assert!(session::validate_name(bad).is_err(), "{bad:?}");
     }
+}
+
+/// A write whose replaced manifest does not read removes no file: what that manifest named
+/// is not known.
+#[test]
+fn a_replaced_manifest_that_does_not_read_sweeps_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("autosave");
+    let mut s = session_sample();
+    let steps = &session::upgrade::STEPS;
+    let first = session::save_autosave(&dir, &s, &[], &[], steps).unwrap();
+    std::fs::write(dir.join(session::MANIFEST), b"{ torn").unwrap();
+    s.saved_at = WallNs(s.saved_at.0 + 1);
+    s.traces[0].meta.edit.name = "renamed".into();
+    let second = session::save_autosave(&dir, &s, &[], &[], steps).unwrap();
+    assert_ne!(second.traces[0].file, first.traces[0].file);
+    assert!(dir.join(&first.traces[0].file).exists());
 }

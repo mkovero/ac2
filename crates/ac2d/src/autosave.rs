@@ -95,14 +95,16 @@ fn sibling(dir: &Path, prefix: &str, suffix: &str) -> PathBuf {
 }
 
 /// Writes `data` as the current autosave in `dir`, naming the `linked` SPL log files; the
-/// current manifest becomes the previous one. Returns the manifest written.
+/// current manifest becomes the previous one (read with `reads` for the files it names).
+/// Returns the manifest written.
 pub(crate) fn write(
     dir: &Path,
     data: &SessionData,
     linked: &[SavedSplLogFile],
+    reads: &session::upgrade::Steps,
 ) -> Result<Manifest, SessionError> {
     let keep = unmoved::keep(dir, MANIFEST)?;
-    let m = session::save_autosave(dir, data, linked, &keep)?;
+    let m = session::save_autosave(dir, data, linked, &keep, reads)?;
     #[cfg(unix)]
     if let Some(parent) = dir.parent()
         && let Ok(d) = fs::File::open(parent)
@@ -350,8 +352,9 @@ fn note_torn_tails(dir: &Path, logs: &[SplLogOnDisk]) {
 }
 
 /// The autosave in `dir`: its current manifest, else the previous one. A manifest of an
-/// earlier session format version that `steps` upgrade is read upgraded, its original kept
-/// beside it first ([`upgrade::keep_original`]); one whose original cannot be kept, or of
+/// earlier session format version that `steps` upgrade is read upgraded, the bytes read kept
+/// beside it first ([`upgrade::keep`]), the previous manifest's too; one whose original
+/// cannot be kept, or of
 /// another version, sets the autosave aside, as does an unreadable one; neither is
 /// deleted. A trace or log file that cannot be read costs only itself (moved out by
 /// [`set_dropped_aside`]). What was damaged comes back beside the autosave. An item that
@@ -368,15 +371,22 @@ pub(crate) fn restore(dir: &Path, steps: &'static session::upgrade::Steps) -> Re
             prev: PREV_MANIFEST,
             reads: session::VERSION,
             load: |dir: &Path, name: &str| {
-                if let upgrade::Kept::Failed { found, .. } =
-                    upgrade::keep_original(dir, name, steps)
-                {
-                    return Err(Unread::Version(found));
-                }
-                session::load_lenient_with(dir, name, steps).map_err(|e| match e {
+                let unread = |e| match e {
                     SessionError::Version { found, .. } => Unread::Version(found),
+                    SessionError::Unkept { found, msg, .. } => Unread::Unkept { found, why: msg },
                     e => Unread::Damaged(e.to_string()),
-                })
+                };
+                let reader = upgrade::keeping(steps);
+                // The first write renames the current manifest over the previous one: an
+                // earlier version's previous manifest is kept now, with the current one.
+                if name == MANIFEST
+                    && dir.join(PREV_MANIFEST).exists()
+                    && let Err(e @ SessionError::Unkept { .. }) =
+                        session::read_manifest_with(dir, PREV_MANIFEST, reader)
+                {
+                    return Err(unread(e));
+                }
+                session::load_lenient_with(dir, name, reader).map_err(unread)
             },
             foreign: |_| Ok(None),
         },
@@ -409,6 +419,8 @@ pub(crate) type Load<D> = fn(&Path, &str) -> Result<(D, Vec<SplLogOnDisk>, Vec<D
 pub(crate) enum Unread {
     /// Of this format, another version.
     Version(u32),
+    /// Of a version read by upgrading, whose original could not be kept beside it (`why`).
+    Unkept { found: u32, why: String },
     /// Damaged, or not there.
     Damaged(String),
 }
@@ -565,6 +577,17 @@ where
         }
     };
     let other = |found: u32| other_as(&format!("v{found}"), found, instead.to_owned());
+    // Set aside as another version would be: read upgraded only with its original kept.
+    let unkept = |found: u32, why: &str| {
+        other_as(
+            &format!("v{found}"),
+            found,
+            format!(
+                "version {found} is read upgraded only with its original manifest kept beside \
+                 it, and it cannot be ({why}); {instead}"
+            ),
+        )
+    };
     if let Some(f) = foreign {
         return other_as(&f.tag, f.found, format!("{}; {instead}", f.what));
     }
@@ -579,6 +602,7 @@ where
     let e = match (folder.load)(dir, folder.manifest) {
         Ok((data, logs, dropped)) => return restored(data, cur, logs, dropped),
         Err(Unread::Version(found)) => return other(found),
+        Err(Unread::Unkept { found, why }) => return unkept(found, &why),
         Err(Unread::Damaged(e)) => e,
     };
     match (folder.load)(dir, folder.prev) {
@@ -612,6 +636,7 @@ where
             r
         }
         Err(Unread::Version(found)) => other(found),
+        Err(Unread::Unkept { found, why }) => unkept(found, &why),
         Err(Unread::Damaged(_)) => unreadable(&e),
     }
 }
@@ -664,9 +689,14 @@ pub(crate) struct Writer {
 }
 
 impl Writer {
-    /// The autosave's writer, reporting each write to `done`.
-    pub(crate) fn spawn(dir: PathBuf, done: Sender<ControlMsg>) -> std::io::Result<Self> {
-        Self::spawn_named(dir, Some(done), "ac2d-autosave")
+    /// The autosave's writer, reporting each write to `done`; the previous manifest a write
+    /// replaces is read with `reads` for the files it names.
+    pub(crate) fn spawn(
+        dir: PathBuf,
+        done: Sender<ControlMsg>,
+        reads: &'static session::upgrade::Steps,
+    ) -> std::io::Result<Self> {
+        Self::spawn_named(dir, Some(done), "ac2d-autosave", reads)
     }
 
     /// A writer whose writes are reported to `done` when given (else only logged).
@@ -674,6 +704,7 @@ impl Writer {
         dir: PathBuf,
         done: Option<Sender<ControlMsg>>,
         name: &str,
+        reads: &'static session::upgrade::Steps,
     ) -> std::io::Result<Self> {
         // What a start finds in place comes after this.
         unmoved::clear(&dir);
@@ -707,7 +738,11 @@ impl Writer {
                     };
                     match job {
                         Ok(Job::Logs(logs)) => files.apply(logs),
-                        Ok(Job::Keep) => match session::read_manifest(&dir) {
+                        Ok(Job::Keep) => match session::read_manifest_with(
+                            &dir,
+                            MANIFEST,
+                            session::upgrade::Reader::new(reads),
+                        ) {
                             Ok(m) => {
                                 let m = OnDisk::Session(m);
                                 kept = Some(Kept::on_disk(m, retries, Instant::now()));
@@ -723,7 +758,7 @@ impl Writer {
                             files.apply(logs);
                             files.append_all();
                             let linked = files.linked(&data.meters());
-                            let written = data.write(&dir, &linked);
+                            let written = data.write(&dir, &linked, reads);
                             if written.is_ok() {
                                 tracing::debug!("saved to {}", dir.display());
                             }
@@ -746,13 +781,13 @@ impl Writer {
                             // before the thread ends.
                             files.append_all();
                             if let Some(k) = kept.as_mut() {
-                                k.follow(&dir, &files, Instant::now());
+                                k.follow(&dir, &files, Instant::now(), reads);
                             }
                             break;
                         }
                     }
                     if let Some(k) = kept.as_mut() {
-                        k.follow(&dir, &files, Instant::now());
+                        k.follow(&dir, &files, Instant::now(), reads);
                     }
                 }
                 files.close_all();

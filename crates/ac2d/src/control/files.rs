@@ -18,16 +18,16 @@ use ac2_proto::model::{
 };
 use ac2_proto::units::{Db, MeasId, Rev, Seconds, StreamEpoch, TraceId, TransferId, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, ProtoError, ReplyBody};
-use ac2_traces::session::upgrade::Steps;
+use ac2_traces::session::upgrade::{Reader, Steps};
 use ac2_traces::session::{
-    self, MANIFEST, Manifest, SavedDelay, SavedMeasurement, Session as SessionData, SessionError,
+    self, Manifest, SavedDelay, SavedMeasurement, Session as SessionData, SessionError,
 };
 
 use super::file_jobs::{Cancel, FileDone, Pending, ReplaceFrom, ReplaceRead, Work};
 use super::load_check::check_session;
 use super::transfer::UploadSource;
 use super::{Control, delay_samples};
-use crate::autosave::upgrade::{Kept, keep_original};
+use crate::autosave::upgrade;
 use crate::route::Peer;
 use crate::util::{internal, invalid, missing, perr, perr_detail, refused, wall_ns};
 
@@ -47,6 +47,8 @@ pub(super) fn session_err(e: SessionError) -> ProtoError {
             invalid(msg)
         }
         SessionError::LogVersion { .. } => perr(ErrorCode::Unsupported, msg),
+        // Readable, but read only with its original kept, which the disk did not allow.
+        SessionError::Unkept { .. } => refused(msg),
         SessionError::Io { .. } => internal(msg),
     }
 }
@@ -211,9 +213,10 @@ impl Control {
     /// `file.list`: read by a worker; it changes nothing, so it runs beside anything.
     pub(super) fn begin_list(&self) -> (Pending, Work) {
         let dir = self.s.session_dir.clone();
+        let steps = self.s.session_upgrade;
         let work: Work =
             Box::new(move |_: &Cancel| {
-                FileDone::List(session::list(&dir).map_err(session_err).map(|l| {
+                FileDone::List(session::list(&dir, steps).map_err(session_err).map(|l| {
                     ReplyBody::Sessions(l.iter().map(|(n, p, m)| info(n, p, m)).collect())
                 }))
             });
@@ -814,28 +817,22 @@ impl Source {
     }
 
     /// The session (with its manifest), checked as a load checks it; one of an earlier
-    /// format version that `steps` upgrade is read upgraded, a folder's original manifest
-    /// kept beside it first ([`crate::autosave::upgrade::keep_original`]): a save to the folder
-    /// would replace it. Disk work.
+    /// format version that `steps` upgrade is read upgraded. A folder's manifest is kept
+    /// beside it as read first ([`crate::autosave::upgrade::keep`]): a save to the folder
+    /// would replace it; an upload's staging folder is removed after, so nothing is kept.
+    /// Disk work.
     fn read(self, steps: &Steps) -> Result<(Option<Manifest>, SessionData), ProtoError> {
-        let read_dir = |dir: &Path, keep: bool| {
-            let m = session::read_manifest_with(dir, MANIFEST, steps).map_err(session_err)?;
-            // Kept only once the manifest reads: a manifest that does not is not read twice.
-            if keep && let Kept::Failed { found, why } = keep_original(dir, MANIFEST, steps) {
-                return Err(internal(format!(
-                    "{}: session format version {found} is read upgraded only with its \
-                     original kept beside it, and it cannot be ({why})",
-                    dir.join(MANIFEST).display()
-                )));
-            }
-            let data = session::load_with(dir, steps).map_err(session_err)?;
+        let read_dir = |dir: &Path, r: Reader<'_>| {
+            let (m, data) = session::load_with(dir, r).map_err(session_err)?;
             check_session(&data)?;
             Ok((Some(m), data))
         };
         match self {
-            Self::Dir(dir) => read_dir(&dir, true),
+            Self::Dir(dir) => read_dir(&dir, upgrade::keeping(steps)),
             Self::Upload(src) => {
-                let r = src.unpack().and_then(|()| read_dir(&src.stage, false));
+                let r = src
+                    .unpack()
+                    .and_then(|()| read_dir(&src.stage, Reader::new(steps)));
                 super::transfer::remove_dir(&src.stage);
                 r
             }

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use ac2_archive::ArchiveError;
 use ac2_proto::units::WallNs;
 use ac2_proto::{ErrorCode, ErrorDetail, ProtoError};
+use ac2_traces::session::upgrade::{Reader, Steps};
 use ac2_traces::session::{self, Manifest};
 
 use super::super::file_jobs::Cancel;
@@ -160,14 +161,15 @@ pub(crate) fn pack_session(
 pub(crate) const REPLACED: &str = "replaced";
 
 /// `file.import`'s disk work: unpacks into the staging directory, then renames it to
-/// `target` (an existing session moved to `aside` first, and back if the rename fails).
+/// `target` (an existing session moved to `aside` first, and back if the rename fails). The
+/// manifest is read with `reads` and stored as it came: a load keeps its original.
 pub(crate) fn import_upload(
     src: &UploadSource,
     name: &str,
     target: &Path,
     root: &Path,
     aside: &Path,
-    overwrite: bool,
+    (overwrite, reads): (bool, &Steps),
     cancel: &Cancel,
 ) -> Result<Manifest, ProtoError> {
     let staged = &src.stage;
@@ -193,7 +195,7 @@ pub(crate) fn import_upload(
     src.unpack()?;
     // Only a session this build reads is stored by name: one of another version would
     // not list. Its traces can be salvaged instead.
-    let m = match session::read_manifest(staged) {
+    let m = match session::read_manifest_with(staged, session::MANIFEST, Reader::new(reads)) {
         Ok(m) => m,
         Err(e) => {
             remove_dir(staged);

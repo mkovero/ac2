@@ -28,7 +28,11 @@ impl Control {
         };
         let (autosave, status) = match &s.autosave {
             None => (None, AutosaveState::Off),
-            Some(c) => match crate::autosave::Writer::spawn(c.dir.clone(), s.to_self.clone()) {
+            Some(c) => match crate::autosave::Writer::spawn(
+                c.dir.clone(),
+                s.to_self.clone(),
+                s.session_upgrade,
+            ) {
                 Ok(w) => (Some(Autosaver::new(c.dir.clone(), w)), AutosaveState::Saved),
                 Err(e) => {
                     tracing::error!("autosave disabled: cannot start its thread: {e}");

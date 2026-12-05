@@ -519,9 +519,16 @@ impl Control {
         let aside = self.stage_path(unpack::REPLACED).join(&name);
         let root = self.s.session_dir.clone();
         let (n, t) = (name.clone(), target.clone());
+        let reads = self.s.session_upgrade;
         let work: Work = Box::new(move |cancel: &Cancel| {
             FileDone::Import(import_upload(
-                &src, &n, &t, &root, &aside, overwrite, cancel,
+                &src,
+                &n,
+                &t,
+                &root,
+                &aside,
+                (overwrite, reads),
+                cancel,
             ))
         });
         Ok((
@@ -588,11 +595,15 @@ impl Control {
             Some(r) => {
                 let (name, dir) = self.session_path(client, r)?;
                 let to = self.stage_path("pack");
+                let reads = session::upgrade::Reader::new(self.s.session_upgrade);
                 let work: Work = Box::new(move |cancel: &Cancel| {
                     FileDone::Download(
                         cancel
                             .check()
-                            .and_then(|()| session::read_manifest(&dir).map_err(session_err))
+                            .and_then(|()| {
+                                session::read_manifest_with(&dir, session::MANIFEST, reads)
+                                    .map_err(session_err)
+                            })
                             .and_then(|_| pack_session(&dir, &to, &disk, cancel)),
                     )
                 });

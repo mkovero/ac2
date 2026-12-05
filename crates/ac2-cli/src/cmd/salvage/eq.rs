@@ -3,7 +3,7 @@
 //! is as it was marked. The prediction a new set shows of the live curve is taken off again:
 //! the old session's predictions are its math traces, restored with the others.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use ac2_client::Client;
 use ac2_proto::Command;
@@ -13,17 +13,19 @@ use ac2_proto::units::{EqSetId, MeasId, TraceId};
 use super::super::meas::meas_call;
 
 /// Old (measurement, set) → restored (measurement, set), and the old set's filter curve
-/// (by the restored set's) for the traces that name it.
+/// (by the restored set's) for the traces that name it; `found`: the old sets found already
+/// here rather than made by this run.
 #[derive(Default)]
 pub(super) struct EqIds {
     pub(super) sets: HashMap<(MeasId, EqSetId), (MeasId, EqSetId)>,
     pub(super) curves: HashMap<(MeasId, EqSetId), TraceId>,
+    pub(super) found: HashSet<(MeasId, EqSetId)>,
 }
 
 /// Makes the sets `old` (of the old measurement `from`) again on `to`.
 pub(super) async fn restore_sets(
     c: &Client,
-    (from, to): (MeasId, MeasId),
+    (from, to): (Option<MeasId>, MeasId),
     old: &[EqSet],
     trace_ids: &HashMap<TraceId, TraceId>,
     ids: &mut EqIds,
@@ -67,8 +69,11 @@ pub(super) async fn restore_sets(
             continue;
         };
         made_here.push(set.id);
-        ids.sets.insert((from, s.id), (to, set.id));
-        ids.curves.insert((from, s.id), set.trace);
+        // Without the old measurement's id nothing of the old session can name the set.
+        if let Some(from) = from {
+            ids.sets.insert((from, s.id), (to, set.id));
+            ids.curves.insert((from, s.id), set.trace);
+        }
         let mut calls = vec![(
             "its new prediction taken off",
             EqEdit::Predict {

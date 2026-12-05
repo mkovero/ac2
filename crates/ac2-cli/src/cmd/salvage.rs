@@ -123,7 +123,7 @@ async fn restore(
     for m in plain {
         let config = m.config.clone();
         let dup = (&mut items, &mut meas_ids, &mut eq_ids);
-        if already_here(&m, &config, &here.measurements, dup) {
+        if already_here(&m, &config, &here, dup) {
             continue;
         }
         restore_meas(
@@ -142,7 +142,7 @@ async fn restore(
     // those first, then the sets, then as a trace each curve whose set was not made again.
     let (curves, traces): (Vec<_>, Vec<_>) =
         plan.traces.into_iter().partition(|t| t.eq_of.is_some());
-    let mut again = 0;
+    let (mut again, mut imported) = (0, 0);
     for t in traces {
         if let Some(same) = trace_here(&t, &meas_ids, &here) {
             if let Some(old) = t.old_id {
@@ -161,28 +161,43 @@ async fn restore(
             });
             continue;
         }
-        again += usize::from(here.traces.iter().any(|h| h.edit.name == t.name));
-        items.push(restore_trace(c, dir, t, &meas_ids, &mut trace_ids).await);
+        let named_here = here.traces.iter().any(|h| h.edit.name == t.name);
+        let item = restore_trace(c, dir, t, &meas_ids, &mut trace_ids).await;
+        again += usize::from(named_here && item.restored);
+        imported += usize::from(item.restored);
+        items.push(item);
     }
     for (i, from, to, sets) in std::mem::take(&mut later.eq) {
         let notes = &mut items[i].notes;
         eq::restore_sets(c, (from, to), &sets, &trace_ids, &mut eq_ids, notes).await;
     }
     for t in curves {
-        match t.eq_of.and_then(|k| eq_ids.curves.get(&k)) {
-            Some(&now) => {
+        match t
+            .eq_of
+            .and_then(|k| eq_ids.curves.get(&k).map(|now| (k, *now)))
+        {
+            Some((k, now)) => {
                 if let Some(old) = t.old_id {
                     trace_ids.insert(old, now);
                 }
+                let found = eq_ids.found.contains(&k);
                 items.push(Item {
                     what: What::Trace,
                     name: t.name,
                     id: Some(now.0),
-                    restored: true,
-                    notes: vec!["an EQ set's curve: made again with its set".into()],
+                    restored: !found,
+                    notes: vec![if found {
+                        "an EQ set's curve: already here with its set (salvaged before?)".into()
+                    } else {
+                        "an EQ set's curve: made again with its set".into()
+                    }],
                 });
             }
-            None => items.push(restore_trace(c, dir, t, &meas_ids, &mut trace_ids).await),
+            None => {
+                let item = restore_trace(c, dir, t, &meas_ids, &mut trace_ids).await;
+                imported += usize::from(item.restored);
+                items.push(item);
+            }
         }
     }
 
@@ -196,7 +211,7 @@ async fn restore(
             match remap_math(&m.config, &meas_ids, &trace_ids, &eq_ids) {
                 Ok(config) => {
                     let dup = (&mut items, &mut meas_ids, &mut eq_ids);
-                    if already_here(&m, &config, &here.measurements, dup) {
+                    if already_here(&m, &config, &here, dup) {
                         continue;
                     }
                     restore_meas(
@@ -289,7 +304,7 @@ async fn restore(
     let not_restored = not_restored(
         [plan.walks, plan.plans, plan.remote_inputs],
         later.runs,
-        again,
+        imported,
     );
 
     for l in plan.spl_logs {
@@ -323,6 +338,7 @@ async fn restore(
         version: plan.version,
         items,
         not_restored,
+        traces_again: again,
     })
 }
 
@@ -408,9 +424,9 @@ async fn restore_meas(
     let id = created.id;
     if let Some(old) = m.old_id {
         meas_ids.insert(old, id);
-        if !m.eq.is_empty() {
-            later.eq.push((items.len(), old, id, m.eq.clone()));
-        }
+    }
+    if !m.eq.is_empty() {
+        later.eq.push((items.len(), m.old_id, id, m.eq.clone()));
     }
     if m.next_run > 1 {
         later.runs.0 += 1;
@@ -489,7 +505,7 @@ struct Later {
     references: Vec<(usize, MeasId, CurveRef)>,
     /// EQ sets, made once the traces they may multiply in are: (report row, old id, new
     /// id, the sets).
-    eq: Vec<(usize, MeasId, MeasId, Vec<EqSet>)>,
+    eq: Vec<(usize, Option<MeasId>, MeasId, Vec<EqSet>)>,
     /// How many measurements made again had made runs, and the highest run number.
     runs: (usize, u32),
 }

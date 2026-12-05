@@ -199,15 +199,17 @@ pub(crate) fn files_of(logs: &[SavedSplLogFile]) -> impl Iterator<Item = String>
 pub(crate) enum Replaced<'a> {
     /// It goes, and its files with it.
     Gone,
-    /// It becomes the previous manifest `name`, whose files (`files_of` it) stay.
+    /// It becomes the previous manifest `name`, whose files (`files_of` it) stay; `None`
+    /// when it does not read, and then no file is removed.
     Kept {
         name: &'a str,
-        files_of: &'a dyn Fn(&Path) -> Vec<String>,
+        files_of: &'a dyn Fn(&Path) -> Option<Vec<String>>,
     },
 }
 
 /// Puts the manifest `json` in place as `name` in `dir`, then removes from the `subs`
-/// folders the files neither `keep` nor a kept previous manifest names. A file set aside in
+/// folders the files neither `keep` nor a kept previous manifest names (none when the kept
+/// previous manifest does not read: what it names is not known). A file set aside in
 /// place (one that could not be moved out) is the operator's, as everything set aside is,
 /// and stays.
 pub(crate) fn put_in_place(
@@ -219,6 +221,7 @@ pub(crate) fn put_in_place(
     subs: &[&str],
 ) -> Result<(), SessionError> {
     let cur = dir.join(name);
+    let mut sweep = true;
     if let Replaced::Kept {
         name: prev_name,
         files_of,
@@ -230,10 +233,13 @@ pub(crate) fn put_in_place(
         if cur.is_file() {
             fs::rename(&cur, &prev).map_err(io(&prev))?;
         }
-        keep.extend(files_of(dir));
+        match files_of(dir) {
+            Some(f) => keep.extend(f),
+            None => sweep = false,
+        }
     }
     write_atomic(&cur, json)?;
-    for sub in subs {
+    for sub in subs.iter().filter(|_| sweep) {
         let d = dir.join(sub);
         if let Ok(rd) = fs::read_dir(&d) {
             for e in rd.flatten() {

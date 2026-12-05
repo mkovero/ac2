@@ -16,6 +16,7 @@ use std::time::Instant;
 
 use ac2_proto::units::{MeasId, WallNs};
 use ac2_traces::rig_logs;
+use ac2_traces::session::upgrade::Steps;
 use ac2_traces::session::{self, Manifest, SavedSplLogFile, Session as SessionData};
 
 use super::RETRY;
@@ -38,10 +39,16 @@ impl Saving {
         }
     }
 
-    /// Writes it into `dir`, naming the `linked` log files.
-    pub(super) fn write(&self, dir: &Path, linked: &[SavedSplLogFile]) -> Result<OnDisk, String> {
+    /// Writes it into `dir`, naming the `linked` log files; a previous session manifest is
+    /// read with `reads`.
+    pub(super) fn write(
+        &self,
+        dir: &Path,
+        linked: &[SavedSplLogFile],
+        reads: &Steps,
+    ) -> Result<OnDisk, String> {
         match self {
-            Self::Session(d) => super::write(dir, d, linked)
+            Self::Session(d) => super::write(dir, d, linked, reads)
                 .map(OnDisk::Session)
                 .map_err(|e| e.to_string()),
             Self::RigLogs(meters) => super::rig_logs::write(dir, linked)
@@ -81,13 +88,18 @@ impl OnDisk {
     }
 
     /// Writes it again into `dir`, naming `linked`: the manifest alone.
-    fn rewrite(&mut self, dir: &Path, linked: Vec<SavedSplLogFile>) -> Result<(), String> {
+    fn rewrite(
+        &mut self,
+        dir: &Path,
+        linked: Vec<SavedSplLogFile>,
+        reads: &Steps,
+    ) -> Result<(), String> {
         match self {
             Self::Session(m) => {
                 m.saved_at = WallNs(crate::util::wall_ns());
                 m.spl_logs = linked;
                 super::unmoved::keep(dir, session::MANIFEST)
-                    .and_then(|keep| session::rewrite_autosave(dir, m, &keep))
+                    .and_then(|keep| session::rewrite_autosave(dir, m, &keep, reads))
                     .map_err(|e| e.to_string())
             }
             Self::RigLogs { m, .. } => super::rig_logs::write(dir, &linked)
@@ -181,7 +193,13 @@ impl Kept {
 
     /// Writes the manifest again when the log files differ from those it names (a file
     /// started since), or a failed write is due again. Returns what it said.
-    pub(super) fn follow(&mut self, dir: &Path, files: &SplFiles, now: Instant) -> Option<Said> {
+    pub(super) fn follow(
+        &mut self,
+        dir: &Path,
+        files: &SplFiles,
+        now: Instant,
+        reads: &Steps,
+    ) -> Option<Said> {
         let linked = files.linked(&self.want.meters());
         let stale = match (&self.want, self.written) {
             (Want::Manifest(m), true) => m.logs() != linked,
@@ -195,10 +213,10 @@ impl Kept {
                 if let Saving::Session(s) = d {
                     s.saved_at = WallNs(crate::util::wall_ns());
                 }
-                d.write(dir, &linked).map(Some)
+                d.write(dir, &linked, reads).map(Some)
             }
             // Rewritten in place: what is wanted is what is on disk again.
-            Want::Manifest(m) => m.rewrite(dir, linked).map(|()| None),
+            Want::Manifest(m) => m.rewrite(dir, linked, reads).map(|()| None),
         };
         let said = say(!self.written, &written, dir);
         self.written = written.is_ok();

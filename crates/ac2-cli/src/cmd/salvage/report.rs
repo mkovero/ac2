@@ -16,6 +16,9 @@ pub(crate) struct Report {
     pub items: Vec<Item>,
     /// What the old session held that no item brings back, one per kind.
     pub not_restored: Vec<NotRestored>,
+    /// Traces imported beside one of the same name already here, under another
+    /// measurement or from another file (salvaged before, or the operator's).
+    pub traces_again: usize,
 }
 
 /// A kind of thing the old session held and the salvage does not bring back.
@@ -41,8 +44,8 @@ pub(crate) enum Lost {
     RemoteInputs,
     /// Measurements whose run numbering starts again.
     RunNumbers,
-    /// Traces imported beside one of the same name already there.
-    TracesAgain,
+    /// Where each imported trace was captured from.
+    Provenance,
 }
 
 /// One row of the report.
@@ -72,12 +75,11 @@ pub(crate) enum What {
 
 /// One row per kind of thing the old session held that no item brings back: its walks,
 /// their plans and other rigs' inputs (`counts`), the run numbering of measurements made
-/// again (`runs`: how many, the highest run), traces imported `again` beside one of their
-/// name.
+/// again (`runs`: how many, the highest run), and the provenance of the traces `imported`.
 pub(super) fn not_restored(
     counts: [usize; 3],
     runs: (usize, u32),
-    again: usize,
+    imported: usize,
 ) -> Vec<NotRestored> {
     let held = "not brought back: no client command makes one again with what it held";
     let [walks, plans, remote_inputs] = counts;
@@ -107,9 +109,11 @@ pub(super) fn not_restored(
             ),
         ),
         (
-            Lost::TracesAgain,
-            again,
-            "imported beside a trace of the same name already here (salvaged before?)".into(),
+            Lost::Provenance,
+            imported,
+            "read as imported from the old session's file: where each was captured from \
+             (its measurement then, run, settings) is not kept"
+                .into(),
         ),
     ]
     .into_iter()
@@ -157,10 +161,17 @@ pub(super) fn summary(r: &Report) -> String {
                 Lost::Plans => "plan(s) of the walks",
                 Lost::RemoteInputs => "other rigs' input(s)",
                 Lost::RunNumbers => "measurement(s)",
-                Lost::TracesAgain => "trace(s)",
+                Lost::Provenance => "trace(s)",
             };
             s.push_str(&format!("\n  {} {what}: {}", n.count, n.why));
         }
+    }
+    if r.traces_again > 0 {
+        s.push_str(&format!(
+            "\nalso: {} trace(s) imported beside one of the same name already here \
+             (salvaged before?)",
+            r.traces_again
+        ));
     }
     let noted: Vec<&Item> = r.items.iter().filter(|i| !i.notes.is_empty()).collect();
     if !noted.is_empty() {

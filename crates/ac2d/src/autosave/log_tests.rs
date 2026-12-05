@@ -92,7 +92,7 @@ fn keys_clocks_and_offsets_read_back_from_disk_with_the_mark_beside() {
     let log: SharedLog = Arc::new(Mutex::new(l));
     let mut files = SplFiles::new(dir.clone(), Instant::now());
     files.apply(vec![spec(&log, None)]);
-    write(&dir, &with_meter(1), &files.linked(&[meter().id])).expect("write");
+    write(&dir, &with_meter(1), &files.linked(&[meter().id]), &STEPS).expect("write");
     let path = files.path_of(MeasId(1)).expect("log file");
     files.close_all();
 
@@ -140,7 +140,7 @@ fn a_log_of_another_version_is_set_aside_by_its_version() {
     let log: SharedLog = Arc::new(Mutex::new(LeqLog::from_rows(spl, Vec::new())));
     let mut files = SplFiles::new(dir.clone(), Instant::now());
     files.apply(vec![spec(&log, None)]);
-    write(&dir, &with_meter(1), &files.linked(&[meter().id])).expect("write");
+    write(&dir, &with_meter(1), &files.linked(&[meter().id]), &STEPS).expect("write");
     let path = files.path_of(MeasId(1)).expect("log file");
     files.close_all();
     let (reads, found) = (spl_log::VERSION, spl_log::VERSION - 1);
@@ -238,9 +238,9 @@ fn the_kept_rig_manifest_retries_and_names_a_new_file() {
     let (mut k, _) = Kept::after(None, Saving::Session(with_meter(1)), failed, &dir, true, t0);
     assert_eq!(k.due(), Some(t0 + RETRY));
     fs::remove_file(&dir).expect("unblock");
-    k.follow(&dir, &files, t0 + Duration::from_secs(1));
+    k.follow(&dir, &files, t0 + Duration::from_secs(1), &STEPS);
     assert!(!dir.join(MANIFEST).exists(), "not before RETRY");
-    k.follow(&dir, &files, t0 + RETRY);
+    k.follow(&dir, &files, t0 + RETRY, &STEPS);
     assert!(dir.join(MANIFEST).exists(), "tried again");
     assert_eq!(k.due(), None);
     assert!(
@@ -252,7 +252,7 @@ fn the_kept_rig_manifest_retries_and_names_a_new_file() {
 
     let log: SharedLog = Arc::new(Mutex::new(LeqLog::from_rows(Vec::new(), Vec::new())));
     files.apply(vec![spec(&log, None)]);
-    k.follow(&dir, &files, t0 + RETRY);
+    k.follow(&dir, &files, t0 + RETRY, &STEPS);
     let m = session::read_manifest(&dir).expect("read");
     assert_eq!(m.spl_logs.len(), 1, "the new file named");
     files.close_all();
@@ -272,7 +272,7 @@ fn a_failing_rig_manifest_is_said_once_and_once_when_written_again() {
     let (mut k, said) = Kept::after(None, Saving::Session(with_meter(1)), failed, &dir, true, t0);
     assert_eq!(said, Some(Said::Failing));
     let said: Vec<_> = (1..=5)
-        .map(|n| k.follow(&dir, &files, t0 + RETRY * n))
+        .map(|n| k.follow(&dir, &files, t0 + RETRY * n, &STEPS))
         .collect();
     assert_eq!(said, [None; 5], "retried, not said again");
     let failed = Err("in the way".into());
@@ -290,10 +290,10 @@ fn a_failing_rig_manifest_is_said_once_and_once_when_written_again() {
     );
     fs::remove_file(&dir).expect("unblock");
     assert_eq!(
-        k.follow(&dir, &files, t0 + RETRY * 7),
+        k.follow(&dir, &files, t0 + RETRY * 7, &STEPS),
         Some(Said::WrittenAgain)
     );
-    assert_eq!(k.follow(&dir, &files, t0 + RETRY * 8), None);
+    assert_eq!(k.follow(&dir, &files, t0 + RETRY * 8, &STEPS), None);
 }
 
 /// A log that ends while the daemon runs (`spl.log_new`, its meter gone) is set aside with
@@ -309,7 +309,7 @@ fn an_ended_log_is_set_aside_never_swept() {
     let first = files.path_of(MeasId(1)).expect("a file");
     fs::write(log_mark::path_of(&first), b"mark").expect("mark");
     let t0 = Instant::now();
-    let written = write(&dir, &with_meter(1), &files.linked(&[meter().id])).expect("write");
+    let written = write(&dir, &with_meter(1), &files.linked(&[meter().id]), &STEPS).expect("write");
     let (mut k, _) = Kept::after(
         None,
         Saving::Session(with_meter(1)),
@@ -326,8 +326,8 @@ fn an_ended_log_is_set_aside_never_swept() {
     assert_ne!(second, first);
     // Each write rotates the manifests; two of them would sweep a file left in place.
     for n in 1..=3 {
-        k.follow(&dir, &files, t0);
-        write(&dir, &with_meter(n), &files.linked(&[meter().id])).expect("write");
+        k.follow(&dir, &files, t0, &STEPS);
+        write(&dir, &with_meter(n), &files.linked(&[meter().id]), &STEPS).expect("write");
     }
     let name = |p: &Path| p.file_name().expect("name").to_string_lossy().into_owned();
     let aside = |dir: &Path| {
@@ -353,7 +353,7 @@ fn an_ended_log_is_set_aside_never_swept() {
     fs::write(log_mark::path_of(&second), b"mark").expect("mark");
     files.apply(Vec::new());
     for n in 4..=6 {
-        write(&dir, &data(n), &files.linked(&[])).expect("write");
+        write(&dir, &data(n), &files.linked(&[]), &STEPS).expect("write");
     }
     let got = aside(&dir);
     assert_eq!(got.len(), 4, "{got:?}");
@@ -419,7 +419,7 @@ fn a_start_sets_aside_logs_not_carried_on_and_leaves_temporaries_to_the_sweep() 
     );
     let mut files = SplFiles::new(dir.clone(), Instant::now());
     files.apply(vec![carried]);
-    write(&dir, &with_meter(1), &files.linked(&[meter().id])).expect("write");
+    write(&dir, &with_meter(1), &files.linked(&[meter().id]), &STEPS).expect("write");
     assert!(!spl.join(".1-6.csv.tmp-77").exists(), "swept");
     assert!(!spl.join(".1-6.csv.mark.tmp-77-3").exists(), "swept");
     assert!(spl.join("1-4.csv.v3-1795646484").exists(), "kept in place");
@@ -438,26 +438,26 @@ fn the_kept_session_manifest_names_a_band_file_when_it_appears() {
     let mut files = SplFiles::new(dir.clone(), Instant::now());
     files.apply(vec![spec(&log, None)]);
     files.append_all();
-    write(&dir, &with_meter(1), &files.linked(&[meter().id])).expect("write");
+    write(&dir, &with_meter(1), &files.linked(&[meter().id]), &STEPS).expect("write");
     let t0 = Instant::now();
     let read = session::read_manifest(&dir).expect("read");
     assert_eq!(read.spl_logs[0].bands, None);
     let mut k = Kept::on_disk(OnDisk::Session(read), false, t0);
     let before = fs::read(dir.join(MANIFEST)).expect("manifest");
     for n in 1..=3 {
-        assert_eq!(k.follow(&dir, &files, t0 + RETRY * n), None);
+        assert_eq!(k.follow(&dir, &files, t0 + RETRY * n, &STEPS), None);
     }
     assert_eq!(fs::read(dir.join(MANIFEST)).expect("manifest"), before);
 
     crate::leq_log::lock(&log).push_band_row(band_row(0));
     files.append_all();
-    k.follow(&dir, &files, t0);
+    k.follow(&dir, &files, t0, &STEPS);
     let m = session::read_manifest(&dir).expect("read");
     let bands = m.spl_logs[0].bands.clone().expect("the band file named");
     assert!(dir.join(&bands).is_file());
     assert_eq!(m.measurements, vec![meter()], "the rest as it was");
     let after = fs::read(dir.join(MANIFEST)).expect("manifest");
-    k.follow(&dir, &files, t0 + RETRY);
+    k.follow(&dir, &files, t0 + RETRY, &STEPS);
     assert_eq!(fs::read(dir.join(MANIFEST)).expect("manifest"), after);
 
     use kept::Said;
@@ -474,6 +474,6 @@ fn the_kept_session_manifest_names_a_band_file_when_it_appears() {
     );
     assert_eq!(said, Some(Said::Failing));
     assert_eq!(k.due(), None, "the control thread retries");
-    assert_eq!(k.follow(&blocked, &files, t0 + RETRY * 2), None);
+    assert_eq!(k.follow(&blocked, &files, t0 + RETRY * 2, &STEPS), None);
     files.close_all();
 }

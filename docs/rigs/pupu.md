@@ -165,8 +165,14 @@ start it again. A session format change in a later build leaves `rig-logs` alone
 **When the session format changes**, a daemon from upgrade-versioning piece 6 on upgrades an
 autosave of the format the hosts last ran (the floor, `ac2_traces::session::FLOOR`, 54 when
 it was built) by itself at start: no salvage, the original manifest kept as
-`~/.local/share/ac2/autosave/session.json.v<N>`; compare with `--expect-session-format <new>
---allow-new 'session.json.v*'` (the kept original is a set-aside name to the check).
+`~/.local/share/ac2/autosave/session.json.v<N>` (and `session.prev.json.v<N>` beside it);
+compare with `--allow-new 'autosave/session.json.v<N>' --allow-new
+'autosave/session.prev.json.v<N>'` (N the old format; the check matches each glob against the
+path under the data folder and against the file name) and without `--expect-session-format`:
+that flag also calls an autosave set aside as another format "expected", and here that would
+be one whose original could not be kept, which is not expected. The session format line then
+reads the old format (nothing changed yet, so nothing written) or a `DIFF <N> → <new>` (the
+first change written), both expected; an `autosave.v<N>-…` set-aside is not.
 Only an autosave older than the floor (a host skipped a deploy) is set aside as
 `~/.local/share/ac2/autosave.v<N>-<unix time>` (N the old format), the start empty; then,
 after step 5 (audio reopened with the
@@ -183,8 +189,10 @@ saved; keep that summary in the deploy log below. It does not bring back the SPL
 per-second Leq history (their windows start again; before the deploy, `spl leq export
 --meas <name> -o <file>` keeps it), a mic curve applied to a trace after capture, walks,
 plans, other rigs' inputs or run numbering: the summary's "not brought back" lines count
-them. A second run makes nothing twice that it finds already there (same settings; a trace
-of the same name under such a measurement). Then compare (step 5) with `--expect-session-format <new>
+them. A second run makes nothing twice that a run before made: a measurement here with the
+same settings, offset, delay and EQ set names, and under it a trace of the same name imported
+from the same file; anything else (a measurement made again by hand under the same name) is
+made beside it, and its traces are counted on the summary's "also" line. Then compare (step 5) with `--expect-session-format <new>
 --allow-new 'autosave.v*'`: measurements and traces are compared by name, so the salvaged ones
 match what was captured.
 The rig settings (`~/.config/ac2/rig.json`: system max level, output labels, rig meters,

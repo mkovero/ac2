@@ -68,7 +68,9 @@ pub const VERSION: u32 = 54;
 /// The oldest manifest version this build reads, upgrading it ([`upgrade::STEPS`]): the
 /// version the hosts last ran. Not `VERSION - 1`: deploys skip versions, so a host meets
 /// the version it last ran, however many bumps ago. Raised to the deployed version at each
-/// all-host deploy, the steps below it deleted with it.
+/// all-host deploy, the steps below it deleted with it. [`upgrade::Steps::new`] fails the
+/// build when a version from here up has no step; raising `VERSION` and `FLOOR` together,
+/// with no step, is caught by nothing: the hosts' autosaves would then be set aside.
 pub const FLOOR: u32 = 54;
 /// Manifest file name.
 pub const MANIFEST: &str = "session.json";
@@ -278,6 +280,20 @@ pub enum SessionError {
         /// The version this build reads.
         reads: u32,
     },
+    /// Of a version read by upgrading, but what had to be done with its bytes first (the
+    /// daemon keeps them beside it) failed: not read.
+    #[error(
+        "{path}: session format version {found} is read upgraded only with its original kept \
+         beside it, and it cannot be: {msg}"
+    )]
+    Unkept {
+        /// The manifest.
+        path: PathBuf,
+        /// Its version.
+        found: u32,
+        /// Why.
+        msg: String,
+    },
     /// Present but unreadable.
     #[error("{path}: damaged session: {msg}")]
     Corrupt {
@@ -370,6 +386,8 @@ enum Mode<'a> {
     Autosave {
         linked: &'a [SavedSplLogFile],
         keep: &'a [String],
+        /// How the previous manifest is read, for the files it names.
+        reads: &'a upgrade::Steps,
     },
 }
 
@@ -390,18 +408,28 @@ pub fn save(dir: &Path, s: &Session) -> Result<Manifest, SessionError> {
 
 /// Saves `s` into the autosave directory `dir` in place: the SPL logs are the `linked`
 /// files the caller appends to (`s.spl_logs` are written whole as usual), the manifest
-/// replaced becomes [`PREV_MANIFEST`], and only files neither manifest names are removed.
+/// replaced becomes [`PREV_MANIFEST`], and only files neither manifest names are removed;
+/// the previous manifest is read with `reads`, and when it does not read nothing is removed.
 /// A save of what is already there writes the manifest and nothing else.
 pub fn save_autosave(
     dir: &Path,
     s: &Session,
     linked: &[SavedSplLogFile],
     keep: &[String],
+    reads: &upgrade::Steps,
 ) -> Result<Manifest, SessionError> {
     if dir.exists() && !dir.is_dir() {
         return Err(SessionError::NotASession(dir.to_owned()));
     }
-    save_into(dir, s, &Mode::Autosave { linked, keep })
+    save_into(
+        dir,
+        s,
+        &Mode::Autosave {
+            linked,
+            keep,
+            reads,
+        },
+    )
 }
 
 fn save_into(dir: &Path, s: &Session, mode: &Mode<'_>) -> Result<Manifest, SessionError> {
@@ -472,7 +500,7 @@ fn save_into(dir: &Path, s: &Session, mode: &Mode<'_>) -> Result<Manifest, Sessi
     };
     match mode {
         Mode::Whole => commit(dir, &m, None)?,
-        Mode::Autosave { keep, .. } => commit(dir, &m, Some(keep))?,
+        Mode::Autosave { keep, reads, .. } => commit(dir, &m, Some((keep, reads)))?,
     }
     Ok(m)
 }
@@ -481,29 +509,43 @@ fn save_into(dir: &Path, s: &Session, mode: &Mode<'_>) -> Result<Manifest, Sessi
 /// place already: the current manifest becomes the previous one and files neither names
 /// are removed (but those `keep` names), as [`save_autosave`] does. Writes no trace or log
 /// file, so naming a log file that appeared since the last write costs the manifest alone.
-pub fn rewrite_autosave(dir: &Path, m: &Manifest, keep: &[String]) -> Result<(), SessionError> {
+pub fn rewrite_autosave(
+    dir: &Path,
+    m: &Manifest,
+    keep: &[String],
+    reads: &upgrade::Steps,
+) -> Result<(), SessionError> {
     if !dir.is_dir() {
         return Err(SessionError::NotASession(dir.to_owned()));
     }
-    commit(dir, m, Some(keep))
+    commit(dir, m, Some((keep, reads)))
 }
 
 /// Puts the manifest `m` in place and removes the files no kept manifest names; with
 /// `autosave` (the files the caller keeps besides) the current manifest becomes the
 /// previous one, whose files stay.
-fn commit(dir: &Path, m: &Manifest, autosave: Option<&[String]>) -> Result<(), SessionError> {
+fn commit(
+    dir: &Path,
+    m: &Manifest,
+    autosave: Option<(&[String], &upgrade::Steps)>,
+) -> Result<(), SessionError> {
     let json = serde_json::to_vec_pretty(m).map_err(|e| SessionError::Corrupt {
         path: dir.join(MANIFEST),
         msg: e.to_string(),
     })?;
     let mut keep = files_of(m);
+    let steps = autosave.map_or(&upgrade::THIS_VERSION, |(_, s)| s);
+    // A previous manifest that does not read leaves its files in doubt: none is removed.
     let prev_files = |dir: &Path| {
-        read_manifest_named(dir, PREV_MANIFEST)
+        if !dir.join(PREV_MANIFEST).exists() {
+            return Some(Vec::new());
+        }
+        read_manifest_with(dir, PREV_MANIFEST, upgrade::Reader::new(steps))
+            .ok()
             .map(|pm| files_of(&pm))
-            .unwrap_or_default()
     };
     let replaced = match autosave {
-        Some(also) => {
+        Some((also, _)) => {
             keep.extend(also.iter().cloned());
             log_files::Replaced::Kept {
                 name: PREV_MANIFEST,
@@ -556,22 +598,24 @@ pub fn peek_named(dir: &Path, name: &str) -> Option<Peek> {
     })
 }
 
-/// Reads only the manifest of `dir`, checking format and version first.
+/// Reads only the manifest of `dir`, of this build's version only (a file this build
+/// wrote); [`read_manifest_with`] reads earlier ones.
 pub fn read_manifest(dir: &Path) -> Result<Manifest, SessionError> {
     read_manifest_named(dir, MANIFEST)
 }
 
-/// Reads the manifest `name` ([`MANIFEST`] or [`PREV_MANIFEST`]) of `dir`, checking format
-/// and version first; one of an earlier version from [`FLOOR`] up is upgraded.
+/// [`read_manifest`] of the manifest `name` ([`MANIFEST`] or [`PREV_MANIFEST`]).
 pub fn read_manifest_named(dir: &Path, name: &str) -> Result<Manifest, SessionError> {
-    read_manifest_with(dir, name, &upgrade::STEPS)
+    read_manifest_with(dir, name, upgrade::Reader::this_version())
 }
 
-/// [`read_manifest_named`], upgrading with `steps`.
+/// Reads the manifest `name` ([`MANIFEST`] or [`PREV_MANIFEST`]) of `dir`, checking format
+/// and version first. One of an earlier version that `r`'s steps upgrade is upgraded, its
+/// bytes as read given to `r.before_upgrade` first; the file is read once.
 pub fn read_manifest_with(
     dir: &Path,
     name: &str,
-    steps: &upgrade::Steps,
+    r: upgrade::Reader<'_>,
 ) -> Result<Manifest, SessionError> {
     let p = dir.join(name);
     if !p.exists() {
@@ -605,10 +649,20 @@ pub fn read_manifest_with(
     if found == VERSION {
         return serde_json::from_value(v).map_err(|e| corrupt(e.to_string()));
     }
-    steps.upgrade(found, v).map_err(|e| match e {
+    if !r.steps.upgrades(found) {
+        return Err(version(found));
+    }
+    if let Some(before) = r.before_upgrade {
+        before(&p, found, &bytes).map_err(|e| SessionError::Unkept {
+            path: p.clone(),
+            found,
+            msg: e.to_string(),
+        })?;
+    }
+    r.steps.upgrade(found, v).map_err(|e| match e {
         upgrade::UpgradeError::Older { .. } | upgrade::UpgradeError::Newer { .. } => version(found),
-        upgrade::UpgradeError::Unreadable(msg) => {
-            corrupt(format!("upgraded from version {found}: {msg}"))
+        e @ (upgrade::UpgradeError::Step { .. } | upgrade::UpgradeError::Unreadable(_)) => {
+            corrupt(format!("upgraded from version {found}: {e}"))
         }
     })
 }
@@ -622,20 +676,21 @@ fn reads() -> String {
     }
 }
 
-/// Loads the session in `dir`.
+/// Loads the session in `dir`, of this build's version only ([`load_with`] reads earlier
+/// ones).
 pub fn load(dir: &Path) -> Result<Session, SessionError> {
     load_named(dir, MANIFEST).map(|(s, _)| s)
 }
 
-/// Loads the session the manifest `name` of `dir` describes, with where each SPL log was
-/// read from. Any damaged file fails the load.
+/// Loads the session the manifest `name` of `dir` describes, of this build's version only,
+/// with where each SPL log was read from. Any damaged file fails the load.
 pub fn load_named(dir: &Path, name: &str) -> Result<(Session, Vec<SplLogOnDisk>), SessionError> {
-    load_inner(dir, name, &upgrade::STEPS, None)
+    load_inner(dir, name, upgrade::Reader::this_version(), None).map(|(_, s, l)| (s, l))
 }
 
-/// [`load`], upgrading with `steps`.
-pub fn load_with(dir: &Path, steps: &upgrade::Steps) -> Result<Session, SessionError> {
-    load_inner(dir, MANIFEST, steps, None).map(|(s, _)| s)
+/// [`load`] read by `r`, with the manifest it was loaded by (upgraded).
+pub fn load_with(dir: &Path, r: upgrade::Reader<'_>) -> Result<(Manifest, Session), SessionError> {
+    load_inner(dir, MANIFEST, r, None).map(|(m, s, _)| (m, s))
 }
 
 /// A file [`load_lenient`] left out, and why.
@@ -674,17 +729,17 @@ pub fn load_lenient(
     dir: &Path,
     name: &str,
 ) -> Result<(Session, Vec<SplLogOnDisk>, Vec<Dropped>), SessionError> {
-    load_lenient_with(dir, name, &upgrade::STEPS)
+    load_lenient_with(dir, name, upgrade::Reader::this_version())
 }
 
-/// [`load_lenient`], upgrading with `steps`.
+/// [`load_lenient`] read by `r`.
 pub fn load_lenient_with(
     dir: &Path,
     name: &str,
-    steps: &upgrade::Steps,
+    r: upgrade::Reader<'_>,
 ) -> Result<(Session, Vec<SplLogOnDisk>, Vec<Dropped>), SessionError> {
     let mut dropped = Vec::new();
-    let (s, on_disk) = load_inner(dir, name, steps, Some(&mut dropped))?;
+    let (_, s, on_disk) = load_inner(dir, name, r, Some(&mut dropped))?;
     Ok((s, on_disk, dropped))
 }
 
@@ -747,10 +802,10 @@ fn load_trace(dir: &Path, name: &str, t: &SavedTrace) -> Result<StoredTrace, Ses
 fn load_inner(
     dir: &Path,
     name: &str,
-    steps: &upgrade::Steps,
+    r: upgrade::Reader<'_>,
     mut dropped: Option<&mut Vec<Dropped>>,
-) -> Result<(Session, Vec<SplLogOnDisk>), SessionError> {
-    let m = read_manifest_with(dir, name, steps)?;
+) -> Result<(Manifest, Session, Vec<SplLogOnDisk>), SessionError> {
+    let m = read_manifest_with(dir, name, r)?;
     let mut traces = Vec::with_capacity(m.traces.len());
     for t in &m.traces {
         let f = &t.file;
@@ -799,23 +854,25 @@ fn load_inner(
         on_disk.push(at);
         spl_logs.push(log);
     }
-    Ok((
-        Session {
-            saved_at: m.saved_at,
-            measurements: m.measurements,
-            spl_logs,
-            traces,
-            walks: m.walks,
-            plans: m.plans,
-            remote_inputs: m.remote_inputs,
-        },
-        on_disk,
-    ))
+    let s = Session {
+        saved_at: m.saved_at,
+        measurements: m.measurements.clone(),
+        spl_logs,
+        traces,
+        walks: m.walks.clone(),
+        plans: m.plans.clone(),
+        remote_inputs: m.remote_inputs.clone(),
+    };
+    Ok((m, s, on_disk))
 }
 
-/// Sessions directly under `root`, by name; directories without a readable manifest of
-/// this version are skipped. A missing `root` lists nothing.
-pub fn list(root: &Path) -> Result<Vec<(String, PathBuf, Manifest)>, SessionError> {
+/// Sessions directly under `root`, by name, each manifest read with `steps` (one of an
+/// earlier version upgraded in memory only: a listing writes and keeps nothing); directories
+/// without a manifest that reads are skipped. A missing `root` lists nothing.
+pub fn list(
+    root: &Path,
+    steps: &upgrade::Steps,
+) -> Result<Vec<(String, PathBuf, Manifest)>, SessionError> {
     let rd = match fs::read_dir(root) {
         Ok(rd) => rd,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -827,7 +884,7 @@ pub fn list(root: &Path) -> Result<Vec<(String, PathBuf, Manifest)>, SessionErro
         if !p.is_dir() {
             continue;
         }
-        if let Ok(m) = read_manifest(&p) {
+        if let Ok(m) = read_manifest_with(&p, MANIFEST, upgrade::Reader::new(steps)) {
             out.push((e.file_name().to_string_lossy().into_owned(), p, m));
         }
     }

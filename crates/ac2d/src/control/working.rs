@@ -541,6 +541,9 @@ impl Control {
         };
         let rd = replaced_dir(&dir);
         remove_leftovers(&rd);
+        // This version only, never upgraded: the copy is replaced whole at the next New or
+        // Open, so one of an earlier version is set aside as such ([`Self::replaced_unread`])
+        // rather than read and then lost.
         if rd.join(session::MANIFEST).is_file()
             && let Some(f) = read_json::<ReplacedFile>(&rd.join(WORKING_FILE))
             && let Ok(m) = session::read_manifest(&rd)

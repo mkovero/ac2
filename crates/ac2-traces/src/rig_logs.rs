@@ -156,9 +156,9 @@ impl From<SessionError> for RigLogsError {
             SessionError::NotASession(path) => Self::NotRigLogs(path),
             SessionError::Io { path, msg } => Self::Io { path, msg },
             SessionError::Corrupt { path, msg } => Self::Corrupt { path, msg },
-            SessionError::Version { path, .. } | SessionError::LogVersion { path, .. } => {
-                Self::Corrupt { path, msg }
-            }
+            SessionError::Version { path, .. }
+            | SessionError::LogVersion { path, .. }
+            | SessionError::Unkept { path, .. } => Self::Corrupt { path, msg },
             SessionError::BadName(name) => Self::Corrupt {
                 path: PathBuf::from(name),
                 msg,
@@ -252,10 +252,14 @@ pub fn write(dir: &Path, m: &Manifest, keep: &[String]) -> Result<(), RigLogsErr
     })?;
     let mut named: Vec<String> = log_files::files_of(&m.files()).collect();
     named.extend(keep.iter().cloned());
+    // A previous manifest that does not read leaves its files in doubt: none is removed.
     let prev_files = |dir: &Path| {
+        if !dir.join(PREV_MANIFEST).exists() {
+            return Some(Vec::new());
+        }
         read_manifest_named(dir, PREV_MANIFEST)
+            .ok()
             .map(|pm| log_files::files_of(&pm.files()).collect())
-            .unwrap_or_default()
     };
     let replaced = Replaced::Kept {
         name: PREV_MANIFEST,

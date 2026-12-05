@@ -15,19 +15,26 @@
 //! of formats before the floor at the end of this module: they are not steps, because no
 //! host can still hold those versions, but salvage is how an operator brings one back.
 
+use std::path::Path;
+
 use serde_json::{Map, Value};
 use thiserror::Error;
 
 use super::{FLOOR, FORMAT, Manifest, VERSION};
 
 /// One version's step: its manifest JSON (`version` still `from`) changed in place into the
-/// shape of `from + 1`. The version field itself is set by [`Steps::upgrade`].
+/// shape of `from + 1`. The version field itself is set by [`Steps::upgrade`], and a step
+/// leaves it and `format` alone (checked after each step).
+///
+/// A step runs on a file from disk while the daemon starts, so it must not panic: checked
+/// access only (`get`, `as_*`, `if let`), never indexing or `unwrap`; whatever it cannot make
+/// sense of it returns as an error, and the manifest is then not read.
 #[derive(Debug, Clone, Copy)]
 pub struct Step {
     /// The version this step reads.
     pub from: u32,
-    /// The change.
-    pub apply: fn(&mut Map<String, Value>),
+    /// The change; `Err` says why the manifest cannot be brought to `from + 1`.
+    pub apply: fn(&mut Map<String, Value>) -> Result<(), String>,
 }
 
 /// The steps from a floor up to [`VERSION`]: exactly one per version, in order, which
@@ -94,9 +101,23 @@ impl Steps {
         if map.get("format").and_then(Value::as_str) != Some(FORMAT) {
             return Err(UpgradeError::Unreadable("not an ac2 session".into()));
         }
+        if map.get("version").and_then(Value::as_u64) != Some(u64::from(found)) {
+            return Err(UpgradeError::Unreadable(format!(
+                "its version is not {found}"
+            )));
+        }
         let from = (found - self.floor) as usize;
         for s in &self.steps[from..] {
-            (s.apply)(map);
+            (s.apply)(map).map_err(|why| UpgradeError::Step { from: s.from, why })?;
+            // The type keeps the document an object; what says what it is stays as it was.
+            if map.get("format").and_then(Value::as_str) != Some(FORMAT)
+                || map.get("version").and_then(Value::as_u64) != Some(u64::from(found))
+            {
+                return Err(UpgradeError::Step {
+                    from: s.from,
+                    why: "the step changed the manifest's format or version".into(),
+                });
+            }
         }
         map.insert("version".into(), Value::from(VERSION));
         Ok(doc)
@@ -114,6 +135,48 @@ impl Steps {
 /// last ran.
 pub static STEPS: Steps = Steps::new(FLOOR, &[]);
 
+/// No step: this build's version only. For a reader whose file this build wrote itself.
+pub static THIS_VERSION: Steps = Steps::new(VERSION, &[]);
+
+/// What is done with a manifest's bytes, exactly as read, before they are upgraded: the
+/// path, the version found, the bytes. An error refuses the read
+/// ([`super::SessionError::Unkept`]).
+pub type BeforeUpgrade = fn(&Path, u32, &[u8]) -> std::io::Result<()>;
+
+/// How a manifest is read: the steps that upgrade one of an earlier version, and what is
+/// done with its bytes first. Every reader of a session takes one, so the caller decides in
+/// one place which versions it reads and whether an original is kept.
+#[derive(Debug, Clone, Copy)]
+pub struct Reader<'a> {
+    /// The steps.
+    pub steps: &'a Steps,
+    /// Called once per upgraded read, with the bytes that were read.
+    pub before_upgrade: Option<BeforeUpgrade>,
+}
+
+impl<'a> Reader<'a> {
+    /// Reads with `steps`, keeping nothing.
+    pub const fn new(steps: &'a Steps) -> Self {
+        Self {
+            steps,
+            before_upgrade: None,
+        }
+    }
+
+    /// Reads with `steps`, `before` given the bytes of every manifest upgraded.
+    pub const fn keeping(steps: &'a Steps, before: BeforeUpgrade) -> Self {
+        Self {
+            steps,
+            before_upgrade: Some(before),
+        }
+    }
+
+    /// This build's version only.
+    pub const fn this_version() -> Reader<'static> {
+        Reader::new(&THIS_VERSION)
+    }
+}
+
 /// Why a manifest was not upgraded.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum UpgradeError {
@@ -130,6 +193,14 @@ pub enum UpgradeError {
     Newer {
         /// Its version.
         found: u32,
+    },
+    /// The step from `from` could not make sense of the manifest.
+    #[error("the step from version {from}: {why}")]
+    Step {
+        /// The version the step reads.
+        from: u32,
+        /// Why.
+        why: String,
     },
     /// Upgraded, but not a manifest of this version.
     #[error("{0}")]

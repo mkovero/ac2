@@ -286,20 +286,35 @@ last ran, nothing older; the readers are deleted at the next all-host deploy.
 **Built** as *Proposed* and *Code* say, with these differences and details:
 - The floor is `ac2_traces::session::FLOOR` beside `VERSION`, today both 54: there is no
   step yet, only the seam. `session::upgrade::STEPS` is a `Steps` of one `Step { from,
-  apply: fn(&mut Map<String, Value>) }` per version in `FLOOR..VERSION`; `Steps::new` checks
-  that in a `static`, so a bump without a step, or a floor raised without dropping the steps
-  below it, does not compile. A bump adds: its step in `STEPS`, a fixture folder
-  `crates/ac2d/tests/data/session-v<N>/` (a session saved by a build of N), and nothing
-  else; `session_upgrade::every_version_from_the_floor_has_a_step_and_a_fixture_that_restores`
+  apply: fn(&mut Map<String, Value>) -> Result<(), String> }` per version in
+  `FLOOR..VERSION`; `Steps::new` checks that in a `static`, so a bump without a step, or a
+  floor raised without dropping the steps below it, does not compile (raising `VERSION` and
+  `FLOOR` together without a step is caught by nothing: the floor is the deployed version).
+  A step uses checked access only; its `Err` (`UpgradeError::Step`) refuses the manifest,
+  and a step that changes `format` or `version` is refused too. A bump adds: its step in
+  `STEPS`, a fixture folder `crates/ac2d/tests/data/session-v<N>/` (a session saved by a
+  build of N), and nothing else;
+  `session_upgrade::every_version_from_the_floor_has_a_step_and_a_fixture_that_restores`
   restores each fixture in a real daemon. At the next all-host deploy `FLOOR` is raised and
   the steps below it deleted.
-- Every manifest read upgrades (`read_manifest_named`, so `load`, `load_lenient`, the
-  working copy and `file.list` too); the copy-aside is the daemon's
-  (`ac2d/src/autosave/upgrade.rs`, `keep_original`, the `rig.json` one's `keep_copy`): at the
-  autosave's restore (`session.prev.json` kept as `session.prev.json.v<N>` the same way) and
-  at `file.load` of a folder. An upload is upgraded in its staging folder, which is removed
-  after, so nothing is kept. A copy that cannot be made sets the autosave aside as another
-  version, as before, and refuses `file.load`.
+- Every reader takes a `session::upgrade::Reader` (`read_manifest_with`, `load_with`,
+  `load_lenient_with`, `list`, the autosave writer's `reads`): the steps, and a
+  `before_upgrade` hook given the exact bytes read, once, before they are upgraded. The
+  daemon's table comes from its config in one place; `read_manifest`/`load` without one read
+  this build's version only (`THIS_VERSION`), for files this build wrote itself (the working
+  copy's recovery copy among them: one of another version is set aside as `.v<N>` as
+  before, never upgraded and then replaced). The hook is the daemon's
+  (`ac2d/src/autosave/upgrade.rs`, `keep`, the `rig.json` one's `keep_copy`): the original
+  as `<manifest>.v<N>`, an identical copy there reused, a different one never replaced (the
+  copy takes a `-<time>` name). Kept at the autosave's restore, `session.prev.json` at the
+  same time as `session.json` (the first write renames over it), and at `file.load` of a
+  folder. `file.list`, a rename, a download, an upload and the writer's previous-manifest
+  read upgrade in memory and keep nothing (an upload's staging folder is removed after). A
+  copy that cannot be made (`SessionError::Unkept`) sets the autosave aside as another
+  version, the reason saying why, and refuses `file.load` (`refused`).
+- A write sweeps trace and SPL files only the replaced manifest named; a replaced manifest
+  that does not read (of a version not read, or damaged) sweeps nothing: what it named is not
+  known.
 - The step table is the daemon config's `session_upgrade` (default `STEPS`): the tests drive
   the seam with a table of their own (`crates/ac2d/tests/it/session_upgrade.rs`), a current
   manifest less a field called the version before.

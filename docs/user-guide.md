@@ -3800,9 +3800,13 @@ summary: an SPL meter's per-second Leq history (the log stays in the old folder)
 after-capture mic curve, a delay's offset from the found arrival (the delay itself is
 applied); and, one line per kind with a count, spatial walks, their plans, other rigs'
 inputs, and run numbering (a measurement's next sweep or dynamics run counts from 1 again).
-Trace provenance is not kept. Run twice, a measurement with the same settings as one already
-there, and a trace of the same name under it, are not made again (the summary says so); a
-trace imported beside another of its name is counted in the summary. With a session name, or a path only on the
+Trace provenance (where each trace was captured from) is not kept: the traces read as
+imported, and the summary counts them. Run twice, a measurement a run before made is not made
+again: one already there with the same settings, offset, delay and EQ set names (the summary
+says so, and names what of the old one it did not apply, such as its colour), and under it a
+trace of the same name imported from the same file. A measurement made again by hand under
+the same name differs in one of these, so the old one is made beside it; a trace imported
+beside another of its name is counted on the summary's "also" line. With a session name, or a path only on the
 daemon's machine, the traces are imported, and each SPL log the daemon can read (written by
 a build with the same log version) comes back as a stopped SPL meter named
 "`<name>` (salvaged)" on the logged input, holding the whole log with its band log: limits

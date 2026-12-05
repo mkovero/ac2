@@ -1,7 +1,7 @@
 //! A session of an earlier format version, read by a real daemon (fake backend), at start
 //! from the autosave and at `file.load`: from the floor up it is upgraded in place, its
 //! original kept beside it as `session.json.v<N>` and never written over; older than the
-//! floor, or newer than this build, it is set aside as before.
+//! floor, or newer than this build, it is set aside.
 //!
 //! The format has no step yet (the floor is this build's version), so the seam is driven by
 //! a step table of the tests' own ([`PRETEND`]), given to the daemon as its config's
@@ -11,22 +11,26 @@
 
 use std::path::{Path, PathBuf};
 
-use ac2_proto::Command;
-use ac2_proto::model::{EqEdit, Polarity, SessionRef, SetAsideCause, StateFile};
+use ac2_proto::model::{
+    EqEdit, Polarity, SessionRef, SetAsideCause, StateFile, TraceOwner, TraceSource,
+};
 use ac2_proto::units::Db;
+use ac2_proto::{Command, ErrorCode};
 use ac2_traces::session::upgrade::{STEPS, Step, Steps};
 use ac2_traces::session::{FLOOR, VERSION};
 use serde_json::{Map, Value};
 
-use crate::common::{connect, spl, transfer};
+use crate::common::{connect, import_fixture, spl, transfer};
+use crate::sessions::{download, named, upload};
 use crate::set_aside::{shown, start_with};
 
 /// The version the pretended old manifest says.
 const OLD: u32 = VERSION - 1;
 
 /// The pretended format `OLD` had no `remote_inputs`: none were taken.
-fn remote_inputs_none(doc: &mut Map<String, Value>) {
+fn remote_inputs_none(doc: &mut Map<String, Value>) -> Result<(), String> {
     doc.insert("remote_inputs".into(), Value::Array(Vec::new()));
+    Ok(())
 }
 
 static PRETEND: Steps = Steps::new(
@@ -37,8 +41,13 @@ static PRETEND: Steps = Steps::new(
     }],
 );
 
-/// A session written by this build in `dir` (an autosave, and saved as `sessions/kept`):
-/// an SPL meter, and a transfer measurement with an offset, inverted, holding an EQ set.
+fn pretend(cfg: &mut ac2d::DaemonConfig) {
+    cfg.session_upgrade = &PRETEND;
+}
+
+/// A session written by this build in `dir` (an autosave with a previous manifest, and
+/// saved as `sessions/kept`): an SPL meter, a transfer measurement with an offset, inverted,
+/// holding an EQ set, and an imported trace.
 fn seed(dir: &Path) {
     let (h, _backend) = start_with("upgrade-seed", dir, false, |_| {});
     let (mut c, _sub) = connect(&h, &[]);
@@ -49,10 +58,6 @@ fn seed(dir: &Path) {
         config: transfer("tf"),
     });
     let tf = tf_of(&mut c);
-    c.ok(Command::MeasOffset {
-        meas: tf.id,
-        offset: Db(-3.0),
-    });
     c.ok(Command::MeasPolarity(ac2_proto::MeasPolarityArgs {
         meas: tf.id,
         polarity: Polarity::Inverted,
@@ -66,14 +71,29 @@ fn seed(dir: &Path) {
             sections: Vec::new(),
         },
     });
+    import_fixture(
+        &mut c,
+        "rew_export.txt",
+        "rew_export.txt",
+        TraceOwner::Imported,
+    );
+    drop(c);
+    h.shutdown();
+    // A second run's write makes the first one the previous manifest.
+    let (h, _backend) = start_with("upgrade-seed-again", dir, false, |_| {});
+    let (mut c, _sub) = connect(&h, &[]);
+    let tf = tf_of(&mut c);
+    c.ok(Command::MeasOffset {
+        meas: tf.id,
+        offset: Db(-3.0),
+    });
     c.ok(Command::FileSave {
-        session: SessionRef::Name {
-            name: "kept".into(),
-        },
+        session: named("kept"),
         overwrite: true,
     });
     drop(c);
     h.shutdown();
+    assert!(dir.join("autosave/session.prev.json").is_file());
 }
 
 fn tf_of(c: &mut crate::common::Client) -> ac2_proto::model::Measurement {
@@ -132,80 +152,176 @@ fn check_whole(state: &ac2_proto::model::State) {
     );
 }
 
+/// Starts the daemon on `dir` with [`PRETEND`] and returns its state.
+fn start_pretending(name: &str, dir: &Path) -> ac2_proto::model::State {
+    let (h, _backend) = start_with(name, dir, false, pretend);
+    let (mut c, _sub) = connect(&h, &[]);
+    let st = c.state();
+    drop(c);
+    h.shutdown();
+    st
+}
+
 #[test]
 fn an_autosave_of_a_version_from_the_floor_comes_back_whole_its_original_kept() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     seed(dir);
     let manifest = dir.join("autosave/session.json");
+    let prev = dir.join("autosave/session.prev.json");
     let old = pretend_old(&manifest, OLD);
+    let old_prev = pretend_old(&prev, OLD);
 
     for start in ["upgrade-first", "upgrade-again"] {
-        let (h, _backend) = start_with(start, dir, false, |cfg| cfg.session_upgrade = &PRETEND);
-        let (mut c, _sub) = connect(&h, &[]);
-        let st = c.state();
+        let st = start_pretending(start, dir);
         assert!(
             st.rig.damaged_files.is_empty(),
             "{start}: {:?}",
             st.rig.damaged_files
         );
         check_whole(&st);
-        drop(c);
-        h.shutdown();
-        // One copy, of the original's bytes, never made again or written over.
-        let kept = originals(&manifest);
-        assert_eq!(
-            kept,
-            [dir.join(format!("autosave/session.json.v{OLD}"))],
-            "{start}"
-        );
-        assert_eq!(std::fs::read(&kept[0]).unwrap(), old, "{start}");
+        // Nothing changed, so nothing was written: the manifests are still the old ones.
+        assert_eq!(std::fs::read(&manifest).unwrap(), old, "{start}");
+        assert_eq!(std::fs::read(&prev).unwrap(), old_prev, "{start}");
+        // One copy of each, of the original's bytes, never made again or written over; the
+        // previous manifest's at once, as the first write renames over it.
+        for (p, bytes) in [(&manifest, &old), (&prev, &old_prev)] {
+            let kept = originals(p);
+            assert_eq!(kept.len(), 1, "{start}: {kept:?}");
+            assert_eq!(
+                kept[0].file_name().unwrap().to_string_lossy(),
+                format!("{}.v{OLD}", p.file_name().unwrap().to_string_lossy())
+            );
+            assert_eq!(&std::fs::read(&kept[0]).unwrap(), bytes, "{start}");
+        }
     }
     assert!(!dir.join(format!("autosave.v{OLD}")).exists());
 }
 
+/// A copy there of the same bytes is the one kept; one of other bytes stays as it is, and
+/// the original takes another name beside it.
 #[test]
-fn a_change_after_the_upgrade_writes_this_version_the_original_stays() {
+fn a_copy_already_there_is_kept_or_never_written_over() {
+    for same in [true, false] {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        seed(dir);
+        let manifest = dir.join("autosave/session.json");
+        let old = pretend_old(&manifest, OLD);
+        let there = dir.join(format!("autosave/session.json.v{OLD}"));
+        let placed = if same {
+            old.clone()
+        } else {
+            b"an operator's own file".to_vec()
+        };
+        std::fs::write(&there, &placed).unwrap();
+        let st = start_pretending("upgrade-copy-there", dir);
+        assert!(st.rig.damaged_files.is_empty(), "{same}");
+        check_whole(&st);
+        assert_eq!(std::fs::read(&there).unwrap(), placed, "{same}");
+        let kept = originals(&manifest);
+        if same {
+            assert_eq!(kept, std::slice::from_ref(&there));
+        } else {
+            assert_eq!(kept.len(), 2, "{kept:?}");
+            let other = kept.iter().find(|p| **p != there).unwrap();
+            assert_eq!(std::fs::read(other).unwrap(), old);
+        }
+    }
+}
+
+#[test]
+fn a_change_after_the_upgrade_writes_this_version_and_sweeps_nothing_the_original_names() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     seed(dir);
     let manifest = dir.join("autosave/session.json");
     let old = pretend_old(&manifest, OLD);
-    let (h, _backend) = start_with("upgrade-change", dir, false, |cfg| {
-        cfg.session_upgrade = &PRETEND;
-    });
+    let (h, _backend) = start_with("upgrade-change", dir, false, pretend);
     let (mut c, _sub) = connect(&h, &[]);
     let tf = tf_of(&mut c);
     c.ok(Command::MeasOffset {
         meas: tf.id,
         offset: Db(-6.0),
     });
+    let imported = c
+        .state()
+        .traces
+        .into_iter()
+        .find(|t| matches!(t.source, TraceSource::Imported { .. }))
+        .unwrap();
+    let file_of = |m: &Value| {
+        m["traces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["meta"]["id"] == imported.id.0)
+            .map(|t| t["file"].as_str().unwrap().to_owned())
+    };
+    let j: Value = serde_json::from_slice(&old).unwrap();
+    let trace_file = dir.join("autosave").join(file_of(&j).unwrap());
+    assert!(trace_file.is_file());
+    c.ok(Command::TraceDelete { trace: imported.id });
     drop(c);
     h.shutdown();
     let now: Value = serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
     assert_eq!(now["version"], VERSION);
+    assert_eq!(file_of(&now), None);
     assert_eq!(
         std::fs::read(dir.join(format!("autosave/session.json.v{OLD}"))).unwrap(),
         old
     );
+    // The previous manifest, the old one read upgraded, still names the trace's file.
+    assert!(trace_file.is_file(), "swept: {}", trace_file.display());
+}
+
+/// The previous manifest alone reads (the current one damaged): it is the one upgraded,
+/// its original kept.
+#[test]
+fn a_previous_manifest_of_a_version_from_the_floor_is_restored_its_original_kept() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    seed(dir);
+    let prev = dir.join("autosave/session.prev.json");
+    let old_prev = pretend_old(&prev, OLD);
+    std::fs::write(dir.join("autosave/session.json"), b"{ torn").unwrap();
+    let st = start_pretending("upgrade-prev", dir);
+    assert!(!st.measurements.is_empty());
+    assert_eq!(st.rig.damaged_files.len(), 1, "{:?}", st.rig.damaged_files);
+    assert_eq!(st.rig.damaged_files[0].cause, SetAsideCause::Damaged);
+    assert_eq!(
+        std::fs::read(dir.join(format!("autosave/session.prev.json.v{OLD}"))).unwrap(),
+        old_prev
+    );
 }
 
 #[test]
-fn a_session_of_a_version_from_the_floor_loads_its_original_kept() {
+fn a_session_of_a_version_from_the_floor_loads_lists_and_uploads_its_original_kept() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     seed(dir);
     let manifest = dir.join("sessions/kept/session.json");
     let old = pretend_old(&manifest, OLD);
-    let (h, _backend) = start_with("upgrade-load", dir, false, |cfg| {
-        cfg.session_upgrade = &PRETEND;
-    });
+    let (h, _backend) = start_with("upgrade-load", dir, false, pretend);
     let (mut c, _sub) = connect(&h, &[]);
+    // Listed, read upgraded in memory: nothing kept by a listing.
+    let l = c.sessions(Command::FileList);
+    assert!(l.iter().any(|f| f.name == "kept"), "{l:?}");
+    assert!(originals(&manifest).is_empty());
+    // Downloaded as it is on disk, then loaded from the upload: read upgraded, its staging
+    // folder gone after, so nothing to keep.
+    let (_, bytes) = download(&mut c, Some(named("kept")));
+    let up = upload(&mut c, "kept.ac2session", &bytes);
+    c.ok(Command::FileLoad {
+        session: SessionRef::Upload { transfer: up },
+        discard: true,
+    });
+    check_whole(&c.state());
+    assert!(originals(&manifest).is_empty());
+    // Loaded by name: its original kept, as a save there would replace it.
     c.ok(Command::FileNew { discard: true });
     c.ok(Command::FileLoad {
-        session: SessionRef::Name {
-            name: "kept".into(),
-        },
+        session: named("kept"),
         discard: true,
     });
     check_whole(&c.state());
@@ -217,7 +333,56 @@ fn a_session_of_a_version_from_the_floor_loads_its_original_kept() {
     );
 }
 
-/// Older than the floor and newer than this build: set aside whole, as before.
+/// The original cannot be kept (its folder read-only): the autosave is set aside, saying
+/// why, and a load is refused.
+#[cfg(unix)]
+#[test]
+fn a_manifest_whose_original_cannot_be_kept_is_not_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &Path, mode: u32| {
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    seed(dir);
+    let bytes = pretend_old(&dir.join("autosave/session.json"), OLD);
+    let kept = dir.join("sessions/kept");
+    pretend_old(&kept.join("session.json"), OLD);
+    mode(&dir.join("autosave"), 0o555);
+    mode(&kept, 0o555);
+    let (h, _backend) = start_with("upgrade-unkept", dir, false, pretend);
+    let (mut c, _sub) = connect(&h, &[]);
+    let st = c.state();
+    let e = c
+        .call(Command::FileLoad {
+            session: named("kept"),
+            discard: true,
+        })
+        .unwrap_err();
+    drop(c);
+    h.shutdown();
+    let aside = dir.join(format!("autosave.v{OLD}"));
+    mode(&aside, 0o755);
+    mode(&kept, 0o755);
+    assert_eq!(e.code, ErrorCode::Refused, "{e:?}");
+    assert!(e.msg.contains("cannot be"), "{e:?}");
+    let d = &st.rig.damaged_files;
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].kind, StateFile::Autosave);
+    assert_eq!(
+        d[0].cause,
+        SetAsideCause::OtherVersion {
+            found: OLD,
+            reads: VERSION
+        }
+    );
+    assert!(d[0].reason.contains("cannot be"), "{}", d[0].reason);
+    assert_eq!(d[0].set_aside_as, Some(shown(&aside)));
+    assert_eq!(std::fs::read(aside.join("session.json")).unwrap(), bytes);
+    assert!(originals(&kept.join("session.json")).is_empty());
+}
+
+/// Older than the floor and newer than this build: set aside whole.
 #[test]
 fn older_than_the_floor_or_newer_is_set_aside() {
     for (found, name) in [(OLD - 1, "upgrade-older"), (VERSION + 1, "upgrade-newer")] {
@@ -225,13 +390,7 @@ fn older_than_the_floor_or_newer_is_set_aside() {
         let dir = tmp.path();
         seed(dir);
         let bytes = pretend_old(&dir.join("autosave/session.json"), found);
-        let (h, _backend) = start_with(name, dir, false, |cfg| {
-            cfg.session_upgrade = &PRETEND;
-        });
-        let (mut c, _sub) = connect(&h, &[]);
-        let st = c.state();
-        drop(c);
-        h.shutdown();
+        let st = start_pretending(name, dir);
         let d = &st.rig.damaged_files;
         assert_eq!(d.len(), 1, "{found}: {d:?}");
         assert_eq!(d[0].kind, StateFile::Autosave);
@@ -254,11 +413,10 @@ fn older_than_the_floor_or_newer_is_set_aside() {
 /// it.
 #[test]
 fn every_version_from_the_floor_has_a_step_and_a_fixture_that_restores() {
-    assert_eq!(
-        STEPS.each().map(|s| s.from).collect::<Vec<_>>(),
-        (FLOOR..VERSION).collect::<Vec<_>>()
-    );
-    for v in STEPS.each().map(|s| s.from) {
+    let from: Vec<u32> = STEPS.each().map(|s| s.from).collect();
+    assert_eq!(from.len(), (VERSION - FLOOR) as usize);
+    assert!(from.iter().zip(FLOOR..).all(|(v, want)| *v == want));
+    for v in from {
         let fixture =
             Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/data/session-v{v}"));
         assert!(fixture.join("session.json").is_file(), "no fixture of {v}");
