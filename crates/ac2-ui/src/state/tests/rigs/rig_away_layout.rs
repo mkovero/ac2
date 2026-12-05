@@ -76,12 +76,21 @@ fn a_rig_shown_takes_the_newest_layout_made_while_away() {
 fn a_drop_onto_a_rig_away_lands_on_the_layout_made_meanwhile() {
     let mut t = two_mirrored();
     let (meas, _, theirs) = pupu_edited_away(&mut t);
-    let other = pupu(&t)
-        .measurements()
+    // A second transfer function on pupu, for the drop to combine.
+    let other = MeasId(7);
+    let mut st = pupu_state(48_000, meas, Some(&theirs));
+    let mut m = st
+        .measurements
         .iter()
-        .map(|m| m.id)
-        .find(|id| *id != meas)
-        .expect("another measurement");
+        .find(|m| m.id == meas)
+        .cloned()
+        .expect("listed");
+    m.id = other;
+    m.config.name = "Main R".into();
+    m.layout = None;
+    st.measurements.push(m);
+    to(&mut t, PUPU, mirror(st));
+    assert!(pupu(&t).due.theirs_on_show);
     let mut r = t.st.update(
         Msg::RowDrag(DragMsg::Start(DragItem::Row {
             rig: PUPU,
@@ -97,10 +106,11 @@ fn a_drop_onto_a_rig_away_lands_on_the_layout_made_meanwhile() {
     assert!(layout_calls(&r).is_empty(), "{r:?}");
     assert_eq!(t.st.active(), PUPU);
     assert_eq!(t.st.pane_layout(), theirs);
-    assert!(
-        matches!(t.st.overlay, Overlay::Form(_)) || !t.last_toast().is_empty(),
-        "the drop was handled after the switch"
-    );
+    let Overlay::Form(f) = &t.st.overlay else {
+        panic!("the math dialog: {:?}", t.last_toast());
+    };
+    assert!(f.math.as_ref().is_some_and(|m| m.edit.is_none()));
+    assert_eq!(t.st.window_rig, Some(PUPU), "the dialog is pupu's");
 }
 
 /// Tab onto pupu's row of the measurement whose panes another client laid out while away:
@@ -117,43 +127,127 @@ fn tab_onto_a_rig_away_brings_the_layout_made_meanwhile() {
     assert_eq!(t.st.pane_layout(), theirs);
 }
 
-/// An edit of this app's to pupu's panes made after another client's (on a pane of pupu's
-/// shown elsewhere) is the newer: shown again, pupu keeps its screen, not the daemon's
-/// older copy, while that call is unanswered and after.
-#[test]
-fn this_apps_edit_made_since_wins_over_the_layout_made_away() {
-    let mut t = two_mirrored();
-    let (meas, l, theirs) = pupu_edited_away(&mut t);
-    let mine = with_freq(&l, span(500.0, 5_000.0));
-    let sent =
-        t.st.visit(PUPU, |st| {
-            let mut q = Vec::new();
-            st.store_given(meas, mine.clone(), &mut q);
-            q
+/// Pupu shown again with another client's layout waiting while an edit of this app's to
+/// its panes is still out (the flag set as when that layout came with an own-panes change
+/// while the call was out): the switch leaves the screen as left and keeps the flag.
+/// Returns the measurement, this app's layout, theirs and the call's `what`.
+fn held_at_the_switch(t: &mut T) -> (MeasId, PaneLayout, PaneLayout, String) {
+    let (meas, l) = pupu_laid_out(t);
+    pick(t, RigRow::Rig(PUPU));
+    let r =
+        t.st.update(Msg::Key(Chord::parse("N").expect("N")), &t.keys);
+    let what = r
+        .iter()
+        .find_map(|(rig, q)| match q {
+            Request::Call {
+                cmd: Command::MeasLayout { .. },
+                what,
+            } if *rig == PUPU => Some(what.clone()),
+            _ => None,
         })
-        .expect("pupu held");
-    assert_eq!(sent.len(), 1, "{sent:?}");
-    assert!(!pupu(&t).due.theirs_on_show);
-    let r = pick(&mut t, RigRow::Rig(PUPU));
+        .expect("the split stored");
+    let mine = t.st.pane_layout();
+    assert_ne!(mine, l);
+    pick(t, RigRow::Rig(RIG));
+    let theirs = with_freq(&l, span(300.0, 3_000.0));
+    to(t, PUPU, mirror(pupu_state(48_000, meas, Some(&theirs))));
+    t.st.visit(PUPU, |st| st.rig.due.theirs_on_show = true);
+    let r = pick(t, RigRow::Rig(PUPU));
     assert!(layout_calls(&r).is_empty(), "{r:?}");
-    assert_eq!(t.st.pane_layout(), l, "pupu's screen as left");
-    assert_ne!(t.st.pane_layout(), theirs);
+    assert_eq!(t.st.pane_layout(), mine, "held while the call is out");
+    assert!(t.st.rig.due.theirs_on_show, "kept for later");
+    (meas, mine, theirs, what)
 }
 
-/// The guard itself: with the flag up and an edit of this app's unanswered, the switch
-/// leaves the screen and keeps the flag for later.
+/// The call refused: the daemon's copy is theirs, shown at once without another switch,
+/// and nothing stored back.
 #[test]
-fn an_unanswered_call_holds_the_layout_made_away() {
+fn a_layout_held_at_the_switch_is_shown_once_the_call_is_done() {
     let mut t = two_mirrored();
-    let (meas, l, _) = pupu_edited_away(&mut t);
-    t.st.visit(PUPU, |st| {
-        let mut q = Vec::new();
-        st.store_given(meas, l.clone(), &mut q);
-        st.rig.due.theirs_on_show = true;
+    let (_, _, theirs, what) = held_at_the_switch(&mut t);
+    let r = t.st.update(
+        Msg::Conn(
+            PUPU,
+            Box::new(ConnEvent::Reply {
+                what,
+                result: Err("refused".into()),
+            }),
+        ),
+        &t.keys,
+    );
+    assert!(layout_calls(&r).is_empty(), "{r:?}");
+    assert_eq!(t.st.active(), PUPU);
+    assert_eq!(t.st.pane_layout(), theirs);
+    assert!(!t.st.rig.due.theirs_on_show);
+}
+
+/// This app's edit stored over theirs: answered and mirrored back, it stays on screen;
+/// theirs, older, is never shown.
+#[test]
+fn a_layout_held_at_the_switch_gives_way_to_this_apps_edit_stored() {
+    let mut t = two_mirrored();
+    let (meas, mine, theirs, what) = held_at_the_switch(&mut t);
+    t.conn(ConnEvent::Reply {
+        what,
+        result: Ok(()),
     });
-    pick(&mut t, RigRow::Rig(PUPU));
-    assert_eq!(t.st.pane_layout(), l);
-    assert!(t.st.rig.due.theirs_on_show, "kept while the call is out");
+    assert_eq!(
+        t.st.pane_layout(),
+        mine,
+        "the daemon's copy is not yet the call's"
+    );
+    let r = to(&mut t, PUPU, mirror(pupu_state(48_000, meas, Some(&mine))));
+    assert!(layout_calls(&r).is_empty(), "{r:?}");
+    for _ in 0..3 {
+        let r = to(&mut t, PUPU, levels(-20.0));
+        assert!(layout_calls(&r).is_empty(), "{r:?}");
+        assert_eq!(t.st.pane_layout(), mine);
+    }
+    assert_ne!(mine, theirs);
+    assert!(!t.st.rig.due.theirs_on_show);
+}
+
+/// A level zoom on a pane of pupu's measurement pinned on another rig's screen, then a
+/// command on that pane (both routed to pupu, visited): pupu's own panes are not on that
+/// screen, so nothing is stored as their layout, at once or when the zoom rests.
+#[test]
+fn an_edit_on_a_pinned_pane_stores_nothing_for_the_rig_away() {
+    let mut t = two_mirrored();
+    let mut now_s = 0.0;
+    let (meas, _) = pupu_laid_out(&mut t);
+    let r =
+        t.st.update(Msg::Key(Chord::parse("N").expect("N")), &t.keys);
+    settle_shown(&mut t, &r);
+    let p = t.st.layout.focus;
+    let key = TreeKey::Meas(meas);
+    let r: Vec<_> = t
+        .drag_drop(DragItem::Row { rig: PUPU, key }, p, None)
+        .into_iter()
+        .map(|q| (RIG, q))
+        .collect();
+    settle_shown(&mut t, &r);
+    assert!(!t.st.pane_ours(p), "the pane is pupu's");
+    assert_eq!(pupu(&t).choice.own_panes, Some(meas));
+    let mut sent = Vec::new();
+    sent.extend(t.st.update(
+        Msg::LevelZoom {
+            pane: p,
+            about_db: None,
+            factor: 0.5,
+        },
+        &t.keys,
+    ));
+    sent.extend(t.st.update(Msg::Command(crate::keys::CommandId::ResetAverage), &t.keys));
+    for _ in 0..20 {
+        sent.extend(tick(&mut t, &mut now_s));
+    }
+    let to_pupu: Vec<_> = layout_calls(&sent)
+        .into_iter()
+        .filter(|(rig, ..)| *rig == PUPU)
+        .collect();
+    assert!(to_pupu.is_empty(), "{to_pupu:?}");
+    assert_eq!(pupu(&t).choice.own_panes, Some(meas));
+    assert!(pupu(&t).layout_queue.due.is_none());
 }
 
 /// Pupu's own measurement gone while away and back under another id with a layout of its
@@ -227,11 +321,12 @@ fn a_daemon_restarted_while_away_brings_its_layout() {
     assert!(layout_calls(&r).is_empty(), "{r:?}");
     assert_eq!(t.st.rig.choice.own_panes, None);
     assert!(!t.st.rig.due.theirs_on_show);
-    assert_ne!(t.st.pane_layout(), after, "{:?}", t.st.pane_layout());
+    assert_eq!(t.st.pane_layout(), l, "pupu's screen as left");
 }
 
 /// A rig with a layout waiting, closed before it is shown, or never shown: the screen up
-/// and its axis stay, nothing is sent.
+/// and its axis stay, nothing is sent. Guards what held before the flag existed: the flag
+/// only ever acts in a switch to its rig.
 #[test]
 fn a_layout_waiting_on_a_rig_never_shown_or_closed_is_harmless() {
     let mut t = two_mirrored();

@@ -158,6 +158,11 @@ impl AppState {
     /// layout, so its edit is not lost. A measurement deleted meanwhile has no layout to
     /// store.
     pub(in crate::state) fn flush_layout_drag(&mut self, out: &mut Vec<Request>) {
+        // A rig in the background: its gesture waits, due, until the rig is shown; the
+        // screen up is another rig's.
+        if self.others.visiting.is_some() {
+            return;
+        }
         let Some((id, _)) = self.rig.layout_queue.due.take() else {
             return;
         };
