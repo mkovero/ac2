@@ -529,6 +529,12 @@ impl AppState {
     /// one whose picture changes: a key or the mouse acts on it).
     pub(in crate::state) fn frame_new_pictures(&mut self) {
         for pane in self.layout.root.leaves() {
+            // A pane is framed with the messages of the rig it shows, that rig's data in
+            // `rig`: with another rig there it reads as showing nothing, and would be framed
+            // afresh, Shift+Home over the operator's range, on every return.
+            if self.layout.view(pane).is_some_and(|v| !self.ours(v)) {
+                continue;
+            }
             let Some(now) = self.framing(pane) else {
                 self.level_axes.framed.remove(&pane);
                 continue;
@@ -771,7 +777,20 @@ impl AppState {
     /// The frequency range Home goes to: the audio band, up to the Nyquist frequency of the
     /// shown rig's session when it samples above 48 kHz ([`FreqRange::home`]).
     pub(in crate::state) fn freq_home(&self) -> ac2_scene::view::FreqRange {
-        ac2_scene::view::FreqRange::home(self.open_stream().map(|o| o.sample_rate_hz))
+        ac2_scene::view::FreqRange::home(self.shown_rate())
+    }
+
+    /// The sample rate of the shown rig's session. The frequency axis is the screen's, one
+    /// for every pane, so it answers to the rig shown also while a message for a rig in the
+    /// background is handled with that rig in `rig`: read from there, each of its messages
+    /// would move the axis to its band and the shown rig's next one move it back.
+    pub(in crate::state) fn shown_rate(&self) -> Option<u32> {
+        let shown = match self.others.visiting {
+            Some(id) => self.others.background.iter().find(|r| r.id == id)?,
+            None => &self.rig,
+        };
+        let open = shown.daemon()?.stream.open.as_ref()?;
+        Some(open.sample_rate_hz)
     }
 
     /// After each message: a session opened at another rate has another home range, and a
@@ -795,7 +814,7 @@ impl AppState {
             }
             self.freq_home = home;
         }
-        let rate = self.open_stream().map(|o| o.sample_rate_hz);
+        let rate = self.shown_rate();
         if rate.is_some() && rate != self.freq_rate {
             self.freq_rate = rate;
             // The operator's range, not the cut a slower rig made of it.

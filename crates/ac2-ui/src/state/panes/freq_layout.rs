@@ -70,7 +70,7 @@ impl AppState {
     /// reach past it), home when what is left is narrower than the narrowest zoom.
     pub(in crate::state) fn freq_shown(&self, chosen: FreqRange) -> FreqRange {
         use ac2_scene::view::{FREQ_LIMIT_HI, FREQ_LIMIT_LO, FREQ_MIN_RATIO};
-        let cut = match self.open_stream().map(|o| o.sample_rate_hz) {
+        let cut = match self.shown_rate() {
             Some(rate) => chosen.below(f64::from(rate) / 2.0),
             None => chosen,
         };
