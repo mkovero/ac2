@@ -215,10 +215,14 @@ impl eframe::App for App {
         if let Some(wait) = self.state.axes3d_wait().filter(|w| *w > 0.0) {
             ctx.request_repaint_after(Duration::from_secs_f64(wait));
         }
+        // A scrolling spectrograph is drawn where its axis stands at each frame's start, so
+        // frames start evenly then, new data too.
+        let scrolling = self.state.spectrographs_scrolling(Instant::now());
+        self.pacer.set_steady(scrolling);
         if self.state.animating()
             || self.state.bars_easing(Instant::now())
             || self.state.spectrum_gliding(Instant::now())
-            || self.state.spectrographs_scrolling(Instant::now())
+            || scrolling
             || self.state.levels_following()
             || self.state.walk_bar_easing(Instant::now())
             || self.state.embers_glowing()

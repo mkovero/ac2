@@ -11,9 +11,17 @@
 //! beats against the pacer's, and held to the next full interval each would wait 8 ms on
 //! average (up to a whole frame) before it is drawn. Frames then follow the data's clock
 //! rather than their own; two data frames still never draw closer than half an interval.
+//!
+//! Not while a spectrograph scrolls ([`Pacer::set_steady`]): its time axis runs on the
+//! display's clock and each frame draws it where it stands at the frame's start, so the
+//! frames must start the same time apart. A data frame half an interval early, at a
+//! moment the audio's arrival sets, would sample the axis off that beat, and the display
+//! (refreshing on its own clock) would show it moving by up to a whole interval too much or
+//! too little at a refresh. The data waits for the next steady frame instead, at most an
+//! interval: the axis already stands where its audio goes.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use eframe::egui;
@@ -26,6 +34,8 @@ pub struct Pacer {
     epoch: Instant,
     /// Nanoseconds from `epoch` to the last frame's start; `u64::MAX` before the first.
     last_start_ns: AtomicU64,
+    /// Data frames keep to the interval too ([`Self::set_steady`]).
+    steady: AtomicBool,
 }
 
 impl Pacer {
@@ -34,6 +44,7 @@ impl Pacer {
             interval,
             epoch: Instant::now(),
             last_start_ns: AtomicU64::new(u64::MAX),
+            steady: AtomicBool::new(false),
         })
     }
 
@@ -53,9 +64,18 @@ impl Pacer {
         self.wait_for(now, self.interval)
     }
 
+    /// Whether frames must start evenly, new data too: a spectrograph scrolls.
+    pub fn set_steady(&self, steady: bool) {
+        self.steady.store(steady, Ordering::Relaxed);
+    }
+
     /// How long from `now` until a frame for new data may start.
     pub fn data_wait(&self, now: Instant) -> Duration {
-        self.wait_for(now, self.interval / 2)
+        if self.steady.load(Ordering::Relaxed) {
+            self.wait(now)
+        } else {
+            self.wait_for(now, self.interval / 2)
+        }
     }
 
     fn wait_for(&self, now: Instant, gap: Duration) -> Duration {
@@ -143,5 +163,82 @@ mod tests {
         assert_eq!(repaint_delay(Duration::ZERO, dt), early);
         assert_eq!(repaint_delay(Duration::ZERO, 0.0), Duration::from_nanos(1));
         assert_eq!(repaint_delay(5 * MS, f32::NAN), 5 * MS);
+    }
+
+    /// A spectrum frame every 96 ms of audio (9216 samples at 96 kHz) arriving ±2.5 ms
+    /// at random, a spectrograph scrolling at 60 frames a second on the display's clock, a
+    /// display refreshing at 60 Hz that shows the newest frame finished 4 ms before each
+    /// refresh. Returns the frames' start gaps that were short, and per refresh how far the
+    /// axis shown moved off an even step, worst, and how many times by over 5 ms.
+    fn scroll_on_display(steady: bool) -> (usize, f64, usize) {
+        use ac2_scene::scroll_clock::ScrollClock;
+        let interval = Duration::from_secs_f64(1.0 / 60.0);
+        let p = Pacer::new(interval);
+        p.set_steady(steady);
+        let t0 = Instant::now();
+        let at = |s: f64| t0 + Duration::from_secs_f64(s);
+        let hop = 9216.0 / 96_000.0;
+        // Deterministic jitter in ±2.5 ms.
+        let jitter = |i: u64| {
+            (ac2_scene::spectrograph_3d::mix32(i as u32) as f64 / u32::MAX as f64 - 0.5) * 0.005
+        };
+        let arrival = |i: u64| 0.040 + i as f64 * hop + jitter(i);
+        let (mut clock, mut i) = (ScrollClock::default(), 0u64);
+        let mut starts = vec![0.0f64];
+        let mut shown = Vec::new();
+        p.frame_started(at(0.0));
+        while starts.len() < 3600 {
+            let last = *starts.last().expect("one");
+            // egui keeps the earliest asked: the paced frame's, or a data frame's.
+            let mut next = last + p.wait(at(last)).as_secs_f64();
+            let mut j = i;
+            while arrival(j) < next {
+                let a = arrival(j).max(last);
+                next = next.min(a + p.data_wait(at(a)).as_secs_f64());
+                j += 1;
+            }
+            p.frame_started(at(next));
+            while arrival(i) <= next {
+                clock.observe(at(arrival(i)), 3600.0 + i as f64 * hop);
+                i += 1;
+            }
+            starts.push(next);
+            shown.push((next, clock.position_s(at(next)).unwrap_or(0.0)));
+        }
+        let short = starts.windows(2).filter(|w| w[1] - w[0] < 0.0165).count();
+        // Per refresh, the newest frame started 4 ms or more before it.
+        let refresh = 1.0 / 60.0;
+        let mut seen = Vec::new();
+        let mut v = 1.0 + 0.0031;
+        while v < starts[starts.len() - 2] {
+            let pos = shown
+                .iter()
+                .rev()
+                .find(|(s, _)| s + 0.004 <= v)
+                .map(|x| x.1);
+            seen.extend(pos);
+            v += refresh;
+        }
+        let off: Vec<f64> = seen
+            .windows(2)
+            .map(|w| (w[1] - w[0] - refresh).abs())
+            .collect();
+        let worst = off.iter().copied().fold(0.0, f64::max);
+        (short, worst, off.iter().filter(|d| **d > 0.005).count())
+    }
+
+    /// Data frames started early sample a scrolling axis off the display's beat: at
+    /// random refreshes it moves by up to a whole frame's step too much or too little.
+    /// Held to the interval while it scrolls, it moves the same at every refresh.
+    #[test]
+    fn a_scrolling_spectrograph_moves_evenly_at_every_refresh() {
+        let (short, worst, jerks) = scroll_on_display(false);
+        assert!(short > 300 && jerks > 100, "{short} short, {jerks} jerks");
+        let (short, worst_steady, jerks) = scroll_on_display(true);
+        assert_eq!((short, jerks), (0, 0));
+        assert!(
+            worst_steady < 2e-4,
+            "{worst_steady} s off, early: {worst} s"
+        );
     }
 }
