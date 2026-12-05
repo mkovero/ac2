@@ -14,6 +14,7 @@ mod breaks;
 mod budget;
 mod figures;
 mod glide;
+mod night;
 mod streams;
 mod wall;
 
@@ -34,7 +35,7 @@ struct Rows(Log);
 /// The longest a row of `kind` may be, for any input.
 fn limit(kind: Row) -> usize {
     match kind {
-        Row::Seconds => 1400,
+        Row::Seconds => 1300,
         Row::Hour => 900,
         _ => 600,
     }
@@ -67,6 +68,10 @@ struct Sim {
     k: u64,
     /// Added to the wall clock from now on, ns.
     wall_shift: i64,
+    /// The stamp clock's rate against the device clock, ppm, and its change, ppm a second
+    /// of audio.
+    ppm: f64,
+    curve: f64,
     /// Whether blocks carry a capture stamp of their own.
     stamped: bool,
     /// Blocks per hand-off, and the hand-off's blocks so far.
@@ -99,6 +104,8 @@ impl Sim {
             cycle: (per_s / 2).clamp(1, 13),
             k: 0,
             wall_shift: 0,
+            ppm: PPM,
+            curve: 0.0,
             stamped: true,
             batch: 0,
             pending: Vec::new(),
@@ -122,7 +129,9 @@ impl Sim {
     /// Stamp-clock ns of `frame` on the simulated device clock; integer origin so a
     /// Unix-sized clock keeps every ns.
     fn capture_ns(&self, frame: u64) -> u64 {
-        let dt = (frame - self.frame0) as f64 * 1e9 / f64::from(self.rate) * (1.0 + PPM * 1e-6);
+        let n = (frame - self.frame0) as f64;
+        let t = n / f64::from(self.rate);
+        let dt = n * 1e9 / f64::from(self.rate) * (1.0 + (self.ppm + 0.5 * self.curve * t) * 1e-6);
         self.t0 + dt.round() as u64
     }
 
@@ -206,6 +215,14 @@ impl Sim {
         self.shadow = None;
     }
 
+    /// Ends the stream and opens it again after `gap_s` of audio, into the same rows.
+    fn reopen(&mut self, gap_s: f64) {
+        self.stop();
+        self.k += (gap_s * f64::from(self.rate) / f64::from(self.period)) as u64;
+        let rows = Rows(Rc::clone(&self.log));
+        self.shadow = Some(WakeShadow::with_out(f64::from(self.rate), false, rows));
+    }
+
     fn rows(&self, kind: Row) -> Vec<String> {
         self.log
             .borrow()
@@ -230,17 +247,20 @@ fn after<'a>(row: &'a str, key: &str) -> &'a str {
         .expect("a value")
 }
 
-/// A seconds row read back: its first wall second, its line, and per series each
-/// second's value in µs (`None` for `-` or `over`).
+/// A seconds row read back: its first wall second, its line's counter, and per series each
+/// second's value in µs (`None` for `-` or `over`); what cut the minute short is left out.
 fn decode(row: &str) -> (u64, u32, [Vec<Option<f64>>; 3]) {
     let body = row
         .strip_prefix("wake shadow, seconds: ")
         .unwrap_or_else(|| panic!("not a seconds row: {row}"));
+    let body = body.split(';').next().expect("a body");
     let mut it = body.split(' ');
     let mut next = || it.next().unwrap_or_else(|| panic!("short: {row}"));
     let first: u64 = next().parse().expect("a second");
     assert_eq!(next(), "line", "{row}");
-    let line: u32 = next().parse().expect("a line");
+    let (line, opened) = next().split_once('/').expect("line/open");
+    let line: u32 = line.parse().expect("a line");
+    let _: u64 = opened.parse().expect("an open second");
     assert_eq!([next(), next(), next()], ["in", "0.1", "µs:"], "{row}");
     let series = ["floor", "stamp", "fit"].map(|name| {
         assert_eq!(next(), name, "{row}");
@@ -254,6 +274,35 @@ fn decode(row: &str) -> (u64, u32, [Vec<Option<f64>>; 3]) {
     });
     assert!(it.next().is_none(), "{row}");
     (first, line, series)
+}
+
+/// What cut a minute short, as its minute row ends; empty for a whole minute.
+fn end_of(row: &str) -> &str {
+    [
+        "; wall time and frame",
+        "; ended by a break",
+        "; stream stopped",
+    ]
+    .iter()
+    .find_map(|k| row.find(k))
+    .map_or("", |i| &row[i..])
+}
+
+/// Every minute row is followed by its seconds row, which ends as it does; returns how
+/// many were cut short.
+fn ends_carried(s: &Sim) -> usize {
+    let all = s.all();
+    let mut cut = 0;
+    for (k, (kind, row)) in all.iter().enumerate() {
+        if *kind != Row::Minute {
+            continue;
+        }
+        let (next, seconds) = &all[k + 1];
+        assert_eq!(*next, Row::Seconds, "{seconds}");
+        assert_eq!(end_of(seconds), end_of(row), "{row}\n{seconds}");
+        cut += usize::from(!end_of(row).is_empty());
+    }
+    cut
 }
 
 fn num(row: &str, key: &str) -> f64 {
@@ -503,6 +552,7 @@ fn wake_shadow_stop_writes_the_last_partial_minute_and_hour() {
     // 30 whole seconds and the one the stop fell in.
     assert_eq!(after(last, " ("), "31", "{last}");
     assert!(last.ends_with("; stream stopped"), "{last}");
+    assert_eq!(ends_carried(&s), 1);
     let hours = s.rows(Row::Hour);
     assert_eq!(hours.len(), 1, "{hours:#?}");
     assert!(hours[0].ends_with("; stream stopped"), "{}", hours[0]);

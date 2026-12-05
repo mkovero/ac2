@@ -30,6 +30,15 @@ fn wake_shadow_wall_time_stepping_back_closes_the_minute() {
     assert_eq!(after(next, " ("), "60", "{next}");
     assert!(minutes.iter().all(|r| after(r, " line ") == "1"));
     assert!(s.rows(Row::Break).is_empty());
+    assert_eq!(ends_carried(&s), 1);
+    // After the step back the next minute row covers the same wall seconds again.
+    let seconds = s.rows(Row::Seconds);
+    let again: Vec<&String> = seconds
+        .iter()
+        .filter(|r| r.starts_with("wake shadow, seconds: 1764892920 "))
+        .collect();
+    assert_eq!(again.len(), 2, "{seconds:#?}");
+    assert!(again[0].ends_with(" s"), "{}", again[0]);
     // The second the step fell in is cut short and may miss its least-late wake.
     for r in &minutes {
         assert!(tri(r, "floor")[1].abs() <= 0.1, "{r}");

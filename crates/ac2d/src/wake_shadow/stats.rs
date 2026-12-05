@@ -98,13 +98,16 @@ impl HourFigures {
 /// [`HourFigures`] of one series, each the larger of two detrends: pieces on the wall's
 /// 10 minutes and pieces 5 minutes off them. A level step on a piece's edge is taken up by
 /// the lines either side of it and leaves almost no residual; the other placement has it
-/// mid-piece, where one line cannot follow it.
+/// mid-piece, where one line cannot follow it. `hour` starts with `carry` seconds of the
+/// hour before, which only the placement 5 minutes off reads: on the wall's 10 minutes
+/// the hour's edge is a piece's edge, and those pieces were whole in the hour before.
 pub(super) fn hour_figures(
     hour: &[HourSec],
+    carry: usize,
     scratch: &mut [f64],
     of: impl Fn(&HourSec) -> (f64, f64),
 ) -> HourFigures {
-    let on = detrended(hour, scratch, &of, 0);
+    let on = detrended(hour.get(carry..).unwrap_or_default(), scratch, &of, 0);
     on.larger(detrended(hour, scratch, &of, PIECE_S / 2))
 }
 

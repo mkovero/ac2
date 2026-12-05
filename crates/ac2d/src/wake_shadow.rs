@@ -34,12 +34,16 @@
 //!   this minute's floor slope against the frozen line, and counts of blocks, breaks and
 //!   blocks without a wake time (skipped);
 //! - a **seconds row** each minute, after its minute row (`wake shadow, seconds:`): the
-//!   Unix second of the wall minute's first second, the line, then for floor, stamp and
-//!   fitter line in turn the 60 per-second residuals against the frozen line in whole
-//!   tenths of a µs, written as the minute's median followed by each second's difference
-//!   from it (value = median + difference), in wall-second order; a second with no value
-//!   reads `-`, a median beyond ±9 999 999 (1 s) or a difference beyond ±99 999 (10 ms,
-//!   far past any gate here) reads `over`;
+//!   Unix second of the wall minute's first second, the line as its counter and the Unix
+//!   second its stream opened (`line 3/1764892801`: the counter starts at 1 on every open,
+//!   so only the pair names one frozen line), then for floor, stamp and fitter line in
+//!   turn the 60 per-second residuals against the frozen line in whole tenths of a µs,
+//!   written as the minute's median followed by each second's difference from it (value =
+//!   median + difference), in wall-second order; a second with no value reads `-`, a
+//!   median beyond ±9 999 999 (1 s) or a difference beyond ±9 999 (1 ms, 25 times the step
+//!   rule's gate) reads `over`. A minute cut short ends its seconds row as its minute row
+//!   ends (`; ended by a break (flag)`, `; stream stopped`, `; wall time and frame count
+//!   disagree by N s`);
 //! - **second rows only around an event**: a floor, stamp or fitter line more than
 //!   [`EVENT_NS`] off the least-squares trend of its previous 30 s (extrapolated to the
 //!   second) opens a window of the 10 s before and 20 s after; a trend, not a level, so a
@@ -54,7 +58,11 @@
 //!   cost, the rows it withheld and the bytes it journalled. Each figure is taken twice,
 //!   with the 10-minute pieces on the wall's 10 minutes and with them 5 minutes off, and
 //!   the larger is printed: a level step on a piece's edge is otherwise absorbed by the
-//!   two lines either side of it;
+//!   two lines either side of it. The hour's edge is a piece's edge on the wall's 10
+//!   minutes, so the placement 5 minutes off takes the last hour's last 5 minutes of
+//!   seconds into its first piece (fixed storage): the hourly figures then have every edge,
+//!   the hour's included, mid-piece once (only a close for a disagreement, a break and the
+//!   stream's start and stop still cut a piece in both);
 //! - a **notice** at every discontinuity (the line that ended, when, why), at a line's
 //!   freeze, and when a whole minute brought no wake time.
 //!
@@ -72,7 +80,12 @@
 //! most once per [`BREAK_GAP_S`] of audio; disagreements in between are counted in the next
 //! such close, and their blocks are placed by the frames. A minute cut short (a line's
 //! first, a break, a disagreement, the stream's stop) says how many seconds it holds
-//! (`n s`), as every minute row does.
+//! (`n s`), as every minute row does, and its minute and seconds rows end with what cut it.
+//! The first and last seconds of such a minute hold fewer blocks than a whole second: the
+//! floor of fewer blocks is a minimum over fewer wakes, biased late. The minute after a
+//! disagreement starts on a second cut short the same way. A wall clock stepped back
+//! files later seconds under wall seconds already written, so two seconds rows of one
+//! line can cover the same wall seconds; the later row is the one to keep.
 //!
 //! Nothing here reaches a stamp, a relation, a meter or the wire: [`WakeShadow::block`]
 //! reads a block and returns nothing, and the module's only output is journal lines.
@@ -84,7 +97,8 @@
 //! the health meter. In an optimised build, over a simulated hour of 256-frame blocks at
 //! 48 kHz, it costs about 50 ns a block on the mean, fitter included. A pass that closes a
 //! second adds the second's figures and three 30-point trend fits; the first pass of a
-//! wall hour carries the closing hour's statistics over its 3600 seconds, twice, about
+//! wall hour carries the closing hour's statistics over its 3600 seconds twice (once with
+//! the 300 carried in from the hour before), about
 //! 0.4 ms: the hourly row prints the close that began its hour (`hour close µs`) apart
 //! from the per-block mean and maximum of its other blocks (`cost per block`).
 //!
@@ -98,10 +112,12 @@
 //! # Journal volume
 //!
 //! Text bytes per row as written (the simulated stream's rows): a minute row 350 to 410
-//! (bounded under 600 for any input, by test), a seconds row about 440 on a quiet stream
-//! and about 860 where the residuals move by tens of µs within a minute (bounded at 1400
-//! for any input: 70 of prefix, three medians of at most 9 and 180 differences of at most
-//! 7 characters), an hourly row about 540 (bounded under 900), a second row about 160, an
+//! (bounded under 600 for any input, by test), a seconds row about 450 on a quiet stream
+//! and about 870 where the residuals move by tens of µs within a minute (bounded at 1300
+//! for any input, by test: 73 of prefix with both Unix seconds at their 11 digits and the
+//! line counter at 10, 19 of series names, three medians of at most 8 characters, 180
+//! differences of at most 6 and the longest end, 102: 1298), an hourly row about 600
+//! (bounded under 900), a second row about 160, an
 //! event header about 210, a capped-event line about 105, a break notice about 95, a
 //! freeze notice 140 (240 naming a backend without capture stamps). Every row also costs a
 //! prefix of about 55 B (time, level, target) and, in the journal, an entry's overhead of
@@ -125,12 +141,18 @@
 //!
 //! A journal may drop, silently, every message of a service beyond a rate (100 per 30 s is
 //! common), and the daemon's own messages share it. So the shadow counts its own rows per
-//! [`BUDGET_S`] s of audio against a budget of [`BUDGET`]: a journal's 30 s straddles at
-//! most two such spans, 80 rows, under the 100. Minute, seconds and hourly rows are never
+//! [`BUDGET_S`] s of audio against a budget of [`BUDGET`]. A journal counts wall time and
+//! the budget audio: after a stall shorter than the disagreement threshold the queued
+//! audio pops at once, and the capture ring holds about 2 s of it, so 30 s of wall time
+//! pops at most about 32 s of audio. With spans of 30 s that could touch three spans, 120
+//! rows; spans of 35 s keep it to two, at most 80 rows per 30 s of wall time, under the
+//! 100. (A longer stall overruns the ring; what it lost is a gap in the frames, not audio
+//! popped.) Minute, seconds and hourly rows are never
 //! withheld; [`RESERVE`] of the budget is theirs, the most a span can bring of them: one
 //! wall-minute turn (minute, seconds and hourly rows, 3; turns are 60 s apart on the wall
-//! clock as the frames carry it), one frozen line's minute cut by a break (minute and
-//! seconds rows, 2; a line needs 61 s to freeze) and the stream's stop (3). A close for a
+//! clock as the frames carry it, more than a span), one frozen line's minute cut by a
+//! break (minute and seconds rows, 2; a line needs 61 s to freeze) and the stream's stop
+//! (3). A close for a
 //! disagreement of wall time and frames is made only while [`STEP_ROWS`] of the rest are
 //! free, its own three rows and those of a turn it may bring forward; otherwise it waits
 //! and is counted. Every other row (notices, second rows, event lines) is withheld once
@@ -160,15 +182,28 @@
 //! stamps of that host carry the measured spread as their stated uncertainty and the line
 //! is not built.
 //!
-//! The rule is decided offline from the two hosts' `seconds:` rows. A script reads each
-//! row's Unix second S, line id and, per series, the median M and the 60 differences; the
-//! value of second S + k is (M + d_k) / 10 µs, none where either reads `-` or `over`. It
-//! pairs host A's and host B's values of the same Unix second, series by series, and
-//! subtracts. It cuts the differences into pieces of 10 wall minutes per pair of line ids
-//! (a new line on either host starts a new piece), fits one straight line per piece against
-//! the Unix second and takes it out; then (a) is the largest absolute value left and (b)
-//! the longest run of consecutive seconds beyond ±40 µs.
+//! The rule is decided offline from the two hosts' `seconds:` rows, by
+//! `tools/experiments/wake_shadow/night.py` (its `--selftest` judges rows this module's
+//! simulation wrote). Per host it reads each row's Unix second S, its line (counter and
+//! stream-open second: the pair is the line's key) and, per series, the median M and the
+//! 60 differences; the value of second S + k is (M + d_k) / 10 µs, none where either reads
+//! `-`. A difference reading `over` is a second more than a millisecond off its minute's
+//! median: it stays out of the fits below and counts as beyond both gates. Of a row whose
+//! minute was cut short (it ends with what cut it) the first and last seconds with a value
+//! are dropped, as is the first of the row after a disagreement; where two rows of one key
+//! cover the same seconds, the later row's are kept.
 //!
+//! It pairs host A's and host B's values of the same Unix second, series by series, within
+//! each pair of keys (one of each host), and subtracts. Pairing by Unix second holds only
+//! while the two hosts' system clocks agree well under a second: a second's values are
+//! means and minima over that wall second's blocks, and a level that moved during it is
+//! split differently on two hosts whose seconds start apart. It cuts the differences into
+//! pieces of 10 wall minutes per pair of keys, fits one straight line per piece against
+//! the Unix second and takes it out; a piece of under 120 paired seconds is not judged.
+//! It does so twice, with the pieces on the wall's 10 minutes and with them 5 minutes off,
+//! as the hourly row does, and takes the worse of the two: (a) is the largest absolute
+//! value left and (b) the longest run of consecutive seconds beyond ±40 µs.
+
 //! Each host's hourly row gives the per-host reading of the same figures before any
 //! difference is taken: the detrended least and most, the peak-to-peak and the longest run
 //! beyond ±40 µs per series, and how often each series stood beyond the event gate (so a
@@ -220,9 +255,11 @@ pub(crate) const STEP_NS: f64 = 2e9;
 pub(crate) const BREAK_GAP_S: u64 = 10;
 /// Least seconds of audio between the triggers of two event windows.
 const WINDOW_GAP_S: u64 = 60;
-/// Rows written per [`BUDGET_S`] of audio, at most.
+/// Rows written per [`BUDGET_S`] of audio, at most. The span is longer than a journal's
+/// 30 s by more than the capture ring's 2 s of backlog, so 30 s of wall time pops audio
+/// from two spans at most.
 const BUDGET: u32 = 40;
-const BUDGET_S: u64 = 30;
+const BUDGET_S: u64 = 35;
 /// The budget kept for the rows never withheld (see the module's journal volume).
 const RESERVE: u32 = 8;
 /// Budget a close for a disagreement of wall time and frames needs free.
@@ -237,6 +274,9 @@ const HOUR_S: usize = 3600;
 /// Seconds per piece of the hourly detrend: a crystal's change of rate across it leaves
 /// well under a µs of curvature.
 const PIECE_S: u64 = 600;
+/// Seconds of an hour carried into the next for the pieces 5 minutes off the wall's
+/// 10 minutes, so the piece across the hour's edge is whole there.
+const CARRY_S: usize = PIECE_S as usize / 2;
 /// Seconds kept for the event windows: the trend's span and the window's lead.
 const RING_S: usize = 40;
 const TREND_S: usize = 30;
@@ -586,8 +626,11 @@ struct Shadow<O: Out> {
     /// `elapsed` at the last window's trigger.
     window_at: Option<u64>,
     holdoff: u32,
+    /// The hour's seconds after the `hour_carry` carried from the last hour; `hour_n`
+    /// counts both.
     hour: Box<[HourSec]>,
     hour_n: usize,
+    hour_carry: usize,
     /// Seconds of the hour past what `hour` holds (a stream breaking constantly closes
     /// many short seconds).
     hour_lost: u32,

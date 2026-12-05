@@ -99,3 +99,32 @@ fn wake_shadow_backend_without_capture_stamps() {
         seconds[11]
     );
 }
+
+/// A stream opened again restarts the line counter; the seconds rows tell the two lines
+/// apart by the second each stream opened.
+#[test]
+fn wake_shadow_seconds_rows_name_the_stream_open() {
+    let mut s = Sim::new(1024);
+    s.run(130.0, steady);
+    s.reopen(5.0);
+    s.run(270.0, steady);
+    s.stop();
+    let lines: Vec<String> = s
+        .rows(Row::Seconds)
+        .iter()
+        .map(|r| after(r, " line ").to_owned())
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "1/1764892800",
+            "1/1764892800",
+            "1/1764892935",
+            "1/1764892935"
+        ],
+        "{:#?}",
+        s.rows(Row::Seconds)
+    );
+    let notices = s.rows(Row::Notice);
+    assert!(notices[1].starts_with("wake shadow, line 1 of the stream opened at 1764892935 "));
+}

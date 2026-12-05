@@ -20,6 +20,7 @@ fn wake_shadow_seconds_row_follows_each_minute_row() {
         let (first, line, [floor, st, fit]) = decode(row);
         assert_eq!(first, 1_764_892_860 + 60 * m as u64, "{row}");
         assert_eq!(line, 1);
+        assert_eq!(after(row, " line "), "1/1764892800", "{row}");
         for v in &floor {
             assert!(v.expect("every second").abs() <= 0.1, "{row}");
         }
@@ -107,12 +108,12 @@ fn wake_shadow_hourly_figures_see_a_step_on_a_piece_edge() {
     let mut scratch = vec![0.0; HOUR_S];
     let on = stats::detrended(&hour, &mut scratch, &|h: &HourSec| (0.0, h.floor), 0);
     assert!(on.pp < 1.0 && on.run == 0, "{on:?}");
-    let g = stats::hour_figures(&hour, &mut scratch, |h| (0.0, h.floor));
+    let g = stats::hour_figures(&hour, 0, &mut scratch, |h| (0.0, h.floor));
     assert!(g.pp > 90.0e3, "{g:?}");
     assert!(g.lo < -40.0e3 && g.hi > 40.0e3, "{g:?}");
     // About 40 s each side of the step stand beyond ±40 µs of the piece's line.
     assert!((70..=90).contains(&g.run), "{g:?}");
-    let none = stats::hour_figures(&hour, &mut scratch, |h| (0.0, h.stamp));
+    let none = stats::hour_figures(&hour, 0, &mut scratch, |h| (0.0, h.stamp));
     assert!(none.pp.is_nan() && none.run == 0, "{none:?}");
 }
 
@@ -146,8 +147,61 @@ fn wake_shadow_hourly_row_prints_least_most_and_runs() {
         0.0,
         "{h}"
     );
-    assert!(num(h, "hour close ") >= 0.0, "{h}");
     assert!(!h.contains("not kept"), "{h}");
+    // No close began the first hour; the second's row times the close that began it, two
+    // detrends over 3600 seconds.
+    assert_eq!(num(h, "hour close "), 0.0, "{h}");
+    s.stop();
+    let h = &s.rows(Row::Hour)[1];
+    assert!(num(h, "hour close ") >= 1.0, "{h}");
+}
+
+/// A 100 µs floor step at a wall hour: on the wall's 10 minutes it is the edge of a piece
+/// in both hours, and an hour's store ends there too; the pieces 5 minutes off run on from
+/// the last hour's last 5 minutes, so the second hour's row has it mid-piece.
+#[test]
+fn wake_shadow_hourly_figures_see_a_step_on_the_hour() {
+    let mut s = Sim::new(4096);
+    // Mid-way through the hour's last wall second: its least-late wake is before the
+    // step, the hour's first second's after it.
+    s.run(7_201.0, |t| {
+        (if t >= 3_599.5 { 100_000.0 } else { 0.0 }, 0.0)
+    });
+    let rows = s.rows(Row::Seconds);
+    let edge = rows
+        .iter()
+        .map(|r| decode(r))
+        .find(|(first, ..)| *first == 1_764_896_340)
+        .expect("the hour's last minute");
+    assert!(edge.2[0][59].expect("a floor").abs() < 1.0, "{edge:?}");
+    let next = rows
+        .iter()
+        .map(|r| decode(r))
+        .find(|(first, ..)| *first == 1_764_896_400)
+        .expect("the next hour's first minute");
+    assert!(
+        (next.2[0][0].expect("a floor") - 100.0).abs() < 1.0,
+        "{next:?}"
+    );
+    let hours = s.rows(Row::Hour);
+    assert_eq!(hours.len(), 2, "{hours:#?}");
+    let floor = |h: &str| h[h.find(" floor ").expect("floor")..].to_owned();
+    let pp = |h: &str| -> f64 {
+        after(&floor(h), " floor ")
+            .split('/')
+            .nth(1)
+            .and_then(|v| v.parse().ok())
+            .expect("a peak-to-peak")
+    };
+    assert!(pp(&hours[0]) < 5.0, "{}", hours[0]);
+    let h = &hours[1];
+    assert!(h.contains(" (3600 s)") || h.contains(" (3599 s)"), "{h}");
+    assert!(
+        h.contains("(off ones span the hour's edge: every edge mid-piece once)"),
+        "{h}"
+    );
+    assert!(pp(h) > 90.0, "{h}");
+    assert!(num(&floor(h), " run ") >= 60.0, "{h}");
 }
 
 #[test]

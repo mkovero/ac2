@@ -25,14 +25,14 @@ fn wake_shadow_withholds_rows_past_the_budget_but_never_minute_or_hour_rows() {
     let written = log.borrow().len();
     assert_eq!(written, 32 + 3);
     // The next span of audio has the budget again.
-    s.elapsed += 30 * 48_000;
+    s.elapsed += BUDGET_S * 48_000;
     s.roll_budget();
     s.text = "notice after".into();
     s.emit(Row::Notice);
     assert_eq!(log.borrow().len(), written + 1);
     // The hourly row says how many were withheld, and starts the count again.
     s.hr.key = Some(1);
-    s.close_hour(End::Turn);
+    s.close_hour(End::Turn, Some(2));
     let h = log.borrow().last().expect("a row").1.clone();
     assert!(h.contains("; withheld 18; "), "{h}");
     assert_eq!(s.withheld, 0);
@@ -42,17 +42,25 @@ fn wake_shadow_withholds_rows_past_the_budget_but_never_minute_or_hour_rows() {
 fn wake_shadow_close_for_a_disagreement_keeps_the_hours_window_cap() {
     let mut w = WakeShadow::with_out(48_000.0, false, Rows::default());
     let s = inner(&mut w);
+    let stepped = End::Stepped {
+        by_ns: 3e9,
+        untold: 0,
+    };
     s.cap_shown = MAX_EVENTS_PER_HOUR;
     s.limit_told = true;
     s.hr.key = Some(1);
-    s.close_hour(End::Stepped {
-        by_ns: 3e9,
-        untold: 0,
-    });
+    s.close_hour(stepped, Some(1));
     assert_eq!(s.cap_shown, MAX_EVENTS_PER_HOUR);
     assert!(s.limit_told);
+    s.hr.key = Some(1);
+    s.close_hour(End::Turn, Some(2));
+    assert_eq!(s.cap_shown, 0);
+    assert!(!s.limit_told);
+    // A step into another wall hour is in that hour's allowance.
+    s.cap_shown = MAX_EVENTS_PER_HOUR;
+    s.limit_told = true;
     s.hr.key = Some(2);
-    s.close_hour(End::Turn);
+    s.close_hour(stepped, Some(4));
     assert_eq!(s.cap_shown, 0);
     assert!(!s.limit_told);
 }

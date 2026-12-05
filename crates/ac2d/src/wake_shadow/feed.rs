@@ -7,8 +7,8 @@ use ac2_core::capture_line::{CaptureLine, CaptureLineState};
 
 use super::rows::{self, At, Fit};
 use super::{
-    Acc, BREAK_GAP_S, Block, Bucket, End, Frozen, HOUR_S, HourSec, Line, MINUTE_S, Out, RING_S,
-    Reason, Row, Sec, Series, Shadow, fit_of, stats,
+    Acc, BREAK_GAP_S, Block, Bucket, CARRY_S, End, Frozen, HOUR_S, HourSec, Line, MINUTE_S, Out,
+    PIECE_S, RING_S, Reason, Row, Sec, Series, Shadow, fit_of, stats,
 };
 
 const NS_PER_S: u64 = 1_000_000_000;
@@ -47,8 +47,9 @@ impl<O: Out> Shadow<O> {
             window: None,
             window_at: None,
             holdoff: 0,
-            hour: vec![HourSec::default(); HOUR_S].into_boxed_slice(),
+            hour: vec![HourSec::default(); HOUR_S + CARRY_S].into_boxed_slice(),
             hour_n: 0,
+            hour_carry: 0,
             hour_lost: 0,
             hr: Bucket::default(),
             hour_events: 0,
@@ -69,7 +70,7 @@ impl<O: Out> Shadow<O> {
             rows_max_ns: 0,
             bytes: 0,
             text: String::with_capacity(2048),
-            scratch: vec![0.0; HOUR_S].into_boxed_slice(),
+            scratch: vec![0.0; HOUR_S + CARRY_S].into_boxed_slice(),
         }
     }
 
@@ -159,7 +160,7 @@ impl<O: Out> Shadow<O> {
             }
             let hour = wall_s / 3600;
             if stepped.is_some() || self.hr.key.is_none_or(|k| hour > k) {
-                self.close_hour(end);
+                self.close_hour(end, Some(hour));
                 self.hr.key = Some(hour);
                 self.hr.at_ns = wall;
             }
@@ -373,7 +374,7 @@ impl<O: Out> Shadow<O> {
         self.ring[self.ring_head] = sec;
         self.ring_head = (self.ring_head + 1) % RING_S;
         self.ring_n = (self.ring_n + 1).min(RING_S);
-        if self.hour_n >= HOUR_S {
+        if self.hour_n >= self.hour_carry + HOUR_S {
             self.hour_lost = self.hour_lost.saturating_add(1);
         } else {
             self.hour[self.hour_n] = HourSec {
@@ -471,28 +472,39 @@ impl<O: Out> Shadow<O> {
             .map_or(self.minute[0].wall_s / 60, |k| k)
             .saturating_mul(60);
         self.text.clear();
-        rows::seconds(&mut self.text, first_s, line.id, &self.minute[..n], &f);
+        rows::seconds(
+            &mut self.text,
+            &rows::SecondsIn {
+                first_s,
+                line: line.id,
+                opened_s: self.opened_s.unwrap_or(0),
+                secs: &self.minute[..n],
+                frozen: &f,
+                end,
+            },
+        );
         self.emit(Row::Seconds);
     }
 
-    pub(super) fn close_hour(&mut self, end: End) {
+    /// Ends the hour; `next` is the wall hour the block that closed it falls in.
+    pub(super) fn close_hour(&mut self, end: End, next: Option<u64>) {
         let hr = std::mem::take(&mut self.hr);
-        let n = self.hour_n;
-        if n == 0 && hr.key.is_none() {
+        let (c, n) = (self.hour_carry, self.hour_n);
+        if n == c && hr.key.is_none() {
             return;
         }
-        let settled = self.hour[..n].iter().filter(|s| s.settled).count();
+        let settled = self.hour[c..n].iter().filter(|s| s.settled).count();
         let mut figures = [stats::HourFigures::NONE; 3];
         for s in Series::ALL {
             figures[s as usize] =
-                stats::hour_figures(&self.hour[..n], &mut self.scratch, |h| s.hour(h));
+                stats::hour_figures(&self.hour[..n], c, &mut self.scratch, |h| s.hour(h));
         }
         self.text.clear();
         rows::hour(
             &mut self.text,
             &rows::HourIn {
                 at_ns: hr.at_ns,
-                seconds: n,
+                seconds: n - c,
                 lost: self.hour_lost,
                 figures,
                 events: self.hour_events,
@@ -500,7 +512,7 @@ impl<O: Out> Shadow<O> {
                 shown: self.hour_shown,
                 withheld: self.withheld,
                 breaks: hr.breaks,
-                settled_share: settled as f64 / n.max(1) as f64,
+                settled_share: settled as f64 / (n - c).max(1) as f64,
                 cost_mean_ns: self.cost_sum_ns / self.cost_blocks.max(1),
                 cost_max_ns: self.cost_max_ns,
                 close_ns: self.close_ns,
@@ -512,15 +524,16 @@ impl<O: Out> Shadow<O> {
         );
         self.emit(Row::Hour);
         self.closed_hour = true;
-        self.hour_n = 0;
+        self.carry(c, n);
         self.hour_lost = 0;
         self.hour_events = 0;
         self.series_events = [0; 3];
         self.hour_shown = 0;
         self.withheld = 0;
         // The window cap and its notice belong to the wall hour: a wall clock that keeps
-        // stepping must not open a fresh allowance at every close it causes.
-        if !matches!(end, End::Stepped { .. }) {
+        // stepping must not open a fresh allowance at every close it causes, but one that
+        // stepped into another wall hour is in that hour's allowance.
+        if !matches!(end, End::Stepped { .. }) || hr.key != next {
             self.cap_shown = 0;
             self.limit_told = false;
         }
@@ -530,6 +543,30 @@ impl<O: Out> Shadow<O> {
         self.rows_n = 0;
         self.rows_max_ns = 0;
         self.bytes = 0;
+    }
+
+    /// Keeps the closing hour's last seconds, those in the piece 5 minutes off the wall's
+    /// 10 minutes that runs on past the close, at most [`CARRY_S`], as the first of the
+    /// next hour's store: that placement then fits the piece across the hour's edge whole,
+    /// and a level step on the edge, taken up by the two pieces either side of it on the
+    /// wall's 10 minutes, lies mid-piece there.
+    fn carry(&mut self, c: usize, n: usize) {
+        let off = |h: &HourSec| (h.line, h.wall_s.wrapping_add(PIECE_S / 2) / PIECE_S);
+        let keep = match self.hour[c..n].last() {
+            Some(last) => {
+                let key = off(last);
+                self.hour[c..n]
+                    .iter()
+                    .rev()
+                    .take(CARRY_S)
+                    .take_while(|h| off(h) == key)
+                    .count()
+            }
+            None => 0,
+        };
+        self.hour.copy_within(n - keep..n, 0);
+        self.hour_carry = keep;
+        self.hour_n = keep;
     }
 
     /// The stream stops: the last partial second, minute and hour are written.
@@ -550,7 +587,7 @@ impl<O: Out> Shadow<O> {
         }
         self.close_minute(End::Stop);
         if self.hr.key.is_some() {
-            self.close_hour(End::Stop);
+            self.close_hour(End::Stop, None);
         }
     }
 }

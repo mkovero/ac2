@@ -29,6 +29,16 @@ impl Lcg {
     }
 }
 
+/// The largest Unix second a wall reading in u64 ns can name: a minute's first second and
+/// a stream's open second are never longer.
+const WALL_S_MAX: u64 = u64::MAX / 1_000_000_000;
+
+/// The longest end a minute can have.
+const END_MAX: End = End::Stepped {
+    by_ns: -1e300,
+    untold: u32::MAX,
+};
+
 #[test]
 fn wake_shadow_rows_stay_within_their_bounds_for_any_values() {
     let mut g = Lcg(7);
@@ -74,6 +84,7 @@ fn wake_shadow_rows_stay_within_their_bounds_for_any_values() {
             },
             End::Break(Reason::IndexBack),
             End::Stop,
+            END_MAX,
         ] {
             let mut out = String::new();
             rows::minute(
@@ -95,7 +106,17 @@ fn wake_shadow_rows_stay_within_their_bounds_for_any_values() {
             rows::second(&mut out, u32::MAX, i64::MIN, &secs[3], &frozen);
             assert!(out.len() <= limit(Row::Second), "{} B: {out}", out.len());
             out.clear();
-            rows::seconds(&mut out, u64::MAX, u32::MAX, &secs, &frozen);
+            rows::seconds(
+                &mut out,
+                &rows::SecondsIn {
+                    first_s: WALL_S_MAX,
+                    line: u32::MAX,
+                    opened_s: WALL_S_MAX,
+                    secs: &secs,
+                    frozen: &frozen,
+                    end,
+                },
+            );
             assert!(out.len() <= limit(Row::Seconds), "{} B: {out}", out.len());
             let g = stats::HourFigures {
                 mad: f64::MAX,
@@ -124,10 +145,7 @@ fn wake_shadow_rows_stay_within_their_bounds_for_any_values() {
                     rows: u32::MAX,
                     rows_max_ns: u64::MAX,
                     bytes: u64::MAX,
-                    end: End::Stepped {
-                        by_ns: -1e300,
-                        untold: u32::MAX,
-                    },
+                    end: END_MAX,
                 },
             );
             assert!(out.len() <= limit(Row::Hour), "{} B: {out}", out.len());
@@ -135,8 +153,8 @@ fn wake_shadow_rows_stay_within_their_bounds_for_any_values() {
     }
 }
 
-/// The seconds row at its longest: every median and difference at the most characters it
-/// prints as a number.
+/// The seconds row at its longest: the longest Unix seconds and line, every median and
+/// difference at the most characters it prints as a number, and the longest end.
 #[test]
 fn wake_shadow_seconds_row_stays_within_its_bound_at_the_extremes() {
     let frozen = Frozen {
@@ -162,13 +180,28 @@ fn wake_shadow_seconds_row_stays_within_its_bound_at_the_extremes() {
         mode: Fit::Settled,
         blocks: 1,
     };
-    let first = u64::MAX - 59;
-    // Half the seconds 99 999 tenths under a median of −9 999 999, half 99 999 over it,
-    // and the same mirrored: the widest numbers each side can print.
+    let first = WALL_S_MAX - 59;
+    let row = |secs: &[Sec], line: u32, end: End| {
+        let mut out = String::new();
+        rows::seconds(
+            &mut out,
+            &rows::SecondsIn {
+                first_s: first,
+                line,
+                opened_s: WALL_S_MAX,
+                secs,
+                frozen: &frozen,
+                end,
+            },
+        );
+        out
+    };
+    // Half the seconds 9 999 tenths under a median of −9 999 999, half 9 999 over it, and
+    // the same mirrored: the widest numbers each side can print.
     for m in [-9_999_999.0, 9_999_999.0, -9_999_998.6] {
         let secs: Vec<Sec> = (0..60u64)
             .map(|k| {
-                let d = if k % 2 == 0 { -99_999.0 } else { 99_999.0 };
+                let d = if k % 2 == 0 { -9_999.0 } else { 9_999.0 };
                 let v = (m + d) * 100.0;
                 Sec {
                     wall_s: first + k,
@@ -179,11 +212,17 @@ fn wake_shadow_seconds_row_stays_within_its_bound_at_the_extremes() {
                 }
             })
             .collect();
-        let mut out = String::new();
-        rows::seconds(&mut out, first, u32::MAX, &secs, &frozen);
+        let out = row(&secs, u32::MAX, END_MAX);
         assert!(out.len() <= limit(Row::Seconds), "{} B: {out}", out.len());
-        assert!(!out.contains("over"), "{out}");
-        assert!(out.contains(" -99999 "), "{out}");
+        assert!(
+            out.contains(" (4294967295 more since the last such close)"),
+            "{out}"
+        );
+        assert!(
+            !out[..out.find(';').expect("an end")].contains("over"),
+            "{out}"
+        );
+        assert!(out.contains(" -9999 "), "{out}");
     }
     // Beyond the bounds: `over`; no value: `-`.
     let secs: Vec<Sec> = (0..60u64)
@@ -195,17 +234,31 @@ fn wake_shadow_seconds_row_stays_within_its_bound_at_the_extremes() {
             ..base
         })
         .collect();
-    let mut out = String::new();
-    rows::seconds(&mut out, first, 7, &secs[..59], &frozen);
+    let out = row(&secs[..59], 7, End::Turn);
     assert!(
         out.starts_with(&format!(
-            "wake shadow, seconds: {first} line 7 in 0.1 µs: floor over"
+            "wake shadow, seconds: {first} line 7/{WALL_S_MAX} in 0.1 µs: floor over"
         )),
         "{out}"
     );
     assert!(out.contains(" stamp - - - "), "{out}");
     assert!(out.contains(" fit over 0 0 "), "{out}");
     assert!(out.ends_with(" over -"), "{out}");
+    // A difference just past a millisecond is `over`, one at it a number.
+    let secs: Vec<Sec> = (0..60u64)
+        .map(|k| Sec {
+            wall_s: first + k,
+            floor: match k {
+                1 => 999_900.0,
+                2 => 1_000_000.0,
+                _ => 0.0,
+            },
+            ..base
+        })
+        .collect();
+    let out = row(&secs, 7, End::Stop);
+    assert!(out.contains(" floor 0 0 9999 over 0 "), "{out}");
+    assert!(out.ends_with("; stream stopped"), "{out}");
     assert!(out.len() <= limit(Row::Seconds), "{} B: {out}", out.len());
 }
 

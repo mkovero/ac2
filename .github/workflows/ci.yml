@@ -460,3 +460,4 @@ jobs:
         run: python tools/protocol/fixtures.py check
       - name: The stored-file converter turns 105 samples into what 106 loads
         run: python -I tools/proto-next/test_convert.py
+      - run: python -I tools/experiments/wake_shadow/night.py --selftest

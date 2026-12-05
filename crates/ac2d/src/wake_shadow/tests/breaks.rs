@@ -31,6 +31,7 @@ fn wake_shadow_discontinuity_starts_a_new_line() {
         "{}",
         rows[0]
     );
+    assert_eq!(ends_carried(&s), 1);
     assert_eq!(after(&rows[1], " line "), "2");
     assert!(rows[1].starts_with("wake shadow, minute: at 1764892920."));
     assert_eq!(num(&rows[1], "epoch frame "), 90.0 * f64::from(RATE));

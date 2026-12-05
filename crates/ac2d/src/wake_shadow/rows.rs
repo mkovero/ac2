@@ -195,22 +195,40 @@ pub(super) fn minute(out: &mut String, m: &MinuteIn<'_>) {
     let _ = write!(out, "{}", m.end);
 }
 
-/// Largest median and difference in tenths of a µs the seconds row writes as numbers.
+/// Largest median and difference in tenths of a µs the seconds row writes as numbers: a
+/// second, and a millisecond, 25 times the step rule's gate; a second past it fails any
+/// gate here whatever its exact value.
 const SECONDS_MEDIAN: f64 = 9_999_999.0;
-const SECONDS_DIFF: f64 = 99_999.0;
+const SECONDS_DIFF: f64 = 9_999.0;
+
+/// What a seconds row reads.
+pub(super) struct SecondsIn<'a> {
+    /// The wall minute's first second.
+    pub(super) first_s: u64,
+    /// The line's counter and the Unix second its stream opened: the counter starts again
+    /// at every open, so only both name one frozen line.
+    pub(super) line: u32,
+    pub(super) opened_s: u64,
+    /// At most a minute, one second per wall second.
+    pub(super) secs: &'a [Sec],
+    pub(super) frozen: &'a Frozen,
+    pub(super) end: End,
+}
 
 /// The seconds row: from the wall second `first_s` on, each of the minute's 60 seconds per
 /// series in tenths of a µs against the frozen line, as the minute's median and each
-/// second's difference from it; `-` for a second with no value. `secs` holds at most a
-/// minute, one second per wall second.
-pub(super) fn seconds(out: &mut String, first_s: u64, line: u32, secs: &[Sec], f: &Frozen) {
+/// second's difference from it; `-` for a second with no value. A minute cut short ends
+/// with what cut it, as its minute row does: its first and last seconds hold fewer blocks.
+pub(super) fn seconds(out: &mut String, r: &SecondsIn<'_>) {
+    let (first_s, f) = (r.first_s, r.frozen);
     let _ = write!(
         out,
-        "wake shadow, seconds: {first_s} line {line} in 0.1 µs:"
+        "wake shadow, seconds: {first_s} line {}/{} in 0.1 µs:",
+        r.line, r.opened_s
     );
     for s in Series::ALL {
         let mut tenths = [f64::NAN; MINUTE_S];
-        for sec in secs {
+        for sec in r.secs {
             let k = sec.wall_s.wrapping_sub(first_s);
             if k < MINUTE_S as u64 {
                 tenths[k as usize] = (s.of(sec, f) / 100.0).round();
@@ -242,6 +260,7 @@ pub(super) fn seconds(out: &mut String, first_s: u64, line: u32, secs: &[Sec], f
             }
         }
     }
+    let _ = write!(out, "{}", r.end);
 }
 
 /// A second row, `offset` seconds from its event's trigger.
@@ -300,7 +319,8 @@ pub(super) fn hour(out: &mut String, h: &HourIn) {
     }
     out.push_str(
         "); µs less a line per 10 min per frozen line, the larger of pieces on and 5 min off \
-         the wall's 10 min; 1.48·MAD/peak-to-peak, least, most, longest run beyond ±40:",
+         the wall's 10 min (off ones span the hour's edge: every edge mid-piece once); \
+         1.48·MAD/peak-to-peak, least, most, longest run beyond ±40:",
     );
     for s in Series::ALL {
         let g = &h.figures[s as usize];
