@@ -618,6 +618,7 @@ fn run(
     let mut gaps = Discontinuities::default();
     let has_clock = stream.stamp_clock().is_some();
     let mut trace = StampTrace::new(cfg.rate, period_frames, has_clock, cfg.lossless.is_some());
+    let mut shadow = crate::wake_shadow::WakeShadow::new(cfg.rate, cfg.lossless.is_some());
     let mut pool = Pool::default();
     let queue_limit = (JOB_QUEUE_S * cfg.rate) as u64;
     // Meter frames are due every other hand-off; a frame may go half a hand-off ahead of
@@ -752,6 +753,7 @@ fn run(
                 stamped = Some((block.start_sample, block.host_ns));
             }
             trace.block(&block);
+            shadow.block(&block);
             if let Some((w, _)) = &mut clock {
                 w.block(
                     block.start_sample,
