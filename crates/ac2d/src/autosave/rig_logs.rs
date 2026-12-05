@@ -24,7 +24,7 @@ use ac2_proto::units::MeasId;
 use ac2_traces::rig_logs::{self, RigLogsError};
 use ac2_traces::session::{self, SavedSplLog, SavedSplLogFile};
 
-use super::{Folder, Foreign, Job, LogSpec, Saving, Unread, Writer};
+use super::{Folder, Foreign, Job, Load, LogSpec, Saving, Unread, Writer};
 
 /// What a start does without the directory's logs.
 const STARTED: &str = "the rig meters' logs and Leq windows start anew";
@@ -38,7 +38,7 @@ const HELD: &str = "the rig meters meter without a log, their Leq windows not ke
 pub(crate) type Fingerprint = (Vec<MeasId>, Vec<(MeasId, u64)>);
 
 /// The rig logs' folder as [`super::restore_as`] reads it.
-const FOLDER: Folder<Vec<SavedSplLog>> = Folder {
+const FOLDER: Folder<Load<Vec<SavedSplLog>>> = Folder {
     kind: StateFile::RigLogs,
     instead: STARTED,
     held: HELD,

@@ -162,21 +162,29 @@ are for this one deploy only: a later deploy that passes them hides a real chang
 the meters run without a log: move `rig-logs` away by hand with the daemon stopped and
 start it again. A session format change in a later build leaves `rig-logs` alone.
 
-**When the session format changes**, the daemon sets the old autosave aside as
-`~/.local/share/ac2/autosave.v<N>-<unix time>` (N the old format) and starts empty. After step 5 (audio reopened with the
+**When the session format changes**, a daemon from upgrade-versioning piece 6 on upgrades an
+autosave of the format the hosts last ran (the floor, `ac2_traces::session::FLOOR`, 54 when
+it was built) by itself at start: no salvage, the original manifest kept as
+`~/.local/share/ac2/autosave/session.json.v<N>`; compare with `--expect-session-format <new>
+--allow-new 'session.json.v*'` (the kept original is a set-aside name to the check).
+Only an autosave older than the floor (a host skipped a deploy) is set aside as
+`~/.local/share/ac2/autosave.v<N>-<unix time>` (N the old format), the start empty; then,
+after step 5 (audio reopened with the
 operator's inputs, so the running measurements can start), bring it back from ketunkolo;
 the CLI reads the folder, so copy it over first (pupu's daemon listens on the network only):
 `cd ~/ac2-test && scp -rq mui@192.168.9.27:.local/share/ac2/autosave.v<N>-<time> /tmp/ && bin/ac2 --remote 192.168.9.27 session salvage /tmp/autosave.v<N>-<time>`.
 (ketunkolo may lack pupu's SSH host key; then copy by way of the build host, `scp -3`.)
-It makes each measurement again with its settings, colour, layout, delay and tracking (a
-pane layout of an older shape is not mapped: that measurement opens with the default layout,
-and the summary says so),
+It makes each measurement again with its settings, colour, layout, delay and tracking, how
+its live curves read and its EQ sets (a pane layout of an older shape is not mapped: that
+measurement opens with the default layout, and the summary says so),
 puts each stored trace back under its measurement, rebuilds math traces, starts what was
 running, and prints a table of what was restored or skipped and every setting not read as
 saved; keep that summary in the deploy log below. It does not bring back the SPL meters'
 per-second Leq history (their windows start again; before the deploy, `spl leq export
---meas <name> -o <file>` keeps it) or a mic curve applied to a trace after capture. Run it
-once: a second run adds copies. Then compare (step 5) with `--expect-session-format <new>
+--meas <name> -o <file>` keeps it), a mic curve applied to a trace after capture, walks,
+plans, other rigs' inputs or run numbering: the summary's "not brought back" lines count
+them. A second run makes nothing twice that it finds already there (same settings; a trace
+of the same name under such a measurement). Then compare (step 5) with `--expect-session-format <new>
 --allow-new 'autosave.v*'`: measurements and traces are compared by name, so the salvaged ones
 match what was captured.
 The rig settings (`~/.config/ac2/rig.json`: system max level, output labels, rig meters,

@@ -3600,8 +3600,11 @@ once written. A save writes the trace files that are not there yet, then replace
 `session.json` atomically (temporary file + rename), then removes the files no manifest
 names: a reader sees the old session or the new one, never a mix. An SPL log's
 unterminated last line (an append cut short, §7.3) is not read and is not an error.
-`format` and `version` are read first; any other version is
-refused (no migration; `file.salvage` recovers the traces). Trace files hold the unsmoothed
+`format` and `version` are read first. A manifest from the floor (the session format the hosts
+last ran, `ac2_traces::session::FLOOR`) up to the version before this build's is upgraded as
+it is read and then checked like a current one; at `file.load` of a folder its original is
+first copied beside it as `session.json.v<N>` (never replaced; one that cannot be copied
+refuses the load). Any other version is refused (`file.salvage` recovers the traces). Trace files hold the unsmoothed
 columns; each trace's display smoothing is its `meta.edit.smoothing`. A directory that
 holds other files is never written into.
 
@@ -3635,8 +3638,13 @@ log, as the meter's job asks for it.
 At start the daemon loads `<dir>/session.json` (else `session.prev.json`, renaming a
 damaged `session.json` to `session.damaged.json`) exactly as `file.load` does — disarmed,
 no owner, a new stream epoch, no audio I/O opened — logs what it restored, and carries
-on appending to the restored logs' files after their last whole line. An autosave of
-another session format version is renamed to `<dir>.v<N>`, an unreadable one to
+on appending to the restored logs' files after their last whole line. A manifest of a
+session format version from the floor up (§7.2) is read upgraded, its original first copied
+beside it as `session.json.v<N>` (`session.prev.json.v<N>` for the previous manifest), never
+replaced: a start cut short finds the copy with the same bytes and keeps it; one that cannot
+be copied sets the autosave aside as another version. Trace and log files stay where they
+are. An autosave of any other session format version is renamed to `<dir>.v<N>`, an
+unreadable one to
 `<dir>.damaged-<time>` (a linked folder: `<dir>.damaged` at its target), with a warning; neither is deleted.
 An SPL or band log of another log version (§7.4) in an autosave that reads is not damage
 and is not converted: it is moved whole to `<dir>.old-version-files/` as

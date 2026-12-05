@@ -2,19 +2,22 @@
 //! setting of this version the old file cannot fill, and every old setting this version has
 //! no place for, is named in a note.
 //!
-//! The daemon reads one manifest version only (`ac2_traces::session`). This reader is the
-//! client's: it builds the current typed values from the old JSON, so the daemon is only
-//! ever given commands it checks as usual.
+//! The daemon reads its own manifest version and upgrades those from the version the hosts
+//! last ran (`ac2_traces::session::upgrade`). This reader is the client's, for anything
+//! older and for folders the daemon set aside: a manifest the upgrade reads is upgraded
+//! first, then every version is read here into the current typed values, so the daemon is
+//! only ever given commands it checks as usual.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
 use ac2_proto::model::{
-    BandFraction, ColourFamily, CurveRef, MeasConfig, MeasKind, PaneLayout, Polarity, RtaConfig,
-    SpectrumConfig, SplConfig, TimeWeighting, TraceOwner, TransferConfig, TransferResolution,
-    Weighting,
+    BandFraction, ColourFamily, CurveRef, EqSet, MeasConfig, MeasKind, PaneLayout, Polarity,
+    RtaConfig, SpectrumConfig, SplConfig, TimeWeighting, TraceOwner, TraceSource, TransferConfig,
+    TransferResolution, Weighting,
 };
-use ac2_proto::units::{Db, MeasId, TraceId};
+use ac2_proto::units::{Db, EqSetId, MeasId, TraceId};
+use ac2_traces::session::upgrade::{STEPS, cue_messages_as_actions, moved, panes_of_format_51};
 use ac2_traces::session::{self, SavedDelay, SavedMeasurement};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -33,6 +36,10 @@ pub(crate) struct Plan {
     pub unread: Vec<Unread>,
     /// Per-second SPL logs the session kept.
     pub spl_logs: Vec<OldSplLog>,
+    /// How many spatial walks, plans of theirs and other rigs' inputs it held.
+    pub walks: usize,
+    pub plans: usize,
+    pub remote_inputs: usize,
 }
 
 /// A measurement as the old session had it, in this version's types.
@@ -53,6 +60,10 @@ pub(crate) struct OldMeas {
     /// How its live curves read: offset, polarity, coherence mask, the curve its phase is
     /// referred to (by old ids), shown or hidden.
     pub curves: OldCurves,
+    /// Its EQ what-if sets.
+    pub eq: Vec<EqSet>,
+    /// The number its next run would have taken (1: none made).
+    pub next_run: u32,
     /// What was not read as saved.
     pub notes: Vec<String>,
 }
@@ -95,6 +106,8 @@ pub(crate) struct OldTrace {
     pub edit: Value,
     /// Label of a mic curve applied after capture.
     pub mic_curve: Option<String>,
+    /// The EQ set (old measurement and set ids) whose filter curve it is.
+    pub eq_of: Option<(MeasId, EqSetId)>,
     /// What was not read as saved.
     pub notes: Vec<String>,
 }
@@ -121,17 +134,30 @@ pub(crate) struct Unread {
 pub(crate) fn read(dir: &Path) -> Result<Plan, String> {
     let path = dir.join(session::MANIFEST);
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let v: Value = serde_json::from_slice(&bytes)
+    let mut v: Value = serde_json::from_slice(&bytes)
         .map_err(|e| format!("{}: not a session manifest: {e}", path.display()))?;
     if v.get("format").and_then(Value::as_str) != Some(session::FORMAT) {
         return Err(format!("{}: not an ac2 session", path.display()));
     }
+    let version = v.get("version").and_then(Value::as_u64);
+    // A version the daemon upgrades is read as the daemon reads it: in this version's shape,
+    // with nothing to note.
+    if let Some(found) = version.and_then(|f| u32::try_from(f).ok())
+        && STEPS.upgrades(found)
+    {
+        v = STEPS
+            .upgrade_value(found, v)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+    }
     let mut plan = Plan {
-        version: v.get("version").and_then(Value::as_u64),
+        version,
         measurements: Vec::new(),
         traces: Vec::new(),
         unread: Vec::new(),
         spl_logs: Vec::new(),
+        walks: list(&v, "walks").len(),
+        plans: list(&v, "plans").len(),
+        remote_inputs: list(&v, "remote_inputs").len(),
     };
     for (i, m) in list(&v, "measurements").iter().enumerate() {
         match old_meas(m) {
@@ -243,6 +269,8 @@ fn old_meas(v: &Value) -> Result<OldMeas, String> {
                 phase_reference: m.phase_reference,
                 visible: m.visible,
             },
+            eq: m.eq,
+            next_run: m.next_run,
             notes: Vec::new(),
         });
     }
@@ -299,6 +327,12 @@ fn old_meas(v: &Value) -> Result<OldMeas, String> {
             .and_then(|v| lenient::<bool>(v, None, "visible", &mut notes))
             .unwrap_or(d.visible),
     };
+    let eq = optional("eq")
+        .and_then(|v| lenient::<Vec<EqSet>>(v, None, "eq", &mut notes))
+        .unwrap_or_default();
+    let next_run = optional("next_run")
+        .and_then(|v| lenient::<u32>(v, None, "next_run", &mut notes))
+        .unwrap_or(1);
     // The compare list of an older version has no place of its own in this one: its curves
     // are picked into a pane again.
     if let Some(n) = obj
@@ -325,6 +359,8 @@ fn old_meas(v: &Value) -> Result<OldMeas, String> {
         colour,
         layout,
         curves,
+        eq,
+        next_run,
         notes,
     })
 }
@@ -408,8 +444,13 @@ fn old_trace(v: &Value) -> Result<OldTrace, String> {
             .filter(|p| !p.is_null())
             .map(|_| "a mic curve".to_owned()),
     };
+    let eq_of = match meta.get("source").and_then(TraceSource::deserialize_value) {
+        Some(TraceSource::Eq { meas, set, .. }) => Some((meas, set)),
+        _ => None,
+    };
     Ok(OldTrace {
         old_id: meta.get("id").and_then(TraceId::deserialize_value),
+        eq_of,
         name: edit
             .get("name")
             .and_then(Value::as_str)
@@ -598,52 +639,6 @@ fn transfer_resolution(ptr: &str, cur: &Value) -> Option<String> {
     })
 }
 
-/// A cue of format 26 held one OSC message per state; this version holds an action (an OSC
-/// message and DMX levels) per state. Every state that is an old message becomes an action
-/// sending that message and holding no levels, wherever a `cue` sits in the config.
-fn cue_messages_as_actions(v: &mut Value) {
-    match v {
-        Value::Object(o) => {
-            for (k, child) in o.iter_mut() {
-                if k == "cue"
-                    && let Value::Object(cue) = child
-                {
-                    for state in ["ok", "near", "over", "fault"] {
-                        if let Some(m) = cue.get_mut(state)
-                            && m.get("path").is_some()
-                        {
-                            let msg = m.take();
-                            *m = serde_json::json!({ "osc": msg, "dmx": [] });
-                        }
-                    }
-                } else {
-                    cue_messages_as_actions(child);
-                }
-            }
-        }
-        Value::Array(a) => a.iter_mut().for_each(cue_messages_as_actions),
-        _ => {}
-    }
-}
-
-/// Settings an earlier version kept under another key or shape, as this version has them.
-/// Tried only where this version has no field of the old name.
-fn moved(key: &str, v: &Value) -> Option<(&'static str, Value)> {
-    match key {
-        // A spectrum's one FFT length became a fixed resolution beside multi-resolution.
-        "fft_len" => Some((
-            "resolution",
-            serde_json::json!({ "type": "fixed", "fft_len": v }),
-        )),
-        // Field names took their unit and the British spelling of the wire.
-        "color" => Some(("colour", v.clone())),
-        "lo" => Some(("lo_hz", v.clone())),
-        "hi" => Some(("hi_hz", v.clone())),
-        "sample_rate" => Some(("sample_rate_hz", v.clone())),
-        _ => None,
-    }
-}
-
 /// Sets (or with `None` removes) `key` of the object at `ptr`.
 fn set(doc: &mut Value, ptr: &str, key: &str, v: Option<Value>) {
     if let Some(Value::Object(o)) = doc.pointer_mut(ptr) {
@@ -655,46 +650,6 @@ fn set(doc: &mut Value, ptr: &str, key: &str, v: Option<Value>) {
                 o.remove(key);
             }
         }
-    }
-}
-
-/// The panes of a format-51 layout (`d`) in this version's shape: the display switches and
-/// settings it did not keep at a new pane's (the reference harmonics on, a sweep's peaks
-/// and min/max off, the display a pane starts with), and a spectrum
-/// pane split over its spectrograph, a view this version has not, in the curve view, said
-/// in a note. A layout of an older shape still lacks what it lacks and falls back as such.
-fn panes_of_format_51(d: &mut Value, notes: &mut Vec<String>) {
-    match d {
-        Value::Object(m) => {
-            if m.contains_key("chrome") && m.contains_key("content") {
-                m.entry("sweep_reference").or_insert(Value::Bool(true));
-                m.entry("sweep_peaks").or_insert(Value::Bool(false));
-                m.entry("min_max").or_insert(Value::Bool(false));
-                m.entry("display").or_insert_with(|| {
-                    serde_json::to_value(ac2_proto::model::layout::PaneDisplay::default())
-                        .expect("a struct of numbers and enums always serialises")
-                });
-                if let Some(v) = m.get_mut("spectrum_view")
-                    && v.as_str() == Some("spectrum_spectrograph")
-                {
-                    *v = Value::from("spectrum");
-                    notes.push(
-                        "a spectrum pane over its spectrograph shows the curve: the \
-                         spectrograph goes in a pane of its own (N, then G)"
-                            .into(),
-                    );
-                }
-            }
-            for v in m.values_mut() {
-                panes_of_format_51(v, notes);
-            }
-        }
-        Value::Array(a) => {
-            for v in a {
-                panes_of_format_51(v, notes);
-            }
-        }
-        _ => {}
     }
 }
 

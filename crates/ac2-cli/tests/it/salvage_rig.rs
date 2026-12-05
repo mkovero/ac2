@@ -454,3 +454,171 @@ async fn formats_50_to_53_come_back_whole() {
         }
     }
 }
+
+/// The measurements predicting after an EQ set, as (the measurement predicted, the set's
+/// name).
+async fn predictions(c: &Client) -> Vec<(ac2_proto::units::MeasId, String)> {
+    let s = c.snapshot().await.unwrap().state;
+    let mut v: Vec<_> = s
+        .measurements
+        .iter()
+        .filter_map(|m| match &m.config.kind {
+            MeasKind::Math { config } => match config.expr {
+                MathExpr::Binary {
+                    b: Operand::Eq { meas, set },
+                    ..
+                } => {
+                    let owner = s.measurements.iter().find(|o| o.id == meas)?;
+                    let set = owner.eq.iter().find(|e| e.id == set)?;
+                    Some((meas, set.body.name.clone()))
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    v.sort();
+    v
+}
+
+/// What salvage reports it did not bring back, by kind.
+fn not_restored(report: &Value) -> Vec<(String, u64)> {
+    report["not_restored"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| {
+            (
+                n["what"].as_str().unwrap().to_owned(),
+                n["count"].as_u64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+/// A folder of this version with EQ sets (one marked as in the console, one bypassed, each
+/// predicting the live curve), its next run past 1, and walks, plans and other rigs' inputs
+/// (counted only: no client command makes them again) comes back with its EQ sets and
+/// predictions, and the summary says what it did not bring back, with counts. Salvaged
+/// again into the same daemon, nothing is made twice, and the traces imported again are
+/// said.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn eq_sets_come_back_and_what_cannot_is_said_once() {
+    use ac2_proto::model::{EqEdit, EqSet};
+    let tmp = tempfile::tempdir().unwrap();
+    let r = rig(Some(vec![0, 1])).await;
+    salvage(&r, 23).await;
+    let tf = meas(&r.c, "TF 1").await;
+    let eq = |edit| Command::MeasEq { meas: tf.id, edit };
+    let new = |name: &str| {
+        eq(EqEdit::New {
+            name: Some(name.into()),
+            realisation: None,
+            peak_q: None,
+            sections: Vec::new(),
+        })
+    };
+    r.c.call(new("house")).await.unwrap();
+    r.c.call(new("bypassed")).await.unwrap();
+    let sets = meas(&r.c, "TF 1").await.eq;
+    let set = |name: &str| -> EqSet { sets.iter().find(|s| s.body.name == name).unwrap().clone() };
+    let (house, bypassed) = (set("house"), set("bypassed"));
+    let mut body = bypassed.body.clone();
+    body.enabled = false;
+    for edit in [
+        EqEdit::Mark {
+            set: house.id,
+            clear: false,
+        },
+        EqEdit::Put {
+            set: bypassed.id,
+            base: bypassed.rev,
+            body,
+        },
+    ] {
+        r.c.call(eq(edit)).await.unwrap();
+    }
+    let predicted = predictions(&r.c).await.len();
+    assert_eq!(predicted, 2, "each set predicts the live curve");
+    r.c.call(Command::FileSave {
+        session: SessionRef::Name { name: "eq".into() },
+        overwrite: true,
+    })
+    .await
+    .unwrap();
+    let dir = tmp.path().join("eq");
+    copy_dir(&r.dir.path().join("sessions/eq"), &dir);
+    let file = dir.join("session.json");
+    let mut doc: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    for m in doc["measurements"].as_array_mut().unwrap() {
+        if m["config"]["name"] == "TF 1" {
+            m["next_run"] = 3.into();
+        }
+    }
+    doc["walks"] = serde_json::json!([{}]);
+    doc["plans"] = serde_json::json!([{}, {}]);
+    doc["remote_inputs"] = serde_json::json!([{}]);
+    std::fs::write(&file, serde_json::to_vec_pretty(&doc).unwrap()).unwrap();
+
+    let r = rig(Some(vec![0, 1])).await;
+    let path = dir.to_str().unwrap();
+    let (code, text) = run(&r.ep, &["session", "salvage", path]).await;
+    assert_eq!(code, 0, "{text}");
+    let report = document(&text);
+    assert!(
+        notes(item(&report, "TF 1")) == "[]",
+        "nothing of TF 1 left out: {report:#}"
+    );
+    let tf = meas(&r.c, "TF 1").await;
+    let got: Vec<_> = tf
+        .eq
+        .iter()
+        .map(|s| (s.body.name.as_str(), s.body.enabled, s.in_console.is_some()))
+        .collect();
+    assert_eq!(got, [("house", true, true), ("bypassed", false, false)]);
+    let after = predictions(&r.c).await;
+    assert_eq!(
+        after,
+        [(tf.id, "bypassed".to_owned()), (tf.id, "house".to_owned())],
+        "{report:#}"
+    );
+    assert_eq!(
+        not_restored(&report),
+        [
+            ("walks".to_owned(), 1),
+            ("plans".to_owned(), 2),
+            ("remote_inputs".to_owned(), 1),
+            ("run_numbers".to_owned(), 1),
+        ],
+        "{report:#}"
+    );
+
+    // Again: every measurement and every trace of one is already here; nothing is made
+    // twice.
+    let count = r.c.snapshot().await.unwrap().state.measurements.len();
+    let (code, text) = run(&r.ep, &["session", "salvage", path]).await;
+    assert_eq!(code, 0, "{text}");
+    let again = document(&text);
+    let st = r.c.snapshot().await.unwrap().state;
+    assert_eq!(st.measurements.len(), count, "{again:#}");
+    for i in again["items"].as_array().unwrap() {
+        if i["what"] == "measurement" || i["name"] == "TF 1 S1" {
+            assert_eq!(i["restored"], false, "{again:#}");
+            assert!(notes(i).contains("already here"), "{again:#}");
+        }
+    }
+    assert_eq!(
+        st.traces
+            .iter()
+            .filter(|t| t.edit.name == "TF 1 S1")
+            .count(),
+        1
+    );
+    assert_eq!(predictions(&r.c).await, after);
+    assert!(
+        !not_restored(&again)
+            .iter()
+            .any(|(k, _)| k == "traces_again"),
+        "{again:#}"
+    );
+}

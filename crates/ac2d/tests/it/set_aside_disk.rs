@@ -12,7 +12,7 @@ use crate::set_aside::{
     set_version, shown, start_with,
 };
 use ac2_traces::rig_logs;
-use ac2_traces::session::VERSION as SESSION_VERSION;
+use ac2_traces::session::{FLOOR as SESSION_FLOOR, VERSION as SESSION_VERSION};
 
 use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
@@ -281,7 +281,7 @@ fn off_this_run(reason: &str) -> AutosaveState {
 #[test]
 fn an_autosave_of_another_version_that_cannot_be_set_aside() {
     let s = Seeded::new(Which::Autosave, "held-autosave");
-    let found = SESSION_VERSION - 1;
+    let found = SESSION_FLOOR - 1;
     set_version(&s.folder.join("session.json"), found);
     let Some(st) = s.held_run("held-autosave", true) else {
         return;
@@ -308,7 +308,7 @@ fn an_autosave_of_another_version_that_cannot_be_set_aside() {
 #[test]
 fn an_autosave_with_only_a_previous_manifest_of_another_version_is_held() {
     let s = Seeded::new(Which::Autosave, "held-autosave-prev");
-    let found = SESSION_VERSION - 1;
+    let found = SESSION_FLOOR - 1;
     set_version(&s.folder.join("session.json"), found);
     s.only_previous();
     let Some(st) = s.held_run("held-autosave-prev", true) else {

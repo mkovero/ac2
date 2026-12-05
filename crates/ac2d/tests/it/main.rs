@@ -70,6 +70,7 @@ mod roles;
 mod rtc_trust;
 mod server;
 mod session_crafted;
+mod session_upgrade;
 mod sessions;
 mod set_aside;
 mod set_aside_disk;

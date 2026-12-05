@@ -21,7 +21,7 @@ use ac2_proto::spl_log;
 use ac2_proto::units::*;
 use ac2_proto::{Command, ErrorCode};
 use ac2_traces::rig_logs::{self, MANIFEST as RIG_LOGS_MANIFEST, VERSION as RIG_LOGS_VERSION};
-use ac2_traces::session::VERSION as SESSION_VERSION;
+use ac2_traces::session::{FLOOR as SESSION_FLOOR, VERSION as SESSION_VERSION};
 use ac2d::{AutosaveConfig, Daemon, Handle};
 use common::*;
 
@@ -161,8 +161,8 @@ fn provision_rig_meter(dir: &Path, config: MeasConfig) {
     h.shutdown();
 }
 
-/// The autosave of another session format version: the start is empty, and the whole
-/// directory is kept as `autosave.v<N>`.
+/// The autosave of a session format version older than the floor this build upgrades from:
+/// the start is empty, and the whole directory is kept as `autosave.v<N>`.
 #[test]
 fn an_autosave_of_another_version_is_reported_and_kept() {
     let dir = tempfile::tempdir().unwrap();
@@ -174,7 +174,7 @@ fn an_autosave_of_another_version_is_reported_and_kept() {
     });
     drop(c);
     h.shutdown();
-    let found = SESSION_VERSION - 1;
+    let found = SESSION_FLOOR - 1;
     let bytes = set_version(&dir.join("autosave/session.json"), found);
 
     let (h, backend) = start("set-aside-autosave", dir, false);

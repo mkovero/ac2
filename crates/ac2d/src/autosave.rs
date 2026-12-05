@@ -5,6 +5,7 @@
 //! ```text
 //! <dir>/session.json        the current autosave's manifest
 //! <dir>/session.prev.json   the one before it, kept as a backup
+//! <dir>/session.json.v<N>   the original of a manifest of format N read upgraded ([`upgrade`])
 //! <dir>/traces/, <dir>/spl/ the files either names
 //! <dir>.v<N>                an autosave of session format N that this build cannot read, set aside
 //! <dir>.damaged-<time>      an unreadable autosave, set aside
@@ -38,6 +39,7 @@ mod place;
 mod rig_logs;
 mod spl_files;
 pub(crate) mod unmoved;
+pub(crate) mod upgrade;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -347,13 +349,15 @@ fn note_torn_tails(dir: &Path, logs: &[SplLogOnDisk]) {
     }
 }
 
-/// The autosave in `dir`: its current manifest, else the previous one. An autosave of
-/// another session format version is set aside, as is an unreadable one; neither is
+/// The autosave in `dir`: its current manifest, else the previous one. A manifest of an
+/// earlier session format version that `steps` upgrade is read upgraded, its original kept
+/// beside it first ([`upgrade::keep_original`]); one whose original cannot be kept, or of
+/// another version, sets the autosave aside, as does an unreadable one; neither is
 /// deleted. A trace or log file that cannot be read costs only itself (moved out by
 /// [`set_dropped_aside`]). What was damaged comes back beside the autosave. An item that
 /// reads but that a load refuses is the control thread's to take out (its `salvage`, then
 /// [`keep_set_aside`]).
-pub(crate) fn restore(dir: &Path) -> Read {
+pub(crate) fn restore(dir: &Path, steps: &'static session::upgrade::Steps) -> Read {
     restore_as(
         dir,
         &Folder {
@@ -363,8 +367,13 @@ pub(crate) fn restore(dir: &Path) -> Read {
             manifest: MANIFEST,
             prev: PREV_MANIFEST,
             reads: session::VERSION,
-            load: |dir, name| {
-                session::load_lenient(dir, name).map_err(|e| match e {
+            load: |dir: &Path, name: &str| {
+                if let upgrade::Kept::Failed { found, .. } =
+                    upgrade::keep_original(dir, name, steps)
+                {
+                    return Err(Unread::Version(found));
+                }
+                session::load_lenient_with(dir, name, steps).map_err(|e| match e {
                     SessionError::Version { found, .. } => Unread::Version(found),
                     e => Unread::Damaged(e.to_string()),
                 })
@@ -375,7 +384,7 @@ pub(crate) fn restore(dir: &Path) -> Read {
 }
 
 /// A session folder [`restore_as`] reads: what it is, its manifests and how they read.
-pub(crate) struct Folder<D> {
+pub(crate) struct Folder<L> {
     /// What it is reported as.
     pub(crate) kind: StateFile,
     /// What a start does without it.
@@ -388,7 +397,7 @@ pub(crate) struct Folder<D> {
     /// The manifest version this build reads.
     pub(crate) reads: u32,
     /// Reads the folder by the manifest named.
-    pub(crate) load: Load<D>,
+    pub(crate) load: L,
     /// With neither manifest there, whether the folder is one of another format.
     pub(crate) foreign: fn(&Path) -> std::io::Result<Option<Foreign>>,
 }
@@ -458,7 +467,10 @@ pub(crate) struct Read<D = SessionData> {
 /// [`restore`] of `folder`, a directory set aside whole (damaged, or of another version or
 /// format) reported as its kind, with what the start does without it. A directory that
 /// cannot be renamed aside is left as it is and [`Read::held`] says so.
-pub(crate) fn restore_as<D>(dir: &Path, folder: &Folder<D>) -> Read<D> {
+pub(crate) fn restore_as<D, L>(dir: &Path, folder: &Folder<L>) -> Read<D>
+where
+    L: Fn(&Path, &str) -> Result<(D, Vec<SplLogOnDisk>, Vec<Dropped>), Unread>,
+{
     let (kind, instead, held) = (folder.kind, folder.instead, folder.held);
     unmoved::clear(dir);
     if let At::Held(h, why) = at(dir) {

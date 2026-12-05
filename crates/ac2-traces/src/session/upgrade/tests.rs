@@ -1,0 +1,153 @@
+use super::*;
+
+fn manifest(version: u32) -> Value {
+    serde_json::json!({
+        "format": FORMAT,
+        "version": version,
+        "saved_at": 1,
+        "measurements": [],
+        "spl_logs": [],
+        "traces": [],
+        "walks": [],
+        "plans": [],
+        "remote_inputs": [],
+    })
+}
+
+fn mark(m: &mut Map<String, Value>, at: &str) {
+    let seen = m.entry("seen").or_insert_with(|| Value::Array(Vec::new()));
+    seen.as_array_mut().unwrap().push(Value::from(at));
+}
+
+fn first(m: &mut Map<String, Value>) {
+    mark(m, "first");
+}
+
+fn second(m: &mut Map<String, Value>) {
+    mark(m, "second");
+    m.remove("seen");
+    m.insert("walks".into(), Value::Array(Vec::new()));
+}
+
+fn recorded(m: &mut Map<String, Value>) {
+    mark(m, "second");
+}
+
+static TWO: Steps = Steps::new(
+    VERSION - 2,
+    &[
+        Step {
+            from: VERSION - 2,
+            apply: first,
+        },
+        Step {
+            from: VERSION - 1,
+            apply: recorded,
+        },
+    ],
+);
+
+static CLEAN: Steps = Steps::new(
+    VERSION - 2,
+    &[
+        Step {
+            from: VERSION - 2,
+            apply: first,
+        },
+        Step {
+            from: VERSION - 1,
+            apply: second,
+        },
+    ],
+);
+
+#[test]
+fn every_version_from_the_floor_up_has_one_step() {
+    let from: Vec<u32> = STEPS.each().map(|s| s.from).collect();
+    assert_eq!(from, (FLOOR..VERSION).collect::<Vec<_>>());
+    assert_eq!(STEPS.floor(), FLOOR);
+}
+
+#[test]
+fn a_manifest_of_this_version_reads_as_it_is() {
+    let m = STEPS.upgrade(VERSION, manifest(VERSION)).unwrap();
+    assert_eq!(m.version, VERSION);
+    assert!(!STEPS.upgrades(VERSION));
+}
+
+#[test]
+fn the_steps_run_from_the_version_found_up_in_order() {
+    let from_floor = TWO
+        .upgrade_value(VERSION - 2, manifest(VERSION - 2))
+        .unwrap();
+    assert_eq!(from_floor["seen"], serde_json::json!(["first", "second"]));
+    assert_eq!(from_floor["version"], VERSION);
+    let from_last = TWO
+        .upgrade_value(VERSION - 1, manifest(VERSION - 1))
+        .unwrap();
+    assert_eq!(from_last["seen"], serde_json::json!(["second"]));
+    assert!(TWO.upgrades(VERSION - 2) && TWO.upgrades(VERSION - 1));
+    assert!(!TWO.upgrades(VERSION - 3) && !TWO.upgrades(VERSION));
+}
+
+#[test]
+fn an_upgraded_manifest_must_read_as_this_version() {
+    // `seen` is no field of a manifest: the steps that leave it are refused.
+    assert!(matches!(
+        TWO.upgrade(VERSION - 2, manifest(VERSION - 2)),
+        Err(UpgradeError::Unreadable(_))
+    ));
+    let m = CLEAN.upgrade(VERSION - 2, manifest(VERSION - 2)).unwrap();
+    assert_eq!(m.version, VERSION);
+}
+
+#[test]
+fn older_than_the_floor_and_newer_than_this_build_are_not_read() {
+    assert_eq!(
+        TWO.upgrade(VERSION - 3, manifest(VERSION - 3)).unwrap_err(),
+        UpgradeError::Older {
+            found: VERSION - 3,
+            floor: VERSION - 2
+        }
+    );
+    assert_eq!(
+        STEPS
+            .upgrade(VERSION + 1, manifest(VERSION + 1))
+            .unwrap_err(),
+        UpgradeError::Newer { found: VERSION + 1 }
+    );
+}
+
+#[test]
+fn a_file_of_another_format_is_not_upgraded() {
+    let mut doc = manifest(VERSION - 1);
+    doc["format"] = Value::from("something-else");
+    assert!(matches!(
+        TWO.upgrade_value(VERSION - 1, doc),
+        Err(UpgradeError::Unreadable(_))
+    ));
+}
+
+#[test]
+#[should_panic(expected = "one step per version")]
+fn a_version_without_a_step_is_refused() {
+    let _ = Steps::new(VERSION - 2, &[]);
+}
+
+#[test]
+#[should_panic(expected = "in order")]
+fn steps_out_of_order_are_refused() {
+    let _ = Steps::new(
+        VERSION - 2,
+        &[
+            Step {
+                from: VERSION - 1,
+                apply: first,
+            },
+            Step {
+                from: VERSION - 2,
+                apply: first,
+            },
+        ],
+    );
+}

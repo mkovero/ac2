@@ -543,6 +543,7 @@ impl Daemon {
             session_dir,
             cal_store: config.cal_store.clone(),
             autosave: config.autosave.clone(),
+            session_upgrade: config.session_upgrade,
             recording_dir: config.recording_dir.clone(),
             plan_dir: config.plan_dir.clone(),
             local_clock: config.local_clock,

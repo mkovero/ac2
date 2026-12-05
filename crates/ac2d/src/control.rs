@@ -303,6 +303,8 @@ pub(crate) struct Setup {
     pub(crate) cal_store: Option<std::path::PathBuf>,
     /// Autosave directory and whether to restore it at start.
     pub(crate) autosave: Option<crate::config::AutosaveConfig>,
+    /// What reads a session manifest of an earlier format version.
+    pub(crate) session_upgrade: &'static ac2_traces::session::upgrade::Steps,
     /// Where `rec.start` writes and `stream.replay` finds recordings by name; `None`:
     /// this daemon does not record.
     pub(crate) recording_dir: Option<std::path::PathBuf>,

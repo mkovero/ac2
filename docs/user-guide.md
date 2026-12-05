@@ -3737,7 +3737,9 @@ Backspace goes up a folder; Esc goes back or closes.
   changes left unsaved are lost. Any other rig's changes stay in its daemon's autosave.
 - **Save as** onto an existing session asks first (**Cancel** is the default).
 - An opened session comes up disarmed and keeps the open audio I/O.
-- A session of another format version is refused, naming the version, and the dialog offers
+- A session of the format the rigs last ran is opened by upgrading it (its original
+  `session.json` is kept beside it as `session.json.v<N>`). One of any other format version
+  is refused, naming the version, and the dialog offers
   **Import its traces** (they arrive as imported traces; nothing is converted). For its
   measurements too, use `ac2 session salvage`.
 
@@ -3773,12 +3775,16 @@ session file command, an export asked again included, is refused with what the r
 doing, for whom and how long it has been at it.
 
 **Salvaging an older session.** After an update that changes the session format, the daemon
-sets its old autosave aside as `autosave.vN` and starts empty. `ac2 session salvage <folder
+upgrades an autosave of the format the rigs last ran by itself (its original manifest kept as
+`session.json.v<N>` inside it). Only an autosave older than that is set aside as `autosave.vN`
+and the start is empty. `ac2 session salvage <folder
 or .ac2session file>`, where that path is readable, rebuilds it on top of what is there:
 
 - each measurement with its name, kind, settings, colour, own pane layout, and a transfer's
   delay and tracking (a dynamics measurement louder than the max level too: only its run is
-  refused); a pane layout of an older shape is not mapped: that measurement opens
+  refused), how its live curves read (offset, polarity, coherence mask, phase reference,
+  hidden) and its EQ sets (with their bypass and console mark; a mark of a set edited since
+  is named in the summary); a pane layout of an older shape is not mapped: that measurement opens
   with the default layout, and the summary says so; a compare list of an older version is
   dropped and named in the summary (pick its curves into a pane again); pane references to
   what was not restored are dropped;
@@ -3789,10 +3795,14 @@ or .ac2session file>`, where that path is readable, rebuilds it on top of what i
 - panes and the selection that showed a measurement come back to it once it is recreated.
 
 The old file is read setting by setting: a setting dropped or added since is named in the
-summary, which lists every item as restored or skipped. Not brought back: an SPL meter's
-per-second Leq history (the log stays in the old folder), an after-capture mic curve, a
-delay's offset from the found arrival (the delay itself is applied) and trace provenance.
-Run it once (a second run adds a second copy). With a session name, or a path only on the
+summary, which lists every item as restored or skipped. Not brought back, and named in the
+summary: an SPL meter's per-second Leq history (the log stays in the old folder), an
+after-capture mic curve, a delay's offset from the found arrival (the delay itself is
+applied); and, one line per kind with a count, spatial walks, their plans, other rigs'
+inputs, and run numbering (a measurement's next sweep or dynamics run counts from 1 again).
+Trace provenance is not kept. Run twice, a measurement with the same settings as one already
+there, and a trace of the same name under it, are not made again (the summary says so); a
+trace imported beside another of its name is counted in the summary. With a session name, or a path only on the
 daemon's machine, the traces are imported, and each SPL log the daemon can read (written by
 a build with the same log version) comes back as a stopped SPL meter named
 "`<name>` (salvaged)" on the logged input, holding the whole log with its band log: limits

@@ -129,7 +129,7 @@ impl Control {
             restored,
             damage,
             held,
-        } = autosave::restore(&dir);
+        } = autosave::restore(&dir, self.s.session_upgrade);
         // A restore that left anything out (a file set aside) names on disk what the
         // session no longer holds: the meter's new log goes unnamed until it is written.
         let whole = damage.is_empty();

@@ -73,6 +73,10 @@ pub struct DaemonConfig {
     pub cal_store: Option<PathBuf>,
     /// Autosave of the measurements and traces; `None` keeps them in memory only.
     pub autosave: Option<AutosaveConfig>,
+    /// What reads a session manifest of an earlier format version, at the autosave's
+    /// restore and at `file.load`: [`ac2_traces::session::upgrade::STEPS`], from the
+    /// version the hosts last ran.
+    pub session_upgrade: &'static ac2_traces::session::upgrade::Steps,
     /// Where raw capture files are written (`rec.start`) and found by name
     /// (`stream.replay`); unfinished ones found there at start are finished as
     /// interrupted. `None`: this daemon does not record.
@@ -397,6 +401,7 @@ impl DaemonConfig {
             session_dir: None,
             cal_store: None,
             autosave: None,
+            session_upgrade: &ac2_traces::session::upgrade::STEPS,
             recording_dir: None,
             plan_dir: None,
             name: ac2_discovery::default_rig_name(),

@@ -26,8 +26,9 @@
 //! last line may therefore be cut short by a power cut, which a load reads past
 //! ([`spl_log::import_csv`]).
 //!
-//! The manifest carries `format: "ac2-session"` and `version`. A file of another version is
-//! refused with that version named — there is no migration and no best-effort read.
+//! The manifest carries `format: "ac2-session"` and `version`. A manifest from [`FLOOR`] up to
+//! the version before this build's is upgraded as it is read ([`upgrade`]); one of any other
+//! version is refused with that version named.
 //!
 //! What a session holds: measurement configurations (with their applied delay, tracking
 //! and running flags), each SPL meter's per-second log (so its Leq windows carry on
@@ -58,10 +59,17 @@ use crate::log_files;
 use crate::text::{export_csv, import};
 use ac2_proto::spl_log::{self, SplLogInfo};
 
+pub mod upgrade;
+
 /// `format` of every manifest.
 pub const FORMAT: &str = "ac2-session";
-/// The one manifest version this build reads and writes.
+/// The manifest version this build writes.
 pub const VERSION: u32 = 54;
+/// The oldest manifest version this build reads, upgrading it ([`upgrade::STEPS`]): the
+/// version the hosts last ran. Not `VERSION - 1`: deploys skip versions, so a host meets
+/// the version it last ran, however many bumps ago. Raised to the deployed version at each
+/// all-host deploy, the steps below it deleted with it.
+pub const FLOOR: u32 = 54;
 /// Manifest file name.
 pub const MANIFEST: &str = "session.json";
 /// The autosave's previous manifest, beside [`MANIFEST`].
@@ -238,7 +246,7 @@ pub enum SessionError {
     #[error("{0} is not an ac2 session")]
     NotASession(PathBuf),
     /// Another format version.
-    #[error("{path}: session format version {found}; this build reads version {VERSION} only")]
+    #[error("{path}: session format version {found}; this build reads {}", reads())]
     Version {
         /// Directory.
         path: PathBuf,
@@ -554,8 +562,17 @@ pub fn read_manifest(dir: &Path) -> Result<Manifest, SessionError> {
 }
 
 /// Reads the manifest `name` ([`MANIFEST`] or [`PREV_MANIFEST`]) of `dir`, checking format
-/// and version first.
+/// and version first; one of an earlier version from [`FLOOR`] up is upgraded.
 pub fn read_manifest_named(dir: &Path, name: &str) -> Result<Manifest, SessionError> {
+    read_manifest_with(dir, name, &upgrade::STEPS)
+}
+
+/// [`read_manifest_named`], upgrading with `steps`.
+pub fn read_manifest_with(
+    dir: &Path,
+    name: &str,
+    steps: &upgrade::Steps,
+) -> Result<Manifest, SessionError> {
     let p = dir.join(name);
     if !p.exists() {
         return Err(if dir.exists() {
@@ -580,13 +597,29 @@ pub fn read_manifest_named(dir: &Path, name: &str) -> Result<Manifest, SessionEr
         .get("version")
         .and_then(serde_json::Value::as_u64)
         .ok_or_else(|| corrupt("no version".into()))?;
-    if found != u64::from(VERSION) {
-        return Err(SessionError::Version {
-            path: dir.to_owned(),
-            found: u32::try_from(found).unwrap_or(u32::MAX),
-        });
+    let version = |found: u32| SessionError::Version {
+        path: dir.to_owned(),
+        found,
+    };
+    let found = u32::try_from(found).map_err(|_| version(u32::MAX))?;
+    if found == VERSION {
+        return serde_json::from_value(v).map_err(|e| corrupt(e.to_string()));
     }
-    serde_json::from_value(v).map_err(|e| corrupt(e.to_string()))
+    steps.upgrade(found, v).map_err(|e| match e {
+        upgrade::UpgradeError::Older { .. } | upgrade::UpgradeError::Newer { .. } => version(found),
+        upgrade::UpgradeError::Unreadable(msg) => {
+            corrupt(format!("upgraded from version {found}: {msg}"))
+        }
+    })
+}
+
+/// The versions this build reads, as an error names them.
+fn reads() -> String {
+    if FLOOR == VERSION {
+        format!("version {VERSION} only")
+    } else {
+        format!("versions {FLOOR} to {VERSION} only")
+    }
 }
 
 /// Loads the session in `dir`.
@@ -597,7 +630,12 @@ pub fn load(dir: &Path) -> Result<Session, SessionError> {
 /// Loads the session the manifest `name` of `dir` describes, with where each SPL log was
 /// read from. Any damaged file fails the load.
 pub fn load_named(dir: &Path, name: &str) -> Result<(Session, Vec<SplLogOnDisk>), SessionError> {
-    load_inner(dir, name, None)
+    load_inner(dir, name, &upgrade::STEPS, None)
+}
+
+/// [`load`], upgrading with `steps`.
+pub fn load_with(dir: &Path, steps: &upgrade::Steps) -> Result<Session, SessionError> {
+    load_inner(dir, MANIFEST, steps, None).map(|(s, _)| s)
 }
 
 /// A file [`load_lenient`] left out, and why.
@@ -636,8 +674,17 @@ pub fn load_lenient(
     dir: &Path,
     name: &str,
 ) -> Result<(Session, Vec<SplLogOnDisk>, Vec<Dropped>), SessionError> {
+    load_lenient_with(dir, name, &upgrade::STEPS)
+}
+
+/// [`load_lenient`], upgrading with `steps`.
+pub fn load_lenient_with(
+    dir: &Path,
+    name: &str,
+    steps: &upgrade::Steps,
+) -> Result<(Session, Vec<SplLogOnDisk>, Vec<Dropped>), SessionError> {
     let mut dropped = Vec::new();
-    let (s, on_disk) = load_inner(dir, name, Some(&mut dropped))?;
+    let (s, on_disk) = load_inner(dir, name, steps, Some(&mut dropped))?;
     Ok((s, on_disk, dropped))
 }
 
@@ -700,9 +747,10 @@ fn load_trace(dir: &Path, name: &str, t: &SavedTrace) -> Result<StoredTrace, Ses
 fn load_inner(
     dir: &Path,
     name: &str,
+    steps: &upgrade::Steps,
     mut dropped: Option<&mut Vec<Dropped>>,
 ) -> Result<(Session, Vec<SplLogOnDisk>), SessionError> {
-    let m = read_manifest_named(dir, name)?;
+    let m = read_manifest_with(dir, name, steps)?;
     let mut traces = Vec::with_capacity(m.traces.len());
     for t in &m.traces {
         let f = &t.file;

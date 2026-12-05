@@ -294,9 +294,9 @@ fn session_refusals() {
     session::save(&dir, &session_sample()).unwrap();
     let m = dir.join(session::MANIFEST);
     let text = std::fs::read_to_string(&m).unwrap();
-    // A session of the previous format is refused with its version named, never read
-    // best-effort.
-    let (now, before) = (session::VERSION, session::VERSION - 1);
+    // A session older than the floor of the upgrade is refused with its version named,
+    // never read best-effort.
+    let (now, before) = (session::VERSION, session::FLOOR - 1);
     std::fs::write(
         &m,
         text.replace(
@@ -313,10 +313,7 @@ fn session_refusals() {
             found: before
         }
     );
-    assert!(
-        e.to_string().contains(&format!("reads version {now} only")),
-        "{e}"
-    );
+    assert!(e.to_string().contains(&format!("{now} only")), "{e}");
     assert_eq!(
         session::load(&tmp.path().join("missing")),
         Err(SessionError::NotFound(tmp.path().join("missing")))

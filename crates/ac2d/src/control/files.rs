@@ -18,14 +18,16 @@ use ac2_proto::model::{
 };
 use ac2_proto::units::{Db, MeasId, Rev, Seconds, StreamEpoch, TraceId, TransferId, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, ProtoError, ReplyBody};
+use ac2_traces::session::upgrade::Steps;
 use ac2_traces::session::{
-    self, Manifest, SavedDelay, SavedMeasurement, Session as SessionData, SessionError,
+    self, MANIFEST, Manifest, SavedDelay, SavedMeasurement, Session as SessionData, SessionError,
 };
 
 use super::file_jobs::{Cancel, FileDone, Pending, ReplaceFrom, ReplaceRead, Work};
 use super::load_check::check_session;
 use super::transfer::UploadSource;
 use super::{Control, delay_samples};
+use crate::autosave::upgrade::{Kept, keep_original};
 use crate::route::Peer;
 use crate::util::{internal, invalid, missing, perr, perr_detail, refused, wall_ns};
 
@@ -274,8 +276,9 @@ impl Control {
         src: Source,
     ) -> Result<(Pending, Work), ProtoError> {
         let kept = self.kept()?;
+        let steps = self.s.session_upgrade;
         let work: Work = Box::new(move |_: &Cancel| {
-            let read = src.read();
+            let read = src.read(steps);
             // A session that cannot replace the working state must not take the recovery
             // copy's place.
             let kept = if read.is_ok() {
@@ -810,18 +813,29 @@ impl Source {
         }
     }
 
-    /// The session (with its manifest), checked as a load checks it. Disk work.
-    fn read(self) -> Result<(Option<Manifest>, SessionData), ProtoError> {
-        let read_dir = |dir: &Path| {
-            let m = session::read_manifest(dir).map_err(session_err)?;
-            let data = session::load(dir).map_err(session_err)?;
+    /// The session (with its manifest), checked as a load checks it; one of an earlier
+    /// format version that `steps` upgrade is read upgraded, a folder's original manifest
+    /// kept beside it first ([`crate::autosave::upgrade::keep_original`]): a save to the folder
+    /// would replace it. Disk work.
+    fn read(self, steps: &Steps) -> Result<(Option<Manifest>, SessionData), ProtoError> {
+        let read_dir = |dir: &Path, keep: bool| {
+            let m = session::read_manifest_with(dir, MANIFEST, steps).map_err(session_err)?;
+            // Kept only once the manifest reads: a manifest that does not is not read twice.
+            if keep && let Kept::Failed { found, why } = keep_original(dir, MANIFEST, steps) {
+                return Err(internal(format!(
+                    "{}: session format version {found} is read upgraded only with its \
+                     original kept beside it, and it cannot be ({why})",
+                    dir.join(MANIFEST).display()
+                )));
+            }
+            let data = session::load_with(dir, steps).map_err(session_err)?;
             check_session(&data)?;
             Ok((Some(m), data))
         };
         match self {
-            Self::Dir(dir) => read_dir(&dir),
+            Self::Dir(dir) => read_dir(&dir, true),
             Self::Upload(src) => {
-                let r = src.unpack().and_then(|()| read_dir(&src.stage));
+                let r = src.unpack().and_then(|()| read_dir(&src.stage, false));
                 super::transfer::remove_dir(&src.stage);
                 r
             }

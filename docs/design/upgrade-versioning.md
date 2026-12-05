@@ -283,6 +283,43 @@ silently.
 **Decided: yes.** The rule becomes: the daemon upgrades in place from the version the hosts
 last ran, nothing older; the readers are deleted at the next all-host deploy.
 
+**Built** as *Proposed* and *Code* say, with these differences and details:
+- The floor is `ac2_traces::session::FLOOR` beside `VERSION`, today both 54: there is no
+  step yet, only the seam. `session::upgrade::STEPS` is a `Steps` of one `Step { from,
+  apply: fn(&mut Map<String, Value>) }` per version in `FLOOR..VERSION`; `Steps::new` checks
+  that in a `static`, so a bump without a step, or a floor raised without dropping the steps
+  below it, does not compile. A bump adds: its step in `STEPS`, a fixture folder
+  `crates/ac2d/tests/data/session-v<N>/` (a session saved by a build of N), and nothing
+  else; `session_upgrade::every_version_from_the_floor_has_a_step_and_a_fixture_that_restores`
+  restores each fixture in a real daemon. At the next all-host deploy `FLOOR` is raised and
+  the steps below it deleted.
+- Every manifest read upgrades (`read_manifest_named`, so `load`, `load_lenient`, the
+  working copy and `file.list` too); the copy-aside is the daemon's
+  (`ac2d/src/autosave/upgrade.rs`, `keep_original`, the `rig.json` one's `keep_copy`): at the
+  autosave's restore (`session.prev.json` kept as `session.prev.json.v<N>` the same way) and
+  at `file.load` of a folder. An upload is upgraded in its staging folder, which is removed
+  after, so nothing is kept. A copy that cannot be made sets the autosave aside as another
+  version, as before, and refuses `file.load`.
+- The step table is the daemon config's `session_upgrade` (default `STEPS`): the tests drive
+  the seam with a table of their own (`crates/ac2d/tests/it/session_upgrade.rs`), a current
+  manifest less a field called the version before.
+- The CLI salvage upgrades a manifest from the floor up with the same `STEPS` before its
+  lenient read. The fixups of formats before the floor (`cue_messages_as_actions`, `moved`,
+  `panes_of_format_51`) moved to `session::upgrade`; none was deleted.
+- The trace files stay where they are; a later write sweeps one whose trace is deleted, so
+  `session.json.v<N>` may come to name a trace file no longer there. The manifest is what
+  is kept whole.
+
+The salvage list above was partly out of date when this was built: offset, polarity,
+coherence mask and phase reference were already restored (`read.rs` was 703 lines, the
+restore 743). Now salvage restores EQ sets (bypass and console mark; a mark of a set edited
+since is reported) and the math traces predicting after them, and an EQ set's curve comes
+back with its set; walks, plans, remote inputs and run numbering are reported as one line per
+kind with a count; Leq history, the delay arrival and an after-capture mic curve stay
+reported per item. A second run makes nothing twice it finds already there (a measurement of
+the same settings, a trace of the same name under it); a trace imported beside one of its
+name elsewhere is counted.
+
 ## 4. The daemon converts `rig.json` itself
 
 **Today.** A `rig.json` of another version is renamed and nothing is read
@@ -427,7 +464,7 @@ item lands first. The script can be written now and used at the 111 deploy. **De
 
 ## Order
 
-Decided; steps 1 to 4 are built, and nothing else here starts without the operator's word. The
+Decided; steps 1 to 6 are built, and nothing else here starts without the operator's word. The
 cheap items that remove hand work at a deploy and the one dangerous failure come first; the
 session work pays off at release and follows.
 
@@ -438,6 +475,6 @@ session work pays off at release and follows.
 | 3 | resume the full stream at start | **built** (`rig.resume_stream_at_start`, PROTO 112, `rig.json` 18); per-rig setting, off by default, generator disarmed |
 | 4 | set-aside notice in the app and `ac2 status` | **built** (`DamagedFile.cause` `other_version`, PROTO 113) |
 | 5 | §1 rig-log manifest | **built** (`rig-logs/logs.json`, `ac2-rig-logs` 1, `ac2-traces/src/rig_logs.rs`); no reader of the old shape: a session-format `rig-logs` is set aside once as `rig-logs.session-v<N>`; no wire change (PROTO 113) |
-| 6 | §3 the daemon upgrades the session | fix salvage's silent drops with it |
+| 6 | §3 the daemon upgrades the session | **built** (`session::FLOOR`, `session::upgrade`, floor 54 = current: the seam, no step yet); salvage's silent drops fixed or reported |
 | 7 | §2 session sections, with the §3 readers | the bump after §3 is in place; needs the on-disk format lock test |
 | — | §5 peer protocol version | release planning |

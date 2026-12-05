@@ -5,6 +5,7 @@ use ac2_proto::model::{
 };
 use ac2_proto::spl_log::SplLogInfo;
 use ac2_proto::units::{Db, Dbfs, MeasId, Seconds, WallNs};
+use ac2_traces::session::upgrade::STEPS;
 use std::sync::{Arc, Mutex};
 
 const NS: u64 = 1_000_000_000;
@@ -133,7 +134,7 @@ fn write_keeps_the_previous_as_backup() {
             .saved_at,
         WallNs(2)
     );
-    let r = restore(&dir).restored.expect("restore");
+    let r = restore(&dir, &STEPS).restored.expect("restore");
     assert_eq!((r.data.saved_at, r.from), (WallNs(3), dir.join(MANIFEST)));
 }
 
@@ -148,7 +149,7 @@ fn restore_falls_back_to_the_backup_and_sets_damage_aside() {
         restored: r,
         damage,
         ..
-    } = restore(&dir);
+    } = restore(&dir, &STEPS);
     let r = r.expect("restore");
     assert_eq!(
         (r.data.saved_at, r.from),
@@ -160,13 +161,13 @@ fn restore_falls_back_to_the_backup_and_sets_damage_aside() {
     assert!(!dir.join(MANIFEST).exists());
     // Restored again (nothing written in between): the backup still.
     assert_eq!(
-        restore(&dir).restored.expect("again").data.saved_at,
+        restore(&dir, &STEPS).restored.expect("again").data.saved_at,
         WallNs(1)
     );
     // The next write goes on from there.
     write(&dir, &data(3), &[]).expect("third");
     assert_eq!(
-        restore(&dir).restored.expect("third").data.saved_at,
+        restore(&dir, &STEPS).restored.expect("third").data.saved_at,
         WallNs(3)
     );
     // Both unreadable: the directory is set aside.
@@ -176,7 +177,7 @@ fn restore_falls_back_to_the_backup_and_sets_damage_aside() {
         restored: r,
         damage,
         ..
-    } = restore(&dir);
+    } = restore(&dir, &STEPS);
     assert!(r.is_none());
     assert_eq!(damage.len(), 1);
     assert!(!dir.exists());
@@ -201,13 +202,17 @@ fn an_interrupted_write_restores_the_previous() {
     write(&dir, &data(1), &[]).expect("first");
     fs::rename(dir.join(MANIFEST), dir.join(PREV_MANIFEST)).expect("cut");
     assert_eq!(
-        restore(&dir).restored.expect("restore").data.saved_at,
+        restore(&dir, &STEPS)
+            .restored
+            .expect("restore")
+            .data
+            .saved_at,
         WallNs(1)
     );
     let fresh = root.path().join("fresh");
     fs::create_dir_all(fresh.join("spl")).expect("dir");
     fs::write(fresh.join("spl/1-5.csv"), b"# ac2 spl log v2\n").expect("log");
-    assert!(restore(&fresh).restored.is_none());
+    assert!(restore(&fresh, &STEPS).restored.is_none());
     assert!(fresh.exists());
 }
 
@@ -224,7 +229,7 @@ fn another_version_is_set_aside_not_deleted() {
     );
     assert_ne!(text, other);
     fs::write(&m, other).expect("version");
-    assert!(restore(&dir).restored.is_none());
+    assert!(restore(&dir, &STEPS).restored.is_none());
     assert!(!dir.exists());
     let aside = root.path().join("autosave.v999");
     assert!(aside.join(session::MANIFEST).exists());
@@ -243,7 +248,7 @@ fn no_restore_moves_the_autosave_aside() {
             .join(session::MANIFEST)
             .exists()
     );
-    assert!(restore(&dir).restored.is_none());
+    assert!(restore(&dir, &STEPS).restored.is_none());
 }
 
 /// A second `--no-restore` keeps the first one's folder: the new one takes a free name.
@@ -288,7 +293,7 @@ fn an_unreadable_folder_is_set_aside() {
         );
         return;
     }
-    let r = restore(&dir);
+    let r = restore(&dir, &STEPS);
     let names: Vec<_> = fs::read_dir(root.path())
         .expect("root")
         .flatten()
@@ -316,7 +321,7 @@ fn a_dangling_link_is_held() {
     let dir = root.path().join("autosave");
     let gone = root.path().join("elsewhere");
     std::os::unix::fs::symlink(&gone, &dir).expect("link");
-    let r = restore(&dir);
+    let r = restore(&dir, &STEPS);
     assert!(r.restored.is_none());
     assert_eq!(r.held, Some(Held::Dangling));
     let [d] = r.damage.as_slice() else {
@@ -346,7 +351,7 @@ fn a_link_to_a_folder_reads() {
     write(&real, &data(1), &[]).expect("first");
     let dir = root.path().join("autosave");
     std::os::unix::fs::symlink(&real, &dir).expect("link");
-    let r = restore(&dir);
+    let r = restore(&dir, &STEPS);
     assert!(r.restored.is_some());
     assert!(r.damage.is_empty() && r.held.is_none());
 }
@@ -395,7 +400,7 @@ fn a_linked_folder_of_another_version_is_set_aside_where_it_lies() {
     let before = tree(&real);
     let dir = root.path().join("autosave");
     std::os::unix::fs::symlink(&real, &dir).expect("link");
-    let r = restore(&dir);
+    let r = restore(&dir, &STEPS);
     assert!(r.restored.is_none() && r.held.is_none());
     let [d] = r.damage.as_slice() else {
         panic!("{}", r.damage.len())
@@ -478,7 +483,7 @@ fn a_damaged_linked_folder_is_set_aside_where_it_lies() {
     let before = tree(&real);
     let dir = root.path().join("autosave");
     std::os::unix::fs::symlink(&real, &dir).expect("link");
-    let r = restore(&dir);
+    let r = restore(&dir, &STEPS);
     assert!(r.restored.is_none() && r.held.is_none());
     let [d] = r.damage.as_slice() else {
         panic!("{}", r.damage.len())
@@ -515,7 +520,7 @@ fn a_file_as_parent_is_held_at_once() {
         Err("autosave path unusable (not a directory); fix it, restart ac2d".into())
     );
     assert_eq!(
-        restore(&dir).held,
+        restore(&dir, &STEPS).held,
         Some(Held::CannotLook(std::io::ErrorKind::NotADirectory))
     );
 }
@@ -602,7 +607,7 @@ fn restore_reads_past_a_cut_append_and_carries_on() {
     text.extend_from_slice(b"2026-09-21T14:20:00.000Z,17900001");
     fs::write(&path, &text).expect("cut");
 
-    let r = restore(&dir).restored.expect("restore");
+    let r = restore(&dir, &STEPS).restored.expect("restore");
     let rows = &r.data.spl_logs[0].rows;
     assert_eq!(rows.len(), 150);
     let restored = LeqLog::from_rows(rows.clone(), Vec::new());
@@ -680,7 +685,7 @@ fn band_rows_are_appended_beside_and_resumed() {
     write(&dir, &with_meter(2), &files.linked(&[meter().id])).expect("second");
     files.close_all();
 
-    let r = restore(&dir).restored.expect("restore");
+    let r = restore(&dir, &STEPS).restored.expect("restore");
     let bands = &r.data.spl_logs[0].bands;
     assert_eq!(bands.len(), 60);
     for (k, b) in bands.iter().enumerate() {
@@ -740,7 +745,7 @@ fn a_band_file_starts_anew_with_its_spl_file() {
     files.apply(vec![spec(&log, None)]);
     write(&dir, &with_meter(1), &files.linked(&[meter().id])).expect("first");
     files.close_all();
-    let r = restore(&dir).restored.expect("restore");
+    let r = restore(&dir, &STEPS).restored.expect("restore");
     let disk = r.logs[0].bands.clone().expect("band file");
     let main = r.logs[0].clone();
     let bands = r.data.spl_logs[0].bands.clone();

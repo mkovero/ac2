@@ -4,12 +4,18 @@
 //! ([`read`]); the daemon only ever reads its own version and checks each command as usual.
 //!
 //! Measurements first (math traces last: they name other measurements and traces), each
-//! with its colour, layout, delay and how its live curves read; then each trace file imported, given its old
-//! properties and filed under its measurement; then the measurements that were running are
-//! started where the open audio I/O captures their inputs. A summary names what was
-//! restored, what was skipped and every setting not read as saved.
+//! with its colour, layout, delay and how its live curves read; then each trace file
+//! imported, given its old properties and filed under its measurement; then its EQ sets
+//! ([`eq`]); then the measurements that were running are started where the open audio I/O
+//! captures their inputs. A measurement with the same settings as one already there (a
+//! salvage run twice) is not made again. A summary names what was restored, what was
+//! skipped, every setting not read as saved, and each kind of thing no client command
+//! brings back, with a count.
 
+mod again;
+mod eq;
 mod read;
+mod report;
 
 use ac2_proto::{
     DelaySetArgs, DelayTrackArgs, MeasCoherenceMaskArgs, MeasPhaseReferenceArgs, MeasPolarityArgs,
@@ -22,53 +28,19 @@ use ac2_client::Client;
 use ac2_proto::Command;
 use ac2_proto::model::layout::{EntryRef, PaneContent, RigRef};
 use ac2_proto::model::{
-    CurveRef, ImportFormat, ImportRole, MathConfig, MathExpr, MathReference, MeasConfig, MeasKind,
-    Operand, PaneLayout, TraceEdit, TraceKind, TraceOwner,
+    CurveRef, EqSet, ImportFormat, ImportRole, MathConfig, MathExpr, MathReference, MeasConfig,
+    MeasKind, Operand, PaneLayout, TraceEdit, TraceKind, TraceOwner,
 };
 use ac2_proto::units::{MeasId, TraceId};
-use serde::Serialize;
 
 use super::meas::meas_call;
 use super::meas_config::uncaptured;
 use super::state;
 use crate::CliError;
-use crate::output::{self, Out};
+use crate::output::Out;
 
-/// What a salvage did, item by item.
-#[derive(Debug, Clone, Serialize)]
-pub(crate) struct Report {
-    /// The session as given.
-    pub session: String,
-    /// Its format version.
-    pub version: Option<u64>,
-    /// One per measurement, trace, SPL log and unreadable entry.
-    pub items: Vec<Item>,
-}
-
-/// One row of the report.
-#[derive(Debug, Clone, Serialize)]
-pub(crate) struct Item {
-    /// What it is.
-    pub what: What,
-    /// Its name in the old session.
-    pub name: String,
-    /// Its id now, when restored.
-    pub id: Option<u32>,
-    /// Restored or not.
-    pub restored: bool,
-    /// What was not restored as saved, or why it was skipped.
-    pub notes: Vec<String>,
-}
-
-/// Kinds of report rows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum What {
-    Measurement,
-    Trace,
-    SplLog,
-    Entry,
-}
+use self::again::{already_here, trace_here};
+use self::report::{Item, Report, What, not_restored, summary};
 
 /// The session folder `arg` names on this machine, unpacking an `.ac2session` file into a
 /// temporary folder; `None` when it is not here (a name or a path of the daemon's host).
@@ -136,6 +108,8 @@ async fn restore(
     let mut trace_ids: HashMap<TraceId, TraceId> = HashMap::new();
     let mut running: Vec<(usize, MeasId, MeasKind)> = Vec::new();
     let mut later = Later::default();
+    let here = state(c).await?;
+    let mut eq_ids = eq::EqIds::default();
 
     let names: HashMap<MeasId, String> = plan
         .measurements
@@ -148,6 +122,10 @@ async fn restore(
         .partition(|m| matches!(m.config.kind, MeasKind::Math { .. }));
     for m in plain {
         let config = m.config.clone();
+        let dup = (&mut items, &mut meas_ids, &mut eq_ids);
+        if already_here(&m, &config, &here.measurements, dup) {
+            continue;
+        }
         restore_meas(
             c,
             m,
@@ -160,8 +138,52 @@ async fn restore(
         .await;
     }
 
-    for t in plan.traces {
+    // An EQ set's filter curve comes back with its set, which may multiply in other traces:
+    // those first, then the sets, then as a trace each curve whose set was not made again.
+    let (curves, traces): (Vec<_>, Vec<_>) =
+        plan.traces.into_iter().partition(|t| t.eq_of.is_some());
+    let mut again = 0;
+    for t in traces {
+        if let Some(same) = trace_here(&t, &meas_ids, &here) {
+            if let Some(old) = t.old_id {
+                trace_ids.insert(old, same);
+            }
+            items.push(Item {
+                what: What::Trace,
+                name: t.name,
+                id: Some(same.0),
+                restored: false,
+                notes: vec![format!(
+                    "already here as trace {} of its measurement (salvaged before?): not \
+                     imported again",
+                    same.0
+                )],
+            });
+            continue;
+        }
+        again += usize::from(here.traces.iter().any(|h| h.edit.name == t.name));
         items.push(restore_trace(c, dir, t, &meas_ids, &mut trace_ids).await);
+    }
+    for (i, from, to, sets) in std::mem::take(&mut later.eq) {
+        let notes = &mut items[i].notes;
+        eq::restore_sets(c, (from, to), &sets, &trace_ids, &mut eq_ids, notes).await;
+    }
+    for t in curves {
+        match t.eq_of.and_then(|k| eq_ids.curves.get(&k)) {
+            Some(&now) => {
+                if let Some(old) = t.old_id {
+                    trace_ids.insert(old, now);
+                }
+                items.push(Item {
+                    what: What::Trace,
+                    name: t.name,
+                    id: Some(now.0),
+                    restored: true,
+                    notes: vec!["an EQ set's curve: made again with its set".into()],
+                });
+            }
+            None => items.push(restore_trace(c, dir, t, &meas_ids, &mut trace_ids).await),
+        }
     }
 
     // A math trace may compute from another: make each whose operands exist, until a
@@ -171,8 +193,12 @@ async fn restore(
         let before = pending.len();
         let mut left = Vec::new();
         for m in pending {
-            match remap_math(&m.config, &meas_ids, &trace_ids) {
+            match remap_math(&m.config, &meas_ids, &trace_ids, &eq_ids) {
                 Ok(config) => {
+                    let dup = (&mut items, &mut meas_ids, &mut eq_ids);
+                    if already_here(&m, &config, &here.measurements, dup) {
+                        continue;
+                    }
                     restore_meas(
                         c,
                         m,
@@ -193,7 +219,7 @@ async fn restore(
         }
     }
     for m in pending {
-        let reason = remap_math(&m.config, &meas_ids, &trace_ids)
+        let reason = remap_math(&m.config, &meas_ids, &trace_ids, &eq_ids)
             .err()
             .unwrap_or_default();
         let mut notes = m.notes;
@@ -260,6 +286,11 @@ async fn restore(
     }
 
     start_running(c, &mut items, running).await?;
+    let not_restored = not_restored(
+        [plan.walks, plan.plans, plan.remote_inputs],
+        later.runs,
+        again,
+    );
 
     for l in plan.spl_logs {
         let name = l
@@ -291,6 +322,7 @@ async fn restore(
         session: shown.to_owned(),
         version: plan.version,
         items,
+        not_restored,
     })
 }
 
@@ -376,6 +408,13 @@ async fn restore_meas(
     let id = created.id;
     if let Some(old) = m.old_id {
         meas_ids.insert(old, id);
+        if !m.eq.is_empty() {
+            later.eq.push((items.len(), old, id, m.eq.clone()));
+        }
+    }
+    if m.next_run > 1 {
+        later.runs.0 += 1;
+        later.runs.1 = later.runs.1.max(m.next_run - 1);
     }
     if m.colour.is_some()
         && let Err(e) = c
@@ -448,6 +487,11 @@ async fn restore_meas(
 struct Later {
     layouts: Vec<(usize, MeasId, PaneLayout)>,
     references: Vec<(usize, MeasId, CurveRef)>,
+    /// EQ sets, made once the traces they may multiply in are: (report row, old id, new
+    /// id, the sets).
+    eq: Vec<(usize, MeasId, MeasId, Vec<EqSet>)>,
+    /// How many measurements made again had made runs, and the highest run number.
+    runs: (usize, u32),
 }
 
 /// How the old measurement's live curves read, onto the one made again as `id`; each
@@ -631,6 +675,7 @@ fn remap_math(
     config: &MeasConfig,
     meas: &HashMap<MeasId, MeasId>,
     traces: &HashMap<TraceId, TraceId>,
+    eq: &eq::EqIds,
 ) -> Result<MeasConfig, String> {
     let MeasKind::Math { config: m } = &config.kind else {
         return Ok(config.clone());
@@ -644,9 +689,11 @@ fn remap_math(
             .get(&old)
             .map(|&trace| Operand::Trace { trace })
             .ok_or_else(|| format!("computes from trace (old id {}), not restored", old.0)),
-        // An EQ set lives in the session, not in a recording: its prediction cannot be
-        // rebuilt from what salvage reads.
-        Operand::Eq { set, .. } => Err(format!("predicts after EQ {}, not restored", set.0)),
+        Operand::Eq { meas, set } => eq
+            .sets
+            .get(&(meas, set))
+            .map(|&(meas, set)| Operand::Eq { meas, set })
+            .ok_or_else(|| format!("predicts after EQ set {} (old id), not restored", set.0)),
     };
     let owner = match m.owner {
         TraceOwner::Meas { meas: old } => TraceOwner::Meas {
@@ -697,47 +744,4 @@ fn remap_math(
         },
         stimulus: None,
     })
-}
-
-/// The summary: a table of every item, then each note under its item's name.
-fn summary(r: &Report) -> String {
-    let version = r
-        .version
-        .map_or_else(|| "unknown format".to_owned(), |v| format!("format {v}"));
-    let mut t = output::table(&["item", "name", "now", "result"]);
-    for i in &r.items {
-        t.add_row([
-            match i.what {
-                What::Measurement => "measurement",
-                What::Trace => "trace",
-                What::SplLog => "SPL log",
-                What::Entry => "entry",
-            }
-            .to_owned(),
-            i.name.clone(),
-            i.id.map_or_else(|| "–".to_owned(), |id| id.to_string()),
-            match (i.restored, i.notes.is_empty()) {
-                (true, true) => "restored",
-                (true, false) => "restored, see notes",
-                (false, _) => "skipped",
-            }
-            .to_owned(),
-        ]);
-    }
-    let restored = r.items.iter().filter(|i| i.restored).count();
-    let mut s = format!(
-        "salvaged {} ({version}): {restored} restored, {} skipped\n{t}",
-        r.session,
-        r.items.len() - restored
-    );
-    let noted: Vec<&Item> = r.items.iter().filter(|i| !i.notes.is_empty()).collect();
-    if !noted.is_empty() {
-        s.push_str("\nnotes:");
-        for i in noted {
-            for n in &i.notes {
-                s.push_str(&format!("\n  {}: {n}", i.name));
-            }
-        }
-    }
-    s
 }
