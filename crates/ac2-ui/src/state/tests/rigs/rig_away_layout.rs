@@ -437,3 +437,62 @@ fn a_zoom_on_a_pane_of_a_rig_away_is_stored_with_the_shown_rigs_panes() {
         "{freqs:?}"
     );
 }
+
+/// A level zoom on a pane of the screen up showing pupu alone is that screen's, kept as
+/// the screen keeps any pane all of another rig (D5): in the app's layout prefs with the
+/// pane, never in a measurement's layout, the shown rig's (which never holds that pane)
+/// or pupu's. Nothing goes to either rig, and the range is there again after pupu is shown
+/// and the first rig shown back.
+#[test]
+fn a_level_zoom_on_a_pane_pinned_to_a_rig_away_stays_with_the_screen() {
+    let mut t = two_mirrored();
+    // Pupu shown once: its first screen is stored then, not by the switches below.
+    pupu_laid_out(&mut t);
+    let mut now_s = 0.0;
+    let r = t.st.update(Msg::SelectMeas(MeasId(1)), &t.keys);
+    settle_shown(&mut t, &r);
+    let r =
+        t.st.update(Msg::Key(Chord::parse("N").expect("N")), &t.keys);
+    settle_shown(&mut t, &r);
+    let p = t.st.layout.focus;
+    let key = TreeKey::Meas(MeasId(2));
+    let r: Vec<_> = t
+        .drag_drop(DragItem::Row { rig: PUPU, key }, p, None)
+        .into_iter()
+        .map(|q| (RIG, q))
+        .collect();
+    settle_shown(&mut t, &r);
+    assert!(!t.st.pane_ours(p), "the pane is pupu's");
+    for _ in 0..20 {
+        let r = tick(&mut t, &mut now_s);
+        settle_shown(&mut t, &r);
+    }
+    let unset = t.st.operator_levels(p);
+    let mut r = t.st.update(
+        Msg::LevelZoom {
+            pane: p,
+            about_db: None,
+            factor: 0.5,
+        },
+        &t.keys,
+    );
+    for _ in 0..40 {
+        r.extend(tick(&mut t, &mut now_s));
+    }
+    assert!(layout_calls(&r).is_empty(), "{r:?}");
+    let zoomed = t.st.operator_levels(p);
+    assert_ne!(zoomed, unset, "the operator's range on the pane");
+    let kept = |t: &T| {
+        t.st.layout_prefs()
+            .panes
+            .as_ref()
+            .and_then(|l| l.views.iter().find(|v| v.id == p).map(|v| v.levels))
+    };
+    assert_eq!(kept(&t), Some(zoomed), "in the layout prefs, with the pane");
+    for row in [RigRow::Rig(PUPU), RigRow::Rig(RIG)] {
+        let r = pick(&mut t, row);
+        assert!(layout_calls(&r).is_empty(), "{row:?}: {r:?}");
+    }
+    assert_eq!(t.st.operator_levels(p), zoomed);
+    assert_eq!(kept(&t), Some(zoomed));
+}
