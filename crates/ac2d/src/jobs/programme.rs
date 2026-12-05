@@ -65,6 +65,8 @@ pub(crate) struct LevelsPolicy {
     declared: u64,
     /// When `declared` last moved (wall ns): the date of the loudness sources it starts.
     declared_at: u64,
+    /// `reset_seq` when `declared` last moved: the resets after it date those sources too.
+    declared_resets: u64,
     /// Bumped by every change: the stream meters copy the policy for their parts only
     /// when it moved.
     generation: u64,
@@ -113,12 +115,14 @@ impl LevelsPolicy {
             self.inputs = inputs.to_vec();
             self.declared += 1;
             self.declared_at = crate::util::wall_ns();
+            self.declared_resets = self.reset_seq;
             self.generation += 1;
         }
         if self.pairs != pairs {
             self.pairs = pairs.to_vec();
             self.declared += 1;
             self.declared_at = crate::util::wall_ns();
+            self.declared_resets = self.reset_seq;
             self.generation += 1;
         }
     }
@@ -505,6 +509,11 @@ impl Programme {
                 &self.own,
                 p.declared_at,
             );
+            // A reset asked after the declaration covers the sources it started: applied
+            // again in order, it dates them as one meter running all along would.
+            for (_, channels, at) in p.resets.iter().filter(|r| r.0 > p.declared_resets) {
+                self.loudness.reset(channels, *at);
+            }
         }
         self.set_thresholds();
         if self.follow_pairs && !self.pairs_match(&p.pairs) {
@@ -605,6 +614,7 @@ impl Programme {
 /// its carry.
 fn keep_tail(tail: &mut [f32; CARRY], b: &Block, ch: usize) {
     let n = usize::from(b.channels).max(1);
+    debug_assert!(ch < n, "block channel {ch} of {n}");
     let frames = b.data.len() / n;
     let take = frames.min(CARRY);
     tail.copy_within(take.., 0);

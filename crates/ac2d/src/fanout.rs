@@ -16,7 +16,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::time::{Duration, Instant};
 
@@ -240,6 +240,8 @@ pub(crate) struct Queue {
     pub(crate) busy: PassMeter,
     /// The stream's sample rate, to put the audio a pass took in on time.
     pub(crate) rate_hz: AtomicU64,
+    /// The consumer's thread ended (meter workers): found without sending to it.
+    pub(crate) gone: AtomicBool,
 }
 
 /// What the fan-out feeds one job through.

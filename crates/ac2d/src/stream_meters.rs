@@ -10,9 +10,10 @@
 //! that same batch; the frame goes out when every worker has answered, so all its columns
 //! cover the same audio.
 //!
-//! A worker that falls behind by more than [`JOB_QUEUE_S`](crate::fanout::JOB_QUEUE_S) of audio loses batches as a job
-//! does, counted in the same `lost_blocks`; it still answers every cut, with what it metered,
-//! and its detectors see the gap as a jump in the sample index. Its passes and its queue are
+//! A worker that falls behind by more than [`JOB_QUEUE_S`](crate::fanout::JOB_QUEUE_S) of
+//! audio loses batches as a job does, counted in the same `lost_blocks`; it still answers
+//! every cut, with what it metered, and its detectors see the gap as a jump in the sample
+//! index. Its passes and its queue are
 //! the jobs' in the load reading ([`crate::load`]).
 
 use std::collections::VecDeque;
@@ -34,9 +35,10 @@ use crate::load::FanoutLoad;
 /// Inputs one meter worker is given before another is added.
 const WORKER_INPUTS: usize = 16;
 
-/// Frames cut and not yet answered by every worker: a worker is at most [`JOB_QUEUE_S`](crate::fanout::JOB_QUEUE_S) of
-/// audio behind before it loses batches, which is 30 frames at the meter rate. While this
-/// many wait, no frame is cut; the meters keep accumulating into the next one.
+/// Frames cut and not yet answered by every worker: a worker is at most
+/// [`JOB_QUEUE_S`](crate::fanout::JOB_QUEUE_S) of audio behind before it loses batches,
+/// which is 30 frames at the meter rate. While this many wait, no frame is cut; the meters
+/// keep accumulating into the next one.
 const MAX_PENDING: usize = 32;
 
 /// How many meter workers a stream capturing `inputs` gets on a host with `cores`: one per
@@ -158,6 +160,7 @@ fn run(
     waker: &Waker,
 ) {
     let _end_on_exit = queue.busy.ends_on_exit();
+    let _gone_on_exit = GoneOnExit(queue);
     while let Ok(first) = rx.recv() {
         // The pass runs from here to the next wait; its budget is the audio it took in.
         let woke = Instant::now();
@@ -194,6 +197,16 @@ fn run(
         let budget =
             (frames > 0 && rate > 0).then(|| Duration::from_secs_f64(frames as f64 / rate as f64));
         queue.busy.end(woke, Instant::now(), budget);
+    }
+}
+
+/// Marks its worker's queue gone when dropped: on the way out of [`run`], a panic
+/// unwinding included.
+struct GoneOnExit<'a>(&'a Queue);
+
+impl Drop for GoneOnExit<'_> {
+    fn drop(&mut self) {
+        self.0.gone.store(true, Ordering::Release);
     }
 }
 
@@ -326,9 +339,9 @@ pub(crate) struct StreamMeters {
     /// The policy as the last cut gave it to the workers, and its generation.
     snapshot: Option<(u64, Arc<LevelsPolicy>)>,
     assembly: Assembly<Head>,
-    /// A worker's thread ended (a panic, where panics unwind): no frame can carry every
-    /// input again, so none is cut until the stream is opened again.
-    ended: bool,
+    /// The worker whose thread ended first (a panic, where panics unwind): no frame can
+    /// carry every input again, so none is cut until the stream is opened again.
+    ended: Option<usize>,
 }
 
 impl StreamMeters {
@@ -341,7 +354,7 @@ impl StreamMeters {
             policy,
             snapshot: None,
             assembly: Assembly::new(n),
-            ended: false,
+            ended: None,
         }
     }
 
@@ -351,7 +364,7 @@ impl StreamMeters {
     }
 
     pub(crate) fn push(&mut self, b: &Block) {
-        if !self.ended {
+        if self.ended.is_none() {
             self.levels.push(b);
         }
     }
@@ -370,7 +383,17 @@ impl StreamMeters {
         limit: u64,
         fill: bool,
     ) {
-        if self.ended {
+        if self.ended.is_some() {
+            return;
+        }
+        // Read before anything is sent: a worker gone is found even when it is owed
+        // nothing, its queue full and every frame it owes still pending.
+        if let Some(w) = self
+            .feeds
+            .iter()
+            .position(|f| f.queue.gone.load(Ordering::Acquire))
+        {
+            self.end(w);
             return;
         }
         let cut = if self.assembly.room() {
@@ -400,7 +423,7 @@ impl StreamMeters {
             "stream meters stopped: meter worker {w} ended; no levels frames until the \
              stream is opened again"
         );
-        self.ended = true;
+        self.ended = Some(w);
         self.feeds.clear();
         self.assembly.pending.clear();
     }

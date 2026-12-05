@@ -3,8 +3,13 @@ use std::sync::Mutex;
 use ac2_audio::BlockFlags;
 use ac2_proto::model::{DeviceId, InputKind, InputSetup, Pair};
 
+use ac2_proto::topic::Topic;
+use ac2_proto::units::Rev;
+
 use super::*;
+use crate::jobs::pace_tests::Rig;
 use crate::jobs::programme::{Captured, Declared};
+use crate::remote::peer_levels::RemoteRows;
 
 /// Every input in exactly one group, in order, the groups as even as the rule makes them.
 fn assert_cover(g: &[Range<usize>], inputs: usize) {
@@ -62,9 +67,9 @@ fn captured(n: usize) -> Captured {
 
 /// `n` channels of sines, each its own frequency and level, the second of a pair a
 /// phase-shifted copy of the first so the pair's correlation is neither 0 nor 1. Input 6
-/// is a 100 Hz cosine at −6 dBFS, at its crest at every block start (480 samples, 10 ms): a true-peak
-/// detector that met it without the samples before would read the step from silence and
-/// its overshoot.
+/// is a 100 Hz cosine at −6 dBFS, at its crest at every block start (480 samples, 10 ms):
+/// a true-peak detector that met it without the samples before would read the step from
+/// silence and its overshoot.
 fn block(start: u64, frames: u32, n: usize) -> Block {
     let fs = 48_000.0;
     let mut data = Vec::with_capacity(frames as usize * n);
@@ -193,8 +198,14 @@ fn split_meters_read_as_one() {
     );
     run(&mut whole, &mut parts, 10);
     compare(&mut whole, &mut parts);
-    // Every source reset at once is dated alike, whichever worker meters it.
-    p.lock().expect("policy").reset(Vec::new());
+    // A pair declared, then every source reset, before the next frame: all of them,
+    // the new pair too and whichever worker meters each, are dated by the reset.
+    {
+        let mut p = p.lock().expect("policy");
+        let pairs = [pair(5, 0), pair(3, 4), pair(2, 6), pair(1, 7)];
+        p.declare(&inputs, &pairs);
+        p.reset(Vec::new());
+    }
     run(&mut whole, &mut parts, 10);
     let a = compare(&mut whole, &mut parts);
     let since = a.sources[0].since;
@@ -358,4 +369,145 @@ fn a_worker_gone_is_found() {
         deliver(&feeds, Some(&batch), 128, None, 48_000, &load, true),
         Some(1)
     );
+}
+
+/// Stream meters over four inputs on two hand-built feeds, emitting on `rig`'s emitter;
+/// the workers' ends of the feeds come back with them.
+fn stream_meters(rig: &Rig) -> (StreamMeters, Vec<Receiver<MeterMsg>>) {
+    for t in [Topic::StreamLevels, Topic::SourceLevels, Topic::StreamGonio] {
+        rig.subscribe(t);
+    }
+    let (feeds, rxs): (Vec<Feed>, Vec<_>) = (0..2)
+        .map(|_| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let queue = Arc::new(Queue::default());
+            (Feed { tx, queue }, rx)
+        })
+        .unzip();
+    let policy = policy(Vec::new(), Vec::new());
+    (StreamMeters::new(levels(), Workers { feeds, policy }), rxs)
+}
+
+/// A stream's levels over four inputs, nothing remote.
+fn levels() -> StreamLevels {
+    let remote = RemoteRows {
+        inputs: Vec::new(),
+        peers: Arc::default(),
+    };
+    StreamLevels::new(&[0, 1, 2, 3], remote, 48_000, Rev(1), Duration::ZERO)
+}
+
+/// Each worker's readings of frame `seq`, the inputs split as [`groups`] splits four.
+fn parts(seq: u64) -> Vec<Part> {
+    let p = policy(Vec::new(), Vec::new());
+    groups(4, 2)
+        .into_iter()
+        .enumerate()
+        .map(|(worker, own)| {
+            let mut m = Programme::part(captured(4), Declared::Stream, Arc::clone(&p), 0, own, 0);
+            Part {
+                seq,
+                worker,
+                readings: m.take(false),
+            }
+        })
+        .collect()
+}
+
+/// Levels frames the rig's I/O end got since the last call.
+fn levels_frames(rig: &Rig) -> usize {
+    rig.frames()
+        .iter()
+        .filter(|f| {
+            matches!(
+                f.data.topic(),
+                Topic::StreamLevels | Topic::SourceLevels | Topic::StreamGonio
+            )
+        })
+        .count()
+}
+
+/// A worker gone ends the meters once: the frames it owed never go out, nothing more is
+/// cut or sent, and no queue is left for a replay to wait on.
+#[test]
+fn a_worker_gone_stops_the_meters_once() {
+    let rig = Rig::new("meters-gone");
+    let load = FanoutLoad::new(crate::load::test_now());
+    let (mut m, rxs) = stream_meters(&rig);
+    let queues: Vec<Arc<Queue>> = m.feeds.iter().map(|f| Arc::clone(&f.queue)).collect();
+    let batch: Batch = Arc::new(vec![block(0, 480, 4)]);
+    m.push(&batch[0]);
+    m.hand_off(&rig.em, Some(&batch), 480, None, &load, 48_000, true);
+    parts(0).into_iter().for_each(|p| m.answer(&rig.em, p));
+    assert!(levels_frames(&rig) > 0, "a frame of both workers goes out");
+    // Frame 1 is cut, then worker 1 ends before answering it.
+    std::thread::sleep(crate::jobs::meters::meter_period());
+    m.push(&batch[0]);
+    m.hand_off(&rig.em, Some(&batch), 480, None, &load, 48_000, true);
+    assert_eq!(m.assembly.pending.len(), 1);
+    queues[1].gone.store(true, Ordering::Release);
+    m.hand_off(&rig.em, Some(&batch), 480, None, &load, 48_000, true);
+    assert_eq!(m.ended, Some(1));
+    assert_eq!(m.queues().count(), 0);
+    queues[0].gone.store(true, Ordering::Release);
+    m.hand_off(&rig.em, Some(&batch), 480, None, &load, 48_000, true);
+    assert_eq!(m.ended, Some(1), "ended once");
+    // Its answers to frame 1, late: nothing goes out.
+    parts(1).into_iter().for_each(|p| m.answer(&rig.em, p));
+    assert_eq!(levels_frames(&rig), 0);
+    // The workers' feeds are dropped: each gets what was sent before, then the end.
+    for rx in rxs {
+        assert_eq!(rx.try_iter().filter(|msg| msg.cut.is_some()).count(), 2);
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(1))
+                .map(|msg| msg.cut.is_some()),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        );
+    }
+}
+
+/// A worker gone while it is owed nothing (its queue full, every frame it may owe cut and
+/// waiting) is found all the same.
+#[test]
+fn a_worker_gone_is_found_with_nothing_sent() {
+    let rig = Rig::new("meters-gone-idle");
+    let load = FanoutLoad::new(crate::load::test_now());
+    let (mut m, rxs) = stream_meters(&rig);
+    let limit = 48_000;
+    for f in &m.feeds {
+        f.queue.frames.store(limit, Ordering::Release);
+    }
+    let batch: Batch = Arc::new(vec![block(0, 480, 4)]);
+    for _ in 0..MAX_PENDING {
+        let mut l = levels();
+        l.push(&batch[0]);
+        let head = l.cut(&rig.em, None).expect("the first frame goes at once");
+        m.assembly.cut(head);
+    }
+    m.hand_off(&rig.em, Some(&batch), 480, None, &load, limit, true);
+    assert!(rxs.iter().all(|rx| rx.try_recv().is_err()), "nothing sent");
+    assert_eq!(m.ended, None);
+    m.feeds[0].queue.gone.store(true, Ordering::Release);
+    m.hand_off(&rig.em, Some(&batch), 480, None, &load, limit, true);
+    assert_eq!(m.ended, Some(0));
+    assert_eq!(m.queues().count(), 0);
+}
+
+/// A worker's queue reads gone once its thread has ended.
+#[test]
+fn a_worker_ending_marks_its_queue_gone() {
+    let load = FanoutLoad::new(crate::load::test_now());
+    let (answers, _rx) = std::sync::mpsc::channel();
+    let (_sleeper, waker) = ac2_audio::timer::sleeper().expect("sleeper");
+    let p = policy(Vec::new(), Vec::new());
+    let part = Programme::part(captured(2), Declared::Stream, Arc::clone(&p), 0, 0..2, 0);
+    let w = start(vec![part], p, &answers, &waker, 48_000, &load).expect("workers");
+    let queue = Arc::clone(&w.feeds[0].queue);
+    assert!(!queue.gone.load(Ordering::Acquire));
+    drop(w);
+    let until = Instant::now() + Duration::from_secs(5);
+    while !queue.gone.load(Ordering::Acquire) {
+        assert!(Instant::now() < until, "the worker's queue never read gone");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }

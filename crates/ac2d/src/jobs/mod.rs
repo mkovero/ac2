@@ -43,7 +43,7 @@ pub(crate) mod math;
 pub(crate) mod meters;
 mod pace;
 #[cfg(test)]
-mod pace_tests;
+pub(crate) mod pace_tests;
 pub(crate) mod programme;
 pub(crate) mod record;
 pub(crate) mod rta;

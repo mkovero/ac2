@@ -28,17 +28,17 @@ use crate::outbox::{FrameRx, frame_channel};
 const FS: u32 = 48_000;
 const BLOCK: u32 = 256;
 
-pub(super) struct Rig {
+pub(crate) struct Rig {
     /// Keeps the wake-ups' end of the pipe bound.
     _pull: Socket,
     frames: FrameRx,
     env: JobEnv,
-    pub(super) em: Emitter,
+    pub(crate) em: Emitter,
     _ctx: Context,
 }
 
 impl Rig {
-    pub(super) fn new(name: &str) -> Self {
+    pub(crate) fn new(name: &str) -> Self {
         let ctx = Context::new().expect("context");
         let endpoint = format!("inproc://pace-{name}");
         let pull = ctx.socket(SocketType::Pull).expect("pull");
@@ -64,7 +64,7 @@ impl Rig {
         }
     }
 
-    pub(super) fn subscribe(&self, t: Topic) {
+    pub(crate) fn subscribe(&self, t: Topic) {
         self.env.interest.subscribe(&t.to_bytes());
     }
 
@@ -73,7 +73,7 @@ impl Rig {
     }
 
     /// Frames that reached the I/O end since the last call.
-    pub(super) fn frames(&self) -> Vec<Frame> {
+    pub(crate) fn frames(&self) -> Vec<Frame> {
         let mut out = Vec::new();
         while let Ok(f) = self.frames.recv_timeout(Duration::from_millis(20)) {
             out.push(f.to_frame().expect("frame"));
