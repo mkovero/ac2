@@ -24,7 +24,7 @@ impl AppState {
         let making = self.rig.due.pane_on_create.is_some()
             || self.rig.due.split_on_create.is_some()
             || self.rig.pending.stack.is_some()
-            || self.rig.due.made_away.is_some();
+            || self.rig.due.away.iter().any(|a| matches!(a, Away::Made(_)));
         if self.pane_auto
             && !making
             && self.pane_ours(self.layout.focus)

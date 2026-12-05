@@ -345,21 +345,70 @@ impl AppState {
     /// screen of its own (and its panes its own), a walk in its pane, a window. True when a
     /// measurement made took the screen.
     pub(super) fn open_made_away(&mut self, out: &mut Vec<Request>) -> bool {
-        let made = self.rig.due.made_away.take();
-        if let Some(m) = made {
-            // The own panes are the new one's: a layout held for the ones before is not
-            // theirs to show.
-            self.rig.due.theirs_on_show = false;
-            self.open_made_screen(m, out);
-            self.own_made(m);
-        }
-        if let Some(w) = self.rig.due.walk_away.take() {
-            self.open_walk_pane(w);
+        let mut made = false;
+        for a in std::mem::take(&mut self.rig.due.away) {
+            match a {
+                Away::Made(m) => {
+                    // The own panes are the new one's: a layout held for the ones before is
+                    // not theirs to show.
+                    self.rig.due.theirs_on_show = false;
+                    self.open_made_screen(m, out);
+                    self.own_made(m);
+                    made = true;
+                }
+                Away::Walk(w) => self.open_walk_pane(w),
+            }
+            // Listed by now: stored before the next one takes the screen, as the panes of
+            // each were its own while they were up.
+            self.made_listed(out);
         }
         self.made_listed(out);
         self.open_sessions_when_empty(out);
         self.choose_first();
-        made.is_some()
+        made
+    }
+
+    /// A new mirror (`before`: the measurements and walks the last one listed; `reborn`:
+    /// another daemon, numbering afresh): what this app made and still waits on that the
+    /// daemon no longer has (deleted by another client, gone with a restart) is dropped
+    /// with what hangs on it, so no pane is opened on, or a layout stored for, an id that
+    /// names nothing or something else.
+    pub(super) fn drop_gone_made(
+        &mut self,
+        before: &BTreeSet<MeasId>,
+        walks_before: &BTreeSet<ac2_proto::units::WalkId>,
+        reborn: bool,
+    ) {
+        let gone =
+            |st: &Self, id: MeasId| reborn || (before.contains(&id) && st.meas(id).is_none());
+        let walk_gone =
+            |st: &Self, id| reborn || (walks_before.contains(&id) && st.walk(id).is_none());
+        let away = std::mem::take(&mut self.rig.due.away);
+        self.rig.due.away = away
+            .into_iter()
+            .filter(|a| match *a {
+                Away::Made(m) => !gone(self, m.meas),
+                Away::Walk(w) => !walk_gone(self, w),
+            })
+            .collect();
+        for p in [
+            self.rig.pending.select,
+            self.rig.pending.stack,
+            self.rig.pending.own_layout,
+        ] {
+            if p.is_some_and(|id| gone(self, id)) {
+                let pending = &mut self.rig.pending;
+                for q in [
+                    &mut pending.select,
+                    &mut pending.stack,
+                    &mut pending.own_layout,
+                ] {
+                    if *q == p {
+                        *q = None;
+                    }
+                }
+            }
+        }
     }
 }
 

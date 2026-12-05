@@ -468,7 +468,9 @@ impl AppState {
             }
         }
         self.follow_rig_ids(&ids);
-        self.close_duplicates();
+        let shown = self.close_duplicates();
+        let slot = self.rig.slot;
+        out.extend(shown.into_iter().map(|q| (slot, q)));
         self.settle_pins();
         // The stage view draws no bar: whatever led into it (W, F, undo, a layout
         // restored), a field or menu of the bar left open there would take the keys unseen.
@@ -523,8 +525,14 @@ impl AppState {
     }
 
     /// Closes each rig that said hello as one already held: the same daemon reached twice.
-    fn close_duplicates(&mut self) {
-        self.show_held_for_duplicate();
+    /// Returns the requests of the rig now shown, if the held one took its place.
+    fn close_duplicates(&mut self) -> Vec<Request> {
+        let mut shown = Vec::new();
+        self.show_held_for_duplicate(&mut shown);
+        // Made after the message's own requests were finished: finished here.
+        self.finish_requests(&mut shown, 0);
+        // The message's panes were compared already; the next one starts from these.
+        self.others.switch_watch = None;
         let dups: Vec<u32> = self
             .rigs()
             .filter(|r| r.duplicate.is_some())
@@ -540,6 +548,7 @@ impl AppState {
             ));
             self.others.closing.push(r);
         }
+        shown
     }
 
     /// The rig shown said hello as one held in the background (the same daemon, reached at
@@ -547,7 +556,7 @@ impl AppState {
     /// link goes the way of any other duplicate. Left shown, its hello is never taken and it
     /// says "connecting" for good while its link runs. Waits while a window is open: the
     /// window acts on the rig it opened on.
-    fn show_held_for_duplicate(&mut self) {
+    fn show_held_for_duplicate(&mut self, out: &mut Vec<Request>) {
         let Some(held) = self.rig.duplicate else {
             return;
         };
@@ -568,15 +577,7 @@ impl AppState {
         // The screen shown is the one the operator set up; one kept for the held rig is
         // superseded by it.
         self.others.screens.remove(&held);
-        let unpin = |l: &mut Layout| {
-            for v in l.views.values_mut() {
-                if v.rig == PaneRig::Rig(held) {
-                    v.rig = PaneRig::Active;
-                }
-            }
-        };
-        unpin(&mut self.layout);
-        self.history.layouts_mut(unpin);
+        self.now_shown(false, out);
     }
 
     /// Shows rig `to`: its windows and keys are the operator's, and its screen is the one
@@ -647,9 +648,20 @@ impl AppState {
         };
         self.others.screens.insert(from, left);
         self.show_screen_freq(freq);
+        self.now_shown(first_time, out);
+    }
+
+    /// The rig in `rig` has just become the one shown, its screen up (`first_time`: a
+    /// screen of one empty pane, it had none): every way a rig comes on screen ends here.
+    /// Its panes on that screen follow the rig shown; what its own answers opened while it
+    /// was in the background comes now ([`Self::open_made_away`]), else a first screen is
+    /// due; a layout another client gave its own panes meanwhile goes up; and what the rest
+    /// of the message does to the panes is compared with them as they are now.
+    fn now_shown(&mut self, first_time: bool, out: &mut Vec<Request>) {
+        let id = self.rig.id;
         let unpin = |l: &mut Layout| {
             for v in l.views.values_mut() {
-                if v.rig == PaneRig::Rig(to) {
+                if v.rig == PaneRig::Rig(id) {
                     v.rig = PaneRig::Active;
                 }
             }

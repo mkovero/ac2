@@ -307,7 +307,7 @@ impl AppState {
         // A rig in the background: the screen up is another rig's, its pane opens with its
         // own screen.
         if self.others.visiting.is_some() {
-            self.rig.due.walk_away = Some(w.id);
+            self.rig.due.away.push(Away::Walk(w.id));
         } else {
             self.open_walk_pane(w.id);
         }

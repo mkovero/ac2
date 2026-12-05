@@ -39,16 +39,23 @@ pub(crate) struct Due {
     pub(super) row_curve: Option<RowCurve>,
     /// What was sent under this app's stimulus lease and is not yet answered.
     pub(super) lease: super::stim_lease::LeaseBook,
-    /// A measurement this app made, created while the rig was in the background (the switch
-    /// came before the daemon's answer): the screen up is another rig's, so the screen it
-    /// opens on, and its being the own panes' one, wait for the rig to be shown.
-    pub(super) made_away: Option<Made>,
-    /// A walk this app started, created while the rig was in the background: its pane opens
-    /// when the rig is shown.
-    pub(super) walk_away: Option<ac2_proto::units::WalkId>,
+    /// What this app made whose creation was answered while the rig was in the background
+    /// (the switch came before the daemon's answer), in the order answered: the screen up is
+    /// another rig's, so each opens on the rig's own screen when it is shown, one after the
+    /// other as they would have had it stayed shown ([`AppState::open_made_away`]).
+    pub(super) away: Vec<Away>,
 }
 
-/// A measurement this app made, as its creation opens it ([`AppState::open_made`]).
+/// Something this app made, answered while its rig was in the background.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Away {
+    /// A measurement: its screen of its own, its panes its own.
+    Made(Made),
+    /// A walk: its pane.
+    Walk(ac2_proto::units::WalkId),
+}
+
+/// A measurement this app made, as its creation opens it ([`AppState::open_made_screen`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Made {
     pub(super) meas: MeasId,

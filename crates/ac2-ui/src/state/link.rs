@@ -107,6 +107,10 @@ impl AppState {
                     .daemon()
                     .map(|s| s.traces.iter().map(|t| t.id).collect())
                     .unwrap_or_default();
+                let walks_before: BTreeSet<_> = self
+                    .daemon()
+                    .map(|s| s.walks.iter().map(|w| w.id).collect())
+                    .unwrap_or_default();
                 self.rig.mirror = Some(v);
                 if reborn {
                     // Another daemon holds no lease of this app's, nor any run it set up.
@@ -161,6 +165,8 @@ impl AppState {
                     self.rig.stimulus.stopped_unmirrored = false;
                     self.rig.stimulus.stop_rev = None;
                 }
+                let before: BTreeSet<MeasId> = names.keys().copied().collect();
+                self.drop_gone_made(&before, &walks_before, reborn);
                 let ids: Vec<MeasId> = self.measurements().iter().map(|m| m.id).collect();
                 if let Some(p) = self.rig.pending.select
                     && ids.contains(&p)
@@ -336,7 +342,7 @@ impl AppState {
                 self.rig.collapsed.remove(&TraceOwner::Meas { meas: m.id });
                 self.rig.pending.select = Some(m.id);
                 if away {
-                    self.rig.due.made_away = Some(made);
+                    self.rig.due.away.push(Away::Made(made));
                 } else {
                     self.own_made(made);
                 }
@@ -443,6 +449,18 @@ impl AppState {
                 "{name}: no delay estimate ({})",
                 ac2_scene::finding::no_estimate_reasons(reasons)
             )),
+            // A pinned pane of a rig in the background: the list is a window, and a window
+            // acts on the rig shown. Said, as a key on that pane opening one is, never
+            // dropped unseen.
+            (DelayOutcome::Ambiguous { .. }, DelayPick::FirstArrival)
+                if self.others.visiting.is_some() =>
+            {
+                let rig = self.rig_label(&self.rig);
+                self.warn(format!(
+                    "{name}: the first arrival is ambiguous — {}",
+                    ac2_scene::chrome::rig_window_elsewhere(&rig)
+                ));
+            }
             (DelayOutcome::Ambiguous { .. }, DelayPick::FirstArrival) => {
                 self.overlay = Overlay::DelayPick(Box::new(DelayChoice {
                     meas,
@@ -863,6 +881,9 @@ impl RigState {
         self.forget_layout_calls();
         self.pending.select = None;
         self.pending.stack = None;
+        self.pending.own_layout = None;
+        // What was made and not yet shown: the daemon reached next may number afresh.
+        self.due.away.clear();
         self.mirror = None;
         self.data = None;
         self.capturing = 0;
