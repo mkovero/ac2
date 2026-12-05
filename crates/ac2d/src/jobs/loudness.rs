@@ -3,6 +3,8 @@
 //! follows the declared kinds and pairs; a source keeps its state while it stays in the
 //! set, so editing one pair does not restart another's integrated loudness.
 
+use std::ops::Range;
+
 use ac2_core::loudness::{LoudnessMeter, supports_rate};
 use ac2_core::ppm::dbtp;
 use ac2_proto::cal;
@@ -12,6 +14,8 @@ use ac2_proto::units::{Db, Dbtp, Lufs, Seconds, WallNs};
 
 struct Source {
     source: LoudnessSource,
+    /// Its place among the stream's sources, which a frame keeps.
+    order: usize,
     /// Metered positions of the source's channels; `n` of them are used.
     at: [usize; 2],
     n: usize,
@@ -35,14 +39,16 @@ impl Loudness {
         }
     }
 
-    /// Makes the sources those of `inputs` and `pairs` over the metered `channels`: a source
-    /// still in the set keeps its meter, a new one starts afresh at `now` with its sub-block
-    /// grid at the next block metered. No sources at a rate BS.1770 is not defined for here.
+    /// Makes the sources those of `inputs` and `pairs` over the captured `channels` whose
+    /// first input is at a position in `own`: a source still in the set keeps its meter, a
+    /// new one starts afresh at `now` with its sub-block grid at the next block metered. No
+    /// sources at a rate BS.1770 is not defined for here.
     pub(super) fn declare(
         &mut self,
         inputs: &[InputSetup],
         pairs: &[Pair],
         channels: &[u16],
+        own: &Range<usize>,
         now: u64,
     ) {
         let wanted = if supports_rate(self.sample_rate) {
@@ -51,12 +57,21 @@ impl Loudness {
             Vec::new()
         };
         let mut old = std::mem::take(&mut self.sources);
-        for source in wanted {
-            if let Some(i) = old.iter().position(|s| s.source == source) {
-                self.sources.push(old.swap_remove(i));
+        let pos = |ch: u16| channels.iter().position(|&c| c == ch);
+        for (order, source) in wanted.into_iter().enumerate() {
+            let first = match source {
+                LoudnessSource::Pair { left, .. } => left,
+                LoudnessSource::Input { channel } => channel,
+            };
+            if !pos(first).is_some_and(|m| own.contains(&m)) {
                 continue;
             }
-            let pos = |ch: u16| channels.iter().position(|&c| c == ch);
+            if let Some(i) = old.iter().position(|s| s.source == source) {
+                let mut s = old.swap_remove(i);
+                s.order = order;
+                self.sources.push(s);
+                continue;
+            }
             let (at, n) = match source {
                 LoudnessSource::Pair { left, right } => match (pos(left), pos(right)) {
                     (Some(l), Some(r)) => ([l, r], 2),
@@ -76,6 +91,7 @@ impl Loudness {
             };
             self.sources.push(Source {
                 source,
+                order,
                 at,
                 n,
                 meter,
@@ -127,6 +143,11 @@ impl Loudness {
                 since: WallNs(s.since),
             })
             .collect()
+    }
+
+    /// Each source's place among the stream's; the sources of [`Self::readings`], in order.
+    pub(super) fn orders(&self) -> Vec<usize> {
+        self.sources.iter().map(|s| s.order).collect()
     }
 
     pub(super) fn readings(&self) -> Vec<SourceLoudness> {

@@ -1,0 +1,270 @@
+use std::sync::Mutex;
+
+use ac2_audio::BlockFlags;
+use ac2_proto::model::{DeviceId, InputKind, InputSetup, Pair};
+
+use super::*;
+use crate::jobs::programme::{Captured, Declared};
+
+/// Every input in exactly one group, in order, the groups as even as the rule makes them.
+fn assert_cover(g: &[Range<usize>], inputs: usize) {
+    let mut at = 0;
+    for r in g {
+        assert_eq!(r.start, at, "{g:?}");
+        at = r.end;
+    }
+    assert_eq!(at, inputs, "{g:?}");
+}
+
+#[test]
+fn inputs_split_evenly_and_keep_neighbouring_pairs_together() {
+    // 64 inputs on this kind of host: four workers of sixteen.
+    let g = groups(64, worker_count(64, 12));
+    assert_eq!(g, [0..16, 16..32, 32..48, 48..64]);
+    // On four cores, three workers: even sizes, the last one shorter.
+    assert_eq!(worker_count(64, 4), 3);
+    let g = groups(64, 3);
+    assert_eq!(g, [0..22, 22..44, 44..64]);
+    // Few inputs still get two workers; two inputs are one pair, one group.
+    assert_eq!(worker_count(8, 12), 2);
+    assert_eq!(groups(8, 2), [0..4, 4..8]);
+    assert_eq!(groups(4, 2), [0..2, 2..4]);
+    assert_eq!(groups(2, 2), vec![0..2; 1]);
+    assert_eq!(groups(1, 2), vec![0..1; 1]);
+    // Two cores or one: still two workers, the scheduler shares the core.
+    assert_eq!(worker_count(64, 1), 2);
+    for n in [3, 5, 7, 10, 17, 33, 63, 64, 100] {
+        for cores in [1, 2, 4, 8, 64] {
+            let g = groups(n, worker_count(n, cores));
+            assert_cover(&g, n);
+            assert!(g.iter().all(|r| !r.is_empty()), "{n}: {g:?}");
+            // Every group but the last starts on an even input: 1/2, 3/4, … stay together.
+            assert!(g.iter().all(|r| r.start % 2 == 0), "{n}: {g:?}");
+        }
+    }
+    assert_eq!(groups(0, 2), vec![0..0; 1]);
+}
+
+fn policy(inputs: Vec<InputSetup>, pairs: Vec<Pair>) -> SharedPolicy {
+    let mut p = LevelsPolicy::default();
+    p.declare(&inputs, &pairs);
+    Arc::new(Mutex::new(p))
+}
+
+fn captured(n: usize) -> Captured {
+    Captured {
+        idx: (0..n).collect(),
+        channels: (0..n).map(|c| c as u16).collect(),
+        device: DeviceId("fake".into()),
+        sample_rate: 48_000,
+    }
+}
+
+/// `n` channels of sines, each its own frequency and level, the second of a pair a
+/// phase-shifted copy of the first so the pair's correlation is neither 0 nor 1.
+fn block(start: u64, frames: u32, n: usize) -> Block {
+    let fs = 48_000.0;
+    let mut data = Vec::with_capacity(frames as usize * n);
+    for i in 0..frames {
+        let t = (start + u64::from(i)) as f64 / fs;
+        for c in 0..n {
+            let f = 100.0 * (1 + c / 2) as f64;
+            let amp = 0.5 / (1 + c / 2) as f64;
+            let phase = if c % 2 == 1 { 0.7 } else { 0.0 };
+            data.push((amp * (std::f64::consts::TAU * f * t + phase).sin()) as f32);
+        }
+    }
+    Block::new(start, frames, n as u16, BlockFlags::NONE, 0, data)
+}
+
+/// The parts of a split, read and put together, read exactly as one meter over every
+/// input: the inputs, the pairs (one of them across two groups) and the loudness sources
+/// in the stream's order, and a reset of one input reaching only it.
+#[test]
+fn split_meters_read_as_one() {
+    let n = 6;
+    let line = |channel| InputSetup {
+        channel,
+        kind: InputKind::Line,
+        pair: None,
+    };
+    let pair = |left, right| Pair {
+        left,
+        right,
+        name: None,
+    };
+    // Both pairs span the two groups, one each way, and are declared against the groups'
+    // order: the frame keeps the declaration's order, not the workers'.
+    let pairs = vec![pair(5, 0), pair(3, 4)];
+    let p = policy((0..6).map(line).collect(), pairs);
+    let mut whole = Programme::new(captured(n), Declared::Stream, Arc::clone(&p), 1);
+    let g = groups(n, 2);
+    assert_eq!(g, [0..4, 4..6]);
+    let mut parts: Vec<Programme> = g
+        .into_iter()
+        .map(|own| Programme::part(captured(n), Declared::Stream, Arc::clone(&p), 1, own))
+        .collect();
+    let mut start = 0;
+    let mut run = |whole: &mut Programme, parts: &mut [Programme], blocks: u32| {
+        for _ in 0..blocks {
+            let b = block(start, 480, n);
+            whole.push(&b);
+            parts.iter_mut().for_each(|m| m.push(&b));
+            start += 480;
+        }
+    };
+    let compare = |whole: &mut Programme, parts: &mut [Programme]| {
+        let snapshot = p.lock().expect("policy").clone();
+        let a = whole.take(false);
+        let b = Readings::merge(parts.iter_mut().map(|m| m.take_with(&snapshot, false)))
+            .expect("parts");
+        assert_eq!(a.ballistic, b.ballistic);
+        assert_eq!(a.ppm, b.ppm);
+        assert_eq!(a.true_peak, b.true_peak);
+        assert_eq!(a.max, b.max);
+        assert_eq!(a.overs, b.overs);
+        assert_eq!(a.reads, b.reads);
+        assert_eq!(a.faces, b.faces);
+        assert_eq!(a.pairs, b.pairs);
+        assert_eq!(a.pair_levels, b.pair_levels);
+        let src = |r: &Readings| r.sources.iter().map(|s| s.source).collect::<Vec<_>>();
+        assert_eq!(src(&a), src(&b));
+        assert_eq!(a.loudness, b.loudness);
+        a
+    };
+    // Two seconds: the loudness windows fill.
+    run(&mut whole, &mut parts, 200);
+    let a = compare(&mut whole, &mut parts);
+    assert_eq!(a.ppm.len(), n);
+    assert_eq!(a.pairs.len(), 2);
+    assert_eq!((a.pairs[0].left, a.pairs[1].left), (5, 3));
+    // Pairs first, then the unpaired inputs: 1 and 2.
+    assert_eq!(a.sources.len(), 4);
+    assert!(a.loudness.iter().all(|l| l.momentary.0.is_finite()));
+    p.lock().expect("policy").reset(vec![2]);
+    run(&mut whole, &mut parts, 10);
+    compare(&mut whole, &mut parts);
+}
+
+/// One reading of a single input, its PPM column `ppm`.
+fn readings(ppm: f32) -> Readings {
+    let p = policy(Vec::new(), Vec::new());
+    let mut m = Programme::new(captured(1), Declared::Stream, p, 0);
+    let mut r = m.take(false);
+    r.ppm[0] = ppm;
+    r
+}
+
+/// Answers coming in any order make frames in cut order, each of the parts cut with it.
+#[test]
+fn a_frame_goes_out_whole_and_in_order() {
+    let mut a: Assembly<&str> = Assembly::new(2);
+    let s0 = a.cut("first");
+    let s1 = a.cut("second");
+    let answer = |a: &mut Assembly<&str>, seq: u64, worker: usize| {
+        a.answer(Part {
+            seq,
+            worker,
+            readings: readings((seq * 10 + worker as u64) as f32),
+        });
+    };
+    answer(&mut a, s1, 1);
+    answer(&mut a, s0, 1);
+    assert!(
+        a.ready().is_none(),
+        "worker 0 has not answered the first frame"
+    );
+    answer(&mut a, s1, 0);
+    assert!(a.ready().is_none(), "the second frame waits for the first");
+    answer(&mut a, s0, 0);
+    let (h, r) = a.ready().expect("first frame");
+    assert_eq!((h, r.ppm), ("first", vec![0.0, 1.0]));
+    let (h, r) = a.ready().expect("second frame");
+    assert_eq!((h, r.ppm), ("second", vec![10.0, 11.0]));
+    assert!(a.ready().is_none());
+    // An answer to a frame already gone is ignored.
+    answer(&mut a, s0, 0);
+    assert!(a.pending.is_empty());
+}
+
+/// A worker that has more queued than the bound loses the batch, counted; it still gets
+/// the cut, so the frame waiting on it goes out.
+#[test]
+fn a_worker_behind_loses_batches_counted_and_still_answers() {
+    let load = FanoutLoad::new(crate::load::test_now());
+    let (tx_a, rx_a) = std::sync::mpsc::channel();
+    let (tx_b, rx_b) = std::sync::mpsc::channel();
+    let feeds = [
+        Feed {
+            tx: tx_a,
+            queue: Arc::new(Queue::default()),
+        },
+        Feed {
+            tx: tx_b,
+            queue: Arc::new(Queue::default()),
+        },
+    ];
+    let limit = 1000;
+    // Worker b is behind: 900 frames queued, a batch of 256 would pass the bound.
+    feeds[1].queue.frames.store(900, Ordering::SeqCst);
+    let batch: Batch = Arc::new(vec![block(0, 128, 2), block(128, 128, 2)]);
+    let cut = Cut {
+        seq: 7,
+        gonio: false,
+        policy: Arc::new(LevelsPolicy::default()),
+    };
+    deliver(&feeds, Some(&batch), 256, Some(&cut), limit, &load, true);
+    assert_eq!(load.lost_blocks.load(Ordering::Relaxed), 2);
+    let a = rx_a.try_recv().expect("worker a fed");
+    assert!(a.batch.is_some());
+    assert_eq!(a.cut.map(|c| c.seq), Some(7));
+    assert_eq!(feeds[0].queue.frames.load(Ordering::SeqCst), 256);
+    let b = rx_b.try_recv().expect("worker b still gets the cut");
+    assert!(b.batch.is_none());
+    assert_eq!(b.cut.map(|c| c.seq), Some(7));
+    assert_eq!(feeds[1].queue.frames.load(Ordering::SeqCst), 900);
+    // Without a cut, a worker without room gets nothing at all.
+    deliver(&feeds, Some(&batch), 256, None, limit, &load, true);
+    assert_eq!(load.lost_blocks.load(Ordering::Relaxed), 4);
+    assert!(rx_b.try_recv().is_err());
+    assert!(rx_a.try_recv().is_ok());
+    let r = load.read(crate::load::test_now());
+    assert_eq!(r.queue, Some(1.0), "the fullest queue is full");
+}
+
+/// A worker meters its batches, answers each cut with the readings since the last, and
+/// ends when its feed is dropped.
+#[test]
+fn a_worker_answers_each_cut() {
+    let load = FanoutLoad::new(crate::load::test_now());
+    let (answers, rx) = std::sync::mpsc::channel();
+    let (_sleeper, waker) = ac2_audio::timer::sleeper().expect("sleeper");
+    let p = policy(Vec::new(), Vec::new());
+    let parts = vec![
+        Programme::part(captured(2), Declared::Stream, Arc::clone(&p), 0, 0..2),
+        Programme::part(captured(2), Declared::Stream, Arc::clone(&p), 0, 2..2),
+    ];
+    let w = start(parts, Arc::clone(&p), &answers, &waker, 48_000, &load).expect("workers");
+    let snapshot = Arc::new(p.lock().expect("policy").clone());
+    let batch: Batch = Arc::new(vec![block(0, 480, 2)]);
+    let cut = Cut {
+        seq: 0,
+        gonio: false,
+        policy: snapshot,
+    };
+    deliver(&w.feeds, Some(&batch), 480, Some(&cut), 48_000, &load, true);
+    let mut got: Vec<Part> = (0..2)
+        .map(|_| rx.recv_timeout(Duration::from_secs(5)).expect("answer"))
+        .collect();
+    got.sort_by_key(|p| p.worker);
+    assert_eq!(got[0].readings.ppm.len(), 2);
+    assert!(
+        got[0].readings.true_peak[0] > -7.0,
+        "{:?}",
+        got[0].readings.true_peak
+    );
+    assert!(got[1].readings.ppm.is_empty());
+    drop(answers);
+    drop(w);
+    assert!(rx.recv_timeout(Duration::from_secs(5)).is_err());
+}

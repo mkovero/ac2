@@ -11,7 +11,8 @@
 //! Per-channel block statistics (sum of squares, peak) are computed once, when a block is
 //! popped, and travel with it: the running levels for `cal.spl`, the stream meters
 //! published from here, and every job's own meters all read them instead of rescanning
-//! the samples. The fan-out also watches for configuration changes.
+//! the samples. The stream's programme meters take each batch on workers of their own
+//! ([`crate::stream_meters`]). The fan-out also watches for configuration changes.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -31,7 +32,6 @@ use crate::capture_clock::CaptureClock;
 use crate::control::ControlMsg;
 use crate::hop_wake::{HopWake, WakeLog, in_by, next_frame_end, schedule};
 use crate::jobs::meters::{StreamLevels, meter_period};
-use crate::jobs::programme::Programme;
 use crate::jobs::{Emitter, JobEnv, JobMsg};
 use crate::load::{FanoutLoad, PassMeter};
 use crate::remote::ColumnMarks;
@@ -40,6 +40,7 @@ use crate::remote::peer_levels::RemoteRows;
 use crate::remote::standing::{LocalClock, LocalMark};
 use crate::remote::tap::SourceTap;
 use crate::stamp_trace::StampTrace;
+use crate::stream_meters::{Part, StreamMeters, Workers};
 use crate::time_base::TimeBase;
 use crate::util::wall_ns;
 
@@ -277,10 +278,13 @@ pub(crate) enum FanoutMsg {
         /// The remote inputs, their rows read from their rigs' own meters.
         remote: RemoteRows,
         config_rev: Rev,
-        programme: Box<Programme>,
+        /// The programme meters' workers.
+        workers: Workers,
         /// Where this rig's own timing mark goes for the links to other rigs.
         local: Arc<LocalClock>,
     },
+    /// A meter worker's readings of a frame.
+    MeterPart(Part),
     Stop,
 }
 
@@ -288,14 +292,16 @@ pub(crate) enum FanoutMsg {
 pub(crate) struct Fanout {
     tx: Sender<FanoutMsg>,
     /// Ends the thread's sleep between hand-offs, so a message is handled at once.
-    waker: Waker,
+    pub(crate) waker: Waker,
     thread: Option<std::thread::JoinHandle<()>>,
     pub(crate) meters: Arc<InputMeters>,
     /// One past the newest captured sample.
     pub(crate) latest: Arc<AtomicU64>,
     /// How busy the fan-out and its jobs are, and what they lost.
     pub(crate) load: Arc<FanoutLoad>,
-    sample_rate: u32,
+    pub(crate) sample_rate: u32,
+    /// Where the meter workers answer.
+    pub(crate) answers: Sender<Part>,
 }
 
 /// The capture clock is measured over the last minute of stamps (`docs/design/multi-rig.md`
@@ -414,6 +420,7 @@ impl Fanout {
         let bursts = BurstDetector::new(n.sample_rate, crate::burst::label(n));
         let sample_rate = n.sample_rate;
         let (tx, rx) = std::sync::mpsc::channel();
+        let (answers, parts) = std::sync::mpsc::channel();
         let (sleeper, waker) = ac2_audio::timer::sleeper()?;
         let meters = Arc::new(InputMeters::new(channels));
         let latest = Arc::new(AtomicU64::new(0));
@@ -439,7 +446,7 @@ impl Fanout {
                 // audio scheduling there instead.
                 let _pro_audio = ac2_audio::timer::pro_audio_thread()
                     .inspect_err(|e| tracing::warn!("no MMCSS audio scheduling: {e}"));
-                let wait = Wait { rx, sleeper };
+                let wait = Wait { rx, parts, sleeper };
                 run(stream, &wait, &cfg, &to_control, &m, &l, bursts);
             })?;
         Ok(Self {
@@ -450,6 +457,7 @@ impl Fanout {
             latest,
             load,
             sample_rate,
+            answers,
         })
     }
 
@@ -496,14 +504,14 @@ impl Fanout {
         self.send(FanoutMsg::Then(f));
     }
 
-    /// Starts publishing the stream input meters.
+    /// Starts publishing the stream input meters, the programme meters on `workers`.
     pub(crate) fn start_levels(
         &self,
         env: JobEnv,
         input_map: Vec<u16>,
         remote: RemoteRows,
         config_rev: Rev,
-        programme: Programme,
+        workers: Workers,
         local: Arc<LocalClock>,
     ) {
         self.send(FanoutMsg::Levels {
@@ -511,7 +519,7 @@ impl Fanout {
             input_map,
             remote,
             config_rev,
-            programme: Box::new(programme),
+            workers,
             local,
         });
     }
@@ -539,6 +547,8 @@ impl Drop for Fanout {
 /// on time (see [`ac2_audio::timer`]).
 struct Wait {
     rx: Receiver<FanoutMsg>,
+    /// The meter workers' readings, handed on as [`FanoutMsg::MeterPart`].
+    parts: Receiver<Part>,
     sleeper: Sleeper,
 }
 
@@ -551,6 +561,9 @@ impl Wait {
                 Ok(m) => return Some(m),
                 Err(TryRecvError::Disconnected) => return Some(FanoutMsg::Stop),
                 Err(TryRecvError::Empty) => {}
+            }
+            if let Ok(p) = self.parts.try_recv() {
+                return Some(FanoutMsg::MeterPart(p));
             }
             if Instant::now() >= deadline {
                 return None;
@@ -590,7 +603,7 @@ fn run(
     let mut tap: Option<Box<SourceTap>> = None;
     let mut joiner: Option<Box<Joiner>> = None;
     let mut ms: Vec<(f64, f64)> = vec![(0.0, 0.0); meters.ms.len()];
-    let mut levels: Option<(StreamLevels, Emitter)> = None;
+    let mut levels: Option<(StreamMeters, Emitter)> = None;
     // This rig's timing (`remote::standing`): continuity breaks so far, the newest stamped
     // block, and the cell the links read it from.
     let mut breaks = 0u64;
@@ -658,7 +671,7 @@ fn run(
                     input_map,
                     remote,
                     config_rev,
-                    programme,
+                    workers,
                     local,
                 } => match Emitter::connect(env) {
                     Ok(em) => {
@@ -668,13 +681,17 @@ fn run(
                             cfg.sample_rate,
                             config_rev,
                             meter_early,
-                            *programme,
                         );
-                        levels = Some((l, em));
+                        levels = Some((StreamMeters::new(l, workers), em));
                         local_clock = Some(local);
                     }
                     Err(e) => tracing::error!("cannot start the stream meters: {e}"),
                 },
+                FanoutMsg::MeterPart(p) => {
+                    if let Some((l, em)) = &mut levels {
+                        l.answer(em, p);
+                    }
+                }
                 FanoutMsg::Stop => {
                     if let Some(c) = &local_clock {
                         c.set(None);
@@ -695,10 +712,12 @@ fn run(
         // Lossless: pop no more than the fullest consumer has room for, counting the next
         // block at the largest size the stream delivers.
         let room = cfg.lossless.and_then(|_| {
+            let meters = levels.iter().flat_map(|(l, _)| l.queues());
             jobs.values()
-                .map(|f| {
-                    consumer_limit(&f.queue, queue_limit)
-                        .saturating_sub(f.queue.frames.load(Ordering::Acquire))
+                .map(|f| &*f.queue)
+                .chain(meters)
+                .map(|q| {
+                    consumer_limit(q, queue_limit).saturating_sub(q.frames.load(Ordering::Acquire))
                 })
                 .min()
         });
@@ -810,9 +829,9 @@ fn run(
             }));
         }
         stamp_arrivals(&mut batch, cfg.rate);
-        // The jobs first: a frame waits on its job, the meters below on nothing, and they
-        // cost the fan-out more per block than anything else here.
-        let handed: Option<Batch> = (!batch.is_empty() && !jobs.is_empty()).then(|| {
+        // The jobs first: a frame waits on its job, the meters below on nothing.
+        let fed = !jobs.is_empty() || levels.is_some();
+        let handed: Option<Batch> = (!batch.is_empty() && fed).then(|| {
             let b: Batch = Arc::new(std::mem::take(&mut batch));
             // A replay pops only what every job has room for: its queues cannot lose audio,
             // so their fill is back pressure, not load.
@@ -820,7 +839,7 @@ fn run(
             deliver(&mut jobs, &b, frames, queue_limit, &cfg.load, fill);
             b
         });
-        if took_frame && handed.is_some() {
+        if took_frame && handed.is_some() && !jobs.is_empty() {
             wake_log.handed(now.elapsed());
         }
         let blocks: &[Block] = handed.as_deref().map_or(&batch, |b| b);
@@ -855,12 +874,14 @@ fn run(
                 );
             }
         }
+        if let Some((l, em)) = &mut levels {
+            let fill = cfg.lossless.is_none();
+            let h = handed.as_ref();
+            l.hand_off(em, h, frames, levels_mark, &cfg.load, queue_limit, fill);
+        }
         match handed {
             Some(b) => pool.hand_out(b),
             None => pool.give_back(batch),
-        }
-        if let Some((l, em)) = &mut levels {
-            l.emit(em, levels_mark);
         }
         // Audio for another rig and a remote input waiting on this rig's blocks each add a
         // hand-off to the latency: they go every device period instead. A live spectrum

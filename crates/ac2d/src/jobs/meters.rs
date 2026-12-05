@@ -2,7 +2,8 @@
 //! whether or not a measurement runs on it, so the operator sees which inputs carry signal
 //! before choosing what to measure. They run on the fan-out thread, from the block
 //! statistics it computes anyway, so they cost no thread and no rescan of the samples. The
-//! programme meters ([`super::programme`]) ride along and share the frame. A remote
+//! programme meters ([`super::programme`]) share the frame; they run on threads of their
+//! own ([`crate::stream_meters`]), which answer each frame cut here. A remote
 //! input's column is its rig's own meters, as the link last received them
 //! ([`crate::remote::peer_levels`]).
 
@@ -15,7 +16,7 @@ use ac2_proto::frame::{
 use ac2_proto::topic::Topic;
 use ac2_proto::units::Rev;
 
-use super::programme::Programme;
+use super::programme::Readings;
 use super::{Emitter, LevelsMeter, Meters, StampArgs};
 use crate::cadence::Cadence;
 use crate::fanout::Block;
@@ -138,11 +139,26 @@ struct Held {
     rms: Vec<f32>,
 }
 
+/// A meter frame cut on the fan-out, waiting for the programme meters' readings up to the
+/// same block.
+pub(crate) struct Head {
+    stamp: StampArgs,
+    meters: Meters,
+    mark: Option<LevelsMark>,
+    gonio: bool,
+}
+
+impl Head {
+    /// Whether the goniometer frame is read with it.
+    pub(crate) fn gonio(&self) -> bool {
+        self.gonio
+    }
+}
+
 pub(crate) struct StreamLevels {
     levels: LevelsMeter,
     /// The remote inputs, their columns after the local ones.
     remote: RemoteRows,
-    programme: Programme,
     sample_rate: u32,
     config_rev: Rev,
     wall: u64,
@@ -160,7 +176,6 @@ impl StreamLevels {
         sample_rate: u32,
         config_rev: Rev,
         early: Duration,
-        programme: Programme,
     ) -> Self {
         Self {
             levels: LevelsMeter::new(
@@ -169,7 +184,6 @@ impl StreamLevels {
                 sample_rate,
             ),
             remote,
-            programme,
             sample_rate,
             config_rev,
             wall: 0,
@@ -180,32 +194,44 @@ impl StreamLevels {
 
     pub(crate) fn push(&mut self, b: &Block) {
         self.levels.push(b);
-        self.programme.push(b);
         self.wall = b.wall_ns;
     }
 
-    /// Publishes a frame if one is due; `mark`: the newest stamped block on system time,
+    /// Cuts a frame here if one is due; `mark`: the newest stamped block on system time,
     /// carried on the frame other rigs read (`source/levels`).
-    pub(crate) fn emit(&mut self, e: &Emitter, mark: Option<LevelsMark>) {
+    pub(crate) fn cut(&mut self, e: &Emitter, mark: Option<LevelsMark>) -> Option<Head> {
         // Between frames the meter keeps accumulating: the next frame's peak covers the
         // whole gap, so no transient is lost to the rate limit.
         let now = Instant::now();
         if !self.cadence.is_ready(now) {
-            return;
+            return None;
         }
         self.cadence.take(now);
         let stamp = meter_stamp(&self.levels, self.config_rev, self.wall);
-        let Some(Meters {
-            meta,
-            peak,
-            rms,
-            clip,
-        }) = self.levels.take_meters()
-        else {
-            return;
-        };
-        let gonio = e.wants(Topic::StreamGonio);
-        let mut r = self.programme.take(gonio);
+        let meters = self.levels.take_meters()?;
+        Some(Head {
+            stamp,
+            meters,
+            mark,
+            gonio: e.wants(Topic::StreamGonio),
+        })
+    }
+
+    /// Publishes the frame cut as `head` with the programme meters' readings `r` of it.
+    pub(crate) fn emit(&mut self, e: &Emitter, head: Head, mut r: Readings) {
+        let now = Instant::now();
+        let Head {
+            stamp,
+            meters:
+                Meters {
+                    meta,
+                    peak,
+                    rms,
+                    clip,
+                },
+            mark,
+            ..
+        } = head;
         // Another rig reads this rig's own inputs only, published whether or not an app
         // watches: its clocks are related to this one's through the mark.
         let interval = Interval {

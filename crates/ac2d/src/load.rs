@@ -214,7 +214,9 @@ pub(crate) struct LoadReading {
     /// The fan-out's busy time and longest pass; `None` when it ran no pass.
     pub(crate) fanout: Option<(Duration, Option<f64>)>,
     /// The busiest job's busy time and the longest pass of any job; `None` when no job ran
-    /// a pass.
+    /// a pass. The stream meters' workers ([`crate::stream_meters`]) count as jobs here and
+    /// their queues as job queues in `queue`: the health frame has no owner of their own
+    /// for them.
     pub(crate) jobs: Option<(Duration, Option<f64>)>,
     /// The fullest queue; `None` when no fill was recorded (no job, or only queues that
     /// cannot lose audio).

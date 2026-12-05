@@ -79,6 +79,7 @@ mod spawn;
 mod spool;
 mod standing;
 mod stimulus;
+mod stream_meters;
 mod sweep;
 mod sweep_inputs;
 mod sync;

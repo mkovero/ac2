@@ -79,6 +79,7 @@ mod stamp_trace;
 mod state;
 mod stimulus;
 mod stream;
+mod stream_meters;
 mod sweep;
 mod sysclock;
 mod time_base;

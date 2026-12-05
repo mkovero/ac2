@@ -16,6 +16,7 @@ use crate::jobs::programme::{Captured, Declared, Programme};
 use crate::jobs::{self, Analysis, JobCmd, JobEnv, block_index};
 use crate::remote::peer_levels::RemoteRows;
 use crate::stream::Runtime;
+use crate::stream_meters;
 use crate::util::{internal, invalid, wall_ns};
 
 use super::{
@@ -428,18 +429,31 @@ impl Control {
             return;
         };
         // The stream's pairs follow `stream.inputs` through the policy; the seed only
-        // decorrelates the goniometers' sampling positions between pairs and streams.
-        let programme = Programme::new(
-            Captured {
-                idx: (0..rt.input_map.len()).collect(),
-                channels: rt.input_map.clone(),
-                device: rt.open.input_device.clone(),
-                sample_rate: rt.sample_rate,
-            },
-            Declared::Stream,
-            Arc::clone(&self.levels),
-            wall_ns() ^ u64::from(rt.epoch.0),
-        );
+        // decorrelates the goniometers' sampling positions between pairs, parts and streams.
+        let n = rt.input_map.len();
+        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        let seed = wall_ns() ^ u64::from(rt.epoch.0);
+        let parts = stream_meters::groups(n, stream_meters::worker_count(n, cores))
+            .into_iter()
+            .enumerate()
+            .map(|(w, own)| {
+                let c = Captured {
+                    idx: (0..n).collect(),
+                    channels: rt.input_map.clone(),
+                    device: rt.open.input_device.clone(),
+                    sample_rate: rt.sample_rate,
+                };
+                let seed = seed ^ (w as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                Programme::part(c, Declared::Stream, Arc::clone(&self.levels), seed, own)
+            })
+            .collect();
+        let workers = match stream_meters::spawn(parts, Arc::clone(&self.levels), &rt.fanout) {
+            Ok(w) => w,
+            Err(e) => {
+                tracing::error!("cannot start the stream meters: {e}");
+                return;
+            }
+        };
         rt.fanout.start_levels(
             self.job_env(rt),
             rt.input_map.clone(),
@@ -448,7 +462,7 @@ impl Control {
                 peers: Arc::clone(&self.remote.peer_levels),
             },
             self.store.rev(),
-            programme,
+            workers,
             Arc::clone(&self.remote.local_clock),
         );
     }

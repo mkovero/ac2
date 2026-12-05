@@ -73,18 +73,15 @@ impl Control {
     /// Hands the programme meters what they read of the state.
     pub(super) fn sync_levels_policy(&self) {
         let st = self.store.state();
-        let mut p = self.levels.lock().unwrap_or_else(|e| e.into_inner());
-        p.settings = st.rig.levels;
-        p.declare(&st.inputs, &st.pairs);
-        if p.line_calibrations != st.line_calibrations {
-            p.line_calibrations = st.line_calibrations.clone();
-        }
-        p.faces = st
+        let faces = st
             .stream
             .open
             .iter()
             .flat_map(|o| &o.config.input_channels)
             .map(|&c| (c, ac2_proto::cal::state_input_use(st, c).face()))
             .collect();
+        let mut p = self.levels.lock().unwrap_or_else(|e| e.into_inner());
+        p.declare(&st.inputs, &st.pairs);
+        p.refresh(st.rig.levels, &st.line_calibrations, faces);
     }
 }
