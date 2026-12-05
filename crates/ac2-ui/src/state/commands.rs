@@ -568,11 +568,11 @@ impl AppState {
             }
             // Tilt means something only in the 3D view; its scope alone binds it.
             C::TiltUp | C::TiltDown => {}
-            // The spike spacing steps from the 3D view, where its keys are bound; the setting
+            // The spike count steps from the 3D view, where its keys are bound; the setting
             // row steps it from anywhere.
-            C::SpikesTighter | C::SpikesLooser => {
+            C::MoreSpikes | C::FewerSpikes => {
                 if self.cam3d_target().is_some() {
-                    self.step_spike_spacing(if c == C::SpikesTighter { -1 } else { 1 });
+                    self.step_spike_count(if c == C::MoreSpikes { -1 } else { 1 });
                 }
             }
             // An IR picture navigates its time and value axes with the same keys.

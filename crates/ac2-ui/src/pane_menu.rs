@@ -150,7 +150,7 @@ pub fn place(c: CommandId) -> Option<(Group, Option<Family>)> {
             (Group::Cursor, None)
         }
         // Pan is global too: in the 3D view it moves the camera.
-        C::PanLeft | C::PanRight | C::TiltUp | C::TiltDown | C::SpikesLooser | C::SpikesTighter => {
+        C::PanLeft | C::PanRight | C::TiltUp | C::TiltDown | C::FewerSpikes | C::MoreSpikes => {
             (Group::Camera, None)
         }
         C::SplNewLog | C::SplLogExport | C::SplLogExportPrevious => (Group::Log, None),

@@ -107,7 +107,7 @@ fn display_and_recording_texts() {
         level_follow: true,
         spec_ease: false,
         quality_3d: ac2_scene::spectrograph_3d::Quality::Auto,
-        spike_spacing: ac2_scene::spectrograph_3d::SpikeSpacing::Normal,
+        spike_count: ac2_scene::spectrograph_3d::SpikeCount::Normal,
         spike_at: None,
         invert_drag_3d: true,
         auto_tier: Some(ac2_scene::primitives::SkylineTier::Lite),
@@ -378,5 +378,92 @@ fn ember_glow_steps_along_its_ladder() {
     assert_eq!(
         ember_glow_text(9.0),
         "×4: a goniometer point lands that many times as bright"
+    );
+}
+
+/// The spike count's text names the reason a step draws no more spikes, case by case.
+#[test]
+fn the_spike_count_text_says_why_a_step_is_held_back() {
+    use ac2_scene::primitives::SkylineTier::{Full, Lite};
+    use ac2_scene::spectrograph_3d::{GridAt, SpikeCount as S};
+    let place = |slots, rows| {
+        Some(SpikePlaces {
+            first: GridAt {
+                slots,
+                span_rows: Some(rows),
+            },
+            mirror: None,
+        })
+    };
+    let cases = [
+        (S::Normal, Some(Full), None, "normal"),
+        (S::Half, Some(Full), None, "½"),
+        (S::Quarter, Some(Full), None, "¼"),
+        (S::X2, Some(Full), None, "2×, more GPU time"),
+        (S::X16, None, None, "16×, more GPU time"),
+        (S::X16, Some(Full), place(900, 957), "16×, more GPU time"),
+        (
+            S::X8,
+            Some(Lite),
+            None,
+            "8×, drawn as 4×: the most lite quality draws",
+        ),
+        (
+            S::X16,
+            Some(Full),
+            place(300, 300),
+            "16×, drawn as 8× here, no finer in time or frequency",
+        ),
+        (
+            S::X16,
+            Some(Full),
+            place(300, 957),
+            "16×, more GPU time; finer in frequency only, a row is already one history slot",
+        ),
+        (
+            S::X16,
+            Some(Full),
+            place(650, 957),
+            "16×, more GPU time; finer in frequency only here",
+        ),
+        (
+            S::X16,
+            Some(Full),
+            place(3600, 500),
+            "16×, more GPU time; finer in time only, the columns are already the \
+             spectrograph's own rows",
+        ),
+        (
+            S::X8,
+            Some(Full),
+            place(3600, 200),
+            "8×, more GPU time; finer in time only, the columns stay 4×'s: the span holds \
+             fewer spectrograph rows than that",
+        ),
+    ];
+    for (s, tier, at, text) in cases {
+        assert_eq!(spike_count_text(s, tier, at), text, "{s:?} {tier:?} {at:?}");
+    }
+    // Halves held back differently are each named; alike, neither.
+    let halves = |mirror_rows| {
+        Some(SpikePlaces {
+            first: GridAt {
+                slots: 3600,
+                span_rows: Some(957),
+            },
+            mirror: Some(GridAt {
+                slots: 3600,
+                span_rows: Some(mirror_rows),
+            }),
+        })
+    };
+    assert_eq!(
+        spike_count_text(S::X16, Some(Full), halves(500)),
+        "16×, more GPU time; first channel: finer in time and frequency; mirror: finer in time \
+         only, the columns are already the spectrograph's own rows"
+    );
+    assert_eq!(
+        spike_count_text(S::X16, Some(Full), halves(900)),
+        "16×, more GPU time"
     );
 }

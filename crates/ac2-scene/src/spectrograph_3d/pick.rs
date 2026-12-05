@@ -63,6 +63,12 @@ const COVER_PAD: f32 = 0.75;
 /// nearest within [`PICK_PX`]: of spikes as near, the one whose tip is nearer the pointer
 /// (a level is read at the tip), then the one nearer the eye. `None` off every spike.
 pub fn pick(f: &PickFrame, sk: &Skyline, at: Pointer3d) -> Option<Picked> {
+    pick_in(f, sk, at, true)
+}
+
+/// [`pick`], ruling out far blocks first ([`block_far`]) when `cull`: the same pick either
+/// way, which the tests hold it to.
+pub(super) fn pick_in(f: &PickFrame, sk: &Skyline, at: Pointer3d, cull: bool) -> Option<Picked> {
     let pos = at.pos;
     let (cols, rows) = (sk.cols(), sk.rows());
     let spans = f.range[1].partial_cmp(&f.range[0]) == Some(std::cmp::Ordering::Greater);
@@ -79,7 +85,7 @@ pub fn pick(f: &PickFrame, sk: &Skyline, at: Pointer3d) -> Option<Picked> {
         let Some(row) = sk.row_back(j) else { continue };
         let row = &row[..cols.min(row.len())];
         for (b, block) in row.chunks(BLOCK).enumerate() {
-            if block_far(f, &pj, (cols, rows), (b * BLOCK, block, j), pos) {
+            if cull && block_far(f, &pj, (cols, rows), (b * BLOCK, block, j), pos) {
                 continue;
             }
             for (i, &v) in block.iter().enumerate() {
@@ -134,9 +140,9 @@ pub fn pick(f: &PickFrame, sk: &Skyline, at: Pointer3d) -> Option<Picked> {
     })
 }
 
-/// Columns a pick tests together: every spike of a block stands inside one box, whose
-/// projection is a handful of points against the block's two each a spike.
-const BLOCK: usize = 16;
+/// Columns a pick tests together: every spike of a block stands inside one box, whose eight
+/// corners are projected against the block's two points (foot and tip) a spike.
+pub(super) const BLOCK: usize = 16;
 
 /// Whether every spike of `block` (its first column `col0`, `j` rows back, in a skyline of
 /// `cols` × `rows`) is surely farther than [`PICK_PX`] from `pos`. The spikes stand inside
@@ -145,8 +151,8 @@ const BLOCK: usize = 16;
 /// projected hull, so a pointer that far from the corners' bounds is that far from every
 /// spike. A box reaching behind the eye is never ruled out. The pick walks every cell of a
 /// grid of up to 768 × 576 while the pointer hovers, every frame: most blocks are ruled
-/// out here at four projections' cost a column less.
-fn block_far(
+/// out here, eight projections for a block whose spikes would take thirty-two.
+pub(super) fn block_far(
     f: &PickFrame,
     pj: &Projector,
     (cols, rows): (usize, usize),

@@ -353,7 +353,7 @@ fn spectrograph_3d_view_with_a_full_history() {
             &h,
             full,
             SkylineTier::Full,
-            ac2_scene::spectrograph_3d::SpikeSpacing::Normal,
+            ac2_scene::spectrograph_3d::SpikeCount::Normal,
         );
     });
     let mut i = slots;
@@ -363,7 +363,7 @@ fn spectrograph_3d_view_with_a_full_history() {
             &h,
             full,
             SkylineTier::Full,
-            ac2_scene::spectrograph_3d::SpikeSpacing::Normal,
+            ac2_scene::spectrograph_3d::SpikeCount::Normal,
         );
         i += 1;
     });
@@ -372,7 +372,7 @@ fn spectrograph_3d_view_with_a_full_history() {
             &h,
             full,
             SkylineTier::Full,
-            ac2_scene::spectrograph_3d::SpikeSpacing::Normal,
+            ac2_scene::spectrograph_3d::SpikeCount::Normal,
         );
     });
     let theme = Theme::dark();
@@ -438,7 +438,7 @@ fn spectrograph_3d_view_with_a_full_history() {
     );
     // The tightest step, with the pointer hovering mid-picture: the pick walks the grid
     // every frame.
-    let tightest = ac2_scene::spectrograph_3d::SpikeSpacing::X16;
+    let tightest = ac2_scene::spectrograph_3d::SpikeCount::X16;
     let mut sky16 = Skyline::default();
     let rebuild_16 = time(5, || {
         sky16 = Skyline::default();

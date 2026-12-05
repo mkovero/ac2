@@ -308,76 +308,73 @@ fn the_pointer_over_the_view_reaches_its_scene_until_it_leaves_or_drags() {
     assert_eq!(t.st.view_for(p).pointer_3d, None, "gone");
 }
 
-/// K and Shift+K step the spike spacing in the 3D view, held at the ends, remembered in the prefs
+/// K and Shift+K step the spike count in the 3D view, held at the ends, remembered in the prefs
 /// and named in a toast; outside it they do nothing.
 #[test]
-fn k_steps_the_spike_spacing_in_3d_only() {
-    use ac2_scene::spectrograph_3d::SpikeSpacing as S;
+fn k_steps_the_spike_count_in_3d_only() {
+    use ac2_scene::spectrograph_3d::SpikeCount as S;
     let mut t = on_3d();
-    assert_eq!(t.st.prefs.spike_spacing, S::Normal);
+    assert_eq!(t.st.prefs.spike_count, S::Normal);
     t.st.prefs_dirty = false;
     t.key("Shift+K");
-    assert_eq!(t.st.prefs.spike_spacing, S::X2);
+    assert_eq!(t.st.prefs.spike_count, S::X2);
     assert!(t.st.prefs_dirty);
-    assert_eq!(
-        t.last_toast(),
-        "3D spike spacing: 2× the spikes, more GPU time"
-    );
+    assert_eq!(t.last_toast(), "3D spike count: 2×, more GPU time");
     for _ in 0..5 {
         t.key("Shift+K");
     }
-    assert_eq!(t.st.prefs.spike_spacing, S::X16, "held at the tight end");
-    assert_eq!(
-        t.last_toast(),
-        "3D spike spacing: 16× the spikes, more GPU time"
-    );
+    assert_eq!(t.st.prefs.spike_count, S::X16, "held at the most");
+    assert_eq!(t.last_toast(), "3D spike count: 16×, more GPU time");
     t.st.prefs_dirty = false;
     let cam = camera(&t);
     t.key("K");
-    assert_eq!(t.st.prefs.spike_spacing, S::X8);
+    assert_eq!(t.st.prefs.spike_count, S::X8);
     for _ in 0..7 {
         t.key("K");
     }
-    assert_eq!(t.st.prefs.spike_spacing, S::Quarter);
+    assert_eq!(t.st.prefs.spike_count, S::Quarter);
     assert!(t.st.prefs_dirty);
-    assert_eq!(t.last_toast(), "3D spike spacing: ¼ the spikes");
+    assert_eq!(t.last_toast(), "3D spike count: ¼");
     // The camera is untouched.
     assert_eq!(camera(&t), cam);
-    // Back on the 2D spectrum, the keys are not the spacing's.
+    // Back on the 2D spectrum, the keys are not the spike count's.
     t.key("G");
     assert_eq!(t.st.cam3d_target(), None);
     t.key("Shift+K");
     t.key("K");
-    assert_eq!(t.st.prefs.spike_spacing, S::Quarter);
+    assert_eq!(t.st.prefs.spike_count, S::Quarter);
     // Nor on a GPU without the 3D view.
     t.key("Shift+G");
     t.st.auto_tier = None;
     t.key("Shift+K");
-    assert_eq!(t.st.prefs.spike_spacing, S::Quarter);
+    assert_eq!(t.st.prefs.spike_count, S::Quarter);
 }
 
-/// A step that draws no tighter where it is drawn says so: the lighter tiers stop at 4×,
+/// A step that draws no more spikes where it is drawn says so: the lighter tiers stop at 4×,
 /// and on a 10 s history a row is already one slot at 8×, so 16× is finer in frequency
 /// only.
 #[test]
 fn a_step_held_back_says_so_in_its_toast() {
     use ac2_scene::primitives::SkylineTier;
-    use ac2_scene::spectrograph_3d::{GridAt, SpikeSpacing as S};
+    use ac2_scene::spectrograph_3d::{GridAt, SpikeCount as S};
     let mut t = on_3d();
     assert_eq!(
         t.st.spike_at(),
-        Some(GridAt {
-            slots: 900,
-            span_rows: None
+        Some(crate::settings::SpikePlaces {
+            first: GridAt {
+                slots: 900,
+                span_rows: None
+            },
+            mirror: None,
         })
     );
-    t.st.prefs.spike_spacing = S::X8;
+    t.st.prefs.spike_count = S::X8;
     t.st.auto_tier = Some(SkylineTier::Lite);
     t.key("Shift+K");
-    assert_eq!(t.st.prefs.spike_spacing, S::X16);
+    assert_eq!(t.st.prefs.spike_count, S::X16);
     assert_eq!(
         t.last_toast(),
-        "3D spike spacing: 16× the spikes: drawn as 4×, the most lite quality draws"
+        "3D spike count: 16×, drawn as 4×: the most lite quality draws"
     );
     t.st.auto_tier = Some(SkylineTier::Full);
     t.st.rig.folded.spectrographs.insert(
@@ -387,18 +384,18 @@ fn a_step_held_back_says_so_in_its_toast() {
     for _ in 0..3 {
         t.key("Shift+B");
     }
-    assert_eq!(t.st.spike_at().map(|a| a.slots), Some(300));
+    assert_eq!(t.st.spike_at().map(|a| a.first.slots), Some(300));
     t.key("K");
     t.key("Shift+K");
     assert_eq!(
         t.last_toast(),
-        "3D spike spacing: 16× the spikes, more GPU time; finer in frequency only, a row is \
-         already one history slot"
+        "3D spike count: 16×, more GPU time; finer in frequency only, a row is already one \
+         history slot"
     );
 }
 
 /// The smoothing presets and Off act on the 3D view's measurement (its next rows come
-/// smoothed); K stays the spike spacing there and G steps the view, the smoothing kept.
+/// smoothed); K stays the spike count there and G steps the view, the smoothing kept.
 #[test]
 fn the_smoothing_presets_reach_the_3d_view() {
     let mut t = on_3d();
@@ -418,7 +415,7 @@ fn the_smoothing_presets_reach_the_3d_view() {
     let r = t.st.apply(Msg::Command(CommandId::SmoothCoarser), &keys);
     t.answer(&r);
     assert_eq!(smoothing(&t), Some(SmoothingFraction::Third));
-    // K is the spike spacing here, not the smoothing.
+    // K is the spike count here, not the smoothing.
     let r = t.key("K");
     t.answer(&r);
     assert_eq!(smoothing(&t), Some(SmoothingFraction::Third));

@@ -340,7 +340,7 @@ in `commands.rs` before the frequency-axis arms), not by rebinding global keys:
 | PageUp / PageDown | tilt | `tilt_up` / `tilt_down` (new, this scope only) |
 | I / O | dolly in / out | `zoom_in` / `zoom_out` (intercepted) |
 | Home | reset camera | `reset_view` (intercepted) |
-| K / Shift+K | spikes looser / tighter | `spikes_looser` / `spikes_tighter` (this scope only) |
+| K / Shift+K | fewer / more spikes | `fewer_spikes` / `more_spikes` (this scope only) |
 
 PageUp/PageDown because ↑/↓ are the reserved stimulus level, Ctrl+↑/↓ and Ctrl+I/O the level
 range (still meaningful: it sets the heights), Alt+↑/↓ the offset; PageUp/Down are bound only
@@ -422,18 +422,21 @@ list already says which curves a pane draws.
   session manifest `VERSION` bumps since layouts and displays are in it.
 - **Quality** is this machine's, not the wire's: Settings › Display › *3D quality*: Auto
   (default) / Full / Lite / Bare, in `ui.toml`. A forced tier is named in the caption.
-- **Spike spacing**, also this machine's: Settings › Display › *3D spike spacing*,
+- **Spike count**, also this machine's: Settings › Display › *3D spike count*,
   named by spike count against normal — 16× / 8× / 4× / 2× / normal (default) / ½ / ¼ —
   in `ui.toml` (`spike_count = "x16"` … `"quarter"`, absent for normal);
-  `K` / `Shift+K` step it looser / tighter in the 3D view (the spectrum's smoothing
-  coarser / finer keys). It scales `grid(tier, spacing)` by 4, 2√2, 2, √2, 1, 1/√2, ½ a
+  `K` / `Shift+K` step it fewer / more in the 3D view (the spectrum's smoothing
+  coarser / finer keys). It scales `grid(tier, count)` by 4, 2√2, 2, √2, 1, 1/√2, ½ a
   side, so the cell keeps its shape; the skyline keys on it and rebuilds on a change.
   Limits, each named in the toast and the Settings row when it holds a step back
-  (`spectrograph_3d::held`): Lite and Bare stop at 4× (their GPUs' budget, four times the
-  tier's fill); a row is whole history slots, at least one, so a short history's time axis
-  stops before the grid's; past 4× the columns stop at the spectrograph rows within the
-  span (a narrower column would repeat a row), never fewer than 4×'s. Full's 16× is
-  768 × 384, a ring under 768 × 600 texels and under 450 000 spikes a skyline.
+  (`spectrograph_3d::held`, per skyline: the mirror has its own history): Lite and Bare stop
+  at 4× (their GPUs' budget, four times the tier's fill); a row is whole history slots, at
+  least one, so a short history's time axis stops before the grid's; past 4× the columns
+  stop at the spectrograph rows within the span (a narrower column would repeat a row),
+  never fewer than 4×'s (a span with fewer rows than that keeps 4×'s columns, said as
+  such). Full's 16× is 768 × 384; its ring is at most 768 × 451 texels on the spans the app
+  offers (346 368 spikes, 30 s) and 768 × 576 for any history up to `MAX_SLOTS`
+  (442 368).
 
 ## Performance
 

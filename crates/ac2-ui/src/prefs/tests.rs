@@ -279,20 +279,20 @@ fn settings_now_the_measurements_are_dropped_and_the_rest_kept() {
 }
 
 #[test]
-fn spike_spacing_round_trip() {
-    use ac2_scene::spectrograph_3d::SpikeSpacing;
+fn spike_count_round_trip() {
+    use ac2_scene::spectrograph_3d::SpikeCount;
     let mut p = UiPrefs::default();
-    assert_eq!(p.spike_spacing, SpikeSpacing::Normal);
+    assert_eq!(p.spike_count, SpikeCount::Normal);
     assert!(!p.to_toml().contains("spike_count"));
     for (s, file) in [
-        (SpikeSpacing::X16, "x16"),
-        (SpikeSpacing::X8, "x8"),
-        (SpikeSpacing::X4, "x4"),
-        (SpikeSpacing::X2, "x2"),
-        (SpikeSpacing::Half, "half"),
-        (SpikeSpacing::Quarter, "quarter"),
+        (SpikeCount::X16, "x16"),
+        (SpikeCount::X8, "x8"),
+        (SpikeCount::X4, "x4"),
+        (SpikeCount::X2, "x2"),
+        (SpikeCount::Half, "half"),
+        (SpikeCount::Quarter, "quarter"),
     ] {
-        p.spike_spacing = s;
+        p.spike_count = s;
         let text = p.to_toml();
         assert!(
             text.contains(&format!("spike_count = \"{file}\"")),
@@ -302,10 +302,10 @@ fn spike_spacing_round_trip() {
     }
     assert!(UiPrefs::from_toml("spike_count = \"normal\"\n").is_err());
     assert!(UiPrefs::from_toml("spike_count = \"tightest\"\n").is_err());
-    // The setting by its old name is an unknown setting: ignored, the spacing normal.
+    // The setting by its old name is an unknown setting: ignored, the count normal.
     assert_eq!(
-        UiPrefs::from_toml("spike_spacing = \"tightest\"\n").map(|p| p.spike_spacing),
-        Ok(SpikeSpacing::Normal)
+        UiPrefs::from_toml("spike_spacing = \"tightest\"\n").map(|p| p.spike_count),
+        Ok(SpikeCount::Normal)
     );
 }
 

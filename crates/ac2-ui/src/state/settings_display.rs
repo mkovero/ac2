@@ -82,7 +82,7 @@ impl AppState {
             DisplayRow::LevelFollow if d != 0 => self.toggle_level_follow(),
             DisplayRow::SpectrumGlide if d != 0 => self.toggle_spec_ease(),
             DisplayRow::Quality3d if d != 0 => self.step_quality_3d(d),
-            DisplayRow::SpikeSpacing3d if d != 0 => self.step_spike_spacing(d.signum()),
+            DisplayRow::SpikeCount3d if d != 0 => self.step_spike_count(d.signum()),
             DisplayRow::InvertDrag3d if d != 0 => self.toggle_invert_drag_3d(),
             DisplayRow::DistortionUnit if d != 0 => {
                 if let Some(pane) = self.settings_pane(PaneKind::Distortion) {
@@ -233,18 +233,18 @@ impl AppState {
         ));
     }
 
-    /// The 3D spike spacing `d` steps looser (negative: tighter), held at the ends;
+    /// The 3D spike count `d` steps lower (negative: higher), held at the ends;
     /// remembered in the prefs. The skylines rebuild on their next frame.
-    pub(super) fn step_spike_spacing(&mut self, d: i32) {
-        let next = self.prefs.spike_spacing.step(d);
-        if next != self.prefs.spike_spacing {
-            self.prefs.spike_spacing = next;
+    pub(super) fn step_spike_count(&mut self, d: i32) {
+        let next = self.prefs.spike_count.step(d);
+        if next != self.prefs.spike_count {
+            self.prefs.spike_count = next;
             self.prefs_dirty = true;
         }
         let tier = self.prefs.quality_3d.tier(self.auto_tier).map(|t| t.0);
         self.toast(format!(
-            "3D spike spacing: {}",
-            crate::settings::spike_spacing_text(next, tier, self.spike_at())
+            "3D spike count: {}",
+            crate::settings::spike_count_text(next, tier, self.spike_at())
         ));
     }
 

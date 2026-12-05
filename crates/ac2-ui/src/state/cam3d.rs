@@ -100,26 +100,31 @@ impl AppState {
             .then_some(self.layout.focus)
     }
 
-    /// Where the focused 3D view draws its spikes, for what a spike spacing draws there:
-    /// its history's slots and the spectrograph rows within the pane's span (`None` before
-    /// the history has rows). `None` unless the focused pane shows the 3D view of a
-    /// measurement.
-    pub fn spike_at(&self) -> Option<spectrograph_3d::GridAt> {
+    /// Where the focused 3D view draws its spikes, for what a spike count draws there: per
+    /// skyline, its history's slots and the spectrograph rows within the pane's span
+    /// (`None` before the history has rows) — the first channel's and, with a lake mirror,
+    /// the mirror's from its own history. `None` unless the focused pane shows the 3D view
+    /// of a measurement.
+    pub fn spike_at(&self) -> Option<crate::settings::SpikePlaces> {
         let pane = self.cam3d_target()?;
         let m = self.pane_meas(pane)?;
         let span_s = self.display_of(m).spectrograph_span_s;
         let view = self.view_for(pane);
         let freq = ac2_scene::axis::Range::new(view.freq.lo, view.freq.hi);
-        let span_rows = self
-            .rig
-            .folded
-            .spectrographs
-            .get(&m.id)
-            .filter(|h| h.span_s() == span_s)
-            .and_then(|h| spectrograph_3d::span_rows(h, freq));
-        Some(spectrograph_3d::GridAt {
+        let history = |m: &ac2_proto::model::Measurement| {
+            self.rig
+                .folded
+                .spectrographs
+                .get(&m.id)
+                .filter(|h| h.span_s() == span_s)
+        };
+        let at = |m| spectrograph_3d::GridAt {
             slots: ac2_scene::spectrograph::slots(span_s),
-            span_rows,
+            span_rows: history(m).and_then(|h| spectrograph_3d::span_rows(h, freq)),
+        };
+        Some(crate::settings::SpikePlaces {
+            first: at(m),
+            mirror: self.lake_mirror(pane).map(at),
         })
     }
 

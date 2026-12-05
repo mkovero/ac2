@@ -240,7 +240,7 @@ const PAIRS: [(CommandId, CommandId, &str); 23] = {
         (C::NextTrace, C::PrevTrace, "Next/previous trace"),
         (C::NextView, C::PrevView, "Next/previous view"),
         (C::TiltUp, C::TiltDown, "Tilt up/down"),
-        (C::SpikesLooser, C::SpikesTighter, "Spikes looser/tighter"),
+        (C::FewerSpikes, C::MoreSpikes, "Fewer/more spikes"),
         (C::SmoothCoarser, C::SmoothFiner, "Smoothing coarser/finer"),
         (
             C::ResolutionCoarser,

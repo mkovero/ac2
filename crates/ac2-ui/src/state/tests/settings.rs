@@ -412,18 +412,18 @@ fn display_page_changes_apply_at_once_and_are_remembered() {
         ac2_scene::spectrograph_3d::Quality::Auto
     );
     t.key("Down");
-    assert_eq!(settings(&t).display, DisplayRow::SpikeSpacing3d);
+    assert_eq!(settings(&t).display, DisplayRow::SpikeCount3d);
     t.st.prefs_dirty = false;
     t.key("Right");
     assert_eq!(
-        t.st.prefs.spike_spacing,
-        ac2_scene::spectrograph_3d::SpikeSpacing::Half
+        t.st.prefs.spike_count,
+        ac2_scene::spectrograph_3d::SpikeCount::Half
     );
     assert!(t.st.prefs_dirty);
     t.key("Left");
     assert_eq!(
-        t.st.prefs.spike_spacing,
-        ac2_scene::spectrograph_3d::SpikeSpacing::Normal
+        t.st.prefs.spike_count,
+        ac2_scene::spectrograph_3d::SpikeCount::Normal
     );
     t.key("Down");
     assert_eq!(settings(&t).display, DisplayRow::InvertDrag3d);

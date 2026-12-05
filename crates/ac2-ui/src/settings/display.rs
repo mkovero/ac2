@@ -22,7 +22,7 @@ pub enum DisplayRow {
     SpectrumView,
     SpectrumGlide,
     Quality3d,
-    SpikeSpacing3d,
+    SpikeCount3d,
     InvertDrag3d,
     SweepView,
     DistortionUnit,
@@ -55,7 +55,7 @@ impl DisplayRow {
         DisplayRow::SpectrumView,
         DisplayRow::SpectrumGlide,
         DisplayRow::Quality3d,
-        DisplayRow::SpikeSpacing3d,
+        DisplayRow::SpikeCount3d,
         DisplayRow::InvertDrag3d,
         DisplayRow::SweepView,
         DisplayRow::DistortionUnit,
@@ -88,7 +88,7 @@ impl DisplayRow {
             DisplayRow::SpectrumView => "Spectrum pane shows",
             DisplayRow::SpectrumGlide => "Spectrum",
             DisplayRow::Quality3d => "3D quality",
-            DisplayRow::SpikeSpacing3d => "3D spike spacing",
+            DisplayRow::SpikeCount3d => "3D spike count",
             DisplayRow::InvertDrag3d => "Invert vertical drag",
             DisplayRow::SweepView => "Sweep pane shows",
             DisplayRow::DistortionUnit => "Distortion in",
@@ -342,47 +342,78 @@ pub fn quality_3d_text(
     }
 }
 
-/// What the 3D spike spacing setting says, on the Display page and in its toast: the
-/// spike count against the normal step, the GPU time a tighter one costs, and what holds it
-/// back where it is drawn — on `tier` (`None`: no 3D view on this GPU), at `at` (the
-/// focused 3D view's history and span; `None`: none) — so a step that draws no tighter
-/// says so.
-pub fn spike_spacing_text(
-    s: ac2_scene::spectrograph_3d::SpikeSpacing,
+/// Where the focused 3D view draws its spikes: its own skyline's place and, when a mirror
+/// stands under the floor, the mirror's (its own history, its own slots and rows).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpikePlaces {
+    pub first: ac2_scene::spectrograph_3d::GridAt,
+    pub mirror: Option<ac2_scene::spectrograph_3d::GridAt>,
+}
+
+/// Why a step draws no more spikes than the next step down, as the operator reads it.
+fn held_reason(h: ac2_scene::spectrograph_3d::Held) -> String {
+    use ac2_scene::spectrograph_3d::Held;
+    match h {
+        // Said by the caller: it is the tier's, not the place's.
+        Held::Tier(d) => format!("drawn as {}", d.name()),
+        Held::Same(d) => format!("drawn as {} here, no finer in time or frequency", d.name()),
+        Held::Time { k: 1 } => "finer in frequency only, a row is already one history slot".into(),
+        Held::Time { .. } => "finer in frequency only here".into(),
+        Held::Rows => {
+            "finer in time only, the columns are already the spectrograph's own rows".into()
+        }
+        Held::FourFold => "finer in time only, the columns stay 4×'s: the span holds fewer \
+                           spectrograph rows than that"
+            .into(),
+    }
+}
+
+/// What the 3D spike count setting says, on the Display page and in its toast: the count
+/// against the normal step, the GPU time a higher one costs, and what holds it back where
+/// it is drawn — on `tier` (`None`: no 3D view on this GPU), at `at` (the focused 3D view's
+/// places; `None`: none) — so a step that draws no more spikes says so. The two halves of a
+/// mirrored view have their own histories: where they are held back differently, each half
+/// is named.
+pub fn spike_count_text(
+    s: ac2_scene::spectrograph_3d::SpikeCount,
     tier: Option<ac2_scene::primitives::SkylineTier>,
-    at: Option<ac2_scene::spectrograph_3d::GridAt>,
+    at: Option<SpikePlaces>,
 ) -> String {
-    use ac2_scene::spectrograph_3d::{Held, SpikeSpacing, held, tier_name};
-    let count = match s {
-        SpikeSpacing::Normal => return "normal".into(),
-        SpikeSpacing::Half | SpikeSpacing::Quarter => return format!("{} the spikes", s.name()),
-        _ => format!("{} the spikes", s.name()),
+    use ac2_scene::spectrograph_3d::{Held, SpikeCount, held, tier_name};
+    match s {
+        SpikeCount::Normal | SpikeCount::Half | SpikeCount::Quarter => {
+            return s.name().into();
+        }
+        _ => {}
+    }
+    let count = format!("{}, more GPU time", s.name());
+    let Some(tier) = tier else {
+        return count;
     };
-    match tier.and_then(|t| Some((t, held(s, t, at)?))) {
-        Some((t, Held::Tier(d))) => {
+    if let Some(Held::Tier(d)) = held(s, tier, None) {
+        return format!(
+            "{}, drawn as {}: the most {} quality draws",
+            s.name(),
+            d.name(),
+            tier_name(tier)
+        );
+    }
+    let first = held(s, tier, at.map(|a| a.first));
+    match at.and_then(|a| a.mirror).map(|m| held(s, tier, Some(m))) {
+        Some(mirror) if mirror != first => {
+            let half =
+                |h: Option<Held>| h.map_or("finer in time and frequency".into(), held_reason);
             format!(
-                "{count}: drawn as {}, the most {} quality draws",
-                d.name(),
-                tier_name(t)
+                "{count}; first channel: {}; mirror: {}",
+                half(first),
+                half(mirror)
             )
         }
-        Some((_, Held::Same(d))) => {
-            format!(
-                "{count}: drawn as {} here, no finer in time or frequency",
-                d.name()
-            )
-        }
-        Some((_, Held::Time { k: 1 })) => format!(
-            "{count}, more GPU time; finer in frequency only, a row is already one history slot"
-        ),
-        Some((_, Held::Time { .. })) => {
-            format!("{count}, more GPU time; finer in frequency only here")
-        }
-        Some((_, Held::Frequency)) => format!(
-            "{count}, more GPU time; finer in time only, the columns are already the \
-             spectrograph's own rows"
-        ),
-        None => format!("{count}, more GPU time"),
+        _ => match first {
+            Some(h @ Held::Same(_)) => format!("{}, {}", s.name(), held_reason(h)),
+            Some(h) => format!("{count}; {}", held_reason(h)),
+            None => count,
+        },
     }
 }
 
@@ -399,9 +430,9 @@ pub struct DisplaySwitches {
     pub level_follow: bool,
     pub spec_ease: bool,
     pub quality_3d: ac2_scene::spectrograph_3d::Quality,
-    pub spike_spacing: ac2_scene::spectrograph_3d::SpikeSpacing,
+    pub spike_count: ac2_scene::spectrograph_3d::SpikeCount,
     /// Where the focused 3D view draws its spikes, when one is focused.
-    pub spike_at: Option<ac2_scene::spectrograph_3d::GridAt>,
+    pub spike_at: Option<SpikePlaces>,
     pub invert_drag_3d: bool,
     /// The tier the GPU gets when the quality is auto.
     pub auto_tier: Option<ac2_scene::primitives::SkylineTier>,
@@ -454,8 +485,8 @@ pub fn display_rows(
                 DisplayRow::LeqScale => shared_scale_text(switches.shared_scale).into(),
                 DisplayRow::SpectrumGlide => spec_ease_text(switches.spec_ease).into(),
                 DisplayRow::Quality3d => quality_3d_text(switches.quality_3d, switches.auto_tier),
-                DisplayRow::SpikeSpacing3d => spike_spacing_text(
-                    switches.spike_spacing,
+                DisplayRow::SpikeCount3d => spike_count_text(
+                    switches.spike_count,
                     switches.quality_3d.tier(switches.auto_tier).map(|t| t.0),
                     switches.spike_at,
                 ),

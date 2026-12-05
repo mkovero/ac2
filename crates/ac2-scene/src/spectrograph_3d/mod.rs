@@ -39,13 +39,13 @@ mod mirror;
 mod pick;
 mod points;
 mod scene;
-mod spacing;
+mod spike_count;
 pub use camera::*;
 pub use mirror::{MIRRORED, Mirror3dInput};
 pub use pick::{PICK_PX, PickFrame, Picked, Pointer3d, cell_at, col_hz, pick, row_age};
 pub use points::PeakPoint3d;
 pub use scene::*;
-pub use spacing::*;
+pub use spike_count::*;
 
 /// Floor half-width (frequency, x in −W … W): wider than deep keeps ten octaves readable
 /// from the default camera.
@@ -208,7 +208,7 @@ struct Key {
     lo: f64,
     hi: f64,
     tier: SkylineTier,
-    spacing: SpikeSpacing,
+    count: SpikeCount,
 }
 
 /// The skyline of a spectrograph history: `C` log-spaced columns over the pane's frequency
@@ -237,14 +237,14 @@ pub struct Skyline {
 
 impl Skyline {
     /// Brings the skyline up to `h` over frequency span `freq` in the grid of `tier` and
-    /// `spacing`: a fold of what is new, or a rebuild when the history was reset or the
-    /// span, the grid, the tier or the spacing changed.
+    /// `count`: a fold of what is new, or a rebuild when the history was reset or the
+    /// span, the grid, the tier or the spike count changed.
     pub fn update(
         &mut self,
         h: &SpectrographHistory,
         freq: Range,
         tier: SkylineTier,
-        spacing: SpikeSpacing,
+        count: SpikeCount,
     ) {
         let key = h.rows().map(|r| {
             let lo = freq.lo.max(r.lo_hz());
@@ -259,18 +259,18 @@ impl Skyline {
                 lo,
                 hi,
                 tier,
-                spacing,
+                count,
             }
         });
         if key != self.key {
-            let k = bucket_slots(h.slots(), tier, spacing);
+            let k = bucket_slots(h.slots(), tier, count);
             *self = Self {
                 cols: key
                     .as_ref()
                     .filter(|k| k.lo.is_finite() && k.hi > k.lo)
                     .map_or_else(Vec::new, |k| {
                         let span = rows_within(k.rows, (k.rows_lo, k.rows_hi), k.lo, k.hi);
-                        column_rows(k, columns(tier, spacing, Some(span)))
+                        column_rows(k, columns(tier, count, Some(span)))
                     }),
                 key,
                 k: k as u64,
