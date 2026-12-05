@@ -60,3 +60,55 @@ pub(crate) fn top_row(s: &crate::primitives::Scene) -> Vec<&str> {
         .map(|l| l.text.as_str())
         .collect()
 }
+
+/// On the bare stage a banner stays only when it says the picture is not live or not
+/// valid: every fault, and stale values; no other warning or notice.
+#[test]
+fn the_bare_stage_keeps_faults_and_stale() {
+    use crate::banner::{BannerKind as K, Severity};
+    let all = [
+        K::DaemonNotResponding,
+        K::AudioStopped,
+        K::Clip,
+        K::NoReference,
+        K::CheckRouting,
+        K::NoSignal,
+        K::NoMathResult,
+        K::Stale,
+        K::MathIncomplete,
+        K::OutputTimingJump,
+        K::ClockDrift,
+        K::BetweenRigs,
+        K::LogNotSaved,
+        K::NoDelayEstimate,
+        K::BetweenRigsNote,
+        K::FileDamaged,
+        K::Headroom,
+    ];
+    for k in all {
+        let want = k.severity() == Severity::Fault || k == K::Stale;
+        assert_eq!(k.says_picture_not_live(), want, "{k:?}");
+    }
+    // Through a scene: a stale picture keeps its STALE banner on the bare stage, the
+    // notice beside it goes.
+    let status = Status {
+        frame_age_s: Some(60.0),
+        audio_stopped: None,
+        ..fault_and_notice()
+    };
+    let view = crate::ViewState {
+        chrome: crate::view::PlotChrome::Bare,
+        stage: true,
+        ..crate::ViewState::default()
+    };
+    let s = crate::spectrum::spectrum_scene(
+        &[],
+        &status,
+        &view,
+        &crate::Theme::dark(),
+        crate::primitives::Viewport::new(800.0, 400.0),
+    );
+    let texts = banner_texts(&s.banners);
+    assert_eq!(texts.len(), 1, "{texts:?}");
+    assert!(texts[0].starts_with("STALE"), "{texts:?}");
+}

@@ -49,15 +49,14 @@ pub fn programme_scene(
         (size.height - 2.0 * pad).max(1.0),
     );
     if let Some(m) = missing {
-        c.overlay.labels.extend(style.chrome.caption().then(|| {
-            label(
-                cut_to(m, area.w, theme.font_size),
-                [area.x + area.w / 2.0, area.y + area.h / 2.0],
-                anchor(HAlign::Center, VAlign::Center),
-                theme.font_size,
-                theme.text_dim,
-            )
-        }));
+        // The reason nothing is drawn is the picture: it stays at every step.
+        c.overlay.labels.push(label(
+            cut_to(m, area.w, theme.font_size),
+            [area.x + area.w / 2.0, area.y + area.h / 2.0],
+            anchor(HAlign::Center, VAlign::Center),
+            theme.font_size,
+            theme.text_dim,
+        ));
         return ProgrammeScene {
             scene: c.into_scene(size),
             gonio: None,
@@ -75,11 +74,11 @@ pub fn programme_scene(
     let mut plate_box = None;
     if p.shown_view() == ProgrammeMode::Meters {
         super::meters::bars(&mut c, p, l.bars, style);
-        // The plate goes at *traces only* wherever it sits (graphs hide their cursor values
-        // at the same step); a docked one's room went to the bars in the layout.
+        // The plate goes at *traces only* wherever it sits, as every plate; a docked one's
+        // room went to the bars in the layout.
         plate_box = style
             .chrome
-            .cursor()
+            .plates()
             .then(|| plate(&mut c, p, &l, area, theme))
             .flatten();
     }

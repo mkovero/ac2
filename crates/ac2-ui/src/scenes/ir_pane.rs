@@ -99,7 +99,7 @@ pub fn ir(
                 &keymap.reach(crate::keys::CommandId::NewMeasurement),
             )
         };
-        return missing_scene(note, &idle(), &view.ir.axes, style, size);
+        return missing_scene(note, &idle(), &view, style, size);
     };
     let tf = frame(st, m.id, Stream::Tf);
     let ir = frame(st, m.id, Stream::Ir);
@@ -179,7 +179,7 @@ pub fn ir(
     missing_scene(
         missing_text(&m.config.name, why, &start),
         &status,
-        &view.ir.axes,
+        &view,
         style,
         size,
     )

@@ -770,7 +770,8 @@ pub fn spectrograph_scene(
     // rather than over it: dim text over the colours would not read.
     let line = Rect::new(plot.x, plot.y - CAPTION_H, plot.w, plot.h);
     crate::caption::draw(&mut c.base, &cap, line, plot.x, chrome, theme);
-    if let Some(m) = message.as_ref().filter(|_| chrome.caption()) {
+    // The reason nothing is drawn is the picture: it stays at every step.
+    if let Some(m) = &message {
         c.overlay.labels.push(label(
             m.clone(),
             [plot.x + plot.w / 2.0, plot.y + plot.h / 2.0],

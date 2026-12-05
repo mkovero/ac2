@@ -716,6 +716,8 @@ mod programme_views;
 
 mod leq;
 
+mod leq_chrome;
+
 mod leq_strip;
 
 mod leq_scale;

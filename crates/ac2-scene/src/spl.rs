@@ -389,8 +389,9 @@ pub fn spl_scene(
         room_top += 1.25 * stat_size + 4.0;
     }
     // The caption: the meter's inputs, on the top line at the right as on every plot. The
-    // stage view reads across a room and keeps to the number.
-    if !stage && chrome.caption() && !status.inputs.is_empty() {
+    // stage view reads across a room and keeps to the number. Traces only (T) draws no
+    // caption; outside the stage its row stays, so the number does not move with T.
+    if !stage && !status.inputs.is_empty() {
         let line = Rect::new(area.x, room_top - 4.0, area.w, area.h);
         let caption = crate::caption::Caption::of_inputs(&status.inputs);
         crate::caption::draw(&mut c.overlay, &caption, line, area.x, chrome, theme);
@@ -458,7 +459,8 @@ pub fn spl_scene(
             theme.text,
         ));
     }
-    for (i, pieces) in footer.into_iter().enumerate() {
+    // The calibration footer is caption: gone at traces only, its room kept.
+    for (i, pieces) in footer.into_iter().enumerate().filter(|_| chrome.caption()) {
         let y = footer_top + (i + 1) as f32 * line_h;
         for (text, h) in pieces {
             let x = match h {

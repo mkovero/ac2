@@ -581,22 +581,21 @@ pub fn walk_scene(p: &WalkPane<'_>, style: Style, size: Viewport) -> WalkScene {
                 editing: None,
                 coverage: p.coverage.and_then(|s| s.map.as_ref()),
             };
-            Some(plan_view::draw_plan(&mut c, &pic, rect, theme))
+            Some(plan_view::draw_plan(&mut c, &pic, rect, style))
         }
         None => {
-            c.overlay.labels.extend(chrome.caption().then(|| {
-                label(
-                    cut_to(
-                        &format!("the session holds no plan named {}", p.walk.plan),
-                        width,
-                        theme.font_size,
-                    ),
-                    [pad + width / 2.0, rect.y + rect.h / 2.0],
-                    anchor(HAlign::Center, VAlign::Center),
+            // The reason nothing is drawn is the picture: it stays at every step.
+            c.overlay.labels.push(label(
+                cut_to(
+                    &format!("the session holds no plan named {}", p.walk.plan),
+                    width,
                     theme.font_size,
-                    theme.text_dim,
-                )
-            }));
+                ),
+                [pad + width / 2.0, rect.y + rect.h / 2.0],
+                anchor(HAlign::Center, VAlign::Center),
+                theme.font_size,
+                theme.text_dim,
+            ));
             None
         }
     };

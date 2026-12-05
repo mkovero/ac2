@@ -752,10 +752,11 @@ pub fn spectrograph_3d_scene(
     }
     // At the right of the plot's top line as every caption, on the band above the picture.
     let line = Rect::new(plot.x, plot.y - super::CAPTION_H, plot.w, plot.h);
-    // The caption, the message and the legend follow the operator's step, not the axes'
-    // fade: they are no axis, so they stay at rest and go at traces only.
+    // The caption and the legend follow the operator's step, not the axes' fade: they are
+    // no axis, so they stay at rest and go at traces only. The message (why nothing is
+    // drawn) is the picture and stays at every step.
     let caption = crate::caption::draw(&mut c.overlay, &cap, line, plot.x, view.chrome, theme);
-    if let Some(m) = message.as_ref().filter(|_| view.chrome.caption()) {
+    if let Some(m) = &message {
         c.overlay.labels.push(label(
             m.clone(),
             [plot.x + plot.w / 2.0, plot.y + plot.h / 2.0],

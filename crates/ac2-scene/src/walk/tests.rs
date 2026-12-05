@@ -381,7 +381,7 @@ fn the_walk_pane_draws_its_lines_and_the_plan() {
         "a scale bar: {texts:?}"
     );
     // Traces only: the step and the readiness are what the walk shows and stay, with the
-    // plan; what qualifies the captures goes.
+    // plan's shapes; what qualifies the captures goes.
     let bare = walk_scene(
         &p,
         Style {
@@ -395,10 +395,14 @@ fn the_walk_pane_draws_its_lines_and_the_plan() {
         !kept.contains(&"P1 yesterday, P2 today · EQ changed"),
         "{kept:?}"
     );
+    // The plan's names are tags and its scale bar's length a label: they go too.
+    for gone in ["P8", "Stalls", "FOH"] {
+        assert!(!kept.contains(&gone), "{gone} in {kept:?}");
+    }
+    assert!(!kept.iter().any(|t| t.ends_with(" m")), "{kept:?}");
     for want in [
         "Move mic to P3 · 2.1 m left, 4.0 m back from FOH",
         "settling",
-        "P8",
     ] {
         assert!(kept.contains(&want), "{want} not in {kept:?}");
     }

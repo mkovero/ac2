@@ -78,8 +78,9 @@ impl Margins {
 pub(crate) const PANE_GAP: f32 = 10.0;
 
 /// Lays out and draws the banner strip for `status`, rows centred over `x .. x + w`. With
-/// the picture `naked` on the stage only faults stay: a notice about files or estimates
-/// says nothing about the picture, a fault says the picture is wrong or frozen.
+/// the picture `naked` on the stage only the banners saying it is not live or not valid
+/// stay ([`banner::BannerKind::says_picture_not_live`]): a notice about files or estimates
+/// says nothing about the picture.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn banner_strip(
     c: &mut Canvas,
@@ -92,7 +93,7 @@ pub(crate) fn banner_strip(
 ) -> BannerStrip {
     let mut shown = banner::banners(status);
     if naked {
-        shown.retain(|b| b.severity == banner::Severity::Fault);
+        shown.retain(|b| b.kind.says_picture_not_live());
     }
     let strip = banner::banner_strip(&shown, x, w, size);
     banner::draw_banners(&mut c.banners, &strip.rows, theme);

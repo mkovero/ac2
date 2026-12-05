@@ -113,6 +113,9 @@ pub(crate) struct CachedScene {
     pub theme: ThemeName,
     /// How much a 3D spectrograph's axes showed ([`crate::state::AppState::axes3d_alpha`]).
     pub axes3d: f32,
+    /// Whether it was drawn for the stage view ([`crate::state::AppState::stage_view`]): at
+    /// traces only the stage lays the picture out without margins.
+    pub stage: bool,
     /// The SPL panes' scales an SPL pane was drawn with ([`crate::state::AppState::spl_scales`]):
     /// another pane's change of scale moves this one's columns too.
     pub spl_scales: Vec<(ac2_proto::model::LevelScale, ac2_scene::axis::Range)>,

@@ -124,8 +124,17 @@ pub fn band_leq_scene(
                 theme.text_dim
             },
         ));
+    } else if let Some(s) = &v.stale {
+        // Stale is not caption: a frozen reading never passes for a live one.
+        c.overlay.labels.push(label(
+            crate::spl::cut(s, w * 0.5, fs),
+            [size.width - pad, y],
+            anchor(HAlign::Right, VAlign::Top),
+            fs,
+            theme.banner_warning.background,
+        ));
     }
-    if !naked {
+    if !naked || v.stale.is_some() {
         y += fs * 1.6;
     }
 

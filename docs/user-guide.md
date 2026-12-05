@@ -281,7 +281,7 @@ is never only a colour):
   while it averages and the clocks agree, *TRACKED +7.3 ppm · cm4* while it averages on a
   tracked rig. Stopped, its banner strip says *Clocks not locked: averaging stopped*
   (with **T** too: banners are not plot chrome; only the stage view at traces only leaves
-  out every banner but faults), the banner's detail why and what to do
+  out every banner but faults and STALE), the banner's detail why and what to do
   (*Main L stopped: clocks +5.6 ppm apart · lock both to one reference · result from before,
   phase faint*, or *· no result from before*), and the held curve's phase is faint; the
   relock, slip, drift and *link offset too small* lines show there as well. The legend's
@@ -1783,9 +1783,12 @@ grid's cells, the alignment's headline) stay. The legend keeps its own show / hi
 comes back as it was with the next step. In a window the plot keeps its place at every step;
 in the stage view (full screen with the panes alone, or one pane alone) traces only also
 takes the line naming the pane and the room kept for labels, caption and colour bar, so the
-picture fills the screen, and of the banners only faults stay (*AUDIO STOPPED*, *DAEMON NOT
-RESPONDING*, *CLIP*, *NO REFERENCE*, *CHECK ROUTING*, *NO SIGNAL*, a math trace with no
-result); notices and warnings (*OTHER FORMAT*, *STALE*, clock drift …) are not drawn there. The marks are
+picture fills the screen, and of the banners only those saying the picture is not live or
+not valid stay: the faults (*AUDIO STOPPED*, *DAEMON NOT RESPONDING*, *CLIP*, *NO REFERENCE*,
+*CHECK ROUTING*, *NO SIGNAL*, a math trace with no result) and *STALE*, so a frozen picture
+never passes for a live one (the Leq and band views keep their STALE word too). Other
+notices and warnings (*OTHER FORMAT*, clock drift …) are not drawn there. Where a pane has
+nothing to draw, the reason it says is its picture and stays at every step. The marks are
 the grey resolution marker and a multi-resolution spectrum's window changes (`171 ms`,
 `85 ms` …): they go with the grid, and come back with it. A toast names the step
 (`Transfer: no grid or resolution marks`). Axis ranges and cursor keys keep working in every step. The step
@@ -2496,7 +2499,7 @@ STALE is up: the fault comes first. While the daemon holds the average on a weak
 RAISE waits until the condition has lasted 2 s (coherence is still averaging after a level change). A line stays while
 its reading is within 3 dB (γ² 0.05) of the threshold, and for 5 s after that. The raise
 step changes only when it moves by 3 dB or more. **T** (plot chrome) leaves it, like every
-banner, except in the stage view at traces only, where only faults stay.
+banner, except in the stage view at traces only, where only faults and STALE stay.
 
 Settings → Display: *Headroom advice* on / off; *Advise lowering at* (reference peak
 within 1 … 12 dB of full scale, default 3); *Advise raising at* (coherence under γ² 0.40 …

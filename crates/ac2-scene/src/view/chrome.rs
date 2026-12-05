@@ -61,6 +61,14 @@ impl PlotChrome {
         self != Self::Bare
     }
 
+    /// Every plate floating over a picture: the cursor values, the mark, the peak and
+    /// harmonics lists, the programme meter's loudness. A plate is read, not looked at;
+    /// the picture alone has none. Where a plate goes with its own marks (the cursor's
+    /// line, the peak boxes) [`Self::cursor`] and [`Self::peak_marks`] already take it.
+    pub fn plates(self) -> bool {
+        self != Self::Bare
+    }
+
     /// The legend plate and its rows. Only drawing follows the step: the legend's own
     /// shown-or-hidden state is the operator's and comes back as it was past *traces only*.
     pub fn legend(self) -> bool {

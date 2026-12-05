@@ -201,7 +201,12 @@ pub fn plan_scene(pic: &PlanPicture<'_>, size: Viewport, theme: &Theme) -> (Scen
         (size.width - 16.0).max(1.0),
         (size.height - 16.0).max(1.0),
     );
-    let map = draw_plan(&mut c, pic, rect, theme);
+    // A dialog's plan, not a pane: no T step applies.
+    let style = crate::view::Style {
+        chrome: crate::view::PlotChrome::Full,
+        theme,
+    };
+    let map = draw_plan(&mut c, pic, rect, style);
     (c.into_scene(size), map)
 }
 
@@ -233,13 +238,16 @@ fn disc(at: [f32; 2], r: f32, color: Color, clip: Rect) -> FillPolygon {
     }
 }
 
-/// Draws `pic` into `rect` of `c` and returns the mapping it used.
+/// Draws `pic` into `rect` of `c` and returns the mapping it used. The zones', mics' and
+/// points' names are tags and go at traces only (T), the scale bar's length with the axis
+/// labels; the shapes, marks and dots are the picture.
 pub(crate) fn draw_plan(
     c: &mut Canvas,
     pic: &PlanPicture<'_>,
     rect: Rect,
-    theme: &Theme,
+    style: crate::view::Style,
 ) -> PlanMap {
+    let crate::view::Style { chrome, theme } = style;
     let (lo, hi) = pic
         .bounds()
         .unwrap_or(([-1.0, -1.0], [EMPTY_PLAN_M + 1.0, EMPTY_PLAN_M + 1.0]));
@@ -288,7 +296,9 @@ pub(crate) fn draw_plan(
                 colour.with_alpha(0.8),
             );
             l.clip = Some(rect);
-            c.base.labels.push(l);
+            if chrome.caption() {
+                c.base.labels.push(l);
+            }
         }
     }
     if let Some(m) = pic.coverage {
@@ -348,7 +358,9 @@ pub(crate) fn draw_plan(
             colour,
         );
         l.clip = Some(rect);
-        c.data.labels.push(l);
+        if chrome.caption() {
+            c.data.labels.push(l);
+        }
     }
 
     // The positions: captured filled, pending hollow, skipped small and grey; the current
@@ -414,7 +426,9 @@ pub(crate) fn draw_plan(
             text_colour,
         );
         l.clip = Some(rect);
-        c.overlay.labels.push(l);
+        if chrome.caption() {
+            c.overlay.labels.push(l);
+        }
     }
 
     // The scale bar, bottom left, a quarter of the width at most.
@@ -428,12 +442,14 @@ pub(crate) fn draw_plan(
         1.5,
         rect,
     ));
-    c.overlay.labels.push(label(
-        text,
-        [x0 + len + 6.0, y],
-        anchor(HAlign::Left, VAlign::Center),
-        fs,
-        theme.text_dim,
-    ));
+    c.overlay.labels.extend(chrome.labels().then(|| {
+        label(
+            text,
+            [x0 + len + 6.0, y],
+            anchor(HAlign::Left, VAlign::Center),
+            fs,
+            theme.text_dim,
+        )
+    }));
     map
 }

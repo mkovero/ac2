@@ -12,7 +12,7 @@ use ac2_proto::model::TraceData;
 
 use crate::axis::{self, Axis, Range};
 use crate::banner::{BannerRow, Status};
-use crate::canvas::{self, Canvas, MARGINS, anchor, gapped, label};
+use crate::canvas::{self, Canvas, anchor, gapped, label};
 use crate::format;
 use crate::primitives::{Color, HAlign, Polyline, Rect, Scene, Stroke, VAlign, Viewport};
 use crate::readout;
@@ -677,7 +677,8 @@ fn draw(
     } else {
         (None, None)
     };
-    if let Some(n) = note.as_ref().filter(|_| chrome.caption()) {
+    // The reason nothing is drawn is the picture: it stays at every step.
+    if let Some(n) = &note {
         c.overlay.labels.push(label(
             n.clone(),
             [plot.x + plot.w / 2.0, plot.y + plot.h / 2.0],
@@ -779,20 +780,24 @@ pub fn missing_text(name: &str, why: IrMissing, key: &str) -> String {
 }
 
 /// The IR pane without an IR to draw: the banners of its transfer measurement and an empty
-/// plot that says why (`note`).
+/// plot that says why (`note`). Laid out as [`ir_scene`] lays out the IR, so the plot does
+/// not move when one arrives.
 pub fn missing_scene(
     note: String,
     status: &Status,
-    axes: &IrAxes,
+    view: &ViewState,
     style: Style,
     size: Viewport,
 ) -> IrScene {
     let Style { chrome, theme } = style;
     let mut c = Canvas::new(size, theme);
-    let plot_w = (size.width - MARGINS.left - MARGINS.right).max(1.0);
-    let strip = canvas::banner_strip(&mut c, status, MARGINS.left, plot_w, size, false, theme);
-    let plot = canvas::plot_area(MARGINS, size, strip.rect.bottom(), MARGINS.right);
-    let trange = axes
+    let m = canvas::Margins::of(view);
+    let plot_w = (size.width - m.left - m.right).max(1.0);
+    let strip = canvas::banner_strip(&mut c, status, m.left, plot_w, size, view.naked(), theme);
+    let plot = canvas::plot_area(m, size, strip.rect.bottom(), m.right);
+    let trange = view
+        .ir
+        .axes
         .time_ms
         .filter(Range::is_valid)
         .unwrap_or(Range::new(-1.0, 10.0));
@@ -810,7 +815,8 @@ pub fn missing_scene(
     let (lines, font) = note_lines(&note, plot.w - 12.0, theme);
     let pitch = font * 1.4;
     let top = plot.y + plot.h / 2.0 - pitch * (lines.len() as f32 - 1.0) / 2.0;
-    for (i, line) in lines.into_iter().enumerate().filter(|_| chrome.caption()) {
+    // The reason is the picture: with nothing else to draw it stays at every step.
+    for (i, line) in lines.into_iter().enumerate() {
         c.overlay.labels.push(crate::primitives::Label {
             clip: Some(plot),
             ..label(

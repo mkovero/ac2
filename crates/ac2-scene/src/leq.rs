@@ -232,7 +232,9 @@ pub(crate) fn leq_scene_under<T>(
     // On the stage the caption is the look back's (with the history) or the warning's
     // (stale values): otherwise the windows and the number are the whole picture. Traces
     // only (T) draws no caption anywhere; in a window its row stays, so nothing moves.
-    let roomed = !naked && (!v.stage || v.layout.history || v.stale.is_some());
+    // The stale word is not caption: a frozen reading never passes for a live one, so it
+    // keeps its row at every step.
+    let roomed = v.stale.is_some() || (!naked && (!v.stage || v.layout.history));
     let captioned = roomed && v.chrome.caption();
     let cap = if roomed {
         caption(
@@ -279,18 +281,17 @@ pub(crate) fn leq_scene_under<T>(
     let mut rects = Vec::new();
     let mut cols = None;
     if n == 0 {
-        c.overlay.labels.extend(v.chrome.caption().then(|| {
-            label(
-                "no Leq windows: add them in Settings › SPL / Leq",
-                [
-                    tiles_area.x + tiles_area.w / 2.0,
-                    tiles_area.y + tiles_area.h / 2.0,
-                ],
-                anchor(HAlign::Center, VAlign::Center),
-                theme.font_size,
-                theme.text_dim,
-            )
-        }));
+        // The reason nothing is drawn is the picture: it stays at every step.
+        c.overlay.labels.push(label(
+            "no Leq windows: add them in Settings › SPL / Leq",
+            [
+                tiles_area.x + tiles_area.w / 2.0,
+                tiles_area.y + tiles_area.h / 2.0,
+            ],
+            anchor(HAlign::Center, VAlign::Center),
+            theme.font_size,
+            theme.text_dim,
+        ));
     } else if v.layout.style == LeqStyle::Columns {
         let own = pane_range(&v.tiles, v.scale, v.history);
         let range = v.shared.map_or(own, |s| columns::union(own, s));
@@ -376,7 +377,11 @@ pub(crate) fn leq_scene_under<T>(
             },
         ));
     }
-    if captioned {
+    let right = match &v.stale {
+        Some(s) if !captioned => s.clone(),
+        _ => right,
+    };
+    if captioned || v.stale.is_some() {
         c.overlay.labels.push(label(
             right,
             [size.width - pad, top],

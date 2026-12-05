@@ -603,10 +603,19 @@ fn traces_only_keeps_the_number_and_the_fault() {
     let words = |s: &SplScene| crate::naked_tests::words(&s.scene, &s.banners).join("|");
     let full = at(false, PlotChrome::Full);
     assert!(words(&full).contains("Loop return → Room mic"));
+    assert!(words(&full).contains("cal 94 dB"), "{}", words(&full));
     let bare = at(false, PlotChrome::Bare);
     assert!(!words(&bare).contains("Loop return"));
+    assert!(!words(&bare).contains("cal 94 dB"), "{}", words(&bare));
     assert!(words(&bare).contains(&r.value), "{}", words(&bare));
     assert_eq!(bare.banners.len(), 2);
+    // In a window nothing moves with T: the number and the bar stay where they were.
+    for chrome in [PlotChrome::NoGrid, PlotChrome::Bare] {
+        let s = at(false, chrome);
+        let (a, b) = (number(&full, &r), number(&s, &r));
+        assert_eq!((a.pos, a.size), (b.pos, b.size), "{chrome:?}");
+        assert_eq!(full.bar, s.bar, "{chrome:?}");
+    }
     let stage = at(true, PlotChrome::Bare);
     crate::naked_tests::only_the_fault(&stage.banners);
     assert!(words(&stage).contains(&r.value));

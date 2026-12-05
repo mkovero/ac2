@@ -131,15 +131,14 @@ pub fn dynamics_scene(
     };
     let (Some(ai), Some(p)) = (a, pick) else {
         out.note = Some(frame.missing.to_string());
-        c.base.labels.extend(view.chrome.caption().then(|| {
-            label(
-                frame.missing,
-                [area.x + area.w / 2.0, area.y + area.h / 2.0],
-                anchor(HAlign::Center, VAlign::Center),
-                theme.font_size,
-                theme.text_dim,
-            )
-        }));
+        // The reason nothing is drawn is the picture: it stays at every step.
+        c.base.labels.push(label(
+            frame.missing,
+            [area.x + area.w / 2.0, area.y + area.h / 2.0],
+            anchor(HAlign::Center, VAlign::Center),
+            theme.font_size,
+            theme.text_dim,
+        ));
         out.scene = c.into_scene(size);
         return out;
     };
@@ -196,11 +195,11 @@ pub fn dynamics_scene(
         out.legend_hits = lg.hits;
     }
     // The pick's values on the cursor values' plate, at the top right as on every pane;
-    // traces only (T) hides it with the other cursor marks. Off the Steps grid's cells
+    // traces only (T) hides it with every plate. Off the Steps grid's cells
     // where the plot has room beside or under them: a cell under the plate is a value
     // the operator cannot read, and the plate reads one cell only. A grid filling the
     // plot leaves no such room, and the plate stays top right.
-    if !lines.is_empty() && view.chrome.cursor() {
+    if !lines.is_empty() && view.chrome.plates() {
         let cells = out.cells.iter().map(|c| c.0).reduce(|u, r| {
             let (x, y) = (u.x.min(r.x), u.y.min(r.y));
             Rect::new(

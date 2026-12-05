@@ -65,10 +65,12 @@ pub fn sweep_ir_scene(
     );
     sc.room = table.clone();
     if let Some(t) = &table {
+        // Under the IR's plot, with its margins.
+        let m = Margins::of(view);
         let rect = Rect::new(
-            MARGINS.left,
+            m.left,
             ir_size.height,
-            (size.width - MARGINS.left - MARGINS.right).max(1.0),
+            (size.width - m.left - m.right).max(1.0),
             size.height - ir_size.height,
         );
         sc.scene.viewport = size;

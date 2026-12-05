@@ -142,6 +142,7 @@ fn build_scene(
         && c.freq_right == freq_right
         && c.theme == app.state.theme
         && c.axes3d == app.state.axes3d_alpha(id)
+        && c.stage == app.state.stage_view()
         && (pane != PaneKind::Spl || c.spl_scales == app.state.spl_scales)
     {
         let axes = Axes {
@@ -345,6 +346,7 @@ fn build_scene(
             freq_right,
             theme: app.state.theme,
             axes3d: app.state.axes3d_alpha(id),
+            stage: app.state.stage_view(),
             spl_scales: if pane == PaneKind::Spl {
                 app.state.spl_scales.clone()
             } else {

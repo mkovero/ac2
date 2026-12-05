@@ -1,4 +1,5 @@
 use super::*;
+use crate::canvas::MARGINS;
 use crate::stimulus::Drive;
 use crate::view::IrView;
 use crate::view::PlotChrome;
@@ -373,7 +374,7 @@ fn missing_ir_says_why() {
     let s = missing_scene(
         t(IrMissing::NoReference(Drive::Playing)),
         &status,
-        &IrAxes::default(),
+        &ViewState::default(),
         Style {
             chrome: PlotChrome::Full,
             theme: &Theme::dark(),

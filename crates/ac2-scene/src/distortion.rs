@@ -12,9 +12,7 @@ use ac2_proto::model::{DistortionCurve, SweepData, TraceData};
 
 use crate::axis::{self, Axis, Range};
 use crate::banner::{BannerRow, Status};
-use crate::canvas::{
-    self, Canvas, MARGINS, Margins, PANE_GAP, anchor, gapped, label, visible_columns,
-};
+use crate::canvas::{self, Canvas, Margins, PANE_GAP, anchor, gapped, label, visible_columns};
 use crate::format;
 use crate::grid::nearest_column;
 use crate::primitives::{
@@ -739,7 +737,8 @@ pub fn distortion_scene(
             theme.text_dim,
         ));
     }
-    if let Some(n) = note.as_ref().filter(|_| view.chrome.caption()) {
+    // The reason nothing is drawn is the picture: it stays at every step.
+    if let Some(n) = &note {
         c.overlay.labels.push(label(
             n.clone(),
             [plot.x + plot.w / 2.0, plot.y + plot.h / 2.0],

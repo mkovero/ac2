@@ -122,6 +122,13 @@ impl BannerKind {
             }
         }
     }
+
+    /// Whether the banner says the picture is not live or not valid: a fault, or the
+    /// values being stale. These stay on the bare stage, where nothing else is drawn
+    /// around the picture: a frozen or wrong picture must never pass for a live one.
+    pub fn says_picture_not_live(self) -> bool {
+        self.severity() == Severity::Fault || self == Self::Stale
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

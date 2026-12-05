@@ -919,6 +919,13 @@ fn traces_only_on_the_stage_is_the_bars() {
     assert_eq!(a.len(), b.len());
     assert!(a.iter().zip(&b).all(|(a, b)| b.w >= a.w && b.h >= a.h));
     assert!(a.iter().zip(&b).any(|(a, b)| b.h > a.h));
+    // Stale, the word stays: a frozen reading never passes for a live one.
+    let stale = BandLeqView {
+        stale: Some("STALE".into()),
+        ..v
+    };
+    let s = band_leq_scene(&stale, &Status::default(), &Theme::dark(), SIZE);
+    assert!(texts(&s).contains(&"STALE".to_string()), "{:?}", texts(&s));
 }
 
 /// The band view's caption names the meter's input after the meter, as every plot names

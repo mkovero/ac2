@@ -325,7 +325,8 @@ pub fn alignment_scene(
             theme,
         )
     });
-    if let Some(why) = empty.as_ref().filter(|_| view.chrome.caption()) {
+    // The reason nothing is drawn is the picture: it stays at every step.
+    if let Some(why) = &empty {
         let font = theme.font_size;
         c.overlay.labels.push(label(
             cut_to(why, plot_w - 12.0, font),
