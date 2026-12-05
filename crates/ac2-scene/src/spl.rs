@@ -358,13 +358,15 @@ impl Stack {
 pub fn spl_scene(
     r: &SplReadout,
     stage: bool,
+    chrome: crate::view::PlotChrome,
     status: &Status,
     theme: &Theme,
     size: Viewport,
 ) -> SplScene {
     let mut c = Canvas::new(size, theme);
     let pad = 12.0;
-    let strip = canvas::banner_strip(&mut c, status, pad, size.width - 2.0 * pad, size, theme);
+    let w = size.width - 2.0 * pad;
+    let strip = canvas::banner_strip(&mut c, status, pad, w, size, chrome.naked(stage), theme);
     let top = strip.rect.bottom();
     let area = Rect::new(
         pad,
@@ -388,10 +390,10 @@ pub fn spl_scene(
     }
     // The caption: the meter's inputs, on the top line at the right as on every plot. The
     // stage view reads across a room and keeps to the number.
-    if !stage && !status.inputs.is_empty() {
+    if !stage && chrome.caption() && !status.inputs.is_empty() {
         let line = Rect::new(area.x, room_top - 4.0, area.w, area.h);
         let caption = crate::caption::Caption::of_inputs(&status.inputs);
-        crate::caption::draw(&mut c.overlay, &caption, line, area.x, theme);
+        crate::caption::draw(&mut c.overlay, &caption, line, area.x, chrome, theme);
         room_top += 1.25 * theme.small_font_size + 4.0;
     }
     // Bottom up: the footer, the statistics above it, the number's block above them.

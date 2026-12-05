@@ -419,9 +419,10 @@ fn draw(
     } = ctx;
     let mode = view.ir.mode;
     let mut c = Canvas::new(size, theme);
-    let plot_w = (size.width - MARGINS.left - MARGINS.right).max(1.0);
-    let strip = canvas::banner_strip(&mut c, status, MARGINS.left, plot_w, size, theme);
-    let plot = canvas::plot_area(size, strip.rect.bottom(), MARGINS.right);
+    let m = canvas::Margins::of(view);
+    let plot_w = (size.width - m.left - m.right).max(1.0);
+    let strip = canvas::banner_strip(&mut c, status, m.left, plot_w, size, view.naked(), theme);
+    let plot = canvas::plot_area(m, size, strip.rect.bottom(), m.right);
     let t = times_ms(frame);
     let trange = time_range(frame, axes);
     let x_axis = axis::linear_axis(trange, plot.x, plot.right(), "ms");
@@ -466,8 +467,10 @@ fn draw(
     // Where not even the origin fits beside the title, the caption takes the row under it
     // rather than lose what t = 0 is; the plates the scene places then hang below that
     // row, not over it.
-    let (origin, below) = if fitted.contains(origin.as_str()) {
-        crate::caption::place(&mut c.base, &fitted, plot, theme);
+    let (origin, below) = if !chrome.caption() {
+        (String::new(), 0.0)
+    } else if fitted.contains(origin.as_str()) {
+        crate::caption::place(&mut c.base, &fitted, plot, chrome, theme);
         (fitted, 0.0)
     } else {
         let drop = 1.4 * theme.small_font_size;
@@ -486,7 +489,7 @@ fn draw(
             };
             shown = short.fit(room, theme.small_font_size);
         }
-        crate::caption::place(&mut c.base, &shown, row, theme);
+        crate::caption::place(&mut c.base, &shown, row, chrome, theme);
         (shown, drop)
     };
     // The plates' room: the plot under the caption row when the caption took one.
@@ -674,7 +677,7 @@ fn draw(
     } else {
         (None, None)
     };
-    if let Some(n) = &note {
+    if let Some(n) = note.as_ref().filter(|_| chrome.caption()) {
         c.overlay.labels.push(label(
             n.clone(),
             [plot.x + plot.w / 2.0, plot.y + plot.h / 2.0],
@@ -787,8 +790,8 @@ pub fn missing_scene(
     let Style { chrome, theme } = style;
     let mut c = Canvas::new(size, theme);
     let plot_w = (size.width - MARGINS.left - MARGINS.right).max(1.0);
-    let strip = canvas::banner_strip(&mut c, status, MARGINS.left, plot_w, size, theme);
-    let plot = canvas::plot_area(size, strip.rect.bottom(), MARGINS.right);
+    let strip = canvas::banner_strip(&mut c, status, MARGINS.left, plot_w, size, false, theme);
+    let plot = canvas::plot_area(MARGINS, size, strip.rect.bottom(), MARGINS.right);
     let trange = axes
         .time_ms
         .filter(Range::is_valid)
@@ -807,7 +810,7 @@ pub fn missing_scene(
     let (lines, font) = note_lines(&note, plot.w - 12.0, theme);
     let pitch = font * 1.4;
     let top = plot.y + plot.h / 2.0 - pitch * (lines.len() as f32 - 1.0) / 2.0;
-    for (i, line) in lines.into_iter().enumerate() {
+    for (i, line) in lines.into_iter().enumerate().filter(|_| chrome.caption()) {
         c.overlay.labels.push(crate::primitives::Label {
             clip: Some(plot),
             ..label(

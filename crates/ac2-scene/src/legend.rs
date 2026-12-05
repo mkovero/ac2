@@ -322,7 +322,8 @@ pub(crate) fn draw(
 /// entry of `entries`, drawn as `styles` (one per entry) says, and `notes` under them, laid
 /// out in `area` as the pane's legend view and plate place in `view` say and drawn onto
 /// `layer` clipped to `clip`. One plate in every view: dragged, scaled, scrolled and hidden
-/// alike. `None` when hidden or empty; with it, where each shown row is, for a click to
+/// alike. `None` when hidden, empty or the step leaves legends out
+/// ([`crate::view::PlotChrome::legend`]); with it, where each shown row is, for a click to
 /// select its curve.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn legend_plate(
@@ -335,6 +336,9 @@ pub(crate) fn legend_plate(
     clip: Rect,
     theme: &Theme,
 ) -> (Option<LegendBox>, Vec<LegendHit>) {
+    if !view.chrome.legend() {
+        return (None, Vec::new());
+    }
     let texts: Vec<&str> = entries.iter().map(|e| e.text.as_str()).collect();
     let at = &view.plates.legend;
     let m = Metrics::new(theme, at.scale());

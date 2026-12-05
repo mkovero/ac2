@@ -8,7 +8,7 @@ use crate::canvas::{Canvas, anchor, cut_to, label, text_width};
 use crate::plate::{PlateBox, PlateKind, PlatePlace};
 use crate::primitives::{FillRect, HAlign, Rect, Scene, VAlign, Viewport};
 use crate::theme::Theme;
-use crate::view::{PlotChrome, ProgrammeMode, Style};
+use crate::view::{ProgrammeMode, Style};
 
 use super::layout::ProgrammeLayout;
 use super::{Correlation, ProgrammePane, loudness_plate};
@@ -49,13 +49,15 @@ pub fn programme_scene(
         (size.height - 2.0 * pad).max(1.0),
     );
     if let Some(m) = missing {
-        c.overlay.labels.push(label(
-            cut_to(m, area.w, theme.font_size),
-            [area.x + area.w / 2.0, area.y + area.h / 2.0],
-            anchor(HAlign::Center, VAlign::Center),
-            theme.font_size,
-            theme.text_dim,
-        ));
+        c.overlay.labels.extend(style.chrome.caption().then(|| {
+            label(
+                cut_to(m, area.w, theme.font_size),
+                [area.x + area.w / 2.0, area.y + area.h / 2.0],
+                anchor(HAlign::Center, VAlign::Center),
+                theme.font_size,
+                theme.text_dim,
+            )
+        }));
         return ProgrammeScene {
             scene: c.into_scene(size),
             gonio: None,
@@ -75,7 +77,9 @@ pub fn programme_scene(
         super::meters::bars(&mut c, p, l.bars, style);
         // The plate goes at *traces only* wherever it sits (graphs hide their cursor values
         // at the same step); a docked one's room went to the bars in the layout.
-        plate_box = (style.chrome != PlotChrome::Bare)
+        plate_box = style
+            .chrome
+            .cursor()
             .then(|| plate(&mut c, p, &l, area, theme))
             .flatten();
     }

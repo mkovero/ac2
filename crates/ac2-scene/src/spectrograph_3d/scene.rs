@@ -286,17 +286,26 @@ pub fn spectrograph_3d_scene(
     } else {
         PlotChrome::Bare
     };
-    let right = crate::freq_column::right(RIGHT_MARGIN, view);
+    // The picture alone on the stage takes the room kept for the caption and the 2D
+    // view's colour bar; elsewhere the plot keeps its place at every step and across G.
+    let naked = view.naked();
+    let m = Margins::of(view);
+    let right = if naked {
+        0.0
+    } else {
+        crate::freq_column::right(RIGHT_MARGIN, view)
+    };
+    let caption_h = if naked { 0.0 } else { CAPTION_H };
     let mut c0 = Canvas::new(size, theme);
-    let plot_w = (size.width - MARGINS.left - right).max(1.0);
-    let strip = canvas::banner_strip(&mut c0, status, MARGINS.left, plot_w, size, theme);
-    let top = strip.rect.bottom() + MARGINS.top;
+    let plot_w = (size.width - m.left - right).max(1.0);
+    let strip = canvas::banner_strip(&mut c0, status, m.left, plot_w, size, naked, theme);
+    let top = strip.rect.bottom() + m.top;
     let mut layers = c0.into_scene(size).layers;
     let plot = Rect::new(
-        MARGINS.left,
-        top + CAPTION_H,
+        m.left,
+        top + caption_h,
         plot_w,
-        (size.height - top - CAPTION_H - MARGINS.bottom).max(1.0),
+        (size.height - top - caption_h - m.bottom).max(1.0),
     );
     let aspect = f64::from(plot.w / plot.h);
     let pose = sg.map_or(Pose::from(SpectrumCamera::DEFAULT), |s| s.camera);
@@ -743,8 +752,10 @@ pub fn spectrograph_3d_scene(
     }
     // At the right of the plot's top line as every caption, on the band above the picture.
     let line = Rect::new(plot.x, plot.y - super::CAPTION_H, plot.w, plot.h);
-    let caption = crate::caption::draw(&mut c.overlay, &cap, line, plot.x, theme);
-    if let Some(m) = &message {
+    // The caption, the message and the legend follow the operator's step, not the axes'
+    // fade: they are no axis, so they stay at rest and go at traces only.
+    let caption = crate::caption::draw(&mut c.overlay, &cap, line, plot.x, view.chrome, theme);
+    if let Some(m) = message.as_ref().filter(|_| view.chrome.caption()) {
         c.overlay.labels.push(label(
             m.clone(),
             [plot.x + plot.w / 2.0, plot.y + plot.h / 2.0],
@@ -753,11 +764,7 @@ pub fn spectrograph_3d_scene(
             dark.text_dim,
         ));
     }
-    let labels = if chrome == PlotChrome::Bare {
-        Vec::new()
-    } else {
-        cands
-    };
+    let labels = if chrome.labels() { cands } else { Vec::new() };
     let axis_labels = labels.iter().map(|(a, _)| a.clone()).collect();
     // Over the spikes and their bloom (the overlay draws after both): each label on a
     // faint dark plate, so a number over a bright spike still reads.
@@ -775,8 +782,8 @@ pub fn spectrograph_3d_scene(
             l.color = l.color.with_alpha(axes);
             l
         }));
-    // The legend is no axis: its plate stays at rest, as the points do, over
-    // everything else.
+    // The legend is no axis: its plate stays at rest, as the points do, over everything
+    // else, and goes at traces only with every other legend.
     let legend = crate::spectrograph::legend_over(
         &mut c.overlay,
         traces,

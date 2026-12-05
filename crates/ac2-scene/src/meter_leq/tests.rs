@@ -526,7 +526,13 @@ fn past_full_under_the_meter() {
                 && chrome == PlotChrome::Bare
                 && t.parse::<i64>().is_ok_and(|v| v % 10 == 0)
         };
-        for t in a.iter().filter(|t| !status_word(t) && !scale(t)) {
+        // And the Leq windows' caption.
+        let captions = crate::naked_tests::top_row(&words.leq.scene);
+        let caption = |t: &str| chrome == PlotChrome::Bare && captions.contains(&t);
+        for t in a
+            .iter()
+            .filter(|t| !status_word(t) && !scale(t) && !caption(t))
+        {
             assert!(b.contains(t), "{style:?} {chrome:?}: {t} kept in {b:?}");
         }
         if style == LeqStyle::Columns {

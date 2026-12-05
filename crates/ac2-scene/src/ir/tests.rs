@@ -785,3 +785,53 @@ fn time_zero_across_rigs_says_its_basis() {
          ketunkolo (not measured)"
     );
 }
+
+/// Traces only: the IR alone, without the origin's caption or the cursor's plate; on the
+/// stage it fills the pane and only a fault keeps its banner.
+#[test]
+fn traces_only_draws_the_ir_alone() {
+    let f = frame();
+    let axes = IrAxes {
+        cursor_ms: Some(2.0),
+        ..IrAxes::default()
+    };
+    let at = |chrome: PlotChrome, stage: bool| {
+        let v = ViewState {
+            chrome,
+            stage,
+            ..view(IrMode::Linear)
+        };
+        ir_scene(
+            &f,
+            Color::WHITE,
+            None,
+            &IrCtx {
+                status: &crate::naked_tests::fault_and_notice(),
+                view: &v,
+                axes: &axes,
+                style: Style {
+                    chrome,
+                    theme: &Theme::dark(),
+                },
+                size: SIZE,
+            },
+        )
+    };
+    let full = at(PlotChrome::Full, false);
+    assert!(full.origin.contains("t = 0 at"), "{}", full.origin);
+    assert!(!full.plates().is_empty());
+    for stage in [false, true] {
+        let s = at(PlotChrome::Bare, stage);
+        assert_eq!(s.origin, "");
+        assert!(s.plates().is_empty(), "stage {stage}");
+        let drawn = crate::naked_tests::words(&s.scene, &s.banners);
+        assert!(drawn.is_empty(), "stage {stage}: {drawn:?}");
+        if stage {
+            crate::naked_tests::only_the_fault(&s.banners);
+            assert_eq!((s.plot.x, s.plot.right()), (0.0, SIZE.width));
+            assert_eq!(s.plot.bottom(), SIZE.height);
+        } else {
+            assert_eq!(s.plot, full.plot);
+        }
+    }
+}

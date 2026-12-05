@@ -7,6 +7,7 @@
 use crate::canvas::{anchor, cut_to, label, text_width};
 use crate::primitives::{HAlign, Layer, Rect, VAlign};
 use crate::theme::Theme;
+use crate::view::PlotChrome;
 
 /// A measurement's inputs as its caption names them. With a reference, the path the signal
 /// takes, the reference first as a new transfer's name has it: `Loop return → Room mic`;
@@ -133,22 +134,27 @@ pub(crate) fn room(plot: Rect, left: f32) -> f32 {
 }
 
 /// Draws `caption` on the caption's place in `plot`, fitted ([`Caption::fit`]) to end clear
-/// of `left`, on `layer`. The text as drawn.
+/// of `left`, on `layer`, unless `chrome` leaves captions out. The text as drawn.
 pub(crate) fn draw(
     layer: &mut Layer,
     caption: &Caption,
     plot: Rect,
     left: f32,
+    chrome: PlotChrome,
     theme: &Theme,
 ) -> String {
+    if !chrome.caption() {
+        return String::new();
+    }
     let shown = caption.fit(room(plot, left), theme.small_font_size);
-    place(layer, &shown, plot, theme);
+    place(layer, &shown, plot, chrome, theme);
     shown
 }
 
-/// Draws `text`, a caption already fitted, at the right of `plot`'s top line on `layer`.
-pub(crate) fn place(layer: &mut Layer, text: &str, plot: Rect, theme: &Theme) {
-    if !text.is_empty() {
+/// Draws `text`, a caption already fitted, at the right of `plot`'s top line on `layer`,
+/// unless `chrome` leaves captions out.
+pub(crate) fn place(layer: &mut Layer, text: &str, plot: Rect, chrome: PlotChrome, theme: &Theme) {
+    if chrome.caption() && !text.is_empty() {
         layer.labels.push(label(
             text.to_owned(),
             [plot.right() - 6.0, plot.y + TOP],
@@ -188,7 +194,7 @@ mod tests {
             details: vec!["a very long note that cannot fit beside the unit".into()],
             tags: vec![],
         };
-        let shown = draw(&mut layer, &long, plot, 120.0, &theme);
+        let shown = draw(&mut layer, &long, plot, 120.0, PlotChrome::Full, &theme);
         assert!(text_width(&shown, theme.small_font_size) <= 300.0 - 6.0 - 132.0);
         let l = &layer.labels[0];
         assert_eq!((l.pos, l.color), ([294.0, 4.0], theme.text_dim));

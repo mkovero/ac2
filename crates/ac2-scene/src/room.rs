@@ -518,7 +518,7 @@ pub fn room_scene_with_sim(
     use crate::canvas::{Canvas, MARGINS};
     let mut c = Canvas::new(size, theme);
     let w = (size.width - MARGINS.left - MARGINS.right).max(1.0);
-    let strip = crate::canvas::banner_strip(&mut c, status, MARGINS.left, w, size, theme);
+    let strip = crate::canvas::banner_strip(&mut c, status, MARGINS.left, w, size, false, theme);
     let top = strip.rect.bottom() + MARGINS.top;
     let rect = Rect::new(
         MARGINS.left,

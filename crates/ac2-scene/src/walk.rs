@@ -545,7 +545,11 @@ pub fn walk_scene(p: &WalkPane<'_>, style: Style, size: Viewport) -> WalkScene {
         },
     ));
     y += theme.font_size * 1.6;
-    if !lines.conditions.is_empty() {
+    // The step, the targets, readiness and the average are the walk's own state, read across
+    // the room at every step; the notes under them and the coverage legend go at traces
+    // only (T), as every pane's caption and legend do.
+    let chrome = style.chrome;
+    if !lines.conditions.is_empty() && chrome.caption() {
         c.overlay.labels.push(label(
             cut_to(&lines.conditions, width, theme.font_size),
             [pad, y],
@@ -555,7 +559,7 @@ pub fn walk_scene(p: &WalkPane<'_>, style: Style, size: Viewport) -> WalkScene {
         ));
         y += theme.font_size * 1.6;
     }
-    if !lines.sim.is_empty() {
+    if !lines.sim.is_empty() && chrome.caption() {
         c.overlay.labels.push(label(
             cut_to(&lines.sim, width, theme.font_size),
             [pad, y],
@@ -565,7 +569,9 @@ pub fn walk_scene(p: &WalkPane<'_>, style: Style, size: Viewport) -> WalkScene {
         ));
         y += theme.font_size * 1.5;
     }
-    y = coverage_legend(&mut c, &lines.coverage, pad, y, width, theme);
+    if chrome.legend() {
+        y = coverage_legend(&mut c, &lines.coverage, pad, y, width, theme);
+    }
     let rect = Rect::new(pad, y, width, (size.height - y - pad).max(1.0));
     let map = match p.plan {
         Some(plan) => {
@@ -578,17 +584,19 @@ pub fn walk_scene(p: &WalkPane<'_>, style: Style, size: Viewport) -> WalkScene {
             Some(plan_view::draw_plan(&mut c, &pic, rect, theme))
         }
         None => {
-            c.overlay.labels.push(label(
-                cut_to(
-                    &format!("the session holds no plan named {}", p.walk.plan),
-                    width,
+            c.overlay.labels.extend(chrome.caption().then(|| {
+                label(
+                    cut_to(
+                        &format!("the session holds no plan named {}", p.walk.plan),
+                        width,
+                        theme.font_size,
+                    ),
+                    [pad + width / 2.0, rect.y + rect.h / 2.0],
+                    anchor(HAlign::Center, VAlign::Center),
                     theme.font_size,
-                ),
-                [pad + width / 2.0, rect.y + rect.h / 2.0],
-                anchor(HAlign::Center, VAlign::Center),
-                theme.font_size,
-                theme.text_dim,
-            ));
+                    theme.text_dim,
+                )
+            }));
             None
         }
     };

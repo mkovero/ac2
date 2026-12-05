@@ -339,6 +339,21 @@ fn the_cursor_reads_both_plots_on_the_readout_plate() {
             "{chrome:?}"
         );
     }
+    // Traces only: the headline is the answer and stays; the lines qualifying it go. On
+    // the stage the plots take the pane's width and only a fault keeps its banner.
+    v.chrome = PlotChrome::Bare;
+    v.stage = true;
+    let status = crate::naked_tests::fault_and_notice();
+    let bare = alignment_scene(&Content::Shown(shown), &status, &v, &theme, vp());
+    crate::naked_tests::only_the_fault(&bare.banners);
+    let words = crate::naked_tests::words(&bare.scene, &bare.banners);
+    let headline = &bare.readout.as_ref().expect("readout").headline;
+    assert_eq!(words, [headline.as_str()]);
+    assert!(bare.plates().is_empty());
+    assert_eq!(
+        (bare.plots[0].1.x, bare.plots[1].1.right()),
+        (0.0, vp().width)
+    );
     // Nothing to read without curves.
     let empty = alignment_scene(
         &Content::Empty("none"),

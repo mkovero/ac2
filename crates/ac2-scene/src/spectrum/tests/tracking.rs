@@ -126,11 +126,8 @@ fn traces_only_hides_every_peak_mark() {
     );
     assert_eq!(s.peak_list, None);
     assert_eq!(s.peaks_box, None);
-    // Only the legend's plate: T leaves the curves' names, as on the transfer view.
-    assert_eq!(
-        s.plates().iter().map(|b| b.kind).collect::<Vec<_>>(),
-        [PlateKind::Legend]
-    );
+    // No plate at all: T leaves the curves alone, as on every view.
+    assert_eq!(s.plates(), []);
     assert!(s.cursor.is_none());
     assert_eq!(s.peaks[0].rows.len(), 3);
     let overlay = &s.scene.layers[2];

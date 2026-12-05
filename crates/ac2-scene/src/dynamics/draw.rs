@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::banner::Status;
-use crate::canvas::{self, Canvas, MARGINS, anchor, label};
+use crate::canvas::{self, Canvas, Margins, anchor, label};
 use crate::distortion::{LegendEntry, LegendMark};
 use crate::plate::PlateBox;
 use crate::primitives::{
@@ -93,10 +93,15 @@ pub fn dynamics_scene(
     size: Viewport,
 ) -> DynamicsScene {
     let mut c = Canvas::new(size, theme);
-    let right = MARGINS.right;
-    let plot_w = (size.width - MARGINS.left - right).max(1.0);
-    let strip = canvas::banner_strip(&mut c, status, MARGINS.left, plot_w, size, theme);
-    let area = canvas::plot_area(size, strip.rect.bottom() + CAPTION_H, right);
+    let naked = view.naked();
+    let m = Margins::of(view);
+    let right = m.right;
+    let plot_w = (size.width - m.left - right).max(1.0);
+    let strip = canvas::banner_strip(&mut c, status, m.left, plot_w, size, naked, theme);
+    // Outside the stage the plot keeps its place at every step; on it, no caption means no
+    // band for one.
+    let caption_h = if naked { 0.0 } else { CAPTION_H };
+    let area = canvas::plot_area(m, size, strip.rect.bottom() + caption_h, right);
     let style = crate::view::Style {
         chrome: view.chrome,
         theme,
@@ -126,13 +131,15 @@ pub fn dynamics_scene(
     };
     let (Some(ai), Some(p)) = (a, pick) else {
         out.note = Some(frame.missing.to_string());
-        c.base.labels.push(label(
-            frame.missing,
-            [area.x + area.w / 2.0, area.y + area.h / 2.0],
-            anchor(HAlign::Center, VAlign::Center),
-            theme.font_size,
-            theme.text_dim,
-        ));
+        c.base.labels.extend(view.chrome.caption().then(|| {
+            label(
+                frame.missing,
+                [area.x + area.w / 2.0, area.y + area.h / 2.0],
+                anchor(HAlign::Center, VAlign::Center),
+                theme.font_size,
+                theme.text_dim,
+            )
+        }));
         out.scene = c.into_scene(size);
         return out;
     };
@@ -172,11 +179,16 @@ pub fn dynamics_scene(
         details: vec![crate::caption::line(&[&what, &pick]), what],
         tags: out.note.iter().cloned().collect(),
     };
-    out.caption = caption.full();
+    // As drawn: traces only (T) draws none.
+    out.caption = if view.chrome.caption() {
+        caption.full()
+    } else {
+        String::new()
+    };
     // At the right of the top line as every caption, on the band above the grid or the
     // plots rather than over their cells.
     let line = Rect::new(area.x, area.y - CAPTION_H, area.w, area.h);
-    crate::caption::draw(&mut c.base, &caption, line, area.x, theme);
+    crate::caption::draw(&mut c.base, &caption, line, area.x, view.chrome, theme);
     if !out.legend.is_empty() {
         let lg =
             crate::distortion::plates::legend(&mut c.overlay, &out.legend, view, area, area, theme);

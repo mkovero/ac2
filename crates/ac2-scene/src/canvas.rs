@@ -7,7 +7,7 @@ use crate::primitives::{
     Rect, Scene, Stroke, VAlign, Viewport,
 };
 use crate::theme::Theme;
-use crate::view::Style;
+use crate::view::{Style, ViewState};
 
 /// Layer order: base (backgrounds, grids, axis labels) → data (traces) → overlay (cursor,
 /// legend, readouts) → banners (in their own strip above the plots, drawn last).
@@ -53,31 +53,60 @@ pub(crate) const MARGINS: Margins = Margins {
     bottom: 22.0,
 };
 
+/// Nothing around the plot: the picture alone on the stage ([`ViewState::naked`]).
+pub(crate) const NO_MARGINS: Margins = Margins {
+    left: 0.0,
+    right: 0.0,
+    top: 0.0,
+    bottom: 0.0,
+};
+
+impl Margins {
+    /// The margins of a plot drawn under `view`: none when nothing is drawn around it on
+    /// the stage, since room kept for absent labels would only shrink the picture.
+    pub(crate) fn of(view: &ViewState) -> Self {
+        Self::naked(view.naked())
+    }
+
+    /// [`Self::of`] for a pane whose view carries the stage and step itself.
+    pub(crate) fn naked(naked: bool) -> Self {
+        if naked { NO_MARGINS } else { MARGINS }
+    }
+}
+
 /// Gap between stacked panes.
 pub(crate) const PANE_GAP: f32 = 10.0;
 
-/// Lays out and draws the banner strip for `status`, rows centred over `x .. x + w`.
+/// Lays out and draws the banner strip for `status`, rows centred over `x .. x + w`. With
+/// the picture `naked` on the stage only faults stay: a notice about files or estimates
+/// says nothing about the picture, a fault says the picture is wrong or frozen.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn banner_strip(
     c: &mut Canvas,
     status: &Status,
     x: f32,
     w: f32,
     size: Viewport,
+    naked: bool,
     theme: &Theme,
 ) -> BannerStrip {
-    let strip = banner::banner_strip(&banner::banners(status), x, w, size);
+    let mut shown = banner::banners(status);
+    if naked {
+        shown.retain(|b| b.severity == banner::Severity::Fault);
+    }
+    let strip = banner::banner_strip(&shown, x, w, size);
     banner::draw_banners(&mut c.banners, &strip.rows, theme);
     strip
 }
 
 /// The plot rectangle of a single-pane view: inside the margins, below the banner strip
 /// (`top` is the strip's bottom edge).
-pub(crate) fn plot_area(size: Viewport, top: f32, right: f32) -> Rect {
+pub(crate) fn plot_area(m: Margins, size: Viewport, top: f32, right: f32) -> Rect {
     Rect::new(
-        MARGINS.left,
-        top + MARGINS.top,
-        (size.width - MARGINS.left - right).max(1.0),
-        (size.height - top - MARGINS.top - MARGINS.bottom).max(1.0),
+        m.left,
+        top + m.top,
+        (size.width - m.left - right).max(1.0),
+        (size.height - top - m.top - m.bottom).max(1.0),
     )
 }
 

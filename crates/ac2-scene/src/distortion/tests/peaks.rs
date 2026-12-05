@@ -76,10 +76,10 @@ fn p_marks_and_lists_the_responses_peaks_and_dips() {
         SIZE,
     );
     assert_eq!(f_scene.extremes_list.unwrap().lines().count(), lines.len());
-    // Traces only (T) hides the marks and the list; the legend stays.
+    // Traces only (T) hides the marks and the list, with the legend.
     view.chrome = crate::view::PlotChrome::Bare;
     let bare = scene(&view);
     assert!(bare.extremes_box.is_none() && bare.extremes_list.is_none());
     assert!(bare.extremes.unwrap().max.iter().all(|r| r.mark.is_none()));
-    assert!(bare.legend_box.is_some());
+    assert!(bare.legend_box.is_none());
 }

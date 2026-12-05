@@ -13,12 +13,13 @@ pub fn spectrum_scene(
 ) -> SpectrumScene {
     // A column neighbour may reserve more room right of the plot, so the frequency axes
     // of a column line up.
-    let right = crate::freq_column::right(MARGINS.right, view);
+    let m = Margins::of(view);
+    let right = crate::freq_column::right(m.right, view);
     let mut c = Canvas::new(size, theme);
-    let plot_w = (size.width - MARGINS.left - right).max(1.0);
-    let strip = canvas::banner_strip(&mut c, status, MARGINS.left, plot_w, size, theme);
+    let plot_w = (size.width - m.left - right).max(1.0);
+    let strip = canvas::banner_strip(&mut c, status, m.left, plot_w, size, view.naked(), theme);
     let font = theme.small_font_size;
-    let plot = canvas::plot_area(size, strip.rect.bottom(), right);
+    let plot = canvas::plot_area(m, size, strip.rect.bottom(), right);
     let full_caption = traces.first().map_or(String::new(), |t| t.caption.clone());
     // The unit (left) and the caption (right) share the plot's top line. The caption takes
     // its longest form that leaves the unit its compact form room (`dB SPL/bin`: a bin level
@@ -53,6 +54,9 @@ pub fn spectrum_scene(
     if room_beside(&caption) < compact {
         caption = cap.fit(room_for(shortest), font);
     }
+    if !view.chrome.caption() {
+        caption.clear();
+    }
     let room = room_beside(&caption);
     let unit = forms
         .iter()
@@ -80,7 +84,7 @@ pub fn spectrum_scene(
         view.spectrum.follow_shade,
         theme,
     );
-    crate::caption::place(&mut c.base, &caption, plot, theme);
+    crate::caption::place(&mut c.base, &caption, plot, view.chrome, theme);
     let (xm, ym) = (x_axis.mapping, y_axis.mapping);
     let marked = marked_bands(traces, view);
     let stitches = marked.map_or_else(Vec::new, |(b, _)| crate::stitch::stitches(b));

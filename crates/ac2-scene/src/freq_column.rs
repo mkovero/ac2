@@ -19,6 +19,9 @@ pub enum FreqPlot {
 
 /// What `plot` keeps right of its plot in `view` when it stands alone.
 pub fn natural_right(plot: FreqPlot, view: &ViewState) -> f32 {
+    if view.naked() {
+        return 0.0;
+    }
     match plot {
         FreqPlot::Spectrum if view.spectrum.mode.spectrograph() => {
             crate::spectrograph::RIGHT_MARGIN
@@ -29,7 +32,12 @@ pub fn natural_right(plot: FreqPlot, view: &ViewState) -> f32 {
 }
 
 /// The right margin a picture with `natural` room of its own draws with in `view`: at
-/// least what its column reserves ([`ViewState::freq_right`]).
+/// least what its column reserves ([`ViewState::freq_right`]). The picture alone on the
+/// stage ([`ViewState::naked`]) fills its pane: no axis is drawn to line up with.
 pub(crate) fn right(natural: f32, view: &ViewState) -> f32 {
-    natural.max(view.freq_right)
+    if view.naked() {
+        natural
+    } else {
+        natural.max(view.freq_right)
+    }
 }

@@ -910,20 +910,21 @@ fn t_on_the_spl_pane_takes_the_limit_text() {
     let before = others(&t);
     for (want, toast) in [
         (PlotChrome::NoGrid, "SPL: no grid or limit text"),
-        (PlotChrome::Bare, "SPL: no grid, scale or limit text"),
+        (PlotChrome::Bare, "SPL: values only"),
     ] {
         t.key("T");
         assert_eq!(t.st.pane_modes(spl).chrome, want);
         assert_eq!(t.last_toast(), toast);
         let all = texts(&t);
         assert!(!said(&all), "{want:?}: {all:?}");
-        // Every other text of the windows (values, names, the caption) stays; the scale's
-        // numbers, whole tens, go with the labels.
-        let scale =
-            |v: &str| want == PlotChrome::Bare && v.parse::<i64>().is_ok_and(|v| v % 10 == 0);
+        // Every other text of the windows (values, names) stays; the scale's numbers,
+        // whole tens, go with the labels and the caption with traces only.
+        let bare = want == PlotChrome::Bare;
+        let scale = |v: &str| bare && v.parse::<i64>().is_ok_and(|v| v % 10 == 0);
+        let caption = |v: &str| bare && (v.contains("LAeq, dB SPL") || v.starts_with("cal "));
         for v in full
             .iter()
-            .filter(|v| !said(std::slice::from_ref(*v)) && !scale(v))
+            .filter(|v| !said(std::slice::from_ref(*v)) && !scale(v) && !caption(v))
         {
             assert!(all.contains(v), "{want:?}: {v} kept in {all:?}");
         }

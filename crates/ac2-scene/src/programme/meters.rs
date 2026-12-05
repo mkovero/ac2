@@ -7,7 +7,7 @@ use crate::primitives::{
     Band, BandPoint, Color, Dash, FillRect, HAlign, Polyline, Rect, Stroke, VAlign,
 };
 use crate::theme::Theme;
-use crate::view::{PlotChrome, Style};
+use crate::view::Style;
 
 use super::bars::{LUFS_LOW, LUFS_SPAN, on_lufs_span};
 use super::{
@@ -104,7 +104,7 @@ pub(super) fn bars(c: &mut Canvas, p: &ProgrammePane, area: Rect, style: Style) 
     let y_of = |fill: f32| top + bar_h * (1.0 - fill);
     let target = p.loudness_target;
     let lufs = lufs_ticks(target, bar_h, small);
-    if style.chrome != PlotChrome::Bare {
+    if style.chrome.labels() {
         let mut ticks: Vec<(String, f32, f32)> = Vec::new();
         if peak_col > 0.0 {
             let x = area.x + peak_col - 4.0;
@@ -120,7 +120,7 @@ pub(super) fn bars(c: &mut Canvas, p: &ProgrammePane, area: Rect, style: Style) 
             let x = lufs_x + lufs_col - 4.0;
             ticks.extend(lufs.iter().map(|&v| {
                 let n = crate::format::fixed(v, 0);
-                let t = if v == target && style.chrome == PlotChrome::Full {
+                let t = if v == target && style.chrome.grid() {
                     format!("target {n}")
                 } else {
                     n
@@ -189,7 +189,7 @@ pub(super) fn bars(c: &mut Canvas, p: &ProgrammePane, area: Rect, style: Style) 
                 .map(|&v| y_of(lufs_fill(Some(v), target)))
                 .collect(),
         };
-        if style.chrome == PlotChrome::Full {
+        if style.chrome.grid() {
             for y in grid {
                 c.base
                     .polylines

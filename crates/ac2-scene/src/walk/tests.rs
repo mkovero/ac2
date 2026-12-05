@@ -380,6 +380,28 @@ fn the_walk_pane_draws_its_lines_and_the_plan() {
         texts.iter().any(|t| t.ends_with(" m")),
         "a scale bar: {texts:?}"
     );
+    // Traces only: the step and the readiness are what the walk shows and stay, with the
+    // plan; what qualifies the captures goes.
+    let bare = walk_scene(
+        &p,
+        Style {
+            chrome: PlotChrome::Bare,
+            theme: &theme,
+        },
+        Viewport::new(900.0, 600.0),
+    );
+    let kept: Vec<&str> = crate::naked_tests::words(&bare.scene, &[]);
+    assert!(
+        !kept.contains(&"P1 yesterday, P2 today · EQ changed"),
+        "{kept:?}"
+    );
+    for want in [
+        "Move mic to P3 · 2.1 m left, 4.0 m back from FOH",
+        "settling",
+        "P8",
+    ] {
+        assert!(kept.contains(&want), "{want} not in {kept:?}");
+    }
     // The readiness bar: its track, and its fill at the drawn (gliding) value, not the
     // frame's.
     let bars: Vec<&crate::primitives::FillRect> = s.scene.layers[1].rects.iter().collect();

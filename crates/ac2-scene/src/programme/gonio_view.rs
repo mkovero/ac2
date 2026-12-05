@@ -4,7 +4,7 @@
 use crate::canvas::{Canvas, anchor, label};
 use crate::gonio;
 use crate::primitives::{Color, FillRect, HAlign, Rect, Stroke, VAlign};
-use crate::view::{PlotChrome, Style};
+use crate::view::Style;
 
 /// The goniometer's field: dark in every theme, since embers add light and only read on
 /// black.
@@ -14,11 +14,11 @@ const FIELD: Color = Color::rgb(0.02, 0.02, 0.025);
 pub(super) fn field(c: &mut Canvas, sq: Rect, style: Style) {
     let theme = style.theme;
     c.base.rects.push(FillRect::new(sq, FIELD));
-    if style.chrome == PlotChrome::Full {
+    if style.chrome.grid() {
         let stroke = Stroke::solid(theme.grid_major.color.with_alpha(0.6), 1.0);
         c.base.polylines.extend(gonio::grid_polylines(sq, stroke));
     }
-    if style.chrome != PlotChrome::Bare {
+    if style.chrome.labels() {
         let s = theme.small_font_size;
         for (t, x, h) in [
             ("L", sq.x + 3.0, HAlign::Left),

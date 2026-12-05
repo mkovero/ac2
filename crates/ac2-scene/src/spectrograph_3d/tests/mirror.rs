@@ -44,6 +44,15 @@ fn trace(key: TraceKey, name: &str, compared: bool) -> SpectrumTrace<'static> {
 type Built = (SpectrographHistory, Skyline);
 
 fn scene_with(upper: &Built, lower: Option<&Built>, view: &ViewState) -> Spectrograph3dScene {
+    scene_under(upper, lower, view, &Status::default())
+}
+
+fn scene_under(
+    upper: &Built,
+    lower: Option<&Built>,
+    view: &ViewState,
+    status: &Status,
+) -> Spectrograph3dScene {
     let input = Spectrograph3dInput {
         key: UPPER,
         history: &upper.0,
@@ -69,7 +78,7 @@ fn scene_with(upper: &Built, lower: Option<&Built>, view: &ViewState) -> Spectro
     // The spectrum's order: the pane's own curve, then the compared one.
     spectrograph_3d_scene(
         &[trace(UPPER, "Main L", false), trace(LOWER, "Main R", true)],
-        &Status::default(),
+        status,
         Ok(&input),
         view,
         &Theme::dark(),
@@ -166,4 +175,54 @@ fn a_pick_never_lands_on_a_mirrored_spike() {
     assert_eq!(pick(&f, sk, at(top)).map(|p| p.cell), Some((col, 0)));
     let below = [top[0], 2.0 * foot[1] - top[1], top[2]];
     assert_eq!(pick(&f, sk, at(below)), None);
+}
+
+/// Traces only is the skyline alone: no legend, caption, labels or plates, in a window and
+/// on the stage; on the stage the picture also takes the room around it and keeps only the
+/// fault's banner. Leaving the step brings the legend back as it was.
+#[test]
+fn traces_only_on_the_stage_is_the_picture_alone() {
+    let (upper, lower) = (flat_room(), flat_room());
+    let status = crate::naked_tests::fault_and_notice();
+    let size = Viewport::new(1200.0, 600.0);
+    let mut view = ViewState {
+        cursor_hz: Some(1000.0),
+        ..chrome(PlotChrome::Full)
+    };
+    let full = scene_under(&upper, Some(&lower), &view, &status);
+    assert_eq!(full.legend_shown.len(), 2);
+    assert!(!full.caption.is_empty());
+    assert_eq!(full.banners.len(), 2);
+    for stage in [false, true] {
+        view.chrome = PlotChrome::Bare;
+        view.stage = stage;
+        let s = scene_under(&upper, Some(&lower), &view, &status);
+        assert!(s.legend_shown.is_empty(), "stage {stage}");
+        assert!(s.legend_box.is_none() && s.legend_hits.is_empty());
+        assert_eq!(s.caption, "");
+        assert!(s.plates().is_empty(), "stage {stage}");
+        let drawn = crate::naked_tests::words(&s.scene, &s.banners);
+        assert!(drawn.is_empty(), "stage {stage}: {drawn:?}");
+        if stage {
+            crate::naked_tests::only_the_fault(&s.banners);
+            let top = s.banners[0].rect.bottom();
+            assert_eq!((s.plot.x, s.plot.w), (0.0, size.width));
+            assert!(
+                s.plot.y <= top + crate::banner::BANNER_PAD + 0.01,
+                "{:?}",
+                s.plot
+            );
+            assert!((s.plot.bottom() - size.height).abs() < 0.01, "{:?}", s.plot);
+        } else {
+            // In a window the plot keeps its place, and the notice its banner.
+            assert_eq!(s.banners.len(), 2);
+            assert_eq!(s.plot, full.plot);
+        }
+    }
+    // Back to full: the legend was never hidden, so it is back with both rows.
+    view.chrome = PlotChrome::Bare.next();
+    view.stage = true;
+    let back = scene_under(&upper, Some(&lower), &view, &status);
+    assert_eq!(back.legend_shown, full.legend_shown);
+    assert_eq!(back.plot, full.plot);
 }

@@ -14,7 +14,7 @@ use ac2_proto::units::WallNs;
 
 use crate::axis::{self, Axis};
 use crate::banner::{BannerRow, Status};
-use crate::canvas::{self, Canvas, MARGINS, anchor, gapped, label, text_width, visible_columns};
+use crate::canvas::{self, Canvas, Margins, anchor, gapped, label, text_width, visible_columns};
 use crate::format;
 use crate::grid::column_at;
 use crate::primitives::{

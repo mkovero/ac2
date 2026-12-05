@@ -68,12 +68,15 @@ fn past_full_drops_the_words_and_keeps_the_colours() {
         );
         // The values, the names and every word that is not one of them stay: on course
         // and cooling down say what no colour does.
-        // Traces only also takes the columns' scale numbers ([`t_steps_the_column_scale`]).
+        // Traces only also takes the columns' scale numbers ([`t_steps_the_column_scale`])
+        // and the caption, the top row.
         let before = texts(&words.scene);
         let scale =
             |t: &str| style == LeqStyle::Columns && chrome == PlotChrome::Bare && is_scale(t);
+        let captions = crate::naked_tests::top_row(&words.scene);
+        let caption = |t: &str| chrome == PlotChrome::Bare && captions.contains(&t);
         for t in &before {
-            if status_words(&[t]).is_empty() && !scale(t) {
+            if status_words(&[t]).is_empty() && !scale(t) && !caption(t) {
                 assert!(all.contains(t), "{style:?} {chrome:?}: {t} kept in {all:?}");
             }
         }

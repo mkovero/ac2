@@ -33,7 +33,7 @@ use ac2_proto::model::{LevelScale, SpecLevel};
 
 use crate::axis::{self, Axis, Range, TickKind};
 use crate::banner::Status;
-use crate::canvas::{self, Canvas, MARGINS, anchor, label};
+use crate::canvas::{self, Canvas, Margins, anchor, label};
 use crate::format;
 use crate::primitives::{
     HAlign, Heatmap, HeatmapAxes, HeatmapColumn, HeatmapId, Polyline, Rect, Scene, VAlign, Viewport,
@@ -560,23 +560,33 @@ pub fn spectrograph_scene(
     let chrome = view.chrome;
     let cursor_hz = view.cursor_hz.filter(|_| chrome.cursor());
     let no_3d = view.spectrum.mode == SpectrumMode::Spectrograph3d;
-    // The colour bar sits right of the plots; a column neighbour may reserve more.
-    let right = crate::freq_column::right(RIGHT_MARGIN, view);
+    // The colour bar sits right of the plots; a column neighbour may reserve more. The
+    // picture alone on the stage has no bar: its colours are read as a picture there.
+    let m = Margins::of(view);
+    let naked = view.naked();
+    let right = if naked {
+        0.0
+    } else {
+        crate::freq_column::right(RIGHT_MARGIN, view)
+    };
     let span = sg.map_or(ac2_proto::model::SpectrumDisplay::DEFAULT_SPAN_S, |s| {
         s.history.span_s()
     });
     let cursor = sg.and_then(|s| history_cursor(s, cursor_hz, view, span));
     let mut c0 = Canvas::new(size, theme);
-    let plot_w = (size.width - MARGINS.left - right).max(1.0);
-    let strip = canvas::banner_strip(&mut c0, status, MARGINS.left, plot_w, size, theme);
-    let top = strip.rect.bottom() + MARGINS.top;
+    let plot_w = (size.width - m.left - right).max(1.0);
+    let strip = canvas::banner_strip(&mut c0, status, m.left, plot_w, size, naked, theme);
+    let top = strip.rect.bottom() + m.top;
     let (mut layers, banners) = (c0.into_scene(size).layers, strip.rows);
     let mut c = Canvas::default();
+    // Outside the stage the plot keeps its place at every step, so the picture's scale
+    // does not move with T; on it, no caption means no band for one.
+    let caption_h = if naked { 0.0 } else { CAPTION_H };
     let plot = Rect::new(
-        MARGINS.left,
-        top + CAPTION_H,
-        (size.width - MARGINS.left - right).max(1.0),
-        (size.height - top - CAPTION_H - MARGINS.bottom).max(1.0),
+        m.left,
+        top + caption_h,
+        (size.width - m.left - right).max(1.0),
+        (size.height - top - caption_h - m.bottom).max(1.0),
     );
     let x_axis = axis::freq_axis(view.freq.range(), plot.x, plot.right());
     let colormap = sg.map_or_else(Default::default, |s| s.colours);
@@ -628,7 +638,7 @@ pub fn spectrograph_scene(
         view.spectrum.follow_shade,
         theme,
     );
-    if range.is_valid() {
+    if range.is_valid() && !naked {
         let values: HeatmapColumn = (0..BAR_STEPS)
             .map(|i| (range.lo + range.span() * (i as f64 + 0.5) / BAR_STEPS as f64) as f32)
             .collect();
@@ -646,7 +656,7 @@ pub fn spectrograph_scene(
             opacity: 1.0,
             data: vec![Some(values)],
         });
-        for t in &bar_axis.ticks {
+        for t in bar_axis.ticks.iter().filter(|_| chrome.labels()) {
             if let Some(text) = &t.label {
                 c.base.labels.push(label(
                     text.clone(),
@@ -751,12 +761,16 @@ pub fn spectrograph_scene(
     if no_3d {
         cap.tags.push(NO_3D.to_string());
     }
-    let caption = cap.full();
+    let caption = if chrome.caption() {
+        cap.full()
+    } else {
+        String::new()
+    };
     // At the right of the plot's top line as every caption, on the band above the history
     // rather than over it: dim text over the colours would not read.
     let line = Rect::new(plot.x, plot.y - CAPTION_H, plot.w, plot.h);
-    crate::caption::draw(&mut c.base, &cap, line, plot.x, theme);
-    if let Some(m) = &message {
+    crate::caption::draw(&mut c.base, &cap, line, plot.x, chrome, theme);
+    if let Some(m) = message.as_ref().filter(|_| chrome.caption()) {
         c.overlay.labels.push(label(
             m.clone(),
             [plot.x + plot.w / 2.0, plot.y + plot.h / 2.0],

@@ -184,6 +184,7 @@ fn scene_carries_the_strings() {
     let s = spl_scene(
         &r,
         false,
+        crate::view::PlotChrome::Full,
         &Status::default(),
         &Theme::dark(),
         vp(400.0, 200.0),
@@ -221,7 +222,14 @@ fn number_is_centred_and_grows_with_the_pane() {
         (1280.0, 800.0),
         (1920.0, 1080.0),
     ] {
-        let s = spl_scene(&r, false, &Status::default(), &Theme::dark(), vp(w, h));
+        let s = spl_scene(
+            &r,
+            false,
+            crate::view::PlotChrome::Full,
+            &Status::default(),
+            &Theme::dark(),
+            vp(w, h),
+        );
         let n = number(&s, &r);
         let b = label_box(n);
         let cx = s.area.x + s.area.w / 2.0;
@@ -239,6 +247,7 @@ fn number_is_centred_and_grows_with_the_pane() {
     let s = spl_scene(
         &r,
         false,
+        crate::view::PlotChrome::Full,
         &Status::default(),
         &Theme::dark(),
         vp(1920.0, 1080.0),
@@ -257,6 +266,7 @@ fn number_is_centred_and_grows_with_the_pane() {
         let s2 = spl_scene(
             &r2,
             false,
+            crate::view::PlotChrome::Full,
             &Status::default(),
             &Theme::dark(),
             vp(1280.0, 800.0),
@@ -264,6 +274,7 @@ fn number_is_centred_and_grows_with_the_pane() {
         let s1 = spl_scene(
             &r,
             false,
+            crate::view::PlotChrome::Full,
             &Status::default(),
             &Theme::dark(),
             vp(1280.0, 800.0),
@@ -278,6 +289,7 @@ fn banners_push_the_readout_down() {
     let s = spl_scene(
         &r,
         false,
+        crate::view::PlotChrome::Full,
         &crate::banner::tests::everything(),
         &Theme::dark(),
         vp(400.0, 300.0),
@@ -311,7 +323,14 @@ fn meter_never_overlaps_at_any_size() {
             let heights = (150..=420).step_by(15).chain((480..=1080).step_by(60));
             for h in heights {
                 let size = vp(w as f32, h as f32);
-                let s = spl_scene(&r, stage, &Status::default(), &Theme::dark(), size);
+                let s = spl_scene(
+                    &r,
+                    stage,
+                    crate::view::PlotChrome::Full,
+                    &Status::default(),
+                    &Theme::dark(),
+                    size,
+                );
                 let labels = &s.scene.layers[2].labels;
                 let boxes: Vec<(&str, Rect)> = labels
                     .iter()
@@ -401,7 +420,14 @@ fn footer_rows_wrap_at_the_parts() {
 fn narrow_meter_wraps_the_statistics() {
     let r = readout(&frame(LevelScale::DbSpl), "cal 94 dB · 3 h ago", None);
     let stats = |w: f32| {
-        let s = spl_scene(&r, false, &Status::default(), &Theme::dark(), vp(w, 260.0));
+        let s = spl_scene(
+            &r,
+            false,
+            crate::view::PlotChrome::Full,
+            &Status::default(),
+            &Theme::dark(),
+            vp(w, 260.0),
+        );
         s.scene.layers[2]
             .labels
             .iter()
@@ -437,7 +463,14 @@ fn the_stage_has_no_calibration_line_unless_stale() {
         let at = format!("{w}×{h}");
         let scene = |stage, stale: Option<f64>| {
             let r = readout(&frame(LevelScale::DbSpl), cal, stale);
-            let s = spl_scene(&r, stage, &Status::default(), &th, vp(w, h));
+            let s = spl_scene(
+                &r,
+                stage,
+                crate::view::PlotChrome::Full,
+                &Status::default(),
+                &th,
+                vp(w, h),
+            );
             (r, s)
         };
         let since_y = |s: &SplScene| {
@@ -556,4 +589,25 @@ fn hold_updates_at_the_display_rate() {
     // Frames that stopped for a while: the next one shows and starts a new grid.
     assert!(SplHold::update(&mut held, &c, 5_000 * MS, Rev(8), 1.0));
     assert_eq!(held.as_ref().expect("held").at_ns, 5_000 * MS);
+}
+
+/// Traces only: the number and what qualifies it are the measurement and stay; the inputs'
+/// caption goes; on the stage only a fault keeps its banner.
+#[test]
+fn traces_only_keeps_the_number_and_the_fault() {
+    use crate::view::PlotChrome;
+    let r = readout(&frame(LevelScale::DbSpl), "cal 94 dB · 3 h ago", Some(5.0));
+    let status = crate::naked_tests::fault_and_notice();
+    let at =
+        |stage, chrome| spl_scene(&r, stage, chrome, &status, &Theme::dark(), vp(600.0, 300.0));
+    let words = |s: &SplScene| crate::naked_tests::words(&s.scene, &s.banners).join("|");
+    let full = at(false, PlotChrome::Full);
+    assert!(words(&full).contains("Loop return → Room mic"));
+    let bare = at(false, PlotChrome::Bare);
+    assert!(!words(&bare).contains("Loop return"));
+    assert!(words(&bare).contains(&r.value), "{}", words(&bare));
+    assert_eq!(bare.banners.len(), 2);
+    let stage = at(true, PlotChrome::Bare);
+    crate::naked_tests::only_the_fault(&stage.banners);
+    assert!(words(&stage).contains(&r.value));
 }

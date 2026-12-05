@@ -1,4 +1,5 @@
 use super::*;
+use crate::canvas::MARGINS;
 
 #[test]
 fn bars_cover_band_edges() {

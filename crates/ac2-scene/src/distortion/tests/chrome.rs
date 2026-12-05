@@ -104,11 +104,11 @@ fn the_mark_reads_the_fundamental_on_its_own_plate() {
         named.mark.unwrap().lines[0],
         format!("mark 1083 sweep {}", format::freq_readout(col(200.0)))
     );
-    // Traces only (T) hides the cursor, its values and the mark; the legend stays.
+    // Traces only (T) hides the cursor, its values, the mark and the legend.
     view.chrome = crate::view::PlotChrome::Bare;
     let bare = scene(&view, &[]);
     assert!(bare.cursor.is_none() && bare.readout_box.is_none() && bare.mark_box.is_none());
-    assert!(bare.legend_box.is_some());
+    assert!(bare.legend_box.is_none() && bare.legend_hits.is_empty());
     // Hidden as on every pane, and placed where the pane's plates say.
     view.chrome = crate::view::PlotChrome::Full;
     view.legend.hidden = true;
@@ -155,11 +155,12 @@ fn drawn(s: &crate::primitives::Scene) -> Vec<String> {
         .collect()
 }
 
-/// Traces only (T) leaves each of the sweep's plot views its curves, its legend and its
-/// caption, as the transfer and spectrum views keep theirs: no axis text, cursor values,
-/// mark, note about the readings or harmonic marks over the curves.
+/// Traces only (T) leaves each of the sweep's plot views its curves alone, as on every
+/// view: no axis text, legend, caption, cursor values, mark, note about the readings or
+/// harmonic marks over the curves. On the stage the curves also take the room around
+/// them, and only a fault keeps its banner.
 #[test]
-fn traces_only_leaves_every_view_its_curves_legend_and_caption() {
+fn traces_only_leaves_every_view_its_curves_alone() {
     use crate::view::{IrMode, PlotChrome};
     let d = with_reference();
     let f = grid().centres();
@@ -204,13 +205,23 @@ fn traces_only_leaves_every_view_its_curves_legend_and_caption() {
     let bare = response(&view);
     assert!(bare.cursor.is_none() && bare.readout_box.is_none() && bare.mark_box.is_none());
     assert!(bare.near_reference.is_empty());
-    assert!(!bare.legend_shown.is_empty() && !bare.caption.is_empty());
-    for text in drawn(&bare.scene) {
-        assert!(
-            bare.legend_shown.contains(&text) || text == bare.caption,
-            "{text:?} over the traces"
-        );
-    }
+    assert!(bare.legend_shown.is_empty() && bare.caption.is_empty());
+    assert!(bare.plates().is_empty());
+    assert_eq!(drawn(&bare.scene), Vec::<String>::new());
+    let full = {
+        let mut v = view;
+        v.chrome = PlotChrome::Full;
+        response(&v)
+    };
+    assert_eq!((bare.fundamental, bare.plot), (full.fundamental, full.plot));
+    view.stage = true;
+    let fault = crate::naked_tests::fault_and_notice();
+    let stage = distortion_scene(Some(t), &[], MISSING, &fault, &view, &Theme::dark(), SIZE);
+    crate::naked_tests::only_the_fault(&stage.banners);
+    assert!(crate::naked_tests::words(&stage.scene, &stage.banners).is_empty());
+    assert_eq!((stage.fundamental.x, stage.plot.right()), (0.0, SIZE.width));
+    assert_eq!(stage.plot.bottom(), SIZE.height);
+    view.stage = false;
 
     // The impulse response in each of its forms: the harmonics' marks go with the marks.
     for mode in [IrMode::Linear, IrMode::Log, IrMode::Etc] {
@@ -224,11 +235,7 @@ fn traces_only_leaves_every_view_its_curves_legend_and_caption() {
             bare.cursor.is_none() && bare.readout_box.is_none(),
             "{mode:?}"
         );
-        assert_eq!(
-            drawn(&bare.scene),
-            std::slice::from_ref(&bare.origin),
-            "{mode:?}"
-        );
+        assert_eq!(drawn(&bare.scene), Vec::<String>::new(), "{mode:?}");
         assert!(
             bare.scene.layers[2].polylines.is_empty(),
             "{mode:?}: marks over the traces"

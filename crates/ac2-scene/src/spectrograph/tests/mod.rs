@@ -1,4 +1,5 @@
 use super::*;
+use crate::canvas::MARGINS;
 use crate::primitives::Colormap;
 use crate::view::FreqRange;
 use ac2_proto::GridDef;

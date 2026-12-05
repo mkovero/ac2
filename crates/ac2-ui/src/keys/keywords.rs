@@ -103,6 +103,7 @@ impl CommandId {
                 "labels",
                 "decorations",
                 "traces only",
+                "naked",
             ],
             C::ZoomIn | C::ZoomOut | C::PanLeft | C::PanRight => &["frequency", "view"],
             C::ResetView => &["zoom", "fit", "frequency"],

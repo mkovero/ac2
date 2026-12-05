@@ -298,7 +298,7 @@ fn steps_show_a_minus_b_and_flagged_steps_cant_compare() {
 }
 
 /// The pick's readout is on the cursor values' plate at the top right, as on every pane;
-/// traces only (T) takes it away with the other cursor marks, never the legend.
+/// traces only (T) takes it away with the caption: the steps' values are what is left.
 #[test]
 fn the_readout_sits_top_right_and_follows_t() {
     use crate::view::PlotChrome;
@@ -365,7 +365,9 @@ fn the_readout_sits_top_right_and_follows_t() {
     );
     let bare = draw(PlotChrome::Bare);
     assert_eq!(bare.readout_box, None);
-    assert!(bare.readout.is_empty());
+    assert!(bare.readout.is_empty() && bare.caption.is_empty());
+    assert!(bare.plates().is_empty());
+    assert_eq!(bare.cell_texts, full.cell_texts);
     // The steps grid has no legend: its plates are the cursor values alone.
     let kinds: Vec<_> = full.plates().iter().map(|p| p.kind).collect();
     assert_eq!(kinds, [crate::plate::PlateKind::Readout]);
@@ -527,4 +529,50 @@ fn an_empty_pane_says_what_to_do() {
     let s = scene(&[], DynamicsModes::default());
     assert_eq!(s.note.as_deref(), Some("drag a dynamics run here"));
     assert!(s.cells.is_empty());
+}
+
+/// On the stage at traces only the steps take the pane: no caption's band, only the fault's
+/// banner.
+#[test]
+fn traces_only_on_the_stage_keeps_the_steps_and_the_fault() {
+    use crate::view::PlotChrome;
+    let t = table(row);
+    let a = curve(&t, 1, 1, "VCA L · Run 1");
+    let frame = DynamicsFrame {
+        curves: &[a],
+        modes: DynamicsModes::default(),
+        pointer: None,
+        missing: "drag a dynamics run here",
+    };
+    let view = ViewState {
+        chrome: PlotChrome::Bare,
+        stage: true,
+        ..ViewState::default()
+    };
+    let size = Viewport::new(900.0, 500.0);
+    let s = dynamics_scene(
+        &frame,
+        &crate::naked_tests::fault_and_notice(),
+        &view,
+        &Theme::dark(),
+        size,
+    );
+    let drawn = crate::naked_tests::words(&s.scene, &[]);
+    assert!(drawn.contains(&"AUDIO STOPPED · device not delivering"));
+    assert!(!drawn.iter().any(|w| w.starts_with("OTHER FORMAT")));
+    assert!(s.caption.is_empty() && s.plates().is_empty());
+    assert!(!s.cell_texts.is_empty());
+    // Nearer the pane's edge than in a window: the margins' room is the steps'.
+    let window = dynamics_scene(
+        &frame,
+        &crate::naked_tests::fault_and_notice(),
+        &ViewState {
+            stage: false,
+            ..view
+        },
+        &Theme::dark(),
+        size,
+    );
+    let left = |s: &DynamicsScene| s.cells.iter().map(|c| c.0.x).fold(f32::INFINITY, f32::min);
+    assert!(left(&s) < left(&window), "{} {}", left(&s), left(&window));
 }

@@ -82,14 +82,14 @@ pub(crate) fn cursor_lines(hz: f64, before_s: f64, level: &str) -> Vec<String> {
     ]
 }
 
-/// Whether a spectrograph's legend plate names curve `key`: not hidden, and the curve is
-/// among `traces`.
+/// Whether a spectrograph's legend plate names curve `key`: drawn at this step, not
+/// hidden, and the curve is among `traces`.
 pub(crate) fn legend_shows(
     traces: &[SpectrumTrace<'_>],
     key: crate::trace::TraceKey,
     view: &ViewState,
 ) -> bool {
-    !view.legend.hidden && traces.iter().any(|t| t.key == key)
+    view.chrome.legend() && !view.legend.hidden && traces.iter().any(|t| t.key == key)
 }
 
 /// The legend plate of a spectrograph shown alone, in `plot`, over the curves it draws

@@ -5,7 +5,7 @@
 
 use crate::axis::{self, Axis, Range, Steps};
 use crate::banner::{BannerRow, Status};
-use crate::canvas::{self, Canvas, MARGINS, PANE_GAP, anchor, label, visible_columns};
+use crate::canvas::{self, Canvas, MARGINS, Margins, PANE_GAP, anchor, label, visible_columns};
 use crate::format;
 use crate::legend::{LegendBox, RowStyle};
 use crate::primitives::{
@@ -334,7 +334,10 @@ pub const OVERLAY_ALPHA: f32 = 0.6;
 /// What the transfer picture keeps right of its plots on its own: room for the overlaid
 /// coherence axis when it is drawn.
 pub(crate) fn right_margin(view: &ViewState) -> f32 {
-    if overlaid(view) {
+    if view.naked() {
+        // No overlay axis is labelled on the bare stage.
+        0.0
+    } else if overlaid(view) {
         OVERLAY_MARGIN_RIGHT
     } else {
         MARGINS.right
@@ -359,12 +362,13 @@ fn layout(view: &ViewState, size: Viewport, top: f32, right: f32) -> Vec<(TfPane
     if view.tf.show_coherence && !overlaid(view) {
         kinds.push((TfPaneKind::Coherence, WEIGHT_COHERENCE));
     }
-    let x = MARGINS.left;
-    let w = (size.width - MARGINS.left - right).max(1.0);
+    let m = Margins::of(view);
+    let x = m.left;
+    let w = (size.width - m.left - right).max(1.0);
     let gaps = PANE_GAP * kinds.len().saturating_sub(1) as f32;
-    let h = (size.height - top - MARGINS.top - MARGINS.bottom - gaps).max(1.0);
+    let h = (size.height - top - m.top - m.bottom - gaps).max(1.0);
     let total: f32 = kinds.iter().map(|k| k.1).sum();
-    let mut y = top + MARGINS.top;
+    let mut y = top + m.top;
     kinds
         .into_iter()
         .map(|(k, wgt)| {
@@ -436,10 +440,15 @@ pub fn transfer_scene(
         display_traces(traces, cache, view.tf.phase_reference, &view.tf.coherence);
     let selected = traces.iter().find(|t| t.selected).map(|t| t.key);
     let overlay = overlaid(view);
-    let right = crate::freq_column::right(right_margin(view), view);
-    let plot_x = MARGINS.left;
-    let plot_w = (size.width - MARGINS.left - right).max(1.0);
-    let strip = canvas::banner_strip(&mut c, status, plot_x, plot_w, size, theme);
+    let right = if view.naked() {
+        0.0
+    } else {
+        crate::freq_column::right(right_margin(view), view)
+    };
+    let m = Margins::of(view);
+    let plot_x = m.left;
+    let plot_w = (size.width - m.left - right).max(1.0);
+    let strip = canvas::banner_strip(&mut c, status, plot_x, plot_w, size, view.naked(), theme);
     let panes_at = layout(view, size, strip.rect.bottom(), right);
     // Tick steps follow the pane heights of the default (coherence-pane) layout in both
     // placements, so toggling the overlay changes no axis labels.
@@ -450,11 +459,10 @@ pub fn transfer_scene(
         },
         ..*view
     };
-    let density_of: Vec<(TfPaneKind, f32)> =
-        layout(&pane_view, size, strip.rect.bottom(), MARGINS.right)
-            .into_iter()
-            .map(|(k, r)| (k, r.h))
-            .collect();
+    let density_of: Vec<(TfPaneKind, f32)> = layout(&pane_view, size, strip.rect.bottom(), m.right)
+        .into_iter()
+        .map(|(k, r)| (k, r.h))
+        .collect();
     let x_axis = axis::freq_axis(view.freq.range(), plot_x, plot_x + plot_w);
     let xm = x_axis.mapping;
     let last = panes_at.len().saturating_sub(1);
@@ -532,7 +540,7 @@ pub fn transfer_scene(
             let line = Rect::new(plot.x, title_at[1] - 4.0, plot.w, plot.h);
             let title_end = title_at[0] + canvas::text_width(&title, theme.small_font_size);
             let caption = crate::caption::Caption::of_inputs(&status.inputs);
-            crate::caption::draw(&mut c.base, &caption, line, title_end, theme);
+            crate::caption::draw(&mut c.base, &caption, line, title_end, view.chrome, theme);
         }
         crate::unresolved::draw(&mut c, plot, &xm, &marks, theme);
         let ym = y_axis.mapping;

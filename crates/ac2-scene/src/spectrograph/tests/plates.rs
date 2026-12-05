@@ -108,11 +108,32 @@ fn the_legend_plate_and_tracked_peaks() {
             crate::plate::PlateKind::Peaks
         ]
     );
-    // Traces only: the legend stays, as on every view; the peaks' marks and list go.
+    // Traces only: the picture alone, as on every view: no legend, caption, peaks, colour
+    // bar numbers or plates.
     view.chrome = crate::view::PlotChrome::Bare;
     let bare = at(&view);
-    assert_eq!(bare.legend_hits.len(), 1);
-    assert!(bare.peak_list.is_none() && bare.peaks_box.is_none());
+    assert!(bare.legend_shown.is_empty() && bare.legend_hits.is_empty());
+    assert!(bare.peak_list.is_none() && bare.plates().is_empty());
+    assert_eq!(bare.caption, "");
+    assert_eq!(
+        crate::naked_tests::words(&bare.scene, &bare.banners),
+        [""; 0]
+    );
+    assert_eq!(bare.plot, s.plot);
+    // On the stage only a fault keeps its banner, and the history takes the whole pane.
+    view.stage = true;
+    let status = crate::naked_tests::fault_and_notice();
+    let stage = spectrograph_scene(&traces, &status, Ok(&input), &view, &Theme::dark(), size);
+    crate::naked_tests::only_the_fault(&stage.banners);
+    assert_eq!(
+        crate::naked_tests::words(&stage.scene, &stage.banners),
+        [""; 0]
+    );
+    assert_eq!(
+        (stage.plot.x, stage.plot.right(), stage.plot.bottom()),
+        (0.0, size.width, size.height)
+    );
+    view.stage = false;
     view.chrome = crate::view::PlotChrome::Full;
     // Hidden, as every legend.
     view.legend.hidden = true;

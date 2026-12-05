@@ -198,7 +198,9 @@ pub(crate) fn leq_scene_under<T>(
 ) -> (LeqScene, T) {
     let mut c = Canvas::new(size, theme);
     let pad = 10.0;
-    let strip = canvas::banner_strip(&mut c, status, pad, size.width - 2.0 * pad, size, theme);
+    let naked = v.chrome.naked(v.stage);
+    let w = size.width - 2.0 * pad;
+    let strip = canvas::banner_strip(&mut c, status, pad, w, size, naked, theme);
     let top = strip.rect.bottom() + pad;
     let n = v.tiles.len();
     // The columns decide whether their names leave the weighting to the caption once the
@@ -228,9 +230,11 @@ pub(crate) fn leq_scene_under<T>(
     let right = crate::spl::cut(&right, (row_w - left_w).max(row_w * 0.5), fs);
     let left_room = row_w - canvas::text_width(&right, fs);
     // On the stage the caption is the look back's (with the history) or the warning's
-    // (stale values): otherwise the windows and the number are the whole picture.
-    let captioned = !v.stage || v.layout.history || v.stale.is_some();
-    let cap = if captioned {
+    // (stale values): otherwise the windows and the number are the whole picture. Traces
+    // only (T) draws no caption anywhere; in a window its row stays, so nothing moves.
+    let roomed = !naked && (!v.stage || v.layout.history || v.stale.is_some());
+    let captioned = roomed && v.chrome.caption();
+    let cap = if roomed {
         caption(
             v,
             &crate::spl::cut(&caption_left(v, inputs, shared.as_deref()), left_room, fs),
@@ -257,13 +261,16 @@ pub(crate) fn leq_scene_under<T>(
         v.layout.history && v.history.is_some() && area.h >= 300.0 && area.w >= 300.0;
     let (tiles_area, hist_area) = if show_history {
         let hh = (area.h * 0.34).min(260.0);
+        // The strip's margins hold its axis labels; bare on the stage it has none.
+        let m = canvas::Margins::naked(naked);
+        let inset = if naked { 0.0 } else { m.left - pad };
         (
             Rect::new(area.x, area.y, area.w, area.h - hh - pad),
             Some(Rect::new(
-                area.x + canvas::MARGINS.left - pad,
-                area.bottom() - hh + canvas::MARGINS.top,
-                area.w - canvas::MARGINS.left + pad,
-                hh - canvas::MARGINS.top - canvas::MARGINS.bottom,
+                area.x + inset,
+                area.bottom() - hh + m.top,
+                area.w - inset,
+                hh - m.top - m.bottom,
             )),
         )
     } else {
@@ -272,16 +279,18 @@ pub(crate) fn leq_scene_under<T>(
     let mut rects = Vec::new();
     let mut cols = None;
     if n == 0 {
-        c.overlay.labels.push(label(
-            "no Leq windows: add them in Settings › SPL / Leq",
-            [
-                tiles_area.x + tiles_area.w / 2.0,
-                tiles_area.y + tiles_area.h / 2.0,
-            ],
-            anchor(HAlign::Center, VAlign::Center),
-            theme.font_size,
-            theme.text_dim,
-        ));
+        c.overlay.labels.extend(v.chrome.caption().then(|| {
+            label(
+                "no Leq windows: add them in Settings › SPL / Leq",
+                [
+                    tiles_area.x + tiles_area.w / 2.0,
+                    tiles_area.y + tiles_area.h / 2.0,
+                ],
+                anchor(HAlign::Center, VAlign::Center),
+                theme.font_size,
+                theme.text_dim,
+            )
+        }));
     } else if v.layout.style == LeqStyle::Columns {
         let own = pane_range(&v.tiles, v.scale, v.history);
         let range = v.shared.map_or(own, |s| columns::union(own, s));
@@ -354,7 +363,7 @@ pub(crate) fn leq_scene_under<T>(
             theme.text_dim,
         ));
     }
-    if let Some((text, pos, size)) = &cap.run {
+    if let Some((text, pos, size)) = cap.run.as_ref().filter(|_| captioned) {
         c.overlay.labels.push(label(
             text.clone(),
             *pos,
@@ -393,7 +402,7 @@ pub(crate) fn leq_scene_under<T>(
             let s = history_strip(v.cfg, pts, judged, r, theme, v.strip.span);
             draw_history(&mut c, &s, shared.as_deref(), v.chrome, theme);
             let off = v.strip.span.utc_offset_s;
-            if v.strip.span.span.is_some() {
+            if v.strip.span.span.is_some() && v.chrome.caption() {
                 let text = history_caption(
                     s.from,
                     s.to,

@@ -132,11 +132,25 @@ fn a_strip_looking_back_says_history_and_reads_the_cursor() {
     assert!(texts.contains(&"LAeq 15 min  101.0 dB SPL · limit 100.0 dB SPL · over"));
     assert!(texts.contains(&"dB SPL"), "the axis title: {texts:?}");
 
-    // Traces only (T): the caption stays, the cursor goes.
+    // Traces only (T): the caption and the cursor go; the windows' levels stay.
     v.chrome = crate::view::PlotChrome::Bare;
     let s = leq_scene(&v, &Status::default(), &Theme::dark(), size(1200.0, 800.0));
     assert!(s.strip_readout.is_none() && s.readout_box.is_none());
-    assert!(s.strip_caption.is_some());
+    assert!(s.strip_caption.is_none());
+    let bare: Vec<&str> = s
+        .scene
+        .layers
+        .iter()
+        .flat_map(|l| &l.labels)
+        .map(|l| l.text.as_str())
+        .collect();
+    assert!(!bare.iter().any(|t| t.starts_with("history")), "{bare:?}");
+    // On the stage only a fault keeps its banner.
+    v.stage = true;
+    let fault = crate::naked_tests::fault_and_notice();
+    let s = leq_scene(&v, &fault, &Theme::dark(), size(1200.0, 800.0));
+    crate::naked_tests::only_the_fault(&s.banners);
+    v.stage = false;
 
     // While the span is fetched; under ten minutes the times carry seconds.
     v.chrome = crate::view::PlotChrome::Full;

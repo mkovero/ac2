@@ -791,91 +791,8 @@ pub struct Style<'a> {
     pub theme: &'a crate::theme::Theme,
 }
 
-/// How much of a plot's furniture a pane draws around its traces. Fewer lines let a
-/// screenshot or a crowded overlay read as curves alone; the axes stay as they are, so
-/// nothing about the picture's scale changes between the steps.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum PlotChrome {
-    /// Grid, axis labels and the cursor.
-    #[default]
-    Full,
-    /// Axis labels and the cursor; no grid lines, resolution marker or window changes.
-    NoGrid,
-    /// The traces alone: no grid, no axis labels, no cursor.
-    Bare,
-}
-
-impl PlotChrome {
-    /// T: full → no grid → traces only → full.
-    pub fn next(self) -> Self {
-        match self {
-            Self::Full => Self::NoGrid,
-            Self::NoGrid => Self::Bare,
-            Self::Bare => Self::Full,
-        }
-    }
-
-    /// What the operator reads when stepping (toast, help).
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Full => "grid, labels and cursor",
-            // "Marks" alone would read as covering the peak marks, which stay at this step.
-            Self::NoGrid => "no grid or resolution marks",
-            Self::Bare => "traces only",
-        }
-    }
-
-    pub fn grid(self) -> bool {
-        self == Self::Full
-    }
-
-    /// Tick labels and the axis title.
-    pub fn labels(self) -> bool {
-        self != Self::Bare
-    }
-
-    /// The cursor line and its readout.
-    pub fn cursor(self) -> bool {
-        self != Self::Bare
-    }
-
-    /// Every peak mark: the tracked peaks' list, boxes and ranks (spectrum, both
-    /// spectrographs), and the transfer pane's peak and dip marks and list. They go together at *traces
-    /// only*, so the same key does the same thing to the same kind of mark; *no grid*
-    /// keeps them, since they are values like the axis labels.
-    pub fn peak_marks(self) -> bool {
-        self != Self::Bare
-    }
-
-    /// The SPL views' state words (`OK`, `NEAR`, `OVER`) and limit texts (`stay ≤ … dB`,
-    /// `limit … dB`). Read across a room, a bar's colour and its limit line already say
-    /// the state, so the words go with the grid; every other word (on course, cooling
-    /// down, not calibrated, the values and window names) stays.
-    pub fn limit_text(self) -> bool {
-        self == Self::Full
-    }
-
-    /// [`Self::name`] on an SPL pane: the grid is the bars' 10 dB lines, the labels their
-    /// scale's numbers, and the step past full takes the limit text too.
-    pub fn spl_name(self) -> &'static str {
-        match self {
-            Self::Full => "grid, scale and limit text",
-            Self::NoGrid => "no grid or limit text",
-            Self::Bare => "no grid, scale or limit text",
-        }
-    }
-
-    /// [`Self::name`] on a Programme pane: the grid is the bars' lines, the labels their
-    /// scales' numbers with the target's word, and the step past full takes the loudness
-    /// plate too (as graphs take their cursor values there).
-    pub fn programme_name(self) -> &'static str {
-        match self {
-            Self::Full => "grid, target label, scale and loudness plate",
-            Self::NoGrid => "no grid or target label",
-            Self::Bare => "no grid, target label, scale or loudness plate",
-        }
-    }
-}
+mod chrome;
+pub use chrome::PlotChrome;
 
 /// Everything the operator chose about the view.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -898,6 +815,8 @@ pub struct ViewState {
     pub temperature_c: f64,
     /// Grid, labels and cursor of the pane being drawn.
     pub chrome: PlotChrome,
+    /// The pane is drawn on the stage: full screen, its picture alone, read across a room.
+    pub stage: bool,
     /// Mark the frequency ranges a curve's analysis does not resolve at its grid
     /// ([`crate::unresolved`]).
     pub unresolved: bool,
@@ -939,6 +858,7 @@ impl Default for ViewState {
             jump_prominence_db: crate::cursor_jump::DEFAULT_PROMINENCE_DB,
             temperature_c: 20.0,
             chrome: PlotChrome::Full,
+            stage: false,
             unresolved: true,
             range_band: true,
             sim_hints: true,
@@ -952,6 +872,11 @@ impl Default for ViewState {
 }
 
 impl ViewState {
+    /// The picture alone filling the stage ([`PlotChrome::naked`]).
+    pub fn naked(&self) -> bool {
+        self.chrome.naked(self.stage)
+    }
+
     /// Whether the resolution marker and a multi-resolution spectrum's window changes are
     /// drawn: they read as grid lines, so T takes them away with the grid.
     pub fn marks(&self) -> bool {

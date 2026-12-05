@@ -280,7 +280,8 @@ is never only a colour):
   *· ref from ketunkolo*), its caption starts *clocks agree · ketunkolo*
   while it averages and the clocks agree, *TRACKED +7.3 ppm · cm4* while it averages on a
   tracked rig. Stopped, its banner strip says *Clocks not locked: averaging stopped*
-  (with **T** too: banners are not plot chrome), the banner's detail why and what to do
+  (with **T** too: banners are not plot chrome; only the stage view at traces only leaves
+  out every banner but faults), the banner's detail why and what to do
   (*Main L stopped: clocks +5.6 ppm apart · lock both to one reference · result from before,
   phase faint*, or *· no result from before*), and the held curve's phase is faint; the
   relock, slip, drift and *link offset too small* lines show there as well. The legend's
@@ -1775,7 +1776,16 @@ off, an automatic range stays where it was framed.
 #### Grid, labels and cursor (T)
 
 **T** steps the focused pane's plot: grid, labels and cursor → no grid or resolution marks →
-traces only (no grid, labels, cursor or peak marks; for screenshots; the legend stays) → full. The marks are
+traces only → full. Traces only is the picture alone, for screenshots: no grid, axis labels,
+cursor, peak marks, legend, caption, plates or notes in the plot. Values that are the
+measurement (the SPL number, the Leq and band values, the programme bars, the dynamics
+grid's cells, the alignment's headline) stay. The legend keeps its own show / hide state and
+comes back as it was with the next step. In a window the plot keeps its place at every step;
+in the stage view (full screen with the panes alone, or one pane alone) traces only also
+takes the line naming the pane and the room kept for labels, caption and colour bar, so the
+picture fills the screen, and of the banners only faults stay (*AUDIO STOPPED*, *DAEMON NOT
+RESPONDING*, *CLIP*, *NO REFERENCE*, *CHECK ROUTING*, *NO SIGNAL*, a math trace with no
+result); notices and warnings (*OTHER FORMAT*, *STALE*, clock drift …) are not drawn there. The marks are
 the grey resolution marker and a multi-resolution spectrum's window changes (`171 ms`,
 `85 ms` …): they go with the grid, and come back with it. A toast names the step
 (`Transfer: no grid or resolution marks`). Axis ranges and cursor keys keep working in every step. The step
@@ -1786,9 +1796,10 @@ leave the Leq columns, tiles, meter + Leq and band bars, and the colours, limit 
 the band view's allowed-level marks say it; on course, cooling down and not calibrated
 stay. The 10 dB lines across the Leq columns and band bars go with the grid, and traces
 only takes their scale's numbers too (`SPL: no grid or limit text`, then
-`SPL: no grid, scale or limit text`, `SPL: grid, scale and limit text`). The bars, their
-values, the band labels, the limit lines and the allowed-level marks with their key stay
-at every step, and nothing moves: the scale keeps its room. On the Programme pane no grid also takes the
+`SPL: values only`, `SPL: grid, scale and limit text`). The bars, their
+values, the band labels, the limit lines and the allowed-level marks stay at every step;
+traces only takes the band view's caption, its rows' names, the marks' key and the limits'
+note, and in a window nothing moves: the scale keeps its room. On the Programme pane no grid also takes the
 target's label, and traces only the scales' numbers and the loudness plate
 (`Programme: no grid or target label`, then `Programme: no grid, target label, scale or
 loudness plate`, `Programme: grid, target label, scale and loudness plate`); the bars, their
@@ -1848,7 +1859,7 @@ Palette (Ctrl+K) **Export pane as PNG…** (no key) writes the focused pane's pl
 on the computer the app runs on, for a tuning report. It asks where, suggesting
 `~/ac2-exports/<measurement>-<view>-<YYYYMMDD-HHMMSS>.png` (a name typed without an
 extension gets `.png`; the folder is made). The picture is the plot as shown: the same
-view, zoom, theme and **T** step, with its legend, axes, labels and cursor readouts, drawn
+view, zoom, theme and **T** step, with its legend, axes, labels and cursor readouts as shown, drawn
 by the same renderer as the screen at twice the pane's on-screen pixels (sharper in print;
 a very large pane is held to the GPU's texture limit). The pane's title strip (number and
 name) and its key-hint line are window chrome and are not in it. A toast
@@ -2485,7 +2496,7 @@ STALE is up: the fault comes first. While the daemon holds the average on a weak
 RAISE waits until the condition has lasted 2 s (coherence is still averaging after a level change). A line stays while
 its reading is within 3 dB (γ² 0.05) of the threshold, and for 5 s after that. The raise
 step changes only when it moves by 3 dB or more. **T** (plot chrome) leaves it, like every
-banner.
+banner, except in the stage view at traces only, where only faults stay.
 
 Settings → Display: *Headroom advice* on / off; *Advise lowering at* (reference peak
 within 1 … 12 dB of full scale, default 3); *Advise raising at* (coherence under γ² 0.40 …

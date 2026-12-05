@@ -8,7 +8,7 @@ use ac2_proto::model::{AlignBand, AlignCurves, AlignState};
 use super::{Readout, readout};
 use crate::axis::{self, Axis, Range};
 use crate::banner::{BannerRow, Status};
-use crate::canvas::{self, Canvas, MARGINS, PANE_GAP, anchor, cut_to, gapped, label};
+use crate::canvas::{self, Canvas, Margins, PANE_GAP, anchor, cut_to, gapped, label};
 use crate::format;
 use crate::plate::{self, PlateBox};
 use crate::primitives::{
@@ -190,11 +190,12 @@ pub fn alignment_scene(
         theme,
     };
     let mut c = Canvas::new(size, theme);
-    let plot_x = MARGINS.left;
-    let plot_w = (size.width - MARGINS.left - MARGINS.right).max(1.0);
-    let strip = canvas::banner_strip(&mut c, status, plot_x, plot_w, size, theme);
+    let m = Margins::of(view);
+    let plot_x = m.left;
+    let plot_w = (size.width - m.left - m.right).max(1.0);
+    let strip = canvas::banner_strip(&mut c, status, plot_x, plot_w, size, view.naked(), theme);
     let x_axis = axis::freq_axis(view.freq.range(), plot_x, plot_x + plot_w);
-    let mut top = strip.rect.bottom() + MARGINS.top;
+    let mut top = strip.rect.bottom() + m.top;
     let (shown, empty) = match content {
         Content::Shown(s) => (Some(s), None),
         Content::Empty(why) => (None, Some((*why).to_string())),
@@ -211,7 +212,9 @@ pub fn alignment_scene(
             if r.fit { theme.text } else { theme.text_dim },
         ));
         top += big * 1.45;
-        for line in &r.lines {
+        // The headline is the alignment's answer, the picture's own value; the lines
+        // under it qualify it and go with the caption.
+        for line in r.lines.iter().filter(|_| view.chrome.caption()) {
             c.overlay.labels.push(label(
                 cut_to(line, plot_w, small),
                 [plot_x, top],
@@ -223,7 +226,7 @@ pub fn alignment_scene(
         }
         top += 4.0;
     }
-    let bottom = size.height - MARGINS.bottom;
+    let bottom = size.height - m.bottom;
     let h = ((bottom - top - PANE_GAP) / 2.0).max(1.0);
     let phase_plot = Rect::new(plot_x, top, plot_w, h);
     let sum_plot = Rect::new(plot_x, top + h + PANE_GAP, plot_w, h);
@@ -289,6 +292,7 @@ pub fn alignment_scene(
         &crate::caption::Caption::of_inputs(&status.inputs),
         line,
         title_end,
+        view.chrome,
         theme,
     );
     let cursor = shown.and_then(|s| {
@@ -321,7 +325,7 @@ pub fn alignment_scene(
             theme,
         )
     });
-    if let Some(why) = &empty {
+    if let Some(why) = empty.as_ref().filter(|_| view.chrome.caption()) {
         let font = theme.font_size;
         c.overlay.labels.push(label(
             cut_to(why, plot_w - 12.0, font),

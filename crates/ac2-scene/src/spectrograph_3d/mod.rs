@@ -17,7 +17,7 @@ use ac2_proto::model::layout::SpectrumCamera;
 
 use crate::axis::{self, Range};
 use crate::banner::Status;
-use crate::canvas::{self, Canvas, MARGINS, anchor, label};
+use crate::canvas::{self, Canvas, Margins, anchor, label};
 use crate::colormap;
 use crate::primitives::{
     Color, Colormap, Dash, FillPolygon, FillRect, HAlign, HeatmapColumn, Label, Polyline, Rect,

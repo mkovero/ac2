@@ -48,10 +48,13 @@ pub(crate) fn layout(st: &crate::state::AppState, area: egui::Rect) -> Vec<(Pane
 const STAGE_CAPTION_H: f32 = 22.0;
 
 /// The stage view's caption of `pane`: `Transfer · Main L`; none for the SPL pane, whose
-/// meter and Leq windows name themselves.
+/// meter and Leq windows name themselves, nor at traces only (T), where the picture is
+/// alone.
 fn stage_caption(st: &crate::state::AppState, id: PaneId) -> Option<String> {
     let view = st.layout.view(id)?;
-    if view.kind == PaneKind::Spl {
+    // At traces only (T) the stage is the picture alone: the line naming it goes with every
+    // other word that is not the measurement.
+    if view.kind == PaneKind::Spl || !st.pane_modes(id).chrome.caption() {
         return None;
     }
     let parts: Vec<String> = [

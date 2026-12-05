@@ -404,7 +404,7 @@ mod tests {
     }
 
     #[test]
-    fn traces_only_hides_marks_list_and_mark_but_not_the_legend_rule() {
+    fn traces_only_hides_marks_list_and_mark() {
         let axes = IrAxes {
             cursor_ms: Some(2.0),
             cursor_mark_ms: Some(0.0),

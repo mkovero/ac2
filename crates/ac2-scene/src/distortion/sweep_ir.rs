@@ -80,14 +80,16 @@ pub fn sweep_ir_scene(
         "t = 0 at the arrival {}",
         crate::readout::delay_readout(s.info.arrival.0, view.temperature_c)
     );
-    for layer in &mut sc.scene.layers {
+    for layer in sc.scene.layers.iter_mut().filter(|_| !sc.origin.is_empty()) {
         for l in &mut layer.labels {
             if l.text == sc.origin {
                 l.text.clone_from(&origin);
             }
         }
     }
-    sc.origin = origin;
+    if !sc.origin.is_empty() {
+        sc.origin = origin;
+    }
     let xm = sc.x_axis.mapping;
     let plot = sc.plot;
     // The harmonics' arrival marks are marks like the spectrum's harmonic and peak marks:

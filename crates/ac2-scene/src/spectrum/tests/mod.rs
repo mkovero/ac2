@@ -9,6 +9,7 @@ mod drawing;
 mod harmonics;
 mod mark;
 mod min_max;
+mod naked;
 mod tracking;
 
 const SIZE: Viewport = Viewport::new(800.0, 400.0);

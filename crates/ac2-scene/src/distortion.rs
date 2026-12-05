@@ -12,7 +12,9 @@ use ac2_proto::model::{DistortionCurve, SweepData, TraceData};
 
 use crate::axis::{self, Axis, Range};
 use crate::banner::{BannerRow, Status};
-use crate::canvas::{self, Canvas, MARGINS, PANE_GAP, anchor, gapped, label, visible_columns};
+use crate::canvas::{
+    self, Canvas, MARGINS, Margins, PANE_GAP, anchor, gapped, label, visible_columns,
+};
 use crate::format;
 use crate::grid::nearest_column;
 use crate::primitives::{
@@ -314,10 +316,11 @@ pub fn distortion_scene(
     size: Viewport,
 ) -> DistortionScene {
     let mut c = Canvas::new(size, theme);
-    let right = crate::freq_column::right(MARGINS.right, view);
-    let plot_w = (size.width - MARGINS.left - right).max(1.0);
-    let strip = canvas::banner_strip(&mut c, status, MARGINS.left, plot_w, size, theme);
-    let area = canvas::plot_area(size, strip.rect.bottom(), right);
+    let m = Margins::of(view);
+    let right = crate::freq_column::right(m.right, view);
+    let plot_w = (size.width - m.left - right).max(1.0);
+    let strip = canvas::banner_strip(&mut c, status, m.left, plot_w, size, view.naked(), theme);
+    let area = canvas::plot_area(m, size, strip.rect.bottom(), right);
     // Fundamental : distortion heights 1 : 2.
     let top_h = ((area.h - PANE_GAP) / 3.0).max(1.0);
     let fundamental = Rect::new(area.x, area.y, area.w, top_h);
@@ -455,7 +458,9 @@ pub fn distortion_scene(
             - 12.0
             - canvas::text_width(FUNDAMENTAL_TITLE, theme.small_font_size)
             - 18.0;
-        caption = caption_of(&status.inputs, s).fit(room, theme.small_font_size);
+        if view.chrome.caption() {
+            caption = caption_of(&status.inputs, s).fit(room, theme.small_font_size);
+        }
         let cols = visible_columns(t.freqs, xm.range.lo, xm.range.hi);
         let xs: Vec<f32> = t.freqs[cols.clone()].iter().map(|f| xm.to_px(*f)).collect();
 
@@ -611,7 +616,7 @@ pub fn distortion_scene(
         b: legend_box,
         hits: legend_hits,
     } = plates::legend(&mut c.overlay, &legend, view, legend_area, plot, theme);
-    crate::caption::place(&mut c.overlay, &caption, fundamental, theme);
+    crate::caption::place(&mut c.overlay, &caption, fundamental, view.chrome, theme);
 
     let cursor_hz = view.cursor_hz.filter(|_| view.chrome.cursor());
     // Each value in its curve's colour, as the transfer view's cursor values are.
@@ -734,7 +739,7 @@ pub fn distortion_scene(
             theme.text_dim,
         ));
     }
-    if let Some(n) = &note {
+    if let Some(n) = note.as_ref().filter(|_| view.chrome.caption()) {
         c.overlay.labels.push(label(
             n.clone(),
             [plot.x + plot.w / 2.0, plot.y + plot.h / 2.0],

@@ -484,6 +484,7 @@ fn view(c: &BandLeqConfig, f: &BandLeqFrame) -> BandLeqView {
         text: band_leq_text(c, f, PlotChrome::Full),
         stale: None,
         chrome: PlotChrome::Full,
+        stage: false,
     }
 }
 
@@ -813,9 +814,10 @@ fn past_full_leaves_the_state_to_the_colours() {
     assert_eq!(t.headline_state, TileState::Near);
 }
 
-/// T on the band view, as on a graph: no grid drops the 10 dB lines (and the limit text),
-/// traces only the scale's numbers too. The bars, their colours and values, the band
-/// labels, the limit lines and the allowed-level marks with their key stay at every step.
+/// T on the band view, as on a graph: no grid drops the 10 dB lines (and the limit text);
+/// traces only the scale's numbers, the captions and the allowed-level marks' key too. The
+/// bars, their colours and values, the band labels, the limit lines and the allowed-level
+/// marks stay at every step, where they were.
 #[test]
 fn t_steps_the_band_scene() {
     let at = |chrome| {
@@ -836,15 +838,16 @@ fn t_steps_the_band_scene() {
     assert!(grid.iter().all(|p| p.stroke == theme.grid_major));
     for s in [&no_grid, &bare] {
         assert!(s.scene.layers[0].polylines.is_empty());
-        // Every fill, bar, limit line and allowed-level mark where it was, in its colour.
-        for l in 0..full.scene.layers.len() {
-            assert_eq!(full.scene.layers[l].rects, s.scene.layers[l].rects);
-            if l > 0 {
-                assert_eq!(full.scene.layers[l].polylines, s.scene.layers[l].polylines);
-            }
-        }
         assert_eq!(full.columns, s.columns);
         assert_eq!(full.ranges, s.ranges);
+    }
+    // No grid: every fill, bar, limit line, allowed-level mark and key where it was.
+    for l in 0..full.scene.layers.len() {
+        assert_eq!(full.scene.layers[l].rects, no_grid.scene.layers[l].rects);
+        if l > 0 {
+            let polylines = |s: &BandLeqScene| s.scene.layers[l].polylines.clone();
+            assert_eq!(polylines(&full), polylines(&no_grid));
+        }
     }
     let said = |t: &String| {
         matches!(t.as_str(), "OK" | "NEAR" | "OVER")
@@ -859,20 +862,63 @@ fn t_steps_the_band_scene() {
     for t in a.iter().filter(|t| !said(t)) {
         assert!(b.contains(t), "{t} kept in {b:?}");
     }
-    // Traces only: one scale number per grid line goes, every other word stays in order.
+    // Traces only: the measurement's words stay in order (band labels, values, the
+    // headline); the scale's numbers and the captions go.
     let scale = |t: &String| t.parse::<i64>().is_ok_and(|v| v % 10 == 0);
-    let mut rest = c.iter();
-    let mut gone = 0;
-    for t in &b {
-        if rest.clone().next() == Some(t) {
-            rest.next();
-        } else {
-            assert!(scale(t), "{t} kept in {c:?}");
-            gone += 1;
-        }
+    let text = band_leq_text(&cfg(), &frame(), PlotChrome::Bare);
+    let labels: Vec<&String> = text
+        .rows
+        .iter()
+        .flat_map(|r| &r.bars)
+        .map(|b| &b.label)
+        .collect();
+    let mut rest = b.iter();
+    for t in &c {
+        assert!(rest.any(|k| k == t), "{t} not kept in order from {b:?}");
+        assert!(
+            !scale(t) || labels.contains(&t),
+            "{t}: a scale number at traces only"
+        );
     }
-    assert_eq!(rest.next(), None);
-    assert_eq!(gone, grid.len());
+    assert!(!c.iter().any(|t| t.contains("band Leq")), "{c:?}");
+    for l in labels {
+        assert!(c.contains(l), "{l} in {c:?}");
+    }
+}
+
+/// On the stage at traces only the bars take the pane: no caption rows, no scale, and only
+/// a fault keeps its banner.
+#[test]
+fn traces_only_on_the_stage_is_the_bars() {
+    let v = BandLeqView {
+        text: band_leq_text(&cfg(), &frame(), PlotChrome::Bare),
+        chrome: PlotChrome::Bare,
+        stage: true,
+        ..view(&cfg(), &frame())
+    };
+    let s = band_leq_scene(
+        &v,
+        &crate::naked_tests::fault_and_notice(),
+        &Theme::dark(),
+        SIZE,
+    );
+    crate::naked_tests::only_the_fault(&s.banners);
+    let window = BandLeqView {
+        stage: false,
+        ..v.clone()
+    };
+    let w = band_leq_scene(
+        &window,
+        &crate::naked_tests::fault_and_notice(),
+        &Theme::dark(),
+        SIZE,
+    );
+    // Wider and taller columns than in a window, from the room the scale and captions left.
+    assert_eq!(w.banners.len(), 2);
+    let (a, b) = (w.columns.concat(), s.columns.concat());
+    assert_eq!(a.len(), b.len());
+    assert!(a.iter().zip(&b).all(|(a, b)| b.w >= a.w && b.h >= a.h));
+    assert!(a.iter().zip(&b).any(|(a, b)| b.h > a.h));
 }
 
 /// The band view's caption names the meter's input after the meter, as every plot names

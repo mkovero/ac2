@@ -285,7 +285,8 @@ fn the_legend_is_the_plate_of_every_view() {
     assert_eq!(list.lines().next(), Some("max"));
     assert_eq!(list.lines().nth(1), Some("1  —"));
     let bare = scene(&b, &[], &chrome(PlotChrome::Bare), 1.0);
-    assert_eq!(bare.legend_shown, ["Main L"]);
+    // Traces only: no legend, and in a window the plot keeps its place.
+    assert!(bare.legend_shown.is_empty() && bare.legend_box.is_none());
     assert_eq!(bare.plot, s.plot, "the plate takes no room of its own");
     let mut hidden = chrome(PlotChrome::Full);
     hidden.legend.hidden = true;

@@ -12,6 +12,7 @@ mod joined;
 mod layout;
 mod mark;
 mod min_max;
+mod naked;
 mod panes;
 mod plates;
 mod range_band;

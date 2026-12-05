@@ -18,8 +18,12 @@ pub struct BandLeqView {
     /// `STALE 3.2 s`.
     pub stale: Option<String>,
     /// The pane's T step: the 10 dB lines go with the grid, the scale's numbers with the
-    /// labels, as on a graph. The bars, limit marks and band labels stay at every step.
+    /// labels, as on a graph. The bars, limit marks and band labels stay at every step; the
+    /// caption and the limits' notes go at traces only.
     pub chrome: PlotChrome,
+    /// Drawn on the stage (full screen, the pane alone): at traces only the bars take the
+    /// caption's and the notes' room there ([`PlotChrome::naked`]).
+    pub stage: bool,
 }
 
 /// The band view as drawn.
@@ -78,11 +82,15 @@ pub fn band_leq_scene(
 ) -> BandLeqScene {
     let mut c = Canvas::new(size, theme);
     let pad = 10.0;
-    let strip = canvas::banner_strip(&mut c, status, pad, size.width - 2.0 * pad, size, theme);
+    let naked = v.chrome.naked(v.stage);
+    let w = (size.width - 2.0 * pad).max(1.0);
+    let strip = canvas::banner_strip(&mut c, status, pad, w, size, naked, theme);
     let t = &v.text;
     let fs = theme.font_size;
-    let w = (size.width - 2.0 * pad).max(1.0);
     let mut y = strip.rect.bottom() + pad;
+    // Words that are not the measurement go at traces only; in a window their room stays,
+    // so the bars do not move with T.
+    let worded = v.chrome.caption();
 
     // Caption: the meter, its input (every row is of the one input) and the bands, the
     // calibration (and STALE) right.
@@ -97,25 +105,29 @@ pub fn band_leq_scene(
     };
     let right = crate::spl::cut(&right, w * 0.5, fs);
     let left = crate::spl::cut(&left, w - canvas::text_width(&right, fs) - fs, fs);
-    c.overlay.labels.push(label(
-        left,
-        [pad, y],
-        anchor(HAlign::Left, VAlign::Top),
-        fs,
-        theme.text,
-    ));
-    c.overlay.labels.push(label(
-        right,
-        [size.width - pad, y],
-        anchor(HAlign::Right, VAlign::Top),
-        fs,
-        if v.stale.is_some() {
-            theme.banner_warning.background
-        } else {
-            theme.text_dim
-        },
-    ));
-    y += fs * 1.6;
+    if worded {
+        c.overlay.labels.push(label(
+            left,
+            [pad, y],
+            anchor(HAlign::Left, VAlign::Top),
+            fs,
+            theme.text,
+        ));
+        c.overlay.labels.push(label(
+            right,
+            [size.width - pad, y],
+            anchor(HAlign::Right, VAlign::Top),
+            fs,
+            if v.stale.is_some() {
+                theme.banner_warning.background
+            } else {
+                theme.text_dim
+            },
+        ));
+    }
+    if !naked {
+        y += fs * 1.6;
+    }
 
     // The headline: what to do, large; on the judgement's colour.
     let big = (size.height * 0.06).clamp(fs, theme.big_font_size.max(fs));
@@ -141,14 +153,16 @@ pub fn band_leq_scene(
         .chain(t.correction.iter())
         .cloned()
         .collect();
-    if !info.is_empty() {
-        c.overlay.labels.push(label(
-            crate::spl::cut(&info.join(" · "), w, sfs),
-            [pad, y],
-            anchor(HAlign::Left, VAlign::Top),
-            sfs,
-            theme.text_dim,
-        ));
+    if !info.is_empty() && !naked {
+        if worded {
+            c.overlay.labels.push(label(
+                crate::spl::cut(&info.join(" · "), w, sfs),
+                [pad, y],
+                anchor(HAlign::Left, VAlign::Top),
+                sfs,
+                theme.text_dim,
+            ));
+        }
         y += sfs * 1.5;
     }
     if let Some(p) = &t.predicted {
@@ -185,6 +199,7 @@ pub fn band_leq_scene(
         let section = (top, section_h);
         let cols = draw_window(
             &mut c,
+            naked,
             win,
             worst,
             range,
@@ -208,10 +223,12 @@ pub fn band_leq_scene(
     }
 }
 
-/// One row's caption, key and columns in the section `(top, height)`; its columns.
+/// One row's caption, key and columns in the section `(top, height)`; its columns. `naked`
+/// ([`PlotChrome::naked`]): the columns take the caption's and the scale's room.
 #[allow(clippy::too_many_arguments)]
 fn draw_window(
     c: &mut Canvas,
+    naked: bool,
     t: &BandRowText,
     worst: Option<usize>,
     range: (f64, f64),
@@ -248,7 +265,7 @@ fn draw_window(
     let right = pad + w;
     let key_x = right - keys_w + sfs * 1.5;
     let mut x = key_x;
-    for (text, stroke) in &keys {
+    for (text, stroke) in keys.iter().filter(|_| chrome.legend()) {
         let mark_y = y + sfs * 0.6;
         c.overlay.polylines.push(Polyline::new(
             vec![[x, mark_y], [x + mark_w, mark_y]],
@@ -263,19 +280,23 @@ fn draw_window(
         ));
         x += pair_w(text) + sfs * 1.5;
     }
-    c.overlay.labels.push(label(
-        crate::spl::cut(&t.caption(), (key_x - sfs - pad).max(1.0), sfs),
-        [pad, y],
-        anchor(HAlign::Left, VAlign::Top),
-        sfs,
-        theme.text,
-    ));
-    y += sfs * 1.5;
+    if chrome.caption() {
+        c.overlay.labels.push(label(
+            crate::spl::cut(&t.caption(), (key_x - sfs - pad).max(1.0), sfs),
+            [pad, y],
+            anchor(HAlign::Left, VAlign::Top),
+            sfs,
+            theme.text,
+        ));
+    }
+    if !naked {
+        y += sfs * 1.5;
+    }
 
     // The columns: a y scale left, one column per band, the band labels under them; a
     // column no wider than one of the 11 low-frequency bands, so a lone band reads as a
     // bar, not a slab.
-    let scale_w = fs * 3.0;
+    let scale_w = if naked { 0.0 } else { fs * 3.0 };
     let label_fs = fs.max(((w - scale_w) / WIDEST_OF as f32 * 0.22).min(fs * 1.6));
     let below_h = label_fs * 1.4 + sfs * 1.4;
     let area = Rect::new(
@@ -393,13 +414,15 @@ fn draw_window(
             ));
         }
     }
-    c.overlay.labels.push(label(
-        "Hz",
-        [area.x - 4.0, area.bottom() + 4.0],
-        anchor(HAlign::Right, VAlign::Top),
-        sfs,
-        theme.axis_text,
-    ));
+    if chrome.labels() {
+        c.overlay.labels.push(label(
+            "Hz",
+            [area.x - 4.0, area.bottom() + 4.0],
+            anchor(HAlign::Right, VAlign::Top),
+            sfs,
+            theme.axis_text,
+        ));
+    }
     columns
 }
 

@@ -141,6 +141,7 @@ fn band_view<'a>(
             text,
             stale,
             chrome,
+            stage: st.stage_view(),
         },
         tf,
     ))
@@ -427,7 +428,8 @@ pub fn spl(
 ) -> Option<SplScene> {
     let (r, tf) = spl_readout_of(st, pane_meter(st, pane)?, keymap, now)?;
     let status = status(st, &[tf], None, now);
-    Some(spl_scene(&r, st.stage_view(), &status, theme, size))
+    let chrome = st.pane_modes(pane).chrome;
+    Some(spl_scene(&r, st.stage_view(), chrome, &status, theme, size))
 }
 
 /// The meter + Leq view of the SPL meter the pane shows, once it has both frames: its held

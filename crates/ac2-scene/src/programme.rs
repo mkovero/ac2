@@ -594,8 +594,7 @@ impl ProgrammePane {
             return goniometer(rect, chip_min_w(font, small));
         }
         let has_pair = self.pair.is_some();
-        let docks =
-            self.loudness.is_some() && self.plate.at.is_none() && chrome != PlotChrome::Bare;
+        let docks = self.loudness.is_some() && self.plate.at.is_none() && chrome.cursor();
         if docks {
             let need = bars_min(self.bars.len(), self.scale_cols_w(small));
             dock(rect, has_pair, need, small)

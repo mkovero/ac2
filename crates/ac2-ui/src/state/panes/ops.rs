@@ -103,6 +103,7 @@ impl AppState {
             _ => modes.ir(IrPane::Live),
         };
         v.chrome = modes.chrome;
+        v.stage = self.stage_view();
         v.distortion.reference = modes.sweep_reference;
         v.distortion.peaks = modes.sweep_peaks;
         v.tf.phase = modes.phase;

@@ -19,6 +19,45 @@ fn plot_chrome_cycle_wraps() {
     );
 }
 
+/// Traces only takes the legend and the caption with the rest; only on the stage does the
+/// picture also take the room around it.
+#[test]
+fn traces_only_is_the_picture_alone() {
+    let all = [PlotChrome::Full, PlotChrome::NoGrid, PlotChrome::Bare];
+    let said: Vec<_> = all
+        .iter()
+        .map(|c| (c.legend(), c.caption(), c.naked(false), c.naked(true)))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (true, true, false, false),
+            (true, true, false, false),
+            (false, false, false, true),
+        ]
+    );
+    let stage = ViewState {
+        chrome: PlotChrome::Bare,
+        stage: true,
+        ..ViewState::default()
+    };
+    assert!(stage.naked());
+    assert!(
+        !ViewState {
+            stage: false,
+            ..stage
+        }
+        .naked()
+    );
+    assert!(
+        !ViewState {
+            chrome: PlotChrome::NoGrid,
+            ..stage
+        }
+        .naked()
+    );
+}
+
 /// The time axis of an IR: zoom keeps the time under the pointer, never narrower than a
 /// few samples; pan and zoom out stop one IR length outside it.
 #[test]
