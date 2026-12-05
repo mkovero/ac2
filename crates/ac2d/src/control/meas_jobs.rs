@@ -432,7 +432,8 @@ impl Control {
         // decorrelates the goniometers' sampling positions between pairs, parts and streams.
         let n = rt.input_map.len();
         let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-        let seed = wall_ns() ^ u64::from(rt.epoch.0);
+        let opened = wall_ns();
+        let seed = opened ^ u64::from(rt.epoch.0);
         let parts = stream_meters::groups(n, stream_meters::worker_count(n, cores))
             .into_iter()
             .enumerate()
@@ -444,7 +445,14 @@ impl Control {
                     sample_rate: rt.sample_rate,
                 };
                 let seed = seed ^ (w as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-                Programme::part(c, Declared::Stream, Arc::clone(&self.levels), seed, own)
+                Programme::part(
+                    c,
+                    Declared::Stream,
+                    Arc::clone(&self.levels),
+                    seed,
+                    own,
+                    opened,
+                )
             })
             .collect();
         let workers = match stream_meters::spawn(parts, Arc::clone(&self.levels), &rt.fanout) {

@@ -199,7 +199,8 @@ fn run(
 
 /// Hands `batch` (`frames` long) and `cut` to every worker: the batch to each with room for
 /// it, the cut to all. The blocks a worker had no room for go to `load`, and the fullest
-/// queue when `fill` (queues that can lose audio).
+/// queue when `fill` (queues that can lose audio). Returns the first worker found gone
+/// (its thread ended), if any.
 pub(crate) fn deliver(
     feeds: &[Feed],
     batch: Option<&Batch>,
@@ -208,9 +209,10 @@ pub(crate) fn deliver(
     limit: u64,
     load: &FanoutLoad,
     fill: bool,
-) {
+) -> Option<usize> {
     let mut fullest = 0.0f64;
-    for f in feeds {
+    let mut gone = None;
+    for (w, f) in feeds.iter().enumerate() {
         let batch = batch.filter(|b| !b.is_empty()).and_then(|b| {
             let q = f.queue.frames.load(Ordering::Acquire);
             if q > 0 && q + frames > limit {
@@ -227,14 +229,18 @@ pub(crate) fn deliver(
         if batch.is_none() && cut.is_none() {
             continue;
         }
-        let _ = f.tx.send(MeterMsg {
+        let sent = f.tx.send(MeterMsg {
             batch,
             cut: cut.cloned(),
         });
+        if sent.is_err() {
+            gone = gone.or(Some(w));
+        }
     }
     if fill && batch.is_some_and(|b| !b.is_empty()) && !feeds.is_empty() {
         load.queue_fill(fullest.min(1.0));
     }
+    gone
 }
 
 /// A frame cut and waiting for the workers' readings.
@@ -320,6 +326,9 @@ pub(crate) struct StreamMeters {
     /// The policy as the last cut gave it to the workers, and its generation.
     snapshot: Option<(u64, Arc<LevelsPolicy>)>,
     assembly: Assembly<Head>,
+    /// A worker's thread ended (a panic, where panics unwind): no frame can carry every
+    /// input again, so none is cut until the stream is opened again.
+    ended: bool,
 }
 
 impl StreamMeters {
@@ -332,6 +341,7 @@ impl StreamMeters {
             policy,
             snapshot: None,
             assembly: Assembly::new(n),
+            ended: false,
         }
     }
 
@@ -341,7 +351,9 @@ impl StreamMeters {
     }
 
     pub(crate) fn push(&mut self, b: &Block) {
-        self.levels.push(b);
+        if !self.ended {
+            self.levels.push(b);
+        }
     }
 
     /// After the fan-out handed `batch` (`frames` long) to its jobs: hands it to the
@@ -358,6 +370,9 @@ impl StreamMeters {
         limit: u64,
         fill: bool,
     ) {
+        if self.ended {
+            return;
+        }
         let cut = if self.assembly.room() {
             self.levels.cut(e, mark).map(|head| {
                 let gonio = head.gonio();
@@ -370,7 +385,24 @@ impl StreamMeters {
         } else {
             None
         };
-        deliver(&self.feeds, batch, frames, cut.as_ref(), limit, load, fill);
+        if let Some(w) = deliver(&self.feeds, batch, frames, cut.as_ref(), limit, load, fill) {
+            self.end(w);
+        }
+    }
+
+    /// Worker `w` is gone. A frame without its inputs would read as those inputs silent,
+    /// so the meters stop instead: no `stream/levels`, `source/levels` or `stream/gonio`
+    /// frame follows (another rig shows these inputs absent a second after the last one),
+    /// and the journal says why. The other workers end with their feeds, and no queue
+    /// holds a replay back.
+    fn end(&mut self, w: usize) {
+        tracing::error!(
+            "stream meters stopped: meter worker {w} ended; no levels frames until the \
+             stream is opened again"
+        );
+        self.ended = true;
+        self.feeds.clear();
+        self.assembly.pending.clear();
     }
 
     /// The policy as it stands, copied only when it changed since the last cut: the

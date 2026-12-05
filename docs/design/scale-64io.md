@@ -539,7 +539,8 @@ and a stream at the taker (`track.rs:5-6`): C3, C4.
 ## 3. Local metering: full, off the fan-out (step 4)
 
 **Owner ruling, 2026-12-04:** every input stays fully metered, always.
-- ≥ 2 meter workers take the shared batch as jobs do (an `Arc`), split by input groups; one
+- ≥ 2 meter workers take the shared batch as jobs do (an `Arc`), split by input groups (one
+  worker when the stream captures two inputs or fewer: nothing to split); one
   at 77–126 % of a core would not fit. The fan-out keeps pop, block stats, calibration
   meters, clip end (`fanout_meters.rs`). Nothing changes on screen or wire; both rigs.
 - Cheaper without behaviour change (step 12): true peak at the oversampling each rate needs
@@ -673,7 +674,10 @@ the item it belongs to. A bar with nothing wrong reads as today's.
    its cost is in the fan-out's share until it has a thread of its own (step 5). The stream
    meters' programme detectors run on meter workers (step 4), shown until the next wire
    change as jobs (*job*, their queues in the fullest queue); a *meter* owner of their own
-   comes with that change. From 70 % the bar names it (*DSP 82 % fan-out*), and keeps the name
+   comes with that change. Until then, plainly: a meter worker behind delays every levels
+   frame by up to its queue bound (`JOB_QUEUE_S`, about 2 s), then releases them in order
+   with their own stamps; past the bound it loses blocks, which read under *blocks lost*
+   even with no measurement running. From 70 % the bar names it (*DSP 82 % fan-out*), and keeps the name
    down to 65 %; the detail lists each. *CPU* stays.
 2. **Overload counts**: blocks a job lost and hand-offs finished after the next one at the
    cadence was due (*late hand-offs*: a slow pass, or a wake a whole cadence late); link

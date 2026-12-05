@@ -61,7 +61,10 @@ fn captured(n: usize) -> Captured {
 }
 
 /// `n` channels of sines, each its own frequency and level, the second of a pair a
-/// phase-shifted copy of the first so the pair's correlation is neither 0 nor 1.
+/// phase-shifted copy of the first so the pair's correlation is neither 0 nor 1. Input 6
+/// is a 100 Hz cosine at −6 dBFS, at its crest at every block start (480 samples, 10 ms): a true-peak
+/// detector that met it without the samples before would read the step from silence and
+/// its overshoot.
 fn block(start: u64, frames: u32, n: usize) -> Block {
     let fs = 48_000.0;
     let mut data = Vec::with_capacity(frames as usize * n);
@@ -70,7 +73,12 @@ fn block(start: u64, frames: u32, n: usize) -> Block {
         for c in 0..n {
             let f = 100.0 * (1 + c / 2) as f64;
             let amp = 0.5 / (1 + c / 2) as f64;
-            let phase = if c % 2 == 1 { 0.7 } else { 0.0 };
+            let phase = match c {
+                6 => std::f64::consts::FRAC_PI_2,
+                c if c % 2 == 1 => 0.7,
+                _ => 0.0,
+            };
+            let (f, amp) = if c == 6 { (100.0, 0.5) } else { (f, amp) };
             data.push((amp * (std::f64::consts::TAU * f * t + phase).sin()) as f32);
         }
     }
@@ -78,11 +86,12 @@ fn block(start: u64, frames: u32, n: usize) -> Block {
 }
 
 /// The parts of a split, read and put together, read exactly as one meter over every
-/// input: the inputs, the pairs (one of them across two groups) and the loudness sources
-/// in the stream's order, and a reset of one input reaching only it.
+/// input: the inputs, the pairs (each across the two groups) and the loudness sources in
+/// the stream's order with the same dates, the goniometer pairs, a reset naming a pair's
+/// far side, a pair declared mid-stream across the groups, and a reset of everything.
 #[test]
 fn split_meters_read_as_one() {
-    let n = 6;
+    let n = 8;
     let line = |channel| InputSetup {
         channel,
         kind: InputKind::Line,
@@ -93,17 +102,25 @@ fn split_meters_read_as_one() {
         right,
         name: None,
     };
+    let inputs: Vec<InputSetup> = (0..8).map(line).collect();
     // Both pairs span the two groups, one each way, and are declared against the groups'
     // order: the frame keeps the declaration's order, not the workers'.
-    let pairs = vec![pair(5, 0), pair(3, 4)];
-    let p = policy((0..6).map(line).collect(), pairs);
-    let mut whole = Programme::new(captured(n), Declared::Stream, Arc::clone(&p), 1);
+    let p = policy(inputs.clone(), vec![pair(5, 0), pair(3, 4)]);
+    let opened = 1_000;
+    let part = |own| {
+        Programme::part(
+            captured(n),
+            Declared::Stream,
+            Arc::clone(&p),
+            1,
+            own,
+            opened,
+        )
+    };
+    let mut whole = part(0..n);
     let g = groups(n, 2);
-    assert_eq!(g, [0..4, 4..6]);
-    let mut parts: Vec<Programme> = g
-        .into_iter()
-        .map(|own| Programme::part(captured(n), Declared::Stream, Arc::clone(&p), 1, own))
-        .collect();
+    assert_eq!(g, [0..4, 4..8]);
+    let mut parts: Vec<Programme> = g.into_iter().map(part).collect();
     let mut start = 0;
     let mut run = |whole: &mut Programme, parts: &mut [Programme], blocks: u32| {
         for _ in 0..blocks {
@@ -115,9 +132,9 @@ fn split_meters_read_as_one() {
     };
     let compare = |whole: &mut Programme, parts: &mut [Programme]| {
         let snapshot = p.lock().expect("policy").clone();
-        let a = whole.take(false);
-        let b = Readings::merge(parts.iter_mut().map(|m| m.take_with(&snapshot, false)))
-            .expect("parts");
+        let a = whole.take(true);
+        let b =
+            Readings::merge(parts.iter_mut().map(|m| m.take_with(&snapshot, true))).expect("parts");
         assert_eq!(a.ballistic, b.ballistic);
         assert_eq!(a.ppm, b.ppm);
         assert_eq!(a.true_peak, b.true_peak);
@@ -127,9 +144,20 @@ fn split_meters_read_as_one() {
         assert_eq!(a.faces, b.faces);
         assert_eq!(a.pairs, b.pairs);
         assert_eq!(a.pair_levels, b.pair_levels);
-        let src = |r: &Readings| r.sources.iter().map(|s| s.source).collect::<Vec<_>>();
-        assert_eq!(src(&a), src(&b));
+        assert_eq!(a.sources, b.sources);
         assert_eq!(a.loudness, b.loudness);
+        // The goniometers pick their points at random positions of their own; the pairs,
+        // their order and their gain are the meter's.
+        let gonio = |r: &Readings| {
+            r.gonio
+                .as_ref()
+                .expect("gonio asked for")
+                .pairs
+                .iter()
+                .map(|g| (g.left, g.right, g.gain_dbfs, g.points.len()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(gonio(&a), gonio(&b));
         a
     };
     // Two seconds: the loudness windows fill.
@@ -138,12 +166,44 @@ fn split_meters_read_as_one() {
     assert_eq!(a.ppm.len(), n);
     assert_eq!(a.pairs.len(), 2);
     assert_eq!((a.pairs[0].left, a.pairs[1].left), (5, 3));
-    // Pairs first, then the unpaired inputs: 1 and 2.
-    assert_eq!(a.sources.len(), 4);
+    assert_eq!(a.gonio.map(|g| g.pairs.len()), Some(2));
+    // Pairs first, then the unpaired inputs: 1, 2, 6 and 7.
+    assert_eq!(a.sources.len(), 6);
     assert!(a.loudness.iter().all(|l| l.momentary.0.is_finite()));
-    p.lock().expect("policy").reset(vec![2]);
+    // Input 4 is the far side of 3/4, metered for that pair by the other group's worker.
+    p.lock().expect("policy").reset(vec![4]);
     run(&mut whole, &mut parts, 10);
     compare(&mut whole, &mut parts);
+    // A pair declared mid-stream across the groups: its far side's true peak carries on
+    // from the samples before, as that input's own detector does.
+    p.lock()
+        .expect("policy")
+        .declare(&inputs, &[pair(5, 0), pair(3, 4), pair(2, 6)]);
+    run(&mut whole, &mut parts, 1);
+    let a = compare(&mut whole, &mut parts);
+    assert_eq!(a.pairs.len(), 3);
+    run(&mut whole, &mut parts, 1);
+    // The first block the new pair's far side was metered on: its max true peak is the
+    // cosine's crest, not the overshoot of a step from silence.
+    let a = compare(&mut whole, &mut parts);
+    assert!(
+        (a.loudness[2].max_true_peak.0 + 6.02).abs() < 0.05,
+        "{:?}",
+        a.loudness
+    );
+    run(&mut whole, &mut parts, 10);
+    compare(&mut whole, &mut parts);
+    // Every source reset at once is dated alike, whichever worker meters it.
+    p.lock().expect("policy").reset(Vec::new());
+    run(&mut whole, &mut parts, 10);
+    let a = compare(&mut whole, &mut parts);
+    let since = a.sources[0].since;
+    assert!(
+        a.sources.iter().all(|s| s.since == since),
+        "{:?}",
+        a.sources
+    );
+    assert!(since.0 > opened);
 }
 
 /// One reading of a single input, its PPM column `ppm`.
@@ -241,8 +301,8 @@ fn a_worker_answers_each_cut() {
     let (_sleeper, waker) = ac2_audio::timer::sleeper().expect("sleeper");
     let p = policy(Vec::new(), Vec::new());
     let parts = vec![
-        Programme::part(captured(2), Declared::Stream, Arc::clone(&p), 0, 0..2),
-        Programme::part(captured(2), Declared::Stream, Arc::clone(&p), 0, 2..2),
+        Programme::part(captured(2), Declared::Stream, Arc::clone(&p), 0, 0..2, 0),
+        Programme::part(captured(2), Declared::Stream, Arc::clone(&p), 0, 2..2, 0),
     ];
     let w = start(parts, Arc::clone(&p), &answers, &waker, 48_000, &load).expect("workers");
     let snapshot = Arc::new(p.lock().expect("policy").clone());
@@ -266,5 +326,36 @@ fn a_worker_answers_each_cut() {
     assert!(got[1].readings.ppm.is_empty());
     drop(answers);
     drop(w);
-    assert!(rx.recv_timeout(Duration::from_secs(5)).is_err());
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(5)).map(|p| p.seq),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+    );
+}
+
+/// A worker whose thread ended is found at the next hand-off that sends to it.
+#[test]
+fn a_worker_gone_is_found() {
+    let load = FanoutLoad::new(crate::load::test_now());
+    let (tx_a, _rx_a) = std::sync::mpsc::channel();
+    let (tx_b, rx_b) = std::sync::mpsc::channel();
+    let feeds = [
+        Feed {
+            tx: tx_a,
+            queue: Arc::new(Queue::default()),
+        },
+        Feed {
+            tx: tx_b,
+            queue: Arc::new(Queue::default()),
+        },
+    ];
+    let batch: Batch = Arc::new(vec![block(0, 128, 2)]);
+    assert_eq!(
+        deliver(&feeds, Some(&batch), 128, None, 48_000, &load, true),
+        None
+    );
+    drop(rx_b);
+    assert_eq!(
+        deliver(&feeds, Some(&batch), 128, None, 48_000, &load, true),
+        Some(1)
+    );
 }

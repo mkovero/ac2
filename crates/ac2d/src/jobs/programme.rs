@@ -56,12 +56,15 @@ pub(crate) struct LevelsPolicy {
     pub(crate) faces: Vec<(u16, MeterFace)>,
     /// The stream's declared pairs; the preview keeps its own declaration.
     pub(crate) pairs: Vec<Pair>,
-    /// `(seq, channels)` of each reset; empty `channels` = every input.
-    resets: Vec<(u64, Vec<u16>)>,
+    /// `(seq, channels, wall ns)` of each reset; empty `channels` = every input. Stamped
+    /// once here, so every part of a stream's meters dates the sources it resets alike.
+    resets: Vec<(u64, Vec<u16>, u64)>,
     reset_seq: u64,
     /// Bumped when `inputs` or `pairs` change: the loudness sources follow both, and a
     /// count is cheaper to compare every frame than the declaration itself.
     declared: u64,
+    /// When `declared` last moved (wall ns): the date of the loudness sources it starts.
+    declared_at: u64,
     /// Bumped by every change: the stream meters copy the policy for their parts only
     /// when it moved.
     generation: u64,
@@ -71,7 +74,8 @@ impl LevelsPolicy {
     /// Asks every consumer to clear the max holds and over counts of `channels`.
     pub(crate) fn reset(&mut self, channels: Vec<u16>) {
         self.reset_seq += 1;
-        self.resets.push((self.reset_seq, channels));
+        self.resets
+            .push((self.reset_seq, channels, crate::util::wall_ns()));
         if self.resets.len() > RESET_LOG {
             self.resets.remove(0);
         }
@@ -108,11 +112,13 @@ impl LevelsPolicy {
         if self.inputs != inputs {
             self.inputs = inputs.to_vec();
             self.declared += 1;
+            self.declared_at = crate::util::wall_ns();
             self.generation += 1;
         }
         if self.pairs != pairs {
             self.pairs = pairs.to_vec();
             self.declared += 1;
+            self.declared_at = crate::util::wall_ns();
             self.generation += 1;
         }
     }
@@ -202,7 +208,10 @@ struct PairState {
 }
 
 /// A captured input metered by a part only as the far side of a pair it meters: its
-/// samples and its true peak, for the pair's correlation and loudness.
+/// samples and its true peak, for the pair's correlation and loudness. Its true-peak
+/// detector starts from the samples before the block ([`Programme::tails`]), as the
+/// input's own detector on its own part stands, so the pair's max true peak reads as one
+/// meter's would.
 struct Borrowed {
     at: usize,
     true_peak: TruePeak,
@@ -243,6 +252,10 @@ pub(crate) struct Programme {
     inputs: Vec<Input>,
     borrowed: Vec<Borrowed>,
     pairs: Vec<PairState>,
+    /// Every declared pair with both inputs captured, as of the last [`Self::set_pairs`]:
+    /// a change to any of them restarts every pair's detectors, on every part alike, as
+    /// one meter over every input restarts them.
+    captured_pairs: Vec<(u16, u16)>,
     /// The stream's pairs follow the policy; a preview's are declared once.
     follow_pairs: bool,
     policy: SharedPolicy,
@@ -257,11 +270,17 @@ pub(crate) struct Programme {
     chans: Vec<Vec<f32>>,
     /// Each of those inputs' true peak of that block (linear).
     block_tp: Vec<f32>,
+    /// Each captured input not its own: its last samples, which a true-peak detector
+    /// carries from one block into the next, ready for a far side borrowed later.
+    tails: Vec<[f32; CARRY]>,
     /// One past the last sample metered: a block not starting there follows a gap.
     end: Option<u64>,
     loudness: Loudness,
     seed: u64,
 }
+
+/// Samples a [`TruePeak`] carries from one block into the next.
+const CARRY: usize = ac2_core::ppm::TRUE_PEAK_HISTORY - 1;
 
 impl Programme {
     /// Meters of the inputs `c` captures, by `declared` kinds and pairs (the stream's are
@@ -269,17 +288,19 @@ impl Programme {
     /// sampling positions. Every loudness source starts afresh.
     pub(crate) fn new(c: Captured, declared: Declared, policy: SharedPolicy, seed: u64) -> Self {
         let all = 0..c.channels.len();
-        Self::part(c, declared, policy, seed, all)
+        Self::part(c, declared, policy, seed, all, crate::util::wall_ns())
     }
 
     /// As [`Self::new`], metering only the inputs at positions `own` of those `c`
-    /// captures, and the pairs and loudness sources whose first input is among them.
+    /// captures, and the pairs and loudness sources whose first input is among them. Its
+    /// loudness sources start at `opened` (wall ns), the same for every part.
     pub(crate) fn part(
         c: Captured,
         declared: Declared,
         policy: SharedPolicy,
         seed: u64,
         own: Range<usize>,
+        opened: u64,
     ) -> Self {
         let follow_pairs = matches!(declared, Declared::Stream);
         let (settings, resets_seen, declared_seen, (inputs, pairs)) = {
@@ -298,6 +319,7 @@ impl Programme {
             channels: c.channels,
             own,
             borrowed: Vec::new(),
+            captured_pairs: Vec::new(),
             device: c.device,
             sample_rate: fs,
             pairs: Vec::new(),
@@ -310,19 +332,15 @@ impl Programme {
             declared_seen,
             chans: vec![Vec::new(); n],
             block_tp: vec![0.0; n],
+            tails: vec![[0.0; CARRY]; n],
             end: None,
             loudness: Loudness::new(fs),
             seed,
         };
         me.set_thresholds();
         me.set_pairs(&pairs);
-        me.loudness.declare(
-            &inputs,
-            &pairs,
-            &me.channels,
-            &me.own,
-            crate::util::wall_ns(),
-        );
+        me.loudness
+            .declare(&inputs, &pairs, &me.channels, &me.own, opened);
         me
     }
 
@@ -347,6 +365,7 @@ impl Programme {
         // The picker wants the interval's samples; one second holds thirty intervals.
         let cap = self.sample_rate as usize;
         self.pairs.clear();
+        self.captured_pairs = self.captured(pairs);
         for (order, p) in pairs.iter().enumerate() {
             let Some((li, ri)) = self.sides(p) else {
                 continue;
@@ -374,7 +393,12 @@ impl Programme {
             }
             let true_peak = match before.iter().position(|b| b.at == p.ri) {
                 Some(i) => before.swap_remove(i).true_peak,
-                None => TruePeak::new(),
+                None => {
+                    let mut t = TruePeak::new();
+                    // Eleven samples fill the carry exactly; their reading is no block's.
+                    t.process(&self.tails[p.ri]);
+                    t
+                }
             };
             self.borrowed.push(Borrowed {
                 at: p.ri,
@@ -383,18 +407,24 @@ impl Programme {
         }
     }
 
+    /// The pairs of `pairs` with both inputs captured.
+    fn captured(&self, pairs: &[Pair]) -> Vec<(u16, u16)> {
+        let has = |ch: u16| self.channels.contains(&ch);
+        pairs
+            .iter()
+            .filter(|p| has(p.left) && has(p.right))
+            .map(|p| (p.left, p.right))
+            .collect()
+    }
+
     fn pairs_match(&self, pairs: &[Pair]) -> bool {
-        let mut mine = self.pairs.iter();
-        for p in pairs {
-            if self.sides(p).is_none() {
-                continue;
-            }
-            match mine.next() {
-                Some(s) if s.left == p.left && s.right == p.right => {}
-                _ => return false,
-            }
-        }
-        mine.next().is_none()
+        let has = |ch: u16| self.channels.contains(&ch);
+        let mut mine = self.captured_pairs.iter();
+        pairs
+            .iter()
+            .filter(|p| has(p.left) && has(p.right))
+            .all(|p| mine.next() == Some(&(p.left, p.right)))
+            && mine.next().is_none()
     }
 
     pub(crate) fn push(&mut self, b: &Block) {
@@ -415,6 +445,10 @@ impl Programme {
         for f in &mut self.borrowed {
             b.channel_into(self.idx[f.at], &mut self.chans[f.at]);
             self.block_tp[f.at] = f.true_peak.process(&self.chans[f.at]);
+        }
+        let n = self.tails.len();
+        for m in (0..self.own.start).chain(self.own.end..n) {
+            keep_tail(&mut self.tails[m], b, self.idx[m]);
         }
         for p in &mut self.pairs {
             let (l, r) = (&self.chans[p.li], &self.chans[p.ri]);
@@ -449,7 +483,7 @@ impl Programme {
                     .find(|(c, _)| *c == ch)
                     .map_or(MeterFace::Dbfs, |(_, f)| *f);
             }
-            for (seq, channels) in &p.resets {
+            for (seq, channels, at) in &p.resets {
                 if *seq <= self.resets_seen {
                     continue;
                 }
@@ -458,7 +492,7 @@ impl Programme {
                         self.inputs[i].reset();
                     }
                 }
-                self.loudness.reset(channels, crate::util::wall_ns());
+                self.loudness.reset(channels, *at);
             }
             self.resets_seen = p.reset_seq;
         }
@@ -469,7 +503,7 @@ impl Programme {
                 &p.pairs,
                 &self.channels,
                 &self.own,
-                crate::util::wall_ns(),
+                p.declared_at,
             );
         }
         self.set_thresholds();
@@ -567,6 +601,18 @@ impl Programme {
     }
 }
 
+/// Shifts block channel `ch`'s last samples of `b` into `tail`, as a [`TruePeak`] shifts
+/// its carry.
+fn keep_tail(tail: &mut [f32; CARRY], b: &Block, ch: usize) {
+    let n = usize::from(b.channels).max(1);
+    let frames = b.data.len() / n;
+    let take = frames.min(CARRY);
+    tail.copy_within(take.., 0);
+    for (k, t) in tail[CARRY - take..].iter_mut().enumerate() {
+        *t = b.data[(frames - take + k) * n + ch];
+    }
+}
+
 /// A loudness ballistic has no detector of its own: it reads the true-peak slot.
 fn slot(b: Ballistic) -> usize {
     Ballistic::PEAK
@@ -599,58 +645,8 @@ pub(crate) struct Readings {
     pub(crate) gonio: Option<GonioFrame>,
 }
 
-impl Readings {
-    /// The readings of the parts of one stream's meters ([`Programme::part`]), given in the
-    /// order of their input ranges, as the one meter over every input reads them: the
-    /// inputs in order, the pairs and sources in the stream's order.
-    pub(crate) fn merge(parts: impl IntoIterator<Item = Readings>) -> Option<Readings> {
-        let mut parts = parts.into_iter();
-        let mut out = parts.next()?;
-        for r in parts {
-            out.ppm.extend(r.ppm);
-            out.reads.extend(r.reads);
-            out.faces.extend(r.faces);
-            out.true_peak.extend(r.true_peak);
-            out.max.extend(r.max);
-            out.overs.extend(r.overs);
-            out.pairs.extend(r.pairs);
-            out.pair_levels.extend(r.pair_levels);
-            out.pair_order.extend(r.pair_order);
-            out.sources.extend(r.sources);
-            out.loudness.extend(r.loudness);
-            out.source_order.extend(r.source_order);
-            if let (Some(g), Some(h)) = (&mut out.gonio, r.gonio) {
-                g.pairs.extend(h.pairs);
-            }
-        }
-        let by = |order: &[usize]| {
-            let mut ix: Vec<usize> = (0..order.len()).collect();
-            ix.sort_by_key(|&i| order[i]);
-            ix
-        };
-        let pairs = by(&out.pair_order);
-        reorder(&mut out.pairs, &pairs);
-        reorder(&mut out.pair_levels, &pairs);
-        reorder(&mut out.pair_order, &pairs);
-        if let Some(g) = &mut out.gonio {
-            reorder(&mut g.pairs, &pairs);
-        }
-        let sources = by(&out.source_order);
-        reorder(&mut out.sources, &sources);
-        reorder(&mut out.loudness, &sources);
-        reorder(&mut out.source_order, &sources);
-        Some(out)
-    }
-}
-
-/// `v` in the order `ix` gives by index.
-fn reorder<T>(v: &mut Vec<T>, ix: &[usize]) {
-    if v.len() != ix.len() {
-        return;
-    }
-    let mut slots: Vec<Option<T>> = v.drain(..).map(Some).collect();
-    v.extend(ix.iter().filter_map(|&i| slots[i].take()));
-}
+#[path = "programme_merge.rs"]
+mod merge;
 
 #[cfg(test)]
 mod tests {
