@@ -10,7 +10,7 @@ use ac2_proto::model::layout::AxisSpan;
 use ac2_scene::view::FreqRange;
 
 /// The layout calls among `r`, by rig.
-fn layout_calls(r: &[(RigId, Request)]) -> Vec<(RigId, MeasId, Option<PaneLayout>)> {
+pub(super) fn layout_calls(r: &[(RigId, Request)]) -> Vec<(RigId, MeasId, Option<PaneLayout>)> {
     r.iter()
         .filter_map(|(rig, q)| match q {
             Request::Call {
@@ -23,7 +23,7 @@ fn layout_calls(r: &[(RigId, Request)]) -> Vec<(RigId, MeasId, Option<PaneLayout
 }
 
 /// `l` with every frequency pane stored on `freq`.
-fn with_freq(l: &PaneLayout, freq: Option<AxisSpan>) -> PaneLayout {
+pub(super) fn with_freq(l: &PaneLayout, freq: Option<AxisSpan>) -> PaneLayout {
     let mut l = l.clone();
     for p in l.panes_mut() {
         if matches!(
@@ -37,7 +37,7 @@ fn with_freq(l: &PaneLayout, freq: Option<AxisSpan>) -> PaneLayout {
 }
 
 /// Pupu's state at `rate`, its measurement `meas` laid out as `l`.
-fn pupu_state(rate: u32, meas: MeasId, l: Option<&PaneLayout>) -> State {
+pub(super) fn pupu_state(rate: u32, meas: MeasId, l: Option<&PaneLayout>) -> State {
     let mut s = with_spl();
     s.stream.open.as_mut().expect("session").sample_rate_hz = rate;
     for m in &mut s.measurements {
@@ -50,7 +50,7 @@ fn pupu_state(rate: u32, meas: MeasId, l: Option<&PaneLayout>) -> State {
 
 /// Pupu shown once (its first screen stored on its first measurement, the call answered
 /// and mirrored), then the first rig shown again. Returns that measurement and its layout.
-fn pupu_laid_out(t: &mut T) -> (MeasId, PaneLayout) {
+pub(super) fn pupu_laid_out(t: &mut T) -> (MeasId, PaneLayout) {
     let r = pick(t, RigRow::Rig(PUPU));
     let calls = layout_calls(&r);
     let [(rig, meas, Some(l))] = calls.as_slice() else {
@@ -102,7 +102,7 @@ fn screen(t: &T) -> Screen {
     )
 }
 
-fn tick(t: &mut T, now_s: &mut f64) -> Vec<(RigId, Request)> {
+pub(super) fn tick(t: &mut T, now_s: &mut f64) -> Vec<(RigId, Request)> {
     *now_s += 0.05;
     t.st.update(
         Msg::Tick {

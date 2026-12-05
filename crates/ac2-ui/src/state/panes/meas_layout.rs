@@ -158,6 +158,33 @@ impl AppState {
             .or_else(|| self.meas_layout(Some(id)))
     }
 
+    /// The rig just shown takes the layout another client gave its own panes while it was
+    /// away, before anything else of the message: an operator's edit in the same message
+    /// lands on top of it. An edit of this app's still on its way or resting is newer and
+    /// wins, as it does while the rig is shown; the flag waits for it.
+    pub(in crate::state) fn show_theirs_kept(&mut self) {
+        if !self.rig.due.theirs_on_show {
+            return;
+        }
+        let Some(owner) = self.rig.choice.own_panes else {
+            self.rig.due.theirs_on_show = false;
+            return;
+        };
+        let q = &self.rig.layout_queue;
+        if q.due.is_some_and(|(id, _)| id == owner)
+            || q.queued.contains_key(&owner)
+            || q.calls.iter().any(|c| c.meas == owner && !c.answered)
+        {
+            return;
+        }
+        self.rig.due.theirs_on_show = false;
+        if let Some(l) = self.meas_layout(Some(owner))
+            && !self.on_screen(&l)
+        {
+            self.show_layout(&l);
+        }
+    }
+
     pub(in crate::state) fn panes_watch(&self) -> PanesWatch {
         PanesWatch {
             owner: self.rig.choice.own_panes,
@@ -205,16 +232,6 @@ impl AppState {
     ) {
         self.settle_layout_calls();
         self.first_screen_due();
-        // Shown again after another client laid its panes out: they take that layout, and
-        // nothing of this message is an edit of them to store.
-        if self.others.visiting.is_none() && std::mem::take(&mut self.rig.due.theirs_on_show) {
-            if let Some(l) = self.meas_layout(self.rig.choice.own_panes)
-                && !self.on_screen(&l)
-            {
-                self.show_layout(&l);
-            }
-            return;
-        }
         let row = self.rig.due.row_curve.take();
         if std::mem::take(&mut self.rig.due.own_panes_due) {
             let owner = row.map_or(self.rig.selected, |r| Some(r.owner));
@@ -278,6 +295,11 @@ impl AppState {
             return;
         };
         if before.owner != Some(owner) {
+            // A rig in the background whose own panes became another measurement's (one
+            // back under a new id): that one's layout is shown with the rig.
+            if self.others.visiting.is_some() {
+                self.rig.due.theirs_on_show = true;
+            }
             return;
         }
         if !conn && self.pane_layout() != before.panes {
@@ -416,8 +438,18 @@ impl AppState {
 
     /// Layout `l` sent as measurement `id`'s, held until the call in flight for it is
     /// answered.
-    fn store_given(&mut self, id: MeasId, l: PaneLayout, out: &mut Vec<Request>) {
+    pub(in crate::state) fn store_given(
+        &mut self,
+        id: MeasId,
+        l: PaneLayout,
+        out: &mut Vec<Request>,
+    ) {
         self.history.stored.insert(id);
+        // This app's edit is newer than one another client made while the rig was away:
+        // the daemon ends on this one, so that one is no longer to show.
+        if self.rig.choice.own_panes == Some(id) {
+            self.rig.due.theirs_on_show = false;
+        }
         if self
             .rig
             .layout_queue
@@ -568,6 +600,11 @@ impl AppState {
     /// set. The focus stays at its place when the pane there is of the same kind; else it
     /// goes to a pane showing the owner, else to the first pane.
     pub(in crate::state) fn show_layout(&mut self, l: &PaneLayout) {
+        // The panes are the screen up, the shown rig's: a rig in the background shows its
+        // layout once it is shown ([`Self::show_theirs_kept`]).
+        if self.others.visiting.is_some() {
+            return;
+        }
         if l.check().is_err() {
             return;
         }

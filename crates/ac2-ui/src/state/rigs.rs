@@ -44,6 +44,10 @@ pub(crate) struct OtherRigs {
     /// Set by a switch during [`AppState::update`]: how many of the requests made so far
     /// were the rig shown before. Those after it are the newly shown rig's, for its link.
     pub(super) switched_at: Option<usize>,
+    /// Set by a switch during [`AppState::update`]: the panes of the rig now shown as the
+    /// switch left them. What the rest of the message does to them is compared with these,
+    /// not with the screen left: a switch alone is no edit to store.
+    pub(super) switch_watch: Option<super::panes::meas_layout::PanesWatch>,
     /// The slot the next rig added takes.
     next_slot: u32,
     /// Rigs closed, whose links the app closes (stopping the stimulus they hold first).
@@ -84,6 +88,7 @@ impl Default for OtherRigs {
             visiting: None,
             elsewhere: Vec::new(),
             switched_at: None,
+            switch_watch: None,
             // The shown rig is in slot 0.
             next_slot: 1,
             closing: Vec::new(),
@@ -654,6 +659,8 @@ impl AppState {
         self.pane_local.plate_hover = None;
         self.pane_local.pointer3d = None;
         self.rig.due.first_screen |= first_time && !self.others.row_follows;
+        self.show_theirs_kept();
+        self.others.switch_watch = Some(self.panes_watch());
     }
 
     /// Pane `p`'s view, on the screen up or on one kept for a rig not shown (pane ids are

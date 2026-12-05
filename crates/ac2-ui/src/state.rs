@@ -222,6 +222,9 @@ pub struct AppState {
     pub view: ViewState,
     /// The frequency axis of every frequency pane (stacked panes read one frequency at one
     /// x), kept with the own panes' measurement in its layout ([`AppState::stored_freq`]).
+    /// One axis for the screen up: a zoom on a pane showing a rig in the background moves
+    /// it too, and is stored with the shown rig's own panes once it rests, never in that
+    /// rig's layout.
     pub nav: FreqNav,
     /// The frequency range Home went to when the app last looked ([`AppState::freq_home`]):
     /// a view still on it moves with it when the session's rate changes.
@@ -487,6 +490,7 @@ impl AppState {
                     | ConnEvent::Failed { .. }
             ));
         self.update_inner(msg, keymap, &mut out);
+        let panes_before = self.others.switch_watch.take().unwrap_or(panes_before);
         if pairing_input {
             self.refresh_pairing();
         }
