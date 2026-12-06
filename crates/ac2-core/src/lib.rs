@@ -34,6 +34,7 @@ pub mod rta;
 pub mod smoothing;
 pub mod spectrum;
 pub mod spl;
+pub mod stamp_spread;
 pub mod stereo;
 pub mod sweep;
 pub mod target;
