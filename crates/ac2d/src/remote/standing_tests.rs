@@ -7,7 +7,7 @@ use ac2_proto::model::{
 };
 use ac2_proto::units::{Rev, RigId, SampleIndex, Seconds, WallNs};
 
-use super::super::peer_clock::{CrossBounds, Evidence};
+use super::super::peer_clock::{Evidence, Feed};
 use super::super::standing_verdict::{HOLD_MINUTES, LINE_SETTLED, Reading, Shown, StandingWatch};
 use super::*;
 
@@ -191,8 +191,8 @@ impl Rigs {
         let fed = Some(r).filter(|r| r.absent.is_none());
         // The minutes alone, unwidened: these tests are of the hold.
         let e = Evidence {
-            slow: None,
-            ..evidence_of(&ours, &theirs, r, CrossBounds::FIXED)
+            feed: Feed::Joined,
+            ..evidence_of(&ours, &theirs, r)
         };
         self.watch.update(
             e,
@@ -913,8 +913,7 @@ fn the_marks_counted_begin_again_after_a_spell_the_judge_cannot_tell_from() {
             capture_stamps: true,
             long: Some((0.1, 60.0)),
             short: Some((0.1, 40.0)),
-            slow: None,
-            bounds: CrossBounds::FIXED,
+            feed: Feed::Joined,
             streaming_for: Some(s(t)),
             disagree: None,
             agree_again: false,

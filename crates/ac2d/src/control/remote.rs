@@ -24,7 +24,7 @@ use crate::outbox::Outbox;
 use crate::remote::follow::Followed;
 use crate::remote::join::{JoinInput, JoinSetup, Joiner};
 use crate::remote::link::{self, LinkFrame, LinkHandle};
-use crate::remote::peer_clock::{CrossBounds, Evidence, PeerClockWatch};
+use crate::remote::peer_clock::{Evidence, Feed, PeerClockWatch};
 use crate::remote::peer_levels::PeerLevels;
 use crate::remote::standing::{LocalClock, StandingReport};
 use crate::remote::standing_verdict::StandingWatch;
@@ -714,10 +714,10 @@ impl Control {
                         .is_some_and(|rt| capture_stamps(rt.open.backend)),
                 long: report.and_then(|x| x.long),
                 short: report.and_then(|x| x.short),
-                slow: None,
+
                 // The joined feed's windows keep the rule unwidened: the tracked relation's
                 // spread widens its servo's re-acquire bounds, not this judge's.
-                bounds: CrossBounds::FIXED,
+                feed: Feed::Joined,
                 streaming_for: report.and_then(|x| x.streaming_for),
                 disagree: report.and_then(|x| match x.disagree {
                     Some(crate::remote::Disagree::By(by)) => Some(by),

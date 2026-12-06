@@ -1,0 +1,358 @@
+//! Two simulated rigs whose standing marks a feed and a watch judge as the control thread
+//! does: the standing tests' common ground.
+
+#![allow(clippy::unwrap_used)]
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use ac2_core::clock_map::StampLine;
+use ac2_proto::frame::{
+    FrameStamp, LevelsMark, ProtectionFlags, SourceLevelsFrame, SourceLevelsMeta,
+};
+use ac2_proto::model::{
+    Ballistic, ClockBasis, Clocks, DeviceClock, DeviceId, NotLockedReason, PeerRelation,
+    SampleClock, SystemClock,
+};
+use ac2_proto::units::{DaemonIncarnation, Rev, SampleIndex, Seconds, StreamEpoch, WallNs};
+
+use super::peer_clock::{CrossBounds, judge};
+use super::stamp_noise::StampNoise;
+use super::standing::{LocalMark, StandingFeed, StandingReport, evidence_of};
+use super::standing_spread::WindowSpread;
+use super::standing_verdict::{HOLD_MINUTES, Shown, StandingWatch};
+
+pub(crate) const RATE: u32 = 48_000;
+const SYS0: u64 = 1_790_000_000_000_000_000;
+pub(crate) const FPS: u64 = 15;
+const PERIOD: u32 = 64;
+pub(crate) const HOUR: f64 = 3600.0;
+pub(crate) const DAY: f64 = 24.0 * HOUR;
+/// The minutes a not-locked verdict needs, s, and a minute's slack for where the first of
+/// them begins.
+pub(crate) const HELD_S: f64 = (HOLD_MINUTES as f64 + 2.0) * 60.0;
+
+/// xorshift64: the sequences repeat from their seeds.
+pub(crate) struct Rng(u64);
+
+impl Rng {
+    pub(crate) fn new(seed: u64) -> Self {
+        Self(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
+    }
+
+    pub(crate) fn next(&mut self) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    pub(crate) fn gaussian(&mut self) -> f64 {
+        let r = (-2.0 * (1.0 - self.next()).ln()).sqrt();
+        r * (std::f64::consts::TAU * self.next()).cos()
+    }
+}
+
+/// Two rigs on one true time: the other rig's sample clock `ppm` fast against this one's
+/// (from `step`'s s, by its ppm more; a `wander` about it), its marks' system times carrying
+/// `noise` and once an hour, at a seeded moment, a latency level of `swing_s` (seeded sign)
+/// held for `swing_len` s.
+pub(crate) struct Pair {
+    t0: Instant,
+    pub(crate) ppm: f64,
+    /// A rate difference that appears: from s, ppm.
+    pub(crate) step: Option<(f64, f64)>,
+    /// The rate wandering by a sine about `ppm`: amplitude ppm, period s.
+    pub(crate) wander: Option<(f64, f64)>,
+    noise: Box<dyn FnMut() -> f64 + Send>,
+    swing_s: f64,
+    swing_len: f64,
+    /// Each hour's swing (from s, level s), drawn as the hour begins.
+    pub(crate) swings: Vec<(f64, f64)>,
+    rng: Rng,
+    /// Each rig's stream: its epoch and the sample its index counts from.
+    epoch: StreamEpoch,
+    their_base: f64,
+    our_epoch: StreamEpoch,
+    our_base: f64,
+    /// Each rig's own sample clock against its system clock, as it states it, ppm; whether
+    /// the other rig's follows `step` (the onset is on that rig's own clock).
+    pub(crate) own_ppm: f64,
+    pub(crate) our_own_ppm: f64,
+    pub(crate) own_follows: bool,
+    /// A slew of the other rig's system clock: from s, over s, by s.
+    pub(crate) slew: Option<(f64, f64, f64)>,
+    feed: StandingFeed,
+    watch: StandingWatch,
+}
+
+/// One second as judged: the report's spread, the bounds, the judge's relation
+/// and what is shown.
+pub(crate) struct Second {
+    pub(crate) t: f64,
+    pub(crate) spread: WindowSpread,
+    pub(crate) bounds: CrossBounds,
+    pub(crate) judged: PeerRelation,
+    pub(crate) long: Option<f64>,
+    pub(crate) slow: Option<f64>,
+    pub(crate) shown: Shown,
+}
+
+impl Pair {
+    /// Marks with the stamp noise of the tracked relation's model (a wander of tens of µs
+    /// over a hundred seconds, a few µs white a second).
+    pub(crate) fn new(seed: u64, ppm: f64) -> Self {
+        let mut n = StampNoise::new(seed, RATE, RATE / FPS as u32);
+        Self::with(seed, ppm, Box::new(move || n.next_s()))
+    }
+
+    /// Marks whose stamps scatter `white_s` (sd, of a second's mean) and nothing else.
+    pub(crate) fn quiet(seed: u64, ppm: f64, white_s: f64) -> Self {
+        let mut rng = Rng::new(seed ^ 0x5EED);
+        let per_mark = white_s * (FPS as f64).sqrt();
+        Self::with(seed, ppm, Box::new(move || per_mark * rng.gaussian()))
+    }
+
+    fn with(seed: u64, ppm: f64, noise: Box<dyn FnMut() -> f64 + Send>) -> Self {
+        Self {
+            t0: Instant::now(),
+            ppm,
+            step: None,
+            wander: None,
+            noise,
+            swing_s: 0.0,
+            swing_len: 0.0,
+            swings: Vec::new(),
+            rng: Rng::new(seed),
+            epoch: StreamEpoch(1),
+            their_base: 0.0,
+            our_epoch: StreamEpoch(1),
+            our_base: 0.0,
+            own_ppm: 0.0,
+            our_own_ppm: 0.0,
+            own_follows: false,
+            slew: None,
+            feed: StandingFeed::new(),
+            watch: StandingWatch::new(),
+        }
+    }
+
+    pub(crate) fn swinging(mut self, level_s: f64, len_s: f64) -> Self {
+        self.swing_s = level_s;
+        self.swing_len = len_s;
+        self
+    }
+
+    /// Own lines split about the cross rate: each rig states half of it, opposite signs.
+    pub(crate) fn split(mut self) -> Self {
+        self.own_ppm = self.ppm / 2.0;
+        self.our_own_ppm = -self.ppm / 2.0;
+        self
+    }
+
+    /// The swing of the hour holding `from` s starts at `from` instead.
+    pub(crate) fn swing_from(&mut self, from: f64) {
+        let _ = self.swing(from);
+        self.swings[(from / HOUR).floor() as usize].0 = from;
+    }
+
+    /// The other rig's stream reopens at `t` s: a new epoch, its index counting from zero.
+    pub(crate) fn reopen_theirs(&mut self, t: f64) {
+        self.epoch = StreamEpoch(self.epoch.0 + 1);
+        self.their_base = (t + self.drift(t)) * f64::from(RATE);
+    }
+
+    /// This rig's stream reopens at `t` s.
+    pub(crate) fn reopen_ours(&mut self, t: f64) {
+        self.our_epoch = StreamEpoch(self.our_epoch.0 + 1);
+        self.our_base = t * f64::from(RATE);
+    }
+
+    fn at(&self, t: f64) -> Instant {
+        self.t0 + Duration::from_secs_f64(t)
+    }
+
+    /// The other rig's samples ahead of true time × rate at `t`, as a fraction of the rate.
+    fn drift(&self, t: f64) -> f64 {
+        let base = self.ppm * t;
+        let stepped = self.step.map_or(0.0, |(from, p)| p * (t - from).max(0.0));
+        let wandered = self.wander.map_or(0.0, |(amp, period)| {
+            let w = std::f64::consts::TAU / period;
+            amp * (1.0 - (w * t).cos()) / w
+        });
+        (base + stepped + wandered) * 1e-6
+    }
+
+    fn swing(&mut self, t: f64) -> f64 {
+        if self.swing_s == 0.0 {
+            return 0.0;
+        }
+        let hour = (t / HOUR).floor() as usize;
+        while self.swings.len() <= hour {
+            let h = self.swings.len() as f64;
+            let from = h * HOUR + (HOUR - self.swing_len) * self.rng.next();
+            let sign = if self.rng.next() < 0.5 { -1.0 } else { 1.0 };
+            self.swings.push((from, sign * self.swing_s));
+        }
+        let (from, level) = self.swings[hour];
+        if (from..from + self.swing_len).contains(&t) {
+            level
+        } else {
+            0.0
+        }
+    }
+
+    fn local(&self, t: f64) -> LocalMark {
+        let rate = f64::from(RATE);
+        let s = t * rate - self.our_base;
+        let block = (s / f64::from(PERIOD)).floor() * f64::from(PERIOD);
+        let t_block = (block + self.our_base) / rate;
+        LocalMark {
+            epoch: self.our_epoch,
+            rate: RATE,
+            reference: (block as u64, (t_block * 1e9).round() as u64),
+            line: StampLine {
+                epoch_stamp_ns: 0,
+                system_ns: SYS0,
+                ppm: 0.0,
+            },
+            latest: s as u64,
+            slack: 2 * u64::from(PERIOD),
+            period: PERIOD,
+            breaks: 0,
+            at: self.at(t),
+        }
+    }
+
+    fn frame(&mut self, t: f64) -> (FrameStamp, SourceLevelsFrame) {
+        let index = (t + self.drift(t)) * f64::from(RATE) - self.their_base;
+        let sample = index.round() as u64 + 1_000_000;
+        let slewed = self.slew.map_or(0.0, |(from, over, by)| {
+            by * ((t - from) / over).clamp(0.0, 1.0)
+        });
+        let err = (self.noise)() + self.swing(t) + slewed;
+        let stamp = FrameStamp {
+            seq: (t * FPS as f64).round() as u64,
+            audio_sample: SampleIndex(sample),
+            stream_epoch: self.epoch,
+            daemon_incarnation: DaemonIncarnation(9),
+            config_rev: Rev(1),
+            config_applied_at: SampleIndex(0),
+            capture_wall_ns: WallNs(0),
+            grid_id: None,
+            protection: ProtectionFlags::NONE,
+        };
+        let mark = LevelsMark {
+            sample: SampleIndex(sample),
+            system_ns: (SYS0 as f64 + (t + err) * 1e9).round() as u64,
+            breaks: 0,
+        };
+        let f = SourceLevelsFrame {
+            meta: SourceLevelsMeta {
+                channels: Vec::new(),
+                ballistic: Ballistic::Type1,
+                pairs: Vec::new(),
+                sources: Vec::new(),
+                reads: Vec::new(),
+                faces: Vec::new(),
+                sample_rate_hz: RATE,
+                mark: Some(mark),
+            },
+            peak: Vec::new(),
+            rms: Vec::new(),
+            clip: Vec::new(),
+            ppm: Vec::new(),
+            true_peak: Vec::new(),
+            max: Vec::new(),
+            overs: Vec::new(),
+            pair_levels: Vec::new(),
+            loudness: Vec::new(),
+        };
+        (stamp, f)
+    }
+
+    /// Frames over `from..to` s, judged every whole second as the control thread does;
+    /// `check` sees each second.
+    pub(crate) fn run(&mut self, from: f64, to: f64, mut check: impl FnMut(&Second)) {
+        let first = (from * FPS as f64).round() as u64;
+        let last = (to * FPS as f64).round() as u64;
+        for n in first..last {
+            let t = n as f64 / FPS as f64;
+            let (stamp, f) = self.frame(t);
+            let arrive = t + 0.005;
+            let now = self.at(arrive);
+            let local = self.local(arrive);
+            self.feed
+                .frame(&stamp, Arc::new(f), Some(local), Some(PERIOD), now);
+            if n % FPS == 0 {
+                let rep = self.feed.report(now);
+                check(&self.judge(&rep, arrive));
+            }
+        }
+    }
+
+    /// The report as `control::standing` judges it.
+    fn judge(&mut self, r: &StandingReport, t: f64) -> Second {
+        let onset = self.step.filter(|(from, _)| self.own_follows && t >= *from);
+        let own = self.own_ppm + onset.map_or(0.0, |(_, p)| p);
+        let (ours, theirs) = (clocks(self.our_own_ppm), clocks(own));
+        let fed = Some(r).filter(|r| r.absent.is_none());
+        let e = || evidence_of(&ours, &theirs, r);
+        let bounds = e().feed.bounds();
+        let judged = judge(&e());
+        let shown = self.watch.update(
+            e(),
+            fed.and_then(|r| r.minutes),
+            Duration::from_secs_f64(t),
+            WallNs(1),
+        );
+        Second {
+            t,
+            spread: r.spread,
+            bounds,
+            judged,
+            long: r.long.map(|l| l.0),
+            slow: r.slow.map(|l| l.0),
+            shown,
+        }
+    }
+}
+
+pub(crate) fn clocks(own_ppm: f64) -> Clocks {
+    Clocks {
+        system: SystemClock::Synced { maxerror_us: 100 },
+        rtc: ac2_proto::model::RtcState::NotRead,
+        capture: Some(DeviceClock {
+            device: DeviceId("fake".into()),
+            rate: SampleClock::Measured {
+                ppm: own_ppm,
+                span: Seconds(60.0),
+                against: ClockBasis::SystemClock,
+            },
+        }),
+        stamp_map: None,
+    }
+}
+
+pub(crate) fn cross_rate(r: &PeerRelation) -> bool {
+    matches!(
+        r,
+        PeerRelation::NotLocked {
+            reason: NotLockedReason::CrossRate { .. }
+        }
+    )
+}
+
+pub(crate) fn not_locked(r: &PeerRelation) -> bool {
+    matches!(r, PeerRelation::NotLocked { .. })
+}
+
+/// `run` for each seed of `seeds`, in parallel: the runs are independent.
+pub(crate) fn each_seed(seeds: std::ops::RangeInclusive<u64>, run: impl Fn(u64) + Sync) {
+    std::thread::scope(|s| {
+        for seed in seeds {
+            let run = &run;
+            s.spawn(move || run(seed));
+        }
+    });
+}

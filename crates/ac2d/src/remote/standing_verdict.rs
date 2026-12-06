@@ -19,9 +19,9 @@
 //! Each minute keeps both of its facts: the cross-rig figure it closed at, and the worst
 //! either rig's own line read while it was open, of the lines stated a whole window
 //! ([`LINE_SETTLED`]). It is beyond when either is beyond the rule: [`BOUND_PPM`] for a line,
-//! for the cross-rig figure the long window's bound widened by the marks' spread as it stood
-//! when the minute closed (`peer_clock::CrossBounds`), with [`ENTER_PPM`]'s margin the same
-//! share of it; a count begins at a minute beyond and ends at two minutes in a row with
+//! for the cross-rig figure the long window's bound as it stood when the minute closed
+//! (`peer_clock::Feed::minute_ppm`: widened by the marks' spread once the slow window
+//! counts, else the rule), with [`ENTER_PPM`]'s margin the same share of it; a count begins at a minute beyond and ends at two minutes in a row with
 //! both within the margin, or at ten all within the rule: the gap between the two bounds
 //! keeps a figure that sits at the rule from leaving and re-entering agreement every
 //! minute. Counts that keep starting ([`FLAP_COUNTS`] within [`FLAP_WINDOW`]) are a figure
@@ -47,8 +47,10 @@ use std::time::Duration;
 use ac2_proto::model::{CantTellReason, MinuteCount, NotLockedReason, PeerRelation};
 use ac2_proto::units::{RigId, Seconds, WallNs};
 
-use super::peer_clock::{BOUND_PPM, CrossBounds, Evidence, judge, own_line, same_kind};
+use super::peer_clock::{BOUND_PPM, Evidence, Feed, SLOW_S, judge, own_line, same_kind};
 use super::standing::{Minutes, StandingReport};
+use super::standing_persist::{Persist, place_since};
+use super::standing_slow::SlowTurn;
 use super::{MAX_LINK_OFFSET_S, link_offset};
 use crate::capture_clock::WINDOW_S;
 use crate::fanout::CLOCK_EVERY_S;
@@ -84,16 +86,12 @@ pub(crate) const LATE_IN: Duration = Duration::from_secs(3);
 /// Clean for this long before a lateness stops showing: one at the bound must not flip the
 /// relation every second.
 pub(crate) const LATE_OUT: Duration = Duration::from_secs(3);
-/// A shown lateness moves only by more than this, s.
-const LATE_STEP: f64 = 0.01;
 /// The shown figure is the closed minute's; between closes it moves to the live one only
 /// when that is more than this away, ppm. A 60 s fit slid by a second swaps a second of
 /// stamps at either end, and tens of µs of stamp scatter there moves it by several
 /// hundredths of a ppm; a smaller step would move the entry every few seconds on that
 /// alone. Half the rule still shows a real excursion before its minute closes.
 pub(crate) const FIGURE_STEP: f64 = 1.0;
-/// `marks_since` is placed again only when it is more than this off, ns.
-const SINCE_STEP_NS: u64 = 2_000_000_000;
 /// A closed minute's figure is a fit over this, s.
 const MINUTE_S: f64 = 60.0;
 /// A rig's own line classes a minute only once it has been stated this long without a
@@ -518,6 +516,10 @@ impl Hold {
             self.count.clear();
             return;
         };
+        // A count is judged to its end by the bound it began with where that is the tighter:
+        // one begun by the rule as it stands, before the slow window counted, is not ended by
+        // bounds the slow window excuses while the disturbance that began it lies in its span.
+        let bound = self.count.front().map_or(bound, |m| m.bound.min(bound));
         let minute = Minute {
             cross,
             line: self.worst,
@@ -527,8 +529,7 @@ impl Hold {
             self.count.clear();
         } else if !minute.within() || !self.count.is_empty() {
             if self.count.is_empty() {
-                self.starts.push_back(now);
-                self.wandering |= self.starts.len() >= FLAP_COUNTS;
+                self.started(now);
             }
             if self.count.len() == HOLD_MINUTES {
                 self.count.pop_front();
@@ -594,6 +595,13 @@ impl Hold {
         }
     }
 
+    /// A count begun at `now`, by a minute or by the slow window: counts that keep starting
+    /// are a figure wandering across the rule.
+    pub(super) fn started(&mut self, now: Duration) {
+        self.starts.push_back(now);
+        self.wandering |= self.starts.len() >= FLAP_COUNTS;
+    }
+
     fn counting(&self) -> Option<MinuteCount> {
         (!self.count.is_empty() && self.count.len() < HOLD_MINUTES).then(|| MinuteCount {
             beyond: self.count.iter().filter(|m| !m.within()).count() as u32,
@@ -612,50 +620,6 @@ fn only_missing(r: &CantTellReason) -> bool {
             | CantTellReason::NoStream { .. }
             | CantTellReason::LinkDown
     )
-}
-
-/// A system-time disagreement (late or ahead) with a persistence in and out, its figure
-/// moved only by more than [`LATE_STEP`].
-#[derive(Debug, Default)]
-struct Persist {
-    over_since: Option<Duration>,
-    clean_since: Option<Duration>,
-    by: Option<f64>,
-}
-
-impl Persist {
-    /// The disagreement at `now`, `by`; what is shown.
-    fn update(&mut self, by: Option<f64>, now: Duration) -> Option<f64> {
-        match by {
-            Some(b) => {
-                self.clean_since = None;
-                let since = *self.over_since.get_or_insert(now);
-                let moved = self.by.is_none_or(|s| (b - s).abs() > LATE_STEP);
-                if moved && (self.by.is_some() || now.saturating_sub(since) >= LATE_IN) {
-                    self.by = Some(b);
-                }
-            }
-            None => {
-                self.over_since = None;
-                let since = *self.clean_since.get_or_insert(now);
-                if now.saturating_sub(since) >= LATE_OUT {
-                    self.by = None;
-                }
-            }
-        }
-        self.by
-    }
-}
-
-/// When the marks counted now began, at wall time `wall` with them paired for `streaming`;
-/// the one placed before (`was`) kept unless more than [`SINCE_STEP_NS`] off, so the
-/// entry does not move with the second the two clocks are read in.
-fn place_since(was: Option<WallNs>, wall: WallNs, streaming: Duration) -> WallNs {
-    let at = WallNs(wall.0.saturating_sub(streaming.as_nanos() as u64));
-    match was {
-        Some(s) if s.0.abs_diff(at.0) <= SINCE_STEP_NS => s,
-        _ => at,
-    }
 }
 
 /// The judge's relation changes are logged at most once in this long per rig: a figure at
@@ -701,8 +665,10 @@ pub(crate) struct Shown {
     pub(crate) raw_changed: Option<(PeerRelation, u32)>,
     /// A minute that closed at this report.
     pub(crate) closed: Option<Closed>,
-    /// The bounds the judge used, for the log.
-    pub(crate) bounds: CrossBounds,
+    /// The feed the judge read, with its bounds, for the log.
+    pub(crate) feed: Feed,
+    /// The slow window began or ended holding the relation at this report.
+    pub(crate) slow_turned: Option<SlowTurn>,
 }
 
 /// A rig's own line as read, ppm, and whether it was stated for less than
@@ -837,6 +803,7 @@ impl StandingWatch {
     ) -> Shown {
         e.late = self.late.update(e.late, now);
         e.disagree = self.ahead.update(e.disagree, now);
+        e.feed = e.feed.after(self.stopped, now);
         let event = Event::of(&mut self.seen, minutes);
         let lines = self.lines(&e, event == Event::Restart, now);
         let line = lines
@@ -860,14 +827,14 @@ impl StandingWatch {
             live: e.long,
             line,
             young_beyond,
-            bound: e.bounds.long_ppm,
+            bound: e.feed.minute_ppm(),
             now,
         };
         let relation = self.hold.step(input);
         let closed = match event {
             Event::Close(cross) => Some(Closed {
                 cross: cross.map(hundredths),
-                bound: e.bounds.long_ppm,
+                bound: e.feed.minute_ppm(),
                 lines: std::mem::take(&mut self.readings),
                 classed: self.hold.classed == Some(true),
                 raw: judged,
@@ -897,17 +864,25 @@ impl StandingWatch {
             self.since = Some(place_since(self.since, wall, d));
         }
         let tells = matches!(raw, Raw::Agree | Raw::NotAgree);
-        let slow = (self.slow).step(e.slow, e.bounds.slow_ppm, tells, self.stopped, now);
-        let figure = self.hold.figure;
+        let slow_turned = self.slow.step(e.feed.slow().filter(|_| tells), now);
+        if matches!(slow_turned, Some(SlowTurn::Began(_))) {
+            self.hold.started(now);
+        }
+        let slow = self.slow.shows(&relation);
+        let figure = (self.slow.figure())
+            .filter(|_| slow)
+            .map(|p| (p, SLOW_S))
+            .or(self.hold.figure);
         Shown {
-            relation: quantise(slow.unwrap_or(relation)),
+            relation: quantise(self.slow.over(relation)),
             ppm: figure.map(|f| f.0),
             span: figure.map(|f| Seconds(f.1)),
-            counting: self.hold.counting().filter(|_| slow.is_none()),
+            counting: self.hold.counting().filter(|_| !slow),
             marks_since: counted.and(self.since),
             raw_changed,
             closed,
-            bounds: e.bounds,
+            feed: e.feed,
+            slow_turned,
         }
     }
 }

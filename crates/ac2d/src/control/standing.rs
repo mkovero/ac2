@@ -9,7 +9,7 @@ use ac2_proto::model::{
 };
 use ac2_proto::units::{RigId, Seconds, WallNs};
 
-use crate::remote::peer_clock::{CrossBounds, Evidence, same_kind};
+use crate::remote::peer_clock::{Evidence, Feed, same_kind};
 use crate::remote::standing::Absent;
 use crate::remote::standing_spread::WindowSpread;
 use crate::remote::standing_verdict::{Shown, StandingWatch, late};
@@ -74,10 +74,10 @@ impl Control {
                         .is_none_or(|s| s.capture_stamps),
                 long: fed.and_then(|r| r.long),
                 short: fed.and_then(|r| r.short),
-                slow: fed.and_then(|r| r.slow),
-                bounds: CrossBounds::widened(
-                    report.map_or_else(WindowSpread::unmeasured, |r| r.spread),
-                ),
+                feed: Feed::Standing {
+                    spread: report.map_or_else(WindowSpread::unmeasured, |r| r.spread),
+                    slow: fed.and_then(|r| r.slow),
+                },
                 streaming_for: fed.and_then(|r| r.marks_for),
                 disagree: fed.and_then(|r| r.ahead),
                 agree_again: false,
@@ -145,8 +145,11 @@ fn log_raw(name: &str, shown: &Shown) {
         };
         tracing::info!(
             "clocks with {name} from levels, judged before the hold: {raw:?}{held}; {}",
-            shown.bounds.text()
+            shown.feed.text()
         );
+    }
+    if let Some(t) = shown.slow_turned {
+        tracing::info!("clocks with {name} from levels: {}", t.text());
     }
     if let Some(c) = &shown.closed {
         let cross = c.cross.map_or("too thin to fit".into(), |p| {

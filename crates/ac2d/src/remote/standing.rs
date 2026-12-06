@@ -428,19 +428,18 @@ impl StandingFeed {
             absent,
             other_rate: self.other_rate.filter(|_| fresh(self.last_frame)),
             levels: self.levels.clone().filter(|_| fresh(self.last_frame)),
-            spread: self.spread.windows(CROSS_LONG_S, CROSS_SHORT_S, SLOW_S),
+            spread: self.spread.windows(CROSS_LONG_S, CROSS_SHORT_S),
         }
     }
 }
 
 /// The evidence of report `r` as the control thread builds it, with both rigs' clocks, no link
-/// offset set and the cross-rate windows judged by `bounds`.
+/// offset set, from the standing feed.
 #[cfg(test)]
 pub(crate) fn evidence_of<'a>(
     ours: &'a ac2_proto::model::Clocks,
     theirs: &'a ac2_proto::model::Clocks,
     r: &StandingReport,
-    bounds: super::peer_clock::CrossBounds,
 ) -> super::peer_clock::Evidence<'a> {
     let fed = Some(r).filter(|r| r.absent.is_none());
     super::peer_clock::Evidence {
@@ -449,8 +448,10 @@ pub(crate) fn evidence_of<'a>(
         capture_stamps: true,
         long: fed.and_then(|r| r.long),
         short: fed.and_then(|r| r.short),
-        slow: fed.and_then(|r| r.slow),
-        bounds,
+        feed: super::peer_clock::Feed::Standing {
+            spread: r.spread,
+            slow: fed.and_then(|r| r.slow),
+        },
         streaming_for: fed.and_then(|r| r.marks_for),
         disagree: fed.and_then(|r| r.ahead),
         agree_again: false,

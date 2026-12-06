@@ -10,7 +10,8 @@
 //! The standing feed's marks carry both hosts' wake latency, which on some hosts changes
 //! level for tens of seconds about hourly; a level change inside a window tilts its fit. Its
 //! bounds widen by what a level change within the marks' measured spread can put on each
-//! window ([`CrossBounds::widened`]); the joined feed's stay as above.
+//! window ([`Feed::bounds`]); the joined feed's stay as above. What the widening excuses its
+//! slow window tells, by the rule as it stands (see [`SLOW_S`]).
 
 use std::time::Duration;
 
@@ -31,10 +32,13 @@ pub(crate) const BOUND_PPM: f64 = 2.0;
 pub(crate) const SHORT_BOUND_PPM: f64 = 3.0;
 pub(crate) const LONG_S: f64 = 60.0;
 pub(crate) const SHORT_S: f64 = 40.0;
-/// The standing feed's slow window, s. A level change Δ tilts a fit by at most 1.5 Δ / span,
-/// so over ten minutes even the widest swing measured (±144 µs) moves the rate by under
-/// 0.4 ppm, and the bound widens by a tenth of what it does over a minute: a rate the minutes
-/// cannot tell from a swing, ten minutes on one sign can.
+/// The standing feed's slow window, s, judged by [`BOUND_PPM`] unwidened. A level change Δ
+/// moves a least-squares fit by at most 1.5 Δ / span: over ten minutes 0.36 ppm for 144 µs,
+/// the widest swing measured, far inside the margin a locked pair has to the rule. So the
+/// ten-minute fit needs no excuse, and a rate the minutes cannot tell from a swing, it can.
+/// Widened, it would let a pair past the rule by what the start value widens it agree until
+/// the spread is measured, and one swing would let it agree for as long as the spread
+/// remembers the swing.
 pub(crate) const SLOW_S: f64 = 600.0;
 /// Stream needed before the windows can say anything, and clean time to leave not locked.
 const SETTLE: Duration = Duration::from_secs(60);
@@ -44,42 +48,99 @@ const SETTLE: Duration = Duration::from_secs(60);
 pub(crate) struct CrossBounds {
     pub(crate) short_ppm: f64,
     pub(crate) long_ppm: f64,
-    /// Over [`SLOW_S`], the standing feed's slow window.
-    pub(crate) slow_ppm: f64,
-    /// The spread that widened them; `None`: unwidened.
-    pub(crate) spread: Option<WindowSpread>,
 }
 
-impl CrossBounds {
-    /// [`SHORT_BOUND_PPM`] and [`BOUND_PPM`] as they stand: the joined feed's. Its relation's
-    /// spread widens the clock servo's re-acquire bounds (`track_spread`), not this judge's.
-    pub(crate) const FIXED: Self = Self {
-        short_ppm: SHORT_BOUND_PPM,
-        long_ppm: BOUND_PPM,
-        slow_ppm: BOUND_PPM,
-        spread: None,
-    };
+/// [`SHORT_BOUND_PPM`] and [`BOUND_PPM`] as they stand.
+const RULE: CrossBounds = CrossBounds {
+    short_ppm: SHORT_BOUND_PPM,
+    long_ppm: BOUND_PPM,
+};
 
-    /// Widened by what a level change the marks' spread covers can put on each window's fit.
-    pub(crate) fn widened(spread: WindowSpread) -> Self {
-        Self {
-            short_ppm: rate_bound_ppm(SHORT_BOUND_PPM, spread.short_s, SHORT_S),
-            long_ppm: rate_bound_ppm(BOUND_PPM, spread.long_s, LONG_S),
-            slow_ppm: rate_bound_ppm(BOUND_PPM, spread.slow_s, SLOW_S),
-            spread: Some(spread),
+/// The feed the evidence comes from, with what its windows are judged by.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Feed {
+    /// The joined feed: by the rule as it stands. Its relation's spread widens the clock
+    /// servo's re-acquire bounds (`track_spread`), not this judge's.
+    Joined,
+    /// The standing feed: its marks' spread, and its slow window's figure (ppm, span s) once
+    /// the window spans [`SLOW_S`] wholly after anything the judge could not tell from.
+    Standing {
+        spread: WindowSpread,
+        slow: Option<(f64, f64)>,
+    },
+}
+
+impl Feed {
+    /// The short and long windows' bounds: the standing feed's widened by what a level change
+    /// the marks' spread covers can put on each window's fit.
+    pub(crate) fn bounds(self) -> CrossBounds {
+        match self {
+            Self::Joined => RULE,
+            Self::Standing { spread, .. } => CrossBounds {
+                short_ppm: rate_bound_ppm(SHORT_BOUND_PPM, spread.short_s, SHORT_S),
+                long_ppm: rate_bound_ppm(BOUND_PPM, spread.long_s, LONG_S),
+            },
+        }
+    }
+
+    /// The slow window's figure, when it counts.
+    pub(crate) fn slow(self) -> Option<(f64, f64)> {
+        match self {
+            Self::Joined => None,
+            Self::Standing { slow, .. } => slow,
+        }
+    }
+
+    /// The standing feed before its slow window counts: what the widening excuses nothing
+    /// can tell yet, so the windows and the minutes are judged by the rule as it stands.
+    pub(crate) fn strict(self) -> bool {
+        matches!(self, Self::Standing { slow: None, .. })
+    }
+
+    /// The bound a minute closing now is judged by, ppm: the long window's, widened only
+    /// once the slow window can tell what the widening lets through.
+    pub(crate) fn minute_ppm(self) -> f64 {
+        if self.strict() {
+            BOUND_PPM
+        } else {
+            self.bounds().long_ppm
+        }
+    }
+
+    /// The slow window's figure withheld until its whole span lies after `stopped`, the
+    /// last report the judge could not tell from (`now`, `stopped`: time since the daemon's
+    /// start): a system clock that may have moved then moves the marks across the span,
+    /// which the fit would read as a rate.
+    pub(crate) fn after(self, stopped: Option<Duration>, now: Duration) -> Self {
+        match self {
+            Self::Standing { spread, .. }
+                if stopped.is_some_and(|t| now.saturating_sub(t).as_secs_f64() < SLOW_S) =>
+            {
+                Self::Standing { spread, slow: None }
+            }
+            other => other,
         }
     }
 
     /// For the log: the bounds and what widened them.
     pub(crate) fn text(self) -> String {
+        let b = self.bounds();
         let bounds = format!(
-            "bounds ±{:.2} ppm over {SHORT_S:.0} s, ±{:.2} ppm over {LONG_S:.0} s, ±{:.2} ppm \
-             over {SLOW_S:.0} s",
-            self.short_ppm, self.long_ppm, self.slow_ppm
+            "bounds ±{:.2} ppm over {SHORT_S:.0} s, ±{:.2} ppm over {LONG_S:.0} s",
+            b.short_ppm, b.long_ppm
         );
-        match self.spread {
-            Some(s) => format!("{bounds} ({})", s.text()),
-            None => bounds,
+        match self {
+            Self::Joined => bounds,
+            Self::Standing { spread, slow } => {
+                let slow = match slow {
+                    Some(_) => format!("±{BOUND_PPM:.2} ppm over {SLOW_S:.0} s"),
+                    None => format!(
+                        "the slow window not yet spanning {SLOW_S:.0} s, so the rule as it \
+                         stands for agreement and the minutes"
+                    ),
+                };
+                format!("{bounds} ({}), {slow}", spread.text())
+            }
         }
     }
 }
@@ -93,11 +154,8 @@ pub(crate) struct Evidence<'a> {
     /// The cross-rig rate over the long and the short window: (ppm, span s).
     pub(crate) long: Option<(f64, f64)>,
     pub(crate) short: Option<(f64, f64)>,
-    /// The cross-rig rate over the standing feed's slow window once it spans [`SLOW_S`]:
-    /// (ppm, span s); `None` elsewhere.
-    pub(crate) slow: Option<(f64, f64)>,
-    /// What each window is judged by.
-    pub(crate) bounds: CrossBounds,
+    /// Which feed, and what its windows are judged by.
+    pub(crate) feed: Feed,
     /// Audio has streamed this long since it started or re-anchored.
     pub(crate) streaming_for: Option<Duration>,
     /// The system-time anchor fell outside the link offset: the clocks disagree by this, s.
@@ -227,7 +285,7 @@ pub(crate) fn judge(e: &Evidence<'_>) -> PeerRelation {
             };
         }
     }
-    let b = e.bounds;
+    let b = e.feed.bounds();
     if let Some((ppm, _)) = e.short
         && ppm.abs() > b.short_ppm
     {
@@ -248,10 +306,8 @@ pub(crate) fn judge(e: &Evidence<'_>) -> PeerRelation {
             },
         };
     }
-    // Judged by its bound as widened, measured or not: the start value moves a ten-minute
-    // fit's bound by a fraction of a ppm, and a swing cannot move the fit further than that.
-    if let Some((ppm, _)) = e.slow
-        && ppm.abs() > b.slow_ppm
+    if let Some((ppm, _)) = e.feed.slow()
+        && ppm.abs() > BOUND_PPM
     {
         return PeerRelation::NotLocked {
             reason: NotLockedReason::CrossRate {
@@ -264,19 +320,14 @@ pub(crate) fn judge(e: &Evidence<'_>) -> PeerRelation {
         return PeerRelation::Measuring;
     }
     // The widened bounds let a rate within a swing's tilt pass; what tells such a rate is
-    // the slow window, ten minutes of marks. Until it spans them (after the marks start or
-    // a hole or a new run starts its windows again) a window beyond the unwidened rule is
-    // not agreement: agreement takes the other rig's inputs by count, and a few minutes of
-    // measuring cost less than a wrong one. The cost: a swing inside those first minutes
-    // takes agreement away once, since the evidence that would excuse it does not exist yet.
-    // Once the slow window is full its bound guards alone, the start value's (about 2.9 ppm)
-    // until the spread is measured.
-    let beyond_unwidened =
-        |w: Option<(f64, f64)>, base: f64| w.is_some_and(|(p, _)| p.abs() > base);
-    if b.spread.is_some()
-        && e.slow.is_none()
-        && (beyond_unwidened(e.short, SHORT_BOUND_PPM) || beyond_unwidened(e.long, BOUND_PPM))
-    {
+    // the slow window, ten minutes of marks. Until it counts (after the marks start, a new
+    // run or a hole starts its windows again, or the judge could not tell) a window beyond
+    // the rule as it stands is not agreement: agreement takes the other rig's inputs by
+    // count, and a few minutes of measuring cost less than a wrong one. The cost: a swing
+    // inside those first minutes takes agreement away once, since the evidence that would
+    // excuse it does not exist yet.
+    let beyond = |w: Option<(f64, f64)>, base: f64| w.is_some_and(|(p, _)| p.abs() > base);
+    if e.feed.strict() && (beyond(e.short, SHORT_BOUND_PPM) || beyond(e.long, BOUND_PPM)) {
         return PeerRelation::Measuring;
     }
     PeerRelation::Agree
@@ -386,8 +437,7 @@ mod tests {
             capture_stamps: true,
             long: long.map(|p| (p, 60.0)),
             short: long.map(|p| (p, 40.0)),
-            slow: None,
-            bounds: CrossBounds::FIXED,
+            feed: Feed::Joined,
             streaming_for: Some(Duration::from_secs(secs)),
             disagree: None,
             agree_again: false,
@@ -439,24 +489,27 @@ mod tests {
     }
 
     /// The standing windows are judged by bounds widened by the marks' spread; until the slow
-    /// window spans its ten minutes a window beyond the unwidened rule is neither agreement
-    /// nor apart, and beyond the widened bound it is apart at once.
+    /// window counts a window beyond the rule as it stands is neither agreement nor apart,
+    /// and beyond the widened bound it is apart at once; the slow window by the rule.
     #[test]
     fn widened_bounds_judge_the_windows_and_agreement_waits_for_the_slow_window() {
         let (a, b) = (clocks(SYNCED, Some(0.0)), clocks(SYNCED, Some(0.0)));
-        let bounds = CrossBounds::widened(WindowSpread {
+        let spread = WindowSpread {
             long_s: 60e-6,
             short_s: 50e-6,
-            slow_s: 60e-6,
             measured: true,
-        });
+        };
+        let feed = |slow: Option<f64>| Feed::Standing {
+            spread,
+            slow: slow.map(|p| (p, SLOW_S)),
+        };
+        let bounds = feed(None).bounds();
         assert!(bounds.long_ppm > BOUND_PPM && bounds.short_ppm > SHORT_BOUND_PPM);
-        let judged = |long: f64, short: f64, slow: Option<f64>, bounds: CrossBounds| {
+        let judged = |long: f64, short: f64, feed: Feed| {
             let mut e = ev(&a, &b, None, 61);
             e.long = Some((long, 60.0));
             e.short = Some((short, 40.0));
-            e.slow = slow.map(|p| (p, SLOW_S));
-            e.bounds = bounds;
+            e.feed = feed;
             judge(&e)
         };
         let over = |r: PeerRelation| match r {
@@ -466,41 +519,27 @@ mod tests {
             other => panic!("{other:?}"),
         };
         let (l, s) = (bounds.long_ppm, bounds.short_ppm);
-        let full = Some(0.5);
-        assert_eq!(
-            judged(l - 0.01, s - 0.01, full, bounds),
-            PeerRelation::Agree
-        );
-        assert_eq!(over(judged(l + 0.01, s - 0.01, full, bounds)), LONG_S);
-        assert_eq!(over(judged(l - 0.01, s + 0.01, full, bounds)), SHORT_S);
-        let slow = bounds.slow_ppm;
-        assert_eq!(over(judged(1.0, 1.0, Some(slow + 0.01), bounds)), SLOW_S);
-        // Not yet ten minutes: within the rule agreement, beyond it measuring, beyond the
-        // widened bound apart.
-        assert_eq!(judged(1.9, 2.9, None, bounds), PeerRelation::Agree);
-        assert_eq!(judged(2.5, 1.0, None, bounds), PeerRelation::Measuring);
-        assert_eq!(judged(1.0, 3.5, None, bounds), PeerRelation::Measuring);
-        assert_eq!(over(judged(l + 0.01, 1.0, None, bounds)), LONG_S);
-        // An unmeasured spread widens by the start value; with the window full its slow bound
-        // guards alone.
-        let unmeasured = CrossBounds::widened(WindowSpread::unmeasured());
-        assert!(unmeasured.long_ppm > l && unmeasured.slow_ppm > slow);
-        assert_eq!(judged(2.5, 1.0, None, unmeasured), PeerRelation::Measuring);
-        assert_eq!(judged(2.5, 1.0, full, unmeasured), PeerRelation::Agree);
-        assert_eq!(
-            over(judged(
-                1.0,
-                1.0,
-                Some(unmeasured.slow_ppm + 0.01),
-                unmeasured
-            )),
-            SLOW_S
-        );
-        // The joined feed's fixed bounds have no slow window and no such wait.
-        assert_eq!(
-            judged(1.9, 2.9, None, CrossBounds::FIXED),
-            PeerRelation::Agree
-        );
+        let full = feed(Some(0.5));
+        assert_eq!(judged(l - 0.01, s - 0.01, full), PeerRelation::Agree);
+        assert_eq!(over(judged(l + 0.01, s - 0.01, full)), LONG_S);
+        assert_eq!(over(judged(l - 0.01, s + 0.01, full)), SHORT_S);
+        assert_eq!(over(judged(1.0, 1.0, feed(Some(2.01)))), SLOW_S);
+        assert_eq!(judged(1.0, 1.0, feed(Some(-1.99))), PeerRelation::Agree);
+        assert_eq!(full.minute_ppm(), l);
+        // The slow window not counting yet: within the rule agreement, beyond it measuring,
+        // beyond the widened bound apart; minutes by the rule.
+        assert_eq!(judged(1.9, 2.9, feed(None)), PeerRelation::Agree);
+        assert_eq!(judged(2.5, 1.0, feed(None)), PeerRelation::Measuring);
+        assert_eq!(judged(1.0, 3.5, feed(None)), PeerRelation::Measuring);
+        assert_eq!(over(judged(l + 0.01, 1.0, feed(None))), LONG_S);
+        assert_eq!(feed(None).minute_ppm(), BOUND_PPM);
+        // A spell the judge could not tell from withholds the slow figure for its span.
+        let at = Duration::from_secs(1000);
+        let since = |s: u64| full.after(Some(at), at + Duration::from_secs(s));
+        assert!(since(599).strict() && !since(600).strict());
+        // The joined feed: the rule, no slow window and no wait.
+        assert_eq!(judged(1.9, 2.9, Feed::Joined), PeerRelation::Agree);
+        assert_eq!(Feed::Joined.minute_ppm(), BOUND_PPM);
     }
 
     #[test]

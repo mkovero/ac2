@@ -23,20 +23,19 @@ use std::time::Instant;
 
 use ac2_core::stamp_spread::{BLOCK_S, KEPT_BLOCKS, LeastSpread, SpreadBlocks, TrailingLine};
 
-use super::peer_clock::SLOW_S;
+use super::peer_clock::LONG_S;
 
-/// Seconds of the spread remembered for the windows: the slow one's whole span and a second
-/// over, so it too is judged by the least spread over all of it (a ring of 602 figures).
-const HISTORY_S: usize = SLOW_S as usize + 2;
+/// Seconds of the spread remembered for the windows: the long one's whole span and a second
+/// over.
+const HISTORY_S: usize = LONG_S as usize + 2;
 
 /// The spread each cross-rate window is judged by: the least it read over the window's span,
 /// so as it stood before the window's own marks (see [`LeastSpread`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct WindowSpread {
-    /// Over the long, the short and the slow window's span, s.
+    /// Over the long and the short window's span, s.
     pub(crate) long_s: f64,
     pub(crate) short_s: f64,
-    pub(crate) slow_s: f64,
     /// Whether the spread is measured; until then it is the start value or more.
     pub(crate) measured: bool,
 }
@@ -48,7 +47,6 @@ impl WindowSpread {
         Self {
             long_s: s,
             short_s: s,
-            slow_s: s,
             measured: false,
         }
     }
@@ -114,12 +112,10 @@ pub(crate) struct MarkSpread {
     history: LeastSpread<HISTORY_S>,
     open: Option<Open>,
     /// The spread's own count of seconds, for the blocks and the history: it rises with the
-    /// marks' own seconds within a run, by arrival time across a new run.
+    /// marks' own seconds, by arrival time where their index went back.
     clock: u64,
     /// The newest mark's arrival.
     last_at: Option<Instant>,
-    /// A new run began: the next mark's second says nothing of time since the last.
-    rebase: bool,
 }
 
 impl Default for MarkSpread {
@@ -137,17 +133,16 @@ impl MarkSpread {
             open: None,
             clock: 0,
             last_at: None,
-            rebase: false,
         }
     }
 
-    /// Either rig's new incarnation or stream: a sample index now means something new, so the
-    /// line starts again. The blocks are kept: the spread is how far the two hosts' wake
-    /// latency reaches, which a reopened stream on the same hosts does not change, and
-    /// starting it again would put the start value back on the bounds for as long as the
-    /// blocks take to measure.
+    /// Either rig's new incarnation or stream: a sample index now means something new, and
+    /// the new stream may run at another period or on other hardware, whose wake latency
+    /// swings by another amount, so the spread starts again with the line. The start value
+    /// costs agreement nothing: the slow window, judged by the rule unwidened, tells what
+    /// the start value lets through.
     pub(crate) fn restart(&mut self) {
-        self.rebase = true;
+        *self = Self::new();
     }
 
     /// One mark pushed into the windows: the other rig's `sample` at this rig's sample index
@@ -164,21 +159,22 @@ impl MarkSpread {
             .map_or(1, |t| now.saturating_duration_since(t).as_secs().max(1));
         self.last_at = Some(now);
         let Some(mut open) = self.open else {
-            self.rebase = false;
             self.open = Some(Open::new(second, x, y));
             return;
         };
-        let rebase = std::mem::take(&mut self.rebase);
-        if broke || rebase || second < open.second {
-            // Time passed by the marks' own seconds where they still count on, else by
-            // arrival.
-            let passed = if rebase || second < open.second {
+        if broke || second < open.second {
+            // Time passes by the marks' own seconds where they count on, else by arrival; a
+            // break inside the open second passes none, or breaks would run the blocks'
+            // time as many times fast as they come.
+            let passed = if second < open.second {
                 arrived
             } else {
-                (second - open.second).max(1)
+                second - open.second
             };
             self.line.reset();
-            self.pass(passed, None);
+            if passed > 0 {
+                self.pass(passed, None);
+            }
             self.open = Some(Open::new(second, x, y));
             return;
         }
@@ -207,14 +203,13 @@ impl MarkSpread {
         self.history.push(self.clock, self.blocks.spread_s());
     }
 
-    /// The spread each window spanning `long_s`, `short_s` and `slow_s` is judged by.
-    pub(crate) fn windows(&self, long_s: f64, short_s: f64, slow_s: f64) -> WindowSpread {
+    /// The spread each window spanning `long_s` and `short_s` is judged by.
+    pub(crate) fn windows(&self, long_s: f64, short_s: f64) -> WindowSpread {
         let now = self.blocks.spread_s();
         let least = |span: f64| self.history.over(span).map_or(now, |l| l.min(now));
         WindowSpread {
             long_s: least(long_s),
             short_s: least(short_s),
-            slow_s: least(slow_s),
             measured: self.blocks.measured(),
         }
     }
