@@ -69,19 +69,21 @@ fn spreads(series: &[f64]) -> Vec<f64> {
         .collect()
 }
 
+/// Seeds every randomised test runs over: consecutive, none picked.
+const SEEDS: std::ops::RangeInclusive<u64> = 1..=16;
+
 /// Over 18 h of hourly swings the spread, once measured, reads the size of the largest swing
-/// it still remembers. A swing of 12 s or more that ended at least a block and at most four
-/// hours ago has [`BLOCK_RANK`] of its seconds in one remembered closed block, so the spread
-/// is no less than its level less 2 sd of the noise (the 6th of 6–79 seconds at the level is
-/// near or above their median). No swing that ended more than four hours and a block ago is
-/// remembered, so the spread is no more than the largest level since, or the noise's own
-/// figure where that is larger, plus 3 sd (the noise's top seconds over a long swing, about
-/// 1.5 sd at the 6th of 79). Uniform levels of 50–110 µs put the spread at 76–128 µs over these
-/// seeds: four hours hold about four swings, whose largest sits near the top of the range.
+/// it still remembers. A swing of 5 s or more that ended at least a block and at most a day
+/// ago has [`BLOCK_RANK`] of its seconds in one remembered closed block (or two of them
+/// carried into it), so the spread is no less than its level less 2 sd of the noise (the 3rd
+/// of 5–79 seconds at the level is near or above their median). Nothing the stamps did before
+/// the last day and a block is remembered, so the spread is no more than the largest level
+/// since, or the noise's own figure where that is larger, plus 3 sd (the noise's top seconds
+/// over a long swing, about 2.5 sd at the 3rd of 79).
 #[test]
 fn two_level_swings_read_their_size() {
     const KEPT_S: usize = KEPT_BLOCKS * BLOCK_S;
-    for seed in 1..=4 {
+    for seed in SEEDS {
         let (series, swings) = two_level(seed, 18);
         let s = spreads(&series);
         // The largest level of the swings of `min_len` s or more that ended after
@@ -100,13 +102,12 @@ fn two_level_swings_read_their_size() {
                 .map(|w| w.size)
                 .fold(0.0, f64::max)
         };
-        let (mut lo, mut hi) = (f64::INFINITY, 0.0f64);
         for (t, spread) in s.iter().enumerate().skip(HOUR) {
             let now = t + 1;
             let must = largest(
                 now.saturating_sub(KEPT_S),
                 now.saturating_sub(BLOCK_S),
-                12,
+                5,
                 true,
             );
             let may =
@@ -118,21 +119,18 @@ fn two_level_swings_read_their_size() {
                 must * 1e6,
                 may * 1e6
             );
-            (lo, hi) = (lo.min(*spread), hi.max(*spread));
         }
-        println!("seed {seed}: {:.1}–{:.1} µs", lo * 1e6, hi * 1e6);
-        assert!(lo >= 70e-6 && hi <= 140e-6, "seed {seed}");
     }
 }
 
 /// A first-order Gauss–Markov wander of 20 µs sd and 100 s: the wander holds a level for far
 /// longer than [`BLOCK_RANK`] seconds, so a block's figure is close to its largest excursion,
-/// and the spread to the largest excursion of four hours, about 144 correlation times: the
-/// expected maximum of |x| over that many is about 3.4 sd (√(2 ln 288)), 67 µs. It reads
-/// 2.5–4 sd, 50–80 µs.
+/// and the spread to the largest excursion since the start (18 h is inside the day's memory):
+/// over n correlation times the expected maximum of |x| is about √(2 ln 2n) sd, 2.9 sd at an
+/// hour (36) and 3.8 sd at 18 h (648). It reads 2.2–4.6 sd, 44–92 µs, and never falls.
 #[test]
 fn gauss_markov_wander_reads_its_tail() {
-    for seed in 1..=4 {
+    for seed in SEEDS {
         let mut rng = Rng::new(seed);
         let keep = (-1.0f64 / 100.0).exp();
         let drive = 20e-6 * (1.0 - keep * keep).sqrt();
@@ -148,15 +146,15 @@ fn gauss_markov_wander_reads_its_tail() {
         let (lo, hi) = after.iter().fold((f64::INFINITY, 0.0f64), |(lo, hi), x| {
             (lo.min(*x), hi.max(*x))
         });
-        println!("seed {seed}: {:.1}–{:.1} µs", lo * 1e6, hi * 1e6);
-        assert!(lo >= 50e-6 && hi <= 80e-6, "seed {seed}: {lo:e}–{hi:e}");
+        assert!(lo >= 44e-6 && hi <= 92e-6, "seed {seed}: {lo:e}–{hi:e}");
+        assert!(after.windows(2).all(|w| w[1] >= w[0]), "seed {seed}");
     }
 }
 
-/// Five seconds of 5 ms in a block leave its figure on the quiet seconds: at most the
-/// largest of them, the five wild ones taking the five ranks above. A sixth sets it.
+/// Two seconds of 5 ms in a block leave its figure on the quiet seconds: at most the largest
+/// of them, the two wild ones taking the ranks above. A third sets it.
 #[test]
-fn five_wild_seconds_do_not_move_a_block() {
+fn two_wild_seconds_do_not_move_a_block() {
     let mut rng = Rng::new(7);
     let quiet: Vec<f64> = (0..BLOCK_S).map(|_| 10e-6 * rng.gaussian()).collect();
     let quiet_max = quiet.iter().fold(0.0f64, |m, r| m.max(r.abs()));
@@ -169,11 +167,56 @@ fn five_wild_seconds_do_not_move_a_block() {
                 *r
             });
         }
-        b.figures[0]
+        b.figures[0].expect("a full block")
     };
     assert!(figure(0) > 0.0 && figure(0) < quiet_max);
-    assert!(figure(5) <= quiet_max);
-    assert_eq!(figure(6), 5e-3);
+    assert!(figure(2) <= quiet_max);
+    assert_eq!(figure(3), 5e-3);
+}
+
+/// A level held for `len` s from second `from` of quiet stamps: the figure of the block
+/// it ends in (or, ending on a boundary, of the block before), the open block's once it
+/// holds a minute.
+fn swing_figure(from: usize, len: usize) -> f64 {
+    let mut b = SpreadBlocks::new();
+    let end = from + len;
+    for t in 0..end.div_ceil(BLOCK_S) * BLOCK_S + OPEN_MIN_S {
+        b.push(if (from..end).contains(&t) {
+            200e-6
+        } else {
+            10e-6
+        });
+    }
+    b.figures
+        .iter()
+        .flatten()
+        .copied()
+        .fold(b.figure_s(), f64::max)
+}
+
+/// A level held for three seconds sets the figure wherever it falls: inside a block, at its
+/// end, or split two and one, one and two, across a boundary (the closing block's largest two
+/// of its last seconds carried into the next). Two seconds never do. A six-second swing
+/// centred on a boundary sets it too.
+#[test]
+fn a_three_second_level_sets_the_figure_even_across_a_boundary() {
+    for from in [100, BLOCK_S - 3, BLOCK_S - 2, BLOCK_S - 1, BLOCK_S - 5] {
+        assert_eq!(swing_figure(from, 3), 200e-6, "from {from}");
+        assert!(swing_figure(from, 2) < 20e-6, "from {from}");
+    }
+    assert_eq!(swing_figure(BLOCK_S - 3, 6), 200e-6);
+    // Six seconds past the boundary, a level of two before it is no longer carried.
+    let mut b = SpreadBlocks::new();
+    for t in 0..2 * BLOCK_S {
+        b.push(
+            if t == BLOCK_S - 7 || t == BLOCK_S - 6 || t == BLOCK_S + 100 {
+                200e-6
+            } else {
+                10e-6
+            },
+        );
+    }
+    assert!(b.figures.iter().flatten().all(|f| *f < 20e-6));
 }
 
 /// The start value holds until the sixth block closes, and not a second longer.
@@ -190,19 +233,19 @@ fn start_value_holds_for_the_first_hour() {
     assert_eq!(b.spread_s(), 20e-6);
     // Measured above the start value: the larger one is read even before the hour is up.
     let mut b = SpreadBlocks::new();
-    (0..OPEN_MIN_S).for_each(|_| b.push(300e-6));
+    (0..OPEN_MIN_S).for_each(|_| b.push(250e-6));
     assert!(!b.measured());
-    assert_eq!(b.spread_s(), 300e-6);
+    assert_eq!(b.spread_s(), 250e-6);
 }
 
-/// A block's figure is read for the 24 blocks closed after it, then forgotten.
+/// A block's figure is read for the [`KEPT_BLOCKS`] blocks closed after it, then forgotten.
 #[test]
-fn a_block_is_forgotten_24_blocks_later() {
+fn a_block_is_forgotten_a_day_later() {
     let mut b = SpreadBlocks::new();
     (0..BLOCK_S).for_each(|_| b.push(100e-6));
     (0..MEASURED_BLOCKS * BLOCK_S).for_each(|_| b.push(10e-6));
     assert_eq!(b.spread_s(), 100e-6);
-    // The 23rd block after it closes; the open 24th holds less than a minute.
+    // The last block before it ages out closes; the open one holds less than a minute.
     (0..(KEPT_BLOCKS - 1 - MEASURED_BLOCKS) * BLOCK_S + OPEN_MIN_S - 1).for_each(|_| b.push(10e-6));
     assert_eq!(b.spread_s(), 100e-6);
     (0..BLOCK_S - OPEN_MIN_S).for_each(|_| b.push(10e-6));
@@ -220,6 +263,48 @@ fn the_open_block_counts_from_a_minute() {
     assert_eq!(b.spread_s(), 10e-6);
     b.push(200e-6);
     assert_eq!(b.spread_s(), 200e-6);
+}
+
+/// A figure beyond the ceiling is kept as measured, while the spread reads the ceiling.
+#[test]
+fn the_spread_never_reads_beyond_its_ceiling() {
+    let mut b = SpreadBlocks::new();
+    (0..MEASURED_BLOCKS * BLOCK_S).for_each(|_| b.push(10e-6));
+    assert!(!b.beyond_ceiling());
+    (0..OPEN_MIN_S).for_each(|_| b.push(800e-6));
+    assert_eq!(b.figure_s(), 800e-6);
+    assert!(b.beyond_ceiling());
+    assert_eq!(b.spread_s(), SPREAD_CEILING_S);
+    // Not yet measured: the start value is under the ceiling, the ceiling still holds.
+    let mut b = SpreadBlocks::new();
+    (0..OPEN_MIN_S).for_each(|_| b.push(1e-3));
+    assert!(!b.measured() && b.beyond_ceiling());
+    assert_eq!(b.spread_s(), SPREAD_CEILING_S);
+}
+
+/// Measured means figures in memory: hours with nothing pushed age them out, and once fewer
+/// than [`MEASURED_BLOCKS`] are held the start value applies again, to the second.
+#[test]
+fn measured_lapses_as_its_figures_age_out() {
+    let mut b = SpreadBlocks::new();
+    (0..MEASURED_BLOCKS * BLOCK_S).for_each(|_| b.push(20e-6));
+    assert!(b.measured());
+    // The first block with a figure ages out as the block a day after it closes.
+    (0..(KEPT_BLOCKS + 1 - MEASURED_BLOCKS) * BLOCK_S - 1).for_each(|_| b.skip());
+    assert!(b.measured());
+    assert_eq!(b.spread_s(), 20e-6);
+    b.skip();
+    assert!(!b.measured());
+    assert_eq!(b.spread_s(), START_SPREAD_S);
+    // A full day of nothing forgets every figure.
+    (0..KEPT_BLOCKS * BLOCK_S).for_each(|_| b.skip());
+    assert_eq!(b.figures, [None; KEPT_BLOCKS]);
+    assert!(!b.measured());
+    // Stamps again: measured after another hour of them.
+    (0..MEASURED_BLOCKS * BLOCK_S - 1).for_each(|_| b.push(20e-6));
+    assert!(!b.measured());
+    b.push(20e-6);
+    assert!(b.measured());
 }
 
 /// Non-finite residuals are ignored and counted; a reset forgets everything.
@@ -245,7 +330,7 @@ fn skipped_seconds_close_blocks_without_a_figure() {
     // A short block: 299 residuals of 1 ms, the rest skipped.
     (0..BLOCK_MIN_PUSHED - 1).for_each(|_| b.push(1e-3));
     (0..BLOCK_S - BLOCK_MIN_PUSHED + 1).for_each(|_| b.skip());
-    assert_eq!(b.figures, [0.0; KEPT_BLOCKS]);
+    assert_eq!(b.figures, [None; KEPT_BLOCKS]);
     (0..MEASURED_BLOCKS * BLOCK_S - 1).for_each(|_| b.push(10e-6));
     assert!(!b.measured());
     b.push(10e-6);
@@ -255,10 +340,10 @@ fn skipped_seconds_close_blocks_without_a_figure() {
     let mut b = SpreadBlocks::new();
     (0..BLOCK_MIN_PUSHED).for_each(|_| b.push(40e-6));
     (0..BLOCK_S - BLOCK_MIN_PUSHED).for_each(|_| b.skip());
-    assert_eq!(b.figures[0], 40e-6);
-    // A skipped stretch of four hours forgets every figure.
+    assert_eq!(b.figures[0], Some(40e-6));
+    // A skipped stretch of a day forgets every figure.
     (0..KEPT_BLOCKS * BLOCK_S).for_each(|_| b.skip());
-    assert_eq!(b.figures, [0.0; KEPT_BLOCKS]);
+    assert_eq!(b.figures, [None; KEPT_BLOCKS]);
 }
 
 /// The window's own least-squares rate through stamps of an exact clock whose level changes by

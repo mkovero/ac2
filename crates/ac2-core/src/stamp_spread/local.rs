@@ -108,6 +108,11 @@ impl LineBlock {
         self.spread.measured()
     }
 
+    /// The figure as measured, ceiling aside (see [`SpreadBlocks::figure_s`]).
+    pub fn figure_s(&self) -> f64 {
+        self.spread.figure_s()
+    }
+
     fn tick(&mut self) {
         self.elapsed += 1;
         if self.elapsed < BLOCK_S {
@@ -152,8 +157,9 @@ impl LineBlock {
 }
 
 /// A second counts towards a break only beyond this many times the stream's local spread: the
-/// spread is a 99th percentile of ten-minute blocks over four hours, and its own swings reach
-/// about 1.5 times it; eight times is far outside anything the stamps do by themselves.
+/// spread is the third-largest second of ten-minute blocks over a day, so the stamps' own
+/// swings reach little beyond it, and eight times is far outside anything they do by
+/// themselves.
 pub const BREAK_SPREADS: f64 = 8.0;
 
 /// …and beyond this, s, whatever the spread: under the shortest period a server can lose
@@ -348,6 +354,14 @@ impl LocalLine {
     /// The local spread, s, and whether it is measured.
     pub fn spread(&self) -> (f64, bool) {
         (self.block.spread_s(), self.block.measured())
+    }
+
+    /// How far the stamps scatter, s, ceiling aside: beyond [`SPREAD_CEILING_S`] the spread
+    /// and the bound are held at the ceiling's.
+    ///
+    /// [`SPREAD_CEILING_S`]: super::SPREAD_CEILING_S
+    pub fn scatter_s(&self) -> f64 {
+        self.block.figure_s()
     }
 
     /// The bound in use, s.

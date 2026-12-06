@@ -1,16 +1,17 @@
-//! The spread of a clock relation's capture stamps about the line tracked through them,
-//! measured from the stamps themselves.
+//! The spread of capture stamps about the line tracked through them, measured from the
+//! stamps themselves: a clock relation's (both rigs' stamps mixed), or one stream's own.
 //!
-//! A stamp's error is mostly the audio callback's wake latency on the host that stamps it.
-//! On some hosts that latency changes level for seconds to over a minute, about hourly, so the
-//! stamps swing by more than the tracking filter's modelled noise while neither the audio clock
-//! nor system time moves. A rule that tells a step in the stamps from noise must know how far
-//! this relation's own stamps reach; the filter's model, the same on every host, cannot say.
+//! A stamp's error is mostly the audio callback's wake latency on the host that took it. That
+//! latency can change level for seconds to over a minute as the host's load changes, so the
+//! stamps swing by more than the tracking filter's modelled noise while neither the audio
+//! clock nor system time moves. A rule that tells a step in the stamps from noise must know
+//! how far these stamps reach; the filter's model, the same for every source, cannot say.
 //!
-//! The figure is built from blocks of [`BLOCK_S`] seconds, one residual a second. A block's figure is its
-//! 99th percentile (the [`BLOCK_RANK`]th largest): a lone late cycle, or the few stamps of a
-//! real step, do not raise it, while an excursion longer than that counts in full. The spread
-//! is the largest figure among the last [`KEPT_BLOCKS`] closed blocks and the open one.
+//! The figure is built from blocks of [`BLOCK_S`] seconds, one residual a second. A block's
+//! figure is its [`BLOCK_RANK`]th largest: a lone late cycle, or the stamps of a real step
+//! before it is declared, do not raise it, while a level held as long as a step takes to be
+//! told counts in full. The spread is the largest figure among the last [`KEPT_BLOCKS`] closed
+//! blocks and the open one, no more than [`SPREAD_CEILING_S`].
 
 mod least;
 mod local;
@@ -23,48 +24,75 @@ pub use local::{
 pub use trailing::{TRAILING_S, TrailingLine};
 
 /// Seconds per block. A block closes on elapsed seconds, pushed or skipped, so its age is
-/// time and the memory of [`KEPT_BLOCKS`] spans a fixed four hours.
+/// time and the memory of [`KEPT_BLOCKS`] spans a fixed day.
 pub const BLOCK_S: usize = 600;
 
 /// A block closes with a figure only when it holds this many residuals: with fewer, most of
 /// it was seconds the tracked line was not settled for (a break and its re-acquisition), and
-/// its [`BLOCK_RANK`]th largest would be a rank far above its 99th percentile. Such a block
-/// neither widens the spread nor counts towards [`MEASURED_BLOCKS`].
+/// its [`BLOCK_RANK`]th largest would stand for a far smaller share of its seconds. Such a
+/// block neither widens the spread nor counts towards [`MEASURED_BLOCKS`].
 pub const BLOCK_MIN_PUSHED: usize = 300;
 
-/// A block's figure is its `BLOCK_RANK`th largest residual: the 99th percentile of
-/// [`BLOCK_S`]. Up to `BLOCK_RANK − 1` wild seconds in a block (a single late cycle, the three
-/// stamps of a real step before the step is declared) leave the figure on the rest; a latency
-/// level held for `BLOCK_RANK` seconds or more sets it.
-pub const BLOCK_RANK: usize = 6;
+/// A block's figure is its `BLOCK_RANK`th largest residual. The step rule declares a step on
+/// three stamps beyond its bound, so a level the stamps hold for three seconds is what the
+/// figure must see: a figure that ignored more seconds than that would miss the very swings
+/// the rule trips on. A real step pushes at most two stamps before it is declared and its
+/// hold begins, and a lone wild second or two (a late cycle) is likewise left to the rest.
+pub const BLOCK_RANK: usize = 3;
 
-/// Closed blocks remembered: four hours. Latency swings come about hourly, so the memory spans
-/// several of them and the figure does not fall between swings; a latency regime that ended
-/// stops widening the figure four hours later.
-pub const KEPT_BLOCKS: usize = 24;
+/// The closing block's last seconds, the largest [`CARRIED`] of which open the next block. A
+/// level the step rule could trip on (three of four stamps beyond) that a boundary splits has
+/// its seconds before the boundary among the closing block's last four; carried, they reach
+/// [`BLOCK_RANK`] with those after it. Without the carry a swing split two and one between
+/// blocks would reach the rank in neither. Five seconds take in the four and one to spare
+/// for a level that began a second early.
+pub const CARRY_S: usize = 5;
 
-/// Blocks closed with a figure before the spread counts as measured: one hour, about one
-/// swing's spacing.
+/// Residuals carried into the next block: one short of [`BLOCK_RANK`], so a carried pair
+/// sets the next block's figure only with a third second at their level after the boundary.
+pub const CARRIED: usize = BLOCK_RANK - 1;
+
+/// Closed blocks remembered: a day. A host's load follows a daily cycle, and latency swings
+/// come with it, not on a fixed spacing; a memory shorter than the cycle forgets a swing
+/// before the next one of a quiet stretch comes, and the first swing after it trips again. A
+/// latency regime that ended widens the bound for a day more.
+pub const KEPT_BLOCKS: usize = 144;
+
+/// Blocks with a figure held in memory before the spread counts as measured: an hour of
+/// settled stamps. Fewer than that (at the start, or after hours with no stamps pushed have
+/// aged the figures out) says too little of how far the stamps reach, and the start value
+/// applies.
 pub const MEASURED_BLOCKS: usize = 6;
 
 /// The open block counts once it holds this many residuals: fewer than this, its
 /// [`BLOCK_RANK`]th largest would be most of what it holds.
 pub const OPEN_MIN_S: usize = 60;
 
-/// The spread assumed until [`MEASURED_BLOCKS`] have closed, s: just above the widest
-/// latency swing measured on any host (±144 µs), so a relation's first hour cannot mistake a
-/// swing it has not yet seen for a step.
+/// The spread assumed while the figure is not [`measured`](SpreadBlocks::measured), s: the
+/// order of a scheduling delay of an audio callback's wake on a loaded general-purpose host,
+/// about 0.15 ms. Stamps that have not yet shown their own swings are taken to swing that far
+/// rather than one be mistaken for a step, while a step of system time that matters
+/// (milliseconds) is still told.
 pub const START_SPREAD_S: f64 = 150e-6;
 
+/// The most the spread reads, s, whatever the figure: stamps that scatter more than this
+/// about the tracked phase are no longer a time reference a step could be told on, and the
+/// bound must not follow them further. Without it a lasting step just under the bound, which
+/// the servo follows as phase over minutes, sets the figure itself and widens the bound for
+/// the step after it, and so on; the ceiling ends that chain at [`STEP_SPREADS`] times it.
+pub const SPREAD_CEILING_S: f64 = 300e-6;
+
 /// A stamp counts towards a step only beyond this many times the relation's spread (as well as
-/// beyond the tracking filter's gate). The spread is a 99th percentile per ten-minute block, so
-/// a swing held for tens of seconds sets it near its plateau, never at its peak: on relations
-/// whose stamps swing, their largest offset from the tracked phase reaches about 1.5 times the
-/// spread. The bound sits that far plus a margin for the stamps' wander against the line from
-/// before the swing; at 2 it still trips now and then on a swing, at 2.5 it does not. A step
-/// is then told once it is about 2.5–3 times the spread (beyond the bound and the stamps' own
-/// offset at that moment): 130–250 µs on a relation whose spread reads 50–90 µs. A step of
-/// system time that matters is milliseconds; one under the bound the filter follows as phase.
+/// beyond the tracking filter's gate). The step rule judges a stamp's innovation against the
+/// line from before the run of stamps beyond the gate, while the spread is figured on the
+/// stamps about the tracked phase. That line carries the filter's estimate of the stamps'
+/// wander, a low-pass of the same residuals the spread bounds, so a stamp within the spread
+/// about the phase lies within twice the spread of the line, at worst when the estimate sits
+/// at one edge and the stamp at the other. The bound sits half a spread beyond that for the
+/// white part of the stamps and the line's coasting since the run began (well under a
+/// microsecond over the run's dozen stamps at the servo's settled rate error). A step is then
+/// told once it is the bound plus the stamps' own offset at that moment; one under the bound
+/// the filter follows as phase.
 pub const STEP_SPREADS: f64 = 2.5;
 
 /// A least-squares rate through stamps whose level changes by Δ inside the window is off by up
@@ -86,24 +114,28 @@ pub fn rate_bound_ppm(base_ppm: f64, spread_s: f64, span_s: f64) -> f64 {
     base_ppm + LEVEL_RATE_FACTOR * STEP_SPREADS * spread_s / span_s * 1e6
 }
 
-/// The relation's stamp spread from one-second residuals (see the module documentation). Fixed
-/// size: nothing allocates after [`SpreadBlocks::new`].
+/// The stamp spread from one-second residuals (see the module documentation). Fixed size:
+/// nothing allocates after [`SpreadBlocks::new`], and reading the spread is a comparison, the
+/// closed blocks' largest figure kept as they close.
 #[derive(Debug, Clone)]
 pub struct SpreadBlocks {
     /// The open block's largest residuals so far, largest first; zero where fewer were pushed.
     top: [f64; BLOCK_RANK],
+    /// The open block's last [`CARRY_S`] seconds, at `elapsed % CARRY_S`; zero for a skipped
+    /// one.
+    last: [f64; CARRY_S],
     /// Seconds elapsed in the open block, pushed or skipped.
     elapsed: usize,
     /// Residuals pushed into the open block.
     pushed: usize,
-    /// Figures of the last closed blocks, a ring; zero for a block closed without one, or none
-    /// closed yet.
-    figures: [f64; KEPT_BLOCKS],
+    /// Figures of the last closed blocks, a ring; `None` for a block closed without one, or
+    /// none closed yet.
+    figures: [Option<f64>; KEPT_BLOCKS],
     /// Slot of the next block to close.
     next: usize,
-    /// Blocks closed with a figure since the last reset, up to [`MEASURED_BLOCKS`] (more says
-    /// nothing new).
-    closed: usize,
+    /// The largest of `figures`, and how many of them hold one.
+    closed_max: f64,
+    held: usize,
     /// Non-finite residuals ignored since the last reset.
     ignored: u64,
 }
@@ -118,11 +150,13 @@ impl SpreadBlocks {
     pub fn new() -> Self {
         Self {
             top: [0.0; BLOCK_RANK],
+            last: [0.0; CARRY_S],
             elapsed: 0,
             pushed: 0,
-            figures: [0.0; KEPT_BLOCKS],
+            figures: [None; KEPT_BLOCKS],
             next: 0,
-            closed: 0,
+            closed_max: 0.0,
+            held: 0,
             ignored: 0,
         }
     }
@@ -134,17 +168,15 @@ impl SpreadBlocks {
 
     /// One second's residual about the tracked line, s; its sign is ignored. A non-finite
     /// residual is ignored and counted in [`SpreadBlocks::ignored`]: it carries no size, and
-    /// a figure made infinite would silence the rule that reads it for four hours.
+    /// a figure made infinite would hold the spread at its ceiling for a day.
     pub fn push(&mut self, residual_s: f64) {
         if !residual_s.is_finite() {
             self.ignored += 1;
             return;
         }
         let r = residual_s.abs();
-        if let Some(at) = self.top.iter().position(|t| r > *t) {
-            self.top.copy_within(at..BLOCK_RANK - 1, at + 1);
-            self.top[at] = r;
-        }
+        self.rank(r);
+        self.last[self.elapsed % CARRY_S] = r;
         self.pushed += 1;
         self.tick();
     }
@@ -152,7 +184,15 @@ impl SpreadBlocks {
     /// One second without a residual: the stamp was set aside, or the line it would be read
     /// against was not settled. Time passes for the blocks all the same.
     pub fn skip(&mut self) {
+        self.last[self.elapsed % CARRY_S] = 0.0;
         self.tick();
+    }
+
+    fn rank(&mut self, r: f64) {
+        if let Some(at) = self.top.iter().position(|t| r > *t) {
+            self.top.copy_within(at..BLOCK_RANK - 1, at + 1);
+            self.top[at] = r;
+        }
     }
 
     fn tick(&mut self) {
@@ -161,39 +201,53 @@ impl SpreadBlocks {
             return;
         }
         let full = self.pushed >= BLOCK_MIN_PUSHED;
-        self.figures[self.next] = if full { self.top[BLOCK_RANK - 1] } else { 0.0 };
+        self.figures[self.next] = full.then_some(self.top[BLOCK_RANK - 1]);
         self.next = (self.next + 1) % KEPT_BLOCKS;
-        if full {
-            self.closed = (self.closed + 1).min(MEASURED_BLOCKS);
-        }
+        let held = self.figures.iter().flatten();
+        self.held = held.clone().count();
+        self.closed_max = held.copied().fold(0.0, f64::max);
+        let mut carry = self.last;
+        carry.sort_by(|a, b| b.total_cmp(a));
         self.top = [0.0; BLOCK_RANK];
+        carry[..CARRIED].iter().for_each(|r| self.rank(*r));
         self.elapsed = 0;
         self.pushed = 0;
     }
 
-    /// The spread, s: the largest figure among the last [`KEPT_BLOCKS`] closed blocks and the
-    /// open one (once it holds [`OPEN_MIN_S`]); until the figure is [`measured`], no less than
-    /// [`START_SPREAD_S`].
-    ///
-    /// [`measured`]: SpreadBlocks::measured
-    pub fn spread_s(&self) -> f64 {
+    /// The figure as measured, s: the largest among the last [`KEPT_BLOCKS`] closed blocks
+    /// and the open one (once it holds [`OPEN_MIN_S`]), neither floored nor capped.
+    pub fn figure_s(&self) -> f64 {
         let open = if self.pushed >= OPEN_MIN_S {
             self.top[BLOCK_RANK - 1]
         } else {
             0.0
         };
-        let seen = self.figures.iter().copied().fold(open, f64::max);
-        if self.measured() {
+        self.closed_max.max(open)
+    }
+
+    /// Whether the figure is beyond [`SPREAD_CEILING_S`]: the stamps scatter further than a
+    /// step can be told through, and the spread is held at the ceiling.
+    pub fn beyond_ceiling(&self) -> bool {
+        self.figure_s() > SPREAD_CEILING_S
+    }
+
+    /// The spread, s: the [`figure`](SpreadBlocks::figure_s), no less than
+    /// [`START_SPREAD_S`] until it is [`measured`](SpreadBlocks::measured), and never more
+    /// than [`SPREAD_CEILING_S`].
+    pub fn spread_s(&self) -> f64 {
+        let seen = self.figure_s();
+        let floored = if self.measured() {
             seen
         } else {
             seen.max(START_SPREAD_S)
-        }
+        };
+        floored.min(SPREAD_CEILING_S)
     }
 
-    /// Whether [`MEASURED_BLOCKS`] have closed with a figure since the last reset: before that the spread
-    /// is the start value or more.
+    /// Whether at least [`MEASURED_BLOCKS`] blocks with a figure are in memory: otherwise the
+    /// spread is the start value or more.
     pub fn measured(&self) -> bool {
-        self.closed >= MEASURED_BLOCKS
+        self.held >= MEASURED_BLOCKS
     }
 
     /// Non-finite residuals ignored since the last reset.

@@ -74,7 +74,6 @@ fn a_move_of_either_sign_is_declared_at_its_third_second() {
         // A first-hour stream: the start value, so a bound of 1.2 ms.
         assert!(!l.block.measured());
         assert!((b.bound_s - 1.2e-3).abs() < 1e-9);
-        println!("{size}: {:.1} µs off", (b.size_s - size) * 1e6);
     }
 }
 
@@ -114,7 +113,7 @@ fn one_missing_second_inside_the_run_is_passed_over() {
 /// break, and the local spread reads about the swings' size.
 #[test]
 fn latency_swings_and_crystal_drift_never_trip() {
-    for seed in 1..=3 {
+    for seed in 1..=16 {
         let mut rng = Rng(seed);
         let n = 18 * HOUR;
         let mut level = vec![0.0; n];
@@ -137,12 +136,7 @@ fn latency_swings_and_crystal_drift_never_trip() {
         assert!(told.is_empty(), "seed {seed}: {told:?}");
         let (spread, measured) = l.spread();
         assert!(measured);
-        println!(
-            "seed {seed}: spread {:.1} µs, bound {:.0} µs",
-            spread * 1e6,
-            l.bound_s() * 1e6
-        );
-        assert!((60e-6..=170e-6).contains(&spread), "{spread}");
+        assert!((60e-6..=170e-6).contains(&spread), "seed {seed}: {spread}");
     }
 }
 
