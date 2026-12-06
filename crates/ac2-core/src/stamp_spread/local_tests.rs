@@ -261,3 +261,126 @@ fn after_a_break_the_next_is_caught() {
     // The blocks were fitted on each side of the cuts: their figures are the noise's.
     assert!(l.block.spread_s() <= crate::stamp_spread::START_SPREAD_S);
 }
+
+/// `ys` (s, one a second) through a [`LineBlock`] for one block: the figure it closed with.
+fn block_figure(ys: &[f64]) -> f64 {
+    assert_eq!(ys.len(), BLOCK_S);
+    let mut b = LineBlock::new();
+    for (k, y) in ys.iter().enumerate() {
+        let s = second(k, *y);
+        b.push(s.x_ns, s.y_ns);
+    }
+    b.figure_s()
+}
+
+/// The figure of `ys` about one least-squares line: the third-largest |residual|.
+fn one_line_figure(ys: &[f64]) -> f64 {
+    let n = ys.len() as f64;
+    let mx = (n - 1.0) / 2.0;
+    let my = ys.iter().sum::<f64>() / n;
+    let (sxx, sxy) = ys.iter().enumerate().fold((0.0, 0.0), |(a, b), (k, y)| {
+        let x = k as f64 - mx;
+        (a + x * x, b + x * (y - my))
+    });
+    let slope = sxy / sxx;
+    let mut r: Vec<f64> = (ys.iter().enumerate())
+        .map(|(k, y)| (y - my - slope * (k as f64 - mx)).abs())
+        .collect();
+    r.sort_by(|a, b| b.total_cmp(a));
+    r[crate::stamp_spread::BLOCK_RANK - 1]
+}
+
+fn white(seed: u64, sd: f64) -> Vec<f64> {
+    let mut rng = Rng(seed);
+    (0..BLOCK_S).map(|_| sd * rng.gaussian()).collect()
+}
+
+/// Scatter without a level change keeps its one-line figure: white scatter, swings of the
+/// latency over two minutes and over the whole block, and a swing held for a minute that
+/// comes back. Two lines through them fit a few per cent of the scatter at most, far from
+/// the half that would be taken.
+#[test]
+fn scatter_without_a_level_change_keeps_its_figure() {
+    for seed in 1..=20 {
+        let w = white(seed, 30e-6);
+        let swing: Vec<f64> = (w.iter().enumerate())
+            .map(|(k, n)| 50e-6 * (std::f64::consts::TAU * k as f64 / 120.0).sin() + n / 3.0)
+            .collect();
+        let slow: Vec<f64> = (w.iter().enumerate())
+            .map(|(k, n)| 50e-6 * (std::f64::consts::TAU * k as f64 / 600.0).sin() + n / 3.0)
+            .collect();
+        let held: Vec<f64> = (w.iter().enumerate())
+            .map(|(k, n)| n / 2.0 + if (200..260).contains(&k) { 80e-6 } else { 0.0 })
+            .collect();
+        for (what, ys) in [
+            ("white", &w),
+            ("swing", &swing),
+            ("slow", &slow),
+            ("held", &held),
+        ] {
+            let (got, one) = (block_figure(ys), one_line_figure(ys));
+            assert!(
+                (got - one).abs() <= 0.03 * one,
+                "seed {seed}, {what}: {got:e} against {one:e}"
+            );
+        }
+    }
+}
+
+/// A level change of 0.33 ms inside a block over scatter whose figure is some 30 µs (10 µs
+/// sd), under the break bound and told by nothing: one line through it leaves residuals near
+/// 165 µs; split at the change, the figure is the scatter's own. (Over scatter three times
+/// that, a figure near 100 µs, one line reads some 200 µs and two lines are not taken: a
+/// change under twice the scatter's figure inflates it by less than twice.)
+#[test]
+fn a_level_change_inside_a_block_is_not_read_as_scatter() {
+    for seed in 1..=20 {
+        for at in [300, 100, 500] {
+            let w = white(seed, 10e-6);
+            let ys: Vec<f64> = (w.iter().enumerate())
+                .map(|(k, n)| n + if k >= at { 0.33e-3 } else { 0.0 })
+                .collect();
+            let one = one_line_figure(&ys);
+            assert!(one > 100e-6, "seed {seed}, {at}: {one:e}");
+            let (got, own) = (block_figure(&ys), block_figure(&w));
+            assert!(
+                got <= 1.2 * own && got >= 0.8 * own,
+                "seed {seed}, {at}: {got:e} against the scatter's {own:e}"
+            );
+        }
+    }
+}
+
+/// Stamps drifting 100 ppm against the count while the line fills, one second 2 ms out after
+/// twelve held: judged against those twelve's mean, the seconds after it would read 750 µs and
+/// more off and make a move of nothing; against the line through them they read nothing.
+#[test]
+fn a_spike_while_the_line_fills_on_drifting_stamps_is_no_move() {
+    let mut w = BreakWatch::new();
+    let told: Vec<_> = (0..40)
+        .filter_map(|k| {
+            let y = 100e-6 * k as f64 + if k == 12 { 2e-3 } else { 0.0 };
+            w.push(second(k, y), 60e-6).map(|t| (k, t))
+        })
+        .collect();
+    assert!(told.is_empty(), "{told:?}");
+}
+
+/// …while a real move of 2 ms at the same point is told, at its full size.
+#[test]
+fn a_move_while_the_line_fills_on_drifting_stamps_is_told() {
+    let mut w = BreakWatch::new();
+    let told: Vec<_> = (0..40)
+        .filter_map(|k| {
+            let y = 100e-6 * k as f64 + if k >= 12 { 2e-3 } else { 0.0 };
+            w.push(second(k, y), 60e-6).map(|t| (k, t))
+        })
+        .collect();
+    assert_eq!(told.len(), 1, "{told:?}");
+    let Told::Moved(m) = told[0].1 else {
+        panic!("{told:?}");
+    };
+    assert_eq!(m.from, 12 * RATE);
+    assert!(m.during_fill);
+    assert!((m.size_s - 2e-3).abs() < 50e-6, "{m:?}");
+}

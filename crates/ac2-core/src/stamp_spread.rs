@@ -55,7 +55,10 @@ pub const BLOCK_RANK: usize = 3;
 pub const CARRY_S: usize = 5;
 
 /// Residuals carried into the next block: one short of [`BLOCK_RANK`], so a carried pair
-/// sets the next block's figure only with a third second at their level after the boundary.
+/// sets the next block's figure only with a third second at their level or beyond. That
+/// third may be any second of the next block, not only one next to the boundary: the carried
+/// pair ranks with the block's seconds as its own would, so a pair and one wild second later
+/// make a figure as three wild seconds of one block do.
 pub const CARRIED: usize = BLOCK_RANK - 1;
 
 /// Closed blocks remembered: a day. A host's load follows a daily cycle, and latency swings
@@ -67,7 +70,9 @@ pub const KEPT_BLOCKS: usize = 144;
 /// Blocks with a figure held in memory before the spread counts as measured: an hour of
 /// settled stamps. Fewer than that (at the start, or after hours with no stamps pushed have
 /// aged the figures out) says too little of how far the stamps reach, and the start value
-/// applies.
+/// applies. A stream's own line is measured an hour into the stream. A clock relation's first
+/// block is mostly its servo settling, under [`BLOCK_MIN_PUSHED`] residuals and so no figure:
+/// its spread is measured some seventy minutes in.
 pub const MEASURED_BLOCKS: usize = 6;
 
 /// The open block counts once it holds this many residuals: fewer than this, its

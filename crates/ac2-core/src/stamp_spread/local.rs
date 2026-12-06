@@ -4,12 +4,13 @@
 //!
 //! An audio server can lose a whole period of capture, or several, without a gap in the frame
 //! count it hands on and without an xrun: from then on every stamp sits the lost time later
-//! against the count. The host's time stepping moves the stamps the same way. Stamps against
-//! count cannot tell the two apart; either breaks the stream's time line, and nothing else on
-//! the rig sees it.
+//! against the count. A change of the capture path's delay moves the stamps the same way, as
+//! would a step of the clock they are on where that clock can step. Stamps against count
+//! cannot tell these apart; each breaks the stream's time line, and nothing else on the rig
+//! sees it.
 
 use super::trailing::TrailingLine;
-use super::{BLOCK_S, SpreadBlocks};
+use super::{BLOCK_RANK, BLOCK_S, SpreadBlocks};
 
 /// A segment of a block (seconds between two breaks) is fitted only when it holds this many
 /// seconds: a line through fewer is pulled onto their own scatter, and its residuals would
@@ -32,11 +33,23 @@ pub struct Second {
 /// The host's crystal drifts against the audio clock smoothly, over minutes and hours; a line
 /// per ten minutes takes it out and leaves the stamps' own scatter (the callback's wake
 /// latency, the server's filter). A break cuts the block: each side is fitted on its own, so a
-/// move is never read as scatter. Fixed size: the block's storage is taken once in
-/// [`LineBlock::new`].
+/// move is never read as scatter.
+///
+/// A level change no break was told for (one under the break bound, which in a stream's
+/// first hour is 1.2 ms) would leave residuals of half its size on either side of one line
+/// through the segment, and the figure, hence the break bound, would carry it for a day. So
+/// a segment is also fitted as two lines split at its largest second-to-second jump, each
+/// side at least [`SEGMENT_MIN_S`] long, and the two-line residuals are taken when their
+/// figure is at most half the one-line figure ([`SPLIT_SHARE`]). Scatter without a level
+/// change is not thinned by this: its largest jump is one of its own seconds, splitting there
+/// takes out only what a second line's two more parameters fit of the noise (a few per cent
+/// of the figure, never half), and a swing that comes back is no better fitted by two lines
+/// than by one. Fixed size: the block's storage is taken once in [`LineBlock::new`].
 #[derive(Debug, Clone)]
 pub struct LineBlock {
     pts: Box<[(i64, i64)]>,
+    /// The segment's residuals as fitted, s.
+    res: Box<[f64]>,
     /// Seconds of the open segment held at the front of `pts`.
     seg: usize,
     /// Seconds elapsed in the block, pushed or skipped.
@@ -56,6 +69,7 @@ impl LineBlock {
     pub fn new() -> Self {
         Self {
             pts: vec![(0, 0); BLOCK_S].into_boxed_slice(),
+            res: vec![0.0; BLOCK_S].into_boxed_slice(),
             seg: 0,
             elapsed: 0,
             given: 0,
@@ -130,23 +144,20 @@ impl LineBlock {
     /// The first `n` seconds of the segment fitted and given to the spread; the rest moved to
     /// the front as the next segment.
     fn flush(&mut self, n: usize) {
-        let pts = &self.pts[..n];
         if n >= SEGMENT_MIN_S {
-            let (x0, y0) = pts[0];
-            let rel = |&(x, y): &(i64, i64)| (x.wrapping_sub(x0) as f64, y.wrapping_sub(y0) as f64);
-            let k = n as f64;
-            let (sx, sy) = pts
-                .iter()
-                .map(rel)
-                .fold((0.0, 0.0), |(a, b), (x, y)| (a + x, b + y));
-            let (mx, my) = (sx / k, sy / k);
-            let (sxx, sxy) = pts.iter().map(rel).fold((0.0, 0.0), |(a, b), (x, y)| {
-                (a + (x - mx) * (x - mx), b + (x - mx) * (y - my))
-            });
-            let slope = if sxx > 0.0 { sxy / sxx } else { 0.0 };
-            for (x, y) in pts.iter().map(rel) {
-                self.spread.push((y - my - slope * (x - mx)) * 1e-9);
+            let pts = &self.pts[..n];
+            let res = &mut self.res[..n];
+            res.iter_mut().zip(residuals(pts)).for_each(|(r, v)| *r = v);
+            let one = top(res.iter().copied())[BLOCK_RANK - 1];
+            if let Some(k) = split_at(pts) {
+                let (a, b) = (&pts[..k], &pts[k..]);
+                let two = top(residuals(a).chain(residuals(b)))[BLOCK_RANK - 1];
+                if two <= SPLIT_SHARE * one {
+                    let fitted = residuals(a).chain(residuals(b));
+                    res.iter_mut().zip(fitted).for_each(|(r, v)| *r = v);
+                }
             }
+            res.iter().for_each(|r| self.spread.push(*r));
         } else {
             (0..n).for_each(|_| self.spread.skip());
         }
@@ -154,6 +165,53 @@ impl LineBlock {
         self.pts.copy_within(n..self.seg, 0);
         self.seg -= n;
     }
+}
+
+/// A segment's two-line figure replaces its one-line figure when it is at most this share of
+/// it: a level change of Δ leaves residuals near Δ/2 about one line and only the scatter about
+/// two, while two lines through scatter alone fit a few per cent of it away.
+pub const SPLIT_SHARE: f64 = 0.5;
+
+/// Each of `pts`' residuals about the least-squares line through them, s.
+fn residuals(pts: &[(i64, i64)]) -> impl Iterator<Item = f64> + '_ {
+    let (x0, y0) = pts[0];
+    let rel = move |&(x, y): &(i64, i64)| (x.wrapping_sub(x0) as f64, y.wrapping_sub(y0) as f64);
+    let k = pts.len() as f64;
+    let (sx, sy) = pts
+        .iter()
+        .map(rel)
+        .fold((0.0, 0.0), |(a, b), (x, y)| (a + x, b + y));
+    let (mx, my) = (sx / k, sy / k);
+    let (sxx, sxy) = pts.iter().map(rel).fold((0.0, 0.0), |(a, b), (x, y)| {
+        (a + (x - mx) * (x - mx), b + (x - mx) * (y - my))
+    });
+    let slope = if sxx > 0.0 { sxy / sxx } else { 0.0 };
+    pts.iter()
+        .map(rel)
+        .map(move |(x, y)| (y - my - slope * (x - mx)) * 1e-9)
+}
+
+/// The [`BLOCK_RANK`] largest |residuals|, largest first.
+fn top(res: impl Iterator<Item = f64>) -> [f64; BLOCK_RANK] {
+    let mut top = [0.0; BLOCK_RANK];
+    for r in res.map(f64::abs) {
+        if let Some(at) = top.iter().position(|t| r > *t) {
+            top.copy_within(at..BLOCK_RANK - 1, at + 1);
+            top[at] = r;
+        }
+    }
+    top
+}
+
+/// Where a segment would split for two lines: after its largest second-to-second jump, with
+/// [`SEGMENT_MIN_S`] seconds or more on each side; `None` for a segment too short for two.
+fn split_at(pts: &[(i64, i64)]) -> Option<usize> {
+    let n = pts.len();
+    if n < 2 * SEGMENT_MIN_S {
+        return None;
+    }
+    (SEGMENT_MIN_S..=n - SEGMENT_MIN_S)
+        .max_by_key(|&k| pts[k].1.wrapping_sub(pts[k - 1].1).unsigned_abs())
 }
 
 /// A second counts towards a break only beyond this many times the stream's local spread: the
@@ -164,7 +222,8 @@ pub const BREAK_SPREADS: f64 = 8.0;
 
 /// …and beyond this, s, whatever the spread: under the shortest period a server can lose
 /// whole at common settings (64 frames at 96 kHz, 0.67 ms), so such a loss is told on any
-/// stream whose spread allows.
+/// stream whose spread allows. Until the spread is measured (a stream's first hour, again at
+/// every reopen) it is the start value, and the bound eight times that, 1.2 ms.
 pub const BREAK_FLOOR_S: f64 = 0.5e-3;
 
 /// Seconds beyond the bound, on one side, that declare a break: a stall the stamps come back
@@ -172,8 +231,22 @@ pub const BREAK_FLOOR_S: f64 = 0.5e-3;
 pub const BREAK_RUN: usize = 3;
 
 /// The newest two of the run must agree within this many spreads: a new level, not a ramp
-/// still moving or a spike on its way back.
+/// still moving or a spike on its way back. No floor: the spread is the third-largest second
+/// of each block over a day, some three standard deviations of one second's scatter or more,
+/// so two seconds of a held level differ by under two spreads with a wide margin, and a floor
+/// would only let a ramp pass as a level. Seconds beyond the bound on alternating sides end
+/// the run at each change of side: they are neither declared nor run away, and not accepted
+/// either, so the line stays the one from before them until seconds come back inside.
 pub const AGREE_SPREADS: f64 = 2.0;
+
+/// While the line fills after a move, a second is judged against the line through the seconds
+/// held before it once this many are held, and against their mean below that. A mean leaves
+/// out the stamps' drift against the count: at p ppm and k seconds held, a second two after
+/// the newest held reads p ((k − 1)/2 + 2) off it, 750 µs at 100 ppm and twelve held, beyond
+/// the bound with nothing moved. Three seconds are the fewest whose line is not two points'
+/// exact fit; extrapolated to the second after the move (some three seconds from their mean)
+/// its error is about two seconds' scatter, far inside a bound of eight spreads.
+pub const LINE_MIN_S: usize = 3;
 
 /// Seconds beyond the bound, on one side, after which a run whose newest two never agreed
 /// restarts the line: the stamps run away from it, a lasting change of rate (a host's time
@@ -193,10 +266,10 @@ pub fn break_bound_s(spread_s: f64) -> f64 {
 pub struct Break {
     /// The move, s: the mean residual of the run's newest two seconds, which agree (a move
     /// that falls inside a second leaves that second's mean part way, and the run's first
-    /// second is often it). + the stamps later against the count (frames lost, the host's
-    /// time stepped forward, or the capture path's delay rose); − earlier (the host's time
-    /// stepped back, or a delay that had been taken into the line fell: frames cannot be
-    /// un-lost).
+    /// second is often it). + the stamps later against the count (frames lost, or the capture
+    /// path's delay rose); − earlier (a delay that had been taken into the line fell: frames
+    /// cannot be un-lost). A step of the stamps' clock moves them either way, where that
+    /// clock can step.
     pub size_s: f64,
     /// The first second beyond the bound: its frame index and count time.
     pub from: u64,
@@ -204,8 +277,8 @@ pub struct Break {
     /// The local spread and the bound the run was told by, s.
     pub spread_s: f64,
     pub bound_s: f64,
-    /// Told while the line was still filling: the size is against the mean of the seconds
-    /// held before the move, not a line through sixteen, and is less sure.
+    /// Told while the line was still filling: the size is against the few seconds held before
+    /// the move ([`LINE_MIN_S`]), not a line through sixteen, and is less sure.
     pub during_fill: bool,
 }
 
@@ -235,7 +308,8 @@ pub enum Told {
 ///
 /// While the line fills (from the start, after a break), a second beyond the bound from what
 /// is held starts the fill over from it, so a move is not fitted into the line as a slope;
-/// the seconds before it are kept, and the run is judged against their mean in the same way.
+/// the seconds before it are kept, and the run is judged against them in the same way
+/// ([`LINE_MIN_S`]).
 /// A run that comes back puts them back.
 ///
 /// A missing second (no stamp) neither counts towards the run nor ends it; two in a row end
@@ -305,7 +379,7 @@ impl BreakWatch {
         self.missing = 0;
         let bound_s = break_bound_s(spread_s);
         let r = match &self.before {
-            Some(b) => b.level_off(s.y_ns),
+            Some(b) => held_off(b, s),
             None => self.line.residual(s.x_ns, s.y_ns),
         };
         match r {
@@ -326,7 +400,7 @@ impl BreakWatch {
             }
             None => {
                 self.fill(s, bound_s);
-                let started = self.before.as_ref().and_then(|b| b.level_off(s.y_ns));
+                let started = self.before.as_ref().and_then(|b| held_off(b, s));
                 if let Some(r) = started.filter(|r| r.abs() > bound_s) {
                     self.add(s, r);
                 }
@@ -410,6 +484,15 @@ impl BreakWatch {
             self.line.accept(p.x_ns, p.y_ns);
         }
         self.cut = Some(x_ns);
+    }
+}
+
+/// `s` less the seconds held before a move ([`LINE_MIN_S`]), s.
+fn held_off(held: &TrailingLine, s: Second) -> Option<f64> {
+    if held.len() >= LINE_MIN_S {
+        held.off(s.x_ns, s.y_ns)
+    } else {
+        held.level_off(s.y_ns)
     }
 }
 
