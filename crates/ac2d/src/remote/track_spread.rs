@@ -6,22 +6,13 @@
 //! well beyond the servo's gate (which is set by the noise model, the same for every
 //! relation) while neither clock moves. The relation measures how far its own stamps reach
 //! ([`SpreadBlocks`]), and a stamp counts towards a step only beyond [`STEP_SPREADS`] times
-//! that as well as beyond the gate. The spread mixes both rigs' stamps: it is the relation's,
-//! never one rig's.
+//! that as well as beyond the gate. A level change the step rule takes as phase also tilts the
+//! relation's cross-rate windows, so their re-acquire bounds widen by what it can put on a
+//! window's fitted rate ([`rate_bound_ppm`]). The spread mixes both rigs' stamps: it is the
+//! relation's, never one rig's.
 
-use ac2_core::stamp_spread::{BLOCK_S, KEPT_BLOCKS, SpreadBlocks};
+use ac2_core::stamp_spread::{BLOCK_S, KEPT_BLOCKS, STEP_SPREADS, SpreadBlocks, rate_bound_ppm};
 use ac2_resampler::servo::{Innovation, Mode, Status};
-
-/// A stamp counts towards a step only beyond this many times the relation's spread (as well as
-/// beyond the servo's gate). The spread is a 99th percentile per ten-minute block, so a swing
-/// held for tens of seconds sets it near its plateau, never at its peak: on relations whose
-/// stamps swing, their largest offset from the tracked phase reaches about 1.5 times the
-/// spread. The bound sits that far plus a margin for the stamps' wander against the line from
-/// before the swing; at 2 it still trips now and then on a swing, at 2.5 it does not. A step
-/// is then told once it is about 2.5–3 times the spread (beyond the bound and the stamps' own
-/// offset at that moment): 130–250 µs on a relation whose spread reads 50–90 µs. A step of
-/// system time that matters is milliseconds; one under the bound the servo follows as phase.
-pub(super) const STEP_SPREADS: f64 = 2.5;
 
 /// The servo is settled once it has tracked this many stamps in a row since it acquired, s.
 /// It acquires with its rate known to 1 ppm; over the stamp wander's 100 s correlation that is
@@ -31,6 +22,10 @@ pub(super) const STEP_SPREADS: f64 = 2.5;
 /// the servo's rate sd: a latency swing itself inflates that sd for a while, and a figure that
 /// dropped the swing's seconds would not measure what it exists to.
 const SETTLE_S: u32 = 300;
+
+/// Seconds of the spread remembered for the cross-rate windows: the longer one's span and a
+/// second over. See [`RelationSpread::before`].
+const HISTORY_S: usize = crate::remote::join::CROSS_LONG_S as usize + 2;
 
 /// The bound in use is logged when it moves by more than this share of the last one logged:
 /// the operator sees it grow with a swing, not its every block.
@@ -55,6 +50,13 @@ impl Spread {
     /// The bound a stamp must lie beyond, against its gate `gate_s`, to count towards a step.
     pub(super) fn bound_s(self, gate_s: f64) -> f64 {
         gate_s.max(STEP_SPREADS * self.s)
+    }
+
+    /// The bound, ppm, a cross-rate window spanning `span_s` must differ from the servo's rate
+    /// by to tell a rate step, against its `base_ppm`: widened by the tilt a level change inside
+    /// the step bound can put on the window's fit.
+    pub(super) fn rate_bound_ppm(self, base_ppm: f64, span_s: f64) -> f64 {
+        rate_bound_ppm(base_ppm, self.s, span_s)
     }
 
     /// The spread and the bound for gates `lo`–`hi`, s, for the journal.
@@ -87,6 +89,9 @@ pub(super) struct RelationSpread {
     tracked: u32,
     /// The bound last logged, s, and whether the spread was measured then.
     logged: Option<(f64, bool)>,
+    /// The spread at the end of each of the last [`HISTORY_S`] seconds, by second modulo
+    /// that; infinite where not yet written since the last reset.
+    history: [f64; HISTORY_S],
     /// Tests that judge the gate alone pin the spread.
     #[cfg(test)]
     pub(super) pinned: Option<Spread>,
@@ -102,6 +107,7 @@ impl RelationSpread {
             second: None,
             tracked: 0,
             logged: None,
+            history: [f64::INFINITY; HISTORY_S],
             #[cfg(test)]
             pinned: None,
             #[cfg(test)]
@@ -116,6 +122,7 @@ impl RelationSpread {
         self.second = None;
         self.tracked = 0;
         self.logged = None;
+        self.history = [f64::INFINITY; HISTORY_S];
     }
 
     pub(super) fn spread(&self) -> Spread {
@@ -146,6 +153,11 @@ impl RelationSpread {
         let now = index / u64::from(rate);
         let gap = self.second.map_or(1, |p| now.saturating_sub(p).max(1));
         self.second = Some(now);
+        // The seconds passed over held the spread as it was.
+        let was = self.spread().s;
+        for k in 1..gap.min(HISTORY_S as u64) {
+            self.history[((now - k) % HISTORY_S as u64) as usize] = was;
+        }
         // Past four hours of gap every block is forgotten anyway.
         let cap = (KEPT_BLOCKS * BLOCK_S) as u64;
         (1..gap.min(cap + 1)).for_each(|_| self.blocks.skip());
@@ -161,6 +173,26 @@ impl RelationSpread {
             }
             None => self.blocks.skip(),
         }
+        self.history[(now % HISTORY_S as u64) as usize] = self.spread().s;
+    }
+
+    /// The spread a cross-rate window spanning `span_s` up to now is judged by: the least it
+    /// read over that span, so as it stood before the window's own stamps. A block's figure
+    /// follows anything the stamps hold for a few seconds, a rate step's growing residuals as
+    /// well as a latency swing; judged by the spread as it is now, a rate step would widen
+    /// its own bound as fast as its window's rate grows and never be told. A swing up to
+    /// [`STEP_SPREADS`] times the spread from before it is still covered.
+    pub(super) fn before(&self, span_s: f64) -> Spread {
+        let now = self.spread();
+        let Some(second) = self.second else {
+            return now;
+        };
+        let back = (span_s.ceil().max(0.0) as u64 + 1).min(HISTORY_S as u64);
+        let least = (0..back)
+            .filter_map(|k| second.checked_sub(k))
+            .map(|j| self.history[(j % HISTORY_S as u64) as usize])
+            .fold(now.s, f64::min);
+        Spread { s: least, ..now }
     }
 
     /// Logs the bound in use against a stamp's gate `gate_s` when it first becomes measured

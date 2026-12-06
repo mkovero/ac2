@@ -46,6 +46,36 @@ pub const OPEN_MIN_S: usize = 60;
 /// swing it has not yet seen for a step.
 pub const START_SPREAD_S: f64 = 150e-6;
 
+/// A stamp counts towards a step only beyond this many times the relation's spread (as well as
+/// beyond the tracking filter's gate). The spread is a 99th percentile per ten-minute block, so
+/// a swing held for tens of seconds sets it near its plateau, never at its peak: on relations
+/// whose stamps swing, their largest offset from the tracked phase reaches about 1.5 times the
+/// spread. The bound sits that far plus a margin for the stamps' wander against the line from
+/// before the swing; at 2 it still trips now and then on a swing, at 2.5 it does not. A step
+/// is then told once it is about 2.5–3 times the spread (beyond the bound and the stamps' own
+/// offset at that moment): 130–250 µs on a relation whose spread reads 50–90 µs. A step of
+/// system time that matters is milliseconds; one under the bound the filter follows as phase.
+pub const STEP_SPREADS: f64 = 2.5;
+
+/// A least-squares rate through stamps whose level changes by Δ inside the window is off by up
+/// to this times Δ / span. For points evenly spread over a span T the fitted slope moves by
+/// `Σ (xᵢ − x̄) eᵢ / Σ (xᵢ − x̄)²` under errors `eᵢ`. The denominator is n T² / 12; for errors
+/// confined to a range Δ the numerator is largest when every point after the mean is raised
+/// by Δ and none before it is (a step at the centre), n T Δ / 8. The worst case is
+/// 12 / 8 · Δ / T. A step at fraction a of the span moves it by 6 a (1 − a) Δ / T, a level
+/// held for a while and dropped back by at most 0.75 Δ / T. A window cut into segments by gaps
+/// (each fitted about its own mean) can read more; this bound does not cover that.
+pub const LEVEL_RATE_FACTOR: f64 = 1.5;
+
+/// The rate bound, ppm, of a window spanning `span_s` seconds on a relation whose spread is
+/// `spread_s`: `base_ppm` plus the rate that a level change the step rule takes as phase (up
+/// to [`STEP_SPREADS`] times the spread) can put on the window's least-squares fit
+/// ([`LEVEL_RATE_FACTOR`]). A latency swing inside the spread then reads as neither a step nor
+/// a rate change, while a rate change beyond the widening still does.
+pub fn rate_bound_ppm(base_ppm: f64, spread_s: f64, span_s: f64) -> f64 {
+    base_ppm + LEVEL_RATE_FACTOR * STEP_SPREADS * spread_s / span_s * 1e6
+}
+
 /// The relation's stamp spread from one-second residuals (see the module documentation). Fixed
 /// size: nothing allocates after [`SpreadBlocks::new`].
 #[derive(Debug, Clone)]
