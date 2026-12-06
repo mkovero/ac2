@@ -70,12 +70,6 @@ impl CrossBounds {
         }
     }
 
-    /// The spread is not yet measured: the bounds are widened by the start value, and a
-    /// window beyond the unwidened bound is not agreement either (see [`judge`]).
-    fn unmeasured(self) -> bool {
-        self.spread.is_some_and(|s| !s.measured)
-    }
-
     /// For the log: the bounds and what widened them.
     pub(crate) fn text(self) -> String {
         let bounds = format!(
@@ -269,13 +263,18 @@ pub(crate) fn judge(e: &Evidence<'_>) -> PeerRelation {
     if streaming < SETTLE || e.long.is_none() || lines.iter().any(|(_, l)| l.is_none()) {
         return PeerRelation::Measuring;
     }
-    // Before the marks' spread is measured the start value widens the bounds as far as the
-    // widest swing measured on any host: a pair a few ppm apart reads within them. Such a
-    // window is not agreement either until the spread says how far this relation's swings
-    // reach.
+    // The widened bounds let a rate within a swing's tilt pass; what tells such a rate is
+    // the slow window, ten minutes of marks. Until it spans them (after the marks start or
+    // a hole or a new run starts its windows again) a window beyond the unwidened rule is
+    // not agreement: agreement takes the other rig's inputs by count, and a few minutes of
+    // measuring cost less than a wrong one. The cost: a swing inside those first minutes
+    // takes agreement away once, since the evidence that would excuse it does not exist yet.
+    // Once the slow window is full its bound guards alone, the start value's (about 2.9 ppm)
+    // until the spread is measured.
     let beyond_unwidened =
         |w: Option<(f64, f64)>, base: f64| w.is_some_and(|(p, _)| p.abs() > base);
-    if b.unmeasured()
+    if b.spread.is_some()
+        && e.slow.is_none()
         && (beyond_unwidened(e.short, SHORT_BOUND_PPM) || beyond_unwidened(e.long, BOUND_PPM))
     {
         return PeerRelation::Measuring;
@@ -439,10 +438,11 @@ mod tests {
         ));
     }
 
-    /// The standing windows are judged by bounds widened by the marks' spread; before the
-    /// spread is measured a window beyond the unwidened rule is neither agreement nor apart.
+    /// The standing windows are judged by bounds widened by the marks' spread; until the slow
+    /// window spans its ten minutes a window beyond the unwidened rule is neither agreement
+    /// nor apart, and beyond the widened bound it is apart at once.
     #[test]
-    fn widened_bounds_judge_the_windows_and_an_unmeasured_spread_withholds_agreement() {
+    fn widened_bounds_judge_the_windows_and_agreement_waits_for_the_slow_window() {
         let (a, b) = (clocks(SYNCED, Some(0.0)), clocks(SYNCED, Some(0.0)));
         let bounds = CrossBounds::widened(WindowSpread {
             long_s: 60e-6,
@@ -451,31 +451,55 @@ mod tests {
             measured: true,
         });
         assert!(bounds.long_ppm > BOUND_PPM && bounds.short_ppm > SHORT_BOUND_PPM);
-        let judged = |long: f64, short: f64, bounds: CrossBounds| {
+        let judged = |long: f64, short: f64, slow: Option<f64>, bounds: CrossBounds| {
             let mut e = ev(&a, &b, None, 61);
             e.long = Some((long, 60.0));
             e.short = Some((short, 40.0));
+            e.slow = slow.map(|p| (p, SLOW_S));
             e.bounds = bounds;
             judge(&e)
         };
-        let (l, s) = (bounds.long_ppm, bounds.short_ppm);
-        assert_eq!(judged(l - 0.01, s - 0.01, bounds), PeerRelation::Agree);
         let over = |r: PeerRelation| match r {
             PeerRelation::NotLocked {
                 reason: NotLockedReason::CrossRate { over, .. },
             } => over.0,
             other => panic!("{other:?}"),
         };
-        assert_eq!(over(judged(l + 0.01, s - 0.01, bounds)), LONG_S);
-        assert_eq!(over(judged(l - 0.01, s + 0.01, bounds)), SHORT_S);
-        let unmeasured = CrossBounds::widened(WindowSpread::unmeasured());
-        assert!(unmeasured.long_ppm > l);
-        assert_eq!(judged(1.0, 1.0, unmeasured), PeerRelation::Agree);
-        assert_eq!(judged(2.5, 1.0, unmeasured), PeerRelation::Measuring);
-        assert_eq!(judged(1.0, 3.5, unmeasured), PeerRelation::Measuring);
+        let (l, s) = (bounds.long_ppm, bounds.short_ppm);
+        let full = Some(0.5);
         assert_eq!(
-            over(judged(unmeasured.long_ppm + 0.01, 1.0, unmeasured)),
-            LONG_S
+            judged(l - 0.01, s - 0.01, full, bounds),
+            PeerRelation::Agree
+        );
+        assert_eq!(over(judged(l + 0.01, s - 0.01, full, bounds)), LONG_S);
+        assert_eq!(over(judged(l - 0.01, s + 0.01, full, bounds)), SHORT_S);
+        let slow = bounds.slow_ppm;
+        assert_eq!(over(judged(1.0, 1.0, Some(slow + 0.01), bounds)), SLOW_S);
+        // Not yet ten minutes: within the rule agreement, beyond it measuring, beyond the
+        // widened bound apart.
+        assert_eq!(judged(1.9, 2.9, None, bounds), PeerRelation::Agree);
+        assert_eq!(judged(2.5, 1.0, None, bounds), PeerRelation::Measuring);
+        assert_eq!(judged(1.0, 3.5, None, bounds), PeerRelation::Measuring);
+        assert_eq!(over(judged(l + 0.01, 1.0, None, bounds)), LONG_S);
+        // An unmeasured spread widens by the start value; with the window full its slow bound
+        // guards alone.
+        let unmeasured = CrossBounds::widened(WindowSpread::unmeasured());
+        assert!(unmeasured.long_ppm > l && unmeasured.slow_ppm > slow);
+        assert_eq!(judged(2.5, 1.0, None, unmeasured), PeerRelation::Measuring);
+        assert_eq!(judged(2.5, 1.0, full, unmeasured), PeerRelation::Agree);
+        assert_eq!(
+            over(judged(
+                1.0,
+                1.0,
+                Some(unmeasured.slow_ppm + 0.01),
+                unmeasured
+            )),
+            SLOW_S
+        );
+        // The joined feed's fixed bounds have no slow window and no such wait.
+        assert_eq!(
+            judged(1.9, 2.9, None, CrossBounds::FIXED),
+            PeerRelation::Agree
         );
     }
 

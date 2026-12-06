@@ -119,6 +119,12 @@ impl Pair {
         self
     }
 
+    /// The swing of the hour holding `from` s starts at `from` instead.
+    fn swing_from(&mut self, from: f64) {
+        let _ = self.swing(from);
+        self.swings[(from / HOUR).floor() as usize].0 = from;
+    }
+
     fn at(&self, t: f64) -> Instant {
         self.t0 + Duration::from_secs_f64(t)
     }
@@ -311,8 +317,9 @@ struct Seen {
 }
 
 /// A locked pair whose marks swing by `level_s` for 30 s once an hour, over a day: the judge
-/// never calls the swings a cross rate over any of the three windows, no count ever starts, and once the spread is measured
-/// and its first minute closed agreement stays shown every second.
+/// never calls the swings a cross rate over any of the three windows, no count ever starts,
+/// and once the slow window is full and its first minute closed agreement stays shown every
+/// second.
 fn locked_through_a_day(seed: u64, level_s: f64) -> Seen {
     let mut p = Pair::new(seed, 0.0).swinging(level_s, 30.0);
     let mut measured_at = None;
@@ -328,17 +335,17 @@ fn locked_through_a_day(seed: u64, level_s: f64) -> Seen {
         );
         assert_eq!(s.shown.counting, None, "seed {seed}: a count at {} s", s.t);
         if s.spread.measured {
-            let at = *measured_at.get_or_insert(s.t);
-            if s.t > at + 60.0 {
-                assert_eq!(
-                    s.shown.relation,
-                    PeerRelation::Agree,
-                    "seed {seed} at {} s: long {:?}, {:?}",
-                    s.t,
-                    s.long,
-                    s.bounds
-                );
-            }
+            measured_at.get_or_insert(s.t);
+        }
+        if s.t > SLOW_S + 60.0 {
+            assert_eq!(
+                s.shown.relation,
+                PeerRelation::Agree,
+                "seed {seed} at {} s: long {:?}, {:?}",
+                s.t,
+                s.long,
+                s.bounds
+            );
         }
         last = Some((s.spread, s.bounds));
     });
@@ -352,26 +359,27 @@ fn locked_through_a_day(seed: u64, level_s: f64) -> Seen {
 fn slow_a_locked_pair_whose_marks_swing_100_us_hourly_keeps_agreement_for_a_day() {
     each_seed(|seed| {
         let seen = locked_through_a_day(seed, 100e-6);
-        // The spread is measured within the blocks' first hours of marks.
+        // The spread is measured once the blocks' first hour of marks is in.
         assert!(
             seen.measured_at < 2.0 * HOUR,
             "seed {seed}: {}",
             seen.measured_at
         );
         // A 100 µs level puts its full size on the second it comes and less on the next few
-        // as the trailing line takes it in: the spread reads about half the level, and the
-        // bounds widen to about 5.5 ppm over a minute and 8.3 ppm over 40 s.
+        // as the trailing line takes it in; the third largest second of a block is one of
+        // those: the spread reads about 90 µs, and the bounds widen to about 7.6 ppm over a
+        // minute, 11.4 ppm over 40 s and 2.56 ppm over ten minutes.
         let (spread, bounds) = seen.last;
         assert!(
-            (40e-6..80e-6).contains(&spread.long_s),
+            (70e-6..110e-6).contains(&spread.long_s),
             "seed {seed}: {spread:?}"
         );
         assert!(
-            (4.5..7.0).contains(&bounds.long_ppm) && (6.5..10.5).contains(&bounds.short_ppm),
+            (6.5..9.0).contains(&bounds.long_ppm) && (9.5..13.5).contains(&bounds.short_ppm),
             "seed {seed}: {bounds:?}"
         );
         assert!(
-            (2.2..2.6).contains(&bounds.slow_ppm),
+            (2.45..2.7).contains(&bounds.slow_ppm),
             "seed {seed}: {bounds:?}"
         );
     });
@@ -382,17 +390,18 @@ fn slow_a_locked_pair_whose_marks_swing_144_us_hourly_keeps_agreement_for_a_day(
     each_seed(|seed| {
         let seen = locked_through_a_day(seed, 144e-6);
         let (spread, bounds) = seen.last;
+        // About 125 µs: 9.8 ppm over a minute, 14.7 ppm over 40 s.
         assert!(
-            (55e-6..110e-6).contains(&spread.long_s),
+            (100e-6..150e-6).contains(&spread.long_s),
             "seed {seed}: {spread:?}"
         );
         assert!(
-            (5.5..9.0).contains(&bounds.long_ppm) && (8.0..13.0).contains(&bounds.short_ppm),
+            (8.5..11.5).contains(&bounds.long_ppm) && (12.0..17.0).contains(&bounds.short_ppm),
             "seed {seed}: {bounds:?}"
         );
-        // Over ten minutes the widening is a tenth: rates beyond about 2.5 ppm are told.
+        // Over ten minutes the widening is a tenth: rates beyond about 2.8 ppm are told.
         assert!(
-            (2.3..2.7).contains(&bounds.slow_ppm),
+            (2.65..2.95).contains(&bounds.slow_ppm),
             "seed {seed}: {bounds:?}"
         );
     });
@@ -440,32 +449,35 @@ fn unlocked(p: Pair, seed: u64, share: f64) -> CrossBounds {
 }
 
 /// Rates well beyond the minutes' widened bounds: on marks that swing 100 µs hourly the long
-/// window's bound reads about 6 ppm over the hours the spread remembers, 144 µs swings about
-/// 7.3 ppm (the swing itself tilts a minute's fit by up to 2.5 and 3.6 ppm). 9 and 12 ppm are
+/// window's bound reads about 7.5 ppm over the hours the spread remembers, 144 µs swings about
+/// 9.5 ppm (the swing itself tilts a minute's fit by up to 2.5 and 3.6 ppm). 9 and 12 ppm are
 /// never shown agreeing and are held *not locked*; what lies within those bounds the slow
 /// window tells (`the_slow_window_tells_3_and_5_ppm_on_swinging_marks`).
 #[test]
 fn an_unlocked_pair_on_swinging_marks_is_never_shown_agreeing_and_is_told_beyond_the_bound() {
     each_seed(|seed| {
         let bounds = unlocked(Pair::new(seed, 9.0).swinging(100e-6, 30.0), seed, 0.99);
-        assert!(bounds.long_ppm > 5.0 && bounds.long_ppm < 7.5, "{bounds:?}");
+        assert!(bounds.long_ppm > 5.5 && bounds.long_ppm < 9.0, "{bounds:?}");
         let bounds = unlocked(Pair::new(seed, -12.0).swinging(144e-6, 30.0), seed, 0.6);
-        assert!(bounds.long_ppm > 6.0 && bounds.long_ppm < 9.0, "{bounds:?}");
+        assert!(
+            bounds.long_ppm > 7.0 && bounds.long_ppm < 11.0,
+            "{bounds:?}"
+        );
     });
 }
 
 /// A quiet relation: marks scattering 4 µs a second about their course, the spread reading
-/// about 19 µs (the 99th percentile of their residuals, the largest of the blocks). The bounds
-/// widen to about 3.2 ppm over a minute and 4.8 ppm over 40 s, and to about 2.1 ppm over the
-/// slow window's ten minutes, which tells 5 ppm once it fills and anything past about 2.2 ppm.
+/// about 21 µs (the 99th percentile of their residuals, the third largest of the blocks). The
+/// bounds widen to about 3.3 ppm over a minute and 5 ppm over 40 s, and to about 2.1 ppm over
+/// the slow window's ten minutes, which tells 5 ppm once it fills and anything past 2.2 ppm.
 #[test]
 fn a_quiet_relation_keeps_bounds_near_the_rule_and_tells_5_ppm() {
     each_seed(|seed| {
         let bounds = unlocked(Pair::quiet(seed, 5.0, 4e-6), seed, 0.99);
         let spread = bounds.spread.unwrap();
-        assert!(spread.measured && spread.long_s <= 20e-6, "{spread:?}");
+        assert!(spread.measured && spread.long_s <= 25e-6, "{spread:?}");
         assert!(
-            bounds.long_ppm < 3.3 && bounds.short_ppm < 4.9,
+            bounds.long_ppm < 3.6 && bounds.short_ppm < 5.4,
             "{bounds:?}"
         );
         assert!(bounds.slow_ppm < 2.2, "{bounds:?}");
@@ -510,46 +522,80 @@ fn a_rate_difference_appearing_mid_run_does_not_widen_its_own_bound() {
     });
 }
 
-/// A hole in the marks and a reopened stream start the trailing line again but keep the
-/// spread: the minutes after them are judged by the spread the relation has shown, not the
-/// start value, which would widen the minute's bound to over 11 ppm for the blocks' first
-/// hour again. Agreement comes back once the windows refill.
+/// A locked pair whose marks swing 100 µs for 30 s hourly, two and a half hours in, then ten
+/// seconds of marks missing, and the other rig's stream reopened ten minutes later: the
+/// trailing line starts again but the spread is kept, so the minutes after are judged by the
+/// spread the relation has shown, not the start value. `swing_after`: the hour's swing that
+/// many seconds after the reopen, else none near it. What was shown, from the reopen on.
+fn reopened(seed: u64, swing_after: Option<f64>) -> Vec<(f64, PeerRelation)> {
+    let mut p = Pair::new(seed, 0.0).swinging(100e-6, 30.0);
+    let t1 = 2.5 * HOUR;
+    let t2 = t1 + 600.0;
+    let mut kept = None;
+    p.run(0.0, t1, |s| kept = Some(s.spread));
+    let kept = kept.unwrap();
+    assert!(kept.measured);
+    // This hour's swing: when asked, else at its start, long gone.
+    p.swing_from(swing_after.map_or(2.0 * HOUR, |a| t2 + a));
+    let mut check = |s: &Second| {
+        assert!(!cross_rate(&s.judged), "seed {seed} at {} s", s.t);
+        assert!(s.spread.measured, "seed {seed} at {} s", s.t);
+        assert!(
+            s.spread.long_s <= kept.long_s * 1.5,
+            "seed {seed} at {} s: {:?} against {kept:?}",
+            s.t,
+            s.spread
+        );
+    };
+    p.run(t1 + 10.0, t2, &mut check);
+    // The other rig's stream reopens: its sample index means something new.
+    p.epoch = StreamEpoch(2);
+    let mut shown = Vec::new();
+    p.run(t2, t2 + 900.0, |s| {
+        check(s);
+        shown.push((s.t - t2, s.shown.relation));
+    });
+    shown
+}
+
+/// When agreement is first shown after the reopen, and every second without it after that.
+fn agreement(shown: &[(f64, PeerRelation)]) -> (f64, Vec<f64>) {
+    let from = shown
+        .iter()
+        .find(|(_, r)| *r == PeerRelation::Agree)
+        .unwrap()
+        .0;
+    let lost = shown
+        .iter()
+        .filter(|(t, r)| *t > from && *r != PeerRelation::Agree)
+        .map(|(t, _)| *t)
+        .collect();
+    (from, lost)
+}
+
+/// With no swing in the minutes after a reopen, agreement comes back once the windows refill
+/// and stays: the windows within the unwidened rule need no slow window.
 #[test]
 fn a_hole_and_a_reopen_keep_the_spread_and_agreement_returns() {
     each_seed(|seed| {
-        let mut p = Pair::new(seed, 0.0).swinging(100e-6, 30.0);
-        let t1 = 2.5 * HOUR;
-        let mut kept = None;
-        p.run(0.0, t1, |s| kept = Some(s.spread));
-        let kept = kept.unwrap();
-        assert!(kept.measured);
-        let mut check = |s: &Second| {
-            assert!(!cross_rate(&s.judged), "seed {seed} at {} s", s.t);
-            assert!(s.spread.measured, "seed {seed} at {} s", s.t);
-            assert!(
-                s.spread.long_s <= kept.long_s * 1.5,
-                "seed {seed} at {} s: {:?} against {kept:?}",
-                s.t,
-                s.spread
-            );
-        };
-        // Ten seconds of marks missing.
-        p.run(t1 + 10.0, t1 + 600.0, &mut check);
-        // The other rig's stream reopens: its sample index means something new.
-        p.epoch = StreamEpoch(2);
-        let t2 = t1 + 600.0;
-        let mut agree_from = None;
-        p.run(t2, t2 + 900.0, |s| {
-            check(s);
-            match (s.shown.relation == PeerRelation::Agree, agree_from) {
-                (true, None) => agree_from = Some(s.t),
-                (false, Some(_)) => panic!("seed {seed}: agreement lost at {} s", s.t),
-                _ => {}
-            }
-        });
+        let (from, lost) = agreement(&reopened(seed, None));
+        assert!(from < 120.0, "seed {seed}: agreement from {from} s");
+        assert!(lost.is_empty(), "seed {seed}: lost at {lost:?}");
+    });
+}
+
+/// A swing three minutes after a reopen, before the slow window spans its ten minutes, takes
+/// agreement away once: the evidence that would excuse it does not exist yet. It is shown
+/// measuring while the swing is in the windows, and agreeing again after.
+#[test]
+fn a_swing_soon_after_a_reopen_takes_agreement_away_for_that_swing_only() {
+    each_seed(|seed| {
+        let (from, lost) = agreement(&reopened(seed, Some(180.0)));
+        assert!(from < 120.0, "seed {seed}: agreement from {from} s");
         assert!(
-            agree_from.unwrap() < t2 + 180.0,
-            "seed {seed}: {agree_from:?}"
+            lost.iter()
+                .all(|t| (180.0..180.0 + 30.0 + 90.0).contains(t)),
+            "seed {seed}: lost at {lost:?}"
         );
     });
 }
@@ -677,55 +723,49 @@ fn the_windows_read_the_spread_from_before_a_rate_difference_began() {
 /// The slow window tells what the minutes cannot on swinging marks. An unlocked pair 3 or
 /// 5 ppm apart, its marks swinging 100 µs for 30 s hourly: the slow window fills ten minutes
 /// after the first marks and its bound (the start value's, about 2.9 ppm, until the spread is
-/// measured; about 2.4 ppm after) tells both, *not locked* from then on. Before it fills, the
-/// windows beyond the unwidened rule are not agreement while the spread is unmeasured; a
-/// 60 s fit's noise brings a 3 ppm pair under it now and then, so agreement shows for up to
-/// about 80 s of those first ten minutes (5 ppm: never). Once the spread is measured the
-/// minutes' bound is about 6 ppm: after a reopen a 3 or 5 ppm pair shows agreement from its
-/// first minute until the slow window fills, up to nine minutes, and *not locked* from ten.
-/// 2.7 ppm is told the same way once the spread is measured.
+/// measured; about 2.6 ppm after) tells both, *not locked* from then on. Before it fills a
+/// window beyond the unwidened rule is not agreement, so a 5 ppm pair is never shown agreeing:
+/// not in the first hour, and not after a reopen, when the minutes' bound is about 7.5 ppm.
+/// A 3 ppm pair can be: the marks' wander tilts a minute's fit by a ppm and more, so now and
+/// then both windows read within the rule itself, as on the joined feed, and the minute held
+/// shows agreement for under a minute and a half before the slow window fills.
 #[test]
 fn the_slow_window_tells_3_and_5_ppm_on_swinging_marks() {
     each_seed(|seed| {
         for ppm in [3.0, -5.0] {
             let mut p = Pair::new(seed, ppm).swinging(100e-6, 30.0);
-            let mut agree = 0u32;
+            let (mut agree, mut last) = (0u32, None);
             let mut bounds = None;
-            p.run(0.0, 2.0 * HOUR, |s| {
-                let not_locked = matches!(s.shown.relation, PeerRelation::NotLocked { .. });
-                agree += u32::from(s.shown.relation == PeerRelation::Agree);
-                if s.t > 600.0 + 2.0 {
+            let mut check = |s: &Second, since: f64| {
+                if s.shown.relation == PeerRelation::Agree {
+                    agree += 1;
+                    last = Some(s.t - since);
+                }
+                if s.t - since > SLOW_S + 2.0 {
                     assert!(
-                        not_locked,
-                        "seed {seed}, {ppm} ppm at {} s: {:?}",
-                        s.t, s.slow
+                        matches!(s.shown.relation, PeerRelation::NotLocked { .. }),
+                        "seed {seed}, {ppm} ppm, {} s on: {:?}",
+                        s.t - since,
+                        s.slow
                     );
                 }
                 bounds = Some(s.bounds);
-            });
-            let bounds = bounds.unwrap();
-            assert!(agree <= 120, "seed {seed}, {ppm} ppm: agreement {agree} s");
-            assert!(
-                (2.2..2.6).contains(&bounds.slow_ppm),
-                "seed {seed}: {bounds:?}"
-            );
+            };
+            p.run(0.0, 2.0 * HOUR, |s| check(s, 0.0));
             // The other rig's stream reopens: every window starts again.
             p.epoch = StreamEpoch(2);
             let t = 2.0 * HOUR + 30.0;
-            let mut agree_until = None;
-            p.run(t, t + 1800.0, |s| {
-                if s.shown.relation == PeerRelation::Agree {
-                    agree_until = Some(s.t - t);
-                }
-                if s.t - t > 600.0 + 2.0 {
-                    assert!(
-                        matches!(s.shown.relation, PeerRelation::NotLocked { .. }),
-                        "seed {seed}, {ppm} ppm, {} s after the reopen",
-                        s.t - t
-                    );
-                }
-            });
-            assert!(agree_until.is_none_or(|a| a < 600.0), "{agree_until:?}");
+            p.run(t, t + 1800.0, |s| check(s, t));
+            let bounds = bounds.unwrap();
+            assert!(
+                (2.2..2.8).contains(&bounds.slow_ppm),
+                "seed {seed}: {bounds:?}"
+            );
+            if ppm.abs() < 4.0 {
+                assert!(agree <= 180, "seed {seed}: {agree} s, until {last:?}");
+            } else {
+                assert_eq!(agree, 0, "seed {seed}, {ppm} ppm: agreement until {last:?}");
+            }
         }
     });
 }
