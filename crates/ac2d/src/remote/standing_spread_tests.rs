@@ -278,9 +278,10 @@ fn a_break_starts_the_line_again_and_its_move_is_not_spread() {
             let mut m = MarkSpread::new();
             marks(&mut m, t0, (0.0, 2.0 * HOUR, 0.0), 0.0, &mut rng, false);
             let quiet = m.windows(60.0, 40.0);
-            // A 2 ms move after five seconds of marks missing.
+            // A 250 µs move after five seconds of marks missing: small enough that the
+            // blocks would take it for scatter if the line read across it.
             let at = 2.0 * HOUR + 5.0;
-            marks(&mut m, t0, (at, 3.0 * HOUR, 0.0), 2e-3, &mut rng, broke);
+            marks(&mut m, t0, (at, 3.0 * HOUR, 0.0), 250e-6, &mut rng, broke);
             (quiet, m.windows(60.0, 40.0))
         };
         let (quiet, broken) = spread_after(true);
@@ -291,7 +292,7 @@ fn a_break_starts_the_line_again_and_its_move_is_not_spread() {
         );
         let (_, unbroken) = spread_after(false);
         assert!(
-            unbroken.long_s > 10.0 * quiet.long_s,
+            unbroken.long_s > 3.0 * quiet.long_s,
             "seed {seed}: {unbroken:?}"
         );
     }
