@@ -3,9 +3,9 @@
 //! one) is in. It only records; the analysis runs on its own thread once the recording is
 //! handed to the control thread, so this job never holds up the fan-out.
 //!
-//! Audio lost while recording (a gap in the sample counter, an xrun or overflow flag) ends
-//! the recording as a dropout: a sweep deconvolved across a gap would show a wrong IR, never
-//! a missing one.
+//! Audio lost while recording (a gap in the sample counter, an xrun or overflow flag, or the
+//! stream's own stamps moving against its count) ends the recording as a dropout: a sweep
+//! deconvolved across a gap would show a wrong IR, never a missing one.
 
 use std::sync::mpsc::Sender;
 
@@ -88,8 +88,8 @@ impl Analysis for Recorder {
             && (b.start_sample != e || b.flags.breaks_continuity())
         {
             self.finish(Err(format!(
-                "audio was lost at sample {} while recording; play the sweep again",
-                b.start_sample
+                "{}; play the sweep again",
+                super::broken_at(b, e, "during the sweep")
             )));
             return;
         }
@@ -222,5 +222,29 @@ mod tests {
             .try_iter()
             .any(|m| matches!(m, ControlMsg::SweepRecorded { result, .. } if result.is_err()));
         assert!(failed);
+    }
+
+    /// A block flagged for a move of the stream's own stamps follows the last one in the
+    /// count, yet ends the recording: frames can be lost with no gap in it. The message says
+    /// what moved rather than that audio was lost there.
+    #[test]
+    fn a_move_of_the_streams_stamps_ends_the_recording_and_says_so() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut r = Recorder::new(SweepId(1), 0, vec![1], 1000, 100, 400, 1, tx);
+        r.push(&block(0, 128, BlockFlags::NONE));
+        let moved = BlockFlags::DISCONTINUITY | BlockFlags::STAMPS_MOVED;
+        r.push(&block(128, 128, moved));
+        let err = rx
+            .try_iter()
+            .find_map(|m| match m {
+                ControlMsg::SweepRecorded { result, .. } => result.err(),
+                _ => None,
+            })
+            .expect("failed");
+        assert_eq!(
+            err,
+            "the stream's capture stamps moved against its frame count during the sweep \
+             (frames lost or time stepped), in the seconds up to sample 128; play the sweep again"
+        );
     }
 }

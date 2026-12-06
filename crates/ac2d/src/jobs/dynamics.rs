@@ -4,8 +4,8 @@
 //! control thread once the last rest is in. Only the step in progress is kept, inside the
 //! analysis; nothing here holds the whole run.
 //!
-//! Audio lost while recording (a gap in the sample counter, an xrun or overflow flag) ends
-//! the run as a dropout: an edge or a release time measured across a gap would be wrong,
+//! Audio lost while recording (a gap in the sample counter, an xrun or overflow flag, or the
+//! stream's own stamps moving against its count) ends the run as a dropout: an edge or a release time measured across a gap would be wrong,
 //! never missing.
 
 use std::sync::mpsc::Sender;
@@ -93,8 +93,8 @@ impl Analysis for Recorder {
             self.finish(Err((
                 DynamicsFailure::Dropout,
                 format!(
-                    "audio was lost at sample {} while recording; run it again",
-                    b.start_sample
+                    "{}; run it again",
+                    super::broken_at(b, e, "while recording")
                 ),
             )));
             return;

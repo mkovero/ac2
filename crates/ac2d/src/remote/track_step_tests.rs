@@ -499,10 +499,15 @@ fn a_500_us_step_in_the_first_hour_is_declared() {
     });
 }
 
-/// A step of 120 µs on a relation whose spread is 100 µs is no step: the servo follows it,
-/// a fifth of it left after 15 minutes (25 µs, against the same stamps without the step, so the
-/// wander the tracked phase follows in part cancels), and the cross-rate windows,
-/// widened by the spread, do not read it as a rate step.
+/// A step of 120 µs on a relation whose spread is 100 µs is no step: the servo follows it, and
+/// the cross-rate windows, widened by the spread, do not read it as a rate step. Against the
+/// same stamps without the step the tracked phase's error is the servo's own step response,
+/// the same on every seed: no stamp of the step reaches the gate's knee, so the filter is
+/// linear in it. It follows the step to 63 % in about three minutes, but has taken part of it
+/// as rate while its phase lagged, and that rate carries the phase past the step (at about
+/// six minutes): 15 minutes on it is 25 µs past, near the overshoot's peak, booked as the
+/// stamps' wander (the wander estimate holds those 25 µs, so phase and wander together stay
+/// on the stamps), with 0.09 ppm of rate still to return it over the next half hour.
 #[test]
 fn a_step_inside_the_spread_is_followed_as_phase() {
     per_seed(|seed| {
@@ -517,7 +522,7 @@ fn a_step_inside_the_spread_is_followed_as_phase() {
             s.phase_error(late)
         });
         let err = errs[1] - errs[0];
-        assert!(err.abs() < 30e-6, "seed {seed}: {err:e}");
+        assert!((err - 25e-6).abs() < 1e-6, "seed {seed}: {err:e}");
     });
 }
 

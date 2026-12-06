@@ -191,7 +191,10 @@ fn a_move_while_the_line_fills_is_told() {
     let (_, alone) = run(&quiet);
     let (moved, quiet) = (l.block.figure_s(), alone.block.figure_s());
     assert!(l.block.measured());
-    assert!((moved - quiet).abs() <= 0.1 * quiet, "{moved:e} vs {quiet:e}");
+    assert!(
+        (moved - quiet).abs() <= 0.1 * quiet,
+        "{moved:e} vs {quiet:e}"
+    );
 }
 
 /// A move that falls half way through a second leaves that second's mean half way: the size

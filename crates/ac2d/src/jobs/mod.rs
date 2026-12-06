@@ -103,6 +103,25 @@ pub(crate) struct StampArgs {
     pub(crate) protection: ProtectionFlags,
 }
 
+/// Why a recording job's audio stops being one take at block `b`, which should have begun at
+/// sample `expected`, for its failure message: audio lost, or the stream's own capture stamps
+/// moved against its frame count (`during`: while what). A server can lose whole periods
+/// with no gap in the count; the stream tells that, or its host's time stepping, only once
+/// the move has held for seconds, so the block it flags is not where it began.
+pub(crate) fn broken_at(b: &Block, expected: u64, during: &str) -> String {
+    if b.start_sample == expected && b.flags.contains(ac2_audio::BlockFlags::STAMPS_MOVED) {
+        format!(
+            "the stream's capture stamps moved against its frame count {during} (frames lost or time stepped), in the seconds up to sample {}",
+            b.start_sample
+        )
+    } else {
+        format!(
+            "audio was lost at sample {} while recording",
+            b.start_sample
+        )
+    }
+}
+
 /// A job's way out.
 pub(crate) struct Emitter {
     outbox: Outbox,
