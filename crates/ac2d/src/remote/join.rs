@@ -354,6 +354,9 @@ impl Joiner {
                 for r in &mut self.rigs {
                     if moved {
                         r.track.own_stamps_moved(b.start_sample);
+                        // The windows hold the move as a level step, which their fits would
+                        // read as a rate.
+                        r.windows = CrossWindows::new(self.rate);
                     } else {
                         r.track.reset_phase(b.start_sample);
                     }

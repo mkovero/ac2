@@ -560,6 +560,25 @@ fn a_break_and_its_recovery_stay_out_of_the_spread() {
     });
 }
 
+/// A break of the phase (a gap on the remote rig, a break or a move of this rig's own
+/// stamps) is told seconds after it began: the stamps waiting to be figured may carry its
+/// jump, and are dropped with it rather than figured later.
+#[test]
+fn a_phase_reset_drops_the_stamps_waiting_to_be_figured() {
+    for own in [false, true] {
+        let mut s = Sim::quiet(1);
+        s.steps_over(400, 0.0);
+        assert_eq!(s.t.spread.waiting(), STEP_OF as usize, "{own}");
+        let at = s.latest();
+        if own {
+            s.t.own_stamps_moved(at);
+        } else {
+            s.t.reset_phase(at);
+        }
+        assert_eq!(s.t.spread.waiting(), 0, "{own}");
+    }
+}
+
 /// Seconds (from 1) until the servo re-acquires once more than it had, within `secs`, the
 /// stamps `late` s later than the clocks say.
 fn reacquired_within(s: &mut Sim, secs: u32, late: f64) -> Option<u32> {

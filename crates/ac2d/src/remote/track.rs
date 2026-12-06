@@ -567,6 +567,8 @@ impl RigTrack {
         }
         self.second = None;
         self.watch = StepWatch::default();
+        // The stamps waiting to be figured may already carry the jump that broke the phase.
+        self.spread.stepped();
         self.parts.clear();
         if self.acquired_since_reset {
             self.last_reset = (ResetKind::Phase, at);

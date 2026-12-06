@@ -8,10 +8,15 @@
 //! step under the widening goes unseen by them. Over 600 s the same swing tilts the fit by
 //! a fraction of a ppm, so the slow window's bound stays near its base and tells such a step,
 //! minutes later. The short and long windows widen only while the slow one spans its whole
-//! window: before that, nothing else would tell a step of a few ppm, and a swing costs at
-//! most a re-acquire, cheap against a rate step followed blind.
+//! window and counts (begins after the servo's last full reset): before that, nothing else
+//! would tell a step of a few ppm, and a swing costs at most a re-acquire, cheap against a
+//! rate step followed blind. A slow window that spans the reset reads a rate step it may
+//! already have been told for, so it neither tells nor widens until it has slid past the
+//! reset, ten minutes on: one step cannot trip twice.
 
-use ac2_core::clock_rate::RateWindow;
+use std::cell::Cell;
+
+use ac2_core::clock_rate::{ClockRate, RateWindow};
 
 use super::spread::{RelationSpread, Spread};
 use crate::remote::join::{CROSS_LONG_S, CROSS_SHORT_S, CROSS_STEP_S};
@@ -25,9 +30,15 @@ pub(crate) const CROSS_SLOW_S: f64 = 600.0;
 /// fit cheap once a second.
 const SLOW_STEP_S: f64 = 0.5;
 
-/// The slow window counts once its fit spans this much: its whole span but for a point's
+/// The slow window is full once its fit spans this much: its whole span but for a point's
 /// spacing and the frames' own.
 const SLOW_FULL_S: f64 = CROSS_SLOW_S - 1.0;
+
+/// …and stays full while its fit spans this much. A remote gap takes the stretch between the
+/// points either side of it out of the pooled span, a point's spacing (half a second) or
+/// more; without the margin, gaps every few minutes would keep the window under
+/// [`SLOW_FULL_S`] for good. Gaps that take four seconds in all from its span leave it full.
+const SLOW_KEEP_S: f64 = CROSS_SLOW_S - 5.0;
 
 /// The relation's cross-rate windows, fed the same points and started over together.
 #[derive(Debug, Clone)]
@@ -35,6 +46,8 @@ pub(crate) struct CrossWindows {
     pub(crate) short: RateWindow,
     pub(crate) long: RateWindow,
     pub(crate) slow: RateWindow,
+    /// The slow window was full when last read ([`SLOW_FULL_S`], [`SLOW_KEEP_S`]).
+    slow_full: Cell<bool>,
 }
 
 /// A window that told a rate step.
@@ -57,6 +70,7 @@ impl CrossWindows {
             short: RateWindow::new(rate, CROSS_SHORT_S, CROSS_STEP_S),
             long: RateWindow::new(rate, CROSS_LONG_S, CROSS_STEP_S),
             slow: RateWindow::new(rate, CROSS_SLOW_S, SLOW_STEP_S),
+            slow_full: Cell::new(false),
         }
     }
 
@@ -67,19 +81,31 @@ impl CrossWindows {
         self.slow.push(sample, ns, breaks);
     }
 
+    /// The slow window's rate once it is full ([`SLOW_FULL_S`], then [`SLOW_KEEP_S`]).
+    fn slow_rate(&self) -> Option<ClockRate> {
+        let keep = if self.slow_full.get() {
+            SLOW_KEEP_S
+        } else {
+            SLOW_FULL_S
+        };
+        let slow = self.slow.rate().filter(|r| r.span_s >= keep);
+        self.slow_full.set(slow.is_some());
+        slow
+    }
+
     /// The first window whose rate the servo's `rate_ppm` lies beyond its bound from, among
     /// those `counts` (by its oldest point's stamp, ns) and on `spread`'s figure from before
     /// the window: the short, the long, then the slow one once full. The short and long
-    /// windows' bounds widen by the spread only while the slow one is full.
+    /// windows' bounds widen by the spread only while the slow one is full and counts.
     pub(super) fn told(
         &self,
         rate_ppm: f64,
         spread: &RelationSpread,
         counts: impl Fn(u64) -> bool,
     ) -> Option<Told> {
-        let slow = self.slow.rate().filter(|r| r.span_s >= SLOW_FULL_S);
-        let wide = slow.is_some();
-        let beyond = |w: &RateWindow, r: ac2_core::clock_rate::ClockRate, bound: f64, s| {
+        let slow = self.slow_rate();
+        let wide = slow.is_some() && self.slow.first().is_some_and(|(_, ns)| counts(ns));
+        let beyond = |w: &RateWindow, r: ClockRate, bound: f64, s| {
             let (_, first_ns) = w.first()?;
             (counts(first_ns) && (rate_ppm - r.ppm).abs() > bound).then_some(Told {
                 ppm: r.ppm,
@@ -106,5 +132,57 @@ impl CrossWindows {
         let r = slow?;
         let s = spread.before(r.span_s);
         beyond(&self.slow, r, s.slow_rate_bound_ppm(BOUND_PPM, r.span_s), s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RATE: f64 = 48_000.0;
+
+    /// Points every half second from `t` s to `end` s, a sample clock exactly on time, but
+    /// for half a second of frames lost every `gap_every` s from `t` on, which the next point
+    /// says; `each` runs after each point. Where it ended.
+    fn feed(
+        w: &mut CrossWindows,
+        mut t: f64,
+        end: f64,
+        gap_every: f64,
+        each: impl Fn(&CrossWindows, f64),
+    ) -> f64 {
+        let mut next_gap = t + gap_every;
+        while t < end {
+            let breaks = gap_every > 0.0 && t >= next_gap;
+            if breaks {
+                t += 0.5;
+                next_gap += gap_every;
+            }
+            w.push((t * RATE) as u64, (t * 1e9) as u64, breaks);
+            each(w, t);
+            t += 0.5;
+        }
+        t
+    }
+
+    /// Remote gaps of half a second every three minutes take one to two seconds each from
+    /// the slow window's pooled span, some 597 s with three or four in it: once full, it
+    /// stays full through them; a window that never spanned its whole does not become full.
+    #[test]
+    fn gaps_every_few_minutes_keep_a_full_slow_window_full() {
+        let mut w = CrossWindows::new(RATE);
+        let t = feed(&mut w, 0.0, 601.0, 0.0, |_, _| {});
+        assert!(w.slow_rate().is_some());
+        feed(&mut w, t, t + 1800.0, 180.0, |w, t| {
+            let span = w.slow.rate().map(|r| r.span_s);
+            assert!(w.slow_rate().is_some(), "{t}: {span:?}");
+        });
+        let span = w.slow.rate().expect("a rate").span_s;
+        assert!((SLOW_KEEP_S..SLOW_FULL_S).contains(&span), "{span}");
+
+        let mut fresh = CrossWindows::new(RATE);
+        feed(&mut fresh, 0.0, 1800.0, 180.0, |w, t| {
+            assert!(w.slow_rate().is_none(), "{t}");
+        });
     }
 }

@@ -142,3 +142,29 @@ fn a_swinging_relation_reacquires_on_no_swing_once_the_slow_window_is_full() {
         assert_eq!(s.report().reacquired, early, "seed {seed}");
     });
 }
+
+/// A re-acquire resets the servo but not the windows: for ten minutes the slow window spans
+/// the reset and does not count, so the short and long windows' bounds stay at 3 and 2 ppm.
+/// A 10 ppm step 100 s after a 20 ppm one was told (on a quiet first-hour relation, whose
+/// widened bounds would be 17.1 and 11.4 ppm) is told by them within a minute, once.
+#[test]
+fn a_10_ppm_step_100_s_after_a_reacquire_is_told_unwidened() {
+    per_seed(|seed| {
+        let mut s = Sim::quiet(seed);
+        assert_eq!(s.steps_over(1200, 0.0), 0);
+        let (told, _) = told_after(&mut s, 20.0, 60);
+        assert!(told.is_some(), "seed {seed}: the 20 ppm step not told");
+        s.steps_over(100, 0.0);
+        assert_eq!(s.report().reacquired, 1, "seed {seed}");
+        s.step(FROM_PPM + 30.0);
+        let n = (1..=60).find(|_| {
+            s.run_late(1.0, 0.0);
+            s.report().reacquired > 1
+        });
+        let n = n.unwrap_or_else(|| panic!("seed {seed}: the 10 ppm step not told"));
+        let span = s.t.told_span_s.expect("a window told it");
+        assert!(span <= 60.5, "seed {seed}: {n} s, {span} s");
+        s.steps_over(120, 0.0);
+        assert_eq!(s.report().reacquired, 2, "seed {seed}");
+    });
+}

@@ -239,10 +239,17 @@ impl RelationSpread {
         self.history.push(now, self.spread().s);
     }
 
-    /// A step was declared over the last [`DELAY`] stamps: their residuals hold it, not the
-    /// stamps' scatter, and only pass time.
+    /// A step was declared over the last [`DELAY`] stamps, or the phase broke (a gap on the
+    /// remote rig, a break or a move of this rig's own stamps, told seconds after it began):
+    /// their residuals may hold the jump, not the stamps' scatter, and only pass time.
     pub(super) fn stepped(&mut self) {
         self.delayed = [None; DELAY];
+    }
+
+    /// Stamps waiting to be figured.
+    #[cfg(test)]
+    pub(super) fn waiting(&self) -> usize {
+        self.delayed.iter().flatten().count()
     }
 
     /// Blocks set aside beyond the ceiling since the stream began.
