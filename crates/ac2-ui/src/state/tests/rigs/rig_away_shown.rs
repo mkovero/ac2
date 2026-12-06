@@ -165,13 +165,18 @@ fn a_layout_edit_out_on_a_rig_reached_twice_is_stored_by_the_rig_held() {
     found(&mut t, DelayPick::FirstArrival, ambiguous());
     to(&mut t, RIG, pupu_again());
     let r = key(&mut t, "N");
-    assert_eq!(layout_calls(&r).len(), 1, "{r:?}");
+    let out = layout_calls(&r);
+    let [(_, MeasId(1), Some(sent))] = out.as_slice() else {
+        panic!("{r:?}");
+    };
+    // In flight on the link closing, not answered: taken over, the same layout.
+    assert_eq!(t.st.rig.layout_queue.calls.len(), 1);
     let r = key(&mut t, "X");
     assert_eq!(t.st.active(), PUPU);
     assert_eq!(t.st.rigs().filter(|r| r.id == PUPU).count(), 1);
     let calls = layout_calls(&r);
     assert!(
-        matches!(calls.as_slice(), [(PUPU, MeasId(1), Some(_))]),
+        matches!(calls.as_slice(), [(PUPU, MeasId(1), Some(l))] if l == sent),
         "{r:?}"
     );
     let what = r

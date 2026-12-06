@@ -598,6 +598,8 @@ impl AppState {
         std::mem::swap(&mut self.rig, &mut self.others.background[i]);
         // A screen of the held rig's own made and not listed yet is on the screen kept for
         // it, which the screen up supersedes: set aside from there first.
+        // Its `up` is set only while it is shown, and it leaves the screen only by a switch,
+        // which keeps its screen: with `up`, a kept screen is there.
         let kept = self.others.screens.remove(&held);
         if let Some(mut s) = kept
             && self.rig.due.made.up.is_some()

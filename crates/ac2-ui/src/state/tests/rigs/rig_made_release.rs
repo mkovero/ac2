@@ -252,24 +252,105 @@ fn a_stack_screen_left_before_its_listing_lays_out_nothing() {
 }
 
 /// A meter made with no screen of its own (the panes up become its own), then those panes
-/// edited before it is listed: the edit is kept and stored once listed.
+/// edited before it is listed: with a pane picking it, the edit is kept and stored once
+/// listed; with none, they are no layout of its, as once listed, and stop being its own.
 #[test]
 fn an_edit_of_panes_made_own_before_the_listing_is_stored() {
+    for picked in [true, false] {
+        let mut t = two_mirrored();
+        pick(&mut t, RigRow::Rig(PUPU));
+        let a = meter(9, "First");
+        to(&mut t, PUPU, creation(Box::new(a.clone())));
+        assert_eq!(t.st.rig.choice.own_panes, Some(a.id));
+        if picked {
+            let f = t.st.layout.focus;
+            t.st.layout.view_mut(f).expect("the pane focused").meas = Some(a.id);
+        }
+        let r =
+            t.st.update(Msg::Key(Chord::parse("N").expect("N")), &t.keys);
+        assert!(layout_calls(&r).is_empty(), "{r:?}");
+        let panes = t.visible().len();
+        let r = to(&mut t, PUPU, mirror(pupu_with(&[&a])));
+        let calls = layout_calls(&r);
+        if picked {
+            let [(PUPU, id, Some(l))] = calls.as_slice() else {
+                panic!("{r:?}");
+            };
+            assert_eq!(*id, a.id);
+            assert_eq!(l.panes().len(), panes);
+        } else {
+            assert!(calls.is_empty(), "{r:?}");
+            assert_eq!(t.st.rig.choice.own_panes, None);
+        }
+        assert_eq!(t.st.rig.due.made, Default::default(), "picked {picked}");
+    }
+}
+
+/// A meter made on the rig shown, a walk split off its screen (the meter's set aside),
+/// then the meter's pane closed before it is listed: the panes left show only the walk,
+/// no layout of the meter's, so they are not its own and nothing is stored for it.
+#[test]
+fn a_made_screen_whose_pane_is_closed_before_its_listing_stores_nothing() {
     let mut t = two_mirrored();
     pick(&mut t, RigRow::Rig(PUPU));
     let a = meter(9, "First");
+    t.st.rig.due.pane_on_create = Some("First".into());
     to(&mut t, PUPU, creation(Box::new(a.clone())));
-    assert_eq!(t.st.rig.choice.own_panes, Some(a.id));
+    let w = super::super::walk::mains();
+    to(&mut t, PUPU, ConnEvent::WalkCreated(Box::new(w.clone())));
+    let p =
+        t.st.layout
+            .panes()
+            .into_iter()
+            .find(|p| t.st.layout.view(*p).and_then(|v| v.meas) == Some(a.id))
+            .expect("the meter's pane");
+    t.st.layout.focus = p;
     let r =
-        t.st.update(Msg::Key(Chord::parse("N").expect("N")), &t.keys);
+        t.st.update(Msg::Command(crate::keys::CommandId::ClosePane), &t.keys);
     assert!(layout_calls(&r).is_empty(), "{r:?}");
-    let panes = t.visible().len();
-    let r = to(&mut t, PUPU, mirror(pupu_with(&[&a])));
-    let calls = layout_calls(&r);
-    let [(PUPU, id, Some(l))] = calls.as_slice() else {
-        panic!("{r:?}");
-    };
-    assert_eq!(*id, a.id);
-    assert_eq!(l.panes().len(), panes);
+    assert_eq!(t.st.rig.choice.own_panes, None);
+    let mut s = pupu_with(&[&a]);
+    s.walks = vec![w];
+    let r = to(&mut t, PUPU, mirror(s));
+    assert!(
+        !layout_calls(&r).iter().any(|(_, id, _)| *id == a.id),
+        "{r:?}"
+    );
     assert_eq!(t.st.rig.due.made, Default::default());
+}
+
+/// A stack made on a blank screen (no pane opens for it until listed), then that screen
+/// split by the operator into two empty panes before the listing: it is no longer the
+/// screen the make left, and the listing lays nothing out on it.
+#[test]
+fn a_blank_screen_arranged_before_a_stack_is_listed_is_left_as_it_is() {
+    let mut t = two_mirrored();
+    pick(&mut t, RigRow::Rig(PUPU));
+    let id = t.st.layout.fresh_id();
+    let views = BTreeMap::from([(id, View::of(PaneKind::Transfer))]);
+    t.st.layout.install(PaneNode::Leaf(id), views, id);
+    t.st.rig.choice.own_panes = None;
+    let kind =
+        t.st.rig
+            .measurements()
+            .iter()
+            .find(|m| matches!(m.config.kind, MeasKind::Transfer { .. }))
+            .map(|m| m.config.kind.clone())
+            .expect("a transfer on pupu");
+    t.st.rig.due.stack_on_create = Some("Stacked".into());
+    let m = meas(9, "Stacked", kind);
+    to(&mut t, PUPU, creation(Box::new(m.clone())));
+    assert_eq!(t.visible().len(), 1, "no pane opens before the listing");
+    t.st.update(Msg::Command(crate::keys::CommandId::SplitPane), &t.keys);
+    assert_eq!(t.visible().len(), 2);
+    let before = (t.st.layout.root.clone(), t.st.layout.views.clone());
+    let r = to(&mut t, PUPU, mirror(pupu_with(&[&m])));
+    assert!(
+        !layout_calls(&r).iter().any(|(_, id, _)| *id == m.id),
+        "{r:?}"
+    );
+    assert_eq!(
+        (t.st.layout.root.clone(), t.st.layout.views.clone()),
+        before
+    );
 }

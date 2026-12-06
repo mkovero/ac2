@@ -119,6 +119,9 @@ pub(crate) struct MadeDue {
     /// The measurement made without a screen of its own, the panes up become its own: an
     /// edit of them before it is listed is kept as its store.
     pub(super) own: Option<Made>,
+    /// The screen as a stack made on a blank one left it (no pane opens for it until
+    /// listed): laid out at the listing only if still exactly so.
+    pub(super) blank: Option<PaneLayout>,
 }
 
 impl MadeDue {
@@ -165,6 +168,7 @@ impl MadeDue {
             at: moved(m.at),
             ..m
         });
+        self.blank = other.blank;
         self.own = other.own.map(|m| Made {
             at: moved(m.at),
             ..m
@@ -206,7 +210,15 @@ impl AppState {
             self.open_new(made.meas, kind, view, made.stack);
             self.rig.due.made.up = Some(made);
             self.rig.due.made.own = None;
+            let shows = self.layout.panes().into_iter().any(|p| {
+                self.layout
+                    .view(p)
+                    .is_some_and(|v| v.meas == Some(made.meas))
+            });
+            self.rig.due.made.blank = (made.stack && !shows).then(|| self.pane_layout());
         } else {
+            // One made before without a screen loses its panes to this one: an edit of them
+            // is already kept as its store, and no other can be made its own.
             self.rig.due.made.own = Some(made);
         }
         self.tree_reveal = true;
@@ -217,6 +229,7 @@ impl AppState {
     /// else: as it is now, its own panes, sent once listed. A screen the operator put
     /// something else on, or closed its panes on, is no longer its screen: nothing is kept.
     pub(super) fn set_aside_made_up(&mut self) {
+        self.rig.due.made.blank = None;
         let Some(m) = self.rig.due.made.up.take() else {
             return;
         };
@@ -241,8 +254,16 @@ impl AppState {
 
     /// An edit of the own panes of measurement `meas`, made and not listed yet: nothing to
     /// store on yet, so kept as its store, the newest only. The screen of its own up is
-    /// stored when listed anyway.
+    /// stored when listed anyway. Panes none of which shows it are no layout of its, as
+    /// once listed ([`Self::store_layout`]): not its own panes any more, nothing kept.
     pub(super) fn keep_unlisted_edit(&mut self, meas: MeasId) {
+        if !self.made_on_screen(meas) {
+            if self.rig.choice.own_panes == Some(meas) {
+                self.rig.choice.own_panes = None;
+            }
+            self.rig.due.made.stores.retain(|s| s.meas != meas);
+            return;
+        }
         let due = &self.rig.due.made;
         if due.up.is_some_and(|m| m.meas == meas) {
             return;
@@ -287,17 +308,25 @@ impl AppState {
                 .partition(|s| self.meas(s.meas).is_some());
         self.rig.due.made.stores = waiting;
         for s in listed {
-            self.store_given(s.meas, s.layout, out);
+            if shows(&s.layout, s.meas) {
+                self.store_given(s.meas, s.layout, out);
+            }
         }
         if let Some(m) = self.rig.due.made.up
             && self.meas(m.meas).is_some()
         {
             self.rig.due.made.up = None;
             // A screen the operator has since put something else on is not its screen. A
-            // stack made on a blank screen opens no pane until listed: still blank, it is.
-            let blank = m.stack
-                && self.rig.choice.own_panes == Some(m.meas)
-                && self.layout.views.values().all(|v| !v.has_content());
+            // stack made on a blank screen opens no pane until listed: the screen as the
+            // make left it is still its.
+            let blank = self
+                .rig
+                .due
+                .made
+                .blank
+                .take()
+                .is_some_and(|l| l == self.pane_layout())
+                && self.rig.choice.own_panes == Some(m.meas);
             if blank || self.made_on_screen(m.meas) {
                 if m.stack {
                     self.stack_created(m.meas);
@@ -372,6 +401,9 @@ impl AppState {
                 *slot = None;
             }
         }
+        if due.up.is_none() {
+            due.blank = None;
+        }
         if let Some(id) = self.rig.pending.select
             && !meas.contains(&id)
             && !self.rig.due.made.has(id)
@@ -379,4 +411,18 @@ impl AppState {
             self.rig.pending.select = None;
         }
     }
+}
+
+/// Layout `l` holds measurement `meas` of its own rig: some pane's meter or lead curve.
+fn shows(l: &PaneLayout, meas: MeasId) -> bool {
+    use ac2_proto::model::layout::{PaneContent, RigRef};
+    l.panes().iter().any(|p| match &p.content {
+        PaneContent::Meter {
+            rig: RigRef::ThisRig,
+            meas: m,
+        } => *m == meas,
+        c => c
+            .lead()
+            .is_some_and(|e| e.rig == RigRef::ThisRig && e.what.meas() == Some(meas)),
+    })
 }
