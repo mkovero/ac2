@@ -7,7 +7,9 @@
 //! puts that system time on this rig's sample index, the quantity the joined feed measures
 //! per audio block ([`local_at`] for both); the cross-rig rate is fitted over the same 60 s
 //! and 40 s windows and judged by the same judge. Only the feed differs, so the relation is
-//! there whether or not any audio streams.
+//! there whether or not any audio streams. The bounds the windows are judged by widen by the
+//! marks' own spread ([`super::standing_spread`]): their stamps swing with both hosts' wake
+//! latency.
 //!
 //! Either rig's new incarnation or reopened stream starts the windows again: a sample index
 //! then means something new. A hole in the marks themselves (by their own sample index and
@@ -29,6 +31,7 @@ use ac2_proto::frame::{FrameStamp, SourceLevelsFrame};
 use ac2_proto::units::{DaemonIncarnation, StreamEpoch};
 
 use super::join::{CROSS_LONG_S, CROSS_SHORT_S, CROSS_STEP_S};
+use super::standing_spread::{MarkSpread, WindowSpread};
 use crate::jobs::meters::source_period;
 
 /// A mark waits up to one `source/levels` period for its frame beside the link offset's
@@ -151,6 +154,8 @@ pub(crate) struct StandingReport {
     pub(crate) other_rate: Option<(u32, u32)>,
     /// The other rig's newest frame, while frames come.
     pub(crate) levels: Option<Arc<SourceLevelsFrame>>,
+    /// The marks' spread each window is judged by.
+    pub(crate) spread: WindowSpread,
 }
 
 /// The run both sample indices belong to: either side's new one starts the windows again.
@@ -182,6 +187,7 @@ pub(crate) struct StandingFeed {
     other_rate: Option<(u32, u32)>,
     no_local: bool,
     levels: Option<Arc<SourceLevelsFrame>>,
+    spread: MarkSpread,
 }
 
 impl Default for StandingFeed {
@@ -218,6 +224,7 @@ impl StandingFeed {
             other_rate: None,
             no_local: false,
             levels: None,
+            spread: MarkSpread::new(),
         }
     }
 
@@ -243,6 +250,7 @@ impl StandingFeed {
             last: None,
         };
         self.minute_from = None;
+        self.spread.restart();
     }
 
     /// One frame of the other rig as received at `now`, stamped `stamp`; `local`: this
@@ -323,6 +331,7 @@ impl StandingFeed {
         let ns = (at * 1e9 / rate) as u64;
         self.long.push(mark.sample.0, ns, broke);
         self.short.push(mark.sample.0, ns, broke);
+        self.spread.mark(mark.sample.0, ns, local.rate, broke, now);
         self.since.get_or_insert(now);
         self.last_mark = Some(now);
         self.minute(mark.sample.0, rate);
@@ -401,6 +410,7 @@ impl StandingFeed {
             absent,
             other_rate: self.other_rate.filter(|_| fresh(self.last_frame)),
             levels: self.levels.clone().filter(|_| fresh(self.last_frame)),
+            spread: self.spread.windows(CROSS_LONG_S, CROSS_SHORT_S),
         }
     }
 }

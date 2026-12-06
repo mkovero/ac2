@@ -7,7 +7,7 @@ use ac2_proto::model::{
 };
 use ac2_proto::units::{Rev, RigId, SampleIndex, Seconds, WallNs};
 
-use super::super::peer_clock::Evidence;
+use super::super::peer_clock::{CrossBounds, Evidence};
 use super::super::standing_verdict::{
     HOLD_MINUTES, LINE_SETTLED, Reading, Shown, StandingWatch, late,
 };
@@ -197,6 +197,7 @@ impl Rigs {
             capture_stamps: true,
             long: fed.and_then(|r| r.long),
             short: fed.and_then(|r| r.short),
+            bounds: CrossBounds::FIXED,
             streaming_for: fed.and_then(|r| r.marks_for),
             disagree: fed.and_then(|r| r.ahead),
             agree_again: false,
@@ -925,6 +926,7 @@ fn the_marks_counted_begin_again_after_a_spell_the_judge_cannot_tell_from() {
             capture_stamps: true,
             long: Some((0.1, 60.0)),
             short: Some((0.1, 40.0)),
+            bounds: CrossBounds::FIXED,
             streaming_for: Some(s(t)),
             disagree: None,
             agree_again: false,

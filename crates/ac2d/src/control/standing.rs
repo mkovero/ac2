@@ -9,8 +9,9 @@ use ac2_proto::model::{
 };
 use ac2_proto::units::{RigId, Seconds, WallNs};
 
-use crate::remote::peer_clock::{Evidence, same_kind};
+use crate::remote::peer_clock::{CrossBounds, Evidence, same_kind};
 use crate::remote::standing::Absent;
+use crate::remote::standing_spread::WindowSpread;
 use crate::remote::standing_verdict::{Shown, StandingWatch, late};
 use crate::util::wall_ns;
 
@@ -73,6 +74,9 @@ impl Control {
                         .is_none_or(|s| s.capture_stamps),
                 long: fed.and_then(|r| r.long),
                 short: fed.and_then(|r| r.short),
+                bounds: CrossBounds::widened(
+                    report.map_or_else(WindowSpread::unmeasured, |r| r.spread),
+                ),
                 streaming_for: fed.and_then(|r| r.marks_for),
                 disagree: fed.and_then(|r| r.ahead),
                 agree_again: false,
@@ -138,12 +142,15 @@ fn log_raw(name: &str, shown: &Shown) {
         } else {
             String::new()
         };
-        tracing::info!("clocks with {name} from levels, judged before the hold: {raw:?}{held}");
+        tracing::info!(
+            "clocks with {name} from levels, judged before the hold: {raw:?}{held}; {}",
+            shown.bounds.text()
+        );
     }
     if let Some(c) = &shown.closed {
-        let cross = c
-            .cross
-            .map_or("too thin to fit".into(), |p| format!("{p:+.2} ppm"));
+        let cross = c.cross.map_or("too thin to fit".into(), |p| {
+            format!("{p:+.2} ppm (bound ±{:.2} ppm)", c.bound)
+        });
         let lines: Vec<String> = c
             .lines
             .iter()

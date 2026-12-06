@@ -6,15 +6,22 @@
 //! crystal within 40 s without tripping on a locked pair's short windows. A relation that
 //! went *not locked* holds until a minute clean, so a rate wandering about the bound reads
 //! as the problem it is rather than flickering.
+//!
+//! The standing feed's marks carry both hosts' wake latency, which on some hosts changes
+//! level for tens of seconds about hourly; a level change inside a window tilts its fit. Its
+//! bounds widen by what a level change within the marks' measured spread can put on each
+//! window ([`CrossBounds::widened`]); the joined feed's stay as above.
 
 use std::time::Duration;
 
+use ac2_core::stamp_spread::rate_bound_ppm;
 use ac2_proto::model::{
     CantTellReason, ClockBasis, Clocks, NotLockedReason, PeerClock, PeerRelation, SampleClock,
     SystemClock,
 };
 use ac2_proto::units::{RigId, Seconds, WallNs};
 
+use super::standing_spread::WindowSpread;
 use super::track::TrackReport;
 use super::tracked::{tracked_relation, tracking_of};
 
@@ -22,10 +29,56 @@ use super::tracked::{tracked_relation, tracking_of};
 pub(crate) const BOUND_PPM: f64 = 2.0;
 /// The cross-rig rate over the short window.
 pub(crate) const SHORT_BOUND_PPM: f64 = 3.0;
-const LONG_S: f64 = 60.0;
-const SHORT_S: f64 = 40.0;
+pub(crate) const LONG_S: f64 = 60.0;
+pub(crate) const SHORT_S: f64 = 40.0;
 /// Stream needed before the windows can say anything, and clean time to leave not locked.
 const SETTLE: Duration = Duration::from_secs(60);
+
+/// The bounds, ppm, the cross-rig rate over the short and the long window is judged by.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct CrossBounds {
+    pub(crate) short_ppm: f64,
+    pub(crate) long_ppm: f64,
+    /// The spread that widened them; `None`: unwidened.
+    pub(crate) spread: Option<WindowSpread>,
+}
+
+impl CrossBounds {
+    /// [`SHORT_BOUND_PPM`] and [`BOUND_PPM`] as they stand: the joined feed's. Its relation's
+    /// spread widens the clock servo's re-acquire bounds (`track_spread`), not this judge's.
+    pub(crate) const FIXED: Self = Self {
+        short_ppm: SHORT_BOUND_PPM,
+        long_ppm: BOUND_PPM,
+        spread: None,
+    };
+
+    /// Widened by what a level change the marks' spread covers can put on each window's fit.
+    pub(crate) fn widened(spread: WindowSpread) -> Self {
+        Self {
+            short_ppm: rate_bound_ppm(SHORT_BOUND_PPM, spread.short_s, SHORT_S),
+            long_ppm: rate_bound_ppm(BOUND_PPM, spread.long_s, LONG_S),
+            spread: Some(spread),
+        }
+    }
+
+    /// The spread is not yet measured: the bounds are widened by the start value, and a
+    /// window beyond the unwidened bound is not agreement either (see [`judge`]).
+    fn unmeasured(self) -> bool {
+        self.spread.is_some_and(|s| !s.measured)
+    }
+
+    /// For the log: the bounds and what widened them.
+    pub(crate) fn text(self) -> String {
+        let bounds = format!(
+            "bounds ±{:.2} ppm over {SHORT_S:.0} s, ±{:.2} ppm over {LONG_S:.0} s",
+            self.short_ppm, self.long_ppm
+        );
+        match self.spread {
+            Some(s) => format!("{bounds} ({})", s.text()),
+            None => bounds,
+        }
+    }
+}
 
 /// What the relation is judged from.
 pub(crate) struct Evidence<'a> {
@@ -36,6 +89,8 @@ pub(crate) struct Evidence<'a> {
     /// The cross-rig rate over the long and the short window: (ppm, span s).
     pub(crate) long: Option<(f64, f64)>,
     pub(crate) short: Option<(f64, f64)>,
+    /// What each window is judged by.
+    pub(crate) bounds: CrossBounds,
     /// Audio has streamed this long since it started or re-anchored.
     pub(crate) streaming_for: Option<Duration>,
     /// The system-time anchor fell outside the link offset: the clocks disagree by this, s.
@@ -165,8 +220,9 @@ pub(crate) fn judge(e: &Evidence<'_>) -> PeerRelation {
             };
         }
     }
+    let b = e.bounds;
     if let Some((ppm, _)) = e.short
-        && ppm.abs() > SHORT_BOUND_PPM
+        && ppm.abs() > b.short_ppm
     {
         return PeerRelation::NotLocked {
             reason: NotLockedReason::CrossRate {
@@ -176,7 +232,7 @@ pub(crate) fn judge(e: &Evidence<'_>) -> PeerRelation {
         };
     }
     if let Some((ppm, _)) = e.long
-        && ppm.abs() > BOUND_PPM
+        && ppm.abs() > b.long_ppm
     {
         return PeerRelation::NotLocked {
             reason: NotLockedReason::CrossRate {
@@ -186,6 +242,17 @@ pub(crate) fn judge(e: &Evidence<'_>) -> PeerRelation {
         };
     }
     if streaming < SETTLE || e.long.is_none() || lines.iter().any(|(_, l)| l.is_none()) {
+        return PeerRelation::Measuring;
+    }
+    // Before the marks' spread is measured the start value widens the bounds as far as the
+    // widest swing measured on any host: a pair a few ppm apart reads within them. Such a
+    // window is not agreement either until the spread says how far this relation's swings
+    // reach.
+    let beyond_unwidened =
+        |w: Option<(f64, f64)>, base: f64| w.is_some_and(|(p, _)| p.abs() > base);
+    if b.unmeasured()
+        && (beyond_unwidened(e.short, SHORT_BOUND_PPM) || beyond_unwidened(e.long, BOUND_PPM))
+    {
         return PeerRelation::Measuring;
     }
     PeerRelation::Agree
@@ -295,6 +362,7 @@ mod tests {
             capture_stamps: true,
             long: long.map(|p| (p, 60.0)),
             short: long.map(|p| (p, 40.0)),
+            bounds: CrossBounds::FIXED,
             streaming_for: Some(Duration::from_secs(secs)),
             disagree: None,
             agree_again: false,
@@ -343,6 +411,45 @@ mod tests {
             judge(&ev(&a, &b, Some(3.5), 41)),
             PeerRelation::NotLocked { .. }
         ));
+    }
+
+    /// The standing windows are judged by bounds widened by the marks' spread; before the
+    /// spread is measured a window beyond the unwidened rule is neither agreement nor apart.
+    #[test]
+    fn widened_bounds_judge_the_windows_and_an_unmeasured_spread_withholds_agreement() {
+        let (a, b) = (clocks(SYNCED, Some(0.0)), clocks(SYNCED, Some(0.0)));
+        let bounds = CrossBounds::widened(WindowSpread {
+            long_s: 60e-6,
+            short_s: 50e-6,
+            measured: true,
+        });
+        assert!(bounds.long_ppm > BOUND_PPM && bounds.short_ppm > SHORT_BOUND_PPM);
+        let judged = |long: f64, short: f64, bounds: CrossBounds| {
+            let mut e = ev(&a, &b, None, 61);
+            e.long = Some((long, 60.0));
+            e.short = Some((short, 40.0));
+            e.bounds = bounds;
+            judge(&e)
+        };
+        let (l, s) = (bounds.long_ppm, bounds.short_ppm);
+        assert_eq!(judged(l - 0.01, s - 0.01, bounds), PeerRelation::Agree);
+        let over = |r: PeerRelation| match r {
+            PeerRelation::NotLocked {
+                reason: NotLockedReason::CrossRate { over, .. },
+            } => over.0,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(over(judged(l + 0.01, s - 0.01, bounds)), LONG_S);
+        assert_eq!(over(judged(l - 0.01, s + 0.01, bounds)), SHORT_S);
+        let unmeasured = CrossBounds::widened(WindowSpread::unmeasured());
+        assert!(unmeasured.long_ppm > l);
+        assert_eq!(judged(1.0, 1.0, unmeasured), PeerRelation::Agree);
+        assert_eq!(judged(2.5, 1.0, unmeasured), PeerRelation::Measuring);
+        assert_eq!(judged(1.0, 3.5, unmeasured), PeerRelation::Measuring);
+        assert_eq!(
+            over(judged(unmeasured.long_ppm + 0.01, 1.0, unmeasured)),
+            LONG_S
+        );
     }
 
     #[test]

@@ -18,9 +18,11 @@
 //!
 //! Each minute keeps both of its facts: the cross-rig figure it closed at, and the worst
 //! either rig's own line read while it was open, of the lines stated a whole window
-//! ([`LINE_SETTLED`]). It is beyond when either is beyond
-//! [`BOUND_PPM`]; a count begins at a minute beyond and ends at two minutes in a row with
-//! both below [`ENTER_PPM`], or at ten all within the rule: the gap between the two bounds
+//! ([`LINE_SETTLED`]). It is beyond when either is beyond the rule: [`BOUND_PPM`] for a line,
+//! for the cross-rig figure the long window's bound widened by the marks' spread as it stood
+//! when the minute closed (`peer_clock::CrossBounds`), with [`ENTER_PPM`]'s margin the same
+//! share of it; a count begins at a minute beyond and ends at two minutes in a row with
+//! both within the margin, or at ten all within the rule: the gap between the two bounds
 //! keeps a figure that sits at the rule from leaving and re-entering agreement every
 //! minute. Counts that keep starting ([`FLAP_COUNTS`] within [`FLAP_WINDOW`]) are a figure
 //! wandering across the rule: *not steady* in place of agreement until a quiet window.
@@ -45,7 +47,7 @@ use std::time::Duration;
 use ac2_proto::model::{CantTellReason, MinuteCount, NotLockedReason, PeerRelation};
 use ac2_proto::units::{RigId, Seconds, WallNs};
 
-use super::peer_clock::{BOUND_PPM, Evidence, judge, own_line, same_kind};
+use super::peer_clock::{BOUND_PPM, CrossBounds, Evidence, judge, own_line, same_kind};
 use super::standing::{Minutes, StandingReport};
 use super::{MAX_LINK_OFFSET_S, link_offset};
 use crate::capture_clock::WINDOW_S;
@@ -61,6 +63,10 @@ pub(crate) const HOLD_MINUTES: usize = 10;
 /// A count ends at two minutes in a row below this, ppm: below the rule by a margin, so a
 /// figure that sits at the rule counts on rather than flipping in and out.
 pub(crate) const ENTER_PPM: f64 = 1.8;
+/// The cross-rig figure's margin is the same share of its bound, widened or not: the gap
+/// keeps a figure at the rule from flipping, and a widened rule's figures move by as much
+/// more as the swings that widened it.
+const ENTER_SHARE: f64 = ENTER_PPM / BOUND_PPM;
 /// Agreeing reports in a row that give agreement between closes: one report's windows can
 /// agree for a moment while sliding past a minute that did not.
 pub(crate) const AGREE_REPORTS: u32 = 3;
@@ -122,17 +128,19 @@ pub(crate) struct Line {
     pub(crate) ppm: f64,
 }
 
-/// A closed minute: the cross-rig figure it closed at (hundredths, as shown), and the worst
-/// own line read while it was open.
+/// A closed minute: the cross-rig figure it closed at (hundredths, as shown), the worst own
+/// line read while it was open, and the bound its cross-rig figure was judged by (ppm): kept,
+/// so a spread that moves later does not judge a closed minute again.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Minute {
     cross: f64,
     line: Option<Line>,
+    bound: f64,
 }
 
 impl Minute {
     fn cross_beyond(self) -> bool {
-        self.cross.abs() > BOUND_PPM
+        self.cross.abs() > self.bound
     }
 
     fn line_beyond(self) -> Option<Line> {
@@ -144,7 +152,8 @@ impl Minute {
     }
 
     fn settled(self) -> bool {
-        self.cross.abs() < ENTER_PPM && self.line.is_none_or(|l| l.ppm.abs() < ENTER_PPM)
+        self.cross.abs() < ENTER_SHARE * self.bound
+            && self.line.is_none_or(|l| l.ppm.abs() < ENTER_PPM)
     }
 
     /// Why a minute beyond the rule is: the cross-rig figure first, the two clocks' own
@@ -267,6 +276,8 @@ pub(super) struct Input {
     pub(super) line: Option<Line>,
     /// A line stated for less than that reads beyond the rule now.
     pub(super) young_beyond: bool,
+    /// The long window's bound now, ppm.
+    pub(super) bound: f64,
     /// Time since the daemon's start.
     pub(super) now: Duration,
 }
@@ -290,9 +301,11 @@ pub(super) struct Hold {
     /// Since the count began, the newest [`HOLD_MINUTES`]; empty: not counting.
     count: VecDeque<Minute>,
     wait: Wait,
-    /// What was shown, and its figure (ppm, span s).
+    /// What was shown, and its figure (ppm, span s) with the bound it is judged by (ppm):
+    /// a closed minute's own, else the live window's then.
     shown: PeerRelation,
     figure: Option<(f64, f64)>,
+    figure_bound: f64,
     /// The worst own line while the open minute was open.
     worst: Option<Line>,
     /// A young own line read beyond the rule while the open minute was open.
@@ -319,6 +332,7 @@ impl Default for Hold {
             wait: Wait::Nothing,
             shown: PeerRelation::Measuring,
             figure: None,
+            figure_bound: BOUND_PPM,
             worst: None,
             young: false,
             classed: None,
@@ -341,6 +355,7 @@ impl Hold {
             live,
             line,
             young_beyond,
+            bound,
             now,
         } = input;
         self.forget(now);
@@ -396,17 +411,19 @@ impl Hold {
                         Minute {
                             cross,
                             line: self.worst,
+                            bound,
                         }
                         .within()
                     });
                 if self.wait == Wait::Discard || unclassed {
                     self.last = None;
                 } else {
-                    self.close(p, now);
+                    self.close(p, bound, now);
                 }
                 self.classed = Some(self.wait != Wait::Discard && p.is_some() && !unclassed);
                 self.wait = Wait::Nothing;
                 self.figure = p.map(|p| (p, MINUTE_S));
+                self.figure_bound = bound;
                 self.worst = None;
                 self.young = false;
                 self.open_from = None;
@@ -430,9 +447,12 @@ impl Hold {
             && (p - was).abs() > FIGURE_STEP
         {
             self.figure = Some((hundredths(p), span.round()));
+            self.figure_bound = bound;
         }
         let open = *self.open_from.get_or_insert(now);
-        let figure_within = self.figure.is_some_and(|(p, _)| p.abs() <= BOUND_PPM);
+        let figure_within = self
+            .figure
+            .is_some_and(|(p, _)| p.abs() <= self.figure_bound);
         let shown = if self.gapped && now.saturating_sub(open) >= BREAKING {
             PeerRelation::CantTell {
                 reason: CantTellReason::MarksKeepBreaking,
@@ -489,9 +509,9 @@ impl Hold {
         self.gapped = false;
     }
 
-    /// A minute closed at `cross` (`None`: thin) at `now`, with the worst own line while it
-    /// was open.
-    fn close(&mut self, cross: Option<f64>, now: Duration) {
+    /// A minute closed at `cross` (`None`: thin) judged by `bound` at `now`, with the worst
+    /// own line while it was open.
+    fn close(&mut self, cross: Option<f64>, bound: f64, now: Duration) {
         let Some(cross) = cross else {
             // A minute too thin to fit breaks the run.
             self.last = None;
@@ -501,6 +521,7 @@ impl Hold {
         let minute = Minute {
             cross,
             line: self.worst,
+            bound,
         };
         if minute.settled() && self.last.is_some_and(Minute::settled) {
             self.count.clear();
@@ -678,6 +699,8 @@ pub(crate) struct Shown {
     pub(crate) raw_changed: Option<(PeerRelation, u32)>,
     /// A minute that closed at this report.
     pub(crate) closed: Option<Closed>,
+    /// The bounds the judge used, for the log.
+    pub(crate) bounds: CrossBounds,
 }
 
 /// A rig's own line as read, ppm, and whether it was stated for less than
@@ -694,6 +717,8 @@ pub(crate) struct Reading {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Closed {
     pub(crate) cross: Option<f64>,
+    /// The bound the minute was judged by, ppm.
+    pub(crate) bound: f64,
     pub(crate) lines: Vec<Reading>,
     pub(crate) classed: bool,
     pub(crate) raw: PeerRelation,
@@ -832,12 +857,14 @@ impl StandingWatch {
             live: e.long,
             line,
             young_beyond,
+            bound: e.bounds.long_ppm,
             now,
         };
         let relation = self.hold.step(input);
         let closed = match event {
             Event::Close(cross) => Some(Closed {
                 cross: cross.map(hundredths),
+                bound: e.bounds.long_ppm,
                 lines: std::mem::take(&mut self.readings),
                 classed: self.hold.classed == Some(true),
                 raw: judged,
@@ -875,6 +902,7 @@ impl StandingWatch {
             marks_since: counted.and(self.since),
             raw_changed,
             closed,
+            bounds: e.bounds,
         }
     }
 }

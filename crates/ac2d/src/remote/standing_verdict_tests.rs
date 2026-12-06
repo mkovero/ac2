@@ -17,6 +17,7 @@ fn aged(least_age: f64) -> StandingReport {
         absent: None,
         other_rate: None,
         levels: None,
+        spread: super::super::standing_spread::WindowSpread::unmeasured(),
     }
 }
 
@@ -157,6 +158,7 @@ fn input(raw: Raw, event: Event, live: Option<(f64, f64)>) -> Input {
         live,
         line: None,
         young_beyond: false,
+        bound: BOUND_PPM,
         now: Duration::ZERO,
     }
 }
@@ -667,6 +669,22 @@ fn the_rule_and_the_margin_are_where_they_say() {
         last(&[own(2.5, 0.3), own(1.79, 0.3), own(1.81, 0.3)]),
         "M 1/3"
     );
+}
+
+/// A widened rule: a minute is judged by the bound it closed under, its margin the same share
+/// of that bound, and a closed minute is not judged again when the bound moves.
+#[test]
+fn a_widened_rule_scales_its_margin_and_a_closed_minute_keeps_its_bound() {
+    let by = |bound: f64, i: Input| Input { bound, ..i };
+    // 6.00 within a 6 ppm rule, 6.01 beyond; the margin is 5.40.
+    assert_eq!(last(&[by(6.0, agree(0.3)), by(6.0, agree(6.0))]), "A");
+    assert_eq!(last(&[by(6.0, agree(0.3)), by(6.0, apart(6.01))]), "M 1/1");
+    let after = |p: f64| [by(6.0, apart(6.5)), by(6.0, agree(p)), by(6.0, agree(p))];
+    assert_eq!(last(&after(5.39)), "A");
+    assert_eq!(last(&after(5.41)), "M 1/3");
+    // Closed at 5 ppm under a 6 ppm rule: still agreeing once the rule narrows to 2.
+    let mut r = Run::from(&[by(6.0, agree(0.3)), by(6.0, agree(5.0))]);
+    assert_eq!(r.step(by(2.0, tick(Raw::Agree, Some((5.0, 60.0))))), "A");
 }
 
 #[test]

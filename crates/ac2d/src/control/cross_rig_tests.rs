@@ -11,7 +11,7 @@ use ac2_proto::model::{
 use ac2_proto::units::{RigId, Seconds, WallNs};
 
 use super::*;
-use crate::remote::peer_clock::{Evidence, PeerClockWatch};
+use crate::remote::peer_clock::{CrossBounds, Evidence, PeerClockWatch};
 
 const SYNCED: SystemClock = SystemClock::Synced { maxerror_us: 100 };
 
@@ -94,6 +94,7 @@ impl Sim {
             capture_stamps: true,
             long: self.window(60),
             short: self.window(40),
+            bounds: CrossBounds::FIXED,
             streaming_for: Some(Duration::from_secs(self.t - self.stream_from)),
             disagree: None,
             agree_again: false,
@@ -322,6 +323,7 @@ fn a_source_without_capture_stamps_cannot_tell() {
         capture_stamps: false,
         long: s.window(60),
         short: s.window(40),
+        bounds: CrossBounds::FIXED,
         streaming_for: Some(Duration::from_secs(100)),
         disagree: None,
         agree_again: false,
