@@ -245,8 +245,8 @@ fn the_hourly_words_name_spread_bound_and_what_cannot_be_told() {
     assert_eq!(
         own.hour_text(),
         "; capture stamps against the frame count: spread not yet measured, taken as ±150 µs, \
-         breaks told beyond ±1200 µs, 0 break(s) this hour, so a single lost period (0.67 ms) \
-         is below what this stream can tell"
+         breaks told beyond ±1200 µs from 10 s into the stream, 0 break(s) this hour, so a \
+         single lost period (0.67 ms) is below what this stream can tell"
     );
     let mut own = OwnStamps::new(48_000.0, 256);
     own.stamped_hour = true;

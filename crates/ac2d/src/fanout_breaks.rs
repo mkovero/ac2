@@ -256,7 +256,7 @@ impl OwnStamps {
         }
         let bound = self.local.bound_s();
         let mut out = format!(
-            "; capture stamps against the frame count: {}, breaks told beyond ±{:.0} µs, {} break(s) this hour",
+            "; capture stamps against the frame count: {}, breaks told beyond ±{:.0} µs from {SETTLE_S} s into the stream, {} break(s) this hour",
             self.spread_text(),
             bound * 1e6,
             std::mem::take(&mut self.told_hour)
