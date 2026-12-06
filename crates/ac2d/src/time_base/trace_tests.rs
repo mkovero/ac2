@@ -117,7 +117,7 @@ fn run(flipped: bool) -> (String, String) {
         // The wake a period and a little after the capture.
         *world.t.lock().expect("held") = t + 0.0057;
         later = later.or(trace.block_text(&b));
-        if tb.tick()
+        if tb.tick(String::new)
             && let Some(m) = trace.time_base(|d| tb.trace(d))
         {
             tb.stamp_miss(m);

@@ -225,6 +225,15 @@ pub enum FakeFault {
         /// The step, ns (positive: the system clock jumps ahead).
         ns: i64,
     },
+    /// From the first frame of block `at_block` the capture stamps read `ns` later against
+    /// the frame count, with no flag and no gap in the index: an audio server that lost
+    /// whole periods without saying so, or a step of the host's stamp clock. Steps add up.
+    CaptureStampStep {
+        /// Callback number (0-based).
+        at_block: u64,
+        /// The move, ns (positive: the stamps later).
+        ns: i64,
+    },
 }
 
 /// Fake device settings.
@@ -593,9 +602,22 @@ impl FakeConfig {
     }
 
     /// The capture stamp of the block whose first frame is `frames` after the stream's
-    /// start: host time, off by the start-up error while it lasts.
+    /// start: host time, moved by every [`FakeFault::CaptureStampStep`] so far, off by the
+    /// start-up error while it lasts.
     pub(super) fn capture_ns(&self, frames: u64) -> u64 {
-        let host = self.host_ns(frames);
+        let moved: i64 = self
+            .faults
+            .iter()
+            .map(|f| match *f {
+                FakeFault::CaptureStampStep { at_block, ns }
+                    if self.block_frame(at_block) <= frames =>
+                {
+                    ns
+                }
+                _ => 0,
+            })
+            .sum();
+        let host = self.host_ns(frames).saturating_add_signed(moved);
         let Some(e) = self.start_stamp_error else {
             return host;
         };

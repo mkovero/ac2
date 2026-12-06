@@ -118,8 +118,9 @@ impl TimeBase {
     }
 
     /// Called on every fan-out wake: reads D ten times a second, and once a second the
-    /// stamp clock beside both clocks too; whether it read the once-a-second set.
-    pub(crate) fn tick(&mut self) -> bool {
+    /// stamp clock beside both clocks too; whether it read the once-a-second set. `own`
+    /// gives the words the hourly row ends with on the stream's own capture stamps.
+    pub(crate) fn tick(&mut self, own: impl FnOnce() -> String) -> bool {
         let Some(c) = &self.clocks else {
             return false;
         };
@@ -177,7 +178,7 @@ impl TimeBase {
                 self.runs.drifts(),
                 first,
             );
-            tracing::info!("{row}");
+            tracing::info!("{row}{}", own());
         }
         true
     }

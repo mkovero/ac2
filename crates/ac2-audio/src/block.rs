@@ -34,7 +34,8 @@ impl BlockFlags {
     /// block late; consumers should treat the preceding block as suspect too.
     pub const XRUN: Self = Self(1 << 1);
     /// The sample index does not continue the previous block (exact or estimated gap, or a
-    /// counter that went backwards).
+    /// counter that went backwards), or, with [`BlockFlags::STAMPS_MOVED`], the index
+    /// continues but the capture stamps say the audio did not.
     pub const DISCONTINUITY: Self = Self(1 << 2);
     /// One or more blocks were dropped because the consumer fell behind.
     pub const OVERFLOW: Self = Self(1 << 3);
@@ -43,19 +44,26 @@ impl BlockFlags {
     /// The size of the gap is estimated from host timestamps, not read from an exact frame
     /// counter. Only set together with [`BlockFlags::DISCONTINUITY`].
     pub const GAP_ESTIMATED: Self = Self(1 << 5);
+    /// The capture stamps left the line of the frame count, far beyond their own measured
+    /// scatter, and stayed there: frames lost with no gap in the index, or the host's time
+    /// stepped; stamps against count cannot tell which. The index is not renumbered. Told by
+    /// the consumer from the stamps of the seconds before this block, never by a backend; only
+    /// set together with [`BlockFlags::DISCONTINUITY`].
+    pub const STAMPS_MOVED: Self = Self(1 << 6);
 
     /// Every bit after which samples must not be treated as contiguous with the previous
     /// block.
     pub const BREAKS_CONTINUITY: Self =
         Self(Self::XRUN.0 | Self::DISCONTINUITY.0 | Self::OVERFLOW.0 | Self::CONFIG_CHANGE.0);
 
-    const NAMES: [(Self, &'static str); 6] = [
+    const NAMES: [(Self, &'static str); 7] = [
         (Self::FIRST, "FIRST"),
         (Self::XRUN, "XRUN"),
         (Self::DISCONTINUITY, "DISCONTINUITY"),
         (Self::OVERFLOW, "OVERFLOW"),
         (Self::CONFIG_CHANGE, "CONFIG_CHANGE"),
         (Self::GAP_ESTIMATED, "GAP_ESTIMATED"),
+        (Self::STAMPS_MOVED, "STAMPS_MOVED"),
     ];
 
     /// Raw bits, for wire formats.
@@ -65,7 +73,7 @@ impl BlockFlags {
 
     /// Flags from raw bits; unknown bits are dropped.
     pub const fn from_bits_truncate(bits: u32) -> Self {
-        Self(bits & 0x3f)
+        Self(bits & 0x7f)
     }
 
     /// True when every bit of `other` is set.

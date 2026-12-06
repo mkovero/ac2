@@ -350,56 +350,6 @@ pub(crate) fn stall_after(delivery: Delivery, block_period: Option<Duration>) ->
     }
 }
 
-/// Discontinuity warnings at most this often; the rest are counted into a summary.
-const DISCONTINUITY_WARN_EVERY: Duration = Duration::from_secs(10);
-
-/// Rate-limited capture discontinuity warnings: a misbehaving device can break continuity
-/// on every block, and a warning each time would flood the log.
-#[derive(Default)]
-struct Discontinuities {
-    warned: Option<Instant>,
-    /// Since the last warning: how many, and the newest.
-    suppressed: u64,
-    last: Option<(u64, BlockFlags)>,
-}
-
-impl Discontinuities {
-    fn observe(&mut self, now: Instant, at: u64, flags: BlockFlags) {
-        if self
-            .warned
-            .is_some_and(|t| now.duration_since(t) < DISCONTINUITY_WARN_EVERY)
-        {
-            self.suppressed += 1;
-            self.last = Some((at, flags));
-            return;
-        }
-        self.flush(now);
-        tracing::warn!("capture discontinuity at sample {at} ({flags:?})");
-        self.warned = Some(now);
-    }
-
-    /// Summarises suppressed warnings once the interval has passed.
-    fn flush(&mut self, now: Instant) {
-        if self.suppressed == 0
-            || self
-                .warned
-                .is_some_and(|t| now.duration_since(t) < DISCONTINUITY_WARN_EVERY)
-        {
-            return;
-        }
-        if let Some((at, flags)) = self.last.take() {
-            tracing::warn!(
-                "{} more capture discontinuities in the last {} s, the newest at sample {at} \
-                 ({flags:?})",
-                self.suppressed,
-                DISCONTINUITY_WARN_EVERY.as_secs()
-            );
-        }
-        self.suppressed = 0;
-        self.warned = Some(now);
-    }
-}
-
 impl Fanout {
     /// A `lossless` stream (a replay, which can wait) is popped only as fast as every
     /// consumer takes its audio, so nobody ever loses a block; a device stream is popped
@@ -606,17 +556,16 @@ fn run(
     let mut joiner: Option<Box<Joiner>> = None;
     let mut ms: Vec<(f64, f64)> = vec![(0.0, 0.0); meters.ms.len()];
     let mut levels: Option<(StreamMeters, Emitter)> = None;
-    // This rig's timing (`remote::standing`): continuity breaks so far, the newest stamped
-    // block, and the cell the links read it from.
-    let mut breaks = 0u64;
+    // This rig's timing (`remote::standing`): the newest stamped block, and the cell the
+    // links read it from.
     let mut stamped: Option<(u64, u64)> = None;
     let mut local_clock: Option<Arc<LocalClock>> = None;
     let period_frames = cfg
         .block_period
         .map_or(0, |p| (p.as_secs_f64() * cfg.rate).round() as u32);
     let slack = (cfg.handoff.as_secs_f64() * cfg.rate) as u64 + u64::from(period_frames);
-    let mut gaps = Discontinuities::default();
     let has_clock = stream.stamp_clock().is_some();
+    let mut breaks = Breaks::new(cfg.rate, period_frames, cfg.lossless.is_none());
     let mut trace = StampTrace::new(cfg.rate, period_frames, has_clock, cfg.lossless.is_some());
     let mut pool = Pool::default();
     let queue_limit = (JOB_QUEUE_S * cfg.rate) as u64;
@@ -744,10 +693,7 @@ fn run(
                 );
                 let _ = to_control.send(ControlMsg::DeviceChanged { epoch: cfg.epoch });
             }
-            if block.flags.breaks_continuity() {
-                gaps.observe(now, block.start_sample, block.flags);
-                breaks += 1;
-            }
+            breaks.block(now, &mut block);
             if block.capture_stamp {
                 stamped = Some((block.start_sample, block.host_ns));
             }
@@ -761,12 +707,12 @@ fn run(
             }
             batch.push(block);
         }
-        gaps.flush(now);
+        breaks.flush(now);
         if let Some((w, _)) = &mut clock {
             w.pair();
         }
         if let Some(tb) = &mut time_base
-            && tb.tick()
+            && tb.tick(|| breaks.hour_text())
             && let Some(m) = trace.time_base(|d| tb.trace(d))
         {
             tb.stamp_miss(m);
@@ -813,7 +759,7 @@ fn run(
         let levels_mark = line.zip(stamped).map(|(l, (sample, ns))| LevelsMark {
             sample: SampleIndex(sample),
             system_ns: l.system_of(ns) as u64,
-            breaks,
+            breaks: breaks.count(),
         });
         if let (Some(c), Some(l), Some(reference), false) =
             (&local_clock, line, stamped, batch.is_empty())
@@ -826,7 +772,7 @@ fn run(
                 latest: latest.load(Ordering::Relaxed),
                 slack,
                 period: period_frames.max(1),
-                breaks,
+                breaks: breaks.count(),
                 at: now,
             }));
         }
@@ -981,6 +927,10 @@ fn stamp_arrivals(batch: &mut [Block], rate: f64) {
 #[path = "fanout_meters.rs"]
 mod input_meters;
 use input_meters::update_input_meters;
+
+#[path = "fanout_breaks.rs"]
+mod capture_breaks;
+use capture_breaks::Breaks;
 
 #[path = "fanout_deliver.rs"]
 mod deliver;
