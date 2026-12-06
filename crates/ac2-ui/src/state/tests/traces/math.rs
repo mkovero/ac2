@@ -612,11 +612,7 @@ fn alignment_by_alt_m_opens_its_own_pane() {
             max_delay: Seconds(0.05),
         }
     );
-    t.conn(ConnEvent::MeasCreated(Box::new(meas(
-        9,
-        &c.name,
-        c.kind.clone(),
-    ))));
+    t.conn(creation(Box::new(meas(9, &c.name, c.kind.clone()))));
     assert_eq!(t.visible().len(), 1);
     let v = t.st.layout.view(t.st.layout.focus).expect("its pane");
     assert_eq!(

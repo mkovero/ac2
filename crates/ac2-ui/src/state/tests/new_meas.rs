@@ -462,11 +462,7 @@ fn a_new_meter_opens_on_a_screen_of_its_own() {
     t.st.apply(Msg::Choose(Some(3)), &t.keys);
     let r = t.key("Enter");
     let c = created(&r).expect("meas.create").clone();
-    let r = t.conn(ConnEvent::MeasCreated(Box::new(meas(
-        9,
-        &c.name,
-        c.kind.clone(),
-    ))));
+    let r = t.conn(creation(Box::new(meas(9, &c.name, c.kind.clone()))));
     assert!(
         !r.iter().any(|x| matches!(
             x,
@@ -555,7 +551,7 @@ fn create(t: &mut T, i: usize, id: u32) -> MeasConfig {
     };
     let m = meas(id, &c.name, c.kind.clone());
     t.remirror(|s| s.measurements.push(m.clone()));
-    t.conn(ConnEvent::MeasCreated(Box::new(m)));
+    t.conn(creation(Box::new(m)));
     c
 }
 

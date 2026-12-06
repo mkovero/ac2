@@ -380,7 +380,7 @@ fn a_new_spectrum_fits_its_first_frame() {
         }
         let new = meas(9, "Spectrum 2", spectrum());
         t.st.rig.due.pane_on_create = Some(new.config.name.clone());
-        t.conn(ConnEvent::MeasCreated(Box::new(new.clone())));
+        t.conn(creation(Box::new(new.clone())));
         let mut s = daemon_state();
         s.measurements.push(new);
         t.conn(mirror(s));

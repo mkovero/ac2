@@ -4,6 +4,7 @@
 //! once shown opens the candidate list.
 
 use super::rig_away_layout::pupu_edited_away;
+use super::rig_away_link::stored_meters;
 use super::rig_away_order::{meter, on_its_own_screen, pupu_with};
 use super::rig_freq_layout::layout_calls;
 use super::*;
@@ -24,13 +25,15 @@ fn key(t: &mut T, k: &str) -> Vec<(RigId, Request)> {
     t.st.update(Msg::Key(Chord::parse(k).expect(k)), &t.keys)
 }
 
-/// Pupu takes the screen as the same daemon reached twice: the layout another client gave
-/// its own panes meanwhile goes up, a plate hovered on the screen left is not hovered, and
-/// the operator's next edit is one undo step stored once, on pupu.
+/// Pupu takes the screen as the same daemon reached twice, the screen up its measurement's
+/// own panes: the layout another client gave them meanwhile goes up, a plate hovered on the
+/// screen left is not hovered, and the operator's next edit is one undo step stored once,
+/// on pupu.
 #[test]
 fn a_held_rig_taking_the_screen_is_shown_as_a_switch_shows_it() {
     let mut t = two_mirrored();
     let (meas, _, theirs) = pupu_edited_away(&mut t);
+    own_panes_up(&mut t, meas);
     let hover = PlateHover {
         kind: PlateKind::Legend,
         grip: false,
@@ -201,7 +204,7 @@ fn a_make_answered_on_a_rig_reached_twice_is_stored_by_the_rig_held() {
     to(&mut t, RIG, pupu_again());
     t.st.rig.due.pane_on_create = Some("First".into());
     let a = meter(9, "First");
-    to(&mut t, RIG, ConnEvent::MeasCreated(Box::new(a.clone())));
+    to(&mut t, RIG, creation(Box::new(a.clone())));
     on_its_own_screen(&t, &a);
     key(&mut t, "Esc");
     assert_eq!(t.st.active(), PUPU);
@@ -212,4 +215,65 @@ fn a_make_answered_on_a_rig_reached_twice_is_stored_by_the_rig_held() {
         matches!(layout_calls(&r).as_slice(), [(PUPU, id, Some(_))] if *id == a.id),
         "{r:?}"
     );
+}
+
+/// The screen up made measurement `meas`'s own panes on the rig shown, its store answered.
+fn own_panes_up(t: &mut T, meas: MeasId) {
+    let r = t.st.update(Msg::SelectMeas(meas), &t.keys);
+    for (_, q) in r {
+        if let Request::Call {
+            cmd: Command::MeasLayout { .. },
+            what,
+        } = q
+        {
+            to(
+                t,
+                RIG,
+                ConnEvent::Reply {
+                    what,
+                    result: Ok(()),
+                },
+            );
+        }
+    }
+    assert_eq!(t.st.rig.choice.own_panes, Some(meas));
+}
+
+/// Pupu takes a screen up that is no measurement's own panes: it stays up as it is, and
+/// pupu's own panes, on the screen it kept, are not taken for it — the layout another
+/// client gave them is not put up, nor is an edit stored on them.
+#[test]
+fn a_held_rig_taking_a_screen_of_no_measurement_leaves_it_as_it_is() {
+    let mut t = two_mirrored();
+    pupu_edited_away(&mut t);
+    assert_eq!(t.st.rig.choice.own_panes, None);
+    let before = t.st.pane_layout();
+    to(&mut t, RIG, pupu_again());
+    assert_eq!(t.st.active(), PUPU);
+    assert_eq!(t.st.rig.choice.own_panes, None);
+    assert_eq!(t.st.pane_layout(), before);
+    assert!(!t.st.rig.due.theirs_on_show);
+    let r = key(&mut t, "N");
+    assert!(layout_calls(&r).is_empty(), "{r:?}");
+}
+
+/// A meter made on pupu, its screen of its own left up there before it was listed; then
+/// the rig shown says hello as pupu: that screen, superseded by the one up, is set aside
+/// as the meter's and stored once listed, and the screen up is stored on nothing.
+#[test]
+fn a_made_screen_left_on_the_held_rig_is_stored_as_it_was() {
+    let mut t = two_mirrored();
+    pick(&mut t, RigRow::Rig(PUPU));
+    t.st.rig.due.pane_on_create = Some("First".into());
+    let a = meter(9, "First");
+    to(&mut t, PUPU, creation(Box::new(a.clone())));
+    on_its_own_screen(&t, &a);
+    pick(&mut t, RigRow::Rig(RIG));
+    let up = t.st.pane_layout();
+    to(&mut t, RIG, pupu_again());
+    assert_eq!(t.st.active(), PUPU);
+    assert_eq!(t.st.pane_layout(), up);
+    let r = to(&mut t, PUPU, mirror(pupu_with(&[&a])));
+    assert_eq!(stored_meters(&r), vec![(a.id, vec![Some(a.id)])], "{r:?}");
+    assert_eq!(t.st.rig.due.made, Default::default());
 }

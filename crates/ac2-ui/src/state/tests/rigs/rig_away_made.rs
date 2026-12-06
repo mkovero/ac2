@@ -73,7 +73,7 @@ fn a_measurement_made_on_a_rig_away_opens_when_it_is_shown() {
     let m = meter_asked_on_pupu(&mut t);
     let before = up(&t);
     let owner = pupu(&t).choice.own_panes;
-    let r = to(&mut t, PUPU, ConnEvent::MeasCreated(Box::new(m.clone())));
+    let r = to(&mut t, PUPU, creation(Box::new(m.clone())));
     assert!(layout_calls(&r).is_empty(), "{r:?}");
     assert_eq!(up(&t), before);
     assert_eq!(pupu(&t).choice.own_panes, owner, "pupu's panes as left");
@@ -123,7 +123,7 @@ fn a_store_of_a_measurement_made_waits_for_its_rig_shown() {
         })
         .expect("meas.create");
     let m = meas(9, &c.name, c.kind.clone());
-    to(&mut t, PUPU, ConnEvent::MeasCreated(Box::new(m.clone())));
+    to(&mut t, PUPU, creation(Box::new(m.clone())));
     let screen = (t.st.layout.root.clone(), t.st.layout.views.clone());
     assert_eq!(t.st.rig.choice.own_panes, Some(m.id));
     pick(&mut t, RigRow::Rig(RIG));
@@ -163,7 +163,7 @@ fn a_stack_made_on_a_rig_away_lays_out_when_it_is_shown() {
     });
     let m = meas(9, "Stacked", kind);
     let before = up(&t);
-    let r = to(&mut t, PUPU, ConnEvent::MeasCreated(Box::new(m.clone())));
+    let r = to(&mut t, PUPU, creation(Box::new(m.clone())));
     assert!(layout_calls(&r).is_empty(), "{r:?}");
     assert_eq!(up(&t), before);
     let r = to(&mut t, PUPU, mirror(pupu_with(&m)));
@@ -183,16 +183,38 @@ fn a_stack_made_on_a_rig_away_lays_out_when_it_is_shown() {
 }
 
 /// A walk started on pupu, created while the first rig is shown: its pane opens on pupu's
-/// screen when pupu is shown, never on the screen up; the toast says whose walk it is.
+/// screen once pupu is shown and a state lists it, never on the screen up; the toast says
+/// whose walk it is. The setup window open on the screen up is the first rig's: it stays.
 #[test]
 fn a_walk_started_on_a_rig_away_opens_when_it_is_shown() {
     let mut t = two_mirrored();
+    t.key("Shift+W");
+    t.key("Enter");
+    assert!(
+        matches!(t.st.overlay, Overlay::WalkSetup(_)),
+        "{:?}",
+        t.st.overlay
+    );
     let before = up(&t);
     let w = super::super::walk::mains();
     to(&mut t, PUPU, ConnEvent::WalkCreated(Box::new(w.clone())));
     assert_eq!(up(&t), before);
+    assert!(
+        matches!(t.st.overlay, Overlay::WalkSetup(_)),
+        "{:?}",
+        t.st.overlay
+    );
     assert!(t.last_toast().starts_with("pupu"), "{}", t.last_toast());
+    t.key("Esc");
     pick(&mut t, RigRow::Rig(PUPU));
+    assert_ne!(
+        t.st.layout.focus_kind(),
+        PaneKind::Walk,
+        "no state lists it yet"
+    );
+    let mut s = with_spl();
+    s.walks = vec![w.clone()];
+    to(&mut t, PUPU, mirror(s));
     assert_eq!(t.st.layout.focus_kind(), PaneKind::Walk);
     assert_eq!(
         t.st.layout.view(t.st.layout.focus).and_then(|v| v.walk),

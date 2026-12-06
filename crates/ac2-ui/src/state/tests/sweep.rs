@@ -29,7 +29,7 @@ pub(super) fn sweep_armed(t: &mut T) {
         r.iter().any(|x| matches!(x, Request::CreateMeas { .. })),
         "{r:?}"
     );
-    t.conn(ConnEvent::MeasCreated(Box::new(sweep_measurement())));
+    t.conn(creation(Box::new(sweep_measurement())));
     t.conn(mirror(sweep_state()));
     assert!(t.st.sweep_view());
     let r = t.key("Space");
@@ -119,7 +119,7 @@ fn sweep_from_the_dialog_to_the_distortion_pane() {
     assert_eq!(t.focus_kind(), PaneKind::Transfer);
     // Listed, it waits; Space on the sweep pane arms its run.
     assert_eq!(c.kind, sweep_measurement().config.kind);
-    t.conn(ConnEvent::MeasCreated(Box::new(sweep_measurement())));
+    t.conn(creation(Box::new(sweep_measurement())));
     assert_eq!(t.focus_kind(), PaneKind::Distortion);
     assert_eq!(t.st.layout.panes().len(), 1);
     t.conn(mirror(sweep_state()));

@@ -151,7 +151,7 @@ fn two_made_on_the_rig_shown_before_listed_are_each_stored_on_their_own() {
     let (a, b) = (meter(9, "First"), meter(10, "Second"));
     for m in [&a, &b] {
         t.st.rig.due.pane_on_create = Some(m.config.name.clone());
-        let r = to(&mut t, PUPU, ConnEvent::MeasCreated(Box::new(m.clone())));
+        let r = to(&mut t, PUPU, creation(Box::new(m.clone())));
         assert!(layout_calls(&r).is_empty(), "{r:?}");
         on_its_own_screen(&t, m);
     }

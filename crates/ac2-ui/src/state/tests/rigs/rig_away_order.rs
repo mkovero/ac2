@@ -37,7 +37,7 @@ pub(super) fn made_away(
 pub(super) fn answered_away(t: &mut T, id: u32, name: &str) -> Measurement {
     t.st.visit(PUPU, |st| st.rig.due.pane_on_create = Some(name.into()));
     let m = meter(id, name);
-    let r = to(t, PUPU, ConnEvent::MeasCreated(Box::new(m.clone())));
+    let r = to(t, PUPU, creation(Box::new(m.clone())));
     assert!(layout_calls(&r).is_empty(), "{r:?}");
     assert_eq!(t.st.active(), RIG);
     m
@@ -90,10 +90,11 @@ pub(super) fn nothing_pending_shown(t: &T) {
     assert_eq!(t.st.rig.due.made, Default::default());
 }
 
-/// A meter, then a walk, answered: the walk's pane is split off the meter's screen at
-/// once and focused, as on the rig shown, and the meter's screen is stored as it was before
-/// the walk came: the walk's pane is no part of the meter's panes. The same whether pupu
-/// was away (shown before the listing) or shown all along.
+/// A meter, then a walk, answered: the walk's pane is split off the meter's screen and
+/// focused (on the rig shown at once; away, once a state lists the walk), and the meter's
+/// screen is stored as it was before the walk came: the walk's pane is no part of the
+/// meter's panes. The same whether pupu was away (shown before the listing) or shown all
+/// along.
 #[test]
 fn a_measurement_then_a_walk_open_in_order() {
     for away in [true, false] {
@@ -104,15 +105,20 @@ fn a_measurement_then_a_walk_open_in_order() {
             to(&mut t, PUPU, ConnEvent::WalkCreated(Box::new(w.clone())));
             let r = pick(&mut t, RigRow::Rig(PUPU));
             assert!(layout_calls(&r).is_empty(), "not listed yet: {r:?}");
+            // No state lists the walk yet: its pane waits for one.
+            on_its_own_screen(&t, &a);
             a
         } else {
             pick(&mut t, RigRow::Rig(PUPU));
             t.st.rig.due.pane_on_create = Some("First".into());
             let a = meter(9, "First");
-            to(&mut t, PUPU, ConnEvent::MeasCreated(Box::new(a.clone())));
+            to(&mut t, PUPU, creation(Box::new(a.clone())));
             to(&mut t, PUPU, ConnEvent::WalkCreated(Box::new(w.clone())));
             a
         };
+        let mut s = pupu_with(&[&a]);
+        s.walks = vec![w.clone()];
+        let r = to(&mut t, PUPU, mirror(s));
         assert_eq!(t.visible().len(), 2, "away {away}");
         assert_eq!(t.st.layout.focus_kind(), PaneKind::Walk);
         assert_eq!(
@@ -120,9 +126,6 @@ fn a_measurement_then_a_walk_open_in_order() {
             Some(w.id)
         );
         assert_eq!(t.st.rig.choice.own_panes, Some(a.id));
-        let mut s = pupu_with(&[&a]);
-        s.walks = vec![w.clone()];
-        let r = to(&mut t, PUPU, mirror(s));
         let calls = layout_calls(&r);
         let [(PUPU, id, Some(l))] = calls.as_slice() else {
             panic!("away {away}: {r:?}");

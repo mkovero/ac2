@@ -312,7 +312,10 @@ impl AppState {
                 if stack {
                     self.rig.due.stack_on_create = None;
                 }
-                let at = self.rig.answers.stamp(self.meas(m.id).is_some());
+                let at = self
+                    .rig
+                    .answers
+                    .stamp(Some(m.rev), self.meas(m.id).is_some());
                 self.made_answered(
                     Made {
                         meas: m.id,

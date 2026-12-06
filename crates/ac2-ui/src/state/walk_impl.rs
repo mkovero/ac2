@@ -301,7 +301,8 @@ impl AppState {
 
     /// `walk.new` answered: the setup closes and the walk opens in its pane.
     pub(super) fn walk_created(&mut self, w: WalkState) {
-        if matches!(self.overlay, Overlay::WalkSetup(_)) {
+        // The setup open is the rig shown's: a reply of a rig in the background leaves it.
+        if self.others.visiting.is_none() && matches!(self.overlay, Overlay::WalkSetup(_)) {
             self.overlay = Overlay::None;
         }
         self.walk_answered(w.id);

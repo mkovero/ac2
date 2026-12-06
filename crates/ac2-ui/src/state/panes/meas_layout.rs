@@ -452,9 +452,13 @@ impl AppState {
     /// not its own panes any more.
     pub(in crate::state) fn store_layout(&mut self, id: MeasId, out: &mut Vec<Request>) {
         // The panes on screen are another rig's while this one is in the background.
+        if self.others.visiting.is_some() {
+            return;
+        }
         // Not listed yet: nothing to store on, and the panes' picks cannot be read as
-        // drawing it; the listing stores them ([`Self::settle_made`]).
-        if self.others.visiting.is_some() || self.meas(id).is_none() {
+        // drawing it; kept for the listing ([`Self::settle_made`]).
+        if self.meas(id).is_none() {
+            self.keep_unlisted_edit(id);
             return;
         }
         if !self.panes_show(id) {

@@ -138,6 +138,12 @@ fn mirror(state: State) -> ConnEvent {
     mirror_of(state, 1, Some("c1"))
 }
 
+/// The reply to `meas.create` with `m`, made by the commit after the state of [`mirror_of`]
+/// (as a daemon's creation always comes after every state mirrored before it was asked).
+fn creation(m: Box<Measurement>) -> ConnEvent {
+    ConnEvent::MeasCreated(Box::new(Measurement { rev: Rev(11), ..*m }))
+}
+
 /// The mirror holding `state`, its transfer measurements given [`tf_delay`] when it holds
 /// no delay at all.
 fn mirror_of(state: State, incarnation: u64, me: Option<&str>) -> ConnEvent {

@@ -420,7 +420,7 @@ fn new_measurements_start_and_become_selected() {
     assert_eq!(t.st.overlay, Overlay::None);
     // Created: selected at once, kept while the mirror has not caught up, then confirmed.
     let m = meas(7, "Reference → Input 2", transfer());
-    t.conn(ConnEvent::MeasCreated(Box::new(m.clone())));
+    t.conn(creation(Box::new(m.clone())));
     assert_eq!(t.st.rig.selected, Some(MeasId(7)));
     t.conn(mirror(daemon_state()));
     assert_eq!(t.st.rig.selected, Some(MeasId(7)));

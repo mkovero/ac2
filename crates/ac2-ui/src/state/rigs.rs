@@ -475,16 +475,19 @@ impl AppState {
             // The rig shown closed as the same daemon as the rig now shown: what the message
             // asked of it (a window's last act) is asked of this one.
             // A layout stored is the exception: its call's reply is matched by the rig that
-            // sent it, so the rig now shown stores it again itself.
-            for (s, q) in &mut out {
-                let layout = matches!(
+            // sent it, so the rig now shown has taken it over to store itself, once.
+            let layout = |q: &Request| {
+                matches!(
                     q,
                     Request::Call {
                         cmd: Command::MeasLayout { .. },
                         ..
                     }
-                );
-                if *s == was_shown && !layout {
+                )
+            };
+            out.retain(|(s, q)| *s != was_shown || !layout(q));
+            for (s, _) in &mut out {
+                if *s == was_shown {
                     *s = slot;
                 }
             }
@@ -593,6 +596,16 @@ impl AppState {
             return;
         };
         std::mem::swap(&mut self.rig, &mut self.others.background[i]);
+        // A screen of the held rig's own made and not listed yet is on the screen kept for
+        // it, which the screen up supersedes: set aside from there first.
+        let kept = self.others.screens.remove(&held);
+        if let Some(mut s) = kept
+            && self.rig.due.made.up.is_some()
+        {
+            std::mem::swap(&mut self.layout, &mut s.layout);
+            self.set_aside_made_up();
+            std::mem::swap(&mut self.layout, &mut s.layout);
+        }
         // The same daemon: what the link closing waits on is this link's to wait on, its
         // replies heard here — the measurements it made (their screens and stores), the
         // forms whose creation is on its way, the layouts not yet stored.
@@ -604,15 +617,11 @@ impl AppState {
         due.pane_on_create = due.pane_on_create.take().or(gone.pane_on_create.take());
         due.split_on_create = due.split_on_create.take().or(gone.split_on_create.take());
         due.stack_on_create = due.stack_on_create.take().or(gone.stack_on_create.take());
-        // The screen up stays, and so do the panes it holds as one measurement's own.
-        if let Some(own) = dup.choice.own_panes {
-            self.rig.choice.own_panes = Some(own);
-        }
+        // The screen up stays the duplicate's, and so do the panes it holds as one
+        // measurement's own (none: no measurement's).
+        self.rig.choice.own_panes = dup.choice.own_panes;
         self.rig.due.made.adopt(made, &self.rig.answers);
         self.store_over_this_link(unstored, out);
-        // The screen shown is the one the operator set up; one kept for the held rig is
-        // superseded by it.
-        self.others.screens.remove(&held);
         self.now_shown(false, out);
     }
 
