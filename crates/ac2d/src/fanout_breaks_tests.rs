@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use ac2_audio::fake::FakeFault;
+use ac2_audio::fake::{FakeFault, StartStampError};
 use ac2_audio::{DuplexRequest, FakeBackend, FakeConfig, MaxLevel};
 
 use super::*;
@@ -43,11 +43,18 @@ fn logged<T>(f: impl FnOnce() -> T) -> (T, String) {
 /// A fake device's blocks for `seconds`, through the fan-out's break bookkeeping as it pops
 /// them: each block's start and flags after it, and the count.
 fn pop_through(faults: Vec<FakeFault>, seconds: u64) -> (Vec<(u64, BlockFlags)>, u64) {
-    let backend = FakeBackend::new(FakeConfig {
-        faults,
-        ..FakeConfig::default()
-    })
-    .expect("fake");
+    pop_config(
+        FakeConfig {
+            faults,
+            ..FakeConfig::default()
+        },
+        seconds,
+    )
+}
+
+/// [`pop_through`] for any fake device.
+fn pop_config(config: FakeConfig, seconds: u64) -> (Vec<(u64, BlockFlags)>, u64) {
+    let backend = FakeBackend::new(config).expect("fake");
     let req = DuplexRequest::new(vec![0], 0, MaxLevel::from_peak_db(-6.0).expect("level"));
     let (mut stream, mut driver) = backend.open_manual(req).expect("open");
     let mut breaks = Breaks::new(RATE as f64, PERIOD, true);
@@ -163,10 +170,10 @@ fn a_move_back_says_the_hosts_time_stepped_back() {
     let ((_, count), log) = logged(|| {
         pop_through(
             vec![FakeFault::CaptureStampStep {
-                at_block: block_at(24),
+                at_block: block_at(34),
                 ns: -23_350_000,
             }],
-            30,
+            40,
         )
     });
     assert_eq!(count, 1);
@@ -194,6 +201,33 @@ fn swings_of_the_stamps_break_nothing() {
     assert_eq!(count, 0);
     assert!(seen.iter().all(|b| !b.1.breaks_continuity()));
     assert!(!log.contains("capture stamps moved"), "{log}");
+}
+
+/// Stamps that start 4 ms late and settle on the period, as a stamp filter's do at a
+/// stream's start, with a half-second time constant and with one four times slower: no
+/// frame was lost and no time stepped, so nothing is flagged, counted or warned of.
+#[test]
+fn stamps_settling_at_the_start_break_nothing() {
+    for decay_s in [0.5, 2.0] {
+        let ((seen, count), log) = logged(|| {
+            pop_config(
+                FakeConfig {
+                    start_stamp_error: Some(StartStampError {
+                        offset_ns: 4e6,
+                        decay_s,
+                    }),
+                    ..FakeConfig::default()
+                },
+                60,
+            )
+        });
+        assert_eq!(count, 0, "{decay_s}: {log}");
+        assert!(
+            seen.iter().all(|(_, f)| !f.breaks_continuity()),
+            "{decay_s}"
+        );
+        assert!(!log.contains("capture stamps"), "{decay_s}: {log}");
+    }
 }
 
 /// The hourly words: the spread, the bound, the hour's breaks, and on a stream whose bound

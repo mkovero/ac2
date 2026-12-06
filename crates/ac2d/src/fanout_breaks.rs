@@ -25,6 +25,13 @@ const DISCONTINUITY_WARN_EVERY: Duration = Duration::from_secs(10);
 
 /// Seconds passed over at once are given to the spread's blocks at most this many: past the
 /// spread's memory every block is forgotten anyway.
+/// A stream's first seconds are not watched: the filter that derives stamps from interrupt
+/// times is still settling on the period, so the stamps move against the frame count with no
+/// frame lost and no time stepped, and no line from before the stream exists to tell a move
+/// against. Ten seconds is twenty time constants of a filter settling in half a second and
+/// five of one four times slower.
+const SETTLE_S: u64 = 10;
+
 const SKIP_CAP_S: u64 = (KEPT_BLOCKS * BLOCK_S) as u64;
 
 /// Rate-limited capture discontinuity warnings: a misbehaving device can break continuity
@@ -168,8 +175,17 @@ impl OwnStamps {
         open.sy += y.wrapping_sub(fy) as f64;
     }
 
+    /// Whether `second` lies in the stream's first [`SETTLE_S`] seconds, or before any stamp.
+    fn settling(&self, second: u64) -> bool {
+        self.origin
+            .is_none_or(|(s0, _)| second < s0 / self.rate + SETTLE_S)
+    }
+
     /// A second ended: its mean into the line, or a second without a stamp.
     fn close(&mut self, o: Open) -> Option<Told> {
+        if self.settling(o.second) {
+            return None;
+        }
         let Some((fx, fy)) = o.first else {
             self.local.skip();
             return None;
