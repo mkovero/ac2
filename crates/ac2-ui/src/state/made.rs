@@ -117,7 +117,8 @@ pub(crate) struct MadeDue {
     /// Screens set aside, in the order they were up.
     pub(super) stores: Vec<Store>,
     /// The measurement made without a screen of its own, the panes up become its own: an
-    /// edit of them before it is listed is kept as its store.
+    /// edit of them before it is listed is kept as its store only while a pane shows it,
+    /// as an edit after the listing would be.
     pub(super) own: Option<Made>,
     /// The screen as a stack made on a blank one left it (no pane opens for it until
     /// listed): laid out at the listing only if still exactly so.
@@ -217,8 +218,8 @@ impl AppState {
             });
             self.rig.due.made.blank = (made.stack && !shows).then(|| self.pane_layout());
         } else {
-            // One made before without a screen loses its panes to this one: an edit of them
-            // is already kept as its store, and no other can be made its own.
+            // One made before without a screen loses its panes to this one: what a pane
+            // showed of it is already kept as its store, and no other can be made its own.
             self.rig.due.made.own = Some(made);
         }
         self.tree_reveal = true;
