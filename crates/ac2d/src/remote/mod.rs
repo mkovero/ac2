@@ -19,6 +19,7 @@ pub(crate) mod replay;
 pub(crate) mod stamp_noise;
 pub(crate) mod standing;
 pub(crate) mod standing_persist;
+pub(crate) mod standing_rule;
 #[cfg(test)]
 pub(crate) mod standing_sim;
 pub(crate) mod standing_slow;

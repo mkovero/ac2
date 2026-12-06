@@ -376,7 +376,7 @@ impl Pair {
             e(),
             fed.and_then(|r| r.minutes),
             Duration::from_secs_f64(t),
-            WallNs(1),
+            WallNs(SYS0 + (t * 1e9) as u64),
         );
         // The judge as the watch read it: through the same withholding of the slow window.
         let bounds = shown.feed.bounds();

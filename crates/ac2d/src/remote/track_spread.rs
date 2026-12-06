@@ -43,9 +43,9 @@ const DELAY: usize = crate::remote::track::STEP_OF as usize;
 /// the operator sees it grow with a swing, not its every block.
 const LOG_SHARE: f64 = 0.25;
 
-/// The relation's spread as the step rule reads it.
+/// A relation's spread as the step rule reads it, and as the standing marks' is shown.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Spread {
+pub(crate) struct Spread {
     /// The spread, s; the start value until measured, never beyond [`SPREAD_CEILING_S`].
     pub(super) s: f64,
     pub(super) measured: bool,
@@ -55,6 +55,15 @@ pub(super) struct Spread {
 }
 
 impl Spread {
+    /// The spread `blocks` hold.
+    pub(crate) fn of(blocks: &SpreadBlocks) -> Self {
+        Self {
+            s: blocks.spread_s(),
+            measured: blocks.measured(),
+            scatter_s: blocks.beyond_s().unwrap_or(blocks.figure_s()),
+        }
+    }
+
     /// A spread that leaves the servo's gate in charge of every stamp.
     #[cfg(test)]
     pub(super) const GATE: Self = Self {
@@ -93,7 +102,7 @@ impl Spread {
     }
 
     /// On the wire: at the ceiling as [`Self::text`] words it, by the scatter.
-    pub(super) fn wire(self) -> StampSpread {
+    pub(crate) fn wire(self) -> StampSpread {
         if self.scatter_s > SPREAD_CEILING_S {
             StampSpread::AtCeiling {
                 held: Seconds(self.s),
@@ -199,11 +208,7 @@ impl RelationSpread {
         if let Some(p) = self.pinned {
             return p;
         }
-        Spread {
-            s: self.blocks.spread_s(),
-            measured: self.blocks.measured(),
-            scatter_s: self.blocks.beyond_s().unwrap_or(self.blocks.figure_s()),
-        }
+        Spread::of(&self.blocks)
     }
 
     /// The bound a stamp counts towards a step beyond now, s: against the gate of the last

@@ -24,7 +24,7 @@ use journal::{HoldTally, StepStamps};
 mod step_watch;
 use step_watch::StepWatch;
 #[path = "track_spread.rs"]
-mod spread;
+pub(crate) mod spread;
 use spread::RelationSpread;
 #[path = "track_parts.rs"]
 mod parts;

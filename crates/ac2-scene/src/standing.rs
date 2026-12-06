@@ -2,7 +2,10 @@
 //! (`State.remote.standing`), in the words the lines between rigs use; never more than the
 //! evidence: rates within the 2 ppm rule read *clocks agree*, never *locked*.
 
-use ac2_proto::model::{CantTellReason, PeerRelation, RemoteLink, RemoteState, StandingRig};
+use ac2_proto::model::{
+    CantTellReason, CrossRule, PeerRelation, RemoteLink, RemoteState, StampSpread, StandingRig,
+    StrictReason, WindowBound,
+};
 use ac2_proto::units::WallNs;
 
 use crate::audio::rate_text;
@@ -64,6 +67,7 @@ pub fn evidence_at(r: &RemoteState, s: &StandingRig, now: Option<WallNs>, here: 
     parts.extend(figure(s, &s.name, here));
     parts.extend(count(s));
     parts.extend(now.and_then(|n| marks(s, n)));
+    parts.extend(s.rule.as_ref().map(rule));
     parts.join(" · ")
 }
 
@@ -111,22 +115,93 @@ pub fn figure(s: &StandingRig, who: &str, against: &str) -> Option<String> {
     Some(figure_text(who, against, p, span.0))
 }
 
+/// Each rig's own clock line is beyond the rule past this, ppm, whatever the cross-rig
+/// figure's bound; its margin is [`LINE_ENTER_PPM`].
+const LINE_BOUND_PPM: f64 = 2.0;
+const LINE_ENTER_PPM: f64 = 1.8;
+
 /// The count toward a not-locked verdict, while one runs, with both ways out of it: a
 /// verdict (not locked, or can't tell) at the minutes it needs, or agreement after two
-/// minutes in a row below 1.8 ppm, a margin under the rule.
+/// minutes in a row below a margin under the count's bounds. A minute is beyond on its
+/// cross-rig figure past the count's bound or on either rig's own line past 2 ppm: where the
+/// two bounds differ (the rule widened by the marks' spread) both are named.
 pub fn count(s: &StandingRig) -> Option<String> {
     let c = s.counting?;
-    Some(if c.beyond == c.counted {
-        format!(
-            "beyond 2 ppm for {} min running · a verdict at {}, agree after 2 min below 1.8",
-            c.beyond, c.needed
+    let ppm = |p: f64| format::fixed(p, 1);
+    let (beyond, below) = if c.bound_ppm == LINE_BOUND_PPM && c.enter_ppm == LINE_ENTER_PPM {
+        (format!("{} ppm", ppm(c.bound_ppm)), ppm(c.enter_ppm))
+    } else {
+        (
+            format!(
+                "{} ppm across or {} own",
+                ppm(c.bound_ppm),
+                ppm(LINE_BOUND_PPM)
+            ),
+            format!("{} across, {} own", ppm(c.enter_ppm), ppm(LINE_ENTER_PPM)),
         )
+    };
+    let tail = format!("a verdict at {}, agree after 2 min below {below}", c.needed);
+    Some(if c.beyond == c.counted {
+        format!("beyond {beyond} for {} min running · {tail}", c.beyond)
     } else {
         format!(
-            "beyond 2 ppm in {} of {} min · a verdict at {}, agree after 2 min below 1.8",
-            c.beyond, c.counted, c.needed
+            "beyond {beyond} in {} of {} min · {tail}",
+            c.beyond, c.counted
         )
     })
+}
+
+/// The cross-rate rule the marks are judged by now: *rule ±6.6 ppm over 40 s, ±4.4 ppm over
+/// 60 s, ±2.0 ppm over 10 min · stamps scatter ±38 µs*; while the unwidened rule is in force,
+/// why.
+pub fn rule(r: &CrossRule) -> String {
+    let windows: Vec<String> = [Some(r.short), Some(r.long), r.slow]
+        .into_iter()
+        .flatten()
+        .map(window_text)
+        .collect();
+    let mut parts = vec![format!("rule {}", windows.join(", "))];
+    parts.extend(r.strict.map(|s| {
+        match s {
+            StrictReason::SlowFilling => "plain rule until ten minutes of marks",
+            StrictReason::AfterCantTell => {
+                "plain rule for ten minutes after the clocks could not be read"
+            }
+        }
+        .to_owned()
+    }));
+    parts.push(spread_text(r.spread));
+    parts.join(" · ")
+}
+
+/// *±4.4 ppm over 60 s*, *±2.0 ppm over 10 min*.
+fn window_text(w: WindowBound) -> String {
+    let span = w.span.0;
+    let span = if span >= 120.0 && span % 60.0 == 0.0 {
+        format!("{} min", format::fixed(span / 60.0, 0))
+    } else {
+        format!("{} s", format::fixed(span, 0))
+    };
+    format!("±{} ppm over {span}", format::fixed(w.bound_ppm, 1))
+}
+
+/// How far the marks' stamps scatter, as the widening reads it.
+fn spread_text(s: StampSpread) -> String {
+    let us = |s: f64| format::fixed(s * 1e6, 0);
+    match s {
+        StampSpread::NotMeasured { taken } => {
+            format!(
+                "stamps' scatter not measured yet, taken as ±{} µs",
+                us(taken.0)
+            )
+        }
+        StampSpread::Measured { spread } => format!("stamps scatter ±{} µs", us(spread.0)),
+        StampSpread::AtCeiling { held, scatter } => format!(
+            "stamps scatter ±{} µs, taken as ±{} µs",
+            us(scatter.0),
+            us(held.0)
+        ),
+    }
 }
 
 /// How long marks have come, at the reporting daemon's wall time `now`.
@@ -191,6 +266,7 @@ mod tests {
                 },
                 marks_since: ppm.map(|_| WallNs(NOW - 312_400_000_000)),
                 counting: None,
+                rule: None,
             }],
             ..RemoteState::default()
         }
@@ -219,23 +295,27 @@ mod tests {
             beyond: 4,
             counted: 4,
             needed: 10,
+            bound_ppm: 2.0,
+            enter_ppm: 1.8,
         });
         assert_eq!(
             one(&counting),
             "from levels ketunkolo · measuring clocks… · ketunkolo runs +2.71 ppm against this \
-             rig over 60 s · beyond 2 ppm for 4 min running · a verdict at 10, agree after 2 \
+             rig over 60 s · beyond 2.0 ppm for 4 min running · a verdict at 10, agree after 2 \
              min below 1.8 · marks for 5 min 12 s · 96 kHz, 3 inputs · link up"
         );
         counting.standing[0].counting = Some(MinuteCount {
             beyond: 2,
             counted: 3,
             needed: 10,
+            bound_ppm: 2.0,
+            enter_ppm: 1.8,
         });
         counting.standing[0].marks_since = Some(WallNs(NOW - 12_400_000_000));
         assert_eq!(
             one(&counting),
             "from levels ketunkolo · measuring clocks… · ketunkolo runs +2.71 ppm against this \
-             rig over 60 s · beyond 2 ppm in 2 of 3 min · a verdict at 10, agree after 2 min \
+             rig over 60 s · beyond 2.0 ppm in 2 of 3 min · a verdict at 10, agree after 2 min \
              below 1.8 · marks for 12 s · 96 kHz, 3 inputs · link up"
         );
         assert_eq!(
@@ -351,6 +431,98 @@ mod tests {
                 None
             )),
             "from levels ketunkolo · CLOCKS: CAN'T TELL (no link to ketunkolo) · unreachable"
+        );
+    }
+    fn widened() -> CrossRule {
+        let w = |span: f64, bound_ppm: f64| WindowBound {
+            span: Seconds(span),
+            bound_ppm,
+        };
+        CrossRule {
+            short: w(40.0, 12.4),
+            long: w(60.0, 8.3),
+            slow: Some(w(600.0, 2.0)),
+            spread: StampSpread::Measured {
+                spread: Seconds(100e-6),
+            },
+            strict: None,
+            slow_held: None,
+        }
+    }
+
+    /// A count judged by a widened bound names it beside the own lines' 2 ppm, and its
+    /// margin beside theirs.
+    #[test]
+    fn a_count_reads_its_own_bounds() {
+        let mut r = rig(RemoteLink::Up, PeerRelation::Measuring, Some(9.12));
+        r.standing[0].counting = Some(MinuteCount {
+            beyond: 1,
+            counted: 1,
+            needed: 10,
+            bound_ppm: 8.3,
+            enter_ppm: 7.5,
+        });
+        assert_eq!(
+            count(&r.standing[0]).as_deref(),
+            Some(
+                "beyond 8.3 ppm across or 2.0 own for 1 min running · a verdict at 10, agree after \
+             2 min below 7.5 across, 1.8 own"
+            )
+        );
+    }
+
+    /// The rule in force in each regime: widened while the ten-minute window counts, else
+    /// the plain rule and why; the stamps' scatter in each of its states.
+    #[test]
+    fn the_rule_reads_in_each_regime() {
+        assert_eq!(
+            rule(&widened()),
+            "rule ±12.4 ppm over 40 s, ±8.3 ppm over 60 s, ±2.0 ppm over 10 min · stamps \
+             scatter ±100 µs"
+        );
+        let plain = |strict, spread| CrossRule {
+            short: WindowBound {
+                span: Seconds(40.0),
+                bound_ppm: 3.0,
+            },
+            long: WindowBound {
+                span: Seconds(60.0),
+                bound_ppm: 2.0,
+            },
+            slow: None,
+            spread,
+            strict: Some(strict),
+            slow_held: None,
+        };
+        assert_eq!(
+            rule(&plain(
+                StrictReason::SlowFilling,
+                StampSpread::NotMeasured {
+                    taken: Seconds(150e-6)
+                }
+            )),
+            "rule ±3.0 ppm over 40 s, ±2.0 ppm over 60 s · plain rule until ten minutes of \
+             marks · stamps' scatter not measured yet, taken as ±150 µs"
+        );
+        assert_eq!(
+            rule(&plain(
+                StrictReason::AfterCantTell,
+                StampSpread::AtCeiling {
+                    held: Seconds(300e-6),
+                    scatter: Seconds(420e-6)
+                }
+            )),
+            "rule ±3.0 ppm over 40 s, ±2.0 ppm over 60 s · plain rule for ten minutes after \
+             the clocks could not be read · stamps scatter ±420 µs, taken as ±300 µs"
+        );
+        // In the status line after the marks' age.
+        let mut r = rig(RemoteLink::Up, PeerRelation::Agree, Some(0.12));
+        r.standing[0].rule = Some(widened());
+        assert_eq!(
+            one(&r),
+            "from levels ketunkolo · clocks agree · ketunkolo runs +0.12 ppm against this rig \
+             over 60 s · marks for 5 min 12 s · rule ±12.4 ppm over 40 s, ±8.3 ppm over 60 s, \
+             ±2.0 ppm over 10 min · stamps scatter ±100 µs · 96 kHz, 3 inputs · link up"
         );
     }
 }

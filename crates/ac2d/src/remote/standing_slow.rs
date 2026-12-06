@@ -77,6 +77,8 @@ pub(crate) struct SlowHold {
     held: Option<f64>,
     /// Since when every report the window counted read within the rule.
     within_since: Option<Duration>,
+    /// Since when it is held.
+    held_from: Option<Duration>,
 }
 
 /// The slow window began or ended holding the relation, for the log.
@@ -133,6 +135,7 @@ impl SlowHold {
             }
             self.held = Some(hundredths(p));
             self.within_since = None;
+            self.held_from = Some(now);
             return Some(SlowTurn::Began(hundredths(p)));
         };
         if p.abs() > BOUND_PPM {
@@ -178,6 +181,11 @@ impl SlowHold {
     /// The figure held, ppm.
     pub(crate) fn figure(&self) -> Option<f64> {
         self.held
+    }
+
+    /// Since when it is held (time since the daemon's start); `None`: not held.
+    pub(crate) fn held_from(&self) -> Option<Duration> {
+        self.held_from
     }
 }
 

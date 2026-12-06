@@ -2,10 +2,11 @@
 
 use crate::model::{
     Anchor, ArrivalReason, CalBasis, CalStatus, CantTellReason, Clocks, CrossRigTransfer,
-    CrossTfState, DelaySlip, MinuteCount, NotLockedReason, PeerClock, PeerRelation, Relock,
-    RelockOutcome, RemoteAudio, RemoteInput, RemoteInputStatus, RemoteLink, RemoteRig, RemoteSide,
-    RemoteState, RigPeer, SourceCurve, SourceInput, SourceState, SourceStream, StampMap,
-    StampSpread, StandingRig, StandingStream, StopWhy, StreamIncarnation, Tracking, TrackingMode,
+    CrossRule, CrossTfState, DelaySlip, MinuteCount, NotLockedReason, PeerClock, PeerRelation,
+    Relock, RelockOutcome, RemoteAudio, RemoteInput, RemoteInputStatus, RemoteLink, RemoteRig,
+    RemoteSide, RemoteState, RigPeer, SourceCurve, SourceInput, SourceState, SourceStream,
+    StampMap, StampSpread, StandingRig, StandingStream, StopWhy, StreamIncarnation, StrictReason,
+    Tracking, TrackingMode, WindowBound,
 };
 use crate::units::{DaemonIncarnation, DbSpl, MeasId, RigId, Seconds, StreamEpoch, WallNs};
 
@@ -389,18 +390,86 @@ fn standing_rigs() -> Vec<StandingRig> {
             },
             marks_since: ppm.map(|_| WallNs(1_789_999_687_500_000_000)),
             counting: None,
+            rule: None,
         };
+    let window = |span: f64, bound_ppm: f64| WindowBound {
+        span: Seconds(span),
+        bound_ppm,
+    };
+    // The rule widened by a measured spread, the ten-minute window counting.
+    let widened = CrossRule {
+        short: window(40.0, 11.4),
+        long: window(60.0, 7.6),
+        slow: Some(window(600.0, 2.0)),
+        spread: StampSpread::Measured {
+            spread: Seconds(90e-6),
+        },
+        strict: None,
+        slow_held: None,
+    };
+    // The unwidened rule while the ten-minute window fills, the spread not yet measured.
+    let strict = |strict| CrossRule {
+        short: window(40.0, 3.0),
+        long: window(60.0, 2.0),
+        slow: None,
+        spread: StampSpread::NotMeasured {
+            taken: Seconds(150e-6),
+        },
+        strict: Some(strict),
+        slow_held: None,
+    };
     let cant = |reason| PeerRelation::CantTell { reason };
     vec![
-        s(RemoteLink::Up, true, PeerRelation::Agree, Some(0.12)),
-        s(RemoteLink::Up, true, PeerRelation::Measuring, None),
+        StandingRig {
+            rule: Some(widened),
+            ..s(RemoteLink::Up, true, PeerRelation::Agree, Some(0.12))
+        },
+        StandingRig {
+            rule: Some(strict(StrictReason::SlowFilling)),
+            ..s(RemoteLink::Up, true, PeerRelation::Measuring, None)
+        },
         StandingRig {
             counting: Some(MinuteCount {
                 beyond: 3,
                 counted: 4,
                 needed: 10,
+                bound_ppm: 2.0,
+                enter_ppm: 1.8,
             }),
+            rule: Some(widened),
             ..s(RemoteLink::Up, true, PeerRelation::Measuring, Some(2.71))
+        },
+        StandingRig {
+            counting: Some(MinuteCount {
+                beyond: 1,
+                counted: 1,
+                needed: 10,
+                bound_ppm: 7.6,
+                enter_ppm: 6.8,
+            }),
+            rule: Some(widened),
+            ..s(RemoteLink::Up, true, PeerRelation::Measuring, Some(8.04))
+        },
+        StandingRig {
+            rule: Some(CrossRule {
+                spread: StampSpread::AtCeiling {
+                    held: Seconds(300e-6),
+                    scatter: Seconds(420e-6),
+                },
+                slow_held: Some(WallNs(1_789_999_900_000_000_000)),
+                ..widened
+            }),
+            ..s(
+                RemoteLink::Up,
+                true,
+                PeerRelation::NotLocked {
+                    reason: NotLockedReason::CrossRate {
+                        ppm: 3.12,
+                        over: Seconds(600.0),
+                    },
+                },
+                Some(3.12),
+            )
         },
         s(
             RemoteLink::Up,
@@ -419,16 +488,19 @@ fn standing_rigs() -> Vec<StandingRig> {
             cant(CantTellReason::MarksLate { by: Seconds(0.25) }),
             None,
         ),
-        s(
-            RemoteLink::Up,
-            true,
-            cant(CantTellReason::NotSteady {
-                low: 0.4,
-                high: 3.1,
-                line: None,
-            }),
-            Some(1.85),
-        ),
+        StandingRig {
+            rule: Some(strict(StrictReason::AfterCantTell)),
+            ..s(
+                RemoteLink::Up,
+                true,
+                cant(CantTellReason::NotSteady {
+                    low: 0.4,
+                    high: 3.1,
+                    line: None,
+                }),
+                Some(1.85),
+            )
+        },
         s(
             RemoteLink::Up,
             true,

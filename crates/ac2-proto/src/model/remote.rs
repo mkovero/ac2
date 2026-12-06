@@ -211,10 +211,15 @@ pub struct StandingRig {
     /// The minutes counted toward a verdict since a minute closed beyond the rule; `None`
     /// while not counting, or once a verdict is reached.
     pub counting: Option<MinuteCount>,
+    /// The cross-rate rule the marks are judged by now; `None` while no marks feed the
+    /// windows (no link, no stream on either side, no marks heard).
+    pub rule: Option<CrossRule>,
 }
 
-/// Whole minutes counted toward a held verdict.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Whole minutes counted toward a held verdict, with the bounds the count is judged by: its
+/// own, kept from the minute it began where that is the tighter, not the rule's as it moves.
+/// Bounds to 0.1 ppm.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MinuteCount {
     /// Of those counted, beyond the rule.
@@ -223,6 +228,57 @@ pub struct MinuteCount {
     pub counted: u32,
     /// Needed for a verdict.
     pub needed: u32,
+    /// A minute closing now is beyond when its cross-rig figure exceeds this, ± ppm.
+    pub bound_ppm: f64,
+    /// The count ends at two minutes in a row whose figures lie below this, ± ppm: the same
+    /// share of the bound whether it is widened or not.
+    pub enter_ppm: f64,
+}
+
+/// The cross-rate rule a standing relation is judged by now. The marks' stamps swing with
+/// both hosts' wake latency; while the ten-minute window counts, the 40 s and 60 s windows'
+/// bounds widen by what a level change within the marks' spread can put on their fit, and
+/// the ten-minute window is held to ±2 ppm. Before it counts, the 40 s and 60 s windows are
+/// held to ±3 and ±2 ppm. Bounds to 0.1 ppm, the spread to a microsecond.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CrossRule {
+    /// The 40 s window.
+    pub short: WindowBound,
+    /// The 60 s window: the one each minute is closed on.
+    pub long: WindowBound,
+    /// The ten-minute window; `None` while it does not count.
+    pub slow: Option<WindowBound>,
+    /// How far the marks scatter about their own course.
+    pub spread: StampSpread,
+    /// Why the unwidened rule is in force; `None` while the widened one is.
+    pub strict: Option<StrictReason>,
+    /// The ten-minute window read beyond ±2 ppm, and holds the relation *not locked* until it
+    /// has read within for over a whole window: since when (the time of `marks_since`).
+    pub slow_held: Option<WallNs>,
+}
+
+/// A cross-rate window and the bound its figure is judged by.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowBound {
+    /// The window's span.
+    pub span: Seconds,
+    /// Beyond this its figure is beyond the rule, ± ppm.
+    pub bound_ppm: f64,
+}
+
+/// Why a standing relation is judged by the unwidened rule: what the widening excuses only
+/// the ten-minute window can tell, and it does not count yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum StrictReason {
+    /// The ten-minute window does not yet span ten minutes of marks: since they began, since
+    /// either rig's stream (re)started, or since a hole in them.
+    SlowFilling,
+    /// Less than a window since the last report the judge could not tell from (marks late
+    /// or ahead, a system clock unsynced): a system clock may have moved across the window.
+    AfterCantTell,
 }
 
 /// A paired rig's open stream as its levels frames show it.
@@ -480,9 +536,14 @@ pub enum PeerRelation {
     /// Less than a minute of stream since it started or re-anchored.
     Measuring,
     /// Both system clocks synced, both rigs' own clock lines within ±2 ppm, and the cross-rig
-    /// rate within ±2 ppm over a minute and ±3 ppm over 40 s.
+    /// rate within the bounds of its feed: on the joined feed ±3 ppm over 40 s and ±2 ppm over
+    /// a minute; on the standing feed the same until its ten-minute window counts, then those
+    /// widened by what the marks' spread can put on each window, with the ten-minute window
+    /// held to ±2 ppm ([`CrossRule`]).
     Agree,
-    /// The rates differ beyond those bounds (held until a minute clean).
+    /// The rates differ beyond those bounds. On the joined feed held until a minute clean; on
+    /// the standing feed held by the minutes behind it, and when the ten-minute window read
+    /// beyond, until it has read within for over a whole window.
     NotLocked {
         /// Why.
         reason: NotLockedReason,

@@ -1,11 +1,11 @@
 use super::*;
 use ac2_proto::model::{
     Anchor, AudioStopped, Autosave, BackendKind, CalEntry, CalKey, CalMethod, ClockBasis, Clocks,
-    CrossRigTransfer, CurveChoice, DamagedFile, DeviceClock, DeviceId, DeviceSelector, Drift,
-    ElectricalConnection, InputSetup, LoopbackRoute, Mic, MicCurveRef, MinuteCount,
+    CrossRigTransfer, CrossRule, CurveChoice, DamagedFile, DeviceClock, DeviceId, DeviceSelector,
+    Drift, ElectricalConnection, InputSetup, LoopbackRoute, Mic, MicCurveRef, MinuteCount,
     NotLockedReason, OpenStream, Pair, PairSide, PeerClock, Recovery, RemoteAudio, RemoteRig,
     RemoteSide, SampleClock, SensitivitySource, SetAsideCause, SplCal, StandingRig, StandingStream,
-    StateFile, StopCause, StreamConfig, SystemClock,
+    StateFile, StopCause, StreamConfig, StrictReason, SystemClock, WindowBound,
 };
 use ac2_proto::units::{
     ClientId, DaemonIncarnation, Db, DbSpl, Dbfs, Hz, MvPerPa, Rev, RigId, Seconds, StreamEpoch,
@@ -311,6 +311,7 @@ fn pupu() -> State {
                 ),
                 marks_since: Some(WallNs(NOW.0 - 917 * S)),
                 counting: None,
+                rule: None,
             },
             StandingRig {
                 rig: KETUNKOLO,
@@ -326,6 +327,24 @@ fn pupu() -> State {
                     beyond: 2,
                     counted: 2,
                     needed: 10,
+                    bound_ppm: 2.0,
+                    enter_ppm: 1.8,
+                }),
+                rule: Some(CrossRule {
+                    short: WindowBound {
+                        span: Seconds(40.0),
+                        bound_ppm: 3.0,
+                    },
+                    long: WindowBound {
+                        span: Seconds(60.0),
+                        bound_ppm: 2.0,
+                    },
+                    slow: None,
+                    spread: ac2_proto::model::StampSpread::NotMeasured {
+                        taken: Seconds(150e-6),
+                    },
+                    strict: Some(StrictReason::SlowFilling),
+                    slow_held: None,
                 }),
             },
         ],

@@ -512,6 +512,9 @@ mod tests {
             long_s: 60e-6,
             short_s: 50e-6,
             measured: true,
+            marks: ac2_proto::model::StampSpread::Measured {
+                spread: Seconds(60e-6),
+            },
         };
         let feed = |slow: Option<f64>| Feed::Standing {
             spread,

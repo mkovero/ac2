@@ -44,12 +44,13 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use ac2_proto::model::{CantTellReason, MinuteCount, NotLockedReason, PeerRelation};
+use ac2_proto::model::{CantTellReason, CrossRule, MinuteCount, NotLockedReason, PeerRelation};
 use ac2_proto::units::{RigId, Seconds, WallNs};
 
 use super::peer_clock::{BOUND_PPM, Evidence, Feed, SLOW_S, judge, own_line, same_kind};
 use super::standing::{Minutes, StandingReport};
 use super::standing_persist::{Persist, place_since};
+use super::standing_rule::{count, rule};
 use super::standing_slow::SlowTurn;
 use super::{MAX_LINK_OFFSET_S, link_offset};
 use crate::capture_clock::WINDOW_S;
@@ -607,11 +608,13 @@ impl Hold {
         self.wandering |= self.starts.len() >= FLAP_COUNTS;
     }
 
-    fn counting(&self) -> Option<MinuteCount> {
-        (!self.count.is_empty() && self.count.len() < HOLD_MINUTES).then(|| MinuteCount {
-            beyond: self.count.iter().filter(|m| !m.within()).count() as u32,
-            counted: self.count.len() as u32,
-            needed: HOLD_MINUTES as u32,
+    /// The count, with the bound a minute closing now would be judged by against the long
+    /// window's `bound` now (see [`Hold::step`]).
+    fn counting(&self, bound: f64) -> Option<MinuteCount> {
+        let first = self.count.front()?;
+        (self.count.len() < HOLD_MINUTES).then(|| {
+            let beyond = self.count.iter().filter(|m| !m.within()).count() as u32;
+            count(beyond, self.count.len() as u32, first.bound.min(bound))
         })
     }
 }
@@ -651,8 +654,10 @@ pub(crate) struct StandingWatch {
     raw: Option<PeerRelation>,
     raw_logged: Option<Duration>,
     raw_unlogged: u32,
-    /// The slow window over the minutes (`super::standing_slow`).
+    /// The slow window over the minutes (`super::standing_slow`), and since when it holds
+    /// the relation, this rig's wall time.
     slow: super::standing_slow::SlowHold,
+    slow_since: Option<WallNs>,
 }
 
 /// What a standing entry shows: figures to 0.01 ppm, whole seconds and whole milliseconds,
@@ -674,6 +679,8 @@ pub(crate) struct Shown {
     pub(crate) feed: Feed,
     /// The slow window began or ended holding the relation at this report.
     pub(crate) slow_turned: Option<SlowTurn>,
+    /// The cross-rate rule the judge read by.
+    pub(crate) rule: Option<CrossRule>,
 }
 
 /// A rig's own line as read, ppm, and whether it was stated for less than
@@ -724,6 +731,7 @@ impl StandingWatch {
             raw_logged: None,
             raw_unlogged: 0,
             slow: Default::default(),
+            slow_since: None,
         }
     }
 
@@ -808,6 +816,7 @@ impl StandingWatch {
     ) -> Shown {
         e.late = self.late.update(e.late, now);
         e.disagree = self.ahead.update(e.disagree, now);
+        let full = e.feed.slow_counts();
         e.feed = e.feed.after(self.stopped, now);
         // Either side's new run: the series counts the feed's starts.
         let new_run = minutes.is_some_and(|m| self.seen.is_some_and(|s| s.0 != m.series));
@@ -884,6 +893,9 @@ impl StandingWatch {
         };
         let shown = self.slow.over(relation);
         let slow = shown != relation;
+        // Placed as `marks_since` is, so the time does not move with each report's wall time.
+        self.slow_since = (self.slow.held_from())
+            .map(|t| place_since(self.slow_since, wall, now.saturating_sub(t)));
         let figure = (self.slow.figure())
             .filter(|_| slow)
             .map(|p| (p, SLOW_S))
@@ -892,12 +904,13 @@ impl StandingWatch {
             relation: quantise(shown),
             ppm: figure.map(|f| f.0),
             span: figure.map(|f| Seconds(f.1)),
-            counting: self.hold.counting().filter(|_| !slow),
+            counting: self.hold.counting(input.bound).filter(|_| !slow),
             marks_since: counted.and(self.since),
             raw_changed,
             closed,
             feed: e.feed,
             slow_turned,
+            rule: rule(e.feed, full && !e.feed.slow_counts(), self.slow_since),
         }
     }
 }

@@ -259,7 +259,7 @@ fn last(inputs: &[Input]) -> String {
 fn code(h: &Hold, r: PeerRelation) -> String {
     match r {
         PeerRelation::Agree => "A".into(),
-        PeerRelation::Measuring => match h.counting() {
+        PeerRelation::Measuring => match h.counting(BOUND_PPM) {
             Some(c) => format!("M {}/{}", c.beyond, c.counted),
             None => "M".into(),
         },
@@ -909,7 +909,7 @@ fn what_the_judge_cannot_tell_ends_the_count_and_the_minute_open_then() {
     let mut r = Run::from(&[apart(3.0); 5]);
     r.step(tick(Raw::of(other), None));
     assert_eq!(r.walk(&[apart(3.0)]), ["M"]);
-    assert_eq!(r.h.counting(), None);
+    assert_eq!(r.h.counting(BOUND_PPM), None);
 }
 
 #[test]

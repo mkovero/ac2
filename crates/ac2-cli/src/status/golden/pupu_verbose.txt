@@ -34,9 +34,12 @@ RIGS
   ac2 on ketunkolo      measuring clocks… · −0.69 ppm over 60 s   levels only · link up
                         levels: measuring clocks…
                         it runs −0.69 ppm against this rig over 60 s
-                        beyond 2 ppm for 2 min running
+                        beyond 2.0 ppm for 2 min running
                         a verdict at 10, agree after 2 min below 1.8
                         marks for 15 min 58 s
+                        rule ±3.0 ppm over 40 s, ±2.0 ppm over 60 s
+                        plain rule until ten minutes of marks
+                        stamps' scatter not measured yet, taken as ±150 µs
                         96 kHz, 8 inputs
                         link up
                         from the rigs' level frames

@@ -445,7 +445,9 @@ fn a_settled_own_line_beyond_the_rule_counts() {
         Some(MinuteCount {
             beyond: 1,
             counted: 1,
-            needed: HOLD_MINUTES as u32
+            needed: HOLD_MINUTES as u32,
+            bound_ppm: 2.0,
+            enter_ppm: 1.8,
         })
     );
     let closed = shown.closed.unwrap();
@@ -469,7 +471,9 @@ fn a_rate_apart_counts_ten_minutes_then_is_not_locked() {
         Some(MinuteCount {
             beyond: HOLD_MINUTES as u32 - 1,
             counted: HOLD_MINUTES as u32 - 1,
-            needed: HOLD_MINUTES as u32
+            needed: HOLD_MINUTES as u32,
+            bound_ppm: 2.0,
+            enter_ppm: 1.8,
         })
     );
     r.run(held_at() - 5.0, held_at() + 5.0);

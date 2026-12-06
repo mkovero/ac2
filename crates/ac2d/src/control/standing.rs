@@ -112,6 +112,7 @@ impl Control {
                 clock,
                 marks_since: shown.marks_since.filter(|_| fed.is_some()),
                 counting: shown.counting.filter(|_| !early),
+                rule: shown.rule.filter(|_| fed.is_some()),
             });
         }
         let kept = |rig: &RigId| peers.iter().any(|p| p.rig == *rig);

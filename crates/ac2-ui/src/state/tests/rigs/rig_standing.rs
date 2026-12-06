@@ -30,6 +30,7 @@ fn heard(relation: PeerRelation, ppm: Option<f64>, stream: bool, link: RemoteLin
         },
         marks_since: None,
         counting: None,
+        rule: None,
     }
 }
 

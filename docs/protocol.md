@@ -2814,7 +2814,8 @@ function with exactly one channel on a remote rig), `standing` ([`StandingRig` {
 one open across a hole in the marks of a few seconds is dropped and the next starts after
 it; a hole of over a minute starts the count again. Each minute is classed by its
 cross-rig figure and by the worst own line either rig stated over it: beyond when either is
-over 2 ppm, settled when both are below 1.8. `agree` once a minute closes within the 2 ppm
+over its bound (2 ppm for a line; for the cross figure `rule.long` as it stood at the close),
+settled when both are below 0.9 of it (1.8 ppm unwidened). `agree` once a minute closes within the
 rule with no count running and the judge agreeing, and not while the figure shown is beyond
 the rule; between closes once the judge agrees three reports running. A minute closing
 beyond starts a count and `measuring` with it, until two consecutive minutes close settled
@@ -2851,8 +2852,22 @@ come and while the judge cannot tell from them (marks late or ahead, a system cl
 unsynced); either rig's new session or daemon, a hole in the marks of over a minute, or the
 end of such a spell starts it again; a shorter hole (over 2 s by their own sample index or system time, not by arrival)
 breaks the windows and the open minute but not this), `counting` (`MinuteCount` \| nil
-{`beyond`, `counted`, `needed`}: while a count runs and has no verdict, the minutes counted,
-those of them beyond the rule, and the number a verdict needs)}], one per paired rig, with or without remote
+{`beyond`, `counted`, `needed`, `bound_ppm`, `enter_ppm`}: while a count runs and has no
+verdict, the minutes counted, those of them beyond the rule, the number a verdict needs, the
+bound a minute closing now is judged by and the one two minutes in a row must lie below to
+end the count, ppm to 0.1; the count's own: the bound it began with where that is the
+tighter, so one begun by the unwidened rule keeps 2.0 / 1.8 to its end), `rule`
+(`CrossRule` \| nil {`short`, `long` (`WindowBound` {`span` (s), `bound_ppm`}: the 40 s and
+60 s windows), `slow` (`WindowBound` \| nil: the ten-minute window, held to ±2 ppm, while it
+counts), `spread` (`StampSpread` as in `stamp_watch`: the marks about their own course, to
+1 µs), `strict` (`StrictReason` \| nil {`slow_filling` (the ten-minute window not yet
+spanning ten minutes of marks: since they began, a new run, a hole) \|
+`after_cant_tell` (within a window of the last report the judge could not tell from)}: the
+unwidened ±3 / ±2 ppm in force; nil: the bounds widened by what a level change within the
+marks' spread can put on each window's fit), `slow_held` (`WallNs` \| nil: the ten-minute
+window read beyond ±2 ppm and holds `not_locked` until within for a whole window and 10 s,
+since then, placed as `marks_since` is)}: the cross-rate rule in force now, bounds to
+0.1 ppm; nil while no marks feed the windows)}], one per paired rig, with or without remote
 inputs or audio); committed when any of it changes; the clock relations are reported only,
 never corrected for),
 `sweep` (`SweepRun` | nil: the latest `sweep.run` run),

@@ -22,8 +22,10 @@
 use std::time::Instant;
 
 use ac2_core::stamp_spread::{BLOCK_S, KEPT_BLOCKS, LeastSpread, SpreadBlocks, TrailingLine};
+use ac2_proto::model::StampSpread;
 
 use super::peer_clock::LONG_S;
+use super::track::spread::Spread;
 
 /// Seconds of the spread remembered for the windows: the long one's whole span and a second
 /// over.
@@ -38,16 +40,20 @@ pub(crate) struct WindowSpread {
     pub(crate) short_s: f64,
     /// Whether the spread is measured; until then it is the start value or more.
     pub(crate) measured: bool,
+    /// The spread now, as a tracked relation's is put on the wire.
+    pub(crate) marks: StampSpread,
 }
 
 impl WindowSpread {
     /// The spread of a relation with no marks yet: the start value, not measured.
     pub(crate) fn unmeasured() -> Self {
-        let s = SpreadBlocks::new().spread_s();
+        let blocks = SpreadBlocks::new();
+        let s = blocks.spread_s();
         Self {
             long_s: s,
             short_s: s,
             measured: false,
+            marks: Spread::of(&blocks).wire(),
         }
     }
 
@@ -212,6 +218,7 @@ impl MarkSpread {
             long_s: least(long_s),
             short_s: least(short_s),
             measured: self.blocks.measured(),
+            marks: Spread::of(&self.blocks).wire(),
         }
     }
 

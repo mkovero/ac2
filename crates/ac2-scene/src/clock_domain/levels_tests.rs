@@ -51,6 +51,7 @@ fn standing(relation: PeerRelation, ppm: Option<f64>) -> RemoteState {
             },
             marks_since: ppm.map(|_| WallNs(NOW - 312_400_000_000)),
             counting: None,
+            rule: None,
         }],
         ..RemoteState::default()
     }
@@ -142,6 +143,8 @@ fn levels_still_measuring_read_timing_and_say_the_count() {
         beyond: 4,
         counted: 4,
         needed: 10,
+        bound_ppm: 2.0,
+        enter_ppm: 1.8,
     });
     let d = judge(&r, &[]);
     assert_eq!(tags(&d), [Some("TIMING"), Some("TIMING")]);
@@ -149,7 +152,7 @@ fn levels_still_measuring_read_timing_and_say_the_count() {
         tip(&d, 1),
         format!(
             "can't tell: measuring clocks… · ketunkolo runs +2.71 ppm against pupu over 60 s · \
-             beyond 2 ppm for 4 min running · a verdict at 10, agree after 2 min below \
+             beyond 2.0 ppm for 4 min running · a verdict at 10, agree after 2 min below \
              1.8 · marks for 5 min 12 s · {LEVELS}"
         )
     );
