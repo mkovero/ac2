@@ -34,22 +34,36 @@ fn second(k: usize, y_s: f64) -> Second {
     }
 }
 
-/// The breaks declared over `series` (one mean stamp a second, `None`: no stamp), with the
-/// second each was declared at; the local line after the last.
-fn run(series: &[Option<f64>]) -> (Vec<(usize, Break)>, LocalLine) {
+/// What `series` told (one mean stamp a second, `None`: no stamp), with the second each was
+/// told at; the local line after the last.
+fn told(series: &[Option<f64>]) -> (Vec<(usize, Told)>, LocalLine) {
     let mut l = LocalLine::new();
     let mut out = Vec::new();
     for (k, y) in series.iter().enumerate() {
         match y {
             Some(y) => {
-                if let Some(b) = l.push(second(k, *y)) {
-                    out.push((k, b));
+                if let Some(t) = l.push(second(k, *y)) {
+                    out.push((k, t));
                 }
             }
             None => l.skip(),
         }
     }
     (out, l)
+}
+
+/// The breaks declared over `series`, with the second each was declared at, nothing else
+/// told; the local line after the last.
+fn run(series: &[Option<f64>]) -> (Vec<(usize, Break)>, LocalLine) {
+    let (out, l) = told(series);
+    let breaks = out
+        .into_iter()
+        .map(|(k, t)| match t {
+            Told::Moved(b) => (k, b),
+            Told::RanAway(r) => panic!("ran away at {k}: {r:?}"),
+        })
+        .collect();
+    (breaks, l)
 }
 
 fn noise(seed: u64, n: usize) -> Vec<Option<f64>> {
@@ -71,6 +85,7 @@ fn a_move_of_either_sign_is_declared_at_its_third_second() {
         assert_eq!(b.from, 1_000 * RATE);
         assert!((b.size_s - size).abs() < 50e-6, "{size}: {}", b.size_s);
         assert_eq!(b.bound_s, break_bound_s(b.spread_s));
+        assert!(!b.during_fill);
         // A first-hour stream: the start value, so a bound of 1.2 ms.
         assert!(!l.block.measured());
         assert!((b.bound_s - 1.2e-3).abs() < 1e-9);
@@ -154,16 +169,76 @@ fn a_measured_quiet_stream_tells_one_lost_short_period() {
     assert_eq!(told[0].1.bound_s, BREAK_FLOOR_S);
 }
 
-/// Nothing is declared before sixteen seconds are accepted, and a move while filling starts
-/// the fill over rather than reading later as a move back.
+/// A move while the line fills is told too: it starts the fill over, and once the two
+/// seconds after its first agree it is declared against the mean of the seconds held before
+/// it, the size said to be less sure. A second move in the next fill likewise. The block is
+/// cut at each, so the local spread over the next hours is what the same stamps read without
+/// them.
 #[test]
-fn nothing_before_sixteen_accepted_seconds() {
-    let mut s = noise(8, 400);
+fn a_move_while_the_line_fills_is_told() {
+    let n = 2 * HOUR;
+    let quiet = noise(8, n);
+    let mut s = quiet.clone();
     s[5..].iter_mut().for_each(|y| *y = y.map(|y| y + 23.35e-3));
     s[14..].iter_mut().for_each(|y| *y = y.map(|y| y - 10e-3));
     let (told, l) = run(&s);
-    assert!(told.is_empty(), "{told:?}");
+    let at: Vec<(usize, u64)> = told.iter().map(|t| (t.0, t.1.from / RATE)).collect();
+    assert_eq!(at, [(7, 5), (16, 14)], "{told:?}");
+    assert!(told.iter().all(|t| t.1.during_fill));
+    assert!((told[0].1.size_s - 23.35e-3).abs() < 50e-6, "{told:?}");
+    assert!((told[1].1.size_s + 10e-3).abs() < 50e-6, "{told:?}");
     assert_eq!(l.watch.accepted(), crate::stamp_spread::TRAILING_S);
+    let (_, alone) = run(&quiet);
+    let (moved, quiet) = (l.block.figure_s(), alone.block.figure_s());
+    assert!(l.block.measured());
+    assert!((moved - quiet).abs() <= 0.1 * quiet, "{moved:e} vs {quiet:e}");
+}
+
+/// A move that falls half way through a second leaves that second's mean half way: the size
+/// is the agreeing seconds' after it, not the run's mean.
+#[test]
+fn a_move_inside_a_second_reads_its_full_size() {
+    for size in [23.35e-3, -23.35e-3] {
+        let mut s = noise(3, 2_000);
+        s[1_000] = s[1_000].map(|y| y + size / 2.0);
+        s[1_001..].iter_mut().for_each(|y| *y = y.map(|y| y + size));
+        let (told, _) = run(&s);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!((told[0].0, told[0].1.from), (1_002, 1_000 * RATE));
+        assert!((told[0].1.size_s - size).abs() < 100e-6, "{told:?}");
+    }
+}
+
+/// The stamps gain 200 ppm on the count for good, on a measured quiet stream: each second's
+/// residual grows by 200 µs, more than two spreads, so no two agree and no break is declared.
+/// Ten seconds beyond the bound restart the line, told within 13 s of the change with its
+/// rate; the line follows the new rate from there, and a move a minute later is caught. The
+/// change's first two seconds (200 and 400 µs) lie inside the bound of 0.5 ms and are taken
+/// into the line, tilting it by some 25 ppm: the bound is crossed at the fourth second, and
+/// the rate against the line before reads that much less than the change.
+#[test]
+fn stamps_that_run_away_restart_the_line() {
+    let mut s = noise(10, HOUR + 200);
+    let from = HOUR + 20;
+    for (k, y) in s.iter_mut().enumerate().skip(from) {
+        *y = y.map(|y| y + 200e-6 * (k - from) as f64);
+    }
+    s[from + 70..]
+        .iter_mut()
+        .for_each(|y| *y = y.map(|y| y + 23.35e-3));
+    let (told, l) = told(&s);
+    assert_eq!(told.len(), 2, "{told:?}");
+    let Told::RanAway(r) = told[0].1 else {
+        panic!("{told:?}");
+    };
+    assert!(told[0].0 <= from + 13, "{told:?}");
+    assert!((160.0..=200.0).contains(&r.ppm), "{r:?}");
+    let Told::Moved(b) = told[1].1 else {
+        panic!("{told:?}");
+    };
+    assert_eq!(told[1].0, from + 72);
+    assert!((b.size_s - 23.35e-3).abs() < 100e-6, "{b:?}");
+    assert!(l.block.measured());
 }
 
 /// After a break the line restarts from the new level: the next move is caught too, and the

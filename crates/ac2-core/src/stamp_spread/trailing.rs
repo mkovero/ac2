@@ -101,6 +101,15 @@ impl TrailingLine {
         let (x, y) = rel((x_ns, y_ns));
         Some((y - (my + slope * (x - mx))) * 1e-9)
     }
+
+    /// `y_ns` less the mean of what is held (at least one second), s: a level, for seconds too
+    /// few for their slope to be extrapolated with less error than the drift it would take out.
+    pub fn level_off(&self, y_ns: i64) -> Option<f64> {
+        let (_, y0) = self.newest()?;
+        let held = self.pts.iter().take(self.len);
+        let mean = held.map(|p| p.1.wrapping_sub(y0) as f64).sum::<f64>() / self.len as f64;
+        Some((y_ns.wrapping_sub(y0) as f64 - mean) * 1e-9)
+    }
 }
 
 #[cfg(test)]

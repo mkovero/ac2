@@ -21,7 +21,7 @@ mod trailing;
 pub use least::LeastSpread;
 pub use local::{
     AGREE_SPREADS, BREAK_FLOOR_S, BREAK_RUN, BREAK_SPREADS, Break, BreakWatch, LineBlock,
-    LocalLine, SEGMENT_MIN_S, Second, break_bound_s,
+    LocalLine, RUNAWAY_S, RunAway, SEGMENT_MIN_S, Second, Told, break_bound_s,
 };
 pub use trailing::{TRAILING_S, TrailingLine};
 

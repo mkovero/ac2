@@ -108,7 +108,7 @@ impl LineBlock {
         self.spread.measured()
     }
 
-    /// The figure as measured, ceiling aside (see [`SpreadBlocks::figure_s`]).
+    /// The figure as measured, not floored (see [`SpreadBlocks::figure_s`]).
     pub fn figure_s(&self) -> f64 {
         self.spread.figure_s()
     }
@@ -175,6 +175,13 @@ pub const BREAK_RUN: usize = 3;
 /// still moving or a spike on its way back.
 pub const AGREE_SPREADS: f64 = 2.0;
 
+/// Seconds beyond the bound, on one side, after which a run whose newest two never agreed
+/// restarts the line: the stamps run away from it, a lasting change of rate (a host's time
+/// slewed hard, or the count's clock changed) whose residual grows by more than
+/// [`AGREE_SPREADS`] spreads a second. Left alone it would freeze the watch, nothing accepted
+/// and nothing declared, for as long as the rate lasts.
+pub const RUNAWAY_S: usize = 10;
+
 /// The bound a second's residual must lie beyond to count towards a break, s, on a stream of
 /// local spread `spread_s`.
 pub fn break_bound_s(spread_s: f64) -> f64 {
@@ -184,9 +191,12 @@ pub fn break_bound_s(spread_s: f64) -> f64 {
 /// A move of the stamps against the count, declared.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Break {
-    /// The move, s, the mean of the run's last [`BREAK_RUN`] residuals: + the stamps later
-    /// against the count (frames lost, or the host's time stepped forward), − earlier (the
-    /// host's time stepped back: frames cannot be un-lost).
+    /// The move, s: the mean residual of the run's newest two seconds, which agree (a move
+    /// that falls inside a second leaves that second's mean part way, and the run's first
+    /// second is often it). + the stamps later against the count (frames lost, the host's
+    /// time stepped forward, or the capture path's delay rose); − earlier (the host's time
+    /// stepped back, or a delay that had been taken into the line fell: frames cannot be
+    /// un-lost).
     pub size_s: f64,
     /// The first second beyond the bound: its frame index and count time.
     pub from: u64,
@@ -194,13 +204,39 @@ pub struct Break {
     /// The local spread and the bound the run was told by, s.
     pub spread_s: f64,
     pub bound_s: f64,
+    /// Told while the line was still filling: the size is against the mean of the seconds
+    /// held before the move, not a line through sixteen, and is less sure.
+    pub during_fill: bool,
 }
 
-/// Each second's mean stamp against a [`TrailingLine`] over the last [`TRAILING_S`](super::TRAILING_S) accepted
-/// seconds; a second beyond [`break_bound_s`] is not accepted, so the line stays the one from
-/// before a move. [`BREAK_RUN`] seconds in a row beyond it on the same side, the newest two
-/// agreeing within [`AGREE_SPREADS`] spreads, declare a [`Break`]; the line then restarts from
-/// the new level.
+/// The stamps ran away from the line: [`RUNAWAY_S`] seconds beyond the bound without settling.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RunAway {
+    /// The rate of the run's residuals, ppm: + the stamps gaining on the count.
+    pub ppm: f64,
+    /// The run's first second: its frame index and count time.
+    pub from: u64,
+    pub from_x_ns: i64,
+}
+
+/// What a second told of the stream's time line.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Told {
+    Moved(Break),
+    RanAway(RunAway),
+}
+
+/// Each second's mean stamp against a [`TrailingLine`] over the last
+/// [`TRAILING_S`](super::TRAILING_S) accepted seconds; a second beyond [`break_bound_s`] is
+/// not accepted, so the line stays the one from before a move. [`BREAK_RUN`] seconds in a row
+/// beyond it on the same side, the newest two agreeing within [`AGREE_SPREADS`] spreads,
+/// declare a [`Break`]; the line then restarts from the new level. A run that goes on for
+/// [`RUNAWAY_S`] without agreeing restarts it too ([`RunAway`]).
+///
+/// While the line fills (from the start, after a break), a second beyond the bound from what
+/// is held starts the fill over from it, so a move is not fitted into the line as a slope;
+/// the seconds before it are kept, and the run is judged against their mean in the same way.
+/// A run that comes back puts them back.
 ///
 /// A missing second (no stamp) neither counts towards the run nor ends it; two in a row end
 /// it, since a run must be seconds close enough together to be one level. The line is kept
@@ -209,14 +245,19 @@ pub struct Break {
 #[derive(Debug, Clone, Default)]
 pub struct BreakWatch {
     line: TrailingLine,
+    /// While the line fills after a move: the seconds held before it.
+    before: Option<TrailingLine>,
     /// The run of seconds beyond the bound: the newest [`BREAK_RUN`], oldest first, with their
     /// residuals.
     run: [(Second, f64); BREAK_RUN],
     run_len: usize,
-    /// The first second of the run.
-    run_from: Option<(u64, i64)>,
+    /// The first second of the run with its residual, and the seconds beyond in the run.
+    run_from: Option<(Second, f64)>,
+    run_secs: usize,
     /// Seconds missing in a row.
     missing: u32,
+    /// The count time from which the seconds are on another line, until taken.
+    cut: Option<i64>,
 }
 
 impl BreakWatch {
@@ -227,18 +268,28 @@ impl BreakWatch {
     /// Forget the line and the run: a break told by other means, or a new stream.
     pub fn reset(&mut self) {
         self.line.reset();
+        self.before = None;
         self.end_run();
         self.missing = 0;
+        self.cut = None;
     }
 
     fn end_run(&mut self) {
         self.run_len = 0;
         self.run_from = None;
+        self.run_secs = 0;
     }
 
-    /// Accepted seconds held, up to [`TRAILING_S`](super::TRAILING_S): no verdict before that many.
+    /// Accepted seconds held, up to [`TRAILING_S`](super::TRAILING_S): no verdict against a
+    /// line before that many.
     pub fn accepted(&self) -> usize {
         self.line.len()
+    }
+
+    /// The count time from which the seconds are on another line than those before (a move
+    /// started the fill over, was declared, or the stamps ran away), once.
+    pub fn take_cut(&mut self) -> Option<i64> {
+        self.cut.take()
     }
 
     /// A second without a stamp.
@@ -249,30 +300,59 @@ impl BreakWatch {
         }
     }
 
-    /// One second `s` on a stream of local spread `spread_s`; a break if this second declares
-    /// one.
-    pub fn push(&mut self, s: Second, spread_s: f64) -> Option<Break> {
+    /// One second `s` on a stream of local spread `spread_s`; what it tells, if anything.
+    pub fn push(&mut self, s: Second, spread_s: f64) -> Option<Told> {
         self.missing = 0;
         let bound_s = break_bound_s(spread_s);
-        let Some(r) = self.line.residual(s.x_ns, s.y_ns) else {
-            // Still filling: a second beyond the bound from the line of those held (a level
-            // from one) restarts the fill from it, so a move while filling is not fitted
-            // into the line as a slope that would later read as a move back.
-            if self
-                .line
-                .off(s.x_ns, s.y_ns)
-                .is_some_and(|o| o.abs() > bound_s)
-            {
-                self.line.reset();
-            }
-            self.line.accept(s.x_ns, s.y_ns);
-            return None;
+        let r = match &self.before {
+            Some(b) => b.level_off(s.y_ns),
+            None => self.line.residual(s.x_ns, s.y_ns),
         };
-        if r.abs() <= bound_s {
-            self.line.accept(s.x_ns, s.y_ns);
-            self.end_run();
-            return None;
+        match r {
+            Some(r) if r.abs() > bound_s => self.beyond(s, r, spread_s, bound_s),
+            Some(_) if self.line.full() => {
+                self.end_run();
+                self.line.accept(s.x_ns, s.y_ns);
+                None
+            }
+            Some(_) => {
+                // The move came back: the seconds held before it are the line again.
+                self.end_run();
+                if let Some(b) = self.before.take() {
+                    self.line = b;
+                }
+                self.fill(s, bound_s);
+                None
+            }
+            None => {
+                self.fill(s, bound_s);
+                let started = self.before.as_ref().and_then(|b| b.level_off(s.y_ns));
+                if let Some(r) = started.filter(|r| r.abs() > bound_s) {
+                    self.add(s, r);
+                }
+                None
+            }
         }
+    }
+
+    /// A second onto the filling line: one beyond the bound from what is held starts the fill
+    /// over from it, the seconds before kept as the level a move is judged against.
+    fn fill(&mut self, s: Second, bound_s: f64) {
+        if (self.line.off(s.x_ns, s.y_ns)).is_some_and(|o| o.abs() > bound_s) {
+            if self.before.is_none() {
+                self.before = Some(self.line.clone());
+                self.cut = Some(s.x_ns);
+            }
+            self.line.reset();
+        }
+        self.line.accept(s.x_ns, s.y_ns);
+        if self.line.full() {
+            self.before = None;
+        }
+    }
+
+    /// A second beyond the bound into the run, on the side of its residual `r`.
+    fn add(&mut self, s: Second, r: f64) {
         if self.run_len > 0 && self.run[self.run_len - 1].1.signum() != r.signum() {
             self.end_run();
         }
@@ -282,35 +362,61 @@ impl BreakWatch {
         }
         self.run[self.run_len] = (s, r);
         self.run_len += 1;
-        self.run_from.get_or_insert((s.from, s.x_ns));
-        if self.run_len < BREAK_RUN {
+        self.run_from.get_or_insert((s, r));
+        self.run_secs += 1;
+    }
+
+    fn beyond(&mut self, s: Second, r: f64, spread_s: f64, bound_s: f64) -> Option<Told> {
+        self.add(s, r);
+        let filling = self.before.is_some();
+        if filling {
+            self.fill(s, bound_s);
+        }
+        let (first, first_r) = self.run_from.unwrap_or((s, r));
+        if self.run_len == BREAK_RUN {
+            let (a, b) = (self.run[BREAK_RUN - 2], self.run[BREAK_RUN - 1]);
+            if (b.1 - a.1).abs() <= AGREE_SPREADS * spread_s {
+                self.restart(first.x_ns);
+                return Some(Told::Moved(Break {
+                    size_s: (a.1 + b.1) / 2.0,
+                    from: first.from,
+                    from_x_ns: first.x_ns,
+                    spread_s,
+                    bound_s,
+                    during_fill: filling,
+                }));
+            }
+        }
+        if self.run_secs < RUNAWAY_S {
             return None;
         }
-        let (a, b) = (self.run[BREAK_RUN - 2].1, self.run[BREAK_RUN - 1].1);
-        if (b - a).abs() > AGREE_SPREADS * spread_s {
-            return None;
-        }
-        let size_s = self.run.iter().map(|p| p.1).sum::<f64>() / BREAK_RUN as f64;
-        let (from, from_x_ns) = self.run_from.unwrap_or((s.from, s.x_ns));
-        // The line restarts from the new level: the run's agreeing seconds are on it.
+        let span_s = s.x_ns.wrapping_sub(first.x_ns) as f64 * 1e-9;
+        self.restart(first.x_ns);
+        Some(Told::RanAway(RunAway {
+            ppm: (r - first_r) / span_s * 1e6,
+            from: first.from,
+            from_x_ns: first.x_ns,
+        }))
+    }
+
+    /// The line restarts from the run's newest two seconds, the seconds from `x_ns` on
+    /// another line than those before.
+    fn restart(&mut self, x_ns: i64) {
         let seed = [self.run[BREAK_RUN - 2].0, self.run[BREAK_RUN - 1].0];
-        self.reset();
+        self.line.reset();
+        self.before = None;
+        self.end_run();
         for p in seed {
             self.line.accept(p.x_ns, p.y_ns);
         }
-        Some(Break {
-            size_s,
-            from,
-            from_x_ns,
-            spread_s,
-            bound_s,
-        })
+        self.cut = Some(x_ns);
     }
 }
 
 /// A stream's [`LineBlock`] and [`BreakWatch`] fed together: each second read against the
-/// spread as it stood before it, and on a break the block cut where the move began, so the
-/// move is never read as scatter.
+/// spread as it stood before it, and the block cut wherever the watch put the seconds on
+/// another line (a move, told or starting the fill over, or a run away), so a move is never
+/// read as scatter.
 #[derive(Debug, Clone, Default)]
 pub struct LocalLine {
     pub block: LineBlock,
@@ -335,11 +441,11 @@ impl LocalLine {
         self.watch.reset();
     }
 
-    /// One second; a break if it declares one.
-    pub fn push(&mut self, s: Second) -> Option<Break> {
+    /// One second; what it tells, if anything.
+    pub fn push(&mut self, s: Second) -> Option<Told> {
         let told = self.watch.push(s, self.block.spread_s());
-        if let Some(b) = &told {
-            self.block.cut_from(b.from_x_ns);
+        if let Some(x) = self.watch.take_cut() {
+            self.block.cut_from(x);
         }
         self.block.push(s.x_ns, s.y_ns);
         told
@@ -356,12 +462,18 @@ impl LocalLine {
         (self.block.spread_s(), self.block.measured())
     }
 
-    /// How far the stamps scatter, s, ceiling aside: beyond [`SPREAD_CEILING_S`] the spread
-    /// and the bound are held at the ceiling's.
+    /// How far the stamps scatter, s, while blocks beyond [`SPREAD_CEILING_S`] are the rule:
+    /// the spread and the bound are then held at the ceiling's.
     ///
     /// [`SPREAD_CEILING_S`]: super::SPREAD_CEILING_S
-    pub fn scatter_s(&self) -> f64 {
-        self.block.figure_s()
+    pub fn beyond_s(&self) -> Option<f64> {
+        self.block.spread.beyond_s()
+    }
+
+    /// The figure of a block just set aside, beyond the ceiling, once (see
+    /// [`SpreadBlocks::take_set_aside`]).
+    pub fn take_set_aside(&mut self) -> Option<f64> {
+        self.block.spread.take_set_aside()
     }
 
     /// The bound in use, s.

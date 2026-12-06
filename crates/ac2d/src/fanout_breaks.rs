@@ -14,7 +14,9 @@ use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use ac2_audio::BlockFlags;
-use ac2_core::stamp_spread::{BLOCK_S, Break, KEPT_BLOCKS, LocalLine, SPREAD_CEILING_S, Second};
+use ac2_core::stamp_spread::{
+    BLOCK_S, Break, KEPT_BLOCKS, LocalLine, RunAway, SPREAD_CEILING_S, Second, Told,
+};
 
 use super::Block;
 
@@ -93,6 +95,8 @@ pub(crate) struct OwnStamps {
     origin: Option<(u64, u64)>,
     open: Option<Open>,
     told_hour: u32,
+    /// A block with a capture stamp came since the last hourly row.
+    stamped_hour: bool,
 }
 
 impl OwnStamps {
@@ -105,11 +109,12 @@ impl OwnStamps {
             origin: None,
             open: None,
             told_hour: 0,
+            stamped_hour: false,
         }
     }
 
-    /// A popped block, before anything else sees it: flagged if the second it closes
-    /// declares a break.
+    /// A popped block, before anything else sees it: flagged if the second it closes tells
+    /// a break of the stream's time line.
     pub(crate) fn block(&mut self, b: &mut Block) {
         let second = b.start_sample / self.rate;
         let mut told = None;
@@ -130,7 +135,17 @@ impl OwnStamps {
         }
         if let Some(t) = told {
             b.flags |= BlockFlags::DISCONTINUITY | BlockFlags::STAMPS_MOVED;
-            self.tell(&t, b.start_sample);
+            match t {
+                Told::Moved(m) => self.tell(&m, b.start_sample),
+                Told::RanAway(r) => self.ran_away(&r),
+            }
+        }
+        if let Some(f) = self.local.take_set_aside() {
+            tracing::info!(
+                "capture stamps against the frame count: block set aside: stamps moved ±{:.0} µs, beyond what latency scatter reaches (±{:.0} µs)",
+                f * 1e6,
+                SPREAD_CEILING_S * 1e6
+            );
         }
         let open = self.open.get_or_insert(Open {
             second,
@@ -142,6 +157,7 @@ impl OwnStamps {
         if !b.capture_stamp {
             return;
         }
+        self.stamped_hour = true;
         let (s0, h0) = *self.origin.get_or_insert((b.start_sample, b.host_ns));
         let frames = i128::from(b.start_sample) - i128::from(s0);
         let x = (frames * 1_000_000_000 / i128::from(self.rate)) as i64;
@@ -153,7 +169,7 @@ impl OwnStamps {
     }
 
     /// A second ended: its mean into the line, or a second without a stamp.
-    fn close(&mut self, o: Open) -> Option<Break> {
+    fn close(&mut self, o: Open) -> Option<Told> {
         let Some((fx, fy)) = o.first else {
             self.local.skip();
             return None;
@@ -169,8 +185,7 @@ impl OwnStamps {
     fn spread_text(&self) -> String {
         let (s, measured) = self.local.spread();
         let us = s * 1e6;
-        let scatter = self.local.scatter_s();
-        if scatter > SPREAD_CEILING_S {
+        if let Some(scatter) = self.local.beyond_s() {
             format!(
                 "stamps scatter ±{:.0} µs, beyond what breaks can be told through; spread held at ±{us:.0} µs",
                 scatter * 1e6
@@ -185,17 +200,22 @@ impl OwnStamps {
     fn tell(&mut self, t: &Break, at: u64) {
         self.told_hour += 1;
         let ms = t.size_s * 1e3;
+        // Stamps earlier against the count cannot be frames lost; a delay of the capture path
+        // that had been taken into the line ending reads the same as the host's time stepping
+        // back, and one beginning as frames lost.
         let cause = if t.size_s > 0.0 {
             format!(
-                "frames lost, or this host's time stepped; as frames: about {:.0} at {} Hz",
+                "frames lost, or this host's time stepped, or the capture path's delay rose; as frames: about {:.0} at {} Hz",
                 t.size_s * self.rate as f64,
                 self.rate
             )
         } else {
-            "this host's time stepped back".to_owned()
+            "this host's time stepped back, or the capture path's delay fell".to_owned()
         };
+        // Told while the line filled, the size is against a few seconds' mean.
+        let about = if t.during_fill { "about " } else { "" };
         tracing::warn!(
-            "capture stamps moved {ms:+.2} ms against the frame count at sample {} and stayed ({cause}); {}, told beyond ±{:.0} µs; the stream's time line restarts here: the {:.0} s since the move were stamped on the old line",
+            "capture stamps moved {about}{ms:+.2} ms against the frame count at sample {} and stayed ({cause}); {}, told beyond ±{:.0} µs; the stream's time line restarts here: the {:.0} s since the move were stamped on the old line",
             t.from,
             self.spread_text(),
             t.bound_s * 1e6,
@@ -203,8 +223,21 @@ impl OwnStamps {
         );
     }
 
+    fn ran_away(&mut self, r: &RunAway) {
+        self.told_hour += 1;
+        tracing::warn!(
+            "capture stamps run away from the frame count at sample {} ({:+.0} ppm against the line before); the stream's time line restarts here",
+            r.from,
+            r.ppm
+        );
+    }
+
     /// The hourly row's words for the stream's own stamps; the hour's count starts over.
     pub(crate) fn hour_text(&mut self) -> String {
+        if !std::mem::take(&mut self.stamped_hour) {
+            self.told_hour = 0;
+            return "; capture stamps against the frame count: breaks are not told on this stream (no capture stamps)".to_owned();
+        }
         let bound = self.local.bound_s();
         let mut out = format!(
             "; capture stamps against the frame count: {}, breaks told beyond ±{:.0} µs, {} break(s) this hour",

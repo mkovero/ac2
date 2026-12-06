@@ -110,7 +110,9 @@ fn a_silent_move_of_the_stamps_breaks_the_stream_once() {
     assert!(w.contains("WARN"), "{w}");
     assert!(w.contains("moved +23.35 ms against the frame count"), "{w}");
     assert!(
-        w.contains("frames lost, or this host's time stepped; as frames: about 1121 at 48000 Hz"),
+        w.contains(
+            "frames lost, or this host's time stepped, or the capture path's delay rose; as frames: about 1121 at 48000 Hz"
+        ),
         "{w}"
     );
     assert!(
@@ -123,7 +125,39 @@ fn a_silent_move_of_the_stamps_breaks_the_stream_once() {
     );
 }
 
-/// The other way: the host's time stepped back.
+/// The move half way through a second: its size is still the move's, to 100 µs, and so the
+/// frames it would be, to 10.
+#[test]
+fn a_move_inside_a_second_reads_its_full_size() {
+    // 187.5 blocks a second: block 94 of second 30 starts 0.501 s into it.
+    let at = block_at(30) + 94;
+    let (_, log) = logged(|| {
+        pop_through(
+            vec![FakeFault::CaptureStampStep {
+                at_block: at,
+                ns: 23_350_000,
+            }],
+            40,
+        )
+    });
+    let w = log
+        .lines()
+        .find(|l| l.contains("capture stamps moved"))
+        .unwrap_or_else(|| panic!("{log}"));
+    let num = |after: &str, end: char| -> f64 {
+        let from = w.find(after).unwrap_or_else(|| panic!("{w}")) + after.len();
+        let text = &w[from..];
+        text[..text.find(end).unwrap_or(text.len())]
+            .parse()
+            .unwrap_or_else(|e| panic!("{e}: {w}"))
+    };
+    let ms = num("moved +", ' ');
+    assert!((ms - 23.35).abs() < 0.1, "{w}");
+    let frames = num("as frames: about ", ' ');
+    assert!((frames - 23.35e-3 * RATE as f64).abs() <= 10.0, "{w}");
+}
+
+/// The other way: the host's time stepped back, or a delay of the capture path ended.
 #[test]
 fn a_move_back_says_the_hosts_time_stepped_back() {
     let ((_, count), log) = logged(|| {
@@ -138,7 +172,7 @@ fn a_move_back_says_the_hosts_time_stepped_back() {
     assert_eq!(count, 1);
     assert!(
         log.contains("moved -23.35 ms against the frame count at sample")
-            && log.contains("(this host's time stepped back)"),
+            && log.contains("(this host's time stepped back, or the capture path's delay fell)"),
         "{log}"
     );
 }
@@ -163,10 +197,17 @@ fn swings_of_the_stamps_break_nothing() {
 }
 
 /// The hourly words: the spread, the bound, the hour's breaks, and on a stream whose bound
-/// is over one period, that a single lost period is below what it can tell.
+/// is over one period, that a single lost period is below what it can tell. An hour without
+/// capture stamps tells no break at all, and says so rather than a bound.
 #[test]
 fn the_hourly_words_name_spread_bound_and_what_cannot_be_told() {
     let mut own = OwnStamps::new(96_000.0, 64);
+    assert_eq!(
+        own.hour_text(),
+        "; capture stamps against the frame count: breaks are not told on this stream (no \
+         capture stamps)"
+    );
+    own.stamped_hour = true;
     assert_eq!(
         own.hour_text(),
         "; capture stamps against the frame count: spread not yet measured, taken as ±150 µs, \
@@ -174,6 +215,7 @@ fn the_hourly_words_name_spread_bound_and_what_cannot_be_told() {
          is below what this stream can tell"
     );
     let mut own = OwnStamps::new(48_000.0, 256);
+    own.stamped_hour = true;
     assert!(!own.hour_text().contains("lost period"));
     let mut b = Breaks::new(48_000.0, 256, false);
     assert_eq!(b.hour_text(), "", "a replay is not watched");
