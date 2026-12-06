@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{CalEntry, CalStatus, Clocks, InputSetup, MicCurveRef};
+use super::{CalEntry, CalStatus, Clocks, InputSetup, MicCurveRef, StampSpread};
 use crate::units::{DaemonIncarnation, MeasId, RigId, Seconds, StreamEpoch, WallNs};
 
 /// Stream channel of remote input slot 0. A remote input is numbered from here rather than
@@ -402,6 +402,21 @@ pub struct Tracking {
     /// Re-acquires after a rate step since tracking started (per rig: the servo is the
     /// rig's).
     pub reacquired: u32,
+    /// How far the relation's stamps scatter about the tracked phase, once the servo has
+    /// tracked them a while.
+    pub spread: StampSpread,
+    /// A stamp counts towards a step of the remote rig's stamps once beyond this, ± s: the
+    /// servo's gate, or 2.5 spreads where that is wider, so a latency swing inside the spread
+    /// is not taken for a step. `None` before the servo has judged a stamp (no gate yet).
+    pub step_bound: Option<Seconds>,
+    /// A bound on how far the servo's placement of the remote rig's audio can be off the
+    /// stamps' own line now, s: the largest, over the cross-rate windows that count (begun
+    /// after the servo's last full reset), of the window's rate less the servo's, times the
+    /// window's span. A rate step is followed by the servo over minutes, and is carried as
+    /// this phase lag meanwhile, so a delay measured across the rigs is uncertain by it, on
+    /// top of the spread. A bound, not a measurement of the error. `None` while no window
+    /// counts or the servo has no rate.
+    pub lag: Option<Seconds>,
 }
 
 /// The range a tracked rig's rate can be resampled over, ±ppm: beyond it is another nominal

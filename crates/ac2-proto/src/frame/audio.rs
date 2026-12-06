@@ -26,7 +26,11 @@ impl AudioFlags {
     pub const XRUN: Self = Self(1);
     /// The block does not continue the one before on the source rig (lost audio there).
     pub const GAP: Self = Self(2);
-    const ALL: u8 = 3;
+    /// With [`Self::GAP`]: the break is the source rig's capture stamps moving against its
+    /// frame count, declared some seconds after the move began. No frames are known lost at
+    /// this block, and the stamps of the seconds before it were already on the moved line.
+    pub const STAMPS_MOVED: Self = Self(4);
+    const ALL: u8 = 7;
 
     /// Whether every bit of `o` is set.
     pub const fn contains(self, o: Self) -> bool {
@@ -198,5 +202,23 @@ mod tests {
         ));
         let refs: Vec<&[u8]> = vec![b"timing", &parts[1], &parts[2]];
         assert!(decode_audio(&refs).is_err());
+    }
+
+    /// A move of the source's stamps rides with the gap it is; a bit past the defined ones
+    /// is refused.
+    #[test]
+    fn the_stamps_moved_flag_rides_with_the_gap_and_no_undefined_bit_passes() {
+        let mut h = header(4);
+        h.flags = AudioFlags::GAP.with(AudioFlags::STAMPS_MOVED);
+        let parts = encode_audio(1, &h, &[0.0; 4]).unwrap();
+        let refs: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
+        let f = decode_audio(&refs).unwrap();
+        assert!(f.header.flags.contains(AudioFlags::GAP));
+        assert!(f.header.flags.contains(AudioFlags::STAMPS_MOVED));
+        assert_eq!(f.header.flags.bits(), 6);
+        h.flags = AudioFlags(8);
+        let parts = encode_audio(1, &h, &[0.0; 4]).unwrap();
+        let refs: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
+        assert!(matches!(decode_audio(&refs), Err(DecodeError::Header(_))));
     }
 }

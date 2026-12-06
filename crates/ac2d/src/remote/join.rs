@@ -498,10 +498,15 @@ impl Joiner {
             } else if gap {
                 rig.window_gap = true;
             }
-            if gap {
-                // Lost audio on the remote rig, or a break of its time line it declared: its
-                // index no longer counts from the same capture. Each input's resampler
-                // resets at its own frame.
+            if gap && h.flags.contains(AudioFlags::STAMPS_MOVED) {
+                // The remote rig's stamps moved against its count, declared seconds after
+                // the move: the relation's stamps jumped with them, as when this rig's own
+                // move. Its resamplers reset at their own frames, as on any gap.
+                rig.track.remote_stamps_moved(latest);
+            } else if gap {
+                // Lost audio on the remote rig, or a break of its time line its backend
+                // flagged: its index no longer counts from the same capture. Each input's
+                // resampler resets at its own frame.
                 rig.track.reset_phase(latest);
             }
             // An unsynced system clock may step: its stamps are not fed.
@@ -871,7 +876,7 @@ impl Joiner {
                     r.disagree
                         .map_or(super::Disagree::AgreeAgain, super::Disagree::By)
                 }),
-                tracking: r.track.report(self.latest),
+                tracking: r.track.report(self.latest, &r.windows),
             })
             .collect();
         let _ = self.to_control.send(ControlMsg::Remote(RemoteMsg::Joined {

@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{DeviceId, StampMap};
-use crate::units::Seconds;
+use crate::units::{SampleIndex, Seconds};
 
 /// The host's clocks.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -19,9 +19,108 @@ pub struct Clocks {
     /// clock's reading; `None` while no stream whose stamp clock can be read beside the
     /// system clock is open.
     pub stamp_map: Option<StampMap>,
+    /// The open capture stream's own capture stamps watched against its frame count; `None`
+    /// while no watched stream is open: none at all, a replay (whose stamps are its index),
+    /// or a stream whose backend stamps no capture.
+    pub stamp_watch: Option<StampWatch>,
     /// The host's real-time clock as last read (at start, once a minute, and at the next
     /// clock tick, within 5 s, when the system clock was stepped).
     pub rtc: RtcState,
+}
+
+/// A stream's capture stamps against its frame count, a second's mean at a time. An audio
+/// server can lose whole periods of capture with no gap in the count, and a change of the
+/// capture path's delay moves the stamps the same way: from then on every stamp sits the
+/// moved time off its line. Past the break bound, held over a few seconds, the move is
+/// declared and the stream's time line restarts at it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StampWatch {
+    /// How far the stamps scatter about their line.
+    pub spread: StampSpread,
+    /// A move is told once seconds lie beyond this from the line, ± s: a multiple of the
+    /// spread with a floor, so a move smaller than it goes untold.
+    pub break_bound: Seconds,
+    /// Whether moves are flagged now.
+    pub state: StampWatchState,
+    /// Moves declared since the stream opened, flagged or not.
+    pub moves: u32,
+    /// The newest of them; `None` before the first.
+    pub last_move: Option<StampMove>,
+}
+
+/// How far a stream's capture stamps scatter about their line (latency scatter of the
+/// interrupt the stamps are taken at), as the bound a move must exceed is figured from.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum StampSpread {
+    /// Too few seconds held to measure it: the figure taken meanwhile is the start value, or
+    /// what was seen if more.
+    NotMeasured {
+        /// ± s.
+        taken: Seconds,
+    },
+    /// Measured over the seconds held.
+    Measured {
+        /// ± s.
+        spread: Seconds,
+    },
+    /// The stamps scatter beyond what latency scatter reaches, as the rule: a move inside
+    /// that scatter cannot be told from it, so the spread is held at the ceiling.
+    AtCeiling {
+        /// The spread held, ± s.
+        held: Seconds,
+        /// How far the stamps scatter, ± s.
+        scatter: Seconds,
+    },
+}
+
+/// Whether a stream's stamp watch flags its moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum StampWatchState {
+    /// Moves are flagged as breaks of the stream.
+    Watching,
+    /// The stream's first seconds, or those after a break the backend flagged: the filter
+    /// deriving stamps from interrupt times is still settling on the period, so the stamps
+    /// move with no frame lost and no line exists to tell a move against.
+    Settling,
+    /// The stamps moved so often that each move flagged would break the stream every few
+    /// minutes: moves are counted, not flagged, until an hour passes without one or the
+    /// stream reopens.
+    TooOften {
+        /// Moves not flagged since.
+        unflagged: u32,
+    },
+}
+
+/// A move of a stream's capture stamps against its frame count, as declared.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StampMove {
+    /// The stream's sample it was declared at, some seconds after it began: the seconds
+    /// beyond the bound must agree first.
+    pub told_at: SampleIndex,
+    pub kind: StampMoveKind,
+}
+
+/// What the stamps did.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum StampMoveKind {
+    /// The stamps moved and stayed at the new level.
+    Stayed {
+        /// The move, s: positive, the stamps later against the count.
+        size: Seconds,
+        /// Told while the line was still filling: the size is against the few seconds held
+        /// before the move, not a full line, and is less sure.
+        approximate: bool,
+    },
+    /// The stamps ran away from the line without settling at a level.
+    RanAway {
+        /// Their rate against the line before, ppm: positive, the stamps gaining on the count.
+        ppm: f64,
+    },
 }
 
 impl Clocks {
@@ -240,6 +339,7 @@ impl Default for Clocks {
             system: SystemClock::NotStated,
             capture: None,
             stamp_map: None,
+            stamp_watch: None,
             rtc: RtcState::NotRead,
         }
     }

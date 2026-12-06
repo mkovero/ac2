@@ -88,7 +88,10 @@ impl Sim {
     }
 
     fn report(&self) -> ServoReport {
-        self.t.report(self.latest()).servo.expect("started")
+        self.t
+            .report(self.latest(), &self.windows)
+            .servo
+            .expect("started")
     }
 }
 
@@ -231,7 +234,7 @@ fn a_stale_or_duplicate_start_is_ignored() {
     assert!(!t.started());
     assert!(!t.start(0, 0), "an old stream's");
     assert!(t.start(1, 0));
-    assert_eq!(t.report(0).stream, 1);
+    assert_eq!(t.report(0, &CrossWindows::new(f64::from(RATE))).stream, 1);
 }
 
 /// The fast tier: 7 ppm stands over 6 sd from acquisition on, so a handful of stamps
@@ -435,15 +438,21 @@ fn the_mark_holds_its_rate_between_full_resets() {
 fn a_track_at_a_rate_no_servo_runs_at_is_refused_and_reported() {
     let rate = ac2_resampler::servo::Servo::MAX_NOMINAL_RATE + 1;
     let mut t = RigTrack::new(rate, "far (2)".to_owned());
-    assert_eq!(t.report(0).refused_s, None);
+    assert_eq!(
+        t.report(0, &CrossWindows::new(f64::from(RATE))).refused_s,
+        None
+    );
     assert!(!t.start(0, 0));
     assert!(!t.started());
-    let r = t.report(u64::from(rate) * 61);
+    let r = t.report(u64::from(rate) * 61, &CrossWindows::new(f64::from(rate)));
     assert_eq!(r.servo, None);
     assert_eq!(r.refused_s, Some(61.0));
     // A stream of its own: the refusal goes with the old one.
     t.bump();
-    assert_eq!(t.report(0).refused_s, None);
+    assert_eq!(
+        t.report(0, &CrossWindows::new(f64::from(RATE))).refused_s,
+        None
+    );
 }
 
 /// Only the cross rate apart: each rig's own line off by 1.2 ppm the other way, 2.4 ppm
@@ -665,7 +674,7 @@ impl Sim {
 
     /// The rig's inputs re-anchored: the next stream started and engaged.
     fn restart(&mut self) {
-        let stream = self.t.report(self.latest()).stream;
+        let stream = self.t.report(self.latest(), &self.windows).stream;
         assert!(self.t.start(stream, self.latest()));
         self.engage();
     }

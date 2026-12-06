@@ -272,6 +272,7 @@ impl Pair {
 ///         },
 ///     }),
 ///     stamp_map: None,
+///     stamp_watch: None,
 ///     rtc: RtcState::NotRead,
 /// };
 /// let rig = |name, rate_hz| RigClockFacts {

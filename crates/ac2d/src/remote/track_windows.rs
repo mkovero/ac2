@@ -83,14 +83,39 @@ impl CrossWindows {
 
     /// The slow window's rate once it is full ([`SLOW_FULL_S`], then [`SLOW_KEEP_S`]).
     fn slow_rate(&self) -> Option<ClockRate> {
+        let slow = self.slow_peek();
+        self.slow_full.set(slow.is_some());
+        slow
+    }
+
+    /// The slow window's rate if it is full as last read, without marking it so.
+    fn slow_peek(&self) -> Option<ClockRate> {
         let keep = if self.slow_full.get() {
             SLOW_KEEP_S
         } else {
             SLOW_FULL_S
         };
-        let slow = self.slow.rate().filter(|r| r.span_s >= keep);
-        self.slow_full.set(slow.is_some());
-        slow
+        self.slow.rate().filter(|r| r.span_s >= keep)
+    }
+
+    /// How far the servo's placement can be off the stamps' line now, s: the largest, over
+    /// the windows that `counts` (as [`Self::told`] reads them, the slow one once full), of
+    /// the window's rate less the servo's `rate_ppm`, times its span. A rate step the servo
+    /// has not yet followed puts its phase behind the stamps by up to that over the window;
+    /// `None` while no window counts.
+    pub(super) fn lag_s(&self, rate_ppm: f64, counts: impl Fn(u64) -> bool) -> Option<f64> {
+        let lag = |w: &RateWindow, r: Option<ClockRate>| {
+            let (r, (_, first_ns)) = r.zip(w.first())?;
+            counts(first_ns).then(|| (rate_ppm - r.ppm).abs() * 1e-6 * r.span_s)
+        };
+        [
+            lag(&self.short, self.short.rate()),
+            lag(&self.long, self.long.rate()),
+            lag(&self.slow, self.slow_peek()),
+        ]
+        .into_iter()
+        .flatten()
+        .reduce(f64::max)
     }
 
     /// The first window whose rate the servo's `rate_ppm` lies beyond its bound from, among
@@ -184,5 +209,20 @@ mod tests {
         feed(&mut fresh, 0.0, 1800.0, 180.0, |w, t| {
             assert!(w.slow_rate().is_none(), "{t}");
         });
+    }
+
+    /// The lag bound is the largest of the counting windows' rate differences over their
+    /// spans: a servo 2 ppm off stamps exactly on time over a minute lags up to 120 µs. A
+    /// window begun before the servo's last full reset does not count; none counting, none.
+    #[test]
+    fn the_lag_is_the_largest_rate_difference_over_a_counting_windows_span() {
+        let mut w = CrossWindows::new(RATE);
+        assert_eq!(w.lag_s(2.0, |_| true), None);
+        feed(&mut w, 0.0, 120.0, 0.0, |_, _| {});
+        let span = w.long.rate().expect("long").span_s;
+        let lag = w.lag_s(2.0, |_| true).expect("counts");
+        assert!((lag - 2e-6 * span).abs() < 1e-9, "{lag} over {span} s");
+        assert!(w.lag_s(0.0, |_| true).expect("counts") < 1e-9);
+        assert_eq!(w.lag_s(2.0, |_| false), None);
     }
 }

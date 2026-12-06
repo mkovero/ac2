@@ -335,6 +335,21 @@ pub fn clocks() -> Clocks {
             },
         }),
         stamp_map: None,
+        stamp_watch: Some(StampWatch {
+            spread: StampSpread::Measured {
+                spread: Seconds(38e-6),
+            },
+            break_bound: Seconds(250e-6),
+            state: StampWatchState::Watching,
+            moves: 1,
+            last_move: Some(StampMove {
+                told_at: SampleIndex(3_456_000),
+                kind: StampMoveKind::Stayed {
+                    size: Seconds(-1.333e-3),
+                    approximate: false,
+                },
+            }),
+        }),
     }
 }
 

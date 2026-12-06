@@ -20,6 +20,8 @@ use ac2_audio::BlockFlags;
 use ac2_core::stamp_spread::{
     BLOCK_S, Break, KEPT_BLOCKS, LocalLine, RunAway, SPREAD_CEILING_S, Second, Told,
 };
+use ac2_proto::model::{StampMove, StampMoveKind, StampSpread, StampWatch, StampWatchState};
+use ac2_proto::units::{SampleIndex, Seconds};
 
 use super::Block;
 
@@ -128,6 +130,11 @@ pub(crate) struct OwnStamps {
     moves_len: usize,
     /// Moves are not flagged: the sample from which, and the second of the newest move since.
     quiet: Option<Quiet>,
+    /// The second of the newest block.
+    now: u64,
+    /// Moves declared since the stream opened, flagged or not, and the newest.
+    declared: u32,
+    last: Option<StampMove>,
 }
 
 /// The watch has stopped flagging: its stamps moved [`TOO_OFTEN`] times in [`TOO_OFTEN_S`].
@@ -135,6 +142,8 @@ pub(crate) struct OwnStamps {
 struct Quiet {
     from: u64,
     last_move: u64,
+    /// Moves not flagged since `from`.
+    unflagged: u32,
 }
 
 impl OwnStamps {
@@ -152,6 +161,9 @@ impl OwnStamps {
             moves: [0; TOO_OFTEN],
             moves_len: 0,
             quiet: None,
+            now: 0,
+            declared: 0,
+            last: None,
         }
     }
 
@@ -159,6 +171,7 @@ impl OwnStamps {
     /// a break of the stream's time line.
     pub(crate) fn block(&mut self, b: &mut Block) {
         let second = b.start_sample / self.rate;
+        self.now = second;
         let mut told = None;
         match self.open {
             Some(o) if second > o.second => {
@@ -176,6 +189,9 @@ impl OwnStamps {
             self.open = None;
             self.local.cut();
             self.resettle_until = second + SETTLE_S;
+        }
+        if let Some(t) = told {
+            self.declared(t, b.start_sample);
         }
         if let Some(t) = told
             && self.flags_move(second)
@@ -232,8 +248,53 @@ impl OwnStamps {
             return true;
         };
         q.last_move = second;
+        q.unflagged = q.unflagged.saturating_add(1);
         self.told_hour += 1;
         false
+    }
+
+    /// A move told at sample `at`, flagged or not: counted for the state.
+    fn declared(&mut self, t: Told, at: u64) {
+        self.declared = self.declared.saturating_add(1);
+        let kind = match t {
+            Told::Moved(m) => StampMoveKind::Stayed {
+                size: Seconds(m.size_s),
+                approximate: m.during_fill,
+            },
+            Told::RanAway(r) => StampMoveKind::RanAway { ppm: r.ppm },
+        };
+        self.last = Some(StampMove {
+            told_at: SampleIndex(at),
+            kind,
+        });
+    }
+
+    /// The watch as the state carries it: settling until its first stamps have been held
+    /// [`SETTLE_S`].
+    pub(crate) fn watch(&self) -> StampWatch {
+        let (s, measured) = self.local.spread();
+        let spread = match self.local.beyond_s() {
+            Some(scatter) => StampSpread::AtCeiling {
+                held: Seconds(s),
+                scatter: Seconds(scatter),
+            },
+            None if measured => StampSpread::Measured { spread: Seconds(s) },
+            None => StampSpread::NotMeasured { taken: Seconds(s) },
+        };
+        let state = match self.quiet {
+            Some(q) => StampWatchState::TooOften {
+                unflagged: q.unflagged,
+            },
+            None if self.settling(self.now) => StampWatchState::Settling,
+            None => StampWatchState::Watching,
+        };
+        StampWatch {
+            spread,
+            break_bound: Seconds(self.local.bound_s()),
+            state,
+            moves: self.declared,
+            last_move: self.last,
+        }
     }
 
     /// A move was flagged in `second`, at sample `at`: the watch goes quiet if it is the
@@ -251,6 +312,7 @@ impl OwnStamps {
         self.quiet = Some(Quiet {
             from: at,
             last_move: second,
+            unflagged: 0,
         });
         self.moves_len = 0;
         tracing::warn!(
@@ -386,6 +448,12 @@ pub(crate) struct Breaks {
 /// The stream's own words are logged on their own this often where no hourly row carries them.
 const HOUR: Duration = Duration::from_secs(3600);
 
+/// A watch as it opens, before the fan-out has said anything of its stream: the state has
+/// it from the open, so the fan-out's first word changes nothing.
+pub(crate) fn opening_watch() -> StampWatch {
+    OwnStamps::new(1.0, 0).watch()
+}
+
 impl Breaks {
     /// `watched`: a live capture, whose stamps are watched (a replay's are its index).
     pub(crate) fn new(rate: f64, period_frames: u32, watched: bool) -> Self {
@@ -415,6 +483,11 @@ impl Breaks {
 
     pub(crate) fn flush(&mut self, now: Instant) {
         self.gaps.flush(now);
+    }
+
+    /// The stream's own stamp watch for the state; `None` for a replay.
+    pub(crate) fn watch(&self) -> Option<StampWatch> {
+        self.own.as_ref().map(OwnStamps::watch)
     }
 
     /// Continuity breaks so far.

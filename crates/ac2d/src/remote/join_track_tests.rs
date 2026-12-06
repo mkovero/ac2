@@ -61,6 +61,7 @@ fn source_of(theirs: u32) -> Box<SourceState> {
             rtc: ac2_proto::model::RtcState::NotRead,
             capture: None,
             stamp_map: None,
+            stamp_watch: None,
         },
         stream: Some(SourceStream {
             incarnation: inc(1),

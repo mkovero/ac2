@@ -33,8 +33,10 @@ use parts::Parts;
 mod windows;
 pub(crate) use windows::CrossWindows;
 #[path = "track_break.rs"]
-mod own_break;
-use own_break::{OWN_BREAK_S, OwnBreak};
+mod moves;
+#[cfg(test)]
+pub(crate) use moves::Mover;
+use moves::{MOVE_BREAK_S, StampMoves};
 pub(crate) use parts::{FrameParts, Split, TREND, TREND_MIN};
 #[cfg(test)]
 pub(crate) use parts::{HoldMeans, MapsOut};
@@ -138,6 +140,8 @@ pub(crate) enum ResetKind {
 pub(crate) struct TrackReport {
     /// This rig's stream in this joiner, counted from 0; bumped on every restart.
     pub(crate) stream: u32,
+    /// How far the relation's stamps scatter about the tracked phase.
+    pub(crate) spread: ac2_proto::model::StampSpread,
     /// `None` until `Track` started the servo for this stream.
     pub(crate) servo: Option<ServoReport>,
     /// Since a `Track` for this stream was refused, s: no servo or resampler runs at this
@@ -150,6 +154,10 @@ pub(crate) struct TrackReport {
 pub(crate) struct ServoReport {
     /// At this rig's newest sample.
     pub(crate) status: Status,
+    /// The bound a stamp counts towards a step beyond, against the last stamp's gate, s.
+    pub(crate) step_bound_s: Option<f64>,
+    /// The servo's lag behind the windows' rate, bounded, s ([`CrossWindows::lag_s`]).
+    pub(crate) lag_s: Option<f64>,
     /// The joined feed takes this rig's inputs through the resamplers.
     pub(crate) engaged: bool,
     /// The servo's last reset and the seconds since it. A phase reset of a servo not
@@ -337,7 +345,7 @@ pub(crate) struct RigTrack {
     /// Stamps were set aside after they jumped: true until the hold ends.
     stepped: bool,
     /// The last move of this rig's own stamps against the step hold in force.
-    own_break: OwnBreak,
+    moves: StampMoves,
     /// The rig, as the journal names it.
     who: String,
     /// The last step's stamps, and those set aside through its hold, as the journal gives
@@ -407,7 +415,7 @@ impl RigTrack {
             trip: None,
             step_hold: None,
             stepped: false,
-            own_break: OwnBreak::default(),
+            moves: StampMoves::default(),
             who,
             step_stamps: StepStamps::default(),
             hold: None,
@@ -501,7 +509,7 @@ impl RigTrack {
         self.parts.clear();
         self.step_hold = None;
         self.stepped = false;
-        self.own_break.reset();
+        self.moves.reset();
         self.windows_stale = false;
         self.unplaced_from = None;
         self.reanchor_from = None;
@@ -573,24 +581,6 @@ impl RigTrack {
         if self.acquired_since_reset {
             self.last_reset = (ResetKind::Phase, at);
             self.acquired_since_reset = false;
-        }
-    }
-
-    /// This rig's own stream broke at its index `at`: its stamps moved against its frame
-    /// count, and every placed capture with them. The phase re-acquires; a step hold that
-    /// began just before ends now, the jump told by the stream, and a step found just after
-    /// is not declared.
-    pub(crate) fn own_stamps_moved(&mut self, at: u64) {
-        match self.own_break.broke(at, self.rate) {
-            Some(from) if self.started && self.step_hold.is_some() => {
-                let held = at.saturating_sub(from) as f64 / f64::from(self.rate);
-                self.end_hold(
-                    at,
-                    held,
-                    "; this rig's own stream broke: its stamps moved against its frame count",
-                );
-            }
-            _ => self.reset_phase(at),
         }
     }
 
@@ -686,7 +676,7 @@ impl RigTrack {
             self.hold.as_ref().map_or_else(String::new, HoldTally::text)
         );
         self.step_hold = None;
-        self.own_break.hold_ended();
+        self.moves.hold_ended();
         self.windows_stale = true;
         self.stepped = false;
         self.full_reset(latest);
@@ -718,10 +708,11 @@ impl RigTrack {
         self.last_stamp_at = Some(index);
         if let Some(found) = step {
             self.spread.stepped();
-            if self.own_break.just_broke(found.counted_from, self.rate) {
+            if let Some(who) = self.moves.just_broke(found.counted_from, self.rate) {
                 tracing::info!(
-                    "{}: capture stamps jumped within {OWN_BREAK_S:.0} s of this rig's own stream breaking (its stamps moved against its frame count): no step declared, the clock servo re-acquires its phase",
-                    self.who
+                    "{}: capture stamps jumped within {MOVE_BREAK_S:.0} s of {} breaking (its stamps moved against its frame count): no step declared, the clock servo re-acquires its phase",
+                    self.who,
+                    who.stream(&self.who)
                 );
                 self.reset_phase(latest);
                 return;
@@ -798,7 +789,7 @@ impl RigTrack {
         let from = first.saturating_sub((STEP_REACH_S * rate) as u64);
         self.vouched = Some(self.vouched.map_or(from, |v| v.min(from)));
         self.step_hold = Some(latest + (STEP_HOLD_S * rate) as u64);
-        self.own_break.stepped(latest);
+        self.moves.stepped(latest);
         self.stepped = true;
         self.second = None;
         self.watch = StepWatch::default();
@@ -939,15 +930,19 @@ impl RigTrack {
         self.engaged.then_some(self.rate_ppb).flatten()
     }
 
-    pub(crate) fn report(&self, latest: u64) -> TrackReport {
+    /// `windows`: the relation's cross-rate windows, which bound the servo's lag.
+    pub(crate) fn report(&self, latest: u64, windows: &CrossWindows) -> TrackReport {
         let rate = f64::from(self.rate);
         let secs = |from: u64| latest.saturating_sub(from) as f64 / rate;
-        let servo = self
-            .servo
-            .as_ref()
-            .filter(|_| self.started)
-            .map(|s| ServoReport {
-                status: s.status(media_of_index(latest, self.rate)),
+        let (rate_n, reset) = (u128::from(self.rate), self.full_reset_at);
+        let counts = |ns: u64| (u128::from(ns) * rate_n / 1_000_000_000) as u64 >= reset;
+        let servo = self.servo.as_ref().filter(|_| self.started).map(|s| {
+            let status = s.status(media_of_index(latest, self.rate));
+            let acquired = status.rate_ppm.filter(|_| status.mode != Mode::Acquiring);
+            ServoReport {
+                status,
+                step_bound_s: self.spread.step_bound_s(),
+                lag_s: acquired.and_then(|ppm| windows.lag_s(ppm, counts)),
                 engaged: self.engaged,
                 last_reset: (self.last_reset.0, secs(self.last_reset.1)),
                 since_stamp_s: self.last_stamp_at.map(secs),
@@ -957,9 +952,11 @@ impl RigTrack {
                 stamps_from: self.stamps_from,
                 stepped: self.stepped || self.before_held,
                 unplaced_s: self.unplaced_from.map(secs),
-            });
+            }
+        });
         TrackReport {
             stream: self.stream,
+            spread: self.spread.spread().wire(),
             servo,
             refused_s: self.refused_at.map(secs),
         }

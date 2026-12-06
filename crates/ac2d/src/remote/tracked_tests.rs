@@ -23,6 +23,8 @@ fn status(mode: Mode, rate_ppm: Option<f64>, sd: f64) -> Status {
 fn engaged() -> ServoReport {
     ServoReport {
         status: status(Mode::Tracking, Some(7.3), 0.4),
+        step_bound_s: Some(105e-6),
+        lag_s: Some(3e-6),
         engaged: true,
         last_reset: (ResetKind::Full, 90.0),
         since_stamp_s: Some(0.5),
@@ -38,6 +40,7 @@ fn engaged() -> ServoReport {
 fn report(servo: Option<ServoReport>) -> TrackReport {
     TrackReport {
         stream: 1,
+        spread: super::START_SPREAD,
         servo,
         refused_s: None,
     }
@@ -156,6 +159,7 @@ fn the_relation_shown_is_the_first_row_that_matches() {
     // not acquired, never measuring for ever.
     let refused = |t: f64| TrackReport {
         stream: 1,
+        spread: super::START_SPREAD,
         servo: None,
         refused_s: Some(t),
     };

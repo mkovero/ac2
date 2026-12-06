@@ -142,6 +142,8 @@ pub(crate) enum ControlMsg {
         epoch: StreamEpoch,
         rate: ac2_proto::model::SampleClock,
         stamp_map: Option<ac2_proto::model::StampMap>,
+        /// The stream's own capture stamps against its frame count.
+        stamp_watch: Option<ac2_proto::model::StampWatch>,
     },
     /// A link to another rig, or the joined feed, reports.
     Remote(crate::remote::RemoteMsg),
@@ -712,7 +714,8 @@ impl Control {
                     epoch,
                     rate,
                     stamp_map,
-                }) => self.sample_clock(epoch, rate, stamp_map),
+                    stamp_watch,
+                }) => self.sample_clock(epoch, rate, stamp_map, stamp_watch),
                 Ok(ControlMsg::Remote(m)) => self.remote_msg(m),
                 Ok(ControlMsg::Timing { epoch, status }) => {
                     if self.stream.as_ref().is_some_and(|r| r.epoch == epoch)

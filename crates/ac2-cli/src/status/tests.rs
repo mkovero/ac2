@@ -209,6 +209,7 @@ fn lone(input_channels: Vec<u16>) -> State {
             },
         }),
         stamp_map: None,
+        stamp_watch: None,
         rtc: ac2_proto::model::RtcState::NotRead,
     };
     st.remote = RemoteState {
@@ -753,6 +754,11 @@ fn a_tracked_rig_whose_stamps_stop_is_trouble() {
             since_stamp: Seconds(12.0),
         },
         reacquired: 0,
+        spread: ac2_proto::model::StampSpread::Measured {
+            spread: ac2_proto::units::Seconds(30e-6),
+        },
+        step_bound: None,
+        lag: None,
     });
     let t = page("pupu", &st, false);
     assert!(

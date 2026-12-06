@@ -715,23 +715,37 @@ fn jump_23_ms(s: &mut Sim, seed: u64) -> Acted {
     Acted::Reacquired
 }
 
-/// A step of 23 ms whose hold began just before this rig's own stream broke (its stamps moved
-/// against its frame count, which moves every relation's stamps alike): the hold ends on the
-/// break, the servo re-acquiring at once; one that began longer ago than [`OWN_BREAK_S`]
-/// holds on. Where the jump was a re-acquire there is no hold: the break re-acquires the phase
-/// and nothing else. Either way the stamps at the new level are tracked again in the end.
+/// Either rig's stamps moving against its frame count, as declared by its stream.
+/// A declared move told to a relation at a stream sample.
+type TellMove = fn(&mut RigTrack, u64);
+
+const MOVES: [(&str, TellMove); 2] = [
+    ("own", RigTrack::own_stamps_moved),
+    ("remote", RigTrack::remote_stamps_moved),
+];
+
+/// A step of 23 ms whose hold began just before this rig's own stream broke, or the remote
+/// rig's (its stamps moved against its frame count, which moves the relation's stamps by as
+/// much): the hold ends on the break, the servo re-acquiring at once; one that began longer
+/// ago than [`MOVE_BREAK_S`] holds on. Where the jump was a re-acquire there is no hold: the
+/// break re-acquires the phase and nothing else. Either way the stamps at the new level are
+/// tracked again in the end.
 #[test]
-fn a_step_hold_ends_on_this_rigs_own_break() {
+fn a_step_hold_ends_on_either_rigs_declared_move() {
     per_seed(|seed| {
-        for (after_s, ends) in [(2.0, true), (6.0, false)] {
+        for ((whose, moved), (after_s, ends)) in MOVES
+            .into_iter()
+            .flat_map(|m| [(m, (2.0, true)), (m, (6.0, false))])
+        {
             let mut s = Sim::quiet(seed);
             assert_eq!(s.steps_over(1200, 0.0), 0);
             let acted = jump_23_ms(&mut s, seed);
             let reacquired = s.report().reacquired;
             s.run_late(after_s, 23e-3 * f64::from(RATE));
-            let at = format!("seed {seed}, {acted:?}, {after_s} s");
+            let at = format!("seed {seed}, {whose}, {acted:?}, {after_s} s");
             assert_eq!(s.t.held(), acted == Acted::Stepped, "{at}");
-            s.t.own_stamps_moved(s.latest());
+            let latest = s.latest();
+            moved(&mut s.t, latest);
             let r = s.report();
             if acted == Acted::Stepped {
                 assert_eq!(s.t.held(), !ends, "{at}");
@@ -747,26 +761,29 @@ fn a_step_hold_ends_on_this_rigs_own_break() {
     });
 }
 
-/// Stamps that jump within [`OWN_BREAK_S`] after this rig's own stream broke declare no step,
-/// though the same jump after any other break of this rig's stream is acted on (a step, or a
-/// re-acquire): the servo re-acquires its phase on them. Stamps that jump later are told again.
+/// Stamps that jump within [`MOVE_BREAK_S`] after either rig's stream declared a move of its
+/// stamps declare no step, though the same jump after any other break (a plain gap on the
+/// remote rig, a backend's break here) is acted on (a step, or a re-acquire): the servo
+/// re-acquires its phase on them. Stamps that jump later are told again.
 #[test]
-fn a_jump_just_after_this_rigs_own_break_is_no_step() {
+fn a_jump_just_after_either_rigs_declared_move_is_no_step() {
     per_seed(|seed| {
-        for own in [false, true] {
+        let breaks = [None, Some(MOVES[0]), Some(MOVES[1])];
+        for moved in breaks {
+            let declared = moved.is_some();
             let mut s = Sim::quiet(seed);
             assert_eq!(s.steps_over(1200, 0.0), 0);
-            if own {
-                s.t.own_stamps_moved(s.latest());
-            } else {
-                s.t.reset_phase(s.latest());
+            let latest = s.latest();
+            match moved {
+                Some((_, moved)) => moved(&mut s.t, latest),
+                None => s.t.reset_phase(latest),
             }
             // The stamps jump 2 s after the break, once the servo has its phase again: the
             // step is found up to 4 s later, its stamps from within 5 s of the break.
             assert_eq!(s.steps_over(2, 0.0), 0);
             let reacquired = s.report().reacquired;
             let steps = s.steps_over(8, 23e-3);
-            if !own {
+            if !declared {
                 let told = steps == 1 || s.report().reacquired > reacquired;
                 assert!(steps <= 1 && told, "seed {seed}: {steps}");
                 continue;

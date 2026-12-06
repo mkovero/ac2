@@ -54,6 +54,12 @@ fn pop_through(faults: Vec<FakeFault>, seconds: u64) -> (Vec<(u64, BlockFlags)>,
 
 /// [`pop_through`] for any fake device.
 fn pop_config(config: FakeConfig, seconds: u64) -> (Vec<(u64, BlockFlags)>, u64) {
+    let (seen, breaks) = pop_breaks(config, seconds);
+    (seen, breaks.count())
+}
+
+/// [`pop_config`], the bookkeeping as it ends.
+fn pop_breaks(config: FakeConfig, seconds: u64) -> (Vec<(u64, BlockFlags)>, Breaks) {
     let backend = FakeBackend::new(config).expect("fake");
     let req = DuplexRequest::new(vec![0], 0, MaxLevel::from_peak_db(-6.0).expect("level"));
     let (mut stream, mut driver) = backend.open_manual(req).expect("open");
@@ -68,7 +74,7 @@ fn pop_config(config: FakeConfig, seconds: u64) -> (Vec<(u64, BlockFlags)>, u64)
             reuse = Some(b);
         }
     }
-    (seen, breaks.count())
+    (seen, breaks)
 }
 
 /// Block at `s` seconds of the fake's whole-block cadence.
@@ -364,4 +370,47 @@ fn the_watch_flags_again_after_an_hour_without_a_move() {
     assert!(own.flags_move(200 + QUIET_S + 1));
     own.stamped_hour = true;
     assert!(own.hour_text().contains("breaks told beyond"));
+}
+
+/// The watch as the state carries it: settling over the stream's first seconds, then watching
+/// on the start spread (measuring it takes an hour of blocks); a move of 23 ms later is counted with its size and where it was
+/// told. A replay is not watched.
+#[test]
+fn the_watch_says_its_state_and_the_last_move() {
+    use ac2_proto::model::{StampMoveKind, StampSpread, StampWatchState};
+    let config = |faults| FakeConfig {
+        faults,
+        ..FakeConfig::default()
+    };
+    let (_, early) = pop_breaks(config(Vec::new()), 5);
+    let w = early.watch().expect("watched");
+    assert_eq!(w.state, StampWatchState::Settling);
+    assert_eq!((w.moves, w.last_move), (0, None));
+
+    let at = block_at(30);
+    let faults = vec![FakeFault::CaptureStampStep {
+        at_block: at,
+        ns: 23_350_000,
+    }];
+    let (seen, breaks) = pop_breaks(config(faults), 40);
+    let w = breaks.watch().expect("watched");
+    assert_eq!(w.state, StampWatchState::Watching);
+    let start = ac2_core::stamp_spread::START_SPREAD_S;
+    assert!(
+        matches!(w.spread, StampSpread::NotMeasured { taken } if taken.0 >= start),
+        "{w:?}"
+    );
+    assert!(w.break_bound.0 > 0.0);
+    assert_eq!(w.moves, 1);
+    let m = w.last_move.expect("a move");
+    let flagged = seen.iter().find(|b| b.1.breaks_continuity()).expect("one");
+    assert_eq!(m.told_at.0, flagged.0);
+    match m.kind {
+        StampMoveKind::Stayed { size, .. } => {
+            assert!((size.0 - 23.35e-3).abs() < 0.5e-3, "{size:?}");
+        }
+        k @ StampMoveKind::RanAway { .. } => panic!("{k:?}"),
+    }
+
+    assert_eq!(Breaks::new(RATE as f64, PERIOD, false).watch(), None);
 }

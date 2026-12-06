@@ -1102,6 +1102,16 @@ def events():
                     "rate": {"type": "measured", "ppm": 6.25, "span": 59.5, "against": "system_clock"},
                 },
                 "stamp_map": None,
+                "stamp_watch": {
+                    "spread": {"type": "measured", "spread": 38e-6},
+                    "break_bound": 250e-6,
+                    "state": {"type": "watching"},
+                    "moves": 1,
+                    "last_move": {
+                        "told_at": 3456000,
+                        "kind": {"type": "stayed", "size": -1.333e-3, "approximate": False},
+                    },
+                },
             },
         },
         {
@@ -1112,6 +1122,13 @@ def events():
                 "rtc": {"type": "disagrees", "by_s": -3600},
                 "capture": {"device": "system", "rate": {"type": "measuring"}},
                 "stamp_map": None,
+                "stamp_watch": {
+                    "spread": {"type": "not_measured", "taken": 150e-6},
+                    "break_bound": 375e-6,
+                    "state": {"type": "settling"},
+                    "moves": 0,
+                    "last_move": None,
+                },
             },
         },
         {
@@ -1122,9 +1139,40 @@ def events():
                 "rtc": {"type": "not_read"},
                 "capture": {"device": "soundcheck.wav", "rate": {"type": "synthetic"}},
                 "stamp_map": None,
+                "stamp_watch": None,
             },
         },
-        {"kind": "clocks", "rev": 94, "payload": {"system": {"type": "not_stated"}, "rtc": {"type": "not_read"}, "capture": None, "stamp_map": None}},
+        {
+            "kind": "clocks",
+            "rev": 94,
+            "payload": {
+                "system": {"type": "not_stated"},
+                "rtc": {"type": "not_read"},
+                "capture": None,
+                "stamp_map": None,
+                "stamp_watch": None,
+            },
+        },
+        {
+            "kind": "clocks",
+            "rev": 115,
+            "payload": {
+                "system": {"type": "synced", "maxerror_us": 3027},
+                "rtc": {"type": "valid"},
+                "capture": {
+                    "device": "system",
+                    "rate": {"type": "measured", "ppm": 6.25, "span": 59.5, "against": "system_clock"},
+                },
+                "stamp_map": None,
+                "stamp_watch": {
+                    "spread": {"type": "at_ceiling", "held": 500e-6, "scatter": 2.1e-3},
+                    "break_bound": 1.25e-3,
+                    "state": {"type": "too_often", "unflagged": 3},
+                    "moves": 7,
+                    "last_move": {"told_at": 172800000, "kind": {"type": "ran_away", "ppm": -38.5}},
+                },
+            },
+        },
         {
             "kind": "sweep",
             "rev": 55,

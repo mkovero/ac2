@@ -2735,7 +2735,20 @@ fit (and the stamp clock's, for `system_clock`) spans 54 s, `synthetic` for a re
 whose stamps are its sample index; read every 5 s of audio; `stamp_map` (`StampMap` \| nil
 {`epoch_stamp_ns`, `system_ns`, `ppm`}: the capture stream's stamp clock on the system
 clock, `system = system_ns + (stamp − epoch_stamp_ns)·(1 + ppm·10⁻⁶)`; nil while no stream
-whose stamp clock can be read beside the system clock is open); committed when any changes),
+whose stamp clock can be read beside the system clock is open); `stamp_watch` (`StampWatch` \|
+nil: the open stream's own capture stamps watched against its frame count, a second's mean at
+a time, a move past the bound declared and flagged as a break; nil for a replay and until the
+stream's first capture stamp) {`spread` (`StampSpread` {not_measured{taken} (the start value
+or what was seen, if more) | measured{spread} | at_ceiling{held, scatter} (the stamps scatter
+beyond latency scatter as the rule: the spread held at `held`), ± s}), `break_bound` (± s,
+a move told beyond it), `state` {watching | settling (the stream's first 10 s, or 10 s after
+a backend's break) | too_often{unflagged} (4 moves in 10 min: moves counted, not flagged,
+until an hour passes without one or the stream reopens; `unflagged` since)}, `moves` (u32:
+declared since the stream opened, flagged or not), `last_move` (`StampMove` \| nil
+{`told_at` (the stream sample it was declared at), `kind` {stayed{size (s, + the stamps later
+against the count), approximate (told while the line filled: the size against a few
+seconds)} | ran_away{ppm (+ the stamps gaining on the count)}}})}; committed when any
+changes),
 `remote` (`RemoteState`: `peers` ([RigPeer], as `rig.pair` / `rig.unpair` left them), `rigs`
 ([`RemoteRig` {`rig`, `name`, `link` {not_paired | no_server_key | connecting | up |
 network_off (it sent the `network_off` notice, §5.8, and is not heard since: read until
@@ -2764,7 +2777,14 @@ deciding{rate_ppm} (acquired, the rate not yet clear of the floor) | not_tracked
 beyond ±1000 ppm: steps clamped) | tracking{rate_ppm, phase_sd} | coasting{rate_ppm,
 phase_sd, since_stamp} (no stamps, held on the last rate) | set_aside{rate_ppm} (stamps set
 aside for a minute after they jumped: coasting, the inputs taken by count)}, `reacquired` (re-acquires after
-a rate step)}; rates the servo's, the rig against this one, ppm; `phase_sd` s, the larger of
+a rate step), `spread` (`StampSpread`, as in `stamp_watch`: the relation's stamps about the
+tracked phase, both rigs' scatter in one), `step_bound` (Seconds \| nil: a stamp counts
+towards a step beyond ± this, the servo's gate or 2.5 spreads, whichever is wider; nil before
+the servo judged a stamp), `lag` (Seconds \| nil: a bound, not a measurement, on how far the
+servo's placement can be off the stamps' own line now: the largest, over the cross-rate
+windows begun since the last full reset, of |window rate − servo rate| × window span; a rate
+step is followed over minutes and carried as this phase lag meanwhile, so a delay measured
+across the rigs is uncertain by it, on top of the spread; nil while no window counts)}; rates the servo's, the rig against this one, ppm; `phase_sd` s, the larger of
 the servo's modelled phase sd and its measured stamp scatter)},
 `bytes_per_s`, `window` (bytes of frames the link may have in flight)}], one per rig the
 stream's remote inputs are on),
@@ -3458,8 +3478,12 @@ An `audio/<channel>` frame is three parts, `[topic][msgpack header][f32 LE sampl
 per device block of that channel, never deflated. The header is a msgpack map (it has no
 `form`): {`v`, `start_sample` (the source rig's sample index of the first frame),
 `frames` (≤ 65536), `flags` (u8: `xrun` 1, the source's backend reported an xrun before
-the block; `gap` 2, the block does not continue the one before on the source rig; other
-bits refused), `capture_ns` (u64 \| nil: the capture stamp of the first frame on the
+the block; `gap` 2, the block does not continue the one before on the source rig;
+`stamps_moved` 4, with `gap`: the break is the source's capture stamps moving against its frame
+count, declared some seconds after the move began, no frames known lost (a relation tracking
+the source treats it as the source's own move, as a move of this rig's own stamps: a step
+hold begun within 5 s before it ends, a step counted from within 5 s after it is not
+declared); other bits refused), `capture_ns` (u64 \| nil: the capture stamp of the first frame on the
 source's stamp clock, which its `clocks.stamp_map` puts on system time),
 `capture_system_ns` (u64 \| nil: the same capture on the source's system clock through its
 live stamp line, which a taker's clock servo steers by; nil without capture stamps or a line
@@ -3513,7 +3537,7 @@ What a daemon reads of each artefact; any other version is refused:
 |---|---|
 | trace CSV (§7.1) | `v1` … `v7` |
 | session directory (§7.2) | manifest version 50 only |
-| raw capture sidecar (§7.5) | version 6 only; the protocol types it holds must still decode |
+| raw capture sidecar (§7.5) | version 7 only; the protocol types it holds must still decode |
 | SPL log (§7.4) | `v3` only |
 | band log (§7.4) | `v2` only |
 | log high-water mark (§7.4) | version 1 only; any other is a missing mark |
@@ -3808,8 +3832,8 @@ in the recording directory:
   `WAVE`, a 28-byte `JUNK` chunk, `fmt ` of 40 bytes, `fact`, `data`). Past 4 GiB the file
   becomes RF64 (EBU Tech 3306): `RIFF` → `RF64`, `JUNK` → `ds64` with the 64-bit sizes, the
   32-bit sizes 0xFFFFFFFF; the audio never moves.
-- `<name>.ac2rec.json`: the sidecar, JSON, `format: "ac2-raw-capture"`, `version: 5`
-  (another version is refused), `software` {`ac2`, `build`, `protocol`}, `audio`
+- `<name>.ac2rec.json`: the sidecar, JSON, `format: "ac2-raw-capture"`, `version: 7`
+  (another version is refused by name: not listed, not replayed, its files left as they are), `software` {`ac2`, `build`, `protocol`}, `audio`
   {`file`, `sample_rate_hz`, `channels`: [{`input` (stream channel), `remote` (`RemoteInput`
   \| nil: whose input a remote channel was), `name`, `mic`, `roles`: [{type: loopback
   \| reference \| measured \| analysed, `measurement`}]}]}, `device` {`backend`,
@@ -3821,7 +3845,9 @@ in the recording directory:
   `frame`, `wall_ns`, `change`: {type: measurement \| generator \| inputs \| calibration,
   value}}], `discontinuities` [{`frame` (first file frame after it), `stream_sample`,
   `lost_frames`, `estimated`, `causes`: [xrun \| gap \| overflow \| config_change \|
-  recorder_behind]}], `remote_gaps` [{`channel` (file channel), `frame`, `stream_sample`,
+  recorder_behind \| stamps_moved (the stream's capture stamps moved against its frame count:
+  no frames are known lost at this frame, and the move is told some seconds after it began;
+  a replay carries it as the live stream flagged it, never tells it anew)]}], `remote_gaps` [{`channel` (file channel), `frame`, `stream_sample`,
   `frames`, `late`}] (samples another rig never delivered; zeros in the file),
   `remote_slips` [{`channel`, `frame`, `stream_sample`, `samples`}] (the remote channel's
   map moved by `samples` from there on), `remote_timing` [{`channel`, `frame`,

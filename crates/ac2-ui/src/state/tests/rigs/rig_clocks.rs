@@ -66,6 +66,7 @@ fn the_connection_page_says_each_rigs_clock() {
                 rate: SampleClock::Measuring,
             }),
             stamp_map: None,
+            stamp_watch: None,
         }
     });
     assert_eq!(
@@ -86,6 +87,7 @@ fn the_connection_page_says_each_rigs_clock() {
             },
         }),
         stamp_map: None,
+        stamp_watch: None,
     };
     to(&mut t, PUPU, mirror(s));
     let lines = t.st.clock_lines();
@@ -116,6 +118,7 @@ fn the_connection_page_says_what_the_time_rests_on() {
             rtc: ac2_proto::model::RtcState::Valid,
             capture: None,
             stamp_map: None,
+            stamp_watch: None,
         }
     });
     assert_eq!(
@@ -141,6 +144,7 @@ fn measured(ppm: f64) -> Clocks {
             },
         }),
         stamp_map: None,
+        stamp_watch: None,
     }
 }
 

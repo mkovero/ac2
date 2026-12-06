@@ -753,6 +753,7 @@ fn run(
                     epoch: cfg.epoch,
                     rate: w.reading(),
                     stamp_map: w.stamp_line().map(crate::conv::stamp_map),
+                    stamp_watch: breaks.watch(),
                 });
             }
         }
@@ -934,6 +935,7 @@ use input_meters::update_input_meters;
 #[path = "fanout_breaks.rs"]
 mod capture_breaks;
 use capture_breaks::Breaks;
+pub(crate) use capture_breaks::opening_watch;
 
 #[path = "fanout_deliver.rs"]
 mod deliver;

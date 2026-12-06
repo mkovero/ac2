@@ -78,14 +78,20 @@ fn an_input_without_a_map_leaves_the_rigs_disagreement() {
 fn a_new_stream_is_bumped_though_its_inputs_were_rejoining() {
     let mut p = Pair::new(7.0);
     p.run(3.0);
-    let first = p.joiner.rigs[0].track.report(p.joiner.latest).stream;
+    let first = p.joiner.rigs[0]
+        .track
+        .report(p.joiner.latest, &p.joiner.rigs[0].windows)
+        .stream;
     for i in &mut p.joiner.inputs {
         i.rejoin = Some(inc(1));
     }
     p.incarnation = inc(2);
     p.run(3.0);
     assert_eq!(
-        p.joiner.rigs[0].track.report(p.joiner.latest).stream,
+        p.joiner.rigs[0]
+            .track
+            .report(p.joiner.latest, &p.joiner.rigs[0].windows)
+            .stream,
         first + 1
     );
 }

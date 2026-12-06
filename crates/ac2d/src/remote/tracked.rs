@@ -1,7 +1,10 @@
 //! The relation shown for a rig whose clock the joiner tracks (`docs/design/tracked-clocks.md`
 //! §4.3): the held relation, read through the rig's clock servo.
 
-use ac2_proto::model::{CantTellReason, NotLockedReason, PeerRelation, Tracking, TrackingMode};
+use ac2_core::stamp_spread::START_SPREAD_S;
+use ac2_proto::model::{
+    CantTellReason, NotLockedReason, PeerRelation, StampSpread, Tracking, TrackingMode,
+};
 use ac2_proto::units::{RigId, Seconds};
 use ac2_resampler::servo::Mode;
 
@@ -19,6 +22,11 @@ pub(crate) const DECIDE_S: f64 = 60.0;
 /// slow tier's 1 ppm engagements (simulated, 2000 starts: 90 % within 303 s, the last at
 /// 615 s), so only a rate that stays within a few sd of the floor runs into it.
 pub(crate) const DECIDE_MAX_S: f64 = 900.0;
+
+/// A relation's spread before any stamp was figured: the start value.
+const START_SPREAD: StampSpread = StampSpread::NotMeasured {
+    taken: Seconds(START_SPREAD_S),
+};
 
 fn acquired(s: &ServoReport) -> Option<f64> {
     s.status
@@ -123,10 +131,15 @@ pub(crate) fn tracking_of(sent: bool, track: Option<&TrackReport>) -> Option<Tra
     if !sent {
         return None;
     }
+    // No report yet: the relation's spread as it starts, nothing measured.
+    let spread = track.map_or(START_SPREAD, |t| t.spread);
     let Some(s) = track.and_then(|t| t.servo) else {
         return Some(Tracking {
             mode: TrackingMode::Acquiring,
             reacquired: 0,
+            spread,
+            step_bound: None,
+            lag: None,
         });
     };
     // The phase over minutes: the configured wander's figure, or the stamps' measured
@@ -163,6 +176,9 @@ pub(crate) fn tracking_of(sent: bool, track: Option<&TrackReport>) -> Option<Tra
     Some(Tracking {
         mode,
         reacquired: s.reacquired,
+        spread,
+        step_bound: s.step_bound_s.map(Seconds),
+        lag: s.lag_s.map(Seconds),
     })
 }
 

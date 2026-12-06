@@ -15,6 +15,8 @@ use ac2_core::stamp_spread::{
     BLOCK_S, KEPT_BLOCKS, LeastSpread, SPREAD_CEILING_S, STEP_SPREADS, SpreadBlocks,
     rate_bound_ppm, slow_rate_bound_ppm,
 };
+use ac2_proto::model::StampSpread;
+use ac2_proto::units::Seconds;
 use ac2_resampler::servo::{Innovation, Mode, Status};
 
 /// The servo is settled once it has tracked this many stamps in a row since it acquired, s.
@@ -90,6 +92,24 @@ impl Spread {
         slow_rate_bound_ppm(base_ppm, self.s, span_s)
     }
 
+    /// On the wire: at the ceiling as [`Self::text`] words it, by the scatter.
+    pub(super) fn wire(self) -> StampSpread {
+        if self.scatter_s > SPREAD_CEILING_S {
+            StampSpread::AtCeiling {
+                held: Seconds(self.s),
+                scatter: Seconds(self.scatter_s),
+            }
+        } else if self.measured {
+            StampSpread::Measured {
+                spread: Seconds(self.s),
+            }
+        } else {
+            StampSpread::NotMeasured {
+                taken: Seconds(self.s),
+            }
+        }
+    }
+
     /// The spread and the bound for gates `lo`–`hi`, s, for the journal.
     pub(super) fn text(self, gates: Option<(f64, f64)>) -> String {
         let us = |s: f64| (s * 1e6).round();
@@ -133,6 +153,8 @@ pub(super) struct RelationSpread {
     logged: Option<(f64, (bool, bool))>,
     /// The spread at the end of each of the last [`HISTORY_S`] seconds.
     history: LeastSpread<HISTORY_S>,
+    /// The servo's gate on the last stamp it took, s: the step bound's floor.
+    gate_s: Option<f64>,
     /// Tests that judge the gate alone pin the spread.
     #[cfg(test)]
     pub(super) pinned: Option<Spread>,
@@ -151,6 +173,7 @@ impl RelationSpread {
             tracked: 0,
             logged: None,
             history: LeastSpread::new(),
+            gate_s: None,
             #[cfg(test)]
             pinned: None,
             #[cfg(test)]
@@ -168,6 +191,7 @@ impl RelationSpread {
         self.tracked = 0;
         self.logged = None;
         self.history.reset();
+        self.gate_s = None;
     }
 
     pub(super) fn spread(&self) -> Spread {
@@ -180,6 +204,12 @@ impl RelationSpread {
             measured: self.blocks.measured(),
             scatter_s: self.blocks.beyond_s().unwrap_or(self.blocks.figure_s()),
         }
+    }
+
+    /// The bound a stamp counts towards a step beyond now, s: against the gate of the last
+    /// stamp the servo took; `None` before it took one.
+    pub(super) fn step_bound_s(&self) -> Option<f64> {
+        self.gate_s.map(|g| self.spread().bound_s(g))
     }
 
     /// One second's stamp, closed at this rig's `index`: `taken`, its innovation when the servo
@@ -206,6 +236,9 @@ impl RelationSpread {
             .last
             .map_or(1.0, |p| index.saturating_sub(p) as f64 / f64::from(rate));
         self.last = Some(index);
+        if let Some(i) = taken {
+            self.gate_s = Some(i.gate_s);
+        }
         // Past a day of gap every block is forgotten anyway.
         let cap = (KEPT_BLOCKS * BLOCK_S) as u64;
         let gap = (spacing.round().max(1.0) as u64).min(cap + 1);

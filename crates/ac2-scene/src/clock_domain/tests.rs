@@ -20,6 +20,7 @@ fn clocks(rate: SampleClock, system: SystemClock) -> Clocks {
             rate,
         }),
         stamp_map: None,
+        stamp_watch: None,
     }
 }
 
@@ -493,6 +494,11 @@ fn a_tracked_rig_is_its_own_domain_tagged_tracked() {
             phase_sd: Seconds(30e-6),
         },
         reacquired: 0,
+        spread: ac2_proto::model::StampSpread::Measured {
+            spread: ac2_proto::units::Seconds(30e-6),
+        },
+        step_bound: None,
+        lag: None,
     });
     let d = clock_domains(&[
         RigClockFacts {

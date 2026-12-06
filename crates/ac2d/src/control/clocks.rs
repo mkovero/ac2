@@ -4,10 +4,13 @@
 use std::time::{Duration, Instant};
 
 use ac2_proto::Change;
-use ac2_proto::model::{Clocks, DeviceClock, RtcState, SampleClock, StampMap, SystemClock};
+use ac2_proto::model::{
+    Clocks, DeviceClock, RtcState, SampleClock, StampMap, StampWatch, SystemClock,
+};
 use ac2_proto::units::StreamEpoch;
 
 use super::Control;
+use super::remote::capture_stamps;
 use crate::hostclock::{self, HostClock, SharedHostClock};
 
 /// How often the system clock's status is read. The kernel's bound grows by half a
@@ -41,7 +44,12 @@ pub(super) struct ClockWatch {
     inherit: bool,
     /// The newest reading of the capture clock and its stamp map, with the stream they are
     /// of.
-    sample: Option<(StreamEpoch, SampleClock, Option<StampMap>)>,
+    sample: Option<(
+        StreamEpoch,
+        SampleClock,
+        Option<StampMap>,
+        Option<StampWatch>,
+    )>,
     /// What the meter jobs read of the clocks, kept current here.
     pub(super) host: SharedHostClock,
     next_zone: Instant,
@@ -78,6 +86,7 @@ impl ClockWatch {
             rtc: self.rtc,
             capture: None,
             stamp_map: None,
+            stamp_watch: None,
         }
     }
 }
@@ -107,8 +116,9 @@ impl Control {
         epoch: StreamEpoch,
         rate: SampleClock,
         map: Option<StampMap>,
+        watch: Option<StampWatch>,
     ) {
-        self.clocks.sample = Some((epoch, rate, map));
+        self.clocks.sample = Some((epoch, rate, map, watch));
     }
 
     /// When the system clock is read next.
@@ -156,7 +166,7 @@ impl Control {
                 SampleClock::Synthetic
             } else {
                 match self.clocks.sample {
-                    Some((e, rate, _)) if e == r.epoch => rate,
+                    Some((e, rate, ..)) if e == r.epoch => rate,
                     _ => SampleClock::Measuring,
                 }
             },
@@ -166,8 +176,15 @@ impl Control {
             rtc: self.clocks.rtc,
             capture,
             stamp_map: match (&self.stream, self.clocks.sample) {
-                (Some(r), Some((e, _, map))) if e == r.epoch && r.open.replay.is_none() => map,
+                (Some(r), Some((e, _, map, _))) if e == r.epoch && r.open.replay.is_none() => map,
                 _ => None,
+            },
+            // A backend that stamps no capture gives the watch nothing to watch.
+            stamp_watch: match (&self.stream, self.clocks.sample) {
+                (Some(r), _) if r.open.replay.is_some() || !capture_stamps(r.open.backend) => None,
+                (Some(r), Some((e, .., w))) if e == r.epoch => w,
+                (Some(_), _) => Some(crate::fanout::opening_watch()),
+                (None, _) => None,
             },
         };
         if self.store.state().clocks != c {

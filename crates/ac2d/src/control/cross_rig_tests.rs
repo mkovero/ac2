@@ -36,6 +36,7 @@ fn clocks(system: SystemClock, ppm: f64) -> Clocks {
             },
         }),
         stamp_map: None,
+        stamp_watch: None,
     }
 }
 

@@ -1359,7 +1359,26 @@
      "against": "system_clock"
     }
    },
-   "stamp_map": null
+   "stamp_map": null,
+   "stamp_watch": {
+    "spread": {
+     "type": "measured",
+     "spread": 3.8e-05
+    },
+    "break_bound": 0.00025,
+    "state": {
+     "type": "watching"
+    },
+    "moves": 1,
+    "last_move": {
+     "told_at": 3456000,
+     "kind": {
+      "type": "stayed",
+      "size": -0.001333,
+      "approximate": false
+     }
+    }
+   }
   }
  },
  {
@@ -1380,7 +1399,19 @@
      "type": "measuring"
     }
    },
-   "stamp_map": null
+   "stamp_map": null,
+   "stamp_watch": {
+    "spread": {
+     "type": "not_measured",
+     "taken": 0.00015
+    },
+    "break_bound": 0.000375,
+    "state": {
+     "type": "settling"
+    },
+    "moves": 0,
+    "last_move": null
+   }
   }
  },
  {
@@ -1399,7 +1430,8 @@
      "type": "synthetic"
     }
    },
-   "stamp_map": null
+   "stamp_map": null,
+   "stamp_watch": null
   }
  },
  {
@@ -1413,7 +1445,51 @@
     "type": "not_read"
    },
    "capture": null,
-   "stamp_map": null
+   "stamp_map": null,
+   "stamp_watch": null
+  }
+ },
+ {
+  "kind": "clocks",
+  "rev": 115,
+  "payload": {
+   "system": {
+    "type": "synced",
+    "maxerror_us": 3027
+   },
+   "rtc": {
+    "type": "valid"
+   },
+   "capture": {
+    "device": "system",
+    "rate": {
+     "type": "measured",
+     "ppm": 6.25,
+     "span": 59.5,
+     "against": "system_clock"
+    }
+   },
+   "stamp_map": null,
+   "stamp_watch": {
+    "spread": {
+     "type": "at_ceiling",
+     "held": 0.0005,
+     "scatter": 0.0021
+    },
+    "break_bound": 0.00125,
+    "state": {
+     "type": "too_often",
+     "unflagged": 3
+    },
+    "moves": 7,
+    "last_move": {
+     "told_at": 172800000,
+     "kind": {
+      "type": "ran_away",
+      "ppm": -38.5
+     }
+    }
+   }
   }
  },
  {

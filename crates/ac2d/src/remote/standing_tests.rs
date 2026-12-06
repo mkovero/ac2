@@ -243,6 +243,7 @@ fn clocks(own_ppm: f64) -> Clocks {
             },
         }),
         stamp_map: None,
+        stamp_watch: None,
     }
 }
 

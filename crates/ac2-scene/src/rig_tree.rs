@@ -745,6 +745,11 @@ mod tests {
                 phase_sd: ac2_proto::units::Seconds(30e-6),
             },
             reacquired: 0,
+            spread: ac2_proto::model::StampSpread::Measured {
+                spread: ac2_proto::units::Seconds(30e-6),
+            },
+            step_bound: None,
+            lag: None,
         });
         let clocks = ac2_proto::samples::state().clocks;
         let facts = |id, name, between| crate::clock_domain::RigClockFacts {

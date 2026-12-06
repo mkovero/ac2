@@ -438,6 +438,7 @@ mod tests {
                 }),
             }),
             stamp_map: None,
+            stamp_watch: None,
         }
     }
 

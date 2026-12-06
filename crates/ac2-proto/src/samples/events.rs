@@ -127,6 +127,15 @@ pub fn events() -> Vec<Event> {
                     rate: SampleClock::Measuring,
                 }),
                 stamp_map: None,
+                stamp_watch: Some(StampWatch {
+                    spread: StampSpread::NotMeasured {
+                        taken: Seconds(150e-6),
+                    },
+                    break_bound: Seconds(375e-6),
+                    state: StampWatchState::Settling,
+                    moves: 0,
+                    last_move: None,
+                }),
             }),
         ),
         ev(
@@ -139,9 +148,29 @@ pub fn events() -> Vec<Event> {
                     rate: SampleClock::Synthetic,
                 }),
                 stamp_map: None,
+                stamp_watch: None,
             }),
         ),
         ev(94, Change::Clocks(Clocks::default())),
+        ev(
+            115,
+            Change::Clocks(Clocks {
+                stamp_watch: Some(StampWatch {
+                    spread: StampSpread::AtCeiling {
+                        held: Seconds(500e-6),
+                        scatter: Seconds(2.1e-3),
+                    },
+                    break_bound: Seconds(1.25e-3),
+                    state: StampWatchState::TooOften { unflagged: 3 },
+                    moves: 7,
+                    last_move: Some(StampMove {
+                        told_at: SampleIndex(172_800_000),
+                        kind: StampMoveKind::RanAway { ppm: -38.5 },
+                    }),
+                }),
+                ..clocks()
+            }),
+        ),
         ev(95, Change::Clocks(super::remote::source_clocks())),
         ev(96, Change::Remote(super::remote::remote_state())),
         ev(97, Change::Remote(Default::default())),

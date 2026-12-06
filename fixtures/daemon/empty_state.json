@@ -16,6 +16,7 @@
         "type": "not_read"
       },
       "stamp_map": null,
+      "stamp_watch": null,
       "system": {
         "maxerror_us": 1000,
         "type": "synced"

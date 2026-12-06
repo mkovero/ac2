@@ -44,7 +44,7 @@ fn counted(blocks: &[Block], col: usize) -> usize {
 fn servo(p: &Pair) -> ServoReport {
     p.joiner.rigs[0]
         .track
-        .report(p.joiner.latest)
+        .report(p.joiner.latest, &p.joiner.rigs[0].windows)
         .servo
         .expect("started")
 }
@@ -391,7 +391,7 @@ fn slow_a_rate_reacquire_leaves_the_columns_to_the_count_path() {
         p.run(1.0);
         if p.joiner.rigs[0]
             .track
-            .report(p.joiner.latest)
+            .report(p.joiner.latest, &p.joiner.rigs[0].windows)
             .servo
             .is_some_and(|s| {
                 s.status.mode == ac2_resampler::servo::Mode::Acquiring && s.reacquired == 1
@@ -521,7 +521,9 @@ fn set_aside(on_a: bool, step_ns: i64) {
     );
     // The hold over: the servo acquires afresh, *measuring*, not a minute without stamps.
     p.run(25.0);
-    let report = p.joiner.rigs[0].track.report(p.joiner.latest);
+    let report = p.joiner.rigs[0]
+        .track
+        .report(p.joiner.latest, &p.joiner.rigs[0].windows);
     let s = report.servo.expect("started");
     assert!(
         !s.stepped && s.since_stamp_s.is_none_or(|t| t < 10.0),
@@ -572,7 +574,9 @@ fn set_aside(on_a: bool, step_ns: i64) {
             .all(|b| b.marks.get(1).is_some_and(|m| m.tracked.is_some())),
         "{case}"
     );
-    let report = p.joiner.rigs[0].track.report(p.joiner.latest);
+    let report = p.joiner.rigs[0]
+        .track
+        .report(p.joiner.latest, &p.joiner.rigs[0].windows);
     assert_eq!(
         crate::remote::tracked::tracked_relation(
             ac2_proto::model::PeerRelation::Agree,
@@ -588,7 +592,10 @@ fn set_aside(on_a: bool, step_ns: i64) {
 /// Starts tracking the rig's stream again once it is a new one with every input on system
 /// time, as the control thread does.
 pub(super) fn follow(p: &mut Pair, tracked: &mut u32) {
-    let stream = p.joiner.rigs[0].track.report(p.joiner.latest).stream;
+    let stream = p.joiner.rigs[0]
+        .track
+        .report(p.joiner.latest, &p.joiner.rigs[0].windows)
+        .stream;
     // As the control thread: every input the source captures on system time.
     if stream != *tracked
         && p.joiner
@@ -647,7 +654,9 @@ fn stands_from(
         each(&mut p);
         p.run(1.0);
         follow(&mut p, &mut tracked);
-        let report = p.joiner.rigs[0].track.report(p.joiner.latest);
+        let report = p.joiner.rigs[0]
+            .track
+            .report(p.joiner.latest, &p.joiner.rigs[0].windows);
         streams = report.stream - first;
         let r = crate::remote::tracked::tracked_relation(
             ac2_proto::model::PeerRelation::Agree,

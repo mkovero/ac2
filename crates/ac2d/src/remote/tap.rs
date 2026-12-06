@@ -102,6 +102,9 @@ impl SourceTap {
         if block.flags.breaks_continuity() {
             flags = flags.with(AudioFlags::GAP);
         }
+        if block.flags.contains(BlockFlags::STAMPS_MOVED) {
+            flags = flags.with(AudioFlags::STAMPS_MOVED);
+        }
         let capture_ns = (self.capture_stamps && block.capture_stamp).then_some(block.host_ns);
         let header = AudioHeader {
             v: PROTO_VERSION,
@@ -217,5 +220,17 @@ mod tests {
         assert_eq!(&*got[1], b"audio/4");
         assert_eq!(&*got[3], 0.5_f32.to_le_bytes());
         assert!(pull.try_recv_parts().unwrap().is_none());
+        // A move of the stream's own stamps: a gap, said to be the stamps' move.
+        let moved = BlockFlags::DISCONTINUITY | BlockFlags::STAMPS_MOVED;
+        for (flags, want) in [
+            (BlockFlags::DISCONTINUITY, AudioFlags::GAP),
+            (moved, AudioFlags::GAP.with(AudioFlags::STAMPS_MOVED)),
+        ] {
+            tap.send(&Block::new(7, 1, 2, flags, 0, vec![0.5, 0.25]), None);
+            let got = pull.try_recv_parts().unwrap().unwrap();
+            let parts: Vec<&[u8]> = got.iter().skip(1).map(|p| &**p).collect();
+            let frame = ac2_proto::frame::decode_audio(&parts).unwrap();
+            assert_eq!(frame.header.flags, want);
+        }
     }
 }

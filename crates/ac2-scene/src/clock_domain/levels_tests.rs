@@ -26,6 +26,7 @@ fn pupu_clocks() -> Clocks {
             },
         }),
         stamp_map: None,
+        stamp_watch: None,
     }
 }
 

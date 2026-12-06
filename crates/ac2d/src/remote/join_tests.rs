@@ -43,6 +43,7 @@ fn source(map_offset_ns: u64) -> Box<SourceState> {
                 system_ns: map_offset_ns,
                 ppm: 0.0,
             }),
+            stamp_watch: None,
         },
         stream: Some(SourceStream {
             incarnation: INC,

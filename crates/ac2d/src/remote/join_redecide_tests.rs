@@ -84,7 +84,10 @@ fn clocks_ahead(p: &Pair) -> f64 {
 /// Runs `p` for `secs`, re-sending `Track` as the control thread does (`tracked`: the stream
 /// it was last sent for).
 fn ran(p: &mut Pair, tracked: &mut u32, secs: u32) -> Ran {
-    let first = p.joiner.rigs[0].track.report(p.joiner.latest).stream;
+    let first = p.joiner.rigs[0]
+        .track
+        .report(p.joiner.latest, &p.joiner.rigs[0].windows)
+        .stream;
     let counted = p.joiner.inputs[0].slips;
     let mut anchors = vec![p.joiner.inputs[0].anchor];
     let mut disagree = Vec::new();
@@ -119,7 +122,9 @@ fn ran(p: &mut Pair, tracked: &mut u32, secs: u32) -> Ran {
         if n % 30 == 0 {
             disagree.push(p.joiner.rigs[0].disagree);
         }
-        let report = p.joiner.rigs[0].track.report(p.joiner.latest);
+        let report = p.joiner.rigs[0]
+            .track
+            .report(p.joiner.latest, &p.joiner.rigs[0].windows);
         relation = report.servo.as_ref().map(|_| {
             crate::remote::tracked::tracked_relation(PeerRelation::Agree, true, Some(&report), RIG)
         });
@@ -161,7 +166,11 @@ fn ran(p: &mut Pair, tracked: &mut u32, secs: u32) -> Ran {
         anchors,
         slipped,
         first_tracked: first_tracked.map(|n| (n - from) as f64 / f64::from(RATE)),
-        streams: p.joiner.rigs[0].track.report(p.joiner.latest).stream - first,
+        streams: p.joiner.rigs[0]
+            .track
+            .report(p.joiner.latest, &p.joiner.rigs[0].windows)
+            .stream
+            - first,
         disagree,
         gap_s: gap_s(&blocks, 1),
         slips: slips(&blocks, 1),
@@ -423,7 +432,9 @@ fn slow_clocks_that_agree_again_are_read_without_the_first_channel() {
         p.take();
     }
     assert_eq!(p.joiner.inputs[1].anchor, Some(Anchor::SystemTime));
-    let report = p.joiner.rigs[0].track.report(p.joiner.latest);
+    let report = p.joiner.rigs[0]
+        .track
+        .report(p.joiner.latest, &p.joiner.rigs[0].windows);
     let relation =
         crate::remote::tracked::tracked_relation(PeerRelation::Agree, true, Some(&report), RIG);
     assert_eq!(relation, PeerRelation::Tracked);

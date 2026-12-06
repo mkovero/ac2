@@ -5,7 +5,7 @@ use crate::model::{
     CrossTfState, DelaySlip, MinuteCount, NotLockedReason, PeerClock, PeerRelation, Relock,
     RelockOutcome, RemoteAudio, RemoteInput, RemoteInputStatus, RemoteLink, RemoteRig, RemoteSide,
     RemoteState, RigPeer, SourceCurve, SourceInput, SourceState, SourceStream, StampMap,
-    StandingRig, StandingStream, StopWhy, StreamIncarnation, Tracking, TrackingMode,
+    StampSpread, StandingRig, StandingStream, StopWhy, StreamIncarnation, Tracking, TrackingMode,
 };
 use crate::units::{DaemonIncarnation, DbSpl, MeasId, RigId, Seconds, StreamEpoch, WallNs};
 
@@ -119,12 +119,43 @@ pub fn remote_state() -> RemoteState {
         bytes_per_s: 392_000.0,
         window: 262_144,
     };
-    let tracked = |relation: PeerRelation, mode: TrackingMode| {
+    // Each tracked rig in turn with one of the spread's states, a servo that has judged a
+    // stamp or not, and windows that count or not.
+    let mut n = 0;
+    let mut tracked = |relation: PeerRelation, mode: TrackingMode| {
         let mut r = rig(RemoteLink::Up, relation);
         r.clock.ppm = Some(7.28);
+        let (spread, step_bound, lag) = match n % 3 {
+            0 => (
+                StampSpread::NotMeasured {
+                    taken: Seconds(150e-6),
+                },
+                None,
+                None,
+            ),
+            1 => (
+                StampSpread::Measured {
+                    spread: Seconds(42e-6),
+                },
+                Some(Seconds(105e-6)),
+                Some(Seconds(12e-6)),
+            ),
+            _ => (
+                StampSpread::AtCeiling {
+                    held: Seconds(500e-6),
+                    scatter: Seconds(1.8e-3),
+                },
+                Some(Seconds(1.25e-3)),
+                Some(Seconds(0.0)),
+            ),
+        };
+        n += 1;
         r.clock.tracking = Some(Tracking {
             mode,
             reacquired: 1,
+            spread,
+            step_bound,
+            lag,
         });
         r
     };

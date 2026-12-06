@@ -552,6 +552,11 @@ fn tracked(relation: PeerRelation, mode: ac2_proto::model::TrackingMode) -> Remo
     r.rigs[0].clock.tracking = Some(ac2_proto::model::Tracking {
         mode,
         reacquired: 0,
+        spread: ac2_proto::model::StampSpread::Measured {
+            spread: ac2_proto::units::Seconds(30e-6),
+        },
+        step_bound: None,
+        lag: None,
     });
     r
 }

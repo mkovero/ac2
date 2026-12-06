@@ -374,6 +374,11 @@ fn the_connection_page_says_what_the_servo_does() {
     c.tracking = Some(ac2_proto::model::Tracking {
         mode: TrackingMode::NotTracked { rate_ppm: -1250.0 },
         reacquired: 0,
+        spread: ac2_proto::model::StampSpread::Measured {
+            spread: ac2_proto::units::Seconds(30e-6),
+        },
+        step_bound: None,
+        lag: None,
     });
     assert_eq!(
         servo_line("ketunkolo", &c).as_deref(),
@@ -387,6 +392,11 @@ fn the_connection_page_says_what_the_servo_does() {
     c.tracking = Some(ac2_proto::model::Tracking {
         mode: TrackingMode::Acquiring,
         reacquired: 0,
+        spread: ac2_proto::model::StampSpread::Measured {
+            spread: ac2_proto::units::Seconds(30e-6),
+        },
+        step_bound: None,
+        lag: None,
     });
     assert_eq!(
         relation_with_evidence(&r, "ketunkolo", &c),
