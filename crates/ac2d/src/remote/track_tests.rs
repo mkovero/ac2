@@ -8,8 +8,7 @@ const RATE: u32 = 48_000;
 /// `origin.1 + (remote − origin.0) / (1 + ppm)`.
 pub(in crate::remote) struct Sim {
     pub(in crate::remote) t: RigTrack,
-    short: RateWindow,
-    long: RateWindow,
+    windows: CrossWindows,
     ppm: f64,
     frames: u32,
     next: u64,
@@ -33,8 +32,7 @@ impl Sim {
         assert!(t.start(0, 0));
         Self {
             t,
-            short: RateWindow::new(f64::from(RATE), 40.0, 0.05),
-            long: RateWindow::new(f64::from(RATE), 60.0, 0.05),
+            windows: CrossWindows::new(f64::from(RATE)),
             ppm,
             frames,
             next: 0,
@@ -65,18 +63,11 @@ impl Sim {
         self.clock = self.clock.max(local);
         if let Ok(l) = placed {
             let ns = (l * 1e9 / f64::from(RATE)) as u64;
-            self.short.push(self.next, ns, false);
-            self.long.push(self.next, ns, false);
+            self.windows.push(self.next, ns, false);
         }
         let latest = (local + f64::from(self.frames)) as u64;
-        self.t.frame(
-            self.next,
-            self.frames,
-            placed,
-            None,
-            [&self.short, &self.long],
-            latest,
-        );
+        self.t
+            .frame(self.next, self.frames, placed, None, &self.windows, latest);
         self.next += u64::from(self.frames);
     }
 

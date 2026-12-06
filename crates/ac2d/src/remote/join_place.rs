@@ -8,13 +8,11 @@ use std::time::Instant;
 use ac2_proto::model::{Anchor, ArrivalReason};
 use ac2_resampler::servo::NotReady;
 
+use super::super::track::CrossWindows;
 use super::super::track_input::Pulled;
-use super::{
-    CROSS_LONG_S, CROSS_SHORT_S, CROSS_STEP_S, Joiner, margin_seen, realign, realign_held,
-};
+use super::{Joiner, margin_seen, realign, realign_held};
 use crate::fanout::Block;
 use crate::remote::ColumnMarks;
-use ac2_core::clock_rate::RateWindow;
 
 /// A return to the servo after a counted stretch this long is told in the journal: a hold
 /// or a re-acquire lasts this long at least, while a block or two the servo placed beyond
@@ -303,8 +301,7 @@ impl Joiner {
     fn reanchor(&mut self, r: usize, now: Instant, forward: bool) {
         let rig = &mut self.rigs[r];
         rig.since = Some(now);
-        rig.long = RateWindow::new(self.rate, CROSS_LONG_S, CROSS_STEP_S);
-        rig.short = RateWindow::new(self.rate, CROSS_SHORT_S, CROSS_STEP_S);
+        rig.windows = CrossWindows::new(self.rate);
         rig.window_gap = false;
         rig.deciding.clear();
         if forward {

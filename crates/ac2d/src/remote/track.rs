@@ -11,12 +11,10 @@
 //! fed: one block's capture carries far more noise than a second's mean.
 
 use ac2_core::clock_map::StampLine;
-use ac2_core::clock_rate::RateWindow;
 use ac2_proto::units::RigId;
 use ac2_resampler::servo::{MediaTime, Mode, NotReady, Servo, ServoConfig, Status};
 use ac2_resampler::{Pos, Step};
 
-use super::peer_clock::{BOUND_PPM, SHORT_BOUND_PPM};
 use crate::stamp_trace::TripNote;
 
 #[path = "track_journal.rs"]
@@ -31,6 +29,9 @@ use spread::RelationSpread;
 #[path = "track_parts.rs"]
 mod parts;
 use parts::Parts;
+#[path = "track_windows.rs"]
+mod windows;
+pub(crate) use windows::CrossWindows;
 #[path = "track_break.rs"]
 mod own_break;
 use own_break::{OWN_BREAK_S, OwnBreak};
@@ -347,6 +348,9 @@ pub(crate) struct RigTrack {
     parts: Parts,
     /// The cross-rate windows hold a step of system time: the joiner starts them over.
     windows_stale: bool,
+    /// The span of the window that told the last rate step, s.
+    #[cfg(test)]
+    told_span_s: Option<f64>,
     /// An input's pull fell outside the input it holds in the block being placed.
     fault_now: bool,
     /// This rig's index from which an input has been taken by count though the servo placed
@@ -409,6 +413,8 @@ impl RigTrack {
             hold: None,
             parts: Parts::default(),
             windows_stale: false,
+            #[cfg(test)]
+            told_span_s: None,
             fault_now: false,
             unplaced_from: None,
             reanchor_from: None,
@@ -589,14 +595,14 @@ impl RigTrack {
     /// One frame of the rig's stamp channel: its remote index and frames, and its capture
     /// placed on this rig's index, or whose stamps are missing (`None`: a system clock not
     /// synced), with both rigs' clocks `f` that placed it. `windows`: the cross-rig rate
-    /// windows (short, long). `latest`: one past this rig's newest sample.
+    /// windows. `latest`: one past this rig's newest sample.
     pub(crate) fn frame(
         &mut self,
         start: u64,
         frames: u32,
         placed: Result<f64, Option<RigId>>,
         f: Option<&FrameParts>,
-        windows: [&RateWindow; 2],
+        windows: &CrossWindows,
         latest: u64,
     ) {
         if !self.started {
@@ -690,13 +696,7 @@ impl RigTrack {
 
     /// A second closed: its stamp fed if it is full, then the re-acquire and the engage
     /// checks, in that order.
-    fn close(
-        &mut self,
-        s: Second,
-        m: Option<parts::Means>,
-        windows: [&RateWindow; 2],
-        latest: u64,
-    ) {
+    fn close(&mut self, s: Second, m: Option<parts::Means>, windows: &CrossWindows, latest: u64) {
         if !s.full(self.rate) {
             return;
         }
@@ -889,36 +889,33 @@ impl RigTrack {
 
     /// A rate step is outside the servo's model: the relation's own windows tell it, each
     /// counting once it started after the servo's last full reset. True when it reset.
-    fn reacquire(&mut self, rate_ppm: f64, windows: [&RateWindow; 2], latest: u64) -> bool {
-        let [short, long] = windows;
-        for (w, base) in [(short, SHORT_BOUND_PPM), (long, BOUND_PPM)] {
-            let (Some(r), Some((_, ns))) = (w.rate(), w.first()) else {
-                continue;
-            };
-            let from = (u128::from(ns) * u128::from(self.rate) / 1_000_000_000) as u64;
-            let spread = self.spread.before(r.span_s);
-            let bound = spread.rate_bound_ppm(base, r.span_s);
-            if from < self.full_reset_at || (rate_ppm - r.ppm).abs() <= bound {
-                continue;
+    fn reacquire(&mut self, rate_ppm: f64, windows: &CrossWindows, latest: u64) -> bool {
+        let (rate, reset) = (u128::from(self.rate), self.full_reset_at);
+        let from = |ns: u64| (u128::from(ns) * rate / 1_000_000_000) as u64;
+        let Some(t) = windows.told(rate_ppm, &self.spread, |ns| from(ns) >= reset) else {
+            return false;
+        };
+        tracing::info!(
+            "{}: clock servo re-acquires: {rate_ppm:+.2} ppm against {:+.2} ppm over the last {:.0} s, beyond ±{:.1} ppm ({}){}",
+            self.who,
+            t.ppm,
+            t.span_s,
+            t.bound,
+            t.spread.text(None),
+            if self.engaged {
+                ", its inputs taken by count until it has"
+            } else {
+                ""
             }
-            tracing::info!(
-                "{}: clock servo re-acquires: {rate_ppm:+.2} ppm against {:+.2} ppm over the last {:.0} s, beyond ±{bound:.1} ppm ({}){}",
-                self.who,
-                r.ppm,
-                r.span_s,
-                spread.text(None),
-                if self.engaged {
-                    ", its inputs taken by count until it has"
-                } else {
-                    ""
-                }
-            );
-            self.full_reset(latest);
-            self.reacquired += 1;
-            self.vouched = Some(from);
-            return true;
+        );
+        self.full_reset(latest);
+        self.reacquired += 1;
+        self.vouched = Some(from(t.first_ns));
+        #[cfg(test)]
+        {
+            self.told_span_s = Some(t.span_s);
         }
-        false
+        true
     }
 
     /// Where this rig's block `[first, first + len)` falls in the remote rig's samples, once

@@ -12,7 +12,8 @@
 //! relation's, never one rig's.
 
 use ac2_core::stamp_spread::{
-    BLOCK_S, KEPT_BLOCKS, LeastSpread, SPREAD_CEILING_S, STEP_SPREADS, SpreadBlocks, rate_bound_ppm,
+    BLOCK_S, KEPT_BLOCKS, LeastSpread, SPREAD_CEILING_S, STEP_SPREADS, SpreadBlocks,
+    rate_bound_ppm, slow_rate_bound_ppm,
 };
 use ac2_resampler::servo::{Innovation, Mode, Status};
 
@@ -25,9 +26,9 @@ use ac2_resampler::servo::{Innovation, Mode, Status};
 /// dropped the swing's seconds would not measure what it exists to.
 const SETTLE_S: u32 = 300;
 
-/// Seconds of the spread remembered for the cross-rate windows: the longer one's span and a
+/// Seconds of the spread remembered for the cross-rate windows: the slow one's span and a
 /// second over. See [`RelationSpread::before`].
-const HISTORY_S: usize = crate::remote::join::CROSS_LONG_S as usize + 2;
+const HISTORY_S: usize = super::windows::CROSS_SLOW_S as usize + 2;
 
 /// Stamps a residual waits before it is figured: the step watch's window. A real step's
 /// stamps before it is declared are among the window's, and are dropped with it; figured as
@@ -80,6 +81,13 @@ impl Spread {
     /// the step bound can put on the window's fit.
     pub(super) fn rate_bound_ppm(self, base_ppm: f64, span_s: f64) -> f64 {
         rate_bound_ppm(base_ppm, self.s, span_s)
+    }
+
+    /// The bound, ppm, the slow cross-rate window spanning `span_s` must differ from the
+    /// servo's rate by, against its `base_ppm`: widened by the tilt a level change within the
+    /// spread can put on a fit over minutes.
+    pub(super) fn slow_rate_bound_ppm(self, base_ppm: f64, span_s: f64) -> f64 {
+        slow_rate_bound_ppm(base_ppm, self.s, span_s)
     }
 
     /// The spread and the bound for gates `lo`–`hi`, s, for the journal.

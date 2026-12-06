@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 
 use ac2_audio::BlockFlags;
 use ac2_core::clock_map::StampLine;
-use ac2_core::clock_rate::{ClockRate, RateWindow};
+use ac2_core::clock_rate::ClockRate;
 use ac2_proto::frame::{AudioFlags, AudioFrame, AudioHeader};
 use ac2_proto::model::{
     Anchor, ArrivalReason, RemoteAudio, SourceState, StreamIncarnation, SystemClock,
@@ -41,7 +41,7 @@ use crate::control::ControlMsg;
 use crate::fanout::Block;
 
 use super::link::LinkFrame;
-use super::track::{FrameParts, RigTrack, local_of_system};
+use super::track::{CrossWindows, FrameParts, RigTrack, local_of_system};
 use super::track_input::InputTrack;
 use super::{ColumnMarks, InputReport, RemoteMsg, RigReport};
 
@@ -94,8 +94,7 @@ struct RigState {
     rx: Receiver<LinkFrame>,
     source: Option<Box<SourceState>>,
     /// The remote rig's sample clock against this rig's, through both system clocks.
-    long: RateWindow,
-    short: RateWindow,
+    windows: CrossWindows,
     /// A GAP came while its frames could not be placed: the windows' next point starts a
     /// new capture, as the GAP frame's own would have.
     window_gap: bool,
@@ -250,8 +249,7 @@ impl Joiner {
                 rig,
                 rx,
                 source: None,
-                long: RateWindow::new(rate, CROSS_LONG_S, CROSS_STEP_S),
-                short: RateWindow::new(rate, CROSS_SHORT_S, CROSS_STEP_S),
+                windows: CrossWindows::new(rate),
                 window_gap: false,
                 since: None,
                 disagree: None,
@@ -493,8 +491,7 @@ impl Joiner {
             {
                 let ns = (local * 1e9 / self.rate) as u64;
                 let restart = gap || std::mem::take(&mut rig.window_gap);
-                rig.long.push(h.start_sample, ns, restart);
-                rig.short.push(h.start_sample, ns, restart);
+                rig.windows.push(h.start_sample, ns, restart);
             } else if gap {
                 rig.window_gap = true;
             }
@@ -512,14 +509,13 @@ impl Joiner {
                 h.frames,
                 stamped,
                 parts.as_ref(),
-                [&rig.short, &rig.long],
+                &rig.windows,
                 latest,
             );
             if rig.track.take_windows_stale() {
                 // The windows read a stepped system clock's ramp as rate: they start over on
                 // the clean stamps.
-                rig.long = RateWindow::new(self.rate, CROSS_LONG_S, CROSS_STEP_S);
-                rig.short = RateWindow::new(self.rate, CROSS_SHORT_S, CROSS_STEP_S);
+                rig.windows = CrossWindows::new(self.rate);
             }
         }
         // Every channel of the rig: its first may not be captured, and all carry the same
@@ -737,8 +733,7 @@ impl Joiner {
             let rig = &mut self.rigs[r];
             rig.agree = place::Agreeing::new();
             rig.since = Some(now);
-            rig.long = RateWindow::new(self.rate, CROSS_LONG_S, CROSS_STEP_S);
-            rig.short = RateWindow::new(self.rate, CROSS_SHORT_S, CROSS_STEP_S);
+            rig.windows = CrossWindows::new(self.rate);
             rig.window_gap = false;
             // A new stream of the rig: its tracking is dropped, and every other input of it
             // re-anchors, so none keeps a k from before.
@@ -865,8 +860,8 @@ impl Joiner {
             .enumerate()
             .map(|(n, r)| RigReport {
                 rig: r.rig,
-                long: r.long.rate().map(cross),
-                short: r.short.rate().map(cross),
+                long: r.windows.long.rate().map(cross),
+                short: r.windows.short.rate().map(cross),
                 streaming_for: r.since.map(|t| now.duration_since(t)),
                 // The last reading of the clocks, while an input is still on arrival for it.
                 disagree: self.on_arrival_disagreeing(n).then(|| {

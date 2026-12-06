@@ -5,6 +5,7 @@
 
 use super::step_watch::{LINE_STAMPS, tap, three_of_four_beyond_as_came};
 use super::*;
+use crate::remote::peer_clock::{BOUND_PPM, SHORT_BOUND_PPM};
 use crate::remote::stamp_noise::StampNoise;
 use ac2_core::stamp_spread::{SPREAD_CEILING_S, STEP_SPREADS};
 
@@ -376,8 +377,9 @@ fn per_seed<T: Send>(f: impl Fn(u64) -> T + Sync) -> Vec<T> {
 /// Fifteen hours of the swinging host's stamps (an hourly latency level of 50–110 µs either
 /// way for 5–79 s, on a wander of 15 µs sd, and of the model's 33 µs): no step is declared, in
 /// the first hour on the start value nor after on the measured spread, and no swing reads as
-/// a rate step in the cross-rate windows. The gate alone declares a step on most of these
-/// swings.
+/// a rate step in the cross-rate windows once the slow window spans its ten minutes (a swing
+/// in those first minutes, judged by the unwidened bounds, may cost one re-acquire). The gate
+/// alone declares a step on most of these swings.
 #[test]
 fn a_relation_with_latency_swings_declares_no_step_and_no_rate_step() {
     for wander in [15e-6, 33e-6] {
@@ -387,8 +389,12 @@ fn a_relation_with_latency_swings_declares_no_step_and_no_rate_step() {
                 .swinging();
             let mut s = Sim::measuring(noise);
             let (mut steps, mut lo, mut hi) = (0, f64::INFINITY, 0.0f64);
+            let mut early = 0;
             for block in 0..15 * 6 {
                 steps += s.steps_over(600, 0.0);
+                if block == 0 {
+                    early = s.report().reacquired;
+                }
                 let spread = s.spread();
                 // Six blocks with a figure after the servo settles.
                 assert!(
@@ -401,7 +407,8 @@ fn a_relation_with_latency_swings_declares_no_step_and_no_rate_step() {
             }
             let at = format!("wander {wander}, seed {seed}: {lo:e}–{hi:e}");
             assert_eq!(steps, 0, "{at}");
-            assert_eq!(s.report().reacquired, 0, "{at}");
+            assert!(early <= 1, "{at}: {early}");
+            assert_eq!(s.report().reacquired, early, "{at}");
             // The bound is logged as it becomes measured and as it moves by a quarter: a few
             // lines a day, not one a block.
             assert!((1..=12).contains(&s.t.spread.logged_lines), "{at}");
@@ -583,8 +590,12 @@ fn a_20_ppm_rate_step_on_a_swinging_relation_reacquires() {
             .wander(15e-6)
             .swinging();
         let mut s = Sim::measuring(noise);
-        assert_eq!(s.steps_over(4 * 3600, 0.0), 0);
-        assert_eq!(s.report().reacquired, 0, "seed {seed}");
+        // A swing in the first ten minutes may cost one re-acquire, none after.
+        assert_eq!(s.steps_over(600, 0.0), 0);
+        let early = s.report().reacquired;
+        assert!(early <= 1, "seed {seed}: {early}");
+        assert_eq!(s.steps_over(4 * 3600 - 600, 0.0), 0);
+        assert_eq!(s.report().reacquired, early, "seed {seed}");
         let bound = least_rate_bound(&s);
         assert!(bound < 15.0, "seed {seed}: {bound} ppm");
         s.step(7.0 + 20.0);
@@ -778,3 +789,6 @@ fn two_steps_in_one_block_leave_the_spread_as_it_was() {
         );
     });
 }
+
+#[path = "track_slow_tests.rs"]
+mod rate_windows;
