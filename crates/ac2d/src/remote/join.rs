@@ -26,6 +26,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::time::{Duration, Instant};
 
+use ac2_audio::BlockFlags;
 use ac2_core::clock_map::StampLine;
 use ac2_core::clock_rate::{ClockRate, RateWindow};
 use ac2_proto::frame::{AudioFlags, AudioFrame, AudioHeader};
@@ -351,8 +352,13 @@ impl Joiner {
         for b in batch {
             if b.flags.breaks_continuity() {
                 // This rig's index may have stepped, and every placed capture with it.
+                let moved = b.flags.contains(BlockFlags::STAMPS_MOVED);
                 for r in &mut self.rigs {
-                    r.track.reset_phase(b.start_sample);
+                    if moved {
+                        r.track.own_stamps_moved(b.start_sample);
+                    } else {
+                        r.track.reset_phase(b.start_sample);
+                    }
                     r.agree.drop_run();
                 }
             }
@@ -496,7 +502,7 @@ impl Joiner {
                 // Lost audio on the remote rig, or a break of its time line it declared: its
                 // index no longer counts from the same capture. Each input's resampler
                 // resets at its own frame.
-                rig.track.source_gap(latest);
+                rig.track.reset_phase(latest);
             }
             // An unsynced system clock may step: its stamps are not fed.
             let stamped = if synced { placed } else { Err(None) };

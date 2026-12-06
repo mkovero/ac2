@@ -655,73 +655,83 @@ fn a_23_ms_break_reacquires_within_5_s() {
     }
 }
 
-/// A jump of 23 ms is told either as a step or, when both cross-rate windows began after the
-/// servo's last full reset, as a rate step the windows read in its first second (a re-acquire,
-/// no hold). The hold tests below need the step; at least half the seeds give one.
-fn stepped_seeds(stepped: &[bool]) {
-    let n = stepped.iter().filter(|s| **s).count();
-    assert!(
-        2 * n >= stepped.len(),
-        "{n} of {} seeds stepped",
-        stepped.len()
-    );
+/// How a quiet relation acted on stamps that jumped 23 ms for good, within 5 s of the jump.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Acted {
+    /// A step, its hold in force.
+    Stepped,
+    /// A re-acquire, with no hold.
+    Reacquired,
 }
 
-/// A step of 23 ms whose hold began just before the tracked rig reported a break of its
-/// stream: the hold ends on the report, the servo re-acquiring at once; one that began longer
-/// ago than [`SOURCE_BREAK_S`] holds on.
+/// Stamps 23 ms later from now on: a jump that far is acted on within 5 s, as a step or as a
+/// re-acquire.
+fn jump_23_ms(s: &mut Sim, seed: u64) -> Acted {
+    let reacquired = s.report().reacquired;
+    if s.step_at(23e-3, 5).is_some() {
+        assert!(s.t.take_trip().is_some() && s.t.held(), "seed {seed}");
+        return Acted::Stepped;
+    }
+    let r = s.report();
+    assert!(
+        r.reacquired > reacquired && !s.t.held(),
+        "seed {seed}: not acted on within 5 s: {r:?}"
+    );
+    Acted::Reacquired
+}
+
+/// A step of 23 ms whose hold began just before this rig's own stream broke (its stamps moved
+/// against its frame count, which moves every relation's stamps alike): the hold ends on the
+/// break, the servo re-acquiring at once; one that began longer ago than [`OWN_BREAK_S`]
+/// holds on. Where the jump was a re-acquire there is no hold: the break re-acquires the phase
+/// and nothing else. Either way the stamps at the new level are tracked again in the end.
 #[test]
-fn a_step_hold_ends_on_the_sources_reported_break() {
-    let stepped = per_seed(|seed| {
+fn a_step_hold_ends_on_this_rigs_own_break() {
+    per_seed(|seed| {
         for (after_s, ends) in [(2.0, true), (6.0, false)] {
             let mut s = Sim::quiet(seed);
             assert_eq!(s.steps_over(1200, 0.0), 0);
-            let reacquired = s.report().reacquired;
-            if s.step_at(23e-3, 8).is_none() {
-                assert!(s.report().reacquired > reacquired, "seed {seed}: not told");
-                return false;
-            }
-            assert!(s.t.take_trip().is_some() && s.t.held());
+            let acted = jump_23_ms(&mut s, seed);
             let reacquired = s.report().reacquired;
             s.run_late(after_s, 23e-3 * f64::from(RATE));
-            assert!(s.t.held(), "{after_s} s");
-            s.t.source_gap(s.latest());
-            assert_eq!(s.t.held(), !ends, "{after_s} s");
+            let at = format!("seed {seed}, {acted:?}, {after_s} s");
+            assert_eq!(s.t.held(), acted == Acted::Stepped, "{at}");
+            s.t.own_stamps_moved(s.latest());
             let r = s.report();
-            assert_eq!(r.stepped, !ends, "{after_s} s");
-            assert_eq!(r.reacquired, reacquired + u32::from(ends), "{after_s} s");
-            // Either way the stamps at the new level are tracked again in the end.
-            assert_eq!(s.steps_over(120, 23e-3), 0, "{after_s} s");
-            assert!(!s.t.held());
+            if acted == Acted::Stepped {
+                assert_eq!(s.t.held(), !ends, "{at}");
+                assert_eq!(r.stepped, !ends, "{at}");
+                assert_eq!(r.reacquired, reacquired + u32::from(ends), "{at}");
+            } else {
+                assert!(!s.t.held() && !r.stepped, "{at}");
+                assert_eq!(r.reacquired, reacquired, "{at}");
+            }
+            assert_eq!(s.steps_over(120, 23e-3), 0, "{at}");
+            assert!(!s.t.held(), "{at}");
         }
-        true
     });
-    stepped_seeds(&stepped);
 }
 
-/// Stamps that jump within [`SOURCE_BREAK_S`] after the tracked rig reported a break of its
-/// stream declare no step, though the same jump after a break of this rig's own is told (a
-/// step, or a re-acquire as [`stepped_seeds`] says): the servo re-acquires its phase on them.
-/// Stamps that jump later are told again.
+/// Stamps that jump within [`OWN_BREAK_S`] after this rig's own stream broke declare no step,
+/// though the same jump after any other break of this rig's stream is acted on (a step, or a
+/// re-acquire): the servo re-acquires its phase on them. Stamps that jump later are told again.
 #[test]
-fn a_jump_just_after_the_sources_reported_break_is_no_step() {
-    let stepped = per_seed(|seed| {
-        let mut stepped = true;
-        for source in [false, true] {
+fn a_jump_just_after_this_rigs_own_break_is_no_step() {
+    per_seed(|seed| {
+        for own in [false, true] {
             let mut s = Sim::quiet(seed);
             assert_eq!(s.steps_over(1200, 0.0), 0);
-            if source {
-                s.t.source_gap(s.latest());
+            if own {
+                s.t.own_stamps_moved(s.latest());
             } else {
                 s.t.reset_phase(s.latest());
             }
             // The stamps jump 2 s after the break, once the servo has its phase again: the
-            // step is found 4 s later, its stamps from within 5 s of the break.
+            // step is found up to 4 s later, its stamps from within 5 s of the break.
             assert_eq!(s.steps_over(2, 0.0), 0);
             let reacquired = s.report().reacquired;
             let steps = s.steps_over(8, 23e-3);
-            if !source {
-                stepped = steps == 1;
+            if !own {
                 let told = steps == 1 || s.report().reacquired > reacquired;
                 assert!(steps <= 1 && told, "seed {seed}: {steps}");
                 continue;
@@ -733,7 +743,33 @@ fn a_jump_just_after_the_sources_reported_break_is_no_step() {
             let told = s.step_at(46e-3, 8).is_some() || s.report().reacquired > reacquired;
             assert!(told, "seed {seed}: a later step is told");
         }
-        stepped
     });
-    stepped_seeds(&stepped);
+}
+
+/// Two jumps of 5 ms eight minutes apart, inside one block: each is acted on, and the stamps
+/// of each before it was declared are dropped with it rather than figured, so no block holds
+/// four such residuals (it would be set aside) and the spread afterwards reads what it did
+/// before.
+#[test]
+fn two_steps_in_one_block_leave_the_spread_as_it_was() {
+    per_seed(|seed| {
+        let mut s = Sim::quiet(seed);
+        assert_eq!(s.steps_over(4500, 0.0), 0);
+        let before = s.spread();
+        assert!(before.measured);
+        let reacquired = s.report().reacquired;
+        s.steps_over(480, 5e-3);
+        s.steps_over(600, 10e-3);
+        // A step's hold ends in a re-acquire, as a jump told as a rate step is one.
+        let acted = s.report().reacquired - reacquired;
+        let after = s.spread();
+        let at = format!("seed {seed}: {acted} acted on, {before:?} → {after:?}");
+        assert!(acted >= 2, "{at}");
+        assert_eq!(s.t.spread.set_aside(), 0, "{at}");
+        assert!(after.measured, "{at}");
+        assert!(
+            after.s >= 0.8 * before.s && after.s <= 1.2 * before.s,
+            "{at}"
+        );
+    });
 }

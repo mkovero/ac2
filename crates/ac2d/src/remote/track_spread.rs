@@ -29,6 +29,13 @@ const SETTLE_S: u32 = 300;
 /// second over. See [`RelationSpread::before`].
 const HISTORY_S: usize = crate::remote::join::CROSS_LONG_S as usize + 2;
 
+/// Stamps a residual waits before it is figured: the step watch's window. A real step's
+/// stamps before it is declared are among the window's, and are dropped with it; figured as
+/// they came, two steps in one block would put four of them in it, past [`BLOCK_RANK`].
+///
+/// [`BLOCK_RANK`]: ac2_core::stamp_spread::BLOCK_RANK
+const DELAY: usize = crate::remote::track::STEP_OF as usize;
+
 /// The bound in use is logged when it moves by more than this share of the last one logged:
 /// the operator sees it grow with a swing, not its every block.
 const LOG_SHARE: f64 = 0.25;
@@ -101,12 +108,16 @@ impl Spread {
     }
 }
 
-/// The relation's spread and the second it last accounted.
+/// The relation's spread and the stamp it last accounted.
 #[derive(Debug, Clone)]
 pub(super) struct RelationSpread {
     blocks: SpreadBlocks,
-    /// This rig's second (index over the rate) of the last stamp accounted.
-    second: Option<u64>,
+    /// This rig's index of the last stamp accounted.
+    last: Option<u64>,
+    /// The last [`DELAY`] stamps' residuals about the phase with their gates, oldest at
+    /// `delay_at`; `None` for a stamp that only passes time.
+    delayed: [Option<(f64, f64)>; DELAY],
+    delay_at: usize,
     /// Stamps the servo has tracked in a row since it last acquired, up to [`SETTLE_S`].
     tracked: u32,
     /// The bound last logged, s, and whether the spread was measured and beyond the ceiling
@@ -126,7 +137,9 @@ impl RelationSpread {
     pub(super) fn new() -> Self {
         Self {
             blocks: SpreadBlocks::new(),
-            second: None,
+            last: None,
+            delayed: [None; DELAY],
+            delay_at: 0,
             tracked: 0,
             logged: None,
             history: LeastSpread::new(),
@@ -141,7 +154,9 @@ impl RelationSpread {
     /// nothing of the last one's.
     pub(super) fn reset(&mut self) {
         self.blocks.reset();
-        self.second = None;
+        self.last = None;
+        self.delayed = [None; DELAY];
+        self.delay_at = 0;
         self.tracked = 0;
         self.logged = None;
         self.history.reset();
@@ -165,7 +180,8 @@ impl RelationSpread {
     /// other second, and those with no stamp since the last (set aside, or not full), only
     /// pass time, so a break and the servo's recovery from it stay out of the figure. The
     /// first stamp after such a gap is judged against a line that coasted over it, off the
-    /// stamps by the rate error times the gap: it passes time too.
+    /// stamps by the rate error times the gap: it passes time too. A stamp is figured
+    /// [`DELAY`] stamps later, unless a step was declared over it meanwhile ([`Self::stepped`]).
     pub(super) fn second(
         &mut self,
         index: u64,
@@ -175,21 +191,33 @@ impl RelationSpread {
         who: &str,
     ) {
         let now = index / u64::from(rate);
-        let gap = self.second.map_or(1, |p| now.saturating_sub(p).max(1));
-        self.second = Some(now);
+        // Stamps are a second apart, each taken at its second's mean capture, which moves
+        // inside the second with the frames: the spacing, not the seconds the stamps fall in,
+        // says whether one was missed.
+        let spacing = self
+            .last
+            .map_or(1.0, |p| index.saturating_sub(p) as f64 / f64::from(rate));
+        self.last = Some(index);
         // Past a day of gap every block is forgotten anyway.
         let cap = (KEPT_BLOCKS * BLOCK_S) as u64;
-        (1..gap.min(cap + 1)).for_each(|_| self.blocks.skip());
-        let coasted = gap > 1;
+        let gap = (spacing.round().max(1.0) as u64).min(cap + 1);
+        (1..gap).for_each(|_| self.blocks.skip());
+        let coasted = spacing > 1.5;
         self.tracked = match (status.mode, taken) {
             (Mode::Tracking, Some(_)) => (self.tracked + 1).min(SETTLE_S),
             (Mode::Tracking, None) => self.tracked,
             _ => 0,
         };
-        match taken.filter(|_| self.tracked >= SETTLE_S && !coasted) {
-            Some(i) => {
-                self.blocks.push(i.about_phase_s);
-                self.log_bound(who, i.gate_s);
+        let figured = taken.filter(|_| self.tracked >= SETTLE_S && !coasted);
+        let out = std::mem::replace(
+            &mut self.delayed[self.delay_at],
+            figured.map(|i| (i.about_phase_s, i.gate_s)),
+        );
+        self.delay_at = (self.delay_at + 1) % DELAY;
+        match out {
+            Some((r, gate_s)) => {
+                self.blocks.push(r);
+                self.log_bound(who, gate_s);
             }
             None => self.blocks.skip(),
         }
@@ -201,6 +229,18 @@ impl RelationSpread {
             );
         }
         self.history.push(now, self.spread().s);
+    }
+
+    /// A step was declared over the last [`DELAY`] stamps: their residuals hold it, not the
+    /// stamps' scatter, and only pass time.
+    pub(super) fn stepped(&mut self) {
+        self.delayed = [None; DELAY];
+    }
+
+    /// Blocks set aside beyond the ceiling since the stream began.
+    #[cfg(test)]
+    pub(super) fn set_aside(&self) -> u64 {
+        self.blocks.set_aside()
     }
 
     /// The spread a cross-rate window spanning `span_s` up to now is judged by: the least it
@@ -282,22 +322,31 @@ mod tests {
 
     /// A settled relation's stamps at 10 µs, then three stamps of 250 µs: each the first after
     /// a gap of two seconds is judged against a coasted line and passes time only; three in a
-    /// row with no gap set the figure.
+    /// row set the figure once they have left the step watch's window, though their mean
+    /// captures fall 1.45, 1.1 and 0.9 s apart, the second two seconds on from the first.
     #[test]
     fn the_first_stamp_after_a_gap_is_not_figured() {
         for gapped in [true, false] {
             let mut r = RelationSpread::new();
-            let mut sec = 0u64;
-            let feed = |r: &mut RelationSpread, sec: u64, s: f64| {
-                r.second(sec * u64::from(RATE), RATE, stamp(s), &tracking(), "far");
+            let feed = |r: &mut RelationSpread, at: f64, s: f64| {
+                let index = (at * f64::from(RATE)) as u64;
+                r.second(index, RATE, stamp(s), &tracking(), "far");
             };
-            for _ in 0..u64::from(SETTLE_S) + 100 {
-                sec += 1;
-                feed(&mut r, sec, 10e-6);
+            let settled = SETTLE_S + 100;
+            for sec in 1..=settled {
+                feed(&mut r, f64::from(sec) + 0.5, 10e-6);
             }
-            for _ in 0..3 {
-                sec += if gapped { 3 } else { 1 };
-                feed(&mut r, sec, 250e-6);
+            let t0 = f64::from(settled) + 0.5;
+            let at = if gapped {
+                [3.0, 6.0, 9.0]
+            } else {
+                [1.45, 2.55, 3.45]
+            };
+            for dt in at {
+                feed(&mut r, t0 + dt, 250e-6);
+            }
+            for k in 1..=DELAY {
+                feed(&mut r, t0 + at[2] + k as f64, 10e-6);
             }
             let figure = r.blocks.figure_s();
             if gapped {

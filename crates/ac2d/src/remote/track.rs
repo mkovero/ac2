@@ -32,11 +32,11 @@ use spread::RelationSpread;
 mod parts;
 use parts::Parts;
 #[path = "track_break.rs"]
-mod source_break;
+mod own_break;
+use own_break::{OWN_BREAK_S, OwnBreak};
 pub(crate) use parts::{FrameParts, Split, TREND, TREND_MIN};
 #[cfg(test)]
 pub(crate) use parts::{HoldMeans, MapsOut};
-use source_break::{SOURCE_BREAK_S, SourceBreak};
 
 /// Below this the servo's rate is not told from a pair whose clocks agree (ten steady sd of
 /// a servo on stamps as configured): such a pair stays bit-exact.
@@ -335,8 +335,8 @@ pub(crate) struct RigTrack {
     step_hold: Option<u64>,
     /// Stamps were set aside after they jumped: true until the hold ends.
     stepped: bool,
-    /// The tracked rig's last reported break against the step hold in force.
-    source_break: SourceBreak,
+    /// The last move of this rig's own stamps against the step hold in force.
+    own_break: OwnBreak,
     /// The rig, as the journal names it.
     who: String,
     /// The last step's stamps, and those set aside through its hold, as the journal gives
@@ -403,7 +403,7 @@ impl RigTrack {
             trip: None,
             step_hold: None,
             stepped: false,
-            source_break: SourceBreak::default(),
+            own_break: OwnBreak::default(),
             who,
             step_stamps: StepStamps::default(),
             hold: None,
@@ -495,7 +495,7 @@ impl RigTrack {
         self.parts.clear();
         self.step_hold = None;
         self.stepped = false;
-        self.source_break.reset();
+        self.own_break.reset();
         self.windows_stale = false;
         self.unplaced_from = None;
         self.reanchor_from = None;
@@ -568,20 +568,21 @@ impl RigTrack {
         }
     }
 
-    /// The tracked rig's stream reported a gap: it lost audio, or declared a break of its own
-    /// time line. The phase re-acquires; a step hold that began just before ends now, its
-    /// cause told by the source, and a step found just after is not declared.
-    pub(crate) fn source_gap(&mut self, latest: u64) {
-        match self.source_break.gap(latest, self.rate) {
+    /// This rig's own stream broke at its index `at`: its stamps moved against its frame
+    /// count, and every placed capture with them. The phase re-acquires; a step hold that
+    /// began just before ends now, the jump told by the stream, and a step found just after
+    /// is not declared.
+    pub(crate) fn own_stamps_moved(&mut self, at: u64) {
+        match self.own_break.broke(at, self.rate) {
             Some(from) if self.started && self.step_hold.is_some() => {
-                let held = latest.saturating_sub(from) as f64 / f64::from(self.rate);
+                let held = at.saturating_sub(from) as f64 / f64::from(self.rate);
                 self.end_hold(
-                    latest,
+                    at,
                     held,
-                    "; the tracked rig reported a break of its stream",
+                    "; this rig's own stream broke: its stamps moved against its frame count",
                 );
             }
-            _ => self.reset_phase(latest),
+            _ => self.reset_phase(at),
         }
     }
 
@@ -677,7 +678,7 @@ impl RigTrack {
             self.hold.as_ref().map_or_else(String::new, HoldTally::text)
         );
         self.step_hold = None;
-        self.source_break.hold_ended();
+        self.own_break.hold_ended();
         self.windows_stale = true;
         self.stepped = false;
         self.full_reset(latest);
@@ -714,9 +715,10 @@ impl RigTrack {
         self.parts.fed(m, beyond);
         self.last_stamp_at = Some(index);
         if let Some(found) = step {
-            if self.source_break.just_broke(found.counted_from, self.rate) {
+            self.spread.stepped();
+            if self.own_break.just_broke(found.counted_from, self.rate) {
                 tracing::info!(
-                    "{}: capture stamps jumped within {SOURCE_BREAK_S:.0} s of a break the tracked rig reported of its stream: no step declared, the clock servo re-acquires its phase",
+                    "{}: capture stamps jumped within {OWN_BREAK_S:.0} s of this rig's own stream breaking (its stamps moved against its frame count): no step declared, the clock servo re-acquires its phase",
                     self.who
                 );
                 self.reset_phase(latest);
@@ -794,7 +796,7 @@ impl RigTrack {
         let from = first.saturating_sub((STEP_REACH_S * rate) as u64);
         self.vouched = Some(self.vouched.map_or(from, |v| v.min(from)));
         self.step_hold = Some(latest + (STEP_HOLD_S * rate) as u64);
-        self.source_break.stepped(latest);
+        self.own_break.stepped(latest);
         self.stepped = true;
         self.second = None;
         self.watch = StepWatch::default();
