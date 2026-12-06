@@ -100,7 +100,7 @@ pub const SPREAD_CEILING_S: f64 = 300e-6;
 pub const CEILING_RULE: (usize, usize) = (3, 6);
 
 // The rule's ring is indexed by the closed blocks' slot: it wraps with them.
-const _: () = assert!(KEPT_BLOCKS % CEILING_RULE.1 == 0);
+const _: () = assert!(KEPT_BLOCKS.is_multiple_of(CEILING_RULE.1));
 
 /// A stamp counts towards a step only beyond this many times the relation's spread (as well as
 /// beyond the tracking filter's gate). The step rule judges a stamp's innovation against the
