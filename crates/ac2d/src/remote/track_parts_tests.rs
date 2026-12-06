@@ -33,6 +33,7 @@ fn stamp(later: f64, beyond: bool) -> Kept {
         at: MediaTime::from_nanos(0),
         judged: Some(Innovation {
             ahead_s: -later * 1e-9,
+            about_phase_s: -later * 1e-9,
             gate_s: GATE_NS * 1e-9,
         }),
         beyond,

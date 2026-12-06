@@ -255,6 +255,12 @@ pub struct Innovation {
     /// nominal rate. Positive: the input is ahead of the line at the stamp's time, i.e. the
     /// stamp gives its input index an earlier media time than the line does.
     pub ahead_s: f64,
+    /// The stamp about the tracked phase, s, signed as `ahead_s`: the innovation plus the
+    /// filter's estimate of the stamp path's wander. The innovation alone is against a line
+    /// that already carries the wander estimated so far, so it misses a level the stamps hold
+    /// for minutes; about the phase, that level shows. It is what
+    /// [`Status::stamp_scatter_s`] is the rms of.
+    pub about_phase_s: f64,
     /// [`ServoConfig::stamp_gate`] times the innovation's sd, s: beyond `±gate_s` the stamp
     /// is an [`StampUse::Outlier`].
     pub gate_s: f64,
@@ -526,6 +532,7 @@ impl Servo {
             z,
             r,
             nu,
+            about,
             s,
             c,
         }) = judge(t, &self.cfg, self.fs, &self.model, input_index, m)
@@ -533,12 +540,12 @@ impl Servo {
             return unpredicted(StampUse::OutOfOrder);
         };
         if t.acquired {
-            // The stamp about the tracked phase: the innovation plus the wander estimate.
-            t.scatter.add((nu + t.f.x[WANDER]) / self.fs, spacing);
+            t.scatter.add(about / self.fs, spacing);
         }
         let outlier = nu.abs() > c;
         let innovation = Some(Innovation {
             ahead_s: nu / self.fs,
+            about_phase_s: about / self.fs,
             gate_s: c / self.fs,
         });
         if !t.acquired {
@@ -611,6 +618,7 @@ impl Servo {
         )?;
         Some(Innovation {
             ahead_s: j.nu / self.fs,
+            about_phase_s: j.about / self.fs,
             gate_s: j.c / self.fs,
         })
     }
@@ -820,6 +828,8 @@ struct Judged {
     z: f64,
     r: f64,
     nu: f64,
+    /// The stamp about the tracked phase: the innovation plus the wander estimate.
+    about: f64,
     s: f64,
     c: f64,
 }
@@ -857,6 +867,7 @@ fn judge(
         z,
         r,
         nu,
+        about: nu + t.f.x[WANDER],
         s,
         c,
     })
