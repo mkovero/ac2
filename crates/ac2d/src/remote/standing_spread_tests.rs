@@ -9,13 +9,12 @@ use super::super::peer_clock::{BOUND_PPM, LONG_S, SHORT_BOUND_PPM, SHORT_S, SLOW
 use super::super::standing_sim::{DAY, FPS, HELD_S, HOUR, Pair, RATE, Rng, cross_rate, each_seed};
 use super::*;
 
-/// A locked pair whose marks swing by `level_s` for 30 s once an hour, over a day: the judge
+/// A locked pair `p` whose marks swing once an hour, over a day: the judge
 /// never calls the swings a cross rate over any of the three windows, no count ever starts
 /// once the slow window counts, and agreement is shown every second from [`AGREED_FROM`].
 /// What it ended on: the spread and the long and short bounds; and when the spread was
 /// first measured.
-fn locked_through_a_day(seed: u64, level_s: f64) -> (WindowSpread, (f64, f64), f64) {
-    let mut p = Pair::new(seed, 0.0).swinging(level_s, 30.0);
+fn locked_through_a_day(seed: u64, mut p: Pair) -> (WindowSpread, (f64, f64), f64) {
     let mut measured_at = None;
     let mut last = None;
     p.run(0.0, DAY, |s| {
@@ -74,18 +73,105 @@ fn widened_for(level_s: f64, spread: WindowSpread, (long, short): (f64, f64)) {
 #[test]
 fn slow_a_locked_pair_whose_marks_swing_100_us_hourly_keeps_agreement_for_a_day() {
     each_seed(1..=4, |seed| {
-        let (spread, bounds, measured_at) = locked_through_a_day(seed, 100e-6);
+        // This rig's own stamps noisy as well.
+        let p = Pair::new(seed, 0.0).swinging(100e-6, 30.0).our_noisy(seed);
+        let (spread, bounds, measured_at) = locked_through_a_day(seed, p);
         // The spread is measured within the blocks' first hours of marks.
         assert!(measured_at < 2.0 * HOUR, "seed {seed}: {measured_at}");
-        widened_for(100e-6, spread, bounds);
+        // This rig's own scatter adds a few µs to what the swing reads.
+        widened_for(110e-6, spread, bounds);
     });
 }
 
 #[test]
 fn slow_a_locked_pair_whose_marks_swing_144_us_hourly_keeps_agreement_for_a_day() {
     each_seed(1..=4, |seed| {
-        let (spread, bounds, _) = locked_through_a_day(seed, 144e-6);
+        let p = Pair::new(seed, 0.0).swinging(144e-6, 30.0);
+        let (spread, bounds, _) = locked_through_a_day(seed, p);
         widened_for(144e-6, spread, bounds);
+    });
+}
+
+/// What a day of a locked pair showed once agreement was first due ([`AGREED_FROM`]): each
+/// spell without agreement (from s, how long s, the long window's spread then s), and the
+/// seconds the judge called a cross rate.
+#[derive(Debug, Default)]
+struct Day {
+    lost: Vec<(f64, f64, f64)>,
+    judged_rate: u32,
+}
+
+fn a_day(mut p: Pair) -> Day {
+    let mut d = Day::default();
+    let mut open: Option<(f64, f64)> = None;
+    p.run(0.0, DAY, |s| {
+        d.judged_rate += u32::from(cross_rate(&s.judged));
+        if s.t <= AGREED_FROM {
+            return;
+        }
+        match (s.shown.relation == PeerRelation::Agree, open) {
+            (false, None) => open = Some((s.t, s.spread.long_s)),
+            (true, Some((from, spread))) => {
+                d.lost.push((from, s.t - from, spread));
+                open = None;
+            }
+            _ => {}
+        }
+    });
+    if let Some((from, spread)) = open {
+        d.lost.push((from, DAY - from, spread));
+    }
+    d
+}
+
+/// A pair whose hourly swings ramp to their level over 15 s and back: the trailing line takes
+/// up a ramp as it comes, so the spread reads less of it than of a level change.
+fn ramped(seed: u64, level_s: f64) -> Pair {
+    let mut p = Pair::new(seed, 0.0).swinging(level_s, 30.0);
+    p.ramp_s = 15.0;
+    p
+}
+
+/// What a day `d` lost, against what it may: `spells` spells of agreement lost, each at
+/// most `longest` s, beginning before `before` s.
+fn lost_at_most(seed: u64, d: &Day, spells: usize, longest: f64, before: f64) {
+    assert!(d.lost.len() <= spells, "seed {seed}: {d:?}");
+    for (from, len, _) in &d.lost {
+        assert!(*len <= longest && *from < before, "seed {seed}: {d:?}");
+    }
+}
+
+/// Ramped swings over a day: none of 100 µs takes agreement away. Of 144 µs, the first swing
+/// after the spread is measured may, on a seed whose first hour's ramp the spread read at
+/// about a quarter of its level: a spell of about two minutes, the minute holding the swing
+/// past the long window's bound and the count two settled minutes end; the spread then holds
+/// the swing and no later one does.
+#[test]
+fn slow_ramped_swings_cost_agreement_at_most_once_a_day() {
+    each_seed(1..=8, |i| {
+        let (seed, level) = (i.div_ceil(2), if i % 2 == 0 { 100e-6 } else { 144e-6 });
+        let d = a_day(ramped(seed, level));
+        let spells = usize::from(level > 100e-6);
+        lost_at_most(seed, &d, spells, 150.0, 3.0 * HOUR);
+    });
+}
+
+/// No swing in the first two hours: the spread is measured on quiet marks, so the first swing
+/// meets bounds near the rule. A rectangular 100 µs swing still takes no agreement away; a
+/// ramped 144 µs one may take it once, as above.
+#[test]
+fn slow_a_first_swing_after_the_spread_is_measured_costs_agreement_at_most_once() {
+    each_seed(1..=8, |i| {
+        let seed = i.div_ceil(2);
+        let (p, spells) = if i % 2 == 0 {
+            (Pair::new(seed, 0.0).swinging(100e-6, 30.0), 0)
+        } else {
+            (ramped(seed, 144e-6), 1)
+        };
+        let mut p = p;
+        p.swings_after = 2.0 * HOUR;
+        let d = a_day(p);
+        lost_at_most(seed, &d, spells, 150.0, 4.0 * HOUR);
     });
 }
 
@@ -248,6 +334,28 @@ fn breaks_inside_a_second_pass_no_time() {
         m.mark(sample, ns, RATE, true, t0 + Duration::from_secs_f64(t));
     }
     assert_eq!(m.clock, 599);
+}
+
+/// Marks whose index keeps stepping back (each before the last, 15 a second) pass time by
+/// arrival, and no faster than a second a second of it, not one a mark.
+#[test]
+fn steps_back_pass_no_more_time_than_arrives() {
+    let t0 = Instant::now();
+    let mut m = MarkSpread::new();
+    let start = 10_000 * u64::from(RATE);
+    let last = 600 * FPS;
+    for n in 0..last {
+        let t = n as f64 / FPS as f64;
+        let sample = start - n * u64::from(RATE) / FPS;
+        m.mark(
+            sample,
+            (t * 1e9) as u64,
+            RATE,
+            true,
+            t0 + Duration::from_secs_f64(t),
+        );
+    }
+    assert!((598..=600).contains(&m.clock), "{}", m.clock);
 }
 
 /// The onset of a rate difference reads against the trailing line until the line takes up its

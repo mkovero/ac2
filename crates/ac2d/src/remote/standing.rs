@@ -28,11 +28,13 @@ use std::time::{Duration, Instant};
 use ac2_core::clock_map::StampLine;
 use ac2_core::clock_rate::RateWindow;
 use ac2_proto::frame::{FrameStamp, SourceLevelsFrame};
-use ac2_proto::units::{DaemonIncarnation, StreamEpoch};
+use ac2_proto::model::{CantTellReason, Clocks};
+use ac2_proto::units::{DaemonIncarnation, RigId, StreamEpoch};
 
 use super::join::{CROSS_LONG_S, CROSS_SHORT_S, CROSS_STEP_S};
-use super::peer_clock::SLOW_S;
+use super::peer_clock::{Evidence, Feed, SLOW_S};
 use super::standing_spread::{MarkSpread, WindowSpread};
+use super::standing_verdict::late;
 use crate::jobs::meters::source_period;
 
 /// A mark waits up to one `source/levels` period for its frame beside the link offset's
@@ -56,9 +58,15 @@ const LONG_HOLE_S: f64 = 60.0;
 /// A point a half-second in the slow window: its slope's error falls with the span, so a
 /// coarser step than the minute's loses nothing, and the store stays the minute's size.
 const SLOW_STEP_S: f64 = 0.5;
-/// The slow window counts only once its fit spans this much: a window a hole cut into spans
-/// less until the hole has passed out of it, so a hole starts it again as the others.
+/// The slow window counts once its fit spans this much, and goes on counting while it spans
+/// [`SLOW_KEEPS_S`]. The fit pools segments, each about its own mean, so a span a few seconds
+/// short is still ten minutes of evidence: a capture break costs it up to a point's step, and
+/// a hole of a few seconds its own length, and neither moves the slope, since a level that
+/// moved across one lands in another segment. A hole longer than the margin ends the counting
+/// until it has passed out of the window: what is left is then measurably less than ten
+/// minutes.
 const SLOW_SPANS_S: f64 = SLOW_S - 2.0 * SLOW_STEP_S;
+const SLOW_KEEPS_S: f64 = SLOW_S - 10.0 * SLOW_STEP_S;
 /// A mark's age says something about the system clocks only when it holds this long: transit
 /// and credit only ever add age, so the least age over it bounds the late side, and one
 /// stamp's jitter must not read as a clock ahead, so the greatest bounds the early side.
@@ -142,7 +150,7 @@ pub(crate) struct StandingReport {
     /// The cross-rig rate over the long and the short window: (ppm, span s).
     pub(crate) long: Option<(f64, f64)>,
     pub(crate) short: Option<(f64, f64)>,
-    /// Over the slow window, once it spans [`SLOW_SPANS_S`].
+    /// Over the slow window, while it counts (see [`SLOW_SPANS_S`]).
     pub(crate) slow: Option<(f64, f64)>,
     /// How long marks were paired, from the first since the windows (re)started or the last
     /// hole of over a minute, to the newest.
@@ -198,6 +206,8 @@ pub(crate) struct StandingFeed {
     no_local: bool,
     levels: Option<Arc<SourceLevelsFrame>>,
     spread: MarkSpread,
+    /// The slow window counts (see [`SLOW_SPANS_S`]).
+    slow_full: bool,
 }
 
 impl Default for StandingFeed {
@@ -236,6 +246,7 @@ impl StandingFeed {
             no_local: false,
             levels: None,
             spread: MarkSpread::new(),
+            slow_full: false,
         }
     }
 
@@ -384,7 +395,7 @@ impl StandingFeed {
     }
 
     /// The feed as it stands at `now`.
-    pub(crate) fn report(&self, now: Instant) -> StandingReport {
+    pub(crate) fn report(&mut self, now: Instant) -> StandingReport {
         let fresh =
             |t: Option<Instant>| t.is_some_and(|t| now.saturating_duration_since(t) < LAPSED);
         let absent = if !fresh(self.last_frame) {
@@ -407,14 +418,17 @@ impl StandingFeed {
         let ages = || self.ages.iter().map(|(_, a)| *a);
         let greatest = ages().fold(f64::NEG_INFINITY, f64::max);
         let slack = self.slack;
+        let slow = self.slow.rate();
+        let need = if self.slow_full {
+            SLOW_KEEPS_S
+        } else {
+            SLOW_SPANS_S
+        };
+        self.slow_full = slow.is_some_and(|r| r.span_s >= need);
         StandingReport {
             long: self.long.rate().filter(|_| fed).map(cross),
             short: self.short.rate().filter(|_| fed).map(cross),
-            slow: self
-                .slow
-                .rate()
-                .filter(|r| fed && r.span_s >= SLOW_SPANS_S)
-                .map(cross),
+            slow: slow.filter(|_| fed && self.slow_full).map(cross),
             marks_for: self
                 .since
                 .zip(self.last_mark)
@@ -433,34 +447,62 @@ impl StandingFeed {
     }
 }
 
-/// The evidence of report `r` as the control thread builds it, with both rigs' clocks, no link
-/// offset set, from the standing feed.
-#[cfg(test)]
-pub(crate) fn evidence_of<'a>(
-    ours: &'a ac2_proto::model::Clocks,
-    theirs: &'a ac2_proto::model::Clocks,
-    r: &StandingReport,
-) -> super::peer_clock::Evidence<'a> {
-    let fed = Some(r).filter(|r| r.absent.is_none());
-    super::peer_clock::Evidence {
-        ours: (ac2_proto::units::RigId(1), ours),
-        theirs: (ac2_proto::units::RigId(2), Some(theirs)),
-        capture_stamps: true,
+/// Both rigs as the judge sees them beside a standing report: (rig, clocks) each (the other's
+/// `None` until heard), whether both capture with stamps, the link offset set (s) and whether
+/// the link is up.
+pub(crate) struct Sides<'a> {
+    pub(crate) ours: (RigId, &'a Clocks),
+    pub(crate) theirs: (RigId, Option<&'a Clocks>),
+    pub(crate) capture_stamps: bool,
+    pub(crate) set_offset: Option<f64>,
+    pub(crate) up: bool,
+}
+
+/// The evidence the judge reads from `report` (`None`: none heard yet); `absent`: why no marks
+/// feed it, if so, which leaves the windows unread.
+pub(crate) fn evidence<'a>(
+    sides: Sides<'a>,
+    report: Option<&StandingReport>,
+    absent: Option<CantTellReason>,
+) -> Evidence<'a> {
+    let fed = report.filter(|_| absent.is_none());
+    Evidence {
+        ours: sides.ours,
+        theirs: sides.theirs,
+        capture_stamps: sides.capture_stamps,
         long: fed.and_then(|r| r.long),
         short: fed.and_then(|r| r.short),
-        feed: super::peer_clock::Feed::Standing {
-            spread: r.spread,
+        feed: Feed::Standing {
+            spread: report.map_or_else(WindowSpread::unmeasured, |r| r.spread),
             slow: fed.and_then(|r| r.slow),
         },
         streaming_for: fed.and_then(|r| r.marks_for),
         disagree: fed.and_then(|r| r.ahead),
         agree_again: false,
-        late: fed.and_then(|r| super::standing_verdict::late(r, None)),
-        absent: ac2_proto::model::CantTellReason::NoMarks,
-        other_rate: r.other_rate,
+        late: fed.and_then(|r| late(r, sides.set_offset)),
+        absent: absent.unwrap_or(CantTellReason::NoMarks),
+        other_rate: report.and_then(|r| r.other_rate).filter(|_| sides.up),
         track: None,
         sent: false,
     }
+}
+
+/// [`evidence`] of report `r` with both rigs' clocks, linked, no link offset set, absent as
+/// the report says.
+#[cfg(test)]
+pub(crate) fn evidence_of<'a>(
+    ours: &'a Clocks,
+    theirs: &'a Clocks,
+    r: &StandingReport,
+) -> Evidence<'a> {
+    let sides = Sides {
+        ours: (RigId(1), ours),
+        theirs: (RigId(2), Some(theirs)),
+        capture_stamps: true,
+        set_offset: None,
+        up: true,
+    };
+    evidence(sides, Some(r), r.absent.map(|_| CantTellReason::NoMarks))
 }
 
 #[cfg(test)]

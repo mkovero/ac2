@@ -114,8 +114,8 @@ pub(crate) struct MarkSpread {
     /// The spread's own count of seconds, for the blocks and the history: it rises with the
     /// marks' own seconds, by arrival time where their index went back.
     clock: u64,
-    /// The newest mark's arrival.
-    last_at: Option<Instant>,
+    /// The arrival the clock last rose at.
+    passed_at: Option<Instant>,
 }
 
 impl Default for MarkSpread {
@@ -132,7 +132,7 @@ impl MarkSpread {
             history: LeastSpread::new(),
             open: None,
             clock: 0,
-            last_at: None,
+            passed_at: None,
         }
     }
 
@@ -154,26 +154,26 @@ impl MarkSpread {
         let second = sample / rate;
         let x = (u128::from(sample) * 1_000_000_000 / u128::from(rate)) as i64;
         let y = ns as i64;
-        let arrived = self
-            .last_at
-            .map_or(1, |t| now.saturating_duration_since(t).as_secs().max(1));
-        self.last_at = Some(now);
         let Some(mut open) = self.open else {
             self.open = Some(Open::new(second, x, y));
+            self.passed_at = Some(now);
             return;
         };
         if broke || second < open.second {
-            // Time passes by the marks' own seconds where they count on, else by arrival; a
-            // break inside the open second passes none, or breaks would run the blocks'
-            // time as many times fast as they come.
+            // Time passes by the marks' own seconds where they count on, else by the whole
+            // seconds of arrival since it last passed; a break inside the open second passes
+            // none. Either way breaks or steps back that keep coming never run the blocks'
+            // time faster than the marks' own, or than arrival.
             let passed = if second < open.second {
-                arrived
+                self.passed_at
+                    .map_or(0, |t| now.saturating_duration_since(t).as_secs())
             } else {
                 second - open.second
             };
             self.line.reset();
             if passed > 0 {
                 self.pass(passed, None);
+                self.passed_at = Some(now);
             }
             self.open = Some(Open::new(second, x, y));
             return;
@@ -187,6 +187,7 @@ impl MarkSpread {
         let residual = self.line.residual(mx, my);
         self.line.accept(mx, my);
         self.pass(second - open.second, residual);
+        self.passed_at = Some(now);
         self.open = Some(Open::new(second, x, y));
     }
 

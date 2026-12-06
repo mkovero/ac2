@@ -320,6 +320,8 @@ pub(super) struct Hold {
     starts: VecDeque<Duration>,
     recent: VecDeque<(Duration, Minute)>,
     wandering: bool,
+    /// The bound the newest closed minute was judged by, ppm.
+    pub(super) closed_bound: f64,
 }
 
 impl Default for Hold {
@@ -340,6 +342,7 @@ impl Default for Hold {
             starts: VecDeque::new(),
             recent: VecDeque::new(),
             wandering: false,
+            closed_bound: BOUND_PPM,
         }
     }
 }
@@ -399,6 +402,12 @@ impl Hold {
         }
         let closed = match event {
             Event::Close(p) => {
+                // A count is judged to its end by the bound it began with where that is the
+                // tighter: one begun by the rule as it stands, before the slow window counted,
+                // is not ended by bounds the slow window excuses while the disturbance that
+                // began it lies in its span.
+                let bound = self.count.front().map_or(bound, |m| m.bound.min(bound));
+                self.closed_bound = bound;
                 // The figure shown is the one the minute was classed by, or none.
                 let p = p.map(hundredths).filter(|_| self.wait != Wait::Discard);
                 // A young line beyond the rule may be its stream's start or a rate: a minute
@@ -516,10 +525,6 @@ impl Hold {
             self.count.clear();
             return;
         };
-        // A count is judged to its end by the bound it began with where that is the tighter:
-        // one begun by the rule as it stands, before the slow window counted, is not ended by
-        // bounds the slow window excuses while the disturbance that began it lies in its span.
-        let bound = self.count.front().map_or(bound, |m| m.bound.min(bound));
         let minute = Minute {
             cross,
             line: self.worst,
@@ -595,9 +600,9 @@ impl Hold {
         }
     }
 
-    /// A count begun at `now`, by a minute or by the slow window: counts that keep starting
-    /// are a figure wandering across the rule.
-    pub(super) fn started(&mut self, now: Duration) {
+    /// A count begun at `now`: counts that keep starting are a figure wandering across the
+    /// rule.
+    fn started(&mut self, now: Duration) {
         self.starts.push_back(now);
         self.wandering |= self.starts.len() >= FLAP_COUNTS;
     }
@@ -804,6 +809,8 @@ impl StandingWatch {
         e.late = self.late.update(e.late, now);
         e.disagree = self.ahead.update(e.disagree, now);
         e.feed = e.feed.after(self.stopped, now);
+        // Either side's new run: the series counts the feed's starts.
+        let new_run = minutes.is_some_and(|m| self.seen.is_some_and(|s| s.0 != m.series));
         let event = Event::of(&mut self.seen, minutes);
         let lines = self.lines(&e, event == Event::Restart, now);
         let line = lines
@@ -834,7 +841,7 @@ impl StandingWatch {
         let closed = match event {
             Event::Close(cross) => Some(Closed {
                 cross: cross.map(hundredths),
-                bound: e.feed.minute_ppm(),
+                bound: self.hold.closed_bound,
                 lines: std::mem::take(&mut self.readings),
                 classed: self.hold.classed == Some(true),
                 raw: judged,
@@ -863,18 +870,22 @@ impl StandingWatch {
         if let Some(d) = counted {
             self.since = Some(place_since(self.since, wall, d));
         }
+        // Evidence that stops says nothing: what the slow window holds stands through it, and
+        // only a new run, whose sample indices mean something new, lets it go unjudged.
         let tells = matches!(raw, Raw::Agree | Raw::NotAgree);
-        let slow_turned = self.slow.step(e.feed.slow().filter(|_| tells), now);
-        if matches!(slow_turned, Some(SlowTurn::Began(_))) {
-            self.hold.started(now);
-        }
-        let slow = self.slow.shows(&relation);
+        let slow_turned = if new_run {
+            self.slow.restart()
+        } else {
+            self.slow.step(e.feed.slow().filter(|_| tells), now)
+        };
+        let shown = self.slow.over(relation);
+        let slow = shown != relation;
         let figure = (self.slow.figure())
             .filter(|_| slow)
             .map(|p| (p, SLOW_S))
             .or(self.hold.figure);
         Shown {
-            relation: quantise(self.slow.over(relation)),
+            relation: quantise(shown),
             ppm: figure.map(|f| f.0),
             span: figure.map(|f| Seconds(f.1)),
             counting: self.hold.counting().filter(|_| !slow),

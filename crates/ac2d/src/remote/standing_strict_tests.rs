@@ -58,7 +58,12 @@ fn a_rate_apart_counts_to_not_locked_in_either_regime() {
                 counted = s.shown.counting.map_or(0, |c| c.beyond);
             });
             assert!(counted >= 8, "seed {seed}: {counted}");
-            p.run(SLOW_S - 5.0, SLOW_S + 5.0, |_| {});
+            // The slow window tells it as soon as it counts.
+            let mut last = None;
+            p.run(SLOW_S - 5.0, SLOW_S + 5.0, |s| {
+                last = Some(s.shown.relation)
+            });
+            assert!(slow_shown(&last.unwrap()), "seed {seed}: {last:?}");
         } else {
             let at = 1200.0;
             let mut p = Pair::quiet(seed, 0.0, 4e-6);
@@ -106,34 +111,44 @@ fn a_minute_beyond_the_rule_drops_agreement_and_counts_in_either_regime() {
 }
 
 /// A slew against a steady 3 ppm rate (1 ms over a minute, either sign) does not hide it past
-/// the hold. Before the slow window counts the minutes reach *not locked* once the slewed
-/// minute has rolled out of ten; once it counts, the slow window keeps it, or has it again
-/// once the slew has left its span. Never shown agreeing.
+/// the hold. Before the slow window counts, on a pair apart from the start (own lines split),
+/// the minutes reach *not locked* once the slewed minute has rolled out of ten. Once it
+/// counts, on a rate that appears after (own lines silent), the slow window holds it from when
+/// its fit reads the rate past the rule, and the slew, though it takes the fit under the rule
+/// for minutes, does not end that. Never shown agreeing once held.
 #[test]
 fn an_opposing_slew_does_not_hide_a_steady_rate_in_either_regime() {
     each_seed(1..=4, |i| {
         let seed = i.div_ceil(2);
         for by in [1e-3, -1e-3] {
-            let mut p = Pair::quiet(seed, 3.0, 4e-6).split();
-            let at = if i % 2 == 1 {
-                5.0 * MINUTE
+            let (mut p, at, end) = if i % 2 == 1 {
+                let at = 5.0 * MINUTE;
+                (
+                    Pair::quiet(seed, 3.0, 4e-6).split(),
+                    at,
+                    at + MINUTE + HELD_S,
+                )
             } else {
-                20.0 * MINUTE
+                let onset = SLOW_S + 100.0;
+                let mut p = Pair::quiet(seed, 0.0, 4e-6);
+                p.step = Some((onset, 3.0));
+                let at = onset + reads_past(3.0, 2.0, SLOW_S).unwrap() + 30.0;
+                (p, at, at + MINUTE + SLOW_S + 5.0)
             };
             p.slew = Some((at, MINUTE, by));
-            let end = if i % 2 == 1 {
-                at + MINUTE + HELD_S
-            } else {
-                at + MINUTE + SLOW_S + 5.0
-            };
+            let mut held = false;
             let mut last = None;
             p.run(0.0, end, |s| {
-                if s.t > SLOW_S + 2.0 {
+                held |= slow_shown(&s.shown.relation) || (i % 2 == 1 && s.t > SLOW_S + 2.0);
+                if held {
                     assert_ne!(s.shown.relation, PeerRelation::Agree, "at {} s", s.t);
                 }
                 last = Some(s.shown.relation);
             });
             assert!(cross_rate(&last.unwrap()), "seed {seed}, {by}: {last:?}");
+            if i % 2 == 0 {
+                assert!(slow_shown(&last.unwrap()), "seed {seed}, {by}: {last:?}");
+            }
         }
     });
 }

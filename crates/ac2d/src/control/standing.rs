@@ -9,10 +9,9 @@ use ac2_proto::model::{
 };
 use ac2_proto::units::{RigId, Seconds, WallNs};
 
-use crate::remote::peer_clock::{Evidence, Feed, same_kind};
-use crate::remote::standing::Absent;
-use crate::remote::standing_spread::WindowSpread;
-use crate::remote::standing_verdict::{Shown, StandingWatch, late};
+use crate::remote::peer_clock::same_kind;
+use crate::remote::standing::{Absent, Sides, evidence};
+use crate::remote::standing_verdict::{Shown, StandingWatch};
 use crate::util::wall_ns;
 
 use super::Control;
@@ -65,28 +64,17 @@ impl Control {
                 Some(Some(Absent::TheirFrames)) => Some(CantTellReason::NoStream { rig: p.rig }),
             };
             let fed = report.filter(|_| absent.is_none());
-            let evidence = Evidence {
+            let sides = Sides {
                 ours: (self.s.rig_id, &ours),
                 theirs: (p.rig, src.map(|s| &s.clocks)),
                 capture_stamps: our_stamps
                     && src
                         .and_then(|s| s.stream.as_ref())
                         .is_none_or(|s| s.capture_stamps),
-                long: fed.and_then(|r| r.long),
-                short: fed.and_then(|r| r.short),
-                feed: Feed::Standing {
-                    spread: report.map_or_else(WindowSpread::unmeasured, |r| r.spread),
-                    slow: fed.and_then(|r| r.slow),
-                },
-                streaming_for: fed.and_then(|r| r.marks_for),
-                disagree: fed.and_then(|r| r.ahead),
-                agree_again: false,
-                late: fed.and_then(|r| late(r, set_offset)),
-                absent: absent.unwrap_or(CantTellReason::NoMarks),
-                other_rate: report.and_then(|r| r.other_rate).filter(|_| up),
-                track: None,
-                sent: false,
+                set_offset,
+                up,
             };
+            let evidence = evidence(sides, report, absent);
             let shown = self
                 .remote
                 .standing_watches

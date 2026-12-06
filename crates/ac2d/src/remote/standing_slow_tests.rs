@@ -3,10 +3,11 @@
 use std::time::Duration;
 
 use ac2_core::stamp_spread::rate_bound_ppm;
-use ac2_proto::model::{CantTellReason, NotLockedReason, PeerRelation};
+use ac2_proto::model::{NotLockedReason, PeerRelation};
 
 use super::super::peer_clock::{BOUND_PPM, LONG_S, SLOW_S};
 use super::super::standing_sim::{HOUR, Pair, Second, cross_rate, each_seed, not_locked};
+use super::not_locked as not_locked_at;
 use super::*;
 
 /// The slow window's figure is shown, so the minutes' hold is not.
@@ -16,15 +17,6 @@ pub(super) fn slow_shown(r: &PeerRelation) -> bool {
         PeerRelation::NotLocked {
             reason: NotLockedReason::CrossRate { over, .. }
         } if over.0 == SLOW_S
-    )
-}
-
-fn not_steady(r: &PeerRelation) -> bool {
-    matches!(
-        r,
-        PeerRelation::CantTell {
-            reason: CantTellReason::NotSteady { .. }
-        }
     )
 }
 
@@ -80,7 +72,7 @@ fn the_slow_window_tells_3_and_5_ppm_on_swinging_marks() {
 /// start value (the first hour) and once it is measured. *Not locked* every second from the
 /// slow window's ten minutes on.
 #[test]
-fn a_pair_just_past_the_rule_is_told_by_the_slow_window() {
+fn slow_a_pair_just_past_the_rule_is_told_by_the_slow_window() {
     let cases = [
         (2.3, 0.0),
         (2.3, 100e-6),
@@ -89,9 +81,10 @@ fn a_pair_just_past_the_rule_is_told_by_the_slow_window() {
         (2.5, 100e-6),
         (2.5, 144e-6),
     ];
-    each_seed(0..=5, |i| {
-        let (ppm, level) = cases[i as usize];
-        let seed = i + 1;
+    // Each case on four seeds.
+    each_seed(0..=23, |i| {
+        let (ppm, level) = cases[i as usize % 6];
+        let seed = i / 6 + 1;
         let p = if level == 0.0 {
             Pair::quiet(seed, ppm, 4e-6)
         } else {
@@ -104,7 +97,7 @@ fn a_pair_just_past_the_rule_is_told_by_the_slow_window() {
             if s.t > SLOW_S + 2.0 {
                 assert!(
                     slow_shown(&s.shown.relation),
-                    "{ppm} ppm, {level} s at {} s: {:?}",
+                    "seed {seed}, {ppm} ppm, {level} s at {} s: {:?}",
                     s.t,
                     s.shown.relation
                 );
@@ -138,7 +131,8 @@ fn slow_a_pair_held_not_locked_stays_so_through_swings_and_the_day_after() {
 /// after the onset), with neither rig's own line moving: agreement goes and *not locked*
 /// shows by the time the slow window's fit reads the rate past the rule (see
 /// [`reads_past`]), or sooner where the widened minutes read it past theirs, and stays. While
-/// it shows, its figure moves only by whole steps of [`FIGURE_STEP`].
+/// it shows, its figure moves only by whole steps of [`FIGURE_STEP`]. Past the widened minutes'
+/// bound (12 ppm), agreement goes at the close of the minute the onset fell in.
 #[test]
 fn rates_that_appear_on_a_swinging_locked_pair_are_told_by_the_slow_window() {
     each_seed(1..=4, |seed| {
@@ -166,8 +160,16 @@ fn rates_that_appear_on_a_swinging_locked_pair_are_told_by_the_slow_window() {
                     }
                 }
             });
-            // Twenty seconds for the fit's noise where it crosses the rule.
-            assert!(agree_until > 0.0 && agree_until <= slow_by + 20.0);
+            if r < 10.0 {
+                // Twenty seconds for the fit's noise where it crosses the rule.
+                assert!(agree_until > slow_by - 20.0 && agree_until <= slow_by + 20.0);
+            } else {
+                // Past the minutes' widened bound: the close of the minute the onset fell in.
+                assert!(
+                    agree_until > 0.0 && agree_until <= LONG_S + 1.0,
+                    "{agree_until}"
+                );
+            }
             let moves = ((r - BOUND_PPM) / FIGURE_STEP).ceil() as usize + 1;
             assert!(figures.len() <= moves, "seed {seed}, {r}: {figures:?}");
         }
@@ -212,67 +214,89 @@ fn a_rate_on_one_rig_is_told_by_its_own_line_at_the_next_close() {
 }
 
 /// A pair whose rate wanders 1.7–2.2 ppm over half an hour or twenty minutes: the slow window
-/// goes beyond the rule and comes back, and once it has begun holding [`FLAP_COUNTS`] times
-/// within [`SLOW_FLAP_WINDOW`] the pair reads *not steady*, neither *not locked* nor agreeing
-/// again. The log line as the slow window begins holding states its figure and bound.
+/// goes beyond the rule and comes back. Shown *not locked* every second it reads beyond and
+/// until a whole window has read within; agreement only after that. Each begin and end is
+/// logged once, with figure and bound, and an end never comes sooner than a window after the
+/// window last read beyond.
 #[test]
-fn a_rate_wandering_across_the_rule_on_the_slow_window_is_not_steady() {
+fn a_rate_wandering_across_the_rule_on_the_slow_window_is_not_locked_while_and_after_beyond() {
     each_seed(1..=4, |i| {
         let (seed, period) = (i.div_ceil(2), if i % 2 == 0 { 1200.0 } else { 1800.0 });
         let mut p = Pair::quiet(seed, 1.95, 4e-6).split();
         p.wander = Some((0.25, period));
-        let mut began = Vec::new();
-        let mut steady_from = None;
+        let (mut beyond_at, mut turns) = (None, Vec::new());
         p.run(0.0, 2.5 * HOUR, |s| {
-            if let Some(t @ SlowTurn::Began(_)) = s.shown.slow_turned {
-                began.push(s.t);
-                assert!(
-                    t.text()
-                        .contains(&format!("over {SLOW_S:.0} s (bound ±{BOUND_PPM:.2}")),
-                    "{}",
-                    t.text()
-                );
+            if s.slow.is_some_and(|x| x.abs() > BOUND_PPM + 0.005) {
+                beyond_at = Some(s.t);
             }
-            if began.len() >= FLAP_COUNTS {
-                steady_from.get_or_insert(s.t);
+            if let Some(t) = s.shown.slow_turned {
+                let text = t.text();
                 assert!(
-                    not_steady(&s.shown.relation),
-                    "{period} s at {} s: {:?}",
-                    s.t,
-                    s.shown.relation
+                    text.contains(&format!("over {SLOW_S:.0} s (bound ±{BOUND_PPM:.2}")),
+                    "{text}"
                 );
+                turns.push((s.t, t));
+            }
+            let held = matches!(turns.last(), Some((_, SlowTurn::Began(_))));
+            assert_eq!(
+                slow_shown(&s.shown.relation),
+                held,
+                "{period} s at {} s",
+                s.t
+            );
+            if let Some(b) = beyond_at
+                && s.t - b < SLOW_S
+            {
+                assert!(held, "{period} s at {} s, beyond at {b} s", s.t);
             }
         });
-        assert!(steady_from.is_some(), "{period} s: began {began:?}");
+        // Begins and ends alternate, at least a window apart.
+        assert!(turns.len() >= 2, "{period} s: {turns:?}");
+        for w in turns.windows(2) {
+            assert_ne!(
+                std::mem::discriminant(&w[0].1),
+                std::mem::discriminant(&w[1].1)
+            );
+            if matches!(w[1].1, SlowTurn::Ended(_)) {
+                assert!(w[1].0 - w[0].0 >= SLOW_S, "{period} s: {turns:?}");
+            }
+        }
     });
 }
 
 /// The slow hold's own steps: it begins past the rule, holds its figure until it moves by
-/// more than [`FIGURE_STEP`], and lets go only after a whole minute under the margin.
+/// more than [`FIGURE_STEP`], and lets go only after a whole window of reports within the
+/// rule; a report beyond, or one without the window, starts that time again without letting
+/// go. Only a new run lets go at once.
 #[test]
-fn the_slow_hold_lets_go_after_a_minute_under_the_margin() {
+fn the_slow_hold_lets_go_after_a_whole_window_within() {
     let mut h = SlowHold::default();
     let at = Duration::from_secs;
     let fig = |p: f64| Some((p, SLOW_S));
-    assert_eq!(h.step(fig(1.99), at(0)), None);
+    let w = SLOW_S as u64;
+    assert_eq!(h.step(fig(2.0), at(0)), None);
     assert_eq!(h.step(fig(2.31), at(1)), Some(SlowTurn::Began(2.31)));
     assert_eq!(h.step(fig(3.2), at(2)), None);
     assert_eq!(h.figure(), Some(2.31));
     assert_eq!(h.step(fig(3.5), at(3)), None);
     assert_eq!(h.figure(), Some(3.5));
-    // Under the margin, then one report back over it: the minute starts again.
-    for s in 4..40 {
-        assert_eq!(h.step(fig(1.7), at(s)), None);
+    for (from, cut) in [(4, fig(2.01)), (4 + w, None)] {
+        for s in from..from + w - 1 {
+            assert_eq!(h.step(fig(1.0), at(s)), None, "{s}");
+        }
+        assert_eq!(h.step(cut, at(from + w - 1)), None);
     }
-    assert_eq!(h.step(fig(1.85), at(40)), None);
-    for s in 41..101 {
-        assert_eq!(h.step(fig(1.7), at(s)), None, "{s}");
+    let from = 4 + 2 * w;
+    for s in from..from + w {
+        assert_eq!(h.step(fig(1.0), at(s)), None, "{s}");
+        assert_eq!(h.over(PeerRelation::Agree), not_locked_at(1.0), "{s}");
     }
-    assert_eq!(h.step(fig(1.7), at(101)), Some(SlowTurn::Ended(Some(1.7))));
+    assert_eq!(h.step(fig(1.0), at(from + w)), Some(SlowTurn::Ended(1.0)));
     assert_eq!(h.over(PeerRelation::Agree), PeerRelation::Agree);
-    // The window no longer counting lets go at once.
-    h.step(fig(2.5), at(200));
-    assert_eq!(h.step(None, at(201)), Some(SlowTurn::Ended(None)));
+    assert_eq!(h.restart(), None);
+    h.step(fig(-2.5), at(from + w + 1));
+    assert_eq!(h.restart(), Some(SlowTurn::NewRun));
+    assert_eq!(h.figure(), None);
 }
 
 /// A locked pair whose marks swing 100 µs for 30 s hourly, an hour and a few minutes in, then
@@ -347,6 +371,9 @@ fn a_swing_soon_after_a_reopen_takes_agreement_away_for_that_swing_only() {
         let (seed, ours) = (i.div_ceil(2), i % 2 == 0);
         let (from, lost) = agreement(&reopened(seed, Some(180.0), ours));
         assert!(from < 120.0, "seed {seed}: agreement from {from} s");
+        // Lost on every run: judged by the bounds the start value of the spread widens, the
+        // minute holding the swing would be within on some.
+        assert!(!lost.is_empty(), "seed {seed}, ours {ours}: never lost");
         assert!(
             lost.iter()
                 .all(|t| (180.0..180.0 + 30.0 + 3.0 * LONG_S).contains(t)),

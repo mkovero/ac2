@@ -175,7 +175,7 @@ impl Rigs {
         }
     }
 
-    fn report(&self, t: f64) -> StandingReport {
+    fn report(&mut self, t: f64) -> StandingReport {
         self.feed.report(self.at(t))
     }
 

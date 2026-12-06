@@ -56,7 +56,7 @@ impl Rng {
 /// Two rigs on one true time: the other rig's sample clock `ppm` fast against this one's
 /// (from `step`'s s, by its ppm more; a `wander` about it), its marks' system times carrying
 /// `noise` and once an hour, at a seeded moment, a latency level of `swing_s` (seeded sign)
-/// held for `swing_len` s.
+/// held for `swing_len` s (with `ramp_s`, reached over that long and left over as long).
 pub(crate) struct Pair {
     t0: Instant,
     pub(crate) ppm: f64,
@@ -67,6 +67,15 @@ pub(crate) struct Pair {
     noise: Box<dyn FnMut() -> f64 + Send>,
     swing_s: f64,
     swing_len: f64,
+    pub(crate) ramp_s: f64,
+    /// No swing begins before this, s.
+    pub(crate) swings_after: f64,
+    /// This rig's own stamps' noise, s, when it has any.
+    our_noise: Option<Box<dyn FnMut() -> f64 + Send>>,
+    /// The other rig's capture breaks, s: each moves its marks' count of breaks, no mark lost.
+    pub(crate) breaks_at: Vec<f64>,
+    /// The other rig states its system clock unsynced over this spell, s.
+    pub(crate) unsynced: Option<(f64, f64)>,
     /// Each hour's swing (from s, level s), drawn as the hour begins.
     pub(crate) swings: Vec<(f64, f64)>,
     rng: Rng,
@@ -88,6 +97,7 @@ pub(crate) struct Pair {
 
 /// One second as judged: the report's spread, the bounds, the judge's relation
 /// and what is shown.
+#[derive(Clone)]
 pub(crate) struct Second {
     pub(crate) t: f64,
     pub(crate) spread: WindowSpread,
@@ -122,6 +132,11 @@ impl Pair {
             noise,
             swing_s: 0.0,
             swing_len: 0.0,
+            ramp_s: 0.0,
+            swings_after: 0.0,
+            our_noise: None,
+            breaks_at: Vec::new(),
+            unsynced: None,
             swings: Vec::new(),
             rng: Rng::new(seed),
             epoch: StreamEpoch(1),
@@ -140,6 +155,13 @@ impl Pair {
     pub(crate) fn swinging(mut self, level_s: f64, len_s: f64) -> Self {
         self.swing_s = level_s;
         self.swing_len = len_s;
+        self
+    }
+
+    /// This rig's stamps carry the tracked relation's noise model as well, drawn from `seed`.
+    pub(crate) fn our_noisy(mut self, seed: u64) -> Self {
+        let mut n = StampNoise::new(seed ^ 0xA5A5, RATE, RATE / FPS as u32);
+        self.our_noise = Some(Box::new(move || n.next_s()));
         self
     }
 
@@ -188,25 +210,35 @@ impl Pair {
             return 0.0;
         }
         let hour = (t / HOUR).floor() as usize;
+        let len = self.swing_len + 2.0 * self.ramp_s;
         while self.swings.len() <= hour {
             let h = self.swings.len() as f64;
-            let from = h * HOUR + (HOUR - self.swing_len) * self.rng.next();
+            let from = h * HOUR + (HOUR - len) * self.rng.next();
             let sign = if self.rng.next() < 0.5 { -1.0 } else { 1.0 };
-            self.swings.push((from, sign * self.swing_s));
+            let level = if from < self.swings_after {
+                0.0
+            } else {
+                sign * self.swing_s
+            };
+            self.swings.push((from, level));
         }
         let (from, level) = self.swings[hour];
-        if (from..from + self.swing_len).contains(&t) {
-            level
-        } else {
-            0.0
+        if !(from..from + len).contains(&t) {
+            return 0.0;
         }
+        if self.ramp_s == 0.0 {
+            return level;
+        }
+        let edge = (t - from).min(from + len - t) / self.ramp_s;
+        level * edge.min(1.0)
     }
 
-    fn local(&self, t: f64) -> LocalMark {
+    fn local(&mut self, t: f64) -> LocalMark {
         let rate = f64::from(RATE);
         let s = t * rate - self.our_base;
         let block = (s / f64::from(PERIOD)).floor() * f64::from(PERIOD);
-        let t_block = (block + self.our_base) / rate;
+        let noise = self.our_noise.as_mut().map_or(0.0, |n| n());
+        let t_block = (block + self.our_base) / rate + noise;
         LocalMark {
             epoch: self.our_epoch,
             rate: RATE,
@@ -245,7 +277,7 @@ impl Pair {
         let mark = LevelsMark {
             sample: SampleIndex(sample),
             system_ns: (SYS0 as f64 + (t + err) * 1e9).round() as u64,
-            breaks: 0,
+            breaks: self.breaks_at.iter().filter(|b| **b <= t).count() as u64,
         };
         let f = SourceLevelsFrame {
             meta: SourceLevelsMeta {
@@ -291,11 +323,25 @@ impl Pair {
         }
     }
 
+    /// No frames over `from..to` s (marks lost, the link silent), judged every second.
+    pub(crate) fn idle(&mut self, from: f64, to: f64, mut check: impl FnMut(&Second)) {
+        let mut t = from.ceil();
+        while t < to {
+            let rep = self.feed.report(self.at(t));
+            check(&self.judge(&rep, t));
+            t += 1.0;
+        }
+    }
+
     /// The report as `control::standing` judges it.
     fn judge(&mut self, r: &StandingReport, t: f64) -> Second {
         let onset = self.step.filter(|(from, _)| self.own_follows && t >= *from);
         let own = self.own_ppm + onset.map_or(0.0, |(_, p)| p);
-        let (ours, theirs) = (clocks(self.our_own_ppm), clocks(own));
+        let mut theirs = clocks(own);
+        if self.unsynced.is_some_and(|(a, b)| (a..b).contains(&t)) {
+            theirs.system = SystemClock::Unsynced { maxerror_us: 100 };
+        }
+        let ours = clocks(self.our_own_ppm);
         let fed = Some(r).filter(|r| r.absent.is_none());
         let e = || evidence_of(&ours, &theirs, r);
         let bounds = e().feed.bounds();
@@ -347,12 +393,19 @@ pub(crate) fn not_locked(r: &PeerRelation) -> bool {
     matches!(r, PeerRelation::NotLocked { .. })
 }
 
-/// `run` for each seed of `seeds`, in parallel: the runs are independent.
-pub(crate) fn each_seed(seeds: std::ops::RangeInclusive<u64>, run: impl Fn(u64) + Sync) {
+/// `run` for each seed of `seeds`, in parallel (the runs are independent): what each
+/// returned, in the seeds' order.
+pub(crate) fn each_seed<T: Send>(
+    seeds: std::ops::RangeInclusive<u64>,
+    run: impl Fn(u64) -> T + Sync,
+) -> Vec<T> {
     std::thread::scope(|s| {
-        for seed in seeds {
-            let run = &run;
-            s.spawn(move || run(seed));
-        }
-    });
+        let runs: Vec<_> = seeds
+            .map(|seed| {
+                let run = &run;
+                s.spawn(move || run(seed))
+            })
+            .collect();
+        runs.into_iter().map(|h| h.join().unwrap()).collect()
+    })
 }
