@@ -412,14 +412,14 @@ fn a_quiet_relation_declares_a_500_us_step_at_its_third_stamp() {
         let told = format!(
             "the relation's measured spread ±{:.0} µs, steps told beyond ±{:.0} µs",
             spread.s * 1e6,
-            3.0 * spread.s * 1e6
+            spread::STEP_SPREADS * spread.s * 1e6
         );
         assert!(text.contains(&told), "{text}");
     }
 }
 
 /// In its first hour a quiet relation reads the start value, and a step of 500 µs, beyond
-/// three times that, is still declared at its third stamp.
+/// 2.5 times that, is still declared at its third stamp.
 #[test]
 fn a_500_us_step_in_the_first_hour_is_declared() {
     let mut s = Sim::quiet(6);
@@ -428,7 +428,7 @@ fn a_500_us_step_in_the_first_hour_is_declared() {
     assert_eq!(s.step_at(500e-6, 8), Some(4), "{:?}", s.spread());
     let text = s.t.step_stamps.text();
     let told =
-        "the relation's spread not yet measured, taken as ±150 µs, steps told beyond ±450 µs";
+        "the relation's spread not yet measured, taken as ±150 µs, steps told beyond ±375 µs";
     assert!(text.contains(told), "{text}");
 }
 
