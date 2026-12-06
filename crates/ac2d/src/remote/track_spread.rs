@@ -242,6 +242,10 @@ impl RelationSpread {
     /// A step was declared over the last [`DELAY`] stamps, or the phase broke (a gap on the
     /// remote rig, a break or a move of this rig's own stamps, told seconds after it began):
     /// their residuals may hold the jump, not the stamps' scatter, and only pass time.
+    ///
+    /// A move of this rig's own stamps is told three to four seconds after it began, as long
+    /// as a stamp waits here, so one stamp carrying the jump may already be in the block. One
+    /// cannot set the figure: the block's figure is its third largest.
     pub(super) fn stepped(&mut self) {
         self.delayed = [None; DELAY];
     }

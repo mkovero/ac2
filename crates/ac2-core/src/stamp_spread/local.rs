@@ -44,7 +44,9 @@ pub struct Second {
 /// change is not thinned by this: its largest jump is one of its own seconds, splitting there
 /// takes out only what a second line's two more parameters fit of the noise (a few per cent
 /// of the figure, never half), and a swing that comes back is no better fitted by two lines
-/// than by one. Fixed size: the block's storage is taken once in [`LineBlock::new`].
+/// than by one. The rule's limit: a level change under twice the segment's one-line figure
+/// raises that figure less than twofold, is not split off, and stays in the spread for as
+/// long as the block is kept. Fixed size: the block's storage is taken once in [`LineBlock::new`].
 #[derive(Debug, Clone)]
 pub struct LineBlock {
     pts: Box<[(i64, i64)]>,
