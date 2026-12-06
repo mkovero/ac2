@@ -12,17 +12,16 @@
 use ac2_core::stamp_spread::{BLOCK_S, KEPT_BLOCKS, SpreadBlocks};
 use ac2_resampler::servo::{Innovation, Mode, Status};
 
-/// A stamp counts towards a step only beyond this many times the relation's spread. The
-/// spread is the largest block figure of four hours, and swings come about hourly with sizes
-/// of 50–110 µs and lengths of 5–79 s: four hours can hold only short or small ones, whose
-/// figures sit near the noise, before a long large one comes. On a relation with those
-/// swings the figure reads 38–107 µs about the tracked phase, while the next swing reaches up
-/// to 110 µs plus the stamps' wander against the line from before it; it takes three times
-/// the quietest figure to clear that (simulated, 24 runs of 18 h: steps declared on a swing
-/// 201 at the gate alone, 47 at 1.5 times the spread, 11 at 2, 1 at 2.5, none at 3). On a quiet
-/// relation (spread 30–50 µs) the bound is 90–150 µs. A step of system time that matters is
-/// milliseconds; one under the bound the servo follows as phase.
-pub(super) const STEP_SPREADS: f64 = 3.0;
+/// A stamp counts towards a step only beyond this many times the relation's spread (as well as
+/// beyond the servo's gate). The spread is a 99th percentile per ten-minute block, so a swing
+/// held for tens of seconds sets it near its plateau, never at its peak: on relations whose
+/// stamps swing, their largest offset from the tracked phase reaches about 1.5 times the
+/// spread. The bound sits that far plus a margin for the stamps' wander against the line from
+/// before the swing; at 2 it still trips now and then on a swing, at 2.5 it does not. A step
+/// is then told once it is about 2.5–3 times the spread (beyond the bound and the stamps' own
+/// offset at that moment): 130–250 µs on a relation whose spread reads 50–90 µs. A step of
+/// system time that matters is milliseconds; one under the bound the servo follows as phase.
+pub(super) const STEP_SPREADS: f64 = 2.5;
 
 /// The servo is settled once it has tracked this many stamps in a row since it acquired, s.
 /// It acquires with its rate known to 1 ppm; over the stamp wander's 100 s correlation that is
