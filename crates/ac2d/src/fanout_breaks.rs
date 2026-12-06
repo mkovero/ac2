@@ -3,12 +3,15 @@
 //!
 //! An audio server can lose whole periods of capture with no xrun and no gap in the frame
 //! count; from then on every stamp sits the lost time later against the count, and nothing on
-//! this rig sees it unless the stream watches its own stamps ([`LocalLine`]). A step of the
-//! host's time moves them the same way; stamps against count cannot tell which. Either breaks
-//! the stream's time line, so a declared move goes the way of a backend's break: the next
-//! block is flagged before anything downstream sees it, and everything that restarts on a
-//! break (the capture clock, the stamp trace, the joiner's phase, the gap sent to other rigs)
-//! restarts on it. A replay's stamps are its index: it is not watched.
+//! this rig sees it unless the stream watches its own stamps ([`LocalLine`]). A change of the
+//! capture path's delay moves them the same way; stamps against count cannot tell which. The
+//! system clock stepping does not: every backend stamps capture on a monotonic clock (the
+//! raw crystal, the slewed monotonic clock, the HPET counter, the host's tick count), which
+//! no time daemon steps. Either breaks the stream's time line, so a declared move goes the
+//! way of a backend's break: the next block is flagged before anything downstream sees it,
+//! and everything that restarts on a break (the capture clock, the stamp trace, the joiner's
+//! phase, the gap sent to other rigs) restarts on it. A replay's stamps are its index: it is
+//! not watched.
 
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
@@ -23,16 +26,30 @@ use super::Block;
 /// Discontinuity warnings at most this often; the rest are counted into a summary.
 const DISCONTINUITY_WARN_EVERY: Duration = Duration::from_secs(10);
 
-/// Seconds passed over at once are given to the spread's blocks at most this many: past the
-/// spread's memory every block is forgotten anyway.
-/// A stream's first seconds are not watched: the filter that derives stamps from interrupt
-/// times is still settling on the period, so the stamps move against the frame count with no
-/// frame lost and no time stepped, and no line from before the stream exists to tell a move
-/// against. Ten seconds is twenty time constants of a filter settling in half a second and
-/// five of one four times slower.
+/// A stream's first seconds are not watched, nor those after a break the backend flags: the
+/// filter that derives stamps from interrupt times is still settling on the period (or
+/// settling again after the interruption), so the stamps move against the frame count with
+/// no frame lost, and no line from before exists to tell a move against. Ten seconds is
+/// twenty time constants of a filter settling in half a second and five of one four times
+/// slower.
 const SETTLE_S: u64 = 10;
 
+/// Seconds passed over at once are given to the spread's blocks at most this many: past the
+/// spread's memory every block is forgotten anyway.
 const SKIP_CAP_S: u64 = (KEPT_BLOCKS * BLOCK_S) as u64;
+
+/// Moves told within [`TOO_OFTEN_S`] that stop the watch flagging them: a stream whose stamps
+/// move this often against its count would otherwise break every few seconds (the capture
+/// clock restarted, a gap sent to every rig tracking it, the joiner's phase reset, a sweep
+/// aborted), where unflagged it still delivers audio a measurement can use. A lost period or
+/// a change of the capture path's delay is an event, a few a day on a bad host; four in ten
+/// minutes, one every two and a half, is the stamps no longer holding to the count at all.
+const TOO_OFTEN: usize = 4;
+const TOO_OFTEN_S: u64 = 600;
+
+/// The watch flags moves again once the stamps have gone this long without one: an hour, so
+/// a stream whose moves come in bursts is not flagged again at the first quiet minutes.
+const QUIET_S: u64 = 3600;
 
 /// Rate-limited capture discontinuity warnings: a misbehaving device can break continuity
 /// on every block, and a warning each time would flood the log.
@@ -104,6 +121,20 @@ pub(crate) struct OwnStamps {
     told_hour: u32,
     /// A block with a capture stamp came since the last hourly row.
     stamped_hour: bool,
+    /// The stream's seconds before which a backend's break keeps the watch settling.
+    resettle_until: u64,
+    /// The seconds of the last moves told, up to [`TOO_OFTEN`], oldest first.
+    moves: [u64; TOO_OFTEN],
+    moves_len: usize,
+    /// Moves are not flagged: the sample from which, and the second of the newest move since.
+    quiet: Option<Quiet>,
+}
+
+/// The watch has stopped flagging: its stamps moved [`TOO_OFTEN`] times in [`TOO_OFTEN_S`].
+#[derive(Debug, Clone, Copy)]
+struct Quiet {
+    from: u64,
+    last_move: u64,
 }
 
 impl OwnStamps {
@@ -117,6 +148,10 @@ impl OwnStamps {
             open: None,
             told_hour: 0,
             stamped_hour: false,
+            resettle_until: 0,
+            moves: [0; TOO_OFTEN],
+            moves_len: 0,
+            quiet: None,
         }
     }
 
@@ -136,17 +171,23 @@ impl OwnStamps {
             _ => {}
         }
         if b.flags.breaks_continuity() {
-            // The backend's own break: the stamps on either side are not on one line.
+            // The backend's own break: the stamps on either side are not on one line, and
+            // the stamp filter may settle again after it.
             self.open = None;
             self.local.cut();
+            self.resettle_until = second + SETTLE_S;
         }
-        if let Some(t) = told {
+        if let Some(t) = told
+            && self.flags_move(second)
+        {
             b.flags |= BlockFlags::DISCONTINUITY | BlockFlags::STAMPS_MOVED;
             match t {
                 Told::Moved(m) => self.tell(&m, b.start_sample),
                 Told::RanAway(r) => self.ran_away(&r),
             }
+            self.too_often(second, b.start_sample);
         }
+        self.quiet_over(second);
         if let Some(f) = self.local.take_set_aside() {
             tracing::info!(
                 "capture stamps against the frame count: block set aside: stamps moved ±{:.0} µs, beyond what latency scatter reaches (±{:.0} µs)",
@@ -175,10 +216,61 @@ impl OwnStamps {
         open.sy += y.wrapping_sub(fy) as f64;
     }
 
-    /// Whether `second` lies in the stream's first [`SETTLE_S`] seconds, or before any stamp.
+    /// Whether `second` lies in the stream's first [`SETTLE_S`] seconds, before any stamp, or
+    /// within [`SETTLE_S`] of a break the backend flagged.
     fn settling(&self, second: u64) -> bool {
-        self.origin
-            .is_none_or(|(s0, _)| second < s0 / self.rate + SETTLE_S)
+        second < self.resettle_until
+            || self
+                .origin
+                .is_none_or(|(s0, _)| second < s0 / self.rate + SETTLE_S)
+    }
+
+    /// A move told in `second`: whether it is flagged, false while the watch is quiet (the
+    /// move counted for the hourly row all the same).
+    fn flags_move(&mut self, second: u64) -> bool {
+        let Some(q) = &mut self.quiet else {
+            return true;
+        };
+        q.last_move = second;
+        self.told_hour += 1;
+        false
+    }
+
+    /// A move was flagged in `second`, at sample `at`: the watch goes quiet if it is the
+    /// [`TOO_OFTEN`]th within [`TOO_OFTEN_S`].
+    fn too_often(&mut self, second: u64, at: u64) {
+        if self.moves_len == TOO_OFTEN {
+            self.moves.copy_within(1.., 0);
+            self.moves_len -= 1;
+        }
+        self.moves[self.moves_len] = second;
+        self.moves_len += 1;
+        if self.moves_len < TOO_OFTEN || second.saturating_sub(self.moves[0]) > TOO_OFTEN_S {
+            return;
+        }
+        self.quiet = Some(Quiet {
+            from: at,
+            last_move: second,
+        });
+        self.moves_len = 0;
+        tracing::warn!(
+            "capture stamps moved against the frame count {TOO_OFTEN} times in {} min, the last at sample {at}: they move too often to be watched, and further moves are not flagged as breaks until an hour passes without one or the stream reopens",
+            TOO_OFTEN_S / 60
+        );
+    }
+
+    /// The watch flags again once an hour has passed in `second` without a move.
+    fn quiet_over(&mut self, second: u64) {
+        if self
+            .quiet
+            .is_some_and(|q| second.saturating_sub(q.last_move) >= QUIET_S)
+        {
+            self.quiet = None;
+            tracing::info!(
+                "capture stamps against the frame count: an hour without a move; moves are flagged as breaks again from sample {}",
+                second * self.rate
+            );
+        }
     }
 
     /// A second ended: its mean into the line, or a second without a stamp.
@@ -216,17 +308,18 @@ impl OwnStamps {
     fn tell(&mut self, t: &Break, at: u64) {
         self.told_hour += 1;
         let ms = t.size_s * 1e3;
-        // Stamps earlier against the count cannot be frames lost; a delay of the capture path
-        // that had been taken into the line ending reads the same as the host's time stepping
-        // back, and one beginning as frames lost.
+        // Stamps earlier against the count cannot be frames lost (they cannot be un-lost), nor
+        // a step of the clock they are on, which is monotonic: only a delay of the capture
+        // path that had been taken into the line ending. Later: frames lost, or such a delay
+        // beginning.
         let cause = if t.size_s > 0.0 {
             format!(
-                "frames lost, or this host's time stepped, or the capture path's delay rose; as frames: about {:.0} at {} Hz",
+                "frames lost, or the capture path's delay rose; as frames: about {:.0} at {} Hz",
                 t.size_s * self.rate as f64,
                 self.rate
             )
         } else {
-            "this host's time stepped back, or the capture path's delay fell".to_owned()
+            "the capture path's delay fell: frames cannot be un-lost".to_owned()
         };
         // Told while the line filled, the size is against a few seconds' mean.
         let about = if t.during_fill { "about " } else { "" };
@@ -255,11 +348,19 @@ impl OwnStamps {
             return "; capture stamps against the frame count: breaks are not told on this stream (no capture stamps)".to_owned();
         }
         let bound = self.local.bound_s();
+        let told = std::mem::take(&mut self.told_hour);
+        if let Some(q) = self.quiet {
+            return format!(
+                "; capture stamps against the frame count: {}; moves not flagged as breaks since sample {} (they came {TOO_OFTEN} times in {} min), {told} move(s) this hour, flagged again after an hour without one",
+                self.spread_text(),
+                q.from,
+                TOO_OFTEN_S / 60
+            );
+        }
         let mut out = format!(
-            "; capture stamps against the frame count: {}, breaks told beyond ±{:.0} µs from {SETTLE_S} s into the stream, {} break(s) this hour",
+            "; capture stamps against the frame count: {}, breaks told beyond ±{:.0} µs from {SETTLE_S} s into the stream and after each break the backend flags, {told} break(s) this hour",
             self.spread_text(),
             bound * 1e6,
-            std::mem::take(&mut self.told_hour)
         );
         let period = f64::from(self.period_frames) / self.rate as f64;
         if self.period_frames > 0 && bound > period {
@@ -278,7 +379,12 @@ pub(crate) struct Breaks {
     gaps: Discontinuities,
     own: Option<OwnStamps>,
     count: u64,
+    /// When the stream's own words were last logged on their own.
+    alone_at: Option<Instant>,
 }
+
+/// The stream's own words are logged on their own this often where no hourly row carries them.
+const HOUR: Duration = Duration::from_secs(3600);
 
 impl Breaks {
     /// `watched`: a live capture, whose stamps are watched (a replay's are its index).
@@ -287,6 +393,7 @@ impl Breaks {
             gaps: Discontinuities::default(),
             own: (watched && rate > 0.0).then(|| OwnStamps::new(rate, period_frames)),
             count: 0,
+            alone_at: None,
         }
     }
 
@@ -313,6 +420,20 @@ impl Breaks {
     /// Continuity breaks so far.
     pub(crate) fn count(&self) -> u64 {
         self.count
+    }
+
+    /// Where the time base gives no hourly row (no free-running clock to read it on), the
+    /// stream's own words go to the log on their own, an hour after the last (or the first
+    /// call), so a stream without capture stamps still says its breaks are not told.
+    pub(crate) fn hour_alone(&mut self, now: Instant) {
+        let at = *self.alone_at.get_or_insert(now);
+        if now.duration_since(at) < HOUR {
+            return;
+        }
+        self.alone_at = Some(now);
+        if let Some(t) = self.hour_text().strip_prefix("; ") {
+            tracing::info!("{t}");
+        }
     }
 
     /// The hourly row's words for the stream's own stamps (none for a replay).

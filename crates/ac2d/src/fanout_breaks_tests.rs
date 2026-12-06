@@ -118,7 +118,7 @@ fn a_silent_move_of_the_stamps_breaks_the_stream_once() {
     assert!(w.contains("moved +23.35 ms against the frame count"), "{w}");
     assert!(
         w.contains(
-            "frames lost, or this host's time stepped, or the capture path's delay rose; as frames: about 1121 at 48000 Hz"
+            "frames lost, or the capture path's delay rose; as frames: about 1121 at 48000 Hz"
         ),
         "{w}"
     );
@@ -164,9 +164,10 @@ fn a_move_inside_a_second_reads_its_full_size() {
     assert!((frames - 23.35e-3 * RATE as f64).abs() <= 10.0, "{w}");
 }
 
-/// The other way: the host's time stepped back, or a delay of the capture path ended.
+/// The other way: frames cannot be un-lost, and the stamps' clock is monotonic, so a delay of
+/// the capture path ended.
 #[test]
-fn a_move_back_says_the_hosts_time_stepped_back() {
+fn a_move_back_says_the_capture_paths_delay_fell() {
     let ((_, count), log) = logged(|| {
         pop_through(
             vec![FakeFault::CaptureStampStep {
@@ -179,7 +180,7 @@ fn a_move_back_says_the_hosts_time_stepped_back() {
     assert_eq!(count, 1);
     assert!(
         log.contains("moved -23.35 ms against the frame count at sample")
-            && log.contains("(this host's time stepped back, or the capture path's delay fell)"),
+            && log.contains("(the capture path's delay fell: frames cannot be un-lost)"),
         "{log}"
     );
 }
@@ -245,7 +246,8 @@ fn the_hourly_words_name_spread_bound_and_what_cannot_be_told() {
     assert_eq!(
         own.hour_text(),
         "; capture stamps against the frame count: spread not yet measured, taken as ±150 µs, \
-         breaks told beyond ±1200 µs from 10 s into the stream, 0 break(s) this hour, so a \
+         breaks told beyond ±1200 µs from 10 s into the stream and after each break the backend \
+         flags, 0 break(s) this hour, so a \
          single lost period (0.67 ms) is below what this stream can tell"
     );
     let mut own = OwnStamps::new(48_000.0, 256);
@@ -253,4 +255,113 @@ fn the_hourly_words_name_spread_bound_and_what_cannot_be_told() {
     assert!(!own.hour_text().contains("lost period"));
     let mut b = Breaks::new(48_000.0, 256, false);
     assert_eq!(b.hour_text(), "", "a replay is not watched");
+}
+
+/// A backend's break (an xrun with frames lost) after which the stamp filter settles again,
+/// its stamps 4 ms late for three seconds and then back: the xrun is the one break, counted
+/// once, and no move of the stamps follows it.
+#[test]
+fn stamps_settling_after_a_flagged_break_tell_no_move() {
+    let at = block_at(30);
+    let back = block_at(33);
+    let ((seen, count), log) = logged(|| {
+        pop_through(
+            vec![
+                FakeFault::Xrun {
+                    at_block: at,
+                    lost_frames: PERIOD,
+                },
+                FakeFault::CaptureStampStep {
+                    at_block: at,
+                    ns: 4_000_000,
+                },
+                FakeFault::CaptureStampStep {
+                    at_block: back,
+                    ns: -4_000_000,
+                },
+            ],
+            50,
+        )
+    });
+    assert_eq!(count, 1, "{log}");
+    assert!(
+        seen.iter()
+            .all(|(_, f)| !f.contains(BlockFlags::STAMPS_MOVED)),
+        "{log}"
+    );
+    assert!(!log.contains("capture stamps moved"), "{log}");
+}
+
+/// The fake's stamps hop 23 ms one way then the other every `every` s from 30 s on, `hops`
+/// times: each block's flags, and the log.
+fn hopping(every: u64, hops: u64, seconds: u64) -> ((Vec<(u64, BlockFlags)>, u64), String) {
+    let faults = (0..hops)
+        .map(|k| FakeFault::CaptureStampStep {
+            at_block: block_at(30 + every * k),
+            ns: if k % 2 == 0 { 23_350_000 } else { -23_350_000 },
+        })
+        .collect();
+    logged(|| pop_through(faults, seconds))
+}
+
+/// Stamps that hop beyond the bound every 20 s: the first four moves are flagged and told,
+/// then the watch says once that they move too often to be watched, and flags no more.
+#[test]
+fn stamps_that_move_too_often_are_flagged_four_times_then_left() {
+    let ((seen, count), log) = hopping(20, 12, 300);
+    let flagged = seen
+        .iter()
+        .filter(|(_, f)| f.contains(BlockFlags::STAMPS_MOVED))
+        .count();
+    assert_eq!(flagged, TOO_OFTEN, "{log}");
+    assert_eq!(count, TOO_OFTEN as u64);
+    assert_eq!(
+        log.matches("capture stamps moved").count(),
+        TOO_OFTEN + 1,
+        "{log}"
+    );
+    let left: Vec<_> = log.lines().filter(|l| l.contains("too often")).collect();
+    assert_eq!(left.len(), 1, "{log}");
+    assert!(left[0].contains("WARN"), "{}", left[0]);
+    assert!(!log.contains("flagged as breaks again"), "{log}");
+}
+
+/// Four moves spread over more than ten minutes are each flagged: the watch stays.
+#[test]
+fn moves_spread_over_more_than_ten_minutes_are_all_flagged() {
+    let ((seen, _), log) = hopping(210, 4, 30 + 3 * 210 + 20);
+    let flagged = seen
+        .iter()
+        .filter(|(_, f)| f.contains(BlockFlags::STAMPS_MOVED))
+        .count();
+    assert_eq!(flagged, 4, "{log}");
+    assert!(!log.contains("too often"), "{log}");
+}
+
+/// Once quiet, the watch flags again after an hour without a move, says so once, and the
+/// hourly words say which state it is in.
+#[test]
+fn the_watch_flags_again_after_an_hour_without_a_move() {
+    let mut own = OwnStamps::new(RATE as f64, PERIOD);
+    for k in 0..TOO_OFTEN as u64 {
+        own.too_often(100 + 10 * k, (100 + 10 * k) * RATE);
+    }
+    assert!(own.quiet.is_some());
+    own.stamped_hour = true;
+    assert!(!own.flags_move(200));
+    let text = own.hour_text();
+    assert!(
+        text.contains("moves not flagged as breaks since sample 6240000 (they came 4 times in 10 min), 1 move(s) this hour"),
+        "{text}"
+    );
+    let (_, log) = logged(|| {
+        own.quiet_over(200 + QUIET_S - 1);
+        assert!(own.quiet.is_some());
+        own.quiet_over(200 + QUIET_S);
+    });
+    assert!(own.quiet.is_none());
+    assert_eq!(log.matches("flagged as breaks again").count(), 1, "{log}");
+    assert!(own.flags_move(200 + QUIET_S + 1));
+    own.stamped_hour = true;
+    assert!(own.hour_text().contains("breaks told beyond"));
 }

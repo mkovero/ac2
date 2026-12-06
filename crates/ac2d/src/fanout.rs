@@ -717,6 +717,9 @@ fn run(
         {
             tb.stamp_miss(m);
         }
+        if !time_base.as_ref().is_some_and(TimeBase::rows_hourly) {
+            breaks.hour_alone(now);
+        }
         // This wake took the block a spectrum frame waited for.
         let mut took_frame = false;
         if let (Some(h), Some(b)) = (&mut hop, batch.last()) {

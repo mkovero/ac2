@@ -200,6 +200,11 @@ impl TimeBase {
         u64::try_from(i128::from(stamp_ns) - (i128::from(s) - i128::from(t))).ok()
     }
 
+    /// Whether it logs an hourly row: only with a free-running clock to read.
+    pub(crate) fn rows_hourly(&self) -> bool {
+        self.clocks.is_some()
+    }
+
     /// The time base now.
     pub(crate) fn state(&self) -> TimeBaseState {
         if self.clocks.is_some() {
