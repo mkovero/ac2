@@ -13,7 +13,14 @@
 //! is the largest figure among the last [`KEPT_BLOCKS`] closed blocks and the open one.
 
 mod least;
+mod local;
+mod trailing;
 pub use least::LeastSpread;
+pub use local::{
+    AGREE_SPREADS, BREAK_FLOOR_S, BREAK_RUN, BREAK_SPREADS, Break, BreakWatch, LineBlock,
+    LocalLine, SEGMENT_MIN_S, Second, break_bound_s,
+};
+pub use trailing::{TRAILING_S, TrailingLine};
 
 /// Seconds per block. A block closes on elapsed seconds, pushed or skipped, so its age is
 /// time and the memory of [`KEPT_BLOCKS`] spans a fixed four hours.
