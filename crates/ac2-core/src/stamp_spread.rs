@@ -12,6 +12,9 @@
 //! real step, do not raise it, while an excursion longer than that counts in full. The spread
 //! is the largest figure among the last [`KEPT_BLOCKS`] closed blocks and the open one.
 
+mod least;
+pub use least::LeastSpread;
+
 /// Seconds per block. A block closes on elapsed seconds, pushed or skipped, so its age is
 /// time and the memory of [`KEPT_BLOCKS`] spans a fixed four hours.
 pub const BLOCK_S: usize = 600;

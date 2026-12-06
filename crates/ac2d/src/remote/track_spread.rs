@@ -11,7 +11,9 @@
 //! window's fitted rate ([`rate_bound_ppm`]). The spread mixes both rigs' stamps: it is the
 //! relation's, never one rig's.
 
-use ac2_core::stamp_spread::{BLOCK_S, KEPT_BLOCKS, STEP_SPREADS, SpreadBlocks, rate_bound_ppm};
+use ac2_core::stamp_spread::{
+    BLOCK_S, KEPT_BLOCKS, LeastSpread, STEP_SPREADS, SpreadBlocks, rate_bound_ppm,
+};
 use ac2_resampler::servo::{Innovation, Mode, Status};
 
 /// The servo is settled once it has tracked this many stamps in a row since it acquired, s.
@@ -89,9 +91,8 @@ pub(super) struct RelationSpread {
     tracked: u32,
     /// The bound last logged, s, and whether the spread was measured then.
     logged: Option<(f64, bool)>,
-    /// The spread at the end of each of the last [`HISTORY_S`] seconds, by second modulo
-    /// that; infinite where not yet written since the last reset.
-    history: [f64; HISTORY_S],
+    /// The spread at the end of each of the last [`HISTORY_S`] seconds.
+    history: LeastSpread<HISTORY_S>,
     /// Tests that judge the gate alone pin the spread.
     #[cfg(test)]
     pub(super) pinned: Option<Spread>,
@@ -107,7 +108,7 @@ impl RelationSpread {
             second: None,
             tracked: 0,
             logged: None,
-            history: [f64::INFINITY; HISTORY_S],
+            history: LeastSpread::new(),
             #[cfg(test)]
             pinned: None,
             #[cfg(test)]
@@ -122,7 +123,7 @@ impl RelationSpread {
         self.second = None;
         self.tracked = 0;
         self.logged = None;
-        self.history = [f64::INFINITY; HISTORY_S];
+        self.history.reset();
     }
 
     pub(super) fn spread(&self) -> Spread {
@@ -153,11 +154,6 @@ impl RelationSpread {
         let now = index / u64::from(rate);
         let gap = self.second.map_or(1, |p| now.saturating_sub(p).max(1));
         self.second = Some(now);
-        // The seconds passed over held the spread as it was.
-        let was = self.spread().s;
-        for k in 1..gap.min(HISTORY_S as u64) {
-            self.history[((now - k) % HISTORY_S as u64) as usize] = was;
-        }
         // Past four hours of gap every block is forgotten anyway.
         let cap = (KEPT_BLOCKS * BLOCK_S) as u64;
         (1..gap.min(cap + 1)).for_each(|_| self.blocks.skip());
@@ -173,7 +169,7 @@ impl RelationSpread {
             }
             None => self.blocks.skip(),
         }
-        self.history[(now % HISTORY_S as u64) as usize] = self.spread().s;
+        self.history.push(now, self.spread().s);
     }
 
     /// The spread a cross-rate window spanning `span_s` up to now is judged by: the least it
@@ -184,14 +180,7 @@ impl RelationSpread {
     /// [`STEP_SPREADS`] times the spread from before it is still covered.
     pub(super) fn before(&self, span_s: f64) -> Spread {
         let now = self.spread();
-        let Some(second) = self.second else {
-            return now;
-        };
-        let back = (span_s.ceil().max(0.0) as u64 + 1).min(HISTORY_S as u64);
-        let least = (0..back)
-            .filter_map(|k| second.checked_sub(k))
-            .map(|j| self.history[(j % HISTORY_S as u64) as usize])
-            .fold(now.s, f64::min);
+        let least = self.history.over(span_s).map_or(now.s, |l| l.min(now.s));
         Spread { s: least, ..now }
     }
 
