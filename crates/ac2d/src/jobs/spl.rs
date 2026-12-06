@@ -439,7 +439,7 @@ impl Spl {
                 second: placed.map_or(0, |p| p.second),
                 run: placed.map_or(0, |p| p.run),
                 start: WallNs(wall),
-                clock: placed.map_or(LogClock::NotStated, |p| p.clock),
+                clock: placed.map_or(LogClock::NOT_STATED, |p| p.clock),
                 gap: None,
                 measured: Seconds(s.measured),
                 laeq: Dbfs(s.level_dbfs(ac2_core::weighting::Weighting::A)),

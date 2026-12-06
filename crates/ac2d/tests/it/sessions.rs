@@ -559,7 +559,7 @@ fn salvage_logs(sdir: &Path) -> u64 {
             second: k,
             run: 0,
             start: WallNs(t0 + k * 1_000_000_000),
-            clock: LogClock::Synced,
+            clock: LogClock::CORRECTED,
             gap: (k == 0).then_some(LogGap::Known),
             measured: Seconds(1.0),
             laeq: Dbfs(-30.0),
@@ -579,7 +579,8 @@ fn salvage_logs(sdir: &Path) -> u64 {
         ac2_traces::band_log::export_csv(&info, &[]),
     )
     .unwrap();
-    let old = export_csv(&info, &rows).replacen("# ac2 spl log v4", "# ac2 spl log v3", 1);
+    let old =
+        export_csv(&info, &rows).replacen(ac2_proto::spl_log::HEADER_LINE, "# ac2 spl log v3", 1);
     std::fs::write(spl.join("5-old.csv"), old).unwrap();
     n
 }

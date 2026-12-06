@@ -148,57 +148,175 @@ pub struct LeqAlarm {
     pub position: Option<Db>,
 }
 
-/// What the wall time of a log row rests on (`docs/design/protocol-next.md` §7): an
-/// annotation, never the row's key.
+/// What the system time of a log row rested on when it was stamped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum LogClock {
-    /// The OS held the system clock synchronised, and the RTC was not seen to agree with it
-    /// (none, no valid time, off by more than 2 s, or not read on this OS).
-    Synced,
-    /// The OS held the system clock synchronised and the RTC vouched for it
-    /// ([`RtcState::Valid`](super::RtcState::Valid), the clock not stepped since): the time
-    /// rests on both, which is what ties it to a later boot whose clock the kernel set from
-    /// that RTC.
-    SyncedRtc,
-    /// The OS said the clock was not synchronised, and no RTC vouched for it.
-    Unsynced,
-    /// Not synchronised, but the RTC vouched for the clock and it was not stepped since
-    /// ([`ClockTrust::Rtc`](super::ClockTrust::Rtc)).
-    Rtc,
-    /// Logged unsynced or on the RTC, re-stamped from the boot-clock distance to the point
-    /// where the clock became synchronised in the same run.
-    Derived,
-    /// The OS states nothing about its clock (macOS, Windows, a failed `adjtimex`).
+pub enum LogSystemTime {
+    /// The kernel said the system time was being corrected (its unsynchronised flag clear
+    /// and its stated maximum error within bound).
+    Corrected,
+    /// The kernel said the system time was not being corrected.
+    NotCorrected,
+    /// Stamped while not corrected, then counted back on the boot clock from the point
+    /// where the time became corrected in the same run.
+    CountedBack,
+    /// The OS states nothing about its system time (macOS, Windows, a failed `adjtimex`).
     NotStated,
 }
 
-impl LogClock {
-    /// The time bases a wall time stamped so rests on: (the synchronised clock, the RTC).
-    /// A desktop OS that states nothing keeps its clock by network time; a derived time is
-    /// counted back from a synchronised one.
-    fn bases(self) -> (bool, bool) {
-        match self {
-            Self::Synced | Self::Derived | Self::NotStated => (true, false),
-            Self::SyncedRtc => (true, true),
-            Self::Rtc => (false, true),
-            Self::Unsynced => (false, false),
+/// Whether the board's battery-backed clock (the RTC) agreed with the system time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LogBoardClock {
+    /// The RTC vouched for the system time ([`RtcState::Valid`](super::RtcState::Valid),
+    /// the clock not stepped since): what ties the time to a later boot whose clock the
+    /// kernel set from that RTC.
+    Agrees,
+    /// No RTC, none with a valid time, one off by more than 2 s, or not read on this OS.
+    None,
+}
+
+/// What the wall time of a log row rests on (`docs/design/protocol-next.md` §7): an
+/// annotation, never the row's key. Of the eight pairs of its two parts two cannot be
+/// stamped — a time counted back rests on the corrected time it was counted from alone, and
+/// a time the OS states nothing about is never held against the RTC — and the type refuses
+/// them ([`Self::new`]), on the wire and in a log file alike: read as any other pair they
+/// would put a stamp on a time base it never rested on, and a gap across a reboot measured
+/// from it would be taken as known when it is not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "LogClockParts", into = "LogClockParts")]
+pub struct LogClock {
+    system_time: LogSystemTime,
+    board_clock: LogBoardClock,
+}
+
+/// [`LogClock`] as it goes on the wire, checked on the way in.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LogClockParts {
+    system_time: LogSystemTime,
+    board_clock: LogBoardClock,
+}
+
+impl From<LogClock> for LogClockParts {
+    fn from(c: LogClock) -> Self {
+        Self {
+            system_time: c.system_time,
+            board_clock: c.board_clock,
         }
+    }
+}
+
+impl TryFrom<LogClockParts> for LogClock {
+    type Error = UnstampableLogClock;
+    fn try_from(p: LogClockParts) -> Result<Self, Self::Error> {
+        Self::new(p.system_time, p.board_clock)
+    }
+}
+
+/// A pair of [`LogClock`] parts no row is stamped with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("a {0:?} system time is never stamped with the board clock agreeing")]
+pub struct UnstampableLogClock(pub LogSystemTime);
+
+impl LogClock {
+    /// Corrected, the RTC not seen to agree.
+    pub const CORRECTED: Self = Self::of(LogSystemTime::Corrected, LogBoardClock::None);
+    /// Corrected, and the RTC vouched for it: the time rests on both.
+    pub const CORRECTED_AGREES: Self = Self::of(LogSystemTime::Corrected, LogBoardClock::Agrees);
+    /// Not corrected, and no RTC vouched for it.
+    pub const NOT_CORRECTED: Self = Self::of(LogSystemTime::NotCorrected, LogBoardClock::None);
+    /// Not corrected, but the RTC vouched for it and it was not stepped since
+    /// ([`ClockTrust::Rtc`](super::ClockTrust::Rtc)).
+    pub const NOT_CORRECTED_AGREES: Self =
+        Self::of(LogSystemTime::NotCorrected, LogBoardClock::Agrees);
+    /// Counted back from a corrected time.
+    pub const COUNTED_BACK: Self = Self::of(LogSystemTime::CountedBack, LogBoardClock::None);
+    /// The OS states nothing.
+    pub const NOT_STATED: Self = Self::of(LogSystemTime::NotStated, LogBoardClock::None);
+
+    const fn of(system_time: LogSystemTime, board_clock: LogBoardClock) -> Self {
+        Self {
+            system_time,
+            board_clock,
+        }
+    }
+
+    /// The clock of its two parts; `Err` for the two pairs no row is stamped with.
+    pub fn new(
+        system_time: LogSystemTime,
+        board_clock: LogBoardClock,
+    ) -> Result<Self, UnstampableLogClock> {
+        match (system_time, board_clock) {
+            (LogSystemTime::CountedBack | LogSystemTime::NotStated, LogBoardClock::Agrees) => {
+                Err(UnstampableLogClock(system_time))
+            }
+            _ => Ok(Self::of(system_time, board_clock)),
+        }
+    }
+
+    /// What the system time rested on.
+    pub fn system_time(self) -> LogSystemTime {
+        self.system_time
+    }
+
+    /// Whether the RTC agreed.
+    pub fn board_clock(self) -> LogBoardClock {
+        self.board_clock
+    }
+
+    /// The time bases a wall time stamped so rests on: (the corrected clock, the RTC).
+    /// A desktop OS that states nothing keeps its clock by network time; a counted-back
+    /// time is counted from a corrected one.
+    fn bases(self) -> (bool, bool) {
+        let corrected = match self.system_time {
+            LogSystemTime::Corrected | LogSystemTime::CountedBack | LogSystemTime::NotStated => {
+                true
+            }
+            LogSystemTime::NotCorrected => false,
+        };
+        (corrected, self.board_clock == LogBoardClock::Agrees)
     }
 
     /// Whether the distance between a wall time stamped under `self` and one stamped under
     /// `later` (across a reboot, where no boot clock spans both) is known: both rest on one
-    /// time base. Two clocks on different bases (a synchronised one, an RTC never seen to
+    /// time base. Two clocks on different bases (a corrected one, an RTC never seen to
     /// agree with it) can be apart by any amount, and a gap measured across them could
     /// leave seconds in the windows that are not in them. On the later side the RTC counts
-    /// only as `rtc`: a boot synchronised before the first row may have stepped its clock and
-    /// had the kernel write it to the RTC, so a later `synced_rtc` rests on the
-    /// synchronisation alone, not on the RTC that kept the time across the cut.
+    /// only alone ([`Self::NOT_CORRECTED_AGREES`]): a boot corrected before the first row may
+    /// have stepped its clock and had the kernel write it to the RTC, so a later corrected
+    /// time the RTC agrees with rests on the correction alone, not on the RTC that kept the
+    /// time across the cut.
     pub fn spans_to(self, later: Self) -> bool {
         let (a_sync, a_rtc) = self.bases();
         let (b_sync, _) = later.bases();
-        (a_sync && b_sync) || (a_rtc && later == Self::Rtc)
+        (a_sync && b_sync) || (a_rtc && later == Self::NOT_CORRECTED_AGREES)
     }
+
+    /// The clock in the words shown to the operator: what the system time rested on, and
+    /// the board clock only when it agreed.
+    pub fn words(self) -> String {
+        let time = match self.system_time {
+            LogSystemTime::Corrected => "system time corrected",
+            LogSystemTime::NotCorrected => "system time not corrected",
+            LogSystemTime::CountedBack => "time counted back from a corrected clock",
+            LogSystemTime::NotStated => "system time not stated by this OS",
+        };
+        match self.board_clock {
+            LogBoardClock::Agrees => format!("{time}, board clock agrees"),
+            LogBoardClock::None => time.to_owned(),
+        }
+    }
+
+    /// The six clocks a row can be stamped with.
+    pub const ALL: [Self; 6] = [
+        Self::CORRECTED,
+        Self::CORRECTED_AGREES,
+        Self::NOT_CORRECTED,
+        Self::NOT_CORRECTED_AGREES,
+        Self::COUNTED_BACK,
+        Self::NOT_STATED,
+    ];
 }
 
 /// How the seconds between a run's first row and the row before it are known.
@@ -279,8 +397,9 @@ pub struct SplLogPage {
 impl SplLogPage {
     /// Rows a meter keeps: 48 h.
     pub const RETAINED_ROWS: usize = 48 * 3600;
-    /// Most rows one reply carries.
-    pub const MAX_ROWS: u32 = 20_000;
+    /// Most rows one reply carries: a row with every field and its clock's two parts named
+    /// is about 245 bytes, so 16 000 of them stay under the 4 MiB ctrl limit with room.
+    pub const MAX_ROWS: u32 = 16_000;
 }
 
 /// Which seconds of an SPL meter's log `spl.history_get` returns.
@@ -350,3 +469,7 @@ impl SplHistory {
     /// window a meter may have still fits one ctrl message.
     pub const MAX_POINTS: u32 = 4 * 3600;
 }
+
+#[cfg(test)]
+#[path = "spl_clock_tests.rs"]
+mod clock_tests;

@@ -2,16 +2,16 @@
 //! SPL meter and what `ac2 spl leq export` writes for compliance records.
 //!
 //! ```text
-//! # ac2 spl log v4
+//! # ac2 spl log v5
 //! # meas: 4
 //! # name: FOH SPL
 //! # input: 2
 //! # mic: M30
 //! # zone: Europe/Helsinki
 //! # started: 2026-10-03T14:50:00.000Z
-//! second,run,start_utc,start_ns,clock,gap,measured_s,unit,laeq_1s,lceq_1s,lzeq_1s,lcpeak_1s,lafmax_1s,sensitivity_db,position_db,position_peak_db
-//! 0,0,2026-10-03T14:57:25.000Z,1790000245000000000,synced,known,1,dB SPL,95.1234,98.0000,99.5000,121.2500,101.0000,120.0200,3.0000,2.0000
-//! 1,0,2026-10-03T14:57:26.000Z,1790000246000000000,synced,,1,dB SPL,95.0000,98.0000,99.5000,121.2500,101.0000,120.0200,3.0000,2.0000
+//! second,run,start_utc,start_ns,system_time,board_clock,gap,measured_s,unit,laeq_1s,lceq_1s,lzeq_1s,lcpeak_1s,lafmax_1s,sensitivity_db,position_db,position_peak_db
+//! 0,0,2026-10-03T14:57:25.000Z,1790000245000000000,corrected,none,known,1,dB SPL,95.1234,98.0000,99.5000,121.2500,101.0000,120.0200,3.0000,2.0000
+//! 1,0,2026-10-03T14:57:26.000Z,1790000246000000000,corrected,none,,1,dB SPL,95.0000,98.0000,99.5000,121.2500,101.0000,120.0200,3.0000,2.0000
 //! ```
 //!
 //! A row's key is `second`, an index into the log that only rises: within a run (one
@@ -26,7 +26,7 @@
 //! sensitivity. The levels are what was measured: a measuring-position correction in force
 //! is recorded beside them (energy, peak), never added in.
 
-use crate::model::{LogClock, LogGap, PositionCorrection, SplLogRow};
+use crate::model::{LogBoardClock, LogClock, LogGap, LogSystemTime, PositionCorrection, SplLogRow};
 use crate::units::{Db, Dbfs, MeasId, Seconds, WallNs};
 use thiserror::Error;
 
@@ -37,13 +37,13 @@ mod tests;
 pub use read::{LogRead, LogRow, read_log};
 
 /// The version this build writes and reads.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 /// First line of every SPL log file.
-pub const HEADER_LINE: &str = "# ac2 spl log v4";
+pub const HEADER_LINE: &str = "# ac2 spl log v5";
 /// What the first line of an SPL log of any version starts with.
 pub const HEADER_PREFIX: &str = "# ac2 spl log v";
-const COLUMNS: &str = "second,run,start_utc,start_ns,clock,gap,measured_s,unit,laeq_1s,lceq_1s,\
-                       lzeq_1s,lcpeak_1s,lafmax_1s,sensitivity_db,position_db,position_peak_db";
+const COLUMNS: &str = "second,run,start_utc,start_ns,system_time,board_clock,gap,measured_s,unit,\
+                       laeq_1s,lceq_1s,lzeq_1s,lcpeak_1s,lafmax_1s,sensitivity_db,position_db,position_peak_db";
 
 /// Highest level a row can hold, dBFS. The meter squares f32 samples, so no mean square or
 /// peak exceeds `f32::MAX²`: 20·log10(f32::MAX) ≈ 770.6 dB. A higher level is not a
@@ -200,29 +200,40 @@ pub fn parse_utc_iso(s: &str) -> Option<u64> {
         .checked_add(u64::from(ms) * 1_000_000)
 }
 
-/// A clock column's text.
-pub fn clock_name(c: LogClock) -> &'static str {
-    match c {
-        LogClock::Synced => "synced",
-        LogClock::SyncedRtc => "synced_rtc",
-        LogClock::Unsynced => "unsynced",
-        LogClock::Rtc => "rtc",
-        LogClock::Derived => "derived",
-        LogClock::NotStated => "not_stated",
+/// The `system_time` column's text.
+pub fn system_time_name(t: LogSystemTime) -> &'static str {
+    match t {
+        LogSystemTime::Corrected => "corrected",
+        LogSystemTime::NotCorrected => "not corrected",
+        LogSystemTime::CountedBack => "counted back",
+        LogSystemTime::NotStated => "not stated",
     }
 }
 
-/// The clock of a clock column's text.
-pub fn parse_clock(s: &str) -> Option<LogClock> {
-    Some(match s {
-        "synced" => LogClock::Synced,
-        "synced_rtc" => LogClock::SyncedRtc,
-        "unsynced" => LogClock::Unsynced,
-        "rtc" => LogClock::Rtc,
-        "derived" => LogClock::Derived,
-        "not_stated" => LogClock::NotStated,
+/// The `board_clock` column's text.
+pub fn board_clock_name(b: LogBoardClock) -> &'static str {
+    match b {
+        LogBoardClock::Agrees => "agrees",
+        LogBoardClock::None => "none",
+    }
+}
+
+/// The clock of the `system_time` and `board_clock` columns' text; `None` for text that is
+/// neither, or for a pair no row is stamped with ([`LogClock::new`]).
+pub fn parse_clock(system_time: &str, board_clock: &str) -> Option<LogClock> {
+    let t = match system_time {
+        "corrected" => LogSystemTime::Corrected,
+        "not corrected" => LogSystemTime::NotCorrected,
+        "counted back" => LogSystemTime::CountedBack,
+        "not stated" => LogSystemTime::NotStated,
         _ => return None,
-    })
+    };
+    let b = match board_clock {
+        "agrees" => LogBoardClock::Agrees,
+        "none" => LogBoardClock::None,
+        _ => return None,
+    };
+    LogClock::new(t, b).ok()
 }
 
 /// A gap column's text (empty on a row that is not its run's first).
@@ -289,12 +300,13 @@ pub fn push_row(s: &mut String, r: &SplLogRow) {
     let db = |d: Option<f64>| d.map_or_else(String::new, |d| format!("{d:.4}"));
     let _ = writeln!(
         s,
-        "{},{},{},{},{},{},{},{unit},{},{},{},{},{},{},{},{}",
+        "{},{},{},{},{},{},{},{},{unit},{},{},{},{},{},{},{},{}",
         r.second,
         r.run,
         utc_iso(r.start.0),
         r.start.0,
-        clock_name(r.clock),
+        system_time_name(r.clock.system_time()),
+        board_clock_name(r.clock.board_clock()),
         gap_name(r.gap),
         r.measured.0,
         level(r.laeq.0 + off),
@@ -347,7 +359,7 @@ pub fn import_csv(bytes: &[u8]) -> Result<SplLogRead, SplLogError> {
     })
 }
 
-/// The leading `second,run,start_utc,start_ns,clock,gap` fields of a row of either log.
+/// The leading `second,run,start_utc,start_ns,system_time,board_clock,gap` fields of a row of either log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RowKey {
     /// Second index.
@@ -362,7 +374,10 @@ pub struct RowKey {
     pub gap: Option<LogGap>,
 }
 
-/// Parses the key fields `f[0..6]`; `f` holds at least six fields.
+/// Fields a row's key takes ([`parse_key`]).
+pub const KEY_FIELDS: usize = 7;
+
+/// Parses the key fields `f[0..KEY_FIELDS]`; `f` holds at least that many.
 pub fn parse_key(f: &[&str], line: usize) -> Result<RowKey, SplLogError> {
     let bad = |msg: &str| SplLogError::Line {
         line,
@@ -372,8 +387,8 @@ pub fn parse_key(f: &[&str], line: usize) -> Result<RowKey, SplLogError> {
         second: f[0].parse().map_err(|_| bad("bad second"))?,
         run: f[1].parse().map_err(|_| bad("bad run"))?,
         start: WallNs(f[3].parse().map_err(|_| bad("bad start_ns"))?),
-        clock: parse_clock(f[4]).ok_or_else(|| bad("bad clock"))?,
-        gap: parse_gap(f[5]).ok_or_else(|| bad("bad gap"))?,
+        clock: parse_clock(f[4], f[5]).ok_or_else(|| bad("bad system_time or board_clock"))?,
+        gap: parse_gap(f[6]).ok_or_else(|| bad("bad gap"))?,
     })
 }
 
@@ -382,12 +397,13 @@ pub fn push_key(s: &mut String, k: &RowKey) {
     use std::fmt::Write as _;
     let _ = write!(
         s,
-        "{},{},{},{},{},{},",
+        "{},{},{},{},{},{},{},",
         k.second,
         k.run,
         utc_iso(k.start.0),
         k.start.0,
-        clock_name(k.clock),
+        system_time_name(k.clock.system_time()),
+        board_clock_name(k.clock.board_clock()),
         gap_name(k.gap)
     );
 }
@@ -398,11 +414,11 @@ fn parse_row(l: &str, line: usize) -> Result<SplLogRow, SplLogError> {
         msg: msg.to_owned(),
     };
     let f: Vec<&str> = l.split(',').collect();
-    if f.len() != 16 {
-        return Err(bad("expected 16 fields"));
+    if f.len() != 17 {
+        return Err(bad("expected 17 fields"));
     }
     let key = parse_key(&f, line)?;
-    let measured: f64 = f[6].parse().map_err(|_| bad("bad measured_s"))?;
+    let measured: f64 = f[7].parse().map_err(|_| bad("bad measured_s"))?;
     let opt_db = |t: &str, what: &str| {
         if t.is_empty() {
             Ok(None)
@@ -412,10 +428,10 @@ fn parse_row(l: &str, line: usize) -> Result<SplLogRow, SplLogError> {
                 .map_err(|_| bad(&format!("bad {what}")))
         }
     };
-    let sensitivity = opt_db(f[13], "sensitivity_db")?;
+    let sensitivity = opt_db(f[14], "sensitivity_db")?;
     let position = match (
-        opt_db(f[14], "position_db")?,
-        opt_db(f[15], "position_peak_db")?,
+        opt_db(f[15], "position_db")?,
+        opt_db(f[16], "position_peak_db")?,
     ) {
         (None, None) => None,
         (Some(level), Some(peak)) => Some(PositionCorrection {
@@ -424,7 +440,7 @@ fn parse_row(l: &str, line: usize) -> Result<SplLogRow, SplLogError> {
         }),
         _ => return Err(bad("position_db and position_peak_db go together")),
     };
-    match (f[7], sensitivity) {
+    match (f[8], sensitivity) {
         ("dB SPL", Some(_)) | ("dBFS", None) => {}
         _ => return Err(bad("unit and sensitivity disagree")),
     }
@@ -441,11 +457,11 @@ fn parse_row(l: &str, line: usize) -> Result<SplLogRow, SplLogError> {
         clock: key.clock,
         gap: key.gap,
         measured: Seconds(measured),
-        laeq: lv(f[8])?,
-        lceq: lv(f[9])?,
-        lzeq: lv(f[10])?,
-        lcpeak: lv(f[11])?,
-        lafmax: lv(f[12])?,
+        laeq: lv(f[9])?,
+        lceq: lv(f[10])?,
+        lzeq: lv(f[11])?,
+        lcpeak: lv(f[12])?,
+        lafmax: lv(f[13])?,
         sensitivity: sensitivity.map(Db),
         position,
     })

@@ -4,7 +4,7 @@ use ac2_audio::BlockFlags;
 
 use ac2_proto::PROTO_VERSION;
 use ac2_proto::frame::AudioHeader;
-use ac2_proto::model::{CalStatus, Clocks, SourceInput, SourceStream, StampMap};
+use ac2_proto::model::{CalStatus, Clocks, SourceInput, SourceStream, StampMap, SystemClock};
 use ac2_proto::units::DaemonIncarnation;
 
 use super::*;

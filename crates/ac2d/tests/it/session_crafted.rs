@@ -81,7 +81,7 @@ fn a_session_with_crafted_logs_or_trace_data_refuses_to_load() {
         second: k,
         run: 0,
         start: WallNs(1_790_000_000_000_000_000 + k * 1_000_000_000),
-        clock: ac2_proto::model::LogClock::Synced,
+        clock: ac2_proto::model::LogClock::CORRECTED,
         gap: (k == 0).then_some(ac2_proto::model::LogGap::Known),
         measured: Seconds(1.0),
         laeq: Dbfs(laeq),

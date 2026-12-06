@@ -26,7 +26,7 @@
 
 use ac2_proto::model::{
     CantTellReason, ClockBasis, Clocks, NotLockedReason, PeerClock, PeerRelation, RemoteRig,
-    RemoteState, SampleClock, StandingRig, SystemClock,
+    RemoteState, SampleClock, StandingRig, SystemClock, TimeCorrection,
 };
 use ac2_proto::units::{RigId, WallNs};
 
@@ -522,10 +522,10 @@ fn judged(
             } => between_rigs::line_not_steady(name(*rig), *low, *high),
             CantTellReason::MarksKeepBreaking => between_rigs::marks_keep_breaking(other.name),
             CantTellReason::SystemClockUnsynced { rig } => {
-                format!("{}'s system clock is not synced", name(*rig))
+                format!("{}'s system time is not corrected", name(*rig))
             }
             CantTellReason::SystemClockNotStated { rig } => {
-                format!("{}'s system clock does not say", name(*rig))
+                format!("{}'s system time is not stated", name(*rig))
             }
             CantTellReason::NotAgainstSystemClock { rig } => {
                 format!("{}'s interface timed by its own crystal", name(*rig))
@@ -588,18 +588,18 @@ fn own_rate(r: &RigClockFacts<'_>) -> Result<f64, String> {
             against: ClockBasis::SystemClock,
         }) => (ppm, span.0),
     };
-    match r.clocks.system {
-        SystemClock::Unsynced { .. } => Err(format!("{name}'s system clock is not synced")),
-        SystemClock::NotStated => Err(format!("{name}'s system clock does not say")),
-        SystemClock::Synced { maxerror_us }
+    match (r.clocks.system.correction(), r.clocks.system) {
+        (TimeCorrection::NotCorrected, _) => Err(format!("{name}'s system time is not corrected")),
+        (TimeCorrection::NotStated, _) => Err(format!("{name}'s system time is not stated")),
+        (TimeCorrection::Corrected, SystemClock::Synced { maxerror_us })
             if f64::from(maxerror_us) * 1e-6 > span * BOUND_GROWTH =>
         {
             Err(format!(
-                "{name}'s system clock is {}: too loose to compare rates between rigs",
+                "{name}'s system time is {}: too loose to compare rates between rigs",
                 system_clock_text(&r.clocks.system)
             ))
         }
-        SystemClock::Synced { .. } => Ok(ppm),
+        (TimeCorrection::Corrected, _) => Ok(ppm),
     }
 }
 

@@ -15,7 +15,7 @@ fn cells_align_in_columns_and_continuations_sit_under_the_value() {
         Some(Line::plain("open · jack")),
         vec![
             Row::new(["in", "1–8"]),
-            Row::new(["clock", "one clock"]).more(Line::plain("system clock synced")),
+            Row::new(["clock", "one clock"]).more(Line::plain("system time corrected")),
         ],
     );
     assert_eq!(
@@ -23,7 +23,7 @@ fn cells_align_in_columns_and_continuations_sit_under_the_value() {
         "AUDIO     open · jack\n\
          \x20 in      1–8\n\
          \x20 clock   one clock\n\
-         \x20         system clock synced"
+         \x20         system time corrected"
     );
 }
 

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, Ordering};
 
-use ac2_proto::model::{ClockTrust, LogClock, RtcState, SystemClock, TimeZone};
+use ac2_proto::model::{ClockTrust, LogClock, RtcState, SystemClock, TimeCorrection, TimeZone};
 
 use crate::config::{BootIdSource, LocalClock, WallClockSource};
 use crate::rtc::RtcReading;
@@ -225,11 +225,13 @@ pub(crate) struct HostClock {
 /// The handle jobs hold.
 pub(crate) type SharedHostClock = Arc<HostClock>;
 
+/// The status kept as its one judgement ([`SystemClock::correction`]): nothing here reads
+/// the stated error but through it.
 fn system_code(c: SystemClock) -> u8 {
-    match c {
-        SystemClock::Synced { .. } => 0,
-        SystemClock::Unsynced { .. } => 1,
-        SystemClock::NotStated => 2,
+    match c.correction() {
+        TimeCorrection::Corrected => 0,
+        TimeCorrection::NotCorrected => 1,
+        TimeCorrection::NotStated => 2,
     }
 }
 
@@ -302,11 +304,11 @@ impl HostClock {
         wall_ms.saturating_sub(i64::try_from(boot_ms).unwrap_or(i64::MAX))
     }
 
-    fn system(&self) -> SystemClock {
+    fn system(&self) -> TimeCorrection {
         match self.system.load(Ordering::Relaxed) {
-            0 => SystemClock::Synced { maxerror_us: 0 },
-            1 => SystemClock::Unsynced { maxerror_us: 0 },
-            _ => SystemClock::NotStated,
+            0 => TimeCorrection::Corrected,
+            1 => TimeCorrection::NotCorrected,
+            _ => TimeCorrection::NotStated,
         }
     }
 
@@ -377,11 +379,11 @@ impl HostClock {
     pub(crate) fn clock(&self) -> LogClock {
         let agrees = self.rtc_agrees();
         match self.system() {
-            SystemClock::NotStated => LogClock::NotStated,
-            SystemClock::Synced { .. } if agrees => LogClock::SyncedRtc,
-            SystemClock::Synced { .. } => LogClock::Synced,
-            SystemClock::Unsynced { .. } if agrees => LogClock::Rtc,
-            SystemClock::Unsynced { .. } => LogClock::Unsynced,
+            TimeCorrection::NotStated => LogClock::NOT_STATED,
+            TimeCorrection::Corrected if agrees => LogClock::CORRECTED_AGREES,
+            TimeCorrection::Corrected => LogClock::CORRECTED,
+            TimeCorrection::NotCorrected if agrees => LogClock::NOT_CORRECTED_AGREES,
+            TimeCorrection::NotCorrected => LogClock::NOT_CORRECTED,
         }
     }
 
@@ -535,10 +537,13 @@ mod tests {
             RtcState::NotRead,
         ];
         for rtc in rtcs {
-            assert_eq!(ClockTrust::of(SYNCED, rtc), Synced);
-            assert_eq!(ClockTrust::of(SystemClock::NotStated, rtc), Synced);
+            assert_eq!(ClockTrust::of(SYNCED.correction(), rtc), Synced);
+            assert_eq!(
+                ClockTrust::of(SystemClock::NotStated.correction(), rtc),
+                Synced
+            );
             let want = if rtc == RtcState::Valid { Rtc } else { Unknown };
-            assert_eq!(ClockTrust::of(UNSYNCED, rtc), want, "{rtc:?}");
+            assert_eq!(ClockTrust::of(UNSYNCED.correction(), rtc), want, "{rtc:?}");
         }
     }
 
@@ -560,12 +565,12 @@ mod tests {
     fn a_step_drops_the_rtc_until_it_agrees_again() {
         let (h, shift) = shifted(UNSYNCED, RtcState::Valid);
         assert_eq!(h.trust(), ClockTrust::Rtc);
-        assert_eq!(h.clock(), LogClock::Rtc);
+        assert_eq!(h.clock(), LogClock::NOT_CORRECTED_AGREES);
         shift.set_ms(1500);
         assert_eq!(h.trust(), ClockTrust::Rtc, "within the bound");
         shift.set_ms(-2600);
         assert_eq!(h.trust(), ClockTrust::Unknown);
-        assert_eq!(h.clock(), LogClock::Unsynced);
+        assert_eq!(h.clock(), LogClock::NOT_CORRECTED);
         assert!(h.stepped());
         shift.set_ms(0);
         assert_eq!(
@@ -583,38 +588,42 @@ mod tests {
         assert!(!h.stepped());
 
         let (h, shift) = shifted(SYNCED, RtcState::Valid);
-        assert_eq!(h.clock(), LogClock::SyncedRtc);
+        assert_eq!(h.clock(), LogClock::CORRECTED_AGREES);
         shift.set_ms(1500);
-        assert_eq!(h.clock(), LogClock::SyncedRtc, "within the bound");
+        assert_eq!(h.clock(), LogClock::CORRECTED_AGREES, "within the bound");
         shift.set_ms(3_600_000);
         assert_eq!(h.trust(), ClockTrust::Synced);
-        assert_eq!(h.clock(), LogClock::Synced);
+        assert_eq!(h.clock(), LogClock::CORRECTED);
         assert!(h.stepped());
         h.take_rtc(RtcReading::stating(RtcState::Valid), h.sample_together());
-        assert_eq!(h.clock(), LogClock::SyncedRtc);
+        assert_eq!(h.clock(), LogClock::CORRECTED_AGREES);
     }
 
     /// What a row rests on, for every status against the RTC agreeing or not.
     #[test]
     fn a_rows_clock_names_every_base_it_rests_on() {
         for (system, rtc, want) in [
-            (SYNCED, RtcState::Valid, LogClock::SyncedRtc),
-            (SYNCED, RtcState::Invalid, LogClock::Synced),
-            (SYNCED, RtcState::Absent, LogClock::Synced),
-            (SYNCED, RtcState::Disagrees { by_s: 3 }, LogClock::Synced),
-            (UNSYNCED, RtcState::Valid, LogClock::Rtc),
-            (UNSYNCED, RtcState::Invalid, LogClock::Unsynced),
+            (SYNCED, RtcState::Valid, LogClock::CORRECTED_AGREES),
+            (SYNCED, RtcState::Invalid, LogClock::CORRECTED),
+            (SYNCED, RtcState::Absent, LogClock::CORRECTED),
+            (SYNCED, RtcState::Disagrees { by_s: 3 }, LogClock::CORRECTED),
+            (UNSYNCED, RtcState::Valid, LogClock::NOT_CORRECTED_AGREES),
+            (UNSYNCED, RtcState::Invalid, LogClock::NOT_CORRECTED),
             (
                 UNSYNCED,
                 RtcState::Disagrees { by_s: 3 },
-                LogClock::Unsynced,
+                LogClock::NOT_CORRECTED,
             ),
             (
                 SystemClock::NotStated,
                 RtcState::NotRead,
-                LogClock::NotStated,
+                LogClock::NOT_STATED,
             ),
-            (SystemClock::NotStated, RtcState::Valid, LogClock::NotStated),
+            (
+                SystemClock::NotStated,
+                RtcState::Valid,
+                LogClock::NOT_STATED,
+            ),
         ] {
             let (h, _shift) = shifted(system, rtc);
             assert_eq!(h.clock(), want, "{system:?} {rtc:?}");
@@ -634,7 +643,7 @@ mod tests {
         assert!(h.time_of_day_unknown());
         let ns = HostClock::stated(SystemClock::NotStated, RtcState::NotRead, LocalClock::Host);
         assert!(!ns.time_of_day_unknown());
-        assert_eq!(ns.clock(), LogClock::NotStated);
+        assert_eq!(ns.clock(), LogClock::NOT_STATED);
     }
 }
 
@@ -741,7 +750,7 @@ mod vouch_tests {
                 let t = k * 600_000;
                 assert_eq!(b.read(t, Some(ppm)), RtcState::Valid, "{ppm} ppm at {k}");
                 assert_eq!(b.h.trust(), ClockTrust::Rtc);
-                assert_eq!(b.h.clock(), LogClock::Rtc);
+                assert_eq!(b.h.clock(), LogClock::NOT_CORRECTED_AGREES);
             }
             // The last reading, 3.5 s apart, is beyond what a fresh comparison accepts.
             assert_ne!(
@@ -759,7 +768,7 @@ mod vouch_tests {
         assert_eq!(b.read(12 * HOUR_MS, Some(40)), RtcState::Valid);
         b.step(-3200);
         assert_eq!(b.h.trust(), ClockTrust::Unknown);
-        assert_eq!(b.h.clock(), LogClock::Unsynced);
+        assert_eq!(b.h.clock(), LogClock::NOT_CORRECTED);
         // 1.7 s of drift, and the RTC's second under way: 4.7 s.
         assert_eq!(
             b.read(12 * HOUR_MS, Some(40)),
@@ -805,7 +814,7 @@ mod vouch_tests {
         assert_eq!(b.read(18 * HOUR_MS, Some(40)), RtcState::Valid);
         assert_eq!(b.read(19 * HOUR_MS, None), RtcState::Invalid);
         assert_eq!(b.h.trust(), ClockTrust::Unknown);
-        assert_eq!(b.h.clock(), LogClock::Unsynced);
+        assert_eq!(b.h.clock(), LogClock::NOT_CORRECTED);
         assert_eq!(
             b.read(20 * HOUR_MS, Some(40)),
             RtcState::Valid,

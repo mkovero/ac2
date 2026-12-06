@@ -219,7 +219,7 @@ fit (*delay ambiguous: X picks*); with tracking off it says *delay may have move
 A result held from before stays faint while the clocks are measured again after a re-anchor
 (*Measuring clocks…: averaging waits · result from before*). Its delay includes
 the offset between the two rigs' clocks, which is not measured. It averages only on remote
-audio placed by capture time: an input placed on arrival (a system clock not yet synced,
+audio placed by capture time: an input placed on arrival (a system time not yet corrected,
 no clock map yet) moves to capture time by itself once it can, and the clocks are measured
 again from there. A slip in the remote audio
 moves the delay by exactly the slip (said a minute); a gap restarts the averages but keeps
@@ -591,21 +591,23 @@ sharing one.
 
 *Clocks* gives a line per connected rig (named when there are several), what its daemon
 measures and what its OS says, nothing more:
-`clock: +6 ppm against the system clock · system clock synced, OS bound ±3.0 ms`.
+`clock: +6 ppm against the system clock · system time corrected, OS bound ±3.0 ms`.
 
 - **+6 ppm against the system clock** — the rig's audio device clock against its computer's
   synchronised system clock, over the last minute of audio (positive: the device runs
   fast). The audio driver times the audio on its own clock, often the computer's bare
   crystal; on Linux ac2 reads that clock beside the system clock and takes its error out.
-  Where it cannot (macOS, Windows), or while the system clock is unsynced, the figure reads
+  Where it cannot (macOS, Windows), or while the system time is not corrected, the figure reads
   *against this computer's own clock*: it then includes that clock's own error of a few
   ppm. For the first minute after the audio opens it reads *measuring…*; with no audio open,
   *no audio open*; a replayed recording has no device clock (*none (a replayed
   recording)*).
-- **system clock synced / unsynced** — as the operating system states it (Linux; macOS and
-  Windows state nothing: *not stated by the OS*). *OS bound ±3.0 ms* is the kernel's own
-  bound on the clock's error, which grows between updates of the time service: a loose
-  upper bound, not the clock's actual offset, and no claim about PTP or NTP.
+- **system time corrected / not corrected** — as the operating system states it (Linux; macOS
+  and Windows state nothing: *not stated by this OS*). *OS bound ±3.0 ms* is the kernel's own
+  bound on the clock's error, which grows between corrections: a loose upper bound, not the
+  clock's actual offset, and no claim about how the time is corrected. A time whose bound
+  has grown past 1.5 s reads *not corrected* even while the kernel's flag still says
+  otherwise: the corrections have stopped arriving.
 
 Under them a line per rig says what the meters' wall times rest on, and so whether their
 Leq windows carry across a power cut. A daemon restart within one boot always carries them
@@ -613,29 +615,30 @@ Leq windows carry across a power cut. A daemon restart within one boot always ca
 until the network syncs it, so the windows carry only when the time before the cut and the
 new boot's rest on the same clock:
 
-- *synced, RTC agrees · Leq windows carry across a power cut* — synchronised by the
-  network, and the battery-backed real-time clock vouches for it (below). The rows rest on
+- *system time corrected, board clock agrees · Leq windows carry across a power cut* —
+  corrected over the network, and the battery-backed board clock (the RTC) vouches for it
+  (below). The rows rest on
   both, so a power cut is a known gap whether the next boot starts on the RTC's time or is
   synchronised before the meter starts;
-- *synced, no RTC* (or *RTC time invalid*, *RTC off by 180 s*, *RTC not read*) *·
-  Leq windows start over after a power cut unless synced first* — the next boot starts on a
+- *corrected, no RTC* (or *RTC time invalid*, *RTC off by 180 s*, *RTC not read*) *· Leq
+  windows start over after a cut unless corrected first* — the next boot starts on a
   clock nothing tied to this one, so the windows carry only when the network syncs it
   before the meter starts;
-- *system clock (OS states nothing) · Leq windows carry across a power cut* — macOS and
+- *system time not stated by this OS · Leq windows carry across a power cut* — macOS and
   Windows, which keep their clock by network time and an RTC without saying so;
-- *RTC (clock not synced) · Leq windows carry across a power cut unless synced first* — a
-  meter without network: the clock is not synchronised, but the kernel set it from the RTC
+- *RTC (not corrected) · Leq windows carry across a power cut unless corrected first* —
+  a meter without network: the time is not corrected, but the kernel set it from the RTC
   at boot, that clock's time reads (its chip says it kept the time) and the RTC vouches for
   it. A power cut is then a known gap: the long windows keep what was logged before it,
-  aged by the cut; windows shorter than the cut start empty. *Unless synced first*: when
+  aged by the cut; windows shorter than the cut start empty. *Unless corrected first*: when
   the network syncs the next boot's clock before the meter starts, the time service may
   have stepped the clock and rewritten the RTC from it, so the RTC that kept the time
   across the cut is gone and the windows start over;
-- *clock not trusted: …* — not synchronised and the RTC does not vouch for it, and why:
-  *no RTC, not synced*, *RTC time invalid* (its chip lost power in the power cut: a new
-  battery; or it stopped reading during the boot, below), *RTC and system clock disagree by
-  3600 s* (also right after the clock was set by hand or by a time service: the RTC is read
-  again at once, and a clock set together with it is trusted again), or *not synced*. Each
+- *time not trusted: …* — not corrected and the RTC does not vouch for it, and why:
+  *no RTC, not corrected*, *RTC time invalid* (its chip lost power in the power cut: a new
+  battery; or it stopped reading during the boot, below), *RTC and system time disagree by
+  3600 s* (also right after the clock was set by hand or over the network: the RTC is read
+  again at once, and a clock set together with it is trusted again), or *not corrected*. Each
   ends *Leq windows start over after a power cut*: after a power cut the windows hold only what
   was measured since, and a band meter's day and night limits read *can't tell*. The RTC
   is read every minute, so a fixed clock is trusted again within one.
@@ -668,9 +671,9 @@ and is off by its error before that. A clock that comes up behind the last row's
 windows start over.
 
 `ac2 status` prints them short on one line under *AUDIO* (*+1 ppm vs system clock · system
-clock synced ±2.5 ms*); `-v` prints these words as `sample clock` and `system clock` lines,
+time corrected ±2.5 ms*); `-v` prints these words as `sample clock` and `system time` lines,
 and a `time` line under the rig's name, which the short form prints too whenever the time is
-not from a synced clock.
+not from a corrected clock.
 
 - **A** on a refused key, then a name and its role (`tablet viewer`, `laptop operator`),
   authorizes it; the client connects on its next retry.
@@ -4562,11 +4565,12 @@ Each command takes `--meas` or `--input` when there is more than one meter.
 
 Each row of the CSV is one second: its **index** (`second`, rising through the log, never
 reused) and **run** (a new run each time the meter starts again on an open stream), then the
-wall time as the clock read it with what that clock rested on (`synced`; `synced_rtc`:
-synchronised with the RTC agreeing; `unsynced`; `rtc`: not synchronised but vouched for by
-the RTC; `derived`: logged `unsynced` or `rtc` and corrected once the clock synchronised
-in the same run, so the run's times never jump back by however far the RTC was off;
-`not_stated`), and on a run's first row
+wall time as the clock read it with what that clock rested on, in two columns:
+`system_time` (`corrected`; `not corrected`; `counted back`: logged `not corrected` and
+counted back on the boot clock once the time became corrected in the same run, so the run's
+times never jump back by however far the board clock was off; `not stated`: macOS,
+Windows) and `board_clock` (`agrees` when the battery-backed board clock vouched for the
+time, else `none`), and on a run's first row
 whether the time since the run before is `known` or `unknown`. The levels are measured
 seconds: a wall clock stepped back or a power cut changes the times beside them, never their
 order. The header names the zone the meter's host was in; a host that gives its zone only
@@ -5538,7 +5542,7 @@ AUDIO     open · jack · 96 kHz · 256 samples
           link offset 15 ms
   out     6
   clock   one clock · drift +1.3 ppm over 2.0 s
-          +1 ppm vs system clock · system clock synced ±2.5 ms
+          +1 ppm vs system clock · system time corrected ±2.5 ms
 
 RIGS
 ! ac2 on ac2pi-0ab1c6   CLOCKS NOT LOCKED +7.8 ppm                link up, 3.2 Mbit/s
@@ -5566,7 +5570,7 @@ The header's build is the version and the commit (`ac2d 0.1.0+202486c6`); `-v` p
 daemon's whole string. *1 late in last hour* counts a remote input's frames that came
 after the link offset in the last hour (marked `!`, as the app colours it); *+1 ppm vs
 system clock* is the interface's rate against the system clock over the last minute, and
-*synced ±2.5 ms* the OS's stated bound on that clock.
+*corrected ±2.5 ms* the OS's stated bound on that clock.
 
 `-v` adds the identifiers (rig id, client id, incarnation, stream epoch, rev) and the long
 words, the rigs' and measurements' facts one a line (the rig under whose row a line sits is

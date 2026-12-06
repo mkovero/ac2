@@ -95,7 +95,7 @@ fn problems_are_said_in_words() {
     );
     assert_eq!(
         relation_text(&r, "ketunkolo", &r.rigs[0].clock),
-        "CLOCKS: CAN'T TELL (ketunkolo's system clock is not synced)"
+        "CLOCKS: CAN'T TELL (ketunkolo's system time is not corrected)"
     );
 }
 

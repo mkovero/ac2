@@ -141,7 +141,7 @@ fn a_loose_os_bound_at_the_same_rate_reads_cant_tell() {
         rig("cm4", 96_000, &cm4),
     ]);
     assert_eq!(tags(&d), [Some("AGREE"), Some("AGREE"), Some("UNKNOWN")]);
-    let why = "cm4's system clock is synced, OS bound ±629.5 ms: too loose to compare rates \
+    let why = "cm4's system time is corrected, OS bound ±629.5 ms: too loose to compare rates \
                between rigs";
     assert_eq!(tip(&d, 2), format!("can't tell: {why}"));
     assert_eq!(d.rigs[2].domain, Domain::CantTell);
@@ -302,14 +302,14 @@ fn a_figure_with_no_common_reference_is_no_evidence() {
                 measured_against(0.0, ClockBasis::SystemClock),
                 SystemClock::Unsynced { maxerror_us: 3 },
             ),
-            "b's system clock is not synced",
+            "b's system time is not corrected",
         ),
         (
             clocks(
                 measured_against(0.0, ClockBasis::SystemClock),
                 SystemClock::NotStated,
             ),
-            "b's system clock does not say",
+            "b's system time is not stated",
         ),
         (
             clocks(measured_against(0.0, ClockBasis::HostCrystal), synced(3)),
@@ -334,7 +334,7 @@ fn a_figure_with_no_common_reference_is_no_evidence() {
     let d = clock_domains(&[rig("a", 48_000, &cases[0].0), rig("b", 48_000, &cases[1].0)]);
     assert_eq!(
         tip(&d, 0),
-        "can't tell: a's system clock is not synced · b's system clock does not say"
+        "can't tell: a's system time is not corrected · b's system time is not stated"
     );
 }
 

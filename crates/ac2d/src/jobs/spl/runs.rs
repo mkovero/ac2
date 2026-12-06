@@ -3,7 +3,6 @@
 //! the audio clock, and when the clock's becoming synchronised re-stamps a run's rows.
 
 use ac2_proto::model::{LogClock, LogGap};
-use ac2_proto::spl_log::clock_name;
 use ac2_proto::units::MeasId;
 
 use crate::hostclock::{self, SharedHostClock};
@@ -47,7 +46,7 @@ pub(super) struct Placed {
 
 /// Whether a row's clock is the synchronised system clock.
 fn synced(c: LogClock) -> bool {
-    matches!(c, LogClock::Synced | LogClock::SyncedRtc)
+    matches!(c, LogClock::CORRECTED | LogClock::CORRECTED_AGREES)
 }
 
 impl RunIndex {
@@ -91,11 +90,11 @@ impl RunIndex {
             return;
         };
         tracing::info!(
-            "SPL meter {}: run {} starts at second {} on clock {}; {}{}",
+            "SPL meter {}: run {} starts at second {} ({}); {}{}",
             self.meas,
             s.run,
             s.first,
-            clock_name(clock),
+            clock.words(),
             s.since,
             if s.gap == LogGap::Unknown {
                 ", so no window reaches across it"

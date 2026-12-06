@@ -142,7 +142,9 @@ fn first_night(dir: &Path, m: &Meter) -> SplLogRow {
     let mut d = driver(&backend);
     let p = meter_until(&mut c, &mut d, 4);
     assert!(
-        p.rows.iter().all(|r| r.clock == LogClock::Rtc),
+        p.rows
+            .iter()
+            .all(|r| r.clock == LogClock::NOT_CORRECTED_AGREES),
         "{:?}",
         p.rows
     );
@@ -240,7 +242,7 @@ fn an_rtc_that_kept_the_time_carries_the_windows_across_the_cut() {
     );
     assert_eq!(
         (a.first.gap, a.first.clock),
-        (Some(LogGap::Known), LogClock::Rtc)
+        (Some(LogGap::Known), LogClock::NOT_CORRECTED_AGREES)
     );
     let jump = a.first.second - last.second;
     assert!((1800..1800 + 60).contains(&jump), "index jump {jump}");
@@ -271,7 +273,7 @@ fn an_rtc_without_a_valid_time_starts_the_windows_over() {
         (a.clocks.rtc, a.clocks.trust()),
         (RtcState::Invalid, ClockTrust::Unknown)
     );
-    starts_over(&a, LogClock::Unsynced);
+    starts_over(&a, LogClock::NOT_CORRECTED);
 }
 
 /// The RTC reads, but an hour from the clock it set: neither can be told right, and the
@@ -290,7 +292,7 @@ fn an_rtc_that_disagrees_starts_the_windows_over() {
         a.clocks
     );
     assert_eq!(a.clocks.trust(), ClockTrust::Unknown);
-    starts_over(&a, LogClock::Unsynced);
+    starts_over(&a, LogClock::NOT_CORRECTED);
 }
 
 /// The clock is stepped while the meter runs, the RTC left as it was: from that second the
@@ -309,13 +311,18 @@ fn a_clock_stepped_before_the_cut_starts_the_windows_over() {
     open_and_start(&mut c);
     let mut d = driver(&backend);
     let before = meter_until(&mut c, &mut d, 3);
-    assert!(before.rows.iter().all(|r| r.clock == LogClock::Rtc));
+    assert!(
+        before
+            .rows
+            .iter()
+            .all(|r| r.clock == LogClock::NOT_CORRECTED_AGREES)
+    );
     // Stepped an hour on, the RTC left where it was.
     m.shift.set_ms(3_600_000);
     m.rtc.set(-3_600_000, 0);
     let after = meter_until(&mut c, &mut d, before.total + 3);
     let last = *after.rows.last().unwrap();
-    assert_eq!(last.clock, LogClock::Unsynced, "{:?}", after.rows);
+    assert_eq!(last.clock, LogClock::NOT_CORRECTED, "{:?}", after.rows);
     drop(c);
     h.shutdown();
 
@@ -331,7 +338,7 @@ fn a_clock_stepped_before_the_cut_starts_the_windows_over() {
         ClockTrust::Rtc,
         "the RTC agrees at the new boot"
     );
-    starts_over(&a, LogClock::Rtc);
+    starts_over(&a, LogClock::NOT_CORRECTED_AGREES);
 }
 
 /// A cabled meter, every night: it boots on the RTC's time, NTP synchronises the clock a
@@ -360,14 +367,19 @@ fn slow_a_cabled_meter_synchronised_in_the_evening_carries_its_windows_every_nig
     open_and_start(&mut c);
     let mut d = driver(&backend);
     let before = meter_until(&mut c, &mut d, 3);
-    assert!(before.rows.iter().all(|r| r.clock == LogClock::Rtc));
+    assert!(
+        before
+            .rows
+            .iter()
+            .all(|r| r.clock == LogClock::NOT_CORRECTED_AGREES)
+    );
     system.set(SYNCED);
     // The status is read every 5 s: meter until the rows rest on both clocks.
     let deadline = Instant::now() + Duration::from_secs(20);
     let evening = loop {
         let total = page(&mut c).total;
         let p = meter_until(&mut c, &mut d, total + 1);
-        if p.rows.last().unwrap().clock == LogClock::SyncedRtc {
+        if p.rows.last().unwrap().clock == LogClock::CORRECTED_AGREES {
             break meter_until(&mut c, &mut d, p.total + 2);
         }
         assert!(Instant::now() < deadline, "{:?}", p.rows);
@@ -381,19 +393,19 @@ fn slow_a_cabled_meter_synchronised_in_the_evening_carries_its_windows_every_nig
     let synced_from = evening
         .rows
         .iter()
-        .position(|r| r.clock == LogClock::SyncedRtc)
+        .position(|r| r.clock == LogClock::CORRECTED_AGREES)
         .unwrap();
     assert!(
         evening.rows[..synced_from]
             .iter()
-            .all(|r| r.clock == LogClock::Derived),
+            .all(|r| r.clock == LogClock::COUNTED_BACK),
         "the RTC's rows re-stamped from the synchronised clock: {:?}",
         evening.rows
     );
     assert!(
         evening.rows[synced_from..]
             .iter()
-            .all(|r| r.clock == LogClock::SyncedRtc),
+            .all(|r| r.clock == LogClock::CORRECTED_AGREES),
         "{:?}",
         evening.rows
     );
@@ -408,7 +420,7 @@ fn slow_a_cabled_meter_synchronised_in_the_evening_carries_its_windows_every_nig
     );
     assert_eq!(
         (a.first.gap, a.first.clock),
-        (Some(LogGap::Known), LogClock::Rtc)
+        (Some(LogGap::Known), LogClock::NOT_CORRECTED_AGREES)
     );
     let jump = a.first.second - last.second;
     assert!((1800..1800 + 60).contains(&jump), "index jump {jump}");
@@ -444,7 +456,7 @@ fn a_synced_evening_the_rtc_never_agreed_with_starts_the_windows_over() {
     let mut d = driver(&backend);
     let evening = meter_until(&mut c, &mut d, 4);
     assert!(
-        evening.rows.iter().all(|r| r.clock == LogClock::Synced),
+        evening.rows.iter().all(|r| r.clock == LogClock::CORRECTED),
         "{:?}",
         evening.rows
     );
@@ -464,7 +476,7 @@ fn a_synced_evening_the_rtc_never_agreed_with_starts_the_windows_over() {
         (a.clocks.rtc, a.clocks.trust()),
         (RtcState::Valid, ClockTrust::Rtc)
     );
-    starts_over(&a, LogClock::Rtc);
+    starts_over(&a, LogClock::NOT_CORRECTED_AGREES);
 }
 
 /// A daemon started again on the same boot (a crash, a restart of its unit, a deploy)

@@ -423,7 +423,7 @@ mod tests {
                 second: 0,
                 run: 0,
                 start: WallNs(1_790_000_000_000_000_000),
-                clock: ac2_proto::model::LogClock::Synced,
+                clock: ac2_proto::model::LogClock::CORRECTED,
                 gap: Some(ac2_proto::model::LogGap::Known),
                 measured: Seconds(measured),
                 laeq: Dbfs(-30.0),

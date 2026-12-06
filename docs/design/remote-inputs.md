@@ -414,7 +414,7 @@ words; a problem is never only a colour.
   page's *Between rigs* section. While a cross-rig transfer function is stopped, why and
   what to do (*TF 3 stopped: pupu and ketunkolo are not on one clock (+5.6 ppm). Lock both
   interfaces to one reference.* / *…can't tell whether pupu and ketunkolo share a clock:
-  ketunkolo's system clock is not synced.*) is the detail of the pane's banner, and the
+  ketunkolo's system time is not corrected.*) is the detail of the pane's banner, and the
   measurement list's cue *clocks* says it with the pane closed; the top bar does not say it
   (operator 2026-11-25: too long, and not the bar's).
 - **Delay drifting** (§3.2) is a measurement's, not the rig's: it shows on that pane and as

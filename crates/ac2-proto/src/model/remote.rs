@@ -513,7 +513,7 @@ pub enum NotLockedReason {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CantTellReason {
-    /// A rig's system clock is not synced.
+    /// A rig's system time is not corrected ([`SystemClock::correction`](super::SystemClock::correction)).
     SystemClockUnsynced {
         /// Which rig.
         rig: RigId,

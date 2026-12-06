@@ -31,7 +31,7 @@ use ac2_core::clock_map::StampLine;
 use ac2_core::clock_rate::ClockRate;
 use ac2_proto::frame::{AudioFlags, AudioFrame, AudioHeader};
 use ac2_proto::model::{
-    Anchor, ArrivalReason, RemoteAudio, SourceState, StreamIncarnation, SystemClock,
+    Anchor, ArrivalReason, RemoteAudio, SourceState, StreamIncarnation, TimeCorrection,
 };
 use ac2_proto::units::{RigId, Seconds, StreamEpoch};
 use ac2_resampler::servo::NotReady;
@@ -475,7 +475,7 @@ impl Joiner {
             && self.rigs[r]
                 .source
                 .as_ref()
-                .is_some_and(|s| matches!(s.clocks.system, SystemClock::Synced { .. }));
+                .is_some_and(|s| s.clocks.system.correction() == TimeCorrection::Corrected);
         // The cross-rig rate and the servo's stamps from one frame per block of the rig, the
         // first channel's to bring it: every channel carries the same stamps, and any of them
         // may not be captured.

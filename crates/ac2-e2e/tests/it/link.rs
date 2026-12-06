@@ -368,7 +368,7 @@ fn the_leq_log_exports_as_csv_in_a_new_folder() -> R {
             second: k,
             run: 0,
             start: WallNs(t0 + k * 1_000_000_000),
-            clock: ac2_proto::model::LogClock::Synced,
+            clock: ac2_proto::model::LogClock::CORRECTED,
             gap: (k == 0).then_some(ac2_proto::model::LogGap::Known),
             measured: Seconds(1.0),
             laeq: Dbfs(-20.0),

@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 115`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 116`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -1222,17 +1222,17 @@ counted on a clock that counts suspend, or on wall clocks of one time base acros
 `unknown`: that time is not known), the other rows nil. A run ends, and the next starts with
 the gap the boot clock measured, when the host's boot clock (suspend included) runs more
 than 2 s ahead of the audio clock between two blocks. `start` is the wall time as read, an
-annotation: `clock` (`LogClock`) says what it rests on when it was logged (the clock's
-trust, which follows from `Clocks.system` and `Clocks.rtc`, and the RTC beside a
-synchronised clock), `synced` (the OS held the clock synchronised; the
-RTC not seen to agree), `synced_rtc` (synchronised, and the RTC vouched for it: `Clocks.rtc`
-`valid`, the clock not stepped since), `unsynced` (not synchronised and no RTC vouched for
-it), `rtc` (not synchronised, but the RTC vouched for the clock and it was not stepped
-since), `derived`
-(logged `unsynced` or `rtc`, re-stamped from the index distance to the second the clock
-became synchronised within the run) or `not_stated` (the OS says nothing: macOS, Windows). A
-client that holds `unsynced` or `rtc` rows of a run and is served a `synced`, `synced_rtc` or
-`derived` row of it fetches the run again. A daemon restarting after a power
+annotation: `clock` (`LogClock`: {`system_time`, `board_clock`}) says what it rests on when
+it was logged. `system_time`: `corrected` (the kernel said the system time was being
+corrected: its unsynchronised flag clear and its stated maximum error within 1.5 s, the one
+rule every user of `Clocks.system` applies), `not_corrected` (the flag set, or the stated
+error past 1.5 s), `counted_back` (logged `not_corrected`, re-stamped from the index distance
+to the second the time became corrected within the run) or `not_stated` (the OS says
+nothing: macOS, Windows). `board_clock`: `agrees` (the board's RTC vouched for the time:
+`Clocks.rtc` `valid`, the clock not stepped since) or `none`. `counted_back` and `not_stated`
+never come with `agrees`; a message carrying either pair is refused, never read as another
+clock. A client that holds `not_corrected` rows of a run and is served a `corrected` or
+`counted_back` row of it fetches the run again. A daemon restarting after a power
 cut resumes the index from the log's high-water mark (§7.4) so a `(run, second)` once
 served never names another row.
 
@@ -1245,7 +1245,7 @@ operation). `spl.log_get` returns `SplLogPage` {`meas`, `started_at`: WallNs, `f
 client paging it that sees it change starts again; rows are numbered from the meter's first
 logged second; `from` says where the
 returned rows start (later than asked when older rows were dropped), `total` is one past
-the newest row, at most 20000 rows per reply. `invalid` for a measurement that is not an
+the newest row, at most 16000 rows per reply. `invalid` for a measurement that is not an
 SPL meter. `log` (`SplLogWhich`: `current` \| `previous`) picks the log the meter is writing
 or the one `spl.log_new` ended last; `not_found` when there is no previous log.
 
@@ -1334,7 +1334,7 @@ back over the log asks `range` at its screen's resolution.
 A client that gathers a meter's log for investigation (another machine, a phone viewer)
 reads it with three non-mutating commands, none of which disturbs the meter:
 
-1. **Every second, exactly:** `spl.log_get` with `log: current`, `from: 0`, `max: 20000`,
+1. **Every second, exactly:** `spl.log_get` with `log: current`, `from: 0`, `max: 16000`,
    then again with `from` = the reply's `from` + its number of rows, until that reaches the
    reply's `total` (or a page is empty). A reply whose `started_at` differs from the first
    one's means the log started anew: start over. The first reply's `from` is the oldest row still
@@ -1422,7 +1422,7 @@ window with a `day_offset` is judged by the night limits while it holds a night 
 day limits; headroom against the set in force once the horizon (the meter's `leq.horizon`)
 has passed. Judging, filling windows, headroom and hysteresis are the Leq windows' (above),
 on dB SPL only (the sensitivity; the position correction is not applied to the band meter).
-While the daemon's clock is not trusted (`Clocks.system` unsynced, `Clocks.rtc` not `valid`) the time of day is not
+While the daemon's clock is not trusted (`Clocks.system` not corrected, `Clocks.rtc` not `valid`) the time of day is not
 known: the period is "can't tell" (nil in the rows and in the frame's `period`
 / `period_after_horizon`), and a window with a `day_offset` (the predicted LAeq with a day
 limit other than its night one) holding such a second, or judged while the clock is so, reads
@@ -2699,8 +2699,11 @@ committed when the warning flips, the span first reaches the judged length or th
 clocks and nothing inferred from them: `system` {synced{maxerror_us} | unsynced{maxerror_us} |
 not_stated} — the system clock as the OS states it (Linux: `adjtimex` read with no mode bits,
 `STA_UNSYNC` clear or set; `maxerror_us` the kernel's error bound, which grows by 500 µs a
-second between the discipline daemon's updates, never the clock's offset; macOS and Windows
-state nothing), read every 5 s; `rtc` (`RtcState`, read at start and every 60 s, and at
+second between corrections, never the clock's offset; macOS and Windows
+state nothing), read every 5 s. Every use of it (log rows, `ClockTrust`, the cross-rig line,
+`system_clock_unsynced`) takes one judgement: the system time is corrected only when `synced`
+with `maxerror_us` at most 1 500 000, since the kernel leaves its flag clear until the stated
+error reaches 16 s, hours after corrections stopped; `rtc` (`RtcState`, read at start and every 60 s, and at
 once after a step: the wall clock moved more than 2 s against the boot clock since the RTC
 vouched for it; of several RTCs only the one the kernel set the clock from at boot
 (`hctosys` 1), else the lowest-numbered, is read, since another, set from the system clock,
@@ -2715,8 +2718,9 @@ puts off a second at a time); on Linux
 `/sys/class/rtc/rtc<N>/since_epoch`). An RTC that turns unreadable mid-boot reads `invalid`
 while it does, and `valid` again when it reads within that bound, the clock not stepped
 meanwhile. What the wall clock the logs and the band meter's day and night rest on is
-trusted as (`ClockTrust`, not sent) follows from these two: `synced` (`system` synced or not
-stated) | `rtc` (unsynced, `rtc` valid) | `unknown`. Log rows see a step at their next
+trusted as (`ClockTrust`, not sent) follows from these two: `synced` (`system` corrected —
+`synced` with `maxerror_us` at most 1 500 000 — or not stated) | `rtc` (not corrected, `rtc`
+valid) | `unknown`. Log rows see a step at their next
 second; the published `rtc` follows at the control thread's next clock tick (within 5 s,
 later while an RTC read hangs), which reads the RTC again before it publishes, so a published
 `valid` covers a stepped clock for at most that tick; `capture` (`DeviceClock` | nil while no audio I/O is open:
@@ -3722,15 +3726,17 @@ each as `<meter>: no log this run`.
 ### 7.4 SPL log (CSV)
 
 What sessions store and `ac2 spl leq export` writes: the first line is exactly
-`# ac2 spl log v4`, then `# key: value` lines (`meas`, `name`, `input` (1-based), `mic`
+`# ac2 spl log v5`, then `# key: value` lines (`meas`, `name`, `input` (1-based), `mic`
 (only with one), `zone` (the rig's zone: its IANA name when the host gives one, else the
 offset `±hh:mm` in force when the log started; a name is also read from `TZ` when the zone
 database has a file of that name, as `EST5EDT`),
 `started` (the log's `started_at`, ISO 8601 UTC)), then the header
-`second,run,start_utc,start_ns,clock,gap,measured_s,unit,laeq_1s,lceq_1s,lzeq_1s,lcpeak_1s,lafmax_1s,sensitivity_db,position_db,position_peak_db`
+`second,run,start_utc,start_ns,system_time,board_clock,gap,measured_s,unit,laeq_1s,lceq_1s,lzeq_1s,lcpeak_1s,lafmax_1s,sensitivity_db,position_db,position_peak_db`
 and one row per logged second: the index and run (§3.2 *SPL log*), ISO 8601 UTC time of the
-second's start and the same in Unix ns (as read: an annotation), the `clock` it rests on
-(`synced`, `synced_rtc`, `unsynced`, `rtc`, `derived`, `not_stated`), `gap` (`known` or `unknown` on a run's
+second's start and the same in Unix ns (as read: an annotation), what it rests on as
+`system_time` (`corrected`, `not corrected`, `counted back`, `not stated`) and
+`board_clock` (`agrees`, `none`; never `agrees` beside `counted back` or `not stated`, a row
+that says so is damaged), `gap` (`known` or `unknown` on a run's
 first row, empty on the others), the measured time, `dB SPL` or `dBFS`, the five levels in
 that unit as measured (4 decimals; `-inf` for digital silence), the sensitivity (empty
 uncalibrated) and the measuring-position correction in force, energy and peak (empty without
@@ -3740,18 +3746,18 @@ with a `gap`); a file out of that order is damaged. Wall times may step back or 
 between rows (a clock set back, a year's end at any offset): nothing is ordered by them.
 
 A meter's band log (`<name>.bands.csv`, kept and appended beside its SPL log by sessions and
-the autosave, same 48 h retention): first line exactly `# ac2 band log v3`, the same `# key:
+the autosave, same 48 h retention): first line exactly `# ac2 band log v4`, the same `# key:
 value` lines, then the header
-`second,run,start_utc,start_ns,clock,gap,measured_s,unit,utc_offset_s,period,correction_db,sensitivity_db,z20hz,z25hz,…,z10000hz`
+`second,run,start_utc,start_ns,system_time,board_clock,gap,measured_s,unit,utc_offset_s,period,correction_db,sensitivity_db,z20hz,z25hz,…,z10000hz`
 (28 band columns, `z<nominal>hz`) and one row per second with anything measured: the SPL
-log's index, run, start, clock and gap for the same second, measured time, `dB SPL` or
+log's index, run, start, `system_time`, `board_clock` and gap for the same second, measured time, `dB SPL` or
 `dBFS`, the zone's offset from UTC the period was judged in (s east, within ±18 h: a
 daylight-saving change shows as a new offset between rows), `day` or `night` (the limit set
 of the second's local start) or empty (can't tell: the time of day was not known), the §13
 correction in force (dB), the sensitivity (empty uncalibrated; 4 decimals), and the 28
 unweighted band Leq in the row's unit to 0.01 dB (`-inf` without energy), **without** the
 correction: the rating level is the band level plus `correction_db`, which the windows apply
-when they are rebuilt from the log. Re-stamping a row to `derived` changes neither its
+when they are rebuilt from the log. Re-stamping a row to `counted back` changes neither its
 `period` nor its `utc_offset_s`.
 
 Beside the SPL log, `<name>.csv.mark` (JSON, written whole: temporary file, synced, renamed,
@@ -3764,14 +3770,15 @@ starts and as the index nears the stored one, reserving 600 s ahead of the last 
 and exactly at the last row served on a clean stop; a run's first rows are served only once
 its anchor is written or could not be. The first run of a daemon process starts above the
 mark, at the boot clock's distance from the last row when the boot is the same, else at the
-wall clocks' distance when the last row's `clock` and now's rest on one time base and the
+wall clocks' distance when the last row's clock and now's rest on one time base and the
 wall time now is past the last row's, else one past it with gap `unknown`. The bases: the
-synchronised clock (`synced`, `synced_rtc`, `derived`, `not_stated`) and the RTC (`rtc`,
-`synced_rtc` before the cut; only `rtc` after it, since a boot synchronised before the
-daemon's first row may have had its RTC rewritten from the stepped clock); `unsynced` rests
-on neither. So `rtc` to `rtc`, synchronised to synchronised, and `synced_rtc` to `rtc` (a
-synchronised evening the RTC vouched for, then a boot whose clock the kernel set from that
-RTC) measure the gap; `synced` to `rtc` and `rtc` to `synced_rtc` do not, the two times not
+corrected time (`system_time` `corrected`, `counted back` or `not stated`) and the RTC
+(`board_clock` `agrees` before the cut; after it only `not corrected` with `agrees`, since a
+boot corrected before the daemon's first row may have had its RTC rewritten from the
+stepped clock); `not corrected` with `none` rests on neither. So RTC to RTC, corrected to
+corrected, and corrected-with-RTC to RTC alone (a corrected evening the RTC vouched for,
+then a boot whose clock the kernel set from that RTC) measure the gap; corrected without the
+RTC to the RTC alone, and the RTC alone to corrected-with-RTC, do not, the two times not
 resting on one clock. A gap measured on the RTC is off by at most about 4.5 s plus 100 ppm
 of the time since the RTC last vouched afresh: the two crystals' drift over the boot before
 the cut (2 s plus 100 ppm), the next boot's fresh vouch (2 s) and the RTC's whole seconds

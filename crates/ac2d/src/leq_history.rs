@@ -271,7 +271,7 @@ mod tests {
                 second: t / NS,
                 run: 0,
                 start: WallNs(t + (k % 5) * 3_000_000),
-                clock: ac2_proto::model::LogClock::Synced,
+                clock: ac2_proto::model::LogClock::CORRECTED,
                 gap: None,
                 measured: Seconds(if k % 41 == 0 { 0.6 } else { 1.0 }),
                 laeq: Dbfs(a),

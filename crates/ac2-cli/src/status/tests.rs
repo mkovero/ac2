@@ -461,7 +461,7 @@ fn a_daemon_with_no_session_open_says_closed() {
 /// A meter without network: what its time rests on, and so what a power cut does to its
 /// Leq windows, is on the page, the RTC's state said as read.
 #[test]
-fn an_unsynced_meter_says_what_its_time_rests_on() {
+fn an_uncorrected_meter_says_what_its_time_rests_on() {
     use ac2_proto::model::{RtcState, SystemClock};
     let mut st = lone(vec![]);
     st.stream.open = None;
@@ -472,19 +472,19 @@ fn an_unsynced_meter_says_what_its_time_rests_on() {
     let cases = [
         (
             RtcState::Valid,
-            "RTC (clock not synced) · Leq windows carry across a power cut unless synced first",
+            "RTC (not corrected) · Leq windows carry across a power cut unless corrected first",
         ),
         (
             RtcState::Invalid,
-            "clock not trusted: RTC time invalid · Leq windows start over after a power cut",
+            "time not trusted: RTC time invalid · Leq windows start over after a power cut",
         ),
         (
             RtcState::Absent,
-            "clock not trusted: no RTC, not synced · Leq windows start over after a power cut",
+            "time not trusted: no RTC, not corrected · Leq windows start over after a power cut",
         ),
         (
             RtcState::Disagrees { by_s: 7 },
-            "RTC and system clock disagree by 7 s · Leq windows start over after a power cut",
+            "RTC and system time disagree by 7 s · Leq windows start over after a power cut",
         ),
     ];
     for (rtc, line) in cases {

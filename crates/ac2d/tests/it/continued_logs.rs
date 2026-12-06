@@ -15,10 +15,10 @@ use common::*;
 /// One row of every clock a log row states.
 fn log_rows() -> (Vec<SplLogRow>, Vec<ac2_traces::band_log::BandLogRow>) {
     let clocks = [
-        LogClock::Synced,
-        LogClock::Unsynced,
-        LogClock::Derived,
-        LogClock::NotStated,
+        LogClock::CORRECTED,
+        LogClock::NOT_CORRECTED,
+        LogClock::COUNTED_BACK,
+        LogClock::NOT_STATED,
     ];
     let t0 = 1_795_867_200_000_000_000;
     let spl = clocks
@@ -53,7 +53,7 @@ fn log_rows() -> (Vec<SplLogRow>, Vec<ac2_traces::band_log::BandLogRow>) {
             utc_offset_s: 7200,
             levels: [-40.0; BAND_COUNT],
             correction: Db(0.0),
-            period: (clock != LogClock::Unsynced).then_some(BandPeriod::Day),
+            period: (clock != LogClock::NOT_CORRECTED).then_some(BandPeriod::Day),
             sensitivity: Some(Db(120.0)),
         })
         .collect();
@@ -85,7 +85,7 @@ const CUT_S: u64 = 600;
 /// An SPL log, band log and a `.mark` beside them, put where a meter's autosaved logs are,
 /// are what the daemon restores and continues: nothing set aside, the rows read back as
 /// written, the new run's index above them by the gap the clocks give
-/// (the last row's `not_stated` and the new run's are one time base), the same files
+/// (the last row's system time not stated and the new run's are one time base), the same files
 /// appended to.
 #[test]
 fn a_log_of_every_clock_is_restored_and_continued() {
@@ -137,7 +137,7 @@ fn a_log_of_every_clock_is_restored_and_continued() {
     std::fs::write(&band_file, band_text).unwrap();
     let (spl_rows, band_rows) = log_rows();
     let last = *spl_rows.last().unwrap();
-    assert_eq!(last.clock, LogClock::NotStated);
+    assert_eq!(last.clock, LogClock::NOT_STATED);
     let mark = ac2_traces::log_mark::LogMark::new(
         0,
         ac2_traces::log_mark::Anchor {
@@ -383,17 +383,17 @@ fn power(db: f32) -> f64 {
     10f64.powf(f64::from(db) / 10.0)
 }
 
-/// A log whose last row is `synced`, restored on a boot synchronised before the
+/// A log whose last row's system time is corrected, restored on a boot synchronised before the
 /// meter starts: one time base, so the gap is known, and the windows longer than the cut
 /// refill with the logged row, its level energy-averaged with the new run's.
 #[test]
 fn a_synced_log_continues_on_a_synced_boot() {
     let c = continue_log("continued-synced", 1, NextBoot::Synced);
-    assert_eq!(c.rows[0].clock, LogClock::Synced);
+    assert_eq!(c.rows[0].clock, LogClock::CORRECTED);
     assert_eq!(c.clocks.trust(), ClockTrust::Synced);
     assert_eq!(
         (c.first.run, c.first.gap, c.first.clock),
-        (1, Some(LogGap::Known), LogClock::Synced),
+        (1, Some(LogGap::Known), LogClock::CORRECTED),
         "{:?}",
         c.first
     );
@@ -417,7 +417,7 @@ fn a_synced_log_continues_on_a_synced_boot() {
     }
 }
 
-/// A log whose last row is `synced`, restored on a boot whose clock rests on the
+/// A log whose last row's system time is corrected, restored on a boot whose clock rests on the
 /// RTC alone: the two times rest on different clocks, so the gap is unknown and every
 /// window starts over.
 #[test]
@@ -429,7 +429,7 @@ fn a_synced_log_starts_over_on_an_rtc_boot() {
     );
     assert_eq!(
         (c.first.run, c.first.gap, c.first.clock),
-        (1, Some(LogGap::Unknown), LogClock::Rtc),
+        (1, Some(LogGap::Unknown), LogClock::NOT_CORRECTED_AGREES),
         "{:?}",
         c.first
     );

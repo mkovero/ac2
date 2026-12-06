@@ -224,10 +224,10 @@ pub fn cant_tell_why(r: &RemoteState, other: &str, reason: &CantTellReason) -> S
         } => line_not_steady(&who(r, *rig), *low, *high),
         CantTellReason::MarksKeepBreaking => marks_keep_breaking(other),
         CantTellReason::SystemClockUnsynced { rig } => {
-            format!("{}'s system clock is not synced", name_of(r, *rig))
+            format!("{}'s system time is not corrected", name_of(r, *rig))
         }
         CantTellReason::SystemClockNotStated { rig } => {
-            format!("{}'s system clock does not say", name_of(r, *rig))
+            format!("{}'s system time is not stated", name_of(r, *rig))
         }
         CantTellReason::NotAgainstSystemClock { rig } => {
             format!("{}'s interface timed by its own crystal", name_of(r, *rig))
