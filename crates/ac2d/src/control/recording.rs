@@ -103,12 +103,15 @@ fn roles(c: &Control, rt: &Runtime, input: u16) -> Vec<ChannelRole> {
     out
 }
 
-/// Block flags a recorded discontinuity replays with.
+/// Block flags a recorded discontinuity replays with. A move of the recorded stream's stamps
+/// replays as the flags the watch set live, so a job across it fails as it did; the replay
+/// itself is not watched (its stamps are its index), so the move is carried, never told anew.
 fn replay_flags(causes: &[DiscontinuityCause]) -> BlockFlags {
     causes.iter().fold(BlockFlags::NONE, |f, c| {
         f | match c {
             DiscontinuityCause::Xrun => BlockFlags::XRUN,
             DiscontinuityCause::Overflow => BlockFlags::OVERFLOW,
+            DiscontinuityCause::StampsMoved => BlockFlags::DISCONTINUITY | BlockFlags::STAMPS_MOVED,
             DiscontinuityCause::Gap
             | DiscontinuityCause::ConfigChange
             | DiscontinuityCause::RecorderBehind => BlockFlags::DISCONTINUITY,
@@ -763,5 +766,24 @@ fn run_of(dir: &std::path::Path, name: &str, s: &Sidecar) -> RecordingRun {
                 .as_ref()
                 .map_or(RecordingEnd::Interrupted, |e| e.reason.clone()),
         },
+    }
+}
+
+#[cfg(test)]
+mod replay_tests {
+    use super::*;
+
+    /// A recorded move of the stamps replays with the flags the watch set live, a gap without
+    /// them: what reads the replay tells the two apart as it did live.
+    #[test]
+    fn a_recorded_move_of_the_stamps_replays_as_one() {
+        assert_eq!(
+            replay_flags(&[DiscontinuityCause::StampsMoved]),
+            BlockFlags::DISCONTINUITY | BlockFlags::STAMPS_MOVED
+        );
+        assert_eq!(
+            replay_flags(&[DiscontinuityCause::Gap]),
+            BlockFlags::DISCONTINUITY
+        );
     }
 }

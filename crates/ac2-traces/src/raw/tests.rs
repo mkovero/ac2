@@ -97,6 +97,13 @@ fn sidecar(name: &str) -> Sidecar {
                 estimated: false,
                 causes: vec![DiscontinuityCause::RecorderBehind],
             },
+            Discontinuity {
+                frame: 640,
+                stream_sample: SampleIndex(3640),
+                lost_frames: 0,
+                estimated: false,
+                causes: vec![DiscontinuityCause::StampsMoved],
+            },
         ],
         remote_gaps: vec![
             RemoteGap {
@@ -365,5 +372,11 @@ fn a_sidecar_of_another_version_is_left_as_it_is() {
     assert_eq!(before(&audio_path(dir.path(), "old")), audio_was);
     assert_eq!(fs::read_dir(dir.path()).expect("dir").count(), 3);
     let e = read_sidecar(dir.path(), "old").expect_err("another version");
-    assert!(e.to_string().contains("version"), "{e}");
+    let says = format!(
+        "sidecar version {}; this build reads version {VERSION} only",
+        VERSION - 1
+    );
+    assert!(e.to_string().contains(&says), "{e}");
+    assert_eq!(before(&side), side_was);
+    assert_eq!(before(&audio_path(dir.path(), "old")), audio_was);
 }

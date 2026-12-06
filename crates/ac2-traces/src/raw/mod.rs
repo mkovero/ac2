@@ -28,7 +28,7 @@ pub use wav::{WavError, WavInfo, WavReader, WavWriter};
 /// `format` of every sidecar.
 pub const FORMAT: &str = "ac2-raw-capture";
 /// The one sidecar version this build reads and writes.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 /// Sidecar file name suffix.
 pub const SIDECAR_SUFFIX: &str = ".ac2rec.json";
 /// Audio file name suffix.
@@ -435,8 +435,9 @@ pub fn read_sidecar(dir: &Path, name: &str) -> Result<Sidecar, RawError> {
     }
     let version = probe.get("version").and_then(serde_json::Value::as_u64);
     if version != Some(u64::from(VERSION)) {
+        let found = version.map_or_else(|| "missing".to_owned(), |v| v.to_string());
         return Err(bad(format!(
-            "sidecar version {version:?}; this build reads version {VERSION} only"
+            "sidecar version {found}; this build reads version {VERSION} only"
         )));
     }
     serde_json::from_slice(&bytes).map_err(|e| bad(e.to_string()))

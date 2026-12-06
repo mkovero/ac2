@@ -41,7 +41,7 @@ count only covers its current path (`rig/file.rs`, `spl_log.rs`, `band_log.rs`).
 | `rig.json` | ac2d | `ac2d/src/rig/file.rs:28` (16) | 15 here / 8 | renamed `rig.json.v<N>`, nothing read (`rig/mod.rs::RigStore::other_version`); logged only | max level back to −50 dBFS (R5), output labels, **rig meters**, monitor at start, cues and peers all gone until converted (`convert.py --rig`) |
 | `calibrations.json` | ac2d | `ac2d/src/calstore.rs:31` (5), check `:208-231` | 5 | renamed `.v<N>`, empty writable store | every calibration and mic curve: calibrate again |
 | `network.json` | ac2d | `ac2d/src/network_store.rs:22` (2) | 2 | set aside as damaged, network **off** (`:7-9`) | a headless rig is unreachable until someone on the rig turns it on |
-| recording sidecar `*.ac2rec.json` | ac2d | `ac2-traces/src/raw/mod.rs:31` (6), check `:437-440` | 6 | skipped by `rec.list` (`:460`) | recording invisible until converted (`convert.py --recordings`) |
+| recording sidecar `*.ac2rec.json` | ac2d | `ac2-traces/src/raw/mod.rs:31` (7), check `:437-442` | 7 | skipped by `rec.list` (`:482`), `rec.replay` refused naming the version; sidecar and WAV left as they are (recovery lists through the same check) | recording invisible to this build; the WAV still opens elsewhere |
 | plan files `plans/*.json` | ac2d | `ac2d/src/control/walks.rs:714` (1) | 1 | left in place, reported as damage (`:716-719`) | plan missing from the library |
 | `working.json` | ac2d | none; `deny_unknown_fields` (`control/working.rs:44`) | — | set aside with its autosave | origin / unsaved flag |
 | RTC vouch | ac2d | `ac2d/src/hostclock/vouch.rs:31` (1) | 1 | ignored (valid for one boot only) | nothing |

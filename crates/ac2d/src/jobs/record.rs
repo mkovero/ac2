@@ -80,8 +80,6 @@ pub(crate) struct Recorder {
     expected: Option<u64>,
     reported: u64,
     end_reason: Option<RecordingEnd>,
-    /// A discontinuity from a move of the stream's own stamps was explained in the log.
-    moved_told: bool,
     cmds: Receiver<RecordCmd>,
     progress: SharedProgress,
     to: Sender<ControlMsg>,
@@ -123,7 +121,6 @@ impl Recorder {
             expected: None,
             reported: 0,
             end_reason: None,
-            moved_told: false,
             cmds,
             progress,
             to,
@@ -230,37 +227,7 @@ impl Recorder {
     }
 
     fn note_discontinuity(&mut self, b: &Block, expected: u64) {
-        let gap = b.start_sample != expected;
-        let mut causes = Vec::new();
-        if b.flags.contains(BlockFlags::XRUN) {
-            causes.push(DiscontinuityCause::Xrun);
-        }
-        if b.flags.contains(BlockFlags::OVERFLOW) {
-            causes.push(DiscontinuityCause::Overflow);
-        }
-        if b.flags.contains(BlockFlags::CONFIG_CHANGE) {
-            causes.push(DiscontinuityCause::ConfigChange);
-        }
-        if b.flags.contains(BlockFlags::DISCONTINUITY) {
-            causes.push(DiscontinuityCause::Gap);
-        } else if gap {
-            // The device's own blocks follow each other; the fan-out skipped this
-            // consumer's batches because it was behind.
-            causes.push(DiscontinuityCause::RecorderBehind);
-        }
-        if b.flags.contains(BlockFlags::STAMPS_MOVED)
-            && !std::mem::replace(&mut self.moved_told, true)
-        {
-            // The stream tells a move of its stamps only once it has held for seconds, and
-            // the sidecar has no cause for it: its entry is a gap of no frames, at the block
-            // that told it.
-            tracing::info!(
-                "recording {}: the discontinuity at file frame {} (stream sample {}) is a move of the stream's capture stamps against its frame count, told some seconds after it happened; the sidecar lists it as a gap of 0 frames there",
-                self.name,
-                self.frames(),
-                b.start_sample
-            );
-        }
+        let causes = causes(b.flags, b.start_sample != expected);
         self.sidecar.discontinuities.push(Discontinuity {
             frame: self.frames(),
             stream_sample: SampleIndex(b.start_sample),
@@ -462,5 +429,59 @@ impl Drop for Recorder {
             .clone()
             .unwrap_or(RecordingEnd::DaemonShutdown);
         self.finish(r);
+    }
+}
+
+/// Why a block flagged `flags` breaks the recording; `gap`: its index does not follow the
+/// last block written.
+fn causes(flags: BlockFlags, gap: bool) -> Vec<DiscontinuityCause> {
+    let mut causes = Vec::new();
+    if flags.contains(BlockFlags::XRUN) {
+        causes.push(DiscontinuityCause::Xrun);
+    }
+    if flags.contains(BlockFlags::OVERFLOW) {
+        causes.push(DiscontinuityCause::Overflow);
+    }
+    if flags.contains(BlockFlags::CONFIG_CHANGE) {
+        causes.push(DiscontinuityCause::ConfigChange);
+    }
+    // A move of the stream's stamps is told on an index that runs on: no frames are known
+    // lost there, so it is no gap unless the index jumped as well.
+    let moved = flags.contains(BlockFlags::STAMPS_MOVED);
+    if moved {
+        causes.push(DiscontinuityCause::StampsMoved);
+    }
+    if flags.contains(BlockFlags::DISCONTINUITY) && (gap || !moved) {
+        causes.push(DiscontinuityCause::Gap);
+    } else if gap {
+        // The device's own blocks follow each other; the fan-out skipped this consumer's
+        // batches because it was behind.
+        causes.push(DiscontinuityCause::RecorderBehind);
+    }
+    causes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A move of the stream's stamps is written as such, not as a gap, unless the index
+    /// jumped too; a backend's break stays a gap.
+    #[test]
+    fn a_move_of_the_streams_stamps_is_its_own_cause() {
+        let moved = BlockFlags::DISCONTINUITY | BlockFlags::STAMPS_MOVED;
+        assert_eq!(causes(moved, false), [DiscontinuityCause::StampsMoved]);
+        assert_eq!(
+            causes(moved, true),
+            [DiscontinuityCause::StampsMoved, DiscontinuityCause::Gap]
+        );
+        assert_eq!(
+            causes(BlockFlags::DISCONTINUITY, false),
+            [DiscontinuityCause::Gap]
+        );
+        assert_eq!(
+            causes(BlockFlags::NONE, true),
+            [DiscontinuityCause::RecorderBehind]
+        );
     }
 }

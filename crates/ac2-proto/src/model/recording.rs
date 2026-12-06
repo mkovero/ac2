@@ -84,6 +84,10 @@ pub enum DiscontinuityCause {
     /// The recorder fell behind (the disk was too slow) and audio was dropped before it
     /// reached the file.
     RecorderBehind,
+    /// The stream's capture stamps moved against its frame count: no frames are known lost
+    /// at this frame, and the move is told some seconds after it began, so the frames before
+    /// this one back to the move were stamped on the old line.
+    StampsMoved,
 }
 
 /// The latest recording (`rec.start`), mirrored.
