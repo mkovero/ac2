@@ -11,14 +11,14 @@ use ac2_proto::frame::{
     FrameStamp, LevelsMark, ProtectionFlags, SourceLevelsFrame, SourceLevelsMeta,
 };
 use ac2_proto::model::{
-    Ballistic, ClockBasis, Clocks, DeviceClock, DeviceId, NotLockedReason, PeerRelation,
-    SampleClock, SystemClock,
+    Ballistic, CantTellReason, ClockBasis, Clocks, DeviceClock, DeviceId, NotLockedReason,
+    PeerRelation, SampleClock, SystemClock,
 };
-use ac2_proto::units::{DaemonIncarnation, Rev, SampleIndex, Seconds, StreamEpoch, WallNs};
+use ac2_proto::units::{DaemonIncarnation, Rev, RigId, SampleIndex, Seconds, StreamEpoch, WallNs};
 
-use super::peer_clock::{CrossBounds, judge};
+use super::peer_clock::{CrossBounds, Evidence, judge};
 use super::stamp_noise::StampNoise;
-use super::standing::{LocalMark, StandingFeed, StandingReport, evidence_of};
+use super::standing::{LocalMark, Sides, StandingFeed, StandingReport, evidence};
 use super::standing_spread::WindowSpread;
 use super::standing_verdict::{HOLD_MINUTES, Shown, StandingWatch};
 
@@ -89,14 +89,20 @@ pub(crate) struct Pair {
     pub(crate) own_ppm: f64,
     pub(crate) our_own_ppm: f64,
     pub(crate) own_follows: bool,
-    /// A slew of the other rig's system clock: from s, over s, by s.
+    /// A slew of the other rig's system clock: from s, over s, by s; more of them; and this
+    /// rig's.
     pub(crate) slew: Option<(f64, f64, f64)>,
+    pub(crate) slews: Vec<(f64, f64, f64)>,
+    pub(crate) our_slews: Vec<(f64, f64, f64)>,
+    /// The link down over these spells, s: frames sent meanwhile are lost.
+    pub(crate) link_down: Vec<(f64, f64)>,
     feed: StandingFeed,
     watch: StandingWatch,
 }
 
-/// One second as judged: the report's spread, the bounds, the judge's relation
-/// and what is shown.
+/// One second as judged: the report's spread; the bounds, the judge's relation and the slow
+/// figure as the watch read them (the slow window withheld after a spell the judge could not
+/// tell from, absent while evidence is); and what is shown.
 #[derive(Clone)]
 pub(crate) struct Second {
     pub(crate) t: f64,
@@ -147,6 +153,9 @@ impl Pair {
             our_own_ppm: 0.0,
             own_follows: false,
             slew: None,
+            slews: Vec::new(),
+            our_slews: Vec::new(),
+            link_down: Vec::new(),
             feed: StandingFeed::new(),
             watch: StandingWatch::new(),
         }
@@ -237,7 +246,7 @@ impl Pair {
         let rate = f64::from(RATE);
         let s = t * rate - self.our_base;
         let block = (s / f64::from(PERIOD)).floor() * f64::from(PERIOD);
-        let noise = self.our_noise.as_mut().map_or(0.0, |n| n());
+        let noise = self.our_noise.as_mut().map_or(0.0, |n| n()) + slewed(&self.our_slews, t);
         let t_block = (block + self.our_base) / rate + noise;
         LocalMark {
             epoch: self.our_epoch,
@@ -259,9 +268,7 @@ impl Pair {
     fn frame(&mut self, t: f64) -> (FrameStamp, SourceLevelsFrame) {
         let index = (t + self.drift(t)) * f64::from(RATE) - self.their_base;
         let sample = index.round() as u64 + 1_000_000;
-        let slewed = self.slew.map_or(0.0, |(from, over, by)| {
-            by * ((t - from) / over).clamp(0.0, 1.0)
-        });
+        let slewed = slewed(self.slew.as_slice(), t) + slewed(&self.slews, t);
         let err = (self.noise)() + self.swing(t) + slewed;
         let stamp = FrameStamp {
             seq: (t * FPS as f64).round() as u64,
@@ -314,8 +321,10 @@ impl Pair {
             let arrive = t + 0.005;
             let now = self.at(arrive);
             let local = self.local(arrive);
-            self.feed
-                .frame(&stamp, Arc::new(f), Some(local), Some(PERIOD), now);
+            if !self.down(arrive) {
+                self.feed
+                    .frame(&stamp, Arc::new(f), Some(local), Some(PERIOD), now);
+            }
             if n % FPS == 0 {
                 let rep = self.feed.report(now);
                 check(&self.judge(&rep, arrive));
@@ -333,6 +342,10 @@ impl Pair {
         }
     }
 
+    fn down(&self, t: f64) -> bool {
+        self.link_down.iter().any(|(a, b)| (*a..*b).contains(&t))
+    }
+
     /// The report as `control::standing` judges it.
     fn judge(&mut self, r: &StandingReport, t: f64) -> Second {
         let onset = self.step.filter(|(from, _)| self.own_follows && t >= *from);
@@ -342,26 +355,53 @@ impl Pair {
             theirs.system = SystemClock::Unsynced { maxerror_us: 100 };
         }
         let ours = clocks(self.our_own_ppm);
-        let fed = Some(r).filter(|r| r.absent.is_none());
-        let e = || evidence_of(&ours, &theirs, r);
-        let bounds = e().feed.bounds();
-        let judged = judge(&e());
+        let down = self.down(t);
+        let fed = Some(r).filter(|r| r.absent.is_none() && !down);
+        let e = || {
+            let sides = Sides {
+                ours: (RigId(1), &ours),
+                theirs: (RigId(2), Some(&theirs)),
+                capture_stamps: true,
+                set_offset: None,
+                up: !down,
+            };
+            let absent = if down {
+                Some(CantTellReason::LinkDown)
+            } else {
+                r.absent.map(|_| CantTellReason::NoMarks)
+            };
+            evidence(sides, Some(r), absent)
+        };
         let shown = self.watch.update(
             e(),
             fed.and_then(|r| r.minutes),
             Duration::from_secs_f64(t),
             WallNs(1),
         );
+        // The judge as the watch read it: through the same withholding of the slow window.
+        let bounds = shown.feed.bounds();
+        let judged = judge(&Evidence {
+            feed: shown.feed,
+            ..e()
+        });
         Second {
             t,
             spread: r.spread,
             bounds,
             judged,
             long: r.long.map(|l| l.0),
-            slow: r.slow.map(|l| l.0),
+            slow: shown.feed.slow().map(|l| l.0),
             shown,
         }
     }
+}
+
+/// What `slews` (from s, over s, by s) have moved a system clock by at `t`, s.
+fn slewed(slews: &[(f64, f64, f64)], t: f64) -> f64 {
+    slews
+        .iter()
+        .map(|(from, over, by)| by * ((t - from) / over).clamp(0.0, 1.0))
+        .sum()
 }
 
 pub(crate) fn clocks(own_ppm: f64) -> Clocks {

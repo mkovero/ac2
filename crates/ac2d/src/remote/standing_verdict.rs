@@ -872,11 +872,15 @@ impl StandingWatch {
         }
         // Evidence that stops says nothing: what the slow window holds stands through it, and
         // only a new run, whose sample indices mean something new, lets it go unjudged.
-        let tells = matches!(raw, Raw::Agree | Raw::NotAgree);
+        // A report the judge cannot tell from begins a spell after which the window is
+        // withheld (`Feed::after`): it no longer counts from this report on. Evidence missing
+        // carries no figure, the window counting on.
+        let stop = matches!(raw, Raw::Stop(_));
         let slow_turned = if new_run {
             self.slow.restart()
         } else {
-            self.slow.step(e.feed.slow().filter(|_| tells), now)
+            let slow = e.feed.slow().filter(|_| !stop);
+            self.slow.step(slow, e.feed.slow_counts() && !stop, now)
         };
         let shown = self.slow.over(relation);
         let slow = shown != relation;

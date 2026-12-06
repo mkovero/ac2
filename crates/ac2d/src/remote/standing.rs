@@ -150,8 +150,10 @@ pub(crate) struct StandingReport {
     /// The cross-rig rate over the long and the short window: (ppm, span s).
     pub(crate) long: Option<(f64, f64)>,
     pub(crate) short: Option<(f64, f64)>,
-    /// Over the slow window, while it counts (see [`SLOW_SPANS_S`]).
+    /// Over the slow window, while it counts (see [`SLOW_SPANS_S`]) and marks feed it.
     pub(crate) slow: Option<(f64, f64)>,
+    /// Whether the slow window counts, fed now or not.
+    pub(crate) slow_full: bool,
     /// How long marks were paired, from the first since the windows (re)started or the last
     /// hole of over a minute, to the newest.
     pub(crate) marks_for: Option<Duration>,
@@ -429,6 +431,7 @@ impl StandingFeed {
             long: self.long.rate().filter(|_| fed).map(cross),
             short: self.short.rate().filter(|_| fed).map(cross),
             slow: slow.filter(|_| fed && self.slow_full).map(cross),
+            slow_full: self.slow_full,
             marks_for: self
                 .since
                 .zip(self.last_mark)
@@ -475,6 +478,7 @@ pub(crate) fn evidence<'a>(
         feed: Feed::Standing {
             spread: report.map_or_else(WindowSpread::unmeasured, |r| r.spread),
             slow: fed.and_then(|r| r.slow),
+            full: report.is_some_and(|r| r.slow_full),
         },
         streaming_for: fed.and_then(|r| r.marks_for),
         disagree: fed.and_then(|r| r.ahead),

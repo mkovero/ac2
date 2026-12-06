@@ -7,25 +7,27 @@
 //! minute by minute. So a slow figure beyond the rule shows *not locked* at once, in place of
 //! whatever the minutes show, and takes agreement away with it.
 //!
-//! It lets go only once the figure has read within the rule for a whole window: the marks
-//! behind it are then all new since it last read beyond. Any shorter time would be the same
-//! marks read again, since a level change Δ pulls the fit by 6a(1 − a)·Δ/600 for the whole
-//! time it crosses the window (`a`: the share of the window after it). A step of system time
-//! against a rate the window holds can take the figure under the rule for minutes; letting go
-//! then would show agreement on a pair still apart. Evidence that stops (a hole, marks or
-//! link gone, a spell the judge cannot tell from) says nothing either way: what is missing or
-//! untold shows as it is, the hold standing beneath it, which shows again as the judge can
-//! tell again and judges once the window counts again, still needing a whole window within
-//! to let go. Only a new run on either side lets go at once: its sample indices mean
-//! something new.
+//! It lets go only once the figure has read within the rule for over a whole window (see
+//! [`LEAVE_AFTER`]): the marks behind it are then all new since it last read beyond. Any shorter
+//! time would be the same marks read again, since a level change Δ pulls the fit by 6a(1 − a)·Δ/600
+//! for the whole time it crosses the window (`a`: the share of the window after it). A step of
+//! system time against a rate the window holds can take the figure under the rule for minutes;
+//! letting go then would show agreement on a pair still apart. Evidence that stops (a hole, marks
+//! or link gone, a spell the judge cannot tell from) says nothing either way: what is missing or
+//! untold shows as it is, the hold standing beneath it, which shows again as the judge can tell
+//! again and judges once the window counts again, still needing over a whole window within to let
+//! go. A second or two unread while the window still counts (marks or the link gone for less than a
+//! hole that cuts it) does not start that time again. Only a new run on either side lets go at
+//! once: its sample indices mean something new.
 //!
-//! While held, the figure shown is the slow window's current one, which may read within the
-//! rule until the window has been within it for its whole length.
+//! While held, the figure shown is the slow window's, moved in steps of [`FIGURE_STEP`] and
+//! standing still while the window does not count; it may read within the rule until the
+//! window has been within it for longer than its whole length.
 //!
 //! With a window's wait to let go, the slow verdict cannot change faster than once a window,
 //! so it needs no flap rule of its own, and it does not feed the minutes' one. A pair whose
 //! rate wanders across the rule shows *not locked* while the slow window reads beyond and for
-//! a window after: the intended reading, since every window of it held a rate past the rule.
+//! over a window after: the intended reading, since every window of it held a rate past the rule.
 //!
 //! The costs, as `standing_slow_tests` and `standing_hold_tests` measure them:
 //! - A rate that appears on a locked pair whose marks swing (with neither rig's own line
@@ -37,8 +39,17 @@
 //! - A rate on one rig only, against its own system clock, moves that rig's own line, which
 //!   takes agreement away at the next minute's close whatever the cross bounds.
 //! - A step of system time over about 800 µs on a locked pair reads beyond the rule on the
-//!   slow fit and shows *not locked* for its window: it costs a servo the time, not a wrong
-//!   agreement.
+//!   slow fit while it crosses the window and shows *not locked* until over a window after
+//!   (a 1 ms step: beyond from 167 s to 434 s after it, let go at 1045 s): it costs a servo
+//!   the time, not a wrong agreement.
+//! - A system clock that moves against a held rate for long enough pulls the slow fit within
+//!   the rule for over a window and lets the hold go on a pair still apart: on 3 ppm, a slew
+//!   of 1.5 ppm for 20 minutes lets go about 980 s into it and agreement shows for about
+//!   455 s, until the slew has left the window; two 1 ms steps of one sign five minutes apart
+//!   let go about 633 s after the first and agreement shows for about 200 s. Left so: system
+//!   clocks that slew by ppm for tens of minutes are themselves beyond what the cross rate
+//!   can be read through, and what speaks then is the own-line rule and the judge's reasons
+//!   about the system clocks.
 //! - A rate wandering about zero under the widened minutes' bound with a period under ten
 //!   minutes averages out of the slow fit and is not told by the cross rate.
 //! - Until the slow window counts, for ten minutes after a (re)start or after a hole long
@@ -52,9 +63,11 @@ use ac2_proto::units::Seconds;
 use super::peer_clock::{BOUND_PPM, SLOW_S};
 use super::standing_verdict::FIGURE_STEP;
 
-/// A whole slow window of reports within the rule: the marks behind the last of them were all
-/// taken after it last read beyond.
-const LEAVE_AFTER: Duration = Duration::from_secs(SLOW_S as u64);
+/// Over a whole slow window of reports within the rule: the marks behind the last of them were
+/// all taken after it last read beyond. Over, not equal: a single step of system time crossing
+/// the window pulls the fit toward zero for just under a window (2.1 ppm with a 1.6 ms step
+/// reads within for about 593 s), so a leave of exactly a window could end on that one step.
+const LEAVE_AFTER: Duration = Duration::from_secs(SLOW_S as u64 + 10);
 
 /// Whether the slow window's figure holds the shown relation *not locked*, and the figure
 /// shown with it.
@@ -93,29 +106,43 @@ impl SlowTurn {
 
 impl SlowHold {
     /// The slow window's figure (ppm, span s) at `now` (time since the daemon's start), given
-    /// only when the window counts and the judge can tell: whether it began or ended
-    /// holding. A report without it changes nothing held, but the time within starts again.
-    pub(crate) fn step(&mut self, slow: Option<(f64, f64)>, now: Duration) -> Option<SlowTurn> {
-        let Some(p) = slow.map(|(p, _)| hundredths(p)) else {
-            self.within_since = None;
+    /// when marks feed the window, it counts and the judge can tell; `counts`: the window
+    /// counts, fed this second or not. Whether it began or ended holding.
+    ///
+    /// The time within runs from the last report that read beyond or in which the window did
+    /// not count (a hole that cut it, a new run, a spell the judge could not tell from). A
+    /// report that only carries no figure while the window still counts (marks or the link
+    /// gone for a second or two, less than a hole that cuts it) leaves it running: the fit
+    /// moves by thousandths of a ppm a second, so a second unread hides no excursion.
+    pub(crate) fn step(
+        &mut self,
+        slow: Option<(f64, f64)>,
+        counts: bool,
+        now: Duration,
+    ) -> Option<SlowTurn> {
+        // The raw figure, as the judge compares it; the shown one in hundredths.
+        let Some(p) = slow.map(|(p, _)| p) else {
+            if !counts {
+                self.within_since = None;
+            }
             return None;
         };
         let Some(was) = self.held else {
             if p.abs() <= BOUND_PPM {
                 return None;
             }
-            self.held = Some(p);
+            self.held = Some(hundredths(p));
             self.within_since = None;
-            return Some(SlowTurn::Began(p));
+            return Some(SlowTurn::Began(hundredths(p)));
         };
         if p.abs() > BOUND_PPM {
             self.within_since = None;
         } else if now.saturating_sub(*self.within_since.get_or_insert(now)) >= LEAVE_AFTER {
             *self = Self::default();
-            return Some(SlowTurn::Ended(p));
+            return Some(SlowTurn::Ended(hundredths(p)));
         }
         if (p - was).abs() > FIGURE_STEP {
-            self.held = Some(p);
+            self.held = Some(hundredths(p));
         }
         None
     }
@@ -128,16 +155,17 @@ impl SlowHold {
     }
 
     /// The relation to show in place of `minutes`, the minutes' hold's: *not locked* while
-    /// held, in place of what the minutes made of the windows (agreement, measuring, their
-    /// own verdict). Evidence missing or a spell the judge cannot tell from (and nominal
-    /// rates apart, which are no rate) shows as it is, the hold standing beneath it.
+    /// held, in place of what the minutes made of the cross rate (agreement, measuring, their
+    /// cross-rate verdict, not steady). Evidence missing, a spell the judge cannot tell from,
+    /// nominal rates apart (no rate) and one rig's own line beyond the rule (not locked too,
+    /// and naming the rig) show as they are, the hold standing beneath them.
     pub(crate) fn over(&self, minutes: PeerRelation) -> PeerRelation {
         let as_is = match minutes {
             PeerRelation::CantTell { reason } => {
                 !matches!(reason, CantTellReason::NotSteady { .. })
             }
             PeerRelation::NotLocked { reason } => {
-                matches!(reason, NotLockedReason::OtherRate { .. })
+                !matches!(reason, NotLockedReason::CrossRate { .. })
             }
             _ => false,
         };

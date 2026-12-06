@@ -264,39 +264,75 @@ fn a_rate_wandering_across_the_rule_on_the_slow_window_is_not_locked_while_and_a
     });
 }
 
-/// The slow hold's own steps: it begins past the rule, holds its figure until it moves by
-/// more than [`FIGURE_STEP`], and lets go only after a whole window of reports within the
-/// rule; a report beyond, or one without the window, starts that time again without letting
-/// go. Only a new run lets go at once.
+/// The slow hold's own steps: it begins past the rule on the figure as the judge compares it,
+/// holds its figure until it moves by more than [`FIGURE_STEP`], and lets go only after
+/// [`LEAVE_AFTER`] of reports within the rule. A report beyond, or one in which the window does
+/// not count, starts that time again without letting go; one that only carries no figure
+/// while the window counts leaves it running. Only a new run lets go at once.
 #[test]
-fn the_slow_hold_lets_go_after_a_whole_window_within() {
+fn the_slow_hold_lets_go_after_over_a_whole_window_within() {
     let mut h = SlowHold::default();
     let at = Duration::from_secs;
     let fig = |p: f64| Some((p, SLOW_S));
-    let w = SLOW_S as u64;
-    assert_eq!(h.step(fig(2.0), at(0)), None);
-    assert_eq!(h.step(fig(2.31), at(1)), Some(SlowTurn::Began(2.31)));
-    assert_eq!(h.step(fig(3.2), at(2)), None);
-    assert_eq!(h.figure(), Some(2.31));
-    assert_eq!(h.step(fig(3.5), at(3)), None);
+    let w = LEAVE_AFTER.as_secs();
+    assert_eq!(h.step(fig(2.0), true, at(0)), None);
+    // Past the rule as the judge reads it, though it shows as 2.00.
+    assert_eq!(h.step(fig(2.003), true, at(1)), Some(SlowTurn::Began(2.0)));
+    assert_eq!(h.step(fig(2.9), true, at(2)), None);
+    assert_eq!(h.figure(), Some(2.0));
+    assert_eq!(h.step(fig(3.5), true, at(3)), None);
     assert_eq!(h.figure(), Some(3.5));
-    for (from, cut) in [(4, fig(2.01)), (4 + w, None)] {
+    for (from, cut) in [(4, (fig(2.01), true)), (4 + w, (None, false))] {
         for s in from..from + w - 1 {
-            assert_eq!(h.step(fig(1.0), at(s)), None, "{s}");
+            assert_eq!(h.step(fig(1.0), true, at(s)), None, "{s}");
         }
-        assert_eq!(h.step(cut, at(from + w - 1)), None);
+        assert_eq!(h.step(cut.0, cut.1, at(from + w - 1)), None);
     }
     let from = 4 + 2 * w;
     for s in from..from + w {
-        assert_eq!(h.step(fig(1.0), at(s)), None, "{s}");
+        // Seconds unread while the window counts do not start the time again.
+        let read = if s % 100 == 0 { None } else { fig(1.0) };
+        assert_eq!(h.step(read, true, at(s)), None, "{s}");
         assert_eq!(h.over(PeerRelation::Agree), not_locked_at(1.0), "{s}");
     }
-    assert_eq!(h.step(fig(1.0), at(from + w)), Some(SlowTurn::Ended(1.0)));
+    assert_eq!(
+        h.step(fig(1.0), true, at(from + w)),
+        Some(SlowTurn::Ended(1.0))
+    );
     assert_eq!(h.over(PeerRelation::Agree), PeerRelation::Agree);
     assert_eq!(h.restart(), None);
-    h.step(fig(-2.5), at(from + w + 1));
+    h.step(fig(-2.5), true, at(from + w + 1));
     assert_eq!(h.restart(), Some(SlowTurn::NewRun));
     assert_eq!(h.figure(), None);
+}
+
+/// What the slow hold shows over: the minutes' cross-rate readings, but not one rig's own
+/// line beyond the rule, nor evidence missing or untold.
+#[test]
+fn the_slow_hold_shows_over_the_minutes_cross_rate_only() {
+    let mut h = SlowHold::default();
+    h.step(Some((3.0, SLOW_S)), true, Duration::ZERO);
+    let own = PeerRelation::NotLocked {
+        reason: NotLockedReason::OwnClock {
+            rig: ac2_proto::units::RigId(2),
+            ppm: 2.5,
+        },
+    };
+    let minutes_rate = PeerRelation::NotLocked {
+        reason: NotLockedReason::CrossRate {
+            ppm: 3.0,
+            over: ac2_proto::units::Seconds(LONG_S),
+        },
+    };
+    let breaking = PeerRelation::CantTell {
+        reason: ac2_proto::model::CantTellReason::MarksKeepBreaking,
+    };
+    for shown_as_is in [own, breaking] {
+        assert_eq!(h.over(shown_as_is), shown_as_is);
+    }
+    for replaced in [PeerRelation::Agree, PeerRelation::Measuring, minutes_rate] {
+        assert_eq!(h.over(replaced), not_locked_at(3.0));
+    }
 }
 
 /// A locked pair whose marks swing 100 µs for 30 s hourly, an hour and a few minutes in, then

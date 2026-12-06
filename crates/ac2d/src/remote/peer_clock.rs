@@ -63,10 +63,13 @@ pub(crate) enum Feed {
     /// servo's re-acquire bounds (`track_spread`), not this judge's.
     Joined,
     /// The standing feed: its marks' spread, and its slow window's figure (ppm, span s) once
-    /// the window spans [`SLOW_S`] wholly after anything the judge could not tell from.
+    /// the window spans [`SLOW_S`] wholly after anything the judge could not tell from and
+    /// marks feed it now; `full`: the window itself spans that, whether or not marks feed it
+    /// this second.
     Standing {
         spread: WindowSpread,
         slow: Option<(f64, f64)>,
+        full: bool,
     },
 }
 
@@ -81,6 +84,12 @@ impl Feed {
                 long_ppm: rate_bound_ppm(BOUND_PPM, spread.long_s, LONG_S),
             },
         }
+    }
+
+    /// Whether the slow window counts: it spans its whole length wholly after anything the
+    /// judge could not tell from, though marks may not feed it this second.
+    pub(crate) fn slow_counts(self) -> bool {
+        matches!(self, Self::Standing { full: true, .. })
     }
 
     /// The slow window's figure, when it counts.
@@ -116,7 +125,11 @@ impl Feed {
             Self::Standing { spread, .. }
                 if stopped.is_some_and(|t| now.saturating_sub(t).as_secs_f64() < SLOW_S) =>
             {
-                Self::Standing { spread, slow: None }
+                Self::Standing {
+                    spread,
+                    slow: None,
+                    full: false,
+                }
             }
             other => other,
         }
@@ -131,7 +144,7 @@ impl Feed {
         );
         match self {
             Self::Joined => bounds,
-            Self::Standing { spread, slow } => {
+            Self::Standing { spread, slow, .. } => {
                 let slow = match slow {
                     Some(_) => format!("±{BOUND_PPM:.2} ppm over {SLOW_S:.0} s"),
                     None => format!(
@@ -502,6 +515,7 @@ mod tests {
         let feed = |slow: Option<f64>| Feed::Standing {
             spread,
             slow: slow.map(|p| (p, SLOW_S)),
+            full: slow.is_some(),
         };
         let bounds = feed(None).bounds();
         assert!(bounds.long_ppm > BOUND_PPM && bounds.short_ppm > SHORT_BOUND_PPM);
