@@ -134,6 +134,25 @@ pub fn rate_bound_ppm(base_ppm: f64, spread_s: f64, span_s: f64) -> f64 {
     base_ppm + LEVEL_RATE_FACTOR * STEP_SPREADS * spread_s / span_s * 1e6
 }
 
+/// The rate bound, ppm, of a slow window (minutes) spanning `span_s` seconds on a relation
+/// whose spread is `spread_s`: `base_ppm` plus the rate a level change of one spread can put
+/// on the window's least-squares fit, [`LEVEL_RATE_FACTOR`] · spread / span. Over minutes that
+/// tilt is a fraction of a ppm (0.36 ppm for a 144 µs swing over 600 s), so the bound stays
+/// near its base. [`STEP_SPREADS`] does not apply: its margin tells a step from a swing's peak
+/// among single stamps, while the level a swing holds reaches no further than the spread.
+///
+/// The cost is time. A rate R appearing inside a full window of span T reads, at fraction
+/// a = t / T of the span after its onset, R (3a² − 2a³) on the fitted slope (the
+/// least-squares slope of a ramp starting at the window's fraction 1 − a). The window is
+/// judged against a rate that follows the step too: a clock servo carries a small step mostly
+/// as phase at first and closes on its rate over a time of its own, g(t) of the step by
+/// time t. The step is told once R (3a² − 2a³ − g(t)) exceeds the bound, a few minutes after
+/// its onset for a step a few times the bound; one whose gap (3a² − 2a³ − g) never reaches
+/// bound / R in the span, the servo following it all the while, is never told.
+pub fn slow_rate_bound_ppm(base_ppm: f64, spread_s: f64, span_s: f64) -> f64 {
+    base_ppm + LEVEL_RATE_FACTOR * spread_s / span_s * 1e6
+}
+
 /// The stamp spread from one-second residuals (see the module documentation). Fixed size:
 /// nothing allocates after [`SpreadBlocks::new`], and reading the spread is a comparison, the
 /// closed blocks' largest figure kept as they close.
