@@ -104,7 +104,8 @@ fn a_silent_move_of_the_stamps_breaks_the_stream_once() {
         .filter(|l| l.contains("capture stamps moved"))
         .collect();
     assert_eq!(warned.len(), 1, "{log}");
-    println!("{}", warned[0]);
+    // The move's own line only: no capture discontinuity line beside it.
+    assert!(!log.contains("capture discontinuit"), "{log}");
     let w = warned[0];
     assert!(w.contains("WARN"), "{w}");
     assert!(w.contains("moved +23.35 ms against the frame count"), "{w}");

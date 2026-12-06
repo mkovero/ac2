@@ -14,16 +14,16 @@ use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use ac2_audio::BlockFlags;
-use ac2_core::stamp_spread::{Break, LocalLine, Second};
+use ac2_core::stamp_spread::{BLOCK_S, Break, KEPT_BLOCKS, LocalLine, SPREAD_CEILING_S, Second};
 
 use super::Block;
 
 /// Discontinuity warnings at most this often; the rest are counted into a summary.
 const DISCONTINUITY_WARN_EVERY: Duration = Duration::from_secs(10);
 
-/// Seconds passed over at once are given to the spread's blocks at most this many: past four
-/// hours every block is forgotten anyway.
-const SKIP_CAP_S: u64 = 4 * 3_600;
+/// Seconds passed over at once are given to the spread's blocks at most this many: past the
+/// spread's memory every block is forgotten anyway.
+const SKIP_CAP_S: u64 = (KEPT_BLOCKS * BLOCK_S) as u64;
 
 /// Rate-limited capture discontinuity warnings: a misbehaving device can break continuity
 /// on every block, and a warning each time would flood the log.
@@ -169,7 +169,13 @@ impl OwnStamps {
     fn spread_text(&self) -> String {
         let (s, measured) = self.local.spread();
         let us = s * 1e6;
-        if measured {
+        let scatter = self.local.scatter_s();
+        if scatter > SPREAD_CEILING_S {
+            format!(
+                "stamps scatter ±{:.0} µs, beyond what breaks can be told through; spread held at ±{us:.0} µs",
+                scatter * 1e6
+            )
+        } else if measured {
             format!("measured spread ±{us:.0} µs")
         } else {
             format!("spread not yet measured, taken as ±{us:.0} µs")
@@ -236,13 +242,17 @@ impl Breaks {
     }
 
     /// A popped block, before anything else sees it: flagged if the stamps moved, counted
-    /// and warned of if it breaks continuity.
+    /// if it breaks continuity, and warned of if the backend flagged it (a move of the stamps
+    /// has its own line, which says more).
     pub(crate) fn block(&mut self, now: Instant, b: &mut Block) {
+        let flagged = b.flags.breaks_continuity();
         if let Some(o) = &mut self.own {
             o.block(b);
         }
-        if b.flags.breaks_continuity() {
+        if flagged {
             self.gaps.observe(now, b.start_sample, b.flags);
+        }
+        if b.flags.breaks_continuity() {
             self.count += 1;
         }
     }
