@@ -60,6 +60,7 @@ fn split(before: &[(f64, bool, f64)], step: [(f64, f64, bool); 4]) -> Split {
     let stamps = StepStamps {
         against: kept.map(|k| k.and_then(|k| k.judged)),
         kept,
+        spread: None,
     };
     p.split(&stamps)
 }

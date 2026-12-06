@@ -8,12 +8,14 @@ use crate::remote::track::{MapsOut, STEP_OF, Split};
 /// 300 µs, in ns.
 const MOVE_NS: i64 = 300_000;
 
-/// A pair tracked until engaged (its seconds fed since the start: more than the parts'
+/// A pair tracked until engaged, its step rule on the gate alone (its seconds fed since the start: more than the parts'
 /// lines are fitted on), then `moved` for `secs` seconds from a whole second of this rig's
 /// (`secs` 0: from then on); the step's split, and the pair run 20 s into its hold.
 fn split_of(moved: impl FnOnce(&mut Pair, Range<u64>), secs: u64) -> (Split, Pair) {
     let mut p = Pair::new(7.0);
     p.track();
+    // The step's split is under test, not the bound it is told by.
+    p.joiner.rigs[0].track.gate_only();
     p.engage(100.0);
     let from = (p.next / u64::from(RATE) + 2) * u64::from(RATE);
     let to = if secs == 0 {

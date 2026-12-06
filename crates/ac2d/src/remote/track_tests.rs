@@ -25,8 +25,11 @@ pub(in crate::remote) struct Sim {
 }
 
 impl Sim {
+    /// The step rule judges against the servo's gate alone: the relation's spread pinned
+    /// under it, as on a relation whose stamps reach no further than the noise model.
     fn new(ppm: f64, frames: u32) -> Self {
         let mut t = RigTrack::new(RATE, "far (2)".to_owned());
+        t.gate_only();
         assert!(t.start(0, 0));
         Self {
             t,

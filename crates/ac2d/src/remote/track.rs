@@ -25,6 +25,9 @@ use journal::{HoldTally, StepStamps};
 #[path = "track_step.rs"]
 mod step_watch;
 use step_watch::StepWatch;
+#[path = "track_spread.rs"]
+mod spread;
+use spread::RelationSpread;
 #[path = "track_parts.rs"]
 mod parts;
 use parts::Parts;
@@ -320,6 +323,8 @@ pub(crate) struct RigTrack {
     fast_run: u32,
     /// The step rule's window and the line it judges a run against.
     watch: StepWatch,
+    /// How far the relation's own stamps reach: the step rule's bound.
+    spread: RelationSpread,
     /// The last step, for the fan-out's trace of this rig's block stamps.
     trip: Option<TripNote>,
     /// Stamps are set aside until this rig's index: a step of system time is still in a
@@ -389,6 +394,7 @@ impl RigTrack {
             clear_run: 0,
             fast_run: 0,
             watch: StepWatch::default(),
+            spread: RelationSpread::new(),
             trip: None,
             step_hold: None,
             stepped: false,
@@ -476,6 +482,10 @@ impl RigTrack {
         self.clear_run = 0;
         self.fast_run = 0;
         self.watch = StepWatch::default();
+        // A new stream: the spread starts over. A full or phase reset within a stream (a
+        // re-acquire, a step's hold, a gap or break) keeps it: the same capture paths stamp
+        // on, and the settled servo's recovery is kept out of it by `spread`.
+        self.spread.reset();
         self.parts.clear();
         self.step_hold = None;
         self.stepped = false;
@@ -665,9 +675,12 @@ impl RigTrack {
             return;
         };
         let index = s.reach().round().max(0.0) as u64;
-        let (beyond, step) = self
-            .watch
-            .feed(servo, stamped, at, index, self.acquired_since_reset);
+        let spread = self.spread.spread();
+        let (beyond, step, taken) =
+            (self.watch).feed(servo, stamped, at, index, self.acquired_since_reset, spread);
+        let status = servo.status(media_of_index(latest, self.rate));
+        let taken = taken.filter(|_| step.is_none());
+        (self.spread).second(index, self.rate, taken, &status, &self.who);
         self.parts.fed(m, beyond);
         self.last_stamp_at = Some(index);
         if let Some(found) = step {
@@ -686,7 +699,6 @@ impl RigTrack {
             self.step(latest, found.stamps, split, found.outliers_from);
             return;
         }
-        let status = servo.status(media_of_index(latest, self.rate));
         let Some(rate_ppm) = status.rate_ppm.filter(|_| status.mode != Mode::Acquiring) else {
             return;
         };
