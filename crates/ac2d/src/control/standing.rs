@@ -74,6 +74,7 @@ impl Control {
                         .is_none_or(|s| s.capture_stamps),
                 long: fed.and_then(|r| r.long),
                 short: fed.and_then(|r| r.short),
+                slow: fed.and_then(|r| r.slow),
                 bounds: CrossBounds::widened(
                     report.map_or_else(WindowSpread::unmeasured, |r| r.spread),
                 ),

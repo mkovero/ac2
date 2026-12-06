@@ -714,6 +714,7 @@ impl Control {
                         .is_some_and(|rt| capture_stamps(rt.open.backend)),
                 long: report.and_then(|x| x.long),
                 short: report.and_then(|x| x.short),
+                slow: None,
                 // The joined feed's windows keep the rule unwidened: the tracked relation's
                 // spread widens its servo's re-acquire bounds, not this judge's.
                 bounds: CrossBounds::FIXED,

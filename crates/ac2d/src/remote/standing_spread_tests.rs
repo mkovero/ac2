@@ -8,14 +8,14 @@ use ac2_proto::frame::{
     FrameStamp, LevelsMark, ProtectionFlags, SourceLevelsFrame, SourceLevelsMeta,
 };
 use ac2_proto::model::{
-    Ballistic, CantTellReason, ClockBasis, Clocks, DeviceClock, DeviceId, NotLockedReason,
-    PeerRelation, SampleClock, SystemClock,
+    Ballistic, ClockBasis, Clocks, DeviceClock, DeviceId, NotLockedReason, PeerRelation,
+    SampleClock, SystemClock,
 };
-use ac2_proto::units::{DaemonIncarnation, Rev, RigId, SampleIndex, Seconds, StreamEpoch, WallNs};
+use ac2_proto::units::{DaemonIncarnation, Rev, SampleIndex, Seconds, StreamEpoch, WallNs};
 
-use super::super::peer_clock::{CrossBounds, Evidence, judge};
+use super::super::peer_clock::{CrossBounds, judge};
 use super::super::stamp_noise::StampNoise;
-use super::super::standing::{LocalMark, StandingFeed, StandingReport};
+use super::super::standing::{LocalMark, StandingFeed, StandingReport, evidence_of};
 use super::super::standing_verdict::{Shown, StandingWatch};
 use super::*;
 
@@ -60,6 +60,10 @@ struct Pair {
     swings: Vec<(f64, f64)>,
     rng: Rng,
     epoch: StreamEpoch,
+    /// The other rig's own sample clock against its system clock, as it states it, ppm.
+    own_ppm: f64,
+    /// A slew of the other rig's system clock: from s, over s, by s.
+    slew: Option<(f64, f64, f64)>,
     feed: StandingFeed,
     watch: StandingWatch,
 }
@@ -72,6 +76,7 @@ struct Second {
     bounds: CrossBounds,
     judged: PeerRelation,
     long: Option<f64>,
+    slow: Option<f64>,
     shown: Shown,
 }
 
@@ -101,6 +106,8 @@ impl Pair {
             swings: Vec::new(),
             rng: Rng::new(seed),
             epoch: StreamEpoch(1),
+            own_ppm: 0.0,
+            slew: None,
             feed: StandingFeed::new(),
             watch: StandingWatch::new(),
         }
@@ -164,7 +171,10 @@ impl Pair {
 
     fn frame(&mut self, t: f64) -> (FrameStamp, SourceLevelsFrame) {
         let sample = ((t + self.drift(t)) * f64::from(RATE)).round() as u64 + 1_000_000;
-        let err = (self.noise)() + self.swing(t);
+        let slewed = self.slew.map_or(0.0, |(from, over, by)| {
+            by * ((t - from) / over).clamp(0.0, 1.0)
+        });
+        let err = (self.noise)() + self.swing(t) + slewed;
         let stamp = FrameStamp {
             seq: (t * FPS as f64).round() as u64,
             audio_sample: SampleIndex(sample),
@@ -227,25 +237,10 @@ impl Pair {
 
     /// The report as `control::standing` judges it.
     fn judge(&mut self, r: &StandingReport, t: f64) -> Second {
-        let (ours, theirs) = (clocks(), clocks());
+        let (ours, theirs) = (clocks(0.0), clocks(self.own_ppm));
         let fed = Some(r).filter(|r| r.absent.is_none());
         let bounds = CrossBounds::widened(r.spread);
-        let e = || Evidence {
-            ours: (RigId(1), &ours),
-            theirs: (RigId(2), Some(&theirs)),
-            capture_stamps: true,
-            long: fed.and_then(|r| r.long),
-            short: fed.and_then(|r| r.short),
-            bounds,
-            streaming_for: fed.and_then(|r| r.marks_for),
-            disagree: None,
-            agree_again: false,
-            late: None,
-            absent: CantTellReason::NoMarks,
-            other_rate: None,
-            track: None,
-            sent: false,
-        };
+        let e = || evidence_of(&ours, &theirs, r, bounds);
         let judged = judge(&e());
         let shown = self.watch.update(
             e(),
@@ -259,19 +254,20 @@ impl Pair {
             bounds,
             judged,
             long: r.long.map(|l| l.0),
+            slow: r.slow.map(|l| l.0),
             shown,
         }
     }
 }
 
-fn clocks() -> Clocks {
+fn clocks(own_ppm: f64) -> Clocks {
     Clocks {
         system: SystemClock::Synced { maxerror_us: 100 },
         rtc: ac2_proto::model::RtcState::NotRead,
         capture: Some(DeviceClock {
             device: DeviceId("fake".into()),
             rate: SampleClock::Measured {
-                ppm: 0.0,
+                ppm: own_ppm,
                 span: Seconds(60.0),
                 against: ClockBasis::SystemClock,
             },
@@ -315,7 +311,7 @@ struct Seen {
 }
 
 /// A locked pair whose marks swing by `level_s` for 30 s once an hour, over a day: the judge
-/// never calls the swings a cross rate, no count ever starts, and once the spread is measured
+/// never calls the swings a cross rate over any of the three windows, no count ever starts, and once the spread is measured
 /// and its first minute closed agreement stays shown every second.
 fn locked_through_a_day(seed: u64, level_s: f64) -> Seen {
     let mut p = Pair::new(seed, 0.0).swinging(level_s, 30.0);
@@ -353,7 +349,7 @@ fn locked_through_a_day(seed: u64, level_s: f64) -> Seen {
 }
 
 #[test]
-fn a_locked_pair_whose_marks_swing_100_us_hourly_keeps_agreement_for_a_day() {
+fn slow_a_locked_pair_whose_marks_swing_100_us_hourly_keeps_agreement_for_a_day() {
     each_seed(|seed| {
         let seen = locked_through_a_day(seed, 100e-6);
         // The spread is measured within the blocks' first hours of marks.
@@ -374,11 +370,15 @@ fn a_locked_pair_whose_marks_swing_100_us_hourly_keeps_agreement_for_a_day() {
             (4.5..7.0).contains(&bounds.long_ppm) && (6.5..10.5).contains(&bounds.short_ppm),
             "seed {seed}: {bounds:?}"
         );
+        assert!(
+            (2.2..2.6).contains(&bounds.slow_ppm),
+            "seed {seed}: {bounds:?}"
+        );
     });
 }
 
 #[test]
-fn a_locked_pair_whose_marks_swing_144_us_hourly_keeps_agreement_for_a_day() {
+fn slow_a_locked_pair_whose_marks_swing_144_us_hourly_keeps_agreement_for_a_day() {
     each_seed(|seed| {
         let seen = locked_through_a_day(seed, 144e-6);
         let (spread, bounds) = seen.last;
@@ -388,6 +388,11 @@ fn a_locked_pair_whose_marks_swing_144_us_hourly_keeps_agreement_for_a_day() {
         );
         assert!(
             (5.5..9.0).contains(&bounds.long_ppm) && (8.0..13.0).contains(&bounds.short_ppm),
+            "seed {seed}: {bounds:?}"
+        );
+        // Over ten minutes the widening is a tenth: rates beyond about 2.5 ppm are told.
+        assert!(
+            (2.3..2.7).contains(&bounds.slow_ppm),
             "seed {seed}: {bounds:?}"
         );
     });
@@ -434,12 +439,11 @@ fn unlocked(p: Pair, seed: u64, share: f64) -> CrossBounds {
     last.unwrap()
 }
 
-/// What a relation's bounds let the hold tell: a rate difference beyond the long window's
-/// bound in every minute. On marks that swing 100 µs hourly the bound reads about 6 ppm over
-/// the hours the spread remembers, so 9 ppm is told and held; 5 ppm and 3 ppm lie within it
-/// and are not told (the swing itself tilts a minute's fit by up to 2.5 ppm, so no bound that
-/// lets it pass can tell them by the minute). 144 µs swings read about 7.3 ppm: 12 ppm is
-/// told, its swing minutes dropping to *not steady* now and then.
+/// Rates well beyond the minutes' widened bounds: on marks that swing 100 µs hourly the long
+/// window's bound reads about 6 ppm over the hours the spread remembers, 144 µs swings about
+/// 7.3 ppm (the swing itself tilts a minute's fit by up to 2.5 and 3.6 ppm). 9 and 12 ppm are
+/// never shown agreeing and are held *not locked*; what lies within those bounds the slow
+/// window tells (`the_slow_window_tells_3_and_5_ppm_on_swinging_marks`).
 #[test]
 fn an_unlocked_pair_on_swinging_marks_is_never_shown_agreeing_and_is_told_beyond_the_bound() {
     each_seed(|seed| {
@@ -452,8 +456,8 @@ fn an_unlocked_pair_on_swinging_marks_is_never_shown_agreeing_and_is_told_beyond
 
 /// A quiet relation: marks scattering 4 µs a second about their course, the spread reading
 /// about 19 µs (the 99th percentile of their residuals, the largest of the blocks). The bounds
-/// widen to about 3.2 ppm over a minute and 4.8 ppm over 40 s: 5 ppm is told within the hold's
-/// minutes of the spread being measured, 3 ppm lies within the rule.
+/// widen to about 3.2 ppm over a minute and 4.8 ppm over 40 s, and to about 2.1 ppm over the
+/// slow window's ten minutes, which tells 5 ppm once it fills and anything past about 2.2 ppm.
 #[test]
 fn a_quiet_relation_keeps_bounds_near_the_rule_and_tells_5_ppm() {
     each_seed(|seed| {
@@ -464,7 +468,7 @@ fn a_quiet_relation_keeps_bounds_near_the_rule_and_tells_5_ppm() {
             bounds.long_ppm < 3.3 && bounds.short_ppm < 4.9,
             "{bounds:?}"
         );
-        assert!(bounds.long_ppm > 3.0, "3 ppm would be told: {bounds:?}");
+        assert!(bounds.slow_ppm < 2.2, "{bounds:?}");
     });
 }
 
@@ -593,11 +597,11 @@ fn a_break_starts_the_line_again_and_its_move_is_not_spread() {
             let mut rng = Rng::new(seed);
             let mut m = MarkSpread::new();
             marks(&mut m, t0, (0.0, 2.0 * HOUR, 0.0), 0.0, &mut rng, false);
-            let quiet = m.windows(60.0, 40.0);
+            let quiet = m.windows(60.0, 40.0, 600.0);
             // A 2 ms move after five seconds of marks missing.
             let at = 2.0 * HOUR + 5.0;
             marks(&mut m, t0, (at, 3.0 * HOUR, 0.0), 2e-3, &mut rng, broke);
-            (quiet, m.windows(60.0, 40.0))
+            (quiet, m.windows(60.0, 40.0, 600.0))
         };
         let (quiet, broken) = spread_after(true);
         assert!(quiet.measured && broken.measured, "seed {seed}");
@@ -623,12 +627,12 @@ fn a_new_run_keeps_the_blocks_and_starts_the_line_again() {
         let mut rng = Rng::new(seed);
         let mut m = MarkSpread::new();
         marks(&mut m, t0, (0.0, 2.0 * HOUR, 0.0), 0.0, &mut rng, false);
-        let before = m.windows(60.0, 40.0);
+        let before = m.windows(60.0, 40.0, 600.0);
         m.restart();
         // The new run's sample index starts again from zero a minute later.
         let t1 = 2.0 * HOUR + 60.0;
         marks(&mut m, t0, (t1, t1 + 600.0, t1), 0.0, &mut rng, false);
-        let after = m.windows(60.0, 40.0);
+        let after = m.windows(60.0, 40.0, 600.0);
         assert!(after.measured, "seed {seed}");
         assert!(
             after.long_s < 2.0 * before.long_s,
@@ -650,14 +654,14 @@ fn the_windows_read_the_spread_from_before_a_rate_difference_began() {
         // Mid-block: the open block's figure counts from its first minute.
         let at = 2.0 * HOUR + 300.0;
         marks(&mut m, t0, (0.0, at, 0.0), 0.0, &mut rng, false);
-        let quiet = m.windows(60.0, 40.0);
+        let quiet = m.windows(60.0, 40.0, 600.0);
         let rate = |t: f64| -30e-6 * (t - at).max(0.0);
         let mut grew: f64 = 0.0;
         for k in 0..60 {
             let from = at + f64::from(k);
             marks_at(&mut m, t0, (from, from + 1.0, 0.0), rate, &mut rng, false);
             grew = grew.max(m.now_s());
-            let w = m.windows(60.0, 40.0);
+            let w = m.windows(60.0, 40.0, 600.0);
             assert!(
                 w.long_s <= quiet.long_s,
                 "seed {seed} at {k} s: {w:?}, {quiet:?}"
@@ -668,4 +672,125 @@ fn the_windows_read_the_spread_from_before_a_rate_difference_began() {
         }
         assert!(grew > 3.0 * quiet.long_s, "seed {seed}: {grew}, {quiet:?}");
     }
+}
+
+/// The slow window tells what the minutes cannot on swinging marks. An unlocked pair 3 or
+/// 5 ppm apart, its marks swinging 100 µs for 30 s hourly: the slow window fills ten minutes
+/// after the first marks and its bound (the start value's, about 2.9 ppm, until the spread is
+/// measured; about 2.4 ppm after) tells both, *not locked* from then on. Before it fills, the
+/// windows beyond the unwidened rule are not agreement while the spread is unmeasured; a
+/// 60 s fit's noise brings a 3 ppm pair under it now and then, so agreement shows for up to
+/// about 80 s of those first ten minutes (5 ppm: never). Once the spread is measured the
+/// minutes' bound is about 6 ppm: after a reopen a 3 or 5 ppm pair shows agreement from its
+/// first minute until the slow window fills, up to nine minutes, and *not locked* from ten.
+/// 2.7 ppm is told the same way once the spread is measured.
+#[test]
+fn the_slow_window_tells_3_and_5_ppm_on_swinging_marks() {
+    each_seed(|seed| {
+        for ppm in [3.0, -5.0] {
+            let mut p = Pair::new(seed, ppm).swinging(100e-6, 30.0);
+            let mut agree = 0u32;
+            let mut bounds = None;
+            p.run(0.0, 2.0 * HOUR, |s| {
+                let not_locked = matches!(s.shown.relation, PeerRelation::NotLocked { .. });
+                agree += u32::from(s.shown.relation == PeerRelation::Agree);
+                if s.t > 600.0 + 2.0 {
+                    assert!(
+                        not_locked,
+                        "seed {seed}, {ppm} ppm at {} s: {:?}",
+                        s.t, s.slow
+                    );
+                }
+                bounds = Some(s.bounds);
+            });
+            let bounds = bounds.unwrap();
+            assert!(agree <= 120, "seed {seed}, {ppm} ppm: agreement {agree} s");
+            assert!(
+                (2.2..2.6).contains(&bounds.slow_ppm),
+                "seed {seed}: {bounds:?}"
+            );
+            // The other rig's stream reopens: every window starts again.
+            p.epoch = StreamEpoch(2);
+            let t = 2.0 * HOUR + 30.0;
+            let mut agree_until = None;
+            p.run(t, t + 1800.0, |s| {
+                if s.shown.relation == PeerRelation::Agree {
+                    agree_until = Some(s.t - t);
+                }
+                if s.t - t > 600.0 + 2.0 {
+                    assert!(
+                        matches!(s.shown.relation, PeerRelation::NotLocked { .. }),
+                        "seed {seed}, {ppm} ppm, {} s after the reopen",
+                        s.t - t
+                    );
+                }
+            });
+            assert!(agree_until.is_none_or(|a| a < 600.0), "{agree_until:?}");
+        }
+    });
+}
+
+/// A slew of a quiet pair's system clock, 100 µs moved over one minute as chrony corrects an
+/// offset: the minutes read it as under 2 ppm and the slow window as a fraction of that, so
+/// the relation stays agreeing and nothing calls it a rate.
+#[test]
+fn a_slew_on_a_quiet_locked_pair_is_not_a_rate() {
+    each_seed(|seed| {
+        let mut p = Pair::quiet(seed, 0.0, 4e-6);
+        let at = 1.5 * HOUR;
+        p.slew = Some((at, 60.0, 100e-6));
+        p.run(0.0, 2.5 * HOUR, |s| {
+            assert!(
+                !cross_rate(&s.judged),
+                "seed {seed} at {} s: {:?}",
+                s.t,
+                s.slow
+            );
+            if s.spread.measured && s.t > HOUR + 60.0 {
+                assert_eq!(
+                    s.shown.relation,
+                    PeerRelation::Agree,
+                    "seed {seed} at {} s",
+                    s.t
+                );
+            }
+            if s.t > at + 600.0 {
+                assert!(s.slow.unwrap().abs() < 0.5, "seed {seed}: {:?}", s.slow);
+            }
+        });
+    });
+}
+
+/// The safety net under every cross-rig bound: an interface 5 ppm off its own host's system
+/// clock is *not locked* by its own line, however wide the swings make the cross-rig bounds
+/// (with none between the rigs' sample clocks themselves).
+#[test]
+fn an_interface_off_its_own_system_clock_is_not_locked_whatever_the_cross_bounds() {
+    each_seed(|seed| {
+        let mut p = Pair::new(seed, 0.0).swinging(144e-6, 30.0);
+        p.own_ppm = 5.0;
+        let mut own = None;
+        p.run(0.0, 1800.0, |s| {
+            let reason = match s.judged {
+                PeerRelation::NotLocked { reason } => Some(reason),
+                _ => None,
+            };
+            if s.t > 61.0 {
+                assert!(
+                    matches!(reason, Some(NotLockedReason::OwnClock { .. })),
+                    "seed {seed} at {} s: {:?}",
+                    s.t,
+                    s.judged
+                );
+            }
+            if let PeerRelation::NotLocked {
+                reason: NotLockedReason::OwnClock { .. },
+            } = s.shown.relation
+            {
+                own.get_or_insert(s.t);
+            }
+        });
+        // The lines are judged by the ten-minute rule, unwidened.
+        assert!(own.unwrap() < 900.0, "seed {seed}: {own:?}");
+    });
 }

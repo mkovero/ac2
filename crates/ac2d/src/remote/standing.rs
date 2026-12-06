@@ -31,6 +31,7 @@ use ac2_proto::frame::{FrameStamp, SourceLevelsFrame};
 use ac2_proto::units::{DaemonIncarnation, StreamEpoch};
 
 use super::join::{CROSS_LONG_S, CROSS_SHORT_S, CROSS_STEP_S};
+use super::peer_clock::SLOW_S;
 use super::standing_spread::{MarkSpread, WindowSpread};
 use crate::jobs::meters::source_period;
 
@@ -52,6 +53,12 @@ pub(crate) const LAPSED: Duration = Duration::from_secs(2);
 const HOLE_S: f64 = 2.0;
 /// A hole this long, s, is a whole minute missing.
 const LONG_HOLE_S: f64 = 60.0;
+/// A point a half-second in the slow window: its slope's error falls with the span, so a
+/// coarser step than the minute's loses nothing, and the store stays the minute's size.
+const SLOW_STEP_S: f64 = 0.5;
+/// The slow window counts only once its fit spans this much: a window a hole cut into spans
+/// less until the hole has passed out of it, so a hole starts it again as the others.
+const SLOW_SPANS_S: f64 = SLOW_S - 2.0 * SLOW_STEP_S;
 /// A mark's age says something about the system clocks only when it holds this long: transit
 /// and credit only ever add age, so the least age over it bounds the late side, and one
 /// stamp's jitter must not read as a clock ahead, so the greatest bounds the early side.
@@ -135,6 +142,8 @@ pub(crate) struct StandingReport {
     /// The cross-rig rate over the long and the short window: (ppm, span s).
     pub(crate) long: Option<(f64, f64)>,
     pub(crate) short: Option<(f64, f64)>,
+    /// Over the slow window, once it spans [`SLOW_SPANS_S`].
+    pub(crate) slow: Option<(f64, f64)>,
     /// How long marks were paired, from the first since the windows (re)started or the last
     /// hole of over a minute, to the newest.
     pub(crate) marks_for: Option<Duration>,
@@ -165,6 +174,7 @@ type Run = (DaemonIncarnation, StreamEpoch, StreamEpoch);
 pub(crate) struct StandingFeed {
     long: RateWindow,
     short: RateWindow,
+    slow: RateWindow,
     run: Option<Run>,
     rate: u32,
     since: Option<Instant>,
@@ -201,6 +211,7 @@ impl StandingFeed {
         Self {
             long: RateWindow::new(1.0, CROSS_LONG_S, CROSS_STEP_S),
             short: RateWindow::new(1.0, CROSS_SHORT_S, CROSS_STEP_S),
+            slow: RateWindow::new(1.0, SLOW_S, SLOW_STEP_S),
             run: None,
             rate: 0,
             since: None,
@@ -233,6 +244,7 @@ impl StandingFeed {
         let r = f64::from(rate);
         self.long = RateWindow::new(r, CROSS_LONG_S, CROSS_STEP_S);
         self.short = RateWindow::new(r, CROSS_SHORT_S, CROSS_STEP_S);
+        self.slow = RateWindow::new(r, SLOW_S, SLOW_STEP_S);
         self.run = Some(run);
         self.rate = rate;
         self.since = None;
@@ -331,6 +343,7 @@ impl StandingFeed {
         let ns = (at * 1e9 / rate) as u64;
         self.long.push(mark.sample.0, ns, broke);
         self.short.push(mark.sample.0, ns, broke);
+        self.slow.push(mark.sample.0, ns, broke);
         self.spread.mark(mark.sample.0, ns, local.rate, broke, now);
         self.since.get_or_insert(now);
         self.last_mark = Some(now);
@@ -397,6 +410,11 @@ impl StandingFeed {
         StandingReport {
             long: self.long.rate().filter(|_| fed).map(cross),
             short: self.short.rate().filter(|_| fed).map(cross),
+            slow: self
+                .slow
+                .rate()
+                .filter(|r| fed && r.span_s >= SLOW_SPANS_S)
+                .map(cross),
             marks_for: self
                 .since
                 .zip(self.last_mark)
@@ -410,8 +428,37 @@ impl StandingFeed {
             absent,
             other_rate: self.other_rate.filter(|_| fresh(self.last_frame)),
             levels: self.levels.clone().filter(|_| fresh(self.last_frame)),
-            spread: self.spread.windows(CROSS_LONG_S, CROSS_SHORT_S),
+            spread: self.spread.windows(CROSS_LONG_S, CROSS_SHORT_S, SLOW_S),
         }
+    }
+}
+
+/// The evidence of report `r` as the control thread builds it, with both rigs' clocks, no link
+/// offset set and the cross-rate windows judged by `bounds`.
+#[cfg(test)]
+pub(crate) fn evidence_of<'a>(
+    ours: &'a ac2_proto::model::Clocks,
+    theirs: &'a ac2_proto::model::Clocks,
+    r: &StandingReport,
+    bounds: super::peer_clock::CrossBounds,
+) -> super::peer_clock::Evidence<'a> {
+    let fed = Some(r).filter(|r| r.absent.is_none());
+    super::peer_clock::Evidence {
+        ours: (ac2_proto::units::RigId(1), ours),
+        theirs: (ac2_proto::units::RigId(2), Some(theirs)),
+        capture_stamps: true,
+        long: fed.and_then(|r| r.long),
+        short: fed.and_then(|r| r.short),
+        slow: fed.and_then(|r| r.slow),
+        bounds,
+        streaming_for: fed.and_then(|r| r.marks_for),
+        disagree: fed.and_then(|r| r.ahead),
+        agree_again: false,
+        late: fed.and_then(|r| super::standing_verdict::late(r, None)),
+        absent: ac2_proto::model::CantTellReason::NoMarks,
+        other_rate: r.other_rate,
+        track: None,
+        sent: false,
     }
 }
 

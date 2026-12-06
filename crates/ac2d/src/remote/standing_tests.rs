@@ -8,9 +8,7 @@ use ac2_proto::model::{
 use ac2_proto::units::{Rev, RigId, SampleIndex, Seconds, WallNs};
 
 use super::super::peer_clock::{CrossBounds, Evidence};
-use super::super::standing_verdict::{
-    HOLD_MINUTES, LINE_SETTLED, Reading, Shown, StandingWatch, late,
-};
+use super::super::standing_verdict::{HOLD_MINUTES, LINE_SETTLED, Reading, Shown, StandingWatch};
 use super::*;
 
 const RATE: u32 = 48_000;
@@ -191,21 +189,10 @@ impl Rigs {
         }
         let ours = clocks(0.0);
         let fed = Some(r).filter(|r| r.absent.is_none());
+        // The minutes alone, unwidened: these tests are of the hold.
         let e = Evidence {
-            ours: (RigId(1), &ours),
-            theirs: (RigId(2), Some(&theirs)),
-            capture_stamps: true,
-            long: fed.and_then(|r| r.long),
-            short: fed.and_then(|r| r.short),
-            bounds: CrossBounds::FIXED,
-            streaming_for: fed.and_then(|r| r.marks_for),
-            disagree: fed.and_then(|r| r.ahead),
-            agree_again: false,
-            late: fed.and_then(|r| late(r, None)),
-            absent: CantTellReason::NoMarks,
-            other_rate: r.other_rate,
-            track: None,
-            sent: false,
+            slow: None,
+            ..evidence_of(&ours, &theirs, r, CrossBounds::FIXED)
         };
         self.watch.update(
             e,
@@ -926,6 +913,7 @@ fn the_marks_counted_begin_again_after_a_spell_the_judge_cannot_tell_from() {
             capture_stamps: true,
             long: Some((0.1, 60.0)),
             short: Some((0.1, 40.0)),
+            slow: None,
             bounds: CrossBounds::FIXED,
             streaming_for: Some(s(t)),
             disagree: None,

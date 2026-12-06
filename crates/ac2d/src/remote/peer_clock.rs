@@ -31,6 +31,11 @@ pub(crate) const BOUND_PPM: f64 = 2.0;
 pub(crate) const SHORT_BOUND_PPM: f64 = 3.0;
 pub(crate) const LONG_S: f64 = 60.0;
 pub(crate) const SHORT_S: f64 = 40.0;
+/// The standing feed's slow window, s. A level change Δ tilts a fit by at most 1.5 Δ / span,
+/// so over ten minutes even the widest swing measured (±144 µs) moves the rate by under
+/// 0.4 ppm, and the bound widens by a tenth of what it does over a minute: a rate the minutes
+/// cannot tell from a swing, ten minutes on one sign can.
+pub(crate) const SLOW_S: f64 = 600.0;
 /// Stream needed before the windows can say anything, and clean time to leave not locked.
 const SETTLE: Duration = Duration::from_secs(60);
 
@@ -39,6 +44,8 @@ const SETTLE: Duration = Duration::from_secs(60);
 pub(crate) struct CrossBounds {
     pub(crate) short_ppm: f64,
     pub(crate) long_ppm: f64,
+    /// Over [`SLOW_S`], the standing feed's slow window.
+    pub(crate) slow_ppm: f64,
     /// The spread that widened them; `None`: unwidened.
     pub(crate) spread: Option<WindowSpread>,
 }
@@ -49,6 +56,7 @@ impl CrossBounds {
     pub(crate) const FIXED: Self = Self {
         short_ppm: SHORT_BOUND_PPM,
         long_ppm: BOUND_PPM,
+        slow_ppm: BOUND_PPM,
         spread: None,
     };
 
@@ -57,6 +65,7 @@ impl CrossBounds {
         Self {
             short_ppm: rate_bound_ppm(SHORT_BOUND_PPM, spread.short_s, SHORT_S),
             long_ppm: rate_bound_ppm(BOUND_PPM, spread.long_s, LONG_S),
+            slow_ppm: rate_bound_ppm(BOUND_PPM, spread.slow_s, SLOW_S),
             spread: Some(spread),
         }
     }
@@ -70,8 +79,9 @@ impl CrossBounds {
     /// For the log: the bounds and what widened them.
     pub(crate) fn text(self) -> String {
         let bounds = format!(
-            "bounds ±{:.2} ppm over {SHORT_S:.0} s, ±{:.2} ppm over {LONG_S:.0} s",
-            self.short_ppm, self.long_ppm
+            "bounds ±{:.2} ppm over {SHORT_S:.0} s, ±{:.2} ppm over {LONG_S:.0} s, ±{:.2} ppm \
+             over {SLOW_S:.0} s",
+            self.short_ppm, self.long_ppm, self.slow_ppm
         );
         match self.spread {
             Some(s) => format!("{bounds} ({})", s.text()),
@@ -89,6 +99,9 @@ pub(crate) struct Evidence<'a> {
     /// The cross-rig rate over the long and the short window: (ppm, span s).
     pub(crate) long: Option<(f64, f64)>,
     pub(crate) short: Option<(f64, f64)>,
+    /// The cross-rig rate over the standing feed's slow window once it spans [`SLOW_S`]:
+    /// (ppm, span s); `None` elsewhere.
+    pub(crate) slow: Option<(f64, f64)>,
     /// What each window is judged by.
     pub(crate) bounds: CrossBounds,
     /// Audio has streamed this long since it started or re-anchored.
@@ -241,6 +254,18 @@ pub(crate) fn judge(e: &Evidence<'_>) -> PeerRelation {
             },
         };
     }
+    // Judged by its bound as widened, measured or not: the start value moves a ten-minute
+    // fit's bound by a fraction of a ppm, and a swing cannot move the fit further than that.
+    if let Some((ppm, _)) = e.slow
+        && ppm.abs() > b.slow_ppm
+    {
+        return PeerRelation::NotLocked {
+            reason: NotLockedReason::CrossRate {
+                ppm,
+                over: Seconds(SLOW_S),
+            },
+        };
+    }
     if streaming < SETTLE || e.long.is_none() || lines.iter().any(|(_, l)| l.is_none()) {
         return PeerRelation::Measuring;
     }
@@ -362,6 +387,7 @@ mod tests {
             capture_stamps: true,
             long: long.map(|p| (p, 60.0)),
             short: long.map(|p| (p, 40.0)),
+            slow: None,
             bounds: CrossBounds::FIXED,
             streaming_for: Some(Duration::from_secs(secs)),
             disagree: None,
@@ -421,6 +447,7 @@ mod tests {
         let bounds = CrossBounds::widened(WindowSpread {
             long_s: 60e-6,
             short_s: 50e-6,
+            slow_s: 60e-6,
             measured: true,
         });
         assert!(bounds.long_ppm > BOUND_PPM && bounds.short_ppm > SHORT_BOUND_PPM);

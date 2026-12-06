@@ -23,18 +23,20 @@ use std::time::Instant;
 
 use ac2_core::stamp_spread::{BLOCK_S, KEPT_BLOCKS, LeastSpread, SpreadBlocks, TrailingLine};
 
-use super::join::CROSS_LONG_S;
+use super::peer_clock::SLOW_S;
 
-/// Seconds of the spread remembered for the windows: the longer one's span and a second over.
-const HISTORY_S: usize = CROSS_LONG_S as usize + 2;
+/// Seconds of the spread remembered for the windows: the slow one's whole span and a second
+/// over, so it too is judged by the least spread over all of it (a ring of 602 figures).
+const HISTORY_S: usize = SLOW_S as usize + 2;
 
 /// The spread each cross-rate window is judged by: the least it read over the window's span,
 /// so as it stood before the window's own marks (see [`LeastSpread`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct WindowSpread {
-    /// Over the long and the short window's span, s.
+    /// Over the long, the short and the slow window's span, s.
     pub(crate) long_s: f64,
     pub(crate) short_s: f64,
+    pub(crate) slow_s: f64,
     /// Whether the spread is measured; until then it is the start value or more.
     pub(crate) measured: bool,
 }
@@ -46,6 +48,7 @@ impl WindowSpread {
         Self {
             long_s: s,
             short_s: s,
+            slow_s: s,
             measured: false,
         }
     }
@@ -204,13 +207,14 @@ impl MarkSpread {
         self.history.push(self.clock, self.blocks.spread_s());
     }
 
-    /// The spread each window spanning `long_s` and `short_s` is judged by.
-    pub(crate) fn windows(&self, long_s: f64, short_s: f64) -> WindowSpread {
+    /// The spread each window spanning `long_s`, `short_s` and `slow_s` is judged by.
+    pub(crate) fn windows(&self, long_s: f64, short_s: f64, slow_s: f64) -> WindowSpread {
         let now = self.blocks.spread_s();
         let least = |span: f64| self.history.over(span).map_or(now, |l| l.min(now));
         WindowSpread {
             long_s: least(long_s),
             short_s: least(short_s),
+            slow_s: least(slow_s),
             measured: self.blocks.measured(),
         }
     }

@@ -66,7 +66,7 @@ pub(crate) const ENTER_PPM: f64 = 1.8;
 /// The cross-rig figure's margin is the same share of its bound, widened or not: the gap
 /// keeps a figure at the rule from flipping, and a widened rule's figures move by as much
 /// more as the swings that widened it.
-const ENTER_SHARE: f64 = ENTER_PPM / BOUND_PPM;
+pub(crate) const ENTER_SHARE: f64 = ENTER_PPM / BOUND_PPM;
 /// Agreeing reports in a row that give agreement between closes: one report's windows can
 /// agree for a moment while sliding past a minute that did not.
 pub(crate) const AGREE_REPORTS: u32 = 3;
@@ -682,6 +682,8 @@ pub(crate) struct StandingWatch {
     raw: Option<PeerRelation>,
     raw_logged: Option<Duration>,
     raw_unlogged: u32,
+    /// The slow window over the minutes (`super::standing_slow`).
+    slow: super::standing_slow::SlowHold,
 }
 
 /// What a standing entry shows: figures to 0.01 ppm, whole seconds and whole milliseconds,
@@ -750,6 +752,7 @@ impl StandingWatch {
             raw: None,
             raw_logged: None,
             raw_unlogged: 0,
+            slow: Default::default(),
         }
     }
 
@@ -893,12 +896,14 @@ impl StandingWatch {
         if let Some(d) = counted {
             self.since = Some(place_since(self.since, wall, d));
         }
+        let tells = matches!(raw, Raw::Agree | Raw::NotAgree);
+        let slow = (self.slow).step(e.slow, e.bounds.slow_ppm, tells, self.stopped, now);
         let figure = self.hold.figure;
         Shown {
-            relation: quantise(relation),
+            relation: quantise(slow.unwrap_or(relation)),
             ppm: figure.map(|f| f.0),
             span: figure.map(|f| Seconds(f.1)),
-            counting: self.hold.counting(),
+            counting: self.hold.counting().filter(|_| slow.is_none()),
             marks_since: counted.and(self.since),
             raw_changed,
             closed,

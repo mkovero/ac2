@@ -8,6 +8,7 @@ fn aged(least_age: f64) -> StandingReport {
     StandingReport {
         long: None,
         short: None,
+        slow: None,
         marks_for: None,
         ahead: None,
         least_age: Some(least_age),
