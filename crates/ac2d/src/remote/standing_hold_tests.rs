@@ -2,7 +2,8 @@
 
 #![allow(clippy::unwrap_used)]
 
-use ac2_proto::model::PeerRelation;
+use ac2_proto::model::{CantTellReason, PeerRelation};
+use ac2_proto::units::RigId;
 
 use super::super::peer_clock::{BOUND_PPM, SLOW_S};
 use super::super::standing_sim::{Pair, Second, each_seed};
@@ -184,21 +185,39 @@ fn a_new_run_lets_go_of_the_slow_hold_and_the_rule_judges_until_the_window_count
 /// Evidence that stops says nothing: through marks lost for half a minute (the windows break,
 /// the slow window stops counting until the hole has left it), for a minute and a half (a new
 /// count of minutes, not a new run), and through a spell the judge cannot tell from (the slow
-/// window unread until a whole window after it), the hold stands and shows.
+/// window unread until a whole window after it), what is missing or untold shows as it is,
+/// never agreement, and the hold beneath shows again from the first report the judge can
+/// tell from, with no log turn across it.
 #[test]
-fn the_slow_hold_stands_through_holes_and_spells_the_judge_cannot_tell_from() {
+fn the_slow_hold_stands_beneath_holes_and_spells_the_judge_cannot_tell_from() {
     each_seed(1..=6, |i| {
         let seed = i.div_ceil(3);
         let mut p = held_pair(seed);
         let t = SLOW_S + 60.0;
         let back = t + 90.0;
+        let why = if i % 3 == 2 {
+            CantTellReason::SystemClockUnsynced { rig: RigId(2) }
+        } else {
+            CantTellReason::NoMarks
+        };
+        let mut untold = 0;
         let mut check = |s: &Second| {
-            assert!(
-                slow_shown(&s.shown.relation),
-                "seed {seed}, case {i} at {} s: {:?}",
-                s.t,
-                s.shown.relation
-            );
+            if let PeerRelation::CantTell { reason } = s.judged {
+                assert_eq!(reason, why, "seed {seed}, case {i} at {} s", s.t);
+                assert_eq!(
+                    s.shown.relation, s.judged,
+                    "seed {seed}, case {i} at {} s",
+                    s.t
+                );
+                untold += 1;
+            } else {
+                assert!(
+                    slow_shown(&s.shown.relation),
+                    "seed {seed}, case {i} at {} s: {:?}",
+                    s.t,
+                    s.shown.relation
+                );
+            }
             assert_eq!(s.shown.slow_turned, None, "seed {seed} at {} s", s.t);
         };
         match i % 3 {
@@ -223,5 +242,11 @@ fn the_slow_hold_stands_through_holes_and_spells_the_judge_cannot_tell_from() {
                 assert!((SLOW_S - 2.0..SLOW_S + 2.0).contains(&from), "{from}");
             }
         }
+        // The spell showed as itself for most of its length.
+        let spell = if i % 3 == 0 { 30 } else { 90 };
+        assert!(
+            untold + 3 >= spell,
+            "seed {seed}, case {i}: {untold} of {spell}"
+        );
     });
 }

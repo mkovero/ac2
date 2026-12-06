@@ -13,10 +13,14 @@
 //! time it crosses the window (`a`: the share of the window after it). A step of system time
 //! against a rate the window holds can take the figure under the rule for minutes; letting go
 //! then would show agreement on a pair still apart. Evidence that stops (a hole, marks or
-//! link gone, a spell the judge cannot tell from) says nothing either way: the hold stands
-//! and shows, and judges again once the window counts again, still needing a whole window
-//! within to let go. Only a new run on either side lets go at once: its sample indices mean
+//! link gone, a spell the judge cannot tell from) says nothing either way: what is missing or
+//! untold shows as it is, the hold standing beneath it, which shows again as the judge can
+//! tell again and judges once the window counts again, still needing a whole window within
+//! to let go. Only a new run on either side lets go at once: its sample indices mean
 //! something new.
+//!
+//! While held, the figure shown is the slow window's current one, which may read within the
+//! rule until the window has been within it for its whole length.
 //!
 //! With a window's wait to let go, the slow verdict cannot change faster than once a window,
 //! so it needs no flap rule of its own, and it does not feed the minutes' one. A pair whose
@@ -42,7 +46,7 @@
 
 use std::time::Duration;
 
-use ac2_proto::model::{NotLockedReason, PeerRelation};
+use ac2_proto::model::{CantTellReason, NotLockedReason, PeerRelation};
 use ac2_proto::units::Seconds;
 
 use super::peer_clock::{BOUND_PPM, SLOW_S};
@@ -124,16 +128,21 @@ impl SlowHold {
     }
 
     /// The relation to show in place of `minutes`, the minutes' hold's: *not locked* while
-    /// held, whatever the minutes show, but for nominal rates apart, which are no rate.
+    /// held, in place of what the minutes made of the windows (agreement, measuring, their
+    /// own verdict). Evidence missing or a spell the judge cannot tell from (and nominal
+    /// rates apart, which are no rate) shows as it is, the hold standing beneath it.
     pub(crate) fn over(&self, minutes: PeerRelation) -> PeerRelation {
-        let other_rate = matches!(
-            minutes,
-            PeerRelation::NotLocked {
-                reason: NotLockedReason::OtherRate { .. }
+        let as_is = match minutes {
+            PeerRelation::CantTell { reason } => {
+                !matches!(reason, CantTellReason::NotSteady { .. })
             }
-        );
+            PeerRelation::NotLocked { reason } => {
+                matches!(reason, NotLockedReason::OtherRate { .. })
+            }
+            _ => false,
+        };
         match self.held {
-            Some(p) if !other_rate => not_locked(p),
+            Some(p) if !as_is => not_locked(p),
             _ => minutes,
         }
     }
