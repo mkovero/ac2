@@ -1789,10 +1789,14 @@ grid, axis, tick, unit, colour bar, 3D floor grid, marker, hint or note; no toas
 alarm note or load figure over it, and no hover plate. A pane whose data is a number keeps
 the number alone (the SPL value, the Leq and band values, the programme readings, the
 dynamics cells, the room table's values), without its name or unit. A pane with nothing to
-draw is empty. Only the right-click menu still opens there. The marks are
+draw is empty. Only the right-click menu still opens there. Nothing is shown there,
+faults and refusals included: they are in the notices log (and pop no toast later). Keys
+whose effect the naked view does not draw (cursor, mark, peak steps, legend) do nothing
+there; zoom, pan, view steps, colours, **T** and full screen still work. The marks are
 the grey resolution marker and a multi-resolution spectrum's window changes (`171 ms`,
 `85 ms` …): they go with the grid, and come back with it. A toast names the step
-(`Transfer: no grid or resolution marks`). Axis ranges and cursor keys keep working in every step. The step
+(`Transfer: no grid or resolution marks`). Axis ranges and cursor keys keep working in every
+step but the naked view. The step
 belongs to the pane (kept when **Tab** changes its measurement, copied by a split) and
 covers the spectrograph, the Leq history strip and the sweep's IR too. On the SPL pane the
 step past full also takes the limit text: OK / NEAR / OVER, "stay ≤ … dB SPL" and "limit … dB SPL"

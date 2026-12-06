@@ -718,10 +718,13 @@ impl AppState {
             Some(p) => p + &text,
             None => text,
         };
-        let pops = match muted {
-            Muted::Never => true,
-            Muted::WithWarningToasts => self.prefs.warning_toasts,
-        };
+        // The naked stage draws no toast; one raised there would pop up later, out of the
+        // moment it tells of. The log keeps it.
+        let pops = !self.naked_stage()
+            && match muted {
+                Muted::Never => true,
+                Muted::WithWarningToasts => self.prefs.warning_toasts,
+            };
         if pops {
             self.toasts
                 .list

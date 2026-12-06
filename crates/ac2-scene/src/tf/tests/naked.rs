@@ -51,9 +51,9 @@ fn traces_only_draws_the_curves_alone() {
     assert_eq!(back.legend_hits, full.legend_hits);
 }
 
-/// A live curve with tracked peaks and dips under the cursor and its mark, a stored curve
-/// drawn for compare, coherence overlaid or in its own view, with every banner up
-/// ([`crate::naked_tests::cases`]).
+/// A live average with its range across positions and tracked peaks and dips under the
+/// cursor and its mark, a stored curve drawn for compare, coherence overlaid or in its own
+/// view, with every banner up ([`crate::naked_tests::cases`]).
 pub(crate) fn naked_case(stage: bool, placement: CoherencePlacement) -> crate::primitives::Scene {
     let mut c = cols(100);
     for (i, m) in c.mag.iter_mut().enumerate() {
@@ -71,9 +71,18 @@ pub(crate) fn naked_case(stage: bool, placement: CoherencePlacement) -> crate::p
         },
         ..ViewState::default()
     };
+    let band = ac2_proto::model::RangeBand {
+        lo: vec![-2.0; 100],
+        hi: vec![3.0; 100],
+        coh: vec![0.9; 100],
+    };
     let mut live = trace(&c, TraceKey::Live(MeasId(1)), 0.002);
     live.tracks = true;
     live.selected = true;
+    live.range = Some(crate::range_band::Source {
+        spread: ac2_proto::model::RangeSpread::of(4),
+        band: Some(&band),
+    });
     let mut stored = trace(&c, TraceKey::Stored(TraceId(4)), 0.002);
     stored.compared = true;
     stored.color = Theme::dark().trace_color(1);

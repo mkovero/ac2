@@ -85,7 +85,9 @@ pub(crate) fn draw(
     if points.iter().all(|p| !p.y0.is_finite()) {
         return;
     }
-    c.base.bands.push(Band {
+    // The spread is measured: under the grid in a window, with the data drawn naked.
+    let layer = if c.naked { &mut c.data } else { &mut c.base };
+    layer.bands.push(Band {
         points,
         color: theme.unresolved_shade,
         clip: Some(plot),
@@ -93,7 +95,7 @@ pub(crate) fn draw(
     for ys in [&lo, &hi] {
         let (points, _) = gapped(&xs, ys, None, |_, _| false);
         if !points.is_empty() {
-            c.base
+            layer
                 .polylines
                 .push(Polyline::clipped(points, theme.unresolved_edge, plot));
         }

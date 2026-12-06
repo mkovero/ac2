@@ -409,7 +409,8 @@ fn bar_readouts_keep_their_places() {
     }
 }
 
-/// A stereo pair's bars with their peaks held, its correlation and loudness, in `view`
+/// A stereo pair's bars with their peaks held, its correlation, two loudness bars (one
+/// over its target with its max, one under the floor), in `view`
 /// ([`crate::naked_tests::cases`]); `missing`: its inputs are not in the stream.
 pub(crate) fn naked_case(
     stage: bool,
@@ -418,6 +419,15 @@ pub(crate) fn naked_case(
 ) -> crate::primitives::Scene {
     let mut p = pane_with_pair(Correlation::Value(0.4));
     p.view = view;
+    // Loudness over its target with a max held, and one under the scale's floor.
+    for (name, reading, max) in [("Main", -20.5, Some(-19.0)), ("Vox", -70.0, None)] {
+        p.bars
+            .push(super::bars::ProgrammeBar::Source(super::bars::SourceBar {
+                name: name.into(),
+                reading: Some(reading),
+                max,
+            }));
+    }
     programme_scene(
         &p,
         crate::view::Style {

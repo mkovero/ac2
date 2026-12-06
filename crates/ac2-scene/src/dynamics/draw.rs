@@ -246,22 +246,36 @@ fn cell(
     k: usize,
     m: DynamicsMetric,
 ) -> (String, bool) {
+    let (text, _, beyond) = cell_parts(a, b, a_flags, k, m);
+    (text, beyond)
+}
+
+/// [`cell`] with the number apart from its unit: `None` for a word, which a cell drawn
+/// naked does not show.
+fn cell_parts(
+    a: &DynCurve<'_>,
+    b: Option<(&DynCurve<'_>, &[bool])>,
+    a_flags: &[bool],
+    k: usize,
+    m: DynamicsMetric,
+) -> (String, Option<String>, bool) {
     let Some(ra) = a.rows().get(k) else {
-        return (NO_SUCH_STEP.to_string(), false);
+        return (NO_SUCH_STEP.to_string(), None, false);
     };
     let va = value(ra, m);
     let Some((b, b_flags)) = b else {
-        return (value_text(va, m), false);
+        return (value_text(va, m), value_parts(va, m).map(|p| p.0), false);
     };
     let Some(rb) = b.rows().get(k) else {
-        return (NO_SUCH_STEP.to_string(), false);
+        return (NO_SUCH_STEP.to_string(), None, false);
     };
     if a_flags.get(k) == Some(&true) || b_flags.get(k) == Some(&true) {
-        return (CANT_COMPARE.to_string(), false);
+        return (CANT_COMPARE.to_string(), None, false);
     }
     let period = f64::from(a.info().period) / a.info().sample_rate_hz.0;
     let d = diff(va, value(rb, m), period);
-    (diff_text(d), matches!(d, Diff::Num(_, _, true)))
+    let beyond = matches!(d, Diff::Num(_, _, true));
+    (diff_text(d), diff_parts(d).map(|p| p.0), beyond)
 }
 
 /// The readout of step `k`: the pick, A and B, every metric of both and their difference,
@@ -385,9 +399,9 @@ fn steps(
                 burst: ac2_proto::units::Seconds(*d),
             };
             let k = step_of(info, sp);
-            let (text, beyond) = match k {
-                Some(k) => cell(a, b.zip(fb.as_deref()), &fa, k, frame.modes.metric),
-                None => (NO_SUCH_STEP.to_string(), false),
+            let (text, number, beyond) = match k {
+                Some(k) => cell_parts(a, b.zip(fb.as_deref()), &fa, k, frame.modes.metric),
+                None => (NO_SUCH_STEP.to_string(), None, false),
             };
             if beyond {
                 c.data
@@ -412,10 +426,11 @@ fn steps(
             if frame.pointer.is_some_and(|q| contains(r, q)) {
                 hovered = k;
             }
-            // Drawn naked a cell keeps its number, not its unit or the mark of no step.
-            let shown = match (c.naked, canvas::number_of(&text)) {
-                (false, _) => Some(text.as_str()),
-                (true, n) => n,
+            // Drawn naked a cell keeps its number, not its unit or a word in its place.
+            let shown = if c.naked {
+                number.as_deref()
+            } else {
+                Some(text.as_str())
             };
             c.data.labels.extend(shown.map(|t| {
                 label(
@@ -514,36 +529,52 @@ fn table(
             .map(|m| metric_heading(*m).to_string()),
     );
     let mut rows = vec![(heading, theme.axis_text, None)];
+    let mut numbers: Vec<Vec<Option<String>>> = vec![Vec::new()];
     for (k, s) in info.steps.iter().enumerate() {
         let step = pick_text(DynamicsStepPick {
             level: s.level,
             burst: s.burst,
         });
-        let values = |cv: &DynCurve<'_>| -> Vec<String> {
+        // Each metric's text and, apart, its number alone (none for a word).
+        let values = |cv: &DynCurve<'_>| -> Vec<(String, Option<String>)> {
             DynamicsMetric::ALL
                 .iter()
-                .map(|m| {
-                    cv.rows()
-                        .get(k)
-                        .map_or(NO_SUCH_STEP.to_string(), |r| value_text(value(r, *m), *m))
+                .map(|m| match cv.rows().get(k) {
+                    Some(r) => {
+                        let v = value(r, *m);
+                        (value_text(v, *m), value_parts(v, *m).map(|p| p.0))
+                    }
+                    None => (NO_SUCH_STEP.to_string(), None),
                 })
                 .collect()
         };
+        let row = |name: String, side: &str, cells: Vec<(String, Option<String>)>| {
+            let (texts, numbers): (Vec<String>, Vec<Option<String>>) = cells.into_iter().unzip();
+            let mut r = vec![name, side.to_string()];
+            r.extend(texts);
+            let mut n = vec![None, None];
+            n.extend(numbers);
+            (r, n)
+        };
         let flag = fa.get(k) == Some(&true);
-        let mut ra = vec![step.clone(), "A".to_string()];
-        ra.extend(values(a));
+        let (ra, na) = row(step.clone(), "A", values(a));
         rows.push((ra, a.color, Some((k, flag))));
+        numbers.push(na);
         if let Some(b) = b {
-            let mut rb = vec![String::new(), "B".to_string()];
-            rb.extend(values(b));
+            let (rb, nb) = row(String::new(), "B", values(b));
             rows.push((rb, b.color, None));
-            let mut rd = vec![String::new(), "A − B".to_string()];
-            rd.extend(
-                DynamicsMetric::ALL
-                    .iter()
-                    .map(|m| cell(a, Some((b, fb.as_deref().unwrap_or(&[]))), &fa, k, *m).0),
-            );
+            numbers.push(nb);
+            let diffs = DynamicsMetric::ALL
+                .iter()
+                .map(|m| {
+                    let (t, n, _) =
+                        cell_parts(a, Some((b, fb.as_deref().unwrap_or(&[]))), &fa, k, *m);
+                    (t, n)
+                })
+                .collect();
+            let (rd, nd) = row(String::new(), "A − B", diffs);
             rows.push((rd, theme.text, None));
+            numbers.push(nd);
         }
     }
     // The picked step's rows stay in view: the table starts so they fit.
@@ -568,8 +599,9 @@ fn table(
     let head = usize::from(!c.naked);
     let shown = rows[..head]
         .iter()
-        .chain(rows.iter().skip(1 + first).take(fit - head));
-    for (n, (r, color, step)) in shown.enumerate() {
+        .zip(&numbers)
+        .chain(rows.iter().zip(&numbers).skip(1 + first).take(fit - head));
+    for (n, ((r, color, step), nums)) in shown.enumerate() {
         let y = area.y + n as f32 * ROW_H;
         if let Some((k, flag)) = step {
             if *flag {
@@ -584,13 +616,10 @@ fn table(
             }
         }
         for (j, t) in r.iter().enumerate() {
-            let t = match c.naked {
-                false => t.as_str(),
-                true if j < 2 => continue,
-                true => match canvas::number_of(t) {
-                    Some(n) => n,
-                    None => continue,
-                },
+            let t = match (c.naked, nums.get(j)) {
+                (false, _) => t.as_str(),
+                (true, Some(Some(n))) => n.as_str(),
+                (true, _) => continue,
             };
             let (x, w) = x_of(j);
             let mut l = label(

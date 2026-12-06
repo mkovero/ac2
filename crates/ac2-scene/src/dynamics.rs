@@ -391,14 +391,20 @@ pub fn pick_text(p: DynamicsStepPick) -> String {
 
 /// A measured time: `0.25 ms`, `12.3 ms`, `2.75 s`.
 pub fn time_text(s: f64) -> String {
+    let (n, unit) = time_parts(s);
+    format!("{n} {unit}")
+}
+
+/// [`time_text`]'s number and unit apart.
+fn time_parts(s: f64) -> (String, &'static str) {
     if s.abs() < 0.01 {
-        format!("{} ms", fixed(s * 1e3, 2))
+        (fixed(s * 1e3, 2), "ms")
     } else if s.abs() < 1.0 {
-        format!("{} ms", fixed(s * 1e3, 1))
+        (fixed(s * 1e3, 1), "ms")
     } else if s.abs() < 10.0 {
-        format!("{} s", fixed(s, 2))
+        (fixed(s, 2), "s")
     } else {
-        format!("{} s", fixed(s, 1))
+        (fixed(s, 1), "s")
     }
 }
 
@@ -500,11 +506,22 @@ pub fn value(row: &DynamicsRow, m: DynamicsMetric) -> Value {
 
 /// A value as a cell prints it.
 pub fn value_text(v: Value, m: DynamicsMetric) -> String {
+    match value_parts(v, m) {
+        Some((n, unit)) => format!("{n} {unit}"),
+        None => match v {
+            Value::Word(w) => w.to_string(),
+            Value::Num(..) => unreachable!("a number has its parts"),
+        },
+    }
+}
+
+/// [`value_text`]'s number and unit apart; `None` for a word.
+pub fn value_parts(v: Value, m: DynamicsMetric) -> Option<(String, &'static str)> {
     match v {
-        Value::Word(w) => w.to_string(),
-        Value::Num(x, Unit::Seconds) => time_text(x),
-        Value::Num(x, _) if m == DynamicsMetric::Drift => format!("{} dB", signed(x, 2)),
-        Value::Num(x, _) => format!("{} dB", fixed(x, 1)),
+        Value::Word(_) => None,
+        Value::Num(x, Unit::Seconds) => Some(time_parts(x)),
+        Value::Num(x, _) if m == DynamicsMetric::Drift => Some((signed(x, 2), "dB")),
+        Value::Num(x, _) => Some((fixed(x, 1), "dB")),
     }
 }
 
@@ -537,17 +554,22 @@ pub fn diff(a: Value, b: Value, period: f64) -> Diff {
 }
 
 pub fn diff_text(d: Diff) -> String {
+    match diff_parts(d) {
+        Some((n, unit)) => format!("{n} {unit}"),
+        None => CANT_COMPARE.to_string(),
+    }
+}
+
+/// [`diff_text`]'s signed number and unit apart; `None` when the two cannot be compared.
+pub fn diff_parts(d: Diff) -> Option<(String, &'static str)> {
     match d {
-        Diff::CantCompare => CANT_COMPARE.to_string(),
+        Diff::CantCompare => None,
         Diff::Num(x, Unit::Seconds, _) => {
-            let t = time_text(x.abs());
-            if x < 0.0 {
-                format!("{MINUS}{t}")
-            } else {
-                format!("+{t}")
-            }
+            let (t, unit) = time_parts(x.abs());
+            let sign = if x < 0.0 { MINUS } else { '+' };
+            Some((format!("{sign}{t}"), unit))
         }
-        Diff::Num(x, _, _) => format!("{} dB", signed(x, 2)),
+        Diff::Num(x, _, _) => Some((signed(x, 2), "dB")),
     }
 }
 

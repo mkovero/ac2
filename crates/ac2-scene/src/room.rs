@@ -616,8 +616,10 @@ pub fn room_scene_with_sim(
                 }
             }
         }
-        // The table's fill under its numbers, as every pane's background.
-        c.base.rects.append(&mut layer.rects);
+        // Drawn naked the table's fills are no data: its numbers are.
+        if naked {
+            layer.rects.clear();
+        }
         c.data.extend(layer);
         y += h + SIM_GAP * font_size;
     }

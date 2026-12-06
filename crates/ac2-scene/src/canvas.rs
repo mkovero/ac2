@@ -160,14 +160,14 @@ pub(crate) const fn anchor(h: HAlign, v: VAlign) -> Anchor {
     Anchor { h, v }
 }
 
-/// The number a reading starts with (`−12.3` of `−12.3 dBTP`): what a picture drawn naked
-/// keeps of it. `None` for a word, or a mark standing for no value.
-pub(crate) fn number_of(text: &str) -> Option<&str> {
-    let n = text.split(' ').next()?;
-    n.chars()
-        .any(|c| c.is_ascii_digit())
-        .then_some(n)
-        .filter(|n| n.chars().all(|c| c.is_ascii_digit() || "+−-.,".contains(c)))
+/// `text`, a reading written with `unit` (`−12.3 dBTP`), without it: what a picture drawn
+/// naked keeps of it. Only that unit, after a space, goes; a reading written without it
+/// (`—`, `−∞`, `< 20`) is kept whole.
+pub(crate) fn without_unit<'a>(text: &'a str, unit: &str) -> &'a str {
+    text.strip_suffix(unit)
+        .and_then(|t| t.strip_suffix(' '))
+        .filter(|t| !t.is_empty())
+        .unwrap_or(text)
 }
 
 /// Generous width of a single-line label: no font metrics here, so 0.62 em per character

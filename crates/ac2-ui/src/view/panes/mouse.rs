@@ -203,7 +203,12 @@ pub(super) fn navigate(
     legend: LegendTook,
 ) {
     let pane = app.state.layout.kind(id);
-    reveal_3d(app, ui, resp, id);
+    // Drawn naked the pane shows no cursor, mark, legend or hover: a click or the pointer
+    // there would change them unseen. What moves the picture (pan, zoom, orbit) stays.
+    let naked = app.state.pane_naked(id);
+    if !naked {
+        reveal_3d(app, ui, resp, id);
+    }
     // A window over the panes owns the mouse: its wheel scrolls the window, never zooms a
     // plot behind it.
     if app.state.window_over_panes() {
@@ -223,7 +228,8 @@ pub(super) fn navigate(
         }
         ac2_scene::legend::hit_at(&c.legend_hits, p.x, p.y)
     };
-    if resp.clicked()
+    if !naked
+        && resp.clicked()
         && let Some(key) = row_at(app, resp.interact_pointer_pos())
     {
         app.dispatch(Msg::LegendPick(id, key));
@@ -250,7 +256,9 @@ pub(super) fn navigate(
     if resp.clicked() || resp.drag_started() {
         app.dispatch(Msg::FocusPane(id));
     }
-    point_3d(app, ui, resp, id, plot_rect, legend == LegendTook::Nothing);
+    if !naked {
+        point_3d(app, ui, resp, id, plot_rect, legend == LegendTook::Nothing);
+    }
     // A click on the legend is not a cursor placed behind it, a drag on it not a pan; when
     // its rows scroll, the wheel over it is theirs.
     if legend == LegendTook::PointerAndWheel {
@@ -258,11 +266,11 @@ pub(super) fn navigate(
     }
     let free = legend == LegendTook::Nothing;
     if let Some((_, x, y)) = axes.ir {
-        navigate_ir(app, ui, resp, id, plot_rect, (x, y), free);
+        navigate_ir(app, ui, resp, id, plot_rect, (x, y), free, !naked);
         return;
     }
     if pane == PaneKind::Spl {
-        navigate_strip(app, ui, resp, id, plot_rect, axes.strip, free);
+        navigate_strip(app, ui, resp, id, plot_rect, axes.strip, free, !naked);
         return;
     }
     // Only a view that draws the pane's level axis takes its gestures: the range of a pane
@@ -313,6 +321,7 @@ pub(super) fn navigate(
         // A click commits the spike the picture marks under the pointer; a touch, with no
         // hover before it, the spike under the touch.
         if free
+            && !naked
             && resp.clicked()
             && let Some(f) = axes.pick3d
             && let Some(p) = resp.interact_pointer_pos()
@@ -343,6 +352,7 @@ pub(super) fn navigate(
     };
     let hz_at = |pos: egui::Pos2| m.from_px(pos.x - plot_rect.min.x);
     if free
+        && !naked
         && resp.clicked()
         && let Some(p) = resp.interact_pointer_pos()
     {
@@ -551,8 +561,8 @@ fn navigate_3d(app: &mut App, ui: &egui::Ui, resp: &egui::Response, id: PaneId) 
 
 /// The mouse on an IR picture, as on a frequency pane: wheel zooms time about the pointer,
 /// a drag pans it, Ctrl+wheel zooms the value axis about the pointer, Shift+wheel pans it,
-/// a click places the cursor. On a plate (`free` false) a click places no cursor behind it
-/// and a drag is the plate's.
+/// a click places the cursor (unless `cursor` is false: a pane drawn naked shows none). On a
+/// plate (`free` false) a click places no cursor behind it and a drag is the plate's.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn navigate_ir(
     app: &mut App,
@@ -562,9 +572,11 @@ pub(super) fn navigate_ir(
     plot_rect: egui::Rect,
     (x, y): (Mapping, Mapping),
     free: bool,
+    cursor: bool,
 ) {
     let ms_at = |pos: egui::Pos2| x.from_px(pos.x - plot_rect.min.x);
     if free
+        && cursor
         && resp.clicked()
         && let Some(p) = resp.interact_pointer_pos()
     {
@@ -636,8 +648,9 @@ pub(super) fn navigate_ir(
 
 /// The mouse on an SPL pane's Leq history strip, as on the other graphs' time axes: the
 /// wheel zooms time about the pointer, a drag pans it, a click puts the cursor at its
-/// time. Off the strip it does nothing; nor on a plate (`free` false), whose clicks and
-/// drags are the plate's.
+/// time (unless `cursor` is false: a pane drawn naked shows none). Off the strip it does
+/// nothing; nor on a plate (`free` false), whose clicks and drags are the plate's.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn navigate_strip(
     app: &mut App,
     ui: &egui::Ui,
@@ -646,6 +659,7 @@ pub(super) fn navigate_strip(
     plot_rect: egui::Rect,
     strip: Option<scenes::StripPlace>,
     free: bool,
+    cursor: bool,
 ) {
     let Some(s) = strip.filter(|_| free) else {
         return;
@@ -677,7 +691,8 @@ pub(super) fn navigate_strip(
             ));
         }
     }
-    if resp.clicked()
+    if cursor
+        && resp.clicked()
         && let Some(p) = resp.interact_pointer_pos().filter(|p| r.contains(*p))
     {
         app.dispatch(Msg::LeqStrip(id, StripMsg::Cursor(t_at(p))));

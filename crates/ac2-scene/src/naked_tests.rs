@@ -60,7 +60,7 @@ pub(crate) fn top_row(s: &crate::primitives::Scene) -> Vec<&str> {
 }
 
 /// A colour as integers, so primitives sort and compare exactly.
-fn rgba(c: Color) -> [i32; 4] {
+pub(crate) fn rgba(c: Color) -> [i32; 4] {
     [c.r, c.g, c.b, c.a].map(|v| (v * 1000.0).round() as i32)
 }
 
@@ -118,4 +118,32 @@ pub(crate) fn dump(s: &Scene) -> String {
         .enumerate()
         .map(|(i, l)| format!("  layer {i}: {:?}\n", sigs(l)))
         .collect()
+}
+
+/// Drawn naked a reading loses the unit it was written with and nothing else: a reading
+/// that is no plain number keeps every sign.
+#[test]
+fn a_naked_reading_drops_only_its_unit() {
+    use crate::canvas::without_unit;
+    assert_eq!(without_unit("\u{2212}12.3 dBTP", "dBTP"), "\u{2212}12.3");
+    assert_eq!(without_unit("94.0 dB SPL", "dB SPL"), "94.0");
+    assert_eq!(
+        without_unit("\u{2212}\u{221e} dBFS", "dBFS"),
+        "\u{2212}\u{221e}"
+    );
+    for kept in [
+        "\u{2014}",
+        "> 60",
+        "< 20",
+        "\u{2212}\u{221e}",
+        "\u{00b1}2",
+        "1 234",
+        "NaN",
+    ] {
+        assert_eq!(without_unit(kept, "dB"), kept);
+    }
+    // Only its own unit, after a space.
+    assert_eq!(without_unit("12 ms", "s"), "12 ms");
+    assert_eq!(without_unit("> 60 dB", "dB"), "> 60");
+    assert_eq!(without_unit("dB", "dB"), "dB");
 }

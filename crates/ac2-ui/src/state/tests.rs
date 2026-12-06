@@ -639,6 +639,8 @@ mod cursor_jump;
 
 mod pane_keys;
 
+mod naked_keys;
+
 mod overlay;
 
 mod ir_nav_tests;

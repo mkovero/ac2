@@ -408,9 +408,9 @@ fn the_walk_pane_draws_its_lines_and_the_plan() {
     ] {
         assert!(kept.contains(&want), "{want} not in {kept:?}");
     }
-    // The readiness bar: its track, and its fill at the drawn (gliding) value, not the
-    // frame's.
-    let bars: Vec<&crate::primitives::FillRect> = s.scene.layers[1].rects.iter().collect();
+    // The readiness bar: its track, and over it (a state, not data) its fill at the drawn
+    // (gliding) value, not the frame's.
+    let bars: Vec<&crate::primitives::FillRect> = s.scene.layers[2].rects.iter().collect();
     let track = s.scene.layers[0]
         .rects
         .iter()

@@ -455,8 +455,9 @@ fn zones_split_at_the_target_and_ticks_mark_the_max() {
     assert!((f[1].rect.bottom() - y_of(-23.0)).abs() < 1e-3);
     // No yellow or red, however near full scale.
     assert!(f.iter().all(|r| r.color != theme.banner_warning.background));
-    // The max: a tick just outside each edge, 4 × 2 px, in the dim text colour.
-    let ticks: Vec<&FillRect> = s.layers[1]
+    // The max: a tick just outside each edge, 4 × 2 px, in the dim text colour, over the
+    // bars (a mark read against them).
+    let ticks: Vec<&FillRect> = s.layers[2]
         .rects
         .iter()
         .filter(|r| r.rect.w == TICK_W)
@@ -475,8 +476,8 @@ fn zones_split_at_the_target_and_ticks_mark_the_max() {
             .iter()
             .any(|r| r.rect.h == 2.0 && r.rect.x == bar.x)
     );
-    // The target: dashed, 1 px, the text colour, across the bar.
-    let line = s.layers[1]
+    // The target: dashed, 1 px, the text colour, across the bar, over it.
+    let line = s.layers[2]
         .polylines
         .iter()
         .find(|l| l.stroke.dash.is_some())

@@ -883,10 +883,11 @@ impl ViewState {
         self.unresolved && self.chrome.grid()
     }
 
-    /// Whether an average's range band is drawn: a plot hint, so T takes it away with the
-    /// grid.
+    /// Whether an average's range band is drawn. In a window it reads with the grid, so T
+    /// takes it away with the grid; drawn naked it is what was measured across the
+    /// positions and stays with the curves.
     pub fn range_band_shown(&self) -> bool {
-        self.range_band && self.chrome.grid()
+        self.range_band && (self.chrome.grid() || self.naked())
     }
 
     /// Whether a simulation is drawn over measurements: a plot hint, so T takes it away

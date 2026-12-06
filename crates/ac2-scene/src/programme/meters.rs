@@ -240,6 +240,15 @@ pub(super) fn bars(c: &mut Canvas, p: &ProgrammePane, area: Rect, style: Style) 
 /// The least room between two neighbouring columns' readouts.
 const GUTTER: &str = "m";
 
+/// What a column's text is: a word, a reading written with its unit, or a figure that is
+/// no reading (the floor a bar reads under), set in tabular digits like the readings.
+#[derive(Clone, Copy)]
+enum Text<'a> {
+    Word,
+    Value(&'a str),
+    Note,
+}
+
 /// A bar column's text places.
 struct Columns {
     xl: f32,
@@ -256,18 +265,40 @@ struct Columns {
 }
 
 impl Columns {
+    /// Writes `t` (cut to `w`) at `x`, `y`. Drawn naked only a reading stays, its number
+    /// without the unit it was written with.
     #[allow(clippy::too_many_arguments)]
-    fn put(&self, c: &mut Canvas, t: String, x: f32, h: HAlign, color: Color, y: f32, num: bool) {
-        if c.naked {
-            // The reading's number is the measurement; its unit and the row words are not.
-            if let Some(n) = num.then(|| crate::canvas::number_of(&t)).flatten() {
-                let l = label(n, [x, y], anchor(h, VAlign::Top), self.small, color);
-                c.data.labels.push(l.tabular());
-            }
-            return;
-        }
+    fn put(
+        &self,
+        c: &mut Canvas,
+        t: &str,
+        w: Option<f32>,
+        x: f32,
+        h: HAlign,
+        color: Color,
+        y: f32,
+        kind: Text<'_>,
+    ) {
+        let t = match (c.naked, kind) {
+            (false, _) => t,
+            (true, Text::Value(unit)) => crate::canvas::without_unit(t, unit),
+            (true, Text::Word | Text::Note) => return,
+        };
+        let t = match w {
+            Some(w) => cut_to(t, w, self.small),
+            None => t.to_owned(),
+        };
         let l = label(t, [x, y], anchor(h, VAlign::Top), self.small, color);
-        c.overlay.labels.push(if num { l.tabular() } else { l });
+        let l = if matches!(kind, Text::Word) {
+            l
+        } else {
+            l.tabular()
+        };
+        if c.naked {
+            c.data.labels.push(l);
+        } else {
+            c.overlay.labels.push(l);
+        }
     }
 
     fn flag_color(clipped: bool, theme: &Theme) -> Color {
@@ -312,88 +343,94 @@ fn peak_text(
     mut y: f32,
     theme: &Theme,
 ) {
-    let small = k.small;
     k.put(
         c,
-        cut_to(&input.ppm_text(ballistic), k.value_w, small),
+        &input.ppm_text(ballistic),
+        Some(k.value_w),
         k.xr,
         HAlign::Right,
         theme.text,
         y,
-        true,
+        Text::Value(input.unit(ballistic)),
     );
     y += k.line;
     // A true-peak bar already reads the dBTP number; a second line would repeat it.
     if input.reads(ballistic) != Ballistic::TruePeak {
         k.put(
             c,
-            cut_to(&input.true_peak_text(), k.value_w, small),
+            &input.true_peak_text(),
+            Some(k.value_w),
             k.xr,
             HAlign::Right,
             theme.text_dim,
             y,
-            true,
+            Text::Value("dBTP"),
         );
         y += k.line;
     }
     if k.word {
         k.put(
             c,
-            "max".to_owned(),
+            "max",
+            None,
             k.xl,
             HAlign::Left,
             theme.text_dim,
             y,
-            false,
+            Text::Word,
         );
     }
     let max = input.max_text(ballistic);
     let max = max.strip_prefix("max ").unwrap_or(&max);
     k.put(
         c,
-        cut_to(max, k.value_w, small),
+        max,
+        Some(k.value_w),
         k.xr,
         HAlign::Right,
         theme.text_dim,
         y,
-        true,
+        Text::Value(input.unit(ballistic)),
     );
     y += k.line;
     let flag_color = Columns::flag_color(input.clipped, theme);
     let overs = input.overs_text();
     if !overs.is_empty() {
-        let room = k.block - text_width("CLIP ", small);
+        let room = k.block - text_width("CLIP ", k.small);
         k.put(
             c,
-            cut_to(&overs, room, small),
+            &overs,
+            Some(room),
             k.xl,
             HAlign::Left,
             flag_color,
             y,
-            false,
+            Text::Word,
         );
     }
     if input.clipped {
         k.put(
             c,
-            input.clip_text().to_owned(),
+            input.clip_text(),
+            None,
             k.xr,
             HAlign::Right,
             flag_color,
             y,
-            false,
+            Text::Word,
         );
     }
     y += k.line;
     if let Some(n) = note {
         k.put(
             c,
-            cut_to(n, k.col_w - 4.0, small),
+            n,
+            Some(k.col_w - 4.0),
             k.cx,
             HAlign::Center,
             theme.text_dim,
             y,
-            false,
+            Text::Word,
         );
     }
 }
@@ -429,8 +466,10 @@ fn source_bar(
             above_target(theme),
         ));
     }
+    // The target line, the floor's arrow and the max ticks are marks read against the
+    // bar, not the reading: over the data, never drawn naked.
     let ty = y_of(at_target);
-    c.data.polylines.push(Polyline::new(
+    c.overlay.polylines.push(Polyline::new(
         vec![[bx - TICK_W - 1.0, ty], [bx + bw + TICK_W + 1.0, ty]],
         Stroke {
             color: theme.text,
@@ -443,7 +482,7 @@ fn source_bar(
         let (cx, foot) = (bx + bw / 2.0, y_of(0.0) - 2.0);
         let half = (FLOOR_MARK_W / 2.0).min(bw / 2.0);
         let top = foot - 0.75 * FLOOR_MARK_W;
-        c.data.bands.push(Band {
+        c.overlay.bands.push(Band {
             points: vec![
                 BandPoint {
                     x: cx - half,
@@ -468,7 +507,7 @@ fn source_bar(
     if let Some(m) = s.max.filter(|&m| on_lufs_span(m, target)) {
         let y = y_of(lufs_fill(Some(m), target));
         for x in [bx - TICK_W - 1.0, bx + bw + 1.0] {
-            c.data.rects.push(FillRect::new(
+            c.overlay.rects.push(FillRect::new(
                 Rect::new(x, y - 1.0, TICK_W, 2.0),
                 theme.text_dim,
             ));
@@ -489,47 +528,50 @@ pub(crate) const TARGET_DASH: Dash = Dash {
 
 /// A source's reading, its max, and under the floor the floor's word.
 fn source_text(c: &mut Canvas, s: &SourceBar, target: f64, k: &Columns, mut y: f32, theme: &Theme) {
-    let small = k.small;
     k.put(
         c,
-        cut_to(&s.reading_text(), k.value_w, small),
+        &s.reading_text(),
+        Some(k.value_w),
         k.xr,
         HAlign::Right,
         theme.text,
         y,
-        true,
+        Text::Value("LUFS"),
     );
     y += k.line;
     if k.word {
         k.put(
             c,
-            "max".to_owned(),
+            "max",
+            None,
             k.xl,
             HAlign::Left,
             theme.text_dim,
             y,
-            false,
+            Text::Word,
         );
     }
     k.put(
         c,
-        cut_to(&s.max_value_text(), k.value_w, small),
+        &s.max_value_text(),
+        Some(k.value_w),
         k.xr,
         HAlign::Right,
         theme.text_dim,
         y,
-        true,
+        Text::Value("LUFS"),
     );
     y += k.line;
     if s.below_floor(target) {
         k.put(
             c,
-            cut_to(&floor_text(target), k.col_w - 4.0, small),
+            &floor_text(target),
+            Some(k.col_w - 4.0),
             k.xr,
             HAlign::Right,
             theme.text_dim,
             y,
-            true,
+            Text::Note,
         );
     }
 }

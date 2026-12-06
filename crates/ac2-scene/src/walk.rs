@@ -435,7 +435,8 @@ fn coverage_legend(
             let sw = fs;
             for k in 0..RAMP_STEPS {
                 let db = ac2_proto::model::SimMap::FLOOR_DB * k as f32 / (RAMP_STEPS - 1) as f32;
-                c.data.rects.push(FillRect::new(
+                // The legend's scale, not data: with its words.
+                c.overlay.rects.push(FillRect::new(
                     Rect::new(x + k as f32 * sw, y + 0.1 * fs, sw, fs),
                     crate::primitives::Color {
                         a: 1.0,
@@ -522,7 +523,8 @@ pub fn walk_scene(p: &WalkPane<'_>, style: Style, stage: bool, size: Viewport) -
                 Rect::new(x, top, w, h),
                 theme.plot_background,
             ));
-            c.data.rects.push(FillRect::new(
+            // How settled the mic is: a state beside its word, not a measurement.
+            c.overlay.rects.push(FillRect::new(
                 Rect::new(x, top, w * fill, h),
                 if matches!(p.ready, Ready::Ready) {
                     theme.level_ok

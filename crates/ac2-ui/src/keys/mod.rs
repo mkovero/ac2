@@ -24,6 +24,7 @@ use serde::Deserialize;
 mod chord;
 mod keymap;
 mod keywords;
+pub mod naked;
 mod table;
 #[cfg(test)]
 mod tests;

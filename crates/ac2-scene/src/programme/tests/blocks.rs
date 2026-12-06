@@ -130,7 +130,7 @@ fn floor_marks(p: &ProgrammePane) -> (Vec<String>, usize) {
         .filter(|t| t.starts_with("below"))
         .collect();
     let dim = Theme::dark().text_dim;
-    let marks = s.layers[1].bands.iter().filter(|b| b.color == dim).count();
+    let marks = s.layers[2].bands.iter().filter(|b| b.color == dim).count();
     (words, marks)
 }
 

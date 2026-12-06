@@ -100,11 +100,11 @@ pub fn programme_scene(
 fn chip(c: &mut Canvas, r: Rect, correlation: Correlation, theme: &Theme) {
     let chip = correlation.chip();
     if c.naked {
-        // The correlation's number is the reading; the chip around it and its word are
-        // not. Gated or without a frame it has no number, and nothing is drawn.
-        if let Some(n) = crate::canvas::number_of(&chip.text) {
+        // The correlation's value is the reading; the chip around it is not, and a side
+        // gone quiet is a word in its place.
+        if let Correlation::Value(_) | Correlation::NoData = correlation {
             c.data.labels.push(label(
-                n,
+                chip.text,
                 [r.x + r.w / 2.0, r.y + r.h / 2.0],
                 anchor(HAlign::Center, VAlign::Center),
                 theme.font_size,

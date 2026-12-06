@@ -214,11 +214,74 @@ fn reads_numbers(case: Case) -> bool {
     }
 }
 
-/// A reading alone: digits and what writes a number (sign, point, the dash of no value).
+/// What `case` measures that a window at traces only does not draw (it goes there with
+/// the grid) and the naked stage does: an average's range across positions, its shade and
+/// both edges.
+fn beyond_bare(case: Case) -> Vec<super::Sig> {
+    use super::Sig;
+    let theme = crate::theme::Theme::dark();
+    match case {
+        Case::Transfer(
+            TransferView::Magnitude | TransferView::Phase | TransferView::Coherence,
+            _,
+        ) => {
+            let edge = Sig::Polyline(
+                super::rgba(theme.unresolved_edge.color),
+                theme.unresolved_edge.dash.is_some(),
+            );
+            vec![
+                Sig::Band(super::rgba(theme.unresolved_shade)),
+                edge.clone(),
+                edge,
+            ]
+        }
+        Case::Transfer(..)
+        | Case::TransferNoIr
+        | Case::Spectrum(_)
+        | Case::SpectrographMissing
+        | Case::Spl(..)
+        | Case::Sweep(_)
+        | Case::Programme(..)
+        | Case::Walk
+        | Case::Dynamics(_)
+        | Case::AlignmentEmpty => Vec::new(),
+    }
+}
+
+/// Marks `case` draws in a window to read its data against, which are not data and
+/// stay off the naked stage: they go over the data layer in every mode, so a mark drawn
+/// with the data shows here.
+fn marks(case: Case) -> Vec<super::Sig> {
+    use super::Sig;
+    let theme = crate::theme::Theme::dark();
+    let c = super::rgba;
+    match case {
+        // The loudness target's dashed line, the arrow under an empty bar, the max ticks.
+        Case::Programme(ProgrammeView::Meters, false) => vec![
+            Sig::Polyline(c(theme.text), true),
+            Sig::Band(c(theme.text_dim)),
+            Sig::Rect(c(theme.text_dim)),
+        ],
+        // The settling mic's readiness bar.
+        Case::Walk => vec![Sig::Rect(c(theme.text_dim))],
+        Case::Transfer(..)
+        | Case::TransferNoIr
+        | Case::Spectrum(_)
+        | Case::SpectrographMissing
+        | Case::Spl(..)
+        | Case::Sweep(_)
+        | Case::Programme(..)
+        | Case::Dynamics(_)
+        | Case::AlignmentEmpty => Vec::new(),
+    }
+}
+
+/// A reading alone: digits and what writes a number (sign, point, infinity, a bound, the
+/// dash of no value), no letter.
 fn is_number(t: &str) -> bool {
     !t.is_empty()
         && t.chars()
-            .all(|c| c.is_ascii_digit() || "+−-.,—".contains(c))
+            .all(|c| c.is_ascii_digit() || "+−-.,—∞<>≤≥± ".contains(c))
 }
 
 /// Draws `case` with everything that could go over its picture switched on: a fault, a
@@ -280,36 +343,56 @@ fn check(case: Case) -> Result<(), String> {
     if reads_numbers(case) && data.labels.is_empty() {
         return why("no number".into());
     }
-    // Nothing invented: every primitive is one the window draws at traces only.
-    let mut pool: Vec<Sig> = window.layers.iter().flat_map(sigs).collect();
-    for s in sigs(data)
-        .into_iter()
-        .filter(|s| !matches!(s, Sig::Label(_)))
-    {
-        let Some(i) = pool.iter().position(|p| *p == s) else {
-            return why(format!("{s:?} is not drawn in a window"));
-        };
-        pool.swap_remove(i);
-    }
-    // Nothing of the measurement lost: the window's data (a canvas's second layer of four;
-    // the spectrographs stack two canvases) is all drawn naked, and so are the pictures
-    // the renderer draws (histories, skylines, their glow) wherever the window has them.
-    // The spectrograph's colour bar is its history's scale, read like an axis.
+    // The window's data: a canvas's second layer of four (the spectrographs stack two
+    // canvases) holds the readings alone in every mode, marks read against them (a
+    // target, a tick, a ramp) go over it. Then the pictures the renderer draws (histories,
+    // skylines, their glow) wherever the window has them; the spectrograph's colour bar is
+    // its history's scale, read like an axis. Then what the window draws only with the
+    // grid but is measured all the same.
     let picture = |s: &Sig| match s {
         Sig::Heatmap(id, ..) => *id != crate::spectrograph::BAR_ID.0,
         Sig::Skyline(..) | Sig::Glow(_) => true,
         _ => false,
     };
-    let mut kept: Vec<Sig> = sigs(data);
-    let wanted = window.layers.iter().enumerate().flat_map(|(i, l)| {
-        sigs(l).into_iter().filter(move |s| {
-            if i % 4 == 1 {
-                !matches!(s, Sig::Label(_))
-            } else {
-                picture(s)
-            }
+    let ground_fill = &Sig::Rect(super::rgba(ground.rects[0].color));
+    let wanted: Vec<Sig> = window
+        .layers
+        .iter()
+        .enumerate()
+        .flat_map(|(i, l)| {
+            sigs(l).into_iter().filter(move |s| {
+                // A fill of the ground's colour (a table's) draws nothing on the ground.
+                if i % 4 == 1 {
+                    !matches!(s, Sig::Label(_)) && s != ground_fill
+                } else {
+                    picture(s)
+                }
+            })
         })
-    });
+        .chain(beyond_bare(case))
+        .collect();
+    // Nothing invented: every primitive drawn naked is of the window's data.
+    let mut pool = wanted.clone();
+    for s in sigs(data)
+        .into_iter()
+        .filter(|s| !matches!(s, Sig::Label(_)))
+    {
+        let Some(i) = pool.iter().position(|p| *p == s) else {
+            return why(format!("{s:?} is not the window's data"));
+        };
+        pool.swap_remove(i);
+    }
+    // No mark read against the data, in either.
+    for m in marks(case) {
+        if !window.layers.iter().flat_map(sigs).any(|s| s == m) {
+            return why(format!("the case draws no {m:?}"));
+        }
+        if sigs(data).contains(&m) {
+            return why(format!("{m:?} is a mark"));
+        }
+    }
+    // Nothing of the measurement lost.
+    let mut kept: Vec<Sig> = sigs(data);
     for s in wanted {
         let Some(i) = kept.iter().position(|k| *k == s) else {
             return why(format!("{s:?} is lost"));

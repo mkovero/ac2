@@ -310,6 +310,10 @@ impl AppState {
         if needs_stream(c) && self.sessions_first(out) {
             return;
         }
+        // A key whose effect a naked pane does not draw would change it unseen.
+        if self.naked_stage() && !crate::keys::naked::acts_on_naked(c) {
+            return;
+        }
         match c {
             C::Undo => self.undo(out),
             C::Redo => self.redo(out),
