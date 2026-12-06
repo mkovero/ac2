@@ -4,6 +4,7 @@
 //! once shown opens the candidate list.
 
 use super::rig_away_layout::pupu_edited_away;
+use super::rig_away_order::{meter, on_its_own_screen, pupu_with};
 use super::rig_freq_layout::layout_calls;
 use super::*;
 use ac2_scene::plate::{PlateHover, PlateKind};
@@ -149,4 +150,66 @@ fn an_ambiguous_arrival_away_is_picked_once_the_rig_is_shown() {
         })
         .collect();
     assert_eq!(inserted(&on_pupu), Some(DelayPick::Ranked { index: 1 }));
+}
+
+/// A layout edit made on the rig shown after it said hello as pupu, its call still out on
+/// that link, when the key closing the window lets pupu take the screen: pupu stores it
+/// over its own link, once, and its reply is matched there.
+#[test]
+fn a_layout_edit_out_on_a_rig_reached_twice_is_stored_by_the_rig_held() {
+    let mut t = two_mirrored();
+    t.st.update(Msg::SelectMeas(MeasId(1)), &t.keys);
+    found(&mut t, DelayPick::FirstArrival, ambiguous());
+    to(&mut t, RIG, pupu_again());
+    let r = key(&mut t, "N");
+    assert_eq!(layout_calls(&r).len(), 1, "{r:?}");
+    let r = key(&mut t, "X");
+    assert_eq!(t.st.active(), PUPU);
+    assert_eq!(t.st.rigs().filter(|r| r.id == PUPU).count(), 1);
+    let calls = layout_calls(&r);
+    assert!(
+        matches!(calls.as_slice(), [(PUPU, MeasId(1), Some(_))]),
+        "{r:?}"
+    );
+    let what = r
+        .iter()
+        .find_map(|(_, q)| match q {
+            Request::Call {
+                cmd: Command::MeasLayout { .. },
+                what,
+            } => Some(what.clone()),
+            _ => None,
+        })
+        .expect("the call");
+    to(
+        &mut t,
+        PUPU,
+        ConnEvent::Reply {
+            what,
+            result: Err("refused".into()),
+        },
+    );
+    assert!(t.st.rig.layout_queue.calls.is_empty(), "the reply matched");
+}
+
+/// A meter answered on the rig shown after it said hello as pupu (its link still the
+/// rig's own until the window closes): pupu, taking the screen, keeps it up as its own and stores it once listed.
+#[test]
+fn a_make_answered_on_a_rig_reached_twice_is_stored_by_the_rig_held() {
+    let mut t = two_mirrored();
+    found(&mut t, DelayPick::FirstArrival, ambiguous());
+    to(&mut t, RIG, pupu_again());
+    t.st.rig.due.pane_on_create = Some("First".into());
+    let a = meter(9, "First");
+    to(&mut t, RIG, ConnEvent::MeasCreated(Box::new(a.clone())));
+    on_its_own_screen(&t, &a);
+    key(&mut t, "Esc");
+    assert_eq!(t.st.active(), PUPU);
+    assert_eq!(t.st.rigs().filter(|r| r.id == PUPU).count(), 1);
+    on_its_own_screen(&t, &a);
+    let r = to(&mut t, PUPU, mirror(pupu_with(&[&a])));
+    assert!(
+        matches!(layout_calls(&r).as_slice(), [(PUPU, id, Some(_))] if *id == a.id),
+        "{r:?}"
+    );
 }

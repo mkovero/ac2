@@ -112,8 +112,9 @@ pub struct RigState {
     pub quit_loses: bool,
     /// What waits for the mirror to list it.
     pub(super) pending: Pending,
-    /// The daemon last mirrored, kept when the link is lost.
-    pub(super) seen: Seen,
+    /// Which link answers, and how many states it has mirrored: what an answer was given
+    /// on, so it is let go when the daemon turns out to be another.
+    pub(super) answers: super::made::LinkCount,
     /// Follow-ups waiting for the daemon's answer or its next state.
     pub(crate) due: Due,
     /// The measurement chosen, its own panes on screen, and its stand-in when it goes.
@@ -215,7 +216,7 @@ impl RigState {
             finder: FinderChoice::default(),
             quit_loses: false,
             pending: Pending::default(),
-            seen: Seen::default(),
+            answers: super::made::LinkCount::default(),
             due: Due::default(),
             choice: MeasChoice::default(),
             asked: LastAsked::default(),

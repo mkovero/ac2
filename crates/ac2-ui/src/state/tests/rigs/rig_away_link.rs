@@ -11,7 +11,7 @@ use super::*;
 use ac2_proto::model::layout as wire;
 
 /// Pupu's link lost.
-fn lost(t: &mut T) {
+pub(super) fn lost(t: &mut T) {
     to(
         t,
         PUPU,
@@ -88,7 +88,7 @@ fn another_daemon_keeps_what_it_answered_itself() {
     let b = answered_away(&mut t, 9, "Second");
     to(&mut t, PUPU, mirror_of(pupu_with(&[&b]), 2, Some("c1")));
     let p = pupu(&t);
-    assert_eq!(p.due.made.len(), 1, "{:?}", p.due.made);
+    assert_eq!(p.due.made.away.len(), 1, "{:?}", p.due.made);
     let r = pick(&mut t, RigRow::Rig(PUPU));
     on_its_own_screen(&t, &b);
     assert_eq!(
@@ -101,21 +101,9 @@ fn another_daemon_keeps_what_it_answered_itself() {
     );
 }
 
-/// Two meters answered away, pupu shown before either is listed: the first's screen is up
-/// and waits; the listing stores it on the first, then the second's screen opens and is
-/// stored on the second — each on its own measurement, in order.
-#[test]
-fn two_made_away_shown_before_listed_are_each_stored_on_their_own() {
-    let mut t = two_mirrored();
-    let (a, _) = made_away(&mut t, 9, "First");
-    let b = answered_away(&mut t, 10, "Second");
-    let r = pick(&mut t, RigRow::Rig(PUPU));
-    assert!(layout_calls(&r).is_empty(), "{r:?}");
-    on_its_own_screen(&t, &a);
-    let r = to(&mut t, PUPU, mirror(pupu_with(&[&a, &b])));
-    on_its_own_screen(&t, &b);
-    let calls = layout_calls(&r);
-    let shown: Vec<(MeasId, Vec<Option<MeasId>>)> = calls
+/// Each layout stored in `r`, on pupu: its measurement and the meter each pane shows.
+pub(super) fn stored_meters(r: &[(RigId, Request)]) -> Vec<(MeasId, Vec<Option<MeasId>>)> {
+    layout_calls(r)
         .iter()
         .map(|(rig, m, l)| {
             assert_eq!(*rig, PUPU);
@@ -130,17 +118,32 @@ fn two_made_away_shown_before_listed_are_each_stored_on_their_own() {
                 .collect();
             (*m, meters)
         })
-        .collect();
+        .collect()
+}
+
+/// Two meters answered away, pupu shown before either is listed: each opens in turn, the
+/// second's screen up; the listing stores the first's screen, set aside as it was, on the
+/// first and the second's on the second — each on its own measurement, in order.
+#[test]
+fn two_made_away_shown_before_listed_are_each_stored_on_their_own() {
+    let mut t = two_mirrored();
+    let (a, _) = made_away(&mut t, 9, "First");
+    let b = answered_away(&mut t, 10, "Second");
+    let r = pick(&mut t, RigRow::Rig(PUPU));
+    assert!(layout_calls(&r).is_empty(), "{r:?}");
+    on_its_own_screen(&t, &b);
+    let r = to(&mut t, PUPU, mirror(pupu_with(&[&a, &b])));
+    on_its_own_screen(&t, &b);
     assert_eq!(
-        shown,
+        stored_meters(&r),
         vec![(a.id, vec![Some(a.id)]), (b.id, vec![Some(b.id)])],
         "{r:?}"
     );
     assert_eq!(t.st.history.undo_len(), 0);
 }
 
-/// The same, made on pupu shown: the second answered while the first's screen waits for
-/// its listing opens after it is stored, never storing the first's screen on the second.
+/// The same made on pupu shown: the second replaces the first's screen at once, and the
+/// listing stores each screen on its own measurement.
 #[test]
 fn two_made_on_the_rig_shown_before_listed_are_each_stored_on_their_own() {
     let mut t = two_mirrored();
@@ -150,10 +153,13 @@ fn two_made_on_the_rig_shown_before_listed_are_each_stored_on_their_own() {
         t.st.rig.due.pane_on_create = Some(m.config.name.clone());
         let r = to(&mut t, PUPU, ConnEvent::MeasCreated(Box::new(m.clone())));
         assert!(layout_calls(&r).is_empty(), "{r:?}");
+        on_its_own_screen(&t, m);
     }
-    on_its_own_screen(&t, &a);
     let r = to(&mut t, PUPU, mirror(pupu_with(&[&a, &b])));
     on_its_own_screen(&t, &b);
-    let ids: Vec<MeasId> = layout_calls(&r).iter().map(|(_, m, _)| *m).collect();
-    assert_eq!(ids, vec![a.id, b.id], "{r:?}");
+    assert_eq!(
+        stored_meters(&r),
+        vec![(a.id, vec![Some(a.id)]), (b.id, vec![Some(b.id)])],
+        "{r:?}"
+    );
 }

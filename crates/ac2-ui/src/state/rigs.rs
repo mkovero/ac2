@@ -473,9 +473,18 @@ impl AppState {
         let slot = self.rig.slot;
         if slot != was_shown && self.rig_in_slot(was_shown).is_none() {
             // The rig shown closed as the same daemon as the rig now shown: what the message
-            // asked of it (a window's last act, the layout stored) is asked of this one.
-            for (s, _) in &mut out {
-                if *s == was_shown {
+            // asked of it (a window's last act) is asked of this one.
+            // A layout stored is the exception: its call's reply is matched by the rig that
+            // sent it, so the rig now shown stores it again itself.
+            for (s, q) in &mut out {
+                let layout = matches!(
+                    q,
+                    Request::Call {
+                        cmd: Command::MeasLayout { .. },
+                        ..
+                    }
+                );
+                if *s == was_shown && !layout {
                     *s = slot;
                 }
             }
@@ -584,6 +593,23 @@ impl AppState {
             return;
         };
         std::mem::swap(&mut self.rig, &mut self.others.background[i]);
+        // The same daemon: what the link closing waits on is this link's to wait on, its
+        // replies heard here — the measurements it made (their screens and stores), the
+        // forms whose creation is on its way, the layouts not yet stored.
+        let dup = &mut self.others.background[i];
+        let made = std::mem::take(&mut dup.due.made);
+        let unstored = dup.layout_queue.take_unstored();
+        let due = &mut self.rig.due;
+        let gone = &mut dup.due;
+        due.pane_on_create = due.pane_on_create.take().or(gone.pane_on_create.take());
+        due.split_on_create = due.split_on_create.take().or(gone.split_on_create.take());
+        due.stack_on_create = due.stack_on_create.take().or(gone.stack_on_create.take());
+        // The screen up stays, and so do the panes it holds as one measurement's own.
+        if let Some(own) = dup.choice.own_panes {
+            self.rig.choice.own_panes = Some(own);
+        }
+        self.rig.due.made.adopt(made, &self.rig.answers);
+        self.store_over_this_link(unstored, out);
         // The screen shown is the one the operator set up; one kept for the held rig is
         // superseded by it.
         self.others.screens.remove(&held);

@@ -156,7 +156,7 @@ impl AppState {
                     self.rig.stimulus.stopped_unmirrored = false;
                     self.rig.stimulus.stop_rev = None;
                 }
-                self.drop_gone_made();
+                self.release_made();
                 let ids: Vec<MeasId> = self.measurements().iter().map(|m| m.id).collect();
                 if let Some(p) = self.rig.pending.select
                     && ids.contains(&p)
@@ -165,7 +165,7 @@ impl AppState {
                     self.rig.choice.chosen = Some(p);
                     self.rig.pending.select = None;
                 }
-                self.open_made(out);
+                self.settle_made(out);
                 let waiting = self.rig.pending.select.is_some()
                     && self.rig.pending.select == self.rig.selected;
                 // A measurement this app made, selected before the daemon lists it, stays.
@@ -312,16 +312,16 @@ impl AppState {
                 if stack {
                     self.rig.due.stack_on_create = None;
                 }
-                let under = self.rig.mirror.as_ref().and_then(|v| v.incarnation);
-                // Opened in the order answered, each once the one before is stored: a rig in
-                // the background waits until it is shown ([`Self::open_made`]).
-                self.rig.due.made.push(Answered::Meas(Made {
-                    meas: m.id,
-                    open,
-                    stack,
-                    under,
-                }));
-                self.open_made(out);
+                let at = self.rig.answers.stamp(self.meas(m.id).is_some());
+                self.made_answered(
+                    Made {
+                        meas: m.id,
+                        open,
+                        stack,
+                        at,
+                    },
+                    out,
+                );
                 // Its header row is the selection, unfolded with its live curve under it.
                 self.rig.selected = Some(m.id);
                 self.rig.choice.chosen = Some(m.id);
@@ -830,6 +830,7 @@ impl RigState {
             self.name.clone_from(name);
         }
         self.conn = conn;
+        self.answers.next();
         // Nor is a capture of the last one answered any more.
         self.capturing = 0;
         // A new connection holds no lease, nor answers an arm of the last one.
@@ -863,6 +864,7 @@ impl RigState {
         };
         self.forget_layout_calls();
         self.pending.select = None;
+        self.answers.next();
         self.mirror = None;
         self.data = None;
         self.capturing = 0;

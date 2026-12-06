@@ -53,8 +53,8 @@ pub(super) fn pupu_with(ms: &[&Measurement]) -> State {
 /// Nothing of pupu's waits to be shown.
 pub(super) fn nothing_pending(t: &T) {
     let p = pupu(t);
-    assert!(p.due.made.is_empty(), "{:?}", p.due.made);
-    assert_eq!((p.pending.select, p.due.made_up), (None, None));
+    assert_eq!(p.due.made, Default::default());
+    assert_eq!(p.pending.select, None);
 }
 
 /// The pane focused shows meter `m`, alone on the screen.
@@ -87,13 +87,12 @@ fn two_measurements_made_away_open_in_order() {
 
 /// Nothing waits on the rig shown.
 pub(super) fn nothing_pending_shown(t: &T) {
-    assert!(t.st.rig.due.made.is_empty(), "{:?}", t.st.rig.due.made);
-    assert_eq!(t.st.rig.due.made_up, None);
+    assert_eq!(t.st.rig.due.made, Default::default());
 }
 
-/// A meter, then a walk, answered: the walk's pane waits until the meter's screen is
-/// stored as its own, so the meter's panes are its own and the walk's pane is no part of
-/// them; then the walk's pane is split off that screen and focused. The same whether pupu
+/// A meter, then a walk, answered: the walk's pane is split off the meter's screen at
+/// once and focused, as on the rig shown, and the meter's screen is stored as it was before
+/// the walk came: the walk's pane is no part of the meter's panes. The same whether pupu
 /// was away (shown before the listing) or shown all along.
 #[test]
 fn a_measurement_then_a_walk_open_in_order() {
@@ -114,7 +113,13 @@ fn a_measurement_then_a_walk_open_in_order() {
             to(&mut t, PUPU, ConnEvent::WalkCreated(Box::new(w.clone())));
             a
         };
-        on_its_own_screen(&t, &a);
+        assert_eq!(t.visible().len(), 2, "away {away}");
+        assert_eq!(t.st.layout.focus_kind(), PaneKind::Walk);
+        assert_eq!(
+            t.st.layout.view(t.st.layout.focus).and_then(|v| v.walk),
+            Some(w.id)
+        );
+        assert_eq!(t.st.rig.choice.own_panes, Some(a.id));
         let mut s = pupu_with(&[&a]);
         s.walks = vec![w.clone()];
         let r = to(&mut t, PUPU, mirror(s));
@@ -126,12 +131,6 @@ fn a_measurement_then_a_walk_open_in_order() {
         let kinds: Vec<_> = l.panes().iter().map(|p| p.kind).collect();
         assert_eq!(kinds, [wire::PaneKind::Spl], "away {away}");
         assert_eq!(t.visible().len(), 2, "away {away}");
-        assert_eq!(t.st.layout.focus_kind(), PaneKind::Walk);
-        assert_eq!(
-            t.st.layout.view(t.st.layout.focus).and_then(|v| v.walk),
-            Some(w.id)
-        );
-        assert_eq!(t.st.rig.choice.own_panes, Some(a.id));
         nothing_pending_shown(&t);
     }
 }

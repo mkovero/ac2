@@ -3,7 +3,6 @@
 //! new Programme pane.
 
 use super::*;
-use ac2_proto::units::DaemonIncarnation;
 use ac2_scene::new_meas::{NewKind, new_choices};
 
 impl AppState {
@@ -281,63 +280,6 @@ impl AppState {
         v
     }
 
-    /// A measurement this app made, its rig shown: the screen of its own it opens on
-    /// ([`Self::open_new`]), stored as its own panes once listed. The panes up stay the
-    /// layout of the one they belong to (a split still being dragged is stored there first).
-    fn open_made_screen(&mut self, made: Made, out: &mut Vec<Request>) {
-        let Some((kind, view)) = made.open else {
-            return;
-        };
-        self.flush_layout_drag(out);
-        self.open_new(made.meas, kind, view, made.stack);
-        self.rig.due.made_up = Some(made);
-    }
-
-    /// What this app made, opened in the order answered as far as the daemon's list allows:
-    /// a measurement's screen of its own (and, made here by the operator, as if its row were
-    /// chosen: its panes its own, the list scrolled to its row), a walk's pane. The screen of
-    /// one made stays up until the mirror lists it and it is stored as its own panes (a
-    /// transfer laid out in its stack first): the next waits for that, so each screen is
-    /// stored on its own measurement, never on the one after. A rig in the background keeps
-    /// them all: the screen up is another rig's. True when a measurement made took the
-    /// screen.
-    pub(super) fn open_made(&mut self, out: &mut Vec<Request>) -> bool {
-        if self.others.visiting.is_some() {
-            return false;
-        }
-        let mut made = false;
-        loop {
-            if let Some(m) = self.rig.due.made_up {
-                if self.meas(m.meas).is_none() {
-                    break;
-                }
-                self.rig.due.made_up = None;
-                if m.stack {
-                    self.stack_created(m.meas);
-                }
-                if self.rig.choice.own_panes == Some(m.meas) {
-                    self.store_layout(m.meas, out);
-                }
-            }
-            if self.rig.due.made.is_empty() {
-                break;
-            }
-            match self.rig.due.made.remove(0) {
-                Answered::Meas(m) => {
-                    // The own panes are the new one's: a layout another client gave the ones
-                    // before is not theirs to show.
-                    self.rig.due.theirs_on_show = false;
-                    self.open_made_screen(m, out);
-                    self.tree_reveal = true;
-                    self.rig.choice.own_panes = Some(m.meas);
-                    made = true;
-                }
-                Answered::Walk { walk, .. } => self.open_walk_pane(walk),
-            }
-        }
-        made
-    }
-
     /// The Sessions dialog, due once the daemon's state shows no audio I/O, opened on the
     /// rig shown: a window acts on the rig shown, so a rig in the background waits.
     pub(super) fn open_sessions_when_empty(&mut self, out: &mut Vec<Request>) {
@@ -354,67 +296,6 @@ impl AppState {
         if self.nothing_kept() && self.overlay == Overlay::None {
             self.open_sessions(crate::sessions::Page::Main, out);
         }
-    }
-
-    /// The rig just shown, its screen up: what its own replies opened while it was in the
-    /// background comes now, as it would have had it been shown ([`Self::open_made`]), and a
-    /// window due. True when a measurement made took the screen.
-    pub(super) fn open_made_away(&mut self, out: &mut Vec<Request>) -> bool {
-        let made = self.open_made(out);
-        self.open_sessions_when_empty(out);
-        self.choose_first();
-        made
-    }
-
-    /// A new mirror with the daemon's state: what this app made and still waits on that the
-    /// daemon no longer has is dropped with what hangs on it, so no pane is opened on, or a
-    /// layout stored for, an id that names nothing or something else. The same daemon (a
-    /// lost link back, or none lost): what it listed before and lists no more (deleted by
-    /// another client); what it has not listed yet may still come. Another daemon (restarted,
-    /// swapped in) numbers afresh: what was answered under the one before goes, what this
-    /// one answered stays.
-    pub(super) fn drop_gone_made(&mut self) {
-        let Some(s) = self.daemon() else {
-            return;
-        };
-        let now = Seen {
-            incarnation: self.rig.mirror.as_ref().and_then(|v| v.incarnation),
-            meas: s.measurements.iter().map(|m| m.id).collect(),
-            walks: s.walks.iter().map(|w| w.id).collect(),
-        };
-        let old = std::mem::replace(&mut self.rig.seen, now);
-        let restarted = old.incarnation.is_some() && self.rig.seen.incarnation != old.incarnation;
-        let seen = &self.rig.seen;
-        let meas_gone = |id: MeasId, under: Option<DaemonIncarnation>| {
-            if restarted {
-                under.is_some()
-            } else {
-                old.meas.contains(&id) && !seen.meas.contains(&id)
-            }
-        };
-        let kept = |a: &Answered| match *a {
-            Answered::Meas(m) => !meas_gone(m.meas, m.under),
-            Answered::Walk { walk, under } => {
-                if restarted {
-                    under.is_none()
-                } else {
-                    !old.walks.contains(&walk) || seen.walks.contains(&walk)
-                }
-            }
-        };
-        let made: Vec<Answered> = self.rig.due.made.iter().copied().filter(kept).collect();
-        let made_up = self.rig.due.made_up.filter(|m| !meas_gone(m.meas, m.under));
-        // Selected once listed: its id is one of a made measurement kept.
-        let select = self.rig.pending.select.filter(|&id| {
-            made_up.is_some_and(|m| m.meas == id)
-                || made
-                    .iter()
-                    .any(|a| matches!(a, Answered::Meas(m) if m.meas == id))
-                || !restarted && !meas_gone(id, None)
-        });
-        self.rig.due.made = made;
-        self.rig.due.made_up = made_up;
-        self.rig.pending.select = select;
     }
 }
 

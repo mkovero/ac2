@@ -3,7 +3,6 @@
 //! stands in for it when it goes ([`MeasChoice`]).
 
 use super::*;
-use ac2_proto::units::DaemonIncarnation;
 
 /// Follow-ups of something this app asked: each is taken once, when the daemon's answer or
 /// the state it mirrors next shows what it waits for.
@@ -40,54 +39,9 @@ pub(crate) struct Due {
     pub(super) row_curve: Option<RowCurve>,
     /// What was sent under this app's stimulus lease and is not yet answered.
     pub(super) lease: super::stim_lease::LeaseBook,
-    /// What this app made whose creation was answered, in the order answered, not yet
-    /// opened: each opens as it would alone, one after the other, the next once the screen
-    /// up is stored as the one before's own ([`AppState::open_made`]). A rig in the
-    /// background keeps them all until it is shown: the screen up is another rig's.
-    pub(super) made: Vec<Answered>,
-    /// The measurement made whose screen of its own is up: stored as its own panes (and laid
-    /// out in its stack) once the mirror lists it.
-    pub(super) made_up: Option<Made>,
-}
-
-/// Something this app made, its creation answered.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Answered {
-    /// A measurement: its screen of its own, its panes its own.
-    Meas(Made),
-    /// A walk: its pane.
-    Walk {
-        walk: ac2_proto::units::WalkId,
-        /// The daemon mirrored on the link when it was answered ([`Made::under`]).
-        under: Option<DaemonIncarnation>,
-    },
-}
-
-/// A measurement this app made, as its creation opens it ([`AppState::open_made_screen`]).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Made {
-    pub(super) meas: MeasId,
-    /// The kind of the pane its screen of its own opens with, and that pane's transfer view;
-    /// `None`: no screen opens, the panes up become its own.
-    pub(super) open: Option<(PaneKind, TransferView)>,
-    /// A transfer laid out in its stack once listed.
-    pub(super) stack: bool,
-    /// The daemon mirrored on the link when it was answered; `None`: none yet on this link,
-    /// so the answer is the daemon's the link reaches now. Another daemon numbers afresh: an
-    /// id answered under the one before names nothing, or something else, there.
-    pub(super) under: Option<DaemonIncarnation>,
-}
-
-/// The daemon last mirrored, kept across a lost link: the first mirror after it tells
-/// whether the same daemon is back, its ids still its own, and which of them it has since
-/// let go.
-#[derive(Debug, Default)]
-pub(crate) struct Seen {
-    pub(super) incarnation: Option<DaemonIncarnation>,
-    /// The measurements it listed.
-    pub(super) meas: BTreeSet<MeasId>,
-    /// The walks it listed.
-    pub(super) walks: BTreeSet<ac2_proto::units::WalkId>,
+    /// What this app made and its creation answered, waiting: what a rig in the background
+    /// opens when shown, the store of a made screen up or set aside ([`super::made`]).
+    pub(super) made: super::made::MadeDue,
 }
 
 /// A child row chosen in the list: a live curve, a math trace or a stored trace.

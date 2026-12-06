@@ -2,7 +2,9 @@
 //! refuses it, or the measurement's edit chain dropped it).
 //! A link that goes down or comes up answers none of them: the calls are forgotten.
 
+use super::LayoutQueue;
 use crate::state::*;
+use ac2_proto::model::PaneLayout;
 
 impl AppState {
     /// A reply to a `meas.layout` call of this app's: `true` when it was one. Said only
@@ -64,6 +66,51 @@ impl AppState {
             self.send_layout(meas, l, out);
         }
         true
+    }
+
+    /// Layouts another link to the same daemon was storing ([`LayoutQueue::take_unstored`]),
+    /// stored over this rig's link, which hears their replies: each sent now unless the
+    /// daemon's copy is it already, or held behind this link's own call in flight.
+    pub(in crate::state) fn store_over_this_link(
+        &mut self,
+        ls: Vec<(MeasId, PaneLayout)>,
+        out: &mut Vec<Request>,
+    ) {
+        for (id, l) in ls {
+            if self
+                .rig
+                .layout_queue
+                .calls
+                .iter()
+                .any(|c| c.meas == id && !c.answered)
+            {
+                self.rig.layout_queue.queued.insert(id, l);
+            } else {
+                self.send_layout(id, l, out);
+            }
+        }
+    }
+}
+
+impl LayoutQueue {
+    /// The newest layout of each measurement not known stored (an edit held, else a call
+    /// not answered), taken: the link they went on closes, and with it every reply.
+    pub(in crate::state) fn take_unstored(&mut self) -> Vec<(MeasId, PaneLayout)> {
+        let mut last: Vec<(MeasId, PaneLayout)> = Vec::new();
+        for c in std::mem::take(&mut self.calls) {
+            if c.answered {
+                continue;
+            }
+            last.retain(|(m, _)| *m != c.meas);
+            last.push((c.meas, c.layout));
+        }
+        for (m, l) in std::mem::take(&mut self.queued) {
+            last.retain(|(id, _)| *id != m);
+            last.push((m, l));
+        }
+        self.due = None;
+        self.gesture = None;
+        last
     }
 }
 
