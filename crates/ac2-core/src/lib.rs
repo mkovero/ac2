@@ -10,7 +10,6 @@ pub mod window;
 pub mod align;
 pub mod average;
 pub mod band_leq;
-pub mod capture_line;
 pub mod clock_map;
 pub mod clock_rate;
 pub mod delay;

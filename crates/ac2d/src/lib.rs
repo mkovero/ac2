@@ -84,7 +84,6 @@ mod sweep;
 mod sysclock;
 mod time_base;
 mod util;
-mod wake_shadow;
 
 use std::fmt;
 use std::sync::Arc;
