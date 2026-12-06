@@ -31,9 +31,12 @@ use spread::RelationSpread;
 #[path = "track_parts.rs"]
 mod parts;
 use parts::Parts;
+#[path = "track_break.rs"]
+mod source_break;
 pub(crate) use parts::{FrameParts, Split, TREND, TREND_MIN};
 #[cfg(test)]
 pub(crate) use parts::{HoldMeans, MapsOut};
+use source_break::{SOURCE_BREAK_S, SourceBreak};
 
 /// Below this the servo's rate is not told from a pair whose clocks agree (ten steady sd of
 /// a servo on stamps as configured): such a pair stays bit-exact.
@@ -332,6 +335,8 @@ pub(crate) struct RigTrack {
     step_hold: Option<u64>,
     /// Stamps were set aside after they jumped: true until the hold ends.
     stepped: bool,
+    /// The tracked rig's last reported break against the step hold in force.
+    source_break: SourceBreak,
     /// The rig, as the journal names it.
     who: String,
     /// The last step's stamps, and those set aside through its hold, as the journal gives
@@ -398,6 +403,7 @@ impl RigTrack {
             trip: None,
             step_hold: None,
             stepped: false,
+            source_break: SourceBreak::default(),
             who,
             step_stamps: StepStamps::default(),
             hold: None,
@@ -489,6 +495,7 @@ impl RigTrack {
         self.parts.clear();
         self.step_hold = None;
         self.stepped = false;
+        self.source_break.reset();
         self.windows_stale = false;
         self.unplaced_from = None;
         self.reanchor_from = None;
@@ -561,6 +568,23 @@ impl RigTrack {
         }
     }
 
+    /// The tracked rig's stream reported a gap: it lost audio, or declared a break of its own
+    /// time line. The phase re-acquires; a step hold that began just before ends now, its
+    /// cause told by the source, and a step found just after is not declared.
+    pub(crate) fn source_gap(&mut self, latest: u64) {
+        match self.source_break.gap(latest, self.rate) {
+            Some(from) if self.started && self.step_hold.is_some() => {
+                let held = latest.saturating_sub(from) as f64 / f64::from(self.rate);
+                self.end_hold(
+                    latest,
+                    held,
+                    "; the tracked rig reported a break of its stream",
+                );
+            }
+            _ => self.reset_phase(latest),
+        }
+    }
+
     /// One frame of the rig's stamp channel: its remote index and frames, and its capture
     /// placed on this rig's index, or whose stamps are missing (`None`: a system clock not
     /// synced), with both rigs' clocks `f` that placed it. `windows`: the cross-rig rate
@@ -610,28 +634,7 @@ impl RigTrack {
                 }
                 return;
             }
-            // The lines are clean. What tripped the gate may as well have been a rate step
-            // (its phase grows through the gate within seconds, as a step's ramp does), so
-            // both the rate and the phase are acquired afresh, a re-acquire like the
-            // windows' own; the windows, which held the ramp too, start over.
-            tracing::info!(
-                "{}: capture stamps taken again after {STEP_HOLD_S:.0} s set aside: the clock servo re-acquires rate and phase{}; {}",
-                self.who,
-                if self.engaged {
-                    ", its inputs taken by count until it has"
-                } else {
-                    ""
-                },
-                self.hold.as_ref().map_or_else(String::new, HoldTally::text)
-            );
-            self.step_hold = None;
-            self.windows_stale = true;
-            self.stepped = false;
-            self.full_reset(latest);
-            self.reacquired += 1;
-            // No stamp was fed for the hold's minute by choice, not for want of stamps: the
-            // servo acquires from here, not a coast since the last stamp before the step.
-            self.last_stamp_at = None;
+            self.end_hold(latest, STEP_HOLD_S, "");
         }
         let local = match placed {
             Ok(l) => l,
@@ -655,6 +658,33 @@ impl RigTrack {
         {
             self.close(s, m, windows, latest);
         }
+    }
+
+    /// A step's hold ends after `held` s: the lines are clean, or the source told the cause
+    /// (`why`, closing the line). What tripped the gate may as well have been a rate step
+    /// (its phase grows through the gate within seconds, as a step's ramp does), so both the
+    /// rate and the phase are acquired afresh, a re-acquire like the windows' own; the
+    /// windows, which held the ramp too, start over.
+    fn end_hold(&mut self, latest: u64, held: f64, why: &str) {
+        tracing::info!(
+            "{}: capture stamps taken again after {held:.0} s set aside: the clock servo re-acquires rate and phase{}; {}{why}",
+            self.who,
+            if self.engaged {
+                ", its inputs taken by count until it has"
+            } else {
+                ""
+            },
+            self.hold.as_ref().map_or_else(String::new, HoldTally::text)
+        );
+        self.step_hold = None;
+        self.source_break.hold_ended();
+        self.windows_stale = true;
+        self.stepped = false;
+        self.full_reset(latest);
+        self.reacquired += 1;
+        // No stamp was fed for the hold by choice, not for want of stamps: the servo acquires
+        // from here, not a coast since the last stamp before the step.
+        self.last_stamp_at = None;
     }
 
     /// A second closed: its stamp fed if it is full, then the re-acquire and the engage
@@ -684,6 +714,14 @@ impl RigTrack {
         self.parts.fed(m, beyond);
         self.last_stamp_at = Some(index);
         if let Some(found) = step {
+            if self.source_break.just_broke(found.counted_from, self.rate) {
+                tracing::info!(
+                    "{}: capture stamps jumped within {SOURCE_BREAK_S:.0} s of a break the tracked rig reported of its stream: no step declared, the clock servo re-acquires its phase",
+                    self.who
+                );
+                self.reset_phase(latest);
+                return;
+            }
             let split = self.parts.split(&found.stamps);
             let before = self.parts.before_run() as u64 * u64::from(self.rate);
             let (who, fit_end) = (self.who.clone(), index.saturating_sub(before));
@@ -756,6 +794,7 @@ impl RigTrack {
         let from = first.saturating_sub((STEP_REACH_S * rate) as u64);
         self.vouched = Some(self.vouched.map_or(from, |v| v.min(from)));
         self.step_hold = Some(latest + (STEP_HOLD_S * rate) as u64);
+        self.source_break.stepped(latest);
         self.stepped = true;
         self.second = None;
         self.watch = StepWatch::default();

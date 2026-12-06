@@ -493,9 +493,10 @@ impl Joiner {
                 rig.window_gap = true;
             }
             if gap {
-                // Lost audio on the remote rig: its index no longer counts from the same
-                // capture. Each input's resampler resets at its own frame.
-                rig.track.reset_phase(latest);
+                // Lost audio on the remote rig, or a break of its time line it declared: its
+                // index no longer counts from the same capture. Each input's resampler
+                // resets at its own frame.
+                rig.track.source_gap(latest);
             }
             // An unsynced system clock may step: its stamps are not fed.
             let stamped = if synced { placed } else { Err(None) };

@@ -558,3 +558,54 @@ fn a_23_ms_break_reacquires_within_5_s() {
         assert!(at.is_some(), "seed {seed}: {:?}", s.report());
     }
 }
+
+/// A step of 23 ms whose hold began just before the tracked rig reported a break of its
+/// stream: the hold ends on the report, the servo re-acquiring at once; one that began longer
+/// ago than [`SOURCE_BREAK_S`] holds on.
+#[test]
+fn a_step_hold_ends_on_the_sources_reported_break() {
+    for (after_s, ends) in [(2.0, true), (6.0, false)] {
+        let mut s = Sim::quiet(10);
+        assert_eq!(s.steps_over(1200, 0.0), 0);
+        assert!(s.step_at(23e-3, 8).is_some());
+        assert!(s.t.take_trip().is_some() && s.t.held());
+        let reacquired = s.report().reacquired;
+        s.run_late(after_s, 23e-3 * f64::from(RATE));
+        assert!(s.t.held(), "{after_s} s");
+        s.t.source_gap(s.latest());
+        assert_eq!(s.t.held(), !ends, "{after_s} s");
+        let r = s.report();
+        assert_eq!(r.stepped, !ends, "{after_s} s");
+        assert_eq!(r.reacquired, reacquired + u32::from(ends), "{after_s} s");
+        // Either way the stamps at the new level are tracked again in the end.
+        assert_eq!(s.steps_over(120, 23e-3), 0, "{after_s} s");
+        assert!(!s.t.held());
+    }
+}
+
+/// Stamps that jump within [`SOURCE_BREAK_S`] after the tracked rig reported a break of its
+/// stream declare no step, though the same jump after a break of this rig's own does: the
+/// servo re-acquires its phase on them. Stamps that jump later are a step again.
+#[test]
+fn a_jump_just_after_the_sources_reported_break_is_no_step() {
+    for source in [false, true] {
+        let mut s = Sim::quiet(11);
+        assert_eq!(s.steps_over(1200, 0.0), 0);
+        if source {
+            s.t.source_gap(s.latest());
+        } else {
+            s.t.reset_phase(s.latest());
+        }
+        // The stamps jump 2 s after the break, once the servo has its phase again: the step
+        // is found 4 s later, its stamps from within 5 s of the break.
+        assert_eq!(s.steps_over(2, 0.0), 0);
+        let steps = s.steps_over(8, 23e-3);
+        assert_eq!(steps, u32::from(!source), "source {source}");
+        if !source {
+            continue;
+        }
+        assert!(!s.t.held());
+        assert_eq!(s.steps_over(30, 23e-3), 0);
+        assert!(s.step_at(46e-3, 8).is_some(), "a later step is told");
+    }
+}
