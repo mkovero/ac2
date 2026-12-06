@@ -11,7 +11,9 @@
 //! figure is its [`BLOCK_RANK`]th largest: a lone late cycle, or the stamps of a real step
 //! before it is declared, do not raise it, while a level held as long as a step takes to be
 //! told counts in full. The spread is the largest figure among the last [`KEPT_BLOCKS`] closed
-//! blocks and the open one, no more than [`SPREAD_CEILING_S`].
+//! blocks and the open one. A block whose figure is beyond [`SPREAD_CEILING_S`] gets none: it
+//! is set aside, unless blocks that far out are the rule ([`CEILING_RULE`]), when the spread
+//! is held at the ceiling.
 
 mod least;
 mod local;
@@ -40,12 +42,16 @@ pub const BLOCK_MIN_PUSHED: usize = 300;
 /// hold begins, and a lone wild second or two (a late cycle) is likewise left to the rest.
 pub const BLOCK_RANK: usize = 3;
 
-/// The closing block's last seconds, the largest [`CARRIED`] of which open the next block. A
-/// level the step rule could trip on (three of four stamps beyond) that a boundary splits has
-/// its seconds before the boundary among the closing block's last four; carried, they reach
-/// [`BLOCK_RANK`] with those after it. Without the carry a swing split two and one between
-/// blocks would reach the rank in neither. Five seconds take in the four and one to spare
-/// for a level that began a second early.
+/// The closing block's last seconds, the largest [`CARRIED`] of which open the next block when
+/// at least [`CARRIED`] of them lie beyond the closing block's own figure. A level the step
+/// rule could trip on (three of four stamps beyond) that a boundary splits two and one has its
+/// two seconds before the boundary among the closing block's last four; carried, they reach
+/// [`BLOCK_RANK`] with the one after it. Without the carry such a swing would reach the rank
+/// in neither block. Five seconds take in the four and one to spare for a level that began a
+/// second early. Seconds no further out than the closing block's figure are already counted
+/// in it, and a lone second beyond it is no level: carried, it would make two lone wild
+/// seconds of the next block a figure. A level split one and two cannot be told from that
+/// lone second, and is not carried either.
 pub const CARRY_S: usize = 5;
 
 /// Residuals carried into the next block: one short of [`BLOCK_RANK`], so a carried pair
@@ -75,12 +81,26 @@ pub const OPEN_MIN_S: usize = 60;
 /// (milliseconds) is still told.
 pub const START_SPREAD_S: f64 = 150e-6;
 
-/// The most the spread reads, s, whatever the figure: stamps that scatter more than this
-/// about the tracked phase are no longer a time reference a step could be told on, and the
-/// bound must not follow them further. Without it a lasting step just under the bound, which
-/// the servo follows as phase over minutes, sets the figure itself and widens the bound for
-/// the step after it, and so on; the ceiling ends that chain at [`STEP_SPREADS`] times it.
+/// The most the spread reads, s. A callback's wake latency, swings included, does not reach
+/// this far about the tracked line: a block whose figure is beyond it holds something else
+/// (a lasting step just under the bound, which the servo follows as phase over minutes; a
+/// rate change it follows; a move nothing flagged) and gets no figure. Figured, one such
+/// event would widen the bound for the step after it for a day, and that step's following
+/// the next, and so on. Stamps that do scatter this far as the rule ([`CEILING_RULE`]) are no
+/// longer a time reference a step could be told on: the spread is held here, and the bound at
+/// [`STEP_SPREADS`] times it.
 pub const SPREAD_CEILING_S: f64 = 300e-6;
+
+/// Blocks beyond [`SPREAD_CEILING_S`] are the rule, and the spread is held there, when at
+/// least `.0` of the last `.1` closed blocks were (figured or set aside alike), the open one
+/// counting as one more once it holds [`OPEN_MIN_S`] and is beyond. One event costs the block
+/// it fell in, and a second within the hour the one it fell in as well: three of six is more
+/// than events do. A relation that scatters that far for good is held at the ceiling within
+/// two closed blocks and a minute of the third, under half an hour.
+pub const CEILING_RULE: (usize, usize) = (3, 6);
+
+// The rule's ring is indexed by the closed blocks' slot: it wraps with them.
+const _: () = assert!(KEPT_BLOCKS % CEILING_RULE.1 == 0);
 
 /// A stamp counts towards a step only beyond this many times the relation's spread (as well as
 /// beyond the tracking filter's gate). The step rule judges a stamp's innovation against the
@@ -136,6 +156,13 @@ pub struct SpreadBlocks {
     /// The largest of `figures`, and how many of them hold one.
     closed_max: f64,
     held: usize,
+    /// The [`BLOCK_RANK`]th largest residual of each of the last closed blocks that were beyond
+    /// [`SPREAD_CEILING_S`], a ring in step with `figures`; zero for one that was not.
+    recent: [f64; CEILING_RULE.1],
+    /// Blocks set aside since the last reset, and the figure of the newest one set aside while
+    /// the ceiling was not the rule, until taken.
+    set_aside: u64,
+    untold: Option<f64>,
     /// Non-finite residuals ignored since the last reset.
     ignored: u64,
 }
@@ -157,6 +184,9 @@ impl SpreadBlocks {
             next: 0,
             closed_max: 0.0,
             held: 0,
+            recent: [0.0; CEILING_RULE.1],
+            set_aside: 0,
+            untold: None,
             ignored: 0,
         }
     }
@@ -168,7 +198,7 @@ impl SpreadBlocks {
 
     /// One second's residual about the tracked line, s; its sign is ignored. A non-finite
     /// residual is ignored and counted in [`SpreadBlocks::ignored`]: it carries no size, and
-    /// a figure made infinite would hold the spread at its ceiling for a day.
+    /// would put its block beyond the ceiling.
     pub fn push(&mut self, residual_s: f64) {
         if !residual_s.is_finite() {
             self.ignored += 1;
@@ -201,53 +231,94 @@ impl SpreadBlocks {
             return;
         }
         let full = self.pushed >= BLOCK_MIN_PUSHED;
-        self.figures[self.next] = full.then_some(self.top[BLOCK_RANK - 1]);
+        let figure = self.top[BLOCK_RANK - 1];
+        let beyond = full && figure > SPREAD_CEILING_S;
+        self.figures[self.next] = (full && !beyond).then_some(figure);
+        self.recent[self.next % CEILING_RULE.1] = if beyond { figure } else { 0.0 };
         self.next = (self.next + 1) % KEPT_BLOCKS;
         let held = self.figures.iter().flatten();
         self.held = held.clone().count();
         self.closed_max = held.copied().fold(0.0, f64::max);
         let mut carry = self.last;
+        let run = carry.iter().filter(|r| **r > figure).count();
         carry.sort_by(|a, b| b.total_cmp(a));
         self.top = [0.0; BLOCK_RANK];
-        carry[..CARRIED].iter().for_each(|r| self.rank(*r));
         self.elapsed = 0;
         self.pushed = 0;
+        if run >= CARRIED {
+            carry[..CARRIED].iter().for_each(|r| self.rank(*r));
+        }
+        if beyond {
+            self.set_aside += 1;
+            if !self.beyond_ceiling() {
+                self.untold = Some(figure);
+            }
+        }
     }
 
-    /// The figure as measured, s: the largest among the last [`KEPT_BLOCKS`] closed blocks
-    /// and the open one (once it holds [`OPEN_MIN_S`]), neither floored nor capped.
-    pub fn figure_s(&self) -> f64 {
-        let open = if self.pushed >= OPEN_MIN_S {
+    /// The open block's figure, once it holds [`OPEN_MIN_S`]; zero before.
+    fn open(&self) -> f64 {
+        if self.pushed >= OPEN_MIN_S {
             self.top[BLOCK_RANK - 1]
         } else {
             0.0
-        };
+        }
+    }
+
+    /// The figure as measured, s: the largest among the last [`KEPT_BLOCKS`] closed blocks
+    /// and the open one, not floored. A figure beyond [`SPREAD_CEILING_S`] is no latency
+    /// scatter: such a closed block has none, and the open one is left out while it is beyond.
+    pub fn figure_s(&self) -> f64 {
+        let open = self.open();
+        let open = if open > SPREAD_CEILING_S { 0.0 } else { open };
         self.closed_max.max(open)
     }
 
-    /// Whether the figure is beyond [`SPREAD_CEILING_S`]: the stamps scatter further than a
-    /// step can be told through, and the spread is held at the ceiling.
+    /// Whether blocks beyond [`SPREAD_CEILING_S`] are the rule ([`CEILING_RULE`]): the stamps
+    /// scatter further than a step can be told through, and the spread is held at the ceiling.
     pub fn beyond_ceiling(&self) -> bool {
-        self.figure_s() > SPREAD_CEILING_S
+        let closed = self.recent.iter().filter(|f| **f > 0.0).count();
+        let open = usize::from(self.open() > SPREAD_CEILING_S);
+        closed + open >= CEILING_RULE.0
     }
 
-    /// The spread, s: the [`figure`](SpreadBlocks::figure_s), no less than
-    /// [`START_SPREAD_S`] until it is [`measured`](SpreadBlocks::measured), and never more
-    /// than [`SPREAD_CEILING_S`].
+    /// How far the stamps scatter while that is beyond the ceiling as the rule, s: the largest
+    /// [`BLOCK_RANK`]th residual of the blocks that make it so.
+    pub fn beyond_s(&self) -> Option<f64> {
+        self.beyond_ceiling()
+            .then(|| self.recent.iter().copied().fold(self.open(), f64::max))
+    }
+
+    /// The spread, s: [`SPREAD_CEILING_S`] while blocks beyond it are the rule, else the
+    /// [`figure`](SpreadBlocks::figure_s), no less than [`START_SPREAD_S`] until it is
+    /// [`measured`](SpreadBlocks::measured).
     pub fn spread_s(&self) -> f64 {
+        if self.beyond_ceiling() {
+            return SPREAD_CEILING_S;
+        }
         let seen = self.figure_s();
-        let floored = if self.measured() {
+        if self.measured() {
             seen
         } else {
             seen.max(START_SPREAD_S)
-        };
-        floored.min(SPREAD_CEILING_S)
+        }
     }
 
     /// Whether at least [`MEASURED_BLOCKS`] blocks with a figure are in memory: otherwise the
-    /// spread is the start value or more.
+    /// spread is the start value or more. A block set aside has no figure.
     pub fn measured(&self) -> bool {
         self.held >= MEASURED_BLOCKS
+    }
+
+    /// The figure of a block just set aside while the ceiling was not the rule, s, once: the
+    /// caller says what it cost.
+    pub fn take_set_aside(&mut self) -> Option<f64> {
+        self.untold.take()
+    }
+
+    /// Blocks set aside since the last reset.
+    pub fn set_aside(&self) -> u64 {
+        self.set_aside
     }
 
     /// Non-finite residuals ignored since the last reset.

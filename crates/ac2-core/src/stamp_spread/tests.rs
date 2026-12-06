@@ -151,27 +151,31 @@ fn gauss_markov_wander_reads_its_tail() {
     }
 }
 
-/// Two seconds of 5 ms in a block leave its figure on the quiet seconds: at most the largest
-/// of them, the two wild ones taking the ranks above. A third sets it.
+/// Two wild seconds of 250 µs in a block leave its figure on the quiet seconds: at most the
+/// largest of them, the two wild ones taking the ranks above. A third sets it; a third of 5 ms
+/// puts the block beyond the ceiling, and it gets no figure.
 #[test]
 fn two_wild_seconds_do_not_move_a_block() {
     let mut rng = Rng::new(7);
     let quiet: Vec<f64> = (0..BLOCK_S).map(|_| 10e-6 * rng.gaussian()).collect();
     let quiet_max = quiet.iter().fold(0.0f64, |m, r| m.max(r.abs()));
-    let figure = |wild: usize| {
+    let figure = |wild: usize, size: f64| {
         let mut b = SpreadBlocks::new();
         for (i, r) in quiet.iter().enumerate() {
             b.push(if i % 100 == 50 && i / 100 < wild {
-                5e-3
+                size
             } else {
                 *r
             });
         }
-        b.figures[0].expect("a full block")
+        b.figures[0]
     };
-    assert!(figure(0) > 0.0 && figure(0) < quiet_max);
-    assert!(figure(2) <= quiet_max);
-    assert_eq!(figure(3), 5e-3);
+    let quiet_figure = figure(0, 0.0).expect("a full block");
+    assert!(quiet_figure > 0.0 && quiet_figure < quiet_max);
+    assert!(figure(2, 250e-6).expect("a full block") <= quiet_max);
+    assert_eq!(figure(3, 250e-6), Some(250e-6));
+    assert!(figure(2, 5e-3).expect("a full block") <= quiet_max);
+    assert_eq!(figure(3, 5e-3), None);
 }
 
 /// A level held for `len` s from second `from` of quiet stamps: the figure of the block
@@ -194,16 +198,17 @@ fn swing_figure(from: usize, len: usize) -> f64 {
         .fold(b.figure_s(), f64::max)
 }
 
-/// A level held for three seconds sets the figure wherever it falls: inside a block, at its
-/// end, or split two and one, one and two, across a boundary (the closing block's largest two
-/// of its last seconds carried into the next). Two seconds never do. A six-second swing
-/// centred on a boundary sets it too.
+/// A level held for three seconds sets the figure inside a block, at its end, or split two and
+/// one across a boundary (the closing block's two seconds beyond its figure carried into the
+/// next). Split one and two it does not: one second before the boundary is not told from a
+/// lone wild one. Two seconds never do. A six-second swing centred on a boundary sets it too.
 #[test]
 fn a_three_second_level_sets_the_figure_even_across_a_boundary() {
-    for from in [100, BLOCK_S - 3, BLOCK_S - 2, BLOCK_S - 1, BLOCK_S - 5] {
+    for from in [100, BLOCK_S - 3, BLOCK_S - 2, BLOCK_S - 5] {
         assert_eq!(swing_figure(from, 3), 200e-6, "from {from}");
         assert!(swing_figure(from, 2) < 20e-6, "from {from}");
     }
+    assert!(swing_figure(BLOCK_S - 1, 3) < 20e-6);
     assert_eq!(swing_figure(BLOCK_S - 3, 6), 200e-6);
     // Six seconds past the boundary, a level of two before it is no longer carried.
     let mut b = SpreadBlocks::new();
@@ -265,21 +270,115 @@ fn the_open_block_counts_from_a_minute() {
     assert_eq!(b.spread_s(), 200e-6);
 }
 
-/// A figure beyond the ceiling is kept as measured, while the spread reads the ceiling.
+/// The quiet stamps of these tests: 20 µs at most, every minute alike, so every block's
+/// figure is the same and a spread compared across blocks moves only with what was added.
+fn periodic(t: usize) -> f64 {
+    20e-6 * (std::f64::consts::TAU * t as f64 / 60.0).sin()
+}
+
+/// A rate step the servo follows: the residuals ramp to 600 µs over a minute and back over
+/// three, inside one block. Beyond the ceiling it is no latency scatter: the block is set
+/// aside and told once, the spread once the ramp is past the ceiling and 20 minutes on reads
+/// what it did before, and the ceiling is not the rule.
 #[test]
-fn the_spread_never_reads_beyond_its_ceiling() {
+fn one_event_beyond_the_ceiling_is_set_aside_and_told_once() {
     let mut b = SpreadBlocks::new();
-    (0..MEASURED_BLOCKS * BLOCK_S).for_each(|_| b.push(10e-6));
-    assert!(!b.beyond_ceiling());
-    (0..OPEN_MIN_S).for_each(|_| b.push(800e-6));
-    assert_eq!(b.figure_s(), 800e-6);
-    assert!(b.beyond_ceiling());
-    assert_eq!(b.spread_s(), SPREAD_CEILING_S);
+    (0..2 * HOUR).for_each(|t| b.push(periodic(t)));
+    let before = b.spread_s();
+    assert!(b.measured() && (before - 20e-6).abs() < 1e-12, "{before:e}");
+    let from = 2 * HOUR + 100;
+    for t in 2 * HOUR..from + 20 * 60 {
+        let k = t.saturating_sub(from) as f64;
+        let event = if k < 60.0 {
+            600e-6 * k / 60.0
+        } else {
+            (600e-6 * (1.0 - (k - 60.0) / 180.0)).max(0.0)
+        };
+        b.push(periodic(t) + event);
+        assert!(!b.beyond_ceiling(), "{t}");
+        if t >= from + 40 {
+            assert_eq!(b.spread_s(), before, "{t}");
+        }
+    }
+    assert_eq!(b.set_aside(), 1);
+    let told = b.take_set_aside().expect("told");
+    assert!(told > SPREAD_CEILING_S, "{told:e}");
+    assert_eq!(b.take_set_aside(), None);
+    assert_eq!(b.spread_s(), before);
+}
+
+/// Stamps that scatter 400 µs for good from the middle of a block: within half an hour the
+/// ceiling is the rule and the spread is held there, and stays, though no block has a figure
+/// that far out; the text's figure is the scatter's.
+#[test]
+fn lasting_scatter_beyond_the_ceiling_is_held_at_it() {
+    let mut b = SpreadBlocks::new();
+    (0..2 * HOUR).for_each(|t| b.push(periodic(t)));
+    let from = 2 * HOUR + 250;
+    (2 * HOUR..from).for_each(|t| b.push(periodic(t)));
+    let wide = |t: usize| 20.0 * periodic(t);
+    let held = (from..from + 30 * 60).find(|t| {
+        b.push(wide(*t));
+        b.beyond_ceiling()
+    });
+    assert!(held.is_some(), "not held within 30 min");
+    for t in held.expect("held") + 1..from + 5 * HOUR {
+        b.push(wide(t));
+        assert!(b.beyond_ceiling(), "{t}");
+        assert_eq!(b.spread_s(), SPREAD_CEILING_S, "{t}");
+    }
+    assert!(b.beyond_s().is_some_and(|s| (s - 400e-6).abs() < 1e-12));
+    // The first two blocks were set aside as events; once it is the rule, nothing is told.
+    assert!(b.take_set_aside().is_some());
+    assert!(b.figure_s() <= 20e-6 + 1e-12);
     // Not yet measured: the start value is under the ceiling, the ceiling still holds.
     let mut b = SpreadBlocks::new();
-    (0..OPEN_MIN_S).for_each(|_| b.push(1e-3));
+    (0..2 * BLOCK_S + OPEN_MIN_S).for_each(|t| b.push(wide(t)));
     assert!(!b.measured() && b.beyond_ceiling());
     assert_eq!(b.spread_s(), SPREAD_CEILING_S);
+}
+
+/// A block set aside has no figure: it does not count towards measured.
+#[test]
+fn a_block_set_aside_is_not_figured() {
+    let mut b = SpreadBlocks::new();
+    (0..(MEASURED_BLOCKS - 1) * BLOCK_S).for_each(|_| b.push(20e-6));
+    (0..BLOCK_S).for_each(|_| b.push(1e-3));
+    assert!(!b.measured());
+    assert_eq!(b.take_set_aside(), Some(1e-3));
+    assert_eq!(b.spread_s(), START_SPREAD_S);
+    (0..BLOCK_S).for_each(|_| b.push(20e-6));
+    assert!(b.measured());
+    assert_eq!(b.spread_s(), 20e-6);
+}
+
+/// The closing block's last seconds are carried only when two of them lie beyond its own
+/// figure: then two seconds there and one after the boundary set the next block's figure.
+/// Seconds within the figure (an earlier swing set it) or a lone one beyond it are not carried,
+/// so they and two or one lone seconds of the next block do not.
+#[test]
+fn only_a_level_in_progress_is_carried() {
+    let next_figure = |wild: &[usize]| {
+        let mut b = SpreadBlocks::new();
+        for t in 0..2 * BLOCK_S {
+            b.push(if wild.contains(&t) { 150e-6 } else { 10e-6 });
+        }
+        b.figures[1].expect("a full block")
+    };
+    let end = BLOCK_S - 1;
+    assert_eq!(next_figure(&[end - 3, end - 1, BLOCK_S + 100]), 150e-6);
+    assert_eq!(next_figure(&[end - 1, BLOCK_S + 100, BLOCK_S + 300]), 10e-6);
+    // An earlier swing of 200 µs set the closing block's figure.
+    let mut b = SpreadBlocks::new();
+    for t in 0..2 * BLOCK_S {
+        b.push(match t {
+            100..=102 => 200e-6,
+            _ if t == end - 3 || t == end - 1 || t == BLOCK_S + 100 => 150e-6,
+            _ => 10e-6,
+        });
+    }
+    assert_eq!(b.figures[0], Some(200e-6));
+    assert_eq!(b.figures[1], Some(10e-6));
 }
 
 /// Measured means figures in memory: hours with nothing pushed age them out, and once fewer

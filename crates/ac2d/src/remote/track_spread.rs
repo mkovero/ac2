@@ -39,7 +39,8 @@ pub(super) struct Spread {
     /// The spread, s; the start value until measured, never beyond [`SPREAD_CEILING_S`].
     pub(super) s: f64,
     pub(super) measured: bool,
-    /// The figure as measured, s, ceiling aside.
+    /// How far the stamps scatter, s: the figure, or while blocks beyond the ceiling are the
+    /// rule, theirs.
     pub(super) scatter_s: f64,
 }
 
@@ -154,7 +155,7 @@ impl RelationSpread {
         Spread {
             s: self.blocks.spread_s(),
             measured: self.blocks.measured(),
-            scatter_s: self.blocks.figure_s(),
+            scatter_s: self.blocks.beyond_s().unwrap_or(self.blocks.figure_s()),
         }
     }
 
@@ -191,6 +192,13 @@ impl RelationSpread {
                 self.log_bound(who, i.gate_s);
             }
             None => self.blocks.skip(),
+        }
+        if let Some(f) = self.blocks.take_set_aside() {
+            tracing::info!(
+                "stamps between this rig and {who}: block set aside: stamps moved ±{:.0} µs while the servo followed a change, beyond what latency scatter reaches (±{:.0} µs)",
+                f * 1e6,
+                SPREAD_CEILING_S * 1e6
+            );
         }
         self.history.push(now, self.spread().s);
     }
@@ -272,7 +280,7 @@ mod tests {
         })
     }
 
-    /// A settled relation's stamps at 10 µs, then three stamps of 500 µs: each the first after
+    /// A settled relation's stamps at 10 µs, then three stamps of 250 µs: each the first after
     /// a gap of two seconds is judged against a coasted line and passes time only; three in a
     /// row with no gap set the figure.
     #[test]
@@ -289,13 +297,13 @@ mod tests {
             }
             for _ in 0..3 {
                 sec += if gapped { 3 } else { 1 };
-                feed(&mut r, sec, 500e-6);
+                feed(&mut r, sec, 250e-6);
             }
             let figure = r.blocks.figure_s();
             if gapped {
                 assert!(figure < 20e-6, "{figure:e}");
             } else {
-                assert_eq!(figure, 500e-6);
+                assert_eq!(figure, 250e-6);
             }
         }
     }
