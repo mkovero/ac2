@@ -5,8 +5,10 @@
 //! analysis; nothing here holds the whole run.
 //!
 //! Audio lost while recording (a gap in the sample counter, an xrun or overflow flag, or the
-//! stream's own stamps moving against its count) ends the run as a dropout: an edge or a release time measured across a gap would be wrong,
-//! never missing.
+//! stream's own stamps moving against its count) ends the run as a dropout: an edge or a
+//! release time measured across a gap would be wrong, never missing. A move of the stamps is
+//! told only once it has held for a few seconds: a run that ended inside those seconds was
+//! already analysed across the move.
 
 use std::sync::mpsc::Sender;
 

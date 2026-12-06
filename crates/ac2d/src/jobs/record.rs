@@ -80,6 +80,8 @@ pub(crate) struct Recorder {
     expected: Option<u64>,
     reported: u64,
     end_reason: Option<RecordingEnd>,
+    /// A discontinuity from a move of the stream's own stamps was explained in the log.
+    moved_told: bool,
     cmds: Receiver<RecordCmd>,
     progress: SharedProgress,
     to: Sender<ControlMsg>,
@@ -121,6 +123,7 @@ impl Recorder {
             expected: None,
             reported: 0,
             end_reason: None,
+            moved_told: false,
             cmds,
             progress,
             to,
@@ -244,6 +247,19 @@ impl Recorder {
             // The device's own blocks follow each other; the fan-out skipped this
             // consumer's batches because it was behind.
             causes.push(DiscontinuityCause::RecorderBehind);
+        }
+        if b.flags.contains(BlockFlags::STAMPS_MOVED)
+            && !std::mem::replace(&mut self.moved_told, true)
+        {
+            // The stream tells a move of its stamps only once it has held for seconds, and
+            // the sidecar has no cause for it: its entry is a gap of no frames, at the block
+            // that told it.
+            tracing::info!(
+                "recording {}: the discontinuity at file frame {} (stream sample {}) is a move of the stream's capture stamps against its frame count, told some seconds after it happened; the sidecar lists it as a gap of 0 frames there",
+                self.name,
+                self.frames(),
+                b.start_sample
+            );
         }
         self.sidecar.discontinuities.push(Discontinuity {
             frame: self.frames(),

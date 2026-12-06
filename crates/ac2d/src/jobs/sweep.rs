@@ -5,7 +5,9 @@
 //!
 //! Audio lost while recording (a gap in the sample counter, an xrun or overflow flag, or the
 //! stream's own stamps moving against its count) ends the recording as a dropout: a sweep
-//! deconvolved across a gap would show a wrong IR, never a missing one.
+//! deconvolved across a gap would show a wrong IR, never a missing one. A move of the stamps
+//! is told only once it has held for a few seconds: a recording that ended inside those
+//! seconds was handed on whole and is analysed across the move.
 
 use std::sync::mpsc::Sender;
 
@@ -244,7 +246,8 @@ mod tests {
         assert_eq!(
             err,
             "the stream's capture stamps moved against its frame count during the sweep \
-             (frames lost or time stepped), in the seconds up to sample 128; play the sweep again"
+             (frames lost, or the capture path's delay changed), in the seconds up to sample \
+             128; play the sweep again"
         );
     }
 }
