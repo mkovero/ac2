@@ -900,7 +900,8 @@ impl RigTrack {
                 continue;
             }
             tracing::info!(
-                "clock servo re-acquires: {rate_ppm:+.2} ppm against {:+.2} ppm over the last {:.0} s, beyond ±{bound:.1} ppm ({}){}",
+                "{}: clock servo re-acquires: {rate_ppm:+.2} ppm against {:+.2} ppm over the last {:.0} s, beyond ±{bound:.1} ppm ({}){}",
+                self.who,
                 r.ppm,
                 r.span_s,
                 spread.text(None),

@@ -117,6 +117,14 @@ impl StepWatch {
         // the line as it came would not have counted, and one that a line pulled by the late
         // ones put beyond on the other side does not. Against the line it is beyond only
         // outside the relation's spread too: a latency swing of the stamps stays inside it.
+        // The two references differ: the step is judged on the innovation against the line
+        // from before the run, which carries the filter's estimate of the stamps' wander,
+        // while the spread is figured on the stamps about the tracked phase, wander estimate
+        // aside (the innovation is that residual less the estimate). The estimate is a
+        // low-pass of those same residuals, so it stays within the spread, and a stamp within
+        // the spread about the phase lies within twice it of the line: the bound's
+        // `STEP_SPREADS` of 2.5 holds that factor of 2 and half a spread more for the white
+        // part of the stamps and the line's coasting over the run.
         let sides = self.window().map(|k| match k {
             Some((_, k)) if k.beyond => {
                 Side::of_innovation(servo.innovation_against(&run.line, k.index, k.at).map(|i| {

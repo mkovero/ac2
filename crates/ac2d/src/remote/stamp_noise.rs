@@ -4,9 +4,9 @@
 //! that moves.
 //!
 //! On top, optionally, the latency swings of a host whose audio callback's wake latency
-//! changes level: once an hour, at a random moment, a level of 50–110 µs of either sign held
-//! for 5–79 s, as measured on such a host (its per-second stamps −144…+109 µs against its own
-//! frame count while neither clock moved).
+//! changes level as its load changes: once an hour, at a random moment, a level of 50–110 µs
+//! of either sign held for 5–79 s. The size is a scheduling delay of the order of a tenth of a
+//! millisecond, the length that of a burst of other work on the host; neither clock moves.
 
 /// Stamp noise for frames of `frames` samples at `rate`.
 #[derive(Debug, Clone)]
@@ -25,6 +25,8 @@ pub(crate) struct StampNoise {
     /// Latency swings: the current hour's (from s, until s, level s), drawn as the hour
     /// begins.
     swings: Option<(f64, f64, f64)>,
+    /// Swings come from this time on, s.
+    swings_from: f64,
 }
 
 const WANDER_SD_S: f64 = 33e-6;
@@ -45,6 +47,7 @@ impl StampNoise {
             dt,
             t: 0.0,
             swings: None,
+            swings_from: 0.0,
         };
         // Started in its stationary spread, not at zero.
         n.wander_s = WANDER_SD_S * n.gaussian();
@@ -64,6 +67,12 @@ impl StampNoise {
         self
     }
 
+    /// With the hourly latency swings on top from hour `hours` on, the stamps quiet before.
+    pub(crate) fn swinging_from(mut self, hours: u32) -> Self {
+        self.swings_from = f64::from(hours) * 3600.0;
+        self.swinging()
+    }
+
     /// The next frame's stamp error, s.
     pub(crate) fn next_s(&mut self) -> f64 {
         const HOUR: f64 = 3600.0;
@@ -80,7 +89,11 @@ impl StampNoise {
                     w = (from, from + len, sign * size);
                     self.swings = Some(w);
                 }
-                if (w.0..w.1).contains(&t) { w.2 } else { 0.0 }
+                if (w.0..w.1).contains(&t) && t >= self.swings_from {
+                    w.2
+                } else {
+                    0.0
+                }
             }
         };
         self.wander_s = self.keep * self.wander_s + self.drive_s * self.gaussian();
