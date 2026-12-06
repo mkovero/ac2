@@ -850,18 +850,21 @@ impl RigTrack {
     /// counting once it started after the servo's last full reset. True when it reset.
     fn reacquire(&mut self, rate_ppm: f64, windows: [&RateWindow; 2], latest: u64) -> bool {
         let [short, long] = windows;
-        for (w, bound) in [(short, SHORT_BOUND_PPM), (long, BOUND_PPM)] {
+        for (w, base) in [(short, SHORT_BOUND_PPM), (long, BOUND_PPM)] {
             let (Some(r), Some((_, ns))) = (w.rate(), w.first()) else {
                 continue;
             };
             let from = (u128::from(ns) * u128::from(self.rate) / 1_000_000_000) as u64;
+            let spread = self.spread.before(r.span_s);
+            let bound = spread.rate_bound_ppm(base, r.span_s);
             if from < self.full_reset_at || (rate_ppm - r.ppm).abs() <= bound {
                 continue;
             }
             tracing::info!(
-                "clock servo re-acquires: {rate_ppm:+.2} ppm against {:+.2} ppm over the last {:.0} s{}",
+                "clock servo re-acquires: {rate_ppm:+.2} ppm against {:+.2} ppm over the last {:.0} s, beyond ±{bound:.1} ppm ({}){}",
                 r.ppm,
                 r.span_s,
+                spread.text(None),
                 if self.engaged {
                     ", its inputs taken by count until it has"
                 } else {

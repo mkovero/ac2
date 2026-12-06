@@ -360,10 +360,10 @@ impl Sim {
 
 /// Fifteen hours of the swinging host's stamps (an hourly latency level of 50–110 µs either
 /// way for 5–79 s, on a wander of 15 µs sd): no step is declared, in the first hour on the
-/// start value nor after on the measured spread. The gate alone declares a step on most
-/// of these swings.
+/// start value nor after on the measured spread, and no swing reads as a rate step in the
+/// cross-rate windows. The gate alone declares a step on most of these swings.
 #[test]
-fn a_relation_with_latency_swings_declares_no_step() {
+fn a_relation_with_latency_swings_declares_no_step_and_no_rate_step() {
     for seed in [1, 2, 5] {
         let noise = StampNoise::new(seed, RATE, SPREAD_FRAMES)
             .wander(15e-6)
@@ -373,9 +373,8 @@ fn a_relation_with_latency_swings_declares_no_step() {
         for block in 0..15 * 6 {
             steps += s.steps_over(600, 0.0);
             let spread = s.spread();
-            // Six blocks with a figure after the servo settles; a re-acquire on the way
-            // (the cross-rate windows' on a long swing) leaves a block without one.
-            assert!(spread.measured || block < 12, "seed {seed}, block {block}");
+            // Six blocks with a figure after the servo settles.
+            assert!(spread.measured || block < 7, "seed {seed}, block {block}");
             if spread.measured {
                 (lo, hi) = (lo.min(spread.s), hi.max(spread.s));
             }
@@ -388,6 +387,7 @@ fn a_relation_with_latency_swings_declares_no_step() {
             s.t.spread.logged_lines
         );
         assert_eq!(steps, 0, "seed {seed}");
+        assert_eq!(s.report().reacquired, 0, "seed {seed}");
         // The bound is logged as it becomes measured and as it moves by a quarter: a few
         // lines a day, not one a block.
         assert!((1..=12).contains(&s.t.spread.logged_lines), "seed {seed}");
@@ -412,7 +412,7 @@ fn a_quiet_relation_declares_a_500_us_step_at_its_third_stamp() {
         let told = format!(
             "the relation's measured spread ±{:.0} µs, steps told beyond ±{:.0} µs",
             spread.s * 1e6,
-            spread::STEP_SPREADS * spread.s * 1e6
+            ac2_core::stamp_spread::STEP_SPREADS * spread.s * 1e6
         );
         assert!(text.contains(&told), "{text}");
     }
@@ -433,8 +433,8 @@ fn a_500_us_step_in_the_first_hour_is_declared() {
 }
 
 /// A step of 120 µs on a relation whose spread is 100 µs is no step: the servo follows it,
-/// back within 20 µs of the stamps' new level in 15 minutes (the cross-rate windows may
-/// have it re-acquire on the way, as they would at the gate).
+/// back within 20 µs of the stamps' new level in 15 minutes, and the cross-rate windows,
+/// widened by the spread, do not read it as a rate step.
 #[test]
 fn a_step_inside_the_spread_is_followed_as_phase() {
     let mut s = Sim::quiet(7);
@@ -446,6 +446,7 @@ fn a_step_inside_the_spread_is_followed_as_phase() {
     assert_eq!(s.steps_over(900, 120e-6), 0);
     let r = s.report();
     assert!(!r.stepped && r.status.mode == Mode::Tracking, "{r:?}");
+    assert_eq!(r.reacquired, 0, "{r:?}");
     let err = s.phase_error(120e-6);
     println!(
         "phase error after 15 min: {:.1} µs, {} re-acquires",
@@ -482,4 +483,78 @@ fn a_break_and_its_recovery_stay_out_of_the_spread() {
         after.s >= before.s && after.s <= 1.2 * before.s,
         "{before:?} → {after:?}"
     );
+}
+
+/// Seconds (from 1) until the servo re-acquires once more than it had, within `secs`, the
+/// stamps `late` s later than the clocks say.
+fn reacquired_within(s: &mut Sim, secs: u32, late: f64) -> Option<u32> {
+    let before = s.report().reacquired;
+    (1..=secs).find(|_| {
+        s.run_late(1.0, late * f64::from(RATE));
+        s.report().reacquired > before
+    })
+}
+
+/// The swinging relation's windows are widened by its spread (78–117 µs here: 10–14 ppm over
+/// 40 s, 7–9 ppm over 60 s), yet a rate step of 20 ppm still re-acquires, within 30 s
+/// (22–27 s). The step's lagging residuals raise the spread as they come; the windows are
+/// judged by the spread from before them, or the bound would grow with the rate.
+#[test]
+fn a_20_ppm_rate_step_on_a_swinging_relation_reacquires() {
+    for seed in [1, 2, 5] {
+        let noise = StampNoise::new(seed, RATE, SPREAD_FRAMES)
+            .wander(15e-6)
+            .swinging();
+        let mut s = Sim::measuring(noise);
+        assert_eq!(s.steps_over(4 * 3600, 0.0), 0);
+        assert_eq!(s.report().reacquired, 0, "seed {seed}");
+        let bound =
+            s.t.spread
+                .before(40.0)
+                .rate_bound_ppm(SHORT_BOUND_PPM, 40.0);
+        assert!((9.0..15.0).contains(&bound), "seed {seed}: {bound} ppm");
+        s.step(7.0 + 20.0);
+        let at = reacquired_within(&mut s, 60, 0.0);
+        println!("seed {seed}: short bound {bound:.1} ppm, re-acquired after {at:?} s");
+        assert!(at.is_some_and(|n| n <= 30), "seed {seed}: {at:?}");
+    }
+}
+
+/// On a quiet relation (spread 28–33 µs here) the 40 s window's bound is about 6 ppm (3 ppm
+/// and the 3 ppm a level change inside 2.5 times the spread can tilt it by); a rate step of 7
+/// ppm, just beyond it, re-acquires within 40 s.
+#[test]
+fn a_quiet_relation_reacquires_on_a_rate_step_just_beyond_the_short_bound() {
+    for seed in [3, 4, 9] {
+        let mut s = Sim::quiet(seed);
+        assert_eq!(s.steps_over(4500, 0.0), 0);
+        let spread = s.spread();
+        assert!(
+            spread.measured && (25e-6..=40e-6).contains(&spread.s),
+            "{spread:?}"
+        );
+        let bound =
+            s.t.spread
+                .before(40.0)
+                .rate_bound_ppm(SHORT_BOUND_PPM, 40.0);
+        assert!((5.5..6.5).contains(&bound), "seed {seed}: {bound} ppm");
+        s.step(7.0 + 7.0);
+        let at = reacquired_within(&mut s, 60, 0.0);
+        println!("seed {seed}: short bound {bound:.2} ppm, re-acquired after {at:?} s");
+        assert!(at.is_some_and(|n| n <= 40), "seed {seed}: {at:?}");
+    }
+}
+
+/// A real break (the stamps jump by 23 ms for good) re-acquires within 5 s, on a quiet
+/// relation and on a swinging one alike: milliseconds are far beyond any widening.
+#[test]
+fn a_23_ms_break_reacquires_within_5_s() {
+    for (seed, swinging) in [(3, false), (2, true)] {
+        let noise =
+            StampNoise::new(seed, RATE, SPREAD_FRAMES).wander(if swinging { 15e-6 } else { 12e-6 });
+        let mut s = Sim::measuring(if swinging { noise.swinging() } else { noise });
+        assert_eq!(s.steps_over(4500, 0.0), 0);
+        let at = reacquired_within(&mut s, 5, 23e-3);
+        assert!(at.is_some(), "seed {seed}: {:?}", s.report());
+    }
 }

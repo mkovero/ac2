@@ -260,3 +260,46 @@ fn skipped_seconds_close_blocks_without_a_figure() {
     (0..KEPT_BLOCKS * BLOCK_S).for_each(|_| b.skip());
     assert_eq!(b.figures, [0.0; KEPT_BLOCKS]);
 }
+
+/// The window's own least-squares rate through stamps of an exact clock whose level changes by
+/// `delta_s` at fraction `at` of a 40 s window, ppm.
+fn rate_through_level_change(delta_s: f64, at: f64) -> (f64, f64) {
+    use crate::clock_rate::RateWindow;
+    let rate = 48_000.0;
+    let mut w = RateWindow::new(rate, 40.0, 0.05);
+    let blocks = (40.0 * rate / 256.0) as u64 + 1;
+    let change = (at * 40.0 * rate) as u64;
+    for b in 0..blocks {
+        let s = b * 256;
+        let level = if s >= change { delta_s } else { 0.0 };
+        let ns = ((s as f64 / rate + 1.0 + level) * 1e9) as u64;
+        w.push(s, ns, false);
+    }
+    let r = w.rate().expect("a full window");
+    (r.ppm, r.span_s)
+}
+
+/// A level change at the centre of the window moves the window's fitted rate by the factor
+/// times the change over the span, and off the centre by less (6 a (1 − a)).
+#[test]
+fn a_level_change_at_the_centre_moves_the_fitted_rate_by_the_factor() {
+    let delta = 200e-6;
+    let (ppm, span) = rate_through_level_change(delta, 0.5);
+    let worst = LEVEL_RATE_FACTOR * delta / span * 1e6;
+    assert!(
+        (ppm.abs() - worst).abs() < 0.02 * worst,
+        "{ppm} ppm, {worst}"
+    );
+    for at in [0.1, 0.25, 0.4, 0.6, 0.9] {
+        let (p, span) = rate_through_level_change(delta, at);
+        let expected = 6.0 * at * (1.0 - at) * delta / span * 1e6;
+        assert!(p.abs() < ppm.abs(), "{at}: {p}");
+        assert!(
+            (p.abs() - expected).abs() < 0.03 * worst,
+            "{at}: {p}, {expected}"
+        );
+    }
+    // The bound for a spread whose step bound is that change: base plus exactly the worst case.
+    let bound = rate_bound_ppm(3.0, delta / STEP_SPREADS, span);
+    assert!((bound - 3.0 - worst).abs() < 1e-9, "{bound}");
+}
