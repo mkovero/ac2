@@ -8,10 +8,11 @@
 //! disturbance that came back reads back inside, while a step keeps every later stamp on one
 //! side of it.
 
-use ac2_resampler::servo::{MediaTime, Servo, Snapshot, StampUse};
+use ac2_resampler::servo::{Innovation, MediaTime, Servo, Snapshot, StampUse};
 
 use super::STEP_OF;
 use super::journal::{Kept, Side, StepStamps, is_step};
+use super::spread::Spread;
 
 const N: usize = STEP_OF as usize;
 /// A run's line is dropped after this many stamps: a step declares itself in
@@ -61,8 +62,10 @@ pub(super) struct StepWatch {
 
 impl StepWatch {
     /// One stamp fed to `servo`, its capture at `index` of this rig: whether the servo found
-    /// it beyond its gate, and the step it completes, if any (the servo then restored to the
-    /// line from before the run). The rule runs once the servo has `acquired`.
+    /// it beyond its gate, the step it completes, if any (the servo then restored to the line
+    /// from before the run), and its innovation once the rule runs, which is once the servo
+    /// has `acquired`. A stamp counts towards a step only beyond the relation's `spread` as
+    /// well as the gate ([`Spread::bound_s`]).
     pub(super) fn feed(
         &mut self,
         servo: &mut Servo,
@@ -70,15 +73,17 @@ impl StepWatch {
         at: MediaTime,
         index: u64,
         acquired: bool,
-    ) -> (bool, Option<Found>) {
+        spread: Spread,
+    ) -> (bool, Option<Found>, Option<Innovation>) {
         let before = acquired.then(|| servo.snapshot());
         let stamp = servo.observe_stamp(stamped, at);
         let beyond = stamp.used == StampUse::Outlier;
         let Some(before) = before else {
             #[cfg(test)]
             tap::fed(None);
-            return (beyond, None);
+            return (beyond, None, None);
         };
+        let taken = stamp.innovation;
         let window = (1u8 << STEP_OF) - 1;
         let (bits, first) = self.outliers;
         let first = if bits & window == 0 { index } else { first };
@@ -105,15 +110,21 @@ impl StepWatch {
             self.run = line.map(|line| Run { line, age: 1 });
         }
         let Some(run) = self.run else {
-            return (beyond, None);
+            return (beyond, None, taken);
         };
         // A stamp counts only when the servo found it beyond as it came and it is beyond the
         // line from before the run too: so no stamp counts that the rule judging each against
         // the line as it came would not have counted, and one that a line pulled by the late
-        // ones put beyond on the other side does not.
+        // ones put beyond on the other side does not. Against the line it is beyond only
+        // outside the relation's spread too: a latency swing of the stamps stays inside it.
         let sides = self.window().map(|k| match k {
             Some((_, k)) if k.beyond => {
-                Side::of_innovation(servo.innovation_against(&run.line, k.index, k.at))
+                Side::of_innovation(servo.innovation_against(&run.line, k.index, k.at).map(|i| {
+                    Innovation {
+                        gate_s: spread.bound_s(i.gate_s),
+                        ..i
+                    }
+                }))
             }
             _ => Side::Inside,
         });
@@ -129,7 +140,7 @@ impl StepWatch {
                 .and_then(|(k, _)| k.map(|k| k.1.local))
                 .unwrap_or(index);
             servo.restore(run.line);
-            let stamps = StepStamps::new(servo, self.window().map(|k| k.map(|k| k.1)));
+            let stamps = StepStamps::new(servo, self.window().map(|k| k.map(|k| k.1)), spread);
             let outliers_from = self.outliers.1;
             *self = Self::default();
             return (
@@ -139,12 +150,13 @@ impl StepWatch {
                     outliers_from,
                     counted_from,
                 }),
+                taken,
             );
         }
         if sides.iter().all(|s| *s == Side::Inside) {
             self.run = None;
         }
-        (beyond, None)
+        (beyond, None, taken)
     }
 
     /// This rig's index at the first stamp of the current run beyond the gate as the stamps

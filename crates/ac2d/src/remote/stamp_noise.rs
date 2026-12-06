@@ -2,6 +2,11 @@
 //! Gauss–Markov wander of 33 µs sd and 100 s correlation time, and 7 µs of white noise on
 //! each one-second stamp. A servo fed noiseless stamps cannot show a false engage or a rate
 //! that moves.
+//!
+//! On top, optionally, the latency swings of a host whose audio callback's wake latency
+//! changes level: once an hour, at a random moment, a level of 50–110 µs of either sign held
+//! for 5–79 s, as measured on such a host (its per-second stamps −144…+109 µs against its own
+//! frame count while neither clock moved).
 
 /// Stamp noise for frames of `frames` samples at `rate`.
 #[derive(Debug, Clone)]
@@ -14,6 +19,12 @@ pub(crate) struct StampNoise {
     keep: f64,
     drive_s: f64,
     white_s: f64,
+    /// Seconds per frame, and time since the start, s.
+    dt: f64,
+    t: f64,
+    /// Latency swings: the current hour's (from s, until s, level s), drawn as the hour
+    /// begins.
+    swings: Option<(f64, f64, f64)>,
 }
 
 const WANDER_SD_S: f64 = 33e-6;
@@ -31,16 +42,49 @@ impl StampNoise {
             keep,
             drive_s: WANDER_SD_S * (1.0 - keep * keep).sqrt(),
             white_s: STAMP_WHITE_S * (1.0 / dt).max(1.0).sqrt(),
+            dt,
+            t: 0.0,
+            swings: None,
         };
         // Started in its stationary spread, not at zero.
         n.wander_s = WANDER_SD_S * n.gaussian();
         n
     }
 
+    /// With a wander of `sd_s` sd instead, the correlation time kept.
+    pub(crate) fn wander(mut self, sd_s: f64) -> Self {
+        self.drive_s = sd_s * (1.0 - self.keep * self.keep).sqrt();
+        self.wander_s = sd_s * self.gaussian();
+        self
+    }
+
+    /// With the hourly latency swings on top.
+    pub(crate) fn swinging(mut self) -> Self {
+        self.swings = Some((0.0, 0.0, 0.0));
+        self
+    }
+
     /// The next frame's stamp error, s.
     pub(crate) fn next_s(&mut self) -> f64 {
+        const HOUR: f64 = 3600.0;
+        let t = self.t;
+        self.t += self.dt;
+        let level = match self.swings {
+            None => 0.0,
+            Some(mut w) => {
+                if (t / HOUR).floor() != ((t - self.dt) / HOUR).floor() || t == 0.0 {
+                    let size = (50.0 + 60.0 * self.uniform()) * 1e-6;
+                    let sign = if self.uniform() < 0.5 { -1.0 } else { 1.0 };
+                    let len = 5.0 + 74.0 * self.uniform();
+                    let from = (t / HOUR).floor() * HOUR + (HOUR - len) * self.uniform();
+                    w = (from, from + len, sign * size);
+                    self.swings = Some(w);
+                }
+                if (w.0..w.1).contains(&t) { w.2 } else { 0.0 }
+            }
+        };
         self.wander_s = self.keep * self.wander_s + self.drive_s * self.gaussian();
-        self.wander_s + self.white_s * self.gaussian()
+        self.wander_s + self.white_s * self.gaussian() + level
     }
 
     fn uniform(&mut self) -> f64 {

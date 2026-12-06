@@ -13,6 +13,7 @@ use ac2_resampler::servo::{Innovation, MediaTime, Servo};
 
 use super::Second;
 use super::parts::{FrameParts, HoldSplit};
+use super::spread::Spread;
 
 /// Seconds of the hold given one by one; the rest as min, max and mean.
 pub(super) const HOLD_EACH: usize = 10;
@@ -38,6 +39,8 @@ pub(super) struct StepStamps {
     /// not predict.
     pub(super) against: [Option<Innovation>; super::STEP_OF as usize],
     pub(super) kept: [Option<Kept>; super::STEP_OF as usize],
+    /// The relation's spread the step was told against.
+    pub(super) spread: Option<Spread>,
 }
 
 /// Where a stamp of the step rule's window lies against its gate.
@@ -106,10 +109,15 @@ fn gate_range(gates: impl Iterator<Item = f64>) -> String {
 impl StepStamps {
     /// The step's stamps: `kept` in the rule's window, judged again against `servo` once
     /// the line from before them is put back.
-    pub(super) fn new(servo: &Servo, kept: [Option<Kept>; super::STEP_OF as usize]) -> Self {
+    pub(super) fn new(
+        servo: &Servo,
+        kept: [Option<Kept>; super::STEP_OF as usize],
+        spread: Spread,
+    ) -> Self {
         Self {
             against: kept.map(|k| k.and_then(|k| servo.innovation_of(k.index, k.at))),
             kept,
+            spread: Some(spread),
         }
     }
 
@@ -138,10 +146,16 @@ impl StepStamps {
                 None => judged.push_str("none"),
             }
         }
+        let gates = (self.against.iter().flatten().map(|i| i.gate_s))
+            .fold(None, |r: Option<(f64, f64)>, g| {
+                Some(r.map_or((g, g), |(l, h)| (l.min(g), h.max(g))))
+            });
         format!(
-            "the last {} stamps against the line from before them, oldest first: {each} ({}; * beyond the gate when it came; + = the capture placed later on this rig's timeline than the line predicts: the rig's stamps late, or this rig's early); as judged when each came, against the line the ones before it had pulled: {judged} µs",
+            "the last {} stamps against the line from before them, oldest first: {each} ({}{}; * beyond the gate when it came; + = the capture placed later on this rig's timeline than the line predicts: the rig's stamps late, or this rig's early); as judged when each came, against the line the ones before it had pulled: {judged} µs",
             self.kept.len(),
             gate_range(self.against.iter().flatten().map(|i| i.gate_s)),
+            self.spread
+                .map_or_else(String::new, |s| format!("; {}", s.text(gates))),
         )
     }
 }

@@ -5,6 +5,7 @@
 
 use super::step_watch::{LINE_STAMPS, tap, three_of_four_beyond_as_came};
 use super::*;
+use crate::remote::stamp_noise::StampNoise;
 
 impl Sim {
     /// The servo's gate now, in samples of this rig.
@@ -303,4 +304,182 @@ fn every_step_found_is_three_of_four_beyond_as_they_came() {
     }
     println!("{sequences} sequences, {seen} seconds, {steps} steps found");
     assert!(steps >= 10, "{steps} steps in {sequences} sequences");
+}
+
+/// The spread's relations run frames of a fifth of a second, so hours of simulated stamps
+/// take well under a second.
+const SPREAD_FRAMES: u32 = 9600;
+
+impl Sim {
+    /// A relation whose step rule reads its own measured spread, its stamps `noise`.
+    fn measuring(noise: StampNoise) -> Self {
+        let mut s = Self::new(7.0, SPREAD_FRAMES);
+        s.t.spread.pinned = None;
+        s.noise = Some(noise);
+        s
+    }
+
+    /// A quiet relation, its stamp wander 12 µs sd: its spread measures about 35 µs.
+    fn quiet(seed: u64) -> Self {
+        Self::measuring(StampNoise::new(seed, RATE, SPREAD_FRAMES).wander(12e-6))
+    }
+
+    fn spread(&self) -> spread::Spread {
+        self.t.spread.spread()
+    }
+
+    /// `secs` of stamps, `late` s later than the clocks say; the steps declared meanwhile.
+    fn steps_over(&mut self, secs: u32, late: f64) -> u32 {
+        let mut n = 0;
+        for _ in 0..secs {
+            self.run_late(1.0, late * f64::from(RATE));
+            n += u32::from(self.t.take_trip().is_some());
+        }
+        n
+    }
+
+    /// Stamps `late` s later than the clocks say from now on: the second (from 1) at whose
+    /// end they were set aside as a step, within `secs`.
+    fn step_at(&mut self, late: f64, secs: usize) -> Option<usize> {
+        (1..=secs).find(|_| {
+            self.run_late(1.0, late * f64::from(RATE));
+            self.report().stepped
+        })
+    }
+
+    /// The tracked phase's error against stamps at level `late` s, noise aside.
+    fn phase_error(&self, late: f64) -> f64 {
+        let servo = self.t.servo.as_ref().expect("a servo");
+        let at = media_of_local(self.local(self.next) + late * f64::from(RATE), RATE);
+        servo
+            .innovation_of(self.next, at)
+            .expect("a line")
+            .about_phase_s
+    }
+}
+
+/// Fifteen hours of the swinging host's stamps (an hourly latency level of 50–110 µs either
+/// way for 5–79 s, on a wander of 15 µs sd): no step is declared, in the first hour on the
+/// start value nor after on the measured spread. The gate alone declares a step on most
+/// of these swings.
+#[test]
+fn a_relation_with_latency_swings_declares_no_step() {
+    for seed in [1, 2, 5] {
+        let noise = StampNoise::new(seed, RATE, SPREAD_FRAMES)
+            .wander(15e-6)
+            .swinging();
+        let mut s = Sim::measuring(noise);
+        let (mut steps, mut lo, mut hi) = (0, f64::INFINITY, 0.0f64);
+        for block in 0..15 * 6 {
+            steps += s.steps_over(600, 0.0);
+            let spread = s.spread();
+            // Six blocks with a figure after the servo settles; a re-acquire on the way
+            // (the cross-rate windows' on a long swing) leaves a block without one.
+            assert!(spread.measured || block < 12, "seed {seed}, block {block}");
+            if spread.measured {
+                (lo, hi) = (lo.min(spread.s), hi.max(spread.s));
+            }
+        }
+        println!(
+            "seed {seed}: spread {:.0}–{:.0} µs, {steps} steps, {} re-acquires, {} bound lines",
+            lo * 1e6,
+            hi * 1e6,
+            s.report().reacquired,
+            s.t.spread.logged_lines
+        );
+        assert_eq!(steps, 0, "seed {seed}");
+        // The bound is logged as it becomes measured and as it moves by a quarter: a few
+        // lines a day, not one a block.
+        assert!((1..=12).contains(&s.t.spread.logged_lines), "seed {seed}");
+        assert!(lo >= 30e-6 && hi <= 120e-6, "seed {seed}: {lo:e}–{hi:e}");
+    }
+}
+
+/// A quiet relation whose spread measures about 35 µs declares a step of 500 µs either way at
+/// its third stamp, as the gate alone would.
+#[test]
+fn a_quiet_relation_declares_a_500_us_step_at_its_third_stamp() {
+    for (seed, sign) in [(4, 1.0), (5, -1.0)] {
+        let mut s = Sim::quiet(seed);
+        assert_eq!(s.steps_over(4500, 0.0), 0);
+        let spread = s.spread();
+        assert!(
+            spread.measured && (25e-6..=55e-6).contains(&spread.s),
+            "{spread:?}"
+        );
+        assert_eq!(s.step_at(sign * 500e-6, 8), Some(4), "{sign}: {spread:?}");
+        let text = s.t.step_stamps.text();
+        let told = format!(
+            "the relation's measured spread ±{:.0} µs, steps told beyond ±{:.0} µs",
+            spread.s * 1e6,
+            3.0 * spread.s * 1e6
+        );
+        assert!(text.contains(&told), "{text}");
+    }
+}
+
+/// In its first hour a quiet relation reads the start value, and a step of 500 µs, beyond
+/// three times that, is still declared at its third stamp.
+#[test]
+fn a_500_us_step_in_the_first_hour_is_declared() {
+    let mut s = Sim::quiet(6);
+    assert_eq!(s.steps_over(1200, 0.0), 0);
+    assert!(!s.spread().measured);
+    assert_eq!(s.step_at(500e-6, 8), Some(4), "{:?}", s.spread());
+    let text = s.t.step_stamps.text();
+    let told =
+        "the relation's spread not yet measured, taken as ±150 µs, steps told beyond ±450 µs";
+    assert!(text.contains(told), "{text}");
+}
+
+/// A step of 120 µs on a relation whose spread is 100 µs is no step: the servo follows it,
+/// back within 20 µs of the stamps' new level in 15 minutes (the cross-rate windows may
+/// have it re-acquire on the way, as they would at the gate).
+#[test]
+fn a_step_inside_the_spread_is_followed_as_phase() {
+    let mut s = Sim::quiet(7);
+    s.t.spread.pinned = Some(spread::Spread {
+        s: 100e-6,
+        measured: true,
+    });
+    assert_eq!(s.steps_over(600, 0.0), 0);
+    assert_eq!(s.steps_over(900, 120e-6), 0);
+    let r = s.report();
+    assert!(!r.stepped && r.status.mode == Mode::Tracking, "{r:?}");
+    let err = s.phase_error(120e-6);
+    println!(
+        "phase error after 15 min: {:.1} µs, {} re-acquires",
+        err * 1e6,
+        r.reacquired
+    );
+    assert!(err.abs() < 20e-6, "{err:e}");
+}
+
+/// A real break (the stamps jump by 23 ms for good): the servo re-acquires, and ten minutes
+/// on the spread reads what it did before, not milliseconds: the stamps of the jump taken
+/// before the re-acquire are fewer than a block's figure ignores, and the recovery until the
+/// servo has settled is skipped.
+#[test]
+fn a_break_and_its_recovery_stay_out_of_the_spread() {
+    let mut s = Sim::quiet(8);
+    assert_eq!(s.steps_over(4500, 0.0), 0);
+    let before = s.spread();
+    assert!(before.measured);
+    s.steps_over(600, 23e-3);
+    let r = s.report();
+    assert!(
+        r.reacquired >= 1 && r.status.mode == Mode::Tracking,
+        "{r:?}"
+    );
+    let after = s.spread();
+    println!(
+        "spread {:.1} µs before, {:.1} after",
+        before.s * 1e6,
+        after.s * 1e6
+    );
+    assert!(after.measured);
+    assert!(
+        after.s >= before.s && after.s <= 1.2 * before.s,
+        "{before:?} → {after:?}"
+    );
 }
