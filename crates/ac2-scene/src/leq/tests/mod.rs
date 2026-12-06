@@ -6,7 +6,7 @@ use ac2_proto::units::{Db, DbSpl, MeasId, Seconds, WallNs};
 mod caption;
 mod colours;
 mod columns;
-mod strip;
+pub(crate) mod strip;
 mod tiles;
 
 fn w(minutes: f64, limit: Option<f64>) -> LeqWindow {

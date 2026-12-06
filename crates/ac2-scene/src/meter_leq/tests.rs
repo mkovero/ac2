@@ -549,3 +549,23 @@ fn past_full_under_the_meter() {
         }
     }
 }
+
+/// The meter's number over the windows in `layout`, both stale, with every banner up
+/// ([`crate::naked_tests::cases`]).
+pub(crate) fn naked_case(stage: bool, layout: LeqLayout) -> Scene {
+    let (c, f) = leq();
+    let h = history(&c, &f);
+    let mut v = view(&c, &f, Some(&h), layout);
+    v.stale = Some("STALE".into());
+    v.chrome = PlotChrome::Bare;
+    v.stage = stage;
+    meter_leq_scene(
+        &readout(Some(30.0)),
+        &v,
+        &crate::naked_tests::everything_on(),
+        &Theme::dark(),
+        vp(1200.0, 800.0),
+    )
+    .leq
+    .scene
+}

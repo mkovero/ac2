@@ -828,11 +828,78 @@ fn traces_only_draws_the_ir_alone() {
         let drawn = crate::naked_tests::words(&s.scene, &s.banners);
         assert!(drawn.is_empty(), "stage {stage}: {drawn:?}");
         if stage {
-            crate::naked_tests::only_the_fault(&s.banners);
+            assert!(s.banners.is_empty(), "{:?}", s.banners);
             assert_eq!((s.plot.x, s.plot.right()), (0.0, SIZE.width));
             assert_eq!(s.plot.bottom(), SIZE.height);
         } else {
             assert_eq!(s.plot, full.plot);
         }
     }
+}
+
+/// A tracked live IR and a stored one compared into the pane, under the cursor and its
+/// mark, between two rigs, with every banner up; `None`: no IR, the pane says why
+/// ([`crate::naked_tests::cases`]).
+pub(crate) fn naked_case(stage: bool, mode: Option<IrMode>) -> crate::primitives::Scene {
+    use crate::ir::overlay::{IrCurve, ir_overlay_scene};
+    use crate::trace::TraceKey;
+    let f = frame();
+    let mut other = frame();
+    other.linear[7] = 0.3;
+    let v = ViewState {
+        chrome: PlotChrome::Bare,
+        stage,
+        ..view(mode.unwrap_or(IrMode::Linear))
+    };
+    let axes = IrAxes {
+        cursor_ms: Some(2.0),
+        cursor_mark_ms: Some(1.0),
+        ..IrAxes::default()
+    };
+    let status = crate::naked_tests::everything_on();
+    let ctx = IrCtx {
+        status: &status,
+        view: &v,
+        axes: &axes,
+        style: Style {
+            chrome: PlotChrome::Bare,
+            theme: &Theme::dark(),
+        },
+        size: SIZE,
+    };
+    let Some(_) = mode else {
+        let s = missing_scene(
+            "no transfer measurement".into(),
+            &status,
+            &v,
+            ctx.style,
+            SIZE,
+        );
+        return s.scene;
+    };
+    let curve = |key, frame, color, tracks| IrCurve {
+        key,
+        name: "Main".into(),
+        tags: vec!["cmp".into()],
+        frame: Some(frame),
+        color,
+        freshness: Some(crate::time::Freshness::from_age(30.0)),
+        selected: tracks,
+        tracks,
+    };
+    let s = ir_overlay_scene(
+        &[
+            curve(TraceKey::Live(MeasId(1)), &f, Color::WHITE, true),
+            curve(
+                TraceKey::Stored(ac2_proto::units::TraceId(2)),
+                &other,
+                Color::rgb(0.3, 0.8, 0.3),
+                false,
+            ),
+        ],
+        &ctx,
+        Some(("pupu", "ketunkolo")),
+    )
+    .expect("an IR");
+    s.scene
 }

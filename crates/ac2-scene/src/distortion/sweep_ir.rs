@@ -40,6 +40,8 @@ pub fn sweep_ir_scene(
         .room
         .as_ref()
         .map(|r| crate::room::room_table(r, crate::room::BandSet::Octave))
+        // Drawn naked the IR is the picture: the room view has the table.
+        .filter(|_| !view.naked())
         .filter(|t| size.height - crate::room::table_height(t, theme) >= MIN_IR_HEIGHT);
     let ir_size = Viewport {
         height: size.height

@@ -335,6 +335,7 @@ pub(super) fn scene_of(p: &ProgrammePane, chrome: PlotChrome, w: f32, h: f32) ->
             chrome,
             theme: &theme,
         },
+        false,
         Viewport::new(w, h),
         None,
     )

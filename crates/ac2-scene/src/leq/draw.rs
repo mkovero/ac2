@@ -132,20 +132,24 @@ pub(super) fn draw_tile(
     let uw = canvas::text_width(&t.weighted_unit, unit_size);
     let gap = value_size * 0.1;
     let x0 = cx - (vw + gap + uw) / 2.0 + vw;
-    push(
+    let mut value = label(
         t.value.clone(),
         [x0, base],
-        HAlign::Right,
-        VAlign::Baseline,
+        anchor(HAlign::Right, VAlign::Baseline),
         value_size,
+        fg,
     );
-    push(
+    value.clip = clip;
+    c.readings().labels.push(value);
+    let mut unit = label(
         t.weighted_unit.clone(),
         [x0 + gap, base],
-        HAlign::Left,
-        VAlign::Baseline,
+        anchor(HAlign::Left, VAlign::Baseline),
         unit_size,
+        fg,
     );
+    unit.clip = clip;
+    c.overlay.labels.push(unit);
 }
 
 pub(super) fn draw_history(

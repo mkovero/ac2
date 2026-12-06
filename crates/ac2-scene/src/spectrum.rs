@@ -545,4 +545,4 @@ pub(crate) fn marked_bands<'a>(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

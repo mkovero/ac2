@@ -1,7 +1,7 @@
 //! Traces only (T): the curves alone, and on the stage filling the pane.
 
 use super::*;
-use crate::naked_tests::{fault_and_notice, only_the_fault, words};
+use crate::naked_tests::{fault_and_notice, words};
 use crate::view::PlotChrome;
 
 fn at(c: &Cols, chrome: PlotChrome, stage: bool) -> TfScene {
@@ -37,7 +37,7 @@ fn traces_only_draws_the_curves_alone() {
         assert!(drawn.is_empty(), "stage {stage}: {drawn:?}");
         let (top, bottom) = (&s.panes[0].plot, &s.panes[s.panes.len() - 1].plot);
         if stage {
-            only_the_fault(&s.banners);
+            assert!(s.banners.is_empty(), "{:?}", s.banners);
             assert_eq!((top.x, top.right()), (0.0, SIZE.width));
             assert_eq!(bottom.bottom(), SIZE.height);
         } else {
@@ -49,4 +49,41 @@ fn traces_only_draws_the_curves_alone() {
     // The legend was never hidden: past traces only it is back.
     let back = at(&c, PlotChrome::Bare.next(), true);
     assert_eq!(back.legend_hits, full.legend_hits);
+}
+
+/// A live curve with tracked peaks and dips under the cursor and its mark, a stored curve
+/// drawn for compare, coherence overlaid or in its own view, with every banner up
+/// ([`crate::naked_tests::cases`]).
+pub(crate) fn naked_case(stage: bool, placement: CoherencePlacement) -> crate::primitives::Scene {
+    let mut c = cols(100);
+    for (i, m) in c.mag.iter_mut().enumerate() {
+        *m = 6.0 * (i as f32 / 7.0).sin();
+    }
+    let view = ViewState {
+        cursor_hz: Some(1000.0),
+        cursor_mark_hz: Some(500.0),
+        chrome: PlotChrome::Bare,
+        stage,
+        tf: TfView {
+            show_coherence: true,
+            coherence_placement: placement,
+            ..TfView::default()
+        },
+        ..ViewState::default()
+    };
+    let mut live = trace(&c, TraceKey::Live(MeasId(1)), 0.002);
+    live.tracks = true;
+    live.selected = true;
+    let mut stored = trace(&c, TraceKey::Stored(TraceId(4)), 0.002);
+    stored.compared = true;
+    stored.color = Theme::dark().trace_color(1);
+    let s = transfer_scene(
+        &[live, stored],
+        &DisplayCache::default(),
+        &crate::naked_tests::everything_on(),
+        &view,
+        &Theme::dark(),
+        SIZE,
+    );
+    s.scene
 }

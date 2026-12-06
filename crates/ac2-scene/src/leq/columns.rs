@@ -771,9 +771,15 @@ pub(super) fn draw_columns(
         };
         let x0 = cx - total_w / 2.0 + value_w;
         let base = top + 0.95 * value_size;
-        for (text, x, ha, size) in [
-            (t.value.clone(), x0, HAlign::Right, value_size),
-            (t.weighted_unit.clone(), x0 + gap_w, HAlign::Left, unit_size),
+        for (text, x, ha, size, value) in [
+            (t.value.clone(), x0, HAlign::Right, value_size, true),
+            (
+                t.weighted_unit.clone(),
+                x0 + gap_w,
+                HAlign::Left,
+                unit_size,
+                false,
+            ),
         ] {
             let mut l = label(
                 text,
@@ -783,7 +789,11 @@ pub(super) fn draw_columns(
                 value_color,
             );
             l.clip = Some(track);
-            c.overlay.labels.push(l);
+            if value {
+                c.readings().labels.push(l);
+            } else {
+                c.overlay.labels.push(l);
+            }
         }
         let value = ValueLabel {
             rect: Rect::new(cx - total_w / 2.0, top, total_w, bh),

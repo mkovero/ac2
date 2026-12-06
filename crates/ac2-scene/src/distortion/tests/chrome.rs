@@ -217,7 +217,7 @@ fn traces_only_leaves_every_view_its_curves_alone() {
     view.stage = true;
     let fault = crate::naked_tests::fault_and_notice();
     let stage = distortion_scene(Some(t), &[], MISSING, &fault, &view, &Theme::dark(), SIZE);
-    crate::naked_tests::only_the_fault(&stage.banners);
+    assert!(stage.banners.is_empty(), "{:?}", stage.banners);
     assert!(crate::naked_tests::words(&stage.scene, &stage.banners).is_empty());
     assert_eq!((stage.fundamental.x, stage.plot.right()), (0.0, SIZE.width));
     assert_eq!(stage.plot.bottom(), SIZE.height);
@@ -306,4 +306,68 @@ fn data_h2_text() -> String {
         reading(&s.harmonics[0].curve, i, s.info.floor_margin.0),
         crate::view::DistortionUnit::Db,
     )
+}
+
+/// The sweep pane's views of one run with the reference's own orders, a second run
+/// compared, peaks marked, under the cursor and its mark, with every banner up: `None` the
+/// response, else the sweep's IR in that mode ([`crate::naked_tests::cases`]).
+pub(crate) fn naked_case(stage: bool, ir: Option<crate::view::IrMode>) -> crate::primitives::Scene {
+    let mut d = with_reference();
+    if let Some(s) = d.sweep.as_mut() {
+        s.room = Some(crate::room::tests::room());
+    }
+    let other = data();
+    let f = grid().centres();
+    let t = SweepView {
+        data: &d,
+        freqs: &f,
+        color: Color::from_rgba8([1, 2, 3, 255]),
+        selected: true,
+    };
+    let compared = SweepView {
+        data: &other,
+        freqs: &f,
+        color: Color::from_rgba8([200, 80, 30, 255]),
+        selected: false,
+    };
+    let mut view = ViewState {
+        cursor_hz: Some(500.0),
+        cursor_mark_hz: Some(200.0),
+        chrome: crate::view::PlotChrome::Bare,
+        stage,
+        ..ViewState::default()
+    };
+    view.distortion.peaks = true;
+    view.distortion.reference = true;
+    view.distortion.ir.cursor_ms = Some(0.2);
+    let status = crate::naked_tests::everything_on();
+    // Tall enough that the IR has its room table under it in a window.
+    let size = Viewport::new(900.0, 900.0);
+    match ir {
+        None => {
+            let s = distortion_scene(
+                Some(t),
+                &[compared],
+                MISSING,
+                &status,
+                &view,
+                &Theme::dark(),
+                size,
+            );
+            s.scene
+        }
+        Some(mode) => {
+            view.ir.mode = mode;
+            let s = sweep_ir_scene(
+                &d,
+                Color::from_rgba8([255, 0, 0, 255]),
+                &status,
+                &view,
+                &Theme::dark(),
+                size,
+            )
+            .expect("ir");
+            s.scene
+        }
+    }
 }

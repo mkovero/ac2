@@ -339,16 +339,15 @@ fn the_cursor_reads_both_plots_on_the_readout_plate() {
             "{chrome:?}"
         );
     }
-    // Traces only: the headline is the answer and stays; the lines qualifying it go. On
-    // the stage the plots take the pane's width and only a fault keeps its banner.
+    // Traces only on the stage: the plots take the pane's width, with no banner and no
+    // word, the headline's either.
     v.chrome = PlotChrome::Bare;
     v.stage = true;
     let status = crate::naked_tests::fault_and_notice();
     let bare = alignment_scene(&Content::Shown(shown), &status, &v, &theme, vp());
-    crate::naked_tests::only_the_fault(&bare.banners);
+    assert!(bare.banners.is_empty(), "{:?}", bare.banners);
     let words = crate::naked_tests::words(&bare.scene, &bare.banners);
-    let headline = &bare.readout.as_ref().expect("readout").headline;
-    assert_eq!(words, [headline.as_str()]);
+    assert!(words.is_empty(), "{words:?}");
     assert!(bare.plates().is_empty());
     assert_eq!(
         (bare.plots[0].1.x, bare.plots[1].1.right()),
@@ -366,4 +365,40 @@ fn the_cursor_reads_both_plots_on_the_readout_plate() {
         vp(),
     );
     assert_eq!((empty.cursor, empty.readout_box), (None, None));
+}
+
+/// A fit's two plots under the cursor, with every banner up; `false`: nothing to align,
+/// the pane says how to make one ([`crate::naked_tests::cases`]).
+pub(crate) fn naked_case(stage: bool, shown: bool) -> crate::primitives::Scene {
+    let freqs: Vec<f64> = (0..100).map(|i| 20.0 * 1.06f64.powi(i)).collect();
+    let state = fit_state();
+    let cv = curves(freqs.len());
+    let content = if shown {
+        Content::Shown(Shown {
+            a: "Sub",
+            b: "Main",
+            band: band(60.0, 120.0),
+            state: &state,
+            curves: &cv,
+            freqs: &freqs,
+            color: Color::rgb(0.2, 0.6, 1.0),
+        })
+    } else {
+        Content::Empty("No alignment in Sub's group — Alt+M aligns two transfer curves")
+    };
+    let v = ViewState {
+        cursor_hz: Some(200.0),
+        cursor_mark_hz: Some(100.0),
+        chrome: crate::view::PlotChrome::Bare,
+        stage,
+        ..ViewState::default()
+    };
+    let s = alignment_scene(
+        &content,
+        &crate::naked_tests::everything_on(),
+        &v,
+        &Theme::dark(),
+        vp(),
+    );
+    s.scene
 }

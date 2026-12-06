@@ -356,6 +356,7 @@ fn the_walk_pane_draws_its_lines_and_the_plan() {
             chrome: PlotChrome::Full,
             theme: &theme,
         },
+        false,
         Viewport::new(900.0, 600.0),
     );
     let texts: Vec<&str> = s
@@ -388,6 +389,7 @@ fn the_walk_pane_draws_its_lines_and_the_plan() {
             chrome: PlotChrome::Bare,
             theme: &theme,
         },
+        false,
         Viewport::new(900.0, 600.0),
     );
     let kept: Vec<&str> = crate::naked_tests::words(&bare.scene, &[]);
@@ -437,6 +439,7 @@ fn the_walk_pane_draws_its_lines_and_the_plan() {
             chrome: PlotChrome::Full,
             theme: &theme,
         },
+        false,
         Viewport::new(900.0, 600.0),
     );
     assert!(s.map.is_none());
@@ -873,6 +876,7 @@ fn the_walk_pane_draws_a_coverage_map_under_its_points_and_the_simulation_line()
             chrome: PlotChrome::Full,
             theme: &theme,
         },
+        false,
         Viewport::new(900.0, 600.0),
     );
     let texts: Vec<&str> = s
@@ -940,6 +944,7 @@ fn the_coverage_legend_wraps_whole_clauses_at_a_narrow_pane() {
             chrome: PlotChrome::Full,
             theme: &theme,
         },
+        false,
         Viewport::new(500.0, 600.0),
     );
     let texts: Vec<&str> = s
@@ -960,4 +965,34 @@ fn the_coverage_legend_wraps_whole_clauses_at_a_narrow_pane() {
         );
     }
     assert!(texts.iter().any(|t| t.contains(&validity)), "{texts:?}");
+}
+
+/// A walk part captured, the mic on its way to the next point and settling, with the
+/// plan's zones and markers ([`crate::naked_tests::cases`]).
+pub(crate) fn naked_case(stage: bool) -> crate::primitives::Scene {
+    let theme = Theme::dark();
+    let plan = hall();
+    let mut states = pending(8);
+    states[0] = captured(1);
+    states[1] = captured(2);
+    let w = walk(&states, Some(2));
+    let p = WalkPane {
+        walk: &w,
+        plan: Some(&plan),
+        ready: Ready::Settling(0.6),
+        mics: &[],
+        slowest: None,
+        average: None,
+        unsettled: 0,
+        bar_drawn: Some(0.5),
+        conditions: "P1 yesterday, P2 today · EQ changed".into(),
+        sweep: None,
+        sim: Some("simulated: 0.8 s".into()),
+        coverage: None,
+    };
+    let style = Style {
+        chrome: PlotChrome::Bare,
+        theme: &theme,
+    };
+    walk_scene(&p, style, stage, Viewport::new(900.0, 600.0)).scene
 }

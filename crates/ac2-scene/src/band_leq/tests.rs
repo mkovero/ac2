@@ -886,8 +886,8 @@ fn t_steps_the_band_scene() {
     }
 }
 
-/// On the stage at traces only the bars take the pane: no caption rows, no scale, and only
-/// a fault keeps its banner.
+/// On the stage at traces only the bars take the pane: no caption rows, no scale, no
+/// banner.
 #[test]
 fn traces_only_on_the_stage_is_the_bars() {
     let v = BandLeqView {
@@ -902,7 +902,7 @@ fn traces_only_on_the_stage_is_the_bars() {
         &Theme::dark(),
         SIZE,
     );
-    crate::naked_tests::only_the_fault(&s.banners);
+    assert!(s.banners.is_empty(), "{:?}", s.banners);
     let window = BandLeqView {
         stage: false,
         ..v.clone()
@@ -919,13 +919,20 @@ fn traces_only_on_the_stage_is_the_bars() {
     assert_eq!(a.len(), b.len());
     assert!(a.iter().zip(&b).all(|(a, b)| b.w >= a.w && b.h >= a.h));
     assert!(a.iter().zip(&b).any(|(a, b)| b.h > a.h));
-    // Stale, the word stays: a frozen reading never passes for a live one.
+    // Stale, only the bands' numbers: the naked stage draws the measurement and nothing
+    // about it.
     let stale = BandLeqView {
         stale: Some("STALE".into()),
         ..v
     };
     let s = band_leq_scene(&stale, &Status::default(), &Theme::dark(), SIZE);
-    assert!(texts(&s).contains(&"STALE".to_string()), "{:?}", texts(&s));
+    assert!(
+        texts(&s)
+            .iter()
+            .all(|t| t.chars().all(|c| !c.is_alphabetic())),
+        "{:?}",
+        texts(&s)
+    );
 }
 
 /// The band view's caption names the meter's input after the meter, as every plot names
@@ -942,4 +949,23 @@ fn the_band_view_names_its_input() {
         "{:?}",
         texts(&s)
     );
+}
+
+/// The bands' columns of two windows, the reading stale, with every banner up
+/// ([`crate::naked_tests::cases`]).
+pub(crate) fn naked_case(stage: bool) -> crate::primitives::Scene {
+    let v = BandLeqView {
+        text: band_leq_text(&cfg(), &frame(), PlotChrome::Bare),
+        chrome: PlotChrome::Bare,
+        stage,
+        stale: Some("STALE".into()),
+        ..view(&cfg(), &frame())
+    };
+    band_leq_scene(
+        &v,
+        &crate::naked_tests::everything_on(),
+        &Theme::dark(),
+        SIZE,
+    )
+    .scene
 }

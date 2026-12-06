@@ -21,7 +21,7 @@ use crate::primitives::Color;
 mod draw;
 mod plots;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use draw::{DynamicsFrame, DynamicsScene, curve_steps, dynamics_scene};
 

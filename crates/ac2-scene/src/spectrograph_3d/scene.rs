@@ -297,7 +297,12 @@ pub fn spectrograph_3d_scene(
         crate::freq_column::right(RIGHT_MARGIN, view)
     };
     let caption_h = if naked { 0.0 } else { CAPTION_H };
-    let mut c0 = Canvas::new(size, theme);
+    let mut c0 = Canvas::of(size, theme, naked);
+    if naked {
+        // The field fills the pane when the picture does: the skyline's colours are made
+        // to read on it.
+        c0.base.rects[0].color = FIELD;
+    }
     let plot_w = (size.width - m.left - right).max(1.0);
     let strip = canvas::banner_strip(&mut c0, status, m.left, plot_w, size, naked, theme);
     let top = strip.rect.bottom() + m.top;
@@ -318,7 +323,10 @@ pub fn spectrograph_3d_scene(
     let pj = Projector::new(vp, plot);
     // The field and the labels in it keep the dark theme's colours in every theme.
     let dark = Theme::dark();
-    let mut c = Canvas::default();
+    let mut c = Canvas {
+        naked,
+        ..Canvas::default()
+    };
     c.base.rects.push(FillRect::new(plot, FIELD));
     let colours = sg.map_or_else(Colormap::default, |s| s.colours);
     let mid = Color::from_rgba8(colormap::lut(colours)[colormap::LUT_SIZE / 2]);
@@ -758,7 +766,7 @@ pub fn spectrograph_3d_scene(
     let line = Rect::new(plot.x, plot.y - super::CAPTION_H, plot.w, plot.h);
     // The caption and the legend follow the operator's step, not the axes' fade: they are
     // no axis, so they stay at rest and go at traces only. The message (why nothing is
-    // drawn) is the picture and stays at every step.
+    // drawn) stands for the picture at every step in a window; drawn naked the pane is empty.
     let caption = crate::caption::draw(&mut c.overlay, &cap, line, plot.x, view.chrome, theme);
     if let Some(m) = &message {
         c.overlay.labels.push(label(
@@ -853,7 +861,14 @@ pub fn spectrograph_3d_scene(
         }
         _ => (None, None),
     };
-    layers.extend(c.into_scene(size).layers.into_iter().take(3));
+    let own = c.into_scene(size).layers;
+    if naked {
+        // The ground of the banners' canvas under this one's data.
+        layers.truncate(1);
+        layers.extend(own.into_iter().skip(1));
+    } else {
+        layers.extend(own.into_iter().take(3));
+    }
     Spectrograph3dScene {
         scene: Scene {
             viewport: size,

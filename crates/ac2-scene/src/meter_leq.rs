@@ -116,4 +116,4 @@ fn hidden(region: Rect) -> MeterHead {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

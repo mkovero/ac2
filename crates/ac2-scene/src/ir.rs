@@ -418,7 +418,7 @@ fn draw(
         size,
     } = ctx;
     let mode = view.ir.mode;
-    let mut c = Canvas::new(size, theme);
+    let mut c = Canvas::of(size, theme, view.naked());
     let m = canvas::Margins::of(view);
     let plot_w = (size.width - m.left - m.right).max(1.0);
     let strip = canvas::banner_strip(&mut c, status, m.left, plot_w, size, view.naked(), theme);
@@ -677,7 +677,8 @@ fn draw(
     } else {
         (None, None)
     };
-    // The reason nothing is drawn is the picture: it stays at every step.
+    // The reason nothing is drawn stands for the picture in a window, at every step;
+    // drawn naked the pane is simply empty.
     if let Some(n) = &note {
         c.overlay.labels.push(label(
             n.clone(),
@@ -790,7 +791,7 @@ pub fn missing_scene(
     size: Viewport,
 ) -> IrScene {
     let Style { chrome, theme } = style;
-    let mut c = Canvas::new(size, theme);
+    let mut c = Canvas::of(size, theme, view.naked());
     let m = canvas::Margins::of(view);
     let plot_w = (size.width - m.left - m.right).max(1.0);
     let strip = canvas::banner_strip(&mut c, status, m.left, plot_w, size, view.naked(), theme);
@@ -815,7 +816,8 @@ pub fn missing_scene(
     let (lines, font) = note_lines(&note, plot.w - 12.0, theme);
     let pitch = font * 1.4;
     let top = plot.y + plot.h / 2.0 - pitch * (lines.len() as f32 - 1.0) / 2.0;
-    // The reason is the picture: with nothing else to draw it stays at every step.
+    // The reason stands for the picture in a window, at every step; drawn naked the pane
+    // is simply empty.
     for (i, line) in lines.into_iter().enumerate() {
         c.overlay.labels.push(crate::primitives::Label {
             clip: Some(plot),
@@ -855,4 +857,4 @@ pub fn missing_scene(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

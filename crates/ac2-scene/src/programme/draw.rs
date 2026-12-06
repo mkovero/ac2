@@ -36,11 +36,12 @@ impl ProgrammeScene {
 pub fn programme_scene(
     p: &ProgrammePane,
     style: Style,
+    stage: bool,
     size: Viewport,
     missing: Option<&str>,
 ) -> ProgrammeScene {
     let theme = style.theme;
-    let mut c = Canvas::new(size, theme);
+    let mut c = Canvas::of(size, theme, style.chrome.naked(stage));
     let pad = 10.0;
     let area = Rect::new(
         pad,
@@ -49,7 +50,8 @@ pub fn programme_scene(
         (size.height - 2.0 * pad).max(1.0),
     );
     if let Some(m) = missing {
-        // The reason nothing is drawn is the picture: it stays at every step.
+        // The reason nothing is drawn stands for the picture in a window, at every step;
+        // drawn naked the pane is simply empty.
         c.overlay.labels.push(label(
             cut_to(m, area.w, theme.font_size),
             [area.x + area.w / 2.0, area.y + area.h / 2.0],
@@ -65,6 +67,10 @@ pub fn programme_scene(
     }
     let l = p.layout(area, theme.font_size, theme.small_font_size, style.chrome);
     let square = l.gonio;
+    if square.is_some() && c.naked {
+        // The pane is the field when drawn naked: the embers only read on it.
+        c.base.rects[0].color = super::gonio_view::FIELD;
+    }
     if let Some(sq) = square {
         super::gonio_view::field(&mut c, sq, style);
     }
@@ -93,6 +99,20 @@ pub fn programme_scene(
 /// A reading, so it stays at every **T** step.
 fn chip(c: &mut Canvas, r: Rect, correlation: Correlation, theme: &Theme) {
     let chip = correlation.chip();
+    if c.naked {
+        // The correlation's number is the reading; the chip around it and its word are
+        // not. Gated or without a frame it has no number, and nothing is drawn.
+        if let Some(n) = crate::canvas::number_of(&chip.text) {
+            c.data.labels.push(label(
+                n,
+                [r.x + r.w / 2.0, r.y + r.h / 2.0],
+                anchor(HAlign::Center, VAlign::Center),
+                theme.font_size,
+                theme.text,
+            ));
+        }
+        return;
+    }
     let (bg, fg) = if chip.warning {
         (theme.banner_warning.background, theme.banner_warning.text)
     } else {

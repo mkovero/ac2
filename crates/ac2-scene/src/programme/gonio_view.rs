@@ -8,7 +8,7 @@ use crate::view::Style;
 
 /// The goniometer's field: dark in every theme, since embers add light and only read on
 /// black.
-const FIELD: Color = Color::rgb(0.02, 0.02, 0.025);
+pub(super) const FIELD: Color = Color::rgb(0.02, 0.02, 0.025);
 
 /// The field in `sq`: the grid at *full* only, the L / R labels at *full* and *no grid*.
 pub(super) fn field(c: &mut Canvas, sq: Rect, style: Style) {

@@ -80,9 +80,9 @@ pub fn band_leq_scene(
     theme: &Theme,
     size: Viewport,
 ) -> BandLeqScene {
-    let mut c = Canvas::new(size, theme);
-    let pad = 10.0;
     let naked = v.chrome.naked(v.stage);
+    let mut c = Canvas::of(size, theme, naked);
+    let pad = 10.0;
     let w = (size.width - 2.0 * pad).max(1.0);
     let strip = canvas::banner_strip(&mut c, status, pad, w, size, naked, theme);
     let t = &v.text;
@@ -382,7 +382,7 @@ fn draw_window(
         } else {
             theme.text
         };
-        c.overlay.labels.push(label(
+        c.readings().labels.push(label(
             b.value.clone(),
             [x + cw / 2.0, area.bottom() - 4.0],
             anchor(HAlign::Center, VAlign::Bottom),

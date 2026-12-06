@@ -234,6 +234,7 @@ fn plate_fill_honours_plate_alpha_and_hover() {
                     chrome: PlotChrome::Full,
                     theme: &theme,
                 },
+                false,
                 crate::primitives::Viewport::new(900.0, 400.0),
                 None,
             );

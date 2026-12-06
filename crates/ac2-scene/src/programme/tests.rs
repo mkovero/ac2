@@ -293,6 +293,7 @@ fn scene_draws_bars_readouts_chip_and_field() {
             chrome: PlotChrome::Full,
             theme: &theme,
         },
+        false,
         size,
         None,
     );
@@ -313,13 +314,13 @@ fn scene_draws_bars_readouts_chip_and_field() {
         chrome: PlotChrome::Full,
         theme: &theme,
     };
-    let t1 = texts(&programme_scene(&type1, style, size, None).scene);
+    let t1 = texts(&programme_scene(&type1, style, false, size, None).scene);
     for want in ["−12.3 dBFS", "−1.2 dBTP", "max", "−3.1 dBFS"] {
         assert!(t1.iter().any(|x| x == want), "{want} in {t1:?}");
     }
     let mut g = p.clone();
     g.view = crate::view::ProgrammeMode::Goniometer;
-    let full = programme_scene(&g, style, size, None);
+    let full = programme_scene(&g, style, false, size, None);
     let t = texts(&full.scene);
     for want in ["right quiet", "correlation", "L", "R"] {
         assert!(t.iter().any(|x| x == want), "{want} in {t:?}");
@@ -333,6 +334,7 @@ fn scene_draws_bars_readouts_chip_and_field() {
             chrome: PlotChrome::Bare,
             theme: &theme,
         },
+        false,
         size,
         None,
     );
@@ -344,6 +346,7 @@ fn scene_draws_bars_readouts_chip_and_field() {
             chrome: PlotChrome::Full,
             theme: &theme,
         },
+        false,
         size,
         Some("inputs 3+4 not in this stream"),
     );
@@ -373,7 +376,7 @@ fn bar_readouts_keep_their_places() {
             i.clipped = clipped;
         }
         p.bars = peak_bars(&p.inputs, p.ballistic);
-        let scene = programme_scene(&p, style, size, None).scene;
+        let scene = programme_scene(&p, style, false, size, None).scene;
         let mut out: Vec<(String, [u32; 2])> = scene
             .layers
             .iter()
@@ -404,4 +407,26 @@ fn bar_readouts_keep_their_places() {
             }
         }
     }
+}
+
+/// A stereo pair's bars with their peaks held, its correlation and loudness, in `view`
+/// ([`crate::naked_tests::cases`]); `missing`: its inputs are not in the stream.
+pub(crate) fn naked_case(
+    stage: bool,
+    view: crate::view::ProgrammeMode,
+    missing: bool,
+) -> crate::primitives::Scene {
+    let mut p = pane_with_pair(Correlation::Value(0.4));
+    p.view = view;
+    programme_scene(
+        &p,
+        crate::view::Style {
+            chrome: crate::view::PlotChrome::Bare,
+            theme: &crate::theme::Theme::dark(),
+        },
+        stage,
+        crate::primitives::Viewport::new(900.0, 500.0),
+        missing.then_some("Main L, Main R: not in the stream"),
+    )
+    .scene
 }

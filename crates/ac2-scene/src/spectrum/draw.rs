@@ -15,7 +15,7 @@ pub fn spectrum_scene(
     // of a column line up.
     let m = Margins::of(view);
     let right = crate::freq_column::right(m.right, view);
-    let mut c = Canvas::new(size, theme);
+    let mut c = Canvas::of(size, theme, view.naked());
     let plot_w = (size.width - m.left - right).max(1.0);
     let strip = canvas::banner_strip(&mut c, status, m.left, plot_w, size, view.naked(), theme);
     let font = theme.small_font_size;

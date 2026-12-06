@@ -1,8 +1,10 @@
-//! What every pane's tests use to check traces only (T): a status with a fault and a
-//! notice up, and the words a scene draws besides its banners.
+//! What every pane's tests use to check traces only (T), and the one test that walks every
+//! pane kind on the naked stage: the measured data and nothing else ([`cases`]).
 
 use crate::banner::{BannerRow, Status};
-use crate::primitives::Scene;
+use crate::primitives::{Color, Layer, Scene};
+
+mod cases;
 
 /// Audio stopped (a fault) and a state file of another format set aside (a notice).
 pub(crate) fn fault_and_notice() -> Status {
@@ -24,9 +26,13 @@ pub(crate) fn fault_and_notice() -> Status {
     }
 }
 
-/// The banners' headlines, in order.
-pub(crate) fn banner_texts(banners: &[BannerRow]) -> Vec<&str> {
-    banners.iter().map(|b| b.text.as_str()).collect()
+/// [`fault_and_notice`] with the frames stale as well: every kind of banner a pane may
+/// carry over its picture.
+pub(crate) fn everything_on() -> Status {
+    Status {
+        frame_age_s: Some(60.0),
+        ..fault_and_notice()
+    }
 }
 
 /// Every label `scene` draws that is not a banner's headline or detail.
@@ -43,14 +49,6 @@ pub(crate) fn words<'a>(scene: &'a Scene, banners: &[BannerRow]) -> Vec<&'a str>
         .collect()
 }
 
-/// On the stage at traces only, only the fault's banner is up.
-pub(crate) fn only_the_fault(banners: &[BannerRow]) {
-    assert_eq!(
-        banner_texts(banners),
-        ["AUDIO STOPPED · device not delivering"]
-    );
-}
-
 /// The texts of the topmost row: the caption, when no banner is up.
 pub(crate) fn top_row(s: &crate::primitives::Scene) -> Vec<&str> {
     let labels = || s.layers.iter().flat_map(|l| &l.labels);
@@ -61,78 +59,63 @@ pub(crate) fn top_row(s: &crate::primitives::Scene) -> Vec<&str> {
         .collect()
 }
 
-/// On the bare stage a banner stays only when it says the picture is not live or not
-/// valid: every fault, and stale values; no other warning or notice.
-#[test]
-fn the_bare_stage_keeps_faults_and_stale() {
-    use crate::banner::{BannerKind as K, Severity};
-    let all = [
-        K::DaemonNotResponding,
-        K::AudioStopped,
-        K::Clip,
-        K::NoReference,
-        K::CheckRouting,
-        K::NoSignal,
-        K::NoMathResult,
-        K::Stale,
-        K::MathIncomplete,
-        K::OutputTimingJump,
-        K::ClockDrift,
-        K::BetweenRigs,
-        K::LogNotSaved,
-        K::NoDelayEstimate,
-        K::BetweenRigsNote,
-        K::FileDamaged,
-        K::Headroom,
-    ];
-    // Decided per kind, so a new one does not build until it is: does it say the
-    // picture is not live or not valid?
-    let decided = |k: K| match k {
-        K::DaemonNotResponding
-        | K::AudioStopped
-        | K::Clip
-        | K::NoReference
-        | K::CheckRouting
-        | K::NoSignal
-        | K::NoMathResult
-        | K::Stale => true,
-        K::MathIncomplete
-        | K::OutputTimingJump
-        | K::ClockDrift
-        | K::BetweenRigs
-        | K::LogNotSaved
-        | K::NoDelayEstimate
-        | K::BetweenRigsNote
-        | K::FileDamaged
-        | K::Headroom => false,
-    };
-    for k in all {
-        assert_eq!(k.says_picture_not_live(), decided(k), "{k:?}");
-        // Every fault says so, whatever else is decided.
-        if k.severity() == Severity::Fault {
-            assert!(decided(k), "{k:?}");
-        }
-    }
-    // Through a scene: a stale picture keeps its STALE banner on the bare stage, the
-    // notice beside it goes.
-    let status = Status {
-        frame_age_s: Some(60.0),
-        audio_stopped: None,
-        ..fault_and_notice()
-    };
-    let view = crate::ViewState {
-        chrome: crate::view::PlotChrome::Bare,
-        stage: true,
-        ..crate::ViewState::default()
-    };
-    let s = crate::spectrum::spectrum_scene(
-        &[],
-        &status,
-        &view,
-        &crate::Theme::dark(),
-        crate::primitives::Viewport::new(800.0, 400.0),
+/// A colour as integers, so primitives sort and compare exactly.
+fn rgba(c: Color) -> [i32; 4] {
+    [c.r, c.g, c.b, c.a].map(|v| (v * 1000.0).round() as i32)
+}
+
+/// What a primitive is, without where: the naked picture fills more of the pane than the
+/// windowed one, so the same curve lands at other pixels (and a curve thinned to its
+/// pixels has another number of points; a stroke that scales with its column, another
+/// width).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Sig {
+    Rect([i32; 4]),
+    Heatmap(u64, u32, u32),
+    Skyline(u64, u32, u32, bool),
+    Polygon([i32; 4]),
+    Band([i32; 4]),
+    Grid,
+    Polyline([i32; 4], bool),
+    Points(usize),
+    Glow(u64),
+    Label(String),
+}
+
+/// Every primitive of `l` as its [`Sig`], sorted.
+pub(crate) fn sigs(l: &Layer) -> Vec<Sig> {
+    let mut out = Vec::new();
+    out.extend(l.rects.iter().map(|r| Sig::Rect(rgba(r.color))));
+    out.extend(
+        l.heatmaps
+            .iter()
+            .map(|h| Sig::Heatmap(h.id.0, h.columns, h.rows)),
     );
-    let texts = banner_texts(&s.banners);
-    assert_eq!(texts.len(), 1, "{texts:?}");
-    assert!(texts[0].starts_with("STALE"), "{texts:?}");
+    out.extend(
+        l.skylines
+            .iter()
+            .map(|s| Sig::Skyline(s.id.0, s.cols, s.rows, s.mirror.is_some())),
+    );
+    out.extend(l.polygons.iter().map(|p| Sig::Polygon(rgba(p.color))));
+    out.extend(l.bands.iter().map(|b| Sig::Band(rgba(b.color))));
+    out.extend(l.grids.iter().map(|_| Sig::Grid));
+    out.extend(
+        l.polylines
+            .iter()
+            .map(|p| Sig::Polyline(rgba(p.stroke.color), p.stroke.dash.is_some())),
+    );
+    out.extend(l.points.iter().map(|p| Sig::Points(p.points.len())));
+    out.extend(l.glows.iter().map(|g| Sig::Glow(g.id.0)));
+    out.extend(l.labels.iter().map(|l| Sig::Label(l.text.clone())));
+    out.sort();
+    out
+}
+
+/// Every layer's primitives, for reading what a scene draws when an assertion fails.
+pub(crate) fn dump(s: &Scene) -> String {
+    s.layers
+        .iter()
+        .enumerate()
+        .map(|(i, l)| format!("  layer {i}: {:?}\n", sigs(l)))
+        .collect()
 }

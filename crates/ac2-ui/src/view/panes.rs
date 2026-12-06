@@ -459,6 +459,19 @@ fn rig_away(
     text: &str,
 ) {
     let focused = app.state.layout.focus == id;
+    let resp = ui.interact(
+        rect,
+        ui.id().with(("pane-away", id.0)),
+        egui::Sense::click(),
+    );
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, text));
+    if resp.clicked() && !focused {
+        app.dispatch(Msg::FocusPane(id));
+    }
+    // Drawn naked a pane with no data is empty: its frame and the reason are not data.
+    if app.state.pane_naked(id) {
+        return;
+    }
     let stroke = if focused {
         egui::Stroke::new(1.5, ch.focus)
     } else {
@@ -490,15 +503,6 @@ fn rig_away(
         egui::FontId::proportional(13.0),
         ch.dim,
     );
-    let resp = ui.interact(
-        rect,
-        ui.id().with(("pane-away", id.0)),
-        egui::Sense::click(),
-    );
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, text));
-    if resp.clicked() && !focused {
-        app.dispatch(Msg::FocusPane(id));
-    }
 }
 
 /// One pane in `rect`: its frame, title strip, plot and hint line (or, on the stage, its
@@ -543,7 +547,14 @@ fn pane(
             ui.id().with(("stage", id.0)),
             egui::Sense::click_and_drag(),
         );
-        let rect = super::walk::control_bar(app, ui, id, rect, theme, ch);
+        // Drawn naked the pane is its data alone: no walk controls, placeholder or plate
+        // hover over it.
+        let naked = app.state.pane_naked(id);
+        let rect = if naked {
+            rect
+        } else {
+            super::walk::control_bar(app, ui, id, rect, theme, ch)
+        };
         let built = if app.plots {
             scene_for(app, id, rect.size(), theme)
         } else {
@@ -552,6 +563,7 @@ fn pane(
         let axes = built.as_ref().map(|b| b.1).unwrap_or_default();
         match built {
             Some((scene, _)) => plot::paint(ui, slot(id), rect, scene),
+            None if naked => {}
             None => {
                 ui.painter().text(
                     rect.center(),
@@ -564,7 +576,11 @@ fn pane(
         }
         // Full screen keeps the mouse: wheel zooms frequency, Ctrl/Shift+wheel the level
         // axis, as in the split layout.
-        let took = plates_mouse(app, ui, &resp, id, rect);
+        let took = if naked {
+            LegendTook::Nothing
+        } else {
+            plates_mouse(app, ui, &resp, id, rect)
+        };
         navigate(app, ui, &resp, id, rect, axes, took);
         return;
     }

@@ -534,7 +534,7 @@ fn an_empty_pane_says_what_to_do() {
 /// On the stage at traces only the steps take the pane: no caption's band, only the fault's
 /// banner.
 #[test]
-fn traces_only_on_the_stage_keeps_the_steps_and_the_fault() {
+fn traces_only_on_the_stage_keeps_the_steps_numbers_alone() {
     use crate::view::PlotChrome;
     let t = table(row);
     let a = curve(&t, 1, 1, "VCA L · Run 1");
@@ -558,8 +558,10 @@ fn traces_only_on_the_stage_keeps_the_steps_and_the_fault() {
         size,
     );
     let drawn = crate::naked_tests::words(&s.scene, &[]);
-    assert!(drawn.contains(&"AUDIO STOPPED · device not delivering"));
-    assert!(!drawn.iter().any(|w| w.starts_with("OTHER FORMAT")));
+    assert!(
+        drawn.iter().all(|w| w.chars().all(|c| !c.is_alphabetic())),
+        "{drawn:?}"
+    );
     assert!(s.caption.is_empty() && s.plates().is_empty());
     assert!(!s.cell_texts.is_empty());
     // Nearer the pane's edge than in a window: the margins' room is the steps'.
@@ -575,4 +577,40 @@ fn traces_only_on_the_stage_keeps_the_steps_and_the_fault() {
     );
     let left = |s: &DynamicsScene| s.cells.iter().map(|c| c.0.x).fold(f32::INFINITY, f32::min);
     assert!(left(&s) < left(&window), "{} {}", left(&s), left(&window));
+}
+
+/// Two runs (A and B), both with envelopes, in `view` under the pointer, with every banner
+/// up; `None`: no run, the pane says what to do ([`crate::naked_tests::cases`]).
+pub(crate) fn naked_case(stage: bool, view: Option<DynamicsView>) -> crate::primitives::Scene {
+    let t = table(row);
+    let (ea, eb) = (envelope(3, 12.0), envelope(3, 4.0));
+    let mut a = curve(&t, 1, 1, "VCA L · Run 1");
+    let mut b = curve(&t, 1, 2, "VCA R · Run 1");
+    b.color = Color::rgb(0.9, 0.4, 0.2);
+    a.envelope = Some(&ea);
+    b.envelope = Some(&eb);
+    let curves = [a, b];
+    let frame = DynamicsFrame {
+        curves: if view.is_some() { &curves } else { &[] },
+        modes: DynamicsModes {
+            view: view.unwrap_or(DynamicsView::Steps),
+            ..DynamicsModes::default()
+        },
+        pointer: Some([300.0, 200.0]),
+        missing: "drag a dynamics run here",
+    };
+    let v = ViewState {
+        chrome: crate::view::PlotChrome::Bare,
+        stage,
+        cursor_hz: Some(1000.0),
+        ..ViewState::default()
+    };
+    let s = dynamics_scene(
+        &frame,
+        &crate::naked_tests::everything_on(),
+        &v,
+        &Theme::dark(),
+        Viewport::new(900.0, 500.0),
+    );
+    s.scene
 }

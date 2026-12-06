@@ -189,7 +189,7 @@ pub fn alignment_scene(
         chrome: view.chrome,
         theme,
     };
-    let mut c = Canvas::new(size, theme);
+    let mut c = Canvas::of(size, theme, view.naked());
     let m = Margins::of(view);
     let plot_x = m.left;
     let plot_w = (size.width - m.left - m.right).max(1.0);
@@ -325,7 +325,8 @@ pub fn alignment_scene(
             theme,
         )
     });
-    // The reason nothing is drawn is the picture: it stays at every step.
+    // The reason nothing is drawn stands for the picture in a window, at every step;
+    // drawn naked the pane is simply empty.
     if let Some(why) = &empty {
         let font = theme.font_size;
         c.overlay.labels.push(label(

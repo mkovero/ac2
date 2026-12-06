@@ -11,12 +11,17 @@ use crate::view::{Style, ViewState};
 
 /// Layer order: base (backgrounds, grids, axis labels) → data (traces) → overlay (cursor,
 /// legend, readouts) → banners (in their own strip above the plots, drawn last).
+///
+/// The data layer holds the measurement and nothing else: what a picture drawn naked
+/// ([`ViewState::naked`]) keeps of a canvas is that layer over the pane's ground.
 #[derive(Debug, Default)]
 pub(crate) struct Canvas {
     pub base: Layer,
     pub data: Layer,
     pub overlay: Layer,
     pub banners: Layer,
+    /// Drawn naked: [`Self::into_scene`] keeps the ground and the data layer alone.
+    pub naked: bool,
 }
 
 impl Canvas {
@@ -29,10 +34,40 @@ impl Canvas {
         c
     }
 
+    /// [`Self::new`] for a picture drawn naked or not.
+    pub fn of(size: Viewport, theme: &Theme, naked: bool) -> Self {
+        Self {
+            naked,
+            ..Self::new(size, theme)
+        }
+    }
+
+    /// Where a reading's number goes: over the picture in a window, where it is read like
+    /// the picture's other words; drawn naked it is the measurement and goes with the data.
+    pub fn readings(&mut self) -> &mut Layer {
+        if self.naked {
+            &mut self.data
+        } else {
+            &mut self.overlay
+        }
+    }
+
+    /// The scene of the four layers; drawn naked, the ground (the canvas's first fill)
+    /// under the data layer, and nothing of the other layers: whatever a builder drew
+    /// there is read, not measured.
     pub fn into_scene(self, size: Viewport) -> Scene {
+        let layers = if self.naked {
+            let ground = Layer {
+                rects: self.base.rects.into_iter().take(1).collect(),
+                ..Layer::default()
+            };
+            vec![ground, self.data]
+        } else {
+            vec![self.base, self.data, self.overlay, self.banners]
+        };
         Scene {
             viewport: size,
-            layers: vec![self.base, self.data, self.overlay, self.banners],
+            layers,
         }
     }
 }
@@ -77,10 +112,9 @@ impl Margins {
 /// Gap between stacked panes.
 pub(crate) const PANE_GAP: f32 = 10.0;
 
-/// Lays out and draws the banner strip for `status`, rows centred over `x .. x + w`. With
-/// the picture `naked` on the stage only the banners saying it is not live or not valid
-/// stay ([`banner::BannerKind::says_picture_not_live`]): a notice about files or estimates
-/// says nothing about the picture.
+/// Lays out and draws the banner strip for `status`, rows centred over `x .. x + w`. A
+/// picture drawn `naked` on the stage has none: it is the measurement alone, and whatever
+/// a banner says is read elsewhere.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn banner_strip(
     c: &mut Canvas,
@@ -91,10 +125,11 @@ pub(crate) fn banner_strip(
     naked: bool,
     theme: &Theme,
 ) -> BannerStrip {
-    let mut shown = banner::banners(status);
-    if naked {
-        shown.retain(|b| b.kind.says_picture_not_live());
-    }
+    let shown = if naked {
+        Vec::new()
+    } else {
+        banner::banners(status)
+    };
     let strip = banner::banner_strip(&shown, x, w, size);
     banner::draw_banners(&mut c.banners, &strip.rows, theme);
     strip
@@ -123,6 +158,16 @@ pub(crate) fn label(
 
 pub(crate) const fn anchor(h: HAlign, v: VAlign) -> Anchor {
     Anchor { h, v }
+}
+
+/// The number a reading starts with (`−12.3` of `−12.3 dBTP`): what a picture drawn naked
+/// keeps of it. `None` for a word, or a mark standing for no value.
+pub(crate) fn number_of(text: &str) -> Option<&str> {
+    let n = text.split(' ').next()?;
+    n.chars()
+        .any(|c| c.is_ascii_digit())
+        .then_some(n)
+        .filter(|n| n.chars().all(|c| c.is_ascii_digit() || "+−-.,".contains(c)))
 }
 
 /// Generous width of a single-line label: no font metrics here, so 0.62 em per character

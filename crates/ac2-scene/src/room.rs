@@ -181,12 +181,15 @@ pub struct RoomTable {
 /// T30 longer than T20 by more than this is a curved decay, percent.
 const CURVED_PCT: f64 = RoomAcoustics::CURVATURE_LIMIT;
 
+/// After a T30 of a curved decay: the legend says what it means.
+const CURVED_MARK: char = '*';
+
 fn cell(p: Param, b: &RoomBand) -> RoomCell {
     match p.value(b) {
         RoomValue::Value { value } => {
             let mut text = p.number(value);
             if p == Param::T30 && b.curvature.is_some_and(|c| c > CURVED_PCT) {
-                text.push('*');
+                text.push(CURVED_MARK);
             }
             RoomCell {
                 text,
@@ -240,7 +243,9 @@ pub fn room_table(r: &RoomAcoustics, set: BandSet) -> RoomTable {
         .iter()
         .any(|b| b.curvature.is_some_and(|c| c > CURVED_PCT) && b.t30.value().is_some())
     {
-        legend.push("*: curved decay (T30 more than 10 % above T20)".to_owned());
+        legend.push(format!(
+            "{CURVED_MARK}: curved decay (T30 more than 10 % above T20)"
+        ));
     }
     RoomTable {
         caption: format!(
@@ -370,6 +375,19 @@ pub fn table_layer(t: &RoomTable, rect: Rect, theme: &Theme) -> Layer {
 
 /// [`table_layer`] at font `size`.
 pub fn table_layer_at(t: &RoomTable, rect: Rect, theme: &Theme, size: f32) -> Layer {
+    table_layer_with(t, rect, theme, size, false)
+}
+
+/// [`table_layer_at`]; `values_only`: the measured numbers alone at their places, without
+/// the caption, the bands' and rows' names, the curved-decay mark or the legend, and
+/// without the cells that hold a word instead of a number.
+fn table_layer_with(
+    t: &RoomTable,
+    rect: Rect,
+    theme: &Theme,
+    size: f32,
+    values_only: bool,
+) -> Layer {
     let line = size * 1.45;
     let name_w = name_width(size);
     let col_w = |t: &RoomTable| column_width(t, size);
@@ -394,15 +412,17 @@ pub fn table_layer_at(t: &RoomTable, rect: Rect, theme: &Theme, size: f32) -> La
         t.caption.clone()
     };
     let mut y = rect.y + 4.0;
-    layer.labels.push(label(
-        caption,
-        [rect.x, y],
-        anchor(HAlign::Left, VAlign::Top),
-        size,
-        theme.text_dim,
-    ));
+    if !values_only {
+        layer.labels.push(label(
+            caption,
+            [rect.x, y],
+            anchor(HAlign::Left, VAlign::Top),
+            size,
+            theme.text_dim,
+        ));
+    }
     y += line;
-    for (j, b) in shown.bands.iter().enumerate() {
+    for (j, b) in shown.bands.iter().enumerate().filter(|_| !values_only) {
         layer.labels.push(label(
             b.clone(),
             [rect.x + name_w + cw * (j as f32 + 1.0) - 6.0, y],
@@ -413,16 +433,27 @@ pub fn table_layer_at(t: &RoomTable, rect: Rect, theme: &Theme, size: f32) -> La
     }
     for r in &shown.rows {
         y += line;
-        layer.labels.push(label(
-            r.name(),
-            [rect.x, y],
-            anchor(HAlign::Left, VAlign::Top),
-            size,
-            theme.text,
-        ));
-        for (j, c) in r.cells.iter().enumerate() {
+        if !values_only {
             layer.labels.push(label(
-                c.text.clone(),
+                r.name(),
+                [rect.x, y],
+                anchor(HAlign::Left, VAlign::Top),
+                size,
+                theme.text,
+            ));
+        }
+        for (j, c) in r.cells.iter().enumerate() {
+            if values_only && c.refused.is_some() {
+                continue;
+            }
+            // The mark of a curved decay points at the legend's line, which goes too.
+            let text = if values_only {
+                c.text.trim_end_matches(CURVED_MARK).to_string()
+            } else {
+                c.text.clone()
+            };
+            layer.labels.push(label(
+                text,
                 [rect.x + name_w + cw * (j as f32 + 1.0) - 6.0, y],
                 anchor(HAlign::Right, VAlign::Top),
                 size,
@@ -435,7 +466,7 @@ pub fn table_layer_at(t: &RoomTable, rect: Rect, theme: &Theme, size: f32) -> La
         }
     }
     y += line + 2.0;
-    for l in &t.legend {
+    for l in t.legend.iter().filter(|_| !values_only) {
         layer.labels.push(label(
             l.clone(),
             [rect.x, y],
@@ -494,10 +525,11 @@ pub fn room_scene(
     name: Option<&str>,
     new_sweep: &str,
     status: &crate::banner::Status,
+    naked: bool,
     theme: &Theme,
     size: crate::primitives::Viewport,
 ) -> RoomScene {
-    room_scene_with_sim(room, name, None, new_sweep, status, theme, size)
+    room_scene_with_sim(room, name, None, new_sweep, status, naked, theme, size)
 }
 
 /// Space between the measured table and the simulated one under it, times their font.
@@ -506,19 +538,23 @@ const SIM_GAP: f32 = 1.2;
 /// [`room_scene`] with a simulation's table (`sim`, [`sim::room_table`] /
 /// [`sim::receiver_table`]) under the measured one, both at one font so they compare cell
 /// by cell; without a measured table it is not drawn (there is nothing to compare).
+/// Drawn `naked` (on the stage at traces only) the measured table's numbers are the
+/// picture: no banner, caption, band or row name, footnote or simulated table.
+#[allow(clippy::too_many_arguments)]
 pub fn room_scene_with_sim(
     room: Option<RoomShown<'_>>,
     name: Option<&str>,
     sim: Option<RoomTable>,
     new_sweep: &str,
     status: &crate::banner::Status,
+    naked: bool,
     theme: &Theme,
     size: crate::primitives::Viewport,
 ) -> RoomScene {
     use crate::canvas::{Canvas, MARGINS};
-    let mut c = Canvas::new(size, theme);
+    let mut c = Canvas::of(size, theme, naked);
     let w = (size.width - MARGINS.left - MARGINS.right).max(1.0);
-    let strip = crate::canvas::banner_strip(&mut c, status, MARGINS.left, w, size, false, theme);
+    let strip = crate::canvas::banner_strip(&mut c, status, MARGINS.left, w, size, naked, theme);
     let top = strip.rect.bottom() + MARGINS.top;
     let rect = Rect::new(
         MARGINS.left,
@@ -536,7 +572,7 @@ pub fn room_scene_with_sim(
         }
         t
     });
-    let sim = sim.filter(|_| table.is_some());
+    let sim = sim.filter(|_| table.is_some() && !naked);
     let small = theme.small_font_size;
     let tables: Vec<&RoomTable> = table.iter().chain(sim.iter()).collect();
     let font_size = if tables.is_empty() {
@@ -571,7 +607,7 @@ pub fn room_scene_with_sim(
         // one line each at the sizes the numbers take.
         let h = table_height_at(t, font_size);
         let r = Rect::new(rect.x, y, rect.w, h.min(rect.bottom() - y).max(1.0));
-        let mut layer = table_layer_at(t, r, theme, font_size);
+        let mut layer = table_layer_with(t, r, theme, font_size, naked);
         if font_size > small {
             let legend_size = (font_size * 0.8).max(small);
             for l in &mut layer.labels {
@@ -580,6 +616,8 @@ pub fn room_scene_with_sim(
                 }
             }
         }
+        // The table's fill under its numbers, as every pane's background.
+        c.base.rects.append(&mut layer.rects);
         c.data.extend(layer);
         y += h + SIM_GAP * font_size;
     }
@@ -610,4 +648,4 @@ mod walk;
 pub use walk::walk_room_table;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

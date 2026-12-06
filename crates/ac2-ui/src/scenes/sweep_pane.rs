@@ -97,6 +97,7 @@ pub fn sweep(st: &AppState, pane: PaneId, theme: &Theme, size: Viewport, now: No
             simulated,
             &st.new_sweep_key(),
             &status,
+            pv.naked(),
             theme,
             size,
         )));
@@ -106,7 +107,8 @@ pub fn sweep(st: &AppState, pane: PaneId, theme: &Theme, size: Viewport, now: No
     {
         let color = st.curve_colours(theme).trace(d.meta.id);
         if let Some(mut s) = sweep_ir_scene(d, color, &status, &pv, theme, size) {
-            if pv.sim_shown() {
+            // Simulated reflections are marks, not the measurement: none drawn naked.
+            if pv.sim_shown() && !pv.naked() {
                 sim::reflections(st, &d.meta, &mut s, theme);
             }
             return SweepPane::Ir(Box::new(s));

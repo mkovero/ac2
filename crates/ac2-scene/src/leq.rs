@@ -196,9 +196,9 @@ pub(crate) fn leq_scene_under<T>(
     size: Viewport,
     head: impl FnOnce(&mut Canvas, Rect) -> (Rect, T),
 ) -> (LeqScene, T) {
-    let mut c = Canvas::new(size, theme);
-    let pad = 10.0;
     let naked = v.chrome.naked(v.stage);
+    let mut c = Canvas::of(size, theme, naked);
+    let pad = 10.0;
     let w = size.width - 2.0 * pad;
     let strip = canvas::banner_strip(&mut c, status, pad, w, size, naked, theme);
     let top = strip.rect.bottom() + pad;
@@ -281,7 +281,8 @@ pub(crate) fn leq_scene_under<T>(
     let mut rects = Vec::new();
     let mut cols = None;
     if n == 0 {
-        // The reason nothing is drawn is the picture: it stays at every step.
+        // The reason nothing is drawn stands for the picture in a window, at every step;
+        // drawn naked the pane is simply empty.
         c.overlay.labels.push(label(
             "no Leq windows: add them in Settings › SPL / Leq",
             [
@@ -449,4 +450,4 @@ pub(crate) fn leq_scene_under<T>(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

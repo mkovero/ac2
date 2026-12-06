@@ -420,13 +420,26 @@ impl AppState {
     /// The stage view: the focused pane alone with the window full screen, so the screen
     /// holds only the pane's picture (no top bar, list or pane frame; a plot keeps one slim
     /// line naming it, the SPL meter and its Leq windows read across a room). At traces
-    /// only (T) the picture is alone and fills the screen: no line, legend or caption,
-    /// and of the banners only faults ([`ac2_scene::view::PlotChrome::naked`]). Full screen is the operator's explicit choice to see
-    /// only the pane: the stimulus arming, playing or stopping and a sweep running change
-    /// nothing on it (no top bar, strip or badge comes back, no pane resizes), and Esc and
-    /// Shift+Esc stop as everywhere. Outside full screen the top bar shows the stimulus.
+    /// only (T) the measured data is alone and fills the screen: no line, legend, caption,
+    /// banner or anything the app paints over a pane ([`ac2_scene::view::PlotChrome::naked`]).
+    /// Full screen is the operator's explicit choice to see only the pane: the stimulus
+    /// arming, playing or stopping and a sweep running change nothing on it (no top bar,
+    /// strip or badge comes back, no pane resizes), and Esc and Shift+Esc stop as
+    /// everywhere. Outside full screen the top bar shows the stimulus.
     pub fn stage_view(&self) -> bool {
         self.fullscreen && (self.layout.maximized || self.panes_only)
+    }
+
+    /// Whether `pane` is drawn naked: the stage view at traces only, its measured data
+    /// alone with nothing painted over it.
+    pub fn pane_naked(&self, pane: PaneId) -> bool {
+        self.pane_modes(pane).chrome.naked(self.stage_view())
+    }
+
+    /// Whether the stage shows the focused pane naked: then nothing ambient (a toast) is
+    /// painted over the screen, which is the data alone.
+    pub fn naked_stage(&self) -> bool {
+        self.pane_naked(self.layout.focus)
     }
 
     /// Whether the panes show key hints now: on in the preferences, and never in the stage

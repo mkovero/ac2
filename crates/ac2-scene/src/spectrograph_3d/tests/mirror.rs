@@ -178,8 +178,7 @@ fn a_pick_never_lands_on_a_mirrored_spike() {
 }
 
 /// Traces only is the skyline alone: no legend, caption, labels or plates, in a window and
-/// on the stage; on the stage the picture also takes the room around it and keeps only the
-/// fault's banner. Leaving the step brings the legend back as it was.
+/// on the stage; on the stage the picture also takes the room around it, banners' too. Leaving the step brings the legend back as it was.
 #[test]
 fn traces_only_on_the_stage_is_the_picture_alone() {
     let (upper, lower) = (flat_room(), flat_room());
@@ -204,14 +203,9 @@ fn traces_only_on_the_stage_is_the_picture_alone() {
         let drawn = crate::naked_tests::words(&s.scene, &s.banners);
         assert!(drawn.is_empty(), "stage {stage}: {drawn:?}");
         if stage {
-            crate::naked_tests::only_the_fault(&s.banners);
-            let top = s.banners[0].rect.bottom();
+            assert!(s.banners.is_empty(), "{:?}", s.banners);
             assert_eq!((s.plot.x, s.plot.w), (0.0, size.width));
-            assert!(
-                s.plot.y <= top + crate::banner::BANNER_PAD + 0.01,
-                "{:?}",
-                s.plot
-            );
+            assert!(s.plot.y < 0.01, "{:?}", s.plot);
             assert!((s.plot.bottom() - size.height).abs() < 0.01, "{:?}", s.plot);
         } else {
             // In a window the plot keeps its place, and the notice its banner.
@@ -225,4 +219,27 @@ fn traces_only_on_the_stage_is_the_picture_alone() {
     let back = scene_under(&upper, Some(&lower), &view, &status);
     assert_eq!(back.legend_shown, full.legend_shown);
     assert_eq!(back.plot, full.plot);
+}
+
+/// Both channels, the second mirrored, under the cursor and a hovering pointer, with every
+/// banner up ([`crate::naked_tests::cases`]).
+pub(crate) fn naked_case(stage: bool) -> crate::primitives::Scene {
+    let (upper, lower) = (flat_room(), flat_room());
+    let view = ViewState {
+        cursor_hz: Some(1000.0),
+        cursor_mark_hz: Some(200.0),
+        stage,
+        pointer_3d: Some(crate::spectrograph_3d::Pointer3d {
+            pos: [600.0, 300.0],
+            px_per_pt: 1.0,
+        }),
+        ..chrome(PlotChrome::Bare)
+    };
+    let s = scene_under(
+        &upper,
+        Some(&lower),
+        &view,
+        &crate::naked_tests::everything_on(),
+    );
+    s.scene
 }

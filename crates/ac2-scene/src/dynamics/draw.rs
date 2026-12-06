@@ -92,8 +92,8 @@ pub fn dynamics_scene(
     theme: &Theme,
     size: Viewport,
 ) -> DynamicsScene {
-    let mut c = Canvas::new(size, theme);
     let naked = view.naked();
+    let mut c = Canvas::of(size, theme, naked);
     let m = Margins::of(view);
     let right = m.right;
     let plot_w = (size.width - m.left - right).max(1.0);
@@ -131,7 +131,8 @@ pub fn dynamics_scene(
     };
     let (Some(ai), Some(p)) = (a, pick) else {
         out.note = Some(frame.missing.to_string());
-        // The reason nothing is drawn is the picture: it stays at every step.
+        // The reason nothing is drawn stands for the picture in a window, at every step;
+        // drawn naked the pane is simply empty.
         c.base.labels.push(label(
             frame.missing,
             [area.x + area.w / 2.0, area.y + area.h / 2.0],
@@ -411,16 +412,21 @@ fn steps(
             if frame.pointer.is_some_and(|q| contains(r, q)) {
                 hovered = k;
             }
-            c.data.labels.push(
+            // Drawn naked a cell keeps its number, not its unit or the mark of no step.
+            let shown = match (c.naked, canvas::number_of(&text)) {
+                (false, _) => Some(text.as_str()),
+                (true, n) => n,
+            };
+            c.data.labels.extend(shown.map(|t| {
                 label(
-                    canvas::cut_to(&text, cw - 4.0, theme.small_font_size),
+                    canvas::cut_to(t, cw - 4.0, theme.small_font_size),
                     [r.x + r.w / 2.0, r.y + r.h / 2.0],
                     anchor(HAlign::Center, VAlign::Center),
                     theme.small_font_size,
                     theme.text,
                 )
-                .tabular(),
-            );
+                .tabular()
+            }));
             out.cells.push((r, sp));
             texts.push(text);
         }
@@ -558,7 +564,11 @@ fn table(
     c.base
         .rects
         .push(FillRect::new(area, theme.plot_background));
-    let shown = std::iter::once(&rows[0]).chain(rows.iter().skip(1 + first).take(fit - 1));
+    // Drawn naked the table keeps its rows' numbers: no heading, step or side names.
+    let head = usize::from(!c.naked);
+    let shown = rows[..head]
+        .iter()
+        .chain(rows.iter().skip(1 + first).take(fit - head));
     for (n, (r, color, step)) in shown.enumerate() {
         let y = area.y + n as f32 * ROW_H;
         if let Some((k, flag)) = step {
@@ -574,6 +584,14 @@ fn table(
             }
         }
         for (j, t) in r.iter().enumerate() {
+            let t = match c.naked {
+                false => t.as_str(),
+                true if j < 2 => continue,
+                true => match canvas::number_of(t) {
+                    Some(n) => n,
+                    None => continue,
+                },
+            };
             let (x, w) = x_of(j);
             let mut l = label(
                 canvas::cut_to(t, w - 4.0, theme.small_font_size),

@@ -648,8 +648,8 @@ fn the_stage_has_no_caption_without_the_history() {
     }
 }
 
-/// A stale reading says so at every chrome step, in a window and on the stage: with a
-/// caption the STALE word leads its right side, without one it stands there alone.
+/// A stale reading says so at every chrome step in a window and on the stage, except drawn
+/// naked: there the stage is the measurement alone.
 #[test]
 fn a_stale_reading_says_so_at_every_chrome_step() {
     use crate::view::PlotChrome;
@@ -670,8 +670,10 @@ fn a_stale_reading_says_so_at_every_chrome_step() {
                 };
                 let s = leq_scene(&v, &Status::default(), &th, size(1280.0, 720.0));
                 let all = texts(&s.scene);
-                assert!(
+                // Drawn naked the stage is the measurement alone, nothing about it.
+                assert_eq!(
                     all.iter().any(|t| t.starts_with("STALE 4.2 s")),
+                    !chrome.naked(stage),
                     "{style:?}, {chrome:?}, stage {stage}: {all:?}"
                 );
             }

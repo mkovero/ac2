@@ -213,4 +213,4 @@ pub fn overlap(freqs: &[f64], a_db: &[f32], b_db: &[f32]) -> Option<(f64, f64)> 
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

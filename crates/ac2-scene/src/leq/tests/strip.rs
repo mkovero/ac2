@@ -149,7 +149,7 @@ fn a_strip_looking_back_says_history_and_reads_the_cursor() {
     v.stage = true;
     let fault = crate::naked_tests::fault_and_notice();
     let s = leq_scene(&v, &fault, &Theme::dark(), size(1200.0, 800.0));
-    crate::naked_tests::only_the_fault(&s.banners);
+    assert!(s.banners.is_empty(), "{:?}", s.banners);
     v.stage = false;
 
     // While the span is fetched; under ten minutes the times carry seconds.
@@ -335,4 +335,38 @@ fn an_uncalibrated_strip_reads_signed_dbfs() {
         "{}",
         r.rows[2].text
     );
+}
+
+/// The windows in `style`, `history`: over a strip looking back, its cursor in a bucket, the reading
+/// stale, with every banner up ([`crate::naked_tests::cases`]).
+pub(crate) fn naked_case(stage: bool, style: LeqStyle, history: bool) -> Scene {
+    let c = cfg();
+    let f = frame(LevelScale::DbSpl);
+    let live = LeqHistory::default();
+    let end_s = START_S - 17 * 3600 - 2 * 60 + 15 * 3600 + 10 * 60;
+    let span = LeqHistory::from_span(&bucketed(30, end_s, 60));
+    let from = (end_s - 30 * 60) as f64;
+    let mut v = view(&c, &f, &live);
+    v.strip = LeqStripView {
+        span: StripSpan {
+            span: Some((from, end_s as f64)),
+            utc_offset_s: UTC_PLUS_2,
+        },
+        points: Some(&span),
+        loading: false,
+        cursor: Some(from + 2.5 * 60.0),
+        live_key: Some("Home".into()),
+        ..Default::default()
+    };
+    v.layout = LeqLayout { style, history };
+    v.stale = Some("STALE".into());
+    v.chrome = crate::view::PlotChrome::Bare;
+    v.stage = stage;
+    leq_scene(
+        &v,
+        &crate::naked_tests::everything_on(),
+        &Theme::dark(),
+        size(1200.0, 800.0),
+    )
+    .scene
 }

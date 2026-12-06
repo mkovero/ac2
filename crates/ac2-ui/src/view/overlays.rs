@@ -647,7 +647,9 @@ const TOAST_BOTTOM_RESERVED: f32 = super::panes::HINT_H + 8.0;
 fn toasts(app: &mut App, ctx: &egui::Context, top: f32) {
     let mut held = false;
     let mut dismiss = None;
-    if !app.state.toasts.list.is_empty() {
+    // The naked stage is the data alone: a toast would be the one word on it. Its time
+    // runs unheld as anywhere, so none waits to show when the step changes.
+    if !app.state.toasts.list.is_empty() && !app.state.naked_stage() {
         let theme = app.theme();
         let screen = ctx.content_rect();
         let font = egui::FontId::proportional(theme.font_size + 1.0);

@@ -31,7 +31,7 @@ fn band(centre: Option<f64>, t: f64, range: f64) -> RoomBand {
     }
 }
 
-fn room() -> RoomAcoustics {
+pub(crate) fn room() -> RoomAcoustics {
     let mut low = band(Some(62.5), 1.2, 40.0);
     low.edt = RoomValue::Refused {
         reason: RoomRefusal::FilterLimited {
@@ -188,6 +188,7 @@ fn the_room_view_takes_the_pane_and_grows_to_fit() {
         Some("Sweep 1"),
         "Shift+S",
         &Status::default(),
+        false,
         &theme,
         full,
     );
@@ -218,6 +219,7 @@ fn the_room_view_takes_the_pane_and_grows_to_fit() {
         Some("Sweep 1"),
         "Shift+S",
         &Status::default(),
+        false,
         &theme,
         Viewport::new(260.0, 300.0),
     );
@@ -239,6 +241,7 @@ fn the_room_view_takes_the_pane_and_grows_to_fit() {
         Some("Sweep 2"),
         "Shift+S",
         &Status::default(),
+        false,
         &theme,
         full,
     );
@@ -246,9 +249,24 @@ fn the_room_view_takes_the_pane_and_grows_to_fit() {
         none.note.as_deref(),
         Some("Sweep 2: no room parameters (a sweep with silence after it measures them)")
     );
-    let nothing = room_scene(None, None, "⇧S", &Status::default(), &theme, full);
+    let nothing = room_scene(None, None, "⇧S", &Status::default(), false, &theme, full);
     assert_eq!(
         nothing.note.as_deref(),
         Some("no sweep results yet: ⇧S sets one up")
     );
+}
+
+/// A run's room parameters with every banner up ([`crate::naked_tests::cases`]).
+pub(crate) fn naked_case(stage: bool) -> crate::primitives::Scene {
+    let r = room();
+    let s = room_scene(
+        Some(RoomShown::Run(&r)),
+        Some("Genelec 1 m"),
+        "N",
+        &crate::naked_tests::everything_on(),
+        stage,
+        &crate::theme::Theme::dark(),
+        Viewport::new(900.0, 500.0),
+    );
+    s.scene
 }

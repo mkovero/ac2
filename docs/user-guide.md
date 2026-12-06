@@ -280,8 +280,8 @@ is never only a colour):
   *· ref from ketunkolo*), its caption starts *clocks agree · ketunkolo*
   while it averages and the clocks agree, *TRACKED +7.3 ppm · cm4* while it averages on a
   tracked rig. Stopped, its banner strip says *Clocks not locked: averaging stopped*
-  (with **T** too: banners are not plot chrome; only the stage view at traces only leaves
-  out every banner but faults and STALE), the banner's detail why and what to do
+  (with **T** too: banners are not plot chrome; only the stage view at traces only, the
+  naked view, leaves out every banner), the banner's detail why and what to do
   (*Main L stopped: clocks +5.6 ppm apart · lock both to one reference · result from before,
   phase faint*, or *· no result from before*), and the held curve's phase is faint; the
   relock, slip, drift and *link offset too small* lines show there as well. The legend's
@@ -1780,15 +1780,16 @@ traces only → full. Traces only is the picture alone, for screenshots: no grid
 cursor, peak marks, legend, caption, plates or notes in the plot. Values that are the
 measurement (the SPL number, the Leq and band values, the programme bars, the dynamics
 grid's cells, the alignment's headline) stay. The legend keeps its own show / hide state and
-comes back as it was with the next step. In a window the plot keeps its place at every step;
-in the stage view (full screen with the panes alone, or one pane alone) traces only also
-takes the line naming the pane and the room kept for labels, caption and colour bar, so the
-picture fills the screen, and of the banners only those saying the picture is not live or
-not valid stay: the faults (*AUDIO STOPPED*, *DAEMON NOT RESPONDING*, *CLIP*, *NO REFERENCE*,
-*CHECK ROUTING*, *NO SIGNAL*, a math trace with no result) and *STALE*, so a frozen picture
-never passes for a live one (the Leq and band views keep their STALE word too). Other
-notices and warnings (*OTHER FORMAT*, clock drift …) are not drawn there. Where a pane has
-nothing to draw, the reason it says is its picture and stays at every step. The marks are
+comes back as it was with the next step. In a window the plot keeps its place at every step,
+and where a pane has nothing to draw the reason it says stands for its picture at every
+step. In the stage view (full screen with the panes alone, or one pane alone) traces only
+is the naked view: the measured data and nothing else, filling the screen. No banner (not
+even a fault or *STALE*), line naming the pane, title, legend, plate, cursor, hover mark,
+grid, axis, tick, unit, colour bar, 3D floor grid, marker, hint or note; no toast, key tip,
+alarm note or load figure over it, and no hover plate. A pane whose data is a number keeps
+the number alone (the SPL value, the Leq and band values, the programme readings, the
+dynamics cells, the room table's values), without its name or unit. A pane with nothing to
+draw is empty. Only the right-click menu still opens there. The marks are
 the grey resolution marker and a multi-resolution spectrum's window changes (`171 ms`,
 `85 ms` …): they go with the grid, and come back with it. A toast names the step
 (`Transfer: no grid or resolution marks`). Axis ranges and cursor keys keep working in every step. The step
@@ -2504,7 +2505,7 @@ STALE is up: the fault comes first. While the daemon holds the average on a weak
 RAISE waits until the condition has lasted 2 s (coherence is still averaging after a level change). A line stays while
 its reading is within 3 dB (γ² 0.05) of the threshold, and for 5 s after that. The raise
 step changes only when it moves by 3 dB or more. **T** (plot chrome) leaves it, like every
-banner, except in the stage view at traces only, where only faults and STALE stay.
+banner, except in the stage view at traces only (the naked view), which draws no banner.
 
 Settings → Display: *Headroom advice* on / off; *Advise lowering at* (reference peak
 within 1 … 12 dB of full scale, default 3); *Advise raising at* (coherence under γ² 0.40 …

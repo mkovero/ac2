@@ -60,7 +60,7 @@ pub fn walk(
         chrome: view.chrome,
         theme,
     };
-    Some(walk_scene(&p, style, size))
+    Some(walk_scene(&p, style, view.stage, size))
 }
 
 /// The control bar of walk pane `pane` at `width`; `None` when the pane shows no walk of

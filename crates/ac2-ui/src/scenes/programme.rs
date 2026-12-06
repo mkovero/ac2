@@ -26,7 +26,7 @@ pub fn programme(
         theme,
     };
     let missing = (!missing.is_empty()).then(|| missing_text(&missing));
-    let mut s = programme_scene(&p, style, size, missing.as_deref());
+    let mut s = programme_scene(&p, style, view.stage, size, missing.as_deref());
     if let (Some(square), Some(pair)) = (s.gonio, metered.pair())
         && let Some(ring) = st.rig.programme.rings.get(&pair)
     {

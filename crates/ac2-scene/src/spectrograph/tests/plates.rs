@@ -124,7 +124,7 @@ fn the_legend_plate_and_tracked_peaks() {
     view.stage = true;
     let status = crate::naked_tests::fault_and_notice();
     let stage = spectrograph_scene(&traces, &status, Ok(&input), &view, &Theme::dark(), size);
-    crate::naked_tests::only_the_fault(&stage.banners);
+    assert!(stage.banners.is_empty(), "{:?}", stage.banners);
     assert_eq!(
         crate::naked_tests::words(&stage.scene, &stage.banners),
         [""; 0]
@@ -298,4 +298,96 @@ fn the_peak_list_shows_with_no_peaks() {
     let list = s.peak_list.as_deref().expect("a list of no peaks");
     assert_eq!(list.lines().nth(1), Some("1  —"));
     assert_eq!(list.lines().count(), 1 + crate::spectrum::peaks::TRACKED);
+}
+
+/// A history of several frames with tracked peaks under the cursor, the follow shade and
+/// every banner up ([`crate::naked_tests::cases`]).
+pub(crate) fn naked_case(stage: bool) -> crate::primitives::Scene {
+    let mut h = SpectrographHistory::new(30);
+    let mut f = Feed::new(&log_bins());
+    for i in 0..10 {
+        f.push(&mut h, T0 + i * FRAME_NS * 30, -40.0 - i as f32);
+    }
+    let key = crate::trace::TraceKey::Live(ac2_proto::units::MeasId(1));
+    let peaks = [crate::spectrum::peaks::Peak {
+        freq_hz: 1000.0,
+        level: -40.0,
+    }];
+    let trace = SpectrumTrace {
+        key,
+        name: "Main".into(),
+        color: crate::primitives::Color::WHITE,
+        freqs: &[],
+        edges: &[],
+        level: &[],
+        drawn: None,
+        validity: None,
+        peak: None,
+        min_max: None,
+        tracked: Some(crate::spectrum::peaks::Tracked {
+            max: &peaks,
+            min: &[],
+        }),
+        scale: LevelScale::Dbfs,
+        quantity: crate::spectrum::Quantity::Tone,
+        bin_hz: None,
+        caption: "1/3 oct · A".into(),
+        freshness: Some(crate::time::Freshness::from_age(30.0)),
+        offset_db: 0.0,
+        selected: true,
+        compared: false,
+        mic_range: None,
+        bands: None,
+        harmonics: None,
+        style: ac2_proto::model::SpectrumStyle::Line,
+        layer: 0,
+    };
+    let input = SpectrographInput {
+        key,
+        history: &h,
+        name: "Main".into(),
+        range: Range::new(-100.0, 0.0),
+        offset_db: 0.0,
+        freshness: Some(crate::time::Freshness::from_age(30.0)),
+        colours: Colormap::default(),
+        lead_slots: 0.0,
+    };
+    let mut view = ViewState {
+        cursor_hz: Some(1000.0),
+        cursor_mark_hz: Some(200.0),
+        chrome: crate::view::PlotChrome::Bare,
+        stage,
+        ..ViewState::default()
+    };
+    view.spectrum.mode = SpectrumMode::Spectrograph;
+    view.spectrum.follow_shade = 1.0;
+    let s = spectrograph_scene(
+        &[trace],
+        &crate::naked_tests::everything_on(),
+        Ok(&input),
+        &view,
+        &Theme::dark(),
+        Viewport::new(800.0, 500.0),
+    );
+    s.scene
+}
+
+/// Nothing to draw yet: the pane says why, in a window ([`crate::naked_tests::cases`]).
+pub(crate) fn naked_missing(stage: bool) -> crate::primitives::Scene {
+    let mut view = ViewState {
+        cursor_hz: Some(1000.0),
+        chrome: crate::view::PlotChrome::Bare,
+        stage,
+        ..ViewState::default()
+    };
+    view.spectrum.mode = SpectrumMode::Spectrograph;
+    let s = spectrograph_scene(
+        &[],
+        &crate::naked_tests::everything_on(),
+        Err("no spectrum measurement"),
+        &view,
+        &Theme::dark(),
+        Viewport::new(800.0, 500.0),
+    );
+    s.scene
 }

@@ -5,7 +5,7 @@ use crate::view::FreqRange;
 use ac2_proto::GridDef;
 use ac2_proto::units::Hz;
 
-mod plates;
+pub(crate) mod plates;
 
 /// Frames 1/30 s apart, as a short FFT publishes them.
 const FRAME_NS: u64 = 33_333_334;

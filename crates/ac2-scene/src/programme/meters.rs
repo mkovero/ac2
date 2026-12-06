@@ -258,6 +258,14 @@ struct Columns {
 impl Columns {
     #[allow(clippy::too_many_arguments)]
     fn put(&self, c: &mut Canvas, t: String, x: f32, h: HAlign, color: Color, y: f32, num: bool) {
+        if c.naked {
+            // The reading's number is the measurement; its unit and the row words are not.
+            if let Some(n) = num.then(|| crate::canvas::number_of(&t)).flatten() {
+                let l = label(n, [x, y], anchor(h, VAlign::Top), self.small, color);
+                c.data.labels.push(l.tabular());
+            }
+            return;
+        }
         let l = label(t, [x, y], anchor(h, VAlign::Top), self.small, color);
         c.overlay.labels.push(if num { l.tabular() } else { l });
     }

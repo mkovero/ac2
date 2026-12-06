@@ -363,7 +363,7 @@ pub fn spl_scene(
     theme: &Theme,
     size: Viewport,
 ) -> SplScene {
-    let mut c = Canvas::new(size, theme);
+    let mut c = Canvas::of(size, theme, chrome.naked(stage));
     let pad = 12.0;
     let w = size.width - 2.0 * pad;
     let strip = canvas::banner_strip(&mut c, status, pad, w, size, chrome.naked(stage), theme);
@@ -512,7 +512,7 @@ pub(crate) fn draw_number_block(
     let with_bar = s.height(true) <= room.h + 0.5;
     let y0 = room.y + ((room.h - s.height(with_bar)) / 2.0).max(0.0);
     let cx = room.x + room.w / 2.0;
-    c.overlay.labels.push(label(
+    c.readings().labels.push(label(
         r.value.clone(),
         [cx, y0],
         anchor(HAlign::Center, VAlign::Top),
@@ -636,4 +636,4 @@ pub struct SplScene {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -617,6 +617,20 @@ fn traces_only_keeps_the_number_and_the_fault() {
         assert_eq!(full.bar, s.bar, "{chrome:?}");
     }
     let stage = at(true, PlotChrome::Bare);
-    crate::naked_tests::only_the_fault(&stage.banners);
+    assert!(stage.banners.is_empty(), "{:?}", stage.banners);
     assert!(words(&stage).contains(&r.value));
+}
+
+/// The meter stale, with every banner up ([`crate::naked_tests::cases`]).
+pub(crate) fn naked_case(stage: bool) -> crate::primitives::Scene {
+    let r = readout(&frame(LevelScale::DbSpl), "cal 94 dB · 3 h ago", Some(30.0));
+    spl_scene(
+        &r,
+        stage,
+        crate::view::PlotChrome::Bare,
+        &crate::naked_tests::everything_on(),
+        &Theme::dark(),
+        vp(600.0, 300.0),
+    )
+    .scene
 }

@@ -655,7 +655,7 @@ pub use row::{
 };
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// The rig's programme-meter rows on the Rig monitor page: title, the value as shown, and a
 /// note under it.

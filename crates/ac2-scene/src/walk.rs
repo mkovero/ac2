@@ -8,7 +8,7 @@ pub mod controls;
 pub mod plan_view;
 pub mod setup;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use ac2_proto::model::{PlanSpec, PointState, WalkState};
 
@@ -468,9 +468,9 @@ const BAR_W: f32 = 160.0;
 
 /// Builds the walk pane at `size`: its lines at the top (the step, readiness with its bar,
 /// the average, what differs between the captures), the plan under them.
-pub fn walk_scene(p: &WalkPane<'_>, style: Style, size: Viewport) -> WalkScene {
+pub fn walk_scene(p: &WalkPane<'_>, style: Style, stage: bool, size: Viewport) -> WalkScene {
     let theme = style.theme;
-    let mut c = Canvas::new(size, theme);
+    let mut c = Canvas::of(size, theme, style.chrome.naked(stage));
     let lines = p.lines();
     let pad = 10.0;
     let width = (size.width - 2.0 * pad).max(1.0);
@@ -584,7 +584,8 @@ pub fn walk_scene(p: &WalkPane<'_>, style: Style, size: Viewport) -> WalkScene {
             Some(plan_view::draw_plan(&mut c, &pic, rect, style))
         }
         None => {
-            // The reason nothing is drawn is the picture: it stays at every step.
+            // The reason nothing is drawn stands for the picture in a window, at every step;
+            // drawn naked the pane is simply empty.
             c.overlay.labels.push(label(
                 cut_to(
                     &format!("the session holds no plan named {}", p.walk.plan),

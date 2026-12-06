@@ -435,7 +435,7 @@ pub fn transfer_scene(
     theme: &Theme,
     size: Viewport,
 ) -> TfScene {
-    let mut c = Canvas::new(size, theme);
+    let mut c = Canvas::of(size, theme, view.naked());
     let (reference, shown) =
         display_traces(traces, cache, view.tf.phase_reference, &view.tf.coherence);
     let selected = traces.iter().find(|t| t.selected).map(|t| t.key);
@@ -924,4 +924,4 @@ pub use extremes::{Comb, TfExtremes};
 pub use mark::jump;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -3,8 +3,8 @@
 /// How much of a plot's furniture a pane draws around its traces. Fewer lines let a
 /// screenshot or a crowded overlay read as curves alone; in a window the axes stay as they
 /// are, so nothing about the picture's scale changes between the steps. On the stage
-/// ([`super::ViewState::stage`]) the last step is the picture alone, grown into the room its
-/// furniture took ([`super::ViewState::naked`]).
+/// ([`super::ViewState::stage`]) the last step is the measured data alone on the pane's
+/// ground, grown into the room its furniture took ([`super::ViewState::naked`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum PlotChrome {
     /// Grid, axis labels, the cursor, the legend and the caption.
@@ -81,10 +81,11 @@ impl PlotChrome {
         self != Self::Bare
     }
 
-    /// Whether the picture is drawn alone filling the pane: on the `stage` (full screen,
-    /// the pane's picture alone) at this step nothing is drawn around it, so the room kept
-    /// for labels, caption and notices would only shrink it, and only faults keep a
-    /// banner. In a window the plot keeps its place at every step.
+    /// Whether the measured data is drawn alone filling the pane: on the `stage` (full
+    /// screen, the pane's picture alone) at this step the pane is its ground and its data,
+    /// nothing else: no banner, word, axis, grid, mark, hint or frame, and a meter's
+    /// reading is its number without name or unit. An empty pane is empty. In a window
+    /// the plot keeps its place at every step.
     pub fn naked(self, stage: bool) -> bool {
         stage && self == Self::Bare
     }

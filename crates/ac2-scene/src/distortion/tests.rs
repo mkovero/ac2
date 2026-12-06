@@ -6,7 +6,7 @@ use ac2_proto::GridDef;
 use ac2_proto::model::*;
 use ac2_proto::units::*;
 
-mod chrome;
+pub(crate) mod chrome;
 mod peaks;
 
 const SIZE: Viewport = Viewport::new(900.0, 500.0);

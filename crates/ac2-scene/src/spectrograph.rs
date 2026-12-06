@@ -560,7 +560,7 @@ const CAPTION_H: f32 = 16.0;
 const BAR_STEPS: usize = 256;
 
 const HISTORY_ID: HeatmapId = HeatmapId(1);
-const BAR_ID: HeatmapId = HeatmapId(2);
+pub(crate) const BAR_ID: HeatmapId = HeatmapId(2);
 
 /// The spectrum pane in its spectrograph view: the banners and the spectrograph of `sg`,
 /// its caption carrying the calibration the spectrum's would; the curves of `traces` (as
@@ -596,12 +596,15 @@ pub fn spectrograph_scene(
         s.history.span_s()
     });
     let cursor = sg.and_then(|s| history_cursor(s, cursor_hz, view, span));
-    let mut c0 = Canvas::new(size, theme);
+    let mut c0 = Canvas::of(size, theme, naked);
     let plot_w = (size.width - m.left - right).max(1.0);
     let strip = canvas::banner_strip(&mut c0, status, m.left, plot_w, size, naked, theme);
     let top = strip.rect.bottom() + m.top;
     let (mut layers, banners) = (c0.into_scene(size).layers, strip.rows);
-    let mut c = Canvas::default();
+    let mut c = Canvas {
+        naked,
+        ..Canvas::default()
+    };
     // Outside the stage the plot keeps its place at every step, so the picture's scale
     // does not move with T; on it, no caption means no band for one.
     let caption_h = if naked { 0.0 } else { CAPTION_H };
@@ -732,7 +735,9 @@ pub fn spectrograph_scene(
                     let x0 = xm.to_px(rows.lo_hz());
                     let x1 = xm.to_px(rows.hi_hz());
                     let off = s.offset_db;
-                    c.base.heatmaps.push(Heatmap {
+                    // Under the grid's lines in a window; drawn naked it is the data.
+                    let under = if naked { &mut c.data } else { &mut c.base };
+                    under.heatmaps.push(Heatmap {
                         id: HISTORY_ID,
                         rect: Rect::new(x0, plot.y, (x1 - x0).max(1.0), plot.h),
                         clip: Some(plot),
@@ -793,7 +798,8 @@ pub fn spectrograph_scene(
     // rather than over it: dim text over the colours would not read.
     let line = Rect::new(plot.x, plot.y - CAPTION_H, plot.w, plot.h);
     crate::caption::draw(&mut c.base, &cap, line, plot.x, chrome, theme);
-    // The reason nothing is drawn is the picture: it stays at every step.
+    // The reason nothing is drawn stands for the picture in a window, at every step;
+    // drawn naked the pane is simply empty.
     if let Some(m) = &message {
         c.overlay.labels.push(label(
             m.clone(),
@@ -878,7 +884,14 @@ pub fn spectrograph_scene(
         }
         _ => (None, None),
     };
-    layers.extend(c.into_scene(size).layers.into_iter().take(3));
+    let own = c.into_scene(size).layers;
+    if naked {
+        // The ground of the banners' canvas under this one's data.
+        layers.truncate(1);
+        layers.extend(own.into_iter().skip(1));
+    } else {
+        layers.extend(own.into_iter().take(3));
+    }
     SpectrographScene {
         scene: Scene {
             viewport: size,
@@ -907,4 +920,4 @@ pub fn spectrograph_scene(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
