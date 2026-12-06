@@ -506,3 +506,41 @@ fn stamp_scatter_shows_worse_stamps() {
         }
     }
 }
+
+/// Each stamp's `about_phase_s` is the residual the servo's scatter accumulates: the rms of
+/// those of the stamps taken once acquired, under the scatter's 1800 s exponential window, is
+/// [`Status::stamp_scatter_s`](ac2_resampler::servo::Status::stamp_scatter_s).
+#[test]
+fn about_phase_is_what_the_scatter_reads() {
+    const WINDOW_S: f64 = 1800.0;
+    let mut servo = Servo::new(ServoConfig::cross_rig(), FS).unwrap();
+    let mut rng = Rng::new(11);
+    let keep = (-1.0f64 / 100.0).exp();
+    let mut wander = 0.0;
+    let (mut weight, mut mean_square) = (0.0f64, 0.0f64);
+    let mut taken = 0;
+    for k in 1..=2000u64 {
+        wander = keep * wander + 30e-6 * (1.0 - keep * keep).sqrt() * rng.normal();
+        let at =
+            MediaTime::from_nanos((k as f64 * 1e9 + (wander + 7e-6 * rng.normal()) * 1e9) as u64);
+        let acquired = servo.status(at).mode != Mode::Acquiring;
+        let stamp = servo.observe_stamp(k * u64::from(FS), at);
+        let Some(i) = stamp.innovation else { continue };
+        if acquired {
+            weight = weight * (-1.0 / WINDOW_S).exp() + 1.0;
+            mean_square += (i.about_phase_s.powi(2) - mean_square) / weight;
+            taken += 1;
+        }
+    }
+    let scatter = servo
+        .status(MediaTime::from_nanos(2000 * 1_000_000_000))
+        .stamp_scatter_s
+        .unwrap();
+    println!("{taken} stamps, scatter {:.3} µs", scatter * 1e6);
+    assert!(taken > 1900);
+    assert!(
+        (scatter - mean_square.sqrt()).abs() <= 1e-9 * scatter,
+        "{scatter:e} vs {:e}",
+        mean_square.sqrt()
+    );
+}
