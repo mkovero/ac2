@@ -323,9 +323,9 @@ one rig always go together: they are never split between capture time and arriva
 Settings › Connection has a *Between rigs* block per rig the
 stream takes inputs from (*Between rigs* in the palette, or a click on where the daemon runs in the top bar): the clock
 relation and why, the clock servo of a tracked rig (*clock servo: 0 re-acquired*) and
-what it reads of the stamps (*clock servo: stamps scatter ±42 µs · a step counts beyond
-±105 µs · placed audio up to 12 µs off the stamps' line*: a stamp past the step bound counts
-toward a step of that rig's stamps; while the servo follows a rate change over minutes, the
+what it reads of the stamps (*clock servo: cm4's stamps scatter ±42 µs · a stamp beyond
+±105 µs counts toward a step · placed audio up to 12 µs off the stamps' line*: a stamp that
+far off the tracked phase counts toward a step of that rig's stamps; while the servo follows a rate change over minutes, the
 placed audio may be off the stamps' line by the last figure, a bound, not a measured error,
 by which a delay measured across the rigs is uncertain beside the scatter; a bound not held
 yet shows no part), the last change, the link and its bit rate, the link offset, late frames,
@@ -341,10 +341,11 @@ audio: a rig the session takes no input from reads *levels only*, with the clock
 the two rigs as the timing in its always-on levels shows them (*ketunkolo   clocks agree ·
 +0.12 ppm over 60 s   levels only · link up*); `ac2 status -v` adds the whole reading
 (*levels: clocks agree · ketunkolo runs +0.12 ppm against this rig over 60 s · marks for 5
-min 12 s · rule ±12.4 ppm over 40 s, ±8.3 ppm over 60 s, ±2.0 ppm over 10 min · stamps
+min 12 s · rule ±12.4 ppm over 40 s, ±8.3 ppm over 60 s, ±2.0 ppm over 10 min · marks
 scatter ±100 µs · 96 kHz, 3 inputs · link up*); the app's hover on a clock tag resting on
 the levels (*TIMING*, *FREE*, *UNKNOWN*) carries the same count, marks and rule. The rule is the bound each window's figure is
-judged by, widened by the timing's scatter while the ten-minute window counts; a ten-minute
+judged by, widened by the marks' scatter (the timing in the levels) while the ten-minute
+window counts; a ten-minute
 window that read beyond 2 ppm holds the rigs not locked until it reads within for a whole
 window (*10 min window read beyond ±2.0 ppm: not locked held for 3 min 20 s, until it
 reads within for a whole window*). For a rig the session does take inputs from, the
@@ -622,7 +623,7 @@ measures and what its OS says, nothing more:
 
 While a stream whose backend stamps its capture is open, a second line under the rig's
 clock line says how its capture stamps sit against its frame count (`ac2 status -v` prints
-it under *clock*): *capture stamps: stamps scatter ±38 µs · moves told beyond ±250 µs · 1
+it under *clock*): *capture stamps: scatter ±38 µs · moves told beyond ±250 µs · 1
 move since the stream opened, the last at sample 3456000: −1.33 ms and stayed (the capture
 path's delay fell)*. An audio server can drop whole periods of capture with no gap in the
 count, and a change of the capture path's delay moves the stamps the same way; a move past
@@ -630,12 +631,14 @@ the bound, held for a few seconds, is told and the stream's time line restarts a
 later stamp is *frames lost, or the capture path's delay rose*; an earlier one only *the
 capture path's delay fell* (frames cannot be un-lost); *about* marks a move told before
 the line was full, *ran away from the frame count, +35 ppm against the line before* stamps
-that left the line without settling. The scatter reads *stamps' scatter not measured yet,
-taken as ±100 µs* for the first seconds, and *stamps scatter ±1800 µs, past the ceiling:
-taken as ±500 µs* when they scatter beyond what latency scatter reaches (a move inside it
+that left the line without settling. The scatter reads *scatter not measured yet, taken
+as ±100 µs* until an hour of stamps is held (the bound then reads *moves told beyond ±250 µs
+for now, from the scatter taken*), and *scatter ±1800 µs, past the ceiling: taken as
+±500 µs* when they scatter beyond what latency scatter reaches (a move inside it
 cannot be told). *settling, moves not told yet* covers the stream's first seconds and those
 after a break the backend flags; stamps that move too often read *moving too often to be
-watched: 4 not flagged as breaks, flagged again after an hour without one*.
+watched: 4 moves not flagged as breaks, flagged again after an hour without one or when the
+stream reopens*. Figures are to the microsecond.
 
 Under them a line per rig says what the meters' wall times rest on, and so whether their
 Leq windows carry across a power cut. A daemon restart within one boot always carries them
