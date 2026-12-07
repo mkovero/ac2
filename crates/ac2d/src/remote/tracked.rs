@@ -8,6 +8,8 @@ use ac2_proto::model::{
 use ac2_proto::units::{RigId, Seconds};
 use ac2_resampler::servo::Mode;
 
+use crate::quantise::{micros, spread_micros};
+
 use super::track::{ENGAGE_FLOOR_PPM, MAX_TRACK_PPM, ResetKind, ServoReport, TrackReport};
 
 /// An engaged servo without a stamp this long is not trusted to place the rig: its coast
@@ -132,7 +134,7 @@ pub(crate) fn tracking_of(sent: bool, track: Option<&TrackReport>) -> Option<Tra
         return None;
     }
     // No report yet: the relation's spread as it starts, nothing measured.
-    let spread = track.map_or(START_SPREAD, |t| t.spread);
+    let spread = spread_micros(track.map_or(START_SPREAD, |t| t.spread));
     let Some(s) = track.and_then(|t| t.servo) else {
         return Some(Tracking {
             mode: TrackingMode::Acquiring,
@@ -177,8 +179,8 @@ pub(crate) fn tracking_of(sent: bool, track: Option<&TrackReport>) -> Option<Tra
         mode,
         reacquired: s.reacquired,
         spread,
-        step_bound: s.step_bound_s.map(Seconds),
-        lag: s.lag_s.map(Seconds),
+        step_bound: s.step_bound_s.map(|b| micros(Seconds(b))),
+        lag: s.lag_s.map(|l| micros(Seconds(l))),
     })
 }
 

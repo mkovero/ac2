@@ -347,3 +347,29 @@ fn the_wire_says_what_the_servo_does() {
         Some(2)
     );
 }
+
+/// The relation's spread, step bound and lag go out to a microsecond, so a steady servo's
+/// fractions of one do not republish the state.
+#[test]
+fn the_servos_times_go_out_to_a_microsecond() {
+    let s = ServoReport {
+        step_bound_s: Some(105.4e-6),
+        lag_s: Some(2.6e-6),
+        ..engaged()
+    };
+    let r = TrackReport {
+        spread: StampSpread::Measured {
+            spread: Seconds(41.49e-6),
+        },
+        ..report(Some(s))
+    };
+    let t = tracking_of(true, Some(&r)).expect("sent");
+    assert_eq!(
+        t.spread,
+        StampSpread::Measured {
+            spread: Seconds(41e-6)
+        }
+    );
+    assert_eq!(t.step_bound, Some(Seconds(105e-6)));
+    assert_eq!(t.lag, Some(Seconds(3e-6)));
+}

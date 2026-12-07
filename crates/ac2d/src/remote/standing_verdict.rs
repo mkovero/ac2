@@ -817,6 +817,8 @@ impl StandingWatch {
         e.late = self.late.update(e.late, now);
         e.disagree = self.ahead.update(e.disagree, now);
         let full = e.feed.slow_counts();
+        // The feed's minutes come only while marks feed its windows.
+        let fed = minutes.is_some();
         e.feed = e.feed.after(self.stopped, now);
         // Either side's new run: the series counts the feed's starts.
         let new_run = minutes.is_some_and(|m| self.seen.is_some_and(|s| s.0 != m.series));
@@ -910,7 +912,7 @@ impl StandingWatch {
             closed,
             feed: e.feed,
             slow_turned,
-            rule: rule(e.feed, full && !e.feed.slow_counts(), self.slow_since),
+            rule: rule(e.feed, full && !e.feed.slow_counts(), self.slow_since).filter(|_| fed),
         }
     }
 }

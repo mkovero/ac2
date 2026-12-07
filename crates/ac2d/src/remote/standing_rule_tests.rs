@@ -12,7 +12,9 @@ use super::super::standing_slow::SlowTurn;
 use super::*;
 
 fn rule_of(s: &Second) -> CrossRule {
-    s.shown.rule.unwrap()
+    s.shown
+        .rule
+        .unwrap_or_else(|| panic!("no rule at {} s", s.t))
 }
 
 fn plain(r: &CrossRule) -> bool {
@@ -30,6 +32,10 @@ fn the_rule_is_plain_while_the_slow_window_fills_then_the_judges_widened_bounds(
         let mut p = Pair::new(seed, 0.2);
         let (mut strict, mut widened) = (0, 0);
         p.run(0.0, 1500.0, |s| {
+            // The first report may come before a mark has fed the windows: no rule yet.
+            if s.t < 1.0 {
+                return;
+            }
             let r = rule_of(s);
             assert_eq!(
                 r.spread,
@@ -96,6 +102,10 @@ fn a_count_begun_by_the_plain_rule_keeps_its_bounds_after_the_rule_widens() {
         p.step = Some((500.0, 3.0));
         let (mut kept, mut begun) = (0, false);
         p.run(0.0, 1000.0, |s| {
+            // The first report may come before a mark has fed the windows: no rule yet.
+            if s.t < 1.0 {
+                return;
+            }
             let r = rule_of(s);
             let Some(c) = s.shown.counting else {
                 return;
@@ -191,4 +201,28 @@ fn a_steady_pair_republishes_nothing_for_an_hour() {
             &changes[..changes.len().min(3)]
         );
     });
+}
+
+/// A peer whose stream turns to another nominal rate once the slow window spans its length:
+/// its marks feed no window from then on, and no rule is shown, not a plain rule beside
+/// windows nothing feeds.
+#[test]
+fn no_rule_while_a_full_slow_window_is_fed_no_marks() {
+    let mut p = Pair::new(1, 0.2);
+    let turn = SLOW_S + 120.0;
+    p.other_rate_from = Some((turn, 96_000));
+    let mut shown = 0;
+    p.run(0.0, turn + 30.0, |s| {
+        if (1.0..turn).contains(&s.t) {
+            assert!(s.shown.rule.is_some(), "{} s", s.t);
+        } else if s.t > turn + 1.0 {
+            assert_eq!(
+                s.shown.rule, None,
+                "{} s: {:?} {:?}",
+                s.t, s.shown.feed, s.shown.relation
+            );
+            shown += 1;
+        }
+    });
+    assert!(shown > 20, "{shown}");
 }

@@ -5,8 +5,10 @@
 //! Every figure is the judge's own at the report, quantised so that a steady pair's entry
 //! holds still: the entry is republished whenever any of it changes.
 
-use ac2_proto::model::{CrossRule, MinuteCount, StampSpread, StrictReason, WindowBound};
+use ac2_proto::model::{CrossRule, MinuteCount, StrictReason, WindowBound};
 use ac2_proto::units::{Seconds, WallNs};
+
+use crate::quantise::spread_micros;
 
 use super::peer_clock::{BOUND_PPM, Feed, LONG_S, SHORT_BOUND_PPM, SHORT_S, SLOW_S};
 use super::standing_verdict::{ENTER_SHARE, HOLD_MINUTES};
@@ -19,28 +21,6 @@ fn tenths(ppm: f64) -> f64 {
     (ppm * 10.0).round() / 10.0 + 0.0
 }
 
-/// A spread to a microsecond: the marks' stamps are wake times of an audio callback, whose
-/// latency is told in microseconds, and the journal states the spread so; the figure moves
-/// by fractions of one with every block's residuals.
-fn micros(s: Seconds) -> Seconds {
-    Seconds((s.0 * 1e6).round() / 1e6 + 0.0)
-}
-
-fn spread_micros(s: StampSpread) -> StampSpread {
-    match s {
-        StampSpread::NotMeasured { taken } => StampSpread::NotMeasured {
-            taken: micros(taken),
-        },
-        StampSpread::Measured { spread } => StampSpread::Measured {
-            spread: micros(spread),
-        },
-        StampSpread::AtCeiling { held, scatter } => StampSpread::AtCeiling {
-            held: micros(held),
-            scatter: micros(scatter),
-        },
-    }
-}
-
 fn window(span_s: f64, bound_ppm: f64) -> WindowBound {
     WindowBound {
         span: Seconds(span_s),
@@ -51,7 +31,8 @@ fn window(span_s: f64, bound_ppm: f64) -> WindowBound {
 /// The rule the standing `feed` judges by (as the judge read it); `withheld`: its slow window
 /// spans its length but is withheld after a spell the judge could not tell from
 /// (`Feed::after`); `slow_held`: since when the slow window holds the relation. `None` for the
-/// joined feed, whose rule is fixed.
+/// joined feed, whose rule is fixed. Shown only while marks feed the windows (the watch
+/// drops it otherwise: a full slow window with no figure is no rule in force).
 ///
 /// Until the slow window counts, agreement takes the 40 s and 60 s windows within the rule
 /// unwidened and the minutes are closed on it (`peer_clock::judge`, `Feed::minute_ppm`): that

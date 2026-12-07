@@ -67,6 +67,7 @@ mod outbox;
 mod own_sessions;
 mod peers;
 mod preview;
+mod quantise;
 mod refusals;
 mod remote;
 mod rig;

@@ -96,6 +96,8 @@ pub(crate) struct Pair {
     pub(crate) our_slews: Vec<(f64, f64, f64)>,
     /// The link down over these spells, s: frames sent meanwhile are lost.
     pub(crate) link_down: Vec<(f64, f64)>,
+    /// The other rig's stream runs at another nominal rate from this time on: s, Hz.
+    pub(crate) other_rate_from: Option<(f64, u32)>,
     feed: StandingFeed,
     watch: StandingWatch,
 }
@@ -156,6 +158,7 @@ impl Pair {
             slews: Vec::new(),
             our_slews: Vec::new(),
             link_down: Vec::new(),
+            other_rate_from: None,
             feed: StandingFeed::new(),
             watch: StandingWatch::new(),
         }
@@ -294,7 +297,10 @@ impl Pair {
                 sources: Vec::new(),
                 reads: Vec::new(),
                 faces: Vec::new(),
-                sample_rate_hz: RATE,
+                sample_rate_hz: self
+                    .other_rate_from
+                    .filter(|(from, _)| t >= *from)
+                    .map_or(RATE, |(_, hz)| hz),
                 mark: Some(mark),
             },
             peak: Vec::new(),
