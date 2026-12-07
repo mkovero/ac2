@@ -407,6 +407,44 @@ fn the_connection_page_says_what_the_servo_does() {
     );
 }
 
+/// The servo's stamps in each of the spread's states: a spread not yet measured reads as
+/// such, with no bound the servo does not hold yet; one held at the ceiling says so beside
+/// the scatter seen. On the Connection page under the servo line.
+#[test]
+fn the_servo_says_its_stamps_and_bounds() {
+    let r = ac2_proto::samples::remote_state();
+    let tracked: Vec<&RemoteRig> = r
+        .rigs
+        .iter()
+        .filter(|x| x.clock.tracking.is_some())
+        .collect();
+    let said: Vec<Option<String>> = tracked[..3]
+        .iter()
+        .map(|x| servo_stamps_line(&x.clock))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            Some("clock servo: stamps' scatter not measured yet, taken as ±150 µs".to_owned()),
+            Some(
+                "clock servo: stamps scatter ±42 µs · a step counts beyond ±105 µs · placed \
+                 audio up to 12 µs off the stamps' line"
+                    .to_owned()
+            ),
+            Some(
+                "clock servo: stamps scatter ±1800 µs, past the ceiling: taken as ±500 µs · a \
+                 step counts beyond ±1.2 ms · placed audio up to 0.0 µs off the stamps' line"
+                    .to_owned()
+            ),
+        ]
+    );
+    assert_eq!(
+        rig_block(&r, tracked[0], &[], &|_| None)[2],
+        "clock servo: stamps' scatter not measured yet, taken as ±150 µs"
+    );
+    assert_eq!(servo_stamps_line(&r.rigs[0].clock), None);
+}
+
 /// `ac2 status`'s short words: a coasting servo says why it holds.
 #[test]
 fn the_short_tracked_words_say_a_coast() {

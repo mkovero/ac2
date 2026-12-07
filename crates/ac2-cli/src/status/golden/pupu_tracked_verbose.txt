@@ -22,6 +22,7 @@ RIGS
                         0 slips
                         TRACKED +7.3 ppm: its audio resampled onto this rig's clock from capture stamps; phase over minutes about 30 µs rms (106° at 10 kHz)
                         clock servo: 1 re-acquired
+                        clock servo: stamps' scatter not measured yet, taken as ±150 µs
                         last change 14:13
                         link up, 3.2 Mbit/s
                         window 256 KiB

@@ -394,6 +394,29 @@ pub fn servo_line(other: &str, c: &PeerClock) -> Option<String> {
     })
 }
 
+/// What the clock servo of rig `other`'s stream reads of its stamps, once tracking started:
+/// how far they scatter about the tracked phase, the bound a stamp counts toward a step
+/// beyond, and how far the placed audio may be off the stamps' line while a rate change is
+/// followed (a bound, not a measured error; a delay measured across the rigs is uncertain
+/// by it beside the scatter): *clock servo: stamps scatter ±40 µs · a step counts beyond
+/// ±100 µs · placed audio up to 12 µs off the stamps' line*. Bounds not held now show no
+/// part.
+pub fn servo_stamps_line(c: &PeerClock) -> Option<String> {
+    let t = c.tracking?;
+    let mut parts = vec![crate::standing::spread_text(t.spread)];
+    parts.extend(
+        t.step_bound
+            .map(|b| format!("a step counts beyond ±{}", format::small_time(b.0))),
+    );
+    parts.extend(t.lag.map(|l| {
+        format!(
+            "placed audio up to {} off the stamps' line",
+            format::small_time(l.0)
+        )
+    }));
+    Some(format!("clock servo: {}", parts.join(" · ")))
+}
+
 /// The link to a remote rig in words: *up, 3.1 Mbit/s*, *unreachable*, *ketunkolo has not
 /// admitted this rig*, …
 pub fn link_text(r: &RemoteRig) -> String {
@@ -614,6 +637,7 @@ pub fn rig_block(
         relation_with_evidence(r, &rig.name, &rig.clock)
     )];
     out.extend(servo_line(&rig.name, &rig.clock));
+    out.extend(servo_stamps_line(&rig.clock));
     if let Some(t) = rig.clock.last_change.and_then(at) {
         out.push(format!("last change {t}"));
     }
