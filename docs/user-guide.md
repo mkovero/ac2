@@ -340,16 +340,34 @@ over larger: by what the slew moves while the servo acquires, about half a minut
 inputs taken by count for about a minute and a half before tracking resumes. All inputs of
 one rig always go together: they are never split between capture time and arrival.
 
-Settings › Connection has a *Between rigs* block per rig the
-stream takes inputs from (*Between rigs* in the palette, or a click on where the daemon runs in the top bar): the clock
-relation and why, the clock servo of a tracked rig (*clock servo: 0 re-acquired*) and
-what it reads of the stamps (*clock servo: cm4's stamps scatter ±42 µs · a stamp beyond
+Settings › Connection has a *Between rigs* section (*Between rigs* in the palette, or a
+click on where the daemon runs in the top bar) with one line per other rig: its clocks, then
+whether a measurement across it and this rig runs now:
+
+| line ends | when |
+|---|---|
+| *measure across: yes* | the daemon runs a measurement across the two rigs: the rig is *TRACKED* (*TRACKED +7.5 ppm, its clock followed*), or its clocks agree with every input placed by capture time |
+| *measure across: wait · at most 7 min* | a verdict is on its way and the daemon says how long it can take: the levels counting minutes toward a verdict, or their ten-minute window filling |
+| *measure across: wait · …* | a verdict is on its way, no time known: *less than a minute of audio*, *the clock servo acquiring its clock*, *the clock servo deciding whether to follow it*, *its inputs placed on arrival, not yet by capture time*, *held until the ten-minute window reads within for a whole window*, or a *can't tell* that clears by itself (stamps set aside, the clock servo at its limit, the clocks agreeing again, audio placed again) |
+| *measure across: no · …* | not while this holds, and why: *not followed*, *it runs 48 kHz, this rig 96 kHz*, *can't tell: …* (the link down, no marks, …) |
+
+It never says yes where a transfer function across the rigs would stop or say *can't tell*.
+A rig the session takes no audio from answers from its always-on levels and says *levels
+only*. Under each line, *details: hidden (Enter)*: **Enter** or **→** on it shows the facts
+behind the answer, **←** hides them; they are closed whenever the page opens anew. The details
+hold each fact once: each input from the rig (*in 2: streaming, by capture time · 0 late in
+the last hour · 0 slips*), the evidence behind the clocks' verdict, the clock servo of a
+tracked rig (*clock servo: 0 re-acquired*) and
+what it reads of the stamps (*clock servo: its stamps scatter ±42 µs · a stamp beyond
 ±105 µs counts toward a step · placed audio up to 12 µs off the stamps' line*: a stamp that
 far off the tracked phase counts toward a step of that rig's stamps; while the servo follows a rate change over minutes, the
 placed audio may be off the stamps' line by the last figure, a bound, not a measured error,
 by which a delay measured across the rigs is uncertain beside the scatter; a bound not held
-yet shows no part), the last change, the link and its bit rate, the link offset, late frames,
-slips and the arrival margin; `ac2 status -v` prints the same under the rig in *RIGS*. Its last line, *Wait for remote
+yet shows no part), the last change, the link and its bit rate, the arrival margin, and
+the levels' own reading (*levels: it runs +7.6 ppm against this rig over 600 s*, its count,
+marks and rule). Where the levels judge alone that a followed rig is not locked, the details
+give their figure only: the clock servo following it is what a measurement rests on.
+`ac2 status -v` prints the same details under the rig in *RIGS*. The page's last line, *Wait for remote
 inputs (link offset): default (10 ms)*, sets the link offset: **Enter** on it, type a time
 (`30ms`, or `30`: a bare number is ms) or `default`, **Enter** reopens the stream with it,
 as `ac2 stream link-offset` does. A time below the least that works is raised to it, and
@@ -357,10 +375,8 @@ the line says both (*1 ms set · 17 ms in force, the least that works*). On the 
 it are listed there and removed with **Delete** twice.
 
 `ac2 status` also names every paired rig under *RIGS*, with or without remote inputs or
-audio: a rig the session takes no input from reads *levels only*, with the clocks between
-the two rigs as the timing in its always-on levels shows them (*ketunkolo   clocks agree ·
-+0.12 ppm over 60 s   levels only · link up*); `ac2 status -v` adds the whole reading
-(*levels: clocks agree · ketunkolo runs +0.12 ppm against this rig over 60 s · marks for 5
+audio, in the page's line (*ketunkolo   clocks agree · levels only   measure across: yes*);
+`ac2 status -v` adds the details (*it runs +0.12 ppm against this rig over 60 s · marks for 5
 min 12 s · rule ±12.4 ppm over 40 s, ±8.3 ppm over 60 s, ±2.0 ppm over 10 min · marks
 scatter ±100 µs · 96 kHz, 3 inputs · link up*); the app's hover on a clock tag resting on
 the levels (*TIMING*, *FREE*, *UNKNOWN*) carries the same count, marks and rule. The rule is the bound each window's figure is
@@ -621,9 +637,13 @@ it one more). A ninth gets no live data until one of the eight ends or has said 
 5 s, and the daemon log says so once per key: give each device its own key rather than
 sharing one.
 
-*Clocks* gives a line per connected rig (named when there are several), what its daemon
-measures and what its OS says, nothing more:
-`clock: +6 ppm against the system clock · system time corrected, OS bound ±3.0 ms`.
+*Clocks* gives one line per connected rig, named: *ok · system time corrected*, or the one
+reason it is not (*system time not corrected (unsynchronised)*, *system time not stated by
+this OS*, *capture stamps moving too often to be watched*). Under it, *details: hidden
+(Enter)*: **Enter** or **→** shows what its daemon measures and what its OS says, nothing
+more, **←** hides it; closed whenever the page opens anew:
+*sample clock +6 ppm against the system clock*, *system time OS bound ±3.0 ms*, the
+capture stamps and what a power cut does (below).
 
 - **+6 ppm against the system clock** — the rig's audio device clock against its computer's
   synchronised system clock, over the last minute of audio (positive: the device runs
@@ -647,8 +667,7 @@ measures and what its OS says, nothing more:
   beside another rig's, and a note on the top bar; a result that rests on it (a transfer
   function across rigs, stopped with *can't tell the clocks*) says it on its pane's banner.
 
-While a stream whose backend stamps its capture is open, a second line under the rig's
-clock line says how its capture stamps sit against its frame count (`ac2 status -v` prints
+While a stream whose backend stamps its capture is open, a line in the rig's details says how its capture stamps sit against its frame count (`ac2 status -v` prints
 it under *clock*): *capture stamps: scatter ±38 µs · moves told beyond ±250 µs · 1
 move since the stream opened, the last at sample 3456000: −1.33 ms and stayed (the capture
 path's delay fell)*. An audio server can drop whole periods of capture with no gap in the
@@ -666,8 +685,9 @@ after a break the backend flags; stamps that move too often read *moving too oft
 watched: 4 moves not flagged as breaks, flagged again after an hour without one or when the
 stream reopens*. Figures are to the microsecond.
 
-Under them a line per rig says what the meters' wall times rest on, and so whether their
-Leq windows carry across a power cut. A daemon restart within one boot always carries them
+Last in the details a line says what the meters' wall times rest on, and so whether their
+Leq windows carry across a power cut (there without the system time's state, which the
+rig's line says: *board clock agrees · Leq windows carry across a power cut*). A daemon restart within one boot always carries them
 (the boot clock counts the seconds between); after a power cut the next boot's clock is the RTC's
 until the network syncs it, so the windows carry only when the time before the cut and the
 new boot's rest on the same clock:
@@ -727,10 +747,10 @@ it, before a next boot without network: the gap then rests on an RTC set anew in
 and is off by its error before that. A clock that comes up behind the last row's time is never taken as a gap: the
 windows start over.
 
-`ac2 status` prints them short on one line under *AUDIO* (*+1 ppm vs system clock · system
-time corrected ±2.5 ms*); `-v` prints these words as `sample clock` and `system time` lines,
-and a `time` line under the rig's name, which the short form prints too whenever the time is
-not from a corrected clock.
+`ac2 status` prints the rig's line under *AUDIO* (*ok · system time corrected*); `-v` adds
+the details as `sample clock`, `system time OS bound` and capture stamps lines, and a `time`
+line under the rig's name (what a power cut does), which the short form prints too whenever
+the time is not from a corrected clock.
 
 - **A** on a refused key, then a name and its role (`tablet viewer`, `laptop operator`),
   authorizes it; the client connects on its next retry.
