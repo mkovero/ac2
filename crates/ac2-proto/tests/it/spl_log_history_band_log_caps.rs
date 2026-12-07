@@ -1,7 +1,9 @@
 //! `spl.log_get`, `spl.history_get` and `spl.band_log_get` at their documented caps fit
 //! one ctrl message: a page the daemon may send is never answered `too_large` instead.
 
-use ac2_proto::model::{LeqConfig, SplBandLog, SplHistory, SplLogPage};
+use ac2_proto::model::{
+    LeqConfig, LogClock, LogGap, SplBandLog, SplHistory, SplLogPage, SplLogRow,
+};
 use ac2_proto::samples;
 use ac2_proto::units::{RequestId, WallNs};
 use ac2_proto::{MAX_CTRL_BYTES, Reply, ReplyBody, encode_reply};
@@ -28,7 +30,8 @@ fn fits(what: &str, bytes: usize) {
     );
 }
 
-/// `spl.log_get` at [`SplLogPage::MAX_ROWS`], every row with every field present.
+/// `spl.log_get` at [`SplLogPage::MAX_ROWS`], every row with every field present at its
+/// longest: the largest second and run, the clock and gap whose names encode longest.
 #[test]
 fn a_full_spl_log_page_fits_a_ctrl_message() {
     let mut page = sample(|b| match b {
@@ -41,12 +44,31 @@ fn a_full_spl_log_page_fits_a_ctrl_message() {
         .find(|r| r.sensitivity.is_some() && r.position.is_some())
         .copied()
         .expect("a sample row with every field");
+    let row_bytes = |r: SplLogRow| {
+        let mut one = page.clone();
+        one.rows = vec![r];
+        reply_bytes(ReplyBody::SplLogPage(one))
+    };
+    let full = LogClock::ALL
+        .into_iter()
+        .flat_map(|clock| {
+            [LogGap::Known, LogGap::Unknown].map(|gap| SplLogRow {
+                second: u64::MAX,
+                run: u32::MAX,
+                clock,
+                gap: Some(gap),
+                ..full
+            })
+        })
+        .max_by_key(|r| row_bytes(*r))
+        .expect("rows");
     page.from = u64::MAX - u64::from(SplLogPage::MAX_ROWS);
     page.total = u64::MAX;
     page.rows = (0..SplLogPage::MAX_ROWS)
         .map(|i| {
             let mut r = full;
             r.start = WallNs(u64::MAX - u64::from(i));
+            r.second = u64::MAX - u64::from(i);
             r
         })
         .collect();

@@ -821,20 +821,32 @@ fn logs_of_the_version_before_are_kept_whole_and_the_meter_logs_anew() {
             "{file}: its bytes kept whole somewhere under the data directory"
         );
     }
-    {
-        let file = &log;
-        let listed = st
-            .rig
-            .damaged_files
-            .iter()
-            .find(|d| d.path.ends_with(file.as_str()))
-            .unwrap_or_else(|| panic!("{file} not listed: {:?}", st.rig.damaged_files));
-        let (found, reads) = (ac2_proto::spl_log::VERSION - 1, ac2_proto::spl_log::VERSION);
-        assert_eq!(
-            listed.cause,
-            SetAsideCause::OtherVersion { found, reads },
-            "{listed:?}"
+    let listed = st
+        .rig
+        .damaged_files
+        .iter()
+        .find(|d| d.path.ends_with(log.as_str()))
+        .unwrap_or_else(|| panic!("{log} not listed: {:?}", st.rig.damaged_files));
+    let (found, reads) = (ac2_proto::spl_log::VERSION - 1, ac2_proto::spl_log::VERSION);
+    assert_eq!(
+        listed.cause,
+        SetAsideCause::OtherVersion { found, reads },
+        "{listed:?}"
+    );
+    assert_eq!(listed.kind, StateFile::SplLog, "{listed:?}");
+    // The band log rides with its SPL log: set aside beside it, named in its entry.
+    let band_name = bands.rsplit('/').next().expect("a file name");
+    assert!(
+        listed
+            .reason
+            .contains(&format!("set aside: {band_name} as ")),
+        "{listed:?}"
+    );
+    for (file, was) in &old {
+        assert_ne!(
+            std::fs::read(rig_logs(dir).join(file)).ok().as_ref(),
+            Some(was),
+            "{file}: moved aside, not left in place"
         );
-        assert_eq!(listed.kind, StateFile::SplLog, "{listed:?}");
     }
 }
