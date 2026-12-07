@@ -435,6 +435,8 @@ pub fn clock_domains(rigs: &[RigClockFacts<'_>]) -> ClockDomains {
 /// (named, so it reads the same from either rig), then the count, the marks' age and the
 /// rule they are judged by.
 struct LevelsWords {
+    /// The verdict in a few words, as a rig's line says it ([`standing::state_words`]).
+    head: String,
     figure: Option<String>,
     rest: Vec<String>,
 }
@@ -480,7 +482,7 @@ fn judged(
     Some(match &clock.relation {
         PeerRelation::Measuring => match &levels {
             None => return None,
-            Some(_) => Pair::Measuring(vec![said(between_rigs::MEASURING.to_owned())]),
+            Some(w) => Pair::Measuring(vec![said(w.head.clone())]),
         },
         PeerRelation::Agree => Pair::Agree {
             direct: true,

@@ -417,7 +417,7 @@ fn the_capture_stamps_line_is_verbose_only() {
 const PUPU_STAMPS_CLOCK: &str = "  clock   one clock · drift +1.3 ppm over 2.0 s
           one callback for input and output
           ok · system time corrected
-          sample clock +1 ppm against the system clock
+          sample clock +1 ppm against the system clock over the last 60 s
           system time OS bound ±2.5 ms
           capture stamps: scatter ±38 µs · moves told beyond ±250 µs · 1 move since the stream \
 opened, the last at sample 3456000: −1.33 ms and stayed (the capture path's delay fell)";
@@ -462,13 +462,20 @@ fn trouble_lines_and_only_they_start_with_a_bang() {
 }
 
 #[test]
-fn levels_disagreeing_with_the_session_are_said_in_the_details() {
+fn levels_disagreeing_with_the_session_are_flagged() {
     let mut st = pupu();
     st.remote.standing[0].clock = clock(PeerRelation::Agree, Some(0.12));
     let t = page("pupu", &st, true);
-    assert!(t.contains("levels: clocks agree"), "{t}");
-    // The plain page answers from the audio alone.
+    assert_eq!(t.matches("levels: clocks agree").count(), 1, "{t}");
+    // The plain page flags it too: two verdicts on one pair of clocks that disagree.
     let t = page("pupu", &st, false);
+    let line = t
+        .lines()
+        .find(|l| l.contains("levels: clocks agree"))
+        .unwrap_or_else(|| panic!("{t}"));
+    assert!(line.starts_with('!'), "{line}");
+    // Where they agree, the plain page says nothing of the levels.
+    let t = page("pupu", &pupu(), false);
     assert!(!t.contains("levels:"), "{t}");
 }
 
@@ -511,34 +518,33 @@ fn an_uncorrected_meter_says_what_its_time_rests_on() {
     st.clocks.system = SystemClock::Unsynced {
         maxerror_us: 16_000_000,
     };
+    let over = "Leq windows start over after a power cut";
     let cases = [
         (
             RtcState::Valid,
-            "RTC (not corrected) · Leq windows carry across a power cut unless corrected first",
+            "time from the RTC · Leq windows carry across a power cut unless corrected first"
+                .to_owned(),
         ),
-        (
-            RtcState::Invalid,
-            "time not trusted: RTC time invalid · Leq windows start over after a power cut",
-        ),
-        (
-            RtcState::Absent,
-            "time not trusted: no RTC, not corrected · Leq windows start over after a power cut",
-        ),
+        (RtcState::Invalid, format!("RTC time invalid · {over}")),
+        (RtcState::Absent, format!("no RTC · {over}")),
         (
             RtcState::Disagrees { by_s: 7 },
-            "RTC and system time disagree by 7 s · Leq windows start over after a power cut",
+            format!("RTC and system time disagree by 7 s · {over}"),
         ),
     ];
     for (rtc, line) in cases {
         st.clocks.rtc = rtc;
         let t = page("ac2 on meter", &st, false);
+        // With no stream this row is the only one to say the system time's state: once.
         assert_eq!(
             t,
             format!(
-                "ac2 on meter   ac2d 0.1.0+202486c6\n  time         {line}\n\nAUDIO   closed\n\n\
+                "ac2 on meter   ac2d 0.1.0+202486c6\n  time         system time not corrected \
+                 (unsynchronised)\n               {line}\n\nAUDIO   closed\n\n\
                  AUTOSAVE   autosaved 2 min ago"
             )
         );
+        assert_eq!(t.matches("not corrected").count(), 1, "{t}");
     }
 }
 

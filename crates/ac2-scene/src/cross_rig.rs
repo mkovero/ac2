@@ -17,6 +17,19 @@ pub fn entry(r: &RemoteState, meas: ac2_proto::units::MeasId) -> Option<&CrossRi
     r.transfers.iter().find(|x| x.meas == meas)
 }
 
+/// Whether a cross-rig transfer function on an input placed by `anchor` averages under
+/// `rel`: the daemon's own gate, read back so a line never answers otherwise. Agreement
+/// holds only for audio placed by capture time (placed on arrival, the delay carries the
+/// network's transit and the link offset, which no relation between the clocks covers);
+/// a tracked input is resampled from capture stamps, so it always averages.
+pub fn runs(rel: &PeerRelation, anchor: Option<ac2_proto::model::Anchor>) -> bool {
+    match rel {
+        PeerRelation::Agree => anchor == Some(ac2_proto::model::Anchor::SystemTime),
+        PeerRelation::Tracked => true,
+        _ => false,
+    }
+}
+
 /// The pane title: *TF 3 · meas from ketunkolo*, *TF 3 · ref from ketunkolo*.
 pub fn pane_title(label: &str, x: &CrossRigTransfer, r: &RemoteState) -> String {
     let side = match x.side {

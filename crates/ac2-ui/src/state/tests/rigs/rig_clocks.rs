@@ -82,6 +82,11 @@ fn the_connection_page_says_each_rigs_clock() {
         lines(&t),
         vec![format!("{name}: ok · system time corrected")]
     );
+    // Its hover says what the meters' wall times rest on.
+    assert_eq!(
+        t.st.this_rig_clocks()[0].tip,
+        Some(ac2_scene::clock::TRUST_TIP)
+    );
     assert_eq!(
         details(&t, 0),
         [
@@ -133,7 +138,7 @@ fn the_connection_page_says_each_rigs_clock() {
     assert_eq!(
         details(&t, 1),
         [
-            "sample clock +6 ppm against this computer's own clock",
+            "sample clock +6 ppm against this computer's own clock over the last 60 s",
             "system time OS bound ±16.0 s",
             "time from the RTC · Leq windows carry across a power cut unless corrected first",
         ]

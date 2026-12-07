@@ -2,61 +2,58 @@
 //! for the Connection page's *Between rigs* and `ac2 status`, and the facts behind it, each
 //! once, for the details folded under it.
 //!
-//! The answer reads back the daemon's own gate, never a second judgement that could
-//! disagree with it: a cross-rig transfer function averages on clocks that agree with every
-//! input of the rig placed by capture time, or on a rig whose clock the servo follows
-//! (TRACKED); one the daemon reports stopped is never answered *yes*. A rig seen only by its
-//! levels has no audio here to measure with: its answer rests on what its levels say.
+//! The answer is about the rig, not about any one measurement: *yes* exactly when the
+//! daemon's gate ([`cross_rig::runs`]) lets a transfer function average on at least one
+//! input the stream takes from the rig, so a measurement set up on it would run now. A
+//! measurement's own state (stopped, late audio) is its pane's to say. Every other answer
+//! is one of three: *wait* while the daemon measures on its own, *no* while the clocks are
+//! not locked or no audio is taken from the rig, *can't tell* whenever the daemon cannot.
 
 use ac2_proto::model::{
-    Anchor, CantTellReason, CrossTfState, NotLockedReason, PeerClock, PeerRelation, RemoteInput,
-    RemoteLink, RemoteRig, RemoteState, StandingRig, StopWhy, StrictReason, TrackingMode,
+    Anchor, CantTellReason, NotLockedReason, PeerClock, PeerRelation, RemoteInput, RemoteLink,
+    RemoteRig, RemoteState, StandingRig, TrackingMode,
 };
-use ac2_proto::units::{RigId, Seconds, WallNs};
+use ac2_proto::units::{RigId, WallNs};
 
 use crate::between_rigs::{
     cant_tell_why, link_text, no_stamps_for, other_rate, phase_words, relation_short,
-    relation_text, servo_line, servo_stamps_line, tracked_words, who,
+    relation_text, servo_doing, servo_line, servo_stamps_line, tracked_words, who,
 };
+use crate::cross_rig;
 use crate::format;
-use crate::standing::{FROM_LEVELS, count, link_short, marks, rule, whole_seconds};
+use crate::standing::{FROM_LEVELS, count, link_short, marks, rule, state_words};
 
 /// Whether a measurement across this rig and another runs now.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Across {
     /// It runs now.
     Yes,
-    /// The daemon gets there by itself, nobody acting: `left` is how long at most until a
-    /// verdict, where the daemon's report tells it; `why` what it waits for.
-    Wait { left: Option<Seconds>, why: String },
-    /// It does not run now; `why` the one reason.
+    /// The daemon gets there by itself, nobody acting; `why` what it waits for.
+    Wait { why: String },
+    /// It does not run while this holds; `why` the one reason.
     No { why: String },
+    /// The daemon cannot tell whether the clocks allow it; `why` what it lacks.
+    CantTell { why: String },
 }
 
-/// The ten-minute window of the levels' rule, s: the window's span is on the wire only
-/// once it counts, and it is ten minutes by the rule's own definition
-/// ([`ac2_proto::model::CrossRule`]).
-const SLOW_WINDOW_S: u64 = 600;
+/// Why a rig seen only by its levels is never measured across: the daemon has no audio of
+/// it to average.
+pub const NO_AUDIO: &str = "no audio taken from it";
 
-/// The answer for rig `rig`: by its audio when the stream takes inputs from it (`inputs`:
-/// the stream's remote inputs), else by its levels (`now`: the reporting daemon's wall time,
-/// for how long its levels' window still fills). `None` for a rig the state does not hold.
-pub fn measure_across(
-    r: &RemoteState,
-    rig: RigId,
-    inputs: &[RemoteInput],
-    now: Option<WallNs>,
-) -> Option<Across> {
+/// The answer for rig `rig` (`inputs`: the stream's remote inputs). `None` for a rig the
+/// state does not hold.
+pub fn measure_across(r: &RemoteState, rig: RigId, inputs: &[RemoteInput]) -> Option<Across> {
     if let Some(x) = r.rigs.iter().find(|x| x.rig == rig) {
         return Some(by_audio(r, x, inputs));
     }
-    let s = r.standing.iter().find(|s| s.rig == rig)?;
-    Some(by_levels(r, s, now))
+    r.standing.iter().any(|s| s.rig == rig).then(|| Across::No {
+        why: NO_AUDIO.into(),
+    })
 }
 
-/// Every input taken from rig `x` is placed by capture time.
-fn by_capture_time(r: &RemoteState, x: &RemoteRig, inputs: &[RemoteInput]) -> bool {
-    let mut anchors = inputs
+/// Where each input taken from rig `x` is placed.
+fn anchors(r: &RemoteState, x: &RemoteRig, inputs: &[RemoteInput]) -> Vec<Option<Anchor>> {
+    inputs
         .iter()
         .filter(|i| i.rig == x.rig)
         .map(|i| {
@@ -65,180 +62,71 @@ fn by_capture_time(r: &RemoteState, x: &RemoteRig, inputs: &[RemoteInput]) -> bo
                 .find(|s| s.slot == i.slot)
                 .and_then(|s| s.anchor)
         })
-        .peekable();
-    anchors.peek().is_some() && anchors.all(|a| a == Some(Anchor::SystemTime))
+        .collect()
 }
 
 fn by_audio(r: &RemoteState, x: &RemoteRig, inputs: &[RemoteInput]) -> Across {
     let c = &x.clock;
-    let said = match &c.relation {
-        PeerRelation::Tracked => Across::Yes,
-        PeerRelation::Agree if by_capture_time(r, x, inputs) => Across::Yes,
-        // The joiner moves an input to capture time as soon as it can; the clocks are then
-        // measured again from there.
-        PeerRelation::Agree => Across::Wait {
-            left: None,
+    let anchors = anchors(r, x, inputs);
+    if anchors.iter().any(|a| cross_rig::runs(&c.relation, *a)) {
+        return Across::Yes;
+    }
+    match &c.relation {
+        _ if anchors.is_empty() => Across::No {
+            why: NO_AUDIO.into(),
+        },
+        // Tracked always runs: only agreement waits on its inputs. The joiner moves an
+        // input to capture time as soon as it can; the clocks are then measured again.
+        PeerRelation::Agree | PeerRelation::Tracked => Across::Wait {
             why: "its inputs placed on arrival, not yet by capture time".into(),
         },
         PeerRelation::Measuring => Across::Wait {
-            left: None,
-            why: measuring_why(c).into(),
+            why: measuring_why(&x.name, c),
         },
         PeerRelation::NotLocked { reason } => Across::No {
-            why: not_locked_why(reason, NOT_FOLLOWED),
-        },
-        PeerRelation::CantTell { reason } => cant_tell(r, &x.name, reason),
-    };
-    // A stop the daemon reports is its own word, whatever the relation read a moment
-    // before its gate acted on the audio.
-    let stop = r
-        .transfers
-        .iter()
-        .filter(|t| t.rig == x.rig)
-        .find_map(|t| match t.state {
-            CrossTfState::Stopped { why, .. } => Some(why),
-            CrossTfState::Running => None,
-        });
-    match (said, stop) {
-        (Across::Yes, Some(StopWhy::Measuring)) => Across::Wait {
-            left: None,
-            why: crate::between_rigs::MEASURING.into(),
-        },
-        (Across::Yes, Some(StopWhy::NotLocked)) => Across::No {
-            why: "clocks not locked".into(),
-        },
-        (Across::Yes, Some(StopWhy::CantTell)) => Across::No {
-            why: "clocks: can't tell".into(),
-        },
-        (said, _) => said,
-    }
-}
-
-/// What a relation still measured waits for.
-fn measuring_why(c: &PeerClock) -> &'static str {
-    match c.tracking.map(|t| t.mode) {
-        Some(TrackingMode::Acquiring) => "the clock servo acquiring its clock",
-        Some(TrackingMode::Deciding { .. }) => "the clock servo deciding whether to follow it",
-        Some(_) => "its clock measured again",
-        None => "less than a minute of audio",
-    }
-}
-
-/// Why clocks that differ by rate are not measured across: the servo does not follow it.
-const NOT_FOLLOWED: &str = "not followed";
-
-fn not_locked_why(reason: &NotLockedReason, rate: &str) -> String {
-    match reason {
-        NotLockedReason::OtherRate { theirs_hz, ours_hz } => other_rate("it", *theirs_hz, *ours_hz),
-        NotLockedReason::CrossRate { .. } | NotLockedReason::OwnClock { .. } => rate.to_owned(),
-    }
-}
-
-/// A relation that cannot be told: said as such. The daemon clears some of these by
-/// itself (the inputs re-anchor, stamps set aside come back, a servo at its limit settles),
-/// so they wait; the rest need the reason gone.
-fn cant_tell(r: &RemoteState, name: &str, reason: &CantTellReason) -> Across {
-    let why = unnamed(
-        &format!("can't tell: {}", cant_tell_why(r, name, reason)),
-        name,
-    );
-    match reason {
-        CantTellReason::ClocksAgreeAgain
-        | CantTellReason::StampsStepped { .. }
-        | CantTellReason::ServoSaturated { .. }
-        | CantTellReason::NotPlaced { .. } => Across::Wait { left: None, why },
-        _ => Across::No { why },
-    }
-}
-
-fn by_levels(r: &RemoteState, s: &StandingRig, now: Option<WallNs>) -> Across {
-    match &s.clock.relation {
-        PeerRelation::Agree => Across::Yes,
-        PeerRelation::Measuring => {
-            let (left, why) = levels_wait(s, now);
-            Across::Wait { left, why }
-        }
-        PeerRelation::NotLocked { reason } => {
-            // Held not locked by the ten-minute window while its figure is back within:
-            // the hold ends by itself once it has read within for a whole window.
-            let held = s.rule.and_then(|x| x.slow_held.and(x.slow)).is_some_and(|w| {
-                matches!(reason, NotLockedReason::CrossRate { ppm, .. } if ppm.abs() <= w.bound_ppm)
-            });
-            if held {
-                Across::Wait {
-                    left: None,
-                    why: "held until the ten-minute window reads within for a whole window".into(),
+            why: match reason {
+                NotLockedReason::OtherRate { theirs_hz, ours_hz } => {
+                    other_rate("it", *theirs_hz, *ours_hz)
                 }
-            } else {
-                Across::No {
-                    why: not_locked_why(reason, "not followed: no audio taken from it"),
+                NotLockedReason::CrossRate { .. } | NotLockedReason::OwnClock { .. } => {
+                    "not followed".into()
                 }
-            }
-        }
-        PeerRelation::CantTell { reason } => cant_tell(r, &s.name, reason),
-        // Never from levels: the servo follows audio only.
-        PeerRelation::Tracked => Across::Yes,
+            },
+        },
+        PeerRelation::CantTell { reason } => Across::CantTell {
+            why: unnamed(&cant_tell_why(r, &x.name, reason), &x.name),
+        },
     }
 }
 
-/// How long levels still measured wait for a verdict, where the report tells it: the
-/// minutes still to count, or the ten-minute window still filling.
-fn levels_wait(s: &StandingRig, now: Option<WallNs>) -> (Option<Seconds>, String) {
-    if let Some(c) = s.counting {
-        let left = u64::from(c.needed.saturating_sub(c.counted)) * 60;
-        return (
-            Some(Seconds(left as f64)),
-            "minutes counted toward a verdict".into(),
-        );
-    }
-    let strict = s.rule.and_then(|x| x.strict);
-    let age = s
-        .marks_since
-        .zip(now)
-        .map(|(since, n)| n.0.saturating_sub(since.0) / 1_000_000_000);
-    match (strict, age) {
-        (Some(why), Some(age)) if age < SLOW_WINDOW_S => (
-            Some(Seconds((SLOW_WINDOW_S - age) as f64)),
-            match why {
-                StrictReason::SlowFilling => "the ten-minute window filling",
-                StrictReason::AfterCantTell => "the ten-minute window filling again",
-            }
-            .into(),
-        ),
-        _ => (None, "less than a minute of marks".into()),
+/// What audio still measured waits for: the first minute of it, or what the clock servo
+/// does with the rig's clock in its own line's words.
+fn measuring_why(name: &str, c: &PeerClock) -> String {
+    match c.tracking {
+        None => "less than a minute of audio".into(),
+        Some(t) => unnamed(&format!("clock servo: {}", servo_doing(name, t.mode)), name),
     }
 }
 
 /// The answer in words, after the rig's name and its clocks: *measure across: yes*,
-/// *measure across: wait · at most 7 min*, *measure across: wait · less than a minute
-/// of audio*, *measure across: no · not followed*.
+/// *measure across: wait · less than a minute of audio*, *measure across: no · not
+/// followed*, *measure across: can't tell · no link to it*.
 pub fn across_text(a: &Across) -> String {
     match a {
         Across::Yes => "measure across: yes".into(),
-        // The time left says what is waited for; the details say how it is counted.
-        Across::Wait { left: Some(l), .. } => {
-            format!("measure across: wait · at most {}", left_text(l.0))
-        }
-        Across::Wait { left: None, why } => format!("measure across: wait · {why}"),
+        Across::Wait { why } => format!("measure across: wait · {why}"),
         Across::No { why } => format!("measure across: no · {why}"),
-    }
-}
-
-/// A time left in whole minutes where it is one, else to the second: *7 min*, *6 min 40 s*.
-fn left_text(s: f64) -> String {
-    let s = s.max(0.0).round() as u64;
-    if s >= 60 && s.is_multiple_of(60) {
-        format!("{} min", s / 60)
-    } else {
-        whole_seconds(s)
+        Across::CantTell { why } => format!("measure across: can't tell · {why}"),
     }
 }
 
 /// The clocks between this rig and rig `rig` in the words the measurement list's heading
 /// uses: *clocks agree*, *CLOCKS NOT LOCKED +7.8 ppm*, *CLOCKS: CAN'T TELL*; a rig whose
 /// clock runs free and is followed reads as one thing, *TRACKED +7.5 ppm, its clock
-/// followed*, and one seen by its levels alone says so (*· levels only*).
-pub fn clocks_words(r: &RemoteState, rig: RigId) -> Option<String> {
+/// followed*; one seen by its levels alone in their words ([`state_words`], with how long
+/// a verdict can take) and says so (*· levels only*). `now`: the reporting daemon's wall
+/// time.
+pub fn clocks_words(r: &RemoteState, rig: RigId, now: Option<WallNs>) -> Option<String> {
     if let Some(x) = r.rigs.iter().find(|x| x.rig == rig) {
         let c = &x.clock;
         return Some(match (c.relation, c.tracking.map(|t| t.mode)) {
@@ -252,10 +140,7 @@ pub fn clocks_words(r: &RemoteState, rig: RigId) -> Option<String> {
         });
     }
     let s = r.standing.iter().find(|s| s.rig == rig)?;
-    Some(format!(
-        "{} · levels only",
-        relation_short(&s.name, &s.clock.relation)
-    ))
+    Some(format!("{} · levels only", state_words(s, now)))
 }
 
 /// The rigs to answer for, in the order they are listed: those the stream takes inputs
@@ -284,8 +169,8 @@ pub fn rig_line(
     let name = rigs(r).into_iter().find(|(id, _)| *id == rig)?.1;
     Some(format!(
         "{name}: {} · {}",
-        clocks_words(r, rig)?,
-        across_text(&measure_across(r, rig, inputs, now)?)
+        clocks_words(r, rig, now)?,
+        across_text(&measure_across(r, rig, inputs)?)
     ))
 }
 
@@ -337,11 +222,15 @@ pub fn rig_details(
             out.push(format!("arrival margin {} ms", format::fixed(m * 1e3, 1)));
         }
         if let Some(s) = standing {
-            out.extend(levels_beside_audio(r, &x.clock, s));
+            out.extend(levels_beside_audio(r, rig, s));
             out.extend(levels_facts(s, now));
         }
     } else if let Some(s) = standing {
         name = s.name.clone();
+        // The line says the verdict in short; what a can't-tell lacks is said here.
+        if let PeerRelation::CantTell { reason } = &s.clock.relation {
+            out.push(format!("can't tell: {}", cant_tell_why(r, &s.name, reason)));
+        }
         out.extend(levels_figure(r, s));
         out.extend(levels_facts(s, now));
         if s.link == RemoteLink::Up {
@@ -421,11 +310,13 @@ fn not_locked_figure(r: &RemoteState, other: &str, reason: &NotLockedReason) -> 
     }
 }
 
-/// What the levels say beside the audio's verdict. A verdict of the same kind, or rates
-/// that differ where the servo follows them (the levels read the rate it follows: the same
-/// fact), say only the levels' figure; a verdict of another kind is said whole, as it
-/// disagrees.
-fn levels_beside_audio(r: &RemoteState, audio: &PeerClock, s: &StandingRig) -> Option<String> {
+/// What the levels say beside the audio's verdict, where it is another kind of verdict
+/// (*levels: clocks agree* beside *CLOCKS NOT LOCKED*): said whole, as the two disagree.
+/// Rates that differ where the servo follows them are no disagreement: the levels read the
+/// rate it follows. `None` where they agree, or no audio or levels are held of the rig.
+pub fn levels_disagree(r: &RemoteState, rig: RigId) -> Option<String> {
+    let audio = &r.rigs.iter().find(|x| x.rig == rig)?.clock;
+    let s = r.standing.iter().find(|s| s.rig == rig)?;
     let same = std::mem::discriminant(&audio.relation) == std::mem::discriminant(&s.clock.relation);
     let followed = matches!(
         (audio.relation, s.clock.relation),
@@ -436,11 +327,17 @@ fn levels_beside_audio(r: &RemoteState, audio: &PeerClock, s: &StandingRig) -> O
             }
         )
     );
-    if same || followed {
-        levels_figure(r, s).map(|f| format!("levels: {f}"))
-    } else {
-        Some(format!("levels: {}", relation_text(r, &s.name, &s.clock)))
-    }
+    (!same && !followed).then(|| {
+        unnamed(
+            &format!("levels: {}", relation_text(r, &s.name, &s.clock)),
+            &s.name,
+        )
+    })
+}
+
+/// What the levels say beside the audio's verdict: the disagreement whole, else their figure.
+fn levels_beside_audio(r: &RemoteState, rig: RigId, s: &StandingRig) -> Option<String> {
+    levels_disagree(r, rig).or_else(|| levels_figure(r, s).map(|f| format!("levels: {f}")))
 }
 
 /// The levels' figure: a rate verdict's own, else the figure beside the verdict.

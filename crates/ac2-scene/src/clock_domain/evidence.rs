@@ -25,6 +25,7 @@ pub(super) fn pair(rigs: &[RigClockFacts<'_>], i: usize, j: usize) -> (Pair, Vec
         .filter_map(|(by, other)| {
             let (l, s) = standing_of(by, other)?;
             let words = LevelsWords {
+                head: standing::state_words(s, l.now),
                 figure: standing::figure(s, other.name, by.name),
                 rest: standing::count(s)
                     .into_iter()

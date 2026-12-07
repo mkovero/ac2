@@ -187,55 +187,6 @@ fn move_text(m: StampMove) -> String {
     format!("at sample {}: {what}", m.told_at.0)
 }
 
-/// What the rig's wall clock is trusted as, and what a power cut does to the Leq windows:
-/// `RTC (not corrected) · Leq windows carry across a power cut unless corrected first`. A
-/// daemon restart within one boot always carries them (the boot clock spans it), so the
-/// line speaks of the cut, after which the windows carry only when the time before and
-/// after rests on one base: both synchronised, or the RTC vouching before the cut and the
-/// next boot starting on the RTC's time alone. A synchronised clock carries them across a
-/// cut either way only with the RTC agreeing; an RTC-trusted one only into a boot that is
-/// not synchronised before the meter starts (a boot synchronised first may have had its
-/// RTC rewritten). The RTC's state is said as read, never guessed at.
-pub fn trust_line(c: &Clocks) -> String {
-    const CARRY: &str = "Leq windows carry across a power cut";
-    const OVER: &str = "Leq windows start over after a power cut";
-    // Short enough that every line fits a status column beside the longest RTC state.
-    const OVER_UNCORRECTED: &str = "Leq windows start over after a cut unless corrected first";
-    // The cases of `ClockTrust::of`: not stated or corrected is `Synced`, not corrected with
-    // the RTC agreeing `Rtc`, the rest `Unknown`.
-    match (c.system.correction(), c.rtc) {
-        (TimeCorrection::NotStated, _) => {
-            format!("system time not stated by this OS · {CARRY}")
-        }
-        (TimeCorrection::Corrected, rtc) => match rtc {
-            RtcState::Valid => format!("system time corrected, board clock agrees · {CARRY}"),
-            RtcState::Absent => format!("corrected, no RTC · {OVER_UNCORRECTED}"),
-            RtcState::Invalid => format!("corrected, RTC time invalid · {OVER_UNCORRECTED}"),
-            RtcState::Disagrees { by_s } => format!(
-                "corrected, RTC off by {} s · {OVER_UNCORRECTED}",
-                by_s.unsigned_abs()
-            ),
-            RtcState::NotRead => format!("corrected, RTC not read · {OVER_UNCORRECTED}"),
-        },
-        (TimeCorrection::NotCorrected, RtcState::Valid) => {
-            format!("RTC (not corrected) · {CARRY} unless corrected first")
-        }
-        (TimeCorrection::NotCorrected, RtcState::Absent) => {
-            format!("time not trusted: no RTC, not corrected · {OVER}")
-        }
-        (TimeCorrection::NotCorrected, RtcState::Invalid) => {
-            format!("time not trusted: RTC time invalid · {OVER}")
-        }
-        (TimeCorrection::NotCorrected, RtcState::Disagrees { by_s }) => format!(
-            "RTC and system time disagree by {} s · {OVER}",
-            by_s.unsigned_abs()
-        ),
-        (TimeCorrection::NotCorrected, RtcState::NotRead) => {
-            format!("time not trusted: not corrected · {OVER}")
-        }
-    }
-}
-
 /// This rig's clocks in one line: *ok · system time corrected*, or the one reason a
 /// measurement across rigs cannot rest on its time: *system time not corrected
 /// (unsynchronised)*, *system time not stated by this OS*, *capture stamps moving too often
@@ -259,12 +210,17 @@ pub fn this_rig_line(c: &Clocks) -> String {
 /// system time (a stated error past the bound is the line's own reason) and the capture
 /// stamps. What a power cut does to the Leq windows is [`power_cut_line`].
 pub fn this_rig_details(c: &Clocks) -> Vec<String> {
-    let mut out = vec![match c.capture {
-        None => sample_clock_text(None, &c.system),
-        Some(_) => format!(
-            "sample clock {}",
-            sample_clock_text(c.capture.as_ref(), &c.system)
-        ),
+    let text = sample_clock_text(c.capture.as_ref(), &c.system);
+    let mut out = vec![match c.capture.as_ref().map(|d| d.rate) {
+        None => text,
+        // The figure is one window's: said with its span, as every rate figure is.
+        Some(SampleClock::Measured { span, .. }) => {
+            format!(
+                "sample clock {text} over the last {} s",
+                format::fixed(span.0, 0)
+            )
+        }
+        Some(_) => format!("sample clock {text}"),
     }];
     match (TimeState::of(&c.system), c.system) {
         (TimeState::NotCorrected(NotCorrectedWhy::StatedError { .. }), _)
@@ -277,9 +233,18 @@ pub fn this_rig_details(c: &Clocks) -> Vec<String> {
     out
 }
 
-/// [`trust_line`] without the system time's state, for beside [`this_rig_line`], which
-/// says it: the RTC and what a power cut does to the Leq windows.
+/// What the meters' wall times rest on beside the system time's state, which
+/// [`this_rig_line`] says, and so what a power cut does to the Leq windows: *board clock agrees ·
+/// Leq windows carry across a power cut*. A daemon restart within one boot always carries
+/// them (the boot clock spans it), so the line speaks of the cut, after which the windows
+/// carry only when the time before and after rests on one base: both synchronised, or the
+/// RTC vouching before the cut and the next boot starting on the RTC's time alone. A
+/// synchronised clock carries them across a cut either way only with the RTC agreeing; an
+/// RTC-trusted one only into a boot that is not synchronised before the meter starts (a
+/// boot synchronised first may have had its RTC rewritten). The RTC's state is said as
+/// read, never guessed at.
 pub fn power_cut_line(c: &Clocks) -> String {
+    // Short enough that every line fits a status column beside the longest RTC state.
     const CARRY: &str = "Leq windows carry across a power cut";
     const OVER: &str = "Leq windows start over after a power cut";
     const OVER_UNCORRECTED: &str = "Leq windows start over after a cut unless corrected first";
@@ -308,6 +273,10 @@ pub fn power_cut_line(c: &Clocks) -> String {
         (TimeCorrection::NotCorrected, RtcState::NotRead) => format!("RTC not read · {OVER}"),
     }
 }
+
+/// The hover of [`this_rig_line`] in the app: the line and its details say what the meters'
+/// wall times rest on.
+pub const TRUST_TIP: &str = "What the meters' wall times rest on: corrected time, RTC, or nothing";
 
 /// The OS's error bound, µs, as `±3.0 ms`: microseconds under 0.1 ms, seconds from 1 s.
 fn bound(us: u32) -> String {
@@ -433,12 +402,13 @@ mod tests {
     }
 
     /// One line per state, for every system clock status against every RTC state: what the
-    /// time rests on, and whether the windows carry across a power cut. They carry exactly
+    /// time rests on beside the system time's state, and whether the windows carry across a
+    /// power cut. They carry exactly
     /// where the time before the cut and the next boot's rest on one base: a synced one the
     /// RTC agrees with, a desktop's, or an RTC-trusted clock into a boot not synced first.
     /// Every line fits a status column: at most 90 characters.
     #[test]
-    fn the_trust_line_says_what_the_time_rests_on_and_what_a_power_cut_does() {
+    fn the_power_cut_line_says_what_the_time_rests_on_and_what_a_cut_does() {
         let unsynced = SystemClock::Unsynced {
             maxerror_us: 16_000_000,
         };
@@ -447,40 +417,34 @@ mod tests {
         let carry = "Leq windows carry across a power cut";
         let over = "Leq windows start over after a power cut";
         let unless = "Leq windows start over after a cut unless corrected first";
-        let s = "corrected";
-        let os = "system time not stated by this OS";
         let cases = [
             (
                 synced,
                 RtcState::Valid,
-                format!("system time {s}, board clock agrees · {carry}"),
+                format!("board clock agrees · {carry}"),
             ),
-            (synced, RtcState::Absent, format!("{s}, no RTC · {unless}")),
+            (synced, RtcState::Absent, format!("no RTC · {unless}")),
             (
                 synced,
                 RtcState::Invalid,
-                format!("{s}, RTC time invalid · {unless}"),
+                format!("RTC time invalid · {unless}"),
             ),
-            (synced, off, format!("{s}, RTC off by 1800 s · {unless}")),
+            (synced, off, format!("RTC off by 1800 s · {unless}")),
             (
                 synced,
                 RtcState::NotRead,
-                format!("{s}, RTC not read · {unless}"),
+                format!("RTC not read · {unless}"),
             ),
             (
                 unsynced,
                 RtcState::Valid,
-                format!("RTC (not corrected) · {carry} unless corrected first"),
+                format!("time from the RTC · {carry} unless corrected first"),
             ),
-            (
-                unsynced,
-                RtcState::Absent,
-                format!("time not trusted: no RTC, not corrected · {over}"),
-            ),
+            (unsynced, RtcState::Absent, format!("no RTC · {over}")),
             (
                 unsynced,
                 RtcState::Invalid,
-                format!("time not trusted: RTC time invalid · {over}"),
+                format!("RTC time invalid · {over}"),
             ),
             (
                 unsynced,
@@ -490,52 +454,25 @@ mod tests {
             (
                 unsynced,
                 RtcState::NotRead,
-                format!("time not trusted: not corrected · {over}"),
+                format!("RTC not read · {over}"),
             ),
-            (
-                SystemClock::NotStated,
-                RtcState::NotRead,
-                format!("{os} · {carry}"),
-            ),
-            (
-                SystemClock::NotStated,
-                RtcState::Valid,
-                format!("{os} · {carry}"),
-            ),
-            (
-                SystemClock::NotStated,
-                RtcState::Absent,
-                format!("{os} · {carry}"),
-            ),
-            (
-                SystemClock::NotStated,
-                RtcState::Invalid,
-                format!("{os} · {carry}"),
-            ),
-            (SystemClock::NotStated, off, format!("{os} · {carry}")),
+            (SystemClock::NotStated, RtcState::NotRead, carry.to_owned()),
+            (SystemClock::NotStated, RtcState::Valid, carry.to_owned()),
+            (SystemClock::NotStated, RtcState::Absent, carry.to_owned()),
+            (SystemClock::NotStated, RtcState::Invalid, carry.to_owned()),
+            (SystemClock::NotStated, off, carry.to_owned()),
         ];
         for (system, rtc, want) in &cases {
             let c = Clocks {
                 rtc: *rtc,
                 ..clocks(None, *system)
             };
-            assert_eq!(trust_line(&c), *want, "{system:?} {rtc:?}");
+            assert_eq!(power_cut_line(&c), *want, "{system:?} {rtc:?}");
             assert!(want.chars().count() <= 90, "{want}");
-            // Untrusted only where the daemon's trust is `Unknown`.
+            // The windows start over outright exactly where the daemon's trust is `Unknown`.
             let untrusted = c.trust() == ac2_proto::model::ClockTrust::Unknown;
-            assert_eq!(
-                want.contains("not trusted") || want.contains("disagree"),
-                untrusted
-            );
+            assert_eq!(want.ends_with(over), untrusted, "{want}");
         }
-        let c = Clocks {
-            rtc: RtcState::Valid,
-            ..clocks(None, unsynced)
-        };
-        assert_eq!(
-            trust_line(&c),
-            "RTC (not corrected) · Leq windows carry across a power cut unless corrected first"
-        );
     }
 
     /// The stamp watch in each of its states, the spread in each of its: a spread not yet

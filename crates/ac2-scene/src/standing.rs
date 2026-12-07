@@ -3,77 +3,63 @@
 //! evidence: rates within the 2 ppm rule read *clocks agree*, never *locked*.
 
 use ac2_proto::model::{
-    CantTellReason, CrossRule, PeerRelation, RemoteLink, RemoteState, StampSpread, StandingRig,
-    StrictReason, WindowBound,
+    CrossRule, PeerRelation, RemoteLink, RemoteState, StampSpread, StandingRig, StrictReason,
+    WindowBound,
 };
 use ac2_proto::units::WallNs;
 
-use crate::audio::rate_text;
 use crate::between_rigs::relation_text;
 use crate::format;
 
-/// `from levels` lines for `ac2 status` at wall time `now`, one per paired rig: *from levels
-/// ketunkolo · clocks agree · +0.12 ppm over 60 s · marks for 5 min 12 s · 96 kHz, 3 inputs ·
-/// link up*.
-pub fn status_lines(r: &RemoteState, now: WallNs) -> Vec<String> {
-    r.standing.iter().map(|s| line(r, s, now)).collect()
+/// The levels' verdict in a few words, wherever a line names it (a rig's line on the
+/// Connection page, `ac2 status`, the tree's clock tag hover): [`relation_short`]'s words,
+/// and while still measuring how long at most until a verdict where the report tells it:
+/// *measuring clocks… at most 7 min*.
+///
+/// [`relation_short`]: crate::between_rigs::relation_short
+pub fn state_words(s: &StandingRig, now: Option<WallNs>) -> String {
+    let words = crate::between_rigs::relation_short(&s.name, &s.clock.relation);
+    match (s.clock.relation, time_left(s, now)) {
+        (PeerRelation::Measuring, Some(left)) => format!("{words} at most {}", left_text(left)),
+        _ => words,
+    }
 }
 
-fn line(r: &RemoteState, s: &StandingRig, now: WallNs) -> String {
-    let mut parts = vec![format!("from levels {}", s.name), evidence(r, s, Some(now))];
-    if s.link == RemoteLink::Up {
-        parts.push(match &s.stream {
-            Some(x) => format!(
-                "{}, {} input{}",
-                rate_text(x.sample_rate_hz),
-                x.channels.len(),
-                if x.channels.len() == 1 { "" } else { "s" }
-            ),
-            None => "no stream".into(),
-        });
+/// The ten-minute window of the levels' rule, s: the window's span is on the wire only once
+/// it counts, and it is ten minutes by the rule's own definition ([`CrossRule`]).
+const SLOW_WINDOW_S: u64 = 600;
+
+/// How long at most until levels still measured reach a verdict, s, where the report
+/// bounds it; `None` where it does not, never a figure that could fall short. A count
+/// ends at its needed minutes at the latest (two minutes below the entry bound end it
+/// sooner). Else the unwidened rule holds until the ten-minute window spans ten minutes of
+/// marks: `marks_since` is when the marks counted now began, which both strict reasons
+/// restart from. Past that span with the rule still strict, the report says no more.
+pub fn time_left(s: &StandingRig, now: Option<WallNs>) -> Option<u64> {
+    if let Some(c) = s.counting {
+        return (c.needed > c.counted).then(|| u64::from(c.needed - c.counted) * 60);
     }
-    // The relation already says the link is down; the link's own state says why.
-    let down = matches!(
-        s.clock.relation,
-        PeerRelation::CantTell {
-            reason: CantTellReason::LinkDown
-        }
-    );
-    parts.push(if down {
-        link_words(s)
+    s.rule.and_then(|x| x.strict)?;
+    let (since, now) = (s.marks_since?, now?);
+    let age = now.0.checked_sub(since.0)? / 1_000_000_000;
+    (age < SLOW_WINDOW_S).then(|| SLOW_WINDOW_S - age)
+}
+
+/// A time left in whole minutes where it is one, else to the second: *7 min*, *6 min 40 s*.
+fn left_text(s: u64) -> String {
+    if s >= 60 && s.is_multiple_of(60) {
+        format!("{} min", s / 60)
     } else {
-        format!("link {}", link_words(s))
-    });
-    parts.join(" · ")
+        whole_seconds(s)
+    }
 }
 
 /// What a standing relation rests on, where a reader could take it for the audio-fed one.
 pub const FROM_LEVELS: &str = "from the rigs' level frames";
 
-/// What rig `s`'s levels say of the clocks, in `status_lines`' words without its stream
-/// or its link, the figure naming whose clock runs against whose: *clocks agree · ketunkolo
-/// runs +0.12 ppm against this rig over 60 s · marks for 5 min 12 s*. `now`: the reporting
-/// daemon's wall time; `None` while it is not known, which leaves the marks' age out.
-pub fn evidence(r: &RemoteState, s: &StandingRig, now: Option<WallNs>) -> String {
-    evidence_at(r, s, now, "this rig")
-}
-
-/// [`evidence`] where the reporting rig has a name of its own beside others (the app's
-/// tree): the daemon's words call that rig *this rig*, the tree names it `here`.
-pub fn evidence_at(r: &RemoteState, s: &StandingRig, now: Option<WallNs>, here: &str) -> String {
-    let rel = relation_text(r, &s.name, &s.clock);
-    // Every *this rig* in a relation's words is the reporting daemon's own rig.
-    let mut parts = vec![rel.replace("this rig", here)];
-    parts.extend(figure(s, &s.name, here));
-    parts.extend(count(s));
-    parts.extend(now.and_then(|n| marks(s, n)));
-    parts.extend(s.rule.as_ref().map(|r| rule(r, now)));
-    parts.join(" · ")
-}
-
 /// The relation in short with what it is measured from: the line a hover adds beside the
 /// pairing, *clocks agree (+0.12 ppm over 60 s) · from the rigs' level frames*. The count
-/// and the marks' age are `ac2 status -v`'s ([`evidence`]).
+/// and the marks' age are the details' ([`count`], [`marks`]).
 pub fn evidence_line(r: &RemoteState, s: &StandingRig) -> String {
     evidence_line_at(r, s, "this rig")
 }
@@ -256,17 +242,12 @@ pub fn marks(s: &StandingRig, now: WallNs) -> Option<String> {
 }
 
 /// A time in whole seconds: *12 s*, *5 min 12 s*, *2 h 05 min*.
-pub(crate) fn whole_seconds(s: u64) -> String {
+fn whole_seconds(s: u64) -> String {
     if s < 60 {
         format!("{s} s")
     } else {
         format::duration(s as f64)
     }
-}
-
-/// The link in short: its state without the audio rate, which a levels feed does not have.
-fn link_words(s: &StandingRig) -> String {
-    link_short(&s.link)
 }
 
 /// A link's state in a word or two, for a line with no room for a sentence: *unreachable*,
@@ -288,7 +269,9 @@ pub fn link_short(link: &RemoteLink) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ac2_proto::model::{MinuteCount, NotLockedReason, PeerClock, StandingStream};
+    use ac2_proto::model::{
+        CantTellReason, MinuteCount, NotLockedReason, PeerClock, StandingStream,
+    };
     use ac2_proto::units::{RigId, Seconds};
 
     fn rig(link: RemoteLink, relation: PeerRelation, ppm: Option<f64>) -> RemoteState {
@@ -318,8 +301,16 @@ mod tests {
 
     const NOW: u64 = 1_790_000_000_000_000_000;
 
+    /// A standing relation as a rig's details say it, the parts joined: the verdict, the
+    /// figure, the count, the marks' age and the rule.
     fn one(r: &RemoteState) -> String {
-        status_lines(r, WallNs(NOW)).remove(0)
+        let s = &r.standing[0];
+        let mut parts = vec![relation_text(r, &s.name, &s.clock)];
+        parts.extend(figure(s, &s.name, "this rig"));
+        parts.extend(count(s));
+        parts.extend(marks(s, WallNs(NOW)));
+        parts.extend(s.rule.as_ref().map(|x| rule(x, Some(WallNs(NOW)))));
+        parts.join(" · ")
     }
 
     #[test]
@@ -327,12 +318,12 @@ mod tests {
         let up = RemoteLink::Up;
         assert_eq!(
             one(&rig(up.clone(), PeerRelation::Agree, Some(0.12))),
-            "from levels ketunkolo · clocks agree · ketunkolo runs +0.12 ppm against this rig \
-             over 60 s · marks for 5 min 12 s · 96 kHz, 3 inputs · link up"
+            "clocks agree · ketunkolo runs +0.12 ppm against this rig \
+             over 60 s · marks for 5 min 12 s"
         );
         assert_eq!(
             one(&rig(up.clone(), PeerRelation::Measuring, None)),
-            "from levels ketunkolo · measuring clocks… · 96 kHz, 3 inputs · link up"
+            "measuring clocks…"
         );
         let mut counting = rig(up.clone(), PeerRelation::Measuring, Some(2.71));
         counting.standing[0].counting = Some(MinuteCount {
@@ -344,9 +335,9 @@ mod tests {
         });
         assert_eq!(
             one(&counting),
-            "from levels ketunkolo · measuring clocks… · ketunkolo runs +2.71 ppm against this \
+            "measuring clocks… · ketunkolo runs +2.71 ppm against this \
              rig over 60 s · beyond 2.0 ppm for 4 min running · a verdict at 10, agree after 2 \
-             min below 1.8 · marks for 5 min 12 s · 96 kHz, 3 inputs · link up"
+             min below 1.8 · marks for 5 min 12 s"
         );
         counting.standing[0].counting = Some(MinuteCount {
             beyond: 2,
@@ -358,9 +349,9 @@ mod tests {
         counting.standing[0].marks_since = Some(WallNs(NOW - 12_400_000_000));
         assert_eq!(
             one(&counting),
-            "from levels ketunkolo · measuring clocks… · ketunkolo runs +2.71 ppm against this \
+            "measuring clocks… · ketunkolo runs +2.71 ppm against this \
              rig over 60 s · beyond 2.0 ppm in 2 of 3 min · a verdict at 10, agree after 2 min \
-             below 1.8 · marks for 12 s · 96 kHz, 3 inputs · link up"
+             below 1.8 · marks for 12 s"
         );
         assert_eq!(
             one(&rig(
@@ -373,8 +364,8 @@ mod tests {
                 },
                 Some(3.12)
             )),
-            "from levels ketunkolo · CLOCKS NOT LOCKED: ketunkolo runs +3.1 ppm against this \
-             rig over 60 s · marks for 5 min 12 s · 96 kHz, 3 inputs · link up"
+            "CLOCKS NOT LOCKED: ketunkolo runs +3.1 ppm against this \
+             rig over 60 s · marks for 5 min 12 s"
         );
         assert_eq!(
             one(&rig(
@@ -388,9 +379,8 @@ mod tests {
                 },
                 Some(1.85)
             )),
-            "from levels ketunkolo · CLOCKS: CAN'T TELL (figure not steady: +0.4 … +3.1 ppm) · \
-             ketunkolo runs +1.85 ppm against this rig over 60 s · marks for 5 min 12 s · 96 \
-             kHz, 3 inputs · link up"
+            "CLOCKS: CAN'T TELL (figure not steady: +0.4 … +3.1 ppm) · \
+             ketunkolo runs +1.85 ppm against this rig over 60 s · marks for 5 min 12 s"
         );
         assert_eq!(
             one(&rig(
@@ -404,9 +394,9 @@ mod tests {
                 },
                 Some(0.21)
             )),
-            "from levels ketunkolo · CLOCKS: CAN'T TELL (ketunkolo's clock wanders +0.4 … \
+            "CLOCKS: CAN'T TELL (ketunkolo's clock wanders +0.4 … \
              +4.0 ppm) · ketunkolo runs +0.21 ppm against this \
-             rig over 60 s · marks for 5 min 12 s · 96 kHz, 3 inputs · link up"
+             rig over 60 s · marks for 5 min 12 s"
         );
         assert_eq!(
             one(&rig(
@@ -416,8 +406,7 @@ mod tests {
                 },
                 None
             )),
-            "from levels ketunkolo · CLOCKS: CAN'T TELL (ketunkolo's timing keeps breaking off) \
-             · 96 kHz, 3 inputs · link up"
+            "CLOCKS: CAN'T TELL (ketunkolo's timing keeps breaking off)"
         );
         assert_eq!(
             one(&rig(
@@ -430,8 +419,8 @@ mod tests {
                 },
                 None
             )),
-            "from levels ketunkolo · CLOCKS NOT LOCKED: ketunkolo runs 48 kHz, this rig \
-             96 kHz · 96 kHz, 3 inputs · link up"
+            "CLOCKS NOT LOCKED: ketunkolo runs 48 kHz, this rig \
+             96 kHz"
         );
         assert_eq!(
             one(&rig(
@@ -441,8 +430,7 @@ mod tests {
                 },
                 None
             )),
-            "from levels ketunkolo · CLOCKS: CAN'T TELL (no timing in ketunkolo's levels) · \
-             96 kHz, 3 inputs · link up"
+            "CLOCKS: CAN'T TELL (no timing in ketunkolo's levels)"
         );
         assert_eq!(
             one(&rig(
@@ -452,8 +440,8 @@ mod tests {
                 },
                 None
             )),
-            "from levels ketunkolo · CLOCKS: CAN'T TELL (ketunkolo's levels arrive 250 ms \
-             late) · 96 kHz, 3 inputs · link up"
+            "CLOCKS: CAN'T TELL (ketunkolo's levels arrive 250 ms \
+             late)"
         );
         assert_eq!(
             one(&rig(
@@ -463,8 +451,7 @@ mod tests {
                 },
                 None
             )),
-            "from levels ketunkolo · CLOCKS: CAN'T TELL (this rig has no audio stream) · \
-             96 kHz, 3 inputs · link up"
+            "CLOCKS: CAN'T TELL (this rig has no audio stream)"
         );
         assert_eq!(
             one(&rig(
@@ -474,7 +461,7 @@ mod tests {
                 },
                 None
             )),
-            "from levels ketunkolo · CLOCKS: CAN'T TELL (no link to ketunkolo) · unreachable"
+            "CLOCKS: CAN'T TELL (no link to ketunkolo)"
         );
     }
     fn widened() -> CrossRule {
@@ -565,14 +552,14 @@ mod tests {
             "rule ±3.0 ppm over 40 s, ±2.0 ppm over 60 s · plain rule for ten minutes after \
              the clocks could not be read · marks scatter ±420 µs, past the ceiling: taken as ±300 µs"
         );
-        // In the status line after the marks' age.
+        // In the details after the marks' age.
         let mut r = rig(RemoteLink::Up, PeerRelation::Agree, Some(0.12));
         r.standing[0].rule = Some(widened());
         assert_eq!(
             one(&r),
-            "from levels ketunkolo · clocks agree · ketunkolo runs +0.12 ppm against this rig \
-             over 60 s · marks for 5 min 12 s · rule ±12.4 ppm over 40 s, ±8.3 ppm over 60 s, \
-             ±2.0 ppm over 10 min · marks scatter ±100 µs · 96 kHz, 3 inputs · link up"
+            "clocks agree · ketunkolo runs +0.12 ppm against this rig over 60 s · marks for 5 \
+             min 12 s · rule ±12.4 ppm over 40 s, ±8.3 ppm over 60 s, ±2.0 ppm over 10 min · \
+             marks scatter ±100 µs"
         );
     }
 

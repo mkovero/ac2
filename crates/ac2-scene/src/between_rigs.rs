@@ -305,52 +305,37 @@ pub fn marks_late(other: &str, by: f64) -> String {
 pub fn servo_line(other: &str, c: &PeerClock) -> Option<String> {
     let t = c.tracking?;
     let rate = |p: f64| format!("{other} {} ppm against this rig", format::signed(p, 1));
-    let range = || format!("±{TRACK_RANGE_PPM:.0} ppm");
     let doing = match (c.relation, t.mode) {
         (PeerRelation::Tracked | PeerRelation::Measuring, _) => None,
-        (_, TrackingMode::Acquiring) => Some(format!("acquiring {other}'s clock")),
-        (_, TrackingMode::Deciding { rate_ppm }) => {
-            Some(format!("{}, not tracked yet", rate(rate_ppm)))
-        }
-        (_, TrackingMode::NotTracked { rate_ppm }) if rate_ppm.abs() >= TRACK_RANGE_PPM => {
-            Some(format!(
-                "{}, not tracked: beyond the resampler's {}",
-                rate(rate_ppm),
-                range()
-            ))
-        }
-        (_, TrackingMode::NotTracked { rate_ppm }) => {
-            Some(format!("{}, not tracked", rate(rate_ppm)))
-        }
-        (_, TrackingMode::Saturated { rate_ppm }) => Some(format!(
-            "{}, tracked but clamped at the resampler's {}",
-            rate(rate_ppm),
-            range()
-        )),
-        (_, TrackingMode::Tracking { rate_ppm, .. }) => {
-            Some(format!("{}, tracked", rate(rate_ppm)))
-        }
-        (
-            _,
-            TrackingMode::Coasting {
-                rate_ppm,
-                since_stamp,
-                ..
-            },
-        ) => Some(format!(
-            "{}, {}",
-            rate(rate_ppm),
-            no_stamps_for(since_stamp.0)
-        )),
-        (_, TrackingMode::SetAside { rate_ppm }) => {
-            Some(format!("{}, stamps set aside", rate(rate_ppm)))
-        }
+        (_, TrackingMode::Acquiring) => Some(servo_doing(other, t.mode)),
+        (_, mode) => tracked_rate(c).map(|p| format!("{}, {}", rate(p), servo_doing(other, mode))),
     };
     let count = format!("{} re-acquired", t.reacquired);
     Some(match doing {
         Some(d) => format!("clock servo: {d} · {count}"),
         None => format!("clock servo: {count}"),
     })
+}
+
+/// What the clock servo does with rig `other`'s clock, in the words of its line: *acquiring
+/// cm4's clock*, *not tracked yet*, *tracked but clamped at the resampler's ±1000 ppm*,
+/// *no capture stamps for 12 s*, *stamps set aside*.
+pub fn servo_doing(other: &str, mode: TrackingMode) -> String {
+    let range = || format!("±{TRACK_RANGE_PPM:.0} ppm");
+    match mode {
+        TrackingMode::Acquiring => format!("acquiring {other}'s clock"),
+        TrackingMode::Deciding { .. } => "not tracked yet".into(),
+        TrackingMode::NotTracked { rate_ppm } if rate_ppm.abs() >= TRACK_RANGE_PPM => {
+            format!("not tracked: beyond the resampler's {}", range())
+        }
+        TrackingMode::NotTracked { .. } => "not tracked".into(),
+        TrackingMode::Saturated { .. } => {
+            format!("tracked but clamped at the resampler's {}", range())
+        }
+        TrackingMode::Tracking { .. } => "tracked".into(),
+        TrackingMode::Coasting { since_stamp, .. } => no_stamps_for(since_stamp.0),
+        TrackingMode::SetAside { .. } => "stamps set aside".into(),
+    }
 }
 
 /// What the clock servo of rig `other`'s stream reads of its stamps, once tracking started:

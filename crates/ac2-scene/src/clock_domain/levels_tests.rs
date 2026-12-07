@@ -151,7 +151,8 @@ fn levels_still_measuring_read_timing_and_say_the_count() {
     assert_eq!(
         tip(&d, 1),
         format!(
-            "can't tell: measuring clocks… · ketunkolo runs +2.71 ppm against pupu over 60 s · \
+            "can't tell: measuring clocks… at most 6 min · ketunkolo runs +2.71 ppm against \
+             pupu over 60 s · \
              beyond 2.0 ppm for 4 min running · a verdict at 10, agree after 2 min below \
              1.8 · marks for 5 min 12 s · {LEVELS}"
         )

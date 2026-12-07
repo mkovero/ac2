@@ -163,6 +163,7 @@ impl AppState {
                 Some(super::rigs::ClockFold {
                     fold: crate::settings::ConnLine::BetweenDetails(id),
                     line,
+                    tip: None,
                     details,
                 })
             })

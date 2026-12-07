@@ -782,9 +782,12 @@ fn connection_page(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome, msg:
         }
         section(ui, title, "", ch);
         for f in folds {
-            within(ui, right, |ui| {
+            let line = within(ui, right, |ui| {
                 ui.add(egui::Label::new(RichText::new(&f.line).color(ch.text)).wrap())
             });
+            if let Some(tip) = f.tip {
+                line.on_hover_text(tip);
+            }
             let shown = p.is_shown(&f.fold);
             if let Some(i) = lines.iter().position(|l| *l == f.fold) {
                 row(

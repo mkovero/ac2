@@ -138,15 +138,15 @@ fn header(i: &Input<'_>) -> Section {
     // A synchronised clock is the expected case, said in the long view only; resting on
     // an RTC, or on nothing, decides what a power cut does to the Leq windows.
     if i.verbose || i.state.clocks.trust() != ClockTrust::Synced {
-        // With a stream open `-v`'s clock row says the system time's state: here only what
-        // a power cut does.
+        // With a stream open the clock row says the system time's state: here only what a
+        // power cut does. Without one this row is the only place that says it.
         let c = &i.state.clocks;
-        let line = if i.verbose && i.stream.open.is_some() {
-            ac2_scene::clock::power_cut_line(c)
+        let cut = ac2_scene::clock::power_cut_line(c);
+        rows.push(if i.stream.open.is_some() {
+            Row::new(["time", &cut])
         } else {
-            ac2_scene::clock::trust_line(c)
-        };
-        rows.push(Row::new(["time", &line]));
+            Row::new(["time", &ac2_scene::clock::this_rig_line(c)]).more(Line::plain(cut))
+        });
     }
     if i.verbose {
         rows.push(Row::new(["rig id", &w.rig_id.to_string()]));
@@ -414,8 +414,8 @@ fn rigs(i: &Input<'_>, remote: &[RemoteInput]) -> Section {
     let at = |t: WallNs| Some(ac2_scene::time::local_clock(t, i.now, |x| (i.offset_s)(x)));
     for (id, name) in across::rigs(r) {
         let (Some(words), Some(answer)) = (
-            across::clocks_words(r, id),
-            across::measure_across(r, id, remote, Some(i.now)),
+            across::clocks_words(r, id, Some(i.now)),
+            across::measure_across(r, id, remote),
         ) else {
             continue;
         };
@@ -427,12 +427,20 @@ fn rigs(i: &Input<'_>, remote: &[RemoteInput]) -> Section {
             (None, Some(s)) => relation_trouble(&s.clock) || link_trouble(&s.link),
             (None, None) => false,
         };
+        let disagree = across::levels_disagree(r, id);
         let mut row = Row::new([name.as_str(), &words, &across::across_text(&answer)])
-            .trouble(trouble || matches!(answer, across::Across::No { .. }));
+            .trouble(trouble || disagree.is_some());
         if let Some(x) = r.rigs.iter().find(|x| x.rig == id) {
             for input in remote.iter().filter(|x| x.rig == id) {
                 row = row.more(input_line(r, input, &x.link, i.verbose));
             }
+        }
+        // Two verdicts on one pair of clocks that disagree are a fault to see at a glance;
+        // `-v` says it among the details.
+        if let Some(l) = disagree
+            && !i.verbose
+        {
+            row = row.more(Line::trouble(l, true));
         }
         if i.verbose {
             for l in across::rig_details(r, id, remote, &at, Some(i.now)) {

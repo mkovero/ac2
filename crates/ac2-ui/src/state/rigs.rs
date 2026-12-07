@@ -198,6 +198,7 @@ impl AppState {
                         self.rig_label(r),
                         ac2_scene::clock::this_rig_line(c)
                     ),
+                    tip: Some(ac2_scene::clock::TRUST_TIP),
                     details,
                 }
             })
@@ -938,5 +939,7 @@ fn label_of(r: &RigState, host: &str) -> String {
 pub struct ClockFold {
     pub fold: crate::settings::ConnLine,
     pub line: String,
+    /// The line's hover, where it has one.
+    pub tip: Option<&'static str>,
     pub details: Vec<String>,
 }
