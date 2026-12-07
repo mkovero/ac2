@@ -76,7 +76,12 @@ fn lost_blocks(f: &FrameData) -> Option<u64> {
 }
 
 impl Meter {
-    pub(super) fn start(p: &mut Pair) -> Self {
+    /// Starts the recording the check reads what never arrived from, then the meter. The
+    /// late frames are counted from before the recording: a frame late between its start
+    /// and the meter's is a gap in it like any other.
+    pub(super) fn start(p: &mut Pair) -> (Self, ac2_proto::model::RecordingRun) {
+        let late = remote(&mut p.ca).inputs[0].late_frames;
+        let rec = record(p);
         let sub = Sub::connect_with(
             p.a.context(),
             net_endpoints(&p.a).1.as_str(),
@@ -91,13 +96,13 @@ impl Meter {
         let lost = lost_after(&sub);
         let m = p.ca.measurement(Command::MeasCreate { config: meter() });
         p.ca.ok(Command::MeasStart { meas: m.id });
-        let late = remote(&mut p.ca).inputs[0].late_frames;
-        Self {
+        let meter = Self {
             sub,
             id: m.id,
             late,
             lost,
-        }
+        };
+        (meter, rec)
     }
 
     /// The newest Leq frame's (Leq dB, elapsed s, measured s), over a few seconds of frames.
@@ -175,7 +180,7 @@ impl Meter {
 }
 
 /// A recording of A's remote input, the meter's own, for what never arrived.
-pub(super) fn record(p: &mut Pair) -> ac2_proto::model::RecordingRun {
+fn record(p: &mut Pair) -> ac2_proto::model::RecordingRun {
     p.ca.recording(Command::RecStart {
         request: RecordRequest {
             inputs: vec![REMOTE_BASE],
@@ -223,8 +228,7 @@ fn slow_a_remote_spl_meter_reads_on_while_the_servo_cannot_place() {
     p.ca.ok(Command::MeasStart { meas: m.id });
     let before = super::found(&mut p.ca, m.id);
     let kept = super::time::Kept::start(&mut p);
-    let rec = record(&mut p);
-    let meter = Meter::start(&mut p);
+    let (meter, rec) = Meter::start(&mut p);
     let (early, ..) = meter.read();
 
     // Stamps stopped, then the source's gap: the servo cannot re-acquire its phase. The

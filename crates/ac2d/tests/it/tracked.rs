@@ -454,8 +454,7 @@ fn slow_a_tracked_source_rides_out_a_gap_lost_stamps_and_a_rate_step() {
     };
     // And a meter on the same input reads every second of it, a recording of it counting
     // what never arrived.
-    spl::record(&mut p);
-    let meter = spl::Meter::start(&mut p);
+    let (meter, _) = spl::Meter::start(&mut p);
     let (early, ..) = meter.read();
 
     // The source's gap: tracked throughout.
