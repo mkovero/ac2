@@ -211,8 +211,8 @@ impl RelationSpread {
         Spread::of(&self.blocks)
     }
 
-    /// The bound a stamp counts towards a step beyond now, s: against the gate of the last
-    /// stamp the servo took; `None` before it took one.
+    /// The bound a stamp would be judged by now, s: the spread's against the gate of the last
+    /// stamp the servo took; `None` before it took one since the servo last reset or a step.
     pub(super) fn step_bound_s(&self) -> Option<f64> {
         self.gate_s.map(|g| self.spread().bound_s(g))
     }
@@ -286,6 +286,13 @@ impl RelationSpread {
     /// cannot set the figure: the block's figure is its third largest.
     pub(super) fn stepped(&mut self) {
         self.delayed = [None; DELAY];
+        // The servo reacquires from here: the last gate was drawn about a phase given up.
+        self.gate_s = None;
+    }
+
+    /// The servo started over: its gates before say nothing of the next stamp's.
+    pub(super) fn servo_reset(&mut self) {
+        self.gate_s = None;
     }
 
     /// Stamps waiting to be figured.

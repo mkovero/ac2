@@ -561,6 +561,7 @@ impl RigTrack {
         self.clear_run = 0;
         self.fast_run = 0;
         self.watch = StepWatch::default();
+        self.spread.servo_reset();
         self.parts.clear();
     }
 
@@ -939,10 +940,14 @@ impl RigTrack {
         let servo = self.servo.as_ref().filter(|_| self.started).map(|s| {
             let status = s.status(media_of_index(latest, self.rate));
             let acquired = status.rate_ppm.filter(|_| status.mode != Mode::Acquiring);
+            // While a step holds, the windows span the jump the stamps were set aside for.
+            let windows_sound = self.step_hold.is_none();
             ServoReport {
                 status,
-                step_bound_s: self.spread.step_bound_s(),
-                lag_s: acquired.and_then(|ppm| windows.lag_s(ppm, counts)),
+                step_bound_s: self.spread.step_bound_s().filter(|_| acquired.is_some()),
+                lag_s: acquired
+                    .filter(|_| windows_sound)
+                    .and_then(|ppm| windows.lag_s(ppm, counts)),
                 engaged: self.engaged,
                 last_reset: (self.last_reset.0, secs(self.last_reset.1)),
                 since_stamp_s: self.last_stamp_at.map(secs),

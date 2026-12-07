@@ -828,3 +828,43 @@ fn two_steps_in_one_block_leave_the_spread_as_it_was() {
 
 #[path = "track_slow_tests.rs"]
 mod rate_windows;
+
+/// The step bound is the one the next stamp would be judged by: none while the servo
+/// acquires after a phase or a full reset, back once it has judged a stamp again.
+#[test]
+fn the_step_bound_waits_for_a_stamp_judged_since_a_reset() {
+    let mut s = Sim::engaged_and_settled();
+    assert!(s.report().step_bound_s.is_some(), "{:?}", s.report());
+    for full in [false, true] {
+        let latest = s.latest();
+        if full {
+            s.t.full_reset(latest);
+        } else {
+            s.t.reset_phase(latest);
+        }
+        let r = s.report();
+        assert_eq!(r.status.mode, Mode::Acquiring, "{full}: {r:?}");
+        assert_eq!(r.step_bound_s, None, "{full}: {r:?}");
+        s.run(30.0);
+        let r = s.report();
+        assert!(r.status.mode != Mode::Acquiring, "{full}: {r:?}");
+        assert!(r.step_bound_s.is_some(), "{full}: {r:?}");
+    }
+}
+
+/// While a step holds the stamps aside, the cross-rate windows span the jump: no lag is
+/// read off them until the hold ends.
+#[test]
+fn no_lag_is_reported_while_a_step_holds() {
+    let mut s = Sim::engaged_and_settled();
+    s.run(120.0);
+    assert!(s.report().lag_s.is_some(), "{:?}", s.report());
+    assert!(s.seconds_late(&[10.0; 5]).is_some(), "a step");
+    assert!(s.t.held());
+    let r = s.report();
+    assert!(
+        r.status.rate_ppm.is_some() && r.status.mode != Mode::Acquiring,
+        "{r:?}"
+    );
+    assert_eq!(r.lag_s, None, "{r:?}");
+}
