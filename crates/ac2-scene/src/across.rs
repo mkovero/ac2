@@ -38,7 +38,7 @@ pub enum Across {
 
 /// Why a rig seen only by its levels is never measured across: the daemon has no audio of
 /// it to average.
-pub const NO_AUDIO: &str = "no audio taken from it";
+pub const NO_AUDIO: &str = "no audio from it";
 
 /// The answer for rig `rig` (`inputs`: the stream's remote inputs). `None` for a rig the
 /// state does not hold.
@@ -124,8 +124,8 @@ pub fn across_text(a: &Across) -> String {
 /// uses: *clocks agree*, *CLOCKS NOT LOCKED +7.8 ppm*, *CLOCKS: CAN'T TELL*; a rig whose
 /// clock runs free and is followed reads as one thing, *TRACKED +7.5 ppm, its clock
 /// followed*; one seen by its levels alone in their words ([`state_words`], with how long
-/// a verdict can take) and says so (*· levels only*). `now`: the reporting daemon's wall
-/// time.
+/// a verdict can take): its answer, *no audio from it*, says the rest. `now`: the
+/// reporting daemon's wall time.
 pub fn clocks_words(r: &RemoteState, rig: RigId, now: Option<WallNs>) -> Option<String> {
     if let Some(x) = r.rigs.iter().find(|x| x.rig == rig) {
         let c = &x.clock;
@@ -140,7 +140,7 @@ pub fn clocks_words(r: &RemoteState, rig: RigId, now: Option<WallNs>) -> Option<
         });
     }
     let s = r.standing.iter().find(|s| s.rig == rig)?;
-    Some(format!("{} · levels only", state_words(s, now)))
+    Some(state_words(s, now))
 }
 
 /// The rigs to answer for, in the order they are listed: those the stream takes inputs

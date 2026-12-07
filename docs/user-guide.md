@@ -348,15 +348,14 @@ whether a measurement across it and this rig runs now:
 |---|---|
 | *measure across: yes* | a transfer function across the two rigs averages now on at least one input taken from the rig: the rig is *TRACKED* (*TRACKED +7.5 ppm, its clock followed*), or its clocks agree and an input is placed by capture time |
 | *measure across: wait · …* | the daemon gets there by itself, and what it waits for: *less than a minute of audio*, what the clock servo does (*clock servo: acquiring its clock*, *clock servo: not tracked yet*, *clock servo: stamps set aside*, …), *its inputs placed on arrival, not yet by capture time* |
-| *measure across: no · …* | not while this holds: *not followed* (the clocks not locked), *it runs 48 kHz, this rig 96 kHz*, *no audio taken from it* |
+| *measure across: no · …* | not while this holds: *not followed* (the clocks not locked), *it runs 48 kHz, this rig 96 kHz*, *no audio from it* |
 | *measure across: can't tell · …* | the daemon cannot tell the clocks, and what it lacks: *no link to ketunkolo*, *its capture stamps jumped; set aside*, … |
 
 The answer is about the rig, not about one measurement: a measurement stopped, or with its
 audio late, says so on its own pane. A rig the session takes no audio from is never
-measured across (*no · no audio taken from it*); its line still says what its always-on
+measured across (*no · no audio from it*); its line still says what its always-on
 levels make of the clocks, with how long a verdict can take where the daemon bounds it:
-*ketunkolo: measuring clocks… at most 7 min · levels only · measure across: no · no audio
-taken from it* (the minutes still to count toward a verdict, or what is left of the
+*ketunkolo: measuring clocks… at most 7 min · measure across: no · no audio from it* (the minutes still to count toward a verdict, or what is left of the
 ten-minute window filling; no figure where the report gives none). The same words head the
 tree's clock tag hover. Under each line, *details: hidden (Enter)*: **Enter** or **→** on it shows the facts
 behind the answer, **←** hides them; they are closed whenever the page opens anew. The details
@@ -380,8 +379,8 @@ the line says both (*1 ms set · 17 ms in force, the least that works*). On the 
 it are listed there and removed with **Delete** twice.
 
 `ac2 status` also names every paired rig under *RIGS*, with or without remote inputs or
-audio, in the page's line (*ketunkolo   clocks agree · levels only   measure across: no · no
-audio taken from it*); levels whose verdict disagrees with the audio's (*levels: clocks
+audio, in the page's line (*ketunkolo   clocks agree   measure across: no · no audio from
+it*); levels whose verdict disagrees with the audio's (*levels: clocks
 agree* beside *CLOCKS NOT LOCKED*) are flagged under the rig there too;
 `ac2 status -v` adds the details (*it runs +0.12 ppm against this rig over 60 s · marks for 5
 min 12 s · rule ±12.4 ppm over 40 s, ±8.3 ppm over 60 s, ±2.0 ppm over 10 min · marks
@@ -5638,12 +5637,12 @@ AUDIO     open · jack · 96 kHz · 256 samples
           link offset 15 ms
   out     6
   clock   one clock · drift +1.3 ppm over 2.0 s
-          +1 ppm vs system clock · system time corrected ±2.5 ms
+          ok · system time corrected
 
 RIGS
-! ac2 on ac2pi-0ab1c6   CLOCKS NOT LOCKED +7.8 ppm                link up, 3.2 Mbit/s
+! ac2 on ac2pi-0ab1c6   CLOCKS NOT LOCKED +7.8 ppm        measure across: no · not followed
 !                       in 1 streaming · 1 late in last hour · 0 slips
-  ac2 on ketunkolo      measuring clocks… · −0.69 ppm over 60 s   levels only · link up
+  ac2 on ketunkolo      measuring clocks… at most 8 min   measure across: no · no audio from it
 
 MEASUREMENTS
 ! Reference -> usb-behku   Clocks not locked: averaging stopped   meas from ac2 on ac2pi-0ab1c6

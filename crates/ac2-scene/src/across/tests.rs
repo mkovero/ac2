@@ -194,8 +194,8 @@ fn the_live_rig_reads_at_a_glance() {
     assert_eq!(
         rig_line(&r, KETUNKOLO, &i, Some(NOW)).as_deref(),
         Some(
-            "ketunkolo: measuring clocks… at most 7 min · levels only · measure across: no · \
-             no audio taken from it"
+            "ketunkolo: measuring clocks… at most 7 min · measure across: no · \
+             no audio from it"
         )
     );
     let details = rig_details(&r, PI, &i, &|_| Some("17:08".into()), Some(NOW));
@@ -395,13 +395,10 @@ fn a_levels_only_rig_says_its_verdict_and_no() {
         assert_eq!(across(&r, &i, KETUNKOLO), no(NO_AUDIO), "{rel:?}");
     }
     r.standing[k].clock.relation = PeerRelation::Measuring;
-    assert_eq!(
-        words(&r, Some(NOW)),
-        "measuring clocks… at most 7 min · levels only"
-    );
+    assert_eq!(words(&r, Some(NOW)), "measuring clocks… at most 7 min");
     // A count at its needed minutes: the verdict is due, no figure to give.
     r.standing[k].counting.as_mut().expect("counting").counted = 10;
-    assert_eq!(words(&r, Some(NOW)), "measuring clocks… · levels only");
+    assert_eq!(words(&r, Some(NOW)), "measuring clocks…");
     // The ten-minute window filling under the unwidened rule: what is left of it.
     r.standing[k].counting = None;
     r.standing[k].marks_since = Some(ago(200));
@@ -410,38 +407,32 @@ fn a_levels_only_rig_says_its_verdict_and_no() {
         slow: None,
         ..rule()
     });
-    assert_eq!(
-        words(&r, Some(NOW)),
-        "measuring clocks… at most 6 min 40 s · levels only"
-    );
+    assert_eq!(words(&r, Some(NOW)), "measuring clocks… at most 6 min 40 s");
     r.standing[k].rule = Some(CrossRule {
         strict: Some(StrictReason::AfterCantTell),
         slow: None,
         ..rule()
     });
-    assert_eq!(
-        words(&r, Some(NOW)),
-        "measuring clocks… at most 6 min 40 s · levels only"
-    );
+    assert_eq!(words(&r, Some(NOW)), "measuring clocks… at most 6 min 40 s");
     // The daemon's time not known, or behind the marks' start: no age, no figure.
-    assert_eq!(words(&r, None), "measuring clocks… · levels only");
+    assert_eq!(words(&r, None), "measuring clocks…");
     r.standing[k].marks_since = Some(WallNs(NOW.0 + 5_000_000_000));
-    assert_eq!(words(&r, Some(NOW)), "measuring clocks… · levels only");
+    assert_eq!(words(&r, Some(NOW)), "measuring clocks…");
     // Past a whole window with the rule still strict: the report says no more.
     r.standing[k].marks_since = Some(ago(700));
-    assert_eq!(words(&r, Some(NOW)), "measuring clocks… · levels only");
+    assert_eq!(words(&r, Some(NOW)), "measuring clocks…");
     // No rule in force: nothing bounds the wait.
     r.standing[k].rule = None;
     r.standing[k].marks_since = Some(ago(30));
-    assert_eq!(words(&r, Some(NOW)), "measuring clocks… · levels only");
+    assert_eq!(words(&r, Some(NOW)), "measuring clocks…");
     // A verdict reached: its words, no time.
     r.standing[k].clock.relation = PeerRelation::Agree;
-    assert_eq!(words(&r, Some(NOW)), "clocks agree · levels only");
+    assert_eq!(words(&r, Some(NOW)), "clocks agree");
     // A can't-tell says what it lacks among the details.
     r.standing[k].clock.relation = PeerRelation::CantTell {
         reason: CantTellReason::MarksKeepBreaking,
     };
-    assert_eq!(words(&r, Some(NOW)), "CLOCKS: CAN'T TELL · levels only");
+    assert_eq!(words(&r, Some(NOW)), "CLOCKS: CAN'T TELL");
     assert_eq!(
         rig_details(&r, KETUNKOLO, &i, &|_| None, Some(NOW))[0],
         "can't tell: its timing keeps breaking off"
