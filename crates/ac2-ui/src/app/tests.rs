@@ -135,3 +135,31 @@ fn a_tick_moves_every_pane_in_motion() {
         vec![PaneKind::Walk]
     );
 }
+
+#[test]
+fn a_daemon_on_this_computer_is_told_by_its_endpoint() {
+    use super::daemons::on_this_computer;
+    for here in [
+        "ipc:///run/user/1000/ac2/ctrl.sock",
+        "tcp://127.0.0.1:47820",
+        "tcp://127.1.2.3:47820",
+        "tcp://localhost:47820",
+        "tcp://[::1]:47820",
+        "tcp://0.0.0.0:47820",
+        "tcp://[::]:47820",
+        "tcp://[::ffff:127.0.0.1]:47820",
+        "tcp://[::ffff:0.0.0.0]:47820",
+        "tcp://*:47820",
+    ] {
+        assert!(on_this_computer(here), "{here}");
+    }
+    // Names and this computer's own network address are not looked up.
+    for there in [
+        "tcp://192.168.9.27:47820",
+        "tcp://[fe80::1]:47820",
+        "tcp://[::ffff:192.0.2.1]:47820",
+        "tcp://pupu.local:47820",
+    ] {
+        assert!(!on_this_computer(there), "{there}");
+    }
+}

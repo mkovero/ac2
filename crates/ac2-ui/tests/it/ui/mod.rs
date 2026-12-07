@@ -72,6 +72,7 @@ fn options() -> AppOptions {
         start: None,
         at_exit: None,
         local_at_start: false,
+        named_ctrl: None,
         ac2d: None,
         client_key: None,
         connect: None,

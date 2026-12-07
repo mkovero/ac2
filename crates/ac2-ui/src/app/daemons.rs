@@ -30,6 +30,9 @@ pub(super) struct Daemons {
     pub(super) smoke_failure: Option<String>,
     /// The `ac2d` to start in place of the one beside the app (`AppOptions::ac2d`).
     exe: Option<std::path::PathBuf>,
+    /// This computer's `ac2d` was started, or its start tried and failed, this run: the
+    /// launch start does not try again (a second try would only repeat the same error).
+    local_tried: bool,
 }
 
 /// An app dropped without closing its window (a test harness, a panic unwinding) still
@@ -129,25 +132,30 @@ impl App {
     }
 
     /// This computer's `ac2d` as the app starts, whatever rig it shows first, unless
-    /// Settings › Connection says not to start one or one was started for a rig already.
-    /// It belongs to no rig until one on this computer takes it ([`Self::start_local`]).
+    /// Settings › Connection says not to start one or a rig's start already tried. It
+    /// belongs to no rig until one on this computer takes it ([`Self::start_local`]).
     /// Which `ac2d` serves is the instance lock's to decide, and how it listens (this
     /// computer only, or the network) its own setting's.
     pub(super) fn start_at_launch(&mut self) {
         let prefs = self.state.prefs.daemon;
-        let started = self
-            .daemons
-            .children
-            .iter()
-            .any(|c| c.child.kind() == Kind::Local);
-        if !prefs.start_local || started {
+        if !prefs.start_local || std::mem::replace(&mut self.daemons.local_tried, true) {
             return;
         }
+        // An install with no `ac2d` beside the app (one that only reaches other computers'
+        // rigs) has nothing to start: said in the log, not at every launch.
+        let exe = match self.ac2d() {
+            Ok(p) if p.is_file() => p,
+            Ok(p) => {
+                tracing::info!("ac2-ui: no ac2d at {} to start", p.display());
+                return;
+            }
+            Err(e) => {
+                tracing::info!("ac2-ui: {e}");
+                return;
+            }
+        };
         let owned = prefs.stop_on_quit || spawn::stop_forced();
-        match self
-            .ac2d()
-            .and_then(|exe| spawn::spawn_local(&exe, None, owned))
-        {
+        match spawn::spawn_local(&exe, None, owned) {
             Ok(child) => self.daemons.children.push(Watched {
                 slot: None,
                 child,
@@ -155,6 +163,16 @@ impl App {
             }),
             Err(e) => self.local_failed(&e),
         }
+    }
+
+    /// The `ac2d` children the app watches: which, and the slot of the rig each was
+    /// started for (`None`: started as the app started, for no rig yet).
+    pub fn watched_daemons(&self) -> Vec<(Kind, Option<u32>)> {
+        self.daemons
+            .children
+            .iter()
+            .map(|c| (c.child.kind(), c.slot))
+            .collect()
     }
 
     /// This computer's `ac2d`, started for no rig, did not start: said once, the shown rig
@@ -189,11 +207,16 @@ impl App {
         backend: Option<BackendKind>,
     ) -> Result<Target, String> {
         let prefs = self.state.prefs.daemon;
+        // The one started at launch runs on the platform's backend: a backend asked for is
+        // started as asked, and meets that one at the instance lock like any running
+        // `ac2d` (refused once its device list says another backend).
         if prefs.start_local
+            && backend.is_none()
             && let Some(c) = self.daemons.unclaimed_local()
         {
             c.slot = Some(slot);
         } else if prefs.start_local {
+            self.daemons.local_tried = true;
             let exe = self.ac2d()?;
             let owned = prefs.stop_on_quit || spawn::stop_forced();
             let child = spawn::spawn_local(&exe, backend, owned)?;
@@ -453,4 +476,28 @@ fn holder_unread() -> String {
         "another ac2d is running for this user, but {} does not say where it listens",
         ac2_client::endpoint::endpoints_file().display()
     )
+}
+
+/// Whether `ctrl` is a daemon on this computer: a local socket, a loopback address (an
+/// IPv4 one mapped into IPv6 too), or the unspecified address (which a client reaches on
+/// this computer). Names and this computer's own network addresses are not resolved: a
+/// daemon named so counts as another computer's, and the `ac2d` started beside it finds
+/// that one holding the instance lock and exits before it opens any audio.
+pub(super) fn on_this_computer(ctrl: &str) -> bool {
+    use std::net::IpAddr;
+    if ctrl.starts_with("ipc://") {
+        return true;
+    }
+    let Some(rest) = ctrl.strip_prefix("tcp://") else {
+        return false;
+    };
+    let host = rest.rsplit_once(':').map_or(rest, |(h, _)| h);
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let local = |a: IpAddr| a.is_loopback() || a.is_unspecified();
+    host.eq_ignore_ascii_case("localhost")
+        || host == "*"
+        || host.parse::<IpAddr>().is_ok_and(|a| match a {
+            IpAddr::V6(v6) => local(a) || v6.to_ipv4_mapped().is_some_and(|m| local(m.into())),
+            IpAddr::V4(_) => local(a),
+        })
 }

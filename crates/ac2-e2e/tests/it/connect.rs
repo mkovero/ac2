@@ -75,6 +75,7 @@ fn the_simulated_rig_is_an_ac2d_the_app_starts() {
         start: None,
         at_exit: None,
         local_at_start: false,
+        named_ctrl: None,
         ac2d: Some(ac2d),
         theme: ThemeName::Dark,
         keymap: Keymap::default(),

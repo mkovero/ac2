@@ -31,6 +31,9 @@ pub struct AppOptions {
     /// Settings › Connection says to start one (`App::start_at_launch`); `false`: only a rig on
     /// this computer starts one (tests).
     pub local_at_start: bool,
+    /// The ctrl endpoint the command line named (`--remote`, `--ctrl`), whether or not a
+    /// link to it could be set up: one on this computer is its service's to start.
+    pub named_ctrl: Option<String>,
     /// The `ac2d` to start in place of the one beside the app: a test binary has none
     /// beside it. `None`: the one beside the app.
     pub ac2d: Option<std::path::PathBuf>,
@@ -309,7 +312,10 @@ impl App {
         // first and serve in its place. The simulated rig is a run for trying things out:
         // this computer's daemon would open its audio interface for nothing.
         let local_at_start = opts.local_at_start
-            && !opts.target.as_ref().is_some_and(on_this_computer)
+            && !opts
+                .named_ctrl
+                .as_deref()
+                .is_some_and(daemons::on_this_computer)
             && !matches!(opts.start, Some(Choice::Simulated));
         let conn = opts.target.and_then(|mut t| {
             t.config.received_bytes = Arc::clone(&health.received);
@@ -938,17 +944,6 @@ fn network_host(t: &Target) -> Option<String> {
             .trim_end_matches(']')
             .to_owned(),
     )
-}
-
-/// Whether `t` is a daemon on this computer: a local socket or a loopback address.
-fn on_this_computer(t: &Target) -> bool {
-    if t.config.endpoints.ctrl.starts_with("ipc://") {
-        return true;
-    }
-    network_host(t).is_some_and(|h| {
-        h.eq_ignore_ascii_case("localhost")
-            || h.parse::<std::net::IpAddr>().is_ok_and(|a| a.is_loopback())
-    })
 }
 
 fn dialog_error(d: &mut Option<ConnectDialog>, msg: String) {

@@ -72,7 +72,8 @@ struct Args {
     #[arg(long, value_enum)]
     theme: Option<ThemeArg>,
     /// Open the connect dialog (this computer, the simulated rig, or a rig found on the
-    /// network) instead of connecting at start.
+    /// network) instead of connecting at start. This computer's ac2d is still started
+    /// (Settings › Connection), as at every start of the app.
     #[arg(long, conflicts_with_all = ["remote", "ctrl", "backend"])]
     connect: bool,
     /// Do not browse the network for rigs in the connect dialog.
@@ -246,6 +247,11 @@ fn main() -> ExitCode {
         // The app provokes this computer's ac2d whatever it shows first; the daemon's own
         // setting says whether it listens beyond this computer.
         local_at_start: true,
+        named_ctrl: args
+            .remote
+            .as_ref()
+            .map(|r| Endpoints::remote(r).ctrl)
+            .or_else(|| args.ctrl.clone()),
         ac2d: None,
         at_exit: Some(at_exit.clone()),
         theme,
