@@ -346,14 +346,19 @@ whether a measurement across it and this rig runs now:
 
 | line ends | when |
 |---|---|
-| *measure across: yes* | the daemon runs a measurement across the two rigs: the rig is *TRACKED* (*TRACKED +7.5 ppm, its clock followed*), or its clocks agree with every input placed by capture time |
-| *measure across: wait · at most 7 min* | a verdict is on its way and the daemon says how long it can take: the levels counting minutes toward a verdict, or their ten-minute window filling |
-| *measure across: wait · …* | a verdict is on its way, no time known: *less than a minute of audio*, *the clock servo acquiring its clock*, *the clock servo deciding whether to follow it*, *its inputs placed on arrival, not yet by capture time*, *held until the ten-minute window reads within for a whole window*, or a *can't tell* that clears by itself (stamps set aside, the clock servo at its limit, the clocks agreeing again, audio placed again) |
-| *measure across: no · …* | not while this holds, and why: *not followed*, *it runs 48 kHz, this rig 96 kHz*, *can't tell: …* (the link down, no marks, …) |
+| *measure across: yes* | a transfer function across the two rigs averages now on at least one input taken from the rig: the rig is *TRACKED* (*TRACKED +7.5 ppm, its clock followed*), or its clocks agree and an input is placed by capture time |
+| *measure across: wait · …* | the daemon gets there by itself, and what it waits for: *less than a minute of audio*, what the clock servo does (*clock servo: acquiring its clock*, *clock servo: not tracked yet*, *clock servo: stamps set aside*, …), *its inputs placed on arrival, not yet by capture time* |
+| *measure across: no · …* | not while this holds: *not followed* (the clocks not locked), *it runs 48 kHz, this rig 96 kHz*, *no audio taken from it* |
+| *measure across: can't tell · …* | the daemon cannot tell the clocks, and what it lacks: *no link to ketunkolo*, *its capture stamps jumped; set aside*, … |
 
-It never says yes where a transfer function across the rigs would stop or say *can't tell*.
-A rig the session takes no audio from answers from its always-on levels and says *levels
-only*. Under each line, *details: hidden (Enter)*: **Enter** or **→** on it shows the facts
+The answer is about the rig, not about one measurement: a measurement stopped, or with its
+audio late, says so on its own pane. A rig the session takes no audio from is never
+measured across (*no · no audio taken from it*); its line still says what its always-on
+levels make of the clocks, with how long a verdict can take where the daemon bounds it:
+*ketunkolo: measuring clocks… at most 7 min · levels only · measure across: no · no audio
+taken from it* (the minutes still to count toward a verdict, or what is left of the
+ten-minute window filling; no figure where the report gives none). The same words head the
+tree's clock tag hover. Under each line, *details: hidden (Enter)*: **Enter** or **→** on it shows the facts
 behind the answer, **←** hides them; they are closed whenever the page opens anew. The details
 hold each fact once: each input from the rig (*in 2: streaming, by capture time · 0 late in
 the last hour · 0 slips*), the evidence behind the clocks' verdict, the clock servo of a
@@ -375,7 +380,9 @@ the line says both (*1 ms set · 17 ms in force, the least that works*). On the 
 it are listed there and removed with **Delete** twice.
 
 `ac2 status` also names every paired rig under *RIGS*, with or without remote inputs or
-audio, in the page's line (*ketunkolo   clocks agree · levels only   measure across: yes*);
+audio, in the page's line (*ketunkolo   clocks agree · levels only   measure across: no · no
+audio taken from it*); levels whose verdict disagrees with the audio's (*levels: clocks
+agree* beside *CLOCKS NOT LOCKED*) are flagged under the rig there too;
 `ac2 status -v` adds the details (*it runs +0.12 ppm against this rig over 60 s · marks for 5
 min 12 s · rule ±12.4 ppm over 40 s, ±8.3 ppm over 60 s, ±2.0 ppm over 10 min · marks
 scatter ±100 µs · 96 kHz, 3 inputs · link up*); the app's hover on a clock tag resting on
@@ -642,7 +649,8 @@ reason it is not (*system time not corrected (unsynchronised)*, *system time not
 this OS*, *capture stamps moving too often to be watched*). Under it, *details: hidden
 (Enter)*: **Enter** or **→** shows what its daemon measures and what its OS says, nothing
 more, **←** hides it; closed whenever the page opens anew:
-*sample clock +6 ppm against the system clock*, *system time OS bound ±3.0 ms*, the
+*sample clock +6 ppm against the system clock over the last 60 s*, *system time OS bound
+±3.0 ms*, the
 capture stamps and what a power cut does (below).
 
 - **+6 ppm against the system clock** — the rig's audio device clock against its computer's
@@ -692,18 +700,19 @@ rig's line says: *board clock agrees · Leq windows carry across a power cut*). 
 until the network syncs it, so the windows carry only when the time before the cut and the
 new boot's rest on the same clock:
 
-- *system time corrected, board clock agrees · Leq windows carry across a power cut* —
+- *board clock agrees · Leq windows carry across a power cut* (time corrected) —
   corrected over the network, and the battery-backed board clock (the RTC) vouches for it
   (below). The rows rest on
   both, so a power cut is a known gap whether the next boot starts on the RTC's time or is
   synchronised before the meter starts;
-- *corrected, no RTC* (or *RTC time invalid*, *RTC off by 180 s*, *RTC not read*) *· Leq
-  windows start over after a cut unless corrected first* — the next boot starts on a
+- *no RTC* (or *RTC time invalid*, *RTC off by 180 s*, *RTC not read*) *· Leq
+  windows start over after a cut unless corrected first* (time corrected) — the next boot starts on a
   clock nothing tied to this one, so the windows carry only when the network syncs it
   before the meter starts;
-- *system time not stated by this OS · Leq windows carry across a power cut* — macOS and
+- *Leq windows carry across a power cut* (system time not stated by this OS) — macOS and
   Windows, which keep their clock by network time and an RTC without saying so;
-- *RTC (not corrected) · Leq windows carry across a power cut unless corrected first* —
+- *time from the RTC · Leq windows carry across a power cut unless corrected first* (time
+  not corrected) —
   a meter without network: the time is not corrected, but the kernel set it from the RTC
   at boot, that clock's time reads (its chip says it kept the time) and the RTC vouches for
   it. A power cut is then a known gap: the long windows keep what was logged before it,
@@ -711,11 +720,12 @@ new boot's rest on the same clock:
   the network syncs the next boot's clock before the meter starts, the time service may
   have stepped the clock and rewritten the RTC from it, so the RTC that kept the time
   across the cut is gone and the windows start over;
-- *time not trusted: …* — not corrected and the RTC does not vouch for it, and why:
-  *no RTC, not corrected*, *RTC time invalid* (its chip lost power in the power cut: a new
+- *no RTC*, *RTC time invalid*, *RTC and system time disagree by 3600 s* or *RTC not
+  read*, each with the time not corrected — the RTC does not vouch for it:
+  *RTC time invalid* (its chip lost power in the power cut: a new
   battery; or it stopped reading during the boot, below), *RTC and system time disagree by
   3600 s* (also right after the clock was set by hand or over the network: the RTC is read
-  again at once, and a clock set together with it is trusted again), or *not corrected*. Each
+  again at once, and a clock set together with it is trusted again). Each
   ends *Leq windows start over after a power cut*: after a power cut the windows hold only what
   was measured since, and a band meter's day and night limits read *can't tell*. The RTC
   is read every minute, so a fixed clock is trusted again within one.
@@ -750,7 +760,9 @@ windows start over.
 `ac2 status` prints the rig's line under *AUDIO* (*ok · system time corrected*); `-v` adds
 the details as `sample clock`, `system time OS bound` and capture stamps lines, and a `time`
 line under the rig's name (what a power cut does), which the short form prints too whenever
-the time is not from a corrected clock.
+the time is not from a corrected clock. With no audio open there is no *AUDIO* clock line,
+and the `time` line says the rig's line first. The app's hover on the rig's line says what
+the meters' wall times rest on.
 
 - **A** on a refused key, then a name and its role (`tablet viewer`, `laptop operator`),
   authorizes it; the client connects on its next retry.
