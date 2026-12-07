@@ -53,17 +53,13 @@ async fn slow_status_shows_the_clock_domain_and_the_drift() {
         before.contains("\n  clock   one clock · drift not measured yet (needs a stimulus)\n"),
         "{before}"
     );
-    // A stream just opened has no minute of stamps: no figure for its sample clock yet, and
-    // the system time is named on the clock row's continuation.
+    // The plain status says this rig's clock in one line on the clock row's continuation:
+    // the system time is named there (the sample clock's figure is in `-v`).
     let clocks = before
         .lines()
         .skip_while(|l| !l.starts_with("  clock "))
         .nth(1)
         .unwrap_or_else(|| panic!("no line after the clock row in\n{before}"));
-    assert!(
-        clocks.trim_start().starts_with("sample clock measuring…"),
-        "{before}"
-    );
     assert!(clocks.contains("system time "), "{before}");
 
     let lease = c
