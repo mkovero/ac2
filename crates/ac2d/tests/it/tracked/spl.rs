@@ -158,10 +158,12 @@ impl Meter {
             "{measured} s of {elapsed} s, {gap_s} s never arrived, {lost} blocks lost to overload"
         );
         if exact {
-            let allowed = (2400 + late * u64::from(BLOCK)) as f32 / FS as f32;
+            // Blocks this daemon reports lost to overload may be among those the recording
+            // marks: the claim is exact only as far as the daemon itself lost nothing.
+            let allowed = (2400 + late * u64::from(BLOCK)) as f32 / FS as f32 + lost_s;
             assert!(
                 gap_s <= allowed,
-                "{gap_s} s never arrived with {late} frames late"
+                "{gap_s} s never arrived with {late} frames late, {lost} blocks lost to overload"
             );
         }
         assert!(
