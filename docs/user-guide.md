@@ -36,15 +36,21 @@ see the same measurements. Locally the daemon is reachable only by your user: it
 lie in a folder only you may enter (your runtime directory on Linux and macOS,
 `%LOCALAPPDATA%\ac2\run` on Windows). Across the network it requires pairing ([install.md](install.md#remote-use-foh--stage)).
 
-**The app starts the daemon.** Started with no arguments, `ac2-ui` connects to this
-computer's `ac2d`, starting it first when none is running: always the `ac2d` installed beside
-the app, never another one on `PATH`. One `ac2d` runs per user; a second one (started by the
-app, `ac2 daemon start` or the user service) finds the first and exits, and the app connects
-to the one running. The app stops the `ac2d` it started when it quits; one started otherwise
-keeps running (both are [Settings › Connection](#connection) rows). `ac2-ui --remote <host>`
-and `--ctrl` / `--data` only connect, never start anything; `--backend NAME` starts
-`ac2d --backend NAME` (and refuses a running `ac2d` on another backend), `--backend fake` the
-simulated rig; `--connect` opens the connect dialog first. When the daemon cannot start, the
+**The app starts the daemon.** Whenever it starts, `ac2-ui` starts this computer's `ac2d`,
+whatever rig it shows first: always the `ac2d` installed beside the app, never another one on
+`PATH`. Started with no arguments it also connects to it. One `ac2d` runs per user; a second
+one (started by the app, `ac2 daemon start` or the user service) finds the first and exits
+quietly, and the app connects to the one running. Whether that daemon listens only on this
+computer or on the network too is the daemon's own setting (this computer only unless
+changed); the app passes nothing. The app stops the `ac2d` it started when it quits; one
+started otherwise keeps running (both are [Settings › Connection](#connection) rows).
+`ac2-ui --remote <host>` and `--ctrl` / `--data` connect to that daemon, and this computer's
+`ac2d` is started beside it without being added to the rigs; when they name this computer
+itself (`--remote 127.0.0.1`, an `ipc://` endpoint) nothing is started: that daemon is its
+service's to run, with its own arguments. `--backend NAME` starts `ac2d --backend NAME` (and
+refuses a running `ac2d` on another backend), `--backend fake` the simulated rig (which starts
+no other `ac2d`: it is for trying things out); `--connect` opens the connect dialog first.
+When the daemon cannot start, the
 connect dialog opens saying why and where its log is; one that stops while the app runs
 says so with its exit code and log, and the app keeps trying to reconnect rather than start
 another.
@@ -537,9 +543,9 @@ The page names the rig shown (`Rig: pupu`) and its daemon, and *Connect a rig…
 another ([Many rigs in one window](#many-rigs-in-one-window)). Two rows say how the app
 treats this computer's `ac2d` (**←/→** or **Enter** toggles; this app's, in `ui.toml`):
 
-- *Start ac2d when none is running* (on): reaching this computer starts the `ac2d`
-  installed beside the app when none answers. Off, the app only connects, for a host whose
-  daemon runs as a service.
+- *Start ac2d when none is running* (on): the app starts the `ac2d` installed beside it as
+  it starts, whatever rig it shows first, and a rig on this computer added later uses that
+  one. Off, the app only connects, for a host whose daemon runs as a service.
 - *Stop ac2d when the app quits* (on): the `ac2d` this app started stops in order (stimulus
   faded, autosave written) when the app quits or closes that rig; one started otherwise
   keeps running. Off, the app starts `ac2d` to outlive it. A change applies from the next
