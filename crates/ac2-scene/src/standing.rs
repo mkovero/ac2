@@ -152,7 +152,7 @@ pub fn count(s: &StandingRig) -> Option<String> {
 }
 
 /// The cross-rate rule the marks are judged by now: *rule ±6.6 ppm over 40 s, ±4.4 ppm over
-/// 60 s, ±2.0 ppm over 10 min · stamps scatter ±38 µs*; while the unwidened rule is in force,
+/// 60 s, ±2.0 ppm over 10 min · marks scatter ±38 µs*; while the unwidened rule is in force,
 /// why; while the ten-minute window holds the relation not locked, since when, read at the
 /// reporting daemon's wall time `now` (`None`: the hold without its age).
 pub fn rule(r: &CrossRule, now: Option<WallNs>) -> String {
@@ -172,25 +172,31 @@ pub fn rule(r: &CrossRule, now: Option<WallNs>) -> String {
         .to_owned()
     }));
     parts.extend(r.slow_held.map(|since| slow_held_text(r.slow, since, now)));
-    parts.push(spread_text(r.spread));
+    parts.push(spread_text("marks", r.spread));
     parts.join(" · ")
 }
 
 /// The ten-minute window holding the relation not locked: *10 min window read beyond ±2.0
-/// ppm: not locked held for 3 min 20 s, until it reads within for a whole window*. The
-/// window's own bound where it counts; the hold is judged at 2 ppm.
+/// ppm: not locked held for 3 min 20 s, until it reads within for a whole window*, the
+/// window's span and bound as the rule states them. With no such window in the rule the
+/// hold is said without figures, which would be invented. The age only where the daemon's
+/// time `now` is known and not before the hold began (two clocks' readings, which a step
+/// can put out of order).
 fn slow_held_text(slow: Option<WindowBound>, since: WallNs, now: Option<WallNs>) -> String {
-    let (span, bound) = slow.map_or((600.0, LINE_BOUND_PPM), |w| (w.span.0, w.bound_ppm));
-    let held = now.map_or_else(String::new, |n| {
-        let secs = n.0.saturating_sub(since.0) / 1_000_000_000;
-        format!(" for {}", whole_seconds(secs))
-    });
-    format!(
-        "{} window read beyond ±{} ppm: not locked held{held}, until it reads within for a \
-         whole window",
-        span_text(span),
-        format::fixed(bound, 1)
-    )
+    let held = now
+        .filter(|n| n.0 >= since.0)
+        .map_or_else(String::new, |n| {
+            format!(" for {}", whole_seconds((n.0 - since.0) / 1_000_000_000))
+        });
+    let tail = format!("not locked held{held}, until it reads within for a whole window");
+    match slow {
+        Some(w) => format!(
+            "{} window read beyond ±{} ppm: {tail}",
+            span_text(w.span.0),
+            format::fixed(w.bound_ppm, 1)
+        ),
+        None => format!("the ten-minute window read beyond its bound: {tail}"),
+    }
 }
 
 /// *±4.4 ppm over 60 s*, *±2.0 ppm over 10 min*.
@@ -211,26 +217,35 @@ fn span_text(span: f64) -> String {
     }
 }
 
-/// How far a stream's or a relation's stamps scatter about their line, in the words every
-/// stamp line uses: *stamps scatter ±38 µs*. A spread not yet measured, or held at the
-/// ceiling because the stamps scatter past what latency scatter reaches, says so beside the
-/// figure taken, which is what a move or a step is told against.
-pub fn spread_text(s: StampSpread) -> String {
-    let us = |s: f64| format::fixed(s * 1e6, 0);
+/// How far `subject` scatters about its line, in the words every stamp line uses: *marks
+/// scatter ±38 µs*; an empty subject where the line's own prefix names it (*capture stamps:
+/// scatter ±38 µs*). A spread not yet measured, or held at the ceiling because the stamps
+/// scatter past what latency scatter reaches, says so beside the figure taken, which is
+/// what a move or a step is told against.
+pub fn spread_text(subject: &str, s: StampSpread) -> String {
+    let head = if subject.is_empty() {
+        "scatter".to_owned()
+    } else {
+        format!("{subject} scatter")
+    };
     match s {
         StampSpread::NotMeasured { taken } => {
-            format!(
-                "stamps' scatter not measured yet, taken as ±{} µs",
-                us(taken.0)
-            )
+            format!("{head} not measured yet, taken as ±{}", stamp_time(taken.0))
         }
-        StampSpread::Measured { spread } => format!("stamps scatter ±{} µs", us(spread.0)),
+        StampSpread::Measured { spread } => format!("{head} ±{}", stamp_time(spread.0)),
         StampSpread::AtCeiling { held, scatter } => format!(
-            "stamps scatter ±{} µs, past the ceiling: taken as ±{} µs",
-            us(scatter.0),
-            us(held.0)
+            "{head} ±{}, past the ceiling: taken as ±{}",
+            stamp_time(scatter.0),
+            stamp_time(held.0)
         ),
     }
+}
+
+/// A stamp figure (a spread, a bound, a lag, all stated to the microsecond) in whole µs:
+/// *38 µs*, *1250 µs*. One unit for all of them, so a bound reads against the spread it
+/// is figured from.
+pub fn stamp_time(s: f64) -> String {
+    format!("{} µs", format::fixed(s.abs() * 1e6, 0))
 }
 
 /// How long marks have come, at the reporting daemon's wall time `now`.
@@ -501,12 +516,12 @@ mod tests {
     }
 
     /// The rule in force in each regime: widened while the ten-minute window counts, else
-    /// the plain rule and why; the stamps' scatter in each of its states.
+    /// the plain rule and why; the marks' scatter in each of its states.
     #[test]
     fn the_rule_reads_in_each_regime() {
         assert_eq!(
             rule(&widened(), None),
-            "rule ±12.4 ppm over 40 s, ±8.3 ppm over 60 s, ±2.0 ppm over 10 min · stamps \
+            "rule ±12.4 ppm over 40 s, ±8.3 ppm over 60 s, ±2.0 ppm over 10 min · marks \
              scatter ±100 µs"
         );
         let plain = |strict, spread| CrossRule {
@@ -534,7 +549,7 @@ mod tests {
                 None
             ),
             "rule ±3.0 ppm over 40 s, ±2.0 ppm over 60 s · plain rule until ten minutes of \
-             marks · stamps' scatter not measured yet, taken as ±150 µs"
+             marks · marks scatter not measured yet, taken as ±150 µs"
         );
         assert_eq!(
             rule(
@@ -548,7 +563,7 @@ mod tests {
                 None
             ),
             "rule ±3.0 ppm over 40 s, ±2.0 ppm over 60 s · plain rule for ten minutes after \
-             the clocks could not be read · stamps scatter ±420 µs, past the ceiling: taken as ±300 µs"
+             the clocks could not be read · marks scatter ±420 µs, past the ceiling: taken as ±300 µs"
         );
         // In the status line after the marks' age.
         let mut r = rig(RemoteLink::Up, PeerRelation::Agree, Some(0.12));
@@ -557,7 +572,7 @@ mod tests {
             one(&r),
             "from levels ketunkolo · clocks agree · ketunkolo runs +0.12 ppm against this rig \
              over 60 s · marks for 5 min 12 s · rule ±12.4 ppm over 40 s, ±8.3 ppm over 60 s, \
-             ±2.0 ppm over 10 min · stamps scatter ±100 µs · 96 kHz, 3 inputs · link up"
+             ±2.0 ppm over 10 min · marks scatter ±100 µs · 96 kHz, 3 inputs · link up"
         );
     }
 
@@ -571,8 +586,21 @@ mod tests {
             rule(&r, Some(WallNs(1_200_000_000_000))),
             "rule ±12.4 ppm over 40 s, ±8.3 ppm over 60 s, ±2.0 ppm over 10 min · 10 min window \
              read beyond ±2.0 ppm: not locked held for 3 min 20 s, until it reads within for a \
-             whole window · stamps scatter ±100 µs"
+             whole window · marks scatter ±100 µs"
         );
-        assert!(rule(&r, None).contains("not locked held, until it reads within"));
+        // The daemon's time unknown, or before the hold began: no age.
+        let no_age = "10 min window read beyond ±2.0 ppm: not locked held, until it reads within \
+                      for a whole window";
+        assert!(rule(&r, None).contains(no_age), "{}", rule(&r, None));
+        let early = rule(&r, Some(WallNs(999_000_000_000)));
+        assert!(early.contains(no_age), "{early}");
+        // No ten-minute window in the rule: the hold without figures.
+        r.slow = None;
+        assert_eq!(
+            rule(&r, Some(WallNs(1_200_000_000_000))),
+            "rule ±12.4 ppm over 40 s, ±8.3 ppm over 60 s · the ten-minute window read beyond \
+             its bound: not locked held for 3 min 20 s, until it reads within for a whole window \
+             · marks scatter ±100 µs"
+        );
     }
 }

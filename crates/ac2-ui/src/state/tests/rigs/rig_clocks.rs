@@ -89,8 +89,8 @@ fn the_connection_page_says_each_rigs_clock() {
         t.st.clock_lines(),
         vec![
             "clock: measuring… · system time corrected, OS bound ±0.5 ms".to_string(),
-            "capture stamps: stamps scatter ±38 µs · moves told beyond ±250 µs · no moves since \
-             the stream opened"
+            "capture stamps: scatter ±38 µs · moves told beyond ±250 µs · no moves since the \
+             stream opened"
                 .to_string()
         ]
     );

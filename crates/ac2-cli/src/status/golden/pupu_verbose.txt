@@ -39,7 +39,7 @@ RIGS
                         marks for 15 min 58 s
                         rule ±3.0 ppm over 40 s, ±2.0 ppm over 60 s
                         plain rule until ten minutes of marks
-                        stamps' scatter not measured yet, taken as ±150 µs
+                        marks scatter not measured yet, taken as ±150 µs
                         96 kHz, 8 inputs
                         link up
                         from the rigs' level frames

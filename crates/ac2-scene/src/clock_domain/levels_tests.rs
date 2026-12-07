@@ -236,7 +236,7 @@ fn levels_not_locked_say_the_rule_and_the_slow_windows_hold() {
             "ketunkolo runs +3.1 ppm against pupu over 60 s · marks for 5 min 12 s · rule \
              ±12.4 ppm over 40 s, ±8.3 ppm over 60 s, ±2.0 ppm over 10 min · 10 min window read \
              beyond ±2.0 ppm: not locked held for 3 min 20 s, until it reads within for a whole \
-             window · stamps scatter ±100 µs · {LEVELS}"
+             window · marks scatter ±100 µs · {LEVELS}"
         )
     );
 }

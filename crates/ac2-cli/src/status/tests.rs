@@ -391,6 +391,36 @@ fn pupu_verbose_adds_identifiers_and_the_long_words() {
     assert_eq!(t, PUPU_VERBOSE);
 }
 
+/// A watched capture stream: `-v` adds its stamps' line under the clock's, the short page
+/// leaves it out.
+#[test]
+fn the_capture_stamps_line_is_verbose_only() {
+    let mut st = pupu();
+    st.clocks.stamp_watch = ac2_proto::samples::clocks().stamp_watch;
+    assert!(st.clocks.stamp_watch.is_some());
+    let clock_row = |t: &str| -> Vec<String> {
+        t.lines()
+            .skip_while(|l| !l.starts_with("  clock"))
+            .take_while(|l| !l.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    let t = page("pupu", &st, true);
+    assert_eq!(
+        clock_row(&t),
+        PUPU_STAMPS_CLOCK.lines().collect::<Vec<_>>(),
+        "{t}"
+    );
+    assert!(!page("pupu", &st, false).contains("capture stamps"));
+}
+
+const PUPU_STAMPS_CLOCK: &str = "  clock   one clock · drift +1.3 ppm over 2.0 s
+          one callback for input and output
+          sample clock +1 ppm against the system clock (last minute)
+          system time corrected, OS bound ±2.5 ms
+          capture stamps: scatter ±38 µs · moves told beyond ±250 µs · 1 move since the stream \
+opened, the last at sample 3456000: −1.33 ms and stayed (the capture path's delay fell)";
+
 const PUPU: &str = include_str!("golden/pupu.txt");
 const PUPU_VERBOSE: &str = include_str!("golden/pupu_verbose.txt");
 
