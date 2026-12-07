@@ -836,10 +836,10 @@ fn logs_of_the_version_before_are_kept_whole_and_the_meter_logs_anew() {
     assert_eq!(listed.kind, StateFile::SplLog, "{listed:?}");
     // The band log rides with its SPL log: set aside beside it, named in its entry.
     let band_name = bands.rsplit('/').next().expect("a file name");
+    // Other files of the log (a clock mark) may be named before it.
     assert!(
-        listed
-            .reason
-            .contains(&format!("set aside: {band_name} as ")),
+        listed.reason.contains("set aside: ")
+            && listed.reason.contains(&format!("{band_name} as ")),
         "{listed:?}"
     );
     for (file, was) in &old {
