@@ -309,8 +309,6 @@ fn a_paired_rig_gone_silent_has_no_clock_tag() {
     to(&mut t, PUPU, ConnEvent::Mirror(std::sync::Arc::new(m)));
     assert!(matches!(pupu(&t).conn, ConnState::Connected { .. }));
     let h = headings(&t);
-    assert_eq!(h[0].0, "test rig / 48 kHz");
-    assert!(!h[1].0.contains("AGREE"), "{}", h[1].0);
-    assert!(h.iter().all(|(_, tip)| !tip.contains("AGREE")), "{h:?}");
-    assert!(!h[1].1.contains("clock"), "{}", h[1].1);
+    assert_eq!(h[0], ("test rig / 48 kHz".into(), "The rig shown".into()));
+    assert_eq!(h[1], ("pupu / 48 kHz".into(), "Paired rig".into()));
 }

@@ -296,3 +296,36 @@ fn a_lost_rig_shown_shows_nothing_from_its_levels() {
     assert_eq!(h[1].0, "pupu / paired · not connected");
     assert!(!h[1].1.contains("clock"), "{}", h[1].1);
 }
+
+/// The rig shown's daemon stopped answering with the socket up: its standing entry is what
+/// it heard then, so neither the rate nor the link it heard shows on the paired heading.
+#[test]
+fn a_silent_rig_shown_shows_nothing_from_its_levels() {
+    let mut t = pupu_not_held(Some(up(PeerRelation::Agree, Some(0.12))));
+    let h = headings(&t);
+    assert_eq!(h[1].0, "pupu / 48 kHz AGREE");
+    assert_eq!(
+        h[1].1,
+        "Paired rig\nNot connected: add it from the rig drop-down\n\
+         AGREE: clocks agree with test rig within 2 ppm (+0.12 ppm over 60 s)"
+    );
+
+    // The rig shown's last keepalive a minute ago, the link still up.
+    let mut m = (**t.st.rig.mirror.as_ref().expect("the shown rig's mirror")).clone();
+    let now = std::time::Instant::now();
+    m.last_ka = Some(
+        now.checked_sub(std::time::Duration::from_secs(60))
+            .unwrap_or(now),
+    );
+    t.conn(ConnEvent::Mirror(std::sync::Arc::new(m)));
+    assert!(matches!(t.st.rig.conn, ConnState::Connected { .. }));
+    let h = headings(&t);
+    assert_eq!(h[0], ("test rig / 48 kHz".into(), "The rig shown".into()));
+    assert_eq!(
+        h[1],
+        (
+            "pupu / paired · not connected".into(),
+            "Paired rig\nNot connected: add it from the rig drop-down".into()
+        )
+    );
+}
