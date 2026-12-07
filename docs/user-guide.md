@@ -45,12 +45,16 @@ computer or on the network too is the daemon's own setting (this computer only u
 changed); the app passes nothing. The app stops the `ac2d` it started when it quits; one
 started otherwise keeps running (both are [Settings › Connection](#connection) rows).
 `ac2-ui --remote <host>` and `--ctrl` / `--data` connect to that daemon, and this computer's
-`ac2d` is started beside it without being added to the rigs; when they name this computer
-itself (`--remote 127.0.0.1`, an `ipc://` endpoint) nothing is started: that daemon is its
-service's to run, with its own arguments. `--backend NAME` starts `ac2d --backend NAME` (and
-refuses a running `ac2d` on another backend), `--backend fake` the simulated rig (which starts
-no other `ac2d`: it is for trying things out); `--connect` opens the connect dialog first.
-When the daemon cannot start, the
+`ac2d` is started beside it without being added to the rigs. When they name this computer
+itself (a loopback address such as `127.0.0.1`, the unspecified `0.0.0.0` / `::`, an `ipc://`
+endpoint) nothing is started: that daemon is its service's to run, with its own arguments.
+Host names and this computer's own network address are not looked up: the `ac2d` started
+then finds the running one and exits before opening any audio. An installation with no `ac2d`
+beside the app starts none and says so only in its log. `--backend NAME` starts
+`ac2d --backend NAME` (and refuses a running `ac2d` on another backend), `--backend fake` the
+simulated rig (which starts no other `ac2d`: it is for trying things out). `--connect` opens
+the connect dialog first; this computer's `ac2d` is still started, as at every start of the
+app. When the daemon cannot start, the
 connect dialog opens saying why and where its log is; one that stops while the app runs
 says so with its exit code and log, and the app keeps trying to reconnect rather than start
 another.
