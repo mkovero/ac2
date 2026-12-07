@@ -29,11 +29,14 @@ impl AppState {
     /// held twice for a moment (before the duplicate is closed) is one rig.
     pub fn system_time_note(&self, now: Instant) -> Option<Note> {
         let mut seen = std::collections::BTreeSet::new();
+        // Read first, then one per rig: of two copies only one may be answering, and that
+        // one is the rig's reading whichever copy it is.
         let read: Vec<(String, &SystemClock)> = self
             .rigs_in_order()
             .into_iter()
-            .filter(|r| r.duplicate.is_none() && seen.insert(r.id))
-            .filter_map(|r| Some((self.rig_label(r), self.system_time(r, now)?)))
+            .filter_map(|r| Some((r.id, self.rig_name(r.id), self.system_time(r, now)?)))
+            .filter(|(id, ..)| seen.insert(*id))
+            .map(|(_, name, system)| (name, system))
             .collect();
         ac2_scene::system_time::bar_note(read.iter().map(|(n, s)| (n.as_str(), *s)))
     }

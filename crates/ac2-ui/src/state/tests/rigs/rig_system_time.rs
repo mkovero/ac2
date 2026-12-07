@@ -195,4 +195,19 @@ fn a_rig_held_twice_is_named_once() {
         note(&t).map(|n| n.1),
         Some("pupu's system time unsynchronised".to_owned())
     );
+    // The first copy's link drops: the copies still answering are the rig's reading.
+    to(
+        &mut t,
+        PUPU,
+        ConnEvent::Failed {
+            target: "pupu".into(),
+            error: "refused".into(),
+            down: ac2_scene::chrome::RigDown::Unreachable,
+            retry_in: Duration::from_secs(2),
+        },
+    );
+    assert_eq!(
+        note(&t).map(|n| n.1),
+        Some("pupu's system time unsynchronised".to_owned())
+    );
 }

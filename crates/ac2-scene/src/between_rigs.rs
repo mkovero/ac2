@@ -203,8 +203,8 @@ fn who(r: &RemoteState, rig: RigId) -> String {
         .map_or_else(|| "this rig".to_owned(), |(_, n)| n.clone())
 }
 
-/// Why the relation with rig `other` cannot be told: *ketunkolo's system clock is not
-/// synced*, …
+/// Why the relation with rig `other` cannot be told: *ketunkolo's system time
+/// unsynchronised*, …
 pub fn cant_tell_why(r: &RemoteState, other: &str, reason: &CantTellReason) -> String {
     match reason {
         CantTellReason::NoAudio => "no audio".to_owned(),
