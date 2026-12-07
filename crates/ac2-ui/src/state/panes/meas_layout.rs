@@ -694,9 +694,15 @@ impl AppState {
         let focus = kept
             .or_else(|| {
                 let o = owner.as_ref()?.id;
+                // Each daemon numbers its own measurements: another rig's pane can lead
+                // one of the owner's id that is not the owner.
                 order
                     .iter()
-                    .find(|id| views.get(*id).is_some_and(|v: &View| v.meas == Some(o)))
+                    .find(|id| {
+                        views
+                            .get(*id)
+                            .is_some_and(|v: &View| v.rig == PaneRig::Active && v.meas == Some(o))
+                    })
                     .copied()
             })
             .unwrap_or(order[0]);

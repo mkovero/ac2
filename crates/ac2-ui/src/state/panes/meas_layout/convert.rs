@@ -298,4 +298,48 @@ mod tests {
         );
         assert_eq!(ui_view(&p, RigId(1)), v);
     }
+
+    /// A stored pane led by another rig keeps that rig as its lead when read and written
+    /// back, its entries in their order, whether its first entry is a group or a single
+    /// curve: the first entry names the lead's rig, and the view writes the lead first.
+    #[test]
+    fn a_pane_led_by_another_rig_reads_back_to_the_same_entries() {
+        let pupu = wire::RigRef::Rig {
+            id: RigId(2),
+            name: "pupu".into(),
+        };
+        let names = BTreeMap::from([(RigId(2), "pupu".to_owned())]);
+        for first in [
+            wire::EntryRef::Group { meas: MeasId(1) },
+            wire::EntryRef::Live { meas: MeasId(1) },
+        ] {
+            let entries = vec![
+                wire::PaneEntry {
+                    rig: pupu.clone(),
+                    what: first,
+                },
+                wire::PaneEntry {
+                    rig: wire::RigRef::ThisRig,
+                    what: wire::EntryRef::Group { meas: MeasId(1) },
+                },
+                wire::PaneEntry {
+                    rig: pupu.clone(),
+                    what: wire::EntryRef::Group { meas: MeasId(3) },
+                },
+            ];
+            let mut v = View::of(PaneKind::Transfer);
+            v.rig = PaneRig::Rig(RigId(2));
+            let refs = WireRigs {
+                this: RigId(1),
+                pane: RigId(2),
+                names: &names,
+            };
+            let mut p = wire_pane(&v, wire::LayoutLevels::default(), &refs);
+            p.content = wire::PaneContent::Curves { entries };
+            let read = ui_view(&p, RigId(1));
+            assert_eq!(read.rig, PaneRig::Rig(RigId(2)), "{first:?}");
+            let back = wire_pane(&read, wire::LayoutLevels::default(), &refs);
+            assert_eq!(back.content, p.content, "{first:?}");
+        }
+    }
 }
