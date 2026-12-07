@@ -7,7 +7,8 @@
 
 use crate::between_rigs;
 use crate::meas_list::{TreeKey, TreeRow, heading_row};
-use ac2_proto::model::{RemoteAudio, RemoteInput, RemoteLink, RemoteState};
+use crate::system_time;
+use ac2_proto::model::{RemoteAudio, RemoteInput, RemoteLink, RemoteState, SystemClock};
 use ac2_proto::units::RigId;
 
 /// A rig with no measurements and no audio I/O open, as the top bar says it.
@@ -63,6 +64,8 @@ pub struct RigRoot<'a> {
     /// A paired rig: the pairing as the rig shown reports it ([`pairing_text`]). `None` for
     /// the rig shown.
     pub pairing: Option<&'a Pairing>,
+    /// Its system time as its daemon states it; `None` while this app does not read it.
+    pub system: Option<&'a SystemClock>,
 }
 
 /// A rig's clock domain among the rigs listed ([`crate::clock_domain::clock_domains`]): the
@@ -220,8 +223,19 @@ pub fn rig_heading(root: &RigRoot<'_>) -> TreeRow {
     // The rate and tag lead every line, the pairing next: a narrower list drops the counts
     // first and the pairing's words last.
     let said = root.pairing.and_then(Pairing::on_heading);
+    // A system time not corrected follows the rate on every line but the narrowest, ahead
+    // of the pairing: wall times taken on that rig may be off by any amount.
+    let alarm = root
+        .system
+        .filter(|s| system_time::not_corrected(s))
+        .map(|_| system_time::NOT_CORRECTED_TAG);
+    let with_alarm = |a: &str| match alarm {
+        Some(t) => format!("{a} · {t}"),
+        None => a.to_owned(),
+    };
     let lead = |rest: &[&str]| {
         let mut parts = vec![audio.as_str()];
+        parts.extend(alarm);
         parts.extend(said);
         parts.extend(rest);
         parts.join(" · ")
@@ -239,18 +253,22 @@ pub fn rig_heading(root: &RigRoot<'_>) -> TreeRow {
                 lead(&[&all, "folded"]),
                 lead(&[&meas, "folded"]),
                 lead(&[]),
+                with_alarm(&audio),
                 audio.clone(),
             ],
             format!("{whose} · folded: {all}"),
         )
     } else {
-        (vec![lead(&[]), audio.clone()], whose)
+        (vec![lead(&[]), with_alarm(&audio), audio.clone()], whose)
     };
     details.dedup();
-    let describe = match root.clock {
+    let mut describe = match root.clock {
         Some(c) => format!("{describe}\n{}: {}", c.tag, c.tip),
         None => describe,
     };
+    if let Some(why) = root.system.and_then(|s| system_time::reason(name, s)) {
+        describe.push_str(&format!("\n{why}"));
+    }
     let mut row = heading_row(TreeKey::RigName(root.rig), name, details, describe);
     row.collapsed = Some(root.folded);
     row
@@ -367,6 +385,7 @@ mod tests {
             audio: RigAudio::Rate(if shown { 96_000 } else { 48_000 }),
             clock: None,
             pairing: (!shown).then_some(&Pairing::Plain),
+            system: None,
         }
     }
 
@@ -784,6 +803,60 @@ mod tests {
         assert_eq!(
             pairing_text(&r, &inputs, RigId(2), ClockVerdict::InWords).text(),
             "paired · streaming · TRACKED +7.3 ppm"
+        );
+    }
+
+    /// A rig whose system time is not corrected says so in capitals after its rate, on
+    /// every line but the narrowest, and its hover gives the reason; one not stated says so
+    /// in the hover alone, and one corrected says nothing.
+    #[test]
+    fn a_heading_says_a_system_time_not_corrected() {
+        use ac2_proto::model::SystemClock;
+        let bad = SystemClock::Unsynced {
+            maxerror_us: 16_000_000,
+        };
+        let warned = Pairing::Said("link from pupu: unreachable".into());
+        let h = rig_heading(&RigRoot {
+            system: Some(&bad),
+            pairing: Some(&warned),
+            ..root("cm4", false, false)
+        });
+        assert_eq!(
+            h.details,
+            vec![
+                "48 kHz · SYSTEM TIME NOT CORRECTED · link from pupu: unreachable",
+                "48 kHz · SYSTEM TIME NOT CORRECTED",
+                "48 kHz",
+            ]
+        );
+        assert_eq!(
+            h.describe,
+            "Paired rig: link from pupu: unreachable\ncm4's system clock unsynchronised"
+        );
+        let folded = rig_heading(&RigRoot {
+            system: Some(&bad),
+            ..root("pupu", true, true)
+        });
+        assert_eq!(
+            folded.details[0],
+            "96 kHz · SYSTEM TIME NOT CORRECTED · 4 measurements · 5 traces · folded"
+        );
+        let quiet = rig_heading(&RigRoot {
+            system: Some(&SystemClock::NotStated),
+            ..root("pupu", true, false)
+        });
+        assert_eq!(quiet.details, vec!["96 kHz"]);
+        assert_eq!(
+            quiet.describe,
+            "The rig shown\npupu's system time is not stated"
+        );
+        let good = rig_heading(&RigRoot {
+            system: Some(&SystemClock::Synced { maxerror_us: 504 }),
+            ..root("pupu", true, false)
+        });
+        assert_eq!(
+            (good.details, good.describe),
+            (vec!["96 kHz".to_owned()], "The rig shown".to_owned())
         );
     }
 }

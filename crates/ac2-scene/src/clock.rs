@@ -63,6 +63,12 @@ pub fn not_corrected_reason(name: &str, why: NotCorrectedWhy) -> String {
     }
 }
 
+/// A rig's OS stating nothing of its system time, as a reason beside
+/// [`not_corrected_reason`]: `pupu's system time is not stated`.
+pub fn not_stated_reason(name: &str) -> String {
+    format!("{name}'s system time is not stated")
+}
+
 /// The system time, after the words *system time*: `corrected, OS bound ±3.0 ms`; judged
 /// by [`SystemClock::correction`], so a clear flag with a bound past it reads not corrected,
 /// and says which of the two it is.

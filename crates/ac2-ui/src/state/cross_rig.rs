@@ -242,6 +242,7 @@ impl AppState {
                 .zip(clock.tip.as_deref())
                 .map(|(tag, tip)| ClockTag { tag, tip }),
             pairing,
+            system: self.system_time(r),
         };
         rig_branch(&root, rows)
     }

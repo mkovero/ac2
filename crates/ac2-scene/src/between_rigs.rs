@@ -227,7 +227,7 @@ pub fn cant_tell_why(r: &RemoteState, other: &str, reason: &CantTellReason) -> S
             crate::clock::not_corrected_reason(&name_of(r, *rig), *why)
         }
         CantTellReason::SystemClockNotStated { rig } => {
-            format!("{}'s system time is not stated", name_of(r, *rig))
+            crate::clock::not_stated_reason(&name_of(r, *rig))
         }
         CantTellReason::NotAgainstSystemClock { rig } => {
             format!("{}'s interface timed by its own crystal", name_of(r, *rig))

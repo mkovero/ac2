@@ -527,7 +527,7 @@ fn judged(
                 crate::clock::not_corrected_reason(name(*rig), *why)
             }
             CantTellReason::SystemClockNotStated { rig } => {
-                format!("{}'s system time is not stated", name(*rig))
+                crate::clock::not_stated_reason(name(*rig))
             }
             CantTellReason::NotAgainstSystemClock { rig } => {
                 format!("{}'s interface timed by its own crystal", name(*rig))
@@ -595,7 +595,7 @@ fn own_rate(r: &RigClockFacts<'_>) -> Result<f64, String> {
             Some(why) => crate::clock::not_corrected_reason(name, why),
             None => format!("{name}'s system time is not corrected"),
         }),
-        (TimeCorrection::NotStated, _) => Err(format!("{name}'s system time is not stated")),
+        (TimeCorrection::NotStated, _) => Err(crate::clock::not_stated_reason(name)),
         (TimeCorrection::Corrected, SystemClock::Synced { maxerror_us })
             if f64::from(maxerror_us) * 1e-6 > span * BOUND_GROWTH =>
         {
