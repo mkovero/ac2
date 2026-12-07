@@ -74,6 +74,8 @@ fn the_simulated_rig_is_an_ac2d_the_app_starts() {
         target_addr: None,
         start: None,
         at_exit: None,
+        local_at_start: false,
+        ac2d: Some(ac2d),
         theme: ThemeName::Dark,
         keymap: Keymap::default(),
         keymap_path: None,
@@ -96,7 +98,6 @@ fn the_simulated_rig_is_an_ac2d_the_app_starts() {
         .build_eframe(move |cc| {
             let mut app = App::new(cc, opts);
             app.health_measured = false;
-            app.use_ac2d(ac2d);
             if let Some(d) = dialog.take() {
                 app.open_connect(d);
             }

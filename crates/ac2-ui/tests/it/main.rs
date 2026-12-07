@@ -10,4 +10,5 @@ mod no_dsp;
 mod pane_title;
 mod recorded;
 mod rig;
+mod start_local;
 mod ui;

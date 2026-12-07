@@ -14,8 +14,9 @@ const HOLDER_WAIT: Duration = Duration::from_secs(10);
 /// The children the app started and what waits on them.
 #[derive(Debug, Default)]
 pub(super) struct Daemons {
-    /// By the slot of the rig each was started for: owned, or detached and watched until its
-    /// rig's link connects (until then its end says whether it started).
+    /// By the slot of the rig each was started for (none: this computer's, started as the
+    /// app started for no rig yet): owned, or detached and watched until its rig's link
+    /// connects (until then its end says whether it started).
     children: Vec<Watched>,
     /// Rigs whose `ac2d` lost the lock, since when: the holder's endpoints file is read
     /// until it says where that one listens.
@@ -27,7 +28,7 @@ pub(super) struct Daemons {
     at_exit: Option<spawn::AtExit>,
     /// Why `--smoke` fails, when a daemon did not start or was refused.
     pub(super) smoke_failure: Option<String>,
-    /// The `ac2d` to start in place of the one beside the app ([`App::use_ac2d`]).
+    /// The `ac2d` to start in place of the one beside the app (`AppOptions::ac2d`).
     exe: Option<std::path::PathBuf>,
 }
 
@@ -47,7 +48,7 @@ impl Drop for Daemons {
 
 #[derive(Debug)]
 struct Watched {
-    slot: u32,
+    slot: Option<u32>,
     child: Spawned,
     /// The rig's link connected while it ran.
     served: bool,
@@ -61,10 +62,19 @@ struct Wanted {
 }
 
 impl Daemons {
-    pub(super) fn new(at_exit: Option<spawn::AtExit>) -> Self {
+    pub(super) fn new(at_exit: Option<spawn::AtExit>, exe: Option<std::path::PathBuf>) -> Self {
         let mut d = Self::default();
         d.at_exit = at_exit;
+        d.exe = exe;
         d
+    }
+
+    /// This computer's `ac2d` started for no rig, still running: the one a rig on this
+    /// computer takes rather than start another.
+    fn unclaimed_local(&mut self) -> Option<&mut Watched> {
+        self.children
+            .iter_mut()
+            .find(|c| c.slot.is_none() && c.child.kind() == Kind::Local)
     }
 
     /// The owned child of the rig in `slot`, given up to be stopped after its link. A
@@ -72,7 +82,7 @@ impl Daemons {
     pub(super) fn release(&mut self, slot: u32) -> Option<Spawned> {
         self.lost.retain(|l| l.0 != slot);
         self.wanted.retain(|w| w.slot != slot);
-        let i = self.children.iter().position(|c| c.slot == slot)?;
+        let i = self.children.iter().position(|c| c.slot == Some(slot))?;
         let c = self.children.remove(i);
         c.child.owned().then_some(c.child)
     }
@@ -118,10 +128,41 @@ impl App {
         }
     }
 
-    /// Starts `exe` wherever the app would start the `ac2d` beside it: for a test whose own
-    /// binary has no `ac2d` beside it.
-    pub fn use_ac2d(&mut self, exe: std::path::PathBuf) {
-        self.daemons.exe = Some(exe);
+    /// This computer's `ac2d` as the app starts, whatever rig it shows first, unless
+    /// Settings › Connection says not to start one or one was started for a rig already.
+    /// It belongs to no rig until one on this computer takes it ([`Self::start_local`]).
+    /// Which `ac2d` serves is the instance lock's to decide, and how it listens (this
+    /// computer only, or the network) its own setting's.
+    pub(super) fn start_at_launch(&mut self) {
+        let prefs = self.state.prefs.daemon;
+        let started = self
+            .daemons
+            .children
+            .iter()
+            .any(|c| c.child.kind() == Kind::Local);
+        if !prefs.start_local || started {
+            return;
+        }
+        let owned = prefs.stop_on_quit || spawn::stop_forced();
+        match self
+            .ac2d()
+            .and_then(|exe| spawn::spawn_local(&exe, None, owned))
+        {
+            Ok(child) => self.daemons.children.push(Watched {
+                slot: None,
+                child,
+                served: false,
+            }),
+            Err(e) => self.local_failed(&e),
+        }
+    }
+
+    /// This computer's `ac2d`, started for no rig, did not start: said once, the shown rig
+    /// (another computer's) untouched.
+    fn local_failed(&mut self, e: &str) {
+        let e = format!("this computer's ac2d: {e}");
+        tracing::warn!("ac2-ui: {e}");
+        self.state.fault(e);
     }
 
     fn ac2d(&self) -> Result<std::path::PathBuf, String> {
@@ -139,19 +180,25 @@ impl App {
 
     /// This computer's `ac2d` for the rig in `slot`: its default endpoints, reached at once,
     /// and the bundled `ac2d` started beside the link unless Settings › Connection says not
-    /// to. Which of them serves is the daemon's instance lock's to decide.
+    /// to; one started as the app started and still running is taken instead, as a second
+    /// would only find it holding the lock. Which of them serves is the daemon's instance
+    /// lock's to decide.
     pub(super) fn start_local(
         &mut self,
         slot: u32,
         backend: Option<BackendKind>,
     ) -> Result<Target, String> {
         let prefs = self.state.prefs.daemon;
-        if prefs.start_local {
+        if prefs.start_local
+            && let Some(c) = self.daemons.unclaimed_local()
+        {
+            c.slot = Some(slot);
+        } else if prefs.start_local {
             let exe = self.ac2d()?;
             let owned = prefs.stop_on_quit || spawn::stop_forced();
             let child = spawn::spawn_local(&exe, backend, owned)?;
             self.daemons.children.push(Watched {
-                slot,
+                slot: Some(slot),
                 child,
                 served: false,
             });
@@ -188,7 +235,7 @@ impl App {
             return Err(e);
         }
         self.daemons.children.push(Watched {
-            slot,
+            slot: Some(slot),
             child,
             served: false,
         });
@@ -207,7 +254,7 @@ impl App {
         };
         let mut ends = Vec::new();
         for c in &mut self.daemons.children {
-            c.served |= connected(&self.state, c.slot);
+            c.served |= c.slot.is_some_and(|s| connected(&self.state, s));
         }
         self.daemons.children.retain_mut(|c| {
             if let Some(st) = c.child.exited() {
@@ -218,10 +265,19 @@ impl App {
             c.child.owned() || !c.served
         });
         for (slot, e) in ends {
-            match e {
-                Ended::LostLock => self.daemons.lost.push((slot, Instant::now())),
-                Ended::AtStart(e) => self.daemon_failed(slot, e),
-                Ended::Stopped(e) => {
+            match (slot, e) {
+                (Some(slot), Ended::LostLock) => self.daemons.lost.push((slot, Instant::now())),
+                // Another `ac2d` serves this computer, which is all the start was for: no
+                // rig waits on it. A rig on this computer added later finds the holder as
+                // its own start does.
+                (None, Ended::LostLock) => {
+                    tracing::info!(
+                        "ac2-ui: another ac2d runs for this user; the one started ended"
+                    );
+                }
+                (Some(slot), Ended::AtStart(e)) => self.daemon_failed(slot, e),
+                (None, Ended::AtStart(e)) => self.local_failed(&e),
+                (_, Ended::Stopped(e)) => {
                     tracing::warn!("ac2-ui: {e}");
                     self.state.fault(e);
                 }

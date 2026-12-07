@@ -27,6 +27,13 @@ pub struct AppOptions {
     /// The first rig, when not `target`: this computer's `ac2d` (started if none serves) or
     /// the simulated rig.
     pub start: Option<Choice>,
+    /// Start this computer's `ac2d` as the app starts, whatever rig it shows first, when
+    /// Settings › Connection says to start one (`App::start_at_launch`); `false`: only a rig on
+    /// this computer starts one (tests).
+    pub local_at_start: bool,
+    /// The `ac2d` to start in place of the one beside the app: a test binary has none
+    /// beside it. `None`: the one beside the app.
+    pub ac2d: Option<std::path::PathBuf>,
     /// Where the `ac2d` children still running go when the window closes, stopped by the
     /// caller after the window is gone; `None`: stopped as the window closes.
     pub at_exit: Option<crate::spawn::AtExit>,
@@ -297,6 +304,13 @@ impl App {
         let health = crate::health::LocalHealth::new();
         let daemon_addr = opts.target.as_ref().and_then(network_host);
         let started_target = opts.target.is_some() || opts.start.is_some();
+        // A daemon named on this computer (a kiosk's `--remote 127.0.0.1`) is run by whoever
+        // named it, with its own arguments: one started here could take the instance lock
+        // first and serve in its place. The simulated rig is a run for trying things out:
+        // this computer's daemon would open its audio interface for nothing.
+        let local_at_start = opts.local_at_start
+            && !opts.target.as_ref().is_some_and(on_this_computer)
+            && !matches!(opts.start, Some(Choice::Simulated));
         let conn = opts.target.and_then(|mut t| {
             t.config.received_bytes = Arc::clone(&health.received);
             Conn::start(t, crate::pace::link_wake(ctx.clone(), Arc::clone(&pacer))).ok()
@@ -367,7 +381,7 @@ impl App {
             plots,
             passes: 0,
             connect: None,
-            daemons: daemons::Daemons::new(opts.at_exit),
+            daemons: daemons::Daemons::new(opts.at_exit, opts.ac2d),
             window: None,
             window_checked: false,
             connect_setup: opts.connect,
@@ -385,6 +399,9 @@ impl App {
         app.reconnect(&ctx, remembered, started_target, target_addr.as_ref());
         if let Some(choice) = opts.start {
             app.start_first(&ctx, choice);
+        }
+        if local_at_start {
+            app.start_at_launch();
         }
         app
     }
@@ -921,6 +938,17 @@ fn network_host(t: &Target) -> Option<String> {
             .trim_end_matches(']')
             .to_owned(),
     )
+}
+
+/// Whether `t` is a daemon on this computer: a local socket or a loopback address.
+fn on_this_computer(t: &Target) -> bool {
+    if t.config.endpoints.ctrl.starts_with("ipc://") {
+        return true;
+    }
+    network_host(t).is_some_and(|h| {
+        h.eq_ignore_ascii_case("localhost")
+            || h.parse::<std::net::IpAddr>().is_ok_and(|a| a.is_loopback())
+    })
 }
 
 fn dialog_error(d: &mut Option<ConnectDialog>, msg: String) {

@@ -40,10 +40,13 @@ enum ThemeArg {
 #[derive(Debug, Parser)]
 #[command(name = "ac2-ui", version)]
 struct Args {
-    /// Connect to a remote daemon over CURVE: `host` or `host:port`. Starts no ac2d.
+    /// Connect to a remote daemon over CURVE: `host` or `host:port`. This computer's ac2d is
+    /// still started (Settings › Connection), unless HOST is this computer (a loopback
+    /// address): that daemon is its own service's to start.
     #[arg(long, value_name = "HOST[:PORT]", conflicts_with_all = ["ctrl", "backend"])]
     remote: Option<RemoteAddr>,
-    /// Explicit ctrl endpoint (with --data), e.g. `ipc:///run/user/1000/ac2/ctrl.sock`. Starts no ac2d.
+    /// Explicit ctrl endpoint (with --data), e.g. `ipc:///run/user/1000/ac2/ctrl.sock`. As
+    /// `--remote`: this computer's ac2d is started unless the endpoint is on this computer.
     #[arg(
         long,
         requires = "data",
@@ -240,6 +243,10 @@ fn main() -> ExitCode {
         target,
         target_addr,
         start,
+        // The app provokes this computer's ac2d whatever it shows first; the daemon's own
+        // setting says whether it listens beyond this computer.
+        local_at_start: true,
+        ac2d: None,
         at_exit: Some(at_exit.clone()),
         theme,
         keymap,

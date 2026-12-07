@@ -108,6 +108,8 @@ fn harness() -> Harness<'static, App> {
                     open_session_dialog: false,
                     start: None,
                     at_exit: None,
+                    local_at_start: false,
+                    ac2d: None,
                     client_key: None,
                     connect: None,
                     rasterizer: None,

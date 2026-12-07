@@ -1,0 +1,248 @@
+//! The app starts this computer's `ac2d` once as it starts, whatever rig it shows first.
+//! The `ac2d` started is a stub script that writes a line per start and then waits on its
+//! pipe as `--stop-on-stdin-eof` does (or exits as one that lost the instance lock): never
+//! a daemon, so nothing opens audio. Unix only, for the script.
+#![cfg(unix)]
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use ac2_client::{ClientConfig, Endpoints};
+use ac2_scene::theme::ThemeName;
+use ac2_ui::conn::Target;
+use ac2_ui::connect::{Choice, ConnectDialog};
+use ac2_ui::keys::Keymap;
+use ac2_ui::prefs::{RememberedRig, RigAddr, UiPrefs};
+use ac2_ui::state::{ConnState, Severity};
+use ac2_ui::{App, AppOptions};
+use eframe::egui;
+use egui_kittest::Harness;
+
+/// How the stub ends.
+#[derive(Clone, Copy)]
+enum Stub {
+    /// Runs until its pipe closes, as an owned `ac2d` does.
+    Serves,
+    /// Exits at once as an `ac2d` that found another holding the instance lock.
+    LostLock,
+}
+
+struct Setup {
+    tmp: tempfile::TempDir,
+    stub: PathBuf,
+}
+
+impl Setup {
+    fn new(stub: Stub) -> Self {
+        let tmp = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        // The local link and the stub's log name go into the test's folder, never the
+        // user's own daemon's.
+        for (var, sub) in [("AC2_LOG_DIR", "logs"), ("AC2_RUNTIME_DIR", "run")] {
+            // SAFETY: nextest runs each test in a process of its own, and this runs before
+            // the test starts any thread that reads the environment.
+            unsafe { std::env::set_var(var, tmp.path().join(sub)) };
+        }
+        let calls = tmp.path().join("calls");
+        let end = match stub {
+            Stub::Serves => "exec cat >/dev/null".to_owned(),
+            Stub::LostLock => format!("exit {}", ac2_ui::spawn::ANOTHER_RUNNING),
+        };
+        let stub_path = tmp.path().join("ac2d");
+        std::fs::write(
+            &stub_path,
+            format!("#!/bin/sh\necho \"$*\" >> '{}'\n{end}\n", calls.display()),
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&stub_path, std::fs::Permissions::from_mode(0o755))
+            .unwrap_or_else(|e| panic!("{e}"));
+        Self {
+            tmp,
+            stub: stub_path,
+        }
+    }
+
+    /// The stub's starts so far, a line of arguments each.
+    fn starts(&self) -> Vec<String> {
+        read_lines(&self.tmp.path().join("calls"))
+    }
+
+    fn options(&self, target: Option<Target>, start: Option<Choice>, prefs: UiPrefs) -> AppOptions {
+        AppOptions {
+            target,
+            target_addr: None,
+            start,
+            local_at_start: true,
+            ac2d: Some(self.stub.clone()),
+            at_exit: None,
+            theme: ThemeName::Dark,
+            keymap: Keymap::default(),
+            keymap_path: None,
+            prefs,
+            prefs_path: None,
+            notices: vec![],
+            started: Instant::now(),
+            bench_startup: false,
+            smoke: false,
+            open_session_dialog: false,
+            client_key: None,
+            connect: Some(ac2_ui::app::ConnectSetup {
+                key_dir: self.tmp.path().join("keys"),
+                client_name: "ac2-ui test".into(),
+                discovery: false,
+            }),
+            rasterizer: Some(ac2_plot::Rasterizer::Software),
+        }
+    }
+}
+
+fn read_lines(p: &Path) -> Vec<String> {
+    std::fs::read_to_string(p)
+        .map(|s| s.lines().map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
+fn harness(opts: AppOptions) -> Harness<'static, App> {
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1280.0, 800.0))
+        .build_eframe(move |cc| App::new(cc, opts));
+    h.state_mut().health_measured = false;
+    h
+}
+
+/// A rig on another computer (a documentation address: nothing answers there).
+fn remote(host: &str) -> Target {
+    let endpoints = Endpoints {
+        ctrl: format!("tcp://{host}:47820"),
+        data: format!("tcp://{host}:47821"),
+    };
+    Target {
+        config: ClientConfig::new(endpoints, "ac2-ui test"),
+        describe: format!("daemon at {host}:47820"),
+    }
+}
+
+fn prefs() -> UiPrefs {
+    crate::common::grid_ui_prefs()
+}
+
+/// Steps frames for `d` (real time: the stub runs on its own), so the app sees what the
+/// stub did.
+fn run_for(h: &mut Harness<'_, App>, d: Duration) {
+    let t0 = Instant::now();
+    while t0.elapsed() < d {
+        h.step();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The stub's starts once the count settles: a start is a process that writes its line a
+/// moment after the app spawned it.
+fn starts_after(s: &Setup, h: &mut Harness<'_, App>) -> Vec<String> {
+    run_for(h, Duration::from_millis(600));
+    s.starts()
+}
+
+#[test]
+fn a_remote_first_rig_starts_this_computers_ac2d_once() {
+    let s = Setup::new(Stub::Serves);
+    let mut h = harness(s.options(Some(remote("192.0.2.1")), None, prefs()));
+    let starts = starts_after(&s, &mut h);
+    assert_eq!(starts.len(), 1, "{starts:?}");
+    // Owned (Settings › Connection stops it with the app), and nothing else passed: how it
+    // listens is its own setting.
+    assert_eq!(starts[0], "--stop-on-stdin-eof");
+    // No rig is added for it: the remote rig is the only one.
+    assert_eq!(h.state().state.rigs().count(), 1);
+    assert!(h.state().state.rig.addr.is_none());
+    // The app goes: the child it owns stops with it (the stub ends when its pipe closes).
+    drop(h);
+}
+
+#[test]
+fn start_ac2d_off_starts_none() {
+    let s = Setup::new(Stub::Serves);
+    let mut p = prefs();
+    p.daemon.start_local = false;
+    let mut h = harness(s.options(Some(remote("192.0.2.1")), None, p));
+    assert!(starts_after(&s, &mut h).is_empty());
+}
+
+#[test]
+fn a_daemon_named_on_this_computer_is_left_to_its_service() {
+    // A kiosk's `--remote 127.0.0.1` beside the ac2d its unit runs.
+    let s = Setup::new(Stub::Serves);
+    let mut h = harness(s.options(Some(remote("127.0.0.1")), None, prefs()));
+    assert!(starts_after(&s, &mut h).is_empty());
+}
+
+#[test]
+fn this_computer_first_and_remembered_starts_one() {
+    let s = Setup::new(Stub::Serves);
+    let mut p = prefs();
+    p.rigs = vec![RememberedRig {
+        id: ac2_proto::units::RigId(0x36),
+        name: "ac2 on this computer".into(),
+        addr: RigAddr::Local,
+    }];
+    let mut h = harness(s.options(None, Some(Choice::Local { backend: None }), p));
+    let starts = starts_after(&s, &mut h);
+    assert_eq!(starts.len(), 1, "{starts:?}");
+}
+
+#[test]
+fn a_remembered_rig_on_this_computer_beside_a_remote_one_starts_one() {
+    // ketunkolo: `--remote` to the other rig, its own rig remembered.
+    let s = Setup::new(Stub::Serves);
+    let mut p = prefs();
+    p.rigs = vec![RememberedRig {
+        id: ac2_proto::units::RigId(0x36),
+        name: "ac2 on this computer".into(),
+        addr: RigAddr::Local,
+    }];
+    let mut h = harness(s.options(Some(remote("192.0.2.1")), None, p));
+    let starts = starts_after(&s, &mut h);
+    assert_eq!(starts.len(), 1, "{starts:?}");
+    assert_eq!(h.state().state.rigs().count(), 2);
+}
+
+#[test]
+fn this_computer_added_later_takes_the_ac2d_started_at_launch() {
+    let s = Setup::new(Stub::Serves);
+    let mut h = harness(s.options(Some(remote("192.0.2.1")), None, prefs()));
+    assert_eq!(starts_after(&s, &mut h).len(), 1);
+    let ctx = h.ctx.clone();
+    let kd = ac2_client::KeyDir::new(s.tmp.path().join("keys"));
+    h.state_mut()
+        .open_connect(ConnectDialog::new(kd, "ac2-ui test", true, None));
+    h.state_mut()
+        .connect_to(&ctx, Choice::Local { backend: None });
+    assert!(!h.state().connect_open(), "this computer added");
+    assert_eq!(h.state().state.rigs().count(), 2);
+    let starts = starts_after(&s, &mut h);
+    assert_eq!(starts.len(), 1, "started again: {starts:?}");
+}
+
+#[test]
+fn an_ac2d_that_finds_another_running_leaves_the_remote_rig_alone() {
+    let s = Setup::new(Stub::LostLock);
+    let mut h = harness(s.options(Some(remote("192.0.2.1")), None, prefs()));
+    run_for(&mut h, Duration::from_secs(1));
+    assert_eq!(s.starts().len(), 1);
+    let app = h.state();
+    assert!(
+        !matches!(app.state.rig.conn, ConnState::Failed { .. }),
+        "{:?}",
+        app.state.rig.conn
+    );
+    assert!(!app.connect_open(), "the connect dialog opened");
+    let faults: Vec<_> = app
+        .state
+        .toasts
+        .list
+        .iter()
+        .filter(|t| t.severity == Severity::Fault)
+        .map(|t| &t.text)
+        .collect();
+    assert!(faults.is_empty(), "{faults:?}");
+}
