@@ -343,6 +343,9 @@ fn clock_row(i: &Input<'_>, o: &ac2_proto::model::OpenStream) -> Row {
         for l in ac2_scene::clock::status_lines(&i.state.clocks) {
             row = row.more(Line::plain(l));
         }
+        if let Some(l) = ac2_scene::clock::stamp_line(&i.state.clocks) {
+            row = row.more(Line::plain(l));
+        }
     } else {
         row = row.more(Line::plain(ac2_scene::clock::status_short(&i.state.clocks)));
     }

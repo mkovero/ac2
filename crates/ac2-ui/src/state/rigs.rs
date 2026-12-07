@@ -182,20 +182,28 @@ impl AppState {
             .collect()
     }
 
-    /// The Connection page's clock line of every connected rig: one rig's alone, more each
-    /// named.
+    /// The Connection page's clock line of every connected rig, each followed by its capture
+    /// stamps' line while a watched stream is open: one rig's alone, more each named.
     pub fn clock_lines(&self) -> Vec<String> {
         let many = self.many_rigs();
         self.rigs_in_order()
             .into_iter()
             .filter_map(|r| r.daemon().map(|s| (r, &s.clocks)))
-            .map(|(r, c)| {
+            .flat_map(|(r, c)| {
                 if many {
-                    ac2_scene::clock::rig_clock_line(&self.rig_label(r), c)
+                    let name = self.rig_label(r);
+                    [
+                        Some(ac2_scene::clock::rig_clock_line(&name, c)),
+                        ac2_scene::clock::rig_stamp_line(&name, c),
+                    ]
                 } else {
-                    ac2_scene::clock::clock_line(c)
+                    [
+                        Some(ac2_scene::clock::clock_line(c)),
+                        ac2_scene::clock::stamp_line(c),
+                    ]
                 }
             })
+            .flatten()
             .collect()
     }
 

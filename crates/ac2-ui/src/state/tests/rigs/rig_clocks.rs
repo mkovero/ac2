@@ -73,6 +73,27 @@ fn the_connection_page_says_each_rigs_clock() {
         t.st.clock_lines(),
         vec!["clock: measuring… · system time corrected, OS bound ±0.5 ms".to_string()]
     );
+    // A watched stream: its capture stamps under the clock line.
+    t.remirror(|s| {
+        s.clocks.stamp_watch = Some(ac2_proto::model::StampWatch {
+            spread: ac2_proto::model::StampSpread::Measured {
+                spread: Seconds(38e-6),
+            },
+            break_bound: Seconds(250e-6),
+            state: ac2_proto::model::StampWatchState::Watching,
+            moves: 0,
+            last_move: None,
+        })
+    });
+    assert_eq!(
+        t.st.clock_lines(),
+        vec![
+            "clock: measuring… · system time corrected, OS bound ±0.5 ms".to_string(),
+            "capture stamps: stamps scatter ±38 µs · moves told beyond ±250 µs · no moves since \
+             the stream opened"
+                .to_string()
+        ]
+    );
     let mut t = two_mirrored();
     let mut s = pupu(&t).daemon().cloned().expect("pupu's state");
     s.clocks = Clocks {

@@ -6,7 +6,8 @@
 
 use ac2_proto::model::{
     ClockBasis, Clocks, DeviceClock, MAX_CORRECTED_ERROR_US, NotCorrectedWhy, RtcState,
-    SampleClock, SystemClock, TimeCorrection,
+    SampleClock, StampMove, StampMoveKind, StampWatch, StampWatchState, SystemClock,
+    TimeCorrection,
 };
 
 use crate::format;
@@ -100,6 +101,73 @@ pub fn clock_line(c: &Clocks) -> String {
 /// The line with the rig named, for a page listing more than one rig.
 pub fn rig_clock_line(rig: &str, c: &Clocks) -> String {
     format!("{rig} · {}", clock_line(c))
+}
+
+/// The open stream's capture stamps watched against its frame count, under the clock line
+/// of the Connection page and `ac2 status -v`: *capture stamps: stamps scatter ±38 µs ·
+/// moves told beyond ±250 µs · 1 move since the stream opened, the last at sample 3456000:
+/// −1.33 ms and stayed (the capture path's delay fell)*. `None` while no watched stream is
+/// open.
+pub fn stamp_line(c: &Clocks) -> Option<String> {
+    c.stamp_watch.as_ref().map(stamp_watch_text)
+}
+
+/// [`stamp_line`] with the rig named, for a page listing more than one rig.
+pub fn rig_stamp_line(rig: &str, c: &Clocks) -> Option<String> {
+    stamp_line(c).map(|l| format!("{rig} · {l}"))
+}
+
+fn stamp_watch_text(w: &StampWatch) -> String {
+    let mut parts = vec![crate::standing::spread_text(w.spread)];
+    parts.push(match w.state {
+        StampWatchState::Watching => {
+            format!("moves told beyond ±{}", format::small_time(w.break_bound.0))
+        }
+        // No line yet to tell a move against: the stamps move with no frame lost.
+        StampWatchState::Settling => "settling, moves not told yet".to_owned(),
+        StampWatchState::TooOften { unflagged } => format!(
+            "moving too often to be watched: {unflagged} not flagged as breaks, flagged again \
+             after an hour without one"
+        ),
+    });
+    // While settling with none declared, a count of none would read as watched and quiet.
+    if w.moves > 0 || w.state != StampWatchState::Settling {
+        let count = match w.moves {
+            0 => "no moves since the stream opened".to_owned(),
+            1 => "1 move since the stream opened".to_owned(),
+            n => format!("{n} moves since the stream opened"),
+        };
+        parts.push(match w.last_move {
+            Some(m) => format!("{count}, the last {}", move_text(m)),
+            None => count,
+        });
+    }
+    format!("capture stamps: {}", parts.join(" · "))
+}
+
+/// A declared move in the daemon's log words: *at sample 3456000: about +1.25 ms and stayed
+/// (frames lost, or the capture path's delay rose)*. Stamps earlier against the count
+/// cannot be frames lost, which cannot be un-lost: only the capture path's delay falling.
+fn move_text(m: StampMove) -> String {
+    let what = match m.kind {
+        StampMoveKind::Stayed { size, approximate } => {
+            let about = if approximate { "about " } else { "" };
+            let cause = if size.0 > 0.0 {
+                "frames lost, or the capture path's delay rose"
+            } else {
+                "the capture path's delay fell"
+            };
+            format!(
+                "{about}{} ms and stayed ({cause})",
+                format::signed(size.0 * 1e3, 2)
+            )
+        }
+        StampMoveKind::RanAway { ppm } => format!(
+            "ran away from the frame count, {} ppm against the line before",
+            format::signed(ppm, 0)
+        ),
+    };
+    format!("at sample {}: {what}", m.told_at.0)
 }
 
 /// `ac2 status`'s two lines, under the session's clock.
@@ -477,5 +545,106 @@ mod tests {
     fn the_trust_tip_is_one_short_line() {
         assert!(TRUST_TIP.chars().count() <= 80, "{}", TRUST_TIP.len());
         assert!(!TRUST_TIP.contains('\n'));
+    }
+
+    /// The stamp watch in each of its states, the spread in each of its: a spread not yet
+    /// measured and one held at the ceiling say so; a move says its size, sign and cause.
+    #[test]
+    fn the_stamp_watch_reads_in_each_state() {
+        use ac2_proto::model::StampSpread;
+        use ac2_proto::units::SampleIndex;
+        let watch = |spread, state, moves, last_move| Clocks {
+            stamp_watch: Some(StampWatch {
+                spread,
+                break_bound: Seconds(250e-6),
+                state,
+                moves,
+                last_move,
+            }),
+            ..clocks(None, SystemClock::NotStated)
+        };
+        let measured = StampSpread::Measured {
+            spread: Seconds(38e-6),
+        };
+        let stayed = |size: f64, approximate| {
+            Some(StampMove {
+                told_at: SampleIndex(3_456_000),
+                kind: StampMoveKind::Stayed {
+                    size: Seconds(size),
+                    approximate,
+                },
+            })
+        };
+        let cases = [
+            (
+                watch(
+                    StampSpread::NotMeasured {
+                        taken: Seconds(100e-6),
+                    },
+                    StampWatchState::Settling,
+                    0,
+                    None,
+                ),
+                "capture stamps: stamps' scatter not measured yet, taken as ±100 µs · settling, \
+                 moves not told yet",
+            ),
+            (
+                watch(measured, StampWatchState::Watching, 0, None),
+                "capture stamps: stamps scatter ±38 µs · moves told beyond ±250 µs · no moves \
+                 since the stream opened",
+            ),
+            (
+                watch(
+                    measured,
+                    StampWatchState::Watching,
+                    1,
+                    stayed(-1.333e-3, false),
+                ),
+                "capture stamps: stamps scatter ±38 µs · moves told beyond ±250 µs · 1 move \
+                 since the stream opened, the last at sample 3456000: −1.33 ms and stayed (the \
+                 capture path's delay fell)",
+            ),
+            (
+                watch(
+                    measured,
+                    StampWatchState::Watching,
+                    2,
+                    stayed(1.25e-3, true),
+                ),
+                "capture stamps: stamps scatter ±38 µs · moves told beyond ±250 µs · 2 moves \
+                 since the stream opened, the last at sample 3456000: about +1.25 ms and stayed \
+                 (frames lost, or the capture path's delay rose)",
+            ),
+            (
+                watch(
+                    StampSpread::AtCeiling {
+                        held: Seconds(500e-6),
+                        scatter: Seconds(1.8e-3),
+                    },
+                    StampWatchState::TooOften { unflagged: 4 },
+                    9,
+                    Some(StampMove {
+                        told_at: SampleIndex(96_000),
+                        kind: StampMoveKind::RanAway { ppm: 35.4 },
+                    }),
+                ),
+                "capture stamps: stamps scatter ±1800 µs, past the ceiling: taken as ±500 µs · \
+                 moving too often to be watched: 4 not flagged as breaks, flagged again after an \
+                 hour without one · 9 moves since the stream opened, the last at sample 96000: \
+                 ran away from the frame count, +35 ppm against the line before",
+            ),
+        ];
+        for (c, want) in &cases {
+            assert_eq!(stamp_line(c).as_deref(), Some(*want));
+        }
+        assert_eq!(
+            rig_stamp_line("cm4", &cases[1].0).as_deref(),
+            Some(
+                "cm4 · capture stamps: stamps scatter ±38 µs · moves told beyond ±250 µs · no \
+                 moves since the stream opened"
+            )
+        );
+        // No watched stream: no line.
+        assert_eq!(stamp_line(&clocks(None, SystemClock::NotStated)), None);
     }
 }
