@@ -374,6 +374,49 @@ fn pupu() -> State {
     st
 }
 
+/// Rig names of 20 characters (after *ac2 on*) leave no line past the page and no word of
+/// a RIGS row cut: a row too wide beside the columns takes its cells one under the other.
+#[test]
+fn twenty_character_rig_names_wrap_without_cutting_a_word() {
+    let mut st = pupu_tracked();
+    st.remote.rigs[0].name = "ac2 on front-of-house-delay".into();
+    for s in &mut st.remote.standing {
+        if s.name == "ac2 on ketunkolo" {
+            s.name = "ac2 on stage-left-fill-01".into();
+        }
+    }
+    let t = page("pupu", &st, false);
+    assert!(widest(&t) <= PAGE, "{t}");
+    let rigs = t
+        .split("\n\n")
+        .find(|s| s.starts_with("RIGS"))
+        .expect("a RIGS section");
+    let flat = rigs
+        .lines()
+        .map(|l| l.trim_start_matches('!').trim())
+        .collect::<Vec<_>>()
+        .join(" ");
+    for said in [
+        "ac2 on front-of-house-delay",
+        "TRACKED +7.3 ppm, its clock followed",
+        "measure across: yes",
+        "ac2 on stage-left-fill-01",
+        "measuring clocks… at most 8 min",
+        "measure across: no",
+        "no audio from it",
+    ] {
+        assert!(flat.contains(said), "{said}: {rigs}");
+    }
+    // Both rows fit their line beside the columns; the levels-only rig's answer breaks
+    // at its separator.
+    assert!(
+        rigs.lines()
+            .any(|l| l.starts_with("  ac2 on stage-left-fill-01")
+                && l.ends_with("measure across: no")),
+        "{rigs}"
+    );
+}
+
 fn widest(t: &str) -> usize {
     t.lines().map(|l| l.chars().count()).max().unwrap_or(0)
 }
@@ -500,6 +543,7 @@ fn a_daemon_with_no_session_open_says_closed() {
     assert_eq!(
         t,
         "ac2 on studio   ac2d 0.1.0+202486c6\n\
+         \x20 time          ok · system time corrected\n\
          \n\
          AUDIO   closed\n\
          \n\
@@ -545,6 +589,49 @@ fn an_uncorrected_meter_says_what_its_time_rests_on() {
             )
         );
         assert_eq!(t.matches("not corrected").count(), 1, "{t}");
+    }
+}
+
+/// The system time's state is said exactly once, stream open or not, whatever it is; what
+/// a power cut does follows it without saying it again.
+#[test]
+fn the_system_time_is_said_once_with_or_without_a_stream() {
+    use ac2_proto::model::{RtcState, SystemClock};
+    let cases = [
+        (
+            SystemClock::Unsynced {
+                maxerror_us: 16_000_000,
+            },
+            "system time not corrected (unsynchronised)",
+            Some("no RTC · Leq windows start over after a power cut"),
+        ),
+        (
+            SystemClock::NotStated,
+            "system time not stated by this OS",
+            None,
+        ),
+        (
+            SystemClock::Synced { maxerror_us: 3027 },
+            "ok · system time corrected",
+            None,
+        ),
+    ];
+    for open in [true, false] {
+        for (system, state, cut) in cases {
+            let mut st = lone(vec![0]);
+            if !open {
+                st.stream.open = None;
+            }
+            st.clocks.system = system;
+            st.clocks.rtc = RtcState::Absent;
+            let t = page("ac2 on meter", &st, false);
+            assert_eq!(t.matches(state).count(), 1, "{t}");
+            assert_eq!(t.matches("system time").count(), 1, "{t}");
+            if let Some(cut) = cut {
+                assert_eq!(t.matches(cut).count(), 1, "{t}");
+            }
+            assert!(!t.contains("power cut") || cut.is_some(), "{t}");
+        }
     }
 }
 

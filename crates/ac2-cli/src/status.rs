@@ -135,18 +135,23 @@ fn header(i: &Input<'_>) -> Section {
             "unknown (the daemon did not report a build id)",
         ])),
     }
-    // A synchronised clock is the expected case, said in the long view only; resting on
-    // an RTC, or on nothing, decides what a power cut does to the Leq windows.
-    if i.verbose || i.state.clocks.trust() != ClockTrust::Synced {
-        // With a stream open the clock row says the system time's state: here only what a
-        // power cut does. Without one this row is the only place that says it.
-        let c = &i.state.clocks;
-        let cut = ac2_scene::clock::power_cut_line(c);
-        rows.push(if i.stream.open.is_some() {
-            Row::new(["time", &cut])
-        } else {
-            Row::new(["time", &ac2_scene::clock::this_rig_line(c)]).more(Line::plain(cut))
-        });
+    // The system time's state is said once: by the audio's clock row with a stream open,
+    // else here. What a power cut does to the Leq windows follows it where the time rests
+    // on an RTC or on nothing; for a synchronised clock, the expected case, in the long
+    // view only.
+    let c = &i.state.clocks;
+    let cut =
+        (i.verbose || c.trust() != ClockTrust::Synced).then(|| ac2_scene::clock::power_cut_line(c));
+    match (i.stream.open.is_some(), cut) {
+        (true, None) => {}
+        (true, Some(cut)) => rows.push(Row::new(["time", &cut])),
+        (false, cut) => {
+            let mut row = Row::new(["time", &ac2_scene::clock::this_rig_line(c)]);
+            if let Some(cut) = cut {
+                row = row.more(Line::plain(cut));
+            }
+            rows.push(row);
+        }
     }
     if i.verbose {
         rows.push(Row::new(["rig id", &w.rig_id.to_string()]));

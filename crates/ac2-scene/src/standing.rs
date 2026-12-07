@@ -34,8 +34,13 @@ const SLOW_WINDOW_S: u64 = 600;
 /// ends at its needed minutes at the latest (two minutes below the entry bound end it
 /// sooner). Else the unwidened rule holds until the ten-minute window spans ten minutes of
 /// marks: `marks_since` is when the marks counted now began, which both strict reasons
-/// restart from. Past that span with the rule still strict, the report says no more.
+/// restart from. Past that span with the rule still strict, the report says no more; nor
+/// while the ten-minute window holds the relation (`slow_held`): it then waits for a whole
+/// window read within, which the marks' age does not bound.
 pub fn time_left(s: &StandingRig, now: Option<WallNs>) -> Option<u64> {
+    if s.rule.is_some_and(|x| x.slow_held.is_some()) {
+        return None;
+    }
     if let Some(c) = s.counting {
         return (c.needed > c.counted).then(|| u64::from(c.needed - c.counted) * 60);
     }
@@ -311,6 +316,27 @@ mod tests {
         parts.extend(marks(s, WallNs(NOW)));
         parts.extend(s.rule.as_ref().map(|x| rule(x, Some(WallNs(NOW)))));
         parts.join(" · ")
+    }
+
+    /// The tree's tip names the reporting rig where the details say *this rig*.
+    #[test]
+    fn the_evidence_line_names_the_reporting_rig() {
+        let r = rig(
+            RemoteLink::Up,
+            PeerRelation::NotLocked {
+                reason: NotLockedReason::CrossRate {
+                    ppm: 3.9,
+                    over: Seconds(600.0),
+                },
+            },
+            Some(3.9),
+        );
+        let s = &r.standing[0];
+        let here = evidence_line(&r, s);
+        assert!(here.contains("against this rig"), "{here}");
+        let named = evidence_line_at(&r, s, "pupu");
+        assert_eq!(named, here.replace("this rig", "pupu"));
+        assert!(!named.contains("this rig"), "{named}");
     }
 
     #[test]

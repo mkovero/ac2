@@ -517,6 +517,67 @@ fn measuring_reads_timing_and_cant_tell_reads_unknown() {
     assert_eq!(tags(&d), [Some("TIMING"), Some("TIMING")]);
 }
 
+/// Levels still measuring read the same words in the tree's tip as in the rig's line on
+/// the Connection page and in `ac2 status`, the time left included, for each way the
+/// report bounds the wait or does not.
+#[test]
+fn the_tip_and_the_rigs_line_say_one_measuring_state() {
+    use ac2_proto::model::{CrossRule, StampSpread, StrictReason, WindowBound};
+    let counting = MinuteCount {
+        beyond: 4,
+        counted: 4,
+        needed: 10,
+        bound_ppm: 2.0,
+        enter_ppm: 1.8,
+    };
+    let strict = |slow_held: Option<WallNs>| CrossRule {
+        short: WindowBound {
+            span: Seconds(40.0),
+            bound_ppm: 19.7,
+        },
+        long: WindowBound {
+            span: Seconds(60.0),
+            bound_ppm: 13.2,
+        },
+        slow: None,
+        spread: StampSpread::Measured {
+            spread: Seconds(179e-6),
+        },
+        strict: Some(StrictReason::SlowFilling),
+        slow_held,
+    };
+    let base = standing(PeerRelation::Measuring, Some(2.71));
+    // No count and no rule: nothing bounds the wait.
+    let mut cases = vec![(base.clone(), "measuring clocks…".to_owned())];
+    let mut r = base.clone();
+    r.standing[0].counting = Some(counting);
+    cases.push((r, "measuring clocks… at most 6 min".into()));
+    let mut r = base.clone();
+    r.standing[0].counting = Some(MinuteCount {
+        counted: 10,
+        ..counting
+    });
+    cases.push((r, "measuring clocks…".into()));
+    let mut r = base.clone();
+    r.standing[0].rule = Some(strict(None));
+    cases.push((r, "measuring clocks… at most 4 min 48 s".into()));
+    let mut r = base.clone();
+    r.standing[0].rule = Some(strict(Some(WallNs(NOW - 100_000_000_000))));
+    cases.push((r, "measuring clocks…".into()));
+    for (r, want) in cases {
+        let line = crate::across::clocks_words(&r, KETUNKOLO, Some(WallNs(NOW)));
+        assert_eq!(line.as_deref(), Some(want.as_str()));
+        let d = judge(&r, &[]);
+        for i in [0, 1] {
+            assert!(
+                tip(&d, i).starts_with(&format!("can't tell: {want} · ")),
+                "{} vs {want}",
+                tip(&d, i)
+            );
+        }
+    }
+}
+
 /// pupu and ketunkolo both read, each daemon's state `ours` / `theirs`.
 fn both(ours: &RemoteState, theirs: &RemoteState) -> ClockDomains {
     let (pupu, kettu) = (pupu_clocks(), pupu_clocks());

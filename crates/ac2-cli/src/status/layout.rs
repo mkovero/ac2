@@ -114,24 +114,54 @@ pub fn render(sections: &[Section], page: usize) -> String {
     blocks.join("\n\n")
 }
 
+/// Where rows `r`'s value cells start beside its label, with the cells between padded to
+/// `widths` (a column empty in every row takes no room: it would only widen the gap), and
+/// whether the first piece of its last cell then fits the page.
+fn fits(r: &Row, widths: &[usize], value_col: usize, page: usize) -> bool {
+    let last = r.cells.len().saturating_sub(1);
+    let start = value_col
+        + (1..last)
+            .filter(|&i| widths[i] > 0)
+            .map(|i| widths[i] + GAP)
+            .sum::<usize>();
+    let tail = r.cells.get(last).map_or("", String::as_str);
+    last == 0 || start + width(&wrap(tail, page.saturating_sub(start), page)[0]) <= page
+}
+
 fn section(s: &Section, page: usize) -> String {
     let ncols = s.rows.iter().map(|r| r.cells.len()).max().unwrap_or(0);
-    // A column is as wide as its widest cell that another cell follows: the last cell of a
-    // row is never padded, so a long one does not push the others apart.
-    let mut widths = vec![0usize; ncols];
-    for r in &s.rows {
+    // The value column: after the labels, and after the heading where a summary sits.
+    let label = s
+        .rows
+        .iter()
+        .filter(|r| r.cells.len() > 1)
+        .map(|r| width(&r.cells[0]))
+        .max();
+    let labels = label.map_or(0, |w| 2 + w + GAP);
+    let value_col = labels.max(width(&s.heading) + GAP);
+    // A column between is as wide as its widest cell among the rows that fit the page on
+    // their own: the last cell of a row is never padded, so a long one does not push the
+    // others apart, and a row too wide for one line takes its cells one under the other
+    // rather than widening the columns of every row.
+    let own = |r: &Row| {
+        let mut w = vec![0usize; ncols];
         for (i, c) in r
             .cells
             .iter()
             .enumerate()
             .take(r.cells.len().saturating_sub(1))
+            .skip(1)
         {
-            widths[i] = widths[i].max(width(c));
+            w[i] = width(c);
+        }
+        w
+    };
+    let mut widths = vec![0usize; ncols];
+    for r in s.rows.iter().filter(|r| fits(r, &own(r), value_col, page)) {
+        for (w, o) in widths.iter_mut().zip(own(r)) {
+            *w = (*w).max(o);
         }
     }
-    // The value column: after the labels, and after the heading where a summary sits.
-    let labels = widths.first().map_or(0, |w| 2 + w + GAP);
-    let value_col = labels.max(width(&s.heading) + GAP);
     if let Some(w) = widths.first_mut() {
         *w = value_col - 2 - GAP;
     }
@@ -168,6 +198,39 @@ fn section(s: &Section, page: usize) -> String {
         None => out.push(s.heading.clone()),
     }
     for r in &s.rows {
+        let own: Vec<usize> = widths
+            .iter()
+            .zip(own(r))
+            .map(|(w, o)| (*w).max(o))
+            .collect();
+        if !fits(r, &own, value_col, page) {
+            // Too wide beside the columns: the label, then each value cell wrapped under
+            // the value column, nothing past the page a separator could have broken.
+            let mut pieces = r.cells[1..].iter().flat_map(|c| {
+                wrap(
+                    c,
+                    page.saturating_sub(value_col),
+                    page.saturating_sub(value_col),
+                )
+            });
+            let first = pieces.next().unwrap_or_default();
+            out.push(format!(
+                "{}{}{first}",
+                mark(r.trouble),
+                pad(&r.cells[0], value_col - 2)
+            ));
+            for p in pieces {
+                out.push(format!(
+                    "{}{}{p}",
+                    mark(r.trouble),
+                    " ".repeat(value_col - 2)
+                ));
+            }
+            for l in &r.more {
+                cont(&mut out, l);
+            }
+            continue;
+        }
         let mut line = String::from(mark(r.trouble));
         let last = r.cells.len().saturating_sub(1);
         for (i, c) in r.cells.iter().enumerate() {

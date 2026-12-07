@@ -346,9 +346,9 @@ whether a measurement across it and this rig runs now:
 
 | line ends | when |
 |---|---|
-| *measure across: yes* | a transfer function across the two rigs averages now on at least one input taken from the rig: the rig is *TRACKED* (*TRACKED +7.5 ppm, its clock followed*), or its clocks agree and an input is placed by capture time |
-| *measure across: wait · …* | the daemon gets there by itself, and what it waits for: *less than a minute of audio*, what the clock servo does (*clock servo: acquiring its clock*, *clock servo: not tracked yet*, *clock servo: stamps set aside*, …), *its inputs placed on arrival, not yet by capture time* |
-| *measure across: no · …* | not while this holds: *not followed* (the clocks not locked), *it runs 48 kHz, this rig 96 kHz*, *no audio from it* |
+| *measure across: yes* | a transfer function across the two rigs averages now on at least one input taken from the rig: the rig is *TRACKED* (*TRACKED +7.5 ppm, its clock followed*; a servo not simply tracking is said beside, *TRACKED +7.5 ppm, its clock followed · no capture stamps for 12 s*), or its clocks agree and an input is placed by capture time. It is about the two rigs: a measurement taking both channels from the same remote rig is not across them, and says its own state on its pane |
+| *measure across: wait · …* | the daemon gets there by itself, and what it waits for: *its clock being measured*, what the clock servo does (*clock servo: acquiring its clock*, *clock servo: not tracked yet*, *clock servo: stamps set aside*, …), clocks that agree with inputs still placed on arrival (*no clock map yet*, *the system clocks agree again: inputs wait to re-anchor*) |
+| *measure across: no · …* | not while this holds: *not followed* (the clocks not locked), *it runs 48 kHz, this rig 96 kHz*, *no audio from it*, clocks that agree with inputs placed on arrival for good (*its audio carries no capture times*, *a system time not corrected*) |
 | *measure across: can't tell · …* | the daemon cannot tell the clocks, and what it lacks: *no link to ketunkolo*, *its capture stamps jumped; set aside*, … |
 
 The answer is about the rig, not about one measurement: a measurement stopped, or with its
@@ -381,7 +381,9 @@ it are listed there and removed with **Delete** twice.
 `ac2 status` also names every paired rig under *RIGS*, with or without remote inputs or
 audio, in the page's line (*ketunkolo   clocks agree   measure across: no · no audio from
 it*); levels whose verdict disagrees with the audio's (*levels: clocks
-agree* beside *CLOCKS NOT LOCKED*) are flagged under the rig there too;
+agree* beside *CLOCKS NOT LOCKED*) are flagged under the rig there too, never while either
+side is still measuring or can't tell, nor for a followed free-running rig (*TRACKED*
+beside levels *not locked*);
 `ac2 status -v` adds the details (*it runs +0.12 ppm against this rig over 60 s · marks for 5
 min 12 s · rule ±12.4 ppm over 40 s, ±8.3 ppm over 60 s, ±2.0 ppm over 10 min · marks
 scatter ±100 µs · 96 kHz, 3 inputs · link up*); the app's hover on a clock tag resting on
@@ -759,8 +761,9 @@ windows start over.
 `ac2 status` prints the rig's line under *AUDIO* (*ok · system time corrected*); `-v` adds
 the details as `sample clock`, `system time OS bound` and capture stamps lines, and a `time`
 line under the rig's name (what a power cut does), which the short form prints too whenever
-the time is not from a corrected clock. With no audio open there is no *AUDIO* clock line,
-and the `time` line says the rig's line first. The app's hover on the rig's line says what
+the time is not from a corrected clock. With no audio open there is no *AUDIO* clock line:
+the `time` line says the rig's line instead, always, so the system time's state is said
+once either way. The app's hover on the rig's line says what
 the meters' wall times rest on.
 
 - **A** on a refused key, then a name and its role (`tablet viewer`, `laptop operator`),

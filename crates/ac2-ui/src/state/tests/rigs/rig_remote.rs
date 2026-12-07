@@ -274,7 +274,7 @@ fn a_remote_input_reads_by_its_rig_and_name() {
     assert_eq!(blocks.len(), 1);
     assert_eq!(
         blocks[0].line,
-        "pupu: measuring clocks… · measure across: wait · less than a minute of audio"
+        "pupu: measuring clocks… · measure across: wait · its clock being measured"
     );
     assert_eq!(
         blocks[0].details,

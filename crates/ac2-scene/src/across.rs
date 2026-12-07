@@ -2,22 +2,25 @@
 //! for the Connection page's *Between rigs* and `ac2 status`, and the facts behind it, each
 //! once, for the details folded under it.
 //!
-//! The answer is about the rig, not about any one measurement: *yes* exactly when the
-//! daemon's gate ([`cross_rig::runs`]) lets a transfer function average on at least one
-//! input the stream takes from the rig, so a measurement set up on it would run now. A
-//! measurement's own state (stopped, late audio) is its pane's to say. Every other answer
-//! is one of three: *wait* while the daemon measures on its own, *no* while the clocks are
-//! not locked or no audio is taken from the rig, *can't tell* whenever the daemon cannot.
+//! The answer is about the two rigs, not about any one measurement: whether a transfer
+//! function with one channel on this rig and the other on that rig would average now. It
+//! is *yes* exactly when the daemon's gate ([`cross_rig::runs`]) lets one average on at
+//! least one input the stream takes from the rig. A measurement taking both its channels
+//! from the same remote rig is not across the two, and neither is anything a measurement
+//! says of itself (stopped, late audio): those are its pane's banner to say. Every other
+//! answer is one of three: *wait* while the daemon gets there on its own, *no* while
+//! something it cannot change holds (the clocks not locked, no audio taken from the rig),
+//! *can't tell* whenever the daemon cannot.
 
 use ac2_proto::model::{
-    Anchor, CantTellReason, NotLockedReason, PeerClock, PeerRelation, RemoteInput, RemoteLink,
-    RemoteRig, RemoteState, StandingRig, TrackingMode,
+    Anchor, ArrivalReason, CantTellReason, NotLockedReason, PeerClock, PeerRelation, RemoteInput,
+    RemoteLink, RemoteRig, RemoteState, StandingRig, TrackingMode,
 };
 use ac2_proto::units::{RigId, WallNs};
 
 use crate::between_rigs::{
-    cant_tell_why, link_text, no_stamps_for, other_rate, phase_words, relation_short,
-    relation_text, servo_doing, servo_line, servo_stamps_line, tracked_words, who,
+    cant_tell_why, link_text, other_rate, phase_words, relation_short, relation_text, servo_doing,
+    servo_line, servo_stamps_line, tracked_words, who,
 };
 use crate::cross_rig;
 use crate::format;
@@ -75,11 +78,20 @@ fn by_audio(r: &RemoteState, x: &RemoteRig, inputs: &[RemoteInput]) -> Across {
         _ if anchors.is_empty() => Across::No {
             why: NO_AUDIO.into(),
         },
-        // Tracked always runs: only agreement waits on its inputs. The joiner moves an
-        // input to capture time as soon as it can; the clocks are then measured again.
-        PeerRelation::Agree | PeerRelation::Tracked => Across::Wait {
-            why: "its inputs placed on arrival, not yet by capture time".into(),
-        },
+        // The gate passes a tracked rig with any input: here only with none.
+        PeerRelation::Tracked => Across::Yes,
+        // Agreement averages only inputs placed by capture time: the answer is the most
+        // hopeful of what keeps each of them on arrival.
+        PeerRelation::Agree => anchors
+            .iter()
+            .map(|a| on_arrival(*a))
+            .min_by_key(|a| match a {
+                Across::Wait { .. } => 0,
+                _ => 1,
+            })
+            .unwrap_or(Across::No {
+                why: NO_AUDIO.into(),
+            }),
         PeerRelation::Measuring => Across::Wait {
             why: measuring_why(&x.name, c),
         },
@@ -99,17 +111,41 @@ fn by_audio(r: &RemoteState, x: &RemoteRig, inputs: &[RemoteInput]) -> Across {
     }
 }
 
-/// What audio still measured waits for: the first minute of it, or what the clock servo
-/// does with the rig's clock in its own line's words.
+/// Why an input of a rig whose clocks agree is not yet placed by capture time. The joiner
+/// moves an input to capture time by itself once a synced clock and a stamp map are there,
+/// and once clocks that disagreed have agreed for its wait: those answer *wait*. A source
+/// that stamps no capture times never gets there, nor does a system time not corrected
+/// without someone correcting it.
+fn on_arrival(a: Option<Anchor>) -> Across {
+    let wait = |why: &str| Across::Wait { why: why.into() };
+    let no = |why: &str| Across::No { why: why.into() };
+    match a {
+        None => wait("its inputs not yet placed"),
+        Some(Anchor::SystemTime) => Across::Yes,
+        Some(Anchor::Arrival { reason }) => match reason {
+            ArrivalReason::NoCaptureStamps => no("its audio carries no capture times"),
+            ArrivalReason::SystemClock => no("a system time not corrected"),
+            ArrivalReason::NoStampMap => wait("no clock map yet"),
+            ArrivalReason::ClocksDisagree { .. } => {
+                wait("the system clocks agree again: inputs wait to re-anchor")
+            }
+        },
+    }
+}
+
+/// What audio still measured waits for: the clock still being measured (the daemon holds
+/// a relation *measuring* through its first minute, while a window or a rig's own clock
+/// line is missing, and while its strict rule holds a figure beyond the bound), or what
+/// the clock servo does with the rig's clock in its own line's words.
 fn measuring_why(name: &str, c: &PeerClock) -> String {
     match c.tracking {
-        None => "less than a minute of audio".into(),
+        None => "its clock being measured".into(),
         Some(t) => unnamed(&format!("clock servo: {}", servo_doing(name, t.mode)), name),
     }
 }
 
 /// The answer in words, after the rig's name and its clocks: *measure across: yes*,
-/// *measure across: wait · less than a minute of audio*, *measure across: no · not
+/// *measure across: wait · its clock being measured*, *measure across: no · not
 /// followed*, *measure across: can't tell · no link to it*.
 pub fn across_text(a: &Across) -> String {
     match a {
@@ -130,11 +166,15 @@ pub fn clocks_words(r: &RemoteState, rig: RigId, now: Option<WallNs>) -> Option<
     if let Some(x) = r.rigs.iter().find(|x| x.rig == rig) {
         let c = &x.clock;
         return Some(match (c.relation, c.tracking.map(|t| t.mode)) {
-            (PeerRelation::Tracked, Some(TrackingMode::Coasting { since_stamp, .. })) => format!(
-                "{}, its clock followed · {}",
-                tracked_words(c),
-                no_stamps_for(since_stamp.0)
-            ),
+            // A tracked rig is measured across whatever its servo does; a servo not simply
+            // tracking is said beside, so *yes* is not read as all being well.
+            (PeerRelation::Tracked, Some(m)) if !matches!(m, TrackingMode::Tracking { .. }) => {
+                format!(
+                    "{}, its clock followed · {}",
+                    tracked_words(c),
+                    unnamed(&servo_doing(&x.name, m), &x.name)
+                )
+            }
             (PeerRelation::Tracked, _) => format!("{}, its clock followed", tracked_words(c)),
             (rel, _) => relation_short(&x.name, &rel),
         });
@@ -310,29 +350,32 @@ fn not_locked_figure(r: &RemoteState, other: &str, reason: &NotLockedReason) -> 
     }
 }
 
-/// What the levels say beside the audio's verdict, where it is another kind of verdict
-/// (*levels: clocks agree* beside *CLOCKS NOT LOCKED*): said whole, as the two disagree.
-/// Rates that differ where the servo follows them are no disagreement: the levels read the
-/// rate it follows. `None` where they agree, or no audio or levels are held of the rig.
+/// What the levels say beside the audio's verdict, where the two verdicts disagree
+/// (*levels: clocks agree* beside *CLOCKS NOT LOCKED*): said whole. `None` where they
+/// agree, where either has no verdict yet (measuring, can't tell: nothing to disagree
+/// with), or where no audio or levels are held of the rig.
 pub fn levels_disagree(r: &RemoteState, rig: RigId) -> Option<String> {
     let audio = &r.rigs.iter().find(|x| x.rig == rig)?.clock;
     let s = r.standing.iter().find(|s| s.rig == rig)?;
-    let same = std::mem::discriminant(&audio.relation) == std::mem::discriminant(&s.clock.relation);
-    let followed = matches!(
-        (audio.relation, s.clock.relation),
-        (
-            PeerRelation::Tracked,
-            PeerRelation::NotLocked {
-                reason: NotLockedReason::CrossRate { .. } | NotLockedReason::OwnClock { .. }
-            }
-        )
-    );
-    (!same && !followed).then(|| {
+    verdicts_disagree(&audio.relation, &s.clock.relation).then(|| {
         unnamed(
             &format!("levels: {}", relation_text(r, &s.name, &s.clock)),
             &s.name,
         )
     })
+}
+
+/// Two verdicts on one pair of clocks that cannot both hold, in either order. Clocks that
+/// run free and are followed (*tracked*) differ just as clocks *not locked* say, so those
+/// two agree.
+fn verdicts_disagree(a: &PeerRelation, b: &PeerRelation) -> bool {
+    use PeerRelation::{Agree, CantTell, Measuring, NotLocked, Tracked};
+    match (a, b) {
+        (Measuring | CantTell { .. }, _) | (_, Measuring | CantTell { .. }) => false,
+        (Agree, Agree) | (Tracked, Tracked) | (NotLocked { .. }, NotLocked { .. }) => false,
+        (Tracked, NotLocked { .. }) | (NotLocked { .. }, Tracked) => false,
+        (Agree, Tracked | NotLocked { .. }) | (Tracked | NotLocked { .. }, Agree) => true,
+    }
 }
 
 /// What the levels say beside the audio's verdict: the disagreement whole, else their figure.

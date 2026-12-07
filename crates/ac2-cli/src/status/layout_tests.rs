@@ -104,3 +104,22 @@ fn a_wide_line_breaks_at_its_separators() {
     assert!(lines[2].starts_with("!         alpha"), "{t}");
     assert_eq!(t.matches("alpha").count(), 30);
 }
+
+#[test]
+fn a_row_too_wide_beside_the_columns_takes_its_cells_one_under_the_other() {
+    let long = ["long words"; 4].join(" ");
+    let s = sec(
+        "RIGS",
+        None,
+        vec![
+            Row::new(["a", "short words", "answer: yes"]),
+            Row::new(["b", long.as_str(), "answer: no · why not"]),
+        ],
+    );
+    let t = render(&[s], 60);
+    assert_eq!(
+        t,
+        "RIGS\n  a    short words   answer: yes\n  b    long words long words long words long words\n       \
+         answer: no · why not"
+    );
+}

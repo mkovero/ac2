@@ -169,8 +169,8 @@ fn cant(why: &str) -> Across {
 fn each_answer_reads_as_one_line() {
     assert_eq!(across_text(&Across::Yes), "measure across: yes");
     assert_eq!(
-        across_text(&wait("less than a minute of audio")),
-        "measure across: wait · less than a minute of audio"
+        across_text(&wait("its clock being measured")),
+        "measure across: wait · its clock being measured"
     );
     assert_eq!(
         across_text(&no("not followed")),
@@ -279,7 +279,7 @@ fn the_audio_relation_answers() {
     assert_eq!(with(PeerRelation::Tracked, None), Across::Yes);
     assert_eq!(
         with(PeerRelation::Measuring, None),
-        wait("less than a minute of audio")
+        wait("its clock being measured")
     );
     let servo = [
         (TrackingMode::Acquiring, "clock servo: acquiring its clock"),
@@ -362,15 +362,30 @@ fn the_audio_relation_answers() {
     for (reason, why) in cant_tell {
         assert_eq!(with(PeerRelation::CantTell { reason }, None), cant(why));
     }
-    // Agreement on an input still placed on arrival: the joiner moves it to capture time.
-    r.inputs[0].anchor = Some(Anchor::Arrival {
-        reason: ac2_proto::model::ArrivalReason::NoStampMap,
-    });
+    // Agreement on inputs still placed on arrival: by why. The joiner moves an input to
+    // capture time by itself once a map is fitted or the clocks have agreed for its wait;
+    // no capture times, or a system time not corrected, it never gets past by itself.
     r.rigs[0].clock.relation = PeerRelation::Agree;
-    assert_eq!(
-        across(&r, &i, PI),
-        wait("its inputs placed on arrival, not yet by capture time")
-    );
+    let arrival = |reason| Some(Anchor::Arrival { reason });
+    for (anchor, want) in [
+        (None, wait("its inputs not yet placed")),
+        (arrival(ArrivalReason::NoStampMap), wait("no clock map yet")),
+        (
+            arrival(ArrivalReason::ClocksDisagree { by: Seconds(0.01) }),
+            wait("the system clocks agree again: inputs wait to re-anchor"),
+        ),
+        (
+            arrival(ArrivalReason::NoCaptureStamps),
+            no("its audio carries no capture times"),
+        ),
+        (
+            arrival(ArrivalReason::SystemClock),
+            no("a system time not corrected"),
+        ),
+    ] {
+        r.inputs[0].anchor = anchor;
+        assert_eq!(across(&r, &i, PI), want, "{anchor:?}");
+    }
     // A rig the stream holds no input of: nothing to measure across.
     assert_eq!(across(&r, &[], PI), no(NO_AUDIO));
 }
@@ -418,6 +433,30 @@ fn a_levels_only_rig_says_its_verdict_and_no() {
     assert_eq!(words(&r, None), "measuring clocks…");
     r.standing[k].marks_since = Some(WallNs(NOW.0 + 5_000_000_000));
     assert_eq!(words(&r, Some(NOW)), "measuring clocks…");
+    // The ten-minute window holding the relation: it waits for a whole window read within,
+    // which the marks' age does not bound.
+    r.standing[k].rule = Some(CrossRule {
+        strict: Some(StrictReason::SlowFilling),
+        slow: None,
+        slow_held: Some(ago(200)),
+        ..rule()
+    });
+    r.standing[k].marks_since = Some(ago(200));
+    assert_eq!(words(&r, Some(NOW)), "measuring clocks…");
+    r.standing[k].counting = Some(MinuteCount {
+        beyond: 3,
+        counted: 3,
+        needed: 10,
+        bound_ppm: 12.8,
+        enter_ppm: 11.5,
+    });
+    assert_eq!(words(&r, Some(NOW)), "measuring clocks…");
+    r.standing[k].counting = None;
+    r.standing[k].rule = Some(CrossRule {
+        strict: Some(StrictReason::SlowFilling),
+        slow: None,
+        ..rule()
+    });
     // Past a whole window with the rule still strict: the report says no more.
     r.standing[k].marks_since = Some(ago(700));
     assert_eq!(words(&r, Some(NOW)), "measuring clocks…");
@@ -601,4 +640,99 @@ fn this_rig_reads_in_one_line() {
     // The line's hover: one short line.
     let tip = crate::clock::TRUST_TIP;
     assert!(tip.chars().count() <= 80 && !tip.contains('\n'), "{tip}");
+}
+
+/// A tracked rig answers *yes* whatever its servo does, so a servo not simply tracking is
+/// said in the line's words beside it.
+#[test]
+fn a_tracked_rig_says_its_servo_beside_yes() {
+    let (mut r, i) = live();
+    let line = |r: &RemoteState| rig_line(r, PI, &i, Some(NOW)).expect("held");
+    assert_eq!(
+        line(&r),
+        "ac2pi: TRACKED +7.5 ppm, its clock followed · measure across: yes"
+    );
+    for (mode, said) in [
+        (
+            TrackingMode::Coasting {
+                rate_ppm: 7.5,
+                phase_sd: Seconds(38e-6),
+                since_stamp: Seconds(12.0),
+            },
+            "no capture stamps for 12 s",
+        ),
+        (TrackingMode::SetAside { rate_ppm: 7.5 }, "stamps set aside"),
+        (
+            TrackingMode::Saturated { rate_ppm: 1250.0 },
+            "tracked but clamped at the resampler's ±1000 ppm",
+        ),
+        (TrackingMode::Acquiring, "acquiring its clock"),
+    ] {
+        r.rigs[0].clock.tracking = tracking(mode);
+        assert_eq!(across(&r, &i, PI), Across::Yes, "{mode:?}");
+        let l = line(&r);
+        assert!(
+            l.contains(&format!(
+                "its clock followed · {said} · measure across: yes"
+            )),
+            "{l}"
+        );
+    }
+}
+
+/// The levels flag a disagreement only where both sides hold a verdict and the two cannot
+/// both hold, the same in either order; a followed free-running rig is no disagreement.
+#[test]
+fn levels_disagree_only_where_two_verdicts_cannot_both_hold() {
+    let (mut r, _) = live();
+    let k = 0;
+    let rels = [
+        PeerRelation::Agree,
+        PeerRelation::Tracked,
+        PeerRelation::Measuring,
+        not_locked(7.6, 600.0),
+        PeerRelation::CantTell {
+            reason: CantTellReason::MarksKeepBreaking,
+        },
+    ];
+    let disagree = |a: &PeerRelation, b: &PeerRelation| {
+        matches!(
+            (a, b),
+            (
+                PeerRelation::Agree,
+                PeerRelation::Tracked | PeerRelation::NotLocked { .. }
+            ) | (
+                PeerRelation::Tracked | PeerRelation::NotLocked { .. },
+                PeerRelation::Agree
+            )
+        )
+    };
+    for audio in rels {
+        for levels in rels {
+            r.rigs[0].clock.relation = audio;
+            r.standing[k].clock.relation = levels;
+            let said = levels_disagree(&r, PI);
+            assert_eq!(
+                said.is_some(),
+                disagree(&audio, &levels),
+                "{audio:?} {levels:?}"
+            );
+            // The same pair the other way round reads the same.
+            r.rigs[0].clock.relation = levels;
+            r.standing[k].clock.relation = audio;
+            assert_eq!(
+                levels_disagree(&r, PI).is_some(),
+                said.is_some(),
+                "{levels:?} {audio:?}"
+            );
+        }
+    }
+    r.rigs[0].clock.relation = PeerRelation::NotLocked {
+        reason: NotLockedReason::OwnClock { rig: PI, ppm: 7.6 },
+    };
+    r.standing[k].clock.relation = PeerRelation::Agree;
+    assert_eq!(
+        levels_disagree(&r, PI).as_deref(),
+        Some("levels: clocks agree")
+    );
 }
