@@ -303,7 +303,10 @@ fn load_rows(i: &Input<'_>, rows: &mut Vec<Row>) {
         }
         rows.push(row);
     }
-    let text = format!("{} since audio opened", h::overload_text(&a));
+    let text = format!(
+        "{} since audio opened",
+        h::overload_text(&a, h::OverloadForm::Split)
+    );
     rows.push(Row::new(["lost", &text]).trouble(h::overload_count(&a) > 0));
 }
 

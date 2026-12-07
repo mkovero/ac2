@@ -930,8 +930,9 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   is (`DSP 82 % fan-out`, `… callback`, `… job`, `… job queue`); name and colour stay until
   the share falls under 65 %, so the line does not jump as it hovers around 70 %. **xruns**
   count since the stream opened. **overload**, last on the line, appears in the warning
-  colour for 5 s after a job lost blocks (its queue was full: it sees a gap and starts its
-  averages again) or a hand-off finished after the next one at the cadence was due (a slow
+  colour for 5 s after blocks were lost — audio a job did not take in time (its queue was
+  full: it sees a gap and starts its averages again), or audio the capture ring dropped
+  because the fan-out did not take it in time (every view sees the gap) — or a hand-off finished after the next one at the cadence was due (a slow
   pass, or a wake a whole cadence late), and only then. A share past 999 % reads `>999`.
   The data rate is what this window receives from the daemon; **fps** is shown while live data arrives — at most 60 on a GPU and
   30 on a software renderer, since the app paces its own frames rather than wait for the
@@ -943,7 +944,8 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   its time against its period or, for a job, against the audio it took in), what overload
   cost since audio opened (`0 xruns · 0 blocks lost · 0 late hand-offs`), and the app's
   host or *this window* with its own CPU, data rate, frame rate and longest gap. `ac2
-  status` prints the same under AUDIO, as `load` and `lost`. Each number keeps a
+  status` prints the same under AUDIO, as `load` and `lost`; its `lost` row also says how
+  many of the blocks lost were dropped at capture (`17 blocks lost (5 at capture)`). Each number keeps a
   fixed width, so the words after it stay put as its digits change. A figure not known yet
   is left out, never shown as zero.
 - When the line is wider than the room between the rig drop-down and the bar's right end,

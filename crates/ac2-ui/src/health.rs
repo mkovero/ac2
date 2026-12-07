@@ -93,7 +93,8 @@ pub struct LocalHealth {
     shown: Shown,
     /// The daemon's xrun count as last seen, and when it last rose.
     xruns: Rise,
-    /// The daemon's lost blocks and late hand-offs ([`overload_count`]), likewise.
+    /// The daemon's blocks lost under load and late hand-offs ([`overload_count`]),
+    /// likewise.
     overloads: Rise,
     /// The unit the data rate is shown in; kept until the rate moves well past its step.
     rate_unit: Option<RateUnit>,

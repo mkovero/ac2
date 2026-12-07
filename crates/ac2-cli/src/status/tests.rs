@@ -821,7 +821,7 @@ fn a_tracked_rig_whose_stamps_stop_is_trouble() {
 fn the_load_is_named_under_the_audio_and_overload_is_trouble() {
     use ac2_proto::frame::{AudioHealth, Busiest, DaemonHealth, LoadOwner, ThreadLoad};
     let st = lone(vec![0]);
-    let health = |share: f64, lost_blocks: u64| DaemonHealth {
+    let health = |share: f64, lost_blocks: u64, dropped_blocks: u64| DaemonHealth {
         host: "pupu".into(),
         cpu: Some(0.2),
         audio: Some(AudioHealth {
@@ -839,7 +839,7 @@ fn the_load_is_named_under_the_audio_and_overload_is_trouble() {
                 share,
             }),
             lost_blocks,
-            dropped_blocks: 0,
+            dropped_blocks,
             late_handoffs: 0,
         }),
     };
@@ -862,7 +862,7 @@ fn the_load_is_named_under_the_audio_and_overload_is_trouble() {
             .map(str::to_owned)
             .collect()
     };
-    let quiet = page(&health(0.4, 0));
+    let quiet = page(&health(0.4, 0, 0));
     let r = rows(&quiet);
     assert!(
         r[0].contains("load") && r[0].ends_with("DSP 40 % fan-out"),
@@ -879,7 +879,7 @@ fn the_load_is_named_under_the_audio_and_overload_is_trouble() {
         "{quiet}"
     );
     assert!(!r[2].starts_with('!'), "{quiet}");
-    let loaded = page(&health(0.82, 12));
+    let loaded = page(&health(0.82, 12, 0));
     let r = rows(&loaded);
     assert!(
         r[0].starts_with('!') && r[0].ends_with("DSP 82 % fan-out"),
@@ -888,5 +888,15 @@ fn the_load_is_named_under_the_audio_and_overload_is_trouble() {
     assert!(
         r[2].starts_with('!') && r[2].contains("12 blocks lost"),
         "{loaded}"
+    );
+    // Blocks dropped at capture count as lost, and the row says how many they were.
+    let dropped = page(&health(0.4, 12, 5));
+    let r = rows(&dropped);
+    assert!(
+        r[2].starts_with('!')
+            && r[2].ends_with(
+                "2 xruns · 17 blocks lost (5 at capture) · 0 late hand-offs since audio opened"
+            ),
+        "{dropped}"
     );
 }

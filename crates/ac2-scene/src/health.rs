@@ -246,10 +246,26 @@ const OWNERS: [LoadOwner; 4] = [
     LoadOwner::Queue,
 ];
 
-/// The count whose rise puts *overload* on the bar: what a job or a hand-off lost. Xruns
-/// have their own figure.
+/// The count whose rise puts *overload* on the bar: the blocks lost under load and the late
+/// hand-offs. Xruns have their own figure.
 pub fn overload_count(a: &AudioHealth) -> u64 {
-    a.lost_blocks.saturating_add(a.late_handoffs)
+    blocks_lost(a).saturating_add(a.late_handoffs)
+}
+
+/// The blocks shown as lost: the daemon's two counts summed, those a job's full queue did
+/// not take and those the capture ring dropped because the fan-out did not take them in
+/// time. Either way the audio was lost under load; the wire keeps them apart.
+pub fn blocks_lost(a: &AudioHealth) -> u64 {
+    a.lost_blocks.saturating_add(a.dropped_blocks)
+}
+
+/// How much of the blocks lost [`overload_text`] spells out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverloadForm {
+    /// The sum alone, for a hover's short line.
+    Short,
+    /// With how many of them were dropped at capture, where there is room.
+    Split,
 }
 
 /// The DSP figure in words: `DSP 82 % fan-out`.
@@ -281,12 +297,17 @@ pub fn shares_text(a: &AudioHealth) -> Option<String> {
 }
 
 /// What overload cost since the stream opened: `0 xruns · 0 blocks lost · 0 late
-/// hand-offs`.
-pub fn overload_text(a: &AudioHealth) -> String {
+/// hand-offs`, the blocks lost being [`blocks_lost`]; in the [`OverloadForm::Split`] form,
+/// once some were dropped at capture, `3 blocks lost (2 at capture)`.
+pub fn overload_text(a: &AudioHealth, form: OverloadForm) -> String {
     let plural = |n: u64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let mut lost = plural(blocks_lost(a), "block lost", "blocks lost");
+    if form == OverloadForm::Split && a.dropped_blocks > 0 {
+        lost = format!("{lost} ({} at capture)", a.dropped_blocks);
+    }
     [
         xruns_text(a.xruns),
-        plural(a.lost_blocks, "block lost", "blocks lost"),
+        lost,
         plural(a.late_handoffs, "late hand-off", "late hand-offs"),
     ]
     .join(" · ")
@@ -362,7 +383,10 @@ pub fn health_line(i: &HealthInputs) -> Option<HealthLine> {
             });
             overload = i.since_overload_s.is_some_and(|s| s < OVERLOAD_WARN_S);
             shares = shares_text(&a).map(|s| format!("  {s}"));
-            since_open = Some(format!("  since audio opened: {}", overload_text(&a)));
+            since_open = Some(format!(
+                "  since audio opened: {}",
+                overload_text(&a, OverloadForm::Short)
+            ));
         }
         if !lines.is_empty() || since_open.is_some() {
             let from = match i.daemon_addr {
@@ -855,9 +879,52 @@ mod load_tests {
         );
         let one = audio(0.20, 1, 1);
         assert_eq!(
-            overload_text(&one),
+            overload_text(&one, OverloadForm::Short),
             "0 xruns · 1 block lost · 1 late hand-off"
         );
         assert_eq!(overload_count(&one), 2);
+    }
+
+    #[test]
+    fn blocks_lost_are_the_jobs_and_the_capture_rings_and_the_long_form_splits_them() {
+        let none_at_capture = audio(0.20, 12, 3);
+        for form in [OverloadForm::Short, OverloadForm::Split] {
+            assert_eq!(
+                overload_text(&none_at_capture, form),
+                "0 xruns · 12 blocks lost · 3 late hand-offs",
+                "none dropped at capture: no parenthesis ({form:?})"
+            );
+        }
+        let at_capture = AudioHealth {
+            dropped_blocks: 5,
+            ..audio(0.20, 12, 3)
+        };
+        assert_eq!(blocks_lost(&at_capture), 17);
+        assert_eq!(
+            overload_text(&at_capture, OverloadForm::Short),
+            "0 xruns · 17 blocks lost · 3 late hand-offs"
+        );
+        assert_eq!(
+            overload_text(&at_capture, OverloadForm::Split),
+            "0 xruns · 17 blocks lost (5 at capture) · 3 late hand-offs"
+        );
+        // Dropped at capture alone is overload, and the hover's sum says why.
+        let only_capture = AudioHealth {
+            dropped_blocks: 1,
+            ..audio(0.20, 0, 0)
+        };
+        assert_eq!(overload_count(&only_capture), 1);
+        assert_eq!(
+            overload_text(&only_capture, OverloadForm::Split),
+            "0 xruns · 1 block lost (1 at capture) · 0 late hand-offs"
+        );
+        let l = line(&daemon(only_capture), Some(0.5));
+        assert!(l.text().ends_with("overload"), "{}", l.text());
+        assert!(
+            l.detail
+                .ends_with("since audio opened: 0 xruns · 1 block lost · 0 late hand-offs"),
+            "{}",
+            l.detail
+        );
     }
 }
