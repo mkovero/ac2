@@ -267,13 +267,24 @@ fn slow_a_free_running_source_is_tracked_and_its_delay_holds() {
 
     let t0 = Instant::now();
     let mut delays = Vec::new();
+    let mut late_seen = remote(&mut p.ca).inputs[0].late_frames;
     while t0.elapsed() < RUN {
         std::thread::sleep(Duration::from_secs(10));
         let r = rig_b(&mut p.ca).unwrap();
-        assert!(tracked(&r), "{r:?}");
         // The late frames and the least margin of the last minute as they go: a late frame
         // is a delivery stall (load) unless it comes with the margin trending down.
         let input = remote(&mut p.ca).inputs.remove(0);
+        // A frame that came after the block that wanted it leaves that block's placement
+        // outside the audio held, and the relation does not vouch for it: Measuring, with
+        // the servo still tracking. Only a frame late since the last look excuses it.
+        let stalled = input.late_frames > late_seen
+            && r.clock.relation == PeerRelation::Measuring
+            && matches!(
+                r.clock.tracking.map(|t| t.mode),
+                Some(TrackingMode::Tracking { .. })
+            );
+        assert!(tracked(&r) || stalled, "{r:?}; late {}", input.late_frames);
+        late_seen = input.late_frames;
         eprintln!(
             "at {:.0} s: late {}, margin {:?}",
             p.b0.elapsed().as_secs_f64(),
