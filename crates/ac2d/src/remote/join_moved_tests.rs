@@ -55,3 +55,59 @@ fn a_move_the_remote_rig_declares_is_told_to_its_relation() {
         assert_eq!(servo.last_reset.0, ResetKind::Phase, "{moved}: {servo:?}");
     }
 }
+
+/// The relation of `p`, engaged and judged against the servo's gate alone, its remote stamps
+/// moved 300 µs for good from the second after next on.
+fn stamps_jump(p: &mut Pair) {
+    let from = (p.next / u64::from(RATE) + 2) * u64::from(RATE);
+    p.their_stamps = Some((from..u64::MAX, 300_000));
+}
+
+/// Through the joiner: a step hold begun 3 s before the remote rig's block flagged as a move
+/// of its stamps arrives ends on that block; a plain gap leaves it.
+#[test]
+fn a_remote_blocks_declared_move_ends_a_step_hold_begun_seconds_before() {
+    for moved in [false, true] {
+        let mut p = Pair::new(7.0);
+        p.track();
+        p.joiner.rigs[0].track.gate_only();
+        p.engage(100.0);
+        stamps_jump(&mut p);
+        let mut n = 0;
+        while !p.joiner.rigs[0].track.held() {
+            n += 1;
+            assert!(n < 12, "no step");
+            p.run(1.0);
+        }
+        p.run(3.0);
+        assert!(p.joiner.rigs[0].track.held(), "{moved}: still held");
+        p.flags = if moved {
+            AudioFlags::GAP.with(AudioFlags::STAMPS_MOVED)
+        } else {
+            AudioFlags::GAP
+        };
+        p.run(0.5);
+        assert_eq!(p.joiner.rigs[0].track.held(), !moved, "{moved}");
+    }
+}
+
+/// Through the joiner: stamps that jump a second after the remote rig's block flagged as a
+/// move of its stamps declare no step: the jump is the move told.
+#[test]
+fn a_jump_just_after_a_remote_blocks_declared_move_is_no_step() {
+    let mut p = Pair::new(7.0);
+    p.track();
+    p.joiner.rigs[0].track.gate_only();
+    p.engage(100.0);
+    p.flags = AudioFlags::GAP.with(AudioFlags::STAMPS_MOVED);
+    p.run(0.5);
+    assert!(p.joiner.rigs[0].track.last_move().is_some());
+    stamps_jump(&mut p);
+    for _ in 0..12 {
+        p.run(1.0);
+        assert!(!p.joiner.rigs[0].track.held(), "a step declared");
+    }
+    let (_, rigs) = p.report().expect("reported");
+    let servo = rigs[0].tracking.servo.expect("started");
+    assert!(!servo.stepped, "{servo:?}");
+}

@@ -142,6 +142,11 @@ pub fn decode_audio(parts: &[&[u8]]) -> Result<AudioFrame, DecodeError> {
     if header.flags.0 & !AudioFlags::ALL != 0 {
         return Err(DecodeError::Header("undefined audio flags".into()));
     }
+    // A move of the stamps is a break of the stream: alone it says nothing a joiner can act
+    // on, so a sender that sets it without the gap is broken.
+    if header.flags.contains(AudioFlags::STAMPS_MOVED) && !header.flags.contains(AudioFlags::GAP) {
+        return Err(DecodeError::Header("stamps moved without a gap".into()));
+    }
     if body.len() != header.frames as usize * 4 {
         return Err(DecodeError::Payload {
             expected: header.frames as usize * 4,
@@ -204,8 +209,8 @@ mod tests {
         assert!(decode_audio(&refs).is_err());
     }
 
-    /// A move of the source's stamps rides with the gap it is; a bit past the defined ones
-    /// is refused.
+    /// A move of the source's stamps rides with the gap it is, and is refused without it; a
+    /// bit past the defined ones is refused.
     #[test]
     fn the_stamps_moved_flag_rides_with_the_gap_and_no_undefined_bit_passes() {
         let mut h = header(4);
@@ -216,9 +221,14 @@ mod tests {
         assert!(f.header.flags.contains(AudioFlags::GAP));
         assert!(f.header.flags.contains(AudioFlags::STAMPS_MOVED));
         assert_eq!(f.header.flags.bits(), 6);
-        h.flags = AudioFlags(8);
-        let parts = encode_audio(1, &h, &[0.0; 4]).unwrap();
-        let refs: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
-        assert!(matches!(decode_audio(&refs), Err(DecodeError::Header(_))));
+        for bad in [AudioFlags(8), AudioFlags::STAMPS_MOVED, AudioFlags(5)] {
+            h.flags = bad;
+            let parts = encode_audio(1, &h, &[0.0; 4]).unwrap();
+            let refs: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
+            assert!(
+                matches!(decode_audio(&refs), Err(DecodeError::Header(_))),
+                "{bad:?}"
+            );
+        }
     }
 }
