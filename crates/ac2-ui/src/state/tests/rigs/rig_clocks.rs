@@ -282,3 +282,35 @@ fn a_paired_rig_the_app_does_not_read_has_no_clock_tag() {
     assert_eq!(h[1].0, "pupu / paired · unreachable · retrying");
     assert!(h.iter().all(|(_, tip)| !tip.contains("clock")), "{h:?}");
 }
+
+/// A paired rig whose daemon stopped answering with the socket up is not read either: its
+/// mirror's clocks are what was, so its tag and tip go, and the rig shown's tag no longer
+/// says it agrees with them.
+#[test]
+fn a_paired_rig_gone_silent_has_no_clock_tag() {
+    let (mut t, _) = two_lists();
+    t.remirror(|s| s.clocks = measured(6.2));
+    pupu_clocks(&mut t, measured(5.4));
+    let h = headings(&t);
+    assert_eq!(h[1].0, "pupu / 48 kHz AGREE");
+    assert!(
+        h[0].1.contains("AGREE: rates agree with pupu"),
+        "{}",
+        h[0].1
+    );
+
+    // pupu's last keepalive a minute ago, the link still up.
+    let mut m = (**pupu(&t).mirror.as_ref().expect("pupu's mirror")).clone();
+    let now = std::time::Instant::now();
+    m.last_ka = Some(
+        now.checked_sub(std::time::Duration::from_secs(60))
+            .unwrap_or(now),
+    );
+    to(&mut t, PUPU, ConnEvent::Mirror(std::sync::Arc::new(m)));
+    assert!(matches!(pupu(&t).conn, ConnState::Connected { .. }));
+    let h = headings(&t);
+    assert_eq!(h[0].0, "test rig / 48 kHz");
+    assert!(!h[1].0.contains("AGREE"), "{}", h[1].0);
+    assert!(h.iter().all(|(_, tip)| !tip.contains("AGREE")), "{h:?}");
+    assert!(!h[1].1.contains("clock"), "{}", h[1].1);
+}

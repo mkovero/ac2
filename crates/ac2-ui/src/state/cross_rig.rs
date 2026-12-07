@@ -130,11 +130,19 @@ impl AppState {
         }
     }
 
+    /// Rig `r`'s daemon answers as of `now`: connected, and a keepalive within the timeout.
+    /// Otherwise its mirror holds what was, not what is, whether the link is down or the
+    /// daemon stopped answering with the socket still up.
+    fn answering(r: &RigState, now: std::time::Instant) -> bool {
+        matches!(r.conn, ConnState::Connected { .. })
+            && r.mirror.as_ref().is_some_and(|m| m.responding(now))
+    }
+
     /// The rig shown's daemon's standing relation with paired rig `id`: the clocks and the
-    /// stream it hears in that rig's levels. None while the app is not connected to the
-    /// rig shown: its mirror then holds what was, not what is.
-    fn standing_with(shown: &RigState, id: RigId) -> Option<&StandingRig> {
-        if !matches!(shown.conn, ConnState::Connected { .. }) {
+    /// stream it hears in that rig's levels. None while the rig shown's daemon is not
+    /// answering at `now`: what it heard then is not what it hears.
+    fn standing_with(shown: &RigState, id: RigId, now: std::time::Instant) -> Option<&StandingRig> {
+        if !Self::answering(shown, now) {
             return None;
         }
         shown.daemon()?.remote.standing.iter().find(|s| s.rig == id)
@@ -165,17 +173,21 @@ impl AppState {
 
     /// The clock domain of each rig listed, the rig shown first and then `paired` in order,
     /// judged together: a tag says which of the others a rig agrees with. A rig this app
-    /// does not read (not held, or its link down) has the stream the rig shown's daemon
-    /// hears in its levels, else none: the app then knows neither its rate nor its clocks,
-    /// so it gets no tag and no other rig is compared with it.
-    fn clock_tags(&self, shown: &RigState, paired: &[(RigId, String)]) -> Vec<DomainTag> {
+    /// does not read at `now` (not held, its link down, or its daemon not answering, so
+    /// its mirror's clocks are stale) has the stream the rig shown's daemon hears in its
+    /// levels, else none: the app then knows neither its rate nor its clocks, so it gets
+    /// no tag and no other rig is compared with it.
+    fn clock_tags(
+        &self,
+        now: std::time::Instant,
+        shown: &RigState,
+        paired: &[(RigId, String)],
+    ) -> Vec<DomainTag> {
         let unread = ac2_proto::model::Clocks::default();
         // Each daemon's marks age on its own clock.
         let client_now = super::sessions_impl::wall_now();
         let read = |id: RigId| {
-            let r = self
-                .find_rig(id)
-                .filter(|r| matches!(r.conn, ConnState::Connected { .. }))?;
+            let r = self.find_rig(id).filter(|r| Self::answering(r, now))?;
             Some((r.daemon()?, Self::rig_now(r, client_now)))
         };
         let names: Vec<String> = std::iter::once(self.rig_label(shown))
@@ -199,7 +211,7 @@ impl AppState {
                 None => RigClockFacts {
                     id: Some(id),
                     name,
-                    rate_hz: Self::standing_with(shown, id)
+                    rate_hz: Self::standing_with(shown, id, now)
                         .and_then(Self::heard_audio)
                         .and_then(|a| match a {
                             RigAudio::Rate(hz) => Some(hz),
@@ -263,7 +275,7 @@ impl AppState {
         if paired.is_empty() && shown.daemon().is_none() {
             return v;
         }
-        let clocks = self.clock_tags(shown, &paired);
+        let clocks = self.clock_tags(now, shown, &paired);
         let own = self.rig_rows(now, shown, self.tree_rows(), None, &clocks[0]);
         v.extend(own.into_iter().map(|row| (shown.id, row)));
         let remote = shown.daemon().map(|s| &s.remote);
@@ -277,7 +289,7 @@ impl AppState {
                 Some(_) => ClockVerdict::OnTag,
                 None => ClockVerdict::InWords,
             };
-            let standing = Self::standing_with(shown, id);
+            let standing = Self::standing_with(shown, id, now);
             let pairing = match remote.map_or(Pairing::Plain, |r| {
                 ac2_scene::rig_tree::pairing_text(r, inputs, id, verdict)
             }) {
