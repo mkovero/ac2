@@ -193,10 +193,19 @@ impl AppState {
             Some(n) => format!("{title} \u{b7} {n}"),
             None => title,
         };
-        match self.dynamics_progress(id) {
+        let heading = match self.dynamics_progress(id) {
             Some(p) => format!("{heading} \u{b7} {p}"),
             None => heading,
-        }
+        };
+        // Another rig's pane says that rig's system time not corrected on its strip; the rig
+        // shown has the top bar and its heading for it. Not on [`Self::pane_title`], which
+        // also captions the stage view, where nothing but the measurement is said.
+        let other = self
+            .layout
+            .view(id)
+            .map(|v| self.pane_rig(v))
+            .filter(|r| *r != self.active());
+        ac2_scene::system_time::with_note(&heading, other.and_then(|r| self.system_time_of(r)))
     }
 
     /// Whether a visible goniometer has embers still cooling: it redraws every frame.

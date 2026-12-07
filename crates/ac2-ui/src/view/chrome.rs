@@ -176,10 +176,15 @@ pub(super) fn rig_menu(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
                 ui.set_min_width(200.0);
                 for (i, row) in rows.iter().enumerate() {
                     let (text, color) = rig_row_text(&app.state, *row, ch);
-                    let r = ui.add(
+                    let mut r = ui.add(
                         egui::Button::selectable(i == menu.index, RichText::new(text).color(color))
                             .min_size(egui::vec2(200.0, 0.0)),
                     );
+                    if let crate::state::RigRow::Rig(id) = row
+                        && let Some(h) = app.state.rig_row_hover(*id)
+                    {
+                        r = r.on_hover_text(h);
+                    }
                     if r.clicked() {
                         picked = Some(*row);
                     }
@@ -206,8 +211,10 @@ fn rig_row_text(
     match row {
         RigRow::Rig(id) => {
             let down = st.find_rig(id).and_then(|r| r.conn.down());
-            let text = ac2_scene::chrome::rig_row(&st.rig_name(id), down);
-            (text, if down.is_none() { ch.text } else { ch.dim })
+            (
+                st.rig_row_text(id),
+                if down.is_none() { ch.text } else { ch.dim },
+            )
         }
         RigRow::Connect => (ac2_scene::chrome::RIG_CONNECT.to_owned(), ch.text),
         RigRow::Close(id) => (ac2_scene::chrome::rig_close(&st.rig_name(id)), ch.text),
