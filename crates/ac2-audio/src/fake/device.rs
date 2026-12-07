@@ -387,11 +387,14 @@ fn spawn_driver(
     let thread = std::thread::Builder::new()
         .name("ac2-fake-audio".into())
         .spawn(move || {
-            let mut t0 = Instant::now();
+            // Paced from the instant the frames are stamped from, not from when this thread
+            // first runs: the stamps then say when each frame was delivered.
+            let mut t0 = driver.sim.origin();
             let mut ended = false;
             // Whether the device sat still (outage, reset, block limit) since the last block:
-            // the time it sat is not lateness of the simulation.
-            let mut paused = false;
+            // the time it sat is not lateness of the simulation. Nor is the time before this
+            // thread first ran.
+            let mut paused = true;
             while !stop_t.load(Ordering::Acquire) {
                 if panel.resets.load(Ordering::Acquire) != born_resets {
                     // The driver reset itself under this stream, which is over.

@@ -130,6 +130,8 @@ pub(super) struct Sim {
     now_frames: Arc<AtomicU64>,
     /// The system time at frame 0, ns since the Unix epoch.
     system_origin_ns: u64,
+    /// The instant `system_origin_ns` was read at: where a real-time stream's pacing starts.
+    origin: std::time::Instant,
 }
 
 /// The shared signal and the current block's place on its grid: the block's first frame at
@@ -252,8 +254,17 @@ impl Sim {
                 .then(|| Tones::new(device_inputs, cfg.sample_rate)),
             now_frames: Arc::new(AtomicU64::new(0)),
             system_origin_ns: system_now_ns(),
+            origin: std::time::Instant::now(),
             cfg,
         }
+    }
+
+    /// The instant of frame 0. Frames are stamped from the system time read here, so a
+    /// stream paced from any later instant delivers every frame that much after its stamp
+    /// for good: on a host slow to start the pacing thread, audio that reads older than
+    /// its stamps by a fixed amount, which no real device's stamps do.
+    pub(super) fn origin(&self) -> std::time::Instant {
+        self.origin
     }
 
     /// One callback. Allocation-free.
