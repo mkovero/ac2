@@ -242,14 +242,17 @@ fn an_unfinished_recording_is_finished_as_interrupted() {
     write_sidecar(dir.path(), "done", &done).expect("write");
 
     assert!(
-        recover(dir.path(), 0, std::time::Duration::from_secs(3600)).is_empty(),
+        recover(dir.path(), 0, std::time::Duration::from_secs(3600))
+            .finished
+            .is_empty(),
         "a file written just now may still be recording"
     );
     let r = recover(
         dir.path(),
         1_790_000_000_500_000_000,
         std::time::Duration::ZERO,
-    );
+    )
+    .finished;
     assert_eq!(r.len(), 1, "only the unfinished one");
     assert_eq!(r[0].0, "cut");
     assert_eq!(r[0].1.as_ref().ok(), Some(&300));
@@ -278,12 +281,15 @@ fn an_unfinished_recording_is_finished_as_interrupted() {
     let reader = WavReader::open(&audio_path(dir.path(), "cut")).expect("open");
     assert_eq!(reader.info().frames, 300);
     assert!(
-        recover(dir.path(), 0, std::time::Duration::ZERO).is_empty(),
+        recover(dir.path(), 0, std::time::Duration::ZERO)
+            .finished
+            .is_empty(),
         "nothing left to finish"
     );
 
     let names: Vec<String> = list(dir.path())
         .expect("list")
+        .rows
         .into_iter()
         .map(|(n, _)| n)
         .collect();
@@ -366,8 +372,31 @@ fn a_sidecar_of_another_version_is_left_as_it_is() {
     let before = |p: &Path| fs::read(p).expect("read");
     let (side_was, audio_was) = (before(&side), before(&audio_path(dir.path(), "old")));
 
-    assert!(list(dir.path()).expect("list").is_empty());
-    assert!(recover(dir.path(), 1, std::time::Duration::ZERO).is_empty());
+    let listed = list(dir.path()).expect("list");
+    assert!(listed.rows.is_empty());
+    let unreadable = |u: &[(String, RawError)]| {
+        u.iter()
+            .map(|(n, e)| (n.clone(), e.to_string()))
+            .collect::<Vec<_>>()
+    };
+    let named = unreadable(&listed.unreadable);
+    assert_eq!(
+        named.len(),
+        1,
+        "the old one is named, not dropped: {named:?}"
+    );
+    assert_eq!(named[0].0, "old");
+    assert!(
+        named[0].1.contains(&format!(
+            "sidecar version {}; this build reads version {VERSION} only",
+            VERSION - 1
+        )) && named[0].1.contains("old.ac2rec.json"),
+        "{}",
+        named[0].1
+    );
+    let rec = recover(dir.path(), 1, std::time::Duration::ZERO);
+    assert!(rec.finished.is_empty());
+    assert_eq!(unreadable(&rec.unreadable), named, "recovery names it too");
     assert_eq!(before(&side), side_was);
     assert_eq!(before(&audio_path(dir.path(), "old")), audio_was);
     assert_eq!(fs::read_dir(dir.path()).expect("dir").count(), 3);

@@ -458,11 +458,21 @@ pub fn listing(dir: &Path, name: &str, s: &Sidecar) -> RecordingFile {
     }
 }
 
-/// Every readable recording in `dir`, oldest first; unreadable sidecars are skipped.
-pub fn list(dir: &Path) -> Result<Vec<(String, Sidecar)>, RawError> {
+/// What [`list`] found in a directory.
+#[derive(Debug, Default)]
+pub struct Listing {
+    /// Every readable recording, oldest first.
+    pub rows: Vec<(String, Sidecar)>,
+    /// Recordings whose sidecar could not be read (another version, damaged), by name,
+    /// with the reader's error; their files are left as they are.
+    pub unreadable: Vec<(String, RawError)>,
+}
+
+/// Every recording in `dir`: the readable ones oldest first, the unreadable ones by name.
+pub fn list(dir: &Path) -> Result<Listing, RawError> {
     let entries = match fs::read_dir(dir) {
         Ok(e) => e,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Listing::default()),
         Err(e) => {
             return Err(RawError::Io {
                 path: dir.to_owned(),
@@ -471,6 +481,7 @@ pub fn list(dir: &Path) -> Result<Vec<(String, Sidecar)>, RawError> {
         }
     };
     let mut out = Vec::new();
+    let mut unreadable = Vec::new();
     for e in entries.flatten() {
         let file = e.file_name();
         let Some(name) = file.to_str().and_then(|f| f.strip_suffix(SIDECAR_SUFFIX)) else {
@@ -479,10 +490,12 @@ pub fn list(dir: &Path) -> Result<Vec<(String, Sidecar)>, RawError> {
         if name.starts_with('.') {
             continue;
         }
-        if let Ok(s) = read_sidecar(dir, name) {
-            out.push((name.to_owned(), s));
+        match read_sidecar(dir, name) {
+            Ok(s) => out.push((name.to_owned(), s)),
+            Err(e) => unreadable.push((name.to_owned(), e)),
         }
     }
+    unreadable.sort_by(|a, b| a.0.cmp(&b.0));
     out.sort_by(|a, b| {
         a.1.start
             .wall_ns
@@ -490,21 +503,33 @@ pub fn list(dir: &Path) -> Result<Vec<(String, Sidecar)>, RawError> {
             .cmp(&b.1.start.wall_ns.0)
             .then(a.0.cmp(&b.0))
     });
-    Ok(out)
+    Ok(Listing {
+        rows: out,
+        unreadable,
+    })
+}
+
+/// What [`recover`] did.
+#[derive(Debug, Default)]
+pub struct Recovered {
+    /// The recordings it finished, with their frame count or why it could not.
+    pub finished: Vec<(String, Result<u64, RawError>)>,
+    /// Recordings it could not judge because their sidecar does not read; untouched.
+    pub unreadable: Vec<(String, RawError)>,
 }
 
 /// Finishes every recording in `dir` whose sidecar has no end and whose audio file has
 /// not been written for `quiet`: its writer died. (A file written more recently may belong
 /// to another daemon sharing the directory, still recording.) The audio file keeps what
 /// reached the disk; the sidecar ends it as [`RecordingEnd::Interrupted`] at its last
-/// whole frame. Returns the names finished.
-pub fn recover(
-    dir: &Path,
-    now_wall_ns: u64,
-    quiet: std::time::Duration,
-) -> Vec<(String, Result<u64, RawError>)> {
-    let Ok(all) = list(dir) else {
-        return Vec::new();
+/// whole frame. Returns the names finished, and those whose sidecar does not read.
+pub fn recover(dir: &Path, now_wall_ns: u64, quiet: std::time::Duration) -> Recovered {
+    let Ok(Listing {
+        rows: all,
+        unreadable,
+    }) = list(dir)
+    else {
+        return Recovered::default();
     };
     let idle = |s: &Sidecar| {
         fs::metadata(dir.join(&s.audio.file))
@@ -513,7 +538,8 @@ pub fn recover(
             .and_then(|t| t.elapsed().ok())
             .is_none_or(|age| age >= quiet)
     };
-    all.into_iter()
+    let finished = all
+        .into_iter()
         .filter(|(_, s)| s.end.is_none() && idle(s))
         .map(|(name, mut s)| {
             let r = (|| {
@@ -540,7 +566,11 @@ pub fn recover(
             })();
             (name, r)
         })
-        .collect()
+        .collect();
+    Recovered {
+        finished,
+        unreadable,
+    }
 }
 
 /// Stream sample of audio file frame `frame` (one past the last frame for the end).

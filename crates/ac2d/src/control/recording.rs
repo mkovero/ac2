@@ -363,9 +363,13 @@ impl Control {
         let Some(dir) = &self.s.recording_dir else {
             return Ok(ReplyBody::Recordings(Vec::new()));
         };
-        let rows = raw::list(dir).map_err(raw_err)?;
+        let listing = raw::list(dir).map_err(raw_err)?;
         Ok(ReplyBody::Recordings(
-            rows.iter().map(|(n, s)| raw::listing(dir, n, s)).collect(),
+            listing
+                .rows
+                .iter()
+                .map(|(n, s)| raw::listing(dir, n, s))
+                .collect(),
         ))
     }
 
@@ -502,7 +506,13 @@ impl Control {
         };
         super::file_ops::finish_deletes(&dir);
         let mut newest: Option<RecordingRun> = None;
-        for (name, r) in raw::recover(&dir, wall_ns(), RECOVER_QUIET) {
+        let recovered = raw::recover(&dir, wall_ns(), RECOVER_QUIET);
+        // Said once here rather than on every listing: a file this build cannot read is
+        // neither listed nor finished, and would otherwise vanish without a word.
+        for (name, e) in &recovered.unreadable {
+            tracing::warn!("recording {name} is not listed or recovered, its files are kept: {e}");
+        }
+        for (name, r) in recovered.finished {
             match r {
                 Ok(frames) => {
                     tracing::warn!(
