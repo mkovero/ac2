@@ -78,7 +78,8 @@ fn by_audio(r: &RemoteState, x: &RemoteRig, inputs: &[RemoteInput]) -> Across {
         _ if anchors.is_empty() => Across::No {
             why: NO_AUDIO.into(),
         },
-        // The gate passes a tracked rig with any input: here only with none.
+        // The gate above passes a tracked rig with any input, and one with none answered
+        // already: this arm only completes the match.
         PeerRelation::Tracked => Across::Yes,
         // Agreement averages only inputs placed by capture time: the answer is the most
         // hopeful of what keeps each of them on arrival.
@@ -366,14 +367,19 @@ pub fn levels_disagree(r: &RemoteState, rig: RigId) -> Option<String> {
 }
 
 /// Two verdicts on one pair of clocks that cannot both hold, in either order. Clocks that
-/// run free and are followed (*tracked*) differ just as clocks *not locked* say, so those
-/// two agree.
+/// run free and are followed (*tracked*) differ just as clocks *not locked* by their rates
+/// say, so those two agree; another nominal rate is never followed, so beside *tracked* it
+/// is a disagreement.
 fn verdicts_disagree(a: &PeerRelation, b: &PeerRelation) -> bool {
+    use NotLockedReason::{CrossRate, OtherRate, OwnClock};
     use PeerRelation::{Agree, CantTell, Measuring, NotLocked, Tracked};
     match (a, b) {
         (Measuring | CantTell { .. }, _) | (_, Measuring | CantTell { .. }) => false,
         (Agree, Agree) | (Tracked, Tracked) | (NotLocked { .. }, NotLocked { .. }) => false,
-        (Tracked, NotLocked { .. }) | (NotLocked { .. }, Tracked) => false,
+        (Tracked, NotLocked { reason }) | (NotLocked { reason }, Tracked) => match reason {
+            CrossRate { .. } | OwnClock { .. } => false,
+            OtherRate { .. } => true,
+        },
         (Agree, Tracked | NotLocked { .. }) | (Tracked | NotLocked { .. }, Agree) => true,
     }
 }

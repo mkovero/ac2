@@ -735,4 +735,19 @@ fn levels_disagree_only_where_two_verdicts_cannot_both_hold() {
         levels_disagree(&r, PI).as_deref(),
         Some("levels: clocks agree")
     );
+    // Another nominal rate is never followed: beside tracked it cannot hold, either way.
+    let other_rate = PeerRelation::NotLocked {
+        reason: NotLockedReason::OtherRate {
+            theirs_hz: 44_100,
+            ours_hz: 48_000,
+        },
+    };
+    for (audio, levels) in [
+        (PeerRelation::Tracked, other_rate),
+        (other_rate, PeerRelation::Tracked),
+    ] {
+        r.rigs[0].clock.relation = audio;
+        r.standing[k].clock.relation = levels;
+        assert!(levels_disagree(&r, PI).is_some(), "{audio:?} {levels:?}");
+    }
 }
