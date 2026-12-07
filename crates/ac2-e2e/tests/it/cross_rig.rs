@@ -240,7 +240,7 @@ fn slow_clocks_apart_across_rigs_are_tracked() -> R {
     // locked on the way.
     let end = Instant::now() + Duration::from_secs(150);
     let heading = |d: &Driver| {
-        d.st.list_rows()
+        d.st.list_rows(std::time::Instant::now())
             .iter()
             .filter(|(_, r)| r.depth == 0 && r.name.starts_with("kettu"))
             .flat_map(|(_, r)| r.details.clone())
@@ -310,7 +310,7 @@ fn slow_clocks_apart_across_rigs_are_tracked() -> R {
         std::thread::sleep(Duration::from_millis(100));
     }
     assert_eq!(d.st.pane_meas(tf).map(|m| m.id), Some(m.id));
-    let heading = d.st.pane_heading(tf);
+    let heading = d.st.pane_heading(tf, std::time::Instant::now());
     assert!(heading.ends_with("Main L · meas from kettu"), "{heading}");
     Ok(())
 }

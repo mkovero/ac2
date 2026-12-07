@@ -37,7 +37,7 @@ fn three_rigs() -> (T, PaneId) {
 
 /// The list's headings: each rig with its first line.
 fn heads(t: &T) -> Vec<(RigId, String)> {
-    t.st.list_rows()
+    t.st.list_rows(std::time::Instant::now())
         .into_iter()
         .filter(|(_, r)| matches!(r.key, TreeKey::RigName(_)))
         .map(|(rig, r)| {
@@ -65,7 +65,11 @@ fn a_rig_held_and_not_paired_is_not_listed() {
             (PUPU, "pupu / 48 kHz UNKNOWN".to_owned())
         ]
     );
-    assert!(t.st.list_rows().iter().all(|(r, _)| *r != KETTU));
+    assert!(
+        t.st.list_rows(std::time::Instant::now())
+            .iter()
+            .all(|(r, _)| *r != KETTU)
+    );
     assert!(t.st.rig_menu_rows().contains(&RigRow::Rig(KETTU)));
     assert!(t.st.rig_in_reach(RIG) && t.st.rig_in_reach(PUPU));
     assert!(!t.st.rig_in_reach(KETTU));
@@ -83,7 +87,7 @@ fn switching_the_rig_shown_changes_the_list() {
     assert_eq!(listed, [PUPU, RIG]);
     // Plain *paired* is the tooltip's: the rig is listed because it is paired.
     let head =
-        t.st.list_rows()
+        t.st.list_rows(std::time::Instant::now())
             .into_iter()
             .find(|(_, r)| r.key == TreeKey::RigName(RIG))
             .map(|(_, r)| r)
@@ -241,7 +245,7 @@ fn a_paired_rig_not_held_is_a_heading_alone() {
     let mut t = T::new();
     t.conn(mirror(paired_with(with_spl(), CM4, "cm4")));
     let rows: Vec<_> =
-        t.st.list_rows()
+        t.st.list_rows(std::time::Instant::now())
             .into_iter()
             .filter(|(r, _)| *r == CM4)
             .map(|(_, r)| r)
@@ -281,7 +285,7 @@ fn a_paired_rig_whose_link_is_down_is_a_heading_alone() {
         },
     );
     let rows: Vec<_> =
-        t.st.list_rows()
+        t.st.list_rows(std::time::Instant::now())
             .into_iter()
             .filter(|(r, _)| *r == PUPU)
             .map(|(_, r)| r)

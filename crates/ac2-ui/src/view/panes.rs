@@ -47,27 +47,6 @@ pub(crate) fn layout(st: &crate::state::AppState, area: egui::Rect) -> Vec<(Pane
 /// Height of a plot's caption in the stage view.
 const STAGE_CAPTION_H: f32 = 22.0;
 
-/// The stage view's caption of `pane`: `Transfer · Main L`; none for the SPL pane, whose
-/// meter and Leq windows name themselves, nor at traces only (T), where the picture is
-/// alone.
-fn stage_caption(st: &crate::state::AppState, id: PaneId) -> Option<String> {
-    let view = st.layout.view(id)?;
-    // At traces only (T) the stage is the picture alone: the line naming it goes with every
-    // other word that is not the measurement.
-    if view.kind == PaneKind::Spl || !st.pane_modes(id).chrome.caption() {
-        return None;
-    }
-    let parts: Vec<String> = [
-        Some(st.pane_title(id)),
-        st.pane_meas(id).map(|m| m.config.name.clone()),
-        st.pane_caption(id),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    Some(parts.join(" · "))
-}
-
 fn slot(p: PaneId) -> PlotSlot {
     PlotSlot(p.0)
 }
@@ -524,7 +503,7 @@ fn pane(
     if stage {
         // The SPL meter and its Leq windows carry their own captions; a plot gets a slim
         // one naming the pane and its measurement, and nothing else.
-        let rect = match stage_caption(&app.state, id) {
+        let rect = match app.state.stage_caption(id) {
             Some(text) => {
                 let strip =
                     egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), STAGE_CAPTION_H));
@@ -622,7 +601,7 @@ fn pane(
     }
     // The title names the pane and what it shows, as plain text: what a pane shows changes
     // by a row dropped on it, never from its title.
-    let heading = format!("{n}  {}", app.state.pane_heading(id));
+    let heading = format!("{n}  {}", app.state.pane_heading(id, super::now().instant));
     let has_caption = !app.state.pane_caption_variants(id).is_empty();
     let label = title_text(
         ui,

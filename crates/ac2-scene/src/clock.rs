@@ -35,62 +35,78 @@ pub fn sample_clock_text(c: Option<&DeviceClock>, system: &SystemClock) -> Strin
     }
 }
 
-/// Why a system time is not corrected, as its kernel states it: `kernel says
-/// unsynchronised`, `stated error 1.6 s, beyond 1.5 s`.
+/// A system time as the one judgement ([`SystemClock::correction`]) has it, the reason
+/// carried when it is not corrected, so no reader has a "not corrected, no reason" case to
+/// word.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TimeState {
+    Corrected,
+    NotCorrected(NotCorrectedWhy),
+    /// The OS states nothing.
+    NotStated,
+}
+
+impl TimeState {
+    /// `s` judged. [`SystemClock::not_corrected_why`] names a reason for exactly the times
+    /// [`SystemClock::correction`] calls not corrected (the flag, or the stated error past
+    /// the bound), so the reason stands for the judgement.
+    pub fn of(s: &SystemClock) -> Self {
+        match (s.not_corrected_why(), s) {
+            (Some(why), _) => Self::NotCorrected(why),
+            (None, SystemClock::NotStated) => Self::NotStated,
+            (None, SystemClock::Synced { .. } | SystemClock::Unsynced { .. }) => Self::Corrected,
+        }
+    }
+}
+
+/// Why a system time is not corrected, as the OS states it, in the words every place says
+/// it with: `unsynchronised` (the kernel's flag), `stated ±1.6 s > 1.5 s` (its stated error
+/// past the bound). Short, as a hover names a long rig before it.
 pub fn not_corrected_text(why: NotCorrectedWhy) -> String {
     match why {
-        NotCorrectedWhy::Unsynchronised => "kernel says unsynchronised".to_owned(),
+        NotCorrectedWhy::Unsynchronised => "unsynchronised".to_owned(),
         NotCorrectedWhy::StatedError { error } => format!(
-            "stated error {} s, beyond {} s",
+            "stated ±{} s > {} s",
             format::fixed(error.0, 1),
             format::fixed(f64::from(MAX_CORRECTED_ERROR_US) * 1e-6, 1)
         ),
     }
 }
 
-/// A rig's system time not corrected, as a reason the clocks cannot be told by, short
-/// enough for a hover beside a long rig name: `pupu's system clock unsynchronised` (the
-/// kernel's flag), `pupu's system clock stated ±1.6 s > 1.5 s` (its stated error past the
-/// bound).
+/// A rig's system time not corrected, as a reason (a hover, why the clocks cannot be
+/// told), short enough beside a long rig name: `pupu's system time unsynchronised`,
+/// `pupu's system time stated ±1.6 s > 1.5 s`.
 pub fn not_corrected_reason(name: &str, why: NotCorrectedWhy) -> String {
-    match why {
-        NotCorrectedWhy::Unsynchronised => format!("{name}'s system clock unsynchronised"),
-        NotCorrectedWhy::StatedError { error } => format!(
-            "{name}'s system clock stated ±{} s > {} s",
-            format::fixed(error.0, 1),
-            format::fixed(f64::from(MAX_CORRECTED_ERROR_US) * 1e-6, 1)
-        ),
-    }
+    format!("{name}'s system time {}", not_corrected_text(why))
 }
 
 /// A rig's OS stating nothing of its system time, as a reason beside
-/// [`not_corrected_reason`]: `pupu's system time is not stated`.
+/// [`not_corrected_reason`]: `pupu's system time not stated by its OS`.
 pub fn not_stated_reason(name: &str) -> String {
-    format!("{name}'s system time is not stated")
+    format!("{name}'s system time not stated by its OS")
 }
 
-/// The system time, after the words *system time*: `corrected, OS bound ±3.0 ms`; judged
-/// by [`SystemClock::correction`], so a clear flag with a bound past it reads not corrected,
-/// and says which of the two it is.
+/// The system time, after the words *system time*: `corrected, OS bound ±3.0 ms`,
+/// `not corrected (unsynchronised), OS bound ±16.0 s`, `not corrected (stated ±1.6 s >
+/// 1.5 s)` (the stated error is the bound), `not stated by this OS`.
 pub fn system_clock_text(s: &SystemClock) -> String {
-    match (s.not_corrected_why(), s) {
-        (_, SystemClock::NotStated) => "not stated by this OS".into(),
-        (Some(why @ NotCorrectedWhy::StatedError { .. }), _) => {
-            format!("not corrected: {}", not_corrected_text(why))
+    match (TimeState::of(s), s) {
+        (TimeState::NotStated, _) | (_, SystemClock::NotStated) => "not stated by this OS".into(),
+        (TimeState::NotCorrected(why @ NotCorrectedWhy::StatedError { .. }), _) => {
+            format!("not corrected ({})", not_corrected_text(why))
         }
         (
-            Some(why),
+            TimeState::NotCorrected(why),
             SystemClock::Synced { maxerror_us } | SystemClock::Unsynced { maxerror_us },
-        ) => {
-            format!(
-                "not corrected: {}, OS bound {}",
-                not_corrected_text(why),
-                bound(*maxerror_us)
-            )
-        }
-        (None, SystemClock::Synced { maxerror_us } | SystemClock::Unsynced { maxerror_us }) => {
-            format!("corrected, OS bound {}", bound(*maxerror_us))
-        }
+        ) => format!(
+            "not corrected ({}), OS bound {}",
+            not_corrected_text(why),
+            bound(*maxerror_us)
+        ),
+        (
+            TimeState::Corrected,
+            SystemClock::Synced { maxerror_us } | SystemClock::Unsynced { maxerror_us },
+        ) => format!("corrected, OS bound {}", bound(*maxerror_us)),
     }
 }
 
@@ -220,22 +236,23 @@ pub fn status_short(c: &Clocks) -> String {
         }
         Some(SampleClock::Synthetic) => "no sample clock (a replay)".to_owned(),
     };
-    let system = match (c.system.correction(), c.system) {
-        (_, SystemClock::NotStated) => "not stated".to_owned(),
+    let system = match (TimeState::of(&c.system), c.system) {
+        (TimeState::NotStated, _) | (_, SystemClock::NotStated) => "not stated".to_owned(),
         (
-            TimeCorrection::Corrected,
+            TimeState::Corrected,
             SystemClock::Synced { maxerror_us } | SystemClock::Unsynced { maxerror_us },
         ) => format!("corrected {}", bound(maxerror_us)),
-        (_, SystemClock::Synced { maxerror_us } | SystemClock::Unsynced { maxerror_us }) => {
-            match c.system.not_corrected_why() {
-                Some(NotCorrectedWhy::StatedError { error }) => format!(
-                    "not corrected (stated error {} s > {} s)",
-                    format::fixed(error.0, 1),
-                    format::fixed(f64::from(MAX_CORRECTED_ERROR_US) * 1e-6, 1)
-                ),
-                _ => format!("not corrected (unsynchronised) {}", bound(maxerror_us)),
-            }
+        (TimeState::NotCorrected(why @ NotCorrectedWhy::StatedError { .. }), _) => {
+            format!("not corrected ({})", not_corrected_text(why))
         }
+        (
+            TimeState::NotCorrected(why),
+            SystemClock::Synced { maxerror_us } | SystemClock::Unsynced { maxerror_us },
+        ) => format!(
+            "not corrected ({}) {}",
+            not_corrected_text(why),
+            bound(maxerror_us)
+        ),
     };
     format!("{sample} · system time {system}")
 }
@@ -362,7 +379,7 @@ mod tests {
                     maxerror_us: 16_000_000
                 }
             )),
-            "clock: measuring… · system time not corrected: kernel says unsynchronised, OS bound ±16.0 s"
+            "clock: measuring… · system time not corrected (unsynchronised), OS bound ±16.0 s"
         );
         assert_eq!(
             clock_line(&clocks(None, SystemClock::NotStated)),
@@ -406,8 +423,7 @@ mod tests {
             status_lines(&unsynced),
             [
                 "sample clock +6 ppm against this computer's own clock (last minute)".to_string(),
-                "system time not corrected: kernel says unsynchronised, OS bound ±16.0 s"
-                    .to_string(),
+                "system time not corrected (unsynchronised), OS bound ±16.0 s".to_string(),
             ]
         );
         let stale = clocks(
@@ -418,11 +434,10 @@ mod tests {
         );
         assert_eq!(
             status_lines(&stale)[1],
-            "system time not corrected: stated error 1.6 s, beyond 1.5 s"
+            "system time not corrected (stated ±1.6 s > 1.5 s)"
         );
         assert!(
-            status_short(&stale)
-                .ends_with("system time not corrected (stated error 1.6 s > 1.5 s)"),
+            status_short(&stale).ends_with("system time not corrected (stated ±1.6 s > 1.5 s)"),
             "{}",
             status_short(&stale)
         );
@@ -693,5 +708,40 @@ mod tests {
         );
         // No watched stream: no line.
         assert_eq!(stamp_line(&clocks(None, SystemClock::NotStated)), None);
+    }
+
+    /// The reason carried stands for the one judgement: not corrected exactly where
+    /// `correction` says so, on both sides of the bound and with either flag.
+    #[test]
+    fn time_state_follows_the_judgement() {
+        let near = [
+            0,
+            504,
+            MAX_CORRECTED_ERROR_US,
+            MAX_CORRECTED_ERROR_US + 1,
+            16_000_000,
+        ];
+        let all = near
+            .iter()
+            .flat_map(|&us| {
+                [
+                    SystemClock::Synced { maxerror_us: us },
+                    SystemClock::Unsynced { maxerror_us: us },
+                ]
+            })
+            .chain([SystemClock::NotStated]);
+        for s in all {
+            let want = match s.correction() {
+                TimeCorrection::Corrected => "corrected",
+                TimeCorrection::NotCorrected => "not corrected",
+                TimeCorrection::NotStated => "not stated",
+            };
+            let got = match TimeState::of(&s) {
+                TimeState::Corrected => "corrected",
+                TimeState::NotCorrected(_) => "not corrected",
+                TimeState::NotStated => "not stated",
+            };
+            assert_eq!(got, want, "{s:?}");
+        }
     }
 }

@@ -96,9 +96,10 @@ daemon). The top bar starts with the rig shown, by name, with the dot of its lin
   *has not authorized this app*: Settings ›
   Connection names this app's key fingerprint and the `ac2 auth add` command to
   run on that host (it applies at once). A connected rig whose system time is not corrected
-  reads *pupu · system time not corrected*, its hover the reason (*pupu's system clock
-  unsynchronised*); one whose OS states nothing says *pupu's system time is not stated* in
-  its hover alone. This is the only place that lists every rig the
+  reads *pupu · system time not corrected*, its hover the reason (*pupu's system time
+  unsynchronised*, *pupu's system time stated ±1.6 s > 1.5 s*); one whose OS states
+  nothing says *pupu's system time not stated by its OS* in its hover alone. A rig whose
+  daemon is not answering is not read. This is the only place that lists every rig the
   app holds: choosing one changes the rig shown, and with it the whole measurement list;
 - *Connect a rig…* (also in the palette) opens the connect dialog: *This computer* (its
   `ac2d`, started when none is running), *Simulated rig (no audio)*, a rig it finds or one
@@ -258,9 +259,9 @@ is never only a colour):
   streaming*, *LINK OFFSET TOO SMALL · paired · streaming*. A rig this app reads whose
   system time is not corrected says so in capitals after its rate and tag, on every line
   but the narrowest: *48 kHz UNKNOWN · SYSTEM TIME NOT CORRECTED · paired*, and its tooltip
-  gives the reason (*pupu's system clock unsynchronised*, *pupu's system clock stated ±1.6
-  s > 1.5 s*); one whose OS states nothing says so in the tooltip alone (*pupu's system
-  time is not stated*).
+  gives the reason (*pupu's system time unsynchronised*, *pupu's system time stated ±1.6 s
+  > 1.5 s*); one whose OS states nothing says
+  so in the tooltip alone (*pupu's system time not stated by its OS*).
   A paired rig needs no remote input for its tag: paired daemons time-stamp the levels
   they always send each other, and the rig shown's daemon judges the clocks from those
   (`ac2 status`, *RIGS*). About a minute after both streams are open the tag reads
@@ -624,7 +625,10 @@ measures and what its OS says, nothing more:
   *no audio open*; a replayed recording has no device clock (*none (a replayed
   recording)*).
 - **system time corrected / not corrected** — as the operating system states it (Linux; macOS
-  and Windows state nothing: *not stated by this OS*). *OS bound ±3.0 ms* is the kernel's own
+  and Windows state nothing: *not stated by this OS*). Not corrected says why in brackets,
+  in the words every other place uses: *not corrected (unsynchronised), OS bound ±16.0 s*
+  (the kernel's flag), *not corrected (stated ±1.6 s > 1.5 s)* (its stated error past the
+  bound); elsewhere the reason reads *pupu's system time unsynchronised*. *OS bound ±3.0 ms* is the kernel's own
   bound on the clock's error, which grows between corrections: a loose upper bound, not the
   clock's actual offset, and no claim about how the time is corrected. A time whose bound
   has grown past 1.5 s reads *not corrected* even while the kernel's flag still says
@@ -905,11 +909,13 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   - **The audio I/O:** rate and period, *no audio I/O* with the key that opens it, or
     *audio stopped · reopening (attempt 3, next in 8 s)*; the device's name is in the
     hover.
-  - After the stream come an autosave, a recording or a replay under way, and what the
-    stimulus keys do next. While any rig held reads its system time not corrected, a note
-    *system time not corrected* stands there in the warning colour, its hover naming each
-    such rig and the reason (*pupu's system clock unsynchronised*); it goes once every rig
-    is corrected. A time not stated by the OS is no alarm and gets no note.
+  - While any rig held and answering reads its system time not corrected, a segment
+    *system time not corrected* in the warning colour stands after the stream (after the
+    link trouble while the rig shown is down), ahead of the session; its hover names each
+    such rig and the reason (*pupu's system time unsynchronised*). It goes
+    once every rig is corrected. A time not stated by the OS is no alarm and gets no note.
+  - After the session come an autosave, a recording or a replay under way, and what the
+    stimulus keys do next.
 - How the rig holds up, in that line:
   `CPU 23 % · app CPU 41 % · DSP 14 % · 0 xruns · 14 Mbit/s · 30 fps`. **CPU** is the
   whole daemon host's use (every process, every core); with the daemon on another computer

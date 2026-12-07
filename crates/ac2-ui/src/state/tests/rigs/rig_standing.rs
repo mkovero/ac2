@@ -49,7 +49,7 @@ fn pupu_not_held(s: Option<StandingRig>) -> T {
 
 /// Each heading as `name / its narrowest second line`, with its tooltip.
 fn headings(t: &T) -> Vec<(String, String)> {
-    t.st.list_rows()
+    t.st.list_rows(std::time::Instant::now())
         .into_iter()
         .filter(|(_, r)| matches!(r.key, ac2_scene::meas_list::TreeKey::RigName(_)))
         .map(|(_, r)| {
@@ -75,7 +75,7 @@ fn a_paired_rig_with_no_input_is_tagged_from_its_levels() {
         h[1].1
     );
     // The widest line: rate and tag, then the pairing.
-    let rows = t.st.list_rows();
+    let rows = t.st.list_rows(std::time::Instant::now());
     let pupu = rows
         .iter()
         .find(|(id, _)| *id == PUPU)
@@ -154,7 +154,7 @@ fn a_paired_rigs_stream_and_link_read_from_its_levels() {
             RemoteLink::NoServerKey,
         )]
     });
-    let rows = t.st.list_rows();
+    let rows = t.st.list_rows(std::time::Instant::now());
     let pupu = &rows.iter().find(|(id, _)| *id == PUPU).expect("pupu").1;
     assert_eq!(
         pupu.details,

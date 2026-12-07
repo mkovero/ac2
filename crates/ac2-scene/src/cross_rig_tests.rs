@@ -134,7 +134,7 @@ fn cant_tell_is_refused_with_its_reason() {
     );
     assert_eq!(
         banner("TF 3", &x, &r, "pupu").as_deref(),
-        Some("TF 3 stopped: can't tell the clocks: ketunkolo's system clock stated ±1.6 s > 1.5 s")
+        Some("TF 3 stopped: can't tell the clocks: ketunkolo's system time stated ±1.6 s > 1.5 s")
     );
     assert_eq!(faint_phase(&x), Some("clocks: can't tell"));
     assert_eq!(list_cue(&x).as_deref(), Some("clocks"));
@@ -385,7 +385,7 @@ fn a_rigs_heading_says_the_relation_and_warns_in_words() {
     };
     assert_eq!(
         says(&r, &inputs),
-        "CLOCKS: CAN'T TELL (ketunkolo's system clock unsynchronised) · paired · streaming"
+        "CLOCKS: CAN'T TELL (ketunkolo's system time unsynchronised) · paired · streaming"
     );
     // Agreeing clocks under a transfer function whose audio keeps arriving late.
     r.rigs[0].clock.relation = PeerRelation::Agree;

@@ -79,6 +79,7 @@ fn remote<'a>(line: &'a StreamLine) -> BarInputs<'a> {
         health: Some(health("ac2pi-0ab1c6")),
         session: Some(SAVED),
         notes: Vec::new(),
+        alarm: None,
     }
 }
 
@@ -360,4 +361,52 @@ fn notes_follow_the_session() {
         b.text()
     );
     assert_eq!(b.line[b.line.len() - 2].tone, Tone::Fault);
+}
+
+/// The system-time note stands ahead of the session and its notes, and is said with the
+/// rig shown down (no session then) as well as with it up.
+#[test]
+fn the_alarm_leads_the_notes_and_needs_no_session() {
+    let l = stream_line(false);
+    let mut i = remote(&l);
+    i.health = None;
+    let bad = ac2_proto::model::SystemClock::Unsynced {
+        maxerror_us: 16_000_000,
+    };
+    i.alarm = crate::system_time::bar_note([("cm4", &bad)]);
+    i.notes = vec![Note {
+        text: "REC 1:23".into(),
+        tone: Tone::Fault,
+        hover: None,
+    }];
+    let b = bar(&i);
+    assert!(
+        b.text()
+            .ends_with(" | system time not corrected | untitled · unsaved changes · REC 1:23"),
+        "{}",
+        b.text()
+    );
+    let alarm = b
+        .line
+        .iter()
+        .find(|p| p.text == "system time not corrected")
+        .expect("the note");
+    assert_eq!(alarm.tone, Tone::Warn);
+    assert_eq!(
+        alarm.hover.as_deref(),
+        Some("cm4's system time unsynchronised")
+    );
+    i.link = BarLink::Failed {
+        error: "connection refused",
+        down: RigDown::Unreachable,
+    };
+    i.session = None;
+    i.audio = None;
+    i.notes.clear();
+    assert_eq!(
+        bar(&i).text(),
+        "remote: ac2pi-0ab1c6 · connection refused · retrying | system time not corrected"
+    );
+    i.alarm = None;
+    assert!(!bar(&i).text().contains("system time"));
 }

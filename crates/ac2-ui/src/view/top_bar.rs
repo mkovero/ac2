@@ -54,9 +54,6 @@ impl App {
                 hover: Some(t.hover),
             });
         }
-        if let Some(n) = st.system_time_note() {
-            notes.push(n);
-        }
         if let Some(t) = st.replay_label() {
             notes.push(Note {
                 text: t,
@@ -142,6 +139,7 @@ impl App {
                 detail: &l.detail,
             }),
             notes: self.bar_notes(),
+            alarm: st.system_time_note(now),
         })
     }
 }

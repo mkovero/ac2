@@ -279,9 +279,10 @@ fn space_arms_the_carrier_at_the_loudest_burst_and_enter_runs_it() {
     ))));
     t.remirror(|s| s.dynamics = Some(run(playing)));
     assert!(
-        t.st.pane_heading(p).ends_with("step 2 of 4 · burst"),
+        t.st.pane_heading(p, std::time::Instant::now())
+            .ends_with("step 2 of 4 · burst"),
         "{}",
-        t.st.pane_heading(p)
+        t.st.pane_heading(p, std::time::Instant::now())
     );
     t.remirror(|s| {
         s.dynamics = Some(run(DynamicsStatus::Done { trace: TraceId(20) }));

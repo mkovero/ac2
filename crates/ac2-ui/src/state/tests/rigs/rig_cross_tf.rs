@@ -107,7 +107,7 @@ fn pane_details(t: &T) -> Vec<String> {
 
 /// What pupu's heading in the measurement list says of its pairing.
 fn pupu_pairing(t: &T) -> String {
-    let rows = t.st.list_rows();
+    let rows = t.st.list_rows(std::time::Instant::now());
     let head = rows
         .iter()
         .map(|(_, r)| r)
@@ -123,7 +123,7 @@ fn pupu_pairing(t: &T) -> String {
 fn agreeing_clocks_are_said_quietly() {
     let mut t = two_mirrored();
     cross_tf(&mut t, PeerRelation::Agree, CrossTfState::Running);
-    let rows = t.st.list_rows();
+    let rows = t.st.list_rows(std::time::Instant::now());
     let head = rows
         .iter()
         .map(|(_, r)| r)
@@ -142,9 +142,10 @@ fn agreeing_clocks_are_said_quietly() {
     assert!(pane_details(&t).is_empty());
     let p = t.pane(PaneKind::Transfer);
     assert!(
-        t.st.pane_heading(p).ends_with("Main L · meas from pupu"),
+        t.st.pane_heading(p, std::time::Instant::now())
+            .ends_with("Main L · meas from pupu"),
         "{}",
-        t.st.pane_heading(p)
+        t.st.pane_heading(p, std::time::Instant::now())
     );
     // First, and kept as the title narrows.
     let caption = t.st.pane_caption_variants(p);

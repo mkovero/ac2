@@ -10,7 +10,7 @@
 
 use ac2_proto::model::{SystemClock, TimeCorrection};
 
-use crate::clock::{not_corrected_reason, not_stated_reason};
+use crate::clock::{TimeState, not_corrected_reason, not_stated_reason};
 use crate::top_bar::{Note, Tone};
 
 /// The state, as the drop-down, a pane's title and the top bar say it.
@@ -29,16 +29,14 @@ pub fn not_corrected(s: &SystemClock) -> bool {
     s.correction() == TimeCorrection::NotCorrected
 }
 
-/// Why rig `name`'s system time is worth a hover line: `pupu's system clock
-/// unsynchronised`, `pupu's system time is not stated`; `None` while it is corrected.
+/// Why rig `name`'s system time is worth a hover line: `pupu's system time not corrected
+/// (unsynchronised)`, `pupu's system time not stated by its OS`; `None` while it is
+/// corrected.
 pub fn reason(name: &str, s: &SystemClock) -> Option<String> {
-    match s.correction() {
-        TimeCorrection::Corrected => None,
-        TimeCorrection::NotStated => Some(not_stated_reason(name)),
-        TimeCorrection::NotCorrected => Some(match s.not_corrected_why() {
-            Some(why) => not_corrected_reason(name, why),
-            None => format!("{name}'s {NOT_CORRECTED}"),
-        }),
+    match TimeState::of(s) {
+        TimeState::Corrected => None,
+        TimeState::NotStated => Some(not_stated_reason(name)),
+        TimeState::NotCorrected(why) => Some(not_corrected_reason(name, why)),
     }
 }
 
@@ -53,8 +51,8 @@ pub fn with_note(text: &str, s: Option<&SystemClock>) -> String {
 }
 
 /// The top bar's note, present only while some rig held (`rigs`: each read rig's name and
-/// system time) reads not corrected. The note itself is short; its hover names each rig
-/// and the reason.
+/// system time, each rig once) reads not corrected, whichever rig is shown and whatever its
+/// link. The note itself is short; its hover names each rig and the reason.
 pub fn bar_note<'a>(rigs: impl IntoIterator<Item = (&'a str, &'a SystemClock)>) -> Option<Note> {
     let lines: Vec<String> = rigs
         .into_iter()
@@ -93,15 +91,15 @@ mod tests {
     fn hover_reasons_use_the_connection_pages_words() {
         assert_eq!(
             reason("pupu", &BAD).as_deref(),
-            Some("pupu's system clock unsynchronised")
+            Some("pupu's system time unsynchronised")
         );
         assert_eq!(
             reason("pupu", &LATE).as_deref(),
-            Some("pupu's system clock stated ±1.6 s > 1.5 s")
+            Some("pupu's system time stated ±1.6 s > 1.5 s")
         );
         assert_eq!(
             reason("pupu", &QUIET).as_deref(),
-            Some("pupu's system time is not stated")
+            Some("pupu's system time not stated by its OS")
         );
         assert_eq!(reason("pupu", &GOOD), None);
     }
@@ -131,13 +129,13 @@ mod tests {
         assert_eq!(n.tone, Tone::Warn);
         assert_eq!(
             n.hover.as_deref(),
-            Some("pupu's system clock unsynchronised")
+            Some("pupu's system time unsynchronised")
         );
         // Two rigs, one bad: the hover names only that one.
         let n = bar_note([("pupu", &GOOD), ("cm4", &LATE)]).expect("a note");
         assert_eq!(
             n.hover.as_deref(),
-            Some("cm4's system clock stated ±1.6 s > 1.5 s")
+            Some("cm4's system time stated ±1.6 s > 1.5 s")
         );
         // The bad rig corrected: the note goes.
         assert_eq!(bar_note([("pupu", &GOOD), ("cm4", &GOOD)]), None);
@@ -146,15 +144,37 @@ mod tests {
     #[test]
     fn the_bar_notes_hover_stays_a_few_lines() {
         let names = ["a", "b", "c", "d", "e", "f"];
-        let n = bar_note(names.iter().map(|n| (*n, &BAD))).expect("a note");
+        let hover = |n: usize| {
+            bar_note(names[..n].iter().map(|n| (*n, &BAD)))
+                .and_then(|n| n.hover)
+                .expect("a hover")
+        };
+        let line = |n: &str| format!("{n}'s system time unsynchronised");
         assert_eq!(
-            n.hover.as_deref(),
-            Some(
-                "a's system clock unsynchronised\nb's system clock unsynchronised\nc's system \
-                 clock unsynchronised\nand 3 more rigs"
-            )
+            hover(6),
+            [
+                line("a"),
+                line("b"),
+                line("c"),
+                "and 3 more rigs".to_owned()
+            ]
+            .join("\n")
         );
-        let n = bar_note(names[..4].iter().map(|n| (*n, &BAD))).expect("a note");
-        assert_eq!(n.hover.as_deref().map(|h| h.lines().count()), Some(4));
+        // Five: four lines still, the fourth counting two.
+        assert_eq!(
+            hover(5),
+            [
+                line("a"),
+                line("b"),
+                line("c"),
+                "and 2 more rigs".to_owned()
+            ]
+            .join("\n")
+        );
+        // Four fit whole.
+        assert_eq!(
+            hover(4),
+            [line("a"), line("b"), line("c"), line("d")].join("\n")
+        );
     }
 }

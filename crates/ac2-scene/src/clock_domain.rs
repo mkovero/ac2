@@ -26,13 +26,13 @@
 
 use ac2_proto::model::{
     CantTellReason, ClockBasis, Clocks, NotLockedReason, PeerClock, PeerRelation, RemoteRig,
-    RemoteState, SampleClock, StandingRig, SystemClock, TimeCorrection,
+    RemoteState, SampleClock, StandingRig, SystemClock,
 };
 use ac2_proto::units::{RigId, WallNs};
 
 use crate::audio::rate_text;
 use crate::between_rigs;
-use crate::clock::system_clock_text;
+use crate::clock::{TimeState, system_clock_text};
 use crate::format;
 use crate::standing::{self, FROM_LEVELS};
 
@@ -590,13 +590,10 @@ fn own_rate(r: &RigClockFacts<'_>) -> Result<f64, String> {
             against: ClockBasis::SystemClock,
         }) => (ppm, span.0),
     };
-    match (r.clocks.system.correction(), r.clocks.system) {
-        (TimeCorrection::NotCorrected, s) => Err(match s.not_corrected_why() {
-            Some(why) => crate::clock::not_corrected_reason(name, why),
-            None => format!("{name}'s system time is not corrected"),
-        }),
-        (TimeCorrection::NotStated, _) => Err(crate::clock::not_stated_reason(name)),
-        (TimeCorrection::Corrected, SystemClock::Synced { maxerror_us })
+    match (TimeState::of(&r.clocks.system), r.clocks.system) {
+        (TimeState::NotCorrected(why), _) => Err(crate::clock::not_corrected_reason(name, why)),
+        (TimeState::NotStated, _) => Err(crate::clock::not_stated_reason(name)),
+        (TimeState::Corrected, SystemClock::Synced { maxerror_us })
             if f64::from(maxerror_us) * 1e-6 > span * BOUND_GROWTH =>
         {
             Err(format!(
@@ -604,7 +601,7 @@ fn own_rate(r: &RigClockFacts<'_>) -> Result<f64, String> {
                 system_clock_text(&r.clocks.system)
             ))
         }
-        (TimeCorrection::Corrected, _) => Ok(ppm),
+        (TimeState::Corrected, _) => Ok(ppm),
     }
 }
 

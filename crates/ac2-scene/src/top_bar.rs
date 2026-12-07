@@ -170,6 +170,10 @@ pub struct BarInputs<'a> {
     pub health: Option<HealthLine>,
     pub session: Option<BarSession<'a>>,
     pub notes: Vec<Note>,
+    /// A warning about the rigs held, not the rig shown's session
+    /// ([`crate::system_time::bar_note`]): said whatever the shown rig's link, ahead of the
+    /// session, so a line too wide for the bar still shows it.
+    pub alarm: Option<Note>,
 }
 
 /// The bar: the rig shown with its link's tone, fixed at the left, and the line after it.
@@ -302,6 +306,11 @@ pub fn bar(i: &BarInputs<'_>) -> Bar {
             LinkTone::Ok
         }
     };
+    if let Some(n) = &i.alarm {
+        let mut p = Part::new(Lead::Rule, n.text.clone(), n.tone);
+        p.hover.clone_from(&n.hover);
+        line.push(p);
+    }
     if let Some(s) = i.session {
         let tone = if s.unsaved { Tone::Warn } else { Tone::Plain };
         line.push(

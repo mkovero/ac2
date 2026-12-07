@@ -7,7 +7,7 @@ use ac2_scene::meas_list::TreeKey;
 
 /// The rows of rig `rig` in the list as drawn.
 fn rows_of(t: &T, rig: RigId) -> Vec<ac2_scene::meas_list::TreeRow> {
-    t.st.list_rows()
+    t.st.list_rows(std::time::Instant::now())
         .into_iter()
         .filter(|(r, _)| *r == rig)
         .map(|(_, row)| row)
@@ -19,7 +19,7 @@ fn rows_of(t: &T, rig: RigId) -> Vec<ac2_scene::meas_list::TreeRow> {
 #[test]
 fn one_rig_is_the_root_of_its_rows() {
     let t = T::new();
-    let rows = t.st.list_rows();
+    let rows = t.st.list_rows(std::time::Instant::now());
     let (rig, head) = &rows[0];
     assert_eq!((*rig, head.key), (RIG, TreeKey::RigName(RIG)));
     assert_eq!((head.depth, head.collapsed), (0, Some(false)));

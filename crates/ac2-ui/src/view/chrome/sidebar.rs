@@ -63,7 +63,7 @@ fn sidebar_lists(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
             }
         });
         ui.add_space(4.0);
-        let rows = st.list_rows();
+        let rows = st.list_rows(crate::view::now().instant);
         let shown = st.active();
         let theme = ac2_scene::theme::Theme::by_name(st.theme);
         // The rig roots alone: nothing measured yet, unless a folded root hides it.

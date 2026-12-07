@@ -139,7 +139,10 @@ fn a_rig_down_and_back() -> R {
     step_until(&mut h, "pupu shown", |a| a.state.active() == pupu_id);
     let p = h.state().state.layout.focus;
     step_until(&mut h, "kettu's rows listed", |a| {
-        a.state.list_rows().iter().any(|(r, _)| *r == kettu_id)
+        a.state
+            .list_rows(std::time::Instant::now())
+            .iter()
+            .any(|(r, _)| *r == kettu_id)
     });
     drop_kettus(&mut h, kettu_id, MIC_FFT, p);
     h.state_mut().state.toasts.list.clear();
@@ -356,7 +359,10 @@ fn a_pin_finds_its_rig_on_another_address() -> R {
     });
     let p = h.state().state.layout.focus;
     step_until(&mut h, "kettu's rows listed", |a| {
-        a.state.list_rows().iter().any(|(r, _)| *r == kettu_id)
+        a.state
+            .list_rows(std::time::Instant::now())
+            .iter()
+            .any(|(r, _)| *r == kettu_id)
     });
     drop_kettus(&mut h, kettu_id, MIC_FFT, p);
     // Kettu shown and closed from the drop-down (its last row).
@@ -459,7 +465,12 @@ fn rigs_not_paired_share_neither_the_list_nor_panes() -> R {
     let (mut h, pupu_id) = on_pupu(&pupu, &dir.path().join("keys"));
     let kettu_id = connect_kettu(&mut h, pupu_id, &kettu, Duration::from_secs(10));
     let listed = |a: &App| {
-        let mut rigs: Vec<RigId> = a.state.list_rows().iter().map(|(r, _)| *r).collect();
+        let mut rigs: Vec<RigId> = a
+            .state
+            .list_rows(std::time::Instant::now())
+            .iter()
+            .map(|(r, _)| *r)
+            .collect();
         rigs.dedup();
         rigs
     };
@@ -638,7 +649,7 @@ fn another_rigs_measurement_dropped_into_a_pane() -> R {
     let p = h.state().state.layout.focus;
     step_until(&mut h, "kettu's rows listed", |a| {
         a.state
-            .list_rows()
+            .list_rows(std::time::Instant::now())
             .iter()
             .any(|(r, row)| *r == kettu_id && row.name.contains("Kettu FFT"))
     });

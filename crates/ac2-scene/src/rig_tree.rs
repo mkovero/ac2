@@ -831,7 +831,7 @@ mod tests {
         );
         assert_eq!(
             h.describe,
-            "Paired rig: link from pupu: unreachable\ncm4's system clock unsynchronised"
+            "Paired rig: link from pupu: unreachable\ncm4's system time unsynchronised"
         );
         let folded = rig_heading(&RigRoot {
             system: Some(&bad),
@@ -848,7 +848,28 @@ mod tests {
         assert_eq!(quiet.details, vec!["96 kHz"]);
         assert_eq!(
             quiet.describe,
-            "The rig shown\npupu's system time is not stated"
+            "The rig shown\npupu's system time not stated by its OS"
+        );
+        // Folded, not stated still reads in the tooltip alone, on every line down to the
+        // narrowest; not corrected keeps the capitals down to the line before the narrowest.
+        let quiet = rig_heading(&RigRoot {
+            system: Some(&SystemClock::NotStated),
+            ..root("pupu", true, true)
+        });
+        assert!(
+            quiet.details.iter().all(|d| !d.contains("NOT")),
+            "{:?}",
+            quiet.details
+        );
+        assert_eq!(quiet.details.last().map(String::as_str), Some("96 kHz"));
+        assert_eq!(
+            quiet.describe,
+            "The rig shown · folded: 4 measurements · 5 traces\npupu's system time not stated \
+             by its OS"
+        );
+        assert_eq!(
+            folded.details[folded.details.len() - 2..],
+            ["96 kHz · SYSTEM TIME NOT CORRECTED", "96 kHz"]
         );
         let good = rig_heading(&RigRoot {
             system: Some(&SystemClock::Synced { maxerror_us: 504 }),

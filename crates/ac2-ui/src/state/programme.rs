@@ -170,10 +170,32 @@ impl AppState {
         }
     }
 
+    /// The stage view's caption of pane `id`: `Transfer · Main L`; none for the SPL pane,
+    /// whose meter and Leq windows name themselves, nor at traces only (T), where the
+    /// picture is alone. Made of [`Self::pane_title`], never the strip's
+    /// [`Self::pane_heading`]: the stage says nothing but what the measurement is.
+    pub fn stage_caption(&self, id: PaneId) -> Option<String> {
+        let view = self.layout.view(id)?;
+        // At traces only (T) the stage is the picture alone: the line naming it goes with
+        // every other word that is not the measurement.
+        if view.kind == PaneKind::Spl || !self.pane_modes(id).chrome.caption() {
+            return None;
+        }
+        let parts: Vec<String> = [
+            Some(self.pane_title(id)),
+            self.pane_meas(id).map(|m| m.config.name.clone()),
+            self.pane_caption(id),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        Some(parts.join(" · "))
+    }
+
     /// A pane's title as its strip shows it: [`Self::pane_title`] and the measurement it
     /// shows (`SPL · FOH SPL`, `pupu · Transfer · TF 1`); a pane with nothing picked is
     /// named by its kind alone.
-    pub fn pane_heading(&self, id: PaneId) -> String {
+    pub fn pane_heading(&self, id: PaneId, now: std::time::Instant) -> String {
         let title = self.pane_title(id);
         let name = self.layout.view(id).and_then(|v| {
             let rig = self.pane_rig(v);
@@ -205,7 +227,7 @@ impl AppState {
             .view(id)
             .map(|v| self.pane_rig(v))
             .filter(|r| *r != self.active());
-        ac2_scene::system_time::with_note(&heading, other.and_then(|r| self.system_time_of(r)))
+        ac2_scene::system_time::with_note(&heading, other.and_then(|r| self.system_time_of(r, now)))
     }
 
     /// Whether a visible goniometer has embers still cooling: it redraws every frame.

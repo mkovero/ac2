@@ -172,7 +172,7 @@ fn measured(ppm: f64) -> Clocks {
 /// The list's rig headings: the first line and the tooltip of each.
 /// Each heading as `name / its narrowest second line`, with its tooltip.
 fn headings(t: &T) -> Vec<(String, String)> {
-    t.st.list_rows()
+    t.st.list_rows(std::time::Instant::now())
         .into_iter()
         .filter(|(_, r)| matches!(r.key, ac2_scene::meas_list::TreeKey::RigName(_)))
         .map(|(_, r)| {

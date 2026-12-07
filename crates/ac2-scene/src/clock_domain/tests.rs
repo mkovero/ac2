@@ -303,14 +303,14 @@ fn a_figure_with_no_common_reference_is_no_evidence() {
                 measured_against(0.0, ClockBasis::SystemClock),
                 SystemClock::Unsynced { maxerror_us: 3 },
             ),
-            "b's system clock unsynchronised",
+            "b's system time unsynchronised",
         ),
         (
             clocks(
                 measured_against(0.0, ClockBasis::SystemClock),
                 SystemClock::NotStated,
             ),
-            "b's system time is not stated",
+            "b's system time not stated by its OS",
         ),
         (
             clocks(measured_against(0.0, ClockBasis::HostCrystal), synced(3)),
@@ -331,7 +331,7 @@ fn a_figure_with_no_common_reference_is_no_evidence() {
                     maxerror_us: 1_600_000,
                 },
             ),
-            "b's system clock stated ±1.6 s > 1.5 s",
+            "b's system time stated ±1.6 s > 1.5 s",
         ),
     ];
     for (bad, why) in &cases {
@@ -344,7 +344,7 @@ fn a_figure_with_no_common_reference_is_no_evidence() {
     let d = clock_domains(&[rig("a", 48_000, &cases[0].0), rig("b", 48_000, &cases[1].0)]);
     assert_eq!(
         tip(&d, 0),
-        "can't tell: a's system clock unsynchronised · b's system time is not stated"
+        "can't tell: a's system time unsynchronised · b's system time not stated by its OS"
     );
 }
 

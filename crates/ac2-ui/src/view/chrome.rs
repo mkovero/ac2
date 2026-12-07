@@ -167,6 +167,7 @@ pub(super) fn rig_menu(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
         return;
     };
     let rows = app.state.rig_menu_rows();
+    let now = super::now().instant;
     let mut picked = None;
     let area = egui::Area::new(egui::Id::new("ac2-rig-menu"))
         .order(egui::Order::Foreground)
@@ -175,13 +176,13 @@ pub(super) fn rig_menu(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_min_width(200.0);
                 for (i, row) in rows.iter().enumerate() {
-                    let (text, color) = rig_row_text(&app.state, *row, ch);
+                    let (text, color) = rig_row_text(&app.state, *row, ch, now);
                     let mut r = ui.add(
                         egui::Button::selectable(i == menu.index, RichText::new(text).color(color))
                             .min_size(egui::vec2(200.0, 0.0)),
                     );
                     if let crate::state::RigRow::Rig(id) = row
-                        && let Some(h) = app.state.rig_row_hover(*id)
+                        && let Some(h) = app.state.rig_row_hover(*id, now)
                     {
                         r = r.on_hover_text(h);
                     }
@@ -206,13 +207,14 @@ fn rig_row_text(
     st: &crate::state::AppState,
     row: crate::state::RigRow,
     ch: &Chrome,
+    now: std::time::Instant,
 ) -> (String, Color32) {
     use crate::state::RigRow;
     match row {
         RigRow::Rig(id) => {
             let down = st.find_rig(id).and_then(|r| r.conn.down());
             (
-                st.rig_row_text(id),
+                st.rig_row_text(id, now),
                 if down.is_none() { ch.text } else { ch.dim },
             )
         }

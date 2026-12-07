@@ -70,7 +70,7 @@ fn paired_both_ways(dir: &std::path::Path) -> R<(ac2d::Handle, ac2d::Handle, Dri
 
 /// Kettu's heading in the list: its narrowest line and its tooltip.
 fn kettu_heading(st: &AppState) -> Option<(String, String)> {
-    st.list_rows()
+    st.list_rows(std::time::Instant::now())
         .into_iter()
         .find(|(_, r)| r.depth == 0 && r.name == "kettu")
         .map(|(_, r)| (r.details.last().cloned().unwrap_or_default(), r.describe))
@@ -99,7 +99,7 @@ fn a_paired_rig_with_no_input_is_measured_from_its_levels() -> R {
             && tip.ends_with(FROM_LEVELS)
     })?;
     // The rig shown is compared with it too.
-    let rows = d.st.list_rows();
+    let rows = d.st.list_rows(std::time::Instant::now());
     let shown = rows.first().map(|(_, r)| r.details.last().cloned());
     let rate = heard_rate(&d.st).ok_or("kettu's rate")?;
     assert_eq!(shown, Some(Some(format!("{rate} TIMING"))));

@@ -218,6 +218,7 @@ impl AppState {
     /// `clock` its tag among the rigs listed.
     fn rig_rows(
         &self,
+        now: std::time::Instant,
         r: &RigState,
         rows: Vec<TreeRow>,
         pairing: Option<&Pairing>,
@@ -242,7 +243,7 @@ impl AppState {
                 .zip(clock.tip.as_deref())
                 .map(|(tag, tip)| ClockTag { tag, tip }),
             pairing,
-            system: self.system_time(r),
+            system: self.system_time(r, now),
         };
         rig_branch(&root, rows)
     }
@@ -253,7 +254,7 @@ impl AppState {
     /// rows it lists; a lone rig with no daemon yet has nothing to list. A paired rig this
     /// app does not read (not connected to it, or its link down) is its heading alone: the
     /// pairing is the rig shown's to report, the measurements are not.
-    pub fn list_rows(&self) -> Vec<(RigId, TreeRow)> {
+    pub fn list_rows(&self, now: std::time::Instant) -> Vec<(RigId, TreeRow)> {
         let mut v = Vec::new();
         let Some(shown) = self.find_rig(self.active()) else {
             return v;
@@ -263,7 +264,7 @@ impl AppState {
             return v;
         }
         let clocks = self.clock_tags(shown, &paired);
-        let own = self.rig_rows(shown, self.tree_rows(), None, &clocks[0]);
+        let own = self.rig_rows(now, shown, self.tree_rows(), None, &clocks[0]);
         v.extend(own.into_iter().map(|row| (shown.id, row)));
         let remote = shown.daemon().map(|s| &s.remote);
         let inputs = shown
@@ -298,7 +299,7 @@ impl AppState {
             let list = self.others.rig_lists.iter().find(|l| l.rig == id);
             match (held, list) {
                 (Some(r), Some(l)) => v.extend(
-                    self.rig_rows(r, l.rows.clone(), Some(&pairing), clock)
+                    self.rig_rows(now, r, l.rows.clone(), Some(&pairing), clock)
                         .into_iter()
                         .map(|row| (id, row)),
                 ),

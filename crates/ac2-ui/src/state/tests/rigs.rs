@@ -655,7 +655,7 @@ fn drop_pupu(t: &mut T, p: PaneId) {
 fn the_list_shows_the_rig_shown_then_the_rig_paired_with_it() {
     use ac2_scene::meas_list::TreeKey;
     let (t, _) = two_lists();
-    let rows = t.st.list_rows();
+    let rows = t.st.list_rows(std::time::Instant::now());
     let heads: Vec<RigId> = rows
         .iter()
         .filter_map(|(_, r)| match r.key {
