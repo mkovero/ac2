@@ -152,8 +152,8 @@ methods take the socket their peer's origin picks).
     (host detail a remote client has no use for).
   - **PeerBrowse** (lib.rs, started today only with an advert and a key): started by the
     control thread whenever a key exists and some rig is paired (`remote.peers`, set by
-    `rig.pair` / `rig.unpair`), stopped when either goes, independent of the listener and
-    of `--no-mdns` (which only suppresses the advert).
+    `rig.pair` / `rig.unpair`), stopped when either goes, independent
+    of the listener; `--no-mdns` (no mDNS at all) stops it as well as the advert.
 
 ## Interfaces and addresses
 

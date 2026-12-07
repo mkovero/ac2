@@ -4,6 +4,7 @@
 //! never stops the daemon.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -37,6 +38,7 @@ use super::ControlMsg;
 pub(crate) struct NetView {
     pub(crate) status: Arc<Mutex<NetStatus>>,
     pub(crate) advertised_as: Arc<Mutex<Option<String>>>,
+    pub(crate) browsing: Arc<AtomicBool>,
     pub(crate) server_key: Arc<Mutex<Option<PublicKey>>>,
     #[cfg(feature = "fault-injection")]
     pub(crate) fault: Arc<Mutex<Option<ac2_zmq::ZapFault>>>,
@@ -53,6 +55,10 @@ impl NetView {
 
     pub(crate) fn advertised_as(&self) -> Option<String> {
         lock(&self.advertised_as).clone()
+    }
+
+    pub(crate) fn browsing(&self) -> bool {
+        self.browsing.load(Ordering::Relaxed)
     }
 
     pub(crate) fn server_key(&self) -> Option<PublicKey> {
@@ -188,6 +194,7 @@ impl NetCtl {
                 view: NetView {
                     status: Arc::new(Mutex::new(NetStatus::Off)),
                     advertised_as: Arc::new(Mutex::new(None)),
+                    browsing: Arc::new(AtomicBool::new(false)),
                     server_key: Arc::new(Mutex::new(server_key)),
                     #[cfg(feature = "fault-injection")]
                     fault: Arc::new(Mutex::new(None)),
@@ -620,9 +627,6 @@ impl NetCtl {
         let (Some(m), Some(kp)) = (&self.mdns, &self.keys) else {
             return;
         };
-        if !m.advertise {
-            return;
-        }
         let bind = match host {
             Host::Any => ac2_discovery::Bind::AllIpv4,
             Host::Addr(a) => ac2_discovery::Bind::Addr(a),
@@ -643,7 +647,9 @@ impl NetCtl {
     }
 
     /// The browse that follows paired rigs to new addresses runs whenever there is a key to
-    /// link with and rigs to follow, whatever the listener does.
+    /// link with and rigs to follow, whatever the listener does. Without mDNS it never runs:
+    /// a browse sends multicast queries just as an advert answers them, so a daemon told to
+    /// keep off mDNS must do neither; its links then dial the saved addresses only.
     pub(crate) fn sync_browse(&mut self, peers: bool) {
         let want = peers && self.keys.is_some();
         match (&self.browse, &self.mdns, want) {
@@ -655,6 +661,9 @@ impl NetCtl {
             (Some(_), _, false) => self.browse = None,
             _ => {}
         }
+        self.view
+            .browsing
+            .store(self.browse.is_some(), Ordering::Relaxed);
     }
 
     /// At shutdown: the advert's goodbye goes out before the sockets close, so browsers
@@ -663,6 +672,7 @@ impl NetCtl {
         *lock(&self.view.advertised_as) = None;
         self.advert = None;
         self.browse = None;
+        self.view.browsing.store(false, Ordering::Relaxed);
     }
 }
 

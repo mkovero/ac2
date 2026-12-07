@@ -32,7 +32,6 @@ fn network_mode_advertises_fingerprint_local_mode_does_not() {
     cfg.name = "local rig".into();
     cfg.mdns = Some(Mdns {
         options: mdns.clone(),
-        advertise: true,
     });
     let hl = Daemon::start(cfg).unwrap();
     assert_eq!(hl.advertised_as(), None, "local mode is not on the network");
@@ -45,7 +44,6 @@ fn network_mode_advertises_fingerprint_local_mode_does_not() {
     cfg.name = "stage.rig".into();
     cfg.mdns = Some(Mdns {
         options: mdns.clone(),
-        advertise: true,
     });
     let h = Daemon::start(cfg).unwrap();
     let fullname = h.advertised_as().expect("advert registered");
@@ -113,4 +111,38 @@ fn network_mode_advertises_fingerprint_local_mode_does_not() {
     stopper.stop();
     serving.join().unwrap();
     hl.shutdown();
+}
+
+/// A daemon without mDNS (`ac2d --no-mdns`) starts no browse even with a paired rig to
+/// follow: the browse sends multicast queries, which such a daemon must not. With mDNS the
+/// same pairing starts one (on loopback, at a private port).
+#[test]
+fn without_mdns_a_paired_rig_starts_no_browse() {
+    use crate::remote_inputs::{Net, client, rig_with, unreachable_peer};
+    use ac2_proto::Command;
+    use ac2_proto::units::RigId;
+    use ac2_zmq::{Context, KeyPair};
+
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let app = KeyPair::generate().unwrap();
+    let ctx = Context::new().unwrap();
+    let browsing_once_paired = |name: &str, mdns: Option<ac2_discovery::Options>| {
+        let h = rig_with(dir.path(), name, &app, None, mdns, Net::Any, realtime_rig());
+        assert!(!h.browsing(), "{name}: nothing to follow yet");
+        let (mut c, _) = client(&ctx, &h, &app);
+        c.ok(Command::RigPair {
+            peer: unreachable_peer(RigId(0xb), "rig-b"),
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !h.browsing() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let browsing = h.browsing();
+        drop(c);
+        h.shutdown();
+        browsing
+    };
+    assert!(browsing_once_paired("with-mdns", Some(mdns_opts())));
+    assert!(!browsing_once_paired("no-mdns", None));
 }

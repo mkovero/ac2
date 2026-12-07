@@ -290,8 +290,14 @@ impl Handle {
         self.net.status()
     }
 
+    /// Whether the mDNS browse that follows paired rigs to new addresses runs (it needs
+    /// [`DaemonConfig::mdns`], the server key and a paired rig).
+    pub fn browsing(&self) -> bool {
+        self.net.browsing()
+    }
+
     /// The mDNS full name this daemon advertises under while the network listens (with
-    /// [`DaemonConfig::mdns`] advertising), once registered.
+    /// [`DaemonConfig::mdns`] set), once registered.
     pub fn advertised_as(&self) -> Option<String> {
         self.net.advertised_as()
     }

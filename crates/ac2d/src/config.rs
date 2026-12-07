@@ -89,7 +89,8 @@ pub struct DaemonConfig {
     /// Where the daemon's identity comes from, loaded at every start in every mode.
     pub rig_id: RigIdSource,
     /// mDNS: the advert while the network listens, and the browse that follows paired rigs
-    /// to new addresses. `None`: no mDNS at all.
+    /// to new addresses. `None`: no mDNS at all (`ac2d --no-mdns`): nothing advertised, no
+    /// query sent, paired rigs dialled at their saved addresses only.
     pub mdns: Option<Mdns>,
     /// Local time of day, which decides each band-meter second's day or night limits.
     pub local_clock: LocalClock,
@@ -331,9 +332,6 @@ pub enum RigIdSource {
 pub struct Mdns {
     /// mDNS port and interfaces (tests confine it to loopback).
     pub options: ac2_discovery::Options,
-    /// Advertise while the network listens (`--no-mdns` clears it; the browse that follows
-    /// paired rigs runs either way).
-    pub advertise: bool,
 }
 
 impl fmt::Debug for DaemonConfig {

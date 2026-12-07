@@ -295,7 +295,8 @@ It logs its key and fingerprint:
 network mode: 0 authorized client(s); server key rq:A1…(40 characters) (fingerprint 1a2b-3c4d-5e6f-7a8b-9c0d)
 ```
 
-and advertises itself on the local network over mDNS (`--no-mdns` turns that off). Open
+and advertises itself on the local network over mDNS (`--no-mdns` turns mDNS off: no advert,
+and no browse for paired rigs that moved, which are then dialled at their saved addresses). Open
 TCP ports 47820 and 47821 in its firewall.
 With ufw, add one rule per port and limit them to your network, e.g.
 `sudo ufw allow from 192.168.1.0/24 to any port 47820 proto tcp` (and 47821, and `5353/udp` for

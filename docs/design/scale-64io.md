@@ -887,7 +887,8 @@ About 60 runs of 30 min (M2-R 5 min), against a full matrix of over 100 h.
 
 ## Found on the way
 
-Bench: `--no-mdns` stops the advert, not the browse (multicast queries sent); `--listen` is
+Bench: `--no-mdns` stopped the advert, not the browse (multicast queries sent; it now stops
+both); `--listen` is
 refused with `--ephemeral` (harnesses use a scratch config); the CLI would not take a remote
 stream channel (32769) as `--input`.
 

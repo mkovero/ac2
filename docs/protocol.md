@@ -3922,7 +3922,11 @@ messages plus expected values (`expected/*.json`). See `tools/protocol/README.md
 
 A daemon whose network is on (`ac2d --listen tcp://…` or `server.network`) advertises one
 DNS-SD service over mDNS (RFC 6762 / 6763) unless started with `--no-mdns`; it stops when
-the network is turned off. Local modes never advertise.
+the network is turned off. Local modes never advertise. A daemon with a server key and a
+paired rig also browses for this service, to follow a paired rig to a new address (its
+advert carries the pinned key). `--no-mdns` stops that too: such a daemon sends no mDNS at
+all, and a paired rig that moved reads `unreachable` until it is paired again at its new
+address.
 
 | field | value |
 |---|---|

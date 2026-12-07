@@ -106,8 +106,9 @@ struct Args {
     /// (default: ac2 on <hostname>).
     #[arg(long, value_name = "TEXT")]
     name: Option<String>,
-    /// No mDNS advert while the network listens (clients then need the address; pairing is
-    /// required either way). Paired rigs are still followed to new addresses.
+    /// No mDNS at all: no advert while the network listens (clients then need the address;
+    /// pairing is required either way) and no browse, so paired rigs are dialled at their
+    /// saved addresses only and one that moves reads unreachable until paired again.
     #[arg(long)]
     no_mdns: bool,
     /// Hard upper bound of the system max level, dBFS RMS: `-10` or `-10dbfs`; clients lower
@@ -252,6 +253,12 @@ fn main() -> ExitCode {
         tracing::info!("audit trail in {}", path.display());
     }
     ac2_paths::log::install_panic_hook("ac2d");
+    if args.no_mdns {
+        tracing::info!(
+            "mDNS off (--no-mdns): no advert and no browse; paired rigs are dialled at their \
+             saved addresses only, and one that moved reads unreachable until paired again"
+        );
+    }
     if let (Some(i), Listen::Local { ctrl, data }) = (&instance, &listen) {
         i.clear_stale_sockets(&[ctrl, data]);
     }
@@ -357,9 +364,8 @@ fn config(
     config.systemd_notify = true;
     config.dmx = ac2d::DmxPorts::STANDARD;
     config.network = network;
-    config.mdns = Some(Mdns {
+    config.mdns = (!args.no_mdns).then(|| Mdns {
         options: ac2_discovery::Options::default(),
-        advertise: !args.no_mdns,
     });
     if args.ephemeral {
         // `DaemonConfig::new` keeps nothing: an ephemeral id, every store off and a session

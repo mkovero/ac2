@@ -65,13 +65,14 @@ impl Home {
         self.path("data/autosave")
     }
 
-    /// `ac2d --backend fake` with every per-user directory inside this home: the
+    /// `ac2d --backend fake --no-mdns` with every per-user directory inside this home: the
     /// variables `ac2_paths` and the runtime dir follow, and on Linux the XDG ones the
-    /// platform dirs come from.
+    /// platform dirs come from. No mDNS: a test daemon must send nothing onto the LAN.
     fn ac2d(&self) -> Process {
         let mut p = Process::new(env!("CARGO_BIN_EXE_ac2d"));
         p.arg("--backend")
             .arg("fake")
+            .arg("--no-mdns")
             .env("AC2_RUNTIME_DIR", self.runtime())
             .env("AC2_CONFIG_DIR", self.path("config"))
             .env("AC2_LOG_DIR", self.logs())
@@ -366,7 +367,7 @@ fn ephemeral_needs_its_own_endpoints() {
 fn a_networked_daemon_locks_and_names_its_local_endpoints() {
     let home = Home::new();
     let mut p = home.ac2d_with_stores();
-    p.args(["--listen", "tcp://127.0.0.1:47960", "--no-mdns"])
+    p.args(["--listen", "tcp://127.0.0.1:47960"])
         .arg("--key-file")
         .arg(home.path("config/server.key"))
         .arg("--authorized")

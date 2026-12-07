@@ -118,10 +118,7 @@ pub(super) fn rig_with(
     }
     cfg.name = name.into();
     cfg.system_clock = SystemClockSource::Stated(SystemClock::Synced { maxerror_us: 100 });
-    cfg.mdns = mdns.map(|options| ac2d::Mdns {
-        options,
-        advertise: true,
-    });
+    cfg.mdns = mdns.map(|options| ac2d::Mdns { options });
     cfg.recording_dir = Some(d.join("recordings"));
     Daemon::start(cfg).unwrap()
 }
@@ -778,7 +775,7 @@ fn slow_a_remote_input_is_recorded_with_its_gaps_marked() {
 }
 
 /// A paired rig no link can reach: an address nothing listens on and a fresh key.
-fn unreachable_peer(rig: RigId, name: &str) -> RigPeer {
+pub(super) fn unreachable_peer(rig: RigId, name: &str) -> RigPeer {
     RigPeer {
         rig,
         name: name.into(),
