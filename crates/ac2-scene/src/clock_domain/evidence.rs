@@ -29,6 +29,7 @@ pub(super) fn pair(rigs: &[RigClockFacts<'_>], i: usize, j: usize) -> (Pair, Vec
                 rest: standing::count(s)
                     .into_iter()
                     .chain(l.now.and_then(|n| standing::marks(s, n)))
+                    .chain(s.rule.as_ref().map(|r| standing::rule(r, l.now)))
                     .collect(),
             };
             let p = judged(by, other, &s.clock, Some(words))?;

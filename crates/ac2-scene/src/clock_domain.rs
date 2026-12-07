@@ -432,7 +432,8 @@ pub fn clock_domains(rigs: &[RigClockFacts<'_>]) -> ClockDomains {
 }
 
 /// What backs a standing verdict in words: its figure as the reporting daemon sees it
-/// (named, so it reads the same from either rig), then the count and the marks' age.
+/// (named, so it reads the same from either rig), then the count, the marks' age and the
+/// rule they are judged by.
 struct LevelsWords {
     figure: Option<String>,
     rest: Vec<String>,

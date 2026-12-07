@@ -201,6 +201,46 @@ fn levels_not_locked_free_both_rigs_each_seen_from_itself() {
     );
 }
 
+/// The rule the marks are judged by follows the count and the marks' age in the tip, with
+/// the ten-minute window's hold and its age at the daemon's time.
+#[test]
+fn levels_not_locked_say_the_rule_and_the_slow_windows_hold() {
+    use ac2_proto::model::{CrossRule, StampSpread, WindowBound};
+    let mut r = standing(
+        PeerRelation::NotLocked {
+            reason: NotLockedReason::CrossRate {
+                ppm: 3.12,
+                over: Seconds(60.0),
+            },
+        },
+        Some(3.12),
+    );
+    let w = |span: f64, bound_ppm: f64| WindowBound {
+        span: Seconds(span),
+        bound_ppm,
+    };
+    r.standing[0].rule = Some(CrossRule {
+        short: w(40.0, 12.4),
+        long: w(60.0, 8.3),
+        slow: Some(w(600.0, 2.0)),
+        spread: StampSpread::Measured {
+            spread: Seconds(100e-6),
+        },
+        strict: None,
+        slow_held: Some(WallNs(NOW - 200_000_000_000)),
+    });
+    let d = judge(&r, &[]);
+    assert_eq!(
+        tip(&d, 1),
+        format!(
+            "ketunkolo runs +3.1 ppm against pupu over 60 s · marks for 5 min 12 s · rule \
+             ±12.4 ppm over 40 s, ±8.3 ppm over 60 s, ±2.0 ppm over 10 min · 10 min window read \
+             beyond ±2.0 ppm: not locked held for 3 min 20 s, until it reads within for a whole \
+             window · stamps scatter ±100 µs · {LEVELS}"
+        )
+    );
+}
+
 /// A rig at another rate differs on the rates alone, whatever the levels say.
 #[test]
 fn levels_at_another_rate_read_as_the_rates() {

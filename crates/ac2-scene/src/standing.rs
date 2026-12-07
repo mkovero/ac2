@@ -67,7 +67,7 @@ pub fn evidence_at(r: &RemoteState, s: &StandingRig, now: Option<WallNs>, here: 
     parts.extend(figure(s, &s.name, here));
     parts.extend(count(s));
     parts.extend(now.and_then(|n| marks(s, n)));
-    parts.extend(s.rule.as_ref().map(rule));
+    parts.extend(s.rule.as_ref().map(|r| rule(r, now)));
     parts.join(" · ")
 }
 
@@ -153,8 +153,9 @@ pub fn count(s: &StandingRig) -> Option<String> {
 
 /// The cross-rate rule the marks are judged by now: *rule ±6.6 ppm over 40 s, ±4.4 ppm over
 /// 60 s, ±2.0 ppm over 10 min · stamps scatter ±38 µs*; while the unwidened rule is in force,
-/// why.
-pub fn rule(r: &CrossRule) -> String {
+/// why; while the ten-minute window holds the relation not locked, since when, read at the
+/// reporting daemon's wall time `now` (`None`: the hold without its age).
+pub fn rule(r: &CrossRule, now: Option<WallNs>) -> String {
     let windows: Vec<String> = [Some(r.short), Some(r.long), r.slow]
         .into_iter()
         .flatten()
@@ -170,23 +171,51 @@ pub fn rule(r: &CrossRule) -> String {
         }
         .to_owned()
     }));
+    parts.extend(r.slow_held.map(|since| slow_held_text(r.slow, since, now)));
     parts.push(spread_text(r.spread));
     parts.join(" · ")
 }
 
+/// The ten-minute window holding the relation not locked: *10 min window read beyond ±2.0
+/// ppm: not locked held for 3 min 20 s, until it reads within for a whole window*. The
+/// window's own bound where it counts; the hold is judged at 2 ppm.
+fn slow_held_text(slow: Option<WindowBound>, since: WallNs, now: Option<WallNs>) -> String {
+    let (span, bound) = slow.map_or((600.0, LINE_BOUND_PPM), |w| (w.span.0, w.bound_ppm));
+    let held = now.map_or_else(String::new, |n| {
+        let secs = n.0.saturating_sub(since.0) / 1_000_000_000;
+        format!(" for {}", whole_seconds(secs))
+    });
+    format!(
+        "{} window read beyond ±{} ppm: not locked held{held}, until it reads within for a \
+         whole window",
+        span_text(span),
+        format::fixed(bound, 1)
+    )
+}
+
 /// *±4.4 ppm over 60 s*, *±2.0 ppm over 10 min*.
 fn window_text(w: WindowBound) -> String {
-    let span = w.span.0;
-    let span = if span >= 120.0 && span % 60.0 == 0.0 {
+    format!(
+        "±{} ppm over {}",
+        format::fixed(w.bound_ppm, 1),
+        span_text(w.span.0)
+    )
+}
+
+/// A window's span: *60 s*, *10 min*.
+fn span_text(span: f64) -> String {
+    if span >= 120.0 && span % 60.0 == 0.0 {
         format!("{} min", format::fixed(span / 60.0, 0))
     } else {
         format!("{} s", format::fixed(span, 0))
-    };
-    format!("±{} ppm over {span}", format::fixed(w.bound_ppm, 1))
+    }
 }
 
-/// How far the marks' stamps scatter, as the widening reads it.
-fn spread_text(s: StampSpread) -> String {
+/// How far a stream's or a relation's stamps scatter about their line, in the words every
+/// stamp line uses: *stamps scatter ±38 µs*. A spread not yet measured, or held at the
+/// ceiling because the stamps scatter past what latency scatter reaches, says so beside the
+/// figure taken, which is what a move or a step is told against.
+pub fn spread_text(s: StampSpread) -> String {
     let us = |s: f64| format::fixed(s * 1e6, 0);
     match s {
         StampSpread::NotMeasured { taken } => {
@@ -197,7 +226,7 @@ fn spread_text(s: StampSpread) -> String {
         }
         StampSpread::Measured { spread } => format!("stamps scatter ±{} µs", us(spread.0)),
         StampSpread::AtCeiling { held, scatter } => format!(
-            "stamps scatter ±{} µs, taken as ±{} µs",
+            "stamps scatter ±{} µs, past the ceiling: taken as ±{} µs",
             us(scatter.0),
             us(held.0)
         ),
@@ -476,7 +505,7 @@ mod tests {
     #[test]
     fn the_rule_reads_in_each_regime() {
         assert_eq!(
-            rule(&widened()),
+            rule(&widened(), None),
             "rule ±12.4 ppm over 40 s, ±8.3 ppm over 60 s, ±2.0 ppm over 10 min · stamps \
              scatter ±100 µs"
         );
@@ -495,25 +524,31 @@ mod tests {
             slow_held: None,
         };
         assert_eq!(
-            rule(&plain(
-                StrictReason::SlowFilling,
-                StampSpread::NotMeasured {
-                    taken: Seconds(150e-6)
-                }
-            )),
+            rule(
+                &plain(
+                    StrictReason::SlowFilling,
+                    StampSpread::NotMeasured {
+                        taken: Seconds(150e-6)
+                    }
+                ),
+                None
+            ),
             "rule ±3.0 ppm over 40 s, ±2.0 ppm over 60 s · plain rule until ten minutes of \
              marks · stamps' scatter not measured yet, taken as ±150 µs"
         );
         assert_eq!(
-            rule(&plain(
-                StrictReason::AfterCantTell,
-                StampSpread::AtCeiling {
-                    held: Seconds(300e-6),
-                    scatter: Seconds(420e-6)
-                }
-            )),
+            rule(
+                &plain(
+                    StrictReason::AfterCantTell,
+                    StampSpread::AtCeiling {
+                        held: Seconds(300e-6),
+                        scatter: Seconds(420e-6)
+                    }
+                ),
+                None
+            ),
             "rule ±3.0 ppm over 40 s, ±2.0 ppm over 60 s · plain rule for ten minutes after \
-             the clocks could not be read · stamps scatter ±420 µs, taken as ±300 µs"
+             the clocks could not be read · stamps scatter ±420 µs, past the ceiling: taken as ±300 µs"
         );
         // In the status line after the marks' age.
         let mut r = rig(RemoteLink::Up, PeerRelation::Agree, Some(0.12));
@@ -524,5 +559,20 @@ mod tests {
              over 60 s · marks for 5 min 12 s · rule ±12.4 ppm over 40 s, ±8.3 ppm over 60 s, \
              ±2.0 ppm over 10 min · stamps scatter ±100 µs · 96 kHz, 3 inputs · link up"
         );
+    }
+
+    /// The ten-minute window holding not locked says since when at the daemon's time, and
+    /// only the hold when that time is unknown.
+    #[test]
+    fn a_slow_hold_reads_its_age() {
+        let mut r = widened();
+        r.slow_held = Some(WallNs(1_000_000_000_000));
+        assert_eq!(
+            rule(&r, Some(WallNs(1_200_000_000_000))),
+            "rule ±12.4 ppm over 40 s, ±8.3 ppm over 60 s, ±2.0 ppm over 10 min · 10 min window \
+             read beyond ±2.0 ppm: not locked held for 3 min 20 s, until it reads within for a \
+             whole window · stamps scatter ±100 µs"
+        );
+        assert!(rule(&r, None).contains("not locked held, until it reads within"));
     }
 }
