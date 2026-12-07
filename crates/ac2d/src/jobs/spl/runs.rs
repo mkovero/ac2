@@ -9,8 +9,9 @@ use crate::hostclock::{self, SharedHostClock};
 use crate::leq_log::LeqLog;
 use crate::leq_log::runs::{RunClock, RunStart};
 
-/// How much further than the audio clock the boot clock may run between two blocks before
-/// the run ends there: a suspend or stall the backend did not report as a discontinuity.
+/// How much further than the stream's capture the boot clock may run between two blocks
+/// before the run ends there: a suspend or stall of the capture the backend did not report as
+/// a discontinuity.
 pub(super) const DRIFT_MS: u64 = 2000;
 
 /// A run's second grid: the second starting at `sample` is index `index`.
@@ -28,7 +29,7 @@ pub(super) struct RunIndex {
     /// Samples per second of the meter's grid.
     per: u64,
     base: Option<Base>,
-    /// Boot clock (ms) and end sample at the previous block.
+    /// Boot clock (ms) and the stream's capture progress (sample) at the previous block.
     prev: Option<(u64, u64)>,
     /// The clock of the previous second, to see it become synchronised.
     last_clock: LogClock,
@@ -104,14 +105,21 @@ impl RunIndex {
         );
     }
 
-    /// A block ending at `end_sample` arrived at boot-clock `boot_ms`: whether the boot
-    /// clock ran more than [`DRIFT_MS`] further than the audio since the block before.
-    pub(super) fn drifted(&mut self, boot_ms: u64, end_sample: u64, fs: f64) -> bool {
-        let prev = self.prev.replace((boot_ms, end_sample));
+    /// A block is metered at boot-clock `boot_ms`, the stream having captured up to sample
+    /// `captured` by then: whether the boot clock ran more than [`DRIFT_MS`] further than the
+    /// capture since the block before.
+    ///
+    /// The capture, not this job's own blocks, is the audio clock here. A suspend stops the
+    /// capture while the boot clock runs on, which is the time no audio covers. A stalled job
+    /// or fan-out stops neither: the capture runs on, and the backlog it leaves (or the
+    /// index jump of what the capture ring dropped meanwhile) is still metered after the
+    /// stall, so ending the run there would count the stall's time twice.
+    pub(super) fn drifted(&mut self, boot_ms: u64, captured: u64, fs: f64) -> bool {
+        let prev = self.prev.replace((boot_ms, captured));
         let Some((b0, s0)) = prev else {
             return false;
         };
-        let audio_ms = (end_sample.saturating_sub(s0) as f64 / fs * 1000.0) as u64;
+        let audio_ms = (captured.saturating_sub(s0) as f64 / fs * 1000.0) as u64;
         boot_ms.saturating_sub(b0) > audio_ms + DRIFT_MS
     }
 

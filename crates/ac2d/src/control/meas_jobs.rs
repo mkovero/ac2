@@ -175,9 +175,17 @@ impl Control {
                 let leq = leq
                     .take()
                     .ok_or_else(|| internal("SPL meter without its log"))?;
-                let a =
-                    jobs::spl::Spl::new(job_ctx(m, stamp, rt.epoch, config), fs, input, cal, leq)
-                        .map_err(invalid)?;
+                // A remote input's joined blocks are on this stream's sample index, paced by
+                // its capture: the same progress is theirs.
+                let a = jobs::spl::Spl::new(
+                    job_ctx(m, stamp, rt.epoch, config),
+                    fs,
+                    input,
+                    cal,
+                    leq,
+                    Arc::clone(&rt.fanout.latest),
+                )
+                .map_err(invalid)?;
                 (Box::new(a), None)
             }
             MeasKind::Sweep { .. } | MeasKind::Dynamics { .. } => return Ok(None),

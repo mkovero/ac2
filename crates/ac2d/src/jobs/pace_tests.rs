@@ -551,6 +551,7 @@ fn spl() -> Spl {
                 crate::config::LocalClock::Host,
             )),
         },
+        Arc::new(std::sync::atomic::AtomicU64::new(0)),
     )
     .expect("spl")
 }

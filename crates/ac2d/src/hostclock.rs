@@ -17,16 +17,49 @@ use crate::rtc::RtcReading;
 mod together;
 pub(crate) mod vouch;
 
+/// Milliseconds since boot, suspend included: the OS's boot clock (below), and in unit tests
+/// whatever a test moved it on by ([`boot_ahead`]).
+pub(crate) fn boot_ms() -> u64 {
+    os_boot_ms() + boot_ahead::get()
+}
+
+/// A unit test's own boot clock: moved on by hand on the test's thread, so a stall or a
+/// suspend of seconds is simulated without taking them.
+#[cfg(test)]
+pub(crate) mod boot_ahead {
+    use std::cell::Cell;
+
+    thread_local! {
+        static AHEAD: Cell<u64> = const { Cell::new(0) };
+    }
+
+    /// Moves this thread's boot clock on by `ms`.
+    pub(crate) fn advance(ms: u64) {
+        AHEAD.with(|a| a.set(a.get() + ms));
+    }
+
+    pub(super) fn get() -> u64 {
+        AHEAD.with(Cell::get)
+    }
+}
+
+#[cfg(not(test))]
+mod boot_ahead {
+    pub(super) const fn get() -> u64 {
+        0
+    }
+}
+
 /// Milliseconds since boot, suspend included: `CLOCK_BOOTTIME` on Linux.
 #[cfg(target_os = "linux")]
-pub(crate) fn boot_ms() -> u64 {
+fn os_boot_ms() -> u64 {
     timespec_ms(libc::CLOCK_BOOTTIME)
 }
 
 /// Milliseconds since boot, suspend included: Apple's `CLOCK_MONOTONIC`, which keeps
 /// counting while the system sleeps (the clock `mach_continuous_time` reads).
 #[cfg(target_os = "macos")]
-pub(crate) fn boot_ms() -> u64 {
+fn os_boot_ms() -> u64 {
     timespec_ms(libc::CLOCK_MONOTONIC)
 }
 
@@ -50,7 +83,7 @@ fn timespec_ms(clock: libc::clockid_t) -> u64 {
 /// Milliseconds since boot, suspend included: the interrupt time (100 ns units), which
 /// counts sleep and hibernation.
 #[cfg(windows)]
-pub(crate) fn boot_ms() -> u64 {
+fn os_boot_ms() -> u64 {
     let mut t = 0u64;
     // SAFETY: `t` is a valid, writable u64; the call writes only it.
     #[allow(unsafe_code)]
@@ -62,7 +95,7 @@ pub(crate) fn boot_ms() -> u64 {
 
 /// Any other OS: the process's monotonic clock, which may stop during suspend.
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-pub(crate) fn boot_ms() -> u64 {
+fn os_boot_ms() -> u64 {
     static T0: OnceLock<std::time::Instant> = OnceLock::new();
     let ms = T0
         .get_or_init(std::time::Instant::now)

@@ -523,7 +523,10 @@ hours and reopens its stream in the same process sees hours, not seconds. Inside
 job compares it with the audio clock at each row: when the boot clock advanced more than 2 s
 further than the audio clock since the row before (a suspend or stall the backend did not
 report as a discontinuity), the run ends there and a new run starts with the gap the boot
-clock measured.
+clock measured. The audio clock there is the stream's capture (how far it has
+captured), not the job's own progress: the stall meant is the capture's, since a stalled job
+or fan-out leaves a backlog that is still metered, and ending the run on it would count the
+stall's time twice.
 
 **High-water mark.** Beside each log the daemon keeps `<log>.mark` (atomic write), holding the
 highest `run` started and an anchor `(boot id, run, index, boot-clock seconds)`, where the

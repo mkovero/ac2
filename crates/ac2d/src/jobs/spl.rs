@@ -8,12 +8,15 @@
 //! the meter: the log and the windows carry on through it.
 
 mod bands;
+#[cfg(test)]
+mod drift_tests;
 mod frames;
 #[cfg(test)]
 mod gap_tests;
 mod runs;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 
 use ac2_core::leq::{
@@ -70,6 +73,10 @@ pub(crate) struct Spl {
     /// Advances whenever the reading may have changed: a block metered, a command.
     generation: u64,
     pace: Pace,
+    /// How far the stream feeding this job has captured (the fan-out's newest block end, in
+    /// the stream's sample index, which a remote input's joined blocks share): the audio
+    /// clock the runs' suspend check reads ([`runs::RunIndex::drifted`]).
+    captured: Arc<AtomicU64>,
 }
 
 /// The meter's one-second integration, its log and its rolling windows.
@@ -238,6 +245,7 @@ impl Spl {
         idx: usize,
         cal: InputCal,
         leq: LeqSetup,
+        captured: Arc<AtomicU64>,
     ) -> Result<Self, String> {
         let JobCtx {
             meas,
@@ -284,6 +292,7 @@ impl Spl {
             band,
             generation: 0,
             pace: Pace::new(std::time::Duration::from_secs_f64(1.0 / f64::from(SPL_FPS))),
+            captured,
         })
     }
 
@@ -305,6 +314,7 @@ impl Spl {
         let wall_ns = l.host.wall_of(b.wall_ns);
         let block_wall = (wall_ns as f64 - f64::from(b.frames) / fs * NS).max(0.0) as u64;
         let per = meter.seconds().samples_per_second();
+        let captured = self.captured.load(Ordering::Acquire);
         let boot = crate::hostclock::boot_ms();
         match l.second_start {
             None => {
@@ -322,7 +332,7 @@ impl Spl {
                     s.first
                 };
                 runs.journal();
-                runs.drifted(boot, b.end_sample(), fs);
+                runs.drifted(boot, captured, fs);
                 l.runs = Some(runs);
                 if let Some(bm) = band {
                     bm.second_start = Some(b.start_sample);
@@ -332,7 +342,7 @@ impl Spl {
             Some(start)
                 if l.runs
                     .as_mut()
-                    .is_some_and(|r| r.drifted(boot, b.end_sample(), fs)) =>
+                    .is_some_and(|r| r.drifted(boot, captured, fs)) =>
             {
                 // The boot clock ran ahead of the audio (a suspend the backend did not
                 // report): the run ends and a new one starts with the gap the boot clock

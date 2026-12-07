@@ -1,5 +1,6 @@
 //! A remote input's missing samples in the SPL meter: lost time, never silence.
 
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
 use ac2_audio::BlockFlags;
@@ -12,10 +13,20 @@ use crate::fanout::Block;
 use crate::jobs::{Analysis, JobCtx};
 use crate::leq_log::{self, LeqLog};
 
-const FS: u32 = 48_000;
-const BLOCK: u32 = 480;
+pub(super) const FS: u32 = 48_000;
+pub(super) const BLOCK: u32 = 480;
 
 fn spl(log: &leq_log::SharedLog) -> Spl {
+    spl_with(
+        log,
+        LeqConfig::default_windows(),
+        Arc::new(AtomicU64::new(0)),
+    )
+}
+
+/// An SPL meter on input 0 logging to `log`, with windows `leq`, its stream having captured
+/// up to `captured`.
+pub(super) fn spl_with(log: &leq_log::SharedLog, leq: LeqConfig, captured: Arc<AtomicU64>) -> Spl {
     let (to_control, _) = std::sync::mpsc::channel();
     Spl::new(
         JobCtx {
@@ -27,7 +38,7 @@ fn spl(log: &leq_log::SharedLog) -> Spl {
                 weighting: Weighting::Z,
                 time_weighting: TimeWeighting::Fast,
                 peak_weighting: PeakWeighting::Z,
-                leq: LeqConfig::default_windows(),
+                leq,
                 position: None,
             },
             config_rev: Rev(1),
@@ -47,13 +58,14 @@ fn spl(log: &leq_log::SharedLog) -> Spl {
                 crate::config::LocalClock::Host,
             )),
         },
+        captured,
     )
     .expect("spl")
 }
 
 /// A 997 Hz sine at `amp` from sample `start`; the second half of every other block never
 /// arrived (zeros, marked missing).
-fn block(start: u64, amp: f32, gap: bool) -> Block {
+pub(super) fn block(start: u64, amp: f32, gap: bool) -> Block {
     let mut data: Vec<f32> = (0..BLOCK)
         .map(|i| {
             let t = (start + u64::from(i)) as f64 / f64::from(FS);
