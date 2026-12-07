@@ -446,12 +446,16 @@ fn causes(flags: BlockFlags, gap: bool) -> Vec<DiscontinuityCause> {
         causes.push(DiscontinuityCause::ConfigChange);
     }
     // A move of the stream's stamps is told on an index that runs on: no frames are known
-    // lost there, so it is no gap unless the index jumped as well.
+    // lost there. Its DISCONTINUITY is the move's own, so it says nothing of a jump in the
+    // index; only an estimated gap (a bit the backend alone sets, always with its own
+    // DISCONTINUITY) shows the backend broke the count on the same block.
     let moved = flags.contains(BlockFlags::STAMPS_MOVED);
     if moved {
         causes.push(DiscontinuityCause::StampsMoved);
     }
-    if flags.contains(BlockFlags::DISCONTINUITY) && (gap || !moved) {
+    let backend_gap = flags.contains(BlockFlags::DISCONTINUITY)
+        && (!moved || flags.contains(BlockFlags::GAP_ESTIMATED));
+    if backend_gap {
         causes.push(DiscontinuityCause::Gap);
     } else if gap {
         // The device's own blocks follow each other; the fan-out skipped this consumer's
@@ -473,7 +477,11 @@ mod tests {
         assert_eq!(causes(moved, false), [DiscontinuityCause::StampsMoved]);
         assert_eq!(
             causes(moved, true),
-            [DiscontinuityCause::StampsMoved, DiscontinuityCause::Gap]
+            [
+                DiscontinuityCause::StampsMoved,
+                DiscontinuityCause::RecorderBehind
+            ],
+            "a jump on a told move is this consumer skipped, the device's blocks following"
         );
         assert_eq!(
             causes(BlockFlags::DISCONTINUITY, false),
@@ -483,5 +491,31 @@ mod tests {
             causes(BlockFlags::NONE, true),
             [DiscontinuityCause::RecorderBehind]
         );
+    }
+
+    /// A backend's own break on the block a move is told on is written beside the move:
+    /// an xrun, a change of configuration, a gap it estimated (with or without a jump of
+    /// the index the recorder saw).
+    #[test]
+    fn a_backends_break_on_a_told_move_keeps_its_cause() {
+        let moved = BlockFlags::DISCONTINUITY | BlockFlags::STAMPS_MOVED;
+        assert_eq!(
+            causes(moved | BlockFlags::XRUN, false),
+            [DiscontinuityCause::Xrun, DiscontinuityCause::StampsMoved]
+        );
+        assert_eq!(
+            causes(moved | BlockFlags::CONFIG_CHANGE, false),
+            [
+                DiscontinuityCause::ConfigChange,
+                DiscontinuityCause::StampsMoved
+            ]
+        );
+        for jumped in [false, true] {
+            assert_eq!(
+                causes(moved | BlockFlags::GAP_ESTIMATED, jumped),
+                [DiscontinuityCause::StampsMoved, DiscontinuityCause::Gap],
+                "{jumped}"
+            );
+        }
     }
 }
