@@ -95,7 +95,10 @@ daemon). The top bar starts with the rig shown, by name, with the dot of its lin
   mDNS does not cross, nothing is followed. One whose daemon refuses this app's key reads
   *has not authorized this app*: Settings ›
   Connection names this app's key fingerprint and the `ac2 auth add` command to
-  run on that host (it applies at once). This is the only place that lists every rig the
+  run on that host (it applies at once). A connected rig whose system time is not corrected
+  reads *pupu · system time not corrected*, its hover the reason (*pupu's system clock
+  unsynchronised*); one whose OS states nothing says *pupu's system time is not stated* in
+  its hover alone. This is the only place that lists every rig the
   app holds: choosing one changes the rig shown, and with it the whole measurement list;
 - *Connect a rig…* (also in the palette) opens the connect dialog: *This computer* (its
   `ac2d`, started when none is running), *Simulated rig (no audio)*, a rig it finds or one
@@ -119,8 +122,9 @@ empty pane. The screens are kept while the app runs: after a restart, the rig sh
 the screen it had and the others start as for the first time. A pane showing a measurement
 of a rig **paired** with the one shown (a row dragged in, below) belongs to the screen it is
 on and comes and goes with it, its title starting with that rig's name
-(`pupu · Transfer 1`). Its windows (settings, edits) open only on its own rig: switch to it
-first. Should the pairing be removed while such a pane is on a screen (or a screen from
+(`pupu · Transfer 1`); while that rig's system time is not corrected the title strip ends
+*· system time not corrected* (the stage view's caption does not). Its windows (settings,
+edits) open only on its own rig: switch to it first. Should the pairing be removed while such a pane is on a screen (or a screen from
 before a restart holds a pane of a rig the one shown is not paired with), the pane keeps
 what it holds and draws nothing: it reads *pupu is not paired with ketunkolo — the rig
 drop-down shows pupu*, and its keys do nothing; pair the two again and it draws. A pane of a
@@ -251,7 +255,12 @@ is never only a colour):
   line says the pairing (*paired · streaming*) and leaves the clocks to the tag, except for
   a warning, said first and in capitals: *96 kHz FREE · CLOCKS NOT LOCKED +5.6 ppm · paired ·
   streaming*, *CLOCKS: CAN'T TELL (no audio) · paired ·
-  streaming*, *LINK OFFSET TOO SMALL · paired · streaming*.
+  streaming*, *LINK OFFSET TOO SMALL · paired · streaming*. A rig this app reads whose
+  system time is not corrected says so in capitals after its rate and tag, on every line
+  but the narrowest: *48 kHz UNKNOWN · SYSTEM TIME NOT CORRECTED · paired*, and its tooltip
+  gives the reason (*pupu's system clock unsynchronised*, *pupu's system clock stated ±1.6
+  s > 1.5 s*); one whose OS states nothing says so in the tooltip alone (*pupu's system
+  time is not stated*).
   A paired rig needs no remote input for its tag: paired daemons time-stamp the levels
   they always send each other, and the rig shown's daemon judges the clocks from those
   (`ac2 status`, *RIGS*). About a minute after both streams are open the tag reads
@@ -619,7 +628,10 @@ measures and what its OS says, nothing more:
   bound on the clock's error, which grows between corrections: a loose upper bound, not the
   clock's actual offset, and no claim about how the time is corrected. A time whose bound
   has grown past 1.5 s reads *not corrected* even while the kernel's flag still says
-  otherwise: the corrections have stopped arriving.
+  otherwise: the corrections have stopped arriving. A time not corrected is also said on
+  the rig's heading in the list, its row in the rigs drop-down, its panes' title strips
+  beside another rig's, and a note on the top bar; a result that rests on it (a transfer
+  function across rigs, stopped with *can't tell the clocks*) says it on its pane's banner.
 
 While a stream whose backend stamps its capture is open, a second line under the rig's
 clock line says how its capture stamps sit against its frame count (`ac2 status -v` prints
@@ -894,7 +906,10 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
     *audio stopped · reopening (attempt 3, next in 8 s)*; the device's name is in the
     hover.
   - After the stream come an autosave, a recording or a replay under way, and what the
-    stimulus keys do next.
+    stimulus keys do next. While any rig held reads its system time not corrected, a note
+    *system time not corrected* stands there in the warning colour, its hover naming each
+    such rig and the reason (*pupu's system clock unsynchronised*); it goes once every rig
+    is corrected. A time not stated by the OS is no alarm and gets no note.
 - How the rig holds up, in that line:
   `CPU 23 % · app CPU 41 % · DSP 14 % · 0 xruns · 14 Mbit/s · 30 fps`. **CPU** is the
   whole daemon host's use (every process, every core); with the daemon on another computer
