@@ -2758,7 +2758,9 @@ key_changed | other_rig{found}}, `clock`: `PeerClock`
 {`relation` {measuring | agree | not_locked{reason: cross_rate{ppm, over} |
 own_clock{rig, ppm} | other_rate{theirs_hz, ours_hz}} | tracked (this rig resamples the rig's
 stream onto its own sample clock, steered by both rigs' capture stamps) |
-cant_tell{reason: system_clock_unsynced{rig} |
+cant_tell{reason: system_clock_unsynced{rig, why: unsynchronised (the kernel's flag set) |
+stated_error{error} (the flag clear, the kernel's stated maximum error beyond 1.5 s; s,
+rounded up to a tenth)} |
 system_clock_not_stated{rig} | not_against_system_clock{rig} | no_capture_stamps |
 clocks_disagree{by} | clocks_agree_again (the system clocks agree again, the inputs still
 placed on arrival from when they did not, until they re-anchor) | no_audio | no_marks |
@@ -3498,7 +3500,7 @@ the block; `gap` 2, the block does not continue the one before on the source rig
 count, declared some seconds after the move began, no frames known lost (a relation tracking
 the source treats it as the source's own move, as a move of this rig's own stamps: a step
 hold begun within 5 s before it ends, a step counted from within 5 s after it is not
-declared); other bits refused), `capture_ns` (u64 \| nil: the capture stamp of the first frame on the
+declared); `stamps_moved` without `gap` and other bits refused), `capture_ns` (u64 \| nil: the capture stamp of the first frame on the
 source's stamp clock, which its `clocks.stamp_map` puts on system time),
 `capture_system_ns` (u64 \| nil: the same capture on the source's system clock through its
 live stamp line, which a taker's clock servo steers by; nil without capture stamps or a line

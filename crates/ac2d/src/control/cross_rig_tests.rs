@@ -297,7 +297,10 @@ fn cant_tell_is_refused_and_a_short_passage_relocks() {
     assert_eq!(
         s.relation(),
         PeerRelation::CantTell {
-            reason: CantTellReason::SystemClockUnsynced { rig: RigId(2) }
+            reason: CantTellReason::SystemClockUnsynced {
+                rig: RigId(2),
+                why: ac2_proto::model::NotCorrectedWhy::Unsynchronised,
+            }
         }
     );
     assert!(matches!(

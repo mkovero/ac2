@@ -228,10 +228,12 @@ pub struct MinuteCount {
     pub counted: u32,
     /// Needed for a verdict.
     pub needed: u32,
-    /// A minute closing now is beyond when its cross-rig figure exceeds this, ± ppm.
+    /// A minute closing now is beyond when its cross-rig figure exceeds this, ± ppm. Stated
+    /// to a tenth of a ppm: a minute within 0.05 ppm of the bound may read either side of it.
     pub bound_ppm: f64,
     /// The count ends at two minutes in a row whose figures lie below this, ± ppm: the same
-    /// share of the bound whether it is widened or not.
+    /// share of the bound whether it is widened or not. Stated to a tenth of a ppm: a minute
+    /// within 0.05 ppm of it may read either side of it.
     pub enter_ppm: f64,
 }
 
@@ -463,7 +465,9 @@ pub struct Tracking {
     pub spread: StampSpread,
     /// A stamp counts towards a step of the remote rig's stamps once beyond this, ± s: the
     /// servo's gate, or 2.5 spreads where that is wider, so a latency swing inside the spread
-    /// is not taken for a step. `None` before the servo has judged a stamp (no gate yet).
+    /// is not taken for a step. The bound a stamp would be judged by now, from the gate of
+    /// the last stamp the servo took: `None` while the servo acquires, and until it has
+    /// judged a stamp since its last reset or a step.
     pub step_bound: Option<Seconds>,
     /// A bound on how far the servo's placement of the remote rig's audio can be off the
     /// stamps' own line now, s: the largest, over the cross-rate windows that count (begun
@@ -471,7 +475,8 @@ pub struct Tracking {
     /// window's span. A rate step is followed by the servo over minutes, and is carried as
     /// this phase lag meanwhile, so a delay measured across the rigs is uncertain by it, on
     /// top of the spread. A bound, not a measurement of the error. `None` while no window
-    /// counts or the servo has no rate.
+    /// counts, the servo has no rate, or a step holds the stamps aside (the windows then
+    /// span the jump, not the clocks' rate).
     pub lag: Option<Seconds>,
 }
 
@@ -593,6 +598,8 @@ pub enum CantTellReason {
     SystemClockUnsynced {
         /// Which rig.
         rig: RigId,
+        /// Why, as its kernel states it.
+        why: super::NotCorrectedWhy,
     },
     /// A rig's OS states nothing about its system clock (macOS, Windows).
     SystemClockNotStated {

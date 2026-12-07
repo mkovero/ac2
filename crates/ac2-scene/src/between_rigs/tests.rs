@@ -1,5 +1,5 @@
 use super::*;
-use ac2_proto::model::{CalStatus, PeerClock, RemoteInputStatus};
+use ac2_proto::model::{CalStatus, NotCorrectedWhy, PeerClock, RemoteInputStatus};
 use ac2_proto::units::Seconds;
 
 fn state(relation: PeerRelation, audio: RemoteAudio) -> (RemoteState, Vec<RemoteInput>) {
@@ -89,13 +89,16 @@ fn problems_are_said_in_words() {
     assert_eq!(s.tone, InputTone::Fault);
     let (r, _) = state(
         PeerRelation::CantTell {
-            reason: CantTellReason::SystemClockUnsynced { rig: RigId(2) },
+            reason: CantTellReason::SystemClockUnsynced {
+                rig: RigId(2),
+                why: NotCorrectedWhy::Unsynchronised,
+            },
         },
         RemoteAudio::Streaming,
     );
     assert_eq!(
         relation_text(&r, "ketunkolo", &r.rigs[0].clock),
-        "CLOCKS: CAN'T TELL (ketunkolo's system time is not corrected)"
+        "CLOCKS: CAN'T TELL (ketunkolo's system clock unsynchronised)"
     );
 }
 
@@ -436,7 +439,16 @@ fn every_cant_tell_fits_a_hover_with_a_long_rig_name() {
     r.rigs[0].name = name.into();
     let rig = RigId(2);
     let reasons = [
-        CantTellReason::SystemClockUnsynced { rig },
+        CantTellReason::SystemClockUnsynced {
+            rig,
+            why: NotCorrectedWhy::Unsynchronised,
+        },
+        CantTellReason::SystemClockUnsynced {
+            rig,
+            why: NotCorrectedWhy::StatedError {
+                error: Seconds(16.0),
+            },
+        },
         CantTellReason::SystemClockNotStated { rig },
         CantTellReason::NotAgainstSystemClock { rig },
         CantTellReason::NoCaptureStamps,

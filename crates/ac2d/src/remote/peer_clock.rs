@@ -223,11 +223,17 @@ impl PeerClockWatch {
     }
 }
 
+/// Why `rig`'s system time cannot carry a rate between rigs, by the one judgement of the
+/// kernel's report (`SystemClock::correction`). Each change of that judgement resets the
+/// phase in the joiner and is a spell the standing judge cannot tell from: the plain rule
+/// holds for a slow window after it.
 fn system_reason(rig: RigId, c: &Clocks) -> Option<CantTellReason> {
+    if let Some(why) = c.system.not_corrected_why() {
+        return Some(CantTellReason::SystemClockUnsynced { rig, why });
+    }
     match c.system.correction() {
-        TimeCorrection::Corrected => None,
-        TimeCorrection::NotCorrected => Some(CantTellReason::SystemClockUnsynced { rig }),
         TimeCorrection::NotStated => Some(CantTellReason::SystemClockNotStated { rig }),
+        TimeCorrection::Corrected | TimeCorrection::NotCorrected => None,
     }
 }
 
@@ -581,7 +587,10 @@ mod tests {
         assert_eq!(
             judge(&ev(&a, &clocks(SYNCED, None), Some(0.0), 61)),
             PeerRelation::CantTell {
-                reason: CantTellReason::SystemClockUnsynced { rig: RigId(1) }
+                reason: CantTellReason::SystemClockUnsynced {
+                    rig: RigId(1),
+                    why: ac2_proto::model::NotCorrectedWhy::Unsynchronised,
+                }
             }
         );
         assert_eq!(

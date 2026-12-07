@@ -471,6 +471,10 @@ impl Joiner {
         let ours = self.rate as u32;
         let gap = h.flags.contains(AudioFlags::GAP);
         let placed = self.local_of(r, h, line);
+        // The kernel's report against a fixed bound on how stale its last correction is
+        // (`SystemClock::correction`), on either rig: each change of that judgement resets
+        // the relation's phase here, and is a spell the standing judge cannot tell from
+        // (the plain rule for a slow window after it).
         let synced = self.system_synced.load(Ordering::Relaxed)
             && self.rigs[r]
                 .source

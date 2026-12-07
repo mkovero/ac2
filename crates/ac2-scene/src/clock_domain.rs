@@ -522,8 +522,8 @@ fn judged(
                 line: Some(rig),
             } => between_rigs::line_not_steady(name(*rig), *low, *high),
             CantTellReason::MarksKeepBreaking => between_rigs::marks_keep_breaking(other.name),
-            CantTellReason::SystemClockUnsynced { rig } => {
-                format!("{}'s system time is not corrected", name(*rig))
+            CantTellReason::SystemClockUnsynced { rig, why } => {
+                crate::clock::not_corrected_reason(name(*rig), *why)
             }
             CantTellReason::SystemClockNotStated { rig } => {
                 format!("{}'s system time is not stated", name(*rig))
@@ -590,7 +590,10 @@ fn own_rate(r: &RigClockFacts<'_>) -> Result<f64, String> {
         }) => (ppm, span.0),
     };
     match (r.clocks.system.correction(), r.clocks.system) {
-        (TimeCorrection::NotCorrected, _) => Err(format!("{name}'s system time is not corrected")),
+        (TimeCorrection::NotCorrected, s) => Err(match s.not_corrected_why() {
+            Some(why) => crate::clock::not_corrected_reason(name, why),
+            None => format!("{name}'s system time is not corrected"),
+        }),
         (TimeCorrection::NotStated, _) => Err(format!("{name}'s system time is not stated")),
         (TimeCorrection::Corrected, SystemClock::Synced { maxerror_us })
             if f64::from(maxerror_us) * 1e-6 > span * BOUND_GROWTH =>

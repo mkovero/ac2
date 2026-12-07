@@ -12,6 +12,7 @@ use ac2_proto::units::StreamEpoch;
 use super::Control;
 use super::remote::capture_stamps;
 use crate::hostclock::{self, HostClock, SharedHostClock};
+use crate::quantise::watch_micros;
 
 /// How often the system clock's status is read. The kernel's bound grows by half a
 /// millisecond a second, so every read differs: reading more often would only commit more
@@ -131,6 +132,9 @@ impl Control {
         if now >= self.clocks.next_system {
             self.clocks.system = self.s.system_clock.read();
             self.clocks.host.set_system(self.clocks.system);
+            if let Some(rt) = &self.stream {
+                rt.fanout.system_clock(self.clocks.system);
+            }
             self.clocks.next_system = now + SYSTEM_EVERY;
         }
         // Held against the boot clock here too, so a step shows without a running meter.
@@ -182,8 +186,8 @@ impl Control {
             // A backend that stamps no capture gives the watch nothing to watch.
             stamp_watch: match (&self.stream, self.clocks.sample) {
                 (Some(r), _) if r.open.replay.is_some() || !capture_stamps(r.open.backend) => None,
-                (Some(r), Some((e, .., w))) if e == r.epoch => w,
-                (Some(_), _) => Some(crate::fanout::opening_watch()),
+                (Some(r), Some((e, .., w))) if e == r.epoch => w.map(watch_micros),
+                (Some(_), _) => Some(watch_micros(crate::fanout::opening_watch())),
                 (None, _) => None,
             },
         };

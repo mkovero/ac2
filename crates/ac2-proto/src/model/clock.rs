@@ -300,8 +300,12 @@ pub enum SystemClock {
 /// flag: when corrections stop arriving the kernel grows its stated error by 500 µs every
 /// second, but leaves the flag clear until that error reaches its own 16 s limit, nearly
 /// nine hours later; a clear flag alone would keep a drifting time trusted all that while.
-/// 1.5 s stays above what a host whose corrections keep arriving states, and is reached
-/// within an hour of them stopping.
+///
+/// It bounds how stale the last correction is, not the clock's real error: the stated
+/// error grows 500 µs each second between corrections whatever the clock does, so the
+/// judgement holds for a host corrected at least about every 50 minutes (1.5 s / 500 µs
+/// a second), and fails one corrected less often however close its time is. It is a pure
+/// function of the kernel's report, so every rig and the app judge a report alike.
 pub const MAX_CORRECTED_ERROR_US: u32 = 1_500_000;
 
 /// Whether the system time is being corrected, as far as the OS says
@@ -318,7 +322,36 @@ pub enum TimeCorrection {
     NotStated,
 }
 
+/// Why a system time reads not corrected ([`SystemClock::correction`]).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum NotCorrectedWhy {
+    /// The kernel's unsynchronised flag is set.
+    Unsynchronised,
+    /// The flag is clear, but the kernel's stated maximum error is beyond
+    /// [`MAX_CORRECTED_ERROR_US`].
+    StatedError {
+        /// The stated error, s, rounded up to a tenth: it grows 500 µs a second between
+        /// corrections, so a tenth changes it every 200 s rather than with every read, and
+        /// rounding up never shows it at the bound it is beyond.
+        error: Seconds,
+    },
+}
+
 impl SystemClock {
+    /// Why this system time is not corrected; `None` when it is, or nothing is stated.
+    pub fn not_corrected_why(self) -> Option<NotCorrectedWhy> {
+        match self {
+            Self::Unsynced { .. } => Some(NotCorrectedWhy::Unsynchronised),
+            Self::Synced { maxerror_us } if maxerror_us > MAX_CORRECTED_ERROR_US => {
+                Some(NotCorrectedWhy::StatedError {
+                    error: Seconds(f64::from(maxerror_us.div_ceil(100_000)) / 10.0),
+                })
+            }
+            Self::Synced { .. } | Self::NotStated => None,
+        }
+    }
+
     /// Whether this system time is being corrected, as far as the kernel says: not when its
     /// unsynchronised flag is set or its stated maximum error exceeds
     /// [`MAX_CORRECTED_ERROR_US`].

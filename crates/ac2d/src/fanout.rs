@@ -287,6 +287,8 @@ pub(crate) enum FanoutMsg {
     },
     /// A meter worker's readings of a frame.
     MeterPart(Part),
+    /// The system clock's status, as the control thread read it.
+    SystemClock(ac2_proto::model::SystemClock),
     Stop,
 }
 
@@ -444,6 +446,11 @@ impl Fanout {
 
     pub(crate) fn track(&self, rig: RigId, stream: u32) {
         self.send(FanoutMsg::Track { rig, stream });
+    }
+
+    /// The system clock's status, for the time base's hourly row.
+    pub(crate) fn system_clock(&self, c: ac2_proto::model::SystemClock) {
+        self.send(FanoutMsg::SystemClock(c));
     }
 
     pub(crate) fn detach(&self, id: u64) {
@@ -617,6 +624,11 @@ fn run(
                     joined_jobs.remove(&id);
                 }
                 FanoutMsg::Then(f) => f(),
+                FanoutMsg::SystemClock(c) => {
+                    if let Some(tb) = &mut time_base {
+                        tb.system_clock(c);
+                    }
+                }
                 FanoutMsg::Levels {
                     env,
                     input_map,

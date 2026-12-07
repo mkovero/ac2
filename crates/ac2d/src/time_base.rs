@@ -29,7 +29,7 @@ pub(crate) use clocks::Clocks;
 #[cfg(test)]
 pub(crate) use detect::fit as fit_d;
 pub(crate) use detect::{Detector, Line as DLine, TimeBaseState};
-pub(crate) use hour::{SecondMean, StampMiss};
+pub(crate) use hour::{SecondMean, StampMiss, SystemHour};
 pub(crate) use runs::{Runs, RunsNotMeasured, StampClockRuns};
 
 /// The detector, the stamp clock and the stamp map read this often.
@@ -85,6 +85,8 @@ pub(crate) struct TimeBase {
     /// The hour's one-second stamp misses.
     stamp_hour: hour::StampHour,
     minutes: minutes::Gather,
+    /// The system clock's largest stated error over the hour.
+    system: SystemHour,
 }
 
 impl TimeBase {
@@ -114,7 +116,13 @@ impl TimeBase {
             long: VecDeque::with_capacity(2 * (LONG_NS / SAMPLE_NS) as usize),
             stamp_hour: hour::StampHour::new(),
             minutes: minutes::Gather::new(),
+            system: SystemHour::default(),
         }
+    }
+
+    /// The system clock's status as the control thread read it, for the hour's row.
+    pub(crate) fn system_clock(&mut self, c: ac2_proto::model::SystemClock) {
+        self.system.push(c);
     }
 
     /// Called on every fan-out wake: reads D ten times a second, and once a second the
@@ -178,7 +186,8 @@ impl TimeBase {
                 self.runs.drifts(),
                 first,
             );
-            tracing::info!("{row}{}", own());
+            let system = std::mem::take(&mut self.system).words();
+            tracing::info!("{row}; {system}{}", own());
         }
         true
     }

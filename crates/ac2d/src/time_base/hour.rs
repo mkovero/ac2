@@ -7,6 +7,8 @@
 
 use std::fmt::Write as _;
 
+use ac2_proto::model::SystemClock;
+
 use super::detect::TimeBaseState;
 use super::runs::StampClockRuns;
 
@@ -160,6 +162,52 @@ impl Hour {
         };
         *self = Self::default();
         Some(f)
+    }
+}
+
+/// The largest error the kernel stated for the system clock over the hour, as the control
+/// thread read it: the bound the system time was judged corrected by
+/// ([`ac2_proto::model::MAX_CORRECTED_ERROR_US`]), so an hour's row shows how near it came.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SystemHour {
+    /// Not read in the hour.
+    #[default]
+    NotRead,
+    /// Read, and the kernel stated no error at any read.
+    NotStated,
+    /// The largest stated error, µs.
+    Stated { max_us: u32 },
+}
+
+impl SystemHour {
+    pub(crate) fn push(&mut self, c: SystemClock) {
+        *self = match (c, *self) {
+            (
+                SystemClock::Synced { maxerror_us } | SystemClock::Unsynced { maxerror_us },
+                Self::Stated { max_us },
+            ) => Self::Stated {
+                max_us: max_us.max(maxerror_us),
+            },
+            (SystemClock::Synced { maxerror_us } | SystemClock::Unsynced { maxerror_us }, _) => {
+                Self::Stated {
+                    max_us: maxerror_us,
+                }
+            }
+            (SystemClock::NotStated, s @ Self::Stated { .. }) => s,
+            (SystemClock::NotStated, _) => Self::NotStated,
+        };
+    }
+
+    /// The row's words, after a `; `.
+    pub(crate) fn words(self) -> String {
+        match self {
+            Self::NotRead => "system clock not read".to_owned(),
+            Self::NotStated => "system clock's error not stated by this OS".to_owned(),
+            Self::Stated { max_us } => format!(
+                "system clock's largest stated error {:.1} ms",
+                f64::from(max_us) / 1e3
+            ),
+        }
     }
 }
 
@@ -340,6 +388,29 @@ mod tests {
         assert_eq!((f.samples, f.refused), (3600, 1));
         let worst = f.worst_miss_ns.expect("judged");
         assert!((2_500.0..4_000.0).contains(&worst), "{worst}");
+    }
+
+    /// The hour's largest stated error, kept through reads that state none, and said as not
+    /// stated only where no read stated one.
+    #[test]
+    fn the_hours_largest_stated_error_of_the_system_clock() {
+        let mut s = SystemHour::default();
+        assert_eq!(s.words(), "system clock not read");
+        s.push(SystemClock::NotStated);
+        assert_eq!(s.words(), "system clock's error not stated by this OS");
+        s.push(SystemClock::Synced { maxerror_us: 3_027 });
+        s.push(SystemClock::Unsynced {
+            maxerror_us: 1_600_000,
+        });
+        s.push(SystemClock::Synced { maxerror_us: 504 });
+        s.push(SystemClock::NotStated);
+        assert_eq!(s, SystemHour::Stated { max_us: 1_600_000 });
+        assert_eq!(s.words(), "system clock's largest stated error 1600.0 ms");
+        assert_eq!(
+            std::mem::take(&mut s),
+            SystemHour::Stated { max_us: 1_600_000 }
+        );
+        assert_eq!(s, SystemHour::NotRead, "the next hour starts empty");
     }
 
     #[test]

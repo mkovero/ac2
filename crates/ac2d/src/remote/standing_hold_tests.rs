@@ -221,7 +221,10 @@ fn the_slow_hold_stands_beneath_holes_and_spells_the_judge_cannot_tell_from() {
         let t = SLOW_S + 60.0;
         let back = t + 90.0;
         let why = if i % 3 == 2 {
-            CantTellReason::SystemClockUnsynced { rig: RigId(2) }
+            CantTellReason::SystemClockUnsynced {
+                rig: RigId(2),
+                why: ac2_proto::model::NotCorrectedWhy::Unsynchronised,
+            }
         } else {
             CantTellReason::NoMarks
         };

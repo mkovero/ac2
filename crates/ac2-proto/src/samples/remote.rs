@@ -2,11 +2,11 @@
 
 use crate::model::{
     Anchor, ArrivalReason, CalBasis, CalStatus, CantTellReason, Clocks, CrossRigTransfer,
-    CrossRule, CrossTfState, DelaySlip, MinuteCount, NotLockedReason, PeerClock, PeerRelation,
-    Relock, RelockOutcome, RemoteAudio, RemoteInput, RemoteInputStatus, RemoteLink, RemoteRig,
-    RemoteSide, RemoteState, RigPeer, SourceCurve, SourceInput, SourceState, SourceStream,
-    StampMap, StampSpread, StandingRig, StandingStream, StopWhy, StreamIncarnation, StrictReason,
-    Tracking, TrackingMode, WindowBound,
+    CrossRule, CrossTfState, DelaySlip, MinuteCount, NotCorrectedWhy, NotLockedReason, PeerClock,
+    PeerRelation, Relock, RelockOutcome, RemoteAudio, RemoteInput, RemoteInputStatus, RemoteLink,
+    RemoteRig, RemoteSide, RemoteState, RigPeer, SourceCurve, SourceInput, SourceState,
+    SourceStream, StampMap, StampSpread, StandingRig, StandingStream, StopWhy, StreamIncarnation,
+    StrictReason, Tracking, TrackingMode, WindowBound,
 };
 use crate::units::{DaemonIncarnation, DbSpl, MeasId, RigId, Seconds, StreamEpoch, WallNs};
 
@@ -188,7 +188,12 @@ pub fn remote_state() -> RemoteState {
                     since: WallNs(1_790_000_000_000_000_000),
                 },
                 PeerRelation::CantTell {
-                    reason: CantTellReason::SystemClockUnsynced { rig: ketunkolo() },
+                    reason: CantTellReason::SystemClockUnsynced {
+                        rig: ketunkolo(),
+                        why: NotCorrectedWhy::StatedError {
+                            error: Seconds(1.6),
+                        },
+                    },
                 },
             ),
             rig(

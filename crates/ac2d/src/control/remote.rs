@@ -665,6 +665,9 @@ impl Control {
     pub(super) fn remote_publish(&mut self) {
         let st = self.store.state();
         let ours = st.clocks.clone();
+        // This rig's half of the joiner's judgement of the system times: each change of it
+        // resets the phase of every tracked relation and is a spell the standing judge
+        // cannot tell from (the plain rule for a slow window after it).
         self.remote.system_synced.store(
             ours.system.correction() == TimeCorrection::Corrected,
             Ordering::Relaxed,

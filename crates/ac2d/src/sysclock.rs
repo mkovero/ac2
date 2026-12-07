@@ -109,6 +109,33 @@ mod tests {
         assert_eq!(SystemClock::NotStated.correction(), NotStated);
     }
 
+    /// Why a time reads not corrected: the flag, or the stated error, rounded up to a tenth
+    /// so it never reads at the bound it is beyond; nothing whenever it reads corrected.
+    #[test]
+    fn why_not_corrected_tells_the_flag_from_the_stated_error() {
+        use ac2_proto::model::{NotCorrectedWhy, TimeCorrection};
+        use ac2_proto::units::Seconds;
+        let stated = |s: f64| Some(NotCorrectedWhy::StatedError { error: Seconds(s) });
+        for (status, maxerror, want) in [
+            (0x0, 3027, None),
+            (0x0, 1_500_000, None),
+            (0x0, 1_500_001, stated(1.6)),
+            (0x0, 1_600_000, stated(1.6)),
+            (0x0, 16_000_000, stated(16.0)),
+            (0x0041, 1, Some(NotCorrectedWhy::Unsynchronised)),
+            (0x0040, 16_000_000, Some(NotCorrectedWhy::Unsynchronised)),
+        ] {
+            let c = from_status(status, maxerror);
+            assert_eq!(c.not_corrected_why(), want, "{status:#x} {maxerror}");
+            assert_eq!(
+                want.is_some(),
+                c.correction() == TimeCorrection::NotCorrected,
+                "{status:#x} {maxerror}"
+            );
+        }
+        assert_eq!(SystemClock::NotStated.not_corrected_why(), None);
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn the_bit_is_the_kernels_and_reading_changes_nothing() {
