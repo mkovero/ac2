@@ -15,6 +15,7 @@ use ac2_proto::model::{
     RemoteInput, RemoteLink, RemoteState, State, StopWhy, Stream, TrackingMode, remote_slot,
 };
 use ac2_proto::units::WallNs;
+use ac2_scene::across;
 use ac2_scene::between_rigs as br;
 use ac2_scene::format;
 use ac2_scene::time::ClockOffset;
@@ -137,10 +138,15 @@ fn header(i: &Input<'_>) -> Section {
     // A synchronised clock is the expected case, said in the long view only; resting on
     // an RTC, or on nothing, decides what a power cut does to the Leq windows.
     if i.verbose || i.state.clocks.trust() != ClockTrust::Synced {
-        rows.push(Row::new([
-            "time",
-            &ac2_scene::clock::trust_line(&i.state.clocks),
-        ]));
+        // With a stream open `-v`'s clock row says the system time's state: here only what
+        // a power cut does.
+        let c = &i.state.clocks;
+        let line = if i.verbose && i.stream.open.is_some() {
+            ac2_scene::clock::power_cut_line(c)
+        } else {
+            ac2_scene::clock::trust_line(c)
+        };
+        rows.push(Row::new(["time", &line]));
     }
     if i.verbose {
         rows.push(Row::new(["rig id", &w.rig_id.to_string()]));
@@ -342,15 +348,13 @@ fn clock_row(i: &Input<'_>, o: &ac2_proto::model::OpenStream) -> Row {
     if i.verbose {
         row = row.more(Line::plain(long));
     }
+    row = row.more(Line::plain(ac2_scene::clock::this_rig_line(
+        &i.state.clocks,
+    )));
     if i.verbose {
-        for l in ac2_scene::clock::status_lines(&i.state.clocks) {
+        for l in ac2_scene::clock::this_rig_details(&i.state.clocks) {
             row = row.more(Line::plain(l));
         }
-        if let Some(l) = ac2_scene::clock::stamp_line(&i.state.clocks) {
-            row = row.more(Line::plain(l));
-        }
-    } else {
-        row = row.more(Line::plain(ac2_scene::clock::status_short(&i.state.clocks)));
     }
     row
 }
@@ -402,84 +406,38 @@ fn link_trouble(l: &RemoteLink) -> bool {
     !matches!(l, RemoteLink::Up | RemoteLink::Connecting)
 }
 
-/// Each rig once: the stream's relation and link with one line per input taken from
-/// it, else what its levels say (`levels only`).
+/// Each rig once: its clocks and whether a measurement across it and this rig runs now,
+/// with one line per input taken from it; `-v` adds the facts behind the answer, each once.
 fn rigs(i: &Input<'_>, remote: &[RemoteInput]) -> Section {
     let r = &i.state.remote;
     let mut rows = Vec::new();
-    let levels_line = |idx: usize, name: &str| {
-        ac2_scene::standing::status_lines(r, i.now)
-            .get(idx)
-            .map(|l| {
-                let pre = format!("from levels {name} · ");
-                format!("levels: {}", l.strip_prefix(&pre).unwrap_or(l))
-            })
-            .unwrap_or_default()
-    };
-    for rig in &r.rigs {
-        let standing = r.standing.iter().position(|s| s.rig == rig.rig);
-        let link = match rig.link {
-            RemoteLink::Up => format!("link {}", br::link_text(rig)),
-            ref l => format!("link {}", ac2_scene::standing::link_short(l)),
-        };
-        let rel = &rig.clock.relation;
-        let mut row = Row::new([
-            rig.name.as_str(),
-            &br::clock_short(&rig.name, &rig.clock, 1),
-            &link,
-        ])
-        .trouble(relation_trouble(&rig.clock) || link_trouble(&rig.link));
-        for x in remote.iter().filter(|x| x.rig == rig.rig) {
-            row = row.more(input_line(r, x, &rig.link, i.verbose));
-        }
-        // Said beside when the levels read otherwise; a tracked stream's clocks differ as
-        // levels that read not locked say, so those two do not disagree.
-        if let Some(s) = standing.map(|k| &r.standing[k])
-            && std::mem::discriminant(&s.clock.relation) != std::mem::discriminant(rel)
-            && !matches!(
-                (rel, s.clock.relation),
-                (PeerRelation::Tracked, PeerRelation::NotLocked { .. })
-            )
-        {
-            row = row.more(Line::trouble(
-                format!("levels: {}", br::clock_short(&s.name, &s.clock, 2)),
-                relation_trouble(&s.clock),
-            ));
-        }
-        if i.verbose {
-            let at = |t: WallNs| Some(ac2_scene::time::local_clock(t, i.now, |x| (i.offset_s)(x)));
-            let block = br::rig_block(r, rig, remote, &at);
-            let pre = format!("{}: ", rig.name);
-            for (k, l) in block.into_iter().enumerate() {
-                let l = if k == 0 {
-                    l.strip_prefix(&pre).map(str::to_owned).unwrap_or(l)
-                } else {
-                    l
-                };
-                row = row.more(Line::plain(unnamed(&l, &rig.name)));
-            }
-            if let Some(k) = standing {
-                row = row.more(Line::plain(unnamed(&levels_line(k, &rig.name), &rig.name)));
-            }
-        }
-        rows.push(row);
-    }
-    for (k, s) in r.standing.iter().enumerate() {
-        if r.rigs.iter().any(|g| g.rig == s.rig) {
+    let at = |t: WallNs| Some(ac2_scene::time::local_clock(t, i.now, |x| (i.offset_s)(x)));
+    for (id, name) in across::rigs(r) {
+        let (Some(words), Some(answer)) = (
+            across::clocks_words(r, id),
+            across::measure_across(r, id, remote, Some(i.now)),
+        ) else {
             continue;
+        };
+        let trouble = match (
+            r.rigs.iter().find(|x| x.rig == id),
+            r.standing.iter().find(|x| x.rig == id),
+        ) {
+            (Some(x), _) => relation_trouble(&x.clock) || link_trouble(&x.link),
+            (None, Some(s)) => relation_trouble(&s.clock) || link_trouble(&s.link),
+            (None, None) => false,
+        };
+        let mut row = Row::new([name.as_str(), &words, &across::across_text(&answer)])
+            .trouble(trouble || matches!(answer, across::Across::No { .. }));
+        if let Some(x) = r.rigs.iter().find(|x| x.rig == id) {
+            for input in remote.iter().filter(|x| x.rig == id) {
+                row = row.more(input_line(r, input, &x.link, i.verbose));
+            }
         }
-        let mut row = Row::new([
-            s.name.as_str(),
-            &br::clock_short(&s.name, &s.clock, 2),
-            &format!(
-                "levels only · link {}",
-                ac2_scene::standing::link_short(&s.link)
-            ),
-        ])
-        .trouble(relation_trouble(&s.clock) || link_trouble(&s.link));
         if i.verbose {
-            row = row.more(Line::plain(unnamed(&levels_line(k, &s.name), &s.name)));
-            row = row.more(Line::plain(ac2_scene::standing::FROM_LEVELS));
+            for l in across::rig_details(r, id, remote, &at, Some(i.now)) {
+                row = row.more(Line::plain(l));
+            }
         }
         rows.push(row);
     }
@@ -488,12 +446,6 @@ fn rigs(i: &Input<'_>, remote: &[RemoteInput]) -> Section {
         summary: None,
         rows,
     }
-}
-
-/// A line under rig `name`'s row with the rig said as *it*: the row already names it.
-fn unnamed(line: &str, name: &str) -> String {
-    line.replace(&format!("{name}'s "), "its ")
-        .replace(&format!("{name} runs "), "it runs ")
 }
 
 /// A remote input under its rig: `in 1 streaming · 1 late in last hour · 0 slips` (its

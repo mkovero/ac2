@@ -110,21 +110,6 @@ pub fn system_clock_text(s: &SystemClock) -> String {
     }
 }
 
-/// The Connection page's line:
-/// `clock: +6 ppm against the system clock · system time corrected, OS bound ±3.0 ms`.
-pub fn clock_line(c: &Clocks) -> String {
-    format!(
-        "clock: {} · system time {}",
-        sample_clock_text(c.capture.as_ref(), &c.system),
-        system_clock_text(&c.system)
-    )
-}
-
-/// The line with the rig named, for a page listing more than one rig.
-pub fn rig_clock_line(rig: &str, c: &Clocks) -> String {
-    format!("{rig} · {}", clock_line(c))
-}
-
 /// The open stream's capture stamps watched against its frame count, under the clock line
 /// of the Connection page and `ac2 status -v`: *capture stamps: scatter ±38 µs ·
 /// moves told beyond ±250 µs · 1 move since the stream opened, the last at sample 3456000:
@@ -132,11 +117,6 @@ pub fn rig_clock_line(rig: &str, c: &Clocks) -> String {
 /// open.
 pub fn stamp_line(c: &Clocks) -> Option<String> {
     c.stamp_watch.as_ref().map(stamp_watch_text)
-}
-
-/// [`stamp_line`] with the rig named, for a page listing more than one rig.
-pub fn rig_stamp_line(rig: &str, c: &Clocks) -> Option<String> {
-    stamp_line(c).map(|l| format!("{rig} · {l}"))
 }
 
 fn stamp_watch_text(w: &StampWatch) -> String {
@@ -207,56 +187,6 @@ fn move_text(m: StampMove) -> String {
     format!("at sample {}: {what}", m.told_at.0)
 }
 
-/// `ac2 status`'s two lines, under the session's clock.
-pub fn status_lines(c: &Clocks) -> [String; 2] {
-    let text = sample_clock_text(c.capture.as_ref(), &c.system);
-    let sample = match c.capture.as_ref().map(|c| c.rate) {
-        Some(SampleClock::Measured { .. }) => format!("{text} (last minute)"),
-        _ => text,
-    };
-    [
-        format!("sample clock {sample}"),
-        format!("system time {}", system_clock_text(&c.system)),
-    ]
-}
-
-/// `ac2 status`'s short line: `+1 ppm vs system clock · system time corrected ±2.5 ms`.
-pub fn status_short(c: &Clocks) -> String {
-    let sample = match c.capture.as_ref().map(|c| c.rate) {
-        None => "no audio open".to_owned(),
-        Some(SampleClock::Measuring) => "sample clock measuring…".to_owned(),
-        Some(SampleClock::Measured { ppm, against, .. }) => {
-            let basis = match (against, &c.system) {
-                (ClockBasis::SystemClock, s) if s.correction() == TimeCorrection::Corrected => {
-                    "system clock"
-                }
-                _ => "this computer's clock",
-            };
-            format!("{} ppm vs {basis}", format::signed(ppm, 0))
-        }
-        Some(SampleClock::Synthetic) => "no sample clock (a replay)".to_owned(),
-    };
-    let system = match (TimeState::of(&c.system), c.system) {
-        (TimeState::NotStated, _) | (_, SystemClock::NotStated) => "not stated".to_owned(),
-        (
-            TimeState::Corrected,
-            SystemClock::Synced { maxerror_us } | SystemClock::Unsynced { maxerror_us },
-        ) => format!("corrected {}", bound(maxerror_us)),
-        (TimeState::NotCorrected(why @ NotCorrectedWhy::StatedError { .. }), _) => {
-            format!("not corrected ({})", not_corrected_text(why))
-        }
-        (
-            TimeState::NotCorrected(why),
-            SystemClock::Synced { maxerror_us } | SystemClock::Unsynced { maxerror_us },
-        ) => format!(
-            "not corrected ({}) {}",
-            not_corrected_text(why),
-            bound(maxerror_us)
-        ),
-    };
-    format!("{sample} · system time {system}")
-}
-
 /// What the rig's wall clock is trusted as, and what a power cut does to the Leq windows:
 /// `RTC (not corrected) · Leq windows carry across a power cut unless corrected first`. A
 /// daemon restart within one boot always carries them (the boot clock spans it), so the
@@ -306,12 +236,77 @@ pub fn trust_line(c: &Clocks) -> String {
     }
 }
 
-/// The hover of [`trust_line`] in the app.
-pub const TRUST_TIP: &str = "What the meters' wall times rest on: corrected time, RTC, or nothing";
+/// This rig's clocks in one line: *ok · system time corrected*, or the one reason a
+/// measurement across rigs cannot rest on its time: *system time not corrected
+/// (unsynchronised)*, *system time not stated by this OS*, *capture stamps moving too often
+/// to be watched*.
+pub fn this_rig_line(c: &Clocks) -> String {
+    match TimeState::of(&c.system) {
+        TimeState::NotCorrected(why) => {
+            format!("system time not corrected ({})", not_corrected_text(why))
+        }
+        TimeState::NotStated => "system time not stated by this OS".into(),
+        TimeState::Corrected => match c.stamp_watch.as_ref().map(|w| w.state) {
+            Some(StampWatchState::TooOften { .. }) => {
+                "capture stamps moving too often to be watched".into()
+            }
+            _ => "ok · system time corrected".into(),
+        },
+    }
+}
 
-/// [`trust_line`] with the rig named, for a page listing more than one rig.
-pub fn rig_trust_line(rig: &str, c: &Clocks) -> String {
-    format!("{rig} · {}", trust_line(c))
+/// The facts behind [`this_rig_line`], each once: the sample clock, the OS's bound on the
+/// system time (a stated error past the bound is the line's own reason) and the capture
+/// stamps. What a power cut does to the Leq windows is [`power_cut_line`].
+pub fn this_rig_details(c: &Clocks) -> Vec<String> {
+    let mut out = vec![match c.capture {
+        None => sample_clock_text(None, &c.system),
+        Some(_) => format!(
+            "sample clock {}",
+            sample_clock_text(c.capture.as_ref(), &c.system)
+        ),
+    }];
+    match (TimeState::of(&c.system), c.system) {
+        (TimeState::NotCorrected(NotCorrectedWhy::StatedError { .. }), _)
+        | (_, SystemClock::NotStated) => {}
+        (_, SystemClock::Synced { maxerror_us } | SystemClock::Unsynced { maxerror_us }) => {
+            out.push(format!("system time OS bound {}", bound(maxerror_us)));
+        }
+    }
+    out.extend(stamp_line(c));
+    out
+}
+
+/// [`trust_line`] without the system time's state, for beside [`this_rig_line`], which
+/// says it: the RTC and what a power cut does to the Leq windows.
+pub fn power_cut_line(c: &Clocks) -> String {
+    const CARRY: &str = "Leq windows carry across a power cut";
+    const OVER: &str = "Leq windows start over after a power cut";
+    const OVER_UNCORRECTED: &str = "Leq windows start over after a cut unless corrected first";
+    match (c.system.correction(), c.rtc) {
+        (TimeCorrection::NotStated, _) => CARRY.into(),
+        (TimeCorrection::Corrected, rtc) => match rtc {
+            RtcState::Valid => format!("board clock agrees · {CARRY}"),
+            RtcState::Absent => format!("no RTC · {OVER_UNCORRECTED}"),
+            RtcState::Invalid => format!("RTC time invalid · {OVER_UNCORRECTED}"),
+            RtcState::Disagrees { by_s } => {
+                format!("RTC off by {} s · {OVER_UNCORRECTED}", by_s.unsigned_abs())
+            }
+            RtcState::NotRead => format!("RTC not read · {OVER_UNCORRECTED}"),
+        },
+        (TimeCorrection::NotCorrected, RtcState::Valid) => {
+            format!("time from the RTC · {CARRY} unless corrected first")
+        }
+        (TimeCorrection::NotCorrected, RtcState::Absent) => format!("no RTC · {OVER}"),
+        (TimeCorrection::NotCorrected, RtcState::Invalid) => {
+            format!("RTC time invalid · {OVER}")
+        }
+        (TimeCorrection::NotCorrected, RtcState::Disagrees { by_s }) => format!(
+            "RTC and system time disagree by {} s · {OVER}",
+            by_s.unsigned_abs()
+        ),
+        (TimeCorrection::NotCorrected, RtcState::NotRead) => format!("RTC not read · {OVER}"),
+    }
 }
 
 /// The OS's error bound, µs, as `±3.0 ms`: microseconds under 0.1 ms, seconds from 1 s.
@@ -358,43 +353,44 @@ mod tests {
         })
     }
 
+    /// The sample clock and the system time as each rig's details say them.
+    fn said(c: &Clocks) -> String {
+        format!(
+            "{} · system time {}",
+            sample_clock_text(c.capture.as_ref(), &c.system),
+            system_clock_text(&c.system)
+        )
+    }
+
     #[test]
     fn each_status_reads_as_stated() {
         let synced = SystemClock::Synced { maxerror_us: 3027 };
         assert_eq!(
-            clock_line(&clocks(measured(6.3), synced)),
-            "clock: +6 ppm against the system clock · system time corrected, OS bound ±3.0 ms"
+            said(&clocks(measured(6.3), synced)),
+            "+6 ppm against the system clock · system time corrected, OS bound ±3.0 ms"
         );
         assert_eq!(
-            clock_line(&clocks(
+            said(&clocks(
                 measured(-8.25),
                 SystemClock::Synced { maxerror_us: 504 }
             )),
-            "clock: −8 ppm against the system clock · system time corrected, OS bound ±0.5 ms"
+            "−8 ppm against the system clock · system time corrected, OS bound ±0.5 ms"
         );
         assert_eq!(
-            clock_line(&clocks(
+            said(&clocks(
                 Some(SampleClock::Measuring),
                 SystemClock::Unsynced {
                     maxerror_us: 16_000_000
                 }
             )),
-            "clock: measuring… · system time not corrected (unsynchronised), OS bound ±16.0 s"
+            "measuring… · system time not corrected (unsynchronised), OS bound ±16.0 s"
         );
         assert_eq!(
-            clock_line(&clocks(None, SystemClock::NotStated)),
-            "clock: no audio open · system time not stated by this OS"
-        );
-        assert_eq!(
-            clock_line(&clocks(
+            said(&clocks(
                 Some(SampleClock::Synthetic),
                 SystemClock::Synced { maxerror_us: 40 }
             )),
-            "clock: none (a replayed recording) · system time corrected, OS bound ±40 µs"
-        );
-        assert_eq!(
-            rig_clock_line("pupu", &clocks(measured(0.2), synced)),
-            "pupu · clock: 0 ppm against the system clock · system time corrected, OS bound ±3.0 ms"
+            "none (a replayed recording) · system time corrected, OS bound ±40 µs"
         );
     }
 
@@ -403,15 +399,15 @@ mod tests {
     #[test]
     fn a_figure_off_a_synced_clock_is_against_the_computers_own() {
         assert_eq!(
-            clock_line(&clocks(on_crystal(8.2), SystemClock::NotStated)),
-            "clock: +8 ppm against this computer's own clock · system time not stated by this OS"
+            said(&clocks(on_crystal(8.2), SystemClock::NotStated)),
+            "+8 ppm against this computer's own clock · system time not stated by this OS"
         );
         assert_eq!(
-            clock_line(&clocks(
+            said(&clocks(
                 on_crystal(8.2),
                 SystemClock::Synced { maxerror_us: 504 }
             )),
-            "clock: +8 ppm against this computer's own clock · system time corrected, OS bound ±0.5 ms"
+            "+8 ppm against this computer's own clock · system time corrected, OS bound ±0.5 ms"
         );
         let unsynced = clocks(
             measured(5.6),
@@ -420,11 +416,9 @@ mod tests {
             },
         );
         assert_eq!(
-            status_lines(&unsynced),
-            [
-                "sample clock +6 ppm against this computer's own clock (last minute)".to_string(),
-                "system time not corrected (unsynchronised), OS bound ±16.0 s".to_string(),
-            ]
+            said(&unsynced),
+            "+6 ppm against this computer's own clock · system time not corrected \
+             (unsynchronised), OS bound ±16.0 s"
         );
         let stale = clocks(
             measured(5.6),
@@ -433,41 +427,8 @@ mod tests {
             },
         );
         assert_eq!(
-            status_lines(&stale)[1],
-            "system time not corrected (stated ±1.6 s > 1.5 s)"
-        );
-        assert!(
-            status_short(&stale).ends_with("system time not corrected (stated ±1.6 s > 1.5 s)"),
-            "{}",
-            status_short(&stale)
-        );
-        assert!(
-            status_short(&unsynced).ends_with("system time not corrected (unsynchronised) ±16.0 s"),
-            "{}",
-            status_short(&unsynced)
-        );
-    }
-
-    #[test]
-    fn status_says_what_the_figure_is_against() {
-        let c = clocks(measured(6.0), SystemClock::Synced { maxerror_us: 3027 });
-        assert_eq!(
-            status_lines(&c),
-            [
-                "sample clock +6 ppm against the system clock (last minute)".to_string(),
-                "system time corrected, OS bound ±3.0 ms".to_string(),
-            ]
-        );
-        let c = clocks(Some(SampleClock::Measuring), SystemClock::NotStated);
-        assert_eq!(status_lines(&c)[0], "sample clock measuring…");
-        assert_eq!(
-            status_short(&c),
-            "sample clock measuring… · system time not stated"
-        );
-        let c = clocks(measured(6.0), SystemClock::Synced { maxerror_us: 3027 });
-        assert_eq!(
-            status_short(&c),
-            "+6 ppm vs system clock · system time corrected ±3.0 ms"
+            system_clock_text(&stale.system),
+            "not corrected (stated ±1.6 s > 1.5 s)"
         );
     }
 
@@ -572,15 +533,9 @@ mod tests {
             ..clocks(None, unsynced)
         };
         assert_eq!(
-            rig_trust_line("meter", &c),
-            "meter · RTC (not corrected) · Leq windows carry across a power cut unless corrected first"
+            trust_line(&c),
+            "RTC (not corrected) · Leq windows carry across a power cut unless corrected first"
         );
-    }
-
-    #[test]
-    fn the_trust_tip_is_one_short_line() {
-        assert!(TRUST_TIP.chars().count() <= 80, "{}", TRUST_TIP.len());
-        assert!(!TRUST_TIP.contains('\n'));
     }
 
     /// The stamp watch in each of its states, the spread in each of its: a spread not yet
@@ -699,13 +654,6 @@ mod tests {
         for (c, want) in &cases {
             assert_eq!(stamp_line(c).as_deref(), Some(*want));
         }
-        assert_eq!(
-            rig_stamp_line("cm4", &cases[1].0).as_deref(),
-            Some(
-                "cm4 · capture stamps: scatter ±38 µs · moves told beyond ±250 µs · no moves \
-                 since the stream opened"
-            )
-        );
         // No watched stream: no line.
         assert_eq!(stamp_line(&clocks(None, SystemClock::NotStated)), None);
     }

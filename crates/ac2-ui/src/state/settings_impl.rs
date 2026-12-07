@@ -103,8 +103,25 @@ impl AppState {
         }
     }
 
+    /// The Connection page's details folds, as its *Clocks* and *Between rigs* list rigs now.
+    pub(super) fn refresh_clock_folds(&mut self) {
+        if !matches!(&self.overlay, Overlay::Settings(s) if s.page == Page::Connection) {
+            return;
+        }
+        let folds: Vec<_> = self
+            .this_rig_clocks()
+            .into_iter()
+            .chain(self.between_rigs())
+            .map(|f| f.fold)
+            .collect();
+        if let Overlay::Settings(s) = &mut self.overlay {
+            s.connection.folds = folds;
+        }
+    }
+
     /// A page was shown: it asks for what it shows.
     fn settings_entered(&mut self, out: &mut Vec<Request>) {
+        self.refresh_clock_folds();
         let remote = self
             .open_stream()
             .is_some_and(|o| !o.config.remote_inputs.is_empty());

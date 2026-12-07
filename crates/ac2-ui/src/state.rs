@@ -496,6 +496,7 @@ impl AppState {
         let panes_before = self.others.switch_watch.take().unwrap_or(panes_before);
         if pairing_input {
             self.refresh_pairing();
+            self.refresh_clock_folds();
         }
         self.follow_freq_home();
         self.frame_new_pictures();

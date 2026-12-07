@@ -40,6 +40,10 @@ pub enum ConnLine {
     PairWith,
     /// A rig in that pick (Enter pairs both ways).
     PairOffer(RigId),
+    /// The fold under a connected rig's clock line in *Clocks* (Enter, ←/→): its details.
+    ClockDetails(RigId),
+    /// The fold under another rig's line in *Between rigs* (Enter, ←/→): its details.
+    BetweenDetails(RigId),
     /// *Wait for remote inputs*: the stream's link offset (Enter types it), while it has
     /// remote inputs.
     LinkOffset,
@@ -138,6 +142,10 @@ pub struct ConnectionPage {
     pub seen: Option<ServerSummary>,
     /// *Paired rigs* and *Pair with rig…*'s pick.
     pub pairing: Pairing,
+    /// The details folds the page lists, in its order (*Clocks*, then *Between rigs*).
+    pub folds: Vec<ConnLine>,
+    /// The folds shown: view state, closed whenever the page is made anew.
+    pub shown: Vec<ConnLine>,
 }
 
 /// Seconds between `server.info` while the Connection page is shown: refused keys appear
@@ -145,9 +153,14 @@ pub struct ConnectionPage {
 pub const SERVER_INFO_EVERY_S: f64 = 2.0;
 
 /// The page's lines for `server` (the actions, then the network mode's keys, then the
-/// paired rigs and *Pair with rig…*, then with remote inputs the link offset, as *Between
-/// rigs* closes the page).
-pub fn conn_lines(server: Option<&ServerInfo>, pairing: &Pairing, remote: bool) -> Vec<ConnLine> {
+/// paired rigs and *Pair with rig…*, then the details `folds` of *Clocks* and *Between
+/// rigs*, then with remote inputs the link offset, which closes the page).
+pub fn conn_lines(
+    server: Option<&ServerInfo>,
+    pairing: &Pairing,
+    folds: &[ConnLine],
+    remote: bool,
+) -> Vec<ConnLine> {
     let mut v = vec![
         ConnLine::Reconnect,
         ConnLine::ConnectOther,
@@ -194,6 +207,7 @@ pub fn conn_lines(server: Option<&ServerInfo>, pairing: &Pairing, remote: bool) 
             .flatten()
             .map(|o| ConnLine::PairOffer(o.rig)),
     );
+    v.extend(folds.iter().cloned());
     if remote {
         v.push(ConnLine::LinkOffset);
     }
@@ -207,7 +221,7 @@ impl ConnectionPage {
 
     /// The lines as of the last answer.
     pub fn lines(&self) -> Vec<ConnLine> {
-        conn_lines(self.server_info(), &self.pairing, self.remote)
+        conn_lines(self.server_info(), &self.pairing, &self.folds, self.remote)
     }
 
     /// Where the focused line is listed.
@@ -246,6 +260,18 @@ impl ConnectionPage {
             self.notice = Some(LINE_WENT.into());
         }
         held
+    }
+
+    /// Whether the details under fold `l` are shown.
+    pub fn is_shown(&self, l: &ConnLine) -> bool {
+        self.shown.contains(l)
+    }
+
+    fn fold(&mut self, l: ConnLine, show: bool) {
+        self.shown.retain(|x| *x != l);
+        if show {
+            self.shown.push(l);
+        }
     }
 
     pub(super) fn clear(&mut self) {
@@ -330,6 +356,11 @@ impl ConnectionPage {
         match self.focused()? {
             ConnLine::Reconnect => Some(ConnAction::Reconnect),
             ConnLine::ConnectOther => Some(ConnAction::ConnectOther),
+            l @ (ConnLine::ClockDetails(_) | ConnLine::BetweenDetails(_)) => {
+                let shown = self.is_shown(&l);
+                self.fold(l, !shown);
+                None
+            }
             ConnLine::StartLocal | ConnLine::StopOnQuit => self.toggle(1),
             l @ (ConnLine::Network | ConnLine::Interface | ConnLine::Port) => self.net_enter(&l),
             ConnLine::AddKey => {
@@ -406,6 +437,11 @@ impl ConnectionPage {
         match self.focused()? {
             ConnLine::StartLocal => Some(ConnAction::ToggleStartLocal),
             ConnLine::StopOnQuit => Some(ConnAction::ToggleStopOnQuit),
+            // Two-way, as the Leq dialog's cue fold: → shows, ← hides.
+            l @ (ConnLine::ClockDetails(_) | ConnLine::BetweenDetails(_)) => {
+                self.fold(l, d > 0);
+                None
+            }
             ConnLine::Network => self.net_enter(&ConnLine::Network),
             ConnLine::Interface => {
                 self.cycle_interface(d);
@@ -647,7 +683,9 @@ pub fn conn_line_text(l: &ConnLine, server: Option<&ServerInfo>) -> String {
         | ConnLine::StopOnQuit
         | ConnLine::LinkOffset
         | ConnLine::Paired(_)
-        | ConnLine::PairOffer(_) => String::new(),
+        | ConnLine::PairOffer(_)
+        | ConnLine::ClockDetails(_)
+        | ConnLine::BetweenDetails(_) => String::new(),
         ConnLine::PairWith => ac2_scene::pairing::PAIR_WITH.into(),
         ConnLine::AddKey => "Authorize a client by its key… (Enter)".into(),
     }

@@ -150,29 +150,6 @@ fn an_input_whose_rig_is_down_says_so_with_since_when() {
 }
 
 #[test]
-fn the_connection_block_has_the_relation_the_link_and_the_audio() {
-    let at = |_: WallNs| Some("19:20".to_owned());
-    let (mut r, i) = state(PeerRelation::Agree, RemoteAudio::Streaming);
-    r.rigs[0].clock.ppm = Some(0.0);
-    r.rigs[0].clock.span = Some(Seconds(60.0));
-    r.rigs[0].clock.last_change = Some(WallNs(1));
-    r.inputs[0].late_frames_hour = 2;
-    r.inputs[0].slips = 1;
-    r.inputs[0].arrival_margin = Some(Seconds(0.0042));
-    assert_eq!(
-        rig_block(&r, &r.rigs[0], &i, &at),
-        vec![
-            "ketunkolo: clocks agree: 0.0 ppm over the last 60 s, both system clocks \
-             synced; a lock is not proven below 2 ppm",
-            "last change 19:20",
-            "link up, 3.1 Mbit/s · window 256 KiB",
-            "10 ms link offset · 2 late in the last hour · 1 slip · arrival margin \
-             4.2 ms",
-        ]
-    );
-}
-
-#[test]
 fn the_short_relation_says_the_verdict_and_a_figure_once() {
     let c = |relation, ppm: Option<f64>| PeerClock {
         relation,
@@ -269,8 +246,7 @@ fn a_tracked_rig_reads_the_servo_rate_and_its_stops_name_whose_stamps() {
     );
 }
 
-/// Every servo mode the sample state holds, on the Connection page: the relation line, then
-/// the servo line under it.
+/// Every servo mode the sample state holds, in a rig's details on the Connection page.
 #[test]
 fn the_connection_page_says_what_the_servo_does() {
     let r = ac2_proto::samples::remote_state();
@@ -279,84 +255,33 @@ fn the_connection_page_says_what_the_servo_does() {
         .iter()
         .filter(|x| x.clock.tracking.is_some())
         .collect();
-    let said: Vec<(String, Option<String>)> = tracked
+    let said: Vec<Option<String>> = tracked
         .iter()
-        .map(|x| {
-            (
-                relation_with_evidence(&r, "ketunkolo", &x.clock),
-                servo_line("ketunkolo", &x.clock),
-            )
-        })
+        .map(|x| servo_line("ketunkolo", &x.clock))
         .collect();
     let servo = |s: &str| Some(format!("clock servo: {s}"));
     assert_eq!(
         said,
         vec![
-            (
-                "TRACKED +7.3 ppm: ketunkolo's audio resampled onto this rig's clock from capture stamps; \
-                 phase over minutes about 30 µs rms (106° at 10 kHz)"
-                    .to_owned(),
-                servo("1 re-acquired"),
-            ),
-            (
-                "measuring clocks… (the clock servo acquiring ketunkolo's clock)".to_owned(),
-                servo("1 re-acquired"),
-            ),
-            (
-                "measuring clocks… (the clock servo acquiring ketunkolo's clock)".to_owned(),
-                servo("1 re-acquired"),
-            ),
-            (
-                "CLOCKS NOT LOCKED: ketunkolo's interface runs +3.1 ppm off its system clock"
-                    .to_owned(),
-                servo("ketunkolo +0.1 ppm against this rig, not tracked · 1 re-acquired"),
-            ),
-            (
-                "CLOCKS NOT LOCKED: ketunkolo runs +1250.0 ppm against this rig over 40 s".to_owned(),
-                servo(
-                    "ketunkolo +1250.0 ppm against this rig, tracked but clamped at the resampler's \
+            servo("1 re-acquired"),
+            servo("1 re-acquired"),
+            servo("1 re-acquired"),
+            servo("ketunkolo +0.1 ppm against this rig, not tracked · 1 re-acquired"),
+            servo(
+                "ketunkolo +1250.0 ppm against this rig, tracked but clamped at the resampler's \
                      ±1000 ppm · 1 re-acquired"
-                ),
             ),
-            (
-                "TRACKED +7.3 ppm: no capture stamps for 12 s, holding the rate".to_owned(),
-                servo("1 re-acquired"),
+            servo("1 re-acquired"),
+            servo(
+                "ketunkolo +7.3 ppm against this rig, no capture stamps for 61 s · 1 re-acquired"
             ),
-            (
-                "CLOCKS: CAN'T TELL (ketunkolo's capture stamps stopped)".to_owned(),
-                servo("ketunkolo +7.3 ppm against this rig, no capture stamps for 61 s · 1 re-acquired"),
-            ),
-            (
-                "CLOCKS: CAN'T TELL (ketunkolo's clock not acquired in 60 s)"
-                    .to_owned(),
-                servo("acquiring ketunkolo's clock · 1 re-acquired"),
-            ),
-            (
-                "CLOCKS: CAN'T TELL (ketunkolo's capture stamps jumped; set aside)"
-                    .to_owned(),
-                servo("ketunkolo +7.3 ppm against this rig, stamps set aside · 1 re-acquired"),
-            ),
-            (
-                "CLOCKS: CAN'T TELL (ketunkolo's clock servo at its limit)".to_owned(),
-                servo(
-                    "ketunkolo +7.3 ppm against this rig, tracked but clamped at the resampler's \
+            servo("acquiring ketunkolo's clock · 1 re-acquired"),
+            servo("ketunkolo +7.3 ppm against this rig, stamps set aside · 1 re-acquired"),
+            servo(
+                "ketunkolo +7.3 ppm against this rig, tracked but clamped at the resampler's \
                      ±1000 ppm · 1 re-acquired"
-                ),
             ),
-            (
-                "CLOCKS: CAN'T TELL (ketunkolo's audio placed outside what arrived)"
-                    .to_owned(),
-                servo("ketunkolo +7.3 ppm against this rig, tracked · 1 re-acquired"),
-            ),
-        ]
-    );
-    // The block says the servo under the relation.
-    assert_eq!(
-        rig_block(&r, tracked[0], &[], &|_| None)[..2],
-        [
-            "ketunkolo: TRACKED +7.3 ppm: ketunkolo's audio resampled onto this rig's clock from capture \
-             stamps; phase over minutes about 30 µs rms (106° at 10 kHz)",
-            "clock servo: 1 re-acquired",
+            servo("ketunkolo +7.3 ppm against this rig, tracked · 1 re-acquired"),
         ]
     );
     // An agreeing pair has no servo to speak of.
@@ -389,21 +314,6 @@ fn the_connection_page_says_what_the_servo_does() {
             "clock servo: ketunkolo −1250.0 ppm against this rig, not tracked: beyond the \
              resampler's ±1000 ppm · 0 re-acquired"
         )
-    );
-    // A phase re-acquire after a gap: still tracked, the samples placed anew.
-    let mut c = tracked[0].clock.clone();
-    c.tracking = Some(ac2_proto::model::Tracking {
-        mode: TrackingMode::Acquiring,
-        reacquired: 0,
-        spread: ac2_proto::model::StampSpread::Measured {
-            spread: ac2_proto::units::Seconds(30e-6),
-        },
-        step_bound: None,
-        lag: None,
-    });
-    assert_eq!(
-        relation_with_evidence(&r, "ketunkolo", &c),
-        "TRACKED: placing ketunkolo's samples again from its stamps"
     );
 }
 
@@ -439,10 +349,6 @@ fn the_servo_says_its_stamps_and_bounds() {
                     .to_owned()
             ),
         ]
-    );
-    assert_eq!(
-        rig_block(&r, tracked[0], &[], &|_| None)[2],
-        "clock servo: ketunkolo's stamps scatter not measured yet, taken as ±150 µs"
     );
     assert_eq!(servo_stamps_line("cm4", &r.rigs[0].clock), None);
 }

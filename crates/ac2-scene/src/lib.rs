@@ -17,6 +17,7 @@
 //! [`spl::spl_readout`].
 #![forbid(unsafe_code)]
 
+pub mod across;
 pub mod advice;
 pub mod align;
 pub mod artnet;

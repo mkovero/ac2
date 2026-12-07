@@ -127,18 +127,43 @@ impl AppState {
             .collect()
     }
 
-    /// The Connection page's *Between rigs* blocks, one per rig the stream takes inputs
-    /// from.
-    pub fn between_rigs(&self) -> Vec<Vec<String>> {
-        let (Some(st), Some(o)) = (self.daemon(), self.open_stream()) else {
+    /// The Connection page's *Between rigs*: per other rig its line (its clocks, whether a
+    /// measurement across it and this rig runs now), its inputs and the facts behind the
+    /// answer folded under it.
+    pub fn between_rigs(&self) -> Vec<super::rigs::ClockFold> {
+        use ac2_scene::across;
+        let Some(st) = self.daemon() else {
             return Vec::new();
         };
-        st.remote
-            .rigs
-            .iter()
-            .map(|rig| {
-                ac2_scene::between_rigs::rig_block(&st.remote, rig, &o.config.remote_inputs, &|t| {
-                    Some(self.at_clock(t))
+        let r = &st.remote;
+        let inputs = self
+            .open_stream()
+            .map(|o| o.config.remote_inputs.as_slice())
+            .unwrap_or_default();
+        let now = crate::scenes::daemon_wall(self, super::sessions_impl::wall_now());
+        let at = |t| Some(self.at_clock(t));
+        across::rigs(r)
+            .into_iter()
+            .filter_map(|(id, name)| {
+                let line = across::rig_line(r, id, inputs, Some(now))?;
+                // The Connection page lists no inputs of its own: each input taken from the
+                // rig is a fact behind the answer.
+                let mut details: Vec<String> = inputs
+                    .iter()
+                    .filter(|i| i.rig == id && r.rigs.iter().any(|x| x.rig == id))
+                    .map(|i| {
+                        let s = ac2_scene::between_rigs::input_state(r, i, &at);
+                        across::unnamed(
+                            &format!("in {}: {}", u32::from(i.channel) + 1, s.text),
+                            &name,
+                        )
+                    })
+                    .collect();
+                details.extend(across::rig_details(r, id, inputs, &at, Some(now)));
+                Some(super::rigs::ClockFold {
+                    fold: crate::settings::ConnLine::BetweenDetails(id),
+                    line,
+                    details,
                 })
             })
             .collect()

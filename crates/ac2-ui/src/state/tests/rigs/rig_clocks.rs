@@ -52,8 +52,16 @@ fn a_background_rigs_stimulus_is_a_chip() {
     assert!(chips(&t).is_empty(), "{:?}", chips(&t));
 }
 
-/// One rig's line on its own, more each named; the line reads the daemon's clocks as
-/// stated, a minute's measuring in words.
+fn lines(t: &T) -> Vec<String> {
+    t.st.this_rig_clocks().into_iter().map(|f| f.line).collect()
+}
+
+fn details(t: &T, k: usize) -> Vec<String> {
+    t.st.this_rig_clocks()[k].details.clone()
+}
+
+/// Each connected rig in one line, named; the facts behind it (the sample clock as stated,
+/// a minute's measuring in words, the OS's bound, the capture stamps, a power cut) under it.
 #[test]
 fn the_connection_page_says_each_rigs_clock() {
     let mut t = T::new();
@@ -69,11 +77,20 @@ fn the_connection_page_says_each_rigs_clock() {
             stamp_watch: None,
         }
     });
+    let name = t.st.rig_label(&t.st.rig);
     assert_eq!(
-        t.st.clock_lines(),
-        vec!["clock: measuring… · system time corrected, OS bound ±0.5 ms".to_string()]
+        lines(&t),
+        vec![format!("{name}: ok · system time corrected")]
     );
-    // A watched stream: its capture stamps under the clock line.
+    assert_eq!(
+        details(&t, 0),
+        [
+            "sample clock measuring…",
+            "system time OS bound ±0.5 ms",
+            "RTC not read · Leq windows start over after a cut unless corrected first",
+        ]
+    );
+    // A watched stream: its capture stamps among the details.
     t.remirror(|s| {
         s.clocks.stamp_watch = Some(ac2_proto::model::StampWatch {
             spread: ac2_proto::model::StampSpread::Measured {
@@ -86,18 +103,16 @@ fn the_connection_page_says_each_rigs_clock() {
         })
     });
     assert_eq!(
-        t.st.clock_lines(),
-        vec![
-            "clock: measuring… · system time corrected, OS bound ±0.5 ms".to_string(),
-            "capture stamps: scatter ±38 µs · moves told beyond ±250 µs · no moves since the \
-             stream opened"
-                .to_string()
-        ]
+        details(&t, 0)[2],
+        "capture stamps: scatter ±38 µs · moves told beyond ±250 µs · no moves since the \
+         stream opened"
     );
     let mut t = two_mirrored();
     let mut s = pupu(&t).daemon().cloned().expect("pupu's state");
     s.clocks = Clocks {
-        system: SystemClock::Synced { maxerror_us: 3027 },
+        system: SystemClock::Unsynced {
+            maxerror_us: 16_000_000,
+        },
         rtc: ac2_proto::model::RtcState::Valid,
         capture: Some(DeviceClock {
             device: DeviceId("system".into()),
@@ -111,44 +126,52 @@ fn the_connection_page_says_each_rigs_clock() {
         stamp_watch: None,
     };
     to(&mut t, PUPU, mirror(s));
-    let lines = t.st.clock_lines();
-    assert_eq!(lines.len(), 2, "{lines:?}");
+    let l = lines(&t);
+    assert_eq!(l.len(), 2, "{l:?}");
+    assert_eq!(l[1], "pupu: system time not corrected (unsynchronised)");
+    assert!(l[0].ends_with(": ok · system time corrected"), "{l:?}");
     assert_eq!(
-        lines[1],
-        "pupu · clock: +6 ppm against the system clock · system time corrected, OS bound ±3.0 ms"
-    );
-    assert!(
-        lines[0].ends_with("clock: no audio open · system time corrected, OS bound ±1.0 ms"),
-        "{lines:?}"
-    );
-    assert_eq!(
-        t.st.trust_lines()[1],
-        "pupu · system time corrected, board clock agrees · Leq windows carry across a power cut"
+        details(&t, 1),
+        [
+            "sample clock +6 ppm against this computer's own clock",
+            "system time OS bound ±16.0 s",
+            "time from the RTC · Leq windows carry across a power cut unless corrected first",
+        ]
     );
 }
 
-/// A meter without network whose RTC kept the time: the page says the time rests on it.
+/// The details are closed until asked for: Enter on the fold shows them, ← hides them, and
+/// a page made anew has them closed again. They are not saved.
 #[test]
-fn the_connection_page_says_what_the_time_rests_on() {
+fn the_clock_details_fold_closed_by_default() {
     let mut t = T::new();
-    t.remirror(|s| {
-        s.clocks = Clocks {
-            system: SystemClock::Unsynced {
-                maxerror_us: 16_000_000,
-            },
-            rtc: ac2_proto::model::RtcState::Valid,
-            capture: None,
-            stamp_map: None,
-            stamp_watch: None,
-        }
-    });
-    assert_eq!(
-        t.st.trust_lines(),
-        vec![
-            "RTC (not corrected) · Leq windows carry across a power cut unless corrected first"
-                .to_string()
-        ]
-    );
+    t.st.open_settings(crate::settings::Page::Connection, &mut Vec::new());
+    t.tick(0.1);
+    let fold = t.st.this_rig_clocks()[0].fold.clone();
+    let page = |t: &T| {
+        t.st.overlay
+            .settings()
+            .expect("settings")
+            .connection
+            .clone()
+    };
+    assert!(page(&t).lines().contains(&fold), "{:?}", page(&t).lines());
+    assert!(!page(&t).is_shown(&fold));
+    let i = page(&t)
+        .lines()
+        .iter()
+        .position(|l| *l == fold)
+        .expect("listed");
+    t.st.update(Msg::Settings(SettingsMsg::Connection(i)), &t.keys);
+    assert!(page(&t).is_shown(&fold));
+    t.st.update(Msg::Settings(SettingsMsg::ConnectionStep(i, -1)), &t.keys);
+    assert!(!page(&t).is_shown(&fold));
+    t.st.update(Msg::Settings(SettingsMsg::ConnectionStep(i, 1)), &t.keys);
+    assert!(page(&t).is_shown(&fold));
+    t.st.overlay = Overlay::None;
+    t.st.open_settings(crate::settings::Page::Connection, &mut Vec::new());
+    t.tick(0.1);
+    assert!(!page(&t).is_shown(&fold));
 }
 
 /// A sample clock read `ppm` off a system clock held closely enough to compare rigs by.

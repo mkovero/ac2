@@ -182,43 +182,23 @@ impl AppState {
             .collect()
     }
 
-    /// The Connection page's clock line of every connected rig, each followed by its capture
-    /// stamps' line while a watched stream is open: one rig's alone, more each named.
-    pub fn clock_lines(&self) -> Vec<String> {
-        let many = self.many_rigs();
-        self.rigs_in_order()
-            .into_iter()
-            .filter_map(|r| r.daemon().map(|s| (r, &s.clocks)))
-            .flat_map(|(r, c)| {
-                if many {
-                    let name = self.rig_label(r);
-                    [
-                        Some(ac2_scene::clock::rig_clock_line(&name, c)),
-                        ac2_scene::clock::rig_stamp_line(&name, c),
-                    ]
-                } else {
-                    [
-                        Some(ac2_scene::clock::clock_line(c)),
-                        ac2_scene::clock::stamp_line(c),
-                    ]
-                }
-            })
-            .flatten()
-            .collect()
-    }
-
-    /// The Connection page's line of what every connected rig's wall clock is trusted as,
-    /// beside its clock line.
-    pub fn trust_lines(&self) -> Vec<String> {
-        let many = self.many_rigs();
+    /// The Connection page's *Clocks*: every connected rig's line (fine, or the one reason),
+    /// the facts behind it folded under it.
+    pub fn this_rig_clocks(&self) -> Vec<ClockFold> {
         self.rigs_in_order()
             .into_iter()
             .filter_map(|r| r.daemon().map(|s| (r, &s.clocks)))
             .map(|(r, c)| {
-                if many {
-                    ac2_scene::clock::rig_trust_line(&self.rig_label(r), c)
-                } else {
-                    ac2_scene::clock::trust_line(c)
+                let mut details = ac2_scene::clock::this_rig_details(c);
+                details.push(ac2_scene::clock::power_cut_line(c));
+                ClockFold {
+                    fold: crate::settings::ConnLine::ClockDetails(r.id),
+                    line: format!(
+                        "{}: {}",
+                        self.rig_label(r),
+                        ac2_scene::clock::this_rig_line(c)
+                    ),
+                    details,
                 }
             })
             .collect()
@@ -950,4 +930,13 @@ fn label_of(r: &RigState, host: &str) -> String {
             }
         }
     }
+}
+
+/// A rig's line on the Connection page's *Clocks* or *Between rigs*, with the facts behind
+/// it under the fold `fold`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClockFold {
+    pub fold: crate::settings::ConnLine,
+    pub line: String,
+    pub details: Vec<String>,
 }

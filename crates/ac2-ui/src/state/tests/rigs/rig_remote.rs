@@ -272,15 +272,17 @@ fn a_remote_input_reads_by_its_rig_and_name() {
     );
     let blocks = t.st.between_rigs();
     assert_eq!(blocks.len(), 1);
-    assert!(
-        blocks[0][0].starts_with("pupu: measuring clocks…"),
-        "{blocks:?}"
+    assert_eq!(
+        blocks[0].line,
+        "pupu: measuring clocks… · measure across: wait · less than a minute of audio"
     );
-    assert!(
-        blocks[0].iter().any(|l| l
-            == "10 ms link offset · 0 late in the last hour · 0 slips · \
-                         arrival margin 4.0 ms"),
-        "{blocks:?}"
+    assert_eq!(
+        blocks[0].details,
+        [
+            "in 2: streaming, by capture time · 0 late in the last hour · 0 slips",
+            "link up, 3.1 Mbit/s · window 256 KiB",
+            "arrival margin 4.0 ms",
+        ]
     );
     // pupu unreachable: the row says so, since when.
     with_remote(

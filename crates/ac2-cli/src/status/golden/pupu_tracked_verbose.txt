@@ -1,5 +1,5 @@
 pupu            ac2d 0.1.0 (build 0.1.0+202486c60e44)
-  time          corrected, RTC not read · Leq windows start over after a cut unless corrected first
+  time          RTC not read · Leq windows start over after a cut unless corrected first
   rig id        26b1c286d80b073e
   client id     local-006b8b4567
   incarnation   af476c4afd9ff09b
@@ -12,30 +12,25 @@ AUDIO     open · jack · 96 kHz · 256 samples
   out     6
   clock   one clock · drift +1.3 ppm over 2.0 s
           one callback for input and output
-          sample clock +1 ppm against the system clock (last minute)
-          system time corrected, OS bound ±2.5 ms
+          ok · system time corrected
+          sample clock +1 ppm against the system clock
+          system time OS bound ±2.5 ms
 
 RIGS
-  ac2 on ac2pi-0ab1c6   TRACKED +7.3 ppm                          link up, 3.2 Mbit/s
+  ac2 on ac2pi-0ab1c6   TRACKED +7.3 ppm, its clock followed   measure across: yes
 !                       in 1 streaming, by capture time
                         1 late in the last hour
                         0 slips
-                        TRACKED +7.3 ppm: its audio resampled onto this rig's clock from capture stamps; phase over minutes about 30 µs rms (106° at 10 kHz)
+                        its audio resampled onto this rig's clock from capture stamps; phase over minutes about 30 µs rms (106° at 10 kHz)
                         clock servo: 1 re-acquired
                         clock servo: its stamps scatter not measured yet, taken as ±150 µs
                         last change 14:13
                         link up, 3.2 Mbit/s
                         window 256 KiB
-                        15 ms link offset
-                        1 late in the last hour
-                        0 slips
                         arrival margin 3.4 ms
-                        levels: CLOCKS NOT LOCKED: it runs +7.7 ppm against this rig over 60 s
+                        levels: it runs +7.7 ppm against this rig over 60 s
                         marks for 15 min 17 s
-                        96 kHz, 1 input
-                        link up
-  ac2 on ketunkolo      measuring clocks… · −0.69 ppm over 60 s   levels only · link up
-                        levels: measuring clocks…
+  ac2 on ketunkolo      measuring clocks… · levels only        measure across: wait · at most 8 min
                         it runs −0.69 ppm against this rig over 60 s
                         beyond 2.0 ppm for 2 min running
                         a verdict at 10, agree after 2 min below 1.8

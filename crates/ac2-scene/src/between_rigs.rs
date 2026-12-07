@@ -166,14 +166,14 @@ pub fn clock_short(other: &str, c: &PeerClock, digits: usize) -> String {
 }
 
 /// A tracked rig's servo holding its rate without stamps: *no capture stamps for 12 s*.
-fn no_stamps_for(s: f64) -> String {
+pub(crate) fn no_stamps_for(s: f64) -> String {
     format!("no capture stamps for {} s", format::fixed(s, 0))
 }
 
 /// The phase a tracked rig's samples may wander over minutes, as time and as the angle it
 /// makes at 10 kHz, where a cross-rig transfer function's phase is most at risk: *about 30 µs
 /// rms (108° at 10 kHz)*.
-fn phase_words(sd_s: f64) -> String {
+pub(crate) fn phase_words(sd_s: f64) -> String {
     format!(
         "about {} µs rms ({}° at 10 kHz)",
         format::fixed(sd_s * 1e6, 0),
@@ -193,7 +193,7 @@ pub fn other_rate(other: &str, theirs: u32, ours: u32) -> String {
 
 /// A rig the remote state names (a remote or a paired rig), else this one: the state holds
 /// only the others.
-fn who(r: &RemoteState, rig: RigId) -> String {
+pub(crate) fn who(r: &RemoteState, rig: RigId) -> String {
     r.rigs
         .iter()
         .map(|x| (x.rig, &x.name))
@@ -296,47 +296,6 @@ pub fn marks_late(other: &str, by: f64) -> String {
         "{other}'s levels arrive {} ms late",
         format::fixed(by * 1e3, 0)
     )
-}
-
-/// The relation with the evidence behind it, for the Connection page: an agreement says
-/// over how long and what it does not prove (stamps resolve about 2 ppm a minute, which two
-/// free crystals can meet), a measurement in progress says why it has no answer yet.
-pub fn relation_with_evidence(r: &RemoteState, other: &str, c: &PeerClock) -> String {
-    let rel = relation_text(r, other, c);
-    let mode = c.tracking.map(|t| t.mode);
-    let resampled = format!("{other}'s audio resampled onto this rig's clock from capture stamps");
-    match (&c.relation, c.ppm, c.span) {
-        (PeerRelation::Tracked, ..) => match mode {
-            Some(TrackingMode::Tracking { phase_sd, .. }) => format!(
-                "{rel}: {resampled}; phase over minutes {}",
-                phase_words(phase_sd.0)
-            ),
-            Some(TrackingMode::Coasting { since_stamp, .. }) => {
-                format!("{rel}: {}, holding the rate", no_stamps_for(since_stamp.0))
-            }
-            // A phase re-acquire after a gap: the rate holds, the samples are placed anew.
-            Some(TrackingMode::Acquiring) => {
-                format!("{rel}: placing {other}'s samples again from its stamps")
-            }
-            _ => format!("{rel}: {resampled}"),
-        },
-        (PeerRelation::Measuring, ..) if mode.is_some() => {
-            format!("{rel} (the clock servo acquiring {other}'s clock)")
-        }
-        (PeerRelation::Agree, Some(p), Some(span)) => format!(
-            "{rel}: {} ppm over the last {} s, both system clocks synced; a lock is not proven \
-             below 2 ppm",
-            format::signed(p, 1),
-            format::fixed(span.0, 0)
-        ),
-        (PeerRelation::Agree, _, _) => {
-            format!("{rel}, both system clocks synced; a lock is not proven below 2 ppm")
-        }
-        (PeerRelation::Measuring, ..) => {
-            format!("{rel} (less than a minute of audio since the stream started)")
-        }
-        _ => rel,
-    }
 }
 
 /// Rig `other`'s clock servo, once tracking started for its stream: its re-acquires, and
@@ -622,62 +581,6 @@ pub fn input_state(
             InputTone::Plain
         },
     }
-}
-
-/// The *Between rigs* block of remote rig `rig` on the Connection page: the relation and
-/// why, its last change, the link, then the link offset and what its inputs' audio met
-/// (late frames, slips, the least arrival margin).
-pub fn rig_block(
-    r: &RemoteState,
-    rig: &RemoteRig,
-    inputs: &[RemoteInput],
-    at: &dyn Fn(WallNs) -> Option<String>,
-) -> Vec<String> {
-    let mut out = vec![format!(
-        "{}: {}",
-        rig.name,
-        relation_with_evidence(r, &rig.name, &rig.clock)
-    )];
-    out.extend(servo_line(&rig.name, &rig.clock));
-    out.extend(servo_stamps_line(&rig.name, &rig.clock));
-    if let Some(t) = rig.clock.last_change.and_then(at) {
-        out.push(format!("last change {t}"));
-    }
-    let mut link = format!("link {}", link_text(rig));
-    if let RemoteLink::Unreachable { since } = rig.link
-        && let Some(t) = at(since)
-    {
-        link.push_str(&format!(" since {t}"));
-    }
-    link.push_str(&format!(" · window {} KiB", rig.window / 1024));
-    out.push(link);
-    let sts: Vec<&RemoteInputStatus> = inputs
-        .iter()
-        .filter(|i| i.rig == rig.rig)
-        .filter_map(|i| r.inputs.iter().find(|s| s.slot == i.slot))
-        .collect();
-    let mut audio = Vec::new();
-    if let Some(o) = r.link_offset {
-        audio.push(format!("{} ms link offset", format::fixed(o.0 * 1e3, 0)));
-    }
-    if !sts.is_empty() {
-        let late: u64 = sts.iter().map(|s| u64::from(s.late_frames_hour)).sum();
-        let slips: u64 = sts.iter().map(|s| u64::from(s.slips)).sum();
-        audio.push(format!("{late} late in the last hour"));
-        audio.push(counted(slips, "slip", "slips"));
-        let margin = sts
-            .iter()
-            .filter_map(|s| s.arrival_margin)
-            .map(|m| m.0)
-            .reduce(f64::min);
-        if let Some(m) = margin {
-            audio.push(format!("arrival margin {} ms", format::fixed(m * 1e3, 1)));
-        }
-    }
-    if !audio.is_empty() {
-        out.push(audio.join(" · "));
-    }
-    out
 }
 
 #[cfg(test)]

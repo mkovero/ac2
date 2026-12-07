@@ -381,14 +381,14 @@ fn widest(t: &str) -> usize {
 #[test]
 fn pupu_reads_at_a_glance() {
     let t = page("pupu", &pupu(), false);
-    assert_eq!(t, PUPU);
+    golden("pupu", &t);
     assert!(widest(&t) <= PAGE, "{}", widest(&t));
 }
 
 #[test]
 fn pupu_verbose_adds_identifiers_and_the_long_words() {
     let t = page("pupu", &pupu(), true);
-    assert_eq!(t, PUPU_VERBOSE);
+    golden("pupu_verbose", &t);
 }
 
 /// A watched capture stream: `-v` adds its stamps' line under the clock's, the short page
@@ -416,13 +416,11 @@ fn the_capture_stamps_line_is_verbose_only() {
 
 const PUPU_STAMPS_CLOCK: &str = "  clock   one clock · drift +1.3 ppm over 2.0 s
           one callback for input and output
-          sample clock +1 ppm against the system clock (last minute)
-          system time corrected, OS bound ±2.5 ms
+          ok · system time corrected
+          sample clock +1 ppm against the system clock
+          system time OS bound ±2.5 ms
           capture stamps: scatter ±38 µs · moves told beyond ±250 µs · 1 move since the stream \
 opened, the last at sample 3456000: −1.33 ms and stayed (the capture path's delay fell)";
-
-const PUPU: &str = include_str!("golden/pupu.txt");
-const PUPU_VERBOSE: &str = include_str!("golden/pupu_verbose.txt");
 
 #[test]
 fn each_rig_is_named_once_and_no_remote_input_by_number() {
@@ -464,16 +462,13 @@ fn trouble_lines_and_only_they_start_with_a_bang() {
 }
 
 #[test]
-fn levels_disagreeing_with_the_session_are_said_beside_it() {
+fn levels_disagreeing_with_the_session_are_said_in_the_details() {
     let mut st = pupu();
     st.remote.standing[0].clock = clock(PeerRelation::Agree, Some(0.12));
+    let t = page("pupu", &st, true);
+    assert!(t.contains("levels: clocks agree"), "{t}");
+    // The plain page answers from the audio alone.
     let t = page("pupu", &st, false);
-    assert!(
-        t.contains("levels: clocks agree · +0.12 ppm over 60 s"),
-        "{t}"
-    );
-    // Agreeing in state, the session's relation alone is said.
-    let t = page("pupu", &pupu(), false);
     assert!(!t.contains("levels:"), "{t}");
 }
 
@@ -483,14 +478,11 @@ fn a_lone_rig_with_one_mic_has_no_rigs_or_measurements() {
     st.inputs = vec![mic_input(0, Some("MM1 34804"), None)];
     st.calibrations = vec![acoustic_cal(0, 3)];
     let t = page("ac2 on studio", &st, false);
-    assert_eq!(t, LONE);
+    golden("lone", &t);
     assert!(widest(&t) <= PAGE, "{}", widest(&t));
     let v = page("ac2 on studio", &st, true);
-    assert_eq!(v, LONE_VERBOSE);
+    golden("lone_verbose", &v);
 }
-
-const LONE: &str = include_str!("golden/lone.txt");
-const LONE_VERBOSE: &str = include_str!("golden/lone_verbose.txt");
 
 #[test]
 fn a_daemon_with_no_session_open_says_closed() {
@@ -771,16 +763,13 @@ fn pupu_tracked() -> State {
     st
 }
 
-const PUPU_TRACKED: &str = include_str!("golden/pupu_tracked.txt");
-const PUPU_TRACKED_VERBOSE: &str = include_str!("golden/pupu_tracked_verbose.txt");
-
 #[test]
 fn a_tracked_rig_reads_tracked_with_its_rate_and_no_trouble() {
     let st = pupu_tracked();
     let t = page("pupu", &st, false);
-    assert_eq!(t, PUPU_TRACKED);
+    golden("pupu_tracked", &t);
     assert!(widest(&t) <= PAGE, "{}", widest(&t));
-    assert_eq!(page("pupu", &st, true), PUPU_TRACKED_VERBOSE);
+    golden("pupu_tracked_verbose", &page("pupu", &st, true));
     let rigs = t
         .split("\n\n")
         .find(|s| s.starts_with("RIGS"))
@@ -812,7 +801,7 @@ fn a_tracked_rig_whose_stamps_stop_is_trouble() {
     let t = page("pupu", &st, false);
     assert!(
         t.lines().any(|l| l.starts_with("! ac2 on ac2pi-0ab1c6")
-            && l.contains("TRACKED +7.3 ppm · no capture stamps for 12 s")),
+            && l.contains("TRACKED +7.3 ppm, its clock followed · no capture stamps for 12 s")),
         "{t}"
     );
 }
@@ -899,4 +888,18 @@ fn the_load_is_named_under_the_audio_and_overload_is_trouble() {
             ),
         "{dropped}"
     );
+}
+
+/// The page against its golden copy in `golden/`; `AC2_BLESS=1` writes the copy instead, to
+/// be read before it is committed.
+fn golden(name: &str, got: &str) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src/status/golden")
+        .join(format!("{name}.txt"));
+    if std::env::var_os("AC2_BLESS").is_some() {
+        std::fs::write(&path, got).expect("the golden copy written");
+        return;
+    }
+    let want = std::fs::read_to_string(&path).expect("a golden copy");
+    assert_eq!(got, want, "{name}");
 }

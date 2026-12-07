@@ -159,7 +159,8 @@ impl Page {
                  refused key (type its name and viewer or operator) · ←→ on a client changes its \
                  role (twice) · Delete revokes a client (twice) · Enter on Pair \
                  with rig… lists the rigs held, Enter on one pairs both ways · Delete unpairs a \
-                 paired rig (twice) · Esc closes"
+                 paired rig (twice) · Enter or → shows a rig's clock details, ← hides them · Esc \
+                 closes"
             }
             Page::Rig => {
                 "↑↓ Tab move · type a target or a test, ←→ Home End move the caret, Delete \

@@ -256,7 +256,7 @@ pub fn marks(s: &StandingRig, now: WallNs) -> Option<String> {
 }
 
 /// A time in whole seconds: *12 s*, *5 min 12 s*, *2 h 05 min*.
-fn whole_seconds(s: u64) -> String {
+pub(crate) fn whole_seconds(s: u64) -> String {
     if s < 60 {
         format!("{s} s")
     } else {

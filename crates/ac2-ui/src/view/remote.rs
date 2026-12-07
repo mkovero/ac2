@@ -1,6 +1,6 @@
 //! Remote inputs on the Audio I/O page (each under its rig's heading, with that rig's row
-//! text, a meter and its state in words), the add dialog, and the Connection page's
-//! *Between rigs* section. Every word comes from `ac2-scene`.
+//! text, a meter and its state in words) and the add dialog. Every word comes from
+//! `ac2-scene`.
 
 use eframe::egui::{self, RichText};
 
@@ -140,25 +140,4 @@ fn pick_window(
                     .color(ch.dim),
             );
         });
-}
-
-/// The Connection page's *Between rigs*: per rig the stream takes inputs from, the clocks
-/// and the link.
-pub(super) fn between_rigs(app: &App, ui: &mut egui::Ui, ch: &Chrome) {
-    let blocks = app.state.between_rigs();
-    if blocks.is_empty() {
-        return;
-    }
-    super::settings::section(ui, words::BETWEEN_RIGS, "", ch);
-    for b in blocks {
-        for (i, l) in b.iter().enumerate() {
-            let t = RichText::new(l);
-            ui.label(if i == 0 {
-                t.strong().color(ch.text)
-            } else {
-                t.color(ch.text)
-            });
-        }
-        ui.add_space(4.0);
-    }
 }

@@ -477,9 +477,13 @@ fn settings_pages() -> R {
             reason: ac2_proto::model::NetUnavailable::InProcess
         }
     );
-    assert_eq!(page.lines(), conn_lines(Some(server), &page.pairing, false));
     assert_eq!(
         page.lines(),
+        conn_lines(Some(server), &page.pairing, &page.folds, false)
+    );
+    let lines = page.lines();
+    assert_eq!(
+        lines[..5],
         [
             ConnLine::Reconnect,
             ConnLine::ConnectOther,
@@ -487,6 +491,11 @@ fn settings_pages() -> R {
             ConnLine::StopOnQuit,
             ConnLine::PairWith,
         ]
+    );
+    // Then this rig's clock line, its details folded under it.
+    assert!(
+        matches!(lines[5..], [ConnLine::ClockDetails(_)]),
+        "{lines:?}"
     );
     assert!(page.error.is_none());
     d.key("Escape");

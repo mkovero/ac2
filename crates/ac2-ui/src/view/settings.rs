@@ -772,24 +772,42 @@ fn connection_page(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome, msg:
             _ => {}
         }
     }
-    let clocks = st.clock_lines();
-    if !clocks.is_empty() {
-        section(ui, "Clocks", "", ch);
-        // Wrapped: a capture stamps' line runs past the page's width.
-        for l in clocks {
-            within(ui, right, |ui| {
-                ui.add(egui::Label::new(RichText::new(l).color(ch.text)).wrap())
-            });
+    // Each rig one line, the facts behind it folded under it, closed until asked for.
+    for (title, folds) in [
+        ("Clocks", st.this_rig_clocks()),
+        (ac2_scene::remote_inputs::BETWEEN_RIGS, st.between_rigs()),
+    ] {
+        if folds.is_empty() {
+            continue;
         }
-        // Read whole: the line ends with what a power cut does to the windows.
-        for l in st.trust_lines() {
+        section(ui, title, "", ch);
+        for f in folds {
             within(ui, right, |ui| {
-                ui.add(egui::Label::new(RichText::new(l).color(ch.text)).wrap())
-            })
-            .on_hover_text(ac2_scene::clock::TRUST_TIP);
+                ui.add(egui::Label::new(RichText::new(&f.line).color(ch.text)).wrap())
+            });
+            let shown = p.is_shown(&f.fold);
+            if let Some(i) = lines.iter().position(|l| *l == f.fold) {
+                row(
+                    ui,
+                    i,
+                    Fit::Line(format!("  {}", ac2_scene::across::details_fold(shown))),
+                    ch.dim,
+                );
+            }
+            if shown {
+                // Wrapped: a capture stamps' or a rule's line runs past the page's width.
+                for d in &f.details {
+                    within(ui, right, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.add_space(24.0);
+                            ui.add(egui::Label::new(RichText::new(d).color(ch.text)).wrap())
+                        })
+                    });
+                }
+            }
+            ui.add_space(4.0);
         }
     }
-    super::remote::between_rigs(app, ui, ch);
     for (i, l) in lines.iter().enumerate() {
         if let ConnLine::LinkOffset = l
             && let Some(d) = st.daemon()
