@@ -93,10 +93,21 @@ const DRAG_REST_S: f64 = 0.4;
 
 impl AppState {
     /// The panes on screen as a layout: those of the rig in `rig`, as if the others' were
-    /// not there (another rig's panes are never stored in this rig's measurement).
+    /// not there (a pane all of another rig is never stored in this rig's measurement).
     pub fn pane_layout(&self) -> PaneLayout {
-        let own = self.layout.root.pruned(&|p| self.pane_ours(p));
+        let own = self.layout.root.pruned(&|p| self.pane_stored(p));
         self.layout_of(own.as_ref().unwrap_or(&self.layout.root))
+    }
+
+    /// Pane `p` goes in the layout of the rig in `rig`: it shows that rig, or another rig
+    /// leads it and it also draws a curve of this one. The leading rig never stores this
+    /// screen, which is not its own: a pane mixing rigs left out here would be in no layout.
+    fn pane_stored(&self, p: PaneId) -> bool {
+        self.pane_ours(p)
+            || self
+                .layout
+                .view(p)
+                .is_some_and(|v| v.with.as_slice().iter().any(|w| w.rig == Some(self.rig.id)))
     }
 
     fn layout_of(&self, n: &PaneNode) -> PaneLayout {
