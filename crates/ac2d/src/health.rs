@@ -53,6 +53,7 @@ struct StreamAudio {
     /// Counts of the stream's earlier device streams.
     carried_xruns: u64,
     carried_lost: u64,
+    carried_dropped: u64,
     carried_late: u64,
     /// The current stream's callback totals when the running window began.
     window_start: LoadTotals,
@@ -64,12 +65,14 @@ impl StreamAudio {
     /// window.
     fn new(stream: StreamHealth, load: Arc<FanoutLoad>) -> Self {
         let xruns = stream.xruns();
+        let dropped_blocks = stream.dropped_blocks();
         Self {
             stream,
             read_at: load.opened,
             load,
             carried_xruns: 0,
             carried_lost: 0,
+            carried_dropped: 0,
             carried_late: 0,
             window_start: LoadTotals::default(),
             shown: AudioHealth {
@@ -81,6 +84,7 @@ impl StreamAudio {
                 queue: None,
                 busiest: None,
                 lost_blocks: 0,
+                dropped_blocks,
                 late_handoffs: 0,
             },
         }
@@ -92,12 +96,14 @@ impl StreamAudio {
         self.carried_xruns += self.stream.xruns();
         let gone = self.load.read(at);
         self.carried_lost += gone.lost_blocks;
+        self.carried_dropped += self.stream.dropped_blocks();
         self.carried_late += gone.late;
         self.window_start = LoadTotals::default();
         self.stream = stream;
         self.read_at = load.opened;
         self.load = load;
         self.shown.xruns = self.carried_xruns + self.stream.xruns();
+        self.shown.dropped_blocks = self.carried_dropped + self.stream.dropped_blocks();
     }
 
     /// Ends a window at `at`: the reading over it. A thread that ran no pass in it (a
@@ -129,6 +135,7 @@ impl StreamAudio {
                 (LoadOwner::Queue, r.queue),
             ]),
             lost_blocks: self.carried_lost + r.lost_blocks,
+            dropped_blocks: self.carried_dropped + self.stream.dropped_blocks(),
             late_handoffs: self.carried_late + r.late,
         };
     }
@@ -286,6 +293,46 @@ mod tests {
         h.stream_closed();
         h.tick(t0 + 4 * WINDOW, StreamState::Closed);
         assert_eq!(h.snapshot().audio, None);
+    }
+
+    /// A fake stream whose capture ring holds 9 blocks of 256 frames.
+    fn small_ring_stream() -> (DuplexStream, FakeDriver) {
+        let backend = FakeBackend::new(FakeConfig::default()).expect("fake");
+        let mut req = DuplexRequest::new(vec![0], 1, MaxLevel::from_peak_db(-6.0).expect("level"));
+        req.ring_seconds = 0.05;
+        backend.open_manual(req).expect("open")
+    }
+
+    #[test]
+    fn capture_ring_drops_count_and_carry_across_a_reopen() {
+        let mut h = Health::new();
+        let t0 = crate::load::test_now();
+        // Nothing pops the fake's capture ring: past its capacity, blocks are dropped.
+        let (a, mut drive_a) = small_ring_stream();
+        let load_a = Arc::new(FanoutLoad::new(t0));
+        h.tick(t0, StreamState::Running(&a.health(), &load_a));
+        drive_a.run_blocks(40);
+        let dropped_a = a.transport_stats().blocks_dropped;
+        assert_eq!(dropped_a, 40 - 9, "the ring overflowed");
+        h.tick(t0 + WINDOW, StreamState::Running(&a.health(), &load_a));
+        let read = h.snapshot().audio.expect("a stream");
+        assert_eq!(
+            (read.dropped_blocks, read.xruns, read.lost_blocks),
+            (dropped_a, 0, 0),
+            "dropped at capture: no xrun, no job's loss"
+        );
+
+        let (b, mut drive_b) = small_ring_stream();
+        let load_b = Arc::new(FanoutLoad::new(t0 + WINDOW));
+        h.tick(t0 + WINDOW, StreamState::Running(&b.health(), &load_b));
+        drive_b.run_blocks(40);
+        h.tick(t0 + 2 * WINDOW, StreamState::Running(&b.health(), &load_b));
+        let after = h.snapshot().audio.expect("still the stream");
+        assert_eq!(
+            after.dropped_blocks,
+            dropped_a + b.transport_stats().blocks_dropped,
+            "the drops carry across the reopen"
+        );
     }
 
     #[test]

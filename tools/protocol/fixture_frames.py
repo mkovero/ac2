@@ -639,6 +639,7 @@ def frames():
                         "queue": 0.0625,
                         "busiest": {"owner": "job", "share": 0.375},
                         "lost_blocks": 12,
+                        "dropped_blocks": 5,
                         "late_handoffs": 2,
                     },
                 },

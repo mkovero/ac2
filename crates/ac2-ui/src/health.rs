@@ -290,6 +290,7 @@ mod tests {
             queue: None,
             busiest: None,
             lost_blocks,
+            dropped_blocks: 0,
             late_handoffs,
         }
     }

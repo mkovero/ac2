@@ -363,6 +363,11 @@ impl BlockConsumer {
         self.counters.snapshot()
     }
 
+    /// The counters themselves, for a reader that outlives this consumer.
+    pub(crate) fn counters(&self) -> Arc<TransportCounters> {
+        Arc::clone(&self.counters)
+    }
+
     /// Complete blocks waiting.
     pub fn blocks_available(&self) -> usize {
         self.headers.slots()

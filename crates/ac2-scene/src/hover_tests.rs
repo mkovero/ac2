@@ -141,6 +141,7 @@ fn every_hover_is_short() {
                 share: 1.0,
             }),
             lost_blocks: 123_456,
+            dropped_blocks: 0,
             late_handoffs: 12_345,
         }),
     };

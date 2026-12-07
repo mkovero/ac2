@@ -29,6 +29,7 @@ fn health(host: &str) -> HealthLine {
                 share: 0.0,
             }),
             lost_blocks: 0,
+            dropped_blocks: 0,
             late_handoffs: 0,
         }),
     };

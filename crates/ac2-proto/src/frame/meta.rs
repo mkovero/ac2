@@ -822,6 +822,10 @@ pub struct AudioHealth {
     /// Device blocks a job did not receive since the stream opened, summed over the jobs:
     /// its queue was full, so it sees a gap and restarts its averages.
     pub lost_blocks: u64,
+    /// Capture blocks since the stream opened that this rig's capture ring dropped because
+    /// the fan-out did not take them in time: the audio is gone for every consumer, each of
+    /// which sees a discontinuity. The host reports no xrun for these.
+    pub dropped_blocks: u64,
     /// Hand-offs since the stream opened that finished after the next one at the cadence
     /// was due: a slow pass, or a wake a whole cadence late.
     pub late_handoffs: u64,

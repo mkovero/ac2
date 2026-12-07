@@ -241,9 +241,10 @@ impl DuplexStream {
         self.events.snapshot()
     }
 
-    /// A reader of the callback's load and the xruns, for a health meter.
+    /// A reader of the callback's load, the xruns and the capture ring's drops, for a health
+    /// meter.
     pub fn health(&self) -> crate::load::StreamHealth {
-        crate::load::StreamHealth::new(Arc::clone(&self.events))
+        crate::load::StreamHealth::new(Arc::clone(&self.events), self.capture.counters())
     }
 
     /// Capture transport counters.

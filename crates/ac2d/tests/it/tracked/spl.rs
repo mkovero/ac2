@@ -1,7 +1,8 @@
 //! An SPL meter on a tracked remote input reads every second of audio that arrives through
 //! what leaves the servo unable to place it: stamps stopping and a source gap while they are
 //! stopped, and a step of this rig's system time. The meter rule: a single-channel use of a
-//! remote input never loses audio that arrived, and what it reads is that audio.
+//! remote input never loses audio that arrived and that the daemon does not itself report
+//! lost to overload, and what it reads is that audio.
 
 use super::*;
 
@@ -42,12 +43,36 @@ fn meter() -> ac2_proto::model::MeasConfig {
     }
 }
 
-/// A running meter on A's remote input, and the data socket its Leq frames come on.
+/// A running meter on A's remote input, and the data socket its Leq frames and A's
+/// keepalives come on.
 pub(super) struct Meter {
     sub: Sub,
     id: MeasId,
     /// The input's late frames when the meter started.
     late: u64,
+    /// A's own count of blocks lost to overload when the meter started ([`lost_blocks`]).
+    lost: u64,
+}
+
+/// [`lost_blocks`] from the next keepalive on `sub`: sent after every frame read so far on
+/// it, so it counts all that was lost before them.
+fn lost_after(sub: &Sub) -> u64 {
+    let n = sub
+        .frame(Duration::from_secs(10), |f| lost_blocks(&f.data).is_some())
+        .and_then(|f| lost_blocks(&f.data))
+        .expect("a keepalive with the stream's health");
+    sub.credit();
+    n
+}
+
+/// The blocks a daemon reports lost to overload since its stream opened: those its capture
+/// ring dropped and those a job's full queue did not take. `None` for a frame that is no
+/// keepalive or a keepalive with no stream.
+fn lost_blocks(f: &FrameData) -> Option<u64> {
+    match f {
+        FrameData::Ka(k) => k.health.audio.map(|a| a.dropped_blocks + a.lost_blocks),
+        _ => None,
+    }
 }
 
 impl Meter {
@@ -55,13 +80,15 @@ impl Meter {
         let sub = Sub::connect_with(
             p.a.context(),
             net_endpoints(&p.a).1.as_str(),
-            &[b"d/"],
+            &[b"d/", b"ka"],
             Some(&CurveClient {
                 keys: p.app.clone(),
                 server_key: p.a.server_public_key().unwrap(),
             }),
             None,
         );
+        // Counted before the meter starts, so all it can miss is in the difference.
+        let lost = lost_after(&sub);
         let m = p.ca.measurement(Command::MeasCreate { config: meter() });
         p.ca.ok(Command::MeasStart { meas: m.id });
         let late = remote(&mut p.ca).inputs[0].late_frames;
@@ -69,6 +96,7 @@ impl Meter {
             sub,
             id: m.id,
             late,
+            lost,
         }
     }
 
@@ -94,11 +122,18 @@ impl Meter {
     /// same input (started just before the meter, stopped here just after the reading)
     /// marks as never arrived, and its Leq that of the first `early` seconds (the source's
     /// noise is stationary: audio read off by the drift, or zeros for lost audio, would not
-    /// hold it). The meter rule itself: it reads all that arrived, however loaded the
-    /// machine. On a host that kept time (`exact`, [`super::time::Kept`]), what never arrived
-    /// is the source's own loss (its 2400-frame xrun where the run has one) and the blocks of
-    /// the frames that came late, at most: the count path holds its map over the loss (the
-    /// source's index jumps by the frames lost), so anything more the joiner lost.
+    /// hold it). The meter rule itself: it reads all that arrived and that the daemon does
+    /// not itself report lost to overload, however loaded the machine. A starved fan-out
+    /// lets the capture ring drop blocks, and a starved meter job's full queue lets it miss
+    /// a hand-off: the meter's time moves on unmeasured over those, while the recording's
+    /// larger queue may still take them, and the daemon counts both in its health
+    /// (`dropped_blocks`, `lost_blocks`). Its `lost_blocks` is the stream's, summed over
+    /// every job (the recording and any measurement beside the meter), so the bound is
+    /// looser than what this meter alone lost. On a host that kept time (`exact`,
+    /// [`super::time::Kept`]), what never arrived is the source's own loss (its 2400-frame
+    /// xrun where the run has one) and the blocks of the frames that came late, at most: the
+    /// count path holds its map over the loss (the source's index jumps by the frames lost),
+    /// so anything more the joiner lost.
     pub(super) fn check(
         &self,
         early: f32,
@@ -107,17 +142,20 @@ impl Meter {
         p: &mut Pair,
     ) -> ac2_proto::model::RecordingRun {
         let (leq, elapsed, measured) = self.read();
+        let lost = lost_after(&self.sub) - self.lost;
         let run = p.ca.recording(Command::RecStop);
         let late = remote(&mut p.ca).inputs[0].late_frames - self.late;
         let gap_s = run.remote_gaps.frames as f32 / FS as f32;
+        let lost_s = (lost * u64::from(BLOCK)) as f32 / FS as f32;
         eprintln!(
-            "leq {leq:.2} dB (early {early:.2}): {measured} s measured of {elapsed} s, {gap_s} s never arrived"
+            "leq {leq:.2} dB (early {early:.2}): {measured} s measured of {elapsed} s, {gap_s} s \
+             never arrived, {lost} blocks lost to overload"
         );
         assert!(elapsed > at_least, "{elapsed}");
         // A meter's second straddles a gap's edge: a block's worth of slack at most.
         assert!(
-            elapsed - measured <= gap_s + 0.1,
-            "{measured} s of {elapsed} s, {gap_s} s never arrived"
+            elapsed - measured <= gap_s + lost_s + 0.1,
+            "{measured} s of {elapsed} s, {gap_s} s never arrived, {lost} blocks lost to overload"
         );
         if exact {
             let allowed = (2400 + late * u64::from(BLOCK)) as f32 / FS as f32;

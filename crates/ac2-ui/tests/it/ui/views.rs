@@ -35,6 +35,7 @@ fn top_bar_health_meter() {
                 share: 0.14,
             }),
             lost_blocks: 0,
+            dropped_blocks: 0,
             late_handoffs: 0,
         }),
     });
@@ -115,6 +116,7 @@ fn top_bar_line_scrolls_when_narrow() {
                 share: 0.14,
             }),
             lost_blocks: 0,
+            dropped_blocks: 0,
             late_handoffs: 0,
         }),
     });

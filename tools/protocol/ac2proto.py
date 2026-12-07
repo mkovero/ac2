@@ -14,7 +14,7 @@ import zlib
 
 import msgpack
 
-PROTO_VERSION = 116
+PROTO_VERSION = 117
 MAX_HEADER_BYTES = 8192
 MAX_N = 1 << 16
 MAX_ARRAYS = 20
@@ -324,7 +324,8 @@ META = {
                                           ("jobs", ("opt", _THREAD_LOAD)),
                                           ("queue", None),
                                           ("busiest", ("opt", [("owner", None), ("share", None)])),
-                                          ("lost_blocks", None), ("late_handoffs", None)]))])],
+                                          ("lost_blocks", None), ("dropped_blocks", None),
+                                          ("late_handoffs", None)]))])],
 }
 HEADER = [
     ("v", None), ("form", None), ("kind", None), ("seq", None), ("audio_sample", None), ("stream_epoch", None),

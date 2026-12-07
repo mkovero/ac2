@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
+use crate::block::TransportCounters;
 use crate::events::BackendEvents;
 
 /// Counters the callbacks add to. Relaxed: a reader that sees one counter a block ahead of
@@ -101,16 +102,17 @@ impl LoadTotals {
     }
 }
 
-/// A reader of a stream's callback load and xrun count, for a health meter. Cheap to
-/// clone; it outlives the stream harmlessly (its numbers just stop moving).
+/// A reader of a stream's callback load, xrun count and capture-ring drops, for a health
+/// meter. Cheap to clone; it outlives the stream harmlessly (its numbers just stop moving).
 #[derive(Clone, Debug)]
 pub struct StreamHealth {
     events: Arc<BackendEvents>,
+    capture: Arc<TransportCounters>,
 }
 
 impl StreamHealth {
-    pub(crate) fn new(events: Arc<BackendEvents>) -> Self {
-        Self { events }
+    pub(crate) fn new(events: Arc<BackendEvents>, capture: Arc<TransportCounters>) -> Self {
+        Self { events, capture }
     }
 
     /// Whether `other` reads the same stream.
@@ -141,6 +143,12 @@ impl StreamHealth {
     pub fn xruns(&self) -> u64 {
         self.events.snapshot().xruns
     }
+
+    /// Capture blocks the ring dropped so far: it was full because its reader did not take
+    /// them in time. The host reports no xrun for these; the audio is gone all the same.
+    pub fn dropped_blocks(&self) -> u64 {
+        self.capture.snapshot().blocks_dropped
+    }
 }
 
 #[cfg(test)]
@@ -151,7 +159,7 @@ mod tests {
     #[test]
     fn load_is_callback_time_over_covered_period_and_peaks_are_taken_once() {
         let ev = Arc::new(BackendEvents::default());
-        let h = StreamHealth::new(Arc::clone(&ev));
+        let h = StreamHealth::new(Arc::clone(&ev), Arc::default());
         assert_eq!(h.take_peak(), None, "no callback yet");
         let t = LoadTimer::new(Arc::clone(&ev), 48_000);
         let before = h.load_totals();
@@ -176,7 +184,7 @@ mod tests {
     #[test]
     fn a_second_callback_over_the_same_time_adds_its_time_but_not_the_period() {
         let ev = Arc::new(BackendEvents::default());
-        let h = StreamHealth::new(Arc::clone(&ev));
+        let h = StreamHealth::new(Arc::clone(&ev), Arc::default());
         let a = LoadTimer::new(Arc::clone(&ev), 48_000);
         let b = LoadTimer::beside(Arc::clone(&ev), 48_000);
         let s = a.start();

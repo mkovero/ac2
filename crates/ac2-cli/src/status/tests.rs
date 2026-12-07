@@ -839,6 +839,7 @@ fn the_load_is_named_under_the_audio_and_overload_is_trouble() {
                 share,
             }),
             lost_blocks,
+            dropped_blocks: 0,
             late_handoffs: 0,
         }),
     };

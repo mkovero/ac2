@@ -326,6 +326,9 @@ fn slow_consumer_overflow_is_flagged_and_counted() {
     );
     let st = s.transport_stats();
     assert_eq!((st.blocks_dropped, st.frames_dropped), (11, 11 * 256));
+    // A health reader counts the same drops: the host reported no xrun for them.
+    let h = s.health();
+    assert_eq!((h.dropped_blocks(), h.xruns()), (11, 0));
 }
 
 #[test]

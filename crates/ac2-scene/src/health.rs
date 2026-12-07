@@ -462,6 +462,7 @@ mod tests {
                 share,
             }),
             lost_blocks: 0,
+            dropped_blocks: 0,
             late_handoffs: 0,
         }
     }
@@ -690,6 +691,7 @@ mod load_tests {
             queue: Some(0.05),
             busiest: Some(busiest),
             lost_blocks,
+            dropped_blocks: 0,
             late_handoffs,
         }
     }

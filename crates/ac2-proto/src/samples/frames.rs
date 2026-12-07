@@ -702,6 +702,7 @@ pub fn frames() -> Vec<Frame> {
                             share: 0.375,
                         }),
                         lost_blocks: 12,
+                        dropped_blocks: 5,
                         late_handoffs: 2,
                     }),
                 },

@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 116`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 117`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -3297,7 +3297,10 @@ only its own jobs, which the fan-out waits for rather than letting them lose blo
 — the stream's DSP figure — named; a share that is not a finite number wins; on a tie the
 first in that order), `lost_blocks` (u64:
 device blocks a job did not receive since the stream opened, summed over the jobs: its
-queue was full, so it saw a gap and restarted its averages), `late_handoffs` (u64:
+queue was full, so it saw a gap and restarted its averages), `dropped_blocks` (u64: capture
+blocks since the stream opened that this rig's capture ring dropped because the fan-out did
+not take them in time: the audio is gone for every consumer, each of which sees a
+discontinuity; the host reports no xrun for these), `late_handoffs` (u64:
 hand-offs since the stream opened that finished after the next one at the cadence was due:
 a slow pass, or a wake a whole cadence late). A pass's busy time counts in the span it
 falls in, so a pass longer than a span is busy in each.

@@ -376,6 +376,7 @@ mod tests {
                     share: dsp,
                 }),
                 lost_blocks: 0,
+                dropped_blocks: 0,
                 late_handoffs: 0,
             }),
         };
