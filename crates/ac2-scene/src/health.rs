@@ -67,8 +67,8 @@ pub struct HealthInputs<'a> {
     pub frames: Option<UiFrames>,
     /// Seconds since the daemon's xrun count last rose, as this UI saw it.
     pub since_xrun_s: Option<f64>,
-    /// Seconds since the daemon's lost blocks or late hand-offs last rose
-    /// ([`overload_count`]), as this UI saw it.
+    /// Seconds since the daemon's blocks lost last rose ([`overload_count`]), as this UI
+    /// saw it.
     pub since_overload_s: Option<f64>,
     /// The unit the data rate was last shown in: it changes only past [`rate_unit`]'s
     /// hysteresis.
@@ -246,10 +246,12 @@ const OWNERS: [LoadOwner; 4] = [
     LoadOwner::Queue,
 ];
 
-/// The count whose rise puts *overload* on the bar: the blocks lost under load and the late
-/// hand-offs. Xruns have their own figure.
+/// The count whose rise puts *overload* on the bar: the blocks lost under load
+/// ([`blocks_lost`]). A late hand-off is not in it: the block still reached every job, so no
+/// audio was lost, and a busy host hands blocks over late often enough that counting them
+/// would keep the warning lit. Xruns have their own figure.
 pub fn overload_count(a: &AudioHealth) -> u64 {
-    blocks_lost(a).saturating_add(a.late_handoffs)
+    blocks_lost(a)
 }
 
 /// The blocks shown as lost: the daemon's two counts summed, those a job's full queue did
@@ -882,7 +884,34 @@ mod load_tests {
             overload_text(&one, OverloadForm::Short),
             "0 xruns · 1 block lost · 1 late hand-off"
         );
-        assert_eq!(overload_count(&one), 2);
+        assert_eq!(overload_count(&one), 1, "a late hand-off loses no audio");
+    }
+
+    #[test]
+    fn late_hand_offs_alone_are_no_overload_and_a_lost_or_dropped_block_is() {
+        let base = audio(0.20, 0, 0);
+        let late = audio(0.20, 0, 40);
+        assert_eq!(
+            overload_count(&late),
+            overload_count(&base),
+            "late hand-offs rising with nothing lost do not move the count"
+        );
+        let lost = audio(0.20, 1, 40);
+        assert!(overload_count(&lost) > overload_count(&late));
+        let dropped = AudioHealth {
+            dropped_blocks: 1,
+            ..late
+        };
+        assert!(overload_count(&dropped) > overload_count(&late));
+        // With no rise, the bar shows no overload; the late hand-offs stay in the detail.
+        let l = line(&daemon(late), None);
+        assert!(!l.text().contains("overload"), "{}", l.text());
+        assert!(
+            l.detail
+                .ends_with("since audio opened: 0 xruns · 0 blocks lost · 40 late hand-offs"),
+            "{}",
+            l.detail
+        );
     }
 
     #[test]

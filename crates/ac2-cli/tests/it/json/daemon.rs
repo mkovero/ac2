@@ -151,7 +151,7 @@ async fn status_shows_the_load_and_the_overload_counts() -> R {
     let page = super::ac2(&f, &["status"]).await?.stdout;
     let rows: Vec<&str> = page
         .lines()
-        // A loaded machine hands a block over late now and then; the row is then marked.
+        // A loaded machine can drop a capture block now and then; the row is then marked.
         .map(|l| l.trim_start().trim_start_matches("! "))
         .filter(|l| l.starts_with("load ") || l.starts_with("lost "))
         .collect();

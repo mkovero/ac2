@@ -318,7 +318,10 @@ fn load_rows(i: &Input<'_>, rows: &mut Vec<Row>) {
         "{} since audio opened",
         h::overload_text(&a, h::OverloadForm::Split)
     );
-    rows.push(Row::new(["lost", &text]).trouble(h::overload_count(&a) > 0));
+    // Late hand-offs are listed but are no trouble on their own: the block still reached
+    // every job, so no audio was lost.
+    let lost = a.xruns > 0 || h::blocks_lost(&a) > 0;
+    rows.push(Row::new(["lost", &text]).trouble(lost));
 }
 
 /// The stream's clock domain, its drift, then the sample and system clocks in the

@@ -93,8 +93,7 @@ pub struct LocalHealth {
     shown: Shown,
     /// The daemon's xrun count as last seen, and when it last rose.
     xruns: Rise,
-    /// The daemon's blocks lost under load and late hand-offs ([`overload_count`]),
-    /// likewise.
+    /// The daemon's blocks lost under load ([`overload_count`]), likewise.
     overloads: Rise,
     /// The unit the data rate is shown in; kept until the rate moves well past its step.
     rate_unit: Option<RateUnit>,
@@ -320,12 +319,19 @@ mod tests {
     }
 
     #[test]
-    fn a_lost_block_or_a_late_hand_off_starts_the_overload_warning() {
+    fn a_lost_block_starts_the_overload_warning_and_a_late_hand_off_does_not() {
         let mut h = LocalHealth::new();
         let t0 = Instant::now();
         h.daemon_counts(0, Some(&audio(0, 3, 0)), t0);
         assert_eq!(h.inputs(None, None, 30.0, t0).since_overload_s, None);
-        h.daemon_counts(0, Some(&audio(0, 3, 1)), t0 + Duration::from_secs(2));
+        h.daemon_counts(0, Some(&audio(0, 3, 9)), t0 + Duration::from_secs(1));
+        assert_eq!(
+            h.inputs(None, None, 30.0, t0 + Duration::from_secs(1))
+                .since_overload_s,
+            None,
+            "late hand-offs with nothing lost are no overload"
+        );
+        h.daemon_counts(0, Some(&audio(0, 4, 9)), t0 + Duration::from_secs(2));
         let i = h.inputs(None, None, 30.0, t0 + Duration::from_secs(3));
         assert_eq!(i.since_overload_s, Some(1.0));
         let [_, until] = h.warnings_until();
