@@ -131,6 +131,11 @@ not shown to share the generator's clock (§5.2) and stage-4 found sines carry a
   pupu, measured ~8× slower, one fit per hop would be **~10–14 % of a core per spectrum**,
   ~3 % at k = 4. Measured on the `--fake-inputs` harness before deploy; k is a constant, not
   a setting, and is lowered only with that measurement.
+  *As built:* a diagonal Gauss–Newton takes **3–5 passes warm** (3 at 1 kHz, 5 at 25 Hz),
+  5–8 from a cold start, ≈ 1.5 ms per fit at 65 536 on the bench; the harness measured
+  **≈ 0.63 % of a core per spectrum** at k = 4 (bench, 96 kHz/65 536), about 5 % on pupu
+  by the 8× factor. A fit that does not converge (32 passes, ≈ 15 ms) skips the next five
+  fits, keeping such an input within ≈ 1.6× a steady sine's cost.
 - `harmonics()` takes THD+N from `ThdnAnalyzer::reading` with the same per-bin gain it builds
   for the mic curve today.
 
@@ -149,15 +154,43 @@ A figure is shown only when the evidence supports it; otherwise the row says why
     that is a reading (its power is counted, and lies beside the sine). So
     (2π δf T)²/12 ≤ c·R with c = 4 (twice the rms move R allows), δf ≤ √(48·R)/(2πT)
     (5·10⁻⁶ Hz at R = −110 dBc);
+    *as built, c = 1000* (`MOVE_RESIDUAL_FACTOR`): random-walk frequency noise on a 1 kHz
+    sine (96 kHz/65 536, 300 fits) moves between fits by a median of ~20 and a 99th
+    percentile of ~500 times what the block's residual shows, because the chirp fits the
+    slow part of the walk out of each block while the move between blocks keeps it. At
+    c = 1000 the bound is 8·10⁻⁵ Hz at −110 dBc but 0.03 Hz at −60 dBc and 0.1 Hz at about
+    −78 dBc: above that a 0.1 Hz retune passes this comparison and the **rate between fits**
+    (Chirp, below) refuses it;
   plus 10⁻¹¹ relative (arithmetic). A clock drifting within `CHIRP_MAX` is predicted, so it
   reads. Else `NotSteady { f_fit, why: FrequencyMoving }`.
 - **Consistent fits, amplitude:** within 3·√2·σ_A (σ_A = √(2σ²/N)) plus 0.01 dB, else
   `NotSteady { f_fit, why: LevelMoving }`. The margin is not a floor guarantee: a 0.01 dB ramp across one block leaves
   ≈ −63 dBc. A ramp's power lies beside the sine, where the close-in share (below) flags it.
 - **Chirp:** |ρ̂| ≤ `CHIRP_MAX` (§2.1), else `NotSteady { f_fit, why: Sweeping }`.
+  *As built:* the rate is taken **between fits**, |f₂ − f₁|/Δt ≤ `CHIRP_MAX`·f plus 3σ of
+  both: one block's own chirp is stated poorly at short N, and a harmonic's leakage into the
+  chirp column can exceed a clock's whole drift there.
 - **Off nominal:** a steady sine whose fitted f lies outside ±`START_PPM` of the generator's
   nominal (it can be found: the cold-start window is at least ±2 bins) is not the
   generator's: `OffNominal { f_fit }`.
+- **Harmonic leakage allowance (as built):** the fit is unwindowed, so a residual tone of
+  relative amplitude α at Δ bins from the sine projects onto each column through the
+  rectangular kernel; integrating by parts once, the projection is the column's value at the
+  block's ends over πΔ, divided by its mean square: δA/A ≤ α/(πΔ), frequency
+  δφ₁ ≤ 3α/(πΔ) (ends ±1, mean u² = 1/3), chirp δφ₂ ≤ 7.5α/(πΔ) (ends 2/3, mean v² = 4/45).
+  Harmonic k lies (k−1)·cycles away and Σ αₖ/(k−1) < √(2r) (Cauchy–Schwarz, r the residual
+  re the sine), so √(2r)/(π·cycles) scales all of it. The block's phase against the
+  harmonics moves where in that range the bias falls, from fit to fit: without an allowance
+  a steady 25 Hz sine with H2 and H3 at −40 dBc read *sweeping* in 67 of 83 fits
+  (65 536/96 kHz), 63 Hz in 74 of 347 (8192/48 kHz), and 20.5 Hz with H2 at 0 dBc read
+  *not the generator's* in every fit (≈ −1000 ppm). Every frequency, rate, level and
+  off-nominal bound adds this bias for both fits (the prediction's through its chirp); at
+  1 kHz on 65 536 it is ~10⁻⁶ Hz, so the gates are unchanged where many cycles fill the
+  block. A full 5×5 solve has the same bias: it is the least-squares fit's own.
+- **Fit not converging:** a peak stood in the cold-start window but the fit found no one
+  steady sine there (a stronger tone a few bins beside it) → `NotSteady { f_fit: start,
+  FrequencyMoving }`, not `NoSine`. A largest bin in the window that still rises toward the
+  bin beyond it is a skirt of a tone outside the window → `NoSine`.
 - **What the row says** (operator ruling): whenever a fit exists, the row states its
   frequency and the reason in short form — *sine at 1000.40 Hz · frequency moving* / *· level
   moving* / *· sweeping* / *· not the generator's 1000 Hz*. A bare verdict is kept only where
@@ -252,7 +285,10 @@ Cases (N = 65 536, fs = 96 kHz unless stated):
    the ±300 ppm = 4.1-bin window) → `NoSine`.
 5. Gates: amplitude step of 0.1 dB between fits → `NotSteady { f_fit ≈ 1000 Hz,
    LevelMoving }`; two equal tones 3 bins apart → `NotSteady { f_fit, FrequencyMoving or
-   LevelMoving }` with f_fit stated; 1 Hz AM at −60 dBc → close-in share > ½; 9 Hz in a
+   LevelMoving }` with f_fit stated; 1 Hz AM at −80 dBc per sideband → close-in share > ½
+  (*as built:* at −60 dBc the level swings ±0.017 dB, ±0.007 dB averaged over a 0.68 s
+  block, and two fits differ by more than the 0.01 dB amplitude gate: rightly
+  `LevelMoving`); 9 Hz in a
    65 536 block → `TooFewCycles`; ρ = 20 ppm/s → `NotSteady { f_fit, Sweeping }`. The scene
    tests assert the row text carries the fitted frequency for every `NotSteady` and
    `OffNominal`, and only the three bare verdicts carry none.
