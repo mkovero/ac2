@@ -1,6 +1,6 @@
 //! The generator's sine read from spectrum measurements on the fake rig: a `spec` frame
 //! carries its harmonics while the sine fires, from every spectrum, with whatever window
-//! can read it.
+//! can read it, and THD+N by sine fit whatever the window and the clocks.
 #![allow(clippy::unwrap_used)]
 
 use std::time::Duration;
@@ -8,7 +8,9 @@ use std::time::Duration;
 use ac2_audio::fake::{FakeDrive, FakePath};
 use ac2_audio::{FakeBackend, FakeConfig, FakeDriver};
 use ac2_proto::Command;
-use ac2_proto::frame::{FrameData, HarmonicReading, HarmonicUnreadable, SpecHarmonics};
+use ac2_proto::frame::{
+    FrameData, HarmonicReading, HarmonicUnreadable, SpecHarmonics, ThdnReading,
+};
 use ac2_proto::model::*;
 use ac2_proto::units::*;
 use ac2d::Daemon;
@@ -108,6 +110,14 @@ impl Rig {
     }
 }
 
+/// THD+N read, dB.
+fn thd_n(h: &SpecHarmonics) -> f64 {
+    match h.thd_n {
+        ThdnReading::Read { ratio, .. } => ratio.0,
+        ThdnReading::Unreadable { reason } => panic!("{reason:?}"),
+    }
+}
+
 fn fixed() -> SpecResolution {
     SpecResolution::Fixed { fft_len: FFT }
 }
@@ -129,9 +139,7 @@ fn spectra_read_the_firing_sine_and_stop_with_it() {
         harmonics,
         thd,
         thd_bound,
-        thd_n,
-        leakage,
-    } = h.reading
+    } = h.reading.clone()
     else {
         panic!("on a bin a rectangular window reads: {:?}", h.reading)
     };
@@ -143,13 +151,12 @@ fn spectra_read_the_firing_sine_and_stop_with_it() {
     );
     // A clean sine: whatever stands above the floor is the f32 samples' rounding.
     assert!(thd.is_none_or(|t| t.0 < -120.0), "{thd:?}");
-    assert!(thd_bound.0 < -120.0, "{thd_bound:?}");
-    assert!(thd_n.0 < -120.0, "{thd_n:?}");
+    assert!(thd_bound.is_some_and(|b| b.0 < -120.0), "{thd_bound:?}");
+    assert!(thd_n(&h) < -120.0, "{:?}", h.thd_n);
     assert!(
         harmonics.iter().all(|x| x.level.0 < -120.0),
         "{harmonics:?}"
     );
-    assert_eq!(leakage, None, "nothing leaks on a bin");
 
     // Spectra made while the sine fires read it from their first frames.
     let bh = r.spectrum(fixed(), Window::BlackmanHarris4);
@@ -166,34 +173,27 @@ fn spectra_read_the_firing_sine_and_stop_with_it() {
     // The frequency changes under the firing generator, to between two bins.
     r.sine(OFF_BIN, true);
     let h = r.reading(rect).expect("still a sine");
+    assert_eq!((h.f0, h.on_bin), (Hz(OFF_BIN), false));
     assert_eq!(
-        h,
-        SpecHarmonics {
-            f0: Hz(OFF_BIN),
-            on_bin: false,
-            reading: HarmonicReading::Unreadable {
-                reason: HarmonicUnreadable::RectangularOffBin
-            },
+        h.reading,
+        HarmonicReading::Unreadable {
+            reason: HarmonicUnreadable::RectangularOffBin
         }
     );
+    assert_eq!((h.band.lo_hz, h.band.hi_hz), (Hz(20.0), Hz(20_000.0)));
+    // The fit does not depend on the window: a rectangular spectrum reads THD+N between
+    // bins, to the f32 samples' rounding.
+    assert!(thd_n(&h) < -120.0, "{:?}", h.thd_n);
     let h = r.reading(bh).expect("still a sine");
     assert_eq!((h.f0, h.on_bin), (Hz(OFF_BIN), false));
-    let HarmonicReading::Read {
-        fundamental,
-        thd_n,
-        leakage,
-        ..
-    } = h.reading
-    else {
+    let HarmonicReading::Read { fundamental, .. } = h.reading else {
         panic!(
             "a Blackman-Harris window reads between bins: {:?}",
             h.reading
         )
     };
     assert!((fundamental - LEVEL).abs() < 0.01, "{fundamental}");
-    let leakage = leakage.expect("between bins the window leaks");
-    assert!(leakage.0 < -80.0, "{leakage:?}");
-    assert!(thd_n.0 < leakage.0 + 3.0, "{thd_n:?} against {leakage:?}");
+    assert!(thd_n(&h) < -120.0, "{:?}", h.thd_n);
 
     // Noise is no sine.
     r.c.arm_fire(
@@ -242,9 +242,8 @@ fn a_known_second_harmonic_is_read_at_its_level() {
         harmonics,
         thd,
         thd_bound,
-        thd_n,
         ..
-    } = h.reading
+    } = h.reading.clone()
     else {
         panic!("{:?}", h.reading)
     };
@@ -265,10 +264,136 @@ fn a_known_second_harmonic_is_read_at_its_level() {
     );
     let thd = thd.expect("a resolved harmonic");
     assert!((thd.0 - want).abs() < 0.01, "{thd:?}");
+    let thd_bound = thd_bound.expect("harmonics in the band");
     assert!(
         thd_bound.0 >= thd.0 && thd_bound.0 < want + 0.01,
         "{thd_bound:?}"
     );
-    assert!((thd_n.0 - want).abs() < 0.01, "{thd_n:?}");
+    assert!((thd_n(&h) - want).abs() < 0.01, "{:?}", h.thd_n);
+    shutdown_driving(r.h, Some(r.d));
+}
+
+/// A sine between bins through a device whose noise lies 110 dB under it in 20 Hz–20 kHz:
+/// THD+N reads that, where a window's leakage alone would read tens of dB higher. From a
+/// DAC on its own clock (50 ppm fast) the input reads the sine that much high, and THD+N
+/// still reads: the fake device's resampler for that drift leaves its own residual near
+/// −88 dBc, which bounds the figure there.
+#[test]
+fn an_unlocked_sine_through_a_quiet_device_reads_its_noise() {
+    let peak = 10f64.powf(LEVEL / 20.0);
+    // White noise of variance σ² puts (20 kHz − 20 Hz)/(fs/2) of it in the band.
+    let share = (20_000.0 - 20.0) / (f64::from(FS) / 2.0);
+    let want = -110.0;
+    let sigma = (peak * peak / 2.0 * 10f64.powf(want / 10.0) / share).sqrt();
+    for drift_ppm in [0.0, 50.0] {
+        let backend = FakeBackend::new(FakeConfig {
+            sample_rate: FS,
+            block_frames: BLOCK,
+            inputs: 2,
+            outputs: 2,
+            drive: FakeDrive::Manual,
+            drift_ppm,
+            paths: vec![FakePath {
+                noise_rms: sigma as f32,
+                ..FakePath::loopback(0, 0, LOOP_DELAY)
+            }],
+            ..FakeConfig::default()
+        })
+        .unwrap();
+        let mut r = start(&format!("harmonics-thdn-{drift_ppm}"), backend);
+        let m = r.c.measurement(Command::MeasCreate {
+            config: MeasConfig {
+                scope: MeasScope::Session,
+                name: "fifo".into(),
+                kind: MeasKind::Spectrum {
+                    config: SpectrumConfig {
+                        resolution: SpecResolution::Fixed { fft_len: 16_384 },
+                        averaging: SpecAveraging::Fifo { frames: 64 },
+                        ..SpectrumConfig::on_input(0)
+                    },
+                },
+                stimulus: None,
+            },
+        });
+        r.c.ok(Command::MeasStart { meas: m.id });
+        r.sine(OFF_BIN, true);
+        run(&mut r.d, 4.0);
+        let h = r.reading(m.id).expect("the sine");
+        let ThdnReading::Read {
+            ratio,
+            f_fit,
+            f_fit_sigma,
+            close_in,
+        } = h.thd_n
+        else {
+            panic!("{drift_ppm} ppm: {:?}", h.thd_n)
+        };
+        let off = (f_fit.0 / OFF_BIN - 1.0) * 1e6;
+        assert!((off - drift_ppm).abs() < 0.1, "{off} ppm for {drift_ppm}");
+        assert!(f_fit_sigma.0 < 1e-4, "{f_fit_sigma:?}");
+        if drift_ppm == 0.0 {
+            assert!((ratio.0 - want).abs() < 0.2, "{ratio:?} for {want}");
+            assert!(close_in < 0.01, "{close_in}");
+        } else {
+            assert!(ratio.0 < -85.0, "{ratio:?}");
+        }
+        shutdown_driving(r.h, Some(r.d));
+    }
+}
+
+/// Under an exponential average a new sine reads *settling*, then THD+N settles on the
+/// device's noise; a retune starts it over.
+#[test]
+fn slow_thdn_exponential_average_settles() {
+    let peak = 10f64.powf(LEVEL / 20.0);
+    let share = (20_000.0 - 20.0) / (f64::from(FS) / 2.0);
+    let want = -100.0;
+    let sigma = (peak * peak / 2.0 * 10f64.powf(want / 10.0) / share).sqrt();
+    let backend = FakeBackend::new(FakeConfig {
+        sample_rate: FS,
+        block_frames: BLOCK,
+        inputs: 2,
+        outputs: 2,
+        drive: FakeDrive::Manual,
+        paths: vec![FakePath {
+            noise_rms: sigma as f32,
+            ..FakePath::loopback(0, 0, LOOP_DELAY)
+        }],
+        ..FakeConfig::default()
+    })
+    .unwrap();
+    let mut r = start("harmonics-thdn-exp", backend);
+    let m = r.c.measurement(Command::MeasCreate {
+        config: MeasConfig {
+            scope: MeasScope::Session,
+            name: "exponential".into(),
+            kind: MeasKind::Spectrum {
+                config: SpectrumConfig {
+                    resolution: SpecResolution::Fixed { fft_len: 16_384 },
+                    averaging: SpecAveraging::Exponential {
+                        time_constant: Seconds(2.0),
+                    },
+                    ..SpectrumConfig::on_input(0)
+                },
+            },
+            stimulus: None,
+        },
+    });
+    r.c.ok(Command::MeasStart { meas: m.id });
+    run(&mut r.d, 1.0);
+    for f in [OFF_BIN, 1234.5] {
+        r.sine(f, true);
+        let h = r.reading(m.id).expect("the sine");
+        // A second in: the 2 s average has not turned over.
+        assert_eq!(h.reading, HarmonicReading::Settling, "{f}");
+        run(&mut r.d, 9.0);
+        let h = r.reading(m.id).expect("the sine");
+        assert!(
+            matches!(h.reading, HarmonicReading::Read { .. }),
+            "{f}: {:?}",
+            h.reading
+        );
+        assert!((thd_n(&h) - want).abs() < 0.2, "{f}: {:?}", h.thd_n);
+    }
     shutdown_driving(r.h, Some(r.d));
 }

@@ -553,8 +553,8 @@ struct Output {
     /// its peak (level × crest) within the output limit, as a new source must.
     level: Option<(LevelControl, f64)>,
     source: Option<SourceKey>,
-    /// The firing sine the spectrum jobs were last told (Hz).
-    tone: Option<f64>,
+    /// The firing sine the spectrum jobs were last told.
+    tone: Option<crate::jobs::SineTone>,
 }
 
 /// The rig's persistent settings, its meters and the cue senders they drive.

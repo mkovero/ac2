@@ -253,11 +253,22 @@ pub(crate) enum JobCmd {
     /// The input's calibration or mic curve changed (on the measurement input of a
     /// transfer function only the curve matters).
     Cal(Box<crate::calstore::InputCal>),
-    /// The sine the generator fires (Hz), or that it fires none: a spectrum reads its
-    /// harmonics.
-    Tone(Option<f64>),
+    /// The sine the generator fires, or that it fires none: a spectrum reads its
+    /// harmonics and THD+N.
+    Tone(Option<SineTone>),
     /// The clocks between the rigs of a cross-rig transfer function, judged anew.
     Clocks(cross_rig::ClockGate),
+}
+
+/// A sine the generator fires, as a spectrum job needs it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SineTone {
+    /// Its frequency, Hz.
+    pub(crate) hz: f64,
+    /// Samples from the generator's change to an input carrying it (the round trip the
+    /// stream states, or a quarter second when it states none): until then the input
+    /// holds the old sine.
+    pub(crate) latency: u64,
 }
 
 /// A measurement's new display smoothing, by kind.

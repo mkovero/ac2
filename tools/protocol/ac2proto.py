@@ -14,7 +14,7 @@ import zlib
 
 import msgpack
 
-PROTO_VERSION = 117
+PROTO_VERSION = 118
 MAX_HEADER_BYTES = 8192
 MAX_N = 1 << 16
 MAX_ARRAYS = 20
@@ -248,8 +248,18 @@ _POSITION = [("level", None), ("peak", None)]
 _HARMONIC_READING = ("tagged", {
     "read": [("fundamental", None),
              ("harmonics", ("list", [("order", None), ("level", None), ("floor", None), ("resolved", None)])),
-             ("thd", None), ("thd_bound", None), ("thd_n", None), ("leakage", None)],
+             ("thd", None), ("thd_bound", None)],
+    "settling": [],
     "unreadable": [("reason", None)],
+})
+# THD+N by sine fit, beside the harmonics: readable or not on its own.
+_THDN_READING = ("tagged", {
+    "read": [("ratio", None), ("f_fit", None), ("f_fit_sigma", None), ("close_in", None)],
+    "unreadable": [("reason", ("tagged", {
+        "not_steady": [("f_fit", None), ("why", None)],
+        "off_nominal": [("f_fit", None)],
+        "settling": [], "no_sine": [], "too_few_cycles": [], "out_of_band": [],
+    }))],
 })
 _PEAK = [("level", None), ("judgement", None)]
 # A block's sample index with its capture time on system time, and the capture's breaks so far.
@@ -265,7 +275,8 @@ _METER_FACE = ("tagged", {"dbfs": [], "dbu": [("full_scale", None)], "db_spl": [
 _REMOTE_LEVELS = [("channel", None),
                   ("state", ("tagged", {"live": [("reads", None), ("face", _METER_FACE)],
                                          "absent": [("reason", None)]}))]
-_HARMONICS = ("opt", [("f0", None), ("on_bin", None), ("reading", _HARMONIC_READING)])
+_HARMONICS = ("opt", [("f0", None), ("on_bin", None), ("band", [("lo_hz", None), ("hi_hz", None)]),
+                      ("reading", _HARMONIC_READING), ("thd_n", _THDN_READING)])
 _GONIO_PAIR = [("left", None), ("right", None), ("gain_dbfs", None)]
 META = {
     "tf": [("delay", None), ("nudged", None), ("smoothing", ("opt", _SMOOTHING)), ("mic_curve", None),

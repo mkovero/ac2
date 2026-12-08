@@ -150,7 +150,7 @@ impl Control {
                 )
                 .map_err(invalid)?;
                 // A job made while a sine fires reads it from its first frame.
-                a.set_tone(super::generator::firing_sine(&self.store.state().generator));
+                a.set_tone(super::generator::firing_tone(self.store.state()));
                 (Box::new(a), Some(jobs::spectrum::grid(config, fs)))
             }
             MeasKind::Rta { config } => {

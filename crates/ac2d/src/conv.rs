@@ -95,26 +95,25 @@ fn harmonic_ratio_db(r: f64) -> ac2_proto::units::Db {
 
 /// The reading of the sine at `f0` as the frame carries it. `on_bin` is told apart from
 /// the reading because a sine that cannot be read is on a bin or not all the same;
-/// `sensitivity_db` takes the fundamental from dBFS to the frame's scale.
+/// `reading` is `None` while the averaged spectrum still holds the sine before; `band` is
+/// where THD and THD+N were summed; `sensitivity_db` takes the fundamental from dBFS to
+/// the frame's scale.
 pub(crate) fn spec_harmonics(
     f0: f64,
     on_bin: bool,
-    reading: Result<core::harmonics::Harmonics, core::harmonics::Unreadable>,
+    band: (f64, f64),
+    reading: Option<Result<core::harmonics::Harmonics, core::harmonics::Unreadable>>,
+    thd_n: Result<core::thdn::Thdn, core::thdn::ThdnUnreadable>,
     sensitivity_db: f64,
 ) -> ac2_proto::frame::SpecHarmonics {
     use ac2_proto::frame::{HarmonicLevel, HarmonicReading, SpecHarmonics};
     let reading = match reading {
-        Ok(h) => HarmonicReading::Read {
+        None => HarmonicReading::Settling,
+        Some(Ok(h)) => HarmonicReading::Read {
             fundamental: core::spectrum::power_dbfs(h.fundamental) + sensitivity_db,
-            thd: h
-                .harmonics
-                .iter()
-                .any(|x| x.resolved)
-                .then(|| harmonic_ratio_db(h.thd)),
-            thd_bound: harmonic_ratio_db(h.thd_bound),
-            thd_n: harmonic_ratio_db(h.thd_n),
-            // On a bin the window leaks nothing: there is no limit to state.
-            leakage: (!h.on_bin).then(|| harmonic_ratio_db(h.leakage)),
+            // A resolved harmonic in the band adds a power above zero.
+            thd: (h.thd > 0.0).then(|| harmonic_ratio_db(h.thd)),
+            thd_bound: h.thd_bound.map(harmonic_ratio_db),
             harmonics: h
                 .harmonics
                 .iter()
@@ -126,15 +125,53 @@ pub(crate) fn spec_harmonics(
                 })
                 .collect(),
         },
-        Err(u) => HarmonicReading::Unreadable {
+        Some(Err(u)) => HarmonicReading::Unreadable {
             reason: harmonic_unreadable(u),
         },
     };
     SpecHarmonics {
         f0: ac2_proto::units::Hz(f0),
         on_bin,
+        band: pm::FreqRange {
+            lo_hz: ac2_proto::units::Hz(band.0),
+            hi_hz: ac2_proto::units::Hz(band.1),
+        },
         reading,
+        thd_n: thdn_reading(thd_n),
     }
+}
+
+/// THD+N by sine fit as the frame carries it.
+pub(crate) fn thdn_reading(
+    r: Result<core::thdn::Thdn, core::thdn::ThdnUnreadable>,
+) -> ac2_proto::frame::ThdnReading {
+    use ac2_proto::frame::{ThdnReading, ThdnUnreadable as W, Unsteady as WU};
+    use ac2_proto::units::Hz;
+    use core::thdn::{ThdnUnreadable as U, Unsteady};
+    let reason = match r {
+        Ok(t) => {
+            return ThdnReading::Read {
+                ratio: harmonic_ratio_db(t.ratio),
+                f_fit: Hz(t.f_fit),
+                f_fit_sigma: Hz(t.f_fit_sigma),
+                close_in: t.close_in,
+            };
+        }
+        Err(U::NotSteady { f_fit, why }) => W::NotSteady {
+            f_fit: Hz(f_fit),
+            why: match why {
+                Unsteady::FrequencyMoving => WU::FrequencyMoving,
+                Unsteady::LevelMoving => WU::LevelMoving,
+                Unsteady::Sweeping => WU::Sweeping,
+            },
+        },
+        Err(U::OffNominal { f_fit }) => W::OffNominal { f_fit: Hz(f_fit) },
+        Err(U::Settling) => W::Settling,
+        Err(U::NoSine) => W::NoSine,
+        Err(U::TooFewCycles) => W::TooFewCycles,
+        Err(U::OutOfBand) => W::OutOfBand,
+    };
+    ThdnReading::Unreadable { reason }
 }
 
 pub(crate) fn spec_level(l: pm::SpecLevel) -> core::spectrum::SpectrumLevel {

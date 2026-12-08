@@ -141,6 +141,7 @@ fn build_scene(
     let mut unit_tip = None;
     let mut legend = None;
     let mut plates = Vec::new();
+    let mut harmonics_note = None;
     let mut legend_hits = Vec::new();
     let mut dynamics_cells = Vec::new();
     let mut plot_px = None;
@@ -229,6 +230,7 @@ fn build_scene(
         PaneKind::Spectrum if view.shows_spectrograph() => {
             let s = scenes::spectrograph(st, id, theme, vp, now);
             plates = s.plates();
+            harmonics_note = s.harmonics_note.clone();
             legend = s.legend_box.clone();
             legend_hits = s.legend_hits.clone();
             (
@@ -247,6 +249,7 @@ fn build_scene(
         PaneKind::Spectrum => {
             let s = scenes::spectrum(st, id, theme, vp, now);
             plates = s.plates();
+            harmonics_note = s.harmonics_note();
             legend = s.legend_box.clone();
             legend_hits = s.legend_hits;
             let r = s.unit_rect;
@@ -342,6 +345,7 @@ fn build_scene(
             unit_tip,
             legend,
             plates,
+            harmonics_note,
             legend_hits,
             dynamics_cells,
         },

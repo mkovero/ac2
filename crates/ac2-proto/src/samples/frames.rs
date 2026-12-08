@@ -11,8 +11,8 @@ use crate::frame::{
     OperandStatus, PairLevels, PreviewLevelsFrame, PreviewLevelsMeta, ProtectionFlags,
     RemoteLevelState, RemoteLevels, RtaFrame, RtaMeta, SourceLevelsFrame, SourceLevelsMeta,
     SourceLoudness, SpecBand, SpecBands, SpecFrame, SpecHarmonics, SpecMeta, SplFrame, SplMeta,
-    StreamLevelsFrame, StreamLevelsMeta, TfFrame, TfMeta, ThreadLoad, TimingMeta, TimingWindow,
-    ValidityMask,
+    StreamLevelsFrame, StreamLevelsMeta, TfFrame, TfMeta, ThdnReading, ThreadLoad, TimingMeta,
+    TimingWindow, ValidityMask,
 };
 use crate::grid::GridDef;
 use crate::model::*;
@@ -363,6 +363,10 @@ pub fn frames() -> Vec<Frame> {
                     harmonics: Some(Box::new(SpecHarmonics {
                         f0: Hz(1000.0),
                         on_bin: false,
+                        band: crate::model::FreqRange {
+                            lo_hz: Hz(20.0),
+                            hi_hz: Hz(20_000.0),
+                        },
                         reading: HarmonicReading::Read {
                             fundamental: -12.5,
                             harmonics: vec![
@@ -380,9 +384,13 @@ pub fn frames() -> Vec<Frame> {
                                 },
                             ],
                             thd: Some(Db(-80.25)),
-                            thd_bound: Db(-80.0),
-                            thd_n: Db(-74.5),
-                            leakage: Some(Db(-98.0)),
+                            thd_bound: Some(Db(-80.0)),
+                        },
+                        thd_n: ThdnReading::Read {
+                            ratio: Db(-74.5),
+                            f_fit: Hz(1000.25),
+                            f_fit_sigma: Hz(0.5e-6),
+                            close_in: 0.125,
                         },
                     })),
                 },

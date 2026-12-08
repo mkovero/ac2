@@ -28,6 +28,7 @@ pub(super) fn plates_mouse(
     let cached = app.scenes.get(&id);
     let plates = cached.map(|c| c.plates.clone()).unwrap_or_default();
     let legend = cached.and_then(|c| c.legend.clone());
+    let note = cached.and_then(|c| c.harmonics_note.clone());
     let origin = plot_rect.min.to_vec2();
     let screen = |r: ac2_scene::primitives::Rect| {
         egui::Rect::from_min_size(egui::pos2(r.x, r.y) + origin, egui::vec2(r.w, r.h))
@@ -162,7 +163,12 @@ pub(super) fn plates_mouse(
     } else {
         egui::CursorIcon::Grab
     });
-    resp.clone().on_hover_text(ac2_scene::plate::hint(over));
+    let hint = ac2_scene::plate::hint(over);
+    resp.clone()
+        .on_hover_text(match note.filter(|_| over.kind == PlateKind::Harmonics) {
+            Some(note) => format!("{note}\n{hint}"),
+            None => hint,
+        });
     let Some(b) = legend.filter(|_| over.kind == PlateKind::Legend) else {
         return LegendTook::Pointer;
     };

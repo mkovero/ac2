@@ -48,8 +48,9 @@ fn a_fired_sine_shows_the_harmonics_plate_until_it_stops() -> R {
         band: None,
         outputs: vec![0],
     })?;
+    // A new sine settles first: the plate keeps its rows, without values, meanwhile.
     d.until("the sine read on the plate", |s| {
-        plate(s, p).is_some_and(|t| t.lines().any(|l| l.starts_with("H1  ")))
+        plate(s, p).is_some_and(|t| t.lines().any(|l| l.starts_with("H1  ") && l != "H1  —"))
     })?;
     let text = plate(&d.st, p).unwrap_or_default();
     assert!(text.starts_with("sine 1500 Hz · on bin\n"), "{text}");
@@ -123,8 +124,9 @@ fn a_sine_chosen_at_the_first_arm_is_fired_on_a_bin_of_the_running_spectrum() ->
             .map(|s| s.signal)
             == Some(Signal::Sine { freq: Hz(bin) })
     })?;
+    // A new sine settles first: the plate keeps its rows, without values, meanwhile.
     d.until("the sine read on the plate", |s| {
-        plate(s, p).is_some_and(|t| t.lines().any(|l| l.starts_with("H1  ")))
+        plate(s, p).is_some_and(|t| t.lines().any(|l| l.starts_with("H1  ") && l != "H1  —"))
     })?;
     let text = plate(&d.st, p).unwrap_or_default();
     let head = format!("sine {} · on bin\n", ac2_scene::format::freq_exact(bin));

@@ -1,13 +1,16 @@
 //! The harmonics plate: what a live spectrum reads of the generator's sine — the
-//! fundamental, each harmonic re it, THD and THD+N — and the marks of those harmonics on
-//! the curve. Orders are named and coloured, and ratios written, as the sweep's distortion
+//! fundamental, each harmonic re it, THD and THD+N in their band — and the marks of those
+//! harmonics on the curve. Orders are named and coloured, and ratios written, as the sweep's distortion
 //! view has them ([`crate::distortion`]).
 
 use super::*;
 use crate::distortion::{Reading, order_color, order_name, percent_text, reading_text};
 use crate::plate::{Metrics, PlateBox, PlateKind, PlatePlace};
 use crate::view::DistortionUnit;
-use ac2_proto::frame::{HarmonicLevel, HarmonicReading, HarmonicUnreadable, SpecHarmonics};
+use ac2_proto::frame::{
+    HarmonicLevel, HarmonicReading, HarmonicUnreadable, SpecHarmonics, ThdnReading, ThdnUnreadable,
+    Unsteady,
+};
 
 /// The lowest ratio the plate writes, dB re the fundamental. A sample path of 24-bit
 /// mantissas rounds near −144 dB re full scale and the longest FFT spreads that over
@@ -16,10 +19,10 @@ use ac2_proto::frame::{HarmonicLevel, HarmonicReading, HarmonicUnreadable, SpecH
 /// arithmetic found nothing, and reads as below this limit.
 pub const RATIO_DB_MIN: f64 = -200.0;
 
-/// THD+N reads as the window's while the off-bin sine's own leakage is within this of
-/// it, dB: 10 dB under the total the leakage adds 0.4 dB to it; nearer, the figure is more
-/// the window's than the device's.
-pub const LEAKAGE_MARGIN_DB: f64 = 10.0;
+/// THD+N reads as *mostly beside the sine* when more than this share of the residual lies
+/// within ±4 bins of it: wander or modulation of the sine itself, which the figure counts
+/// but distortion and broadband noise do not explain.
+pub const CLOSE_IN_SHARE: f64 = 0.5;
 
 /// One live curve's reading of the sine as listed and marked.
 #[derive(Clone, Debug, PartialEq)]
@@ -31,6 +34,8 @@ pub struct SpectrumHarmonics {
     /// The fundamental and each resolved harmonic where it is on the curve; empty at
     /// *traces only* and without a level axis.
     pub marks: Vec<HarmonicMark>,
+    /// What the fit found of the sine, for the plate's hover; `None` without a fit.
+    pub note: Option<String>,
 }
 
 /// A row of the plate.
@@ -126,76 +131,201 @@ fn limit_of(h: &HarmonicLevel) -> f64 {
     h.level.0.max(h.floor.0)
 }
 
-/// The plate's rows for one curve's reading `h`, its fundamental in `scale`; `top_hz`
-/// is the spectrum's highest frequency.
-pub fn rows(h: &SpecHarmonics, scale: LevelScale, top_hz: f64) -> Vec<HarmonicRow> {
-    let (fundamental, harmonics, thd, thd_bound, thd_n, leakage) = match &h.reading {
-        HarmonicReading::Unreadable { reason } => {
-            // The rows a reading of this sine has, each at its place without a value: a
-            // sine that is read in one frame and not in the next must not fold the plate
-            // away under the eye. A reading lists the harmonics the spectrum reaches.
-            let mut out = vec![row(format!(
-                "sine {} · {}",
-                format::freq_exact(h.f0.0),
-                unreadable_text(*reason)
-            ))];
-            out.push(absent(&order_name(1), Some(1)));
-            out.extend(
-                (2..=MAX_ORDER)
-                    .take_while(|&k| f64::from(k) * h.f0.0 < top_hz)
-                    .map(|k| absent(&order_name(k), Some(k))),
-            );
-            out.push(absent("THD", None));
-            out.push(absent("THD+N", None));
-            return out;
+/// `20 Hz–20 kHz`: the band THD and THD+N are summed in.
+pub fn band_text(h: &SpecHarmonics) -> String {
+    format!(
+        "{}–{}",
+        format::freq_edge(h.band.lo_hz.0),
+        format::freq_edge(h.band.hi_hz.0)
+    )
+}
+
+/// A fitted frequency, to the hundredth of a hertz: `1000.40 Hz`.
+fn fitted(hz: f64) -> String {
+    format!("{} Hz", format::fixed(hz, 2))
+}
+
+/// The THD row of a reading, in `band`.
+fn thd_row(thd: Option<f64>, bound: Option<f64>, band: &str) -> HarmonicRow {
+    match (thd, bound) {
+        (Some(thd), _) => row(format!("THD  {}  ({band})", ratio_both(thd))),
+        (None, Some(bound)) => row(format!("THD  {}  ({band})", ratio_text(bound, true))),
+        (None, None) => HarmonicRow {
+            text: format!("THD  {} · no harmonic in band", format::NO_VALUE),
+            order: None,
+            absent: true,
+        },
+    }
+}
+
+/// The THD+N row: the fit's figure in `band`, or why there is none.
+pub fn thdn_row(h: &SpecHarmonics, band: &str) -> HarmonicRow {
+    let why = match h.thd_n {
+        ThdnReading::Read {
+            ratio, close_in, ..
+        } => {
+            let beside = if close_in > CLOSE_IN_SHARE {
+                " · mostly beside the sine"
+            } else {
+                ""
+            };
+            return row(format!("THD+N  {}  ({band}){beside}", ratio_both(ratio.0)));
         }
+        ThdnReading::Unreadable { reason } => match reason {
+            ThdnUnreadable::NotSteady { f_fit, why } => format!(
+                "sine at {} · {}",
+                fitted(f_fit.0),
+                match why {
+                    Unsteady::FrequencyMoving => "frequency moving",
+                    Unsteady::LevelMoving => "level moving",
+                    Unsteady::Sweeping => "sweeping",
+                }
+            ),
+            ThdnUnreadable::OffNominal { f_fit } => format!(
+                "sine at {} · not the generator's {}",
+                fitted(f_fit.0),
+                format::freq_exact(h.f0.0)
+            ),
+            ThdnUnreadable::Settling => "settling".to_owned(),
+            ThdnUnreadable::NoSine => {
+                format!("no {} sine on this input", format::freq_exact(h.f0.0))
+            }
+            ThdnUnreadable::TooFewCycles => "fundamental too low for this FFT length".to_owned(),
+            ThdnUnreadable::OutOfBand => format!("sine outside {band}"),
+        },
+    };
+    HarmonicRow {
+        text: format!("THD+N  {} · {why}", format::NO_VALUE),
+        order: None,
+        absent: true,
+    }
+}
+
+/// What the fit found of the sine, for the hover: where it is, its offset from the
+/// generator's frequency when that exceeds three times its own spread (a smaller offset
+/// says nothing), and the share of the residual beside it. `None` without a fitted sine.
+pub fn fit_note(h: &SpecHarmonics) -> Option<String> {
+    let (f, sigma, close_in) = match h.thd_n {
+        ThdnReading::Read {
+            f_fit,
+            f_fit_sigma,
+            close_in,
+            ..
+        } => (f_fit.0, Some(f_fit_sigma.0), Some(close_in)),
+        ThdnReading::Unreadable {
+            reason: ThdnUnreadable::NotSteady { f_fit, .. } | ThdnUnreadable::OffNominal { f_fit },
+        } => (f_fit.0, None, None),
+        ThdnReading::Unreadable { .. } => return None,
+    };
+    let mut out = format!("sine fitted at {} Hz", format::fixed(f, 4));
+    let off = f - h.f0.0;
+    // Without a stated spread (a sine that did not hold still) the offset is told as
+    // found: the row already says the reading is not settled.
+    if sigma.is_none_or(|s| off.abs() > 3.0 * s) {
+        let ppm = off / h.f0.0 * 1e6;
+        let decimals = if ppm.abs() >= 1.0 { 1 } else { 3 };
+        out.push_str(&format!(
+            " · {} ppm from {}",
+            format::signed(ppm, decimals),
+            format::freq_exact(h.f0.0)
+        ));
+    }
+    if let Some(c) = close_in {
+        out.push_str(&format!(
+            " · {} % of the residual beside the sine",
+            format::fixed(100.0 * c, 0)
+        ));
+    }
+    Some(out)
+}
+
+/// The hover note of every curve's fit, each named when there are several.
+pub fn fit_notes(list: &[SpectrumHarmonics]) -> Option<String> {
+    let several = list.len() > 1;
+    let lines: Vec<String> = list
+        .iter()
+        .filter_map(|h| {
+            let n = h.note.as_ref()?;
+            Some(if several {
+                format!("{}: {n}", h.name)
+            } else {
+                n.clone()
+            })
+        })
+        .collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// The rows a reading of the sine has, each at its place without a value, under `head`:
+/// a sine that is read in one frame and not in the next must not fold the plate away
+/// under the eye. A reading lists the harmonics the spectrum reaches.
+fn placeholder(h: &SpecHarmonics, head: &str, top_hz: f64, thd: HarmonicRow) -> Vec<HarmonicRow> {
+    let mut out = vec![row(format!("sine {} · {head}", format::freq_exact(h.f0.0)))];
+    out.push(absent(&order_name(1), Some(1)));
+    out.extend(
+        (2..=MAX_ORDER)
+            .take_while(|&k| f64::from(k) * h.f0.0 < top_hz)
+            .map(|k| absent(&order_name(k), Some(k))),
+    );
+    out.push(thd);
+    out
+}
+
+/// The plate's rows for one curve's reading `h`, its fundamental in `scale`; `top_hz`
+/// is the spectrum's highest frequency. THD+N is read apart from the harmonics, so its
+/// row stands whatever they read.
+pub fn rows(h: &SpecHarmonics, scale: LevelScale, top_hz: f64) -> Vec<HarmonicRow> {
+    let band = band_text(h);
+    let mut out = match &h.reading {
+        HarmonicReading::Unreadable { reason } => {
+            placeholder(h, unreadable_text(*reason), top_hz, absent("THD", None))
+        }
+        HarmonicReading::Settling => placeholder(
+            h,
+            "settling",
+            top_hz,
+            HarmonicRow {
+                text: format!("THD  {} · settling", format::NO_VALUE),
+                order: None,
+                absent: true,
+            },
+        ),
         HarmonicReading::Read {
             fundamental,
             harmonics,
             thd,
             thd_bound,
-            thd_n,
-            leakage,
-        } => (*fundamental, harmonics, *thd, *thd_bound, *thd_n, *leakage),
+        } => {
+            let mut out = vec![row(sine_line(h))];
+            // The fundamental as the spectrum's cursor reads a tone there.
+            out.push(HarmonicRow {
+                text: crate::readout::row(&[
+                    order_name(1),
+                    level_text(*fundamental, scale, Quantity::Tone),
+                ]),
+                order: Some(1),
+                absent: false,
+            });
+            // A row per order, each at its own place whether it is resolved or not: a
+            // harmonic that dips under its floor and comes back must not move the rows the
+            // eye is on. An unresolved one is below its own floor.
+            for k in harmonics {
+                let text = if k.resolved {
+                    ratio_text(k.level.0, false)
+                } else {
+                    ratio_text(limit_of(k), true)
+                };
+                out.push(HarmonicRow {
+                    text: format!("{}  {text}", order_name(k.order)),
+                    order: Some(k.order),
+                    absent: false,
+                });
+            }
+            out.push(thd_row(thd.map(|t| t.0), thd_bound.map(|b| b.0), &band));
+            out
+        }
     };
-    let mut out = vec![row(sine_line(h))];
-    // The fundamental as the spectrum's cursor reads a tone there.
-    out.push(HarmonicRow {
-        text: crate::readout::row(&[
-            order_name(1),
-            level_text(fundamental, scale, Quantity::Tone),
-        ]),
-        order: Some(1),
-        absent: false,
-    });
-    // A row per order, each at its own place whether it is resolved or not: a harmonic
-    // that dips under its floor and comes back must not move the rows the eye is on.
-    // An unresolved one is below its own floor.
-    for k in harmonics {
-        let text = if k.resolved {
-            ratio_text(k.level.0, false)
-        } else {
-            ratio_text(limit_of(k), true)
-        };
-        out.push(HarmonicRow {
-            text: format!("{}  {text}", order_name(k.order)),
-            order: Some(k.order),
-            absent: false,
-        });
-    }
-    out.push(row(match thd {
-        Some(thd) => format!("THD  {}", ratio_both(thd.0)),
-        None => format!("THD  {}", ratio_text(thd_bound.0, true)),
-    }));
-    out.push(row(match leakage {
-        // The window's leakage is in the figure: the device's own is below it, by how
-        // much the spectrum cannot say.
-        Some(l) if thd_n.0 - l.0 <= LEAKAGE_MARGIN_DB => format!(
-            "THD+N  {} · window leakage (sine between bins)",
-            ratio_text(thd_n.0, true)
-        ),
-        _ => format!("THD+N  {}", ratio_both(thd_n.0)),
-    }));
+    out.push(thdn_row(h, &band));
     out
 }
 
@@ -228,6 +358,7 @@ pub(crate) fn harmonics_of(
                 name,
                 rows: rows(h, t.scale, t.freqs.last().copied().unwrap_or(f64::INFINITY)),
                 marks,
+                note: fit_note(h),
             })
         })
         .collect()

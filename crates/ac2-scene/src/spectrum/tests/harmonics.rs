@@ -1,12 +1,28 @@
 use super::*;
 use crate::canvas::tests::intersects;
 use crate::plate::PlateKind;
-use crate::spectrum::harmonics::{RATIO_DB_MIN, rows};
+use crate::spectrum::harmonics::{RATIO_DB_MIN, fit_note, rows};
 use crate::spectrum::peaks::Peak;
 use ac2_proto::frame::{
     HARMONIC_DB_MIN, HarmonicLevel, HarmonicReading, HarmonicUnreadable, SpecHarmonics,
+    ThdnReading, ThdnUnreadable, Unsteady,
 };
+use ac2_proto::model::FreqRange;
 use ac2_proto::units::Db;
+
+const BAND: FreqRange = FreqRange {
+    lo_hz: Hz(20.0),
+    hi_hz: Hz(20_000.0),
+};
+
+fn thdn(ratio: f64, f_fit: f64, close_in: f64) -> ThdnReading {
+    ThdnReading::Read {
+        ratio: Db(ratio),
+        f_fit: Hz(f_fit),
+        f_fit_sigma: Hz(1e-6),
+        close_in,
+    }
+}
 
 fn harmonic(order: u8, level: f64, floor: f64, resolved: bool) -> HarmonicLevel {
     HarmonicLevel {
@@ -35,14 +51,14 @@ fn on_bin() -> SpecHarmonics {
     SpecHarmonics {
         f0: Hz(999.0234375),
         on_bin: true,
+        band: BAND,
         reading: HarmonicReading::Read {
             fundamental: -12.3,
             harmonics: orders(),
             thd: Some(Db(-95.1)),
-            thd_bound: Db(-94.9),
-            thd_n: Db(-88.0),
-            leakage: None,
+            thd_bound: Some(Db(-94.9)),
         },
+        thd_n: thdn(-88.0, 999.0234375, 0.01),
     }
 }
 
@@ -50,7 +66,11 @@ fn unreadable(reason: HarmonicUnreadable) -> SpecHarmonics {
     SpecHarmonics {
         f0: Hz(1000.0),
         on_bin: false,
+        band: BAND,
         reading: HarmonicReading::Unreadable { reason },
+        thd_n: ThdnReading::Unreadable {
+            reason: ThdnUnreadable::NoSine,
+        },
     }
 }
 
@@ -109,8 +129,8 @@ fn a_sine_on_a_bin_reads_its_harmonics_thd_and_thd_n() {
          H8  < −122.0 dB\n\
          H9  < −123.0 dB\n\
          H10  < −124.0 dB\n\
-         THD  −95.1 dB · 0.00176 %\n\
-         THD+N  −88.0 dB · 0.00398 %"
+         THD  −95.1 dB · 0.00176 %  (20 Hz–20 kHz)\n\
+         THD+N  −88.0 dB · 0.00398 %  (20 Hz–20 kHz)"
     );
 }
 
@@ -120,49 +140,131 @@ fn a_calibrated_fundamental_reads_in_db_spl() {
     assert_eq!(rows.lines().nth(1), Some("H1  −12.3 dB SPL"));
 }
 
-/// Between bins the window's own leakage is in THD+N: within 10 dB of it the row is a
-/// limit and names the window, never a figure of the device.
+/// THD+N stands apart from the harmonics: each reason it has no figure is its own row,
+/// a moving or foreign sine named where the fit found it; a residual mostly beside the
+/// sine says so.
 #[test]
-fn thd_n_between_bins_is_a_limit_while_leakage_is_in_it() {
-    let between = |thd_n: f64, leakage: f64| {
+fn thd_n_says_why_it_has_no_figure() {
+    let with = |thd_n: ThdnReading| {
         let mut h = on_bin();
         h.f0 = Hz(1000.0);
-        h.on_bin = false;
-        if let HarmonicReading::Read {
-            thd_n: n,
-            leakage: l,
-            ..
-        } = &mut h.reading
-        {
-            *n = Db(thd_n);
-            *l = Some(Db(leakage));
-        }
-        text(&h, LevelScale::Dbfs)
+        h.thd_n = thd_n;
+        rows(&h, LevelScale::Dbfs, 24_000.0)
+            .last()
+            .cloned()
+            .expect("a THD+N row")
+    };
+    let not = |reason| {
+        let r = with(ThdnReading::Unreadable { reason });
+        assert!(r.absent, "{}", r.text);
+        r.text
+    };
+    let moving = |why| ThdnUnreadable::NotSteady {
+        f_fit: Hz(1000.4),
+        why,
+    };
+    for (reason, text) in [
+        (
+            moving(Unsteady::FrequencyMoving),
+            "THD+N  — · sine at 1000.40 Hz · frequency moving",
+        ),
+        (
+            moving(Unsteady::LevelMoving),
+            "THD+N  — · sine at 1000.40 Hz · level moving",
+        ),
+        (
+            moving(Unsteady::Sweeping),
+            "THD+N  — · sine at 1000.40 Hz · sweeping",
+        ),
+        (
+            ThdnUnreadable::OffNominal { f_fit: Hz(1000.4) },
+            "THD+N  — · sine at 1000.40 Hz · not the generator's 1000 Hz",
+        ),
+        (ThdnUnreadable::Settling, "THD+N  — · settling"),
+        (
+            ThdnUnreadable::NoSine,
+            "THD+N  — · no 1000 Hz sine on this input",
+        ),
+        (
+            ThdnUnreadable::TooFewCycles,
+            "THD+N  — · fundamental too low for this FFT length",
+        ),
+        (
+            ThdnUnreadable::OutOfBand,
+            "THD+N  — · sine outside 20 Hz–20 kHz",
+        ),
+    ] {
+        assert_eq!(not(reason), text);
+    }
+    let r = with(thdn(-70.0, 1000.0, 0.8));
+    assert_eq!(
+        r.text,
+        "THD+N  −70.0 dB · 0.0316 %  (20 Hz–20 kHz) · mostly beside the sine"
+    );
+    assert!(!r.absent);
+}
+
+/// The band is the real one: at 32 kHz it ends at fs/2, on both rows.
+#[test]
+fn the_band_follows_the_sample_rate() {
+    let mut h = on_bin();
+    h.band.hi_hz = Hz(16_000.0);
+    let t = text(&h, LevelScale::Dbfs);
+    let last: Vec<&str> = t.lines().rev().take(2).collect();
+    assert_eq!(
+        last,
+        [
+            "THD+N  −88.0 dB · 0.00398 %  (20 Hz–16 kHz)",
+            "THD  −95.1 dB · 0.00176 %  (20 Hz–16 kHz)"
+        ]
+    );
+}
+
+/// The hover names where the fit found the sine; its offset from the generator's only
+/// beyond three times the fit's own spread; and the residual's share beside the sine.
+#[test]
+fn the_hover_tells_the_fit() {
+    let mut h = on_bin();
+    h.f0 = Hz(1000.0);
+    h.thd_n = thdn(-88.0, 1000.0 + 2e-6, 0.034);
+    assert_eq!(
+        fit_note(&h).as_deref(),
+        Some("sine fitted at 1000.0000 Hz · 3 % of the residual beside the sine")
+    );
+    h.thd_n = thdn(-88.0, 1000.0123, 0.034);
+    assert_eq!(
+        fit_note(&h).as_deref(),
+        Some(
+            "sine fitted at 1000.0123 Hz · +12.3 ppm from 1000 Hz · 3 % of the residual \
+             beside the sine"
+        )
+    );
+    h.thd_n = ThdnReading::Unreadable {
+        reason: ThdnUnreadable::OffNominal { f_fit: Hz(1000.4) },
     };
     assert_eq!(
-        between(-31.0, -31.2),
-        "sine 1000 Hz · between bins\n\
-         H1  −12.3 dBFS\n\
-         H2  −96.4 dB\n\
-         H3  −101.2 dB\n\
-         H4  < −118.0 dB\n\
-         H5  < −119.0 dB\n\
-         H6  < −120.0 dB\n\
-         H7  < −121.0 dB\n\
-         H8  < −122.0 dB\n\
-         H9  < −123.0 dB\n\
-         H10  < −124.0 dB\n\
-         THD  −95.1 dB · 0.00176 %\n\
-         THD+N  < −31.0 dB · window leakage (sine between bins)"
+        fit_note(&h).as_deref(),
+        Some("sine fitted at 1000.4000 Hz · +400.0 ppm from 1000 Hz")
     );
-    // A window whose leakage lies far under the noise leaves the figure the device's.
+    h.thd_n = ThdnReading::Unreadable {
+        reason: ThdnUnreadable::Settling,
+    };
+    assert_eq!(fit_note(&h), None);
+}
+
+/// Harmonics still settling keep their rows, dim; THD+N reads on its own.
+#[test]
+fn settling_harmonics_keep_their_rows() {
+    let mut h = on_bin();
+    h.reading = HarmonicReading::Settling;
+    let r = rows(&h, LevelScale::Dbfs, 24_000.0);
+    assert_eq!(r.len(), rows(&on_bin(), LevelScale::Dbfs, 24_000.0).len());
+    assert_eq!(r[0].text, "sine 999.02 Hz · settling");
+    let thd = &r[r.len() - 2];
+    assert_eq!((thd.text.as_str(), thd.absent), ("THD  — · settling", true));
     assert_eq!(
-        between(-88.0, -110.0).lines().last(),
-        Some("THD+N  −88.0 dB · 0.00398 %")
-    );
-    assert_eq!(
-        between(-88.0, -78.0).lines().last(),
-        Some("THD+N  < −88.0 dB · window leakage (sine between bins)")
+        r[r.len() - 1].text,
+        "THD+N  −88.0 dB · 0.00398 %  (20 Hz–20 kHz)"
     );
 }
 
@@ -180,7 +282,7 @@ fn no_resolved_harmonic_leaves_thd_a_limit() {
             .map(|k| harmonic(k, -121.0 - f64::from(k), -121.0 - f64::from(k), false))
             .collect();
         *thd = None;
-        *thd_bound = Db(-112.3);
+        *thd_bound = Some(Db(-112.3));
     }
     assert_eq!(
         text(&h, LevelScale::Dbfs),
@@ -195,8 +297,18 @@ fn no_resolved_harmonic_leaves_thd_a_limit() {
          H8  < −129.0 dB\n\
          H9  < −130.0 dB\n\
          H10  < −131.0 dB\n\
-         THD  < −112.3 dB\n\
-         THD+N  −88.0 dB · 0.00398 %"
+         THD  < −112.3 dB  (20 Hz–20 kHz)\n\
+         THD+N  −88.0 dB · 0.00398 %  (20 Hz–20 kHz)"
+    );
+    // With no harmonic in the band there is nothing to bound.
+    if let HarmonicReading::Read { thd_bound, .. } = &mut h.reading {
+        *thd_bound = None;
+    }
+    let r = rows(&h, LevelScale::Dbfs, 24_000.0);
+    let thd = &r[r.len() - 2];
+    assert_eq!(
+        (thd.text.as_str(), thd.absent),
+        ("THD  — · no harmonic in band", true)
     );
 }
 
@@ -246,14 +358,14 @@ fn digital_silence_reads_as_a_limit_never_as_minus_400() {
     let h = SpecHarmonics {
         f0: Hz(1000.0),
         on_bin: true,
+        band: BAND,
         reading: HarmonicReading::Read {
             fundamental: -6.0,
             harmonics: vec![harmonic(2, HARMONIC_DB_MIN, HARMONIC_DB_MIN, false)],
             thd: None,
-            thd_bound: Db(HARMONIC_DB_MIN),
-            thd_n: Db(HARMONIC_DB_MIN),
-            leakage: None,
+            thd_bound: Some(Db(HARMONIC_DB_MIN)),
         },
+        thd_n: thdn(HARMONIC_DB_MIN, 1000.0, 0.0),
     };
     assert_eq!(RATIO_DB_MIN, -200.0);
     assert_eq!(
@@ -261,8 +373,8 @@ fn digital_silence_reads_as_a_limit_never_as_minus_400() {
         "sine 1000 Hz · on bin\n\
          H1  −6.0 dBFS\n\
          H2  < −200.0 dB\n\
-         THD  < −200.0 dB\n\
-         THD+N  < −200.0 dB"
+         THD  < −200.0 dB  (20 Hz–20 kHz)\n\
+         THD+N  < −200.0 dB  (20 Hz–20 kHz)"
     );
 }
 
@@ -272,7 +384,7 @@ fn digital_silence_reads_as_a_limit_never_as_minus_400() {
 fn an_unreadable_sine_says_why_and_keeps_its_rows() {
     let why = |r| text(&unreadable(r), LevelScale::Dbfs);
     let empty = "H1  —\nH2  —\nH3  —\nH4  —\nH5  —\nH6  —\nH7  —\nH8  —\nH9  —\nH10  —\n\
-                 THD  —\nTHD+N  —";
+                 THD  —\nTHD+N  — · no 1000 Hz sine on this input";
     for (reason, text) in [
         (
             HarmonicUnreadable::RectangularOffBin,
@@ -312,7 +424,13 @@ fn an_unreadable_sine_says_why_and_keeps_its_rows() {
     let texts: Vec<&str> = low.iter().map(|r| r.text.as_str()).collect();
     assert_eq!(
         texts[1..],
-        ["H1  —", "H2  —", "H3  —", "THD  —", "THD+N  —"]
+        [
+            "H1  —",
+            "H2  —",
+            "H3  —",
+            "THD  —",
+            "THD+N  — · no 1000 Hz sine on this input"
+        ]
     );
 }
 
@@ -495,7 +613,7 @@ fn a_dragged_plate_stays_where_it_was_dropped() {
     let row = s.scene.layers[2]
         .labels
         .iter()
-        .find(|l| l.text == "THD  −95.1 dB · 0.00176 %")
+        .find(|l| l.text == "THD  −95.1 dB · 0.00176 %  (20 Hz–20 kHz)")
         .expect("row drawn");
     assert_eq!(row.size, 1.5 * Theme::dark().small_font_size);
     assert_eq!(s.harmonics[0].marks, auto.harmonics[0].marks);

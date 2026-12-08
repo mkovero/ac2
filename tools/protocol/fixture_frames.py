@@ -362,6 +362,7 @@ def frames():
                 "harmonics": {
                     "f0": 1000.0,
                     "on_bin": False,
+                    "band": {"lo_hz": 20.0, "hi_hz": 20000.0},
                     "reading": {
                         "type": "read",
                         "fundamental": -12.5,
@@ -371,8 +372,13 @@ def frames():
                         ],
                         "thd": -80.25,
                         "thd_bound": -80.0,
-                        "thd_n": -74.5,
-                        "leakage": -98.0,
+                    },
+                    "thd_n": {
+                        "type": "read",
+                        "ratio": -74.5,
+                        "f_fit": 1000.25,
+                        "f_fit_sigma": 0.5e-6,
+                        "close_in": 0.125,
                     },
                 },
             },

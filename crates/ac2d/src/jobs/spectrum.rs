@@ -19,6 +19,7 @@ use ac2_core::harmonics::{is_on_bin, read_harmonics};
 use ac2_core::multires::{MultiResAnalyzer, MultiResConfig, MultiResLadder};
 use ac2_core::smoothing::{LinearSmoother, Smoother, SmoothingMode, TfColumns};
 use ac2_core::spectrum::{SpectrumAnalyzer, SpectrumConfig, column_max, column_mean};
+use ac2_core::thdn::band;
 use ac2_proto::frame::{
     FrameData, ProtectionFlags, SpecBand, SpecBands, SpecFrame, SpecHarmonics, SpecMeta,
 };
@@ -32,7 +33,7 @@ use ac2_proto::units::{Hz, MeasId, Rev, Seconds};
 use num_complex::Complex64;
 
 use super::{
-    Analysis, Due, Emitter, Flush, JobCmd, LevelsMeter, Pace, SmoothingChange, StampArgs,
+    Analysis, Due, Emitter, Flush, JobCmd, LevelsMeter, Pace, SineTone, SmoothingChange, StampArgs,
     channel_f64,
 };
 use crate::calstore::InputCal;
@@ -86,9 +87,9 @@ pub(crate) struct Spectrum {
     /// Samples pushed into the analysis since it started, from a multiple of `frame_hop`
     /// in device samples.
     pushed: u64,
-    /// Frequency of the sine the generator is firing, Hz: its harmonics are read from
-    /// every frame.
-    tone: Option<f64>,
+    /// The sine the generator is firing: its harmonics and THD+N are read from every
+    /// frame.
+    sine: Option<Sine>,
     /// The folded powers with the mic curve applied, for the harmonics to be read from the
     /// spectrum the frame shows.
     corrected: Vec<f64>,
@@ -130,11 +131,26 @@ struct Multi {
 }
 
 impl Engine {
-    /// Pushes samples; whether a spectrum was formed.
-    fn push(&mut self, x: &[f64]) -> bool {
+    /// Pushes samples, each frame of the FFT harmonics are read from on to the sine's
+    /// fitter; whether a spectrum was formed.
+    fn push(&mut self, x: &[f64], sine: &mut Option<Sine>) -> bool {
+        let mut frame = |ring: (&[f64], &[f64])| {
+            if let Some(s) = sine.as_mut() {
+                s.frame(ring);
+            }
+        };
         match self {
-            Engine::Fixed(e) => e.analyzer.push(x) > 0,
-            Engine::Multi(e) => e.analyzer.push(x) != 0,
+            Engine::Fixed(e) => e.analyzer.push_with(x, &mut frame) > 0,
+            Engine::Multi(e) => e.analyzer.push_with(x, &mut frame) != 0,
+        }
+    }
+
+    /// The FFT the generator's sine is read from: the one FFT, or a multi-resolution
+    /// spectrum's longest (its finest bins; the columns blend bands and hold no lobe).
+    fn finest(&self) -> &SpectrumAnalyzer {
+        match self {
+            Engine::Fixed(e) => &e.analyzer,
+            Engine::Multi(e) => e.analyzer.longest(),
         }
     }
 
@@ -327,7 +343,7 @@ impl Spectrum {
             wall: 0,
             result: None,
             fresh: false,
-            tone: None,
+            sine: None,
             corrected: Vec::new(),
         }
         .with_cal(cal))
@@ -354,14 +370,19 @@ impl Spectrum {
             }
             Engine::Multi(e) => e.analyzer.set_gain(gain_at),
         }
+        if let Some(s) = &mut self.sine {
+            s.set_cal(&cal);
+        }
         self.cal = cal;
         self.generation += 1;
     }
 
-    /// The sine the generator fires, or none. The average still holds what came before
-    /// the change; it settles as any change of the input does.
-    pub(crate) fn set_tone(&mut self, tone: Option<f64>) {
-        self.tone = tone;
+    /// The sine the generator fires, or none. The spectrum's average still holds what
+    /// came before the change and settles as any change of the input does; the harmonics
+    /// read from it say *settling* until it has turned over, and THD+N starts over.
+    pub(crate) fn set_tone(&mut self, tone: Option<SineTone>) {
+        let fresh = self.pushed == 0;
+        self.sine = tone.and_then(|t| Sine::new(t, self.engine.finest(), &self.cal, fresh));
         self.generation += 1;
     }
 
@@ -376,6 +397,9 @@ impl Spectrum {
         match &mut self.engine {
             Engine::Fixed(e) => e.analyzer.reset_average(),
             Engine::Multi(e) => e.analyzer.reset_average(),
+        }
+        if let Some(s) = &mut self.sine {
+            s.restart_input();
         }
     }
 }
@@ -410,26 +434,26 @@ impl Spectrum {
         }
     }
 
-    /// The generator's sine read from the averaged spectrum: every bin of the one FFT, or
-    /// of a multi-resolution spectrum's longest (its finest bins; the columns blend bands
-    /// and hold no lobe to sum). `None` without a sine, and before that FFT's first
-    /// spectrum.
+    /// The generator's sine: its harmonics read from the averaged spectrum of
+    /// [`Engine::finest`], its THD+N from the fitter. `None` without a sine, and before
+    /// that FFT's first spectrum.
     ///
     /// Read before the display's smoothing and level scaling. The mic curve is applied
     /// per bin first, as the frame applies it, so the fundamental reads what the frame
     /// shows for it, each harmonic carries the curve's difference between k·f0 and f0,
     /// and the distortion figures agree with the harmonics they sum.
     fn harmonics(&mut self) -> Option<Box<SpecHarmonics>> {
-        let f0 = self.tone?;
+        let sine = self.sine.as_ref()?;
+        let f0 = sine.tone.hz;
         let window = conv::window(self.cfg.window);
         let curve = self.cal.correction.is_some();
-        let analyzer = match &self.engine {
-            Engine::Fixed(e) => &e.analyzer,
-            Engine::Multi(e) => e.analyzer.longest(),
-        };
-        let spectrum = analyzer.average()?;
+        let spectrum = self.engine.finest().average()?;
         let on_bin = is_on_bin(f0, spectrum.fs(), spectrum.n());
-        let reading = if curve {
+        let thd_n = sine.thd_n();
+        let band = band(spectrum.fs());
+        let reading = if sine.harmonics_settling() {
+            None
+        } else if curve {
             // The per-bin gains hold the level scaling and the sensitivity as well, both
             // the same for every bin: divided out, the curve alone is left.
             let flat = 10f64.powf(-self.cal.sensitivity.unwrap_or(0.0) / 10.0);
@@ -453,19 +477,21 @@ impl Spectrum {
                         .map(|(f, g)| f * g * flat),
                 ),
             }
-            read_harmonics(
+            Some(read_harmonics(
                 &spectrum.with_folded(&self.corrected),
                 window,
                 f0,
                 HARMONIC_MAX_ORDER,
-            )
+            ))
         } else {
-            read_harmonics(&spectrum, window, f0, HARMONIC_MAX_ORDER)
+            Some(read_harmonics(&spectrum, window, f0, HARMONIC_MAX_ORDER))
         };
         Some(Box::new(conv::spec_harmonics(
             f0,
             on_bin,
+            band,
             reading,
+            thd_n,
             self.cal.sensitivity.unwrap_or(0.0),
         )))
     }
@@ -628,7 +654,7 @@ impl Analysis for Spectrum {
                 .frame_hop
                 .map_or(rest.len(), |f| (f - self.pushed % f) as usize)
                 .min(rest.len());
-            let framed = self.engine.push(&rest[..take]);
+            let framed = self.engine.push(&rest[..take], &mut self.sine);
             self.pushed += take as u64;
             rest = &rest[take..];
             let since = self.engine.samples_since_newest();
@@ -639,6 +665,9 @@ impl Analysis for Spectrum {
             if result && let Some(since) = since {
                 newest = Some(since + rest.len() as u64);
             }
+        }
+        if let Some(s) = &mut self.sine {
+            s.pushed(buf.len() - lead as usize);
         }
         self.buf = buf;
         if let Some(since) = newest {
@@ -753,6 +782,10 @@ impl Analysis for Spectrum {
         Some((stamp, FrameData::Spec(capture)))
     }
 }
+
+#[path = "spectrum_sine.rs"]
+mod sine;
+use sine::Sine;
 
 #[cfg(test)]
 #[path = "spectrum_tests.rs"]

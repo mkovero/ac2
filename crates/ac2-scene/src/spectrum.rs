@@ -505,6 +505,11 @@ impl SpectrumScene {
             .chain(self.harmonics_box)
             .collect()
     }
+
+    /// What the fit found of each curve's sine, for the harmonics plate's hover.
+    pub fn harmonics_note(&self) -> Option<String> {
+        harmonics::fit_notes(&self.harmonics)
+    }
 }
 
 /// The bands of the selected curve that has them, else of the first that does; `None`

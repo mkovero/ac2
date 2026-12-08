@@ -32,8 +32,8 @@ pub(super) fn describe(p: &Peer) -> String {
         Some((name, key)) => format!("{name} (network, key {})", key.fingerprint()),
     }
 }
-use crate::jobs::JobCmd;
 use crate::jobs::finder::GeneratorEdge;
+use crate::jobs::{JobCmd, SineTone};
 
 /// Starts `h` at unity gain; says whether it starts sounding (it was silent or fading out).
 pub(super) fn start_output(h: &GeneratorHandle) -> bool {
@@ -50,6 +50,23 @@ pub(super) fn firing_sine(g: &Generator) -> Option<f64> {
         Signal::Sine { freq } => Some(freq.0),
         Signal::White | Signal::Pink | Signal::PeriodicPink { .. } | Signal::Ess { .. } => None,
     }
+}
+
+/// The sine the generator is firing with the round trip a change of it takes to reach the
+/// inputs; `None` as for [`firing_sine`].
+pub(super) fn firing_tone(state: &ac2_proto::model::State) -> Option<SineTone> {
+    let hz = firing_sine(&state.generator)?;
+    let latency = state
+        .stream
+        .open
+        .as_ref()
+        .map_or(0, |o| match &o.stated_latency {
+            Some(l) => u64::from(l.input_frames) + u64::from(l.output_frames),
+            // A backend stating no frame counts: a quarter second covers any device buffering
+            // the analysis would otherwise mistake for the new sine.
+            None => u64::from(o.sample_rate_hz) / 4,
+        });
+    Some(SineTone { hz, latency })
 }
 
 impl Control {
@@ -138,7 +155,7 @@ impl Control {
     /// expiry, recovery and sweep passes: the state says firing exactly while the output
     /// sounds. Only spectrum jobs read a sine.
     pub(super) fn sync_tone(&mut self) {
-        let tone = firing_sine(&self.store.state().generator);
+        let tone = firing_tone(self.store.state());
         if tone == self.out.tone {
             return;
         }

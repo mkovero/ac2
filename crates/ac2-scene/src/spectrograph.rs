@@ -531,6 +531,8 @@ pub struct SpectrographScene {
     pub harmonic_list: Option<String>,
     /// The harmonics plate.
     pub harmonics_box: Option<crate::plate::PlateBox>,
+    /// What the fit found of the sine, for the harmonics plate's hover.
+    pub harmonics_note: Option<String>,
 }
 
 impl SpectrographScene {
@@ -868,7 +870,7 @@ pub fn spectrograph_scene(
         ),
         _ => (Vec::new(), None, None),
     };
-    let (harmonic_list, harmonics_box) = match sg {
+    let (harmonic_list, harmonics_box, harmonics_note) = match sg {
         Some(s) if message.is_none() => {
             let own: Vec<SpectrumTrace<'_>> =
                 traces.iter().filter(|t| t.key == s.key).cloned().collect();
@@ -877,12 +879,12 @@ pub fn spectrograph_scene(
                 .chain(peaks_box)
                 .chain(legend.as_ref().and_then(|l| l.b.as_ref()).map(|b| b.plate))
                 .collect();
-            let (_, list, b) = crate::spectrum::harmonics::draw(
+            let (read, list, b) = crate::spectrum::harmonics::draw(
                 &mut c, &own, &xm, None, plot, foot, &avoid, view, theme,
             );
-            (list, b)
+            (list, b, crate::spectrum::harmonics::fit_notes(&read))
         }
-        _ => (None, None),
+        _ => (None, None, None),
     };
     let own = c.into_scene(size).layers;
     if naked {
@@ -916,6 +918,7 @@ pub fn spectrograph_scene(
         peaks_box,
         harmonic_list,
         harmonics_box,
+        harmonics_note,
     }
 }
 

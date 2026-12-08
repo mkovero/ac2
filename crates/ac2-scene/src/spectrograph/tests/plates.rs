@@ -153,8 +153,15 @@ fn the_spectrograph_has_the_harmonics_plate() {
     let reading = SpecHarmonics {
         f0: ac2_proto::units::Hz(1000.0),
         on_bin: false,
+        band: ac2_proto::model::FreqRange {
+            lo_hz: ac2_proto::units::Hz(20.0),
+            hi_hz: ac2_proto::units::Hz(20_000.0),
+        },
         reading: HarmonicReading::Unreadable {
             reason: HarmonicUnreadable::RectangularOffBin,
+        },
+        thd_n: ac2_proto::frame::ThdnReading::Unreadable {
+            reason: ac2_proto::frame::ThdnUnreadable::Settling,
         },
     };
     let peaks = [crate::spectrum::peaks::Peak {
@@ -218,7 +225,7 @@ fn the_spectrograph_has_the_harmonics_plate() {
         Some(
             "sine 1000 Hz · not read: a rectangular window needs the sine on a bin\n\
              H1  —\nH2  —\nH3  —\nH4  —\nH5  —\nH6  —\nH7  —\nH8  —\nH9  —\nH10  —\n\
-             THD  —\nTHD+N  —"
+             THD  —\nTHD+N  — · settling"
         )
     );
     let b = s.harmonics_box.expect("the harmonics plate");

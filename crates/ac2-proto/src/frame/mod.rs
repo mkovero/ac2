@@ -26,6 +26,7 @@ mod decode;
 mod encode;
 mod error;
 mod flags;
+mod harmonics;
 mod levels;
 mod meta;
 mod per_frame;
@@ -47,13 +48,16 @@ pub use decode::decode_data_message;
 pub use encode::{encode_event_message, encode_frame};
 pub use error::{DecodeError, EncodeError};
 pub use flags::{ClipFlags, LeqFlags, ProtectionFlags, ValidityMask};
+pub use harmonics::{
+    HARMONIC_DB_MIN, HarmonicLevel, HarmonicReading, HarmonicUnreadable, SpecHarmonics,
+    ThdnReading, ThdnUnreadable, Unsteady,
+};
 pub use meta::{
     AudioHealth, BandLeqMeta, BandWindowState, Busiest, DaemonHealth, FrameHeader, FrameMeta,
-    GenSummary, GonioMeta, GonioPairMeta, HARMONIC_DB_MIN, HarmonicLevel, HarmonicReading,
-    HarmonicUnreadable, IrMeta, KaMeta, LeqMeta, LeqPeak, LeqRun, LevelAbsence, LevelsMark,
-    LevelsMeta, LoadOwner, LoudnessSource, LoudnessSourceMeta, MathState, MeterPair, OperandState,
-    OperandStatus, PairLevels, PreviewLevelsMeta, RemoteLevelState, RemoteLevels, RtaMeta,
-    SourceLevelsMeta, SourceLoudness, SpecBand, SpecBands, SpecHarmonics, SpecMeta, SplMeta,
+    GenSummary, GonioMeta, GonioPairMeta, IrMeta, KaMeta, LeqMeta, LeqPeak, LeqRun, LevelAbsence,
+    LevelsMark, LevelsMeta, LoadOwner, LoudnessSource, LoudnessSourceMeta, MathState, MeterPair,
+    OperandState, OperandStatus, PairLevels, PreviewLevelsMeta, RemoteLevelState, RemoteLevels,
+    RtaMeta, SourceLevelsMeta, SourceLoudness, SpecBand, SpecBands, SpecMeta, SplMeta,
     StreamLevelsMeta, TfMeta, ThreadLoad, TimingMeta, TimingWindow,
 };
 pub use schema::{ArrayDesc, ArrayName, ArrayPer, Elem, FrameKind, Unit};

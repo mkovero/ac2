@@ -159,6 +159,8 @@ pub(crate) struct CachedScene {
     /// Where the scene put its plates (the legend's among them), for moving and scaling
     /// them; the last on top.
     pub plates: Vec<ac2_scene::plate::PlateBox>,
+    /// What the fit found of the generator's sine, said on the harmonics plate's hover.
+    pub harmonics_note: Option<String>,
     /// Where the scene drew each legend row and whose curve it names: a click selects it.
     pub legend_hits: Vec<ac2_scene::legend::LegendHit>,
     /// Where a Dynamics pane's Steps view drew each cell and its step: a click picks it.

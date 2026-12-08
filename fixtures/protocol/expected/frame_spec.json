@@ -1,7 +1,7 @@
 {
  "topic": "d/5/spec",
  "header": {
-  "v": 117,
+  "v": 118,
   "kind": "spec",
   "seq": 1234,
   "audio_sample": 172800000,
@@ -85,6 +85,10 @@
     "harmonics": {
      "f0": 1000.0,
      "on_bin": false,
+     "band": {
+      "lo_hz": 20.0,
+      "hi_hz": 20000.0
+     },
      "reading": {
       "type": "read",
       "fundamental": -12.5,
@@ -103,9 +107,14 @@
        }
       ],
       "thd": -80.25,
-      "thd_bound": -80.0,
-      "thd_n": -74.5,
-      "leakage": -98.0
+      "thd_bound": -80.0
+     },
+     "thd_n": {
+      "type": "read",
+      "ratio": -74.5,
+      "f_fit": 1000.25,
+      "f_fit_sigma": 5e-07,
+      "close_in": 0.125
      }
     }
    }

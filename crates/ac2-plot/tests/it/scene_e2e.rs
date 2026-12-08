@@ -418,13 +418,21 @@ fn spectrum_harmonics_plate() {
         Some(SpecHarmonics {
             f0: Hz(1000.0),
             on_bin: true,
+            band: ac2_proto::model::FreqRange {
+                lo_hz: Hz(20.0),
+                hi_hz: Hz(20_000.0),
+            },
             reading: HarmonicReading::Read {
                 fundamental: -20.0,
                 harmonics,
                 thd: Some(Db(-29.4)),
-                thd_bound: Db(-29.3),
-                thd_n: Db(-27.1),
-                leakage: None,
+                thd_bound: Some(Db(-29.3)),
+            },
+            thd_n: ac2_proto::frame::ThdnReading::Read {
+                ratio: Db(-27.1),
+                f_fit: Hz(1000.0),
+                f_fit_sigma: Hz(1e-6),
+                close_in: 0.01,
             },
         }),
         |_, _| {},

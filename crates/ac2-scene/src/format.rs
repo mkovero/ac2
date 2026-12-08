@@ -123,6 +123,19 @@ pub fn freq_exact(hz: f64) -> String {
     format!("{} Hz", fixed(r, needed_decimals(r, 2)))
 }
 
+/// A band edge, no more decimals than it has: `20 Hz`, `16 kHz`, `22.05 kHz`.
+pub fn freq_edge(hz: f64) -> String {
+    if !hz.is_finite() || hz <= 0.0 {
+        return NO_VALUE.to_string();
+    }
+    if hz >= 1000.0 {
+        let k = hz / 1000.0;
+        format!("{} kHz", fixed(k, needed_decimals(k, 3)))
+    } else {
+        format!("{} Hz", fixed(hz, needed_decimals(hz, 2)))
+    }
+}
+
 /// A frequency named only roughly, two significant digits: `68 Hz`, `410 Hz`, `1.6 kHz`.
 /// For edges that are themselves estimates (where a resolution runs out).
 pub fn freq_rough(hz: f64) -> String {

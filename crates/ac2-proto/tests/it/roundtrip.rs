@@ -602,14 +602,18 @@ fn lf_harmonics_is_a_named_setting_that_defaults_to_standard() {
     }
 }
 
-/// A spectrum's reading of the generator's sine: `read` and `unreadable` are told apart by
-/// `type`, the reasons are named, and a distortion without a resolved harmonic or a leakage
-/// on a bin is nil, never a number standing for "none".
+/// A spectrum's reading of the generator's sine: `read`, `settling` and `unreadable` are
+/// told apart by `type`, the reasons are named, and a distortion without a resolved
+/// harmonic, or with no harmonic in the band, is nil, never a number standing for "none".
 #[test]
 fn harmonic_readings_roundtrip_by_name() {
     use std::collections::BTreeMap;
 
-    use ac2_proto::frame::{HarmonicLevel, HarmonicReading, HarmonicUnreadable, SpecHarmonics};
+    use ac2_proto::frame::{
+        HarmonicLevel, HarmonicReading, HarmonicUnreadable, SpecHarmonics, ThdnReading,
+        ThdnUnreadable, Unsteady,
+    };
+    use ac2_proto::model::FreqRange;
     use ac2_proto::units::{Db, Hz};
 
     for (reason, name) in [
@@ -639,11 +643,21 @@ fn harmonic_readings_roundtrip_by_name() {
     struct Limits {
         r#type: String,
         thd: Option<f64>,
-        leakage: Option<f64>,
+        thd_bound: Option<f64>,
     }
     let h = SpecHarmonics {
         f0: Hz(1000.0),
         on_bin: true,
+        band: FreqRange {
+            lo_hz: Hz(20.0),
+            hi_hz: Hz(20_000.0),
+        },
+        thd_n: ThdnReading::Unreadable {
+            reason: ThdnUnreadable::NotSteady {
+                f_fit: Hz(1000.4),
+                why: Unsteady::FrequencyMoving,
+            },
+        },
         reading: HarmonicReading::Read {
             fundamental: 94.0,
             harmonics: vec![HarmonicLevel {
@@ -653,9 +667,7 @@ fn harmonic_readings_roundtrip_by_name() {
                 resolved: false,
             }],
             thd: None,
-            thd_bound: Db(-131.0),
-            thd_n: Db(-110.0),
-            leakage: None,
+            thd_bound: None,
         },
     };
     let b = rmp_serde::to_vec_named(&h).expect("encode");
@@ -665,7 +677,38 @@ fn harmonic_readings_roundtrip_by_name() {
     );
     let b = rmp_serde::to_vec_named(&h.reading).expect("encode");
     let l: Limits = rmp_serde::from_slice(&b).expect("a map");
-    assert_eq!((l.r#type.as_str(), l.thd, l.leakage), ("read", None, None));
+    assert_eq!(
+        (l.r#type.as_str(), l.thd, l.thd_bound),
+        ("read", None, None)
+    );
+    let b = rmp_serde::to_vec_named(&HarmonicReading::Settling).expect("encode");
+    let m: BTreeMap<String, String> = rmp_serde::from_slice(&b).expect("a map");
+    assert_eq!(m.get("type").map(String::as_str), Some("settling"));
+
+    // THD+N's reasons, by name; the moving ones carry where the sine was found.
+    let b = rmp_serde::to_vec_named(&h.thd_n).expect("encode");
+    let v: serde_json::Value = rmp_serde::from_slice(&b).expect("a map");
+    assert_eq!(
+        v,
+        serde_json::json!({"type": "unreadable", "reason": {
+            "type": "not_steady", "f_fit": 1000.4, "why": "frequency_moving"}})
+    );
+    for (reason, name) in [
+        (ThdnUnreadable::Settling, "settling"),
+        (ThdnUnreadable::NoSine, "no_sine"),
+        (ThdnUnreadable::TooFewCycles, "too_few_cycles"),
+        (ThdnUnreadable::OutOfBand, "out_of_band"),
+        (
+            ThdnUnreadable::OffNominal { f_fit: Hz(1000.4) },
+            "off_nominal",
+        ),
+    ] {
+        let r = ThdnReading::Unreadable { reason };
+        let b = rmp_serde::to_vec_named(&r).expect("encode");
+        let v: serde_json::Value = rmp_serde::from_slice(&b).expect("a map");
+        assert_eq!(v["reason"]["type"], name);
+        assert_eq!(rmp_serde::from_slice::<ThdnReading>(&b).expect("decode"), r);
+    }
 }
 
 /// Encode and decode time of a transfer function on the live transfer grid (720 columns:

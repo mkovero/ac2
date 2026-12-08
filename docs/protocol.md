@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 117`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 118`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -2519,9 +2519,11 @@ sweep, not noise), every live `spec` frame of a spectrum measurement carries
 `SpecMeta.harmonics` (`SpecHarmonics`); otherwise, for a math trace, in a captured
 frame and before the FFT that is read has a spectrum it is nil. `SpecHarmonics` {`f0`: Hz
 (the generator's frequency), `on_bin`: bool (`f0` is a bin centre of the FFT read, so the
-window leaks nothing), `reading`: `HarmonicReading`}.
+window leaks nothing), `band`: `FreqRange` (the band THD and THD+N are read in: 20 Hz to
+the lower of 20 kHz and fs/2), `reading`: `HarmonicReading`, `thd_n`: `ThdnReading`}. The
+two readings stand on their own: either can be unreadable while the other reads.
 
-The reading is taken from the averaged power spectrum at full resolution, before display
+The harmonics are taken from the averaged power spectrum at full resolution, before display
 smoothing and whatever `level` is: every bin of a `fixed` spectrum's FFT; for `multi` the
 bins of its longest window (the ladder's first band, 32 768 points at 48 kHz, 65 536 at
 96 kHz). A tone's power is the sum over its window's main lobe, corrected for the part of
@@ -2532,25 +2534,50 @@ A mic curve is applied per bin before reading, as the frame's `level` has it.
 
 - `read` {`fundamental`: f64, the sine's level in the frame's `scale` (dBFS or dB SPL), what
   the spectrum shows for a tone at `f0` in tone-level mode; `harmonics`: [`HarmonicLevel`],
-  orders 2, 3, … up to 10 or the last whose lobe lies below fs/2; `thd`: Db \| nil, the
-  power of the resolved harmonics re the fundamental, nil when none is resolved; `thd_bound`:
-  Db, an upper limit of the distortion: every harmonic listed at the larger of its level
-  and its floor; `thd_n`: Db, everything outside the lobes of DC and the fundamental re the
-  fundamental; `leakage`: Db \| nil, the part of an off-bin sine's own power its window
-  spreads outside its lobe, below which `thd_n` cannot read; nil on a bin}.
-  `HarmonicLevel` {`order`: u8, `level`: Db re the fundamental (dBc), `floor`: Db re the
-  fundamental, what the harmonic's lobe would hold from the noise or the fundamental's
-  skirt around it, `resolved`: bool, `level` stands 6 dB above `floor`}. A harmonic that
-  is not resolved has `level` = `floor`: it is below that, by how much is not known. No
-  ratio is NaN or infinite: a power of exactly zero is sent as −400 dB.
+  orders 2, 3, … up to 10 or the last whose lobe lies below fs/2, in `band` or not; `thd`:
+  Db \| nil, the power of the resolved harmonics in `band` re the fundamental, nil when none
+  is resolved; `thd_bound`: Db \| nil, an upper limit of the distortion in `band`: every
+  harmonic listed there at the larger of its level and its floor, nil when none lies in
+  `band`}. `HarmonicLevel` {`order`: u8, `level`: Db re the fundamental (dBc), `floor`: Db
+  re the fundamental, what the harmonic's lobe would hold from the noise or the
+  fundamental's skirt around it, `resolved`: bool, `level` stands 6 dB above `floor`}. A
+  harmonic that is not resolved has `level` = `floor`: it is below that, by how much is not
+  known. No ratio is NaN or infinite: a power of exactly zero is sent as −400 dB.
+- `settling` {}: the averaged spectrum still holds frames from before the sine last
+  changed (since then fewer than N + L samples plus the average's turnover have arrived: L
+  the stated round-trip latency, 0.25 s when the backend states none; the turnover is a
+  FIFO's frames × hop or three exponential time constants).
 - `unreadable` {`reason`: `rectangular_off_bin` (a rectangular window reads a sine only on
   a bin) \| `too_low` (the lobes of DC, the sine and its harmonics leave no bins between
   them at this FFT length) \| `out_of_band` (the sine's lobe reaches fs/2) \|
   `no_fundamental` (the lobe holds no power: digital silence)}.
 
-The average still holds what the input was before the sine started or moved; the reading
-settles with it. `ac2 gen sine --lock MEAS` sets a frequency on a bin of a spectrum
-measurement (`k · fs / N`, 1 ≤ k < N/2, nearest to the one asked for).
+THD+N is read by fitting the sine (frequency, its rate of change, amplitude, phase, DC) to
+the input's own samples, one N-sample block every fourth hop, wherever the sine lies
+between bins and whatever clock the input runs on. The fit is subtracted; the residual's
+power in `band` (Hann-windowed, a mic curve applied per bin as the frame's `level` has it)
+re the fitted sine's, averaged as the spectrum is (FIFO over the same span, or exponential
+with the same time constant), is THD+N. `ThdnReading` is tagged by `type`:
+
+- `read` {`ratio`: Db (not below −400), `f_fit`: Hz, the sine's frequency as fitted, in
+  the input's clock; `f_fit_sigma`: Hz, its Cramér–Rao spread (one σ) at the residual
+  measured; `close_in`: f64 0…1, the share of the residual within ±4 bins of the sine:
+  wander or modulation of the sine itself rather than distortion or broadband noise}.
+- `unreadable` {`reason`: `ThdnUnreadable`, tagged by `type`: `not_steady` {`f_fit`: Hz,
+  `why`: `frequency_moving` \| `level_moving` \| `sweeping`} (a sine was fitted but did
+  not hold still between fits: its frequency left its prediction, its level its spread, or
+  it changes faster than 10 ppm/s, more than any clock drifts; the average starts over) \|
+  `off_nominal` {`f_fit`: Hz} (steady, but more than 300 ppm from `f0`, beyond two
+  crystals' tolerance) \| `settling` {} (fewer than N + L samples since the sine last
+  changed, or no two fits compared yet) \| `no_sine` {} (no sine within 300 ppm or 2 bins
+  of `f0` stands 40 dB over the spectrum's median, or it would not fit) \| `too_few_cycles`
+  {} (under 8 cycles of `f0` in N samples) \| `out_of_band` {} (`f0` outside `band`, or
+  within 2 bins of fs/2)}.
+
+The spectrum's own average still holds what the input was before the sine started or
+moved; the harmonics read `settling` until it has turned over. `ac2 gen sine --lock MEAS`
+sets a frequency on a bin of a spectrum measurement (`k · fs / N`, 1 ≤ k < N/2, nearest to
+the one asked for).
 
 #### Spectrum level (`SpecLevel`)
 
