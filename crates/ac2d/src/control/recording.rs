@@ -509,8 +509,16 @@ impl Control {
         let recovered = raw::recover(&dir, wall_ns(), RECOVER_QUIET);
         // Said once here rather than on every listing: a file this build cannot read is
         // neither listed nor finished, and would otherwise vanish without a word.
+        // One line for all of them: a folder of an older format's recordings is hundreds.
         for (name, e) in &recovered.unreadable {
-            tracing::warn!("recording {name} is not listed or recovered, its files are kept: {e}");
+            tracing::debug!("recording {name} is not listed or recovered: {e}");
+        }
+        if let Some((name, e)) = recovered.unreadable.first() {
+            tracing::warn!(
+                "{} recording(s) not listed or recovered, their files are kept; the first, \
+                 {name}: {e}",
+                recovered.unreadable.len()
+            );
         }
         for (name, r) in recovered.finished {
             match r {

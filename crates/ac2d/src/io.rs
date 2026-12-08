@@ -249,13 +249,68 @@ fn epoch_of(msg: &[Part]) -> Option<NetEpoch> {
     )))
 }
 
-fn send_reply(router: &Socket, rid: &[u8], reply: &[u8]) {
+/// Replies a full client queue refused, told as a count: a client that sends requests faster
+/// than it reads replies loses hundreds within a second, and a line each would say no more.
+#[derive(Default)]
+struct ReplyDrops {
+    /// Dropped since the last line.
+    untold: u32,
+    told_at: Option<std::time::Instant>,
+}
+
+impl ReplyDrops {
+    /// No more than one line this often.
+    const EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+
+    /// Counts one dropped reply; the line to log now, if one is due.
+    fn dropped(&mut self, now: std::time::Instant) -> Option<String> {
+        self.untold += 1;
+        if self
+            .told_at
+            .is_some_and(|t| now.duration_since(t) < Self::EVERY)
+        {
+            return None;
+        }
+        let n = std::mem::take(&mut self.untold);
+        self.told_at = Some(now);
+        Some(format!(
+            "{n} repl{} dropped: a client's queue is full (it asks faster than it reads)",
+            if n == 1 { "y" } else { "ies" }
+        ))
+    }
+}
+
+fn send_reply(router: &Socket, rid: &[u8], reply: &[u8], drops: &mut ReplyDrops) {
     match router.try_send(&[rid, reply]) {
         Ok(()) => {}
         Err(ZmqError::HostUnreachable) => {
             tracing::debug!("reply to a departed client dropped");
         }
+        Err(ZmqError::WouldBlock) => {
+            if let Some(line) = drops.dropped(std::time::Instant::now()) {
+                tracing::warn!("{line}");
+            }
+        }
         Err(e) => tracing::warn!("reply send: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod reply_drops_tests {
+    use super::ReplyDrops;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_burst_is_one_line_and_the_next_line_carries_the_count() {
+        let t0 = Instant::now();
+        let mut d = ReplyDrops::default();
+        let first = d.dropped(t0).unwrap_or_default();
+        assert!(first.starts_with("1 reply dropped"), "{first}");
+        for i in 1..300 {
+            assert_eq!(d.dropped(t0 + Duration::from_millis(i)), None);
+        }
+        let line = d.dropped(t0 + ReplyDrops::EVERY).unwrap_or_default();
+        assert!(line.starts_with("300 replies dropped"), "{line}");
     }
 }
 
@@ -309,6 +364,7 @@ fn run(s: IoSockets, to_control: &Sender<ControlMsg>, interest: &Interest, fps: 
     let mut slots = Slots::default();
     let mut peers = Peers::default();
     let mut net: Option<Net> = None;
+    let mut drops = ReplyDrops::default();
     let mut due: Option<Instant> = None;
     let evt_topic = match Part::copy_from(b"evt") {
         Ok(p) => p,
@@ -440,10 +496,10 @@ fn run(s: IoSockets, to_control: &Sender<ControlMsg>, interest: &Interest, fps: 
                             continue;
                         };
                         match route.origin {
-                            Origin::Local => send_reply(&router, &route.id, reply),
+                            Origin::Local => send_reply(&router, &route.id, reply, &mut drops),
                             Origin::Network(e) => match &net {
                                 Some(n) if n.epoch == e => {
-                                    send_reply(&n.pair.router, &route.id, reply);
+                                    send_reply(&n.pair.router, &route.id, reply, &mut drops);
                                 }
                                 // Its connection ended with that pair; a client of the
                                 // pair now may hold the same routing id.
