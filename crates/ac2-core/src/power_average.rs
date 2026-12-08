@@ -8,8 +8,6 @@
 //! interval counts by its duration: a FIFO over intervals that together span the record
 //! reads exactly the record's power mean, whatever the pacing.
 
-use std::collections::VecDeque;
-
 use crate::spectrum::Averaging;
 
 /// An invalid averaging (FIFO of no frames, a time constant not positive and finite).
@@ -24,19 +22,27 @@ impl std::fmt::Display for InvalidAveraging {
 
 impl std::error::Error for InvalidAveraging {}
 
-/// Averages per-band powers of successive intervals.
+/// Averages per-band powers of successive intervals. Every buffer is allocated at
+/// construction, so pushing never allocates.
 #[derive(Debug, Clone)]
 pub struct PowerAverager {
     averaging: Averaging,
-    /// FIFO: the stored intervals, oldest first, as (duration, power per band).
-    fifo: VecDeque<(f64, Vec<f64>)>,
-    /// FIFO: Σ duration·power per band, and Σ duration, over `fifo`.
+    /// FIFO: the stored intervals' durations, a ring of `frames` slots from `head`.
+    durations: Vec<f64>,
+    /// FIFO: the stored intervals' powers, `bands` per slot, in the same ring.
+    slots: Vec<f64>,
+    /// FIFO: the slot of the oldest stored interval, and how many are stored.
+    head: usize,
+    len: usize,
+    /// FIFO: Σ duration·power per band, and Σ duration, over the stored intervals.
     sum: Vec<f64>,
     sum_s: f64,
     /// FIFO: pushes since the sums were last rebuilt from the stored intervals.
     since_resum: usize,
-    /// Exponential: the state; `None` before the first interval.
-    state: Option<Vec<f64>>,
+    /// Exponential: the state, meaningful once `started`.
+    state: Vec<f64>,
+    /// An interval arrived since the last reset.
+    started: bool,
     /// Exponential: time averaged so far.
     elapsed_s: f64,
     out: Vec<f64>,
@@ -45,22 +51,30 @@ pub struct PowerAverager {
 impl PowerAverager {
     /// An averager of `bands` band powers.
     pub fn new(averaging: Averaging, bands: usize) -> Result<Self, InvalidAveraging> {
-        match averaging {
-            Averaging::Off => {}
-            Averaging::Fifo { frames } if frames >= 1 => {}
+        let frames = match averaging {
+            Averaging::Off => 0,
+            Averaging::Fifo { frames } if frames >= 1 => frames,
             Averaging::Exponential { time_constant_s }
-                if time_constant_s.is_finite() && time_constant_s > 0.0 => {}
+                if time_constant_s.is_finite() && time_constant_s > 0.0 =>
+            {
+                0
+            }
             Averaging::Fifo { .. } | Averaging::Exponential { .. } => {
                 return Err(InvalidAveraging);
             }
-        }
+        };
+        let exponential = matches!(averaging, Averaging::Exponential { .. });
         Ok(Self {
             averaging,
-            fifo: VecDeque::new(),
+            durations: vec![0.0; frames],
+            slots: vec![0.0; frames * bands],
+            head: 0,
+            len: 0,
             sum: vec![0.0; bands],
             sum_s: 0.0,
             since_resum: 0,
-            state: None,
+            state: vec![0.0; if exponential { bands } else { 0 }],
+            started: false,
             elapsed_s: 0.0,
             out: vec![0.0; bands],
         })
@@ -68,12 +82,19 @@ impl PowerAverager {
 
     /// Forgets every interval.
     pub fn reset(&mut self) {
-        self.fifo.clear();
+        self.head = 0;
+        self.len = 0;
         self.sum.fill(0.0);
         self.sum_s = 0.0;
         self.since_resum = 0;
-        self.state = None;
+        self.started = false;
         self.elapsed_s = 0.0;
+    }
+
+    /// The average as the last [`PowerAverager::push`] returned it; `None` before the
+    /// first interval since the last reset.
+    pub fn average(&self) -> Option<&[f64]> {
+        self.started.then_some(self.out.as_slice())
     }
 
     /// Adds an interval of `duration_s` (> 0) whose mean power per band is `powers`, and
@@ -98,23 +119,26 @@ impl PowerAverager {
         match self.averaging {
             Averaging::Off => self.out.copy_from_slice(powers),
             Averaging::Fifo { frames } => {
-                let mut slot = if self.fifo.len() == frames {
-                    let (d, old) = self.fifo.pop_front().expect("frames ≥ 1");
-                    for (s, o) in self.sum.iter_mut().zip(&old) {
+                let bands = self.out.len();
+                let slot = if self.len == frames {
+                    let old = self.head;
+                    self.head = (self.head + 1) % frames;
+                    let d = self.durations[old];
+                    for (s, o) in self.sum.iter_mut().zip(&self.slots[old * bands..][..bands]) {
                         *s -= d * o;
                     }
                     self.sum_s -= d;
                     old
                 } else {
-                    Vec::with_capacity(powers.len())
+                    self.len += 1;
+                    (self.head + self.len - 1) % frames
                 };
-                slot.clear();
-                slot.extend_from_slice(powers);
+                self.durations[slot] = dt;
+                self.slots[slot * bands..][..bands].copy_from_slice(powers);
                 for (s, p) in self.sum.iter_mut().zip(powers) {
                     *s += dt * p;
                 }
                 self.sum_s += dt;
-                self.fifo.push_back((dt, slot));
                 self.since_resum += 1;
                 if self.since_resum >= frames {
                     // Re-sum from the stored intervals once per FIFO length so the
@@ -122,8 +146,10 @@ impl PowerAverager {
                     self.since_resum = 0;
                     self.sum.fill(0.0);
                     self.sum_s = 0.0;
-                    for (d, p) in &self.fifo {
-                        for (s, v) in self.sum.iter_mut().zip(p) {
+                    for i in 0..self.len {
+                        let k = (self.head + i) % frames;
+                        let d = self.durations[k];
+                        for (s, v) in self.sum.iter_mut().zip(&self.slots[k * bands..][..bands]) {
                             *s += d * v;
                         }
                         self.sum_s += d;
@@ -139,25 +165,23 @@ impl PowerAverager {
             }
             Averaging::Exponential { time_constant_s } => {
                 self.elapsed_s += dt;
-                match &mut self.state {
-                    None => self.state = Some(powers.to_vec()),
-                    Some(s) => {
-                        let start = if self.elapsed_s > 0.0 {
-                            dt / self.elapsed_s
-                        } else {
-                            0.0
-                        };
-                        let a = (1.0 - (-dt / time_constant_s).exp()).max(start);
-                        for (x, p) in s.iter_mut().zip(powers) {
-                            *x += a * (p - *x);
-                        }
+                if self.started {
+                    let start = if self.elapsed_s > 0.0 {
+                        dt / self.elapsed_s
+                    } else {
+                        0.0
+                    };
+                    let a = (1.0 - (-dt / time_constant_s).exp()).max(start);
+                    for (x, p) in self.state.iter_mut().zip(powers) {
+                        *x += a * (p - *x);
                     }
+                } else {
+                    self.state.copy_from_slice(powers);
                 }
-                if let Some(s) = &self.state {
-                    self.out.copy_from_slice(s);
-                }
+                self.out.copy_from_slice(&self.state);
             }
         }
+        self.started = true;
         &self.out
     }
 }
