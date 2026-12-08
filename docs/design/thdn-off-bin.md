@@ -302,8 +302,8 @@ differ once is not trusted on the next quiet frame). Path: the spectrum job's
 owns the generator state, applies it to that spectrum's `BinLock` and commits a generator
 state event, as it commits other job findings. Never silently on or off.
 
-Which FFT: the shortest `shared_sine_fft_len` among the running spectra that are `Applies`
-or `CantTell`; its bins are bins of every longer power-of-two FFT. The generator plays one
+Which FFT: the shortest `shared_sine_fft_len` among the running spectra whose stimulus has
+the lock on and that are `Applies` or `CantTell`; its bins are bins of every longer power-of-two FFT. The generator plays one
 frequency for all, so a `DoesNotApply` spectrum is simply left out of that choice. The bar's
 hover lists by name the spectra left out and says their plates will read *between bins*
 (e.g. *bin lock: 3 spectra on bins; "Remote mic" (another rig's clock) reads between bins*);
@@ -323,19 +323,17 @@ the bar itself shows the summary (§5.3).
   `played: Hz` and the per-spectrum `BinLock` in the generator state. Neither the app nor
   the CLI computes `nearest_bin` any more (`SignalChoice::played`, `sine_bins()` and the
   CLI's `lock` go), so they cannot disagree.
-- **While firing, frozen** (standing rule: the generator is frozen while armed or firing).
-  If the shortest FFT or a spectrum's clock state changes, the played frequency stays; the
-  bar adds *bins changed — stop and fire again to follow* and the affected plates read
-  *between bins* as they are. A retune mid-fire would also reset every THD+N average (§3.4).
-  This changes today's app, which re-snaps when spectra change (`ac2-ui/src/state/
-  stimulus.rs`, `generator_signal`), so "fire first, start the spectrum after" is on bin
-  today (§8).
-- **Recommended exception, pending the operator (§9):** a sine fired while **no** spectrum
-  was running is snapped once by the daemon when the first spectrum starts. It is a retune of
-  a firing sine, and level-safe: the phase accumulator only changes its step, so the
-  waveform stays continuous at the same amplitude (no step, no click, no level change, the
-  max-level limit untouched), and the move is under one bin (≤ 0.73 Hz at 96 kHz/65 536).
-  After that one snap the sine is frozen as above.
+- **While firing, the lock follows** (decided: "if the spectrum pane's generator view has
+  lock on, then it locks"). The daemon keeps a firing sine on the bins of the running spectra
+  whose stimulus has the lock on and whose `BinLock` is not `DoesNotApply`. When such a
+  spectrum starts or stops, or the shortest locked FFT or a clock state changes, the firing
+  sine retunes to the new nearest bin of the typed frequency. Level-safe: the phase
+  accumulator only changes its step, so the waveform stays continuous at the same amplitude
+  (no step, no click, no level change, the max-level limit untouched), and the move is under
+  one bin (≤ 0.73 Hz at 96 kHz/65 536). Each retune is a tone change for every spectrum job
+  (`set_tone`): their THD+N averages reset and read *settling* (§3.4). Lock off → played as
+  typed, never moved. This keeps today's app behaviour, which re-snaps when spectra change
+  (`ac2-ui/src/state/stimulus.rs`, `generator_signal`), now done once, by the daemon.
 - **The nominal handed to the fit is the played frequency**, not the typed one
   (`firing_sine`, `crates/ac2d/src/control/generator.rs`, reads the played settings).
   `on_bin` lives in `Signal::Sine`, which `firing_sine` and the sweep code also match on:
@@ -383,8 +381,11 @@ Quick tier while building, per stage:
 - `cargo nextest run -p ac2-ui -E 'test(/^ui::/)'`: bar click and palette command toggle the
   measurement's lock; no `on_bin` in `ui.toml`.
 - `-p ac2d` generator: played frequency and `BinLock` per spectrum (fake backend with
-  `drift_ppm` for `OtherClock`, short span for `DriftSpanShort`, a remote input); frozen
-  while firing when a spectrum is added.
+  `drift_ppm` for `OtherClock`, short span for `DriftSpanShort`, a remote input); while
+  firing: a locked spectrum started, a shorter locked FFT added, and a locked spectrum's
+  clock state turning `DoesNotApply` each retune the sine to the new nearest bin, phase-
+  continuous (no sample-to-sample step above the sine's own slope) at an unchanged level;
+  a lock-off sine is never moved; each retune puts THD+N into *settling*.
 - `-p ac2-e2e` panes/harmonics against the real daemon (fake backend), unlocked and locked;
   `-p ac2-cli` gen tests for the default lock, `--as-typed`, *no spectrum running, played
   as typed*, and the lock-state line.
@@ -404,10 +405,11 @@ Quick tier while building, per stage:
   on-bin readings move slightly from today's. The user guide's THD+N paragraph says so.
 - **CPU on small hosts:** k = 4 and the harness measurement before deploy; many spectra with
   a sine multiply it.
-- **Frozen lock changes app behaviour:** today the app re-snaps a firing sine when spectra
-  change, so firing first and starting the spectrum after lands on a bin; frozen, it does not
-  (unless the exception of §5.3 is taken). The user guide's generator section and its list of
-  changes say so.
+- **A locked sine moves while it fires:** starting or stopping a locked spectrum, or a
+  clock state changing, retunes it by under a bin (as the app re-snaps today, now in the
+  daemon) and restarts every THD+N average. The bar shows the played frequency as it
+  changes; the user guide's generator section says when a locked sine moves and that lock
+  off never moves it.
 - **Phase noise of an external oscillator** counts as N (an analogue notch hides it): the
   close-in share on hover and *mostly beside the sine* make that visible.
 
@@ -427,8 +429,9 @@ Decided 2026-12-08:
    frequency and a short reason; bare verdicts only where no frequency can be stated.
 8. Stage 4 thresholds: a found sine is at least −60 dBFS; mains lines (±1 % of 50/60 Hz and
    harmonics up to 1 kHz) count only from −30 dBFS.
+9. Bin lock while firing: "if the spectrum pane's generator view has lock on, then it
+   locks". A firing sine stays on the bins of the running spectra with lock on (and not
+   `DoesNotApply`), retuning phase-continuously by under a bin when they change; lock off
+   plays as typed and never moves (§5.3).
 
-Open:
-- Bin lock while firing: the one-time snap when the first spectrum starts under a sine fired
-  with none running (recommended, §5.3: level-safe, keeps today's "fire first" on bin), or
-  strictly frozen.
+Nothing is open.
