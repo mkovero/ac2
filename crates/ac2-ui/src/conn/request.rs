@@ -1,8 +1,6 @@
 //! Requests from the UI turned into daemon calls, and their names and errors.
 
-use super::fetch::Outcome;
 use super::*;
-use ac2_client::ClientError;
 use ac2_proto::DelayFindArgs;
 
 pub(super) fn describe_err(e: &ClientError, target: &Target) -> String {
@@ -887,56 +885,6 @@ pub(super) async fn import_curve(
         .max_by_key(|c| c.imported_at)
         .map(|c| c.label.clone())
         .unwrap_or_default())
-}
-
-/// What a stored trace's curve is fetched with.
-#[derive(Debug, Clone, Copy)]
-pub(super) enum CurveJob {
-    /// Its columns, on this grid.
-    Trace(GridId),
-    /// A dynamics run's step table: the envelopes are asked for one step at a time, as a
-    /// pane shows them.
-    Dynamics,
-}
-
-/// One stored trace's curve, sent to the UI when it arrives.
-pub(super) async fn fetch_curve(c: Client, id: TraceId, job: CurveJob, out: Out) -> Outcome {
-    match job {
-        CurveJob::Dynamics => match c.call(Command::DynamicsTable { trace: id }).await {
-            Ok(ReplyBody::DynamicsTable(t)) => {
-                out.send(ConnEvent::DynamicsTable(id, t));
-                Outcome::Settled
-            }
-            Ok(_) => Outcome::Settled,
-            Err(e) => outcome(&e),
-        },
-        CurveJob::Trace(grid) => {
-            let data = match c.call(Command::TraceGet { trace: id }).await {
-                Ok(ReplyBody::TraceData(d)) => *d,
-                Ok(_) => return Outcome::Settled,
-                Err(e) => return outcome(&e),
-            };
-            match c.grid(grid).await {
-                Ok(g) => {
-                    out.send(ConnEvent::Trace(Arc::new(data), g));
-                    Outcome::Settled
-                }
-                Err(e) => outcome(&e),
-            }
-        }
-    }
-}
-
-/// An answer from the daemon settles a fetch, a refusal too: not every daemon build serves
-/// trace data, and one that refuses leaves the trace listed without a curve. Only no answer
-/// at all (a time-out, the transport) is worth asking again.
-fn outcome(e: &ClientError) -> Outcome {
-    match e {
-        ClientError::Daemon(_)
-        | ClientError::UnexpectedReply { .. }
-        | ClientError::GridMismatch { .. } => Outcome::Settled,
-        _ => Outcome::Failed,
-    }
 }
 
 /// Opens, renews and stops the device preview strictly in the order the reducer asked:

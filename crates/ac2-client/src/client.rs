@@ -887,7 +887,9 @@ impl Client {
 
     /// The grid `id`, from the cache or `grid.get`. Grids are immutable and their id is a
     /// hash of their definition, so a cached grid never goes stale. Concurrent calls for one
-    /// id share a single `grid.get`; a failed one is not kept, so the next call asks again.
+    /// id share a single `grid.get`; a failed one is not kept: the callers that were
+    /// waiting on it then each ask in turn, one `grid.get` at a time, until one succeeds,
+    /// and a later call asks again.
     pub async fn grid(&self, id: GridId) -> Result<Arc<GridDef>, ClientError> {
         let cell = self
             .inner

@@ -8,9 +8,12 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
+use std::sync::Arc;
 use std::time::Duration;
 
+use ac2_client::{Client, ClientError};
 use ac2_proto::units::TraceId;
+use ac2_proto::{Command, GridId, ReplyBody};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
@@ -19,16 +22,25 @@ use tokio::time::Instant;
 /// request at a time: each one beyond the window only waits in its reply queue.
 pub(crate) const FETCH_WINDOW: usize = 4;
 
-/// The pause before a fetch that got no answer is tried again: long enough that a daemon
-/// busy or restarting is not asked in a tight loop, short enough that the curve still
-/// shows up while the operator looks.
+/// The pause before a fetch that got no answer is first tried again: long enough that a
+/// daemon busy or restarting is not asked in a tight loop, short enough that the curve
+/// still shows up while the operator looks.
 pub(crate) const RETRY_PAUSE: Duration = Duration::from_secs(3);
+
+/// The longest pause between tries. A daemon too slow to answer in time is slowed further
+/// by every try, so the pause doubles with each failure of the same want up to this.
+pub(crate) const RETRY_PAUSE_MAX: Duration = Duration::from_secs(60);
 
 /// What the session tells its fetch worker.
 #[derive(Debug)]
 pub(crate) enum Want<J> {
-    /// Fetch the trace with `J` (replacing a want for it not yet started).
+    /// Fetch the trace with `J` (replacing a want for it not yet started), after the wants
+    /// already waiting.
     Fetch(TraceId, J),
+    /// Fetch again a trace already fetched in this session, now shown another way
+    /// (smoothing, mic curve, an EQ edit): the operator is looking at it, so it goes ahead
+    /// of the wants still waiting.
+    Refetch(TraceId, J),
     /// The trace left the session: no fetch, no retry.
     Gone(TraceId),
 }
@@ -48,6 +60,8 @@ struct Queue<J> {
     /// retried only for the newest want of a trace still there.
     newest: HashMap<TraceId, u64>,
     generation: u64,
+    /// Failures in a row of each trace's newest want, which set its next pause.
+    failures: HashMap<TraceId, u32>,
     /// Oldest first, each with when it may start.
     waiting: VecDeque<(TraceId, u64, J, Instant)>,
     /// A trace is never fetched twice at once, so its newest data is the one that lands last.
@@ -59,20 +73,28 @@ impl<J> Queue<J> {
         Self {
             newest: HashMap::new(),
             generation: 0,
+            failures: HashMap::new(),
             waiting: VecDeque::new(),
             in_flight: HashMap::new(),
         }
     }
 
-    fn want(&mut self, id: TraceId, job: J, now: Instant) {
+    fn want(&mut self, id: TraceId, job: J, now: Instant, ahead: bool) {
         self.generation += 1;
         self.newest.insert(id, self.generation);
+        self.failures.remove(&id);
         self.waiting.retain(|w| w.0 != id);
-        self.waiting.push_back((id, self.generation, job, now));
+        let w = (id, self.generation, job, now);
+        if ahead {
+            self.waiting.push_front(w);
+        } else {
+            self.waiting.push_back(w);
+        }
     }
 
     fn gone(&mut self, id: TraceId) {
         self.newest.remove(&id);
+        self.failures.remove(&id);
         self.waiting.retain(|w| w.0 != id);
     }
 
@@ -85,11 +107,29 @@ impl<J> Queue<J> {
         self.waiting.remove(at).map(|(id, g, job, _)| (id, g, job))
     }
 
-    fn done(&mut self, id: TraceId, generation: u64, job: J, outcome: Outcome, retry_at: Instant) {
+    fn done(
+        &mut self,
+        id: TraceId,
+        generation: u64,
+        job: J,
+        outcome: Outcome,
+        now: Instant,
+        pause: Duration,
+    ) {
         // A newer want already waits (and will be fetched), or the trace is gone.
-        if outcome == Outcome::Failed && self.newest.get(&id) == Some(&generation) {
-            self.waiting.push_back((id, generation, job, retry_at));
+        if self.newest.get(&id) != Some(&generation) {
+            return;
         }
+        if outcome == Outcome::Settled {
+            self.failures.remove(&id);
+            return;
+        }
+        let n = self.failures.entry(id).or_insert(0);
+        let pause = pause
+            .saturating_mul(1 << (*n).min(16))
+            .min(RETRY_PAUSE_MAX.max(pause));
+        *n += 1;
+        self.waiting.push_back((id, generation, job, now + pause));
     }
 
     /// When the next paused want may start.
@@ -129,16 +169,20 @@ pub(crate) async fn fetch_worker<J, F, Fut>(
         let next = q.next_start(now);
         tokio::select! {
             w = wants.recv() => match w {
-                Some(Want::Fetch(id, job)) => q.want(id, job, Instant::now()),
+                Some(Want::Fetch(id, job)) => q.want(id, job, Instant::now(), false),
+                Some(Want::Refetch(id, job)) => q.want(id, job, Instant::now(), true),
                 Some(Want::Gone(id)) => q.gone(id),
                 None => break,
             },
             Some(done) = running.join_next_with_id(), if !running.is_empty() => match done {
                 Ok((task, (id, generation, job, outcome))) => {
                     q.in_flight.remove(&task);
-                    q.done(id, generation, job, outcome, Instant::now() + retry_pause);
+                    q.done(id, generation, job, outcome, Instant::now(), retry_pause);
                 }
-                // A fetch that panicked is not tried again: it would panic again.
+                // A fetch that panicked is dropped for the rest of the session: its trace
+                // stays listed without a curve until it is wanted anew (another setting, the
+                // next session). Trying it again would most likely panic again, and a panic
+                // in a fetch is a bug to fix, not a condition to wait out.
                 Err(e) => {
                     q.in_flight.remove(&e.id());
                 }
@@ -147,6 +191,64 @@ pub(crate) async fn fetch_worker<J, F, Fut>(
         }
     }
     running.shutdown().await;
+}
+
+/// What a stored trace's curve is fetched with.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum CurveJob {
+    /// Its columns, on this grid.
+    Trace(GridId),
+    /// A dynamics run's step table: the envelopes are asked for one step at a time, as a
+    /// pane shows them.
+    Dynamics,
+}
+
+/// One stored trace's curve, sent to the UI when it arrives.
+pub(super) async fn fetch_curve(c: Client, id: TraceId, job: CurveJob, out: super::Out) -> Outcome {
+    use super::ConnEvent;
+    match job {
+        CurveJob::Dynamics => match c.call(Command::DynamicsTable { trace: id }).await {
+            Ok(ReplyBody::DynamicsTable(t)) => {
+                out.send(ConnEvent::DynamicsTable(id, t));
+                Outcome::Settled
+            }
+            Ok(_) => Outcome::Settled,
+            Err(e) => outcome(&e),
+        },
+        CurveJob::Trace(grid) => {
+            let data = match c.call(Command::TraceGet { trace: id }).await {
+                Ok(ReplyBody::TraceData(d)) => *d,
+                Ok(_) => return Outcome::Settled,
+                Err(e) => return outcome(&e),
+            };
+            match c.grid(grid).await {
+                Ok(g) => {
+                    out.send(ConnEvent::Trace(Arc::new(data), g));
+                    Outcome::Settled
+                }
+                Err(e) => outcome(&e),
+            }
+        }
+    }
+}
+
+/// Only a fetch that got no answer is worth asking again: a time-out, a daemon that fell
+/// silent or restarted, a send the transport could not make yet. Any answer settles it, a
+/// refusal too (not every daemon build serves trace data, and one that refuses leaves the
+/// trace listed without a curve); so does every other failure, which a later try would
+/// meet again.
+fn outcome(e: &ClientError) -> Outcome {
+    use ac2_zmq::Error as Zmq;
+    match e {
+        ClientError::Timeout { .. }
+        | ClientError::Silent { .. }
+        | ClientError::NoKeepalives { .. }
+        | ClientError::Restarted { .. }
+        | ClientError::Zmq(Zmq::WouldBlock | Zmq::HostUnreachable | Zmq::Zmq { .. }) => {
+            Outcome::Failed
+        }
+        _ => Outcome::Settled,
+    }
 }
 
 #[cfg(test)]

@@ -761,7 +761,7 @@ async fn session(
         fetch_rx,
         {
             let (client, out) = (client.clone(), out.clone());
-            move |id, job| fetch_curve(client.clone(), id, job, out.clone())
+            move |id, job| fetch::fetch_curve(client.clone(), id, job, out.clone())
         },
         fetch::RETRY_PAUSE,
     ));
@@ -818,6 +818,9 @@ async fn session(
                     break Next::Reconnect;
                 }
                 let v = mirror.borrow_and_update().clone();
+                // A want the worker cannot take would be lost while `fetched` says it is
+                // shown; a new session starts a new worker and fetches everything again.
+                let mut worker_gone = false;
                 if let Some(st) = &v.state {
                     for t in &st.traces {
                         // An EQ set's filter curve is recomputed on every edit of the set.
@@ -826,23 +829,33 @@ async fn session(
                             _ => None,
                         };
                         let shown = (t.edit.smoothing, t.mic_curve.clone(), eq_rev);
-                        if fetched.insert(t.id, shown.clone()) != Some(shown) {
+                        let before = fetched.insert(t.id, shown.clone());
+                        if before.as_ref() != Some(&shown) {
                             let job = if t.kind == ac2_proto::model::TraceKind::Dynamics {
-                                CurveJob::Dynamics
+                                fetch::CurveJob::Dynamics
                             } else {
-                                CurveJob::Trace(t.grid_id)
+                                fetch::CurveJob::Trace(t.grid_id)
                             };
-                            let _ = fetch_tx.send(fetch::Want::Fetch(t.id, job));
+                            let want = if before.is_some() {
+                                fetch::Want::Refetch(t.id, job)
+                            } else {
+                                fetch::Want::Fetch(t.id, job)
+                            };
+                            worker_gone |= fetch_tx.send(want).is_err();
                         }
                     }
                     let listed: HashSet<TraceId> = st.traces.iter().map(|t| t.id).collect();
                     fetched.retain(|id, _| {
                         let kept = listed.contains(id);
                         if !kept {
-                            let _ = fetch_tx.send(fetch::Want::Gone(*id));
+                            worker_gone |= fetch_tx.send(fetch::Want::Gone(*id)).is_err();
                         }
                         kept
                     });
+                }
+                if worker_gone {
+                    tracing_free_note(out, "traces", "the curve fetcher stopped, reconnecting");
+                    break Next::Reconnect;
                 }
                 // Keepalives arrive four times a second and change only their own time:
                 // the UI takes those with its next pass, and liveness flips wake it (the

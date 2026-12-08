@@ -60,3 +60,5 @@ ac2-traces = { path = "../ac2-traces" }
 serde_json = { workspace = true }
 egui_kittest = { version = "0.36.2", features = ["eframe", "snapshot", "wgpu"] }
 tempfile = { workspace = true }
+# Paused time: the fetch worker's growing retry pauses run to minutes.
+tokio = { workspace = true, features = ["test-util"] }
