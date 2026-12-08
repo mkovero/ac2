@@ -306,8 +306,10 @@ fn two_tones_three_bins_apart_are_not_steady() {
 
 #[test]
 fn slow_am_lies_beside_the_sine() {
-    // 1 Hz AM at −60 dBc: sidebands ±1 Hz, inside ±4 bins.
-    let m = 2.0 * 10f64.powf(-60.0 / 20.0);
+    // 1 Hz AM, sidebands ±1 Hz (inside ±4 bins) at −80 dBc each. At −60 dBc the level
+    // itself swings ±0.017 dB, ±0.007 dB averaged over a 0.68 s block: two fits differ by
+    // more than the 0.01 dB the level gate allows, and the sine is rightly not steady.
+    let m = 2.0 * 10f64.powf(-80.0 / 20.0);
     let mut rig = Rig::new(Averaging::Fifo { frames: 8 }).tone(1000.0);
     let mut rng = Rng(11);
     feed(&mut rig, 0, 4.0, |i| {
