@@ -143,9 +143,12 @@ A figure is shown only when the evidence supports it; otherwise the row says why
   110 dB SNR, while 0.01 ppm/s at 1 kHz moves it 3.4·10⁻⁶ Hz in Δt). Bound: the larger of
   - statistical: 3·√(σ_f₁² + σ_f₂² + (σ_ρ₁·Δt)²), σ_f the Cramér–Rao bound
     √(12/((2π)²·SNR·N³))·fs (SNR = A²/2 over the residual's mean square), σ_ρ the chirp's;
-  - physical: the frequency step that, had it happened inside a block, would add at most a
-    tenth of the measured residual R (0.4 dB): (2π δf T)²/12 ≤ 0.1·R, so
-    δf ≤ √(1.2·R)/(2πT) (8·10⁻⁷ Hz at R = −110 dBc);
+  - physical: a move is refused only when it implies **more** residual than was measured.
+    A step δf inside a block would leave (2π δf T)²/12 of the tone; a source whose own
+    wander makes up the measured residual R moves by about that much between fits, and
+    that is a reading (its power is counted, and lies beside the sine). So
+    (2π δf T)²/12 ≤ c·R with c = 4 (twice the rms move R allows), δf ≤ √(48·R)/(2πT)
+    (5·10⁻⁶ Hz at R = −110 dBc);
   plus 10⁻¹¹ relative (arithmetic). A clock drifting within `CHIRP_MAX` is predicted, so it
   reads. Else `NotSteady { f_fit, why: FrequencyMoving }`.
 - **Consistent fits, amplitude:** within 3·√2·σ_A (σ_A = √(2σ²/N)) plus 0.01 dB, else
@@ -207,7 +210,8 @@ All new or changed text is made and asserted in `ac2-scene`:
   (20 Hz–20 kHz)`: the band text formatted from `band`'s edges (at 32 kHz: *20 Hz–16 kHz*),
   the same on both rows. From stage 2, both from one averager, THD never exceeds THD+N. In
   stage 1 their averages differ in window: THD reads *settling* while the display average
-  turns over after a change (§3.4), and in steady state both average the same powers.
+  turns over after a change (§3.4), and in steady state the two agree within the
+  estimators' spread (not identically) until stage 2.
 - `LEAKAGE_MARGIN_DB` and *window leakage (sine between bins)* are deleted.
 - Unreadable rows (§3.3, *What the row says*): `THD+N  — · sine at 1000.40 Hz · frequency
   moving` (likewise *level moving*, *sweeping*, *not the generator's 1000 Hz*); bare only
@@ -227,7 +231,7 @@ All new or changed text is made and asserted in `ac2-scene`:
 - **Stage 4 and hum:** a found sine must be at least −60 dBFS (`FOUND_MIN_DBFS`), and a line
   within ±1 % of 50 or 60 Hz or their harmonics up to 1 kHz (grid frequency moves less) is
   not a found sine below −30 dBFS (`MAINS_TONE_MIN_DBFS`): hum does not reach that level, a
-  deliberate 50 Hz test tone does. Recommended values; operator decision (§9).
+  deliberate 50 Hz test tone does. Decided (§9).
 - The CLI prints no harmonic reading today; a CLI THD+N readout is separate work, not here.
 
 ## 4. Reference and golden tests
@@ -256,6 +260,9 @@ Cases (N = 65 536, fs = 96 kHz unless stated):
    20·lg((πρT²/4)·√(4/45)) = −79.2 dBc within 0.05 dB; 5-parameter ≤ −200 dBc. The same
    drift across successive fits with white noise at 110 dB SNR **reads** (the predicted
    frequency passes the gate) and THD+N matches the noise within its tolerance.
+   Random-walk frequency noise on a 20 kHz sine, sized so that its phase wander dominates R:
+   **reads**, with close-in share > ½. A 0.1 Hz step between two fits at 1 kHz →
+   `NotSteady { f_fit, FrequencyMoving }`.
 7. Seeded white noise: THD+N within its frame count's statistical tolerance.
 8. Agreement: an on-bin sine read by the lobe method and by the fit give the same
    fundamental within 0.001 dB.
@@ -284,12 +291,16 @@ Per running spectrum, the daemon classifies its input (`BinLock` per spectrum):
 | state | when |
 |---|---|
 | `Applies` | a local input, and `Drift` without `warning` over a span ≥ the tracker's judging span (`TrackerConfig::drift_min_span_s`), or `ClockRelation::SingleCallback` with no `Drift` warning |
-| `DoesNotApply { why }` | `Drift.warning` (`OtherClock`); a remote input (`RemoteInput`: N3, TRACKED/LOCKED included, whose rates agree only within the servo's bound); or the fit contradicts it (`FitOffBin`: f_fit more than 3σ from the bin centre the sine was put on) |
+| `DoesNotApply { why }` | `Drift.warning` (`OtherClock`); a remote input (`RemoteInput`: N3, TRACKED/LOCKED included, whose rates agree only within the servo's bound); or the fit contradicts it (`FitOffBin`: f_fit further from the bin centre the sine was put on than 3σ_f plus the fit's arithmetic allowance, 10⁻¹¹ relative) |
 | `CantTell { why }` | a local input with `ClockRelation::Unknown` and no `Drift` (`NoLoopback`), or a `Drift` without warning whose span is still under the judging span (`DriftSpanShort`) |
 
 `SingleCallback` is a claim, not proof (a zita-a2j bridge puts inputs of another crystal in
 one callback), so an `Applies` is downgraded to `DoesNotApply { FitOffBin }` as soon as the
-fit contradicts it. Never silently on or off.
+fit contradicts it. The downgrade latches until the sine is fired again (a clock seen to
+differ once is not trusted on the next quiet frame). Path: the spectrum job's
+`ThdnAnalyzer` reports `FitOffBin` with the measurement id in its job result; control, which
+owns the generator state, applies it to that spectrum's `BinLock` and commits a generator
+state event, as it commits other job findings. Never silently on or off.
 
 Which FFT: the shortest `shared_sine_fft_len` among the running spectra that are `Applies`
 or `CantTell`; its bins are bins of every longer power-of-two FFT. The generator plays one
@@ -316,6 +327,19 @@ the bar itself shows the summary (§5.3).
   If the shortest FFT or a spectrum's clock state changes, the played frequency stays; the
   bar adds *bins changed — stop and fire again to follow* and the affected plates read
   *between bins* as they are. A retune mid-fire would also reset every THD+N average (§3.4).
+  This changes today's app, which re-snaps when spectra change (`ac2-ui/src/state/
+  stimulus.rs`, `generator_signal`), so "fire first, start the spectrum after" is on bin
+  today (§8).
+- **Recommended exception, pending the operator (§9):** a sine fired while **no** spectrum
+  was running is snapped once by the daemon when the first spectrum starts. It is a retune of
+  a firing sine, and level-safe: the phase accumulator only changes its step, so the
+  waveform stays continuous at the same amplitude (no step, no click, no level change, the
+  max-level limit untouched), and the move is under one bin (≤ 0.73 Hz at 96 kHz/65 536).
+  After that one snap the sine is frozen as above.
+- **The nominal handed to the fit is the played frequency**, not the typed one
+  (`firing_sine`, `crates/ac2d/src/control/generator.rs`, reads the played settings).
+  `on_bin` lives in `Signal::Sine`, which `firing_sine` and the sweep code also match on:
+  both use the played frequency and ignore `on_bin`; a sweep's own sines never set it.
 - Bar text: `1000.49 Hz · on bin` with the typed value on hover (*typed 1000 Hz; nearest bin
   of the 65 536-point FFT at 96 kHz*); `1000.49 Hz · on bin? can't tell — no loopback`;
   `1000 Hz · as typed` (lock off); `1000 Hz · bin lock does not apply: input on another
@@ -380,6 +404,10 @@ Quick tier while building, per stage:
   on-bin readings move slightly from today's. The user guide's THD+N paragraph says so.
 - **CPU on small hosts:** k = 4 and the harness measurement before deploy; many spectra with
   a sine multiply it.
+- **Frozen lock changes app behaviour:** today the app re-snaps a firing sine when spectra
+  change, so firing first and starting the spectrum after lands on a bin; frozen, it does not
+  (unless the exception of §5.3 is taken). The user guide's generator section and its list of
+  changes say so.
 - **Phase noise of an external oscillator** counts as N (an analogue notch hides it): the
   close-in share on hover and *mostly beside the sine* make that visible.
 
@@ -397,7 +425,10 @@ Decided 2026-12-08:
    tell, stage 4): hover note *frequency and drift fitted* only, no visible row tag.
 7. Where a sine was fitted but not read (not steady, off nominal), the row states the fitted
    frequency and a short reason; bare verdicts only where no frequency can be stated.
+8. Stage 4 thresholds: a found sine is at least −60 dBFS; mains lines (±1 % of 50/60 Hz and
+   harmonics up to 1 kHz) count only from −30 dBFS.
 
 Open:
-- Stage 4 thresholds: found sines at least −60 dBFS, and mains lines (±1 % of 50/60 Hz and
-  harmonics to 1 kHz) only from −30 dBFS (recommended), or other values.
+- Bin lock while firing: the one-time snap when the first spectrum starts under a sine fired
+  with none running (recommended, §5.3: level-safe, keeps today's "fire first" on bin), or
+  strictly frozen.
