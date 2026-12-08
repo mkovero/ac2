@@ -552,6 +552,17 @@ impl Detector {
         (n, self.history.back().copied())
     }
 
+    /// The largest excursion (signed, ns) of the disturbances begun in the hour before the
+    /// newest sample.
+    pub(crate) fn largest_in_hour(&self) -> Option<f64> {
+        let now = self.newest.unwrap_or(0);
+        self.history
+            .iter()
+            .filter(|h| now.saturating_sub(h.at) <= HOUR_NS)
+            .map(|h| h.by_ns)
+            .max_by(|a, b| a.abs().total_cmp(&b.abs()))
+    }
+
     /// The figures of the hour begun at its first sample, once that hour is over at `at`;
     /// the next hour then begins.
     pub(crate) fn take_hour(&mut self, at: u64) -> Option<HourFigures> {

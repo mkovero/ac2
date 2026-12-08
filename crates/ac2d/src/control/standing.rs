@@ -1,8 +1,11 @@
 //! The standing evidence on the control thread (`docs/design/remote-auto.md` §5.1): every
 //! paired rig's levels feed judged into a relation beside the audio-fed one, which it does
-//! not replace; it is logged when it changes.
+//! not replace; it is logged when it changes, and its minutes once an hour.
+
+mod hour;
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use ac2_proto::model::{
     CantTellReason, PeerClock, PeerRelation, RemoteLink, StandingRig, StandingStream,
@@ -16,6 +19,8 @@ use crate::util::wall_ns;
 
 use super::Control;
 use super::remote::capture_stamps;
+
+pub(super) use hour::HourRow;
 
 impl Control {
     /// `remote.standing`: each paired rig as its levels feed shows it. `network`: this rig
@@ -88,7 +93,12 @@ impl Control {
             };
             let figures = (shown.ppm, shown.span);
             let name = src.map_or_else(|| p.name.clone(), |s| s.name.clone());
-            log_raw(&name, &shown);
+            let hour = self
+                .remote
+                .standing_hours
+                .entry(p.rig)
+                .or_insert_with(HourRow::new);
+            log_raw(&name, &shown, hour, now);
             let clock = standing_clock(
                 &mut self.remote.standing_shown,
                 p.rig,
@@ -118,29 +128,38 @@ impl Control {
         let kept = |rig: &RigId| peers.iter().any(|p| p.rig == *rig);
         self.remote.standing_watches.retain(|rig, _| kept(rig));
         self.remote.standing_shown.retain(|rig, _| kept(rig));
+        self.remote.standing_hours.retain(|rig, _| kept(rig));
         out
     }
 }
 
-/// What the hold was given, logged as it happens: each minute as it closes, and the
-/// judge's relation as it changes (bounded by the watch). With the shown relation's own line
-/// it tells a verdict the hold kept back from one the evidence withheld.
-fn log_raw(name: &str, shown: &Shown) {
+/// What the hold was given: summed into the hour's line, and logged as it happens only
+/// where it turns: the judge's relation going to or from *not locked* (bounded by the watch),
+/// and a minute judged otherwise than the one before. With the shown relation's own line
+/// these tell a verdict the hold kept back from one the evidence withheld.
+fn log_raw(name: &str, shown: &Shown, hour: &mut HourRow, now: Duration) {
     if let Some((raw, unlogged)) = &shown.raw_changed {
-        let held = if *unlogged > 0 {
-            format!(" ({unlogged} changes not logged before it)")
-        } else {
-            String::new()
-        };
-        tracing::info!(
-            "clocks with {name} from levels, judged before the hold: {raw:?}{held}; {}",
-            shown.feed.text()
-        );
+        hour.changed(unlogged + 1, now);
+        // Agreement and measuring trade places whenever an own line swings near the rule:
+        // the hour's count tells that. A turn to not locked names its reason once.
+        if matches!(raw, PeerRelation::NotLocked { .. }) {
+            let held = if *unlogged > 0 {
+                format!(" ({unlogged} changes not logged before it)")
+            } else {
+                String::new()
+            };
+            tracing::info!(
+                "clocks with {name} from levels, judged before the hold: {raw:?}{held}; {}",
+                shown.feed.text()
+            );
+        }
     }
     if let Some(t) = shown.slow_turned {
         tracing::info!("clocks with {name} from levels: {}", t.text());
     }
-    if let Some(c) = &shown.closed {
+    if let Some(c) = &shown.closed
+        && hour.minute(c, now)
+    {
         let cross = c.cross.map_or("too thin to fit".into(), |p| {
             format!("{p:+.2} ppm (bound ±{:.2} ppm)", c.bound)
         });
@@ -163,10 +182,13 @@ fn log_raw(name: &str, shown: &Shown) {
         };
         tracing::info!(
             "clocks with {name} from levels: minute closed at {cross}, worst own lines {lines}, \
-             {}, judged {:?}",
+             {}, judged {:?}, otherwise than the minute before",
             if c.classed { "classed" } else { "not classed" },
             c.raw
         );
+    }
+    if let Some(text) = hour.take(now) {
+        tracing::info!("clocks with {name} from levels, last hour: {text}");
     }
 }
 

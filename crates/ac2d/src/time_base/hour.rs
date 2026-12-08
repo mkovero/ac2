@@ -211,14 +211,15 @@ impl SystemHour {
     }
 }
 
-/// The hour's row: `state` the time base now, `moves` begun in the hour, `runs` the clock the
+/// The hour's row: `state` the time base now, `moves` begun in the hour and the largest of
+/// them (ns), `runs` the clock the
 /// block stamps run with and `drifts` their offset's drift against the steered and the
 /// free-running clock, ppm.
 pub(crate) fn text(
     f: &HourFigures,
     stamps: &Stamps,
     state: TimeBaseState,
-    moves: usize,
+    moves: (usize, Option<f64>),
     runs: StampClockRuns,
     drifts: (Option<f64>, Option<f64>),
     first_s: Option<u64>,
@@ -273,12 +274,11 @@ pub(crate) fn text(
         }
         None => out.push_str(", no sample judged against a line"),
     }
-    _ = write!(
-        out,
-        ", {} refused read(s), {moves} move(s); block stamps {}",
-        f.refused,
-        runs.words()
-    );
+    _ = write!(out, ", {} refused read(s), {} move(s)", f.refused, moves.0);
+    if let Some(by) = moves.1 {
+        _ = write!(out, " (largest {:+.0} µs)", us(by).round() + 0.0);
+    }
+    _ = write!(out, "; block stamps {}", runs.words());
     let ppm = |v: Option<f64>| v.map_or_else(|| "–".to_owned(), |v| format!("{v:+.3} ppm"));
     _ = write!(
         out,
@@ -457,14 +457,14 @@ mod tests {
             &f,
             &stamps,
             steady,
-            3,
+            (3, Some(-215_000.0)),
             StampClockRuns::Steered,
             (Some(0.01), Some(-8.39)),
             Some(3_612),
         );
         assert_eq!(
             t,
-            "time base, last hour: D +8.400 ppm, scatter 0.26 µs, one-minute rates spread 0.420 ppm over 10 minutes, worst miss of the 16 s line against the next sample 6.24 µs, 2 refused read(s), 3 move(s); block stamps run with the steered clock (drift +0.010 ppm against the steered, -8.390 ppm against the free-running); on 3598 sample(s); one-second block stamp means against the 16 s line before them, median miss × 1.48: stamps 15.6 µs, less D 4.1 µs (on 4 and 3 s); over one-minute lines: stamps 14.2 / worst 96 µs, rates spread 0.310 ppm, less D against its 600 s line 3.9 / worst 9 µs, rates spread 0.050 ppm (on 60 and 58 minutes); the first row since the stream opened, 3612 s ago"
+            "time base, last hour: D +8.400 ppm, scatter 0.26 µs, one-minute rates spread 0.420 ppm over 10 minutes, worst miss of the 16 s line against the next sample 6.24 µs, 2 refused read(s), 3 move(s) (largest -215 µs); block stamps run with the steered clock (drift +0.010 ppm against the steered, -8.390 ppm against the free-running); on 3598 sample(s); one-second block stamp means against the 16 s line before them, median miss × 1.48: stamps 15.6 µs, less D 4.1 µs (on 4 and 3 s); over one-minute lines: stamps 14.2 / worst 96 µs, rates spread 0.310 ppm, less D against its 600 s line 3.9 / worst 9 µs, rates spread 0.050 ppm (on 60 and 58 minutes); the first row since the stream opened, 3612 s ago"
         );
     }
 }

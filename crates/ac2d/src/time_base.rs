@@ -150,7 +150,12 @@ impl TimeBase {
         if let Some(d) = d {
             keep(&mut self.long, (at, d), LONG_NS);
         }
-        if let Some(told) = self.detector.push(at, d) {
+        // A move of the time base is an event of its own only where the block stamps move
+        // with it; where they run with the free-running clock it changes nothing measured,
+        // and the hour's row counts it with its size.
+        if let Some(told) = self.detector.push(at, d)
+            && self.stamp_clock_runs() == StampClockRuns::Steered
+        {
             told.log(self.detector.last_hour().0);
         }
         if let Some((steered, free)) = offsets {
@@ -181,7 +186,7 @@ impl TimeBase {
                     minutes: self.minutes.take(),
                 },
                 self.state(),
-                self.last_hour().0,
+                (self.last_hour().0, self.detector.largest_in_hour()),
                 self.stamp_clock_runs(),
                 self.runs.drifts(),
                 first,

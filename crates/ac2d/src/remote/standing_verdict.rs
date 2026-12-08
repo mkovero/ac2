@@ -706,7 +706,7 @@ pub(crate) struct Closed {
 
 /// Whether two judge relations are the same for the log: of a kind, and a not-locked one
 /// for the same reason.
-fn same_raw(a: &PeerRelation, b: &PeerRelation) -> bool {
+pub(crate) fn same_raw(a: &PeerRelation, b: &PeerRelation) -> bool {
     same_kind(a, b)
         && match (a, b) {
             (PeerRelation::NotLocked { reason: x }, PeerRelation::NotLocked { reason: y }) => {

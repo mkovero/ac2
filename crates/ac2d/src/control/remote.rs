@@ -87,6 +87,8 @@ pub(super) struct RemoteCtl {
     pub(super) standing_watches: BTreeMap<RigId, StandingWatch>,
     /// The standing relation as last shown, for its time of change.
     pub(super) standing_shown: BTreeMap<RigId, PeerClock>,
+    /// Each standing relation's minutes over the running hour, for the log.
+    pub(super) standing_hours: BTreeMap<RigId, super::standing::HourRow>,
     /// The resampling kernel the joiners share, built at the first one: the fan-out thread
     /// only ever drops a clone of it.
     kernel: Option<Arc<ac2_resampler::Kernel>>,
@@ -135,6 +137,7 @@ impl RemoteCtl {
             standing: BTreeMap::new(),
             standing_watches: BTreeMap::new(),
             standing_shown: BTreeMap::new(),
+            standing_hours: BTreeMap::new(),
             kernel: None,
             track_sent: BTreeMap::new(),
             unvouched_frozen: BTreeMap::new(),
