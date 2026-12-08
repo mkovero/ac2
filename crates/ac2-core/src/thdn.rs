@@ -16,7 +16,9 @@
 //! f₁ + ρ₁·Δt, within the larger of their statistical spread and the move the measured
 //! residual itself allows; their amplitudes within their spread; the frequency's rate of
 //! change between them within [`CHIRP_MAX`] beyond their spread; the frequency within
-//! [`START_PPM`] of the nominal. Each fit that passes joins a duration-weighted power
+//! [`START_PPM`] of the nominal. Every one of these bounds also admits the bias the
+//! residual's tones can leave in each fit ([`SineFit::leakage`]), which matters only where
+//! few cycles fill the block. Each fit that passes joins a duration-weighted power
 //! average of three scalars (band residual, fundamental, residual beside the sine), so
 //! nothing per bin is kept between fits.
 
@@ -27,7 +29,9 @@ use realfft::{RealFftPlanner, RealToComplex};
 use std::sync::Arc;
 
 use crate::power_average::PowerAverager;
-use crate::sine_fit::{self, CHIRP_MAX, FitStart, MIN_CYCLES, START_PPM, SineFit, cold_start};
+use crate::sine_fit::{
+    self, CHIRP_MAX, FitError, FitStart, MIN_CYCLES, START_PPM, SineFit, cold_start,
+};
 use crate::spectrum::Averaging;
 use crate::window::{Window, WindowGains};
 use num_complex::Complex64;
@@ -52,13 +56,22 @@ const NYQUIST_GUARD_BINS: f64 = 2.0;
 /// leaves at the arithmetic floor.
 const FREQ_ARITHMETIC: f64 = 1e-11;
 
-/// A move of the frequency between fits is refused only when it would leave more than this
-/// many times the residual measured, had it happened inside one block ((2π δf T)²/12 of
-/// the tone). A source's own wander makes such moves: random-walk frequency noise, whose
-/// slow part the chirp fits out of each block, moves between fits by a median of ~20 and a
-/// 99th percentile of ~500 times what the block's residual shows (measured, 300 fits). A
-/// retune is still refused: at a −110 dBc residual this admits 8·10⁻⁵ Hz in 0.68 s.
+/// A move of the frequency between fits is refused by the comparison with the prediction
+/// only when it would leave more than this many times the residual measured, had it
+/// happened inside one block ((2π δf T)²/12 of the tone). A source's own wander makes such
+/// moves: random-walk frequency noise, whose slow part the chirp fits out of each block,
+/// moves between fits by a median of ~20 and a 99th percentile of ~500 times what the
+/// block's residual shows (300 fits of a 1 kHz sine at 96 kHz / 65 536). The allowance
+/// grows with the residual: √(12·1000·r)/(2πT) is 8·10⁻⁵ Hz at −110 dBc but 0.03 Hz at
+/// −60 dBc and 0.1 Hz at about −78 dBc (T = 0.68 s). Above that a retune of 0.1 Hz passes
+/// this comparison, and the rate between fits ([`CHIRP_MAX`]) is what refuses it.
 const MOVE_RESIDUAL_FACTOR: f64 = 1000.0;
+
+/// Fits skipped after one that did not converge. A block the fit cannot settle on (a tone
+/// beside the sine stronger than it) takes the iteration limit, 32 passes against a warm
+/// fit's 3–5, and the next block most likely holds the same: skipping five keeps such an
+/// input within about 1.6 times a steady sine's cost, and tries again within 2 s.
+const BACKOFF_FITS: usize = 5;
 
 /// Amplitudes of successive fits may differ by this much beyond their spread, dB.
 const LEVEL_MARGIN_DB: f64 = 0.01;
@@ -408,16 +421,31 @@ impl ThdnAnalyzer {
         if let Some(start) = self.warm {
             fitted = sine_fit::fit(&self.block, fs, start).ok();
         }
-        if fitted.is_none() {
-            let Some(start) = self.cold(nominal) else {
-                self.previous = None;
-                return self.fail(ThdnUnreadable::NoSine);
-            };
-            fitted = sine_fit::fit(&self.block, fs, start).ok();
-        }
-        let Some(fit) = fitted else {
-            self.previous = None;
-            return self.fail(ThdnUnreadable::NoSine);
+        let fit = match fitted {
+            Some(fit) => fit,
+            None => {
+                let Some(start) = self.cold(nominal) else {
+                    self.previous = None;
+                    return self.fail(ThdnUnreadable::NoSine);
+                };
+                match sine_fit::fit(&self.block, fs, start) {
+                    Ok(fit) => fit,
+                    Err(e) => {
+                        self.previous = None;
+                        if e == FitError::NotConverged {
+                            self.until_fit += BACKOFF_FITS * self.cfg.every;
+                            // A peak stood where the sine should be, but the block holds no
+                            // one steady sine there: it moves, or another tone beside it
+                            // pulls the fit.
+                            return self.fail(ThdnUnreadable::NotSteady {
+                                f_fit: start.f,
+                                why: Unsteady::FrequencyMoving,
+                            });
+                        }
+                        return self.fail(ThdnUnreadable::NoSine);
+                    }
+                }
+            }
         };
         let residual = fit.subtract_into(&self.block, &mut self.fft_in);
         self.spectrum_of_input();
@@ -439,9 +467,12 @@ impl ThdnAnalyzer {
         // states its chirp poorly, and a harmonic's leakage into the chirp's column (of
         // order its level over 2π·cycles) can exceed a clock's whole drift there.
         let rate = (fit.f - previous.fit.f).abs() / dt;
-        let spread = 3.0
+        let leak = fit.leakage(residual);
+        let spread = (3.0
             * (fit.sigma_f(residual).powi(2) + previous.fit.sigma_f(previous.residual).powi(2))
                 .sqrt()
+            + leak.f
+            + previous.fit.leakage(previous.residual).f)
             / dt;
         if rate > CHIRP_MAX * fit.f + spread {
             return self.fail(ThdnUnreadable::NotSteady {
@@ -449,7 +480,7 @@ impl ThdnAnalyzer {
                 why: Unsteady::Sweeping,
             });
         }
-        if (f_fit - nominal).abs() > START_PPM * nominal {
+        if (f_fit - nominal).abs() > START_PPM * nominal + leak.f {
             return self.fail(ThdnUnreadable::OffNominal { f_fit });
         }
 
@@ -502,11 +533,17 @@ fn unsteady(previous: &Fitted, here: &Fitted, dt: f64) -> Option<Unsteady> {
         f64::INFINITY
     };
     let physical = (12.0 * MOVE_RESIDUAL_FACTOR * r).sqrt() / (TAU * h.duration_s());
-    let bound = statistical.max(physical) + FREQ_ARITHMETIC * h.f;
+    // Each fit's frequency, and the prediction through the earlier one's chirp, may be
+    // pulled by the harmonics' leakage, differently in each block.
+    let (lp, lh) = (p.leakage(previous.residual), h.leakage(here.residual));
+    let leakage = lp.f + lp.rho * dt + lh.f;
+    let bound = statistical.max(physical) + leakage + FREQ_ARITHMETIC * h.f;
     if (h.f - predicted).abs() > bound {
         return Some(Unsteady::FrequencyMoving);
     }
     let level = 3.0 * std::f64::consts::SQRT_2 * h.sigma_amplitude(here.residual)
+        + lp.amplitude
+        + lh.amplitude
         + h.amplitude * (10f64.powf(LEVEL_MARGIN_DB / 20.0) - 1.0);
     if (h.amplitude - p.amplitude).abs() > level {
         return Some(Unsteady::LevelMoving);

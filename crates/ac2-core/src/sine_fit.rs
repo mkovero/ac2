@@ -193,6 +193,55 @@ impl SineFit {
     pub fn duration_s(&self) -> f64 {
         self.n as f64 / self.fs
     }
+
+    /// How far the residual of mean square `residual` can have pulled the fit, when it is
+    /// not white but tones (harmonics) a whole number of cycles from the sine.
+    ///
+    /// The fit is unwindowed: a component of relative amplitude α at Δ bins from the sine
+    /// projects onto each column through the rectangular window's transform of that
+    /// column. Integrating by parts once, the projection is set by the column's values at
+    /// the block's ends over πΔ, divided by the column's mean square:
+    ///
+    /// - cos φ, sin φ (amplitude, phase): ends 1, mean square 1/2 against the component's
+    ///   own 1/2, so δA/A and δφ₀ ≤ α/(πΔ);
+    /// - frequency, phase slope u: ends ±1, mean u² = 1/3, so δφ₁ ≤ 3α/(πΔ);
+    /// - chirp, v = u² − 1/3: ends 2/3, mean v² = 4/45, so δφ₂ ≤ 7.5α/(πΔ).
+    ///
+    /// Where in that range the bias falls is set by the component's phase against the
+    /// block's ends, which moves from one block to the next: fits of a steady sine with
+    /// ordinary distortion disagree by this much where few cycles fill the block. A
+    /// harmonic k lies Δ = (k−1)·cycles away, and over any set of them
+    /// Σ αₖ/(k−1) ≤ √(Σ αₖ²)·π/√6 < √(2r) (Cauchy–Schwarz, r the residual re the sine's
+    /// power), so √(2r)/(π·cycles) bounds the sum for all harmonics at once. Broadband
+    /// noise in the residual only widens the bound; a residual closer than one harmonic
+    /// spacing (wander, modulation) is the gates' own business, not this bound's.
+    pub fn leakage(&self, residual: f64) -> Leakage {
+        let n = self.n as f64;
+        let h = (n - 1.0) / 2.0;
+        let cycles = self.f * n / self.fs;
+        let r = if self.power() > 0.0 {
+            residual / self.power()
+        } else {
+            f64::INFINITY
+        };
+        let s = (2.0 * r).sqrt() / (PI * cycles);
+        Leakage {
+            amplitude: self.amplitude * s,
+            f: 3.0 * s * self.fs / (TAU * h),
+            rho: 7.5 * s * self.fs * self.fs / (PI * h * h),
+        }
+    }
+}
+
+/// The most a residual of tones can have biased a fit ([`SineFit::leakage`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Leakage {
+    /// Of the amplitude, in its units.
+    pub amplitude: f64,
+    /// Of the frequency, Hz.
+    pub f: f64,
+    /// Of the rate of change, Hz/s.
+    pub rho: f64,
 }
 
 /// Fits a sine with a linear frequency change to `x` at `fs` from `start`
@@ -485,8 +534,8 @@ impl<const K: usize> Blocked<K> {
 /// The start of a fit from the folded power spectrum `power` (bins 0..=N/2) of the block
 /// through a Hann window: the largest bin within the search window around `nominal`
 /// ([`START_PPM`], at least [`START_MIN_BINS`]), standing [`PEAK_OVER_MEDIAN_DB`] above
-/// the spectrum's median, refined to ~0.01 bin by the three-bin Hann interpolation. `None`
-/// when no bin there stands so high. `scratch` holds the median's working copy (any
+/// the spectrum's median and a local maximum, refined to ~0.01 bin by the three-bin Hann
+/// interpolation. `None` when no bin there is such a peak. `scratch` holds the median's working copy (any
 /// capacity; it grows once to the bin count).
 pub fn cold_start(
     power: &[f64],
@@ -516,6 +565,11 @@ pub fn cold_start(
     let (_, median, _) = scratch.select_nth_unstable_by(mid, f64::total_cmp);
     let median = *median;
     if peak.is_nan() || peak <= median * 10f64.powf(PEAK_OVER_MEDIAN_DB / 10.0) {
+        return None;
+    }
+    // A sine inside the search peaks inside it; a largest bin that still rises toward
+    // the bin beyond it is the skirt of a tone outside the search.
+    if power[k - 1] > peak || power[k + 1] > peak {
         return None;
     }
     // Hann's transform near its peak: the two largest neighbours' magnitudes give the

@@ -3,6 +3,8 @@ use crate::sine_fit::tests::{FS, N};
 use crate::spectrum::{SpectrumAnalyzer, SpectrumConfig};
 use ac2_testkit::golden::GoldenSet;
 
+mod leakage;
+
 /// xorshift64*: seeded, so every run draws the same noise.
 pub(crate) struct Rng(pub u64);
 
@@ -374,19 +376,24 @@ fn a_drifting_clock_reads() {
 
 #[test]
 fn wandering_frequency_reads_beside_the_sine() {
-    // Random-walk frequency noise on 20 kHz: its phase wander is the whole residual.
-    let mut rng = Rng(13);
-    let mut rig = Rig::new(Averaging::Fifo { frames: 8 }).tone(20_000.0);
-    let (mut phase, mut f) = (0.0f64, 20_000.0f64);
-    let step = 2e-4 / FS.sqrt();
-    feed(&mut rig, 0, 5.0, |_| {
-        f += step * rng.gauss();
-        phase += f / FS;
-        phase -= phase.round();
-        0.5 * (TAU * phase).cos()
-    });
-    let r = rig.reading().expect("read");
-    assert!(r.close_in > 0.5, "{}", r.close_in);
+    // Random-walk frequency noise on 20 kHz: its phase wander is the whole residual. Each
+    // walk is its own draw of the moves between fits the gate must let through.
+    for seed in 1..=20 {
+        let mut rng = Rng(seed * 7919);
+        let mut rig = Rig::new(Averaging::Fifo { frames: 8 }).tone(20_000.0);
+        let (mut phase, mut f) = (0.0f64, 20_000.0f64);
+        let step = 2e-4 / FS.sqrt();
+        feed(&mut rig, 0, 5.0, |_| {
+            f += step * rng.gauss();
+            phase += f / FS;
+            phase -= phase.round();
+            0.5 * (TAU * phase).cos()
+        });
+        let r = rig
+            .reading()
+            .unwrap_or_else(|e| panic!("seed {seed}: {e:?}"));
+        assert!(r.close_in > 0.5, "seed {seed}: {}", r.close_in);
+    }
 }
 
 #[test]
