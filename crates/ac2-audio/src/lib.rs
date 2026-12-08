@@ -74,7 +74,8 @@ pub use fake::{
     FAKE_SPARE_INPUTS, FakeBackend, FakeConfig, FakeDriver, FakeEndpoints, FakeReverb, OutageKind,
 };
 pub use generator::{
-    GeneratorHandle, GeneratorPort, MAX_ROUTED_CHANNELS, RouteError, SignalSource, generator,
+    GeneratorHandle, GeneratorPort, MAX_ROUTED_CHANNELS, Route, RouteError, SignalSource, Slot,
+    SourceError, generator,
 };
 pub use history::{HistoryError, HistoryReader};
 #[cfg(target_os = "linux")]

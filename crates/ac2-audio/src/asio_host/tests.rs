@@ -19,7 +19,7 @@ use crate::backend::{
 use crate::block::{BlockFlags, BlockHeader};
 use crate::error::{AudioError, Unavailability, Unsupported};
 use crate::events::ResetReason;
-use crate::generator::{GeneratorHandle, Sine, generator};
+use crate::generator::{GeneratorHandle, Route, Sine, Slot as GenSlot, generator};
 use crate::level::MaxLevel;
 use crate::output::{OutputSource, OutputState};
 use crate::stream::DuplexStream;

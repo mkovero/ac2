@@ -366,10 +366,10 @@ impl DuplexRequest {
             });
         }
         if let OutputSource::Generator(port) = &self.output
-            && let Some(&channel) = port.routes().iter().find(|&&r| r >= self.output_channels)
+            && port.output_channels() != self.output_channels
         {
-            return Err(RequestError::RouteOutOfRange {
-                channel,
+            return Err(RequestError::GeneratorOutputs {
+                generator: port.output_channels(),
                 output_channels: self.output_channels,
             });
         }
@@ -594,11 +594,14 @@ mod tests {
             Err(RequestError::HistoryChannelOutOfRange { channel: 2, .. })
         ));
         r.history = Some(HistoryRequest::channel(1));
-        let (_h, port) = generator([0, 2]).expect("routes");
+        let (_h, port) = generator(3).expect("outputs");
         r.output = OutputSource::Generator(port);
         assert!(matches!(
             r.validate(),
-            Err(RequestError::RouteOutOfRange { channel: 2, .. })
+            Err(RequestError::GeneratorOutputs {
+                generator: 3,
+                output_channels: 2
+            })
         ));
         r.output = OutputSource::Silence;
         r.buffer_frames = Some(0);

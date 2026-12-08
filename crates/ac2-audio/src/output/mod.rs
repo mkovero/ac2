@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 
 use crate::block::BlockFlags;
-use crate::generator::GeneratorPort;
+use crate::generator::{GeneratorPort, Slot};
 use crate::history::HistoryReader;
 use crate::level::{Gain, MaxLevel};
 
@@ -42,7 +42,7 @@ pub enum OutputSource {
     Generator(GeneratorPort),
 }
 
-/// Audibility of the output, as of the most recent rendered block.
+/// Audibility of the output or of one generator slot, as of the most recent rendered block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OutputState {
@@ -66,6 +66,24 @@ impl OutputState {
         }
     }
 
+    /// The state of an output made of several slots: active while any slot is, then fading
+    /// in, then fading out; silent only when every slot is.
+    pub(crate) fn loudest(self, other: Self) -> Self {
+        fn rank(s: OutputState) -> u8 {
+            match s {
+                OutputState::Silent => 0,
+                OutputState::FadingOut => 1,
+                OutputState::FadingIn => 2,
+                OutputState::Active => 3,
+            }
+        }
+        if rank(other) > rank(self) {
+            other
+        } else {
+            self
+        }
+    }
+
     fn to_u8(self) -> u8 {
         match self {
             Self::Silent => 0,
@@ -76,35 +94,64 @@ impl OutputState {
     }
 }
 
+/// State of one generator slot shared between the control side and the output callback.
+#[derive(Debug)]
+pub(crate) struct SlotShared {
+    /// The slot should be audible.
+    pub(crate) run: AtomicBool,
+    pub(crate) gain_bits: AtomicU32,
+    state: AtomicU8,
+}
+
+impl Default for SlotShared {
+    fn default() -> Self {
+        Self {
+            run: AtomicBool::new(false),
+            gain_bits: AtomicU32::new(Gain::UNITY.to_bits()),
+            state: AtomicU8::new(OutputState::Silent.to_u8()),
+        }
+    }
+}
+
+impl SlotShared {
+    pub(crate) fn state(&self) -> OutputState {
+        OutputState::from_u8(self.state.load(Ordering::Acquire))
+    }
+
+    pub(crate) fn set_state(&self, state: OutputState) {
+        self.state.store(state.to_u8(), Ordering::Release);
+    }
+}
+
 /// State shared between control threads and the output callback.
 #[derive(Debug)]
 pub(crate) struct OutputShared {
-    /// The generator should be audible.
-    pub(crate) run: AtomicBool,
+    /// One per generator slot; empty for a silent output.
+    slots: Box<[SlotShared]>,
     /// The stream is stopping: fade out and stay silent for good.
     pub(crate) shutdown: AtomicBool,
     /// The device clock changed: as `shutdown`, over [`CUT_SECONDS`].
-    cut: AtomicBool,
-    pub(crate) gain_bits: AtomicU32,
+    pub(crate) cut: AtomicBool,
     /// Sample-peak limit set while the stream runs (linear, `f32` bits): the callback
     /// enforces the lower of it and the limit the stream was opened with, so it can tighten
     /// the open limit but never loosen it.
     pub(crate) limit_bits: AtomicU32,
+    /// The loudest slot's audibility (see [`OutputState::loudest`]).
     state: AtomicU8,
     /// Anything other than zeros was ever written.
-    emitted: AtomicBool,
-    limited_samples: AtomicU64,
-    frames_rendered: AtomicU64,
-    ticks_dropped: AtomicU64,
+    pub(crate) emitted: AtomicBool,
+    pub(crate) limited_samples: AtomicU64,
+    pub(crate) frames_rendered: AtomicU64,
+    pub(crate) ticks_dropped: AtomicU64,
 }
 
-impl Default for OutputShared {
-    fn default() -> Self {
+impl OutputShared {
+    /// Shared state for `slots` generator slots, all silent.
+    pub(crate) fn new(slots: u16) -> Self {
         Self {
-            run: AtomicBool::new(false),
+            slots: (0..slots).map(|_| SlotShared::default()).collect(),
             shutdown: AtomicBool::new(false),
             cut: AtomicBool::new(false),
-            gain_bits: AtomicU32::new(Gain::UNITY.to_bits()),
             limit_bits: AtomicU32::new(1.0f32.to_bits()),
             state: AtomicU8::new(OutputState::Silent.to_u8()),
             emitted: AtomicBool::new(false),
@@ -113,11 +160,21 @@ impl Default for OutputShared {
             ticks_dropped: AtomicU64::new(0),
         }
     }
-}
 
-impl OutputShared {
+    pub(crate) fn slot(&self, slot: Slot) -> Option<&SlotShared> {
+        self.slots.get(usize::from(slot.index()))
+    }
+
+    pub(crate) fn slots(&self) -> &[SlotShared] {
+        &self.slots
+    }
+
     pub(crate) fn state(&self) -> OutputState {
         OutputState::from_u8(self.state.load(Ordering::Acquire))
+    }
+
+    pub(crate) fn set_state(&self, state: OutputState) {
+        self.state.store(state.to_u8(), Ordering::Release);
     }
 
     pub(crate) fn begin_shutdown(&self) {

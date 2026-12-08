@@ -21,8 +21,8 @@ use std::time::{Duration, Instant};
 
 use ac2_audio::{
     Backend, BackendKind, ClockRelation, DeviceSelector, DuplexRequest, DuplexStream,
-    EventSnapshot, GeneratorHandle, HistoryRequest, IndexExactness, MaxLevel, OutputSource,
-    SampleFormat, SignalSource, StaticLatency, StopOutcome, TransportStats,
+    EventSnapshot, GeneratorHandle, HistoryRequest, IndexExactness, MaxLevel, OutputSource, Route,
+    SampleFormat, SignalSource, Slot, StaticLatency, StopOutcome, TransportStats,
 };
 use ac2_core::generator::{BandLimit, Generator, GeneratorConfig, GeneratorError, Signal};
 use serde::Serialize;
@@ -480,7 +480,9 @@ impl DuplexSession {
         let mut handle = None;
         if let Some(e) = emit {
             check_level(e.level_dbfs)?;
-            let (h, port) = ac2_audio::generator([e.loopback_out])
+            let (mut h, port) = ac2_audio::generator(spec.output_channels)
+                .map_err(|err| SetupError::Level(err.to_string()))?;
+            h.set_routes(Slot::FIRST, &[Route::unity(e.loopback_out)])
                 .map_err(|err| SetupError::Level(err.to_string()))?;
             request.output = OutputSource::Generator(port);
             request.history = Some(HistoryRequest::channel(e.loopback_out));
@@ -499,12 +501,12 @@ impl DuplexSession {
         if let (Some(h), Some(e)) = (handle.as_mut(), emit) {
             let g = Generator::new(&generator_config(e.level_dbfs, f64::from(n.sample_rate)))
                 .map_err(level_error)?;
-            if h.set_source(Box::new(Stimulus(g))).is_err() {
+            if h.set_source(Slot::FIRST, Box::new(Stimulus(g))).is_err() {
                 return Err(SetupError::Level(
                     "the generator did not take its source".into(),
                 ));
             }
-            h.start();
+            h.start(Slot::FIRST);
         }
         let loopback = match (loopback_idx, stream.history()) {
             (Some(idx), Some(history)) => {
@@ -568,7 +570,7 @@ impl DuplexSession {
     /// Starts the final fade-out; the stream keeps running until [`Self::finish`].
     pub fn begin_stop(&self) {
         if let Some(g) = &self.generator {
-            g.stop();
+            g.stop(Slot::FIRST);
         }
         self.stream.begin_stop();
     }

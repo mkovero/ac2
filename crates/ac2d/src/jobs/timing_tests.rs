@@ -10,7 +10,7 @@ use ac2_audio::fake::FakePath;
 use ac2_audio::generator::WhiteNoise;
 use ac2_audio::{
     DuplexRequest, DuplexStream, FakeBackend, FakeConfig, FakeDriver, GeneratorHandle,
-    HistoryRequest, MaxLevel, OutputSource, generator,
+    HistoryRequest, MaxLevel, OutputSource, Route, Slot, generator,
 };
 use ac2_core::timing::{LoopbackTiming, TimingConfig};
 use ac2_proto::frame::FrameData;
@@ -47,9 +47,12 @@ impl Sim {
             ..FakeConfig::default()
         })
         .expect("config");
-        let (mut generator, port) = generator([0]).expect("routes");
+        let (mut generator, port) = generator(1).expect("outputs");
         generator
-            .set_source(Box::new(WhiteNoise::new(0.1, 3)))
+            .set_routes(Slot::FIRST, &[Route::unity(0)])
+            .expect("routes");
+        generator
+            .set_source(Slot::FIRST, Box::new(WhiteNoise::new(0.1, 3)))
             .expect("queue");
         let mut req = DuplexRequest::new(vec![0], 1, MaxLevel::from_peak_db(-6.0).expect("level"));
         req.output = OutputSource::Generator(port);
@@ -157,14 +160,14 @@ fn with_stimulus_windows_match_full_history_and_lock_then_stop_reaches_control()
     let mut s = Sim::new();
     s.run(2.0, &rig);
     let quiet = s.windows.len();
-    s.generator.start();
+    s.generator.start(Slot::FIRST);
     s.run(4.0, &rig);
     let locked = TimingState::Locked {
         offset: Samples(i64::from(DELAY)),
     };
     assert_eq!(s.job.status.state, locked);
     assert!(s.job.full_reads > 0);
-    s.generator.stop();
+    s.generator.stop(Slot::FIRST);
     s.run(2.0, &rig);
     assert_eq!(s.job.status.state, TimingState::NoStimulus);
     assert_eq!(

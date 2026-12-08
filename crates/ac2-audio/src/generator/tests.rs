@@ -1,28 +1,93 @@
 use super::*;
 
+const S0: Slot = Slot::FIRST;
+
 #[test]
-fn duplicate_routes_are_rejected() {
-    assert_eq!(generator([0, 1, 0]).err(), Some(RouteError::Duplicate(0)));
+fn routes_are_checked_against_the_outputs() {
     assert_eq!(
-        generator([MAX_ROUTED_CHANNELS]).err(),
-        Some(RouteError::OutOfRange(MAX_ROUTED_CHANNELS))
+        generator(MAX_ROUTED_CHANNELS + 1).err(),
+        Some(RouteError::TooManyOutputs(MAX_ROUTED_CHANNELS + 1))
     );
-    let (mut h, _port) = generator([0, 1]).expect("routes");
-    assert_eq!(h.set_routes(&[3, 3]), Err(RouteError::Duplicate(3)));
-    assert_eq!(h.routes(), [0, 1], "a refused routing changes nothing");
-    h.set_routes(&[2, 200]).expect("routes");
-    assert_eq!(h.routes(), [2, 200]);
-    let set = RouteSet::new(&[2, 200]).expect("set");
-    assert!(set.contains(2) && set.contains(200) && !set.contains(0));
-    assert!(!set.contains(10_000));
+    let (mut h, _port) = generator(4).expect("outputs");
+    assert_eq!(
+        h.set_routes(S0, &Route::unity_all(&[0, 1, 0])),
+        Err(RouteError::Duplicate(0))
+    );
+    assert_eq!(
+        h.set_routes(S0, &Route::unity_all(&[4])),
+        Err(RouteError::OutOfRange {
+            output: 4,
+            outputs: 4
+        })
+    );
+    assert_eq!(
+        h.set_routes(Slot::new(4), &Route::unity_all(&[0])),
+        Err(RouteError::NoSlot(Slot::new(4)))
+    );
+    h.set_routes(S0, &Route::unity_all(&[0, 1]))
+        .expect("routes");
+    assert_eq!(
+        h.set_routes(S0, &Route::unity_all(&[3, 3])),
+        Err(RouteError::Duplicate(3))
+    );
+    assert_eq!(
+        h.routes(S0),
+        Route::unity_all(&[0, 1]),
+        "a refused routing changes nothing"
+    );
+    h.set_routes(S0, &Route::unity_all(&[2, 3]))
+        .expect("routes");
+    assert_eq!(h.routes(S0), Route::unity_all(&[2, 3]));
+    assert_eq!((h.owner(0), h.owner(2)), (None, Some(S0)));
+}
+
+#[test]
+fn a_slot_count_per_output_channel() {
+    for n in [0u16, 1, 2, 64] {
+        let (h, port) = generator(n).expect("outputs");
+        assert_eq!((h.output_channels(), port.output_channels()), (n, n));
+        assert_eq!(port.shared.slots().len(), usize::from(n));
+    }
+}
+
+#[test]
+fn an_overlapping_route_set_is_refused() {
+    let (mut h, _port) = generator(4).expect("outputs");
+    let s1 = Slot::new(1);
+    h.set_routes(S0, &Route::unity_all(&[0, 1]))
+        .expect("routes");
+    assert_eq!(
+        h.set_routes(s1, &Route::unity_all(&[2, 1])),
+        Err(RouteError::Owned {
+            output: 1,
+            owner: S0
+        })
+    );
+    assert!(h.routes(s1).is_empty(), "a refused routing changes nothing");
+    assert_eq!(h.owner(1), Some(S0));
+    h.set_routes(s1, &Route::unity_all(&[2, 3]))
+        .expect("distinct");
+    // Releasing an output lets another slot take it; re-routing a slot over its own
+    // outputs is not an overlap.
+    h.set_routes(S0, &Route::unity_all(&[0])).expect("routes");
+    h.set_routes(s1, &Route::unity_all(&[1, 2, 3]))
+        .expect("freed");
+    assert_eq!(h.owner(1), Some(s1));
 }
 
 #[test]
 fn source_queue_is_bounded_and_hands_back() {
-    let (mut h, _port) = generator([0]).expect("routes");
+    let (mut h, _port) = generator(1).expect("outputs");
     for _ in 0..SOURCE_QUEUE {
-        h.set_source(Box::new(Sine::new(1000.0, 48_000, 0.1)))
+        h.set_source(S0, Box::new(Sine::new(1000.0, 48_000, 0.1)))
             .expect("room");
     }
-    assert!(h.set_source(Box::new(Sine::new(1.0, 48_000, 0.1))).is_err());
+    assert!(matches!(
+        h.set_source(S0, Box::new(Sine::new(1.0, 48_000, 0.1))),
+        Err(SourceError::QueueFull(_))
+    ));
+    assert!(matches!(
+        h.set_source(Slot::new(1), Box::new(Sine::new(1.0, 48_000, 0.1))),
+        Err(SourceError::NoSlot(_, _))
+    ));
 }

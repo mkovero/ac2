@@ -402,19 +402,22 @@ fn driver_buffering_is_stated_when_the_driver_reports_it_and_not_otherwise() {
 
 /// A stream playing a sine on output 0, run until it is at full level.
 fn emitting(drv: &Arc<Scripted>) -> (DuplexStream, GeneratorHandle) {
-    let (mut handle, port) = generator([0]).expect("routes");
+    let (mut handle, port) = generator(2).expect("outputs");
     handle
-        .set_source(Box::new(Sine::new(1000.0, 48_000, 0.05)))
+        .set_routes(GenSlot::FIRST, &[Route::unity(0)])
+        .expect("routes");
+    handle
+        .set_source(GenSlot::FIRST, Box::new(Sine::new(1000.0, 48_000, 0.05)))
         .expect("queue");
     let mut req = DuplexRequest::new(vec![0], 2, level());
     req.output = OutputSource::Generator(port);
     let s = open(drv, req).expect("open");
-    handle.start();
+    handle.start(GenSlot::FIRST);
     // The 20 ms fade-in is under four periods of 256 at 48 kHz.
     for _ in 0..6 {
         drv.tick();
     }
-    assert_eq!(handle.state(), OutputState::Active);
+    assert_eq!(handle.state(GenSlot::FIRST), OutputState::Active);
     (s, handle)
 }
 
@@ -483,9 +486,9 @@ fn every_clock_event_cuts_the_output_within_one_block_and_names_itself() {
             0.0,
             "{what}: silent after the cut"
         );
-        assert_eq!(handle.state(), OutputState::Silent, "{what}");
+        assert_eq!(handle.state(GenSlot::FIRST), OutputState::Silent, "{what}");
         // Silent for good: starting the generator again on this stream does nothing.
-        handle.start();
+        handle.start(GenSlot::FIRST);
         drv.tick();
         drv.tick();
         assert_eq!(last_peak(&drv, 0..256), 0.0, "{what}: stays silent");

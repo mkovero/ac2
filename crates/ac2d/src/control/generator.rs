@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use ac2_audio::{Gain, GeneratorHandle, OutputState};
+use ac2_audio::{Gain, GeneratorHandle, OutputState, Slot};
 use ac2_core::generator::{
     Generator as CoreGenerator, GeneratorConfig, Signal as CoreSignal, dbfs_to_rms,
 };
@@ -37,9 +37,12 @@ use crate::jobs::{JobCmd, SineTone};
 
 /// Starts `h` at unity gain; says whether it starts sounding (it was silent or fading out).
 pub(super) fn start_output(h: &GeneratorHandle) -> bool {
-    let starts = !matches!(h.state(), OutputState::Active | OutputState::FadingIn);
-    h.set_gain(Gain::UNITY);
-    h.start();
+    let starts = !matches!(
+        h.state(Slot::FIRST),
+        OutputState::Active | OutputState::FadingIn
+    );
+    h.set_gain(Slot::FIRST, Gain::UNITY);
+    h.start(Slot::FIRST);
     starts
 }
 
@@ -116,7 +119,7 @@ impl Control {
             || self
                 .stream
                 .as_ref()
-                .is_some_and(|rt| rt.gen_handle.state() != OutputState::Silent)
+                .is_some_and(|rt| rt.gen_handle.state(Slot::FIRST) != OutputState::Silent)
     }
 
     /// Fades the output out (the gate makes the source fade on its own as well), a loopback
@@ -130,9 +133,9 @@ impl Control {
         let sounding = self
             .stream
             .as_ref()
-            .is_some_and(|rt| rt.gen_handle.state() != OutputState::Silent);
+            .is_some_and(|rt| rt.gen_handle.state(Slot::FIRST) != OutputState::Silent);
         if let Some(rt) = &self.stream {
-            rt.gen_handle.stop();
+            rt.gen_handle.stop_all();
         }
         if sounding {
             self.generator_edge(GeneratorEdge::Stopped);
@@ -443,7 +446,10 @@ impl Control {
                 // A fresh gate state for the new source; the old one fades on its own.
                 self.out.gate.open_until(deadline);
                 rt.gen_handle
-                    .set_source(Box::new(LeasedSource::new(g, Arc::clone(&self.out.gate))))
+                    .set_source(
+                        Slot::FIRST,
+                        Box::new(LeasedSource::new(g, Arc::clone(&self.out.gate))),
+                    )
                     .map_err(|e| internal(e.to_string()))?;
                 self.out.level = Some((lc, crest));
                 self.out.source = Some(key);

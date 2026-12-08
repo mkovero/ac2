@@ -17,6 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::validate::stale_meas;
+use ac2_audio::Slot;
 use ac2_core::dynamics::{
     self as core, DynamicsResult, Onset, Phase, Programme, ProgrammeConfig, Release,
 };
@@ -228,10 +229,13 @@ impl Control {
             rt.set_routes(&req.outputs)?;
             self.out.gate.open_until(deadline);
             rt.gen_handle
-                .set_source(Box::new(LeasedSource::new(
-                    Box::new(generator),
-                    Arc::clone(&self.out.gate),
-                )))
+                .set_source(
+                    Slot::FIRST,
+                    Box::new(LeasedSource::new(
+                        Box::new(generator),
+                        Arc::clone(&self.out.gate),
+                    )),
+                )
                 .map_err(|e| internal(e.to_string()))?;
             Ok::<bool, ProtoError>(super::generator::start_output(&rt.gen_handle))
         })();

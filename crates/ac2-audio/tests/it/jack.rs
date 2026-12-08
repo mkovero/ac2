@@ -15,7 +15,7 @@ use ac2_audio::generator::WhiteNoise;
 use ac2_audio::{
     AudioError, Backend, BackendKind, BlockFlags, BlockHeader, ClockRelation, DuplexRequest,
     DuplexStream, HistoryRequest, IndexExactness, JackBackend, JackConfig, MaxLevel, OutputSource,
-    StopOutcome, Unsupported, generator,
+    Route, Slot, StopOutcome, Unsupported, generator,
 };
 
 fn level() -> MaxLevel {
@@ -156,8 +156,10 @@ fn generator_loopback_through_graph_has_constant_offset() {
     if server_or_skip(&b).is_none() {
         return;
     }
-    let (mut g, port) = generator([0]).expect("routes");
-    g.set_source(Box::new(WhiteNoise::new(0.05, 7)))
+    let (mut g, port) = generator(1).expect("outputs");
+    g.set_routes(Slot::FIRST, &[Route::unity(0)])
+        .expect("routes");
+    g.set_source(Slot::FIRST, Box::new(WhiteNoise::new(0.05, 7)))
         .expect("queue");
     let mut req = DuplexRequest::new(vec![0], 1, level());
     req.output = OutputSource::Generator(port);
@@ -170,7 +172,7 @@ fn generator_loopback_through_graph_has_constant_offset() {
     patch
         .connect_ports_by_name("ac2-test-loop:out_1", "ac2-test-loop:in_1")
         .expect("graph loopback");
-    g.start();
+    g.start(Slot::FIRST);
 
     let blocks = collect(&mut s, Duration::from_millis(1500));
     let history = s.history().expect("history").clone();
@@ -203,7 +205,7 @@ fn generator_loopback_through_graph_has_constant_offset() {
         }
         lags.push(best.1);
     }
-    g.stop();
+    g.stop(Slot::FIRST);
     assert!(!lags.is_empty());
     assert!(
         lags.windows(2).all(|w| w[0] == w[1]),
@@ -237,8 +239,8 @@ fn graph_patch_connects_chosen_outputs_only() {
         eprintln!("skipping: the dummy server has fewer than 2 playback ports");
         return;
     }
-    let (mut g, port) = generator(Vec::<u16>::new()).expect("routes");
-    g.set_source(Box::new(WhiteNoise::new(0.05, 7)))
+    let (mut g, port) = generator(2).expect("outputs");
+    g.set_source(Slot::FIRST, Box::new(WhiteNoise::new(0.05, 7)))
         .expect("queue");
     let mut req = DuplexRequest::new(vec![0, 1], 2, level());
     req.output = OutputSource::Generator(port);
@@ -277,8 +279,9 @@ fn graph_patch_connects_chosen_outputs_only() {
     other
         .connect_ports_by_name(&ours(1), "ac2-test-patch-out:in_2")
         .expect("recorder 2");
-    g.set_routes(&[0]).expect("routes");
-    g.start();
+    g.set_routes(Slot::FIRST, &[Route::unity(0)])
+        .expect("routes");
+    g.start(Slot::FIRST);
     let level_of = |blocks: &[(ac2_audio::BlockHeader, Vec<f32>)], ch: usize| {
         let tail = &blocks[blocks.len() / 2..];
         tail.iter()
@@ -290,7 +293,8 @@ fn graph_patch_connects_chosen_outputs_only() {
     assert_eq!(level_of(&first, 1), 0.0);
 
     // Re-routing to output 2: no reopen, so every connection is still there.
-    g.set_routes(&[1]).expect("routes");
+    g.set_routes(Slot::FIRST, &[Route::unity(1)])
+        .expect("routes");
     let st = patch.connect_only(&[1]).expect("patch");
     assert_eq!(st.links.len(), 1);
     assert!(
@@ -306,7 +310,7 @@ fn graph_patch_connects_chosen_outputs_only() {
     // The manual connection was not the patch's: dropping output 2 leaves it alone.
     patch.connect_only(&[]).expect("patch");
     assert!(linked(&ours(1), &playback[1]));
-    g.stop();
+    g.stop(Slot::FIRST);
     assert_eq!(s.stop(Duration::from_millis(500)), StopOutcome::FadedOut);
     assert!(
         patch.connect_only(&[0]).is_err(),

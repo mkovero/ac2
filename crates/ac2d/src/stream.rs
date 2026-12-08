@@ -5,7 +5,7 @@ use std::sync::mpsc::Sender;
 
 use ac2_audio::{
     AudioError, Backend, DuplexRequest, GeneratorHandle, GraphPatch, HistoryReader, HistoryRequest,
-    MaxLevel, OutputSource, SpareLink, generator,
+    MaxLevel, OutputSource, Route, Slot, SpareLink, generator,
 };
 use ac2_proto::ErrorCode;
 use ac2_proto::ProtoError;
@@ -177,7 +177,14 @@ impl Runtime {
         marks: Option<Arc<crate::remote::replay::ReplayMarks>>,
     ) -> Result<Self, ProtoError> {
         validate(cfg)?;
-        let (gen_handle, port) = generator(routes.to_vec()).map_err(|e| invalid(e.to_string()))?;
+        let (mut gen_handle, port) =
+            generator(cfg.output_channels).map_err(|e| invalid(e.to_string()))?;
+        // Every slot starts unrouted; a stream without outputs has no slot to route.
+        if !routes.is_empty() {
+            gen_handle
+                .set_routes(Slot::FIRST, &Route::unity_all(routes))
+                .map_err(|e| invalid(e.to_string()))?;
+        }
         gen_handle.set_max_level(limits.now);
         let req = DuplexRequest {
             input_device: conv::device_selector(&cfg.input_device),
@@ -259,7 +266,7 @@ impl Runtime {
             return Ok(());
         }
         self.gen_handle
-            .set_routes(routes)
+            .set_routes(Slot::FIRST, &Route::unity_all(routes))
             .map_err(|e| invalid(e.to_string()))?;
         self.routes = routes.to_vec();
         self.connect_outputs();
@@ -343,7 +350,7 @@ impl Runtime {
 
     /// Fades out, stops the stream and its threads.
     pub(crate) fn close(self) {
-        self.gen_handle.stop();
+        self.gen_handle.stop_all();
         self.fanout.stop();
         tracing::info!("stream epoch {} closed", self.epoch.0);
     }

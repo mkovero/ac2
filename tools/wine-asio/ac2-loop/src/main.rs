@@ -232,7 +232,7 @@ fn loopback(
 
     use ac2_audio::{
         Backend, BlockFlags, DeviceSelector, DuplexRequest, Gain, HistoryRequest, MaxLevel,
-        OutputSource,
+        OutputSource, Route, Slot,
     };
 
     let cycles: u32 = std::env::var("CYCLES")
@@ -262,7 +262,8 @@ fn loopback(
     let mut delays: BTreeMap<i64, u32> = BTreeMap::new();
     let mut ok = true;
     for cycle in 0..cycles {
-        let (mut gen_handle, port) = ac2_audio::generator(vec![0u16])?;
+        let (mut gen_handle, port) = ac2_audio::generator(2)?;
+        gen_handle.set_routes(Slot::FIRST, &[Route::unity(0)])?;
         let mut req = DuplexRequest::new(map.to_vec(), 2, MaxLevel::from_peak_db(-20.0)?);
         req.input_device = DeviceSelector::Id(dev.id.clone());
         req.output_device = DeviceSelector::Id(dev.id.clone());
@@ -273,11 +274,11 @@ fn loopback(
         });
         let mut stream = backend.open(req)?;
         let neg = format!("{:?}", stream.negotiated());
-        gen_handle.set_gain(Gain::UNITY);
-        if gen_handle.set_source(Box::new(Pulses { n: 0 })).is_err() {
+        gen_handle.set_gain(Slot::FIRST, Gain::UNITY);
+        if gen_handle.set_source(Slot::FIRST, Box::new(Pulses { n: 0 })).is_err() {
             return Err("generator queue full".into());
         }
-        gen_handle.start();
+        gen_handle.start(Slot::FIRST);
 
         let mut inputs = Vec::new();
         let mut elsewhere = 0u64;
@@ -314,7 +315,7 @@ fn loopback(
             }) {}
             std::thread::sleep(Duration::from_millis(20));
         }
-        gen_handle.stop();
+        gen_handle.stop(Slot::FIRST);
         let mut outputs = Vec::new();
         if let Some(h) = stream.history() {
             let end = h.written_end();

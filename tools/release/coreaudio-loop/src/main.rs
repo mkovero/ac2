@@ -65,7 +65,8 @@ mod mac {
 
     use ac2_audio::{
         Backend, BlockFlags, CoreAudioBackend, DeviceId, DeviceSelector, DuplexRequest, Gain,
-        HistoryRequest, IndexExactness, MaxLevel, OutputSource, Presence, StaticLatency,
+        HistoryRequest, IndexExactness, MaxLevel, OutputSource, Presence, Route, Slot,
+        StaticLatency,
     };
 
     type Res<T> = Result<T, Box<dyn Error>>;
@@ -412,7 +413,8 @@ mod mac {
         buffer: u32,
         seconds: f64,
     ) -> Res<CycleResult> {
-        let (mut gen_handle, port) = ac2_audio::generator(vec![0u16])?;
+        let (mut gen_handle, port) = ac2_audio::generator(2)?;
+        gen_handle.set_routes(Slot::FIRST, &[Route::unity(0)])?;
         let mut req = DuplexRequest::new(vec![0, 1], 2, MaxLevel::from_peak_db(-20.0)?);
         req.input_device = DeviceSelector::Id(id.clone());
         req.output_device = DeviceSelector::Id(id.clone());
@@ -428,11 +430,11 @@ mod mac {
             StaticLatency::Frames { input, output, .. } => (input, output),
             other => return Err(format!("stated latency {other:?}, expected frames").into()),
         };
-        gen_handle.set_gain(Gain::UNITY);
-        if gen_handle.set_source(Box::new(Pulses { n: 1 })).is_err() {
+        gen_handle.set_gain(Slot::FIRST, Gain::UNITY);
+        if gen_handle.set_source(Slot::FIRST, Box::new(Pulses { n: 1 })).is_err() {
             return Err("generator queue full".into());
         }
-        gen_handle.start();
+        gen_handle.start(Slot::FIRST);
 
         let mut inputs = Vec::new();
         let mut stray_at = Vec::new();
@@ -493,7 +495,7 @@ mod mac {
             std::thread::sleep(Duration::from_millis(20));
         }
         let due = (seconds * f64::from(neg.sample_rate)) as u64;
-        gen_handle.stop();
+        gen_handle.stop(Slot::FIRST);
         let mut outputs = Vec::new();
         if let Some(h) = stream.history() {
             let end = h.written_end();

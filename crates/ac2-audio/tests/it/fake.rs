@@ -8,7 +8,7 @@ use ac2_audio::generator::WhiteNoise;
 use ac2_audio::{
     AudioError, Backend, BlockFlags, BlockHeader, DeviceId, DeviceSelector, DuplexRequest,
     DuplexStream, FakeBackend, FakeConfig, FakeDriver, GeneratorHandle, HistoryRequest, MaxLevel,
-    OutputSource, OutputState, StopOutcome, Unsupported, generator,
+    OutputSource, OutputState, Route, Slot, StopOutcome, Unsupported, generator,
 };
 
 const RATE: u32 = 48_000;
@@ -43,11 +43,14 @@ fn channel(blocks: &[(BlockHeader, Vec<f32>)], ch: usize) -> (u64, Vec<f32>) {
 /// inputs 0 and 1, driven manually.
 fn noise_rig(cfg: FakeConfig) -> (DuplexStream, FakeDriver, GeneratorHandle) {
     let backend = FakeBackend::new(cfg).expect("config");
-    let (mut gen_handle, port) = generator([0]).expect("routes");
+    let (mut gen_handle, port) = generator(2).expect("outputs");
     gen_handle
-        .set_source(Box::new(WhiteNoise::new(0.1, 99)))
+        .set_routes(Slot::FIRST, &[Route::unity(0)])
+        .expect("routes");
+    gen_handle
+        .set_source(Slot::FIRST, Box::new(WhiteNoise::new(0.1, 99)))
         .expect("queue");
-    gen_handle.start();
+    gen_handle.start(Slot::FIRST);
     let mut req = DuplexRequest::new(vec![0, 1], 2, max_level());
     req.output = OutputSource::Generator(port);
     req.history = Some(HistoryRequest::channel(0));
@@ -359,10 +362,12 @@ fn max_level_holds_end_to_end() {
         ..FakeConfig::default()
     })
     .expect("config");
-    let (mut g, port) = generator([0]).expect("routes");
-    g.set_source(Box::new(WhiteNoise::new(1.0, 3)))
+    let (mut g, port) = generator(1).expect("outputs");
+    g.set_routes(Slot::FIRST, &[Route::unity(0)])
+        .expect("routes");
+    g.set_source(Slot::FIRST, Box::new(WhiteNoise::new(1.0, 3)))
         .expect("queue");
-    g.start();
+    g.start(Slot::FIRST);
     let mut req = DuplexRequest::new(vec![0], 1, MaxLevel::from_peak_db(-20.0).expect("level"));
     req.output = OutputSource::Generator(port);
     let (mut s, mut d) = backend.open_manual(req).expect("open");
@@ -380,7 +385,7 @@ fn stop_fades_out_over_twenty_ms_then_silence() {
         ..FakeConfig::default()
     });
     d.run_blocks(20);
-    assert_eq!(g.state(), OutputState::Active);
+    assert_eq!(g.state(Slot::FIRST), OutputState::Active);
     drain(&mut s);
     s.begin_stop();
     d.run_blocks(4); // 1024 frames > 960-frame fade.
@@ -393,7 +398,7 @@ fn stop_fades_out_over_twenty_ms_then_silence() {
     assert!(tail < 0.5 * 0.1 + 1e-6, "{tail}");
     assert!(cap[960..].iter().all(|&v| v == 0.0));
     // Restart is refused after stop.
-    g.start();
+    g.start(Slot::FIRST);
     d.run_blocks(4);
     assert!(channel(&drain(&mut s), 1).1.iter().all(|&v| v == 0.0));
     assert_eq!(s.stop(Duration::from_millis(10)), StopOutcome::FadedOut);

@@ -225,11 +225,12 @@ pub enum RequestError {
     /// No capture channels requested; ac2 always measures.
     #[error("input map is empty")]
     EmptyInputMap,
-    /// A generator route points past the stream's output channels.
-    #[error("generator routed to output {channel}, stream has {output_channels}")]
-    RouteOutOfRange {
-        /// Routed channel.
-        channel: u16,
+    /// The generator was made for another number of output channels than the stream opens:
+    /// it has one slot per output, and checked its routes against its own count.
+    #[error("generator made for {generator} outputs, stream has {output_channels}")]
+    GeneratorOutputs {
+        /// Output channels the generator was made for.
+        generator: u16,
         /// Output channels requested.
         output_channels: u16,
     },

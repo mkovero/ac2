@@ -13,8 +13,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use ac2_audio::{
-    Backend, DeviceSelector, DuplexRequest, Gain, HistoryRequest, MaxLevel, OutputSource,
-    SignalSource, generator,
+    Backend, DeviceSelector, DuplexRequest, Gain, HistoryRequest, MaxLevel, OutputSource, Route,
+    SignalSource, Slot, generator,
 };
 use ac2_core::generator::{
     BandLimit, FilterOrder, Generator as CoreGenerator, GeneratorConfig, Signal, dbfs_to_rms,
@@ -235,7 +235,10 @@ pub(crate) fn run(r: &DetectRequest) -> Result<LoopbackDetection, ProtoError> {
             out_caps.name
         )));
     }
-    let (mut handle, port) = generator(vec![r.output]).map_err(|e| invalid(e.to_string()))?;
+    let (mut handle, port) = generator(r.output + 1).map_err(|e| invalid(e.to_string()))?;
+    handle
+        .set_routes(Slot::FIRST, &[Route::unity(r.output)])
+        .map_err(|e| invalid(e.to_string()))?;
     let selector = |id: &DeviceId| DeviceSelector::Id(ac2_audio::DeviceId(id.0.clone()));
     let mut req = DuplexRequest::new((0..inputs).collect(), r.output + 1, r.max_level);
     req.input_device = selector(&r.input_device);
@@ -290,13 +293,16 @@ pub(crate) fn run(r: &DetectRequest) -> Result<LoopbackDetection, ProtoError> {
         }
         let searched_from = history.written_end();
         handle
-            .set_source(Box::new(Burst {
-                samples: samples.into_boxed_slice(),
-                pos: 0,
-            }))
+            .set_source(
+                Slot::FIRST,
+                Box::new(Burst {
+                    samples: samples.into_boxed_slice(),
+                    pos: 0,
+                }),
+            )
             .map_err(|e| internal(e.to_string()))?;
-        handle.set_gain(Gain::UNITY);
-        handle.start();
+        handle.set_gain(Slot::FIRST, Gain::UNITY);
+        handle.start(Slot::FIRST);
         sounding.set(true);
         tracing::info!(
             target: crate::AUDIT_TARGET,
@@ -332,7 +338,7 @@ pub(crate) fn run(r: &DetectRequest) -> Result<LoopbackDetection, ProtoError> {
                 break;
             }
         }
-        handle.stop();
+        handle.stop(Slot::FIRST);
         let first = first.unwrap_or(0);
         let mut x = vec![0.0f32; len as usize];
         history
@@ -374,7 +380,7 @@ pub(crate) fn run(r: &DetectRequest) -> Result<LoopbackDetection, ProtoError> {
             clock: conv::clock(n.clock),
         })
     })();
-    handle.stop();
+    handle.stop(Slot::FIRST);
     let outcome = stream.stop(STOP_TIMEOUT);
     sounding.set(false);
     tracing::info!("loopback detection stream stopped: {outcome:?}");
