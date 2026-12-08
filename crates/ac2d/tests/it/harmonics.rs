@@ -277,7 +277,10 @@ fn a_known_second_harmonic_is_read_at_its_level() {
 /// THD+N reads that, where a window's leakage alone would read tens of dB higher. From a
 /// DAC on its own clock (50 ppm fast) the input reads the sine that much high, and THD+N
 /// still reads: the fake device's resampler for that drift leaves its own residual near
-/// −88 dBc, which bounds the figure there.
+/// −88 dBc, which bounds the figure there. That a drifting clock reads its noise within
+/// 0.2 dB, as the locked one does here, rests on `ac2_core`'s `a_drifting_clock_reads`
+/// (a clean drift, no resampler); this test shows only that the daemon passes the drift
+/// through and the gates let it read.
 #[test]
 fn an_unlocked_sine_through_a_quiet_device_reads_its_noise() {
     let peak = 10f64.powf(LEVEL / 20.0);

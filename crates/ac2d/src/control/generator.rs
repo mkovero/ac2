@@ -56,16 +56,20 @@ pub(super) fn firing_sine(g: &Generator) -> Option<f64> {
 /// inputs; `None` as for [`firing_sine`].
 pub(super) fn firing_tone(state: &ac2_proto::model::State) -> Option<SineTone> {
     let hz = firing_sine(&state.generator)?;
-    let latency = state
-        .stream
-        .open
-        .as_ref()
-        .map_or(0, |o| match &o.stated_latency {
+    let latency = state.stream.open.as_ref().map_or(0, |o| {
+        let device = match &o.stated_latency {
             Some(l) => u64::from(l.input_frames) + u64::from(l.output_frames),
             // A backend stating no frame counts: a quarter second covers any device buffering
             // the analysis would otherwise mistake for the new sine.
             None => u64::from(o.sample_rate_hz) / 4,
+        };
+        // Audio meeting a remote input waits for it: every input then reaches the jobs
+        // that much after it was captured, older than the firing.
+        let link = state.remote.link_offset.map_or(0, |s| {
+            (s.0.max(0.0) * f64::from(o.sample_rate_hz)).ceil() as u64
         });
+        device + link
+    });
     Some(SineTone { hz, latency })
 }
 
