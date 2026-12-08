@@ -85,7 +85,6 @@ fn on_bin_rectangular_reads_every_harmonic_to_minus_140_dbc() {
     let h = read(&x, n, Window::Rectangular, f0, 8).expect("readable");
 
     assert!(h.on_bin);
-    assert_eq!(h.leakage, 0.0);
     assert!(db(h.fundamental / (a1 * a1 / 2.0)).abs() < 0.01);
     assert_eq!(h.harmonics.len(), levels.len());
     for (got, &(k, level)) in h.harmonics.iter().zip(&levels) {
@@ -96,9 +95,35 @@ fn on_bin_rectangular_reads_every_harmonic_to_minus_140_dbc() {
     }
     let thd: f64 = levels.iter().map(|&(_, l)| amp(l).powi(2)).sum();
     assert!(db(h.thd / thd).abs() < 0.01, "thd {}", db(h.thd));
-    assert!(db(h.thd_bound / thd).abs() < 0.01);
-    // With no noise the residual is the harmonics.
-    assert!(db(h.thd_n / thd).abs() < 0.01);
+    assert!(db(h.thd_bound.expect("in band") / thd).abs() < 0.01);
+}
+
+/// THD is read in THD+N's band: a harmonic above 20 kHz is listed but not summed, and with
+/// none in the band there is no bound to state.
+#[test]
+fn thd_counts_harmonics_in_the_band_only() {
+    let n = 16_384;
+    let f0 = snap_to_bin(7000.0, FS, n);
+    let a1 = 0.5;
+    // H2 at 14 kHz in the band, H3 at 21 kHz above it.
+    let x = signal(
+        2 * n,
+        f0,
+        a1,
+        &[(2, a1 * amp(-60.0), 0.2), (3, a1 * amp(-40.0), 0.9)],
+        0.0,
+    );
+    let h = read(&x, n, Window::Rectangular, f0, 3).expect("readable");
+    assert_eq!(h.harmonics.len(), 2);
+    assert!(h.harmonics.iter().all(|k| k.resolved));
+    assert!((db(h.thd) + 60.0).abs() < 0.01, "thd {}", db(h.thd));
+    assert!((db(h.thd_bound.expect("H2")) + 60.0).abs() < 0.01);
+
+    let f0 = snap_to_bin(10_800.0, FS, n);
+    let x = signal(2 * n, f0, a1, &[(2, a1 * amp(-40.0), 0.2)], 0.0);
+    let h = read(&x, n, Window::Rectangular, f0, 3).expect("readable");
+    assert!(h.harmonics[0].resolved);
+    assert_eq!((h.thd, h.thd_bound), (0.0, None));
 }
 
 #[test]
@@ -145,7 +170,7 @@ fn off_bin_windows_read_fundamental_and_harmonics() {
                 "{what}: thd {}",
                 db(h.thd)
             );
-            assert!(h.thd_bound >= h.thd, "{what}");
+            assert!(h.thd_bound.expect("in band") >= h.thd, "{what}");
             // The standalone tone reading is the same number.
             let mut a = SpectrumAnalyzer::new(SpectrumConfig {
                 fs: FS,
@@ -159,29 +184,6 @@ fn off_bin_windows_read_fundamental_and_harmonics() {
             a.push(&x[..n]);
             let p = tone_power(&a.average().expect("frame"), window, f0).expect("readable");
             assert!(db(p / h.fundamental).abs() < 1e-6, "{what}");
-        }
-    }
-}
-
-/// Between bins the residual cannot read below what the window leaks out of the lobe, and
-/// `leakage` says how much that is.
-#[test]
-fn leakage_is_the_residual_of_a_pure_off_bin_sine() {
-    let n = 16_384;
-    let f0 = (341.0 + 0.5) * FS / n as f64;
-    for window in WINDOWED {
-        let x = signal(n, f0, 1.0, &[], 0.0);
-        let h = read(&x, n, window, f0, 10).expect("readable");
-        assert!(
-            h.leakage > 0.0 && h.leakage < 2e-3,
-            "{window:?}: {}",
-            h.leakage
-        );
-        if window == Window::Hann {
-            // Hann's skirt is far above anything else in an f64 frame.
-            assert!(db(h.thd_n / h.leakage).abs() < 0.1, "{}", db(h.thd_n));
-        } else {
-            assert!(h.leakage < 1e-8, "{window:?}: {}", h.leakage);
         }
     }
 }
@@ -233,7 +235,7 @@ fn hann_reports_a_harmonic_under_the_skirt_as_unresolved() {
     assert!(!second.resolved);
     assert!(second.floor / h.fundamental > 100.0 * level);
     assert_eq!(h.thd, 0.0);
-    assert!(h.thd_bound > 100.0 * level);
+    assert!(h.thd_bound.expect("in band") > 100.0 * level);
     // The floor is the skirt under the lobe, not an arbitrary large number. This close to
     // the fundamental the skirt falls 36 dB per octave and the bins on the near side weigh
     // more, so the estimate errs high, the side that keeps a harmonic unresolved.
@@ -246,10 +248,9 @@ fn hann_reports_a_harmonic_under_the_skirt_as_unresolved() {
 }
 
 #[test]
-fn thd_n_reads_white_noise_at_its_variance() {
+fn white_noise_resolves_no_harmonic_and_floors_at_its_variance() {
     let n = 16_384;
     let (a1, sigma) = (1.0, 0.25f64);
-    let expected = sigma * sigma / (a1 * a1 / 2.0);
     let cases = WINDOWED
         .iter()
         .map(|&w| (w, 1000.0))
@@ -257,8 +258,6 @@ fn thd_n_reads_white_noise_at_its_variance() {
     for (window, f0) in cases {
         let x = signal(16 * n, f0, a1, &[], sigma);
         let h = read(&x, n, window, f0, 10).expect("readable");
-        let err = db(h.thd_n / expected);
-        assert!(err.abs() < 0.3, "{window:?}: thd_n off by {err} dB");
         // Noise alone resolves no harmonic, and each floor is the noise in its lobe.
         for got in &h.harmonics {
             assert!(!got.resolved, "{window:?}: order {}", got.order);
@@ -276,7 +275,7 @@ fn thd_n_reads_white_noise_at_its_variance() {
             );
         }
         assert_eq!(h.thd, 0.0, "{window:?}");
-        assert!(h.thd_bound > 0.0, "{window:?}");
+        assert!(h.thd_bound.is_some_and(|b| b > 0.0), "{window:?}");
     }
 }
 

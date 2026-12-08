@@ -115,19 +115,13 @@ pub struct Harmonics {
     /// Harmonics 2, 3, … in order, up to the requested order or the last whose lobe lies
     /// below fs/2.
     pub harmonics: Vec<Harmonic>,
-    /// Σ resolved harmonic powers / fundamental. Zero when none is resolved; then
-    /// `thd_bound` is what can be said.
+    /// Σ resolved harmonic powers in the band ([`crate::thdn::band`]) / fundamental, the
+    /// band THD+N is read in. Zero when none is resolved; then `thd_bound` is what can be
+    /// said.
     pub thd: f64,
-    /// Σ max(power, floor) over all harmonics read / fundamental: the distortion is not
-    /// above this.
-    pub thd_bound: f64,
-    /// Power of every bin outside the lobes of DC and the fundamental / fundamental:
-    /// harmonics, noise and whatever else is there. White noise of variance σ² alone reads
-    /// σ² / fundamental.
-    pub thd_n: f64,
-    /// Fraction of the fundamental's power that its window spreads outside its lobe (zero on
-    /// a bin). It is part of `thd_n`, which therefore cannot read below it.
-    pub leakage: f64,
+    /// Σ max(power, floor) over the harmonics read in the band / fundamental: the
+    /// distortion there is not above this. `None` when no harmonic lies in the band.
+    pub thd_bound: Option<f64>,
 }
 
 /// The frequency of the bin centre nearest `f`: k·fs/n with 1 ≤ k < n/2, so that DC and
@@ -292,8 +286,7 @@ pub fn tone_power(spectrum: &PowerSpectrum<'_>, window: Window, f: f64) -> Resul
 /// Reads the sine of frequency `f0` and its harmonics 2..=`max_order` from `spectrum`,
 /// which an analyzer with `window` produced.
 ///
-/// One pass over the spectrum for `thd_n`; everything else touches only the lobes and the
-/// bins beside them.
+/// Touches only the lobes and the bins beside them.
 pub fn read_harmonics(
     spectrum: &PowerSpectrum<'_>,
     window: Window,
@@ -319,7 +312,8 @@ pub fn read_harmonics(
     let lobe_of = |order: u32| reader.lobe(order as f64 * c, first.on_bin);
     let mut harmonics = Vec::new();
     let mut scratch = Vec::new();
-    let (mut thd, mut thd_bound) = (0.0, 0.0);
+    let (lo, hi) = crate::thdn::band(reader.fs);
+    let (mut thd, mut thd_bound) = (0.0, None::<f64>);
     let mut below = first.clone();
     let mut here = lobe_of(2);
     for order in 2..=max_order {
@@ -335,10 +329,13 @@ pub fn read_harmonics(
         let power = reader.power(&lobe);
         let floor = reader.floor(&lobe, *below.bins.end(), above, &mut scratch);
         let resolved = power > floor * margin;
-        if resolved {
-            thd += power;
+        let f = f64::from(order) * f0;
+        if (lo..=hi).contains(&f) {
+            if resolved {
+                thd += power;
+            }
+            *thd_bound.get_or_insert(0.0) += power.max(floor);
         }
-        thd_bound += power.max(floor);
         harmonics.push(Harmonic {
             order,
             power,
@@ -349,22 +346,12 @@ pub fn read_harmonics(
         here = next;
     }
 
-    // Summed directly, not as total − lobes: the residual may lie 14 decades under the
-    // fundamental and would not survive the subtraction.
-    let residual = reader.folded[reader.half..*first.bins.start()]
-        .iter()
-        .chain(&reader.folded[first.bins.end() + 1..])
-        .sum::<f64>()
-        * reader.scale;
-
     Ok(Harmonics {
         f0,
         on_bin: first.on_bin,
         fundamental,
         harmonics,
         thd: thd / fundamental,
-        thd_bound: thd_bound / fundamental,
-        thd_n: residual / fundamental,
-        leakage: (1.0 - first.captured).max(0.0),
+        thd_bound: thd_bound.map(|b| b / fundamental),
     })
 }
