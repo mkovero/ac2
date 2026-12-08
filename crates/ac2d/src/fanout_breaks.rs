@@ -135,6 +135,9 @@ pub(crate) struct OwnStamps {
     /// Moves declared since the stream opened, flagged or not, and the newest.
     declared: u32,
     last: Option<StampMove>,
+    /// Moves flagged as breaks since the stream opened: those at which its time line
+    /// restarts, each told seconds after the stamps moved.
+    flagged: u64,
 }
 
 /// The watch has stopped flagging: its stamps moved [`TOO_OFTEN`] times in [`TOO_OFTEN_S`].
@@ -164,6 +167,7 @@ impl OwnStamps {
             now: 0,
             declared: 0,
             last: None,
+            flagged: 0,
         }
     }
 
@@ -197,6 +201,7 @@ impl OwnStamps {
             && self.flags_move(second)
         {
             b.flags |= BlockFlags::DISCONTINUITY | BlockFlags::STAMPS_MOVED;
+            self.flagged += 1;
             match t {
                 Told::Moved(m) => self.tell(&m, b.start_sample),
                 Told::RanAway(r) => self.ran_away(&r),
@@ -493,6 +498,13 @@ impl Breaks {
     /// Continuity breaks so far.
     pub(crate) fn count(&self) -> u64 {
         self.count
+    }
+
+    /// Of those, moves of the stream's own stamps flagged so far: a mark stream whose count
+    /// moved carried marks on the line from before the move for the seconds the watch
+    /// needed to tell it (none on a replay).
+    pub(crate) fn moves(&self) -> u64 {
+        self.own.as_ref().map_or(0, |o| o.flagged)
     }
 
     /// Where the time base gives no hourly row (no free-running clock to read it on), the

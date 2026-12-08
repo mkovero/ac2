@@ -96,6 +96,7 @@ impl Rigs {
             slack: 2 * u64::from(PERIOD),
             period: PERIOD,
             breaks: 0,
+            moves: 0,
             at: self.at(t),
         }
     }
@@ -119,6 +120,7 @@ impl Rigs {
             sample: SampleIndex(sample),
             system_ns: (SYS0 as f64 + (t + (self.offset)(t)) * 1e9).round() as u64,
             breaks: 0,
+            moves: 0,
         });
         let f = SourceLevelsFrame {
             meta: SourceLevelsMeta {

@@ -6,7 +6,7 @@ use ac2_proto::model::{CantTellReason, NotLockedReason, PeerRelation};
 use ac2_proto::units::RigId;
 
 use super::super::peer_clock::{BOUND_PPM, LONG_S, SLOW_S};
-use super::super::standing_sim::{Pair, Second, each_seed};
+use super::super::standing_sim::{Pair, Second, each_seed, not_locked};
 use super::super::standing_verdict::ENTER_SHARE;
 use super::tests::{reads_past, slow_shown};
 use super::{LEAVE_AFTER, SlowTurn};
@@ -487,5 +487,57 @@ fn a_count_begun_by_the_rule_as_it_stands_keeps_its_bound_once_the_slow_window_c
                 );
             }
         });
+    });
+}
+
+/// Two rigs on one clock, the slow window counting; then the other rig's stamps move 20 ms
+/// against its count, and its marks slide there over the 10 s its watch needs to tell it,
+/// stamped on the line from before. Every second judged, and the second the move was told.
+fn a_move_told_late(seed: u64, told: bool) -> (Vec<Second>, f64) {
+    let mut p = Pair::new(seed, 0.0);
+    let from = SLOW_S + 300.0;
+    let (over, by) = (10.0, 20e-3);
+    p.moves = vec![(from, over, by)];
+    p.moves_told = told;
+    let mut seen = Vec::new();
+    p.run(0.0, from + over + SLOW_S + 120.0, |s| seen.push(s.clone()));
+    (seen, from + over)
+}
+
+/// A move of the stamps told late: the slow window starts again at the telling, its figure
+/// absent until it spans ten minutes after it, and the pair is never shown *not locked*. Told
+/// as a break alone, the slide stays in the slow fit's old segment and reads past the rule.
+#[test]
+fn a_move_of_the_stamps_told_late_restarts_the_slow_window() {
+    each_seed(1..=4, |seed| {
+        let (seen, told_at) = a_move_told_late(seed, true);
+        for s in &seen {
+            assert!(
+                !not_locked(&s.shown.relation),
+                "seed {seed} at {} s: {:?}",
+                s.t,
+                s.shown.relation
+            );
+            let since = s.t - told_at;
+            if (1.0..SLOW_S - 2.0).contains(&since) {
+                assert_eq!(s.slow, None, "seed {seed} at {} s", s.t);
+            }
+            if since > SLOW_S + 2.0 || (SLOW_S + 2.0..told_at - 10.0).contains(&s.t) {
+                let p = s.slow.unwrap_or_else(|| panic!("seed {seed} at {} s", s.t));
+                assert!(p.abs() <= BOUND_PPM, "seed {seed} at {} s: {p}", s.t);
+            }
+        }
+
+        let (seen, told_at) = a_move_told_late(seed, false);
+        let worst = seen
+            .iter()
+            .filter(|s| s.t > told_at)
+            .filter_map(|s| s.slow)
+            .fold(0.0, |m: f64, p| m.max(p.abs()));
+        assert!(worst > BOUND_PPM, "seed {seed}: {worst}");
+        assert!(
+            seen.iter().any(|s| slow_shown(&s.shown.relation)),
+            "seed {seed}"
+        );
     });
 }

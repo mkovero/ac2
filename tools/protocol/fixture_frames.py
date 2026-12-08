@@ -583,7 +583,12 @@ def frames():
                 "reads": ["type1", "true_peak"],
                 "faces": [{"type": "dbfs"}, {"type": "db_spl", "full_scale": 127.5}],
                 "sample_rate_hz": 96_000,
-                "mark": {"sample": 4_800_256, "system_ns": 1_790_000_000_123_456_789, "breaks": 1},
+                "mark": {
+                    "sample": 4_800_256,
+                    "system_ns": 1_790_000_000_123_456_789,
+                    "breaks": 1,
+                    "moves": 1,
+                },
             },
             levels_arrays("dbfs", [-6.0, -0.0625], [-18.5, -3.25], [0, HELD], [-7.5, -1.25],
                           [-5.75, 0.5], [-2.0, 0.25], [0, 3], [0.875], [0], [PAIR_LOUDNESS]),

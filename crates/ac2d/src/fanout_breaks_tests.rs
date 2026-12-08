@@ -414,3 +414,61 @@ fn the_watch_says_its_state_and_the_last_move() {
 
     assert_eq!(Breaks::new(RATE as f64, PERIOD, false).watch(), None);
 }
+
+/// The flagged moves a mark carries: one for a move that stayed and one for stamps that run
+/// away from the count, each a break of the time line; none for a backend's xrun, a break
+/// whose marks were never on a sliding line; and none for the moves the watch no longer flags
+/// because they come too often.
+#[test]
+fn the_moves_count_rises_only_on_a_flagged_move_of_the_stamps() {
+    use ac2_proto::model::StampMoveKind;
+    let config = |faults| FakeConfig {
+        faults,
+        ..FakeConfig::default()
+    };
+
+    let moved = vec![FakeFault::CaptureStampStep {
+        at_block: block_at(30),
+        ns: 23_350_000,
+    }];
+    let (_, b) = pop_breaks(config(moved), 40);
+    assert_eq!((b.count(), b.moves()), (1, 1));
+
+    // Stamps gaining 600 µs a second on the count, four spreads of the start spread: no two
+    // seconds agree on a level, so the line restarts as run away.
+    let away = (0..40)
+        .map(|k| FakeFault::CaptureStampStep {
+            at_block: block_at(30 + k),
+            ns: 600_000,
+        })
+        .collect();
+    let (_, b) = pop_breaks(config(away), 75);
+    let w = b.watch().expect("watched");
+    assert!(
+        matches!(
+            w.last_move.map(|m| m.kind),
+            Some(StampMoveKind::RanAway { .. })
+        ),
+        "{w:?}"
+    );
+    assert!(b.moves() >= 1, "{w:?}");
+    assert_eq!(b.moves(), b.count(), "{w:?}");
+
+    let xrun = vec![FakeFault::Xrun {
+        at_block: block_at(30),
+        lost_frames: PERIOD,
+    }];
+    let (_, b) = pop_breaks(config(xrun), 40);
+    assert_eq!((b.count(), b.moves()), (1, 0));
+
+    let faults = (0..12)
+        .map(|k| FakeFault::CaptureStampStep {
+            at_block: block_at(30 + 20 * k),
+            ns: if k % 2 == 0 { 23_350_000 } else { -23_350_000 },
+        })
+        .collect();
+    let (_, b) = pop_breaks(config(faults), 300);
+    let w = b.watch().expect("watched");
+    assert!(w.moves > TOO_OFTEN as u32, "{w:?}");
+    assert_eq!(b.moves(), TOO_OFTEN as u64);
+}

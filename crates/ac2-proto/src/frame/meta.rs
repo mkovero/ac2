@@ -572,6 +572,13 @@ pub struct LevelsMark {
     /// since the last mark seen says the sample index broke between them, which a counter
     /// tells even when frames between were replaced by newer ones on the way.
     pub breaks: u64,
+    /// Moves of the capture stamps against the frame count that the rig's own watch flagged
+    /// so far, each a break of its time line (also counted in `breaks`): the watch tells a
+    /// move only seconds after it, once the stamps have held to it, so a count that moved
+    /// since the last mark seen says the marks sent over those seconds were stamped on the
+    /// line from before the move, sliding from the old line to the new; a fit over them reads
+    /// a rate that is not there. Only the rig that moved can tell a move from another break.
+    pub moves: u64,
 }
 
 /// Device preview meters metadata.

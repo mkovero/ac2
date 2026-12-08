@@ -593,6 +593,7 @@ pub fn frames() -> Vec<Frame> {
                         sample: SampleIndex(4_800_256),
                         system_ns: 1_790_000_000_123_456_789,
                         breaks: 1,
+                        moves: 1,
                     }),
                 },
                 pair_levels: vec![PairLevels {

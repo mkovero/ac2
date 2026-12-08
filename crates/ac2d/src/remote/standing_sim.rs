@@ -74,6 +74,13 @@ pub(crate) struct Pair {
     our_noise: Option<Box<dyn FnMut() -> f64 + Send>>,
     /// The other rig's capture breaks, s: each moves its marks' count of breaks, no mark lost.
     pub(crate) breaks_at: Vec<f64>,
+    /// The other rig losing `by` s of frames silently at `from` s, its watch telling the move
+    /// of its stamps `over` s later: (from, over, by) each. Its sample index lags true time by
+    /// `by` from `from`; the marks' system times, stamped on the line from before, start `by`
+    /// early and slide to true time over `over`; at `from + over` the move is told, which
+    /// moves its marks' count of breaks and, while `moves_told`, of moves.
+    pub(crate) moves: Vec<(f64, f64, f64)>,
+    pub(crate) moves_told: bool,
     /// The other rig states its system clock unsynced over this spell, s.
     pub(crate) unsynced: Option<(f64, f64)>,
     /// Each hour's swing (from s, level s), drawn as the hour begins.
@@ -144,6 +151,8 @@ impl Pair {
             swings_after: 0.0,
             our_noise: None,
             breaks_at: Vec::new(),
+            moves: Vec::new(),
+            moves_told: true,
             unsynced: None,
             swings: Vec::new(),
             rng: Rng::new(seed),
@@ -264,15 +273,20 @@ impl Pair {
             slack: 2 * u64::from(PERIOD),
             period: PERIOD,
             breaks: 0,
+            moves: 0,
             at: self.at(t),
         }
     }
 
     fn frame(&mut self, t: f64) -> (FrameStamp, SourceLevelsFrame) {
-        let index = (t + self.drift(t)) * f64::from(RATE) - self.their_base;
+        let lost: f64 = self.moves.iter().filter(|m| m.0 <= t).map(|m| m.2).sum();
+        let index = (t + self.drift(t) - lost) * f64::from(RATE) - self.their_base;
         let sample = index.round() as u64 + 1_000_000;
+        // On the old line the marks read `lost` early, sliding back as the line follows.
+        let slid = slewed(&self.moves, t) - lost;
         let slewed = slewed(self.slew.as_slice(), t) + slewed(&self.slews, t);
-        let err = (self.noise)() + self.swing(t) + slewed;
+        let err = (self.noise)() + self.swing(t) + slewed + slid;
+        let told = self.moves.iter().filter(|(f, o, _)| f + o <= t).count() as u64;
         let stamp = FrameStamp {
             seq: (t * FPS as f64).round() as u64,
             audio_sample: SampleIndex(sample),
@@ -287,7 +301,8 @@ impl Pair {
         let mark = LevelsMark {
             sample: SampleIndex(sample),
             system_ns: (SYS0 as f64 + (t + err) * 1e9).round() as u64,
-            breaks: self.breaks_at.iter().filter(|b| **b <= t).count() as u64,
+            breaks: self.breaks_at.iter().filter(|b| **b <= t).count() as u64 + told,
+            moves: if self.moves_told { told } else { 0 },
         };
         let f = SourceLevelsFrame {
             meta: SourceLevelsMeta {

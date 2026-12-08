@@ -14,7 +14,7 @@ import zlib
 
 import msgpack
 
-PROTO_VERSION = 118
+PROTO_VERSION = 119
 MAX_HEADER_BYTES = 8192
 MAX_N = 1 << 16
 MAX_ARRAYS = 20
@@ -262,8 +262,9 @@ _THDN_READING = ("tagged", {
     }))],
 })
 _PEAK = [("level", None), ("judgement", None)]
-# A block's sample index with its capture time on system time, and the capture's breaks so far.
-_LEVELS_MARK = [("sample", None), ("system_ns", None), ("breaks", None)]
+# A block's sample index with its capture time on system time, the capture's breaks so far,
+# and of those the moves of its capture stamps its own watch flagged.
+_LEVELS_MARK = [("sample", None), ("system_ns", None), ("breaks", None), ("moves", None)]
 _THREAD_LOAD = [("load", None), ("peak", None)]
 _METER_PAIR = [("left", None), ("right", None)]
 _LOUDNESS_SOURCE = [("source", ("tagged", {"pair": [("left", None), ("right", None)],

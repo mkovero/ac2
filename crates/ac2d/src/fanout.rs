@@ -776,6 +776,7 @@ fn run(
             sample: SampleIndex(sample),
             system_ns: l.system_of(ns) as u64,
             breaks: breaks.count(),
+            moves: breaks.moves(),
         });
         if let (Some(c), Some(l), Some(reference), false) =
             (&local_clock, line, stamped, batch.is_empty())
@@ -789,6 +790,7 @@ fn run(
                 slack,
                 period: period_frames.max(1),
                 breaks: breaks.count(),
+                moves: breaks.moves(),
                 at: now,
             }));
         }

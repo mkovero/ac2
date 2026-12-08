@@ -1,7 +1,7 @@
 {
  "topic": "source/levels",
  "header": {
-  "v": 118,
+  "v": 119,
   "kind": "source_levels",
   "seq": 1234,
   "audio_sample": 172800000,
@@ -157,7 +157,8 @@
     "mark": {
      "sample": 4800256,
      "system_ns": 1790000000123456789,
-     "breaks": 1
+     "breaks": 1,
+     "moves": 1
     }
    }
   }

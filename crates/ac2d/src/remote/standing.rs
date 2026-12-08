@@ -20,6 +20,10 @@
 //! over a minute ([`Minutes::holes`]) also starts the count of marks again: minutes on
 //! either side of it are not minutes in a row. What the closed minutes may say is
 //! [`super::standing_verdict`]'s.
+//!
+//! A move of either side's capture stamps that its own watch told (`LevelsMark::moves`) is a
+//! break like any other in the 40 s and 60 s windows, and starts the slow window again: the
+//! marks of the seconds the watch needed to tell it were stamped on the line from before.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -97,6 +101,9 @@ pub(crate) struct LocalMark {
     pub(crate) period: u32,
     /// Continuity breaks of the capture so far.
     pub(crate) breaks: u64,
+    /// Of those, moves of the capture stamps the stream's own watch flagged (see
+    /// [`ac2_proto::frame::LevelsMark::moves`]).
+    pub(crate) moves: u64,
     pub(crate) at: Instant,
 }
 
@@ -195,6 +202,8 @@ pub(crate) struct StandingFeed {
     /// A hole came at a mark that was not pushed: the next pushed one breaks the windows.
     unpushed_hole: bool,
     breaks: Option<(u64, u64)>,
+    /// Flagged moves of the stamps, (theirs, ours), as the newest mark said.
+    moves: Option<(u64, u64)>,
     /// Ages of the marks over the last [`AGE_WINDOW`], s, and since when they are kept.
     ages: VecDeque<(Instant, f64)>,
     ages_since: Option<Instant>,
@@ -232,6 +241,7 @@ impl StandingFeed {
             newest: None,
             unpushed_hole: false,
             breaks: None,
+            moves: None,
             ages: VecDeque::new(),
             ages_since: None,
             slack: 0.0,
@@ -265,6 +275,7 @@ impl StandingFeed {
         self.newest = None;
         self.unpushed_hole = false;
         self.breaks = None;
+        self.moves = None;
         self.ages.clear();
         self.ages_since = None;
         self.minutes = Minutes {
@@ -353,6 +364,11 @@ impl StandingFeed {
             || std::mem::take(&mut self.unpushed_hole)
             || self.breaks.is_some_and(|b| b != breaks);
         self.breaks = Some(breaks);
+        let moves = (mark.moves, local.moves);
+        if self.moves.is_some_and(|m| m != moves) {
+            self.restart_slow(rate);
+        }
+        self.moves = Some(moves);
         let ns = (at * 1e9 / rate) as u64;
         self.long.push(mark.sample.0, ns, broke);
         self.short.push(mark.sample.0, ns, broke);
@@ -362,6 +378,18 @@ impl StandingFeed {
         self.last_mark = Some(now);
         self.minute(mark.sample.0, rate);
         self.age(local, at, their_period, now);
+    }
+
+    /// A side's stamps moved against its count and its watch told it: the marks of the
+    /// seconds before it told slid from the old line to the new, a ramp the segment break
+    /// leaves in the old segment. On the 40 s and 60 s windows it rolls out within a minute;
+    /// on the slow window it would pull the fit for ten (a ramp over the last share `a` of a
+    /// segment tilts the segment's slope by 3a² times the ramp's: 20 ms over 10 s of ten
+    /// minutes reads 1.7 ppm), so that window starts again empty, its figure withheld until
+    /// it spans its length wholly after the move.
+    fn restart_slow(&mut self, rate: f64) {
+        self.slow = RateWindow::new(rate, SLOW_S, SLOW_STEP_S);
+        self.slow_full = false;
     }
 
     /// Closes a whole minute of marks at the other rig's sample `sample`, keeping the long
