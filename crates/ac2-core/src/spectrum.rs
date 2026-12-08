@@ -587,7 +587,18 @@ impl SpectrumAnalyzer {
     }
 
     /// Pushes samples; returns how many frames were analysed during this call.
-    pub fn push(&mut self, mut block: &[f64]) -> usize {
+    pub fn push(&mut self, block: &[f64]) -> usize {
+        self.push_with(block, |_| {})
+    }
+
+    /// Pushes samples as [`SpectrumAnalyzer::push`] does, and hands `frame` the samples of
+    /// each frame analysed, as the two halves of the ring in time order (older, newer):
+    /// exactly the N samples that frame's FFT saw, at the moment it saw them.
+    pub fn push_with(
+        &mut self,
+        mut block: &[f64],
+        mut frame: impl FnMut((&[f64], &[f64])),
+    ) -> usize {
         let mut frames = 0;
         while !block.is_empty() {
             let until = (self.next_frame_at - self.total) as usize;
@@ -597,6 +608,8 @@ impl SpectrumAnalyzer {
             block = &block[take..];
             if self.total == self.next_frame_at {
                 self.analyse_frame();
+                let (newer, older) = self.ring.split_at(self.write);
+                frame((older, newer));
                 self.next_frame_at += self.cfg.hop as u64;
                 frames += 1;
             }

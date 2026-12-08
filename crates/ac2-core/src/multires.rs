@@ -369,9 +369,22 @@ impl MultiResAnalyzer {
     /// Pushes samples into every band; returns a mask of the bands that analysed at least one
     /// frame during this call (bit `b` = band `b`).
     pub fn push(&mut self, block: &[f64]) -> u32 {
+        self.push_with(block, |_| {})
+    }
+
+    /// Pushes samples as [`MultiResAnalyzer::push`] does, handing `frame` the samples of
+    /// each frame of the longest band ([`Self::longest`]) as
+    /// [`SpectrumAnalyzer::push_with`] does; the other bands frame on their own hops and
+    /// never call it.
+    pub fn push_with(&mut self, block: &[f64], mut frame: impl FnMut((&[f64], &[f64]))) -> u32 {
         let mut mask = 0;
         for (b, a) in self.bands.iter_mut().enumerate() {
-            if a.push(block) > 0 {
+            let framed = if b == 0 {
+                a.push_with(block, &mut frame)
+            } else {
+                a.push(block)
+            };
+            if framed > 0 {
                 mask |= 1 << b;
             }
         }
