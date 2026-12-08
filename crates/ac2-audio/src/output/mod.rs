@@ -1,0 +1,216 @@
+//! The output path shared by every backend: renders silence or the generator, applies
+//! fades, gain and the global level limit, records the generator history and emits one
+//! [`OutputTick`] per callback.
+//!
+//! Safety contract (CLAUDE.md "Audio safety"): with [`OutputSource::Silence`] nothing but
+//! zeros is ever written. With a generator, every change of audibility is a linear ramp
+//! over [`FADE_SECONDS`] (decision 6b: never a hard cut), and every written sample is
+//! bounded by the request's [`MaxLevel`]; limited samples are counted and flagged.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
+
+use serde::{Deserialize, Serialize};
+
+use crate::block::BlockFlags;
+use crate::generator::GeneratorPort;
+use crate::history::HistoryReader;
+use crate::level::{Gain, MaxLevel};
+
+mod render;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use render::OutputRenderer;
+
+/// Fade length for start, stop and source swaps (decision 6b).
+pub const FADE_SECONDS: f64 = 0.020;
+
+/// Fade length when the device clock changed under the stream ([`OutputShared::cut`]):
+/// short enough that next to nothing plays on a clock that may be wrong (another rate, a
+/// slipping source), long enough not to be a step (a step is a broadband click at full
+/// level).
+pub const CUT_SECONDS: f64 = 0.002;
+
+/// What the output callback emits.
+#[derive(Debug, Default)]
+pub enum OutputSource {
+    /// Zeros on every channel. Never anything else.
+    #[default]
+    Silence,
+    /// A lock-free controlled generator; see [`generator`](crate::generator()).
+    Generator(GeneratorPort),
+}
+
+/// Audibility of the output, as of the most recent rendered block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutputState {
+    /// Only zeros are written.
+    Silent,
+    /// Ramping up.
+    FadingIn,
+    /// At the set gain.
+    Active,
+    /// Ramping down (stop, shutdown or source swap).
+    FadingOut,
+}
+
+impl OutputState {
+    fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::FadingIn,
+            2 => Self::Active,
+            3 => Self::FadingOut,
+            _ => Self::Silent,
+        }
+    }
+
+    fn to_u8(self) -> u8 {
+        match self {
+            Self::Silent => 0,
+            Self::FadingIn => 1,
+            Self::Active => 2,
+            Self::FadingOut => 3,
+        }
+    }
+}
+
+/// State shared between control threads and the output callback.
+#[derive(Debug)]
+pub(crate) struct OutputShared {
+    /// The generator should be audible.
+    pub(crate) run: AtomicBool,
+    /// The stream is stopping: fade out and stay silent for good.
+    pub(crate) shutdown: AtomicBool,
+    /// The device clock changed: as `shutdown`, over [`CUT_SECONDS`].
+    cut: AtomicBool,
+    pub(crate) gain_bits: AtomicU32,
+    /// Sample-peak limit set while the stream runs (linear, `f32` bits): the callback
+    /// enforces the lower of it and the limit the stream was opened with, so it can tighten
+    /// the open limit but never loosen it.
+    pub(crate) limit_bits: AtomicU32,
+    state: AtomicU8,
+    /// Anything other than zeros was ever written.
+    emitted: AtomicBool,
+    limited_samples: AtomicU64,
+    frames_rendered: AtomicU64,
+    ticks_dropped: AtomicU64,
+}
+
+impl Default for OutputShared {
+    fn default() -> Self {
+        Self {
+            run: AtomicBool::new(false),
+            shutdown: AtomicBool::new(false),
+            cut: AtomicBool::new(false),
+            gain_bits: AtomicU32::new(Gain::UNITY.to_bits()),
+            limit_bits: AtomicU32::new(1.0f32.to_bits()),
+            state: AtomicU8::new(OutputState::Silent.to_u8()),
+            emitted: AtomicBool::new(false),
+            limited_samples: AtomicU64::new(0),
+            frames_rendered: AtomicU64::new(0),
+            ticks_dropped: AtomicU64::new(0),
+        }
+    }
+}
+
+impl OutputShared {
+    pub(crate) fn state(&self) -> OutputState {
+        OutputState::from_u8(self.state.load(Ordering::Acquire))
+    }
+
+    pub(crate) fn begin_shutdown(&self) {
+        self.shutdown.store(true, Ordering::Release);
+    }
+
+    /// The device clock changed under the stream: fade out over [`CUT_SECONDS`] from the
+    /// next rendered block and stay silent for good, like a shutdown. Lock-free, callable
+    /// from a driver callback. Only the ASIO backend (Windows) reports clock events.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(crate) fn cut(&self) {
+        self.cut.store(true, Ordering::Release);
+        self.shutdown.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn has_emitted(&self) -> bool {
+        self.emitted.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn stats(&self) -> OutputStats {
+        OutputStats {
+            state: self.state(),
+            frames_rendered: self.frames_rendered.load(Ordering::Relaxed),
+            limited_samples: self.limited_samples.load(Ordering::Relaxed),
+            ticks_dropped: self.ticks_dropped.load(Ordering::Relaxed),
+        }
+    }
+}
+
+/// Output-side counters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutputStats {
+    /// Audibility as of the latest block.
+    pub state: OutputState,
+    /// Frames rendered since open.
+    pub frames_rendered: u64,
+    /// Samples that hit the [`MaxLevel`] limit or were not finite. Non-zero means a level
+    /// computation upstream is wrong.
+    pub limited_samples: u64,
+    /// [`OutputTick`] records lost because nobody drained them.
+    pub ticks_dropped: u64,
+}
+
+/// One output callback's timing.
+///
+/// Lets a consumer relate output sample indices to host time. The host's playback time is
+/// an estimate that misses converter and external latency; the loopback correlation is the
+/// truth (decision 3a). On single-callback backends (JACK, fake) `start_sample` is the same
+/// index as the capture block of the same cycle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutputTick {
+    /// Output index of the first frame.
+    pub start_sample: u64,
+    /// Frames rendered.
+    pub frames: u32,
+    /// Continuity bits of the output index (gaps, xruns, config changes).
+    pub flags: BlockFlags,
+    /// When the callback ran (backend clock, ns).
+    pub callback_ns: u64,
+    /// Host estimate of when the first frame reaches the DAC, if any.
+    pub playback_ns: Option<u64>,
+    /// Samples in this block that were limited (see [`OutputStats::limited_samples`]).
+    pub limited_samples: u32,
+    /// Audibility at the end of this block.
+    pub state: OutputState,
+}
+
+/// Index and timing of one output block, supplied by the backend.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct OutputStamp {
+    pub(crate) start_sample: u64,
+    pub(crate) frames: u32,
+    pub(crate) flags: BlockFlags,
+    pub(crate) callback_ns: u64,
+    pub(crate) playback_ns: Option<u64>,
+}
+
+/// Settings for [`OutputRenderer::new`].
+#[derive(Debug)]
+pub(crate) struct RendererConfig {
+    pub(crate) source: OutputSource,
+    /// Channels the stream exposes; the generator routes must be below this.
+    pub(crate) output_channels: u16,
+    pub(crate) sample_rate: u32,
+    pub(crate) max_level: MaxLevel,
+    /// Output channel to record and how many frames to keep.
+    pub(crate) history: Option<(u16, usize)>,
+}
+
+/// What the stream keeps from the renderer.
+#[derive(Debug)]
+pub(crate) struct RendererParts {
+    pub(crate) shared: Arc<OutputShared>,
+    pub(crate) ticks: rtrb::Consumer<OutputTick>,
+    pub(crate) history: Option<HistoryReader>,
+}

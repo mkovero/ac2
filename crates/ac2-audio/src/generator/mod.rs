@@ -8,16 +8,21 @@
 //! Run state and gain are atomics. The callback fades in, fades out and swaps sources itself,
 //! so no control action can produce a hard cut.
 
-use std::f64::consts::TAU;
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use thiserror::Error;
-
 use crate::level::{Gain, MaxLevel};
 use crate::output::{OutputShared, OutputState};
-use crate::rng::Rng;
+
+mod route;
+mod sources;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use route::RouteSet;
+pub use route::{MAX_ROUTED_CHANNELS, RouteError};
+pub use sources::{Sine, WhiteNoise};
 
 /// A mono signal rendered on the audio thread.
 ///
@@ -49,51 +54,6 @@ impl fmt::Display for SourceQueueFull {
 }
 
 impl std::error::Error for SourceQueueFull {}
-
-/// A generator routing that cannot work.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum RouteError {
-    /// The same output channel is listed twice.
-    #[error("output channel {0} is routed twice")]
-    Duplicate(u16),
-    /// The channel is beyond the largest channel a generator can carry.
-    #[error("output channel {0} is above the routable maximum {max}", max = MAX_ROUTED_CHANNELS - 1)]
-    OutOfRange(u16),
-    /// Earlier routing changes are still waiting for the callback.
-    #[error("generator routing queue is full; the callback has not caught up")]
-    QueueFull,
-}
-
-/// Output channels a generator can be routed to (zero-based channels below this).
-pub const MAX_ROUTED_CHANNELS: u16 = 256;
-
-/// The set of output channels carrying the generator: a fixed-size bit set, so a routing
-/// change crosses to the callback without allocation.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct RouteSet([u64; (MAX_ROUTED_CHANNELS as usize) / 64]);
-
-impl RouteSet {
-    /// Checks `routes` (no duplicates, all routable) and builds the set.
-    pub(crate) fn new(routes: &[u16]) -> Result<Self, RouteError> {
-        let mut set = Self::default();
-        for &r in routes {
-            if r >= MAX_ROUTED_CHANNELS {
-                return Err(RouteError::OutOfRange(r));
-            }
-            if set.contains(usize::from(r)) {
-                return Err(RouteError::Duplicate(r));
-            }
-            set.0[usize::from(r) / 64] |= 1 << (r % 64);
-        }
-        Ok(set)
-    }
-
-    pub(crate) fn contains(&self, channel: usize) -> bool {
-        self.0
-            .get(channel / 64)
-            .is_some_and(|w| w & (1 << (channel % 64)) != 0)
-    }
-}
 
 /// Pending replacements the control side may queue before the callback takes them.
 const SOURCE_QUEUE: usize = 2;
@@ -246,94 +206,5 @@ impl GeneratorPort {
     /// Output channels that carry the generator when the stream opens.
     pub fn routes(&self) -> &[u16] {
         &self.routes
-    }
-}
-
-/// A sine at a fixed frequency and peak amplitude. Mainly for tests and checks.
-#[derive(Debug, Clone)]
-pub struct Sine {
-    phase: f64,
-    step: f64,
-    peak: f64,
-}
-
-impl Sine {
-    /// Sine of `freq_hz` at `sample_rate`, peak amplitude `peak` (full scale = 1.0).
-    pub fn new(freq_hz: f64, sample_rate: u32, peak: f64) -> Self {
-        Self {
-            phase: 0.0,
-            step: TAU * freq_hz / f64::from(sample_rate.max(1)),
-            peak,
-        }
-    }
-}
-
-impl SignalSource for Sine {
-    fn fill(&mut self, out: &mut [f32]) {
-        for v in out {
-            *v = (self.peak * self.phase.sin()) as f32;
-            self.phase += self.step;
-            if self.phase >= TAU {
-                self.phase -= TAU;
-            }
-        }
-    }
-}
-
-/// Seeded Gaussian white noise at a given RMS. Mainly for tests and checks: broadband, so
-/// a loopback correlation has one sharp peak.
-#[derive(Debug, Clone)]
-pub struct WhiteNoise {
-    rng: Rng,
-    rms: f64,
-}
-
-impl WhiteNoise {
-    /// White noise with RMS `rms` (full scale = 1.0) from `seed`.
-    pub fn new(rms: f64, seed: u64) -> Self {
-        Self {
-            rng: Rng::new(seed),
-            rms,
-        }
-    }
-}
-
-impl SignalSource for WhiteNoise {
-    fn fill(&mut self, out: &mut [f32]) {
-        for v in out {
-            *v = (self.rms * self.rng.gaussian()) as f32;
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn duplicate_routes_are_rejected() {
-        assert_eq!(generator([0, 1, 0]).err(), Some(RouteError::Duplicate(0)));
-        assert_eq!(
-            generator([MAX_ROUTED_CHANNELS]).err(),
-            Some(RouteError::OutOfRange(MAX_ROUTED_CHANNELS))
-        );
-        let (mut h, _port) = generator([0, 1]).expect("routes");
-        assert_eq!(h.set_routes(&[3, 3]), Err(RouteError::Duplicate(3)));
-        assert_eq!(h.routes(), [0, 1], "a refused routing changes nothing");
-        h.set_routes(&[2, 200]).expect("routes");
-        assert_eq!(h.routes(), [2, 200]);
-        let set = RouteSet::new(&[2, 200]).expect("set");
-        assert!(set.contains(2) && set.contains(200) && !set.contains(0));
-        assert!(!set.contains(10_000));
-    }
-
-    #[test]
-    fn source_queue_is_bounded_and_hands_back() {
-        let (mut h, _port) = generator([0]).expect("routes");
-        for _ in 0..SOURCE_QUEUE {
-            h.set_source(Box::new(Sine::new(1000.0, 48_000, 0.1)))
-                .expect("room");
-        }
-        assert!(h.set_source(Box::new(Sine::new(1.0, 48_000, 0.1))).is_err());
     }
 }
