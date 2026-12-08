@@ -37,7 +37,8 @@ scaling keeps the normal equations' columns of one magnitude).
 - 4-parameter: ω fitted by Gauss–Newton (column ∂x/∂ω), quadratic convergence from within
   ~0.3 bin; the estimate sits at the Cramér–Rao bound, whose residual contribution is of
   order the noise power / N, never the floor.
-- 5-parameter (chirp): a fifth column for a linear frequency change ρ (§2.1).
+- 5-parameter (chirp): a fifth column for a linear frequency change ρ, phase ∝ u² − 1/3
+  (u² less its mean over [−1, 1], orthogonal to the DC and linear-phase columns) (§2.1).
 - Residual r = x − fit holds harmonics, noise, hum, IMD, phase noise. Harmonics project onto
   the fundamental's columns by ~1/(2π·cycles): H2 at −60 dBc moves the fitted fundamental by
   −134 dBc and the residual's power by < 0.0001 dB.
@@ -80,11 +81,13 @@ remote input (N10) or a free-running external oscillator warming up can do that.
 
 Recommendation: **always fit 5 parameters** (A, B, C, ω, ρ). On a shared clock ρ̂ ≈ 0 and
 costs one column; off it the quadratic term is removed and the remainder (cubic phase) is
-below −200 dBc for any plausible ρ. Gate: |ρ̂| beyond 10 ppm/s of f0 is not a clock but a
-sweep or a retune → `NotSteady`. What the chirp cannot fit (servo jitter, wow) stays in the
-residual and is counted, as an analogue analyser counts it. Readings from inputs not shown to
-share the generator's clock (§5.2) carry a hover note saying the frequency and its drift were
-fitted; whether the row itself carries a visible qualifier is the one open item (§9).
+below −200 dBc for any plausible ρ. Gate `CHIRP_MAX` = 10 ppm/s of f0: a crystal moves
+≤ ~1 ppm/°C and its case temperature ≤ ~1 °C/s even at power-up, so a clock drifts ≤ ~1 ppm/s;
+×10 margin. Beyond it the change is a stimulus (sweep, retune: 1 kHz → 1.001 kHz is a
+1000 ppm step), not a clock → `NotSteady`. What the chirp cannot fit (servo jitter, wow)
+stays in the residual and is counted, as an analogue analyser counts it. Readings from inputs
+not shown to share the generator's clock (§5.2) and stage-4 found sines carry a hover note
+*frequency and drift fitted*; no visible row tag (decided, §9).
 
 ## 3. Where it lives
 
@@ -105,6 +108,12 @@ fitted; whether the row itself carries a visible qualifier is the one open item 
   averager the RTA uses, on the same `spectrum::Averaging` values) of **scalars** per fitted
   frame: band residual power, fundamental power, and (stage 2) each harmonic's power. The
   per-bin gain is applied while summing, at push, so nothing per bin is kept between frames.
+  The averager counts *fits*, each weighted by its duration k·hop/fs: a spectrum FIFO of
+  `frames` frames becomes max(1, ⌈frames/k⌉) fits (fewer frames than k: the latest fit
+  alone); the exponential's time constant is unchanged. `PowerAverager` allocates FIFO slots
+  lazily today (`power_average.rs`, the `Fifo` arm of `push`); it gains preallocation of all
+  slots at construction (the RTA benefits too), so the THD+N path is allocation-free after
+  construction.
 - `SpectrumAnalyzer::push_with(block, |frame: (&[f64], &[f64])| …)`: the closure sees, for
   each frame formed inside `push`, the ring's two halves in time order — exactly the samples
   that frame's FFT saw. A closure rather than a `frame_samples()` accessor so that it can
@@ -128,12 +137,29 @@ fitted; whether the row itself carries a visible qualifier is the one open item 
 ### 3.3 Evidence gates (`ac2-core`)
 
 A figure is shown only when the evidence supports it; otherwise the row says why.
-- **Consistent fits:** two successive fitted frames (50 % overlap at k = 4) agree in f within
-  3·√2·σ_f plus 10⁻¹¹ relative (arithmetic), σ_f the Cramér–Rao bound
-  √(12/((2π)²·SNR·N³))·fs with SNR = A²/2 over the residual's mean square; and in amplitude
-  within 3·√2·σ_A (σ_A = √(2σ²/N)) plus 0.01 dB. Else `NotSteady`.
-- **Frequency:** fitted f within ±`START_PPM` of the nominal (no longer "one bin"), |ρ̂| within
-  10 ppm/s. Else `NotSteady` (the cold start ran and found something else).
+- **Consistent fits, frequency:** the second of two successive fits (Δt = k·hop/fs = 0.34 s,
+  50 % overlap) is compared with the first's **prediction** f₁ + ρ̂₁·Δt, not with f₁: a
+  cross-clock sine at good SNR moves more than its statistical spread (σ_f ≈ 10⁻⁸ Hz at
+  110 dB SNR, while 0.01 ppm/s at 1 kHz moves it 3.4·10⁻⁶ Hz in Δt). Bound: the larger of
+  - statistical: 3·√(σ_f₁² + σ_f₂² + (σ_ρ₁·Δt)²), σ_f the Cramér–Rao bound
+    √(12/((2π)²·SNR·N³))·fs (SNR = A²/2 over the residual's mean square), σ_ρ the chirp's;
+  - physical: the frequency step that, had it happened inside a block, would add at most a
+    tenth of the measured residual R (0.4 dB): (2π δf T)²/12 ≤ 0.1·R, so
+    δf ≤ √(1.2·R)/(2πT) (8·10⁻⁷ Hz at R = −110 dBc);
+  plus 10⁻¹¹ relative (arithmetic). A clock drifting within `CHIRP_MAX` is predicted, so it
+  reads. Else `NotSteady { f_fit, why: FrequencyMoving }`.
+- **Consistent fits, amplitude:** within 3·√2·σ_A (σ_A = √(2σ²/N)) plus 0.01 dB, else
+  `NotSteady { f_fit, why: LevelMoving }`. The margin is not a floor guarantee: a 0.01 dB ramp across one block leaves
+  ≈ −63 dBc. A ramp's power lies beside the sine, where the close-in share (below) flags it.
+- **Chirp:** |ρ̂| ≤ `CHIRP_MAX` (§2.1), else `NotSteady { f_fit, why: Sweeping }`.
+- **Off nominal:** a steady sine whose fitted f lies outside ±`START_PPM` of the generator's
+  nominal (it can be found: the cold-start window is at least ±2 bins) is not the
+  generator's: `OffNominal { f_fit }`.
+- **What the row says** (operator ruling): whenever a fit exists, the row states its
+  frequency and the reason in short form — *sine at 1000.40 Hz · frequency moving* / *· level
+  moving* / *· sweeping* / *· not the generator's 1000 Hz*. A bare verdict is kept only where
+  no frequency can be stated: *no 1000 Hz sine on this input* (`NoSine`), *fundamental too
+  low for this FFT length* (`TooFewCycles`), and *settling* (no fit counted yet).
 - **Cycles:** fewer than 8 cycles in the block leaves the frequency, chirp and DC columns
   poorly separated → `TooFewCycles` (at 65 536/96 kHz: below 11.7 Hz; never in band).
 - **Band and Nyquist:** f0 outside 20 Hz…band top, or within 2 bins of fs/2 → `OutOfBand`.
@@ -152,20 +178,26 @@ for the plot. The THD+N averager instead **resets** and the row reads *settling*
 N + L samples have passed since the change, L being the session's stated round-trip latency
 (output + input, plus a remote input's join offset; 0.25 s when the backend states none), so
 that no fitted block holds the old tone, and then until the consistency gate has passed once.
-Averaging starts after that. In stage 1 the harmonic rows still come from the display's
-average, so they read *settling* until that average has turned over too (FIFO: its frames ×
-hop; exponential: 3τ). Stage 2 moves them into the THD+N averager, and they settle together.
+Averaging starts after that. In stage 1 the harmonic rows and THD still come from the
+display's average, so they read *settling* until that average has turned over too (FIFO: its
+frames × hop; exponential: 3τ). The daemon computes this (`jobs/spectrum.rs`, `harmonics()`,
+from samples since `set_tone`) and sends `HarmonicReading::Settling`; the scene computes
+nothing. Stage 2 moves the harmonics into the THD+N averager, and they settle together.
 
 ### 3.5 Wire (`ac2-proto`; `PROTO_VERSION` bump, `fixtures/protocol/WIRE_LOCK`, `tools/protocol`)
 
 - `HarmonicReading::Read`: `leakage` removed; `thd: Option<Db>` and `thd_bound` banded;
   `thd_n: Db` becomes `ThdnReading::Read { ratio: Db, f_fit: Hz, f_fit_sigma: Hz,
   close_in: f64 }` or `ThdnReading::Unreadable { reason: ThdnUnreadable }`
-  (`NotSteady`, `Settling`, `NoSine`, `TooFewCycles`, `OutOfBand`). A failed fit no longer
-  takes the harmonic list with it, and vice versa.
+  (`NotSteady { f_fit: Hz, why: Unsteady }` with `Unsteady` = `FrequencyMoving` |
+  `LevelMoving` | `Sweeping`, `OffNominal { f_fit: Hz }`, `Settling`, `NoSine`,
+  `TooFewCycles`, `OutOfBand`). A failed fit no longer takes the harmonic list with it, and vice versa.
+  `HarmonicReading::Settling` is new (§3.4).
 - `SpecHarmonics` gains `band: FreqBand { lo: Hz, hi: Hz }` (the real edges: 20 Hz and
   min(20 kHz, fs/2)) and `source: SineSource` (`Generator { nominal: Hz }` | `Found`, stage 4).
-- `MeasStimulus`'s sine carries the bin lock (§5.3): a state change as well.
+- Bin lock (§5.3): the sine in `MeasStimulus` and `GeneratorSettings` carries the typed
+  frequency and `on_bin: bool`; the generator state reports the played frequency and
+  `BinLock`.
 - `docs/protocol.md` spectrum-metadata section updated with the PROTO bump.
 
 ### 3.6 Scene (`crates/ac2-scene/src/spectrum/harmonics.rs`)
@@ -173,19 +205,29 @@ hop; exponential: 3τ). Stage 2 moves them into the THD+N averager, and they set
 All new or changed text is made and asserted in `ac2-scene`:
 - `THD   −98.1 dB  0.0012 %  (20 Hz–20 kHz)` and `THD+N  −112.4 dB  0.00024 %
   (20 Hz–20 kHz)`: the band text formatted from `band`'s edges (at 32 kHz: *20 Hz–16 kHz*),
-  the same on both rows, so THD never exceeds THD+N on one plate.
+  the same on both rows. From stage 2, both from one averager, THD never exceeds THD+N. In
+  stage 1 their averages differ in window: THD reads *settling* while the display average
+  turns over after a change (§3.4), and in steady state both average the same powers.
 - `LEAKAGE_MARGIN_DB` and *window leakage (sine between bins)* are deleted.
-- Unreadable rows: `THD+N  — · not a steady sine`, `· settling`, `THD  — · no harmonic in
-  band`; *fundamental too low for this FFT length* reused for `TooFewCycles` (same meaning).
+- Unreadable rows (§3.3, *What the row says*): `THD+N  — · sine at 1000.40 Hz · frequency
+  moving` (likewise *level moving*, *sweeping*, *not the generator's 1000 Hz*); bare only
+  without a frequency: `THD+N  — · settling`, *no 1000 Hz sine on this input*, *fundamental
+  too low for this FFT length* (reused for `TooFewCycles`, same meaning); `THD  — · no
+  harmonic in band`.
 - Hover: fitted frequency; its offset from the nominal in ppm **only when it exceeds 3σ of
   its own uncertainty** (`f_fit_sigma`), else nothing about ppm; close-in share; and, for an
-  input not shown to share the generator's clock, *frequency and drift fitted*.
+  input not shown to share the generator's clock or a found sine, *frequency and drift
+  fitted* (hover only, no row tag).
 - **When the plate shows what:** generator firing a sine → the plate is drawn on every
   spectrum; an input that does not carry it reads `no 1000 Hz sine on this input` (replaces
   *no signal at the sine frequency*). Generator off (stage 4) → the plate appears only once a
   found sine has passed the gates on two successive fits and is drawn as *found sine
   997.3 Hz*; when none passes, **no plate at all** (no row, no message: most programme has
   no steady sine and saying so on every frame is noise).
+- **Stage 4 and hum:** a found sine must be at least −60 dBFS (`FOUND_MIN_DBFS`), and a line
+  within ±1 % of 50 or 60 Hz or their harmonics up to 1 kHz (grid frequency moves less) is
+  not a found sine below −30 dBFS (`MAINS_TONE_MIN_DBFS`): hum does not reach that level, a
+  deliberate 50 Hz test tone does. Recommended values; operator decision (§9).
 - The CLI prints no harmonic reading today; a CLI THD+N readout is separate work, not here.
 
 ## 4. Reference and golden tests
@@ -201,12 +243,19 @@ Cases (N = 65 536, fs = 96 kHz unless stated):
 2. + H2…H5 at stated dBc, some above 20 kHz: THD and THD+N banded, within 0.01 dB.
 3. + deterministic noise (incommensurate tones, stated amplitudes): exact band power.
 4. Cold start: nominal 1000 Hz, true f at +250 ppm and offsets 0, 0.25, 0.5 bin →
-   converges; true f at +400 ppm → `NoSine` at the nominal.
-5. Gates: amplitude step of 0.1 dB between fits → `NotSteady`; two equal tones 3 bins
-   apart → `NotSteady`; 1 Hz AM at −60 dBc → close-in share > ½; 9 Hz in a 65 536 block →
-   `TooFewCycles`.
+   converges and reads; true f at +400 ppm (0.27 bin, inside the ±2-bin window) →
+   `OffNominal { 1000.40 Hz }`; nominal 20 kHz, true f at +400 ppm (8 Hz = 5.5 bins, outside
+   the ±300 ppm = 4.1-bin window) → `NoSine`.
+5. Gates: amplitude step of 0.1 dB between fits → `NotSteady { f_fit ≈ 1000 Hz,
+   LevelMoving }`; two equal tones 3 bins apart → `NotSteady { f_fit, FrequencyMoving or
+   LevelMoving }` with f_fit stated; 1 Hz AM at −60 dBc → close-in share > ½; 9 Hz in a
+   65 536 block → `TooFewCycles`; ρ = 20 ppm/s → `NotSteady { f_fit, Sweeping }`. The scene
+   tests assert the row text carries the fitted frequency for every `NotSteady` and
+   `OffNominal`, and only the three bare verdicts carry none.
 6. Drift: ρ = 1 ppm/s at 1 kHz → 4-parameter residual equals the analytic
-   20·lg((πρT²/4)·√(4/45)) = −79.2 dBc within 0.05 dB; 5-parameter ≤ −200 dBc.
+   20·lg((πρT²/4)·√(4/45)) = −79.2 dBc within 0.05 dB; 5-parameter ≤ −200 dBc. The same
+   drift across successive fits with white noise at 110 dB SNR **reads** (the predicted
+   frequency passes the gate) and THD+N matches the noise within its tolerance.
 7. Seeded white noise: THD+N within its frame count's statistical tolerance.
 8. Agreement: an on-bin sine read by the lobe method and by the fit give the same
    fundamental within 0.001 dB.
@@ -230,16 +279,24 @@ The evidence is the session's `ClockRelation` (a claim) and `Drift { ppm, span, 
 (`ac2-proto/src/model/state.rs`), which exists only with a loopback, a running stimulus and a
 long enough span (`multi-device.md` §1).
 
-| state | when | effect |
-|---|---|---|
-| applies | a local input, and `Drift` exists without `warning`, or `ClockRelation` is `SingleCallback` with no `Drift` warning | snapped; reads *on bin* |
-| does not apply | `Drift.warning`, or a remote input (N3, TRACKED/LOCKED included: rates agree only within the servo's bound) | not snapped for that input; bar reads *bin lock does not apply: input on another clock* |
-| can't tell | a local input with `ClockRelation::Unknown` and no `Drift` yet | snapped (harmless: THD+N reads correctly either way); bar reads *on bin? can't tell — no loopback* |
+Per running spectrum, the daemon classifies its input (`BinLock` per spectrum):
 
-Never silently on or off. The fit's own `f_fit` is the after-the-fact evidence: the sine line
-says *on bin* only when f_fit lies within 3σ of a bin centre, whatever the lock claimed.
-Which FFT: the shortest `shared_sine_fft_len` among the running spectra whose lock applies or
-can't tell; its bins are bins of every longer power-of-two FFT.
+| state | when |
+|---|---|
+| `Applies` | a local input, and `Drift` without `warning` over a span ≥ the tracker's judging span (`TrackerConfig::drift_min_span_s`), or `ClockRelation::SingleCallback` with no `Drift` warning |
+| `DoesNotApply { why }` | `Drift.warning` (`OtherClock`); a remote input (`RemoteInput`: N3, TRACKED/LOCKED included, whose rates agree only within the servo's bound); or the fit contradicts it (`FitOffBin`: f_fit more than 3σ from the bin centre the sine was put on) |
+| `CantTell { why }` | a local input with `ClockRelation::Unknown` and no `Drift` (`NoLoopback`), or a `Drift` without warning whose span is still under the judging span (`DriftSpanShort`) |
+
+`SingleCallback` is a claim, not proof (a zita-a2j bridge puts inputs of another crystal in
+one callback), so an `Applies` is downgraded to `DoesNotApply { FitOffBin }` as soon as the
+fit contradicts it. Never silently on or off.
+
+Which FFT: the shortest `shared_sine_fft_len` among the running spectra that are `Applies`
+or `CantTell`; its bins are bins of every longer power-of-two FFT. The generator plays one
+frequency for all, so a `DoesNotApply` spectrum is simply left out of that choice. The bar's
+hover lists by name the spectra left out and says their plates will read *between bins*
+(e.g. *bin lock: 3 spectra on bins; "Remote mic" (another rig's clock) reads between bins*);
+the bar itself shows the summary (§5.3).
 
 ### 5.3 Surface (decided)
 
@@ -250,13 +307,28 @@ can't tell; its bins are bins of every longer power-of-two FFT.
   session VERSION bump, and the wire change of §3.5.
 - **Control:** a click on the bar's frequency item and a palette command *Lock sine to FFT
   bins* (on/off, palette title in the command table). **No key.**
+- **The daemon resolves the played frequency.** Clients send the typed frequency and
+  `on_bin`; the daemon picks the FFT and the nearest bin when the sine fires and reports
+  `played: Hz` and the per-spectrum `BinLock` in the generator state. Neither the app nor
+  the CLI computes `nearest_bin` any more (`SignalChoice::played`, `sine_bins()` and the
+  CLI's `lock` go), so they cannot disagree.
+- **While firing, frozen** (standing rule: the generator is frozen while armed or firing).
+  If the shortest FFT or a spectrum's clock state changes, the played frequency stays; the
+  bar adds *bins changed — stop and fire again to follow* and the affected plates read
+  *between bins* as they are. A retune mid-fire would also reset every THD+N average (§3.4).
 - Bar text: `1000.49 Hz · on bin` with the typed value on hover (*typed 1000 Hz; nearest bin
-  of the 65 536-point FFT at 96 kHz*), or the "does not apply" / "can't tell" texts above.
-- **CLI:** `ac2 gen sine` locks to the running spectra by default (same rule, same
-  `nearest_bin`, prints the frequency played and the clock state); `--as-typed` plays the
-  frequency typed. `--lock <meas>` is **removed**: with the default, the only thing it added
-  was naming one measurement, and the shortest shared FFT already puts the sine on a bin of
-  every running spectrum.
+  of the 65 536-point FFT at 96 kHz*); `1000.49 Hz · on bin? can't tell — no loopback`;
+  `1000 Hz · as typed` (lock off); `1000 Hz · bin lock does not apply: input on another
+  clock` when every spectrum is `DoesNotApply`.
+- **CLI:** `ac2 gen sine` locks by default through the same daemon path and prints the
+  frequency played with its lock state; `--as-typed` sends `on_bin = false`. With no
+  spectrum running it prints *no spectrum running, played as typed* (the wording of
+  `ac2-scene` `stimulus.rs`, from the one helper). `--lock <meas>` is **removed**: with the
+  default, all it added was naming one measurement, and the shortest shared FFT already puts
+  the sine on a bin of every spectrum it can. The removal touches `STATUS.md` (gen line),
+  `docs/protocol.md` and `docs/user-guide.md` (`--lock` mentions), `crates/ac2-cli/tests/it/
+  parse.rs` (two `--lock` cases) and `crates/ac2-cli/src/cmd/gen_.rs` (`lock`, its usage
+  error, the snap-agreement test and `lock_moves_the_sine_onto_a_bin_of_a_spectrum`).
 
 ## 6. Staged plan
 
@@ -267,11 +339,12 @@ can't tell; its bins are bins of every longer power-of-two FFT.
 2. **Harmonics from the residual.** H2…H10 and THD from the residual spectrum through the
    same averager: floors become true noise; `Unreadable::RectangularOffBin` and the plate's
    window dependence go. PROTO bump.
-3. **Bin lock into the measurement** (§5.2–5.3): clock states, bar and palette, `ui.toml`
-   field and Settings toggle removed, CLI default and `--as-typed`, `--lock` removed. Session
-   VERSION and PROTO bump. Independent of 1–2.
+3. **Bin lock into the measurement** (§5.2–5.3): daemon-resolved played frequency and
+   `BinLock`, bar and palette, `ui.toml` field and Settings toggle removed, CLI default and
+   `--as-typed`, `--lock` removed. Session VERSION and PROTO bump. `FitOffBin` needs stage 1;
+   the rest is independent of 1–2.
 4. **Sines from other oscillators**, automatic when ac2's generator is off: global peak start
-   in band, `SineSource::Found`, the plate rules of §3.6.
+   in band, level floor and mains rule, `SineSource::Found`, the plate rules of §3.6.
 
 ## 7. Test plan
 
@@ -285,8 +358,12 @@ Quick tier while building, per stage:
 - `cargo nextest run -p ac2-scene harmonics` / `stimulus`: every string of §3.6 and §5.3.
 - `cargo nextest run -p ac2-ui -E 'test(/^ui::/)'`: bar click and palette command toggle the
   measurement's lock; no `on_bin` in `ui.toml`.
+- `-p ac2d` generator: played frequency and `BinLock` per spectrum (fake backend with
+  `drift_ppm` for `OtherClock`, short span for `DriftSpanShort`, a remote input); frozen
+  while firing when a spectrum is added.
 - `-p ac2-e2e` panes/harmonics against the real daemon (fake backend), unlocked and locked;
-  `-p ac2-cli` gen tests for the default lock, `--as-typed`, and the clock-state line.
+  `-p ac2-cli` gen tests for the default lock, `--as-typed`, *no spectrum running, played
+  as typed*, and the lock-state line.
 - Protocol: `WIRE_LOCK` test and `tools/protocol` fixtures.
 - Before main: plate, bar and CLI strings are read by slow CLI/e2e tests, so a **full-tier
   run** on the branch (`cargo nextest run --workspace --profile full` +
@@ -316,9 +393,11 @@ Decided 2026-12-08:
 4. Sines from other oscillators read automatically while ac2's generator is off; not a
    setting.
 5. The ppm offset on hover only, and only when it exceeds its own uncertainty.
+6. Readings from an input not shown to share the generator's clock (remote input, can't
+   tell, stage 4): hover note *frequency and drift fitted* only, no visible row tag.
+7. Where a sine was fitted but not read (not steady, off nominal), the row states the fitted
+   frequency and a short reason; bare verdicts only where no frequency can be stated.
 
 Open:
-- Readings from an input not shown to share the generator's clock (remote input, "can't
-  tell", stage 4): hover note only (recommended: the 5-parameter fit removes the drift the
-  evidence could not exclude, so the number is not weaker), or also a visible row qualifier
-  such as `· other clock`.
+- Stage 4 thresholds: found sines at least −60 dBFS, and mains lines (±1 % of 50/60 Hz and
+  harmonics to 1 kHz) only from −30 dBFS (recommended), or other values.
