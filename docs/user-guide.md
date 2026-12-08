@@ -2236,7 +2236,9 @@ over:
 stronger tone (hum) a few bins beside it; the fit then tries again after a pause of under
 2 s. Few periods in the FFT (a low sine, a short FFT) let the harmonics pull each fit a
 little, differently every time; the gates allow for that, so a steady low sine with
-ordinary distortion still reads.
+ordinary distortion still reads. The same allowance means a heavily distorted low sine
+that slowly glides (a few hundred ppm per second at 25 Hz) still reads too; its THD+N
+then counts the glide as noise, so the figure stays honest but is not the device's alone.
 
 The harmonics and THD are still read from the averaged spectrum: after a change of the
 sine they read `settling` (`THD  — · settling`) until the average holds only the new
