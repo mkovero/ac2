@@ -438,7 +438,10 @@ struct Inner {
     #[cfg(unix)]
     mon_fd: std::sync::OnceLock<tokio::io::unix::AsyncFd<NotifyFd>>,
     data: Mutex<DataState>,
-    grids: Mutex<HashMap<GridId, Arc<GridDef>>>,
+    /// One cell per grid id asked for: callers asking for the same id at once wait for one
+    /// `grid.get` instead of each sending their own (a session's stored traces mostly share
+    /// a few grids, and every extra request is a large reply the daemon queues in series).
+    grids: Mutex<HashMap<GridId, Arc<tokio::sync::OnceCell<Arc<GridDef>>>>>,
     sync_task: JoinHandle<()>,
     name: String,
     dead_after: Duration,
@@ -883,36 +886,39 @@ impl Client {
     }
 
     /// The grid `id`, from the cache or `grid.get`. Grids are immutable and their id is a
-    /// hash of their definition, so a cached grid never goes stale.
+    /// hash of their definition, so a cached grid never goes stale. Concurrent calls for one
+    /// id share a single `grid.get`; a failed one is not kept, so the next call asks again.
     pub async fn grid(&self, id: GridId) -> Result<Arc<GridDef>, ClientError> {
-        if let Some(g) = self
+        let cell = self
             .inner
             .grids
             .lock()
-            .ok()
-            .and_then(|g| g.get(&id).cloned())
-        {
-            return Ok(g);
-        }
-        let op = "grid.get";
-        let r = self.call(Command::GridGet { grid_id: id }).await?;
-        let def = expect_body!(op, r, ReplyBody::Grid(g) => g)?;
-        if def.id() != id {
-            return Err(ClientError::GridMismatch {
-                asked: id.0,
-                got: def.id().0,
-            });
-        }
-        let def = Arc::new(def);
-        if let Ok(mut g) = self.inner.grids.lock() {
-            g.insert(id, def.clone());
-        }
-        Ok(def)
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(id)
+            .or_default()
+            .clone();
+        cell.get_or_try_init(|| async {
+            let op = "grid.get";
+            let r = self.call(Command::GridGet { grid_id: id }).await?;
+            let def = expect_body!(op, r, ReplyBody::Grid(g) => g)?;
+            if def.id() != id {
+                return Err(ClientError::GridMismatch {
+                    asked: id.0,
+                    got: def.id().0,
+                });
+            }
+            Ok(Arc::new(def))
+        })
+        .await
+        .cloned()
     }
 
     /// Whether `id` is cached.
     pub fn grid_cached(&self, id: GridId) -> bool {
-        self.inner.grids.lock().is_ok_and(|g| g.contains_key(&id))
+        self.inner
+            .grids
+            .lock()
+            .is_ok_and(|g| g.get(&id).is_some_and(|c| c.initialized()))
     }
 }
 
@@ -963,6 +969,10 @@ async fn hello(core: &CallCore, name: &str) -> Result<Welcome, ClientError> {
 #[allow(clippy::unwrap_used)]
 mod retry_tests;
 
+/// Grids against a ROUTER the test answers by hand, counting the `grid.get` it is sent.
+#[cfg(all(test, unix))]
+#[allow(clippy::unwrap_used)]
+mod grid_tests;
 mod patience;
 /// Waiting for a file operation against a ROUTER the test answers by hand and a view the
 /// test drives: keepalives that come, stop, or come from a restarted daemon.

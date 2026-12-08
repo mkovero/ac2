@@ -1,0 +1,215 @@
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use tokio::sync::Semaphore;
+
+use super::*;
+
+/// Waits until `cond` holds, for at most 10 s.
+async fn until(what: &str, cond: impl Fn() -> bool) {
+    let end = Instant::now() + Duration::from_secs(10);
+    while !cond() {
+        assert!(Instant::now() < end, "never: {what}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// A session opening on many stored traces: never more than the window in flight, and
+/// every one arrives.
+#[tokio::test(flavor = "multi_thread")]
+async fn many_traces_are_fetched_a_window_at_a_time() {
+    let now = Arc::new(AtomicUsize::new(0));
+    let most = Arc::new(AtomicUsize::new(0));
+    let done = Arc::new(Mutex::new(Vec::new()));
+    let (tx, rx) = mpsc::unbounded_channel();
+    let worker = tokio::spawn(fetch_worker(
+        rx,
+        {
+            let (now, most, done) = (now.clone(), most.clone(), done.clone());
+            move |id, ()| {
+                let (now, most, done) = (now.clone(), most.clone(), done.clone());
+                async move {
+                    let n = now.fetch_add(1, Ordering::SeqCst) + 1;
+                    most.fetch_max(n, Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                    now.fetch_sub(1, Ordering::SeqCst);
+                    done.lock().unwrap().push(id);
+                    Outcome::Settled
+                }
+            }
+        },
+        RETRY_PAUSE,
+    ));
+    for i in 0..40 {
+        tx.send(Want::Fetch(TraceId(i), ())).unwrap();
+    }
+    until("all 40 fetched", || done.lock().unwrap().len() == 40).await;
+    assert_eq!(most.load(Ordering::SeqCst), FETCH_WINDOW);
+    let mut got = done.lock().unwrap().clone();
+    got.sort_unstable_by_key(|t| t.0);
+    assert_eq!(got, (0..40).map(TraceId).collect::<Vec<_>>());
+    drop(tx);
+    worker.await.unwrap();
+}
+
+/// A fetch that got no answer is asked again after the pause and its curve arrives; a
+/// refusal is not asked again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fetch_without_an_answer_is_tried_again_and_a_refusal_is_not() {
+    let tries: Arc<Mutex<HashMap<TraceId, usize>>> = Arc::default();
+    let arrived = Arc::new(Mutex::new(Vec::new()));
+    let (tx, rx) = mpsc::unbounded_channel();
+    let worker = tokio::spawn(fetch_worker(
+        rx,
+        {
+            let (tries, arrived) = (tries.clone(), arrived.clone());
+            move |id: TraceId, ()| {
+                let (tries, arrived) = (tries.clone(), arrived.clone());
+                async move {
+                    let n = {
+                        let mut t = tries.lock().unwrap();
+                        let n = t.entry(id).or_insert(0);
+                        *n += 1;
+                        *n
+                    };
+                    // Trace 0 is refused; the others time out once, then arrive.
+                    if id.0 == 0 {
+                        return Outcome::Settled;
+                    }
+                    if n == 1 {
+                        return Outcome::Failed;
+                    }
+                    arrived.lock().unwrap().push(id);
+                    Outcome::Settled
+                }
+            }
+        },
+        Duration::from_millis(30),
+    ));
+    for i in 0..6 {
+        tx.send(Want::Fetch(TraceId(i), ())).unwrap();
+    }
+    until("every curve after its retry", || {
+        arrived.lock().unwrap().len() == 5
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let t = tries.lock().unwrap().clone();
+    assert_eq!(t[&TraceId(0)], 1, "{t:?}");
+    for i in 1..6 {
+        assert_eq!(t[&TraceId(i)], 2, "{t:?}");
+    }
+    drop(tx);
+    worker.await.unwrap();
+}
+
+/// A trace gone from the session is not tried again, however its fetch failed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_trace_gone_is_not_tried_again() {
+    let tries = Arc::new(AtomicUsize::new(0));
+    let (tx, rx) = mpsc::unbounded_channel();
+    let worker = tokio::spawn(fetch_worker(
+        rx,
+        {
+            let tries = tries.clone();
+            move |_, ()| {
+                tries.fetch_add(1, Ordering::SeqCst);
+                async { Outcome::Failed }
+            }
+        },
+        Duration::from_millis(50),
+    ));
+    tx.send(Want::Fetch(TraceId(1), ())).unwrap();
+    until("the first try", || tries.load(Ordering::SeqCst) == 1).await;
+    tx.send(Want::Gone(TraceId(1))).unwrap();
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    assert_eq!(tries.load(Ordering::SeqCst), 1);
+    drop(tx);
+    worker.await.unwrap();
+}
+
+/// A newer want replaces one not started yet, and a trace in flight is not fetched again
+/// until that fetch ends (its newest data lands last).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_newer_want_replaces_a_waiting_one() {
+    let gate = Arc::new(Semaphore::new(0));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (tx, rx) = mpsc::unbounded_channel();
+    let worker = tokio::spawn(fetch_worker(
+        rx,
+        {
+            let (gate, seen) = (gate.clone(), seen.clone());
+            move |id: TraceId, job: u32| {
+                let (gate, seen) = (gate.clone(), seen.clone());
+                async move {
+                    seen.lock().unwrap().push((id.0, job, "start"));
+                    gate.acquire().await.unwrap().forget();
+                    seen.lock().unwrap().push((id.0, job, "end"));
+                    Outcome::Settled
+                }
+            }
+        },
+        RETRY_PAUSE,
+    ));
+    for i in 0..FETCH_WINDOW as u32 + 1 {
+        tx.send(Want::Fetch(TraceId(i), 1)).unwrap();
+    }
+    until("the window full", || {
+        seen.lock().unwrap().len() == FETCH_WINDOW
+    })
+    .await;
+    let last = FETCH_WINDOW as u32;
+    tx.send(Want::Fetch(TraceId(last), 2)).unwrap();
+    tx.send(Want::Fetch(TraceId(0), 2)).unwrap();
+    gate.add_permits(100);
+    until("all ended", || {
+        seen.lock().unwrap().iter().filter(|s| s.2 == "end").count() == FETCH_WINDOW + 2
+    })
+    .await;
+    let s = seen.lock().unwrap().clone();
+    assert!(!s.contains(&(last, 1, "start")), "{s:?}");
+    assert!(s.contains(&(last, 2, "end")), "{s:?}");
+    let first_end = s.iter().position(|x| *x == (0, 1, "end")).unwrap();
+    let second_start = s.iter().position(|x| *x == (0, 2, "start")).unwrap();
+    assert!(first_end < second_start, "{s:?}");
+    drop(tx);
+    worker.await.unwrap();
+}
+
+/// The session's end stops its fetches in flight before the worker returns.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_session_end_stops_fetches_in_flight() {
+    struct Dropped(Arc<AtomicBool>);
+    impl Drop for Dropped {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+    let started = Arc::new(AtomicUsize::new(0));
+    let dropped = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = mpsc::unbounded_channel();
+    let worker = tokio::spawn(fetch_worker(
+        rx,
+        {
+            let (started, dropped) = (started.clone(), dropped.clone());
+            move |_, ()| {
+                started.fetch_add(1, Ordering::SeqCst);
+                let guard = Dropped(dropped.clone());
+                async move {
+                    let _guard = guard;
+                    std::future::pending::<()>().await;
+                    Outcome::Settled
+                }
+            }
+        },
+        RETRY_PAUSE,
+    ));
+    tx.send(Want::Fetch(TraceId(1), ())).unwrap();
+    until("in flight", || started.load(Ordering::SeqCst) == 1).await;
+    drop(tx);
+    tokio::time::timeout(Duration::from_secs(2), worker)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(dropped.load(Ordering::SeqCst));
+}

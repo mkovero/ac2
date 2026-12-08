@@ -427,3 +427,34 @@ fn measurement_tree_and_delete_choices() -> R {
     ));
     Ok(())
 }
+
+/// A session opened on a rig that already stores many traces: the app fetches them a few
+/// at a time, and every one arrives with its curve.
+#[test]
+fn a_session_with_many_stored_traces_shows_every_curve() -> R {
+    use ac2_proto::model::{ImportFormat, ImportRole};
+    const TRACES: usize = 40;
+    let (daemon, _first) = connected()?;
+    let cli = crate::harness::Cli::connect(daemon.endpoints())?;
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../ac2-traces/tests/fixtures/house_curve.txt");
+    let content = std::fs::read(path)?;
+    for i in 0..TRACES {
+        cli.block_on(ac2_client::sessions::import_trace(
+            cli.client(),
+            format!("curve {i}.txt"),
+            &content,
+            ImportFormat::AnalyzerText,
+            ImportRole::Target,
+            None,
+            TraceOwner::Imported,
+        ))?;
+    }
+    let mut d = Driver::connect(
+        daemon.client_config(crate::harness::NAME),
+        &daemon.describe(),
+    )?;
+    d.until("every stored trace with its curve", |s| {
+        s.stored_traces().len() == TRACES && s.rig.traces.len() == TRACES
+    })
+}

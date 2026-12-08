@@ -31,6 +31,7 @@ use ac2_proto::{Command, ErrorDetail, GridDef, GridId, ReplyBody, Subscription};
 use tokio::sync::mpsc;
 
 mod event;
+mod fetch;
 mod meas_edit;
 mod pacing;
 mod request;
@@ -755,6 +756,15 @@ async fn session(
     // set's rev: a new setting means new data.
     type Shown = (Option<Smoothing>, Option<Box<TraceMicCurve>>, Option<u32>);
     let mut fetched: HashMap<TraceId, Shown> = HashMap::new();
+    let (fetch_tx, fetch_rx) = mpsc::unbounded_channel();
+    let mut fetcher = tokio::spawn(fetch::fetch_worker(
+        fetch_rx,
+        {
+            let (client, out) = (client.clone(), out.clone());
+            move |id, job| fetch_curve(client.clone(), id, job, out.clone())
+        },
+        fetch::RETRY_PAUSE,
+    ));
     let next = loop {
         tokio::select! {
             c = ctl.recv() => match c {
@@ -817,15 +827,22 @@ async fn session(
                         };
                         let shown = (t.edit.smoothing, t.mic_curve.clone(), eq_rev);
                         if fetched.insert(t.id, shown.clone()) != Some(shown) {
-                            // A dynamics run's columns are its step table: the envelopes
-                            // are asked for one step at a time, as a pane shows them.
-                            if t.kind == ac2_proto::model::TraceKind::Dynamics {
-                                tokio::spawn(fetch_dynamics_table(client.clone(), t.id, out.clone()));
+                            let job = if t.kind == ac2_proto::model::TraceKind::Dynamics {
+                                CurveJob::Dynamics
                             } else {
-                                tokio::spawn(fetch_trace(client.clone(), t.id, t.grid_id, out.clone()));
-                            }
+                                CurveJob::Trace(t.grid_id)
+                            };
+                            let _ = fetch_tx.send(fetch::Want::Fetch(t.id, job));
                         }
                     }
+                    let listed: HashSet<TraceId> = st.traces.iter().map(|t| t.id).collect();
+                    fetched.retain(|id, _| {
+                        let kept = listed.contains(id);
+                        if !kept {
+                            let _ = fetch_tx.send(fetch::Want::Gone(*id));
+                        }
+                        kept
+                    });
                 }
                 // Keepalives arrive four times a second and change only their own time:
                 // the UI takes those with its next pass, and liveness flips wake it (the
@@ -850,6 +867,11 @@ async fn session(
             },
         }
     };
+    // The fetch worker stops its fetches in flight when its channel closes, so no curve of
+    // this session lands after the next one began.
+    drop(fetch_tx);
+    let _ = tokio::time::timeout(QUIT_GRACE, &mut fetcher).await;
+    fetcher.abort();
     // The preview task ends with its channel; the daemon expires a preview nobody renews.
     drop(preview_tx);
     preview.abort();
