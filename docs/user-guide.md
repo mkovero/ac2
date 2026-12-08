@@ -1434,7 +1434,7 @@ plays: `sine 999.76 Hz · on an FFT bin of the spectrum`. Every FFT length is a 
 two, so a bin of the shortest FFT is a bin of every longer one at the same sample rate:
 the sine is on a bin of all the running spectra at once. On a bin the sine has a whole
 number of periods in the window: a rectangular window, which can read a sine nowhere
-else, reads it, and with any window none of the fundamental leaks into THD+N
+else, reads it, and with any window none of the fundamental leaks into the harmonics
 ([Harmonics of a sine](#harmonics-of-a-sine)). The frequency is worked out again whenever
 the stimulus is armed or fired and whenever a spectrum measurement starts, stops or
 changes its resolution while the sine is armed or playing; it is re-sent only when it
@@ -2183,8 +2183,8 @@ H7  < −121.0 dB
 H8  < −122.0 dB
 H9  < −123.0 dB
 H10  < −124.0 dB
-THD  −95.1 dB · 0.00176 %
-THD+N  −88.0 dB · 0.00398 %
+THD  −95.1 dB · 0.00176 %  (20 Hz–20 kHz)
+THD+N  −88.0 dB · 0.00398 %  (20 Hz–20 kHz)
 ```
 
 - **sine** — the generator's frequency to a hundredth of a hertz, and whether it is a bin
@@ -2199,9 +2199,41 @@ THD+N  −88.0 dB · 0.00398 %
   the floor, so it is below its floor and by how much cannot be known. It has no mark.
   Every harmonic keeps its own row, read or not, so the plate keeps its size and each
   value its place while harmonics come and go at the floor.
-- **THD** — the power of the harmonics that were read, re the fundamental, in dB and
-  percent. With none read it is a limit, `THD  < −112.3 dB`: every harmonic at its floor.
-- **THD+N** — everything but the fundamental and DC, re the fundamental.
+- **THD** — the power of the harmonics that were read in the band, re the fundamental,
+  in dB and percent. With none read it is a limit, `THD  < −112.3 dB  (20 Hz–20 kHz)`:
+  every harmonic in the band at its floor; with no harmonic in the band at all it says so
+  (`THD  — · no harmonic in band`). Harmonics above the band keep their rows but count in
+  neither figure.
+- **THD+N** — everything in the band but the sine and DC, re the sine. It is not read
+  from the spectrum's bins but by fitting the sine to the input's own samples (its
+  frequency, how fast that changes, its level and phase) and measuring what is left, so it
+  reads the same on a bin or between bins, with any window, and from a source on another
+  clock. A mic curve weighs what is left as it weighs the spectrum. The band is 20 Hz to
+  20 kHz, or to half the sample rate when that is lower (`20 Hz–16 kHz` at 32 kHz), the
+  same on both rows. Where most of what is left lies right beside the sine (within four
+  bins: the sine's own wander or modulation, not distortion or broadband noise) the row
+  adds `· mostly beside the sine`. Hovering over the plate tells where the fit found the
+  sine (`sine fitted at 1000.0123 Hz`), its offset from the generator's frequency in ppm
+  when the fit can tell (when it exceeds three times the fit's own uncertainty), and how
+  much of what is left lies beside it.
+
+THD+N is a figure only while the sine holds still from one fit to the next (a fit every
+half FFT length); otherwise the row says why, without a value, and its average starts
+over:
+
+- `THD+N  — · sine at 1000.40 Hz · frequency moving`, `· level moving`, `· sweeping` (the
+  frequency changes faster than any clock drifts: a sweep or a retune);
+- `THD+N  — · sine at 1000.40 Hz · not the generator's 1000 Hz` (a steady sine further
+  from it than two crystals can be apart, 300 ppm);
+- `THD+N  — · settling` (the sine just started or changed: the round trip and one FFT
+  length have not passed yet, or no two fits agree yet);
+- `THD+N  — · no 1000 Hz sine on this input`;
+- `THD+N  — · fundamental too low for this FFT length` (fewer than 8 periods in it).
+
+The harmonics and THD are still read from the averaged spectrum: after a change of the
+sine they read `settling` (`THD  — · settling`) until the average holds only the new
+sine (a FIFO's frames, or three time constants). THD+N and the harmonics settle apart,
+and in steady state the two figures agree within their spread, not to the digit.
 
 When the spectrum cannot read the sine, the first line says why (`sine 1000 Hz · not read:
 a rectangular window needs the sine on a bin`, `… the sine is too low for this FFT length`,
@@ -2217,14 +2249,12 @@ measurement (of its longest window when it is multi-resolution) and prints it; t
 does the same for every running spectrum at once while *On an FFT bin* is on
 ([The stimulus bar](#the-stimulus-bar)); the plate's
 first line shows what was played. Between bins the window spreads part of the sine around
-it. That is counted in THD+N, and while it is within 10 dB of the figure the row says so
-and reads as a limit: `THD+N  < −31.0 dB · window leakage (sine between bins)` — the
-device's own THD+N is somewhere below, the window hides where.
+it, under the harmonics' floors; THD+N does not depend on it.
 
 **Which window.** On a bin: any; rectangular has the lowest noise floor and is read only
 there. Between bins (a sine from another source, a fixed frequency): Blackman-Harris,
-whose leakage lies below any converter's floor. Hann leaks enough between bins to set
-THD+N, as the row then says.
+whose leakage lies below any converter's floor; Hann's skirt can hide harmonics near the
+sine. THD+N reads the same with every window.
 
 **What the floor is.** The harmonics are those of everything between the generator and the
 input: the interface's own converters included. Without an analogue notch on the
