@@ -189,13 +189,33 @@ fn thd_n_says_why_it_has_no_figure() {
             ThdnUnreadable::TooFewCycles,
             "THD+N  — · fundamental too low for this FFT length",
         ),
-        (
-            ThdnUnreadable::OutOfBand,
-            "THD+N  — · sine outside 20 Hz–20 kHz",
-        ),
     ] {
         assert_eq!(not(reason), text);
     }
+    let mut h = on_bin();
+    h.f0 = Hz(25_000.0);
+    h.thd_n = ThdnReading::Unreadable {
+        reason: ThdnUnreadable::OutOfBand,
+    };
+    assert_eq!(
+        rows(&h, LevelScale::Dbfs, 48_000.0)
+            .last()
+            .map(|r| r.text.as_str()),
+        Some("THD+N  — · sine outside 20 Hz–20 kHz")
+    );
+    // Inside the band, out of reach only for the image beyond fs/2.
+    let mut h = on_bin();
+    h.f0 = Hz(15_999.0);
+    h.band.hi_hz = Hz(16_000.0);
+    h.thd_n = ThdnReading::Unreadable {
+        reason: ThdnUnreadable::OutOfBand,
+    };
+    assert_eq!(
+        rows(&h, LevelScale::Dbfs, 16_000.0)
+            .last()
+            .map(|r| r.text.as_str()),
+        Some("THD+N  — · sine too near half the sample rate")
+    );
     let r = with(thdn(-70.0, 1000.0, 0.8));
     assert_eq!(
         r.text,
@@ -245,6 +265,17 @@ fn the_hover_tells_the_fit() {
     assert_eq!(
         fit_note(&h).as_deref(),
         Some("sine fitted at 1000.4000 Hz · +400.0 ppm from 1000 Hz")
+    );
+    // An offset that would print as no ppm at all is not told, however small the spread.
+    h.thd_n = ThdnReading::Read {
+        ratio: Db(-88.0),
+        f_fit: Hz(1000.0 + 1e-7),
+        f_fit_sigma: Hz(0.0),
+        close_in: 0.034,
+    };
+    assert_eq!(
+        fit_note(&h).as_deref(),
+        Some("sine fitted at 1000.0000 Hz · 3 % of the residual beside the sine")
     );
     h.thd_n = ThdnReading::Unreadable {
         reason: ThdnUnreadable::Settling,
@@ -400,7 +431,7 @@ fn an_unreadable_sine_says_why_and_keeps_its_rows() {
         ),
         (
             HarmonicUnreadable::NoFundamental,
-            "not read: no sine in this input",
+            "not read: no sine on this input",
         ),
     ] {
         assert_eq!(why(reason), format!("sine 1000 Hz · {text}\n{empty}"));

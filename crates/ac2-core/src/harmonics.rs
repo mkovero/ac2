@@ -82,7 +82,7 @@ impl fmt::Display for Unreadable {
             Unreadable::RectangularOffBin => "rectangular window needs the sine on a bin",
             Unreadable::TooLow => "fundamental too low for this FFT length",
             Unreadable::OutOfBand => "sine frequency outside the analysed band",
-            Unreadable::NoFundamental => "no signal at the sine frequency",
+            Unreadable::NoFundamental => "no sine on this input",
         })
     }
 }

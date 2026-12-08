@@ -98,7 +98,7 @@ pub fn unreadable_text(r: HarmonicUnreadable) -> &'static str {
         }
         HarmonicUnreadable::TooLow => "not read: the sine is too low for this FFT length",
         HarmonicUnreadable::OutOfBand => "not read: the sine is above this spectrum's range",
-        HarmonicUnreadable::NoFundamental => "not read: no sine in this input",
+        HarmonicUnreadable::NoFundamental => "not read: no sine on this input",
     }
 }
 
@@ -191,6 +191,10 @@ pub fn thdn_row(h: &SpecHarmonics, band: &str) -> HarmonicRow {
                 format!("no {} sine on this input", format::freq_exact(h.f0.0))
             }
             ThdnUnreadable::TooFewCycles => "fundamental too low for this FFT length".to_owned(),
+            // Within the band it is the guard against the sine's own image beyond fs/2.
+            ThdnUnreadable::OutOfBand if h.f0.0 >= h.band.lo_hz.0 && h.f0.0 <= h.band.hi_hz.0 => {
+                "sine too near half the sample rate".to_owned()
+            }
             ThdnUnreadable::OutOfBand => format!("sine outside {band}"),
         },
     };
@@ -205,6 +209,8 @@ pub fn thdn_row(h: &SpecHarmonics, band: &str) -> HarmonicRow {
 /// generator's frequency when that exceeds three times its own spread (a smaller offset
 /// says nothing), and the share of the residual beside it. `None` without a fitted sine.
 pub fn fit_note(h: &SpecHarmonics) -> Option<String> {
+    /// What the fit's f64 phase leaves of the frequency, relative.
+    const FIT_ARITHMETIC: f64 = 1e-11;
     let (f, sigma, close_in) = match h.thd_n {
         ThdnReading::Read {
             f_fit,
@@ -219,11 +225,14 @@ pub fn fit_note(h: &SpecHarmonics) -> Option<String> {
     };
     let mut out = format!("sine fitted at {} Hz", format::fixed(f, 4));
     let off = f - h.f0.0;
+    let ppm = off / h.f0.0 * 1e6;
+    let decimals = if ppm.abs() >= 1.0 { 1 } else { 3 };
     // Without a stated spread (a sine that did not hold still) the offset is told as
-    // found: the row already says the reading is not settled.
-    if sigma.is_none_or(|s| off.abs() > 3.0 * s) {
-        let ppm = off / h.f0.0 * 1e6;
-        let decimals = if ppm.abs() >= 1.0 { 1 } else { 3 };
+    // found: the row already says the reading is not settled. With one, it is told beyond
+    // three times it and the fit's arithmetic (10⁻¹¹ of the frequency); an offset that
+    // rounds to nothing is never told.
+    let beyond = sigma.is_none_or(|s| off.abs() > 3.0 * s + FIT_ARITHMETIC * h.f0.0);
+    if beyond && format::fixed(ppm.abs(), decimals) != format::fixed(0.0, decimals) {
         out.push_str(&format!(
             " · {} ppm from {}",
             format::signed(ppm, decimals),

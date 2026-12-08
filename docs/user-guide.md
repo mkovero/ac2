@@ -2228,7 +2228,15 @@ over:
 - `THD+N  — · settling` (the sine just started or changed: the round trip and one FFT
   length have not passed yet, or no two fits agree yet);
 - `THD+N  — · no 1000 Hz sine on this input`;
-- `THD+N  — · fundamental too low for this FFT length` (fewer than 8 periods in it).
+- `THD+N  — · fundamental too low for this FFT length` (fewer than 8 periods in it);
+- `THD+N  — · sine outside 20 Hz–20 kHz`, or `· sine too near half the sample rate` (within
+  two bins of it, where the sine's own image beyond fs/2 is too close to tell apart).
+
+*Frequency moving* also stands for a block the fit cannot settle on one sine in, such as a
+stronger tone (hum) a few bins beside it; the fit then tries again after a pause of under
+2 s. Few periods in the FFT (a low sine, a short FFT) let the harmonics pull each fit a
+little, differently every time; the gates allow for that, so a steady low sine with
+ordinary distortion still reads.
 
 The harmonics and THD are still read from the averaged spectrum: after a change of the
 sine they read `settling` (`THD  — · settling`) until the average holds only the new
@@ -2237,7 +2245,7 @@ and in steady state the two figures agree within their spread, not to the digit.
 
 When the spectrum cannot read the sine, the first line says why (`sine 1000 Hz · not read:
 a rectangular window needs the sine on a bin`, `… the sine is too low for this FFT length`,
-`… the sine is above this spectrum's range`, `… no sine in this input`) and every other row
+`… the sine is above this spectrum's range`, `… no sine on this input`) and every other row
 keeps its place in grey without a value (`H2  —`, `THD  —`): a sine read in one moment and
 not in the next does not fold the plate away. A ratio never reads below
 −200 dB: a digital loopback of exact silence around the sine shows `< −200.0 dB`.
