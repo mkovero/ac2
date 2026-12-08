@@ -1,0 +1,144 @@
+{
+  "format": "ac2-golden",
+  "format_version": 1,
+  "name": "thdn_fit",
+  "description": "THD+N by sine fit: tone sets (frequency, peak amplitude, phase per row, the fundamental first) and the analytic residual, THD and THD+N in 20 Hz-20 kHz",
+  "generator": {
+    "script": "tools/refgen/generate.py",
+    "function": "gen_thdn_fit"
+  },
+  "versions": {
+    "numpy": "2.5.2",
+    "scipy": "1.18.0"
+  },
+  "parameters": {
+    "fs": 96000,
+    "n": 65536,
+    "band_hz": [
+      20,
+      20000
+    ],
+    "model": "x[n] = sum a_k cos(2 pi f_k n / fs + theta_k), n = 0..N-1",
+    "drift_model": "x[n] = a cos(2 pi (f t / fs + rho t^2 / (2 fs^2)) + theta), t = n - (N-1)/2"
+  },
+  "references": [
+    "docs/design/thdn-off-bin.md §2.1, §4",
+    "IEEE Std 1057-2017 §4.1 (sine fitting)"
+  ],
+  "scalars": {
+    "pure_1000_limit_db": -200.0,
+    "pure_997_limit_db": -200.0,
+    "pure_20_5_limit_db": -200.0,
+    "pure_19999_limit_db": -190.0,
+    "pure_on_bin_limit_db": -200.0,
+    "harmonics_thd_db": -69.86479077891961,
+    "harmonics_thdn_db": -69.86479077891961,
+    "noise_tones_thdn_db": -63.92963605633595,
+    "drift_rho": 0.001,
+    "drift_four_parameter_db": -79.241379698841,
+    "drift_five_parameter_limit_db": -200.0
+  },
+  "blob": {
+    "file": "thdn_fit.bin",
+    "nbytes": 840,
+    "sha256": "bc718b5c87460480aafa9a17cf4195434ca0aa518a7e85ccab8283d6682db7c4"
+  },
+  "arrays": [
+    {
+      "name": "pure_1000",
+      "dtype": "f64",
+      "shape": [
+        1,
+        3
+      ],
+      "offset": 0,
+      "nbytes": 24,
+      "unit": "Hz, FS, rad",
+      "description": "pure sine at 1000.000000 Hz"
+    },
+    {
+      "name": "pure_997",
+      "dtype": "f64",
+      "shape": [
+        1,
+        3
+      ],
+      "offset": 24,
+      "nbytes": 24,
+      "unit": "Hz, FS, rad",
+      "description": "pure sine at 997.000000 Hz"
+    },
+    {
+      "name": "pure_20_5",
+      "dtype": "f64",
+      "shape": [
+        1,
+        3
+      ],
+      "offset": 48,
+      "nbytes": 24,
+      "unit": "Hz, FS, rad",
+      "description": "pure sine at 20.500000 Hz"
+    },
+    {
+      "name": "pure_19999",
+      "dtype": "f64",
+      "shape": [
+        1,
+        3
+      ],
+      "offset": 72,
+      "nbytes": 24,
+      "unit": "Hz, FS, rad",
+      "description": "pure sine at 19999.000000 Hz"
+    },
+    {
+      "name": "pure_on_bin",
+      "dtype": "f64",
+      "shape": [
+        1,
+        3
+      ],
+      "offset": 96,
+      "nbytes": 24,
+      "unit": "Hz, FS, rad",
+      "description": "pure sine at 1000.488281 Hz"
+    },
+    {
+      "name": "harmonics",
+      "dtype": "f64",
+      "shape": [
+        5,
+        3
+      ],
+      "offset": 120,
+      "nbytes": 120,
+      "unit": "Hz, FS, rad",
+      "description": "6007.3 Hz with H2..H5 at -70, -85, -60, -90 dBc; H4, H5 above 20 kHz"
+    },
+    {
+      "name": "noise_tones",
+      "dtype": "f64",
+      "shape": [
+        24,
+        3
+      ],
+      "offset": 240,
+      "nbytes": 576,
+      "unit": "Hz, FS, rad",
+      "description": "1000 Hz with incommensurate tones from 7.5 Hz to 44 kHz at -70..-90 dBc"
+    },
+    {
+      "name": "drift",
+      "dtype": "f64",
+      "shape": [
+        1,
+        3
+      ],
+      "offset": 816,
+      "nbytes": 24,
+      "unit": "Hz, FS, rad",
+      "description": "1000 Hz changing at rho Hz/s (scalar drift_rho)"
+    }
+  ]
+}
