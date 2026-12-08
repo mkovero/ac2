@@ -14,10 +14,11 @@
 //! A figure is shown only when successive fits agree that the sine is steady
 //! ([`ThdnUnreadable`]): the second of two fits is compared with the first's prediction
 //! f₁ + ρ₁·Δt, within the larger of their statistical spread and the move the measured
-//! residual itself allows; their amplitudes within their spread; the chirp within
-//! [`CHIRP_MAX`]; the frequency within [`START_PPM`] of the nominal. Each fit that passes
-//! joins a duration-weighted power average of three scalars (band residual, fundamental,
-//! residual beside the sine), so nothing per bin is kept between fits.
+//! residual itself allows; their amplitudes within their spread; the frequency's rate of
+//! change between them within [`CHIRP_MAX`] beyond their spread; the frequency within
+//! [`START_PPM`] of the nominal. Each fit that passes joins a duration-weighted power
+//! average of three scalars (band residual, fundamental, residual beside the sine), so
+//! nothing per bin is kept between fits.
 
 use std::f64::consts::TAU;
 use std::fmt;
@@ -434,7 +435,15 @@ impl ThdnAnalyzer {
         if let Some(why) = unsteady(&previous, &here, dt) {
             return self.fail(ThdnUnreadable::NotSteady { f_fit, why });
         }
-        if fit.rho.abs() > CHIRP_MAX * fit.f {
+        // The rate is taken between fits rather than from one fit's chirp: a short block
+        // states its chirp poorly, and a harmonic's leakage into the chirp's column (of
+        // order its level over 2π·cycles) can exceed a clock's whole drift there.
+        let rate = (fit.f - previous.fit.f).abs() / dt;
+        let spread = 3.0
+            * (fit.sigma_f(residual).powi(2) + previous.fit.sigma_f(previous.residual).powi(2))
+                .sqrt()
+            / dt;
+        if rate > CHIRP_MAX * fit.f + spread {
             return self.fail(ThdnUnreadable::NotSteady {
                 f_fit,
                 why: Unsteady::Sweeping,
