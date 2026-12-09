@@ -906,18 +906,15 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   Reference (or says none answered and which came closest). While the burst plays every
   app on the rig shows the stimulus playing, and the stop key cuts it.
 - **Stimulus signal** (this app's, like the stimulus outputs; between the channels and
-  the max level): one row for a noise, three for a sine, each with a line under it saying
+  the max level): one row for a noise, two for a sine, each with a line under it saying
   what it does ([The stimulus bar](#the-stimulus-bar)):
   - **Signal** (**←/→**): *pink noise*, *periodic pink*, *white noise* or *sine*, as the
     stimulus bar's signal menu (**0**) picks.
   - **Sine frequency** (only with a sine): 1 kHz until you type another (`997`, `1k`,
     `1.5 kHz`) and press **Enter**; a frequency the generator cannot play is refused in
-    words under the row. When the bin row moves the sine, the row shows both:
-    `1000 Hz → 1001.95 Hz`, typed → played.
-  - **On an FFT bin** (only with a sine; **←/→**, on by default): on, the sine is moved
-    to the nearest bin of the shortest FFT among the running spectrum measurements
-    (`on · bins of the 8192-point FFT`; `on · no spectrum running, played as typed`); off,
-    it plays as typed.
+    words under the row. While the bin lock moves the sine, the row shows both:
+    `1000 Hz → 1001.95 Hz`, typed → played. The lock itself is the stimulus bar's
+    ([Bin lock](#the-stimulus-bar)).
 
   With a noise, or before a signal is chosen, **↑/↓** go from the Signal row straight to
   the rows around the section: a noise has no frequency to set.
@@ -1423,24 +1420,33 @@ shown there); Space, Enter, Esc and Shift+Esc work as anywhere.
 The level, the signal, the sine's frequency, the period and the band are remembered per
 rig in `ui.toml` (`[stimulus."<rig id>"]`), the outputs per device: at once while nothing
 is armed, and while armed or playing once the daemon shows the change taken, so a refused
-level is never remembered. Hover the frequency to
-read how the sine is played (`sine 999.76 Hz · on an FFT bin of the spectrum`). **Settings › Audio
+level is never remembered. **Settings › Audio
 I/O** keeps the same choices as rows (*Stimulus signal*, *Stimulus level*).
 
-**Bin lock.** With *On an FFT bin* on, a sine is moved to the nearest bin of the
-**shortest FFT among the rig's running spectrum measurements** (for a multi-resolution
-spectrum its longest window counts), whatever pane is focused, and the app says what it
-plays: `sine 999.76 Hz · on an FFT bin of the spectrum`. Every FFT length is a power of
-two, so a bin of the shortest FFT is a bin of every longer one at the same sample rate:
-the sine is on a bin of all the running spectra at once. On a bin the sine has a whole
-number of periods in the window: a rectangular window, which can read a sine nowhere
-else, reads it, and with any window none of the fundamental leaks into the harmonics
-([Harmonics of a sine](#harmonics-of-a-sine)). The frequency is worked out again whenever
-the stimulus is armed or fired and whenever a spectrum measurement starts, stops or
-changes its resolution while the sine is armed or playing; it is re-sent only when it
-changed. With no spectrum running the sine plays as typed (`sine 1000 Hz · no spectrum
-running, played as typed`). To keep the typed frequency whatever runs, turn the row off,
-in Settings: `sine 1000 Hz · as typed`.
+**Bin lock.** Beside a sine's frequency the bar shows its **bin lock**; click it (or run
+*Lock sine to FFT bins* from the palette or a spectrum pane's right-click menu) to turn it
+on or off. It is kept with the measurement the sine is played for, and is on for a new
+one. Locked, the daemon plays the sine on the nearest bin of the **shortest FFT among the
+rig's running spectrum measurements** (for a multi-resolution spectrum its longest
+window), whatever pane is focused. Every FFT length is a power of two, so a bin of the
+shortest FFT is a bin of every longer one at the same sample rate: the sine is on a bin of
+all the running spectra at once. On a bin the sine has a whole number of periods in the
+window: a rectangular window, which can read a sine nowhere else, reads it, and with any
+window none of the fundamental leaks into the harmonics
+([Harmonics of a sine](#harmonics-of-a-sine)). While it plays, the daemon moves it again
+when a spectrum starts, stops or changes its resolution: in place, without a fade or a
+level step, by less than a bin. The bar then reads the frequency played and the lock's
+state:
+
+| bar | what it means |
+|---|---|
+| `1000.49 Hz · on bin` | on a bin of every running spectrum; the hover says what was typed and which FFT (`typed 1000 Hz; nearest bin of the 65536 pt FFT at 96 kHz`) |
+| `1000.49 Hz · on bin? can't tell — no loopback` | on the bin, but no loopback shows whether the inputs run on the output's clock (`drift not judged yet`: not for long enough) |
+| `1000 Hz · bin lock does not apply: input on another clock` | every running spectrum reads an input on another clock (or another rig's, or its fit reads the sine off its bin): a bin of the output is none of theirs; the hover names each spectrum read between bins |
+| `1000 Hz · no spectrum running, played as typed` | nothing to lock to |
+| `1000 Hz · as typed` | the lock off: the sine plays as typed and never moves |
+
+Before it fires the bar shows the frequency typed and `bin lock on` or `as typed`.
 
 ### What Space and Enter start
 
@@ -2168,7 +2174,7 @@ left of the fundamental so it covers none of the harmonics it names, above the w
 labels of a multi-resolution spectrum: a plate like the others, to drag, size and
 double-click back. Start the sine from the app by choosing *Sine* in the stimulus bar (**0**)
 ([The stimulus bar](#the-stimulus-bar)), or from the command line: `ac2 gen sine
---freq 1khz --out 1 --level -20dbfs --lock <meas>`. The plate goes when the sine stops,
+--freq 1khz --out 1 --level -20dbfs`. The plate goes when the sine stops,
 and **T** to traces only hides it with its marks.
 
 ```
@@ -2254,11 +2260,9 @@ not in the next does not fold the plate away. A ratio never reads below
 
 **On bin or between bins.** A sine on a bin centre fits a whole number of periods in the
 FFT: the window leaks nothing of it and the reading is exact with any window.
-`--lock <meas>` moves the frequency you asked for to the nearest bin of that spectrum
-measurement (of its longest window when it is multi-resolution) and prints it; the app
-does the same for every running spectrum at once while *On an FFT bin* is on
-([The stimulus bar](#the-stimulus-bar)); the plate's
-first line shows what was played. Between bins the window spreads part of the sine around
+The bin lock, on unless the sine is played `--as-typed` (in the app: the bar's lock item),
+puts it on a bin of every running spectrum at once
+([Bin lock](#the-stimulus-bar)); the plate's first line shows what was played. Between bins the window spreads part of the sine around
 it, under the harmonics' floors; THD+N does not depend on it.
 
 **Which window.** On a bin: any; rectangular has the lowest noise floor and is read only
@@ -5573,6 +5577,7 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | Smoothing 1/12 oct | `smooth_12` |
 | Smoothing 1/6 oct | `smooth_6` |
 | Smoothing 1/3 oct | `smooth_3` |
+| Lock sine to FFT bins | `sine_lock` |
 | Next colour map | `spectrograph_colours` |
 | Colour map viridis | `spectrograph_colours_viridis` |
 | Colour map magma | `spectrograph_colours_magma` |
@@ -5638,7 +5643,7 @@ documents each command.
 | `ac2 session new / save / save-as / load / recover / salvage / export / import / list / rename / delete / status` | the working state and saved sessions ([Sessions](#sessions)) |
 | `ac2 meas new / list / set / start / stop / rm`, `ac2 meas layout clear` | transfer (`tf`), `spectrum`, `rta`, `spl` and `sweep` measurements (math traces are listed too); `rm` of one that owns traces needs `--keep-traces` (moved to Imported) or `--delete-traces`; `layout clear` removes a measurement's own panes |
 | `ac2 math new / set` | math traces: `"A / B"`, `--op div\|mul\|add\|sub --a A --b B`, `--op avg --of A,B,C` |
-| `ac2 gen pink / white / periodic-pink / sine`, `ac2 gen stop` | the generator in the foreground (Enter fires, Esc stops); `stop` from any client; `sine --lock MEAS` moves the frequency to the nearest FFT bin of that spectrum measurement and prints it |
+| `ac2 gen pink / white / periodic-pink / sine`, `ac2 gen stop` | the generator in the foreground (Enter fires, Esc stops); `stop` from any client; `sine` is played on the nearest FFT bin of the running spectra (the bin lock) and the firing line says at what frequency and whether on a bin (`1000.49 Hz · on bin`, `1000 Hz · no spectrum running, played as typed`); `--as-typed` plays the frequency typed |
 | `ac2 gen ceiling [LEVEL] [--yes]` | the system max level: shown with its bound and who changed it; a lower level applies at once, a higher one needs `--yes` and nothing armed |
 | `ac2 delay find / insert / set / nudge / track` | the delay finder and delay of a transfer measurement |
 | `ac2 sweep run <meas>` | a run of a sweep measurement with its settings, stored under it |

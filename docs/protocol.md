@@ -42,7 +42,7 @@ not the socket, keeps a second daemon of the user's out.
 - Unknown fields are refused everywhere (strict in both directions). Fields are never
   defaulted when missing, except that an absent optional field reads as `nil`.
 - Enums are snake_case strings (`"db_spl"`) when they carry no data. Enums with data are
-  maps tagged by `type` (`{"type": "sine", "freq": 1000.0}`) unless stated otherwise. A
+  maps tagged by `type` (`{"type": "pink"}`) unless stated otherwise. A
   variant without data of an enum tagged by `type` is `{type: x}` (`[x]` in a positional
   frame header).
 - Physical quantities are floats (f64) in the unit their type names: `Hz`, `Seconds`, `Db`
@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 119`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 120`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -317,12 +317,40 @@ expiry and, while the generator fires, keeps the output gate open until that dea
 ```
 GeneratorSettings { signal: Signal, level: Dbfs, band: BandLimit | nil, outputs: [u16] }
 Signal = {type: "white"} | {type: "pink"} | {type: "periodic_pink", period: Samples}
-       | {type: "sine", freq: Hz} | {type: "ess", sweep: EssSpec}
+       | {type: "sine", freq: Hz, on_bin: bool} | {type: "ess", sweep: EssSpec}
 BandLimit { highpass: Hz | nil, lowpass: Hz | nil, order: FilterOrder }
 ```
 
 `level` is RMS; `band` applies to noise only;
 `outputs` are zero-based output channels; a `periodic_pink` `period` is a power of two.
+
+A `sine`'s `freq` is the frequency typed; `on_bin` is its **bin lock**. Locked, the daemon
+plays it on the nearest bin (`k · fs / N`, 1 ≤ k < N/2) of the shortest FFT among the
+running spectrum measurements the lock holds (for a multi-resolution spectrum its longest
+window; every length is a power of two, so that bin is a bin of every longer FFT), and
+while it fires moves it there again, in place (phase-continuous, same level, a step of
+under one bin, no fade), whenever a spectrum starts, stops or changes its resolution or
+one's clock judgement changes. A spectrum whose own `stimulus` is a sine with `on_bin`
+false is not counted. Unlocked it plays `freq` and never moves. A sweep or dynamics run
+ignores the lock. While a sine fires, `Generator.played` (`Played` {`freq`: Hz played,
+`bins_of`: u32 \| nil, the FFT length whose bin it is on; nil played as typed}) says what
+plays and `Generator.bin_lock` ([`SpectrumBinLock`] {`meas`, `lock`: `BinLock`}) judges
+each running spectrum the lock holds; both are nil/empty otherwise:
+
+```
+BinLock = {state: "applies"}
+        | {state: "does_not_apply", why: "other_clock" | "remote_input" | "fit_off_bin"}
+        | {state: "cant_tell", why: "no_loopback" | "drift_span_short"}
+```
+
+`applies`: the input runs in the output's callback, or the loopback drift has been
+regressed over at least the judged span (`drift_min_span_s`) without a warning.
+`does_not_apply`: the drift warns that output and input are on different clocks
+(`other_clock`), the spectrum reads a remote input (`remote_input`), or its THD+N fit read
+the sine further from the bin than 3σ plus 10⁻¹¹ relative (`fit_off_bin`, kept until the
+sine fires anew); such a spectrum does not set the bin. `cant_tell`: no loopback drift yet
+(`no_loopback`) or not over the judged span (`drift_span_short`); the bin is still taken.
+`played` and `bin_lock` move the generator `rev`.
 
 Rules (Q6): each generator command does one thing and none can do another's: `gen.arm`
 arms with its settings and never emits (a firing generator fades out and stays armed);
@@ -333,7 +361,7 @@ daemon: a lowered max, a run that has played, a reopened stream) are `refused` w
 `not_armed`, so a settings change sent just after such a disarm can never arm or fire again.
 Every one refreshes the lease. Each answers with the `generator` as committed: its `rev` is
 the generator's own revision, the state rev of the last commit that changed its owner, lease,
-armed, firing or settings (an audit or a max change alone leaves it), whoever made it — a
+armed, firing, settings, played sine or bin lock (an audit or a max change alone leaves it), whoever made it — a
 command, a run, the daemon's own disarm, an expiry. A client takes whichever of a reply and a
 published `generator` has the higher `rev`, never comparing values. `generator.lease` names
 the lease the state belongs to: the generator `rev` its `gen.acquire` made, also the
@@ -959,7 +987,7 @@ MeasConfig     { name: string, kind: MeasKind, scope: MeasScope,
                  stimulus: MeasStimulus | nil }
 MeasStimulus   { signal: StimSignal, level: Dbfs, band: BandLimit | nil, outputs: [u16] }
 StimSignal     = {type: "white"} | {type: "pink"} | {type: "periodic_pink", period: Samples}
-               | {type: "sine", freq: Hz}
+               | {type: "sine", freq: Hz, on_bin: bool}
 MeasKind = {type: "transfer", config: TransferConfig} | {type: "spectrum", config: SpectrumConfig}
          | {type: "rta", config: RtaConfig} | {type: "spl", config: SplConfig}
          | {type: "math", config: MathConfig} | {type: "sweep", config: SweepConfig}
@@ -2112,7 +2140,8 @@ an A/B pair plays an identical programme. The generator's level is the highest b
   without an open stream. `invalid`: not a dynamics measurement, inputs not captured,
   outputs not in the stream, a carrier the stream's rate cannot play (period below 12
   samples), `rests_from` not a dynamics trace or with another step count.
-- While it plays the generator is `firing` with `sine` {`freq`: the carrier played} at the
+- While it plays the generator is `firing` with `sine` {`freq`: the carrier played,
+  `on_bin`: false} at the
   highest level as its settings, and `gen.arm`, `gen.fire` and `gen.settings` are `refused`; stop, release, lease expiry
   and a closed stream abort it with the ordinary fade-out. When the last rest is in, the
   generator is disarmed (as after a sweep) and one trace of `kind: dynamics` is stored, owned
@@ -2518,7 +2547,7 @@ While the generator fires a `sine` (`Generator.firing` with `settings.signal` a 
 sweep, not noise), every live `spec` frame of a spectrum measurement carries
 `SpecMeta.harmonics` (`SpecHarmonics`); otherwise, for a math trace, in a captured
 frame and before the FFT that is read has a spectrum it is nil. `SpecHarmonics` {`f0`: Hz
-(the generator's frequency), `on_bin`: bool (`f0` is a bin centre of the FFT read, so the
+(the generator's frequency as played: `Generator.played`), `on_bin`: bool (`f0` is a bin centre of the FFT read, so the
 window leaks nothing), `band`: `FreqRange` (the band THD and THD+N are read in: 20 Hz to
 the lower of 20 kHz and fs/2), `reading`: `HarmonicReading`, `thd_n`: `ThdnReading`}. The
 two readings stand on their own: either can be unreadable while the other reads.
@@ -2575,9 +2604,8 @@ with the same time constant), is THD+N. `ThdnReading` is tagged by `type`:
   within 2 bins of fs/2)}.
 
 The spectrum's own average still holds what the input was before the sine started or
-moved; the harmonics read `settling` until it has turned over. `ac2 gen sine --lock MEAS`
-sets a frequency on a bin of a spectrum measurement (`k · fs / N`, 1 ≤ k < N/2, nearest to
-the one asked for).
+moved; the harmonics read `settling` until it has turned over. A locked sine (`on_bin`,
+§3.2 `GeneratorSettings`) is played on a bin of every spectrum the lock holds.
 
 #### Spectrum level (`SpecLevel`)
 
@@ -2708,7 +2736,8 @@ and `walk`), `captured_unsettled` (captured before the walk measurement was read
 `kind` one of
 `transfer`, `target`, `spectrum`, `rta`, `sweep`, `dynamics`), `generator` (`rev` (its own revision, above), `lease` (the lease the state belongs to, above), `owner`, `owner_local` (the owner is a client of the local pair, which has
 no name of its own: show it as an app on this rig),
-`armed`, `firing`, `settings`, `ceiling`, `ceiling_not_stored` (`CeilingNotStored` \| nil:
+`armed`, `firing`, `settings`, `played`, `bin_lock` (a firing sine's, §3.2 `GeneratorSettings`),
+`ceiling`, `ceiling_not_stored` (`CeilingNotStored` \| nil:
 {`reason`: str, `restart_takes`: Dbfs \| nil}; set while `ceiling` is in force for this run
 only), `ceiling_bound`, `last_action` {`action`: acquire
 \| force \| arm \| fire \| set \| stop \| release \| expiry \| ceiling_lowered \|
@@ -3584,7 +3613,7 @@ What a daemon reads of each artefact; any other version is refused:
 |---|---|
 | trace CSV (§7.1) | `v1` … `v7` |
 | session directory (§7.2) | manifest version 50 only |
-| raw capture sidecar (§7.5) | version 7 only; the protocol types it holds must still decode |
+| raw capture sidecar (§7.5) | version 8 only; the protocol types it holds must still decode |
 | SPL log (§7.4) | `v3` only |
 | band log (§7.4) | `v2` only |
 | log high-water mark (§7.4) | version 1 only; any other is a missing mark |
@@ -3879,7 +3908,7 @@ in the recording directory:
   `WAVE`, a 28-byte `JUNK` chunk, `fmt ` of 40 bytes, `fact`, `data`). Past 4 GiB the file
   becomes RF64 (EBU Tech 3306): `RIFF` → `RF64`, `JUNK` → `ds64` with the 64-bit sizes, the
   32-bit sizes 0xFFFFFFFF; the audio never moves.
-- `<name>.ac2rec.json`: the sidecar, JSON, `format: "ac2-raw-capture"`, `version: 7`
+- `<name>.ac2rec.json`: the sidecar, JSON, `format: "ac2-raw-capture"`, `version: 8`
   (another version is refused by name: not listed, not replayed, its files left as they are), `software` {`ac2`, `build`, `protocol`}, `audio`
   {`file`, `sample_rate_hz`, `channels`: [{`input` (stream channel), `remote` (`RemoteInput`
   \| nil: whose input a remote channel was), `name`, `mic`, `roles`: [{type: loopback
