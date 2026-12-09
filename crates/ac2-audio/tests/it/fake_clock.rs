@@ -143,7 +143,13 @@ fn two_clocks_sample_one_signal_of_true_time() {
     );
     assert!((moved - want).abs() < 0.1, "moved {moved:.3} of {want:.3}");
 
-    // Sample-exact against the signal itself, on both clocks.
+    // Against the signal itself, on both clocks. Where a sample falls on a grid point of
+    // the signal, the device's time and this one's may round to either side of it, and the
+    // kernel's 64 taps then span grid values one apart: its end taps are not zero (the
+    // Kaiser window ends at 1/I₀(β), a tap of some 7e-6), so the two readings differ by
+    // up to 2.4e-6 at the signal's largest grid values. A whole millisecond is 48 grid
+    // points at this rate, so a system clock that counts in coarse steps puts every sample
+    // there.
     let mut g = TrueTimeNoise::new(RATE);
     for (x, origin, ppm, late) in [(&a, oa, 0.0, LATE_NS), (&b, ob, 7.0, 0)] {
         let worst = (0..x.len())
@@ -153,7 +159,7 @@ fn two_clocks_sample_one_signal_of_true_time() {
                 (x[n] - reference(&mut g, origin, t)).abs()
             })
             .fold(0.0f32, f32::max);
-        assert!(worst < 1e-6, "{ppm} ppm: {worst} off the signal");
+        assert!(worst < 5e-6, "{ppm} ppm: {worst} off the signal");
     }
 }
 
