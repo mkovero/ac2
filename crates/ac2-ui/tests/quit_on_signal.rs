@@ -4,6 +4,10 @@
 //! The window here is egui_kittest's, so eframe's own loop is played by hand: the close
 //! request comes back as the next pass's input, and `on_exit` is called as eframe calls it.
 //!
+//! When no pass comes (a window the compositor does not show, a stuck frame) the process
+//! ends itself after the deadline, or at once on a second signal: those run this binary
+//! again as a child whose window never runs a pass, because they end the process.
+//!
 //! Its own binary: the signal and the flag are the whole process's, and a process gets one
 //! handler. Unix only (the signal, the stub `ac2d` script).
 #![cfg(unix)]
@@ -40,6 +44,84 @@ fn commands(h: &Harness<'_, App>) -> Vec<egui::ViewportCommand> {
         .get(&egui::ViewportId::ROOT)
         .map(|v| v.commands.clone())
         .unwrap_or_default()
+}
+
+fn sigterm_self() {
+    let kill = std::process::Command::new("kill")
+        .args(["-TERM", &std::process::id().to_string()])
+        .status()
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(kill.success());
+}
+
+/// The child's markers: extra name filters no test has, so only a run given one acts.
+const NO_PASS: &str = "child-no-pass";
+const TWICE: &str = "child-signalled-twice";
+/// The child's deadline when it waits for it.
+const SHORT: Duration = Duration::from_millis(300);
+
+#[test]
+fn child() {
+    let args: Vec<String> = std::env::args().collect();
+    let twice = args.iter().any(|a| a == TWICE);
+    if !twice && !args.iter().any(|a| a == NO_PASS) {
+        return;
+    }
+    // A window that never runs a pass: nothing reads the flag.
+    let ctx = egui::Context::default();
+    let deadline = if twice {
+        Duration::from_secs(3600)
+    } else {
+        SHORT
+    };
+    ac2_ui::quit_signal::install(&ctx, deadline).unwrap_or_else(|e| panic!("{e}"));
+    sigterm_self();
+    if twice {
+        wait_for(
+            "the signal never set the flag",
+            ac2_ui::quit_signal::requested,
+        );
+        sigterm_self();
+    }
+    std::thread::sleep(Duration::from_secs(30));
+    panic!("still running");
+}
+
+/// The child's exit status, its stderr and how long it ran.
+fn run_child(marker: &str) -> (Option<i32>, String, Duration) {
+    let exe = std::env::current_exe().unwrap_or_else(|e| panic!("{e}"));
+    let t0 = Instant::now();
+    let out = std::process::Command::new(exe)
+        .args([
+            "child",
+            marker,
+            "--exact",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+        t0.elapsed(),
+    )
+}
+
+#[test]
+fn with_no_pass_the_deadline_ends_the_process() {
+    let (code, err, took) = run_child(NO_PASS);
+    assert_eq!(code, Some(ac2_ui::quit_signal::FORCED_QUIT), "{err}");
+    assert!(err.contains("after a termination signal"), "{err}");
+    assert!(took >= SHORT && took < Duration::from_secs(10), "{took:?}");
+}
+
+#[test]
+fn a_second_signal_ends_the_process_at_once() {
+    let (code, err, took) = run_child(TWICE);
+    assert_eq!(code, Some(ac2_ui::quit_signal::FORCED_QUIT), "{err}");
+    assert!(err.contains("a second termination signal"), "{err}");
+    assert!(took < Duration::from_secs(10), "{took:?}");
 }
 
 #[test]
@@ -103,12 +185,10 @@ fn a_termination_signal_quits_as_the_close_button_does() {
     h.step();
     assert!(!commands(&h).contains(&egui::ViewportCommand::Close));
 
-    ac2_ui::quit_signal::install(&h.ctx).unwrap_or_else(|e| panic!("{e}"));
-    let kill = std::process::Command::new("kill")
-        .args(["-TERM", &std::process::id().to_string()])
-        .status()
+    // A deadline past the test's end: the quit here is the orderly one.
+    ac2_ui::quit_signal::install(&h.ctx, Duration::from_secs(3600))
         .unwrap_or_else(|e| panic!("{e}"));
-    assert!(kill.success());
+    sigterm_self();
     wait_for(
         "the signal never set the flag",
         ac2_ui::quit_signal::requested,

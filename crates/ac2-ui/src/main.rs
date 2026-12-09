@@ -302,7 +302,9 @@ fn main() -> ExitCode {
         "ac2",
         native,
         Box::new(move |cc| {
-            if let Err(e) = ac2_ui::quit_signal::install(&cc.egui_ctx) {
+            if let Err(e) =
+                ac2_ui::quit_signal::install(&cc.egui_ctx, ac2_ui::quit_signal::QUIT_DEADLINE)
+            {
                 tracing::warn!("ac2-ui: {e}");
             }
             let mut app = App::new(cc, opts);
