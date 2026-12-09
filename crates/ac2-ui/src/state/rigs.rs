@@ -170,12 +170,9 @@ impl AppState {
                         .and_then(gen_mirror::live)
                         .and_then(|s| gen_mirror::Mirrored::of(s, r.daemon()))
                         .map_or(r.stimulus.level, |m| m.level),
-                    holder: g
-                        .and_then(gen_mirror::holder)
-                        .filter(|l| Some(&l.client) != r.client_id())
-                        .map(|l| {
-                            ac2_scene::stimulus::holder(&l.client, l.local, &self.rig_label(r))
-                        }),
+                    generators: g.map_or(0, |g| {
+                        g.generators.iter().filter(|s| s.armed || s.firing).count()
+                    }),
                 })
             })
             .collect()

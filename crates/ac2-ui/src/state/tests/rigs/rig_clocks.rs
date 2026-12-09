@@ -41,12 +41,9 @@ fn a_background_rigs_stimulus_is_a_chip() {
     assert_eq!(chips(&t), vec!["pupu armed −20 dBFS".to_string()]);
     pupu_generator(&mut t, "c1", true);
     assert_eq!(chips(&t), vec!["▶ pupu −20 dBFS".to_string()]);
-    // Another client's stimulus there is said too, with who holds it.
+    // Another client's stimulus there reads the same: no client is named.
     pupu_generator(&mut t, "alice", true);
-    assert_eq!(
-        chips(&t),
-        vec!["▶ pupu −20 dBFS · held by alice".to_string()]
-    );
+    assert_eq!(chips(&t), vec!["▶ pupu −20 dBFS".to_string()]);
     // Shown, pupu's stimulus is the bar's own: no chip for it.
     pick(&mut t, RigRow::Rig(PUPU));
     assert!(chips(&t).is_empty(), "{:?}", chips(&t));
