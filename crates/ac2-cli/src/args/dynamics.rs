@@ -24,7 +24,4 @@ pub struct DynamicsRunArgs {
     /// A/B pair plays an identical programme.
     #[arg(long, value_name = "TRACE")]
     pub rests_from: Option<MeasRef>,
-    /// Take the stimulus lease over from another client.
-    #[arg(long)]
-    pub force: bool,
 }

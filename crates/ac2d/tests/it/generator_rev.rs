@@ -140,7 +140,7 @@ fn generator_rev_moves_with_every_change_and_names_the_lease() {
     let (h, backend, mut c) = start("gen-rev", Duration::from_secs(60));
     let start_rev = c.state().generator.rev;
 
-    let l = c.lease(Command::GenAcquire { force: false });
+    let l = c.lease(Command::GenAcquire);
     let g = c.state().generator;
     assert!(g.rev > start_rev, "{g:?}");
     assert_eq!(
@@ -181,7 +181,7 @@ fn generator_rev_moves_with_every_change_and_names_the_lease() {
         "no lease without an owner"
     );
 
-    let l = c.lease(Command::GenAcquire { force: false });
+    let l = c.lease(Command::GenAcquire);
     let g = c.state().generator;
     assert!(g.rev > rev);
     assert_eq!((g.lease_id(), Some(l.lease)), (Some(g.rev), Some(g.rev)));
@@ -260,6 +260,10 @@ fn a_sweep_run_needs_its_measurement_armed() {
     c.arm(token, sine(-20.0));
     not_armed(&run(&mut c).unwrap_err());
     nothing_played(&mut c);
+    // The ad-hoc generator owns output 1 while armed: stopped, the run may claim it.
+    c.generator(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     // Renamed while armed, it still runs: the run plays the measurement as it is now.
     crate::sweep::arm(&mut c, token, meas);
     renamed(&mut c, meas, "sweep, renamed");
@@ -308,6 +312,9 @@ fn a_dynamics_run_needs_its_measurement_armed() {
     c.arm(token, sine(-20.0));
     not_armed(&run(&mut c).unwrap_err());
     nothing_played(&mut c);
+    c.generator(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     c.arm_meas(token, meas);
     renamed(&mut c, meas, "VCA, renamed");
     let r = run(&mut c).unwrap().dynamics();

@@ -653,13 +653,13 @@ pub struct TimingMeta {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GenSummary {
-    /// Owner.
+    /// The client of the oldest stimulus lease held.
     pub owner: Option<ClientId>,
-    /// The owner is connected on the rig's own host ([`crate::model::Generator::owner_local`]).
+    /// That client is connected on the rig's own host ([`crate::model::LeaseInfo::local`]).
     pub owner_local: bool,
-    /// Armed.
+    /// Any generator armed.
     pub armed: bool,
-    /// Firing.
+    /// Any generator firing, or a loopback detection's burst playing.
     pub firing: bool,
 }
 

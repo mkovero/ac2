@@ -534,19 +534,10 @@ impl Control {
             .map(StreamEpoch)
             .ok_or_else(|| internal("the stream epoch is exhausted"))?;
 
-        // Disarmed, no owner; a sweep run in progress is discarded.
+        // Every generator disarmed, a run in progress discarded: the measurements they
+        // played are gone. The leases stay: they say only that their clients are alive.
         self.abort_runs(SweepFailure::Stopped, "a session was loaded");
-        self.stop_output();
-        self.out.lease = None;
-        let mut g = self.generator.clone();
-        if g.owner.is_some() || g.armed || g.firing {
-            g.owner = None;
-            g.owner_local = false;
-            g.armed = false;
-            g.firing = false;
-            self.audit(&mut g, GenAction::Stop, client);
-            self.commit_gen(g);
-        }
+        self.stop_all_gens(GenAction::Stop, client);
 
         // Out with the old; the rig meters, their jobs and logs stay.
         let old_meas: Vec<MeasId> = self
@@ -577,7 +568,7 @@ impl Control {
             // The stream reopens without generator routes: nothing is armed after a load.
             // A device that fails to reopen leaves the stream open with its audio stopped
             // and being reopened (`reopen_at`); the saved state still loads.
-            match self.reopen_at(&[], epoch) {
+            match self.reopen_at(epoch) {
                 // A client's load reopened the stream with the session's remote inputs: the
                 // stream to resume moves with it. One that did not reopen never opened as
                 // loaded, and the stored stream stays.

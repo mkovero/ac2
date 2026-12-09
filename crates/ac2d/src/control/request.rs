@@ -60,10 +60,10 @@ impl Control {
                 timing: st.timing.state,
                 // The rig sounds during a detection's burst too.
                 generator: GenSummary {
-                    owner: self.generator.owner.clone(),
-                    owner_local: self.generator.owner_local,
-                    armed: self.generator.armed,
-                    firing: self.generator.firing || self.generator.detecting,
+                    owner: self.out.leases.first().map(|l| l.owner.id().clone()),
+                    owner_local: self.out.leases.first().is_some_and(|l| l.owner.is_local()),
+                    armed: self.generator.any_armed(),
+                    firing: self.generator.any_firing() || self.generator.detecting,
                 },
                 health: self.health.snapshot(),
             }),

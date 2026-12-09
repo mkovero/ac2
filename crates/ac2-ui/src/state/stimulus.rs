@@ -194,15 +194,15 @@ impl AppState {
     /// playing stimulus is never changed by it.
     pub(super) fn space(&mut self, force: bool, keymap: &Keymap, out: &mut Vec<Request>) {
         if self.layout.focus_kind() == PaneKind::Dynamics {
-            self.space_dynamics(force, keymap, out);
+            self.space_dynamics(keymap, out);
         } else if self.sweep_view() {
-            self.space_sweep(force, keymap, out);
+            self.space_sweep(keymap, out);
         } else {
             self.space_generator(force, keymap, out);
         }
     }
 
-    pub(super) fn space_sweep(&mut self, force: bool, keymap: &Keymap, out: &mut Vec<Request>) {
+    pub(super) fn space_sweep(&mut self, keymap: &Keymap, out: &mut Vec<Request>) {
         // Already set up with a sweep (arming, armed, playing, or queued behind a stop).
         if self.rig.sweep.run.is_some()
             || (self.rig.sweep.plan.is_some()
@@ -247,7 +247,7 @@ impl AppState {
             return;
         }
         let stopping = self.rig.stimulus.phase == StimPhase::Stopping;
-        self.arm_sweep(plan, force, out);
+        self.arm_sweep(plan, out);
         if stopping {
             self.toast(ac2_scene::stim_bar::RESWEEP_AFTER_STOP);
         }
@@ -263,7 +263,7 @@ impl AppState {
                     // The generator's own in place of the run's, armed as the bar holds it.
                     self.end_sweep_mode();
                     let settings = self.rig.stimulus.settings();
-                    self.send_arm(settings, false, None, out);
+                    self.send_arm(settings, None, out);
                     return;
                 }
                 StimPhase::Stopping | StimPhase::Idle => {
@@ -337,7 +337,7 @@ impl AppState {
         }
         self.sync_generator_signal();
         let settings = self.rig.stimulus.settings();
-        self.send_arm(settings, force, from, out);
+        self.send_arm(settings, from, out);
     }
 
     /// The sweep dialog over the open stream's inputs and outputs, by name.
@@ -393,7 +393,7 @@ impl AppState {
 
     /// A run of the sweep measurement becomes the stimulus: its generator armed (in place
     /// of what was armed); Enter then plays it.
-    pub(super) fn arm_sweep(&mut self, plan: SweepPlan, force: bool, out: &mut Vec<Request>) {
+    pub(super) fn arm_sweep(&mut self, plan: SweepPlan, out: &mut Vec<Request>) {
         // A dynamics run set up before gives way to this sweep: Enter plays what the bar says.
         self.rig.dynamics_run.plan = None;
         let r = &plan.config;
@@ -403,7 +403,7 @@ impl AppState {
         match self.rig.stimulus.phase {
             // An arm while armed puts the measurement's generator in place of what was.
             StimPhase::Idle | StimPhase::Arming | StimPhase::Armed => {
-                self.send_arm_meas(meas, force, out);
+                self.send_arm_meas(meas, out);
             }
             StimPhase::Firing | StimPhase::FireRequested => {
                 self.warn(format!(

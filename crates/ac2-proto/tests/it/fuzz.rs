@@ -260,7 +260,6 @@ proptest! {
             Command::DelayInsert(DelayInsertArgs { meas: m, pick: DelayPick::Ranked { index: idx } }),
             Command::TraceCapture { meas: m, name: name.clone(), slot: None, require_settled: false },
             Command::GenRefresh { lease_token: LeaseToken(token) },
-            Command::GenAcquire { force: flag },
             Command::Hello { client: name.clone() },
             Command::SplLogGet {
                 meas: m,

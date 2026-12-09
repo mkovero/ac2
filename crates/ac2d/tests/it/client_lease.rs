@@ -10,9 +10,9 @@ use std::time::Duration;
 
 use ac2_audio::FakeBackend;
 use ac2_client::{Client, OnDrop};
+use ac2_proto::Command;
 use ac2_proto::model::{GenAction, Generator, GeneratorSettings, Signal};
 use ac2_proto::units::Dbfs;
-use ac2_proto::{Command, ErrorCode};
 use ac2d::{Daemon, Handle};
 use common::*;
 
@@ -59,10 +59,7 @@ async fn lease_is_refreshed_while_held_and_stopped_on_drop() {
     // Twice the client's 500 ms refresh period: only refreshes keep it past its expiry.
     let expiry = Duration::from_millis(1000);
     let (h, backend, c) = rig(expiry).await;
-    let lease = c
-        .acquire_lease(false, OnDrop::StopAndRelease)
-        .await
-        .unwrap();
+    let lease = c.acquire_lease(OnDrop::StopAndRelease).await.unwrap();
     assert!(play(&lease, pink()).await.unwrap().firing());
     tokio::time::sleep(expiry * 5 / 2).await;
     assert!(lease.lost().is_none());
@@ -86,10 +83,7 @@ async fn release_queued_on_drop_leaves_even_when_the_client_closes_at_once() {
     // Long enough that only the release can end it within the test.
     let (h, backend, c) = rig(Duration::from_secs(60)).await;
     let watcher = mirror(&h, "watcher").await;
-    let lease = c
-        .acquire_lease(false, OnDrop::StopAndRelease)
-        .await
-        .unwrap();
+    let lease = c.acquire_lease(OnDrop::StopAndRelease).await.unwrap();
     play(&lease, pink()).await.unwrap();
     until("firing", T, || generator(&watcher).firing()).await;
     // A foreground CLI ending: lease and client go together, nothing is awaited.
@@ -109,7 +103,7 @@ async fn release_queued_on_drop_leaves_even_when_the_client_closes_at_once() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn lease_expires_daemon_side_when_refreshes_stop() {
     let (h, backend, c) = rig(Duration::from_millis(250)).await;
-    let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
+    let lease = c.acquire_lease(OnDrop::Release).await.unwrap();
     // The set itself may come after the expiry on a loaded machine; then it is refused.
     let _ = play(&lease, pink()).await;
     until("expiry", T, || {
@@ -127,22 +121,16 @@ async fn lease_expires_daemon_side_when_refreshes_stop() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn forced_takeover_marks_lease_lost_and_drop_does_not_stop_new_owner() {
+async fn leases_side_by_side_and_a_drop_stops_only_its_own() {
     let (h, backend, a) = rig(Duration::from_secs(60)).await;
     let b = mirror(&h, "b").await;
-    let la = a
-        .acquire_lease(false, OnDrop::StopAndRelease)
-        .await
-        .unwrap();
-    let held = b.acquire_lease(false, OnDrop::Release).await.err();
-    assert_eq!(held.and_then(|e| e.code()), Some(ErrorCode::LeaseHeld));
-    let lb = b.acquire_lease(true, OnDrop::Release).await.unwrap();
+    let la = a.acquire_lease(OnDrop::StopAndRelease).await.unwrap();
+    let lb = b.acquire_lease(OnDrop::Release).await.unwrap();
     play(&lb, pink()).await.unwrap();
-    until("a lost", T, || la.lost().is_some()).await;
+    assert!(la.lost().is_none(), "another lease takes nothing from a");
     drop(la);
-    // A lost lease sends nothing on drop: `gen.stop` needs no lease, so a stop sent here
-    // would silence b's output.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // A dropped lease stops only the generators it armed: b's plays on.
+    until("a's lease gone", T, || generator(&b).leases.len() == 1).await;
     until("b's firing mirrored", T, || generator(&b).firing()).await;
     let g = generator(&b);
     assert_eq!(g.owner(), Some(b.client_id()));
@@ -164,10 +152,7 @@ async fn ending_a_lease_stops_the_measurement_it_armed() {
         ac2_proto::ReplyBody::Measurement(m) => m.id,
         r => panic!("{r:?}"),
     };
-    let lease = c
-        .acquire_lease(false, OnDrop::StopAndRelease)
-        .await
-        .unwrap();
+    let lease = c.acquire_lease(OnDrop::StopAndRelease).await.unwrap();
     lease.arm_meas(meas).await.unwrap();
     let g = lease
         .fire_gen(ac2_proto::model::GenKey::Meas { meas })

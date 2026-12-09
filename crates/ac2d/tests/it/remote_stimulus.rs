@@ -126,10 +126,7 @@ async fn slow_remote_client_fires_reroutes_and_recovers_from_expiry() {
     assert!(silent(&before), "nothing plays before firing: {before:?}");
 
     // Arm: routes the generator and keeps the stream (and the meter) running.
-    let lease = c
-        .acquire_lease(false, OnDrop::StopAndRelease)
-        .await
-        .unwrap();
+    let lease = c.acquire_lease(OnDrop::StopAndRelease).await.unwrap();
     lease.arm(tone(vec![0])).await.unwrap();
     let armed = spl_until(&c, "the meter after arming", |m| {
         m.duration.0 > before.duration.0 + 0.3
@@ -171,11 +168,7 @@ async fn slow_remote_client_fires_reroutes_and_recovers_from_expiry() {
     spl_until(&c, "silence after the lease is released", silent).await;
 
     // A client that stops refreshing: the state shows the expiry and the output is silent.
-    let l = c
-        .call(Command::GenAcquire { force: false })
-        .await
-        .unwrap()
-        .lease();
+    let l = c.call(Command::GenAcquire).await.unwrap().lease();
     c.call(arm_cmd(l.lease_token, tone(vec![0]))).await.unwrap();
     c.call(fire_cmd(l.lease_token, l.lease)).await.unwrap();
     spl_until(&c, "the tone under an unrefreshed lease", plays).await;
@@ -190,10 +183,7 @@ async fn slow_remote_client_fires_reroutes_and_recovers_from_expiry() {
     spl_until(&c, "silence after the expiry", silent).await;
 
     // A fresh lease plays again.
-    let lease = c
-        .acquire_lease(false, OnDrop::StopAndRelease)
-        .await
-        .unwrap();
+    let lease = c.acquire_lease(OnDrop::StopAndRelease).await.unwrap();
     lease.arm(tone(vec![0])).await.unwrap();
     lease.fire().await.unwrap();
     spl_until(&c, "the tone under a fresh lease", plays).await;

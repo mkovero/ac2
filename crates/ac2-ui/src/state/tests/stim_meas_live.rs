@@ -326,8 +326,7 @@ fn a_take_over_while_stopping_stores_with_no_measurement() {
     t.remirror(|s| s.generator.set_owner(Some(ClientId("c2".into()))));
     let r = bar(&mut t, BarMsg::TakeOver);
     assert!(
-        r.iter()
-            .any(|x| matches!(x, Request::StimArm { force: true, .. })),
+        r.iter().any(|x| matches!(x, Request::StimArm { .. })),
         "{r:?}"
     );
     let mut all = stim(&mut t, StimEvent::Stopped(None));

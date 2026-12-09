@@ -269,10 +269,7 @@ fn the_take_over_needs_another_clients_stimulus() {
         s.generator.set_armed(true);
     });
     let r = take(&mut t);
-    assert!(
-        matches!(r.as_slice(), [Request::StimArm { force: true, .. }]),
-        "{r:?}"
-    );
+    assert!(matches!(r.as_slice(), [Request::StimArm { .. }]), "{r:?}");
 }
 
 /// The bar's level field keeps Enter and Space: Enter applies it, Space is typed text, and

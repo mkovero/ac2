@@ -44,6 +44,24 @@ pub fn settings_cmd(lease_token: LeaseToken, lease: Rev, settings: GeneratorSett
 }
 
 impl Client {
+    /// A stimulus lease of this client, its id kept for [`Client::lease_of`].
+    #[track_caller]
+    pub fn acquire(&mut self) -> LeaseToken {
+        let l = self.lease(Command::GenAcquire);
+        self.leases.push((l.lease_token, l.lease));
+        l.lease_token
+    }
+
+    /// The id of the lease of `token`: one [`Client::acquire`] took, else the only lease
+    /// the daemon holds.
+    #[track_caller]
+    pub fn lease_of(&mut self, token: LeaseToken) -> Rev {
+        match self.leases.iter().find(|(t, _)| *t == token) {
+            Some((_, id)) => *id,
+            None => self.lease_now(),
+        }
+    }
+
     /// `gen.arm` under `lease_token`, which must succeed: armed with `settings`, silent.
     #[track_caller]
     pub fn arm(&mut self, lease_token: LeaseToken, settings: GeneratorSettings) -> Generator {
@@ -58,14 +76,14 @@ impl Client {
 
     /// `gen.fire` of the lease's ad-hoc generator under `lease_token`.
     pub fn fire(&mut self, lease_token: LeaseToken) -> Result<ReplyBody, ProtoError> {
-        let lease = self.lease_now();
+        let lease = self.lease_of(lease_token);
         self.call(fire_cmd(lease_token, lease))
     }
 
     /// [`Client::fire`], which must succeed.
     #[track_caller]
     pub fn fire_ok(&mut self, lease_token: LeaseToken) -> Generator {
-        let lease = self.lease_now();
+        let lease = self.lease_of(lease_token);
         self.generator(fire_cmd(lease_token, lease))
     }
 
@@ -75,18 +93,18 @@ impl Client {
         lease_token: LeaseToken,
         settings: GeneratorSettings,
     ) -> Result<ReplyBody, ProtoError> {
-        let lease = self.lease_now();
+        let lease = self.lease_of(lease_token);
         self.call(settings_cmd(lease_token, lease, settings))
     }
 
     /// [`Client::set`], which must succeed.
     #[track_caller]
     pub fn set_ok(&mut self, lease_token: LeaseToken, settings: GeneratorSettings) -> Generator {
-        let lease = self.lease_now();
+        let lease = self.lease_of(lease_token);
         self.generator(settings_cmd(lease_token, lease, settings))
     }
 
-    /// The id of the lease held now.
+    /// The id of the only lease held now.
     #[track_caller]
     pub fn lease_now(&mut self) -> Rev {
         self.state().generator.lease_id().expect("a lease is held")

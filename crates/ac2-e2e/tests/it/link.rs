@@ -240,7 +240,6 @@ fn armed(config: ClientConfig) -> R<Conn> {
             outputs: vec![0],
         },
         meas: None,
-        force: false,
     });
     wait_for(&conn, "armed", |e| {
         matches!(e, ConnEvent::Stimulus(StimEvent::Armed(_)))

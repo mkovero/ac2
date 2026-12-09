@@ -94,7 +94,6 @@ pub(crate) struct Recovery {
     /// The epoch the stopped stream shows; a reopened stream gets the next.
     epoch: StreamEpoch,
     open: OpenStream,
-    routes: Vec<ac2_proto::model::Route>,
     since: WallNs,
     cause: StopCause,
     /// The generator was emitting when the audio stopped (its output was cut).
@@ -210,7 +209,6 @@ impl Control {
             cause_text(cause)
         );
         let open = rt.open.clone();
-        let routes = rt.routes.clone();
         self.wind_down(ac2_proto::model::RecordingEnd::AudioStopped);
         let output_stopped = self.disarm_for_outage();
         if output_stopped {
@@ -220,7 +218,6 @@ impl Control {
         self.audio_recovery = Some(Recovery {
             epoch,
             open,
-            routes,
             since,
             cause,
             output_stopped,
@@ -234,18 +231,11 @@ impl Control {
 
     /// A device change whose reopen failed with `e` (the stream already closed): the
     /// attempts carry on from there.
-    pub(super) fn reopen_failed(
-        &mut self,
-        open: OpenStream,
-        routes: Vec<ac2_proto::model::Route>,
-        epoch: StreamEpoch,
-        e: &ProtoError,
-    ) {
+    pub(super) fn reopen_failed(&mut self, open: OpenStream, epoch: StreamEpoch, e: &ProtoError) {
         let output_stopped = self.disarm_for_outage();
         self.audio_recovery = Some(Recovery {
             epoch,
             open,
-            routes,
             since: WallNs(wall_ns()),
             cause: StopCause::DeviceChanged,
             output_stopped,
@@ -257,21 +247,11 @@ impl Control {
         self.attempt_failed(e);
     }
 
-    /// The generator never comes back armed (principle 9): an outage disarms it at once.
-    /// Returns whether it was emitting.
+    /// No generator ever comes back armed (principle 9): an outage disarms them all at
+    /// once. Returns whether any was emitting.
     pub(super) fn disarm_for_outage(&mut self) -> bool {
-        let g = self.generator.clone();
-        let firing = g.firing;
-        if let Some(rt) = &self.stream {
-            rt.gen_handle.stop_all();
-        }
-        if g.armed || g.firing {
-            let mut g = g;
-            g.armed = false;
-            g.firing = false;
-            self.audit(&mut g, GenAction::Stop, None);
-            self.commit_gen(g);
-        }
+        let firing = self.generator.any_firing();
+        self.stop_all_gens(GenAction::Stop, None);
         firing
     }
 
@@ -297,7 +277,6 @@ impl Control {
             config.sample_rate_hz = None;
             config.buffer_frames = None;
         }
-        let routes = r.routes.clone();
         let kind: BackendKind = r.open.backend;
         let backend = match self.backend_for(Some(kind)) {
             Ok(b) => b,
@@ -319,7 +298,6 @@ impl Control {
                 let result = Runtime::open(
                     &*backend,
                     &config,
-                    &routes,
                     limits,
                     epoch,
                     to_self.clone(),
@@ -491,14 +469,13 @@ impl Control {
     }
 
     /// A session file loaded while the audio is stopped: the stopped stream shows the
-    /// load's `epoch`, comes back without generator routes like any loaded session, and on
+    /// load's `epoch`, comes back with no generator armed like any loaded session, and on
     /// `config` when the load changed it (its remote inputs).
     pub(super) fn rebase_recovery(&mut self, epoch: StreamEpoch, config: Option<StreamConfig>) {
         let Some(r) = self.audio_recovery.as_mut() else {
             return;
         };
         r.epoch = epoch;
-        r.routes.clear();
         if let Some(c) = config {
             r.open.config = c;
         }

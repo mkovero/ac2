@@ -267,7 +267,7 @@ async fn slow_two_band_windows_judge_a_63_hz_tone_at_the_mic_and_the_transfer_mo
     assert_eq!(cell(&f, Z80).1, Some(45.0));
     assert!(f.meta.predicted.is_none());
 
-    let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
+    let lease = c.acquire_lease(OnDrop::Release).await.unwrap();
     calibrate(&c, &lease).await;
     // 63 Hz at 52 dB SPL: 5 dB over the day limit of its band at the mic, under its
     // neighbours'; A-weighted 25.8 dB, over 20.
@@ -560,7 +560,7 @@ async fn slow_a_band_log_span_reads_back_and_averages_as_the_transfer_does() {
     assert!(l.rows.iter().all(|r| r.sensitivity.is_none()));
     assert!(l.rows.windows(2).all(|w| w[0].start < w[1].start));
 
-    let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
+    let lease = c.acquire_lease(OnDrop::Release).await.unwrap();
     calibrate(&c, &lease).await;
     let level = 70.0;
     play(&lease, tone(63.0, level - TO_SPL)).await.unwrap();

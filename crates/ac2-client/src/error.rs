@@ -167,14 +167,13 @@ impl ClientError {
     }
 }
 
-/// Wire name of an error code (`lease_held`, …).
+/// Wire name of an error code (`lease_required`, …).
 pub fn code_name(c: ErrorCode) -> &'static str {
     match c {
         ErrorCode::Invalid => "invalid",
         ErrorCode::NotFound => "not_found",
         ErrorCode::Conflict => "conflict",
         ErrorCode::LeaseRequired => "lease_required",
-        ErrorCode::LeaseHeld => "lease_held",
         ErrorCode::Refused => "refused",
         ErrorCode::ResyncRequired => "resync_required",
         ErrorCode::Unsupported => "unsupported",

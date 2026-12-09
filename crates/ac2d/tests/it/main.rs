@@ -36,6 +36,7 @@ mod file_wait;
 mod freq_axis;
 mod gen_arm;
 mod gen_state;
+mod gen_voices;
 mod generator_rev;
 mod harmonics;
 mod hidden_curves;

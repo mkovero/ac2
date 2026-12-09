@@ -220,7 +220,7 @@ fn record() -> R<Vec<(&'static str, Value)>> {
 async fn cli_lease(cli: &Cli) -> R<ac2_client::StimulusLease> {
     Ok(cli
         .client()
-        .acquire_lease(false, ac2_client::OnDrop::StopAndRelease)
+        .acquire_lease(ac2_client::OnDrop::StopAndRelease)
         .await?)
 }
 

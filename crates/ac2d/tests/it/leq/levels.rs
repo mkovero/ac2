@@ -23,7 +23,7 @@ async fn slow_weightings_change_in_place_and_keep_the_log() {
     .unwrap();
     c.call(Command::MeasStart { meas: M }).await.unwrap();
     c.subscribe(Subscription::Meas(M)).unwrap();
-    let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
+    let lease = c.acquire_lease(OnDrop::Release).await.unwrap();
     // −26.02 dBFS of 1 kHz at the input.
     set_level(&lease, -20.0).await;
     let before = spl_until(&c, "LAF of the tone over 4 s", |f, _| {
@@ -133,7 +133,7 @@ async fn slow_peak_limits_and_the_position_correction() {
     assert!(matches!(e, ClientError::Daemon(p) if p.code == ErrorCode::Invalid));
     c.call(Command::MeasStart { meas: M }).await.unwrap();
     c.subscribe(Subscription::Meas(M)).unwrap();
-    let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
+    let lease = c.acquire_lease(OnDrop::Release).await.unwrap();
     set_level(&lease, -20.0).await;
     leq_until(&c, "the tone at the input", |f| {
         (f.leq[0] + 26.02).abs() < 0.2

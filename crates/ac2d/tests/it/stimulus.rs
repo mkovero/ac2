@@ -1,5 +1,5 @@
-//! Stimulus lease (Q6) end to end on the fake rig: acquire / held / force, expiry silences
-//! the output (observed through the loopback capture), stop is universal.
+//! Stimulus leases (Q6) end to end on the fake rig: one per client, never exclusive, expiry
+//! silences the output (observed through the loopback capture), stop is universal.
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
@@ -26,9 +26,8 @@ fn client_id(c: &mut Client) -> ClientId {
     .client_id
 }
 
-fn acquire(c: &mut Client, force: bool) -> Result<LeaseToken, ac2_proto::ProtoError> {
-    c.call(Command::GenAcquire { force })
-        .map(|r| r.lease().lease_token)
+fn acquire(c: &mut Client) -> Result<LeaseToken, ac2_proto::ProtoError> {
+    c.call(Command::GenAcquire).map(|r| r.lease().lease_token)
 }
 
 /// Pink noise high-passed at 50 Hz. Full-band pink reaches down to 5 Hz, where a 200–300 ms
@@ -90,7 +89,7 @@ impl Meter {
 }
 
 #[test]
-fn lease_acquire_force_expiry_and_universal_stop() {
+fn leases_side_by_side_expiry_and_universal_stop() {
     init_log();
     let backend = manual_rig();
     let mut cfg = config(backend.clone(), inproc("lease"));
@@ -113,16 +112,18 @@ fn lease_acquire_force_expiry_and_universal_stop() {
     });
     a.ok(Command::MeasStart { meas: MeasId(1) });
 
-    // Acquire, and a second client is refused with the holder named.
-    let tok_a = acquire(&mut a, false).unwrap();
-    let e = acquire(&mut b, false).unwrap_err();
-    assert_eq!(e.code, ErrorCode::LeaseHeld);
+    // Acquire: a second client takes a lease of its own beside the first.
+    let tok_a = acquire(&mut a).unwrap();
+    let tok_b0 = acquire(&mut b).unwrap();
+    assert_ne!(tok_a, tok_b0);
+    let leases = a.state().generator.leases;
     assert_eq!(
-        e.detail,
-        Some(ErrorDetail::LeaseHeld {
-            owner: id_a.clone()
-        })
+        leases.iter().map(|l| l.client.clone()).collect::<Vec<_>>(),
+        [id_a.clone(), id_b.clone()]
     );
+    b.generator(Command::GenRelease {
+        lease_token: tok_b0,
+    });
     // Stimulus commands need the lease.
     let e = b.call(arm_cmd(tok_a, pink(-20.0))).unwrap_err();
     assert_eq!(
@@ -174,8 +175,11 @@ fn lease_acquire_force_expiry_and_universal_stop() {
     let ac2_proto::Change::Generator(g) = &ev.change else {
         unreachable!()
     };
-    assert_eq!(g.owner(), None);
-    assert!(!g.armed() && !g.firing());
+    assert!(g.leases.is_empty(), "{:?}", g.leases);
+    assert!(
+        g.generators.is_empty(),
+        "the lease's ad-hoc generator ends with it"
+    );
     // The audit names whose lease expired.
     assert_eq!(
         g.last_action.as_ref().and_then(|x| x.client.as_ref()),
@@ -196,7 +200,7 @@ fn lease_acquire_force_expiry_and_universal_stop() {
     );
 
     // B takes the free lease and fires; A stops it without a lease (stop is universal).
-    let tok_b = acquire(&mut b, false).unwrap();
+    let tok_b = acquire(&mut b).unwrap();
     b.arm_fire(tok_b, pink(-26.0));
     // Fade-in plus a full 300 ms RMS window of signal before the meter is read.
     let _fade_in = m.level(&mut d, 0.35);
@@ -227,23 +231,46 @@ fn lease_acquire_force_expiry_and_universal_stop() {
         Some((GenAction::Stop, Some(id_a.clone())))
     );
 
-    // Force takeover: B fires again, A forces; output stops and A owns a disarmed lease.
+    // B fires again; A's new lease takes nothing from it, and A's arm on B's output is
+    // refused with B's generator named. B's release ends its ad-hoc generator; then A arms.
     b.ok(Command::GenRefresh { lease_token: tok_b });
     b.arm_fire(tok_b, pink(-26.0));
     // Fade-in plus a full 300 ms RMS window of signal before the meter is read.
     let _fade_in = m.level(&mut d, 0.35);
     let (_, rms) = m.level(&mut d, 0.2);
     assert!((rms + 26.0).abs() < 1.5, "{rms}");
-    let e = acquire(&mut a, false).unwrap_err();
-    assert_eq!(e.code, ErrorCode::LeaseHeld);
-    let tok_a2 = acquire(&mut a, true).unwrap();
+    let tok_a2 = acquire(&mut a).unwrap();
+    let lease_b = b.lease_of(tok_b);
+    let e = a.call(arm_cmd(tok_a2, pink(-20.0))).unwrap_err();
+    assert_eq!(
+        (e.code, e.detail),
+        (
+            ErrorCode::Refused,
+            Some(ErrorDetail::OutputOwned {
+                output: 0,
+                owner: ac2_proto::model::GenKey::Adhoc { lease: lease_b }
+            })
+        )
+    );
+    let (_, rms) = m.level(&mut d, 0.2);
+    assert!(
+        (rms + 26.0).abs() < 1.5,
+        "another acquire leaves B playing: {rms}"
+    );
+    b.generator(Command::GenRelease { lease_token: tok_b });
     let _ = m.level(&mut d, 0.05);
     let (peak, _) = m.level(&mut d, 0.2);
-    assert_eq!(peak, f32::NEG_INFINITY, "force stops output first");
+    assert_eq!(
+        peak,
+        f32::NEG_INFINITY,
+        "a release fades its generators out"
+    );
     let e = b
         .call(Command::GenRefresh { lease_token: tok_b })
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::LeaseRequired);
+    let g = a.arm(tok_a2, pink(-20.0));
+    assert!(g.armed());
     a.generator(Command::GenRelease {
         lease_token: tok_a2,
     });
@@ -299,10 +326,9 @@ fn generator(c: &mut Client, id: u64) -> ac2_proto::model::Generator {
 
 /// A lease belongs to the client instance holding its token, not to the key: a new
 /// connection with the same key (a reconnect, or a second process) that acquires gets a
-/// lease that comes up disarmed, with the old output faded out. It never inherits firing
-/// output it did not set, and the old token is dead.
+/// lease of its own beside the old one, which plays on until it ends or anyone stops it.
 #[test]
-fn same_key_new_connection_acquires_disarmed() {
+fn same_key_new_connection_acquires_its_own_lease() {
     init_log();
     let dir = tempfile::tempdir().unwrap();
     let (backend, h, curve) = curve_rig(dir.path());
@@ -324,48 +350,43 @@ fn same_key_new_connection_acquires_disarmed() {
         config: spl("loopback meter", 0),
     });
     a.ok(Command::MeasStart { meas: MeasId(1) });
-    let tok_a = acquire(&mut a, false).unwrap();
+    let tok_a = acquire(&mut a).unwrap();
     a.arm_fire(tok_a, pink(-20.0));
     let mut d = driver(&backend);
     let _fade_in = m.level(&mut d, 0.35);
     let (_, rms) = m.level(&mut d, 0.3);
     assert!((rms + 20.0).abs() < 1.5, "A fires: {rms}");
 
-    // A's socket drops within the lease; B, same key, acquires without force.
+    // A's socket drops within the lease; B, same key, acquires a lease of its own.
     drop(a);
     let mut b = Client::connect_with(h.context(), net_endpoints(&h).0.as_str(), Some(&curve));
-    let tok_b = call_as(&mut b, 1000, Command::GenAcquire { force: false })
-        .unwrap()
-        .lease()
-        .lease_token;
-    assert_ne!(tok_b, tok_a);
+    let lease_b = call_as(&mut b, 1000, Command::GenAcquire).unwrap().lease();
+    assert_ne!(lease_b.lease_token, tok_a);
     let g = generator(&mut b, 1001);
-    assert!(
-        !g.armed() && !g.firing(),
-        "a new holder never inherits armed={} firing={}",
-        g.armed(),
-        g.firing()
-    );
-    assert_eq!(g.owner().as_ref().map(|o| o.0.as_str()), Some("laptop"));
+    assert_eq!(g.leases.len(), 2, "{:?}", g.leases);
+    assert!(g.leases.iter().all(|l| l.client.0 == "laptop"));
     assert_eq!(
         g.last_action.as_ref().map(|x| x.action),
         Some(GenAction::Acquire)
     );
-    // The output faded out and stays silent while B holds a fresh lease.
+    let (_, rms) = m.level(&mut d, 0.2);
+    assert!((rms + 20.0).abs() < 1.5, "an acquire stops nothing: {rms}");
+
+    // B stops A's generator by its key (a stop needs no lease), then plays its own.
+    let a_gen = g.generators[0].key;
+    call_as(
+        &mut b,
+        1002,
+        Command::GenStop {
+            which: ac2_proto::model::GenWhich::Gens { gens: vec![a_gen] },
+        },
+    )
+    .unwrap();
     let _ = m.level(&mut d, 0.05);
     let (peak, rms) = m.level(&mut d, 0.2);
     assert!(peak == f32::NEG_INFINITY, "silent: peak {peak}, rms {rms}");
-
-    // A, back on a new socket with its old token, holds nothing any more.
-    let mut a2 = Client::connect_with(h.context(), net_endpoints(&h).0.as_str(), Some(&curve));
-    let e = call_as(&mut a2, 2000, Command::GenRefresh { lease_token: tok_a }).unwrap_err();
-    assert_eq!(e.code, ErrorCode::LeaseRequired);
-    let e = call_as(&mut a2, 2001, arm_cmd(tok_a, pink(-20.0))).unwrap_err();
-    assert_eq!(e.code, ErrorCode::LeaseRequired);
-    // B arms and fires explicitly under its own token.
-    call_as(&mut b, 1002, arm_cmd(tok_b, pink(-26.0))).unwrap();
-    let lease = g.lease_id().expect("B holds the lease");
-    call_as(&mut b, 1003, fire_cmd(tok_b, lease)).unwrap();
+    call_as(&mut b, 1003, arm_cmd(lease_b.lease_token, pink(-26.0))).unwrap();
+    call_as(&mut b, 1004, fire_cmd(lease_b.lease_token, lease_b.lease)).unwrap();
     let _fade_in = m.level(&mut d, 0.35);
     let (_, rms) = m.level(&mut d, 0.2);
     assert!((rms + 26.0).abs() < 1.5, "B fires: {rms}");
@@ -383,7 +404,7 @@ fn lease_refresh_with_token_survives_a_new_socket() {
     a.ok(Command::StreamOpen {
         config: stream(false),
     });
-    let tok = acquire(&mut a, false).unwrap();
+    let tok = acquire(&mut a).unwrap();
     a.arm_fire(tok, pink(-20.0));
     a.ok(Command::GenRefresh { lease_token: tok });
     let g = generator(&mut a, 500);
@@ -419,7 +440,7 @@ fn a_device_change_disarms_the_stimulus() {
         config: stream(true),
     });
     let mut d = driver(&backend);
-    let tok = acquire(&mut c, false).unwrap();
+    let tok = acquire(&mut c).unwrap();
     c.arm_fire(tok, pink(-20.0));
     assert!(c.state().generator.firing());
     let epoch = c.state().stream.epoch;
@@ -453,7 +474,7 @@ fn many_level_steps_while_firing_queue_no_fire() {
         config: stream(true),
     });
     let mut d = driver(&backend);
-    let tok = acquire(&mut c, false).unwrap();
+    let tok = acquire(&mut c).unwrap();
     c.arm_fire(tok, pink(-20.0));
     for step in 1..=8 {
         let g = c.sound(tok, pink(-20.0 - f64::from(step)));

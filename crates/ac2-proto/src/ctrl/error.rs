@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::model::SessionOrigin;
-use crate::units::{ClientId, EqSetId, MeasId, Rev, WallNs};
+use crate::units::{EqSetId, MeasId, Rev, WallNs};
 
 /// Error codes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -19,8 +19,6 @@ pub enum ErrorCode {
     Conflict,
     /// Command needs the stimulus lease.
     LeaseRequired,
-    /// Another client holds the lease.
-    LeaseHeld,
     /// Refused for safety (level ceiling, firing without arming, …).
     Refused,
     /// `state.since` gap expired; take a snapshot.
@@ -59,11 +57,6 @@ pub enum ErrorDetail {
         set: EqSetId,
         /// Its current rev.
         rev: u32,
-    },
-    /// `lease_held`: who holds it.
-    LeaseHeld {
-        /// Holder.
-        owner: ClientId,
     },
     /// `invalid` from `sim.run` / `sim.fit`, `refused` when one is running
     /// ([`crate::model::SimRefusal::Busy`]): why the simulation was refused.
@@ -119,6 +112,15 @@ pub enum ErrorDetail {
     LoopbackNotClaimed {
         /// The loopback's output (zero-based).
         output: u16,
+    },
+    /// `refused` from `gen.arm`, `gen.settings`, `meas.update` of a stimulus, `sweep.run` or
+    /// `dynamics.run`: `output` is claimed by another armed or firing generator, `owner`.
+    /// Outputs are owned, never summed.
+    OutputOwned {
+        /// The output (zero-based).
+        output: u16,
+        /// The generator holding it.
+        owner: crate::model::GenKey,
     },
     /// `refused`: the client's key is authorized as a viewer, and the command is not one a
     /// viewer may send.

@@ -118,15 +118,35 @@ fn arm_by_spec_or_measurement_and_fire_by_key() {
     near(m.level(&mut d, 0.3).1, -20.0, "the ad-hoc pink");
 
     let meas = with_stim(&mut c, "main", stim(-26.0, vec![0]));
+    // The ad-hoc generator owns output 1: the measurement's is refused until it stops.
+    let e = refused(
+        c.call(arm_meas_cmd(token, meas)).map(|_| ()),
+        ErrorCode::Refused,
+        "an ad-hoc generator",
+    );
+    assert_eq!(
+        e.detail,
+        Some(ErrorDetail::OutputOwned {
+            output: 0,
+            owner: GenKey::Adhoc { lease }
+        })
+    );
+    c.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::Gens {
+            gens: vec![GenKey::Adhoc { lease }],
+        },
+    });
     let g = c.arm_meas(token, meas);
     let s = g.generators.first().expect("armed");
     assert_eq!(s.key, GenKey::Meas { meas });
     // The measurement states what it plays; the generator only that it plays it.
     assert!(matches!(&s.kind, GenKind::Live { spec: None }), "{s:?}");
     assert_eq!(s.outputs, vec![Route::unity(0)]);
-    assert!(
-        s.armed && !s.firing,
-        "the arm faded the ad-hoc one out: {s:?}"
+    assert!(s.armed && !s.firing, "{s:?}");
+    assert_eq!(
+        g.generators.len(),
+        1,
+        "the stop disarmed the ad-hoc one: {g:?}"
     );
     silent(&mut m, &mut d, "armed, silent");
     let e = refused(
@@ -197,10 +217,10 @@ fn a_firing_measurement_plays_its_stimulus_as_edited() {
     shutdown_driving(h, Some(d));
 }
 
-/// Interim, one generator: arming a second measurement fades the first out and leaves it
-/// disarmed; a deleted measurement's generator stops with it.
+/// Arming a second measurement on other outputs leaves the first playing; a deleted
+/// measurement's generator stops with it, and only that one.
 #[test]
-fn a_second_measurement_armed_disarms_the_first() {
+fn a_second_measurement_armed_leaves_the_first_playing() {
     let (h, backend, mut c, mut m, token) = start("arm-meas-second");
     let mut d = driver(&backend);
     let a = with_stim(&mut c, "A", stim(-26.0, vec![0]));
@@ -211,23 +231,24 @@ fn a_second_measurement_armed_disarms_the_first() {
     near(m.level(&mut d, 0.3).1, -26.0, "A plays");
 
     let g = c.arm_meas(token, b);
-    assert_eq!(g.generators.len(), 1, "{g:?}");
-    let s = &g.generators[0];
-    assert_eq!(s.key, GenKey::Meas { meas: b });
+    assert_eq!(g.generators.len(), 2, "{g:?}");
+    let s = g.gen_of(GenKey::Meas { meas: b }).unwrap();
     assert!(s.armed && !s.firing, "{s:?}");
-    silent(&mut m, &mut d, "A faded out");
-    let e = refused(
-        fire(&mut c, token, GenKey::Meas { meas: a }),
-        ErrorCode::Refused,
-        "",
-    );
-    assert_eq!(e.detail, Some(ErrorDetail::NotArmed));
+    near(m.level(&mut d, 0.3).1, -26.0, "A plays on");
 
     c.ok(Command::MeasDelete {
         meas: b,
         traces: ac2_proto::model::OwnedTraces::Keep,
     });
+    let g = c.state().generator;
+    assert_eq!(g.generators.len(), 1, "{g:?}");
+    assert!(g.gen_of(GenKey::Meas { meas: a }).unwrap().firing);
+    c.ok(Command::MeasDelete {
+        meas: a,
+        traces: ac2_proto::model::OwnedTraces::Keep,
+    });
     assert!(!c.state().generator.armed_or_firing());
+    silent(&mut m, &mut d, "A deleted, stopped");
     shutdown_driving(h, Some(d));
 }
 
@@ -282,7 +303,10 @@ fn arms_and_fires_refused() {
         "stimulus",
     );
 
-    // A run's generator fires by its run only.
+    // A run's generator fires by its run only (the ad-hoc one stopped: it owns output 1).
+    c.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     let sweep = crate::sweep::create(&mut c, "sweep", crate::sweep::request(-20.0));
     c.arm_meas(token, sweep);
     refused(

@@ -92,9 +92,8 @@ impl Control {
                      explicit confirmation"
                 )));
             }
-            let g = &self.generator;
             let sweeping = self.sweep.as_ref().is_some_and(|s| s.run.active());
-            if g.armed || g.firing || sweeping || self.pending.detecting.is_some() {
+            if self.generator.any_armed() || sweeping || self.pending.detecting.is_some() {
                 return Err(refused(
                     "the stimulus is armed or playing: stop it before raising the system max \
                      level",
@@ -125,9 +124,8 @@ impl Control {
                 tracing::error!("generator ceiling not set: {e}");
             }
         }
-        let mut g = self.generator.clone();
         if !raising {
-            let sweep_above = self
+            let run_above = self
                 .sweep
                 .as_ref()
                 .is_some_and(|s| s.run.active() && s.run.level.0 > new)
@@ -135,25 +133,26 @@ impl Control {
                     .dynamics
                     .as_ref()
                     .is_some_and(|d| d.run.active() && d.run.bursts.iter().any(|b| b.0 > new));
-            if sweep_above {
+            let run = self.run_key();
+            if run_above {
                 self.abort_runs(
                     SweepFailure::Stopped,
                     "the system max level was lowered below the run's level",
                 );
             }
-            let above = g.plays.as_ref().is_some_and(|p| p.level().0 > new);
-            if (g.armed || g.firing) && (above || sweep_above) {
-                // Stopped, not turned down: the owner's level and the measurement's level
-                // must never silently disagree; re-arming at a level within the new maximum
-                // is the owner's explicit step.
-                self.stop_output();
-                g.armed = false;
-                g.firing = false;
-                g.detecting = self.generator.detecting;
-                self.audit(&mut g, GenAction::Stop, Some(client));
-                self.commit_gen(g.clone());
-            }
+            // Stopped, not turned down: the owner's level and the measurement's level must
+            // never silently disagree; re-arming at a level within the new maximum is the
+            // owner's explicit step. The generators within it play on.
+            let above: Vec<_> = self
+                .generator
+                .voices
+                .iter()
+                .filter(|v| v.plays.level().0 > new || (run_above && run == Some(v.key)))
+                .map(|v| v.key)
+                .collect();
+            self.disarm_gens(&above, GenAction::Stop, Some(client));
         }
+        let mut g = self.generator.clone();
         tracing::warn!(
             target: crate::AUDIT_TARGET,
             "system max level {} from {old:.1} to {new:.1} dBFS by {} (bound {bound:.1} dBFS)",
@@ -180,6 +179,7 @@ impl Control {
                 GenAction::CeilingLowered
             },
             Some(client),
+            None,
         );
         self.commit_generator(g)
     }

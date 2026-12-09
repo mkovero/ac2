@@ -102,7 +102,7 @@ impl AppState {
                 let releasing = std::mem::take(&mut self.rig.sweep.releasing);
                 let pending = std::mem::take(&mut self.rig.sweep.arm_after_stop);
                 match self.rig.sweep.plan.take() {
-                    Some(plan) if pending => self.arm_sweep(plan, false, out),
+                    Some(plan) if pending => self.arm_sweep(plan, out),
                     plan => {
                         self.rig.sweep.plan = plan;
                         self.end_sweep_mode();
