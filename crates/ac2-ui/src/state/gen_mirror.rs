@@ -14,6 +14,17 @@ pub(crate) fn live(g: &Generator) -> Option<&GenState> {
     g.generators.first()
 }
 
+/// The rig sounds: a generator firing, or a loopback detection's burst, which the bar shows
+/// as firing like any other sound the rig makes for a client.
+pub(crate) fn sounding(g: &Generator) -> bool {
+    g.firing() || g.detecting
+}
+
+/// The rig's stimulus is armed or sounding.
+pub(crate) fn active(g: &Generator) -> bool {
+    g.armed_or_firing() || g.detecting
+}
+
 /// What a generator plays as the bar shows it: its signal and band (none for a run's
 /// sweep, which only its run knows), its level and its outputs.
 #[derive(Debug, Clone, PartialEq)]

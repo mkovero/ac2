@@ -97,7 +97,7 @@ impl AppState {
     /// else's, and a run's between its steps, as the mirror has it.
     pub fn stim_state(&self) -> Option<StimState> {
         let g = &self.daemon()?.generator;
-        let mirrored = if g.firing() {
+        let mirrored = if gen_mirror::sounding(g) {
             StimState::Firing
         } else if g.armed_or_firing() {
             StimState::Armed

@@ -159,12 +159,11 @@ impl AppState {
             .filter(|r| r.id != shown)
             .filter_map(|r| {
                 let g = r.daemon().map(|s| &s.generator);
-                let live = r.stimulus.phase != StimPhase::Idle
-                    || g.is_some_and(Generator::armed_or_firing);
+                let live = r.stimulus.phase != StimPhase::Idle || g.is_some_and(gen_mirror::active);
                 live.then(|| ac2_scene::stimulus::Elsewhere {
                     rig: self.rig_label(r),
                     // The mirrored generator is the truth; without one, this app's phase.
-                    firing: g.map_or(r.stimulus.phase == StimPhase::Firing, Generator::firing),
+                    firing: g.map_or(r.stimulus.phase == StimPhase::Firing, gen_mirror::sounding),
                     // The rig's generator is the truth once armed; before, the level this
                     // app is arming with.
                     level: g
