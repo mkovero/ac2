@@ -93,6 +93,9 @@ pub(crate) struct Spectrum {
     /// The folded powers with the mic curve applied, for the harmonics to be read from the
     /// spectrum the frame shows.
     corrected: Vec<f64>,
+    /// Where a fit that reads the sine off the frequency played is reported: the bin lock
+    /// in control holds it.
+    to_control: Option<std::sync::mpsc::Sender<crate::control::ControlMsg>>,
 }
 
 /// The analysis behind a spectrum.
@@ -345,8 +348,14 @@ impl Spectrum {
             fresh: false,
             sine: None,
             corrected: Vec::new(),
+            to_control: None,
         }
         .with_cal(cal))
+    }
+
+    /// Reports a fit off the frequency played to control ([`Sine::off_played`]).
+    pub(crate) fn report_to(&mut self, to: std::sync::mpsc::Sender<crate::control::ControlMsg>) {
+        self.to_control = Some(to);
     }
 
     fn with_cal(mut self, cal: InputCal) -> Self {
@@ -668,6 +677,19 @@ impl Analysis for Spectrum {
         }
         if let Some(s) = &mut self.sine {
             s.pushed(buf.len() - lead as usize);
+            if let Some(f_fit) = s.off_played()
+                && let Some(to) = &self.to_control
+            {
+                tracing::debug!(
+                    "spectrum {}: sine played at {} Hz fitted at {f_fit} Hz",
+                    self.meas.0,
+                    s.tone.hz
+                );
+                let _ = to.send(crate::control::ControlMsg::FitOffBin {
+                    meas: self.meas,
+                    played: s.tone.hz,
+                });
+            }
         }
         self.buf = buf;
         if let Some(since) = newest {

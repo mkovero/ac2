@@ -42,7 +42,10 @@ fn width(ui: &egui::Ui, b: &StimBar) -> f32 {
     {
         sum += w(t);
     }
-    if let Some((_, f)) = &b.second {
+    for f in [b.second.as_ref().map(|(_, f)| f), b.lock.as_ref()]
+        .into_iter()
+        .flatten()
+    {
         sum += w(&f.text);
     }
     for t in [b.take_over, b.fire].into_iter().flatten() {
@@ -106,6 +109,21 @@ pub(super) fn stim_bar(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
             let r = text_field(ui, ch, f);
             if let Some(field) = field {
                 field_acts(ui, &r, f, field, &mut acts);
+            }
+        }
+        if let Some(f) = &b.lock {
+            // A toggle, no menu: a click turns the lock on or off.
+            let color = if f.editable { ch.text } else { ch.dim };
+            let r = ui
+                .add_enabled(
+                    f.editable,
+                    egui::Button::new(RichText::new(&f.text).color(color))
+                        .min_size(egui::vec2(0.0, ROW_H)),
+                )
+                .on_hover_text(&f.tip)
+                .on_disabled_hover_text(&f.tip);
+            if r.clicked() {
+                acts.push(Act::Bar(BarMsg::Lock));
             }
         }
         if ui

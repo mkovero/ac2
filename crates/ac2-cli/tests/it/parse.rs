@@ -365,7 +365,15 @@ fn other_commands_parse() {
         "gen", "sine", "--freq", "1khz", "--out", "1", "--level", "-30dbfs", "--force",
     ]);
     ok(&[
-        "gen", "sine", "--freq", "1khz", "--lock", "fft", "--out", "1", "--level", "-30dbfs",
+        "gen",
+        "sine",
+        "--freq",
+        "1khz",
+        "--as-typed",
+        "--out",
+        "1",
+        "--level",
+        "-30dbfs",
     ]);
     ok(&[
         "gen",
@@ -476,9 +484,18 @@ fn refusals() {
         &["gen", "pink", "--level", "-20dbfs"],
         &["gen", "pink", "--out", "0", "--level", "-20dbfs"],
         &["gen", "sine", "--out", "1", "--level", "-20dbfs"],
-        // A lock is a sine's.
+        // The bin lock is a sine's; the daemon resolves it, no measurement is named.
         &[
-            "gen", "pink", "--lock", "fft", "--out", "1", "--level", "-20dbfs",
+            "gen",
+            "pink",
+            "--as-typed",
+            "--out",
+            "1",
+            "--level",
+            "-20dbfs",
+        ],
+        &[
+            "gen", "sine", "--freq", "1khz", "--lock", "fft", "--out", "1", "--level", "-20dbfs",
         ],
         &[
             "gen", "sine", "--freq", "1000", "--out", "1", "--level", "-20dbfs",

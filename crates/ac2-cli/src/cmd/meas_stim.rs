@@ -51,6 +51,9 @@ pub(crate) fn stimulus(a: &StimArgs) -> Result<Option<MeasStimulus>, CliError> {
                 .stim_freq
                 .ok_or_else(|| usage("sine needs --stim-freq"))?
                 .0,
+            // A new measurement's sine is bin-locked, as in the app: a spectrum reads it
+            // without leakage unless its own clock says the lock cannot apply.
+            on_bin: true,
         },
     };
     let band = match (a.stim_hp, a.stim_lp) {

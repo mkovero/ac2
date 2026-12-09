@@ -83,7 +83,10 @@ fn open(name: &str, backend: FakeBackend, sample_rate: u32, tone: bool) -> Rig {
         c.arm_fire(
             lease.lease_token,
             GeneratorSettings {
-                signal: Signal::Sine { freq: Hz(1000.0) },
+                signal: Signal::Sine {
+                    freq: Hz(1000.0),
+                    on_bin: false,
+                },
                 level: Dbfs(-18.0),
                 band: None,
                 outputs: vec![0, 1],

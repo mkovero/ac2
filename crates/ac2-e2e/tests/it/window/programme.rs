@@ -12,7 +12,10 @@ use ac2_scene::programme::loudness::LoudnessReadout;
 /// A steady 1 kHz sine on out 1 at `level` dBFS (0 dBFS: a full-scale sine), playing.
 fn tone(level: f64) -> GeneratorSettings {
     GeneratorSettings {
-        signal: Signal::Sine { freq: Hz(1000.0) },
+        signal: Signal::Sine {
+            freq: Hz(1000.0),
+            on_bin: false,
+        },
         level: Dbfs(level),
         band: None,
         outputs: vec![0],

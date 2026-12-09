@@ -1,0 +1,73 @@
+//! The sine's bin lock in the app: what the daemon plays and why, read from its generator
+//! state, and the lock turned on or off from the bar or the palette.
+
+use ac2_proto::model::{BinLock, Generator, Signal};
+use ac2_proto::units::Hz;
+use ac2_scene::bin_lock::{Fired, LockShown};
+
+use super::*;
+
+impl AppState {
+    /// The daemon's generator, firing the sine typed at `freq` with the lock `on_bin`; `None`
+    /// while it fires anything else (or this sine before the change is taken).
+    fn firing_sine(&self, freq: Hz, on_bin: bool) -> Option<&Generator> {
+        let g = &self.daemon()?.generator;
+        let typed = Signal::Sine { freq, on_bin };
+        (g.firing && g.settings.as_ref().is_some_and(|s| s.signal == typed)).then_some(g)
+    }
+
+    /// The frequency the rig's own sine plays at while it fires.
+    pub fn sine_played(&self) -> Option<Hz> {
+        let s = self.rig.stimulus.sine;
+        let g = self.firing_sine(s.freq, s.on_bin)?;
+        g.played.map(|p| p.freq)
+    }
+
+    /// The sine typed at `freq` with the lock `on_bin` as the bar says it: the frequency
+    /// played and the lock's state while it fires, each spectrum it judged by name.
+    pub fn sine_lock(&self, freq: Hz, on_bin: bool) -> LockShown {
+        let g = self.firing_sine(freq, on_bin);
+        let names = self.measurements();
+        let locks: Vec<(String, BinLock)> = g
+            .map(|g| {
+                g.bin_lock
+                    .iter()
+                    .map(|b| {
+                        let name = names.iter().find(|m| m.id == b.meas).map_or_else(
+                            || format!("measurement {}", b.meas.0),
+                            |m| m.config.name.clone(),
+                        );
+                        (name, b.lock)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let fired = g.and_then(|g| g.played).map(|played| Fired {
+            played,
+            locks: &locks,
+            fs: self.open_stream().map(|o| o.sample_rate_hz),
+        });
+        ac2_scene::bin_lock::shown(freq, on_bin, fired.as_ref())
+    }
+
+    /// The bar's lock item clicked, or the palette's command: the sine's lock turned on or
+    /// off, sent at once while armed or playing (the daemon moves the sine in place), kept
+    /// with the measurement shown as every signal change is. The bar shows the new state,
+    /// so nothing else says it.
+    pub(super) fn toggle_sine_lock(&mut self, out: &mut Vec<Request>) {
+        if let Some(why) = self.signal_locked() {
+            self.warn(why.text());
+            return;
+        }
+        let s = self.rig.stimulus.sine;
+        if self.rig.stimulus.generator != SignalKind::Sine {
+            self.warn(ac2_scene::bin_lock::NOT_A_SINE);
+            return;
+        }
+        let choice = SignalChoice::Sine {
+            freq: s.freq,
+            on_bin: !s.on_bin,
+        };
+        self.choose_signal(choice, out);
+    }
+}

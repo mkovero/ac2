@@ -145,8 +145,8 @@ fn a_run_started_behind_a_stop_is_not_playing() {
     assert!(t.st.rig.sweep.run.is_none());
 }
 
-/// A sine set on a bin: the daemon's frequency is a bin's, perhaps of an FFT since
-/// changed, and never replaces the frequency typed.
+/// A locked sine: the daemon holds it as typed and plays it on a bin; the frequency
+/// played (perhaps of an FFT since changed) never replaces the frequency typed.
 #[test]
 fn a_bin_frequency_from_the_daemon_never_replaces_the_typed_one() {
     let mut t = T::new();
@@ -157,11 +157,21 @@ fn a_bin_frequency_from_the_daemon_never_replaces_the_typed_one() {
     assert!(t.st.rig.stimulus.sine.on_bin);
     t.key("Space");
     stim(&mut t, StimEvent::Armed(armed_reply()));
-    let mut g = t.st.rig.stimulus.settings();
-    g.signal = Signal::Sine {
-        freq: Hz(21.0 * 48_000.0 / 1024.0),
-    };
-    daemon_holds(&mut t, false, g);
+    let g = t.st.rig.stimulus.settings();
+    assert_eq!(
+        g.signal,
+        Signal::Sine {
+            freq: Hz(1000.0),
+            on_bin: true
+        }
+    );
+    daemon_holds(&mut t, true, g);
+    t.remirror(|s| {
+        s.generator.played = Some(ac2_proto::model::Played {
+            freq: Hz(21.0 * 48_000.0 / 1024.0),
+            bins_of: Some(1024),
+        });
+    });
     assert_eq!(t.st.rig.stimulus.sine.freq, Hz(1000.0));
     assert_eq!(
         t.st.prefs.stimulus.get(&RIG).map(|p| p.sine.freq),

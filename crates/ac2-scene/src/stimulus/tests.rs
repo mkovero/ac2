@@ -9,8 +9,8 @@ fn sine(hz: f64, on_bin: bool) -> SignalChoice {
 }
 
 /// 8192 points at 48 kHz: bins 5.859375 Hz apart, the 171st nearest 1 kHz.
-const BINS: Option<(usize, f64)> = Some((8192, 48_000.0));
 const BIN_1K: f64 = 171.0 * 48_000.0 / 8192.0;
+const PLAYED: Option<Hz> = Some(Hz(BIN_1K));
 
 /// A sine reads to the hundredth of a hertz wherever the stimulus is named, as the
 /// harmonics plate prints it: one on a bin is told from the round number beside it.
@@ -18,6 +18,7 @@ const BIN_1K: f64 = 171.0 * 48_000.0 / 8192.0;
 fn a_sine_is_named_with_its_exact_frequency() {
     let on_bin = Signal::Sine {
         freq: Hz(999.755_859_375),
+        on_bin: true,
     };
     let what = Stimulus::Generator {
         signal: on_bin,
@@ -79,9 +80,9 @@ fn the_frequency_row_reads_a_frequency() {
 
 /// The rows of the choice in Settings: the sine's own only with a sine.
 #[test]
-fn a_noise_has_one_row_a_sine_three() {
+fn a_noise_has_one_row_a_sine_two() {
     let rows = |kind| -> Vec<(&'static str, String)> {
-        signal_rows(kind, DEFAULT_SINE, BINS)
+        signal_rows(kind, DEFAULT_SINE, PLAYED)
             .into_iter()
             .map(|r| (r.title, r.value))
             .collect()
@@ -103,10 +104,6 @@ fn a_noise_has_one_row_a_sine_three() {
         [
             ("Signal", "sine".to_owned()),
             ("Sine frequency", "1000 Hz → 1001.95 Hz".to_owned()),
-            (
-                "On an FFT bin",
-                "on · bins of the 8192-point FFT".to_owned()
-            ),
         ]
     );
     assert_eq!(
@@ -118,45 +115,29 @@ fn a_noise_has_one_row_a_sine_three() {
         SignalChoice::White
     );
     assert_eq!(
-        SignalChoice::of(SignalKind::PeriodicPink, DEFAULT_SINE, 1 << 12).played(None),
+        SignalChoice::of(SignalKind::PeriodicPink, DEFAULT_SINE, 1 << 12).signal(),
         Signal::PeriodicPink {
             period: ac2_proto::units::Samples(4096)
         }
     );
 }
 
-/// A sine set to be on a bin is played on the nearest bin of the FFT it is given, and
-/// as typed without one or with the bin row off; the toast says which.
+/// A sine is asked for as typed, with its lock: the daemon resolves the bin.
 #[test]
-fn a_sine_is_played_on_a_bin_or_as_typed() {
-    let s = sine(1000.0, true);
-    assert_eq!(s.played(BINS), Signal::Sine { freq: Hz(BIN_1K) });
-    assert_eq!(s.played(None), Signal::Sine { freq: Hz(1000.0) });
+fn a_sine_is_asked_for_as_typed_with_its_lock() {
     assert_eq!(
-        sine(1000.0, false).played(BINS),
-        Signal::Sine { freq: Hz(1000.0) }
+        sine(1000.0, true).signal(),
+        Signal::Sine {
+            freq: Hz(1000.0),
+            on_bin: true
+        }
     );
-    assert_eq!(SignalChoice::Pink.played(BINS), Signal::Pink);
-    assert_eq!(SignalChoice::White.played(None), Signal::White);
-    assert_eq!(
-        s.chosen_text(BINS),
-        "sine 1001.95 Hz · on an FFT bin of the spectrum"
-    );
-    assert_eq!(
-        s.chosen_text(None),
-        "sine 1000 Hz · no spectrum running, played as typed"
-    );
-    assert_eq!(
-        sine(1000.0, false).chosen_text(BINS),
-        "sine 1000 Hz · as typed"
-    );
-    assert_eq!(SignalChoice::Pink.chosen_text(BINS), "pink noise");
-    assert_eq!(SignalChoice::White.chosen_text(None), "white noise");
+    assert_eq!(SignalChoice::Pink.signal(), Signal::Pink);
+    assert_eq!(SignalChoice::White.signal(), Signal::White);
 }
 
-/// The three settings rows: the signal by name, the frequency
-/// typed with the one played after an arrow when a bin moved it, the bin row with what
-/// it does now.
+/// The settings rows: the signal by name, the frequency typed with the one played after
+/// an arrow when the bin lock moved it.
 #[test]
 fn the_settings_rows_say_what_is_set_and_what_plays() {
     assert_eq!(
@@ -166,25 +147,17 @@ fn the_settings_rows_say_what_is_set_and_what_plays() {
             on_bin: true
         }
     );
-    assert_eq!(sine_freq_value(DEFAULT_SINE, BINS), "1000 Hz → 1001.95 Hz");
+    assert_eq!(
+        sine_freq_value(DEFAULT_SINE, PLAYED),
+        "1000 Hz → 1001.95 Hz"
+    );
     assert_eq!(sine_freq_value(DEFAULT_SINE, None), "1000 Hz");
-    let off = SineSetting {
-        on_bin: false,
-        ..DEFAULT_SINE
-    };
-    assert_eq!(sine_freq_value(off, BINS), "1000 Hz");
     // Typed on a bin already: nothing to show after it.
     let on = SineSetting {
         freq: Hz(BIN_1K),
         on_bin: true,
     };
-    assert_eq!(sine_freq_value(on, BINS), "1001.95 Hz");
-    assert_eq!(on_bin_value(true, BINS), "on · bins of the 8192-point FFT");
-    assert_eq!(
-        on_bin_value(true, None),
-        "on · no spectrum running, played as typed"
-    );
-    assert_eq!(on_bin_value(false, BINS), "off · played as typed");
+    assert_eq!(sine_freq_value(on, PLAYED), "1001.95 Hz");
     // ←/→ on the signal row, round the menu's order.
     assert_eq!(
         SignalKind::step(SignalKind::Pink, 1),
@@ -324,7 +297,10 @@ fn space_names_what_arms() {
         )
     );
     let two = Stimulus::Generator {
-        signal: Signal::Sine { freq: Hz(1000.0) },
+        signal: Signal::Sine {
+            freq: Hz(1000.0),
+            on_bin: false,
+        },
         level: Dbfs(-12.0),
         outputs: vec![0, 1],
         labels: Vec::new(),

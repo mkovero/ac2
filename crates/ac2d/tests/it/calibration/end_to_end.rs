@@ -78,7 +78,14 @@ async fn slow_calibration_mic_curve_and_matching_end_to_end() {
 
     // The "calibrator": a 1 kHz tone through the acoustic path (−20 dBFS × 0.5 = −26 dBFS).
     let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
-    fire(&lease, Signal::Sine { freq: Hz(1000.0) }).await;
+    fire(
+        &lease,
+        Signal::Sine {
+            freq: Hz(1000.0),
+            on_bin: false,
+        },
+    )
+    .await;
     let m = spl_until(&c, "uncalibrated tone", |m| (m.level + 26.02).abs() < 0.2).await;
     assert_eq!(m.scale, LevelScale::Dbfs);
     assert_eq!(m.cal, CalStatus::Uncalibrated);
@@ -165,7 +172,14 @@ async fn slow_calibration_mic_curve_and_matching_end_to_end() {
     assert!((m.level - 94.0).abs() < 0.2, "{}", m.level);
 
     // 10 kHz: the curve's +6 dB comes off SPL and spectrum; switching it off restores them.
-    fire(&lease, Signal::Sine { freq: Hz(10_000.0) }).await;
+    fire(
+        &lease,
+        Signal::Sine {
+            freq: Hz(10_000.0),
+            on_bin: false,
+        },
+    )
+    .await;
     let on = spl_until(&c, "10 kHz corrected", |m| {
         m.mic_curve && (m.level - 88.0).abs() < 0.3
     })

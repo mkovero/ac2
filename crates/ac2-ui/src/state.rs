@@ -121,6 +121,7 @@ use made::Made;
 mod asked;
 use asked::LastAsked;
 mod sim_impl;
+mod sine_lock;
 mod stim_bar;
 mod stim_events;
 mod stim_keys;

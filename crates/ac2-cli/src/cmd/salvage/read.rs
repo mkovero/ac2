@@ -17,7 +17,9 @@ use ac2_proto::model::{
     TransferResolution, Weighting,
 };
 use ac2_proto::units::{Db, EqSetId, MeasId, TraceId};
-use ac2_traces::session::upgrade::{STEPS, cue_messages_as_actions, moved, panes_of_format_51};
+use ac2_traces::session::upgrade::{
+    STEPS, cue_messages_as_actions, moved, panes_of_format_51, sines_without_lock,
+};
 use ac2_traces::session::{self, SavedDelay, SavedMeasurement};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -405,6 +407,7 @@ fn meas_config(v: &Value, notes: &mut Vec<String>) -> Result<MeasConfig, String>
         o.entry("scope").or_insert_with(|| Value::from("session"));
     }
     cue_messages_as_actions(&mut v);
+    sines_without_lock(&mut v);
     let mut own = Vec::new();
     let c = lenient(&v, base.as_ref(), "", &mut own);
     match c {

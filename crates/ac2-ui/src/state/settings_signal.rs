@@ -31,10 +31,6 @@ impl AppState {
                 sine.freq = freq;
                 SignalKind::Sine
             }
-            SignalRow::OnBin => {
-                sine.on_bin = !sine.on_bin;
-                SignalKind::Sine
-            }
         };
         let choice = SignalChoice::of(kind, sine, self.rig.stimulus.period);
         self.choose_signal(choice, out);

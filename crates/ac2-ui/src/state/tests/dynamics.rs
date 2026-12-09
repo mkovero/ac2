@@ -253,7 +253,13 @@ fn space_arms_the_carrier_at_the_loudest_burst_and_enter_runs_it() {
         panic!("{r:?} {:?} {}", t.st.overlay, t.last_toast());
     };
     assert_eq!(settings.level, Dbfs(-14.0));
-    assert_eq!(settings.signal, Signal::Sine { freq: Hz(1000.0) });
+    assert_eq!(
+        settings.signal,
+        Signal::Sine {
+            freq: Hz(1000.0),
+            on_bin: false
+        }
+    );
     assert_eq!(settings.outputs, vec![0]);
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     assert!(t.last_toast().contains("Studer VCA"), "{}", t.last_toast());

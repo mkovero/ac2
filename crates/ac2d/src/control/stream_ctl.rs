@@ -97,6 +97,7 @@ impl Control {
         self.stop_all_jobs();
         self.out.level = None;
         self.out.source = None;
+        self.out.tone_ctl = None;
         self.out.generation = None;
         self.s.outbox.clear(b"d/");
         self.s.outbox.clear(b"bins/");

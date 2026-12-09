@@ -198,3 +198,29 @@ fn steps_out_of_order_are_refused() {
         ],
     );
 }
+
+#[test]
+fn a_sine_of_format_54_is_locked_to_bins_and_nothing_else_moves() {
+    let mut old = manifest(54);
+    old["measurements"] = serde_json::json!([
+        { "config": { "stimulus": {
+            "signal": { "type": "sine", "freq": 1000.0 }, "level": -20.0 } } },
+        { "config": { "stimulus": { "signal": { "type": "pink" }, "level": -20.0 } } },
+        { "config": { "stimulus": null } },
+    ]);
+    let new = STEPS.upgrade_value(54, old).unwrap();
+    let ms = &new["measurements"];
+    assert_eq!(
+        ms[0]["config"]["stimulus"]["signal"],
+        serde_json::json!({ "type": "sine", "freq": 1000.0, "on_bin": true })
+    );
+    assert_eq!(
+        ms[1]["config"]["stimulus"]["signal"],
+        serde_json::json!({ "type": "pink" })
+    );
+    assert_eq!(ms[2]["config"]["stimulus"], Value::Null);
+    // A sine that already says is left as it says.
+    let mut said = serde_json::json!({ "type": "sine", "freq": 50.0, "on_bin": false });
+    sines_without_lock(&mut said);
+    assert_eq!(said["on_bin"], false);
+}

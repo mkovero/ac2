@@ -337,6 +337,7 @@ commands! {
     ClearMark => "clear_mark", "Clear cursor mark", [Transfer, Spectrum, Distortion, Ir];
 
     SpectrumStyle => "spectrum_style", "Spectrum style", [Spectrum];
+    SineLock => "sine_lock", "Lock sine to FFT bins", [Spectrum];
     Peaks => "peaks", "Peaks", [Transfer, Spectrum, Spectrograph3d, Ir, Distortion];
     MinMax => "min_max", "Min/max", [Transfer, Spectrum];
     SpectrographSpan => "spectrograph_span", "Spectrograph span", [Spectrum, Spectrograph3d];

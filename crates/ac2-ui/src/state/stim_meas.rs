@@ -113,9 +113,9 @@ impl Stimulus {
                     self.period = p;
                 }
             }
-            StimSignal::Sine { freq } => {
+            StimSignal::Sine { freq, on_bin } => {
                 self.generator = SignalKind::Sine;
-                self.sine.freq = freq;
+                self.sine = SineSetting { freq, on_bin };
             }
         }
         if st.signal.noise() {
@@ -142,9 +142,10 @@ impl Stimulus {
         }
     }
 
-    /// The bar's settings as a measurement stores them: a sine at its typed frequency.
+    /// The bar's settings as a measurement stores them: a sine at its typed frequency, with
+    /// its bin lock.
     pub fn as_meas(&self) -> Option<MeasStimulus> {
-        let signal = StimSignal::of(self.choice().played(None))?;
+        let signal = StimSignal::of(self.choice().signal())?;
         Some(MeasStimulus {
             signal,
             level: self.level,

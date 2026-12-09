@@ -202,19 +202,12 @@ impl AppState {
                 // once, as a stopped measurement brings no frame to fold them.
                 self.refold_min_max();
                 self.rig.follow_spectrum_starts();
-                // Before the bin a sine is on is checked: the daemon's settings are the
-                // live ones while this client's lease is armed or playing.
+                // The daemon's settings are the live ones while this client's lease is
+                // armed or playing.
                 self.follow_mirror_settings();
                 // Before the level is brought under a lowered max: whether the max is why
-                // the daemon disarmed is read from the level armed. Before the bin check: a
-                // generator the daemon disarmed is sent no change.
+                // the daemon disarmed is read from the level armed.
                 self.follow_lease();
-                // A spectrum started, stopped or changed its FFT: the bin a sine is on may
-                // be another one now. A sine the rate no longer carries is left as armed:
-                // it is refitted or refused once idle, never moved under the operator.
-                if !self.sine_past_rate() && self.sync_generator_signal() {
-                    self.resend_stimulus(out);
-                }
                 self.follow_output_device();
                 self.follow_stimulus_prefs();
                 self.follow_settings();

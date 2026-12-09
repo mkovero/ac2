@@ -813,18 +813,16 @@ fn up_down_walk_device_channels_then_the_max_level() {
     assert_eq!(at(&t), (false, Some(SignalRow::Signal), None));
     t.key("ArrowUp");
     assert_eq!(at(&t), (false, None, Some(Row::Buffer)));
-    // With a sine its two rows stand between the signal row and the max level.
+    // With a sine its frequency row stands between the signal row and the max level.
     t.key("ArrowDown");
     t.key("ArrowLeft");
     assert_eq!(t.st.rig.stimulus.generator, SignalKind::Sine);
-    for row in [SignalRow::Frequency, SignalRow::OnBin] {
-        t.key("ArrowDown");
-        assert_eq!(at(&t), (false, Some(row), None));
-    }
+    t.key("ArrowDown");
+    assert_eq!(at(&t), (false, Some(SignalRow::Frequency), None));
     t.key("Tab");
     assert_eq!(app(&t), Some(StimRow::StopTransfers));
     t.key("Shift+Tab");
-    assert_eq!(at(&t), (false, Some(SignalRow::OnBin), None));
+    assert_eq!(at(&t), (false, Some(SignalRow::Frequency), None));
     assert_eq!(page(&t), Page::AudioIo);
 }
 

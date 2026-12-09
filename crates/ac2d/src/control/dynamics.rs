@@ -252,6 +252,7 @@ impl Control {
         // The programme is no level-controlled generator: a later fire builds its own.
         self.out.level = None;
         self.out.source = None;
+        self.out.tone_ctl = None;
         self.out.generation = Some(generation);
 
         let carrier = Hz(programme.carrier_hz());
@@ -260,7 +261,11 @@ impl Control {
         // The carrier at the highest level, the generator's level: what the output plays
         // at its loudest.
         g.settings = Some(GeneratorSettings {
-            signal: Signal::Sine { freq: carrier },
+            // The programme's own carrier: never moved onto a bin.
+            signal: Signal::Sine {
+                freq: carrier,
+                on_bin: false,
+            },
             level: Dbfs(top),
             band: None,
             outputs: req.outputs.clone(),

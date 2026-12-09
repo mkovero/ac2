@@ -51,7 +51,14 @@ async fn levels_set_shows_the_rig_and_reset_clears_the_holds() -> R {
     )
     .await?;
     let (_c, lease) = f
-        .tone(Signal::Sine { freq: Hz(1000.0) }, TONE, vec![0])
+        .tone(
+            Signal::Sine {
+                freq: Hz(1000.0),
+                on_bin: false,
+            },
+            TONE,
+            vec![0],
+        )
         .await?;
     let near =
         |v: &serde_json::Value, want: f64| v.as_f64().is_some_and(|v| (v - want).abs() < 0.1);
@@ -199,7 +206,16 @@ async fn levels_set_shows_the_rig_and_reset_clears_the_holds() -> R {
     assert!(t.stdout.contains("Mom (bars)"), "{}", t.stdout);
     ok_json(&f, &["levels", "set", "--ballistic", "vu", "--json"]).await?;
     // Reset: the holds of the inputs given go, the others stay.
-    set_tone(&lease, Signal::Sine { freq: Hz(1000.0) }, QUIET, vec![0]).await?;
+    set_tone(
+        &lease,
+        Signal::Sine {
+            freq: Hz(1000.0),
+            on_bin: false,
+        },
+        QUIET,
+        vec![0],
+    )
+    .await?;
     let v = levels_until(&f, |v| near(&v["inputs"][0]["true_peak"], QUIET)).await?;
     assert!(near(&v["inputs"][0]["max"], TONE), "held: {v}");
     let r = ok_json(&f, &["levels", "reset", "--input", "1", "--json"]).await?;

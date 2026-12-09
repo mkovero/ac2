@@ -265,7 +265,10 @@ fn slow_stream_meters_carry_the_programme_columns_and_count_an_over_once() {
     c.arm_fire(
         lease.lease_token,
         GeneratorSettings {
-            signal: Signal::Sine { freq: Hz(1000.0) },
+            signal: Signal::Sine {
+                freq: Hz(1000.0),
+                on_bin: false,
+            },
             level: Dbfs(-12.0),
             band: None,
             outputs: vec![0],

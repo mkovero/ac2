@@ -275,7 +275,10 @@ async fn cues_follow_the_meters_and_repeat() {
 
 fn tone(level: f64) -> GeneratorSettings {
     GeneratorSettings {
-        signal: Signal::Sine { freq: Hz(1000.0) },
+        signal: Signal::Sine {
+            freq: Hz(1000.0),
+            on_bin: false,
+        },
         level: Dbfs(level),
         band: None,
         outputs: vec![0],

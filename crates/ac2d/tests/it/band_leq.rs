@@ -46,7 +46,10 @@ fn clock_at(at_s: u32) -> LocalClock {
 
 fn tone(freq: f64, level: f64) -> GeneratorSettings {
     GeneratorSettings {
-        signal: Signal::Sine { freq: Hz(freq) },
+        signal: Signal::Sine {
+            freq: Hz(freq),
+            on_bin: false,
+        },
         level: Dbfs(level),
         band: None,
         outputs: vec![0],

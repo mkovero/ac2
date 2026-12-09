@@ -32,7 +32,10 @@ async fn connect(h: &Handle) -> Client {
 
 fn tone(level: f64) -> GeneratorSettings {
     GeneratorSettings {
-        signal: Signal::Sine { freq: Hz(1000.0) },
+        signal: Signal::Sine {
+            freq: Hz(1000.0),
+            on_bin: false,
+        },
         level: Dbfs(level),
         band: None,
         outputs: vec![0],

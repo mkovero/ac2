@@ -182,6 +182,8 @@ pub enum BarMsg {
     Fire,
     /// A field clicked: typed into.
     Type(ac2_scene::stim_bar::BarField),
+    /// A sine's bin lock clicked: turned on or off.
+    Lock,
     /// A menu's field clicked: opened (again: closed).
     Menu(ac2_scene::stim_bar::BarMenu),
     /// A row of the signal menu.

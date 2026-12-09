@@ -171,7 +171,10 @@ fn a_rig_down_and_back() -> R {
 /// A tone on out 1 at `level` dBFS: in 1, the loop return, reads it.
 fn tone(level: f64) -> GeneratorSettings {
     GeneratorSettings {
-        signal: Signal::Sine { freq: Hz(1000.0) },
+        signal: Signal::Sine {
+            freq: Hz(1000.0),
+            on_bin: false,
+        },
         level: Dbfs(level),
         band: None,
         outputs: vec![0],

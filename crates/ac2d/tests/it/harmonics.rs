@@ -79,7 +79,10 @@ impl Rig {
 
     fn sine(&mut self, freq: f64, firing: bool) {
         let settings = GeneratorSettings {
-            signal: Signal::Sine { freq: Hz(freq) },
+            signal: Signal::Sine {
+                freq: Hz(freq),
+                on_bin: false,
+            },
             level: Dbfs(LEVEL),
             band: None,
             outputs: vec![0],

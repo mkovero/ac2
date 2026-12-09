@@ -1,0 +1,104 @@
+{
+  "format": "ac2-session",
+  "version": 54,
+  "saved_at": "1796791959329981773",
+  "measurements": [
+    {
+      "id": 1,
+      "config": {
+        "name": "Sine 1k",
+        "kind": {
+          "type": "spectrum",
+          "config": {
+            "input": 1,
+            "resolution": {
+              "type": "fixed",
+              "fft_len": 65536
+            },
+            "window": "hann",
+            "averaging": {
+              "type": "off"
+            },
+            "smoothing": null,
+            "level": "tone",
+            "display": {
+              "style": "bars",
+              "peak": "off",
+              "spectrograph_span_s": 30,
+              "spectrograph_colours": "viridis"
+            }
+          }
+        },
+        "scope": "session",
+        "stimulus": {
+          "signal": {
+            "type": "sine",
+            "freq": 1000.0
+          },
+          "level": -30.0,
+          "band": null,
+          "outputs": [
+            0
+          ]
+        }
+      },
+      "running": false,
+      "delay": null,
+      "colour": null,
+      "layout": null,
+      "offset": 0.0,
+      "polarity": "normal",
+      "coherence_mask": null,
+      "phase_reference": null,
+      "visible": true,
+      "eq": [],
+      "next_run": 1
+    },
+    {
+      "id": 2,
+      "config": {
+        "name": "Plain",
+        "kind": {
+          "type": "spectrum",
+          "config": {
+            "input": 0,
+            "resolution": {
+              "type": "fixed",
+              "fft_len": 65536
+            },
+            "window": "hann",
+            "averaging": {
+              "type": "off"
+            },
+            "smoothing": null,
+            "level": "tone",
+            "display": {
+              "style": "bars",
+              "peak": "off",
+              "spectrograph_span_s": 30,
+              "spectrograph_colours": "viridis"
+            }
+          }
+        },
+        "scope": "session",
+        "stimulus": null
+      },
+      "running": false,
+      "delay": null,
+      "colour": null,
+      "layout": null,
+      "offset": 0.0,
+      "polarity": "normal",
+      "coherence_mask": null,
+      "phase_reference": null,
+      "visible": true,
+      "eq": [],
+      "next_run": 1
+    }
+  ],
+  "spl_logs": [],
+  "traces": [],
+  "walks": [],
+  "plans": [],
+  "remote_inputs": []
+}

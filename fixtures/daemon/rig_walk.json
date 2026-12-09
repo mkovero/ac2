@@ -1,5 +1,5 @@
 {
-  "proto_version": 119,
+  "proto_version": 120,
   "value": {
     "grids": [
       {
@@ -79,6 +79,7 @@
       "dynamics": null,
       "generator": {
         "armed": false,
+        "bin_lock": [],
         "ceiling": -10.0,
         "ceiling_bound": -10.0,
         "ceiling_not_stored": null,
@@ -87,6 +88,7 @@
         "lease": null,
         "owner": null,
         "owner_local": false,
+        "played": null,
         "rev": 0,
         "settings": null
       },
@@ -438,11 +440,11 @@
           "peaks": {
             "lafmax": {
               "judgement": "no_limit",
-              "since": "now-31122480"
+              "since": "now-17137007"
             },
             "lcpeak": {
               "judgement": "no_limit",
-              "since": "now-31122480"
+              "since": "now-17137007"
             }
           },
           "started_at": null,
@@ -450,31 +452,31 @@
             {
               "duration": 60.0,
               "judgement": "no_limit",
-              "since": "now-31122480",
+              "since": "now-17137007",
               "weighting": "a"
             },
             {
               "duration": 300.0,
               "judgement": "no_limit",
-              "since": "now-31122480",
+              "since": "now-17137007",
               "weighting": "a"
             },
             {
               "duration": 600.0,
               "judgement": "no_limit",
-              "since": "now-31122480",
+              "since": "now-17137007",
               "weighting": "a"
             },
             {
               "duration": 1800.0,
               "judgement": "no_limit",
-              "since": "now-31122480",
+              "since": "now-17137007",
               "weighting": "a"
             },
             {
               "duration": 3600.0,
               "judgement": "no_limit",
-              "since": "now-31122480",
+              "since": "now-17137007",
               "weighting": "a"
             }
           ]
@@ -515,7 +517,7 @@
           "driver_change": null,
           "driver_reset": null,
           "input_device": "fake",
-          "opened_at": "now-90823389",
+          "opened_at": "now-67010291",
           "output_device": "fake",
           "replay": null,
           "sample_rate_hz": 48000,
@@ -692,7 +694,7 @@
           "type": "name"
         },
         "recover": null,
-        "saved_at": "now-12060199"
+        "saved_at": "now-7199165"
       }
     },
     "traces": []

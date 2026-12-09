@@ -57,6 +57,8 @@ fn every_command_is_reachable() {
     let palette_only = [
         CommandId::StimulusOutputs,
         CommandId::StimulusTakeOver,
+        // The bar's lock item and the pane menu reach it; it needs no key.
+        CommandId::SineLock,
         CommandId::Reconnect,
         CommandId::WarningToasts,
         CommandId::CloseStream,

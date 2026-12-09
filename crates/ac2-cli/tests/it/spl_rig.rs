@@ -83,7 +83,10 @@ async fn slow_spl_watch_reads_its_input_on_a_fresh_meter() {
         .unwrap();
     lease
         .arm(GeneratorSettings {
-            signal: Signal::Sine { freq: Hz(1000.0) },
+            signal: Signal::Sine {
+                freq: Hz(1000.0),
+                on_bin: false,
+            },
             level: Dbfs(-20.0),
             band: None,
             outputs: vec![0],

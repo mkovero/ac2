@@ -24,6 +24,9 @@ pub(super) struct Sine {
     /// Samples after a change before the averaged spectrum holds only the new sine: the
     /// round trip, one FFT, and the average's turnover.
     turnover: u64,
+    /// The fit was reported off the frequency played: once per sine is enough, control
+    /// keeps it until the sine fires anew.
+    told_off: bool,
 }
 
 impl Sine {
@@ -60,6 +63,7 @@ impl Sine {
             thdn: Box::new(thdn),
             since: if fresh { turnover } else { 0 },
             turnover,
+            told_off: false,
         };
         sine.set_cal(cal);
         Some(sine)
@@ -92,7 +96,74 @@ impl Sine {
         self.since < self.turnover
     }
 
+    /// The fitted frequency, once, when a steady fit puts the sine further from the
+    /// frequency played than three of its standard deviations plus the fit's arithmetic
+    /// (10⁻¹¹ relative): the input samples the sine on another clock than the output's,
+    /// so a sine put on a bin of the output's clock is not on one of the input's.
+    pub(super) fn off_played(&mut self) -> Option<f64> {
+        if self.told_off {
+            return None;
+        }
+        let r = self.thdn.reading()?.ok()?;
+        let allowed = 3.0 * r.f_fit_sigma + 1e-11 * self.tone.hz;
+        let off = (r.f_fit - self.tone.hz).abs() > allowed;
+        self.told_off = off;
+        off.then_some(r.f_fit)
+    }
+
     pub(super) fn thd_n(&self) -> Result<Thdn, ThdnUnreadable> {
         self.thdn.reading().unwrap_or(Err(ThdnUnreadable::Settling))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::f64::consts::TAU;
+
+    use ac2_core::spectrum::{Averaging, SpectrumConfig};
+    use ac2_core::window::Window;
+
+    use super::*;
+
+    const FS: f64 = 48_000.0;
+    const N: usize = 4096;
+    /// The 85th bin of the 4096-point FFT at 48 kHz.
+    const PLAYED: f64 = 85.0 * FS / N as f64;
+
+    /// Two seconds of a sine at `hz` through the analyzer and the fitter of a sine played
+    /// at `PLAYED`; what the fitter then reports off the frequency played, each time asked.
+    fn told(hz: f64) -> (Option<f64>, Option<f64>) {
+        let mut fft = SpectrumAnalyzer::new(SpectrumConfig {
+            fs: FS,
+            n: N,
+            hop: N / 8,
+            window: Window::Hann,
+            averaging: Averaging::Off,
+            peak_hold: None,
+        })
+        .expect("spectrum");
+        let tone = SineTone {
+            hz: PLAYED,
+            latency: 0,
+        };
+        let mut s = Sine::new(tone, &fft, &InputCal::none(), true).expect("a fitter");
+        let x: Vec<f64> = (0..(2.0 * FS) as usize)
+            .map(|i| 0.1 * (TAU * hz / FS * i as f64).sin())
+            .collect();
+        for chunk in x.chunks(256) {
+            fft.push_with(chunk, |h| s.frame(h));
+        }
+        (s.off_played(), s.off_played())
+    }
+
+    /// A sine read where it was played is never reported; one the input samples 20 ppm off
+    /// (another clock) is, at the fitted frequency, and once.
+    #[test]
+    fn a_sine_read_off_its_bin_is_told_once() {
+        assert_eq!(told(PLAYED), (None, None));
+        let (first, again) = told(PLAYED * (1.0 + 20e-6));
+        let f = first.expect("20 ppm off its bin");
+        assert!((f - PLAYED * (1.0 + 20e-6)).abs() < 1e-3, "{f}");
+        assert_eq!(again, None);
     }
 }

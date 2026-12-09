@@ -164,6 +164,9 @@ pub(crate) enum ControlMsg {
         id: ac2_proto::units::SimId,
         msg: crate::sim::SimMsg,
     },
+    /// Spectrum `meas` fitted the sine played at `played` Hz off that frequency by more
+    /// than the fit's uncertainty: its input is on another clock than the output.
+    FitOffBin { meas: MeasId, played: f64 },
     /// Orderly shutdown.
     Shutdown,
 }

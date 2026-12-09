@@ -33,7 +33,10 @@ fn held(t: &T) -> Option<MeasStimulus> {
 
 fn sine(hz: f64, db: f64) -> MeasStimulus {
     MeasStimulus {
-        signal: StimSignal::Sine { freq: Hz(hz) },
+        signal: StimSignal::Sine {
+            freq: Hz(hz),
+            on_bin: true,
+        },
         ..pink(db, &[0])
     }
 }
@@ -146,9 +149,9 @@ fn a_refused_change_is_never_stored_with_the_measurement() {
     assert_eq!(t.st.stim_bar().level.text, "−29.0 dBFS");
 }
 
-/// A sine set on a bin, armed from a measurement: the frequency typed is what is stored
-/// with it, never the bin's; the daemon's bin frequency (perhaps of an FFT since changed)
-/// stores nothing.
+/// A locked sine armed from a measurement: it is sent and stored as typed, lock and all;
+/// the frequency the daemon plays it at (a bin's, perhaps of an FFT since changed) stores
+/// nothing.
 #[test]
 fn an_on_bin_sine_stores_the_typed_frequency() {
     let mut t = T::new();
@@ -159,17 +162,23 @@ fn an_on_bin_sine_stores_the_typed_frequency() {
         Request::StimArm { settings, .. } => Some(settings.signal),
         _ => None,
     });
-    assert!(
-        matches!(sent, Some(Signal::Sine { freq }) if freq != Hz(1000.0)),
-        "{sent:?}"
+    assert_eq!(
+        sent,
+        Some(Signal::Sine {
+            freq: Hz(1000.0),
+            on_bin: true
+        })
     );
     let r = stim(&mut t, StimEvent::Armed(armed_reply()));
     assert!(stored(&r).is_empty(), "{r:?}");
-    let mut g = t.st.rig.stimulus.settings();
-    g.signal = Signal::Sine {
-        freq: Hz(21.0 * 48_000.0 / 1024.0),
-    };
-    let r = daemon_holds(&mut t, false, g);
+    let g = t.st.rig.stimulus.settings();
+    let mut r = daemon_holds(&mut t, true, g);
+    r.extend(t.remirror(|s| {
+        s.generator.played = Some(ac2_proto::model::Played {
+            freq: Hz(21.0 * 48_000.0 / 1024.0),
+            bins_of: Some(1024),
+        });
+    }));
     assert!(stored(&r).is_empty(), "{r:?}");
     assert_eq!(t.st.rig.stimulus.sine.freq, Hz(1000.0));
     t.key("Down");

@@ -131,7 +131,10 @@ async fn slow_electrical_calibration_end_to_end() {
     // A tone too low for a good reading: −70 dBFS out, −76 dBFS in.
     let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
     let tone = |level: f64| GeneratorSettings {
-        signal: Signal::Sine { freq: Hz(1000.0) },
+        signal: Signal::Sine {
+            freq: Hz(1000.0),
+            on_bin: false,
+        },
         level: Dbfs(level),
         band: None,
         outputs: vec![0],

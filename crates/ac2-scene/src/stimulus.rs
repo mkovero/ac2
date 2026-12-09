@@ -199,8 +199,8 @@ pub const DEFAULT_PERIOD: u32 = 1 << 16;
 /// The periods the generator plays: powers of two from 2^10 to 2^24 samples.
 pub const PERIOD_RANGE: (u32, u32) = (1 << 10, 1 << 24);
 
-/// The sine as the operator set it: the frequency typed, and whether it is moved onto an
-/// FFT bin when it is played.
+/// The sine as the operator set it: the frequency typed, and whether the daemon plays it
+/// on an FFT bin (the measurement keeps both).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SineSetting {
     pub freq: Hz,
@@ -280,38 +280,16 @@ impl SignalChoice {
         }
     }
 
-    /// What the generator is asked to play. `bins`: the FFT length whose bins a sine goes
-    /// onto and the sample rate (`None`: no spectrum is running to read it). A sine set to
-    /// be on a bin is moved to the nearest one; any other is played as typed.
-    pub fn played(self, bins: Option<(usize, f64)>) -> Signal {
-        match (self, bins) {
-            (Self::Pink, _) => Signal::Pink,
-            (Self::PeriodicPink { period }, _) => Signal::PeriodicPink {
+    /// What the generator is asked to play: a sine at its typed frequency with its lock,
+    /// which the daemon resolves to the frequency played.
+    pub fn signal(self) -> Signal {
+        match self {
+            Self::Pink => Signal::Pink,
+            Self::PeriodicPink { period } => Signal::PeriodicPink {
                 period: ac2_proto::units::Samples(i64::from(period)),
             },
-            (Self::White, _) => Signal::White,
-            (Self::Sine { freq, on_bin: true }, Some((n, fs))) => Signal::Sine {
-                freq: Hz(ac2_proto::model::nearest_bin(freq.0, fs, n)),
-            },
-            (Self::Sine { freq, .. }, _) => Signal::Sine { freq },
-        }
-    }
-
-    /// What the app says once the choice is made, with the frequency really played and
-    /// what was done about bins (`bins` as in [`Self::played`]).
-    pub fn chosen_text(self, bins: Option<(usize, f64)>) -> String {
-        let name = signal_name(&self.played(bins));
-        match (self, bins) {
-            (Self::Pink, _) => "pink noise".into(),
-            (Self::PeriodicPink { .. }, _) => "periodic pink noise".into(),
-            (Self::White, _) => "white noise".into(),
-            (Self::Sine { on_bin: true, .. }, Some(_)) => {
-                format!("{name} · on an FFT bin of the spectrum")
-            }
-            (Self::Sine { on_bin: true, .. }, None) => {
-                format!("{name} · no spectrum running, played as typed")
-            }
-            (Self::Sine { on_bin: false, .. }, _) => format!("{name} · as typed"),
+            Self::White => Signal::White,
+            Self::Sine { freq, on_bin } => Signal::Sine { freq, on_bin },
         }
     }
 }
@@ -323,8 +301,6 @@ pub enum SignalRow {
     Signal,
     /// The sine's frequency, typed. Shown with a sine.
     Frequency,
-    /// Whether the sine is moved onto an FFT bin: ←/→. Shown with a sine.
-    OnBin,
 }
 
 impl SignalRow {
@@ -332,7 +308,7 @@ impl SignalRow {
     /// no frequency to set.
     pub fn shown(sine: bool) -> &'static [SignalRow] {
         if sine {
-            &[SignalRow::Signal, SignalRow::Frequency, SignalRow::OnBin]
+            &[SignalRow::Signal, SignalRow::Frequency]
         } else {
             &[SignalRow::Signal]
         }
@@ -342,7 +318,6 @@ impl SignalRow {
         match self {
             SignalRow::Signal => SIGNAL_ROW,
             SignalRow::Frequency => SINE_FREQ_ROW,
-            SignalRow::OnBin => ON_BIN_ROW,
         }
     }
 
@@ -351,7 +326,6 @@ impl SignalRow {
         match self {
             SignalRow::Signal => SIGNAL_ROW_HINT,
             SignalRow::Frequency => SINE_FREQ_HINT,
-            SignalRow::OnBin => ON_BIN_HINT,
         }
     }
 }
@@ -364,13 +338,9 @@ pub struct SignalRowText {
     pub value: String,
 }
 
-/// The rows of the signal choice for `kind` and the sine as set. `bins` as in
-/// [`SignalChoice::played`].
-pub fn signal_rows(
-    kind: SignalKind,
-    sine: SineSetting,
-    bins: Option<(usize, f64)>,
-) -> Vec<SignalRowText> {
+/// The rows of the signal choice for `kind` and the sine as set; `played`: the frequency
+/// the daemon plays it at while it fires.
+pub fn signal_rows(kind: SignalKind, sine: SineSetting, played: Option<Hz>) -> Vec<SignalRowText> {
     SignalRow::shown(kind == SignalKind::Sine)
         .iter()
         .map(|&row| SignalRowText {
@@ -378,8 +348,7 @@ pub fn signal_rows(
             title: row.title(),
             value: match row {
                 SignalRow::Signal => kind.name().to_owned(),
-                SignalRow::Frequency => sine_freq_value(sine, bins),
-                SignalRow::OnBin => on_bin_value(sine.on_bin, bins),
+                SignalRow::Frequency => sine_freq_value(sine, played),
             },
         })
         .collect()
@@ -395,33 +364,13 @@ pub const SIGNAL_ROW_HINT: &str = "What the generator plays on the live views (a
 pub const SINE_FREQ_ROW: &str = "Sine frequency";
 pub const SINE_FREQ_HINT: &str = "Type a frequency (997, 1k, 1.5 kHz), then Enter.";
 pub const SINE_FREQ_EMPTY: &str = "type the sine's frequency (e.g. 1k), then Enter";
-/// The bin row.
-pub const ON_BIN_ROW: &str = "On an FFT bin";
-pub const ON_BIN_HINT: &str = "On: the sine is moved to the nearest bin of the shortest FFT \
-     among the running spectrum measurements, where no window leaks it into THD+N.";
-
 /// The sine frequency row's value: the frequency typed, and after an arrow the one
-/// played when a bin moved it: `1000 Hz → 1001.95 Hz`.
-pub fn sine_freq_value(sine: SineSetting, bins: Option<(usize, f64)>) -> String {
+/// played when the bin lock moved it: `1000 Hz → 1001.95 Hz`.
+pub fn sine_freq_value(sine: SineSetting, played: Option<Hz>) -> String {
     let typed = format::freq_exact(sine.freq.0);
-    let choice = SignalChoice::Sine {
-        freq: sine.freq,
-        on_bin: sine.on_bin,
-    };
-    match choice.played(bins) {
-        Signal::Sine { freq } if format::freq_exact(freq.0) != typed => {
-            format!("{typed} → {}", format::freq_exact(freq.0))
-        }
+    match played.map(|p| format::freq_exact(p.0)) {
+        Some(p) if p != typed => format!("{typed} → {p}"),
         _ => typed,
-    }
-}
-
-/// The bin row's value, with why it moves nothing when it cannot.
-pub fn on_bin_value(on: bool, bins: Option<(usize, f64)>) -> String {
-    match (on, bins) {
-        (false, _) => "off · played as typed".into(),
-        (true, Some((n, _))) => format!("on · bins of the {n}-point FFT"),
-        (true, None) => "on · no spectrum running, played as typed".into(),
     }
 }
 
@@ -433,7 +382,7 @@ pub fn signal_name(s: &Signal) -> String {
         Signal::White => "white".into(),
         Signal::Pink => "pink".into(),
         Signal::PeriodicPink { .. } => "periodic pink".into(),
-        Signal::Sine { freq } => format!("sine {}", format::freq_exact(freq.0)),
+        Signal::Sine { freq, .. } => format!("sine {}", format::freq_exact(freq.0)),
         Signal::Ess { sweep } => format!("sweep {} s", short_number(sweep.duration.0)),
     }
 }

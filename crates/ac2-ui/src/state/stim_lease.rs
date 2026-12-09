@@ -86,8 +86,8 @@ impl AppState {
         out.push(Request::StimArm { settings, force });
     }
 
-    /// Enter on the generator armed: it plays what is armed, a sine moved onto another bin
-    /// since sent as a change first (the link sends in order, so the fire follows it).
+    /// Enter on the generator armed: it plays what is armed, a signal chosen since sent as
+    /// a change first (the link sends in order, so the fire follows it).
     pub(super) fn send_fire(&mut self, out: &mut Vec<Request>) {
         if self.sync_generator_signal() {
             self.resend_stimulus(out);
@@ -228,13 +228,11 @@ impl AppState {
                         s.period = p;
                     }
                 }
-                // A sine set on a bin is sent moved there: the daemon's frequency is a bin's
-                // (perhaps of an FFT since changed), never the one typed.
-                Signal::Sine { freq } => {
+                // The daemon keeps the sine as typed with its lock; what it plays is its
+                // own state's `played`.
+                Signal::Sine { freq, on_bin } => {
                     s.generator = SignalKind::Sine;
-                    if !s.sine.on_bin {
-                        s.sine.freq = freq;
-                    }
+                    s.sine = SineSetting { freq, on_bin };
                 }
                 // Never reached: a sweep without its plan is not taken (above).
                 Signal::Ess { .. } => {}

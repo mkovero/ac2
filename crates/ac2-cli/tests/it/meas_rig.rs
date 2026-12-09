@@ -109,7 +109,7 @@ async fn a_live_measurement_keeps_the_stimulus_given() {
     let s = &m["config"]["stimulus"];
     assert_eq!(
         s["signal"],
-        serde_json::json!({"type": "sine", "freq": 1000.0}),
+        serde_json::json!({"type": "sine", "freq": 1000.0, "on_bin": true}),
         "{m}"
     );
     assert_eq!(s["band"], Value::Null, "replaced whole: {m}");

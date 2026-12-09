@@ -10,17 +10,18 @@
 use std::io::IsTerminal;
 
 use ac2_client::{Client, LeaseLost, OnDrop, StimulusLease, expect_body};
-use ac2_proto::model::{BandLimit, FilterOrder, GeneratorSettings, MeasKind, Signal, State};
-use ac2_proto::units::{Hz, Samples};
+use ac2_proto::model::{BandLimit, BinLock, FilterOrder, Generator, GeneratorSettings, Signal};
+use ac2_proto::units::{MeasId, Samples};
 use ac2_proto::{Command, ReplyBody};
 use serde_json::json;
 use tokio::sync::mpsc;
 
-use super::{connect, find_meas, rate};
+use super::connect;
 use crate::CliError;
-use crate::args::{Cli, GenCmd, GenOpts, MeasRef, SlopeArg};
+use crate::args::{Cli, GenCmd, GenOpts, SlopeArg};
 use crate::output::Out;
 use crate::watch::{Key, RawTerm, quit_signal};
+use ac2_scene::bin_lock::{self, Fired, LockShown};
 use ac2_scene::rig;
 use ac2_scene::unit_text::LevelDbfs;
 use ac2_scene::unit_text::channels_text;
@@ -31,7 +32,17 @@ pub fn settings(cmd: &GenCmd) -> Result<Option<(GeneratorSettings, bool)>, CliEr
         GenCmd::Stop | GenCmd::Ceiling { .. } => return Ok(None),
         GenCmd::Pink(o) => (Signal::Pink, o),
         GenCmd::White(o) => (Signal::White, o),
-        GenCmd::Sine { freq, opts, .. } => (Signal::Sine { freq: freq.0 }, opts),
+        GenCmd::Sine {
+            freq,
+            as_typed,
+            opts,
+        } => (
+            Signal::Sine {
+                freq: freq.0,
+                on_bin: !as_typed,
+            },
+            opts,
+        ),
         GenCmd::PeriodicPink { period, opts } => {
             let p = period.0;
             if !(1024..=(1 << 22)).contains(&p) || (p & (p - 1)) != 0 {
@@ -80,40 +91,29 @@ pub fn settings(cmd: &GenCmd) -> Result<Option<(GeneratorSettings, bool)>, CliEr
     )))
 }
 
-/// A sine moved onto an FFT bin of a spectrum measurement.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Lock {
-    /// The measurement's name.
-    pub meas: String,
-    /// The bin's centre frequency, Hz.
-    pub freq: f64,
-    /// The FFT length the bin belongs to.
-    pub fft_len: u32,
-    /// The stream's sample rate, Hz.
-    pub sample_rate: u32,
-}
-
-/// `freq` on the nearest bin of spectrum measurement `meas`: of its one FFT, or of a
-/// multi-resolution spectrum's longest, the one the daemon reads the sine from.
-pub(crate) fn lock(st: &State, meas: &MeasRef, freq: f64) -> Result<Lock, CliError> {
-    let m = find_meas(st, meas)?;
-    let MeasKind::Spectrum { config } = &m.config.kind else {
-        return Err(CliError::Usage(format!(
-            "--lock needs a spectrum measurement; \"{}\" is not one",
-            m.config.name
-        )));
+/// A firing sine as the daemon plays it: `1000.49 Hz · on bin`, `1000 Hz · as typed`,
+/// `1000 Hz · no spectrum running, played as typed`; `None` for any other signal.
+pub(crate) fn played(g: &Generator, names: &[(MeasId, String)]) -> Option<LockShown> {
+    let Some(Signal::Sine { freq, on_bin }) = g.settings.as_ref().map(|s| s.signal) else {
+        return None;
     };
-    let sample_rate = rate(st).ok_or_else(|| {
-        CliError::Usage("no audio I/O open; open it with `ac2 stream open`".into())
-    })?;
-    let fs = f64::from(sample_rate);
-    let n = config.resolution.sine_fft_len(fs);
-    Ok(Lock {
-        meas: m.config.name.clone(),
-        freq: config.resolution.nearest_bin(freq, fs),
-        fft_len: u32::try_from(n).unwrap_or(u32::MAX),
-        sample_rate,
-    })
+    let locks: Vec<(String, BinLock)> = g
+        .bin_lock
+        .iter()
+        .map(|b| {
+            let name = names
+                .iter()
+                .find(|(id, _)| *id == b.meas)
+                .map_or_else(|| b.meas.0.to_string(), |(_, n)| n.clone());
+            (name, b.lock)
+        })
+        .collect();
+    let fired = g.played.map(|played| Fired {
+        played,
+        locks: &locks,
+        fs: None,
+    });
+    Some(bin_lock::shown(freq, on_bin, fired.as_ref()))
 }
 
 fn signal_text(s: &GeneratorSettings) -> String {
@@ -123,7 +123,7 @@ fn signal_text(s: &GeneratorSettings) -> String {
         Signal::PeriodicPink { period } => format!("periodic pink ({} samples)", period.0),
         // To the hundredth of a hertz, as the app's top bar and the harmonics plate print
         // it: a sine on an FFT bin is told from the round number beside it.
-        Signal::Sine { freq } => format!("sine {}", ac2_scene::format::freq_exact(freq.0)),
+        Signal::Sine { freq, .. } => format!("sine {}", ac2_scene::format::freq_exact(freq.0)),
         Signal::Ess { .. } => "sweep".to_owned(),
     };
     format!(
@@ -264,7 +264,7 @@ pub(crate) async fn run(cli: &Cli, cmd: &GenCmd, out: &mut Out<'_>) -> Result<()
     if let GenCmd::Ceiling { level, yes } = cmd {
         return ceiling(cli, *level, *yes, out).await;
     }
-    let Some((mut settings, force)) = settings(cmd)? else {
+    let Some((settings, force)) = settings(cmd)? else {
         let c = connect(cli, false).await?;
         let r = c.call(Command::GenStop).await?;
         let rev = expect_body!("gen.stop", r, ReplyBody::Generator(g) => g.rev)?;
@@ -288,41 +288,21 @@ pub(crate) async fn run(cli: &Cli, cmd: &GenCmd, out: &mut Out<'_>) -> Result<()
             "no audio I/O open; open it with `ac2 stream open`".into(),
         ));
     }
-    if let GenCmd::Sine {
-        freq,
-        lock: Some(meas),
-        ..
-    } = cmd
-    {
-        let l = lock(&st, meas, freq.0.0)?;
-        settings.signal = Signal::Sine { freq: Hz(l.freq) };
-        // The readout rounds; the bin's frequency is stated in full.
-        say(
-            out,
-            false,
-            "locked",
-            &format!(
-                "sine locked to a bin of \"{}\": {} Hz ({}-point FFT at {} Hz)",
-                l.meas, l.freq, l.fft_len, l.sample_rate
-            ),
-            json!({
-                "meas": l.meas,
-                "freq": l.freq,
-                "requested": freq.0.0,
-                "fft_len": l.fft_len,
-                "sample_rate": l.sample_rate,
-            }),
-        );
-    }
+    let names: Vec<(MeasId, String)> = st
+        .measurements
+        .iter()
+        .map(|m| (m.id, m.config.name.clone()))
+        .collect();
     let lease = c.acquire_lease(force, OnDrop::StopAndRelease).await?;
     let keys = input()?;
-    foreground(&c, lease, settings, out, keys).await
+    foreground(&c, lease, settings, &names, out, keys).await
 }
 
 async fn foreground(
     c: &Client,
     mut lease: StimulusLease,
     settings: GeneratorSettings,
+    names: &[(MeasId, String)],
     out: &mut Out<'_>,
     (term, mut rx): (Option<RawTerm>, mpsc::UnboundedReceiver<Input>),
 ) -> Result<(), CliError> {
@@ -354,7 +334,17 @@ async fn foreground(
                     // Holding re-arms what was armed: silent, the same settings.
                     let r = if firing { lease.fire().await } else { lease.arm(settings.clone()).await };
                     match r {
-                        Ok(_) if firing => say(out, raw, "firing", &format!("FIRING {what}"), json!({})),
+                        // A sine says what the daemon plays it at, and whether on a bin.
+                        Ok(g) if firing => match played(&g, names) {
+                            Some(l) => say(
+                                out,
+                                raw,
+                                "firing",
+                                &format!("FIRING {what}: {}", l.line()),
+                                json!({ "played": g.played, "bin_lock": g.bin_lock }),
+                            ),
+                            None => say(out, raw, "firing", &format!("FIRING {what}"), json!({})),
+                        },
                         Ok(_) => say(out, raw, "holding", "HOLD   armed, not emitting", json!({})),
                         Err(e) => break Err(e.into()),
                     }
@@ -449,51 +439,6 @@ mod tests {
         Ok((h, c))
     }
 
-    /// The bin the protocol crate names for a spectrum's resolution (what the app and
-    /// `--lock` snap to) is the one the analyzer reads the sine on: the same FFT length as
-    /// the multi-resolution ladder's longest window and the same bin as its `snap_to_bin`.
-    #[test]
-    fn the_shared_bin_snap_agrees_with_the_analyzer() {
-        use ac2_core::harmonics::snap_to_bin;
-        use ac2_core::multires::MultiResLadder;
-        let freqs = [
-            f64::NAN,
-            -5.0,
-            0.0,
-            0.1,
-            19.9,
-            997.0,
-            1000.0,
-            12_345.678,
-            23_999.0,
-            95_999.0,
-            1e6,
-        ];
-        for fs in [8000.0, 44_100.0, 48_000.0, 88_200.0, 96_000.0, 192_000.0] {
-            let multi = SpecResolution::MULTI;
-            assert_eq!(
-                multi.sine_fft_len(fs),
-                MultiResLadder::longest_window(fs),
-                "{fs}"
-            );
-            let fixed = [3u32, 4, 5, 1024, 4096, 65_536, 1 << 20]
-                .map(|fft_len| SpecResolution::Fixed { fft_len });
-            for r in fixed.into_iter().chain([multi]) {
-                let n = r.sine_fft_len(fs);
-                if let SpecResolution::Fixed { fft_len } = r {
-                    assert_eq!(n, fft_len as usize);
-                }
-                for f in freqs {
-                    assert_eq!(
-                        r.nearest_bin(f, fs),
-                        snap_to_bin(f, fs, n),
-                        "{r:?} {f} {fs}"
-                    );
-                }
-            }
-        }
-    }
-
     /// A bin of the shortest FFT among several spectra is a bin of each of them, as the
     /// analyzer judges it: every length the daemon takes and the multi-resolution
     /// spectrum's longest window are powers of two, so the shorter's bins are among the
@@ -542,71 +487,6 @@ mod tests {
         }
     }
 
-    /// `--lock` puts the sine on a bin of the named spectrum (its one FFT, or the longest
-    /// of a multi-resolution spectrum) at the stream's rate, and refuses anything else.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn lock_moves_the_sine_onto_a_bin_of_a_spectrum() -> R {
-        use ac2_core::harmonics::is_on_bin;
-        use ac2_core::multires::MultiResLadder;
-        use ac2_proto::model::{BandFraction, MeasConfig, MeasScope, RtaConfig, SpectrumConfig};
-
-        let (_h, c) = daemon().await?;
-        let spectrum = |name: &str, resolution| MeasConfig {
-            scope: MeasScope::Session,
-            name: name.into(),
-            kind: MeasKind::Spectrum {
-                config: SpectrumConfig {
-                    resolution,
-                    ..SpectrumConfig::on_input(0)
-                },
-            },
-            stimulus: None,
-        };
-        for config in [
-            spectrum("fft", SpecResolution::Fixed { fft_len: 4096 }),
-            spectrum("multi", SpecResolution::MULTI),
-            MeasConfig {
-                scope: MeasScope::Session,
-                name: "rta".into(),
-                kind: MeasKind::Rta {
-                    config: RtaConfig::on_input(0, BandFraction::Third),
-                },
-                stimulus: None,
-            },
-        ] {
-            c.call(Command::MeasCreate { config }).await?;
-        }
-        let st = c.snapshot().await?.state;
-        let fs = rate(&st).ok_or("no stream")?;
-        let bin = f64::from(fs) / 4096.0;
-
-        let l = lock(&st, &MeasRef("fft".into()), 1000.0)?;
-        assert_eq!(
-            (l.meas.as_str(), l.fft_len, l.sample_rate),
-            ("fft", 4096, fs)
-        );
-        assert!(is_on_bin(l.freq, f64::from(fs), 4096), "{l:?}");
-        assert!((l.freq - 1000.0).abs() <= bin / 2.0, "{l:?}");
-        // Never DC: the lowest bin there is.
-        assert_eq!(lock(&st, &MeasRef("fft".into()), 0.1)?.freq, bin);
-
-        let l = lock(&st, &MeasRef("multi".into()), 1000.0)?;
-        let longest = MultiResLadder::longest_window(f64::from(fs));
-        assert_eq!(l.fft_len as usize, longest);
-        assert!(
-            longest > 4096 && is_on_bin(l.freq, f64::from(fs), longest),
-            "{l:?}"
-        );
-
-        let e = lock(&st, &MeasRef("rta".into()), 1000.0).expect_err("an RTA is no spectrum");
-        assert!(
-            matches!(&e, CliError::Usage(m) if m.contains("needs a spectrum measurement")),
-            "{e:?}"
-        );
-        assert!(lock(&st, &MeasRef("nothing".into()), 1000.0).is_err());
-        Ok(())
-    }
-
     #[tokio::test(flavor = "multi_thread")]
     async fn arm_enter_fires_quit_stops_and_releases() -> R {
         let (_h, c) = daemon().await?;
@@ -632,8 +512,10 @@ mod tests {
             tx.send(Input::Key(Key::Quit))?;
             R::Ok(())
         };
-        let (ran, drove) =
-            tokio::join!(foreground(&c, lease, settings, &mut out, (None, rx)), drive);
+        let (ran, drove) = tokio::join!(
+            foreground(&c, lease, settings, &[], &mut out, (None, rx)),
+            drive
+        );
         drove?;
         ran?;
         // Stopped, disarmed and released.
@@ -648,6 +530,119 @@ mod tests {
             .filter_map(|v| v["event"].as_str().map(str::to_owned))
             .collect();
         assert_eq!(events, ["armed", "firing", "stopped"]);
+        Ok(())
+    }
+
+    /// `gen sine` armed, fired and quit on `c`: what it printed.
+    async fn fire_sine(c: &Client, as_typed: bool, json: bool) -> R<String> {
+        let opts = GenOpts {
+            outputs: Channels(vec![0]),
+            level: LevelDbfs(Dbfs(-30.0)),
+            hp: None,
+            lp: None,
+            slope: SlopeArg::Db24,
+            force: false,
+        };
+        let cmd = GenCmd::Sine {
+            freq: ac2_scene::unit_text::Freq(ac2_proto::units::Hz(1000.0)),
+            as_typed,
+            opts,
+        };
+        let (settings, _) = settings(&cmd)?.ok_or("no settings")?;
+        let st = c.snapshot().await?.state;
+        let names: Vec<(MeasId, String)> = st
+            .measurements
+            .iter()
+            .map(|m| (m.id, m.config.name.clone()))
+            .collect();
+        let lease = c.acquire_lease(false, OnDrop::StopAndRelease).await?;
+        let (tx, rx) = mpsc::unbounded_channel();
+        let mut buf = Vec::new();
+        let mut out = Out::new(json, &mut buf);
+        let drive = async {
+            until("armed", || generator(c).is_some_and(|g| g.armed)).await?;
+            tx.send(Input::Key(Key::Enter))?;
+            until("firing", || generator(c).is_some_and(|g| g.firing)).await?;
+            tx.send(Input::Key(Key::Quit))?;
+            R::Ok(())
+        };
+        let (ran, drove) = tokio::join!(
+            foreground(c, lease, settings, &names, &mut out, (None, rx)),
+            drive
+        );
+        drove?;
+        ran?;
+        until("released", || {
+            generator(c).is_some_and(|g| g.owner.is_none())
+        })
+        .await?;
+        Ok(String::from_utf8(buf)?)
+    }
+
+    /// `gen sine` locks by default: the daemon plays it on the nearest bin of the running
+    /// spectrum, and the firing line says so; with no spectrum, or `--as-typed`, it plays
+    /// the frequency typed and says why.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_sine_fires_on_a_bin_unless_as_typed() -> R {
+        use ac2_proto::model::{MeasConfig, MeasKind, MeasScope, Played, SpectrumConfig};
+        let (_h, c) = daemon().await?;
+        let text = fire_sine(&c, false, false).await?;
+        assert!(
+            text.contains("FIRING sine 1000 Hz at −30.0 dBFS on out 1: 1000 Hz · no spectrum running, played as typed"),
+            "{text}"
+        );
+
+        let r = c
+            .call(Command::MeasCreate {
+                config: MeasConfig {
+                    scope: MeasScope::Session,
+                    name: "fft".into(),
+                    kind: MeasKind::Spectrum {
+                        config: SpectrumConfig {
+                            resolution: SpecResolution::Fixed { fft_len: 4096 },
+                            ..SpectrumConfig::on_input(0)
+                        },
+                    },
+                    stimulus: None,
+                },
+            })
+            .await?;
+        let id = expect_body!("meas.create", r, ReplyBody::Measurement(m) => m.id)?;
+        c.call(Command::MeasStart { meas: id }).await?;
+        let fs = c
+            .snapshot()
+            .await?
+            .state
+            .stream
+            .open
+            .ok_or("no stream")?
+            .sample_rate_hz;
+        let bin = (1000.0 * 4096.0 / f64::from(fs)).round() * f64::from(fs) / 4096.0;
+        let text = fire_sine(&c, false, true).await?;
+        let firing: serde_json::Value = text
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .find(|v| v["event"] == "firing")
+            .ok_or("no firing line")?;
+        let played: Played = serde_json::from_value(firing["played"].clone())?;
+        assert_eq!(
+            played,
+            Played {
+                freq: ac2_proto::units::Hz(bin),
+                bins_of: Some(4096)
+            }
+        );
+        let text = fire_sine(&c, false, false).await?;
+        assert!(
+            text.contains(&format!(
+                ": {} · on bin",
+                ac2_scene::format::freq_exact(bin)
+            )),
+            "{text}"
+        );
+
+        let text = fire_sine(&c, true, false).await?;
+        assert!(text.contains(": 1000 Hz · as typed"), "{text}");
         Ok(())
     }
 }

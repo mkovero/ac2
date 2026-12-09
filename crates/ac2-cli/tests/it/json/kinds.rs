@@ -101,7 +101,14 @@ async fn kinds_pairs_and_line_calibration_flow() -> R {
     // Line calibration: +4 dBu (1.228 V) with a tone reading −20 dBFS puts full scale at
     // +24 dBu; the daemon measured the level, the operator typed only the volts.
     let (_c, _lease) = f
-        .tone(Signal::Sine { freq: Hz(1000.0) }, -20.0, vec![0])
+        .tone(
+            Signal::Sine {
+                freq: Hz(1000.0),
+                on_bin: false,
+            },
+            -20.0,
+            vec![0],
+        )
         .await?;
     f.run_for(8.0).await?;
     let r = ac2(&f, &["cal", "line", "--channel", "3", "--volts", "1.228v"]).await?;

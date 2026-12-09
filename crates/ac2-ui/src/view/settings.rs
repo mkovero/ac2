@@ -352,16 +352,16 @@ fn io_page(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome, msg: &mut Op
 }
 
 /// The stimulus signal rows of the Audio I/O page: what the generator plays, a sine's
-/// frequency and its bin lock, each with its hint line.
+/// frequency (and the one played, while the bin lock moves it), each with its hint line.
 fn signal_section(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome, msg: &mut Option<Msg>) {
     use ac2_scene::stimulus as text;
     use text::SignalRow;
     let st = &app.state;
     let stim = &st.rig.stimulus;
-    let bins = st.sine_bins();
+    let played = st.sine_played();
     section(ui, text::SIGNAL_SECTION, crate::settings::THIS_APP, ch);
     for text::SignalRowText { row, title, value } in
-        text::signal_rows(stim.generator, stim.sine, bins)
+        text::signal_rows(stim.generator, stim.sine, played)
     {
         let focused = s.signal.focus == Some(row);
         let hint = row.settings_hint();

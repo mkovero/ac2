@@ -43,7 +43,10 @@ fn a_fired_sine_shows_the_harmonics_plate_until_it_stops() -> R {
     assert_eq!(plate(&d.st, p), None, "no sine, no plate");
     let cli = Cli::connect(daemon.endpoints())?;
     let lease = cli.lease(GeneratorSettings {
-        signal: Signal::Sine { freq: Hz(1500.0) },
+        signal: Signal::Sine {
+            freq: Hz(1500.0),
+            on_bin: false,
+        },
         level: Dbfs(-20.0),
         band: None,
         outputs: vec![0],
@@ -59,10 +62,10 @@ fn a_fired_sine_shows_the_harmonics_plate_until_it_stops() -> R {
     Ok(())
 }
 
-/// The app's own sine, with a spectrum running: the first Space asks the signal (`1k`,
-/// moved onto a bin of the spectrum, which 1 kHz is not at 48 kHz), then the level; Space
-/// and Enter then arm and fire. The generator plays the sine at the bin's frequency and
-/// the plate reads it *on bin*; Esc stops it and the plate goes.
+/// The app's own sine, with a spectrum running: the signal menu picks a sine at 1 kHz,
+/// its bin lock on, sent as typed; Space and Enter arm and fire. The daemon plays it on the
+/// bin of the spectrum (which 1 kHz is not at 48 kHz), the bar reads the bin's frequency
+/// and `on bin`, and the plate reads it *on bin*; Esc stops it and the plate goes.
 #[test]
 fn a_sine_chosen_at_the_first_arm_is_fired_on_a_bin_of_the_running_spectrum() -> R {
     use ac2_proto::model::{MeasKind, SpecResolution, nearest_bin};
@@ -107,23 +110,28 @@ fn a_sine_chosen_at_the_first_arm_is_fired_on_a_bin_of_the_running_spectrum() ->
     d.key("Enter");
     assert_eq!(d.st.overlay, Overlay::None);
     assert_eq!(d.st.rig.stimulus.phase, StimPhase::Idle);
-    let second = d.st.stim_bar().second.map(|(_, f)| (f.text, f.tip));
-    let (text, tip) = second.ok_or("no frequency field")?;
-    assert_eq!(text, ac2_scene::format::freq_exact(bin));
-    // Its hover says it was moved onto a bin of the running spectrum.
-    let note = format!(
-        "sine {} · on an FFT bin of the spectrum · ",
-        ac2_scene::format::freq_exact(bin)
-    );
-    assert!(tip.starts_with(&note), "{tip}");
+    let bar = d.st.stim_bar();
+    let text = bar
+        .second
+        .map(|(_, f)| f.text)
+        .ok_or("no frequency field")?;
+    assert_eq!(text, "1000 Hz");
+    assert_eq!(bar.lock.map(|l| l.text).as_deref(), Some("bin lock on"));
     d.arm()?;
     d.play()?;
-    d.until("the sine playing", |s| {
+    d.until("the sine played on the bin", |s| {
         s.daemon()
-            .and_then(|s| s.generator.settings.as_ref())
-            .map(|s| s.signal)
-            == Some(Signal::Sine { freq: Hz(bin) })
+            .and_then(|s| s.generator.played)
+            .is_some_and(|p| p.freq == Hz(bin) && p.bins_of == Some(n as u32))
     })?;
+    let bar = d.st.stim_bar();
+    let (text, tip) = bar.second.map(|(_, f)| (f.text, f.tip)).ok_or("no field")?;
+    assert_eq!(text, ac2_scene::format::freq_exact(bin));
+    assert!(
+        tip.starts_with("typed 1000 Hz; nearest bin of the "),
+        "{tip}"
+    );
+    assert_eq!(bar.lock.map(|l| l.text).as_deref(), Some("on bin"));
     // A new sine settles first: the plate keeps its rows, without values, meanwhile.
     d.until("the sine read on the plate", |s| {
         plate(s, p).is_some_and(|t| t.lines().any(|l| l.starts_with("H1  ") && l != "H1  —"))

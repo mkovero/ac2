@@ -34,6 +34,12 @@ impl AppState {
                 }
             }
             BarMsg::Type(f) => self.bar_type(f),
+            BarMsg::Lock => {
+                if matches!(self.overlay, Overlay::Bar(_)) {
+                    self.overlay = Overlay::None;
+                }
+                self.toggle_sine_lock(out);
+            }
             BarMsg::Menu(menu) => {
                 let open = matches!(self.overlay, Overlay::Bar(BarEdit::Menu { menu: m, .. }) if m == menu);
                 if open {
@@ -719,11 +725,15 @@ impl AppState {
             _ => None,
         };
         let elsewhere = st.live_elsewhere();
-        let own_sine = s.generator == SignalKind::Sine && st.rig.dynamics_run.plan.is_none();
-        let sine_note = (own_sine && mirrored.is_none()).then(|| {
-            let s = &st.rig.stimulus;
-            SignalChoice::of(s.generator, s.sine, s.period).chosen_text(st.sine_bins())
-        });
+        // A sine the generator plays or would: its lock, read from the daemon. A dynamics
+        // run's carrier is played as typed, its own.
+        let lock = match plays {
+            Plays::Generator {
+                signal: Signal::Sine { freq, on_bin },
+                ..
+            } if st.rig.dynamics_run.plan.is_none() => Some(st.sine_lock(freq, on_bin)),
+            _ => None,
+        };
         let rig = st.many_rigs().then(|| st.rig_name(st.active()));
         let stop_key = STOP_ANYWHERE.label();
         let labels = d.map(|d| d.outputs.as_slice()).unwrap_or_default();
@@ -750,7 +760,7 @@ impl AppState {
             sweep_idle,
             plan: st.rig.sweep.plan.is_some() || st.rig.dynamics_run.plan.is_some(),
             run_levels: st.rig.dynamics_run.plan.is_some(),
-            sine_note: sine_note.as_deref(),
+            lock: lock.as_ref(),
             typing,
             signal_key: &self.global_key(CommandId::StimulusSignal),
             level_key: &self.global_key(CommandId::StimulusLevel),

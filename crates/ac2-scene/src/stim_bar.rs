@@ -178,8 +178,10 @@ pub struct BarInputs<'a> {
     /// A dynamics run is set up: it plays its bursts at their own levels on its own
     /// outputs, so the level and outputs wait for it too.
     pub run_levels: bool,
-    /// A sine as it will be played: `sine 999.76 Hz · on an FFT bin of the spectrum`.
-    pub sine_note: Option<&'a str>,
+    /// A sine's frequency and bin lock as shown ([`crate::bin_lock::shown`]): its
+    /// frequency field reads the frequency played and the lock item beside it says how.
+    /// `None` when the bar shows no sine of the generator's own.
+    pub lock: Option<&'a crate::bin_lock::LockShown>,
     pub typing: Option<Typing<'a>>,
     /// The keys that open the signal menu and type the level, for the fields' tips.
     pub signal_key: &'a str,
@@ -229,6 +231,8 @@ pub struct StimBar {
     pub edge: Option<Tone>,
     pub signal: Field,
     pub second: Option<(Second, Field)>,
+    /// A sine's bin lock (`on bin`, `as typed`, …): a click turns it on or off.
+    pub lock: Option<Field>,
     pub level: Field,
     /// `max −10.0 dBFS`, dim beside the level.
     pub max: Option<String>,
@@ -471,8 +475,8 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
     let tip = |t: &'static str| if held { HELD_TIP } else { t };
     // A run set up plays its own signal: the signal and its second field wait for it.
     let free_signal = free && !i.plan;
-    let freq_tip = match i.sine_note {
-        Some(n) if !held => format!("{n} · {FREQ_TIP}"),
+    let freq_tip = match i.lock {
+        Some(l) if !held => format!("{} · {FREQ_TIP}", l.tip.lines().next().unwrap_or("")),
         _ => tip(FREQ_TIP).to_owned(),
     };
     let (signal, second) = match i.plays {
@@ -486,10 +490,11 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
                 BarField::Level,
             );
             let second = match signal {
-                Signal::Sine { freq } => Some((
+                Signal::Sine { freq, .. } => Some((
                     Second::Freq,
                     field(
-                        format::freq_exact(freq.0),
+                        i.lock
+                            .map_or_else(|| format::freq_exact(freq.0), |l| l.freq.clone()),
                         &freq_tip,
                         free_signal,
                         i.typing,
@@ -615,6 +620,25 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
         signal: Field {
             editable: free_signal && matches!(i.plays, Plays::Generator { .. }),
             ..signal
+        },
+        lock: match (i.plays, i.lock) {
+            (
+                Plays::Generator {
+                    signal: Signal::Sine { .. },
+                    ..
+                },
+                Some(l),
+            ) => Some(Field {
+                text: l.state.clone(),
+                tip: if held {
+                    HELD_TIP.to_owned()
+                } else {
+                    l.tip.clone()
+                },
+                editable: free_signal,
+                typing: None,
+            }),
+            _ => None,
         },
         second,
         level,

@@ -301,6 +301,8 @@ mod tests {
 
     fn generator(ceiling: f64, bound: f64, action: Option<GenAction>) -> Generator {
         Generator {
+            played: None,
+            bin_lock: Vec::new(),
             rev: ac2_proto::units::Rev(0),
             lease: None,
             owner: None,

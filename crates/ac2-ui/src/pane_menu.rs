@@ -87,7 +87,8 @@ pub fn place(c: CommandId) -> Option<(Group, Option<Family>)> {
         | C::ResolutionCoarser
         | C::ResolutionFiner
         | C::SplTimeWeighting
-        | C::SplWeighting => (Group::Measurement, None),
+        | C::SplWeighting
+        | C::SineLock => (Group::Measurement, None),
         C::Average | C::AverageComplex | C::AverageCoherence => {
             (Group::Measurement, Some(Family::Average))
         }

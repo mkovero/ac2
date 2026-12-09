@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::units::{ClientId, Dbfs, Hz, Rev, Samples, Seconds, WallNs};
+use crate::units::{ClientId, Dbfs, Hz, MeasId, Rev, Samples, Seconds, WallNs};
 
 /// Butterworth band-limit slope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -84,8 +84,12 @@ pub enum Signal {
     },
     /// Sine.
     Sine {
-        /// Frequency.
+        /// Frequency as typed.
         freq: Hz,
+        /// Played on the nearest bin of the running spectra's shared FFT
+        /// ([`Generator::played`]); `false`: played as typed, never moved. A sweep's own
+        /// sines ignore it.
+        on_bin: bool,
     },
     /// One exponential sine sweep.
     Ess {
@@ -124,8 +128,12 @@ pub enum StimSignal {
     },
     /// Sine.
     Sine {
-        /// Frequency.
+        /// Frequency as typed.
         freq: Hz,
+        /// Played on the nearest bin of the running spectra's shared FFT
+        /// ([`Generator::played`]); `false`: played as typed, never moved. A sweep's own
+        /// sines ignore it.
+        on_bin: bool,
     },
 }
 
@@ -136,7 +144,7 @@ impl StimSignal {
             Self::White => Signal::White,
             Self::Pink => Signal::Pink,
             Self::PeriodicPink { period } => Signal::PeriodicPink { period },
-            Self::Sine { freq } => Signal::Sine { freq },
+            Self::Sine { freq, on_bin } => Signal::Sine { freq, on_bin },
         }
     }
 
@@ -146,7 +154,7 @@ impl StimSignal {
             Signal::White => Self::White,
             Signal::Pink => Self::Pink,
             Signal::PeriodicPink { period } => Self::PeriodicPink { period },
-            Signal::Sine { freq } => Self::Sine { freq },
+            Signal::Sine { freq, on_bin } => Self::Sine { freq, on_bin },
             Signal::Ess { .. } => return None,
         })
     }
@@ -274,6 +282,80 @@ pub struct Generator {
     pub ceiling_bound: Dbfs,
     /// Last audited action.
     pub last_action: Option<GenAudit>,
+    /// The sine it fires as played: the typed frequency, or the bin the lock put it on.
+    /// `None` unless a sine fires.
+    pub played: Option<Played>,
+    /// Whether the bin lock applies to each running spectrum the firing sine is locked to
+    /// (every running spectrum whose own stimulus does not turn the lock off), by
+    /// measurement; empty unless a sine with `on_bin` fires.
+    pub bin_lock: Vec<SpectrumBinLock>,
+}
+
+/// The frequency a firing sine plays.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Played {
+    /// Frequency.
+    pub freq: Hz,
+    /// The FFT length whose nearest bin it is on: the shortest sine FFT
+    /// (`SpecResolution::sine_fft_len`) of the spectra in `bin_lock` the lock does not
+    /// exclude. `None`: played as typed (lock off, or no such spectrum).
+    pub bins_of: Option<u32>,
+}
+
+/// The bin lock as it stands for one running spectrum.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpectrumBinLock {
+    /// The spectrum measurement.
+    pub meas: MeasId,
+    /// Whether the sine is on its bins.
+    pub lock: BinLock,
+}
+
+/// Whether a sine put on a bin of the generator's clock is on a bin of a spectrum's input:
+/// only if both run on one clock, which the evidence shows, leaves open, or contradicts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
+pub enum BinLock {
+    /// One clock: a local input, and the drift measured on a span long enough to judge
+    /// shows none, or one callback carries both and no drift contradicts it.
+    Applies,
+    /// Not one clock: the spectrum is left out of the FFT the sine is put on, and reads it
+    /// between bins.
+    DoesNotApply {
+        /// Why.
+        why: LockOff,
+    },
+    /// No evidence either way; the spectrum still counts for the FFT.
+    CantTell {
+        /// Why.
+        why: LockUnknown,
+    },
+}
+
+/// Why the bin lock does not apply to a spectrum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LockOff {
+    /// The drift between output and input says another clock.
+    OtherClock,
+    /// An input of another rig: its rate agrees with this one only within its servo's
+    /// bound.
+    RemoteInput,
+    /// The fitted frequency is off the bin the sine was put on by more than the fit's own
+    /// uncertainty: whatever the clocks claim, they differ. Kept until the sine fires anew.
+    FitOffBin,
+}
+
+/// Why it cannot be told whether the bin lock applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LockUnknown {
+    /// Output and input are not in one callback and no loopback measures their drift.
+    NoLoopback,
+    /// The drift is measured, but over a span still too short to judge.
+    DriftSpanShort,
 }
 
 /// Why the max level in force is not in the rig settings file, and what a restart takes.

@@ -27,6 +27,8 @@ pub(super) fn gen_lease() -> Option<Rev> {
 /// The generator of this client's lease as a reply has it, stamped now.
 pub(super) fn gen_reply(settings: Option<GeneratorSettings>, firing: bool) -> Box<Generator> {
     Box::new(Generator {
+        played: None,
+        bin_lock: Vec::new(),
         rev: gen_rev(),
         lease: gen_lease(),
         owner: Some(ClientId("c1".into())),
@@ -67,7 +69,9 @@ pub(super) fn stamp(before: &Generator, s: &mut State) {
         && before.lease == g.lease
         && before.armed == g.armed
         && before.firing == g.firing
-        && before.settings == g.settings;
+        && before.settings == g.settings
+        && before.played == g.played
+        && before.bin_lock == g.bin_lock;
     if !same {
         g.rev = gen_rev();
     }

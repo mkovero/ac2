@@ -133,7 +133,23 @@ impl Steps {
 
 /// The steps this build reads with: from [`FLOOR`], the session format version the hosts
 /// last ran.
-pub static STEPS: Steps = Steps::new(FLOOR, &[]);
+pub static STEPS: Steps = Steps::new(
+    FLOOR,
+    &[Step {
+        from: 54,
+        apply: sines_locked_of_54,
+    }],
+);
+
+/// 54 → 55: a measurement's sine carries its bin lock. Format 54 kept the lock per rig in
+/// the app's settings, on unless turned off, so every stored sine takes it on: a sine the
+/// operator played as typed is played on a bin until the lock is turned off on it.
+fn sines_locked_of_54(m: &mut Map<String, Value>) -> Result<(), String> {
+    if let Some(v) = m.get_mut("measurements") {
+        sines_without_lock(v);
+    }
+    Ok(())
+}
 
 /// No step: this build's version only. For a reader whose file this build wrote itself.
 pub static THIS_VERSION: Steps = Steps::new(VERSION, &[]);
@@ -291,6 +307,31 @@ pub fn panes_of_format_51(d: &mut Value, notes: &mut Vec<String>) {
         Value::Array(a) => {
             for v in a {
                 panes_of_format_51(v, notes);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A sine of format 54 and before had no `on_bin`; this version's sine carries the bin
+/// lock, which the app kept on by default. Every sine signal (`type: sine` with a `freq`)
+/// without one, wherever it sits in `v`, takes it on.
+pub fn sines_without_lock(v: &mut Value) {
+    match v {
+        Value::Object(m) => {
+            if m.get("type").and_then(Value::as_str) == Some("sine")
+                && m.contains_key("freq")
+                && !m.contains_key("on_bin")
+            {
+                m.insert("on_bin".into(), Value::Bool(true));
+            }
+            for v in m.values_mut() {
+                sines_without_lock(v);
+            }
+        }
+        Value::Array(a) => {
+            for v in a {
+                sines_without_lock(v);
             }
         }
         _ => {}

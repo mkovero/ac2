@@ -144,7 +144,10 @@ fn a_stored_level_above_the_max_refuses_the_arm() {
 fn a_stored_sine_past_half_the_rate_refuses_the_arm() {
     let mut t = T::new();
     let st = MeasStimulus {
-        signal: StimSignal::Sine { freq: Hz(30_000.0) },
+        signal: StimSignal::Sine {
+            freq: Hz(30_000.0),
+            on_bin: false,
+        },
         ..pink(-30.0, &[0])
     };
     keeps(&mut t, 1, Some(st));

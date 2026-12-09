@@ -6,13 +6,15 @@
 //! level = -32.0
 //! signal = "sine"
 //! sine_hz = 997.0
-//! on_bin = false
 //! period = 65536
 //! highpass_hz = 100.0
 //! lowpass_hz = 10000.0
 //! ```
 //!
-//! Each field is optional: one missing (or out of range) takes the rig's default.
+//! Each field is optional: one missing (or out of range) takes the rig's default. A sine's
+//! bin lock is not kept here: it is stored with the measurement it is played for, and the
+//! rig's own sine starts with it on. An `on_bin` an older app wrote is ignored with the
+//! rest of the table read.
 
 use std::collections::BTreeMap;
 
@@ -63,8 +65,6 @@ pub(super) struct StimFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sine_hz: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    on_bin: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     period: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     highpass_hz: Option<f64>,
@@ -90,7 +90,7 @@ impl StimFile {
             },
             sine: SineSetting {
                 freq: hz(self.sine_hz).unwrap_or(d.sine.freq),
-                on_bin: self.on_bin.unwrap_or(d.sine.on_bin),
+                on_bin: d.sine.on_bin,
             },
             period: self
                 .period
@@ -114,7 +114,6 @@ impl StimFile {
                 SignalKind::Sine => SignalFile::Sine,
             }),
             sine_hz: Some(p.sine.freq.0),
-            on_bin: Some(p.sine.on_bin),
             period: Some(p.period),
             highpass_hz: p.band.and_then(|b| b.highpass).map(|h| h.0),
             lowpass_hz: p.band.and_then(|b| b.lowpass).map(|h| h.0),
@@ -151,7 +150,7 @@ mod tests {
             signal: SignalKind::Sine,
             sine: SineSetting {
                 freq: Hz(997.0),
-                on_bin: false,
+                on_bin: true,
             },
             period: 1 << 14,
             band: Some(BandLimit {
@@ -177,5 +176,40 @@ mod tests {
         assert_eq!(got.level, StimPrefs::default().level);
         assert_eq!(got.period, DEFAULT_PERIOD);
         assert_eq!(got.band, None);
+    }
+
+    /// A table an older app wrote with the sine's bin lock in it loads whole: the lock is
+    /// dropped (the measurement keeps it now), the rest of the table and of the file kept,
+    /// and the next save leaves it out.
+    #[test]
+    fn an_old_bin_lock_in_the_file_is_dropped_with_the_rest_kept() {
+        use super::super::{RememberedRig, RigAddr};
+        let mut p = UiPrefs::default();
+        let rig = RigId(0xfa4e);
+        p.rigs = vec![RememberedRig {
+            id: rig,
+            name: "pupu".into(),
+            addr: RigAddr::Local,
+        }];
+        p.stimulus.insert(
+            rig,
+            StimPrefs {
+                level: Dbfs(-32.0),
+                signal: SignalKind::Sine,
+                sine: SineSetting {
+                    freq: Hz(997.0),
+                    on_bin: true,
+                },
+                ..StimPrefs::default()
+            },
+        );
+        let text = p.to_toml().replace(
+            "[stimulus.000000000000fa4e]\n",
+            "[stimulus.000000000000fa4e]\non_bin = false\n",
+        );
+        assert!(text.contains("on_bin = false"), "{text}");
+        let read = UiPrefs::from_toml(&text).expect("loads whole");
+        assert_eq!(read, p);
+        assert!(!read.to_toml().contains("on_bin"));
     }
 }

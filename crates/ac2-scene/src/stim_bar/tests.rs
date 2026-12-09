@@ -37,7 +37,7 @@ fn at(state: StimState) -> BarInputs<'static> {
         sweep_idle: false,
         plan: false,
         run_levels: false,
-        sine_note: None,
+        lock: None,
         signal_key: "0",
         level_key: "L",
         source: BarSource::Rig,
@@ -52,6 +52,7 @@ fn line(b: &StimBar) -> String {
     v.push(b.badge.clone());
     v.push(b.signal.text.clone());
     v.extend(b.second.as_ref().map(|(_, f)| f.text.clone()));
+    v.extend(b.lock.as_ref().map(|f| f.text.clone()));
     v.push(b.level.text.clone());
     v.extend(b.max.clone());
     v.push(b.outputs.text.clone());
@@ -112,6 +113,7 @@ fn a_firing_sine_is_red_with_its_frequency_and_time() {
     i.plays = Plays::Generator {
         signal: Signal::Sine {
             freq: Hz(999.755_859_375),
+            on_bin: false,
         },
         band: None,
     };
@@ -340,7 +342,10 @@ fn a_narrow_bar_drops_hint_then_names_then_band() {
     );
     // A sine's frequency never drops.
     i.plays = Plays::Generator {
-        signal: Signal::Sine { freq: Hz(1000.0) },
+        signal: Signal::Sine {
+            freq: Hz(1000.0),
+            on_bin: false,
+        },
         band: None,
     };
     assert!(bar(&i).narrowed(3).second.is_some());
@@ -399,7 +404,10 @@ fn a_run_set_up_locks_the_signal() {
     let mut i = at(StimState::Armed);
     i.plan = true;
     i.plays = Plays::Generator {
-        signal: Signal::Sine { freq: Hz(1000.0) },
+        signal: Signal::Sine {
+            freq: Hz(1000.0),
+            on_bin: false,
+        },
         band: None,
     };
     let b = bar(&i);
@@ -421,20 +429,47 @@ fn a_dynamics_run_set_up_locks_the_level_and_outputs() {
     assert_eq!(b.outputs.tip, Locked::Bursts.text());
 }
 
-/// The sine's hover says what is played and why: on a bin, or as typed.
+/// The sine reads the frequency played, its lock beside it, and its hover what was typed.
 #[test]
 fn the_sine_says_how_it_is_played() {
-    let mut i = at(StimState::Off);
+    use ac2_proto::model::{BinLock, Played};
+    let mut i = at(StimState::Firing);
     i.plays = Plays::Generator {
-        signal: Signal::Sine { freq: Hz(999.76) },
+        signal: Signal::Sine {
+            freq: Hz(1000.0),
+            on_bin: true,
+        },
         band: None,
     };
-    i.sine_note = Some("sine 999.76 Hz · on an FFT bin of the spectrum");
-    let tip = bar(&i).second.map(|(_, f)| f.tip).unwrap_or_default();
+    let locks = [("Spectrum".to_owned(), BinLock::Applies)];
+    let fired = crate::bin_lock::Fired {
+        played: Played {
+            freq: Hz(1000.48828125),
+            bins_of: Some(65_536),
+        },
+        locks: &locks,
+        fs: Some(96_000),
+    };
+    let shown = crate::bin_lock::shown(Hz(1000.0), true, Some(&fired));
+    i.lock = Some(&shown);
+    let b = bar(&i);
+    let (_, freq) = b.second.clone().expect("a sine's frequency");
+    assert_eq!(freq.text, "1000.49 Hz");
     assert!(
-        tip.starts_with("sine 999.76 Hz · on an FFT bin of the spectrum · "),
-        "{tip}"
+        freq.tip
+            .starts_with("typed 1000 Hz; nearest bin of the 65536 pt FFT at 96 kHz · "),
+        "{}",
+        freq.tip
     );
+    let lock = b.lock.expect("a sine's lock");
+    assert_eq!(lock.text, "on bin");
+    assert!(lock.editable);
+    // Noise has no lock to show.
+    i.plays = Plays::Generator {
+        signal: Signal::Pink,
+        band: None,
+    };
+    assert_eq!(bar(&i).lock, None);
 }
 
 #[test]
@@ -533,7 +568,14 @@ fn the_menus_list_every_signal_and_output() {
 #[test]
 fn the_toasts_that_stay() {
     assert_eq!(
-        plays(&Signal::Sine { freq: Hz(1000.0) }, Dbfs(-14.0), "out 1"),
+        plays(
+            &Signal::Sine {
+                freq: Hz(1000.0),
+                on_bin: false
+            },
+            Dbfs(-14.0),
+            "out 1"
+        ),
         "sine 1000 Hz −14.0 dBFS → out 1"
     );
     assert_eq!(

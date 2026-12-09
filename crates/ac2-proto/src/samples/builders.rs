@@ -590,7 +590,14 @@ pub(super) fn generator() -> Generator {
         owner_local: false,
         armed: true,
         firing: true,
-        settings: Some(settings()),
+        settings: Some(GeneratorSettings {
+            signal: Signal::Sine {
+                freq: Hz(1000.0),
+                on_bin: true,
+            },
+            band: None,
+            ..settings()
+        }),
         ceiling: Dbfs(-6.0),
         ceiling_not_stored: None,
         ceiling_bound: Dbfs(-3.0),
@@ -599,6 +606,28 @@ pub(super) fn generator() -> Generator {
             client: Some(ClientId("alice".into())),
             at: WallNs(1_790_000_000_000_000_000),
         }),
+        played: Some(Played {
+            freq: Hz(1000.48828125),
+            bins_of: Some(65_536),
+        }),
+        bin_lock: vec![
+            SpectrumBinLock {
+                meas: MeasId(3),
+                lock: BinLock::Applies,
+            },
+            SpectrumBinLock {
+                meas: MeasId(4),
+                lock: BinLock::CantTell {
+                    why: LockUnknown::DriftSpanShort,
+                },
+            },
+            SpectrumBinLock {
+                meas: MeasId(5),
+                lock: BinLock::DoesNotApply {
+                    why: LockOff::RemoteInput,
+                },
+            },
+        ],
     }
 }
 

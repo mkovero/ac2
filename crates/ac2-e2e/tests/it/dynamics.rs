@@ -95,7 +95,12 @@ fn run(d: &mut Driver, rests_from_first: bool) -> R {
             && s.daemon().is_some_and(|x| {
                 x.generator.armed
                     && x.generator.settings.as_ref().is_some_and(|g| {
-                        g.signal == Signal::Sine { freq: Hz(1000.0) } && g.level == Dbfs(-20.0)
+                        g.signal
+                            == Signal::Sine {
+                                freq: Hz(1000.0),
+                                on_bin: false,
+                            }
+                            && g.level == Dbfs(-20.0)
                     })
             })
     })?;

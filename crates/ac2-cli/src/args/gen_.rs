@@ -4,8 +4,6 @@ use clap::{Args, Subcommand, ValueEnum};
 
 use ac2_scene::unit_text::{Channels, Freq, LevelDbfs, SampleCount};
 
-use super::MeasRef;
-
 /// `gen …`.
 #[derive(Debug, Subcommand)]
 pub enum GenCmd {
@@ -27,12 +25,12 @@ pub enum GenCmd {
         /// Frequency, e.g. `1khz`.
         #[arg(long)]
         freq: Freq,
-        /// Move the frequency to the nearest FFT bin of this spectrum measurement (name or
-        /// id), at the open stream's sample rate: on a bin the spectrum reads the sine
-        /// and its harmonics with no window leakage. A multi-resolution spectrum's
-        /// longest FFT counts.
-        #[arg(long, value_name = "MEAS")]
-        lock: Option<MeasRef>,
+        /// Play the frequency as typed. Without it the daemon plays the sine on the nearest
+        /// FFT bin of the running spectra (the shortest FFT among them, whose bins are bins
+        /// of every longer one), where no window leaks it into their THD+N, and moves it
+        /// while it fires as spectra start and stop.
+        #[arg(long)]
+        as_typed: bool,
         /// Common options.
         #[command(flatten)]
         opts: GenOpts,

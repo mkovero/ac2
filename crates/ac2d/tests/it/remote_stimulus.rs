@@ -26,7 +26,10 @@ const LEVEL: f64 = -20.0;
 
 fn tone(outputs: Vec<u16>) -> GeneratorSettings {
     GeneratorSettings {
-        signal: Signal::Sine { freq: Hz(1000.0) },
+        signal: Signal::Sine {
+            freq: Hz(1000.0),
+            on_bin: false,
+        },
         level: Dbfs(LEVEL),
         band: None,
         outputs,

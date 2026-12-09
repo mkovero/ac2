@@ -111,7 +111,10 @@ fn tone(c: &mut Client) -> LeaseToken {
     c.arm_fire(
         lease.lease_token,
         GeneratorSettings {
-            signal: Signal::Sine { freq: Hz(1000.0) },
+            signal: Signal::Sine {
+                freq: Hz(1000.0),
+                on_bin: false,
+            },
             level: Dbfs(-12.0),
             band: None,
             outputs: vec![0],

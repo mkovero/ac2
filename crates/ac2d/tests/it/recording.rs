@@ -467,6 +467,7 @@ fn replayed_rta_reads_a_steady_tone_alike() {
         GeneratorSettings {
             signal: Signal::Sine {
                 freq: ac2_proto::units::Hz(1000.0),
+                on_bin: false,
             },
             level: Dbfs(-20.0),
             band: None,

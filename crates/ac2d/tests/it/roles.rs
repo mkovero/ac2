@@ -99,7 +99,10 @@ fn generator(c: &mut Client) -> Generator {
 
 fn tone() -> GeneratorSettings {
     GeneratorSettings {
-        signal: Signal::Sine { freq: Hz(1000.0) },
+        signal: Signal::Sine {
+            freq: Hz(1000.0),
+            on_bin: false,
+        },
         level: Dbfs(-20.0),
         band: None,
         outputs: vec![0],

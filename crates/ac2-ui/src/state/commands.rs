@@ -369,6 +369,7 @@ impl AppState {
             | C::StimulusLevel
             | C::StimulusSignal
             | C::StimulusOutputs
+            | C::SineLock
                 if self.stage_view() => {}
             C::LevelUp => self.step_level_unlocked(1.0, out),
             C::LevelDown => self.step_level_unlocked(-1.0, out),
@@ -377,6 +378,7 @@ impl AppState {
             C::StimulusLevel => self.bar_type(ac2_scene::stim_bar::BarField::Level),
             C::StimulusSignal => self.bar_menu(ac2_scene::stim_bar::BarMenu::Signal),
             C::StimulusOutputs => self.bar_menu(ac2_scene::stim_bar::BarMenu::Outputs),
+            C::SineLock => self.toggle_sine_lock(out),
             C::Settings => {
                 let page = self.settings_page_last;
                 self.open_settings(page, out);

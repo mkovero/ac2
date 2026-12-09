@@ -297,7 +297,10 @@ fn spectrum_live_columns_are_the_captured_bins_maxima() {
     r.c.arm_fire(
         r.tok,
         GeneratorSettings {
-            signal: Signal::Sine { freq: Hz(1234.5) },
+            signal: Signal::Sine {
+                freq: Hz(1234.5),
+                on_bin: false,
+            },
             level: Dbfs(-20.0),
             band: None,
             outputs: vec![0],

@@ -68,8 +68,6 @@ fn audio_io_stimulus_signal_rows() {
             .settings()
             .is_some_and(|s| s.signal.focus == Some(SignalRow::Frequency))
     });
-    let st = &h.state().state;
-    assert!(st.sine_bins().is_some(), "the rig's spectrum is running");
     h.state_mut().state.toasts.list.clear();
     h.step();
     snapshot(&mut h, "settings_stimulus_signal");
@@ -97,7 +95,10 @@ fn stimulus_bar(firing: bool, name: &str) {
     let rig = Rig::start();
     rig.set_generator(
         GeneratorSettings {
-            signal: Signal::Sine { freq: Hz(997.0) },
+            signal: Signal::Sine {
+                freq: Hz(997.0),
+                on_bin: false,
+            },
             level: Dbfs(-20.0),
             band: None,
             outputs: vec![0],

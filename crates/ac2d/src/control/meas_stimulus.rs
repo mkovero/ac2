@@ -52,7 +52,7 @@ pub(super) fn check_static(c: &MeasConfig) -> Result<(), ProtoError> {
         .flat_map(|b| [b.highpass, b.lowpass])
         .flatten();
     let freqs = corners.chain(match s.signal {
-        StimSignal::Sine { freq } => Some(freq),
+        StimSignal::Sine { freq, .. } => Some(freq),
         _ => None,
     });
     for f in freqs {

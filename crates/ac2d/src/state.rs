@@ -55,6 +55,8 @@ impl Store {
                     ceiling_not_stored: None,
                     ceiling_bound,
                     last_action: None,
+                    played: None,
+                    bin_lock: Vec::new(),
                 },
                 calibrations: Vec::new(),
                 line_calibrations: Vec::new(),
@@ -253,9 +255,10 @@ impl Store {
 }
 
 /// Stamps a generator commit at `rev`: its `rev` moves only when what it plays or may play
-/// (owner, lease, armed, firing, settings) changes, so an audit or a ceiling alone leaves it;
-/// a holder without a lease id is a new lease, named by this commit's rev; no holder, no
-/// lease. Stamped here so no command path can set either.
+/// (owner, lease, armed, firing, settings, the frequency played and its bin lock) changes,
+/// so an audit or a ceiling alone leaves it; a holder without a lease id is a new lease,
+/// named by this commit's rev; no holder, no lease. Stamped here so no command path can
+/// set either.
 fn stamp_generator(stored: &Generator, g: &mut Generator, rev: Rev) {
     if g.owner.is_none() {
         g.lease = None;
@@ -266,7 +269,9 @@ fn stamp_generator(stored: &Generator, g: &mut Generator, rev: Rev) {
         && stored.lease == g.lease
         && stored.armed == g.armed
         && stored.firing == g.firing
-        && stored.settings == g.settings;
+        && stored.settings == g.settings
+        && stored.played == g.played
+        && stored.bin_lock == g.bin_lock;
     g.rev = if same { stored.rev } else { rev };
 }
 

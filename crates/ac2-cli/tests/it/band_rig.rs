@@ -37,7 +37,10 @@ async fn watch_last(ep: &Endpoints, secs: &str) -> Value {
 async fn tone(lease: &ac2_client::StimulusLease, hz: f64) {
     lease
         .arm(GeneratorSettings {
-            signal: Signal::Sine { freq: Hz(hz) },
+            signal: Signal::Sine {
+                freq: Hz(hz),
+                on_bin: false,
+            },
             level: Dbfs(-20.0),
             band: None,
             outputs: vec![0],

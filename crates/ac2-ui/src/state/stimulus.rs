@@ -15,46 +15,13 @@ impl AppState {
         Ok(())
     }
 
-    /// The open stream's sample rate, when one is open.
-    fn stream_rate(&self) -> Option<u32> {
-        self.daemon()
-            .and_then(|s| s.stream.open.as_ref())
-            .map(|o| o.sample_rate_hz)
-    }
-
-    /// A sine typed at or past half the open stream's rate: no bin the stream carries is
-    /// near it, so moving it onto one would play a frequency nobody chose.
-    pub(super) fn sine_past_rate(&self) -> bool {
-        let s = &self.rig.stimulus;
-        s.generator == SignalKind::Sine
-            && self
-                .stream_rate()
-                .is_some_and(|r| s.sine.freq.0 >= f64::from(r) / 2.0)
-    }
-
-    /// The FFT whose bins a sine goes onto, with the sample rate: the shortest FFT a
-    /// running spectrum measurement of this rig reads a sine on, whose bins are bins of
-    /// every longer one too. `None` with no spectrum running or no audio I/O open.
-    pub fn sine_bins(&self) -> Option<(usize, f64)> {
-        let fs = f64::from(self.stream_rate()?);
-        let all = self.measurements();
-        let running = all
-            .iter()
-            .filter(|m| m.running)
-            .filter_map(|m| match &m.config.kind {
-                MeasKind::Spectrum { config } => Some(config.resolution),
-                _ => None,
-            });
-        ac2_proto::model::SpecResolution::shared_sine_fft_len(running, fs).map(|n| (n, fs))
-    }
-
-    /// The generator's signal as it is or would be sent: the choice, a sine set to be on
-    /// a bin moved there.
+    /// The generator's signal as it is or would be sent: the choice, a sine as typed with
+    /// its lock (the daemon resolves the bin).
     pub fn generator_signal(&self) -> Signal {
-        self.rig.stimulus.choice().played(self.sine_bins())
+        self.rig.stimulus.choice().signal()
     }
 
-    /// Makes the stimulus' signal the generator's as it resolves now, unless a sweep is
+    /// Makes the stimulus' signal the generator's as chosen now, unless a sweep is
     /// set up (which keeps its own). `true` when that changed it.
     pub(super) fn sync_generator_signal(&mut self) -> bool {
         if self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some() {

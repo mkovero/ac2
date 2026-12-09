@@ -235,6 +235,7 @@ impl Control {
         // The train is no level-controlled generator: a later fire builds its own source.
         self.out.level = None;
         self.out.source = None;
+        self.out.tone_ctl = None;
         self.out.generation = Some(generation);
         #[cfg(feature = "fault-injection")]
         self.overtake_fault();

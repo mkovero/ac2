@@ -435,9 +435,14 @@ impl Drop for ReadOnly {
 
 /// One less than the `version` of the JSON file at `p`, written back; the version it had.
 fn older(p: &Path) -> u64 {
+    at_version(p, |v| v - 1)
+}
+
+/// Writes the file's `version` as `to` gives it from the current one; returns the current.
+fn at_version(p: &Path, to: impl FnOnce(u64) -> u64) -> u64 {
     let mut j: serde_json::Value = serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap();
     let v = j["version"].as_u64().unwrap();
-    j["version"] = serde_json::json!(v - 1);
+    j["version"] = serde_json::json!(to(v));
     std::fs::write(p, serde_json::to_vec(&j).unwrap()).unwrap();
     v
 }
@@ -458,7 +463,8 @@ async fn an_expected_format_left_in_place_is_named() {
     assert_eq!(code, 0, "{text}");
     h.shutdown();
     let cal = older(&dirs.config.join("calibrations.json")).to_string();
-    let session = older(&dirs.data.join("autosave/session.json")).to_string();
+    // A session one format back may be one the daemon upgrades; format 1 it never reads.
+    let session = at_version(&dirs.data.join("autosave/session.json"), |_| 1).to_string();
     let rig_logs = older(&dirs.data.join("rig-logs/logs.json")).to_string();
     let (Some(_config), Some(_data)) = (ReadOnly::new(&dirs.config), ReadOnly::new(&dirs.data))
     else {

@@ -240,7 +240,10 @@ fn slow_a_line_calibration_measures_the_tone_and_lands_in_the_list() {
     c.arm_fire(
         lease.lease_token,
         GeneratorSettings {
-            signal: Signal::Sine { freq: Hz(1000.0) },
+            signal: Signal::Sine {
+                freq: Hz(1000.0),
+                on_bin: false,
+            },
             level: Dbfs(level),
             band: None,
             outputs: vec![0],

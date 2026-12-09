@@ -133,7 +133,10 @@ impl Prog {
         self.c.sound(
             self.lease,
             GeneratorSettings {
-                signal: Signal::Sine { freq: Hz(1000.0) },
+                signal: Signal::Sine {
+                    freq: Hz(1000.0),
+                    on_bin: false,
+                },
                 level: Dbfs(db),
                 band: None,
                 outputs: vec![0, 1],

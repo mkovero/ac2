@@ -198,6 +198,7 @@ fn every_hover_is_short() {
             plays: Plays::Generator {
                 signal: ac2_proto::model::Signal::Sine {
                     freq: ac2_proto::units::Hz(999.76),
+                    on_bin: false,
                 },
                 band: None,
             },
@@ -220,7 +221,7 @@ fn every_hover_is_short() {
             sweep_idle: false,
             plan: false,
             run_levels: false,
-            sine_note: None,
+            lock: None,
             signal_key: "0",
             level_key: "L",
             source: crate::stim_bar::BarSource::Rig,

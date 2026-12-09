@@ -116,7 +116,10 @@ fn a_stimulus_is_checked_when_set() {
         ),
         (
             MeasStimulus {
-                signal: StimSignal::Sine { freq: Hz(30_000.0) },
+                signal: StimSignal::Sine {
+                    freq: Hz(30_000.0),
+                    on_bin: false,
+                },
                 ..pink(-30.0)
             },
             ErrorCode::Invalid,
@@ -124,7 +127,10 @@ fn a_stimulus_is_checked_when_set() {
         ),
         (
             MeasStimulus {
-                signal: StimSignal::Sine { freq: Hz(1000.0) },
+                signal: StimSignal::Sine {
+                    freq: Hz(1000.0),
+                    on_bin: false,
+                },
                 band: Some(BandLimit {
                     highpass: Some(Hz(100.0)),
                     lowpass: None,

@@ -79,6 +79,15 @@ impl CommandId {
                 "harmonics",
             ],
             C::StimulusOutputs => &["channels", "routing", "generator"],
+            C::SineLock => &[
+                "bin",
+                "on bin",
+                "as typed",
+                "sine",
+                "thd",
+                "leakage",
+                "generator",
+            ],
             C::StimulusTakeOver => &["generator"],
             C::FocusPane1
             | C::FocusPane2

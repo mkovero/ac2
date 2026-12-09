@@ -198,6 +198,7 @@ impl AppState {
         self.rig.sweep.plan = None;
         self.rig.stimulus.signal = ac2_proto::model::Signal::Sine {
             freq: config.carrier,
+            on_bin: false,
         };
         self.borrow_stimulus(Dbfs(top), config.outputs.clone());
         let from_name = rests_from.and_then(|t| {

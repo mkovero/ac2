@@ -20,7 +20,7 @@ use crate::conv;
 use crate::stimulus::{CoreSource, controlled_level};
 use crate::util::{internal, invalid, perr_detail, random_u64, random_u128, refused, wall_ns};
 
-use super::{Control, Lease, SourceKey, gen_err, lease_required};
+use super::{Control, Lease, SourceKey, bin_lock, gen_err, lease_required};
 use crate::route::Peer;
 
 /// A client as the audit names it: its id and the pair it came in on, since a network
@@ -54,12 +54,36 @@ pub(super) fn start_output(
     Ok(starts)
 }
 
-/// The frequency (Hz) of the sine the generator is firing; `None` when it is silent or
-/// plays anything else (noise, a sweep).
+/// The frequency (Hz) the generator's firing sine plays: the bin the lock put it on, or
+/// as typed; `None` when it is silent or plays anything else (noise, a sweep).
 pub(super) fn firing_sine(g: &Generator) -> Option<f64> {
     match g.settings.as_ref().filter(|_| g.firing)?.signal {
-        Signal::Sine { freq } => Some(freq.0),
+        Signal::Sine { .. } => g.played.map(|p| p.freq.0),
         Signal::White | Signal::Pink | Signal::PeriodicPink { .. } | Signal::Ess { .. } => None,
+    }
+}
+
+/// What tells two sources apart: a sine's lock is not one of them, since the lock only
+/// moves its frequency, which the playing source follows in place.
+fn source_key(st: &GeneratorSettings) -> SourceKey {
+    let signal = match st.signal {
+        Signal::Sine { freq, .. } => Signal::Sine {
+            freq,
+            on_bin: false,
+        },
+        s => s,
+    };
+    SourceKey {
+        signal,
+        band: st.band,
+    }
+}
+
+/// `signal`, a sine, at the frequency the lock plays it at.
+fn at_played(signal: CoreSignal, played: Option<ac2_proto::model::Played>) -> CoreSignal {
+    match (signal, played) {
+        (CoreSignal::Sine { .. }, Some(p)) => CoreSignal::Sine { freq_hz: p.freq.0 },
+        (s, _) => s,
     }
 }
 
@@ -151,6 +175,7 @@ impl Control {
         }
         self.out.level = None;
         self.out.source = None;
+        self.out.tone_ctl = None;
         self.out.generation = None;
     }
 
@@ -447,10 +472,7 @@ impl Control {
                 "a loopback detection is playing its burst; fire once it is done",
             ));
         }
-        let key = SourceKey {
-            signal: st.signal,
-            band: st.band,
-        };
+        let key = source_key(st);
         let admits = |crest: f64| {
             if self
                 .s
@@ -497,6 +519,7 @@ impl Control {
             Ready::Source(g, key) => {
                 let crest = g.crest_factor();
                 let lc = g.level_control();
+                let tone = g.tone_control();
                 let level = controlled_level(&g, st.level.0, self.s.ceiling_dbfs);
                 // A fresh generation: the slot plays it only once this fire is taken, and
                 // the old source fades out first.
@@ -505,6 +528,7 @@ impl Control {
                     .set_source(Slot::FIRST, Box::new(CoreSource(*g)), level)
                     .map_err(|e| internal(e.to_string()))?;
                 self.out.level = Some((lc, crest));
+                self.out.tone_ctl = tone;
                 self.out.source = Some(key);
                 self.out.generation = Some(generation);
                 match start_output(&mut rt.gen_handle, generation, deadline) {
@@ -578,6 +602,10 @@ impl Control {
         };
         let signal = self.check_settings(&settings)?;
         self.check_no_run()?;
+        // A fire trusts the clocks anew: what a fit showed of the last one is forgotten.
+        self.out.lock_off.clear();
+        let played = bin_lock::resolve(self.store.state(), &settings, &self.out.lock_off).0;
+        let signal = at_played(signal, played);
         let deadline = self.refresh_deadline();
         // Armed with no stream open, the routes were never set: a stream opened since
         // carries the generator on no output until they are.
@@ -615,7 +643,8 @@ impl Control {
         // Every refusal before a route moves: a refused change leaves the playing signal
         // on the outputs it plays on, never on the refused ones, not even for a moment.
         let ready = if held.firing {
-            Some(self.ready_sound(&settings, signal)?)
+            let played = bin_lock::resolve(self.store.state(), &settings, &self.out.lock_off).0;
+            Some(self.ready_sound(&settings, at_played(signal, played))?)
         } else {
             None
         };

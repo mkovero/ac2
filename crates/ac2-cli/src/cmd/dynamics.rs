@@ -142,6 +142,7 @@ async fn foreground(
         .arm(GeneratorSettings {
             signal: Signal::Sine {
                 freq: Hz(plan.carrier),
+                on_bin: false,
             },
             level: Dbfs(plan.top),
             band: None,

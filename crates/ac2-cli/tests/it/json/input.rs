@@ -43,7 +43,14 @@ async fn input_setup_mic_curve_and_cal_flow() -> R {
     )
     .await?;
     let (_c, _lease) = f
-        .tone(Signal::Sine { freq: Hz(1000.0) }, CAL_LEVEL, vec![0])
+        .tone(
+            Signal::Sine {
+                freq: Hz(1000.0),
+                on_bin: false,
+            },
+            CAL_LEVEL,
+            vec![0],
+        )
         .await?;
     f.run_for(8.0).await?;
     // No mic name on input 2 yet: cal commands ask for one instead of guessing.
@@ -349,7 +356,14 @@ async fn cal_and_unreachable_daemon() -> R {
     )
     .await?;
     let (_c, lease) = f
-        .tone(Signal::Sine { freq: Hz(1000.0) }, CAL_LEVEL, vec![0])
+        .tone(
+            Signal::Sine {
+                freq: Hz(1000.0),
+                on_bin: false,
+            },
+            CAL_LEVEL,
+            vec![0],
+        )
         .await?;
     f.run_for(8.0).await?;
     let c = ok_json(

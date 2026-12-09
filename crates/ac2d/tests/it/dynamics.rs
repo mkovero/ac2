@@ -78,7 +78,10 @@ fn arm_at(c: &mut Client, token: LeaseToken, level: Dbfs) {
     c.arm(
         token,
         GeneratorSettings {
-            signal: Signal::Sine { freq: Hz(1000.0) },
+            signal: Signal::Sine {
+                freq: Hz(1000.0),
+                on_bin: false,
+            },
             level,
             band: None,
             outputs: vec![0],

@@ -8,7 +8,10 @@ use ac2_proto::units::{Dbfs, Hz};
 
 fn tone() -> GeneratorSettings {
     GeneratorSettings {
-        signal: Signal::Sine { freq: Hz(1000.0) },
+        signal: Signal::Sine {
+            freq: Hz(1000.0),
+            on_bin: false,
+        },
         level: Dbfs(-30.0),
         band: None,
         outputs: vec![0],

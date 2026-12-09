@@ -388,7 +388,10 @@ pub fn calibrations(cli: &Cli) -> R {
         pairs: Vec::new(),
     })?;
     let lease = cli.lease(ac2_proto::model::GeneratorSettings {
-        signal: ac2_proto::model::Signal::Sine { freq: Hz(1000.0) },
+        signal: ac2_proto::model::Signal::Sine {
+            freq: Hz(1000.0),
+            on_bin: false,
+        },
         level: ac2_proto::units::Dbfs(-20.0),
         band: None,
         outputs: vec![0],

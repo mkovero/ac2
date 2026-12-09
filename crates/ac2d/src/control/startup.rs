@@ -184,6 +184,8 @@ impl Control {
                 level: None,
                 source: None,
                 tone: None,
+                tone_ctl: None,
+                lock_off: HashSet::new(),
             },
             grids: HashMap::new(),
             seqs: Arc::new(Seqs::default()),

@@ -46,6 +46,7 @@ use crate::sweep::Recording;
 
 mod artnet;
 mod autosave;
+mod bin_lock;
 mod cal;
 mod clocks;
 mod cross_rig;
@@ -402,6 +403,10 @@ struct Output {
     source: Option<SourceKey>,
     /// The firing sine the spectrum jobs were last told.
     tone: Option<crate::jobs::SineTone>,
+    /// The playing sine's frequency control: the bin lock retunes it in place.
+    tone_ctl: Option<ac2_core::generator::ToneControl>,
+    /// The spectra whose fit read the sine off its bin since it last fired.
+    lock_off: HashSet<MeasId>,
 }
 
 /// The rig's persistent settings, its meters and the cue senders they drive.
@@ -648,6 +653,7 @@ impl Control {
                 Ok(ControlMsg::RecordingEnded { token }) => self.recording_ended(token),
                 Ok(ControlMsg::FileDone { token, done }) => self.file_done(token, *done),
                 Ok(ControlMsg::Sim { id, msg }) => self.sim_message(id, msg),
+                Ok(ControlMsg::FitOffBin { meas, played }) => self.fit_off_bin(meas, played),
                 Ok(ControlMsg::RecoverInstalled { token, result }) => {
                     self.recover_installed(token, result);
                 }
@@ -723,7 +729,16 @@ impl Control {
 
     // -- plumbing --------------------------------------------------------------------------
 
-    fn commit(&mut self, change: Change) -> Rev {
+    fn commit(&mut self, mut change: Change) -> Rev {
+        if let Change::Generator(g) = &mut change {
+            self.with_lock(g);
+        }
+        // What the bin lock reads: the running spectra and their stimuli, the stream, the
+        // clocks.
+        let lock_inputs = matches!(
+            change,
+            Change::Measurement(_) | Change::Stream(_) | Change::Timing(_)
+        );
         let saved = matches!(
             change,
             Change::Measurement(_)
@@ -758,6 +773,7 @@ impl Control {
             self.sync_levels_policy();
         }
         if generator {
+            self.retune();
             self.sync_tone();
         }
         match ac2_proto::encode_event(&ev) {
@@ -795,6 +811,9 @@ impl Control {
             self.autosave_changed();
         }
         self.sim_after(sim_stops);
+        if lock_inputs {
+            self.sync_bin_lock();
+        }
         // The answer's rev covers what the deletion cleared with it.
         deleted
             .and_then(|d| self.drop_phase_references(&d))

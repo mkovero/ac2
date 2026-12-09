@@ -70,7 +70,10 @@ async fn slow_leq_set_watch_and_export() {
         .unwrap();
     lease
         .arm(GeneratorSettings {
-            signal: Signal::Sine { freq: Hz(1000.0) },
+            signal: Signal::Sine {
+                freq: Hz(1000.0),
+                on_bin: false,
+            },
             level: Dbfs(-20.0),
             band: None,
             outputs: vec![0],
