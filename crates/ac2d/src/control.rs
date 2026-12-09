@@ -20,9 +20,8 @@ use ac2_core::sweep::{SweepAnalysis, SweepError, SweepSpec};
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::grid::{GridDef, GridId};
 use ac2_proto::model::{
-    CalState, GenAction, GeneratorSettings, LoopbackDetection, MeasKind, Measurement, MicState,
-    SweepConfig, SweepFailure, SweepRun, SweepStatus, TimingStatus, TraceKind, TraceMeta,
-    TraceSource,
+    CalState, GenAction, GeneratorSettings, MeasKind, Measurement, MicState, SweepConfig,
+    SweepFailure, SweepRun, SweepStatus, TraceKind, TraceMeta, TraceSource,
 };
 use ac2_proto::units::{
     DaemonIncarnation, Dbfs, LeaseToken, MeasId, RequestId, Rev, Seconds, StreamEpoch, SweepId,
@@ -66,6 +65,7 @@ mod load_check;
 mod maths;
 mod meas_jobs;
 mod meas_stimulus;
+mod msg;
 pub(crate) mod network;
 mod osc;
 mod owners;
@@ -96,6 +96,7 @@ mod working;
 
 pub(crate) use crate::dmx::sacn::check_target as check_sacn_target;
 pub(crate) use artnet::check_addr as check_artnet_addr;
+pub(crate) use msg::ControlMsg;
 pub(crate) use osc::{Judged, has_cue};
 pub(crate) use remote::check_peers;
 pub use transfer::{FreeSpace, TransferLimits};
@@ -105,163 +106,6 @@ use validate::{
     lease_required, not_found, static_grid, upsert_inputs,
 };
 pub(crate) use walk_sweep::walk_room;
-
-/// Everything that reaches the control thread.
-pub(crate) enum ControlMsg {
-    /// A ctrl request from the I/O thread, with the pair it came in on.
-    Request {
-        route: Route,
-        peer: Peer,
-        payload: Vec<u8>,
-    },
-    /// The I/O thread closed network pair `epoch` (its ZAP handler died).
-    NetFailed {
-        epoch: crate::route::NetEpoch,
-        reason: crate::network::NetReason,
-    },
-    /// The stream of `epoch` reported a configuration change.
-    DeviceChanged { epoch: StreamEpoch },
-    /// The stream of `epoch` stopped: no audio since `since`, for `cause`.
-    AudioStopped {
-        epoch: StreamEpoch,
-        since: WallNs,
-        cause: ac2_proto::model::StopCause,
-    },
-    /// Reopen attempt `token` of a stopped stream finished.
-    Reopened {
-        token: u64,
-        result: Box<Result<Runtime, ProtoError>>,
-    },
-    /// Availability probe `token` of a stopped stream's device answered.
-    Probed {
-        token: u64,
-        presence: ac2_audio::Presence,
-    },
-    /// The fan-out of `epoch` measured the capture clock.
-    SampleClock {
-        epoch: StreamEpoch,
-        rate: ac2_proto::model::SampleClock,
-        stamp_map: Option<ac2_proto::model::StampMap>,
-        /// The stream's own capture stamps against its frame count.
-        stamp_watch: Option<ac2_proto::model::StampWatch>,
-    },
-    /// A link to another rig, or the joined feed, reports.
-    Remote(crate::remote::RemoteMsg),
-    /// The timing monitor of `epoch` changed state.
-    Timing {
-        epoch: StreamEpoch,
-        status: TimingStatus,
-    },
-    /// A `delay.find` started under `token` finished.
-    DelayFound {
-        token: u64,
-        result: Box<Result<crate::jobs::finder::Found, String>>,
-    },
-    /// Delay tracking of `meas` agreed on a new arrival, in (fractional) samples.
-    DelayTracked {
-        meas: MeasId,
-        epoch: StreamEpoch,
-        samples: f64,
-    },
-    /// A transfer function between rigs stopped, relocked, slipped or raised a cue.
-    CrossRig {
-        meas: MeasId,
-        epoch: StreamEpoch,
-        event: crate::jobs::cross_rig::CrossEvent,
-    },
-    /// The `stream.devices` enumeration started under `token` finished.
-    Devices {
-        token: u64,
-        backends: Vec<ac2_proto::model::BackendInfo>,
-    },
-    /// The preview opening under `token` opened or failed (its result waits in its
-    /// channel).
-    PreviewOpened { token: u64 },
-    /// The `stream.control_panel` call started under `token` answered (or is showing a
-    /// modal panel).
-    PanelShown {
-        token: u64,
-        result: Result<(), ProtoError>,
-    },
-    /// A `stream.detect_loopback` started under `token` finished.
-    LoopbackDetected {
-        token: u64,
-        result: Box<Result<LoopbackDetection, ProtoError>>,
-    },
-    /// The burst of detection `token` started (`true`) or has played out (`false`).
-    LoopbackBurst { token: u64, sounding: bool },
-    /// Sweep `id` started playing repeat `repeat` (1-based).
-    SweepProgress { id: SweepId, repeat: u8 },
-    /// Sweep `id` has its whole recording, or lost audio while recording.
-    SweepRecorded {
-        id: SweepId,
-        result: Box<Result<Recording, String>>,
-    },
-    /// The analysis of sweep `id` finished: one result per measurement input, in the run's
-    /// order.
-    SweepAnalysed {
-        id: SweepId,
-        result: Vec<Result<SweepAnalysis, SweepError>>,
-    },
-    /// Dynamics run `id` moved on in its programme.
-    DynamicsProgress {
-        id: ac2_proto::units::DynamicsId,
-        phase: ac2_core::dynamics::Phase,
-    },
-    /// Dynamics run `id` has its whole analysis, or ended without one.
-    DynamicsDone {
-        id: ac2_proto::units::DynamicsId,
-        result: Box<Result<ac2_core::dynamics::DynamicsResult, jobs::dynamics::Failure>>,
-    },
-    /// The autosave write finished: the time it was written, or why it failed.
-    Autosaved { result: Box<Result<WallNs, String>> },
-    /// An SPL meter's log file failed to be written (`Some`, the first failure of a run), or
-    /// is written again or gone (`None`).
-    LogWrite {
-        meas: MeasId,
-        log: ac2_proto::model::MeterLog,
-        failure: Option<ac2_proto::model::LogWriteFailure>,
-    },
-    /// An SPL meter's job judged its Leq windows after a second (configuration
-    /// `config_rev`): a judgement changed, the windows changed or the log began.
-    Leq {
-        meas: MeasId,
-        /// The log's epoch the job judged in.
-        epoch: u64,
-        config_rev: Rev,
-        at: WallNs,
-        judgements: Vec<ac2_proto::model::LeqJudgement>,
-        /// The peak limits' judgements (`PeakQuantity::ALL` order).
-        peak_judgements: [ac2_proto::model::LeqJudgement; 2],
-        alarms: Vec<ac2_proto::model::LeqAlarm>,
-        /// Every subject's judgement and level, for the OSC cues.
-        judged: Vec<osc::Judged>,
-    },
-    /// The recording under `token` has more audio in its file.
-    RecordingProgress { token: u64 },
-    /// The recording under `token` ended by itself and is finalised.
-    RecordingEnded { token: u64 },
-    /// The network sockets are gone (ZAP handler exited); shut down.
-    Fatal(String),
-    /// The worker of file operation `token` finished its disk work.
-    FileDone {
-        token: u64,
-        done: Box<file_jobs::FileDone>,
-    },
-    /// The autosave writer put the recovery copy kept under `token` in place on disk, or
-    /// why it could not.
-    RecoverInstalled {
-        token: u64,
-        result: Result<(), String>,
-    },
-    /// The simulation worker of run `id` reports progress or its end.
-    Sim {
-        id: ac2_proto::units::SimId,
-        msg: crate::sim::SimMsg,
-    },
-    /// Orderly shutdown.
-    Shutdown,
-}
 
 /// Construction parameters.
 pub(crate) struct Setup {

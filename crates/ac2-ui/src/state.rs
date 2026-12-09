@@ -129,6 +129,7 @@ mod stim_meas;
 pub use stim_keys::OwnStim;
 pub use stim_meas::{ArmedFrom, OwnStimulus, StimSource};
 mod stimulus;
+mod sweep_traces;
 mod text;
 mod undo;
 mod view_only;
