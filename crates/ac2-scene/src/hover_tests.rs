@@ -207,7 +207,6 @@ fn every_hover_is_short() {
             outputs: &[0, 1],
             labels: &labels,
             rate_hz: Some(48_000),
-            held_by: (keys == StimKeys::None).then_some("alice"),
             keys,
             next: Some((
                 "Space arms: sine 999.76 Hz −20 dBFS → Genelec L, out 2",

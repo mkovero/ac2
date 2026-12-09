@@ -160,8 +160,6 @@ pub struct BarInputs<'a> {
     pub labels: &'a [OutputSetup],
     /// The open stream's sample rate, for a period in seconds.
     pub rate_hz: Option<u32>,
-    /// Another client holds the generator, by name.
-    pub held_by: Option<&'a str>,
     pub keys: StimKeys,
     /// Off: what Space does, long and short ([`crate::stimulus::hint`]).
     pub next: Option<(&'a str, &'a str)>,
@@ -256,15 +254,9 @@ pub struct StimBar {
     pub outputs_short: String,
     /// `0:42` while it sounds; a run's `sweep 1 of 2 · about 4 s left`.
     pub running: Option<String>,
-    /// `held by alice`, in the warn colour.
-    pub held: Option<String>,
-    /// Its hover: who holds it, whatever the narrowed text says.
-    pub held_tip: String,
     /// `▶ Fire: Enter` while armed by this app: the mouse's way to fire, at the bar's
     /// right end, away from the badge so a double click never arms and fires.
     pub fire: Option<&'static str>,
-    /// The take-over button's label while another client holds the generator.
-    pub take_over: Option<&'static str>,
     pub hint: Option<String>,
     pub hint_tip: String,
     /// `(text, playing)` per rig not shown, armed or playing.
@@ -280,9 +272,8 @@ impl StimBar {
 
     /// The bar for less room, `step` 0 being all of it: the key hint goes first, then the
     /// outputs' names give way to their numbers, then the band; past those the max level
-    /// goes (the + still stops at it), the source shortens to the measurement's name, `held by …`
-    /// shortens to `held` (its hover names who)
-    /// and the stop to `■ Stop` (its hover has the key). The badge, the signal, a sine's
+    /// goes (the + still stops at it), the source shortens to the measurement's name, and the
+    /// stop to `■ Stop` (its hover has the key). The badge, the signal, a sine's
     /// frequency and the level never go: they are what sounds.
     pub fn narrowed(&self, step: usize) -> StimBar {
         let mut n = self.clone();
@@ -301,9 +292,6 @@ impl StimBar {
             if let (Some(f), Some(short)) = (&mut n.source, &n.source_short) {
                 f.tip = format!("{} · {}", f.text, f.tip);
                 f.text.clone_from(short);
-            }
-            if n.held.is_some() {
-                n.held = Some("held".into());
             }
         }
         if step >= 5 && n.stop.is_some() {
@@ -395,8 +383,6 @@ pub const ELSEWHERE_ARMED_KEYS: &str = "Space disarms";
 pub const ELSEWHERE_PLAYING_KEYS: &str = "Space stops";
 /// A sweep or dynamics run playing or about to: what ends it.
 pub const RUN_KEYS: &str = "Esc stops (and discards it)";
-/// The take-over button.
-pub const TAKE_OVER: &str = "Take over";
 
 /// What the keys do now, short.
 fn keys_text<'a>(i: &BarInputs<'a>) -> Option<&'a str> {
@@ -459,40 +445,31 @@ pub const PERIOD_TIP: &str = "click and type samples (a power of two) · the whe
 pub const SWEEP_TIP: &str = "the sweep measurement's settings · its dialog edits them";
 pub const LEVEL_TIP: &str = "click and type · − and + (or ↓ and ↑) step 1 dB";
 pub const OUTPUTS_TIP: &str = "where the stimulus plays · click for the outputs";
-/// Why the fields cannot be changed while another client holds the generator.
-pub const HELD_TIP: &str = "another client holds the generator: these are its settings";
 
 /// A field's tip with the key that reaches it from anywhere: `… (L)`.
-fn keyed_tip(tip: &str, key: &str, held: bool) -> String {
-    if held {
-        tip.to_owned()
-    } else {
-        format!("{tip} ({key})")
-    }
+fn keyed_tip(tip: &str, key: &str) -> String {
+    format!("{tip} ({key})")
 }
 
 /// The bar for `i`.
 pub fn bar(i: &BarInputs<'_>) -> StimBar {
     let (badge, badge_tone, badge_filled) = badge(i);
-    let held = i.held_by.is_some();
     let connected = i.link != BarLink::NotConnected;
     let running_run = i.keys == StimKeys::Run || i.run.is_some();
-    // A window has the mouse; another client's settings are its own; a run plays what it
-    // was armed with.
-    let free = connected && !i.window && !held && !running_run;
-    let tip = |t: &'static str| if held { HELD_TIP } else { t };
+    // A window has the mouse; a run plays what it was armed with.
+    let free = connected && !i.window && !running_run;
     // A run set up plays its own signal: the signal and its second field wait for it.
     let free_signal = free && !i.plan;
     let freq_tip = match i.lock {
-        Some(l) if !held => format!("{} · {FREQ_TIP}", l.tip.lines().next().unwrap_or("")),
-        _ => tip(FREQ_TIP).to_owned(),
+        Some(l) => format!("{} · {FREQ_TIP}", l.tip.lines().next().unwrap_or("")),
+        None => FREQ_TIP.to_owned(),
     };
     let (signal, second) = match i.plays {
         Plays::Generator { signal, band } => {
             let kind = SignalKind::of_signal(&signal);
             let sig = field(
                 kind.menu_name().to_owned(),
-                &keyed_tip(tip(SIGNAL_TIP), i.signal_key, held),
+                &keyed_tip(SIGNAL_TIP, i.signal_key),
                 free_signal,
                 None,
                 BarField::Level,
@@ -513,7 +490,7 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
                     Second::Period,
                     field(
                         period_text(u32::try_from(period.0).unwrap_or(0), i.rate_hz),
-                        tip(PERIOD_TIP),
+                        PERIOD_TIP,
                         free_signal,
                         i.typing,
                         BarField::Period,
@@ -523,7 +500,7 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
                     Second::Band,
                     field(
                         band_text(band.as_ref()),
-                        tip(BAND_TIP),
+                        BAND_TIP,
                         free_signal,
                         i.typing,
                         BarField::Band,
@@ -588,7 +565,7 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
         } else if i.run_levels {
             Locked::Bursts.text().to_owned()
         } else {
-            keyed_tip(tip(LEVEL_TIP), i.level_key, held)
+            keyed_tip(LEVEL_TIP, i.level_key)
         },
         settable,
         i.typing,
@@ -645,11 +622,7 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
                 Some(l),
             ) => Some(Field {
                 text: l.state.clone(),
-                tip: if held {
-                    HELD_TIP.to_owned()
-                } else {
-                    l.tip.clone()
-                },
+                tip: l.tip.clone(),
                 editable: free_signal,
                 typing: None,
             }),
@@ -674,7 +647,7 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
             } else if i.run_levels {
                 Locked::Bursts.text()
             } else {
-                tip(OUTPUTS_TIP)
+                OUTPUTS_TIP
             },
             settable,
             None,
@@ -683,12 +656,7 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
         settings: shows_settings,
         outputs_short: outputs_short(i.outputs),
         running,
-        held: i.held_by.map(|w| format!("held by {w}")),
-        held_tip: i
-            .held_by
-            .map_or_else(String::new, |w| format!("held by {w} · {HELD_TIP}")),
         fire: (i.keys == StimKeys::Armed && connected && !i.window).then_some(FIRE),
-        take_over: (held && connected && !i.window).then_some(TAKE_OVER),
         hint: keys_text(i).filter(|_| !i.window).map(str::to_owned),
         hint_tip: i.next.map_or_else(String::new, |(long, _)| long.to_owned()),
         chips: i
@@ -709,8 +677,6 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Locked {
     NotConnected,
-    /// Another client holds the generator.
-    Held,
     /// A lease under this client's name that this run of the app did not arm (an earlier
     /// connection's) is armed or playing: only its stop is offered.
     Elsewhere,
@@ -733,7 +699,6 @@ impl Locked {
     pub fn text(self) -> &'static str {
         match self {
             Locked::NotConnected => "not connected",
-            Locked::Held => "another client holds the stimulus: Take over first",
             Locked::Elsewhere => "armed or playing elsewhere under this name: Space stops it first",
             Locked::Run => "a run plays: its settings hold until it ends",
             Locked::Plan => "a sweep or dynamics run is set up: its signal holds until it ends",
@@ -755,12 +720,6 @@ pub const LAST_OUTPUT: &str = "the stimulus needs an output: tick another first"
 pub const NO_SWEEP: &str = "Sweep · no sweep measurement";
 /// The signal while a loopback detection's burst sounds.
 pub const DETECTION: &str = "Loopback detection";
-
-/// Space with another client holding the generator: this app's arm would be refused, and
-/// taking it over is a deliberate step of its own.
-pub fn held_elsewhere(who: &str) -> String {
-    format!("held by {who}: Take over (in the stimulus bar) arms this view's in its place")
-}
 
 /// Enter with nothing armed.
 pub const NOT_ARMED: &str = "not armed: Space arms first";

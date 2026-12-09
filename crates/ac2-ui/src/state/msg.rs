@@ -194,8 +194,6 @@ pub enum BarMsg {
     Level(i8),
     /// The wheel over a field: steps up (negative down).
     Wheel(ac2_scene::stim_bar::BarField, i32),
-    /// Take over.
-    TakeOver,
     /// A click outside what has the keys: it lets them go.
     Leave,
 }

@@ -103,7 +103,7 @@ impl AppState {
     pub fn stimulus_next(&self) -> Option<(NextKey, NextStimulus)> {
         match self.own_stim() {
             OwnStim::Armed => {}
-            OwnStim::Idle if !self.other_holds() => {}
+            OwnStim::Idle => {}
             _ => return None,
         }
         let level = self.rig.stimulus.level;
@@ -188,17 +188,15 @@ impl AppState {
     }
 
     /// Arms what the focused view plays (the sweep view a re-sweep, the others the
-    /// generator): Space with nothing of this app's armed, or the take-over (`force`) of
-    /// another client's stimulus. A stimulus taken over armed with the other kind and still
-    /// silent is re-set to this view's, so what Enter fires is what this view plays; a
-    /// playing stimulus is never changed by it.
-    pub(super) fn space(&mut self, force: bool, keymap: &Keymap, out: &mut Vec<Request>) {
+    /// generator): Space with nothing of this app's armed. Another client's generators play
+    /// on beside it.
+    pub(super) fn space(&mut self, keymap: &Keymap, out: &mut Vec<Request>) {
         if self.layout.focus_kind() == PaneKind::Dynamics {
             self.space_dynamics(keymap, out);
         } else if self.sweep_view() {
             self.space_sweep(keymap, out);
         } else {
-            self.space_generator(force, keymap, out);
+            self.space_generator(keymap, out);
         }
     }
 
@@ -253,7 +251,7 @@ impl AppState {
         }
     }
 
-    pub(super) fn space_generator(&mut self, force: bool, keymap: &Keymap, out: &mut Vec<Request>) {
+    pub(super) fn space_generator(&mut self, keymap: &Keymap, out: &mut Vec<Request>) {
         if self.rig.sweep.run.is_some() {
             return;
         }
@@ -273,9 +271,7 @@ impl AppState {
                 _ => return,
             }
         }
-        // What the bar shows is what arms: the measurement focused or selected now. Only an
-        // arm from idle is one; a take-over of a stimulus still stopping arms what the bar
-        // holds and stores it with nothing.
+        // What the bar shows is what arms: the measurement focused or selected now.
         self.follow_stim_meas(out);
         let mut from = None;
         if self.rig.stimulus.phase == StimPhase::Idle {
@@ -284,7 +280,7 @@ impl AppState {
             }
             from = self.arm_from_shown();
         }
-        self.arm(force, from, keymap, out);
+        self.arm(from, keymap, out);
     }
 
     /// The sweep measurement Space on the sweep view runs: the focused sweep walk's or sweep
@@ -314,13 +310,7 @@ impl AppState {
         .or_else(|| self.kind_meas(PaneKind::Distortion))
     }
 
-    pub(super) fn arm(
-        &mut self,
-        force: bool,
-        from: Option<ArmedFrom>,
-        keymap: &Keymap,
-        out: &mut Vec<Request>,
-    ) {
+    pub(super) fn arm(&mut self, from: Option<ArmedFrom>, keymap: &Keymap, out: &mut Vec<Request>) {
         if !self.connected() {
             self.warn("not connected");
             return;
@@ -332,7 +322,7 @@ impl AppState {
             ));
             return;
         }
-        if !matches!(self.rig.stimulus.phase, StimPhase::Idle) && !force {
+        if !matches!(self.rig.stimulus.phase, StimPhase::Idle) {
             return;
         }
         self.sync_generator_signal();

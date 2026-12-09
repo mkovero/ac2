@@ -174,12 +174,14 @@ impl StimulusLease {
     }
 
     /// `gen.arm` of this lease's own (ad-hoc) generator playing `spec`, silent (also
-    /// refreshes the lease).
+    /// refreshes the lease). A measurement's generator this lease armed last is stopped
+    /// first: the arm takes its place.
     pub async fn arm(&self, spec: impl Into<StimSpec>) -> Result<Generator, ClientError> {
         self.arm_what(ArmWhat::Adhoc { spec: spec.into() }).await
     }
 
-    /// `gen.arm` of measurement `meas`'s generator: its stored stimulus, or its run.
+    /// `gen.arm` of measurement `meas`'s generator: its stored stimulus, or its run. Like
+    /// [`Self::arm`], it first stops the other generator this lease last armed.
     pub async fn arm_meas(&self, meas: MeasId) -> Result<Generator, ClientError> {
         self.arm_what(ArmWhat::Meas { meas }).await
     }
@@ -189,6 +191,18 @@ impl StimulusLease {
             ArmWhat::Adhoc { .. } => self.own_key(),
             ArmWhat::Meas { meas } => GenKey::Meas { meas: *meas },
         };
+        // The arm takes the place of the generator this lease armed before: left armed, it
+        // would keep the outputs it reserved and the daemon refuse the new one on them.
+        let before = *self.armed.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(k) = before
+            && k != key
+        {
+            let stop = Command::GenStop {
+                which: GenWhich::Gens { gens: vec![k] },
+            };
+            self.generator_call("gen.stop", stop).await?;
+            *self.armed.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        }
         let cmd = Command::GenArm(GenArmArgs {
             lease_token: self.token,
             what,

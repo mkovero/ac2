@@ -164,7 +164,6 @@ commands! {
     StimulusLevel => "stimulus_level", "Set stimulus level", [Global];
     StimulusSignal => "stimulus_signal", "Stimulus signal menu", [Global];
     StimulusOutputs => "stimulus_outputs", "Stimulus outputs menu", [Global];
-    StimulusTakeOver => "stimulus_take_over", "Take over stimulus", [Global];
 
     FocusPane1 => "focus_pane_1", "Focus pane 1", [Global];
     FocusPane2 => "focus_pane_2", "Focus pane 2", [Global];

@@ -55,10 +55,6 @@ impl AppState {
             BarMsg::Output(c) => self.toggle_stim_output(c, out),
             BarMsg::Level(db) => self.step_level_unlocked(f64::from(db), out),
             BarMsg::Wheel(f, steps) => self.bar_wheel(f, steps, out),
-            BarMsg::TakeOver => {
-                self.overlay = Overlay::None;
-                self.take_over(keymap, out);
-            }
             BarMsg::Leave => {
                 if matches!(self.overlay, Overlay::Bar(_)) {
                     self.overlay = Overlay::None;
@@ -78,8 +74,6 @@ impl AppState {
             });
         if !self.connected() || self.daemon().is_none() {
             Some(Locked::NotConnected)
-        } else if self.other_holds() {
-            Some(Locked::Held)
         } else if self.own_stim() == OwnStim::Elsewhere {
             // The bar draws that lease's settings, which this connection cannot change: an
             // edit would only move settings nobody sees.
@@ -631,9 +625,6 @@ impl AppState {
         let mine = lease
             .zip(st.my_client_id())
             .is_some_and(|(l, me)| &l.client == me);
-        let held_by = lease
-            .filter(|_| !mine)
-            .map(|l| ac2_scene::stimulus::holder(&l.client, l.local, &st.rig_name(st.active())));
         // Armed or sounding: what the daemon plays, which is the truth once it has it.
         // This app's own lease: the daemon's newest state known, by revision, since a
         // reply may be newer than the mirror.
@@ -650,8 +641,7 @@ impl AppState {
         });
         let idle = s.phase == StimPhase::Idle && mirrored.is_none();
         let sweep_idle = st.sweep_view() && idle;
-        // Another client's stimulus in the mirror (a take-over on its way) is never shown
-        // under this app's sweep: the held state shows it instead.
+        // Another client's stimulus in the mirror is never shown under this app's sweep.
         let sweep_plan = st
             .rig
             .sweep
@@ -752,7 +742,6 @@ impl AppState {
             outputs: &outputs,
             labels,
             rate_hz: st.open_stream().map(|o| o.sample_rate_hz),
-            held_by: held_by.as_deref(),
             keys: st.stim_keys(),
             next: next.as_ref().map(|(l, s)| (l.as_str(), s.as_str())),
             running_s: s.sounding_since.map(|t| (st.now_s - t).max(0.0)),
@@ -775,7 +764,7 @@ impl AppState {
             source: if sweep_plan.is_some()
                 || st.rig.dynamics_run.plan.is_some()
                 || sweep_idle
-                || held_by.is_some()
+                || (lease.is_some() && !mine)
                 || st.own_stim() == OwnStim::Elsewhere
             {
                 ac2_scene::stim_bar::BarSource::Rig
