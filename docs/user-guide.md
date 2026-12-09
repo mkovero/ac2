@@ -1282,7 +1282,8 @@ accident:
 
 - **arm** (`Space`) and **fire** (`Enter`) are separate steps; the keys that start it also
   stop it: while it plays (or a fire is on its way) **Space** or **Enter** stops it, and
-  while it is armed **Space** disarms it. While a stop is on its way, Space and Enter do
+  while it is armed **Space** disarms it (with a sweep or dynamics run armed, Space on a
+  live view arms the bar's own stimulus in its place). While a stop is on its way, Space and Enter do
   nothing, so a key pressed twice or held after a stop never arms or fires again. During a
   sweep or dynamics run Space and Enter do nothing either, so a second Enter never discards
   the run; **Esc** stops it (and discards it). **Esc** stops (with a window open, Esc first closes it),
@@ -1459,7 +1460,9 @@ Before it fires the bar shows the frequency typed and `bin lock on` or `as typed
 | sweep (the **Sweep / distortion** pane focused) | arms a **run of the selected sweep measurement** with its settings (outputs, level, length, range, repeats, silence after, reference); with no sweep measurement yet, opens the dialog that makes one | plays it |
 
 A level or outputs changed while a sweep is armed become the sweep measurement's settings.
-Armed, Space disarms on every view; the next Space arms what the focused view plays. The
+Armed, Space disarms on every view, but for a sweep or dynamics run armed and Space pressed
+on a live view: that arms the bar's own stimulus in the run's place. The next Space arms
+what the focused view plays. The
 stimulus bar says what the keys will do (`Space arms`, `Space disarms` beside **▶ Fire:
 Enter**), the
 hover of that hint what they would start: `Space arms: sweep Genelec 1 m · 3 s −50 dBFS`.

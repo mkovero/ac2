@@ -6,8 +6,8 @@
 //! expiry window.
 
 use ac2_proto::{GenArmArgs, GenSettingsArgs};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use ac2_proto::model::{ArmWhat, GenKey, GenWhich, Generator, Lease, StimSpec};
@@ -62,6 +62,9 @@ pub struct StimulusLease {
     lost: watch::Receiver<Option<LeaseLost>>,
     ended: Arc<AtomicBool>,
     refresher: JoinHandle<()>,
+    /// The generator this lease last armed: a measurement's is keyed by the measurement,
+    /// not the lease, so the stop at the end must name it to stop it.
+    armed: Mutex<Option<GenKey>>,
 }
 
 impl Client {
@@ -91,6 +94,7 @@ impl Client {
             lost: lost_rx,
             ended,
             refresher,
+            armed: Mutex::new(None),
         })
     }
 }
@@ -185,11 +189,17 @@ impl StimulusLease {
     }
 
     async fn arm_what(&self, what: ArmWhat) -> Result<Generator, ClientError> {
+        let key = match &what {
+            ArmWhat::Adhoc { .. } => self.own_key(),
+            ArmWhat::Meas { meas } => GenKey::Meas { meas: *meas },
+        };
         let cmd = Command::GenArm(GenArmArgs {
             lease_token: self.token,
             what,
         });
-        self.generator_call("gen.arm", cmd).await
+        let g = self.generator_call("gen.arm", cmd).await?;
+        *self.armed.lock().unwrap_or_else(PoisonError::into_inner) = Some(key);
+        Ok(g)
     }
 
     /// The key of this lease's own (ad-hoc) generator.
@@ -222,12 +232,17 @@ impl StimulusLease {
         self.generator_call("gen.settings", cmd).await
     }
 
-    /// `gen.stop` of this lease's own generator: another client's plays on.
+    /// `gen.stop` of this lease's own generator and of the measurement's it last armed:
+    /// another client's plays on.
     fn stop_own(&self) -> Command {
+        let mut gens = vec![self.own_key()];
+        if let Some(k) = *self.armed.lock().unwrap_or_else(PoisonError::into_inner)
+            && k != self.own_key()
+        {
+            gens.push(k);
+        }
         Command::GenStop {
-            which: GenWhich::Gens {
-                gens: vec![self.own_key()],
-            },
+            which: GenWhich::Gens { gens },
         }
     }
 

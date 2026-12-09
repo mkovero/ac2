@@ -582,7 +582,9 @@ impl Control {
         Ok(self.meas(m.id)?.clone())
     }
 
-    /// `meas.update`: the measurement with `config`, if `base` is its `edit_rev`.
+    /// `meas.update`: the measurement with `config`, if `base` is its `edit_rev`. Its
+    /// generator, armed or firing, follows once the measurement is stored; whether it can is
+    /// checked before anything changes, so a refused update never changes what plays.
     pub(super) fn meas_update(
         &mut self,
         client: Option<&Peer>,
@@ -593,7 +595,7 @@ impl Control {
         check_meas_name(&config)?;
         validate_meas(&config)?;
         self.spl_needs_mic(&config)?;
-        let mut m = self.meas(meas)?.clone();
+        let m = self.meas(meas)?.clone();
         if base != m.edit_rev {
             return Err(stale_meas(meas, m.edit_rev));
         }
@@ -603,8 +605,19 @@ impl Control {
         self.check_operand_update(meas, &config.kind)?;
         self.check_walk_meas_update(meas, &config.kind)?;
         self.check_eq_update(meas, &config.kind)?;
-        // Its generator plays what the measurement then holds, or the update is refused.
-        self.meas_gen_follows(client, meas, &config)?;
+        let follow = self.meas_gen_check(meas, &config)?;
+        let r = self.meas_store_update(meas, config)?;
+        self.meas_gen_follow(client, meas, follow);
+        Ok(r)
+    }
+
+    /// The checked update stored: what it changes restarts, recomputes or goes on.
+    fn meas_store_update(
+        &mut self,
+        meas: MeasId,
+        config: MeasConfig,
+    ) -> Result<ReplyBody, ProtoError> {
+        let mut m = self.meas(meas)?.clone();
         let others = MeasConfig {
             stimulus: m.config.stimulus.clone(),
             ..config.clone()

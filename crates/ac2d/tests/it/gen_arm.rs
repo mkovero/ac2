@@ -7,7 +7,7 @@ use crate::stimulus::{Meter, pink};
 
 use ac2_audio::{FakeBackend, FakeDriver};
 use ac2_proto::model::{
-    ArmWhat, BandLimit, FilterOrder, GenAction, GenKey, GenKind, MeasConfig, MeasSignal,
+    ArmWhat, BandLimit, FilterOrder, GenAction, GenKey, GenKind, MeasConfig, MeasKind, MeasSignal,
     MeasStimulus, Route, StimSpec,
 };
 use ac2_proto::units::{Db, Dbfs, Hz, LeaseToken, MeasId};
@@ -299,5 +299,76 @@ fn arms_and_fires_refused() {
         ErrorCode::Refused,
         "stream",
     );
+    shutdown_driving(h, Some(d));
+}
+
+/// A measurement updated to a kind its generator was not armed as stops that generator: a
+/// live one whose measurement became a sweep, a run whose measurement became a transfer.
+#[test]
+fn a_measurement_of_another_kind_stops_its_generator() {
+    let (h, backend, mut c, mut m, token) = start("arm-meas-kind");
+    let mut d = driver(&backend);
+    let meas = with_stim(&mut c, "main", stim(-26.0, vec![0]));
+    c.arm_meas(token, meas);
+    fire(&mut c, token, GenKey::Meas { meas }).unwrap();
+    let _fade_in = m.level(&mut d, 0.35);
+    near(m.level(&mut d, 0.3).1, -26.0, "as stored");
+    let config = MeasConfig {
+        kind: MeasKind::Sweep {
+            config: crate::sweep::request(-20.0),
+        },
+        stimulus: None,
+        ..c.meas(meas).config
+    };
+    c.update(meas, config).unwrap();
+    let s = c.state().generator;
+    assert!(!s.armed_or_firing(), "a sweep is no live signal: {s:?}");
+    assert_eq!(
+        s.last_action.as_ref().map(|a| a.action),
+        Some(GenAction::Stop)
+    );
+    silent(&mut m, &mut d, "faded out");
+
+    c.arm_meas(token, meas);
+    assert!(c.state().generator.armed_or_firing(), "armed as a run");
+    let config = MeasConfig {
+        kind: transfer("main").kind,
+        ..c.meas(meas).config
+    };
+    c.update(meas, config).unwrap();
+    let s = c.state().generator;
+    assert!(!s.armed_or_firing(), "a transfer has no run: {s:?}");
+    shutdown_driving(h, Some(d));
+}
+
+/// A refused update (here on a stale edit rev) leaves what plays as it was: the generator
+/// follows only an update the measurement took.
+#[test]
+fn a_refused_update_never_changes_what_plays() {
+    let (h, backend, mut c, mut m, token) = start("arm-meas-refused-update");
+    let mut d = driver(&backend);
+    let meas = with_stim(&mut c, "main", stim(-26.0, vec![0]));
+    c.arm_meas(token, meas);
+    fire(&mut c, token, GenKey::Meas { meas }).unwrap();
+    let _fade_in = m.level(&mut d, 0.35);
+    let stale = c.meas(meas).edit_rev;
+    edit(&mut c, meas, Some(stim(-26.0, vec![0, 1]))).unwrap();
+    let config = MeasConfig {
+        stimulus: Some(stim(-14.0, vec![0])),
+        ..c.meas(meas).config
+    };
+    let r = c.call(Command::MeasUpdate {
+        meas,
+        base: stale,
+        config,
+    });
+    assert!(r.is_err(), "{r:?}");
+    let s = c.state().generator;
+    assert_eq!(
+        s.last_action.as_ref().map(|a| a.action),
+        Some(GenAction::Set)
+    );
+    let _settle = m.level(&mut d, 0.2);
+    near(m.level(&mut d, 0.3).1, -26.0, "still as stored");
     shutdown_driving(h, Some(d));
 }

@@ -152,3 +152,41 @@ async fn forced_takeover_marks_lease_lost_and_drop_does_not_stop_new_owner() {
     drop((a, b));
     stop(h, backend).await;
 }
+
+/// A lease that armed a measurement's generator and fired it: ending the lease stops that
+/// generator by its key, not only the lease's own ad-hoc one, then releases.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ending_a_lease_stops_the_measurement_it_armed() {
+    let (h, backend, c) = rig(Duration::from_secs(60)).await;
+    let mut config = transfer("main");
+    config.stimulus = Some(ac2_proto::model::MeasStimulus::of(&pink()));
+    let meas = match c.call(Command::MeasCreate { config }).await.unwrap() {
+        ac2_proto::ReplyBody::Measurement(m) => m.id,
+        r => panic!("{r:?}"),
+    };
+    let lease = c
+        .acquire_lease(false, OnDrop::StopAndRelease)
+        .await
+        .unwrap();
+    lease.arm_meas(meas).await.unwrap();
+    let g = lease
+        .fire_gen(ac2_proto::model::GenKey::Meas { meas })
+        .await
+        .unwrap();
+    assert!(g.firing(), "{g:?}");
+    let firing = g.rev;
+    let at = lease
+        .end_at()
+        .await
+        .unwrap()
+        .expect("stop and release sent");
+    // Stop and release each moved the generator on.
+    assert!(at.0 >= firing.0 + 2, "{firing:?} → {at:?}");
+    until("stopped and released", T, || {
+        let g = generator(&c);
+        !g.firing() && !g.armed() && g.owner().is_none()
+    })
+    .await;
+    drop(c);
+    stop(h, backend).await;
+}

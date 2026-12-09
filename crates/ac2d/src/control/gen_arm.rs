@@ -27,6 +27,18 @@ struct RunOf {
     carrier: Option<Hz>,
 }
 
+/// What a measurement's generator does when the measurement is updated.
+pub(super) enum GenFollow {
+    /// Nothing: not its generator, or nothing it plays changes.
+    Keep,
+    /// Faded out and disarmed.
+    Stop,
+    /// Plays this spec.
+    Live(StimSpec),
+    /// Armed for this run.
+    Run(Plays),
+}
+
 fn run_of(kind: &MeasKind) -> Option<RunOf> {
     match kind {
         MeasKind::Sweep { config } => Some(RunOf {
@@ -172,13 +184,28 @@ impl Control {
             ArmWhat::Meas { meas } => (GenKey::Meas { meas }, self.meas_plays(meas)?),
         };
         self.refresh_deadline();
+        // What played before fades out on the outputs it played on, before any route
+        // moves to the new generator's.
+        self.stop_output();
         // The stream carries every stream output: arming routes the generator (and
         // connects the chosen outputs) without reopening it, so the stream, its jobs and
         // every port connection stay as they are.
-        if let Some(rt) = self.stream.as_mut() {
-            rt.set_routes(&plays.routes())?;
+        let routed = match self.stream.as_mut() {
+            Some(rt) => rt.set_routes(&plays.routes()),
+            None => Ok(()),
+        };
+        if let Err(e) = routed {
+            // The old generator is already silent: it is stated disarmed, not left armed
+            // on outputs it no longer plays.
+            if self.generator.armed || self.generator.firing {
+                let mut g = self.generator.clone();
+                g.armed = false;
+                g.firing = false;
+                self.audit(&mut g, GenAction::Stop, Some(client));
+                self.commit_gen(g);
+            }
+            return Err(e);
         }
-        self.stop_output();
         let mut g = self.generator.clone();
         g.armed = true;
         g.firing = false;
@@ -324,33 +351,36 @@ impl Control {
         }
     }
 
-    /// `meas.update` of measurement `meas` to `config`, for its generator while armed or
-    /// firing: a live one plays the new stimulus as a `gen.settings` would (refused whole if
-    /// the generator cannot play it), or stops and disarms when the stimulus is removed; an
-    /// armed run states the new run's level and outputs, which it plays when fired. Checked
-    /// before the measurement changes, so a refusal leaves both as they were.
-    pub(super) fn meas_gen_follows(
-        &mut self,
-        client: Option<&Peer>,
+    /// What `meas.update` of measurement `meas` to `config` does to its generator while
+    /// armed or firing, checked before the measurement changes so a refusal leaves both as
+    /// they were: a live one plays the new stimulus as a `gen.settings` would (refused whole
+    /// if the generator cannot play it); an armed run states the new run's level and
+    /// outputs, which it plays when fired; one whose stimulus is removed, or whose
+    /// measurement no longer plays the kind it was armed as, stops.
+    pub(super) fn meas_gen_check(
+        &self,
         meas: MeasId,
         config: &MeasConfig,
-    ) -> Result<(), ProtoError> {
+    ) -> Result<GenFollow, ProtoError> {
         let g = &self.generator;
-        if g.key() != Some(GenKey::Meas { meas }) {
-            return Ok(());
+        if g.key() != Some(GenKey::Meas { meas }) || !(g.armed || g.firing) {
+            return Ok(GenFollow::Keep);
         }
-        match (&g.plays, &config.stimulus, run_of(&config.kind)) {
-            (Some(Plays::Live(old)), Some(st), _) => {
+        Ok(match (&g.plays, &config.stimulus, run_of(&config.kind)) {
+            (Some(Plays::Live(_)), _, Some(_)) | (Some(Plays::Live(_)), None, None) => {
+                GenFollow::Stop
+            }
+            (Some(Plays::Live(old)), Some(st), None) => {
                 let spec = StimSpec::of(&st.settings());
                 if spec == *old {
-                    return Ok(());
+                    GenFollow::Keep
+                } else {
+                    self.check_spec(&spec)?;
+                    self.check_no_run()?;
+                    GenFollow::Live(spec)
                 }
-                self.edit_live(spec, client, false)
             }
-            (Some(Plays::Live(_)), None, _) => {
-                self.stop_meas_gen(meas, client);
-                Ok(())
-            }
+            (Some(Plays::Run { .. }), _, None) => GenFollow::Stop,
             // A run playing keeps the settings it started with until it ends.
             (Some(Plays::Run { .. }), _, Some(run)) if !g.firing => {
                 let plays = Plays::Run {
@@ -358,15 +388,39 @@ impl Control {
                     outputs: run.outputs,
                     carrier: run.carrier,
                 };
-                if g.plays.as_ref() != Some(&plays) {
-                    let mut g = g.clone();
-                    g.plays = Some(plays);
-                    self.audit(&mut g, GenAction::Set, client);
-                    self.commit_gen(g);
+                if g.plays.as_ref() == Some(&plays) {
+                    GenFollow::Keep
+                } else {
+                    GenFollow::Run(plays)
                 }
-                Ok(())
             }
-            _ => Ok(()),
+            _ => GenFollow::Keep,
+        })
+    }
+
+    /// [`Self::meas_gen_check`]'s outcome applied once the measurement holds its new
+    /// config. A live change the output then fails to take stops the generator: what plays
+    /// is never other than what the measurement stores.
+    pub(super) fn meas_gen_follow(&mut self, client: Option<&Peer>, meas: MeasId, f: GenFollow) {
+        match f {
+            GenFollow::Keep => {}
+            GenFollow::Stop => self.stop_meas_gen(meas, client),
+            GenFollow::Live(spec) => {
+                if let Err(e) = self.edit_live(spec, client, false) {
+                    tracing::warn!(
+                        "measurement {} stored, its generator could not follow: {}",
+                        meas.0,
+                        e.msg
+                    );
+                    self.stop_meas_gen(meas, client);
+                }
+            }
+            GenFollow::Run(plays) => {
+                let mut g = self.generator.clone();
+                g.plays = Some(plays);
+                self.audit(&mut g, GenAction::Set, client);
+                self.commit_gen(g);
+            }
         }
     }
 
