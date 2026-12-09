@@ -15,18 +15,7 @@ pub(super) fn late(i: &mut InputState, now: Instant, margin_s: f64, servo: bool)
         _ => i.late_at.push_back((now, 1)),
     }
     i.late_run.get_or_insert(now);
-    if i.late_log.frame(now, margin_s) {
-        let path = if servo {
-            "on the clock servo"
-        } else {
-            "on the count path"
-        };
-        tracing::info!(
-            "remote input {}: frames arrive late ({path}): arrival margin {:+.1} ms ({MARGIN_SIGN})",
-            i.slot,
-            margin_s * 1e3
-        );
-    }
+    i.late_log.frame(now, margin_s, servo);
 }
 
 /// What a negative arrival margin says, in each late line.
@@ -37,16 +26,18 @@ const MARGIN_SIGN: &str = "negative: the frame came that long after its first sa
 pub(super) fn journal_late(i: &mut InputState, now: Instant) {
     if let Some(e) = i.late_log.end(now) {
         tracing::info!(
-            "remote input {}: late frames over: {} in {:.1} s, worst arrival margin {:+.1} ms ({MARGIN_SIGN})",
+            "remote input {}: late frames ({}): {} in {:.1} s, worst arrival margin {:+.1} ms ({MARGIN_SIGN})",
             i.slot,
+            e.path(),
             e.frames,
             e.span.as_secs_f64(),
             e.worst_s * 1e3
         );
     } else if let Some(e) = i.late_log.still(now) {
         tracing::info!(
-            "remote input {}: frames still arrive late: {} in {:.0} s so far, worst arrival margin {:+.1} ms ({MARGIN_SIGN})",
+            "remote input {}: frames arrive late ({}): {} in {:.0} s so far, worst arrival margin {:+.1} ms ({MARGIN_SIGN})",
             i.slot,
+            e.path(),
             e.frames,
             e.span.as_secs_f64(),
             e.worst_s * 1e3
@@ -56,13 +47,17 @@ pub(super) fn journal_late(i: &mut InputState, now: Instant) {
 
 /// No late frame this long ends an episode of them.
 pub(super) const LATE_QUIET: Duration = Duration::from_secs(10);
-/// An episode that never goes quiet is told again this often, so it is not one line for
+/// An episode that lasts is first told this long after it began: most are a frame or two
+/// and are told once, when they are over.
+pub(super) const LATE_FIRST: Duration = Duration::from_secs(30);
+/// An episode that never goes quiet is told again this often, so it is not one line in
 /// hours.
 pub(super) const LATE_STILL: Duration = Duration::from_secs(600);
 
-/// Late frames as the journal tells them: a line where an episode begins, one where it ends,
-/// one every [`LATE_STILL`] while it lasts, none per frame (a loaded link sends them by the
-/// hundred).
+/// Late frames as the journal tells them: one line when an episode is over, and for one
+/// that lasts a line [`LATE_FIRST`] after it began and every [`LATE_STILL`] from then on;
+/// none per frame (a loaded link sends them by the hundred) and none where a short one
+/// begins (an hour of a busy rig has a dozen of a frame or two).
 #[derive(Debug, Default)]
 pub(super) struct LateEpisode {
     open: Option<Open>,
@@ -75,8 +70,10 @@ struct Open {
     last: Instant,
     frames: u64,
     worst_s: f64,
-    /// When it was last told.
-    told: Instant,
+    /// When it was last told; `None` before its first line.
+    told: Option<Instant>,
+    /// The clock servo places the column (else the count path): the first late frame's.
+    servo: bool,
 }
 
 /// An episode of late frames, once over.
@@ -85,17 +82,28 @@ pub(super) struct LateEnded {
     pub(super) frames: u64,
     pub(super) span: Duration,
     pub(super) worst_s: f64,
+    pub(super) servo: bool,
+}
+
+impl LateEnded {
+    /// Which path placed the frames, in the line's words.
+    pub(super) fn path(&self) -> &'static str {
+        if self.servo {
+            "on the clock servo"
+        } else {
+            "on the count path"
+        }
+    }
 }
 
 impl LateEpisode {
-    /// A late frame: true when it begins an episode.
-    pub(super) fn frame(&mut self, now: Instant, margin_s: f64) -> bool {
+    /// A late frame; `servo`: the servo places its column.
+    pub(super) fn frame(&mut self, now: Instant, margin_s: f64, servo: bool) {
         match &mut self.open {
             Some(o) => {
                 o.last = now;
                 o.frames += 1;
                 o.worst_s = o.worst_s.min(margin_s);
-                false
             }
             None => {
                 self.open = Some(Open {
@@ -103,9 +111,9 @@ impl LateEpisode {
                     last: now,
                     frames: 1,
                     worst_s: margin_s,
-                    told: now,
+                    told: None,
+                    servo,
                 });
-                true
             }
         }
     }
@@ -120,13 +128,18 @@ impl LateEpisode {
         Some(o.so_far())
     }
 
-    /// The episode so far, once [`LATE_STILL`] has passed since it was last told.
+    /// The episode so far, once it has lasted [`LATE_FIRST`] untold or [`LATE_STILL`] has
+    /// passed since it was last told.
     pub(super) fn still(&mut self, now: Instant) -> Option<LateEnded> {
         let o = self.open.as_mut()?;
-        if now.duration_since(o.told) < LATE_STILL {
+        let due = match o.told {
+            None => now.duration_since(o.from) >= LATE_FIRST,
+            Some(t) => now.duration_since(t) >= LATE_STILL,
+        };
+        if !due {
             return None;
         }
-        o.told = now;
+        o.told = Some(now);
         Some(o.so_far())
     }
 }
@@ -137,7 +150,52 @@ impl Open {
             frames: self.frames,
             span: self.last.duration_since(self.from),
             worst_s: self.worst_s,
+            servo: self.servo,
         }
+    }
+}
+
+#[cfg(test)]
+mod late_episode_tests {
+    use super::{LATE_FIRST, LATE_QUIET, LATE_STILL, LateEpisode};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_short_episode_is_one_line_when_it_is_over() {
+        let t0 = Instant::now();
+        let mut e = LateEpisode::default();
+        e.frame(t0, -0.004, false);
+        e.frame(t0 + Duration::from_millis(40), -0.009, false);
+        assert_eq!(e.still(t0 + Duration::from_secs(1)), None);
+        assert_eq!(e.end(t0 + Duration::from_secs(5)), None);
+        let over = e.end(t0 + Duration::from_millis(40) + LATE_QUIET);
+        let over = over.unwrap_or_else(|| panic!("the episode is over"));
+        assert_eq!(over.frames, 2);
+        assert_eq!(over.worst_s, -0.009);
+        assert_eq!(over.path(), "on the count path");
+        assert_eq!(e.end(t0 + Duration::from_secs(60)), None, "told once");
+    }
+
+    #[test]
+    fn an_episode_that_lasts_is_told_early_and_then_seldom() {
+        let t0 = Instant::now();
+        let mut e = LateEpisode::default();
+        let mut told = Vec::new();
+        for s in 0..=(LATE_FIRST + LATE_STILL).as_secs() + 5 {
+            let now = t0 + Duration::from_secs(s);
+            e.frame(now, -0.002, true);
+            assert_eq!(e.end(now), None);
+            if let Some(l) = e.still(now) {
+                told.push((s, l.frames, l.path()));
+            }
+        }
+        let first = LATE_FIRST.as_secs();
+        assert_eq!(
+            told.iter().map(|t| t.0).collect::<Vec<_>>(),
+            [first, first + LATE_STILL.as_secs()]
+        );
+        assert_eq!(told[0].1, first + 1);
+        assert_eq!(told[0].2, "on the clock servo");
     }
 }
 
@@ -299,46 +357,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_burst_of_late_frames_is_one_start_and_one_end() {
+    fn a_burst_of_late_frames_is_one_episode_told_at_its_end() {
         let t0 = Instant::now();
         let at = |ms: u64| t0 + Duration::from_millis(ms);
         let mut e = LateEpisode::default();
-        let mut starts = 0;
         let mut ends = Vec::new();
         // 200 late frames 5 ms apart, then quiet, checked as the joiner's report does.
         for k in 0..200u64 {
-            starts += u32::from(e.frame(at(k * 5), -0.001 * (k % 7) as f64));
+            e.frame(at(k * 5), -0.001 * (k % 7) as f64, false);
             ends.extend(e.end(at(k * 5)));
         }
         for s in 1..=12u64 {
             ends.extend(e.end(at(995 + s * 1000)));
         }
-        assert_eq!(starts, 1);
         assert_eq!(
             ends,
             [LateEnded {
                 frames: 200,
                 span: Duration::from_millis(995),
                 worst_s: -0.006,
+                servo: false,
             }]
         );
         // The next late frame begins a new episode.
-        assert!(e.frame(at(20_000), -0.002));
+        e.frame(at(20_000), -0.002, false);
+        assert_eq!(e.end(at(20_000) + LATE_QUIET).map(|x| x.frames), Some(1));
     }
 
-    /// An episode with no quiet in it is told again every ten minutes, so far.
+    /// An episode with no quiet in it is told early once, then every ten minutes, so far.
     #[test]
-    fn an_episode_that_never_goes_quiet_is_told_every_ten_minutes() {
+    fn an_episode_that_never_goes_quiet_is_told_early_then_every_ten_minutes() {
         let t0 = Instant::now();
         let at = |s: u64| t0 + Duration::from_secs(s);
         let mut e = LateEpisode::default();
         let mut told = Vec::new();
-        assert!(e.frame(at(0), -0.001));
+        e.frame(at(0), -0.001, false);
         for s in 1..=1300u64 {
-            e.frame(at(s), -0.001 * (s % 5) as f64);
+            e.frame(at(s), -0.001 * (s % 5) as f64, false);
             assert_eq!(e.end(at(s)), None);
             told.extend(e.still(at(s)).map(|x| (s, x.frames)));
         }
-        assert_eq!(told, [(600, 601), (1200, 1201)]);
+        assert_eq!(told, [(30, 31), (630, 631), (1230, 1231)]);
     }
 }
