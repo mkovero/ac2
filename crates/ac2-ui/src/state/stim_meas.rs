@@ -7,7 +7,7 @@
 //! client's edit of it change neither the bar nor the generator, and a change the daemon
 //! takes is stored with it.
 
-use ac2_proto::model::{MeasSignal, MeasStimulus};
+use ac2_proto::model::{GeneratorSettings, NoiseColour, StimSignal, StimSpec};
 
 use super::*;
 
@@ -18,7 +18,7 @@ pub struct StimSource {
     pub name: String,
     /// Its stimulus as this app last read or stored it; `None`: none yet, and the bar shows
     /// the rig's own settings.
-    pub loaded: Option<MeasStimulus>,
+    pub loaded: Option<StimSpec>,
 }
 
 /// The rig's own settings (its `ui.toml`), set aside while a measurement's are shown.
@@ -59,7 +59,7 @@ impl OwnStimulus {
 pub struct ArmedFrom {
     meas: MeasId,
     /// What the arm stores with it once taken; `None` once stored.
-    store: Option<MeasStimulus>,
+    store: Option<StimSpec>,
     /// The rig's own settings as they were at Space, when the bar showed them (the
     /// measurement kept none): set aside once the arm is stored with it, so the live edits
     /// that follow are the measurement's and the stop gives the rig's own back.
@@ -99,59 +99,64 @@ impl Stimulus {
         self.outputs.clone_from(&o.outputs);
     }
 
-    /// `st` as the bar's settings. A sine keeps whether it goes onto a bin: that is how
-    /// this app plays it, not what the measurement stores.
-    fn load(&mut self, st: &MeasStimulus) {
-        self.level = st.level;
-        self.outputs.clone_from(&st.outputs);
+    /// `st` as the bar's settings. The bar has no trims: they stay with the measurement
+    /// ([`StimSource::loaded`]) and go back with every store of the bar's settings.
+    fn load(&mut self, st: &StimSpec) {
+        self.level = st.signal.level();
+        self.outputs = st.outputs();
         match st.signal {
-            MeasSignal::Pink => self.generator = SignalKind::Pink,
-            MeasSignal::White => self.generator = SignalKind::White,
-            MeasSignal::PeriodicPink { period } => {
-                self.generator = SignalKind::PeriodicPink;
-                if let Ok(p) = u32::try_from(period.0) {
-                    self.period = p;
+            StimSignal::Noise { colour, band, .. } => {
+                match colour {
+                    NoiseColour::Pink => self.generator = SignalKind::Pink,
+                    NoiseColour::White => self.generator = SignalKind::White,
+                    NoiseColour::PeriodicPink { period } => {
+                        self.generator = SignalKind::PeriodicPink;
+                        if let Ok(p) = u32::try_from(period.0) {
+                            self.period = p;
+                        }
+                    }
                 }
+                self.band = band;
             }
-            MeasSignal::Sine { freq, on_bin } => {
+            StimSignal::Sine { freq, on_bin, .. } => {
                 self.generator = SignalKind::Sine;
                 self.sine = SineSetting { freq, on_bin };
             }
         }
-        if st.signal.noise() {
-            self.band = st.band;
-        }
     }
 
     /// `st` as the bar's fields hold it once loaded ([`Self::load`]), as a measurement
-    /// stores it: a band only with a noise, a period the field cannot take left as it is.
-    fn as_loaded(&self, st: &MeasStimulus) -> MeasStimulus {
-        let signal = match st.signal {
-            MeasSignal::PeriodicPink { period } if u32::try_from(period.0).is_err() => {
-                MeasSignal::PeriodicPink {
-                    period: ac2_proto::units::Samples(i64::from(self.period)),
-                }
-            }
-            x => x,
-        };
-        MeasStimulus {
-            signal,
-            level: st.level,
-            band: st.band.filter(|_| signal.noise()),
-            outputs: st.outputs.clone(),
+    /// stores it: a period the field cannot take left as it is.
+    fn as_loaded(&self, st: &StimSpec) -> StimSpec {
+        let mut st = st.clone();
+        if let StimSignal::Noise {
+            colour: NoiseColour::PeriodicPink { period },
+            ..
+        } = &mut st.signal
+            && u32::try_from(period.0).is_err()
+        {
+            *period = ac2_proto::units::Samples(i64::from(self.period));
         }
+        st
     }
 
     /// The bar's settings as a measurement stores them: a sine at its typed frequency, with
-    /// its bin lock.
-    pub fn as_meas(&self) -> Option<MeasStimulus> {
-        let signal = MeasSignal::of(self.choice().signal());
-        Some(MeasStimulus {
-            signal,
+    /// its bin lock; each output at the trim the measurement shown keeps for it (0 dB for
+    /// one it does not play on).
+    pub fn as_meas(&self) -> Option<StimSpec> {
+        let mut spec = StimSpec::of(&GeneratorSettings {
+            signal: self.choice().signal(),
             level: self.level,
-            band: self.band.filter(|_| signal.noise()),
+            band: self.band,
             outputs: self.outputs.clone(),
-        })
+        });
+        let kept = self.bound.as_ref().and_then(|b| b.loaded.as_ref());
+        for r in &mut spec.routes {
+            if let Some(k) = kept.and_then(|k| k.routes.iter().find(|k| k.output == r.output)) {
+                r.trim = k.trim;
+            }
+        }
+        Some(spec)
     }
 
     /// The bar's settings are a measurement's stored stimulus, the rig's own set aside:
@@ -193,7 +198,7 @@ impl AppState {
     /// Armed or playing from a measurement that is still there: what the daemon took to
     /// store with it, once it differs from what it holds. The arm's settings once it is
     /// taken, whatever change follows on its way; a change once nothing is on its way.
-    fn live_store(&mut self) -> Option<MeasStimulus> {
+    fn live_store(&mut self) -> Option<StimSpec> {
         let s = &self.rig.stimulus;
         let live = matches!(s.phase, StimPhase::Armed | StimPhase::Firing)
             && s.arms_due == 0
@@ -228,7 +233,7 @@ impl AppState {
     }
 
     /// `st` stored with the measurement the bar shows.
-    fn store_with_meas(&mut self, st: MeasStimulus, out: &mut Vec<Request>) {
+    fn store_with_meas(&mut self, st: StimSpec, out: &mut Vec<Request>) {
         let Some(b) = self.rig.stimulus.bound.as_ref() else {
             return;
         };

@@ -69,9 +69,10 @@ struct File {
     /// One-based channels per `<rig id>/<device id>` ([`rig_key`]).
     #[serde(default)]
     stimulus_outputs: BTreeMap<String, Vec<u32>>,
-    /// The stimulus bar's level and signal per `<rig id>`.
+    /// The rig's own generator's signal per `<rig id>`, each read on its own
+    /// ([`super::stim_file::read`]): one stale table costs only itself.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    stimulus: BTreeMap<String, super::stim_file::StimFile>,
+    stimulus: BTreeMap<String, toml::Value>,
     /// Per `<rig id>/<backend>/<device id>` ([`rig_key`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     sessions: BTreeMap<String, RolesFile>,
@@ -780,7 +781,10 @@ impl UiPrefs {
                 .iter()
                 .map(|(k, o)| (rig_key(k), ones(o)))
                 .collect(),
-            stimulus: super::stim_file::write(&self.stimulus),
+            stimulus: super::stim_file::write(&self.stimulus)
+                .into_iter()
+                .filter_map(|(k, t)| Some((k, toml::Value::try_from(t).ok()?)))
+                .collect(),
             sessions: self
                 .sessions
                 .iter()

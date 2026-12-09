@@ -18,7 +18,7 @@ use ac2_proto::model::{
 };
 use ac2_proto::units::{Db, EqSetId, MeasId, TraceId};
 use ac2_traces::session::upgrade::{
-    STEPS, cue_messages_as_actions, moved, panes_of_format_51, sines_without_lock,
+    STEPS, cue_messages_as_actions, moved, panes_of_format_51, sines_without_lock, stimulus_as_spec,
 };
 use ac2_traces::session::{self, SavedDelay, SavedMeasurement};
 use serde::de::DeserializeOwned;
@@ -408,6 +408,14 @@ fn meas_config(v: &Value, notes: &mut Vec<String>) -> Result<MeasConfig, String>
     }
     cue_messages_as_actions(&mut v);
     sines_without_lock(&mut v);
+    // One the shape step cannot make sense of stays as it was, for the lenient read to
+    // drop and name.
+    if let Some(st) = v.get_mut("stimulus") {
+        let mut spec = st.clone();
+        if stimulus_as_spec(&mut spec).is_ok() {
+            *st = spec;
+        }
+    }
     let mut own = Vec::new();
     let c = lenient(&v, base.as_ref(), "", &mut own);
     match c {

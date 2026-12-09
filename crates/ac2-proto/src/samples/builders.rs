@@ -126,17 +126,25 @@ pub(super) fn meas_config() -> MeasConfig {
                 peak: crate::model::PeakMode::Hold,
             },
         },
-        stimulus: Some(MeasStimulus {
-            signal: MeasSignal::PeriodicPink {
-                period: Samples(65_536),
+        stimulus: Some(StimSpec {
+            signal: StimSignal::Noise {
+                colour: NoiseColour::PeriodicPink {
+                    period: Samples(65_536),
+                },
+                band: Some(BandLimit {
+                    highpass: Some(Hz(40.0)),
+                    lowpass: Some(Hz(16_000.0)),
+                    order: FilterOrder::Fourth,
+                }),
+                level: Dbfs(-24.0),
             },
-            level: Dbfs(-24.0),
-            band: Some(BandLimit {
-                highpass: Some(Hz(40.0)),
-                lowpass: Some(Hz(16_000.0)),
-                order: FilterOrder::Fourth,
-            }),
-            outputs: vec![0, 1],
+            routes: vec![
+                Route::unity(0),
+                Route {
+                    output: 1,
+                    trim: Db(-6.0),
+                },
+            ],
         }),
     }
 }

@@ -1,0 +1,396 @@
+{
+  "format": "ac2-session",
+  "version": 55,
+  "saved_at": "1796823646577234504",
+  "measurements": [
+    {
+      "id": 4,
+      "config": {
+        "name": "Sine 1k",
+        "kind": {
+          "type": "spectrum",
+          "config": {
+            "input": 1,
+            "resolution": {
+              "type": "fixed",
+              "fft_len": 65536
+            },
+            "window": "hann",
+            "averaging": {
+              "type": "off"
+            },
+            "smoothing": null,
+            "level": "tone",
+            "display": {
+              "style": "bars",
+              "peak": "off",
+              "spectrograph_span_s": 30,
+              "spectrograph_colours": "viridis"
+            }
+          }
+        },
+        "scope": "session",
+        "stimulus": {
+          "signal": {
+            "type": "sine",
+            "freq": 1000.0,
+            "on_bin": true
+          },
+          "level": -30.0,
+          "band": null,
+          "outputs": [
+            0
+          ]
+        }
+      },
+      "running": false,
+      "delay": null,
+      "colour": null,
+      "layout": null,
+      "offset": 0.0,
+      "polarity": "normal",
+      "coherence_mask": null,
+      "phase_reference": null,
+      "visible": true,
+      "eq": [],
+      "next_run": 1
+    },
+    {
+      "id": 5,
+      "config": {
+        "name": "Hum",
+        "kind": {
+          "type": "spectrum",
+          "config": {
+            "input": 2,
+            "resolution": {
+              "type": "fixed",
+              "fft_len": 65536
+            },
+            "window": "hann",
+            "averaging": {
+              "type": "off"
+            },
+            "smoothing": null,
+            "level": "tone",
+            "display": {
+              "style": "bars",
+              "peak": "off",
+              "spectrograph_span_s": 30,
+              "spectrograph_colours": "viridis"
+            }
+          }
+        },
+        "scope": "session",
+        "stimulus": {
+          "signal": {
+            "type": "sine",
+            "freq": 50.0,
+            "on_bin": false
+          },
+          "level": -40.0,
+          "band": null,
+          "outputs": [
+            1,
+            2
+          ]
+        }
+      },
+      "running": false,
+      "delay": null,
+      "colour": null,
+      "layout": null,
+      "offset": 0.0,
+      "polarity": "normal",
+      "coherence_mask": null,
+      "phase_reference": null,
+      "visible": true,
+      "eq": [],
+      "next_run": 1
+    },
+    {
+      "id": 6,
+      "config": {
+        "name": "Main L",
+        "kind": {
+          "type": "transfer",
+          "config": {
+            "reference_input": 0,
+            "measurement_input": 1,
+            "averaging": {
+              "type": "fifo",
+              "blocks": 8
+            },
+            "resolution": {
+              "type": "grid",
+              "grid": "forty_eighth"
+            },
+            "smoothing": null,
+            "depth": {
+              "type": "equal_confidence"
+            },
+            "lf_window": "standard",
+            "peak": "off"
+          }
+        },
+        "scope": "session",
+        "stimulus": {
+          "signal": {
+            "type": "pink"
+          },
+          "level": -24.0,
+          "band": {
+            "highpass": 40.0,
+            "lowpass": 16000.0,
+            "order": "second"
+          },
+          "outputs": [
+            0,
+            1
+          ]
+        }
+      },
+      "running": false,
+      "delay": {
+        "applied": 0.0,
+        "nudged": 0.0,
+        "tracking": false
+      },
+      "colour": null,
+      "layout": null,
+      "offset": 0.0,
+      "polarity": "normal",
+      "coherence_mask": null,
+      "phase_reference": null,
+      "visible": true,
+      "eq": [],
+      "next_run": 1
+    },
+    {
+      "id": 7,
+      "config": {
+        "name": "Room",
+        "kind": {
+          "type": "rta",
+          "config": {
+            "input": 1,
+            "fraction": "third",
+            "f_lo": 20.0,
+            "f_hi": 20000.0,
+            "weighting": "z",
+            "averaging": {
+              "type": "off"
+            },
+            "display": {
+              "style": "bars",
+              "peak": "off",
+              "spectrograph_span_s": 30,
+              "spectrograph_colours": "viridis"
+            }
+          }
+        },
+        "scope": "session",
+        "stimulus": {
+          "signal": {
+            "type": "periodic_pink",
+            "period": 65536
+          },
+          "level": -26.0,
+          "band": null,
+          "outputs": [
+            1
+          ]
+        }
+      },
+      "running": false,
+      "delay": null,
+      "colour": null,
+      "layout": null,
+      "offset": 0.0,
+      "polarity": "normal",
+      "coherence_mask": null,
+      "phase_reference": null,
+      "visible": true,
+      "eq": [],
+      "next_run": 1
+    },
+    {
+      "id": 8,
+      "config": {
+        "name": "Stage",
+        "kind": {
+          "type": "spl",
+          "config": {
+            "input": 0,
+            "weighting": "a",
+            "time_weighting": "fast",
+            "peak_weighting": "c",
+            "leq": {
+              "windows": [
+                {
+                  "duration": 60.0,
+                  "weighting": "a",
+                  "limit": null,
+                  "warn_margin": 3.0,
+                  "cue": null
+                },
+                {
+                  "duration": 300.0,
+                  "weighting": "a",
+                  "limit": null,
+                  "warn_margin": 3.0,
+                  "cue": null
+                },
+                {
+                  "duration": 600.0,
+                  "weighting": "a",
+                  "limit": null,
+                  "warn_margin": 3.0,
+                  "cue": null
+                },
+                {
+                  "duration": 1800.0,
+                  "weighting": "a",
+                  "limit": null,
+                  "warn_margin": 3.0,
+                  "cue": null
+                },
+                {
+                  "duration": 3600.0,
+                  "weighting": "a",
+                  "limit": null,
+                  "warn_margin": 3.0,
+                  "cue": null
+                }
+              ],
+              "horizon": 60.0,
+              "peaks": {
+                "lcpeak": null,
+                "lafmax": null
+              }
+            },
+            "position": null,
+            "bands": null,
+            "cue": null
+          }
+        },
+        "scope": "session",
+        "stimulus": {
+          "signal": {
+            "type": "white"
+          },
+          "level": -20.0,
+          "band": null,
+          "outputs": [
+            3
+          ]
+        }
+      },
+      "running": false,
+      "delay": null,
+      "colour": null,
+      "layout": null,
+      "offset": 0.0,
+      "polarity": "normal",
+      "coherence_mask": null,
+      "phase_reference": null,
+      "visible": true,
+      "eq": [],
+      "next_run": 1
+    },
+    {
+      "id": 9,
+      "config": {
+        "name": "Genelec 1 m",
+        "kind": {
+          "type": "sweep",
+          "config": {
+            "reference_input": 0,
+            "measurement_inputs": [
+              1
+            ],
+            "outputs": [
+              0,
+              1
+            ],
+            "level": -50.0,
+            "sweep": {
+              "start": 20.0,
+              "end": 20000.0,
+              "duration": 3.0,
+              "fade_in": 0.050171665943996864,
+              "fade_out": 0.012542916485999216
+            },
+            "repeats": 1,
+            "gate": null,
+            "tail": null,
+            "lf_harmonics": "standard",
+            "resolution": "forty_eighth"
+          }
+        },
+        "scope": "session",
+        "stimulus": null
+      },
+      "running": false,
+      "delay": null,
+      "colour": null,
+      "layout": null,
+      "offset": 0.0,
+      "polarity": "normal",
+      "coherence_mask": null,
+      "phase_reference": null,
+      "visible": true,
+      "eq": [],
+      "next_run": 1
+    },
+    {
+      "id": 10,
+      "config": {
+        "name": "Plain",
+        "kind": {
+          "type": "rta",
+          "config": {
+            "input": 0,
+            "fraction": "third",
+            "f_lo": 20.0,
+            "f_hi": 20000.0,
+            "weighting": "z",
+            "averaging": {
+              "type": "off"
+            },
+            "display": {
+              "style": "bars",
+              "peak": "off",
+              "spectrograph_span_s": 30,
+              "spectrograph_colours": "viridis"
+            }
+          }
+        },
+        "scope": "session",
+        "stimulus": null
+      },
+      "running": false,
+      "delay": null,
+      "colour": null,
+      "layout": null,
+      "offset": 0.0,
+      "polarity": "normal",
+      "coherence_mask": null,
+      "phase_reference": null,
+      "visible": true,
+      "eq": [],
+      "next_run": 1
+    }
+  ],
+  "spl_logs": [
+    {
+      "meas": 8,
+      "file": "spl/8-1796823646577339512.csv",
+      "bands": null
+    }
+  ],
+  "traces": [],
+  "walks": [],
+  "plans": [],
+  "remote_inputs": []
+}

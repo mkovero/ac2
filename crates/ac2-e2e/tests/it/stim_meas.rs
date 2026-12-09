@@ -3,7 +3,7 @@
 
 use super::harness::{Cli, R, measuring};
 use ac2_proto::Command;
-use ac2_proto::model::{MeasSignal, MeasStimulus};
+use ac2_proto::model::{NoiseColour, Route, StimSignal, StimSpec};
 use ac2_proto::samples::OneGen;
 use ac2_proto::units::{Dbfs, MeasId};
 use ac2_ui::state::{AppState, Msg, StimPhase};
@@ -24,16 +24,18 @@ fn an_armed_measurements_stimulus_holds_while_another_is_focused() -> R {
     d.until("the first transfer keeping its stimulus", |s| {
         s.meas(a.id)
             .and_then(|m| m.config.stimulus.as_ref())
-            .is_some_and(|st| st.level == Dbfs(-20.0))
+            .is_some_and(|st| st.signal.level() == Dbfs(-20.0))
     })?;
     let cli = Cli::connect(daemon.endpoints())?;
     let mut config = a.config.clone();
     config.name = "Second".into();
-    config.stimulus = Some(MeasStimulus {
-        signal: MeasSignal::Pink,
-        level: Dbfs(-30.0),
-        band: None,
-        outputs: vec![0],
+    config.stimulus = Some(StimSpec {
+        signal: StimSignal::Noise {
+            colour: NoiseColour::Pink,
+            band: None,
+            level: Dbfs(-30.0),
+        },
+        routes: vec![Route::unity(0)],
     });
     cli.call(Command::MeasCreate { config })?;
     d.until("the second transfer", |s| {

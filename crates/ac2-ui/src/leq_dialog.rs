@@ -286,7 +286,7 @@ pub struct LeqDialog {
     base: SplConfig,
     base_scope: ac2_proto::model::MeasScope,
     /// The meter's stimulus, which the dialog does not edit: Apply keeps it.
-    base_stimulus: Option<ac2_proto::model::MeasStimulus>,
+    base_stimulus: Option<ac2_proto::model::StimSpec>,
 }
 
 impl LeqDialog {

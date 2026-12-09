@@ -2,7 +2,9 @@
 //! without a daemon as far as the flags go (the daemon checks the rest against the stream
 //! and the max level).
 
-use ac2_proto::model::{BandLimit, FilterOrder, MeasKind, MeasSignal, MeasStimulus};
+use ac2_proto::model::{
+    BandLimit, FilterOrder, MeasKind, NoiseColour, Route, StimSignal, StimSpec,
+};
 use ac2_proto::units::Samples;
 
 use crate::CliError;
@@ -12,8 +14,8 @@ fn usage(m: &str) -> CliError {
     CliError::Usage(m.into())
 }
 
-/// The stimulus the flags give; `None` without `--stim`.
-pub(crate) fn stimulus(a: &StimArgs) -> Result<Option<MeasStimulus>, CliError> {
+/// The stimulus the flags give, every output at the level; `None` without `--stim`.
+pub(crate) fn stimulus(a: &StimArgs) -> Result<Option<StimSpec>, CliError> {
     let Some(kind) = a.stim else {
         return Ok(None);
     };
@@ -34,9 +36,9 @@ pub(crate) fn stimulus(a: &StimArgs) -> Result<Option<MeasStimulus>, CliError> {
     if a.stim_as_typed && kind != StimSignalArg::Sine {
         return Err(usage("--stim-as-typed applies to sine only"));
     }
-    let signal = match kind {
-        StimSignalArg::Pink => MeasSignal::Pink,
-        StimSignalArg::White => MeasSignal::White,
+    let colour = match kind {
+        StimSignalArg::Pink => Some(NoiseColour::Pink),
+        StimSignalArg::White => Some(NoiseColour::White),
         StimSignalArg::PeriodicPink => {
             let p = a
                 .stim_period
@@ -47,17 +49,9 @@ pub(crate) fn stimulus(a: &StimArgs) -> Result<Option<MeasStimulus>, CliError> {
                     "--stim-period must be a power of two, 1024 … 16777216 samples",
                 ));
             }
-            MeasSignal::PeriodicPink { period: Samples(p) }
+            Some(NoiseColour::PeriodicPink { period: Samples(p) })
         }
-        StimSignalArg::Sine => MeasSignal::Sine {
-            freq: a
-                .stim_freq
-                .ok_or_else(|| usage("sine needs --stim-freq"))?
-                .0,
-            // A sine is bin-locked unless asked otherwise, as in the app: a spectrum
-            // reads it without leakage unless its own clock says the lock cannot apply.
-            on_bin: !a.stim_as_typed,
-        },
+        StimSignalArg::Sine => None,
     };
     let band = match (a.stim_hp, a.stim_lp) {
         (None, None) => {
@@ -66,7 +60,7 @@ pub(crate) fn stimulus(a: &StimArgs) -> Result<Option<MeasStimulus>, CliError> {
             }
             None
         }
-        _ if !signal.noise() => {
+        _ if colour.is_none() => {
             return Err(usage("--stim-hp/--stim-lp apply to noise signals only"));
         }
         (hp, lp) => {
@@ -85,16 +79,31 @@ pub(crate) fn stimulus(a: &StimArgs) -> Result<Option<MeasStimulus>, CliError> {
             })
         }
     };
-    Ok(Some(MeasStimulus {
+    let signal = match colour {
+        Some(colour) => StimSignal::Noise {
+            colour,
+            band,
+            level: level.0,
+        },
+        None => StimSignal::Sine {
+            freq: a
+                .stim_freq
+                .ok_or_else(|| usage("sine needs --stim-freq"))?
+                .0,
+            // A sine is bin-locked unless asked otherwise, as in the app: a spectrum
+            // reads it without leakage unless its own clock says the lock cannot apply.
+            on_bin: !a.stim_as_typed,
+            level: level.0,
+        },
+    };
+    Ok(Some(StimSpec {
         signal,
-        level: level.0,
-        band,
-        outputs: outputs.0.clone(),
+        routes: outputs.0.iter().copied().map(Route::unity).collect(),
     }))
 }
 
 /// Refuses a stimulus on a kind that keeps none, before anything is sent.
-pub(crate) fn fits(kind: &MeasKind, s: Option<&MeasStimulus>) -> Result<(), CliError> {
+pub(crate) fn fits(kind: &MeasKind, s: Option<&StimSpec>) -> Result<(), CliError> {
     if s.is_some() && !kind.takes_stimulus() {
         return Err(usage(
             "--stim applies to tf, spectrum, rta and spl: a sweep or dynamics measurement \

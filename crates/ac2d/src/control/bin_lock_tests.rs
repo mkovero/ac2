@@ -1,6 +1,6 @@
 use super::*;
 use ac2_proto::model::{
-    Drift, MeasStimulus, Measurement, SpecResolution, SpectrumConfig, nearest_bin,
+    Drift, Measurement, Route, SpecResolution, SpectrumConfig, StimSpec, nearest_bin,
 };
 use ac2_proto::units::{Dbfs, Seconds, WallNs};
 
@@ -126,14 +126,13 @@ fn the_shortest_fft_of_the_spectra_the_lock_holds_sets_the_bin() {
 #[test]
 fn as_typed_without_the_lock_without_a_spectrum_and_for_spectra_that_opt_out() {
     let mut opted_out = spectrum(1, 0, 8192);
-    opted_out.config.stimulus = Some(MeasStimulus {
-        signal: MeasSignal::Sine {
+    opted_out.config.stimulus = Some(StimSpec {
+        signal: StimSignal::Sine {
             freq: Hz(1000.0),
             on_bin: false,
+            level: Dbfs(-20.0),
         },
-        level: Dbfs(-20.0),
-        band: None,
-        outputs: vec![0],
+        routes: vec![Route::unity(0)],
     });
     let mut stopped = spectrum(2, 0, 8192);
     stopped.running = false;

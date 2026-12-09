@@ -1,31 +1,31 @@
-//! The `[stimulus."<rig id>"]` tables of `ui.toml`: the level and the signal last set for
-//! each rig in the stimulus bar, beside the outputs `[stimulus_outputs]` keeps per device.
+//! The `[stimulus."<rig id>"]` tables of `ui.toml`: the rig's own (ad-hoc) generator as
+//! last set in the stimulus bar, kept as its spec's signal: the level and what plays, in
+//! the wire's shape. Where it plays is kept per output device in `[stimulus_outputs]`.
 //!
 //! ```toml
-//! [stimulus."000000000000fa4e"]
+//! [stimulus."000000000000fa4e".signal]
+//! type = "sine"
+//! freq = 997.0
+//! on_bin = true
 //! level = -32.0
-//! signal = "sine"
-//! sine_hz = 997.0
-//! period = 65536
-//! highpass_hz = 100.0
-//! lowpass_hz = 10000.0
 //! ```
 //!
-//! Each field is optional: one missing (or out of range) takes the rig's default. A sine's
-//! bin lock is not kept here: it is stored with the measurement it is played for, and the
-//! rig's own sine starts with it on. An `on_bin` an older app wrote is ignored with the
-//! rest of the table read.
+//! A noise is `type = "noise"` with its `colour` (`{ type = "periodic_pink", period =
+//! 65536 }`), `level` and an optional `band`. A value out of range takes the rig's default;
+//! a table that is not a signal of this shape (one an older app wrote) is dropped, logged,
+//! and the rig starts from the defaults, the rest of the file kept.
 
 use std::collections::BTreeMap;
 
-use ac2_proto::model::{BandLimit, FilterOrder};
-use ac2_proto::units::{Dbfs, Hz, RigId};
+use ac2_proto::model::{BandLimit, NoiseColour, StimSignal};
+use ac2_proto::units::{Dbfs, Hz, RigId, Samples};
 use ac2_scene::stimulus::{DEFAULT_PERIOD, DEFAULT_SINE, PERIOD_RANGE, SignalKind, SineSetting};
 use serde::{Deserialize, Serialize};
 
 use super::rig_file::parse_rig_id;
 
-/// What the stimulus bar remembers of one rig.
+/// What the stimulus bar remembers of one rig: the bar's fields, of which the file keeps
+/// the chosen signal's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StimPrefs {
     pub level: Dbfs,
@@ -47,90 +47,102 @@ impl Default for StimPrefs {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum SignalFile {
-    Pink,
-    PeriodicPink,
-    White,
-    Sine,
+impl StimPrefs {
+    /// The chosen signal at the level, as the ad-hoc generator's spec carries it.
+    pub fn signal(&self) -> StimSignal {
+        let noise = |colour| StimSignal::Noise {
+            colour,
+            band: self.band,
+            level: self.level,
+        };
+        match self.signal {
+            SignalKind::Pink => noise(NoiseColour::Pink),
+            SignalKind::White => noise(NoiseColour::White),
+            SignalKind::PeriodicPink => noise(NoiseColour::PeriodicPink {
+                period: Samples(i64::from(self.period)),
+            }),
+            SignalKind::Sine => StimSignal::Sine {
+                freq: self.sine.freq,
+                on_bin: self.sine.on_bin,
+                level: self.level,
+            },
+        }
+    }
+
+    /// `s` as the bar's fields: what it does not say (a sine's frequency with a noise, a
+    /// band with a sine) and a value out of range take the defaults.
+    fn of(s: &StimSignal) -> Self {
+        let d = Self::default();
+        let hz = |f: Hz| (f.0.is_finite() && f.0 > 0.0).then_some(f);
+        let level = Some(s.level()).filter(|l| l.0.is_finite() && l.0 <= 0.0);
+        let mut p = Self {
+            level: level.unwrap_or(d.level),
+            ..d
+        };
+        match *s {
+            StimSignal::Noise { colour, band, .. } => {
+                p.signal = match colour {
+                    NoiseColour::Pink => SignalKind::Pink,
+                    NoiseColour::White => SignalKind::White,
+                    NoiseColour::PeriodicPink { period } => {
+                        p.period = u32::try_from(period.0)
+                            .ok()
+                            .filter(|p| {
+                                p.is_power_of_two() && (PERIOD_RANGE.0..=PERIOD_RANGE.1).contains(p)
+                            })
+                            .unwrap_or(d.period);
+                        SignalKind::PeriodicPink
+                    }
+                };
+                p.band = band
+                    .map(|b| BandLimit {
+                        highpass: b.highpass.and_then(hz),
+                        lowpass: b.lowpass.and_then(hz),
+                        order: b.order,
+                    })
+                    .filter(|b| b.highpass.is_some() || b.lowpass.is_some());
+            }
+            StimSignal::Sine { freq, on_bin, .. } => {
+                p.signal = SignalKind::Sine;
+                p.sine = SineSetting {
+                    freq: hz(freq).unwrap_or(d.sine.freq),
+                    on_bin,
+                };
+            }
+        }
+        p
+    }
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+/// One rig's table.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct StimFile {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    level: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    signal: Option<SignalFile>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    sine_hz: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    period: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    highpass_hz: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    lowpass_hz: Option<f64>,
+    signal: StimSignal,
 }
 
-impl StimFile {
-    fn parse(&self) -> StimPrefs {
-        let d = StimPrefs::default();
-        let hz = |v: Option<f64>| v.filter(|f| f.is_finite() && *f > 0.0).map(Hz);
-        let (highpass, lowpass) = (hz(self.highpass_hz), hz(self.lowpass_hz));
-        StimPrefs {
-            level: self
-                .level
-                .filter(|l| l.is_finite() && *l <= 0.0)
-                .map_or(d.level, Dbfs),
-            signal: match self.signal {
-                Some(SignalFile::Pink) | None => SignalKind::Pink,
-                Some(SignalFile::PeriodicPink) => SignalKind::PeriodicPink,
-                Some(SignalFile::White) => SignalKind::White,
-                Some(SignalFile::Sine) => SignalKind::Sine,
-            },
-            sine: SineSetting {
-                freq: hz(self.sine_hz).unwrap_or(d.sine.freq),
-                on_bin: d.sine.on_bin,
-            },
-            period: self
-                .period
-                .filter(|p| p.is_power_of_two() && (PERIOD_RANGE.0..=PERIOD_RANGE.1).contains(p))
-                .unwrap_or(d.period),
-            band: (highpass.is_some() || lowpass.is_some()).then_some(BandLimit {
-                highpass,
-                lowpass,
-                order: FilterOrder::Fourth,
-            }),
-        }
-    }
-
-    fn of(p: &StimPrefs) -> Self {
-        Self {
-            level: Some(p.level.0),
-            signal: Some(match p.signal {
-                SignalKind::Pink => SignalFile::Pink,
-                SignalKind::PeriodicPink => SignalFile::PeriodicPink,
-                SignalKind::White => SignalFile::White,
-                SignalKind::Sine => SignalFile::Sine,
-            }),
-            sine_hz: Some(p.sine.freq.0),
-            period: Some(p.period),
-            highpass_hz: p.band.and_then(|b| b.highpass).map(|h| h.0),
-            lowpass_hz: p.band.and_then(|b| b.lowpass).map(|h| h.0),
-        }
-    }
-}
-
-/// The tables read: a key that names no rig is dropped, and the next save leaves it out.
-pub(super) fn read(f: &BTreeMap<String, StimFile>) -> BTreeMap<RigId, StimPrefs> {
+/// The tables read: a key that names no rig, or a table that is not a signal of this
+/// shape, is dropped (logged), and the next save leaves it out.
+pub(super) fn read(f: &BTreeMap<String, toml::Value>) -> BTreeMap<RigId, StimPrefs> {
     f.iter()
-        .filter_map(|(k, v)| parse_rig_id(k).map(|r| (r, v.parse())))
+        .filter_map(|(k, v)| {
+            let rig = parse_rig_id(k)?;
+            match StimFile::deserialize(v.clone()) {
+                Ok(t) => Some((rig, StimPrefs::of(&t.signal))),
+                Err(e) => {
+                    tracing::warn!(
+                        "ui.toml: stimulus.{k} is not a stimulus signal ({e}); left out"
+                    );
+                    None
+                }
+            }
+        })
         .collect()
 }
 
 pub(super) fn write(p: &BTreeMap<RigId, StimPrefs>) -> BTreeMap<String, StimFile> {
     p.iter()
-        .map(|(r, s)| (r.to_string(), StimFile::of(s)))
+        .map(|(r, s)| (r.to_string(), StimFile { signal: s.signal() }))
         .collect()
 }
 
@@ -138,36 +150,55 @@ pub(super) fn write(p: &BTreeMap<RigId, StimPrefs>) -> BTreeMap<String, StimFile
 mod tests {
     use super::super::UiPrefs;
     use super::*;
+    use ac2_proto::model::FilterOrder;
 
-    /// A rig's level and signal go out and come back as they were; a field missing or out of
-    /// range takes its default, and a key that names no rig is dropped.
+    /// A rig's signal goes out as the spec's and comes back as it was: a sine with its bin
+    /// lock, a periodic noise with its period and band; a value out of range takes its
+    /// default, and a key that names no rig is dropped.
     #[test]
     fn the_stimulus_bar_settings_round_trip_per_rig() {
         let mut p = UiPrefs::default();
-        let rig = RigId(0xfa4e);
-        let set = StimPrefs {
-            level: Dbfs(-32.0),
-            signal: SignalKind::Sine,
-            sine: SineSetting {
-                freq: Hz(997.0),
-                on_bin: true,
+        let (rig, other) = (RigId(0xfa4e), RigId(0xb0b));
+        p.stimulus.insert(
+            rig,
+            StimPrefs {
+                level: Dbfs(-32.0),
+                signal: SignalKind::Sine,
+                sine: SineSetting {
+                    freq: Hz(997.0),
+                    on_bin: false,
+                },
+                ..StimPrefs::default()
             },
-            period: 1 << 14,
-            band: Some(BandLimit {
-                highpass: Some(Hz(100.0)),
-                lowpass: None,
-                order: FilterOrder::Fourth,
-            }),
-        };
-        p.stimulus.insert(rig, set);
+        );
+        p.stimulus.insert(
+            other,
+            StimPrefs {
+                level: Dbfs(-20.0),
+                signal: SignalKind::PeriodicPink,
+                period: 1 << 14,
+                band: Some(BandLimit {
+                    highpass: Some(Hz(100.0)),
+                    lowpass: None,
+                    order: FilterOrder::Second,
+                }),
+                ..StimPrefs::default()
+            },
+        );
         let text = p.to_toml();
-        assert!(text.contains("[stimulus.000000000000fa4e]"), "{text}");
-        assert!(text.contains("signal = \"sine\""), "{text}");
+        assert!(
+            text.contains("[stimulus.000000000000fa4e.signal]"),
+            "{text}"
+        );
+        assert!(text.contains("type = \"sine\""), "{text}");
+        assert!(text.contains("on_bin = false"), "{text}");
         assert_eq!(UiPrefs::from_toml(&text).expect("parse"), p);
 
         let read = UiPrefs::from_toml(
-            "[stimulus.000000000000fa4e]\nlevel = 3.0\nsignal = \"periodic_pink\"\nperiod = 1000\n\
-             [stimulus.nonsense]\nlevel = -20.0\n",
+            "[stimulus.000000000000fa4e.signal]\ntype = \"noise\"\nlevel = 3.0\n\
+             colour = { type = \"periodic_pink\", period = 1000 }\n\
+             [stimulus.nonsense.signal]\ntype = \"noise\"\nlevel = -20.0\n\
+             colour = { type = \"pink\" }\n",
         )
         .expect("parse");
         let got = read.stimulus.get(&rig).expect("the rig's");
@@ -178,11 +209,11 @@ mod tests {
         assert_eq!(got.band, None);
     }
 
-    /// A table an older app wrote with the sine's bin lock in it loads whole: the lock is
-    /// dropped (the measurement keeps it now), the rest of the table and of the file kept,
-    /// and the next save leaves it out.
+    /// A table an older app wrote (the bar's fields, not a signal) is dropped, the rig
+    /// starting from its defaults; the rest of the file loads whole, and the next save
+    /// leaves the old table out.
     #[test]
-    fn an_old_bin_lock_in_the_file_is_dropped_with_the_rest_kept() {
+    fn an_old_table_is_dropped_with_the_rest_kept() {
         use super::super::{RememberedRig, RigAddr};
         let mut p = UiPrefs::default();
         let rig = RigId(0xfa4e);
@@ -191,25 +222,12 @@ mod tests {
             name: "pupu".into(),
             addr: RigAddr::Local,
         }];
-        p.stimulus.insert(
-            rig,
-            StimPrefs {
-                level: Dbfs(-32.0),
-                signal: SignalKind::Sine,
-                sine: SineSetting {
-                    freq: Hz(997.0),
-                    on_bin: true,
-                },
-                ..StimPrefs::default()
-            },
-        );
-        let text = p.to_toml().replace(
-            "[stimulus.000000000000fa4e]\n",
-            "[stimulus.000000000000fa4e]\non_bin = false\n",
-        );
-        assert!(text.contains("on_bin = false"), "{text}");
+        let text = p.to_toml()
+            + "\n[stimulus.000000000000fa4e]\nlevel = -32.0\nsignal = \"sine\"\n\
+               sine_hz = 997.0\non_bin = false\n";
         let read = UiPrefs::from_toml(&text).expect("loads whole");
         assert_eq!(read, p);
-        assert!(!read.to_toml().contains("on_bin"));
+        assert!(read.stimulus.is_empty());
+        assert!(!read.to_toml().contains("sine_hz"));
     }
 }

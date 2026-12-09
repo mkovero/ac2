@@ -204,18 +204,20 @@ fn a_sine_of_format_54_is_locked_to_bins_and_nothing_else_moves() {
     let mut old = manifest(54);
     old["measurements"] = serde_json::json!([
         { "config": { "stimulus": {
-            "signal": { "type": "sine", "freq": 1000.0 }, "level": -20.0 } } },
-        { "config": { "stimulus": { "signal": { "type": "pink" }, "level": -20.0 } } },
+            "signal": { "type": "sine", "freq": 1000.0 }, "level": -20.0, "band": null,
+            "outputs": [0] } } },
+        { "config": { "stimulus": {
+            "signal": { "type": "pink" }, "level": -20.0, "band": null, "outputs": [1] } } },
         { "config": { "stimulus": null } },
     ]);
     let new = STEPS.upgrade_value(54, old).unwrap();
     let ms = &new["measurements"];
     assert_eq!(
         ms[0]["config"]["stimulus"]["signal"],
-        serde_json::json!({ "type": "sine", "freq": 1000.0, "on_bin": true })
+        serde_json::json!({ "type": "sine", "freq": 1000.0, "on_bin": true, "level": -20.0 })
     );
     assert_eq!(
-        ms[1]["config"]["stimulus"]["signal"],
+        ms[1]["config"]["stimulus"]["signal"]["colour"],
         serde_json::json!({ "type": "pink" })
     );
     assert_eq!(ms[2]["config"]["stimulus"], Value::Null);
@@ -223,4 +225,90 @@ fn a_sine_of_format_54_is_locked_to_bins_and_nothing_else_moves() {
     let mut said = serde_json::json!({ "type": "sine", "freq": 50.0, "on_bin": false });
     sines_without_lock(&mut said);
     assert_eq!(said["on_bin"], false);
+}
+
+/// Format 55's stimulus as this version's spec: the level into the signal, a noise's colour
+/// and band with it, every output a route at 0 dB; nothing else of the manifest moves.
+#[test]
+fn a_stimulus_of_format_55_is_a_spec_routed_at_the_level() {
+    let mut old = manifest(55);
+    old["measurements"] = serde_json::json!([
+        { "id": 1, "config": { "name": "a", "stimulus": {
+            "signal": { "type": "sine", "freq": 50.0, "on_bin": false }, "level": -40.0,
+            "band": null, "outputs": [1, 2] } } },
+        { "id": 2, "config": { "name": "b", "stimulus": {
+            "signal": { "type": "periodic_pink", "period": 65536 }, "level": -26.0,
+            "band": { "highpass": 40.0, "lowpass": null, "order": "second" },
+            "outputs": [3] } } },
+        { "id": 3, "config": { "name": "c", "stimulus": {
+            "signal": { "type": "white" }, "level": -20.0, "band": null, "outputs": [0] } } },
+        { "id": 4, "config": { "name": "d", "stimulus": null } },
+        { "id": 5, "config": { "name": "e" } },
+    ]);
+    let new = STEPS.upgrade_value(55, old.clone()).unwrap();
+    let ms = &new["measurements"];
+    assert_eq!(
+        ms[0]["config"]["stimulus"],
+        serde_json::json!({
+            "signal": { "type": "sine", "freq": 50.0, "on_bin": false, "level": -40.0 },
+            "routes": [{ "output": 1, "trim": 0.0 }, { "output": 2, "trim": 0.0 }],
+        })
+    );
+    assert_eq!(
+        ms[1]["config"]["stimulus"],
+        serde_json::json!({
+            "signal": { "type": "noise",
+                "colour": { "type": "periodic_pink", "period": 65536 },
+                "band": { "highpass": 40.0, "lowpass": null, "order": "second" },
+                "level": -26.0 },
+            "routes": [{ "output": 3, "trim": 0.0 }],
+        })
+    );
+    assert_eq!(
+        ms[2]["config"]["stimulus"]["signal"],
+        serde_json::json!({ "type": "noise", "colour": { "type": "white" }, "band": null,
+            "level": -20.0 })
+    );
+    assert_eq!(ms[3]["config"]["stimulus"], Value::Null);
+    // Everything but the stimuli and the version is as it was.
+    let mut back = new.clone();
+    for (i, m) in back["measurements"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .enumerate()
+    {
+        if let Some(st) = m["config"].get_mut("stimulus") {
+            *st = old["measurements"][i]["config"]["stimulus"].clone();
+        }
+    }
+    back["version"] = Value::from(55);
+    assert_eq!(back, old);
+    // Upgraded once, a spec is left as it is.
+    let mut spec = ms[0]["config"]["stimulus"].clone();
+    stimulus_as_spec(&mut spec).unwrap();
+    assert_eq!(spec, ms[0]["config"]["stimulus"]);
+}
+
+/// A stimulus the step cannot make sense of refuses the manifest, saying which.
+#[test]
+fn a_stimulus_of_format_55_without_outputs_refuses_the_manifest() {
+    let mut old = manifest(55);
+    old["measurements"] = serde_json::json!([
+        { "config": { "stimulus": { "signal": { "type": "pink" }, "level": -20.0 } } },
+    ]);
+    let e = STEPS.upgrade_value(55, old).unwrap_err();
+    assert!(
+        matches!(&e, UpgradeError::Step { from: 55, why } if why.contains("outputs")),
+        "{e:?}"
+    );
+    for bad in [
+        serde_json::json!("pink"),
+        serde_json::json!({ "signal": { "type": "sweep" }, "level": -20.0, "outputs": [0] }),
+        serde_json::json!({ "signal": { "type": "sine" }, "level": -20.0, "outputs": [0] }),
+        serde_json::json!({ "signal": { "type": "pink" }, "outputs": [0] }),
+    ] {
+        let mut v = bad.clone();
+        assert!(stimulus_as_spec(&mut v).is_err(), "{bad}");
+    }
 }

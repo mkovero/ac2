@@ -156,9 +156,8 @@ impl Control {
                 m.config.name
             )));
         };
-        let spec = StimSpec::of(&st.settings());
-        self.check_spec(&spec)?;
-        Ok(Plays::Live(spec))
+        self.check_spec(st)?;
+        Ok(Plays::Live(st.clone()))
     }
 
     /// `gen.arm`: `what` armed, silent; whatever played before fades out and ends disarmed.
@@ -370,14 +369,13 @@ impl Control {
             (Some(Plays::Live(_)), _, Some(_)) | (Some(Plays::Live(_)), None, None) => {
                 GenFollow::Stop
             }
-            (Some(Plays::Live(old)), Some(st), None) => {
-                let spec = StimSpec::of(&st.settings());
-                if spec == *old {
+            (Some(Plays::Live(old)), Some(spec), None) => {
+                if spec == old {
                     GenFollow::Keep
                 } else {
-                    self.check_spec(&spec)?;
+                    self.check_spec(spec)?;
                     self.check_no_run()?;
-                    GenFollow::Live(spec)
+                    GenFollow::Live(spec.clone())
                 }
             }
             (Some(Plays::Run { .. }), _, None) => GenFollow::Stop,

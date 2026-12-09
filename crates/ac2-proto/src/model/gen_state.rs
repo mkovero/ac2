@@ -74,6 +74,11 @@ impl StimSignal {
             Self::Noise { level, .. } | Self::Sine { level, .. } => level,
         }
     }
+
+    /// A noise, which a band limit shapes (a sine has no band).
+    pub fn noise(&self) -> bool {
+        matches!(self, Self::Noise { .. })
+    }
 }
 
 /// What a live generator plays and where.
@@ -87,6 +92,11 @@ pub struct StimSpec {
 }
 
 impl StimSpec {
+    /// The output channels it plays on, in route order.
+    pub fn outputs(&self) -> Vec<u16> {
+        self.routes.iter().map(|r| r.output).collect()
+    }
+
     /// `s` as a spec, every output at the level.
     pub fn of(s: &GeneratorSettings) -> Self {
         let noise = |colour| StimSignal::Noise {

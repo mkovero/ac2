@@ -1,5 +1,5 @@
 {
-  "proto_version": 122,
+  "proto_version": 123,
   "value": {
     "backend": "fake",
     "clock": "single_callback",

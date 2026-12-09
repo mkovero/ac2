@@ -7,9 +7,9 @@ use ac2_proto::GenCeilingArgs;
 use std::time::Duration;
 
 use ac2_proto::model::{
-    BandLimit, FilterOrder, MeasConfig, MeasKind, MeasSignal, MeasStimulus, Measurement,
+    MeasConfig, MeasKind, Measurement, NoiseColour, Route, StimSignal, StimSpec,
 };
-use ac2_proto::units::{Dbfs, Hz, Samples};
+use ac2_proto::units::{Db, Dbfs, Hz, Samples};
 use ac2_proto::{Command, ErrorCode};
 use ac2d::{Daemon, Handle};
 use common::*;
@@ -27,16 +27,46 @@ fn start(name: &str) -> (Handle, Client) {
     (h, c)
 }
 
-fn pink(level: f64) -> MeasStimulus {
-    MeasStimulus {
-        signal: MeasSignal::Pink,
-        level: Dbfs(level),
-        band: None,
-        outputs: vec![0],
+fn pink(level: f64) -> StimSpec {
+    StimSpec {
+        signal: StimSignal::Noise {
+            colour: NoiseColour::Pink,
+            band: None,
+            level: Dbfs(level),
+        },
+        routes: vec![Route::unity(0)],
     }
 }
 
-fn with(mut c: MeasConfig, s: MeasStimulus) -> MeasConfig {
+fn on(outputs: &[u16]) -> StimSpec {
+    StimSpec {
+        routes: outputs.iter().copied().map(Route::unity).collect(),
+        ..pink(-30.0)
+    }
+}
+
+fn sine(freq: f64) -> StimSpec {
+    StimSpec {
+        signal: StimSignal::Sine {
+            freq: Hz(freq),
+            on_bin: false,
+            level: Dbfs(-30.0),
+        },
+        ..pink(-30.0)
+    }
+}
+
+fn trimmed(trim: f64) -> StimSpec {
+    StimSpec {
+        routes: vec![Route {
+            output: 0,
+            trim: Db(trim),
+        }],
+        ..pink(-30.0)
+    }
+}
+
+fn with(mut c: MeasConfig, s: StimSpec) -> MeasConfig {
     c.stimulus = Some(s);
     c
 }
@@ -101,61 +131,29 @@ fn a_sweep_keeps_no_stimulus() {
 }
 
 /// What the generator would refuse is refused when set: an output the stream lacks, a sine
-/// above half the rate, a band on a sine, a level above the max level or full scale, an
-/// output twice, a period that is no power of two.
+/// above half the rate, a level above the max level or full scale, an output twice, a
+/// period that is no power of two, a trim above 0 dB or not finite, no output at all.
 #[test]
 fn a_stimulus_is_checked_when_set() {
     let (h, mut c) = start("meas-stim-checks");
     let bad = [
-        (
-            MeasStimulus {
-                outputs: vec![5],
-                ..pink(-30.0)
-            },
-            ErrorCode::Invalid,
-            "not an output of the stream",
-        ),
-        (
-            MeasStimulus {
-                signal: MeasSignal::Sine {
-                    freq: Hz(30_000.0),
-                    on_bin: false,
-                },
-                ..pink(-30.0)
-            },
-            ErrorCode::Invalid,
-            "Nyquist",
-        ),
-        (
-            MeasStimulus {
-                signal: MeasSignal::Sine {
-                    freq: Hz(1000.0),
-                    on_bin: false,
-                },
-                band: Some(BandLimit {
-                    highpass: Some(Hz(100.0)),
-                    lowpass: None,
-                    order: FilterOrder::Second,
-                }),
-                ..pink(-30.0)
-            },
-            ErrorCode::Invalid,
-            "noise only",
-        ),
+        (on(&[5]), ErrorCode::Invalid, "not an output of the stream"),
+        (sine(30_000.0), ErrorCode::Invalid, "Nyquist"),
         (pink(-5.0), ErrorCode::Refused, "above the max level"),
         (pink(1.0), ErrorCode::Invalid, "≤ 0"),
+        (on(&[0, 0]), ErrorCode::Invalid, "listed twice"),
+        (on(&[]), ErrorCode::Invalid, "no output channels"),
+        (trimmed(0.5), ErrorCode::Invalid, "trim"),
+        (trimmed(f64::NAN), ErrorCode::Invalid, "trim"),
+        (trimmed(f64::INFINITY), ErrorCode::Invalid, "trim"),
         (
-            MeasStimulus {
-                outputs: vec![0, 0],
-                ..pink(-30.0)
-            },
-            ErrorCode::Invalid,
-            "listed twice",
-        ),
-        (
-            MeasStimulus {
-                signal: MeasSignal::PeriodicPink {
-                    period: Samples(3000),
+            StimSpec {
+                signal: StimSignal::Noise {
+                    colour: NoiseColour::PeriodicPink {
+                        period: Samples(3000),
+                    },
+                    band: None,
+                    level: Dbfs(-30.0),
                 },
                 ..pink(-30.0)
             },
@@ -181,6 +179,15 @@ fn a_stimulus_is_checked_when_set() {
         "above the max level",
     );
     assert_eq!(c.meas(m.id).config.stimulus, None, "a refusal keeps it");
+    // A trim is checked at an update as at a create, and kept as set when it fits.
+    let m = c.measurement(update(&m, with(transfer("main"), trimmed(-12.0))));
+    assert_eq!(m.config.stimulus, Some(trimmed(-12.0)));
+    refused_as(
+        c.call(update(&m, with(transfer("main"), trimmed(3.0)))),
+        ErrorCode::Invalid,
+        "trim",
+    );
+    assert_eq!(c.meas(m.id).config.stimulus, Some(trimmed(-12.0)));
     h.shutdown();
 }
 

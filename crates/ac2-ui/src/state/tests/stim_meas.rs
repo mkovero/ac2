@@ -3,20 +3,22 @@
 
 use super::stim_live::{at, bar, daemon_holds, levels, stim};
 use super::*;
-use ac2_proto::model::{MeasSignal, MeasStimulus};
+use ac2_proto::model::{NoiseColour, Route, StimSignal, StimSpec};
 use ac2_proto::samples::OneGen;
 
-pub(super) fn pink(db: f64, outputs: &[u16]) -> MeasStimulus {
-    MeasStimulus {
-        signal: MeasSignal::Pink,
-        level: Dbfs(db),
-        band: None,
-        outputs: outputs.to_vec(),
+pub(super) fn pink(db: f64, outputs: &[u16]) -> StimSpec {
+    StimSpec {
+        signal: StimSignal::Noise {
+            colour: NoiseColour::Pink,
+            band: None,
+            level: Dbfs(db),
+        },
+        routes: outputs.iter().copied().map(Route::unity).collect(),
     }
 }
 
 /// Measurement `id` keeping `st`, as the daemon's next mirror shows it.
-pub(super) fn keeps(t: &mut T, id: u32, st: Option<MeasStimulus>) -> Vec<Request> {
+pub(super) fn keeps(t: &mut T, id: u32, st: Option<StimSpec>) -> Vec<Request> {
     t.remirror(|s| {
         let m = s.measurements.iter_mut().find(|m| m.id == MeasId(id));
         m.expect("measurement").config.stimulus = st;
@@ -24,7 +26,7 @@ pub(super) fn keeps(t: &mut T, id: u32, st: Option<MeasStimulus>) -> Vec<Request
 }
 
 /// The stimulus each `meas.update` in `r` stores, by measurement.
-pub(super) fn stored(r: &[Request]) -> Vec<(MeasId, Option<MeasStimulus>)> {
+pub(super) fn stored(r: &[Request]) -> Vec<(MeasId, Option<StimSpec>)> {
     calls(r)
         .into_iter()
         .filter_map(|(c, _)| match c {
@@ -68,6 +70,25 @@ fn idle_the_bar_shows_and_edits_the_focused_measurements_stimulus() {
     keeps(&mut t, 2, Some(pink(-35.0, &[0])));
     assert_eq!(source(&t).as_deref(), Some("Sub"));
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-35.0));
+}
+
+/// The bar shows no trims: an edit of the measurement's stimulus keeps the trim of each
+/// output it still plays on, as the measurement stores it.
+#[test]
+fn an_edit_keeps_the_stored_trims() {
+    let mut t = T::new();
+    let mut st = pink(-30.0, &[0, 1]);
+    st.routes[1].trim = ac2_proto::units::Db(-6.0);
+    keeps(&mut t, 1, Some(st.clone()));
+    assert_eq!(t.st.rig.stimulus.outputs, vec![0, 1]);
+    let r = t.key("Up");
+    let mut want = st;
+    want.signal = StimSignal::Noise {
+        colour: NoiseColour::Pink,
+        band: None,
+        level: Dbfs(-29.0),
+    };
+    assert_eq!(stored(&r), [(MeasId(1), Some(want))]);
 }
 
 /// A refused store says why, and the bar shows what the measurement still holds.
@@ -144,10 +165,11 @@ fn a_stored_level_above_the_max_refuses_the_arm() {
 #[test]
 fn a_stored_sine_past_half_the_rate_refuses_the_arm() {
     let mut t = T::new();
-    let st = MeasStimulus {
-        signal: MeasSignal::Sine {
+    let st = StimSpec {
+        signal: StimSignal::Sine {
             freq: Hz(30_000.0),
             on_bin: false,
+            level: Dbfs(-30.0),
         },
         ..pink(-30.0, &[0])
     };

@@ -7,8 +7,8 @@ use crate::stimulus::{Meter, pink};
 
 use ac2_audio::{FakeBackend, FakeDriver};
 use ac2_proto::model::{
-    ArmWhat, BandLimit, FilterOrder, GenAction, GenKey, GenKind, MeasConfig, MeasKind, MeasSignal,
-    MeasStimulus, Route, StimSpec,
+    ArmWhat, BandLimit, FilterOrder, GenAction, GenKey, GenKind, MeasConfig, MeasKind, NoiseColour,
+    Route, StimSignal, StimSpec,
 };
 use ac2_proto::units::{Db, Dbfs, Hz, LeaseToken, MeasId};
 use ac2_proto::{Command, ErrorCode, ErrorDetail, GenArmArgs, ProtoError};
@@ -38,27 +38,33 @@ fn start(name: &str) -> (Handle, FakeBackend, Client, Meter, LeaseToken) {
 }
 
 /// Pink high-passed at 50 Hz (steady over a short meter span) as a measurement stores it.
-fn stim(level: f64, outputs: Vec<u16>) -> MeasStimulus {
-    MeasStimulus {
-        signal: MeasSignal::Pink,
-        level: Dbfs(level),
-        band: Some(BandLimit {
-            highpass: Some(Hz(50.0)),
-            lowpass: None,
-            order: FilterOrder::Second,
-        }),
-        outputs,
+fn stim(level: f64, outputs: Vec<u16>) -> StimSpec {
+    coloured(NoiseColour::Pink, level, outputs)
+}
+
+fn coloured(colour: NoiseColour, level: f64, outputs: Vec<u16>) -> StimSpec {
+    StimSpec {
+        signal: StimSignal::Noise {
+            colour,
+            band: Some(BandLimit {
+                highpass: Some(Hz(50.0)),
+                lowpass: None,
+                order: FilterOrder::Second,
+            }),
+            level: Dbfs(level),
+        },
+        routes: outputs.into_iter().map(Route::unity).collect(),
     }
 }
 
 /// A transfer measurement keeping `s` as its stimulus.
-fn with_stim(c: &mut Client, name: &str, s: MeasStimulus) -> MeasId {
+fn with_stim(c: &mut Client, name: &str, s: StimSpec) -> MeasId {
     let mut config = transfer(name);
     config.stimulus = Some(s);
     c.measurement(Command::MeasCreate { config }).id
 }
 
-fn edit(c: &mut Client, meas: MeasId, s: Option<MeasStimulus>) -> Result<(), ProtoError> {
+fn edit(c: &mut Client, meas: MeasId, s: Option<StimSpec>) -> Result<(), ProtoError> {
     let config = MeasConfig {
         stimulus: s,
         ..c.meas(meas).config
@@ -159,10 +165,7 @@ fn a_firing_measurement_plays_its_stimulus_as_edited() {
     let _ramp = m.level(&mut d, 0.2);
     near(m.level(&mut d, 0.3).1, -20.0, "the edited level plays");
 
-    let white = MeasStimulus {
-        signal: MeasSignal::White,
-        ..stim(-20.0, vec![0])
-    };
+    let white = coloured(NoiseColour::White, -20.0, vec![0]);
     edit(&mut c, meas, Some(white)).unwrap();
     assert!(c.state().generator.firing(), "a signal edit restarts it");
     let _restart = m.level(&mut d, 0.4);
@@ -175,7 +178,7 @@ fn a_firing_measurement_plays_its_stimulus_as_edited() {
     );
     assert!(e.detail.is_none(), "{e:?}");
     assert_eq!(
-        c.meas(meas).config.stimulus.map(|s| s.level),
+        c.meas(meas).config.stimulus.map(|s| s.signal.level()),
         Some(Dbfs(-20.0)),
         "the measurement kept what plays"
     );
@@ -368,6 +371,49 @@ fn a_refused_update_never_changes_what_plays() {
         s.last_action.as_ref().map(|a| a.action),
         Some(GenAction::Set)
     );
+    let _settle = m.level(&mut d, 0.2);
+    near(m.level(&mut d, 0.3).1, -26.0, "still as stored");
+    shutdown_driving(h, Some(d));
+}
+
+/// A measurement's stored trims play: its output at the trim below the level. A trim above
+/// 0 dB or not finite is refused at create and at update, the stored one kept playing.
+#[test]
+fn a_stored_trim_plays_and_a_bad_one_is_refused() {
+    let (h, backend, mut c, mut m, token) = start("arm-meas-trim");
+    let mut d = driver(&backend);
+    let trimmed = |trim: f64| {
+        let mut s = stim(-20.0, vec![0]);
+        s.routes[0].trim = Db(trim);
+        s
+    };
+    for bad in [1.0, f64::NAN, f64::NEG_INFINITY] {
+        let mut config = transfer("bad");
+        config.stimulus = Some(trimmed(bad));
+        let r = c.call(Command::MeasCreate { config }).map(|_| ());
+        refused(r, ErrorCode::Invalid, "trim");
+    }
+    let meas = with_stim(&mut c, "main", trimmed(-6.0));
+    let g = c.arm_meas(token, meas);
+    let s = g.generators.first().expect("armed");
+    assert_eq!(
+        s.outputs,
+        vec![Route {
+            output: 0,
+            trim: Db(-6.0)
+        }]
+    );
+    fire(&mut c, token, GenKey::Meas { meas }).unwrap();
+    let _fade_in = m.level(&mut d, 0.35);
+    near(m.level(&mut d, 0.3).1, -26.0, "the level less the trim");
+    for bad in [0.5, f64::NAN] {
+        refused(
+            edit(&mut c, meas, Some(trimmed(bad))),
+            ErrorCode::Invalid,
+            "trim",
+        );
+    }
+    assert_eq!(c.meas(meas).config.stimulus, Some(trimmed(-6.0)));
     let _settle = m.level(&mut d, 0.2);
     near(m.level(&mut d, 0.3).1, -26.0, "still as stored");
     shutdown_driving(h, Some(d));

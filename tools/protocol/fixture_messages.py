@@ -169,10 +169,13 @@ MEAS_CONFIG = {
         },
     },
     "stimulus": {
-        "signal": {"type": "periodic_pink", "period": 65536},
-        "level": -24.0,
-        "band": {"highpass": 40.0, "lowpass": 16000.0, "order": "fourth"},
-        "outputs": [0, 1],
+        "signal": {
+            "type": "noise",
+            "colour": {"type": "periodic_pink", "period": 65536},
+            "band": {"highpass": 40.0, "lowpass": 16000.0, "order": "fourth"},
+            "level": -24.0,
+        },
+        "routes": [{"output": 0, "trim": 0.0}, {"output": 1, "trim": -6.0}],
     },
 }
 

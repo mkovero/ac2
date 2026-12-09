@@ -1419,8 +1419,9 @@ the bar open when it comes closes), and **L**, **0**, the outputs-menu command a
 level arrows do nothing there (no menu, prompt or toast, and the level stays: it is not
 shown there); Space, Enter, Esc and Shift+Esc work as anywhere.
 
-The level, the signal, the sine's frequency, the period and the band are remembered per
-rig in `ui.toml` (`[stimulus."<rig id>"]`), the outputs per device: at once while nothing
+The signal chosen, with its level (and the sine's frequency and bin lock, or the noise's
+period and band), is remembered per rig in `ui.toml` (`[stimulus."<rig id>"]`, the rig's own
+generator's signal as the wire spells it), the outputs per device: at once while nothing
 is armed, and while armed or playing once the daemon shows the change taken, so a refused
 level is never remembered. **Settings › Audio
 I/O** keeps the same choices as rows (*Stimulus signal*, *Stimulus level*).

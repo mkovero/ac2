@@ -1,0 +1,7 @@
+# ac2 spl log v5
+# meas: 8
+# name: Stage
+# input: 1
+# zone: UTC
+# started: 2026-12-09T13:40:45.052Z
+second,run,start_utc,start_ns,system_time,board_clock,gap,measured_s,unit,laeq_1s,lceq_1s,lzeq_1s,lcpeak_1s,lafmax_1s,sensitivity_db,position_db,position_peak_db

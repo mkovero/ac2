@@ -159,7 +159,7 @@ async fn forced_takeover_marks_lease_lost_and_drop_does_not_stop_new_owner() {
 async fn ending_a_lease_stops_the_measurement_it_armed() {
     let (h, backend, c) = rig(Duration::from_secs(60)).await;
     let mut config = transfer("main");
-    config.stimulus = Some(ac2_proto::model::MeasStimulus::of(&pink()));
+    config.stimulus = Some(ac2_proto::model::StimSpec::of(&pink()));
     let meas = match c.call(Command::MeasCreate { config }).await.unwrap() {
         ac2_proto::ReplyBody::Measurement(m) => m.id,
         r => panic!("{r:?}"),

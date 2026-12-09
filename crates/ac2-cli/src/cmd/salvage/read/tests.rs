@@ -225,6 +225,31 @@ fn a_measurement_of_format_50_comes_over_with_no_stimulus() {
     assert!(notes.is_empty(), "{notes:?}");
 }
 
+/// A measurement's stimulus of format 55 and before comes over as the spec it played:
+/// the level in the signal, each output a route at 0 dB trim; a sine of format 54 locked.
+#[test]
+fn an_old_stimulus_comes_over_as_a_spec() {
+    use ac2_proto::model::{Route, StimSignal, StimSpec};
+    let c = spl();
+    let mut v = serde_json::to_value(&c).unwrap();
+    v["stimulus"] = json!({ "signal": { "type": "sine", "freq": 1000.0 }, "level": -30.0,
+                            "band": null, "outputs": [0, 2] });
+    let mut notes = Vec::new();
+    let got = meas_config(&v, &mut notes).unwrap();
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(
+        got.stimulus,
+        Some(StimSpec {
+            signal: StimSignal::Sine {
+                freq: ac2_proto::units::Hz(1000.0),
+                on_bin: true,
+                level: ac2_proto::units::Dbfs(-30.0),
+            },
+            routes: vec![Route::unity(0), Route::unity(2)],
+        })
+    );
+}
+
 #[test]
 fn a_field_this_version_lacks_is_dropped_and_named() {
     let c = spl();

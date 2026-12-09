@@ -706,10 +706,11 @@ pub struct MeasConfig {
     /// Whose it is: the working session's, or the rig's (SPL meters only).
     pub scope: MeasScope,
     /// The stimulus it is measured with, for the kinds measured with the plain generator
-    /// ([`MeasKind::takes_stimulus`]); `None`: none set yet, and always for the kinds that
-    /// play their own (sweep, dynamics) or none (math). Kept and checked by the daemon,
-    /// which plays nothing from it.
-    pub stimulus: Option<super::MeasStimulus>,
+    /// ([`MeasKind::takes_stimulus`]): what its generator plays and on which outputs, at
+    /// which trims; `None`: none set yet, and always for the kinds that play their own
+    /// (sweep, dynamics) or none (math). Kept and checked by the daemon, which plays it
+    /// once a client arms the measurement's generator.
+    pub stimulus: Option<super::StimSpec>,
 }
 
 /// Whose a measurement is.

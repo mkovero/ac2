@@ -50,7 +50,7 @@ impl AppState {
     pub fn meas_stimulus_update(
         &self,
         meas: MeasId,
-        stimulus: ac2_proto::model::MeasStimulus,
+        stimulus: ac2_proto::model::StimSpec,
     ) -> Option<Command> {
         let m = self.meas(meas)?;
         let mut config = m.config.clone();

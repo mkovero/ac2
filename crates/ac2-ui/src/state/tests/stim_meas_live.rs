@@ -5,13 +5,13 @@
 use super::stim_live::{at, bar, daemon_holds, levels, refused, starts_nothing, stim, taken_at};
 use super::stim_meas::{armed, keeps, pink, source, stored};
 use super::*;
-use ac2_proto::model::{BandLimit, FilterOrder, MeasSignal, MeasStimulus};
+use ac2_proto::model::{NoiseColour, Route, StimSignal, StimSpec};
 use ac2_proto::samples::OneGen;
 use ac2_scene::stim_bar::{BarField, Locked};
 
 /// Measurement 1 ("Main L", focused) keeping `st`, armed from it (playing with `firing`),
 /// the daemon's state showing what it plays.
-fn live_from(st: MeasStimulus, firing: bool) -> T {
+fn live_from(st: StimSpec, firing: bool) -> T {
     let mut t = T::new();
     t.pink_at(-40.0);
     keeps(&mut t, 1, Some(st));
@@ -26,19 +26,20 @@ fn live_from(st: MeasStimulus, firing: bool) -> T {
 }
 
 /// Measurement 1's stimulus as the daemon holds it.
-fn held(t: &T) -> Option<MeasStimulus> {
+fn held(t: &T) -> Option<StimSpec> {
     t.st.rig
         .mirrored_meas(MeasId(1))
         .and_then(|m| m.config.stimulus.clone())
 }
 
-fn sine(hz: f64, db: f64) -> MeasStimulus {
-    MeasStimulus {
-        signal: MeasSignal::Sine {
+fn sine(hz: f64, db: f64) -> StimSpec {
+    StimSpec {
+        signal: StimSignal::Sine {
             freq: Hz(hz),
             on_bin: true,
+            level: Dbfs(db),
         },
-        ..pink(db, &[0])
+        routes: vec![Route::unity(0)],
     }
 }
 
@@ -341,26 +342,25 @@ fn a_take_over_while_stopping_stores_with_no_measurement() {
     assert_eq!(source(&t), None);
 }
 
-/// A stored stimulus the bar's fields cannot hold as stored (a sine with a band): the bar
-/// settles on it rather than load it anew on every message, arms what it shows, and an edit
-/// stores what it shows.
+/// A stored stimulus the bar's fields cannot hold as stored (a period no field takes): the
+/// bar settles on it rather than load it anew on every message, arms what it shows, and an
+/// edit stores what it shows.
 #[test]
 fn a_stored_stimulus_the_bar_cannot_hold_settles() {
     let mut t = T::new();
-    let band = BandLimit {
-        highpass: Some(Hz(100.0)),
-        lowpass: None,
-        order: FilterOrder::Second,
+    let periodic = |period: i64, db: f64| StimSpec {
+        signal: StimSignal::Noise {
+            colour: NoiseColour::PeriodicPink {
+                period: ac2_proto::units::Samples(period),
+            },
+            band: None,
+            level: Dbfs(db),
+        },
+        routes: vec![Route::unity(0)],
     };
-    keeps(
-        &mut t,
-        1,
-        Some(MeasStimulus {
-            band: Some(band),
-            ..sine(1000.0, -30.0)
-        }),
-    );
+    keeps(&mut t, 1, Some(periodic(1 << 40, -30.0)));
     assert_eq!(source(&t).as_deref(), Some("Main L"));
+    let shown = i64::from(t.st.rig.stimulus.period);
     // Loaded anew, the bar's signal would be made the generator's again over this.
     t.st.rig.stimulus.signal = Signal::White;
     let r = ticked(&mut t);
@@ -368,7 +368,7 @@ fn a_stored_stimulus_the_bar_cannot_hold_settles() {
     assert_eq!(t.st.rig.stimulus.signal, Signal::White);
     t.st.rig.stimulus.signal = t.st.generator_signal();
     let r = t.key("Up");
-    assert_eq!(stored(&r), [(MeasId(1), Some(sine(1000.0, -29.0)))]);
+    assert_eq!(stored(&r), [(MeasId(1), Some(periodic(shown, -29.0)))]);
     t.answer(&r);
     let r = t.key("Space");
     let sent = r.iter().find_map(|x| match x {
@@ -376,6 +376,11 @@ fn a_stored_stimulus_the_bar_cannot_hold_settles() {
         _ => None,
     });
     let sent = sent.expect("an arm");
-    assert!(matches!(sent.signal, Signal::Sine { .. }), "{sent:?}");
-    assert_eq!((sent.level, sent.band), (Dbfs(-29.0), None));
+    assert_eq!(
+        sent.signal,
+        Signal::PeriodicPink {
+            period: ac2_proto::units::Samples(shown)
+        }
+    );
+    assert_eq!(sent.level, Dbfs(-29.0));
 }

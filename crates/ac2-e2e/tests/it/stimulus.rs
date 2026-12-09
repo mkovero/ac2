@@ -157,11 +157,13 @@ fn slow_the_stimulus_follows_the_view_from_the_app() -> R {
     let meas = d.st.selected_meas().map(|m| m.id).ok_or("measurement")?;
     // Its arm at −20 dBFS on out 1 (it kept none) is stored with it; the rig's own level is
     // that too.
-    let pink_20 = ac2_proto::model::MeasStimulus {
-        signal: ac2_proto::model::MeasSignal::Pink,
-        level: ac2_proto::units::Dbfs(-20.0),
-        band: None,
-        outputs: vec![0],
+    let pink_20 = ac2_proto::model::StimSpec {
+        signal: ac2_proto::model::StimSignal::Noise {
+            colour: ac2_proto::model::NoiseColour::Pink,
+            band: None,
+            level: ac2_proto::units::Dbfs(-20.0),
+        },
+        routes: vec![ac2_proto::model::Route::unity(0)],
     };
     let kept = |s: &AppState| s.meas(meas).and_then(|m| m.config.stimulus.clone());
     d.until("the arm stored with the transfer", |s| {

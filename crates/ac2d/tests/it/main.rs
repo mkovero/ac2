@@ -74,6 +74,7 @@ mod rtc_trust;
 mod server;
 mod session_crafted;
 mod session_upgrade;
+mod session_upgrade_stimulus;
 mod sessions;
 mod set_aside;
 mod set_aside_disk;

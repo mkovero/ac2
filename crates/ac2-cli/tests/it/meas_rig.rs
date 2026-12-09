@@ -87,10 +87,14 @@ async fn a_live_measurement_keeps_the_stimulus_given() {
     ];
     let m = ok(&ep, &tf).await;
     let s = &m["config"]["stimulus"];
-    assert_eq!(s["signal"]["type"], "pink", "{m}");
-    assert_eq!(s["level"], -30.0, "{m}");
-    assert_eq!(s["outputs"], serde_json::json!([0]), "{m}");
-    assert_eq!(s["band"]["highpass"], 40.0, "{m}");
+    assert_eq!(s["signal"]["colour"]["type"], "pink", "{m}");
+    assert_eq!(s["signal"]["level"], -30.0, "{m}");
+    assert_eq!(
+        s["routes"],
+        serde_json::json!([{"output": 0, "trim": 0.0}]),
+        "{m}"
+    );
+    assert_eq!(s["signal"]["band"]["highpass"], 40.0, "{m}");
 
     let set = [
         "meas",
@@ -109,11 +113,14 @@ async fn a_live_measurement_keeps_the_stimulus_given() {
     let s = &m["config"]["stimulus"];
     assert_eq!(
         s["signal"],
-        serde_json::json!({"type": "sine", "freq": 1000.0, "on_bin": true}),
+        serde_json::json!({"type": "sine", "freq": 1000.0, "on_bin": true, "level": -25.0}),
+        "replaced whole: {m}"
+    );
+    assert_eq!(
+        s["routes"],
+        serde_json::json!([{"output": 0, "trim": 0.0}, {"output": 1, "trim": 0.0}]),
         "{m}"
     );
-    assert_eq!(s["band"], Value::Null, "replaced whole: {m}");
-    assert_eq!(s["outputs"], serde_json::json!([0, 1]), "{m}");
     let mut as_typed = set.to_vec();
     as_typed.push("--stim-as-typed");
     let m = ok(&ep, &as_typed).await;
@@ -137,7 +144,10 @@ async fn a_live_measurement_keeps_the_stimulus_given() {
     assert_ne!(code, 0, "{e}");
     assert_eq!(e["error"]["code"], "refused", "{e}");
     let kept = ok(&ep, &["meas", "list"]).await;
-    assert_eq!(kept[0]["config"]["stimulus"]["level"], -25.0, "{kept}");
+    assert_eq!(
+        kept[0]["config"]["stimulus"]["signal"]["level"], -25.0,
+        "{kept}"
+    );
     let m = ok(&ep, &["meas", "set", "main", "--no-stim"]).await;
     assert_eq!(m["config"]["stimulus"], Value::Null, "{m}");
 

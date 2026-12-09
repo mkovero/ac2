@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 122`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 123`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -1030,10 +1030,7 @@ the set as it was (its columns contain it).
 
 ```
 MeasConfig     { name: string, kind: MeasKind, scope: MeasScope,
-                 stimulus: MeasStimulus | nil }
-MeasStimulus   { signal: MeasSignal, level: Dbfs, band: BandLimit | nil, outputs: [u16] }
-MeasSignal     = {type: "white"} | {type: "pink"} | {type: "periodic_pink", period: Samples}
-               | {type: "sine", freq: Hz, on_bin: bool}
+                 stimulus: StimSpec | nil }
 MeasKind = {type: "transfer", config: TransferConfig} | {type: "spectrum", config: SpectrumConfig}
          | {type: "rta", config: RtaConfig} | {type: "spl", config: SplConfig}
          | {type: "math", config: MathConfig} | {type: "sweep", config: SweepConfig}
@@ -1054,11 +1051,13 @@ stimulus a live measurement is measured with (transfer, spectrum, RTA and SPL on
 kind with one is `invalid`, since a sweep or dynamics measurement plays its own); nothing
 plays it until a client arms it with `gen.arm`. `nil` (or absent): none kept. A stimulus is
 checked when it is set (`meas.create`, or a `meas.update` that changes it): a finite level ≤ 0
-dBFS, outputs listed once each and of the open stream, a band on a noise only, a period a
-power of two of 1024 … 16777216 samples, frequencies below half the stream's rate (`invalid`),
-and a level at most the max level in force (`refused`). One kept from before is not held to a
+dBFS, at least one route, outputs listed once each and of the open stream, each trim finite
+and ≤ 0 dB, a period a power of two of 1024 … 16777216 samples, frequencies below half the
+stream's rate (`invalid`), and a level at most the max level in force (`refused`). One kept from before is not held to a
 max lowered since: the arm refuses it then. A `meas.update` changing only `stimulus` leaves the
-job running (`config_rev` stays). The signal has no sweep: a sweep is unrepresentable. `name` follows the rule of every name
+job running (`config_rev` stays). It is a `StimSpec` (§3.2, generator commands): the signal with its level (and a noise's band), and the
+routes with their trims, as the measurement's generator plays it once armed. The signal has no
+sweep: a sweep is unrepresentable, and so is a band on a sine. `name` follows the rule of every name
 an operator gives (`meas.create`, `meas.update`, a trace's `TraceEdit.name`, a walk's
 `name`): not blank, at most 128 characters (a walk's 64), else `invalid`. A name a session
 file or the rig settings keep is not held to it on load; it is checked when renamed. `scope` is

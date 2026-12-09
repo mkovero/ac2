@@ -135,10 +135,16 @@ impl Steps {
 /// last ran.
 pub static STEPS: Steps = Steps::new(
     FLOOR,
-    &[Step {
-        from: 54,
-        apply: sines_locked_of_54,
-    }],
+    &[
+        Step {
+            from: 54,
+            apply: sines_locked_of_54,
+        },
+        Step {
+            from: 55,
+            apply: stimuli_as_specs_of_55,
+        },
+    ],
 );
 
 /// 54 → 55: a measurement's sine carries its bin lock. Format 54 kept the lock per rig in
@@ -148,6 +154,80 @@ fn sines_locked_of_54(m: &mut Map<String, Value>) -> Result<(), String> {
     if let Some(v) = m.get_mut("measurements") {
         sines_without_lock(v);
     }
+    Ok(())
+}
+
+/// 55 → 56: a measurement's stimulus is the spec its generator plays: the level moves into
+/// the signal, a noise's colour and band with it, and each output becomes a route at the
+/// level (0 dB trim), as every output played at the level before.
+fn stimuli_as_specs_of_55(m: &mut Map<String, Value>) -> Result<(), String> {
+    let Some(ms) = m.get_mut("measurements") else {
+        return Ok(());
+    };
+    let Value::Array(ms) = ms else {
+        return Err("measurements is not a list".into());
+    };
+    for (i, meas) in ms.iter_mut().enumerate() {
+        if let Some(st) = meas.get_mut("config").and_then(|c| c.get_mut("stimulus")) {
+            stimulus_as_spec(st).map_err(|why| format!("measurement {}: {why}", i + 1))?;
+        }
+    }
+    Ok(())
+}
+
+/// A measurement's stored stimulus of format 55 and before (`signal`, `level`, `band`,
+/// `outputs`) as this version's spec (`signal` carrying the level, and the band of a noise;
+/// `routes` at 0 dB trim). A stimulus already in this shape, or none (`null`), is left as
+/// it is; a sine's band, which the daemon never kept, is dropped. Shared with the rig
+/// settings' step and the CLI's salvage reader, which meet the same shape.
+pub fn stimulus_as_spec(st: &mut Value) -> Result<(), String> {
+    let Value::Object(o) = st else {
+        return match st {
+            Value::Null => Ok(()),
+            _ => Err("a stimulus that is not an object".into()),
+        };
+    };
+    if o.contains_key("routes") {
+        return Ok(());
+    }
+    let level = o
+        .get("level")
+        .filter(|l| l.is_number())
+        .cloned()
+        .ok_or("a stimulus without a level")?;
+    let band = o.get("band").cloned().unwrap_or(Value::Null);
+    let Some(Value::Object(old)) = o.get("signal") else {
+        return Err("a stimulus without a signal".into());
+    };
+    let colour = |c: &str| {
+        let mut col = Map::new();
+        col.insert("type".into(), Value::from(c));
+        if let Some(p) = old.get("period") {
+            col.insert("period".into(), p.clone());
+        }
+        serde_json::json!({ "type": "noise", "colour": col, "band": band, "level": level })
+    };
+    let signal = match old.get("type").and_then(Value::as_str) {
+        Some(c @ ("white" | "pink" | "periodic_pink")) => colour(c),
+        Some("sine") => {
+            let freq = old
+                .get("freq")
+                .cloned()
+                .ok_or("a sine without a frequency")?;
+            // Format 54 kept no lock; its step gives one, and so does a salvage.
+            let on_bin = old.get("on_bin").cloned().unwrap_or(Value::Bool(true));
+            serde_json::json!({ "type": "sine", "freq": freq, "on_bin": on_bin, "level": level })
+        }
+        other => return Err(format!("a stimulus signal of type {other:?}")),
+    };
+    let Some(Value::Array(outputs)) = o.get("outputs") else {
+        return Err("a stimulus without outputs".into());
+    };
+    let routes: Vec<Value> = outputs
+        .iter()
+        .map(|out| serde_json::json!({ "output": out, "trim": 0.0 }))
+        .collect();
+    *st = serde_json::json!({ "signal": signal, "routes": routes });
     Ok(())
 }
 

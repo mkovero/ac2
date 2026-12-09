@@ -1,5 +1,5 @@
 {
-  "proto_version": 122,
+  "proto_version": 123,
   "value": {
     "grids": [
       {
@@ -477,11 +477,11 @@
           "peaks": {
             "lafmax": {
               "judgement": "no_limit",
-              "since": "now-32646132"
+              "since": "now-30164452"
             },
             "lcpeak": {
               "judgement": "no_limit",
-              "since": "now-32646132"
+              "since": "now-30164452"
             }
           },
           "started_at": null,
@@ -489,31 +489,31 @@
             {
               "duration": 60.0,
               "judgement": "no_limit",
-              "since": "now-32646132",
+              "since": "now-30164452",
               "weighting": "a"
             },
             {
               "duration": 300.0,
               "judgement": "no_limit",
-              "since": "now-32646132",
+              "since": "now-30164452",
               "weighting": "a"
             },
             {
               "duration": 600.0,
               "judgement": "no_limit",
-              "since": "now-32646132",
+              "since": "now-30164452",
               "weighting": "a"
             },
             {
               "duration": 1800.0,
               "judgement": "no_limit",
-              "since": "now-32646132",
+              "since": "now-30164452",
               "weighting": "a"
             },
             {
               "duration": 3600.0,
               "judgement": "no_limit",
-              "since": "now-32646132",
+              "since": "now-30164452",
               "weighting": "a"
             }
           ]
@@ -554,7 +554,7 @@
           "driver_change": null,
           "driver_reset": null,
           "input_device": "fake",
-          "opened_at": "now-87365407",
+          "opened_at": "now-90209622",
           "output_device": "fake",
           "replay": null,
           "sample_rate_hz": 48000,
@@ -579,7 +579,7 @@
             "type": "uncalibrated"
           },
           "captured_unsettled": false,
-          "created_at": "now-22543459",
+          "created_at": "now-21584800",
           "delay": 0.0,
           "depth": null,
           "edit": {
@@ -630,7 +630,7 @@
           "type": "name"
         },
         "recover": null,
-        "saved_at": "now-18595742"
+        "saved_at": "now-16274157"
       }
     },
     "traces": [
@@ -1366,7 +1366,7 @@
             "type": "uncalibrated"
           },
           "captured_unsettled": false,
-          "created_at": "now-22543459",
+          "created_at": "now-21584800",
           "delay": 0.0,
           "depth": null,
           "edit": {
