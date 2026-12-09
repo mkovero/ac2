@@ -811,12 +811,11 @@ impl Control {
             self.autosave_changed();
         }
         self.sim_after(sim_stops);
-        if lock_inputs {
-            self.sync_bin_lock();
-        }
-        // The answer's rev covers what the deletion cleared with it.
+        // The answer's rev covers the sine moved for it, and what the deletion cleared.
+        let moved = lock_inputs.then(|| self.sync_bin_lock()).flatten();
         deleted
             .and_then(|d| self.drop_phase_references(&d))
+            .or(moved)
             .unwrap_or(ev.rev)
     }
 

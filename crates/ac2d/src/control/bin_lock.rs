@@ -120,16 +120,16 @@ impl Control {
 
     /// What the spectra, the stream or the clocks changed for a firing sine: a new played
     /// frequency or lock is committed (and so retuned), anything else leaves the state be.
-    pub(super) fn sync_bin_lock(&mut self) {
+    /// The commit's rev, when there was one.
+    pub(super) fn sync_bin_lock(&mut self) -> Option<ac2_proto::units::Rev> {
         let g = &self.store.state().generator;
         if !g.firing {
-            return;
+            return None;
         }
         let mut next = g.clone();
         self.with_lock(&mut next);
-        if next.played != g.played || next.bin_lock != g.bin_lock {
-            self.commit(ac2_proto::event::Change::Generator(next));
-        }
+        (next.played != g.played || next.bin_lock != g.bin_lock)
+            .then(|| self.commit(ac2_proto::event::Change::Generator(next)))
     }
 
     /// Moves the firing sine to the frequency the state says it plays. Only the phase
