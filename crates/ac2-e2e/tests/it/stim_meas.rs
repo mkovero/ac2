@@ -3,7 +3,7 @@
 
 use super::harness::{Cli, R, measuring};
 use ac2_proto::Command;
-use ac2_proto::model::{MeasStimulus, StimSignal};
+use ac2_proto::model::{MeasSignal, MeasStimulus};
 use ac2_proto::units::{Dbfs, MeasId};
 use ac2_ui::state::{AppState, Msg, StimPhase};
 
@@ -29,7 +29,7 @@ fn an_armed_measurements_stimulus_holds_while_another_is_focused() -> R {
     let mut config = a.config.clone();
     config.name = "Second".into();
     config.stimulus = Some(MeasStimulus {
-        signal: StimSignal::Pink,
+        signal: MeasSignal::Pink,
         level: Dbfs(-30.0),
         band: None,
         outputs: vec![0],

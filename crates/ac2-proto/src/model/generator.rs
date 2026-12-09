@@ -116,7 +116,7 @@ pub struct GeneratorSettings {
 /// measurement owns with its own run.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
-pub enum StimSignal {
+pub enum MeasSignal {
     /// White noise.
     White,
     /// Pink noise.
@@ -137,7 +137,7 @@ pub enum StimSignal {
     },
 }
 
-impl StimSignal {
+impl MeasSignal {
     /// The generator signal it is.
     pub fn signal(self) -> Signal {
         match self {
@@ -172,7 +172,7 @@ impl StimSignal {
 #[serde(deny_unknown_fields)]
 pub struct MeasStimulus {
     /// Signal.
-    pub signal: StimSignal,
+    pub signal: MeasSignal,
     /// RMS level.
     pub level: Dbfs,
     /// Band limits (noise only).
@@ -195,7 +195,7 @@ impl MeasStimulus {
     /// `s` as a measurement's stimulus; `None` for a sweep.
     pub fn of(s: &GeneratorSettings) -> Option<Self> {
         Some(Self {
-            signal: StimSignal::of(s.signal)?,
+            signal: MeasSignal::of(s.signal)?,
             level: s.level,
             band: s.band,
             outputs: s.outputs.clone(),

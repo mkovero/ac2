@@ -2,7 +2,7 @@
 //! without a daemon as far as the flags go (the daemon checks the rest against the stream
 //! and the max level).
 
-use ac2_proto::model::{BandLimit, FilterOrder, MeasKind, MeasStimulus, StimSignal};
+use ac2_proto::model::{BandLimit, FilterOrder, MeasKind, MeasSignal, MeasStimulus};
 use ac2_proto::units::Samples;
 
 use crate::CliError;
@@ -35,8 +35,8 @@ pub(crate) fn stimulus(a: &StimArgs) -> Result<Option<MeasStimulus>, CliError> {
         return Err(usage("--stim-as-typed applies to sine only"));
     }
     let signal = match kind {
-        StimSignalArg::Pink => StimSignal::Pink,
-        StimSignalArg::White => StimSignal::White,
+        StimSignalArg::Pink => MeasSignal::Pink,
+        StimSignalArg::White => MeasSignal::White,
         StimSignalArg::PeriodicPink => {
             let p = a
                 .stim_period
@@ -47,9 +47,9 @@ pub(crate) fn stimulus(a: &StimArgs) -> Result<Option<MeasStimulus>, CliError> {
                     "--stim-period must be a power of two, 1024 … 16777216 samples",
                 ));
             }
-            StimSignal::PeriodicPink { period: Samples(p) }
+            MeasSignal::PeriodicPink { period: Samples(p) }
         }
-        StimSignalArg::Sine => StimSignal::Sine {
+        StimSignalArg::Sine => MeasSignal::Sine {
             freq: a
                 .stim_freq
                 .ok_or_else(|| usage("sine needs --stim-freq"))?

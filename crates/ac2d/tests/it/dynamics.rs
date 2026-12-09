@@ -513,7 +513,7 @@ fn every_update_is_refused_while_its_run_plays() {
     assert!(e.msg.contains("playing"), "{}", e.msg);
     let with_stimulus = MeasConfig {
         stimulus: Some(ac2_proto::model::MeasStimulus {
-            signal: ac2_proto::model::StimSignal::Pink,
+            signal: ac2_proto::model::MeasSignal::Pink,
             level: Dbfs(-30.0),
             band: None,
             outputs: vec![0],

@@ -11,8 +11,8 @@ use std::collections::HashSet;
 
 use ac2_core::timing::TimingConfig;
 use ac2_proto::model::{
-    BinLock, ClockRelation, GeneratorSettings, LockOff, LockUnknown, MeasKind, Played, Signal,
-    SpectrumBinLock, State, StimSignal, nearest_bin, remote_slot,
+    BinLock, ClockRelation, GeneratorSettings, LockOff, LockUnknown, MeasKind, MeasSignal, Played,
+    Signal, SpectrumBinLock, State, nearest_bin, remote_slot,
 };
 use ac2_proto::units::{Hz, MeasId};
 
@@ -46,7 +46,7 @@ pub(super) fn resolve(
         };
         // A spectrum measured with a sine it plays as typed keeps out of the lock.
         if let Some(s) = &m.config.stimulus
-            && let StimSignal::Sine { on_bin: false, .. } = s.signal
+            && let MeasSignal::Sine { on_bin: false, .. } = s.signal
         {
             continue;
         }

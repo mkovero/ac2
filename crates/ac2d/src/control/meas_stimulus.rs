@@ -3,7 +3,7 @@
 //! and the max level in force then.
 
 use ac2_proto::ProtoError;
-use ac2_proto::model::{MeasConfig, MeasStimulus, StimSignal};
+use ac2_proto::model::{MeasConfig, MeasSignal, MeasStimulus};
 
 use super::Control;
 use crate::conv;
@@ -38,7 +38,7 @@ pub(super) fn check_static(c: &MeasConfig) -> Result<(), ProtoError> {
     if s.band.is_some() && !s.signal.noise() {
         return Err(invalid("a band limit applies to a noise only, not a sine"));
     }
-    if let StimSignal::PeriodicPink { period } = s.signal
+    if let MeasSignal::PeriodicPink { period } = s.signal
         && !u64::try_from(period.0)
             .is_ok_and(|p| p.is_power_of_two() && (1 << 10..=1 << 24).contains(&p))
     {
@@ -52,7 +52,7 @@ pub(super) fn check_static(c: &MeasConfig) -> Result<(), ProtoError> {
         .flat_map(|b| [b.highpass, b.lowpass])
         .flatten();
     let freqs = corners.chain(match s.signal {
-        StimSignal::Sine { freq, .. } => Some(freq),
+        MeasSignal::Sine { freq, .. } => Some(freq),
         _ => None,
     });
     for f in freqs {

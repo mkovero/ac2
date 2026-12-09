@@ -987,8 +987,8 @@ the set as it was (its columns contain it).
 ```
 MeasConfig     { name: string, kind: MeasKind, scope: MeasScope,
                  stimulus: MeasStimulus | nil }
-MeasStimulus   { signal: StimSignal, level: Dbfs, band: BandLimit | nil, outputs: [u16] }
-StimSignal     = {type: "white"} | {type: "pink"} | {type: "periodic_pink", period: Samples}
+MeasStimulus   { signal: MeasSignal, level: Dbfs, band: BandLimit | nil, outputs: [u16] }
+MeasSignal     = {type: "white"} | {type: "pink"} | {type: "periodic_pink", period: Samples}
                | {type: "sine", freq: Hz, on_bin: bool}
 MeasKind = {type: "transfer", config: TransferConfig} | {type: "spectrum", config: SpectrumConfig}
          | {type: "rta", config: RtaConfig} | {type: "spl", config: SplConfig}

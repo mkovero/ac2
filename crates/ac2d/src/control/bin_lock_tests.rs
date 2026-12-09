@@ -127,7 +127,7 @@ fn the_shortest_fft_of_the_spectra_the_lock_holds_sets_the_bin() {
 fn as_typed_without_the_lock_without_a_spectrum_and_for_spectra_that_opt_out() {
     let mut opted_out = spectrum(1, 0, 8192);
     opted_out.config.stimulus = Some(MeasStimulus {
-        signal: StimSignal::Sine {
+        signal: MeasSignal::Sine {
             freq: Hz(1000.0),
             on_bin: false,
         },

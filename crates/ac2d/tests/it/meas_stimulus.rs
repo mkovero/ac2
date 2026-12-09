@@ -7,7 +7,7 @@ use ac2_proto::GenCeilingArgs;
 use std::time::Duration;
 
 use ac2_proto::model::{
-    BandLimit, FilterOrder, MeasConfig, MeasKind, MeasStimulus, Measurement, StimSignal,
+    BandLimit, FilterOrder, MeasConfig, MeasKind, MeasSignal, MeasStimulus, Measurement,
 };
 use ac2_proto::units::{Dbfs, Hz, Samples};
 use ac2_proto::{Command, ErrorCode};
@@ -29,7 +29,7 @@ fn start(name: &str) -> (Handle, Client) {
 
 fn pink(level: f64) -> MeasStimulus {
     MeasStimulus {
-        signal: StimSignal::Pink,
+        signal: MeasSignal::Pink,
         level: Dbfs(level),
         band: None,
         outputs: vec![0],
@@ -117,7 +117,7 @@ fn a_stimulus_is_checked_when_set() {
         ),
         (
             MeasStimulus {
-                signal: StimSignal::Sine {
+                signal: MeasSignal::Sine {
                     freq: Hz(30_000.0),
                     on_bin: false,
                 },
@@ -128,7 +128,7 @@ fn a_stimulus_is_checked_when_set() {
         ),
         (
             MeasStimulus {
-                signal: StimSignal::Sine {
+                signal: MeasSignal::Sine {
                     freq: Hz(1000.0),
                     on_bin: false,
                 },
@@ -154,7 +154,7 @@ fn a_stimulus_is_checked_when_set() {
         ),
         (
             MeasStimulus {
-                signal: StimSignal::PeriodicPink {
+                signal: MeasSignal::PeriodicPink {
                     period: Samples(3000),
                 },
                 ..pink(-30.0)

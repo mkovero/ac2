@@ -5,7 +5,7 @@
 use super::stim_live::{at, bar, daemon_holds, levels, refused, starts_nothing, stim, taken_at};
 use super::stim_meas::{armed, keeps, pink, source, stored};
 use super::*;
-use ac2_proto::model::{BandLimit, FilterOrder, MeasStimulus, StimSignal};
+use ac2_proto::model::{BandLimit, FilterOrder, MeasSignal, MeasStimulus};
 use ac2_scene::stim_bar::{BarField, Locked};
 
 /// Measurement 1 ("Main L", focused) keeping `st`, armed from it (playing with `firing`),
@@ -33,7 +33,7 @@ fn held(t: &T) -> Option<MeasStimulus> {
 
 fn sine(hz: f64, db: f64) -> MeasStimulus {
     MeasStimulus {
-        signal: StimSignal::Sine {
+        signal: MeasSignal::Sine {
             freq: Hz(hz),
             on_bin: true,
         },

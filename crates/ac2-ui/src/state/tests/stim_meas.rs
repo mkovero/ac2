@@ -3,11 +3,11 @@
 
 use super::stim_live::{at, bar, daemon_holds, levels, stim};
 use super::*;
-use ac2_proto::model::{MeasStimulus, StimSignal};
+use ac2_proto::model::{MeasSignal, MeasStimulus};
 
 pub(super) fn pink(db: f64, outputs: &[u16]) -> MeasStimulus {
     MeasStimulus {
-        signal: StimSignal::Pink,
+        signal: MeasSignal::Pink,
         level: Dbfs(db),
         band: None,
         outputs: outputs.to_vec(),
@@ -144,7 +144,7 @@ fn a_stored_level_above_the_max_refuses_the_arm() {
 fn a_stored_sine_past_half_the_rate_refuses_the_arm() {
     let mut t = T::new();
     let st = MeasStimulus {
-        signal: StimSignal::Sine {
+        signal: MeasSignal::Sine {
             freq: Hz(30_000.0),
             on_bin: false,
         },

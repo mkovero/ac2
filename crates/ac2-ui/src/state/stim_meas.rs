@@ -7,7 +7,7 @@
 //! client's edit of it change neither the bar nor the generator, and a change the daemon
 //! takes is stored with it.
 
-use ac2_proto::model::{MeasStimulus, StimSignal};
+use ac2_proto::model::{MeasSignal, MeasStimulus};
 
 use super::*;
 
@@ -105,15 +105,15 @@ impl Stimulus {
         self.level = st.level;
         self.outputs.clone_from(&st.outputs);
         match st.signal {
-            StimSignal::Pink => self.generator = SignalKind::Pink,
-            StimSignal::White => self.generator = SignalKind::White,
-            StimSignal::PeriodicPink { period } => {
+            MeasSignal::Pink => self.generator = SignalKind::Pink,
+            MeasSignal::White => self.generator = SignalKind::White,
+            MeasSignal::PeriodicPink { period } => {
                 self.generator = SignalKind::PeriodicPink;
                 if let Ok(p) = u32::try_from(period.0) {
                     self.period = p;
                 }
             }
-            StimSignal::Sine { freq, on_bin } => {
+            MeasSignal::Sine { freq, on_bin } => {
                 self.generator = SignalKind::Sine;
                 self.sine = SineSetting { freq, on_bin };
             }
@@ -127,8 +127,8 @@ impl Stimulus {
     /// stores it: a band only with a noise, a period the field cannot take left as it is.
     fn as_loaded(&self, st: &MeasStimulus) -> MeasStimulus {
         let signal = match st.signal {
-            StimSignal::PeriodicPink { period } if u32::try_from(period.0).is_err() => {
-                StimSignal::PeriodicPink {
+            MeasSignal::PeriodicPink { period } if u32::try_from(period.0).is_err() => {
+                MeasSignal::PeriodicPink {
                     period: ac2_proto::units::Samples(i64::from(self.period)),
                 }
             }
@@ -145,7 +145,7 @@ impl Stimulus {
     /// The bar's settings as a measurement stores them: a sine at its typed frequency, with
     /// its bin lock.
     pub fn as_meas(&self) -> Option<MeasStimulus> {
-        let signal = StimSignal::of(self.choice().signal())?;
+        let signal = MeasSignal::of(self.choice().signal())?;
         Some(MeasStimulus {
             signal,
             level: self.level,

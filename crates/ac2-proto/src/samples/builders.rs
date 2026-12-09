@@ -120,7 +120,7 @@ pub(super) fn meas_config() -> MeasConfig {
             },
         },
         stimulus: Some(MeasStimulus {
-            signal: StimSignal::PeriodicPink {
+            signal: MeasSignal::PeriodicPink {
                 period: Samples(65_536),
             },
             level: Dbfs(-24.0),
