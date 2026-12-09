@@ -93,8 +93,7 @@ pub fn settings(cmd: &GenCmd) -> Result<Option<(GeneratorSettings, bool)>, CliEr
     )))
 }
 
-/// What the firing line names: the measurements by name, and whether a spectrum runs,
-/// as when the sine was asked for.
+/// What the firing line names: the measurements by name, and whether a spectrum runs.
 pub(crate) struct Known {
     names: Vec<(MeasId, String)>,
     spectra_running: bool,
@@ -315,17 +314,15 @@ pub(crate) async fn run(cli: &Cli, cmd: &GenCmd, out: &mut Out<'_>) -> Result<()
             "no audio I/O open; open it with `ac2 stream open`".into(),
         ));
     }
-    let known = Known::of(&st);
     let lease = c.acquire_lease(force, OnDrop::StopAndRelease).await?;
     let keys = input()?;
-    foreground(&c, lease, settings, &known, out, keys).await
+    foreground(&c, lease, settings, out, keys).await
 }
 
 async fn foreground(
     c: &Client,
     mut lease: StimulusLease,
     settings: GeneratorSettings,
-    known: &Known,
     out: &mut Out<'_>,
     (term, mut rx): (Option<RawTerm>, mpsc::UnboundedReceiver<Input>),
 ) -> Result<(), CliError> {
@@ -358,16 +355,23 @@ async fn foreground(
                     let r = if firing { lease.fire().await } else { lease.arm(settings.clone()).await };
                     match r {
                         // A sine says what the daemon plays it at, and whether on a bin.
-                        Ok(g) if firing => match played(&g, known) {
-                            Some(l) => say(
-                                out,
-                                raw,
-                                "firing",
-                                &format!("FIRING {what}: {}", l.line()),
-                                json!({ "played": g.played, "bin_lock": g.bin_lock }),
-                            ),
-                            None => say(out, raw, "firing", &format!("FIRING {what}"), json!({})),
-                        },
+                        // The spectra as they run at this fire, not as when the sine was asked.
+                        Ok(g) if firing => {
+                            let known = match c.snapshot().await {
+                                Ok(s) => Known::of(&s.state),
+                                Err(e) => break Err(e.into()),
+                            };
+                            match played(&g, &known) {
+                                Some(l) => say(
+                                    out,
+                                    raw,
+                                    "firing",
+                                    &format!("FIRING {what}: {}", l.line()),
+                                    json!({ "played": g.played, "bin_lock": g.bin_lock }),
+                                ),
+                                None => say(out, raw, "firing", &format!("FIRING {what}"), json!({})),
+                            }
+                        }
                         Ok(_) => say(out, raw, "holding", "HOLD   armed, not emitting", json!({})),
                         Err(e) => break Err(e.into()),
                     }
@@ -526,10 +530,6 @@ mod tests {
         let (tx, rx) = mpsc::unbounded_channel();
         let mut buf = Vec::new();
         let mut out = Out::new(true, &mut buf);
-        let none = Known {
-            names: Vec::new(),
-            spectra_running: false,
-        };
         let drive = async {
             until("armed", || generator(&c).is_some_and(|g| g.armed)).await?;
             // Arming alone never emits.
@@ -539,10 +539,8 @@ mod tests {
             tx.send(Input::Key(Key::Quit))?;
             R::Ok(())
         };
-        let (ran, drove) = tokio::join!(
-            foreground(&c, lease, settings, &none, &mut out, (None, rx),),
-            drive
-        );
+        let (ran, drove) =
+            tokio::join!(foreground(&c, lease, settings, &mut out, (None, rx)), drive);
         drove?;
         ran?;
         // Stopped, disarmed and released.
@@ -576,8 +574,6 @@ mod tests {
             opts,
         };
         let (settings, _) = settings(&cmd)?.ok_or("no settings")?;
-        let st = c.snapshot().await?.state;
-        let known = Known::of(&st);
         let lease = c.acquire_lease(false, OnDrop::StopAndRelease).await?;
         let (tx, rx) = mpsc::unbounded_channel();
         let mut buf = Vec::new();
@@ -589,10 +585,8 @@ mod tests {
             tx.send(Input::Key(Key::Quit))?;
             R::Ok(())
         };
-        let (ran, drove) = tokio::join!(
-            foreground(c, lease, settings, &known, &mut out, (None, rx)),
-            drive
-        );
+        let (ran, drove) =
+            tokio::join!(foreground(c, lease, settings, &mut out, (None, rx)), drive);
         drove?;
         ran?;
         until("released", || {

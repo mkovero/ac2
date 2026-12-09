@@ -49,7 +49,8 @@ fn width(ui: &egui::Ui, b: &StimBar) -> f32 {
         sum += w(&f.text);
     }
     if b.lock.is_some() {
-        sum += w(LOCK_SEP);
+        // A plain label: its text and the item spacing before it, no button padding.
+        sum += text_width(ui, &RichText::new(LOCK_SEP).into()) + BAR_GAP;
     }
     for t in [b.take_over, b.fire].into_iter().flatten() {
         sum += w(t);
