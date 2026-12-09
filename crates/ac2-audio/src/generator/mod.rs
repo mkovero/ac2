@@ -409,6 +409,12 @@ impl GeneratorHandle {
         }
     }
 
+    /// Samples the callback limited or found not finite since the stream opened
+    /// ([`crate::OutputStats::limited_samples`]).
+    pub fn limited_samples(&self) -> u64 {
+        self.shared.stats().limited_samples
+    }
+
     /// Whether `slot`'s gate passed while it sounded since the last call: the callback
     /// faded it out and retired its source.
     pub fn take_tripped(&self, slot: Slot) -> bool {
