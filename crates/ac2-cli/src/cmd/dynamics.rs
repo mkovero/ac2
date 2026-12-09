@@ -98,7 +98,7 @@ async fn dynamics_run(cli: &Cli, a: &DynamicsRunArgs, out: &mut Out<'_>) -> Resu
         }
     };
     let plan = plan(&st, config, replay)?;
-    let lease = c.acquire_lease(a.force, OnDrop::StopAndRelease).await?;
+    let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
     let keys = input()?;
     foreground(
         &c,
@@ -583,7 +583,7 @@ mod tests {
         let plan = plan(&st, cfg, None)?;
         assert!((plan.carrier - 1000.0).abs() < 1e-9 && plan.top == -20.0);
 
-        let lease = c.acquire_lease(false, OnDrop::StopAndRelease).await?;
+        let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
         let (tx, rx) = mpsc::unbounded_channel();
         let mut buf = Vec::new();
         let mut out = Out::new(false, &mut buf);

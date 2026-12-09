@@ -44,10 +44,7 @@ async fn alignment_by_name() {
         assert_eq!(code, 0, "{text}");
     }
 
-    let lease = c
-        .acquire_lease(false, OnDrop::StopAndRelease)
-        .await
-        .unwrap();
+    let lease = c.acquire_lease(OnDrop::StopAndRelease).await.unwrap();
     lease
         .arm(GeneratorSettings {
             signal: Signal::Pink,

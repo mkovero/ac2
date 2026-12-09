@@ -62,10 +62,7 @@ async fn slow_status_shows_the_clock_domain_and_the_drift() {
         .unwrap_or_else(|| panic!("no line after the clock row in\n{before}"));
     assert!(clocks.contains("system time "), "{before}");
 
-    let lease = c
-        .acquire_lease(false, OnDrop::StopAndRelease)
-        .await
-        .unwrap();
+    let lease = c.acquire_lease(OnDrop::StopAndRelease).await.unwrap();
     lease
         .arm(GeneratorSettings {
             signal: Signal::Pink,

@@ -16,14 +16,13 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ac2_audio::Slot;
 use ac2_core::dynamics::{
     self as core, DynamicsResult, Onset, Phase, Programme, ProgrammeConfig, Release,
 };
 use ac2_proto::model::{
     DynamicsData, DynamicsEdges, DynamicsFailure, DynamicsHarmonics, DynamicsInfo, DynamicsInput,
     DynamicsLevel, DynamicsOnset, DynamicsOvershoot, DynamicsPhase, DynamicsRow, DynamicsRun,
-    DynamicsStatus, DynamicsStep, DynamicsThump, DynamicsTime, DynamicsWindows, TraceOwner,
+    DynamicsStatus, DynamicsStep, DynamicsThump, DynamicsTime, DynamicsWindows, GenKey, TraceOwner,
 };
 use ac2_proto::units::{Db, Dbfs, DynamicsId, Hz, MeasId, TraceId};
 use ac2_traces::meta;
@@ -73,7 +72,7 @@ impl Control {
         rests_from: Option<TraceId>,
     ) -> Result<ReplyBody, ProtoError> {
         self.check_lease(Instant::now());
-        self.lease_check(client, token)?;
+        let lease = self.lease_check(client, token)?;
         let m = self.meas(meas)?;
         let MeasKind::Dynamics { config } = &m.config.kind else {
             return Err(invalid(format!(
@@ -161,6 +160,8 @@ impl Control {
             }
         }
         self.check_loopback_claimed(&req.outputs, req.reference_input)?;
+        let key = GenKey::Meas { meas };
+        self.check_claims(key, req.outputs.iter().copied())?;
         let programme = Arc::new(programme);
         let release = Release::new();
         let generator = CoreGenerator::new(&GeneratorConfig {
@@ -206,53 +207,32 @@ impl Control {
         .map_err(|e| internal(format!("cannot start the analysis: {e}")))?;
         rt.fanout.attach(fid, tx);
 
-        let deadline = Instant::now() + self.s.lease_expiry;
-        if let Some(l) = &mut self.out.lease {
-            l.deadline = deadline;
-        }
-        let Some(rt) = self.stream.as_mut() else {
-            return Err(refused("no open stream to play into"));
-        };
-        let play = (|| {
-            rt.set_routes(&Plays::run_routes(&req.outputs))?;
-            let level = crate::stimulus::fixed_level(top, generator.crest_factor());
-            let generation = rt
-                .gen_handle
-                .set_source(Slot::FIRST, Box::new(CoreSource(generator)), level)
-                .map_err(|e| internal(e.to_string()))?;
-            super::generator::start_output(&mut rt.gen_handle, generation, deadline)
-                .map(|starts| (starts, generation))
-        })();
-        let generation = match play {
-            Ok((starts, generation)) => {
-                if starts {
-                    self.generator_edge(crate::jobs::finder::GeneratorEdge::Started);
-                }
-                generation
-            }
-            Err(e) => {
+        let gate = self.refresh_lease(lease);
+        let level = crate::stimulus::fixed_level(top, generator.crest_factor());
+        let played = self
+            .route(key, &Plays::run_routes(&req.outputs))
+            .and_then(|()| self.play_fixed(key, Box::new(CoreSource(generator)), level, gate));
+        if let Err(e) = played {
+            if let Some(rt) = self.stream.as_mut() {
                 rt.fanout.detach(fid);
-                drop(job);
-                self.stop_output();
-                return Err(e);
             }
-        };
-        // The programme is no level-controlled generator: a later fire builds its own.
-        self.out.level = None;
-        self.out.source = None;
-        self.out.tone_ctl = None;
-        self.out.generation = Some(generation);
+            drop(job);
+            self.silence(key);
+            return Err(e);
+        }
 
         let carrier = Hz(programme.carrier_hz());
         let mut g = self.generator.clone();
-        g.firing = true;
-        // The highest level is the generator's: what the output plays at its loudest.
-        g.plays = Some(Plays::Run {
-            level: Dbfs(top),
-            outputs: req.outputs.clone(),
-            carrier: Some(carrier),
-        });
-        self.audit(&mut g, GenAction::Fire, Some(client));
+        if let Some(v) = g.voice_mut(key) {
+            v.firing = true;
+            // The highest level is the generator's: what the output plays at its loudest.
+            v.plays = Plays::Run {
+                level: Dbfs(top),
+                outputs: req.outputs.clone(),
+                carrier: Some(carrier),
+            };
+        }
+        self.audit(&mut g, GenAction::Fire, Some(client), Some(key));
         self.commit_gen(g);
 
         let p_s = f64::from(programme.period) / fs;
@@ -385,16 +365,15 @@ impl Control {
     /// with its holder): a run is one shot, and the operator arms again for the next.
     fn end_dynamics_output(&mut self) {
         let job = self.dynamics.as_mut().and_then(|a| a.job.take());
+        let key = self
+            .dynamics
+            .as_ref()
+            .map(|a| GenKey::Meas { meas: a.run.meas });
         if let (Some(job), Some(rt)) = (job, &self.stream) {
             rt.fanout.detach(job.fanout_id);
         }
-        self.stop_output();
-        let mut g = self.generator.clone();
-        if g.firing || g.armed {
-            g.firing = false;
-            g.armed = false;
-            self.audit(&mut g, GenAction::Stop, None);
-            self.commit_gen(g);
+        if let Some(key) = key {
+            self.disarm_gens(&[key], GenAction::Stop, None);
         }
     }
 

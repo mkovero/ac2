@@ -236,7 +236,7 @@ fn slow_a_line_calibration_measures_the_tone_and_lands_in_the_list() {
     // ACOUSTIC_GAIN down: that is the level the daemon measures.
     let level = -12.0;
     let measured = level + 20.0 * f64::from(ACOUSTIC_GAIN).log10();
-    let lease = c.lease(Command::GenAcquire { force: false });
+    let lease = c.lease(Command::GenAcquire);
     c.arm_fire(
         lease.lease_token,
         GeneratorSettings {

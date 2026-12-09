@@ -259,7 +259,7 @@ fn run_with(setup: &Setup<'_>, seconds: f64) -> (Sizes, Option<Starved>) {
         });
     }
     if setup.stimulus {
-        let lease_token = match c.ok(Command::GenAcquire { force: false }) {
+        let lease_token = match c.ok(Command::GenAcquire) {
             ReplyBody::Lease(l) => l.lease_token,
             other => panic!("{other:?}"),
         };

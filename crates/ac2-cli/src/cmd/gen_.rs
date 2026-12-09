@@ -31,7 +31,7 @@ use ac2_scene::unit_text::LevelDbfs;
 use ac2_scene::unit_text::channels_text;
 
 /// The settings `gen` would send, validated without a daemon.
-pub fn settings(cmd: &GenCmd) -> Result<Option<(GeneratorSettings, bool)>, CliError> {
+pub fn settings(cmd: &GenCmd) -> Result<Option<GeneratorSettings>, CliError> {
     let (signal, opts): (Signal, &GenOpts) = match cmd {
         GenCmd::Stop | GenCmd::Ceiling { .. } => return Ok(None),
         GenCmd::Pink(o) => (Signal::Pink, o),
@@ -84,15 +84,12 @@ pub fn settings(cmd: &GenCmd) -> Result<Option<(GeneratorSettings, bool)>, CliEr
     if opts.outputs.0.is_empty() {
         return Err(CliError::Usage("--out needs at least one channel".into()));
     }
-    Ok(Some((
-        GeneratorSettings {
-            signal,
-            level: opts.level.0,
-            band,
-            outputs: opts.outputs.0.clone(),
-        },
-        opts.force,
-    )))
+    Ok(Some(GeneratorSettings {
+        signal,
+        level: opts.level.0,
+        band,
+        outputs: opts.outputs.0.clone(),
+    }))
 }
 
 /// What the firing line names: the measurements by name, and whether a spectrum runs.
@@ -293,7 +290,7 @@ pub(crate) async fn run(cli: &Cli, cmd: &GenCmd, out: &mut Out<'_>) -> Result<()
     if let GenCmd::Ceiling { level, yes } = cmd {
         return ceiling(cli, *level, *yes, out).await;
     }
-    let Some((settings, force)) = settings(cmd)? else {
+    let Some(settings) = settings(cmd)? else {
         let c = connect(cli, false).await?;
         let r = c
             .call(Command::GenStop {
@@ -321,7 +318,7 @@ pub(crate) async fn run(cli: &Cli, cmd: &GenCmd, out: &mut Out<'_>) -> Result<()
             "no audio I/O open; open it with `ac2 stream open`".into(),
         ));
     }
-    let lease = c.acquire_lease(force, OnDrop::StopAndRelease).await?;
+    let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
     let keys = input()?;
     foreground(&c, lease, settings, out, keys).await
 }
@@ -534,10 +531,9 @@ mod tests {
             hp: None,
             lp: None,
             slope: SlopeArg::Db24,
-            force: false,
         };
-        let (settings, _) = settings(&GenCmd::Pink(opts))?.ok_or("no settings")?;
-        let lease = c.acquire_lease(false, OnDrop::StopAndRelease).await?;
+        let settings = settings(&GenCmd::Pink(opts))?.ok_or("no settings")?;
+        let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
         let (tx, rx) = mpsc::unbounded_channel();
         let mut buf = Vec::new();
         let mut out = Out::new(true, &mut buf);
@@ -580,15 +576,14 @@ mod tests {
             hp: None,
             lp: None,
             slope: SlopeArg::Db24,
-            force: false,
         };
         let cmd = GenCmd::Sine {
             freq: ac2_scene::unit_text::Freq(ac2_proto::units::Hz(1000.0)),
             as_typed,
             opts,
         };
-        let (settings, _) = settings(&cmd)?.ok_or("no settings")?;
-        let lease = c.acquire_lease(false, OnDrop::StopAndRelease).await?;
+        let settings = settings(&cmd)?.ok_or("no settings")?;
+        let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
         let (tx, rx) = mpsc::unbounded_channel();
         let mut buf = Vec::new();
         let mut out = Out::new(json, &mut buf);

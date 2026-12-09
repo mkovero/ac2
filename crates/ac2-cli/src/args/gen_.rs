@@ -79,7 +79,4 @@ pub struct GenOpts {
     /// Band-limit slope, dB/octave.
     #[arg(long, value_enum, default_value = "24")]
     pub slope: SlopeArg,
-    /// Take the stimulus over from another client (stops and disarms it first).
-    #[arg(long)]
-    pub force: bool,
 }

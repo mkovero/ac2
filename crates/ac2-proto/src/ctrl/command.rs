@@ -141,12 +141,10 @@ pub enum Command {
     },
 
     // -- gen (Q6 lease) -----------------------------------------------------------------
-    /// Acquire the stimulus lease.
+    /// Acquire a stimulus lease: never exclusive, every client instance holds its own. A
+    /// lease is liveness only: the generators it last fired fade out when it ends.
     #[serde(rename = "gen.acquire")]
-    GenAcquire {
-        /// Take over from another holder (stops output and disarms first).
-        force: bool,
-    },
+    GenAcquire,
     /// Arm ([`GenArmArgs`]).
     #[serde(rename = "gen.arm")]
     GenArm(GenArmArgs),

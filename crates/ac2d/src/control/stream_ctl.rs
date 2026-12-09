@@ -60,7 +60,6 @@ impl Control {
         let rt = Runtime::open(
             &*backend,
             &config,
-            &[],
             self.s.limits(),
             epoch,
             self.s.to_self.clone(),
@@ -95,10 +94,8 @@ impl Control {
         self.abort_runs(SweepFailure::StreamClosed, "the audio I/O reopened");
         self.end_recording(recording);
         self.stop_all_jobs();
-        self.out.level = None;
-        self.out.source = None;
-        self.out.tone_ctl = None;
-        self.out.generation = None;
+        // The slots go with the stream; whatever generator stays armed takes one anew.
+        self.out.slots.clear();
         self.s.outbox.clear(b"d/");
         self.s.outbox.clear(b"bins/");
         self.s.outbox.clear(b"timing");
@@ -167,18 +164,7 @@ impl Control {
         self.end_recording(ac2_proto::model::RecordingEnd::StreamClosed);
         self.stop_sim(ac2_proto::model::SimCancel::StreamClosed);
         self.stop_all_jobs();
-        let g = self.generator.clone();
-        if g.armed || g.firing {
-            self.stop_output();
-            let mut g = g;
-            g.armed = false;
-            g.firing = false;
-            g.detecting = self.generator.detecting;
-            self.audit(&mut g, GenAction::Stop, Some(client));
-            self.commit_gen(g);
-        } else {
-            self.stop_output();
-        }
+        self.stop_all_gens(GenAction::Stop, Some(client));
         self.rig.resume.opener = super::resume::Opener::Client;
         // A close ends the attempts to reopen a stopped stream too; an attempt still
         // running closes what it opens.
@@ -212,19 +198,15 @@ impl Control {
         }
     }
 
-    /// Reopens the stream with the same configuration and the given generator routes: a
-    /// device change is a configuration change, so it starts a new stream epoch (5b).
-    pub(super) fn reopen(&mut self, routes: &[ac2_proto::model::Route]) -> Result<(), ProtoError> {
+    /// Reopens the stream with the same configuration, every generator disarmed: a device
+    /// change is a configuration change, so it starts a new stream epoch (5b).
+    pub(super) fn reopen(&mut self) -> Result<(), ProtoError> {
         let epoch = StreamEpoch(self.epoch().0 + 1);
-        self.reopen_at(routes, epoch)
+        self.reopen_at(epoch)
     }
 
     /// [`Self::reopen`] into a given (newer) epoch.
-    pub(super) fn reopen_at(
-        &mut self,
-        routes: &[ac2_proto::model::Route],
-        epoch: StreamEpoch,
-    ) -> Result<(), ProtoError> {
+    pub(super) fn reopen_at(&mut self, epoch: StreamEpoch) -> Result<(), ProtoError> {
         let Some(rt) = self.stream.take() else {
             return Err(invalid("no open stream"));
         };
@@ -247,7 +229,6 @@ impl Control {
         let rt = Runtime::open(
             &*backend,
             &config,
-            routes,
             self.s.limits(),
             epoch,
             self.s.to_self.clone(),
@@ -272,7 +253,7 @@ impl Control {
             }
             Err(e) => {
                 // The stream stays open, its audio stopped, and the attempts carry on.
-                self.reopen_failed(last_open, routes.to_vec(), epoch, &e);
+                self.reopen_failed(last_open, epoch, &e);
                 Err(e)
             }
         }
@@ -516,10 +497,9 @@ impl Control {
                 level.0, self.s.ceiling_dbfs
             )));
         }
-        let g = &self.generator;
-        if g.armed || g.firing {
+        if self.generator.any_armed() {
             return Err(refused(
-                "the stimulus is armed: stop it before detecting the loopback",
+                "a generator is armed: stop it before detecting the loopback",
             ));
         }
         if self.pending.detecting.is_some() {
@@ -582,11 +562,7 @@ impl Control {
         }
         // A burst may only start while its requester holds the lease: one that ended has
         // already cut it, and the state must never show a burst no lease holder asked for.
-        let leased = self
-            .out
-            .lease
-            .as_ref()
-            .is_some_and(|l| l.owner == d.reply.client);
+        let leased = self.out.leases.iter().any(|l| l.owner == d.reply.client);
         if sounding && !leased {
             d.cut.set();
             return;
@@ -596,7 +572,7 @@ impl Control {
         let mut g = self.generator.clone();
         if sounding {
             g.detecting = true;
-            self.audit(&mut g, GenAction::LoopbackBurst, Some(&client));
+            self.audit(&mut g, GenAction::LoopbackBurst, Some(&client), None);
         } else if g.detecting {
             g.detecting = false;
         } else {

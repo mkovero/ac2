@@ -109,7 +109,7 @@ fn open(name: &str, ballistic: Ballistic, start: f64) -> Prog {
         correlation_gate: None,
         loudness_target: None,
     });
-    let lease = c.lease(Command::GenAcquire { force: false });
+    let lease = c.lease(Command::GenAcquire);
     let d = driver(&backend);
     let mut p = Prog {
         _h: h,

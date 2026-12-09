@@ -340,6 +340,8 @@ pub fn spl(name: &str, input: u16) -> MeasConfig {
 pub struct Client {
     pub sock: Socket,
     next: u64,
+    /// The leases this client acquired through [`Client::acquire`], token to id.
+    leases: Vec<(ac2_proto::units::LeaseToken, Rev)>,
 }
 
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
@@ -372,7 +374,11 @@ impl Client {
             sock.set_curve_client(c).unwrap();
         }
         sock.connect(endpoint).unwrap();
-        Self { sock, next: 1 }
+        Self {
+            sock,
+            next: 1,
+            leases: Vec::new(),
+        }
     }
 
     pub fn next_id(&mut self) -> RequestId {
@@ -493,12 +499,6 @@ impl Client {
     /// The store rev now: the rev of the last commit.
     pub fn state_rev(&mut self) -> Rev {
         self.snapshot(Command::StateSnapshot).rev
-    }
-
-    /// The stimulus lease, taken without force.
-    #[track_caller]
-    pub fn acquire(&mut self) -> ac2_proto::units::LeaseToken {
-        self.lease(Command::GenAcquire { force: false }).lease_token
     }
 
     /// The measurement as the state holds it now.

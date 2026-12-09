@@ -95,10 +95,7 @@ async fn slow_bands_set_watch_and_transfer() {
     assert!(text.contains("--preset finland-545-lf"), "{text}");
 
     // Calibrated at 1 kHz, then the tone moves to 63 Hz.
-    let lease = c
-        .acquire_lease(false, OnDrop::StopAndRelease)
-        .await
-        .unwrap();
+    let lease = c.acquire_lease(OnDrop::StopAndRelease).await.unwrap();
     tone(&lease, 1000.0).await;
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {

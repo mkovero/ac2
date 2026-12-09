@@ -51,7 +51,7 @@ impl TfRig {
         c.call(Command::MeasStart { meas: MeasId(1) })
             .await
             .unwrap();
-        let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
+        let lease = c.acquire_lease(OnDrop::Release).await.unwrap();
         lease
             .arm(GeneratorSettings {
                 signal: Signal::Pink,

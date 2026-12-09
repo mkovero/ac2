@@ -396,7 +396,7 @@ pub fn calibrate(config: &ClientConfig) -> R {
         config.name = "ac2-ui e2e calibrator".into();
         let c = Client::connect(config).await?;
         c.wait_synced(Duration::from_secs(10)).await?;
-        let lease = c.acquire_lease(false, OnDrop::Release).await?;
+        let lease = c.acquire_lease(OnDrop::Release).await?;
         lease
             .arm(GeneratorSettings {
                 signal: Signal::Sine {
@@ -535,7 +535,7 @@ impl Cli {
         self.rt.block_on(async {
             let lease = self
                 .c
-                .acquire_lease(false, ac2_client::OnDrop::StopAndRelease)
+                .acquire_lease(ac2_client::OnDrop::StopAndRelease)
                 .await?;
             lease.arm(settings).await?;
             lease.fire().await?;
@@ -552,7 +552,7 @@ impl Cli {
         self.rt.block_on(async {
             let lease = self
                 .c
-                .acquire_lease(false, ac2_client::OnDrop::StopAndRelease)
+                .acquire_lease(ac2_client::OnDrop::StopAndRelease)
                 .await?;
             lease.arm(settings).await?;
             Ok(lease)
@@ -564,7 +564,7 @@ impl Cli {
         self.rt.block_on(async {
             let lease = self
                 .c
-                .acquire_lease(false, ac2_client::OnDrop::StopAndRelease)
+                .acquire_lease(ac2_client::OnDrop::StopAndRelease)
                 .await?;
             lease.arm_meas(meas).await?;
             Ok(lease)

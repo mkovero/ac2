@@ -396,16 +396,8 @@ pub(super) fn handle(
                 o.send(ConnEvent::Reply { what, result });
             });
         }
-        Request::StimArm {
-            settings,
-            meas,
-            force,
-        } => {
-            let _ = stim.send(StimOp::Arm {
-                settings,
-                meas,
-                force,
-            });
+        Request::StimArm { settings, meas } => {
+            let _ = stim.send(StimOp::Arm { settings, meas });
         }
         Request::StimSettings(settings) => {
             let _ = stim.send(StimOp::Settings(settings));

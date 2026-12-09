@@ -115,8 +115,6 @@ pub struct GeneratorSettings {
 pub enum GenAction {
     /// Lease acquired.
     Acquire,
-    /// Lease taken over with force.
-    Force,
     /// Armed.
     Arm,
     /// Fired.

@@ -69,13 +69,9 @@ pub struct StimulusLease {
 
 impl Client {
     /// `gen.acquire`, then refresh in the background until the lease is ended or dropped.
-    pub async fn acquire_lease(
-        &self,
-        force: bool,
-        on_drop: OnDrop,
-    ) -> Result<StimulusLease, ClientError> {
+    pub async fn acquire_lease(&self, on_drop: OnDrop) -> Result<StimulusLease, ClientError> {
         let op = "gen.acquire";
-        let r = self.call(Command::GenAcquire { force }).await?;
+        let r = self.call(Command::GenAcquire).await?;
         let lease: Lease = expect_body!(op, r, ReplyBody::Lease(l) => l)?;
         let (lost_tx, lost_rx) = watch::channel(None);
         let ended = Arc::new(AtomicBool::new(false));

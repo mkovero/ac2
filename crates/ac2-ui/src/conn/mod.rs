@@ -110,12 +110,11 @@ pub enum Request {
         done: Option<String>,
         failed: String,
     },
-    /// Acquire the lease (taking it over with `force`) and arm: measurement `meas`'s
+    /// Acquire a lease if none is held, and arm: measurement `meas`'s
     /// generator (a sweep's or dynamics run's), or with none, `settings` ad hoc.
     StimArm {
         settings: GeneratorSettings,
         meas: Option<MeasId>,
-        force: bool,
     },
     /// `gen.settings` under the held lease: a change of the armed or playing settings,
     /// which can never arm or fire.

@@ -20,7 +20,7 @@ impl Command {
             Self::StreamStatus => "stream.status",
             Self::StreamInputs { .. } => "stream.inputs",
             Self::StreamOutputs { .. } => "stream.outputs",
-            Self::GenAcquire { .. } => "gen.acquire",
+            Self::GenAcquire => "gen.acquire",
             Self::GenArm { .. } => "gen.arm",
             Self::GenFire { .. } => "gen.fire",
             Self::GenSettings { .. } => "gen.settings",
@@ -168,7 +168,7 @@ impl Command {
             | Self::StreamClose
             | Self::StreamInputs { .. }
             | Self::StreamOutputs { .. }
-            | Self::GenAcquire { .. }
+            | Self::GenAcquire
             | Self::GenArm { .. }
             | Self::GenFire { .. }
             | Self::GenSettings { .. }

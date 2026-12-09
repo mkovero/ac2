@@ -14,7 +14,7 @@ fn dynamics_armed() -> T {
     let (mut t, _) = super::dynamics::pane_with_run();
     t.pink_at(-30.0);
     let mut out = Vec::new();
-    t.st.arm_dynamics(super::dynamics::MEAS, None, false, &mut out);
+    t.st.arm_dynamics(super::dynamics::MEAS, None, &mut out);
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     t
 }
@@ -440,7 +440,7 @@ fn an_arming_dynamics_run_shows_its_carrier() {
     let (mut t, _) = super::dynamics::pane_with_run();
     t.pink_at(-30.0);
     let mut out = Vec::new();
-    t.st.arm_dynamics(super::dynamics::MEAS, None, false, &mut out);
+    t.st.arm_dynamics(super::dynamics::MEAS, None, &mut out);
     let b = t.st.stim_bar();
     let text = b.signal.text.to_lowercase();
     assert!(

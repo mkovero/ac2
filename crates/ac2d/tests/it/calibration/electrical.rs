@@ -129,7 +129,7 @@ async fn slow_electrical_calibration_end_to_end() {
     assert!(msg.contains("no tone signal"), "{msg}");
 
     // A tone too low for a good reading: −70 dBFS out, −76 dBFS in.
-    let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
+    let lease = c.acquire_lease(OnDrop::Release).await.unwrap();
     let tone = |level: f64| GeneratorSettings {
         signal: Signal::Sine {
             freq: Hz(1000.0),

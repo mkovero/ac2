@@ -176,7 +176,7 @@ fn chosen_outputs_reach_playback_and_connections_survive_routing() {
         ceiling: Dbfs(-10.0),
         confirm_raise: true,
     }));
-    let l = c.lease(Command::GenAcquire { force: false });
+    let l = c.lease(Command::GenAcquire);
     let tone = |outputs: Vec<u16>| GeneratorSettings {
         signal: Signal::Sine {
             freq: Hz(1000.0),

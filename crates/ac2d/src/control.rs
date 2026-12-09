@@ -59,6 +59,7 @@ mod files;
 mod gen_arm;
 mod gen_lease;
 mod gen_model;
+mod gen_slots;
 mod generator;
 mod ids;
 mod kept;
@@ -270,10 +271,14 @@ pub(crate) fn fresh_generator(
     ceiling: ac2_proto::units::Dbfs,
     ceiling_bound: ac2_proto::units::Dbfs,
 ) -> ac2_proto::model::Generator {
-    gen_model::Gen::new(ceiling, ceiling_bound).wire(Rev(0))
+    gen_model::Gen::new(ceiling, ceiling_bound).wire(Rev(0), Vec::new())
 }
 
+/// A client instance's stimulus lease: liveness only. Every client holds its own; the
+/// generators it last fired play under its gate.
 struct Lease {
+    /// Its id: the generator rev its acquisition made.
+    id: Rev,
     token: LeaseToken,
     owner: Peer,
     deadline: Instant,
@@ -399,23 +404,34 @@ pub(crate) struct Control {
     next_run: HashMap<MeasId, u32>,
 }
 
-/// The stimulus output: who may drive it, its source and level, and the ceiling. The lease
-/// gate is the handle's, on slot 0.
+/// The stimulus output: the leases of the connected clients and, per generator, what plays
+/// on its slot of the open stream. Each slot's gate is the handle's.
 struct Output {
-    lease: Option<Lease>,
-    /// The generation of the source last handed to slot 0: a fire names it, and a dropped
-    /// fire of it means the slot never started.
+    leases: Vec<Lease>,
+    /// Each generator's slot on the open stream; gone with the stream.
+    slots: Vec<SlotOut>,
+    /// The firing sine the spectrum jobs were last told.
+    tone: Option<crate::jobs::SineTone>,
+    /// The spectra whose fit read the tone sine off its bin since it last fired.
+    lock_off: HashSet<MeasId>,
+}
+
+/// A generator's slot on the open stream and the source in it.
+struct SlotOut {
+    key: ac2_proto::model::GenKey,
+    slot: ac2_audio::Slot,
+    /// The generation of the source last handed to the slot: a fire names it, and a
+    /// dropped fire of it means the slot never started.
     generation: Option<ac2_audio::Generation>,
     /// The playing source's level control and crest factor: a level raised on it must keep
     /// its peak (level × crest) within the output limit, as a new source must.
     level: Option<(LevelControl, f64)>,
     source: Option<SourceKey>,
-    /// The firing sine the spectrum jobs were last told.
-    tone: Option<crate::jobs::SineTone>,
     /// The playing sine's frequency control: the bin lock retunes it in place.
     tone_ctl: Option<ac2_core::generator::ToneControl>,
-    /// The spectra whose fit read the sine off its bin since it last fired.
-    lock_off: HashSet<MeasId>,
+    /// The lease the slot's gate follows: the one that last fired it. A refresh of that
+    /// lease moves the gate; its end fades the slot.
+    fired_by: Option<Rev>,
 }
 
 /// The rig's persistent settings, its meters and the cue senders they drive.
@@ -514,8 +530,8 @@ impl Control {
             if let Some(d) = self.s.server.network.due() {
                 wake = wake.min(d);
             }
-            if let Some(l) = &self.out.lease {
-                wake = wake.min(l.deadline);
+            if let Some(l) = self.lease_due() {
+                wake = wake.min(l);
             }
             if let Some(p) = &self.preview {
                 wake = wake.min(p.deadline);
@@ -555,12 +571,7 @@ impl Control {
                 Ok(ControlMsg::DeviceChanged { epoch }) => {
                     if self.stream.as_ref().is_some_and(|r| r.epoch == epoch) {
                         tracing::warn!("device or configuration change: reopening the audio I/O");
-                        let routes = self
-                            .stream
-                            .as_ref()
-                            .map(|r| r.routes.clone())
-                            .unwrap_or_default();
-                        if let Err(e) = self.reopen(&routes) {
+                        if let Err(e) = self.reopen() {
                             tracing::error!("reopen after device change failed: {}", e.msg);
                         }
                     }
@@ -724,7 +735,12 @@ impl Control {
         self.end_recording(ac2_proto::model::RecordingEnd::DaemonShutdown);
         // A preview still opening past the wait is dropped when its open returns.
         let _ = self.close_preview();
-        self.stop_output();
+        if let Some(d) = &self.pending.detecting {
+            d.cut.set();
+        }
+        if let Some(rt) = &self.stream {
+            rt.gen_handle.stop_all();
+        }
         self.stop_all_jobs();
         self.audio_recovery = None;
         if let Some(rt) = self.stream.take() {

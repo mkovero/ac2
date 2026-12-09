@@ -87,7 +87,7 @@ impl AppState {
 
     /// Space on a Dynamics pane: its lead measurement armed for a run. One of another rig
     /// is refused: the run plays on the rig shown.
-    pub(super) fn space_dynamics(&mut self, force: bool, keymap: &Keymap, out: &mut Vec<Request>) {
+    pub(super) fn space_dynamics(&mut self, keymap: &Keymap, out: &mut Vec<Request>) {
         if self.rig.dynamics_run.run.is_some()
             || (self.rig.dynamics_run.plan.is_some() && self.rig.stimulus.phase != StimPhase::Idle)
         {
@@ -119,7 +119,7 @@ impl AppState {
         }
         let runs = self.dynamics_runs_of(m.id);
         if runs.is_empty() {
-            self.arm_dynamics(m.id, None, force, out);
+            self.arm_dynamics(m.id, None, out);
             return;
         }
         let names: Vec<&str> = runs.iter().map(|(_, n)| n.as_str()).collect();
@@ -127,7 +127,6 @@ impl AppState {
         self.overlay = Overlay::Choose(Box::new(ChoicePrompt {
             purpose: ChoicePurpose::DynamicsRests {
                 meas: m.id,
-                force,
                 runs: runs.iter().map(|(t, _)| *t).collect(),
             },
             label: title.clone(),
@@ -144,13 +143,12 @@ impl AppState {
     pub(super) fn dynamics_rests_pick(
         &mut self,
         meas: MeasId,
-        force: bool,
         runs: &[TraceId],
         i: usize,
         out: &mut Vec<Request>,
     ) {
         let rests_from = i.checked_sub(1).and_then(|n| runs.get(n).copied());
-        self.arm_dynamics(meas, rests_from, force, out);
+        self.arm_dynamics(meas, rests_from, out);
     }
 
     /// Arms the generator for a run of `meas`.
@@ -158,7 +156,6 @@ impl AppState {
         &mut self,
         meas: MeasId,
         rests_from: Option<TraceId>,
-        force: bool,
         out: &mut Vec<Request>,
     ) {
         let Some(m) = self.meas(meas).cloned() else {
@@ -216,7 +213,7 @@ impl AppState {
         });
         // The measurement's own generator: the daemon plays the run as the measurement
         // holds it, its carrier at the loudest burst.
-        self.send_arm_meas(meas, force, out);
+        self.send_arm_meas(meas, out);
         self.toast(ac2_scene::dynamics::armed_text(
             &m.config.name,
             &format::dbfs(top),

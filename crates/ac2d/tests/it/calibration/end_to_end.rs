@@ -77,7 +77,7 @@ async fn slow_calibration_mic_curve_and_matching_end_to_end() {
     // Measurement ids: 1 spl, 2 tf, 3 spec, 4 rta.
 
     // The "calibrator": a 1 kHz tone through the acoustic path (−20 dBFS × 0.5 = −26 dBFS).
-    let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
+    let lease = c.acquire_lease(OnDrop::Release).await.unwrap();
     fire(
         &lease,
         Signal::Sine {

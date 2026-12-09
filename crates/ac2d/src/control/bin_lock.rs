@@ -106,16 +106,21 @@ fn classify(
 }
 
 impl Control {
-    /// `g` as it plays on the state now: its played sine and lock while it fires a sine,
-    /// none otherwise. Every commit of the generator passes here, so the state never
-    /// carries a played frequency the output does not.
+    /// `g` as it plays on the state now: each firing sine's played frequency, none for
+    /// anything else, and the lock of the tone sine (the one sine firing, if one). Every
+    /// commit of the generators passes here, so the state never carries a played frequency
+    /// the output does not.
     pub(super) fn with_lock(&self, g: &mut super::gen_model::Gen) {
-        let (played, locks) = match g.settings().filter(|_| g.firing) {
-            Some(s) => resolve(self.store.state(), &s, &self.out.lock_off),
-            None => (None, Vec::new()),
+        for v in &mut g.voices {
+            v.played = match v.settings().filter(|_| v.firing && v.fires_sine()) {
+                Some(s) => resolve(self.store.state(), &s, &self.out.lock_off).0,
+                None => None,
+            };
+        }
+        g.bin_lock = match g.tone_sine().and_then(super::gen_model::Voice::settings) {
+            Some(s) => resolve(self.store.state(), &s, &self.out.lock_off).1,
+            None => Vec::new(),
         };
-        g.played = played;
-        g.bin_lock = locks;
     }
 
     /// What the spectra, the stream or the clocks changed for a firing sine: a new played
@@ -123,28 +128,36 @@ impl Control {
     /// The commit's rev, when there was one.
     pub(super) fn sync_bin_lock(&mut self) -> Option<ac2_proto::units::Rev> {
         let g = &self.generator;
-        if !g.firing {
+        if !g.voices.iter().any(|v| v.firing && v.fires_sine()) {
             return None;
         }
         let mut next = g.clone();
         self.with_lock(&mut next);
-        (next.played != g.played || next.bin_lock != g.bin_lock).then(|| self.commit_gen(next))
+        let moved = next.bin_lock != g.bin_lock
+            || next
+                .voices
+                .iter()
+                .zip(&g.voices)
+                .any(|(a, b)| a.played != b.played);
+        moved.then(|| self.commit_gen(next))
     }
 
-    /// Moves the firing sine to the frequency the state says it plays. Only the phase
+    /// Moves each firing sine to the frequency the state says it plays. Only the phase
     /// step changes, so the waveform runs on at the same amplitude: no fade, no new source,
     /// no level the output limit has not admitted. The move is under one bin of the
     /// shortest locked FFT (both frequencies are within half a bin of the typed one).
     pub(super) fn retune(&mut self) {
-        let g = &self.generator;
-        let (Some(played), Some(tone)) = (g.played.filter(|_| g.firing), &self.out.tone_ctl) else {
-            return;
-        };
-        if tone.freq_hz().to_bits() == played.freq.0.to_bits() {
-            return;
-        }
-        if let Err(e) = tone.set_freq_hz(played.freq.0) {
-            tracing::warn!("sine not moved to {} Hz: {e}", played.freq.0);
+        for v in self.generator.voices.iter().filter(|v| v.firing) {
+            let Some(played) = v.played else { continue };
+            let Some(tone) = self.slot_out(v.key).and_then(|s| s.tone_ctl.as_ref()) else {
+                continue;
+            };
+            if tone.freq_hz().to_bits() == played.freq.0.to_bits() {
+                continue;
+            }
+            if let Err(e) = tone.set_freq_hz(played.freq.0) {
+                tracing::warn!("sine not moved to {} Hz: {e}", played.freq.0);
+            }
         }
     }
 
@@ -154,9 +167,10 @@ impl Control {
     /// than the one playing, or a spectrum the lock does not hold, changes nothing.
     pub(super) fn fit_off_bin(&mut self, meas: MeasId, played_hz: f64) {
         let g = &self.generator;
-        let current = g.firing
-            && g.played
-                .is_some_and(|p| p.bins_of.is_some() && p.freq.0.to_bits() == played_hz.to_bits());
+        let current = g
+            .tone_sine()
+            .and_then(|v| v.played)
+            .is_some_and(|p| p.bins_of.is_some() && p.freq.0.to_bits() == played_hz.to_bits());
         let held = g
             .bin_lock
             .iter()

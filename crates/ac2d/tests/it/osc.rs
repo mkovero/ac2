@@ -336,7 +336,7 @@ async fn slow_a_tone_over_the_limit_lights_over_and_back_ok() {
     )
     .await;
     c.call(Command::MeasStart { meas: m }).await.unwrap();
-    let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
+    let lease = c.acquire_lease(OnDrop::Release).await.unwrap();
     // The tone reaches input 1 at −26 dBFS, calibrated as 94 dB SPL: over the 90 dB limit.
     play(&lease, tone(-20.0)).await.unwrap();
     calibrate(&c).await;

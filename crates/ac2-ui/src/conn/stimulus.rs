@@ -6,7 +6,6 @@ pub(super) enum StimOp {
     Arm {
         settings: GeneratorSettings,
         meas: Option<MeasId>,
-        force: bool,
     },
     Settings(GeneratorSettings),
     Fire,
@@ -37,7 +36,7 @@ pub(super) async fn stimulus_task(
             op = ops.recv() => {
                 let Some(op) = op else { break };
                 let ev = match op {
-                    StimOp::Arm { settings, meas, force } => arm(&client, &mut lease, settings, meas, force).await,
+                    StimOp::Arm { settings, meas } => arm(&client, &mut lease, settings, meas).await,
                     StimOp::Settings(settings) => answer(StimCall::Set, StimEvent::Set, match &lease {
                         Some(l) => l.settings(settings).await,
                         None => Err(no_lease()),
@@ -168,10 +167,9 @@ pub(super) async fn arm(
     lease: &mut Option<StimulusLease>,
     settings: GeneratorSettings,
     meas: Option<MeasId>,
-    force: bool,
 ) -> StimEvent {
     if lease.is_none() {
-        match client.acquire_lease(force, OnDrop::StopAndRelease).await {
+        match client.acquire_lease(OnDrop::StopAndRelease).await {
             Ok(l) => *lease = Some(l),
             Err(e) => return failed(StimCall::Arm, &e),
         }
@@ -186,8 +184,8 @@ pub(super) async fn arm(
     answer(StimCall::Arm, StimEvent::Armed, r)
 }
 
-/// Runs a loopback detection under the lease: the held one, else one taken for it (never by
-/// force) and released after.
+/// Runs a loopback detection under the lease: the held one, else one taken for it and
+/// released after.
 pub(super) async fn detect(
     client: &Client,
     lease: &mut Option<StimulusLease>,
@@ -196,7 +194,7 @@ pub(super) async fn detect(
     let taken = if lease.is_none() {
         Some(
             client
-                .acquire_lease(false, OnDrop::StopAndRelease)
+                .acquire_lease(OnDrop::StopAndRelease)
                 .await
                 .map_err(|e| e.to_string())?,
         )

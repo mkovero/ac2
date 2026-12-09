@@ -237,7 +237,7 @@ async fn capture(cli: &Cli, a: &IrCaptureArgs, out: &mut Out<'_>) -> Result<(), 
     let config = request(a, inputs)?;
     check_runnable(&st, &config)?;
     let m = sweep_meas_for(&c, &st, &config).await?;
-    let lease = c.acquire_lease(a.force, OnDrop::StopAndRelease).await?;
+    let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
     let keys = input()?;
     foreground(&c, lease, &m, a.name.clone(), out, keys).await
 }
@@ -254,7 +254,7 @@ async fn sweep_run(cli: &Cli, a: &SweepRunArgs, out: &mut Out<'_>) -> Result<(),
         )));
     };
     check_runnable(&st, config)?;
-    let lease = c.acquire_lease(a.force, OnDrop::StopAndRelease).await?;
+    let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
     let keys = input()?;
     foreground(&c, lease, &m, a.name.clone(), out, keys).await
 }
@@ -591,7 +591,6 @@ mod tests {
             lf_harmonics: LfHarmonicsArg::Standard,
             resolution: crate::args::ResolutionArg::Grid(Resolution::FortyEighth),
             name: None,
-            force: false,
         }
     }
 
@@ -745,7 +744,7 @@ mod tests {
         let st = c.snapshot().await?.state;
         let meas = sweep_meas_for(&c, &st, &req).await?;
         assert_eq!(meas.config.name, "Sweep 1");
-        let lease = c.acquire_lease(false, OnDrop::StopAndRelease).await?;
+        let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
         let (tx, rx) = mpsc::unbounded_channel();
         let mut buf = Vec::new();
         let mut out = Out::new(true, &mut buf);
@@ -852,7 +851,7 @@ mod tests {
         let st = c.snapshot().await?.state;
         let hall = sweep_meas_for(&c, &st, &req).await?;
         assert_eq!(hall.config.name, "Sweep 2");
-        let lease = c.acquire_lease(false, OnDrop::StopAndRelease).await?;
+        let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
         let (tx, rx) = mpsc::unbounded_channel();
         let mut buf = Vec::new();
         let mut out = Out::new(true, &mut buf);

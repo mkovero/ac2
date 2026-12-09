@@ -94,10 +94,7 @@ fn a_take_over_behind_a_refused_arm_still_arms() {
     });
     let r =
         t.st.apply(Msg::Command(CommandId::StimulusTakeOver), &t.keys.clone());
-    assert!(
-        matches!(r.as_slice(), [Request::StimArm { force: true, .. }]),
-        "{r:?}"
-    );
+    assert!(matches!(r.as_slice(), [Request::StimArm { .. }]), "{r:?}");
     stim(&mut t, refused(StimCall::Arm));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Arming);
     stim(&mut t, StimEvent::Armed(armed_reply()));
@@ -181,7 +178,7 @@ fn a_dynamics_runs_settings_never_become_the_generators_own() {
     let (mut t, _) = super::dynamics::pane_with_run();
     t.pink_at(-30.0);
     let mut r = Vec::new();
-    t.st.arm_dynamics(super::dynamics::MEAS, None, false, &mut r);
+    t.st.arm_dynamics(super::dynamics::MEAS, None, &mut r);
     stim(&mut t, StimEvent::Armed(armed_reply()));
     let held = t.st.rig.stimulus.settings();
     daemon_holds(&mut t, false, held.clone());

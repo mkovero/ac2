@@ -107,7 +107,7 @@ fn blank(f: &StreamLevelsFrame, s: u16) -> bool {
 /// A −12 dBFS 1 kHz tone out of output 0 of the rig `c` drives: its input 1 hears it
 /// ACOUSTIC_GAIN down. The lease, which lapses unless refreshed.
 fn tone(c: &mut Client) -> LeaseToken {
-    let lease = c.lease(Command::GenAcquire { force: false });
+    let lease = c.lease(Command::GenAcquire);
     c.arm_fire(
         lease.lease_token,
         GeneratorSettings {

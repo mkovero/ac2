@@ -364,10 +364,11 @@ pub fn replies() -> Vec<Result<ReplyBody, ProtoError>> {
             }),
         }),
         Err(ProtoError {
-            code: ErrorCode::LeaseHeld,
-            msg: "held by bob".into(),
-            detail: Some(ErrorDetail::LeaseHeld {
-                owner: ClientId("bob".into()),
+            code: ErrorCode::Refused,
+            msg: "output 2 is played by Main PA".into(),
+            detail: Some(ErrorDetail::OutputOwned {
+                output: 1,
+                owner: crate::model::GenKey::Meas { meas: MeasId(3) },
             }),
         }),
         Err(ProtoError {

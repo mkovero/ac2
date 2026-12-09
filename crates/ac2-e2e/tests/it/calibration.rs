@@ -143,7 +143,7 @@ impl Tone {
             config.name = "ac2-ui e2e tone".into();
             let c = Client::connect(config).await?;
             c.wait_synced(Duration::from_secs(10)).await?;
-            let lease = c.acquire_lease(false, OnDrop::Release).await?;
+            let lease = c.acquire_lease(OnDrop::Release).await?;
             lease
                 .arm(GeneratorSettings {
                     signal: Signal::Sine {

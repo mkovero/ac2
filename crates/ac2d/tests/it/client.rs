@@ -44,7 +44,7 @@ async fn ac2_client_drives_the_daemon() {
         .await
         .unwrap();
 
-    let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
+    let lease = c.acquire_lease(OnDrop::Release).await.unwrap();
     lease
         .arm(GeneratorSettings {
             signal: Signal::Pink,

@@ -79,7 +79,7 @@ fn open(name: &str, backend: FakeBackend, sample_rate: u32, tone: bool) -> Rig {
         }],
     });
     if tone {
-        let lease = c.lease(Command::GenAcquire { force: false });
+        let lease = c.lease(Command::GenAcquire);
         c.arm_fire(
             lease.lease_token,
             GeneratorSettings {

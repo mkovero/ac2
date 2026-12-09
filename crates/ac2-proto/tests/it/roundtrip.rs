@@ -470,7 +470,8 @@ fn unknown_fields_are_refused() {
 
     #[derive(serde::Serialize)]
     struct Args {
-        force: bool,
+        ceiling: f64,
+        confirm_raise: bool,
         extra: u8,
     }
     #[derive(serde::Serialize)]
@@ -488,9 +489,10 @@ fn unknown_fields_are_refused() {
         v: PROTO_VERSION,
         id: 1,
         cmd: Cmd2 {
-            op: "gen.acquire",
+            op: "gen.ceiling",
             args: Args {
-                force: true,
+                ceiling: -20.0,
+                confirm_raise: true,
                 extra: 1,
             },
         },

@@ -29,8 +29,8 @@ pub(crate) struct Runtime {
     /// The source tap and the joined feed as set up on this stream; `None` until they are.
     pub(crate) remote: Option<crate::remote::RemoteRun>,
     pub(crate) output_channels: u16,
-    /// Output channels the generator is routed to, with their trims.
-    pub(crate) routes: Vec<GenRoute>,
+    /// Output channels each generator slot is routed to, with their trims, by slot.
+    routes: Vec<Vec<GenRoute>>,
     pub(crate) gen_handle: GeneratorHandle,
     /// Connections of the stream's outputs to the device's physical outputs (JACK).
     patch: Option<Arc<dyn GraphPatch>>,
@@ -164,14 +164,13 @@ pub(crate) struct Limits {
 }
 
 impl Runtime {
-    /// Opens the stream with the generator routed to `routes`; silent until a source is set
-    /// and started. The stream carries every output of the stream, so a later routing
-    /// change ([`Self::set_routes`]) never reopens it.
+    /// Opens the stream with every generator slot unrouted and silent. The stream carries
+    /// every output of the stream, so a later routing change ([`Self::set_routes`]) never
+    /// reopens it.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn open(
         backend: &dyn Backend,
         cfg: &StreamConfig,
-        routes: &[GenRoute],
         limits: Limits,
         epoch: StreamEpoch,
         to_control: Sender<ControlMsg>,
@@ -179,14 +178,8 @@ impl Runtime {
         marks: Option<Arc<crate::remote::replay::ReplayMarks>>,
     ) -> Result<Self, ProtoError> {
         validate(cfg)?;
-        let (mut gen_handle, port) =
+        let (gen_handle, port) =
             generator(cfg.output_channels).map_err(|e| invalid(e.to_string()))?;
-        // Every slot starts unrouted; a stream without outputs has no slot to route.
-        if !routes.is_empty() {
-            gen_handle
-                .set_routes(Slot::FIRST, &audio_routes(routes)?)
-                .map_err(|e| invalid(e.to_string()))?;
-        }
         gen_handle.set_max_level(limits.now);
         let req = DuplexRequest {
             input_device: conv::device_selector(&cfg.input_device),
@@ -249,7 +242,7 @@ impl Runtime {
             sample_rate: n.sample_rate,
             input_map: local_inputs(cfg),
             output_channels: cfg.output_channels,
-            routes: routes.to_vec(),
+            routes: vec![Vec::new(); usize::from(cfg.output_channels)],
             gen_handle,
             patch,
             history,
@@ -261,18 +254,29 @@ impl Runtime {
         Ok(rt)
     }
 
-    /// Routes the generator to `routes` on the running stream (it fades through silence if
-    /// audible) and connects the outputs that now carry the stimulus.
-    pub(crate) fn set_routes(&mut self, routes: &[GenRoute]) -> Result<(), ProtoError> {
-        if self.routes == routes {
+    /// Routes generator slot `slot` to `routes` on the running stream (it fades through
+    /// silence if audible) and connects the outputs that now carry a stimulus.
+    pub(crate) fn set_routes(&mut self, slot: Slot, routes: &[GenRoute]) -> Result<(), ProtoError> {
+        let i = usize::from(slot.index());
+        if self.routes.get(i).is_some_and(|r| r == routes) {
             return Ok(());
         }
         self.gen_handle
-            .set_routes(Slot::FIRST, &audio_routes(routes)?)
-            .map_err(|e| invalid(e.to_string()))?;
-        self.routes = routes.to_vec();
+            .set_routes(slot, &audio_routes(routes)?)
+            .map_err(|e| internal(e.to_string()))?;
+        if let Some(r) = self.routes.get_mut(i) {
+            *r = routes.to_vec();
+        }
         self.connect_outputs();
         Ok(())
+    }
+
+    /// The routes generator slot `slot` was last given.
+    pub(crate) fn slot_routes(&self, slot: Slot) -> Vec<GenRoute> {
+        self.routes
+            .get(usize::from(slot.index()))
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// Outputs the operator chose to carry the stimulus: the generator's routes and the
@@ -283,7 +287,7 @@ impl Runtime {
         let Some(patch) = &self.patch else {
             return;
         };
-        let mut chosen: Vec<u16> = self.routes.iter().map(|r| r.output).collect();
+        let mut chosen: Vec<u16> = self.routes.iter().flatten().map(|r| r.output).collect();
         if let Some(l) = self.open.config.loopback
             && !chosen.contains(&l.output)
         {

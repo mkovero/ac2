@@ -1,24 +1,21 @@
-//! The generator (Q6): audit log, mute checks and how a source plays on the stream; the
-//! lease is in `gen_lease`, arming, firing and editing in `gen_arm`.
+//! The generators (Q6): audit log, the checks every command makes, the tone and edges the
+//! jobs read, and the commit of the generator entity. The lease is in `gen_lease`, each
+//! generator's slot on the stream in `gen_slots`, arming, firing and editing in `gen_arm`.
 
-use std::time::Instant;
-
-use ac2_audio::{Gain, Generation, GeneratorHandle, OutputState, Slot};
-use ac2_core::generator::{
-    Generator as CoreGenerator, GeneratorConfig, Signal as CoreSignal, dbfs_to_rms,
-};
 use ac2_proto::event::Change;
-use ac2_proto::model::MeasKind;
-use ac2_proto::model::{GenAction, GenAudit, GeneratorSettings, Signal, SweepStatus};
-use ac2_proto::units::WallNs;
+use ac2_proto::model::{GenAction, GenAudit, GenKey, GeneratorSettings, MeasKind, SweepStatus};
+use ac2_proto::units::{MeasId, Rev, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, ProtoError, ReplyBody};
 
-use crate::conv;
-use crate::stimulus::{CoreSource, controlled_level};
-use crate::util::{internal, invalid, perr_detail, random_u64, refused, wall_ns};
+use ac2_core::generator::Signal as CoreSignal;
 
+use crate::conv;
+use crate::util::{invalid, perr_detail, refused, wall_ns};
+
+use super::Control;
 use super::gen_model::Gen;
-use super::{Control, SourceKey, gen_err};
+use crate::jobs::finder::GeneratorEdge;
+use crate::jobs::{JobCmd, SineTone};
 use crate::route::Peer;
 
 /// A client as the audit names it: its id and the pair it came in on, since a network
@@ -29,52 +26,19 @@ pub(super) fn describe(p: &Peer) -> String {
         Some((name, key)) => format!("{name} (network, key {})", key.fingerprint()),
     }
 }
-use crate::jobs::finder::GeneratorEdge;
-use crate::jobs::{JobCmd, SineTone};
 
-/// Fires `h`'s slot 0 source of `generation` at unity gain under a gate open until
-/// `deadline`; says whether it starts sounding (it was silent or fading out).
-pub(super) fn start_output(
-    h: &mut GeneratorHandle,
-    generation: Generation,
-    deadline: Instant,
-) -> Result<bool, ProtoError> {
-    let starts = !matches!(
-        h.state(Slot::FIRST),
-        OutputState::Active | OutputState::FadingIn
-    );
-    h.set_gain(Slot::FIRST, Gain::UNITY);
-    h.fire(Slot::FIRST, generation, Some(deadline))
-        .map_err(|e| match e {
-            ac2_audio::SlotError::Level(l) => refused(l.to_string()),
-            e => internal(e.to_string()),
-        })?;
-    Ok(starts)
+/// A generator as the audit log names it.
+fn key_text(key: GenKey) -> String {
+    match key {
+        GenKey::Meas { meas } => format!("of measurement {}", meas.0),
+        GenKey::Adhoc { lease } => format!("ad hoc of lease {}", lease.0),
+    }
 }
 
-/// The frequency (Hz) the generator's firing sine plays: the bin the lock put it on, or
-/// as typed; `None` when it is silent or plays anything else (noise, a sweep).
+/// The frequency (Hz) of the sine the spectra read as the nominal tone: the bin the lock
+/// put it on, or as typed; `None` unless exactly one generator fires a sine.
 pub(super) fn firing_sine(g: &Gen) -> Option<f64> {
-    match g.settings().filter(|_| g.firing)?.signal {
-        Signal::Sine { .. } => g.played.map(|p| p.freq.0),
-        Signal::White | Signal::Pink | Signal::PeriodicPink { .. } => None,
-    }
-}
-
-/// What tells two sources apart: a sine's lock is not one of them, since the lock only
-/// moves its frequency, which the playing source follows in place.
-fn source_key(st: &GeneratorSettings) -> SourceKey {
-    let signal = match st.signal {
-        Signal::Sine { freq, .. } => Signal::Sine {
-            freq,
-            on_bin: false,
-        },
-        s => s,
-    };
-    SourceKey {
-        signal,
-        band: st.band,
-    }
+    g.tone_sine()?.played.map(|p| p.freq.0)
 }
 
 /// `signal`, a sine, at the frequency the lock plays it at.
@@ -88,8 +52,8 @@ pub(super) fn at_played(
     }
 }
 
-/// The sine the generator is firing with the round trip a change of it takes to reach the
-/// inputs; `None` as for [`firing_sine`].
+/// The tone sine ([`firing_sine`]) with the round trip a change of it takes to reach the
+/// inputs.
 pub(super) fn firing_tone(g: &Gen, state: &ac2_proto::model::State) -> Option<SineTone> {
     let hz = firing_sine(g)?;
     let latency = state.stream.open.as_ref().map_or(0, |o| {
@@ -110,72 +74,47 @@ pub(super) fn firing_tone(g: &Gen, state: &ac2_proto::model::State) -> Option<Si
 }
 
 impl Control {
-    pub(super) fn audit(&self, g: &mut Gen, action: GenAction, client: Option<&Peer>) {
+    /// Audits `action` by `client` (none: the daemon) on `key` (none: a lease, the max
+    /// level, a detection, or several generators at once) into `g`'s last action and the
+    /// audit log.
+    pub(super) fn audit(
+        &self,
+        g: &mut Gen,
+        action: GenAction,
+        client: Option<&Peer>,
+        key: Option<GenKey>,
+    ) {
         tracing::info!(
             target: crate::AUDIT_TARGET,
-            "generator {action:?} by {}",
+            "generator {action:?}{} by {}",
+            key.map_or_else(String::new, |k| format!(" {}", key_text(k))),
             client.map_or_else(|| "daemon".to_owned(), describe)
         );
         g.last_action = Some(GenAudit {
             action,
             client: client.map(|c| c.id().clone()),
-            // A stop names the generator as it played before it, which `g` no longer does.
-            r#gen: g
-                .audit_key(action)
-                .or_else(|| self.generator.audit_key(action)),
+            r#gen: key,
             at: WallNs(wall_ns()),
         });
     }
 
-    // Only slot 0 has a user, so its state is the output's: this and `stop_output` read
-    // any slot's state once a second slot plays.
-    /// Whether `gen.stop` has anything to stop: the generator armed or firing, a sweep or
-    /// dynamics run under way, a loopback burst, or the output still sounding.
+    /// Whether `gen.stop` of everything has anything to stop: a generator armed, a sweep
+    /// or dynamics run under way, a loopback burst, or a slot still sounding.
     pub(super) fn generator_active(&self) -> bool {
-        let g = &self.generator;
-        g.armed
-            || g.firing
+        self.generator.any_armed()
             || self.pending.detecting.is_some()
             || self.sweep.is_some()
             || self.dynamics.is_some()
-            || self
-                .stream
-                .as_ref()
-                .is_some_and(|rt| rt.gen_handle.state(Slot::FIRST) != OutputState::Silent)
+            || self.stream.as_ref().is_some_and(|rt| {
+                (0..rt.output_channels).any(|i| {
+                    rt.gen_handle.state(ac2_audio::Slot::new(i)) != ac2_audio::OutputState::Silent
+                })
+            })
     }
 
-    /// Fades the output out and hands its source back, a loopback detection's burst with
-    /// it: whatever stops the stimulus (`gen.stop`, a lease released, expired or taken over)
-    /// stops every sound the rig makes for a client.
-    pub(super) fn stop_output(&mut self) {
-        if let Some(d) = &self.pending.detecting {
-            d.cut.set();
-        }
-        // Cut is silent for the state: its fade-out is the burst's own. The burst's end is
-        // published here, since a caller with nothing armed commits nothing of its own.
-        if self.pending.detecting.is_some() && self.generator.detecting {
-            let mut g = self.generator.clone();
-            g.detecting = false;
-            self.commit_gen(g);
-        }
-        let sounding = self
-            .stream
-            .as_ref()
-            .is_some_and(|rt| rt.gen_handle.state(Slot::FIRST) != OutputState::Silent);
-        if let Some(rt) = &self.stream {
-            rt.gen_handle.stop_all();
-        }
-        if sounding {
-            self.generator_edge(GeneratorEdge::Stopped);
-        }
-        self.out.level = None;
-        self.out.source = None;
-        self.out.tone_ctl = None;
-        self.out.generation = None;
-    }
-
-    /// Tells every transfer job the generator started or stopped: it places the edge in the
-    /// audio a delay find reads.
+    /// Tells every transfer job a generator started or stopped: it places the edge in the
+    /// audio a delay find reads. Every generator's edges go to every transfer, since which
+    /// one a transfer hears is not known here.
     pub(super) fn generator_edge(&self, edge: GeneratorEdge) {
         for (id, j) in &self.jobs {
             if self
@@ -187,7 +126,7 @@ impl Control {
         }
     }
 
-    /// Tells every spectrum job which sine the generator fires now, when that changed.
+    /// Tells every spectrum job which sine it reads as the tone now, when that changed.
     /// Called on every commit of the generator's state, the one place every start, stop,
     /// expiry, recovery and sweep passes: the state says firing exactly while the output
     /// sounds. Only spectrum jobs read a sine.
@@ -239,7 +178,7 @@ impl Control {
         Ok(signal)
     }
 
-    /// A run plays the generator: no command of the generator's own may change it.
+    /// A run plays: until runs share the rig, no other generator may arm, fire or change.
     pub(super) fn check_no_run(&self) -> Result<(), ProtoError> {
         if self
             .sweep
@@ -258,122 +197,56 @@ impl Control {
         Ok(())
     }
 
-    /// Plays `st` on the stream: a new source when the signal or band changed (or nothing
-    /// plays), else the playing source at the new level.
-    pub(super) fn sound(
-        &mut self,
-        st: &GeneratorSettings,
-        signal: CoreSignal,
-        deadline: Instant,
-    ) -> Result<(), ProtoError> {
-        let ready = self.ready_sound(st, signal)?;
-        self.play(ready, st, deadline)
+    /// A run of measurement `meas` starts only with every other generator silent: until
+    /// runs share the rig, its recorder and its gate are the rig's alone.
+    pub(super) fn check_others_silent(&self, meas: MeasId) -> Result<(), ProtoError> {
+        let me = GenKey::Meas { meas };
+        match self
+            .generator
+            .voices
+            .iter()
+            .find(|v| v.firing && v.key != me)
+        {
+            Some(v) => Err(refused(format!(
+                "{} is playing: stop it before the run",
+                self.gen_name(v.key)
+            ))),
+            None => Ok(()),
+        }
     }
 
-    /// Every reason `st` cannot play, checked before anything changes: no stream, a
-    /// detection's burst, a signal the generator refuses, a peak past the output limit. A
-    /// new source is built here, so playing it only hands it over.
-    pub(super) fn ready_sound(
+    /// Generator `key` may play on `outputs`: none of them is owned by another generator.
+    /// Outputs are owned, never summed.
+    pub(super) fn check_claims(
         &self,
-        st: &GeneratorSettings,
-        signal: CoreSignal,
-    ) -> Result<Ready, ProtoError> {
-        let Some(rt) = self.stream.as_ref() else {
-            return Err(refused("no open stream to emit on"));
-        };
-        if self.pending.detecting.is_some() {
-            return Err(refused(
-                "a loopback detection is playing its burst; fire once it is done",
-            ));
-        }
-        let key = source_key(st);
-        let admits = |crest: f64| {
-            if self
-                .s
-                .max_level
-                .admits_peak(dbfs_to_rms(st.level.0) * crest)
-            {
-                Ok(())
-            } else {
-                Err(refused("the signal's peak would exceed the output limit"))
-            }
-        };
-        match &self.out.level {
-            Some((lc, crest)) if self.out.source == Some(key) => {
-                admits(*crest)?;
-                lc.check_level_dbfs(st.level.0).map_err(gen_err)?;
-                Ok(Ready::Level)
-            }
-            _ => {
-                let g = CoreGenerator::new(&GeneratorConfig {
-                    signal,
-                    sample_rate: f64::from(rt.sample_rate),
-                    seed: random_u64(),
-                    band: conv::band_limit(st.band),
-                    level_dbfs: st.level.0,
-                    ceiling_dbfs: self.s.ceiling_dbfs,
-                })
-                .map_err(gen_err)?;
-                admits(g.crest_factor())?;
-                Ok(Ready::Source(Box::new(g), key))
-            }
-        }
-    }
-
-    /// `ready` on the stream, its checks passed: the new source handed over, or the playing
-    /// one at `st`'s level.
-    pub(super) fn play(
-        &mut self,
-        ready: Ready,
-        st: &GeneratorSettings,
-        deadline: Instant,
+        key: GenKey,
+        outputs: impl IntoIterator<Item = u16>,
     ) -> Result<(), ProtoError> {
-        let rt = self.stream.as_mut().ok_or_else(|| refused("no stream"))?;
-        match ready {
-            Ready::Source(g, key) => {
-                let crest = g.crest_factor();
-                let lc = g.level_control();
-                let tone = g.tone_control();
-                let level = controlled_level(&g, st.level.0, self.s.ceiling_dbfs);
-                // A fresh generation: the slot plays it only once this fire is taken, and
-                // the old source fades out first.
-                let generation = rt
-                    .gen_handle
-                    .set_source(Slot::FIRST, Box::new(CoreSource(*g)), level)
-                    .map_err(|e| internal(e.to_string()))?;
-                self.out.level = Some((lc, crest));
-                self.out.tone_ctl = tone;
-                self.out.source = Some(key);
-                self.out.generation = Some(generation);
-                match start_output(&mut rt.gen_handle, generation, deadline) {
-                    Ok(starts) => {
-                        #[cfg(feature = "fault-injection")]
-                        self.overtake_fault();
-                        if starts {
-                            self.generator_edge(GeneratorEdge::Started);
-                        }
-                    }
-                    Err(e) => {
-                        // The source is queued but will never be fired: silence the slot
-                        // and forget it, so nothing reads as in place.
-                        self.stop_output();
-                        return Err(e);
-                    }
-                }
-            }
-            Ready::Level => {
-                if self.out.generation.is_none() {
-                    return Err(internal("no source in place to set the level of"));
-                }
-                rt.gen_handle
-                    .set_level(Slot::FIRST, dbfs_to_rms(st.level.0))
-                    .map_err(|e| refused(e.to_string()))?;
-                // The source in place keeps its fire; only its gate moves. A fire per level
-                // step would fill the fire ring under a dragged level.
-                rt.gen_handle.refresh(Slot::FIRST, deadline);
+        for o in outputs {
+            if let Some(owner) = self.generator.owner_of(o, key) {
+                return Err(perr_detail(
+                    ErrorCode::Refused,
+                    format!(
+                        "output {} is played by {}: stop it first",
+                        o + 1,
+                        self.gen_name(owner)
+                    ),
+                    ErrorDetail::OutputOwned { output: o, owner },
+                ));
             }
         }
         Ok(())
+    }
+
+    /// A generator as an operator knows it: by its measurement's name.
+    pub(super) fn gen_name(&self, key: GenKey) -> String {
+        match key {
+            GenKey::Meas { meas } => self.meas(meas).map_or_else(
+                |_| format!("measurement {}'s generator", meas.0),
+                |m| format!("{}'s generator", m.config.name),
+            ),
+            GenKey::Adhoc { .. } => "an ad-hoc generator".to_owned(),
+        }
     }
 
     /// Commits `g` and answers with it as committed: its `rev` stamped.
@@ -382,29 +255,15 @@ impl Control {
         Ok(ReplyBody::Generator(self.store.state().generator.clone()))
     }
 
-    /// Commits `g` as the generator: a holder without a lease id is a new lease, named by
-    /// this commit's rev, and no holder holds none; the played
-    /// sine and its lock are resolved on the state as it is. Every change of the generator
-    /// passes here, so the wire entity is always made from the one the loop holds.
-    pub(super) fn commit_gen(&mut self, mut g: Gen) -> ac2_proto::units::Rev {
-        if g.owner.is_none() {
-            g.lease = None;
-        } else if g.lease.is_none() {
-            g.lease = Some(ac2_proto::units::Rev(self.store.rev().0 + 1));
-        }
+    /// Commits `g` as the generators, with the leases held now; the played sines and the
+    /// lock are resolved on the state as it is. Every change of the generators passes
+    /// here, so the wire entity is always made from the one the loop holds.
+    pub(super) fn commit_gen(&mut self, mut g: Gen) -> Rev {
         self.with_lock(&mut g);
-        let wire = g.wire(self.store.state().generator.rev);
+        let wire = g.wire(self.store.state().generator.rev, self.lease_infos());
         self.generator = g;
         self.commit(Change::Generator(wire))
     }
-}
-
-/// A sound whose every check has passed: what is left can only fail inside the stream.
-pub(super) enum Ready {
-    /// A new source for a changed signal or band (or nothing playing).
-    Source(Box<CoreGenerator>, SourceKey),
-    /// The playing source at the new level.
-    Level,
 }
 
 /// A run refused for an unarmed stimulus: typed, as a fire is, so a client takes it as the
