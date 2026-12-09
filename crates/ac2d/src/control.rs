@@ -58,6 +58,7 @@ mod file_jobs;
 mod file_ops;
 mod files;
 mod gen_arm;
+mod gen_lease;
 mod gen_model;
 mod generator;
 mod ids;
