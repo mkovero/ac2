@@ -319,10 +319,7 @@ impl Inner {
             last_ka: Some(now),
             connected: now,
             generator: Some(GenSummary {
-                owner: g.leases.first().map(|l| l.client.clone()),
-                owner_local: g.leases.first().is_some_and(|l| l.local),
                 armed: g.generators.iter().any(|x| x.armed),
-
                 firing: g.firing(),
             }),
             timing: Some(self.state.timing.state),

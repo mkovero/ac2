@@ -407,7 +407,7 @@ pub async fn timing(c: &Client, out: &mut Out<'_>) -> Result<(), CliError> {
         let key = now_secs_key(latest, &topic);
         if let Some(g) = &view.generator {
             lines.push(format!(
-                "generator {}{}",
+                "generator {}",
                 if g.firing {
                     "FIRING"
                 } else if g.armed {
@@ -415,9 +415,6 @@ pub async fn timing(c: &Client, out: &mut Out<'_>) -> Result<(), CliError> {
                 } else {
                     "idle"
                 },
-                g.owner
-                    .as_ref()
-                    .map_or_else(String::new, |o| format!(" (owner {})", o.0))
             ));
         }
         let Some(tf) = latest.get(&topic) else {

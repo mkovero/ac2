@@ -280,7 +280,7 @@ from the store.
 | `state.since` | `rev` | `events`, or `resync_required` when an event after `rev` is no longer replayable or the events would not fit one reply | read |
 | `grid.get` | `grid_id` | `grid` | read |
 | `file.save` | `session: SessionRef`, `overwrite: bool` | `session_file`; the working state belongs to it, clean | |
-| `file.load` | `session: SessionRef`, `discard: bool` | `session_file`; loads disarmed, no owner, new epoch | |
+| `file.load` | `session: SessionRef`, `discard: bool` | `session_file`; loads disarmed, no lease, new epoch | |
 | `file.new` | `discard: bool` | `ack`; every session measurement and trace deleted (rig measurements stay), untitled | |
 | `file.recover` | — | `ack`; swaps in the replaced working state | |
 | `file.salvage` | `session: SessionRef` | `salvage` | |
@@ -2279,7 +2279,8 @@ with the autosave (§7.3).
 - `file.load` with the working state dirty and `discard` false: `conflict` with `detail:
   {type: unsaved_changes, origin}`, nothing changed. Otherwise it checks the whole session
   first (a refusal changes nothing), keeps a dirty working state for `file.recover`, then
-  stops and disarms the generator and drops its owner (the old lease is gone), deletes
+  stops and disarms every generator and ends every lease as `gen.release` does (each one's
+  `last_action` `release`, logged; a client acquires anew), deletes
   every session measurement and every trace (rig measurements stay), starts a new stream epoch newer than every epoch recorded
   in the loaded traces (an open stream reopens without generator routes), and recreates
   the measurements (same ids, restarted when they were running) and traces (same ids).
@@ -3378,7 +3379,7 @@ newest frame's age is over that, or when the daemon stopped responding.
 | `stream_gonio` | `gonio_x`, `gonio_y`: gonio_unit — every pair's 256 points in turn (n = 256 × pairs), `x = (r − l)/√2`, `y = (l + r)/√2` divided by the pair's auto gain (a mono signal is a vertical line, a left-only one leans left), one pair drawn from a random position in each of 256 bins of the frame's samples | `pairs` ([`GonioPairMeta`] {`left`, `right`, `gain_dbfs`: the auto gain, dBFS of the pair magnitude `√(l² + r²)`}) |
 | `preview_gonio` | as `stream_gonio`, for the previewed device's declared pairs | as `stream_gonio` |
 | `timing` | none | `status` (TimingStatus), `window` {capture_start, offset, psr, loopback, stimulus} |
-| `ka` | none | `rev`, `daemon_wall_ns`, `timing` (TimingState), `generator` {owner, owner_local, armed, firing} (the client of the oldest lease held; `armed` and `firing` of any generator, `firing` also while a detection burst plays), `health` (`DaemonHealth`, below) |
+| `ka` | none | `rev`, `daemon_wall_ns`, `timing` (TimingState), `generator` {armed, firing} (of any generator, `firing` also while a detection burst plays), `health` (`DaemonHealth`, below) |
 
 A loudness source's readings (BS.1770-5 / EBU Tech 3341 and 3342;
 docs/design/programme-meter.md §6.1), its column in the per-source arrays: `lufs_m` and

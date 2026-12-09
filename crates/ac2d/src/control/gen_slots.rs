@@ -154,12 +154,17 @@ impl Control {
         let Some(i) = self.slot_index(key) else {
             return;
         };
-        let s = self.out.slots.remove(i);
+        let slot = self.out.slots[i].slot;
         if let Some(rt) = self.stream.as_mut()
-            && let Err(e) = rt.set_routes(s.slot, &[])
+            && let Err(e) = rt.set_routes(slot, &[])
         {
-            tracing::error!("generator slot {} not let go: {}", s.slot.index(), e.msg);
+            // Kept, so the slot table never says free what the output path still routes:
+            // the next generator takes another slot, and this one is let go again with the
+            // stream.
+            tracing::error!("generator slot {} not let go: {}", slot.index(), e.msg);
+            return;
         }
+        self.out.slots.remove(i);
     }
 
     /// Cuts a loopback detection's burst: whatever stops every generator stops every sound
@@ -285,6 +290,35 @@ impl Control {
                 admits(g.crest_factor())?;
                 Ok(Ready::Source(Box::new(g), sk))
             }
+        }
+    }
+
+    /// `st`'s peak (its level times the signal's crest) admitted by the output limit:
+    /// checked at the arm, so a signal too spiky for the limit is refused before it is
+    /// armed rather than at its fire.
+    pub(super) fn check_peak(
+        &self,
+        st: &GeneratorSettings,
+        signal: CoreSignal,
+    ) -> Result<(), ProtoError> {
+        let sample_rate = self.stream.as_ref().map_or(48_000, |rt| rt.sample_rate);
+        let g = CoreGenerator::new(&GeneratorConfig {
+            signal,
+            sample_rate: f64::from(sample_rate),
+            seed: 0,
+            band: conv::band_limit(st.band),
+            level_dbfs: st.level.0,
+            ceiling_dbfs: self.s.ceiling_dbfs,
+        })
+        .map_err(gen_err)?;
+        if self
+            .s
+            .max_level
+            .admits_peak(dbfs_to_rms(st.level.0) * g.crest_factor())
+        {
+            Ok(())
+        } else {
+            Err(refused("the signal's peak would exceed the output limit"))
         }
     }
 

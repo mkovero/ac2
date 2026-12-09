@@ -152,8 +152,6 @@ async fn keepalives_are_applied_while_a_rejoin_waits() {
             daemon_wall_ns: WallNs(1_000),
             timing: TimingState::NoStimulus,
             generator: GenSummary {
-                owner: None,
-                owner_local: false,
                 armed: false,
                 firing: false,
             },

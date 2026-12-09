@@ -530,8 +530,6 @@ mod tests {
             daemon_wall_ns: WallNs(1_000),
             timing: TimingState::NoStimulus,
             generator: GenSummary {
-                owner: None,
-                owner_local: false,
                 armed: false,
                 firing: false,
             },

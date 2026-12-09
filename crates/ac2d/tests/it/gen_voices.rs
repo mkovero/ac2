@@ -396,3 +396,52 @@ fn harmonics(r: &mut Rig, sub: &mut Sub, meas: MeasId) -> bool {
     };
     s.meta.harmonics.is_some()
 }
+
+/// An edit by another client moves that client's lease, never the generator's gate: the
+/// editor's lease ending leaves the generator playing under the lease that fired it.
+#[test]
+fn an_edit_by_another_client_keeps_the_firers_gate() {
+    let mut r = start("voices-edit", Duration::from_secs(60));
+    let mut y = Client::connect(r.h.context(), r.h.ctrl_endpoint());
+    let tok_x = r.c.acquire();
+    let tok_y = y.acquire();
+    let lease_x = r.c.lease_of(tok_x);
+    r.c.arm(tok_x, noise(-20.0, &[0]).settings());
+    r.c.fire(tok_x).unwrap();
+    near(r.rms(0), -20.0, "X's generator");
+    y.generator(settings_cmd(tok_y, lease_x, noise(-26.0, &[0]).settings()));
+    let _ = r.rms(0);
+    near(r.rms(0), -26.0, "edited by Y");
+    y.ok(Command::GenRelease { lease_token: tok_y });
+    let g = r.generator();
+    let gx = g
+        .gen_of(GenKey::Adhoc { lease: lease_x })
+        .expect("X's generator");
+    assert!(gx.firing, "{gx:?}");
+    near(r.rms(0), -26.0, "plays on under X's lease");
+    shutdown_driving(r.h, Some(r.d));
+}
+
+/// A signal whose peak the output limit would cut is refused at its arm, not at its fire:
+/// nothing is armed and its outputs stay free.
+#[test]
+fn a_peak_over_the_limit_is_refused_at_the_arm() {
+    let mut r = start("voices-peak", Duration::from_secs(60));
+    r.c.generator(Command::GenCeiling(ac2_proto::GenCeilingArgs {
+        ceiling: Dbfs(-10.0),
+        confirm_raise: true,
+    }));
+    let tok = r.c.acquire();
+    // Band-limited pink noise peaks up to 6× its RMS: at −10 dBFS that is past full scale.
+    let e =
+        r.c.call(arm_cmd(tok, noise(-10.0, &[0]).settings()))
+            .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Refused, "{e:?}");
+    assert!(r.generator().generators.is_empty());
+    let a = with_stim(&mut r.c, "A", noise(-10.0, &[0]));
+    let e = r.c.call(arm_meas_cmd(tok, a)).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Refused, "{e:?}");
+    assert!(r.generator().generators.is_empty());
+    r.c.arm(tok, noise(-20.0, &[0]).settings());
+    shutdown_driving(r.h, Some(r.d));
+}
