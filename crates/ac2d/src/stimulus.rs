@@ -1,97 +1,59 @@
-//! Stimulus output: lease enforcement inside the output path and the level ceiling.
-//!
-//! The lease deadline is an atomic the control thread moves forward on every refresh. The
-//! signal source checks it at the start of every fill, i.e. on the audio callback, so an
-//! expired lease silences the output even if the control thread is stuck (Q6): the source
-//! mutes its generator, whose gain ramps to zero over 20 ms (decision 6b), stays silent for
-//! good, and raises the gate's `tripped` flag so the control thread disarms and says so:
-//! the state never shows a firing generator whose output path has muted itself. A source
-//! that has not played yet only waits for the gate: it outputs zeros while the gate is
-//! closed and latches nothing, so no ordering of gate and source can silence a stimulus
-//! before it starts. Reading a monotonic clock there is a vDSO / QPC / mach read, not a
-//! blocking system call; no allocation or lock is involved.
+//! What the daemon hands the output path: a generator or a train of sweeps as a
+//! [`SignalSource`], the generator's level control as the handle's [`LevelSink`], and the
+//! level ceiling. The lease gate lives in the handle, per slot: the callback fades a slot
+//! whose deadline passed, so an expired lease silences the output even if the control
+//! thread is stuck.
 
+use ac2_audio::{LevelError, LevelSink, MaxLevel, SignalSource, SourceLevel};
+use ac2_core::generator::{Generator, LevelControl, dbfs_to_rms, rms_to_dbfs};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Instant;
 
-use ac2_audio::{LevelError, MaxLevel, SignalSource};
-use ac2_core::generator::Generator;
+/// An `ac2-core` generator on the audio thread. `fill` allocates, locks and blocks
+/// nothing.
+pub(crate) struct CoreSource(pub(crate) Generator);
 
-/// Shared lease deadline.
-#[derive(Debug)]
-pub(crate) struct LeaseGate {
-    origin: Instant,
-    /// Deadline in ns since `origin`; 0 = closed.
-    deadline_ns: AtomicU64,
-    /// A playing source found the deadline passed and muted itself.
-    tripped: AtomicBool,
+impl SignalSource for CoreSource {
+    fn fill(&mut self, out: &mut [f32]) {
+        self.0.fill(out);
+    }
 }
 
-impl LeaseGate {
-    pub(crate) fn new() -> Self {
-        Self {
-            origin: Instant::now(),
-            deadline_ns: AtomicU64::new(0),
-            tripped: AtomicBool::new(false),
+/// A generator's level control as the handle sets it, once the handle admitted the level.
+struct CoreLevel {
+    control: LevelControl,
+    /// The ceiling the generator was built with: a level the handle admitted at its own
+    /// ceiling may come back from dB a few ulps above it.
+    ceiling_dbfs: f64,
+}
+
+impl LevelSink for CoreLevel {
+    fn set_rms(&self, rms: f64) {
+        let mut db = rms_to_dbfs(rms);
+        if db > self.ceiling_dbfs && db - self.ceiling_dbfs < 1e-9 {
+            db = self.ceiling_dbfs;
+        }
+        if let Err(e) = self.control.set_level_dbfs(db) {
+            tracing::warn!("generator level {db:.2} dBFS not taken: {e}");
         }
     }
-
-    fn now_ns(&self) -> u64 {
-        u64::try_from(self.origin.elapsed().as_nanos()).unwrap_or(u64::MAX)
-    }
-
-    /// Output may continue until `at`.
-    pub(crate) fn open_until(&self, at: Instant) {
-        let ns = u64::try_from(at.saturating_duration_since(self.origin).as_nanos())
-            .unwrap_or(u64::MAX)
-            .max(1);
-        self.deadline_ns.store(ns, Ordering::Release);
-    }
-
-    /// Output must fade now.
-    pub(crate) fn close(&self) {
-        self.deadline_ns.store(0, Ordering::Release);
-    }
-
-    fn expired(&self) -> bool {
-        self.now_ns() >= self.deadline_ns.load(Ordering::Acquire)
-    }
-
-    /// Whether a playing source muted itself on an expired deadline since the last call.
-    pub(crate) fn take_tripped(&self) -> bool {
-        self.tripped.swap(false, Ordering::AcqRel)
-    }
 }
 
-/// Where a [`LeasedSource`] is in its life.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Phase {
-    /// Never played: zeros while the gate is closed, nothing latched.
-    Waiting,
-    /// Played under an open gate.
-    Playing,
-    /// The deadline passed while playing: faded out for good.
-    Expired,
+/// What `g`, built at `level_dbfs` under `ceiling_dbfs`, declares to its slot: its level,
+/// its crest and its level control.
+pub(crate) fn controlled_level(g: &Generator, level_dbfs: f64, ceiling_dbfs: f64) -> SourceLevel {
+    SourceLevel::controlled(
+        dbfs_to_rms(level_dbfs),
+        g.crest_factor(),
+        Arc::new(CoreLevel {
+            control: g.level_control(),
+            ceiling_dbfs,
+        }),
+    )
 }
 
-/// What a [`LeasedSource`] plays: a generator, or a train of sweeps. Both are built off
-/// the audio thread; `fill` runs on it (no allocation, locks or syscalls) and `fade_out` is
-/// an atomic store.
-pub(crate) trait Stimulus: Send {
-    fn fill(&mut self, out: &mut [f32]);
-    /// Ramps to silence over the generator ramp, for good.
-    fn fade_out(&self);
-}
-
-impl Stimulus for Generator {
-    fn fill(&mut self, out: &mut [f32]) {
-        Generator::fill(self, out);
-    }
-
-    fn fade_out(&self) {
-        Generator::fade_out(self);
-    }
+/// What a source with no level control played at `level_dbfs` with `crest` declares.
+pub(crate) fn fixed_level(level_dbfs: f64, crest: f64) -> SourceLevel {
+    SourceLevel::fixed(dbfs_to_rms(level_dbfs), crest)
 }
 
 /// `count` synchronised sweeps, each followed by `gap` samples of silence: one generator
@@ -119,7 +81,7 @@ impl SweepTrain {
     }
 }
 
-impl Stimulus for SweepTrain {
+impl SignalSource for SweepTrain {
     fn fill(&mut self, out: &mut [f32]) {
         let mut done = 0;
         while done < out.len() {
@@ -145,54 +107,6 @@ impl Stimulus for SweepTrain {
             }
         }
     }
-
-    fn fade_out(&self) {
-        for g in &self.sweeps {
-            g.fade_out();
-        }
-    }
-}
-
-/// A stimulus that fades itself out for good once the lease deadline passes while it plays.
-pub(crate) struct LeasedSource {
-    source: Box<dyn Stimulus>,
-    gate: Arc<LeaseGate>,
-    phase: Phase,
-}
-
-impl LeasedSource {
-    pub(crate) fn new(source: Box<dyn Stimulus>, gate: Arc<LeaseGate>) -> Self {
-        Self {
-            source,
-            gate,
-            phase: Phase::Waiting,
-        }
-    }
-}
-
-impl SignalSource for LeasedSource {
-    fn fill(&mut self, out: &mut [f32]) {
-        let expired = self.gate.expired();
-        match (self.phase, expired) {
-            (Phase::Waiting, true) => {
-                out.fill(0.0);
-                return;
-            }
-            (Phase::Waiting, false) => self.phase = Phase::Playing,
-            (Phase::Playing, true) => {
-                self.phase = Phase::Expired;
-                // An atomic store: the generator ramps to zero over its 20 ms ramp.
-                self.source.fade_out();
-                // A closed gate is the control side's own stop; only a deadline that
-                // passed on its own is news to it.
-                if self.gate.deadline_ns.load(Ordering::Acquire) != 0 {
-                    self.gate.tripped.store(true, Ordering::Release);
-                }
-            }
-            (Phase::Playing, false) | (Phase::Expired, _) => {}
-        }
-        self.source.fill(out);
-    }
 }
 
 /// The sample-peak limit the output path enforces for an RMS ceiling
@@ -208,19 +122,17 @@ pub(crate) fn peak_limit(ceiling_dbfs: f64) -> Result<MaxLevel, LevelError> {
 mod tests {
     use super::*;
     use ac2_core::generator::{BandLimit, GeneratorConfig, Signal};
-    use std::time::Duration;
 
-    fn source(gate: Arc<LeaseGate>) -> LeasedSource {
-        let g = Generator::new(&GeneratorConfig {
+    fn sine(level_dbfs: f64, ceiling_dbfs: f64) -> Generator {
+        Generator::new(&GeneratorConfig {
             signal: Signal::Sine { freq_hz: 1000.0 },
             sample_rate: 48_000.0,
             seed: 1,
             band: BandLimit::NONE,
-            level_dbfs: -20.0,
-            ceiling_dbfs: -10.0,
+            level_dbfs,
+            ceiling_dbfs,
         })
-        .expect("generator");
-        LeasedSource::new(Box::new(g), gate)
+        .expect("generator")
     }
 
     #[test]
@@ -251,10 +163,10 @@ mod tests {
         let mut out = vec![1.0f32; 2 * (plan.len + gap) + 500];
         // Odd block sizes: the train does not depend on how the stream is cut.
         for c in out.chunks_mut(97) {
-            Stimulus::fill(&mut t, c);
+            SignalSource::fill(&mut t, c);
         }
         let mut one = vec![0.0f32; plan.len];
-        Stimulus::fill(&mut make(), &mut one);
+        make().fill(&mut one);
         let second = plan.len + gap;
         assert_eq!(&out[..plan.len], &one[..]);
         assert!(out[plan.len..second].iter().all(|v| *v == 0.0));
@@ -263,61 +175,31 @@ mod tests {
     }
 
     #[test]
-    fn expired_lease_fades_within_20ms_and_stays_silent() {
-        let gate = Arc::new(LeaseGate::new());
-        gate.open_until(Instant::now() + Duration::from_secs(60));
-        let mut s = source(Arc::clone(&gate));
-        let mut buf = vec![0.0f32; 4800];
-        s.fill(&mut buf);
+    fn the_level_sink_sets_the_generator_and_takes_its_ceiling_exactly() {
+        let g = sine(-30.0, -12.0);
+        let lc = g.level_control();
+        let level = controlled_level(&g, -30.0, -12.0);
+        assert!((level.rms() - dbfs_to_rms(-30.0)).abs() < 1e-15);
+        assert!((level.crest() - std::f64::consts::SQRT_2).abs() < 1e-9);
+        let (mut h, _port) = ac2_audio::generator(1).expect("outputs");
+        h.set_ceiling_rms(dbfs_to_rms(-12.0)).expect("ceiling");
+        h.set_source(
+            ac2_audio::Slot::FIRST,
+            Box::new(CoreSource(g)),
+            level.clone(),
+        )
+        .expect("within the ceiling");
+        h.set_level(ac2_audio::Slot::FIRST, dbfs_to_rms(-20.0))
+            .expect("level");
+        assert!((lc.level_dbfs() + 20.0).abs() < 1e-9);
+        // At the ceiling exactly: the round trip through dB must not refuse it.
+        h.set_level(ac2_audio::Slot::FIRST, dbfs_to_rms(-12.0))
+            .expect("the ceiling");
+        assert!((lc.level_dbfs() + 12.0).abs() < 1e-9);
         assert!(
-            buf[2000..].iter().any(|v| v.abs() > 0.05),
-            "plays while leased"
+            h.set_level(ac2_audio::Slot::FIRST, dbfs_to_rms(-11.9))
+                .is_err()
         );
-        gate.close();
-        let mut fade = vec![0.0f32; 960];
-        s.fill(&mut fade);
-        let mut after = vec![0.0f32; 4800];
-        s.fill(&mut after);
-        assert!(after.iter().all(|v| *v == 0.0), "silent after the fade");
-        assert!(!gate.take_tripped(), "a deliberate close is not an expiry");
-        // Re-opening the gate does not revive a source that expired.
-        gate.open_until(Instant::now() + Duration::from_secs(60));
-        s.fill(&mut after);
-        assert!(after.iter().all(|v| *v == 0.0));
-    }
-
-    #[test]
-    fn a_source_waits_for_the_gate_without_latching() {
-        let gate = Arc::new(LeaseGate::new());
-        let mut s = source(Arc::clone(&gate));
-        let mut buf = vec![1.0f32; 4800];
-        // Installed before the gate opened: zeros, and nothing is latched or reported.
-        s.fill(&mut buf);
-        assert!(buf.iter().all(|v| *v == 0.0));
-        assert!(!gate.take_tripped());
-        gate.open_until(Instant::now() + Duration::from_secs(60));
-        s.fill(&mut buf);
-        assert!(
-            buf[2000..].iter().any(|v| v.abs() > 0.05),
-            "plays once open"
-        );
-    }
-
-    #[test]
-    fn expiry_while_playing_is_reported_once() {
-        let gate = Arc::new(LeaseGate::new());
-        gate.open_until(Instant::now() + Duration::from_secs(60));
-        let mut s = source(Arc::clone(&gate));
-        let mut buf = vec![0.0f32; 480];
-        s.fill(&mut buf);
-        assert!(!gate.take_tripped());
-        // The deadline passes on its own.
-        gate.open_until(Instant::now());
-        s.fill(&mut buf);
-        assert!(gate.take_tripped(), "the control thread learns of the mute");
-        assert!(!gate.take_tripped());
-        s.fill(&mut buf);
-        assert!(!gate.take_tripped(), "reported once");
     }
 
     #[test]

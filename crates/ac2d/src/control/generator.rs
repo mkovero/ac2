@@ -1,10 +1,9 @@
 //! The generator (Q6): stimulus lease, audit log, mute checks and `gen.arm` / `gen.fire` /
 //! `gen.settings`.
 
-use std::sync::Arc;
 use std::time::Instant;
 
-use ac2_audio::{Gain, GeneratorHandle, OutputState, Slot};
+use ac2_audio::{Gain, Generation, GeneratorHandle, OutputState, Slot};
 use ac2_core::generator::{
     Generator as CoreGenerator, GeneratorConfig, Signal as CoreSignal, dbfs_to_rms,
 };
@@ -18,7 +17,7 @@ use ac2_proto::units::{LeaseToken, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, ProtoError, ReplyBody};
 
 use crate::conv;
-use crate::stimulus::LeasedSource;
+use crate::stimulus::{CoreSource, controlled_level};
 use crate::util::{internal, invalid, perr_detail, random_u64, random_u128, refused, wall_ns};
 
 use super::{Control, Lease, SourceKey, gen_err, lease_required};
@@ -35,15 +34,21 @@ pub(super) fn describe(p: &Peer) -> String {
 use crate::jobs::finder::GeneratorEdge;
 use crate::jobs::{JobCmd, SineTone};
 
-/// Starts `h` at unity gain; says whether it starts sounding (it was silent or fading out).
-pub(super) fn start_output(h: &GeneratorHandle) -> bool {
+/// Fires `h`'s slot 0 source of `generation` at unity gain under a gate open until
+/// `deadline`; says whether it starts sounding (it was silent or fading out).
+pub(super) fn start_output(
+    h: &mut GeneratorHandle,
+    generation: Generation,
+    deadline: Instant,
+) -> Result<bool, ProtoError> {
     let starts = !matches!(
         h.state(Slot::FIRST),
         OutputState::Active | OutputState::FadingIn
     );
     h.set_gain(Slot::FIRST, Gain::UNITY);
-    h.start(Slot::FIRST);
-    starts
+    h.fire(Slot::FIRST, generation, Some(deadline))
+        .map_err(|e| internal(e.to_string()))?;
+    Ok(starts)
 }
 
 /// The frequency (Hz) of the sine the generator is firing; `None` when it is silent or
@@ -124,11 +129,10 @@ impl Control {
                 .is_some_and(|rt| rt.gen_handle.state(Slot::FIRST) != OutputState::Silent)
     }
 
-    /// Fades the output out (the gate makes the source fade on its own as well), a loopback
-    /// detection's burst with it: whatever stops the stimulus (`gen.stop`, a lease released,
-    /// expired or taken over) stops every sound the rig makes for a client.
+    /// Fades the output out and hands its source back, a loopback detection's burst with
+    /// it: whatever stops the stimulus (`gen.stop`, a lease released, expired or taken over)
+    /// stops every sound the rig makes for a client.
     pub(super) fn stop_output(&mut self) {
-        self.out.gate.close();
         if let Some(d) = &self.pending.detecting {
             d.cut.set();
         }
@@ -144,6 +148,7 @@ impl Control {
         }
         self.out.level = None;
         self.out.source = None;
+        self.out.generation = None;
     }
 
     /// Tells every transfer job the generator started or stopped: it places the edge in the
@@ -236,11 +241,27 @@ impl Control {
         self.commit(Change::Generator(g));
     }
 
-    /// The output path muted itself on an expired gate: whatever the control side believed,
-    /// the stimulus is silent, so the state must not say firing. Disarms with an expiry
-    /// audit, and the lease goes with it.
+    /// The output path muted itself on an expired gate, or never started a fire: whatever
+    /// the control side believed, the stimulus is silent, so the state must not say firing.
+    /// A trip disarms with an expiry audit, and the lease goes with it; a dropped fire of
+    /// the source in place stops the generator, armed still.
     pub(super) fn check_muted(&mut self) {
-        if !self.out.gate.take_tripped() || !self.store.state().generator.firing {
+        let Some(rt) = self.stream.as_ref() else {
+            return;
+        };
+        let tripped = rt.gen_handle.take_tripped(Slot::FIRST);
+        let dropped = rt
+            .gen_handle
+            .take_dropped(Slot::FIRST)
+            .is_some_and(|g| Some(g) == self.out.generation);
+        if !self.store.state().generator.firing {
+            return;
+        }
+        if dropped && !tripped {
+            self.fire_dropped();
+            return;
+        }
+        if !tripped {
             return;
         }
         let owner = self.out.lease.take().map(|l| l.owner);
@@ -256,6 +277,19 @@ impl Control {
         g.armed = false;
         g.firing = false;
         self.audit(&mut g, GenAction::Expiry, owner.as_ref());
+        self.commit(Change::Generator(g));
+    }
+
+    /// The output path dropped the fire of the source in place (a stop overtook it, or the
+    /// source never reached the callback): nothing sounds, so the generator is no longer
+    /// firing; it stays armed, so a new fire can try again.
+    fn fire_dropped(&mut self) {
+        tracing::warn!("the output path dropped the generator's fire: it did not start");
+        self.abort_runs(SweepFailure::Stopped, "the stimulus did not start");
+        self.stop_output();
+        let mut g = self.store.state().generator.clone();
+        g.firing = false;
+        self.audit(&mut g, GenAction::Stop, None);
         self.commit(Change::Generator(g));
     }
 
@@ -441,29 +475,35 @@ impl Control {
         deadline: Instant,
     ) -> Result<(), ProtoError> {
         let rt = self.stream.as_mut().ok_or_else(|| refused("no stream"))?;
-        match ready {
+        let generation = match ready {
             Ready::Source(g, key) => {
                 let crest = g.crest_factor();
                 let lc = g.level_control();
-                // A fresh gate state for the new source; the old one fades on its own.
-                self.out.gate.open_until(deadline);
-                rt.gen_handle
-                    .set_source(
-                        Slot::FIRST,
-                        Box::new(LeasedSource::new(g, Arc::clone(&self.out.gate))),
-                    )
+                let level = controlled_level(&g, st.level.0, self.s.ceiling_dbfs);
+                // A fresh generation: the slot plays it only once this fire is taken, and
+                // the old source fades out first.
+                let generation = rt
+                    .gen_handle
+                    .set_source(Slot::FIRST, Box::new(CoreSource(*g)), level)
                     .map_err(|e| internal(e.to_string()))?;
                 self.out.level = Some((lc, crest));
                 self.out.source = Some(key);
+                self.out.generation = Some(generation);
+                generation
             }
             Ready::Level => {
-                if let Some((lc, _)) = &self.out.level {
-                    lc.set_level_dbfs(st.level.0).map_err(gen_err)?;
-                }
-                self.out.gate.open_until(deadline);
+                let generation = self
+                    .out
+                    .generation
+                    .ok_or_else(|| internal("no source in place to set the level of"))?;
+                rt.gen_handle
+                    .set_level(Slot::FIRST, dbfs_to_rms(st.level.0))
+                    .map_err(|e| refused(e.to_string()))?;
+                generation
             }
-        }
-        if start_output(&rt.gen_handle) {
+        };
+        // Also moves the gate of the source already sounding.
+        if start_output(&mut rt.gen_handle, generation, deadline)? {
             self.generator_edge(GeneratorEdge::Started);
         }
         Ok(())

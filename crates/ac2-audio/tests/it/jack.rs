@@ -15,7 +15,7 @@ use ac2_audio::generator::WhiteNoise;
 use ac2_audio::{
     AudioError, Backend, BackendKind, BlockFlags, BlockHeader, ClockRelation, DuplexRequest,
     DuplexStream, HistoryRequest, IndexExactness, JackBackend, JackConfig, MaxLevel, OutputSource,
-    Route, Slot, StopOutcome, Unsupported, generator,
+    Route, Slot, SourceLevel, StopOutcome, Unsupported, generator,
 };
 
 fn level() -> MaxLevel {
@@ -159,7 +159,12 @@ fn generator_loopback_through_graph_has_constant_offset() {
     let (mut g, port) = generator(1).expect("outputs");
     g.set_routes(Slot::FIRST, &[Route::unity(0)])
         .expect("routes");
-    g.set_source(Slot::FIRST, Box::new(WhiteNoise::new(0.05, 7)))
+    let gen_ = g
+        .set_source(
+            Slot::FIRST,
+            Box::new(WhiteNoise::new(0.05, 7)),
+            SourceLevel::fixed(0.05, 6.0),
+        )
         .expect("queue");
     let mut req = DuplexRequest::new(vec![0], 1, level());
     req.output = OutputSource::Generator(port);
@@ -172,7 +177,7 @@ fn generator_loopback_through_graph_has_constant_offset() {
     patch
         .connect_ports_by_name("ac2-test-loop:out_1", "ac2-test-loop:in_1")
         .expect("graph loopback");
-    g.start(Slot::FIRST);
+    g.fire(Slot::FIRST, gen_, None).expect("fire");
 
     let blocks = collect(&mut s, Duration::from_millis(1500));
     let history = s.history().expect("history").clone();
@@ -240,7 +245,12 @@ fn graph_patch_connects_chosen_outputs_only() {
         return;
     }
     let (mut g, port) = generator(2).expect("outputs");
-    g.set_source(Slot::FIRST, Box::new(WhiteNoise::new(0.05, 7)))
+    let gen_ = g
+        .set_source(
+            Slot::FIRST,
+            Box::new(WhiteNoise::new(0.05, 7)),
+            SourceLevel::fixed(0.05, 6.0),
+        )
         .expect("queue");
     let mut req = DuplexRequest::new(vec![0, 1], 2, level());
     req.output = OutputSource::Generator(port);
@@ -281,7 +291,7 @@ fn graph_patch_connects_chosen_outputs_only() {
         .expect("recorder 2");
     g.set_routes(Slot::FIRST, &[Route::unity(0)])
         .expect("routes");
-    g.start(Slot::FIRST);
+    g.fire(Slot::FIRST, gen_, None).expect("fire");
     let level_of = |blocks: &[(ac2_audio::BlockHeader, Vec<f32>)], ch: usize| {
         let tail = &blocks[blocks.len() / 2..];
         tail.iter()

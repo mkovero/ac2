@@ -114,8 +114,16 @@ impl Control {
         }
         self.s.ceiling_dbfs = new;
         self.s.max_level = peak;
-        if let Some(rt) = &self.stream {
+        // The handle's ceiling first: from here nothing above it can start or ramp, before
+        // the generators above it are stopped below.
+        if let Some(rt) = &mut self.stream {
             rt.gen_handle.set_max_level(peak);
+            if let Err(e) = rt
+                .gen_handle
+                .set_ceiling_rms(ac2_core::generator::dbfs_to_rms(new))
+            {
+                tracing::error!("generator ceiling not set: {e}");
+            }
         }
         let mut g = self.store.state().generator.clone();
         if !raising {

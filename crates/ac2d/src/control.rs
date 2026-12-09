@@ -41,7 +41,7 @@ use crate::outbox::Outbox;
 use crate::preview::Preview;
 use crate::route::{Peer, Route};
 use crate::state::Store;
-use crate::stimulus::{LeaseGate, LeasedSource, SweepTrain};
+use crate::stimulus::{CoreSource, SweepTrain};
 use crate::stream::{Limits, Runtime};
 use crate::sweep::Recording;
 
@@ -545,10 +545,13 @@ pub(crate) struct Control {
     next_run: HashMap<MeasId, u32>,
 }
 
-/// The stimulus output: who may drive it, its gate, level and source, and the ceiling.
+/// The stimulus output: who may drive it, its source and level, and the ceiling. The lease
+/// gate is the handle's, on slot 0.
 struct Output {
     lease: Option<Lease>,
-    gate: Arc<LeaseGate>,
+    /// The generation of the source last handed to slot 0: a fire names it, and a dropped
+    /// fire of it means the slot never started.
+    generation: Option<ac2_audio::Generation>,
     /// The playing source's level control and crest factor: a level raised on it must keep
     /// its peak (level × crest) within the output limit, as a new source must.
     level: Option<(LevelControl, f64)>,

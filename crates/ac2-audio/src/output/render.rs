@@ -5,10 +5,12 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use super::{
-    CUT_SECONDS, FADE_SECONDS, OutputShared, OutputSource, OutputStamp, OutputState, OutputTick,
-    RendererConfig, RendererParts,
+    CUT_SECONDS, FADE_SECONDS, NO_DEADLINE, OutputShared, OutputSource, OutputStamp, OutputState,
+    OutputTick, RendererConfig, RendererParts, SlotShared,
 };
-use crate::generator::{ROUTE_QUEUE, Routing, SignalSource, SlotPort, clamp_trim};
+use crate::generator::{
+    Fire, QueuedSource, ROUTE_QUEUE, Routing, SignalSource, SlotPort, clamp_trim,
+};
 use crate::history::{HistoryWriter, history};
 use crate::level::Gain;
 
@@ -18,12 +20,27 @@ const TICK_CAPACITY: usize = 4096;
 pub(super) const CHUNK: usize = 1024;
 /// No slot carries the output channel.
 const NO_OWNER: u16 = u16::MAX;
+/// How long a fire waits for its source to arrive before it is dropped: far longer than a
+/// fade-out (the swap waits for one) and short enough that a fire never starts noticeably
+/// later than it was given.
+const FIRE_TIMEOUT_SECONDS: f64 = 0.100;
 
 /// Callback side of one generator slot.
 struct SlotRender {
-    sources: rtrb::Consumer<Box<dyn SignalSource>>,
+    sources: rtrb::Consumer<QueuedSource>,
     retired: rtrb::Producer<Box<dyn SignalSource>>,
     source: Option<Box<dyn SignalSource>>,
+    /// Generation of the installed source (or of the last one, once retired); 0 before any.
+    generation: u64,
+    /// The stop epochs the installed source was queued under: once either moved, the
+    /// source is stopped for good.
+    epoch: u64,
+    global: u64,
+    fires: rtrb::Consumer<Fire>,
+    /// A fire for the installed source was taken: it may sound while its gate is open.
+    fired: bool,
+    /// Frames the fire at the front of the queue has waited for its source.
+    fire_wait: u32,
     route_changes: rtrb::Consumer<Routing>,
     routing: Routing,
     /// Fade envelope position in samples, 0 (silent) ..= `fade_frames` (full). An integer
@@ -41,12 +58,35 @@ struct SlotRender {
     scratch: Box<[f32]>,
 }
 
+/// The stop epochs and gate clock as read once at the start of a block.
+#[derive(Clone, Copy)]
+struct BlockClock {
+    /// The slot's own stop epoch.
+    epoch: u64,
+    /// The generator's stop epoch.
+    global: u64,
+    now_ns: u64,
+    deadline_ns: u64,
+}
+
+impl BlockClock {
+    fn open(self) -> bool {
+        self.deadline_ns == NO_DEADLINE || self.now_ns < self.deadline_ns
+    }
+}
+
 impl SlotRender {
     fn new(port: SlotPort) -> Self {
         Self {
             sources: port.sources,
             retired: port.retired,
             source: None,
+            generation: 0,
+            epoch: 0,
+            global: 0,
+            fires: port.fires,
+            fired: false,
+            fire_wait: 0,
             route_changes: port.route_changes,
             routing: Routing::default(),
             env_pos: 0,
@@ -58,6 +98,11 @@ impl SlotRender {
             route_waiting: false,
             scratch: vec![0.0; CHUNK].into_boxed_slice(),
         }
+    }
+
+    /// The installed source was queued under the stop epochs in force: no stop since.
+    fn current(&self, clock: BlockClock) -> bool {
+        self.source.is_some() && self.epoch == clock.epoch && self.global == clock.global
     }
 
     /// Takes a queued source when it can be swapped without a click. Returns true while a
@@ -74,14 +119,74 @@ impl SlotRender {
             // dropping (deallocating) the old one here.
             return true;
         }
-        if let Ok(next) = self.sources.pop()
-            && let Some(old) = self.source.replace(next)
-        {
-            // Room was checked above; on failure the box would be dropped here, which is
-            // still correct, only not allocation-free.
-            let _ = self.retired.push(old);
+        if let Ok(next) = self.sources.pop() {
+            self.generation = next.generation;
+            self.epoch = next.epoch;
+            self.global = next.global;
+            self.fired = false;
+            if let Some(old) = self.source.replace(next.source) {
+                // Room was checked above; on failure the box would be dropped here, which
+                // is still correct, only not allocation-free.
+                let _ = self.retired.push(old);
+            }
         }
         false
+    }
+
+    /// Hands a stopped source back once its fade-out ended. With the retired ring full it
+    /// stays (silent) and is tried again next block, so nothing is freed on this thread.
+    fn retire_stopped(&mut self, clock: BlockClock) {
+        if self.source.is_some() && !self.current(clock) {
+            self.fired = false;
+            if self.env_pos == 0
+                && !self.retired.is_full()
+                && let Some(old) = self.source.take()
+            {
+                let _ = self.retired.push(old);
+            }
+        }
+    }
+
+    /// Takes or drops the queued fires. A fire is taken only for the installed source,
+    /// under the stop epochs in force and with the gate open; one for a source still on
+    /// its way waits up to `fire_timeout` frames. Every other fire is dropped and its
+    /// generation reported, so the control side never believes a slot sounds that does not.
+    fn service_fires(&mut self, ss: &SlotShared, clock: BlockClock, frames: u32, timeout: u32) {
+        while let Ok(f) = self.fires.peek().copied() {
+            let take = if f.epoch != clock.epoch || f.global != clock.global {
+                Some(false)
+            } else if f.generation == self.generation {
+                Some(self.current(clock) && clock.open())
+            } else if f.generation < self.generation {
+                Some(false)
+            } else {
+                self.fire_wait = self.fire_wait.saturating_add(frames);
+                (self.fire_wait >= timeout).then_some(false)
+            };
+            let Some(take) = take else {
+                return;
+            };
+            let _ = self.fires.pop();
+            self.fire_wait = 0;
+            if take {
+                self.fired = true;
+            } else {
+                ss.dropped.store(f.generation, Ordering::Release);
+            }
+        }
+    }
+
+    /// Fades out a sounding slot whose gate passed, for good: its stop epoch moves, so its
+    /// source is retired and no fire issued before now starts it again. A gate closed by a
+    /// stop (deadline 0) is the control side's own doing and is not reported.
+    fn check_gate(&mut self, ss: &SlotShared, clock: BlockClock) {
+        if self.fired && self.current(clock) && !clock.open() {
+            self.fired = false;
+            ss.epoch.fetch_add(1, Ordering::AcqRel);
+            if clock.deadline_ns != 0 {
+                ss.tripped.store(true, Ordering::Release);
+            }
+        }
     }
 
     /// Applies queued routing changes once this slot is silent and every output it takes is
@@ -129,7 +234,9 @@ impl SlotRender {
             }
             let _ = self.route_changes.pop();
         }
-        !self.route_changes.is_empty()
+        // Only a change that would alter the routing holds the slot silent; one equal to
+        // the routing in force is popped next block without a fade.
+        self.route_changes.peek().is_ok_and(|n| *n != self.routing)
     }
 
     fn state(&self) -> OutputState {
@@ -166,6 +273,8 @@ pub(crate) struct OutputRenderer {
     history: Option<HistoryWriter>,
     max: f32,
     fade_frames: u32,
+    /// Frames a fire waits for its source ([`FIRE_TIMEOUT_SECONDS`]).
+    fire_timeout: u32,
     /// Envelope step per sample of a cut: `fade_frames` over [`CUT_SECONDS`].
     cut_step: u32,
     gain_step: f32,
@@ -211,6 +320,7 @@ impl OutputRenderer {
             history: history_writer,
             max: cfg.max_level.linear(),
             fade_frames,
+            fire_timeout: (FIRE_TIMEOUT_SECONDS * f64::from(cfg.sample_rate)).round() as u32,
             cut_step: fade_frames.div_ceil(cut_frames).max(1),
             gain_step: 1.0 / fade_frames as f32,
             history_scratch: vec![0.0; CHUNK].into_boxed_slice(),
@@ -226,20 +336,46 @@ impl OutputRenderer {
         )
     }
 
-    /// Takes each slot's queued changes and run state for this block.
-    fn begin_block(&mut self) {
+    /// Takes each slot's queued sources, routes and fires, and its gate, for a block of
+    /// `frames` frames. The gate clock is read once, here, for every slot.
+    fn begin_block(&mut self, frames: u32) {
         let sh = &*self.shared;
+        if self.slots.is_empty() {
+            return;
+        }
         let stopping = sh.shutdown.load(Ordering::Acquire);
+        let global = sh.epoch.load(Ordering::Acquire);
+        let now_ns = sh.now_ns();
         let mut blocked = false;
-        for (i, slot) in self.slots.iter_mut().enumerate() {
+        for (i, (slot, ss)) in self.slots.iter_mut().zip(sh.slots()).enumerate() {
+            let clock = BlockClock {
+                epoch: ss.epoch.load(Ordering::Acquire),
+                global,
+                now_ns,
+                deadline_ns: ss.deadline_ns.load(Ordering::Acquire),
+            };
             slot.source_waiting = slot.service_source_queue();
+            slot.retire_stopped(clock);
             slot.route_waiting =
                 slot.service_route_queue(i as u16, &mut self.owner, &mut self.trim);
             blocked |= slot.route_waiting;
+            slot.service_fires(ss, clock, frames, self.fire_timeout);
+            slot.check_gate(ss, clock);
+            let audible = slot.fired
+                && slot.current(clock)
+                && clock.open()
+                && !stopping
+                && !slot.source_waiting;
+            // Route waiting is decided below, after every slot had its turn.
+            slot.env_target = if audible { self.fade_frames } else { 0 };
         }
         if blocked {
             // A slot may have released an output this block that a lower-numbered slot
-            // waited for: a second pass hands it over now rather than a block later.
+            // waited for: a second pass hands it over now rather than a block later. A
+            // chain of hand-overs (C frees what B waits for, B what A waits for) completes
+            // here too, since each silent slot lets go of what it leaves before it checks
+            // what it takes; a slot still sounding releases only after its own fade, so the
+            // chain moves on one block after each fade ends.
             for (i, slot) in self.slots.iter_mut().enumerate() {
                 if slot.route_waiting {
                     slot.route_waiting =
@@ -248,12 +384,9 @@ impl OutputRenderer {
             }
         }
         for (slot, ss) in self.slots.iter_mut().zip(sh.slots()) {
-            let audible = ss.run.load(Ordering::Acquire)
-                && !stopping
-                && slot.source.is_some()
-                && !slot.source_waiting
-                && !slot.route_waiting;
-            slot.env_target = if audible { self.fade_frames } else { 0 };
+            if slot.route_waiting {
+                slot.env_target = 0;
+            }
             slot.gain_target = Gain::from_bits(ss.gain_bits.load(Ordering::Acquire))
                 .linear()
                 .clamp(0.0, 1.0);
@@ -274,7 +407,7 @@ impl OutputRenderer {
         channels: usize,
         mut write: impl FnMut(usize, usize, f32),
     ) {
-        self.begin_block();
+        self.begin_block(stamp.frames);
         let sh = &*self.shared;
         let lim = BlockLimits {
             down: if sh.cut.load(Ordering::Acquire) {

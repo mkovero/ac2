@@ -96,8 +96,8 @@ commanded what, as today. No client name appears in generator state, in the UI o
 `leases` is the list of connections, nothing more.
 
 **The lease is liveness only.** Every client acquires a lease (`gen.acquire`, never exclusive; the
-`force` flag goes) and refreshes it. Each slot has its own gate (`LeaseGate`,
-`crates/ac2d/src/stimulus.rs`, today one shared by all sources): a fire puts the slot under the
+`force` flag goes) and refreshes it. Each slot has its own gate (in the generator
+handle, `GeneratorHandle::fire` / `refresh` / `take_tripped`): a fire puts the slot under the
 firing lease's gate, and `gen.refresh` moves the deadline of every slot that lease last fired. An
 edit never moves liveness: a restart edit re-issues the fire under the gate it already had, and only
 if the generator was firing. If the client vanishes (its deadlines pass, `gen.release`, a network

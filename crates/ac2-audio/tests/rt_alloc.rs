@@ -5,12 +5,13 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::time::{Duration, Instant};
 
 use ac2_audio::fake::{FakeFault, FakePath, InputContent};
 use ac2_audio::generator::{Sine, WhiteNoise};
 use ac2_audio::{
     DuplexRequest, FakeBackend, FakeConfig, Gain, HistoryRequest, MaxLevel, OutputSource, Route,
-    Slot, generator,
+    Slot, SourceLevel, generator,
 };
 
 struct Counting;
@@ -96,9 +97,15 @@ fn simulated_callbacks_do_not_allocate() {
     let (mut g, port) = generator(2).expect("outputs");
     g.set_routes(Slot::FIRST, &Route::unity_all(&[0, 1]))
         .expect("routes");
-    g.set_source(Slot::FIRST, Box::new(WhiteNoise::new(0.5, 1)))
+    // Declared at a crest of 1 so the handle admits it: the limiter must run here.
+    let first = g
+        .set_source(
+            Slot::FIRST,
+            Box::new(WhiteNoise::new(0.5, 1)),
+            SourceLevel::fixed(0.5, 1.0),
+        )
         .expect("queue");
-    g.start(Slot::FIRST);
+    g.fire(Slot::FIRST, first, None).expect("fire");
     let mut req = DuplexRequest::new(
         vec![0, 1, 2],
         2,
@@ -116,8 +123,12 @@ fn simulated_callbacks_do_not_allocate() {
     );
 
     // A source swap: the box is allocated here, on the control side...
-    g.set_source(Slot::FIRST, Box::new(Sine::new(997.0, 48_000, 0.1)))
+    let sine = Sine::new(997.0, 48_000, 0.1);
+    let declared = sine.level();
+    let next = g
+        .set_source(Slot::FIRST, Box::new(sine), declared)
         .expect("queue");
+    g.fire(Slot::FIRST, next, None).expect("fire");
     g.set_gain(Slot::FIRST, Gain::from_db(-3.0).expect("gain"));
     // ...and the fade, swap and hand-back on the callback side must not allocate or free.
     assert_eq!(count(|| driver.run_blocks(30)), 0, "swap and gain ramp");
@@ -198,9 +209,11 @@ fn sixty_four_slots_on_sixty_four_outputs_do_not_allocate() {
     for i in 0..OUTPUTS {
         let s = Slot::new(i);
         g.set_routes(s, &Route::unity_all(&[i])).expect("routes");
-        g.set_source(s, Box::new(Sine::new(100.0 + f64::from(i), 48_000, 0.01)))
-            .expect("queue");
-        g.start(s);
+        let sine = Sine::new(100.0 + f64::from(i), 48_000, 0.01);
+        let declared = sine.level();
+        let n = g.set_source(s, Box::new(sine), declared).expect("queue");
+        g.fire(s, n, Some(Instant::now() + Duration::from_secs(60)))
+            .expect("fire");
     }
     let mut req = DuplexRequest::new(
         vec![0, 1],
@@ -213,10 +226,19 @@ fn sixty_four_slots_on_sixty_four_outputs_do_not_allocate() {
     assert_eq!(count(|| driver.run_blocks(30)), 0, "every slot playing");
 
     // Source swaps, re-routes onto freed outputs and stops, all slots at once.
+    let mut gens = Vec::new();
     for i in 0..OUTPUTS {
         let s = Slot::new(i);
-        g.set_source(s, Box::new(WhiteNoise::new(0.01, u64::from(i))))
+        let n = g
+            .set_source(
+                s,
+                Box::new(WhiteNoise::new(0.01, u64::from(i))),
+                SourceLevel::fixed(0.01, 6.0),
+            )
             .expect("queue");
+        g.fire(s, n, Some(Instant::now() + Duration::from_secs(60)))
+            .expect("fire");
+        gens.push(n);
     }
     for i in (0..OUTPUTS).step_by(2) {
         g.set_routes(Slot::new(i), &[]).expect("release");
@@ -225,6 +247,27 @@ fn sixty_four_slots_on_sixty_four_outputs_do_not_allocate() {
     }
     assert_eq!(count(|| driver.run_blocks(30)), 0, "swaps and re-routes");
     assert_eq!(g.collect_retired(), usize::from(OUTPUTS));
+    // Gates trip on every other slot, the rest stop one by one; stale fires are dropped.
+    for i in 0..OUTPUTS {
+        let s = Slot::new(i);
+        if i % 2 == 0 {
+            g.refresh(s, Instant::now());
+        } else {
+            g.stop(s);
+            let _ = g.fire(s, gens[usize::from(i)], None);
+        }
+    }
+    assert_eq!(count(|| driver.run_blocks(30)), 0, "trips, stops and drops");
+    assert!(
+        (0..OUTPUTS)
+            .step_by(2)
+            .all(|i| g.take_tripped(Slot::new(i)))
+    );
+    assert_eq!(
+        g.collect_retired(),
+        usize::from(OUTPUTS),
+        "every source back"
+    );
     g.stop_all();
     assert_eq!(count(|| driver.run_blocks(10)), 0, "fade-out");
     assert_eq!(stream.output_stats().limited_samples, 0);

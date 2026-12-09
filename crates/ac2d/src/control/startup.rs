@@ -18,7 +18,6 @@ use crate::calstore::{self, CalStore};
 use crate::dedup::Dedup;
 use crate::jobs::{Probes, Seqs};
 use crate::state::Store;
-use crate::stimulus::LeaseGate;
 
 impl Control {
     pub(crate) fn new(s: Setup) -> Self {
@@ -181,7 +180,7 @@ impl Control {
             ids: ids::Ids::new(rigm.next_id()),
             out: Output {
                 lease: None,
-                gate: Arc::new(LeaseGate::new()),
+                generation: None,
                 level: None,
                 source: None,
                 tone: None,

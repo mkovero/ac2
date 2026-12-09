@@ -5,26 +5,43 @@
 //! [`OutputSource::Generator`](crate::OutputSource::Generator). The generator is a mixer of
 //! [`Slot`]s, one per output channel, all preallocated: an output has at most one owner, so
 //! there are never more generators than outputs, and nothing is allocated once the stream
-//! runs. Each slot has its own source, routes with trims, run state, gain and fade.
+//! runs. Each slot has its own source, routes with trims, gate, gain and fade.
 //!
 //! Signal sources are handed to the callback through a wait-free ring per slot; replaced
-//! sources come back through a second ring so that they are dropped (deallocated) on the
-//! control thread, never on the audio thread. Run state and gain are atomics. The callback
+//! and stopped sources come back through a second ring so that they are dropped
+//! (deallocated) on the control thread, never on the audio thread. A slot sounds only once
+//! the callback took a fire for its installed source ([`GeneratorHandle::fire`]) and while
+//! the slot's gate deadline is ahead; gain, gate and stop epochs are atomics. The callback
 //! fades in, fades out and swaps sources itself, so no control action can produce a hard
 //! cut.
+//!
+//! **Stale starts.** A fire names the source generation it was meant for and the stop
+//! epochs (the slot's and the generator's) it was issued under. A stop moves an epoch, so a
+//! fire a stop overtook never starts later, whatever order the callback sees them in; a
+//! fire whose source was replaced, whose gate has passed, or whose source never arrives is
+//! dropped and reported ([`GeneratorHandle::take_dropped`]).
+//!
+//! **Gate.** Each slot has a deadline the control side moves forward while its client is
+//! alive. The callback reads the clock once per block; a sounding slot whose deadline
+//! passed fades out, moves its stop epoch (so its source is retired and never resumes) and
+//! latches the trip for the control side ([`GeneratorHandle::take_tripped`]): a stuck
+//! control thread cannot keep a slot sounding.
 
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Instant;
 
 use crate::level::{Gain, MaxLevel};
 use crate::output::{OutputShared, OutputState};
 
+mod level;
 mod route;
 mod sources;
 #[cfg(test)]
 mod tests;
 
+pub use level::{LevelRefused, LevelSink, SourceLevel};
 pub use route::{MAX_ROUTED_CHANNELS, Route, RouteError};
 pub(crate) use route::{Routing, clamp_trim};
 pub use sources::{Sine, WhiteNoise};
@@ -62,19 +79,33 @@ impl Slot {
     }
 }
 
+/// Which of a slot's sources a fire is for: every [`GeneratorHandle::set_source`] makes a
+/// new one, larger than any before it on that slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Generation(u64);
+
+impl Generation {
+    /// The raw counter, starting at 1 for a slot's first source.
+    pub fn get(self) -> u64 {
+        self.0
+    }
+}
+
 /// [`GeneratorHandle::set_source`] could not queue the source; it is handed back.
 pub enum SourceError {
     /// Two replacements are already waiting for the callback.
     QueueFull(Box<dyn SignalSource>),
     /// The generator has no such slot.
     NoSlot(Slot, Box<dyn SignalSource>),
+    /// The source's declared level is above the handle's ceiling or would clip.
+    Level(LevelRefused, Box<dyn SignalSource>),
 }
 
 impl SourceError {
     /// The source that was not queued.
     pub fn into_source(self) -> Box<dyn SignalSource> {
         match self {
-            Self::QueueFull(s) | Self::NoSlot(_, s) => s,
+            Self::QueueFull(s) | Self::NoSlot(_, s) | Self::Level(_, s) => s,
         }
     }
 }
@@ -84,6 +115,7 @@ impl fmt::Debug for SourceError {
         match self {
             Self::QueueFull(_) => f.write_str("QueueFull(..)"),
             Self::NoSlot(s, _) => write!(f, "NoSlot({s:?}, ..)"),
+            Self::Level(e, _) => write!(f, "Level({e:?}, ..)"),
         }
     }
 }
@@ -95,23 +127,76 @@ impl fmt::Display for SourceError {
                 f.write_str("generator source queue is full; the callback has not caught up")
             }
             Self::NoSlot(s, _) => write!(f, "generator slot {} does not exist", s.index()),
+            Self::Level(e, _) => write!(f, "generator source refused: {e}"),
         }
     }
 }
 
 impl std::error::Error for SourceError {}
 
+/// Why [`GeneratorHandle::fire`] or [`GeneratorHandle::set_level`] did nothing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SlotError {
+    /// The generator has no such slot.
+    NoSlot(Slot),
+    /// The slot has never been given a source with that generation.
+    UnknownGeneration(Generation),
+    /// Fires are already waiting for the callback.
+    QueueFull,
+    /// The level was refused.
+    Level(LevelRefused),
+}
+
+impl fmt::Display for SlotError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoSlot(s) => write!(f, "generator slot {} does not exist", s.index()),
+            Self::UnknownGeneration(g) => {
+                write!(f, "the slot never had a source of generation {}", g.0)
+            }
+            Self::QueueFull => {
+                f.write_str("generator fire queue is full; the callback has not caught up")
+            }
+            Self::Level(e) => write!(f, "generator level refused: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for SlotError {}
+
+/// A source on its way to the callback, with the generation it is and the stop epochs it
+/// was queued under: a stop issued after it was queued does not retire it.
+pub(crate) struct QueuedSource {
+    pub(crate) source: Box<dyn SignalSource>,
+    pub(crate) generation: u64,
+    pub(crate) epoch: u64,
+    pub(crate) global: u64,
+}
+
+/// A fire on its way to the callback: the generation it starts and the stop epochs it was
+/// issued under.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Fire {
+    pub(crate) generation: u64,
+    pub(crate) epoch: u64,
+    pub(crate) global: u64,
+}
+
 /// Pending replacements the control side may queue before the callback takes them.
 const SOURCE_QUEUE: usize = 2;
-/// Replaced sources waiting to be dropped on the control side. Larger than the inbound
-/// queue so the callback always has room to hand back what it replaces.
+/// Replaced and stopped sources waiting to be dropped on the control side. Larger than the
+/// inbound queue so the callback nearly always has room to hand back what it replaces; when
+/// it has none it keeps the source and retries next block.
 const RETIRED_QUEUE: usize = 8;
 /// Pending routing changes the control side may queue before the callback takes them.
 pub(crate) const ROUTE_QUEUE: usize = 4;
+/// Pending fires the control side may queue before the callback takes them.
+const FIRE_QUEUE: usize = 4;
 
 /// Creates a generator for a stream of `output_channels` outputs: one slot per output, none
-/// routed, none running. Route a slot ([`GeneratorHandle::set_routes`]) and give it a source
-/// before or after the stream opens; the request's output channel count must be the same.
+/// routed, none sounding. Route a slot ([`GeneratorHandle::set_routes`]), give it a source
+/// ([`GeneratorHandle::set_source`]) and fire it ([`GeneratorHandle::fire`]) before or after
+/// the stream opens; the request's output channel count must be the same.
 pub fn generator(output_channels: u16) -> Result<(GeneratorHandle, GeneratorPort), RouteError> {
     if output_channels > MAX_ROUTED_CHANNELS {
         return Err(RouteError::TooManyOutputs(output_channels));
@@ -123,22 +208,28 @@ pub fn generator(output_channels: u16) -> Result<(GeneratorHandle, GeneratorPort
         let (sp, sc) = rtrb::RingBuffer::new(SOURCE_QUEUE);
         let (rp, rc) = rtrb::RingBuffer::new(RETIRED_QUEUE);
         let (tp, tc) = rtrb::RingBuffer::new(ROUTE_QUEUE);
+        let (fp, fc) = rtrb::RingBuffer::new(FIRE_QUEUE);
         controls.push(SlotControl {
             sources: sp,
             retired: rc,
             route_changes: tp,
+            fires: fp,
             routes: Vec::new(),
+            generation: 0,
+            level: None,
         });
         ports.push(SlotPort {
             sources: sc,
             retired: rp,
             route_changes: tc,
+            fires: fc,
         });
     }
     Ok((
         GeneratorHandle {
             slots: controls.into_boxed_slice(),
             owners: vec![None; usize::from(output_channels)].into_boxed_slice(),
+            ceiling_rms: 1.0,
             shared: Arc::clone(&shared),
         },
         GeneratorPort {
@@ -150,10 +241,15 @@ pub fn generator(output_channels: u16) -> Result<(GeneratorHandle, GeneratorPort
 
 /// Control side of one slot.
 struct SlotControl {
-    sources: rtrb::Producer<Box<dyn SignalSource>>,
+    sources: rtrb::Producer<QueuedSource>,
     retired: rtrb::Consumer<Box<dyn SignalSource>>,
     route_changes: rtrb::Producer<Routing>,
+    fires: rtrb::Producer<Fire>,
     routes: Vec<Route>,
+    /// The generation of the last source queued; 0 before the first.
+    generation: u64,
+    /// What the last source queued declared, its level as last set.
+    level: Option<SourceLevel>,
 }
 
 /// Control side of a generator.
@@ -161,6 +257,8 @@ pub struct GeneratorHandle {
     slots: Box<[SlotControl]>,
     /// Which slot carries each output, as of the routes last set.
     owners: Box<[Option<Slot>]>,
+    /// No source is queued, and no level set, above this RMS (full scale = 1.0 peak).
+    ceiling_rms: f64,
     shared: Arc<OutputShared>,
 }
 
@@ -168,6 +266,7 @@ impl fmt::Debug for GeneratorHandle {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("GeneratorHandle")
             .field("slots", &self.slots.len())
+            .field("ceiling_rms", &self.ceiling_rms)
             .finish_non_exhaustive()
     }
 }
@@ -178,20 +277,140 @@ impl GeneratorHandle {
         self.owners.len() as u16
     }
 
-    /// Queues `source` to replace `slot`'s current one. If the slot is audible, the callback
-    /// fades it out, swaps, and fades it back in.
+    /// Sets the RMS ceiling (full scale = 1.0 peak; a full-scale sine is 1/√2) every later
+    /// [`set_source`](Self::set_source) and [`set_level`](Self::set_level) is checked
+    /// against. What already plays is not touched: lowering the ceiling under a playing
+    /// source is the caller's to stop. Until set, the ceiling is full scale and only the
+    /// peak check binds.
+    pub fn set_ceiling_rms(&mut self, ceiling_rms: f64) -> Result<(), LevelRefused> {
+        if !(ceiling_rms.is_finite() && ceiling_rms >= 0.0) {
+            return Err(LevelRefused::NotFinite);
+        }
+        self.ceiling_rms = ceiling_rms;
+        Ok(())
+    }
+
+    /// The RMS ceiling in force.
+    pub fn ceiling_rms(&self) -> f64 {
+        self.ceiling_rms
+    }
+
+    /// Queues `source` to replace `slot`'s current one; returns its generation, which a
+    /// [`fire`](Self::fire) names to start it. A source declaring a level above the ceiling,
+    /// or peaks past full scale, is refused. A sounding slot fades out, swaps, and stays
+    /// silent until the new source's fire is taken.
     pub fn set_source(
         &mut self,
         slot: Slot,
         source: Box<dyn SignalSource>,
-    ) -> Result<(), SourceError> {
+        level: SourceLevel,
+    ) -> Result<Generation, SourceError> {
         self.collect_retired();
-        let Some(c) = self.slots.get_mut(usize::from(slot.0)) else {
+        let ceiling = self.ceiling_rms;
+        let (Some(c), Some(ss)) = (
+            self.slots.get_mut(usize::from(slot.0)),
+            self.shared.slot(slot),
+        ) else {
             return Err(SourceError::NoSlot(slot, source));
         };
+        if let Err(e) = level::admit(level.rms(), level.crest(), ceiling) {
+            return Err(SourceError::Level(e, source));
+        }
+        let generation = c.generation + 1;
         c.sources
-            .push(source)
-            .map_err(|rtrb::PushError::Full(s)| SourceError::QueueFull(s))
+            .push(QueuedSource {
+                source,
+                generation,
+                epoch: ss.epoch.load(Ordering::Acquire),
+                global: self.shared.epoch.load(Ordering::Acquire),
+            })
+            .map_err(|rtrb::PushError::Full(q)| SourceError::QueueFull(q.source))?;
+        c.generation = generation;
+        c.level = Some(level);
+        Ok(Generation(generation))
+    }
+
+    /// Sets the level of `slot`'s latest source through its [`LevelSink`], after checking
+    /// it against the ceiling and, with the source's declared crest, against full scale.
+    pub fn set_level(&mut self, slot: Slot, rms: f64) -> Result<(), SlotError> {
+        let ceiling = self.ceiling_rms;
+        let c = self
+            .slots
+            .get_mut(usize::from(slot.0))
+            .ok_or(SlotError::NoSlot(slot))?;
+        let level = c
+            .level
+            .as_mut()
+            .ok_or(SlotError::Level(LevelRefused::NoControl))?;
+        let sink = Arc::clone(
+            level
+                .sink()
+                .ok_or(SlotError::Level(LevelRefused::NoControl))?,
+        );
+        level::admit(rms, level.crest(), ceiling).map_err(SlotError::Level)?;
+        sink.set_rms(rms);
+        level.set_rms(rms);
+        Ok(())
+    }
+
+    /// Starts `slot`'s source of `generation` with a fade-in, its gate open until `until`
+    /// (`None`: no deadline, for callers with no client to outlive). The callback takes the
+    /// fire only if that source is the slot's installed one, no stop came after this call
+    /// and the deadline is ahead; else, or if the source has not arrived within 100 ms, it
+    /// drops the fire and reports it ([`take_dropped`](Self::take_dropped)). A fire of the
+    /// sounding source only moves its deadline.
+    pub fn fire(
+        &mut self,
+        slot: Slot,
+        generation: Generation,
+        until: Option<Instant>,
+    ) -> Result<(), SlotError> {
+        let (Some(c), Some(ss)) = (
+            self.slots.get_mut(usize::from(slot.0)),
+            self.shared.slot(slot),
+        ) else {
+            return Err(SlotError::NoSlot(slot));
+        };
+        if generation.0 == 0 || generation.0 > c.generation {
+            return Err(SlotError::UnknownGeneration(generation));
+        }
+        if c.fires.is_full() {
+            return Err(SlotError::QueueFull);
+        }
+        // The deadline before the fire: the ring's release makes it visible to the
+        // callback that takes the fire.
+        ss.deadline_ns
+            .store(self.shared.deadline_ns(until), Ordering::Release);
+        let fire = Fire {
+            generation: generation.0,
+            epoch: ss.epoch.load(Ordering::Acquire),
+            global: self.shared.epoch.load(Ordering::Acquire),
+        };
+        c.fires.push(fire).map_err(|_| SlotError::QueueFull)
+    }
+
+    /// Moves `slot`'s gate deadline to `until`. Never reopens a slot whose gate tripped or
+    /// that was stopped: only a fire of a fresh source sounds again.
+    pub fn refresh(&self, slot: Slot, until: Instant) {
+        if let Some(ss) = self.shared.slot(slot) {
+            ss.deadline_ns
+                .store(self.shared.deadline_ns(Some(until)), Ordering::Release);
+        }
+    }
+
+    /// Whether `slot`'s gate passed while it sounded since the last call: the callback
+    /// faded it out and retired its source.
+    pub fn take_tripped(&self, slot: Slot) -> bool {
+        self.shared
+            .slot(slot)
+            .is_some_and(|ss| ss.tripped.swap(false, Ordering::AcqRel))
+    }
+
+    /// The generation of the latest fire on `slot` the callback dropped (stale, stopped,
+    /// past its deadline, or its source never arrived) since the last call.
+    pub fn take_dropped(&self, slot: Slot) -> Option<Generation> {
+        let g = self.shared.slot(slot)?.dropped.swap(0, Ordering::AcqRel);
+        (g != 0).then_some(Generation(g))
     }
 
     /// Routes `slot` to `routes` from now on. If the slot is audible, the callback fades it
@@ -240,27 +459,22 @@ impl GeneratorHandle {
         self.owners.get(usize::from(output)).copied().flatten()
     }
 
-    /// Requests output from `slot`: fades in over [`FADE_SECONDS`](crate::FADE_SECONDS) once
-    /// it has a source. Has no effect after the stream was stopped, nor on a slot the
-    /// generator does not have (which therefore never sounds).
-    pub fn start(&self, slot: Slot) {
-        if let Some(s) = self.shared.slot(slot) {
-            s.run.store(true, Ordering::Release);
-        }
-    }
-
-    /// Fades `slot` out over [`FADE_SECONDS`](crate::FADE_SECONDS), then emits silence.
+    /// Fades `slot` out over [`FADE_SECONDS`](crate::FADE_SECONDS), then hands its source
+    /// back: a stopped source never sounds again, and a fire issued before this call is
+    /// dropped. Sources queued after it play when fired.
     pub fn stop(&self, slot: Slot) {
-        if let Some(s) = self.shared.slot(slot) {
-            s.run.store(false, Ordering::Release);
+        if let Some(ss) = self.shared.slot(slot) {
+            ss.deadline_ns.store(0, Ordering::Release);
+            ss.epoch.fetch_add(1, Ordering::AcqRel);
         }
     }
 
-    /// Fades every slot out.
+    /// Stops every slot, as [`stop`](Self::stop) each.
     pub fn stop_all(&self) {
-        for s in self.shared.slots() {
-            s.run.store(false, Ordering::Release);
+        for ss in self.shared.slots() {
+            ss.deadline_ns.store(0, Ordering::Release);
         }
+        self.shared.epoch.fetch_add(1, Ordering::AcqRel);
     }
 
     /// Sets `slot`'s gain; the callback ramps to it rather than stepping.
@@ -289,8 +503,8 @@ impl GeneratorHandle {
             .map_or(OutputState::Silent, |s| s.state())
     }
 
-    /// Drops sources the callback has replaced, in every slot; returns how many. Called by
-    /// [`set_source`](Self::set_source) too.
+    /// Drops sources the callback has replaced or stopped, in every slot; returns how many.
+    /// Called by [`set_source`](Self::set_source) too.
     pub fn collect_retired(&mut self) -> usize {
         let mut n = 0;
         for c in self.slots.iter_mut() {
@@ -304,9 +518,10 @@ impl GeneratorHandle {
 
 /// Audio side of one slot.
 pub(crate) struct SlotPort {
-    pub(crate) sources: rtrb::Consumer<Box<dyn SignalSource>>,
+    pub(crate) sources: rtrb::Consumer<QueuedSource>,
     pub(crate) retired: rtrb::Producer<Box<dyn SignalSource>>,
     pub(crate) route_changes: rtrb::Consumer<Routing>,
+    pub(crate) fires: rtrb::Consumer<Fire>,
 }
 
 /// Audio side of a generator; moved into the backend through the request.

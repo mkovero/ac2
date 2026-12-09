@@ -3,12 +3,14 @@
 //! output is looped back to the input of the same number, so the capture shows exactly
 //! what each output carried.
 
+use std::f64::consts::{FRAC_1_SQRT_2, SQRT_2};
+
 use ac2_audio::fake::FakePath;
 use ac2_audio::generator::Sine;
 use ac2_audio::{
     BlockHeader, DuplexRequest, DuplexStream, FakeBackend, FakeConfig, FakeDriver, Gain,
     GeneratorHandle, HistoryRequest, MaxLevel, OutputSource, OutputState, Route, SignalSource,
-    Slot, generator,
+    Slot, SourceLevel, generator,
 };
 
 const RATE: u32 = 48_000;
@@ -60,8 +62,14 @@ fn peak(xs: &[f32]) -> f32 {
 
 fn play(g: &mut GeneratorHandle, slot: Slot, routes: &[Route], source: Box<dyn SignalSource>) {
     g.set_routes(slot, routes).expect("routes");
-    g.set_source(slot, source).expect("queue");
-    g.start(slot);
+    let gen_ = g
+        .set_source(
+            slot,
+            source,
+            SourceLevel::fixed(0.05 * FRAC_1_SQRT_2, SQRT_2),
+        )
+        .expect("queue");
+    g.fire(slot, gen_, None).expect("fire");
 }
 
 #[test]

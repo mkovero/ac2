@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
@@ -94,11 +95,22 @@ impl OutputState {
     }
 }
 
+/// A gate deadline that never passes.
+pub(crate) const NO_DEADLINE: u64 = u64::MAX;
+
 /// State of one generator slot shared between the control side and the output callback.
 #[derive(Debug)]
 pub(crate) struct SlotShared {
-    /// The slot should be audible.
-    pub(crate) run: AtomicBool,
+    /// Moved by every stop of this slot and by a gate trip: a source or fire issued under
+    /// an older epoch never sounds.
+    pub(crate) epoch: AtomicU64,
+    /// Gate deadline, ns since [`OutputShared::origin`]; 0 is closed, [`NO_DEADLINE`] open.
+    pub(crate) deadline_ns: AtomicU64,
+    /// The gate passed while the slot sounded; taken by the control side.
+    pub(crate) tripped: AtomicBool,
+    /// Generation of the latest fire the callback dropped; 0 for none. Taken by the control
+    /// side.
+    pub(crate) dropped: AtomicU64,
     pub(crate) gain_bits: AtomicU32,
     state: AtomicU8,
 }
@@ -106,7 +118,10 @@ pub(crate) struct SlotShared {
 impl Default for SlotShared {
     fn default() -> Self {
         Self {
-            run: AtomicBool::new(false),
+            epoch: AtomicU64::new(0),
+            deadline_ns: AtomicU64::new(0),
+            tripped: AtomicBool::new(false),
+            dropped: AtomicU64::new(0),
             gain_bits: AtomicU32::new(Gain::UNITY.to_bits()),
             state: AtomicU8::new(OutputState::Silent.to_u8()),
         }
@@ -128,6 +143,10 @@ impl SlotShared {
 pub(crate) struct OutputShared {
     /// One per generator slot; empty for a silent output.
     slots: Box<[SlotShared]>,
+    /// Zero of the gate clock: the callback reads `origin.elapsed()` once per block.
+    pub(crate) origin: Instant,
+    /// Moved by every stop of all slots: as each slot's own epoch, for all of them.
+    pub(crate) epoch: AtomicU64,
     /// The stream is stopping: fade out and stay silent for good.
     pub(crate) shutdown: AtomicBool,
     /// The device clock changed: as `shutdown`, over [`CUT_SECONDS`].
@@ -150,6 +169,8 @@ impl OutputShared {
     pub(crate) fn new(slots: u16) -> Self {
         Self {
             slots: (0..slots).map(|_| SlotShared::default()).collect(),
+            origin: Instant::now(),
+            epoch: AtomicU64::new(0),
             shutdown: AtomicBool::new(false),
             cut: AtomicBool::new(false),
             limit_bits: AtomicU32::new(1.0f32.to_bits()),
@@ -175,6 +196,22 @@ impl OutputShared {
 
     pub(crate) fn set_state(&self, state: OutputState) {
         self.state.store(state.to_u8(), Ordering::Release);
+    }
+
+    /// A gate deadline on the callback's clock: `None` never passes; an instant before
+    /// the origin has passed already (but is not 0, which means closed by a stop).
+    pub(crate) fn deadline_ns(&self, until: Option<Instant>) -> u64 {
+        match until {
+            None => NO_DEADLINE,
+            Some(at) => u64::try_from(at.saturating_duration_since(self.origin).as_nanos())
+                .unwrap_or(NO_DEADLINE - 1)
+                .clamp(1, NO_DEADLINE - 1),
+        }
+    }
+
+    /// Nanoseconds since [`origin`](Self::origin): the gate clock.
+    pub(crate) fn now_ns(&self) -> u64 {
+        u64::try_from(self.origin.elapsed().as_nanos()).unwrap_or(NO_DEADLINE - 1)
     }
 
     pub(crate) fn begin_shutdown(&self) {

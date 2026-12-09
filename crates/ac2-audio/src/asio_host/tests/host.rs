@@ -406,13 +406,15 @@ fn emitting(drv: &Arc<Scripted>) -> (DuplexStream, GeneratorHandle) {
     handle
         .set_routes(GenSlot::FIRST, &[Route::unity(0)])
         .expect("routes");
-    handle
-        .set_source(GenSlot::FIRST, Box::new(Sine::new(1000.0, 48_000, 0.05)))
+    let sine = Sine::new(1000.0, 48_000, 0.05);
+    let declared = sine.level();
+    let generation = handle
+        .set_source(GenSlot::FIRST, Box::new(sine), declared)
         .expect("queue");
     let mut req = DuplexRequest::new(vec![0], 2, level());
     req.output = OutputSource::Generator(port);
     let s = open(drv, req).expect("open");
-    handle.start(GenSlot::FIRST);
+    handle.fire(GenSlot::FIRST, generation, None).expect("fire");
     // The 20 ms fade-in is under four periods of 256 at 48 kHz.
     for _ in 0..6 {
         drv.tick();
@@ -472,7 +474,7 @@ fn every_clock_event_cuts_the_output_within_one_block_and_names_itself() {
     const CUT: usize = 96;
     for (what, event, reason) in cases {
         let drv = Scripted::new(Script::default());
-        let (s, handle) = emitting(&drv);
+        let (s, mut handle) = emitting(&drv);
         assert!(last_peak(&drv, 0..256) > 0.04, "{what}: playing");
         event(&drv);
         let ev = s.events();
@@ -488,7 +490,11 @@ fn every_clock_event_cuts_the_output_within_one_block_and_names_itself() {
         );
         assert_eq!(handle.state(GenSlot::FIRST), OutputState::Silent, "{what}");
         // Silent for good: starting the generator again on this stream does nothing.
-        handle.start(GenSlot::FIRST);
+        let sine = Sine::new(1000.0, 48_000, 0.05);
+        let declared = sine.level();
+        if let Ok(g) = handle.set_source(GenSlot::FIRST, Box::new(sine), declared) {
+            let _ = handle.fire(GenSlot::FIRST, g, None);
+        }
         drv.tick();
         drv.tick();
         assert_eq!(last_peak(&drv, 0..256), 0.0, "{what}: stays silent");

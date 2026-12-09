@@ -114,13 +114,13 @@ impl SignalSource for Burst {
 }
 
 /// The burst at `level_dbfs` for `fs`: [`BURST_S`] of band-limited pink noise with the
-/// generator's ramp in and a ramp out.
+/// generator's ramp in and a ramp out, and the generator's crest factor.
 fn burst(
     fs: u32,
     level_dbfs: f64,
     ceiling_dbfs: f64,
     max_level: MaxLevel,
-) -> Result<Vec<f32>, ProtoError> {
+) -> Result<(Vec<f32>, f64), ProtoError> {
     let fs_f = f64::from(fs);
     let mut g = CoreGenerator::new(&GeneratorConfig {
         signal: Signal::Pink,
@@ -145,7 +145,7 @@ fn burst(
     g.fill(&mut out[..on]);
     g.level_control().fade_out();
     g.fill(&mut out[on..]);
-    Ok(out)
+    Ok((out, g.crest_factor()))
 }
 
 /// The burst as generator settings, for the rig's generator to show while it sounds (the
@@ -239,6 +239,9 @@ pub(crate) fn run(r: &DetectRequest) -> Result<LoopbackDetection, ProtoError> {
     handle
         .set_routes(Slot::FIRST, &[Route::unity(r.output)])
         .map_err(|e| invalid(e.to_string()))?;
+    handle
+        .set_ceiling_rms(dbfs_to_rms(r.ceiling_dbfs))
+        .map_err(|e| invalid(e.to_string()))?;
     let selector = |id: &DeviceId| DeviceSelector::Id(ac2_audio::DeviceId(id.0.clone()));
     let mut req = DuplexRequest::new((0..inputs).collect(), r.output + 1, r.max_level);
     req.input_device = selector(&r.input_device);
@@ -257,7 +260,7 @@ pub(crate) fn run(r: &DetectRequest) -> Result<LoopbackDetection, ProtoError> {
         on: std::cell::Cell::new(false),
     };
     let result = (|| {
-        let samples = burst(fs, r.level_dbfs, r.ceiling_dbfs, r.max_level)?;
+        let (samples, crest) = burst(fs, r.level_dbfs, r.ceiling_dbfs, r.max_level)?;
         let len = samples.len() as u64;
         let fs_f = f64::from(fs);
         let max_lag = (MAX_DELAY_S * fs_f).round() as u64;
@@ -292,17 +295,22 @@ pub(crate) fn run(r: &DetectRequest) -> Result<LoopbackDetection, ProtoError> {
             pump(&mut cap)?;
         }
         let searched_from = history.written_end();
-        handle
+        let generation = handle
             .set_source(
                 Slot::FIRST,
                 Box::new(Burst {
                     samples: samples.into_boxed_slice(),
                     pos: 0,
                 }),
+                crate::stimulus::fixed_level(r.level_dbfs, crest),
             )
             .map_err(|e| internal(e.to_string()))?;
         handle.set_gain(Slot::FIRST, Gain::UNITY);
-        handle.start(Slot::FIRST);
+        // No gate deadline: the burst ends on its own, and this thread stops the stream
+        // whatever happens.
+        handle
+            .fire(Slot::FIRST, generation, None)
+            .map_err(|e| internal(e.to_string()))?;
         sounding.set(true);
         tracing::info!(
             target: crate::AUDIT_TARGET,

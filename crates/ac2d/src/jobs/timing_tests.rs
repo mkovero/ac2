@@ -32,6 +32,8 @@ struct Sim {
     stream: DuplexStream,
     driver: FakeDriver,
     generator: GeneratorHandle,
+    /// The noise queued on slot 0, not yet fired.
+    noise: ac2_audio::Generation,
     job: Timing,
     control: Receiver<ControlMsg>,
     /// Loopback capture from sample 0, kept to replay windows against full history.
@@ -51,8 +53,12 @@ impl Sim {
         generator
             .set_routes(Slot::FIRST, &[Route::unity(0)])
             .expect("routes");
-        generator
-            .set_source(Slot::FIRST, Box::new(WhiteNoise::new(0.1, 3)))
+        let noise = generator
+            .set_source(
+                Slot::FIRST,
+                Box::new(WhiteNoise::new(0.1, 3)),
+                ac2_audio::SourceLevel::fixed(0.1, 6.0),
+            )
             .expect("queue");
         let mut req = DuplexRequest::new(vec![0], 1, MaxLevel::from_peak_db(-6.0).expect("level"));
         req.output = OutputSource::Generator(port);
@@ -77,6 +83,7 @@ impl Sim {
             stream,
             driver,
             generator,
+            noise,
             job,
             control,
             capture: Vec::new(),
@@ -160,7 +167,7 @@ fn with_stimulus_windows_match_full_history_and_lock_then_stop_reaches_control()
     let mut s = Sim::new();
     s.run(2.0, &rig);
     let quiet = s.windows.len();
-    s.generator.start(Slot::FIRST);
+    s.generator.fire(Slot::FIRST, s.noise, None).expect("fire");
     s.run(4.0, &rig);
     let locked = TimingState::Locked {
         offset: Samples(i64::from(DELAY)),

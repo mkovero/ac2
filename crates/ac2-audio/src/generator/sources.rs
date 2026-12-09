@@ -1,8 +1,8 @@
 //! Simple signal sources for tests and checks.
 
-use std::f64::consts::TAU;
+use std::f64::consts::{FRAC_1_SQRT_2, SQRT_2, TAU};
 
-use super::SignalSource;
+use super::{SignalSource, SourceLevel};
 use crate::rng::Rng;
 
 /// A sine at a fixed frequency and peak amplitude. Mainly for tests and checks.
@@ -21,6 +21,11 @@ impl Sine {
             step: TAU * freq_hz / f64::from(sample_rate.max(1)),
             peak,
         }
+    }
+
+    /// What the sine declares to its slot: RMS peak/√2, crest √2.
+    pub fn level(&self) -> SourceLevel {
+        SourceLevel::fixed(self.peak * FRAC_1_SQRT_2, SQRT_2)
     }
 }
 

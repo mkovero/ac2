@@ -8,7 +8,7 @@ use ac2_audio::generator::WhiteNoise;
 use ac2_audio::{
     AudioError, Backend, BlockFlags, BlockHeader, DeviceId, DeviceSelector, DuplexRequest,
     DuplexStream, FakeBackend, FakeConfig, FakeDriver, GeneratorHandle, HistoryRequest, MaxLevel,
-    OutputSource, OutputState, Route, Slot, StopOutcome, Unsupported, generator,
+    OutputSource, OutputState, Route, Slot, SourceLevel, StopOutcome, Unsupported, generator,
 };
 
 const RATE: u32 = 48_000;
@@ -47,10 +47,14 @@ fn noise_rig(cfg: FakeConfig) -> (DuplexStream, FakeDriver, GeneratorHandle) {
     gen_handle
         .set_routes(Slot::FIRST, &[Route::unity(0)])
         .expect("routes");
-    gen_handle
-        .set_source(Slot::FIRST, Box::new(WhiteNoise::new(0.1, 99)))
+    let g = gen_handle
+        .set_source(
+            Slot::FIRST,
+            Box::new(WhiteNoise::new(0.1, 99)),
+            SourceLevel::fixed(0.1, 6.0),
+        )
         .expect("queue");
-    gen_handle.start(Slot::FIRST);
+    gen_handle.fire(Slot::FIRST, g, None).expect("fire");
     let mut req = DuplexRequest::new(vec![0, 1], 2, max_level());
     req.output = OutputSource::Generator(port);
     req.history = Some(HistoryRequest::channel(0));
@@ -365,9 +369,16 @@ fn max_level_holds_end_to_end() {
     let (mut g, port) = generator(1).expect("outputs");
     g.set_routes(Slot::FIRST, &[Route::unity(0)])
         .expect("routes");
-    g.set_source(Slot::FIRST, Box::new(WhiteNoise::new(1.0, 3)))
+    // Declared at a crest of 1 so the handle admits it: the output limit is what this
+    // exercises.
+    let gen_ = g
+        .set_source(
+            Slot::FIRST,
+            Box::new(WhiteNoise::new(1.0, 3)),
+            SourceLevel::fixed(1.0, 1.0),
+        )
         .expect("queue");
-    g.start(Slot::FIRST);
+    g.fire(Slot::FIRST, gen_, None).expect("fire");
     let mut req = DuplexRequest::new(vec![0], 1, MaxLevel::from_peak_db(-20.0).expect("level"));
     req.output = OutputSource::Generator(port);
     let (mut s, mut d) = backend.open_manual(req).expect("open");
@@ -380,7 +391,7 @@ fn max_level_holds_end_to_end() {
 
 #[test]
 fn stop_fades_out_over_twenty_ms_then_silence() {
-    let (mut s, mut d, g) = noise_rig(FakeConfig {
+    let (mut s, mut d, mut g) = noise_rig(FakeConfig {
         paths: vec![FakePath::loopback(0, 1, 0)],
         ..FakeConfig::default()
     });
@@ -397,8 +408,15 @@ fn stop_fades_out_over_twenty_ms_then_silence() {
     let tail = cap[864..960].iter().fold(0.0f32, |m, v| m.max(v.abs()));
     assert!(tail < 0.5 * 0.1 + 1e-6, "{tail}");
     assert!(cap[960..].iter().all(|&v| v == 0.0));
-    // Restart is refused after stop.
-    g.start(Slot::FIRST);
+    // A fresh source fired after the stop stays silent.
+    let fresh = g
+        .set_source(
+            Slot::FIRST,
+            Box::new(WhiteNoise::new(0.1, 5)),
+            SourceLevel::fixed(0.1, 6.0),
+        )
+        .expect("queue");
+    g.fire(Slot::FIRST, fresh, None).expect("fire");
     d.run_blocks(4);
     assert!(channel(&drain(&mut s), 1).1.iter().all(|&v| v == 0.0));
     assert_eq!(s.stop(Duration::from_millis(10)), StopOutcome::FadedOut);

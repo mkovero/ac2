@@ -97,6 +97,7 @@ impl Control {
         self.stop_all_jobs();
         self.out.level = None;
         self.out.source = None;
+        self.out.generation = None;
         self.s.outbox.clear(b"d/");
         self.s.outbox.clear(b"bins/");
         self.s.outbox.clear(b"timing");
@@ -106,9 +107,15 @@ impl Control {
     /// Starts jobs and re-derives sample-rate dependent state for a freshly opened stream.
     pub(super) fn after_open(&mut self) {
         // A stream opened on another thread (recovery) may predate a change of the system
-        // max level.
-        if let Some(rt) = &self.stream {
+        // max level. The handle refuses any source or level above the ceiling's RMS.
+        if let Some(rt) = &mut self.stream {
             rt.gen_handle.set_max_level(self.s.max_level);
+            if let Err(e) = rt
+                .gen_handle
+                .set_ceiling_rms(ac2_core::generator::dbfs_to_rms(self.s.ceiling_dbfs))
+            {
+                tracing::error!("generator ceiling not set: {e}");
+            }
         }
         self.remote_attach();
         let Some(fs) = self.stream.as_ref().map(|r| f64::from(r.sample_rate)) else {

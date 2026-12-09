@@ -11,16 +11,15 @@
 //! lease expiry, stream close or reopen, `file.load` — aborts the run and discards its
 //! audio.
 
-use std::sync::Arc;
 use std::time::Instant;
 
 use super::validate::stale_meas;
 use super::{
     ActiveSweep, CalState, Change, Control, ControlMsg, CoreBandLimit, CoreGenerator, CoreSignal,
-    GenAction, GeneratorConfig, GeneratorSettings, LeaseToken, LeasedSource, MeasKind, ProtoError,
-    Recording, ReplyBody, Seconds, SweepAnalysis, SweepConfig, SweepError, SweepFailure, SweepId,
-    SweepInput, SweepRun, SweepStatus, SweepTrain, TraceKind, TraceMeta, TraceSource, WallNs,
-    block_index, dbfs_to_rms, gen_err, jobs,
+    GenAction, GeneratorConfig, GeneratorSettings, LeaseToken, MeasKind, ProtoError, Recording,
+    ReplyBody, Seconds, SweepAnalysis, SweepConfig, SweepError, SweepFailure, SweepId, SweepInput,
+    SweepRun, SweepStatus, SweepTrain, TraceKind, TraceMeta, TraceSource, WallNs, block_index,
+    dbfs_to_rms, gen_err, jobs,
 };
 use crate::route::Peer;
 use crate::sweep;
@@ -208,31 +207,35 @@ impl Control {
             rt.set_routes(&req.outputs)?;
             let train =
                 SweepTrain::new(sweeps, timing.sweep_samples(), timing.post_roll_samples(fs));
-            self.out.gate.open_until(deadline);
-            rt.gen_handle
+            let generation = rt
+                .gen_handle
                 .set_source(
                     Slot::FIRST,
-                    Box::new(LeasedSource::new(
-                        Box::new(train),
-                        Arc::clone(&self.out.gate),
-                    )),
+                    Box::new(train),
+                    crate::stimulus::fixed_level(level.0, crest),
                 )
                 .map_err(|e| internal(e.to_string()))?;
-            Ok::<bool, ProtoError>(super::generator::start_output(&rt.gen_handle))
+            super::generator::start_output(&mut rt.gen_handle, generation, deadline)
+                .map(|starts| (starts, generation))
         })();
-        match play {
-            Ok(true) => self.generator_edge(crate::jobs::finder::GeneratorEdge::Started),
-            Ok(false) => {}
+        let generation = match play {
+            Ok((starts, generation)) => {
+                if starts {
+                    self.generator_edge(crate::jobs::finder::GeneratorEdge::Started);
+                }
+                generation
+            }
             Err(e) => {
                 rt.fanout.detach(fid);
                 drop(job);
                 self.stop_output();
                 return Err(e);
             }
-        }
+        };
         // The train is no level-controlled generator: a later fire builds its own source.
         self.out.level = None;
         self.out.source = None;
+        self.out.generation = Some(generation);
 
         let mut g = self.store.state().generator.clone();
         g.firing = true;

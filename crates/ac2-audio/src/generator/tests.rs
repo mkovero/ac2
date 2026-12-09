@@ -1,5 +1,7 @@
 use super::*;
 
+mod gate;
+
 const S0: Slot = Slot::FIRST;
 
 #[test]
@@ -78,16 +80,23 @@ fn an_overlapping_route_set_is_refused() {
 #[test]
 fn source_queue_is_bounded_and_hands_back() {
     let (mut h, _port) = generator(1).expect("outputs");
-    for _ in 0..SOURCE_QUEUE {
-        h.set_source(S0, Box::new(Sine::new(1000.0, 48_000, 0.1)))
-            .expect("room");
+    let sine = || {
+        let s = Sine::new(1000.0, 48_000, 0.1);
+        let l = s.level();
+        (Box::new(s), l)
+    };
+    for n in 1..=SOURCE_QUEUE as u64 {
+        let (s, l) = sine();
+        assert_eq!(h.set_source(S0, s, l).expect("room").get(), n);
     }
+    let (s, l) = sine();
     assert!(matches!(
-        h.set_source(S0, Box::new(Sine::new(1.0, 48_000, 0.1))),
+        h.set_source(S0, s, l),
         Err(SourceError::QueueFull(_))
     ));
+    let (s, l) = sine();
     assert!(matches!(
-        h.set_source(Slot::new(1), Box::new(Sine::new(1.0, 48_000, 0.1))),
+        h.set_source(Slot::new(1), s, l),
         Err(SourceError::NoSlot(_, _))
     ));
 }

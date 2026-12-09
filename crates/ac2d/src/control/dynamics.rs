@@ -30,10 +30,10 @@ use ac2_proto::units::{Db, Dbfs, DynamicsId, Hz, MeasId, Rev, TraceId};
 use ac2_traces::meta;
 
 use super::{
-    CalState, Change, Control, CoreBandLimit, CoreGenerator, CoreSignal, GenAction,
-    GeneratorConfig, GeneratorSettings, LeaseToken, LeasedSource, MeasKind, ProtoError, ReplyBody,
-    Seconds, StreamEpoch, TraceKind, TraceMeta, TraceSource, WallNs, block_index, dbfs_to_rms,
-    gen_err, jobs,
+    CalState, Change, Control, CoreBandLimit, CoreGenerator, CoreSignal, CoreSource, GenAction,
+    GeneratorConfig, GeneratorSettings, LeaseToken, MeasKind, ProtoError, ReplyBody, Seconds,
+    StreamEpoch, TraceKind, TraceMeta, TraceSource, WallNs, block_index, dbfs_to_rms, gen_err,
+    jobs,
 };
 use crate::jobs::JobHandle;
 use crate::route::Peer;
@@ -227,31 +227,32 @@ impl Control {
         };
         let play = (|| {
             rt.set_routes(&req.outputs)?;
-            self.out.gate.open_until(deadline);
-            rt.gen_handle
-                .set_source(
-                    Slot::FIRST,
-                    Box::new(LeasedSource::new(
-                        Box::new(generator),
-                        Arc::clone(&self.out.gate),
-                    )),
-                )
+            let level = crate::stimulus::fixed_level(top, generator.crest_factor());
+            let generation = rt
+                .gen_handle
+                .set_source(Slot::FIRST, Box::new(CoreSource(generator)), level)
                 .map_err(|e| internal(e.to_string()))?;
-            Ok::<bool, ProtoError>(super::generator::start_output(&rt.gen_handle))
+            super::generator::start_output(&mut rt.gen_handle, generation, deadline)
+                .map(|starts| (starts, generation))
         })();
-        match play {
-            Ok(true) => self.generator_edge(crate::jobs::finder::GeneratorEdge::Started),
-            Ok(false) => {}
+        let generation = match play {
+            Ok((starts, generation)) => {
+                if starts {
+                    self.generator_edge(crate::jobs::finder::GeneratorEdge::Started);
+                }
+                generation
+            }
             Err(e) => {
                 rt.fanout.detach(fid);
                 drop(job);
                 self.stop_output();
                 return Err(e);
             }
-        }
+        };
         // The programme is no level-controlled generator: a later fire builds its own.
         self.out.level = None;
         self.out.source = None;
+        self.out.generation = Some(generation);
 
         let carrier = Hz(programme.carrier_hz());
         let mut g = self.store.state().generator.clone();

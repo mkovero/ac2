@@ -1,8 +1,11 @@
 use super::render::{CHUNK, OutputRenderer};
 use super::*;
 use crate::generator::{
-    GeneratorHandle, GeneratorPort, Route, SignalSource, Sine, Slot, generator,
+    Generation, GeneratorHandle, GeneratorPort, Route, SignalSource, Sine, Slot, SourceLevel,
+    generator,
 };
+
+mod routes;
 
 const RATE: u32 = 48_000;
 const FADE: usize = 960;
@@ -14,6 +17,19 @@ fn slot0(routes: &[u16]) -> (GeneratorHandle, GeneratorPort) {
     let (mut h, port) = generator(3).expect("outputs");
     h.set_routes(S0, &Route::unity_all(routes)).expect("routes");
     (h, port)
+}
+
+/// Queues `sine` on `slot` with its true level; not fired.
+fn queue(h: &mut GeneratorHandle, slot: Slot, sine: Sine) -> Generation {
+    let level = sine.level();
+    h.set_source(slot, Box::new(sine), level).expect("queue")
+}
+
+/// Queues `sine` on `slot` and fires it with no deadline.
+fn play(h: &mut GeneratorHandle, slot: Slot, sine: Sine) -> Generation {
+    let g = queue(h, slot, sine);
+    h.fire(slot, g, None).expect("fire");
+    g
 }
 
 fn stamp(start: u64, frames: u32) -> OutputStamp {
@@ -84,13 +100,11 @@ fn silence_writes_only_zeros_and_ticks() {
 #[test]
 fn generator_fades_in_routes_records_and_fades_out_on_stop() {
     let (mut handle, port) = slot0(&[1, 2]);
-    handle
-        .set_source(S0, Box::new(Sine::new(1000.0, RATE, 0.05)))
-        .expect("queue");
+    let g = queue(&mut handle, S0, Sine::new(1000.0, RATE, 0.05));
     let (mut r, parts) = renderer(OutputSource::Generator(port), -20.0);
-    // Not started: silent even with a source.
+    // Not fired: silent even with a source.
     assert!(run(&mut r, 0, 256).iter().flatten().all(|&v| v == 0.0));
-    handle.start(S0);
+    handle.fire(S0, g, None).expect("fire");
     let out = run(&mut r, 256, 4800);
     assert_eq!(handle.state(S0), OutputState::Active);
     assert!(out.iter().all(|f| f[0] == 0.0), "channel 0 is not routed");
@@ -126,17 +140,14 @@ fn generator_fades_in_routes_records_and_fades_out_on_stop() {
 #[test]
 fn shutdown_fades_out_within_fade_time_and_is_final() {
     let (mut handle, port) = slot0(&[0]);
-    handle
-        .set_source(S0, Box::new(Sine::new(440.0, RATE, 0.05)))
-        .expect("queue");
-    handle.start(S0);
+    let g = play(&mut handle, S0, Sine::new(440.0, RATE, 0.05));
     let (mut r, parts) = renderer(OutputSource::Generator(port), -6.0);
     run(&mut r, 0, 2000);
     parts.shared.begin_shutdown();
     let tail = run(&mut r, 2000, FADE);
     assert_eq!(parts.shared.state(), OutputState::Silent);
     assert_eq!(tail[FADE - 1][0], 0.0);
-    handle.start(S0);
+    handle.fire(S0, g, None).expect("fire");
     assert!(run(&mut r, 2960, 2000).iter().flatten().all(|&v| v == 0.0));
 }
 
@@ -144,10 +155,7 @@ fn shutdown_fades_out_within_fade_time_and_is_final() {
 fn a_cut_fades_out_within_the_cut_time_and_is_final() {
     const CUT: usize = 96;
     let (mut handle, port) = slot0(&[0]);
-    handle
-        .set_source(S0, Box::new(Sine::new(440.0, RATE, 0.05)))
-        .expect("queue");
-    handle.start(S0);
+    let g = play(&mut handle, S0, Sine::new(440.0, RATE, 0.05));
     let (mut r, parts) = renderer(OutputSource::Generator(port), -6.0);
     run(&mut r, 0, 2000);
     parts.shared.cut();
@@ -159,17 +167,14 @@ fn a_cut_fades_out_within_the_cut_time_and_is_final() {
         "no hard cut"
     );
     assert!(tail[CUT..].iter().flatten().all(|&v| v == 0.0));
-    handle.start(S0);
+    handle.fire(S0, g, None).expect("fire");
     assert!(run(&mut r, 2256, 2000).iter().flatten().all(|&v| v == 0.0));
 }
 
 #[test]
 fn max_level_limits_and_counts() {
     let (mut handle, port) = slot0(&[0]);
-    handle
-        .set_source(S0, Box::new(Sine::new(1000.0, RATE, 1.0)))
-        .expect("queue");
-    handle.start(S0);
+    play(&mut handle, S0, Sine::new(1000.0, RATE, 1.0));
     let (mut r, mut parts) = renderer(OutputSource::Generator(port), -20.0);
     let out = run(&mut r, 0, 4800);
     let cap = MaxLevel::from_peak_db(-20.0).expect("level").linear();
@@ -185,10 +190,7 @@ fn max_level_limits_and_counts() {
 #[test]
 fn a_limit_set_while_running_tightens_but_never_loosens() {
     let (mut handle, port) = slot0(&[0]);
-    handle
-        .set_source(S0, Box::new(Sine::new(1000.0, RATE, 1.0)))
-        .expect("queue");
-    handle.start(S0);
+    play(&mut handle, S0, Sine::new(1000.0, RATE, 1.0));
     let (mut r, _parts) = renderer(OutputSource::Generator(port), -20.0);
     let open = MaxLevel::from_peak_db(-20.0).expect("level").linear();
     run(&mut r, 0, 4800);
@@ -213,8 +215,10 @@ fn non_finite_source_output_becomes_zero_and_is_counted() {
         }
     }
     let (mut handle, port) = slot0(&[0]);
-    handle.set_source(S0, Box::new(Bad)).expect("queue");
-    handle.start(S0);
+    let g = handle
+        .set_source(S0, Box::new(Bad), SourceLevel::fixed(0.1, 1.0))
+        .expect("queue");
+    handle.fire(S0, g, None).expect("fire");
     let (mut r, parts) = renderer(OutputSource::Generator(port), -20.0);
     let out = run(&mut r, 0, 100);
     assert!(out.iter().flatten().all(|&v| v == 0.0));
@@ -224,10 +228,7 @@ fn non_finite_source_output_becomes_zero_and_is_counted() {
 #[test]
 fn gain_ramps_and_source_swap_fades_through_silence() {
     let (mut handle, port) = slot0(&[0]);
-    handle
-        .set_source(S0, Box::new(Sine::new(1000.0, RATE, 0.05)))
-        .expect("queue");
-    handle.start(S0);
+    play(&mut handle, S0, Sine::new(1000.0, RATE, 0.05));
     let (mut r, _parts) = renderer(OutputSource::Generator(port), -6.0);
     run(&mut r, 0, 2000);
     handle.set_gain(S0, Gain::from_db(-6.0).expect("gain"));
@@ -235,9 +236,8 @@ fn gain_ramps_and_source_swap_fades_through_silence() {
     let late = peak(out[FADE..].iter().map(|f| f[0]));
     assert!((late - 0.05 * 0.501).abs() < 0.001, "{late}");
 
-    handle
-        .set_source(S0, Box::new(Sine::new(250.0, RATE, 0.05)))
-        .expect("queue");
+    let g = queue(&mut handle, S0, Sine::new(250.0, RATE, 0.05));
+    handle.fire(S0, g, None).expect("fire");
     // Swap: fade out the old source...
     let a = run(&mut r, 4000, FADE);
     assert_eq!(a[FADE - 1][0], 0.0);
@@ -251,16 +251,14 @@ fn gain_ramps_and_source_swap_fades_through_silence() {
 #[test]
 fn routing_changes_without_reopening_and_fades_through_silence() {
     let (mut handle, port) = slot0(&[0]);
-    handle
-        .set_source(S0, Box::new(Sine::new(1000.0, RATE, 0.05)))
-        .expect("queue");
+    let g = queue(&mut handle, S0, Sine::new(1000.0, RATE, 0.05));
     let (mut r, parts) = renderer(OutputSource::Generator(port), -6.0);
     // Silent: a routing change applies at once.
     handle
         .set_routes(S0, &Route::unity_all(&[2]))
         .expect("routes");
     assert!(run(&mut r, 0, 256).iter().flatten().all(|&v| v == 0.0));
-    handle.start(S0);
+    handle.fire(S0, g, None).expect("fire");
     let out = run(&mut r, 256, 4800);
     assert!(out.iter().all(|f| f[0] == 0.0 && f[1] == 0.0));
     assert!(peak(out[FADE..].iter().map(|f| f[2])) > 0.04, "plays on 2");
@@ -293,10 +291,7 @@ fn routing_changes_without_reopening_and_fades_through_silence() {
 #[test]
 fn extra_device_channels_get_zeros_and_large_blocks_render_in_chunks() {
     let (mut handle, port) = slot0(&[0]);
-    handle
-        .set_source(S0, Box::new(Sine::new(1000.0, RATE, 0.05)))
-        .expect("queue");
-    handle.start(S0);
+    play(&mut handle, S0, Sine::new(1000.0, RATE, 0.05));
     let (mut r, _parts) = renderer(OutputSource::Generator(port), -6.0);
     let frames = CHUNK * 3 + 17;
     let mut out = vec![[f32::NAN; 5]; frames];
@@ -323,10 +318,7 @@ fn a_trim_is_clamped_to_zero_through_one() {
         },
     ];
     handle.set_routes(S0, &routes).expect("routes");
-    handle
-        .set_source(S0, Box::new(Sine::new(1000.0, RATE, 0.05)))
-        .expect("queue");
-    handle.start(S0);
+    play(&mut handle, S0, Sine::new(1000.0, RATE, 0.05));
     let (mut r, parts) = renderer(OutputSource::Generator(port), -6.0);
     let out = run(&mut r, 0, 4800);
     let p = peak(out[FADE..].iter().map(|f| f[0]));
@@ -350,20 +342,14 @@ fn a_trim_is_clamped_to_zero_through_one() {
 fn an_output_changes_slot_only_after_the_old_owner_faded_out() {
     let s1 = Slot::new(1);
     let (mut handle, port) = slot0(&[0]);
-    handle
-        .set_source(S0, Box::new(Sine::new(1000.0, RATE, 0.05)))
-        .expect("queue");
-    handle.start(S0);
+    play(&mut handle, S0, Sine::new(1000.0, RATE, 0.05));
     let (mut r, _parts) = renderer(OutputSource::Generator(port), -6.0);
     run(&mut r, 0, 2000);
     // Slot 0 stops and lets output 0 go; slot 1 takes it at once on the control side.
     handle.stop(S0);
     handle.set_routes(S0, &[]).expect("release");
     handle.set_routes(s1, &[Route::unity(0)]).expect("take");
-    handle
-        .set_source(s1, Box::new(Sine::new(250.0, RATE, 0.02)))
-        .expect("queue");
-    handle.start(s1);
+    play(&mut handle, s1, Sine::new(250.0, RATE, 0.02));
     let a = run(&mut r, 2000, FADE);
     // Slot 0's fade-out alone: a ramp down from its level, with slot 1 not mixed in.
     assert!(peak(a[..48].iter().map(|f| f[0])) > 0.04, "no hard cut");
@@ -384,14 +370,8 @@ fn an_output_changes_slot_only_after_the_old_owner_faded_out() {
 fn crossed_hand_overs_within_one_fade_leave_no_slot_stuck() {
     let s1 = Slot::new(1);
     let (mut handle, port) = slot0(&[0]);
-    handle
-        .set_source(S0, Box::new(Sine::new(1000.0, RATE, 0.05)))
-        .expect("queue");
-    handle.start(S0);
-    handle
-        .set_source(s1, Box::new(Sine::new(250.0, RATE, 0.02)))
-        .expect("queue");
-    handle.start(s1);
+    play(&mut handle, S0, Sine::new(1000.0, RATE, 0.05));
+    play(&mut handle, s1, Sine::new(250.0, RATE, 0.02));
     let (mut r, _parts) = renderer(OutputSource::Generator(port), -6.0);
     run(&mut r, 0, 2000);
     // Output 0 goes to slot 1 and straight back, all while slot 0 is still fading.
@@ -420,19 +400,13 @@ fn a_lower_slot_takes_an_output_from_a_higher_one_the_block_after_its_fade() {
     let s1 = Slot::new(1);
     let (mut handle, port) = generator(3).expect("outputs");
     handle.set_routes(s1, &[Route::unity(0)]).expect("routes");
-    handle
-        .set_source(s1, Box::new(Sine::new(250.0, RATE, 0.02)))
-        .expect("queue");
-    handle.start(s1);
+    play(&mut handle, s1, Sine::new(250.0, RATE, 0.02));
     let (mut r, _parts) = renderer(OutputSource::Generator(port), -6.0);
     run(&mut r, 0, 2000);
     handle.stop(s1);
     handle.set_routes(s1, &[]).expect("release");
     handle.set_routes(S0, &[Route::unity(0)]).expect("take");
-    handle
-        .set_source(S0, Box::new(Sine::new(1000.0, RATE, 0.05)))
-        .expect("queue");
-    handle.start(S0);
+    play(&mut handle, S0, Sine::new(1000.0, RATE, 0.05));
     let a = run(&mut r, 2000, FADE);
     assert_eq!(a[FADE - 1][0], 0.0, "slot 1 faded out alone");
     assert_eq!(
@@ -452,10 +426,7 @@ fn limited_samples_count_every_slot() {
         for i in 0..slots {
             let s = Slot::new(i);
             handle.set_routes(s, &[Route::unity(i)]).expect("routes");
-            handle
-                .set_source(s, Box::new(Sine::new(1000.0, RATE, 1.0)))
-                .expect("queue");
-            handle.start(s);
+            play(&mut handle, s, Sine::new(1000.0, RATE, 1.0));
         }
         let (mut r, parts) = renderer(OutputSource::Generator(port), -20.0);
         run(&mut r, 0, 4800);

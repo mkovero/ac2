@@ -431,10 +431,17 @@ mod mac {
             other => return Err(format!("stated latency {other:?}, expected frames").into()),
         };
         gen_handle.set_gain(Slot::FIRST, Gain::UNITY);
-        if gen_handle.set_source(Slot::FIRST, Box::new(Pulses { n: 1 })).is_err() {
-            return Err("generator queue full".into());
+        // Declared at its peak, an upper bound on its RMS, with a crest of 1.
+        let Ok(generation) = gen_handle.set_source(
+            Slot::FIRST,
+            Box::new(Pulses { n: 1 }),
+            ac2_audio::SourceLevel::fixed(f64::from(PEAK), 1.0),
+        ) else {
+            return Err("generator refused its source".into());
+        };
+        if gen_handle.fire(Slot::FIRST, generation, None).is_err() {
+            return Err("generator fire queue full".into());
         }
-        gen_handle.start(Slot::FIRST);
 
         let mut inputs = Vec::new();
         let mut stray_at = Vec::new();

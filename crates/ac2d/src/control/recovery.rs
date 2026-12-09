@@ -262,7 +262,9 @@ impl Control {
     pub(super) fn disarm_for_outage(&mut self) -> bool {
         let g = self.store.state().generator.clone();
         let firing = g.firing;
-        self.out.gate.close();
+        if let Some(rt) = &self.stream {
+            rt.gen_handle.stop_all();
+        }
         if g.armed || g.firing {
             let mut g = g;
             g.armed = false;

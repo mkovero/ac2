@@ -8,6 +8,8 @@ use ac2_proto::{
 };
 use std::time::Instant;
 
+use ac2_audio::Slot;
+
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
     ClientRole, ColourFamily, CurveRef, GenAction, MeasConfig, MeasKind, Measurement, SweepFailure,
@@ -93,8 +95,10 @@ impl Control {
                 if let Some(l) = &mut self.out.lease {
                     l.deadline = deadline;
                 }
-                if self.store.state().generator.firing {
-                    self.out.gate.open_until(deadline);
+                if self.store.state().generator.firing
+                    && let Some(rt) = &self.stream
+                {
+                    rt.gen_handle.refresh(Slot::FIRST, deadline);
                 }
                 Ok(ReplyBody::Lease(self.wire_lease(lease_token)))
             }
