@@ -168,33 +168,18 @@ fn the_settings_rows_say_what_is_set_and_what_plays() {
 }
 
 #[test]
-fn a_holder_on_the_rigs_own_host_is_named_by_the_rig() {
-    assert_eq!(
-        holder(&ClientId::local("006b8b4567"), true, "pupu"),
-        "an app on pupu"
-    );
-    assert_eq!(
-        holder(&ClientId("ketunkolo".into()), false, "pupu"),
-        "ketunkolo"
-    );
-}
-
-#[test]
 fn a_chip_names_the_rig_its_state_and_level() {
-    let e = |firing, level: f64, holder: Option<&str>| Elsewhere {
+    let e = |firing, level: f64, generators| Elsewhere {
         rig: "pupu".into(),
         firing,
         level: Dbfs(level),
-        holder: holder.map(Into::into),
+        generators,
     };
-    assert_eq!(elsewhere_chip(&e(true, -20.0, None)), "▶ pupu −20 dBFS");
+    assert_eq!(elsewhere_chip(&e(true, -20.0, 1)), "▶ pupu −20 dBFS");
+    assert_eq!(elsewhere_chip(&e(false, -12.5, 0)), "pupu armed −12.5 dBFS");
     assert_eq!(
-        elsewhere_chip(&e(false, -12.5, None)),
-        "pupu armed −12.5 dBFS"
-    );
-    assert_eq!(
-        elsewhere_chip(&e(true, -30.0, Some("alice"))),
-        "▶ pupu −30 dBFS · held by alice"
+        elsewhere_chip(&e(true, -30.0, 3)),
+        "▶ pupu −30 dBFS · 3 generators"
     );
 }
 

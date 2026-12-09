@@ -224,7 +224,7 @@ fn with_several_rigs_it_names_the_rig_and_the_others() {
         rig: "ketunkolo".into(),
         firing: true,
         level: Dbfs(-20.0),
-        holder: None,
+        generators: 1,
     }];
     i.elsewhere = &others;
     let b = bar(&i);

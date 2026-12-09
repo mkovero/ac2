@@ -1354,7 +1354,7 @@ refused with that generator named (`output 1 is played by …: stop it first`).
 At the right end, dim, what the keys do now (`Space arms`, `Space disarms`,
 `Space or Enter stops`, `Esc stops (and discards it)`), a chip per background rig whose
 stimulus is armed or playing (**▶ kettu −24 dBFS** playing, *kettu armed −24 dBFS* armed,
-with *· held by alice* when another client holds it), while armed **▶ Fire: Enter** (amber, as
+with *· 2 generators* when more than one is armed or playing there, whoever armed them), while armed **▶ Fire: Enter** (amber, as
 armed is; a click plays what is armed: the mouse's fire is here, far from the badge, so a
 double click on the badge never arms and plays, and a gap keeps it apart from Stop) and
 **■ Stop stimulus: Shift+Esc** (red; a click stops) while anything is armed or playing.
