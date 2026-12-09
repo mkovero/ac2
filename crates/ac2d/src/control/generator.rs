@@ -300,6 +300,11 @@ impl Control {
         tracing::warn!("the output path dropped the generator's fire: it did not start");
         self.abort_runs(SweepFailure::Stopped, "the stimulus did not start");
         self.stop_output();
+        self.firing_lost();
+    }
+
+    /// The output is silent though the state says firing: no longer firing, still armed.
+    fn firing_lost(&mut self) {
         let mut g = self.store.state().generator.clone();
         g.firing = false;
         self.audit(&mut g, GenAction::Stop, None);
@@ -622,6 +627,10 @@ impl Control {
         if let Some(r) = ready
             && let Err(e) = self.play(r, &settings, deadline)
         {
+            if self.out.generation.is_none() {
+                // The failure silenced the slot: nothing sounds any more.
+                self.firing_lost();
+            }
             return Err(self.routes_back(before.as_deref(), e));
         }
         let mut g = self.store.state().generator.clone();

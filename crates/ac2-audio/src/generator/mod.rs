@@ -385,8 +385,9 @@ impl GeneratorHandle {
             return Err(SlotError::QueueFull);
         }
         // The deadline before the fire: the ring's release makes it visible to the
-        // callback that takes the fire. An older generation's fire is only ever dropped,
-        // so it must not move the gate of the source that replaced it.
+        // callback that takes the fire. An older generation's fire never sounds past the
+        // swap to the source that replaced it (dropped, or taken by the old source while
+        // it fades out for the swap), so it must not move that source's gate.
         if latest {
             ss.deadline_ns
                 .store(self.shared.deadline_ns(until), Ordering::Release);

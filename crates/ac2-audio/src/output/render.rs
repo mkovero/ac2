@@ -166,7 +166,9 @@ impl SlotRender {
                 if self.fire_wait >= timeout {
                     Some(false)
                 } else {
-                    self.fire_wait = self.fire_wait.saturating_add(frames);
+                    // A callback of no frames still counts, so a device that keeps
+                    // calling with none cannot hold a fire forever.
+                    self.fire_wait = self.fire_wait.saturating_add(frames.max(1));
                     None
                 }
             } else if f.generation == self.generation {

@@ -450,6 +450,7 @@ fn a_dropped_fire_ends_the_run_and_keeps_the_arm_and_the_lease() {
     );
 }
 
+/// A sweep that fails its analysis (played on an output nothing records) disarms like a
 /// finished one: nothing is left armed for the next Enter.
 #[test]
 fn a_failed_sweep_leaves_the_generator_disarmed() {

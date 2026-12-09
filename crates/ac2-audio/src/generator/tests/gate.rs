@@ -526,3 +526,18 @@ fn a_fire_is_refused_once_the_ceiling_came_down_under_its_source() {
     r.h.fire(S0, g, Some(later())).expect("fire");
     assert!(peak(ch(&r.run(2048)[FADE..], 0)) > 0.049);
 }
+
+#[test]
+fn an_older_generations_fire_leaves_the_latest_sources_gate_alone() {
+    let mut r = rig();
+    let g1 = r.play(S0, Sine::new(1000.0, RATE, 0.05));
+    r.run(2048);
+    r.play(S0, Sine::new(500.0, RATE, 0.04));
+    // A late fire of the replaced source, with a deadline already passed.
+    r.h.fire(S0, g1, Some(Instant::now())).expect("fire");
+    let out = r.run(4096);
+    let p = peak(ch(&out[3 * FADE..], 0));
+    assert!((p - 0.04).abs() < 0.0005, "the latest source plays: {p}");
+    assert!(!r.h.take_tripped(S0), "its gate did not move");
+    assert_eq!(r.h.state(S0), OutputState::Active);
+}

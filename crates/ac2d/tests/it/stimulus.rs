@@ -464,6 +464,30 @@ fn a_device_change_disarms_the_stimulus() {
     drop(h);
 }
 
+/// A level dragged in many steps while the callback is not running: each step moves the
+/// level and gate of the source in place, none queues a fire, so none is refused.
+#[test]
+fn many_level_steps_while_firing_queue_no_fire() {
+    init_log();
+    let backend = manual_rig();
+    let h = Daemon::start(config(backend.clone(), inproc("level-steps"))).unwrap();
+    let mut c = Client::connect(h.context(), h.ctrl_endpoint());
+    c.ok(Command::StreamOpen {
+        config: stream(true),
+    });
+    let mut d = driver(&backend);
+    let tok = acquire(&mut c, false).unwrap();
+    c.arm_fire(tok, pink(-20.0));
+    for step in 1..=8 {
+        let g = c.sound(tok, pink(-20.0 - f64::from(step)));
+        assert!(g.firing, "step {step}");
+    }
+    d.run_blocks(8);
+    let g = c.state().generator;
+    assert!(g.firing && g.armed, "{g:?}");
+    drop(h);
+}
+
 /// Armed before any stream is open, a fire on a stream opened since plays on the armed
 /// outputs: the fire routes the generator, not only the arm.
 #[test]
