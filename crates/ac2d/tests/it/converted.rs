@@ -1,6 +1,7 @@
 //! The stored files `tools/proto-next/convert.py` writes are what this daemon reads: its
 //! samples in the new shapes (`tools/proto-next/samples/new`, which its own test produces
-//! from the old ones) load whole, nothing set aside.
+//! from the old ones) load whole, nothing set aside. Its raw-capture sidecars stay at
+//! version 7, which this daemon no longer reads: recordings are not converted.
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
@@ -85,30 +86,4 @@ fn the_converters_samples_load_whole() {
     assert_eq!(st.plans.len(), 1);
     drop(c);
     h.shutdown();
-}
-
-#[test]
-fn the_converters_sidecars_read_whole() {
-    use ac2_traces::raw::{self, RemotePlacement};
-
-    let dir = samples().join("recordings");
-    let take = raw::read_sidecar(&dir, "take").unwrap();
-    let remote: Vec<u16> = (0u16..)
-        .zip(&take.audio.channels)
-        .filter(|(_, c)| c.remote.is_some())
-        .map(|(i, _)| i)
-        .collect();
-    assert_eq!(remote, [1, 3]);
-    assert_eq!(
-        take.remote_timing
-            .iter()
-            .map(|t| (t.channel, t.frame, t.stream_sample, t.placed))
-            .collect::<Vec<_>>(),
-        remote
-            .iter()
-            .map(|&c| (c, 0, take.start.stream_sample, RemotePlacement::Exact))
-            .collect::<Vec<_>>()
-    );
-    let local = raw::read_sidecar(&dir, "local").unwrap();
-    assert!(local.remote_timing.is_empty());
 }
