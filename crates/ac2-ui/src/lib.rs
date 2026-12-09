@@ -47,6 +47,7 @@ pub mod pane_export;
 pub mod pane_menu;
 pub mod plot;
 pub mod prefs;
+pub mod quit_signal;
 pub mod remote_inputs;
 pub mod scenes;
 pub mod sessions;

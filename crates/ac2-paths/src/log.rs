@@ -13,6 +13,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use tracing_subscriber::filter::{LevelFilter, Targets};
@@ -234,18 +235,40 @@ pub fn init(program: &str) -> Option<PathBuf> {
     init_in(Some(&log_dir()), program)
 }
 
+/// Set once the program leaves on a termination signal ([`set_exiting`]).
+static EXITING: AtomicBool = AtomicBool::new(false);
+
+/// The exit status of a panic while leaving on a termination signal (`EX_SOFTWARE` in
+/// sysexits): failed, but no abort and so no core.
+pub const PANIC_WHILE_EXITING: i32 = 70;
+
+/// The program leaves on a termination signal: from here a panic ends it with
+/// [`PANIC_WHILE_EXITING`] instead of an abort ([`install_panic_hook`]). Only an atomic
+/// store, so a signal handler may call it.
+pub fn set_exiting() {
+    EXITING.store(true, Ordering::SeqCst);
+}
+
+/// [`set_exiting`] was called.
+pub fn exiting() -> bool {
+    EXITING.load(Ordering::SeqCst)
+}
+
 /// Logs a panic through the subscriber, with its thread, place and a backtrace, so that the
 /// log file (not only stderr) says why the process went. Release builds abort on a panic
 /// (`panic = "abort"`) and systemd restarts the program: a thread that died alone would
 /// leave the rest running half-dead, a stuck value on screen. Before the subscriber is
 /// installed the standard hook prints instead.
+///
+/// Once the program leaves on a termination signal ([`exiting`]) a panic is one log line
+/// and an exit with [`PANIC_WHILE_EXITING`]: whatever the program was told to leave tears
+/// down with it (the app's compositor gets the same signal, and a frame painted after its
+/// surface went panics inside the renderer), so the panic says nothing a core would explain,
+/// and a core of a GPU process is tens of megabytes written on every such stop.
 pub fn install_panic_hook(program: &'static str) {
     let standard = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        if !tracing::dispatcher::has_been_set() {
-            standard(info);
-            return;
-        }
+        let subscriber = tracing::dispatcher::has_been_set();
         let thread = std::thread::current();
         let name = thread.name().unwrap_or("<unnamed>");
         let payload = info.payload();
@@ -257,9 +280,39 @@ pub fn install_panic_hook(program: &'static str) {
         let place = info
             .location()
             .map_or_else(String::new, |l| format!(" at {}:{}", l.file(), l.line()));
+        if exiting() {
+            let line = format!(
+                "{program}: panic while exiting on a signal: thread '{name}' panicked{place}: {msg}"
+            );
+            if subscriber {
+                tracing::error!("{line}");
+            } else {
+                eprintln!("{line}");
+            }
+            leave(PANIC_WHILE_EXITING);
+        }
+        if !subscriber {
+            standard(info);
+            return;
+        }
         let backtrace = std::backtrace::Backtrace::force_capture();
         tracing::error!("{program}: thread '{name}' panicked{place}: {msg}\n{backtrace}");
     }));
+}
+
+/// Ends the process without running `atexit` handlers: those of a graphics driver whose
+/// display went away can fault in turn, and a fault leaves the core this exit avoids. The
+/// log file is written unbuffered, so the line above is already out.
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn leave(code: i32) -> ! {
+    // SAFETY: `_exit` takes no pointers and never returns.
+    unsafe { libc::_exit(code) }
+}
+
+#[cfg(not(unix))]
+fn leave(code: i32) -> ! {
+    std::process::exit(code)
 }
 
 #[cfg(test)]

@@ -241,6 +241,7 @@ dependencies = [
  "ac2-zmq",
  "chrono",
  "clap",
+ "ctrlc",
  "eframe",
  "egui-wgpu",
  "egui_kittest",

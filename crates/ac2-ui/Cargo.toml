@@ -44,6 +44,10 @@ tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macr
 tracing = { workspace = true }
 toml = "0.8"
 
+# SIGTERM, SIGINT and SIGHUP close the window as its close button does (src/quit_signal.rs).
+[target.'cfg(unix)'.dependencies]
+ctrlc = { workspace = true, features = ["termination"] }
+
 # Millisecond timer resolution for the app's lifetime (src/main.rs).
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Media"] }
