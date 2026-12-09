@@ -448,6 +448,42 @@ fn a_released_lease_cuts_the_detection_burst() {
     }
 }
 
+/// The stream closed while a detection burst sounds, with nothing armed: the burst is cut
+/// and the published generator stops saying it detects.
+#[test]
+fn a_stream_close_mid_burst_publishes_the_burst_ended() {
+    let h = start(Arc::new(named_rig(FakeDrive::Thread(Pace::Realtime), 0.0)));
+    let (mut c, s) = connect(&h, &[b"evt"]);
+    let token = c.acquire();
+    let detect = c.next_id();
+    c.send(&ac2_proto::Request::new(
+        detect,
+        Command::StreamDetectLoopback {
+            lease_token: token,
+            backend: BackendKind::Fake,
+            input_device: fake_dev(),
+            output_device: fake_dev(),
+            output: 0,
+            level: Dbfs(-30.0),
+        },
+    ));
+    let sounding =
+        |e: &ac2_proto::Event| matches!(&e.change, ac2_proto::Change::Generator(g) if g.detecting);
+    assert!(
+        s.event(Duration::from_secs(5), sounding).is_some(),
+        "the burst"
+    );
+    let close = c.next_id();
+    c.send(&ac2_proto::Request::new(close, Command::StreamClose));
+    let mut closed = false;
+    while !closed {
+        let r = c.recv(Duration::from_secs(10)).expect("a reply");
+        closed |= r.id == close;
+    }
+    let g = c.state().generator;
+    assert!(!g.detecting && !g.firing(), "{g:?}");
+}
+
 /// Input and output listed as two devices (a built-in mic and speakers): each says which direction it
 /// has, the loopback is found across them, and a stream opens with the output on the other
 /// device, reported as of unknown clock relation.

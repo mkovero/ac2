@@ -62,6 +62,9 @@ impl Gen {
 
     /// The key an audit of `action` names: the generator acted on, none for a lease, the
     /// max level or a detection.
+    /// A stop or an expiry is audited on the state after it, where nothing is armed or
+    /// firing: its key is then none here, and the audit names the generator from the state
+    /// before the change instead.
     pub(crate) fn audit_key(&self, action: GenAction) -> Option<GenKey> {
         match action {
             GenAction::Arm

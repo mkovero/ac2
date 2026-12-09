@@ -166,8 +166,13 @@ impl Control {
     pub(super) fn stop_output(&mut self) {
         if let Some(d) = &self.pending.detecting {
             d.cut.set();
-            // Cut is silent for the state: its fade-out is the burst's own.
-            self.generator.detecting = false;
+        }
+        // Cut is silent for the state: its fade-out is the burst's own. The burst's end is
+        // published here, since a caller with nothing armed commits nothing of its own.
+        if self.pending.detecting.is_some() && self.generator.detecting {
+            let mut g = self.generator.clone();
+            g.detecting = false;
+            self.commit_gen(g);
         }
         let sounding = self
             .stream
