@@ -1,7 +1,7 @@
 //! The sine's bin lock in the app: what the daemon plays and why, read from its generator
 //! state, and the lock turned on or off from the bar or the palette.
 
-use ac2_proto::model::{BinLock, Generator, Signal};
+use ac2_proto::model::{BinLock, Generator, MeasKind, Signal};
 use ac2_proto::units::Hz;
 use ac2_scene::bin_lock::{Fired, LockShown};
 
@@ -46,6 +46,9 @@ impl AppState {
             played,
             locks: &locks,
             fs: self.open_stream().map(|o| o.sample_rate_hz),
+            spectra_running: names
+                .iter()
+                .any(|m| m.running && matches!(m.config.kind, MeasKind::Spectrum { .. })),
         });
         ac2_scene::bin_lock::shown(freq, on_bin, fired.as_ref())
     }

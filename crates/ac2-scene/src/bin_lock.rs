@@ -11,6 +11,10 @@ use crate::format;
 
 /// A locked sine with no spectrum running to lock to.
 pub const NO_SPECTRUM: &str = "no spectrum running, played as typed";
+/// A locked sine while spectra run, each measured with its own sine as typed: none is
+/// counted, so none is locked to.
+pub const SPECTRA_AS_TYPED: &str = "the running spectra keep their own sine as typed, played \
+     as typed";
 /// The lock turned off: the sine plays at the frequency typed and never moves.
 pub const AS_TYPED: &str = "as typed";
 /// On a bin of every spectrum the lock holds, each shown to share the output's clock.
@@ -32,6 +36,9 @@ pub struct Fired<'a> {
     pub locks: &'a [(String, BinLock)],
     /// The stream's sample rate, for the hover's FFT.
     pub fs: Option<u32>,
+    /// A spectrum runs, held by the lock or not: with none held, it tells "no spectrum"
+    /// from spectra that keep their own sine as typed.
+    pub spectra_running: bool,
 }
 
 /// A sine's frequency and lock as shown: the bar's frequency field and lock item, and the
@@ -115,6 +122,7 @@ pub fn shown(typed: Hz, on_bin: bool, fired: Option<&Fired<'_>>) -> LockShown {
         })
         .collect();
     let state = match (f.played.bins_of, unknown) {
+        _ if f.locks.is_empty() && f.spectra_running => SPECTRA_AS_TYPED.to_owned(),
         _ if f.locks.is_empty() => NO_SPECTRUM.to_owned(),
         (Some(_), None) => ON_BIN.to_owned(),
         (Some(_), Some(why)) => format!("{ON_BIN}? can't tell — {}", unknown_text(why)),
@@ -166,6 +174,7 @@ mod tests {
             },
             locks,
             fs: Some(96_000),
+            spectra_running: !locks.is_empty(),
         }
     }
 
@@ -212,6 +221,14 @@ mod tests {
         assert_eq!(
             shown(typed, true, Some(&fired(1000.0, None, &[]))).line(),
             "1000 Hz · no spectrum running, played as typed"
+        );
+        let own = Fired {
+            spectra_running: true,
+            ..fired(1000.0, None, &[])
+        };
+        assert_eq!(
+            shown(typed, true, Some(&own)).line(),
+            "1000 Hz · the running spectra keep their own sine as typed, played as typed"
         );
         assert_eq!(shown(typed, true, None).line(), "1000 Hz · bin lock on");
         assert_eq!(shown(typed, false, None).line(), "1000 Hz · as typed");

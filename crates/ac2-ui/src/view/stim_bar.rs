@@ -48,6 +48,9 @@ fn width(ui: &egui::Ui, b: &StimBar) -> f32 {
     {
         sum += w(&f.text);
     }
+    if b.lock.is_some() {
+        sum += w(LOCK_SEP);
+    }
     for t in [b.take_over, b.fire].into_iter().flatten() {
         sum += w(t);
     }
@@ -56,6 +59,9 @@ fn width(ui: &egui::Ui, b: &StimBar) -> f32 {
     }
     sum + b.chips.iter().map(|(t, _)| w(t)).sum::<f32>()
 }
+
+/// Between the sine's frequency and its lock item.
+const LOCK_SEP: &str = "·";
 
 /// The bar drawn in the bottom panel.
 pub(super) fn stim_bar(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
@@ -112,6 +118,8 @@ pub(super) fn stim_bar(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
             }
         }
         if let Some(f) = &b.lock {
+            // The frequency and its lock read as one, `1000.49 Hz · on bin`.
+            ui.label(RichText::new(LOCK_SEP).color(ch.dim));
             // A toggle, no menu: a click turns the lock on or off.
             let color = if f.editable { ch.text } else { ch.dim };
             let r = ui

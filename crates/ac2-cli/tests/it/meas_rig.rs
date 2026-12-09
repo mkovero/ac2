@@ -114,6 +114,10 @@ async fn a_live_measurement_keeps_the_stimulus_given() {
     );
     assert_eq!(s["band"], Value::Null, "replaced whole: {m}");
     assert_eq!(s["outputs"], serde_json::json!([0, 1]), "{m}");
+    let mut as_typed = set.to_vec();
+    as_typed.push("--stim-as-typed");
+    let m = ok(&ep, &as_typed).await;
+    assert_eq!(m["config"]["stimulus"]["signal"]["on_bin"], false, "{m}");
 
     let (code, e) = ac2(
         &ep,

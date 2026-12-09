@@ -42,6 +42,10 @@ pub struct StimArgs {
     /// The sine's frequency, e.g. `1khz`.
     #[arg(long, value_name = "FREQ", requires = "stim")]
     pub stim_freq: Option<Freq>,
+    /// The sine played as typed: its bin lock off (on by default, the daemon moving it
+    /// onto a bin of the running spectra).
+    #[arg(long, requires = "stim")]
+    pub stim_as_typed: bool,
     /// High-pass corner of a noise, e.g. `30hz`.
     #[arg(long, value_name = "FREQ", requires = "stim")]
     pub stim_hp: Option<Freq>,

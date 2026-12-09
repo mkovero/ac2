@@ -37,6 +37,7 @@ fn a_stimulus_takes_a_level_and_outputs() {
     assert_eq!(n.stim.stim_freq, Some(Freq(Hz(1000.0))));
     assert_eq!(n.stim.stim_level, Some(LevelDbfs(Dbfs(-30.0))));
     assert_eq!(n.stim.stim_out, Some(Channels(vec![0, 1])));
+    assert!(!n.stim.stim_as_typed);
 
     let tf = [
         "meas", "new", "tf", "--ref", "1", "--meas", "2", "--name", "x",
@@ -50,6 +51,7 @@ fn a_stimulus_takes_a_level_and_outputs() {
         with(&["--stim", "pink", "--stim-level", "-30dbfs"]),
         with(&["--stim-level", "-30dbfs", "--stim-out", "1"]),
         with(&["--stim-hp", "30hz"]),
+        with(&["--stim-as-typed"]),
     ] {
         assert!(parse(&bad).is_err(), "{bad:?}");
     }

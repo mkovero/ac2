@@ -10,7 +10,9 @@
 use std::io::IsTerminal;
 
 use ac2_client::{Client, LeaseLost, OnDrop, StimulusLease, expect_body};
-use ac2_proto::model::{BandLimit, BinLock, FilterOrder, Generator, GeneratorSettings, Signal};
+use ac2_proto::model::{
+    BandLimit, BinLock, FilterOrder, Generator, GeneratorSettings, MeasKind, Signal, State,
+};
 use ac2_proto::units::{MeasId, Samples};
 use ac2_proto::{Command, ReplyBody};
 use serde_json::json;
@@ -91,9 +93,32 @@ pub fn settings(cmd: &GenCmd) -> Result<Option<(GeneratorSettings, bool)>, CliEr
     )))
 }
 
+/// What the firing line names: the measurements by name, and whether a spectrum runs,
+/// as when the sine was asked for.
+pub(crate) struct Known {
+    names: Vec<(MeasId, String)>,
+    spectra_running: bool,
+}
+
+impl Known {
+    pub(crate) fn of(st: &State) -> Self {
+        Self {
+            names: st
+                .measurements
+                .iter()
+                .map(|m| (m.id, m.config.name.clone()))
+                .collect(),
+            spectra_running: st
+                .measurements
+                .iter()
+                .any(|m| m.running && matches!(m.config.kind, MeasKind::Spectrum { .. })),
+        }
+    }
+}
+
 /// A firing sine as the daemon plays it: `1000.49 Hz · on bin`, `1000 Hz · as typed`,
 /// `1000 Hz · no spectrum running, played as typed`; `None` for any other signal.
-pub(crate) fn played(g: &Generator, names: &[(MeasId, String)]) -> Option<LockShown> {
+pub(crate) fn played(g: &Generator, known: &Known) -> Option<LockShown> {
     let Some(Signal::Sine { freq, on_bin }) = g.settings.as_ref().map(|s| s.signal) else {
         return None;
     };
@@ -101,7 +126,8 @@ pub(crate) fn played(g: &Generator, names: &[(MeasId, String)]) -> Option<LockSh
         .bin_lock
         .iter()
         .map(|b| {
-            let name = names
+            let name = known
+                .names
                 .iter()
                 .find(|(id, _)| *id == b.meas)
                 .map_or_else(|| b.meas.0.to_string(), |(_, n)| n.clone());
@@ -112,6 +138,7 @@ pub(crate) fn played(g: &Generator, names: &[(MeasId, String)]) -> Option<LockSh
         played,
         locks: &locks,
         fs: None,
+        spectra_running: known.spectra_running,
     });
     Some(bin_lock::shown(freq, on_bin, fired.as_ref()))
 }
@@ -288,21 +315,17 @@ pub(crate) async fn run(cli: &Cli, cmd: &GenCmd, out: &mut Out<'_>) -> Result<()
             "no audio I/O open; open it with `ac2 stream open`".into(),
         ));
     }
-    let names: Vec<(MeasId, String)> = st
-        .measurements
-        .iter()
-        .map(|m| (m.id, m.config.name.clone()))
-        .collect();
+    let known = Known::of(&st);
     let lease = c.acquire_lease(force, OnDrop::StopAndRelease).await?;
     let keys = input()?;
-    foreground(&c, lease, settings, &names, out, keys).await
+    foreground(&c, lease, settings, &known, out, keys).await
 }
 
 async fn foreground(
     c: &Client,
     mut lease: StimulusLease,
     settings: GeneratorSettings,
-    names: &[(MeasId, String)],
+    known: &Known,
     out: &mut Out<'_>,
     (term, mut rx): (Option<RawTerm>, mpsc::UnboundedReceiver<Input>),
 ) -> Result<(), CliError> {
@@ -335,7 +358,7 @@ async fn foreground(
                     let r = if firing { lease.fire().await } else { lease.arm(settings.clone()).await };
                     match r {
                         // A sine says what the daemon plays it at, and whether on a bin.
-                        Ok(g) if firing => match played(&g, names) {
+                        Ok(g) if firing => match played(&g, known) {
                             Some(l) => say(
                                 out,
                                 raw,
@@ -503,6 +526,10 @@ mod tests {
         let (tx, rx) = mpsc::unbounded_channel();
         let mut buf = Vec::new();
         let mut out = Out::new(true, &mut buf);
+        let none = Known {
+            names: Vec::new(),
+            spectra_running: false,
+        };
         let drive = async {
             until("armed", || generator(&c).is_some_and(|g| g.armed)).await?;
             // Arming alone never emits.
@@ -513,7 +540,7 @@ mod tests {
             R::Ok(())
         };
         let (ran, drove) = tokio::join!(
-            foreground(&c, lease, settings, &[], &mut out, (None, rx)),
+            foreground(&c, lease, settings, &none, &mut out, (None, rx),),
             drive
         );
         drove?;
@@ -550,11 +577,7 @@ mod tests {
         };
         let (settings, _) = settings(&cmd)?.ok_or("no settings")?;
         let st = c.snapshot().await?.state;
-        let names: Vec<(MeasId, String)> = st
-            .measurements
-            .iter()
-            .map(|m| (m.id, m.config.name.clone()))
-            .collect();
+        let known = Known::of(&st);
         let lease = c.acquire_lease(false, OnDrop::StopAndRelease).await?;
         let (tx, rx) = mpsc::unbounded_channel();
         let mut buf = Vec::new();
@@ -567,7 +590,7 @@ mod tests {
             R::Ok(())
         };
         let (ran, drove) = tokio::join!(
-            foreground(c, lease, settings, &names, &mut out, (None, rx)),
+            foreground(c, lease, settings, &known, &mut out, (None, rx)),
             drive
         );
         drove?;

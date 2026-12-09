@@ -31,6 +31,9 @@ pub(crate) fn stimulus(a: &StimArgs) -> Result<Option<MeasStimulus>, CliError> {
     if a.stim_freq.is_some() && kind != StimSignalArg::Sine {
         return Err(usage("--stim-freq applies to sine only"));
     }
+    if a.stim_as_typed && kind != StimSignalArg::Sine {
+        return Err(usage("--stim-as-typed applies to sine only"));
+    }
     let signal = match kind {
         StimSignalArg::Pink => StimSignal::Pink,
         StimSignalArg::White => StimSignal::White,
@@ -51,9 +54,9 @@ pub(crate) fn stimulus(a: &StimArgs) -> Result<Option<MeasStimulus>, CliError> {
                 .stim_freq
                 .ok_or_else(|| usage("sine needs --stim-freq"))?
                 .0,
-            // A new measurement's sine is bin-locked, as in the app: a spectrum reads it
-            // without leakage unless its own clock says the lock cannot apply.
-            on_bin: true,
+            // A sine is bin-locked unless asked otherwise, as in the app: a spectrum
+            // reads it without leakage unless its own clock says the lock cannot apply.
+            on_bin: !a.stim_as_typed,
         },
     };
     let band = match (a.stim_hp, a.stim_lp) {

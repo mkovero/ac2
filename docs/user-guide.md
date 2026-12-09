@@ -1329,8 +1329,9 @@ sweep or dynamics measurement plays its own and keeps none.
   bar keeps its own.
 
 `ac2 meas new … --stim pink --stim-level -30dbfs --stim-out 1,2` and `ac2 meas set … --stim
-…` store one (level and outputs are required: there is no default level); `ac2 meas set …
---no-stim` clears it.
+…` store one (level and outputs are required: there is no default level; a sine,
+`--stim sine --stim-freq 1khz`, is stored with its bin lock on unless `--stim-as-typed`);
+`ac2 meas set … --no-stim` clears it.
 
 ### The stimulus bar
 
@@ -1444,6 +1445,7 @@ state:
 | `1000.49 Hz · on bin? can't tell — no loopback` | on the bin, but no loopback shows whether the inputs run on the output's clock (`drift not judged yet`: not for long enough) |
 | `1000 Hz · bin lock does not apply: input on another clock` | every running spectrum reads an input on another clock (or another rig's, or its fit reads the sine off its bin): a bin of the output is none of theirs; the hover names each spectrum read between bins |
 | `1000 Hz · no spectrum running, played as typed` | nothing to lock to |
+| `1000 Hz · the running spectra keep their own sine as typed, played as typed` | every running spectrum is measured with its own sine, its lock off: none is locked to |
 | `1000 Hz · as typed` | the lock off: the sine plays as typed and never moves |
 
 Before it fires the bar shows the frequency typed and `bin lock on` or `as typed`.

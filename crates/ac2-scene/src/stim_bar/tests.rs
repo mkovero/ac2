@@ -449,6 +449,7 @@ fn the_sine_says_how_it_is_played() {
         },
         locks: &locks,
         fs: Some(96_000),
+        spectra_running: true,
     };
     let shown = crate::bin_lock::shown(Hz(1000.0), true, Some(&fired));
     i.lock = Some(&shown);
