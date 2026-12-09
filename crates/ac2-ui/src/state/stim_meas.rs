@@ -145,7 +145,7 @@ impl Stimulus {
     /// The bar's settings as a measurement stores them: a sine at its typed frequency, with
     /// its bin lock.
     pub fn as_meas(&self) -> Option<MeasStimulus> {
-        let signal = MeasSignal::of(self.choice().signal())?;
+        let signal = MeasSignal::of(self.choice().signal());
         Some(MeasStimulus {
             signal,
             level: self.level,

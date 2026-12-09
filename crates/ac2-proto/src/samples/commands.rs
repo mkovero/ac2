@@ -21,14 +21,16 @@ pub fn commands() -> Vec<Command> {
         Command::GenAcquire { force: false },
         Command::GenArm(GenArmArgs {
             lease_token: token(),
-            settings: settings(),
+            what: ArmWhat::Adhoc { spec: spec() },
         }),
         Command::GenFire {
             lease_token: token(),
+            r#gen: GenKey::Meas { meas: MeasId(7) },
         },
         Command::GenSettings(GenSettingsArgs {
             lease_token: token(),
-            settings: settings(),
+            r#gen: Rev(40),
+            spec: spec(),
         }),
         Command::GenRefresh {
             lease_token: token(),
@@ -158,7 +160,6 @@ pub fn commands() -> Vec<Command> {
         Command::SweepRun(crate::SweepRunArgs {
             lease_token: token(),
             meas: MeasId(7),
-            base: Rev(41),
             name: Some("1083 sweep".into()),
         }),
         Command::StateSnapshot,
@@ -491,7 +492,6 @@ pub fn commands() -> Vec<Command> {
         Command::DynamicsRun(crate::DynamicsRunArgs {
             lease_token: token(),
             meas: MeasId(12),
-            base: Rev(52),
             name: None,
             rests_from: Some(TraceId(14)),
         }),

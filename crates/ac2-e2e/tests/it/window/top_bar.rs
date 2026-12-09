@@ -59,16 +59,10 @@ fn sweep_progress_strip() -> R {
     else {
         return Err("no measurement".into());
     };
-    let lease = rig.cli.armed_lease(GeneratorSettings {
-        signal: Signal::Ess { sweep },
-        level,
-        band: None,
-        outputs: vec![0],
-    })?;
+    let lease = rig.cli.armed_meas_lease(m.id)?;
     rig.cli.call(Command::SweepRun(ac2_proto::SweepRunArgs {
         lease_token: lease.token(),
         meas: m.id,
-        base: m.edit_rev,
         name: None,
     }))?;
     step_until(&mut h, "the progress strip", |a| {

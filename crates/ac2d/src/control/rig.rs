@@ -141,7 +141,7 @@ impl Control {
                     "the system max level was lowered below the run's level",
                 );
             }
-            let above = g.settings.as_ref().is_some_and(|s| s.level.0 > new);
+            let above = g.plays.as_ref().is_some_and(|p| p.level().0 > new);
             if (g.armed || g.firing) && (above || sweep_above) {
                 // Stopped, not turned down: the owner's level and the measurement's level
                 // must never silently disagree; re-arming at a level within the new maximum

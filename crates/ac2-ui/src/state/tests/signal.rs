@@ -88,8 +88,7 @@ fn a_sweep_arm_leaves_the_generators_signal() {
     assert!(t.st.sweep_view());
     let r = t.key("Space");
     assert!(
-        matches!(r.as_slice(), [Request::StimArm { settings, .. }]
-            if matches!(settings.signal, Signal::Ess { .. })),
+        matches!(r.as_slice(), [Request::StimArm { meas: Some(_), .. }]),
         "{r:?}"
     );
     assert_eq!(t.st.overlay, Overlay::None);
@@ -141,8 +140,8 @@ fn a_chosen_sine_outlives_a_sweep() {
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     let r = t.key("Space");
     assert!(
-        matches!(signals(&r).as_slice(), [Signal::Ess { .. }]),
-        "{r:?}"
+        matches!(r.as_slice(), [Request::StimArm { meas: Some(_), .. }]),
+        "the sweep's measurement: {r:?}"
     );
     // The rows lock as the bar does while the sweep is set up: the armed sweep is left alone.
     open_rows(&mut t);
@@ -150,7 +149,7 @@ fn a_chosen_sine_outlives_a_sweep() {
     assert!(r.is_empty(), "{r:?}");
     assert_eq!(t.last_toast(), ac2_scene::stim_bar::Locked::Plan.text());
     assert_eq!(t.st.rig.stimulus.generator, SignalKind::Sine);
-    assert!(matches!(t.st.rig.stimulus.signal, Signal::Ess { .. }));
+    assert!(t.st.rig.sweep.plan.is_some());
     t.key("Escape");
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     assert_eq!(

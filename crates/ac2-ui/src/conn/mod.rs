@@ -110,9 +110,11 @@ pub enum Request {
         done: Option<String>,
         failed: String,
     },
-    /// Acquire the lease (taking it over with `force`) and arm with `settings`.
+    /// Acquire the lease (taking it over with `force`) and arm: measurement `meas`'s
+    /// generator (a sweep's or dynamics run's), or with none, `settings` ad hoc.
     StimArm {
         settings: GeneratorSettings,
+        meas: Option<MeasId>,
         force: bool,
     },
     /// `gen.settings` under the held lease: a change of the armed or playing settings,
@@ -122,26 +124,23 @@ pub enum Request {
     StimFire,
     /// Stop and release; without a lease, `gen.stop` (any client may stop the output).
     StimStop,
-    /// `sweep.run` of sweep measurement `meas` under the held lease (the generator armed
-    /// with its sweep); `update` first stores the settings it is run with (a level or
-    /// outputs changed while armed), so the run plays what the top bar said.
+    /// `sweep.run` of sweep measurement `meas` under the held lease (its generator armed);
+    /// `update` first stores the settings it is run with (a level or outputs changed while
+    /// armed), so the run plays what the top bar said.
     Sweep {
         meas: MeasId,
         /// The measurement's name, for messages.
         label: String,
-        /// The measurement's `edit_rev` the bar showed it at: the daemon refuses the run
+        /// The measurement's `edit_rev` the bar showed it at: the daemon refuses the update
         /// when it moved.
         base: ac2_proto::units::Rev,
-        /// The settings to store first, made on `base`; the run then goes on the edit rev
-        /// that update answers with.
+        /// The settings to store first, made on `base`.
         update: Option<Box<ac2_proto::model::MeasConfig>>,
     },
-    /// `dynamics.run` of dynamics measurement `meas` under the held lease (the generator
-    /// armed with its carrier at the loudest burst), replaying `rests_from`'s rests if set.
+    /// `dynamics.run` of dynamics measurement `meas` under the held lease (its generator
+    /// armed), replaying `rests_from`'s rests if set.
     DynamicsRun {
         meas: MeasId,
-        /// The measurement's `edit_rev` the set-up was read at.
-        base: ac2_proto::units::Rev,
         rests_from: Option<TraceId>,
     },
     /// `delay.find` on `meas` in `band` over `observation`, to insert `pick` from; the

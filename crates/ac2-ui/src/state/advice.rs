@@ -40,7 +40,7 @@ impl RigState {
         // The stimulus the max level bounds: this rig's generator while it plays.
         let stimulus = self.daemon().map(|s| &s.generator).and_then(|g| {
             let firing = g.generators.iter().find(|s| s.firing)?;
-            super::gen_mirror::Mirrored::of(firing).map(|m| Stimulus {
+            super::gen_mirror::Mirrored::of(firing, self.daemon()).map(|m| Stimulus {
                 level_dbfs: m.level.0,
                 max_level_dbfs: g.ceiling.0,
             })

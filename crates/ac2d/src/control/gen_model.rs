@@ -1,11 +1,52 @@
-//! The daemon's one generator as it plays: one lease, one source on slot 0. The wire's
-//! lists of leases and generators are made from it ([`Gen::wire`]).
+//! The daemon's one generator as it plays: one lease, one source on slot 0, keyed by the
+//! lease (ad hoc) or by the measurement it was armed from. The wire's lists of leases and
+//! generators are made from it ([`Gen::wire`]).
 
 use ac2_proto::model::{
     CeilingNotStored, GenAction, GenAudit, GenKey, GenKind, GenState, Generator, GeneratorSettings,
     LeaseInfo, Played, Route, Signal, SpectrumBinLock, StimSpec,
 };
-use ac2_proto::units::{ClientId, Dbfs, Rev};
+use ac2_proto::units::{ClientId, Dbfs, Hz, Rev};
+
+/// What the generator plays.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Plays {
+    /// A steady signal: an ad-hoc spec, or a live measurement's stored stimulus.
+    Live(StimSpec),
+    /// A sweep or dynamics measurement's run, which plays the settings its measurement
+    /// holds when it fires.
+    Run {
+        /// The run's level (a dynamics programme's loudest burst).
+        level: Dbfs,
+        /// Its outputs.
+        outputs: Vec<u16>,
+        /// A dynamics programme's carrier, which spectra read as the sine playing.
+        carrier: Option<Hz>,
+    },
+}
+
+impl Plays {
+    /// The outputs it plays on, with their trims.
+    pub(crate) fn routes(&self) -> Vec<Route> {
+        match self {
+            Self::Live(spec) => spec.routes.clone(),
+            Self::Run { outputs, .. } => Self::run_routes(outputs),
+        }
+    }
+
+    /// Its level: a live spec's, or a run's loudest.
+    pub(crate) fn level(&self) -> Dbfs {
+        match self {
+            Self::Live(spec) => spec.signal.level(),
+            Self::Run { level, .. } => *level,
+        }
+    }
+
+    /// A run's outputs as routes: a run plays every output at its level.
+    pub(crate) fn run_routes(outputs: &[u16]) -> Vec<Route> {
+        outputs.iter().copied().map(Route::unity).collect()
+    }
+}
 
 /// The generator as the control loop holds it.
 #[derive(Debug, Clone, PartialEq)]
@@ -18,8 +59,10 @@ pub(crate) struct Gen {
     pub(crate) owner_local: bool,
     pub(crate) armed: bool,
     pub(crate) firing: bool,
-    /// Current settings, if ever set.
-    pub(crate) settings: Option<GeneratorSettings>,
+    /// The generator armed or firing; kept after it stops, for the audit of the stop.
+    pub(crate) key: Option<GenKey>,
+    /// What it plays.
+    pub(crate) plays: Option<Plays>,
     /// The sine it fires as played.
     pub(crate) played: Option<Played>,
     pub(crate) bin_lock: Vec<SpectrumBinLock>,
@@ -42,7 +85,8 @@ impl Gen {
             owner_local: false,
             armed: false,
             firing: false,
-            settings: None,
+            key: None,
+            plays: None,
             played: None,
             bin_lock: Vec::new(),
             detecting: false,
@@ -54,10 +98,31 @@ impl Gen {
         }
     }
 
-    /// Its key: every arm comes with settings under a lease, so the one generator is that
-    /// lease's own.
+    /// Its key, while armed or firing.
     pub(crate) fn key(&self) -> Option<GenKey> {
-        self.lease.map(|lease| GenKey::Adhoc { lease })
+        self.key.filter(|_| self.armed || self.firing)
+    }
+
+    /// What it plays as plain generator settings, for what reads a sine off it: a live
+    /// generator's own, a dynamics programme's carrier at its loudest burst (never moved
+    /// onto a bin), none for a sweep.
+    pub(crate) fn settings(&self) -> Option<GeneratorSettings> {
+        match self.plays.as_ref()? {
+            Plays::Live(spec) => Some(spec.settings()),
+            Plays::Run {
+                level,
+                outputs,
+                carrier,
+            } => carrier.map(|freq| GeneratorSettings {
+                signal: Signal::Sine {
+                    freq,
+                    on_bin: false,
+                },
+                level: *level,
+                band: None,
+                outputs: outputs.clone(),
+            }),
+        }
     }
 
     /// The key an audit of `action` names: the generator acted on, none for a lease, the
@@ -71,7 +136,7 @@ impl Gen {
             | GenAction::Fire
             | GenAction::Set
             | GenAction::Stop
-            | GenAction::Expiry => self.key().filter(|_| self.armed || self.firing),
+            | GenAction::Expiry => self.key(),
             GenAction::Acquire
             | GenAction::Force
             | GenAction::Release
@@ -93,25 +158,22 @@ impl Gen {
             })
             .into_iter()
             .collect();
-        let state = |key, s: &GeneratorSettings| {
-            GenState {
+        let generators = match (self.key(), &self.plays) {
+            (Some(key), Some(plays)) => vec![GenState {
                 key,
-                // A sweep is a run's: its level is all a stimulus spec would say of it.
-                kind: if matches!(s.signal, Signal::Ess { .. }) {
-                    GenKind::Run { level: s.level }
-                } else {
-                    GenKind::Live {
-                        spec: StimSpec::of(s),
-                    }
+                kind: match plays {
+                    // A measurement's spec is the one it stores: the state names the
+                    // measurement only.
+                    Plays::Live(spec) => GenKind::Live {
+                        spec: matches!(key, GenKey::Adhoc { .. }).then(|| spec.clone()),
+                    },
+                    Plays::Run { level, .. } => GenKind::Run { level: *level },
                 },
-                outputs: s.outputs.iter().copied().map(Route::unity).collect(),
+                outputs: plays.routes(),
                 played: self.played,
                 armed: self.armed,
                 firing: self.firing,
-            }
-        };
-        let generators = match (self.key(), &self.settings) {
-            (Some(key), Some(s)) if self.armed || self.firing => vec![state(key, s)],
+            }],
             _ => Vec::new(),
         };
         Generator {

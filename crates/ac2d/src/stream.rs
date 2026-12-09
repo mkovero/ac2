@@ -4,12 +4,14 @@ use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
 use ac2_audio::{
-    AudioError, Backend, DuplexRequest, GeneratorHandle, GraphPatch, HistoryReader, HistoryRequest,
-    MaxLevel, OutputSource, Route, Slot, SpareLink, generator,
+    AudioError, Backend, DuplexRequest, Gain, GeneratorHandle, GraphPatch, HistoryReader,
+    HistoryRequest, MaxLevel, OutputSource, Route, Slot, SpareLink, generator,
 };
 use ac2_proto::ErrorCode;
 use ac2_proto::ProtoError;
-use ac2_proto::model::{OpenStream, REMOTE_BASE, RemoteInput, StreamConfig, remote_slot};
+use ac2_proto::model::{
+    OpenStream, REMOTE_BASE, RemoteInput, Route as GenRoute, StreamConfig, remote_slot,
+};
 use ac2_proto::units::{StreamEpoch, WallNs};
 
 use crate::control::ControlMsg;
@@ -27,8 +29,8 @@ pub(crate) struct Runtime {
     /// The source tap and the joined feed as set up on this stream; `None` until they are.
     pub(crate) remote: Option<crate::remote::RemoteRun>,
     pub(crate) output_channels: u16,
-    /// Output channels the generator is routed to.
-    pub(crate) routes: Vec<u16>,
+    /// Output channels the generator is routed to, with their trims.
+    pub(crate) routes: Vec<GenRoute>,
     pub(crate) gen_handle: GeneratorHandle,
     /// Connections of the stream's outputs to the device's physical outputs (JACK).
     patch: Option<Arc<dyn GraphPatch>>,
@@ -169,7 +171,7 @@ impl Runtime {
     pub(crate) fn open(
         backend: &dyn Backend,
         cfg: &StreamConfig,
-        routes: &[u16],
+        routes: &[GenRoute],
         limits: Limits,
         epoch: StreamEpoch,
         to_control: Sender<ControlMsg>,
@@ -182,7 +184,7 @@ impl Runtime {
         // Every slot starts unrouted; a stream without outputs has no slot to route.
         if !routes.is_empty() {
             gen_handle
-                .set_routes(Slot::FIRST, &Route::unity_all(routes))
+                .set_routes(Slot::FIRST, &audio_routes(routes)?)
                 .map_err(|e| invalid(e.to_string()))?;
         }
         gen_handle.set_max_level(limits.now);
@@ -261,12 +263,12 @@ impl Runtime {
 
     /// Routes the generator to `routes` on the running stream (it fades through silence if
     /// audible) and connects the outputs that now carry the stimulus.
-    pub(crate) fn set_routes(&mut self, routes: &[u16]) -> Result<(), ProtoError> {
+    pub(crate) fn set_routes(&mut self, routes: &[GenRoute]) -> Result<(), ProtoError> {
         if self.routes == routes {
             return Ok(());
         }
         self.gen_handle
-            .set_routes(Slot::FIRST, &Route::unity_all(routes))
+            .set_routes(Slot::FIRST, &audio_routes(routes)?)
             .map_err(|e| invalid(e.to_string()))?;
         self.routes = routes.to_vec();
         self.connect_outputs();
@@ -281,7 +283,7 @@ impl Runtime {
         let Some(patch) = &self.patch else {
             return;
         };
-        let mut chosen = self.routes.clone();
+        let mut chosen: Vec<u16> = self.routes.iter().map(|r| r.output).collect();
         if let Some(l) = self.open.config.loopback
             && !chosen.contains(&l.output)
         {
@@ -354,6 +356,20 @@ impl Runtime {
         self.fanout.stop();
         tracing::info!("stream epoch {} closed", self.epoch.0);
     }
+}
+
+/// `routes` as the output path takes them: each trim a gain, which admission has checked to
+/// be finite and at most 0 dB.
+fn audio_routes(routes: &[GenRoute]) -> Result<Vec<Route>, ProtoError> {
+    routes
+        .iter()
+        .map(|r| {
+            Ok(Route {
+                output: r.output,
+                trim: Gain::from_db(r.trim.0).map_err(|e| invalid(e.to_string()))?,
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]

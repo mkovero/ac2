@@ -82,15 +82,15 @@ impl Control {
             Command::StreamStatus => Ok(ReplyBody::Stream(self.store.state().stream.clone())),
 
             Command::GenAcquire { force } => self.gen_acquire(peer, force),
-            Command::GenArm(GenArmArgs {
-                lease_token,
-                settings,
-            }) => self.gen_arm(peer, lease_token, settings),
-            Command::GenFire { lease_token } => self.gen_fire(peer, lease_token),
+            Command::GenArm(GenArmArgs { lease_token, what }) => {
+                self.gen_arm(peer, lease_token, what)
+            }
+            Command::GenFire { lease_token, r#gen } => self.gen_fire(peer, lease_token, r#gen),
             Command::GenSettings(GenSettingsArgs {
                 lease_token,
-                settings,
-            }) => self.gen_settings(peer, lease_token, settings),
+                r#gen,
+                spec,
+            }) => self.gen_settings(peer, lease_token, r#gen, spec),
             Command::GenRefresh { lease_token } => {
                 self.lease_check(peer, lease_token)?;
                 let deadline = Instant::now() + self.s.lease_expiry;
@@ -189,7 +189,9 @@ impl Control {
             }
 
             Command::MeasCreate { config } => self.meas_create(config).map(ReplyBody::Measurement),
-            Command::MeasUpdate { meas, base, config } => self.meas_update(meas, base, config),
+            Command::MeasUpdate { meas, base, config } => {
+                self.meas_update(Some(peer), meas, base, config)
+            }
             Command::MeasColour { meas, colour } => {
                 let mut m = self.meas(meas)?.clone();
                 if matches!(m.config.kind, MeasKind::Math { .. }) {
@@ -289,7 +291,7 @@ impl Control {
                 m.visible = visible;
                 Ok(self.reply_meas(m))
             }
-            Command::MeasDelete { meas, traces } => self.meas_delete(meas, traces),
+            Command::MeasDelete { meas, traces } => self.meas_delete(peer, meas, traces),
             Command::MeasEq { meas, edit } => self.meas_eq(peer, meas, edit),
             Command::MeasStart { meas } => self.meas_start(meas).map(ReplyBody::Measurement),
             Command::MeasStop { meas } => {
@@ -463,16 +465,14 @@ impl Control {
             Command::SweepRun(ac2_proto::SweepRunArgs {
                 lease_token,
                 meas,
-                base,
                 name,
-            }) => self.sweep_run(peer, lease_token, meas, base, name),
+            }) => self.sweep_run(peer, lease_token, meas, name),
             Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
                 lease_token,
                 meas,
-                base,
                 name,
                 rests_from,
-            }) => self.dynamics_run(peer, lease_token, meas, base, name, rests_from),
+            }) => self.dynamics_run(peer, lease_token, meas, name, rests_from),
 
             Command::StateSnapshot => self.state_snapshot(peer),
             Command::StateSince { rev } => self.state_since(rev),
@@ -585,6 +585,7 @@ impl Control {
     /// `meas.update`: the measurement with `config`, if `base` is its `edit_rev`.
     pub(super) fn meas_update(
         &mut self,
+        client: Option<&Peer>,
         meas: MeasId,
         base: Rev,
         config: MeasConfig,
@@ -602,6 +603,8 @@ impl Control {
         self.check_operand_update(meas, &config.kind)?;
         self.check_walk_meas_update(meas, &config.kind)?;
         self.check_eq_update(meas, &config.kind)?;
+        // Its generator plays what the measurement then holds, or the update is refused.
+        self.meas_gen_follows(client, meas, &config)?;
         let others = MeasConfig {
             stimulus: m.config.stimulus.clone(),
             ..config.clone()

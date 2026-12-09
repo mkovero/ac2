@@ -109,9 +109,17 @@ pub enum ErrorDetail {
         /// Reason.
         reason: MicCurveFileReason,
     },
-    /// `refused` from `gen.settings`: the caller's lease is not armed (the daemon disarmed
-    /// it, or it was never armed), so a settings change cannot play anything.
+    /// `refused` from `gen.fire`, `gen.settings`, `sweep.run` or `dynamics.run`: the
+    /// generator named is not armed (the daemon disarmed it, another arm took its place, or
+    /// it was never armed), so nothing can play or change.
     NotArmed,
+    /// `refused` from `gen.arm`, `sweep.run` or `dynamics.run`: the run's reference is the
+    /// loopback's input, and the loopback's `output` is not among the outputs it plays on,
+    /// so its reference would record silence.
+    LoopbackNotClaimed {
+        /// The loopback's output (zero-based).
+        output: u16,
+    },
     /// `refused`: the client's key is authorized as a viewer, and the command is not one a
     /// viewer may send.
     ViewOnly,

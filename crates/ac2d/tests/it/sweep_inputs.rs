@@ -134,7 +134,7 @@ fn one_sweep_records_each_mic_into_its_own_trace_with_its_own_curve() {
         ..request(LEVEL)
     };
     let meas = create(&mut c, "two mics", config.clone());
-    arm(&mut c, token);
+    arm(&mut c, token, meas);
     let r = start(&mut c, token, meas);
     assert_eq!(r.measurement_inputs, vec![1, 2]);
     let done = run_until(&mut d, &mut c, &sub, &ka, token, |x| {
@@ -303,13 +303,11 @@ fn inputs_that_make_no_run_are_refused() {
             ..request(LEVEL)
         },
     );
-    arm(&mut c, token);
-    let base = c.edit_rev(uncaptured);
+    arm(&mut c, token, uncaptured);
     let e = c
         .call(Command::SweepRun(ac2_proto::SweepRunArgs {
             lease_token: token,
             meas: uncaptured,
-            base,
             name: None,
         }))
         .unwrap_err();

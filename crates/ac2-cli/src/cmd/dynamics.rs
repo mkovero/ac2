@@ -7,9 +7,9 @@ use ac2_client::{Client, LeaseLost, OnDrop, StimulusLease, expect_body};
 use ac2_core::dynamics::{Onset, Programme, ProgrammeConfig};
 use ac2_proto::model::{
     DynamicsConfig, DynamicsLevel, DynamicsOnset, DynamicsPhase, DynamicsStatus, DynamicsTable,
-    DynamicsTime, GeneratorSettings, MeasKind, Measurement, Signal, State,
+    DynamicsTime, MeasKind, Measurement, State,
 };
-use ac2_proto::units::{Dbfs, DynamicsId, Hz, TraceId};
+use ac2_proto::units::{DynamicsId, TraceId};
 use ac2_proto::{Command, ReplyBody};
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -137,18 +137,8 @@ async fn foreground(
     (term, mut rx): (Option<RawTerm>, mpsc::UnboundedReceiver<Input>),
 ) -> Result<(), CliError> {
     let raw = term.is_some();
-    // Armed as the carrier at the highest level: the loudest the programme plays.
-    lease
-        .arm(GeneratorSettings {
-            signal: Signal::Sine {
-                freq: Hz(plan.carrier),
-                on_bin: false,
-            },
-            level: Dbfs(plan.top),
-            band: None,
-            outputs: config.outputs.clone(),
-        })
-        .await?;
+    // The measurement's own run generator: the daemon admits it at the loudest burst.
+    lease.arm_meas(meas.id).await?;
     say(
         out,
         raw,
@@ -193,7 +183,6 @@ async fn foreground(
                         .call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
                             lease_token: lease.token(),
                             meas: meas.id,
-                            base: meas.edit_rev,
                             name: name.clone(),
                             rests_from,
                         }))

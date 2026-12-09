@@ -396,8 +396,16 @@ pub(super) fn handle(
                 o.send(ConnEvent::Reply { what, result });
             });
         }
-        Request::StimArm { settings, force } => {
-            let _ = stim.send(StimOp::Arm { settings, force });
+        Request::StimArm {
+            settings,
+            meas,
+            force,
+        } => {
+            let _ = stim.send(StimOp::Arm {
+                settings,
+                meas,
+                force,
+            });
         }
         Request::StimSettings(settings) => {
             let _ = stim.send(StimOp::Settings(settings));
@@ -413,16 +421,8 @@ pub(super) fn handle(
         } => {
             let _ = stim.send(StimOp::Sweep { meas, base, update });
         }
-        Request::DynamicsRun {
-            meas,
-            base,
-            rests_from,
-        } => {
-            let _ = stim.send(StimOp::Dynamics {
-                meas,
-                base,
-                rests_from,
-            });
+        Request::DynamicsRun { meas, rests_from } => {
+            let _ = stim.send(StimOp::Dynamics { meas, rests_from });
         }
         Request::LeqBackfill { meas, ask } => {
             let (c, o) = (client.clone(), out.clone());

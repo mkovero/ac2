@@ -181,14 +181,13 @@ impl SignalKind {
         self != Self::Sine
     }
 
-    /// The kind `s` is of; a sweep is none of them.
-    pub fn of_signal(s: &Signal) -> Option<Self> {
+    /// The kind `s` is of.
+    pub fn of_signal(s: &Signal) -> Self {
         match s {
-            Signal::Pink => Some(Self::Pink),
-            Signal::PeriodicPink { .. } => Some(Self::PeriodicPink),
-            Signal::White => Some(Self::White),
-            Signal::Sine { .. } => Some(Self::Sine),
-            Signal::Ess { .. } => None,
+            Signal::Pink => Self::Pink,
+            Signal::PeriodicPink { .. } => Self::PeriodicPink,
+            Signal::White => Self::White,
+            Signal::Sine { .. } => Self::Sine,
         }
     }
 }
@@ -383,7 +382,6 @@ pub fn signal_name(s: &Signal) -> String {
         Signal::Pink => "pink".into(),
         Signal::PeriodicPink { .. } => "periodic pink".into(),
         Signal::Sine { freq, .. } => format!("sine {}", format::freq_exact(freq.0)),
-        Signal::Ess { sweep } => format!("sweep {} s", short_number(sweep.duration.0)),
     }
 }
 

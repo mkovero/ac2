@@ -108,10 +108,7 @@ pub(super) fn sweep_live() -> T {
 #[test]
 fn a_refused_sweep_update_is_sent_again_by_the_next_enter() {
     let mut t = sweep_live();
-    assert_eq!(levels(&bar(&mut t, BarMsg::Level(-1))), [-51.0]);
-    stim(&mut t, StimEvent::Set(taken()));
-    let g = at(&t, -51.0);
-    daemon_holds(&mut t, false, g);
+    assert!(levels(&bar(&mut t, BarMsg::Level(-1))).is_empty());
     assert_eq!(sweep_update(&t.key("Enter")), Some(Some(Dbfs(-51.0))));
     let r = stim(&mut t, refused(StimCall::MeasUpdate));
     assert!(r.is_empty(), "{r:?}");

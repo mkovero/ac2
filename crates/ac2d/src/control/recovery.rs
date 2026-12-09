@@ -94,7 +94,7 @@ pub(crate) struct Recovery {
     /// The epoch the stopped stream shows; a reopened stream gets the next.
     epoch: StreamEpoch,
     open: OpenStream,
-    routes: Vec<u16>,
+    routes: Vec<ac2_proto::model::Route>,
     since: WallNs,
     cause: StopCause,
     /// The generator was emitting when the audio stopped (its output was cut).
@@ -237,7 +237,7 @@ impl Control {
     pub(super) fn reopen_failed(
         &mut self,
         open: OpenStream,
-        routes: Vec<u16>,
+        routes: Vec<ac2_proto::model::Route>,
         epoch: StreamEpoch,
         e: &ProtoError,
     ) {

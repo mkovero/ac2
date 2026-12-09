@@ -214,13 +214,9 @@ impl AppState {
             rests_from,
             edit_rev: m.edit_rev,
         });
-        match self.rig.stimulus.phase {
-            StimPhase::Idle => {
-                let settings = self.rig.stimulus.settings();
-                self.send_arm(settings, force, None, out);
-            }
-            _ => self.resend_stimulus(out),
-        }
+        // The measurement's own generator: the daemon plays the run as the measurement
+        // holds it, its carrier at the loudest burst.
+        self.send_arm_meas(meas, force, out);
         self.toast(ac2_scene::dynamics::armed_text(
             &m.config.name,
             &format::dbfs(top),
@@ -233,13 +229,9 @@ impl AppState {
         let Some(p) = &self.rig.dynamics_run.plan else {
             return;
         };
-        let (meas, base, rests_from) = (p.meas, p.edit_rev, p.rests_from);
+        let (meas, rests_from) = (p.meas, p.rests_from);
         self.rig.stimulus.phase = StimPhase::FireRequested;
-        out.push(Request::DynamicsRun {
-            meas,
-            base,
-            rests_from,
-        });
+        out.push(Request::DynamicsRun { meas, rests_from });
     }
 
     /// The run's progress for the title of a Dynamics pane showing its measurement: any

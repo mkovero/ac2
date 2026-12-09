@@ -5,7 +5,6 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
-use ac2_proto::GenSettingsArgs;
 
 use std::time::{Duration, Instant};
 
@@ -13,8 +12,8 @@ use ac2_audio::fake::{FakeDrive, FakePath};
 use ac2_audio::{FakeBackend, FakeConfig, FakeDriver};
 use ac2_proto::event::Change;
 use ac2_proto::model::{
-    EssSpec, GeneratorSettings, ImportFormat, ImportRole, MeasConfig, MeasKind, OwnedTraces,
-    Signal, SweepConfig, SweepFailure, SweepRun, SweepStatus, TraceKind, TraceOwner, TraceSource,
+    EssSpec, ImportFormat, ImportRole, MeasConfig, MeasKind, OwnedTraces, SweepConfig,
+    SweepFailure, SweepRun, SweepStatus, TraceKind, TraceOwner, TraceSource,
 };
 use ac2_proto::units::{Blob, Dbfs, Hz, LeaseToken, MeasId, Seconds, TraceId};
 use ac2_proto::{Command, ErrorCode};
@@ -72,27 +71,16 @@ pub(crate) fn create(c: &mut Client, name: &str, config: SweepConfig) -> MeasId 
 }
 
 pub(crate) fn start(c: &mut Client, token: LeaseToken, meas: MeasId) -> SweepRun {
-    let base = c.edit_rev(meas);
     c.sweep(Command::SweepRun(ac2_proto::SweepRunArgs {
         lease_token: token,
         meas,
-        base,
         name: None,
     }))
 }
 
-pub(crate) fn arm(c: &mut Client, token: LeaseToken) {
-    c.arm(
-        token,
-        GeneratorSettings {
-            signal: Signal::Ess {
-                sweep: request(LEVEL).sweep,
-            },
-            level: Dbfs(LEVEL),
-            band: None,
-            outputs: vec![0],
-        },
-    );
+/// Sweep measurement `meas`'s generator armed: its run is the one `sweep.run` plays.
+pub(crate) fn arm(c: &mut Client, token: LeaseToken, meas: MeasId) {
+    c.arm_meas(token, meas);
 }
 
 /// Runs device time in 0.25 s steps, refreshing the lease, until a sweep event matches.
@@ -188,21 +176,20 @@ fn slow_sweep_measures_the_rigs_harmonics_from_an_empty_daemon() {
 
     // Refused before it is armed, above the ceiling.
     let capture = |c: &mut Client, meas: MeasId| {
-        let base = c.edit_rev(meas);
         c.call(Command::SweepRun(ac2_proto::SweepRunArgs {
             lease_token: token,
             meas,
-            base,
             name: None,
         }))
     };
     let e = capture(&mut c, meas).unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);
     assert!(e.msg.contains("arm"), "{}", e.msg);
-    arm(&mut c, token);
-    let e = capture(&mut c, loud).unwrap_err();
+    // Above the ceiling its generator is not even armed.
+    let e = c.call(arm_meas_cmd(token, loud)).unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused);
     assert!(e.msg.contains("maximum"), "{}", e.msg);
+    arm(&mut c, token, meas);
 
     let run0 = capture(&mut c, meas).unwrap().sweep();
     assert_eq!((run0.meas, run0.name.as_str()), (meas, "Run 1"));
@@ -227,15 +214,15 @@ fn slow_sweep_measures_the_rigs_harmonics_from_an_empty_daemon() {
     );
     assert_eq!(st.sweep.as_ref().map(|s| s.id), Some(run0.id));
     assert_eq!(
-        c.call(Command::GenSettings(GenSettingsArgs {
-            lease_token: token,
-            settings: ac2_proto::model::GeneratorSettings {
+        c.set(
+            token,
+            ac2_proto::model::GeneratorSettings {
                 signal: ac2_proto::model::Signal::Pink,
                 level: ac2_proto::units::Dbfs(-30.0),
                 band: None,
                 outputs: vec![0],
-            },
-        }))
+            }
+        )
         .unwrap_err()
         .code,
         ErrorCode::Refused
@@ -339,7 +326,7 @@ fn slow_sweep_measures_the_rigs_harmonics_from_an_empty_daemon() {
     assert_eq!(s2.harmonics.len(), s.harmonics.len());
 
     // Run again: the measurement's settings, the next number, under the same measurement.
-    arm(&mut c, token);
+    arm(&mut c, token, meas);
     let run1 = start(&mut c, token, meas);
     assert_eq!(run1.name, "Run 2");
     let done = run_until(&mut d, &mut c, &sub, &ka, token, |r| {
@@ -356,7 +343,7 @@ fn slow_sweep_measures_the_rigs_harmonics_from_an_empty_daemon() {
 
     // A deleted run keeps its number: the next run is not numbered 2 again.
     c.ok(Command::TraceDelete { trace: second });
-    arm(&mut c, token);
+    arm(&mut c, token, meas);
     let run2 = start(&mut c, token, meas);
     assert_eq!(run2.name, "Run 3");
     c.ok(Command::GenStop {
@@ -381,7 +368,7 @@ fn slow_sweep_measures_the_rigs_harmonics_from_an_empty_daemon() {
 fn stopping_or_losing_the_lease_discards_the_run() {
     let (_h, _b, mut c, sub, ka, mut d, token) = setup();
     let meas = create(&mut c, "sweep", request(LEVEL));
-    arm(&mut c, token);
+    arm(&mut c, token, meas);
     let r = start(&mut c, token, meas);
     run(&mut d, 0.5);
     c.ok(Command::GenStop {
@@ -402,7 +389,7 @@ fn stopping_or_losing_the_lease_discards_the_run() {
     assert!(st.traces.is_empty(), "nothing stored");
 
     // Lease expiry: no refresh while the device runs on.
-    arm(&mut c, token);
+    arm(&mut c, token, meas);
     let r = start(&mut c, token, meas);
     let deadline = Instant::now() + T;
     let ended = loop {
@@ -432,7 +419,7 @@ fn stopping_or_losing_the_lease_discards_the_run() {
 fn a_dropped_fire_ends_the_run_and_keeps_the_arm_and_the_lease() {
     let (h, _b, mut c, sub, ka, mut d, token) = setup();
     let meas = create(&mut c, "sweep", request(LEVEL));
-    arm(&mut c, token);
+    arm(&mut c, token, meas);
     h.overtake_next_fire();
     let r = start(&mut c, token, meas);
     let ended = run_until(&mut d, &mut c, &sub, &ka, token, |x| {
@@ -467,32 +454,57 @@ fn a_dropped_fire_ends_the_run_and_keeps_the_arm_and_the_lease() {
     );
 }
 
-/// A sweep that fails its analysis (played on an output nothing records) disarms like a
-/// finished one: nothing is left armed for the next Enter.
+/// A sweep whose reference is the loopback's input must play on the loopback's output, or
+/// its reference records silence: refused at the arm, and at the run when its outputs
+/// moved off it since.
 #[test]
-fn a_failed_sweep_leaves_the_generator_disarmed() {
-    let (_h, _b, mut c, sub, ka, mut d, token) = setup();
-    let meas = create(
-        &mut c,
-        "unheard",
-        SweepConfig {
-            outputs: vec![1],
-            ..request(LEVEL)
+fn a_sweep_off_the_loopback_output_is_refused() {
+    let (_h, _b, mut c, _sub, _ka, _d, token) = setup();
+    let config = SweepConfig {
+        outputs: vec![1],
+        ..request(LEVEL)
+    };
+    let meas = create(&mut c, "unheard", config.clone());
+    let off = |e: &ac2_proto::ProtoError| {
+        assert_eq!(
+            (e.code, &e.detail),
+            (
+                ErrorCode::Refused,
+                &Some(ac2_proto::ErrorDetail::LoopbackNotClaimed { output: 0 })
+            ),
+            "{e:?}"
+        );
+    };
+    off(&c.call(arm_meas_cmd(token, meas)).unwrap_err());
+    assert!(!c.state().generator.armed_or_firing());
+
+    let heard = |outputs: Vec<u16>| MeasConfig {
+        scope: ac2_proto::model::MeasScope::Session,
+        name: "unheard".into(),
+        kind: MeasKind::Sweep {
+            config: SweepConfig {
+                outputs,
+                ..config.clone()
+            },
         },
-    );
-    arm(&mut c, token);
-    let r = start(&mut c, token, meas);
-    let ended = run_until(&mut d, &mut c, &sub, &ka, token, |x| {
-        x.id == r.id && !x.active()
-    });
-    assert!(
-        matches!(ended.status, SweepStatus::Failed { .. }),
-        "{:?}",
-        ended.status
-    );
+        stimulus: None,
+    };
+    c.update_ok(meas, heard(vec![0]));
+    arm(&mut c, token, meas);
+    c.update_ok(meas, heard(vec![1]));
+    let e = c
+        .call(Command::SweepRun(ac2_proto::SweepRunArgs {
+            lease_token: token,
+            meas,
+            name: None,
+        }))
+        .unwrap_err();
+    off(&e);
     let st = c.state();
-    assert!(!st.generator.armed() && !st.generator.firing());
-    assert!(st.traces.is_empty(), "nothing stored");
+    assert!(
+        !st.generator.firing() && st.sweep.is_none(),
+        "nothing plays"
+    );
 }
 
 /// Room parameters end to end: a rig whose third input hears the output through a hall
@@ -548,7 +560,7 @@ fn a_sweep_in_a_hall_reads_its_reverberation_time() {
         ..request(LEVEL)
     };
     let meas = create(&mut c, "hall", req);
-    arm(&mut c, token);
+    arm(&mut c, token, meas);
     let r = start(&mut c, token, meas);
     assert!((r.post_roll.0 - 2.0).abs() < 1e-3, "{:?}", r.post_roll);
     let done = run_until(&mut d, &mut c, &sub, &ka, token, |x| {
@@ -651,7 +663,7 @@ fn slow_fine_lf_harmonics_report_h2_below_20_hz() {
             ..request(LEVEL)
         };
         let meas = create(&mut c, &format!("{lf_harmonics:?}"), config);
-        arm(&mut c, token);
+        arm(&mut c, token, meas);
         let r = start(&mut c, token, meas);
         assert_eq!(r.lf_harmonics, lf_harmonics, "the run echoes it");
         let done = run_until(&mut d, &mut c, &sub, &ka, token, |x| {
@@ -742,7 +754,7 @@ fn a_sweep_through_a_corrected_mic_applies_its_curve() {
         .unwrap()
         .normalised(1000.0);
     let meas = create(&mut c, "sweep", request(LEVEL));
-    arm(&mut c, token);
+    arm(&mut c, token, meas);
     let r = start(&mut c, token, meas);
     let done = run_until(&mut d, &mut c, &sub, &ka, token, |x| {
         x.id == r.id && !x.active()
@@ -850,7 +862,7 @@ fn the_run_counter_travels_with_the_session() {
     });
     // A load leaves the stimulus without an owner.
     let token = c.acquire();
-    arm(&mut c, token);
+    arm(&mut c, token, meas);
     let r = start(&mut c, token, meas);
     assert_eq!(r.name, "Run 7");
     c.ok(Command::GenStop {

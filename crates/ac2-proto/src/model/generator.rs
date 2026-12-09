@@ -1,4 +1,5 @@
-//! Signal generator: signals, band limits, ESS spec, settings, audit and lease.
+//! Signal generator: signals, band limits, a sweep measurement's ESS spec, settings, audit
+//! and lease.
 
 use serde::{Deserialize, Serialize};
 
@@ -88,18 +89,13 @@ pub enum Signal {
         /// Frequency as typed.
         freq: Hz,
         /// Played on the nearest bin of the running spectra's shared FFT
-        /// ([`GenState::played`]); `false`: played as typed, never moved. A sweep's own
-        /// sines ignore it.
+        /// ([`GenState::played`]); `false`: played as typed, never moved.
         on_bin: bool,
-    },
-    /// One exponential sine sweep.
-    Ess {
-        /// Sweep.
-        sweep: EssSpec,
     },
 }
 
-/// Generator settings.
+/// A live generator's settings with every output at its level: what a client's bar and
+/// tests build a [`StimSpec`] from.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GeneratorSettings {
@@ -149,15 +145,14 @@ impl MeasSignal {
         }
     }
 
-    /// `s` as a live measurement's signal; `None` for a sweep.
-    pub fn of(s: Signal) -> Option<Self> {
-        Some(match s {
+    /// `s` as a live measurement's signal.
+    pub fn of(s: Signal) -> Self {
+        match s {
             Signal::White => Self::White,
             Signal::Pink => Self::Pink,
             Signal::PeriodicPink { period } => Self::PeriodicPink { period },
             Signal::Sine { freq, on_bin } => Self::Sine { freq, on_bin },
-            Signal::Ess { .. } => return None,
-        })
+        }
     }
 
     /// A noise, which a band limit shapes (a sine has no band).
@@ -193,14 +188,14 @@ impl MeasStimulus {
         }
     }
 
-    /// `s` as a measurement's stimulus; `None` for a sweep.
-    pub fn of(s: &GeneratorSettings) -> Option<Self> {
-        Some(Self {
-            signal: MeasSignal::of(s.signal)?,
+    /// `s` as a measurement's stimulus.
+    pub fn of(s: &GeneratorSettings) -> Self {
+        Self {
+            signal: MeasSignal::of(s.signal),
             level: s.level,
             band: s.band,
             outputs: s.outputs.clone(),
-        })
+        }
     }
 }
 

@@ -239,6 +239,7 @@ fn armed(config: ClientConfig) -> R<Conn> {
             band: None,
             outputs: vec![0],
         },
+        meas: None,
         force: false,
     });
     wait_for(&conn, "armed", |e| {

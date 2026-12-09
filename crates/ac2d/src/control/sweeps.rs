@@ -2,7 +2,7 @@
 //! settings the measurement holds; its result is a sweep trace the measurement owns.
 //!
 //! A run plays under the stimulus lease like firing does: the caller must hold the lease
-//! and have armed the generator. The recorder job is attached to the capture fan-out before
+//! and have armed the measurement's generator (`gen.arm` of it). The recorder job is attached to the capture fan-out before
 //! the sweep train is handed to the output, so the recording starts no later than the first
 //! sweep can arrive. While the train plays the generator is `firing`; once the recording is
 //! in, the output is silenced and the generator disarmed — a sweep is one shot, and the
@@ -13,21 +13,21 @@
 
 use std::time::Instant;
 
-use super::validate::stale_meas;
+use super::gen_model::Plays;
 use super::{
     ActiveSweep, CalState, Change, Control, ControlMsg, CoreBandLimit, CoreGenerator, CoreSignal,
-    GenAction, GeneratorConfig, GeneratorSettings, LeaseToken, MeasKind, ProtoError, Recording,
-    ReplyBody, Seconds, SweepAnalysis, SweepConfig, SweepError, SweepFailure, SweepId, SweepInput,
-    SweepRun, SweepStatus, SweepTrain, TraceKind, TraceMeta, TraceSource, WallNs, block_index,
-    dbfs_to_rms, gen_err, jobs,
+    GenAction, GeneratorConfig, LeaseToken, MeasKind, ProtoError, Recording, ReplyBody, Seconds,
+    SweepAnalysis, SweepConfig, SweepError, SweepFailure, SweepId, SweepInput, SweepRun,
+    SweepStatus, SweepTrain, TraceKind, TraceMeta, TraceSource, WallNs, block_index, dbfs_to_rms,
+    gen_err, jobs,
 };
 use crate::route::Peer;
 use crate::sweep;
 use crate::util::{internal, invalid, refused, wall_ns};
 use ac2_audio::Slot;
+use ac2_proto::model::DynamicsFailure;
 use ac2_proto::model::TraceOwner;
-use ac2_proto::model::{DynamicsFailure, Signal};
-use ac2_proto::units::{MeasId, Rev};
+use ac2_proto::units::MeasId;
 use ac2_traces::meta;
 
 impl Control {
@@ -36,15 +36,11 @@ impl Control {
         client: &Peer,
         token: LeaseToken,
         meas: MeasId,
-        base: Rev,
         name: Option<String>,
     ) -> Result<ReplyBody, ProtoError> {
         self.check_lease(Instant::now());
         self.lease_check(client, token)?;
         let m = self.meas(meas)?;
-        if m.edit_rev != base {
-            return Err(stale_meas(meas, m.edit_rev));
-        }
         let MeasKind::Sweep { config } = &m.config.kind else {
             return Err(invalid(format!(
                 "{} is not a sweep measurement",
@@ -74,15 +70,7 @@ impl Control {
                 "a loopback detection is playing its burst; sweep once it is done",
             ));
         }
-        let g = &self.generator;
-        if g.firing {
-            return Err(refused("the stimulus is firing: stop it before sweeping"));
-        }
-        if !g.armed {
-            return Err(super::generator::run_not_armed(
-                "arm the stimulus first (gen.arm): a sweep fires like any stimulus",
-            ));
-        }
+        self.check_run_armed(meas, "sweep")?;
         let Some(rt) = self.stream.as_ref() else {
             return Err(refused("no open stream to play into"));
         };
@@ -136,6 +124,7 @@ impl Control {
                 )));
             }
         }
+        self.check_loopback_claimed(&req.outputs, reference)?;
         if !(1..=SweepConfig::MAX_REPEATS).contains(&req.repeats) {
             return Err(invalid(format!(
                 "repeats must be 1 … {}",
@@ -204,7 +193,7 @@ impl Control {
             return Err(refused("no open stream to play into"));
         };
         let play = (|| {
-            rt.set_routes(&req.outputs)?;
+            rt.set_routes(&Plays::run_routes(&req.outputs))?;
             let train =
                 SweepTrain::new(sweeps, timing.sweep_samples(), timing.post_roll_samples(fs));
             let generation = rt
@@ -242,11 +231,10 @@ impl Control {
 
         let mut g = self.generator.clone();
         g.firing = true;
-        g.settings = Some(GeneratorSettings {
-            signal: Signal::Ess { sweep: req.sweep },
+        g.plays = Some(Plays::Run {
             level,
-            band: None,
             outputs: req.outputs.clone(),
+            carrier: None,
         });
         self.audit(&mut g, GenAction::Fire, Some(client));
         self.commit_gen(g);

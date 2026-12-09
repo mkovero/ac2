@@ -248,11 +248,12 @@ fn space_arms_the_carrier_at_the_loudest_burst_and_enter_runs_it() {
     v.kind = PaneKind::Dynamics;
     v.meas = Some(MEAS);
     let r = t.key("Space");
-    let Some(Request::StimArm { settings, .. }) =
+    let Some(Request::StimArm { settings, meas, .. }) =
         r.iter().find(|x| matches!(x, Request::StimArm { .. }))
     else {
         panic!("{r:?} {:?} {}", t.st.overlay, t.last_toast());
     };
+    assert_eq!(*meas, Some(MEAS), "the measurement's own generator");
     assert_eq!(settings.level, Dbfs(-14.0));
     assert_eq!(
         settings.signal,
@@ -393,4 +394,22 @@ fn a_dynamics_run_hands_the_generator_its_level_back() {
     assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
+}
+
+/// A dynamics run's generator is a run's (the daemon names no signal for it): the bar shows
+/// its carrier from the measurement, never "Sweep", whoever plays it.
+#[test]
+fn a_dynamics_run_generator_shows_its_carrier() {
+    let mut t = T::new();
+    t.conn(mirror(with_runs(&[])));
+    t.remirror(|s| {
+        s.generator.set_owner(Some(ClientId("c2".into())));
+        s.generator.set_run(MEAS, Dbfs(-14.0), &[0]);
+        s.generator.set_armed(true);
+        s.generator.set_firing(true);
+    });
+    let b = t.st.stim_bar();
+    assert_eq!(b.signal.text, "Sine", "{b:?}");
+    assert!(!format!("{b:?}").contains("Sweep"), "{b:?}");
+    assert_eq!(b.level.text, "−14.0 dBFS");
 }

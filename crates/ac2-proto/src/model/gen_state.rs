@@ -87,8 +87,8 @@ pub struct StimSpec {
 }
 
 impl StimSpec {
-    /// `s` as a spec, every output at the level; `None` for a sweep, which is a run.
-    pub fn of(s: &GeneratorSettings) -> Option<Self> {
+    /// `s` as a spec, every output at the level.
+    pub fn of(s: &GeneratorSettings) -> Self {
         let noise = |colour| StimSignal::Noise {
             colour,
             band: s.band,
@@ -103,12 +103,11 @@ impl StimSpec {
                 on_bin,
                 level: s.level,
             },
-            Signal::Ess { .. } => return None,
         };
-        Some(Self {
+        Self {
             signal,
             routes: s.outputs.iter().copied().map(Route::unity).collect(),
-        })
+        }
     }
 
     /// The generator settings that play it: every route's output, its trim left out.
@@ -133,6 +132,12 @@ impl StimSpec {
     }
 }
 
+impl From<GeneratorSettings> for StimSpec {
+    fn from(s: GeneratorSettings) -> Self {
+        Self::of(&s)
+    }
+}
+
 /// Which generator: a measurement's, or a client's own (ad hoc).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -147,6 +152,23 @@ pub enum GenKey {
     Adhoc {
         /// The lease.
         lease: Rev,
+    },
+}
+
+/// What `gen.arm` arms.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ArmWhat {
+    /// The measurement's generator ([`GenKey::Meas`]): a live measurement's stored stimulus,
+    /// or a sweep or dynamics measurement's run, on the outputs its settings list.
+    Meas {
+        /// The measurement.
+        meas: MeasId,
+    },
+    /// The caller's own generator ([`GenKey::Adhoc`], keyed by its lease) playing `spec`.
+    Adhoc {
+        /// What it plays and where.
+        spec: StimSpec,
     },
 }
 

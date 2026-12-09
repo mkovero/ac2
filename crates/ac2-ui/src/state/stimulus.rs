@@ -63,6 +63,11 @@ impl AppState {
         ) {
             return;
         }
+        // A run's generator plays the measurement as stored: a level or outputs changed
+        // while armed are stored with the measurement when it fires.
+        if self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some() {
+            return;
+        }
         self.sync_generator_signal();
         let settings = self.rig.stimulus.settings();
         self.send_stim_set(settings, out);
@@ -255,8 +260,10 @@ impl AppState {
         if self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some() {
             match self.rig.stimulus.phase {
                 StimPhase::Armed => {
+                    // The generator's own in place of the run's, armed as the bar holds it.
                     self.end_sweep_mode();
-                    self.resend_stimulus(out);
+                    let settings = self.rig.stimulus.settings();
+                    self.send_arm(settings, false, None, out);
                     return;
                 }
                 StimPhase::Stopping | StimPhase::Idle => {
@@ -384,19 +391,19 @@ impl AppState {
         }
     }
 
-    /// A run of the sweep measurement becomes the stimulus: armed with its settings (or
-    /// re-sent when already armed); Enter then plays it.
+    /// A run of the sweep measurement becomes the stimulus: its generator armed (in place
+    /// of what was armed); Enter then plays it.
     pub(super) fn arm_sweep(&mut self, plan: SweepPlan, force: bool, out: &mut Vec<Request>) {
         // A dynamics run set up before gives way to this sweep: Enter plays what the bar says.
         self.rig.dynamics_run.plan = None;
         let r = &plan.config;
-        self.rig.stimulus.signal = Signal::Ess { sweep: r.sweep };
         self.borrow_stimulus(r.level, r.outputs.clone());
+        let meas = plan.meas;
         self.rig.sweep.plan = Some(plan);
         match self.rig.stimulus.phase {
-            StimPhase::Idle => {
-                let settings = self.rig.stimulus.settings();
-                self.send_arm(settings, force, None, out);
+            // An arm while armed puts the measurement's generator in place of what was.
+            StimPhase::Idle | StimPhase::Arming | StimPhase::Armed => {
+                self.send_arm_meas(meas, force, out);
             }
             StimPhase::Firing | StimPhase::FireRequested => {
                 self.warn(format!(
@@ -408,7 +415,6 @@ impl AppState {
             // The stop before it is still on its way (stop, then the lease given back): the
             // sweep arms once it has landed, not into the lease that stop is releasing.
             StimPhase::Stopping => self.rig.sweep.arm_after_stop = true,
-            _ => self.resend_stimulus(out),
         }
     }
 
@@ -436,9 +442,6 @@ impl AppState {
         let mut c = plan.config.clone();
         c.level = self.rig.stimulus.level;
         c.outputs = self.rig.stimulus.outputs.clone();
-        if let Signal::Ess { sweep } = self.rig.stimulus.signal {
-            c.sweep = sweep;
-        }
         let held = self.meas(plan.meas).and_then(|m| match &m.config.kind {
             MeasKind::Sweep { config } => Some(config),
             _ => None,

@@ -5,7 +5,6 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
-use ac2_proto::{GenArmArgs, GenSettingsArgs};
 
 use std::time::{Duration, Instant};
 
@@ -250,16 +249,11 @@ fn a_viewer_takes_no_lease_and_stops_the_output() {
         .call(Command::GenRefresh { lease_token: token })
         .unwrap_err();
     assert!(is_view_only(&e), "{e:?}");
+    let lease = laptop.lease_now();
     for cmd in [
-        Command::GenArm(GenArmArgs {
-            lease_token: token,
-            settings: tone(),
-        }),
-        Command::GenFire { lease_token: token },
-        Command::GenSettings(GenSettingsArgs {
-            lease_token: token,
-            settings: tone(),
-        }),
+        arm_cmd(token, tone()),
+        fire_cmd(token, lease),
+        settings_cmd(token, lease, tone()),
     ] {
         let e = phone.call(cmd).unwrap_err();
         assert!(is_view_only(&e), "{e:?}");

@@ -3,7 +3,6 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
-use ac2_proto::GenArmArgs;
 
 use std::time::{Duration, Instant};
 
@@ -50,9 +49,9 @@ pub(crate) fn pink(level: f64) -> GeneratorSettings {
 }
 
 /// Loopback input meter: a levels subscription that remembers how far it has read.
-struct Meter {
-    sub: Sub,
-    seen_end: u64,
+pub(crate) struct Meter {
+    pub(crate) sub: Sub,
+    pub(crate) seen_end: u64,
 }
 
 impl Meter {
@@ -69,7 +68,7 @@ impl Meter {
     }
 
     /// Runs `seconds` of audio; (peak, rms) dBFS of the loopback input over exactly that span.
-    fn level(&mut self, d: &mut FakeDriver, seconds: f64) -> (f32, f32) {
+    pub(crate) fn level(&mut self, d: &mut FakeDriver, seconds: f64) -> (f32, f32) {
         // The meter interval must be closed at the current end before new audio arrives.
         let before = end_sample(d);
         while self.seen_end < before {
@@ -125,29 +124,19 @@ fn lease_acquire_force_expiry_and_universal_stop() {
         })
     );
     // Stimulus commands need the lease.
-    let e = b
-        .call(Command::GenArm(GenArmArgs {
-            lease_token: tok_a,
-            settings: pink(-20.0),
-        }))
-        .unwrap_err();
+    let e = b.call(arm_cmd(tok_a, pink(-20.0))).unwrap_err();
     assert_eq!(
         e.code,
         ErrorCode::LeaseRequired,
         "a token is bound to its client"
     );
     // Firing requires armed; levels above the ceiling are refused.
-    let e = a.call(Command::GenFire { lease_token: tok_a }).unwrap_err();
+    let e = a.fire(tok_a).unwrap_err();
     assert_eq!(
         (e.code, e.detail),
         (ErrorCode::Refused, Some(ErrorDetail::NotArmed))
     );
-    let e = a
-        .call(Command::GenArm(GenArmArgs {
-            lease_token: tok_a,
-            settings: pink(-3.0),
-        }))
-        .unwrap_err();
+    let e = a.call(arm_cmd(tok_a, pink(-3.0))).unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused);
 
     // Fire: routes the generator within the running stream.
@@ -371,27 +360,12 @@ fn same_key_new_connection_acquires_disarmed() {
     let mut a2 = Client::connect_with(h.context(), net_endpoints(&h).0.as_str(), Some(&curve));
     let e = call_as(&mut a2, 2000, Command::GenRefresh { lease_token: tok_a }).unwrap_err();
     assert_eq!(e.code, ErrorCode::LeaseRequired);
-    let e = call_as(
-        &mut a2,
-        2001,
-        Command::GenArm(GenArmArgs {
-            lease_token: tok_a,
-            settings: pink(-20.0),
-        }),
-    )
-    .unwrap_err();
+    let e = call_as(&mut a2, 2001, arm_cmd(tok_a, pink(-20.0))).unwrap_err();
     assert_eq!(e.code, ErrorCode::LeaseRequired);
     // B arms and fires explicitly under its own token.
-    call_as(
-        &mut b,
-        1002,
-        Command::GenArm(GenArmArgs {
-            lease_token: tok_b,
-            settings: pink(-26.0),
-        }),
-    )
-    .unwrap();
-    call_as(&mut b, 1003, Command::GenFire { lease_token: tok_b }).unwrap();
+    call_as(&mut b, 1002, arm_cmd(tok_b, pink(-26.0))).unwrap();
+    let lease = g.lease_id().expect("B holds the lease");
+    call_as(&mut b, 1003, fire_cmd(tok_b, lease)).unwrap();
     let _fade_in = m.level(&mut d, 0.35);
     let (_, rms) = m.level(&mut d, 0.2);
     assert!((rms + 26.0).abs() < 1.5, "B fires: {rms}");
@@ -489,37 +463,4 @@ fn many_level_steps_while_firing_queue_no_fire() {
     let g = c.state().generator;
     assert!(g.firing() && g.armed(), "{g:?}");
     drop(h);
-}
-
-/// Armed before any stream is open, a fire on a stream opened since plays on the armed
-/// outputs: the fire routes the generator, not only the arm.
-#[test]
-fn a_fire_on_a_stream_opened_after_the_arm_plays_on_its_outputs() {
-    init_log();
-    let backend = manual_rig();
-    let h = Daemon::start(steady_config(backend.clone(), inproc("fire-routes"))).unwrap();
-    let (mut a, _sub) = connect(&h, &[b"evt"]);
-    let mut m = Meter {
-        sub: Sub::connect(h.context(), h.data_endpoint(), &[b"d/1/levels"]),
-        seen_end: 0,
-    };
-    let tok = acquire(&mut a, false).unwrap();
-    a.arm(tok, pink(-20.0));
-    a.ok(Command::StreamOpen {
-        config: stream(false),
-    });
-    a.ok(Command::MeasCreate {
-        config: spl("loopback meter", 0),
-    });
-    a.ok(Command::MeasStart { meas: MeasId(1) });
-    let g = a.generator(Command::GenFire { lease_token: tok });
-    assert!(g.armed() && g.firing());
-    let mut d = driver(&backend);
-    let _fade_in = m.level(&mut d, 0.35);
-    let (_, rms) = m.level(&mut d, 0.3);
-    assert!(
-        (rms + 20.0).abs() < 1.5,
-        "pink at -20 dBFS RMS on the loopback: {rms}"
-    );
-    shutdown_driving(h, Some(d));
 }

@@ -1,21 +1,95 @@
 //! The generator driven as a test does: armed and fired in one step, or set to play
 //! whatever it did before.
 
-use ac2_proto::model::{GenState, Generator, GeneratorSettings, Played};
-use ac2_proto::units::{ClientId, LeaseToken, Rev};
+use ac2_proto::model::{ArmWhat, GenKey, GenState, Generator, GeneratorSettings, Played, StimSpec};
+use ac2_proto::units::{ClientId, LeaseToken, MeasId, Rev};
 use ac2_proto::{Command, ProtoError, ReplyBody};
 use ac2_proto::{GenArmArgs, GenSettingsArgs};
 
 use super::Client;
 
+/// `gen.arm` of `settings` ad hoc under `lease_token`.
+pub fn arm_cmd(lease_token: LeaseToken, settings: GeneratorSettings) -> Command {
+    Command::GenArm(GenArmArgs {
+        lease_token,
+        what: ArmWhat::Adhoc {
+            spec: StimSpec::of(&settings),
+        },
+    })
+}
+
+/// `gen.arm` of measurement `meas`'s generator under `lease_token`.
+pub fn arm_meas_cmd(lease_token: LeaseToken, meas: MeasId) -> Command {
+    Command::GenArm(GenArmArgs {
+        lease_token,
+        what: ArmWhat::Meas { meas },
+    })
+}
+
+/// `gen.fire` of lease `lease`'s ad-hoc generator under `lease_token`.
+pub fn fire_cmd(lease_token: LeaseToken, lease: Rev) -> Command {
+    Command::GenFire {
+        lease_token,
+        r#gen: GenKey::Adhoc { lease },
+    }
+}
+
+/// `gen.settings` of lease `lease`'s ad-hoc generator under `lease_token`.
+pub fn settings_cmd(lease_token: LeaseToken, lease: Rev, settings: GeneratorSettings) -> Command {
+    Command::GenSettings(GenSettingsArgs {
+        lease_token,
+        r#gen: lease,
+        spec: StimSpec::of(&settings),
+    })
+}
+
 impl Client {
     /// `gen.arm` under `lease_token`, which must succeed: armed with `settings`, silent.
     #[track_caller]
     pub fn arm(&mut self, lease_token: LeaseToken, settings: GeneratorSettings) -> Generator {
-        self.generator(Command::GenArm(GenArmArgs {
-            lease_token,
-            settings,
-        }))
+        self.generator(arm_cmd(lease_token, settings))
+    }
+
+    /// `gen.arm` of measurement `meas`'s generator under `lease_token`, which must succeed.
+    #[track_caller]
+    pub fn arm_meas(&mut self, lease_token: LeaseToken, meas: MeasId) -> Generator {
+        self.generator(arm_meas_cmd(lease_token, meas))
+    }
+
+    /// `gen.fire` of the lease's ad-hoc generator under `lease_token`.
+    pub fn fire(&mut self, lease_token: LeaseToken) -> Result<ReplyBody, ProtoError> {
+        let lease = self.lease_now();
+        self.call(fire_cmd(lease_token, lease))
+    }
+
+    /// [`Client::fire`], which must succeed.
+    #[track_caller]
+    pub fn fire_ok(&mut self, lease_token: LeaseToken) -> Generator {
+        let lease = self.lease_now();
+        self.generator(fire_cmd(lease_token, lease))
+    }
+
+    /// `gen.settings` of the lease's ad-hoc generator under `lease_token`.
+    pub fn set(
+        &mut self,
+        lease_token: LeaseToken,
+        settings: GeneratorSettings,
+    ) -> Result<ReplyBody, ProtoError> {
+        let lease = self.lease_now();
+        self.call(settings_cmd(lease_token, lease, settings))
+    }
+
+    /// [`Client::set`], which must succeed.
+    #[track_caller]
+    pub fn set_ok(&mut self, lease_token: LeaseToken, settings: GeneratorSettings) -> Generator {
+        let lease = self.lease_now();
+        self.generator(settings_cmd(lease_token, lease, settings))
+    }
+
+    /// The id of the lease held now.
+    #[track_caller]
+    pub fn lease_now(&mut self) -> Rev {
+        self.state().generator.lease_id().expect("a lease is held")
     }
 
     /// `gen.arm` then `gen.fire` under `lease_token`, both of which must succeed: `settings`
@@ -23,7 +97,7 @@ impl Client {
     #[track_caller]
     pub fn arm_fire(&mut self, lease_token: LeaseToken, settings: GeneratorSettings) -> Generator {
         self.arm(lease_token, settings);
-        self.generator(Command::GenFire { lease_token })
+        self.fire_ok(lease_token)
     }
 
     /// `settings` playing under `lease_token`: `gen.settings` on a generator that plays, so
@@ -31,10 +105,7 @@ impl Client {
     #[track_caller]
     pub fn sound(&mut self, lease_token: LeaseToken, settings: GeneratorSettings) -> Generator {
         if self.state().generator.firing() {
-            self.generator(Command::GenSettings(GenSettingsArgs {
-                lease_token,
-                settings,
-            }))
+            self.set_ok(lease_token, settings)
         } else {
             self.arm_fire(lease_token, settings)
         }
@@ -46,11 +117,8 @@ impl Client {
         lease_token: LeaseToken,
         settings: GeneratorSettings,
     ) -> Result<ReplyBody, ProtoError> {
-        self.call(Command::GenArm(GenArmArgs {
-            lease_token,
-            settings,
-        }))?;
-        self.call(Command::GenFire { lease_token })
+        self.call(arm_cmd(lease_token, settings))?;
+        self.fire(lease_token)
     }
 }
 

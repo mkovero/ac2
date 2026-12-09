@@ -4,10 +4,10 @@
 use std::fmt::Debug;
 
 use ac2_proto::model::{
-    BandLimit, EssSpec, FilterOrder, GenKey, GenKind, GenState, GenWhich, GeneratorSettings,
+    ArmWhat, BandLimit, FilterOrder, GenKey, GenKind, GenState, GenWhich, GeneratorSettings,
     LeaseInfo, NoiseColour, Played, Route, Signal, StimSignal, StimSpec,
 };
-use ac2_proto::units::{ClientId, Db, Dbfs, Hz, MeasId, Rev, Samples, Seconds};
+use ac2_proto::units::{ClientId, Db, Dbfs, Hz, MeasId, Rev, Samples};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -58,7 +58,7 @@ fn keys_kinds_and_which_round_trip_with_their_tags() {
         None,
     ));
     let kinds = [
-        (GenKind::Live { spec }, "live"),
+        (GenKind::Live { spec: Some(spec) }, "live"),
         (GenKind::Live { spec: None }, "live"),
         (GenKind::Run { level: Dbfs(-9.0) }, "run"),
     ];
@@ -91,8 +91,8 @@ fn keys_kinds_and_which_round_trip_with_their_tags() {
     });
 }
 
-/// Every signal but a sweep is a stimulus spec, which gives back the settings it came from
-/// (each output at unity).
+/// Every signal is a stimulus spec, which gives back the settings it came from (each output
+/// at unity).
 #[test]
 fn a_spec_gives_back_its_settings() {
     let band = BandLimit {
@@ -124,7 +124,7 @@ fn a_spec_gives_back_its_settings() {
         ),
     ];
     for (s, tag) in cases {
-        let spec = StimSpec::of(&s).expect("a measurable signal has a spec");
+        let spec = StimSpec::of(&s);
         assert_eq!(both_ways(&spec)["signal"]["type"], tag);
         assert_eq!(spec.signal.level(), s.level);
         assert_eq!(spec.routes, [Route::unity(0), Route::unity(3)]);
@@ -138,17 +138,19 @@ fn a_spec_gives_back_its_settings() {
         level: Dbfs(-20.0),
     };
     assert_eq!(both_ways(&pp)["colour"]["type"], "periodic_pink");
-    let sweep = settings(
-        Signal::Ess {
-            sweep: EssSpec {
-                start: Hz(20.0),
-                end: Hz(20000.0),
-                duration: Seconds(2.0),
-                fade_in: Seconds(0.01),
-                fade_out: Seconds(0.01),
-            },
-        },
-        None,
-    );
-    assert_eq!(StimSpec::of(&sweep), None, "a sweep is a run's");
+}
+
+/// An arm names a measurement or carries an ad-hoc spec; a fire names a key.
+#[test]
+fn an_arm_is_tagged_by_what_it_arms() {
+    let meas = ArmWhat::Meas { meas: MeasId(7) };
+    let v = both_ways(&meas);
+    assert_eq!(v["type"], "meas");
+    assert_eq!(v["meas"], 7);
+    let adhoc = ArmWhat::Adhoc {
+        spec: StimSpec::of(&settings(Signal::Pink, None)),
+    };
+    let v = both_ways(&adhoc);
+    assert_eq!(v["type"], "adhoc");
+    assert_eq!(v["spec"]["routes"][1]["output"], 3);
 }

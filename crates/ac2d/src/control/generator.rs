@@ -1,5 +1,5 @@
-//! The generator (Q6): stimulus lease, audit log, mute checks and `gen.arm` / `gen.fire` /
-//! `gen.settings`.
+//! The generator (Q6): stimulus lease, audit log, mute checks and how a source plays on the
+//! stream; arming, firing and editing are in `gen_arm`.
 
 use std::time::Instant;
 
@@ -20,7 +20,7 @@ use crate::stimulus::{CoreSource, controlled_level};
 use crate::util::{internal, invalid, perr_detail, random_u64, random_u128, refused, wall_ns};
 
 use super::gen_model::Gen;
-use super::{Control, Lease, SourceKey, bin_lock, gen_err, lease_required};
+use super::{Control, Lease, SourceKey, gen_err, lease_required};
 use crate::route::Peer;
 
 /// A client as the audit names it: its id and the pair it came in on, since a network
@@ -57,9 +57,9 @@ pub(super) fn start_output(
 /// The frequency (Hz) the generator's firing sine plays: the bin the lock put it on, or
 /// as typed; `None` when it is silent or plays anything else (noise, a sweep).
 pub(super) fn firing_sine(g: &Gen) -> Option<f64> {
-    match g.settings.as_ref().filter(|_| g.firing)?.signal {
+    match g.settings().filter(|_| g.firing)?.signal {
         Signal::Sine { .. } => g.played.map(|p| p.freq.0),
-        Signal::White | Signal::Pink | Signal::PeriodicPink { .. } | Signal::Ess { .. } => None,
+        Signal::White | Signal::Pink | Signal::PeriodicPink { .. } => None,
     }
 }
 
@@ -80,7 +80,10 @@ fn source_key(st: &GeneratorSettings) -> SourceKey {
 }
 
 /// `signal`, a sine, at the frequency the lock plays it at.
-fn at_played(signal: CoreSignal, played: Option<ac2_proto::model::Played>) -> CoreSignal {
+pub(super) fn at_played(
+    signal: CoreSignal,
+    played: Option<ac2_proto::model::Played>,
+) -> CoreSignal {
     match (signal, played) {
         (CoreSignal::Sine { .. }, Some(p)) => CoreSignal::Sine { freq_hz: p.freq.0 },
         (s, _) => s,
@@ -362,7 +365,7 @@ impl Control {
     }
 
     /// The output is silent though the state says firing: no longer firing, still armed.
-    fn firing_lost(&mut self) {
+    pub(super) fn firing_lost(&mut self) {
         let mut g = self.generator.clone();
         g.firing = false;
         self.audit(&mut g, GenAction::Stop, None);
@@ -425,7 +428,7 @@ impl Control {
     /// What every generator command checks of `st` before the generator takes it: a finite
     /// level under the max, at least one output, each listed once and of the stream, a
     /// signal the core builds.
-    fn check_settings(&self, st: &GeneratorSettings) -> Result<CoreSignal, ProtoError> {
+    pub(super) fn check_settings(&self, st: &GeneratorSettings) -> Result<CoreSignal, ProtoError> {
         if !st.level.0.is_finite() {
             return Err(invalid("level must be finite"));
         }
@@ -455,7 +458,7 @@ impl Control {
     }
 
     /// A run plays the generator: no command of the generator's own may change it.
-    fn check_no_run(&self) -> Result<(), ProtoError> {
+    pub(super) fn check_no_run(&self) -> Result<(), ProtoError> {
         if self
             .sweep
             .as_ref()
@@ -474,7 +477,7 @@ impl Control {
     }
 
     /// The lease's deadline moved out by a command under it.
-    fn refresh_deadline(&mut self) -> Instant {
+    pub(super) fn refresh_deadline(&mut self) -> Instant {
         let deadline = Instant::now() + self.s.lease_expiry;
         if let Some(l) = &mut self.out.lease {
             l.deadline = deadline;
@@ -484,7 +487,7 @@ impl Control {
 
     /// Plays `st` on the stream: a new source when the signal or band changed (or nothing
     /// plays), else the playing source at the new level.
-    fn sound(
+    pub(super) fn sound(
         &mut self,
         st: &GeneratorSettings,
         signal: CoreSignal,
@@ -497,7 +500,11 @@ impl Control {
     /// Every reason `st` cannot play, checked before anything changes: no stream, a
     /// detection's burst, a signal the generator refuses, a peak past the output limit. A
     /// new source is built here, so playing it only hands it over.
-    fn ready_sound(&self, st: &GeneratorSettings, signal: CoreSignal) -> Result<Ready, ProtoError> {
+    pub(super) fn ready_sound(
+        &self,
+        st: &GeneratorSettings,
+        signal: CoreSignal,
+    ) -> Result<Ready, ProtoError> {
         let Some(rt) = self.stream.as_ref() else {
             return Err(refused("no open stream to emit on"));
         };
@@ -542,7 +549,7 @@ impl Control {
 
     /// `ready` on the stream, its checks passed: the new source handed over, or the playing
     /// one at `st`'s level.
-    fn play(
+    pub(super) fn play(
         &mut self,
         ready: Ready,
         st: &GeneratorSettings,
@@ -596,134 +603,6 @@ impl Control {
         Ok(())
     }
 
-    /// `gen.arm`: armed with `settings`, silent (a firing generator fades out).
-    pub(super) fn gen_arm(
-        &mut self,
-        client: &Peer,
-        token: LeaseToken,
-        settings: GeneratorSettings,
-    ) -> Result<ReplyBody, ProtoError> {
-        self.lease_check(client, token)?;
-        self.check_settings(&settings)?;
-        self.check_no_run()?;
-        self.refresh_deadline();
-        // The stream carries every stream output: arming routes the generator (and
-        // connects the chosen outputs) without reopening it, so the stream, its jobs and
-        // every port connection stay as they are.
-        if let Some(rt) = self.stream.as_mut() {
-            rt.set_routes(&settings.outputs)?;
-        }
-        self.stop_output();
-        let mut g = self.generator.clone();
-        g.armed = true;
-        g.firing = false;
-        g.settings = Some(settings);
-        self.audit(&mut g, GenAction::Arm, Some(client));
-        self.commit_generator(g)
-    }
-
-    /// `gen.fire`: the armed settings, played.
-    pub(super) fn gen_fire(
-        &mut self,
-        client: &Peer,
-        token: LeaseToken,
-    ) -> Result<ReplyBody, ProtoError> {
-        self.lease_check(client, token)?;
-        let held = self.generator.clone();
-        let settings = match (&held.settings, held.armed) {
-            (Some(s), true) => s.clone(),
-            _ => return Err(not_armed("fire")),
-        };
-        let signal = self.check_settings(&settings)?;
-        self.check_no_run()?;
-        // A fire trusts the clocks anew: what a fit showed of the last one is forgotten.
-        self.out.lock_off.clear();
-        let played = bin_lock::resolve(self.store.state(), &settings, &self.out.lock_off).0;
-        let signal = at_played(signal, played);
-        let deadline = self.refresh_deadline();
-        // Armed with no stream open, the routes were never set: a stream opened since
-        // carries the generator on no output until they are.
-        if let Some(rt) = self.stream.as_mut() {
-            rt.set_routes(&settings.outputs)?;
-        }
-        self.sound(&settings, signal, deadline)?;
-        let mut g = self.generator.clone();
-        let was = g.firing;
-        g.firing = true;
-        self.audit(
-            &mut g,
-            if was { GenAction::Set } else { GenAction::Fire },
-            Some(client),
-        );
-        self.commit_generator(g)
-    }
-
-    /// `gen.settings`: new settings for the armed (or firing) generator, which stays as
-    /// armed and as firing as it was.
-    pub(super) fn gen_settings(
-        &mut self,
-        client: &Peer,
-        token: LeaseToken,
-        settings: GeneratorSettings,
-    ) -> Result<ReplyBody, ProtoError> {
-        self.lease_check(client, token)?;
-        if !self.generator.armed {
-            return Err(not_armed("change the settings of"));
-        }
-        let signal = self.check_settings(&settings)?;
-        self.check_no_run()?;
-        let deadline = self.refresh_deadline();
-        let held = self.generator.clone();
-        // Every refusal before a route moves: a refused change leaves the playing signal
-        // on the outputs it plays on, never on the refused ones, not even for a moment.
-        let ready = if held.firing {
-            let played = bin_lock::resolve(self.store.state(), &settings, &self.out.lock_off).0;
-            Some(self.ready_sound(&settings, at_played(signal, played))?)
-        } else {
-            None
-        };
-        let before = self.stream.as_ref().map(|rt| rt.routes.clone());
-        if let Some(rt) = self.stream.as_mut() {
-            // A route change either takes whole or leaves the routes as they were.
-            rt.set_routes(&settings.outputs)?;
-        }
-        if let Some(r) = ready
-            && let Err(e) = self.play(r, &settings, deadline)
-        {
-            if self.out.generation.is_none() {
-                // The failure silenced the slot: nothing sounds any more.
-                self.firing_lost();
-            }
-            return Err(self.routes_back(before.as_deref(), e));
-        }
-        let mut g = self.generator.clone();
-        g.settings = Some(settings);
-        self.audit(&mut g, GenAction::Set, Some(client));
-        self.commit_generator(g)
-    }
-
-    /// A change that failed after its routes moved: the routes it found put back, and the
-    /// failure reported with whatever putting them back could not do, so a client never
-    /// takes the outputs for the ones it asked for or for the old ones when neither holds.
-    fn routes_back(&mut self, before: Option<&[u16]>, e: ProtoError) -> ProtoError {
-        let (Some(rt), Some(old)) = (self.stream.as_mut(), before) else {
-            return e;
-        };
-        match rt.set_routes(old) {
-            Ok(()) => e,
-            Err(back) => {
-                tracing::error!(
-                    "generator outputs not put back after a failed change: {}",
-                    back.msg
-                );
-                internal(format!(
-                    "{}; the outputs could not be put back either: {}",
-                    e.msg, back.msg
-                ))
-            }
-        }
-    }
-
     /// Commits `g` and answers with it as committed: its `rev` stamped.
     pub(super) fn commit_generator(&mut self, g: Gen) -> Result<ReplyBody, ProtoError> {
         self.commit_gen(g);
@@ -748,7 +627,7 @@ impl Control {
 }
 
 /// A sound whose every check has passed: what is left can only fail inside the stream.
-enum Ready {
+pub(super) enum Ready {
     /// A new source for a changed signal or band (or nothing playing).
     Source(Box<CoreGenerator>, SourceKey),
     /// The playing source at the new level.
@@ -761,9 +640,9 @@ pub(super) fn run_not_armed(msg: &str) -> ProtoError {
     perr_detail(ErrorCode::Refused, msg.to_owned(), ErrorDetail::NotArmed)
 }
 
-/// A command that needs the caller's lease armed, refused on a lease that is not: typed, so
+/// A command that needs the generator it names armed, refused on one that is not: typed, so
 /// a client takes it as the daemon having disarmed, never as a settings problem.
-fn not_armed(what: &str) -> ProtoError {
+pub(super) fn not_armed(what: &str) -> ProtoError {
     perr_detail(
         ErrorCode::Refused,
         format!("not armed: arm (gen.arm) before trying to {what} the generator"),

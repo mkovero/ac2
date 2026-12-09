@@ -77,6 +77,24 @@ impl AppState {
         from: Option<ArmedFrom>,
         out: &mut Vec<Request>,
     ) {
+        self.send_arm_of(settings, None, force, from, out);
+    }
+
+    /// The arm of measurement `meas`'s generator (a sweep's or a dynamics run's), with the
+    /// borrowed settings the bar shows; an arm while armed puts it in place of what was.
+    pub(super) fn send_arm_meas(&mut self, meas: MeasId, force: bool, out: &mut Vec<Request>) {
+        let settings = self.rig.stimulus.settings();
+        self.send_arm_of(settings, Some(meas), force, None, out);
+    }
+
+    fn send_arm_of(
+        &mut self,
+        settings: GeneratorSettings,
+        meas: Option<MeasId>,
+        force: bool,
+        from: Option<ArmedFrom>,
+        out: &mut Vec<Request>,
+    ) {
         self.rig.stimulus.armed_from = from;
         self.rig.stimulus.phase = StimPhase::Arming;
         self.rig.stimulus.arms_due += 1;
@@ -84,7 +102,11 @@ impl AppState {
             phase_with: Some(settings.clone()),
             ..LeaseBook::default()
         };
-        out.push(Request::StimArm { settings, force });
+        out.push(Request::StimArm {
+            settings,
+            meas,
+            force,
+        });
     }
 
     /// Enter on the generator armed: it plays what is armed, a signal chosen since sent as
@@ -170,19 +192,21 @@ impl AppState {
         if !self.settles() {
             return;
         }
+        // A run set up plays its measurement as this app borrowed it: its level and outputs
+        // are this app's until stored with the measurement when it fires.
+        if self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some() {
+            return;
+        }
         let lease = &self.rig.due.lease;
         let newest = lease
             .newest
             .as_ref()
             .filter(|g| lease.run_until.is_none_or(|r| g.rev > r))
             .and_then(gen_mirror::live)
-            .and_then(gen_mirror::Mirrored::of);
-        // A run's sweep is known only to the run, which plays the signal this app set up.
-        let plan = self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some();
-        let newest = newest.and_then(|m| {
-            let (signal, band) = m
-                .signal
-                .or(plan.then_some((self.rig.stimulus.signal, None)))?;
+            .and_then(|s| gen_mirror::Mirrored::of(s, self.daemon()));
+        // A measurement's run never becomes the generator's own settings.
+        let newest = newest.filter(|m| !m.run).and_then(|m| {
+            let (signal, band) = m.signal?;
             Some(GeneratorSettings {
                 signal,
                 level: m.level,
@@ -213,25 +237,12 @@ impl AppState {
         }
     }
 
-    /// `m` as the live settings: under a sweep or dynamics run set up, the run's borrowed
-    /// settings, the generator's own never touched; otherwise the generator's own, kept for
-    /// the rig's next run since the daemon took them.
-    ///
-    /// A run's settings never become the generator's own: with no plan, a sweep is not
-    /// taken, nor a carrier armed for a dynamics run whose set-up has ended (the generator's
-    /// own follow from the change sent when it ended, newer by revision).
+    /// `m` as the live settings: the generator's own, kept for the rig's next run since
+    /// the daemon took them.
     fn take_settings(&mut self, m: &GeneratorSettings) {
-        let plan = self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some();
-        if !plan && matches!(m.signal, Signal::Ess { .. }) {
-            return;
-        }
         let s = &mut self.rig.stimulus;
         s.level = m.level;
         s.outputs.clone_from(&m.outputs);
-        if plan {
-            s.signal = m.signal;
-            return;
-        }
         if m.signal != self.generator_signal() {
             let s = &mut self.rig.stimulus;
             match m.signal {
@@ -249,8 +260,6 @@ impl AppState {
                     s.generator = SignalKind::Sine;
                     s.sine = SineSetting { freq, on_bin };
                 }
-                // Never reached: a sweep without its plan is not taken (above).
-                Signal::Ess { .. } => {}
             }
             self.sync_generator_signal();
         }

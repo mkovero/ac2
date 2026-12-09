@@ -489,7 +489,7 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
     };
     let (signal, second) = match i.plays {
         Plays::Generator { signal, band } => {
-            let kind = SignalKind::of_signal(&signal).unwrap_or_default();
+            let kind = SignalKind::of_signal(&signal);
             let sig = field(
                 kind.menu_name().to_owned(),
                 &keyed_tip(tip(SIGNAL_TIP), i.signal_key, held),
@@ -527,16 +527,6 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
                         free_signal,
                         i.typing,
                         BarField::Band,
-                    ),
-                )),
-                Signal::Ess { sweep } => Some((
-                    Second::Sweep,
-                    field(
-                        sweep_text(&sweep, 1),
-                        SWEEP_TIP,
-                        false,
-                        None,
-                        BarField::Level,
                     ),
                 )),
             };

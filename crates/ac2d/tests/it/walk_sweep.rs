@@ -143,7 +143,7 @@ fn slow_a_two_mic_sweep_walk_captures_each_step_with_one_run() {
 
     // A run stopped while it plays leaves the points pending, and the walk where it was;
     // while it plays the walk does not move.
-    arm(&mut c, token);
+    arm(&mut c, token, meas);
     let r = start(&mut c, token, meas);
     let e = c
         .call(Command::WalkGoto(WalkGotoArgs {
@@ -175,7 +175,7 @@ fn slow_a_two_mic_sweep_walk_captures_each_step_with_one_run() {
         let before = walk(&mut c);
         assert_eq!(before.step, Some(step));
         let at = standing(&before);
-        arm(&mut c, token);
+        arm(&mut c, token, meas);
         let r = start(&mut c, token, meas);
         let inputs: Vec<u16> = at.iter().map(|(_, m)| m.input).collect();
         assert_eq!(r.measurement_inputs, inputs, "the standing mics");

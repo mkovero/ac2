@@ -259,7 +259,6 @@ pub(crate) fn signal(s: pm::Signal) -> Option<core::generator::Signal> {
             period: usize::try_from(period.0).ok()?,
         },
         pm::Signal::Sine { freq, .. } => S::Sine { freq_hz: freq.0 },
-        pm::Signal::Ess { sweep } => S::Ess(ess(sweep)),
     })
 }
 

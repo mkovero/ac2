@@ -511,19 +511,12 @@ fn the_stage_view_opens_nothing_of_the_generator() {
 /// measurement; until its sweep run is known, a plain "Sweep" with its level and outputs.
 #[test]
 fn another_clients_sweep_shows_its_own_sweep_or_none() {
-    use ac2_proto::model::{EssSpec, GeneratorSettings, SweepRun, SweepStatus};
+    use ac2_proto::model::{EssSpec, SweepRun, SweepStatus};
     let mut t = T::new();
     super::sweep::sweep_once(&mut t);
     let theirs = |s: &mut State| {
         s.generator.set_owner(Some(ClientId("c2".into())));
-        s.generator.set_settings(Some(GeneratorSettings {
-            signal: Signal::Ess {
-                sweep: EssSpec::with_fades(Hz(100.0), Hz(10_000.0), Seconds(1.0)),
-            },
-            level: Dbfs(-30.0),
-            band: None,
-            outputs: vec![1],
-        }));
+        s.generator.set_run(MeasId(77), Dbfs(-30.0), &[1]);
         s.generator.set_armed(true);
         s.generator.set_firing(true);
     };

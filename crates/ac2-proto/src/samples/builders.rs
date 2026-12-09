@@ -86,6 +86,13 @@ pub(super) fn settings() -> GeneratorSettings {
     }
 }
 
+/// [`settings`] as a spec, its second output trimmed.
+pub(super) fn spec() -> StimSpec {
+    let mut s = StimSpec::of(&settings());
+    s.routes[1].trim = Db(-22.0);
+    s
+}
+
 pub(super) fn sweep() -> EssSpec {
     EssSpec {
         start: Hz(20.0),

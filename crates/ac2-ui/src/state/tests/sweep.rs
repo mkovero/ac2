@@ -129,8 +129,13 @@ fn sweep_from_the_dialog_to_the_distortion_pane() {
     let settings = r
         .iter()
         .find_map(|x| match x {
-            Request::StimArm { settings, force } => {
+            Request::StimArm {
+                settings,
+                meas,
+                force,
+            } => {
                 assert!(!force);
+                assert_eq!(*meas, Some(MeasId(5)), "the sweep's own generator");
                 Some(settings.clone())
             }
             _ => None,
@@ -138,7 +143,6 @@ fn sweep_from_the_dialog_to_the_distortion_pane() {
         .unwrap_or_else(|| panic!("no arm: {r:?}"));
     assert_eq!(settings.level, Dbfs(-50.0));
     assert_eq!(settings.outputs, vec![0]);
-    assert!(matches!(settings.signal, Signal::Ess { sweep } if sweep.start == Hz(20.0)));
     assert_eq!(t.st.overlay, Overlay::None);
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     let bar = t.st.stim_bar();
@@ -437,11 +441,14 @@ fn space_on_the_sweep_view_during_a_stop_waits_for_it() {
     let settings = r
         .iter()
         .find_map(|x| match x {
-            Request::StimArm { settings, .. } => Some(settings.clone()),
+            Request::StimArm {
+                settings,
+                meas: Some(_),
+                ..
+            } => Some(settings.clone()),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no arm once stopped: {r:?}"));
-    assert!(matches!(settings.signal, Signal::Ess { .. }));
     assert_eq!(settings.level, Dbfs(-50.0));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Arming);
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
@@ -628,13 +635,18 @@ fn space_on_the_sweep_view_re_sweeps_with_the_same_parameters() {
     let r = t.key("Space");
     assert_eq!(t.st.overlay, Overlay::None, "no dialog");
     let settings = match r.as_slice() {
-        [Request::StimArm { settings, force }] => {
+        [
+            Request::StimArm {
+                settings,
+                meas: Some(_),
+                force,
+            },
+        ] => {
             assert!(!force);
             settings.clone()
         }
         other => panic!("{other:?}"),
     };
-    assert!(matches!(settings.signal, Signal::Ess { sweep } if sweep == first.sweep));
     assert_eq!(settings.level, Dbfs(-50.0));
     assert_eq!(settings.outputs, first.outputs);
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
@@ -688,10 +700,8 @@ fn space_on_the_sweep_view_re_sweeps_with_the_same_parameters() {
     );
     let r = t.key("Space");
     assert!(
-        r.iter().any(|x| matches!(
-            x,
-            Request::StimArm { settings, .. } if matches!(settings.signal, Signal::Ess { .. })
-        )),
+        r.iter()
+            .any(|x| matches!(x, Request::StimArm { meas: Some(_), .. })),
         "{r:?}"
     );
 }
@@ -762,10 +772,8 @@ fn space_on_the_live_views_drives_the_generator() {
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     let r = t.key("Space");
     assert!(
-        r.iter().any(|x| matches!(
-            x,
-            Request::StimArm { settings, .. } if matches!(settings.signal, Signal::Ess { .. })
-        )),
+        r.iter()
+            .any(|x| matches!(x, Request::StimArm { meas: Some(_), .. })),
         "{r:?}"
     );
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));

@@ -5,7 +5,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
-use ac2_proto::{GenCeilingArgs, GenSettingsArgs};
+use ac2_proto::GenCeilingArgs;
 
 use ac2_proto::Command;
 use ac2_proto::model::{Availability, BackendKind};
@@ -195,9 +195,7 @@ fn chosen_outputs_reach_playback_and_connections_survive_routing() {
         !rec.linked("ac2:out_2", &phys(1)),
         "never an output not chosen"
     );
-    c.generator(Command::GenFire {
-        lease_token: l.lease_token,
-    });
+    c.fire_ok(l.lease_token);
     let p = rec.peaks(Duration::from_millis(400));
     assert!(
         p[0] > 0.03 && p[1] == 0.0,
@@ -205,10 +203,7 @@ fn chosen_outputs_reach_playback_and_connections_survive_routing() {
     );
 
     // Re-route: the daemon moves its own connection; the recorder's stay.
-    c.generator(Command::GenSettings(GenSettingsArgs {
-        lease_token: l.lease_token,
-        settings: tone(vec![1]),
-    }));
+    c.set_ok(l.lease_token, tone(vec![1]));
     std::thread::sleep(Duration::from_millis(100));
     assert!(!rec.linked("ac2:out_1", &phys(0)));
     assert!(rec.linked("ac2:out_2", &phys(1)));

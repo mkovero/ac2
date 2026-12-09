@@ -2,7 +2,7 @@
 //! its way, a stop's reply ahead of the mirror, a late refusal after a disarm already said,
 //! and a sweep run sent again before its stored settings are mirrored.
 
-use super::stim_live::{at, bar, daemon_holds, levels, live_pink, refused, stim, sweep_live};
+use super::stim_live::{at, bar, levels, live_pink, refused, stim, sweep_live};
 use super::*;
 use ac2_proto::samples::OneGen;
 
@@ -78,10 +78,7 @@ fn a_late_not_armed_after_a_disarm_says_nothing_more() {
 #[test]
 fn a_sweep_run_sent_again_goes_on_the_stored_edit_rev() {
     let mut t = sweep_live();
-    assert_eq!(levels(&bar(&mut t, BarMsg::Level(-1))), [-51.0]);
-    stim(&mut t, StimEvent::Set(taken()));
-    let g = at(&t, -51.0);
-    daemon_holds(&mut t, false, g);
+    assert!(levels(&bar(&mut t, BarMsg::Level(-1))).is_empty());
     t.key("Enter");
     let meas = t.st.rig.sweep.plan.as_ref().expect("a plan").meas;
     stim(

@@ -559,6 +559,18 @@ impl Cli {
         })
     }
 
+    /// A lease acquired and measurement `meas`'s generator armed under it.
+    pub fn armed_meas_lease(&self, meas: ac2_proto::units::MeasId) -> R<ac2_client::StimulusLease> {
+        self.rt.block_on(async {
+            let lease = self
+                .c
+                .acquire_lease(false, ac2_client::OnDrop::StopAndRelease)
+                .await?;
+            lease.arm_meas(meas).await?;
+            Ok(lease)
+        })
+    }
+
     /// `f` run to its end on this client's runtime (a lease's own calls).
     pub fn block_on<F: std::future::Future>(&self, f: F) -> F::Output {
         self.rt.block_on(f)

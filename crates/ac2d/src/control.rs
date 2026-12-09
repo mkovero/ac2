@@ -20,8 +20,8 @@ use ac2_core::sweep::{SweepAnalysis, SweepError, SweepSpec};
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::grid::{GridDef, GridId};
 use ac2_proto::model::{
-    CalState, GenAction, GeneratorSettings, MeasKind, Measurement, MicState, SweepConfig,
-    SweepFailure, SweepRun, SweepStatus, TraceKind, TraceMeta, TraceSource,
+    CalState, GenAction, MeasKind, Measurement, MicState, SweepConfig, SweepFailure, SweepRun,
+    SweepStatus, TraceKind, TraceMeta, TraceSource,
 };
 use ac2_proto::units::{
     DaemonIncarnation, LeaseToken, MeasId, RequestId, Rev, Seconds, StreamEpoch, SweepId, WallNs,
@@ -56,6 +56,7 @@ mod execute;
 mod file_jobs;
 mod file_ops;
 mod files;
+mod gen_arm;
 mod gen_model;
 mod generator;
 mod ids;

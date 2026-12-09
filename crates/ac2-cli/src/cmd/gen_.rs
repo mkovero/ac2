@@ -154,7 +154,6 @@ fn signal_text(s: &GeneratorSettings) -> String {
         // To the hundredth of a hertz, as the app's top bar and the harmonics plate print
         // it: a sine on an FFT bin is told from the round number beside it.
         Signal::Sine { freq, .. } => format!("sine {}", ac2_scene::format::freq_exact(freq.0)),
-        Signal::Ess { .. } => "sweep".to_owned(),
     };
     format!(
         "{sig} at {} on out {}",

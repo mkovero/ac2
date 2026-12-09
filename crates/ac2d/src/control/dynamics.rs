@@ -2,7 +2,7 @@
 //! is one dynamics trace the measurement owns, holding every measured input.
 //!
 //! A run plays under the stimulus lease as a sweep does: the caller holds the lease and has
-//! armed the generator. The job is attached to the capture fan-out before the programme is
+//! armed the measurement's generator. The job is attached to the capture fan-out before the programme is
 //! handed to the output, so it hears the linearity check from its start. The job analyses
 //! as the audio arrives and publishes the rests it finds recovered to the programme source;
 //! once the last rest is in, the output is silenced, the generator disarmed, and the trace
@@ -16,7 +16,6 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::validate::stale_meas;
 use ac2_audio::Slot;
 use ac2_core::dynamics::{
     self as core, DynamicsResult, Onset, Phase, Programme, ProgrammeConfig, Release,
@@ -24,16 +23,16 @@ use ac2_core::dynamics::{
 use ac2_proto::model::{
     DynamicsData, DynamicsEdges, DynamicsFailure, DynamicsHarmonics, DynamicsInfo, DynamicsInput,
     DynamicsLevel, DynamicsOnset, DynamicsOvershoot, DynamicsPhase, DynamicsRow, DynamicsRun,
-    DynamicsStatus, DynamicsStep, DynamicsThump, DynamicsTime, DynamicsWindows, Signal, TraceOwner,
+    DynamicsStatus, DynamicsStep, DynamicsThump, DynamicsTime, DynamicsWindows, TraceOwner,
 };
-use ac2_proto::units::{Db, Dbfs, DynamicsId, Hz, MeasId, Rev, TraceId};
+use ac2_proto::units::{Db, Dbfs, DynamicsId, Hz, MeasId, TraceId};
 use ac2_traces::meta;
 
+use super::gen_model::Plays;
 use super::{
     CalState, Change, Control, CoreBandLimit, CoreGenerator, CoreSignal, CoreSource, GenAction,
-    GeneratorConfig, GeneratorSettings, LeaseToken, MeasKind, ProtoError, ReplyBody, Seconds,
-    StreamEpoch, TraceKind, TraceMeta, TraceSource, WallNs, block_index, dbfs_to_rms, gen_err,
-    jobs,
+    GeneratorConfig, LeaseToken, MeasKind, ProtoError, ReplyBody, Seconds, StreamEpoch, TraceKind,
+    TraceMeta, TraceSource, WallNs, block_index, dbfs_to_rms, gen_err, jobs,
 };
 use crate::jobs::JobHandle;
 use crate::route::Peer;
@@ -70,16 +69,12 @@ impl Control {
         client: &Peer,
         token: LeaseToken,
         meas: MeasId,
-        base: Rev,
         name: Option<String>,
         rests_from: Option<TraceId>,
     ) -> Result<ReplyBody, ProtoError> {
         self.check_lease(Instant::now());
         self.lease_check(client, token)?;
         let m = self.meas(meas)?;
-        if m.edit_rev != base {
-            return Err(stale_meas(meas, m.edit_rev));
-        }
         let MeasKind::Dynamics { config } = &m.config.kind else {
             return Err(invalid(format!(
                 "{} is not a dynamics measurement",
@@ -102,15 +97,7 @@ impl Control {
                 "a loopback detection is playing its burst; run once it is done",
             ));
         }
-        let g = &self.generator;
-        if g.firing {
-            return Err(refused("the stimulus is firing: stop it before running"));
-        }
-        if !g.armed {
-            return Err(super::generator::run_not_armed(
-                "arm the stimulus first (gen.arm): a dynamics run fires like any stimulus",
-            ));
-        }
+        self.check_run_armed(meas, "dynamics run")?;
         let replay = match rests_from {
             None => None,
             Some(t) => {
@@ -173,6 +160,7 @@ impl Control {
                 )));
             }
         }
+        self.check_loopback_claimed(&req.outputs, req.reference_input)?;
         let programme = Arc::new(programme);
         let release = Release::new();
         let generator = CoreGenerator::new(&GeneratorConfig {
@@ -226,7 +214,7 @@ impl Control {
             return Err(refused("no open stream to play into"));
         };
         let play = (|| {
-            rt.set_routes(&req.outputs)?;
+            rt.set_routes(&Plays::run_routes(&req.outputs))?;
             let level = crate::stimulus::fixed_level(top, generator.crest_factor());
             let generation = rt
                 .gen_handle
@@ -258,17 +246,11 @@ impl Control {
         let carrier = Hz(programme.carrier_hz());
         let mut g = self.generator.clone();
         g.firing = true;
-        // The carrier at the highest level, the generator's level: what the output plays
-        // at its loudest.
-        g.settings = Some(GeneratorSettings {
-            // The programme's own carrier: never moved onto a bin.
-            signal: Signal::Sine {
-                freq: carrier,
-                on_bin: false,
-            },
+        // The highest level is the generator's: what the output plays at its loudest.
+        g.plays = Some(Plays::Run {
             level: Dbfs(top),
-            band: None,
             outputs: req.outputs.clone(),
+            carrier: Some(carrier),
         });
         self.audit(&mut g, GenAction::Fire, Some(client));
         self.commit_gen(g);

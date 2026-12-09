@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 121`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 122`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -198,9 +198,9 @@ from the store.
 | `stream.inputs` | `inputs: [InputSetup]` (upserted by channel), `pairs: [Pair]` (the whole list) | `inputs` (`inputs`: the whole setup, `pairs`) | |
 | `stream.outputs` | `outputs: [OutputSetup]` (upserted by channel; `label: nil` clears) | `outputs` (every label) | |
 | `gen.acquire` | `force: bool` | `lease` (`lease_token`, `expires_in_ms`, `lease: Rev`) | |
-| `gen.arm` | `lease_token`, `settings: GeneratorSettings` | `generator` | L |
-| `gen.fire` | `lease_token` | `generator` | L, armed |
-| `gen.settings` | `lease_token`, `settings: GeneratorSettings` | `generator` | L, armed |
+| `gen.arm` | `lease_token`, `what: ArmWhat` | `generator` | L, stream open |
+| `gen.fire` | `lease_token`, `gen: GenKey` | `generator` | L, `gen` armed |
+| `gen.settings` | `lease_token`, `gen: Rev` (the lease's id: its ad-hoc generator), `spec: StimSpec` | `generator` | L, armed |
 | `gen.refresh` | `lease_token` | `lease` | L |
 | `gen.release` | `lease_token` | `generator` | L |
 | `gen.stop` | `which: GenWhich` | `generator` | universal |
@@ -315,11 +315,28 @@ expiry and, while the generator fires, keeps the output gate open until that dea
 `delay.track` sets `delay.tracking` on a transfer measurement and tells its job.
 
 ```
-GeneratorSettings { signal: Signal, level: Dbfs, band: BandLimit | nil, outputs: [u16] }
-Signal = {type: "white"} | {type: "pink"} | {type: "periodic_pink", period: Samples}
-       | {type: "sine", freq: Hz, on_bin: bool} | {type: "ess", sweep: EssSpec}
+ArmWhat = {type: "meas", meas: MeasId} | {type: "adhoc", spec: StimSpec}
 BandLimit { highpass: Hz | nil, lowpass: Hz | nil, order: FilterOrder }
 ```
+
+`gen.arm` arms one generator, silent: `meas` arms what that measurement holds (a sweep's or
+dynamics measurement's run, else its stored `stimulus`; `refused` when it keeps none), keyed
+`meas`; `adhoc` arms `spec`, keyed by the lease (`adhoc`). Until generators per measurement,
+the daemon plays one generator: an arm fades out whatever was armed or firing, which ends
+disarmed. An arm is `refused` without an open stream; a spec with no routes, or a `trim`
+above 0 dB or not finite, is `invalid`. A run is checked at the arm as at its run: its level
+under the maximum, its outputs those of the stream, and, when its reference input is the
+loopback's input, the loopback's output among its outputs (`refused` with detail
+`loopback_not_claimed {output}`, since the reference would record silence). `gen.fire`
+names the armed generator it fires (`not_armed` for any other); a run's generator fires
+only by its run (`sweep.run` / `dynamics.run`), so `gen.fire` of it is `refused`.
+`gen.settings` changes the lease's own ad-hoc generator only; a measurement's generator
+follows its measurement: a `meas.update` of the measurement whose live generator is armed
+or firing plays the new stimulus as a `gen.settings` would (a level ramps in place, a
+signal or band restarts, an output change moves it), and is `refused` whole, the
+measurement unchanged, when the generator cannot play it; removing the stimulus, or
+deleting the measurement, stops and disarms it. An armed run takes the new run's level and
+outputs; a run playing keeps those it started with.
 
 The generator state names what plays (`generator.generators`) apart from what was asked:
 
@@ -337,12 +354,13 @@ LeaseInfo { lease: Rev, client: ClientId, local: bool }
 GenWhich  = {type: "all"} | {type: "gens", gens: [GenKey]}
 ```
 
-A `GenState` is listed only while armed or firing. Its `key` is the lease's own
-(`adhoc`, the lease's `Rev`) for everything armed under a lease, a sweep or dynamics run
-included; `meas` keys are reserved for generators a measurement owns. `kind` is `run`
-{`level`} while it plays a sweep (the run alone knows the sweep), else `live` with what
-it plays. A `Route`'s `trim` is the gain on that output relative to the level, never above
-0 dB; every route the daemon plays now is at 0 dB. `gen.stop{which: all}` stops every
+A `GenState` is listed only while armed or firing. Its `key` is `meas` for a measurement's
+generator (armed by `gen.arm{what: meas}`) and the lease's own (`adhoc`, the lease's `Rev`)
+for an ad-hoc spec. `kind` is `run` {`level`: a sweep's level, a dynamics run's loudest
+burst} for a sweep's or dynamics measurement's generator (its measurement says what the run
+plays), else `live`, whose `spec` is the ad-hoc spec, or nil for a measurement's (its
+`stimulus` says what it plays). A `Route`'s `trim` is the gain on that output relative to
+the level, never above 0 dB. `gen.stop{which: all}` stops every
 generator; `{gens}` stops only those named, so a stop naming a generator already gone
 never cuts what plays now.
 
@@ -380,9 +398,9 @@ anew); such a spectrum does not set the bin. `cant_tell`: no loopback drift yet
 `played` and `bin_lock` move the generator `rev`.
 
 Rules (Q6): each generator command does one thing and none can do another's: `gen.arm`
-arms with its settings and never emits (a firing generator fades out and stays armed);
-`gen.fire` carries no settings and plays what is armed; `gen.settings` replaces the settings
-of the armed or firing generator and keeps armed and firing exactly as the daemon holds them.
+arms what it names and never emits (a firing generator fades out); `gen.fire` carries no
+settings and plays the generator it names as armed; `gen.settings` replaces the spec of the
+armed or firing ad-hoc generator and keeps armed and firing exactly as the daemon holds them.
 `gen.fire` and `gen.settings` on a lease that is not armed (never armed, or disarmed by the
 daemon: a lowered max, a run that has played, a reopened stream) are `refused` with detail
 `not_armed`, so a settings change sent just after such a disarm can never arm or fire again.
@@ -2064,7 +2082,7 @@ the session. One runs at a time (runs, fits and maps share the worker).
 
 #### Sweep runs (`sweep.run`)
 
-Design: `docs/design/sweep-distortion.md`. `sweep.run {lease_token, meas, base, name}` runs the
+Design: `docs/design/sweep-distortion.md`. `sweep.run {lease_token, meas, name}` runs the
 sweep measurement `meas` (`MeasKind::Sweep`, `SweepConfig` above) with its settings:
 `sweep: EssSpec` {`start: Hz`, `end: Hz`, `duration`, `fade_in`, `fade_out`}, `tail`
 (silence recorded after each sweep: the room's decay and its noise, at most 20 s; nil or
@@ -2079,16 +2097,17 @@ higher by the window's length over the shared one, and a `post_roll` of at least
 longest window; it changes the recording, so it is a setting of the measurement). The emitted sweep keeps the rate but starts up to two
 octaves below `start` (a whole number of cycles per rate constant, at least 1 Hz) and fades
 in up to `start` in place of `fade_in`, so a path's switch-on transient lies below the
-analysed band; responses are reported from `start`. `fade_in` applies to a `gen` ESS and to
-a sweep run whose start cannot be extended lower (a start of about 1 Hz, the lowest emitted
-start); otherwise the onset fade is derived. `name` nil names the trace `Run <number>`.
-`base` is the measurement's `edit_rev` the client last saw: a measurement edited since (by
-anyone) is not what its maker saw, so the run is refused with `conflict` (`stale_meas`, as
-`meas.update`) and nothing plays.
+analysed band; responses are reported from `start`. `fade_in` applies to a sweep run whose
+start cannot be extended lower (a start of about 1 Hz, the lowest emitted
+start); otherwise the onset fade is derived. `name` nil names the trace `Run <number>`. The
+run plays the measurement as it is when it starts: an edit while its generator is armed is
+what plays.
 
-- Refused (`refused`) above the ceiling, or while the generator is not armed by the caller
-  (arm with `gen.arm` first: like firing, the run needs it), while it fires, while a
-  loopback detection or another sweep runs, or without an open stream. `invalid`: not a
+- Refused (`refused`) above the ceiling, or while the measurement's generator is not armed
+  by the caller (`not_armed`: arm it with `gen.arm{what: meas}` first, as any generator is
+  armed before it plays), while anything fires, while a loopback detection or another sweep
+  runs, or without an open stream; with detail `loopback_not_claimed` when the reference is
+  the loopback's input and the loopback's output is not among `outputs`. `invalid`: not a
   sweep measurement, inputs not captured, outputs not in the stream, sweep parameters the
   generator refuses at the stream's rate.
 - The daemon routes the generator to `outputs`, plays `repeats` synchronised sweeps each
@@ -2149,7 +2168,7 @@ anyone) is not what its maker saw, so the run is refused with `conflict` (`stale
 
 #### Dynamics runs (`dynamics.run`)
 
-Design: `docs/design/dynamics.md`. `dynamics.run {lease_token, meas, base, name, rests_from}` plays
+Design: `docs/design/dynamics.md`. `dynamics.run {lease_token, meas, name, rests_from}` plays
 the dynamics measurement `meas`'s programme, all in whole carrier periods: a linearity check
 (`pilot − 6 dB`, then `pilot`, 2 s each), then for each burst level (outer) and length (inner)
 a burst at that level followed by a rest at the pilot, then a 20 ms fade. The carrier is
@@ -2160,16 +2179,16 @@ A rest ends at the first onset point after the analysis has seen the processor r
 itself; with `rests_from` (a dynamics trace) the rests are those of that trace, replayed, so
 an A/B pair plays an identical programme. The generator's level is the highest burst level
 (crest factor √2), checked against the ceiling at every run. `name` nil names the trace
-`Run <number>`. `base` is the measurement's `edit_rev` the client last saw, refused with
-`conflict` (`stale_meas`) when it moved, as for `sweep.run`.
+`Run <number>`.
 
-- Refused (`refused`) above the ceiling, while the generator is not armed by the caller,
-  while it fires, while a loopback detection, a sweep or another dynamics run plays, or
-  without an open stream. `invalid`: not a dynamics measurement, inputs not captured,
+- Refused (`refused`) above the ceiling, while the measurement's generator is not armed by
+  the caller (`not_armed`), while anything fires, while a loopback detection, a sweep or
+  another dynamics run plays, or without an open stream; `loopback_not_claimed` as for a
+  sweep. `invalid`: not a dynamics measurement, inputs not captured,
   outputs not in the stream, a carrier the stream's rate cannot play (period below 12
   samples), `rests_from` not a dynamics trace or with another step count.
-- While it plays its generator is `firing`, `live` with `sine` {`freq`: the carrier
-  played, `on_bin`: false} at the highest level, and `gen.arm`, `gen.fire` and `gen.settings` are `refused`; stop, release, lease expiry
+- While it plays its generator is `firing`, `run` at the highest level (the measurement
+  names the carrier), and `gen.arm`, `gen.fire` and `gen.settings` are `refused`; stop, release, lease expiry
   and a closed stream abort it with the ordinary fade-out. When the last rest is in, the
   generator is disarmed (as after a sweep) and one trace of `kind: dynamics` is stored, owned
   by the measurement (source `dynamics` {`meas`, `meas_name`, `run`, `number` — the
@@ -2695,7 +2714,9 @@ exceeds the 4 MiB ctrl message limit, §3.1).
 saved_at} (§3.2 sessions), `mic_curve_file` {line, reason} and
 `cal_store` {path, reason} (§3.2 calibration), `sim` {reason} (§3.2 room simulation),
 `view_only` (with `refused`: the client is a viewer and the command is not one a viewer may
-send, §3.5).
+send, §3.5), `not_armed` (with `refused`: the generator a fire, settings change or run needs is
+not armed), `loopback_not_claimed` {output} (with `refused`: a run whose reference is the
+loopback's input does not play on the loopback's `output`).
 
 ### 3.5 Roles
 

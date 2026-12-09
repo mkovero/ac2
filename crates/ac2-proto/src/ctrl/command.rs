@@ -30,10 +30,10 @@ use serde::{Deserialize, Serialize};
 use crate::grid::GridId;
 use crate::model::{
     ArtnetTarget, AverageMethod, BackendKind, Ballistic, CalRef, ClientRole, ColourFamily,
-    CorrelationWindow, DelayReference, DeviceId, DmxLevel, ExportFormat, GenWhich, InputSetup,
-    MeasConfig, MicCurveId, NetBind, OscMessage, OutputSetup, OwnedTraces, Pair, PaneLayout,
-    PlanSpec, PreviewInput, RecordRequest, RecordingRef, ReplayPace, RigPeer, SacnTarget,
-    SessionRef, SplLogWhich, StreamConfig, TraceEdit,
+    CorrelationWindow, DelayReference, DeviceId, DmxLevel, ExportFormat, GenKey, GenWhich,
+    InputSetup, MeasConfig, MicCurveId, NetBind, OscMessage, OutputSetup, OwnedTraces, Pair,
+    PaneLayout, PlanSpec, PreviewInput, RecordRequest, RecordingRef, ReplayPace, RigPeer,
+    SacnTarget, SessionRef, SplLogWhich, StreamConfig, TraceEdit,
 };
 use crate::units::{
     Blob, Db, DbSpl, Dbfs, Dbtp, Hz, LeaseToken, Lufs, MeasId, Rev, RigId, Seconds, TraceId,
@@ -150,14 +150,19 @@ pub enum Command {
     /// Arm ([`GenArmArgs`]).
     #[serde(rename = "gen.arm")]
     GenArm(GenArmArgs),
-    /// Fire the armed generator with the settings it holds: carries none, so a fire can
-    /// never play anything but what was armed. `refused` unless armed. Refreshes the lease.
+    /// Fire the armed live generator `gen` with what it holds: carries nothing to play, so
+    /// a fire can never play anything but what was armed. `refused` (detail `not_armed`)
+    /// unless `gen` is armed; `refused` on a run's generator, which `sweep.run` /
+    /// `dynamics.run` fire, and while a loopback detection's burst plays. Refreshes the
+    /// lease.
     #[serde(rename = "gen.fire")]
     GenFire {
         /// Lease.
         lease_token: LeaseToken,
+        /// The generator.
+        r#gen: GenKey,
     },
-    /// Change the armed or firing generator's settings ([`GenSettingsArgs`]).
+    /// Change the armed or firing ad-hoc generator's spec ([`GenSettingsArgs`]).
     #[serde(rename = "gen.settings")]
     GenSettings(GenSettingsArgs),
     /// Refresh the lease.

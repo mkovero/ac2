@@ -3,9 +3,9 @@
 //! table and envelopes in the pane, and a second run replaying the first's rests.
 
 use super::harness::{Driver, R, measuring};
-use ac2_proto::model::{MeasKind, Signal, TraceKind};
+use ac2_proto::model::{GenKey, GenKind, MeasKind, TraceKind};
 use ac2_proto::samples::OneGen;
-use ac2_proto::units::{Dbfs, Hz, MeasId};
+use ac2_proto::units::{Dbfs, MeasId};
 use ac2_scene::dynamics::DynamicsView;
 use ac2_scene::theme::Theme;
 use ac2_ui::forms::{FieldId, FormKind};
@@ -94,15 +94,13 @@ fn run(d: &mut Driver, rests_from_first: bool) -> R {
     d.until("armed with the carrier", |s| {
         s.rig.stimulus.phase == StimPhase::Armed
             && s.daemon().is_some_and(|x| {
-                x.generator.armed()
-                    && x.generator.settings().is_some_and(|g| {
-                        g.signal
-                            == Signal::Sine {
-                                freq: Hz(1000.0),
-                                on_bin: false,
-                            }
-                            && g.level == Dbfs(-20.0)
-                    })
+                // The run's generator states its loudest burst; the carrier is in the
+                // measurement it plays.
+                x.generator.generators.iter().any(|g| {
+                    g.armed
+                        && matches!(g.key, GenKey::Meas { .. })
+                        && g.kind == GenKind::Run { level: Dbfs(-20.0) }
+                })
             })
     })?;
     d.key("Enter");

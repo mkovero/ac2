@@ -751,3 +751,65 @@ fn spare_inputs_open_after_the_physical_ones_and_are_metered() {
     );
     assert!(l.rms[2] < -90.0, "a spare input is silent: {}", l.rms[2]);
 }
+
+/// An arm cuts a loopback detection's burst (the last command wins, and the burst never
+/// shares an output with a generator); the detection is refused as cut and the armed
+/// generator then fires.
+#[test]
+fn an_arm_cuts_a_detection_burst() {
+    let h = start(Arc::new(named_rig(FakeDrive::Thread(Pace::Realtime), 0.0)));
+    let (mut c, s) = connect(&h, &[b"evt"]);
+    c.ok(Command::StreamOpen {
+        config: stream(true),
+    });
+    let token = c.acquire();
+    let detect = c.next_id();
+    c.send(&ac2_proto::Request::new(
+        detect,
+        Command::StreamDetectLoopback {
+            lease_token: token,
+            backend: BackendKind::Fake,
+            input_device: fake_dev(),
+            output_device: fake_dev(),
+            output: 0,
+            level: Dbfs(-30.0),
+        },
+    ));
+    let sounding =
+        |e: &ac2_proto::Event| matches!(&e.change, ac2_proto::Change::Generator(g) if g.detecting);
+    assert!(
+        s.event(Duration::from_secs(5), sounding).is_some(),
+        "the burst"
+    );
+    let arm = c.next_id();
+    c.send(&ac2_proto::Request::new(
+        arm,
+        arm_cmd(
+            token,
+            GeneratorSettings {
+                signal: Signal::Pink,
+                level: Dbfs(-30.0),
+                band: None,
+                outputs: vec![0],
+            },
+        ),
+    ));
+    let mut detected = None;
+    let mut armed = None;
+    while detected.is_none() || armed.is_none() {
+        let r = c.recv(Duration::from_secs(10)).expect("a reply");
+        if r.id == detect {
+            detected = Some(r.result);
+        } else if r.id == arm {
+            armed = Some(r.result);
+        }
+    }
+    assert!(armed.unwrap().is_ok());
+    let e = detected.unwrap().expect_err("cut");
+    assert!(e.msg.contains("cut"), "{e:?}");
+    let g = c.fire_ok(token);
+    assert!(g.firing() && !g.detecting, "{g:?}");
+    c.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
+}

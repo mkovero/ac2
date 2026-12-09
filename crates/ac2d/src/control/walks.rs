@@ -574,7 +574,7 @@ impl Control {
                         kind: MeasKind::Math { config },
                         ..m.config.clone()
                     };
-                    self.meas_update(id, m.edit_rev, next)?;
+                    self.meas_update(None, id, m.edit_rev, next)?;
                 }
             }
         }

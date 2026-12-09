@@ -1,6 +1,6 @@
 [
  {
-  "v": 121,
+  "v": 122,
   "id": 0,
   "cmd": {
    "op": "hello",
@@ -10,7 +10,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 2,
   "cmd": {
    "op": "stream.open",
@@ -52,7 +52,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 6,
   "cmd": {
    "op": "gen.arm",
@@ -60,39 +60,55 @@
     "lease_token": {
      "$bin": "0123456789abcdeffedcba9876543210"
     },
-    "settings": {
-     "signal": {
-      "type": "periodic_pink",
-      "period": 131072
-     },
-     "level": -20.0,
-     "band": {
-      "highpass": 30.0,
-      "lowpass": null,
-      "order": "fourth"
-     },
-     "outputs": [
-      0,
-      1
-     ]
+    "what": {
+     "type": "adhoc",
+     "spec": {
+      "signal": {
+       "type": "noise",
+       "colour": {
+        "type": "periodic_pink",
+        "period": 131072
+       },
+       "band": {
+        "highpass": 30.0,
+        "lowpass": null,
+        "order": "fourth"
+       },
+       "level": -20.0
+      },
+      "routes": [
+       {
+        "output": 0,
+        "trim": 0.0
+       },
+       {
+        "output": 1,
+        "trim": -22.0
+       }
+      ]
+     }
     }
    }
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 7,
   "cmd": {
    "op": "gen.fire",
    "args": {
     "lease_token": {
      "$bin": "0123456789abcdeffedcba9876543210"
+    },
+    "gen": {
+     "type": "meas",
+     "meas": 7
     }
    }
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 8,
   "cmd": {
    "op": "gen.settings",
@@ -100,27 +116,37 @@
     "lease_token": {
      "$bin": "0123456789abcdeffedcba9876543210"
     },
-    "settings": {
+    "gen": 40,
+    "spec": {
      "signal": {
-      "type": "periodic_pink",
-      "period": 131072
+      "type": "noise",
+      "colour": {
+       "type": "periodic_pink",
+       "period": 131072
+      },
+      "band": {
+       "highpass": 30.0,
+       "lowpass": null,
+       "order": "fourth"
+      },
+      "level": -20.0
      },
-     "level": -20.0,
-     "band": {
-      "highpass": 30.0,
-      "lowpass": null,
-      "order": "fourth"
-     },
-     "outputs": [
-      0,
-      1
+     "routes": [
+      {
+       "output": 0,
+       "trim": 0.0
+      },
+      {
+       "output": 1,
+       "trim": -22.0
+      }
      ]
     }
    }
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 11,
   "cmd": {
    "op": "gen.stop",
@@ -142,7 +168,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 12,
   "cmd": {
    "op": "meas.create",
@@ -195,7 +221,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 18,
   "cmd": {
    "op": "delay.find",
@@ -209,7 +235,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 19,
   "cmd": {
    "op": "delay.insert",
@@ -223,7 +249,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 28,
   "cmd": {
    "op": "trace.import",
@@ -248,7 +274,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 31,
   "cmd": {
    "op": "cal.curve_import",
@@ -264,7 +290,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 33,
   "cmd": {
    "op": "spl.log_get",
@@ -277,7 +303,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 34,
   "cmd": {
    "op": "sweep.run",
@@ -286,13 +312,12 @@
      "$bin": "0123456789abcdeffedcba9876543210"
     },
     "meas": 7,
-    "base": 41,
     "name": "1083 sweep"
    }
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 41,
   "cmd": {
    "op": "stream.inputs",
@@ -365,7 +390,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 42,
   "cmd": {
    "op": "cal.delete",
@@ -379,7 +404,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 43,
   "cmd": {
    "op": "stream.preview",
@@ -411,14 +436,14 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 44,
   "cmd": {
    "op": "stream.preview_stop"
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 45,
   "cmd": {
    "op": "stream.detect_loopback",
@@ -435,7 +460,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 46,
   "cmd": {
    "op": "trace.mic_curve",
@@ -449,7 +474,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 48,
   "cmd": {
    "op": "cal.curve_delete",
@@ -462,7 +487,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 49,
   "cmd": {
    "op": "spl.log_new",
@@ -472,7 +497,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 50,
   "cmd": {
    "op": "cal.spl_electrical",
@@ -493,7 +518,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 51,
   "cmd": {
    "op": "spl.history_get",
@@ -509,7 +534,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 52,
   "cmd": {
    "op": "delay.nudge",
@@ -520,7 +545,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 53,
   "cmd": {
    "op": "rec.start",
@@ -538,14 +563,14 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 55,
   "cmd": {
    "op": "rec.list"
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 56,
   "cmd": {
    "op": "stream.replay",
@@ -559,7 +584,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 57,
   "cmd": {
    "op": "gen.ceiling",
@@ -570,7 +595,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 58,
   "cmd": {
    "op": "stream.outputs",
@@ -589,14 +614,14 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 59,
   "cmd": {
    "op": "server.info"
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 61,
   "cmd": {
    "op": "auth.revoke",
@@ -606,7 +631,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 62,
   "cmd": {
    "op": "auth.admit_rig",
@@ -618,7 +643,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 63,
   "cmd": {
    "op": "rig.pair",
@@ -633,14 +658,14 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 64,
   "cmd": {
    "op": "source.state"
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 65,
   "cmd": {
    "op": "spl.band_transfer",
@@ -691,7 +716,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 66,
   "cmd": {
    "op": "spl.band_log_get",
@@ -704,7 +729,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 67,
   "cmd": {
    "op": "meas.colour",
@@ -718,7 +743,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 68,
   "cmd": {
    "op": "file.new",
@@ -728,7 +753,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 72,
   "cmd": {
    "op": "file.upload_chunk",
@@ -742,7 +767,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 76,
   "cmd": {
    "op": "file.download_end",
@@ -753,7 +778,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 78,
   "cmd": {
    "op": "stream.control_panel",
@@ -764,7 +789,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 79,
   "cmd": {
    "op": "osc.target",
@@ -775,7 +800,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 80,
   "cmd": {
    "op": "osc.test",
@@ -794,7 +819,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 81,
   "cmd": {
    "op": "rig.monitor_at_start",
@@ -805,7 +830,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 82,
   "cmd": {
    "op": "artnet.target",
@@ -819,7 +844,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 83,
   "cmd": {
    "op": "artnet.test",
@@ -838,7 +863,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 84,
   "cmd": {
    "op": "artnet.fade",
@@ -849,7 +874,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 86,
   "cmd": {
    "op": "cal.line",
@@ -860,7 +885,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 116,
   "cmd": {
    "op": "sacn.target",
@@ -878,7 +903,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 89,
   "cmd": {
    "op": "levels.set",
@@ -893,7 +918,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 90,
   "cmd": {
    "op": "levels.reset",
@@ -906,14 +931,14 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 92,
   "cmd": {
    "op": "plan.list"
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 93,
   "cmd": {
    "op": "plan.delete",
@@ -923,7 +948,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 94,
   "cmd": {
    "op": "walk.new",
@@ -957,7 +982,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 96,
   "cmd": {
    "op": "walk.goto",
@@ -968,7 +993,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 97,
   "cmd": {
    "op": "walk.capture",
@@ -978,7 +1003,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 98,
   "cmd": {
    "op": "walk.skip",
@@ -989,7 +1014,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 99,
   "cmd": {
    "op": "walk.swap",
@@ -1003,7 +1028,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 100,
   "cmd": {
    "op": "walk.redo",
@@ -1014,7 +1039,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 102,
   "cmd": {
    "op": "sim.run",
@@ -1048,7 +1073,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 103,
   "cmd": {
    "op": "sim.fit",
@@ -1067,7 +1092,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 104,
   "cmd": {
    "op": "sim.map",
@@ -1086,14 +1111,14 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 105,
   "cmd": {
    "op": "sim.cancel"
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 106,
   "cmd": {
    "op": "server.network",
@@ -1108,7 +1133,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 107,
   "cmd": {
    "op": "dynamics.run",
@@ -1117,14 +1142,13 @@
      "$bin": "0123456789abcdeffedcba9876543210"
     },
     "meas": 12,
-    "base": 52,
     "name": null,
     "rests_from": 14
    }
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 108,
   "cmd": {
    "op": "dynamics.table",
@@ -1134,7 +1158,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 109,
   "cmd": {
    "op": "dynamics.envelope",
@@ -1146,7 +1170,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 110,
   "cmd": {
    "op": "rig.unpair",
@@ -1156,7 +1180,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 111,
   "cmd": {
    "op": "auth.revoke_rig",
@@ -1166,7 +1190,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 112,
   "cmd": {
    "op": "file.upload_abort",
@@ -1176,7 +1200,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 113,
   "cmd": {
    "op": "file.delete",
@@ -1186,7 +1210,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 114,
   "cmd": {
    "op": "file.rename",
@@ -1197,7 +1221,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 115,
   "cmd": {
    "op": "rec.delete",
@@ -1210,7 +1234,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 117,
   "cmd": {
    "op": "meas.polarity",
@@ -1221,7 +1245,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 118,
   "cmd": {
    "op": "meas.coherence_mask",
@@ -1232,7 +1256,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 119,
   "cmd": {
    "op": "meas.phase_reference",
@@ -1246,7 +1270,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 120,
   "cmd": {
    "op": "meas.visible",
@@ -1257,7 +1281,7 @@
   }
  },
  {
-  "v": 121,
+  "v": 122,
   "id": 121,
   "cmd": {
    "op": "rig.resume_stream_at_start",

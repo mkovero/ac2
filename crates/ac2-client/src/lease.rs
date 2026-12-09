@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use ac2_proto::model::{GenKey, GenWhich, Generator, GeneratorSettings, Lease};
-use ac2_proto::units::{LeaseToken, Rev};
+use ac2_proto::model::{ArmWhat, GenKey, GenWhich, Generator, Lease, StimSpec};
+use ac2_proto::units::{LeaseToken, MeasId, Rev};
 use ac2_proto::{Command, ErrorCode, ReplyBody};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -173,29 +173,51 @@ impl StimulusLease {
         expect_body!(op, r, ReplyBody::Generator(g) => g)
     }
 
-    /// `gen.arm`: armed with `settings`, silent (also refreshes the lease).
-    pub async fn arm(&self, settings: GeneratorSettings) -> Result<Generator, ClientError> {
+    /// `gen.arm` of this lease's own (ad-hoc) generator playing `spec`, silent (also
+    /// refreshes the lease).
+    pub async fn arm(&self, spec: impl Into<StimSpec>) -> Result<Generator, ClientError> {
+        self.arm_what(ArmWhat::Adhoc { spec: spec.into() }).await
+    }
+
+    /// `gen.arm` of measurement `meas`'s generator: its stored stimulus, or its run.
+    pub async fn arm_meas(&self, meas: MeasId) -> Result<Generator, ClientError> {
+        self.arm_what(ArmWhat::Meas { meas }).await
+    }
+
+    async fn arm_what(&self, what: ArmWhat) -> Result<Generator, ClientError> {
         let cmd = Command::GenArm(GenArmArgs {
             lease_token: self.token,
-            settings,
+            what,
         });
         self.generator_call("gen.arm", cmd).await
     }
 
-    /// `gen.fire`: the armed settings played (also refreshes the lease).
+    /// The key of this lease's own (ad-hoc) generator.
+    pub fn own_key(&self) -> GenKey {
+        GenKey::Adhoc { lease: self.id }
+    }
+
+    /// `gen.fire` of this lease's own generator (also refreshes the lease).
     pub async fn fire(&self) -> Result<Generator, ClientError> {
+        self.fire_gen(self.own_key()).await
+    }
+
+    /// `gen.fire` of the generator `key` (also refreshes the lease).
+    pub async fn fire_gen(&self, key: GenKey) -> Result<Generator, ClientError> {
         let cmd = Command::GenFire {
             lease_token: self.token,
+            r#gen: key,
         };
         self.generator_call("gen.fire", cmd).await
     }
 
-    /// `gen.settings`: new settings for the armed or firing generator, never arming or
-    /// firing it (also refreshes the lease).
-    pub async fn settings(&self, settings: GeneratorSettings) -> Result<Generator, ClientError> {
+    /// `gen.settings`: a new spec for this lease's own generator while armed or firing,
+    /// never arming or firing it (also refreshes the lease).
+    pub async fn settings(&self, spec: impl Into<StimSpec>) -> Result<Generator, ClientError> {
         let cmd = Command::GenSettings(GenSettingsArgs {
             lease_token: self.token,
-            settings,
+            r#gen: self.id,
+            spec: spec.into(),
         });
         self.generator_call("gen.settings", cmd).await
     }
@@ -204,7 +226,7 @@ impl StimulusLease {
     fn stop_own(&self) -> Command {
         Command::GenStop {
             which: GenWhich::Gens {
-                gens: vec![GenKey::Adhoc { lease: self.id }],
+                gens: vec![self.own_key()],
             },
         }
     }

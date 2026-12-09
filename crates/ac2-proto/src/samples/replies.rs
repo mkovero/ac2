@@ -454,5 +454,10 @@ pub fn replies() -> Vec<Result<ReplyBody, ProtoError>> {
             msg: "no trace 9".into(),
             detail: None,
         }),
+        Err(ProtoError {
+            code: ErrorCode::Refused,
+            msg: "the reference is the loopback's input: play on output 3 too".into(),
+            detail: Some(ErrorDetail::LoopbackNotClaimed { output: 2 }),
+        }),
     ]
 }

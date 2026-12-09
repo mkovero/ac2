@@ -642,7 +642,7 @@ impl AppState {
                 mine && gen_mirror::holder(n).map(|l| l.lease) == lease.map(|l| l.lease)
                     && n.rev > g.rev
             });
-            gen_mirror::live(newest.unwrap_or(g)).and_then(gen_mirror::Mirrored::of)
+            gen_mirror::live(newest.unwrap_or(g)).and_then(|s| gen_mirror::Mirrored::of(s, d))
         });
         let sweep_meas = st.sweep_meas().and_then(|m| match &m.config.kind {
             ac2_proto::model::MeasKind::Sweep { config } => Some((m.config.name.as_str(), config)),
@@ -668,12 +668,9 @@ impl AppState {
                 sweep: p.config.sweep,
                 repeats: p.config.repeats,
             };
-            // What will play: the daemon's once armed, else this app's own, which a level
-            // or outputs changed while armed have become (and the run takes over).
-            match mirrored {
-                Some(m) => (plays, m.level, m.outputs.clone()),
-                None => (plays, s.level, s.outputs.clone()),
-            }
+            // What will play: this app's own, which a level or outputs changed while armed
+            // have become, stored with the measurement when the run fires.
+            (plays, s.level, s.outputs.clone())
         } else if let Some(m) = &mirrored {
             // A run's sweep is known only from the sweep run playing it; without one the
             // bar names no measurement, since this app's own may not be the one playing.

@@ -25,6 +25,18 @@ KETUNKOLO_PEER = {
 }
 
 
+# samples::builders::spec(): periodic pink on outputs 1 and 2, the second trimmed.
+STIM_SPEC = {
+    "signal": {
+        "type": "noise",
+        "colour": {"type": "periodic_pink", "period": 131072},
+        "band": {"highpass": 30.0, "lowpass": None, "order": "fourth"},
+        "level": -20.0,
+    },
+    "routes": [{"output": 0, "trim": 0.0}, {"output": 1, "trim": -22.0}],
+}
+
+
 def req(idx, op, args=None):
     cmd = {"op": op}
     if args is not None:
@@ -661,30 +673,10 @@ def requests():
         req(
             6,
             "gen.arm",
-            {
-                "lease_token": TOKEN,
-                "settings": {
-                    "signal": {"type": "periodic_pink", "period": 131072},
-                    "level": -20.0,
-                    "band": {"highpass": 30.0, "lowpass": None, "order": "fourth"},
-                    "outputs": [0, 1],
-                },
-            },
+            {"lease_token": TOKEN, "what": {"type": "adhoc", "spec": STIM_SPEC}},
         ),
-        req(7, "gen.fire", {"lease_token": TOKEN}),
-        req(
-            8,
-            "gen.settings",
-            {
-                "lease_token": TOKEN,
-                "settings": {
-                    "signal": {"type": "periodic_pink", "period": 131072},
-                    "level": -20.0,
-                    "band": {"highpass": 30.0, "lowpass": None, "order": "fourth"},
-                    "outputs": [0, 1],
-                },
-            },
-        ),
+        req(7, "gen.fire", {"lease_token": TOKEN, "gen": {"type": "meas", "meas": 7}}),
+        req(8, "gen.settings", {"lease_token": TOKEN, "gen": 40, "spec": STIM_SPEC}),
         req(
             11,
             "gen.stop",
@@ -737,7 +729,7 @@ def requests():
         req(
             34,
             "sweep.run",
-            {"lease_token": TOKEN, "meas": 7, "base": 41, "name": "1083 sweep"},
+            {"lease_token": TOKEN, "meas": 7, "name": "1083 sweep"},
         ),
         req(41, "stream.inputs", INPUTS),
         req(
@@ -999,7 +991,7 @@ def requests():
         req(
             107,
             "dynamics.run",
-            {"lease_token": TOKEN, "meas": 12, "base": 52, "name": None, "rests_from": 14},
+            {"lease_token": TOKEN, "meas": 12, "name": None, "rests_from": 14},
         ),
         req(108, "dynamics.table", {"trace": 14}),
         req(109, "dynamics.envelope", {"trace": 14, "input": 4, "step": 0}),

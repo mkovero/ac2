@@ -289,7 +289,7 @@ impl Command {
     pub fn lease_token(&self) -> Option<LeaseToken> {
         match self {
             Self::GenArm(super::GenArmArgs { lease_token, .. })
-            | Self::GenFire { lease_token }
+            | Self::GenFire { lease_token, .. }
             | Self::GenSettings(super::GenSettingsArgs { lease_token, .. })
             | Self::GenRefresh { lease_token }
             | Self::GenRelease { lease_token }

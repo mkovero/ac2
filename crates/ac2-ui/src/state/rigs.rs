@@ -168,7 +168,7 @@ impl AppState {
                     // app is arming with.
                     level: g
                         .and_then(gen_mirror::live)
-                        .and_then(gen_mirror::Mirrored::of)
+                        .and_then(|s| gen_mirror::Mirrored::of(s, r.daemon()))
                         .map_or(r.stimulus.level, |m| m.level),
                     holder: g
                         .and_then(gen_mirror::holder)

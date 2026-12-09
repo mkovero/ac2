@@ -78,7 +78,7 @@ fn one_generator_under_its_lease_armed_then_firing() {
     assert_eq!(spec.settings(), sine(-20.0));
     assert!(!g.firing() && g.armed_or_firing());
 
-    let g = c.generator(Command::GenFire { lease_token: tok });
+    let g = c.fire_ok(tok);
     let s = g.gen_of(key).unwrap();
     assert!(s.armed && s.firing, "{s:?}");
     assert!(g.firing());

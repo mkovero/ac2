@@ -6,7 +6,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
-use ac2_proto::{GenCeilingArgs, GenSettingsArgs};
+use ac2_proto::GenCeilingArgs;
 
 use std::time::{Duration, Instant};
 
@@ -71,23 +71,9 @@ fn create(c: &mut Client, config: DynamicsConfig) -> MeasId {
     m.id
 }
 
-fn arm(c: &mut Client, token: LeaseToken) {
-    arm_at(c, token, Dbfs(-20.0));
-}
-
-fn arm_at(c: &mut Client, token: LeaseToken, level: Dbfs) {
-    c.arm(
-        token,
-        GeneratorSettings {
-            signal: Signal::Sine {
-                freq: Hz(1000.0),
-                on_bin: false,
-            },
-            level,
-            band: None,
-            outputs: vec![0],
-        },
-    );
+/// Dynamics measurement `meas`'s generator armed: its run is the one `dynamics.run` plays.
+fn arm(c: &mut Client, token: LeaseToken, meas: MeasId) {
+    c.arm_meas(token, meas);
 }
 
 /// Runs device time in 0.25 s steps, refreshing the lease, until the run has ended.
@@ -125,13 +111,11 @@ fn play(
     meas: MeasId,
     rests_from: Option<TraceId>,
 ) -> TraceId {
-    arm(c, token);
-    let base = c.edit_rev(meas);
+    arm(c, token, meas);
     let r = c
         .call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
             lease_token: token,
             meas,
-            base,
             name: None,
             rests_from,
         }))
@@ -179,12 +163,10 @@ fn slow_dynamics_run_stores_one_trace_that_exports_and_imports() {
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Invalid, "{}", e.msg);
     let meas = create(&mut c, config());
-    let base = c.edit_rev(meas);
     let e = c
         .call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
             lease_token: token,
             meas,
-            base,
             name: None,
             rests_from: None,
         }))
@@ -192,13 +174,11 @@ fn slow_dynamics_run_stores_one_trace_that_exports_and_imports() {
     assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);
     assert!(e.msg.contains("arm"), "{}", e.msg);
 
-    arm(&mut c, token);
-    let base = c.edit_rev(meas);
+    arm(&mut c, token, meas);
     let r = c
         .call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
             lease_token: token,
             meas,
-            base,
             name: None,
             rests_from: None,
         }))
@@ -222,10 +202,18 @@ fn slow_dynamics_run_stores_one_trace_that_exports_and_imports() {
     let st = c.state();
     assert!(st.generator.firing());
     let e = c
-        .call(Command::GenSettings(GenSettingsArgs {
-            lease_token: token,
-            settings: st.generator.settings().clone().unwrap(),
-        }))
+        .set(
+            token,
+            GeneratorSettings {
+                signal: Signal::Sine {
+                    freq: Hz(1000.0),
+                    on_bin: false,
+                },
+                level: Dbfs(-20.0),
+                band: None,
+                outputs: vec![0],
+            },
+        )
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);
 
@@ -360,12 +348,10 @@ fn slow_an_ended_run_leaves_its_measurement_free() {
     let mut d = driver(&backend);
     let token = c.acquire();
     let start = |c: &mut Client, meas: MeasId| {
-        arm(c, token);
-        let base = c.edit_rev(meas);
+        arm(c, token, meas);
         c.call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
             lease_token: token,
             meas,
-            base,
             name: None,
             rests_from: None,
         }))
@@ -443,11 +429,9 @@ fn a_programme_above_the_global_maximum_is_kept_and_refused_when_run() {
     });
     let token = c.acquire();
     let run = |c: &mut Client, meas| {
-        let base = c.edit_rev(meas);
         c.call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
             lease_token: token,
             meas,
-            base,
             name: None,
             rests_from: None,
         }))
@@ -462,10 +446,12 @@ fn a_programme_above_the_global_maximum_is_kept_and_refused_when_run() {
     c.update_ok(quiet, meas_config(loud));
     c.update_ok(quiet, meas_config(config()));
 
-    arm(&mut c, token);
-    let e = run(&mut c, meas).unwrap_err();
+    // Admitted at its loudest burst: above the maximum it is not even armed.
+    let e = c.call(arm_meas_cmd(token, meas)).unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);
     assert!(e.msg.contains("-6.0 dBFS"), "{}", e.msg);
+    let e = run(&mut c, meas).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);
 
     // Brought down below the quiet one's −20 dBFS: it is refused too.
     c.ok(Command::GenStop {
@@ -475,8 +461,7 @@ fn a_programme_above_the_global_maximum_is_kept_and_refused_when_run() {
         ceiling: Dbfs(-30.0),
         confirm_raise: false,
     }));
-    arm_at(&mut c, token, Dbfs(-40.0));
-    let e = run(&mut c, quiet).unwrap_err();
+    let e = c.call(arm_meas_cmd(token, quiet)).unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);
     assert!(e.msg.contains("-20.0 dBFS"), "{}", e.msg);
     assert!(e.msg.contains("-30.0 dBFS"), "{}", e.msg);
@@ -499,13 +484,11 @@ fn every_update_is_refused_while_its_run_plays() {
     });
     let token = c.acquire();
     let meas = create(&mut c, config());
-    arm(&mut c, token);
-    let base = c.edit_rev(meas);
+    arm(&mut c, token, meas);
     let r = c
         .call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
             lease_token: token,
             meas,
-            base,
             name: None,
             rests_from: None,
         }))

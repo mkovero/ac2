@@ -6,7 +6,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
-use ac2_proto::{GenCeilingArgs, GenSettingsArgs};
+use ac2_proto::GenCeilingArgs;
 
 use std::time::{Duration, Instant};
 
@@ -57,18 +57,6 @@ fn not_armed(e: &ProtoError) {
     );
 }
 
-#[track_caller]
-fn stale(e: &ProtoError, meas: MeasId, edit_rev: Rev) {
-    assert_eq!(
-        (e.code, &e.detail),
-        (
-            ErrorCode::Conflict,
-            &Some(ErrorDetail::StaleMeas { meas, edit_rev })
-        ),
-        "{e:?}"
-    );
-}
-
 /// The reply's generator is the one the state publishes, `rev` included, and its rev is
 /// above `before`.
 #[track_caller]
@@ -97,12 +85,7 @@ fn a_level_step_after_a_daemon_side_disarm_is_refused_and_stays_silent() {
         confirm_raise: false,
     }));
     assert!(!g.armed() && !g.firing(), "{g:?}");
-    let e = c
-        .call(Command::GenSettings(GenSettingsArgs {
-            lease_token: tok,
-            settings: sine(-35.0),
-        }))
-        .unwrap_err();
+    let e = c.set(tok, sine(-35.0)).unwrap_err();
     not_armed(&e);
     let g = c.state().generator;
     assert!(
@@ -112,7 +95,7 @@ fn a_level_step_after_a_daemon_side_disarm_is_refused_and_stays_silent() {
     // Disarmed, the generator is no longer published: the refused settings land nowhere.
     assert!(g.generators.is_empty(), "{g:?}");
     // A fire is refused the same way: only an explicit arm brings it back.
-    not_armed(&c.call(Command::GenFire { lease_token: tok }).unwrap_err());
+    not_armed(&c.fire(tok).unwrap_err());
     assert!(!c.state().generator.firing());
     shutdown_driving(h, backend.take_driver());
 }
@@ -123,37 +106,26 @@ fn a_level_step_after_a_daemon_side_disarm_is_refused_and_stays_silent() {
 fn fire_needs_arm_and_settings_keep_armed_and_firing() {
     let (h, backend, mut c) = start("gen-fire-settings", Duration::from_secs(60));
     let tok = c.acquire();
-    not_armed(&c.call(Command::GenFire { lease_token: tok }).unwrap_err());
-    let e = c
-        .call(Command::GenSettings(GenSettingsArgs {
-            lease_token: tok,
-            settings: sine(-30.0),
-        }))
-        .unwrap_err();
+    not_armed(&c.fire(tok).unwrap_err());
+    let e = c.set(tok, sine(-30.0)).unwrap_err();
     not_armed(&e);
     let g = c.state().generator;
     assert!(!g.armed() && !g.firing() && g.settings().is_none(), "{g:?}");
 
     let g = c.arm(tok, sine(-30.0));
     assert!(g.armed() && !g.firing(), "arming is silent: {g:?}");
-    let g = c.generator(Command::GenSettings(GenSettingsArgs {
-        lease_token: tok,
-        settings: sine(-25.0),
-    }));
+    let g = c.set_ok(tok, sine(-25.0));
     assert!(g.armed() && !g.firing(), "armed, still silent: {g:?}");
     assert_eq!(g.settings(), Some(sine(-25.0)));
 
-    let g = c.generator(Command::GenFire { lease_token: tok });
+    let g = c.fire_ok(tok);
     assert!(g.armed() && g.firing(), "{g:?}");
     assert_eq!(
         g.settings(),
         Some(sine(-25.0)),
         "fire plays the armed settings"
     );
-    let g = c.generator(Command::GenSettings(GenSettingsArgs {
-        lease_token: tok,
-        settings: sine(-22.0),
-    }));
+    let g = c.set_ok(tok, sine(-22.0));
     assert!(g.armed() && g.firing(), "still firing: {g:?}");
     assert_eq!(g.settings(), Some(sine(-22.0)));
     assert_eq!(c.state().generator, g);
@@ -183,12 +155,9 @@ fn generator_rev_moves_with_every_change_and_names_the_lease() {
 
     let g = c.arm(tok, sine(-30.0));
     rev = raised(&mut c, &g, rev);
-    let g = c.generator(Command::GenFire { lease_token: tok });
+    let g = c.fire_ok(tok);
     rev = raised(&mut c, &g, rev);
-    let g = c.generator(Command::GenSettings(GenSettingsArgs {
-        lease_token: tok,
-        settings: sine(-25.0),
-    }));
+    let g = c.set_ok(tok, sine(-25.0));
     rev = raised(&mut c, &g, rev);
     assert_eq!(
         g.lease_id(),
@@ -271,33 +240,30 @@ fn renamed(c: &mut Client, meas: MeasId, name: &str) {
     c.update_ok(meas, config);
 }
 
-/// A sweep run names the measurement edit it was asked on: after another edit it is refused
-/// as stale before anything plays, and runs on the current one.
+/// A sweep run plays its measurement's own generator: unarmed, or with another generator
+/// armed, it is refused as not armed before anything plays, and runs once its measurement
+/// is armed.
 #[test]
-fn a_sweep_run_on_a_stale_measurement_is_refused() {
-    let (h, backend, mut c) = start("gen-sweep-stale", Duration::from_secs(60));
+fn a_sweep_run_needs_its_measurement_armed() {
+    let (h, backend, mut c) = start("gen-sweep-armed", Duration::from_secs(60));
     let token = c.acquire();
     let meas = crate::sweep::create(&mut c, "sweep", crate::sweep::request(-20.0));
-    let run = |c: &mut Client, base: Rev| {
+    let run = |c: &mut Client| {
         c.call(Command::SweepRun(ac2_proto::SweepRunArgs {
             lease_token: token,
             meas,
-            base,
             name: None,
         }))
     };
     // Unarmed, the refusal is typed: a client takes it as its arm lost.
-    let base = c.edit_rev(meas);
-    not_armed(&run(&mut c, base).unwrap_err());
-    crate::sweep::arm(&mut c, token);
-    let seen = c.edit_rev(meas);
-    renamed(&mut c, meas, "sweep, renamed");
-    let now = c.edit_rev(meas);
-    assert_ne!(seen, now);
-    stale(&run(&mut c, seen).unwrap_err(), meas, now);
+    not_armed(&run(&mut c).unwrap_err());
+    c.arm(token, sine(-20.0));
+    not_armed(&run(&mut c).unwrap_err());
     nothing_played(&mut c);
-
-    let r = run(&mut c, now).unwrap().sweep();
+    // Renamed while armed, it still runs: the run plays the measurement as it is now.
+    crate::sweep::arm(&mut c, token, meas);
+    renamed(&mut c, meas, "sweep, renamed");
+    let r = run(&mut c).unwrap().sweep();
     assert_eq!(r.meas, meas);
     assert!(c.state().sweep.is_some());
     shutdown_driving(h, backend.take_driver());
@@ -305,8 +271,8 @@ fn a_sweep_run_on_a_stale_measurement_is_refused() {
 
 /// The same for a dynamics run.
 #[test]
-fn a_dynamics_run_on_a_stale_measurement_is_refused() {
-    let (h, backend, mut c) = start("gen-dynamics-stale", Duration::from_secs(60));
+fn a_dynamics_run_needs_its_measurement_armed() {
+    let (h, backend, mut c) = start("gen-dynamics-armed", Duration::from_secs(60));
     let token = c.acquire();
     let meas = c
         .measurement(Command::MeasCreate {
@@ -330,26 +296,21 @@ fn a_dynamics_run_on_a_stale_measurement_is_refused() {
             },
         })
         .id;
-    let run = |c: &mut Client, base: Rev| {
+    let run = |c: &mut Client| {
         c.call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
             lease_token: token,
             meas,
-            base,
             name: None,
             rests_from: None,
         }))
     };
-    let base = c.edit_rev(meas);
-    not_armed(&run(&mut c, base).unwrap_err());
+    not_armed(&run(&mut c).unwrap_err());
     c.arm(token, sine(-20.0));
-    let seen = c.edit_rev(meas);
-    renamed(&mut c, meas, "VCA, renamed");
-    let now = c.edit_rev(meas);
-    assert_ne!(seen, now);
-    stale(&run(&mut c, seen).unwrap_err(), meas, now);
+    not_armed(&run(&mut c).unwrap_err());
     nothing_played(&mut c);
-
-    let r = run(&mut c, now).unwrap().dynamics();
+    c.arm_meas(token, meas);
+    renamed(&mut c, meas, "VCA, renamed");
+    let r = run(&mut c).unwrap().dynamics();
     assert!(r.active(), "{:?}", r.status);
     assert!(c.state().dynamics.is_some());
     shutdown_driving(h, backend.take_driver());

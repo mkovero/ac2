@@ -161,6 +161,7 @@ impl Control {
     /// deleted with it. Everything is checked first, so a refusal changes nothing.
     pub(super) fn meas_delete(
         &mut self,
+        client: &crate::route::Peer,
         meas: MeasId,
         what: OwnedTraces,
     ) -> Result<ReplyBody, ProtoError> {
@@ -221,6 +222,8 @@ impl Control {
             }
         }
 
+        // Nothing is left for its generator to play.
+        self.stop_meas_gen(meas, Some(client));
         for id in &eq_maths {
             self.remove_meas(*id);
         }

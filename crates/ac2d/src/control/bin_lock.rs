@@ -110,8 +110,8 @@ impl Control {
     /// none otherwise. Every commit of the generator passes here, so the state never
     /// carries a played frequency the output does not.
     pub(super) fn with_lock(&self, g: &mut super::gen_model::Gen) {
-        let (played, locks) = match g.settings.as_ref().filter(|_| g.firing) {
-            Some(s) => resolve(self.store.state(), s, &self.out.lock_off),
+        let (played, locks) = match g.settings().filter(|_| g.firing) {
+            Some(s) => resolve(self.store.state(), &s, &self.out.lock_off),
             None => (None, Vec::new()),
         };
         g.played = played;

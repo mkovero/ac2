@@ -5,6 +5,7 @@ use super::*;
 pub(super) enum StimOp {
     Arm {
         settings: GeneratorSettings,
+        meas: Option<MeasId>,
         force: bool,
     },
     Settings(GeneratorSettings),
@@ -18,7 +19,6 @@ pub(super) enum StimOp {
     },
     Dynamics {
         meas: MeasId,
-        base: Rev,
         rests_from: Option<ac2_proto::units::TraceId>,
     },
 }
@@ -37,7 +37,7 @@ pub(super) async fn stimulus_task(
             op = ops.recv() => {
                 let Some(op) = op else { break };
                 let ev = match op {
-                    StimOp::Arm { settings, force } => arm(&client, &mut lease, settings, force).await,
+                    StimOp::Arm { settings, meas, force } => arm(&client, &mut lease, settings, meas, force).await,
                     StimOp::Settings(settings) => answer(StimCall::Set, StimEvent::Set, match &lease {
                         Some(l) => l.settings(settings).await,
                         None => Err(no_lease()),
@@ -48,12 +48,11 @@ pub(super) async fn stimulus_task(
                     }),
                     StimOp::Stop => stop(&client, &mut lease).await,
                     StimOp::Sweep { meas, base, update } => sweep(&client, lease.as_ref(), meas, base, update, &out).await,
-                    StimOp::Dynamics { meas, base, rests_from } => match &lease {
+                    StimOp::Dynamics { meas, rests_from } => match &lease {
                         Some(l) => match client
                             .call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
                                 lease_token: l.token(),
                                 meas,
-                                base,
                                 name: None,
                                 rests_from,
                             }))
@@ -114,8 +113,8 @@ fn answer(
     }
 }
 
-/// The sweep measurement's settings stored (when `update` has them), then its run under the
-/// held lease on the measurement's edit rev as the bar showed it (or as the update left it).
+/// The sweep measurement's settings stored (when `update` has them, on the measurement's
+/// edit rev as the bar showed it), then its run under the held lease, its generator armed.
 /// A refused update sends no run: it would play what the bar no longer shows.
 async fn sweep(
     client: &Client,
@@ -128,8 +127,8 @@ async fn sweep(
     let Some(l) = lease else {
         return failed(StimCall::SweepRun, &no_lease());
     };
-    let base = match update {
-        None => base,
+    match update {
+        None => {}
         Some(config) => match client
             .call(Command::MeasUpdate {
                 meas,
@@ -146,16 +145,14 @@ async fn sweep(
                     meas,
                     edit_rev: m.edit_rev,
                 }));
-                m.edit_rev
             }
             Err(e) => return failed(StimCall::MeasUpdate, &e),
         },
-    };
+    }
     match client
         .call(Command::SweepRun(ac2_proto::SweepRunArgs {
             lease_token: l.token(),
             meas,
-            base,
             name: None,
         }))
         .await
@@ -170,6 +167,7 @@ pub(super) async fn arm(
     client: &Client,
     lease: &mut Option<StimulusLease>,
     settings: GeneratorSettings,
+    meas: Option<MeasId>,
     force: bool,
 ) -> StimEvent {
     if lease.is_none() {
@@ -179,7 +177,10 @@ pub(super) async fn arm(
         }
     }
     let r = match lease.as_ref() {
-        Some(l) => l.arm(settings).await,
+        Some(l) => match meas {
+            Some(m) => l.arm_meas(m).await,
+            None => l.arm(settings).await,
+        },
         None => Err(no_lease()),
     };
     answer(StimCall::Arm, StimEvent::Armed, r)

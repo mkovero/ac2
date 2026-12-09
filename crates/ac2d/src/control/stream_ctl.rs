@@ -214,7 +214,7 @@ impl Control {
 
     /// Reopens the stream with the same configuration and the given generator routes: a
     /// device change is a configuration change, so it starts a new stream epoch (5b).
-    pub(super) fn reopen(&mut self, routes: &[u16]) -> Result<(), ProtoError> {
+    pub(super) fn reopen(&mut self, routes: &[ac2_proto::model::Route]) -> Result<(), ProtoError> {
         let epoch = StreamEpoch(self.epoch().0 + 1);
         self.reopen_at(routes, epoch)
     }
@@ -222,7 +222,7 @@ impl Control {
     /// [`Self::reopen`] into a given (newer) epoch.
     pub(super) fn reopen_at(
         &mut self,
-        routes: &[u16],
+        routes: &[ac2_proto::model::Route],
         epoch: StreamEpoch,
     ) -> Result<(), ProtoError> {
         let Some(rt) = self.stream.take() else {

@@ -3,8 +3,7 @@
 //! generator publishes, so a test reads as the state it means.
 
 use crate::model::{
-    GenKey, GenKind, GenState, Generator, GeneratorSettings, LeaseInfo, Played, Route, Signal,
-    StimSpec,
+    GenKey, GenKind, GenState, Generator, GeneratorSettings, LeaseInfo, Played, Route, StimSpec,
 };
 use crate::units::{ClientId, Rev};
 
@@ -52,8 +51,10 @@ pub trait OneGen {
     fn set_armed(&mut self, armed: bool);
     /// Firing; neither armed nor firing, the generator is gone.
     fn set_firing(&mut self, firing: bool);
-    /// What it plays: a sweep as a run's level.
+    /// What it plays: a live generator's settings, every output at its level.
     fn set_settings(&mut self, settings: Option<GeneratorSettings>);
+    /// It is measurement `meas`'s run, at `level` on `outputs`.
+    fn set_run(&mut self, meas: crate::units::MeasId, level: crate::units::Dbfs, outputs: &[u16]);
     /// The sine as played.
     fn set_played(&mut self, played: Option<Played>);
 }
@@ -80,7 +81,9 @@ fn one_mut(g: &mut Generator) -> &mut GenState {
 fn rekey(g: &mut Generator) {
     let lease = lease_of(g);
     for s in &mut g.generators {
-        s.key = GenKey::Adhoc { lease };
+        if let GenKey::Adhoc { .. } = s.key {
+            s.key = GenKey::Adhoc { lease };
+        }
     }
 }
 
@@ -142,11 +145,8 @@ impl OneGen for Generator {
         let s = one_mut(self);
         match settings {
             Some(m) => {
-                s.kind = match m.signal {
-                    Signal::Ess { .. } => GenKind::Run { level: m.level },
-                    _ => GenKind::Live {
-                        spec: StimSpec::of(&m),
-                    },
+                s.kind = GenKind::Live {
+                    spec: Some(StimSpec::of(&m)),
                 };
                 s.outputs = m.outputs.iter().copied().map(Route::unity).collect();
             }
@@ -155,6 +155,12 @@ impl OneGen for Generator {
                 s.outputs.clear();
             }
         }
+    }
+    fn set_run(&mut self, meas: crate::units::MeasId, level: crate::units::Dbfs, outputs: &[u16]) {
+        let s = one_mut(self);
+        s.key = GenKey::Meas { meas };
+        s.kind = GenKind::Run { level };
+        s.outputs = outputs.iter().copied().map(Route::unity).collect();
     }
     fn set_played(&mut self, played: Option<Played>) {
         one_mut(self).played = played;
