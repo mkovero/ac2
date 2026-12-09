@@ -11,6 +11,7 @@ fn routes_are_checked_against_the_outputs() {
         Some(RouteError::TooManyOutputs(MAX_ROUTED_CHANNELS + 1))
     );
     let (mut h, _port) = generator(4).expect("outputs");
+    h.set_ceiling_rms(1.0).expect("ceiling");
     assert_eq!(
         h.set_routes(S0, &Route::unity_all(&[0, 1, 0])),
         Err(RouteError::Duplicate(0))
@@ -55,6 +56,7 @@ fn a_slot_count_per_output_channel() {
 #[test]
 fn an_overlapping_route_set_is_refused() {
     let (mut h, _port) = generator(4).expect("outputs");
+    h.set_ceiling_rms(1.0).expect("ceiling");
     let s1 = Slot::new(1);
     h.set_routes(S0, &Route::unity_all(&[0, 1]))
         .expect("routes");
@@ -80,6 +82,7 @@ fn an_overlapping_route_set_is_refused() {
 #[test]
 fn source_queue_is_bounded_and_hands_back() {
     let (mut h, _port) = generator(1).expect("outputs");
+    h.set_ceiling_rms(1.0).expect("ceiling");
     let sine = || {
         let s = Sine::new(1000.0, 48_000, 0.1);
         let l = s.level();

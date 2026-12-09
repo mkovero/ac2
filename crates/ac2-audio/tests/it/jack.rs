@@ -157,6 +157,7 @@ fn generator_loopback_through_graph_has_constant_offset() {
         return;
     }
     let (mut g, port) = generator(1).expect("outputs");
+    g.set_ceiling_rms(1.0).expect("ceiling");
     g.set_routes(Slot::FIRST, &[Route::unity(0)])
         .expect("routes");
     let gen_ = g
@@ -245,6 +246,7 @@ fn graph_patch_connects_chosen_outputs_only() {
         return;
     }
     let (mut g, port) = generator(2).expect("outputs");
+    g.set_ceiling_rms(1.0).expect("ceiling");
     let gen_ = g
         .set_source(
             Slot::FIRST,

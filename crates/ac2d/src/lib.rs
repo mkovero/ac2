@@ -49,6 +49,8 @@ mod dedup;
 mod detect;
 mod dmx;
 mod fanout;
+#[cfg(feature = "fault-injection")]
+mod fault;
 mod firewall;
 mod health;
 mod hop_wake;
@@ -317,6 +319,13 @@ impl Handle {
             .clone()
             .ok_or("no network pair attached")?;
         fault.fail().map_err(|e| e.to_string())
+    }
+
+    /// Makes the output path drop the generator's next fire, as a stop racing it would:
+    /// the daemon must learn that nothing sounds and say so.
+    #[cfg(feature = "fault-injection")]
+    pub fn overtake_next_fire(&self) {
+        fault::overtake_next_fire(self.incarnation);
     }
 
     /// A handle that can request shutdown from elsewhere.

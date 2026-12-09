@@ -1,0 +1,23 @@
+//! Faults a test can inject into a running daemon. Never compiled into a shipping binary.
+
+use std::sync::{Mutex, PoisonError};
+
+use ac2_proto::units::DaemonIncarnation;
+
+/// Daemons whose next generator fire a stop of the output path's own overtakes, as a race
+/// between a stop and a fire would.
+static OVERTAKE_FIRE: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
+pub(crate) fn overtake_next_fire(daemon: DaemonIncarnation) {
+    OVERTAKE_FIRE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(daemon.0);
+}
+
+/// Whether `daemon`'s fire just issued is to be overtaken; asks once per injection.
+pub(crate) fn take_overtake_fire(daemon: DaemonIncarnation) -> bool {
+    let mut v = OVERTAKE_FIRE.lock().unwrap_or_else(PoisonError::into_inner);
+    let found = v.iter().position(|&d| d == daemon.0);
+    found.map(|i| v.swap_remove(i)).is_some()
+}

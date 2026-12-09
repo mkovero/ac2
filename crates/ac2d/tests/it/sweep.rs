@@ -409,7 +409,47 @@ fn stopping_or_losing_the_lease_discards_the_run() {
     ));
 }
 
-/// A sweep that fails its analysis (played on an output nothing records) disarms like a
+/// The output path drops the run's fire (a stop overtook it): nothing sounds, so the run
+/// ends as stopped and the generator reads as not firing, still armed under the same lease.
+#[test]
+fn a_dropped_fire_ends_the_run_and_keeps_the_arm_and_the_lease() {
+    let (h, _b, mut c, sub, ka, mut d, token) = setup();
+    let meas = create(&mut c, "sweep", request(LEVEL));
+    arm(&mut c, token);
+    h.overtake_next_fire();
+    let r = start(&mut c, token, meas);
+    let ended = run_until(&mut d, &mut c, &sub, &ka, token, |x| {
+        x.id == r.id && !x.active()
+    });
+    assert!(
+        matches!(
+            ended.status,
+            SweepStatus::Failed {
+                reason: SweepFailure::Stopped,
+                ..
+            }
+        ),
+        "{:?}",
+        ended.status
+    );
+    let st = c.state();
+    assert!(!st.generator.firing, "nothing reads as firing");
+    assert!(st.generator.armed, "the arm is kept");
+    assert!(st.generator.owner.is_some(), "the lease is kept");
+    c.ok(Command::GenRefresh { lease_token: token });
+    assert!(st.traces.is_empty(), "nothing stored");
+
+    // The same lease fires again.
+    let r = start(&mut c, token, meas);
+    run_until(&mut d, &mut c, &sub, &ka, token, |x| {
+        x.id == r.id && !x.active()
+    });
+    assert!(
+        !c.state().traces.is_empty(),
+        "the next run plays and is stored"
+    );
+}
+
 /// finished one: nothing is left armed for the next Enter.
 #[test]
 fn a_failed_sweep_leaves_the_generator_disarmed() {

@@ -95,6 +95,7 @@ fn simulated_callbacks_do_not_allocate() {
     })
     .expect("config");
     let (mut g, port) = generator(2).expect("outputs");
+    g.set_ceiling_rms(1.0).expect("ceiling");
     g.set_routes(Slot::FIRST, &Route::unity_all(&[0, 1]))
         .expect("routes");
     // Declared at a crest of 1 so the handle admits it: the limiter must run here.
@@ -206,6 +207,7 @@ fn sixty_four_slots_on_sixty_four_outputs_do_not_allocate() {
     })
     .expect("config");
     let (mut g, port) = generator(OUTPUTS).expect("outputs");
+    g.set_ceiling_rms(1.0).expect("ceiling");
     for i in 0..OUTPUTS {
         let s = Slot::new(i);
         g.set_routes(s, &Route::unity_all(&[i])).expect("routes");

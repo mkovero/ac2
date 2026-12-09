@@ -47,7 +47,10 @@ pub(super) fn start_output(
     );
     h.set_gain(Slot::FIRST, Gain::UNITY);
     h.fire(Slot::FIRST, generation, Some(deadline))
-        .map_err(|e| internal(e.to_string()))?;
+        .map_err(|e| match e {
+            ac2_audio::SlotError::Level(l) => refused(l.to_string()),
+            e => internal(e.to_string()),
+        })?;
     Ok(starts)
 }
 
@@ -280,6 +283,16 @@ impl Control {
         self.commit(Change::Generator(g));
     }
 
+    /// An injected fault: a stop of the output path's own overtakes the fire just issued.
+    #[cfg(feature = "fault-injection")]
+    pub(super) fn overtake_fault(&self) {
+        if crate::fault::take_overtake_fire(self.s.incarnation)
+            && let Some(rt) = &self.stream
+        {
+            rt.gen_handle.stop(Slot::FIRST);
+        }
+    }
+
     /// The output path dropped the fire of the source in place (a stop overtook it, or the
     /// source never reached the callback): nothing sounds, so the generator is no longer
     /// firing; it stays armed, so a new fire can try again.
@@ -475,7 +488,7 @@ impl Control {
         deadline: Instant,
     ) -> Result<(), ProtoError> {
         let rt = self.stream.as_mut().ok_or_else(|| refused("no stream"))?;
-        let generation = match ready {
+        match ready {
             Ready::Source(g, key) => {
                 let crest = g.crest_factor();
                 let lc = g.level_control();
@@ -489,22 +502,33 @@ impl Control {
                 self.out.level = Some((lc, crest));
                 self.out.source = Some(key);
                 self.out.generation = Some(generation);
-                generation
+                match start_output(&mut rt.gen_handle, generation, deadline) {
+                    Ok(starts) => {
+                        #[cfg(feature = "fault-injection")]
+                        self.overtake_fault();
+                        if starts {
+                            self.generator_edge(GeneratorEdge::Started);
+                        }
+                    }
+                    Err(e) => {
+                        // The source is queued but will never be fired: silence the slot
+                        // and forget it, so nothing reads as in place.
+                        self.stop_output();
+                        return Err(e);
+                    }
+                }
             }
             Ready::Level => {
-                let generation = self
-                    .out
-                    .generation
-                    .ok_or_else(|| internal("no source in place to set the level of"))?;
+                if self.out.generation.is_none() {
+                    return Err(internal("no source in place to set the level of"));
+                }
                 rt.gen_handle
                     .set_level(Slot::FIRST, dbfs_to_rms(st.level.0))
                     .map_err(|e| refused(e.to_string()))?;
-                generation
+                // The source in place keeps its fire; only its gate moves. A fire per level
+                // step would fill the fire ring under a dragged level.
+                rt.gen_handle.refresh(Slot::FIRST, deadline);
             }
-        };
-        // Also moves the gate of the source already sounding.
-        if start_output(&mut rt.gen_handle, generation, deadline)? {
-            self.generator_edge(GeneratorEdge::Started);
         }
         Ok(())
     }

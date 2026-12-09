@@ -24,6 +24,7 @@ struct Rig {
 
 fn rig() -> Rig {
     let (mut h, port) = generator(OUTS as u16).expect("outputs");
+    h.set_ceiling_rms(1.0).expect("ceiling");
     h.set_routes(S0, &[Route::unity(0)]).expect("routes");
     h.set_routes(S1, &[Route::unity(1)]).expect("routes");
     let (r, _parts) = OutputRenderer::new(RendererConfig {
@@ -39,10 +40,15 @@ fn rig() -> Rig {
 impl Rig {
     /// Renders `frames` frames in device-sized blocks of 256.
     fn run(&mut self, frames: usize) -> Vec<[f32; OUTS]> {
+        self.run_in(frames, 256)
+    }
+
+    /// Renders `frames` frames in blocks of `block`.
+    fn run_in(&mut self, frames: usize, block: usize) -> Vec<[f32; OUTS]> {
         let mut out = vec![[f32::NAN; OUTS]; frames];
         let mut done = 0;
         while done < frames {
-            let n = (frames - done).min(256);
+            let n = (frames - done).min(block);
             let base = done;
             self.r.render(
                 OutputStamp {
@@ -73,6 +79,52 @@ impl Rig {
         let g = self.queue(slot, sine);
         self.h.fire(slot, g, Some(later())).expect("fire");
         g
+    }
+
+    /// Queues `sine` and fires it the way the control side does right after a stop of
+    /// `slot` the callback has not seen yet: source and fire carry the slot's next epoch,
+    /// which [`land_stop`](Self::land_stop) then makes the one in force.
+    fn queue_after_unseen_stop(&mut self, slot: Slot, sine: Sine) -> Generation {
+        let ss = self.h.shared.slot(slot).expect("slot");
+        let epoch = ss.epoch.load(Ordering::Acquire) + 1;
+        let global = self.h.shared.epoch.load(Ordering::Acquire);
+        ss.deadline_ns
+            .store(self.h.shared.deadline_ns(Some(later())), Ordering::Release);
+        let c = &mut self.h.slots[usize::from(slot.0)];
+        c.generation += 1;
+        let generation = c.generation;
+        let queued = QueuedSource {
+            source: Box::new(sine),
+            generation,
+            epoch,
+            global,
+        };
+        assert!(c.sources.push(queued).is_ok(), "source ring");
+        let fire = Fire {
+            generation,
+            epoch,
+            global,
+        };
+        assert!(c.fires.push(fire).is_ok(), "fire ring");
+        Generation(generation)
+    }
+
+    /// The second half of a stop of `slot`: its epoch moves.
+    fn land_stop(&self, slot: Slot) {
+        let ss = self.h.shared.slot(slot).expect("slot");
+        ss.epoch.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// The first half of a stop of `slot`: its gate closes (deadline 0), its epoch not
+    /// yet moved.
+    fn close_gate(&self, slot: Slot) {
+        let ss = self.h.shared.slot(slot).expect("slot");
+        ss.deadline_ns.store(0, Ordering::Release);
+    }
+
+    fn epoch(&self, slot: Slot) -> u64 {
+        let ss = self.h.shared.slot(slot).expect("slot");
+        ss.epoch.load(Ordering::Acquire)
     }
 
     /// Takes `slot`'s retired ring away from the handle, so the callback's side fills up.
@@ -350,4 +402,127 @@ fn set_level_and_set_source_refuse_a_level_over_the_rms_ceiling() {
         Err(SlotError::Level(LevelRefused::NoControl))
     );
     assert_eq!(sink.calls.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn a_stop_of_a_sounding_slot_is_neither_a_trip_nor_a_drop() {
+    let mut r = rig();
+    r.play(S0, Sine::new(1000.0, RATE, 0.05));
+    r.run(2048);
+    r.h.stop(S0);
+    let out = r.run(FADE + 256);
+    assert!(peak(ch(&out[..48], 0)) > 0.04, "a fade, no cut");
+    assert!(ch(&out[FADE..], 0).all(|v| v == 0.0));
+    assert!(!r.h.take_tripped(S0));
+    assert_eq!(r.h.take_dropped(S0), None);
+}
+
+#[test]
+fn a_block_between_the_halves_of_a_stop_silences_and_leaves_the_epoch_to_the_stop() {
+    let mut r = rig();
+    r.play(S0, Sine::new(1000.0, RATE, 0.05));
+    r.run(2048);
+    let before = r.epoch(S0);
+    r.close_gate(S0);
+    let out = r.run(FADE + 256);
+    assert!(peak(ch(&out[..48], 0)) > 0.04, "a fade, no cut");
+    assert!(ch(&out[FADE..], 0).all(|v| v == 0.0), "silent");
+    assert_eq!(r.epoch(S0), before, "the callback moved no epoch");
+    assert!(!r.h.take_tripped(S0), "the stop is no trip");
+
+    // The stop lands; a fresh source fired after it plays.
+    r.land_stop(S0);
+    r.play(S0, Sine::new(500.0, RATE, 0.05));
+    let out = r.run(2048 + FADE);
+    assert!(
+        peak(ch(&out[2 * FADE..], 0)) > 0.049,
+        "the fresh source plays"
+    );
+    assert_eq!(r.h.take_dropped(S0), None);
+    assert!(!r.h.take_tripped(S0));
+}
+
+#[test]
+fn a_fire_issued_after_a_stop_the_block_has_not_seen_waits_for_it() {
+    let mut r = rig();
+    r.play(S0, Sine::new(1000.0, RATE, 0.05));
+    r.run(2048);
+    let g = r.queue_after_unseen_stop(S0, Sine::new(500.0, RATE, 0.05));
+    r.run(256);
+    assert_eq!(r.h.take_dropped(S0), None, "newer epochs wait");
+    r.land_stop(S0);
+    let out = r.run(FADE + 4096);
+    assert!(
+        peak(ch(&out[3 * FADE..], 0)) > 0.049,
+        "the new source plays"
+    );
+    assert_eq!(r.h.take_dropped(S0), None);
+    assert_eq!(r.h.state(S0), OutputState::Active);
+    assert!(g > Generation(1));
+
+    // Installed while its own epoch is still ahead of the block's: current, not retired.
+    let mut r = rig();
+    r.queue_after_unseen_stop(S0, Sine::new(500.0, RATE, 0.05));
+    r.run(256);
+    assert_eq!(r.h.collect_retired(), 0, "kept");
+    r.land_stop(S0);
+    let out = r.run(2048);
+    assert!(
+        peak(ch(&out[FADE..], 0)) > 0.049,
+        "plays once the stop lands"
+    );
+    assert_eq!(r.h.take_dropped(S0), None);
+}
+
+#[test]
+fn a_replacement_fire_survives_blocks_longer_than_the_fire_timeout() {
+    const BLOCK: usize = 8192;
+    let mut r = rig();
+    r.play(S0, Sine::new(1000.0, RATE, 0.05));
+    r.run_in(2 * BLOCK, BLOCK);
+    let g = r.queue(S0, Sine::new(500.0, RATE, 0.04));
+    r.h.fire(S0, g, Some(later())).expect("fire");
+    // Block one fades the old source out; block two swaps and takes the fire.
+    let out = r.run_in(3 * BLOCK, BLOCK);
+    assert_eq!(r.h.take_dropped(S0), None, "not dropped");
+    let p = peak(ch(&out[2 * BLOCK..], 0));
+    assert!((p - 0.04).abs() < 0.0005, "the replacement plays: {p}");
+}
+
+#[test]
+fn a_fresh_handle_admits_nothing_until_a_ceiling_is_set() {
+    let (mut h, _port) = generator(1).expect("outputs");
+    let src = Box::new(Sine::new(1000.0, RATE, 0.05));
+    assert!(matches!(
+        h.set_source(S0, src, SourceLevel::fixed(0.05 / SQRT_2, SQRT_2)),
+        Err(SourceError::Level(LevelRefused::AboveCeiling { .. }, _))
+    ));
+    h.set_ceiling_rms(0.01).expect("ceiling");
+    assert_eq!(h.set_ceiling_rms(-1.0), Err(LevelRefused::NotFinite));
+    assert_eq!(
+        h.set_ceiling_rms(f64::INFINITY),
+        Err(LevelRefused::NotFinite)
+    );
+    assert_eq!(h.ceiling_rms(), 0.01, "a refused ceiling keeps the old one");
+    let src = Box::new(Sine::new(1000.0, RATE, 0.05));
+    assert!(matches!(
+        h.set_source(S0, src, SourceLevel::fixed(0.05 / SQRT_2, SQRT_2)),
+        Err(SourceError::Level(LevelRefused::AboveCeiling { ceiling_rms, .. }, _))
+            if ceiling_rms == 0.01
+    ));
+}
+
+#[test]
+fn a_fire_is_refused_once_the_ceiling_came_down_under_its_source() {
+    let mut r = rig();
+    let g = r.queue(S0, Sine::new(1000.0, RATE, 0.05));
+    r.h.set_ceiling_rms(0.01).expect("ceiling");
+    assert!(matches!(
+        r.h.fire(S0, g, Some(later())),
+        Err(SlotError::Level(LevelRefused::AboveCeiling { .. }))
+    ));
+    assert!(r.run(2048).iter().flatten().all(|&v| v == 0.0));
+    r.h.set_ceiling_rms(1.0).expect("ceiling");
+    r.h.fire(S0, g, Some(later())).expect("fire");
+    assert!(peak(ch(&r.run(2048)[FADE..], 0)) > 0.049);
 }

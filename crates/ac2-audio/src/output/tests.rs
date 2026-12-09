@@ -15,6 +15,7 @@ const S0: Slot = Slot::FIRST;
 /// A generator for the 3-output test stream with slot 0 routed to `routes`.
 fn slot0(routes: &[u16]) -> (GeneratorHandle, GeneratorPort) {
     let (mut h, port) = generator(3).expect("outputs");
+    h.set_ceiling_rms(1.0).expect("ceiling");
     h.set_routes(S0, &Route::unity_all(routes)).expect("routes");
     (h, port)
 }
@@ -303,6 +304,7 @@ fn extra_device_channels_get_zeros_and_large_blocks_render_in_chunks() {
 #[test]
 fn a_trim_is_clamped_to_zero_through_one() {
     let (mut handle, port) = generator(3).expect("outputs");
+    handle.set_ceiling_rms(1.0).expect("ceiling");
     let routes = [
         Route {
             output: 0,
@@ -399,6 +401,7 @@ fn crossed_hand_overs_within_one_fade_leave_no_slot_stuck() {
 fn a_lower_slot_takes_an_output_from_a_higher_one_the_block_after_its_fade() {
     let s1 = Slot::new(1);
     let (mut handle, port) = generator(3).expect("outputs");
+    handle.set_ceiling_rms(1.0).expect("ceiling");
     handle.set_routes(s1, &[Route::unity(0)]).expect("routes");
     play(&mut handle, s1, Sine::new(250.0, RATE, 0.02));
     let (mut r, _parts) = renderer(OutputSource::Generator(port), -6.0);
@@ -423,6 +426,7 @@ fn a_lower_slot_takes_an_output_from_a_higher_one_the_block_after_its_fade() {
 fn limited_samples_count_every_slot() {
     let one = |slots: u16| {
         let (mut handle, port) = generator(3).expect("outputs");
+        handle.set_ceiling_rms(1.0).expect("ceiling");
         for i in 0..slots {
             let s = Slot::new(i);
             handle.set_routes(s, &[Route::unity(i)]).expect("routes");

@@ -27,7 +27,8 @@ fn mixer_rig() -> (DuplexStream, FakeDriver, GeneratorHandle) {
         ..FakeConfig::default()
     })
     .expect("config");
-    let (g, port) = generator(OUTPUTS).expect("outputs");
+    let (mut g, port) = generator(OUTPUTS).expect("outputs");
+    g.set_ceiling_rms(1.0).expect("ceiling");
     let mut req = DuplexRequest::new(
         (0..OUTPUTS).collect(),
         OUTPUTS,
@@ -220,6 +221,7 @@ fn slot_zero_at_unity_plays_its_source_bit_for_bit_and_records_it() {
     })
     .expect("config");
     let (mut g, port) = generator(OUTPUTS).expect("outputs");
+    g.set_ceiling_rms(1.0).expect("ceiling");
     play(
         &mut g,
         Slot::FIRST,

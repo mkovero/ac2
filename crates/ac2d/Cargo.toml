@@ -12,7 +12,8 @@ publish.workspace = true
 workspace = true
 
 [features]
-# `Handle::fail_zap_handler`: tests of the network's recovery from a dead ZAP handler.
+# `Handle::fail_zap_handler`, `Handle::overtake_next_fire`: tests of the network's recovery
+# from a dead ZAP handler, and of a fire the output path dropped.
 # Never used by a shipping binary.
 fault-injection = ["ac2-zmq/fault-injection"]
 

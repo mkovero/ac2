@@ -415,6 +415,7 @@ mod mac {
     ) -> Res<CycleResult> {
         let (mut gen_handle, port) = ac2_audio::generator(2)?;
         gen_handle.set_routes(Slot::FIRST, &[Route::unity(0)])?;
+        gen_handle.set_ceiling_rms(f64::from(PEAK))?;
         let mut req = DuplexRequest::new(vec![0, 1], 2, MaxLevel::from_peak_db(-20.0)?);
         req.input_device = DeviceSelector::Id(id.clone());
         req.output_device = DeviceSelector::Id(id.clone());

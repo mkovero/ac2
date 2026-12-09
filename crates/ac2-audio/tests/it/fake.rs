@@ -44,6 +44,7 @@ fn channel(blocks: &[(BlockHeader, Vec<f32>)], ch: usize) -> (u64, Vec<f32>) {
 fn noise_rig(cfg: FakeConfig) -> (DuplexStream, FakeDriver, GeneratorHandle) {
     let backend = FakeBackend::new(cfg).expect("config");
     let (mut gen_handle, port) = generator(2).expect("outputs");
+    gen_handle.set_ceiling_rms(1.0).expect("ceiling");
     gen_handle
         .set_routes(Slot::FIRST, &[Route::unity(0)])
         .expect("routes");
@@ -367,6 +368,7 @@ fn max_level_holds_end_to_end() {
     })
     .expect("config");
     let (mut g, port) = generator(1).expect("outputs");
+    g.set_ceiling_rms(1.0).expect("ceiling");
     g.set_routes(Slot::FIRST, &[Route::unity(0)])
         .expect("routes");
     // Declared at a crest of 1 so the handle admits it: the output limit is what this

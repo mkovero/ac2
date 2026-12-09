@@ -100,9 +100,11 @@ impl SlotRender {
         }
     }
 
-    /// The installed source was queued under the stop epochs in force: no stop since.
+    /// The installed source was queued under the stop epochs in force, or later: no stop
+    /// since. Epochs only grow, so one newer than this block's was read after a stop this
+    /// block has not seen yet, and the source came after that stop.
     fn current(&self, clock: BlockClock) -> bool {
-        self.source.is_some() && self.epoch == clock.epoch && self.global == clock.global
+        self.source.is_some() && self.epoch >= clock.epoch && self.global >= clock.global
     }
 
     /// Takes a queued source when it can be swapped without a click. Returns true while a
@@ -148,20 +150,29 @@ impl SlotRender {
     }
 
     /// Takes or drops the queued fires. A fire is taken only for the installed source,
-    /// under the stop epochs in force and with the gate open; one for a source still on
-    /// its way waits up to `fire_timeout` frames. Every other fire is dropped and its
-    /// generation reported, so the control side never believes a slot sounds that does not.
+    /// under the stop epochs in force and with the gate open. One issued before a stop
+    /// (older epochs) is stale. One issued after a stop this block has not seen yet (newer
+    /// epochs), or for a source still on its way, waits: at least one block, then until
+    /// `fire_timeout` frames have passed, so a block longer than the timeout still gives
+    /// the source its next block to arrive. Every other fire is dropped and its generation
+    /// reported, so the control side never believes a slot sounds that does not.
     fn service_fires(&mut self, ss: &SlotShared, clock: BlockClock, frames: u32, timeout: u32) {
         while let Ok(f) = self.fires.peek().copied() {
-            let take = if f.epoch != clock.epoch || f.global != clock.global {
+            let stale = f.epoch < clock.epoch || f.global < clock.global;
+            let ahead = f.epoch > clock.epoch || f.global > clock.global;
+            let take = if stale {
                 Some(false)
+            } else if ahead || f.generation > self.generation {
+                if self.fire_wait >= timeout {
+                    Some(false)
+                } else {
+                    self.fire_wait = self.fire_wait.saturating_add(frames);
+                    None
+                }
             } else if f.generation == self.generation {
                 Some(self.current(clock) && clock.open())
-            } else if f.generation < self.generation {
-                Some(false)
             } else {
-                self.fire_wait = self.fire_wait.saturating_add(frames);
-                (self.fire_wait >= timeout).then_some(false)
+                Some(false)
             };
             let Some(take) = take else {
                 return;
@@ -176,14 +187,17 @@ impl SlotRender {
         }
     }
 
-    /// Fades out a sounding slot whose gate passed, for good: its stop epoch moves, so its
-    /// source is retired and no fire issued before now starts it again. A gate closed by a
-    /// stop (deadline 0) is the control side's own doing and is not reported.
+    /// Fades out a sounding slot whose gate passed. A deadline that passed moves the slot's
+    /// stop epoch, for good: its source is retired, no fire issued before now starts it
+    /// again, and the trip is reported. A gate closed by a stop (deadline 0) only silences
+    /// the slot: the stop moves the epoch itself, and a fire issued after it must still
+    /// find its epochs current. The deadline is read once per block, so a callback that
+    /// stood still past its deadline fades out over [`FADE_SECONDS`] once it runs again.
     fn check_gate(&mut self, ss: &SlotShared, clock: BlockClock) {
         if self.fired && self.current(clock) && !clock.open() {
             self.fired = false;
-            ss.epoch.fetch_add(1, Ordering::AcqRel);
             if clock.deadline_ns != 0 {
+                ss.epoch.fetch_add(1, Ordering::AcqRel);
                 ss.tripped.store(true, Ordering::Release);
             }
         }

@@ -264,6 +264,7 @@ fn loopback(
     for cycle in 0..cycles {
         let (mut gen_handle, port) = ac2_audio::generator(2)?;
         gen_handle.set_routes(Slot::FIRST, &[Route::unity(0)])?;
+        gen_handle.set_ceiling_rms(f64::from(PEAK))?;
         let mut req = DuplexRequest::new(map.to_vec(), 2, MaxLevel::from_peak_db(-20.0)?);
         req.input_device = DeviceSelector::Id(dev.id.clone());
         req.output_device = DeviceSelector::Id(dev.id.clone());

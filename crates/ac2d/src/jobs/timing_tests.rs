@@ -50,6 +50,7 @@ impl Sim {
         })
         .expect("config");
         let (mut generator, port) = generator(1).expect("outputs");
+        generator.set_ceiling_rms(1.0).expect("ceiling");
         generator
             .set_routes(Slot::FIRST, &[Route::unity(0)])
             .expect("routes");

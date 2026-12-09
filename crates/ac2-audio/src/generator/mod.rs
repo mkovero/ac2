@@ -229,7 +229,7 @@ pub fn generator(output_channels: u16) -> Result<(GeneratorHandle, GeneratorPort
         GeneratorHandle {
             slots: controls.into_boxed_slice(),
             owners: vec![None; usize::from(output_channels)].into_boxed_slice(),
-            ceiling_rms: 1.0,
+            ceiling_rms: 0.0,
             shared: Arc::clone(&shared),
         },
         GeneratorPort {
@@ -280,8 +280,9 @@ impl GeneratorHandle {
     /// Sets the RMS ceiling (full scale = 1.0 peak; a full-scale sine is 1/√2) every later
     /// [`set_source`](Self::set_source) and [`set_level`](Self::set_level) is checked
     /// against. What already plays is not touched: lowering the ceiling under a playing
-    /// source is the caller's to stop. Until set, the ceiling is full scale and only the
-    /// peak check binds.
+    /// source is the caller's to stop. Until set, the ceiling is zero: nothing is admitted
+    /// above silence, so a handle never sounds on a ceiling nobody chose. A refused value
+    /// keeps the ceiling in force.
     pub fn set_ceiling_rms(&mut self, ceiling_rms: f64) -> Result<(), LevelRefused> {
         if !(ceiling_rms.is_finite() && ceiling_rms >= 0.0) {
             return Err(LevelRefused::NotFinite);
@@ -358,13 +359,15 @@ impl GeneratorHandle {
     /// fire only if that source is the slot's installed one, no stop came after this call
     /// and the deadline is ahead; else, or if the source has not arrived within 100 ms, it
     /// drops the fire and reports it ([`take_dropped`](Self::take_dropped)). A fire of the
-    /// sounding source only moves its deadline.
+    /// sounding source only moves its deadline. The latest source's level is checked again
+    /// against the ceiling in force, which may have come down since it was queued.
     pub fn fire(
         &mut self,
         slot: Slot,
         generation: Generation,
         until: Option<Instant>,
     ) -> Result<(), SlotError> {
+        let ceiling = self.ceiling_rms;
         let (Some(c), Some(ss)) = (
             self.slots.get_mut(usize::from(slot.0)),
             self.shared.slot(slot),
@@ -374,13 +377,20 @@ impl GeneratorHandle {
         if generation.0 == 0 || generation.0 > c.generation {
             return Err(SlotError::UnknownGeneration(generation));
         }
+        let latest = generation.0 == c.generation;
+        if latest && let Some(level) = &c.level {
+            level::admit(level.rms(), level.crest(), ceiling).map_err(SlotError::Level)?;
+        }
         if c.fires.is_full() {
             return Err(SlotError::QueueFull);
         }
         // The deadline before the fire: the ring's release makes it visible to the
-        // callback that takes the fire.
-        ss.deadline_ns
-            .store(self.shared.deadline_ns(until), Ordering::Release);
+        // callback that takes the fire. An older generation's fire is only ever dropped,
+        // so it must not move the gate of the source that replaced it.
+        if latest {
+            ss.deadline_ns
+                .store(self.shared.deadline_ns(until), Ordering::Release);
+        }
         let fire = Fire {
             generation: generation.0,
             epoch: ss.epoch.load(Ordering::Acquire),

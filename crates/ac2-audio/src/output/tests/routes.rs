@@ -6,6 +6,7 @@ use super::*;
 fn a_release_while_blocked_frees_the_output_for_the_slot_below() {
     let (a, b, c) = (Slot::new(0), Slot::new(1), Slot::new(2));
     let (mut handle, port) = generator(3).expect("outputs");
+    handle.set_ceiling_rms(1.0).expect("ceiling");
     handle.set_routes(c, &[Route::unity(2)]).expect("routes");
     handle.set_routes(b, &[Route::unity(1)]).expect("routes");
     play(&mut handle, c, Sine::new(250.0, RATE, 0.02));
@@ -44,6 +45,7 @@ fn a_release_while_blocked_frees_the_output_for_the_slot_below() {
 fn the_latest_routing_survives_a_dropped_change_while_its_blocker_is_held() {
     let (a, b, c) = (Slot::new(0), Slot::new(1), Slot::new(2));
     let (mut handle, port) = generator(3).expect("outputs");
+    handle.set_ceiling_rms(1.0).expect("ceiling");
     handle.set_routes(a, &[Route::unity(0)]).expect("routes");
     handle.set_routes(b, &[Route::unity(1)]).expect("routes");
     play(&mut handle, a, Sine::new(1000.0, RATE, 0.05));
@@ -72,6 +74,7 @@ fn the_latest_routing_survives_a_dropped_change_while_its_blocker_is_held() {
 #[test]
 fn the_history_is_the_trimmed_loopback_channel() {
     let (mut handle, port) = generator(3).expect("outputs");
+    handle.set_ceiling_rms(1.0).expect("ceiling");
     let half = Gain::from_db(-6.0).expect("gain");
     handle
         .set_routes(

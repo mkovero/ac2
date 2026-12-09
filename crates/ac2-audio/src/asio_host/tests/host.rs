@@ -403,6 +403,7 @@ fn driver_buffering_is_stated_when_the_driver_reports_it_and_not_otherwise() {
 /// A stream playing a sine on output 0, run until it is at full level.
 fn emitting(drv: &Arc<Scripted>) -> (DuplexStream, GeneratorHandle) {
     let (mut handle, port) = generator(2).expect("outputs");
+    handle.set_ceiling_rms(1.0).expect("ceiling");
     handle
         .set_routes(GenSlot::FIRST, &[Route::unity(0)])
         .expect("routes");

@@ -236,6 +236,8 @@ impl Control {
         self.out.level = None;
         self.out.source = None;
         self.out.generation = Some(generation);
+        #[cfg(feature = "fault-injection")]
+        self.overtake_fault();
 
         let mut g = self.store.state().generator.clone();
         g.firing = true;

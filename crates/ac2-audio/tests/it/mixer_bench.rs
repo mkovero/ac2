@@ -48,6 +48,7 @@ fn rig(
     })
     .expect("config");
     let (mut g, port) = generator(OUTPUTS).expect("outputs");
+    g.set_ceiling_rms(1.0).expect("ceiling");
     let until = Instant::now() + Duration::from_secs(3600);
     for i in 0..OUTPUTS {
         let s = Slot::new(i);
