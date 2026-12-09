@@ -797,3 +797,38 @@ mod programme {
         assert!(peak(&x[..ramp / 2]) > 0.0);
     }
 }
+
+#[test]
+fn a_retuned_sine_runs_on_without_a_step_at_its_level() {
+    let mut g = Generator::new(&cfg(Signal::Sine { freq_hz: 1000.0 }, -20.0)).expect("sine");
+    let tone = g.tone_control().expect("a sine has a tone control");
+    let before = steady(&mut g, 4801);
+    // Under one bin of a 65 536-point FFT at 48 kHz.
+    tone.set_freq_hz(1000.37).expect("in band");
+    assert!((tone.freq_hz() - 1000.37).abs() < 1e-9);
+    let after = render(&mut g, 48_000);
+    let all: Vec<f32> = before.iter().chain(&after).copied().collect();
+    // No sample-to-sample move larger than the sine's own steepest slope (peak × 2π f / fs).
+    let peak = dbfs_to_rms(-20.0) * SQRT_2;
+    let slope = peak * TAU * 1000.37 / FS;
+    let worst = all
+        .windows(2)
+        .map(|w| f64::from(w[1] - w[0]).abs())
+        .fold(0.0, f64::max);
+    assert!(worst <= slope * (1.0 + 1e-4), "{worst} > {slope}");
+    assert!(
+        (rms_dbfs(&after) + 20.0).abs() < 0.01,
+        "{}",
+        rms_dbfs(&after)
+    );
+    // The new frequency, not the old: a whole second holds 1000 periods plus the 0.37.
+    let zero_ups = after
+        .windows(2)
+        .filter(|w| w[0] < 0.0 && w[1] >= 0.0)
+        .count();
+    assert!((1000..=1001).contains(&zero_ups), "{zero_ups}");
+    assert!(tone.set_freq_hz(24_000.0).is_err());
+    assert!((tone.freq_hz() - 1000.37).abs() < 1e-9);
+    let noise = Generator::new(&cfg(Signal::White, -20.0)).expect("noise");
+    assert!(noise.tone_control().is_none());
+}

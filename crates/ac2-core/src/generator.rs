@@ -29,9 +29,11 @@ use realfft::num_complex::Complex;
 
 mod ess;
 mod filters;
+mod tone;
 
 pub use ess::{EssInverse, EssPlan};
 use filters::{Biquad, PinkFilter, band_filters};
+pub use tone::ToneControl;
 
 /// Duration of the linear gain ramp applied to every level or mute change.
 pub const RAMP_SECONDS: f64 = 0.020;
@@ -476,6 +478,7 @@ enum Source {
     Sine {
         phase: f64,
         inc: f64,
+        tone: ToneControl,
     },
     Ess {
         plan: EssPlan,
@@ -512,7 +515,7 @@ impl Source {
                 }
                 f64::from(v)
             }
-            Source::Sine { phase, inc } => {
+            Source::Sine { phase, inc, .. } => {
                 let v = phase.sin() * SQRT_2;
                 *phase += *inc;
                 if *phase >= TAU {
@@ -734,6 +737,7 @@ impl Generator {
                     Source::Sine {
                         phase: 0.0,
                         inc: TAU * freq_hz / fs,
+                        tone: ToneControl::new(freq_hz, fs),
                     },
                     SQRT_2,
                 )
@@ -793,6 +797,14 @@ impl Generator {
         self.control.clone()
     }
 
+    /// Handle on a sine's frequency; `None` for every other signal.
+    pub fn tone_control(&self) -> Option<ToneControl> {
+        match &self.source {
+            Source::Sine { tone, .. } => Some(tone.clone()),
+            _ => None,
+        }
+    }
+
     /// Crest factor (peak / RMS) used for clip refusal.
     pub fn crest_factor(&self) -> f64 {
         self.crest
@@ -848,8 +860,10 @@ impl Generator {
         } else {
             f64::from_bits(self.control.shared.target_rms.load(Ordering::Acquire))
         };
-        if let Source::Programme(p) = &mut self.source {
-            p.released = p.release.released();
+        match &mut self.source {
+            Source::Programme(p) => p.released = p.release.released(),
+            Source::Sine { inc, tone, .. } => *inc = tone.inc(),
+            _ => {}
         }
         if target.to_bits() != self.gain_target.to_bits() {
             self.gain_target = target;
