@@ -2,8 +2,7 @@
 
 use super::*;
 use crate::harness::R;
-use ac2_proto::model::{GeneratorSettings, Signal};
-use ac2_proto::samples::OneGen;
+use ac2_proto::model::{GenKey, GeneratorSettings, Signal};
 use ac2_proto::units::Dbfs;
 
 /// A set of two sweeps run by another client while the app watches: the progress strip
@@ -79,7 +78,7 @@ fn sweep_progress_strip() -> R {
     step_until(&mut h, "stopped on the daemon", |a| {
         a.state
             .daemon()
-            .is_some_and(|s| !s.generator.firing() && !s.generator.armed())
+            .is_some_and(|s| !s.generator.armed_or_firing())
     });
     settle(&mut h, 3);
     let st = &h.state().state;
@@ -115,19 +114,22 @@ fn top_bar_never_overlaps() -> R {
     let rig = Rig::start()?;
     let mut h = harness(options(&rig));
     step_until(&mut h, "live frames", live);
-    let _held = rig.cli.armed_lease(GeneratorSettings {
+    let held = rig.cli.armed_lease(GeneratorSettings {
         signal: Signal::Pink,
         level: Dbfs(-30.0),
         band: None,
         outputs: vec![0],
     })?;
+    let lease = held.id();
     // A client on the rig's own host has only a routing tag for an id: named by the rig,
     // which saw it connect locally.
     let holder = "held by an app on Simulated rig".to_owned();
     step_until(&mut h, "armed by the other client", |a| {
-        a.state
-            .daemon()
-            .is_some_and(|s| s.generator.armed() && s.generator.owner_local())
+        a.state.daemon().is_some_and(|s| {
+            let g = &s.generator;
+            g.lease(lease).is_some_and(|l| l.local)
+                && g.gen_of(GenKey::Adhoc { lease }).is_some_and(|x| x.armed)
+        })
     });
     for width in [2400.0, 1600.0, 1290.0, 1100.0, 900.0, 760.0, 640.0, 520.0] {
         h.set_size(egui::vec2(width, 800.0));

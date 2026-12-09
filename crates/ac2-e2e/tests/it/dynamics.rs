@@ -4,7 +4,6 @@
 
 use super::harness::{Driver, R, measuring};
 use ac2_proto::model::{GenKey, GenKind, MeasKind, TraceKind};
-use ac2_proto::samples::OneGen;
 use ac2_proto::units::{Dbfs, MeasId};
 use ac2_scene::dynamics::DynamicsView;
 use ac2_scene::theme::Theme;
@@ -117,8 +116,7 @@ fn run(d: &mut Driver, rests_from_first: bool) -> R {
     })?;
     d.until("the stimulus off and the lease given back", |s| {
         s.rig.stimulus.phase == StimPhase::Idle
-            && s.daemon()
-                .is_some_and(|x| !x.generator.armed() && !x.generator.firing())
+            && s.daemon().is_some_and(|x| !x.generator.armed_or_firing())
     })?;
     Ok(())
 }

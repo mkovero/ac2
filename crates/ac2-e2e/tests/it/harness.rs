@@ -4,7 +4,6 @@ use ac2_client::ClientConfig;
 use ac2_e2e::{Setup, SimDaemon, sim_daemon};
 use ac2_proto::FrameData;
 use ac2_proto::model::{MeasKind, TfAveraging};
-use ac2_proto::samples::OneGen;
 use ac2_proto::topic::{Stream, Topic};
 use ac2_proto::units::MeasId;
 use ac2_ui::conn::{Conn, Target};
@@ -201,8 +200,7 @@ impl Driver {
         self.key("Escape");
         self.until("stopped", |s| {
             s.rig.stimulus.phase == StimPhase::Idle
-                && s.daemon()
-                    .is_some_and(|d| !d.generator.firing() && !d.generator.armed())
+                && s.daemon().is_some_and(|d| !d.generator.armed_or_firing())
         })
     }
 }
@@ -481,7 +479,10 @@ pub fn sweep_from_the_dialog(d: &mut Driver) -> R<ac2_proto::units::TraceId> {
     d.key("Enter");
     arm_new_sweep(d, sweeps_before)?;
     d.until("armed with the sweep", |s| {
-        s.rig.stimulus.phase == StimPhase::Armed && s.daemon().is_some_and(|x| x.generator.armed())
+        s.rig.stimulus.phase == StimPhase::Armed
+            && s.daemon()
+                .and_then(|x| run_gen(&x.generator))
+                .is_some_and(|g| g.armed)
     })?;
     d.key("Enter");
     d.until("the sweep stored with its data", |s| {
@@ -489,9 +490,7 @@ pub fn sweep_from_the_dialog(d: &mut Driver) -> R<ac2_proto::units::TraceId> {
     })?;
     d.until("the stimulus off and the lease given back", |s| {
         s.rig.stimulus.phase == StimPhase::Idle
-            && s.daemon().is_some_and(|x| {
-                !x.generator.armed() && !x.generator.firing() && x.generator.owner().is_none()
-            })
+            && s.daemon().is_some_and(|x| all_released(&x.generator))
     })?;
     // The new result is the selection.
     d.st.rig
@@ -588,4 +587,47 @@ pub fn scene_texts(s: &ac2_scene::primitives::Scene) -> Vec<String> {
         .iter()
         .flat_map(|l| l.labels.iter().map(|l| l.text.clone()))
         .collect()
+}
+
+/// The lease `client` holds on the daemon, if any.
+pub fn lease_of<'a>(
+    g: &'a ac2_proto::model::Generator,
+    client: Option<&ac2_proto::units::ClientId>,
+) -> Option<&'a ac2_proto::model::LeaseInfo> {
+    g.leases.iter().find(|l| Some(&l.client) == client)
+}
+
+/// The app's own ad-hoc generator as its mirror shows it: the one under its lease.
+pub fn my_adhoc(s: &AppState) -> Option<&ac2_proto::model::GenState> {
+    let g = &s.daemon()?.generator;
+    let lease = lease_of(g, s.my_client_id())?.lease;
+    g.gen_of(ac2_proto::model::GenKey::Adhoc { lease })
+}
+
+/// What the app's own ad-hoc generator plays, as the settings that armed it.
+pub fn my_settings(s: &AppState) -> Option<ac2_proto::model::GeneratorSettings> {
+    my_adhoc(s)?
+        .kind
+        .spec()
+        .map(ac2_proto::model::StimSpec::settings)
+}
+
+/// A measurement's sweep or dynamics run, armed or firing.
+pub fn run_gen(g: &ac2_proto::model::Generator) -> Option<&ac2_proto::model::GenState> {
+    g.generators.iter().find(|x| {
+        matches!(x.key, ac2_proto::model::GenKey::Meas { .. })
+            && matches!(x.kind, ac2_proto::model::GenKind::Run { .. })
+    })
+}
+
+/// Nothing armed or playing, and no lease held.
+pub fn all_released(g: &ac2_proto::model::Generator) -> bool {
+    !g.armed_or_firing() && g.leases.is_empty()
+}
+
+/// An ad-hoc generator (a client's own, under its lease) is armed.
+pub fn adhoc_armed(g: &ac2_proto::model::Generator) -> bool {
+    g.generators
+        .iter()
+        .any(|x| x.armed && matches!(x.key, ac2_proto::model::GenKey::Adhoc { .. }))
 }

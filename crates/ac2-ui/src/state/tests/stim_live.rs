@@ -3,7 +3,6 @@
 //! remembered.
 
 use super::*;
-use ac2_proto::samples::OneGen;
 use ac2_scene::stim_bar::{BarMenu, Locked, StimState};
 
 pub(super) fn bar(t: &mut T, m: BarMsg) -> Vec<Request> {
@@ -26,11 +25,9 @@ pub(super) fn refused(call: StimCall) -> StimEvent {
 /// as the next mirror shows it; what that mirror makes the app send.
 pub(super) fn daemon_holds(t: &mut T, firing: bool, settings: GeneratorSettings) -> Vec<Request> {
     t.remirror(|s| {
-        s.generator.set_lease(gen_lease());
-        s.generator.set_owner(Some(ClientId("c1".into())));
-        s.generator.set_armed(true);
-        s.generator.set_firing(firing);
-        s.generator.set_settings(Some(settings));
+        let lease = gen_lease().unwrap_or(Rev(0));
+        s.generator.leases = vec![held_by(lease, "c1")];
+        s.generator.generators = vec![adhoc(lease, Some(&settings), true, firing)];
     })
 }
 
@@ -169,8 +166,7 @@ fn a_late_reply_after_the_daemon_disarmed_starts_nothing() {
     assert_eq!(levels(&bar(&mut t, BarMsg::Level(1))), [-19.0]);
     t.remirror(|s| {
         s.generator.ceiling = Dbfs(-60.0);
-        s.generator.set_armed(false);
-        s.generator.set_firing(false);
+        s.generator.generators.clear();
     });
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
     assert_eq!(
@@ -201,9 +197,8 @@ fn a_change_refused_while_stopping_leaves_no_bookkeeping_behind() {
     stim(&mut t, StimEvent::Stopped(None));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
     t.remirror(|s| {
-        s.generator.set_owner(None);
-        s.generator.set_armed(false);
-        s.generator.set_firing(false);
+        s.generator.leases.clear();
+        s.generator.generators.clear();
     });
     t.st.rig.stimulus.level = Dbfs(-30.0);
     assert!(
@@ -418,9 +413,8 @@ fn an_expectation_ends_with_its_lease() {
     stim(&mut t, StimEvent::Stopped(None));
     assert!(t.st.rig.due.lease.newest.is_none());
     t.remirror(|s| {
-        s.generator.set_owner(None);
-        s.generator.set_armed(false);
-        s.generator.set_firing(false);
+        s.generator.leases.clear();
+        s.generator.generators.clear();
     });
     t.st.rig.stimulus.level = Dbfs(-30.0);
     t.key("Space");

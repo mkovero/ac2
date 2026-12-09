@@ -2,7 +2,6 @@
 //! loopback detected, kinds and a pair; Save as by name.
 
 use crate::harness::{Driver, NAME, R, connected, measure_from_empty};
-use ac2_proto::samples::OneGen;
 use ac2_ui::forms::FormKind;
 use ac2_ui::keys::CommandId;
 use ac2_ui::state::{AppState, Msg, Overlay};
@@ -89,7 +88,7 @@ fn a_mic_named_and_the_loopback_detected_from_the_stream_dialog() -> R {
         "out 1 loops back to in 1: {found:?}"
     );
     d.until("the burst's lease given back", |s| {
-        s.daemon().is_some_and(|x| x.generator.owner().is_none())
+        s.daemon().is_some_and(|x| x.generator.leases.is_empty())
     })?;
 
     d.key("Enter");

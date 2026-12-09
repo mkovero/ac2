@@ -4,14 +4,16 @@
 use super::harness::{Cli, R, measuring};
 use ac2_proto::Command;
 use ac2_proto::model::{NoiseColour, Route, StimSignal, StimSpec};
-use ac2_proto::samples::OneGen;
 use ac2_proto::units::{Dbfs, MeasId};
 use ac2_ui::state::{AppState, Msg, StimPhase};
 
 /// The level the daemon's generator holds, armed or playing.
 fn generator_level(s: &AppState) -> Option<f64> {
-    let g = &s.daemon()?.generator;
-    g.settings().filter(|_| g.armed()).map(|x| x.level.0)
+    let g = super::harness::my_adhoc(s)?;
+    g.kind
+        .spec()
+        .filter(|_| g.armed)
+        .map(|x| x.settings().level.0)
 }
 
 /// Two transfers keeping different levels: one armed, the other focused, the generator

@@ -3,7 +3,6 @@
 //! rig remembers.
 
 use super::*;
-use ac2_proto::samples::OneGen;
 use ac2_scene::stim_bar::{BarField, BarMenu, StimState};
 
 fn bar(t: &mut T, m: BarMsg) -> Vec<Request> {
@@ -217,8 +216,8 @@ fn the_rig_remembers_its_level_and_signal() {
 fn a_stimulus_held_elsewhere_takes_no_edit() {
     let mut t = T::new();
     t.remirror(|s| {
-        s.generator.set_owner(Some(ClientId("c2".into())));
-        s.generator.set_armed(true);
+        s.generator.leases = vec![held_by(Rev(0), "c2")];
+        s.generator.generators = vec![adhoc(Rev(0), None, true, false)];
     });
     t.type_key("L", "l");
     assert_eq!(t.st.overlay, Overlay::None);
@@ -515,10 +514,8 @@ fn another_clients_sweep_shows_its_own_sweep_or_none() {
     let mut t = T::new();
     super::sweep::sweep_once(&mut t);
     let theirs = |s: &mut State| {
-        s.generator.set_owner(Some(ClientId("c2".into())));
-        s.generator.set_run(MeasId(77), Dbfs(-30.0), &[1]);
-        s.generator.set_armed(true);
-        s.generator.set_firing(true);
+        s.generator.leases = vec![held_by(Rev(0), "c2")];
+        s.generator.generators = vec![run_gen(MeasId(77), Dbfs(-30.0), &[1], true, true)];
     };
     // This app's own finished run is still the latest sweep run: not the one playing.
     t.remirror(theirs);

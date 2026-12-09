@@ -6,7 +6,6 @@ use super::stim_live::{at, bar, daemon_holds, levels, refused, starts_nothing, s
 use super::stim_meas::{armed, keeps, pink, source, stored};
 use super::*;
 use ac2_proto::model::{NoiseColour, Route, StimSignal, StimSpec};
-use ac2_proto::samples::OneGen;
 use ac2_scene::stim_bar::{BarField, Locked};
 
 /// Measurement 1 ("Main L", focused) keeping `st`, armed from it (playing with `firing`),
@@ -59,9 +58,8 @@ fn ticked(t: &mut T) -> Vec<Request> {
 fn released(t: &mut T) {
     stim(t, StimEvent::Stopped(None));
     t.remirror(|s| {
-        s.generator.set_owner(None);
-        s.generator.set_armed(false);
-        s.generator.set_firing(false);
+        s.generator.leases.clear();
+        s.generator.generators.clear();
     });
 }
 
@@ -74,8 +72,7 @@ fn a_max_lowered_under_a_measurements_live_level_lowers_nothing_stored() {
         let mut t = live_from(pink(-30.0, &[0]), firing);
         let r = t.remirror(|s| {
             s.generator.ceiling = Dbfs(-40.0);
-            s.generator.set_armed(false);
-            s.generator.set_firing(false);
+            s.generator.generators.clear();
         });
         assert!(stored(&r).is_empty() && starts_nothing(&r), "{r:?}");
         assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
@@ -89,7 +86,7 @@ fn a_max_lowered_under_a_measurements_live_level_lowers_nothing_stored() {
         assert_eq!(held(&t), Some(pink(-30.0, &[0])));
         let r = ticked(&mut t);
         assert!(stored(&r).is_empty(), "{r:?}");
-        t.remirror(|s| s.generator.set_owner(None));
+        t.remirror(|s| s.generator.leases.clear());
         let r = t.key("Space");
         assert!(stored(&r).is_empty() && starts_nothing(&r), "{r:?}");
         assert_eq!(
@@ -176,10 +173,10 @@ fn an_on_bin_sine_stores_the_typed_frequency() {
     let g = t.st.rig.stimulus.settings();
     let mut r = daemon_holds(&mut t, true, g);
     r.extend(t.remirror(|s| {
-        s.generator.set_played(Some(ac2_proto::model::Played {
+        mine_mut(&mut s.generator).played = Some(ac2_proto::model::Played {
             freq: Hz(21.0 * 48_000.0 / 1024.0),
             bins_of: Some(1024),
-        }));
+        });
     }));
     assert!(stored(&r).is_empty(), "{r:?}");
     assert_eq!(t.st.rig.stimulus.sine.freq, Hz(1000.0));
@@ -270,8 +267,8 @@ fn a_lock_while_a_field_is_open_applies_nothing() {
         bar(&mut t, BarMsg::Type(BarField::Level));
         t.text("-20");
         t.remirror(|s| {
-            s.generator.set_owner(Some(ClientId(owner.into())));
-            s.generator.set_armed(true);
+            s.generator.leases = vec![held_by(Rev(0), owner)];
+            s.generator.generators = vec![adhoc(Rev(0), None, true, false)];
         });
         let r = t.key("Enter");
         assert!(stored(&r).is_empty() && starts_nothing(&r), "{r:?}");
@@ -323,7 +320,12 @@ fn a_take_over_while_stopping_stores_with_no_measurement() {
     let mut t = live_from(pink(-30.0, &[0]), false);
     assert!(source(&t).is_some());
     assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));
-    t.remirror(|s| s.generator.set_owner(Some(ClientId("c2".into()))));
+    t.remirror(|s| {
+        for l in &mut s.generator.leases {
+            l.client = ClientId("c2".into());
+        }
+    });
+
     let r = bar(&mut t, BarMsg::TakeOver);
     assert!(
         r.iter().any(|x| matches!(x, Request::StimArm { .. })),

@@ -2,7 +2,6 @@
 //! clock drift, stopped audio, a log not saved, and why the IR pane has no IR.
 
 use super::*;
-use ac2_proto::samples::OneGen;
 
 /// The newest frame of spectrum measurement `id`, aged `age_s` with the client's STALE flag.
 fn aged_spec(t: &T, id: u32, age_s: f64) -> ac2_client::TopicFrame {
@@ -287,8 +286,9 @@ fn the_ir_pane_says_why_there_is_no_ir() {
     t.put_ir();
     // Another client's stimulus, armed and silent: not this app's keys to press.
     let mut other = daemon_state();
-    other.generator.set_owner(Some(ClientId("other".into())));
-    other.generator.set_armed(true);
+    other.generator.leases = vec![held_by(Rev(0), "other")];
+    other.generator.generators = vec![adhoc(Rev(0), None, true, false)];
+
     t.conn(mirror(other));
     assert_eq!(
         ir_and_banner(&t).0,

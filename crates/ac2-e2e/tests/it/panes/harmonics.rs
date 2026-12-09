@@ -5,7 +5,6 @@
 use super::new_spectrum;
 use crate::harness::{Cli, R, measuring};
 use ac2_proto::model::{GeneratorSettings, Signal};
-use ac2_proto::samples::OneGen;
 use ac2_proto::units::{Dbfs, Hz};
 use ac2_scene::primitives::Viewport;
 use ac2_scene::theme::Theme;
@@ -121,8 +120,8 @@ fn a_sine_chosen_at_the_first_arm_is_fired_on_a_bin_of_the_running_spectrum() ->
     d.arm()?;
     d.play()?;
     d.until("the sine played on the bin", |s| {
-        s.daemon()
-            .and_then(|s| s.generator.played())
+        crate::harness::my_adhoc(s)
+            .and_then(|g| g.played)
             .is_some_and(|p| p.freq == Hz(bin) && p.bins_of == Some(n as u32))
     })?;
     let bar = d.st.stim_bar();
