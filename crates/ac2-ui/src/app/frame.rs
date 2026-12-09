@@ -22,7 +22,22 @@ impl eframe::App for App {
         }
     }
 
+    /// Runs before [`Self::ui`] in every pass, and alone while the window is hidden. After a
+    /// termination signal the window closes: with no `CancelClose` (the unsaved-changes
+    /// question is not asked, nobody is there to answer it) eframe ends the loop on the
+    /// next pass and the quit runs in [`Self::on_exit`].
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if crate::quit_signal::requested() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        // Leaving on a signal: an empty pass is the least left to paint on a surface that
+        // may be gone already.
+        if crate::quit_signal::requested() {
+            return;
+        }
         let ctx = ui.ctx().clone();
         self.pacer.frame_started(Instant::now());
         self.passes += 1;
