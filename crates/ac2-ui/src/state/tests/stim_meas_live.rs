@@ -257,25 +257,23 @@ fn a_stream_dialog_tick_is_the_rigs_own_while_a_measurement_is_shown() {
     }
 }
 
-/// A level field open when the bar locks (a lease under this name from elsewhere, another
-/// client's stimulus): Enter applies nothing, closes the field and says why.
+/// A level field open when the bar locks (a lease under this name from elsewhere): Enter
+/// applies nothing, closes the field and says why.
 #[test]
 fn a_lock_while_a_field_is_open_applies_nothing() {
-    for (owner, why) in [("c1", Locked::Elsewhere), ("c2", Locked::Held)] {
-        let mut t = T::new();
-        keeps(&mut t, 1, Some(pink(-30.0, &[0])));
-        bar(&mut t, BarMsg::Type(BarField::Level));
-        t.text("-20");
-        t.remirror(|s| {
-            s.generator.leases = vec![held_by(Rev(0), owner)];
-            s.generator.generators = vec![adhoc(Rev(0), None, true, false)];
-        });
-        let r = t.key("Enter");
-        assert!(stored(&r).is_empty() && starts_nothing(&r), "{r:?}");
-        assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
-        assert!(matches!(t.st.overlay, Overlay::None), "{:?}", t.st.overlay);
-        assert_eq!(t.last_toast(), why.text());
-    }
+    let mut t = T::new();
+    keeps(&mut t, 1, Some(pink(-30.0, &[0])));
+    bar(&mut t, BarMsg::Type(BarField::Level));
+    t.text("-20");
+    t.remirror(|s| {
+        s.generator.leases = vec![held_by(Rev(0), "c1")];
+        s.generator.generators = vec![adhoc(Rev(0), None, true, false)];
+    });
+    let r = t.key("Enter");
+    assert!(stored(&r).is_empty() && starts_nothing(&r), "{r:?}");
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
+    assert!(matches!(t.st.overlay, Overlay::None), "{:?}", t.st.overlay);
+    assert_eq!(t.last_toast(), Locked::Elsewhere.text());
 }
 
 /// An idle level key on a measurement, its store still on its way, focus away and back
@@ -310,37 +308,6 @@ fn a_store_on_its_way_is_what_the_bar_shows_again() {
     });
     assert_eq!(stored(&r), [(MeasId(1), Some(pink(-28.0, &[0])))]);
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-28.0));
-}
-
-/// A take-over while this app's stop is still on its way arms what the bar holds, from no
-/// measurement: what it plays is never stored with the one armed from before, and the bar
-/// names none.
-#[test]
-fn a_take_over_while_stopping_stores_with_no_measurement() {
-    let mut t = live_from(pink(-30.0, &[0]), false);
-    assert!(source(&t).is_some());
-    assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));
-    t.remirror(|s| {
-        for l in &mut s.generator.leases {
-            l.client = ClientId("c2".into());
-        }
-    });
-
-    let r = bar(&mut t, BarMsg::TakeOver);
-    assert!(
-        r.iter().any(|x| matches!(x, Request::StimArm { .. })),
-        "{r:?}"
-    );
-    let mut all = stim(&mut t, StimEvent::Stopped(None));
-    all.extend(stim(&mut t, StimEvent::Armed(armed_reply())));
-    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
-    let g = t.st.rig.stimulus.settings();
-    all.extend(daemon_holds(&mut t, false, g));
-    assert_eq!(source(&t), None);
-    assert!(!levels(&t.key("Down")).is_empty());
-    all.extend(stim(&mut t, StimEvent::Set(taken())));
-    assert!(stored(&all).is_empty(), "{all:?}");
-    assert_eq!(source(&t), None);
 }
 
 /// A stored stimulus the bar's fields cannot hold as stored (a period no field takes): the

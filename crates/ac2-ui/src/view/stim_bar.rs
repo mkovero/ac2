@@ -38,7 +38,7 @@ fn width(ui: &egui::Ui, b: &StimBar) -> f32 {
     if let Some(f) = &b.source {
         sum += w(&f.text);
     }
-    for t in [&b.rig, &b.max, &b.running, &b.held, &b.hint, &b.stop]
+    for t in [&b.rig, &b.max, &b.running, &b.hint, &b.stop]
         .into_iter()
         .flatten()
     {
@@ -54,7 +54,7 @@ fn width(ui: &egui::Ui, b: &StimBar) -> f32 {
         // A plain label: its text and the item spacing before it, no button padding.
         sum += text_width(ui, &RichText::new(LOCK_SEP).into()) + BAR_GAP;
     }
-    for t in [b.take_over, b.fire].into_iter().flatten() {
+    if let Some(t) = b.fire {
         sum += w(t);
     }
     if b.fire.is_some() {
@@ -173,15 +173,6 @@ pub(super) fn stim_bar(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
         };
         if let Some(t) = &b.running {
             ui.label(RichText::new(t).strong().color(ch.text));
-        }
-        if let Some(h) = &b.held {
-            ui.label(RichText::new(h).color(ch.warn))
-                .on_hover_text(&b.held_tip);
-        }
-        if let Some(t) = b.take_over
-            && ui.button(RichText::new(t).color(ch.warn)).clicked()
-        {
-            acts.push(Act::Bar(BarMsg::TakeOver));
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if let Some(s) = &b.stop

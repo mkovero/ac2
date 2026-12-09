@@ -357,7 +357,6 @@ impl AppState {
             C::WarningToasts => self.toggle_warning_toasts(),
 
             C::StimulusArm => self.space_key(keymap, out),
-            C::StimulusTakeOver => self.take_over(keymap, out),
             C::StimulusFire => self.enter_key(out),
             C::StimulusStop | C::StopAnywhere => self.stop_stimulus_here(out),
             // The stage view draws no bar: a level step there would change what plays with

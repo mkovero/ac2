@@ -88,7 +88,6 @@ impl CommandId {
                 "leakage",
                 "generator",
             ],
-            C::StimulusTakeOver => &["generator"],
             C::FocusPane1
             | C::FocusPane2
             | C::FocusPane3

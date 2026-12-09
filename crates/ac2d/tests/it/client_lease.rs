@@ -1,7 +1,6 @@
 //! ac2-client's stimulus lease against the real daemon: refreshed in the background while
-//! held, stopped and released on drop (even when the client closes at once), lost to a
-//! forced takeover without stopping the new owner, and reported lost after the daemon let
-//! it expire.
+//! held, stopped and released on drop (even when the client closes at once), side by side
+//! with another client's, and reported lost after the daemon let it expire.
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
@@ -174,4 +173,41 @@ async fn ending_a_lease_stops_the_measurement_it_armed() {
     .await;
     drop(c);
     stop(h, backend).await;
+}
+
+/// An arm takes the place of the generator the same lease armed before: its own ad-hoc
+/// generator on an output, then a measurement's on the same output, then back again; each
+/// arm stops the one before rather than being refused for the outputs it reserved.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_arm_takes_the_place_of_the_leases_last() {
+    let (h, backend, c) = rig(Duration::from_secs(60)).await;
+    let mut config = transfer("main");
+    config.stimulus = Some(ac2_proto::model::StimSpec::of(&pink()));
+    let meas = match c.call(Command::MeasCreate { config }).await.unwrap() {
+        ac2_proto::ReplyBody::Measurement(m) => m.id,
+        r => panic!("{r:?}"),
+    };
+    // The callback drains each route change: the output path queues only a few.
+    let mut d = backend.take_driver().unwrap();
+    let lease = c.acquire_lease(OnDrop::StopAndRelease).await.unwrap();
+    let own = lease.own_key();
+    let key = ac2_proto::model::GenKey::Meas { meas };
+    lease.arm(pink()).await.unwrap();
+    run(&mut d, 0.1);
+    let g = lease.arm_meas(meas).await.unwrap();
+    run(&mut d, 0.1);
+    assert!(
+        g.gen_of(own).is_none() && g.gen_of(key).is_some_and(|s| s.armed),
+        "{g:?}"
+    );
+    let g = lease.arm(pink()).await.unwrap();
+    assert!(
+        g.gen_of(key).is_none() && g.gen_of(own).is_some_and(|s| s.armed),
+        "{g:?}"
+    );
+    lease.end().await.unwrap();
+    drop((c, backend));
+    tokio::task::spawn_blocking(move || shutdown_driving(h, Some(d)))
+        .await
+        .unwrap();
 }

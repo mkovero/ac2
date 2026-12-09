@@ -56,7 +56,6 @@ fn every_command_is_reachable() {
     // Every command has a key or is deliberately palette-only.
     let palette_only = [
         CommandId::StimulusOutputs,
-        CommandId::StimulusTakeOver,
         // The bar's lock item and the pane menu reach it; it needs no key.
         CommandId::SineLock,
         CommandId::Reconnect,

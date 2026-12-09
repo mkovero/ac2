@@ -121,9 +121,6 @@ fn top_bar_never_overlaps() -> R {
         outputs: vec![0],
     })?;
     let lease = held.id();
-    // A client on the rig's own host has only a routing tag for an id: named by the rig,
-    // which saw it connect locally.
-    let holder = "held by an app on Simulated rig".to_owned();
     step_until(&mut h, "armed by the other client", |a| {
         a.state.daemon().is_some_and(|s| {
             let g = &s.generator;
@@ -167,7 +164,6 @@ fn top_bar_never_overlaps() -> R {
             for s in ["local", "frames", "commands"] {
                 assert!(has(&top, s), "{width} px: no {s:?} in {top:?}");
             }
-            assert!(has(&bottom, &holder), "{width} px: {bottom:?}");
         }
         if width <= 640.0 {
             // Narrow: the key hints have given their room to the line.

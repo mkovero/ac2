@@ -286,7 +286,7 @@ impl AppState {
         let Some(c) = self.key_command(keymap, chord) else {
             return;
         };
-        if RESERVED.iter().any(|(_, id)| *id == c) || c == CommandId::StimulusTakeOver {
+        if RESERVED.iter().any(|(_, id)| *id == c) {
             return;
         }
         self.run_key_command(c, chord, keymap, out);

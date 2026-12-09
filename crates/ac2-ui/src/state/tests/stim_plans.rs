@@ -522,34 +522,6 @@ fn generator(t: &mut T, owner: &str, firing: bool, settings: GeneratorSettings) 
     });
 }
 
-/// Taken over by another client before the lease's loss is heard: a change refused here
-/// goes back to what this app had armed, never to the other client's level, which is
-/// neither played nor remembered here.
-#[test]
-fn a_refused_change_never_takes_another_clients_settings() {
-    let mut t = pink_armed();
-    let mut theirs = t.st.rig.stimulus.settings();
-    theirs.level = Dbfs(-10.0);
-    theirs.outputs = vec![1];
-    generator(&mut t, "c9", false, theirs);
-    bar(&mut t, BarMsg::Level(1));
-    t.conn(ConnEvent::Stimulus(StimEvent::Failed {
-        why: StimRefusal::Other,
-        call: StimCall::Set,
-        msg: "held by another".into(),
-    }));
-    assert_eq!(t.st.rig.stimulus.level, Dbfs(-50.0));
-    assert_eq!(t.st.rig.stimulus.outputs, vec![0]);
-    t.conn(ConnEvent::Stimulus(StimEvent::Lost("taken over".into())));
-    assert_eq!(t.st.rig.stimulus.level, Dbfs(-50.0));
-    assert!(
-        t.st.prefs
-            .stimulus
-            .get(&RIG)
-            .is_none_or(|p| p.level != Dbfs(-10.0))
-    );
-}
-
 /// The daemon disarms by itself when the max level comes below the armed level: the app
 /// is idle too, says why, and neither Enter nor a level step arms anything.
 #[test]
@@ -640,8 +612,8 @@ fn a_refused_sweep_run_keeps_the_set_up_it_sent() {
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
 }
 
-/// A take-over arming while this app's sweep is set up: the bar shows the other client's
-/// stimulus as held by it, never its level under this app's sweep.
+/// Another client's generator while this app's sweep is set up: the bar shows the rig's
+/// stimulus, never the other's level under this app's sweep.
 #[test]
 fn another_clients_stimulus_never_shows_under_this_apps_sweep() {
     let mut t = T::new();
@@ -651,6 +623,5 @@ fn another_clients_stimulus_never_shows_under_this_apps_sweep() {
     theirs.signal = Signal::Pink;
     generator(&mut t, "c9", false, theirs);
     let b = t.st.stim_bar();
-    assert!(b.held.is_some(), "{:?}", b.held);
     assert!(!b.signal.text.contains("Sweep 1"), "{:?}", b.signal);
 }

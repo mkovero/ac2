@@ -1346,7 +1346,10 @@ Left to right, for the rig shown (its name first when the app holds several rigs
 | **− level +** | `−50.0 dBFS`, then `max −10.0 dBFS`; + is greyed at the max | − and + step 1 dB; a click on the level types it; the wheel steps it | **L** types it; **↓/↑** step 1 dB from anywhere |
 | **outputs** | `out 1, 2`, or the outputs' names | a click opens the list: a tick per output, the last one stays ticked | — |
 | running time | `0:42` while it sounds; during a run its step and time left | — | — |
-| `held by alice` and **Take over** | while another client holds the generator; its settings, which take no edit | *Take over* arms this view's stimulus in its place | — |
+
+The bar is this app's stimulus. Another client's generators lock none of it: they play beside
+this app's, each on outputs of its own, and an arm naming an output one of them plays on is
+refused with that generator named (`output 1 is played by …: stop it first`).
 
 At the right end, dim, what the keys do now (`Space arms`, `Space disarms`,
 `Space or Enter stops`, `Esc stops (and discards it)`), a chip per background rig whose
@@ -5519,7 +5522,6 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | Key hints | `key_hints` |
 | Warning toasts | `warning_toasts` |
 | Stimulus outputs menu | `stimulus_outputs` |
-| Take over stimulus | `stimulus_take_over` |
 | Transfer stack | `transfer_stack` |
 | Theme | `cycle_theme` |
 | Clear compare | `clear_compare` |

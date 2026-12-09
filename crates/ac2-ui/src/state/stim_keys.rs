@@ -54,13 +54,6 @@ impl AppState {
         }
     }
 
-    /// Another client holds the generator: this app's arm would be refused.
-    pub(super) fn other_holds(&self) -> bool {
-        self.daemon().is_some_and(|s| {
-            gen_mirror::holder(&s.generator).is_some_and(|l| Some(&l.client) != self.my_client_id())
-        })
-    }
-
     /// What Space and Enter do now, as the stimulus bar offers them: from
     /// [`Self::own_stim`], as the keys themselves act. A window has the keys while
     /// anything of this app's is live.
@@ -68,7 +61,6 @@ impl AppState {
         let window = self.overlay != Overlay::None;
         let firing = self.daemon().is_some_and(|s| s.generator.firing());
         match self.own_stim() {
-            OwnStim::Idle if self.other_holds() => StimKeys::None,
             // A detection's burst is the detection's: Space would arm over it, so no key
             // is offered until it ends.
             OwnStim::Idle
@@ -131,18 +123,7 @@ impl AppState {
         match self.own_stim() {
             OwnStim::Armed | OwnStim::Playing | OwnStim::Elsewhere => self.stop_stimulus_here(out),
             OwnStim::Arming | OwnStim::Run | OwnStim::Stopping => {}
-            OwnStim::Idle if self.other_holds() => {
-                let who = self.daemon().and_then(|s| {
-                    let g = &s.generator;
-                    let rig = self.rig_name(self.active());
-                    gen_mirror::holder(g)
-                        .map(|l| ac2_scene::stimulus::holder(&l.client, l.local, &rig))
-                });
-                self.warn(ac2_scene::stim_bar::held_elsewhere(
-                    &who.unwrap_or_default(),
-                ));
-            }
-            OwnStim::Idle => self.space(false, keymap, out),
+            OwnStim::Idle => self.space(keymap, out),
         }
     }
 
@@ -160,18 +141,6 @@ impl AppState {
             }
             OwnStim::Elsewhere => self.warn(ac2_scene::stim_bar::ARMED_ELSEWHERE),
             OwnStim::Arming | OwnStim::Run | OwnStim::Stopping => {}
-        }
-    }
-
-    /// The take-over: arms this view's stimulus in place of another client's. With no
-    /// other client holding the generator there is nothing to take over, and this app's own
-    /// is stopped or armed with its own keys.
-    pub(super) fn take_over(&mut self, keymap: &Keymap, out: &mut Vec<Request>) {
-        let other = self.daemon().is_some_and(|s| {
-            gen_mirror::holder(&s.generator).is_some_and(|l| Some(&l.client) != self.my_client_id())
-        });
-        if other {
-            self.space(true, keymap, out);
         }
     }
 
