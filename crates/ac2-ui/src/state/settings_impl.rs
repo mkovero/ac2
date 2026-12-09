@@ -2,6 +2,7 @@
 //! keys, typed text and mouse, and the requests its pages make.
 
 use ac2_proto::Command;
+use ac2_proto::GenCeilingArgs;
 use ac2_proto::model::OutputSetup;
 use eframe::egui::Key;
 
@@ -658,10 +659,10 @@ impl AppState {
         if let (Some((to, confirm)), Some(g)) = (s.ceiling.enter(g.as_ref(), live), &g) {
             out.push(Request::Call {
                 what: ac2_scene::stim_rows::max_changed(g.ceiling, to, &level_key),
-                cmd: Command::GenCeiling {
+                cmd: Command::GenCeiling(GenCeilingArgs {
                     ceiling: to,
                     confirm_raise: confirm,
-                },
+                }),
             });
         }
     }

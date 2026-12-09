@@ -6,6 +6,7 @@ use ac2_proto::{
     SimRunArgs, WalkCaptureArgs, WalkDeleteArgs, WalkGotoArgs, WalkRedoArgs, WalkSkipArgs,
     WalkSwapArgs,
 };
+use ac2_proto::{GenArmArgs, GenCeilingArgs, GenSettingsArgs};
 use std::time::Instant;
 
 use ac2_audio::Slot;
@@ -80,15 +81,15 @@ impl Control {
             Command::StreamStatus => Ok(ReplyBody::Stream(self.store.state().stream.clone())),
 
             Command::GenAcquire { force } => self.gen_acquire(peer, force),
-            Command::GenArm {
+            Command::GenArm(GenArmArgs {
                 lease_token,
                 settings,
-            } => self.gen_arm(peer, lease_token, settings),
+            }) => self.gen_arm(peer, lease_token, settings),
             Command::GenFire { lease_token } => self.gen_fire(peer, lease_token),
-            Command::GenSettings {
+            Command::GenSettings(GenSettingsArgs {
                 lease_token,
                 settings,
-            } => self.gen_settings(peer, lease_token, settings),
+            }) => self.gen_settings(peer, lease_token, settings),
             Command::GenRefresh { lease_token } => {
                 self.lease_check(peer, lease_token)?;
                 let deadline = Instant::now() + self.s.lease_expiry;
@@ -115,10 +116,10 @@ impl Control {
                 self.audit(&mut g, GenAction::Release, Some(peer));
                 self.commit_generator(g)
             }
-            Command::GenCeiling {
+            Command::GenCeiling(GenCeilingArgs {
                 ceiling,
                 confirm_raise,
-            } => self.gen_ceiling(peer, ceiling, confirm_raise),
+            }) => self.gen_ceiling(peer, ceiling, confirm_raise),
             Command::StreamOutputs { outputs } => self.stream_outputs(outputs),
             Command::ServerInfo => Ok(ReplyBody::Server(self.server_info(peer))),
             Command::ServerNetwork {

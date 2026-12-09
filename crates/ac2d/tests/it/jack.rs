@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
+use ac2_proto::{GenCeilingArgs, GenSettingsArgs};
 
 use ac2_proto::Command;
 use ac2_proto::model::{Availability, BackendKind};
@@ -171,10 +172,10 @@ fn chosen_outputs_reach_playback_and_connections_survive_routing() {
     );
     // A JACK rig with no level stored starts quiet (−50 dBFS); the dummy server's playback
     // leads nowhere, so the test raises it to the bound as an operator would.
-    c.ok(Command::GenCeiling {
+    c.ok(Command::GenCeiling(GenCeilingArgs {
         ceiling: Dbfs(-10.0),
         confirm_raise: true,
-    });
+    }));
     let l = c.lease(Command::GenAcquire { force: false });
     let tone = |outputs: Vec<u16>| GeneratorSettings {
         signal: Signal::Sine {
@@ -204,10 +205,10 @@ fn chosen_outputs_reach_playback_and_connections_survive_routing() {
     );
 
     // Re-route: the daemon moves its own connection; the recorder's stay.
-    c.generator(Command::GenSettings {
+    c.generator(Command::GenSettings(GenSettingsArgs {
         lease_token: l.lease_token,
         settings: tone(vec![1]),
-    });
+    }));
     std::thread::sleep(Duration::from_millis(100));
     assert!(!rec.linked("ac2:out_1", &phys(0)));
     assert!(rec.linked("ac2:out_2", &phys(1)));

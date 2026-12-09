@@ -6,6 +6,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
+use ac2_proto::{GenCeilingArgs, GenSettingsArgs};
 
 use std::time::{Duration, Instant};
 
@@ -91,16 +92,16 @@ fn a_level_step_after_a_daemon_side_disarm_is_refused_and_stays_silent() {
     let g = c.arm_fire(tok, sine(-20.0));
     assert!(g.armed && g.firing);
 
-    let g = c.generator(Command::GenCeiling {
+    let g = c.generator(Command::GenCeiling(GenCeilingArgs {
         ceiling: Dbfs(-30.0),
         confirm_raise: false,
-    });
+    }));
     assert!(!g.armed && !g.firing, "{g:?}");
     let e = c
-        .call(Command::GenSettings {
+        .call(Command::GenSettings(GenSettingsArgs {
             lease_token: tok,
             settings: sine(-35.0),
-        })
+        }))
         .unwrap_err();
     not_armed(&e);
     let g = c.state().generator;
@@ -124,10 +125,10 @@ fn fire_needs_arm_and_settings_keep_armed_and_firing() {
     let tok = c.acquire();
     not_armed(&c.call(Command::GenFire { lease_token: tok }).unwrap_err());
     let e = c
-        .call(Command::GenSettings {
+        .call(Command::GenSettings(GenSettingsArgs {
             lease_token: tok,
             settings: sine(-30.0),
-        })
+        }))
         .unwrap_err();
     not_armed(&e);
     let g = c.state().generator;
@@ -135,10 +136,10 @@ fn fire_needs_arm_and_settings_keep_armed_and_firing() {
 
     let g = c.arm(tok, sine(-30.0));
     assert!(g.armed && !g.firing, "arming is silent: {g:?}");
-    let g = c.generator(Command::GenSettings {
+    let g = c.generator(Command::GenSettings(GenSettingsArgs {
         lease_token: tok,
         settings: sine(-25.0),
-    });
+    }));
     assert!(g.armed && !g.firing, "armed, still silent: {g:?}");
     assert_eq!(g.settings, Some(sine(-25.0)));
 
@@ -149,10 +150,10 @@ fn fire_needs_arm_and_settings_keep_armed_and_firing() {
         Some(sine(-25.0)),
         "fire plays the armed settings"
     );
-    let g = c.generator(Command::GenSettings {
+    let g = c.generator(Command::GenSettings(GenSettingsArgs {
         lease_token: tok,
         settings: sine(-22.0),
-    });
+    }));
     assert!(g.armed && g.firing, "still firing: {g:?}");
     assert_eq!(g.settings, Some(sine(-22.0)));
     assert_eq!(c.state().generator, g);
@@ -184,10 +185,10 @@ fn generator_rev_moves_with_every_change_and_names_the_lease() {
     rev = raised(&mut c, &g, rev);
     let g = c.generator(Command::GenFire { lease_token: tok });
     rev = raised(&mut c, &g, rev);
-    let g = c.generator(Command::GenSettings {
+    let g = c.generator(Command::GenSettings(GenSettingsArgs {
         lease_token: tok,
         settings: sine(-25.0),
-    });
+    }));
     rev = raised(&mut c, &g, rev);
     assert_eq!(g.lease, Some(first), "the lease keeps its name while held");
 
@@ -215,10 +216,10 @@ fn generator_rev_moves_with_every_change_and_names_the_lease() {
     // A disarm by the daemon itself moves it too.
     let g = c.arm_fire(l.lease_token, sine(-20.0));
     rev = raised(&mut c, &g, rev);
-    let g = c.generator(Command::GenCeiling {
+    let g = c.generator(Command::GenCeiling(GenCeilingArgs {
         ceiling: Dbfs(-30.0),
         confirm_raise: false,
-    });
+    }));
     assert!(!g.armed && !g.firing);
     raised(&mut c, &g, rev);
     shutdown_driving(h, backend.take_driver());

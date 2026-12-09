@@ -1,6 +1,7 @@
 //! Every ctrl command and its wire name, mutation flag and lease token.
 
 mod delay;
+mod generator;
 mod import;
 mod meas;
 mod meta;
@@ -11,6 +12,7 @@ mod spl;
 mod walk;
 
 pub use delay::{DelayFindArgs, DelayInsertArgs, DelayNudgeArgs, DelaySetArgs, DelayTrackArgs};
+pub use generator::{GenArmArgs, GenCeilingArgs, GenSettingsArgs};
 pub use import::{CalCurveImportArgs, CalSplElectricalArgs, TraceImportArgs, TraceTargetArgs};
 pub use meas::{MeasCoherenceMaskArgs, MeasPhaseReferenceArgs, MeasPolarityArgs, MeasVisibleArgs};
 pub use run::{DynamicsEnvelopeArgs, DynamicsRunArgs, SweepRunArgs};
@@ -28,10 +30,10 @@ use serde::{Deserialize, Serialize};
 use crate::grid::GridId;
 use crate::model::{
     ArtnetTarget, AverageMethod, BackendKind, Ballistic, CalRef, ClientRole, ColourFamily,
-    CorrelationWindow, DelayReference, DeviceId, DmxLevel, ExportFormat, GeneratorSettings,
-    InputSetup, MeasConfig, MicCurveId, NetBind, OscMessage, OutputSetup, OwnedTraces, Pair,
-    PaneLayout, PlanSpec, PreviewInput, RecordRequest, RecordingRef, ReplayPace, RigPeer,
-    SacnTarget, SessionRef, SplLogWhich, StreamConfig, TraceEdit,
+    CorrelationWindow, DelayReference, DeviceId, DmxLevel, ExportFormat, InputSetup, MeasConfig,
+    MicCurveId, NetBind, OscMessage, OutputSetup, OwnedTraces, Pair, PaneLayout, PlanSpec,
+    PreviewInput, RecordRequest, RecordingRef, ReplayPace, RigPeer, SacnTarget, SessionRef,
+    SplLogWhich, StreamConfig, TraceEdit,
 };
 use crate::units::{
     Blob, Db, DbSpl, Dbfs, Dbtp, Hz, LeaseToken, Lufs, MeasId, Rev, RigId, Seconds, TraceId,
@@ -145,15 +147,9 @@ pub enum Command {
         /// Take over from another holder (stops output and disarms first).
         force: bool,
     },
-    /// Arm with `settings` (does not emit; a firing generator stops and stays armed).
-    /// Refreshes the lease.
+    /// Arm ([`GenArmArgs`]).
     #[serde(rename = "gen.arm")]
-    GenArm {
-        /// Lease.
-        lease_token: LeaseToken,
-        /// What to arm.
-        settings: GeneratorSettings,
-    },
+    GenArm(GenArmArgs),
     /// Fire the armed generator with the settings it holds: carries none, so a fire can
     /// never play anything but what was armed. `refused` unless armed. Refreshes the lease.
     #[serde(rename = "gen.fire")]
@@ -161,16 +157,9 @@ pub enum Command {
         /// Lease.
         lease_token: LeaseToken,
     },
-    /// Change the settings of the armed or firing generator, keeping armed and firing as
-    /// the daemon holds them: it can never arm or fire. `refused` (detail `not_armed`) when
-    /// the caller's lease is not armed. Refreshes the lease.
+    /// Change the armed or firing generator's settings ([`GenSettingsArgs`]).
     #[serde(rename = "gen.settings")]
-    GenSettings {
-        /// Lease.
-        lease_token: LeaseToken,
-        /// New settings.
-        settings: GeneratorSettings,
-    },
+    GenSettings(GenSettingsArgs),
     /// Refresh the lease.
     #[serde(rename = "gen.refresh")]
     GenRefresh {
@@ -186,17 +175,9 @@ pub enum Command {
     /// Universal stop: fade out and disarm; no lease needed.
     #[serde(rename = "gen.stop")]
     GenStop,
-    /// Set the system maximum level (`generator.ceiling`). Any client may lower it: a
-    /// stimulus armed or playing above the new maximum is stopped and disarmed. Raising it
-    /// needs `confirm_raise`, refused while anything is armed or playing; never above
-    /// `generator.ceiling_bound`. Audited; kept across restarts when outputs reach hardware.
+    /// Set the system maximum level ([`GenCeilingArgs`]).
     #[serde(rename = "gen.ceiling")]
-    GenCeiling {
-        /// New maximum, dBFS RMS.
-        ceiling: Dbfs,
-        /// The operator confirmed a raise (ignored for a lowering).
-        confirm_raise: bool,
-    },
+    GenCeiling(GenCeilingArgs),
 
     // -- rig / osc / artnet -------------------------------------------------------------
     /// Set where OSC cues go (`rig.osc_target`), or stop sending (`None`). Kept by the

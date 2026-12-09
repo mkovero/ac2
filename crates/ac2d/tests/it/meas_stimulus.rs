@@ -2,6 +2,7 @@
 //! and published, played by nothing, against the real daemon.
 
 use crate::common;
+use ac2_proto::GenCeilingArgs;
 
 use std::time::Duration;
 
@@ -191,10 +192,10 @@ fn a_kept_stimulus_is_not_held_to_a_max_lowered_since() {
     let m = c.measurement(Command::MeasCreate {
         config: with(transfer("main"), pink(-20.0)),
     });
-    c.ok(Command::GenCeiling {
+    c.ok(Command::GenCeiling(GenCeilingArgs {
         ceiling: Dbfs(-40.0),
         confirm_raise: false,
-    });
+    }));
     let renamed = c.measurement(update(&m, with(transfer("renamed"), pink(-20.0))));
     assert_eq!(renamed.config.stimulus, Some(pink(-20.0)));
     refused_as(

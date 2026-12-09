@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::settings::{ConnLine, DisplayRow, Page};
+use ac2_proto::GenCeilingArgs;
 use ac2_scene::primitives::Colormap;
 
 fn settings(t: &T) -> &Settings {
@@ -18,10 +19,10 @@ fn ceiling_call(r: &[Request]) -> Option<(f64, bool)> {
     r.iter().find_map(|r| match r {
         Request::Call {
             cmd:
-                Command::GenCeiling {
+                Command::GenCeiling(GenCeilingArgs {
                     ceiling,
                     confirm_raise,
-                },
+                }),
             ..
         } => Some((ceiling.0, *confirm_raise)),
         _ => None,

@@ -7,6 +7,7 @@
 //! stops output and releases the lease; if the process dies instead, the daemon's 1.5 s
 //! lease expiry fades the output out.
 
+use ac2_proto::GenCeilingArgs;
 use std::io::IsTerminal;
 
 use ac2_client::{Client, LeaseLost, OnDrop, StimulusLease, expect_body};
@@ -261,10 +262,10 @@ async fn ceiling(
         )));
     }
     let (r, warnings) = c
-        .call_warned(Command::GenCeiling {
+        .call_warned(Command::GenCeiling(GenCeilingArgs {
             ceiling: to,
             confirm_raise: yes,
-        })
+        }))
         .await?;
     super::osc::note_warnings(&c, &warnings, out).await;
     let now = expect_body!("gen.ceiling", r, ReplyBody::Generator(g) => g)?;

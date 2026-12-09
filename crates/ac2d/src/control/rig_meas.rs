@@ -237,13 +237,13 @@ impl Control {
             | Command::StreamInputs { .. }
             | Command::StreamOutputs { .. }
             | Command::GenAcquire { .. }
-            | Command::GenArm { .. }
+            | Command::GenArm(..)
             | Command::GenFire { .. }
-            | Command::GenSettings { .. }
+            | Command::GenSettings(..)
             | Command::GenRefresh { .. }
             | Command::GenRelease { .. }
             | Command::GenStop
-            | Command::GenCeiling { .. }
+            | Command::GenCeiling(..)
             | Command::OscTarget { .. }
             | Command::OscTest { .. }
             | Command::ArtnetTarget { .. }

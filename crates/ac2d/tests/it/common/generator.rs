@@ -4,6 +4,7 @@
 use ac2_proto::model::{Generator, GeneratorSettings};
 use ac2_proto::units::LeaseToken;
 use ac2_proto::{Command, ProtoError, ReplyBody};
+use ac2_proto::{GenArmArgs, GenSettingsArgs};
 
 use super::Client;
 
@@ -11,10 +12,10 @@ impl Client {
     /// `gen.arm` under `lease_token`, which must succeed: armed with `settings`, silent.
     #[track_caller]
     pub fn arm(&mut self, lease_token: LeaseToken, settings: GeneratorSettings) -> Generator {
-        self.generator(Command::GenArm {
+        self.generator(Command::GenArm(GenArmArgs {
             lease_token,
             settings,
-        })
+        }))
     }
 
     /// `gen.arm` then `gen.fire` under `lease_token`, both of which must succeed: `settings`
@@ -30,10 +31,10 @@ impl Client {
     #[track_caller]
     pub fn sound(&mut self, lease_token: LeaseToken, settings: GeneratorSettings) -> Generator {
         if self.state().generator.firing {
-            self.generator(Command::GenSettings {
+            self.generator(Command::GenSettings(GenSettingsArgs {
                 lease_token,
                 settings,
-            })
+            }))
         } else {
             self.arm_fire(lease_token, settings)
         }
@@ -45,10 +46,10 @@ impl Client {
         lease_token: LeaseToken,
         settings: GeneratorSettings,
     ) -> Result<ReplyBody, ProtoError> {
-        self.call(Command::GenArm {
+        self.call(Command::GenArm(GenArmArgs {
             lease_token,
             settings,
-        })?;
+        }))?;
         self.call(Command::GenFire { lease_token })
     }
 }

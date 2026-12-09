@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
+use ac2_proto::GenSettingsArgs;
 
 use std::time::{Duration, Instant};
 
@@ -219,10 +220,10 @@ fn slow_sweep_measures_the_rigs_harmonics_from_an_empty_daemon() {
     assert!(st.generator.firing && st.generator.armed);
     assert_eq!(st.sweep.as_ref().map(|s| s.id), Some(run0.id));
     assert_eq!(
-        c.call(Command::GenSettings {
+        c.call(Command::GenSettings(GenSettingsArgs {
             lease_token: token,
             settings: st.generator.settings.clone().unwrap(),
-        })
+        }))
         .unwrap_err()
         .code,
         ErrorCode::Refused

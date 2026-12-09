@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
+use ac2_proto::GenArmArgs;
 
 use std::time::{Duration, Instant};
 
@@ -125,10 +126,10 @@ fn lease_acquire_force_expiry_and_universal_stop() {
     );
     // Stimulus commands need the lease.
     let e = b
-        .call(Command::GenArm {
+        .call(Command::GenArm(GenArmArgs {
             lease_token: tok_a,
             settings: pink(-20.0),
-        })
+        }))
         .unwrap_err();
     assert_eq!(
         e.code,
@@ -142,10 +143,10 @@ fn lease_acquire_force_expiry_and_universal_stop() {
         (ErrorCode::Refused, Some(ErrorDetail::NotArmed))
     );
     let e = a
-        .call(Command::GenArm {
+        .call(Command::GenArm(GenArmArgs {
             lease_token: tok_a,
             settings: pink(-3.0),
-        })
+        }))
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused);
 
@@ -371,10 +372,10 @@ fn same_key_new_connection_acquires_disarmed() {
     let e = call_as(
         &mut a2,
         2001,
-        Command::GenArm {
+        Command::GenArm(GenArmArgs {
             lease_token: tok_a,
             settings: pink(-20.0),
-        },
+        }),
     )
     .unwrap_err();
     assert_eq!(e.code, ErrorCode::LeaseRequired);
@@ -382,10 +383,10 @@ fn same_key_new_connection_acquires_disarmed() {
     call_as(
         &mut b,
         1002,
-        Command::GenArm {
+        Command::GenArm(GenArmArgs {
             lease_token: tok_b,
             settings: pink(-26.0),
-        },
+        }),
     )
     .unwrap();
     call_as(&mut b, 1003, Command::GenFire { lease_token: tok_b }).unwrap();

@@ -8,6 +8,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
+use ac2_proto::GenArmArgs;
 
 use std::time::Duration;
 
@@ -176,10 +177,10 @@ async fn slow_remote_client_fires_reroutes_and_recovers_from_expiry() {
         .await
         .unwrap()
         .lease();
-    c.call(Command::GenArm {
+    c.call(Command::GenArm(GenArmArgs {
         lease_token: l.lease_token,
         settings: tone(vec![0]),
-    })
+    }))
     .await
     .unwrap();
     c.call(Command::GenFire {

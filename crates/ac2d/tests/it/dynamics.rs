@@ -6,6 +6,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
+use ac2_proto::{GenCeilingArgs, GenSettingsArgs};
 
 use std::time::{Duration, Instant};
 
@@ -221,10 +222,10 @@ fn slow_dynamics_run_stores_one_trace_that_exports_and_imports() {
     let st = c.state();
     assert!(st.generator.firing);
     let e = c
-        .call(Command::GenSettings {
+        .call(Command::GenSettings(GenSettingsArgs {
             lease_token: token,
             settings: st.generator.settings.clone().unwrap(),
-        })
+        }))
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);
 
@@ -466,10 +467,10 @@ fn a_programme_above_the_global_maximum_is_kept_and_refused_when_run() {
 
     // Brought down below the quiet one's −20 dBFS: it is refused too.
     c.ok(Command::GenStop);
-    c.ok(Command::GenCeiling {
+    c.ok(Command::GenCeiling(GenCeilingArgs {
         ceiling: Dbfs(-30.0),
         confirm_raise: false,
-    });
+    }));
     arm_at(&mut c, token, Dbfs(-40.0));
     let e = run(&mut c, quiet).unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);

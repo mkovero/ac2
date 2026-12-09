@@ -3,6 +3,7 @@
 use super::builders::*;
 use super::state::*;
 use crate::ctrl::*;
+use crate::ctrl::{GenArmArgs, GenCeilingArgs, GenSettingsArgs};
 use crate::model::*;
 use crate::units::*;
 
@@ -19,17 +20,17 @@ pub fn commands() -> Vec<Command> {
         Command::StreamClose,
         Command::StreamStatus,
         Command::GenAcquire { force: false },
-        Command::GenArm {
+        Command::GenArm(GenArmArgs {
             lease_token: token(),
             settings: settings(),
-        },
+        }),
         Command::GenFire {
             lease_token: token(),
         },
-        Command::GenSettings {
+        Command::GenSettings(GenSettingsArgs {
             lease_token: token(),
             settings: settings(),
-        },
+        }),
         Command::GenRefresh {
             lease_token: token(),
         },
@@ -259,10 +260,10 @@ pub fn commands() -> Vec<Command> {
             },
             pace: ReplayPace::Fast,
         },
-        Command::GenCeiling {
+        Command::GenCeiling(GenCeilingArgs {
             ceiling: Dbfs(-40.0),
             confirm_raise: true,
-        },
+        }),
         Command::StreamOutputs {
             outputs: vec![
                 OutputSetup {

@@ -6,6 +6,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
+use ac2_proto::GenCeilingArgs;
 
 use std::time::Duration;
 
@@ -39,10 +40,10 @@ fn white(level: f64) -> GeneratorSettings {
 }
 
 fn ceiling(c: &mut Client, dbfs: f64, confirm_raise: bool) -> Result<Generator, ErrorCode> {
-    c.call(Command::GenCeiling {
+    c.call(Command::GenCeiling(GenCeilingArgs {
         ceiling: Dbfs(dbfs),
         confirm_raise,
-    })
+    }))
     .map(|r| r.generator())
     .map_err(|e| e.code)
 }
@@ -53,10 +54,10 @@ fn lowered_unstored(c: &mut Client, dbfs: f64) -> CeilingNotStored {
     let id = c.next_id();
     let r = c.call_req(Request::new(
         id,
-        Command::GenCeiling {
+        Command::GenCeiling(GenCeilingArgs {
             ceiling: Dbfs(dbfs),
             confirm_raise: false,
-        },
+        }),
     ));
     assert!(r.result.is_ok(), "{:?}", r.result);
     let [

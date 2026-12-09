@@ -5,6 +5,7 @@
 //! 0.5 s with a short per-try deadline, so one lost message is resent well inside the
 //! expiry window.
 
+use ac2_proto::{GenArmArgs, GenSettingsArgs};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -173,10 +174,10 @@ impl StimulusLease {
 
     /// `gen.arm`: armed with `settings`, silent (also refreshes the lease).
     pub async fn arm(&self, settings: GeneratorSettings) -> Result<Generator, ClientError> {
-        let cmd = Command::GenArm {
+        let cmd = Command::GenArm(GenArmArgs {
             lease_token: self.token,
             settings,
-        };
+        });
         self.generator_call("gen.arm", cmd).await
     }
 
@@ -191,10 +192,10 @@ impl StimulusLease {
     /// `gen.settings`: new settings for the armed or firing generator, never arming or
     /// firing it (also refreshes the lease).
     pub async fn settings(&self, settings: GeneratorSettings) -> Result<Generator, ClientError> {
-        let cmd = Command::GenSettings {
+        let cmd = Command::GenSettings(GenSettingsArgs {
             lease_token: self.token,
             settings,
-        };
+        });
         self.generator_call("gen.settings", cmd).await
     }
 

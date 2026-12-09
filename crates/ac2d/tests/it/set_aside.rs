@@ -11,6 +11,7 @@
 use crate::common;
 use crate::rig_file::VERSION as RIG_VERSION;
 use crate::rig_meas::{log_total, rig_meter};
+use ac2_proto::GenCeilingArgs;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -695,10 +696,10 @@ pub(crate) fn ceiling(
     dbfs: f64,
     confirm_raise: bool,
 ) -> Result<Generator, ErrorCode> {
-    c.call(Command::GenCeiling {
+    c.call(Command::GenCeiling(GenCeilingArgs {
         ceiling: Dbfs(dbfs),
         confirm_raise,
-    })
+    }))
     .map(|r| r.generator())
     .map_err(|e| e.code)
 }

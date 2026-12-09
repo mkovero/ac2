@@ -11,6 +11,7 @@
 
 use crate::common;
 use crate::rig_meas::{copy_dir, log_total, rig_json, rig_meter};
+use ac2_proto::GenCeilingArgs;
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -217,10 +218,10 @@ fn a_stream_open_at_the_stop_is_reopened_whole_and_silent() {
         config: spl("Stage", 1),
     });
     c.ok(Command::MeasStart { meas: MeasId(1) });
-    c.ok(Command::GenCeiling {
+    c.ok(Command::GenCeiling(GenCeilingArgs {
         ceiling: Dbfs(-55.0),
         confirm_raise: false,
-    });
+    }));
     c.ok(Command::StreamOpen { config: full() });
     let stored = open_now(&mut c);
     let mut d = driver(&backend);
