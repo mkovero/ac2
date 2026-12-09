@@ -113,6 +113,9 @@ pub enum Plays<'a> {
     },
     /// The sweep view with no sweep measurement: Space asks for one.
     NoSweep,
+    /// A run whose sweep is not known here (another client's, before its sweep run is):
+    /// level and outputs only.
+    Run,
 }
 
 /// A field of the bar that is typed into.
@@ -554,6 +557,14 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
                     BarField::Level,
                 ),
             )),
+        ),
+        Plays::Run => (
+            Field {
+                text: "Sweep".to_owned(),
+                tip: "A sweep run plays".to_owned(),
+                ..Field::default()
+            },
+            None,
         ),
         Plays::NoSweep => (
             Field {

@@ -671,16 +671,21 @@ impl AppState {
                 None => (plays, s.level, s.outputs.clone()),
             }
         } else if let Some(m) = &mirrored {
-            // Another client's run plays a sweep only its run knows: the sweep shown is
-            // this rig's sweep measurement's.
-            let plays = match (m.signal, sweep_meas) {
+            // A run's sweep is known only from the sweep run playing it; without one the
+            // bar names no measurement, since this app's own may not be the one playing.
+            let playing = d
+                .and_then(|d| d.sweep.as_ref())
+                .filter(|r| matches!(r.status, ac2_proto::model::SweepStatus::Playing { .. }));
+            let plays = match (m.signal, playing) {
                 (Some((signal, band)), _) => Plays::Generator { signal, band },
-                (None, Some((name, c))) => Plays::Sweep {
-                    name,
-                    sweep: c.sweep,
-                    repeats: c.repeats,
+                (None, Some(r)) => Plays::Sweep {
+                    name: st
+                        .meas(r.meas)
+                        .map_or(r.name.as_str(), |m| m.config.name.as_str()),
+                    sweep: r.sweep,
+                    repeats: r.repeats,
                 },
-                (None, None) => Plays::NoSweep,
+                (None, None) => Plays::Run,
             };
             (plays, m.level, m.outputs.clone())
         } else if st.rig.dynamics_run.plan.is_some() {

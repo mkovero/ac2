@@ -4,7 +4,7 @@
 
 use super::*;
 use ac2_proto::samples::OneGen;
-use ac2_scene::stim_bar::{BarField, BarMenu};
+use ac2_scene::stim_bar::{BarField, BarMenu, StimState};
 
 fn bar(t: &mut T, m: BarMsg) -> Vec<Request> {
     t.st.apply(Msg::Bar(m), &t.keys.clone())
@@ -505,4 +505,61 @@ fn the_stage_view_opens_nothing_of_the_generator() {
         r.iter().any(|x| matches!(x, Request::StimArm { .. })),
         "{r:?}"
     );
+}
+
+/// Another client's sweep run shows the sweep its run plays, never this app's sweep
+/// measurement; until its sweep run is known, a plain "Sweep" with its level and outputs.
+#[test]
+fn another_clients_sweep_shows_its_own_sweep_or_none() {
+    use ac2_proto::model::{EssSpec, GeneratorSettings, SweepRun, SweepStatus};
+    let mut t = T::new();
+    super::sweep::sweep_once(&mut t);
+    let theirs = |s: &mut State| {
+        s.generator.set_owner(Some(ClientId("c2".into())));
+        s.generator.set_settings(Some(GeneratorSettings {
+            signal: Signal::Ess {
+                sweep: EssSpec::with_fades(Hz(100.0), Hz(10_000.0), Seconds(1.0)),
+            },
+            level: Dbfs(-30.0),
+            band: None,
+            outputs: vec![1],
+        }));
+        s.generator.set_armed(true);
+        s.generator.set_firing(true);
+    };
+    // This app's own finished run is still the latest sweep run: not the one playing.
+    t.remirror(theirs);
+    let b = t.st.stim_bar();
+    assert_eq!(b.signal.text, "Sweep");
+    assert_eq!(b.level.text, "−30.0 dBFS");
+    assert_eq!(b.outputs.text, "out 2");
+    assert!(!format!("{b:?}").contains("Sweep 1"), "{b:?}");
+    t.remirror(|s| {
+        theirs(s);
+        s.sweep = Some(SweepRun {
+            meas: MeasId(77),
+            owner: ClientId("c2".into()),
+            name: "Their run".into(),
+            sweep: EssSpec::with_fades(Hz(100.0), Hz(10_000.0), Seconds(1.0)),
+            repeats: 3,
+            ..super::sweep_run(SweepStatus::Playing { repeat: 1 })
+        });
+    });
+    let b = t.st.stim_bar();
+    assert_eq!(b.signal.text, "Sweep · Their run");
+    assert!(!format!("{b:?}").contains("Sweep 1"), "{b:?}");
+    assert!(format!("{b:?}").contains("× 3"), "{b:?}");
+}
+
+/// A loopback detection's burst sounds with nothing armed: the bar shows the rig firing
+/// for its length, and the stimulus as live.
+#[test]
+fn a_detection_burst_shows_as_firing() {
+    let mut t = T::new();
+    assert_eq!(t.st.stim_state(), Some(StimState::Off));
+    t.remirror(|s| s.generator.detecting = true);
+    assert_eq!(t.st.stim_state(), Some(StimState::Firing));
+    assert!(t.st.stimulus_live());
+    t.remirror(|s| s.generator.detecting = false);
+    assert_eq!(t.st.stim_state(), Some(StimState::Off));
 }
