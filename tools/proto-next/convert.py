@@ -84,10 +84,7 @@ be set aside by the new daemon. A directory with every file already converted pr
   capture, or a 106 one after its first step): the generator state, at the start and in
   each timeline change, stamped with revision 0 and no lease, as a state from before the
   daemon stamped them. 6 -> 7 (a capture of 108 to 115, or an older one after its steps):
-  the version number alone. 7 -> 8 (a capture of 116 to 119, or an older one after its
-  steps): every recorded generator state gains `played: null` and `bin_lock: []`, and every
-  sine (`type: "sine"`) gains `on_bin: false`, since those daemons played a sine at the
-  frequency the app sent. The WAV beside it is not touched. A version-3 sidecar (a 105 capture) is refused: those are not converted
+  the version number alone. The WAV beside it is not touched. A version-3 sidecar (a 105 capture) is refused: those are not converted
   (keep the WAV).
 
 Deleted once every host has been converted.
@@ -411,18 +408,16 @@ def convert_plan(doc):
 
 
 def convert_sidecar(doc):
-    """The raw-capture sidecar in version 8; `None` when it is already; raises ValueError on
+    """The raw-capture sidecar in version 7; `None` when it is already; raises ValueError on
     another version.
 
     A version-4 sidecar (a 106 capture) takes every step, 4 -> 5 -> 6 -> 7; a version-5 one
-    the last three."""
+    the last two."""
     if not isinstance(doc, dict) or doc.get("format") != RAW_FORMAT:
         raise ValueError(f"not {RAW_FORMAT}")
     version = doc.get("version")
-    if version == 8:
-        return None
     if version == 7:
-        return sidecar_7_to_8(doc)
+        return None
     if version == 4:
         doc = sidecar_5_to_6(sidecar_4_to_5(doc))
     elif version == 5:
@@ -432,7 +427,7 @@ def convert_sidecar(doc):
             f"sidecar version {version!r}; this converter reads 4, 5 and 6 (captures from"
             " before PROTO 106 are not converted: keep the WAV)"
         )
-    return sidecar_7_to_8(sidecar_6_to_7(doc))
+    return sidecar_6_to_7(doc)
 
 
 def sidecar_4_to_5(doc):
@@ -491,48 +486,6 @@ def sidecar_6_to_7(doc):
     out = dict(doc)
     out["version"] = 7
     return out
-
-
-def sines_as_typed(node):
-    """Every sine (an object tagged `type: "sine"` with a `freq`) below `node` with
-    `on_bin: false`: a recorded sine was played as typed."""
-    if isinstance(node, list):
-        return [sines_as_typed(v) for v in node]
-    if not isinstance(node, dict):
-        return node
-    out = {k: sines_as_typed(v) for k, v in node.items()}
-    if out.get("type") == "sine" and "freq" in out and "on_bin" not in out:
-        out["on_bin"] = False
-    return out
-
-
-def unlocked_generator(g):
-    """A generator state as PROTO 120 writes it, from one recorded before the bin lock:
-    nothing played on a bin."""
-    if not isinstance(g, dict):
-        raise ValueError("a generator state that is not an object")
-    out = dict(g)
-    out.setdefault("played", None)
-    out.setdefault("bin_lock", [])
-    return out
-
-
-def sidecar_7_to_8(doc):
-    """Version 7 -> 8: each recorded generator state as `unlocked_generator` says, every
-    sine as `sines_as_typed` says."""
-    out = dict(doc)
-    out["version"] = 8
-    initial = dict(doc["initial"])
-    initial["generator"] = unlocked_generator(initial["generator"])
-    out["initial"] = initial
-    timeline = []
-    for e in doc.get("timeline", []):
-        change = e.get("change") if isinstance(e, dict) else None
-        if isinstance(change, dict) and change.get("type") == "generator":
-            e = {**e, "change": {**change, "value": unlocked_generator(change.get("value"))}}
-        timeline.append(e)
-    out["timeline"] = timeline
-    return sines_as_typed(out)
 
 
 def convert_auth(text):

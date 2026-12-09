@@ -150,7 +150,7 @@ def sidecar():
 class Sidecars(unittest.TestCase):
     def test_each_remote_channel_is_placed_exactly_from_the_first_frame(self):
         new = convert.convert_sidecar(sidecar())
-        self.assertEqual(new["version"], 8)
+        self.assertEqual(new["version"], 7)
         self.assertEqual(
             new["remote_timing"],
             [
@@ -176,8 +176,6 @@ class Sidecars(unittest.TestCase):
         old["version"] = 5
         del old["initial"]["generator"]["rev"]
         del old["initial"]["generator"]["lease"]
-        del old["initial"]["generator"]["played"]
-        del old["initial"]["generator"]["bin_lock"]
         self.assertEqual(convert.convert_sidecar(old), new)
 
     def test_each_recorded_generator_change_is_stamped(self):
@@ -188,36 +186,17 @@ class Sidecars(unittest.TestCase):
             {"at_sample": 2, "frame": 1, "wall_ns": "2", "change": {"type": "inputs", "value": []}},
         ]
         new = convert.convert_sidecar(doc)
-        self.assertEqual(
-            new["timeline"][0]["change"]["value"],
-            {**g, "rev": 0, "lease": None, "played": None, "bin_lock": []},
-        )
+        self.assertEqual(new["timeline"][0]["change"]["value"], {**g, "rev": 0, "lease": None})
         self.assertEqual(new["timeline"][1], doc["timeline"][1])
 
-    def test_a_version_6_capture_gains_the_version_number_and_the_lock_fields(self):
+    def test_a_version_6_capture_gains_the_version_number_alone(self):
         with open(os.path.join(NEW, "recordings", "take.ac2rec.json"), encoding="utf-8") as f:
             new = json.load(f)
         old = json.loads(json.dumps(new))
         old["version"] = 6
-        del old["initial"]["generator"]["played"]
-        del old["initial"]["generator"]["bin_lock"]
         self.assertEqual(convert.convert_sidecar(old), new)
 
-    def test_a_recorded_sine_was_played_as_typed(self):
-        doc = sidecar()
-        doc["version"] = 7
-        doc["initial"]["generator"]["settings"] = {
-            "signal": {"type": "sine", "freq": 1000.0},
-        }
-        new = convert.convert_sidecar(doc)
-        self.assertEqual(new["version"], 8)
-        self.assertEqual(
-            new["initial"]["generator"]["settings"]["signal"],
-            {"type": "sine", "freq": 1000.0, "on_bin": False},
-        )
-        self.assertIsNone(new["initial"]["generator"]["played"])
-
-    def test_a_version_8_capture_is_current(self):
+    def test_a_version_7_capture_is_current(self):
         with open(os.path.join(NEW, "recordings", "take.ac2rec.json"), encoding="utf-8") as f:
             self.assertIsNone(convert.convert_sidecar(json.load(f)))
 

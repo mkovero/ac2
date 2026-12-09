@@ -347,8 +347,8 @@ BinLock = {state: "applies"}
 regressed over at least the judged span (`drift_min_span_s`) without a warning.
 `does_not_apply`: the drift warns that output and input are on different clocks
 (`other_clock`), the spectrum reads a remote input (`remote_input`), or its THD+N fit read
-the sine further from the bin than 3σ plus 10⁻¹¹ relative (`fit_off_bin`, kept until the
-sine fires anew); such a spectrum does not set the bin. `cant_tell`: no loopback drift yet
+the sine on one side of the bin, further than 3σ plus the residual tones' pull plus 10⁻¹¹
+relative, 8 fits in a row (`fit_off_bin`, kept until the sine fires anew); such a spectrum does not set the bin. `cant_tell`: no loopback drift yet
 (`no_loopback`) or not over the judged span (`drift_span_short`); the bin is still taken.
 `played` and `bin_lock` move the generator `rev`.
 

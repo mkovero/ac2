@@ -133,6 +133,12 @@ pub struct Thdn {
     pub f_fit: f64,
     /// Its standard deviation, Hz.
     pub f_fit_sigma: f64,
+    /// The most the residual's tones (harmonics, hum) can have biased it, Hz
+    /// ([`crate::sine_fit::SineFit::leakage`]): the white-noise σ does not cover them.
+    pub f_fit_leak: f64,
+    /// Fits read so far by this analyzer: a new value tells a new fit from the same one
+    /// read again.
+    pub fits: u64,
     /// Share of the band residual within [`CLOSE_IN_BINS`] of the sine, averaged.
     pub close_in: f64,
     /// Fundamental power (mean square, the gain at its frequency applied), averaged.
@@ -179,7 +185,11 @@ struct Fitted {
 /// What the latest fitted frame said.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Verdict {
-    Read { f_fit: f64, f_fit_sigma: f64 },
+    Read {
+        f_fit: f64,
+        f_fit_sigma: f64,
+        f_fit_leak: f64,
+    },
     Unreadable(ThdnUnreadable),
 }
 
@@ -210,6 +220,8 @@ pub struct ThdnAnalyzer {
     previous: Option<Fitted>,
     warm: Option<FitStart>,
     verdict: Verdict,
+    /// Fits read so far.
+    fits: u64,
 }
 
 impl fmt::Debug for ThdnAnalyzer {
@@ -262,6 +274,7 @@ impl ThdnAnalyzer {
             previous: None,
             warm: None,
             verdict: Verdict::Unreadable(ThdnUnreadable::Settling),
+            fits: 0,
             cfg,
         })
     }
@@ -328,11 +341,17 @@ impl ThdnAnalyzer {
         self.nominal?;
         Some(match self.verdict {
             Verdict::Unreadable(u) => Err(u),
-            Verdict::Read { f_fit, f_fit_sigma } => match self.avg.average() {
+            Verdict::Read {
+                f_fit,
+                f_fit_sigma,
+                f_fit_leak,
+            } => match self.avg.average() {
                 Some(&[band, fundamental, close]) if fundamental > 0.0 => Ok(Thdn {
                     ratio: band / fundamental,
                     f_fit,
                     f_fit_sigma,
+                    f_fit_leak,
+                    fits: self.fits,
                     close_in: if band > 0.0 { close / band } else { 0.0 },
                     fundamental,
                 }),
@@ -507,7 +526,9 @@ impl ThdnAnalyzer {
         self.verdict = Verdict::Read {
             f_fit,
             f_fit_sigma: fit.sigma_f(residual),
+            f_fit_leak: leak.f,
         };
+        self.fits += 1;
         self.warm = Some(FitStart {
             f: fit.f + fit.rho * dt,
             rho: fit.rho,

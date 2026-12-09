@@ -327,12 +327,19 @@ Per running spectrum, the daemon classifies its input (`BinLock` per spectrum):
 | state | when |
 |---|---|
 | `Applies` | a local input, and `Drift` without `warning` over a span ≥ the tracker's judging span (`TrackerConfig::drift_min_span_s`), or `ClockRelation::SingleCallback` with no `Drift` warning |
-| `DoesNotApply { why }` | `Drift.warning` (`OtherClock`); a remote input (`RemoteInput`: N3, TRACKED/LOCKED included, whose rates agree only within the servo's bound); or the fit contradicts it (`FitOffBin`: f_fit further from the bin centre the sine was put on than 3σ_f plus the fit's arithmetic allowance, 10⁻¹¹ relative) |
+| `DoesNotApply { why }` | `Drift.warning` (`OtherClock`); a remote input (`RemoteInput`: N3, TRACKED/LOCKED included, whose rates agree only within the servo's bound); or the fit contradicts it (`FitOffBin`: 8 consecutive fits on the same side of the bin centre the sine was put on, each further from it than 3σ_f plus the residual tones' leakage bound plus the fit's arithmetic allowance, 10⁻¹¹ relative) |
 | `CantTell { why }` | a local input with `ClockRelation::Unknown` and no `Drift` (`NoLoopback`), or a `Drift` without warning whose span is still under the judging span (`DriftSpanShort`) |
 
 `SingleCallback` is a claim, not proof (a zita-a2j bridge puts inputs of another crystal in
-one callback), so an `Applies` is downgraded to `DoesNotApply { FitOffBin }` as soon as the
-fit contradicts it. The downgrade latches until the sine is fired again (a clock seen to
+one callback), so an `Applies` is downgraded to `DoesNotApply { FitOffBin }` once the fit
+contradicts it persistently. One fit is not enough: σ_f is the white-residual Cramér–Rao
+bound, so a single fit lands beyond 3σ_f by chance 0.27 % of the time, many times a day at
+tens of fits a second, more with hum or harmonics in the residual. So each fit's allowance
+adds the bound on the residual tones' pull on it (`SineFit::leakage`), and the excess must
+hold, on one side, for 8 consecutive fits: as fits half overlap, about four independent
+ones, ≈ 3·10⁻¹² by chance, under one false downgrade in ten thousand days at the highest
+fit rate (1024-point FFT at 192 kHz), while a real offset is told within 8 fits. The
+downgrade latches until the sine is fired again (a clock seen to
 differ once is not trusted on the next quiet frame). Path: the spectrum job's
 `ThdnAnalyzer` reports `FitOffBin` with the measurement id in its job result; control, which
 owns the generator state, applies it to that spectrum's `BinLock` and commits a generator

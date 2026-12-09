@@ -1,6 +1,6 @@
 {
   "format": "ac2-raw-capture",
-  "version": 8,
+  "version": 7,
   "software": {
     "ac2": "ac2d 0.1.0",
     "build": "2b008841",
@@ -85,9 +85,7 @@
       "last_action": null,
       "owner": null,
       "owner_local": false,
-      "settings": null,
-      "played": null,
-      "bin_lock": []
+      "settings": null
     },
     "inputs": [],
     "calibrations": []
