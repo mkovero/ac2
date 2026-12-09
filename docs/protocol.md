@@ -1046,32 +1046,33 @@ RtaConfig      { input: u16, fraction: BandFraction, f_lo: Hz, f_hi: Hz,
                  weighting: Weighting, averaging: SpecAveraging, display: SpectrumDisplay }
 ```
 
-`MeasConfig` = {`name`, `kind`, `scope`: `MeasScope`, `stimulus`}. `stimulus` is the
-stimulus a live measurement is measured with (transfer, spectrum, RTA and SPL only: any other
-kind with one is `invalid`, since a sweep or dynamics measurement plays its own); nothing
-plays it until a client arms it with `gen.arm`. `nil` (or absent): none kept. A stimulus is
-checked when it is set (`meas.create`, or a `meas.update` that changes it): a finite level ≤ 0
-dBFS, at least one route, outputs listed once each and of the open stream, each trim finite
-and ≤ 0 dB, a period a power of two of 1024 … 16777216 samples, frequencies below half the
-stream's rate (`invalid`), and a level at most the max level in force (`refused`). One kept from before is not held to a
+`MeasConfig` = {`name`, `kind`, `scope`: `MeasScope`, `stimulus`}. `stimulus` is the stimulus a
+live measurement is measured with (transfer, spectrum, RTA and SPL only: any other kind with
+one is `invalid`, since a sweep or dynamics measurement plays its own); nothing plays it until
+a client arms it with `gen.arm`. `nil` (or absent): none kept. A stimulus is checked when it is
+set (`meas.create`, or a `meas.update` that changes it): a finite level ≤ 0 dBFS, at least one
+route, outputs listed once each and of the open stream, each trim finite and ≤ 0 dB, a period a
+power of two of 1024 … 16777216 samples, frequencies below half the stream's rate (`invalid`),
+and a level at most the max level in force (`refused`). One kept from before is not held to a
 max lowered since: the arm refuses it then. A `meas.update` changing only `stimulus` leaves the
-job running (`config_rev` stays). It is a `StimSpec` (§3.2, generator commands): the signal with its level (and a noise's band), and the
-routes with their trims, as the measurement's generator plays it once armed. The signal has no
-sweep: a sweep is unrepresentable, and so is a band on a sine. `name` follows the rule of every name
-an operator gives (`meas.create`, `meas.update`, a trace's `TraceEdit.name`, a walk's
-`name`): not blank, at most 128 characters (a walk's 64), else `invalid`. A name a session
-file or the rig settings keep is not held to it on load; it is checked when renamed. `scope` is
-`session` (the working session's: saved in session files, replaced by a load) or `rig`
-(the rig's, SPL meters only: kept with the daemon's rig settings, never in a session file; a load, a new session, a salvage
-or the autosave restore leaves it running with its log, Leq history and judgements, and a
-restarted daemon brings it back with its id). A `meas.update` changing `scope` moves the
-measurement between them under the same id; a change to a rig measurement is refused
-(`refused`) when the rig settings cannot be written. Session and rig measurements share one id
-counter; a loaded session file whose ids rig measurements hold has those measurements (and
-every reference to them) numbered past the counter. Its SPL log is kept apart from the
-autosave (`ac2d --rig-logs`) and carries on after a restart. Traces are always the session's:
-a stored trace or math trace filed under a rig measurement is saved in a session file without an
-owner (as an import), and a load replaces it like any other.
+job running (`config_rev` stays). It is a `StimSpec` (§3.2, generator commands): the signal
+with its level (and a noise's band), and the routes with their trims, as the measurement's
+generator plays it once armed. The signal has no sweep: a sweep is unrepresentable, and so is a
+band on a sine. `name` follows the rule of every name an operator gives (`meas.create`,
+`meas.update`, a trace's `TraceEdit.name`, a walk's `name`): not blank, at most 128 characters
+(a walk's 64), else `invalid`. A name a session file or the rig settings keep is not held to it
+on load; it is checked when renamed. `scope` is `session` (the working session's: saved in
+session files, replaced by a load) or `rig` (the rig's, SPL meters only: kept with the daemon's
+rig settings, never in a session file; a load, a new session, a salvage or the autosave restore
+leaves it running with its log, Leq history and judgements, and a restarted daemon brings it
+back with its id). A `meas.update` changing `scope` moves the measurement between them under
+the same id; a change to a rig measurement is refused (`refused`) when the rig settings cannot
+be written. Session and rig measurements share one id counter; a loaded session file whose ids
+rig measurements hold has those measurements (and every reference to them) numbered past the
+counter. Its SPL log is kept apart from the autosave (`ac2d --rig-logs`) and carries on after a
+restart. Traces are always the session's: a stored trace or math trace filed under a rig
+measurement is saved in a session file without an owner (as an import), and a load replaces it
+like any other.
 
 `meas.update` carries `base`, the measurement's `edit_rev` the edit was made on. Another
 `edit_rev` (its configuration changed since, by any client or the daemon) is `conflict`

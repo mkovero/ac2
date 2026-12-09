@@ -231,7 +231,7 @@ nothing. Stage 2 moves the harmonics into the THD+N averager, and they settle to
   `HarmonicReading::Settling` is new (§3.4).
 - `SpecHarmonics` gains `band: FreqBand { lo: Hz, hi: Hz }` (the real edges: 20 Hz and
   min(20 kHz, fs/2)) and `source: SineSource` (`Generator { nominal: Hz }` | `Found`, stage 4).
-- Bin lock (§5.3): the sine in `MeasStimulus` and `GeneratorSettings` carries the typed
+- Bin lock (§5.3): the sine of a measurement's stimulus and of `GeneratorSettings` carries the typed
   frequency and `on_bin: bool`; the generator state reports the played frequency and
   `BinLock`.
 - `docs/protocol.md` spectrum-metadata section updated with the PROTO bump.
@@ -362,7 +362,7 @@ the bar itself shows the summary (§5.3).
 ### 5.3 Surface (decided)
 
 - **Default on** in the app and the CLI.
-- **Saved with the measurement:** the lock moves into `MeasStimulus`'s sine (typed frequency
+- **Saved with the measurement:** the lock moves into the sine of the measurement's stimulus (typed frequency
   + `on_bin: bool`), shown on the stimulus bar that follows the focused measurement. The
   per-rig `ui.toml` `on_bin` and its Settings › Audio I/O toggle are **removed, no shim**;
   session VERSION bump, and the wire change of §3.5.

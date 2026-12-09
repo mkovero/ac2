@@ -11,7 +11,7 @@ app's rig settings. Any client may command any generator; the lease only proves 
 ## Why one stimulus is not enough
 
 Today the daemon renders one mono signal to every listed output (`GeneratorSettings`; `ac2-audio`
-`output.rs`) under one exclusive lease; a measurement's `MeasStimulus` plays only once a client arms
+`output.rs`) under one exclusive lease; a measurement's stimulus plays only once a client arms
 settings. A sweep is armed as `gen.arm { Signal::Ess }` and run by `sweep.run`.
 
 A Studer limiter card needs 1 kHz −8 dBFS on out 3 (above threshold) and −30 dBFS on out 4
@@ -412,7 +412,7 @@ in order; every wire or session step bumps its version, and every brief carries 
 | V4b | `ac2d`: whole-slot fade for trim and route-set edits, claim release after the fade, deferred arm, session load waiting for fades, JACK port union | `control/remote.rs` (957), `control/working.rs` (886), `control/files.rs` (853) | V4a |
 | V5 | `ac2d`: runs as run generators: stored settings snapshotted, re-claim rules, gate-trip abort, disarm on finish, others keep playing (lifts V4a's run rule) | — | V4b |
 | V6 | `ac2d`: loopback owner as feeding generator, edges per transfer, nominal tone per spectrum (lifts V4a's tone rule) | — | V4b |
-| V7 | CLI: `gen arm/fire/stop/run/list` by measurement, trims; user guide | — | V5, V6 |
+| V7 | CLI: `gen arm/fire/stop/run/list` by measurement, trims (until the trim flags exist, `ac2 meas update --stim` replaces the whole spec, so its trims reset to 0 dB); user guide | — | V5, V6 |
 | V8 | `ac2-scene`: focused generator, chips (*+N* when narrowed), trims, owned outputs, list row tones from one mapping | ac2-scene `meas_list/tests.rs` (925), `stim_bar.rs` (784) | V4b |
 | V9 | `ac2-ui`: bar follows focus while playing, row colours, Esc / chips; e2e; leftover single-generator paths removed | — | V7, V8 |
 | V10 | Dynamics *Link* (two lanes, `DynamicsConfig.held`, held claims and admission; ac2-audio test of the lanes) | — | V9 |

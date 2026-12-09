@@ -549,6 +549,28 @@ fn every_version_from_the_floor_has_a_step_and_a_fixture_that_restores() {
             st.rig.damaged_files
         );
         assert!(!st.measurements.is_empty(), "{v}");
+        if v == 54 {
+            // Its sine, saved before the bin lock, comes back locked and as a spec: the
+            // level in the signal, its output a route at 0 dB trim.
+            use ac2_proto::model::{Route, StimSignal, StimSpec};
+            use ac2_proto::units::{Dbfs, Hz};
+            let sines: Vec<_> = st
+                .measurements
+                .iter()
+                .filter_map(|m| m.config.stimulus.clone())
+                .collect();
+            assert_eq!(
+                sines,
+                [StimSpec {
+                    signal: StimSignal::Sine {
+                        freq: Hz(1000.0),
+                        on_bin: true,
+                        level: Dbfs(-30.0),
+                    },
+                    routes: vec![Route::unity(0)],
+                }]
+            );
+        }
     }
 }
 
