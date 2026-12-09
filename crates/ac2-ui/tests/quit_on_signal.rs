@@ -4,9 +4,10 @@
 //! The window here is egui_kittest's, so eframe's own loop is played by hand: the close
 //! request comes back as the next pass's input, and `on_exit` is called as eframe calls it.
 //!
-//! When no pass comes (a window the compositor does not show, a stuck frame) the process
-//! ends itself after the deadline, or at once on a second signal: those run this binary
-//! again as a child whose window never runs a pass, because they end the process.
+//! When no pass answers (a window the compositor does not show, a stuck frame) the process
+//! ends itself after the answer time; when the quit a pass began never ends, after the quit
+//! time; on a second signal, at once. Those run this binary again as a child with no real
+//! window, because they end the process.
 //!
 //! Its own binary: the signal and the flag are the whole process's, and a process gets one
 //! handler. Unix only (the signal, the stub `ac2d` script).
@@ -19,6 +20,7 @@ use ac2_client::{ClientConfig, Endpoints};
 use ac2_scene::theme::ThemeName;
 use ac2_ui::conn::Target;
 use ac2_ui::keys::Keymap;
+use ac2_ui::quit_signal::Deadlines;
 use ac2_ui::{App, AppOptions};
 use eframe::egui;
 use egui_kittest::Harness;
@@ -56,26 +58,39 @@ fn sigterm_self() {
 
 /// The child's markers: extra name filters no test has, so only a run given one acts.
 const NO_PASS: &str = "child-no-pass";
+const STUCK: &str = "child-quit-stuck";
 const TWICE: &str = "child-signalled-twice";
-/// The child's deadline when it waits for it.
-const SHORT: Duration = Duration::from_millis(300);
+/// The child's deadlines when it waits for one; the other is never reached.
+const ANSWER: Duration = Duration::from_millis(300);
+const QUIT: Duration = Duration::from_millis(500);
+const NEVER: Duration = Duration::from_secs(3600);
 
 #[test]
 fn child() {
     let args: Vec<String> = std::env::args().collect();
-    let twice = args.iter().any(|a| a == TWICE);
-    if !twice && !args.iter().any(|a| a == NO_PASS) {
+    let is = |m: &str| args.iter().any(|a| a == m);
+    let (no_pass, stuck, twice) = (is(NO_PASS), is(STUCK), is(TWICE));
+    if !(no_pass || stuck || twice) {
         return;
     }
-    // A window that never runs a pass: nothing reads the flag.
+    // No window runs a pass here: a pass's part is played by hand or not at all.
     let ctx = egui::Context::default();
-    let deadline = if twice {
-        Duration::from_secs(3600)
-    } else {
-        SHORT
+    // Each case waits on one deadline; the stuck quit is answered at once, so its short
+    // answer time passes unnoticed.
+    let deadlines = Deadlines {
+        answer: if twice { NEVER } else { ANSWER },
+        quit: if stuck { QUIT } else { NEVER },
     };
-    ac2_ui::quit_signal::install(&ctx, deadline).unwrap_or_else(|e| panic!("{e}"));
+    ac2_ui::quit_signal::install(&ctx, deadlines).unwrap_or_else(|e| panic!("{e}"));
     sigterm_self();
+    if stuck {
+        // A pass answers and begins a quit that never ends.
+        wait_for(
+            "the signal never set the flag",
+            ac2_ui::quit_signal::requested,
+        );
+        ac2_ui::quit_signal::answered();
+    }
     if twice {
         wait_for(
             "the signal never set the flag",
@@ -108,12 +123,31 @@ fn run_child(marker: &str) -> (Option<i32>, String, Duration) {
     )
 }
 
+/// No pass answers: the process ends at the answer time, not the quit time.
 #[test]
-fn with_no_pass_the_deadline_ends_the_process() {
+fn with_no_pass_the_answer_time_ends_the_process() {
     let (code, err, took) = run_child(NO_PASS);
     assert_eq!(code, Some(ac2_ui::quit_signal::FORCED_QUIT), "{err}");
-    assert!(err.contains("after a termination signal"), "{err}");
-    assert!(took >= SHORT && took < Duration::from_secs(10), "{took:?}");
+    assert!(
+        err.contains("no frame answered a termination signal"),
+        "{err}"
+    );
+    assert!(took >= ANSWER && took < Duration::from_secs(10), "{took:?}");
+}
+
+/// A pass answers, but the quit it began never ends: the quit time ends the process.
+#[test]
+fn a_quit_that_never_ends_is_ended_by_the_quit_time() {
+    let (code, err, took) = run_child(STUCK);
+    assert_eq!(code, Some(ac2_ui::quit_signal::FORCED_QUIT), "{err}");
+    assert!(
+        err.contains("the quit on a termination signal took over"),
+        "{err}"
+    );
+    assert!(
+        took >= ANSWER + QUIT && took < Duration::from_secs(10),
+        "{took:?}"
+    );
 }
 
 #[test]
@@ -185,9 +219,12 @@ fn a_termination_signal_quits_as_the_close_button_does() {
     h.step();
     assert!(!commands(&h).contains(&egui::ViewportCommand::Close));
 
-    // A deadline past the test's end: the quit here is the orderly one.
-    ac2_ui::quit_signal::install(&h.ctx, Duration::from_secs(3600))
-        .unwrap_or_else(|e| panic!("{e}"));
+    // Deadlines past the test's end: the quit here is the orderly one.
+    let never = Deadlines {
+        answer: NEVER,
+        quit: NEVER,
+    };
+    ac2_ui::quit_signal::install(&h.ctx, never).unwrap_or_else(|e| panic!("{e}"));
     sigterm_self();
     wait_for(
         "the signal never set the flag",
