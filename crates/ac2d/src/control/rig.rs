@@ -149,6 +149,7 @@ impl Control {
                 self.stop_output();
                 g.armed = false;
                 g.firing = false;
+                g.detecting = self.generator.detecting;
                 self.audit(&mut g, GenAction::Stop, Some(client));
                 self.commit_gen(g.clone());
             }

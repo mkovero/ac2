@@ -658,7 +658,11 @@ impl AppState {
             .plan
             .as_ref()
             .filter(|_| mine || mirrored.is_none());
-        let (plays, level, outputs) = if let Some(p) = sweep_plan {
+        let (plays, level, outputs) = if g.is_some_and(gen_mirror::detection_only) {
+            // The burst plays at the detection's level on its output, which the generator
+            // state does not carry: the bar names it and shows no settings.
+            (Plays::Detection, s.level, Vec::new())
+        } else if let Some(p) = sweep_plan {
             let plays = Plays::Sweep {
                 name: &p.name,
                 sweep: p.config.sweep,

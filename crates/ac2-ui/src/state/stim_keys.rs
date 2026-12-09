@@ -69,6 +69,15 @@ impl AppState {
         let firing = self.daemon().is_some_and(|s| s.generator.firing());
         match self.own_stim() {
             OwnStim::Idle if self.other_holds() => StimKeys::None,
+            // A detection's burst is the detection's: Space would arm over it, so no key
+            // is offered until it ends.
+            OwnStim::Idle
+                if self
+                    .daemon()
+                    .is_some_and(|s| gen_mirror::detection_only(&s.generator)) =>
+            {
+                StimKeys::None
+            }
             OwnStim::Idle => StimKeys::Off,
             _ if window => StimKeys::None,
             OwnStim::Arming | OwnStim::Stopping => StimKeys::None,

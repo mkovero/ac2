@@ -552,7 +552,7 @@ fn another_clients_sweep_shows_its_own_sweep_or_none() {
 }
 
 /// A loopback detection's burst sounds with nothing armed: the bar shows the rig firing
-/// for its length, and the stimulus as live.
+/// for its length, the burst by name, and the stimulus as live.
 #[test]
 fn a_detection_burst_shows_as_firing() {
     let mut t = T::new();
@@ -560,6 +560,14 @@ fn a_detection_burst_shows_as_firing() {
     t.remirror(|s| s.generator.detecting = true);
     assert_eq!(t.st.stim_state(), Some(StimState::Firing));
     assert!(t.st.stimulus_live());
+    // The bar names the burst, none of this app's settings, and offers no key over it.
+    let b = t.st.stim_bar();
+    assert_eq!(b.signal.text, ac2_scene::stim_bar::DETECTION);
+    assert!(b.second.is_none() && b.lock.is_none() && b.max.is_none());
+    assert!(!b.settings && !b.minus && !b.plus);
+    assert_eq!(b.hint, None);
+    assert_eq!(t.st.stim_keys(), ac2_scene::stim_bar::StimKeys::None);
+    assert!(b.stop.is_some());
     t.remirror(|s| s.generator.detecting = false);
     assert_eq!(t.st.stim_state(), Some(StimState::Off));
 }

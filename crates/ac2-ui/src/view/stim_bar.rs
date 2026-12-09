@@ -31,8 +31,10 @@ enum Act {
 /// The bar's widgets' widths at `b`, to pick how narrow it must be.
 fn width(ui: &egui::Ui, b: &StimBar) -> f32 {
     let w = |t: &str| text_width(ui, &RichText::new(t).into()) + BAR_GAP + 12.0;
-    let mut sum = w(&b.badge) + w(&b.signal.text) + w(&b.level.text) + w(&b.outputs.text);
-    sum += 2.0 * (ROW_H + BAR_GAP);
+    let mut sum = w(&b.badge) + w(&b.signal.text);
+    if b.settings {
+        sum += w(&b.level.text) + w(&b.outputs.text) + 2.0 * (ROW_H + BAR_GAP);
+    }
     if let Some(f) = &b.source {
         sum += w(&f.text);
     }
@@ -135,35 +137,40 @@ pub(super) fn stim_bar(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
                 acts.push(Act::Bar(BarMsg::Lock));
             }
         }
-        if ui
-            .add_enabled(
-                b.minus,
-                egui::Button::new(b.minus_text).min_size(egui::vec2(ROW_H, ROW_H)),
-            )
-            .on_hover_text(b.minus_tip)
-            .clicked()
-        {
-            acts.push(Act::Bar(BarMsg::Level(-1)));
-        }
-        let level = text_field(ui, ch, &b.level);
-        field_acts(ui, &level, &b.level, BarField::Level, &mut acts);
-        if ui
-            .add_enabled(
-                b.plus,
-                egui::Button::new(b.plus_text).min_size(egui::vec2(ROW_H, ROW_H)),
-            )
-            .on_hover_text(b.plus_tip)
-            .clicked()
-        {
-            acts.push(Act::Bar(BarMsg::Level(1)));
-        }
-        if let Some(m) = &b.max {
-            ui.label(RichText::new(m).color(ch.dim));
-        }
-        let outputs = menu_field(ui, ch, &b.outputs);
-        if outputs.clicked() {
-            acts.push(Act::Bar(BarMsg::Menu(BarMenu::Outputs)));
-        }
+        let outputs_rect = if b.settings {
+            if ui
+                .add_enabled(
+                    b.minus,
+                    egui::Button::new(b.minus_text).min_size(egui::vec2(ROW_H, ROW_H)),
+                )
+                .on_hover_text(b.minus_tip)
+                .clicked()
+            {
+                acts.push(Act::Bar(BarMsg::Level(-1)));
+            }
+            let level = text_field(ui, ch, &b.level);
+            field_acts(ui, &level, &b.level, BarField::Level, &mut acts);
+            if ui
+                .add_enabled(
+                    b.plus,
+                    egui::Button::new(b.plus_text).min_size(egui::vec2(ROW_H, ROW_H)),
+                )
+                .on_hover_text(b.plus_tip)
+                .clicked()
+            {
+                acts.push(Act::Bar(BarMsg::Level(1)));
+            }
+            if let Some(m) = &b.max {
+                ui.label(RichText::new(m).color(ch.dim));
+            }
+            let outputs = menu_field(ui, ch, &b.outputs);
+            if outputs.clicked() {
+                acts.push(Act::Bar(BarMsg::Menu(BarMenu::Outputs)));
+            }
+            Some(outputs.rect)
+        } else {
+            None
+        };
         if let Some(t) = &b.running {
             ui.label(RichText::new(t).strong().color(ch.text));
         }
@@ -219,7 +226,7 @@ pub(super) fn stim_bar(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
             Some(BarEdit::Menu {
                 menu: BarMenu::Outputs,
                 ..
-            }) => Some(outputs.rect),
+            }) => outputs_rect,
             _ => None,
         };
     });

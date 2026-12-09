@@ -113,6 +113,8 @@ pub enum Plays<'a> {
     },
     /// The sweep view with no sweep measurement: Space asks for one.
     NoSweep,
+    /// A loopback detection's burst: no level or outputs of the generator's.
+    Detection,
     /// A run whose sweep is not known here (another client's, before its sweep run is):
     /// level and outputs only.
     Run,
@@ -247,6 +249,9 @@ pub struct StimBar {
     pub minus: bool,
     pub plus: bool,
     pub outputs: Field,
+    /// The level, its steps, the max and the outputs are shown: not for a loopback
+    /// detection's burst, which plays none of the generator's.
+    pub settings: bool,
     /// `out 1, 2`: what a narrow bar shows for the outputs.
     pub outputs_short: String,
     /// `0:42` while it sounds; a run's `sweep 1 of 2 · about 4 s left`.
@@ -558,6 +563,14 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
                 ),
             )),
         ),
+        Plays::Detection => (
+            Field {
+                text: DETECTION.to_owned(),
+                tip: "A loopback detection's test burst sounds".to_owned(),
+                ..Field::default()
+            },
+            None,
+        ),
         Plays::Run => (
             Field {
                 text: "Sweep".to_owned(),
@@ -605,6 +618,7 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
         _ => None,
     };
     let live = i.state.live() || !i.elsewhere.is_empty() || running_run;
+    let shows_settings = !matches!(i.plays, Plays::Detection);
     StimBar {
         rig: i.rig.map(str::to_owned),
         badge,
@@ -653,13 +667,16 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
         },
         second,
         level,
-        max: i.ceiling.map(|c| format!("max {}", level_text(c))),
+        max: i
+            .ceiling
+            .filter(|_| shows_settings)
+            .map(|c| format!("max {}", level_text(c))),
         minus_text: MINUS,
         minus_tip: MINUS_TIP,
         plus_text: PLUS,
         plus_tip: PLUS_TIP,
-        minus: settable && i.level.0 > LEVEL_FLOOR,
-        plus: settable && i.level.0 < ceiling,
+        minus: shows_settings && settable && i.level.0 > LEVEL_FLOOR,
+        plus: shows_settings && settable && i.level.0 < ceiling,
         outputs: field(
             outputs_text,
             if i.sweep_idle {
@@ -673,6 +690,7 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
             None,
             BarField::Level,
         ),
+        settings: shows_settings,
         outputs_short: outputs_short(i.outputs),
         running,
         held: i.held_by.map(|w| format!("held by {w}")),
@@ -745,6 +763,8 @@ pub const LAST_OUTPUT: &str = "the stimulus needs an output: tick another first"
 
 /// The sweep view with no sweep measurement.
 pub const NO_SWEEP: &str = "Sweep · no sweep measurement";
+/// The signal while a loopback detection's burst sounds.
+pub const DETECTION: &str = "Loopback detection";
 
 /// Space with another client holding the generator: this app's arm would be refused, and
 /// taking it over is a deliberate step of its own.

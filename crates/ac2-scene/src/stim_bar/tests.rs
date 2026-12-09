@@ -53,9 +53,11 @@ fn line(b: &StimBar) -> String {
     v.push(b.signal.text.clone());
     v.extend(b.second.as_ref().map(|(_, f)| f.text.clone()));
     v.extend(b.lock.as_ref().map(|f| f.text.clone()));
-    v.push(b.level.text.clone());
-    v.extend(b.max.clone());
-    v.push(b.outputs.text.clone());
+    if b.settings {
+        v.push(b.level.text.clone());
+        v.extend(b.max.clone());
+        v.push(b.outputs.text.clone());
+    }
     v.extend(b.running.clone());
     v.extend(b.held.clone());
     v.extend(b.take_over.map(str::to_owned));

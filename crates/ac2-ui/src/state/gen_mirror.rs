@@ -20,6 +20,11 @@ pub(crate) fn sounding(g: &Generator) -> bool {
     g.firing() || g.detecting
 }
 
+/// Only a loopback detection's burst sounds: no generator is armed or firing.
+pub(crate) fn detection_only(g: &Generator) -> bool {
+    g.detecting && !g.armed_or_firing()
+}
+
 /// The rig's stimulus is armed or sounding.
 pub(crate) fn active(g: &Generator) -> bool {
     g.armed_or_firing() || g.detecting
