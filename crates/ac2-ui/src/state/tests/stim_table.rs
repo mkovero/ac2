@@ -2,7 +2,6 @@
 //! of this app's stimulus against every mirror, and that Esc always sends its stop.
 
 use super::*;
-use ac2_proto::samples::OneGen;
 use ac2_scene::stim_bar::StimKeys;
 use ac2_scene::stimulus::Drive;
 
@@ -47,9 +46,12 @@ fn cell(phase: StimPhase, m: Mirror, unmirrored: bool) -> T {
             Mirror::OtherArmed => (Some("c2"), true, false),
             Mirror::OtherFiring => (Some("c2"), true, true),
         };
-        g.set_owner(owner.map(|o| ClientId(o.into())));
-        g.set_armed(armed);
-        g.set_firing(firing);
+        g.leases = owner.map(|o| held_by(Rev(0), o)).into_iter().collect();
+        g.generators = if armed || firing {
+            vec![adhoc(Rev(0), None, armed, firing)]
+        } else {
+            Vec::new()
+        };
     });
     t.st.rig.stimulus.phase = phase;
     t.st.rig.stimulus.stopped_unmirrored = unmirrored;

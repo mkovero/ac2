@@ -3,7 +3,6 @@
 
 use super::*;
 use crate::harness::R;
-use ac2_proto::samples::OneGen;
 
 /// The keys belong to the reducer, so egui never holds keyboard focus: Tab and the arrows in
 /// an open dialog (or with none open) leave no widget focused — the sidebar's measurement
@@ -96,15 +95,21 @@ fn stimulus_flow_against_the_daemon() -> R {
     h.key_press(Key::Enter);
     step_until(&mut h, "level", |a| a.state.rig.stimulus.level.0 == -24.0);
     // Nothing reached the daemon: the generator has no owner.
-    let owner = rig
+    let holders: Vec<String> = rig
         .cli
         .state()
-        .and_then(|s| s.generator.owner().cloned())
-        .map(|c| c.0);
-    assert_eq!(owner, None);
+        .map(|s| {
+            s.generator
+                .leases
+                .iter()
+                .map(|l| l.client.0.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    assert_eq!(holders, Vec::<String>::new());
     h.key_press(Key::Space);
     step_until(&mut h, "armed", |a| {
-        a.state.daemon().is_some_and(|s| s.generator.armed())
+        crate::harness::my_adhoc(&a.state).is_some_and(|g| g.armed)
     });
     assert!(
         !h.state()
@@ -118,15 +123,14 @@ fn stimulus_flow_against_the_daemon() -> R {
     });
     h.key_press(Key::ArrowDown);
     step_until(&mut h, "level −25", |a| {
-        a.state
-            .daemon()
-            .is_some_and(|s| s.generator.settings().is_some_and(|g| g.level.0 == -25.0))
+        crate::harness::my_settings(&a.state).is_some_and(|g| g.level.0 == -25.0)
     });
+
     h.key_press(Key::Escape);
     step_until(&mut h, "stopped", |a| {
-        a.state.daemon().is_some_and(|s| {
-            !s.generator.firing() && !s.generator.armed() && s.generator.owner().is_none()
-        })
+        a.state
+            .daemon()
+            .is_some_and(|s| crate::harness::all_released(&s.generator))
     });
     Ok(())
 }
@@ -262,7 +266,7 @@ fn the_stage_view_stays_the_pane_while_firing() -> R {
     };
     h.key_press(Key::Space);
     step_until(&mut h, "armed", |a| {
-        a.state.daemon().is_some_and(|s| s.generator.armed())
+        crate::harness::my_adhoc(&a.state).is_some_and(|g| g.armed)
     });
     rests_as(&mut h, "armed");
     h.key_press(Key::Enter);
@@ -272,9 +276,10 @@ fn the_stage_view_stays_the_pane_while_firing() -> R {
     rests_as(&mut h, "firing");
     h.key_press(Key::Escape);
     step_until(&mut h, "stopped, the stage view staying", |a| {
-        a.state.daemon().is_some_and(|s| {
-            !s.generator.firing() && !s.generator.armed() && s.generator.owner().is_none()
-        }) && a.state.stage_view()
+        a.state
+            .daemon()
+            .is_some_and(|s| crate::harness::all_released(&s.generator))
+            && a.state.stage_view()
     });
     Ok(())
 }

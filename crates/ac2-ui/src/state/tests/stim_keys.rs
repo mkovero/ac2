@@ -2,7 +2,6 @@
 //! with it, and of this app's stimulus rows in Settings.
 
 use super::*;
-use ac2_proto::samples::OneGen;
 use ac2_scene::stim_rows::StimRow;
 
 /// Arms the generator at −20 dBFS and, with `fire`, plays it.
@@ -117,9 +116,12 @@ fn fresh_repeats_of_a_stop_key_stop_once() {
 /// The daemon's generator as this client's lease shows it.
 fn mirror_mine(t: &mut T, armed: bool, firing: bool) {
     t.remirror(|s| {
-        s.generator.set_owner(Some(ClientId("c1".into())));
-        s.generator.set_armed(armed);
-        s.generator.set_firing(firing);
+        s.generator.leases = vec![held_by(Rev(0), "c1")];
+        s.generator.generators = if armed || firing {
+            vec![adhoc(Rev(0), None, armed, firing)]
+        } else {
+            Vec::new()
+        };
     });
 }
 
@@ -223,15 +225,14 @@ fn what_plays_is_the_daemons_for_a_stimulus_not_armed_here() {
     let mut t = T::new();
     t.pink_at(-20.0);
     t.remirror(|s| {
-        s.generator.set_owner(Some(ClientId("c2".into())));
-        s.generator.set_armed(true);
-        s.generator
-            .set_settings(Some(ac2_proto::model::GeneratorSettings {
-                signal: ac2_proto::model::Signal::White,
-                level: Dbfs(-30.0),
-                band: None,
-                outputs: vec![1],
-            }));
+        let white = ac2_proto::model::GeneratorSettings {
+            signal: ac2_proto::model::Signal::White,
+            level: Dbfs(-30.0),
+            band: None,
+            outputs: vec![1],
+        };
+        s.generator.leases = vec![held_by(Rev(0), "c2")];
+        s.generator.generators = vec![adhoc(Rev(0), Some(&white), true, false)];
     });
     let b = t.st.stim_bar();
     assert_eq!(
@@ -265,8 +266,8 @@ fn the_take_over_needs_another_clients_stimulus() {
     let mut t = T::new();
     t.pink_at(-20.0);
     t.remirror(|s| {
-        s.generator.set_owner(Some(ClientId("c2".into())));
-        s.generator.set_armed(true);
+        s.generator.leases = vec![held_by(Rev(0), "c2")];
+        s.generator.generators = vec![adhoc(Rev(0), None, true, false)];
     });
     let r = take(&mut t);
     assert!(matches!(r.as_slice(), [Request::StimArm { .. }]), "{r:?}");
@@ -455,9 +456,8 @@ fn another_clients_stimulus_stops_but_takes_no_transfer() {
         let mut t = T::new();
         with_transfers(&mut t);
         t.remirror(|s| {
-            s.generator.set_owner(Some(ClientId("c2".into())));
-            s.generator.set_armed(true);
-            s.generator.set_firing(true);
+            s.generator.leases = vec![held_by(Rev(0), "c2")];
+            s.generator.generators = vec![adhoc(Rev(0), None, true, true)];
         });
         let r = t.key(key);
         assert!(only_stop(&r), "{key}: {r:?}");

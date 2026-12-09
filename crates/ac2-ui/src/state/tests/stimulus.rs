@@ -1,7 +1,6 @@
 //! Reducer tests of the stimulus (arm, fire, level, stop) and the transfer commands.
 
 use super::*;
-use ac2_proto::samples::OneGen;
 use ac2_proto::{DelayNudgeArgs, DelaySetArgs, DelayTrackArgs};
 
 #[test]
@@ -184,9 +183,8 @@ fn escape_closes_a_window_or_stops() {
     // Another client's running generator: Esc stops it too (gen.stop is universal).
     let mut t = T::new();
     let mut s = daemon_state();
-    s.generator.set_firing(true);
-    s.generator.set_armed(true);
-    s.generator.set_owner(Some(ClientId("other".into())));
+    s.generator.leases = vec![held_by(Rev(0), "other")];
+    s.generator.generators = vec![adhoc(Rev(0), None, true, true)];
     t.conn(mirror(s));
     let r = t.key("Esc");
     assert!(matches!(r.as_slice(), [Request::StimStop]));
@@ -716,9 +714,8 @@ fn a_stimulus_this_app_does_not_hold_keeps_playing() {
     t.put(PaneKind::Transfer);
     // Another client's noise: its lease is not this app's to end.
     let mut s = daemon_state();
-    s.generator.set_owner(Some(ClientId("other".into())));
-    s.generator.set_armed(true);
-    s.generator.set_firing(true);
+    s.generator.leases = vec![held_by(Rev(0), "other")];
+    s.generator.generators = vec![adhoc(Rev(0), None, true, true)];
     t.conn(mirror(s.clone()));
     assert_eq!(meas_stop(&t.key("S")), ("Main L stopped".into(), false));
     // Nothing playing at all.
@@ -727,7 +724,7 @@ fn a_stimulus_this_app_does_not_hold_keeps_playing() {
     assert_eq!(meas_stop(&t.key("S")), ("Main L stopped".into(), false));
     // A lease under this client's name that only the mirror shows (an earlier
     // connection's): this connection holds none to end; Space stops it.
-    s.generator.set_owner(Some(ClientId("c1".into())));
+    s.generator.leases = vec![held_by(Rev(0), "c1")];
     t.conn(mirror(s));
     assert_eq!(meas_stop(&t.key("S")), ("Main L stopped".into(), false));
 }
@@ -773,9 +770,8 @@ fn the_stimulus_never_changes_the_layout() {
         check(&mut t, "fire requested");
         t.conn(ConnEvent::Stimulus(StimEvent::Fired(taken())));
         let mut s = daemon_state();
-        s.generator.set_owner(Some(ClientId("c1".into())));
-        s.generator.set_armed(true);
-        s.generator.set_firing(true);
+        s.generator.leases = vec![held_by(Rev(0), "c1")];
+        s.generator.generators = vec![adhoc(Rev(0), None, true, true)];
         t.conn(mirror(s.clone()));
         check(&mut t, "firing");
         t.key("Escape");
@@ -886,9 +882,8 @@ fn deleting_keeps_the_stimulus_when_a_stop_would() {
     // Another client's noise.
     let mut t = T::new();
     let mut s = daemon_state();
-    s.generator.set_owner(Some(ClientId("other".into())));
-    s.generator.set_armed(true);
-    s.generator.set_firing(true);
+    s.generator.leases = vec![held_by(Rev(0), "other")];
+    s.generator.generators = vec![adhoc(Rev(0), None, true, true)];
     t.conn(mirror(s));
     assert_eq!(delete(&mut t, 1), ("Main L deleted".into(), false));
     // A sweep running.
@@ -936,8 +931,7 @@ fn delay_steps_need_the_live_curve() {
 #[test]
 fn a_driver_clock_change_is_told_with_whether_output_stopped() {
     let stopped = |s: &mut State, reason| {
-        s.generator.set_firing(false);
-        s.generator.set_armed(false);
+        s.generator.generators.clear();
         s.stream.stopped = Some(ac2_proto::model::AudioStopped {
             since: WallNs(0),
             cause: ac2_proto::model::StopCause::DriverReset { reason },
@@ -949,8 +943,7 @@ fn a_driver_clock_change_is_told_with_whether_output_stopped() {
     };
     let mut t = T::new();
     let mut s = daemon_state();
-    s.generator.set_armed(true);
-    s.generator.set_firing(true);
+    s.generator.generators = vec![adhoc(Rev(0), None, true, true)];
     t.conn(mirror(s.clone()));
     stopped(&mut s, ac2_proto::model::DriverResetReason::ResyncRequest);
     t.conn(mirror(s.clone()));

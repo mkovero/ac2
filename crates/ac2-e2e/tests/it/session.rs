@@ -4,7 +4,6 @@ use super::harness::{DEADLINE, Driver, NAME, R, connected, measure_from_empty};
 use ac2_client::{ClientConfig, Endpoints};
 use ac2_e2e::{Setup, local_pair, sim_daemon};
 use ac2_proto::model::MeasKind;
-use ac2_proto::samples::OneGen;
 use ac2_proto::topic::Topic;
 use ac2_ui::forms::FormKind;
 use ac2_ui::keys::CommandId;
@@ -67,11 +66,10 @@ fn a_stream_plays_on_another_device_than_it_captures_from() -> R {
     assert_eq!(open.clock, ClockRelation::Unknown);
     // Fired again, the generator plays on the output device's output 1.
     d.fire()?;
-    let gen_outputs =
-        d.st.daemon()
-            .and_then(|s| s.generator.settings())
-            .map(|g| g.outputs.clone())
-            .ok_or("generator settings")?;
+    let gen_outputs = super::harness::my_settings(&d.st)
+        .map(|g| g.outputs)
+        .ok_or("generator settings")?;
+
     assert_eq!(gen_outputs, vec![0]);
     d.stop()?;
     drop(d);
@@ -147,7 +145,7 @@ fn a_captured_trace_survives_a_daemon_restart() -> R {
     let st = d.st.daemon().ok_or("state")?;
     assert_eq!(st.traces, traces);
     assert!(st.stream.open.is_none());
-    assert!(!st.generator.armed() && !st.generator.firing());
+    assert!(!st.generator.armed_or_firing());
     assert_eq!(st.measurements.len(), 1);
     assert_eq!(
         d.st.autosave_label(now()).map(|l| l.text),
@@ -266,7 +264,11 @@ fn a_restart_comes_back_to_the_same_pane() -> R {
         d.st.kind_meas(PaneKind::Spl).map(|m| m.config.name.clone()),
         Some(name)
     );
-    assert!(d.st.daemon().is_some_and(|s| !s.generator.armed()));
+    assert!(
+        d.st.daemon()
+            .is_some_and(|s| !s.generator.generators.iter().any(|g| g.armed))
+    );
+
     drop(d);
     drop(daemon);
     Ok(())

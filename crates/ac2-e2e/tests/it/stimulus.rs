@@ -4,7 +4,6 @@ use super::harness::{
     Driver, NAME, R, arm_new_sweep, connected, first_transfer, measure_from_empty, sweep_count,
 };
 use ac2_client::{ClientConfig, Endpoints};
-use ac2_proto::samples::OneGen;
 use ac2_proto::topic::Stream;
 use ac2_scene::theme::Theme;
 use ac2_ui::forms::FormKind;
@@ -209,7 +208,7 @@ fn slow_the_stimulus_follows_the_view_from_the_app() -> R {
         sweeps(s).len() == 1
             && s.rig.sweep.run.is_none()
             && s.rig.stimulus.phase == StimPhase::Idle
-            && s.daemon().is_some_and(|x| x.generator.owner().is_none())
+            && s.daemon().is_some_and(|x| x.generator.leases.is_empty())
     })?;
     assert_eq!(d.st.layout.focus_kind(), PaneKind::Distortion);
     let hint = |s: &AppState| {
@@ -227,7 +226,7 @@ fn slow_the_stimulus_follows_the_view_from_the_app() -> R {
     d.until("armed with the re-sweep", |s| {
         s.rig.stimulus.phase == StimPhase::Armed
             && s.daemon().is_some_and(|x| {
-                x.generator.one().is_some_and(
+                super::harness::run_gen(&x.generator).is_some_and(
                     |g| matches!(g.kind, GenKind::Run { level } if (level.0 + 26.0).abs() < 1e-9),
                 )
             })
@@ -271,7 +270,7 @@ fn slow_the_stimulus_follows_the_view_from_the_app() -> R {
     // sweep's −26 dBFS stayed with the sweep, out of the transfer and the rig's own
     // settings. The measurement gets signal.
     d.until("the lease given back", |s| {
-        s.daemon().is_some_and(|x| x.generator.owner().is_none())
+        s.daemon().is_some_and(|x| x.generator.leases.is_empty())
             && s.rig.stimulus.phase == StimPhase::Idle
     })?;
     assert_eq!(kept(&d.st), Some(pink_20.clone()));
@@ -293,10 +292,11 @@ fn slow_the_stimulus_follows_the_view_from_the_app() -> R {
     );
     d.key("Enter");
     d.until("pink noise playing", |s| {
-        s.daemon().is_some_and(|x| {
-            x.generator.firing()
-                && x.generator
-                    .settings()
+        super::harness::my_adhoc(s).is_some_and(|g| {
+            g.firing
+                && g.kind
+                    .spec()
+                    .map(ac2_proto::model::StimSpec::settings)
                     .is_some_and(|g| g.signal == Signal::Pink && g.level.0 == -20.0)
         })
     })?;
@@ -360,10 +360,7 @@ fn settings_name_an_output_route_the_stimulus_and_set_the_max_level() -> R {
     d.key("Escape");
     assert_eq!(d.st.rig.stimulus.outputs, vec![1]);
     d.fire()?;
-    let outputs =
-        d.st.daemon()
-            .and_then(|x| x.generator.settings())
-            .map(|g| g.outputs.clone());
+    let outputs = super::harness::my_settings(&d.st).map(|g| g.outputs);
     assert_eq!(outputs, Some(vec![1]), "plays on output 2 alone");
 
     // The max level row: ↑ from the first row (the backend) wraps to it. −30 is below the playing −20: stopped.
@@ -378,9 +375,8 @@ fn settings_name_an_output_route_the_stimulus_and_set_the_max_level() -> R {
     d.send(Msg::Text("-30".into()));
     d.key("Enter");
     d.until("lowered and stopped", |s| {
-        s.daemon().is_some_and(|x| {
-            x.generator.ceiling.0 == -30.0 && !x.generator.firing() && !x.generator.armed()
-        })
+        s.daemon()
+            .is_some_and(|x| x.generator.ceiling.0 == -30.0 && !x.generator.armed_or_firing())
     })?;
     other.until("the other client sees it", |s| {
         s.daemon().is_some_and(|x| x.generator.ceiling.0 == -30.0)
@@ -410,7 +406,9 @@ fn settings_name_an_output_route_the_stimulus_and_set_the_max_level() -> R {
     );
     d.key("Shift+Escape");
     d.until("disarmed", |s| {
-        s.rig.stimulus.phase == StimPhase::Idle && s.daemon().is_some_and(|x| !x.generator.armed())
+        s.rig.stimulus.phase == StimPhase::Idle
+            && s.daemon()
+                .is_some_and(|x| !x.generator.generators.iter().any(|g| g.armed))
     })?;
     d.key("Enter");
     assert!(
@@ -530,8 +528,7 @@ fn space_stops_the_stimulus_and_the_loopback_transfer() -> R {
     d.key("Space");
     d.until("the stimulus and the transfer stopped", |s| {
         s.rig.stimulus.phase == StimPhase::Idle
-            && s.daemon()
-                .is_some_and(|x| !x.generator.firing() && !x.generator.armed())
+            && s.daemon().is_some_and(|x| !x.generator.armed_or_firing())
             && s.meas(m.id).is_some_and(|x| !x.running)
     })?;
     let said: Vec<&str> = d.st.toasts.list.iter().map(|t| t.text.as_str()).collect();

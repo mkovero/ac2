@@ -4,7 +4,6 @@
 use super::stim_live::{at, bar, daemon_holds, levels, stim};
 use super::*;
 use ac2_proto::model::{NoiseColour, Route, StimSignal, StimSpec};
-use ac2_proto::samples::OneGen;
 
 pub(super) fn pink(db: f64, outputs: &[u16]) -> StimSpec {
     StimSpec {
@@ -287,9 +286,8 @@ fn a_lease_from_elsewhere_freezes_the_bar() {
     keeps(&mut t, 1, Some(pink(-30.0, &[0])));
     keeps(&mut t, 2, Some(pink(-20.0, &[1])));
     t.remirror(|s| {
-        s.generator.set_owner(Some(ClientId("c1".into())));
-        s.generator.set_armed(true);
-        s.generator.set_firing(true);
+        s.generator.leases = vec![held_by(Rev(0), "c1")];
+        s.generator.generators = vec![adhoc(Rev(0), None, true, true)];
     });
     assert_eq!(t.st.own_stim(), crate::state::OwnStim::Elsewhere);
     let r = t.go_and(PaneKind::Spectrum);
@@ -338,9 +336,8 @@ fn an_arm_from_none_hands_the_live_edits_to_the_measurement() {
     t.key("Space");
     stim(&mut t, StimEvent::Stopped(None));
     t.remirror(|s| {
-        s.generator.set_owner(None);
-        s.generator.set_armed(false);
-        s.generator.set_firing(false);
+        s.generator.leases.clear();
+        s.generator.generators.clear();
     });
     t.tick(1.0);
     assert_eq!(source(&t).as_deref(), Some("Main L"));

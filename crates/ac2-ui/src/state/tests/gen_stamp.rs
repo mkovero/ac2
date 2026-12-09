@@ -2,7 +2,6 @@
 //! so the reducer's ordering by revision is exercised as against the real daemon.
 
 use super::*;
-use ac2_proto::samples::OneGen;
 
 std::thread_local! {
     /// The test daemon's generator revisions and the lease of its last arm: one counter per
@@ -39,14 +38,12 @@ pub(super) fn gen_reply(settings: Option<GeneratorSettings>, firing: bool) -> Bo
         ceiling_bound: Dbfs(0.0),
         last_action: None,
     };
-    g.set_owner(Some(ClientId("c1".into())));
-    if let Some(l) = gen_lease() {
-        g.set_lease(Some(l));
-    }
-    g.set_owner_local(true);
-    g.set_armed(true);
-    g.set_firing(firing);
-    g.set_settings(settings);
+    let lease = gen_lease().unwrap_or(Rev(0));
+    g.leases = vec![LeaseInfo {
+        local: true,
+        ..held_by(lease, "c1")
+    }];
+    g.generators = vec![adhoc(lease, settings.as_ref(), true, firing)];
     Box::new(g)
 }
 
@@ -66,9 +63,17 @@ pub(super) fn taken() -> Box<Generator> {
 /// changed from `before`, and this client's lease while it holds it.
 pub(super) fn stamp(before: &Generator, s: &mut State) {
     let g = &mut s.generator;
-    let unstamped = g.owner().is_some_and(|o| o.0 == "c1") && g.lease_id() == Some(Rev(0));
-    if let Some(l) = gen_lease().filter(|_| unstamped) {
-        g.set_lease(Some(l));
+    let unstamped = g
+        .leases
+        .iter_mut()
+        .find(|l| l.client.0 == "c1" && l.lease == Rev(0));
+    if let (Some(held), Some(l)) = (unstamped, gen_lease()) {
+        held.lease = l;
+        for s in &mut g.generators {
+            if s.key == (GenKey::Adhoc { lease: Rev(0) }) {
+                s.key = GenKey::Adhoc { lease: l };
+            }
+        }
     }
     let same = before.leases == g.leases
         && before.generators == g.generators
@@ -76,4 +81,63 @@ pub(super) fn stamp(before: &Generator, s: &mut State) {
     if !same {
         g.rev = gen_rev();
     }
+}
+
+/// Lease `lease` held by `client` from another host. `Rev(0)` is a lease no daemon names:
+/// a test's own when the daemon's stamp does not matter.
+pub(super) fn held_by(lease: Rev, client: &str) -> LeaseInfo {
+    LeaseInfo {
+        lease,
+        client: ClientId(client.into()),
+        local: false,
+    }
+}
+
+/// The ad-hoc generator of lease `lease`: playing what `settings` say on every output they
+/// name at its level (not said: none), `armed` and `firing` as given.
+pub(super) fn adhoc(
+    lease: Rev,
+    settings: Option<&GeneratorSettings>,
+    armed: bool,
+    firing: bool,
+) -> GenState {
+    GenState {
+        key: GenKey::Adhoc { lease },
+        kind: GenKind::Live {
+            spec: settings.map(StimSpec::of),
+        },
+        outputs: settings
+            .map(|m| m.outputs.iter().copied().map(Route::unity).collect())
+            .unwrap_or_default(),
+        played: None,
+        armed,
+        firing,
+    }
+}
+
+/// Measurement `meas`'s run at `level` on `outputs`, `armed` and `firing` as given.
+pub(super) fn run_gen(
+    meas: MeasId,
+    level: Dbfs,
+    outputs: &[u16],
+    armed: bool,
+    firing: bool,
+) -> GenState {
+    GenState {
+        key: GenKey::Meas { meas },
+        kind: GenKind::Run { level },
+        outputs: outputs.iter().copied().map(Route::unity).collect(),
+        played: None,
+        armed,
+        firing,
+    }
+}
+
+/// This client's ad-hoc generator in `g`: the one under its last arm's lease.
+pub(super) fn mine_mut(g: &mut Generator) -> &mut GenState {
+    let lease = gen_lease().unwrap_or(Rev(0));
+    g.generators
+        .iter_mut()
+        .find(|s| s.key == GenKey::Adhoc { lease })
+        .expect("this client's generator")
 }

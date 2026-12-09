@@ -10,7 +10,6 @@
 //! alive on this thread.
 #![allow(dead_code, clippy::unwrap_used)]
 
-use ac2_proto::samples::OneGen;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::{Rc, Weak};
@@ -157,9 +156,16 @@ impl Rig {
         let mut inner = self.inner.borrow_mut();
         assert!(!inner.connected, "the app has the state already");
         let g = &mut Arc::make_mut(&mut inner.state).generator;
-        g.set_armed(true);
-        g.set_firing(firing);
-        g.set_settings(Some(settings));
+        g.generators = vec![GenState {
+            key: GenKey::Adhoc { lease: Rev(0) },
+            kind: GenKind::Live {
+                spec: Some(StimSpec::of(&settings)),
+            },
+            outputs: settings.outputs.iter().copied().map(Route::unity).collect(),
+            played: None,
+            armed: true,
+            firing,
+        }];
     }
 
     /// The rigs the rig lists as paired, in the state the app is about to mirror.
@@ -313,9 +319,10 @@ impl Inner {
             last_ka: Some(now),
             connected: now,
             generator: Some(GenSummary {
-                owner: g.owner().cloned(),
-                owner_local: g.owner_local(),
-                armed: g.armed(),
+                owner: g.leases.first().map(|l| l.client.clone()),
+                owner_local: g.leases.first().is_some_and(|l| l.local),
+                armed: g.generators.iter().any(|x| x.armed),
+
                 firing: g.firing(),
             }),
             timing: Some(self.state.timing.state),

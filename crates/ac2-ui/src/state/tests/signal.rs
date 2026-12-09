@@ -3,7 +3,6 @@
 
 use super::sweep::{next_hint, sweep_once};
 use super::*;
-use ac2_proto::samples::OneGen;
 use ac2_scene::stimulus::SignalRow;
 
 /// The test daemon's one spectrum (Sub) has 8192 points at 48 kHz: bins 5.859375 Hz
@@ -44,20 +43,23 @@ fn as_typed(hz: f64) -> Signal {
 fn firing(t: &mut T, signal: Signal, played: f64, locks: Vec<SpectrumBinLock>) {
     t.remirror(|s| {
         let g = &mut s.generator;
-        g.set_owner(Some(ClientId("c1".into())));
-        g.set_owner_local(true);
-        g.set_armed(true);
-        g.set_firing(true);
-        g.set_settings(Some(GeneratorSettings {
+        g.leases = vec![LeaseInfo {
+            local: true,
+            ..held_by(Rev(0), "c1")
+        }];
+        let settings = GeneratorSettings {
             signal,
             level: Dbfs(-20.0),
             band: None,
             outputs: vec![0],
-        }));
-        g.set_played(Some(Played {
-            freq: Hz(played),
-            bins_of: (!locks.is_empty()).then_some(8192),
-        }));
+        };
+        g.generators = vec![GenState {
+            played: Some(Played {
+                freq: Hz(played),
+                bins_of: (!locks.is_empty()).then_some(8192),
+            }),
+            ..adhoc(Rev(0), Some(&settings), true, true)
+        }];
         g.bin_lock = locks;
     });
 }
