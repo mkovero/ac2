@@ -8,7 +8,7 @@ use super::{
     CUT_SECONDS, FADE_SECONDS, OutputShared, OutputSource, OutputStamp, OutputState, OutputTick,
     RendererConfig, RendererParts,
 };
-use crate::generator::{Routing, SignalSource, SlotPort};
+use crate::generator::{ROUTE_QUEUE, Routing, SignalSource, SlotPort, clamp_trim};
 use crate::history::{HistoryWriter, history};
 use crate::level::Gain;
 
@@ -35,6 +35,9 @@ struct SlotRender {
     gain_target: f32,
     /// The slot rendered into `scratch` this chunk; when false its outputs get zeros.
     sounding: bool,
+    /// This block, a source swap or routing change waits for the fade-out (or an output).
+    source_waiting: bool,
+    route_waiting: bool,
     scratch: Box<[f32]>,
 }
 
@@ -51,6 +54,8 @@ impl SlotRender {
             gain: 0.0,
             gain_target: 0.0,
             sounding: false,
+            source_waiting: false,
+            route_waiting: false,
             scratch: vec![0.0; CHUNK].into_boxed_slice(),
         }
     }
@@ -82,8 +87,13 @@ impl SlotRender {
     /// Applies queued routing changes once this slot is silent and every output it takes is
     /// free (`owner` per output channel). Returns true while a change is waiting: a channel
     /// never starts or stops carrying the signal mid-waveform, and never carries two slots.
+    ///
+    /// A silent slot first lets go of the outputs its next routing leaves, so two slots
+    /// handing outputs to each other cannot wait on one another; and a change blocked on
+    /// another slot's output is skipped once a newer one is queued behind it, since only the
+    /// latest routing is meant to sound.
     fn service_route_queue(&mut self, me: u16, owner: &mut [u16], trim: &mut [f32]) -> bool {
-        loop {
+        for _ in 0..ROUTE_QUEUE {
             let Ok(next) = self.route_changes.peek() else {
                 return false;
             };
@@ -91,26 +101,35 @@ impl SlotRender {
                 if self.env_pos > 0 {
                     return true;
                 }
+                for (c, (o, t)) in owner.iter_mut().zip(trim.iter_mut()).enumerate() {
+                    if *o == me && !next.set.contains(c) {
+                        *o = NO_OWNER;
+                        *t = 0.0;
+                    }
+                }
+                self.routing.retain(&next.set);
                 let taken = owner
                     .iter()
                     .enumerate()
                     .any(|(c, &o)| o != NO_OWNER && o != me && next.set.contains(c));
                 if taken {
+                    if self.route_changes.slots() > 1 {
+                        let _ = self.route_changes.pop();
+                        continue;
+                    }
                     return true;
                 }
                 for (c, (o, t)) in owner.iter_mut().zip(trim.iter_mut()).enumerate() {
                     if next.set.contains(c) {
                         *o = me;
-                        *t = next.trims.get(c).map_or(0.0, |x| x.clamp(0.0, 1.0));
-                    } else if *o == me {
-                        *o = NO_OWNER;
-                        *t = 0.0;
+                        *t = next.trims.get(c).map_or(0.0, |&x| clamp_trim(x));
                     }
                 }
                 self.routing = *next;
             }
             let _ = self.route_changes.pop();
         }
+        !self.route_changes.is_empty()
     }
 
     fn state(&self) -> OutputState {
@@ -211,13 +230,29 @@ impl OutputRenderer {
     fn begin_block(&mut self) {
         let sh = &*self.shared;
         let stopping = sh.shutdown.load(Ordering::Acquire);
-        for (i, (slot, ss)) in self.slots.iter_mut().zip(sh.slots()).enumerate() {
-            let swap_waiting = slot.service_source_queue()
-                | slot.service_route_queue(i as u16, &mut self.owner, &mut self.trim);
+        let mut blocked = false;
+        for (i, slot) in self.slots.iter_mut().enumerate() {
+            slot.source_waiting = slot.service_source_queue();
+            slot.route_waiting =
+                slot.service_route_queue(i as u16, &mut self.owner, &mut self.trim);
+            blocked |= slot.route_waiting;
+        }
+        if blocked {
+            // A slot may have released an output this block that a lower-numbered slot
+            // waited for: a second pass hands it over now rather than a block later.
+            for (i, slot) in self.slots.iter_mut().enumerate() {
+                if slot.route_waiting {
+                    slot.route_waiting =
+                        slot.service_route_queue(i as u16, &mut self.owner, &mut self.trim);
+                }
+            }
+        }
+        for (slot, ss) in self.slots.iter_mut().zip(sh.slots()) {
             let audible = ss.run.load(Ordering::Acquire)
                 && !stopping
                 && slot.source.is_some()
-                && !swap_waiting;
+                && !slot.source_waiting
+                && !slot.route_waiting;
             slot.env_target = if audible { self.fade_frames } else { 0 };
             slot.gain_target = Gain::from_bits(ss.gain_bits.load(Ordering::Acquire))
                 .linear()

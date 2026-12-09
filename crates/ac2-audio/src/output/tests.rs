@@ -43,6 +43,19 @@ fn run(r: &mut OutputRenderer, start: u64, frames: usize) -> Vec<[f32; 3]> {
     out
 }
 
+/// As [`run`], in device-sized blocks of 256 frames, so queued changes are taken between
+/// blocks as on a device.
+fn run_blocks(r: &mut OutputRenderer, start: u64, frames: usize) -> Vec<[f32; 3]> {
+    let mut out = Vec::with_capacity(frames);
+    let mut at = start;
+    while out.len() < frames {
+        let n = (frames - out.len()).min(256);
+        out.extend(run(r, at, n));
+        at += n as u64;
+    }
+    out
+}
+
 fn peak(xs: impl Iterator<Item = f32>) -> f32 {
     xs.fold(0.0, |m, v| m.max(v.abs()))
 }
@@ -365,4 +378,90 @@ fn an_output_changes_slot_only_after_the_old_owner_faded_out() {
     assert!((p - 0.02).abs() < 0.0005, "slot 1 now: {p}");
     assert_eq!(handle.state(S0), OutputState::Silent);
     assert_eq!(handle.state(s1), OutputState::Active);
+}
+
+#[test]
+fn crossed_hand_overs_within_one_fade_leave_no_slot_stuck() {
+    let s1 = Slot::new(1);
+    let (mut handle, port) = slot0(&[0]);
+    handle
+        .set_source(S0, Box::new(Sine::new(1000.0, RATE, 0.05)))
+        .expect("queue");
+    handle.start(S0);
+    handle
+        .set_source(s1, Box::new(Sine::new(250.0, RATE, 0.02)))
+        .expect("queue");
+    handle.start(s1);
+    let (mut r, _parts) = renderer(OutputSource::Generator(port), -6.0);
+    run(&mut r, 0, 2000);
+    // Output 0 goes to slot 1 and straight back, all while slot 0 is still fading.
+    handle.set_routes(S0, &[]).expect("release");
+    handle.set_routes(s1, &[Route::unity(0)]).expect("take");
+    handle.set_routes(s1, &[]).expect("release");
+    handle
+        .set_routes(S0, &[Route::unity(0)])
+        .expect("take back");
+    let mut at = 2000;
+    let out = run_blocks(&mut r, at, 3 * FADE + 4800);
+    at += 3 * FADE as u64 + 4800;
+    let p = peak(out[3 * FADE..].iter().map(|f| f[0]));
+    assert!((p - 0.05).abs() < 0.0005, "slot 0 owns output 0 again: {p}");
+    assert!(out.iter().all(|f| f[1] == 0.0 && f[2] == 0.0));
+    // Slot 1 ended with no routes and still takes later changes.
+    handle.set_routes(s1, &[Route::unity(1)]).expect("routes");
+    let out = run_blocks(&mut r, at, 3 * FADE + 4800);
+    let p = peak(out[3 * FADE..].iter().map(|f| f[1]));
+    assert!((p - 0.02).abs() < 0.0005, "slot 1 on output 1: {p}");
+    assert!(peak(out[3 * FADE..].iter().map(|f| f[0])) > 0.049);
+}
+
+#[test]
+fn a_lower_slot_takes_an_output_from_a_higher_one_the_block_after_its_fade() {
+    let s1 = Slot::new(1);
+    let (mut handle, port) = generator(3).expect("outputs");
+    handle.set_routes(s1, &[Route::unity(0)]).expect("routes");
+    handle
+        .set_source(s1, Box::new(Sine::new(250.0, RATE, 0.02)))
+        .expect("queue");
+    handle.start(s1);
+    let (mut r, _parts) = renderer(OutputSource::Generator(port), -6.0);
+    run(&mut r, 0, 2000);
+    handle.stop(s1);
+    handle.set_routes(s1, &[]).expect("release");
+    handle.set_routes(S0, &[Route::unity(0)]).expect("take");
+    handle
+        .set_source(S0, Box::new(Sine::new(1000.0, RATE, 0.05)))
+        .expect("queue");
+    handle.start(S0);
+    let a = run(&mut r, 2000, FADE);
+    assert_eq!(a[FADE - 1][0], 0.0, "slot 1 faded out alone");
+    assert_eq!(
+        handle.state(S0),
+        OutputState::Silent,
+        "waits for the output"
+    );
+    let b = run(&mut r, 2000 + FADE as u64, 256);
+    assert_eq!(handle.state(S0), OutputState::FadingIn, "the next block");
+    assert!(b[1..].iter().any(|f| f[0] != 0.0));
+}
+
+#[test]
+fn limited_samples_count_every_slot() {
+    let one = |slots: u16| {
+        let (mut handle, port) = generator(3).expect("outputs");
+        for i in 0..slots {
+            let s = Slot::new(i);
+            handle.set_routes(s, &[Route::unity(i)]).expect("routes");
+            handle
+                .set_source(s, Box::new(Sine::new(1000.0, RATE, 1.0)))
+                .expect("queue");
+            handle.start(s);
+        }
+        let (mut r, parts) = renderer(OutputSource::Generator(port), -20.0);
+        run(&mut r, 0, 4800);
+        parts.shared.stats().limited_samples
+    };
+    let single = one(1);
+    assert!(single > 1000, "{single}");
+    assert_eq!(one(2), 2 * single);
 }

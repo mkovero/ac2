@@ -107,6 +107,8 @@ impl Control {
         }
     }
 
+    // Only slot 0 has a user, so its state is the output's: this and `stop_output` read
+    // any slot's state once a second slot plays.
     /// Whether `gen.stop` has anything to stop: the generator armed or firing, a sweep or
     /// dynamics run under way, a loopback burst, or the output still sounding.
     pub(super) fn generator_active(&self) -> bool {

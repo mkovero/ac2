@@ -91,3 +91,11 @@ fn source_queue_is_bounded_and_hands_back() {
         Err(SourceError::NoSlot(_, _))
     ));
 }
+
+#[test]
+fn a_trim_only_lowers() {
+    assert_eq!(route::clamp_trim(2.0), 1.0);
+    assert_eq!(route::clamp_trim(0.5), 0.5);
+    assert_eq!(route::clamp_trim(-1.0), 0.0);
+    assert_eq!(route::clamp_trim(f32::NAN), 0.0);
+}

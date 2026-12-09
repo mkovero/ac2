@@ -7,7 +7,8 @@ use ac2_audio::fake::FakePath;
 use ac2_audio::generator::Sine;
 use ac2_audio::{
     BlockHeader, DuplexRequest, DuplexStream, FakeBackend, FakeConfig, FakeDriver, Gain,
-    GeneratorHandle, MaxLevel, OutputSource, OutputState, Route, SignalSource, Slot, generator,
+    GeneratorHandle, HistoryRequest, MaxLevel, OutputSource, OutputState, Route, SignalSource,
+    Slot, generator,
 };
 
 const RATE: u32 = 48_000;
@@ -199,4 +200,47 @@ fn a_stopped_slot_reports_silent_once_its_fade_ends() {
     assert!(peak(&ch[1][..48]) > 0.04, "no hard cut");
     assert!(ch[1][FADE..].iter().all(|&v| v == 0.0));
     assert!(peak(&ch[0][FADE..]) > 0.049);
+}
+
+#[test]
+fn slot_zero_at_unity_plays_its_source_bit_for_bit_and_records_it() {
+    let backend = FakeBackend::new(FakeConfig {
+        inputs: OUTPUTS,
+        outputs: OUTPUTS,
+        paths: (0..OUTPUTS).map(|n| FakePath::loopback(n, n, 0)).collect(),
+        ..FakeConfig::default()
+    })
+    .expect("config");
+    let (mut g, port) = generator(OUTPUTS).expect("outputs");
+    play(
+        &mut g,
+        Slot::FIRST,
+        &Route::unity_all(&[0, 1]),
+        Box::new(Sine::new(997.0, RATE, 0.05)),
+    );
+    let mut req = DuplexRequest::new(
+        (0..OUTPUTS).collect(),
+        OUTPUTS,
+        MaxLevel::from_peak_db(-6.0).expect("level"),
+    );
+    req.output = OutputSource::Generator(port);
+    req.history = Some(HistoryRequest::channel(0));
+    let (mut s, mut d) = backend.open_manual(req).expect("open");
+    d.run_blocks(20);
+    let ch = capture(&mut s);
+    let mut reference = vec![0.0; ch[0].len()];
+    Sine::new(997.0, RATE, 0.05).fill(&mut reference);
+    for c in [0, 1] {
+        assert!(
+            ch[c][FADE..] == reference[FADE..],
+            "output {c} is the source, bit for bit"
+        );
+    }
+    let mut h = vec![0.0; ch[0].len()];
+    s.history().expect("history").read(0, &mut h).expect("read");
+    assert!(
+        h == ch[0],
+        "the history is what left on the loopback output"
+    );
+    assert!(ch[2].iter().chain(&ch[3]).all(|&v| v == 0.0));
 }

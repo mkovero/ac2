@@ -25,8 +25,8 @@ mod sources;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use route::Routing;
 pub use route::{MAX_ROUTED_CHANNELS, Route, RouteError};
+pub(crate) use route::{Routing, clamp_trim};
 pub use sources::{Sine, WhiteNoise};
 
 /// A mono signal rendered on the audio thread.
@@ -107,7 +107,7 @@ const SOURCE_QUEUE: usize = 2;
 /// queue so the callback always has room to hand back what it replaces.
 const RETIRED_QUEUE: usize = 8;
 /// Pending routing changes the control side may queue before the callback takes them.
-const ROUTE_QUEUE: usize = 4;
+pub(crate) const ROUTE_QUEUE: usize = 4;
 
 /// Creates a generator for a stream of `output_channels` outputs: one slot per output, none
 /// routed, none running. Route a slot ([`GeneratorHandle::set_routes`]) and give it a source

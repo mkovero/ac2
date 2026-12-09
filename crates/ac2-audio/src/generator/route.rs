@@ -76,6 +76,13 @@ impl RouteSet {
         self.0[usize::from(channel) / 64] |= 1 << (channel % 64);
     }
 
+    /// Keeps only the channels also in `other`.
+    fn retain(&mut self, other: &Self) {
+        for (w, o) in self.0.iter_mut().zip(other.0) {
+            *w &= o;
+        }
+    }
+
     pub(crate) fn contains(&self, channel: usize) -> bool {
         self.0
             .get(channel / 64)
@@ -101,13 +108,23 @@ impl Default for Routing {
 }
 
 impl Routing {
+    /// Drops the routes to channels not in `set`; the trims of the rest stay.
+    pub(crate) fn retain(&mut self, set: &RouteSet) {
+        self.set.retain(set);
+        for (c, t) in self.trims.iter_mut().enumerate() {
+            if !self.set.contains(c) {
+                *t = 0.0;
+            }
+        }
+    }
+
     /// Checks `routes` against a generator of `outputs` channels (no duplicates, all present)
     /// and builds the routing.
     pub(crate) fn new(routes: &[Route], outputs: u16) -> Result<Self, RouteError> {
         let mut r = Self::default();
         for route in routes {
             let o = route.output;
-            if o >= outputs || o >= MAX_ROUTED_CHANNELS {
+            if o >= outputs {
                 return Err(RouteError::OutOfRange { output: o, outputs });
             }
             if r.set.contains(usize::from(o)) {
@@ -123,6 +140,6 @@ impl Routing {
 /// A trim only lowers: anything above unity is unity, and anything not a positive number
 /// (including NaN, which `f32::clamp` would pass through) is silence. `Gain` is
 /// deserializable, so its 0..=1 range is not a guarantee here.
-fn clamp_trim(linear: f32) -> f32 {
+pub(crate) fn clamp_trim(linear: f32) -> f32 {
     if linear > 0.0 { linear.min(1.0) } else { 0.0 }
 }
