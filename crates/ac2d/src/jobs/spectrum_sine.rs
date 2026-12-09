@@ -14,12 +14,13 @@ use crate::jobs::SineTone;
 const FIT_EVERY: usize = 4;
 
 /// Consecutive fits, all off the frequency played on the same side, before a spectrum's
-/// fit is said to read the sine off its bin. One fit lands beyond 3σ by chance 0.27 % of
-/// the time (half of that on one side), and fits half overlap, so only every other one is
-/// independent: 8 in a row on one side happen by chance about 0.00135⁴ ≈ 3·10⁻¹² of the
-/// time. At the most fits a spectrum makes (a 1024-point FFT at 192 kHz: 375 a second,
-/// 3·10⁷ a day) that is once in some ten thousand days, while a real clock offset is told
-/// within 8 fits (under 6 s with a 65536-point FFT at 48 kHz).
+/// fit is said to keep the sine off its bin. One fit lands beyond 3σ on a given side by
+/// chance 0.135 % of the time, and fits half overlap, so only every other one is
+/// independent: 8 in a row on one side or the other happen by chance about
+/// 2 · 0.00135⁴ ≈ 7·10⁻¹² of the time. At the most fits a spectrum makes (a 1024-point FFT
+/// at 192 kHz: 375 a second, 3·10⁷ a day) that is once in about 4,600 days, while a real
+/// offset is told within 8 fits (under 6 s with a 65536-point FFT at 48 kHz). Fits are
+/// counted, not the buffers pushed between them ([`ac2_core::thdn::Thdn::fits`]).
 const OFF_FITS: u32 = 8;
 
 /// The sine a spectrum reads, and its THD+N.
@@ -115,10 +116,11 @@ impl Sine {
 
     /// The fitted frequency, once, when [`OFF_FITS`] consecutive steady fits put the sine
     /// on the same side of the frequency played, each further from it than three of its
-    /// standard deviations plus the most the residual's tones can have pulled it and the
-    /// fit's arithmetic (10⁻¹¹ relative): the input samples the sine on another clock than
-    /// the output's, so a sine put on a bin of the output's clock is not on one of the
-    /// input's. A fit within the bound, or none, starts the count again.
+    /// standard deviations plus an estimate of how far the residual's tones pulled it and
+    /// the fit's arithmetic (10⁻¹¹ relative). The input then holds the sine off the bin it
+    /// was put on: sampled on another clock than the output's, or carried over an acoustic
+    /// path whose length changes (1 ppm is 0.34 mm/s: a draught, a moving mic), which a fit
+    /// cannot tell apart. A fit within the allowance, or none, starts the count again.
     pub(super) fn off_played(&mut self) -> Option<f64> {
         if self.told_off {
             return None;
@@ -183,26 +185,55 @@ mod tests {
         }
     }
 
-    /// `seconds` of a −20 dBFS sine at `hz` with white noise at −90 dBFS, 50 Hz hum at
-    /// −70 dBFS and a third harmonic at −80 dBFS, through the analyzer and the fitter of a
-    /// sine played at `PLAYED`; the frames analysed, and what the fitter reports off the
-    /// frequency played the first time and every later time it is asked.
-    fn told(hz: f64, seconds: f64) -> (usize, Option<f64>, Option<f64>) {
+    /// What a fitter of a sine played at `played` reports of `x` through an `n`-point
+    /// analyzer: the frames analysed, the fits read, those beyond their allowance one at a
+    /// time, and what it reports off the frequency played the first time and every later
+    /// time asked.
+    fn judged(n: usize, played: f64, x: &[f64]) -> (usize, u64, usize, Option<f64>, Option<f64>) {
         let mut fft = SpectrumAnalyzer::new(SpectrumConfig {
             fs: FS,
-            n: N,
-            hop: N / 8,
+            n,
+            hop: n / 8,
             window: Window::Hann,
             averaging: Averaging::Off,
             peak_hold: None,
         })
         .expect("spectrum");
         let tone = SineTone {
-            hz: PLAYED,
+            hz: played,
             latency: 0,
         };
         let mut s = Sine::new(tone, &fft, &InputCal::none(), true).expect("a fitter");
-        let peak = |dbfs: f64| 2f64.sqrt() * 10f64.powf(dbfs / 20.0);
+        let (mut frames, mut beyond, mut seen) = (0, 0, 0);
+        let (mut first, mut later) = (None, None);
+        for chunk in x.chunks(256) {
+            fft.push_with(chunk, |h| {
+                frames += 1;
+                s.frame(h);
+            });
+            if let Some(Ok(r)) = s.thdn.reading()
+                && r.fits != seen
+            {
+                seen = r.fits;
+                let allowed = 3.0 * r.f_fit_sigma + r.f_fit_leak + 1e-11 * played;
+                beyond += usize::from((r.f_fit - played).abs() > allowed);
+            }
+            match (first, s.off_played()) {
+                (None, f) => first = f,
+                (Some(_), Some(f)) => later = Some(f),
+                (Some(_), None) => {}
+            }
+        }
+        (frames, seen, beyond, first, later)
+    }
+
+    fn peak(dbfs: f64) -> f64 {
+        2f64.sqrt() * 10f64.powf(dbfs / 20.0)
+    }
+
+    /// `seconds` of a −20 dBFS sine at `hz` with white noise at −90 dBFS, 50 Hz hum at
+    /// −70 dBFS and a third harmonic at −80 dBFS, judged as played at `PLAYED`.
+    fn told(hz: f64, seconds: f64) -> (usize, Option<f64>, Option<f64>) {
         let mut noise = Noise(0x9e37_79b9_7f4a_7c15);
         let x: Vec<f64> = (0..(seconds * FS) as usize)
             .map(|i| {
@@ -213,19 +244,30 @@ mod tests {
                     + 10f64.powf(-90.0 / 20.0) * noise.gauss()
             })
             .collect();
-        let (mut frames, mut first, mut later) = (0, None, None);
-        for chunk in x.chunks(256) {
-            fft.push_with(chunk, |h| {
-                frames += 1;
-                s.frame(h);
-            });
-            match (first, s.off_played()) {
-                (None, f) => first = f,
-                (Some(_), Some(f)) => later = Some(f),
-                (Some(_), None) => {}
-            }
-        }
+        let (frames, _, _, first, later) = judged(N, PLAYED, &x);
         (frames, first, later)
+    }
+
+    /// A 70 Hz sine on a bin of a long FFT with a 50 Hz hum stronger than its harmonics
+    /// (−50 dBFS, not a harmonic, 20 Hz away): held for two minutes, never reported.
+    #[test]
+    fn hum_beside_a_low_sine_is_no_other_clock() {
+        for n in [16_384, 65_536] {
+            let played = (70.0 * n as f64 / FS).round() * FS / n as f64;
+            let mut noise = Noise(0x2545_f491_4f6c_dd1d);
+            let x: Vec<f64> = (0..(120.0 * FS) as usize)
+                .map(|i| {
+                    let t = i as f64 / FS;
+                    peak(-20.0) * (TAU * played * t).sin()
+                        + peak(-50.0) * (TAU * 50.0 * t + 1.1).sin()
+                        + peak(-80.0) * (TAU * 2.0 * played * t).sin()
+                        + 10f64.powf(-90.0 / 20.0) * noise.gauss()
+                })
+                .collect();
+            let (_, fits, beyond, first, later) = judged(n, played, &x);
+            assert!(fits > 150, "{n}: {fits} fits read");
+            assert_eq!((first, later), (None, None), "{n}: {beyond} fits beyond");
+        }
     }
 
     /// A sine read where it was played is never reported, however long it is held, over

@@ -133,8 +133,9 @@ pub struct Thdn {
     pub f_fit: f64,
     /// Its standard deviation, Hz.
     pub f_fit_sigma: f64,
-    /// The most the residual's tones (harmonics, hum) can have biased it, Hz
-    /// ([`crate::sine_fit::SineFit::leakage`]): the white-noise σ does not cover them.
+    /// An estimate of how far the residual's tones biased it, Hz
+    /// ([`crate::sine_fit::SineFit::leakage`]): a bound for harmonics, an estimate for
+    /// other lines such as hum near the sine; the white-noise σ covers neither.
     pub f_fit_leak: f64,
     /// Fits read so far by this analyzer: a new value tells a new fit from the same one
     /// read again.

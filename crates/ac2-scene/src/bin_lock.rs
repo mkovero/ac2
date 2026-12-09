@@ -13,8 +13,14 @@ use crate::format;
 pub const NO_SPECTRUM: &str = "no spectrum running, played as typed";
 /// A locked sine while spectra run, each measured with its own sine as typed: none is
 /// counted, so none is locked to.
-pub const SPECTRA_AS_TYPED: &str = "the running spectra keep their own sine as typed, played \
-     as typed";
+pub const SPECTRA_AS_TYPED: &str = "played as typed · spectra keep their own sine";
+/// Its hover.
+const SPECTRA_AS_TYPED_TIP: &str = "every running spectrum is measured with its own sine, \
+     its bin lock off: none is locked to, so this sine plays as typed";
+/// The hover's line when a spectrum's fit left it out of the lock.
+const FIT_OFF_TIP: &str = "a fit kept finding the sine beside its bin: the input runs on \
+     another clock, or the acoustic path changes length (a draught, a moving mic); that \
+     spectrum stays out of the lock until the sine is fired again";
 /// The lock turned off: the sine plays at the frequency typed and never moves.
 pub const AS_TYPED: &str = "as typed";
 /// On a bin of every spectrum the lock holds, each shown to share the output's clock.
@@ -64,7 +70,9 @@ pub fn off_text(why: LockOff) -> &'static str {
     match why {
         LockOff::OtherClock => "input on another clock",
         LockOff::RemoteInput => "input of another rig",
-        LockOff::FitOffBin => "the fit reads the sine off its bin",
+        LockOff::FitOffBin => {
+            "fitted frequency kept off the bin (another clock or a moving acoustic path)"
+        }
     }
 }
 
@@ -81,7 +89,7 @@ fn left_out(name: &str, why: LockOff) -> String {
     let why = match why {
         LockOff::OtherClock => "another clock",
         LockOff::RemoteInput => "another rig's clock",
-        LockOff::FitOffBin => "fit off its bin",
+        LockOff::FitOffBin => "fitted off the bin",
     };
     format!("\"{name}\" ({why})")
 }
@@ -144,6 +152,10 @@ pub fn shown(typed: Hz, on_bin: bool, fired: Option<&Fired<'_>>) -> LockShown {
             tip += &format!(" at {}", format::freq_edge(f64::from(fs)));
         }
     }
+    if f.locks.is_empty() && f.spectra_running {
+        tip += "\n";
+        tip += SPECTRA_AS_TYPED_TIP;
+    }
     if !f.locks.is_empty() {
         tip += &format!(
             "\nbin lock: {on} spectr{} on bins",
@@ -156,6 +168,14 @@ pub fn shown(typed: Hz, on_bin: bool, fired: Option<&Fired<'_>>) -> LockShown {
                 if out.len() == 1 { "s" } else { "" }
             );
         }
+    }
+    if f.locks.iter().any(|(_, l)| {
+        *l == BinLock::DoesNotApply {
+            why: LockOff::FitOffBin,
+        }
+    }) {
+        tip += "\n";
+        tip += FIT_OFF_TIP;
     }
     tip += "\n";
     tip += LOCK_TIP;
@@ -228,8 +248,26 @@ mod tests {
         };
         assert_eq!(
             shown(typed, true, Some(&own)).line(),
-            "1000 Hz · the running spectra keep their own sine as typed, played as typed"
+            "1000 Hz · played as typed · spectra keep their own sine"
         );
+        assert!(
+            shown(typed, true, Some(&own))
+                .tip
+                .contains("measured with its own sine"),
+        );
+        let fit = [named(
+            "Spectrum",
+            BinLock::DoesNotApply {
+                why: LockOff::FitOffBin,
+            },
+        )];
+        let s = shown(typed, true, Some(&fired(1000.0, None, &fit)));
+        assert_eq!(
+            s.line(),
+            "1000 Hz · bin lock does not apply: fitted frequency kept off the bin (another \
+             clock or a moving acoustic path)"
+        );
+        assert!(s.tip.contains("until the sine is fired again"), "{}", s.tip);
         assert_eq!(shown(typed, true, None).line(), "1000 Hz · bin lock on");
         assert_eq!(shown(typed, false, None).line(), "1000 Hz · as typed");
     }

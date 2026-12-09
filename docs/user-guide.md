@@ -1443,9 +1443,10 @@ state:
 |---|---|
 | `1000.49 Hz · on bin` | on a bin of every running spectrum; the hover says what was typed and which FFT (`typed 1000 Hz; nearest bin of the 65536 pt FFT at 96 kHz`) |
 | `1000.49 Hz · on bin? can't tell — no loopback` | on the bin, but no loopback shows whether the inputs run on the output's clock (`drift not judged yet`: not for long enough) |
-| `1000 Hz · bin lock does not apply: input on another clock` | every running spectrum reads an input on another clock (or another rig's, or its fit reads the sine off its bin): a bin of the output is none of theirs; the hover names each spectrum read between bins |
+| `1000 Hz · bin lock does not apply: input on another clock` | every running spectrum reads an input on another clock (or another rig's): a bin of the output is none of theirs; the hover names each spectrum read between bins |
+| `1000 Hz · bin lock does not apply: fitted frequency kept off the bin (another clock or a moving acoustic path)` | the spectrum's fit kept finding the sine beside the bin it was put on: its input runs on another clock, or the path to the mic changes length (a draught, a moving mic); played as typed until the sine is fired again |
 | `1000 Hz · no spectrum running, played as typed` | nothing to lock to |
-| `1000 Hz · the running spectra keep their own sine as typed, played as typed` | every running spectrum is measured with its own sine, its lock off: none is locked to |
+| `1000 Hz · played as typed · spectra keep their own sine` | every running spectrum is measured with its own sine, its lock off: none is locked to |
 | `1000 Hz · as typed` | the lock off: the sine plays as typed and never moves |
 
 Before it fires the bar shows the frequency typed and `bin lock on` or `as typed`.

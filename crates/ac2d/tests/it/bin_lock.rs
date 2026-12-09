@@ -1,7 +1,7 @@
 //! The bin lock end to end: a sine sent as typed with its lock is played on the nearest bin
 //! of the shortest running spectrum's FFT, the generator state says so, and the sine
 //! follows the spectra while it fires; each spectrum's lock judged from its input and the
-//! clocks, and a spectrum whose fit reads the sine off its bin dropped from the lock.
+//! clocks, and a spectrum whose fit keeps the sine off its bin dropped from the lock.
 #![allow(clippy::unwrap_used)]
 
 use std::time::{Duration, Instant};
