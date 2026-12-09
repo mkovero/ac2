@@ -1,5 +1,6 @@
 {
   "artnet_fade": 2.5,
+  "sacn_target": null,
   "artnet_target": null,
   "ceiling_dbfs": -30.0,
   "format": "ac2-rig-settings",
@@ -824,6 +825,7 @@
       "rig": "18446744073709551557"
     }
   ],
-  "sacn_target": null,
-  "version": 17
+  "version": 18,
+  "resume_at_start": false,
+  "resume_stream": null
 }

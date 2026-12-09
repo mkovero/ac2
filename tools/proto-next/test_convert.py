@@ -505,7 +505,7 @@ class Rig12(unittest.TestCase):
         before = json.dumps(v14, sort_keys=True)
         out = convert.convert_rig(v14)
         self.assertEqual(json.dumps(v14, sort_keys=True), before)
-        self.assertEqual(out["version"], 17)
+        self.assertEqual(out["version"], 18)
         for p in panes(out["meters"]):
             self.assertEqual(p["spectrum_view"], "spectrum")
             self.assertIs(p["sweep_reference"], True)
@@ -516,15 +516,18 @@ class Rig12(unittest.TestCase):
         self.assertIn("spectrograph_3d", [p["spectrum_view"] for p in panes(new["meters"])])
 
     def test_a_rig_file_without_meters_steps_its_version_alone(self):
-        for version in (14, 15, 16):
+        for version in (14, 15, 16, 17):
             doc = {"format": convert.RIG_FORMAT, "version": version, "peers": []}
-            self.assertEqual(convert.convert_rig(doc), {**doc, "version": 17})
+            self.assertEqual(
+                convert.convert_rig(doc),
+                {**doc, "version": 18, "resume_at_start": False, "resume_stream": None},
+            )
 
     def test_another_version_is_refused(self):
         with self.assertRaises(ValueError):
             convert.convert_rig({"format": convert.RIG_FORMAT, "version": 10})
         with self.assertRaises(ValueError):
-            convert.convert_rig({"format": convert.RIG_FORMAT, "version": 18})
+            convert.convert_rig({"format": convert.RIG_FORMAT, "version": 19})
 
 
 class Backups(unittest.TestCase):

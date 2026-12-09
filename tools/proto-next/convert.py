@@ -219,24 +219,26 @@ def electrical_loading(node):
 
 
 def convert_rig(doc):
-    """The rig settings document in format 17; raises ValueError on another version."""
+    """The rig settings document in format 18; raises ValueError on another version."""
     if doc.get("format") != RIG_FORMAT:
         raise ValueError(f"not {RIG_FORMAT}")
     version = doc.get("version")
-    if version == 17:
+    if version == 18:
         return None
+    if version == 17:
+        return rig_17_to_18(doc)
     if version == 16:
-        return rig_16_to_17(doc)
+        return rig_17_to_18(rig_16_to_17(doc))
     if version == 15:
-        return rig_16_to_17(rig_15_to_16(doc))
+        return rig_17_to_18(rig_16_to_17(rig_15_to_16(doc)))
     if version == 14:
-        return rig_16_to_17(rig_15_to_16(rig_14_to_15(doc)))
+        return rig_17_to_18(rig_16_to_17(rig_15_to_16(rig_14_to_15(doc))))
     if version == 13:
-        return rig_16_to_17(rig_15_to_16(rig_14_to_15(rig_13_to_14(doc))))
+        return rig_17_to_18(rig_16_to_17(rig_15_to_16(rig_14_to_15(rig_13_to_14(doc)))))
     if version == 12:
-        return rig_16_to_17(rig_15_to_16(rig_14_to_15(rig_13_to_14(rig_12_to_13(doc)))))
+        return rig_17_to_18(rig_16_to_17(rig_15_to_16(rig_14_to_15(rig_13_to_14(rig_12_to_13(doc))))))
     if version != 11:
-        raise ValueError(f"format version {version!r}; this converter reads 11 to 16")
+        raise ValueError(f"format version {version!r}; this converter reads 11 to 17")
     out = {}
     for key, value in doc.items():
         out["monitor_stream" if key == "monitor_session" else key] = value
@@ -251,7 +253,7 @@ def convert_rig(doc):
     rig_ids(out.get("monitor_stream"))
     dmx_snaps(out.get("meters"))
     out["version"] = 12
-    return rig_16_to_17(rig_15_to_16(rig_14_to_15(rig_13_to_14(rig_12_to_13(out)))))
+    return rig_17_to_18(rig_16_to_17(rig_15_to_16(rig_14_to_15(rig_13_to_14(rig_12_to_13(out))))))
 
 
 def rig_12_to_13(doc):
@@ -365,6 +367,16 @@ def rig_16_to_17(doc):
             for m in doc["meters"]
         ]
     out["version"] = 17
+    return out
+
+
+def rig_17_to_18(doc):
+    """Format 17 -> 18: `resume_at_start` off and no `resume_stream` (a converted rig
+    resumes no stream at start); nothing else changes."""
+    out = dict(doc)
+    out["resume_at_start"] = False
+    out["resume_stream"] = None
+    out["version"] = 18
     return out
 
 
