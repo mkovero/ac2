@@ -685,8 +685,6 @@ pub fn frames() -> Vec<Frame> {
                     offset: Samples(312),
                 },
                 generator: GenSummary {
-                    owner: Some(ClientId("alice".into())),
-                    owner_local: true,
                     armed: true,
                     firing: true,
                 },

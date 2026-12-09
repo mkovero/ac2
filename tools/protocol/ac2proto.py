@@ -329,7 +329,7 @@ META = {
                ("window", ("opt", [("capture_start", None), ("offset", None), ("psr", None),
                                    ("loopback", None), ("stimulus", None)]))],
     "ka": [("rev", None), ("daemon_wall_ns", None), ("timing", _TIMING_STATE),
-           ("generator", [("owner", None), ("owner_local", None), ("armed", None), ("firing", None)]),
+           ("generator", [("armed", None), ("firing", None)]),
            ("health", [("host", None), ("cpu", None),
                        ("audio", ("opt", [("load", None), ("peak", None), ("xruns", None),
                                           ("fanout", ("opt", _THREAD_LOAD)),

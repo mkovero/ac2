@@ -23,8 +23,6 @@
      "offset": 312
     },
     "generator": {
-     "owner": "alice",
-     "owner_local": true,
      "armed": true,
      "firing": true
     },

@@ -10,8 +10,8 @@ use crate::model::{
     TimingState, TimingStatus, Unresolved, Weighting, Window,
 };
 use crate::units::{
-    ClientId, DaemonIncarnation, Db, Dbfs, Dbtp, Hz, Lufs, Rev, SampleIndex, Samples, Seconds,
-    StreamEpoch, WallNs,
+    DaemonIncarnation, Db, Dbfs, Dbtp, Hz, Lufs, Rev, SampleIndex, Samples, Seconds, StreamEpoch,
+    WallNs,
 };
 
 use super::{ArrayDesc, FrameKind, ProtectionFlags, SpecHarmonics};
@@ -653,10 +653,6 @@ pub struct TimingMeta {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GenSummary {
-    /// The client of the oldest stimulus lease held.
-    pub owner: Option<ClientId>,
-    /// That client is connected on the rig's own host ([`crate::model::LeaseInfo::local`]).
-    pub owner_local: bool,
     /// Any generator armed.
     pub armed: bool,
     /// Any generator firing, or a loopback detection's burst playing.
@@ -674,7 +670,7 @@ pub struct KaMeta {
     pub daemon_wall_ns: WallNs,
     /// Timing summary.
     pub timing: TimingState,
-    /// Generator owner/state.
+    /// Whether any generator is armed or firing.
     pub generator: GenSummary,
     /// The daemon's host and audio health, for a status meter.
     pub health: DaemonHealth,

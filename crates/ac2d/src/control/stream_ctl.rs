@@ -207,22 +207,20 @@ impl Control {
 
     /// [`Self::reopen`] into a given (newer) epoch.
     pub(super) fn reopen_at(&mut self, epoch: StreamEpoch) -> Result<(), ProtoError> {
+        let Some(kind) = self.stream.as_ref().map(|rt| rt.open.backend) else {
+            return Err(invalid("no open stream"));
+        };
+        let backend = self.backend_for(Some(kind))?;
+        let blocked = Instant::now();
+        // The stimulus source goes with the old stream; the reopened one plays none. Stopped
+        // while the stream is still ours, so each generator fades out before the close.
+        self.disarm_for_outage();
         let Some(rt) = self.stream.take() else {
             return Err(invalid("no open stream"));
         };
         let config = rt.open.config.clone();
         let replay = rt.open.replay.clone();
         let last_open = rt.open.clone();
-        let backend = match self.backend_for(Some(rt.open.backend)) {
-            Ok(b) => b,
-            Err(e) => {
-                self.stream = Some(rt);
-                return Err(e);
-            }
-        };
-        let blocked = Instant::now();
-        // The stimulus source goes with the old stream; the reopened one plays none.
-        self.disarm_for_outage();
         self.wind_down(ac2_proto::model::RecordingEnd::StreamReopened);
         self.keep_spare_links(&rt);
         recovery::close_bounded(rt, recovery::CLOSE_BOUND);

@@ -156,7 +156,8 @@ impl Control {
                 m.config.name
             )));
         };
-        self.check_spec(st)?;
+        let signal = self.check_spec(st)?;
+        self.check_peak(&st.settings(), signal)?;
         Ok(Plays::Live(st.clone()))
     }
 
@@ -177,7 +178,8 @@ impl Control {
         }
         let (key, plays) = match what {
             ArmWhat::Adhoc { spec } => {
-                self.check_spec(&spec)?;
+                let signal = self.check_spec(&spec)?;
+                self.check_peak(&spec.settings(), signal)?;
                 (GenKey::Adhoc { lease }, Plays::Live(spec))
             }
             ArmWhat::Meas { meas } => (GenKey::Meas { meas }, self.meas_plays(meas)?),
@@ -288,7 +290,7 @@ impl Control {
     /// The armed or firing live generator `key` playing `spec` from now: a level change
     /// ramps on the source in place, a signal or band change restarts a new source, a
     /// route change fades through silence onto the new outputs. `lease`: the command runs
-    /// under it, which moves its deadline and gates the generator from now; an edit of a
+    /// under it, which moves its deadline (never the generator's gate); an edit of a
     /// measurement's stimulus has none.
     fn edit_live(
         &mut self,
@@ -301,14 +303,12 @@ impl Control {
         self.check_no_run()?;
         self.check_claims(key, spec.routes.iter().map(|r| r.output))?;
         let firing = self.generator.voice(key).is_some_and(|v| v.firing);
-        let gate = match lease {
-            Some(id) if firing => self.refresh_lease(id),
-            Some(id) => {
-                self.refresh_lease(id);
-                self.gate_of(key)
-            }
-            None => self.gate_of(key),
-        };
+        // The editor's lease is refreshed, but the generator plays on under the lease that
+        // fired it: an edit says nothing of whether that client is still there.
+        if let Some(id) = lease {
+            self.refresh_lease(id);
+        }
+        let gate = self.gate_of(key);
         let settings = spec.settings();
         // Every refusal before a route moves: a refused change leaves the playing signal
         // on the outputs it plays on, never on the refused ones, not even for a moment.

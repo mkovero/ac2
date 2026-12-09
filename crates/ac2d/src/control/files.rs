@@ -538,10 +538,10 @@ impl Control {
         // measurements they played are gone, and a client acquires anew for the loaded one.
         self.abort_runs(SweepFailure::Stopped, "a session was loaded");
         self.stop_all_gens(GenAction::Stop, client);
-        if !self.out.leases.is_empty() {
-            self.out.leases.clear();
-            let g = self.generator.clone();
-            self.commit_gen(g);
+        // Each lease ended as a release is, so the log and `last_action` say it went.
+        let leases: Vec<_> = self.out.leases.iter().map(|l| l.id).collect();
+        for id in leases {
+            self.end_lease(id, GenAction::Release, "ended: a session was loaded");
         }
 
         // Out with the old; the rig meters, their jobs and logs stay.

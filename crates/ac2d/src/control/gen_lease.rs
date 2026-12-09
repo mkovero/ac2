@@ -241,6 +241,9 @@ impl Control {
                     self.end_lease(id, GenAction::Expiry, "expired: output muted");
                 }
                 _ => {
+                    if self.run_key() == Some(key) {
+                        self.abort_runs(SweepFailure::LeaseExpired, "the stimulus lease expired");
+                    }
                     self.silence(key);
                     self.voice_silenced(key, GenAction::Expiry);
                 }
