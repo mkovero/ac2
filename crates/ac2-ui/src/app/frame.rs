@@ -22,10 +22,12 @@ impl eframe::App for App {
         }
     }
 
-    /// Runs before [`Self::ui`] in every pass, and alone while the window is hidden. After a
-    /// termination signal the window closes: with no `CancelClose` (the unsaved-changes
-    /// question is not asked, nobody is there to answer it) eframe ends the loop on the
-    /// next pass and the quit runs in [`Self::on_exit`].
+    /// Runs before [`Self::ui`] in every pass, and alone in a pass eframe makes for a window
+    /// it knows is hidden. After a termination signal the window closes: with no
+    /// `CancelClose` (the unsaved-changes question is not asked, nobody is there to answer
+    /// it) eframe ends the loop on the next pass and the quit runs in [`Self::on_exit`]. A
+    /// window that gets no pass at all (a surface the Wayland compositor does not show) is
+    /// left to the quit deadline ([`crate::quit_signal`]).
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if crate::quit_signal::requested() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);

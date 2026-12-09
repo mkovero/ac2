@@ -14,7 +14,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::layer::{Layer, SubscriberExt};
@@ -227,6 +227,9 @@ pub fn init_with(
         eprintln!("{program}: logging already set up: {e}");
         return (None, None);
     }
+    if let Some(p) = &path {
+        let _ = LOG_PATH.set(p.clone());
+    }
     (path, audit_at)
 }
 
@@ -237,6 +240,10 @@ pub fn init(program: &str) -> Option<PathBuf> {
 
 /// Set once the program leaves on a termination signal ([`set_exiting`]).
 static EXITING: AtomicBool = AtomicBool::new(false);
+
+/// The installed subscriber's log file, for [`end_process`], which writes to it without the
+/// subscriber.
+static LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
 
 /// The exit status of a panic while leaving on a termination signal (`EX_SOFTWARE` in
 /// sysexits): failed, but no abort and so no core.
@@ -260,15 +267,16 @@ pub fn exiting() -> bool {
 /// leave the rest running half-dead, a stuck value on screen. Before the subscriber is
 /// installed the standard hook prints instead.
 ///
-/// Once the program leaves on a termination signal ([`exiting`]) a panic is one log line
-/// and an exit with [`PANIC_WHILE_EXITING`]: whatever the program was told to leave tears
-/// down with it (the app's compositor gets the same signal, and a frame painted after its
-/// surface went panics inside the renderer), so the panic says nothing a core would explain,
-/// and a core of a GPU process is tens of megabytes written on every such stop.
+/// Once the program leaves on a termination signal ([`exiting`]) a panic is one line and
+/// [`end_process`] with [`PANIC_WHILE_EXITING`]: whatever the program was told to leave
+/// tears down with it (the app's compositor gets the same signal, and a frame painted after
+/// its surface went panics inside the renderer), so the panic says nothing a core would
+/// explain, and a core of a GPU process is tens of megabytes written on every such stop.
+/// The process ends where it panicked, so whatever its normal exit would still have done
+/// (the app's `on_exit`: preferences written) is skipped; that is the price of no core.
 pub fn install_panic_hook(program: &'static str) {
     let standard = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        let subscriber = tracing::dispatcher::has_been_set();
         let thread = std::thread::current();
         let name = thread.name().unwrap_or("<unnamed>");
         let payload = info.payload();
@@ -281,17 +289,14 @@ pub fn install_panic_hook(program: &'static str) {
             .location()
             .map_or_else(String::new, |l| format!(" at {}:{}", l.file(), l.line()));
         if exiting() {
-            let line = format!(
-                "{program}: panic while exiting on a signal: thread '{name}' panicked{place}: {msg}"
+            end_process(
+                &format!(
+                    "{program}: panic while exiting on a signal: thread '{name}' panicked{place}: {msg}"
+                ),
+                PANIC_WHILE_EXITING,
             );
-            if subscriber {
-                tracing::error!("{line}");
-            } else {
-                eprintln!("{line}");
-            }
-            leave(PANIC_WHILE_EXITING);
         }
-        if !subscriber {
+        if !tracing::dispatcher::has_been_set() {
             standard(info);
             return;
         }
@@ -300,9 +305,41 @@ pub fn install_panic_hook(program: &'static str) {
     }));
 }
 
-/// Ends the process without running `atexit` handlers: those of a graphics driver whose
-/// display went away can fault in turn, and a fault leaves the core this exit avoids. The
-/// log file is written unbuffered, so the line above is already out.
+/// Writes `line` to stderr and the log file and ends the process with `code` at once.
+///
+/// Neither write takes a lock the program may hold: this runs from the panic hook, where
+/// the panicking thread may itself hold the subscriber's file lock, and from a watchdog
+/// whose program may be stuck holding it. So no subscriber: stderr is written directly,
+/// and the log file through a handle of its own opened for append (each line one write,
+/// so it never lands inside another line).
+///
+/// No `atexit` handlers run: those of a graphics driver whose display went away can fault
+/// in turn, and a fault leaves the core this exit avoids. A child tied to the program by a
+/// pipe (the app's own `ac2d`) sees it close and stops on its own.
+pub fn end_process(line: &str, code: i32) -> ! {
+    let line = format!("ERROR {line}\n");
+    write_stderr(line.as_bytes());
+    if let Some(p) = LOG_PATH.get()
+        && let Ok(mut f) = OpenOptions::new().append(true).open(p)
+    {
+        let _ = io::Write::write_all(&mut f, line.as_bytes());
+    }
+    leave(code)
+}
+
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn write_stderr(buf: &[u8]) {
+    // SAFETY: a valid buffer of `buf.len()` bytes; fd 2 is stderr, closed or not (a failed
+    // write is ignored: there is nowhere else to say it).
+    let _ = unsafe { libc::write(2, buf.as_ptr().cast(), buf.len()) };
+}
+
+#[cfg(not(unix))]
+fn write_stderr(buf: &[u8]) {
+    let _ = io::Write::write_all(&mut io::stderr(), buf);
+}
+
 #[cfg(unix)]
 #[allow(unsafe_code)]
 fn leave(code: i32) -> ! {
