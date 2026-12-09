@@ -92,7 +92,7 @@ impl Control {
                      explicit confirmation"
                 )));
             }
-            let g = &self.store.state().generator;
+            let g = &self.generator;
             let sweeping = self.sweep.as_ref().is_some_and(|s| s.run.active());
             if g.armed || g.firing || sweeping || self.pending.detecting.is_some() {
                 return Err(refused(
@@ -125,7 +125,7 @@ impl Control {
                 tracing::error!("generator ceiling not set: {e}");
             }
         }
-        let mut g = self.store.state().generator.clone();
+        let mut g = self.generator.clone();
         if !raising {
             let sweep_above = self
                 .sweep
@@ -150,7 +150,7 @@ impl Control {
                 g.armed = false;
                 g.firing = false;
                 self.audit(&mut g, GenAction::Stop, Some(client));
-                self.commit(Change::Generator(g.clone()));
+                self.commit_gen(g.clone());
             }
         }
         tracing::warn!(

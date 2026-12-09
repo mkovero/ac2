@@ -90,13 +90,13 @@ fn a_level_step_after_a_daemon_side_disarm_is_refused_and_stays_silent() {
     let (h, backend, mut c) = start("gen-step-after-disarm", Duration::from_secs(60));
     let tok = c.acquire();
     let g = c.arm_fire(tok, sine(-20.0));
-    assert!(g.armed && g.firing);
+    assert!(g.armed() && g.firing());
 
     let g = c.generator(Command::GenCeiling(GenCeilingArgs {
         ceiling: Dbfs(-30.0),
         confirm_raise: false,
     }));
-    assert!(!g.armed && !g.firing, "{g:?}");
+    assert!(!g.armed() && !g.firing(), "{g:?}");
     let e = c
         .call(Command::GenSettings(GenSettingsArgs {
             lease_token: tok,
@@ -105,15 +105,15 @@ fn a_level_step_after_a_daemon_side_disarm_is_refused_and_stays_silent() {
         .unwrap_err();
     not_armed(&e);
     let g = c.state().generator;
-    assert!(!g.armed && !g.firing, "still disarmed and silent: {g:?}");
-    assert_eq!(
-        g.settings,
-        Some(sine(-20.0)),
-        "the refused settings never land"
+    assert!(
+        !g.armed() && !g.firing(),
+        "still disarmed and silent: {g:?}"
     );
+    // Disarmed, the generator is no longer published: the refused settings land nowhere.
+    assert!(g.generators.is_empty(), "{g:?}");
     // A fire is refused the same way: only an explicit arm brings it back.
     not_armed(&c.call(Command::GenFire { lease_token: tok }).unwrap_err());
-    assert!(!c.state().generator.firing);
+    assert!(!c.state().generator.firing());
     shutdown_driving(h, backend.take_driver());
 }
 
@@ -132,21 +132,21 @@ fn fire_needs_arm_and_settings_keep_armed_and_firing() {
         .unwrap_err();
     not_armed(&e);
     let g = c.state().generator;
-    assert!(!g.armed && !g.firing && g.settings.is_none(), "{g:?}");
+    assert!(!g.armed() && !g.firing() && g.settings().is_none(), "{g:?}");
 
     let g = c.arm(tok, sine(-30.0));
-    assert!(g.armed && !g.firing, "arming is silent: {g:?}");
+    assert!(g.armed() && !g.firing(), "arming is silent: {g:?}");
     let g = c.generator(Command::GenSettings(GenSettingsArgs {
         lease_token: tok,
         settings: sine(-25.0),
     }));
-    assert!(g.armed && !g.firing, "armed, still silent: {g:?}");
-    assert_eq!(g.settings, Some(sine(-25.0)));
+    assert!(g.armed() && !g.firing(), "armed, still silent: {g:?}");
+    assert_eq!(g.settings(), Some(sine(-25.0)));
 
     let g = c.generator(Command::GenFire { lease_token: tok });
-    assert!(g.armed && g.firing, "{g:?}");
+    assert!(g.armed() && g.firing(), "{g:?}");
     assert_eq!(
-        g.settings,
+        g.settings(),
         Some(sine(-25.0)),
         "fire plays the armed settings"
     );
@@ -154,8 +154,8 @@ fn fire_needs_arm_and_settings_keep_armed_and_firing() {
         lease_token: tok,
         settings: sine(-22.0),
     }));
-    assert!(g.armed && g.firing, "still firing: {g:?}");
-    assert_eq!(g.settings, Some(sine(-22.0)));
+    assert!(g.armed() && g.firing(), "still firing: {g:?}");
+    assert_eq!(g.settings(), Some(sine(-22.0)));
     assert_eq!(c.state().generator, g);
     shutdown_driving(h, backend.take_driver());
 }
@@ -172,11 +172,11 @@ fn generator_rev_moves_with_every_change_and_names_the_lease() {
     let g = c.state().generator;
     assert!(g.rev > start_rev, "{g:?}");
     assert_eq!(
-        g.lease,
+        g.lease_id(),
         Some(g.rev),
         "the lease is named by its acquisition"
     );
-    assert_eq!(Some(l.lease), g.lease, "the Lease reply names it too");
+    assert_eq!(Some(l.lease), g.lease_id(), "the Lease reply names it too");
     let tok = l.lease_token;
     let first = l.lease;
     let mut rev = g.rev;
@@ -190,18 +190,24 @@ fn generator_rev_moves_with_every_change_and_names_the_lease() {
         settings: sine(-25.0),
     }));
     rev = raised(&mut c, &g, rev);
-    assert_eq!(g.lease, Some(first), "the lease keeps its name while held");
+    assert_eq!(
+        g.lease_id(),
+        Some(first),
+        "the lease keeps its name while held"
+    );
 
     let r = c.lease(Command::GenRefresh { lease_token: tok });
     assert_eq!(r.lease, first);
     assert_eq!(c.state().generator.rev, rev, "a refresh changes nothing");
 
-    let g = c.generator(Command::GenStop);
+    let g = c.generator(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     rev = raised(&mut c, &g, rev);
     let g = c.generator(Command::GenRelease { lease_token: tok });
     rev = raised(&mut c, &g, rev);
     assert_eq!(
-        (g.owner, g.lease),
+        (g.owner(), g.lease_id()),
         (None, None),
         "no lease without an owner"
     );
@@ -209,7 +215,7 @@ fn generator_rev_moves_with_every_change_and_names_the_lease() {
     let l = c.lease(Command::GenAcquire { force: false });
     let g = c.state().generator;
     assert!(g.rev > rev);
-    assert_eq!((g.lease, Some(l.lease)), (Some(g.rev), Some(g.rev)));
+    assert_eq!((g.lease_id(), Some(l.lease)), (Some(g.rev), Some(g.rev)));
     assert!(l.lease > first, "a new lease, a new and higher name");
     rev = g.rev;
 
@@ -220,7 +226,7 @@ fn generator_rev_moves_with_every_change_and_names_the_lease() {
         ceiling: Dbfs(-30.0),
         confirm_raise: false,
     }));
-    assert!(!g.armed && !g.firing);
+    assert!(!g.armed() && !g.firing());
     raised(&mut c, &g, rev);
     shutdown_driving(h, backend.take_driver());
 }
@@ -236,13 +242,13 @@ fn a_lease_expiry_raises_the_generator_rev() {
     let deadline = Instant::now() + T;
     let g = loop {
         let g = c.state().generator;
-        if g.owner.is_none() {
+        if g.owner().is_none() {
             break g;
         }
         assert!(Instant::now() < deadline, "the lease never expired");
         std::thread::sleep(Duration::from_millis(20));
     };
-    assert!(!g.armed && g.lease.is_none(), "{g:?}");
+    assert!(!g.armed() && g.lease_id().is_none(), "{g:?}");
     assert!(g.rev > rev, "{:?} not above {rev:?}", g.rev);
     shutdown_driving(h, backend.take_driver());
 }
@@ -252,7 +258,7 @@ fn a_lease_expiry_raises_the_generator_rev() {
 fn nothing_played(c: &mut Client) {
     let st = c.state();
     assert!(
-        st.generator.armed && !st.generator.firing,
+        st.generator.armed() && !st.generator.firing(),
         "{:?}",
         st.generator
     );

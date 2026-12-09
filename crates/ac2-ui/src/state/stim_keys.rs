@@ -57,10 +57,7 @@ impl AppState {
     /// Another client holds the generator: this app's arm would be refused.
     pub(super) fn other_holds(&self) -> bool {
         self.daemon().is_some_and(|s| {
-            s.generator
-                .owner
-                .as_ref()
-                .is_some_and(|o| Some(o) != self.my_client_id())
+            gen_mirror::holder(&s.generator).is_some_and(|l| Some(&l.client) != self.my_client_id())
         })
     }
 
@@ -69,7 +66,7 @@ impl AppState {
     /// anything of this app's is live.
     pub fn stim_keys(&self) -> StimKeys {
         let window = self.overlay != Overlay::None;
-        let firing = self.daemon().is_some_and(|s| s.generator.firing);
+        let firing = self.daemon().is_some_and(|s| s.generator.firing());
         match self.own_stim() {
             OwnStim::Idle if self.other_holds() => StimKeys::None,
             OwnStim::Idle => StimKeys::Off,
@@ -88,11 +85,9 @@ impl AppState {
     /// The mirror shows the generator armed or playing under this client's name.
     pub(super) fn mirror_lease_mine(&self) -> bool {
         self.daemon().is_some_and(|s| {
-            (s.generator.armed || s.generator.firing)
-                && s.generator
-                    .owner
-                    .as_ref()
-                    .is_some_and(|o| Some(o) == self.my_client_id())
+            s.generator.armed_or_firing()
+                && gen_mirror::holder(&s.generator)
+                    .is_some_and(|l| Some(&l.client) == self.my_client_id())
         })
     }
 
@@ -102,9 +97,9 @@ impl AppState {
     /// else's, and a run's between its steps, as the mirror has it.
     pub fn stim_state(&self) -> Option<StimState> {
         let g = &self.daemon()?.generator;
-        let mirrored = if g.firing {
+        let mirrored = if g.firing() {
             StimState::Firing
-        } else if g.armed {
+        } else if g.armed_or_firing() {
             StimState::Armed
         } else {
             StimState::Off
@@ -131,9 +126,8 @@ impl AppState {
                 let who = self.daemon().and_then(|s| {
                     let g = &s.generator;
                     let rig = self.rig_name(self.active());
-                    g.owner
-                        .as_ref()
-                        .map(|o| ac2_scene::stimulus::holder(o, g.owner_local, &rig))
+                    gen_mirror::holder(g)
+                        .map(|l| ac2_scene::stimulus::holder(&l.client, l.local, &rig))
                 });
                 self.warn(ac2_scene::stim_bar::held_elsewhere(
                     &who.unwrap_or_default(),
@@ -152,7 +146,7 @@ impl AppState {
             OwnStim::Armed if self.rig.sweep.plan.is_some() => self.fire_sweep(out),
             OwnStim::Armed => self.send_fire(out),
             OwnStim::Idle => self.warn(ac2_scene::stim_bar::NOT_ARMED),
-            OwnStim::Elsewhere if self.daemon().is_some_and(|s| s.generator.firing) => {
+            OwnStim::Elsewhere if self.daemon().is_some_and(|s| s.generator.firing()) => {
                 self.warn(ac2_scene::stim_bar::PLAYING_ELSEWHERE);
             }
             OwnStim::Elsewhere => self.warn(ac2_scene::stim_bar::ARMED_ELSEWHERE),
@@ -165,10 +159,7 @@ impl AppState {
     /// is stopped or armed with its own keys.
     pub(super) fn take_over(&mut self, keymap: &Keymap, out: &mut Vec<Request>) {
         let other = self.daemon().is_some_and(|s| {
-            s.generator
-                .owner
-                .as_ref()
-                .is_some_and(|o| Some(o) != self.my_client_id())
+            gen_mirror::holder(&s.generator).is_some_and(|l| Some(&l.client) != self.my_client_id())
         });
         if other {
             self.space(true, keymap, out);

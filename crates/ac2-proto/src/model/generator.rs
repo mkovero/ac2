@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::gen_state::{GenKey, GenState, LeaseInfo};
 use crate::units::{ClientId, Dbfs, Hz, MeasId, Rev, Samples, Seconds, WallNs};
 
 /// Butterworth band-limit slope.
@@ -87,7 +88,7 @@ pub enum Signal {
         /// Frequency as typed.
         freq: Hz,
         /// Played on the nearest bin of the running spectra's shared FFT
-        /// ([`Generator::played`]); `false`: played as typed, never moved. A sweep's own
+        /// ([`GenState::played`]); `false`: played as typed, never moved. A sweep's own
         /// sines ignore it.
         on_bin: bool,
     },
@@ -131,7 +132,7 @@ pub enum MeasSignal {
         /// Frequency as typed.
         freq: Hz,
         /// Played on the nearest bin of the running spectra's shared FFT
-        /// ([`Generator::played`]); `false`: played as typed, never moved. A sweep's own
+        /// ([`GenState::played`]); `false`: played as typed, never moved. A sweep's own
         /// sines ignore it.
         on_bin: bool,
     },
@@ -227,8 +228,8 @@ pub enum GenAction {
     CeilingLowered,
     /// The system maximum level (`ceiling`) was raised (an explicit confirmation).
     CeilingRaised,
-    /// A loopback detection (`stream.detect_loopback`) is playing its burst: `firing` for
-    /// the burst's length, with the burst as the settings.
+    /// A loopback detection (`stream.detect_loopback`) is playing its burst: `detecting`
+    /// for the burst's length.
     LoopbackBurst,
 }
 
@@ -240,35 +241,33 @@ pub struct GenAudit {
     pub action: GenAction,
     /// Client that caused it; for `expiry`, the owner whose lease expired.
     pub client: Option<ClientId>,
+    /// The generator it acted on; `None` for a lease, the max level or a detection.
+    pub r#gen: Option<GenKey>,
     /// When.
     pub at: WallNs,
 }
 
-/// Generator entity.
+/// Generator entity: every armed or firing generator, the leases of the clients that
+/// command them, and the limits every generator plays under.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Generator {
-    /// The generator's own revision: the state rev of the last commit that changed its
-    /// owner, lease, armed, firing or settings (whoever made it: a command, a run, the
-    /// daemon disarming on a lowered max or an expiry). Every generator command's reply
-    /// carries it, so a client tells which of a reply and a published state is newer by it
-    /// alone, never by comparing values.
+    /// The generator's own revision: the state rev of the last commit that changed what
+    /// plays or may play (leases, generators, a detection, the bin lock), whoever made it:
+    /// a command, a run, the daemon disarming on a lowered max or an expiry. Every
+    /// generator command's reply carries it, so a client tells which of a reply and a
+    /// published state is newer by it alone, never by comparing values.
     pub rev: Rev,
-    /// The lease the state belongs to: the generator `rev` its acquisition made (the same
-    /// as the `lease` of its `gen.acquire` reply); `None` without a holder. A state of an
-    /// earlier lease names another.
-    pub lease: Option<Rev>,
-    /// Lease holder.
-    pub owner: Option<ClientId>,
-    /// The lease holder is connected on the rig's own host (the local pair), as the daemon
-    /// saw its connection: an id never says it. `false` without a holder.
-    pub owner_local: bool,
-    /// Armed.
-    pub armed: bool,
-    /// Emitting.
-    pub firing: bool,
-    /// Current settings, if ever set.
-    pub settings: Option<GeneratorSettings>,
+    /// The clients' leases: liveness only, any client may command any generator.
+    pub leases: Vec<LeaseInfo>,
+    /// Every armed or firing generator, one per key.
+    pub generators: Vec<GenState>,
+    /// A loopback detection (`stream.detect_loopback`) is playing its burst: on a stream of
+    /// its own, never a generator.
+    pub detecting: bool,
+    /// Samples the output path limited or found not finite on the open stream: non-zero
+    /// means a level reached the output above what admission let through.
+    pub limited: u64,
     /// System maximum level, dBFS RMS: every emission above it is refused, and the output
     /// path limits samples to the matching peak. Any client may lower it; raising it needs
     /// an explicit confirmation and nothing armed or playing (`gen.ceiling`). Kept by the
@@ -282,13 +281,40 @@ pub struct Generator {
     pub ceiling_bound: Dbfs,
     /// Last audited action.
     pub last_action: Option<GenAudit>,
-    /// The sine it fires as played: the typed frequency, or the bin the lock put it on.
-    /// `None` unless a sine fires.
-    pub played: Option<Played>,
     /// Whether the bin lock applies to each running spectrum the firing sine is locked to
     /// (every running spectrum whose own stimulus does not turn the lock off), by
     /// measurement; empty unless a sine with `on_bin` fires.
     pub bin_lock: Vec<SpectrumBinLock>,
+}
+
+impl Generator {
+    /// Anything armed or firing: what a raise of the max or a detection waits for.
+    pub fn armed_or_firing(&self) -> bool {
+        self.generators.iter().any(|g| g.armed || g.firing)
+    }
+
+    /// Any generator firing.
+    pub fn firing(&self) -> bool {
+        self.generators.iter().any(|g| g.firing)
+    }
+
+    /// The generator of `key`, if armed or firing.
+    pub fn gen_of(&self, key: GenKey) -> Option<&GenState> {
+        self.generators.iter().find(|g| g.key == key)
+    }
+
+    /// The lease `lease`, if held.
+    pub fn lease(&self, lease: Rev) -> Option<&LeaseInfo> {
+        self.leases.iter().find(|l| l.lease == lease)
+    }
+
+    /// The lease a generator's key names, if held: an ad-hoc generator's own.
+    pub fn lease_of(&self, key: GenKey) -> Option<&LeaseInfo> {
+        match key {
+            GenKey::Adhoc { lease } => self.lease(lease),
+            GenKey::Meas { .. } => None,
+        }
+    }
 }
 
 /// The frequency a firing sine plays.

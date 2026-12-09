@@ -30,10 +30,10 @@ use serde::{Deserialize, Serialize};
 use crate::grid::GridId;
 use crate::model::{
     ArtnetTarget, AverageMethod, BackendKind, Ballistic, CalRef, ClientRole, ColourFamily,
-    CorrelationWindow, DelayReference, DeviceId, DmxLevel, ExportFormat, InputSetup, MeasConfig,
-    MicCurveId, NetBind, OscMessage, OutputSetup, OwnedTraces, Pair, PaneLayout, PlanSpec,
-    PreviewInput, RecordRequest, RecordingRef, ReplayPace, RigPeer, SacnTarget, SessionRef,
-    SplLogWhich, StreamConfig, TraceEdit,
+    CorrelationWindow, DelayReference, DeviceId, DmxLevel, ExportFormat, GenWhich, InputSetup,
+    MeasConfig, MicCurveId, NetBind, OscMessage, OutputSetup, OwnedTraces, Pair, PaneLayout,
+    PlanSpec, PreviewInput, RecordRequest, RecordingRef, ReplayPace, RigPeer, SacnTarget,
+    SessionRef, SplLogWhich, StreamConfig, TraceEdit,
 };
 use crate::units::{
     Blob, Db, DbSpl, Dbfs, Dbtp, Hz, LeaseToken, Lufs, MeasId, Rev, RigId, Seconds, TraceId,
@@ -172,9 +172,13 @@ pub enum Command {
         /// Lease.
         lease_token: LeaseToken,
     },
-    /// Universal stop: fade out and disarm; no lease needed.
+    /// Fade out and disarm the generators `which` names (`all`: every one, and a
+    /// loopback detection's burst); no lease needed, any client may stop any generator.
     #[serde(rename = "gen.stop")]
-    GenStop,
+    GenStop {
+        /// Which.
+        which: GenWhich,
+    },
     /// Set the system maximum level ([`GenCeilingArgs`]).
     #[serde(rename = "gen.ceiling")]
     GenCeiling(GenCeilingArgs),

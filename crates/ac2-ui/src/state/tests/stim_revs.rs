@@ -4,6 +4,7 @@
 
 use super::stim_live::{at, bar, daemon_holds, level_text, levels, live_pink, stim};
 use super::*;
+use ac2_proto::samples::OneGen;
 
 fn starts(r: &[Request]) -> bool {
     r.iter()
@@ -33,8 +34,8 @@ fn a_level_step_after_a_daemon_disarm_rearms_nothing() {
         ac2_scene::stim_rows::disarmed_by_daemon(None)
     );
     let r = t.remirror(|s| {
-        s.generator.armed = false;
-        s.generator.firing = false;
+        s.generator.set_armed(false);
+        s.generator.set_firing(false);
     });
     assert!(!starts(&r), "{r:?}");
     let r = bar(&mut t, BarMsg::Level(1));
@@ -79,9 +80,9 @@ fn a_previous_leases_state_after_a_new_arm_changes_nothing() {
     );
     stim(&mut t, StimEvent::Stopped(None));
     t.remirror(|s| {
-        s.generator.owner = None;
-        s.generator.armed = false;
-        s.generator.firing = false;
+        s.generator.set_owner(None);
+        s.generator.set_armed(false);
+        s.generator.set_firing(false);
     });
     t.pink_at(-30.0);
     t.key("Space");
@@ -92,7 +93,7 @@ fn a_previous_leases_state_after_a_new_arm_changes_nothing() {
     let toasts = t.st.toasts.list.len();
     let mut s = t.st.daemon().cloned().expect("a daemon state");
     let mut old = first;
-    old.settings = Some(at(&t, -10.0));
+    old.set_settings(Some(at(&t, -10.0)));
     s.generator = old;
     let r = t.conn(mirror(s));
     assert!(!starts(&r), "{r:?}");

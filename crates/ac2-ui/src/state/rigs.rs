@@ -159,23 +159,23 @@ impl AppState {
             .filter(|r| r.id != shown)
             .filter_map(|r| {
                 let g = r.daemon().map(|s| &s.generator);
-                let live =
-                    r.stimulus.phase != StimPhase::Idle || g.is_some_and(|g| g.armed || g.firing);
+                let live = r.stimulus.phase != StimPhase::Idle
+                    || g.is_some_and(Generator::armed_or_firing);
                 live.then(|| ac2_scene::stimulus::Elsewhere {
                     rig: self.rig_label(r),
                     // The mirrored generator is the truth; without one, this app's phase.
-                    firing: g.map_or(r.stimulus.phase == StimPhase::Firing, |g| g.firing),
-                    // The rig's generator is the truth once it has settings; before, the
-                    // level this app is arming with.
+                    firing: g.map_or(r.stimulus.phase == StimPhase::Firing, Generator::firing),
+                    // The rig's generator is the truth once armed; before, the level this
+                    // app is arming with.
                     level: g
-                        .and_then(|g| g.settings.as_ref())
-                        .map_or(r.stimulus.level, |s| s.level),
+                        .and_then(gen_mirror::live)
+                        .and_then(gen_mirror::Mirrored::of)
+                        .map_or(r.stimulus.level, |m| m.level),
                     holder: g
-                        .and_then(|g| g.owner.as_ref())
-                        .filter(|o| Some(*o) != r.client_id())
-                        .map(|o| {
-                            let local = g.is_some_and(|g| g.owner_local);
-                            ac2_scene::stimulus::holder(o, local, &self.rig_label(r))
+                        .and_then(gen_mirror::holder)
+                        .filter(|l| Some(&l.client) != r.client_id())
+                        .map(|l| {
+                            ac2_scene::stimulus::holder(&l.client, l.local, &self.rig_label(r))
                         }),
                 })
             })

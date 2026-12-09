@@ -304,7 +304,7 @@ fn slow_replayed_recording_reproduces_the_live_analyses() {
             })
     );
     assert_eq!(s.initial.measurements.len(), 4);
-    assert!(s.initial.generator.firing);
+    assert!(s.initial.generator.firing());
     let gap = &s.discontinuities[0];
     let xrun_frame = XRUN_BLOCK * u64::from(BLOCK);
     assert_eq!(gap.frame, xrun_frame);
@@ -349,7 +349,7 @@ fn slow_replayed_recording_reproduces_the_live_analyses() {
     assert_eq!(open.replay.as_ref().map(|r| r.end_sample.0), Some(live_end));
     assert_eq!(open.config.output_channels, 0);
     let g = c.state().generator;
-    assert!(!g.armed && !g.firing, "a replay plays nothing");
+    assert!(!g.armed() && !g.firing(), "a replay plays nothing");
     wait_handed_on(&ka, stream.epoch, live_end);
     let replay_spl = spl_level(&sub, live_end);
     let rep_tf = capture(&mut c, 1, "replay tf");

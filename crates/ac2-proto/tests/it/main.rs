@@ -7,6 +7,7 @@ mod delta;
 mod doc_parity;
 mod fixtures;
 mod fuzz;
+mod gen_state;
 mod leq_presets;
 mod per_frame;
 mod roles;

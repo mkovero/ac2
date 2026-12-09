@@ -4,6 +4,7 @@
 use super::stim_live::{at, bar, daemon_holds, levels, stim};
 use super::*;
 use ac2_proto::model::{MeasSignal, MeasStimulus};
+use ac2_proto::samples::OneGen;
 
 pub(super) fn pink(db: f64, outputs: &[u16]) -> MeasStimulus {
     MeasStimulus {
@@ -264,9 +265,9 @@ fn a_lease_from_elsewhere_freezes_the_bar() {
     keeps(&mut t, 1, Some(pink(-30.0, &[0])));
     keeps(&mut t, 2, Some(pink(-20.0, &[1])));
     t.remirror(|s| {
-        s.generator.owner = Some(ClientId("c1".into()));
-        s.generator.armed = true;
-        s.generator.firing = true;
+        s.generator.set_owner(Some(ClientId("c1".into())));
+        s.generator.set_armed(true);
+        s.generator.set_firing(true);
     });
     assert_eq!(t.st.own_stim(), crate::state::OwnStim::Elsewhere);
     let r = t.go_and(PaneKind::Spectrum);
@@ -315,9 +316,9 @@ fn an_arm_from_none_hands_the_live_edits_to_the_measurement() {
     t.key("Space");
     stim(&mut t, StimEvent::Stopped(None));
     t.remirror(|s| {
-        s.generator.owner = None;
-        s.generator.armed = false;
-        s.generator.firing = false;
+        s.generator.set_owner(None);
+        s.generator.set_armed(false);
+        s.generator.set_firing(false);
     });
     t.tick(1.0);
     assert_eq!(source(&t).as_deref(), Some("Main L"));

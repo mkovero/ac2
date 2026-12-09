@@ -291,7 +291,11 @@ async fn stop(
     if !playing {
         return Ok(None);
     }
-    let _ = c.call(Command::GenStop).await;
+    let _ = c
+        .call(Command::GenStop {
+            which: ac2_proto::model::GenWhich::All,
+        })
+        .await;
     say(
         out,
         raw,
@@ -601,7 +605,7 @@ mod tests {
                 .borrow()
                 .state
                 .as_ref()
-                .is_some_and(|s| s.generator.armed)
+                .is_some_and(|s| s.generator.armed_or_firing())
             {
                 if Instant::now() > end {
                     return Err::<(), Box<dyn std::error::Error>>("never armed".into());

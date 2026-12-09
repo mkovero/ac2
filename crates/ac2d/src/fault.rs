@@ -21,3 +21,21 @@ pub(crate) fn take_overtake_fire(daemon: DaemonIncarnation) -> bool {
     let found = v.iter().position(|&d| d == daemon.0);
     found.map(|i| v.swap_remove(i)).is_some()
 }
+
+/// Daemons whose next generator fire meets an output limit tightened far below it, as a
+/// level path gone wrong would: the output path limits every sample.
+static CLAMP_FIRE: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
+pub(crate) fn clamp_next_fire(daemon: DaemonIncarnation) {
+    CLAMP_FIRE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(daemon.0);
+}
+
+/// Whether `daemon`'s fire just issued is to be clamped; asks once per injection.
+pub(crate) fn take_clamp_fire(daemon: DaemonIncarnation) -> bool {
+    let mut v = CLAMP_FIRE.lock().unwrap_or_else(PoisonError::into_inner);
+    let found = v.iter().position(|&d| d == daemon.0);
+    found.map(|i| v.swap_remove(i)).is_some()
+}

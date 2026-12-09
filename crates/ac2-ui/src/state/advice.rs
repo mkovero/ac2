@@ -38,16 +38,13 @@ impl RigState {
                 .filter(|v| v.is_finite())
         };
         // The stimulus the max level bounds: this rig's generator while it plays.
-        let stimulus = self
-            .daemon()
-            .map(|s| &s.generator)
-            .filter(|g| g.firing)
-            .and_then(|g| {
-                g.settings.as_ref().map(|s| Stimulus {
-                    level_dbfs: s.level.0,
-                    max_level_dbfs: g.ceiling.0,
-                })
-            });
+        let stimulus = self.daemon().map(|s| &s.generator).and_then(|g| {
+            let firing = g.generators.iter().find(|s| s.firing)?;
+            super::gen_mirror::Mirrored::of(firing).map(|m| Stimulus {
+                level_dbfs: m.level.0,
+                max_level_dbfs: g.ceiling.0,
+            })
+        });
         let mut readings: Vec<(MeasId, Reading)> = Vec::new();
         for m in self.measurements() {
             let MeasKind::Transfer { config } = &m.config.kind else {

@@ -960,8 +960,6 @@ impl AppState {
 
     pub fn stimulus_live(&self) -> bool {
         self.rig.stimulus.phase != StimPhase::Idle
-            || self
-                .daemon()
-                .is_some_and(|s| s.generator.armed || s.generator.firing)
+            || self.daemon().is_some_and(|s| s.generator.armed_or_firing())
     }
 }

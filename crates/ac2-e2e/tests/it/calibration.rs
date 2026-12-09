@@ -118,7 +118,7 @@ fn mic_curves_imported_and_switched_in_the_input_setup() -> R {
     // Esc closes the view and leaves the noise playing; the next Esc stops it.
     d.key("Escape");
     assert_eq!(d.st.overlay, Overlay::None);
-    assert!(d.st.daemon().is_some_and(|x| x.generator.firing));
+    assert!(d.st.daemon().is_some_and(|x| x.generator.firing()));
     d.stop()?;
     Ok(())
 }

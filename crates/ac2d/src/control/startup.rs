@@ -178,6 +178,7 @@ impl Control {
             pending: Pending::default(),
             reply_warnings: Vec::new(),
             ids: ids::Ids::new(rigm.next_id()),
+            generator: super::gen_model::Gen::new(Dbfs(s.ceiling_dbfs), Dbfs(s.ceiling_bound)),
             out: Output {
                 lease: None,
                 generation: None,

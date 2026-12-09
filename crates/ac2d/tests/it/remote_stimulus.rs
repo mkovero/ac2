@@ -147,7 +147,7 @@ async fn slow_remote_client_fires_reroutes_and_recovers_from_expiry() {
     lease.fire().await.unwrap();
     spl_until(&c, "the tone on the output path", plays).await;
     let s = c.view().state.clone().unwrap();
-    assert!(s.generator.firing && same_epoch(&s));
+    assert!(s.generator.firing() && same_epoch(&s));
 
     // Hold and fire again at once: the stopped source never mutes the new one.
     lease.arm(tone(vec![0])).await.unwrap();
@@ -155,7 +155,7 @@ async fn slow_remote_client_fires_reroutes_and_recovers_from_expiry() {
     tokio::time::sleep(Duration::from_millis(800)).await;
     let m = spl_until(&c, "the tone after a re-fire", plays).await;
     assert!(plays(&m));
-    assert!(c.view().state.clone().unwrap().generator.firing);
+    assert!(c.view().state.clone().unwrap().generator.firing());
 
     // Re-route while firing: output 1 goes quiet (the stream stays, nothing reopens) and
     // comes back when routed again.
@@ -165,7 +165,7 @@ async fn slow_remote_client_fires_reroutes_and_recovers_from_expiry() {
     spl_until(&c, "the tone back on output 1", plays).await;
     let s = c.view().state.clone().unwrap();
     assert!(
-        s.generator.firing && same_epoch(&s),
+        s.generator.firing() && same_epoch(&s),
         "re-routing never reopens"
     );
     lease.end().await.unwrap();
@@ -196,7 +196,7 @@ async fn slow_remote_client_fires_reroutes_and_recovers_from_expiry() {
             .is_some_and(|a| a.action == GenAction::Expiry)
     })
     .await;
-    assert!(!s.generator.firing && !s.generator.armed && s.generator.owner.is_none());
+    assert!(!s.generator.firing() && !s.generator.armed() && s.generator.owner().is_none());
     spl_until(&c, "silence after the expiry", silent).await;
 
     // A fresh lease plays again.

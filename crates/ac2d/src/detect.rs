@@ -21,11 +21,8 @@ use ac2_core::generator::{
 };
 use ac2_core::loopback::{LOOPBACK_MIN_CORRELATION, rank_inputs};
 use ac2_proto::ProtoError;
-use ac2_proto::model::{
-    BackendKind, BandLimit as WireBand, DeviceId, FilterOrder as WireOrder, GeneratorSettings,
-    LoopbackCandidate, LoopbackDetection, Signal as WireSignal,
-};
-use ac2_proto::units::{Db, Dbfs, Hz, Samples, Seconds};
+use ac2_proto::model::{BackendKind, DeviceId, LoopbackCandidate, LoopbackDetection};
+use ac2_proto::units::{Db, Dbfs, Samples, Seconds};
 
 use crate::conv;
 use crate::fanout::pop_block;
@@ -146,21 +143,6 @@ fn burst(
     g.level_control().fade_out();
     g.fill(&mut out[on..]);
     Ok((out, g.crest_factor()))
-}
-
-/// The burst as generator settings, for the rig's generator to show while it sounds (the
-/// low-pass as at 48 kHz and above; [`burst`] lowers it below 0.45 fs).
-pub(crate) fn burst_settings(level: Dbfs, output: u16) -> GeneratorSettings {
-    GeneratorSettings {
-        signal: WireSignal::Pink,
-        level,
-        band: Some(WireBand {
-            highpass: Some(Hz(BURST_HP_HZ)),
-            lowpass: Some(Hz(BURST_LP_HZ)),
-            order: WireOrder::Fourth,
-        }),
-        outputs: vec![output],
-    }
 }
 
 /// Captured channels from capture index `start`, gaps zero-filled.

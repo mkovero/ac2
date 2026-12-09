@@ -242,7 +242,7 @@ impl Control {
             | Command::GenSettings(..)
             | Command::GenRefresh { .. }
             | Command::GenRelease { .. }
-            | Command::GenStop
+            | Command::GenStop { .. }
             | Command::GenCeiling(..)
             | Command::OscTarget { .. }
             | Command::OscTest { .. }

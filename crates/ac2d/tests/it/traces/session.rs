@@ -110,7 +110,7 @@ fn session_save_load_round_trip() {
     assert_eq!(l.len(), 1);
     assert_eq!(l[0].name, "friday show");
     let before = c.state();
-    assert!(before.generator.armed && before.generator.owner.is_some());
+    assert!(before.generator.armed() && before.generator.owner().is_some());
     let loaded = c.session_file(Command::FileLoad {
         session: SessionRef::Name {
             name: "friday show".into(),
@@ -120,8 +120,8 @@ fn session_save_load_round_trip() {
     assert_eq!(loaded.traces, 2);
     let after = c.state();
     // Disarmed, no owner, new epoch; the old lease is gone.
-    assert!(!after.generator.armed && !after.generator.firing);
-    assert_eq!(after.generator.owner, None);
+    assert!(!after.generator.armed() && !after.generator.firing());
+    assert_eq!(after.generator.owner(), None);
     assert!(after.stream.epoch > before.stream.epoch);
     assert!(after.stream.open.is_some());
     let e = c

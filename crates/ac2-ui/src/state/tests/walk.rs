@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::walk_setup::PlanMsg;
+use ac2_proto::samples::OneGen;
 use ac2_proto::{WalkCaptureArgs, WalkGotoArgs, WalkRedoArgs, WalkSkipArgs, WalkSwapArgs};
 use ac2_scene::walk::SweepAt;
 use ac2_scene::walk::setup::{EditorField, Layer, SetupField};
@@ -590,7 +591,7 @@ fn a_sweep_walk_from_the_setup_to_its_run() {
     let mut t = with_plan();
     t.remirror(|s| {
         s.measurements.push(super::sweep_measurement());
-        s.generator.owner = Some(ClientId("c1".into()));
+        s.generator.set_owner(Some(ClientId("c1".into())));
     });
     t.key("Shift+W");
     t.key("Enter");

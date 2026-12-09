@@ -219,7 +219,9 @@ fn chosen_outputs_reach_playback_and_connections_survive_routing() {
     );
     let snap = c.snapshot(Command::StateSnapshot);
     assert_eq!(snap.state.stream.epoch, s.epoch, "no reopen");
-    c.ok(Command::GenStop);
+    c.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     c.ok(Command::StreamClose);
     h.shutdown();
 }

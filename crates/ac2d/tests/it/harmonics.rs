@@ -211,7 +211,9 @@ fn spectra_read_the_firing_sine_and_stop_with_it() {
     assert_eq!(r.reading(bh), None, "pink noise");
     r.sine(OFF_BIN, true);
     assert!(r.reading(bh).is_some());
-    r.c.ok(Command::GenStop);
+    r.c.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     for m in [rect, bh, multi] {
         assert_eq!(r.reading(m), None, "stopped: {m:?}");
     }

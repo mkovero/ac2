@@ -1,5 +1,5 @@
 {
-  "proto_version": 120,
+  "proto_version": 121,
   "value": {
     "grids": [
       {
@@ -88,19 +88,16 @@
       ],
       "dynamics": null,
       "generator": {
-        "armed": false,
         "bin_lock": [],
         "ceiling": -10.0,
         "ceiling_bound": -10.0,
         "ceiling_not_stored": null,
-        "firing": false,
+        "detecting": false,
+        "generators": [],
         "last_action": null,
-        "lease": null,
-        "owner": null,
-        "owner_local": false,
-        "played": null,
-        "rev": 0,
-        "settings": null
+        "leases": [],
+        "limited": 0,
+        "rev": 0
       },
       "inputs": [],
       "line_calibrations": [],
@@ -492,11 +489,11 @@
           "peaks": {
             "lafmax": {
               "judgement": "no_limit",
-              "since": "now-35632682"
+              "since": "now-42750322"
             },
             "lcpeak": {
               "judgement": "no_limit",
-              "since": "now-35632682"
+              "since": "now-42750322"
             }
           },
           "started_at": null,
@@ -504,31 +501,31 @@
             {
               "duration": 60.0,
               "judgement": "no_limit",
-              "since": "now-35632682",
+              "since": "now-42750322",
               "weighting": "a"
             },
             {
               "duration": 300.0,
               "judgement": "no_limit",
-              "since": "now-35632682",
+              "since": "now-42750322",
               "weighting": "a"
             },
             {
               "duration": 600.0,
               "judgement": "no_limit",
-              "since": "now-35632682",
+              "since": "now-42750322",
               "weighting": "a"
             },
             {
               "duration": 1800.0,
               "judgement": "no_limit",
-              "since": "now-35632682",
+              "since": "now-42750322",
               "weighting": "a"
             },
             {
               "duration": 3600.0,
               "judgement": "no_limit",
-              "since": "now-35632682",
+              "since": "now-42750322",
               "weighting": "a"
             }
           ]
@@ -569,7 +566,7 @@
           "driver_change": null,
           "driver_reset": null,
           "input_device": "fake",
-          "opened_at": "now-84162176",
+          "opened_at": "now-98855531",
           "output_device": "fake",
           "replay": null,
           "sample_rate_hz": 48000,
@@ -598,7 +595,7 @@
           "type": "name"
         },
         "recover": null,
-        "saved_at": "now-5869592"
+        "saved_at": "now-9648235"
       }
     },
     "traces": []

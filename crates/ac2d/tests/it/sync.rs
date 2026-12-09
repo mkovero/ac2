@@ -288,7 +288,7 @@ fn daemon_restart_is_a_new_incarnation() {
     assert_eq!(rev, Rev(0));
     assert!(s.measurements.is_empty());
     assert!(
-        s.generator.owner.is_none() && !s.generator.armed,
+        s.generator.owner().is_none() && !s.generator.armed(),
         "comes up disarmed"
     );
     h2.shutdown();

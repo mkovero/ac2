@@ -4,6 +4,7 @@
 //! from the Display page.
 
 use super::*;
+use ac2_proto::samples::OneGen;
 
 use ac2_client::{Latest, TopicFrame};
 use ac2_proto::FrameData;
@@ -107,15 +108,16 @@ fn low_coherence_on_a_quiet_input_advises_raising_capped_by_the_max_level() {
     );
     // The rig's generator plays 5.5 dB under the max level: the step stops there.
     t.remirror(|s| {
-        s.generator.firing = true;
-        s.generator.armed = true;
+        s.generator.set_firing(true);
+        s.generator.set_armed(true);
         s.generator.ceiling = Dbfs(-50.0);
-        s.generator.settings = Some(ac2_proto::model::GeneratorSettings {
-            signal: ac2_proto::model::Signal::Pink,
-            level: Dbfs(-55.5),
-            band: None,
-            outputs: vec![0],
-        });
+        s.generator
+            .set_settings(Some(ac2_proto::model::GeneratorSettings {
+                signal: ac2_proto::model::Signal::Pink,
+                level: Dbfs(-55.5),
+                band: None,
+                outputs: vec![0],
+            }));
     });
     feed(&mut t, 12.3, 0.4, -20.0, -84.3);
     assert_eq!(

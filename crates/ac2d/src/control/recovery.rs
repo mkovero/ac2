@@ -260,7 +260,7 @@ impl Control {
     /// The generator never comes back armed (principle 9): an outage disarms it at once.
     /// Returns whether it was emitting.
     pub(super) fn disarm_for_outage(&mut self) -> bool {
-        let g = self.store.state().generator.clone();
+        let g = self.generator.clone();
         let firing = g.firing;
         if let Some(rt) = &self.stream {
             rt.gen_handle.stop_all();
@@ -270,7 +270,7 @@ impl Control {
             g.armed = false;
             g.firing = false;
             self.audit(&mut g, GenAction::Stop, None);
-            self.commit(Change::Generator(g));
+            self.commit_gen(g);
         }
         firing
     }

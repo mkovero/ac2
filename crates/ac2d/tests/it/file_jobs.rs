@@ -129,7 +129,9 @@ fn a_load_waiting_on_its_disk_blocks_no_one() {
     // Another client's lease refresh, a state request and the universal stop.
     b.ok(Command::GenRefresh { lease_token: lease });
     assert_eq!(working(&mut b).origin, None);
-    b.ok(Command::GenStop);
+    b.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     // One file operation at a time.
     let e = b
         .call(Command::FileSave {

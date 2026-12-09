@@ -5,6 +5,7 @@
 use super::*;
 use crate::settings::{ConnLine, DisplayRow, Page};
 use ac2_proto::GenCeilingArgs;
+use ac2_proto::samples::OneGen;
 use ac2_scene::primitives::Colormap;
 
 fn settings(t: &T) -> &Settings {
@@ -34,7 +35,7 @@ fn with_ceiling(ceiling: f64, bound: f64, armed: bool) -> State {
     let mut s = daemon_state();
     s.generator.ceiling = Dbfs(ceiling);
     s.generator.ceiling_bound = Dbfs(bound);
-    s.generator.armed = armed;
+    s.generator.set_armed(armed);
     s
 }
 

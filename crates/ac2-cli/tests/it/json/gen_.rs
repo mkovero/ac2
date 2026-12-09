@@ -1,6 +1,6 @@
 //! The generator: refusals and the output ceiling.
 
-use serde_json::Value;
+use serde_json::json;
 
 use super::{R, ac2, fake, ok_json};
 
@@ -34,8 +34,8 @@ async fn gen_refusals_never_touch_the_lease() -> R {
     assert_eq!(r.code, 1);
     // Nobody took the generator.
     let dump = ok_json(&f, &["state", "dump"]).await?;
-    assert_eq!(dump["state"]["generator"]["owner"], Value::Null, "{dump}");
-    assert_eq!(dump["state"]["generator"]["armed"], false);
+    assert_eq!(dump["state"]["generator"]["leases"], json!([]), "{dump}");
+    assert_eq!(dump["state"]["generator"]["generators"], json!([]));
 
     let v = ok_json(&f, &["gen", "stop", "--json"]).await?;
     assert_eq!(v["stopped"], true);

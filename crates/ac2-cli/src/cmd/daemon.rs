@@ -348,7 +348,11 @@ async fn stop(cli: &Cli, out: &mut Out<'_>) -> Result<(), CliError> {
     if let Some(c) = probe(cli).await {
         // The forced end below skips the daemon's own shutdown, so do its safety part
         // first: stop (fade out) any stimulus, then close the stream.
-        let _ = c.call(Command::GenStop).await;
+        let _ = c
+            .call(Command::GenStop {
+                which: ac2_proto::model::GenWhich::All,
+            })
+            .await;
         let _ = c.call(Command::StreamClose).await;
     }
     signal_terminate(pid)?;

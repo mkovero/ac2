@@ -228,7 +228,7 @@ fn a_stream_open_at_the_stop_is_reopened_whole_and_silent() {
     // Playing when the daemon stops.
     let tok = c.acquire();
     let g = c.arm_fire(tok, pink(-60.0));
-    assert!(g.armed && g.firing);
+    assert!(g.armed() && g.firing());
     run(&mut d, 0.5);
     drop(c);
     drop(d);
@@ -244,7 +244,7 @@ fn a_stream_open_at_the_stop_is_reopened_whole_and_silent() {
     assert_eq!(open.config.output_channels, 2);
     assert!(open.config.loopback.is_some());
     assert!(
-        !st.generator.armed && !st.generator.firing,
+        !st.generator.armed() && !st.generator.firing(),
         "{:?}",
         st.generator
     );
@@ -278,7 +278,7 @@ fn a_stream_open_at_the_stop_is_reopened_whole_and_silent() {
     // Only an explicit arm plays, on the outputs the resume opened.
     let tok = c.acquire();
     let g = c.arm_fire(tok, pink(-60.0));
-    assert!(g.armed && g.firing);
+    assert!(g.armed() && g.firing());
     run(&mut d, 1.0);
     let l = meters_now(&mut d, &sub);
     assert!(
@@ -319,7 +319,7 @@ fn stored_at_the_open_and_forgotten_at_a_close() {
     let (mut c, _sub) = connect(&h, &[]);
     let open = opened(&mut c, "after the cut");
     assert_eq!(open.config, stored);
-    assert!(!c.state().generator.armed);
+    assert!(!c.state().generator.armed());
     drop(c);
     h.shutdown();
 
@@ -376,7 +376,7 @@ fn a_stream_that_does_not_open_as_stored_falls_back_capture_only() {
         .expect("the monitor at start opened the audio");
     assert_eq!(open.config.output_channels, 0, "capture only");
     assert_eq!(open.config.loopback, None);
-    assert!(!st.generator.armed && !st.generator.firing);
+    assert!(!st.generator.armed() && !st.generator.firing());
     assert_eq!(
         st.rig.resume_stream,
         Some(wider.clone()),
@@ -533,7 +533,7 @@ fn a_device_that_comes_late_is_resumed_when_it_comes() {
     backend.restore();
     let open = opened(&mut c, "once the device is back");
     assert_eq!(open.config, stored);
-    assert!(!c.state().generator.armed);
+    assert!(!c.state().generator.armed());
     assert_eq!(c.state().rig.resume_progress, ResumeProgress::Idle);
     drop(c);
     h.shutdown();
@@ -624,7 +624,7 @@ fn after_the_window_the_monitor_takes_over() {
     assert_eq!(open.config.output_channels, 0, "capture only");
     assert_eq!(open.config.loopback, None);
     let st = c.state();
-    assert!(!st.generator.armed);
+    assert!(!st.generator.armed());
     assert_eq!(st.rig.resume_stream, Some(stored.clone()), "kept");
     let mut d = driver(&backend);
     let before = log_total(&mut c, MeasId(1));

@@ -627,30 +627,22 @@ impl AppState {
         };
         let state = st.stim_state().unwrap_or(StimState::Off);
         let g = d.map(|d| &d.generator);
-        let mine = g
-            .and_then(|g| g.owner.as_ref())
+        let lease = g.and_then(gen_mirror::holder);
+        let mine = lease
             .zip(st.my_client_id())
-            .is_some_and(|(o, me)| o == me);
-        let held_by = g
-            .and_then(|g| {
-                g.owner
-                    .as_ref()
-                    .filter(|_| !mine)
-                    .map(|o| (o, g.owner_local))
-            })
-            .map(|(o, local)| ac2_scene::stimulus::holder(o, local, &st.rig_name(st.active())));
+            .is_some_and(|(l, me)| &l.client == me);
+        let held_by = lease
+            .filter(|_| !mine)
+            .map(|l| ac2_scene::stimulus::holder(&l.client, l.local, &st.rig_name(st.active())));
         // Armed or sounding: what the daemon plays, which is the truth once it has it.
         // This app's own lease: the daemon's newest state known, by revision, since a
         // reply may be newer than the mirror.
-        let mirrored = g.filter(|g| g.armed || g.firing).and_then(|g| {
-            let newest = st
-                .rig
-                .due
-                .lease
-                .newest
-                .as_ref()
-                .filter(|n| mine && n.lease == g.lease && n.rev > g.rev);
-            newest.unwrap_or(g).settings.as_ref()
+        let mirrored = g.filter(|g| g.armed_or_firing()).and_then(|g| {
+            let newest = st.rig.due.lease.newest.as_ref().filter(|n| {
+                mine && gen_mirror::holder(n).map(|l| l.lease) == lease.map(|l| l.lease)
+                    && n.rev > g.rev
+            });
+            gen_mirror::live(newest.unwrap_or(g)).and_then(gen_mirror::Mirrored::of)
         });
         let sweep_meas = st.sweep_meas().and_then(|m| match &m.config.kind {
             ac2_proto::model::MeasKind::Sweep { config } => Some((m.config.name.as_str(), config)),
@@ -678,10 +670,17 @@ impl AppState {
                 Some(m) => (plays, m.level, m.outputs.clone()),
                 None => (plays, s.level, s.outputs.clone()),
             }
-        } else if let Some(m) = mirrored {
-            let plays = Plays::Generator {
-                signal: m.signal,
-                band: m.band,
+        } else if let Some(m) = &mirrored {
+            // Another client's run plays a sweep only its run knows: the sweep shown is
+            // this rig's sweep measurement's.
+            let plays = match (m.signal, sweep_meas) {
+                (Some((signal, band)), _) => Plays::Generator { signal, band },
+                (None, Some((name, c))) => Plays::Sweep {
+                    name,
+                    sweep: c.sweep,
+                    repeats: c.repeats,
+                },
+                (None, None) => Plays::NoSweep,
             };
             (plays, m.level, m.outputs.clone())
         } else if st.rig.dynamics_run.plan.is_some() {

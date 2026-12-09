@@ -125,7 +125,7 @@ async fn set_tone(lease: &StimulusLease, signal: Signal, level: f64, outputs: Ve
     // A playing generator takes new settings without a fade out and in; one that is not
     // armed yet is armed and fired.
     match lease.settings(settings.clone()).await {
-        Ok(g) if g.firing => {}
+        Ok(g) if g.firing() => {}
         Ok(_) => {
             lease.fire().await?;
         }

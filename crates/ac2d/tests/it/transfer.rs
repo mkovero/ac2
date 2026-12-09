@@ -491,7 +491,9 @@ fn transfer_magnitude_delay_timing_and_ir() {
     );
     assert!((vmax - ACOUSTIC_GAIN).abs() < 0.05, "arrival gain {vmax}");
 
-    c.ok(Command::GenStop);
+    c.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     let stop = std::thread::spawn(move || h.shutdown());
     while !stop.is_finished() {
         d.run_blocks(4);
@@ -606,7 +608,9 @@ fn an_ambiguous_finding_awaits_a_pick() {
     assert!(!st.awaiting_pick);
     assert!(c.state().delay_finding(MeasId(1)).is_none());
 
-    c.ok(Command::GenStop);
+    c.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     let stop = std::thread::spawn(move || h.shutdown());
     while !stop.is_finished() {
         d.run_blocks(4);
@@ -734,7 +738,9 @@ fn tracking_applies_a_fractional_arrival() {
     }
     assert_eq!(snapshot_delay(&mut c).applied_samples, st.applied_samples);
 
-    c.ok(Command::GenStop);
+    c.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     let stop = std::thread::spawn(move || h.shutdown());
     while !stop.is_finished() {
         d.run_blocks(4);
@@ -945,7 +951,9 @@ fn a_find_across_a_generator_stop_says_so() {
         run_tf(&mut d, &sub, 0.5, 0);
         c.ok(Command::GenRefresh { lease_token: tok });
     }
-    c.ok(Command::GenStop);
+    c.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     let f = c.delay_finding(find(FinderBand::Full, None));
     assert_eq!(refused(&f), vec![NoEstimateReason::GeneratorStopped]);
     assert!(f.candidates.is_empty());

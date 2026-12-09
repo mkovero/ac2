@@ -175,7 +175,9 @@ fn a_remote_row_is_its_rigs_own_meters() {
     });
     // With the tone off B's max holds still: A's row then carries that value, not one
     // caught on the way up.
-    cb.ok(Command::GenStop);
+    cb.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     levels(&sb, "B quiet", T, |l| l.ppm[1] < -40.0);
     let fb = levels(&sb, "B settled", T, |_| true);
     let (n, max) = (fb.overs[1], fb.max[1]);
@@ -476,7 +478,9 @@ fn two_rows_of_one_rig_each_read_their_input() {
         both(l) && near(l, 0, -18.0) && near(l, 1, -12.0)
     });
 
-    cb.ok(Command::GenStop);
+    cb.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     cb.ok(Command::StreamClose);
     cb.ok(Command::StreamOpen {
         config: StreamConfig {

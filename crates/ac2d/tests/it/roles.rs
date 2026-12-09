@@ -216,7 +216,7 @@ fn a_viewer_sends_every_command_and_only_its_set_runs() {
     );
     assert_eq!(clients(&mut op), authorized);
     let g = generator(&mut op);
-    assert!(g.owner.is_none() && !g.armed && !g.firing, "{g:?}");
+    assert!(g.owner().is_none() && !g.armed() && !g.firing(), "{g:?}");
     assert_eq!(op.meas(MeasId(1)).config.name, "meter");
     rig.h.shutdown();
 }
@@ -269,9 +269,11 @@ fn a_viewer_takes_no_lease_and_stops_the_output() {
         "the operator's tone plays"
     );
 
-    phone.ok(Command::GenStop);
+    phone.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     let g = generator(&mut laptop);
-    assert!(!g.firing, "{g:?}");
+    assert!(!g.firing(), "{g:?}");
     assert_eq!(g.last_action.map(|a| a.action), Some(GenAction::Stop));
     levels.peak(&mut d, 0.3);
     assert_eq!(levels.peak(&mut d, 0.2), f32::NEG_INFINITY, "stopped");
@@ -317,7 +319,7 @@ fn demotion_mid_lease_stops_the_output_and_refuses_the_next_command() {
         role: ClientRole::Viewer,
     });
     let g = generator(&mut host);
-    assert!(g.owner.is_none() && !g.armed && !g.firing, "{g:?}");
+    assert!(g.owner().is_none() && !g.armed() && !g.firing(), "{g:?}");
     assert_eq!(g.last_action.map(|a| a.action), Some(GenAction::Expiry));
     levels.peak(&mut d, 0.3);
     assert_eq!(levels.peak(&mut d, 0.2), f32::NEG_INFINITY, "faded out");

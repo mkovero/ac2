@@ -9,6 +9,7 @@
 //! test freezes: the link's connections stay open, nothing moves either way. The local pair
 //! is ipc, with nothing between client and daemon to freeze.
 
+use ac2_proto::samples::OneGen;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::Arc;
@@ -257,9 +258,9 @@ fn rig() -> R<(SimDaemon, Cli)> {
 fn quit_stops_and_releases_the_stimulus() -> R {
     let (daemon, cli) = rig()?;
     let conn = armed(daemon.client_config("ac2-ui link test"))?;
-    generator_until(&cli, "armed", |g| g.armed);
+    generator_until(&cli, "armed", |g| g.armed());
     assert!(conn.close(), "the link finished within the grace period");
-    let g = generator_until(&cli, "released", |g| !g.armed && g.owner.is_none());
+    let g = generator_until(&cli, "released", |g| !g.armed() && g.owner().is_none());
     assert_eq!(g.last_action.map(|a| a.action), Some(GenAction::Release));
     Ok(())
 }
@@ -269,7 +270,7 @@ fn quit_waits_at_most_the_grace_period_for_a_silent_daemon() -> R {
     let silent = Relayed::new(Setup::Demo)?;
     let cli = Cli::connect(silent.daemon.endpoints())?;
     let conn = armed(silent.config())?;
-    generator_until(&cli, "armed", |g| g.armed);
+    generator_until(&cli, "armed", |g| g.armed());
     // The daemon stops answering: stop and release can never complete.
     silent.relay.freeze(true);
     let t0 = Instant::now();
@@ -280,7 +281,7 @@ fn quit_waits_at_most_the_grace_period_for_a_silent_daemon() -> R {
     assert!(took >= QUIT_GRACE - Duration::from_millis(50), "{took:?}");
     assert!(took <= QUIT_GRACE + Duration::from_millis(500), "{took:?}");
     // The daemon side's lease expiry is what stops the output.
-    let g = generator_until(&cli, "the lease expired", |g| !g.armed);
+    let g = generator_until(&cli, "the lease expired", |g| !g.armed());
     assert_eq!(g.last_action.map(|a| a.action), Some(GenAction::Expiry));
     Ok(())
 }
@@ -529,13 +530,13 @@ fn quit_with_two_rigs_stops_both_within_one_grace_period() -> R {
         armed(silent.config())?,
         armed(answering.client_config("ac2-ui link test"))?,
     ];
-    generator_until(&cli, "armed", |g| g.armed);
+    generator_until(&cli, "armed", |g| g.armed());
     silent.relay.freeze(true);
     let t0 = Instant::now();
     ac2_ui::conn::close_all(links);
     let took = t0.elapsed();
     assert!(took <= QUIT_GRACE + Duration::from_millis(500), "{took:?}");
-    let g = generator_until(&cli, "released", |g| !g.armed && g.owner.is_none());
+    let g = generator_until(&cli, "released", |g| !g.armed() && g.owner().is_none());
     assert_eq!(g.last_action.map(|a| a.action), Some(GenAction::Release));
     Ok(())
 }

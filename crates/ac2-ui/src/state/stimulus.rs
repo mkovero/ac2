@@ -146,11 +146,7 @@ impl AppState {
         // app's own stimulus, off or armed, has a key that starts it.
         let armed = match self.own_stim() {
             OwnStim::Armed => true,
-            OwnStim::Idle
-                if self
-                    .daemon()
-                    .is_some_and(|s| s.generator.armed || s.generator.firing) =>
-            {
+            OwnStim::Idle if self.daemon().is_some_and(|s| s.generator.armed_or_firing()) => {
                 return Drive::Playing;
             }
             OwnStim::Idle => false,
@@ -728,8 +724,8 @@ impl AppState {
         self.end_sweep_mode();
         let mine = self
             .daemon()
-            .and_then(|s| s.generator.owner.as_ref())
-            .is_some_and(|o| Some(o) == self.my_client_id());
+            .and_then(|s| gen_mirror::holder(&s.generator))
+            .is_some_and(|l| Some(&l.client) == self.my_client_id());
         if mine {
             self.rig.stimulus.phase = StimPhase::Stopping;
             self.rig.stimulus.stop_transfers = false;

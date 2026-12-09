@@ -10,8 +10,7 @@ use ac2_core::generator::{
 use ac2_proto::event::Change;
 use ac2_proto::model::MeasKind;
 use ac2_proto::model::{
-    GenAction, GenAudit, Generator, GeneratorSettings, Lease as WireLease, Signal, SweepFailure,
-    SweepStatus,
+    GenAction, GenAudit, GeneratorSettings, Lease as WireLease, Signal, SweepFailure, SweepStatus,
 };
 use ac2_proto::units::{LeaseToken, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, ProtoError, ReplyBody};
@@ -20,6 +19,7 @@ use crate::conv;
 use crate::stimulus::{CoreSource, controlled_level};
 use crate::util::{internal, invalid, perr_detail, random_u64, random_u128, refused, wall_ns};
 
+use super::gen_model::Gen;
 use super::{Control, Lease, SourceKey, bin_lock, gen_err, lease_required};
 use crate::route::Peer;
 
@@ -56,7 +56,7 @@ pub(super) fn start_output(
 
 /// The frequency (Hz) the generator's firing sine plays: the bin the lock put it on, or
 /// as typed; `None` when it is silent or plays anything else (noise, a sweep).
-pub(super) fn firing_sine(g: &Generator) -> Option<f64> {
+pub(super) fn firing_sine(g: &Gen) -> Option<f64> {
     match g.settings.as_ref().filter(|_| g.firing)?.signal {
         Signal::Sine { .. } => g.played.map(|p| p.freq.0),
         Signal::White | Signal::Pink | Signal::PeriodicPink { .. } | Signal::Ess { .. } => None,
@@ -89,8 +89,8 @@ fn at_played(signal: CoreSignal, played: Option<ac2_proto::model::Played>) -> Co
 
 /// The sine the generator is firing with the round trip a change of it takes to reach the
 /// inputs; `None` as for [`firing_sine`].
-pub(super) fn firing_tone(state: &ac2_proto::model::State) -> Option<SineTone> {
-    let hz = firing_sine(&state.generator)?;
+pub(super) fn firing_tone(g: &Gen, state: &ac2_proto::model::State) -> Option<SineTone> {
+    let hz = firing_sine(g)?;
     let latency = state.stream.open.as_ref().map_or(0, |o| {
         let device = match &o.stated_latency {
             Some(l) => u64::from(l.input_frames) + u64::from(l.output_frames),
@@ -109,7 +109,7 @@ pub(super) fn firing_tone(state: &ac2_proto::model::State) -> Option<SineTone> {
 }
 
 impl Control {
-    pub(super) fn audit(&self, g: &mut Generator, action: GenAction, client: Option<&Peer>) {
+    pub(super) fn audit(&self, g: &mut Gen, action: GenAction, client: Option<&Peer>) {
         tracing::info!(
             target: crate::AUDIT_TARGET,
             "generator {action:?} by {}",
@@ -118,6 +118,10 @@ impl Control {
         g.last_action = Some(GenAudit {
             action,
             client: client.map(|c| c.id().clone()),
+            // A stop names the generator as it played before it, which `g` no longer does.
+            r#gen: g
+                .audit_key(action)
+                .or_else(|| self.generator.audit_key(action)),
             at: WallNs(wall_ns()),
         });
     }
@@ -126,7 +130,7 @@ impl Control {
         WireLease {
             lease_token: token,
             expires_in_ms: u32::try_from(self.s.lease_expiry.as_millis()).unwrap_or(u32::MAX),
-            lease: self.store.state().generator.lease.unwrap_or_default(),
+            lease: self.generator.lease.unwrap_or_default(),
         }
     }
 
@@ -144,7 +148,7 @@ impl Control {
     /// Whether `gen.stop` has anything to stop: the generator armed or firing, a sweep or
     /// dynamics run under way, a loopback burst, or the output still sounding.
     pub(super) fn generator_active(&self) -> bool {
-        let g = &self.store.state().generator;
+        let g = &self.generator;
         g.armed
             || g.firing
             || self.pending.detecting.is_some()
@@ -162,6 +166,8 @@ impl Control {
     pub(super) fn stop_output(&mut self) {
         if let Some(d) = &self.pending.detecting {
             d.cut.set();
+            // Cut is silent for the state: its fade-out is the burst's own.
+            self.generator.detecting = false;
         }
         let sounding = self
             .stream
@@ -197,7 +203,7 @@ impl Control {
     /// expiry, recovery and sweep passes: the state says firing exactly while the output
     /// sounds. Only spectrum jobs read a sine.
     pub(super) fn sync_tone(&mut self) {
-        let tone = firing_tone(self.store.state());
+        let tone = firing_tone(&self.generator, self.store.state());
         if tone == self.out.tone {
             return;
         }
@@ -260,13 +266,13 @@ impl Control {
         );
         self.abort_runs(SweepFailure::LeaseExpired, "the stimulus lease expired");
         self.stop_output();
-        let mut g = self.store.state().generator.clone();
+        let mut g = self.generator.clone();
         g.owner = None;
         g.owner_local = false;
         g.armed = false;
         g.firing = false;
         self.audit(&mut g, GenAction::Expiry, owner.as_ref());
-        self.commit(Change::Generator(g));
+        self.commit_gen(g);
     }
 
     /// The output path muted itself on an expired gate, or never started a fire: whatever
@@ -282,7 +288,7 @@ impl Control {
             .gen_handle
             .take_dropped(Slot::FIRST)
             .is_some_and(|g| Some(g) == self.out.generation);
-        if !self.store.state().generator.firing {
+        if !self.generator.firing {
             return;
         }
         if dropped && !tripped {
@@ -299,22 +305,44 @@ impl Control {
         );
         self.abort_runs(SweepFailure::LeaseExpired, "the stimulus lease expired");
         self.stop_output();
-        let mut g = self.store.state().generator.clone();
+        let mut g = self.generator.clone();
         g.owner = None;
         g.owner_local = false;
         g.armed = false;
         g.firing = false;
         self.audit(&mut g, GenAction::Expiry, owner.as_ref());
-        self.commit(Change::Generator(g));
+        self.commit_gen(g);
     }
 
-    /// An injected fault: a stop of the output path's own overtakes the fire just issued.
+    /// The samples the open stream's output path limited, into the state when the count
+    /// moved. Read at the keepalive's pace: a level path gone wrong limits every block, and
+    /// one commit per keepalive keeps the state from flooding every client meanwhile.
+    pub(super) fn check_limited(&mut self) {
+        let n = self
+            .stream
+            .as_ref()
+            .map_or(0, |rt| rt.gen_handle.limited_samples());
+        if n != self.generator.limited {
+            let mut g = self.generator.clone();
+            g.limited = n;
+            self.commit_gen(g);
+        }
+    }
+
+    /// Injected faults: a stop of the output path's own overtakes the fire just issued, or
+    /// an output limit tightened far below it.
     #[cfg(feature = "fault-injection")]
     pub(super) fn overtake_fault(&self) {
         if crate::fault::take_overtake_fire(self.s.incarnation)
             && let Some(rt) = &self.stream
         {
             rt.gen_handle.stop(Slot::FIRST);
+        }
+        if crate::fault::take_clamp_fire(self.s.incarnation)
+            && let Some(rt) = &self.stream
+            && let Ok(tiny) = ac2_audio::MaxLevel::from_peak_db(-90.0)
+        {
+            rt.gen_handle.set_max_level(tiny);
         }
     }
 
@@ -330,10 +358,10 @@ impl Control {
 
     /// The output is silent though the state says firing: no longer firing, still armed.
     fn firing_lost(&mut self) {
-        let mut g = self.store.state().generator.clone();
+        let mut g = self.generator.clone();
         g.firing = false;
         self.audit(&mut g, GenAction::Stop, None);
-        self.commit(Change::Generator(g));
+        self.commit_gen(g);
     }
 
     pub(super) fn gen_acquire(
@@ -342,7 +370,7 @@ impl Control {
         force: bool,
     ) -> Result<ReplyBody, ProtoError> {
         self.check_lease(Instant::now());
-        let mut g = self.store.state().generator.clone();
+        let mut g = self.generator.clone();
         // Ownership is bound to the authenticated key, but a lease belongs to one client
         // instance: the one holding its token. An acquisition carries no token, so it is
         // always a new instance (a reconnect, or another process with the same key) and
@@ -371,6 +399,7 @@ impl Control {
             self.stop_output();
             g.armed = false;
             g.firing = false;
+            g.detecting = self.generator.detecting;
         }
         let token = LeaseToken(random_u128());
         let deadline = Instant::now() + self.s.lease_expiry;
@@ -384,7 +413,7 @@ impl Control {
         // No lease id: the commit names the new lease by its rev.
         g.lease = None;
         self.audit(&mut g, action, Some(client));
-        self.commit(Change::Generator(g));
+        self.commit_gen(g);
         Ok(ReplyBody::Lease(self.wire_lease(token)))
     }
 
@@ -580,7 +609,7 @@ impl Control {
             rt.set_routes(&settings.outputs)?;
         }
         self.stop_output();
-        let mut g = self.store.state().generator.clone();
+        let mut g = self.generator.clone();
         g.armed = true;
         g.firing = false;
         g.settings = Some(settings);
@@ -595,7 +624,7 @@ impl Control {
         token: LeaseToken,
     ) -> Result<ReplyBody, ProtoError> {
         self.lease_check(client, token)?;
-        let held = self.store.state().generator.clone();
+        let held = self.generator.clone();
         let settings = match (&held.settings, held.armed) {
             (Some(s), true) => s.clone(),
             _ => return Err(not_armed("fire")),
@@ -613,7 +642,7 @@ impl Control {
             rt.set_routes(&settings.outputs)?;
         }
         self.sound(&settings, signal, deadline)?;
-        let mut g = self.store.state().generator.clone();
+        let mut g = self.generator.clone();
         let was = g.firing;
         g.firing = true;
         self.audit(
@@ -633,13 +662,13 @@ impl Control {
         settings: GeneratorSettings,
     ) -> Result<ReplyBody, ProtoError> {
         self.lease_check(client, token)?;
-        if !self.store.state().generator.armed {
+        if !self.generator.armed {
             return Err(not_armed("change the settings of"));
         }
         let signal = self.check_settings(&settings)?;
         self.check_no_run()?;
         let deadline = self.refresh_deadline();
-        let held = self.store.state().generator.clone();
+        let held = self.generator.clone();
         // Every refusal before a route moves: a refused change leaves the playing signal
         // on the outputs it plays on, never on the refused ones, not even for a moment.
         let ready = if held.firing {
@@ -662,7 +691,7 @@ impl Control {
             }
             return Err(self.routes_back(before.as_deref(), e));
         }
-        let mut g = self.store.state().generator.clone();
+        let mut g = self.generator.clone();
         g.settings = Some(settings);
         self.audit(&mut g, GenAction::Set, Some(client));
         self.commit_generator(g)
@@ -691,9 +720,25 @@ impl Control {
     }
 
     /// Commits `g` and answers with it as committed: its `rev` stamped.
-    pub(super) fn commit_generator(&mut self, g: Generator) -> Result<ReplyBody, ProtoError> {
-        self.commit(Change::Generator(g));
+    pub(super) fn commit_generator(&mut self, g: Gen) -> Result<ReplyBody, ProtoError> {
+        self.commit_gen(g);
         Ok(ReplyBody::Generator(self.store.state().generator.clone()))
+    }
+
+    /// Commits `g` as the generator: a holder without a lease id is a new lease, named by
+    /// this commit's rev, and no holder holds none; the played
+    /// sine and its lock are resolved on the state as it is. Every change of the generator
+    /// passes here, so the wire entity is always made from the one the loop holds.
+    pub(super) fn commit_gen(&mut self, mut g: Gen) -> ac2_proto::units::Rev {
+        if g.owner.is_none() {
+            g.lease = None;
+        } else if g.lease.is_none() {
+            g.lease = Some(ac2_proto::units::Rev(self.store.rev().0 + 1));
+        }
+        self.with_lock(&mut g);
+        let wire = g.wire(self.store.state().generator.rev);
+        self.generator = g;
+        self.commit(Change::Generator(wire))
     }
 }
 

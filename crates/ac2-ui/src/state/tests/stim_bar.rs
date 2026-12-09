@@ -3,6 +3,7 @@
 //! rig remembers.
 
 use super::*;
+use ac2_proto::samples::OneGen;
 use ac2_scene::stim_bar::{BarField, BarMenu};
 
 fn bar(t: &mut T, m: BarMsg) -> Vec<Request> {
@@ -216,8 +217,8 @@ fn the_rig_remembers_its_level_and_signal() {
 fn a_stimulus_held_elsewhere_takes_no_edit() {
     let mut t = T::new();
     t.remirror(|s| {
-        s.generator.owner = Some(ClientId("c2".into()));
-        s.generator.armed = true;
+        s.generator.set_owner(Some(ClientId("c2".into())));
+        s.generator.set_armed(true);
     });
     t.type_key("L", "l");
     assert_eq!(t.st.overlay, Overlay::None);

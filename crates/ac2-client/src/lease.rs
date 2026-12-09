@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use ac2_proto::model::{Generator, GeneratorSettings, Lease};
+use ac2_proto::model::{GenKey, GenWhich, Generator, GeneratorSettings, Lease};
 use ac2_proto::units::{LeaseToken, Rev};
 use ac2_proto::{Command, ErrorCode, ReplyBody};
 use tokio::sync::watch;
@@ -158,7 +158,8 @@ impl StimulusLease {
     }
 
     /// The lease's id: the generator `rev` its acquisition made, which every published
-    /// state of this lease carries as `generator.lease`.
+    /// state of this lease carries in `generator.leases`, and which names its own
+    /// generator (`GenKey::Adhoc`).
     pub fn id(&self) -> Rev {
         self.id
     }
@@ -199,6 +200,15 @@ impl StimulusLease {
         self.generator_call("gen.settings", cmd).await
     }
 
+    /// `gen.stop` of this lease's own generator: another client's plays on.
+    fn stop_own(&self) -> Command {
+        Command::GenStop {
+            which: GenWhich::Gens {
+                gens: vec![GenKey::Adhoc { lease: self.id }],
+            },
+        }
+    }
+
     /// Stops output (per [`OnDrop`]) and releases the lease, waiting for the replies.
     pub async fn end(self) -> Result<(), ClientError> {
         self.end_at().await.map(drop)
@@ -212,7 +222,7 @@ impl StimulusLease {
         self.refresher.abort();
         // After a loss the output may be someone else's: never stop it from here.
         let stop = if self.on_drop == OnDrop::StopAndRelease && self.lost().is_none() {
-            self.generator_call("gen.stop", Command::GenStop)
+            self.generator_call("gen.stop", self.stop_own())
                 .await
                 .map(|g| Some(g.rev))
         } else {
@@ -241,7 +251,7 @@ impl Drop for StimulusLease {
         // No await in drop: queue the requests; the I/O thread sends them before it stops.
         let core = self.client.core();
         if self.on_drop == OnDrop::StopAndRelease && self.lost().is_none() {
-            core.send_nowait(Command::GenStop);
+            core.send_nowait(self.stop_own());
         }
         if self.lost().is_none() {
             core.send_nowait(Command::GenRelease {

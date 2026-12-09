@@ -156,7 +156,7 @@ fn slow_sweep_measures_the_rigs_harmonics_from_an_empty_daemon() {
     let meas = create(&mut c, "Genelec 1 m", request(LEVEL));
     let loud = create(&mut c, "too loud", request(-5.0));
     let st = c.state();
-    assert!(!st.generator.armed && !st.generator.firing && st.sweep.is_none());
+    assert!(!st.generator.armed() && !st.generator.firing() && st.sweep.is_none());
     for cmd in [
         Command::MeasStart { meas },
         Command::MeasReset { meas },
@@ -217,12 +217,24 @@ fn slow_sweep_measures_the_rigs_harmonics_from_an_empty_daemon() {
     assert_eq!(run0.status, SweepStatus::Playing { repeat: 1 });
     // While it plays, the generator fires the sweep and other stimulus commands wait.
     let st = c.state();
-    assert!(st.generator.firing && st.generator.armed);
+    assert!(st.generator.firing() && st.generator.armed());
+    assert!(
+        st.generator
+            .one()
+            .is_some_and(|g| matches!(g.kind, ac2_proto::model::GenKind::Run { .. })),
+        "a sweep is a run's: {:?}",
+        st.generator
+    );
     assert_eq!(st.sweep.as_ref().map(|s| s.id), Some(run0.id));
     assert_eq!(
         c.call(Command::GenSettings(GenSettingsArgs {
             lease_token: token,
-            settings: st.generator.settings.clone().unwrap(),
+            settings: ac2_proto::model::GeneratorSettings {
+                signal: ac2_proto::model::Signal::Pink,
+                level: ac2_proto::units::Dbfs(-30.0),
+                band: None,
+                outputs: vec![0],
+            },
         }))
         .unwrap_err()
         .code,
@@ -242,8 +254,8 @@ fn slow_sweep_measures_the_rigs_harmonics_from_an_empty_daemon() {
     // A finished sweep leaves the generator disarmed, never re-armed with the state from
     // before it: the lease stays with its holder, and the next sweep needs an explicit arm.
     let st = c.state();
-    assert!(!st.generator.armed && !st.generator.firing);
-    assert!(st.generator.owner.is_some(), "the lease is still held");
+    assert!(!st.generator.armed() && !st.generator.firing());
+    assert!(st.generator.owner().is_some(), "the lease is still held");
     let last = st.generator.last_action.as_ref().unwrap();
     assert_eq!(last.action, ac2_proto::model::GenAction::Stop);
     assert!(last.client.is_none(), "disarmed by the daemon");
@@ -347,7 +359,9 @@ fn slow_sweep_measures_the_rigs_harmonics_from_an_empty_daemon() {
     arm(&mut c, token);
     let run2 = start(&mut c, token, meas);
     assert_eq!(run2.name, "Run 3");
-    c.ok(Command::GenStop);
+    c.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     run_until(&mut d, &mut c, &sub, &ka, token, |r| {
         r.id == run2.id && !r.active()
     });
@@ -370,7 +384,9 @@ fn stopping_or_losing_the_lease_discards_the_run() {
     arm(&mut c, token);
     let r = start(&mut c, token, meas);
     run(&mut d, 0.5);
-    c.ok(Command::GenStop);
+    c.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     let failed = run_until(&mut d, &mut c, &sub, &ka, token, |x| {
         x.id == r.id && !x.active()
     });
@@ -382,7 +398,7 @@ fn stopping_or_losing_the_lease_discards_the_run() {
         }
     ));
     let st = c.state();
-    assert!(!st.generator.firing && !st.generator.armed);
+    assert!(!st.generator.firing() && !st.generator.armed());
     assert!(st.traces.is_empty(), "nothing stored");
 
     // Lease expiry: no refresh while the device runs on.
@@ -434,9 +450,9 @@ fn a_dropped_fire_ends_the_run_and_keeps_the_arm_and_the_lease() {
         ended.status
     );
     let st = c.state();
-    assert!(!st.generator.firing, "nothing reads as firing");
-    assert!(st.generator.armed, "the arm is kept");
-    assert!(st.generator.owner.is_some(), "the lease is kept");
+    assert!(!st.generator.firing(), "nothing reads as firing");
+    assert!(st.generator.armed(), "the arm is kept");
+    assert!(st.generator.owner().is_some(), "the lease is kept");
     c.ok(Command::GenRefresh { lease_token: token });
     assert!(st.traces.is_empty(), "nothing stored");
 
@@ -475,7 +491,7 @@ fn a_failed_sweep_leaves_the_generator_disarmed() {
         ended.status
     );
     let st = c.state();
-    assert!(!st.generator.armed && !st.generator.firing);
+    assert!(!st.generator.armed() && !st.generator.firing());
     assert!(st.traces.is_empty(), "nothing stored");
 }
 
@@ -837,5 +853,7 @@ fn the_run_counter_travels_with_the_session() {
     arm(&mut c, token);
     let r = start(&mut c, token, meas);
     assert_eq!(r.name, "Run 7");
-    c.ok(Command::GenStop);
+    c.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
 }

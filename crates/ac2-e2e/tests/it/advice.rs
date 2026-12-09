@@ -3,6 +3,7 @@
 //! advice changes no level.
 
 use super::harness::{R, connected, first_transfer};
+use ac2_proto::samples::OneGen;
 use ac2_scene::theme::Theme;
 use ac2_ui::keys::CommandId;
 use ac2_ui::settings::DisplayRow;
@@ -80,7 +81,7 @@ fn a_quiet_stimulus_brings_raise_advice() -> R {
     // Advice only: the stimulus still plays at the level typed.
     let level =
         d.st.daemon()
-            .and_then(|x| x.generator.settings.as_ref().map(|g| g.level.0));
+            .and_then(|x| x.generator.settings().map(|g| g.level.0));
     assert_eq!(level, Some(-76.0));
     d.stop()?;
     Ok(())

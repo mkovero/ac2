@@ -12,9 +12,10 @@ use std::io::IsTerminal;
 
 use ac2_client::{Client, LeaseLost, OnDrop, StimulusLease, expect_body};
 use ac2_proto::model::{
-    BandLimit, BinLock, FilterOrder, Generator, GeneratorSettings, MeasKind, Signal, State,
+    BandLimit, BinLock, FilterOrder, GenKey, GenWhich, Generator, GeneratorSettings, MeasKind,
+    Signal, State, StimSignal,
 };
-use ac2_proto::units::{MeasId, Samples};
+use ac2_proto::units::{MeasId, Rev, Samples};
 use ac2_proto::{Command, ReplyBody};
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -116,10 +117,12 @@ impl Known {
     }
 }
 
-/// A firing sine as the daemon plays it: `1000.49 Hz · on bin`, `1000 Hz · as typed`,
-/// `1000 Hz · no spectrum running, played as typed`; `None` for any other signal.
-pub(crate) fn played(g: &Generator, known: &Known) -> Option<LockShown> {
-    let Some(Signal::Sine { freq, on_bin }) = g.settings.as_ref().map(|s| s.signal) else {
+/// The sine `lease`'s own generator fires as the daemon plays it: `1000.49 Hz · on bin`,
+/// `1000 Hz · as typed`, `1000 Hz · no spectrum running, played as typed`; `None` for any
+/// other signal.
+pub(crate) fn played(g: &Generator, lease: Rev, known: &Known) -> Option<LockShown> {
+    let own = g.gen_of(GenKey::Adhoc { lease })?;
+    let Some(StimSignal::Sine { freq, on_bin, .. }) = own.kind.spec().map(|s| s.signal) else {
         return None;
     };
     let locks: Vec<(String, BinLock)> = g
@@ -134,7 +137,7 @@ pub(crate) fn played(g: &Generator, known: &Known) -> Option<LockShown> {
             (name, b.lock)
         })
         .collect();
-    let fired = g.played.map(|played| Fired {
+    let fired = own.played.map(|played| Fired {
         played,
         locks: &locks,
         fs: None,
@@ -274,11 +277,11 @@ async fn ceiling(
             "ceiling": now.ceiling.0,
             "bound": now.ceiling_bound.0,
             "previous": g.ceiling.0,
-            "stopped": (g.armed || g.firing) && !(now.armed || now.firing),
+            "stopped": g.armed_or_firing() && !now.armed_or_firing(),
         }),
         || {
             let mut s = rig::ceiling_changed(g.ceiling, now.ceiling);
-            if (g.armed || g.firing) && !(now.armed || now.firing) {
+            if g.armed_or_firing() && !now.armed_or_firing() {
                 s.push_str("; the stimulus above it was stopped");
             }
             s
@@ -293,7 +296,11 @@ pub(crate) async fn run(cli: &Cli, cmd: &GenCmd, out: &mut Out<'_>) -> Result<()
     }
     let Some((settings, force)) = settings(cmd)? else {
         let c = connect(cli, false).await?;
-        let r = c.call(Command::GenStop).await?;
+        let r = c
+            .call(Command::GenStop {
+                which: GenWhich::All,
+            })
+            .await?;
         let rev = expect_body!("gen.stop", r, ReplyBody::Generator(g) => g.rev)?;
         out.emit(&json!({ "stopped": true, "rev": rev }), || {
             "stopped: output faded out and disarmed".to_owned()
@@ -362,13 +369,17 @@ async fn foreground(
                                 Ok(s) => Known::of(&s.state),
                                 Err(e) => break Err(e.into()),
                             };
-                            match played(&g, &known) {
+                            let own = GenKey::Adhoc { lease: lease.id() };
+                            match played(&g, lease.id(), &known) {
                                 Some(l) => say(
                                     out,
                                     raw,
                                     "firing",
                                     &format!("FIRING {what}: {}", l.line()),
-                                    json!({ "played": g.played, "bin_lock": g.bin_lock }),
+                                    json!({
+                                        "played": g.gen_of(own).and_then(|o| o.played),
+                                        "bin_lock": g.bin_lock,
+                                    }),
                                 ),
                                 None => say(out, raw, "firing", &format!("FIRING {what}"), json!({})),
                             }
@@ -532,11 +543,14 @@ mod tests {
         let mut buf = Vec::new();
         let mut out = Out::new(true, &mut buf);
         let drive = async {
-            until("armed", || generator(&c).is_some_and(|g| g.armed)).await?;
+            until("armed", || {
+                generator(&c).is_some_and(|g| g.generators.iter().any(|o| o.armed))
+            })
+            .await?;
             // Arming alone never emits.
-            assert!(generator(&c).is_some_and(|g| !g.firing));
+            assert!(generator(&c).is_some_and(|g| !g.firing()));
             tx.send(Input::Key(Key::Enter))?;
-            until("firing", || generator(&c).is_some_and(|g| g.firing)).await?;
+            until("firing", || generator(&c).is_some_and(|g| g.firing())).await?;
             tx.send(Input::Key(Key::Quit))?;
             R::Ok(())
         };
@@ -546,7 +560,7 @@ mod tests {
         ran?;
         // Stopped, disarmed and released.
         until("released", || {
-            generator(&c).is_some_and(|g| !g.firing && !g.armed && g.owner.is_none())
+            generator(&c).is_some_and(|g| g.generators.is_empty() && g.leases.is_empty())
         })
         .await?;
         let text = String::from_utf8(buf)?;
@@ -580,9 +594,12 @@ mod tests {
         let mut buf = Vec::new();
         let mut out = Out::new(json, &mut buf);
         let drive = async {
-            until("armed", || generator(c).is_some_and(|g| g.armed)).await?;
+            until("armed", || {
+                generator(c).is_some_and(|g| g.generators.iter().any(|o| o.armed))
+            })
+            .await?;
             tx.send(Input::Key(Key::Enter))?;
-            until("firing", || generator(c).is_some_and(|g| g.firing)).await?;
+            until("firing", || generator(c).is_some_and(|g| g.firing())).await?;
             tx.send(Input::Key(Key::Quit))?;
             R::Ok(())
         };
@@ -591,7 +608,7 @@ mod tests {
         drove?;
         ran?;
         until("released", || {
-            generator(c).is_some_and(|g| g.owner.is_none())
+            generator(c).is_some_and(|g| g.leases.is_empty())
         })
         .await?;
         Ok(String::from_utf8(buf)?)

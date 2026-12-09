@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::harness::R;
+use ac2_proto::samples::OneGen;
 
 /// The keys belong to the reducer, so egui never holds keyboard focus: Tab and the arrows in
 /// an open dialog (or with none open) leave no widget focused — the sidebar's measurement
@@ -98,31 +99,33 @@ fn stimulus_flow_against_the_daemon() -> R {
     let owner = rig
         .cli
         .state()
-        .and_then(|s| s.generator.owner.clone())
+        .and_then(|s| s.generator.owner().cloned())
         .map(|c| c.0);
     assert_eq!(owner, None);
     h.key_press(Key::Space);
     step_until(&mut h, "armed", |a| {
-        a.state.daemon().is_some_and(|s| s.generator.armed)
+        a.state.daemon().is_some_and(|s| s.generator.armed())
     });
-    assert!(!h.state().state.daemon().is_some_and(|s| s.generator.firing));
+    assert!(
+        !h.state()
+            .state
+            .daemon()
+            .is_some_and(|s| s.generator.firing())
+    );
     h.key_press(Key::Enter);
     step_until(&mut h, "firing", |a| {
-        a.state.daemon().is_some_and(|s| s.generator.firing)
+        a.state.daemon().is_some_and(|s| s.generator.firing())
     });
     h.key_press(Key::ArrowDown);
     step_until(&mut h, "level −25", |a| {
-        a.state.daemon().is_some_and(|s| {
-            s.generator
-                .settings
-                .as_ref()
-                .is_some_and(|g| g.level.0 == -25.0)
-        })
+        a.state
+            .daemon()
+            .is_some_and(|s| s.generator.settings().is_some_and(|g| g.level.0 == -25.0))
     });
     h.key_press(Key::Escape);
     step_until(&mut h, "stopped", |a| {
         a.state.daemon().is_some_and(|s| {
-            !s.generator.firing && !s.generator.armed && s.generator.owner.is_none()
+            !s.generator.firing() && !s.generator.armed() && s.generator.owner().is_none()
         })
     });
     Ok(())
@@ -259,18 +262,18 @@ fn the_stage_view_stays_the_pane_while_firing() -> R {
     };
     h.key_press(Key::Space);
     step_until(&mut h, "armed", |a| {
-        a.state.daemon().is_some_and(|s| s.generator.armed)
+        a.state.daemon().is_some_and(|s| s.generator.armed())
     });
     rests_as(&mut h, "armed");
     h.key_press(Key::Enter);
     step_until(&mut h, "firing", |a| {
-        a.state.daemon().is_some_and(|s| s.generator.firing) && a.state.stage_view()
+        a.state.daemon().is_some_and(|s| s.generator.firing()) && a.state.stage_view()
     });
     rests_as(&mut h, "firing");
     h.key_press(Key::Escape);
     step_until(&mut h, "stopped, the stage view staying", |a| {
         a.state.daemon().is_some_and(|s| {
-            !s.generator.firing && !s.generator.armed && s.generator.owner.is_none()
+            !s.generator.firing() && !s.generator.armed() && s.generator.owner().is_none()
         }) && a.state.stage_view()
     });
     Ok(())

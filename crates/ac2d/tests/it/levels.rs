@@ -313,7 +313,9 @@ fn slow_stream_meters_carry_the_programme_columns_and_count_an_over_once() {
     assert!((f.ppm[1] - acoustic).abs() < 0.5, "{:?}", f.ppm);
     // The tone stopped (the acoustic path's noise floor stays): the holds stay until a
     // reset of those inputs clears them.
-    c.ok(Command::GenStop);
+    c.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     let f = meters(&s, "silence again", |l| l.ppm[1] < -60.0);
     assert_eq!(f.overs[1], 1);
     assert!((f.max[1] - acoustic).abs() < 0.5);

@@ -96,7 +96,7 @@ impl AppState {
                 // id it has may be another measurement than the one shown.
                 let reborn = incarnation.is_some() && v.incarnation != incarnation;
                 let (was_stopped, was_firing) = self.daemon().map_or((true, false), |s| {
-                    (s.stream.stopped.is_some(), s.generator.firing)
+                    (s.stream.stopped.is_some(), s.generator.firing())
                 });
                 let traces_before: BTreeSet<TraceId> = self
                     .daemon()

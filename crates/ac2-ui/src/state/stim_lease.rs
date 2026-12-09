@@ -35,7 +35,7 @@ impl LeaseBook {
     /// `g`, when it is of this lease and newer than any known: says whether it was.
     pub(super) fn know(&mut self, g: &Generator) -> bool {
         let newer = self.lease.is_some()
-            && g.lease == self.lease
+            && gen_mirror::holder(g).map(|l| l.lease) == self.lease
             && self.newest.as_ref().is_none_or(|n| g.rev > n.rev);
         if newer {
             self.newest = Some(g.clone());
@@ -49,7 +49,8 @@ impl LeaseBook {
         let Some(n) = &self.newest else {
             return false;
         };
-        g.rev > n.rev && (g.lease != self.lease || !(g.armed || g.firing))
+        g.rev > n.rev
+            && (gen_mirror::holder(g).map(|l| l.lease) != self.lease || !g.armed_or_firing())
     }
 }
 
@@ -174,7 +175,21 @@ impl AppState {
             .newest
             .as_ref()
             .filter(|g| lease.run_until.is_none_or(|r| g.rev > r))
-            .and_then(|g| g.settings.clone());
+            .and_then(gen_mirror::live)
+            .and_then(gen_mirror::Mirrored::of);
+        // A run's sweep is known only to the run, which plays the signal this app set up.
+        let plan = self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some();
+        let newest = newest.and_then(|m| {
+            let (signal, band) = m
+                .signal
+                .or(plan.then_some((self.rig.stimulus.signal, None)))?;
+            Some(GeneratorSettings {
+                signal,
+                level: m.level,
+                band,
+                outputs: m.outputs,
+            })
+        });
         if let Some(m) = newest {
             self.take_settings(&m);
         }
@@ -193,7 +208,7 @@ impl AppState {
         let Some(g) = self.daemon().map(|s| s.generator.clone()) else {
             return;
         };
-        if (g.armed || g.firing) && self.rig.due.lease.know(&g) {
+        if g.armed_or_firing() && self.rig.due.lease.know(&g) {
             self.settle();
         }
     }

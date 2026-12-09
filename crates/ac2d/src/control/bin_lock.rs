@@ -109,7 +109,7 @@ impl Control {
     /// `g` as it plays on the state now: its played sine and lock while it fires a sine,
     /// none otherwise. Every commit of the generator passes here, so the state never
     /// carries a played frequency the output does not.
-    pub(super) fn with_lock(&self, g: &mut ac2_proto::model::Generator) {
+    pub(super) fn with_lock(&self, g: &mut super::gen_model::Gen) {
         let (played, locks) = match g.settings.as_ref().filter(|_| g.firing) {
             Some(s) => resolve(self.store.state(), s, &self.out.lock_off),
             None => (None, Vec::new()),
@@ -122,14 +122,13 @@ impl Control {
     /// frequency or lock is committed (and so retuned), anything else leaves the state be.
     /// The commit's rev, when there was one.
     pub(super) fn sync_bin_lock(&mut self) -> Option<ac2_proto::units::Rev> {
-        let g = &self.store.state().generator;
+        let g = &self.generator;
         if !g.firing {
             return None;
         }
         let mut next = g.clone();
         self.with_lock(&mut next);
-        (next.played != g.played || next.bin_lock != g.bin_lock)
-            .then(|| self.commit(ac2_proto::event::Change::Generator(next)))
+        (next.played != g.played || next.bin_lock != g.bin_lock).then(|| self.commit_gen(next))
     }
 
     /// Moves the firing sine to the frequency the state says it plays. Only the phase
@@ -137,7 +136,7 @@ impl Control {
     /// no level the output limit has not admitted. The move is under one bin of the
     /// shortest locked FFT (both frequencies are within half a bin of the typed one).
     pub(super) fn retune(&mut self) {
-        let g = &self.store.state().generator;
+        let g = &self.generator;
         let (Some(played), Some(tone)) = (g.played.filter(|_| g.firing), &self.out.tone_ctl) else {
             return;
         };
@@ -154,7 +153,7 @@ impl Control {
     /// to differ once is not trusted on the next quiet frame. A report about another sine
     /// than the one playing, or a spectrum the lock does not hold, changes nothing.
     pub(super) fn fit_off_bin(&mut self, meas: MeasId, played_hz: f64) {
-        let g = &self.store.state().generator;
+        let g = &self.generator;
         let current = g.firing
             && g.played
                 .is_some_and(|p| p.bins_of.is_some() && p.freq.0.to_bits() == played_hz.to_bits());

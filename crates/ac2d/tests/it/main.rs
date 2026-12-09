@@ -34,6 +34,7 @@ mod file_jobs;
 mod file_ops;
 mod file_wait;
 mod freq_axis;
+mod gen_state;
 mod generator_rev;
 mod harmonics;
 mod hidden_curves;

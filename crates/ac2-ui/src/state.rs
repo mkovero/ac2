@@ -120,6 +120,7 @@ mod made;
 use made::Made;
 mod asked;
 use asked::LastAsked;
+mod gen_mirror;
 mod sim_impl;
 mod sine_lock;
 mod stim_bar;

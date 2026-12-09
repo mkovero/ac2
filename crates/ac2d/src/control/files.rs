@@ -538,14 +538,14 @@ impl Control {
         self.abort_runs(SweepFailure::Stopped, "a session was loaded");
         self.stop_output();
         self.out.lease = None;
-        let mut g = self.store.state().generator.clone();
+        let mut g = self.generator.clone();
         if g.owner.is_some() || g.armed || g.firing {
             g.owner = None;
             g.owner_local = false;
             g.armed = false;
             g.firing = false;
             self.audit(&mut g, GenAction::Stop, client);
-            self.commit(Change::Generator(g));
+            self.commit_gen(g);
         }
 
         // Out with the old; the rig meters, their jobs and logs stay.

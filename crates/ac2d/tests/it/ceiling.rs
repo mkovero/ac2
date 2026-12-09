@@ -147,14 +147,14 @@ fn lowering_applies_at_once_raising_needs_a_confirmation_and_silence() {
     // B (no lease) lowers it to −15: the stimulus at −20 carries on.
     let g = ceiling(&mut b, -15.0, false).unwrap();
     assert_eq!(g.ceiling, Dbfs(-15.0));
-    assert!(g.firing, "below the new maximum: untouched");
+    assert!(g.firing(), "below the new maximum: untouched");
     let peak = m.peak(&mut d, 0.2);
     assert!(peak > -20.0, "still playing: {peak}");
 
     // Lowered below the stimulus: stopped and disarmed at once, the output silent.
     let g = ceiling(&mut b, -30.0, false).unwrap();
     assert_eq!(g.ceiling, Dbfs(-30.0));
-    assert!(!g.armed && !g.firing);
+    assert!(!g.armed() && !g.firing());
     let audit = g.last_action.unwrap();
     assert_eq!(
         (audit.action, audit.client.map(|c| c.0)),
@@ -188,7 +188,9 @@ fn lowering_applies_at_once_raising_needs_a_confirmation_and_silence() {
     // Raising: refused while armed, refused without the confirmation.
     a.arm(tok, white(-35.0));
     assert_eq!(ceiling(&mut b, -20.0, true), Err(ErrorCode::Refused));
-    a.ok(Command::GenStop);
+    a.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     assert_eq!(ceiling(&mut b, -20.0, false), Err(ErrorCode::Refused));
     let g = ceiling(&mut b, -20.0, true).unwrap();
     assert_eq!(g.ceiling, Dbfs(-20.0));
@@ -201,7 +203,9 @@ fn lowering_applies_at_once_raising_needs_a_confirmation_and_silence() {
     let _fade = m.peak(&mut d, 0.1);
     let peak = m.peak(&mut d, 0.2);
     assert!(peak > -25.0, "plays again under the raised maximum: {peak}");
-    a.ok(Command::GenStop);
+    a.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     drop(h);
 }
 

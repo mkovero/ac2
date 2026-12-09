@@ -218,8 +218,8 @@ fn traces_survive_a_restart() {
         TraceOwner::Meas { meas: MeasId(1) }
     );
     assert!(st.stream.open.is_none(), "no audio I/O is opened");
-    assert!(!st.generator.armed && !st.generator.firing);
-    assert_eq!(st.generator.owner, None);
+    assert!(!st.generator.armed() && !st.generator.firing());
+    assert_eq!(st.generator.owner(), None);
     assert_eq!(
         st.autosave,
         Autosave {

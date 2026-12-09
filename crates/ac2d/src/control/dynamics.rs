@@ -102,7 +102,7 @@ impl Control {
                 "a loopback detection is playing its burst; run once it is done",
             ));
         }
-        let g = &self.store.state().generator;
+        let g = &self.generator;
         if g.firing {
             return Err(refused("the stimulus is firing: stop it before running"));
         }
@@ -256,7 +256,7 @@ impl Control {
         self.out.generation = Some(generation);
 
         let carrier = Hz(programme.carrier_hz());
-        let mut g = self.store.state().generator.clone();
+        let mut g = self.generator.clone();
         g.firing = true;
         // The carrier at the highest level, the generator's level: what the output plays
         // at its loudest.
@@ -271,7 +271,7 @@ impl Control {
             outputs: req.outputs.clone(),
         });
         self.audit(&mut g, GenAction::Fire, Some(client));
-        self.commit(Change::Generator(g));
+        self.commit_gen(g);
 
         let p_s = f64::from(programme.period) / fs;
         let longest = programme.longest_seconds();
@@ -407,12 +407,12 @@ impl Control {
             rt.fanout.detach(job.fanout_id);
         }
         self.stop_output();
-        let mut g = self.store.state().generator.clone();
+        let mut g = self.generator.clone();
         if g.firing || g.armed {
             g.firing = false;
             g.armed = false;
             self.audit(&mut g, GenAction::Stop, None);
-            self.commit(Change::Generator(g));
+            self.commit_gen(g);
         }
     }
 

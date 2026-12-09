@@ -9,15 +9,12 @@ use ac2_scene::view::{
 
 fn generator(ceiling: f64, bound: f64) -> Generator {
     Generator {
-        played: None,
         bin_lock: Vec::new(),
         rev: ac2_proto::units::Rev(0),
-        lease: None,
-        owner: None,
-        owner_local: false,
-        armed: false,
-        firing: false,
-        settings: None,
+        leases: Vec::new(),
+        generators: Vec::new(),
+        detecting: false,
+        limited: 0,
         ceiling: Dbfs(ceiling),
         ceiling_not_stored: None,
         ceiling_bound: Dbfs(bound),

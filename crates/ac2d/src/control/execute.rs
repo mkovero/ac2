@@ -13,7 +13,8 @@ use ac2_audio::Slot;
 
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
-    ClientRole, ColourFamily, CurveRef, GenAction, MeasConfig, MeasKind, Measurement, SweepFailure,
+    ClientRole, ColourFamily, CurveRef, GenAction, GenWhich, MeasConfig, MeasKind, Measurement,
+    SweepFailure,
 };
 use ac2_proto::units::{Db, MeasId, Rev, Seconds};
 use ac2_proto::{CalSplElectricalArgs, Command, ProtoError, ReplyBody, TraceImportArgs, Welcome};
@@ -96,7 +97,7 @@ impl Control {
                 if let Some(l) = &mut self.out.lease {
                     l.deadline = deadline;
                 }
-                if self.store.state().generator.firing
+                if self.generator.firing
                     && let Some(rt) = &self.stream
                 {
                     rt.gen_handle.refresh(Slot::FIRST, deadline);
@@ -108,7 +109,7 @@ impl Control {
                 self.abort_runs(SweepFailure::Stopped, "the stimulus lease was released");
                 self.stop_output();
                 self.out.lease = None;
-                let mut g = self.store.state().generator.clone();
+                let mut g = self.generator.clone();
                 g.owner = None;
                 g.owner_local = false;
                 g.armed = false;
@@ -164,16 +165,23 @@ impl Control {
                 loudness_target,
             ),
             Command::LevelsReset { channels } => self.levels_reset(channels),
-            Command::GenStop => {
+            Command::GenStop { which } => {
                 // Anyone may stop the output; a stop of nothing changes nothing, so a client
                 // repeating it can neither flood every client with events nor write over
-                // who last acted on the generator.
-                if !self.generator_active() {
+                // who last acted on the generator. Keys stop only the generator they name,
+                // so a stop naming one already gone never cuts what plays now.
+                let named = match &which {
+                    GenWhich::All => true,
+                    GenWhich::Gens { gens } => self.generator.key().is_some_and(|k| {
+                        gens.contains(&k) && (self.generator.armed || self.generator.firing)
+                    }),
+                };
+                if !named || !self.generator_active() {
                     return Ok(ReplyBody::Generator(self.store.state().generator.clone()));
                 }
                 self.abort_runs(SweepFailure::Stopped, "the stimulus was stopped");
                 self.stop_output();
-                let mut g = self.store.state().generator.clone();
+                let mut g = self.generator.clone();
                 g.armed = false;
                 g.firing = false;
                 self.audit(&mut g, GenAction::Stop, Some(peer));

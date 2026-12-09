@@ -1,7 +1,7 @@
 //! The bin lock as the stimulus bar and `ac2 gen sine` say it: the frequency a sine plays,
 //! whether it sits on the bins of the running spectra, and why not where it does not.
 //!
-//! The daemon resolves the frequency and judges each spectrum's clock (`Generator::played`,
+//! The daemon resolves the frequency and judges each spectrum's clock (`GenState::played`,
 //! `Generator::bin_lock`); nothing here computes a bin.
 
 use ac2_proto::model::{BinLock, LockOff, LockUnknown, Played};

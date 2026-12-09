@@ -26,7 +26,7 @@ impl Command {
             Self::GenSettings { .. } => "gen.settings",
             Self::GenRefresh { .. } => "gen.refresh",
             Self::GenRelease { .. } => "gen.release",
-            Self::GenStop => "gen.stop",
+            Self::GenStop { .. } => "gen.stop",
             Self::GenCeiling { .. } => "gen.ceiling",
             Self::OscTarget { .. } => "osc.target",
             Self::OscTest { .. } => "osc.test",
@@ -174,7 +174,7 @@ impl Command {
             | Self::GenSettings { .. }
             | Self::GenRefresh { .. }
             | Self::GenRelease { .. }
-            | Self::GenStop
+            | Self::GenStop { .. }
             | Self::GenCeiling { .. }
             | Self::OscTarget { .. }
             | Self::OscTest { .. }

@@ -4,6 +4,7 @@
 
 use super::stim_live::{at, bar, daemon_holds, levels, live_pink, refused, stim, sweep_live};
 use super::*;
+use ac2_proto::samples::OneGen;
 
 /// The fire's reply, stamped before the daemon disarmed (the mirror said so while the fire
 /// was on its way and was passed over then): judged once the reply lands, so the bar never
@@ -15,8 +16,8 @@ fn a_disarm_mirrored_while_the_fire_was_on_its_way_is_judged_after_it() {
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::FireRequested);
     let fired = gen_reply(Some(at(&t, -20.0)), true);
     t.remirror(|s| {
-        s.generator.armed = false;
-        s.generator.firing = false;
+        s.generator.set_armed(false);
+        s.generator.set_firing(false);
     });
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::FireRequested);
     stim(&mut t, StimEvent::Fired(fired));
@@ -42,8 +43,8 @@ fn a_mirror_older_than_the_stop_reply_keeps_the_wait() {
         "a mirror from before the stop"
     );
     t.remirror(|s| {
-        s.generator.armed = false;
-        s.generator.firing = false;
+        s.generator.set_armed(false);
+        s.generator.set_firing(false);
     });
     assert!(!t.st.rig.stimulus.stopped_unmirrored);
 }
@@ -55,8 +56,8 @@ fn a_late_not_armed_after_a_disarm_says_nothing_more() {
     let mut t = live_pink(-20.0, true);
     assert_eq!(levels(&bar(&mut t, BarMsg::Level(1))), [-19.0]);
     t.remirror(|s| {
-        s.generator.armed = false;
-        s.generator.firing = false;
+        s.generator.set_armed(false);
+        s.generator.set_firing(false);
     });
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
     let said = t.st.toasts.list.len();

@@ -4,6 +4,7 @@ use ac2_client::ClientConfig;
 use ac2_e2e::{Setup, SimDaemon, sim_daemon};
 use ac2_proto::FrameData;
 use ac2_proto::model::{MeasKind, TfAveraging};
+use ac2_proto::samples::OneGen;
 use ac2_proto::topic::{Stream, Topic};
 use ac2_proto::units::MeasId;
 use ac2_ui::conn::{Conn, Target};
@@ -168,7 +169,9 @@ impl Driver {
     /// Enter on the armed stimulus: the generator plays.
     pub fn play(&mut self) -> R {
         self.key("Enter");
-        self.until("firing", |s| s.daemon().is_some_and(|d| d.generator.firing))
+        self.until("firing", |s| {
+            s.daemon().is_some_and(|d| d.generator.firing())
+        })
     }
 
     /// Frames of `meas`'s transfer function arrive, and once averaged the mid band shows the
@@ -199,7 +202,7 @@ impl Driver {
         self.until("stopped", |s| {
             s.rig.stimulus.phase == StimPhase::Idle
                 && s.daemon()
-                    .is_some_and(|d| !d.generator.firing && !d.generator.armed)
+                    .is_some_and(|d| !d.generator.firing() && !d.generator.armed())
         })
     }
 }
@@ -478,7 +481,7 @@ pub fn sweep_from_the_dialog(d: &mut Driver) -> R<ac2_proto::units::TraceId> {
     d.key("Enter");
     arm_new_sweep(d, sweeps_before)?;
     d.until("armed with the sweep", |s| {
-        s.rig.stimulus.phase == StimPhase::Armed && s.daemon().is_some_and(|x| x.generator.armed)
+        s.rig.stimulus.phase == StimPhase::Armed && s.daemon().is_some_and(|x| x.generator.armed())
     })?;
     d.key("Enter");
     d.until("the sweep stored with its data", |s| {
@@ -487,7 +490,7 @@ pub fn sweep_from_the_dialog(d: &mut Driver) -> R<ac2_proto::units::TraceId> {
     d.until("the stimulus off and the lease given back", |s| {
         s.rig.stimulus.phase == StimPhase::Idle
             && s.daemon().is_some_and(|x| {
-                !x.generator.armed && !x.generator.firing && x.generator.owner.is_none()
+                !x.generator.armed() && !x.generator.firing() && x.generator.owner().is_none()
             })
     })?;
     // The new result is the selection.

@@ -58,11 +58,12 @@ impl Control {
                 rev: self.store.rev(),
                 daemon_wall_ns: WallNs(now),
                 timing: st.timing.state,
+                // The rig sounds during a detection's burst too.
                 generator: GenSummary {
-                    owner: st.generator.owner.clone(),
-                    owner_local: st.generator.owner_local,
-                    armed: st.generator.armed,
-                    firing: st.generator.firing,
+                    owner: self.generator.owner.clone(),
+                    owner_local: self.generator.owner_local,
+                    armed: self.generator.armed,
+                    firing: self.generator.firing || self.generator.detecting,
                 },
                 health: self.health.snapshot(),
             }),
@@ -208,8 +209,6 @@ impl Control {
                                 id: req.id,
                             },
                             cut,
-                            level,
-                            output,
                             sounding: false,
                         });
                         return;

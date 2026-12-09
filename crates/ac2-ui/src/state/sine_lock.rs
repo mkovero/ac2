@@ -1,25 +1,32 @@
 //! The sine's bin lock in the app: what the daemon plays and why, read from its generator
 //! state, and the lock turned on or off from the bar or the palette.
 
-use ac2_proto::model::{BinLock, Generator, MeasKind, Signal};
+use ac2_proto::model::{BinLock, GenState, Generator, MeasKind, StimSignal};
 use ac2_proto::units::Hz;
 use ac2_scene::bin_lock::{Fired, LockShown};
 
 use super::*;
 
 impl AppState {
-    /// The daemon's generator, firing the sine typed at `freq` with the lock `on_bin`; `None`
-    /// while it fires anything else (or this sine before the change is taken).
-    fn firing_sine(&self, freq: Hz, on_bin: bool) -> Option<&Generator> {
+    /// The daemon's generator state and its generator firing the sine typed at `freq` with
+    /// the lock `on_bin`; `None` while it fires anything else (or this sine before the
+    /// change is taken).
+    fn firing_sine(&self, freq: Hz, on_bin: bool) -> Option<(&Generator, &GenState)> {
         let g = &self.daemon()?.generator;
-        let typed = Signal::Sine { freq, on_bin };
-        (g.firing && g.settings.as_ref().is_some_and(|s| s.signal == typed)).then_some(g)
+        let s = g.generators.iter().find(|s| {
+            s.firing
+                && s.kind.spec().is_some_and(|spec| {
+                    matches!(spec.signal, StimSignal::Sine { freq: f, on_bin: b, .. }
+                        if f == freq && b == on_bin)
+                })
+        })?;
+        Some((g, s))
     }
 
     /// The frequency the rig's own sine plays at while it fires.
     pub fn sine_played(&self) -> Option<Hz> {
         let s = self.rig.stimulus.sine;
-        let g = self.firing_sine(s.freq, s.on_bin)?;
+        let (_, g) = self.firing_sine(s.freq, s.on_bin)?;
         g.played.map(|p| p.freq)
     }
 
@@ -29,7 +36,7 @@ impl AppState {
         let g = self.firing_sine(freq, on_bin);
         let names = self.measurements();
         let locks: Vec<(String, BinLock)> = g
-            .map(|g| {
+            .map(|(g, _)| {
                 g.bin_lock
                     .iter()
                     .map(|b| {
@@ -42,7 +49,7 @@ impl AppState {
                     .collect()
             })
             .unwrap_or_default();
-        let fired = g.and_then(|g| g.played).map(|played| Fired {
+        let fired = g.and_then(|(_, s)| s.played).map(|played| Fired {
             played,
             locks: &locks,
             fs: self.open_stream().map(|o| o.sample_rate_hz),

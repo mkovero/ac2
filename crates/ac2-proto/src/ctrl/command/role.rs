@@ -57,7 +57,7 @@ impl Command {
             | Self::RecList
             | Self::PlanList
             | Self::ServerInfo
-            | Self::GenStop
+            | Self::GenStop { .. }
             | Self::FileDownloadChunk { .. } => Access::Viewer,
             // Only the working state: a named session is a file on the host a viewer was
             // not given, and a path is the local pair's alone.

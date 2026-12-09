@@ -1,8 +1,8 @@
 //! The generator driven as a test does: armed and fired in one step, or set to play
 //! whatever it did before.
 
-use ac2_proto::model::{Generator, GeneratorSettings};
-use ac2_proto::units::LeaseToken;
+use ac2_proto::model::{GenState, Generator, GeneratorSettings, Played};
+use ac2_proto::units::{ClientId, LeaseToken, Rev};
 use ac2_proto::{Command, ProtoError, ReplyBody};
 use ac2_proto::{GenArmArgs, GenSettingsArgs};
 
@@ -30,7 +30,7 @@ impl Client {
     /// the source changes without a fade out and in, else [`Client::arm_fire`].
     #[track_caller]
     pub fn sound(&mut self, lease_token: LeaseToken, settings: GeneratorSettings) -> Generator {
-        if self.state().generator.firing {
+        if self.state().generator.firing() {
             self.generator(Command::GenSettings(GenSettingsArgs {
                 lease_token,
                 settings,
@@ -62,7 +62,7 @@ pub async fn play(
     settings: GeneratorSettings,
 ) -> Result<Generator, ac2_client::ClientError> {
     match lease.settings(settings.clone()).await {
-        Ok(g) if g.firing => Ok(g),
+        Ok(g) if g.firing() => Ok(g),
         Ok(_) => lease.fire().await,
         Err(ac2_client::ClientError::Daemon(e))
             if e.detail == Some(ac2_proto::ErrorDetail::NotArmed) =>
@@ -71,5 +71,51 @@ pub async fn play(
             lease.fire().await
         }
         Err(e) => Err(e),
+    }
+}
+
+/// The daemon's one generator read off the state: until generators per measurement, at most
+/// one lease holds it and at most one generator is armed or firing.
+pub trait OneGen {
+    /// The armed or firing generator, if any.
+    fn one(&self) -> Option<&GenState>;
+    /// It is armed.
+    fn armed(&self) -> bool {
+        self.one().is_some_and(|g| g.armed)
+    }
+    /// The lease's holder.
+    fn owner(&self) -> Option<ClientId>;
+    /// The holder is local.
+    fn owner_local(&self) -> bool;
+    /// The lease's id.
+    fn lease_id(&self) -> Option<Rev>;
+    /// What a live generator plays, as the settings that armed it.
+    fn settings(&self) -> Option<GeneratorSettings> {
+        self.one()
+            .and_then(|g| g.kind.spec())
+            .map(ac2_proto::model::StimSpec::settings)
+    }
+    /// The sine it fires as played.
+    fn played(&self) -> Option<Played> {
+        self.one().and_then(|g| g.played)
+    }
+}
+
+impl OneGen for Generator {
+    #[track_caller]
+    fn one(&self) -> Option<&GenState> {
+        assert!(self.generators.len() <= 1, "{:?}", self.generators);
+        self.generators.first()
+    }
+    #[track_caller]
+    fn owner(&self) -> Option<ClientId> {
+        assert!(self.leases.len() <= 1, "{:?}", self.leases);
+        self.leases.first().map(|l| l.client.clone())
+    }
+    fn owner_local(&self) -> bool {
+        self.leases.first().is_some_and(|l| l.local)
+    }
+    fn lease_id(&self) -> Option<Rev> {
+        self.leases.first().map(|l| l.lease)
     }
 }

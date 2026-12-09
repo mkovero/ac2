@@ -82,8 +82,8 @@ async fn ac2_client_drives_the_daemon() {
 
     let view = c.view();
     let s = view.state.as_ref().unwrap();
-    assert!(s.generator.firing);
-    assert_eq!(s.generator.owner, Some(c.client_id()));
+    assert!(s.generator.firing());
+    assert_eq!(s.generator.owner(), Some(c.client_id()));
     assert_eq!(s.measurements.len(), 1);
 
     lease.end().await.unwrap();

@@ -328,6 +328,13 @@ impl Handle {
         fault::overtake_next_fire(self.incarnation);
     }
 
+    /// Tightens the output limit far below the generator's next fire, as a level path gone
+    /// wrong would: the output path limits its samples and the state must count them.
+    #[cfg(feature = "fault-injection")]
+    pub fn clamp_next_fire(&self) {
+        fault::clamp_next_fire(self.incarnation);
+    }
+
     /// A handle that can request shutdown from elsewhere.
     pub fn stopper(&self) -> Stopper {
         Stopper(self.tx.clone())

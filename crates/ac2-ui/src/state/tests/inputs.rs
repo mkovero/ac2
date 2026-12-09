@@ -1,6 +1,7 @@
 //! Reducer tests of the link, the delay finder, inputs and mics, stimulus outputs and the calibration views.
 
 use super::*;
+use ac2_proto::samples::OneGen;
 
 #[test]
 fn link_failure_clears_live_state() {
@@ -137,8 +138,8 @@ fn own_client_id_follows_the_daemon_incarnation() {
     let mut t = T::new();
     assert_eq!(t.st.my_client_id(), Some(&ClientId("c1".into())));
     let mut s = daemon_state();
-    s.generator.owner = Some(ClientId("c1".into()));
-    s.generator.armed = true;
+    s.generator.set_owner(Some(ClientId("c1".into())));
+    s.generator.set_armed(true);
     // The daemon restarted: the mirror shows the new incarnation, and until its welcome
     // arrives this client has no identity there; the old id is never "me".
     t.conn(mirror_of(s.clone(), 2, None));

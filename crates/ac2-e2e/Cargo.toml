@@ -23,6 +23,8 @@ ac2-proto = { path = "../ac2-proto" }
 tempfile = { workspace = true }
 
 [dev-dependencies]
+# The generator state set and read as one generator (`samples::OneGen`).
+ac2-proto = { path = "../ac2-proto", features = ["samples"] }
 # A simulated rig of the test's own (`FakeConfig`), started as `ac2d --backend fake` would.
 ac2-audio = { path = "../ac2-audio" }
 ac2-plot = { path = "../ac2-plot" }

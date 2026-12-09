@@ -320,5 +320,5 @@ fn inputs_that_make_no_run_are_refused() {
         e.msg
     );
     let st = c.state();
-    assert!(!st.generator.firing, "nothing played");
+    assert!(!st.generator.firing(), "nothing played");
 }

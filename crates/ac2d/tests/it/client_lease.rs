@@ -63,16 +63,16 @@ async fn lease_is_refreshed_while_held_and_stopped_on_drop() {
         .acquire_lease(false, OnDrop::StopAndRelease)
         .await
         .unwrap();
-    assert!(play(&lease, pink()).await.unwrap().firing);
+    assert!(play(&lease, pink()).await.unwrap().firing());
     tokio::time::sleep(expiry * 5 / 2).await;
     assert!(lease.lost().is_none());
     let g = generator(&c);
-    assert!(g.firing, "{g:?}");
-    assert_eq!(g.owner, Some(c.client_id()));
+    assert!(g.firing(), "{g:?}");
+    assert_eq!(g.owner(), Some(c.client_id()));
     drop(lease);
     until("stop + release", T, || {
         let g = generator(&c);
-        !g.firing && !g.armed && g.owner.is_none()
+        !g.firing() && !g.armed() && g.owner().is_none()
     })
     .await;
     let audit = generator(&c).last_action.unwrap();
@@ -91,13 +91,13 @@ async fn release_queued_on_drop_leaves_even_when_the_client_closes_at_once() {
         .await
         .unwrap();
     play(&lease, pink()).await.unwrap();
-    until("firing", T, || generator(&watcher).firing).await;
+    until("firing", T, || generator(&watcher).firing()).await;
     // A foreground CLI ending: lease and client go together, nothing is awaited.
     drop(lease);
     drop(c);
-    until("release", T, || generator(&watcher).owner.is_none()).await;
+    until("release", T, || generator(&watcher).owner().is_none()).await;
     let g = generator(&watcher);
-    assert!(!g.firing && !g.armed, "{g:?}");
+    assert!(!g.firing() && !g.armed(), "{g:?}");
     assert_eq!(g.last_action.unwrap().action, GenAction::Release);
     drop(watcher);
     stop(h, backend).await;
@@ -119,7 +119,7 @@ async fn lease_expires_daemon_side_when_refreshes_stop() {
     })
     .await;
     let g = generator(&c);
-    assert!(!g.firing && !g.armed && g.owner.is_none(), "{g:?}");
+    assert!(!g.firing() && !g.armed() && g.owner().is_none(), "{g:?}");
     assert_eq!(g.last_action.unwrap().client, Some(c.client_id()));
     until("lost", T, || lease.lost().is_some()).await;
     drop((lease, c));
@@ -143,12 +143,12 @@ async fn forced_takeover_marks_lease_lost_and_drop_does_not_stop_new_owner() {
     // A lost lease sends nothing on drop: `gen.stop` needs no lease, so a stop sent here
     // would silence b's output.
     tokio::time::sleep(Duration::from_millis(300)).await;
-    until("b's firing mirrored", T, || generator(&b).firing).await;
+    until("b's firing mirrored", T, || generator(&b).firing()).await;
     let g = generator(&b);
-    assert_eq!(g.owner, Some(b.client_id()));
+    assert_eq!(g.owner(), Some(b.client_id()));
     assert_ne!(g.last_action.unwrap().action, GenAction::Stop);
     lb.end().await.unwrap();
-    until("b stopped", T, || !generator(&b).firing).await;
+    until("b stopped", T, || !generator(&b).firing()).await;
     drop((a, b));
     stop(h, backend).await;
 }

@@ -1,12 +1,13 @@
 //! Reducer tests of sweeps: the dialog, the sweep panes and Space on each view.
 
 use super::*;
+use ac2_proto::samples::OneGen;
 
 /// The daemon's state with the sweep measurement, the lease this client's.
 pub(super) fn sweep_state() -> State {
     let mut s = daemon_state();
     s.measurements.push(sweep_measurement());
-    s.generator.owner = Some(ClientId("c1".into()));
+    s.generator.set_owner(Some(ClientId("c1".into())));
     s
 }
 

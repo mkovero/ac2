@@ -150,7 +150,10 @@ impl Control {
                 )
                 .map_err(invalid)?;
                 // A job made while a sine fires reads it from its first frame.
-                a.set_tone(super::generator::firing_tone(self.store.state()));
+                a.set_tone(super::generator::firing_tone(
+                    &self.generator,
+                    self.store.state(),
+                ));
                 a.report_to(self.s.to_self.clone());
                 (Box::new(a), Some(jobs::spectrum::grid(config, fs)))
             }

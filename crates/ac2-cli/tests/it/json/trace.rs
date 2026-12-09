@@ -340,8 +340,8 @@ async fn trace_commands_json() -> R {
     assert_eq!(loaded["traces"], 6);
     let dump = ok_json(&f, &["state", "dump"]).await?;
     assert_eq!(dump["state"]["traces"].as_array().map(Vec::len), Some(6));
-    assert_eq!(dump["state"]["generator"]["owner"], json!(null));
-    assert_eq!(dump["state"]["generator"]["armed"], false);
+    assert_eq!(dump["state"]["generator"]["leases"], json!([]));
+    assert_eq!(dump["state"]["generator"]["generators"], json!([]));
     let by_path = dir.join("elsewhere");
     let p = ok_json(
         &f,

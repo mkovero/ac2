@@ -1,6 +1,7 @@
 //! Reducer tests of the stream meters, the sweep progress strip, recording and new measurements.
 
 use super::*;
+use ac2_proto::samples::OneGen;
 
 #[test]
 fn input_meters_follow_the_dialog() {
@@ -239,9 +240,9 @@ fn sweep_progress_strip_counts_steps_and_time_left() {
     tick(&mut t, 10.0);
     assert_eq!(t.st.operation(), None);
     let mut s = daemon_state();
-    s.generator.owner = Some(ClientId("c1".into()));
-    s.generator.armed = true;
-    s.generator.firing = true;
+    s.generator.set_owner(Some(ClientId("c1".into())));
+    s.generator.set_armed(true);
+    s.generator.set_firing(true);
     let mut run = sweep_run(SweepStatus::Playing { repeat: 1 });
     run.repeats = 2;
     // Each step: 3.1 s of sweep and 1 s of silence.

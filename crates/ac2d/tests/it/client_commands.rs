@@ -218,9 +218,9 @@ async fn traces_and_sessions() {
     mirror_until(&c, Poll::new(T, 20), "loaded state mirrored", |s| {
         (s.traces == saved.traces
             && s.stream.epoch > saved.stream.epoch
-            && s.generator.owner.is_none()
-            && !s.generator.armed)
-            .then_some(())
+            && s.generator.owner().is_none()
+            && !s.generator.armed())
+        .then_some(())
     })
     .await;
     drop(c);

@@ -172,7 +172,9 @@ impl Rig {
     }
 
     fn shutdown(mut self) {
-        self.c.ok(Command::GenStop);
+        self.c.ok(Command::GenStop {
+            which: ac2_proto::model::GenWhich::All,
+        });
         self.h.shutdown();
     }
 }

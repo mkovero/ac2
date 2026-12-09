@@ -79,7 +79,12 @@ mod tests {
             what: String::new(),
         };
         assert!(call(Command::StateSnapshot).viewer_may_send());
-        assert!(call(Command::GenStop).viewer_may_send());
+        assert!(
+            call(Command::GenStop {
+                which: ac2_proto::model::GenWhich::All
+            })
+            .viewer_may_send()
+        );
         assert!(Request::StimStop.viewer_may_send());
         assert!(Request::ServerInfo.viewer_may_send());
         assert!(!call(Command::StreamClose).viewer_may_send());

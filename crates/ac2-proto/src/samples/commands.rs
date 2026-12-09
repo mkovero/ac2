@@ -3,7 +3,6 @@
 use super::builders::*;
 use super::state::*;
 use crate::ctrl::*;
-use crate::ctrl::{GenArmArgs, GenCeilingArgs, GenSettingsArgs};
 use crate::model::*;
 use crate::units::*;
 
@@ -37,7 +36,14 @@ pub fn commands() -> Vec<Command> {
         Command::GenRelease {
             lease_token: token(),
         },
-        Command::GenStop,
+        Command::GenStop {
+            which: GenWhich::Gens {
+                gens: vec![
+                    GenKey::Adhoc { lease: Rev(40) },
+                    GenKey::Meas { meas: MeasId(7) },
+                ],
+            },
+        },
         Command::MeasCreate {
             config: bins_meas_config(),
         },

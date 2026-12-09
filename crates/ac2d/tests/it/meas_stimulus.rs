@@ -72,7 +72,7 @@ fn a_stimulus_is_kept_and_changes_nothing_that_runs() {
     assert_eq!(louder.config_rev, m.config_rev, "the job goes on");
     assert!(louder.edit_rev > m.edit_rev);
     let st = c.state();
-    assert!(!st.generator.armed && !st.generator.firing);
+    assert!(!st.generator.armed() && !st.generator.firing());
     let kept = st.measurements.iter().find(|x| x.id == m.id).expect("kept");
     assert_eq!(kept.config.stimulus, Some(pink(-20.0)));
     let cleared = c.measurement(update(&louder, transfer("main")));

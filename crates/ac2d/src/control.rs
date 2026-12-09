@@ -24,8 +24,7 @@ use ac2_proto::model::{
     SweepFailure, SweepRun, SweepStatus, TraceKind, TraceMeta, TraceSource,
 };
 use ac2_proto::units::{
-    DaemonIncarnation, Dbfs, LeaseToken, MeasId, RequestId, Rev, Seconds, StreamEpoch, SweepId,
-    WallNs,
+    DaemonIncarnation, LeaseToken, MeasId, RequestId, Rev, Seconds, StreamEpoch, SweepId, WallNs,
 };
 use ac2_proto::{ProtoError, ReplyBody};
 use ac2_zmq::Context;
@@ -57,6 +56,7 @@ mod execute;
 mod file_jobs;
 mod file_ops;
 mod files;
+mod gen_model;
 mod generator;
 mod ids;
 mod kept;
@@ -193,10 +193,7 @@ struct PendingDetect {
     token: u64,
     reply: PendingReply,
     cut: crate::detect::Cut,
-    /// The burst's level and output, for the generator to show while it sounds.
-    level: Dbfs,
-    output: u16,
-    /// The generator shows the burst firing.
+    /// The generator shows the burst as `detecting`.
     sounding: bool,
 }
 
@@ -264,6 +261,14 @@ enum DelaySource {
     Nudge,
     /// Tracking agreed on a new delay.
     Tracking,
+}
+
+/// The generator entity of a fresh daemon: disarmed, no lease, at `ceiling`.
+pub(crate) fn fresh_generator(
+    ceiling: ac2_proto::units::Dbfs,
+    ceiling_bound: ac2_proto::units::Dbfs,
+) -> ac2_proto::model::Generator {
+    gen_model::Gen::new(ceiling, ceiling_bound).wire(Rev(0))
 }
 
 struct Lease {
@@ -342,6 +347,8 @@ pub(crate) struct Control {
     /// The next id of each kind this thread hands out.
     ids: ids::Ids,
     out: Output,
+    /// The generator; the state's entity is made from it ([`gen_model::Gen::wire`]).
+    generator: gen_model::Gen,
     grids: HashMap<GridId, GridDef>,
     seqs: Arc<Seqs>,
     ka: Keepalive,
@@ -460,6 +467,7 @@ impl Control {
             self.transfers.tick(now);
             self.check_dynamics_deadline(now);
             if now >= self.ka.due {
+                self.check_limited();
                 self.send_ka();
                 self.ka.due = now + self.s.keepalive;
                 if let Some(e) = self.notify.ping(now) {
@@ -729,10 +737,7 @@ impl Control {
 
     // -- plumbing --------------------------------------------------------------------------
 
-    fn commit(&mut self, mut change: Change) -> Rev {
-        if let Change::Generator(g) = &mut change {
-            self.with_lock(g);
-        }
+    fn commit(&mut self, change: Change) -> Rev {
         // What the bin lock reads: the running spectra and their stimuli, the stream, the
         // clocks.
         let lock_inputs = matches!(

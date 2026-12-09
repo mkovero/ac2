@@ -4,6 +4,7 @@
 
 use super::harness::{Driver, R, measuring};
 use ac2_proto::model::{MeasKind, Signal, TraceKind};
+use ac2_proto::samples::OneGen;
 use ac2_proto::units::{Dbfs, Hz, MeasId};
 use ac2_scene::dynamics::DynamicsView;
 use ac2_scene::theme::Theme;
@@ -93,8 +94,8 @@ fn run(d: &mut Driver, rests_from_first: bool) -> R {
     d.until("armed with the carrier", |s| {
         s.rig.stimulus.phase == StimPhase::Armed
             && s.daemon().is_some_and(|x| {
-                x.generator.armed
-                    && x.generator.settings.as_ref().is_some_and(|g| {
+                x.generator.armed()
+                    && x.generator.settings().is_some_and(|g| {
                         g.signal
                             == Signal::Sine {
                                 freq: Hz(1000.0),
@@ -119,7 +120,7 @@ fn run(d: &mut Driver, rests_from_first: bool) -> R {
     d.until("the stimulus off and the lease given back", |s| {
         s.rig.stimulus.phase == StimPhase::Idle
             && s.daemon()
-                .is_some_and(|x| !x.generator.armed && !x.generator.firing)
+                .is_some_and(|x| !x.generator.armed() && !x.generator.firing())
     })?;
     Ok(())
 }
@@ -155,7 +156,7 @@ fn a_dynamics_measurement_opens_its_own_pane_without_playing() -> R {
         s.note
     );
     d.synced()?;
-    assert!(d.st.daemon().is_some_and(|x| !x.generator.firing));
+    assert!(d.st.daemon().is_some_and(|x| !x.generator.firing()));
     assert_eq!(runs(&d.st), 0);
     Ok(())
 }

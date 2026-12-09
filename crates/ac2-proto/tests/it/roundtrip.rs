@@ -501,7 +501,12 @@ fn unknown_fields_are_refused() {
 
 #[test]
 fn version_mismatch_is_a_typed_refusal() {
-    let mut req = Request::new(RequestId(9), Command::GenStop);
+    let mut req = Request::new(
+        RequestId(9),
+        Command::GenStop {
+            which: ac2_proto::model::GenWhich::All,
+        },
+    );
     req.v = PROTO_VERSION + 1;
     let b = encode_request(&req).expect("sample message");
     assert_eq!(

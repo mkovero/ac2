@@ -2,6 +2,7 @@
 //! with it, and of this app's stimulus rows in Settings.
 
 use super::*;
+use ac2_proto::samples::OneGen;
 use ac2_scene::stim_rows::StimRow;
 
 /// Arms the generator at −20 dBFS and, with `fire`, plays it.
@@ -116,9 +117,9 @@ fn fresh_repeats_of_a_stop_key_stop_once() {
 /// The daemon's generator as this client's lease shows it.
 fn mirror_mine(t: &mut T, armed: bool, firing: bool) {
     t.remirror(|s| {
-        s.generator.owner = Some(ClientId("c1".into()));
-        s.generator.armed = armed;
-        s.generator.firing = firing;
+        s.generator.set_owner(Some(ClientId("c1".into())));
+        s.generator.set_armed(armed);
+        s.generator.set_firing(firing);
     });
 }
 
@@ -222,14 +223,15 @@ fn what_plays_is_the_daemons_for_a_stimulus_not_armed_here() {
     let mut t = T::new();
     t.pink_at(-20.0);
     t.remirror(|s| {
-        s.generator.owner = Some(ClientId("c2".into()));
-        s.generator.armed = true;
-        s.generator.settings = Some(ac2_proto::model::GeneratorSettings {
-            signal: ac2_proto::model::Signal::White,
-            level: Dbfs(-30.0),
-            band: None,
-            outputs: vec![1],
-        });
+        s.generator.set_owner(Some(ClientId("c2".into())));
+        s.generator.set_armed(true);
+        s.generator
+            .set_settings(Some(ac2_proto::model::GeneratorSettings {
+                signal: ac2_proto::model::Signal::White,
+                level: Dbfs(-30.0),
+                band: None,
+                outputs: vec![1],
+            }));
     });
     let b = t.st.stim_bar();
     assert_eq!(
@@ -263,8 +265,8 @@ fn the_take_over_needs_another_clients_stimulus() {
     let mut t = T::new();
     t.pink_at(-20.0);
     t.remirror(|s| {
-        s.generator.owner = Some(ClientId("c2".into()));
-        s.generator.armed = true;
+        s.generator.set_owner(Some(ClientId("c2".into())));
+        s.generator.set_armed(true);
     });
     let r = take(&mut t);
     assert!(
@@ -456,9 +458,9 @@ fn another_clients_stimulus_stops_but_takes_no_transfer() {
         let mut t = T::new();
         with_transfers(&mut t);
         t.remirror(|s| {
-            s.generator.owner = Some(ClientId("c2".into()));
-            s.generator.armed = true;
-            s.generator.firing = true;
+            s.generator.set_owner(Some(ClientId("c2".into())));
+            s.generator.set_armed(true);
+            s.generator.set_firing(true);
         });
         let r = t.key(key);
         assert!(only_stop(&r), "{key}: {r:?}");

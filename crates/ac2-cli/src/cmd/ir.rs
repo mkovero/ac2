@@ -430,7 +430,11 @@ async fn stop(c: &Client, playing: bool, out: &mut Out<'_>, raw: bool) -> Result
     if !playing {
         return Ok(End::Cancelled);
     }
-    let _ = c.call(Command::GenStop).await;
+    let _ = c
+        .call(Command::GenStop {
+            which: ac2_proto::model::GenWhich::All,
+        })
+        .await;
     say(
         out,
         raw,
@@ -826,7 +830,7 @@ mod tests {
         assert!(human.contains("max reference H2"), "{human}");
         // Released and disarmed.
         let st = c.snapshot().await?.state;
-        assert!(st.generator.owner.is_none() && !st.generator.armed);
+        assert!(st.generator.leases.is_empty() && st.generator.generators.is_empty());
 
         let file = tempfile::NamedTempFile::new()?;
         let path = file.path().to_string_lossy().into_owned();

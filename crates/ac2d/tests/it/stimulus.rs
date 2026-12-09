@@ -185,8 +185,8 @@ fn lease_acquire_force_expiry_and_universal_stop() {
     let ac2_proto::Change::Generator(g) = &ev.change else {
         unreachable!()
     };
-    assert_eq!(g.owner, None);
-    assert!(!g.armed && !g.firing);
+    assert_eq!(g.owner(), None);
+    assert!(!g.armed() && !g.firing());
     // The audit names whose lease expired.
     assert_eq!(
         g.last_action.as_ref().and_then(|x| x.client.as_ref()),
@@ -213,7 +213,9 @@ fn lease_acquire_force_expiry_and_universal_stop() {
     let _fade_in = m.level(&mut d, 0.35);
     let (_, rms) = m.level(&mut d, 0.2);
     assert!((rms + 26.0).abs() < 1.5, "{rms}");
-    a.generator(Command::GenStop);
+    a.generator(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     let _ = m.level(&mut d, 0.05);
     let (peak, _) = m.level(&mut d, 0.2);
     assert_eq!(
@@ -223,11 +225,11 @@ fn lease_acquire_force_expiry_and_universal_stop() {
     );
     let s = a.state();
     assert_eq!(
-        s.generator.owner,
+        s.generator.owner(),
         Some(id_b.clone()),
         "stop keeps the owner"
     );
-    assert!(!s.generator.armed && !s.generator.firing);
+    assert!(!s.generator.armed() && !s.generator.firing());
     assert_eq!(
         s.generator
             .last_action
@@ -350,12 +352,12 @@ fn same_key_new_connection_acquires_disarmed() {
     assert_ne!(tok_b, tok_a);
     let g = generator(&mut b, 1001);
     assert!(
-        !g.armed && !g.firing,
+        !g.armed() && !g.firing(),
         "a new holder never inherits armed={} firing={}",
-        g.armed,
-        g.firing
+        g.armed(),
+        g.firing()
     );
-    assert_eq!(g.owner.as_ref().map(|o| o.0.as_str()), Some("laptop"));
+    assert_eq!(g.owner().as_ref().map(|o| o.0.as_str()), Some("laptop"));
     assert_eq!(
         g.last_action.as_ref().map(|x| x.action),
         Some(GenAction::Acquire)
@@ -411,14 +413,14 @@ fn lease_refresh_with_token_survives_a_new_socket() {
     a.arm_fire(tok, pink(-20.0));
     a.ok(Command::GenRefresh { lease_token: tok });
     let g = generator(&mut a, 500);
-    assert!(g.armed && g.firing);
+    assert!(g.armed() && g.firing());
 
     drop(a);
     let mut a2 = Client::connect_with(h.context(), net_endpoints(&h).0.as_str(), Some(&curve));
     call_as(&mut a2, 1000, Command::GenRefresh { lease_token: tok }).unwrap();
     let g = generator(&mut a2, 1001);
     assert!(
-        g.armed && g.firing,
+        g.armed() && g.firing(),
         "refreshing with the held token keeps the output"
     );
     assert_eq!(
@@ -445,7 +447,7 @@ fn a_device_change_disarms_the_stimulus() {
     let mut d = driver(&backend);
     let tok = acquire(&mut c, false).unwrap();
     c.arm_fire(tok, pink(-20.0));
-    assert!(c.state().generator.firing);
+    assert!(c.state().generator.firing());
     let epoch = c.state().stream.epoch;
     d.run_blocks(8);
     let deadline = Instant::now() + T;
@@ -458,7 +460,7 @@ fn a_device_change_disarms_the_stimulus() {
         std::thread::sleep(Duration::from_millis(5));
     };
     assert!(
-        !s.generator.armed && !s.generator.firing,
+        !s.generator.armed() && !s.generator.firing(),
         "{:?}",
         s.generator
     );
@@ -481,11 +483,11 @@ fn many_level_steps_while_firing_queue_no_fire() {
     c.arm_fire(tok, pink(-20.0));
     for step in 1..=8 {
         let g = c.sound(tok, pink(-20.0 - f64::from(step)));
-        assert!(g.firing, "step {step}");
+        assert!(g.firing(), "step {step}");
     }
     d.run_blocks(8);
     let g = c.state().generator;
-    assert!(g.firing && g.armed, "{g:?}");
+    assert!(g.firing() && g.armed(), "{g:?}");
     drop(h);
 }
 
@@ -511,7 +513,7 @@ fn a_fire_on_a_stream_opened_after_the_arm_plays_on_its_outputs() {
     });
     a.ok(Command::MeasStart { meas: MeasId(1) });
     let g = a.generator(Command::GenFire { lease_token: tok });
-    assert!(g.armed && g.firing);
+    assert!(g.armed() && g.firing());
     let mut d = driver(&backend);
     let _fade_in = m.level(&mut d, 0.35);
     let (_, rms) = m.level(&mut d, 0.3);

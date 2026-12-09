@@ -153,7 +153,9 @@ fn slow_a_two_mic_sweep_walk_captures_each_step_with_one_run() {
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);
     run(&mut d, 0.5);
-    c.ok(Command::GenStop);
+    c.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     let failed = run_until(&mut d, &mut c, &sub, &ka, token, |x| {
         x.id == r.id && !x.active()
     });

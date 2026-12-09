@@ -5,20 +5,21 @@ use super::*;
 use ac2_proto::model::{
     ClockBasis, Clocks, DeviceClock, DeviceId, GeneratorSettings, SampleClock, Signal, SystemClock,
 };
+use ac2_proto::samples::OneGen;
 use ac2_proto::units::{Dbfs, Seconds};
 
 /// pupu's generator as its mirror has it: `owner` holding it, `firing` or armed.
 fn pupu_generator(t: &mut T, owner: &str, firing: bool) {
     let mut s = pupu(t).daemon().cloned().expect("pupu's state");
-    s.generator.owner = Some(ClientId(owner.into()));
-    s.generator.armed = true;
-    s.generator.firing = firing;
-    s.generator.settings = Some(GeneratorSettings {
+    s.generator.set_owner(Some(ClientId(owner.into())));
+    s.generator.set_armed(true);
+    s.generator.set_firing(firing);
+    s.generator.set_settings(Some(GeneratorSettings {
         signal: Signal::Pink,
         level: Dbfs(-20.0),
         band: None,
         outputs: vec![0],
-    });
+    }));
     to(t, PUPU, mirror(s));
 }
 

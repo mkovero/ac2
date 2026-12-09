@@ -342,12 +342,13 @@ fn detect_loopback_finds_in_1_on_the_fake_rig() {
     assert!(d.ranked[2..].iter().all(|r| r.gain.is_none()));
     // One stream, the generator routed to the one output asked for.
     assert_eq!(*opened.lock().unwrap(), vec![(1, true)]);
-    // Every client saw the burst on the generator: firing for its length, then silent.
-    let generator = |firing: bool| {
+    // Every client saw the burst on the generator: detecting for its length, then not, and
+    // never as a generator of its own.
+    let generator = |detecting: bool| {
         let e = s
             .event(
                 Duration::from_secs(5),
-                |e| matches!(&e.change, ac2_proto::Change::Generator(g) if g.firing == firing),
+                |e| matches!(&e.change, ac2_proto::Change::Generator(g) if g.detecting == detecting),
             )
             .expect("a generator event");
         let ac2_proto::Change::Generator(g) = e.change else {
@@ -359,14 +360,11 @@ fn detect_loopback_finds_in_1_on_the_fake_rig() {
     let audit = on.last_action.clone().expect("audited");
     assert_eq!(audit.action, GenAction::LoopbackBurst);
     assert!(audit.client.is_some());
-    let burst = on.settings.expect("the burst's settings");
-    assert_eq!(
-        (burst.signal, burst.level, burst.outputs),
-        (Signal::Pink, Dbfs(-30.0), vec![0])
-    );
+    assert!(on.generators.is_empty(), "{on:?}");
+    assert_eq!(audit.r#gen, None);
     let off = generator(false);
     assert_eq!(off.last_action, Some(audit));
-    assert!(!off.armed);
+    assert!(!off.armed());
     // Refused while the stimulus is armed (the burst outlasted the lease's refresh period:
     // take it again).
     c.ok(Command::StreamOpen {
@@ -388,7 +386,7 @@ fn detect_loopback_finds_in_1_on_the_fake_rig() {
 
 /// The lease released while a loopback detection runs, before its burst and while it
 /// sounds: the burst is cut with the stimulus, the detection is refused, and the generator
-/// never shows firing once the lease is gone.
+/// never shows it sounding once the lease is gone.
 #[test]
 fn a_released_lease_cuts_the_detection_burst() {
     let h = start(Arc::new(named_rig(FakeDrive::Thread(Pace::Realtime), 0.0)));
@@ -407,8 +405,7 @@ fn a_released_lease_cuts_the_detection_burst() {
                 level: Dbfs(-30.0),
             },
         ));
-        let firing =
-            |e: &ac2_proto::Event| matches!(&e.change, ac2_proto::Change::Generator(g) if g.firing);
+        let firing = |e: &ac2_proto::Event| matches!(&e.change, ac2_proto::Change::Generator(g) if g.detecting);
         if while_sounding {
             assert!(
                 s.event(Duration::from_secs(5), firing).is_some(),
@@ -434,17 +431,20 @@ fn a_released_lease_cuts_the_detection_burst() {
         let e = detected.unwrap().expect_err("cut");
         assert_eq!(e.code, ErrorCode::Refused, "{e:?}");
         assert!(e.msg.contains("cut"), "{e:?}");
-        // Nothing fires once the release has left the generator without an owner.
+        // Nothing sounds once the release has left the generator without an owner.
         let mut released = false;
         while let Some(e) = s.event(Duration::from_millis(500), |_| true) {
             if let ac2_proto::Change::Generator(g) = &e.change {
-                assert!(!(released && g.firing), "firing with no lease: {g:?}");
-                released |= g.owner.is_none();
+                assert!(
+                    !(released && (g.firing() || g.detecting)),
+                    "sounding with no lease: {g:?}"
+                );
+                released |= g.owner().is_none();
             }
         }
         assert!(released);
         let g = c.state().generator;
-        assert!(!g.firing && g.owner.is_none(), "{g:?}");
+        assert!(!g.firing() && !g.detecting && g.owner().is_none(), "{g:?}");
     }
 }
 

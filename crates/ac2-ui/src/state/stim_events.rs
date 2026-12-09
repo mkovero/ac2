@@ -23,7 +23,7 @@ impl AppState {
                 }
                 self.rig.stimulus.phase = StimPhase::Armed;
                 // The lease this arm took: the mirror's states of any other are not ours.
-                self.rig.due.lease.lease = taken.lease;
+                self.rig.due.lease.lease = gen_mirror::holder(&taken).map(|l| l.lease);
                 self.send_change_made_meanwhile(out);
                 self.reply_taken(&taken);
                 // The bar shows what is armed; a dynamics run's name is said nowhere else.

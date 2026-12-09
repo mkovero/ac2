@@ -583,32 +583,67 @@ pub(super) fn spectrum_measurement() -> Measurement {
 }
 
 pub(super) fn generator() -> Generator {
+    let tone = vec![
+        Route::unity(0),
+        Route {
+            output: 1,
+            trim: Db(-22.0),
+        },
+    ];
     Generator {
         rev: crate::units::Rev(42),
-        lease: Some(crate::units::Rev(40)),
-        owner: Some(ClientId("alice".into())),
-        owner_local: false,
-        armed: true,
-        firing: true,
-        settings: Some(GeneratorSettings {
-            signal: Signal::Sine {
-                freq: Hz(1000.0),
-                on_bin: true,
+        leases: vec![
+            LeaseInfo {
+                lease: Rev(40),
+                client: ClientId("alice".into()),
+                local: false,
             },
-            band: None,
-            ..settings()
-        }),
+            LeaseInfo {
+                lease: Rev(41),
+                client: ClientId("bob".into()),
+                local: true,
+            },
+        ],
+        generators: vec![
+            GenState {
+                key: GenKey::Adhoc { lease: Rev(40) },
+                kind: GenKind::Live {
+                    spec: Some(StimSpec {
+                        signal: StimSignal::Sine {
+                            freq: Hz(1000.0),
+                            on_bin: true,
+                            level: Dbfs(-20.0),
+                        },
+                        routes: tone.clone(),
+                    }),
+                },
+                outputs: tone,
+                played: Some(Played {
+                    freq: Hz(1000.48828125),
+                    bins_of: Some(65_536),
+                }),
+                armed: true,
+                firing: true,
+            },
+            GenState {
+                key: GenKey::Meas { meas: MeasId(7) },
+                kind: GenKind::Run { level: Dbfs(-12.0) },
+                outputs: vec![Route::unity(2)],
+                played: None,
+                armed: true,
+                firing: false,
+            },
+        ],
+        detecting: false,
+        limited: 3,
         ceiling: Dbfs(-6.0),
         ceiling_not_stored: None,
         ceiling_bound: Dbfs(-3.0),
         last_action: Some(GenAudit {
             action: GenAction::Fire,
             client: Some(ClientId("alice".into())),
+            r#gen: Some(GenKey::Adhoc { lease: Rev(40) }),
             at: WallNs(1_790_000_000_000_000_000),
-        }),
-        played: Some(Played {
-            freq: Hz(1000.48828125),
-            bins_of: Some(65_536),
         }),
         bin_lock: vec![
             SpectrumBinLock {

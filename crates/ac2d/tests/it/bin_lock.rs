@@ -196,21 +196,21 @@ fn applies(meas: &[MeasId]) -> Vec<SpectrumBinLock> {
 fn a_locked_sine_follows_the_running_spectra() {
     let mut r = start("bin-lock-follows");
     let g = r.sine(true);
-    assert_eq!(g.played, played(TYPED, None), "no spectrum: as typed");
+    assert_eq!(g.played(), played(TYPED, None), "no spectrum: as typed");
     assert!(g.bin_lock.is_empty());
 
     let long = r.spectrum(4096);
     let g = r.generator();
-    assert_eq!(g.played, played(BIN_4096, Some(4096)));
+    assert_eq!(g.played(), played(BIN_4096, Some(4096)));
     assert_eq!(g.bin_lock, applies(&[long]));
     let h = r.reading(long);
     assert_eq!((h.f0, h.on_bin), (Hz(BIN_4096), true));
 
     let short = r.spectrum(2048);
     let g = r.generator();
-    assert_eq!(g.played, played(BIN_2048, Some(2048)));
+    assert_eq!(g.played(), played(BIN_2048, Some(2048)));
     assert_eq!(g.bin_lock, applies(&[long, short]));
-    assert!(g.firing, "retuned in place, still firing");
+    assert!(g.firing(), "retuned in place, still firing");
     // Right after the move the averaged spectrum still holds the old frequency: the
     // readings settle rather than mix the two.
     let h = r.first_at(long, BIN_2048);
@@ -239,11 +239,13 @@ fn a_locked_sine_follows_the_running_spectra() {
     // The shorter spectrum stops: back onto the longer one's bin.
     // The move is committed before the stop is answered.
     r.c.ok(Command::MeasStop { meas: short });
-    assert_eq!(r.generator().played, played(BIN_4096, Some(4096)));
+    assert_eq!(r.generator().played(), played(BIN_4096, Some(4096)));
 
-    r.c.ok(Command::GenStop);
+    r.c.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     let g = r.generator();
-    assert_eq!((g.played, g.bin_lock.is_empty()), (None, true));
+    assert_eq!((g.played(), g.bin_lock.is_empty()), (None, true));
     shutdown_driving(r.h, Some(r.d));
 }
 
@@ -254,20 +256,20 @@ fn a_sine_without_the_lock_never_moves() {
     let mut r = start("bin-lock-off");
     let long = r.spectrum(4096);
     let g = r.sine(false);
-    assert_eq!(g.played, played(TYPED, None));
+    assert_eq!(g.played(), played(TYPED, None));
     assert!(g.bin_lock.is_empty());
     r.spectrum(2048);
     let g = r.generator();
     assert_eq!(
-        (g.played, g.bin_lock.is_empty()),
+        (g.played(), g.bin_lock.is_empty()),
         (played(TYPED, None), true)
     );
     let h = r.reading(long);
     assert_eq!(h.f0, Hz(TYPED));
 
     let g = r.sine(true);
-    assert_eq!(g.played, played(BIN_2048, Some(2048)));
-    assert!(g.firing);
+    assert_eq!(g.played(), played(BIN_2048, Some(2048)));
+    assert!(g.firing());
     shutdown_driving(r.h, Some(r.d));
 }
 
@@ -292,11 +294,11 @@ fn a_remote_input_does_not_set_the_bin() {
     let off = BinLock::DoesNotApply {
         why: LockOff::RemoteInput,
     };
-    assert_eq!(g.played, played(TYPED, None));
+    assert_eq!(g.played(), played(TYPED, None));
     assert_eq!(g.bin_lock, vec![locked(remote, off)]);
     let local = r.spectrum(4096);
     let g = r.generator();
-    assert_eq!(g.played, played(BIN_4096, Some(4096)));
+    assert_eq!(g.played(), played(BIN_4096, Some(4096)));
     assert_eq!(
         g.bin_lock,
         vec![locked(remote, off), locked(local, BinLock::Applies)]
@@ -317,7 +319,7 @@ fn two_devices_cannot_tell_until_the_drift_is_judged() {
     );
     let m = r.spectrum(4096);
     let g = r.sine(true);
-    assert_eq!(g.played, played(BIN_4096, Some(4096)));
+    assert_eq!(g.played(), played(BIN_4096, Some(4096)));
     let unknown = |why| BinLock::CantTell { why };
     assert_eq!(
         g.bin_lock,
@@ -344,13 +346,15 @@ fn two_devices_cannot_tell_until_the_drift_is_judged() {
         s.timing.drift.is_some_and(|d| d.span.0 < 8.0)
     });
     let g = r.sine(true);
-    assert_eq!(g.played, played(BIN_4096, Some(4096)));
+    assert_eq!(g.played(), played(BIN_4096, Some(4096)));
     assert_eq!(
         g.bin_lock,
         vec![locked(m, unknown(LockUnknown::DriftSpanShort))]
     );
     // The drift is the pink's: judged long enough it says one clock.
-    r.c.ok(Command::GenStop);
+    r.c.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     r.c.sound(
         r.tok,
         GeneratorSettings {
@@ -393,7 +397,7 @@ fn another_clock_by_drift_plays_as_typed() {
         s.timing.drift.is_some_and(|d| d.warning)
     });
     let g = r.sine(true);
-    assert_eq!(g.played, played(TYPED, None));
+    assert_eq!(g.played(), played(TYPED, None));
     assert_eq!(
         g.bin_lock,
         vec![locked(
@@ -420,7 +424,7 @@ fn a_fit_off_the_bin_drops_the_spectrum_and_moves_the_sine() {
     );
     let m = r.spectrum(4096);
     let g = r.sine(true);
-    assert_eq!(g.played, played(BIN_4096, Some(4096)));
+    assert_eq!(g.played(), played(BIN_4096, Some(4096)));
     assert_eq!(g.bin_lock, applies(&[m]));
     let off = BinLock::DoesNotApply {
         why: LockOff::FitOffBin,
@@ -429,14 +433,16 @@ fn a_fit_off_the_bin_drops_the_spectrum_and_moves_the_sine() {
         s.generator.bin_lock == vec![locked(m, off)]
     });
     let g = r.generator();
-    assert!(g.firing, "moved in place");
-    assert_eq!(g.played, played(TYPED, None));
+    assert!(g.firing(), "moved in place");
+    assert_eq!(g.played(), played(TYPED, None));
     run(&mut r.d, 1.0);
     assert_eq!(r.generator().bin_lock, vec![locked(m, off)], "latched");
 
-    r.c.ok(Command::GenStop);
+    r.c.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     let g = r.sine(true);
-    assert_eq!(g.played, played(BIN_4096, Some(4096)), "fired anew");
+    assert_eq!(g.played(), played(BIN_4096, Some(4096)), "fired anew");
     assert_eq!(g.bin_lock, applies(&[m]));
     shutdown_driving(r.h, Some(r.d));
 }

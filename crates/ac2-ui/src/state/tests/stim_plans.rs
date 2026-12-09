@@ -2,6 +2,7 @@
 //! what the generator gets back, and that no set-up outlives the arm it was made for.
 
 use super::*;
+use ac2_proto::samples::OneGen;
 use ac2_scene::stim_bar::{BarField, Locked};
 
 fn bar(t: &mut T, m: BarMsg) -> Vec<Request> {
@@ -139,8 +140,8 @@ fn outputs_set_under_a_sweep_are_the_generators() {
     // The open stream on the simulated rig the dialog lists, so a tick applies at once; the
     // generator armed with the sweep's settings, as the daemon holds it after the arm.
     t.remirror(|s| {
-        s.generator.armed = true;
-        s.generator.settings = Some(held);
+        s.generator.set_armed(true);
+        s.generator.set_settings(Some(held));
         if let Some(o) = &mut s.stream.open {
             o.backend = BackendKind::Fake;
         }
@@ -322,10 +323,10 @@ fn firing_with_menu_open() -> T {
     t.key("Enter");
     t.conn(ConnEvent::Stimulus(StimEvent::Fired(taken())));
     let mut s = daemon_state();
-    s.generator.owner = Some(ClientId("c1".into()));
-    s.generator.armed = true;
-    s.generator.firing = true;
-    s.generator.settings = Some(t.st.rig.stimulus.settings());
+    s.generator.set_owner(Some(ClientId("c1".into())));
+    s.generator.set_armed(true);
+    s.generator.set_firing(true);
+    s.generator.set_settings(Some(t.st.rig.stimulus.settings()));
     t.conn(mirror(s));
     bar(&mut t, BarMsg::Menu(ac2_scene::stim_bar::BarMenu::Outputs));
     assert!(matches!(t.st.overlay, Overlay::Bar(_)));
@@ -481,9 +482,9 @@ fn a_refused_change_takes_back_what_the_daemon_plays() {
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     let settings = t.st.rig.stimulus.settings();
     t.remirror(|s| {
-        s.generator.owner = Some(ClientId("c1".into()));
-        s.generator.armed = true;
-        s.generator.settings = Some(settings);
+        s.generator.set_owner(Some(ClientId("c1".into())));
+        s.generator.set_armed(true);
+        s.generator.set_settings(Some(settings));
     });
     let r = bar(&mut t, BarMsg::Level(1));
     assert!(!r.is_empty());
@@ -519,10 +520,10 @@ fn pink_armed() -> T {
 /// `settings`.
 fn generator(t: &mut T, owner: &str, firing: bool, settings: GeneratorSettings) {
     t.remirror(|s| {
-        s.generator.owner = Some(ClientId(owner.into()));
-        s.generator.armed = true;
-        s.generator.firing = firing;
-        s.generator.settings = Some(settings);
+        s.generator.set_owner(Some(ClientId(owner.into())));
+        s.generator.set_armed(true);
+        s.generator.set_firing(firing);
+        s.generator.set_settings(Some(settings));
     });
 }
 
@@ -568,8 +569,8 @@ fn the_daemon_disarming_for_a_lowered_max_makes_the_app_idle() {
         generator(&mut t, "c1", firing, ours);
         t.remirror(|s| {
             s.generator.ceiling = Dbfs(-60.0);
-            s.generator.armed = false;
-            s.generator.firing = false;
+            s.generator.set_armed(false);
+            s.generator.set_firing(false);
         });
         assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle, "firing: {firing}");
         assert_eq!(
@@ -599,7 +600,7 @@ fn the_daemon_disarming_ends_a_sweep_set_up() {
     generator(&mut t, "c1", false, ours);
     t.remirror(|s| {
         s.generator.ceiling = Dbfs(-60.0);
-        s.generator.armed = false;
+        s.generator.set_armed(false);
     });
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
     assert!(t.st.rig.sweep.plan.is_none());

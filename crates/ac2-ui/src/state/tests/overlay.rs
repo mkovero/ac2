@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::keys::STOP_ANYWHERE;
+use ac2_proto::samples::OneGen;
 
 /// Requests that touch the generator.
 fn stimulus_requests(r: &[Request]) -> Vec<&Request> {
@@ -218,9 +219,9 @@ fn the_stop_chord_stops_from_inside_every_window() {
     // With nothing open too, and for another client's generator.
     let mut t = T::new();
     let mut s = daemon_state();
-    s.generator.armed = true;
-    s.generator.firing = true;
-    s.generator.owner = Some(ClientId("other".into()));
+    s.generator.set_armed(true);
+    s.generator.set_firing(true);
+    s.generator.set_owner(Some(ClientId("other".into())));
     t.conn(mirror(s));
     let r = t.key("Shift+Esc");
     assert!(matches!(r.as_slice(), [Request::StimStop]), "{r:?}");

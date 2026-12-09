@@ -685,7 +685,16 @@ def requests():
                 },
             },
         ),
-        req(11, "gen.stop"),
+        req(
+            11,
+            "gen.stop",
+            {
+                "which": {
+                    "type": "gens",
+                    "gens": [{"type": "adhoc", "lease": 40}, {"type": "meas", "meas": 7}],
+                }
+            },
+        ),
         req(12, "meas.create", {"config": BINS_MEAS_CONFIG}),
         req(
             18,

@@ -167,14 +167,15 @@ impl Control {
         self.end_recording(ac2_proto::model::RecordingEnd::StreamClosed);
         self.stop_sim(ac2_proto::model::SimCancel::StreamClosed);
         self.stop_all_jobs();
-        let g = self.store.state().generator.clone();
+        let g = self.generator.clone();
         if g.armed || g.firing {
             self.stop_output();
             let mut g = g;
             g.armed = false;
             g.firing = false;
+            g.detecting = self.generator.detecting;
             self.audit(&mut g, GenAction::Stop, Some(client));
-            self.commit(Change::Generator(g));
+            self.commit_gen(g);
         } else {
             self.stop_output();
         }
@@ -515,7 +516,7 @@ impl Control {
                 level.0, self.s.ceiling_dbfs
             )));
         }
-        let g = &self.store.state().generator;
+        let g = &self.generator;
         if g.armed || g.firing {
             return Err(refused(
                 "the stimulus is armed: stop it before detecting the loopback",
@@ -569,9 +570,9 @@ impl Control {
         Ok((token, cut))
     }
 
-    /// The burst of detection `token` started or played out: the generator shows it firing
-    /// meanwhile, so every client sees that the rig makes sound and who made it. A stop
-    /// meanwhile (`gen.stop`, a role taken down) has already set the generator silent.
+    /// The burst of detection `token` started or played out: the generator shows it as
+    /// `detecting` meanwhile, so every client sees that the rig makes sound. A stop
+    /// meanwhile (`gen.stop`, a role taken down) has cut it, and its end clears the flag.
     pub(super) fn loopback_burst(&mut self, token: u64, sounding: bool) {
         let Some(d) = self.pending.detecting.as_mut().filter(|d| d.token == token) else {
             return;
@@ -580,7 +581,7 @@ impl Control {
             return;
         }
         // A burst may only start while its requester holds the lease: one that ended has
-        // already cut it, and the state must never show firing with no owner.
+        // already cut it, and the state must never show a burst no lease holder asked for.
         let leased = self
             .out
             .lease
@@ -591,22 +592,17 @@ impl Control {
             return;
         }
         d.sounding = sounding;
-        let (level, output, client) = (d.level, d.output, d.reply.client.clone());
-        let mut g = self.store.state().generator.clone();
+        let client = d.reply.client.clone();
+        let mut g = self.generator.clone();
         if sounding {
-            g.firing = true;
-            g.settings = Some(crate::detect::burst_settings(level, output));
+            g.detecting = true;
             self.audit(&mut g, GenAction::LoopbackBurst, Some(&client));
-        } else if g.firing
-            && g.last_action
-                .as_ref()
-                .is_some_and(|a| a.action == GenAction::LoopbackBurst)
-        {
-            g.firing = false;
+        } else if g.detecting {
+            g.detecting = false;
         } else {
             return;
         }
-        self.commit(Change::Generator(g));
+        self.commit_gen(g);
     }
 
     /// Opens `device`'s driver control panel on a thread of its own, and answers once the

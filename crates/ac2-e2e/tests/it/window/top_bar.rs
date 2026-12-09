@@ -3,6 +3,7 @@
 use super::*;
 use crate::harness::R;
 use ac2_proto::model::{GeneratorSettings, Signal};
+use ac2_proto::samples::OneGen;
 use ac2_proto::units::Dbfs;
 
 /// A set of two sweeps run by another client while the app watches: the progress strip
@@ -84,7 +85,7 @@ fn sweep_progress_strip() -> R {
     step_until(&mut h, "stopped on the daemon", |a| {
         a.state
             .daemon()
-            .is_some_and(|s| !s.generator.firing && !s.generator.armed)
+            .is_some_and(|s| !s.generator.firing() && !s.generator.armed())
     });
     settle(&mut h, 3);
     let st = &h.state().state;
@@ -132,7 +133,7 @@ fn top_bar_never_overlaps() -> R {
     step_until(&mut h, "armed by the other client", |a| {
         a.state
             .daemon()
-            .is_some_and(|s| s.generator.armed && s.generator.owner_local)
+            .is_some_and(|s| s.generator.armed() && s.generator.owner_local())
     });
     for width in [2400.0, 1600.0, 1290.0, 1100.0, 900.0, 760.0, 640.0, 520.0] {
         h.set_size(egui::vec2(width, 800.0));

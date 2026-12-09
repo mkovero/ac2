@@ -5,6 +5,7 @@ use super::harness::{
     sweep_from_the_dialog,
 };
 use ac2_proto::model::MeasKind;
+use ac2_proto::samples::OneGen;
 use ac2_proto::topic::Topic;
 use ac2_scene::theme::Theme;
 use ac2_ui::forms::FormKind;
@@ -50,11 +51,10 @@ fn empty_simulated_rig_sweeps_from_the_app() -> R {
     d.until("armed with the sweep", |s| {
         s.rig.stimulus.phase == StimPhase::Armed
             && s.daemon().is_some_and(|x| {
-                x.generator.armed
+                x.generator.armed()
                     && x.generator
-                        .settings
-                        .as_ref()
-                        .is_some_and(|g| matches!(g.signal, ac2_proto::model::Signal::Ess { .. }))
+                        .one()
+                        .is_some_and(|g| matches!(g.kind, ac2_proto::model::GenKind::Run { .. }))
             })
     })?;
     d.key("Enter");
@@ -155,7 +155,7 @@ fn empty_simulated_rig_sweeps_from_the_app() -> R {
     d.until("the stimulus off and the lease given back", |s| {
         s.rig.stimulus.phase == StimPhase::Idle
             && s.daemon().is_some_and(|x| {
-                !x.generator.armed && !x.generator.firing && x.generator.owner.is_none()
+                !x.generator.armed() && !x.generator.firing() && x.generator.owner().is_none()
             })
     })?;
     assert!(!d.st.stimulus_live(), "STIM OFF");
@@ -217,7 +217,7 @@ fn slow_room_parameters_of_a_sweep_from_the_app() -> R {
     d.key("Enter");
     arm_new_sweep(&mut d, sweeps_before)?;
     d.until("armed with the sweep", |s| {
-        s.rig.stimulus.phase == StimPhase::Armed && s.daemon().is_some_and(|x| x.generator.armed)
+        s.rig.stimulus.phase == StimPhase::Armed && s.daemon().is_some_and(|x| x.generator.armed())
     })?;
     d.key("Enter");
     d.until("the sweep stored and shown", |s| {
@@ -359,7 +359,7 @@ fn input_meters_and_a_stopped_sweep_set_from_the_app() -> R {
     d.key("Enter");
     arm_new_sweep(&mut d, sweeps_before)?;
     d.until("armed with the sweep", |s| {
-        s.rig.stimulus.phase == StimPhase::Armed && s.daemon().is_some_and(|x| x.generator.armed)
+        s.rig.stimulus.phase == StimPhase::Armed && s.daemon().is_some_and(|x| x.generator.armed())
     })?;
     d.key("Enter");
     let step = |s: &AppState| s.operation().map(|p| p.step);
@@ -394,8 +394,8 @@ fn input_meters_and_a_stopped_sweep_set_from_the_app() -> R {
         s.rig.sweep.plan.is_none()
             && s.operation().is_none()
             && s.daemon().is_some_and(|x| {
-                !x.generator.firing
-                    && !x.generator.armed
+                !x.generator.firing()
+                    && !x.generator.armed()
                     && x.sweep.as_ref().is_some_and(|r| {
                         matches!(
                             r.status,
@@ -424,7 +424,7 @@ fn run_again(d: &mut Driver) -> R<ac2_proto::units::TraceId> {
         s.rig.sweep.run.is_none()
             && s.sweep_traces().len() == before + 1
             && s.rig.stimulus.phase == StimPhase::Idle
-            && s.daemon().is_some_and(|x| x.generator.owner.is_none())
+            && s.daemon().is_some_and(|x| x.generator.owner().is_none())
     })?;
     d.st.rig
         .selected_trace
@@ -695,7 +695,10 @@ fn slow_the_measurement_tree_from_an_empty_daemon() -> R {
     std::thread::sleep(Duration::from_millis(300));
     d.pump();
     let st = d.st.daemon().ok_or("state")?;
-    assert!(!st.generator.armed && !st.generator.firing, "nothing armed");
+    assert!(
+        !st.generator.armed() && !st.generator.firing(),
+        "nothing armed"
+    );
     assert!(st.sweep.is_none(), "nothing played");
     // Space arms its run, Enter plays it; twice.
     for n in 1..=2 {
@@ -708,7 +711,7 @@ fn slow_the_measurement_tree_from_an_empty_daemon() -> R {
             runs_of(s, sweep).len() == n
                 && s.rig.sweep.run.is_none()
                 && s.rig.stimulus.phase == StimPhase::Idle
-                && s.daemon().is_some_and(|x| x.generator.owner.is_none())
+                && s.daemon().is_some_and(|x| x.generator.owner().is_none())
         })?;
     }
     assert_eq!(runs_of(&d.st, sweep), ["Run 1", "Run 2"]);

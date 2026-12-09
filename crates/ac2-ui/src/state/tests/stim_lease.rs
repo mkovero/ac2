@@ -4,6 +4,7 @@
 
 use super::stim_live::*;
 use super::*;
+use ac2_proto::samples::OneGen;
 use ac2_scene::stim_bar::StimState;
 
 /// The daemon publishes the armed lease before it answers the arm: with no later mirror,
@@ -18,8 +19,8 @@ fn a_disarm_after_an_arm_mirrored_before_its_answer_is_followed() {
     stim(&mut t, StimEvent::Armed(armed_reply()));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
     t.remirror(|s| {
-        s.generator.armed = false;
-        s.generator.owner = None;
+        s.generator.set_armed(false);
+        s.generator.set_owner(None);
         s.generator.ceiling = Dbfs(-40.0);
     });
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
@@ -93,8 +94,8 @@ fn a_take_over_behind_a_refused_arm_still_arms() {
     t.pink_at(-30.0);
     t.key("Space");
     t.remirror(|s| {
-        s.generator.owner = Some(ClientId("c2".into()));
-        s.generator.armed = true;
+        s.generator.set_owner(Some(ClientId("c2".into())));
+        s.generator.set_armed(true);
     });
     let r =
         t.st.apply(Msg::Command(CommandId::StimulusTakeOver), &t.keys.clone());
@@ -167,10 +168,10 @@ fn a_bin_frequency_from_the_daemon_never_replaces_the_typed_one() {
     );
     daemon_holds(&mut t, true, g);
     t.remirror(|s| {
-        s.generator.played = Some(ac2_proto::model::Played {
+        s.generator.set_played(Some(ac2_proto::model::Played {
             freq: Hz(21.0 * 48_000.0 / 1024.0),
             bins_of: Some(1024),
-        });
+        }));
     });
     assert_eq!(t.st.rig.stimulus.sine.freq, Hz(1000.0));
     assert_eq!(

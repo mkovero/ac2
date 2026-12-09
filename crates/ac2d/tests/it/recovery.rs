@@ -139,8 +139,8 @@ async fn slow_a_stalled_device_is_reported_and_the_stream_reopens_by_itself() {
     assert_eq!(s.stream.epoch, epoch, "the stream stays open in its epoch");
     assert_eq!(s.stream.open.as_ref(), Some(&opened));
     // Measurements are paused, not stopped; the generator is disarmed at once.
-    let s = until(&c, "generator disarmed", WAIT, |s| !s.generator.armed).await;
-    assert!(!s.generator.firing);
+    let s = until(&c, "generator disarmed", WAIT, |s| !s.generator.armed()).await;
+    assert!(!s.generator.firing());
     assert!(
         s.measurements.iter().all(|m| m.running),
         "{:?}",
@@ -172,7 +172,7 @@ async fn slow_a_stalled_device_is_reported_and_the_stream_reopens_by_itself() {
     let o = s.stream.open.clone().unwrap();
     assert_eq!(o.config, opened.config);
     assert!(o.opened_at > opened.opened_at);
-    assert!(!s.generator.armed && !s.generator.firing);
+    assert!(!s.generator.armed() && !s.generator.firing());
     let ids: Vec<(MeasId, bool)> = s.measurements.iter().map(|m| (m.id, m.running)).collect();
     assert_eq!(ids, [(tf, true), (meter, true)]);
 
@@ -357,7 +357,7 @@ async fn a_driver_panel_change_reopens_the_stream_at_the_drivers_new_rate() {
         &c,
         "the measurements running, the generator firing",
         WAIT,
-        |s| s.measurements.iter().all(|m| m.running) && s.generator.firing,
+        |s| s.measurements.iter().all(|m| m.running) && s.generator.firing(),
     )
     .await;
     let was = before.stream.open.clone().unwrap();
@@ -391,7 +391,7 @@ async fn a_driver_panel_change_reopens_the_stream_at_the_drivers_new_rate() {
         })
     );
     assert!(
-        !after.generator.armed && !after.generator.firing,
+        !after.generator.armed() && !after.generator.firing(),
         "no automatic resume"
     );
     assert_eq!((now.sample_rate_hz, now.buffer_frames), (44_100, 512));

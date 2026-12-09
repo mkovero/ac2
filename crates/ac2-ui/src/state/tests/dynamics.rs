@@ -4,6 +4,7 @@
 use super::*;
 use ac2_proto::model::layout::{DynamicsMetric, DynamicsView};
 use ac2_proto::model::{DynamicsConfig, DynamicsRun, DynamicsStatus, DynamicsTable};
+use ac2_proto::samples::OneGen;
 use ac2_proto::units::DynamicsId;
 use ac2_scene::dynamics::Side;
 
@@ -85,7 +86,7 @@ fn run(status: DynamicsStatus) -> DynamicsRun {
 fn with_runs(runs: &[(u32, u32)]) -> State {
     let mut s = daemon_state();
     s.measurements.push(measurement());
-    s.generator.owner = Some(ClientId("c1".into()));
+    s.generator.set_owner(Some(ClientId("c1".into())));
     s.traces = runs.iter().map(|(id, n)| run_meta(*id, *n)).collect();
     s
 }

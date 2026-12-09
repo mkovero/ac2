@@ -275,7 +275,7 @@ fn monitor_at_start_meters_with_no_client() {
         .expect("the monitor at start opened the audio");
     assert_eq!(open.config.output_channels, 0, "capture only");
     assert_eq!(open.config.loopback, None);
-    assert!(!st.generator.armed && !st.generator.firing);
+    assert!(!st.generator.armed() && !st.generator.firing());
     let back = log_total(&mut c, MeasId(1));
     assert!(back >= logged, "the rig log carried on: {back} < {logged}");
     let deadline = Instant::now() + T;

@@ -220,12 +220,12 @@ impl Control {
     /// A level in force for this run only is kept once the file holds it; while the file
     /// holds another level, a restart would take that one, so the marker stays.
     fn heal_ceiling_if_stored(&mut self) {
-        let g = &self.store.state().generator;
+        let g = &self.generator;
         if g.ceiling_not_stored.is_some() && self.rig.settings.stored_ceiling() == Some(g.ceiling.0)
         {
             let mut g = g.clone();
             g.ceiling_not_stored = None;
-            self.commit(Change::Generator(g));
+            self.commit_gen(g);
         }
     }
 

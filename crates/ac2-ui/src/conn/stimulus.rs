@@ -250,10 +250,15 @@ pub(super) async fn stop(client: &Client, lease: &mut Option<StimulusLease>) -> 
     let l = lease.take();
     let via = stop_via(l.as_ref().map(|l| l.lost().is_some()));
     let universal = || async {
-        client.call(Command::GenStop).await.map(|r| match r {
-            ReplyBody::Generator(g) => Some(g.rev),
-            _ => None,
-        })
+        client
+            .call(Command::GenStop {
+                which: ac2_proto::model::GenWhich::All,
+            })
+            .await
+            .map(|r| match r {
+                ReplyBody::Generator(g) => Some(g.rev),
+                _ => None,
+            })
     };
     let r = match (via, l) {
         (StopVia::Lease, Some(l)) => l.end_at().await,

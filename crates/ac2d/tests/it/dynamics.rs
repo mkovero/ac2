@@ -220,11 +220,11 @@ fn slow_dynamics_run_stores_one_trace_that_exports_and_imports() {
     assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);
     assert!(e.msg.contains("playing"), "{}", e.msg);
     let st = c.state();
-    assert!(st.generator.firing);
+    assert!(st.generator.firing());
     let e = c
         .call(Command::GenSettings(GenSettingsArgs {
             lease_token: token,
-            settings: st.generator.settings.clone().unwrap(),
+            settings: st.generator.settings().clone().unwrap(),
         }))
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);
@@ -235,7 +235,7 @@ fn slow_dynamics_run_stores_one_trace_that_exports_and_imports() {
     };
     let st = c.state();
     assert!(
-        !st.generator.armed && !st.generator.firing,
+        !st.generator.armed() && !st.generator.firing(),
         "one shot, disarmed"
     );
 
@@ -398,7 +398,9 @@ fn slow_an_ended_run_leaves_its_measurement_free() {
     // lets it go.
     let again = start(&mut c, meas).unwrap();
     assert!(again.active(), "{:?}", again.status);
-    c.ok(Command::GenStop);
+    c.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     let stopped = run_to_end(&mut d, &mut c, &sub, &ka, token);
     assert!(
         matches!(
@@ -466,7 +468,9 @@ fn a_programme_above_the_global_maximum_is_kept_and_refused_when_run() {
     assert!(e.msg.contains("-6.0 dBFS"), "{}", e.msg);
 
     // Brought down below the quiet one's −20 dBFS: it is refused too.
-    c.ok(Command::GenStop);
+    c.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     c.ok(Command::GenCeiling(GenCeilingArgs {
         ceiling: Dbfs(-30.0),
         confirm_raise: false,
@@ -523,7 +527,9 @@ fn every_update_is_refused_while_its_run_plays() {
     let e = c.update(meas, with_stimulus).unwrap_err();
     assert_eq!(e.code, ErrorCode::Invalid, "{}", e.msg);
     assert!(e.msg.contains("keeps a stimulus"), "{}", e.msg);
-    c.ok(Command::GenStop);
+    c.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     h.shutdown();
 }
 

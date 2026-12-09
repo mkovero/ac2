@@ -72,8 +72,12 @@ async fn cut_network_app_loses_its_lease(cut: Cut) {
     play(&lease, tone()).await.unwrap();
     let poll = Poll::new(T, 20);
     mirror_until(&local, poll, "the remote app's tone", |s| {
-        (s.generator.firing && s.generator.owner.as_ref().is_some_and(|o| o.0 == "laptop"))
-            .then_some(())
+        (s.generator.firing()
+            && s.generator
+                .owner()
+                .as_ref()
+                .is_some_and(|o| o.0 == "laptop"))
+        .then_some(())
     })
     .await;
     assert!(!remote.network_turned_off());
@@ -108,7 +112,7 @@ async fn cut_network_app_loses_its_lease(cut: Cut) {
         }
     }
     let (s, last) = mirror_until(&local, poll, "the lease ended", |s| {
-        (s.generator.owner.is_none() && !s.generator.firing)
+        (s.generator.owner().is_none() && !s.generator.firing())
             .then(|| (s.server.clone(), s.generator.last_action.clone()))
     })
     .await;

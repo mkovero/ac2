@@ -43,21 +43,7 @@ impl Store {
                 delays: Vec::new(),
                 delay_findings: Vec::new(),
                 traces: Vec::new(),
-                generator: Generator {
-                    rev: Rev(0),
-                    lease: None,
-                    owner: None,
-                    owner_local: false,
-                    armed: false,
-                    firing: false,
-                    settings: None,
-                    ceiling,
-                    ceiling_not_stored: None,
-                    ceiling_bound,
-                    last_action: None,
-                    played: None,
-                    bin_lock: Vec::new(),
-                },
+                generator: crate::control::fresh_generator(ceiling, ceiling_bound),
                 calibrations: Vec::new(),
                 line_calibrations: Vec::new(),
                 mics: Vec::new(),
@@ -178,8 +164,8 @@ impl Store {
     /// rev when the measurement is new or its configuration differs from the stored one,
     /// else the stored token: a `meas.update` replaces the configuration and nothing else,
     /// so only a commit that changes the configuration can make one built before it
-    /// overwrite what its maker never saw. A generator's `rev` and `lease` are stamped the
-    /// same way ([`stamp_generator`]).
+    /// overwrite what its maker never saw. A generator's `rev` is stamped the same way
+    /// ([`stamp_generator`]).
     pub(crate) fn commit(&mut self, mut change: Change, now: Instant) -> Event {
         self.rev = Rev(self.rev.0 + 1);
         if let Change::Generator(g) = &mut change {
@@ -255,22 +241,12 @@ impl Store {
 }
 
 /// Stamps a generator commit at `rev`: its `rev` moves only when what it plays or may play
-/// (owner, lease, armed, firing, settings, the frequency played and its bin lock) changes,
-/// so an audit or a ceiling alone leaves it; a holder without a lease id is a new lease,
-/// named by this commit's rev; no holder, no lease. Stamped here so no command path can
-/// set either.
+/// (leases, generators, a detection, the bin lock) changes, so an audit, a ceiling or the
+/// limited count alone leaves it. Stamped here so no command path can set it.
 fn stamp_generator(stored: &Generator, g: &mut Generator, rev: Rev) {
-    if g.owner.is_none() {
-        g.lease = None;
-    } else if g.lease.is_none() {
-        g.lease = Some(rev);
-    }
-    let same = stored.owner == g.owner
-        && stored.lease == g.lease
-        && stored.armed == g.armed
-        && stored.firing == g.firing
-        && stored.settings == g.settings
-        && stored.played == g.played
+    let same = stored.leases == g.leases
+        && stored.generators == g.generators
+        && stored.detecting == g.detecting
         && stored.bin_lock == g.bin_lock;
     g.rev = if same { stored.rev } else { rev };
 }
@@ -357,7 +333,7 @@ mod tests {
 
     fn bump(s: &mut Store, now: Instant) -> Event {
         let mut g = s.state().generator.clone();
-        g.armed = !g.armed;
+        g.detecting = !g.detecting;
         s.commit(Change::Generator(g), now)
     }
 

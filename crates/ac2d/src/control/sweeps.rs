@@ -74,7 +74,7 @@ impl Control {
                 "a loopback detection is playing its burst; sweep once it is done",
             ));
         }
-        let g = &self.store.state().generator;
+        let g = &self.generator;
         if g.firing {
             return Err(refused("the stimulus is firing: stop it before sweeping"));
         }
@@ -240,7 +240,7 @@ impl Control {
         #[cfg(feature = "fault-injection")]
         self.overtake_fault();
 
-        let mut g = self.store.state().generator.clone();
+        let mut g = self.generator.clone();
         g.firing = true;
         g.settings = Some(GeneratorSettings {
             signal: Signal::Ess { sweep: req.sweep },
@@ -249,7 +249,7 @@ impl Control {
             outputs: req.outputs.clone(),
         });
         self.audit(&mut g, GenAction::Fire, Some(client));
-        self.commit(Change::Generator(g));
+        self.commit_gen(g);
 
         let run = SweepRun {
             id,
@@ -400,12 +400,12 @@ impl Control {
         // analysis. Staying armed would leave a sweep source one Enter away from playing
         // again without the operator having armed it.
         self.stop_output();
-        let mut g = self.store.state().generator.clone();
+        let mut g = self.generator.clone();
         if g.firing || g.armed {
             g.firing = false;
             g.armed = false;
             self.audit(&mut g, GenAction::Stop, None);
-            self.commit(Change::Generator(g));
+            self.commit_gen(g);
         }
         let rec = match result {
             Ok(r) => r,

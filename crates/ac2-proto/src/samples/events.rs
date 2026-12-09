@@ -59,15 +59,15 @@ pub fn events() -> Vec<Event> {
             65,
             Change::Generator(Generator {
                 rev: crate::units::Rev(0),
-                lease: None,
-                owner: None,
-                owner_local: false,
-                armed: false,
-                firing: false,
+                leases: Vec::new(),
+                generators: Vec::new(),
+                limited: 0,
                 ceiling: Dbfs(-40.0),
+                bin_lock: Vec::new(),
                 last_action: Some(GenAudit {
                     action: GenAction::CeilingRaised,
                     client: Some(ClientId("laptop".into())),
+                    r#gen: None,
                     at: WallNs(1_790_000_000_000_000_000),
                 }),
                 ..generator()
@@ -201,20 +201,13 @@ pub fn events() -> Vec<Event> {
         ev(
             108,
             Change::Generator(Generator {
-                firing: true,
-                settings: Some(GeneratorSettings {
-                    signal: Signal::Pink,
-                    level: Dbfs(-30.0),
-                    band: Some(BandLimit {
-                        highpass: Some(Hz(100.0)),
-                        lowpass: Some(Hz(10_000.0)),
-                        order: FilterOrder::Fourth,
-                    }),
-                    outputs: vec![1],
-                }),
+                generators: Vec::new(),
+                detecting: true,
+                bin_lock: Vec::new(),
                 last_action: Some(GenAudit {
                     action: GenAction::LoopbackBurst,
                     client: Some(ClientId("laptop".into())),
+                    r#gen: None,
                     at: WallNs(1_790_000_000_000_000_000),
                 }),
                 ..generator()

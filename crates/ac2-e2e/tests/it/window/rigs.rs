@@ -6,6 +6,7 @@
 use super::*;
 use crate::harness::R;
 use ac2_proto::model::{GeneratorSettings, SessionRef, Signal};
+use ac2_proto::samples::OneGen;
 use ac2_proto::units::{Dbfs, Hz, RigId};
 use ac2_ui::connect::Choice;
 use ac2_ui::prefs::RigAddr;
@@ -584,12 +585,12 @@ fn shift_esc_stops_every_rig() -> R {
         h.state_mut().state.rig.stimulus.level = Dbfs(-24.0);
         h.state_mut().state.rig.stimulus.generator = ac2_scene::stimulus::SignalKind::Pink;
         h.key_press(Key::Space);
-        step_until(h, "armed", |_| generator(rig).is_some_and(|g| g.armed));
+        step_until(h, "armed", |_| generator(rig).is_some_and(|g| g.armed()));
     };
     arm(&mut h, &kettu);
     h.key_press(Key::Enter);
     step_until(&mut h, "kettu firing", |_| {
-        generator(&kettu).is_some_and(|g| g.firing)
+        generator(&kettu).is_some_and(|g| g.firing())
     });
     pick_first_rig(&mut h);
     step_until(&mut h, "pupu shown", |a| {
@@ -597,7 +598,7 @@ fn shift_esc_stops_every_rig() -> R {
     });
     arm(&mut h, &pupu);
     assert!(
-        generator(&kettu).is_some_and(|g| g.armed),
+        generator(&kettu).is_some_and(|g| g.armed()),
         "kettu still armed"
     );
     // Kettu plays out of sight: the top bar says so beside pupu's own badge.
@@ -612,8 +613,9 @@ fn shift_esc_stops_every_rig() -> R {
     settle(&mut h, 2);
     assert!(h.query_by_label(chip).is_some(), "the chip is drawn");
     h.key_press_modifiers(Modifiers::SHIFT, Key::Escape);
-    let stopped =
-        |rig: &Rig| generator(rig).is_some_and(|g| !g.armed && !g.firing && g.owner.is_none());
+    let stopped = |rig: &Rig| {
+        generator(rig).is_some_and(|g| !g.armed() && !g.firing() && g.owner().is_none())
+    };
     step_until(&mut h, "both stopped", |_| {
         stopped(&pupu) && stopped(&kettu)
     });

@@ -7,6 +7,7 @@ use super::harness::{
 use ac2_e2e::{Setup, sim_daemon};
 use ac2_proto::FrameData;
 use ac2_proto::model::MeasKind;
+use ac2_proto::samples::OneGen;
 use ac2_proto::topic::{Stream, Topic};
 use ac2_scene::theme::Theme;
 use ac2_ui::keys::CommandId;
@@ -25,7 +26,7 @@ fn windows_leave_the_stimulus_alone_and_the_stop_chord_stops_from_one() -> R {
     let level = d.st.rig.stimulus.level;
     let playing = |s: &AppState| {
         s.daemon()
-            .is_some_and(|x| x.generator.firing && x.generator.armed)
+            .is_some_and(|x| x.generator.firing() && x.generator.armed())
     };
 
     d.key("H");
@@ -75,7 +76,7 @@ fn windows_leave_the_stimulus_alone_and_the_stop_chord_stops_from_one() -> R {
     assert_eq!(d.st.overlay, Overlay::Help);
     d.until("stopped by the stop chord", |s| {
         s.daemon()
-            .is_some_and(|x| !x.generator.firing && !x.generator.armed)
+            .is_some_and(|x| !x.generator.firing() && !x.generator.armed())
     })?;
     Ok(())
 }
@@ -170,9 +171,8 @@ fn stopping_the_last_transfer_stops_the_noise_from_the_app() -> R {
     d.key("Enter");
     d.until("pink playing", |s| {
         s.daemon().is_some_and(|x| {
-            x.generator.firing
-                && x.generator.settings.as_ref().map(|g| g.signal)
-                    == Some(ac2_proto::model::Signal::Pink)
+            x.generator.firing()
+                && x.generator.settings().map(|g| g.signal) == Some(ac2_proto::model::Signal::Pink)
         })
     })?;
     // Only what this stop says.
@@ -182,7 +182,7 @@ fn stopping_the_last_transfer_stops_the_noise_from_the_app() -> R {
         s.rig.stimulus.phase == StimPhase::Idle
             && s.meas(m.id).is_some_and(|x| !x.running)
             && s.daemon().is_some_and(|x| {
-                !x.generator.firing && !x.generator.armed && x.generator.owner.is_none()
+                !x.generator.firing() && !x.generator.armed() && x.generator.owner().is_none()
             })
     })?;
     let stopped = format!(

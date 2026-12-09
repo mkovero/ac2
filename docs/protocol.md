@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 120`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 121`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -203,7 +203,7 @@ from the store.
 | `gen.settings` | `lease_token`, `settings: GeneratorSettings` | `generator` | L, armed |
 | `gen.refresh` | `lease_token` | `lease` | L |
 | `gen.release` | `lease_token` | `generator` | L |
-| `gen.stop` | — | `generator` | universal |
+| `gen.stop` | `which: GenWhich` | `generator` | universal |
 | `gen.ceiling` | `ceiling: Dbfs`, `confirm_raise: bool` | `generator` | any client |
 | `osc.target` | `base: Rev` (`rig.rev`), `addr: "ip:port" \| nil` | `ack` (`rig` event) | |
 | `osc.test` | `msg: OscMessage` | `ack` (`rig` event: the sent count) | |
@@ -321,6 +321,31 @@ Signal = {type: "white"} | {type: "pink"} | {type: "periodic_pink", period: Samp
 BandLimit { highpass: Hz | nil, lowpass: Hz | nil, order: FilterOrder }
 ```
 
+The generator state names what plays (`generator.generators`) apart from what was asked:
+
+```
+GenKey    = {type: "meas", meas: MeasId} | {type: "adhoc", lease: Rev}
+GenState  { key: GenKey, kind: GenKind, outputs: [Route], played: Played | nil,
+            armed: bool, firing: bool }
+GenKind   = {type: "live", spec: StimSpec | nil} | {type: "run", level: Dbfs}
+StimSpec  { signal: StimSignal, routes: [Route] }
+StimSignal = {type: "noise", colour: NoiseColour, band: BandLimit | nil, level: Dbfs}
+           | {type: "sine", freq: Hz, on_bin: bool, level: Dbfs}
+NoiseColour = {type: "white"} | {type: "pink"} | {type: "periodic_pink", period: Samples}
+Route     { output: u16, trim: Db }
+LeaseInfo { lease: Rev, client: ClientId, local: bool }
+GenWhich  = {type: "all"} | {type: "gens", gens: [GenKey]}
+```
+
+A `GenState` is listed only while armed or firing. Its `key` is the lease's own
+(`adhoc`, the lease's `Rev`) for everything armed under a lease, a sweep or dynamics run
+included; `meas` keys are reserved for generators a measurement owns. `kind` is `run`
+{`level`} while it plays a sweep (the run alone knows the sweep), else `live` with what
+it plays. A `Route`'s `trim` is the gain on that output relative to the level, never above
+0 dB; every route the daemon plays now is at 0 dB. `gen.stop{which: all}` stops every
+generator; `{gens}` stops only those named, so a stop naming a generator already gone
+never cuts what plays now.
+
 `level` is RMS; `band` applies to noise only;
 `outputs` are zero-based output channels; a `periodic_pink` `period` is a power of two.
 
@@ -332,7 +357,7 @@ while it fires moves it there again, in place (phase-continuous, same level, a s
 under one bin, no fade), whenever a spectrum starts, stops or changes its resolution or
 one's clock judgement changes. A spectrum whose own `stimulus` is a sine with `on_bin`
 false is not counted. Unlocked it plays `freq` and never moves. A sweep or dynamics run
-ignores the lock. While a sine fires, `Generator.played` (`Played` {`freq`: Hz played,
+ignores the lock. While a sine fires, its `GenState.played` (`Played` {`freq`: Hz played,
 `bins_of`: u32 \| nil, the FFT length whose bin it is on; nil played as typed}) says what
 plays and `Generator.bin_lock` ([`SpectrumBinLock`] {`meas`, `lock`: `BinLock`}) judges
 each running spectrum the lock holds; both are nil/empty otherwise:
@@ -362,13 +387,14 @@ of the armed or firing generator and keeps armed and firing exactly as the daemo
 daemon: a lowered max, a run that has played, a reopened stream) are `refused` with detail
 `not_armed`, so a settings change sent just after such a disarm can never arm or fire again.
 Every one refreshes the lease. Each answers with the `generator` as committed: its `rev` is
-the generator's own revision, the state rev of the last commit that changed its owner, lease,
-armed, firing, settings, played sine or bin lock (an audit or a max change alone leaves it), whoever made it — a
+the generator's own revision, the state rev of the last commit that changed its leases,
+generators, detecting or bin lock (an audit, a max change or the `limited` count alone
+leaves it), whoever made it — a
 command, a run, the daemon's own disarm, an expiry. A client takes whichever of a reply and a
-published `generator` has the higher `rev`, never comparing values. `generator.lease` names
-the lease the state belongs to: the generator `rev` its `gen.acquire` made, also the
-acquire's (and every refresh's) `lease`; `nil` without a holder, so a state of an earlier
-lease is recognisable. `gen.stop` and `gen.release` answer with the `generator` as well. Refresh at least every 0.5 s; expiry 1.5 s after
+published `generator` has the higher `rev`, never comparing values. `generator.leases`
+lists the lease held ([`LeaseInfo`]): its `lease` is the generator `rev` its `gen.acquire`
+made, also the acquire's (and every refresh's) `lease`, and keys its generator (`adhoc`),
+so a state of an earlier lease is recognisable. `gen.stop` and `gen.release` answer with the `generator` as well. Refresh at least every 0.5 s; expiry 1.5 s after
 the last refresh fades out (20 ms), disarms and clears the owner. `gen.acquire{force}`
 stops and disarms before handing over. A lease belongs to the instance holding its token,
 not to the key: an acquire by the current owner's key (a reconnect, or a second process
@@ -1626,10 +1652,10 @@ silent input). `clock` (`ClockRelation`) is `single_callback` (capture and playb
 one clock) or `unknown` (they may drift). Delays are exact on a `single_callback` clock;
 otherwise they share an
 unknown offset (the ranking is unaffected). The burst is audited in the daemon log and
-shown as generator state: as it starts a `generator` event sets `firing` with the burst as
-`settings` (pink, `level`, 100 Hz – 10 kHz fourth order, `outputs: [output]`) and
-`last_action` `loopback_burst` naming the requester; once it has played out (or the
-detection ends first) another sets `firing` false. `gen.stop` meanwhile cuts the burst with
+shown as generator state: as it starts a `generator` event sets `detecting` (the burst is
+pink, `level`, 100 Hz – 10 kHz fourth order, on `output`; it is no generator of its own and
+lists none) and `last_action` `loopback_burst` naming the requester; once it has played out
+(or the detection ends first) another sets `detecting` false. `gen.stop` meanwhile cuts the burst with
 the output's fade, and the detection is `refused`.
 
 #### Delay finder (`delay.find`, `delay.insert`)
@@ -2076,7 +2102,7 @@ anyone) is not what its maker saw, so the run is refused with `conflict` (`stale
   else the device's channel name, else `Input N`). Each trace carries its own input's mic and
   active mic curve (`mic`, `mic_curve`), as every measurement on that input does. One input's
   refused analysis fails the whole run (`msg` names the input). While it plays
-  the generator is `firing` with the sweep as its settings; once the recording is in it is
+  its generator is `firing`, of kind `run` at the sweep's level; once the recording is in it is
   disarmed (`last_action` `stop` by the daemon; the lease stays with its holder), so the next
   sweep or stimulus needs an explicit arm.
 - Progress and outcome are the `sweep` entity (§4.1), `SweepRun`: `id`, `meas`, `owner`,
@@ -2142,9 +2168,8 @@ an A/B pair plays an identical programme. The generator's level is the highest b
   without an open stream. `invalid`: not a dynamics measurement, inputs not captured,
   outputs not in the stream, a carrier the stream's rate cannot play (period below 12
   samples), `rests_from` not a dynamics trace or with another step count.
-- While it plays the generator is `firing` with `sine` {`freq`: the carrier played,
-  `on_bin`: false} at the
-  highest level as its settings, and `gen.arm`, `gen.fire` and `gen.settings` are `refused`; stop, release, lease expiry
+- While it plays its generator is `firing`, `live` with `sine` {`freq`: the carrier
+  played, `on_bin`: false} at the highest level, and `gen.arm`, `gen.fire` and `gen.settings` are `refused`; stop, release, lease expiry
   and a closed stream abort it with the ordinary fade-out. When the last rest is in, the
   generator is disarmed (as after a sweep) and one trace of `kind: dynamics` is stored, owned
   by the measurement (source `dynamics` {`meas`, `meas_name`, `run`, `number` — the
@@ -2545,11 +2570,11 @@ made no new frame since the previous `spec` frame repeats its previous value.
 
 #### Harmonics of the generator's sine (`SpecMeta.harmonics`)
 
-While the generator fires a `sine` (`Generator.firing` with `settings.signal` a sine; not a
+While the generator fires a `sine` (a `GenState` firing whose `spec.signal` is a sine; not a
 sweep, not noise), every live `spec` frame of a spectrum measurement carries
 `SpecMeta.harmonics` (`SpecHarmonics`); otherwise, for a math trace, in a captured
 frame and before the FFT that is read has a spectrum it is nil. `SpecHarmonics` {`f0`: Hz
-(the generator's frequency as played: `Generator.played`), `on_bin`: bool (`f0` is a bin centre of the FFT read, so the
+(the generator's frequency as played: its `GenState.played`), `on_bin`: bool (`f0` is a bin centre of the FFT read, so the
 window leaks nothing), `band`: `FreqRange` (the band THD and THD+N are read in: 20 Hz to
 the lower of 20 kHz and fs/2), `reading`: `HarmonicReading`, `thd_n`: `ThdnReading`}. The
 two readings stand on their own: either can be unreadable while the other reads.
@@ -2736,14 +2761,18 @@ math | eq | average | generated | sweep | dynamics}, `grid_id`, `delay`, `depth`
 and `walk`), `captured_unsettled` (captured before the walk measurement was ready),
 `superseded` (a redone or skipped point's capture: kept, out of the walk's average);
 `kind` one of
-`transfer`, `target`, `spectrum`, `rta`, `sweep`, `dynamics`), `generator` (`rev` (its own revision, above), `lease` (the lease the state belongs to, above), `owner`, `owner_local` (the owner is a client of the local pair, which has
+`transfer`, `target`, `spectrum`, `rta`, `sweep`, `dynamics`), `generator` (`rev` (its own revision, above), `leases` ([`LeaseInfo`], the lease held, above; `local`: the holder is a client of the local pair, which has
 no name of its own: show it as an app on this rig),
-`armed`, `firing`, `settings`, `played`, `bin_lock` (a firing sine's, §3.2 `GeneratorSettings`),
+`generators` ([`GenState`], each armed or firing, §3.2), `detecting` (a loopback
+detection's burst plays), `limited` (samples the open stream's output path has limited
+since it opened: a level path gone wrong, counted at the keepalive pace), `bin_lock` (a
+firing sine's, §3.2 `GeneratorSettings`),
 `ceiling`, `ceiling_not_stored` (`CeilingNotStored` \| nil:
 {`reason`: str, `restart_takes`: Dbfs \| nil}; set while `ceiling` is in force for this run
 only), `ceiling_bound`, `last_action` {`action`: acquire
 \| force \| arm \| fire \| set \| stop \| release \| expiry \| ceiling_lowered \|
-ceiling_raised \| loopback_burst, `client`, `at`}), `calibrations` (`CalEntry`:
+ceiling_raised \| loopback_burst, `client`, `gen`: GenKey \| nil (the generator acted on;
+nil for a lease, the max level or a detection), `at`}), `calibrations` (`CalEntry`:
 `key` {device, channel, mic}, `spl`: SplCal), `line_calibrations` ([LineCalEntry]), `mics`
 (`Mic`: `name`, `curves` [MicCurveRef]), `inputs` ([InputSetup], sorted by channel), `pairs`
 ([Pair], sorted by left channel), `outputs` ([OutputSetup], the
@@ -3308,7 +3337,7 @@ newest frame's age is over that, or when the daemon stopped responding.
 | `stream_gonio` | `gonio_x`, `gonio_y`: gonio_unit — every pair's 256 points in turn (n = 256 × pairs), `x = (r − l)/√2`, `y = (l + r)/√2` divided by the pair's auto gain (a mono signal is a vertical line, a left-only one leans left), one pair drawn from a random position in each of 256 bins of the frame's samples | `pairs` ([`GonioPairMeta`] {`left`, `right`, `gain_dbfs`: the auto gain, dBFS of the pair magnitude `√(l² + r²)`}) |
 | `preview_gonio` | as `stream_gonio`, for the previewed device's declared pairs | as `stream_gonio` |
 | `timing` | none | `status` (TimingStatus), `window` {capture_start, offset, psr, loopback, stimulus} |
-| `ka` | none | `rev`, `daemon_wall_ns`, `timing` (TimingState), `generator` {owner, owner_local, armed, firing}, `health` (`DaemonHealth`, below) |
+| `ka` | none | `rev`, `daemon_wall_ns`, `timing` (TimingState), `generator` {owner, owner_local, armed, firing} (the lease holder; `armed` and `firing` of any generator, `firing` also while a detection burst plays), `health` (`DaemonHealth`, below) |
 
 A loudness source's readings (BS.1770-5 / EBU Tech 3341 and 3342;
 docs/design/programme-meter.md §6.1), its column in the per-source arrays: `lufs_m` and
@@ -3615,7 +3644,7 @@ What a daemon reads of each artefact; any other version is refused:
 |---|---|
 | trace CSV (§7.1) | `v1` … `v7` |
 | session directory (§7.2) | manifest version 50 only |
-| raw capture sidecar (§7.5) | version 8 only; the protocol types it holds must still decode |
+| raw capture sidecar (§7.5) | version 9 only; the protocol types it holds must still decode |
 | SPL log (§7.4) | `v3` only |
 | band log (§7.4) | `v2` only |
 | log high-water mark (§7.4) | version 1 only; any other is a missing mark |
@@ -3910,7 +3939,7 @@ in the recording directory:
   `WAVE`, a 28-byte `JUNK` chunk, `fmt ` of 40 bytes, `fact`, `data`). Past 4 GiB the file
   becomes RF64 (EBU Tech 3306): `RIFF` → `RF64`, `JUNK` → `ds64` with the 64-bit sizes, the
   32-bit sizes 0xFFFFFFFF; the audio never moves.
-- `<name>.ac2rec.json`: the sidecar, JSON, `format: "ac2-raw-capture"`, `version: 8`
+- `<name>.ac2rec.json`: the sidecar, JSON, `format: "ac2-raw-capture"`, `version: 9`
   (another version is refused by name: not listed, not replayed, its files left as they are), `software` {`ac2`, `build`, `protocol`}, `audio`
   {`file`, `sample_rate_hz`, `channels`: [{`input` (stream channel), `remote` (`RemoteInput`
   \| nil: whose input a remote channel was), `name`, `mic`, `roles`: [{type: loopback

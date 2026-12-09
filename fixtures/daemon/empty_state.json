@@ -1,5 +1,5 @@
 {
-  "proto_version": 120,
+  "proto_version": 121,
   "value": {
     "autosave": {
       "log_failures": [],
@@ -26,19 +26,16 @@
     "delays": [],
     "dynamics": null,
     "generator": {
-      "armed": false,
       "bin_lock": [],
       "ceiling": -10.0,
       "ceiling_bound": -10.0,
       "ceiling_not_stored": null,
-      "firing": false,
+      "detecting": false,
+      "generators": [],
       "last_action": null,
-      "lease": null,
-      "owner": null,
-      "owner_local": false,
-      "played": null,
-      "rev": 0,
-      "settings": null
+      "leases": [],
+      "limited": 0,
+      "rev": 0
     },
     "inputs": [],
     "line_calibrations": [],
