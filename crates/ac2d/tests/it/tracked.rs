@@ -307,9 +307,15 @@ fn slow_a_free_running_source_is_tracked_and_its_delay_holds() {
     let st = remote(&mut p.ca);
     let input = &st.inputs[0];
     assert_eq!(input.audio, RemoteAudio::Streaming);
-    assert_eq!(input.anchor, Some(Anchor::SystemTime), "{input:?}");
+    let exact = kept.exact(&mut p.ca);
+    // A slip is the joiner taking up frames that came later than the link offset holds
+    // them for: the input is then placed by their count, no longer by system time. It
+    // takes a host that did not keep time to make one here.
+    if exact || input.slips == 0 {
+        assert_eq!(input.anchor, Some(Anchor::SystemTime), "{input:?}");
+    }
     assert_eq!(st.rigs[0].clock.tracking.map(|t| t.reacquired), Some(0));
-    if kept.exact(&mut p.ca) {
+    if exact {
         // No audio lost: the hand-over's move is the servo taking over, no slip.
         assert_eq!(input.slips, 0, "{input:?}");
         let (frames, late, spans) = &gaps;
