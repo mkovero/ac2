@@ -534,10 +534,15 @@ impl Control {
             .map(StreamEpoch)
             .ok_or_else(|| internal("the stream epoch is exhausted"))?;
 
-        // Every generator disarmed, a run in progress discarded: the measurements they
-        // played are gone. The leases stay: they say only that their clients are alive.
+        // Every generator disarmed and every lease ended, a run in progress discarded: the
+        // measurements they played are gone, and a client acquires anew for the loaded one.
         self.abort_runs(SweepFailure::Stopped, "a session was loaded");
         self.stop_all_gens(GenAction::Stop, client);
+        if !self.out.leases.is_empty() {
+            self.out.leases.clear();
+            let g = self.generator.clone();
+            self.commit_gen(g);
+        }
 
         // Out with the old; the rig meters, their jobs and logs stay.
         let old_meas: Vec<MeasId> = self
