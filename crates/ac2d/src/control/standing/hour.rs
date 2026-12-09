@@ -182,17 +182,32 @@ impl HourRow {
         } else {
             format!(", judged {}", self.judged.text())
         };
+        // Counts of nothing are left out: an hour in agreement is the common line, and it
+        // is read for what stands out.
+        let mut counts = String::new();
+        for (n, what) in [
+            (self.thin, "too thin to fit"),
+            (self.beyond, "beyond its bound"),
+            (self.unclassed, "not classed"),
+        ] {
+            if n > 0 {
+                counts.push_str(&format!(", {n} {what}"));
+            }
+        }
+        let changes = if self.changes > 0 {
+            format!(
+                "; the judge before the hold changed {} time(s)",
+                self.changes
+            )
+        } else {
+            String::new()
+        };
         format!(
-            "{} minute(s) closed at {} (bounds {}), {} too thin to fit, {} beyond its bound, \
-             {} not classed; worst own lines {lines}{judged}; the judge before the hold \
-             changed {} time(s)",
+            "{} minute(s) closed at {} (bounds {}){counts}; worst own lines \
+             {lines}{judged}{changes}",
             self.minutes,
             range(self.cross, ""),
             range(self.bound, "±"),
-            self.thin,
-            self.beyond,
-            self.unclassed,
-            self.changes,
         )
     }
 }
@@ -245,8 +260,8 @@ mod tests {
         assert_eq!(
             text,
             "3 minute(s) closed at -0.80 … +0.50 ppm (bounds ±2.00 … ±11.38 ppm), 1 too thin \
-             to fit, 0 beyond its bound, 0 not classed; worst own lines rig 0000000000000007 \
-             -1.90 ppm, judged agree 3; the judge before the hold changed 3 time(s)"
+             to fit; worst own lines rig 0000000000000007 -1.90 ppm, judged agree 3; the judge \
+             before the hold changed 3 time(s)"
         );
         // The next hour begins empty, at its first count.
         assert_eq!(row.take(s(9000)), None);
