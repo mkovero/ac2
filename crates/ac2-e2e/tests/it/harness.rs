@@ -132,12 +132,55 @@ impl Driver {
                     .map(ToString::to_string)
                     .collect();
                 wanted.sort();
-                return Err(format!(
+                // What the stimulus and every math trace stood at: a refused capture or a
+                // late frame names an operand left out, and a lost lease the tone with it.
+                let generator = self.st.daemon().map(|d| {
+                    format!(
+                        "firing {}, leases {}",
+                        d.generator.firing(),
+                        d.generator.leases.len()
+                    )
+                });
+                let math: Vec<String> = self
+                    .st
+                    .rig
+                    .data
+                    .as_ref()
+                    .map(|d| {
+                        d.latest
+                            .frames
+                            .iter()
+                            .filter_map(|(k, f)| {
+                                let m = match &f.frame.data {
+                                    FrameData::Tf(t) => t.meta.math.as_deref(),
+                                    FrameData::Spec(t) => t.meta.math.as_deref(),
+                                    FrameData::Rta(t) => t.meta.math.as_deref(),
+                                    _ => None,
+                                }?;
+                                let ops: Vec<String> = m
+                                    .operands
+                                    .iter()
+                                    .map(|o| format!("{:?} {:?}", o.operand, o.status))
+                                    .collect();
+                                Some(format!(
+                                    "{k} ({:?} old): {}",
+                                    f.received.elapsed(),
+                                    ops.join(", ")
+                                ))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let msg = format!(
                     "timed out waiting for {what}; overlay {:?}; toasts {toasts:?}; \
-                     frames held {held:?}; topics wanted {wanted:?}",
+                     frames held {held:?}; topics wanted {wanted:?}; generator {generator:?}; \
+                     math {math:?}",
                     self.st.overlay
-                )
-                .into());
+                );
+                // On stderr as well: a try that fails and passes on retry shows only what
+                // the test printed.
+                eprintln!("{msg}");
+                return Err(msg.into());
             }
             std::thread::sleep(Duration::from_millis(20));
         }
