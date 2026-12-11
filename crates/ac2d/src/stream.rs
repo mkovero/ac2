@@ -332,7 +332,8 @@ impl Runtime {
         &self.fading
     }
 
-    /// The fades on `outputs` given up on: the callback stood still past their bound. Each
+    /// The fades on `outputs` given up on: the callback stood still past their bound (its
+    /// rendered frames did not move, so no fade can end; a slow callback is never cut). Each
     /// slot fading on one of them is cut (silent at once when the callback resumes, so the
     /// outputs' next owner starts alone), and its outputs are let go and disconnected.
     pub(crate) fn cut_fading(&mut self, outputs: &[u16]) {
@@ -398,7 +399,11 @@ impl Runtime {
                         o + 1
                     );
                 }
-                self.connected = Some(chosen);
+                // Only a clean result is kept: an output with no port to connect to is tried
+                // again at the next change, once the host may have one.
+                if st.unmatched.is_empty() {
+                    self.connected = Some(chosen);
+                }
             }
             Err(e) => tracing::warn!("cannot connect the stimulus outputs: {e}"),
         }

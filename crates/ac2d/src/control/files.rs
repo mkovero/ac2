@@ -537,7 +537,7 @@ impl Control {
         // Every generator disarmed and every lease ended, a run in progress discarded: the
         // measurements they played are gone, and a client acquires anew for the loaded one.
         self.abort_runs(SweepFailure::Stopped, "a session was loaded");
-        self.stop_all_gens(GenAction::Stop, client);
+        self.stop_all_gens(GenAction::Stop, client, "a session was loaded");
         // No old generator's slot may still sound once the measurements it played are gone.
         self.await_fades();
         // Each lease ended as a release is, so the log and `last_action` say it went.

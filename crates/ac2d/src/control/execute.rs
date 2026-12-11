@@ -153,12 +153,17 @@ impl Control {
                 // cuts what plays now.
                 match which {
                     GenWhich::All => {
-                        self.refuse_waiting_arms(None, "every generator was stopped");
-                        if !self.generator_active() {
+                        // An arm waiting for a fade is a generator about to play: it is
+                        // refused by the stop like the armed ones.
+                        if !self.generator_active() && self.pending.arms.is_empty() {
                             return Ok(ReplyBody::Generator(self.store.state().generator.clone()));
                         }
                         self.abort_runs(SweepFailure::Stopped, "the stimulus was stopped");
-                        if !self.stop_all_gens(GenAction::Stop, Some(peer)) {
+                        if !self.stop_all_gens(
+                            GenAction::Stop,
+                            Some(peer),
+                            "every generator was stopped",
+                        ) {
                             let mut g = self.generator.clone();
                             self.audit(&mut g, GenAction::Stop, Some(peer), None);
                             self.commit_gen(g);

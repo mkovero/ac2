@@ -214,9 +214,15 @@ impl Control {
     }
 
     /// Every generator faded out and disarmed and the burst cut: stop-all, a session load,
-    /// a stream closed or lost. Whether any generator was armed.
-    pub(super) fn stop_all_gens(&mut self, action: GenAction, client: Option<&Peer>) -> bool {
-        self.refuse_waiting_arms(None, "every generator was stopped");
+    /// a stream closed or lost; every arm waiting for a fade refused, saying `why`. Whether any
+    /// generator was armed.
+    pub(super) fn stop_all_gens(
+        &mut self,
+        action: GenAction,
+        client: Option<&Peer>,
+        why: &str,
+    ) -> bool {
+        self.refuse_waiting_arms(None, why);
         self.cut_burst();
         if let Some(rt) = &self.stream {
             rt.gen_handle.stop_all();
