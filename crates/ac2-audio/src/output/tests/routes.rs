@@ -108,3 +108,72 @@ fn the_history_is_the_trimmed_loopback_channel() {
     );
     assert!(peak(h.iter().copied()) > 0.024);
 }
+
+#[test]
+fn routes_settle_only_once_the_fade_out_ends() {
+    let (a, b) = (Slot::new(0), Slot::new(1));
+    let (mut handle, port) = generator(3).expect("outputs");
+    handle.set_ceiling_rms(1.0).expect("ceiling");
+    handle.set_routes(a, &[Route::unity(0)]).expect("routes");
+    play(&mut handle, a, Sine::new(1000.0, RATE, 0.05));
+    let (mut r, _parts) = renderer(OutputSource::Generator(port), -6.0);
+    run_blocks(&mut r, 0, 2048);
+    assert!(handle.routes_settled(a));
+
+    // Stopped and let go: the routing waits for the fade, and says so.
+    handle.stop(a);
+    handle.set_routes(a, &[]).expect("release");
+    assert!(!handle.routes_settled(a), "nothing rendered yet");
+    run(&mut r, 2048, 256);
+    assert!(!handle.routes_settled(a), "still fading");
+    run_blocks(&mut r, 2304, 2 * FADE);
+    assert!(handle.routes_settled(a), "the fade ended");
+    // A silent slot settles at its next block.
+    handle.set_routes(b, &[Route::unity(1)]).expect("routes");
+    assert!(!handle.routes_settled(b));
+    run(&mut r, 2304 + 2 * FADE as u64, 64);
+    assert!(handle.routes_settled(b));
+}
+
+#[test]
+fn a_cut_slot_resumes_silent_and_hands_its_output_on_at_once() {
+    let (a, b) = (Slot::new(0), Slot::new(1));
+    let (mut handle, port) = generator(3).expect("outputs");
+    handle.set_ceiling_rms(1.0).expect("ceiling");
+    handle.set_routes(a, &[Route::unity(0)]).expect("routes");
+    play(&mut handle, a, Sine::new(1000.0, RATE, 0.05));
+    let (mut r, _parts) = renderer(OutputSource::Generator(port), -6.0);
+    run_blocks(&mut r, 0, 2048);
+
+    // The callback stands still: A is stopped, let go and cut; B takes output 0.
+    handle.stop(a);
+    handle.set_routes(a, &[]).expect("release");
+    handle.cut(a);
+    handle.set_routes(b, &[Route::unity(0)]).expect("take");
+    play(&mut handle, b, Sine::new(250.0, RATE, 0.02));
+    let out = run(&mut r, 2048, 256);
+    assert_eq!(handle.state(a), OutputState::Silent, "no fade tail");
+    assert!(handle.routes_settled(a));
+    // Only B's fade-in from zero: never A's 0.05 peak.
+    assert!(peak(out.iter().map(|f| f[0])) < 0.02 * 256.0 / FADE as f32 + 1e-4);
+    let out = run_blocks(&mut r, 2304, 3 * FADE);
+    let p = peak(out[2 * FADE..].iter().map(|f| f[0]));
+    assert!((p - 0.02).abs() < 0.0005, "B on 0: {p}");
+}
+
+#[test]
+fn a_cut_slot_still_fired_fades_back_in_on_its_new_routes() {
+    let (mut handle, port) = slot0(&[0, 1]);
+    play(&mut handle, S0, Sine::new(1000.0, RATE, 0.05));
+    let (mut r, _parts) = renderer(OutputSource::Generator(port), -6.0);
+    run_blocks(&mut r, 0, 2048);
+    handle
+        .set_routes(S0, &Route::unity_all(&[0]))
+        .expect("routes");
+    handle.cut(S0);
+    let out = run_blocks(&mut r, 2048, 3 * FADE);
+    assert!(out.iter().all(|f| f[1] == 0.0), "the route left at once");
+    assert!(peak(out[..64].iter().map(|f| f[0])) < 0.01, "from silence");
+    let p = peak(out[2 * FADE..].iter().map(|f| f[0]));
+    assert!((p - 0.05).abs() < 0.0005, "back on 0: {p}");
+}

@@ -9,7 +9,9 @@ use crate::backend::{
     SampleFormat, SparePort, StaticLatency,
 };
 use crate::error::{AudioError, Operation, Unsupported};
-use crate::stream::{DuplexStream, Plumbing, StreamParts};
+use crate::stream::{
+    DuplexStream, GraphPatch, PatchLink, PatchState, Plumbing, SpareLink, StreamParts,
+};
 
 use super::config::{FakeConfig, FakeConfigError, FakeDrive, FakeEndpoints, Pace};
 use super::outage::{Outage, OutageKind};
@@ -26,6 +28,44 @@ pub struct FakeBackend {
     parked: Arc<Mutex<Option<FakeDriver>>>,
     outage: Arc<Outage>,
     panel: Arc<Panel>,
+    graph: Arc<Graph>,
+}
+
+/// The simulated host graph, for a test of what the daemon connects: off until
+/// [`FakeBackend::patch_graph`], as the device's own channels need no connections.
+#[derive(Debug, Default)]
+struct Graph {
+    on: AtomicBool,
+    /// The outputs connected by the latest `connect_only`, ascending.
+    connected: Mutex<Vec<u16>>,
+}
+
+impl GraphPatch for Graph {
+    fn connect_only(&self, outputs: &[u16]) -> Result<PatchState, AudioError> {
+        let mut now = outputs.to_vec();
+        now.sort_unstable();
+        now.dedup();
+        *locked(&self.connected) = now.clone();
+        Ok(PatchState {
+            links: now
+                .into_iter()
+                .map(|o| PatchLink {
+                    output: o,
+                    from: format!("fake:out_{}", o + 1),
+                    to: format!("fake:playback_{}", o + 1),
+                })
+                .collect(),
+            unmatched: Vec::new(),
+        })
+    }
+
+    fn spare_links(&self) -> Result<Vec<SpareLink>, AudioError> {
+        Ok(Vec::new())
+    }
+
+    fn link_spares(&self, _links: &[SpareLink]) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// The simulated driver's own settings, as an ASIO driver's control panel changes them.
@@ -54,7 +94,21 @@ impl FakeBackend {
             parked: Arc::new(Mutex::new(None)),
             outage: Arc::new(Outage::new()),
             panel: Arc::new(Panel::default()),
+            graph: Arc::new(Graph::default()),
         })
+    }
+
+    /// Streams opened from now on have their outputs in a simulated host graph, as on JACK:
+    /// the stream's owner connects them ([`DuplexStream::graph_patch`]) and
+    /// [`FakeBackend::connected_outputs`] says what it connected last.
+    pub fn patch_graph(&self) {
+        self.graph.on.store(true, Ordering::Release);
+    }
+
+    /// The outputs the latest stream's owner connected in the simulated graph, ascending;
+    /// empty before any connection or without [`FakeBackend::patch_graph`].
+    pub fn connected_outputs(&self) -> Vec<u16> {
+        locked(&self.graph.connected).clone()
     }
 
     /// The driver resets itself to run at `sample_rate` and `block_frames` from now on, as
@@ -222,7 +276,11 @@ impl FakeBackend {
             // Simulated: nothing to drain in wall-clock time.
             drain: Duration::ZERO,
             guard: Box::new(()),
-            patch: None,
+            patch: self
+                .graph
+                .on
+                .load(Ordering::Acquire)
+                .then(|| Arc::clone(&self.graph) as Arc<dyn GraphPatch>),
         });
         stream.set_stamp_clock(Arc::new(sim.stamp_clock()));
         Ok((stream, FakeDriver { sim: Box::new(sim) }))
