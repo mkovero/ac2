@@ -1,7 +1,9 @@
 //! Route-set edits and claims across fades: a trim, a route removed or a route added fades
 //! the whole slot out and back in; an output a generator left stays its own until its fade
-//! has ended, so an arm by another generator waits for it and is then taken (or refused at
-//! the bound, while a detection plays, or by a stop); a session load waits for the fades;
+//! has ended, so an arm by another generator waits for it and is then taken (at the bound
+//! with no cut on a device that runs, with a cut on one that stood still) or refused (while
+//! a detection plays, by a stop, a lease end, a session load or a stream close, or as the
+//! second arm on one output); a session load waits for the fades;
 //! the graph connections follow every slot's outputs and drop one only after its fade.
 //! Against the real daemon on a fake rig whose three outputs each loop back to an input of
 //! their own, measured on the raw capture of those inputs.
@@ -17,7 +19,7 @@ use ac2_proto::model::{
     StimSpec, StreamConfig,
 };
 use ac2_proto::units::{Db, Dbfs, Hz, LeaseToken, MeasId, Seconds};
-use ac2_proto::{Command, ErrorCode, Reply, Request};
+use ac2_proto::{Command, ErrorCode, ErrorDetail, Reply, Request};
 use ac2_traces::raw::{self, WavReader};
 use ac2d::{Daemon, Handle};
 
@@ -205,6 +207,47 @@ fn reply_driving(c: &Client, d: &mut FakeDriver, id: ac2_proto::units::RequestId
     }
 }
 
+/// The reply to `id`, the device running one block every `every`: slower than the fade
+/// bound wants, yet never standing still.
+fn reply_pacing(
+    c: &Client,
+    d: &mut FakeDriver,
+    id: ac2_proto::units::RequestId,
+    every: Duration,
+) -> Reply {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(r) = c.recv(every) {
+            if r.id == id {
+                return r;
+            }
+            continue;
+        }
+        assert!(Instant::now() < deadline, "no reply to {id:?}");
+        d.run_blocks(1);
+    }
+}
+
+/// The replies to `ids` in that order, the device not run meanwhile.
+fn replies(c: &Client, ids: &[ac2_proto::units::RequestId]) -> Vec<Reply> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut got: Vec<Reply> = Vec::new();
+    while got.len() < ids.len() {
+        assert!(Instant::now() < deadline, "replies to {ids:?}: {got:?}");
+        if let Some(r) = c.recv(Duration::from_millis(5))
+            && ids.contains(&r.id)
+        {
+            got.push(r);
+        }
+    }
+    ids.iter()
+        .map(|id| {
+            let i = got.iter().position(|r| r.id == *id).unwrap();
+            got.swap_remove(i)
+        })
+        .collect()
+}
+
 /// A trim edit of a firing generator is a route-set change: the whole slot fades out to
 /// silence (its untouched output with it) and back in at the new trim; neither output
 /// ever steps.
@@ -299,7 +342,8 @@ fn a_removed_route_frees_its_output_only_after_the_fade() {
 
 /// The device stands still past the bound with an arm waiting: the old slot is cut and the
 /// arm taken; when the device runs again only the new generator sounds there (the old slot
-/// was cut, not left to finish its fade).
+/// was cut, not left to finish its fade). The cut's cost: the old generator's own output,
+/// still played, loses its signal at once and fades back in.
 #[test]
 fn a_waiting_arm_past_the_bound_is_taken_and_the_old_slot_resumes_silent() {
     let mut r = start("fades-bound", false);
@@ -334,6 +378,18 @@ fn a_waiting_arm_past_the_bound_is_taken_and_the_old_slot_resumes_silent() {
     );
     assert!(largest_step(&out1[at..]) < sine_slope(250.0, A20) * 1.05);
     assert!((peak(&out1[out1.len() - 4800..]) - A20).abs() < 0.01 * A20);
+    // Output 1 was cut with A's slot: full up to the stall, near silent the sample after,
+    // fading back in; the step is A's last sample before the stall, whatever its phase.
+    assert!(peak(&out0[at - 48..at]) > 0.9 * A20, "A on output 1 before");
+    assert!(
+        peak(&out0[at..at + 48]) < 0.06 * A20,
+        "output 1 cut at the stall"
+    );
+    let step = (out0[at - 1] - out0[at]).abs();
+    assert!(
+        (step - out0[at - 1].abs()).abs() < 0.001 * A20,
+        "output 1 stepped by A's last sample: {step}"
+    );
     // A, still firing, comes back on its own output.
     assert!((peak(&out0[out0.len() - 4800..]) - A20).abs() < 0.01 * A20);
     shutdown_driving(r.h, Some(r.d));
@@ -386,8 +442,11 @@ fn a_waiting_arm_is_refused_while_a_detection_runs() {
 }
 
 /// A session load waits for every generator's fade before the old measurements go: its
-/// reply comes only once the device has played the fade, and nothing is armed or heard
-/// after it.
+/// reply comes only once the device, running all along but slower than the bound wants,
+/// has played the whole fade (so the old slots faded rather than being cut, which only a
+/// device standing still gets), and
+/// nothing is armed or heard after it. The capture cannot show that fade: the loop reads
+/// no audio while it waits, and the stream reopens on the old one's unread blocks.
 #[test]
 fn a_session_load_waits_for_the_fades() {
     let mut r = start("fades-load", false);
@@ -396,12 +455,21 @@ fn a_session_load_waits_for_the_fades() {
     r.c.ok(arm(tok, a));
     fire(&mut r.c, tok, a);
     run(&mut r.d, 0.2);
+    let asked = end_sample(&r.d);
     let id = send(&mut r.c, Command::FileNew { discard: true });
     assert!(r.c.recv(Duration::from_millis(15)).is_none(), "waits");
-    let reply = reply_driving(&r.c, &mut r.d, id);
+    // One block every 30 ms: the fade outlasts the bound, so a load that cut at the bound
+    // would answer two blocks in.
+    let reply = reply_pacing(&r.c, &mut r.d, id, Duration::from_millis(30));
     assert!(reply.result.is_ok(), "{:?}", reply.result);
+    let played = end_sample(&r.d) - asked;
+    assert!(
+        played >= 960,
+        "answered after the fade's 960 frames: {played}"
+    );
     let g = r.c.state().generator;
     assert!(g.generators.is_empty() && g.leases.is_empty(), "{g:?}");
+
     // The reopened stream plays nothing on the outputs A played.
     let mut d = driver(&r.backend);
     let m = r.c.measurement(Command::MeasCreate {
@@ -420,6 +488,166 @@ fn a_session_load_waits_for_the_fades() {
     let (p, _) = meter.level(&mut d, 0.2);
     assert_eq!(p, f32::NEG_INFINITY, "output 2 silent after the load");
     shutdown_driving(r.h, Some(d));
+}
+
+/// The device runs, but slower than the fade bound wants: an arm still waiting at the
+/// bound is taken with no cut. The old generator's own output never steps, and the new
+/// one sounds only once the old fade has ended.
+#[test]
+fn a_waiting_arm_past_the_bound_on_a_slow_device_is_taken_with_no_cut() {
+    let mut r = start("fades-slow", false);
+    let tok = r.c.acquire();
+    let a = with_stim(&mut r.c, "A", sine(1000.0, &[(0, 0.0), (1, 0.0)]));
+    let b = with_stim(&mut r.c, "B", sine(250.0, &[(1, 0.0)]));
+    record(&mut r.c, "slow");
+    r.c.ok(arm(tok, a));
+    fire(&mut r.c, tok, a);
+    run(&mut r.d, 0.2);
+    let edit = end_sample(&r.d);
+    restim(&mut r.c, a, sine(1000.0, &[(0, 0.0)]));
+    let asked = Instant::now();
+    let id = send(&mut r.c, arm(tok, b));
+    // One block every 30 ms: the fade (960 frames, four blocks and one to take the routes)
+    // outlasts the bound of about 51 ms.
+    let reply = reply_pacing(&r.c, &mut r.d, id, Duration::from_millis(30));
+    assert!(reply.result.is_ok(), "{:?}", reply.result);
+    assert!(
+        asked.elapsed() >= Duration::from_millis(40),
+        "taken at the bound"
+    );
+    let ran = end_sample(&r.d) - edit;
+    assert!(
+        ran > 0 && ran < 960,
+        "taken with the fade under way: {ran} frames"
+    );
+    fire(&mut r.c, tok, b);
+    run(&mut r.d, 0.3);
+    r.c.ok(Command::RecStop);
+
+    let ([out0, out1, _], first) = recorded(r.rec.path(), "slow");
+    let at = (edit + u64::from(LOOP_DELAY) - first) as usize;
+    let slope = sine_slope(1000.0, A20) * 1.05;
+    assert!(largest_step(&out0) < slope, "output 1 stepped: a cut");
+    assert!(largest_step(&out1) < slope, "output 2 stepped: a cut");
+    // A faded out of output 2 before B faded in: through silence, no overlap.
+    let q = quietest_ms(&out1[at..at + 4800]);
+    assert!(q < 0.02 * A20, "output 2 through silence: {q}");
+    assert!((peak(&out1[out1.len() - 4800..]) - A20).abs() < 0.01 * A20);
+    assert!((peak(&out0[out0.len() - 4800..]) - A20).abs() < 0.01 * A20);
+    shutdown_driving(r.h, Some(r.d));
+}
+
+/// Generator A on output 2 stopped with the device standing still, so its fade has not
+/// begun: B's arm on output 2 is sent and waits. The device is never run, so the trigger
+/// that follows must come within the fade bound.
+fn a_waiting_arm(name: &str) -> (Rig, LeaseToken, ac2_proto::units::RequestId) {
+    let mut r = start(name, false);
+    let tok = r.c.acquire();
+    let a = with_stim(&mut r.c, "A", sine(1000.0, &[(1, 0.0)]));
+    let b = with_stim(&mut r.c, "B", sine(250.0, &[(1, 0.0)]));
+    r.c.ok(arm(tok, a));
+    fire(&mut r.c, tok, a);
+    run(&mut r.d, 0.1);
+    r.c.ok(Command::GenStop {
+        which: GenWhich::Gens {
+            gens: vec![GenKey::Meas { meas: a }],
+        },
+    });
+    let id = send(&mut r.c, arm(tok, b));
+    (r, tok, id)
+}
+
+/// What ends a waiting arm, sent under its lease's token.
+type Ends = fn(LeaseToken) -> Command;
+
+/// A waiting arm is refused by each of stop-all, its lease's end, a session load and the
+/// stream's close, the refusal naming which.
+#[test]
+fn a_waiting_arm_is_refused_by_what_ends_it_naming_the_cause() {
+    let cases: [(&str, Ends, &str); 4] = [
+        (
+            "fades-refuse-stop",
+            |_| Command::GenStop {
+                which: GenWhich::All,
+            },
+            "every generator was stopped",
+        ),
+        (
+            "fades-refuse-lease",
+            |t| Command::GenRelease { lease_token: t },
+            "lease ended",
+        ),
+        (
+            "fades-refuse-load",
+            |_| Command::FileNew { discard: true },
+            "a session was loaded",
+        ),
+        (
+            "fades-refuse-close",
+            |_| Command::StreamClose,
+            "the audio I/O closed",
+        ),
+    ];
+    for (name, ends, why) in cases {
+        let (mut r, tok, armed) = a_waiting_arm(name);
+        let then = send(&mut r.c, ends(tok));
+        let got = replies(&r.c, &[armed, then]);
+        let e = got[0].result.clone().unwrap_err();
+        assert_eq!(e.code, ErrorCode::Refused, "{name}");
+        assert!(e.msg.contains(why), "{name}: {e:?}");
+        assert!(got[1].result.is_ok(), "{name}: {:?}", got[1].result);
+        let g = r.c.state().generator;
+        assert!(g.generators.is_empty(), "{name}: {g:?}");
+        shutdown_driving(r.h, Some(r.d));
+    }
+}
+
+/// Two arms waiting on one output: once the fade has ended the first is taken and the
+/// second refused, the output now the first one's.
+#[test]
+fn of_two_arms_waiting_on_one_output_the_first_is_taken() {
+    let (mut r, tok, first) = a_waiting_arm("fades-two");
+    let c = with_stim(&mut r.c, "C", sine(500.0, &[(1, 0.0)]));
+    let second = send(&mut r.c, arm(tok, c));
+    let one = reply_driving(&r.c, &mut r.d, first);
+    assert!(one.result.is_ok(), "{:?}", one.result);
+    let two = reply_driving(&r.c, &mut r.d, second);
+    let e = two.result.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Refused);
+    assert!(
+        matches!(
+            e.detail,
+            Some(ErrorDetail::OutputOwned {
+                output: 1,
+                owner: GenKey::Meas { .. }
+            })
+        ),
+        "{e:?}"
+    );
+    assert!(e.msg.contains("B's generator"), "{e:?}");
+    shutdown_driving(r.h, Some(r.d));
+}
+
+/// An arm waiting for a fade is taken before a later arm of another client on the same
+/// output, even when the later one arrives first after the fade has ended.
+#[test]
+fn a_waiting_arm_is_taken_ahead_of_a_later_arm() {
+    let (mut r, _tok, waiting) = a_waiting_arm("fades-fair");
+    let mut y = Client::connect(r.h.context(), r.h.ctrl_endpoint());
+    let ytok = y.acquire();
+    let c = with_stim(&mut y, "C", sine(500.0, &[(1, 0.0)]));
+    // The fade ends on the device (four blocks, one more to take the routes), and the
+    // later arm follows at once, ahead of the loop's next look at the fades.
+    r.d.run_blocks(8);
+    let e = y.call(arm(ytok, c)).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Refused, "{e:?}");
+    assert!(
+        matches!(e.detail, Some(ErrorDetail::OutputOwned { output: 1, .. })),
+        "{e:?}"
+    );
+    let reply = reply_driving(&r.c, &mut r.d, waiting);
+    assert!(reply.result.is_ok(), "{:?}", reply.result);
+    shutdown_driving(r.h, Some(r.d));
 }
 
 /// On a backend whose outputs are graph ports the connected outputs are the loopback's and
