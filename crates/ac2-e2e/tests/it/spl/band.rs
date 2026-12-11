@@ -352,7 +352,8 @@ fn band_transfer_step(d: &mut Driver, cli: &Cli, lease: StimulusLease, meas: Mea
                 cli.block_on(l.settings(pink(-50.0)))?;
                 d.until("the meter reading the noise 30 dB down", |s| {
                     level(s).is_some_and(|l| l < foh - 25.0)
-                })?;
+                })
+                .map_err(|e| format!("{e}; the meter at {:?}, FOH {foh:?}", level(&d.st)))?;
             }
             SpanRole::Background => {
                 if let Some(l) = lease.take() {
@@ -360,7 +361,8 @@ fn band_transfer_step(d: &mut Driver, cli: &Cli, lease: StimulusLease, meas: Mea
                 }
                 d.until("the meter reading the noise off", |s| {
                     level(s).is_some_and(|l| l < foh - 45.0)
-                })?;
+                })
+                .map_err(|e| format!("{e}; the meter at {:?}, FOH {foh:?}", level(&d.st)))?;
             }
         }
         // The band filters' memory of the level before: let it ring out.
