@@ -123,7 +123,13 @@ impl Driver {
                     .rig
                     .data
                     .as_ref()
-                    .map(|d| d.latest.frames.keys().map(|k| k.to_string()).collect())
+                    .map(|d| {
+                        d.latest
+                            .frames
+                            .iter()
+                            .map(|(k, f)| format!("{k} {:?} old", f.received.elapsed()))
+                            .collect()
+                    })
                     .unwrap_or_default();
                 held.sort();
                 let mut wanted: Vec<String> = self
@@ -136,10 +142,18 @@ impl Driver {
                 // What the stimulus and every math trace stood at: a refused capture or a
                 // late frame names an operand left out, and a lost lease the tone with it.
                 let generator = self.st.daemon().map(|d| {
+                    let gens: Vec<String> = d
+                        .generator
+                        .generators
+                        .iter()
+                        .map(|g| format!("{:?} armed {} firing {}", g.key, g.armed, g.firing))
+                        .collect();
                     format!(
-                        "firing {}, leases {}",
+                        "firing {}, leases {}, rev {:?}, {gens:?}; app phase {:?}",
                         d.generator.firing(),
-                        d.generator.leases.len()
+                        d.generator.leases.len(),
+                        d.generator.rev,
+                        self.st.rig.stimulus.phase
                     )
                 });
                 let math: Vec<String> = self
