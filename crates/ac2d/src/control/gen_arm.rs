@@ -177,12 +177,15 @@ impl Control {
 
     /// `gen.arm`: `what` armed, silent, claiming its outputs; a generator of the same key
     /// fades out first, every other plays on. An arm blocked only by outputs still fading
-    /// out of another generator changes nothing and [waits](Armed::Waits) for the fade.
+    /// out of another generator changes nothing and [waits](Armed::Waits) for the fade,
+    /// unless `wait` is false: an arm whose wait reached its bound is taken on outputs still
+    /// fading, the callback keeping its slot off them until the old slot's fade has ended.
     pub(super) fn gen_arm(
         &mut self,
         client: &Peer,
         token: LeaseToken,
         what: ArmWhat,
+        wait: bool,
     ) -> Result<Armed, ProtoError> {
         let lease = self.lease_check(client, token)?;
         self.check_no_run()?;
@@ -202,7 +205,7 @@ impl Control {
         let outputs: Vec<u16> = plays.routes().iter().map(|r| r.output).collect();
         self.check_owned(key, &outputs)?;
         self.refresh_lease(lease);
-        if self.fading_claim(key, &outputs).is_some() {
+        if wait && self.fading_claim(key, &outputs).is_some() {
             return Ok(Armed::Waits {
                 key,
                 lease,

@@ -226,6 +226,13 @@ impl Control {
         let outputs: Vec<u16> = outputs.into_iter().collect();
         self.check_owned(key, &outputs)?;
         match self.fading_claim(key, &outputs) {
+            // The measurement whose generator left it was deleted meanwhile: the reply
+            // names no generator a client could no longer find.
+            Some((o, GenKey::Meas { meas })) if self.meas(meas).is_err() => Err(refused(format!(
+                "output {} is still fading out of a deleted measurement's generator: try again \
+                 in a moment",
+                o + 1
+            ))),
             Some((o, owner)) => Err(perr_detail(
                 ErrorCode::Refused,
                 format!(
@@ -259,17 +266,22 @@ impl Control {
 
     /// The first of `outputs` still fading out of a slot other than generator `key`'s own,
     /// and the generator that left it. `key`'s own slot may take back what it is fading
-    /// out of: the callback fades the whole slot back in on its routes.
+    /// out of: the callback fades the whole slot back in on its routes. Nor does an output
+    /// `key`'s slot is already routed to count: an arm taken at its wait's bound holds it,
+    /// the callback keeping the slot off it until the old fade has ended.
     pub(super) fn fading_claim(&self, key: GenKey, outputs: &[u16]) -> Option<(u16, GenKey)> {
         let rt = self.stream.as_ref()?;
         let mine = self.slot_out(key).map(|s| s.slot);
+        let held: Vec<u16> = mine.map_or_else(Vec::new, |s| {
+            rt.slot_routes(s).iter().map(|r| r.output).collect()
+        });
         rt.fading()
             .iter()
             .filter(|f| Some(f.slot) != mine)
             .find_map(|f| {
                 outputs
                     .iter()
-                    .find(|o| f.outputs.contains(o))
+                    .find(|o| f.outputs.contains(o) && !held.contains(o))
                     .map(|&o| (o, f.key))
             })
     }

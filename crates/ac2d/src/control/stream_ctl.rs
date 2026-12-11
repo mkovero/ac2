@@ -164,7 +164,7 @@ impl Control {
         self.end_recording(ac2_proto::model::RecordingEnd::StreamClosed);
         self.stop_sim(ac2_proto::model::SimCancel::StreamClosed);
         self.stop_all_jobs();
-        self.stop_all_gens(GenAction::Stop, Some(client));
+        self.stop_all_gens(GenAction::Stop, Some(client), "the audio I/O closed");
         self.rig.resume.opener = super::resume::Opener::Client;
         // A close ends the attempts to reopen a stopped stream too; an attempt still
         // running closes what it opens.

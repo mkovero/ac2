@@ -420,9 +420,11 @@ owner's measurement. An output a generator leaves (stopped, disarmed, deleted, o
 removed by an edit) stays its own until its fade-out has ended: a `gen.arm` blocked only by
 such an output gets no reply until the fade has ended, and is then taken or refused as if
 sent then (`refused` too while a `stream.detect_loopback` runs, by `gen.stop` of all, by its
-lease's end, a session load or the stream closing); with the audio standing still past a bound
-of twice the fade plus two device periods, the old slot is cut (silent when the audio resumes)
-and the arm taken; an edit or run naming it is refused with
+lease's end, a session load or the stream closing, each message naming its cause); arms
+already waiting are taken before a new one; past a bound of twice the fade plus two device
+periods the arm is taken while the old slot still fades (the new one sounds once that fade has
+ended), and only if the audio rendered nothing meanwhile is the old slot cut (silent when the
+audio resumes, every output it plays stepping); an edit or run naming it is refused with
 `output_owned`. A trim, a route removed or a route added fades the whole slot out and back in
 on the new routes. Until runs share the rig, `sweep.run` and `dynamics.run` are `refused` while
 another generator fires, and while a run plays no other generator arms, fires or changes.

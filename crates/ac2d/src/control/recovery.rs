@@ -251,7 +251,7 @@ impl Control {
     /// once. Returns whether any was emitting.
     pub(super) fn disarm_for_outage(&mut self) -> bool {
         let firing = self.generator.any_firing();
-        self.stop_all_gens(GenAction::Stop, None);
+        self.stop_all_gens(GenAction::Stop, None, "the audio I/O was lost");
         firing
     }
 

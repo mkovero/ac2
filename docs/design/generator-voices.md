@@ -59,9 +59,15 @@ first of the two steps before sound. The reservation is why an armed generator k
 until it is stopped or disarmed, including after its client has gone.
 
 An arm blocked only by a fading owner gets a **deferred reply**: the control loop goes on; when the
-fade ends the arm re-checks the claims and admission and is taken or refused. A timeout of
-twice `FADE_SECONDS`, a stop-all, the client's lease ending, a session load or a stream close answer
-it refused. A deferred arm still waiting when the stream is stalled meets the bound below.
+fade ends the arm re-checks the claims and admission and is taken or refused. Arms already waiting
+are taken before a new arm is looked at, so a later arm never takes an output ahead of them; of two
+arms waiting on one output the first is taken and the second refused `output_owned`. A stop-all, the
+client's lease ending, a session load or a stream close answer it refused, each naming its cause.
+An arm still waiting at the bound (twice `FADE_SECONDS` plus two device periods) is re-checked and
+taken: on a device that runs, however late, the callback's owner table keeps the new slot off the
+outputs until the old slot's fade has ended, so there is no overlap and no step. Only when the
+callback rendered nothing since the arm began to wait (a stalled device, on which no fade can end)
+are the old slots cut, which steps every output they play, a still-firing generator's included.
 
 **Why no summing.** Every case found so far is one signal per output: the same signal at two levels
 is one generator with trims, and several components on one output are a `tones` signal (later
@@ -77,7 +83,10 @@ old one. Stop-all fades every slot. A stream close requested while the callback 
 slot first (bounded by `FADE_SECONDS`); the hard cut is only for a stream going away with a dead
 callback.
 
-**A stalled stream** ends no fade. At the bound (session load or deferred arm) the handle first
+**A stalled stream** ends no fade. A stream is stalled when the callback's rendered-frame count has
+not moved since the wait began; a slow stream (a late callback, a fade outlasting the bound) is not,
+and its slots are never cut: the arm is taken and the fade finishes. At the bound (session load or
+deferred arm) on a stalled stream the handle first
 makes the old slots unable to sound again: it moves their stop epochs and sets their cut, so a
 callback that resumes renders zeros for them (a click on resume is acceptable: the device stood
 still). Only then does the handle's own owner table free their outputs; the daemon's timer never
@@ -374,9 +383,10 @@ without making a measurement. The trim syntax is parsed in the CLI (`@-22db`, un
   gate trip during a run aborting it (recorder detached, generator armed); a loopback-referenced run
   without the loopback output refused at arm and fire; an arm with no routes refused; release and
   key revoke fading like a vanish; a tripped slot silent after a refresh and playing on a new fire;
-  a deferred arm taken after the fade (re-checked), refused on timeout with the stream stalled, and
-  refused by stop-all, lease end, session load and stream close, the control loop answering
-  meanwhile; a session load waiting for fades; a stalled stream past the bound, a new arm on the
+  a deferred arm taken after the fade (re-checked), taken at the bound on a slow device with no cut
+  and no step, taken ahead of a later arm, and refused by stop-all, lease end, session load and
+  stream close, the control loop answering meanwhile; two arms waiting on one output (the second
+  `output_owned`); a session load waiting for fades; a stalled stream past the bound, a new arm on the
   same output, the callback resuming → only the new slot's samples; stream close and stop-all fading
   every slot; an ad-hoc generator disarmed at its lease's end; stop-all and the detecting lease's
   end cutting the burst; a restart edit of a tripped slot not re-firing; a trim edit fading the

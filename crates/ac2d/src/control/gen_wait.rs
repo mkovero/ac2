@@ -5,10 +5,11 @@
 //! A slot's outputs stay its own until the callback has taken its new routes, which it does
 //! only once the slot is silent (`crate::stream::Fading`). Each wait is bounded: twice the
 //! fade, plus two device periods, since the callback reports a slot's state once per block.
-//! A callback that stands still past the bound ends no fade; the slots waited on are then
-//! cut, so they resume silent, and the outputs go on alone to their next owner: the arm is
-//! taken then.
-
+//! An arm still waiting at the bound is taken: the callback's owner table keeps its slot
+//! off the outputs until the old slot's fade has ended, so a slow device costs no overlap
+//! and no step. Only a callback that rendered nothing since the wait began (a stalled
+//! device, on which no fade can end) has the slots waited on cut, so they resume silent and
+//! the outputs go on alone to their next owner; the cut steps every output of those slots.
 use std::time::{Duration, Instant};
 
 use ac2_proto::model::{ArmWhat, GenKey};
@@ -33,8 +34,11 @@ pub(super) struct WaitingArm {
     pub(super) key: GenKey,
     pub(super) lease: Rev,
     pub(super) outputs: Vec<u16>,
-    /// It is refused if its outputs are still fading then.
+    /// Its bound: it is taken then, its outputs fading or not.
     pub(super) until: Instant,
+    /// The frames the callback had rendered when it began to wait: the same at the bound
+    /// means the device stood still all along.
+    pub(super) frames: u64,
 }
 
 impl Control {
@@ -46,8 +50,11 @@ impl Control {
         what: ArmWhat,
         now: Instant,
     ) {
+        // Arms already waiting go first: an output whose fade has just ended is theirs, not
+        // this one's, which would otherwise settle it and take it ahead of them.
+        self.fades_tick(now);
         self.check_muted();
-        match self.gen_arm(&reply.client, token, what.clone()) {
+        match self.gen_arm(&reply.client, token, what.clone(), true) {
             Ok(Armed::Now(body)) => {
                 self.answer(&reply.route, &reply.client, reply.id, Ok(*body), now)
             }
@@ -56,10 +63,9 @@ impl Control {
                 lease,
                 outputs,
             }) => {
-                let bound = self
-                    .stream
-                    .as_ref()
-                    .map_or(Duration::ZERO, crate::stream::Runtime::fade_bound);
+                let (bound, frames) = self.stream.as_ref().map_or((Duration::ZERO, 0), |rt| {
+                    (rt.fade_bound(), rt.gen_handle.frames_rendered())
+                });
                 self.pending.arms.push(WaitingArm {
                     reply,
                     token,
@@ -68,14 +74,15 @@ impl Control {
                     lease,
                     outputs,
                     until: now + bound,
+                    frames,
                 });
             }
             Err(e) => self.answer(&reply.route, &reply.client, reply.id, Err(e), now),
         }
     }
 
-    /// Lets go of the outputs whose fades ended, and takes or refuses every waiting arm
-    /// whose outputs are free or whose bound passed (their old slots cut).
+    /// Lets go of the outputs whose fades ended, and takes every waiting arm whose outputs
+    /// are free or whose bound passed (refused if it can no longer be armed).
     pub(super) fn fades_tick(&mut self, now: Instant) {
         if let Some(rt) = self.stream.as_mut() {
             rt.settle();
@@ -84,17 +91,10 @@ impl Control {
             return;
         }
         for a in std::mem::take(&mut self.pending.arms) {
-            if self.fading_claim(a.key, &a.outputs).is_some() {
-                if now < a.until {
-                    self.pending.arms.push(a);
-                    continue;
-                }
-                // The audio stands still: the slots waited on are cut, so they resume
-                // silent, and the arm is taken on outputs nothing else can sound on. A
-                // device that stalls never keeps the operator from arming.
-                if let Some(rt) = self.stream.as_mut() {
-                    rt.cut_fading(&a.outputs);
-                }
+            let fading = self.fading_claim(a.key, &a.outputs).is_some();
+            if fading && now < a.until {
+                self.pending.arms.push(a);
+                continue;
             }
             // Taken now: as a fire, never while a detection's burst plays, which the arm
             // would otherwise cut long after it was sent.
@@ -108,9 +108,14 @@ impl Control {
                     .still_operator(&a.reply.client, "gen.arm")
                     .and_then(|()| {
                         self.check_muted();
-                        self.gen_arm(&a.reply.client, a.token, a.what.clone())
+                        self.gen_arm(&a.reply.client, a.token, a.what.clone(), !fading)
                     }) {
-                    Ok(Armed::Now(body)) => Ok(*body),
+                    Ok(Armed::Now(body)) => {
+                        if fading {
+                            self.cut_if_stalled(&a);
+                        }
+                        Ok(*body)
+                    }
                     // Another generator let go of an output meanwhile: on waiting, within
                     // the same bound.
                     Ok(Armed::Waits {
@@ -130,6 +135,19 @@ impl Control {
                 }
             };
             self.answer_arm(a, r, now);
+        }
+    }
+
+    /// Arm `a`, taken at its bound on outputs still fading: the slots it waited on cut if
+    /// the callback rendered nothing since `a` began to wait. A stalled device never keeps
+    /// the operator from arming, and its old slots must not finish their fades over the new
+    /// generator's start when it resumes; a device that runs, however late, finishes them.
+    fn cut_if_stalled(&mut self, a: &WaitingArm) {
+        let Some(rt) = self.stream.as_mut() else {
+            return;
+        };
+        if rt.gen_handle.frames_rendered() == a.frames {
+            rt.cut_fading(&a.outputs);
         }
     }
 
@@ -168,19 +186,24 @@ impl Control {
 
     /// Waits for every slot's fade-out to end, at most the bound, before what follows (a
     /// session load) takes the measurements their generators played: no slot of an old
-    /// generator still sounds when the new ones exist. Slots past the bound are cut.
+    /// generator still sounds when the new ones exist. Past the bound the slots are cut if
+    /// the callback rendered nothing meanwhile; a device that runs finishes their fades.
     pub(super) fn await_fades(&mut self) {
         let blocked = Instant::now();
         let Some(rt) = self.stream.as_mut() else {
             return;
         };
         let until = blocked + rt.fade_bound();
+        let frames = rt.gen_handle.frames_rendered();
         loop {
             rt.settle();
             if rt.fading().is_empty() {
                 break;
             }
             if Instant::now() >= until {
+                if rt.gen_handle.frames_rendered() != frames {
+                    break;
+                }
                 let all: Vec<u16> = rt
                     .fading()
                     .iter()
