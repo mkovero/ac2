@@ -30,7 +30,7 @@ struct RunOf {
 /// How a `gen.arm` went.
 pub(super) enum Armed {
     /// Armed: the reply.
-    Now(ReplyBody),
+    Now(Box<ReplyBody>),
     /// Generator `key` would play on `outputs`, some still fading out of another
     /// generator: nothing changed but lease `lease`'s deadline, and the arm is tried again
     /// once the fade has ended.
@@ -232,7 +232,7 @@ impl Control {
         g.remove(key);
         g.voices.push(Voice::armed(key, plays));
         self.audit(&mut g, GenAction::Arm, Some(client), Some(key));
-        self.commit_generator(g).map(Armed::Now)
+        self.commit_generator(g).map(|b| Armed::Now(Box::new(b)))
     }
 
     /// `gen.fire`: the armed live generator `key` played as it was armed, under the gate of
