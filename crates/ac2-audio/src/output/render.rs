@@ -370,6 +370,13 @@ impl OutputRenderer {
                 now_ns,
                 deadline_ns: ss.deadline_ns.load(Ordering::Acquire),
             };
+            if ss.cut.swap(false, Ordering::AcqRel) {
+                // The control side gave up waiting for this slot's fade (the callback stood
+                // still past its bound) and handed its outputs on: whatever it played before
+                // never sounds again, so it resumes silent rather than finishing its fade
+                // over the next owner's start.
+                slot.env_pos = 0;
+            }
             slot.source_waiting = slot.service_source_queue();
             slot.retire_stopped(clock);
             slot.route_waiting =

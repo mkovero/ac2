@@ -112,6 +112,9 @@ pub(crate) struct SlotShared {
     /// side.
     pub(crate) dropped: AtomicU64,
     pub(crate) gain_bits: AtomicU32,
+    /// Silence the slot from the next block on, with no fade: set by the control side only
+    /// for a slot whose callback stood still past its fade's bound, taken by the callback.
+    pub(crate) cut: AtomicBool,
     state: AtomicU8,
 }
 
@@ -123,6 +126,7 @@ impl Default for SlotShared {
             tripped: AtomicBool::new(false),
             dropped: AtomicU64::new(0),
             gain_bits: AtomicU32::new(Gain::UNITY.to_bits()),
+            cut: AtomicBool::new(false),
             state: AtomicU8::new(OutputState::Silent.to_u8()),
         }
     }

@@ -464,6 +464,29 @@ impl GeneratorHandle {
         Ok(())
     }
 
+    /// Whether the callback has taken every routing change queued on `slot`: the routes
+    /// last set are the ones in force, so an output they left carries nothing of this slot
+    /// any more. A change waits for the slot's fade-out, so this turns true only once the
+    /// fade has ended (or at once for a silent slot), and never while the callback stands
+    /// still.
+    pub fn routes_settled(&self, slot: Slot) -> bool {
+        self.slots
+            .get(usize::from(slot.0))
+            .is_none_or(|c| c.route_changes.slots() == ROUTE_QUEUE)
+    }
+
+    /// Silences `slot` from the callback's next block on with no fade, for a slot whose
+    /// fade the control side waited for past its bound with the callback standing still:
+    /// when the callback resumes, the slot writes zeros at once (a click on resume is the
+    /// price of a device that stood still) and its queued routing takes effect, so the
+    /// outputs it left go to their next owner without its old signal. Stop the slot first
+    /// when it is to stay silent; a slot still fired fades back in on its routes.
+    pub fn cut(&self, slot: Slot) {
+        if let Some(ss) = self.shared.slot(slot) {
+            ss.cut.store(true, Ordering::Release);
+        }
+    }
+
     /// The routes last set on `slot`; empty for a slot the generator does not have.
     pub fn routes(&self, slot: Slot) -> &[Route] {
         self.slots
