@@ -415,6 +415,13 @@ impl GeneratorHandle {
         self.shared.stats().limited_samples
     }
 
+    /// Frames the callback has rendered since the stream opened: unchanged between two
+    /// reads only if the callback stood still in between, which tells a stalled device
+    /// from a slow one (a fade outlasting its bound on a device that still runs).
+    pub fn frames_rendered(&self) -> u64 {
+        self.shared.frames_rendered.load(Ordering::Relaxed)
+    }
+
     /// Whether `slot`'s gate passed while it sounded since the last call: the callback
     /// faded it out and retired its source.
     pub fn take_tripped(&self, slot: Slot) -> bool {
@@ -476,7 +483,8 @@ impl GeneratorHandle {
     }
 
     /// Silences `slot` from the callback's next block on with no fade, for a slot whose
-    /// fade the control side waited for past its bound with the callback standing still:
+    /// fade the control side waited for past its bound with the callback standing still
+    /// ([`Self::frames_rendered`] unchanged):
     /// when the callback resumes, the slot writes zeros at once (a click on resume is the
     /// price of a device that stood still) and its queued routing takes effect, so the
     /// outputs it left go to their next owner without its old signal. Stop the slot first
