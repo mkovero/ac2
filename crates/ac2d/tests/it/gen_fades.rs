@@ -322,17 +322,26 @@ fn a_removed_route_frees_its_output_only_after_the_fade() {
     let at = (edit + u64::from(LOOP_DELAY) - first) as usize;
     let b_at = (fired + u64::from(LOOP_DELAY) - first) as usize;
     assert!(
-        largest_step(&out1[..b_at]) < sine_slope(1000.0, A20) * 1.05,
+        largest_step(&out1[..at + 960]) < sine_slope(1000.0, A20) * 1.05,
         "A left output 2 without a step"
     );
-    // A's fade starts at the edit's block and lasts 960 frames; B is fired only after.
-    assert!(b_at > at + 960, "B taken before A's fade could end");
+    // A's fade starts at the edit's block and lasts 960 frames. B may be taken before it
+    // ends (a device slower than the bound), but the callback keeps it off output 2 until
+    // then: on the capture, nothing between A's end and B's fire, and around A's end only
+    // A's last thirty frames and B's first (both fades are linear, 1/960 a frame). B
+    // sounding during A's fade would stand there at half its level or more.
+    let silent_until = b_at.max(at + 960);
     assert!(
-        peak(&out1[at + 960..b_at]) == 0.0,
+        peak(&out1[at + 960..silent_until]) == 0.0,
         "A gone from output 2 before B was taken"
     );
+    let seam = peak(&out1[at + 930..at + 990]);
     assert!(
-        largest_step(&out1[b_at..]) < sine_slope(250.0, A20) * 1.05,
+        seam < 0.04 * A20,
+        "B on output 2 before A's fade ended: {seam}"
+    );
+    assert!(
+        largest_step(&out1[at + 960..]) < sine_slope(250.0, A20) * 1.05,
         "B starts with a fade"
     );
     assert!((peak(&out1[out1.len() - 4800..]) - A20).abs() < 0.01 * A20);
@@ -491,7 +500,7 @@ fn a_session_load_waits_for_the_fades() {
 }
 
 /// The device runs, but slower than the fade bound wants: an arm still waiting at the
-/// bound is taken with no cut. The old generator's own output never steps, and the new
+/// bound is taken with no cut (taken with fewer than the fade's frames rendered). The old generator's own output never steps, and the new
 /// one sounds only once the old fade has ended.
 #[test]
 fn a_waiting_arm_past_the_bound_on_a_slow_device_is_taken_with_no_cut() {
@@ -507,9 +516,10 @@ fn a_waiting_arm_past_the_bound_on_a_slow_device_is_taken_with_no_cut() {
     restim(&mut r.c, a, sine(1000.0, &[(0, 0.0)]));
     let asked = Instant::now();
     let id = send(&mut r.c, arm(tok, b));
-    // One block every 30 ms: the fade (960 frames, four blocks and one to take the routes)
-    // outlasts the bound of about 51 ms.
-    let reply = reply_pacing(&r.c, &mut r.d, id, Duration::from_millis(30));
+    // One block every 25 ms: at the bound of about 51 ms the device has run (one or two
+    // blocks, so it did not stall), and the fade (960 frames, four blocks and one to take
+    // the routes) is still under way.
+    let reply = reply_pacing(&r.c, &mut r.d, id, Duration::from_millis(25));
     assert!(reply.result.is_ok(), "{:?}", reply.result);
     assert!(
         asked.elapsed() >= Duration::from_millis(40),
