@@ -286,6 +286,17 @@ impl Control {
                 }
                 Err(e) => Err(e),
             },
+            // An arm whose outputs are still fading out of another generator waits for the
+            // fade; other clients are served meanwhile.
+            Command::GenArm(ac2_proto::GenArmArgs { lease_token, what }) => {
+                let reply = PendingReply {
+                    route: route.clone(),
+                    client,
+                    id: req.id,
+                };
+                self.arm_or_wait(reply, lease_token, what, now);
+                return;
+            }
             // Session file work runs on a worker; the reply follows its result.
             cmd if cmd.is_file_operation() => {
                 match self.start_file_job(route, &client, req.id, cmd, role) {

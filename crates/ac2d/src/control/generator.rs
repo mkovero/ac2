@@ -215,14 +215,33 @@ impl Control {
         }
     }
 
-    /// Generator `key` may play on `outputs`: none of them is owned by another generator.
-    /// Outputs are owned, never summed.
+    /// Generator `key` may play on `outputs`: none of them is owned by another generator,
+    /// nor still fading out of one (a slot's outputs stay its own until its fade has
+    /// ended). Outputs are owned, never summed.
     pub(super) fn check_claims(
         &self,
         key: GenKey,
         outputs: impl IntoIterator<Item = u16>,
     ) -> Result<(), ProtoError> {
-        for o in outputs {
+        let outputs: Vec<u16> = outputs.into_iter().collect();
+        self.check_owned(key, &outputs)?;
+        match self.fading_claim(key, &outputs) {
+            Some((o, owner)) => Err(perr_detail(
+                ErrorCode::Refused,
+                format!(
+                    "output {} is still fading out of {}: try again in a moment",
+                    o + 1,
+                    self.gen_name(owner)
+                ),
+                ErrorDetail::OutputOwned { output: o, owner },
+            )),
+            None => Ok(()),
+        }
+    }
+
+    /// None of `outputs` is owned by a generator armed other than `key`.
+    pub(super) fn check_owned(&self, key: GenKey, outputs: &[u16]) -> Result<(), ProtoError> {
+        for &o in outputs {
             if let Some(owner) = self.generator.owner_of(o, key) {
                 return Err(perr_detail(
                     ErrorCode::Refused,
@@ -236,6 +255,23 @@ impl Control {
             }
         }
         Ok(())
+    }
+
+    /// The first of `outputs` still fading out of a slot other than generator `key`'s own,
+    /// and the generator that left it. `key`'s own slot may take back what it is fading
+    /// out of: the callback fades the whole slot back in on its routes.
+    pub(super) fn fading_claim(&self, key: GenKey, outputs: &[u16]) -> Option<(u16, GenKey)> {
+        let rt = self.stream.as_ref()?;
+        let mine = self.slot_out(key).map(|s| s.slot);
+        rt.fading()
+            .iter()
+            .filter(|f| Some(f.slot) != mine)
+            .find_map(|f| {
+                outputs
+                    .iter()
+                    .find(|o| f.outputs.contains(o))
+                    .map(|&o| (o, f.key))
+            })
     }
 
     /// A generator as an operator knows it: by its measurement's name.

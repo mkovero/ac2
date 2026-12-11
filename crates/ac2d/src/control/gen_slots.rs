@@ -92,7 +92,12 @@ impl Control {
             .stream
             .as_ref()
             .ok_or_else(|| refused("no open stream to play into"))?;
-        let held = |i: u16| self.out.slots.iter().any(|s| s.slot.index() == i);
+        // A slot still fading out of the outputs it left is held too, until its fade has
+        // ended: one fading slot per output it left at most, so a free slot remains.
+        let held = |i: u16| {
+            self.out.slots.iter().any(|s| s.slot.index() == i)
+                || rt.fading().iter().any(|f| f.slot.index() == i)
+        };
         let free: Vec<Slot> = (0..rt.output_channels)
             .filter(|&i| !held(i))
             .map(Slot::new)
@@ -119,7 +124,7 @@ impl Control {
     pub(super) fn route(&mut self, key: GenKey, routes: &[Route]) -> Result<(), ProtoError> {
         let slot = self.slot_for(key)?;
         match self.stream.as_mut() {
-            Some(rt) => rt.set_routes(slot, routes),
+            Some(rt) => rt.set_routes(key, slot, routes),
             None => Err(refused("no open stream to play into")),
         }
     }
@@ -147,8 +152,8 @@ impl Control {
         }
     }
 
-    /// Generator `key`'s slot faded out and let go: its outputs are free for another
-    /// generator once the fade has ended.
+    /// Generator `key`'s slot faded out and let go: its outputs stay claimed for it until
+    /// the fade has ended, and are free for another generator then.
     pub(super) fn release_slot(&mut self, key: GenKey) {
         self.silence(key);
         let Some(i) = self.slot_index(key) else {
@@ -156,7 +161,7 @@ impl Control {
         };
         let slot = self.out.slots[i].slot;
         if let Some(rt) = self.stream.as_mut()
-            && let Err(e) = rt.set_routes(slot, &[])
+            && let Err(e) = rt.set_routes(key, slot, &[])
         {
             // Kept, so the slot table never says free what the output path still routes:
             // the next generator takes another slot, and this one is let go again with the
@@ -211,6 +216,7 @@ impl Control {
     /// Every generator faded out and disarmed and the burst cut: stop-all, a session load,
     /// a stream closed or lost. Whether any generator was armed.
     pub(super) fn stop_all_gens(&mut self, action: GenAction, client: Option<&Peer>) -> bool {
+        self.refuse_waiting_arms(None, "every generator was stopped");
         self.cut_burst();
         if let Some(rt) = &self.stream {
             rt.gen_handle.stop_all();

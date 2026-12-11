@@ -416,8 +416,14 @@ Generators play side by side: one per measurement (`meas`) and one ad-hoc per le
 generator's outputs until it is stopped or disarmed, and a `gen.arm`, `gen.settings`,
 `meas.update`, `sweep.run` or `dynamics.run` naming an output another generator owns is
 `refused` with detail `output_owned` {`output`, `owner`: GenKey}, its message naming the
-owner's measurement. A stopped generator's outputs are free for another once its fade-out
-has ended. Until runs share the rig, `sweep.run` and `dynamics.run` are `refused` while
+owner's measurement. An output a generator leaves (stopped, disarmed, deleted, or a route
+removed by an edit) stays its own until its fade-out has ended: a `gen.arm` blocked only by
+such an output gets no reply until the fade has ended, and is then taken or refused as if
+sent then (`refused` too while a `stream.detect_loopback` runs, at a bound of twice the fade
+plus two device periods with the audio standing still, by `gen.stop` of all, by its lease's
+end, a session load or the stream closing); an edit or run naming it is refused with
+`output_owned`. A trim, a route removed or a route added fades the whole slot out and back in
+on the new routes. Until runs share the rig, `sweep.run` and `dynamics.run` are `refused` while
 another generator fires, and while a run plays no other generator arms, fires or changes.
 The spectra read a sine as the tone (§3.2 harmonics, the bin lock) only while exactly one
 sine fires; every generator's start and stop is an edge to every transfer.

@@ -6,7 +6,7 @@ use ac2_proto::{
     SimRunArgs, WalkCaptureArgs, WalkDeleteArgs, WalkGotoArgs, WalkRedoArgs, WalkSkipArgs,
     WalkSwapArgs,
 };
-use ac2_proto::{GenArmArgs, GenCeilingArgs, GenSettingsArgs};
+use ac2_proto::{GenCeilingArgs, GenSettingsArgs};
 
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
@@ -82,9 +82,9 @@ impl Control {
             Command::StreamStatus => Ok(ReplyBody::Stream(self.store.state().stream.clone())),
 
             Command::GenAcquire => self.gen_acquire(peer),
-            Command::GenArm(GenArmArgs { lease_token, what }) => {
-                self.gen_arm(peer, lease_token, what)
-            }
+            Command::GenArm(_) => Err(internal(
+                "gen.arm is answered by the request path, which lets it wait for a fade",
+            )),
             Command::GenFire { lease_token, r#gen } => self.gen_fire(peer, lease_token, r#gen),
             Command::GenSettings(GenSettingsArgs {
                 lease_token,
@@ -153,6 +153,7 @@ impl Control {
                 // cuts what plays now.
                 match which {
                     GenWhich::All => {
+                        self.refuse_waiting_arms(None, "every generator was stopped");
                         if !self.generator_active() {
                             return Ok(ReplyBody::Generator(self.store.state().generator.clone()));
                         }
