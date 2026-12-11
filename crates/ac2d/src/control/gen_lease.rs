@@ -162,6 +162,7 @@ impl Control {
         };
         let lease = self.out.leases.remove(i);
         tracing::warn!("stimulus lease of {} {why}", describe(&lease.owner));
+        self.refuse_waiting_arms(Some(id), "its client's lease ended");
         if self
             .pending
             .detecting
@@ -212,11 +213,14 @@ impl Control {
     /// Drains what the output path did on its own before a command acts: a slot whose gate
     /// passed faded out and latched silent (its lease ends, as an expiry), and a fire the
     /// path dropped (a stop overtook it, or its source never arrived) never started, so
-    /// the state never says firing while the output is silent.
+    /// the state never says firing while the output is silent. Outputs whose fade ended
+    /// are let go first, so a claim is checked against the fades as they stand.
     pub(super) fn check_muted(&mut self) {
-        let Some(rt) = self.stream.as_ref() else {
+        let Some(rt) = self.stream.as_mut() else {
             return;
         };
+        rt.settle();
+        let rt = &*rt;
         let mut tripped = Vec::new();
         let mut dropped = Vec::new();
         for i in 0..rt.output_channels {

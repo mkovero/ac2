@@ -10,7 +10,7 @@ use ac2_audio::{
 use ac2_proto::ErrorCode;
 use ac2_proto::ProtoError;
 use ac2_proto::model::{
-    OpenStream, REMOTE_BASE, RemoteInput, Route as GenRoute, StreamConfig, remote_slot,
+    GenKey, OpenStream, REMOTE_BASE, RemoteInput, Route as GenRoute, StreamConfig, remote_slot,
 };
 use ac2_proto::units::{StreamEpoch, WallNs};
 
@@ -18,6 +18,14 @@ use crate::control::ControlMsg;
 use crate::conv;
 use crate::fanout::Fanout;
 use crate::util::{internal, invalid, perr, wall_ns};
+
+/// Outputs generator `key`'s slot left while it may still be fading out on them.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Fading {
+    pub(crate) key: GenKey,
+    pub(crate) slot: Slot,
+    pub(crate) outputs: Vec<u16>,
+}
 
 /// A running stream.
 pub(crate) struct Runtime {
@@ -31,9 +39,15 @@ pub(crate) struct Runtime {
     pub(crate) output_channels: u16,
     /// Output channels each generator slot is routed to, with their trims, by slot.
     routes: Vec<Vec<GenRoute>>,
+    /// Outputs a slot left that may still carry its fade-out: each stays claimed for the
+    /// generator that left it, and connected, until the callback has taken the slot's new
+    /// routes, which it does only once the fade has ended.
+    fading: Vec<Fading>,
     pub(crate) gen_handle: GeneratorHandle,
     /// Connections of the stream's outputs to the device's physical outputs (JACK).
     patch: Option<Arc<dyn GraphPatch>>,
+    /// The outputs last connected through `patch`.
+    connected: Option<Vec<u16>>,
     pub(crate) history: Option<HistoryReader>,
     pub(crate) fanout: Fanout,
     /// The stream's callback load and xruns, for the health meter.
@@ -236,15 +250,17 @@ impl Runtime {
         let marks = marks.filter(|_| lossless);
         let fanout = Fanout::spawn(stream, epoch, to_control, fps, lossless, marks)
             .map_err(|e| internal(format!("cannot start fan-out: {e}")))?;
-        let rt = Self {
+        let mut rt = Self {
             epoch,
             open,
             sample_rate: n.sample_rate,
             input_map: local_inputs(cfg),
             output_channels: cfg.output_channels,
             routes: vec![Vec::new(); usize::from(cfg.output_channels)],
+            fading: Vec::new(),
             gen_handle,
             patch,
+            connected: None,
             history,
             fanout,
             health,
@@ -254,21 +270,90 @@ impl Runtime {
         Ok(rt)
     }
 
-    /// Routes generator slot `slot` to `routes` on the running stream (it fades through
-    /// silence if audible) and connects the outputs that now carry a stimulus.
-    pub(crate) fn set_routes(&mut self, slot: Slot, routes: &[GenRoute]) -> Result<(), ProtoError> {
+    /// Routes generator `key`'s slot `slot` to `routes` on the running stream (the whole
+    /// slot fades out and back in if audible, so a trim or an output never steps) and
+    /// connects the outputs that now carry a stimulus. The outputs it leaves stay claimed
+    /// for `key` and connected until the fade has ended ([`Self::settle`]).
+    pub(crate) fn set_routes(
+        &mut self,
+        key: GenKey,
+        slot: Slot,
+        routes: &[GenRoute],
+    ) -> Result<(), ProtoError> {
         let i = usize::from(slot.index());
-        if self.routes.get(i).is_some_and(|r| r == routes) {
+        let Some(old) = self.routes.get(i) else {
+            return Err(internal(format!("no generator slot {}", slot.index())));
+        };
+        if old == routes {
             return Ok(());
         }
+        let left: Vec<u16> = old
+            .iter()
+            .map(|r| r.output)
+            .filter(|o| !routes.iter().any(|r| r.output == *o))
+            .collect();
         self.gen_handle
             .set_routes(slot, &audio_routes(routes)?)
             .map_err(|e| internal(e.to_string()))?;
-        if let Some(r) = self.routes.get_mut(i) {
-            *r = routes.to_vec();
+        self.routes[i] = routes.to_vec();
+        if !left.is_empty() {
+            self.fading.push(Fading {
+                key,
+                slot,
+                outputs: left,
+            });
         }
         self.connect_outputs();
         Ok(())
+    }
+
+    /// Lets go of the outputs whose fade has ended (their slot's routes are in force on the
+    /// callback) and disconnects them; whether any was let go.
+    pub(crate) fn settle(&mut self) -> bool {
+        let h = &self.gen_handle;
+        let n = self.fading.len();
+        self.fading.retain(|f| !h.routes_settled(f.slot));
+        let ended = self.fading.len() != n;
+        if ended {
+            self.connect_outputs();
+        }
+        ended
+    }
+
+    /// How long a wait for a slot's fade may last: twice the fade, and two device periods
+    /// more, since the callback reports a slot's state only once per block.
+    pub(crate) fn fade_bound(&self) -> std::time::Duration {
+        let period = f64::from(self.open.buffer_frames) / f64::from(self.sample_rate.max(1));
+        std::time::Duration::from_secs_f64(2.0 * (ac2_audio::FADE_SECONDS + period))
+    }
+
+    /// The outputs still fading out of a slot.
+    pub(crate) fn fading(&self) -> &[Fading] {
+        &self.fading
+    }
+
+    /// The fades on `outputs` given up on: the callback stood still past their bound. Each
+    /// slot fading on one of them is cut (silent at once when the callback resumes, so the
+    /// outputs' next owner starts alone), and its outputs are let go and disconnected.
+    pub(crate) fn cut_fading(&mut self, outputs: &[u16]) {
+        let slots: Vec<Slot> = self
+            .fading
+            .iter()
+            .filter(|f| f.outputs.iter().any(|o| outputs.contains(o)))
+            .map(|f| f.slot)
+            .collect();
+        if slots.is_empty() {
+            return;
+        }
+        for s in &slots {
+            tracing::warn!(
+                "generator slot {} did not fade out in time: cut, its outputs handed on",
+                s.index()
+            );
+            self.gen_handle.cut(*s);
+        }
+        self.fading.retain(|f| !slots.contains(&f.slot));
+        self.connect_outputs();
     }
 
     /// The routes generator slot `slot` was last given.
@@ -279,21 +364,29 @@ impl Runtime {
             .unwrap_or_default()
     }
 
-    /// Outputs the operator chose to carry the stimulus: the generator's routes and the
-    /// loopback output of the stream. On a backend whose outputs are graph ports (JACK)
-    /// these, and only these, are connected to the physical playback ports of the same
-    /// number; connections the daemon made for outputs no longer chosen are removed.
-    fn connect_outputs(&self) {
+    /// Outputs the operator chose to carry the stimulus: the union of every slot's routes,
+    /// the outputs still fading out of a slot, and the loopback output of the stream. On a
+    /// backend whose outputs are graph ports (JACK) these, and only these, are connected to
+    /// the physical playback ports of the same number; connections the daemon made for
+    /// outputs no longer chosen are removed, so an output is disconnected only once nothing
+    /// sounds on it, never under a fade.
+    fn connect_outputs(&mut self) {
         let Some(patch) = &self.patch else {
             return;
         };
-        let mut chosen: Vec<u16> = self.routes.iter().flatten().map(|r| r.output).collect();
-        if let Some(l) = self.open.config.loopback
-            && !chosen.contains(&l.output)
-        {
-            chosen.push(l.output);
-        }
+        let mut chosen: Vec<u16> = self
+            .routes
+            .iter()
+            .flatten()
+            .map(|r| r.output)
+            .chain(self.fading.iter().flat_map(|f| f.outputs.iter().copied()))
+            .chain(self.open.config.loopback.map(|l| l.output))
+            .collect();
         chosen.sort_unstable();
+        chosen.dedup();
+        if self.connected.as_ref() == Some(&chosen) {
+            return;
+        }
         match patch.connect_only(&chosen) {
             Ok(st) => {
                 for l in &st.links {
@@ -305,6 +398,7 @@ impl Runtime {
                         o + 1
                     );
                 }
+                self.connected = Some(chosen);
             }
             Err(e) => tracing::warn!("cannot connect the stimulus outputs: {e}"),
         }

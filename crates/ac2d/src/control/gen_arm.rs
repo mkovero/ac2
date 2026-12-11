@@ -27,6 +27,20 @@ struct RunOf {
     carrier: Option<Hz>,
 }
 
+/// How a `gen.arm` went.
+pub(super) enum Armed {
+    /// Armed: the reply.
+    Now(ReplyBody),
+    /// Generator `key` would play on `outputs`, some still fading out of another
+    /// generator: nothing changed but lease `lease`'s deadline, and the arm is tried again
+    /// once the fade has ended.
+    Waits {
+        key: GenKey,
+        lease: Rev,
+        outputs: Vec<u16>,
+    },
+}
+
 /// What a measurement's generator does when the measurement is updated.
 pub(super) enum GenFollow {
     /// Nothing: not its generator, or nothing it plays changes.
@@ -162,13 +176,14 @@ impl Control {
     }
 
     /// `gen.arm`: `what` armed, silent, claiming its outputs; a generator of the same key
-    /// fades out first, every other plays on.
+    /// fades out first, every other plays on. An arm blocked only by outputs still fading
+    /// out of another generator changes nothing and [waits](Armed::Waits) for the fade.
     pub(super) fn gen_arm(
         &mut self,
         client: &Peer,
         token: LeaseToken,
         what: ArmWhat,
-    ) -> Result<ReplyBody, ProtoError> {
+    ) -> Result<Armed, ProtoError> {
         let lease = self.lease_check(client, token)?;
         self.check_no_run()?;
         if self.stream.is_none() {
@@ -184,8 +199,16 @@ impl Control {
             }
             ArmWhat::Meas { meas } => (GenKey::Meas { meas }, self.meas_plays(meas)?),
         };
-        self.check_claims(key, plays.routes().iter().map(|r| r.output))?;
+        let outputs: Vec<u16> = plays.routes().iter().map(|r| r.output).collect();
+        self.check_owned(key, &outputs)?;
         self.refresh_lease(lease);
+        if self.fading_claim(key, &outputs).is_some() {
+            return Ok(Armed::Waits {
+                key,
+                lease,
+                outputs,
+            });
+        }
         // A detection's burst plays on the loopback's output: an arm is an operator about
         // to play, and the burst never sounds over a generator.
         self.cut_burst();
@@ -209,7 +232,7 @@ impl Control {
         g.remove(key);
         g.voices.push(Voice::armed(key, plays));
         self.audit(&mut g, GenAction::Arm, Some(client), Some(key));
-        self.commit_generator(g)
+        self.commit_generator(g).map(Armed::Now)
     }
 
     /// `gen.fire`: the armed live generator `key` played as it was armed, under the gate of
@@ -331,7 +354,7 @@ impl Control {
                 // The failure silenced the slot: nothing sounds any more.
                 self.voice_silenced(key, GenAction::Stop);
             }
-            return Err(self.routes_back(before, e));
+            return Err(self.routes_back(key, before, e));
         }
         let mut g = self.generator.clone();
         if let Some(v) = g.voice_mut(key) {
@@ -345,11 +368,16 @@ impl Control {
     /// A change that failed after its routes moved: the routes it found put back, and the
     /// failure reported with whatever putting them back could not do, so a client never
     /// takes the outputs for the ones it asked for or for the old ones when neither holds.
-    fn routes_back(&mut self, before: Option<(Slot, Vec<Route>)>, e: ProtoError) -> ProtoError {
+    fn routes_back(
+        &mut self,
+        key: GenKey,
+        before: Option<(Slot, Vec<Route>)>,
+        e: ProtoError,
+    ) -> ProtoError {
         let (Some(rt), Some((slot, old))) = (self.stream.as_mut(), before) else {
             return e;
         };
-        match rt.set_routes(slot, &old) {
+        match rt.set_routes(key, slot, &old) {
             Ok(()) => e,
             Err(back) => {
                 tracing::error!(
