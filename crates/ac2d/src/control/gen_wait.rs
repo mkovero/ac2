@@ -6,7 +6,8 @@
 //! only once the slot is silent (`crate::stream::Fading`). Each wait is bounded: twice the
 //! fade, plus two device periods, since the callback reports a slot's state once per block.
 //! A callback that stands still past the bound ends no fade; the slots waited on are then
-//! cut, so they resume silent and the outputs go on alone to their next owner.
+//! cut, so they resume silent, and the outputs go on alone to their next owner: the arm is
+//! taken then.
 
 use std::time::{Duration, Instant};
 
@@ -48,7 +49,7 @@ impl Control {
         self.check_muted();
         match self.gen_arm(&reply.client, token, what.clone()) {
             Ok(Armed::Now(body)) => {
-                self.answer(&reply.route, &reply.client, reply.id, Ok(body), now)
+                self.answer(&reply.route, &reply.client, reply.id, Ok(*body), now)
             }
             Ok(Armed::Waits {
                 key,
@@ -74,7 +75,7 @@ impl Control {
     }
 
     /// Lets go of the outputs whose fades ended, and takes or refuses every waiting arm
-    /// whose outputs are free or whose bound passed.
+    /// whose outputs are free or whose bound passed (their old slots cut).
     pub(super) fn fades_tick(&mut self, now: Instant) {
         if let Some(rt) = self.stream.as_mut() {
             rt.settle();
@@ -88,15 +89,12 @@ impl Control {
                     self.pending.arms.push(a);
                     continue;
                 }
+                // The audio stands still: the slots waited on are cut, so they resume
+                // silent, and the arm is taken on outputs nothing else can sound on. A
+                // device that stalls never keeps the operator from arming.
                 if let Some(rt) = self.stream.as_mut() {
                     rt.cut_fading(&a.outputs);
                 }
-                let r = Err(refused(
-                    "the outputs did not fade out in time (the audio stands still); the arm \
-                     was refused and they are free now",
-                ));
-                self.answer_arm(a, r, now);
-                continue;
             }
             // Taken now: as a fire, never while a detection's burst plays, which the arm
             // would otherwise cut long after it was sent.
@@ -112,7 +110,7 @@ impl Control {
                         self.check_muted();
                         self.gen_arm(&a.reply.client, a.token, a.what.clone())
                     }) {
-                    Ok(Armed::Now(body)) => Ok(body),
+                    Ok(Armed::Now(body)) => Ok(*body),
                     // Another generator let go of an output meanwhile: on waiting, within
                     // the same bound.
                     Ok(Armed::Waits {
