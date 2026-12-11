@@ -3,6 +3,7 @@
 use ac2_client::ClientConfig;
 use ac2_e2e::{Setup, SimDaemon, sim_daemon};
 use ac2_proto::FrameData;
+use ac2_proto::frame::OperandStatus;
 use ac2_proto::model::{MeasKind, TfAveraging};
 use ac2_proto::topic::{Stream, Topic};
 use ac2_proto::units::MeasId;
@@ -218,19 +219,27 @@ impl Driver {
 
     /// Frames of `meas`'s transfer function arrive, and once averaged the mid band shows the
     /// rig's −6 dB acoustic path (column `mid` is 1 kHz).
+    ///
+    /// The frame must also be free of fault banners: a reference silent for longer than the
+    /// banner's raise time (a stop, then a fire, on a loaded machine) leaves NO REFERENCE up
+    /// until the tone has been back for its clear time, and a math trace leaves the
+    /// measurement out meanwhile, so a capture taken then is refused.
     pub fn tf_frames(&mut self, meas: MeasId, mid: usize) -> R {
         let topic = Topic::Data {
             meas,
             stream: Stream::Tf,
         };
-        self.until("the −6 dB path at 1 kHz", |s| {
+        self.until("the −6 dB path at 1 kHz, no fault banner", |s| {
             s.rig.data.as_ref().is_some_and(|d| {
-                d.latest.get(&topic).is_some_and(|f| match &f.frame.data {
-                    FrameData::Tf(tf) => tf
-                        .mag
-                        .get(mid)
-                        .is_some_and(|m| m.is_finite() && (m - (-6.02)).abs() < 0.5),
-                    _ => false,
+                d.latest.get(&topic).is_some_and(|f| {
+                    f.frame.stamp.protection.0 & OperandStatus::REFUSING.0 == 0
+                        && match &f.frame.data {
+                            FrameData::Tf(tf) => tf
+                                .mag
+                                .get(mid)
+                                .is_some_and(|m| m.is_finite() && (m - (-6.02)).abs() < 0.5),
+                            _ => false,
+                        }
                 })
             })
         })
