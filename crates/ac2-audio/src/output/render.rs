@@ -370,7 +370,9 @@ impl OutputRenderer {
                 now_ns,
                 deadline_ns: ss.deadline_ns.load(Ordering::Acquire),
             };
-            if ss.cut.swap(false, Ordering::AcqRel) {
+            // A plain load first: the flag is almost never set, and a read-modify-write on
+            // every slot of every block would take the cache line from the control side.
+            if ss.cut.load(Ordering::Relaxed) && ss.cut.swap(false, Ordering::AcqRel) {
                 // The control side gave up waiting for this slot's fade (the callback stood
                 // still past its bound) and handed its outputs on: whatever it played before
                 // never sounds again, so it resumes silent rather than finishing its fade
