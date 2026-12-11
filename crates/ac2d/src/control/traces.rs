@@ -492,8 +492,26 @@ impl Control {
             MathExpr::Average { .. } => included.len() >= MathConfig::MIN_AVERAGE,
         };
         if !enough || columns.mag_db.iter().all(|v| v.is_nan()) {
+            // Each operand left out, and why, so the refusal says what to wait for or fix.
+            let out: Vec<String> = state
+                .operands
+                .iter()
+                .filter(|s| s.status != OperandStatus::Included)
+                .map(|s| {
+                    format!(
+                        "{} {}",
+                        self.operand_name(s.operand),
+                        status_words(s.status)
+                    )
+                })
+                .collect();
+            let why = if out.is_empty() {
+                "no column valid in all of them".to_owned()
+            } else {
+                out.join(", ")
+            };
             return Err(refused(format!(
-                "{}: its operands have no usable result together; nothing to capture",
+                "{}: its operands have no usable result together ({why}); nothing to capture",
                 m.config.name
             )));
         }
@@ -933,4 +951,15 @@ fn settled(m: &Measurement, d: Option<&ac2_proto::model::Delay>, frame: &Frame) 
         && frame.stamp.protection.0 & OperandStatus::REFUSING.0 == 0
         && frame.stamp.config_rev == current
         && !d.is_some_and(|d| d.awaiting_pick)
+}
+
+/// An operand's status as the capture refusal names it.
+fn status_words(s: OperandStatus) -> String {
+    match s {
+        OperandStatus::Included => "included".to_owned(),
+        OperandStatus::Stopped => "stopped".to_owned(),
+        OperandStatus::Settling => "has no result yet".to_owned(),
+        OperandStatus::Refused { protection } => format!("shows a fault ({protection:?})"),
+        OperandStatus::Mismatch => "is on another scale or grid".to_owned(),
+    }
 }
