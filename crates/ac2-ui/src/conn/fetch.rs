@@ -233,7 +233,9 @@ pub(super) async fn fetch_curve(c: Client, id: TraceId, job: CurveJob, out: supe
 }
 
 /// Only a fetch that got no answer is worth asking again: a time-out, a daemon that fell
-/// silent or restarted, a send the transport could not make yet. Any answer settles it, a
+/// silent or restarted, a send the transport could not make yet, a data connection the
+/// daemon refused for now (its key's connections are all live; one ends or goes quiet within
+/// seconds, so a later try can pass, unlike a refused request). Any answer settles it, a
 /// refusal too (not every daemon build serves trace data, and one that refuses leaves the
 /// trace listed without a curve); so does every other failure, which a later try would
 /// meet again.
@@ -244,6 +246,7 @@ fn outcome(e: &ClientError) -> Outcome {
         | ClientError::Silent { .. }
         | ClientError::NoKeepalives { .. }
         | ClientError::Restarted { .. }
+        | ClientError::DataRefused { .. }
         | ClientError::Zmq(Zmq::WouldBlock | Zmq::HostUnreachable | Zmq::Zmq { .. }) => {
             Outcome::Failed
         }

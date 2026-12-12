@@ -431,6 +431,7 @@ fn only_a_fetch_without_an_answer_is_asked_again() {
             waited: Duration::from_secs(3),
         },
         ClientError::Restarted { op: "trace.get" },
+        ClientError::DataRefused { limit: 8 },
         ClientError::Zmq(Zmq::WouldBlock),
         ClientError::Zmq(Zmq::HostUnreachable),
         ClientError::Zmq(Zmq::Zmq {

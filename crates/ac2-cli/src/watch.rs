@@ -187,7 +187,7 @@ async fn live_until(
             }
             silent = c.await_dead() => {
                 // A half-open connection would otherwise show STALE values for good.
-                break Err(dead(silent));
+                break Err(dead(c, silent));
             }
             _ = tick.tick() => {
                 if until.is_some_and(|u| Instant::now() >= u) {
@@ -225,7 +225,11 @@ async fn live_until(
 }
 
 /// The daemon has sent nothing for `silent`, longer than the client's watchdog allows.
-pub(crate) fn dead(silent: Duration) -> CliError {
+pub(crate) fn dead(c: &Client, silent: Duration) -> CliError {
+    // A refused data connection is served no keepalive: the daemon said why.
+    if let Some(r) = c.data_refused() {
+        return ac2_client::ClientError::from(r).into();
+    }
     CliError::NotRunning(format!(
         "daemon not responding: no keepalive for {}",
         format::age(silent.as_secs_f64())

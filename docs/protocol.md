@@ -3595,13 +3595,14 @@ Client → daemon, one part, a msgpack map `{v, msg}` with `msg` tagged by `type
 subscriptions when it connects and again after every reconnect (a completed handshake).
 
 Daemon → client: frames (§5.2), `[evt][event]`, `[ka][frame]` and notices
-`[flow][msgpack {v, msg: {type}}]`:
+`[flow][msgpack {v, msg: {type, …}}]`:
 
 | notice | meaning |
 |---|---|
 | `resync_required` | events were dropped past the event bound: take a new `state.snapshot` (§4.3) |
 | `rejoin` | the daemon holds nothing for this connection (it was dropped as stalled): send `window` and every subscription again |
 | `network_off` | the rig's network was turned off (`server.network`): this connection is closed next, sent to network connections only; reconnecting is pointless until it is turned on |
+| `refused` | `reason: {kind, …}`: the daemon refused this connection and serves it nothing (below); sent once per refused connection, never to one that did not pass CURVE and ZAP. `kind` `too_many_connections`, `limit: u8`: its network key already holds `limit` live data connections |
 
 Credit:
 
@@ -3627,8 +3628,10 @@ because its connection is gone, or when it holds unacknowledged messages and has
 nothing for 60 s, or when it holds more than 4096 subscriptions, or when its network key
 opens a ninth data connection while that one has said nothing for 5 s (a key holds at most
 8); one heard from again after that is sent `rejoin`. A ninth connection while all 8 of its
-key's have been heard from within 5 s is refused: the daemon keeps no state for it and sends
-it nothing, and its next `window` (after 3 s of silence) is weighed again. `rejoin` comes only
+key's have been heard from within 5 s is refused: the daemon keeps no state for it, sends it
+`refused` (`too_many_connections`, `limit` 8) once and nothing else, and its next `window`
+(after 3 s of silence) is weighed again. The daemon remembers the last 64 connections it told,
+so a refused one that keeps asking is not told again. `rejoin` comes only
 after the connection sends something, so a client watches for the completed handshake
 (ZMQ socket monitor) and sends `window` and its subscriptions on every reconnect, and also
 after 3 s with nothing read on its data connection (every connection is sent at least a

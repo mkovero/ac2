@@ -199,3 +199,25 @@ async fn other_commands_keep_their_tries() {
         "{e}"
     );
 }
+
+/// A daemon that refused the data connection said so: that is reported, not keepalives that
+/// never came.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_data_connection_is_reported_as_refused() {
+    let retry = Retry {
+        timeout: Duration::from_millis(50),
+        retries: 2,
+    };
+    let (core, _router, _ctx, tx) = watched(retry, Duration::from_millis(400));
+    tx.send_modify(|v| Arc::make_mut(v).last_ka = None);
+    core.io
+        .refusals()
+        .sync
+        .set(ac2_proto::DataRefusal::TooManyConnections { limit: 8 });
+    let e = core
+        .call_waiting(Command::FileList, retry, &mut |_| {})
+        .await
+        .unwrap_err();
+    assert!(matches!(e, ClientError::DataRefused { limit: 8 }), "{e}");
+    assert!(e.to_string().contains("8 connections with this key"), "{e}");
+}

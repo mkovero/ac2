@@ -41,7 +41,7 @@ pub use event::{
     decode_snapshot, encode_event, encode_snapshot,
 };
 pub use flow::{
-    DataRequest, DataUp, FlowNotice, MAX_DATA_PART_BYTES, MAX_DATA_REQUEST_BYTES,
+    DataRefusal, DataRequest, DataUp, FlowNotice, MAX_DATA_PART_BYTES, MAX_DATA_REQUEST_BYTES,
     TRANSPORT_SLACK_BYTES, decode_data_request, decode_notice, encode_data_request, encode_notice,
 };
 pub use frame::{

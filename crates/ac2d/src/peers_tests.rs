@@ -752,6 +752,60 @@ fn a_key_holds_a_bounded_number_of_data_connections() {
     }
     assert_eq!(r.interest.count(&topic), subscribed);
 
+    // It was told why, once for its six requests, and once only however often it asks on.
+    let refused = FlowNotice::Refused {
+        reason: DataRefusal::TooManyConnections { limit: 8 },
+    };
+    let told = |d: &Socket| {
+        let mut n = Vec::new();
+        while let Some(m) = d.recv_timeout(Duration::from_millis(50)).unwrap() {
+            let f = m.into_frames();
+            assert_eq!(f[0], ac2_proto::flow::FLOW_TOPIC);
+            n.push(decode_notice(&f[1]).unwrap());
+        }
+        n
+    };
+    assert_eq!(told(&d), [refused]);
+    for _ in 0..20 {
+        up(
+            &d,
+            DataUp::Window {
+                bytes: DATA_WINDOW_DEFAULT,
+            },
+        );
+    }
+    let end = Instant::now() + Duration::from_millis(200);
+    while Instant::now() < end {
+        r.pump();
+    }
+    assert_eq!(told(&d), [], "a retry loop is not answered with a loop");
+    assert_eq!(r.peers.told.len(), 1);
+    // Refused connections past the bound: the oldest are forgotten, the set stays bounded.
+    let many: Vec<Socket> = (0..crate::refusals::TOLD_CAP + 4)
+        .map(|_| {
+            let s = r.ctx.socket(SocketType::Dealer).unwrap();
+            s.set_linger(Some(Duration::ZERO)).unwrap();
+            s.connect(&r.endpoint).unwrap();
+            up(
+                &s,
+                DataUp::Window {
+                    bytes: DATA_WINDOW_DEFAULT,
+                },
+            );
+            s
+        })
+        .collect();
+    let end = Instant::now() + Duration::from_millis(500);
+    while Instant::now() < end {
+        r.pump();
+    }
+    assert_eq!(r.peers.told.len(), crate::refusals::TOLD_CAP);
+    for s in &many {
+        assert_eq!(told(s), [refused], "each refused connection told once");
+    }
+    drop(many);
+    assert_eq!(of(&r, &phone), MAX_PEERS_PER_KEY);
+
     // One held connection goes quiet: the ninth's next statement takes its place.
     let quiet = held_rids[3].clone();
     let p = r.peers.map.get_mut(quiet.as_slice()).unwrap();

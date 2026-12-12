@@ -84,6 +84,7 @@ impl CliError {
     fn json(&self) -> serde_json::Value {
         let code = match self {
             Self::Client(ClientError::NotAuthorized { .. }) => "not_authorized",
+            Self::Client(ClientError::DataRefused { .. }) => "data_refused",
             Self::Client(e) => e.code().map_or("client", ac2_client::code_name),
             Self::NotRunning(_) => "not_running",
             Self::Usage(_) => "usage",
@@ -183,4 +184,24 @@ fn entry() -> ExitCode {
     // lease release) before the process exits.
     drop(rt);
     ExitCode::from(code)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A refused data connection is said as what happened and what to do, and named to a
+    /// script that reads the JSON.
+    #[test]
+    fn a_refused_data_connection_is_said_plainly() {
+        let e = CliError::from(ClientError::DataRefused { limit: 8 });
+        assert_eq!(
+            format!("ac2: {e}"),
+            "ac2: the daemon refused this client's data connection: 8 connections with this \
+             key are already live there (the app and every other ac2 run of this user share \
+             the key); close one or wait a few seconds, then try again"
+        );
+        assert_eq!(e.json()["error"]["code"], "data_refused");
+        assert_eq!(e.exit_code(), 1);
+    }
 }

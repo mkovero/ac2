@@ -41,6 +41,7 @@ use ac2_zmq::{Monitor, MonitorEvent, Part, Socket};
 
 use crate::error::ClientError;
 use crate::mirror::MirrorView;
+use crate::refusal::DataRefusals;
 
 /// No new frame on a topic for this long, or a frame older than this: STALE.
 pub const STALE_AFTER: Duration = Duration::from_secs(1);
@@ -110,6 +111,8 @@ pub(crate) struct DataState {
     record: bool,
     /// When the data DEALER last read anything, or last stated everything.
     heard: Instant,
+    /// Where the daemon's refusal of this connection is held ([`crate::refusal`]).
+    refusals: Arc<DataRefusals>,
 }
 
 /// Silence on the data DEALER after which the daemon is told everything again. A daemon
@@ -284,6 +287,7 @@ impl DataState {
         window: u32,
         received: Arc<AtomicU64>,
         record: bool,
+        refusals: Arc<DataRefusals>,
     ) -> Result<Self, ClientError> {
         send_up(&sock, DataUp::Window { bytes: window })?;
         Ok(Self {
@@ -300,6 +304,7 @@ impl DataState {
             asks: Vec::new(),
             record,
             heard: Instant::now(),
+            refusals,
         })
     }
 
@@ -464,13 +469,20 @@ impl DataState {
             self.received.fetch_add(bytes as u64, Ordering::Relaxed);
             let Some(first) = parts.first() else { continue };
             // Credit on receipt: a frame refused below still took its share of the link.
+            // Anything but a notice is the daemon serving this connection: admitted.
+            if &first[..] != FLOW_TOPIC {
+                self.refusals.data.clear();
+            }
             if outside_window(first) {
                 self.owed.1 = self.owed.1.saturating_add(1);
                 if &first[..] == FLOW_TOPIC
                     && let Some(body) = parts.get(1)
-                    && decode_notice(body) == Ok(FlowNotice::Rejoin)
                 {
-                    self.restate()?;
+                    match decode_notice(body) {
+                        Ok(FlowNotice::Rejoin) => self.restate()?,
+                        Ok(FlowNotice::Refused { reason }) => self.refusals.data.set(reason),
+                        _ => {}
+                    }
                 }
                 // The keepalives a quiet connection is sent are not read.
                 continue;
@@ -521,6 +533,11 @@ impl DataState {
         // is asked again after `KEYFRAME_ASK_GAP` while deltas keep failing.
         for topic in std::mem::take(&mut self.asks) {
             send_up(&self.sock, DataUp::Keyframe { topic })?;
+        }
+        // Refused, the connection is served no frame: a consumer waiting for one is told why
+        // instead of waiting out its own deadline.
+        if let Some(r) = self.refusals.data.get() {
+            return Err(r.into());
         }
 
         // Values only for the newest frame of each topic.
@@ -628,7 +645,15 @@ mod chain_tests {
         let ctx = Context::new().unwrap();
         let sock = ctx.socket(SocketType::Dealer).unwrap();
         let monitor = sock.monitor().unwrap();
-        DataState::new(sock, monitor, 1 << 20, Arc::default(), false).unwrap()
+        DataState::new(
+            sock,
+            monitor,
+            1 << 20,
+            Arc::default(),
+            false,
+            Arc::default(),
+        )
+        .unwrap()
     }
 
     /// A mirror of the sample frames' daemon and epoch, its keepalives arriving, its clock
@@ -686,7 +711,15 @@ mod chain_tests {
         let sock = ctx.socket(SocketType::Dealer).unwrap();
         let monitor = sock.monitor().unwrap();
         sock.connect("inproc://silent-restate").unwrap();
-        let mut d = DataState::new(sock, monitor, 1 << 20, Arc::default(), false).unwrap();
+        let mut d = DataState::new(
+            sock,
+            monitor,
+            1 << 20,
+            Arc::default(),
+            false,
+            Arc::default(),
+        )
+        .unwrap();
         let t0 = d.heard;
         let sub = Subscription::Meas(MeasId(1));
         d.subscribe(sub).unwrap();
@@ -725,7 +758,15 @@ mod chain_tests {
         sock.set_routing_id(b"app").unwrap();
         let monitor = sock.monitor().unwrap();
         sock.connect("inproc://read-stamp").unwrap();
-        let mut d = DataState::new(sock, monitor, 1 << 20, Arc::default(), false).unwrap();
+        let mut d = DataState::new(
+            sock,
+            monitor,
+            1 << 20,
+            Arc::default(),
+            false,
+            Arc::default(),
+        )
+        .unwrap();
         d.subscribe(Subscription::Meas(MeasId(1))).unwrap();
         // The window and the subscription: the connection is up once they are in.
         while router

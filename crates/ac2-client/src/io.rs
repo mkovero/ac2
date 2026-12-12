@@ -23,14 +23,15 @@ use std::time::{Duration, Instant};
 use ac2_proto::flow::{frame_charge, outside_window};
 use ac2_proto::frame::KaMeta;
 use ac2_proto::{
-    CtrlError, DataMessage, DataUp, Event, FlowNotice, FrameData, FrameStamp, Reply, Subscription,
-    decode_data_message, decode_reply, peek_envelope,
+    CtrlError, DataMessage, DataRefusal, DataUp, Event, FlowNotice, FrameData, FrameStamp, Reply,
+    Subscription, decode_data_message, decode_reply, peek_envelope,
 };
 use ac2_zmq::{Context, Monitor, MonitorEvent, PollItem, Socket, SocketType, poll};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::data::send_up;
 use crate::error::ClientError;
+use crate::refusal::DataRefusals;
 
 /// The sync DEALER, its monitor and what it subscribes to.
 #[derive(Debug)]
@@ -114,6 +115,8 @@ pub(crate) struct Io {
     refused: Arc<AtomicU32>,
     /// See [`Io::network_off`].
     network_off: Arc<AtomicBool>,
+    /// Shared with the I/O thread (the sync connection) and the drains (the data one).
+    refusals: Arc<DataRefusals>,
 }
 
 impl Io {
@@ -124,6 +127,7 @@ impl Io {
         sync: SyncSocket,
         sync_tx: mpsc::UnboundedSender<SyncIn>,
         received: Arc<AtomicU64>,
+        refusals: Arc<DataRefusals>,
     ) -> Result<Self, ClientError> {
         static SEQ: AtomicU64 = AtomicU64::new(0);
         let ep = format!(
@@ -144,6 +148,7 @@ impl Io {
         let worker = Worker {
             refused: refused.clone(),
             network_off: network_off.clone(),
+            refusals: refusals.clone(),
             dealer,
             dealer_monitor,
             sync,
@@ -164,7 +169,18 @@ impl Io {
             malformed,
             refused,
             network_off,
+            refusals,
         })
+    }
+
+    /// The daemon's standing refusal of either data connection, if any.
+    pub(crate) fn data_refused(&self) -> Option<DataRefusal> {
+        self.refusals.any()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn refusals(&self) -> &DataRefusals {
+        &self.refusals
     }
 
     /// Whether the daemon said its network was turned off on the rig, and has not been
@@ -224,6 +240,8 @@ struct Worker {
     refused: Arc<AtomicU32>,
     /// See [`Io::network_off`].
     network_off: Arc<AtomicBool>,
+    /// See [`Io::data_refused`].
+    refusals: Arc<DataRefusals>,
 }
 
 impl Worker {
@@ -367,11 +385,20 @@ impl Worker {
                     self.network_off.store(true, Ordering::Release);
                     continue;
                 }
-                Ok(DataMessage::Event(e)) => SyncIn::Event(Box::new(e)),
+                Ok(DataMessage::Flow(FlowNotice::Refused { reason })) => {
+                    self.refusals.sync.set(reason);
+                    continue;
+                }
+                Ok(DataMessage::Event(e)) => {
+                    self.refusals.sync.clear();
+                    SyncIn::Event(Box::new(e))
+                }
                 Ok(DataMessage::Frame(f)) => match f.data {
                     FrameData::Ka(meta) => {
-                        // Heard from again: the network is back on.
+                        // Heard from again: the network is back on, and the connection is
+                        // served.
                         self.network_off.store(false, Ordering::Release);
+                        self.refusals.sync.clear();
                         SyncIn::Ka {
                             stamp: f.stamp,
                             meta: Box::new(meta),

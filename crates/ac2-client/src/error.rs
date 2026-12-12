@@ -43,6 +43,18 @@ pub enum ClientError {
         /// How long the wait went on without one.
         waited: std::time::Duration,
     },
+    /// The daemon refused one of this client's data connections: its network key already
+    /// holds `limit` live ones there. A later attempt passes once one of them ends or has
+    /// been quiet a few seconds.
+    #[error(
+        "the daemon refused this client's data connection: {limit} connections with this key \
+         are already live there (the app and every other ac2 run of this user share the key); \
+         close one or wait a few seconds, then try again"
+    )]
+    DataRefused {
+        /// Data connections one key holds at most.
+        limit: u8,
+    },
     /// The daemon restarted while a file operation was waited for: the work it was doing
     /// went with it.
     #[error(

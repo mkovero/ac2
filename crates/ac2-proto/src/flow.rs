@@ -139,6 +139,25 @@ pub enum FlowNotice {
     /// closes next. Sent to network connections only, so an app can say so instead of
     /// "connection lost".
     NetworkOff,
+    /// The daemon holds no state for this connection and serves it nothing, for `reason`;
+    /// it weighs the connection again at its next `window`. Sent once per refused
+    /// connection, so a client that hears nothing on its data connection can say why.
+    Refused {
+        /// Why.
+        reason: DataRefusal,
+    },
+}
+
+/// Why the daemon refused a data connection ([`FlowNotice::Refused`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DataRefusal {
+    /// The connection's network key already holds `limit` data connections, every one heard
+    /// from within the last few seconds: a live one is never pushed out for a new one.
+    TooManyConnections {
+        /// Data connections one key holds at most.
+        limit: u8,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -264,6 +283,9 @@ mod tests {
             FlowNotice::ResyncRequired,
             FlowNotice::Rejoin,
             FlowNotice::NetworkOff,
+            FlowNotice::Refused {
+                reason: DataRefusal::TooManyConnections { limit: 8 },
+            },
         ] {
             let p = encode_notice(n).unwrap();
             assert_eq!(p[0], FLOW_TOPIC);

@@ -29,6 +29,7 @@ mod io;
 pub mod keys;
 mod lease;
 pub mod mirror;
+mod refusal;
 pub mod sessions;
 mod snapshot;
 pub mod spl_log;

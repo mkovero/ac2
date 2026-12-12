@@ -6,7 +6,7 @@
 //! reason alone. The reason is a fixed word per kind of refusal, never text the client
 //! chose: a client must not be able to name a new reason per request.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 
 use ac2_zmq::PublicKey;
 
@@ -40,6 +40,44 @@ impl Refusals {
             return false;
         }
         self.seen.insert(k)
+    }
+}
+
+/// Refused data connections remembered as told: a bound on memory. Routing ids are the
+/// peer's to multiply (each connection is a new one, and a peer may choose its own), so the
+/// set is a ring and the oldest is forgotten past it. A forgotten connection that asks again
+/// is told again, once more per [`TOLD_CAP`] others told meanwhile, never once per request.
+pub(crate) const TOLD_CAP: usize = 64;
+
+/// Data connections already sent why they were refused, by routing id. A refused client
+/// states its window again every few seconds on the same connection; a notice per
+/// statement would answer its loop with a loop of the daemon's own.
+#[derive(Debug, Default)]
+pub(crate) struct Told {
+    rids: VecDeque<Vec<u8>>,
+}
+
+impl Told {
+    /// Whether connection `rid` is yet to be told; it counts as told from now.
+    pub(crate) fn first(&mut self, rid: &[u8]) -> bool {
+        if self.rids.iter().any(|r| r == rid) {
+            return false;
+        }
+        if self.rids.len() >= TOLD_CAP {
+            self.rids.pop_front();
+        }
+        self.rids.push_back(rid.to_vec());
+        true
+    }
+
+    /// Connection `rid` was admitted: a later refusal of it is a new one, told again.
+    pub(crate) fn admitted(&mut self, rid: &[u8]) {
+        self.rids.retain(|r| r != rid);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.rids.len()
     }
 }
 
@@ -79,5 +117,22 @@ mod tests {
             "never warned twice"
         );
         assert_eq!(r.seen.len(), CAP);
+    }
+
+    /// Once per connection until it is admitted; the oldest forgotten past the bound.
+    #[test]
+    fn told_once_per_connection_and_bounded() {
+        let mut t = Told::default();
+        assert!(t.first(b"a"));
+        assert!(!t.first(b"a"));
+        t.admitted(b"a");
+        assert!(t.first(b"a"), "refused again after it was admitted");
+        for i in 0..2 * TOLD_CAP as u64 {
+            assert!(t.first(&i.to_le_bytes()));
+            assert!(t.len() <= TOLD_CAP);
+        }
+        assert_eq!(t.len(), TOLD_CAP);
+        assert!(t.first(b"a"), "forgotten past the bound");
+        assert!(!t.first(&(2 * TOLD_CAP as u64 - 1).to_le_bytes()));
     }
 }

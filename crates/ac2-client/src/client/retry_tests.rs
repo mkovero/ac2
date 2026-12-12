@@ -21,7 +21,15 @@ pub(super) fn core(retry: Retry) -> (CallCore, Socket, Context) {
     let mon = sync.monitor().unwrap();
     let sync = crate::io::SyncSocket::new(sync, mon, &[]).unwrap();
     let (tx, _rx) = mpsc::unbounded_channel();
-    let io = Io::start(&ctx, (dealer, dealer_mon), sync, tx, Arc::default()).unwrap();
+    let io = Io::start(
+        &ctx,
+        (dealer, dealer_mon),
+        sync,
+        tx,
+        Arc::default(),
+        Arc::default(),
+    )
+    .unwrap();
     let core = CallCore {
         io,
         next_id: AtomicU64::new(7),

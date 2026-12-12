@@ -53,7 +53,15 @@ DATA_WINDOW_MIN = 20 * 1024
 DATA_WINDOW_MAX = 256 * 1024
 FRAME_CHARGE_MIN = 64
 EVENT_BOUND = 256
-NOTICES = ("resync_required", "rejoin", "network_off")
+# Notice type -> its fields beside `type`.
+NOTICES = {
+    "resync_required": set(),
+    "rejoin": set(),
+    "network_off": set(),
+    "refused": {"reason"},
+}
+# Data refusal kind -> its fields beside `kind`.
+_DATA_REFUSALS = {"too_many_connections": {"limit"}}
 _DATA_UP = {
     "window": {"bytes"},
     "subscribe": {"sub"},
@@ -91,15 +99,24 @@ def decode_data_request(b: bytes) -> dict:
     return m
 
 
-def decode_notice(body: bytes) -> str:
-    """A notice's body (the part after `flow`): its type."""
+def decode_notice(body: bytes) -> dict:
+    """A notice's body (the part after `flow`): its `msg`, `{type, ...}`."""
     r = msgpack.unpackb(body, raw=False)
     if not isinstance(r, dict) or r.get("v") != PROTO_VERSION or set(r) != {"v", "msg"}:
         raise DecodeError("notice: version or shape")
     m = r["msg"]
-    if not isinstance(m, dict) or set(m) != {"type"} or m["type"] not in NOTICES:
+    if not isinstance(m, dict) or m.get("type") not in NOTICES:
         raise DecodeError("notice: type")
-    return m["type"]
+    if set(m) != NOTICES[m["type"]] | {"type"}:
+        raise DecodeError(f"notice: {m['type']!r} fields")
+    if m["type"] == "refused":
+        why = m["reason"]
+        kind = why.get("kind") if isinstance(why, dict) else None
+        if kind not in _DATA_REFUSALS or set(why) != _DATA_REFUSALS[kind] | {"kind"}:
+            raise DecodeError("notice: refusal reason")
+        if not isinstance(why["limit"], int) or not 0 <= why["limit"] <= 255:
+            raise DecodeError("notice: refusal limit")
+    return m
 
 
 # --------------------------------------------------------------------------------------

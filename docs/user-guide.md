@@ -640,10 +640,12 @@ viewer loses the generator then and there (the output fades out, a sweep stops).
 the rig's own computer is always an operator. A new key is best authorized as a viewer, and
 made an operator when it is to drive the rig.
 
-One key holds at most eight live data connections (an app takes one, each CLI command beside
-it one more). A ninth gets no live data until one of the eight ends or has said nothing for
-5 s, and the daemon log says so once per key: give each device its own key rather than
-sharing one.
+One key holds at most eight live data connections (an app takes two, one for events and one
+for frames, and each CLI command beside it two more). A ninth gets no live data until one of
+the eight ends or has said nothing for 5 s: the app's status bar and the refused command say
+so (*the daemon refused this client's data connection: 8 connections with this key are
+already live there …*), and the daemon log once per key. Give each device its own key rather
+than sharing one.
 
 *Clocks* gives one line per connected rig, named: *ok · system time corrected*, or the one
 reason it is not (*system time not corrected (unsynchronised)*, *system time not stated by

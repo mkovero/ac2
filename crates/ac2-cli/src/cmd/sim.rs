@@ -174,7 +174,7 @@ async fn follow(c: &Client, s: SimState, out: &mut Out<'_>) -> Result<SimState, 
             _ = &mut quit => {
                 return sim_call(c, Command::SimCancel).await;
             }
-            silent = c.await_dead() => return Err(crate::watch::dead(silent)),
+            silent = c.await_dead() => return Err(crate::watch::dead(c, silent)),
             changed = watch.changed() => {
                 if changed.is_err() {
                     return Err(CliError::Refused("the connection to the daemon closed".into()));

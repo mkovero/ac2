@@ -1036,7 +1036,12 @@ def data_requests():
 
 def notices():
     """samples::notices()."""
-    return ["resync_required", "rejoin", "network_off"]
+    return [
+        {"type": "resync_required"},
+        {"type": "rejoin"},
+        {"type": "network_off"},
+        {"type": "refused", "reason": {"kind": "too_many_connections", "limit": 8}},
+    ]
 
 
 def events():

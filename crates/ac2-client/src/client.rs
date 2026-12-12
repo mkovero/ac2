@@ -526,12 +526,14 @@ impl Client {
         }
         let data_mon = data.monitor()?;
         data.connect(&cfg.endpoints.data)?;
+        let refusals = Arc::<crate::refusal::DataRefusals>::default();
         let data_state = DataState::new(
             data,
             data_mon,
             cfg.data_window,
             Arc::clone(&cfg.received_bytes),
             cfg.record_arrivals,
+            Arc::clone(&refusals),
         )?;
 
         let (sync_tx, sync_rx) = mpsc::unbounded_channel();
@@ -542,6 +544,7 @@ impl Client {
             crate::io::SyncSocket::new(sync, sync_mon, &Subscription::sync_set())?,
             sync_tx,
             received,
+            refusals,
         )?;
         let core = Arc::new(CallCore {
             io,
@@ -722,12 +725,16 @@ impl Client {
                 }
             }
         };
-        tokio::time::timeout(timeout, fut)
-            .await
-            .map_err(|_| ClientError::Timeout {
-                op: "state sync",
-                attempts: 1,
-            })?
+        // A refused sync connection is sent no event: that, not a slow daemon, is why.
+        tokio::time::timeout(timeout, fut).await.map_err(|_| {
+            self.data_refused().map_or(
+                ClientError::Timeout {
+                    op: "state sync",
+                    attempts: 1,
+                },
+                Into::into,
+            )
+        })?
     }
 
     /// The rig said it turned its network off and was not heard from since (network only).
@@ -981,4 +988,5 @@ mod patience;
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod patience_tests;
+mod refused;
 mod sync;

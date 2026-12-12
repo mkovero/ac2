@@ -536,6 +536,8 @@ enum Next {
     Reconnect,
     /// The rig said it turned its network off: the link is down on purpose.
     NetworkOff,
+    /// The daemon refused a data connection of this app: said as the reason, retried.
+    Refused(ac2_proto::DataRefusal),
     Exit,
 }
 
@@ -618,6 +620,13 @@ async fn run(target: Target, mut ctl: mpsc::UnboundedReceiver<Ctl>, out: Out) {
                 )
                 .await
                 {
+                    return;
+                }
+            }
+            Next::Refused(r) => {
+                let why = ac2_client::ClientError::from(r).to_string();
+                let down = (why, RigDown::Unreachable);
+                if !wait_retry(&target, &mut ctl, &out, down, &mut wants).await {
                     return;
                 }
             }
@@ -801,6 +810,9 @@ async fn session(
                 if client.network_turned_off() {
                     break Next::NetworkOff;
                 }
+                if let Some(r) = client.data_refused() {
+                    break Next::Refused(r);
+                }
                 // The transport may still look connected (a half-open TCP connection after
                 // the link dropped), so libzmq would never reconnect by itself: drop the
                 // client, which closes all three sockets, and connect anew.
@@ -874,6 +886,11 @@ async fn session(
                 // waiting for their silence would read as a fault meanwhile.
                 if client.network_turned_off() {
                     break Next::NetworkOff;
+                }
+                // A refused connection is served nothing: what is shown would go stale
+                // without a word, so the link says why and connects again.
+                if let Some(r) = client.data_refused() {
+                    break Next::Refused(r);
                 }
             },
             () = client.data_changed(), if clock.watch => {

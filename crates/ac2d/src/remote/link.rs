@@ -20,8 +20,8 @@ use ac2_proto::frame::{AudioFrame, CodedFrame, FrameData, WireFrame, decode_audi
 use ac2_proto::model::{RemoteLink, RigPeer, SourceState};
 use ac2_proto::units::{RequestId, WallNs};
 use ac2_proto::{
-    Command, DataRequest, DataUp, ErrorCode, FlowNotice, ReplyBody, Request, Subscription, Topic,
-    decode_notice, decode_reply, encode_data_request, encode_request,
+    Command, DataRefusal, DataRequest, DataUp, ErrorCode, FlowNotice, ReplyBody, Request,
+    Subscription, Topic, decode_notice, decode_reply, encode_data_request, encode_request,
 };
 use ac2_zmq::{
     Context, CurveClient, KeyPair, Monitor, MonitorEvent, PollItem, PublicKey, Socket, SocketType,
@@ -602,6 +602,14 @@ impl<'p> Link<'p> {
                             tracing::info!("link to {}: it turned its network off", self.peer.name);
                             self.h.told_network_off();
                         }
+                        // Told once per connection, so this line is too.
+                        Ok(FlowNotice::Refused {
+                            reason: DataRefusal::TooManyConnections { limit },
+                        }) => tracing::warn!(
+                            "link to {}: it refused the data connection, this rig's key \
+                             already holds {limit} live ones there",
+                            self.peer.name
+                        ),
                         _ => {}
                     }
                 }

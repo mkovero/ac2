@@ -1,6 +1,6 @@
 //! Flow control on the data socket: one of every client message and notice.
 
-use crate::flow::{DataRequest, DataUp, FlowNotice};
+use crate::flow::{DataRefusal, DataRequest, DataUp, FlowNotice};
 use crate::topic::{Stream, Subscription, Topic};
 use crate::units::MeasId;
 
@@ -44,5 +44,8 @@ pub fn notices() -> Vec<FlowNotice> {
         FlowNotice::ResyncRequired,
         FlowNotice::Rejoin,
         FlowNotice::NetworkOff,
+        FlowNotice::Refused {
+            reason: DataRefusal::TooManyConnections { limit: 8 },
+        },
     ]
 }

@@ -220,3 +220,99 @@ async fn grids_are_fetched_once_for_unknown_ids() {
     assert_eq!(missing, Some(ErrorCode::NotFound));
     r.stop().await;
 }
+
+/// One network key holds eight live data connections, two per client. A fifth client of the
+/// key is refused, and its first wait for frames says so at once rather than running out;
+/// once a client of the key is gone and its connections have been quiet past the daemon's
+/// limit, a new client of the key is served.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn slow_a_client_past_its_keys_data_connections_is_told_why() {
+    use ac2_client::{ClientConfig, ClientError, Endpoints};
+    use ac2_zmq::{AuthorizedKeys, CurveClient, KeyPair};
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let laptop = KeyPair::generate().unwrap();
+    let mut keys = AuthorizedKeys::new();
+    keys.insert("laptop", laptop.public, ac2_zmq::Role::Operator)
+        .unwrap();
+    let authorized = dir.path().join("authorized_clients");
+    keys.save(&authorized).unwrap();
+    let security = ac2d::NetworkSecurity {
+        server_key_file: dir.path().join("server.key"),
+        authorized_clients_file: authorized,
+    };
+    let h = Daemon::start(net_config(manual_rig(), security)).unwrap();
+    let server_key = h.server_public_key().unwrap();
+    let (ctrl, data) = net_endpoints(&h);
+    let config = || {
+        let mut cc = ClientConfig::new(
+            Endpoints {
+                ctrl: ctrl.clone(),
+                data: data.clone(),
+            },
+            "cap",
+        );
+        cc.curve = Some(CurveClient {
+            keys: laptop.clone(),
+            server_key,
+        });
+        cc
+    };
+    // Each held client drains its data connection, as a consumer does: all eight are live.
+    let mut held = Vec::new();
+    for _ in 0..4 {
+        let c = Client::connect(config()).await.unwrap();
+        c.wait_synced(T).await.unwrap();
+        let drains = c.clone();
+        let task = tokio::spawn(async move {
+            loop {
+                drains.latest().unwrap();
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        });
+        held.push((c, task));
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    let t0 = std::time::Instant::now();
+    let fifth = Client::connect(config()).await.unwrap();
+    let e = loop {
+        match fifth.latest() {
+            Err(e) => break e,
+            Ok(_) => {
+                assert!(t0.elapsed() < Duration::from_secs(3), "never told");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+    };
+    assert!(matches!(e, ClientError::DataRefused { limit: 8 }), "{e}");
+    assert!(
+        t0.elapsed() < ac2_client::DEAD_AFTER / 2,
+        "told well before a keepalive wait would run out: {:?}",
+        t0.elapsed()
+    );
+    assert!(fifth.data_refused().is_some());
+    assert!(matches!(
+        fifth.wait_synced(Duration::from_millis(500)).await,
+        Err(ClientError::DataRefused { limit: 8 })
+    ));
+    drop(fifth);
+
+    // One client goes, and its connections fall quiet past the daemon's 5 s.
+    let (gone, task) = held.pop().unwrap();
+    task.abort();
+    drop(gone);
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    let next = Client::connect(config()).await.unwrap();
+    next.wait_synced(T).await.unwrap();
+    let end = std::time::Instant::now() + Duration::from_secs(2);
+    while std::time::Instant::now() < end {
+        next.latest().unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(next.data_refused(), None);
+    for (_, task) in held {
+        task.abort();
+    }
+    h.shutdown();
+}

@@ -440,7 +440,7 @@ pub(super) async fn frames(
         tokio::select! {
             () = &mut quit => break Ok(()),
             () = tokio::time::sleep_until(end.into()) => break Ok(()),
-            silent = c.await_dead() => break Err(dead(silent)),
+            silent = c.await_dead() => break Err(dead(&c, silent)),
             _ = tick.tick(), if !out.json => {
                 let now_s = start.elapsed().as_secs_f64();
                 writeln!(out.w, "{}", line(&window.summary(now_s), now_s))?;

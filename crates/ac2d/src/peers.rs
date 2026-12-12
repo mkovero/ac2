@@ -35,12 +35,14 @@ use ac2_proto::flow::{
     DATA_WINDOW_DEFAULT, DATA_WINDOW_MAX, DATA_WINDOW_MIN, EVENT_BOUND, EVENT_BYTES_BOUND,
     FRAME_CHARGE_MIN, frame_charge,
 };
-use ac2_proto::{DataUp, FlowNotice, Subscription, Topic, decode_data_request, encode_notice};
+use ac2_proto::{
+    DataRefusal, DataUp, FlowNotice, Subscription, Topic, decode_data_request, encode_notice,
+};
 use ac2_zmq::{Admission, Error as ZmqError, Part, PublicKey, Role, Socket};
 
 use crate::chain::{Chain, Encoded, Encodes, Slot};
 use crate::io::Interest;
-use crate::refusals::Refusals;
+use crate::refusals::{Refusals, Told};
 use crate::route::CurvePeer;
 use crate::util::hex;
 
@@ -129,6 +131,19 @@ struct Peer {
 /// Charge of an audio frame on the wire.
 fn audio_charge(parts: &[Part]) -> u64 {
     u64::from(frame_charge(parts.iter().map(|p| p.len()).sum()))
+}
+
+/// A notice's parts, `[flow][body]`; `None` (logged) if it cannot be formed.
+fn notice_parts(n: FlowNotice) -> Option<Vec<Part>> {
+    let parts: Result<Vec<Part>, String> =
+        encode_notice(n).map_err(|e| e.to_string()).and_then(|v| {
+            v.into_iter()
+                .map(|b| Part::from_vec(b).map_err(|e| e.to_string()))
+                .collect()
+        });
+    parts
+        .inspect_err(|e| tracing::warn!("notice not formed: {e}"))
+        .ok()
 }
 
 /// Sends `[rid][topic][body]` without blocking.
@@ -237,20 +252,10 @@ impl Peer {
 
     /// A notice, counted against the event bound.
     fn notice(&mut self, sock: &Socket, n: FlowNotice) -> Result<bool, Gone> {
-        let parts: Result<Vec<Part>, String> =
-            encode_notice(n).map_err(|e| e.to_string()).and_then(|v| {
-                v.into_iter()
-                    .map(|b| Part::from_vec(b).map_err(|e| e.to_string()))
-                    .collect()
-            });
-        let parts = match parts {
-            Ok(p) => p,
-            Err(e) => {
-                tracing::warn!("notice not formed: {e}");
-                return Ok(false);
-            }
-        };
-        self.outside(sock, &parts)
+        match notice_parts(n) {
+            Some(parts) => self.outside(sock, &parts),
+            None => Ok(false),
+        }
     }
 
     /// Whether a message of `bytes` outside the window fits both bounds now.
@@ -438,6 +443,8 @@ pub(crate) struct Peers {
     encodes: Encodes,
     /// Undecodable requests already warned about.
     refusals: Refusals,
+    /// Refused connections already told why.
+    told: Told,
 }
 
 fn subscribe(interest: &Interest, s: &Subscription) {
@@ -519,11 +526,12 @@ impl Peers {
             }
         };
         let known = self.map.contains_key(rid.as_slice());
-        if !known
-            && let Some(c) = client
-            && !self.make_room(&c.key, &c.name, interest, now)
-        {
-            return;
+        if !known && let Some(c) = client {
+            if !self.make_room(&c.key, &c.name, interest, now) {
+                self.tell_refused(sock, rid);
+                return;
+            }
+            self.told.admitted(rid);
         }
         if !known {
             match Peer::new(rid, now, client.map(|c| c.key), rig) {
@@ -802,6 +810,30 @@ impl Peers {
         let oldest = oldest.rid.to_vec();
         self.drop_peer(&oldest, interest, "past the data connections of its key");
         true
+    }
+
+    /// Tells connection `rid`, refused for its key's live connections, why: once, however
+    /// often it asks ([`Told`]). Only a CURVE connection is refused, and only in answer to a
+    /// message it sent on the network data ROUTER, which in network mode hands up nothing
+    /// from a connection whose handshake CURVE and the ZAP handler did not pass: a peer that
+    /// did not authenticate is never sent it.
+    fn tell_refused(&mut self, sock: &Socket, rid: &[u8]) {
+        if !self.told.first(rid) {
+            return;
+        }
+        let limit = u8::try_from(MAX_PEERS_PER_KEY).unwrap_or(u8::MAX);
+        let reason = DataRefusal::TooManyConnections { limit };
+        let (Some(parts), Ok(to)) = (
+            notice_parts(FlowNotice::Refused { reason }),
+            Part::copy_from(rid),
+        ) else {
+            return;
+        };
+        // A refused connection is sent nothing else, so its queue never holds more than this.
+        match send(sock, &to, &parts) {
+            Ok(()) => tracing::debug!("data connection {} told it is refused", hex(rid)),
+            Err(e) => tracing::debug!("refused data connection {} not told: {e}", hex(rid)),
+        }
     }
 
     fn drop_peer(&mut self, rid: &[u8], interest: &Interest, why: &str) {
