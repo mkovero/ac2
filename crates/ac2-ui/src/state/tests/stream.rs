@@ -752,3 +752,5 @@ fn e_enables_or_disables_an_output_of_the_open_stream_only() {
     focus(&mut t, Row::Output(1));
     assert_eq!(sent(&t.type_key("E", "e")), (1, true));
 }
+
+mod enable;

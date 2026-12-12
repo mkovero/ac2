@@ -307,6 +307,28 @@ pub fn output_lines(o: &OpenStream) -> Vec<String> {
         .collect()
 }
 
+/// The stream dialog's note on outputs marked S that the stream it opens keeps disabled
+/// (zero-based): on the same device the enabled outputs stay as they are, so the mark
+/// enables nothing; `None` when there are none.
+pub fn marked_but_disabled(outputs: &[u16]) -> Option<String> {
+    let (last, rest) = outputs.split_last()?;
+    let (names, verb, it) = if rest.is_empty() {
+        (format!("Output {}", last + 1), "is", "it")
+    } else {
+        let list: Vec<String> = rest.iter().map(|o| (o + 1).to_string()).collect();
+        (
+            format!("Outputs {} and {}", list.join(", "), last + 1),
+            "are",
+            "each",
+        )
+    };
+    let stays = if rest.is_empty() { "stays" } else { "stay" };
+    Some(format!(
+        "{names} {verb} marked S but {stays} disabled: this device keeps the outputs it had \
+         enabled. E on the row enables {it} once the audio I/O is open."
+    ))
+}
+
 /// The line for open stream `o`.
 pub fn stream_line(o: &OpenStream) -> StreamLine {
     let rate = rate_text(o.sample_rate_hz);
@@ -461,6 +483,22 @@ mod tests {
             spare_ports: vec![],
             links: None,
         }
+    }
+
+    #[test]
+    fn outputs_marked_but_kept_disabled_are_named() {
+        assert_eq!(marked_but_disabled(&[]), None);
+        assert_eq!(
+            marked_but_disabled(&[2]).as_deref(),
+            Some(
+                "Output 3 is marked S but stays disabled: this device keeps the outputs it had \
+                 enabled. E on the row enables it once the audio I/O is open."
+            )
+        );
+        assert!(
+            marked_but_disabled(&[0, 2, 3])
+                .is_some_and(|t| t.starts_with("Outputs 1, 3 and 4 are marked S but stay disabled"))
+        );
     }
 
     #[test]

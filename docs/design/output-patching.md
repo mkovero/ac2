@@ -35,9 +35,12 @@ explicit, visible setting per output, never implied by a generator's routes.
    output nothing sounds on, and the step of the flag is inaudible. Stopping the generator
    (Esc, `gen.stop`) is the fade.
 7. **Open and reopen.** A new `stream.open` enables only the outputs it names (CLI
-   `stream open --enable 1-4`; the app's stream dialog keeps the outputs enabled on the same
-   output device that the new stream still has, and on another device enables the outputs marked
-   S there, the loopback's among them: the operator named them in the dialog). Every reopen inside
+   `stream open --enable 1-4`). The app's stream dialog compares the new stream's backend and
+   output device with the open stream's (with none open, with the rig's stored stream): the
+   same ones keep the enabled outputs the new stream still has, as the daemon has them when
+   Enter is pressed, and an output newly marked S stays disabled, which the dialog says; on
+   another backend or device, or with nothing to compare with, the outputs marked S are
+   enabled, the loopback's among them: the operator named them in the dialog. Every reopen inside
    ac2d (driver reset, recovery, link offset, a session's remote inputs) reopens
    `rt.open.config` and so keeps the set. A changed set is stored as the rig's resume stream
    like any stream change, so a restart or power cut reopens with it.

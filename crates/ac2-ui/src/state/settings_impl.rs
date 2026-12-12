@@ -70,6 +70,7 @@ impl AppState {
         let labels = self.daemon().map(|s| s.outputs.clone()).unwrap_or_default();
         let mut stream = StreamDialog::new(open.as_ref(), &setup);
         stream.set_labels(&labels);
+        stream.set_last(self.daemon().and_then(|s| s.rig.resume_stream.as_ref()));
         if let Some(d) = &self.rig.devices {
             stream.set_backends(d.clone(), self.prefs.of_rig(self.rig.id));
         }
@@ -176,7 +177,11 @@ impl AppState {
             .open_stream()
             .map(|o| o.config.remote_inputs.clone())
             .unwrap_or_default();
+        let open = self.open_stream().cloned();
+        let last = self.daemon().and_then(|s| s.rig.resume_stream.clone());
         if let Overlay::Settings(s) = &mut self.overlay {
+            s.stream.follow_open(open.as_ref());
+            s.stream.set_last(last.as_ref());
             s.stream.set_labels(&labels);
             s.stream.set_remote(&remote);
             s.connection.remote = !remote.is_empty();

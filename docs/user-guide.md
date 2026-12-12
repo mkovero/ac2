@@ -902,13 +902,15 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   must be enabled for the reference to hear the stimulus. A stimulus or generator routed
   to a disabled output is refused, naming it (*output 3 is disabled: enable it first*), and
   disabling an output a generator plays on is refused naming that generator: stop it (or
-  let its fade end) first. A stream opened on another output device starts with only the
-  outputs marked **S** enabled (`ac2 stream open` with only those `--enable` names); a
-  reopen on the same device keeps the set. Links made outside ac2 (by
-  `jack_connect`, a patchbay) are kept, carried over a reopen, shown on the chip's hover
+  let its fade end) first. A stream opened on another backend or output device (than the
+  open one, or with none open, than the stream the rig stores to resume) starts with only
+  the outputs marked **S** enabled (`ac2 stream open` with only those `--enable` names); a
+  reopen on the same backend and device keeps the set, so an output newly marked **S** there
+  stays disabled until you press **E** on it, and the page says so. Links made outside ac2
+  (by `jack_connect`, a patchbay) are kept, carried over a reopen, shown on the chip's hover
   (*linked by others to …*) and never removed by ac2; one of ac2's links you remove by hand
-  is not made again, and the hover says *not linked* until you disable and enable the
-  output. On the command line: `ac2 stream enable 1,2`, `ac2 stream disable 3`, and
+  is not made again, not even by a reopen, and the hover says *not linked* until you
+  disable and enable the output. On the command line: `ac2 stream enable 1,2`, `ac2 stream disable 3`, and
   `ac2 status` lists each output's state.
 - **Output names**: **N** on an output names it for the whole rig (`Main L`; empty clears
   it); the stimulus bar names the stimulus outputs by it (`Main L, Main R`).

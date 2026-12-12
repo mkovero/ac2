@@ -280,8 +280,11 @@ pub struct StreamDialog {
     pub detect: Option<DetectPanel>,
     /// Why the meters of a device cannot be shown.
     pub preview_error: Option<String>,
-    /// The stream open when the dialog opened.
+    /// The open stream as last mirrored (none while none is open).
     open: Option<OpenStream>,
+    /// The rig's stored stream (the one to resume), as last mirrored: with no stream open,
+    /// the stream a new one is compared with to keep its enabled outputs.
+    last: Option<StreamConfig>,
     /// The daemon's input setup (kinds, mic names, curves) when the dialog opened.
     setup: Vec<InputSetup>,
     /// The daemon's pairs when the dialog opened.
@@ -366,6 +369,7 @@ impl StreamDialog {
             detect: None,
             preview_error: None,
             open: open.cloned(),
+            last: None,
             setup: setup.inputs.clone(),
             setup_pairs: setup.pairs.clone(),
             mic_names: BTreeMap::new(),

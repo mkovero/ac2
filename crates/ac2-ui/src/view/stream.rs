@@ -208,6 +208,9 @@ pub(super) fn channels_section(
     super::settings::section(ui, "Outputs", "stimulus: this app", ch);
     let live = app.state.open_stream().filter(|_| d.shows_open_outputs());
     output_grid(ui, d, live, focus, ch, msg);
+    if let Some(n) = d.enable_note() {
+        ui.label(RichText::new(n).small().color(ch.dim));
+    }
     super::settings::section(ui, "Reference (loopback)", "", ch);
     ui.label(RichText::new(d.reference_text()).color(ch.text));
     ui.label(

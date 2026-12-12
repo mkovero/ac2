@@ -12,6 +12,54 @@ impl StreamDialog {
             .is_some_and(|d| d.phase == DetectPhase::Running)
     }
 
+    /// The open stream as the daemon has it now: a toggle (E, another client) or a reopen
+    /// while the dialog is up must not be undone by Enter.
+    pub fn follow_open(&mut self, open: Option<&OpenStream>) {
+        self.open = open.cloned();
+    }
+
+    /// The rig's stored stream, as the daemon has it now.
+    pub fn set_last(&mut self, last: Option<&StreamConfig>) {
+        self.last = last.cloned();
+    }
+
+    /// The enabled outputs a stream on the chosen backend and output device keeps: those
+    /// of the open stream, or with none open those of the rig's stored stream, when it ran
+    /// on the same backend and output device (the same speakers). `None` on another one:
+    /// its output k is another speaker, and the new stream enables the outputs marked S
+    /// here (the loopback's among them), the ones the operator named in this dialog.
+    pub fn kept_outputs(&self) -> Option<Vec<u16>> {
+        let kind = self.backend_kind()?;
+        let out = self.output_info().or_else(|| self.device_info())?;
+        let set = match (&self.open, &self.last) {
+            (Some(o), _) => (o.backend == kind && o.output_device == out.id)
+                .then_some(&o.config.enabled_outputs)?,
+            (None, Some(l)) => (l.backend == Some(kind)
+                && l.output_device == (DeviceSelector::Id { id: out.id.clone() }))
+            .then_some(&l.enabled_outputs)?,
+            (None, None) => return None,
+        };
+        Some(
+            set.iter()
+                .copied()
+                .filter(|&k| k < self.out_count)
+                .collect(),
+        )
+    }
+
+    /// Why an output marked S stays disabled in the stream Enter opens: the same device
+    /// keeps its enabled outputs, so the mark alone enables nothing there.
+    pub fn enable_note(&self) -> Option<String> {
+        let kept = self.kept_outputs()?;
+        let off: Vec<u16> = self
+            .outputs
+            .iter()
+            .filter(|o| o.stimulus && o.channel < self.out_count && !kept.contains(&o.channel))
+            .map(|o| o.channel)
+            .collect();
+        ac2_scene::audio::marked_but_disabled(&off)
+    }
+
     /// Enter: what to open, or why not (in plain words).
     pub fn plan(&self) -> Result<StreamPlan, String> {
         if self.detecting() {
@@ -139,30 +187,12 @@ impl StreamDialog {
                 .as_ref()
                 .and_then(|o| o.config.link_offset)
                 .filter(|_| !self.remote.is_empty()),
-            // A reopen on the same output device keeps the outputs enabled that it still
-            // has. A stream on another device starts with only the outputs marked S here
-            // enabled (the loopback's among them): its output k is another speaker, and
-            // the operator named those in this dialog.
-            enabled_outputs: self
-                .open
-                .as_ref()
-                .filter(|o| o.output_device == out_dev.id)
-                .map_or_else(
-                    || {
-                        let mut s = stimulus.clone();
-                        s.sort_unstable();
-                        s.dedup();
-                        s
-                    },
-                    |o| {
-                        o.config
-                            .enabled_outputs
-                            .iter()
-                            .copied()
-                            .filter(|&k| k < self.out_count)
-                            .collect()
-                    },
-                ),
+            enabled_outputs: self.kept_outputs().unwrap_or_else(|| {
+                let mut s = stimulus.clone();
+                s.sort_unstable();
+                s.dedup();
+                s
+            }),
         };
         let roles = DeviceRoles {
             outputs: self.out_count,
