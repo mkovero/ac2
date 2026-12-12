@@ -5,7 +5,8 @@
 //! before the lease is even acquired. The command acquires and *arms* (arming does not
 //! emit); only Enter fires. Esc, q, Ctrl-C, end of input, losing the lease or any error
 //! stops output and releases the lease; if the process dies instead, the daemon's 1.5 s
-//! lease expiry fades the output out.
+//! lease expiry fades the output out. `--for` and `--until-stopped` replace only the keys
+//! (fire at once, stop on time or on a signal), every other check stays.
 
 use ac2_proto::GenCeilingArgs;
 use std::io::IsTerminal;
@@ -29,6 +30,10 @@ use ac2_scene::bin_lock::{self, Fired, LockShown};
 use ac2_scene::rig;
 use ac2_scene::unit_text::LevelDbfs;
 use ac2_scene::unit_text::channels_text;
+use hold::{Until, unattended};
+use std::time::Duration;
+
+mod hold;
 
 /// The settings `gen` would send, validated without a daemon.
 pub fn settings(cmd: &GenCmd) -> Result<Option<(GeneratorSettings, bool)>, CliError> {
@@ -321,9 +326,37 @@ pub(crate) async fn run(cli: &Cli, cmd: &GenCmd, out: &mut Out<'_>) -> Result<()
             "no audio I/O open; open it with `ac2 stream open`".into(),
         ));
     }
+    let until = match gen_opts(cmd) {
+        Some(o) if o.until_stopped => Some(Until::Stopped),
+        Some(GenOpts { for_: Some(t), .. }) if t.0.0 > 0.0 => {
+            Some(Until::Elapsed(Duration::from_secs_f64(t.0.0)))
+        }
+        Some(GenOpts { for_: Some(_), .. }) => {
+            return Err(CliError::Usage("--for needs a duration above zero".into()));
+        }
+        _ => None,
+    };
+    let Some(until) = until else {
+        let lease = c.acquire_lease(force, OnDrop::StopAndRelease).await?;
+        let keys = input()?;
+        return foreground(&c, lease, settings, out, keys).await;
+    };
+    // Spawned so the signal handlers are in place before anything is armed: a SIGTERM
+    // during the arm or the fire then stops cleanly instead of killing the process.
+    let quit = tokio::spawn(quit_signal());
     let lease = c.acquire_lease(force, OnDrop::StopAndRelease).await?;
-    let keys = input()?;
-    foreground(&c, lease, settings, out, keys).await
+    unattended(&c, lease, settings, out, until, async {
+        let _ = quit.await;
+    })
+    .await
+}
+
+fn gen_opts(cmd: &GenCmd) -> Option<&GenOpts> {
+    match cmd {
+        GenCmd::Pink(o) | GenCmd::White(o) => Some(o),
+        GenCmd::PeriodicPink { opts, .. } | GenCmd::Sine { opts, .. } => Some(opts),
+        GenCmd::Stop | GenCmd::Ceiling { .. } => None,
+    }
 }
 
 async fn foreground(
@@ -364,23 +397,8 @@ async fn foreground(
                         // A sine says what the daemon plays it at, and whether on a bin.
                         // The spectra as they run at this fire, not as when the sine was asked.
                         Ok(g) if firing => {
-                            let known = match c.snapshot().await {
-                                Ok(s) => Known::of(&s.state),
-                                Err(e) => break Err(e.into()),
-                            };
-                            let own = GenKey::Adhoc { lease: lease.id() };
-                            match played(&g, lease.id(), &known) {
-                                Some(l) => say(
-                                    out,
-                                    raw,
-                                    "firing",
-                                    &format!("FIRING {what}: {}", l.line()),
-                                    json!({
-                                        "played": g.gen_of(own).and_then(|o| o.played),
-                                        "bin_lock": g.bin_lock,
-                                    }),
-                                ),
-                                None => say(out, raw, "firing", &format!("FIRING {what}"), json!({})),
+                            if let Err(e) = say_firing(c, &lease, &g, &what, out, raw).await {
+                                break Err(e);
                             }
                         }
                         Ok(_) => say(out, raw, "holding", "HOLD   armed, not emitting", json!({})),
@@ -406,8 +424,36 @@ async fn foreground(
     end.map_err(CliError::from)
 }
 
+/// The firing line: a sine says what the daemon plays it at, and whether on a bin, by the
+/// spectra as they run at this fire, not as when the sine was asked.
+async fn say_firing(
+    c: &Client,
+    lease: &StimulusLease,
+    g: &Generator,
+    what: &str,
+    out: &mut Out<'_>,
+    raw: bool,
+) -> Result<(), CliError> {
+    let known = Known::of(&c.snapshot().await?.state);
+    let own = GenKey::Adhoc { lease: lease.id() };
+    match played(g, lease.id(), &known) {
+        Some(l) => say(
+            out,
+            raw,
+            "firing",
+            &format!("FIRING {what}: {}", l.line()),
+            json!({
+                "played": g.gen_of(own).and_then(|o| o.played),
+                "bin_lock": g.bin_lock,
+            }),
+        ),
+        None => say(out, raw, "firing", &format!("FIRING {what}"), json!({})),
+    }
+    Ok(())
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
@@ -418,9 +464,9 @@ mod tests {
     use super::*;
     use ac2_scene::unit_text::{Channels, LevelDbfs};
 
-    type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
+    pub(crate) type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-    fn generator(c: &Client) -> Option<Generator> {
+    pub(crate) fn generator(c: &Client) -> Option<Generator> {
         c.watch()
             .borrow()
             .state
@@ -428,7 +474,7 @@ mod tests {
             .map(|s| s.generator.clone())
     }
 
-    async fn until(what: &str, mut f: impl FnMut() -> bool) -> R {
+    pub(crate) async fn until(what: &str, mut f: impl FnMut() -> bool) -> R {
         let end = Instant::now() + Duration::from_secs(10);
         while !f() {
             if Instant::now() > end {
@@ -441,7 +487,7 @@ mod tests {
 
     /// The daemon on its simulated rig (no audio leaves the process), a stream open on
     /// both outputs.
-    async fn daemon() -> R<(ac2d::Handle, Client)> {
+    pub(crate) async fn daemon() -> R<(ac2d::Handle, Client)> {
         let listen = ac2d::Listen::apart();
         let backend = Arc::new(ac2d::fake_rig()?);
         let mut config = ac2d::DaemonConfig::new(backend, listen, -10.0);
@@ -535,6 +581,8 @@ mod tests {
             lp: None,
             slope: SlopeArg::Db24,
             force: false,
+            for_: None,
+            until_stopped: false,
         };
         let (settings, _) = settings(&GenCmd::Pink(opts))?.ok_or("no settings")?;
         let lease = c.acquire_lease(false, OnDrop::StopAndRelease).await?;
@@ -581,6 +629,8 @@ mod tests {
             lp: None,
             slope: SlopeArg::Db24,
             force: false,
+            for_: None,
+            until_stopped: false,
         };
         let cmd = GenCmd::Sine {
             freq: ac2_scene::unit_text::Freq(ac2_proto::units::Hz(1000.0)),

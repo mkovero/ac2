@@ -2,7 +2,7 @@
 
 use clap::{Args, Subcommand, ValueEnum};
 
-use ac2_scene::unit_text::{Channels, Freq, LevelDbfs, SampleCount};
+use ac2_scene::unit_text::{Channels, Freq, LevelDbfs, SampleCount, Time};
 
 /// `gen …`.
 #[derive(Debug, Subcommand)]
@@ -82,4 +82,16 @@ pub struct GenOpts {
     /// Take the stimulus over from another client (stops and disarms it first).
     #[arg(long)]
     pub force: bool,
+    /// Fire at once and stop after this long, e.g. `10s`, `500ms`, `2min`; no keys are
+    /// read. Ctrl-C, SIGTERM or `ac2 gen stop` end it sooner.
+    #[arg(
+        long = "for",
+        value_name = "DURATION",
+        conflicts_with = "until_stopped"
+    )]
+    pub for_: Option<Time>,
+    /// Fire at once and hold until Ctrl-C, SIGTERM, `ac2 gen stop` or a lost lease; no keys
+    /// are read and end of input does not stop it.
+    #[arg(long)]
+    pub until_stopped: bool,
 }

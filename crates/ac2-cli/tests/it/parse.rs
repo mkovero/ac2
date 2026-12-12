@@ -165,6 +165,29 @@ fn plan_examples_parse() {
     assert_eq!(o.level, LevelDbfs(Dbfs(-20.0)));
     assert!(!o.force);
 
+    assert!(o.for_.is_none() && !o.until_stopped);
+    let c = ok(&[
+        "gen", "pink", "--out", "1", "--level", "-20dbfs", "--for", "500ms",
+    ]);
+    let Cmd::Gen {
+        cmd: GenCmd::Pink(o),
+    } = c.cmd
+    else {
+        panic!("not gen pink");
+    };
+    assert_eq!(o.for_, Some(Time(Seconds(0.5))));
+    ok(&[
+        "gen",
+        "sine",
+        "--freq",
+        "1khz",
+        "--out",
+        "1",
+        "--level",
+        "-20dbfs",
+        "--until-stopped",
+    ]);
+
     assert!(matches!(
         ok(&["gen", "stop"]).cmd,
         Cmd::Gen { cmd: GenCmd::Stop }
@@ -484,6 +507,21 @@ fn refusals() {
         &["gen", "pink", "--level", "-20dbfs"],
         &["gen", "pink", "--out", "0", "--level", "-20dbfs"],
         &["gen", "sine", "--out", "1", "--level", "-20dbfs"],
+        // A fixed length and holding until stopped exclude each other; a length has a unit.
+        &[
+            "gen",
+            "pink",
+            "--out",
+            "1",
+            "--level",
+            "-20dbfs",
+            "--for",
+            "10s",
+            "--until-stopped",
+        ],
+        &[
+            "gen", "pink", "--out", "1", "--level", "-20dbfs", "--for", "10",
+        ],
         // The bin lock is a sine's; the daemon resolves it, no measurement is named.
         &[
             "gen",
