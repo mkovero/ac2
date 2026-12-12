@@ -30,6 +30,8 @@ async fn kinds_pairs_and_line_calibration_flow() -> R {
             "open",
             "--backend",
             "fake",
+            "--enable",
+            "1",
             "--in",
             "1-4",
             "--json",

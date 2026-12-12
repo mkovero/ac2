@@ -124,7 +124,17 @@ async fn status_shows_the_load_and_the_overload_counts() -> R {
     assert_eq!(v["health"]["audio"], Value::Null, "no stream, no load: {v}");
     ok_json(
         &f,
-        &["stream", "open", "--backend", "fake", "--in", "1", "--json"],
+        &[
+            "stream",
+            "open",
+            "--backend",
+            "fake",
+            "--enable",
+            "1",
+            "--in",
+            "1",
+            "--json",
+        ],
     )
     .await?;
     // The first figures come with the first window to end after the stream opened, and a

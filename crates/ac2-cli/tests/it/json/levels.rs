@@ -36,6 +36,8 @@ async fn levels_set_shows_the_rig_and_reset_clears_the_holds() -> R {
             "open",
             "--backend",
             "fake",
+            "--enable",
+            "1",
             "--in",
             "1-4",
             "--json",

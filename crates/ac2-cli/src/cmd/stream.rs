@@ -127,6 +127,12 @@ pub(crate) async fn stream(cli: &Cli, cmd: &StreamCmd, out: &mut Out<'_>) -> Res
                 loopback,
                 remote_inputs,
                 link_offset: o.link_offset.map(|t| t.0),
+                enabled_outputs: {
+                    let mut e = o.enable.as_ref().map(|c| c.0.clone()).unwrap_or_default();
+                    e.sort_unstable();
+                    e.dedup();
+                    e
+                },
             };
             let (r, warnings) = c.call_warned(Command::StreamOpen { config }).await?;
             let s = expect_body!("stream.open", r, ReplyBody::Stream(s) => s)?;
@@ -192,6 +198,30 @@ pub(crate) async fn stream(cli: &Cli, cmd: &StreamCmd, out: &mut Out<'_>) -> Res
                     ));
                 }
                 t
+            })?;
+        }
+        StreamCmd::Enable { outputs } | StreamCmd::Disable { outputs } => {
+            let enabled = matches!(cmd, StreamCmd::Enable { .. });
+            let mut last = None;
+            for &output in &outputs.0 {
+                let r = c
+                    .call(Command::StreamOutputEnable { output, enabled })
+                    .await?;
+                last = Some(expect_body!("stream.output_enable", r, ReplyBody::Stream(s) => s)?);
+            }
+            let Some(s) = last else {
+                return Err(CliError::Usage("name at least one output".into()));
+            };
+            out.emit(&json!(s), || {
+                s.open.as_ref().map_or_else(String::new, |o| {
+                    ac2_scene::audio::output_lines(o)
+                        .into_iter()
+                        .enumerate()
+                        .filter(|(k, _)| outputs.0.contains(&(*k as u16)))
+                        .map(|(_, l)| l)
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
             })?;
         }
         StreamCmd::Replay { recording, fast } => {

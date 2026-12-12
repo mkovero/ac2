@@ -526,6 +526,9 @@ fn driver_lines(o: &ac2_proto::model::OpenStream) -> String {
             ac2_scene::audio::spare_port_text(p)
         ));
     }
+    for l in ac2_scene::audio::output_lines(o) {
+        t.push_str(&format!("\n  {l}"));
+    }
     if let Some(l) = &o.stated_latency {
         t.push_str(&format!(
             "\n  {}",

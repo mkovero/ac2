@@ -17,8 +17,22 @@ pub enum StreamCmd {
     Open(StreamOpen),
     /// Close the audio I/O.
     Close,
-    /// The audio I/O: device, rate, channels, what a driver change did, and the recording.
+    /// The audio I/O: device, rate, channels, each output, what a driver change did, and
+    /// the recording.
     Status,
+    /// Enable outputs of the open stream, e.g. `3` or `3-6`: they may carry a generator
+    /// (on JACK, each is linked to the playback port of its number).
+    Enable {
+        /// Outputs.
+        outputs: Channels,
+    },
+    /// Disable outputs of the open stream: silent whatever is routed to them (on JACK,
+    /// ac2's own link is removed; links made by others stay). Refused on an output a
+    /// generator plays: stop it first.
+    Disable {
+        /// Outputs.
+        outputs: Channels,
+    },
     /// How long audio that meets a remote input waits for it (`20ms`), or `default`: the
     /// least that works, two of the source's periods, one of this rig's and 2 ms. At most
     /// 500 ms. Reopens the audio I/O with it: the remote inputs anchor again and every
@@ -287,6 +301,11 @@ pub struct StreamOpen {
     /// Output channels of the stream.
     #[arg(long = "outputs", value_name = "N", default_value_t = 2)]
     pub outputs: u16,
+    /// Outputs to enable, e.g. `1-4` (default: none). Only an enabled output carries a
+    /// generator; a disabled one is silent. On JACK enabling links the output to the
+    /// playback port of its number. The loopback output must be enabled too.
+    #[arg(long, value_name = "CHANNELS")]
+    pub enable: Option<Channels>,
     /// Sample rate, e.g. `48khz` (default: the device's rate).
     #[arg(long)]
     pub rate: Option<Freq>,

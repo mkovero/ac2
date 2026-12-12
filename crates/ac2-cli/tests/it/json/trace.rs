@@ -26,6 +26,8 @@ async fn trace_commands_json() -> R {
             "open",
             "--backend",
             "fake",
+            "--enable",
+            "1",
             "--in",
             "1-2",
             "--json",
