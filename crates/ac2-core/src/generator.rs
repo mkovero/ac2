@@ -10,6 +10,9 @@
 //! silently. The crest is a true-peak crest (BS.1770 Annex 2, [`crate::ppm::TruePeak`]): a
 //! converter reconstructs the peaks between samples, and a signal whose samples stay inside
 //! full scale can still overload the converter and read over 0 dBTP.
+//! The 4× interpolator itself reads the continuous peak a few tenths of a dB low near the
+//! top of the band, so "within 0 dBTP" holds by that meter: a converter can still see a
+//! little more from periodic pink at its maximum level under a 0 dBFS bound.
 //!
 //! Every source produces a unit-RMS sequence; the output is that sequence times a gain that
 //! ramps linearly over [`RAMP_SECONDS`] whenever the level or mute changes, so level changes
