@@ -5,6 +5,12 @@ use tokio::sync::Semaphore;
 
 use super::*;
 
+// The worker tests run on paused time in one thread: the clock moves only once every task
+// is idle, so a sleep in a test returns only after the worker has taken every want sent and
+// every fetch has run as far as it can. On real time a loaded machine lets a fetch end and
+// the worker start the next want before it has read a want sent earlier, and a pause that
+// was meant to outlast a step can be outlasted by the step instead.
+
 /// Waits until `cond` holds, for at most 10 s.
 async fn until(what: &str, cond: impl Fn() -> bool) {
     let end = Instant::now() + Duration::from_secs(10);
@@ -14,9 +20,15 @@ async fn until(what: &str, cond: impl Fn() -> bool) {
     }
 }
 
+/// Returns once the worker and every fetch are idle: the wants sent so far are queued or
+/// started.
+async fn settle() {
+    tokio::time::sleep(Duration::from_millis(1)).await;
+}
+
 /// A session opening on many stored traces: never more than the window in flight, and
 /// every one arrives.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn many_traces_are_fetched_a_window_at_a_time() {
     let now = Arc::new(AtomicUsize::new(0));
     let most = Arc::new(AtomicUsize::new(0));
@@ -54,7 +66,7 @@ async fn many_traces_are_fetched_a_window_at_a_time() {
 
 /// A fetch that got no answer is asked again after the pause and its curve arrives; a
 /// refusal is not asked again.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn a_fetch_without_an_answer_is_tried_again_and_a_refusal_is_not() {
     let tries: Arc<Mutex<HashMap<TraceId, usize>>> = Arc::default();
     let arrived = Arc::new(Mutex::new(Vec::new()));
@@ -104,7 +116,7 @@ async fn a_fetch_without_an_answer_is_tried_again_and_a_refusal_is_not() {
 }
 
 /// A trace gone from the session is not tried again, however its fetch failed.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn a_trace_gone_is_not_tried_again() {
     let tries = Arc::new(AtomicUsize::new(0));
     let (tx, rx) = mpsc::unbounded_channel();
@@ -130,7 +142,7 @@ async fn a_trace_gone_is_not_tried_again() {
 
 /// A newer want replaces one not started yet, and a trace in flight is not fetched again
 /// until that fetch ends (its newest data lands last).
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn a_newer_want_replaces_a_waiting_one() {
     let gate = Arc::new(Semaphore::new(0));
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -161,12 +173,15 @@ async fn a_newer_want_replaces_a_waiting_one() {
     let last = FETCH_WINDOW as u32;
     tx.send(Want::Fetch(TraceId(last), 2)).unwrap();
     tx.send(Want::Fetch(TraceId(0), 2)).unwrap();
+    // Both wants queued before any slot frees: otherwise the worker may start trace 4's
+    // older want in the first free slot.
+    settle().await;
     gate.add_permits(100);
-    until("all ended", || {
-        seen.lock().unwrap().iter().filter(|s| s.2 == "end").count() == FETCH_WINDOW + 2
-    })
-    .await;
+    let ends = || seen.lock().unwrap().iter().filter(|s| s.2 == "end").count();
+    until("all ended", || ends() >= FETCH_WINDOW + 2).await;
+    settle().await;
     let s = seen.lock().unwrap().clone();
+    assert_eq!(ends(), FETCH_WINDOW + 2, "{s:?}");
     assert!(!s.contains(&(last, 1, "start")), "{s:?}");
     assert!(s.contains(&(last, 2, "end")), "{s:?}");
     let first_end = s.iter().position(|x| *x == (0, 1, "end")).unwrap();
@@ -177,7 +192,7 @@ async fn a_newer_want_replaces_a_waiting_one() {
 }
 
 /// The session's end stops its fetches in flight before the worker returns.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn the_session_end_stops_fetches_in_flight() {
     struct Dropped(Arc<AtomicBool>);
     impl Drop for Dropped {
@@ -256,7 +271,7 @@ async fn the_retry_pause_doubles_up_to_the_cap_and_a_new_want_starts_fresh() {
 }
 
 /// A trace shown another way (a refetch) goes ahead of the backlog of first fetches.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn a_refetch_goes_ahead_of_the_backlog() {
     let gate = Arc::new(Semaphore::new(0));
     let starts = Arc::new(Mutex::new(Vec::new()));
@@ -284,14 +299,17 @@ async fn a_refetch_goes_ahead_of_the_backlog() {
     })
     .await;
     tx.send(Want::Refetch(TraceId(50), ())).unwrap();
-    // Let the worker queue it before a slot frees.
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    // The worker queues it before a slot frees.
+    settle().await;
     gate.add_permits(1);
     until("one more started", || {
-        starts.lock().unwrap().len() == FETCH_WINDOW + 1
+        starts.lock().unwrap().len() > FETCH_WINDOW
     })
     .await;
-    assert_eq!(starts.lock().unwrap()[FETCH_WINDOW], 50);
+    settle().await;
+    let s = starts.lock().unwrap().clone();
+    assert_eq!(s.len(), FETCH_WINDOW + 1, "{s:?}");
+    assert_eq!(s[FETCH_WINDOW], 50, "{s:?}");
     gate.add_permits(100);
     drop(tx);
     worker.await.unwrap();
@@ -324,7 +342,7 @@ fn failing(
 
 /// A trace gone and wanted again while its old fetch is in flight: the old fetch's failure
 /// neither requeues it nor runs over the new want, which starts once the old one ended.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn an_old_failure_after_gone_and_wanted_again_is_not_retried() {
     let seen: Seen = Arc::default();
     let gate = Arc::new(Semaphore::new(0));
@@ -338,7 +356,7 @@ async fn an_old_failure_after_gone_and_wanted_again_is_not_retried() {
     until("in flight", || seen.lock().unwrap().len() == 1).await;
     tx.send(Want::Gone(TraceId(1))).unwrap();
     tx.send(Want::Fetch(TraceId(1), 2)).unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    settle().await;
     gate.add_permits(100);
     until("the new want done", || {
         seen.lock().unwrap().contains(&(1, 2, "end"))
@@ -359,7 +377,7 @@ async fn an_old_failure_after_gone_and_wanted_again_is_not_retried() {
 }
 
 /// A newer want while a retry's pause runs replaces the retry: exactly one fetch starts.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn a_newer_want_during_a_retry_pause_starts_one_fetch() {
     let seen: Seen = Arc::default();
     let gate = Arc::new(Semaphore::new(100));
