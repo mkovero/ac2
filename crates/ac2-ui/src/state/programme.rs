@@ -400,8 +400,8 @@ impl AppState {
                 loudness: frame.map_or(&[], |f| f.loudness.as_slice()),
                 is_mic: &|c| {
                     matches!(
-                        ac2_proto::cal::input_kind(&s.inputs, c),
-                        ac2_proto::model::InputKind::Mic { .. }
+                        ac2_proto::cal::stream_input(s, c).kind(),
+                        Some(ac2_proto::model::InputKind::Mic { .. })
                     )
                 },
                 label: &name,
@@ -447,10 +447,10 @@ impl AppState {
     }
 
     /// The scale input `c` reads on: dB SPL through a mic's calibration, dBu through a line
-    /// calibration, dBFS otherwise.
+    /// calibration, dBFS otherwise; a remote input's as its own rig calibrates it.
     pub fn programme_scale(&self, c: u16) -> Scale {
         self.daemon().map_or(Scale::Dbfs, |s| {
-            Scale::of(ac2_proto::cal::state_input_use(s, c).face())
+            Scale::of(ac2_proto::cal::stream_input(s, c).face)
         })
     }
 

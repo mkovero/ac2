@@ -350,3 +350,124 @@ fn a_remote_inputs_row_refuses_setup_and_removes_on_a_second_delete() {
     assert!(config.remote_inputs.is_empty());
     assert_eq!(config.input_channels, vec![0, 1]);
 }
+
+/// pupu's input 2 in this rig's stream, as pupu declares it (`kind`, `None`: undeclared)
+/// and calibrates it.
+fn remote_declared(t: &mut T, kind: Option<InputKind>, cal: CalStatus, audio: RemoteAudio) {
+    t.remirror(|s| {
+        let r = &mut s.remote.inputs[0];
+        r.setup = kind.map(|kind| InputSetup {
+            channel: 1,
+            kind,
+            pair: None,
+        });
+        r.cal_status = cal;
+        r.audio = audio;
+    });
+}
+
+/// The Calibration page's line of pupu's input, and the meter row's label.
+fn remote_cal_line(t: &T) -> (crate::cal_view::LineText, String) {
+    let st = t.st.daemon().cloned().expect("state");
+    let line = crate::cal_view::line_texts(&st, WallNs(3 * 3_600_000_000_000), Default::default())
+        .into_iter()
+        .find(|l| l.line == crate::cal_view::CalLine::Input(REMOTE_BASE))
+        .expect("the remote input is listed");
+    let label =
+        t.st.stream_inputs()
+            .into_iter()
+            .find(|r| r.channel == REMOTE_BASE)
+            .expect("a meter row")
+            .label;
+    (line, label)
+}
+
+/// A remote input's kind and calibration are its rig's: pupu's line input reads as line
+/// with pupu's line calibration (never this rig's default "mic · uncalibrated"), pupu's
+/// calibrated mic reads calibrated, and an input pupu has not declared says so.
+#[test]
+fn a_remote_input_reads_its_rigs_kind_and_calibration() {
+    let mut t = two_mirrored();
+    with_remote(&mut t, RemoteLink::Up, RemoteAudio::Streaming);
+    let now = WallNs(3 * 3_600_000_000_000);
+    let line = CalStatus::Line {
+        calibrated_at: WallNs(3_600_000_000_000),
+        dbu_fs: ac2_proto::units::Dbu(18.0),
+    };
+    remote_declared(&mut t, Some(InputKind::Line), line, RemoteAudio::Streaming);
+    let (l, label) = remote_cal_line(&t);
+    assert_eq!(l.title, "pupu in 2");
+    assert_eq!(l.detail, "line · set on pupu");
+    assert_eq!(
+        l.extra,
+        ac2_scene::spl::cal_text(line, false, now, Default::default())
+    );
+    assert!(!l.extra.contains("uncalibrated"), "{l:?}");
+    assert_eq!(label, "pupu in 2 · line");
+
+    let verified = CalStatus::Verified {
+        calibrated_at: WallNs(3_600_000_000_000),
+        basis: ac2_proto::model::CalBasis::Acoustic {
+            calibrator_level: ac2_proto::units::DbSpl(94.0),
+        },
+    };
+    let mic = InputKind::Mic {
+        mic: Some("MM1 34804".into()),
+        curve: CurveChoice::Off,
+    };
+    remote_declared(&mut t, Some(mic), verified, RemoteAudio::Streaming);
+    let (l, label) = remote_cal_line(&t);
+    assert_eq!(l.title, "MM1 34804 · pupu in 2");
+    assert_eq!(l.detail, "mic · set on pupu");
+    assert_eq!(
+        l.extra,
+        ac2_scene::spl::cal_text(verified, false, now, Default::default())
+    );
+    assert_eq!(label, "MM1 34804 · pupu in 2 · mic");
+
+    remote_declared(
+        &mut t,
+        None,
+        CalStatus::Uncalibrated,
+        RemoteAudio::Streaming,
+    );
+    let (l, label) = remote_cal_line(&t);
+    assert_eq!(l.title, "pupu in 2");
+    assert_eq!(l.detail, "not declared on pupu");
+    assert_eq!(label, "pupu in 2", "no kind claimed for it");
+
+    remote_declared(&mut t, None, CalStatus::Uncalibrated, RemoteAudio::Waiting);
+    let (l, _) = remote_cal_line(&t);
+    assert_eq!(l.detail, "not heard from pupu yet");
+    assert_eq!(
+        l.extra,
+        ac2_scene::format::NO_VALUE,
+        "nothing claimed before pupu answers"
+    );
+}
+
+/// Nothing on a remote input is changed from this rig's Calibration page: each key refuses
+/// with where it is set, and no request goes out.
+#[test]
+fn the_calibration_page_refuses_changes_on_a_remote_input() {
+    let mut t = two_mirrored();
+    with_remote(&mut t, RemoteLink::Up, RemoteAudio::Streaming);
+    let st = t.st.daemon().cloned().expect("state");
+    let refused = Some(words::set_on("pupu"));
+    let mut v = crate::cal_view::CalView::new(&st, Some(REMOTE_BASE));
+    assert_eq!(
+        v.focused(&st),
+        Some(crate::cal_view::CalLine::Input(REMOTE_BASE))
+    );
+    assert_eq!(v.step_curve(&st, true), None);
+    assert_eq!(v.error, refused);
+    assert!(!v.start_mic_name(&st));
+    assert_eq!(v.error, refused);
+    assert!(!v.start_import(&st));
+    assert_eq!(v.error, refused);
+    assert!(!v.start_acoustic(&st));
+    assert_eq!(v.error, refused);
+    assert!(!v.start_electrical(&st));
+    assert_eq!(v.error, refused);
+    assert!(v.edit.is_none() && !v.typing(), "{v:?}");
+}

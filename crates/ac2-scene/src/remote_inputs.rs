@@ -1,4 +1,4 @@
-//! The words of remote inputs on the app's Audio I/O and Connection pages
+//! The words of remote inputs on the app's Audio I/O, Calibration and Connection pages
 //! (`docs/design/remote-inputs.md` §5): a remote input is named by its rig and that rig's
 //! input, so the same input reads the same in the add dialog, its row, the channel pickers
 //! and the toasts.
@@ -245,6 +245,29 @@ pub fn set_on(rig: &str) -> String {
     format!("set on {rig}: show {rig} (the rig drop-down) to change it")
 }
 
+/// What rig `rig` says is on its input, as this rig's Calibration page shows it: that rig's
+/// kind (`line`, `mic`) with the curve it applies, and where it is set, since that rig
+/// calibrated it on its own device and only it can change it. `heard`: this rig has that
+/// rig's word on the input; until then nothing is claimed of it, not even the default mic
+/// an undeclared input of this rig would be.
+pub fn cal_page_kind(
+    rig: &str,
+    role: Option<InputRole>,
+    curve: Option<&str>,
+    heard: bool,
+) -> String {
+    if !heard {
+        return format!("not heard from {rig} yet");
+    }
+    let Some(r) = role else {
+        return format!("not declared on {rig}");
+    };
+    match curve {
+        Some(c) => format!("{} · curve {c} · set on {rig}", r.name()),
+        None => format!("{} · set on {rig}", r.name()),
+    }
+}
+
 /// The toast on rig `source` once it admitted rig `taker`.
 pub fn admitted_toast(source: &str, taker: &str) -> String {
     format!("{source} admitted {taker}: it may take {source}'s inputs")
@@ -380,5 +403,25 @@ mod tests {
         );
         assert!(set_on("ketunkolo").starts_with("set on ketunkolo"));
         assert!(this_rig_local("pupu").contains("turn its network on"));
+    }
+
+    #[test]
+    fn the_calibration_page_reads_a_remote_input_as_its_rig_declares_it() {
+        assert_eq!(
+            cal_page_kind("pupu", Some(InputRole::Line), None, true),
+            "line · set on pupu"
+        );
+        assert_eq!(
+            cal_page_kind("pupu", Some(InputRole::Mic), Some("90°"), true),
+            "mic · curve 90° · set on pupu"
+        );
+        assert_eq!(
+            cal_page_kind("pupu", None, None, true),
+            "not declared on pupu"
+        );
+        assert_eq!(
+            cal_page_kind("pupu", None, None, false),
+            "not heard from pupu yet"
+        );
     }
 }

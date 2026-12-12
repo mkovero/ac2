@@ -114,22 +114,28 @@ impl AppState {
                 .and_then(|n| n.get(usize::from(c)).cloned());
             ac2_scene::meter::input_name(c, mic.as_deref(), dev.as_deref())
         };
-        let kind_of = |c: u16| crate::prefs::KindPref::of(&self.input_setup(c).kind);
+        // Each input's kind and calibration from its owner: a remote input's from its rig,
+        // and none claimed for one that rig has not declared.
+        let use_of = |c: u16| st.map(|s| ac2_proto::cal::stream_input(s, c));
+        let kind_of = |c: u16| match use_of(c) {
+            Some(u) => u.kind().map(crate::prefs::KindPref::of),
+            None => Some(crate::prefs::KindPref::of(&self.input_setup(c).kind)),
+        };
         let role_of = |c: u16| {
             if loopback == Some(c) {
-                InputRole::Reference
+                Some(InputRole::Reference)
             } else {
-                crate::stream_dialog::kind_role(kind_of(c))
+                kind_of(c).map(crate::stream_dialog::kind_role)
             }
         };
         // A line row's calibration, dBu with its age; an uncalibrated row's numbers carry
         // their unit. A mic's calibration is the SPL meter's business; its row names the
         // curve instead.
         let cal_of = |c: u16| {
-            if kind_of(c) == crate::prefs::KindPref::Mic {
+            if kind_of(c) == Some(crate::prefs::KindPref::Mic) {
                 return None;
             }
-            let status = st.map(|s| ac2_proto::cal::state_input_use(s, c).sensitivity.status());
+            let status = use_of(c).map(|u| u.status);
             match status {
                 Some(ac2_proto::model::CalStatus::Line { .. }) => {
                     Some(ac2_scene::spl::cal_text(status?, false, now, offset))
@@ -160,7 +166,13 @@ impl AppState {
                     });
                     InputRow {
                         channel: c,
-                        label: ac2_scene::meter::pair_label(c, p.right, &name, role_of(c)),
+                        // A pair is of this rig's own inputs, whose kind is always known.
+                        label: ac2_scene::meter::pair_label(
+                            c,
+                            p.right,
+                            &name,
+                            role_of(c).unwrap_or(InputRole::Mic),
+                        ),
                         used,
                         reading: reading(c),
                         cal: cal_of(c),
@@ -168,12 +180,10 @@ impl AppState {
                     }
                 }
                 None => {
-                    let curve = st.and_then(|s| {
-                        ac2_scene::cal::curve_short(&ac2_proto::cal::state_input_use(s, c).curve)
-                    });
+                    let curve = use_of(c).and_then(|u| ac2_scene::cal::curve_short(&u.curve));
                     InputRow {
                         channel: c,
-                        label: input_label(c, &name_of(c), curve.as_deref(), Some(role_of(c))),
+                        label: input_label(c, &name_of(c), curve.as_deref(), role_of(c)),
                         used,
                         reading: reading(c),
                         cal: cal_of(c),

@@ -461,7 +461,8 @@ impl InputUse<'_> {
     }
 }
 
-/// [`input_use`] on the open stream's capture device.
+/// [`input_use`] on the open stream's capture device: this rig's own inputs. A stream
+/// channel that may be another rig's input reads through [`stream_input`].
 pub fn state_input_use(s: &State, channel: u16) -> InputUse<'_> {
     input_use(
         &s.calibrations,
@@ -475,8 +476,10 @@ pub fn state_input_use(s: &State, channel: u16) -> InputUse<'_> {
 
 mod electrical;
 mod loudness;
+mod stream_input;
 pub use electrical::*;
 pub use loudness::*;
+pub use stream_input::*;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]

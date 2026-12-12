@@ -247,7 +247,7 @@ impl AppState {
     /// `no mic curve stored for MM1 34804` … (`ac2_scene::cal::curve_note`).
     pub fn curve_note(&self, input: u16, applied: bool) -> Option<String> {
         let s = self.daemon()?;
-        ac2_scene::cal::curve_note(applied, &ac2_proto::cal::state_input_use(s, input).curve)
+        ac2_scene::cal::curve_note(applied, &ac2_proto::cal::stream_input(s, input).curve)
     }
 
     /// The mic-curve part of pane `pane`'s title caption: the selected stored trace's curve

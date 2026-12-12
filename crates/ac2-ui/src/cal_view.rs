@@ -12,6 +12,11 @@
 //!   calibration (pressed twice);
 //! - Enter ends a typed edit; Esc closes.
 //!
+//! Another rig's input in the stream is listed read-only, as the Audio I/O page's remote
+//! rows read it: its kind, curve and calibration are that rig's (calibrated on its device,
+//! with its mic library), so every key that would change them refuses and says where they
+//! are set.
+//!
 //! Pure data: the lines come from the mirrored state on every call, so the view always
 //! shows the daemon's truth; the reducer turns [`CalAction`]s into requests.
 
@@ -36,8 +41,9 @@ pub enum CalLine {
     Line(LineCalKey),
 }
 
-/// The lines of `s`: inputs (the open stream's captured inputs and every input with a mic
-/// name), then the mic library curve by curve, then the sensitivity calibrations.
+/// The lines of `s`: inputs (the open stream's captured inputs, remote ones included, and
+/// every input with a mic name), then the mic library curve by curve, then the sensitivity
+/// calibrations.
 pub fn lines(s: &State) -> Vec<CalLine> {
     let mut inputs: Vec<u16> = s
         .inputs
@@ -136,6 +142,14 @@ fn input_no(c: u16) -> u32 {
     u32::from(c) + 1
 }
 
+/// The name of the rig a remote stream channel's input is on.
+fn rig_of(s: &State, i: &cal::StreamInput<'_>) -> String {
+    i.remote().map_or_else(
+        || "its rig".to_owned(),
+        |r| ac2_scene::between_rigs::rig_name(&s.remote, r),
+    )
+}
+
 impl CalView {
     /// Opened with `focus` on the input `on` (when listed), else on the first line.
     pub fn new(s: &State, on: Option<u16>) -> Self {
@@ -178,6 +192,18 @@ impl CalView {
         self.error = None;
     }
 
+    /// Refuses a change on input `c` when it is another rig's: its kind, mic, curve and
+    /// calibration are kept by that rig, against that rig's device, and this rig's tables
+    /// would never apply to it.
+    fn refused_remote(&mut self, s: &State, c: u16) -> bool {
+        let i = cal::stream_input(s, c);
+        if !i.is_remote() {
+            return false;
+        }
+        self.error = Some(ac2_scene::remote_inputs::set_on(&rig_of(s, &i)));
+        true
+    }
+
     /// ↑/↓, wrapping. Ends (drops) a typed edit.
     pub fn move_focus(&mut self, s: &State, d: i32) {
         self.clear();
@@ -202,6 +228,9 @@ impl CalView {
             self.notice = Some("←/→ choose the mic curve on an input line".into());
             return None;
         };
+        if self.refused_remote(s, c) {
+            return None;
+        }
         let mut row = cal::input_setup(&s.inputs, c);
         let Some(mic) = row.mic().map(str::to_owned) else {
             self.notice = Some(ac2_scene::cal_notice::no_mic_for_curve(c));
@@ -225,6 +254,9 @@ impl CalView {
             self.notice = Some("N names the mic on an input line".into());
             return false;
         };
+        if self.refused_remote(s, c) {
+            return false;
+        }
         self.edit = Some(CalEdit {
             kind: EditKind::MicName(c),
             text: cal::input_setup(&s.inputs, c)
@@ -239,6 +271,7 @@ impl CalView {
     pub fn start_import(&mut self, s: &State) -> bool {
         self.clear();
         let (mic, input) = match self.focused(s) {
+            Some(CalLine::Input(c)) if self.refused_remote(s, c) => return false,
             Some(CalLine::Input(c)) => (
                 cal::input_setup(&s.inputs, c).mic().map(str::to_owned),
                 Some(c),
@@ -281,6 +314,9 @@ impl CalView {
             self.notice = Some("C calibrates an input with a calibrator: on an input line".into());
             return false;
         };
+        if self.refused_remote(s, c) {
+            return false;
+        }
         let captured = s
             .stream
             .open
@@ -303,6 +339,9 @@ impl CalView {
             self.notice = Some("E calibrates an input electrically: on an input line".into());
             return false;
         };
+        if self.refused_remote(s, c) {
+            return false;
+        }
         let captured = s
             .stream
             .open
@@ -436,6 +475,9 @@ impl CalView {
         let e = self.edit.as_ref()?;
         let text = e.text.trim().to_owned();
         let r = match &e.kind {
+            EditKind::MicName(c) if cal::stream_input(s, *c).is_remote() => Err(
+                ac2_scene::remote_inputs::set_on(&rig_of(s, &cal::stream_input(s, *c))),
+            ),
             EditKind::MicName(c) => {
                 let mut row = cal::input_setup(&s.inputs, *c);
                 let mic = (!text.is_empty()).then(|| text.clone());
@@ -517,6 +559,9 @@ pub fn line_texts(
     lines(s)
         .into_iter()
         .map(|line| match &line {
+            CalLine::Input(c) if ac2_proto::model::remote_slot(*c).is_some() => {
+                remote_line(s, *c, now, offset, line.clone())
+            }
             CalLine::Input(c) => {
                 let u = cal::state_input_use(s, *c);
                 let captured = s
@@ -616,4 +661,39 @@ pub fn line_texts(
             }
         })
         .collect()
+}
+
+/// A remote input's line, read-only: named as everywhere else (its rig's mic, the rig and
+/// that rig's input), what that rig says is on it, and the calibration that rig applies,
+/// in the words of the Audio I/O page's row.
+fn remote_line(
+    s: &State,
+    c: u16,
+    now: ac2_proto::units::WallNs,
+    offset: ac2_scene::time::ClockOffset,
+    line: CalLine,
+) -> LineText {
+    let i = cal::stream_input(s, c);
+    let rig = rig_of(s, &i);
+    let channel = i.remote().map_or(c, |r| r.channel);
+    let curve = i.curve.applied();
+    let role = i
+        .kind()
+        .map(|k| crate::stream_dialog::kind_role(crate::prefs::KindPref::of(k)));
+    LineText {
+        title: ac2_scene::remote_inputs::remote_name(&rig, channel, i.mic()),
+        detail: ac2_scene::remote_inputs::cal_page_kind(
+            &rig,
+            role,
+            curve.map(|c| c.label.as_str()),
+            i.heard(),
+        ),
+        extra: if i.heard() {
+            ac2_scene::spl::cal_text(i.status, curve.is_some(), now, offset)
+        } else {
+            ac2_scene::format::NO_VALUE.to_owned()
+        },
+        warn: false,
+        line,
+    }
 }

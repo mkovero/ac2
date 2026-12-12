@@ -158,6 +158,9 @@ impl AppState {
         }
     }
 
+    /// The setup row of `channel` to edit and send back (`stream.inputs`). A remote input's
+    /// is its own rig's (an undeclared one reads the default kind here, so show it through
+    /// [`ac2_proto::cal::stream_input`], which claims no kind for it).
     pub(in crate::state) fn input_setup(&self, channel: u16) -> InputSetup {
         // A remote input's setup is its own rig's, never this rig's store.
         if let Some(s) = self.remote_setup(channel) {

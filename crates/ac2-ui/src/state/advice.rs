@@ -74,9 +74,8 @@ impl RigState {
                     // Any SPL calibration applied to the input, verified or borrowed: its
                     // readings rely on the gain staying as it is.
                     meas_calibrated: self.daemon().is_some_and(|s| {
-                        ac2_proto::cal::state_input_use(s, config.measurement_input)
-                            .sensitivity
-                            .entry()
+                        ac2_proto::cal::stream_input(s, config.measurement_input)
+                            .calibration
                             .is_some()
                     }),
                 },
