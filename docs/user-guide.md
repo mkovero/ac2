@@ -895,7 +895,21 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   rows of a pair. The Inputs list shows a pair as one row with two meters.
 - The mouse works too: boxes, the *reference* / *mic* / *line* / *digital* / *pair* chips,
   double click on a name. The foot of the page lists the keys:
-  `M mic · L line · A digital · Shift+P pair · N name`.
+  `M mic · L line · A digital · Shift+P pair · N name`; on an output **E** enables it.
+- **Enabled outputs** (**E**, or the *enabled* chip): an output plays only while enabled.
+  A disabled output is written silence, and on JACK ac2 does not link it; an enabled one is
+  linked to its own playback port. The loopback output is an output like the others: it
+  must be enabled for the reference to hear the stimulus. A stimulus or generator routed
+  to a disabled output is refused, naming it (*output 3 is disabled: enable it first*), and
+  disabling an output a generator plays on is refused naming that generator: stop it (or
+  let its fade end) first. A stream opened on another output device starts with only the
+  outputs marked **S** enabled (`ac2 stream open` with only those `--enable` names); a
+  reopen on the same device keeps the set. Links made outside ac2 (by
+  `jack_connect`, a patchbay) are kept, carried over a reopen, shown on the chip's hover
+  (*linked by others to …*) and never removed by ac2; one of ac2's links you remove by hand
+  is not made again, and the hover says *not linked* until you disable and enable the
+  output. On the command line: `ac2 stream enable 1,2`, `ac2 stream disable 3`, and
+  `ac2 status` lists each output's state.
 - **Output names**: **N** on an output names it for the whole rig (`Main L`; empty clears
   it); the stimulus bar names the stimulus outputs by it (`Main L, Main R`).
 - **Reference (loopback)**: names the reference pair in words (`Loop return (input 1) is the
@@ -5169,7 +5183,7 @@ Everything in the app is reachable from the keyboard.
   Display and palette commands.
 - Keys are scoped: the focused pane's keys apply first, then the global ones.
 - Settings pages have letter keys of their own, listed under each page (Audio I/O: **R**,
-  **M**, **S**, **N**, **D**, **P** the driver's settings; Calibration: **N**, **I**, **R**,
+  **M**, **S**, **E** an output enabled, **N**, **D**, **P** the driver's settings; Calibration: **N**, **I**, **R**,
   **C**, **E**).
 - The defaults avoid `[ ] + - =` and other keys that need AltGr or a dead key on Nordic and
   other European layouts.
