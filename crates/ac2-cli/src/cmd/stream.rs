@@ -178,13 +178,18 @@ pub(crate) async fn stream(cli: &Cli, cmd: &StreamCmd, out: &mut Out<'_>) -> Res
         StreamCmd::Status => {
             let r = c.call(Command::StreamStatus).await?;
             let s = expect_body!("stream.status", r, ReplyBody::Stream(s) => s)?;
-            let recording = state(&c).await?.recording;
+            let st = state(&c).await?;
+            let recording = &st.recording;
             let mut j = json!(s);
             j["recording"] = json!(recording);
             out.emit(&j, || {
                 let mut t = output::stream(&s);
-                if let Some(r) = &recording {
-                    t.push_str(&format!("\nrecording    {}", output::recording_line(r)));
+                if let Some(r) = recording {
+                    let names = ac2_scene::remote_inputs::StreamInputNames::of(&st);
+                    t.push_str(&format!(
+                        "\nrecording    {}",
+                        output::recording_line(r, &names)
+                    ));
                 }
                 t
             })?;

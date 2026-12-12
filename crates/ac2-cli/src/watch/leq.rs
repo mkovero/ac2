@@ -94,7 +94,10 @@ pub async fn leq(
             let head = format!(
                 "{} · in {} · {cal}{} · age {}",
                 m.config.name,
-                u32::from(config.input) + 1,
+                view.state.as_deref().map_or_else(
+                    || (u32::from(config.input) + 1).to_string(),
+                    |s| ac2_scene::remote_inputs::StreamInputNames::of(s).name(config.input)
+                ),
                 corrected
                     .as_ref()
                     .map_or_else(String::new, |c| format!(" · {c}")),

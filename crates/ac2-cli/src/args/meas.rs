@@ -6,7 +6,8 @@ use clap::{Args, Subcommand, ValueEnum};
 
 use super::{ColourArg, ResolutionArg};
 use ac2_scene::unit_text::{
-    Channel, Channels, Freq, LevelDbfs, MeasLevel, SampleCount, SpecAveragingArg, Time,
+    Channels, Freq, InputChannel, InputChannels, LevelDbfs, MeasLevel, SampleCount,
+    SpecAveragingArg, Time,
 };
 
 /// Kind of a new measurement.
@@ -365,13 +366,13 @@ pub struct MeasNew {
     /// Name.
     #[arg(long)]
     pub name: String,
-    /// Reference input (tf, sweep).
+    /// Reference input (tf, sweep). Another rig's input in the stream: `RIG:N`, e.g. `ketunkolo:2`.
     #[arg(long = "ref")]
-    pub reference: Option<Channel>,
+    pub reference: Option<InputChannel>,
     /// Measurement input (tf); a sweep's measurement inputs, e.g. `1,3` (each its own
-    /// trace).
+    /// trace). Another rig's input in the stream: `RIG:N`, e.g. `1,ketunkolo:2`.
     #[arg(long = "meas", value_name = "INS")]
-    pub measurement: Option<Channels>,
+    pub measurement: Option<InputChannels>,
     /// Sweep: outputs playing it, the speaker's and the loopback's, e.g. `1,2`.
     #[arg(long = "out", value_name = "OUTS")]
     pub outputs: Option<Channels>,
@@ -422,9 +423,9 @@ pub struct MeasNew {
     /// Dynamics: the longest rest after a burst, 2 … 30 s (default 30 s).
     #[arg(long, value_name = "TIME")]
     pub rest_max: Option<Time>,
-    /// Input (spectrum, rta, spl).
+    /// Input (spectrum, rta, spl). Another rig's input in the stream: `RIG:N`, e.g. `ketunkolo:2`.
     #[arg(long)]
-    pub input: Option<Channel>,
+    pub input: Option<InputChannel>,
     /// tf and sweep: Resolution, the points per octave stored, `1/12`, `1/24`, `1/48`
     /// (default) or `1/96`. Not smoothing (a display edit, `--smooth`): a finer resolution
     /// adds columns, and below a frequency set by the analysis window they are

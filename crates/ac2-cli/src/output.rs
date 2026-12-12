@@ -10,14 +10,14 @@ use ac2_proto::model::{
     DelayReference, DepthPolicy, InputKind, LfWindow, LineCalEntry, MeasKind, Measurement, Mic,
     Pair, PeakMode, Polarity, RecordingEnd, RecordingFile, RecordingRun, SessionFile,
     SmoothingFraction, SmoothingMode, State, Stream, TimingState, TimingStatus, TraceData,
-    TraceMeta, TraceSource,
+    TraceMeta, TraceSource, remote_slot,
 };
 use ac2_proto::units::{MeasId, WallNs};
 use ac2_scene::format;
 use comfy_table::{Table, presets};
 use serde::Serialize;
 
-use ac2_scene::unit_text::channels_text;
+use ac2_scene::remote_inputs::StreamInputNames;
 
 mod trace_out;
 pub use trace_out::{trace_columns, trace_meta, traces};
@@ -128,17 +128,18 @@ fn spec_averaging(a: ac2_proto::model::SpecAveraging) -> String {
     }
 }
 
-/// One-line description of what a measurement computes (channels 1-based).
-pub fn meas_kind(k: &MeasKind) -> String {
+/// One-line description of what a measurement computes (inputs as `names` names them,
+/// outputs 1-based).
+pub fn meas_kind(k: &MeasKind, names: &StreamInputNames<'_>) -> String {
     match k {
         MeasKind::Transfer { config } => format!(
             "tf ref {} → meas {}",
-            config.reference_input + 1,
-            config.measurement_input + 1
+            names.name(config.reference_input),
+            names.name(config.measurement_input)
         ),
         MeasKind::Spectrum { config } => format!(
             "spectrum in {} ({}{}){}",
-            config.input + 1,
+            names.name(config.input),
             ac2_scene::format::spec_resolution(config.resolution),
             ac2_scene::format::spec_level_shown(config.resolution, config.level)
                 .map(|l| format!(" · {l}"))
@@ -148,13 +149,13 @@ pub fn meas_kind(k: &MeasKind) -> String {
         MeasKind::Rta { config } => format!(
             "rta 1/{} oct in {} ({}){}",
             config.fraction.b(),
-            config.input + 1,
+            names.name(config.input),
             config.weighting.letter(),
             spec_averaging(config.averaging)
         ),
         MeasKind::Spl { config } => format!(
             "spl in {} (L{}{})",
-            config.input + 1,
+            names.name(config.input),
             config.weighting.letter(),
             config.time_weighting.letter()
         ),
@@ -182,8 +183,8 @@ pub fn meas_kind(k: &MeasKind) -> String {
         }
         MeasKind::Sweep { config } => format!(
             "sweep in {} re in {}, {} – {}, {} s × {} at {} on out {}",
-            ac2_scene::unit_text::channels_text(&config.measurement_inputs),
-            config.reference_input + 1,
+            names.list(&config.measurement_inputs),
+            names.name(config.reference_input),
             format::freq_readout(config.sweep.start.0),
             format::freq_readout(config.sweep.end.0),
             format::fixed(config.sweep.duration.0, 1),
@@ -193,8 +194,8 @@ pub fn meas_kind(k: &MeasKind) -> String {
         ),
         MeasKind::Dynamics { config } => format!(
             "dynamics in {} re in {}, {} carrier, pilot {}, bursts {} × {} lengths on out {}",
-            ac2_scene::unit_text::channels_text(&config.measurement_inputs),
-            config.reference_input + 1,
+            names.list(&config.measurement_inputs),
+            names.name(config.reference_input),
             format::freq_readout(config.carrier.0),
             format::dbfs(config.pilot.0),
             config
@@ -218,13 +219,17 @@ pub fn owner_text(o: ac2_proto::model::TraceOwner) -> String {
 }
 
 /// Measurements table, with the transfer measurements' delays.
-pub fn measurements(ms_: &[Measurement], delays: &[ac2_proto::model::Delay]) -> String {
+pub fn measurements(
+    ms_: &[Measurement],
+    delays: &[ac2_proto::model::Delay],
+    names: &StreamInputNames<'_>,
+) -> String {
     let mut t = table(&["id", "name", "kind", "running", "delay", "layout", "rev"]);
     for m in ms_ {
         t.add_row(vec![
             m.id.to_string(),
             m.config.name.clone(),
-            meas_kind(&m.config.kind),
+            meas_kind(&m.config.kind, names),
             yes(m.running),
             delays.iter().find(|d| d.meas == m.id).map_or_else(
                 || format::NO_VALUE.to_owned(),
@@ -241,12 +246,16 @@ pub fn measurements(ms_: &[Measurement], delays: &[ac2_proto::model::Delay]) -> 
 }
 
 /// One measurement, as a line, with its delay when it is a transfer measurement.
-pub fn measurement(m: &Measurement, delay: Option<&ac2_proto::model::Delay>) -> String {
+pub fn measurement(
+    m: &Measurement,
+    delay: Option<&ac2_proto::model::Delay>,
+    names: &StreamInputNames<'_>,
+) -> String {
     let mut s = format!(
         "{} {}  {}  {}",
         m.id,
         m.config.name,
-        meas_kind(&m.config.kind),
+        meas_kind(&m.config.kind, names),
         if m.running { "running" } else { "stopped" }
     );
     if let Some(d) = delay {
@@ -263,7 +272,7 @@ pub fn measurement(m: &Measurement, delay: Option<&ac2_proto::model::Delay>) -> 
         // Panes numbered in reading order, as the app numbers them.
         for (i, p) in l.panes().iter().enumerate() {
             let mut said = Vec::new();
-            if let Some(c) = pane_content(&p.content, m.id) {
+            if let Some(c) = pane_content(&p.content, m.id, names) {
                 said.push(c);
             }
             if !p.levels.is_empty() {
@@ -302,7 +311,7 @@ pub fn measurement(m: &Measurement, delay: Option<&ac2_proto::model::Delay>) -> 
 
 /// What a pane of measurement `own`'s layout shows, as `ac2 meas list` words it: nothing
 /// for a pane drawing `own`'s group alone (its own pane), else what it holds.
-fn pane_content(c: &PaneContent, own: MeasId) -> Option<String> {
+fn pane_content(c: &PaneContent, own: MeasId, names: &StreamInputNames<'_>) -> Option<String> {
     let rig = |r: &RigRef| match r {
         RigRef::ThisRig => String::new(),
         RigRef::Rig { name, .. } => format!(" of {name}"),
@@ -315,11 +324,15 @@ fn pane_content(c: &PaneContent, own: MeasId) -> Option<String> {
         };
         format!("{what}{}", rig(&e.rig))
     };
-    let inputs = |v: &[u16]| {
-        v.iter()
-            .map(|c| (u32::from(*c) + 1).to_string())
-            .collect::<Vec<_>>()
-            .join(", ")
+    // Another rig's channels are named among its own stream, which this rig does not hold.
+    let other = StreamInputNames::new(&[], None);
+    let names_on = |r: &RigRef| match r {
+        RigRef::ThisRig => *names,
+        RigRef::Rig { .. } => other,
+    };
+    let inputs = |v: &[u16], r: &RigRef| {
+        let n = names_on(r);
+        v.iter().map(|c| n.name(*c)).collect::<Vec<_>>().join(", ")
     };
     Some(match c {
         PaneContent::Nothing => "nothing picked".to_owned(),
@@ -339,7 +352,7 @@ fn pane_content(c: &PaneContent, own: MeasId) -> Option<String> {
         }
         PaneContent::Meter { rig: r, meas } => format!("shows meter {meas}{}", rig(r)),
         PaneContent::Inputs { rig: r, inputs: v } => {
-            format!("meters inputs {}{}", inputs(v), rig(r))
+            format!("meters inputs {}{}", inputs(v, r), rig(r))
         }
         PaneContent::Pair {
             rig: r,
@@ -347,8 +360,8 @@ fn pane_content(c: &PaneContent, own: MeasId) -> Option<String> {
             right,
         } => format!(
             "meters the pair of inputs {}, {}{}",
-            u32::from(*left) + 1,
-            u32::from(*right) + 1,
+            names_on(r).name(*left),
+            names_on(r).name(*right),
             rig(r)
         ),
         PaneContent::Walk { rig: r, walk } => format!("shows walk {walk}{}", rig(r)),
@@ -470,7 +483,7 @@ pub fn stream(s: &Stream) -> String {
                 r.pace,
                 r.path,
                 o.input_device.0,
-                channels_text(&o.config.input_channels),
+                StreamInputNames::new(&o.config.remote_inputs, None).list(&o.config.input_channels),
                 format::freq_readout(f64::from(o.sample_rate_hz)),
                 ac2_scene::recording::clock(r.frames as f64 / f64::from(o.sample_rate_hz.max(1)))
             ),
@@ -479,7 +492,8 @@ pub fn stream(s: &Stream) -> String {
                     "audio I/O open (epoch {})\n  input  {} ch {}\n  output {} × {}{}\n  rate   {}  buffer {} samples",
                     s.epoch,
                     o.input_device.0,
-                    channels_text(&o.config.input_channels),
+                    StreamInputNames::new(&o.config.remote_inputs, None)
+                        .list(&o.config.input_channels),
                     o.output_device.0,
                     o.config.output_channels,
                     if o.output_device != o.input_device && o.config.output_channels > 0 {
@@ -523,18 +537,18 @@ fn driver_lines(o: &ac2_proto::model::OpenStream) -> String {
     t
 }
 
-fn input_label(i: u16) -> String {
-    format!("in {}", i + 1)
+fn input_label(names: &StreamInputNames<'_>, i: u16) -> String {
+    format!("in {}", names.name(i))
 }
 
 /// One line for a recording: the indicator's text.
-pub fn recording_line(r: &RecordingRun) -> String {
-    ac2_scene::recording::recording_label(r, input_label).text
+pub fn recording_line(r: &RecordingRun, names: &StreamInputNames<'_>) -> String {
+    ac2_scene::recording::recording_label(r, |i| input_label(names, i)).text
 }
 
 /// A recording: the indicator and its detail.
-pub fn recording(r: &RecordingRun) -> String {
-    let l = ac2_scene::recording::recording_label(r, input_label);
+pub fn recording(r: &RecordingRun, names: &StreamInputNames<'_>) -> String {
+    let l = ac2_scene::recording::recording_label(r, |i| input_label(names, i));
     format!("{}\n  {}", l.text, l.detail)
 }
 
@@ -558,7 +572,8 @@ pub fn recordings(l: &[RecordingFile]) -> String {
         t.add_row(vec![
             r.name.clone(),
             utc(r.started_at.0),
-            channels_text(&r.inputs),
+            // A file keeps its stream channels, not the rigs its remote inputs came from.
+            StreamInputNames::new(&[], None).list(&r.inputs),
             ac2_scene::recording::clock(secs),
             r.discontinuities.to_string(),
             r.remote_gaps.spans.to_string(),
@@ -744,12 +759,12 @@ fn pair_line(s: &State, p: &Pair, now: WallNs) -> String {
         reference_text(s, p.right, now),
     );
     let reference = if l == r { l } else { format!("L {l} · R {r}") };
-    format!(
-        "in {}+{} · {} · {name} · {reference}",
-        u32::from(p.left) + 1,
-        u32::from(p.right) + 1,
-        kind_text(&kind)
-    )
+    let names = StreamInputNames::of(s);
+    let sides = match (remote_slot(p.left), remote_slot(p.right)) {
+        (None, None) => format!("{}+{}", names.name(p.left), names.name(p.right)),
+        _ => format!("{} + {}", names.name(p.left), names.name(p.right)),
+    };
+    format!("in {sides} · {} · {name} · {reference}", kind_text(&kind))
 }
 
 /// One line per input, a pair on one line, in the app's words (`ac2_scene::cal`): `in 1 ·
@@ -770,7 +785,7 @@ pub fn inputs(s: &State, now: WallNs) -> String {
             }
             None => lines.push(format!(
                 "{} · {} · {}",
-                input_label(ch),
+                input_label(&StreamInputNames::of(s), ch),
                 kind_text(&ac2_proto::cal::input_kind(&s.inputs, ch)),
                 reference_text(s, ch, now)
             )),
@@ -788,7 +803,7 @@ pub fn line_calibrations(l: &[LineCalEntry], now: WallNs) -> String {
         .map(|e| {
             format!(
                 "{} · {} dBu at full scale · {} · {}",
-                input_label(e.key.channel),
+                input_label(&StreamInputNames::new(&[], None), e.key.channel),
                 format::signed(ac2_proto::cal::dbu_fs(e.line.v_fs.0).0, 1),
                 format::ago(ac2_scene::time::age_s(
                     e.line.calibrated_at,
@@ -806,7 +821,7 @@ pub fn line_calibrations(l: &[LineCalEntry], now: WallNs) -> String {
 pub fn line_calibration(e: &LineCalEntry) -> String {
     format!(
         "{}: 0 dBFS = {} dBu ({} at {})",
-        input_label(e.key.channel),
+        input_label(&StreamInputNames::new(&[], None), e.key.channel),
         format::signed(ac2_proto::cal::dbu_fs(e.line.v_fs.0).0, 1),
         format::volts(e.line.volts.0),
         format::dbfs(e.line.measured.0)
@@ -815,13 +830,24 @@ pub fn line_calibration(e: &LineCalEntry) -> String {
 
 /// [`inputs`] as JSON rows.
 pub fn inputs_json(s: &State) -> serde_json::Value {
+    let remote = s
+        .stream
+        .open
+        .as_ref()
+        .map_or(&[][..], |o| o.config.remote_inputs.as_slice());
     let rows: Vec<serde_json::Value> = input_channels(s)
         .into_iter()
         .map(|ch| {
             let row = ac2_proto::cal::input_setup(&s.inputs, ch);
             let u = ac2_proto::cal::state_input_use(s, ch);
+            // The number stays the stream channel's, as every JSON number does; another
+            // rig's input is also named as the CLI takes it.
+            let remote = remote_slot(ch)
+                .and_then(|sl| remote.iter().find(|x| x.slot == sl))
+                .map(|x| format!("{}:{}", x.rig_name, u32::from(x.channel) + 1));
             serde_json::json!({
                 "input": u32::from(ch) + 1,
+                "remote": remote,
                 "kind": row.kind,
                 "mic": row.kind.mic(),
                 "curve": row.kind.curve(),

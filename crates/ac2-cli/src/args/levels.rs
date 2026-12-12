@@ -6,7 +6,7 @@ use ac2_proto::model::{Ballistic, CorrelationWindow, LOUDNESS_TARGET_RANGE, OVER
 use ac2_proto::units::{Dbtp, Lufs};
 use clap::{Subcommand, ValueEnum};
 
-use ac2_scene::unit_text::{Channel, LevelDbfs, Time, UnitError};
+use ac2_scene::unit_text::{InputChannel, LevelDbfs, Time, UnitError};
 
 /// `levels …`.
 #[derive(Debug, Subcommand)]
@@ -40,9 +40,10 @@ pub enum LevelsCmd {
     /// Clears the max holds, the over counts and the loudness (integrated, range, maxima)
     /// of every source with an input given, or of every input.
     Reset {
-        /// A device input (1-based); repeatable. None: every input.
+        /// An input (1-based), or another rig's input in the stream as `RIG:N`, e.g.
+        /// `ketunkolo:2`; repeatable. None: every input.
         #[arg(long = "input")]
-        inputs: Vec<Channel>,
+        inputs: Vec<InputChannel>,
     },
 }
 

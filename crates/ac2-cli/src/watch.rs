@@ -295,6 +295,10 @@ pub async fn spl(
             });
             // 1-based, as the operator typed it.
             let input_no = u32::from(input) + 1;
+            let input_name = view.state.as_deref().map_or_else(
+                || input_no.to_string(),
+                |s| ac2_scene::remote_inputs::StreamInputNames::of(s).name(input),
+            );
             let Some(tf) = latest.get(&topic) else {
                 lines.push(format!("waiting for {topic} …"));
                 return View {
@@ -339,7 +343,7 @@ pub async fn spl(
                 Some(name) => format!("{name} · {cal}"),
                 None => cal,
             };
-            let cal = format!("in {input_no} · {cal}");
+            let cal = format!("in {input_name} · {cal}");
             lines.push(cal.clone());
             View {
                 lines,
@@ -489,6 +493,7 @@ pub async fn meas_list(c: &Client, out: &mut Out<'_>) -> Result<(), CliError> {
                 key: vec![u64::MAX],
             };
         };
+        let names = ac2_scene::remote_inputs::StreamInputNames::of(state);
         let mut t = output::table(&["id", "name", "kind", "running", "stream", "age"]);
         let mut rows = Vec::new();
         let mut key = vec![view.rev.0, u64::from(latest.responding)];
@@ -498,7 +503,7 @@ pub async fn meas_list(c: &Client, out: &mut Out<'_>) -> Result<(), CliError> {
                 t.add_row(vec![
                     m.id.to_string(),
                     m.config.name.clone(),
-                    output::meas_kind(&m.config.kind),
+                    output::meas_kind(&m.config.kind, &names),
                     output::yes(m.running),
                     format::NO_VALUE.to_owned(),
                     format::NO_VALUE.to_owned(),
@@ -513,7 +518,7 @@ pub async fn meas_list(c: &Client, out: &mut Out<'_>) -> Result<(), CliError> {
             t.add_row(vec![
                 m.id.to_string(),
                 m.config.name.clone(),
-                output::meas_kind(&m.config.kind),
+                output::meas_kind(&m.config.kind, &names),
                 output::yes(m.running),
                 topic.to_string(),
                 tf.map_or_else(|| format::NO_VALUE.to_owned(), age_text),

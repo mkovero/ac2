@@ -3,7 +3,9 @@
 use clap::{Args, Subcommand, ValueEnum};
 
 use super::{LfHarmonicsArg, MeasRef, ResolutionArg};
-use ac2_scene::unit_text::{ByteSize, Channel, Channels, Freq, LevelDbfs, Time};
+use ac2_scene::unit_text::{
+    ByteSize, Channels, Freq, InputChannel, InputChannels, LevelDbfs, Time,
+};
 
 /// `ir …`.
 #[derive(Debug, Subcommand)]
@@ -68,9 +70,10 @@ pub struct RecImportArgs {
 /// `rec start`.
 #[derive(Debug, Args)]
 pub struct RecStartArgs {
-    /// Inputs to record, e.g. `1,2` (default: every input of the stream).
+    /// Inputs to record, e.g. `1,2` or `1,ketunkolo:2` (another rig's input in the stream:
+    /// `RIG:N`; default: every input of the stream).
     #[arg(long = "in", value_name = "CHANNELS")]
-    pub inputs: Option<Channels>,
+    pub inputs: Option<InputChannels>,
     /// File name (default `rec-<UTC date and time>`); an existing recording is never
     /// replaced.
     #[arg(long)]
@@ -86,7 +89,7 @@ pub struct RecStartArgs {
 /// `ir capture`.
 #[derive(Debug, Args)]
 pub struct IrCaptureArgs {
-    /// Reference (loopback) input, e.g. `2`.
+    /// Reference (loopback) input, e.g. `2`. Another rig's input in the stream: `RIG:N`, e.g. `ketunkolo:2`.
     #[arg(
         long = "ref",
         value_name = "IN",
@@ -94,11 +97,11 @@ pub struct IrCaptureArgs {
         conflicts_with = "meas",
         requires = "mic"
     )]
-    pub reference: Option<Channel>,
+    pub reference: Option<InputChannel>,
     /// Measurement (mic) inputs, e.g. `1` or `1,3`: one play records each into its own
-    /// trace.
+    /// trace. Another rig's input in the stream: `RIG:N`, e.g. `1,ketunkolo:2`.
     #[arg(long, value_name = "INS", requires = "reference")]
-    pub mic: Option<Channels>,
+    pub mic: Option<InputChannels>,
     /// Take both inputs from this transfer measurement instead.
     #[arg(long, value_name = "MEAS")]
     pub meas: Option<MeasRef>,

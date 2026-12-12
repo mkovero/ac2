@@ -6,7 +6,9 @@ use clap::{Args, Subcommand};
 
 use super::BackendArg;
 use ac2_proto::model::{InputKind, Pair};
-use ac2_scene::unit_text::{Channel, Channels, Freq, SampleCount, Time};
+use ac2_scene::unit_text::{
+    Channel, Channels, Freq, SampleCount, Time, this_rig_input, this_rig_inputs,
+};
 
 /// `stream …`.
 #[derive(Debug, Subcommand)]
@@ -69,9 +71,7 @@ impl FromStr for MicAssign {
         let (ch, name) = s
             .split_once('=')
             .ok_or_else(|| format!("{s:?}: expected IN=NAME, e.g. 3=M30"))?;
-        let input: Channel = ch
-            .parse()
-            .map_err(|e: ac2_scene::unit_text::UnitError| e.0)?;
+        let input = this_rig_input(ch).map_err(|e| e.0)?;
         let name = name.trim();
         Ok(Self {
             input,
@@ -118,9 +118,7 @@ impl FromStr for CurveAssign {
     fn from_str(s: &str) -> Result<Self, String> {
         let bad = || format!("{s:?}: expected IN=LABEL or IN=off, e.g. 3=90°");
         let (ch, v) = s.split_once('=').ok_or_else(bad)?;
-        let input: Channel = ch
-            .parse()
-            .map_err(|e: ac2_scene::unit_text::UnitError| e.0)?;
+        let input = this_rig_input(ch).map_err(|e| e.0)?;
         Ok(Self {
             input,
             curve: v.parse()?,
@@ -182,9 +180,7 @@ impl FromStr for KindAssign {
         let (ch, k) = s
             .split_once('=')
             .ok_or_else(|| format!("{s:?}: expected IN=mic|line|digital, e.g. 3=line"))?;
-        let input: Channel = ch
-            .parse()
-            .map_err(|e: ac2_scene::unit_text::UnitError| e.0)?;
+        let input = this_rig_input(ch).map_err(|e| e.0)?;
         Ok(Self {
             input,
             kind: k.parse()?,
@@ -203,6 +199,24 @@ pub struct PairArg {
     pub name: Option<String>,
 }
 
+impl FromStr for PairArg {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        let bad = || format!("{s:?}: expected L,R or L,R=NAME, e.g. 3,4=Main");
+        let (chs, name) = match s.split_once('=') {
+            Some((c, n)) => (c, Some(n.trim())),
+            None => (s, None),
+        };
+        let (l, r) = chs.split_once(',').ok_or_else(bad)?;
+        let parse = |t: &str| this_rig_input(t).map_err(|e| e.0);
+        Ok(Self {
+            left: parse(l)?,
+            right: parse(r)?,
+            name: name.filter(|n| !n.is_empty()).map(str::to_owned),
+        })
+    }
+}
+
 impl PairArg {
     /// The protocol's pair.
     pub fn to_pair(&self) -> Pair {
@@ -214,28 +228,9 @@ impl PairArg {
     }
 }
 
-impl FromStr for PairArg {
-    type Err = String;
-    fn from_str(s: &str) -> Result<Self, String> {
-        let bad = || format!("{s:?}: expected L,R or L,R=NAME, e.g. 3,4=Main");
-        let (chs, name) = match s.split_once('=') {
-            Some((c, n)) => (c, Some(n.trim())),
-            None => (s, None),
-        };
-        let (l, r) = chs.split_once(',').ok_or_else(bad)?;
-        let parse = |t: &str| -> Result<Channel, String> {
-            t.parse().map_err(|e: ac2_scene::unit_text::UnitError| e.0)
-        };
-        Ok(Self {
-            left: parse(l)?,
-            right: parse(r)?,
-            name: name.filter(|n| !n.is_empty()).map(str::to_owned),
-        })
-    }
-}
-
 /// `stream inputs`. Kinds apply before mic names and curves, so `--kind 3=mic --mic 3=M30`
-/// is one command; the pair list given replaces the daemon's.
+/// is one command; the pair list given replaces the daemon's. Only this rig's inputs: another
+/// rig's input is set up on that rig.
 #[derive(Debug, Default, Args)]
 pub struct StreamInputs {
     /// What an input carries, e.g. `3=line`, `1=mic`, `5=digital` (repeatable). A new
@@ -283,7 +278,7 @@ pub struct StreamOpen {
     #[arg(long, value_name = "ID|NAME")]
     pub out_device: Option<String>,
     /// Input channels to capture, e.g. `1-4`.
-    #[arg(long = "in", value_name = "CHANNELS")]
+    #[arg(long = "in", value_name = "CHANNELS", value_parser = this_rig_inputs)]
     pub inputs: Channels,
     /// Spare inputs to open (JACK): ports tied to no physical input that you route into
     /// with your own JACK tools, numbered after the physical inputs and always captured.
@@ -303,7 +298,7 @@ pub struct StreamOpen {
     #[arg(long, requires = "loopback_in")]
     pub loopback_out: Option<Channel>,
     /// Input channel the loopback returns on.
-    #[arg(long, requires = "loopback_out")]
+    #[arg(long, requires = "loopback_out", value_parser = this_rig_input)]
     pub loopback_in: Option<Channel>,
     /// Mic on an input, e.g. `3=M30` (repeatable): the input setup calibrations match on.
     #[arg(long = "mic", value_name = "IN=NAME")]

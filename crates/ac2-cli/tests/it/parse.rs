@@ -111,7 +111,13 @@ fn recording_grammar() {
     else {
         panic!("not rec start");
     };
-    assert_eq!(a.inputs, Some(Channels(vec![0, 1])));
+    assert_eq!(
+        a.inputs,
+        Some(InputChannels(vec![
+            InputChannel::Local(0),
+            InputChannel::Local(1)
+        ]))
+    );
     assert_eq!(a.max, Time(Seconds(600.0)));
     assert_eq!(a.max_size, Some(ByteSize(2_000_000_000)));
     assert_eq!(a.name.as_deref(), Some("show"));
@@ -203,8 +209,11 @@ fn plan_examples_parse() {
         panic!("not meas new");
     };
     assert_eq!(n.kind, MeasKindArg::Tf);
-    assert_eq!(n.reference, Some(Channel(0)));
-    assert_eq!(n.measurement, Some(Channels(vec![1])));
+    assert_eq!(n.reference, Some(InputChannel::Local(0)));
+    assert_eq!(
+        n.measurement,
+        Some(InputChannels(vec![InputChannel::Local(1)]))
+    );
 
     let c = ok(&["delay", "find", "main-l", "--insert"]);
     assert!(matches!(
@@ -251,7 +260,7 @@ fn plan_examples_parse() {
         c.cmd,
         Cmd::Spl {
             cmd: SplCmd::Watch(SplWatch {
-                input: Some(Channel(2)),
+                input: Some(InputChannel::Local(2)),
                 weight: WeightArg::A,
                 ..
             })

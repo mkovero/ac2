@@ -13,6 +13,7 @@ mod discover;
 mod dynamics;
 mod eq;
 mod gen_;
+mod inputs;
 mod ir;
 mod leq;
 mod levels;

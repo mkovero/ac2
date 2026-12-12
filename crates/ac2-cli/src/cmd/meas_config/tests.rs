@@ -3,6 +3,7 @@ use clap::Parser;
 use super::*;
 use crate::Cli;
 use crate::args::{Cmd, MeasCmd};
+use ac2_scene::remote_inputs::StreamInputNames;
 
 fn config(args: &[&str]) -> Result<MeasConfig, CliError> {
     let cli = Cli::try_parse_from(["ac2", "meas", "new"].iter().chain(args))
@@ -13,7 +14,7 @@ fn config(args: &[&str]) -> Result<MeasConfig, CliError> {
     else {
         unreachable!()
     };
-    meas_config(&n)
+    meas_config(&n, None)
 }
 
 #[test]
@@ -382,7 +383,7 @@ fn spectrum_takes_multi_resolution_and_meas_set_switches_it() {
         }
     );
     assert_eq!(
-        crate::output::meas_kind(&m.kind),
+        crate::output::meas_kind(&m.kind, &StreamInputNames::new(&[], None)),
         "spectrum in 1 (multi-res 1/24 oct · density)"
     );
     let back = MeasSet {
@@ -446,7 +447,7 @@ fn spectrum_level_defaults_by_resolution_and_meas_set_changes_it() {
     );
     assert_eq!(level_of(&d), SpecLevel::Density);
     assert_eq!(
-        crate::output::meas_kind(&d.kind),
+        crate::output::meas_kind(&d.kind, &StreamInputNames::new(&[], None)),
         "spectrum in 1 (65536 pt · density)"
     );
     // Crossing fixed↔multi without a level takes the new resolution's default.
@@ -474,7 +475,7 @@ fn spectrum_level_defaults_by_resolution_and_meas_set_changes_it() {
     );
     assert_eq!(level_of(&m), SpecLevel::Tone);
     assert_eq!(
-        crate::output::meas_kind(&m.kind),
+        crate::output::meas_kind(&m.kind, &StreamInputNames::new(&[], None)),
         "spectrum in 1 (multi-res 1/48 oct · tone)"
     );
     // A grid change within multi-resolution keeps the level chosen.

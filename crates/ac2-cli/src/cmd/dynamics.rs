@@ -265,7 +265,9 @@ async fn foreground(
     if out.json {
         let _ = out.json_line(&json!({ "event": "stored", "trace": trace, "dynamics": d }));
     } else {
-        let _ = write!(out.w, "{}", step_table(trace, &d));
+        let st = super::inputs::state_naming(c, d.inputs.iter().map(|i| i.input)).await?;
+        let names = super::inputs::names(st.as_ref());
+        let _ = write!(out.w, "{}", step_table(trace, &d, &names));
     }
     Ok(())
 }
@@ -354,14 +356,18 @@ fn level(l: DynamicsLevel) -> String {
 
 /// The step table of a stored run: one row per measured input and step, the rest
 /// marked `*` where it reached the longest rest without recovering.
-pub(crate) fn step_table(trace: TraceId, d: &DynamicsTable) -> String {
+pub(crate) fn step_table(
+    trace: TraceId,
+    d: &DynamicsTable,
+    names: &ac2_scene::remote_inputs::StreamInputNames<'_>,
+) -> String {
     let i = &d.info;
     let mut rows: Vec<Vec<String>> = vec![STEP_COLUMNS.iter().map(|s| (*s).to_owned()).collect()];
     for input in &d.inputs {
         for (k, r) in input.rows.iter().enumerate() {
             let Some(s) = i.steps.get(k) else { continue };
             rows.push(vec![
-                format!("{}", input.input + 1),
+                names.name(input.input),
                 format!("{}", k + 1),
                 format!("{:.1}", s.level.0),
                 duration(s.burst.0),
@@ -403,7 +409,7 @@ pub(crate) fn step_table(trace: TraceId, d: &DynamicsTable) -> String {
         let _ = writeln!(
             s,
             "in {} {}: delay {}, gain at pilot {:+.2} dB",
-            input.input + 1,
+            names.name(input.input),
             input.name,
             duration(input.delay.0),
             input.g0.0
@@ -469,7 +475,7 @@ mod tests {
         else {
             return Err("not meas new".into());
         };
-        Ok(super::super::meas_config::meas_config(n)?)
+        Ok(super::super::meas_config::meas_config(n, None)?)
     }
 
     /// The CLI's own parse of `meas new dynamics` makes the measurement, and `dynamics run`

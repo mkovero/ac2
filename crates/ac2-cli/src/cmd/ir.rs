@@ -32,6 +32,7 @@ use crate::CliError;
 use crate::args::{Cli, IrCaptureArgs, IrCmd, IrMetricsArgs, SweepCmd, SweepRunArgs};
 use crate::output::Out;
 use crate::watch::{Key, RawTerm, quit_signal};
+use ac2_scene::remote_inputs::StreamInputNames;
 use ac2_scene::unit_text::channels_text;
 
 pub(crate) async fn run(cli: &Cli, cmd: &IrCmd, out: &mut Out<'_>) -> Result<(), CliError> {
@@ -144,7 +145,7 @@ pub fn request(
     })
 }
 
-fn describe(r: &SweepConfig) -> String {
+fn describe(r: &SweepConfig, names: &StreamInputNames<'_>) -> String {
     let lf = match r.lf_harmonics {
         LfHarmonics::Standard => "",
         LfHarmonics::Fine => " · LF harmonics fine",
@@ -157,8 +158,8 @@ fn describe(r: &SweepConfig) -> String {
         r.repeats,
         ac2_scene::format::dbfs(r.level.0),
         channels_text(&r.outputs),
-        channels_text(&r.measurement_inputs),
-        r.reference_input + 1,
+        names.list(&r.measurement_inputs),
+        names.name(r.reference_input),
         ac2_scene::format::resolution(r.resolution)
     )
 }
@@ -219,7 +220,7 @@ fn check_runnable(st: &State, config: &SweepConfig) -> Result<(), CliError> {
 async fn capture(cli: &Cli, a: &IrCaptureArgs, out: &mut Out<'_>) -> Result<(), CliError> {
     let c = connect(cli, true).await?;
     let st = state(&c).await?;
-    let inputs = match (&a.meas, a.reference, &a.mic) {
+    let inputs = match (&a.meas, &a.reference, &a.mic) {
         (Some(m), _, _) => match &find_meas(&st, m)?.config.kind {
             MeasKind::Transfer { config } => {
                 (config.reference_input, vec![config.measurement_input])
@@ -231,7 +232,10 @@ async fn capture(cli: &Cli, a: &IrCaptureArgs, out: &mut Out<'_>) -> Result<(), 
                 )));
             }
         },
-        (None, Some(r), Some(m)) => (r.0, m.0.clone()),
+        (None, Some(r), Some(m)) => (
+            super::inputs::resolve(r, Some(&st))?,
+            super::inputs::resolve_list(m, Some(&st))?,
+        ),
         _ => return Err(CliError::Usage("give --ref and --mic, or --meas".into())),
     };
     let config = request(a, inputs)?;
@@ -289,6 +293,7 @@ async fn foreground(
         )));
     };
     let raw = term.is_some();
+    let st = super::inputs::state_naming_meas(c, meas).await?;
     lease.arm_meas(meas.id).await?;
     say(
         out,
@@ -297,7 +302,7 @@ async fn foreground(
         &format!(
             "ARMED  {} · {}\nEnter: play the sweep   Esc, q, Ctrl-C: cancel",
             meas.config.name,
-            describe(req)
+            describe(req, &super::inputs::names(st.as_ref()))
         ),
         json!({ "meas": meas.id, "settings": req, "client_id": c.client_id() }),
     );
@@ -573,12 +578,12 @@ mod tests {
     use super::*;
     use crate::args::LfHarmonicsArg;
     use crate::output::Out;
-    use ac2_scene::unit_text::{Channel, Channels, Freq, LevelDbfs, Time};
+    use ac2_scene::unit_text::{Channels, Freq, InputChannel, InputChannels, LevelDbfs, Time};
 
     fn args() -> IrCaptureArgs {
         IrCaptureArgs {
-            reference: Some(Channel(1)),
-            mic: Some(Channels(vec![0])),
+            reference: Some(InputChannel::Local(1)),
+            mic: Some(InputChannels(vec![InputChannel::Local(0)])),
             meas: None,
             outputs: Channels(vec![0, 1]),
             level: LevelDbfs(Dbfs(-50.0)),
@@ -609,7 +614,7 @@ mod tests {
             EssSpec::with_fades(Hz(20.0), Hz(20_000.0), Seconds(3.0))
         );
         assert_eq!(
-            describe(&r),
+            describe(&r, &StreamInputNames::new(&[], None)),
             "sweep 20.0 Hz – 20.0 kHz, 3.0 s × 1 at −50.0 dBFS on out 1,2 · in 1 re in 2 · resolution 1/48 oct"
         );
         let mut a = args();
@@ -617,7 +622,7 @@ mod tests {
         let r = request(&a, (1, vec![0])).expect("request");
         assert_eq!(r.lf_harmonics, LfHarmonics::Fine);
         assert_eq!(
-            describe(&r),
+            describe(&r, &StreamInputNames::new(&[], None)),
             "sweep 20.0 Hz – 20.0 kHz, 3.0 s × 1 at −50.0 dBFS on out 1,2 · in 1 re in 2 · \
              resolution 1/48 oct · LF harmonics fine"
         );
@@ -627,7 +632,7 @@ mod tests {
         assert!(request(&args(), (1, vec![1])).is_err());
         let r = request(&args(), (1, vec![0, 2])).expect("two mics");
         assert_eq!(r.measurement_inputs, vec![0, 2]);
-        assert!(describe(&r).contains("in 1,3 re in 2"));
+        assert!(describe(&r, &StreamInputNames::new(&[], None)).contains("in 1,3 re in 2"));
         assert!(request(&args(), (1, vec![0, 1])).is_err());
         assert!(request(&args(), (1, vec![])).is_err());
         // A sweep has no bins of its own to offer.
@@ -733,8 +738,8 @@ mod tests {
         c.wait_synced(std::time::Duration::from_secs(5)).await?;
         // The rig: out 1 → in 1 loopback, out 1 → in 2 through the distorting "speaker".
         let mut a = args();
-        a.reference = Some(Channel(0));
-        a.mic = Some(Channels(vec![1]));
+        a.reference = Some(InputChannel::Local(0));
+        a.mic = Some(InputChannels(vec![InputChannel::Local(1)]));
         a.outputs = Channels(vec![0]);
         a.level = LevelDbfs(Dbfs(-20.0));
         a.from = Freq(Hz(100.0));
@@ -838,8 +843,8 @@ mod tests {
         // The rig's hall (in 3, T60 0.8 s): a sweep with 2 s of silence after it, then its
         // room parameters by name, as a table and as JSON.
         let mut a = args();
-        a.reference = Some(Channel(0));
-        a.mic = Some(Channels(vec![2]));
+        a.reference = Some(InputChannel::Local(0));
+        a.mic = Some(InputChannels(vec![InputChannel::Local(2)]));
         a.outputs = Channels(vec![0]);
         a.level = LevelDbfs(Dbfs(-20.0));
         a.from = Freq(Hz(100.0));

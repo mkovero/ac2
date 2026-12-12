@@ -16,6 +16,9 @@ use std::str::FromStr;
 use ac2_proto::units::{Db, DbSpl, Dbfs, Hz, MvPerPa, Ohms, Phon, Seconds, Volts};
 
 mod band;
+mod input;
+
+pub use input::{InputChannel, InputChannels, this_rig_input, this_rig_inputs};
 
 pub use band::{
     BandLimitArg, BandNominalArg, BandRangeArg, BandSourceArg, BandWindowArg, DayOffsetArg, TimeRef,
@@ -534,7 +537,8 @@ impl DelayAmount {
 /// Highest channel number accepted.
 pub const MAX_CHANNEL: u16 = 256;
 
-/// One 1-based channel number, stored zero-based.
+/// One 1-based channel number, stored zero-based: an output, or an input of a device (a
+/// stream's input, which may be another rig's, is an [`InputChannel`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Channel(pub u16);
 
@@ -560,7 +564,7 @@ impl fmt::Display for Channel {
     }
 }
 
-/// A list of 1-based channels: `1,2`, `1 2`, `3-6`, `1,4-5`. Stored zero-based, unique, in
+/// A list of 1-based device channels: `1,2`, `1 2`, `3-6`, `1,4-5`. Stored zero-based, unique, in
 /// order given; a channel listed twice is refused (likely a typo for another one).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Channels(pub Vec<u16>);

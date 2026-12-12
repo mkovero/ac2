@@ -449,9 +449,10 @@ impl AppState {
         let used: Vec<u16> = self
             .measurements()
             .iter()
-            .flat_map(|m| crate::remote_inputs::meas_channels(&m.config.kind))
+            .flat_map(|m| ac2_scene::remote_inputs::meas_channels(&m.config.kind))
             .collect();
-        let Some(slot) = crate::remote_inputs::next_slot(&open.config.remote_inputs, used) else {
+        let Some(slot) = ac2_scene::remote_inputs::next_slot(&open.config.remote_inputs, used)
+        else {
             return self.pick_error("this stream has no remote slot left".into());
         };
         let input = RemoteInput {

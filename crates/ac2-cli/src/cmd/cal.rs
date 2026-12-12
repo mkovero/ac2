@@ -210,7 +210,7 @@ fn mic_text(m: &Mic, s: &State) -> String {
             let u = ac2_proto::cal::state_input_use(s, i.channel);
             format!(
                 "input {}: {}",
-                u32::from(i.channel) + 1,
+                ac2_scene::remote_inputs::StreamInputNames::of(s).name(i.channel),
                 ac2_scene::cal::curve_state(&u.curve)
             )
         })

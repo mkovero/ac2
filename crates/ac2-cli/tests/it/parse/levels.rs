@@ -129,6 +129,6 @@ fn levels_grammar() {
     else {
         panic!("not levels reset");
     };
-    assert_eq!(inputs, [Channel(1), Channel(3)]);
+    assert_eq!(inputs, [InputChannel::Local(1), InputChannel::Local(3)]);
     assert!(parse(&["levels", "reset", "--input", "0"]).is_err());
 }

@@ -30,7 +30,7 @@ pub(crate) async fn spl(cli: &Cli, cmd: &SplCmd, out: &mut Out<'_>) -> Result<()
         SplCmd::Watch(w) => {
             let c = connect(cli, true).await?;
             let s = state(&c).await?;
-            let (id, input, created) = match (&w.meas, w.input) {
+            let (id, input, created) = match (&w.meas, &w.input) {
                 (Some(r), _) => {
                     let m = find_meas(&s, r)?;
                     let MeasKind::Spl { config } = &m.config.kind else {
@@ -45,8 +45,8 @@ pub(crate) async fn spl(cli: &Cli, cmd: &SplCmd, out: &mut Out<'_>) -> Result<()
                     // Always a meter of its own: another one on the same input (the UI's, or
                     // one a killed watch left behind) integrates over a span this command
                     // knows nothing of, and its Leq would not describe what it watched.
-                    let want =
-                        SplConfig::on_input(input.0, weighting(w.weight), time_weighting(w.time));
+                    let ch = super::inputs::resolve(input, Some(&s))?;
+                    let want = SplConfig::on_input(ch, weighting(w.weight), time_weighting(w.time));
                     let m = meas_call(
                         &c,
                         Command::MeasCreate {
@@ -59,7 +59,7 @@ pub(crate) async fn spl(cli: &Cli, cmd: &SplCmd, out: &mut Out<'_>) -> Result<()
                         },
                     )
                     .await?;
-                    (m.id, input.0, true)
+                    (m.id, ch, true)
                 }
                 (None, None) => return Err(CliError::Usage("give --meas or --input".into())),
             };

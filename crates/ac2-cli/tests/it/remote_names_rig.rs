@@ -1,0 +1,219 @@
+//! Another rig's input named on the command line against a real daemon on the simulated
+//! rig: `ketunkolo:11` or `ketunkolo in 11` resolves to its stream channel, the output names
+//! it back in the same words, and a reopen keeps the slot a measurement names it by.
+#![allow(clippy::unwrap_used)]
+
+use ac2_client::Endpoints;
+use ac2_proto::Command;
+use ac2_proto::model::{REMOTE_BASE, RigPeer};
+use ac2_proto::units::RigId;
+use clap::Parser;
+use serde_json::Value;
+
+use super::common::{self, client, rig};
+
+async fn ok(ep: &Endpoints, args: &[&str]) -> Value {
+    let r = common::ac2(ep, true, args).await;
+    assert_eq!(r.code, 0, "{args:?}: {} {}", r.stdout, r.stderr);
+    r.json(args)
+}
+
+async fn text(ep: &Endpoints, args: &[&str]) -> String {
+    let (code, t) = common::run_plain(ep, args).await;
+    assert_eq!(code, 0, "{args:?}: {t}");
+    t
+}
+
+async fn refused(ep: &Endpoints, args: &[&str]) -> String {
+    let (code, t) = common::run_plain(ep, args).await;
+    assert_ne!(code, 0, "{args:?}: {t}");
+    t
+}
+
+/// The parse error of `ac2 <args>`.
+fn unparsed(args: &[&str]) -> String {
+    match ac2_cli::Cli::try_parse_from(std::iter::once("ac2").chain(args.iter().copied())) {
+        Ok(_) => panic!("{args:?} parsed"),
+        Err(e) => e.to_string(),
+    }
+}
+
+/// Pairs the daemon with two rigs that never answer: a remote input of a paired rig is
+/// opened (and named) whether or not that rig is reachable.
+async fn pair(ep: &Endpoints) {
+    let c = client(ep, "pair").await;
+    let me = c.welcome().rig_id.0;
+    for (i, name) in [(1, "ketunkolo"), (2, "ac2pi-0ab1c6")] {
+        let key = ac2_zmq::KeyPair::generate().unwrap().public.to_z85();
+        c.call(Command::RigPair {
+            peer: RigPeer {
+                rig: RigId(me ^ i),
+                name: name.into(),
+                ctrl: format!("tcp://127.0.0.1:{}", 9 + i),
+                key,
+            },
+        })
+        .await
+        .unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_remote_input_is_named_as_the_cli_shows_it() {
+    let (h, ep) = rig();
+    pair(&ep).await;
+
+    // No stream: nothing to resolve a name against.
+    let e = refused(
+        &ep,
+        &[
+            "meas",
+            "new",
+            "spl",
+            "--name",
+            "x",
+            "--input",
+            "ketunkolo:11",
+        ],
+    )
+    .await;
+    assert!(e.contains("no audio I/O is open"), "{e}");
+
+    let open = [
+        "stream",
+        "open",
+        "--backend",
+        "fake",
+        "--in",
+        "1-2",
+        "--remote-in",
+        "ac2pi-0ab1c6:1",
+        "--remote-in",
+        "ketunkolo:11",
+    ];
+    ok(&ep, &open).await;
+    let s = text(&ep, &["stream", "status"]).await;
+    assert!(
+        s.contains("ch 1,2,ac2pi-0ab1c6 in 1,ketunkolo in 11"),
+        "{s}"
+    );
+
+    // Both forms name it; the stream channel is its slot's.
+    let m = ok(
+        &ep,
+        &[
+            "meas",
+            "new",
+            "spl",
+            "--name",
+            "far",
+            "--input",
+            "ketunkolo:11",
+        ],
+    )
+    .await;
+    let far = u64::from(REMOTE_BASE + 1);
+    assert_eq!(m["config"]["kind"]["config"]["input"], far, "{m}");
+    let m = ok(
+        &ep,
+        &[
+            "meas",
+            "new",
+            "sweep",
+            "--name",
+            "sw",
+            "--ref",
+            "1",
+            "--meas",
+            "2,KETUNKOLO in 11",
+            "--out",
+            "1,2",
+            "--level",
+            "-50dbfs",
+        ],
+    )
+    .await;
+    let ins = &m["config"]["kind"]["config"]["measurement_inputs"];
+    assert_eq!(ins, &serde_json::json!([1, far]), "{m}");
+
+    // The text names it in the words it was typed in, never by the raw number.
+    let list = text(&ep, &["meas", "list"]).await;
+    assert!(list.contains("spl in ketunkolo in 11"), "{list}");
+    assert!(
+        list.contains("sweep in 2,ketunkolo in 11 re in 1"),
+        "{list}"
+    );
+    assert!(!list.contains("32770"), "{list}");
+
+    // An input the stream does not have: the error lists the ones it has.
+    let e = refused(
+        &ep,
+        &[
+            "meas",
+            "new",
+            "spl",
+            "--name",
+            "y",
+            "--input",
+            "ketunkolo:2",
+        ],
+    )
+    .await;
+    assert!(
+        e.contains("remote inputs here: ac2pi-0ab1c6:1, ketunkolo:11"),
+        "{e}"
+    );
+    // A raw stream channel is no input number.
+    let e = unparsed(&["meas", "new", "spl", "--name", "y", "--input", "32770"]);
+    assert!(e.contains("channel above 256"), "{e}");
+    // What an input carries is set on the rig it is on.
+    let e = unparsed(&["stream", "inputs", "--kind", "ketunkolo:11=mic"]);
+    assert!(e.contains("set it on ketunkolo"), "{e}");
+
+    h.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_reopen_in_another_order_keeps_what_a_measurement_names() {
+    let (h, ep) = rig();
+    pair(&ep).await;
+    let open = |first: &'static str, second: &'static str| {
+        [
+            "stream",
+            "open",
+            "--backend",
+            "fake",
+            "--in",
+            "1",
+            "--remote-in",
+            first,
+            "--remote-in",
+            second,
+        ]
+    };
+    ok(&ep, &open("ac2pi-0ab1c6:1", "ketunkolo:11")).await;
+    ok(
+        &ep,
+        &[
+            "meas",
+            "new",
+            "spl",
+            "--name",
+            "far",
+            "--input",
+            "ketunkolo in 11",
+        ],
+    )
+    .await;
+    // Reopened over the open stream in the reversed order: each input keeps its slot.
+    ok(&ep, &open("ketunkolo:11", "ac2pi-0ab1c6:1")).await;
+    let list = text(&ep, &["meas", "list"]).await;
+    assert!(list.contains("spl in ketunkolo in 11"), "{list}");
+    // Closed, the stream no longer says which input the slot was; a reopen gives the
+    // measurement's slot to no other input, so it is never re-pointed at another one.
+    ok(&ep, &["stream", "close"]).await;
+    ok(&ep, &open("ac2pi-0ab1c6:1", "ketunkolo:11")).await;
+    let list = text(&ep, &["meas", "list"]).await;
+    assert!(list.contains("spl in remote input 2"), "{list}");
+    h.shutdown();
+}

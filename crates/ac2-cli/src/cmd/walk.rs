@@ -382,7 +382,7 @@ fn walk_text(w: &WalkState, s: &State) -> String {
                 "  step {}  {} in {}",
                 p.step + 1,
                 meas_name(p.mic.meas),
-                p.mic.input + 1
+                ac2_scene::remote_inputs::StreamInputNames::of(s).name(p.mic.input)
             )
         } else {
             String::new()

@@ -4,7 +4,7 @@ use ac2_proto::model::*;
 
 use crate::CliError;
 use crate::args::*;
-use ac2_scene::unit_text::SampleCount;
+use ac2_scene::unit_text::{InputChannel, SampleCount};
 
 pub(super) fn weighting(w: WeightArg) -> Weighting {
     match w {
@@ -94,23 +94,22 @@ pub(crate) fn window(w: WindowArg) -> Window {
 }
 
 /// Builds the measurement configuration of `meas new`, checking the kind's required inputs.
-pub fn meas_config(n: &MeasNew) -> Result<MeasConfig, CliError> {
-    let need = |c: Option<ac2_scene::unit_text::Channel>, flag: &str| {
-        c.map(|c| c.0)
-            .ok_or_else(|| CliError::Usage(format!("{:?} needs --{flag}", n.kind)))
+/// `st`: the daemon's state when an input named is another rig's ([`super::inputs::state_if`]).
+pub fn meas_config(n: &MeasNew, st: Option<&State>) -> Result<MeasConfig, CliError> {
+    let need = |c: &Option<InputChannel>, flag: &str| match c {
+        Some(c) => super::inputs::resolve(c, st),
+        None => Err(CliError::Usage(format!("{:?} needs --{flag}", n.kind))),
     };
-    let refuse = |c: Option<ac2_scene::unit_text::Channel>, flag: &str| match c {
+    let refuse = |c: &Option<InputChannel>, flag: &str| match c {
         Some(_) => Err(CliError::Usage(format!(
             "--{flag} does not apply to {:?}",
             n.kind
         ))),
         None => Ok(()),
     };
-    let meas_inputs = || {
-        n.measurement
-            .as_ref()
-            .map(|c| c.0.clone())
-            .ok_or_else(|| CliError::Usage(format!("{:?} needs --meas", n.kind)))
+    let meas_inputs = || match &n.measurement {
+        Some(c) => super::inputs::resolve_list(c, st),
+        None => Err(CliError::Usage(format!("{:?} needs --meas", n.kind))),
     };
     let sweep_only = [
         ("out", n.outputs.is_some()),
@@ -188,7 +187,7 @@ pub fn meas_config(n: &MeasNew) -> Result<MeasConfig, CliError> {
     }
     let kind = match n.kind {
         MeasKindArg::Dynamics => {
-            refuse(n.input, "input")?;
+            refuse(&n.input, "input")?;
             if n.smooth.is_some() || n.start {
                 return Err(CliError::Usage(
                     "a dynamics measurement has no smoothing and no job to start: `ac2 \
@@ -202,7 +201,7 @@ pub fn meas_config(n: &MeasNew) -> Result<MeasConfig, CliError> {
                 .map(|c| c.0)
                 .ok_or_else(|| usage("dynamics needs --carrier, e.g. 1khz"))?;
             let config = DynamicsConfig {
-                reference_input: need(n.reference, "ref")?,
+                reference_input: need(&n.reference, "ref")?,
                 measurement_inputs: meas_inputs()?,
                 outputs: n
                     .outputs
@@ -237,7 +236,7 @@ pub fn meas_config(n: &MeasNew) -> Result<MeasConfig, CliError> {
             MeasKind::Dynamics { config }
         }
         MeasKindArg::Sweep => {
-            refuse(n.input, "input")?;
+            refuse(&n.input, "input")?;
             if n.smooth.is_some() || n.start {
                 return Err(CliError::Usage(
                     "a sweep measurement has no smoothing and no job to start: `ac2 sweep run` \
@@ -247,7 +246,7 @@ pub fn meas_config(n: &MeasNew) -> Result<MeasConfig, CliError> {
             }
             MeasKind::Sweep {
                 config: super::ir::sweep_config(&super::ir::SweepFlags {
-                    reference: need(n.reference, "ref")?,
+                    reference: need(&n.reference, "ref")?,
                     mics: meas_inputs()?,
                     outputs: n
                         .outputs
@@ -289,13 +288,13 @@ pub fn meas_config(n: &MeasNew) -> Result<MeasConfig, CliError> {
             }
         }
         MeasKindArg::Tf => {
-            refuse(n.input, "input")?;
+            refuse(&n.input, "input")?;
             if n.blocks == 0 {
                 return Err(CliError::Usage("--blocks must be at least 1".into()));
             }
             MeasKind::Transfer {
                 config: TransferConfig {
-                    reference_input: need(n.reference, "ref")?,
+                    reference_input: need(&n.reference, "ref")?,
                     measurement_input: match meas_inputs()?.as_slice() {
                         [one] => *one,
                         _ => {
@@ -341,14 +340,14 @@ pub fn meas_config(n: &MeasNew) -> Result<MeasConfig, CliError> {
             }
         }
         k => {
-            refuse(n.reference, "ref")?;
+            refuse(&n.reference, "ref")?;
             if n.measurement.is_some() {
                 return Err(CliError::Usage(format!(
                     "--meas does not apply to {:?}",
                     n.kind
                 )));
             }
-            let input = need(n.input, "input")?;
+            let input = need(&n.input, "input")?;
             if n.smooth_magnitude_only {
                 return Err(CliError::Usage(format!(
                     "--smooth-magnitude-only applies to tf, not {:?}",

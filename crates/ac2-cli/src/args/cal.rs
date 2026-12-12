@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use clap::{Args, Subcommand, ValueEnum};
 
 use super::CurveArg;
-use ac2_scene::unit_text::{Channel, Freq, Gain, MicSensitivityArg, OhmsArg, SplLevel, VoltsArg};
+use ac2_scene::unit_text::{
+    Channel, Freq, Gain, MicSensitivityArg, OhmsArg, SplLevel, VoltsArg, this_rig_input,
+};
 
 /// `cal …`.
 #[derive(Debug, Subcommand)]
@@ -35,6 +37,7 @@ pub enum CalCmd {
     /// Choose the mic curve an input applies: a label of its mic's curves, or `off`.
     Use {
         /// Input channel.
+        #[arg(value_parser = this_rig_input)]
         channel: Channel,
         /// Curve label (e.g. 90°), or `off`.
         curve: CurveArg,
@@ -85,7 +88,7 @@ pub struct CalCurveImport {
     #[arg(long)]
     pub label: Option<String>,
     /// Input channel the mic is on: sets its mic name.
-    #[arg(long)]
+    #[arg(long, value_parser = this_rig_input)]
     pub channel: Option<Channel>,
 }
 
@@ -93,7 +96,7 @@ pub struct CalCurveImport {
 #[derive(Debug, Args)]
 pub struct CalRm {
     /// Input channel of the calibration.
-    #[arg(long)]
+    #[arg(long, value_parser = this_rig_input)]
     pub channel: Channel,
     /// Mic name of the sensitivity calibration (default: the input's mic name in the
     /// stream's input setup).
@@ -112,7 +115,7 @@ pub struct CalRm {
 #[derive(Debug, Args)]
 pub struct CalLine {
     /// Input channel (a `line` input).
-    #[arg(long)]
+    #[arg(long, value_parser = this_rig_input)]
     pub channel: Channel,
     /// Voltage of the tone measured at the input, RMS, e.g. `1.55v` or `775mv`.
     #[arg(long, value_name = "VOLTS")]
@@ -132,7 +135,7 @@ pub enum ElectricalMethodArg {
 #[derive(Debug, Args)]
 pub struct CalElectrical {
     /// Input channel.
-    #[arg(long)]
+    #[arg(long, value_parser = this_rig_input)]
     pub channel: Channel,
     /// Voltage measured at the input, RMS, e.g. `15.03mv`.
     #[arg(long, value_name = "VOLTS")]
@@ -173,7 +176,7 @@ pub struct CalElectrical {
 #[derive(Debug, Args)]
 pub struct CalSpl {
     /// Input channel with the calibrator on its mic.
-    #[arg(long)]
+    #[arg(long, value_parser = this_rig_input)]
     pub channel: Channel,
     /// Calibrator level, e.g. `94db`.
     #[arg(long = "ref", value_name = "SPL")]

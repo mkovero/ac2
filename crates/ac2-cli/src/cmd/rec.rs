@@ -7,6 +7,8 @@ use ac2_proto::model::{RecordRequest, RecordingRef, ReplayPace};
 use ac2_proto::{Command, ReplyBody};
 
 use super::{connect, is_local, state};
+use ac2_scene::remote_inputs::StreamInputNames;
+
 use crate::CliError;
 use crate::args::{Cli, RecCmd, RecImportArgs};
 use crate::output::{self, Out};
@@ -17,7 +19,10 @@ pub(crate) async fn run(cli: &Cli, cmd: &RecCmd, out: &mut Out<'_>) -> Result<()
         RecCmd::Start(a) => {
             let c = connect(cli, false).await?;
             let inputs = match &a.inputs {
-                Some(ch) => ch.0.clone(),
+                Some(ch) => {
+                    let st = super::inputs::state_if(&c, ch.has_remote()).await?;
+                    super::inputs::resolve_list(ch, st.as_ref())?
+                }
                 None => state(&c)
                     .await?
                     .stream
@@ -38,20 +43,28 @@ pub(crate) async fn run(cli: &Cli, cmd: &RecCmd, out: &mut Out<'_>) -> Result<()
                 })
                 .await?;
             let run = expect_body!("rec.start", r, ReplyBody::Recording(r) => r)?;
-            out.emit(&run, || output::recording(&run))?;
+            let st = super::inputs::state_naming(&c, run.inputs.iter().copied()).await?;
+            let names = super::inputs::names(st.as_ref());
+            out.emit(&run, || output::recording(&run, &names))?;
         }
         RecCmd::Stop => {
             let c = connect(cli, false).await?;
             let r = c.call(Command::RecStop).await?;
             let run = expect_body!("rec.stop", r, ReplyBody::Recording(r) => r)?;
-            out.emit(&run, || output::recording(&run))?;
+            let st = super::inputs::state_naming(&c, run.inputs.iter().copied()).await?;
+            let names = super::inputs::names(st.as_ref());
+            out.emit(&run, || output::recording(&run, &names))?;
         }
         RecCmd::Status => {
             let c = connect(cli, false).await?;
-            let run = state(&c).await?.recording;
-            out.emit(&run, || {
-                run.as_ref()
-                    .map_or_else(|| "nothing recorded yet".to_owned(), output::recording)
+            let st = state(&c).await?;
+            let names = StreamInputNames::of(&st);
+            let run = &st.recording;
+            out.emit(run, || {
+                run.as_ref().map_or_else(
+                    || "nothing recorded yet".to_owned(),
+                    |r| output::recording(r, &names),
+                )
             })?;
         }
         RecCmd::List => {

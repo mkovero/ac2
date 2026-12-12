@@ -3,6 +3,9 @@
 //! input, so the same input reads the same in the add dialog, its row, the channel pickers
 //! and the toasts.
 
+use ac2_proto::model::{MeasKind, REMOTE_BASE, RemoteInput, RemoteState, State, remote_slot};
+use ac2_proto::units::RigId;
+
 use crate::meter::InputRole;
 use crate::pairing::PairRefusal;
 
@@ -33,6 +36,137 @@ pub fn remote_name(rig: &str, channel: u16, mic: Option<&str>) -> String {
     match mic.map(str::trim).filter(|m| !m.is_empty()) {
         Some(m) => format!("{m} · {at}"),
         None => at,
+    }
+}
+
+/// The stream channels measurement kind `kind` names.
+pub fn meas_channels(kind: &MeasKind) -> Vec<u16> {
+    match kind {
+        MeasKind::Spectrum { config } => vec![config.input],
+        MeasKind::Rta { config } => vec![config.input],
+        MeasKind::Spl { config } => vec![config.input],
+        MeasKind::Transfer { config } => vec![config.reference_input, config.measurement_input],
+        MeasKind::Sweep { config } => std::iter::once(config.reference_input)
+            .chain(config.measurement_inputs.iter().copied())
+            .collect(),
+        MeasKind::Dynamics { config } => std::iter::once(config.reference_input)
+            .chain(config.measurement_inputs.iter().copied())
+            .collect(),
+        MeasKind::Math { .. } => Vec::new(),
+    }
+}
+
+/// The slot of a new remote input: past every slot the stream has and every remote
+/// channel a measurement names (`used`), so a slot is never given to another input while
+/// a measurement may still name it.
+pub fn next_slot(remote: &[RemoteInput], used: impl IntoIterator<Item = u16>) -> Option<u16> {
+    let top = remote
+        .iter()
+        .map(|r| r.slot)
+        .chain(used.into_iter().filter_map(remote_slot))
+        .max();
+    match top {
+        None => Some(0),
+        Some(s) => s.checked_add(1).filter(|&n| n < REMOTE_BASE),
+    }
+}
+
+/// Why remote inputs got no slots.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SlotRefusal {
+    /// The same input of the same rig was asked twice (its rig's name, its input).
+    Twice(String, u16),
+    /// Every slot is taken.
+    Full,
+}
+
+/// Slots for the remote inputs `wanted` (rig, its name, its input zero-based), in the order
+/// given. A measurement names a remote input by its slot, so an input the open stream
+/// already has (`open`) keeps its slot whatever order it is asked in; a new one takes a slot
+/// no input of the stream and no measurement (`used`) holds.
+pub fn assign_slots(
+    open: &[RemoteInput],
+    used: impl IntoIterator<Item = u16>,
+    wanted: &[(RigId, String, u16)],
+) -> Result<Vec<RemoteInput>, SlotRefusal> {
+    let mut taken: Vec<RemoteInput> = open.to_vec();
+    let used: Vec<u16> = used.into_iter().collect();
+    let mut out: Vec<RemoteInput> = Vec::new();
+    for (rig, name, channel) in wanted {
+        if out.iter().any(|x| x.rig == *rig && x.channel == *channel) {
+            return Err(SlotRefusal::Twice(name.clone(), *channel));
+        }
+        let slot = match open.iter().find(|x| x.rig == *rig && x.channel == *channel) {
+            Some(x) => x.slot,
+            None => {
+                let s = next_slot(&taken, used.iter().copied()).ok_or(SlotRefusal::Full)?;
+                taken.push(RemoteInput {
+                    slot: s,
+                    rig: *rig,
+                    rig_name: name.clone(),
+                    channel: *channel,
+                });
+                s
+            }
+        };
+        out.push(RemoteInput {
+            slot,
+            rig: *rig,
+            rig_name: name.clone(),
+            channel: *channel,
+        });
+    }
+    Ok(out)
+}
+
+/// Stream channels as the CLI names them: this rig's input by its 1-based number, another
+/// rig's by that rig and its input (`ketunkolo in 1`), the words the CLI also accepts. A
+/// remote channel the stream no longer holds keeps its slot (`remote input 2`): its rig is
+/// not known any more, and a bare number would read as this rig's input.
+#[derive(Debug, Clone, Copy)]
+pub struct StreamInputNames<'a> {
+    remote: &'a [RemoteInput],
+    live: Option<&'a RemoteState>,
+}
+
+impl<'a> StreamInputNames<'a> {
+    /// Names among `remote`, a rig named as it answers in `live` when given.
+    pub fn new(remote: &'a [RemoteInput], live: Option<&'a RemoteState>) -> Self {
+        Self { remote, live }
+    }
+
+    /// Names in `s`'s open stream.
+    pub fn of(s: &'a State) -> Self {
+        let remote = s.stream.open.as_ref();
+        Self::new(
+            remote.map_or(&[], |o| o.config.remote_inputs.as_slice()),
+            Some(&s.remote),
+        )
+    }
+
+    /// Stream channel `ch`'s name.
+    pub fn name(&self, ch: u16) -> String {
+        let Some(slot) = remote_slot(ch) else {
+            return (u32::from(ch) + 1).to_string();
+        };
+        match self.remote.iter().find(|x| x.slot == slot) {
+            Some(x) => {
+                let rig = match self.live {
+                    Some(r) => crate::between_rigs::rig_name(r, x),
+                    None => x.rig_name.clone(),
+                };
+                remote_name(&rig, x.channel, None)
+            }
+            None => format!("remote input {}", u32::from(slot) + 1),
+        }
+    }
+
+    /// Channels' names, comma-separated: `1,2,ketunkolo in 1`.
+    pub fn list(&self, chs: &[u16]) -> String {
+        chs.iter()
+            .map(|c| self.name(*c))
+            .collect::<Vec<_>>()
+            .join(",")
     }
 }
 
@@ -163,6 +297,61 @@ mod tests {
         assert_eq!(source_row(1, None, None), "in 2");
         assert_eq!(source_row(2, None, Some("capture_3")), "in 3 · capture_3");
         assert!(pick_row("ketunkolo", "in 2", true).ends_with("· added"));
+    }
+
+    fn r(slot: u16) -> RemoteInput {
+        RemoteInput {
+            slot,
+            rig: RigId(2),
+            rig_name: "k".into(),
+            channel: slot,
+        }
+    }
+
+    #[test]
+    fn a_slot_is_never_given_twice() {
+        assert_eq!(next_slot(&[], []), Some(0));
+        assert_eq!(next_slot(&[r(0), r(3)], []), Some(4));
+        // A measurement still names slot 5's channel.
+        assert_eq!(next_slot(&[r(0)], [1, REMOTE_BASE + 5]), Some(6));
+    }
+
+    #[test]
+    fn a_reopen_keeps_each_inputs_slot_whatever_the_order() {
+        let open = [r(0), r(1)];
+        let want = |chs: &[u16]| {
+            chs.iter()
+                .map(|&c| (RigId(2), "k".to_owned(), c))
+                .collect::<Vec<_>>()
+        };
+        let slots = |v: Vec<RemoteInput>| v.iter().map(|x| x.slot).collect::<Vec<_>>();
+        let got = assign_slots(&open, [], &want(&[1, 0])).map(slots);
+        assert_eq!(got, Ok(vec![1, 0]));
+        // A new input takes a slot past the stream's and the measurements'.
+        let got = assign_slots(&open, [REMOTE_BASE + 4], &want(&[7, 0])).map(slots);
+        assert_eq!(got, Ok(vec![5, 0]));
+        // Another rig's input 0 is another input.
+        let other = [(RigId(3), "o".to_owned(), 0)];
+        assert_eq!(assign_slots(&open, [], &other).map(slots), Ok(vec![2]));
+        assert_eq!(
+            assign_slots(&open, [], &want(&[3, 3])),
+            Err(SlotRefusal::Twice("k".into(), 3))
+        );
+    }
+
+    #[test]
+    fn stream_channels_are_named_as_the_cli_takes_them() {
+        let remote = [RemoteInput {
+            slot: 1,
+            rig: ac2_proto::units::RigId(7),
+            rig_name: "ketunkolo".into(),
+            channel: 10,
+        }];
+        let n = StreamInputNames::new(&remote, None);
+        assert_eq!(n.name(2), "3");
+        assert_eq!(n.name(REMOTE_BASE + 1), "ketunkolo in 11");
+        assert_eq!(n.name(REMOTE_BASE), "remote input 1");
+        assert_eq!(n.list(&[0, REMOTE_BASE + 1]), "1,ketunkolo in 11");
     }
 
     #[test]

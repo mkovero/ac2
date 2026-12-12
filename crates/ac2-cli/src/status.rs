@@ -196,10 +196,7 @@ pub fn channel_ranges(ch: &[u16]) -> String {
 
 /// A stream channel's name: `3` for this rig's input, `ketunkolo in 1` for another rig's.
 fn input_name(r: &RemoteState, remote: &[RemoteInput], ch: u16) -> String {
-    match remote_slot(ch).and_then(|s| remote.iter().find(|x| x.slot == s)) {
-        Some(x) => ac2_scene::remote_inputs::remote_name(&br::rig_name(r, x), x.channel, None),
-        None => (u32::from(ch) + 1).to_string(),
-    }
+    ac2_scene::remote_inputs::StreamInputNames::new(remote, Some(r)).name(ch)
 }
 
 fn audio(i: &Input<'_>, remote: &[RemoteInput]) -> Section {

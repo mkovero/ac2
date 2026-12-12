@@ -6,7 +6,7 @@ use clap::{Args, Subcommand, ValueEnum};
 
 use super::{CalSpl, MeasRef, TimeWeightArg, WeightArg};
 use ac2_scene::unit_text::{
-    BandLimitArg, BandSourceArg, BandWindowArg, Channel, DayOffsetArg, Gain, LeqLimitArg,
+    BandLimitArg, BandSourceArg, BandWindowArg, DayOffsetArg, Gain, InputChannel, LeqLimitArg,
     LeqWindowArg, PeakLimitArg, PositionArg, Time, TimeRef,
 };
 
@@ -245,9 +245,9 @@ pub struct MeterRef {
     /// SPL measurement (id or name).
     #[arg(long, conflicts_with = "input")]
     pub meas: Option<MeasRef>,
-    /// The SPL meter on this input.
+    /// The SPL meter on this input. Another rig's input in the stream: `RIG:N`, e.g. `ketunkolo:2`.
     #[arg(long)]
-    pub input: Option<Channel>,
+    pub input: Option<InputChannel>,
 }
 
 /// `spl leq watch`.
@@ -390,9 +390,9 @@ pub struct SplWatch {
     /// Existing SPL measurement.
     #[arg(long, conflicts_with = "input")]
     pub meas: Option<MeasRef>,
-    /// Input channel.
+    /// Input channel. Another rig's input in the stream: `RIG:N`, e.g. `ketunkolo:2`.
     #[arg(long, required_unless_present = "meas")]
-    pub input: Option<Channel>,
+    pub input: Option<InputChannel>,
     /// Frequency weighting.
     #[arg(long, value_enum, default_value = "a")]
     pub weight: WeightArg,

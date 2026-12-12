@@ -5,6 +5,8 @@ use ac2_proto::model::*;
 use ac2_proto::{Command, ReplyBody};
 use serde_json::json;
 
+use ac2_scene::remote_inputs::StreamInputNames;
+
 use super::meas_config::{MeasSet, meas_config, meas_set, spec_level, uncaptured, window};
 use super::{connect, find_meas, state};
 use crate::CliError;
@@ -26,9 +28,14 @@ pub(crate) async fn meas(cli: &Cli, cmd: &MeasCmd, out: &mut Out<'_>) -> Result<
     let c = connect(cli, false).await?;
     match cmd {
         MeasCmd::New(n) => {
-            let config = meas_config(n)?;
-            if n.start
-                && let Some(open) = &state(&c).await?.stream.open
+            let named = [&n.reference, &n.input].into_iter().flatten();
+            let remote = super::inputs::any_remote(
+                named.chain(n.measurement.iter().flat_map(|m| m.0.iter())),
+            );
+            let st = super::inputs::state_if(&c, remote || n.start).await?;
+            let config = meas_config(n, st.as_ref())?;
+            if let Some(open) = st.as_ref().and_then(|s| s.stream.open.as_ref())
+                && n.start
             {
                 uncaptured(&config.kind, &open.config.input_channels)?;
             }
@@ -54,12 +61,17 @@ pub(crate) async fn meas(cli: &Cli, cmd: &MeasCmd, out: &mut Out<'_>) -> Result<
                     }
                 }
             }
-            out.emit(&m, || output::measurement(&m, None))?;
+            let st = match st {
+                Some(st) => Some(st),
+                None => super::inputs::state_naming_meas(&c, &m).await?,
+            };
+            let names = super::inputs::names(st.as_ref());
+            out.emit(&m, || output::measurement(&m, None, &names))?;
         }
         MeasCmd::List { .. } => {
             let s = state(&c).await?;
             out.emit(&s.measurements, || {
-                output::measurements(&s.measurements, &s.delays)
+                output::measurements(&s.measurements, &s.delays, &StreamInputNames::of(&s))
             })?;
         }
         MeasCmd::Set {
@@ -138,7 +150,9 @@ pub(crate) async fn meas(cli: &Cli, cmd: &MeasCmd, out: &mut Out<'_>) -> Result<
                 )
                 .await?;
             }
-            out.emit(&m, || output::measurement(&m, None))?;
+            let st = super::inputs::state_naming_meas(&c, &m).await?;
+            let names = super::inputs::names(st.as_ref());
+            out.emit(&m, || output::measurement(&m, None, &names))?;
         }
         MeasCmd::Layout {
             cmd: MeasLayoutCmd::Clear { meas },
@@ -153,7 +167,9 @@ pub(crate) async fn meas(cli: &Cli, cmd: &MeasCmd, out: &mut Out<'_>) -> Result<
                 },
             )
             .await?;
-            out.emit(&m, || output::measurement(&m, None))?;
+            let st = super::inputs::state_naming_meas(&c, &m).await?;
+            let names = super::inputs::names(st.as_ref());
+            out.emit(&m, || output::measurement(&m, None, &names))?;
         }
         MeasCmd::Eq { cmd } => super::eq::meas_eq(&c, cmd, out).await?,
         MeasCmd::Scope { meas, scope } => super::osc::meas_scope(&c, meas, *scope, out).await?,
@@ -166,7 +182,9 @@ pub(crate) async fn meas(cli: &Cli, cmd: &MeasCmd, out: &mut Out<'_>) -> Result<
                 Command::MeasStop { meas: id }
             };
             let m = meas_call(&c, cmd).await?;
-            out.emit(&m, || output::measurement(&m, None))?;
+            let st = super::inputs::state_naming_meas(&c, &m).await?;
+            let names = super::inputs::names(st.as_ref());
+            out.emit(&m, || output::measurement(&m, None, &names))?;
         }
         MeasCmd::Rm {
             meas,

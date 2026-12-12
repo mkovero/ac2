@@ -5,6 +5,7 @@ use ac2_client::endpoint::{Endpoints, RemoteAddr};
 use ac2_proto::Command;
 use ac2_proto::model::{RemoteInput, RigPeer, State};
 use ac2_proto::units::RigId;
+use ac2_scene::remote_inputs::SlotRefusal;
 use ac2_zmq::PublicKey;
 use serde_json::json;
 
@@ -95,12 +96,13 @@ pub(crate) async fn peer_remove(cli: &Cli, name: &str, out: &mut Out<'_>) -> Res
     Ok(())
 }
 
-/// The remote inputs of `--remote-in`, slot by slot in the order given, each against a
-/// paired rig.
+/// The remote inputs of `--remote-in`, each against a paired rig. A measurement names a
+/// remote input by its slot, so an input the open stream has keeps its slot whatever order
+/// it is given in, and a new one takes a slot nothing names.
 pub(crate) fn remote_inputs(st: &State, args: &[RemoteIn]) -> Result<Vec<RemoteInput>, CliError> {
-    args.iter()
-        .enumerate()
-        .map(|(slot, a)| {
+    let wanted = args
+        .iter()
+        .map(|a| {
             let peer = st
                 .remote
                 .peers
@@ -112,13 +114,23 @@ pub(crate) fn remote_inputs(st: &State, args: &[RemoteIn]) -> Result<Vec<RemoteI
                         a.rig, a.rig
                     ))
                 })?;
-            Ok(RemoteInput {
-                slot: u16::try_from(slot)
-                    .map_err(|_| CliError::Usage("too many remote inputs".into()))?,
-                rig: peer.rig,
-                rig_name: peer.name.clone(),
-                channel: a.input.0,
-            })
+            Ok((peer.rig, peer.name.clone(), a.input.0))
         })
-        .collect()
+        .collect::<Result<Vec<_>, CliError>>()?;
+    let open = st
+        .stream
+        .open
+        .as_ref()
+        .map_or(&[][..], |o| o.config.remote_inputs.as_slice());
+    let used = st
+        .measurements
+        .iter()
+        .flat_map(|m| ac2_scene::remote_inputs::meas_channels(&m.config.kind));
+    ac2_scene::remote_inputs::assign_slots(open, used, &wanted).map_err(|e| match e {
+        SlotRefusal::Twice(rig, ch) => CliError::Usage(format!(
+            "--remote-in {rig}:{} is given twice",
+            u32::from(ch) + 1
+        )),
+        SlotRefusal::Full => CliError::Usage("too many remote inputs".into()),
+    })
 }

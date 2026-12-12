@@ -3,7 +3,6 @@
 //! other, the address the stream's rig reaches the source at). The reducer side is in
 //! `state/remote_impl.rs`; every word is `ac2_scene::remote_inputs`'.
 
-use ac2_proto::model::{MeasKind, RemoteInput};
 use ac2_proto::units::RigId;
 
 /// The add dialog (*Add an input from another rig…*), open over the Audio I/O page.
@@ -122,40 +121,6 @@ pub fn peer_endpoints(ctrl: &str, via: Option<&str>, local_host: &str) -> Option
     Some(tcp(&host, ctrl_port))
 }
 
-/// The stream channels measurement kind `kind` names.
-pub fn meas_channels(kind: &MeasKind) -> Vec<u16> {
-    match kind {
-        MeasKind::Spectrum { config } => vec![config.input],
-        MeasKind::Rta { config } => vec![config.input],
-        MeasKind::Spl { config } => vec![config.input],
-        MeasKind::Transfer { config } => vec![config.reference_input, config.measurement_input],
-        MeasKind::Sweep { config } => std::iter::once(config.reference_input)
-            .chain(config.measurement_inputs.iter().copied())
-            .collect(),
-        MeasKind::Dynamics { config } => std::iter::once(config.reference_input)
-            .chain(config.measurement_inputs.iter().copied())
-            .collect(),
-        MeasKind::Math { .. } => Vec::new(),
-    }
-}
-
-/// The slot of a new remote input: past every slot the stream has and every remote
-/// channel a measurement names (`used`), so a slot is never given to another input while
-/// a measurement may still name it.
-pub fn next_slot(remote: &[RemoteInput], used: impl IntoIterator<Item = u16>) -> Option<u16> {
-    let top = remote
-        .iter()
-        .map(|r| r.slot)
-        .chain(used.into_iter().filter_map(ac2_proto::model::remote_slot))
-        .max();
-    match top {
-        None => Some(0),
-        Some(s) => s
-            .checked_add(1)
-            .filter(|&n| n < ac2_proto::model::REMOTE_BASE),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,23 +163,6 @@ mod tests {
         assert_eq!(
             ep("tcp://[::]:7700", Some("fe80::1"), "x"),
             Some("tcp://[fe80::1]:7700".into())
-        );
-    }
-
-    #[test]
-    fn a_slot_is_never_given_twice() {
-        let r = |slot| RemoteInput {
-            slot,
-            rig: RigId(2),
-            rig_name: "k".into(),
-            channel: 0,
-        };
-        assert_eq!(next_slot(&[], []), Some(0));
-        assert_eq!(next_slot(&[r(0), r(3)], []), Some(4));
-        // A measurement still names slot 5's channel.
-        assert_eq!(
-            next_slot(&[r(0)], [1, ac2_proto::model::REMOTE_BASE + 5]),
-            Some(6)
         );
     }
 }

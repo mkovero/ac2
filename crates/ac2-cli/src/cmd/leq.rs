@@ -38,12 +38,11 @@ pub(crate) fn meter<'s>(s: &'s State, r: &MeterRef) -> Result<Option<&'s Measure
         return Ok(Some(m));
     }
     let meters: Vec<&Measurement> = s.measurements.iter().filter(is_spl).collect();
-    if let Some(input) = r.input {
+    if let Some(input) = &r.input {
+        let ch = super::inputs::resolve(input, Some(s))?;
         let on: Vec<&Measurement> = meters
             .into_iter()
-            .filter(
-                |m| matches!(&m.config.kind, MeasKind::Spl { config } if config.input == input.0),
-            )
+            .filter(|m| matches!(&m.config.kind, MeasKind::Spl { config } if config.input == ch))
             .collect();
         return match on.as_slice() {
             [] => Ok(None),
@@ -97,14 +96,16 @@ async fn watch_cmd(cli: &Cli, w: &LeqWatch, out: &mut Out<'_>) -> Result<(), Cli
             let input = w
                 .meter
                 .input
+                .as_ref()
                 .ok_or_else(|| CliError::Usage("give --input".into()))?;
+            let ch = super::inputs::resolve(input, Some(&s))?;
             let r = c
                 .call(Command::MeasCreate {
                     config: MeasConfig {
                         scope: ac2_proto::model::MeasScope::Session,
                         name: format!("SPL in {input}"),
                         kind: MeasKind::Spl {
-                            config: SplConfig::on_input(input.0, Weighting::A, TimeWeighting::Fast),
+                            config: SplConfig::on_input(ch, Weighting::A, TimeWeighting::Fast),
                         },
                         stimulus: None,
                     },

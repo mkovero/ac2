@@ -5,6 +5,7 @@
 //! and `null` keeps each field's own meaning (not yet, gated, none), so silence and
 //! *waiting for programme* stay distinct.
 
+use ac2_scene::remote_inputs::StreamInputNames;
 use std::time::{Duration, Instant};
 
 use ac2_client::{Client, expect_body};
@@ -65,7 +66,11 @@ pub(crate) async fn run(
         }
         Some(LevelsCmd::Reset { inputs }) => {
             let c = connect(cli, false).await?;
-            let channels: Vec<u16> = inputs.iter().map(|i| i.0).collect();
+            let st = super::inputs::state_if(&c, super::inputs::any_remote(inputs)).await?;
+            let channels = inputs
+                .iter()
+                .map(|i| super::inputs::resolve(i, st.as_ref()))
+                .collect::<Result<Vec<u16>, _>>()?;
             let r = c
                 .call(Command::LevelsReset {
                     channels: channels.clone(),
@@ -76,9 +81,10 @@ pub(crate) async fn run(
                 if channels.is_empty() {
                     "max holds, overs and loudness cleared on every input".to_owned()
                 } else {
+                    let named: Vec<String> = inputs.iter().map(ToString::to_string).collect();
                     format!(
                         "max holds, overs and loudness cleared on input {}",
-                        ac2_scene::unit_text::channels_text(&channels)
+                        named.join(",")
                     )
                 }
             })?;
@@ -136,8 +142,8 @@ async fn show(cli: &Cli, out: &mut Out<'_>) -> Result<(), CliError> {
                     p.add_row([
                         format!(
                             "{} · {}",
-                            u32::from(pair.left) + 1,
-                            u32::from(pair.right) + 1
+                            StreamInputNames::of(&st).name(pair.left),
+                            StreamInputNames::of(&st).name(pair.right)
                         ),
                         correlation_text(pl.correlation, pl.quiet),
                         st.rig.levels.correlation_window.text().to_owned(),
