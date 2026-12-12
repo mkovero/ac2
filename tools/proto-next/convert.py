@@ -243,7 +243,7 @@ def convert_rig(doc):
     if version == 12:
         return rig_18_to_20(rig_17_to_18(rig_16_to_17(rig_15_to_16(rig_14_to_15(rig_13_to_14(rig_12_to_13(doc)))))))
     if version != 11:
-        raise ValueError(f"format version {version!r}; this converter reads 11 to 17")
+        raise ValueError(f"format version {version!r}; this converter reads 11 to 20")
     out = {}
     for key, value in doc.items():
         out["monitor_stream" if key == "monitor_session" else key] = value
@@ -421,11 +421,14 @@ def rig_18_to_20(doc):
             else m
             for m in out["meters"]
         ]
+    # As the daemon's step: an entry without a whole output count is left as it is, for the
+    # daemon's section reader to report as damage (bool is an int to Python, not to JSON).
     for key in ("monitor_stream", "resume_stream"):
         st = out.get(key)
         if isinstance(st, dict):
             n = st.get("output_channels")
-            out[key] = {**st, "enabled_outputs": list(range(n)) if isinstance(n, int) else []}
+            if isinstance(n, int) and not isinstance(n, bool) and n >= 0:
+                out[key] = {**st, "enabled_outputs": list(range(n))}
     out["version"] = 20
     return out
 

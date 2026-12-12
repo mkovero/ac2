@@ -523,8 +523,23 @@ class Rig12(unittest.TestCase):
                 {**doc, "version": 20, "resume_at_start": False, "resume_stream": None},
             )
 
+    def test_a_stored_stream_comes_over_with_every_output_enabled(self):
+        doc = {
+            "format": convert.RIG_FORMAT,
+            "version": 19,
+            "monitor_stream": {"output_channels": 3},
+            "resume_stream": {"output_channels": True},
+        }
+        out = convert.convert_rig(doc)
+        self.assertEqual(out["version"], 20)
+        self.assertEqual(out["monitor_stream"]["enabled_outputs"], [0, 1, 2])
+        # Not a count (as the daemon reads it): left as it is, for the daemon to report.
+        self.assertEqual(out["resume_stream"], {"output_channels": True})
+        doc["monitor_stream"] = {"input_channels": [0]}
+        self.assertEqual(convert.convert_rig(doc)["monitor_stream"], {"input_channels": [0]})
+
     def test_another_version_is_refused(self):
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "reads 11 to 20"):
             convert.convert_rig({"format": convert.RIG_FORMAT, "version": 10})
         with self.assertRaises(ValueError):
             convert.convert_rig({"format": convert.RIG_FORMAT, "version": 21})
