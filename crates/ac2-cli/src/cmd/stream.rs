@@ -203,10 +203,18 @@ pub(crate) async fn stream(cli: &Cli, cmd: &StreamCmd, out: &mut Out<'_>) -> Res
         StreamCmd::Enable { outputs } | StreamCmd::Disable { outputs } => {
             let enabled = matches!(cmd, StreamCmd::Enable { .. });
             let mut last = None;
-            for &output in &outputs.0 {
-                let r = c
+            for (i, &output) in outputs.0.iter().enumerate() {
+                let r = match c
                     .call(Command::StreamOutputEnable { output, enabled })
-                    .await?;
+                    .await
+                {
+                    Ok(r) => r,
+                    Err(ac2_client::ClientError::Daemon(mut p)) => {
+                        p.msg = partly_applied(&outputs.0, i, enabled, &p.msg);
+                        return Err(ac2_client::ClientError::Daemon(p).into());
+                    }
+                    Err(e) => return Err(e.into()),
+                };
                 last = Some(expect_body!("stream.output_enable", r, ReplyBody::Stream(s) => s)?);
             }
             let Some(s) = last else {
@@ -327,10 +335,57 @@ fn pick<'a>(
     Ok((dev, out_dev))
 }
 
+/// The refusal `why` of output `outputs[at]` (zero-based) in `ac2 stream enable|disable`, with
+/// what was applied before it and what was not tried after it: the outputs are toggled one
+/// by one, and a refusal mid-way leaves the first ones changed.
+fn partly_applied(outputs: &[u16], at: usize, enabled: bool, why: &str) -> String {
+    let names = |o: &[u16]| {
+        let n: Vec<String> = o.iter().map(|k| (k + 1).to_string()).collect();
+        format!(
+            "output{} {}",
+            if o.len() == 1 { "" } else { "s" },
+            n.join(", ")
+        )
+    };
+    // The daemon's refusal names the output it refused.
+    let mut t = why.to_owned();
+    let done = &outputs[..at];
+    let rest = &outputs[at + 1..];
+    if !done.is_empty() {
+        t.push_str(&format!(
+            "; {} {} before it",
+            names(done),
+            if enabled { "enabled" } else { "disabled" }
+        ));
+    }
+    if !rest.is_empty() {
+        t.push_str(&format!("; {} not tried", names(rest)));
+    }
+    t
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::cmd::devsel::tests::info;
+
+    #[test]
+    fn a_refusal_mid_way_says_what_was_applied_and_what_not() {
+        assert_eq!(
+            partly_applied(
+                &[2, 3, 4, 5],
+                2,
+                false,
+                "output 5 is played by A: stop it first"
+            ),
+            "output 5 is played by A: stop it first; outputs 3, 4 disabled before it; output 6 \
+             not tried"
+        );
+        assert_eq!(
+            partly_applied(&[0], 0, true, "no open stream"),
+            "no open stream"
+        );
+    }
 
     #[test]
     fn unnamed_devices_follow_the_system_defaults_among_many() {
