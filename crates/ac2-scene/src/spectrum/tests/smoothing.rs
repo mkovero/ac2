@@ -298,6 +298,56 @@ fn harmonic_marks_stand_at_the_level_their_rows_read() {
     }
 }
 
+/// A harmonic above the shown level range, the smoothed curve in view, is listed and not
+/// marked, as a peak zoomed off the plot is; one in range is still marked at its level.
+#[test]
+fn a_harmonic_above_the_view_is_listed_not_marked() {
+    let (f, e) = columns();
+    let level = smoothed(&f);
+    let h = sine();
+    let mut t = narrow(&f, &e, &level, Quantity::SmoothedTone(THIRD));
+    t.harmonics = Some(&h);
+    let mut v = view(1000.0);
+    v.spectrum.level = Range::new(-100.0, -20.0);
+    let s = spectrum_scene(
+        std::slice::from_ref(&t),
+        &Status::default(),
+        &v,
+        &Theme::dark(),
+        SIZE,
+    );
+    let marks = &s.harmonics[0].marks;
+    assert_eq!(
+        marks.iter().map(|m| m.label.as_str()).collect::<Vec<_>>(),
+        ["H2"]
+    );
+    assert!((s.y_axis.mapping.from_px(marks[0].at[1]) - -72.3).abs() < 0.05);
+    let list = s.harmonic_list.as_deref().expect("the harmonics plate");
+    assert!(list.lines().any(|l| l == "H1  −12.3 dBFS"), "{list}");
+}
+
+/// Without levels on the plate (settling, not read) there is nothing unsmoothed to say.
+#[test]
+fn a_plate_without_levels_says_nothing_of_smoothing() {
+    let (f, e) = columns();
+    let level = smoothed(&f);
+    let mut h = sine();
+    h.reading = HarmonicReading::Settling;
+    let mut t = narrow(&f, &e, &level, Quantity::SmoothedTone(THIRD));
+    t.harmonics = Some(&h);
+    let s = spectrum_scene(
+        std::slice::from_ref(&t),
+        &Status::default(),
+        &view(1000.0),
+        &Theme::dark(),
+        SIZE,
+    );
+    let list = s.harmonic_list.as_deref().expect("the harmonics plate");
+    assert!(list.starts_with("sine 1000 Hz · settling\n"), "{list}");
+    assert!(!list.contains("unsmoothed"), "{list}");
+    assert!(s.harmonics[0].marks.is_empty());
+}
+
 /// Unsmoothed, the column under a harmonic is that harmonic: its mark stays on the curve
 /// and the block says nothing of smoothing.
 #[test]

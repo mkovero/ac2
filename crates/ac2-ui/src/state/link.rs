@@ -709,10 +709,12 @@ impl RigState {
 
     /// Folds each newest frame into the hold of the measurements whose peak mode holds (P),
     /// from when it went on: a spectrum's or an RTA's level, a transfer function's
-    /// magnitude where its own panes draw it (its coherence mask leaves columns out). A new
-    /// configuration (a smoothing among them) makes the curve another quantity, so the hold
-    /// starts over with it, as the min / max band does: a hold of unsmoothed maxima would
-    /// stand above a smoothed curve for good.
+    /// magnitude where its own panes draw it (its coherence mask leaves columns out). Any
+    /// new configuration (smoothing, averaging, window, input…) makes the curve differently,
+    /// and a hold over a differently made curve is not a hold of this one: it starts over
+    /// with the measurement's configuration revision, as the min / max band does. A delay
+    /// has its own revision and moves neither: a tracked delay steps it all the time, and
+    /// the magnitude they hold stands.
     pub(super) fn fold_peaks(&mut self, d: &DataSnapshot) {
         use ac2_proto::FrameData;
         use ac2_proto::units::Rev;

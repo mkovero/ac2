@@ -364,9 +364,12 @@ pub(crate) fn harmonics_of(
                     // so its column reads far below the harmonic (a 1/3-octave average
                     // takes a sine at 1 kHz down by over 20 dB on a fine FFT): the mark
                     // stands at the level its row reads, on the same axis, offset as the
-                    // curve is. A density is another unit than the rows' tone levels, and
-                    // an unsmoothed tone's column is the harmonic itself: those marks
-                    // stay on the curve.
+                    // curve is. One above the shown level range is listed, not marked, as
+                    // a peak zoomed off the plot is. An unsmoothed tone's column is the
+                    // harmonic itself, so its mark on the curve is at its level. A density
+                    // axis has no place for the rows' tone levels at all: there the mark
+                    // can only show where on the curve the harmonic's frequency falls, and
+                    // the plate's note says its levels are not the curve's.
                     let read_at = matches!(t.quantity, Quantity::SmoothedTone(_));
                     let level = |order: u8| -> Option<f64> {
                         read_at.then_some(())?;
@@ -390,10 +393,12 @@ pub(crate) fn harmonics_of(
                 t.name.clone()
             };
             let mut rows = rows(h, t.scale, t.freqs.last().copied().unwrap_or(f64::INFINITY));
-            if matches!(
-                t.quantity,
-                Quantity::SmoothedTone(_) | Quantity::SmoothedDensity(_)
-            ) && let Some(head) = rows.first_mut()
+            if matches!(h.reading, HarmonicReading::Read { .. })
+                && matches!(
+                    t.quantity,
+                    Quantity::SmoothedTone(_) | Quantity::SmoothedDensity(_)
+                )
+                && let Some(head) = rows.first_mut()
             {
                 // The rows are read from the spectrum before its display smoothing, so they
                 // are no point of the smoothed curve beside them.
@@ -412,7 +417,7 @@ pub(crate) fn harmonics_of(
 /// The mark of order `order` of a sine at `f0` on curve `t`: at `level` when given (dB as
 /// displayed), else on the curve's own point there (the column holding `order`·`f0`), so
 /// it sits on what is drawn whatever the column shows of the bins under it; `None` off the
-/// plot.
+/// plot (its row stays listed, as a peak's does).
 fn mark_at(
     t: &SpectrumTrace<'_>,
     f0: f64,
