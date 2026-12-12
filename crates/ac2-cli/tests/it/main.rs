@@ -5,6 +5,7 @@
 mod align_rig;
 mod artnet_rig;
 mod band_rig;
+mod capture_rig;
 mod common;
 #[cfg(unix)]
 mod deploy_check;

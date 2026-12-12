@@ -21,6 +21,12 @@ pub enum TraceCmd {
         /// Put it in slot 1 … 9 (taken from the trace holding it).
         #[arg(long, value_parser = clap::value_parser!(u8).range(1..=9))]
         slot: Option<u8>,
+        /// Transfer functions only: wait until the average is full (every stage, no fault,
+        /// nothing still settling), then capture. Gives up after TIMEOUT (default 2min)
+        /// with how full it got, capturing nothing. A spectrum or RTA reports no fill, so it
+        /// is refused. Without it, a capture of an average not yet full says how full.
+        #[arg(long, num_args = 0..=1, default_missing_value = "2min", value_name = "TIMEOUT")]
+        settle: Option<Time>,
     },
     /// List traces.
     List,

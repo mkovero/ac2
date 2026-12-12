@@ -50,6 +50,17 @@ async fn trace_commands_json() -> R {
         ],
     )
     .await?;
+    // How full the average was is read from the frames around the capture, not stored
+    // with the trace: a fraction, the span's ends in order.
+    let fill: Vec<f64> = ["filled", "filled_max"]
+        .iter()
+        .map(|k| a.as_object_mut().and_then(|o| o.remove(*k)))
+        .map(|v| v.and_then(|v| v.as_f64()).ok_or("fill"))
+        .collect::<Result<_, _>>()?;
+    assert!(
+        0.0 <= fill[0] && fill[0] <= fill[1] && fill[1] <= 1.0,
+        "{fill:?}"
+    );
     // Where and when it was captured are the daemon's: checked for their kind, then
     // compared with the rest.
     let actual = a.clone();

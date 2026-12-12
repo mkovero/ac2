@@ -54,18 +54,15 @@ fn target_curve(a: &TargetArg) -> TargetCurve {
 pub(crate) async fn trace(cli: &Cli, cmd: &TraceCmd, out: &mut Out<'_>) -> Result<(), CliError> {
     let c = connect(cli, false).await?;
     match cmd {
-        TraceCmd::Capture { meas, name, slot } => {
+        TraceCmd::Capture {
+            meas,
+            name,
+            slot,
+            settle,
+        } => {
             let s = state(&c).await?;
-            let id = find_meas(&s, meas)?.id;
-            let r = c
-                .call(Command::TraceCapture {
-                    meas: id,
-                    name: name.clone(),
-                    slot: *slot,
-                })
-                .await?;
-            let t = expect_body!("trace.capture", r, ReplyBody::Trace(t) => t)?;
-            out.emit(&t, || output::traces(std::slice::from_ref(&t)))?;
+            let settle = settle.map(|t| std::time::Duration::from_secs_f64(t.0.0));
+            super::capture::capture(&c, &s, meas, name, *slot, settle, out).await?;
         }
         TraceCmd::List => {
             let r = c.call(Command::TraceList).await?;

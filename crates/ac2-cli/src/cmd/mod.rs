@@ -5,6 +5,7 @@ mod artnet;
 mod auth;
 mod bands;
 mod cal;
+mod capture;
 mod clients;
 pub(crate) mod daemon;
 mod delay;
