@@ -579,6 +579,8 @@ pub enum StreamMsg {
     /// The in-stream box of an input or output.
     Toggle(Row),
     Role(Row, RoleKey),
+    /// The *enabled* chip of an output: enables or disables it on the open stream.
+    Enable(Row),
     /// The mic name of an input.
     EditMic(Row),
     Detect,

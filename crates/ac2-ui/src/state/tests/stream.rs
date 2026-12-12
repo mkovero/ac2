@@ -714,3 +714,41 @@ mod devices;
 mod pairs;
 
 mod spares;
+
+#[test]
+fn e_enables_or_disables_an_output_of_the_open_stream_only() {
+    let mut t = T::new();
+    // No stream open: nothing to enable, and the row says why.
+    open_dialog(&mut t, backends(true));
+    focus(&mut t, Row::Output(0));
+    assert!(t.type_key("E", "e").is_empty());
+    let n = dialog(&t).notice.clone().unwrap_or_default();
+    assert!(n.contains("open the audio I/O"), "{n}");
+    t.key("Escape");
+    // The open stream's device: E on output 2 (enabled) disables it, on a disabled one
+    // enables it.
+    let mut s = daemon_state();
+    if let Some(o) = &mut s.stream.open {
+        o.backend = BackendKind::Fake;
+        o.config.enabled_outputs = vec![0];
+    }
+    t.conn(mirror(s));
+    t.st.apply(Msg::Command(CommandId::OpenStream), &t.keys);
+    t.conn(ConnEvent::Devices(Ok(backends(true))));
+    assert!(dialog(&t).shows_open_outputs());
+    let sent = |r: &[Request]| {
+        r.iter()
+            .find_map(|x| match x {
+                Request::Call {
+                    cmd: Command::StreamOutputEnable { output, enabled },
+                    ..
+                } => Some((*output, *enabled)),
+                _ => None,
+            })
+            .expect("stream.output_enable")
+    };
+    focus(&mut t, Row::Output(0));
+    assert_eq!(sent(&t.type_key("E", "e")), (0, false));
+    focus(&mut t, Row::Output(1));
+    assert_eq!(sent(&t.type_key("E", "e")), (1, true));
+}

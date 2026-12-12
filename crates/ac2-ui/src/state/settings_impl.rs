@@ -551,6 +551,9 @@ impl AppState {
                     self.swallow_text = typed_char(&chord);
                 }
             }
+            Key::E if plain && matches!(d.focus, Row::Output(_)) => {
+                self.toggle_output_enabled(out);
+            }
             Key::P if plain => self.stream_msg(super::StreamMsg::Panel, out),
             Key::D if plain => {
                 self.stream_msg(super::StreamMsg::Detect, out);
@@ -563,6 +566,53 @@ impl AppState {
                 }
             }
             _ => self.swallow_text = swallow,
+        }
+    }
+
+    /// E on an output: enables or disables it on the open stream (`stream.output_enable`).
+    /// Only the open stream's outputs have the setting; the daemon refuses disabling one a
+    /// generator plays, naming it.
+    pub(super) fn toggle_output_enabled(&mut self, out: &mut Vec<Request>) {
+        let live = self
+            .open_stream()
+            .map(|o| (o.config.output_channels, o.config.enabled_outputs.clone()));
+        let Overlay::Settings(s) = &mut self.overlay else {
+            return;
+        };
+        let d = &mut s.stream;
+        let Row::Output(i) = d.focus else {
+            return;
+        };
+        let Some(channel) = d.outputs.get(i).map(|r| r.channel) else {
+            return;
+        };
+        if !d.shows_open_outputs() {
+            d.notice = Some(
+                "these outputs are not the open stream's: open the audio I/O on them first".into(),
+            );
+            return;
+        }
+        match live {
+            Some((n, enabled)) if channel < n => {
+                let on = !enabled.contains(&channel);
+                out.push(Request::Call {
+                    what: format!(
+                        "output {} {}",
+                        channel + 1,
+                        if on { "enabled" } else { "disabled" }
+                    ),
+                    cmd: Command::StreamOutputEnable {
+                        output: channel,
+                        enabled: on,
+                    },
+                });
+            }
+            _ => {
+                d.notice = Some(format!(
+                    "output {} is not in the open stream: open the audio I/O with it first",
+                    channel + 1
+                ));
+            }
         }
     }
 

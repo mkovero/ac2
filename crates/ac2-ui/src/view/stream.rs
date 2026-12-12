@@ -206,7 +206,8 @@ pub(super) fn channels_section(
     }
     remote(ui, msg);
     super::settings::section(ui, "Outputs", "stimulus: this app", ch);
-    output_grid(ui, d, focus, ch, msg);
+    let live = app.state.open_stream().filter(|_| d.shows_open_outputs());
+    output_grid(ui, d, live, focus, ch, msg);
     super::settings::section(ui, "Reference (loopback)", "", ch);
     ui.label(RichText::new(d.reference_text()).color(ch.text));
     ui.label(
@@ -632,15 +633,17 @@ fn input_grid(
 fn output_grid(
     ui: &mut egui::Ui,
     d: &StreamDialog,
+    live: Option<&ac2_proto::model::OpenStream>,
     focus: Option<Row>,
     ch: &Chrome,
     msg: &mut Option<StreamMsg>,
 ) {
     egui::Grid::new("ac2-stream-outputs")
-        .num_columns(3)
+        .num_columns(4)
         .spacing(egui::vec2(10.0, 4.0))
         .min_col_width(0.0)
         .show(ui, |ui| {
+            let lines = live.map(ac2_scene::audio::output_lines).unwrap_or_default();
             for (o, r) in d.outputs.iter().enumerate() {
                 let row = Row::Output(o);
                 let focused = focus == Some(row);
@@ -677,6 +680,18 @@ fn output_grid(
                     .clicked()
                 {
                     *msg = Some(StreamMsg::Role(row, RoleKey::Stimulus));
+                }
+                let line = lines.get(usize::from(r.channel));
+                let on = live.is_some_and(|l| l.config.enabled_outputs.contains(&r.channel));
+                let hover = line.map_or_else(
+                    || "not in the open stream: open the audio I/O with it first".to_owned(),
+                    |l| format!("{l} · E toggles"),
+                );
+                if chip(ui, on, "enabled", ch.armed, ch)
+                    .on_hover_text(hover)
+                    .clicked()
+                {
+                    *msg = Some(StreamMsg::Enable(row));
                 }
                 ui.end_row();
             }

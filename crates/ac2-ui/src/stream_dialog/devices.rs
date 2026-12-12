@@ -193,6 +193,14 @@ impl StreamDialog {
         }
     }
 
+    /// Whether the output rows are the open stream's outputs: its backend, input device and
+    /// output device are the ones shown.
+    pub fn shows_open_outputs(&self) -> bool {
+        let out = self.output_info().or_else(|| self.device_info());
+        self.is_open_device()
+            && matches!((&self.open, out), (Some(o), Some(d)) if o.output_device == d.id)
+    }
+
     /// The device whose driver settings P opens: an ASIO driver's own control panel
     /// (rate, buffer size, clock source, routing), or Audio MIDI Setup for a Core Audio
     /// device (rate, format, clock source). Other backends have none.

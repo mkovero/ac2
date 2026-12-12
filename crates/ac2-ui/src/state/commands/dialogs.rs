@@ -383,6 +383,11 @@ impl AppState {
                     self.stimulus_ticks_now(out);
                 }
             }
+            StreamMsg::Enable(r) => {
+                s.on_ceiling = false;
+                d.focus_row(r);
+                self.toggle_output_enabled(out);
+            }
             StreamMsg::EditMic(r) => {
                 s.on_ceiling = false;
                 d.focus_row(r);
