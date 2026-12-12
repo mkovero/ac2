@@ -209,6 +209,11 @@ impl Control {
             cause_text(cause)
         );
         let open = rt.open.clone();
+        // The host may be gone with the audio: the outputs' links as the last keepalive read
+        // them, so the reopen carries what a reopen of the daemon's own carries.
+        if let Some(l) = rt.carried_links(false) {
+            self.output_links = l;
+        }
         self.wind_down(ac2_proto::model::RecordingEnd::AudioStopped);
         let output_stopped = self.disarm_for_outage();
         if output_stopped {

@@ -22,7 +22,7 @@ explicit, visible setting per output, never implied by a generator's routes.
    disabled output with such a link is still silent, because ac2 writes zeros to it. Other
    backends have no graph: each output is a device channel, and the flag alone decides.
 4. **The generator never links or unlinks.** Arming, firing, a route change, a fade's end: none
-   touches the graph. `connect_outputs` and its `connected` cache are gone.
+   touches the graph.
 5. **The loopback output is an output like any other**: it must be enabled to carry the
    reference.
 6. **Refusals.** `gen.arm`, `gen.settings`, `meas.update` of an armed stimulus, `sweep.run` and
@@ -47,9 +47,15 @@ explicit, visible setting per output, never implied by a generator's routes.
    session format is unchanged.
 9. **Links changed outside ac2.** A link of ac2's that someone removes is not made again: the
    output shows *enabled, not linked* until it is disabled and enabled. The link state is read
-   again at the keepalive's pace. Links made outside ac2 from the outputs are read before a
-   stream closes and made again on the new ports at a reopen (as the spare inputs' sources
-   are), before ac2 links the enabled outputs, so they stay someone else's.
+   again at the keepalive's pace. At a reopen (a daemon-initiated one, a recovery, or a new
+   `stream.open` on the same backend and output device) the new ports would start unlinked,
+   so the daemon carries two things across: the links made outside ac2 from the outputs, made
+   again on the new ports (as the spare inputs' sources are) before ac2 links the enabled
+   outputs, so they stay someone else's; and the enabled outputs that were not linked to their
+   playback port, which stay unlinked on the new ports. Both are read from the graph when the
+   daemon closes the stream itself, and from the last keepalive's reading when the audio
+   stopped (the host may be gone) or the graph cannot be read. An output enabled on the new
+   stream that was not enabled on the old is linked as usual.
 10. **Wire** (PROTO 126). Command `stream.output_enable { output, enabled }` (reply: the
     stream). `OpenStream::links: Option<Vec<OutputLinks>>`, `None` without a graph; per output
     `OutputLink::{Ours { port, others }, Others { ports }, NotLinked, NoPort}`.
@@ -69,5 +75,6 @@ explicit, visible setting per output, never implied by a generator's routes.
   `check_free_output`.
 - `crates/ac2d/src/rig/upgrade.rs`: `v19_to_20`.
 
-Detection (`stream.detect_loopback`) opens its own stream with its own generator and is not
-gated by the flags; on JACK it hears only through links that exist, as before.
+Detection (`stream.detect_loopback`) plays its burst only on an enabled output: naming a
+disabled one is refused with `ErrorDetail::OutputDisabled { output }`. On JACK it hears only
+through links that exist.

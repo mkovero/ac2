@@ -34,7 +34,7 @@ use crate::events::{BackendEvents, EventLatch};
 use crate::load::LoadTimer;
 use crate::output::{OutputRenderer, OutputStamp};
 use crate::patch::{OutputLinks, PatchBook, Seen};
-use crate::stream::{DuplexStream, GraphPatch, Plumbing, SpareLink, StreamParts};
+use crate::stream::{DuplexStream, GraphPatch, Plumbing, Relinked, SpareLink, StreamParts};
 
 mod callbacks;
 use callbacks::{Active, guarded};
@@ -685,23 +685,36 @@ impl GraphPatch for JackPatch {
         Ok(book.links(&seen))
     }
 
-    fn link_outputs(&self, links: &[(u16, Vec<String>)]) -> Vec<String> {
+    fn link_outputs(&self, links: &[(u16, Vec<String>)]) -> Relinked {
+        let mut done = Relinked::default();
         let Ok(active) = self.active() else {
-            return vec!["the stream is closed".into()];
+            done.problems.push("the stream is closed".into());
+            return done;
         };
         let c = active.as_client();
-        let mut problems = Vec::new();
         for (k, ports) in links {
             let Some(from) = self.ours.get(usize::from(*k)) else {
                 continue;
             };
-            for to in ports {
-                if let Err(e) = c.connect_ports_by_name(from, to) {
-                    problems.push(format!("{from} → {to}: {e}"));
+            // A link to one of our spare inputs was made with the spare's sources already.
+            let stands = c
+                .port_by_name(from)
+                .map(|p| p.get_connections())
+                .unwrap_or_default();
+            for to in ports.iter().filter(|to| !stands.contains(to)) {
+                match c.connect_ports_by_name(from, to) {
+                    Ok(()) => done.made.push((*k, to.clone())),
+                    Err(e) => done.problems.push(format!("{from} → {to}: {e}")),
                 }
             }
         }
-        problems
+        done
+    }
+
+    fn hold(&self, outputs: &[u16]) {
+        if let Ok(mut book) = self.book.lock() {
+            book.hold(outputs);
+        }
     }
 
     fn spare_links(&self) -> Result<Vec<SpareLink>, AudioError> {

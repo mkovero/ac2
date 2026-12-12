@@ -8,7 +8,7 @@
 use std::time::{Duration, Instant};
 
 use ac2_audio::FakeBackend;
-use ac2_proto::model::{GenKey, GenWhich, OutputLink, Stream};
+use ac2_proto::model::{GenKey, GenWhich, OutputLink, Stream, StreamConfig};
 use ac2_proto::{Command, ErrorCode, ErrorDetail, ReplyBody};
 
 use crate::common::*;
@@ -173,6 +173,28 @@ fn graph_links_follow_the_enabled_outputs_never_the_generator() {
     );
     enable(&mut r.c, 2, false);
     assert_eq!(r.backend.connected_outputs(), [0, 1, 2], "never removed");
+    // A generator firing on output 1 meanwhile: output 2's loop hears not one sample.
+    r.c.ok(arm(tok, a));
+    fire(&mut r.c, tok, a);
+    let m = r.c.measurement(Command::MeasCreate {
+        config: spl("out 3 loop", 3),
+    });
+    r.c.ok(Command::MeasStart { meas: m.id });
+    let mut meter = crate::stimulus::Meter {
+        sub: Sub::connect(
+            r.h.context(),
+            r.h.data_endpoint(),
+            &[format!("d/{}/levels", m.id.0).as_bytes()],
+        ),
+        seen_end: end_sample(&r.d),
+    };
+    let _ = meter.level(&mut r.d, 0.1);
+    let (p, _) = meter.level(&mut r.d, 0.3);
+    assert_eq!(p, f32::NEG_INFINITY, "linked by hand while disabled: zeros");
+    r.c.ok(Command::GenStop {
+        which: GenWhich::All,
+    });
+    run(&mut r.d, 0.2);
 
     // ac2's link on output 1 removed by hand: shown as not linked at the next look, and
     // not made again until the output is disabled and enabled.
@@ -203,5 +225,172 @@ fn a_reopen_carries_links_made_outside() {
         }
     );
     assert!(matches!(link_of(&mut r.c, 0), OutputLink::Ours { .. }));
+    shutdown_driving(r.h, Some(r.d));
+}
+
+/// Waits, driving the audio, until the keepalive's reading shows output `output` as `want`.
+fn until_link(r: &mut crate::gen_fades::Rig, output: u16, want: &OutputLink) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while link_of(&mut r.c, output) != *want {
+        assert!(
+            Instant::now() < deadline,
+            "output {} never {want:?}",
+            output + 1
+        );
+        run(&mut r.d, 0.05);
+    }
+}
+
+/// ac2's link removed by hand stays removed through a reopen of the daemon's own: the new
+/// ports are not linked behind the operator's back. Disabled and enabled, it is linked again.
+/// A link made by hand to an enabled output is carried, ac2's own link beside it.
+#[test]
+fn a_reopen_does_not_make_again_a_link_removed_by_hand() {
+    let mut r = start("enable-held", true);
+    wait_connected(&r.backend, &[0, 1, 2]);
+    r.backend.unlink_by_hand(1, "fake:playback_2");
+    r.backend.link_by_hand(2, "fake:in_9");
+    // Read at the close: no keepalive needed in between.
+    r.c.ok(Command::FileNew { discard: true });
+    r.d = driver(&r.backend);
+    assert_eq!(r.backend.connected_outputs(), [0, 2]);
+    assert_eq!(link_of(&mut r.c, 1), OutputLink::NotLinked);
+    assert_eq!(
+        link_of(&mut r.c, 2),
+        OutputLink::Ours {
+            port: "fake:playback_3".into(),
+            others: vec!["fake:in_9".into()],
+        }
+    );
+    // And again: still held, still carried.
+    r.c.ok(Command::FileNew { discard: true });
+    r.d = driver(&r.backend);
+    assert_eq!(r.backend.connected_outputs(), [0, 2]);
+    assert_eq!(link_of(&mut r.c, 1), OutputLink::NotLinked);
+    enable(&mut r.c, 1, false);
+    enable(&mut r.c, 1, true);
+    assert_eq!(r.backend.connected_outputs(), [0, 1, 2]);
+    until_link(
+        &mut r,
+        2,
+        &OutputLink::Ours {
+            port: "fake:playback_3".into(),
+            others: vec!["fake:in_9".into()],
+        },
+    );
+    shutdown_driving(r.h, Some(r.d));
+}
+
+/// A reopen after the audio stopped (the driver reset itself) keeps the enabled set, the
+/// output whose link of ac2's was removed by hand unlinked, and the links made by hand.
+#[test]
+fn a_recovery_reopen_keeps_the_set_and_what_was_removed_by_hand() {
+    init_log();
+    let backend = realtime_rig();
+    backend.patch_graph();
+    let h = ac2d::Daemon::start(config(backend.clone(), inproc("enable-recovery"))).unwrap();
+    let (mut c, _sub) = connect(&h, &[]);
+    c.ok(Command::StreamOpen {
+        config: StreamConfig {
+            output_channels: 2,
+            enabled_outputs: vec![0, 1],
+            ..stream(true)
+        },
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while backend.connected_outputs() != [0, 1] {
+        assert!(
+            Instant::now() < deadline,
+            "{:?}",
+            backend.connected_outputs()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    backend.unlink_by_hand(1, "fake:playback_2");
+    backend.link_by_hand(0, "fake:in_9");
+    // The recovery reads the links as the last keepalive saw them.
+    let wait = |c: &mut Client, what: &str, ok: &dyn Fn(&Stream) -> bool| -> Stream {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let s = c.state().stream;
+            if ok(&s) {
+                return s;
+            }
+            assert!(Instant::now() < deadline, "{what}: {s:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let before =
+        wait(&mut c, "the keepalive's reading", &|s| {
+            s.open.as_ref().and_then(|o| o.links.as_ref()).is_some_and(|l| {
+            l[1].link == OutputLink::NotLinked
+                && matches!(&l[0].link, OutputLink::Ours { others, .. } if !others.is_empty())
+        })
+        });
+    backend.driver_reset(FS, BLOCK);
+    let after = wait(&mut c, "the stream reopened", &|s| {
+        s.epoch != before.epoch && s.stopped.is_none() && s.open.is_some()
+    });
+    assert_eq!(enabled(&after), [0, 1], "the set kept");
+    let links = after.open.unwrap().links.unwrap();
+    assert_eq!(links[1].link, OutputLink::NotLinked, "{links:?}");
+    assert_eq!(
+        links[0].link,
+        OutputLink::Ours {
+            port: "fake:playback_1".into(),
+            others: vec!["fake:in_9".into()],
+        }
+    );
+    assert_eq!(backend.connected_outputs(), [0]);
+    drop(c);
+    h.shutdown();
+}
+
+/// A toggle is stored as the rig's resume stream at once, and the next daemon reopens with it.
+#[test]
+fn a_toggle_is_stored_to_resume_and_survives_a_restart() {
+    use crate::resume::{on_disk, opened, resume, start_on};
+    let dir = tempfile::tempdir().unwrap();
+    let backend = manual_rig();
+    let h = start_on("enable-resume-1", dir.path(), backend.clone());
+    let (mut c, _sub) = connect(&h, &[]);
+    resume(&mut c, true);
+    c.ok(Command::StreamOpen {
+        config: stream(true),
+    });
+    enable(&mut c, 1, false);
+    assert_eq!(on_disk(dir.path()).unwrap().enabled_outputs, [0]);
+    assert_eq!(c.state().rig.resume_stream.unwrap().enabled_outputs, [0]);
+    drop(c);
+    h.shutdown();
+
+    let h = start_on("enable-resume-2", dir.path(), manual_rig());
+    let (mut c, _sub) = connect(&h, &[]);
+    assert_eq!(opened(&mut c, "the resume").config.enabled_outputs, [0]);
+    drop(c);
+    h.shutdown();
+}
+
+/// A loopback detection's burst on an output the open stream has disabled is refused,
+/// naming the output: a disabled output never sounds.
+#[test]
+fn a_detection_on_a_disabled_output_is_refused_naming_it() {
+    let mut r = start("enable-detect", false);
+    enable(&mut r.c, 2, false);
+    let open = r.c.state().stream.open.unwrap();
+    let tok = r.c.acquire();
+    let e =
+        r.c.call(Command::StreamDetectLoopback {
+            lease_token: tok,
+            backend: open.backend,
+            input_device: open.input_device.clone(),
+            output_device: open.output_device.clone(),
+            output: 2,
+            level: ac2_proto::units::Dbfs(-30.0),
+        })
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Refused, "{e:?}");
+    assert_eq!(e.detail, Some(ErrorDetail::OutputDisabled { output: 2 }));
+    assert!(e.msg.contains("output 3 is disabled"), "{}", e.msg);
     shutdown_driving(r.h, Some(r.d));
 }

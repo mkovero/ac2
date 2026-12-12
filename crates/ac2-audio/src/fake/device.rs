@@ -10,7 +10,7 @@ use crate::backend::{
 };
 use crate::error::{AudioError, Operation, Unsupported};
 use crate::patch::OutputLinks;
-use crate::stream::{DuplexStream, GraphPatch, Plumbing, SpareLink, StreamParts};
+use crate::stream::{DuplexStream, GraphPatch, Plumbing, Relinked, SpareLink, StreamParts};
 
 use super::config::{FakeConfig, FakeConfigError, FakeDrive, FakeEndpoints, Pace};
 use super::outage::{Outage, OutageKind};
@@ -64,11 +64,14 @@ impl GraphNow {
             .collect()
     }
 
-    fn link(&mut self, k: u16, port: &str) {
+    /// Whether the link is new.
+    fn link(&mut self, k: u16, port: &str) -> bool {
         let l = self.links.entry(k).or_default();
-        if !l.iter().any(|p| p == port) {
+        let new = !l.iter().any(|p| p == port);
+        if new {
             l.push(port.to_owned());
         }
+        new
     }
 
     fn unlink(&mut self, k: u16, port: &str) {
@@ -102,14 +105,21 @@ impl GraphPatch for Graph {
         Ok(g.book.links(&seen))
     }
 
-    fn link_outputs(&self, links: &[(u16, Vec<String>)]) -> Vec<String> {
+    fn link_outputs(&self, links: &[(u16, Vec<String>)]) -> Relinked {
         let mut g = locked(&self.now);
+        let mut done = Relinked::default();
         for (k, ports) in links {
             for p in ports {
-                g.link(*k, p);
+                if g.link(*k, p) {
+                    done.made.push((*k, p.clone()));
+                }
             }
         }
-        Vec::new()
+        done
+    }
+
+    fn hold(&self, outputs: &[u16]) {
+        locked(&self.now).book.hold(outputs);
     }
 
     fn spare_links(&self) -> Result<Vec<SpareLink>, AudioError> {

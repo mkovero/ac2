@@ -92,4 +92,4 @@ pub use replay::{FrameSource, OpenSource, ReplayBackend, ReplayConfig, ReplayMar
 pub use stamp::{ClockPair, HostClocks, StampClock, SystemPair, SystemRead};
 #[cfg(target_os = "linux")]
 pub use stamp::{MAX_BRACKET_NS, bracket_host_clocks};
-pub use stream::{DuplexStream, GraphPatch, SpareLink, StopOutcome};
+pub use stream::{DuplexStream, GraphPatch, Relinked, SpareLink, StopOutcome};

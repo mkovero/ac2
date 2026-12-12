@@ -8,7 +8,7 @@
 
 use ac2_audio::{OutputLink as AudioLink, OutputLinks as AudioLinks};
 use ac2_proto::ProtoError;
-use ac2_proto::model::{OutputLink, OutputLinks, StreamConfig};
+use ac2_proto::model::{BackendKind, DeviceSelector, OutputLink, OutputLinks, StreamConfig};
 
 use super::Runtime;
 use crate::util::invalid;
@@ -29,6 +29,47 @@ pub(super) fn validate(cfg: &StreamConfig) -> Result<(), ProtoError> {
         }
     }
     Ok(())
+}
+
+/// What a reopen carries over from the closed stream's output links: the new stream's ports
+/// are new, so the graph would otherwise forget them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CarriedLinks {
+    /// The backend and output device the links were read on: the held outputs mean
+    /// something only on the same ports.
+    pub(crate) device: Option<(BackendKind, DeviceSelector)>,
+    /// Links made outside ac2, by output: made again on the new ports.
+    pub(crate) foreign: Vec<(u16, Vec<String>)>,
+    /// Enabled outputs not linked to their playback port, ac2's link having been removed
+    /// outside ac2: left unlinked on the new ports, as on the old.
+    pub(crate) held: Vec<u16>,
+}
+
+impl CarriedLinks {
+    /// Read from `links`, the state of a stream with `enabled` outputs.
+    fn read(links: &[OutputLinks], enabled: &[u16], device: (BackendKind, DeviceSelector)) -> Self {
+        let mut c = Self {
+            device: Some(device),
+            ..Self::default()
+        };
+        for l in links {
+            let on = enabled.contains(&l.output);
+            match &l.link {
+                OutputLink::Ours { others, .. } if !others.is_empty() => {
+                    c.foreign.push((l.output, others.clone()));
+                }
+                OutputLink::Others { ports } => {
+                    c.foreign.push((l.output, ports.clone()));
+                    if on {
+                        c.held.push(l.output);
+                    }
+                }
+                OutputLink::NotLinked if on => c.held.push(l.output),
+                _ => {}
+            }
+        }
+        c
+    }
 }
 
 fn wire(l: AudioLinks) -> OutputLinks {
@@ -133,19 +174,32 @@ impl Runtime {
         true
     }
 
-    /// The links made outside ac2 from each output, for the next stream's ports; `None`
-    /// where the host cannot say.
-    pub(crate) fn foreign_output_links(&self) -> Option<Vec<(u16, Vec<String>)>> {
+    /// What the next stream's ports take over from this one's output links. `read_now`
+    /// reads the graph (a stream the daemon closes itself, its host alive); the reading of
+    /// the last keepalive serves otherwise and where the graph cannot be read. `None` where
+    /// the host has a graph but nothing of it is known.
+    pub(crate) fn carried_links(&self, read_now: bool) -> Option<CarriedLinks> {
+        let device = (self.open.backend, self.open.config.output_device.clone());
+        let enabled = &self.open.config.enabled_outputs;
         let Some(patch) = &self.patch else {
-            return Some(Vec::new());
+            return Some(CarriedLinks {
+                device: Some(device),
+                ..CarriedLinks::default()
+            });
         };
-        match patch.output_links() {
-            Ok(l) => Some(ac2_audio::patch::foreign(&l)),
-            Err(e) => {
-                tracing::warn!("cannot read the output links: {e}");
-                None
+        let now = if read_now {
+            match patch.output_links() {
+                Ok(l) => Some(l.into_iter().map(wire).collect::<Vec<_>>()),
+                Err(e) => {
+                    tracing::warn!("cannot read the output links, the last reading serves: {e}");
+                    None
+                }
             }
-        }
+        } else {
+            None
+        };
+        let links = now.as_ref().or(self.open.links.as_ref())?;
+        Some(CarriedLinks::read(links, enabled, device))
     }
 }
 
@@ -170,6 +224,38 @@ mod tests {
             link_offset: None,
             enabled_outputs: enabled,
         }
+    }
+
+    #[test]
+    fn a_reopen_carries_foreign_links_and_holds_enabled_unlinked_outputs() {
+        let l = |output, link| OutputLinks { output, link };
+        let links = [
+            l(
+                0,
+                OutputLink::Ours {
+                    port: "p1".into(),
+                    others: vec!["ac2:in_9".into()],
+                },
+            ),
+            l(1, OutputLink::NotLinked),
+            l(
+                2,
+                OutputLink::Others {
+                    ports: vec!["x:in".into()],
+                },
+            ),
+            l(3, OutputLink::NotLinked),
+        ];
+        let c = CarriedLinks::read(
+            &links,
+            &[0, 1, 2],
+            (BackendKind::Fake, DeviceSelector::Default),
+        );
+        assert_eq!(
+            c.foreign,
+            vec![(0, vec!["ac2:in_9".into()]), (2, vec!["x:in".into()])]
+        );
+        assert_eq!(c.held, vec![1, 2], "a disabled output is not held");
     }
 
     #[test]

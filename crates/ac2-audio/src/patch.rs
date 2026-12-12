@@ -74,6 +74,13 @@ pub struct PatchBook {
 }
 
 impl PatchBook {
+    /// Takes `outputs` as handled already: a reopened stream's book starts empty, and an
+    /// output whose link of ac2's someone removed on the old stream stays unlinked on the
+    /// new one, as it would have on the old.
+    pub fn hold(&mut self, outputs: &[u16]) {
+        self.handled.extend(outputs.iter().copied());
+    }
+
     /// Forgets the links of ours that are gone from `seen` (someone removed them): they are
     /// not ours to make again.
     pub fn observe(&mut self, seen: &[Seen]) {
@@ -147,21 +154,6 @@ impl PatchBook {
     }
 }
 
-/// The links made outside ac2 in `links`, by output: what a reopen links again to the new
-/// ports, since the old ones go with the old stream.
-pub fn foreign(links: &[OutputLinks]) -> Vec<(u16, Vec<String>)> {
-    links
-        .iter()
-        .filter_map(|l| match &l.link {
-            OutputLink::Ours { others, .. } if !others.is_empty() => {
-                Some((l.output, others.clone()))
-            }
-            OutputLink::Others { ports } => Some((l.output, ports.clone())),
-            _ => None,
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -223,14 +215,6 @@ mod tests {
         // Disabled: only ac2's own link goes.
         let p = run(&mut b, &[], &s);
         assert_eq!(p.disconnect, vec![(0, "system:playback_1".into())]);
-        assert_eq!(
-            foreign(&b.links(&s)),
-            vec![
-                (0, vec!["ac2:in_19".into(), "system:playback_1".into()]),
-                (1, vec!["system:playback_2".into()])
-            ],
-            "read before the disconnect landed, the stale link shows as foreign"
-        );
     }
 
     #[test]
@@ -243,6 +227,22 @@ mod tests {
         // Disabled and enabled again: the operator's word, linked again.
         run(&mut b, &[], &s);
         let p = run(&mut b, &[0], &s);
+        assert_eq!(p.connect, vec![(0, "system:playback_1".into())]);
+    }
+
+    #[test]
+    fn a_held_output_is_not_linked_until_disabled_and_enabled() {
+        let mut b = PatchBook::default();
+        b.hold(&[0]);
+        let s = [seen(0, &[]), seen(1, &[])];
+        let p = run(&mut b, &[0, 1], &s);
+        assert_eq!(
+            p.connect,
+            vec![(1, "system:playback_2".into())],
+            "only the new one"
+        );
+        run(&mut b, &[1], &s);
+        let p = run(&mut b, &[0, 1], &s);
         assert_eq!(p.connect, vec![(0, "system:playback_1".into())]);
     }
 

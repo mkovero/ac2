@@ -2,6 +2,8 @@
 
 mod outputs;
 
+pub(crate) use outputs::CarriedLinks;
+
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
@@ -376,12 +378,13 @@ impl Runtime {
         }
     }
 
-    /// Connects `spares` to the spare inputs of this stream and `outputs` (links made
-    /// outside ac2) to its outputs, then links the enabled outputs: a reopen registers new
+    /// Connects `spares` to the spare inputs of this stream and the carried links made
+    /// outside ac2 to its outputs, then links the enabled outputs: a reopen registers new
     /// ports, and what the operator routed to the old ones would otherwise be lost. The
     /// carried links go first, so one to an output's own playback port stays someone
-    /// else's, never taken as ac2's.
-    pub(crate) fn restore_links(&mut self, spares: &[SpareLink], outputs: &[(u16, Vec<String>)]) {
+    /// else's, never taken as ac2's; an output whose link of ac2's was removed outside ac2
+    /// stays unlinked on the same device, as it was.
+    pub(crate) fn restore_links(&mut self, spares: &[SpareLink], carried: &CarriedLinks) {
         let Some(patch) = self.patch.clone() else {
             return;
         };
@@ -405,20 +408,34 @@ impl Runtime {
                 }
             }
         }
-        let outputs: Vec<(u16, Vec<String>)> = outputs
+        let outputs: Vec<(u16, Vec<String>)> = carried
+            .foreign
             .iter()
             .filter(|(o, _)| *o < self.output_channels)
             .cloned()
             .collect();
-        for p in patch.link_outputs(&outputs) {
+        let done = patch.link_outputs(&outputs);
+        for p in &done.problems {
             tracing::warn!("output link made outside ac2 not made again: {p}");
         }
-        for (o, ports) in &outputs {
-            tracing::info!(
-                "output {} linked again to {} (made outside ac2)",
-                o + 1,
-                ports.join(", ")
-            );
+        for (o, port) in &done.made {
+            tracing::info!("output {} linked again to {port} (made outside ac2)", o + 1);
+        }
+        let here = (self.open.backend, self.open.config.output_device.clone());
+        if carried.device.as_ref() == Some(&here) {
+            let held: Vec<u16> = carried
+                .held
+                .iter()
+                .copied()
+                .filter(|&o| self.output_enabled(o))
+                .collect();
+            for o in &held {
+                tracing::info!(
+                    "output {} stays unlinked: its link was removed outside ac2",
+                    o + 1
+                );
+            }
+            patch.hold(&held);
         }
         self.sync_links();
     }

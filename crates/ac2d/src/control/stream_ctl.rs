@@ -190,14 +190,13 @@ impl Control {
         }
     }
 
-    /// Remembers what feeds `rt`'s spare inputs, and the links made outside ac2 from its
-    /// outputs, before the daemon closes it. A stream that cannot say (its host gone) leaves
-    /// the last reading in place.
+    /// Remembers what feeds `rt`'s spare inputs, and its outputs' links, before the daemon
+    /// closes it. A stream that cannot say (its host gone) leaves the last reading in place.
     pub(super) fn keep_spare_links(&mut self, rt: &Runtime) {
         if let Some(l) = rt.spare_links() {
             self.spare_links = l;
         }
-        if let Some(l) = rt.foreign_output_links() {
+        if let Some(l) = rt.carried_links(true) {
             self.output_links = l;
         }
     }
@@ -555,6 +554,7 @@ impl Control {
         if self.pending.detecting.is_some() {
             return Err(refused("a loopback detection is already running"));
         }
+        self.check_detect_output(kind, &output_device, output)?;
         let backend = self.backend_for(Some(kind))?;
         // Waiting for a preview still opening blocks the loop as a stream open does.
         let blocked = Instant::now();
@@ -598,6 +598,36 @@ impl Control {
             })
             .map_err(|e| internal(format!("cannot start detection: {e}")))?;
         Ok((token, cut))
+    }
+
+    /// A detection's burst on `output` of `device` is refused while the stream open on that
+    /// device (or being reopened) has it disabled: a disabled output never sounds.
+    fn check_detect_output(
+        &self,
+        kind: ac2_proto::model::BackendKind,
+        device: &ac2_proto::model::DeviceId,
+        output: u16,
+    ) -> Result<(), ProtoError> {
+        let open = self
+            .stream
+            .as_ref()
+            .map(|rt| &rt.open)
+            .or_else(|| self.audio_recovery.as_ref().map(recovery::Recovery::open));
+        match open {
+            Some(o)
+                if o.backend == kind
+                    && o.output_device == *device
+                    && output < o.config.output_channels
+                    && !o.config.enabled_outputs.contains(&output) =>
+            {
+                Err(crate::util::perr_detail(
+                    ac2_proto::ErrorCode::Refused,
+                    format!("output {} is disabled: enable it first", output + 1),
+                    ac2_proto::ErrorDetail::OutputDisabled { output },
+                ))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// The burst of detection `token` started or played out: the generator shows it as

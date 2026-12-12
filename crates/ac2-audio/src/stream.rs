@@ -99,8 +99,14 @@ pub trait GraphPatch: Send + Sync {
     fn output_links(&self) -> Result<Vec<OutputLinks>, AudioError>;
 
     /// Links each listed output to the ports with it, as links made outside ac2 (never
-    /// removed by it). Returns what could not be linked, one line each.
-    fn link_outputs(&self, links: &[(u16, Vec<String>)]) -> Vec<String>;
+    /// removed by it). A link that stands already (a spare input's source, linked with it)
+    /// is left as it is.
+    fn link_outputs(&self, links: &[(u16, Vec<String>)]) -> Relinked;
+
+    /// Takes `outputs` as handled already, so [`Self::sync`] leaves them unlinked while they
+    /// stay enabled: on a reopen, the outputs whose link of ac2's someone removed on the old
+    /// stream.
+    fn hold(&self, outputs: &[u16]);
 
     /// What is connected to each spare input now (spares with nothing connected left out).
     fn spare_links(&self) -> Result<Vec<SpareLink>, AudioError>;
@@ -109,6 +115,15 @@ pub trait GraphPatch: Send + Sync {
     /// Returns what could not be connected, one line each: a source that is gone is the
     /// operator's business, never a failure of the stream.
     fn link_spares(&self, links: &[SpareLink]) -> Vec<String>;
+}
+
+/// What [`GraphPatch::link_outputs`] did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Relinked {
+    /// The links it made, `(output, port)`.
+    pub made: Vec<(u16, String)>,
+    /// What could not be linked, one line each.
+    pub problems: Vec<String>,
 }
 
 /// Pieces a backend hands to [`DuplexStream::new`].
