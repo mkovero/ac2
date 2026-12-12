@@ -97,6 +97,23 @@ async fn a_remote_input_is_named_as_the_cli_shows_it() {
         s.contains("ch 1,2,ac2pi-0ab1c6 in 1,ketunkolo in 11"),
         "{s}"
     );
+    // What is on another rig's input is that rig's to say: these rigs never answer, so
+    // nothing is claimed of them, not this rig's default mic.
+    let t = text(&ep, &["stream", "inputs"]).await;
+    let far = t
+        .lines()
+        .find(|l| l.starts_with("in ketunkolo in 11"))
+        .unwrap_or_else(|| panic!("{t}"));
+    assert_eq!(far, "in ketunkolo in 11 · not heard from ketunkolo yet · —");
+    let rows = ok(&ep, &["stream", "inputs"]).await;
+    let row = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["remote"] == "ketunkolo:11")
+        .unwrap_or_else(|| panic!("{rows}"));
+    assert_eq!(row["kind"], Value::Null, "{row}");
+    assert_eq!(row["cal"]["type"], "uncalibrated", "{row}");
 
     // Both forms name it; the stream channel is its slot's.
     let m = ok(

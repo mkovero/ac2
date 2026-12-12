@@ -729,11 +729,58 @@ fn kind_text(k: &InputKind) -> String {
     }
 }
 
+/// The name of the rig a remote input is on, as the app names it.
+fn rig_of(s: &State, i: &ac2_proto::cal::StreamInput<'_>) -> String {
+    i.remote().map_or_else(
+        || "its rig".to_owned(),
+        |r| ac2_scene::between_rigs::rig_name(&s.remote, r),
+    )
+}
+
+/// What an input carries ([`kind_text`]). Another rig's input is what that rig declares:
+/// `not declared on <rig>` when it declared nothing, `not heard from <rig> yet` before this
+/// rig knows that rig's stream; never this rig's default for its own undeclared inputs.
+fn input_kind_text(s: &State, ch: u16) -> String {
+    let i = ac2_proto::cal::stream_input(s, ch);
+    if !i.is_remote() {
+        return kind_text(&ac2_proto::cal::input_kind(&s.inputs, ch));
+    }
+    let rig = rig_of(s, &i);
+    match i.kind() {
+        Some(k) => kind_text(k),
+        None if i.heard() => format!("not declared on {rig}"),
+        None => format!("not heard from {rig} yet"),
+    }
+}
+
+/// [`reference_text`] of another rig's input, from what that rig applies (its calibration
+/// state in the app's Audio I/O words): a calibrated line input in dBu, a mic's curve and
+/// calibration state, anything else `dBFS`; nothing before that rig is heard.
+fn remote_reference_text(i: &ac2_proto::cal::StreamInput<'_>, now: WallNs) -> String {
+    if !i.heard() {
+        return format::NO_VALUE.to_owned();
+    }
+    let offset = ac2_scene::time::ClockOffset(0);
+    let state = ac2_scene::spl::cal_text(i.status, false, now, offset);
+    match (i.kind(), i.status) {
+        (Some(InputKind::Mic { .. }), _) => {
+            format!("{} · {state}", ac2_scene::cal::curve_state(&i.curve))
+        }
+        (_, CalStatus::Uncalibrated) => "dBFS".to_owned(),
+        _ => state,
+    }
+}
+
 /// What an input's numbers are referred to: a mic's curve and sensitivity calibration in
 /// the app's words; a line input `dBFS` until its line calibration gives dBu (a console feed
 /// metered in dBFS is complete as it is, so it is not called uncalibrated); digital `dBFS`.
+/// Another rig's input: as that rig refers it ([`remote_reference_text`]).
 fn reference_text(s: &State, ch: u16, now: WallNs) -> String {
     use ac2_proto::cal::Sensitivity;
+    let i = ac2_proto::cal::stream_input(s, ch);
+    if i.is_remote() {
+        return remote_reference_text(&i, now);
+    }
     let u = ac2_proto::cal::state_input_use(s, ch);
     let offset = ac2_scene::time::ClockOffset(0);
     match (u.kind, &u.sensitivity) {
@@ -786,7 +833,7 @@ pub fn inputs(s: &State, now: WallNs) -> String {
             None => lines.push(format!(
                 "{} · {} · {}",
                 input_label(&StreamInputNames::of(s), ch),
-                kind_text(&ac2_proto::cal::input_kind(&s.inputs, ch)),
+                input_kind_text(s, ch),
                 reference_text(s, ch, now)
             )),
         }
@@ -838,8 +885,11 @@ pub fn inputs_json(s: &State) -> serde_json::Value {
     let rows: Vec<serde_json::Value> = input_channels(s)
         .into_iter()
         .map(|ch| {
-            let row = ac2_proto::cal::input_setup(&s.inputs, ch);
-            let u = ac2_proto::cal::state_input_use(s, ch);
+            // Another rig's input carries what that rig declares and applies: no kind when
+            // it declared none, never this rig's default row.
+            let i = ac2_proto::cal::stream_input(s, ch);
+            let own = (!i.is_remote()).then(|| ac2_proto::cal::input_setup(&s.inputs, ch));
+            let row = own.as_ref().or(i.setup);
             // The number stays the stream channel's, as every JSON number does; another
             // rig's input is also named as the CLI takes it.
             let remote = remote_slot(ch)
@@ -848,14 +898,14 @@ pub fn inputs_json(s: &State) -> serde_json::Value {
             serde_json::json!({
                 "input": u32::from(ch) + 1,
                 "remote": remote,
-                "kind": row.kind,
-                "mic": row.kind.mic(),
-                "curve": row.kind.curve(),
-                "pair": row.pair,
-                "curve_text": ac2_scene::cal::curve_state(&u.curve),
-                "curve_applied": u.curve.applied(),
-                "sensitivity": u.sensitivity.entry(),
-                "cal": u.sensitivity.status(),
+                "kind": row.map(|r| &r.kind),
+                "mic": row.and_then(|r| r.kind.mic()),
+                "curve": row.and_then(|r| r.kind.curve()),
+                "pair": row.and_then(|r| r.pair),
+                "curve_text": ac2_scene::cal::curve_state(&i.curve),
+                "curve_applied": i.curve.applied(),
+                "sensitivity": i.calibration,
+                "cal": i.status,
             })
         })
         .collect();
