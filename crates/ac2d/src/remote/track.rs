@@ -945,9 +945,11 @@ impl RigTrack {
             ServoReport {
                 status,
                 step_bound_s: self.spread.step_bound_s().filter(|_| acquired.is_some()),
-                lag_s: acquired
-                    .filter(|_| windows_sound)
-                    .and_then(|ppm| windows.lag_s(ppm, counts)),
+                lag_s: acquired.filter(|_| windows_sound).and_then(|ppm| {
+                    let off = self.spread.off_s();
+                    let lag = windows.lag_s(ppm, counts);
+                    lag.into_iter().chain(off).reduce(f64::max)
+                }),
                 engaged: self.engaged,
                 last_reset: (self.last_reset.0, secs(self.last_reset.1)),
                 since_stamp_s: self.last_stamp_at.map(secs),

@@ -1,5 +1,5 @@
 //! The slow cross-rate window: small rate steps told once it spans its window, the short and
-//! long windows unwidened before that.
+//! long windows unwidened before that and widened from then on.
 
 use super::*;
 use crate::remote::track::windows::CROSS_SLOW_S;
@@ -143,28 +143,73 @@ fn a_swinging_relation_reacquires_on_no_swing_once_the_slow_window_is_full() {
     });
 }
 
+impl Sim {
+    /// How far the servo places this rig's newest sample from where the clocks have it, s;
+    /// `None` while it places none.
+    fn off_s(&mut self) -> Option<f64> {
+        let l = self.latest();
+        let truth = self.origin.0 as f64 + (l as f64 - self.origin.1) * (1.0 + self.ppm * 1e-6);
+        let (pos, _) = self.t.block(l, 1)?.ok()?;
+        Some((pos.index() as f64 + pos.fraction() - truth) / f64::from(RATE))
+    }
+}
+
 /// A re-acquire resets the servo but not the windows: for ten minutes the slow window spans
-/// the reset and does not count, so the short and long windows' bounds stay at 3 and 2 ppm.
-/// A 10 ppm step 100 s after a 20 ppm one was told (on a quiet first-hour relation, whose
-/// widened bounds would be 17.1 and 11.4 ppm) is told by them within a minute, once.
+/// the reset and does not count, the short and long windows staying widened (17.1 and
+/// 11.4 ppm on a quiet first-hour relation). A step under them 100 s after a 20 ppm one was
+/// told is not told again at once; the servo's loop follows it, trailing the stamps by up to
+/// a few hundred µs for minutes. Through all of it the lag stated with the spread covers how
+/// far the placement truly is off, so a delay read across the rigs meanwhile is not stated
+/// better than it is.
 #[test]
-fn a_10_ppm_step_100_s_after_a_reacquire_is_told_unwidened() {
+fn a_step_followed_after_a_reacquire_is_within_the_lag_stated() {
     per_seed(|seed| {
-        let mut s = Sim::quiet(seed);
-        assert_eq!(s.steps_over(1200, 0.0), 0);
-        let (told, _) = told_after(&mut s, 20.0, 60);
-        assert!(told.is_some(), "seed {seed}: the 20 ppm step not told");
-        s.steps_over(100, 0.0);
-        assert_eq!(s.report().reacquired, 1, "seed {seed}");
-        s.step(FROM_PPM + 30.0);
-        let n = (1..=60).find(|_| {
-            s.run_late(1.0, 0.0);
-            s.report().reacquired > 1
-        });
-        let n = n.unwrap_or_else(|| panic!("seed {seed}: the 10 ppm step not told"));
-        let span = s.t.told_span_s.expect("a window told it");
-        assert!(span <= 60.5, "seed {seed}: {n} s, {span} s");
-        s.steps_over(120, 0.0);
-        assert_eq!(s.report().reacquired, 2, "seed {seed}");
+        for by in [10.0, -10.0, 15.0, 5.0] {
+            let mut s = Sim::quiet(seed);
+            assert_eq!(s.steps_over(1200, 0.0), 0);
+            let (told, _) = told_after(&mut s, 20.0, 60);
+            assert!(told.is_some(), "seed {seed}: the 20 ppm step not told");
+            s.steps_over(100, 0.0);
+            assert_eq!(s.report().reacquired, 1, "seed {seed}");
+            s.step(FROM_PPM + 20.0 + by);
+            let mut most = 0.0f64;
+            for n in 1..=1500 {
+                s.run_late(1.0, 0.0);
+                let Some(off) = s.off_s() else { continue };
+                let r = s.report();
+                if n <= 60 {
+                    assert_eq!(r.reacquired, 1, "seed {seed}, {by}: told at {n} s");
+                }
+                let stated = r.lag_s.expect("acquired") + s.spread().s;
+                assert!(
+                    off.abs() <= stated,
+                    "seed {seed}, {by} ppm, {n} s: {off} off, {stated} stated"
+                );
+                most = most.max(off.abs());
+            }
+            // The follow is not free: without the stated lag it would read as scatter alone.
+            assert!(most > s.spread().s.min(80e-6), "seed {seed}, {by}: {most}");
+        }
+    });
+}
+
+/// A loaded host's stamps swing 120 to 140 µs within 40 s, which reads 3 ppm and more on the
+/// short window. After a re-acquire, the slow window spanning the reset for ten minutes, the
+/// swings are inside the widened bounds: none is a re-acquire. Held to the base bounds
+/// there, each one was, and each re-acquire began the ten minutes again.
+#[test]
+fn swings_after_a_reacquire_are_no_further_reacquires() {
+    per_seed(|seed| {
+        for late in [120e-6, -120e-6, 140e-6, -140e-6] {
+            let mut s = Sim::quiet(seed);
+            assert_eq!(s.steps_over(1200, 0.0), 0);
+            let (told, _) = told_after(&mut s, 20.0, 60);
+            assert!(told.is_some(), "seed {seed}: the 20 ppm step not told");
+            for _ in 0..6 {
+                s.steps_over(40, late);
+                s.steps_over(50, 0.0);
+            }
+            assert_eq!(s.report().reacquired, 1, "seed {seed}, {late}");
+        }
     });
 }

@@ -399,7 +399,10 @@ no fast-tier run at ±0.3 ppm.
   `READY_SHARE` 0.9) then the servo as above: **≈ 95 s** (≈ 65 s from 7 ppm up).
 - **Cross rate 2.5 ppm**: the 60 s window (54 s), then the servo: **≈ 150 s**; nearer 1 ppm,
   longer by the table (1 ppm: some 5 min, *measuring* throughout, §4.3).
-- **Two interfaces on one word clock** more than 2 ppm off both hosts: `OwnClock`, tracking
+- **Two interfaces on one word clock** off both hosts by more than the own-line rule (2 ppm
+  over a minute, widened by what the rig states its own capture stamps scatter: a stamp
+  swing of 120 µs within the minute reads 2 ppm with the sample clock where it was; 5.75 ppm
+  at a 60 µs spread, the bare 2 ppm until the spread is measured): `OwnClock`, tracking
   starts, the servo reads near 0 ppm: Measuring until its 3 sd falls inside the floor (some
   6 min; up to the 15 min cap at 0.3 ppm), then *Not locked* as today, never engaged, samples
   untouched.

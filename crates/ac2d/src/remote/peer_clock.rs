@@ -18,7 +18,7 @@ use std::time::Duration;
 use ac2_core::stamp_spread::rate_bound_ppm;
 use ac2_proto::model::{
     CantTellReason, ClockBasis, Clocks, NotLockedReason, PeerClock, PeerRelation, SampleClock,
-    TimeCorrection,
+    StampSpread, TimeCorrection,
 };
 use ac2_proto::units::{RigId, Seconds, WallNs};
 
@@ -254,6 +254,29 @@ pub(crate) fn own_line(rig: RigId, c: &Clocks) -> Result<Option<f64>, CantTellRe
     }
 }
 
+/// The bound a rig's own line is judged by, ppm: [`BOUND_PPM`], widened by what that rig's
+/// own capture stamps can put on a minute's fit while they stay on their line as its stamp
+/// watch reads them. The stamps are taken at an interrupt whose latency swings with the
+/// host's load; a level change the watch does not tell as a move (within its spread's step
+/// margin) tilts the fit by up to 1.5 times its size over the span, some 2 ppm for 80 µs
+/// over a minute, with the sample clock where it was. A rig with no watched stream, or one
+/// whose watch has not measured its spread yet, is judged by the rule as it stands: the
+/// value the watch takes meanwhile is a guess wide enough to pass a free-running crystal
+/// (11.4 ppm), and a source on its own clock is to be told at once, not a minute later by
+/// the cross rate.
+///
+/// No tight check on a rig whose stamps scatter widely: at the spread's ceiling (300 µs) the
+/// bound is 20.75 ppm. What two rigs' sample clocks differ by is told by the cross-rate
+/// windows, which this does not widen.
+pub(crate) fn own_bound_ppm(c: &Clocks) -> f64 {
+    let spread = c.stamp_watch.and_then(|w| match w.spread {
+        StampSpread::NotMeasured { .. } => None,
+        StampSpread::Measured { spread } => Some(spread.0),
+        StampSpread::AtCeiling { held, .. } => Some(held.0),
+    });
+    spread.map_or(BOUND_PPM, |s| rate_bound_ppm(BOUND_PPM, s, LONG_S))
+}
+
 /// The relation the evidence alone shows, before any hold.
 pub(crate) fn judge(e: &Evidence<'_>) -> PeerRelation {
     let cant = |reason| PeerRelation::CantTell { reason };
@@ -279,7 +302,7 @@ pub(crate) fn judge(e: &Evidence<'_>) -> PeerRelation {
     let mut lines = Vec::new();
     for (rig, c) in [(e.ours.0, e.ours.1), (e.theirs.0, theirs)] {
         match own_line(rig, c) {
-            Ok(l) => lines.push((rig, l)),
+            Ok(l) => lines.push((rig, l, own_bound_ppm(c))),
             Err(r) => return cant(r),
         }
     }
@@ -295,9 +318,9 @@ pub(crate) fn judge(e: &Evidence<'_>) -> PeerRelation {
     if let Some(by) = e.late {
         return cant(CantTellReason::MarksLate { by: Seconds(by) });
     }
-    for &(rig, l) in &lines {
+    for &(rig, l, bound) in &lines {
         if let Some(ppm) = l
-            && ppm.abs() > BOUND_PPM
+            && ppm.abs() > bound
         {
             return PeerRelation::NotLocked {
                 reason: NotLockedReason::OwnClock { rig, ppm },
@@ -335,7 +358,7 @@ pub(crate) fn judge(e: &Evidence<'_>) -> PeerRelation {
             },
         };
     }
-    if streaming < SETTLE || e.long.is_none() || lines.iter().any(|(_, l)| l.is_none()) {
+    if streaming < SETTLE || e.long.is_none() || lines.iter().any(|(_, l, _)| l.is_none()) {
         return PeerRelation::Measuring;
     }
     // The widened bounds let a rate within a swing's tilt pass; what tells such a rate is
@@ -575,6 +598,49 @@ mod tests {
                 reason: NotLockedReason::OwnClock {
                     rig: RigId(2),
                     ppm: 5.6
+                }
+            }
+        );
+    }
+
+    /// A loaded host's stamps swing: 120 µs within a minute reads 2 ppm on its own line
+    /// with its sample clock where it was. The rig's own watch states the scatter (60 µs
+    /// here: the rule widens to 5.75 ppm), so the swing is no verdict on its clock; a line
+    /// beyond the widened rule still is, and a rig with no watched stream or no measured
+    /// spread is judged bare.
+    #[test]
+    fn an_own_line_within_what_its_stamps_scatter_is_no_verdict() {
+        let watched = |ppm: f64| {
+            let mut c = clocks(SYNCED, Some(ppm));
+            c.stamp_watch = Some(ac2_proto::model::StampWatch {
+                spread: StampSpread::Measured {
+                    spread: Seconds(60e-6),
+                },
+                break_bound: Seconds(150e-6),
+                state: ac2_proto::model::StampWatchState::Watching,
+                moves: 0,
+                last_move: None,
+            });
+            c
+        };
+        assert!((own_bound_ppm(&watched(0.0)) - 5.75).abs() < 1e-9);
+        assert_eq!(own_bound_ppm(&clocks(SYNCED, Some(0.0))), BOUND_PPM);
+        let mut young = watched(0.0);
+        young.stamp_watch.as_mut().expect("watched").spread = StampSpread::NotMeasured {
+            taken: Seconds(150e-6),
+        };
+        assert_eq!(own_bound_ppm(&young), BOUND_PPM);
+        let a = clocks(SYNCED, Some(0.1));
+        assert_eq!(
+            judge(&ev(&a, &watched(2.46), Some(0.0), 61)),
+            PeerRelation::Agree
+        );
+        assert_eq!(
+            judge(&ev(&a, &watched(-8.7), Some(0.0), 61)),
+            PeerRelation::NotLocked {
+                reason: NotLockedReason::OwnClock {
+                    rig: RigId(2),
+                    ppm: -8.7
                 }
             }
         );

@@ -7,12 +7,17 @@
 //! windows' bounds must widen by it ([`super::spread::Spread::rate_bound_ppm`]), and a rate
 //! step under the widening goes unseen by them. Over 600 s the same swing tilts the fit by
 //! a fraction of a ppm, so the slow window's bound stays near its base and tells such a step,
-//! minutes later. The short and long windows widen only while the slow one spans its whole
-//! window and counts (begins after the servo's last full reset): before that, nothing else
-//! would tell a step of a few ppm, and a swing costs at most a re-acquire, cheap against a
-//! rate step followed blind. A slow window that spans the reset reads a rate step it may
-//! already have been told for, so it neither tells nor widens until it has slid past the
-//! reset, ten minutes on: one step cannot trip twice.
+//! minutes later. The short and long windows widen only once the slow one spans its whole
+//! window: in a relation's first ten minutes nothing else would tell a step of a few ppm.
+//!
+//! A slow window that spans the servo's last full reset reads a rate step it may already
+//! have been told for, so it does not tell until it has slid past the reset, ten minutes on:
+//! one step cannot trip twice. The other two stay widened meanwhile. Held to their base
+//! bounds after every reset they would re-acquire at each swing of a loaded host's stamps
+//! (120 µs within 40 s reads 3 ppm), every re-acquire being such a reset: for as long as the
+//! load lasts, the inputs handed to the count path and back each time. A step under the
+//! widening in those ten minutes is followed by the servo's own loop, the stamps' mean about
+//! the tracked phase stated meanwhile as how far the placement lies off them.
 
 use std::cell::Cell;
 
@@ -121,7 +126,7 @@ impl CrossWindows {
     /// The first window whose rate the servo's `rate_ppm` lies beyond its bound from, among
     /// those `counts` (by its oldest point's stamp, ns) and on `spread`'s figure from before
     /// the window: the short, the long, then the slow one once full. The short and long
-    /// windows' bounds widen by the spread only while the slow one is full and counts.
+    /// windows' bounds widen by the spread while the slow one is full, counting or not.
     pub(super) fn told(
         &self,
         rate_ppm: f64,
@@ -129,7 +134,7 @@ impl CrossWindows {
         counts: impl Fn(u64) -> bool,
     ) -> Option<Told> {
         let slow = self.slow_rate();
-        let wide = slow.is_some() && self.slow.first().is_some_and(|(_, ns)| counts(ns));
+        let wide = slow.is_some();
         let beyond = |w: &RateWindow, r: ClockRate, bound: f64, s| {
             let (_, first_ns) = w.first()?;
             (counts(first_ns) && (rate_ppm - r.ppm).abs() > bound).then_some(Told {
