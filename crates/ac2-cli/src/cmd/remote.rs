@@ -96,9 +96,9 @@ pub(crate) async fn peer_remove(cli: &Cli, name: &str, out: &mut Out<'_>) -> Res
     Ok(())
 }
 
-/// The remote inputs of `--remote-in`, each against a paired rig. A measurement names a
-/// remote input by its slot, so an input the open stream has keeps its slot whatever order
-/// it is given in, and a new one takes a slot nothing names.
+/// The remote inputs of `--remote-in`, each against a paired rig, on slots as
+/// [`ac2_scene::remote_inputs::assign_slots`] gives them: kept over an open stream, by
+/// position with none open.
 pub(crate) fn remote_inputs(st: &State, args: &[RemoteIn]) -> Result<Vec<RemoteInput>, CliError> {
     let wanted = args
         .iter()
@@ -121,7 +121,7 @@ pub(crate) fn remote_inputs(st: &State, args: &[RemoteIn]) -> Result<Vec<RemoteI
         .stream
         .open
         .as_ref()
-        .map_or(&[][..], |o| o.config.remote_inputs.as_slice());
+        .map(|o| o.config.remote_inputs.as_slice());
     let used = st
         .measurements
         .iter()

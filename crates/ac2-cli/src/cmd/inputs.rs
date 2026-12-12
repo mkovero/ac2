@@ -12,7 +12,7 @@ use crate::CliError;
 
 /// The stream channel of `rig`'s input `channel` (zero-based) among `remote`, the open
 /// stream's remote inputs (`None`: no stream open). A rig matches by the name the stream
-/// keeps for it or the name it answers to now, whatever the case.
+/// keeps for it or the name it answers to now, whatever the case and spacing.
 pub(crate) fn remote_channel(
     remote: Option<&[RemoteInput]>,
     live: &ac2_proto::model::RemoteState,
@@ -28,13 +28,13 @@ pub(crate) fn remote_channel(
             "{asked}: no audio I/O is open, so there is no remote input to name"
         )));
     };
+    // The parser joins a name's words with one space; a stored name may be spaced otherwise.
+    let words = |n: &str| n.split_whitespace().collect::<Vec<_>>().join(" ");
+    let want = words(rig);
+    let same = |n: &str| words(n).eq_ignore_ascii_case(&want);
     let found: Vec<&RemoteInput> = remote
         .iter()
-        .filter(|x| {
-            x.channel == channel
-                && (x.rig_name.eq_ignore_ascii_case(rig)
-                    || br::rig_name(live, x).eq_ignore_ascii_case(rig))
-        })
+        .filter(|x| x.channel == channel && (same(&x.rig_name) || same(&br::rig_name(live, x))))
         .collect();
     match found.as_slice() {
         [x] => Ok(x.stream_channel()),
@@ -158,6 +158,9 @@ mod tests {
         let r = |rig, ch| remote_channel(Some(&remote), &live, rig, ch);
         assert_eq!(r("ketunkolo", 10).ok(), Some(REMOTE_BASE + 1));
         assert_eq!(r("KETUNKOLO", 10).ok(), Some(REMOTE_BASE + 1));
+        let spaced = [input(0, 4, "front  of\thouse ", 0)];
+        let got = remote_channel(Some(&spaced), &live, "Front of house", 0);
+        assert_eq!(got.ok(), Some(REMOTE_BASE));
         assert_eq!(
             usage(r("ketunkolo", 1)),
             "ketunkolo in 2 is not an input of the open stream; remote inputs here: \

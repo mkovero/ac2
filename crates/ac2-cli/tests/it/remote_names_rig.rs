@@ -209,11 +209,11 @@ async fn a_reopen_in_another_order_keeps_what_a_measurement_names() {
     ok(&ep, &open("ketunkolo:11", "ac2pi-0ab1c6:1")).await;
     let list = text(&ep, &["meas", "list"]).await;
     assert!(list.contains("spl in ketunkolo in 11"), "{list}");
-    // Closed, the stream no longer says which input the slot was; a reopen gives the
-    // measurement's slot to no other input, so it is never re-pointed at another one.
+    // Closed, the stream no longer says which input a slot was: the same command as at
+    // first gives the same slots by position, and the measurement names its input again.
     ok(&ep, &["stream", "close"]).await;
     ok(&ep, &open("ac2pi-0ab1c6:1", "ketunkolo:11")).await;
     let list = text(&ep, &["meas", "list"]).await;
-    assert!(list.contains("spl in remote input 2"), "{list}");
+    assert!(list.contains("spl in ketunkolo in 11"), "{list}");
     h.shutdown();
 }

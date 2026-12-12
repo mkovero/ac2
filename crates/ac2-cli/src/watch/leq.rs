@@ -1,6 +1,7 @@
 //! `spl leq watch`: Leq windows as big numbers.
 
 use super::*;
+use ac2_scene::remote_inputs::StreamInputNames;
 
 /// `spl leq watch` of SPL meter `meas`: on a terminal each window as a big number with its
 /// state, limit and headroom; piped, one line per window per second; `--json`, one line per
@@ -95,8 +96,8 @@ pub async fn leq(
                 "{} · in {} · {cal}{} · age {}",
                 m.config.name,
                 view.state.as_deref().map_or_else(
-                    || (u32::from(config.input) + 1).to_string(),
-                    |s| ac2_scene::remote_inputs::StreamInputNames::of(s).name(config.input)
+                    || StreamInputNames::new(&[], None).name(config.input),
+                    |s| StreamInputNames::of(s).name(config.input)
                 ),
                 corrected
                     .as_ref()

@@ -81,24 +81,31 @@ pub enum SlotRefusal {
 }
 
 /// Slots for the remote inputs `wanted` (rig, its name, its input zero-based), in the order
-/// given. A measurement names a remote input by its slot, so an input the open stream
-/// already has (`open`) keeps its slot whatever order it is asked in; a new one takes a slot
-/// no input of the stream and no measurement (`used`) holds.
+/// given. A measurement names a remote input by its slot. Over an open stream (`open`) an
+/// input it already has keeps its slot whatever order it is asked in, and a new one takes a
+/// slot no input of the stream and no measurement (`used`) holds. With no stream open
+/// nothing says which input a slot was, so the slots go by position: the same list opens
+/// the same inputs on the slots the measurements name.
 pub fn assign_slots(
-    open: &[RemoteInput],
+    open: Option<&[RemoteInput]>,
     used: impl IntoIterator<Item = u16>,
     wanted: &[(RigId, String, u16)],
 ) -> Result<Vec<RemoteInput>, SlotRefusal> {
-    let mut taken: Vec<RemoteInput> = open.to_vec();
+    let mut taken: Vec<RemoteInput> = open.unwrap_or_default().to_vec();
     let used: Vec<u16> = used.into_iter().collect();
     let mut out: Vec<RemoteInput> = Vec::new();
-    for (rig, name, channel) in wanted {
+    for (i, (rig, name, channel)) in wanted.iter().enumerate() {
         if out.iter().any(|x| x.rig == *rig && x.channel == *channel) {
             return Err(SlotRefusal::Twice(name.clone(), *channel));
         }
-        let slot = match open.iter().find(|x| x.rig == *rig && x.channel == *channel) {
-            Some(x) => x.slot,
-            None => {
+        let kept = open.map(|o| o.iter().find(|x| x.rig == *rig && x.channel == *channel));
+        let slot = match kept {
+            None => u16::try_from(i)
+                .ok()
+                .filter(|&s| s < REMOTE_BASE)
+                .ok_or(SlotRefusal::Full)?,
+            Some(Some(x)) => x.slot,
+            Some(None) => {
                 let s = next_slot(&taken, used.iter().copied()).ok_or(SlotRefusal::Full)?;
                 taken.push(RemoteInput {
                     slot: s,
@@ -325,16 +332,26 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let slots = |v: Vec<RemoteInput>| v.iter().map(|x| x.slot).collect::<Vec<_>>();
-        let got = assign_slots(&open, [], &want(&[1, 0])).map(slots);
+        let got = assign_slots(Some(&open), [], &want(&[1, 0])).map(slots);
         assert_eq!(got, Ok(vec![1, 0]));
         // A new input takes a slot past the stream's and the measurements'.
-        let got = assign_slots(&open, [REMOTE_BASE + 4], &want(&[7, 0])).map(slots);
+        let got = assign_slots(Some(&open), [REMOTE_BASE + 4], &want(&[7, 0])).map(slots);
         assert_eq!(got, Ok(vec![5, 0]));
         // Another rig's input 0 is another input.
         let other = [(RigId(3), "o".to_owned(), 0)];
-        assert_eq!(assign_slots(&open, [], &other).map(slots), Ok(vec![2]));
         assert_eq!(
-            assign_slots(&open, [], &want(&[3, 3])),
+            assign_slots(Some(&open), [], &other).map(slots),
+            Ok(vec![2])
+        );
+        // No stream open: by position, whatever a measurement names.
+        let got = assign_slots(None, [REMOTE_BASE + 4], &want(&[7, 0])).map(slots);
+        assert_eq!(got, Ok(vec![0, 1]));
+        assert_eq!(
+            assign_slots(None, [], &want(&[3, 3])),
+            Err(SlotRefusal::Twice("k".into(), 3))
+        );
+        assert_eq!(
+            assign_slots(Some(&open), [], &want(&[3, 3])),
             Err(SlotRefusal::Twice("k".into(), 3))
         );
     }

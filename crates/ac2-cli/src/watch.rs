@@ -4,6 +4,7 @@
 //! With `--json`: one JSON line per new frame (at most 10 Hz). Otherwise (piped): one text
 //! line per new frame. The data socket is drained before every redraw.
 
+use ac2_scene::remote_inputs::StreamInputNames;
 use std::io::{IsTerminal, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -296,8 +297,8 @@ pub async fn spl(
             // 1-based, as the operator typed it.
             let input_no = u32::from(input) + 1;
             let input_name = view.state.as_deref().map_or_else(
-                || input_no.to_string(),
-                |s| ac2_scene::remote_inputs::StreamInputNames::of(s).name(input),
+                || StreamInputNames::new(&[], None).name(input),
+                |s| StreamInputNames::of(s).name(input),
             );
             let Some(tf) = latest.get(&topic) else {
                 lines.push(format!("waiting for {topic} …"));
@@ -493,7 +494,7 @@ pub async fn meas_list(c: &Client, out: &mut Out<'_>) -> Result<(), CliError> {
                 key: vec![u64::MAX],
             };
         };
-        let names = ac2_scene::remote_inputs::StreamInputNames::of(state);
+        let names = StreamInputNames::of(state);
         let mut t = output::table(&["id", "name", "kind", "running", "stream", "age"]);
         let mut rows = Vec::new();
         let mut key = vec![view.rev.0, u64::from(latest.responding)];

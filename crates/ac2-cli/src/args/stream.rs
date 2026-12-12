@@ -305,7 +305,9 @@ pub struct StreamOpen {
     pub mics: Vec<MicAssign>,
     /// Another rig's input, e.g. `ketunkolo:2` (repeatable): a paired rig (`ac2 auth
     /// peer-add`) by name, and its 1-based input. Its stream channel stays the same
-    /// whatever this rig's device has.
+    /// whatever this rig's device has. Over an open stream an input keeps its place
+    /// whatever the order given; across a close, inputs are matched by their order, so
+    /// give them in the same order to keep what the measurements name.
     #[arg(long = "remote-in", value_name = "RIG:IN")]
     pub remote_in: Vec<RemoteIn>,
     /// How long audio that meets a remote input waits for it, e.g. `20ms` (default: the

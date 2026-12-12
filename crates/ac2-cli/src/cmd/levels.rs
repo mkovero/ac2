@@ -14,7 +14,7 @@ use ac2_proto::frame::{
     ClipFlags, FrameData, LevelAbsence, LoudnessSource, LoudnessSourceMeta, RemoteLevelState,
     SourceLoudness, StreamLevelsFrame,
 };
-use ac2_proto::model::{Ballistic, LevelsSettings, MeterFace, PairSide, Rig, State};
+use ac2_proto::model::{Ballistic, LevelsSettings, MeterFace, PairSide, Rig, State, remote_slot};
 use ac2_proto::topic::Topic;
 use ac2_proto::units::WallNs;
 use ac2_proto::{Command, ReplyBody, Subscription};
@@ -159,6 +159,7 @@ async fn show(cli: &Cli, out: &mut Out<'_>) -> Result<(), CliError> {
                     &f.loudness,
                     f.meta.ballistic,
                     captured_at,
+                    &StreamInputNames::of(&st),
                 ));
             }
             s
@@ -372,6 +373,7 @@ fn loudness_table(
     loudness: &[SourceLoudness],
     ballistic: Ballistic,
     captured_at: WallNs,
+    names: &StreamInputNames<'_>,
 ) -> String {
     let (mom, short) = window_heads(ballistic);
     let mut t = table(&[
@@ -388,7 +390,7 @@ fn loudness_table(
     for (m, l) in sources.iter().zip(loudness) {
         let lufs = |v: f64| level_text(v, "LUFS");
         t.add_row([
-            source_name(&m.source),
+            source_name(&m.source, names),
             lufs(l.momentary.0),
             lufs(l.short_term.0),
             l.integrated
@@ -428,13 +430,15 @@ fn range_text(l: &SourceLoudness) -> String {
     }
 }
 
-/// `1+2` for a pair, `3 mono` for one input (1-based, as the input rows).
-fn source_name(s: &LoudnessSource) -> String {
+/// `1+2` for a pair, `3 mono` for one input (named as the input rows), `1 + ketunkolo in
+/// 2` for a pair with another rig's input.
+fn source_name(s: &LoudnessSource, names: &StreamInputNames<'_>) -> String {
     match *s {
-        LoudnessSource::Pair { left, right } => {
-            format!("{}+{}", u32::from(left) + 1, u32::from(right) + 1)
-        }
-        LoudnessSource::Input { channel } => format!("{} mono", u32::from(channel) + 1),
+        LoudnessSource::Pair { left, right } => match (remote_slot(left), remote_slot(right)) {
+            (None, None) => format!("{}+{}", names.name(left), names.name(right)),
+            _ => format!("{} + {}", names.name(left), names.name(right)),
+        },
+        LoudnessSource::Input { channel } => format!("{} mono", names.name(channel)),
     }
 }
 
@@ -601,19 +605,32 @@ mod tests {
     fn the_loudness_table_marks_the_bars_window() {
         let f = frame(Ballistic::ShortTerm, vec![0, 1, 2]);
         let at = WallNs(1_790_000_000_000_000_000);
-        let t = loudness_table(&f.meta.sources, &f.loudness, Ballistic::ShortTerm, at);
+        let none = StreamInputNames::new(&[], None);
+        let t = loudness_table(
+            &f.meta.sources,
+            &f.loudness,
+            Ballistic::ShortTerm,
+            at,
+            &none,
+        );
         assert!(
             t.contains("Short (bars)") && !t.contains("Mom (bars)"),
             "{t}"
         );
-        let t = loudness_table(&f.meta.sources, &f.loudness, Ballistic::Momentary, at);
+        let t = loudness_table(
+            &f.meta.sources,
+            &f.loudness,
+            Ballistic::Momentary,
+            at,
+            &none,
+        );
         assert!(
             t.contains("Mom (bars)") && !t.contains("Short (bars)"),
             "{t}"
         );
         for b in Ballistic::PEAK {
             assert!(
-                !loudness_table(&f.meta.sources, &f.loudness, b, at).contains("(bars)"),
+                !loudness_table(&f.meta.sources, &f.loudness, b, at, &none).contains("(bars)"),
                 "{b:?}"
             );
         }
