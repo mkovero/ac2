@@ -42,6 +42,18 @@ pub(super) fn spectra_of(
     seq: u64,
     incarnation: DaemonIncarnation,
 ) {
+    let rev = ac2_proto::samples::stamp(None).config_rev;
+    spectra_at_rev(t, frames, seq, incarnation, rev);
+}
+
+/// [`spectra_of`] of configuration revision `rev`.
+fn spectra_at_rev(
+    t: &mut T,
+    frames: &[(u32, Vec<f32>)],
+    seq: u64,
+    incarnation: DaemonIncarnation,
+    rev: Rev,
+) {
     use ac2_client::{Latest, TopicFrame};
     use ac2_proto::frame::{SpecFrame, SpecMeta};
     use ac2_proto::{Frame, FrameData};
@@ -70,6 +82,7 @@ pub(super) fn spectra_of(
         let mut stamp = ac2_proto::samples::stamp(Some(grid.clone()));
         stamp.seq = seq;
         stamp.daemon_incarnation = incarnation;
+        stamp.config_rev = rev;
         let f = TopicFrame {
             topic: data.topic(),
             frame: Arc::new(Frame { stamp, data }),
@@ -437,6 +450,50 @@ fn hold_and_tracks_start_afresh_after_a_daemon_restart() {
         !after.is_empty() && after != before,
         "{before:?} → {after:?}"
     );
+}
+
+/// A new smoothing (as any new configuration) makes the curve another quantity: its hold
+/// starts over from the first frame of it, and a frame still of the old one adds nothing,
+/// so the hold line never stands at levels the curve under it no longer has.
+#[test]
+fn the_hold_starts_over_when_the_smoothing_changes() {
+    use ac2_proto::model::{MeasKind, SmoothingFraction};
+    let mut t = on_sub(two_spectra(), &[]);
+    let hold = |t: &T| -> Option<Vec<f32>> {
+        let p = t.pane(PaneKind::Spectrum);
+        crate::scenes::with_spectrum(&t.st, p, &Theme::dark(), now(), |traces, _, _| {
+            traces
+                .iter()
+                .find(|c| c.name == "Sub")
+                .and_then(|c| c.peak.map(<[f32]>::to_vec))
+        })
+    };
+    let inc = ac2_proto::samples::stamp(None).daemon_incarnation;
+    t.key_answered("P");
+    let rev = t.st.meas(MeasId(2)).expect("Sub").config_rev;
+    let flat = |l: f32| vec![(2, vec![l; 5])];
+    spectra_at_rev(&mut t, &flat(-12.0), 10, inc, rev);
+    assert_eq!(hold(&t), Some(vec![-12.0; 5]), "unsmoothed: the sine's own level");
+    let mut s = t.st.daemon().expect("mirrored").clone();
+    let next = Rev(rev.0 + 1);
+    for m in &mut s.measurements {
+        if m.id == MeasId(2) {
+            m.config_rev = next;
+            if let MeasKind::Spectrum { config } = &mut m.config.kind {
+                config.smoothing = Some(SmoothingFraction::Third);
+            }
+        }
+    }
+    t.conn(mirror(s));
+    spectra_at_rev(&mut t, &flat(-12.0), 11, inc, rev);
+    spectra_at_rev(&mut t, &flat(-34.0), 12, inc, next);
+    assert_eq!(
+        hold(&t),
+        Some(vec![-34.0; 5]),
+        "1/3 oct: the hold is the smoothed curve's"
+    );
+    spectra_at_rev(&mut t, &flat(-30.0), 13, inc, next);
+    assert_eq!(hold(&t), Some(vec![-30.0; 5]), "and holds on");
 }
 
 /// Live transfer frames of measurement 1, numbered `seq`: every column at `mag` dB with

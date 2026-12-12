@@ -10,6 +10,7 @@ mod harmonics;
 mod mark;
 mod min_max;
 pub(crate) mod naked;
+mod smoothing;
 mod tracking;
 
 const SIZE: Viewport = Viewport::new(800.0, 400.0);

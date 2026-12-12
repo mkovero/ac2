@@ -16,6 +16,7 @@ pub(crate) mod naked;
 mod panes;
 mod plates;
 mod range_band;
+mod smoothing;
 
 const SIZE: Viewport = Viewport::new(960.0, 600.0);
 
