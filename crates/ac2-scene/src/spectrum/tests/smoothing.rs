@@ -14,9 +14,7 @@ const THIRD: SmoothingFraction = SmoothingFraction::Third;
 fn columns() -> (Vec<f64>, Vec<(f64, f64)>) {
     let n = 400;
     let step = 1000f64.ln() / f64::from(n - 1);
-    let f: Vec<f64> = (0..n)
-        .map(|i| 20.0 * (step * f64::from(i)).exp())
-        .collect();
+    let f: Vec<f64> = (0..n).map(|i| 20.0 * (step * f64::from(i)).exp()).collect();
     let k = f
         .iter()
         .position(|x| *x >= 1000.0)
@@ -222,10 +220,18 @@ fn a_smoothed_curve_reads_where_it_is_drawn() {
                 "peak {} at {drawn:.2} on the line",
                 r.text
             );
-            assert!(agrees(number(r.text.split("  ").nth(2).unwrap_or("")), drawn, &s));
+            assert!(agrees(
+                number(r.text.split("  ").nth(2).unwrap_or("")),
+                drawn,
+                &s
+            ));
             let m = r.mark.expect("marked");
             let centre = s.y_axis.mapping.from_px(m.y + m.h / 2.0);
-            assert!(agrees(centre, drawn, &s), "{} marked at {centre:.2}", r.text);
+            assert!(
+                agrees(centre, drawn, &s),
+                "{} marked at {centre:.2}",
+                r.text
+            );
         }
     }
     // The axis: a level's pixel is where the line is drawn at that level.
@@ -266,8 +272,9 @@ fn harmonic_marks_stand_at_the_level_their_rows_read() {
         );
         let list = s.harmonic_list.as_deref().expect("the harmonics plate");
         assert!(
+            // An offset curve's block is headed by its name, then the sine's line.
             list.lines()
-                .next()
+                .find(|l| l.starts_with("sine "))
                 .is_some_and(|l| l.ends_with("levels unsmoothed")),
             "{list}"
         );
@@ -298,7 +305,13 @@ fn unsmoothed_harmonic_marks_stay_on_the_curve() {
     let (f, e) = columns();
     let level: Vec<f32> = f
         .iter()
-        .map(|hz| if (hz - 1000.0).abs() < 1e-6 { -12.3 } else { -110.0 })
+        .map(|hz| {
+            if (hz - 1000.0).abs() < 1e-6 {
+                -12.3
+            } else {
+                -110.0
+            }
+        })
         .collect();
     let h = sine();
     let mut t = narrow(&f, &e, &level, Quantity::Tone);
@@ -315,7 +328,10 @@ fn unsmoothed_harmonic_marks_stay_on_the_curve() {
     let ym = s.y_axis.mapping;
     let marks = &s.harmonics[0].marks;
     assert!((ym.from_px(marks[0].at[1]) - -12.3).abs() < 0.05);
-    assert!((ym.from_px(marks[1].at[1]) - -110.0).abs() < 0.05, "on the curve");
+    assert!(
+        (ym.from_px(marks[1].at[1]) - -110.0).abs() < 0.05,
+        "on the curve"
+    );
 }
 
 /// A stored trace smoothed 1/6 octave over a live one smoothed 1/3: each cursor row reads
@@ -334,7 +350,12 @@ fn compared_curves_of_other_smoothings_each_read_their_own_line() {
         })
         .collect();
     let a = narrow(&f, &e, &live, Quantity::SmoothedTone(THIRD));
-    let mut b = narrow(&f, &e, &stored, Quantity::SmoothedTone(SmoothingFraction::Sixth));
+    let mut b = narrow(
+        &f,
+        &e,
+        &stored,
+        Quantity::SmoothedTone(SmoothingFraction::Sixth),
+    );
     b.key = TraceKey::Stored(ac2_proto::units::TraceId(4));
     b.name = "stored".into();
     b.color = Theme::dark().trace_color(3);

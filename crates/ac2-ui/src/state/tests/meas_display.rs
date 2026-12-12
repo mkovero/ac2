@@ -473,7 +473,11 @@ fn the_hold_starts_over_when_the_smoothing_changes() {
     let rev = t.st.meas(MeasId(2)).expect("Sub").config_rev;
     let flat = |l: f32| vec![(2, vec![l; 5])];
     spectra_at_rev(&mut t, &flat(-12.0), 10, inc, rev);
-    assert_eq!(hold(&t), Some(vec![-12.0; 5]), "unsmoothed: the sine's own level");
+    assert_eq!(
+        hold(&t),
+        Some(vec![-12.0; 5]),
+        "unsmoothed: the sine's own level"
+    );
     let mut s = t.st.daemon().expect("mirrored").clone();
     let next = Rev(rev.0 + 1);
     for m in &mut s.measurements {

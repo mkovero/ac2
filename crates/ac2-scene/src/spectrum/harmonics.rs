@@ -352,10 +352,36 @@ pub(crate) fn harmonics_of(
         .filter_map(|t| {
             let h = t.harmonics?;
             let marks = match (ym, &h.reading) {
-                (Some(ym), HarmonicReading::Read { harmonics, .. }) if marks => std::iter::once(1)
-                    .chain(harmonics.iter().filter(|k| k.resolved).map(|k| k.order))
-                    .filter_map(|order| mark_at(t, h.f0.0, order, xm, ym, plot))
-                    .collect(),
+                (
+                    Some(ym),
+                    HarmonicReading::Read {
+                        fundamental,
+                        harmonics,
+                        ..
+                    },
+                ) if marks => {
+                    // A smoothed tone curve spreads each harmonic's power over the kernel,
+                    // so its column reads far below the harmonic (a 1/3-octave average
+                    // takes a sine at 1 kHz down by over 20 dB on a fine FFT): the mark
+                    // stands at the level its row reads, on the same axis, offset as the
+                    // curve is. A density is another unit than the rows' tone levels, and
+                    // an unsmoothed tone's column is the harmonic itself: those marks
+                    // stay on the curve.
+                    let read_at = matches!(t.quantity, Quantity::SmoothedTone(_));
+                    let level = |order: u8| -> Option<f64> {
+                        read_at.then_some(())?;
+                        let re_f1 = if order == 1 {
+                            0.0
+                        } else {
+                            harmonics.iter().find(|k| k.order == order)?.level.0
+                        };
+                        Some(fundamental + re_f1 + t.offset_db)
+                    };
+                    std::iter::once(1)
+                        .chain(harmonics.iter().filter(|k| k.resolved).map(|k| k.order))
+                        .filter_map(|order| mark_at(t, h.f0.0, order, level(order), xm, ym, plot))
+                        .collect()
+                }
                 _ => Vec::new(),
             };
             let name = if t.offset_db != 0.0 {
@@ -363,9 +389,19 @@ pub(crate) fn harmonics_of(
             } else {
                 t.name.clone()
             };
+            let mut rows = rows(h, t.scale, t.freqs.last().copied().unwrap_or(f64::INFINITY));
+            if matches!(
+                t.quantity,
+                Quantity::SmoothedTone(_) | Quantity::SmoothedDensity(_)
+            ) && let Some(head) = rows.first_mut()
+            {
+                // The rows are read from the spectrum before its display smoothing, so they
+                // are no point of the smoothed curve beside them.
+                head.text.push_str(" · levels unsmoothed");
+            }
             Some(SpectrumHarmonics {
                 name,
-                rows: rows(h, t.scale, t.freqs.last().copied().unwrap_or(f64::INFINITY)),
+                rows,
                 marks,
                 note: fit_note(h),
             })
@@ -373,20 +409,25 @@ pub(crate) fn harmonics_of(
         .collect()
 }
 
-/// The mark of order `order` of a sine at `f0` on curve `t`: on the curve's own point
-/// there (the column holding `order`·`f0`), so it sits on what is drawn whatever the
-/// column shows of the bins under it; `None` off the plot.
+/// The mark of order `order` of a sine at `f0` on curve `t`: at `level` when given (dB as
+/// displayed), else on the curve's own point there (the column holding `order`·`f0`), so
+/// it sits on what is drawn whatever the column shows of the bins under it; `None` off the
+/// plot.
 fn mark_at(
     t: &SpectrumTrace<'_>,
     f0: f64,
     order: u8,
+    level: Option<f64>,
     xm: &crate::axis::Mapping,
     ym: &crate::axis::Mapping,
     plot: Rect,
 ) -> Option<HarmonicMark> {
     let hz = f0 * f64::from(order);
     let i = crate::grid::nearest_column(t.freqs, hz)?;
-    let (x, y) = (xm.to_px(t.freqs[i]), ym.to_px(t.value(i)));
+    let (x, y) = (
+        xm.to_px(t.freqs[i]),
+        ym.to_px(level.unwrap_or_else(|| t.value(i))),
+    );
     let inside = x.is_finite()
         && y.is_finite()
         && x >= plot.x

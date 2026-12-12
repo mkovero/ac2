@@ -709,17 +709,23 @@ impl RigState {
 
     /// Folds each newest frame into the hold of the measurements whose peak mode holds (P),
     /// from when it went on: a spectrum's or an RTA's level, a transfer function's
-    /// magnitude where its own panes draw it (its coherence mask leaves columns out).
+    /// magnitude where its own panes draw it (its coherence mask leaves columns out). A new
+    /// configuration (a smoothing among them) makes the curve another quantity, so the hold
+    /// starts over with it, as the min / max band does: a hold of unsmoothed maxima would
+    /// stand above a smoothed curve for good.
     pub(super) fn fold_peaks(&mut self, d: &DataSnapshot) {
         use ac2_proto::FrameData;
+        use ac2_proto::units::Rev;
         // Held only for the measurements whose peak hold is on (P), from when it went on.
-        let held: BTreeSet<MeasId> = self
+        let held: BTreeMap<MeasId, Rev> = self
             .measurements()
             .iter()
             .filter(|m| self.peak_of(m).holds())
-            .map(|m| m.id)
+            .map(|m| (m.id, m.config_rev))
             .collect();
-        self.folded.peaks.retain(|id, _| held.contains(id));
+        self.folded
+            .peaks
+            .retain(|id, e| held.get(id).is_some_and(|r| *r == e.3));
         if held.is_empty() {
             return;
         }
@@ -728,23 +734,25 @@ impl RigState {
             let (meas, level, validity) = match &tf.frame.data {
                 FrameData::Spec(f) => (f.meas, &f.level, None),
                 FrameData::Rta(f) => (f.meas, &f.level, Some(f.validity.as_slice())),
-                FrameData::Tf(f) if held.contains(&f.meas) => {
+                FrameData::Tf(f) if held.contains_key(&f.meas) => {
                     let blank_below = self.blank_below(f.meas);
                     shown = ac2_scene::trace::shown_magnitude(&f.mag, &f.coh, blank_below);
                     (f.meas, &shown, Some(f.validity.as_slice()))
                 }
                 _ => continue,
             };
-            if !held.contains(&meas) {
-                continue;
-            }
             let stamp = &tf.frame.stamp;
+            // A frame of an older configuration (still on its way) is not of the quantity
+            // the hold now holds.
+            let Some(&rev) = held.get(&meas).filter(|r| stamp.config_rev >= **r) else {
+                continue;
+            };
             let at = stamp.capture_wall_ns.0;
             let e = self
                 .folded
                 .peaks
                 .entry(meas)
-                .or_insert_with(|| (None, at, PeakHold::new(0.0)));
+                .or_insert_with(|| (None, at, PeakHold::new(0.0), rev));
             match FoldedAt::next(e.0, stamp) {
                 NextFrame::Seen => continue,
                 NextFrame::Newer => {}

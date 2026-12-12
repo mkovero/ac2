@@ -24,9 +24,9 @@ pub struct Folded {
     pub(super) advice: HashMap<MeasId, ac2_scene::advice::Hold>,
     /// The transfer view's stored-trace display math, kept between frames.
     pub(crate) tf_display: ac2_scene::trace::DisplayCache,
-    /// Peak hold per spectrum / RTA / transfer measurement, with the last frame folded in and its
-    /// capture time.
-    pub peaks: BTreeMap<MeasId, (Option<FoldedAt>, u64, PeakHold)>,
+    /// Peak hold per spectrum / RTA / transfer measurement, with the last frame folded in, its
+    /// capture time and the measurement's configuration revision the hold is of.
+    pub peaks: BTreeMap<MeasId, (Option<FoldedAt>, u64, PeakHold, ac2_proto::units::Rev)>,
     /// Min / max band per live measurement drawn on a pane whose min / max is on (M).
     pub min_max: BTreeMap<MeasId, super::MinMaxFold>,
     /// Tracked peaks and dips per spectrum / RTA measurement, with the last frame folded
