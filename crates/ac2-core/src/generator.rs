@@ -7,7 +7,9 @@
 //! Level convention (decision 4a): the level is the signal's RMS in dBFS, where 0 dBFS RMS is
 //! the RMS of a full-scale sine (1/√2 FS). A level whose RMS times the signal's crest factor
 //! would exceed full scale is refused with the maximum achievable level; nothing clips
-//! silently.
+//! silently. The crest is a true-peak crest (BS.1770 Annex 2, [`crate::ppm::TruePeak`]): a
+//! converter reconstructs the peaks between samples, and a signal whose samples stay inside
+//! full scale can still overload the converter and read over 0 dBTP.
 //!
 //! Every source produces a unit-RMS sequence; the output is that sequence times a gain that
 //! ramps linearly over [`RAMP_SECONDS`] whenever the level or mute changes, so level changes
@@ -23,6 +25,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::dynamics::{Programme, Release, Rests};
+use crate::ppm::{true_peak_gain_bound, true_peak_periodic};
 
 use realfft::RealFftPlanner;
 use realfft::num_complex::Complex;
@@ -41,12 +44,18 @@ pub const RAMP_SECONDS: f64 = 0.020;
 /// Duration of [`LevelControl::fade_out`]; equal to the gain ramp.
 pub const FADE_OUT_SECONDS: f64 = RAMP_SECONDS;
 
-/// Crest factor assumed for filtered free-running noise, whose true peak is unbounded in
-/// practice (an exact bound from the impulse response's L1 norm is used when it is lower).
+/// True-peak crest factor assumed for filtered free-running noise, whose worst-case peak is
+/// far above what it ever reaches (the exact bound, used when it is lower, is the uniform
+/// drive's peak √3 times the impulse response's L1 norm times
+/// [`crate::ppm::true_peak_gain_bound`]).
 ///
-/// The noise is driven by bounded uniform samples, so its tails are lighter than Gaussian;
-/// a Gaussian exceeds 6σ with probability 2·10⁻⁹ per sample. Any sample that still exceeds
-/// full scale is saturated and counted in [`Generator::clipped_samples`].
+/// The cap is statistical, not a bound: the noise is driven by bounded uniform samples, so
+/// its tails are lighter than Gaussian, and a Gaussian exceeds 6σ with probability 2·10⁻⁹
+/// per sample. The interpolated samples a true-peak meter reads are filtered noise of the
+/// same RMS (the noise's power lies in the interpolator's passband), so the same holds
+/// between the samples. A sample that still exceeds full scale is saturated and counted in
+/// [`Generator::clipped_samples`]; an inter-sample peak over full scale is neither (only the
+/// converter sees it), at the same 6σ rarity.
 pub const FILTERED_NOISE_CREST: f64 = 6.0;
 
 /// Pink noise is −3 dB/oct from this frequency up; below it the spectrum flattens so the
@@ -75,8 +84,9 @@ pub fn rms_to_dbfs(rms: f64) -> f64 {
 
 /// The sample-peak limit, dB re full scale, that matches an RMS ceiling: the largest crest
 /// factor any generator signal is allowed ([`FILTERED_NOISE_CREST`]) times the ceiling RMS,
-/// capped at full scale. Generators refuse levels whose own crest would exceed it, so an
-/// output path enforcing this limit acts only on a computation error upstream.
+/// capped at full scale. Generators refuse levels whose own (true-peak, so never below the
+/// sample peak) crest would exceed it, so an output path enforcing this limit acts only on
+/// a computation error upstream.
 pub fn peak_limit_db(ceiling_dbfs: f64) -> f64 {
     let peak = (dbfs_to_rms(ceiling_dbfs) * FILTERED_NOISE_CREST).min(1.0);
     (20.0 * peak.max(1e-12).log10()).min(0.0)
@@ -716,7 +726,11 @@ impl Generator {
                 let pink = matches!(cfg.signal, Signal::Pink).then(|| PinkFilter::design(fs));
                 let band = band_filters(&cfg.band, fs)?;
                 let (l1, l2) = chain_norms(pink.clone(), &band);
-                let exact_crest = SQRT_3 * l1 / l2;
+                // Unit-RMS output y = (h ∗ u)/‖h‖₂ with |u| ≤ √3: every sample is within
+                // √3·‖h‖₁/‖h‖₂, and every interpolated sample within that times the
+                // interpolator's gain bound. White noise reaches about 1.75× its sample
+                // peak between samples within seconds, so the sample bound alone overloads.
+                let exact_crest = SQRT_3 * l1 / l2 * true_peak_gain_bound();
                 (
                     Source::Noise {
                         rng: Rng::new(cfg.seed),
@@ -731,6 +745,8 @@ impl Generator {
                 let (table, crest) = periodic_pink_table(period, fs, cfg.seed, &cfg.band)?;
                 (Source::Table { table, pos: 0 }, crest)
             }
+            // A sine's (and a sweep's, a programme's tone bursts') true peak is its
+            // amplitude: the band-limited reconstruction of a sine is the sine.
             Signal::Sine { freq_hz } => {
                 check_freq(freq_hz, fs)?;
                 (
@@ -805,7 +821,7 @@ impl Generator {
         }
     }
 
-    /// Crest factor (peak / RMS) used for clip refusal.
+    /// True-peak crest factor (true peak / RMS) used for clip refusal.
     pub fn crest_factor(&self) -> f64 {
         self.crest
     }
@@ -827,7 +843,7 @@ impl Generator {
     }
 
     /// Samples saturated at full scale since construction. Non-zero only if filtered noise
-    /// exceeded [`FILTERED_NOISE_CREST`].
+    /// exceeded [`FILTERED_NOISE_CREST`] at a sample.
     pub fn clipped_samples(&self) -> u64 {
         self.clipped
     }
@@ -879,12 +895,15 @@ impl Generator {
                     self.gain + self.step
                 };
             }
-            let v = self.source.next() * self.gain;
+            // Saturation is judged on the f32 that is emitted: at the maximum level the
+            // peak sample is 1 within f64 rounding (the level's dB round trip), which
+            // rounds to exactly 1.0 and is full scale, not over it.
+            let v = (self.source.next() * self.gain) as f32;
             *o = if v.abs() > 1.0 {
                 self.clipped += 1;
-                v.signum() as f32
+                v.signum()
             } else {
-                v as f32
+                v
             };
         }
     }
@@ -922,7 +941,7 @@ fn chain_norms(mut pink: Option<PinkFilter>, band: &[Biquad]) -> (f64, f64) {
 
 /// One period of pink noise built in the frequency domain: magnitude 1/√max(f, corner)
 /// times the band-limit response, uniform random phase, no DC or Nyquist. Returns the
-/// period scaled to unit RMS and its exact crest factor.
+/// period scaled to unit RMS and its exact true-peak crest factor.
 fn periodic_pink_table(
     period: usize,
     fs: f64,
@@ -956,10 +975,15 @@ fn periodic_pink_table(
     let _ = inv.process(&mut spec, &mut x);
     let rms = (x.iter().map(|v| v * v).sum::<f64>() / period as f64).sqrt();
     let table: Vec<f32> = x.iter().map(|v| (v / rms) as f32).collect();
-    // Crest of the stored (rounded) table, so the clip check covers what is emitted.
-    let rms = (table.iter().map(|&v| f64::from(v).powi(2)).sum::<f64>() / period as f64).sqrt();
-    let peak = table.iter().fold(0.0f64, |m, &v| m.max(f64::from(v).abs()));
-    Ok((table, peak / rms))
+    // Peak of the stored (rounded) table as it repeats, so the clip check covers what is
+    // emitted. The output is table × gain with gain the requested RMS, so the crest is the
+    // table's own peak, not peak over the rounded table's RMS (which differs from 1 in the
+    // f32 rounding and let the peak sample land over full scale at the maximum level). The
+    // interpolator's taps do not reproduce a sample exactly, so the sample peak is kept
+    // should it ever be the larger.
+    let sample_peak = table.iter().fold(0.0f64, |m, &v| m.max(f64::from(v).abs()));
+    let true_peak = f64::from(true_peak_periodic(&table));
+    Ok((table, sample_peak.max(true_peak)))
 }
 
 #[cfg(test)]

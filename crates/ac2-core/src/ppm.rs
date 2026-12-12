@@ -309,6 +309,34 @@ impl TruePeak {
     }
 }
 
+/// The largest true-peak reading any signal bounded by `|x| ≤ 1` can give: the interpolated
+/// sample of phase `p` is `Σₘ PHASES[p][m]·x[n − m]`, so its magnitude is at most `Σₘ |PHASES[p][m]|`
+/// (reached by `x[n − m] = sign(PHASES[p][m])`), and the bound is the largest of the four.
+/// Multiplying a signal's sample-peak bound by it bounds the signal's true peak.
+pub fn true_peak_gain_bound() -> f64 {
+    TRUE_PEAK_PHASES
+        .iter()
+        .map(|phase| phase.iter().map(|&t| f64::from(t.abs())).sum::<f64>())
+        .fold(0.0, f64::max)
+}
+
+/// The true peak of a signal that repeats `period` forever (linear, full scale = 1): what a
+/// [`TruePeak`] reads once it has run a full period, the interpolator's history wrapping
+/// from the period's end into its start. Allocates; not for an audio callback.
+pub fn true_peak_periodic(period: &[f32]) -> f32 {
+    if period.is_empty() {
+        return 0.0;
+    }
+    const CARRY: usize = TRUE_PEAK_HISTORY - 1;
+    let n = period.len();
+    // The eleven samples before the period's first sample are the last ones of the
+    // previous repetition.
+    let x: Vec<f32> = (0..n + CARRY)
+        .map(|i| period[(i + n * CARRY - CARRY) % n])
+        .collect();
+    true_peak_over(&x, 0.0)
+}
+
 /// dB true peak: `20·log10` of a [`TruePeak`] reading, relative to full scale.
 pub fn dbtp(linear: f32) -> f32 {
     peak_dbfs(f64::from(linear)) as f32

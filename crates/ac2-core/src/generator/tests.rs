@@ -331,10 +331,11 @@ fn levels_that_would_clip_are_refused() {
     }
     assert!(Generator::new(&cfg(Signal::Sine { freq_hz: 1000.0 }, 0.0)).is_ok());
 
-    // Uniform white: crest √3 → max 20·log10(√2/√3) = −1.76 dBFS.
-    match Generator::new(&cfg(Signal::White, -1.0)) {
+    // Uniform white: sample crest √3 times the true-peak interpolator's gain bound
+    // (largest phase L1 norm, 2.0228) → max 20·log10(√2/(√3·2.0228)) = −7.88 dBFS.
+    match Generator::new(&cfg(Signal::White, -7.0)) {
         Err(GeneratorError::WouldClip { max_dbfs, .. }) => {
-            assert!((max_dbfs - (-1.761)).abs() < 0.001, "{max_dbfs}")
+            assert!((max_dbfs - (-7.880)).abs() < 0.001, "{max_dbfs}")
         }
         other => panic!("expected refusal, got {other:?}"),
     }
@@ -400,6 +401,101 @@ fn noise_at_max_level_does_not_clip() {
         f64::from(peak) / rms
     );
     assert_eq!(g.clipped_samples(), 0);
+}
+
+/// At its maximum level under a 0 dBFS ceiling, every signal stays within full scale where
+/// a converter reconstructs it, between the samples too: a true-peak meter over 10 s at
+/// 96 kHz reads at most 0 dBTP, and no sample is saturated.
+#[test]
+fn every_signal_at_max_level_stays_under_0_dbtp() {
+    let fs = 96_000.0;
+    let band = BandLimit {
+        highpass_hz: Some(40.0),
+        lowpass_hz: Some(10_000.0),
+        order: FilterOrder::Fourth,
+    };
+    let none = BandLimit::NONE;
+    let pp = |period| Signal::PeriodicPink { period };
+    let cases: Vec<(&str, Signal, BandLimit, u64)> = vec![
+        ("white", Signal::White, none, 1),
+        ("white", Signal::White, none, 0x00AC_2001),
+        ("white band-limited", Signal::White, band, 7),
+        ("pink", Signal::Pink, none, 1),
+        ("pink", Signal::Pink, none, 0x00AC_2001),
+        ("pink band-limited", Signal::Pink, band, 3),
+        ("periodic pink 2^14", pp(1 << 14), none, 1),
+        ("periodic pink 2^16", pp(1 << 16), none, 2),
+        ("periodic pink 2^16", pp(1 << 16), none, 0x00AC_2001),
+        ("periodic pink 2^17", pp(1 << 17), none, 5),
+        ("periodic pink 2^17", pp(1 << 17), none, 11),
+        ("periodic pink 2^16 band-limited", pp(1 << 16), band, 4),
+        ("sine 1 kHz", Signal::Sine { freq_hz: 1000.0 }, none, 0),
+        ("sine 19.7 kHz", Signal::Sine { freq_hz: 19_700.0 }, none, 0),
+    ];
+    for (name, signal, band, seed) in cases {
+        let probe = GeneratorConfig {
+            signal: signal.clone(),
+            sample_rate: fs,
+            seed,
+            band,
+            level_dbfs: -60.0,
+            ceiling_dbfs: 0.0,
+        };
+        let max = Generator::new(&probe).expect(name).max_level_dbfs();
+        let mut g = Generator::new(&GeneratorConfig {
+            level_dbfs: max,
+            ..probe
+        })
+        .expect(name);
+        let mut meter = crate::ppm::TruePeak::new();
+        let (mut tp, mut sample_peak) = (0.0f32, 0.0f32);
+        let mut buf = vec![0.0f32; 4801];
+        let mut left = (10.0 * fs) as usize;
+        while left > 0 {
+            let n = left.min(buf.len());
+            g.fill(&mut buf[..n]);
+            tp = tp.max(meter.process(&buf[..n]));
+            sample_peak = buf[..n].iter().fold(sample_peak, |m, v| m.max(v.abs()));
+            left -= n;
+        }
+        let tp_db = crate::ppm::dbtp(tp);
+        println!(
+            "{name} seed {seed}: max {max:.2} dBFS, crest {:.3}, sample peak {:.3} dBFS, \
+             true peak {tp_db:+.4} dBTP",
+            g.crest_factor(),
+            crate::ppm::dbtp(sample_peak),
+        );
+        // The meter sums in f32: allow its rounding, a hundred-thousandth of a dB. A sine's
+        // true peak is its amplitude, and the meter reads it times its own passband gain at
+        // the tone (the Annex 2 phases are not exactly unit gain): that ripple is the
+        // meter's, so it is allowed for the sine.
+        let allowed = 1e-5
+            + match signal {
+                Signal::Sine { freq_hz } => meter_gain_db(freq_hz / fs).max(0.0),
+                _ => 0.0,
+            };
+        assert!(tp_db <= allowed, "{name} seed {seed}: {tp_db:+.5} dBTP");
+        assert_eq!(g.clipped_samples(), 0, "{name} seed {seed}");
+    }
+}
+
+/// The largest gain, dB, of the true-peak interpolator's four phases at `f` cycles per
+/// sample: `|Σₘ tap[m]·e^(−j2πfm)|`.
+fn meter_gain_db(f: f64) -> f32 {
+    let gain = crate::ppm::TRUE_PEAK_PHASES
+        .iter()
+        .map(|phase| {
+            let (re, im) = phase
+                .iter()
+                .enumerate()
+                .fold((0.0, 0.0), |(re, im), (m, &t)| {
+                    let w = TAU * f * m as f64;
+                    (re + f64::from(t) * w.cos(), im - f64::from(t) * w.sin())
+                });
+            re.hypot(im)
+        })
+        .fold(0.0, f64::max);
+    (20.0 * gain.log10()) as f32
 }
 
 #[test]

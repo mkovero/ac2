@@ -2,7 +2,10 @@
 //! against the IEC 60268-10 burst table, the VU settling and the BS.1770 true-peak claims
 //! (acceptance), as separate tests so a failure names the contract that broke.
 
-use ac2_core::ppm::{QuasiPeak, QuasiPeakSpec, TRUE_PEAK_PHASES, TruePeak, Vu, dbtp};
+use ac2_core::ppm::{
+    QuasiPeak, QuasiPeakSpec, TRUE_PEAK_PHASES, TruePeak, Vu, dbtp, true_peak_gain_bound,
+    true_peak_periodic,
+};
 use ac2_core::protection::peak_dbfs;
 use ac2_testkit::{Comparison, DbTolerance, GoldenSet, Tolerance, assert_ok};
 
@@ -267,4 +270,41 @@ fn true_peak_sees_between_the_samples() {
         dbtp(tp)
     );
     assert_eq!(dbtp(1.0), 0.0);
+}
+
+/// A repeating signal's true peak is what the running meter reads once it has seen a whole
+/// period after the first (its history then wraps across the period's end), and the gain
+/// bound is reached by the worst sign pattern and never exceeded.
+#[test]
+fn true_peak_of_a_period_and_the_gain_bound() {
+    // A period whose largest inter-sample peak straddles the wrap.
+    let mut period: Vec<f32> = (0..1024)
+        .map(|n| (0.3 * (0.037 * n as f64).sin()) as f32)
+        .collect();
+    period[0] = 0.9;
+    period[1023] = 0.9;
+    let mut tp = TruePeak::new();
+    tp.process(&period);
+    let steady = tp.process(&period).max(tp.process(&period));
+    assert_eq!(true_peak_periodic(&period), steady);
+
+    let bound = true_peak_gain_bound();
+    assert!((bound - 2.022_827_148_437_5).abs() < 1e-12, "{bound}");
+    let worst: Vec<f32> = TRUE_PEAK_PHASES[1]
+        .iter()
+        .rev()
+        .map(|t| t.signum())
+        .collect();
+    let reached = f64::from(true_peak_periodic(&worst));
+    assert!((reached / bound - 1.0).abs() < 1e-6, "{reached} vs {bound}");
+    let noise: Vec<f32> = (0..4096u32)
+        .map(|n| {
+            if n.wrapping_mul(2_654_435_761) >> 31 == 0 {
+                1.0
+            } else {
+                -1.0
+            }
+        })
+        .collect();
+    assert!(f64::from(true_peak_periodic(&noise)) <= bound * (1.0 + 1e-6));
 }
