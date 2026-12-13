@@ -680,3 +680,88 @@ pub fn thd_db(h: [f32; 4]) -> f32 {
         f32::NAN
     }
 }
+
+/// Every time of `r`: a level whose times all read "can't tell" gives no verdict.
+fn times(r: &DynamicsRow) -> [DynamicsTime; 6] {
+    [
+        r.attack_tau,
+        r.attack_2db,
+        r.settle_0_5db,
+        r.release_tau,
+        r.recovery_2db,
+        r.recovery_0_5db,
+    ]
+}
+
+fn levels_text(levels: &[f64]) -> String {
+    let l: Vec<String> = levels.iter().map(|v| fixed(*v, 1)).collect();
+    format!("{} dBFS", l.join(", "))
+}
+
+/// One input's verdict, from its rows alone (`rows[k]` is step `k` of `steps`): whether the
+/// device reduced gain, from which level, and the largest gain reduction it reached. A level
+/// counts as reducing gain when any of its steps has an attack; levels whose every time reads
+/// "can't tell" are named apart and draw no verdict.
+pub fn verdict(rows: &[DynamicsRow], steps: &[ac2_proto::model::DynamicsStep]) -> String {
+    let mut levels: Vec<f64> = steps.iter().map(|s| s.level.0).collect();
+    levels.sort_by(f64::total_cmp);
+    levels.dedup();
+    let at = |l: f64| {
+        rows.iter()
+            .zip(steps)
+            .filter(move |(_, s)| s.level.0 == l)
+            .map(|(r, _)| r)
+    };
+    let cant_tell: Vec<f64> = levels
+        .iter()
+        .copied()
+        .filter(|l| at(*l).flat_map(times).all(|t| t == DynamicsTime::CantTell))
+        .collect();
+    let told: Vec<f64> = levels
+        .iter()
+        .copied()
+        .filter(|l| !cant_tell.contains(l))
+        .collect();
+    let gr: Vec<f64> = told
+        .iter()
+        .copied()
+        .filter(|l| at(*l).any(|r| r.attack_tau != DynamicsTime::NoGainReduction))
+        .collect();
+    let head = if gr.is_empty() {
+        match (told.is_empty(), cant_tell.is_empty()) {
+            (_, true) => format!("{NO_GR} at any level"),
+            (true, false) => String::new(),
+            (false, false) => format!("{NO_GR} at {}", levels_text(&told)),
+        }
+    } else {
+        let largest = |f: fn(&DynamicsRow) -> Option<f64>| {
+            gr.iter()
+                .flat_map(|l| at(*l).filter_map(f).map(move |g| (g, *l)))
+                .max_by(|a, b| a.0.total_cmp(&b.0))
+        };
+        let (g, l, how) = match largest(|r| r.gr_settled.map(|g| g.0)) {
+            Some((g, l)) => (g, l, "settled"),
+            None => {
+                let (g, l) = largest(|r| Some(r.gr_end.0)).unwrap_or((0.0, gr[0]));
+                (g, l, "at burst end")
+            }
+        };
+        let which = if told.ends_with(&gr) {
+            format!("from {} dBFS up", fixed(gr[0], 1))
+        } else {
+            format!("at {}", levels_text(&gr))
+        };
+        format!(
+            "gain reduction {which}: {} dB at {} dBFS ({how})",
+            fixed(g, 1),
+            fixed(l, 1)
+        )
+    };
+    if cant_tell.is_empty() {
+        head
+    } else if head.is_empty() {
+        format!("{CANT_TELL} at {}", levels_text(&cant_tell))
+    } else {
+        format!("{head}; {CANT_TELL} at {}", levels_text(&cant_tell))
+    }
+}

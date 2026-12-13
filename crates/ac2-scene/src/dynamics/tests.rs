@@ -614,3 +614,89 @@ pub(crate) fn naked_case(stage: bool, view: Option<DynamicsView>) -> crate::prim
     );
     s.scene
 }
+
+/// One input's rows of a run of [`LEVELS`] × [`LENGTHS`]: GR at the levels `gr` reads, else none.
+fn verdict_of(gr: impl Fn(f64) -> Option<DynamicsRow>) -> String {
+    let t = table(|_, s| {
+        gr(s.level.0).unwrap_or_else(|| {
+            let mut r = row(0, s);
+            r.gr_end = Db(0.0);
+            r.gr_settled = Some(Db(0.0));
+            r.attack_tau = DynamicsTime::NoGainReduction;
+            r
+        })
+    });
+    verdict(&t.inputs[0].rows, &t.info.steps)
+}
+
+fn with_gr(level: f64, settled: Option<f64>) -> DynamicsRow {
+    let mut r = row(0, &ac2_proto::samples::dynamics_data().info.steps[0]);
+    r.attack_tau = secs(0.002);
+    r.gr_end = Db(level + 20.0);
+    r.gr_settled = settled.map(Db);
+    r
+}
+
+#[test]
+fn verdict_says_no_gain_reduction_at_any_level() {
+    assert_eq!(verdict_of(|_| None), "no gain reduction at any level");
+}
+
+#[test]
+fn verdict_names_the_lowest_level_with_gain_reduction_and_the_largest_settled() {
+    let v = verdict_of(|l| (l > -20.0).then(|| with_gr(l, Some(l + 21.0))));
+    assert_eq!(
+        v,
+        "gain reduction from \u{2212}14.0 dBFS up: 13.0 dB at \u{2212}8.0 dBFS (settled)"
+    );
+}
+
+#[test]
+fn verdict_lists_levels_that_are_not_a_top_range() {
+    let v = verdict_of(|l| (l != -14.0).then(|| with_gr(l, Some(l + 21.0))));
+    assert_eq!(
+        v,
+        "gain reduction at \u{2212}20.0, \u{2212}8.0 dBFS: 13.0 dB at \u{2212}8.0 dBFS (settled)"
+    );
+}
+
+#[test]
+fn verdict_falls_back_to_burst_end_when_nothing_settled() {
+    let v = verdict_of(|l| (l == -8.0).then(|| with_gr(l, None)));
+    assert_eq!(
+        v,
+        "gain reduction from \u{2212}8.0 dBFS up: 12.0 dB at \u{2212}8.0 dBFS (at burst end)"
+    );
+}
+
+#[test]
+fn verdict_names_a_level_it_cannot_tell_apart() {
+    let blind = |l: f64| {
+        let mut r = with_gr(l, Some(5.0));
+        r.attack_tau = DynamicsTime::CantTell;
+        r.attack_2db = DynamicsTime::CantTell;
+        r.settle_0_5db = DynamicsTime::CantTell;
+        r.release_tau = DynamicsTime::CantTell;
+        r.recovery_2db = DynamicsTime::CantTell;
+        r.recovery_0_5db = DynamicsTime::CantTell;
+        r
+    };
+    let v = verdict_of(|l| {
+        if l == -8.0 {
+            Some(blind(l))
+        } else if l == -14.0 {
+            Some(with_gr(l, Some(3.0)))
+        } else {
+            None
+        }
+    });
+    assert_eq!(
+        v,
+        "gain reduction from \u{2212}14.0 dBFS up: 3.0 dB at \u{2212}14.0 dBFS (settled); \
+         can't tell at \u{2212}8.0 dBFS"
+    );
+    assert_eq!(
+        verdict_of(|l| (l == -8.0).then(|| blind(l))),
+        "no gain reduction at \u{2212}20.0, \u{2212}14.0 dBFS; can't tell at \u{2212}8.0 dBFS"
+    );
+}
