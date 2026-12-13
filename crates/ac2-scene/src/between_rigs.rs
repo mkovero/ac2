@@ -21,14 +21,7 @@ pub fn name_of(r: &RemoteState, rig: RigId) -> String {
         .map_or_else(|| rig.to_string(), |x| x.name.clone())
 }
 
-/// The name of remote input `i`'s rig: as it answers, else as the stream keeps it (it is
-/// named while unreachable too).
-pub fn rig_name(r: &RemoteState, i: &RemoteInput) -> String {
-    r.rigs
-        .iter()
-        .find(|x| x.rig == i.rig)
-        .map_or_else(|| i.rig_name.clone(), |x| x.name.clone())
-}
+pub use ac2_proto::model::rig_name;
 
 /// A relation with no verdict yet.
 pub const MEASURING: &str = "measuring clocks…";

@@ -168,6 +168,26 @@ pub struct SourceCurve {
     pub gain_db: Vec<f64>,
 }
 
+/// What a remote input is called: its rig's mic name, if any, then the rig and that rig's
+/// input number: `ketunkolo in 1`, `MM1 34804 · ketunkolo in 1`. Daemon and clients name it
+/// alike, so a trace the daemon names reads as the input's row does.
+pub fn remote_name(rig: &str, channel: u16, mic: Option<&str>) -> String {
+    let at = format!("{rig} in {}", u32::from(channel) + 1);
+    match mic.map(str::trim).filter(|m| !m.is_empty()) {
+        Some(m) => format!("{m} · {at}"),
+        None => at,
+    }
+}
+
+/// The name of remote input `i`'s rig: as it answers, else as the stream keeps it (it is
+/// named while unreachable too).
+pub fn rig_name(r: &RemoteState, i: &RemoteInput) -> String {
+    r.rigs
+        .iter()
+        .find(|x| x.rig == i.rig)
+        .map_or_else(|| i.rig_name.clone(), |x| x.name.clone())
+}
+
 /// Remote inputs as this rig runs them: the rigs it may take audio from, each remote rig of
 /// the stream and each remote input.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

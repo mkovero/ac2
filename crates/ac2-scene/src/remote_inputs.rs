@@ -29,15 +29,7 @@ pub const NO_OTHER_RIG: &str =
 pub const NO_STREAM_HERE: &str =
     "Open this rig's audio I/O first (Enter on this page): a remote input joins its stream.";
 
-/// What a remote input is called: its rig's mic name, if any, then the rig and that rig's
-/// input number: `ketunkolo in 1`, `MM1 34804 · ketunkolo in 1`.
-pub fn remote_name(rig: &str, channel: u16, mic: Option<&str>) -> String {
-    let at = format!("{rig} in {}", u32::from(channel) + 1);
-    match mic.map(str::trim).filter(|m| !m.is_empty()) {
-        Some(m) => format!("{m} · {at}"),
-        None => at,
-    }
-}
+pub use ac2_proto::model::remote_name;
 
 /// The stream channels measurement kind `kind` names.
 pub fn meas_channels(kind: &MeasKind) -> Vec<u16> {
