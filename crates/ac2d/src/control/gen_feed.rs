@@ -66,8 +66,9 @@ impl Control {
         }
     }
 
-    /// Tells every transfer job generator `key` changed level: new sound, as a start is.
-    pub(super) fn stimulus_level(&self, key: GenKey) {
+    /// Tells every transfer job generator `key` changed (level or outputs): new sound, as a
+    /// start is.
+    pub(super) fn stimulus_changed(&self, key: GenKey) {
         let _ = key;
         for j in self.transfer_jobs() {
             j.send(JobCmd::Stimulus);

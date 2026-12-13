@@ -395,7 +395,7 @@ impl Control {
                 // The source in place keeps its fire; only its gate moves. A fire per level
                 // step would fill the fire ring under a dragged level.
                 rt.gen_handle.refresh(slot, deadline);
-                self.stimulus_level(key);
+                self.stimulus_changed(key);
             }
         }
         Ok(())
