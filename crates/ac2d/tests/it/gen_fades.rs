@@ -510,6 +510,28 @@ fn an_arm_that_cut_a_detection_is_taken_after_its_fade() {
     shutdown_driving(r.h, Some(r.d));
 }
 
+/// An arm waiting on outputs 2 and 3, only 3 still fading, keeps output 2 for itself: a
+/// later arm naming output 2 waits behind it and is refused once the first is taken.
+#[test]
+fn a_later_arm_waits_behind_a_waiting_arms_free_output() {
+    let mut r = start("fades-behind");
+    let tok = r.c.acquire();
+    let a = with_stim(&mut r.c, "A", sine(1000.0, &[2]));
+    let b = with_stim(&mut r.c, "B", sine(250.0, &[1, 2]));
+    let c = with_stim(&mut r.c, "C", sine(500.0, &[1]));
+    play(&mut r.c, tok, a);
+    run(&mut r.d, 0.1);
+    stop(&mut r.c, a);
+    let first = send_cmd(&mut r.c, arm(tok, b));
+    let later = send_cmd(&mut r.c, arm(tok, c));
+    assert!(r.c.recv(Duration::from_millis(20)).is_none(), "both wait");
+    let one = reply_driving(&r.c, &mut r.d, first);
+    assert!(one.result.is_ok(), "{:?}", one.result);
+    let two = reply_driving(&r.c, &mut r.d, later);
+    owned_by(&two.result.unwrap_err(), 1, b);
+    shutdown_driving(r.h, Some(r.d));
+}
+
 /// Two arms waiting on one output: once the fade has ended the first is taken and the
 /// second refused, the output now the first one's.
 #[test]

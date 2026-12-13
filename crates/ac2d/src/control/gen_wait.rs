@@ -12,7 +12,7 @@
 //! slots are never cut.
 use std::time::{Duration, Instant};
 
-use ac2_audio::FADE_SECONDS;
+use ac2_audio::{FADE_SECONDS, Slot};
 use ac2_proto::model::{ArmWhat, GenKey};
 use ac2_proto::units::{LeaseToken, Rev};
 use ac2_proto::{ProtoError, ReplyBody};
@@ -294,6 +294,37 @@ impl Control {
         }
         let l = self.pending.load.take().expect("checked above");
         self.file_done_now(l.token, l.done);
+    }
+
+    /// `Some` (output, the generator whose fade it waits for) when one of `outputs` is named
+    /// by an arm already waiting, of another generator than the one on `own`: the output is
+    /// that arm's once the fade ends, so a later claimant waits behind it or is refused.
+    pub(super) fn waited_on(&self, outputs: &[u16], own: Option<Slot>) -> Option<(u16, GenKey)> {
+        let me = own.and_then(|s| {
+            self.generator
+                .voices
+                .iter()
+                .find(|v| v.slot == s)
+                .map(|v| v.key)
+                .or_else(|| self.out.slots.get(&s).map(|o| o.key))
+        });
+        self.pending
+            .arms
+            .iter()
+            .filter(|a| Some(a.key) != me)
+            .find_map(|a| {
+                let output = *outputs.iter().find(|x| a.outputs.contains(x))?;
+                let its = self
+                    .generator
+                    .voice(a.key)
+                    .map(|v| v.slot)
+                    .or_else(|| self.left_slot_of(a.key));
+                let owner = match self.left_fade(&a.outputs, its) {
+                    Ok(Some((_, k))) => k,
+                    _ => a.key,
+                };
+                Some((output, owner))
+            })
     }
 
     /// When the loop must look at the fades next: while an arm or a load waits.

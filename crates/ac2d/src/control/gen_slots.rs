@@ -169,9 +169,22 @@ impl Control {
 
     /// Refused when one of `outputs` is played by another generator than the one on
     /// `own`; `Some` (output, the generator that left it) when one only still fades out of
-    /// another slot: that claim ends by itself once the fade has. An output `own` routes
-    /// never fades against it.
+    /// another slot, or is named by an arm waiting for a fade ([`Self::waited_on`]): that
+    /// claim ends by itself once the fade has. An output `own` routes never fades against
+    /// it.
     pub(super) fn claim_block(
+        &self,
+        outputs: &[u16],
+        own: Option<Slot>,
+    ) -> Result<Option<(u16, GenKey)>, ProtoError> {
+        Ok(self
+            .left_fade(outputs, own)?
+            .or_else(|| self.waited_on(outputs, own)))
+    }
+
+    /// [`Self::claim_block`] without the arms waiting: what plays on `outputs` or still
+    /// fades out of them.
+    pub(super) fn left_fade(
         &self,
         outputs: &[u16],
         own: Option<Slot>,
