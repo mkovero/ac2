@@ -680,8 +680,9 @@ fn a_rig_is_refused_stage_bins() {
 
 /// One network key holds at most [`MAX_PEERS_PER_KEY`] data connections. While all of
 /// them are live a new one is refused and the held ones keep their subscriptions, however
-/// often it asks; once one has gone [`QUIET_AFTER`] quiet, a new one takes its place,
-/// never another key's.
+/// often it asks, and it is told why once per refusal (again only after it was admitted
+/// and refused anew), in a set of bounded size; once one has gone [`QUIET_AFTER`] quiet, a
+/// new one takes its place, never another key's.
 #[test]
 fn a_key_holds_a_bounded_number_of_data_connections() {
     let mut r = Rig::new();
@@ -780,6 +781,55 @@ fn a_key_holds_a_bounded_number_of_data_connections() {
     }
     assert_eq!(told(&d), [], "a retry loop is not answered with a loop");
     assert_eq!(r.peers.told.len(), 1);
+    // One held connection goes quiet: the ninth's next statement takes its place.
+    let quiet = held_rids[3].clone();
+    let p = r.peers.map.get_mut(quiet.as_slice()).unwrap();
+    p.heard = Instant::now().checked_sub(QUIET_AFTER).unwrap();
+    up(
+        &d,
+        DataUp::Window {
+            bytes: DATA_WINDOW_DEFAULT,
+        },
+    );
+    r.pump_until(|r| !r.peers.map.contains_key(quiet.as_slice()));
+    held.push(d);
+    assert_eq!(of(&r, &phone), MAX_PEERS_PER_KEY);
+    assert_eq!(of(&r, &other), 1, "another key's connection stays");
+    assert_eq!(r.peers.len(), MAX_PEERS_PER_KEY + 1);
+    for rid in held_rids.iter().filter(|r| **r != quiet) {
+        assert!(r.peers.map.contains_key(rid.as_slice()));
+    }
+    assert_eq!(r.peers.told.len(), 0, "admitted: its refusal is over");
+
+    // Admitted and then gone (here dropped as a stalled one is), it is refused anew while
+    // the key's eight are live again, and told anew, once.
+    let ninth = r
+        .peers
+        .map
+        .iter()
+        .find(|(rid, p)| p.key == Some(phone.key) && !held_rids.contains(rid))
+        .map(|(rid, _)| rid.clone())
+        .unwrap();
+    r.peers.drop_peer(&ninth, &r.interest, "a test");
+    let tenth = r.dealer(DATA_WINDOW_DEFAULT);
+    assert_eq!(of(&r, &phone), MAX_PEERS_PER_KEY);
+    for _ in 0..5 {
+        up(
+            &held[MAX_PEERS_PER_KEY],
+            DataUp::Window {
+                bytes: DATA_WINDOW_DEFAULT,
+            },
+        );
+    }
+    let end = Instant::now() + Duration::from_millis(300);
+    while Instant::now() < end {
+        r.pump();
+    }
+    assert!(!r.peers.map.contains_key(ninth.as_slice()), "refused");
+    assert_eq!(told(&held[MAX_PEERS_PER_KEY]), [refused]);
+    assert_eq!(r.peers.told.len(), 1);
+    held.push(tenth);
+
     // Refused connections past the bound: the oldest are forgotten, the set stays bounded.
     let many: Vec<Socket> = (0..crate::refusals::TOLD_CAP + 4)
         .map(|_| {
@@ -805,23 +855,4 @@ fn a_key_holds_a_bounded_number_of_data_connections() {
     }
     drop(many);
     assert_eq!(of(&r, &phone), MAX_PEERS_PER_KEY);
-
-    // One held connection goes quiet: the ninth's next statement takes its place.
-    let quiet = held_rids[3].clone();
-    let p = r.peers.map.get_mut(quiet.as_slice()).unwrap();
-    p.heard = Instant::now().checked_sub(QUIET_AFTER).unwrap();
-    up(
-        &d,
-        DataUp::Window {
-            bytes: DATA_WINDOW_DEFAULT,
-        },
-    );
-    r.pump_until(|r| !r.peers.map.contains_key(quiet.as_slice()));
-    held.push(d);
-    assert_eq!(of(&r, &phone), MAX_PEERS_PER_KEY);
-    assert_eq!(of(&r, &other), 1, "another key's connection stays");
-    assert_eq!(r.peers.len(), MAX_PEERS_PER_KEY + 1);
-    for rid in held_rids.iter().filter(|r| **r != quiet) {
-        assert!(r.peers.map.contains_key(rid.as_slice()));
-    }
 }

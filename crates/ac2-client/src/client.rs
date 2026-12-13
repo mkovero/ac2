@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ac2_proto::model::{ClientRole, State};
+use ac2_proto::model::ClientRole;
 use ac2_proto::units::{ClientId, RequestId};
 use ac2_proto::{
     Command, ErrorCode, ErrorDetail, GridDef, GridId, ProtoError, Reply, ReplyBody, Request,
@@ -686,62 +686,6 @@ impl Client {
         self.inner.view.clone()
     }
 
-    /// Resolves once no keepalive has arrived for [`ClientConfig::dead_after`] (counted from
-    /// the connect until the first one), with the length of the silence. The transport may
-    /// still look connected: a peer that vanished without closing leaves the TCP connection
-    /// half-open until the kernel's probes give up, and a subscription never sends, so a
-    /// caller that wants to be sure drops this client and connects anew.
-    pub async fn await_dead(&self) -> Duration {
-        let dead_after = self.inner.dead_after;
-        let mut rx = self.watch();
-        loop {
-            let silent = rx.borrow_and_update().silent_for(Instant::now());
-            if silent >= dead_after {
-                return silent;
-            }
-            tokio::select! {
-                changed = rx.changed() => {
-                    if changed.is_err() {
-                        // The sync task is gone: nothing will ever arrive.
-                        return silent;
-                    }
-                }
-                () = tokio::time::sleep(dead_after - silent) => {}
-            }
-        }
-    }
-
-    /// Waits until the mirror is synced, at most `timeout`.
-    pub async fn wait_synced(&self, timeout: Duration) -> Result<Arc<State>, ClientError> {
-        let mut rx = self.watch();
-        let fut = async {
-            loop {
-                let v = rx.borrow_and_update().clone();
-                if let (true, Some(s)) = (v.synced(), v.state.clone()) {
-                    return Ok(s);
-                }
-                if rx.changed().await.is_err() {
-                    return Err(ClientError::Closed);
-                }
-            }
-        };
-        // A refused sync connection is sent no event: that, not a slow daemon, is why.
-        tokio::time::timeout(timeout, fut).await.map_err(|_| {
-            self.data_refused().map_or(
-                ClientError::Timeout {
-                    op: "state sync",
-                    attempts: 1,
-                },
-                Into::into,
-            )
-        })?
-    }
-
-    /// The rig said it turned its network off and was not heard from since (network only).
-    pub fn network_turned_off(&self) -> bool {
-        self.inner.core.io.network_off()
-    }
-
     /// Ctrl and data messages dropped as malformed by the I/O thread so far.
     pub fn malformed_ctrl(&self) -> u64 {
         self.inner.core.io.malformed.load(Ordering::Relaxed)
@@ -982,11 +926,11 @@ mod retry_tests;
 #[cfg(all(test, unix))]
 #[allow(clippy::unwrap_used)]
 mod grid_tests;
+mod link;
 mod patience;
 /// Waiting for a file operation against a ROUTER the test answers by hand and a view the
 /// test drives: keepalives that come, stop, or come from a restarted daemon.
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod patience_tests;
-mod refused;
 mod sync;
