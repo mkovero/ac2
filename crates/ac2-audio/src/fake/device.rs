@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -16,7 +17,8 @@ use super::config::{FakeConfig, FakeConfigError, FakeDrive, FakeEndpoints, Pace}
 use super::outage::{Outage, OutageKind};
 use super::sim::{FakeDriver, Sim};
 use super::{
-    FAKE_DEVICE_ID, FAKE_INPUT_ID, FAKE_OUTPUT_ID, FAKE_SPARE_INPUTS, FAKE_SPLIT_NAME as SPLIT_NAME,
+    FAKE_DEVICE_ID, FAKE_INPUT_ID, FAKE_OUTPUT_ID, FAKE_SECOND_OUTPUT_ID, FAKE_SPARE_INPUTS,
+    FAKE_SPLIT_NAME as SPLIT_NAME,
 };
 
 /// The simulated device. Cloning shares the parked manual driver slot, the device's
@@ -37,6 +39,11 @@ pub struct FakeBackend {
 #[derive(Debug, Default)]
 struct Graph {
     on: AtomicBool,
+    /// [`FAKE_SECOND_OUTPUT_ID`] is listed and opens ([`FakeBackend::second_output`]).
+    second_output: AtomicBool,
+    /// Ports outside the stream that do not exist now: a link to one cannot be made, as a
+    /// JACK client not yet started has no ports ([`FakeBackend::port_absent`]).
+    absent: Mutex<BTreeSet<String>>,
     /// The latest stream's output count, links and book.
     now: Mutex<GraphNow>,
 }
@@ -54,11 +61,12 @@ fn playback_port(k: u16) -> String {
 }
 
 impl GraphNow {
-    fn seen(&self) -> Vec<crate::patch::Seen> {
+    /// Every output's links; a playback port in `absent` is no port.
+    fn seen(&self, absent: &BTreeSet<String>) -> Vec<crate::patch::Seen> {
         (0..self.outputs)
             .map(|k| crate::patch::Seen {
                 output: k,
-                own_port: Some(playback_port(k)),
+                own_port: Some(playback_port(k)).filter(|p| !absent.contains(p)),
                 linked: self.links.get(&k).cloned().unwrap_or_default(),
             })
             .collect()
@@ -83,8 +91,9 @@ impl GraphNow {
 
 impl GraphPatch for Graph {
     fn sync(&self, enabled: &[u16]) -> Result<Vec<OutputLinks>, AudioError> {
+        let absent = locked(&self.absent).clone();
         let mut g = locked(&self.now);
-        let seen = g.seen();
+        let seen = g.seen(&absent);
         g.book.observe(&seen);
         let plan = g.book.plan(enabled, &seen);
         for (k, p) in &plan.disconnect {
@@ -94,23 +103,28 @@ impl GraphPatch for Graph {
             g.link(*k, p);
         }
         g.book.done(enabled, &plan, &[]);
-        let seen = g.seen();
+        let seen = g.seen(&absent);
         Ok(g.book.links(&seen))
     }
 
     fn output_links(&self) -> Result<Vec<OutputLinks>, AudioError> {
+        let absent = locked(&self.absent).clone();
         let mut g = locked(&self.now);
-        let seen = g.seen();
+        let seen = g.seen(&absent);
         g.book.observe(&seen);
         Ok(g.book.links(&seen))
     }
 
     fn link_outputs(&self, links: &[(u16, Vec<String>)]) -> Relinked {
+        let absent = locked(&self.absent).clone();
         let mut g = locked(&self.now);
         let mut done = Relinked::default();
         for (k, ports) in links {
             for p in ports {
-                if g.link(*k, p) {
+                if absent.contains(p) {
+                    done.problems
+                        .push(format!("fake:out_{} → {p}: no such port", k + 1));
+                } else if g.link(*k, p) {
                     done.made.push((*k, p.clone()));
                 }
             }
@@ -179,6 +193,27 @@ impl FakeBackend {
             .filter(|(k, l)| l.contains(&playback_port(**k)))
             .map(|(k, _)| *k)
             .collect()
+    }
+
+    /// [`FAKE_SECOND_OUTPUT_ID`] is listed as a playback device from now on, and a stream
+    /// naming it as its output device opens on it.
+    pub fn second_output(&self) {
+        self.graph.second_output.store(true, Ordering::Release);
+    }
+
+    /// Port `port` (outside the stream, or a playback port `fake:playback_k`) is gone
+    /// (`true`), its links with it, or back (`false`), linked to nothing: while gone, a link
+    /// to it cannot be made, and a playback port gone reads as no port.
+    pub fn port_absent(&self, port: &str, absent: bool) {
+        let mut a = locked(&self.graph.absent);
+        if absent {
+            a.insert(port.to_owned());
+            for l in locked(&self.graph.now).links.values_mut() {
+                l.retain(|p| p != port);
+            }
+        } else {
+            a.remove(port);
+        }
     }
 
     /// Someone outside ac2 links output `output` of the latest stream to `port`, as with
@@ -263,6 +298,12 @@ impl FakeBackend {
         self.parked.lock().ok().and_then(|mut slot| slot.take())
     }
 
+    /// `device` is the second playback device, listed now.
+    fn second_output_named(&self, device: &DeviceSelector) -> bool {
+        self.graph.second_output.load(Ordering::Acquire)
+            && matches!(device, DeviceSelector::Id(id) if id.0 == FAKE_SECOND_OUTPUT_ID)
+    }
+
     /// Opens a stream and returns its driver, regardless of [`FakeConfig::drive`].
     pub fn open_manual(
         &self,
@@ -281,6 +322,7 @@ impl FakeBackend {
             if used
                 && let DeviceSelector::Id(id) = selector
                 && id.0 != c.endpoints.id(direction)
+                && !(direction == Direction::Output && self.second_output_named(selector))
             {
                 return Err(AudioError::DeviceNotFound {
                     direction,
@@ -320,7 +362,14 @@ impl FakeBackend {
         let negotiated = Negotiated {
             backend: BackendKind::Fake,
             input_device: DeviceId(c.endpoints.id(Direction::Input).into()),
-            output_device: DeviceId(c.endpoints.id(Direction::Output).into()),
+            output_device: DeviceId(
+                if self.second_output_named(&request.output_device) {
+                    FAKE_SECOND_OUTPUT_ID
+                } else {
+                    c.endpoints.id(Direction::Output)
+                }
+                .into(),
+            ),
             sample_rate: c.sample_rate,
             input_channels: request.input_map.len() as u16,
             device_input_channels: c.inputs,
@@ -443,7 +492,7 @@ impl Backend for FakeBackend {
             clock_sources: Vec::new(),
             notes: Vec::new(),
         };
-        Ok(match c.endpoints {
+        let mut list = match c.endpoints {
             FakeEndpoints::Duplex => vec![device(
                 FAKE_DEVICE_ID,
                 "simulated duplex device",
@@ -467,7 +516,17 @@ impl Backend for FakeBackend {
                     ClockRelation::Unknown,
                 ),
             ],
-        })
+        };
+        if self.graph.second_output.load(Ordering::Acquire) {
+            list.push(device(
+                FAKE_SECOND_OUTPUT_ID,
+                "simulated second playback device",
+                None,
+                (c.outputs > 0).then(|| dir(c.outputs, &c.output_names, 0)),
+                ClockRelation::Unknown,
+            ));
+        }
+        Ok(list)
     }
 
     fn open(&self, request: DuplexRequest) -> Result<DuplexStream, AudioError> {

@@ -35,6 +35,10 @@ pub const FAKE_INPUT_ID: &str = "fake:in";
 pub const FAKE_SPLIT_NAME: &str = "simulated interface";
 /// Playback device id of [`FakeEndpoints::Split`].
 pub const FAKE_OUTPUT_ID: &str = "fake:out";
+/// A second playback device, listed and opened only after
+/// [`FakeBackend::second_output`]: another device whose outputs are other ports, as a rig
+/// switching between interfaces has.
+pub const FAKE_SECOND_OUTPUT_ID: &str = "fake:out-2";
 /// Spare inputs the fake opens, as JACK does: they capture silence, since nothing can be
 /// routed into a simulation.
 pub const FAKE_SPARE_INPUTS: u16 = 8;

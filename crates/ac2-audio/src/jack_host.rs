@@ -628,7 +628,10 @@ impl JackPatch {
 
     /// What each of our output ports is linked to now. One of our own ports not found means
     /// the server is going (or gone): an error, never "linked to nothing", so a reading taken
-    /// while the server dies does not stand in for the links the operator had.
+    /// while the server dies does not stand in for the links the operator had. Each
+    /// physical playback port is looked up now, not taken from the listing at open: one
+    /// that vanished mid-stream (its device unplugged) reads as no port, never as our link
+    /// removed by hand.
     fn seen(&self, c: &jack::Client) -> Result<Vec<Seen>, AudioError> {
         self.ours
             .iter()
@@ -639,7 +642,11 @@ impl JackPatch {
                 })?;
                 Ok(Seen {
                     output: k as u16,
-                    own_port: self.playback.get(k).cloned(),
+                    own_port: self
+                        .playback
+                        .get(k)
+                        .filter(|p| c.port_by_name(p).is_some())
+                        .cloned(),
                     linked: port.get_connections(),
                 })
             })
