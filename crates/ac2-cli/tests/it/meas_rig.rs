@@ -151,32 +151,13 @@ async fn a_live_measurement_keeps_the_stimulus_given() {
     let m = ok(&ep, &["meas", "set", "main", "--no-stim"]).await;
     assert_eq!(m["config"]["stimulus"], Value::Null, "{m}");
 
-    let (code, e) = ac2(
-        &ep,
-        &[
-            "meas",
-            "new",
-            "sweep",
-            "--name",
-            "sw",
-            "--ref",
-            "1",
-            "--meas",
-            "2",
-            "--out",
-            "1",
-            "--level",
-            "-40dbfs",
-            "--stim",
-            "pink",
-            "--stim-level",
-            "-30dbfs",
-            "--stim-out",
-            "1",
-        ],
-    )
-    .await;
-    assert_eq!(code, 1, "{e}");
-    assert_eq!(e["error"]["code"], "usage", "{e}");
+    // A sweep plays its own stimulus: it has no `--stim` to give.
+    use clap::Parser as _;
+    let e = ac2_cli::Cli::try_parse_from([
+        "ac2", "meas", "new", "sweep", "--name", "sw", "--ref", "1", "--meas", "2", "--out", "1",
+        "--level", "-40dbfs", "--stim", "pink",
+    ])
+    .expect_err("refused");
+    assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument, "{e}");
     h.shutdown();
 }

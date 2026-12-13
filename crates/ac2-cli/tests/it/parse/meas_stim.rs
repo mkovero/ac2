@@ -28,16 +28,16 @@ fn a_stimulus_takes_a_level_and_outputs() {
         "1,2",
     ]);
     let Cmd::Meas {
-        cmd: MeasCmd::New(n),
+        cmd: MeasCmd::New(MeasNewCmd::Tf(n)),
     } = c.cmd
     else {
         panic!("{:?}", c.cmd)
     };
-    assert_eq!(n.stim.stim, Some(StimSignalArg::Sine));
-    assert_eq!(n.stim.stim_freq, Some(Freq(Hz(1000.0))));
-    assert_eq!(n.stim.stim_level, Some(LevelDbfs(Dbfs(-30.0))));
-    assert_eq!(n.stim.stim_out, Some(Channels(vec![0, 1])));
-    assert!(!n.stim.stim_as_typed);
+    assert_eq!(n.live.stim.stim, Some(StimSignalArg::Sine));
+    assert_eq!(n.live.stim.stim_freq, Some(Freq(Hz(1000.0))));
+    assert_eq!(n.live.stim.stim_level, Some(LevelDbfs(Dbfs(-30.0))));
+    assert_eq!(n.live.stim.stim_out, Some(Channels(vec![0, 1])));
+    assert!(!n.live.stim.stim_as_typed);
 
     let tf = [
         "meas", "new", "tf", "--ref", "1", "--meas", "2", "--name", "x",

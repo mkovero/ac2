@@ -29,19 +29,16 @@ pub(crate) async fn meas(cli: &Cli, cmd: &MeasCmd, out: &mut Out<'_>) -> Result<
     let c = connect(cli, matches!(cmd, MeasCmd::Harmonics { .. })).await?;
     match cmd {
         MeasCmd::New(n) => {
-            let named = [&n.reference, &n.input].into_iter().flatten();
-            let remote = super::inputs::any_remote(
-                named.chain(n.measurement.iter().flat_map(|m| m.0.iter())),
-            );
-            let st = super::inputs::state_if(&c, remote || n.start).await?;
+            let remote = super::inputs::any_remote(n.inputs());
+            let st = super::inputs::state_if(&c, remote || n.start()).await?;
             let config = meas_config(n, st.as_ref())?;
             if let Some(open) = st.as_ref().and_then(|s| s.stream.open.as_ref())
-                && n.start
+                && n.start()
             {
                 uncaptured(&config.kind, &open.config.input_channels)?;
             }
             let mut m = meas_call(&c, Command::MeasCreate { config }).await?;
-            if n.start {
+            if n.start() {
                 match meas_call(&c, Command::MeasStart { meas: m.id }).await {
                     Ok(started) => m = started,
                     Err(e) => {
