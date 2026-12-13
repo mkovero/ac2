@@ -68,8 +68,11 @@ pub(super) struct GateBasis {
 /// Whether `rel` runs a cross-rig transfer function placed by `anchor`.
 pub(super) fn runs(rel: &PeerRelation, anchor: Option<Anchor>) -> bool {
     match rel {
-        // A stated shared clock places by count as agreement does: the same placement.
-        PeerRelation::Agree | PeerRelation::SharedClock => anchor == Some(Anchor::SystemTime),
+        PeerRelation::Agree => anchor == Some(Anchor::SystemTime),
+        // One clock keeps the samples' spacing whatever placed the first of them: on
+        // arrival the pair is off by a constant the link put there, which a delay found
+        // across the rigs carries, and which no average smears.
+        PeerRelation::SharedClock => anchor.is_some(),
         PeerRelation::Tracked => true,
         _ => false,
     }

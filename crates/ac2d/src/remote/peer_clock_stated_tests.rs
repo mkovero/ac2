@@ -91,12 +91,9 @@ fn a_stated_pair_still_shows_facts() {
     );
     e.streaming_for = Some(Duration::from_secs(61));
     e.capture_stamps = false;
-    assert_eq!(
-        judge(&e),
-        PeerRelation::CantTell {
-            reason: CantTellReason::NoCaptureStamps
-        }
-    );
+    // No capture stamps: nothing to place by capture time, and nothing a stated pair waits
+    // for.
+    assert_eq!(judge(&e), PeerRelation::SharedClock);
     let mut e = ev(&a, &b, Some(0.0), 61);
     e.theirs.1 = None;
     e.stated = true;

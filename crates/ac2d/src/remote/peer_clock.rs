@@ -300,12 +300,8 @@ pub(crate) fn judge(e: &Evidence<'_>) -> PeerRelation {
     // One word clock runs both interfaces: every figure below measures how two clocks
     // differ, and two of one clock differ only by the noise of the stamps and system clocks
     // read through, so none of them can tell anything true of the pair. What stays is what
-    // is no measurement: another nominal rate (above), nothing to join (above), and
-    // capture times a placement on system time needs.
+    // is no measurement: another nominal rate (above) and nothing to join (above).
     if e.stated {
-        if !e.capture_stamps {
-            return cant(CantTellReason::NoCaptureStamps);
-        }
         return PeerRelation::SharedClock;
     }
     for (rig, c) in [(e.ours.0, e.ours.1), (e.theirs.0, theirs)] {

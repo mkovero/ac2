@@ -111,6 +111,19 @@ fn until(c: &mut Client, what: &str, mut pred: impl FnMut(&RemoteRig) -> bool) -
     }
 }
 
+/// Waits for the transfer function across the rigs to average.
+fn runs(c: &mut Client, meas: ac2_proto::units::MeasId) {
+    let t0 = Instant::now();
+    loop {
+        let x = remote(c).transfers.into_iter().find(|x| x.meas == meas);
+        if x.as_ref().is_some_and(|x| x.state == CrossTfState::Running) {
+            return;
+        }
+        assert!(t0.elapsed() < T, "transfer across: {x:#?}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
 fn state(p: &mut Pair, shared: bool) {
     p.ca.ok(Command::RigSharedClock {
         rig_id: p.b_id,
@@ -142,18 +155,7 @@ fn slow_a_stated_shared_clock_is_neither_measured_nor_gated() {
         r.clock.relation == PeerRelation::SharedClock
     });
     assert_eq!(r.clock.tracking, None);
-    let t0 = Instant::now();
-    loop {
-        let x = remote(&mut p.ca)
-            .transfers
-            .into_iter()
-            .find(|x| x.meas == m.id);
-        if x.as_ref().is_some_and(|x| x.state == CrossTfState::Running) {
-            break;
-        }
-        assert!(t0.elapsed() < T, "transfer across: {x:#?}");
-        std::thread::sleep(Duration::from_millis(200));
-    }
+    runs(&mut p.ca, m.id);
     // Running before a measured relation could have agreed: nothing waited on timing.
     assert!(
         p.a0.elapsed() < Duration::from_secs(55),
@@ -183,7 +185,8 @@ fn slow_a_stated_shared_clock_is_neither_measured_nor_gated() {
 }
 
 /// A source whose system time is not synced cannot be judged: *can't tell*. Stated, the
-/// pair reads *shared clock*; taken back, *can't tell* again.
+/// pair reads *shared clock* and a transfer function across it averages; taken back,
+/// *can't tell* again.
 #[test]
 fn a_stated_shared_clock_outweighs_an_unsynced_system_clock() {
     let unsynced = SystemClock::Unsynced {
@@ -199,11 +202,23 @@ fn a_stated_shared_clock_outweighs_an_unsynced_system_clock() {
         )
     };
     until(&mut p.ca, "unsynced", unsynced_reason);
+    let m = p.ca.measurement(Command::MeasCreate {
+        config: MeasConfig {
+            kind: MeasKind::Transfer {
+                config: TransferConfig::with_inputs(0, REMOTE_BASE),
+            },
+            ..transfer("across")
+        },
+    });
+    p.ca.ok(Command::MeasStart { meas: m.id });
     state(&mut p, true);
     let r = until(&mut p.ca, "stated", |r| {
         r.clock.relation == PeerRelation::SharedClock
     });
     assert_eq!(r.clock.tracking, None);
+    // Placed on arrival, the source's system time being no reference: it averages all the
+    // same.
+    runs(&mut p.ca, m.id);
     state(&mut p, false);
     until(&mut p.ca, "unsynced again", unsynced_reason);
     p.a.shutdown();

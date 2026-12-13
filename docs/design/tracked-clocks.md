@@ -918,8 +918,9 @@ or *can't tell* of a pair that is locked by wire. The operator may state the sha
 (`rig.shared_clock`, kept on the `RigPeer`). Then the judge returns `shared_clock` before
 any timing rule: no system-clock, own-line, cross-rate, disagreement or lateness reason
 applies, no hold keeps *not locked* over it, no `Track` is sent and no servo engages, and the
-gate runs as on *agree* (inputs placed by capture time, by count from there). Facts that are
-no measurement still show: another nominal rate, nothing to join, no capture stamps.
+gate runs however the inputs were placed, by capture time or on arrival, by count from
+there: one clock keeps the samples' spacing, and a placement on arrival is off by a constant
+only. Facts that are no measurement still show: another nominal rate, nothing to join.
 
 ## 5. Audio trim (stage 2)
 
