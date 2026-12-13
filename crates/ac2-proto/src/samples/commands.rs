@@ -18,7 +18,7 @@ pub fn commands() -> Vec<Command> {
         },
         Command::StreamClose,
         Command::StreamStatus,
-        Command::GenAcquire { force: false },
+        Command::GenAcquire,
         Command::GenArm(GenArmArgs {
             lease_token: token(),
             what: ArmWhat::Adhoc { spec: spec() },

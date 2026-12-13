@@ -1,20 +1,21 @@
-//! Arming, firing and editing the generator: `gen.arm` of an ad-hoc spec or of a
+//! Arming, firing and editing the generators: `gen.arm` of an ad-hoc spec or of a
 //! measurement's generator, `gen.fire` by key, `gen.settings` of an ad-hoc spec, and a
-//! `meas.update` or `meas.delete` of the measurement whose generator is armed.
+//! `meas.update` or `meas.delete` of a measurement whose generator is armed.
 //!
-//! The daemon plays one generator: arming another fades out whatever was armed or firing,
-//! which then ends disarmed.
+//! Generators play side by side, each on its own slot and outputs: arming one stops no
+//! other. Anyone may command any of them; the lease only says who is alive.
 
-use std::time::Instant;
-
+use ac2_audio::Slot;
 use ac2_core::generator::Signal as CoreSignal;
-use ac2_proto::model::{ArmWhat, GenAction, GenKey, MeasConfig, MeasKind, Route, StimSpec};
+use ac2_proto::model::{
+    ArmWhat, GenAction, GenKey, MeasConfig, MeasKind, Route, StimSpec, SweepStatus,
+};
 use ac2_proto::units::{Dbfs, Hz, LeaseToken, MeasId, Rev};
 use ac2_proto::{ErrorCode, ErrorDetail, ProtoError, ReplyBody};
 
-use super::gen_model::Plays;
+use super::gen_model::{Plays, Voice};
 use super::generator::{at_played, not_armed};
-use super::{Control, bin_lock, lease_required};
+use super::{Control, bin_lock};
 use crate::route::Peer;
 use crate::util::{internal, invalid, perr_detail, refused};
 
@@ -160,15 +161,48 @@ impl Control {
         Ok(Plays::Live(st.clone()))
     }
 
-    /// `gen.arm`: `what` armed, silent; whatever played before fades out and ends disarmed.
+    /// The rule for runs for now, in one place: while a sweep or dynamics run plays, no
+    /// generator arms or fires; a run (`run`) arms and fires only with every other
+    /// generator than `key` stopped.
+    pub(super) fn runs_alone(&self, key: GenKey, run: bool) -> Result<(), ProtoError> {
+        if self
+            .sweep
+            .as_ref()
+            .is_some_and(|s| matches!(s.run.status, SweepStatus::Playing { .. }))
+        {
+            return Err(refused(
+                "a sweep is playing: stop it (gen.stop) or let it finish",
+            ));
+        }
+        if self.dynamics.as_ref().is_some_and(|d| d.run.active()) {
+            return Err(refused(
+                "a dynamics run is playing: stop it (gen.stop) or let it finish",
+            ));
+        }
+        if run
+            && let Some(o) = self
+                .generator
+                .voices
+                .iter()
+                .find(|v| v.key != key && (v.armed || v.firing))
+        {
+            return Err(refused(format!(
+                "a sweep or dynamics run plays alone: stop {} first",
+                self.gen_name(o.key)
+            )));
+        }
+        Ok(())
+    }
+
+    /// `gen.arm`: `what` armed, silent, on outputs it claims; nothing else changes but a
+    /// detection's burst, which it cuts.
     pub(super) fn gen_arm(
         &mut self,
         client: &Peer,
         token: LeaseToken,
         what: ArmWhat,
     ) -> Result<ReplyBody, ProtoError> {
-        self.lease_check(client, token)?;
-        self.check_no_run()?;
+        let lease = self.lease_check(client, token)?;
         if self.stream.is_none() {
             return Err(refused(
                 "no open stream to arm on: open the audio I/O first",
@@ -177,90 +211,106 @@ impl Control {
         let (key, plays) = match what {
             ArmWhat::Adhoc { spec } => {
                 self.check_spec(&spec)?;
-                let lease = self.generator.lease.ok_or_else(lease_required)?;
                 (GenKey::Adhoc { lease }, Plays::Live(spec))
             }
             ArmWhat::Meas { meas } => (GenKey::Meas { meas }, self.meas_plays(meas)?),
         };
-        self.refresh_deadline();
-        // What played before fades out on the outputs it played on, before any route
-        // moves to the new generator's.
-        self.stop_output();
-        // The stream carries every stream output: arming routes the generator (and
-        // connects the chosen outputs) without reopening it, so the stream, its jobs and
-        // every port connection stay as they are.
-        let routed = match self.stream.as_mut() {
-            Some(rt) => rt.set_routes(&plays.routes()),
-            None => Ok(()),
+        self.runs_alone(key, matches!(plays, Plays::Run { .. }))?;
+        if let Plays::Live(spec) = &plays {
+            // Armed silent, it is admitted as a fire would be: its peak within the limit.
+            let signal = self.check_spec(spec)?;
+            self.build_source(&spec.settings(), signal)?;
+        }
+        let routes = plays.routes();
+        let held = self.generator.voice(key).map(|v| v.slot);
+        self.check_claims(&routes, held)?;
+        let outputs: Vec<u16> = routes.iter().map(|r| r.output).collect();
+        let slot = match held {
+            Some(s) => s,
+            None => self
+                .pick_slot(&outputs)
+                .ok_or_else(|| refused("every generator slot is in use: stop a generator first"))?,
         };
-        if let Err(e) = routed {
-            // The old generator is already silent: it is stated disarmed, not left armed
-            // on outputs it no longer plays.
-            if self.generator.armed || self.generator.firing {
-                let mut g = self.generator.clone();
-                g.armed = false;
-                g.firing = false;
-                self.audit(&mut g, GenAction::Stop, Some(client));
-                self.commit_gen(g);
+        self.refresh_deadline(lease);
+        // The burst never shares an output with a generator: the last command wins.
+        self.cut_burst();
+        if held.is_some() {
+            // Armed again: what it played fades out before it plays anything new.
+            self.silence_slot(slot, key);
+        }
+        if let Err(e) = self.claim_slot(slot, key, &routes) {
+            if held.is_some() {
+                self.firing_lost(key);
             }
             return Err(e);
         }
         let mut g = self.generator.clone();
-        g.armed = true;
-        g.firing = false;
-        g.key = Some(key);
-        g.plays = Some(plays);
-        self.audit(&mut g, GenAction::Arm, Some(client));
+        g.voices.retain(|v| v.key != key);
+        g.voices.push(Voice {
+            key,
+            plays,
+            armed: true,
+            firing: false,
+            played: None,
+            slot,
+            fired_by: None,
+        });
+        self.audit(&mut g, GenAction::Arm, Some(client), Some(key));
         self.commit_generator(g)
     }
 
-    /// `gen.fire`: the armed live generator `key` played as it was armed.
+    /// `gen.fire`: the armed live generator `key` played as it was armed, its slot under
+    /// the caller's lease's gate.
     pub(super) fn gen_fire(
         &mut self,
         client: &Peer,
         token: LeaseToken,
         key: GenKey,
     ) -> Result<ReplyBody, ProtoError> {
-        self.lease_check(client, token)?;
-        let held = &self.generator;
-        if !held.armed || held.key() != Some(key) {
+        let lease = self.lease_check(client, token)?;
+        let Some(v) = self.generator.voice(key).filter(|v| v.armed).cloned() else {
             return Err(not_armed("fire"));
-        }
-        let spec = match &held.plays {
-            Some(Plays::Live(spec)) => spec.clone(),
-            Some(Plays::Run { .. }) => {
+        };
+        let spec = match &v.plays {
+            Plays::Live(spec) => spec.clone(),
+            Plays::Run { .. } => {
                 return Err(refused(
                     "a run's generator plays by its run: sweep.run or dynamics.run of the \
                      measurement",
                 ));
             }
-            None => return Err(not_armed("fire")),
         };
         let signal = self.check_spec(&spec)?;
-        self.check_no_run()?;
+        self.runs_alone(key, false)?;
+        self.check_claims(&spec.routes, Some(v.slot))?;
         let settings = spec.settings();
         // A fire trusts the clocks anew: what a fit showed of the last one is forgotten.
         self.out.lock_off.clear();
         let played = bin_lock::resolve(self.store.state(), &settings, &self.out.lock_off).0;
-        let signal = at_played(signal, played);
-        let deadline = self.refresh_deadline();
-        if let Some(rt) = self.stream.as_mut() {
-            rt.set_routes(&spec.routes)?;
-        }
-        self.sound(&settings, signal, deadline)?;
+        let ready = self.ready_sound(v.slot, &settings, at_played(signal, played))?;
+        let deadline = self.refresh_deadline(lease);
+        self.claim_slot(v.slot, key, &spec.routes)?;
+        self.play(v.slot, key, ready, &settings, deadline)?;
         let mut g = self.generator.clone();
-        let was = g.firing;
-        g.firing = true;
+        if let Some(v) = g.voice_mut(key) {
+            v.firing = true;
+            v.fired_by = Some(lease);
+        }
         self.audit(
             &mut g,
-            if was { GenAction::Set } else { GenAction::Fire },
+            if v.firing {
+                GenAction::Set
+            } else {
+                GenAction::Fire
+            },
             Some(client),
+            Some(key),
         );
         self.commit_generator(g)
     }
 
     /// `gen.settings`: a new spec for the armed (or firing) ad-hoc generator of lease
-    /// `lease`, which stays as armed and as firing as it was.
+    /// `lease`, which stays as armed and as firing as it was, under the gate it had.
     pub(super) fn gen_settings(
         &mut self,
         client: &Peer,
@@ -268,62 +318,70 @@ impl Control {
         lease: Rev,
         spec: StimSpec,
     ) -> Result<ReplyBody, ProtoError> {
-        self.lease_check(client, token)?;
-        let g = &self.generator;
-        if !g.armed || g.key() != Some(GenKey::Adhoc { lease }) {
+        let by = self.lease_check(client, token)?;
+        let key = GenKey::Adhoc { lease };
+        if !self.generator.voice(key).is_some_and(|v| v.armed) {
             return Err(not_armed("change the settings of"));
         }
-        self.edit_live(spec, Some(client), true)?;
+        self.edit_live(key, spec, Some(client), Some(by))?;
         Ok(ReplyBody::Generator(self.store.state().generator.clone()))
     }
 
-    /// The armed or firing live generator playing `spec` from now: a level change ramps on
-    /// the source in place, a signal or band change restarts a new source, a route change
-    /// fades through silence onto the new outputs. `refresh`: the command runs under the
-    /// lease and moves its deadline; an edit of a measurement's stimulus moves none.
+    /// Armed or firing live generator `key` playing `spec` from now: a level change ramps
+    /// on the source in place, a signal or band change restarts a new source, a route
+    /// change fades through silence onto the new outputs. An edit never moves the gate: a
+    /// firing generator stays under the lease that fired it; `by`, the lease the command
+    /// came under, has its deadline moved.
     fn edit_live(
         &mut self,
+        key: GenKey,
         spec: StimSpec,
         client: Option<&Peer>,
-        refresh: bool,
+        by: Option<Rev>,
     ) -> Result<(), ProtoError> {
-        let signal = self.check_spec(&spec)?;
-        self.check_no_run()?;
-        let deadline = if refresh {
-            self.refresh_deadline()
-        } else {
-            self.out
-                .lease
-                .as_ref()
-                .map_or_else(Instant::now, |l| l.deadline)
+        let Some(v) = self.generator.voice(key).cloned() else {
+            return Err(not_armed("change the settings of"));
         };
+        let signal = self.check_spec(&spec)?;
+        self.check_claims(&spec.routes, Some(v.slot))?;
         let settings = spec.settings();
-        let held = self.generator.clone();
         // Every refusal before a route moves: a refused change leaves the playing signal
         // on the outputs it plays on, never on the refused ones, not even for a moment.
-        let ready = if held.firing {
+        let ready = if v.firing {
             let played = bin_lock::resolve(self.store.state(), &settings, &self.out.lock_off).0;
-            Some(self.ready_sound(&settings, at_played(signal, played))?)
+            Some(self.ready_sound(v.slot, &settings, at_played(signal, played))?)
         } else {
+            // Armed silent, it is admitted as at its arm.
+            self.build_source(&settings, signal)?;
             None
         };
-        let before = self.stream.as_ref().map(|rt| rt.routes.clone());
-        if let Some(rt) = self.stream.as_mut() {
-            // A route change either takes whole or leaves the routes as they were.
-            rt.set_routes(&spec.routes)?;
+        if let Some(l) = by {
+            self.refresh_deadline(l);
         }
+        let deadline = self.lease_deadline(v.fired_by);
+        let before = v.plays.routes();
+        // A route change either takes whole or leaves the routes as they were.
+        self.claim_slot(v.slot, key, &spec.routes)?;
         if let Some(r) = ready
-            && let Err(e) = self.play(r, &settings, deadline)
+            && let Err(e) = self.play(v.slot, key, r, &settings, deadline)
         {
-            if self.out.generation.is_none() {
+            if self
+                .out
+                .slots
+                .get(&v.slot)
+                .and_then(|o| o.generation)
+                .is_none()
+            {
                 // The failure silenced the slot: nothing sounds any more.
-                self.firing_lost();
+                self.firing_lost(key);
             }
-            return Err(self.routes_back(before.as_deref(), e));
+            return Err(self.routes_back(v.slot, key, &before, e));
         }
         let mut g = self.generator.clone();
-        g.plays = Some(Plays::Live(spec));
-        self.audit(&mut g, GenAction::Set, client);
+        if let Some(v) = g.voice_mut(key) {
+            v.plays = Plays::Live(spec);
+        }
+        self.audit(&mut g, GenAction::Set, client, Some(key));
         self.commit_gen(g);
         Ok(())
     }
@@ -331,11 +389,14 @@ impl Control {
     /// A change that failed after its routes moved: the routes it found put back, and the
     /// failure reported with whatever putting them back could not do, so a client never
     /// takes the outputs for the ones it asked for or for the old ones when neither holds.
-    fn routes_back(&mut self, before: Option<&[Route]>, e: ProtoError) -> ProtoError {
-        let (Some(rt), Some(old)) = (self.stream.as_mut(), before) else {
-            return e;
-        };
-        match rt.set_routes(old) {
+    fn routes_back(
+        &mut self,
+        slot: Slot,
+        key: GenKey,
+        before: &[Route],
+        e: ProtoError,
+    ) -> ProtoError {
+        match self.claim_slot(slot, key, before) {
             Ok(()) => e,
             Err(back) => {
                 tracing::error!(
@@ -353,40 +414,39 @@ impl Control {
     /// What `meas.update` of measurement `meas` to `config` does to its generator while
     /// armed or firing, checked before the measurement changes so a refusal leaves both as
     /// they were: a live one plays the new stimulus as a `gen.settings` would (refused whole
-    /// if the generator cannot play it); an armed run states the new run's level and
-    /// outputs, which it plays when fired; one whose stimulus is removed, or whose
-    /// measurement no longer plays the kind it was armed as, stops.
+    /// if the generator cannot play it, or an output it adds is another's); an armed run
+    /// states the new run's level on the outputs it claimed, and claims the run's outputs
+    /// when fired; one whose stimulus is removed, or whose measurement no longer plays the
+    /// kind it was armed as, stops.
     pub(super) fn meas_gen_check(
         &self,
         meas: MeasId,
         config: &MeasConfig,
     ) -> Result<GenFollow, ProtoError> {
-        let g = &self.generator;
-        if g.key() != Some(GenKey::Meas { meas }) || !(g.armed || g.firing) {
+        let Some(v) = self.generator.voice(GenKey::Meas { meas }) else {
             return Ok(GenFollow::Keep);
-        }
-        Ok(match (&g.plays, &config.stimulus, run_of(&config.kind)) {
-            (Some(Plays::Live(_)), _, Some(_)) | (Some(Plays::Live(_)), None, None) => {
-                GenFollow::Stop
-            }
-            (Some(Plays::Live(old)), Some(spec), None) => {
+        };
+        Ok(match (&v.plays, &config.stimulus, run_of(&config.kind)) {
+            (Plays::Live(_), _, Some(_)) | (Plays::Live(_), None, None) => GenFollow::Stop,
+            (Plays::Live(old), Some(spec), None) => {
                 if spec == old {
                     GenFollow::Keep
                 } else {
-                    self.check_spec(spec)?;
-                    self.check_no_run()?;
+                    let signal = self.check_spec(spec)?;
+                    self.check_claims(&spec.routes, Some(v.slot))?;
+                    self.build_source(&spec.settings(), signal)?;
                     GenFollow::Live(spec.clone())
                 }
             }
-            (Some(Plays::Run { .. }), _, None) => GenFollow::Stop,
+            (Plays::Run { .. }, _, None) => GenFollow::Stop,
             // A run playing keeps the settings it started with until it ends.
-            (Some(Plays::Run { .. }), _, Some(run)) if !g.firing => {
+            (Plays::Run { outputs, .. }, _, Some(run)) if !v.firing => {
                 let plays = Plays::Run {
                     level: run.level,
-                    outputs: run.outputs,
+                    outputs: outputs.clone(),
                     carrier: run.carrier,
                 };
-                if g.plays.as_ref() == Some(&plays) {
+                if v.plays == plays {
                     GenFollow::Keep
                 } else {
                     GenFollow::Run(plays)
@@ -400,11 +460,12 @@ impl Control {
     /// config. A live change the output then fails to take stops the generator: what plays
     /// is never other than what the measurement stores.
     pub(super) fn meas_gen_follow(&mut self, client: Option<&Peer>, meas: MeasId, f: GenFollow) {
+        let key = GenKey::Meas { meas };
         match f {
             GenFollow::Keep => {}
             GenFollow::Stop => self.stop_meas_gen(meas, client),
             GenFollow::Live(spec) => {
-                if let Err(e) = self.edit_live(spec, client, false) {
+                if let Err(e) = self.edit_live(key, spec, client, None) {
                     tracing::warn!(
                         "measurement {} stored, its generator could not follow: {}",
                         meas.0,
@@ -415,45 +476,34 @@ impl Control {
             }
             GenFollow::Run(plays) => {
                 let mut g = self.generator.clone();
-                g.plays = Some(plays);
-                self.audit(&mut g, GenAction::Set, client);
+                if let Some(v) = g.voice_mut(key) {
+                    v.plays = plays;
+                }
+                self.audit(&mut g, GenAction::Set, client, Some(key));
                 self.commit_gen(g);
             }
         }
     }
 
-    /// Measurement `meas`'s generator, if armed or firing, faded out and disarmed: its
-    /// measurement or its stimulus is gone, so nothing is left for it to play.
+    /// Measurement `meas`'s generator, if armed or firing, faded out, its claims released,
+    /// disarmed: its measurement or its stimulus is gone, so nothing is left for it to play.
     pub(super) fn stop_meas_gen(&mut self, meas: MeasId, client: Option<&Peer>) {
-        if self.generator.key() != Some(GenKey::Meas { meas }) {
-            return;
-        }
-        self.stop_output();
-        let mut g = self.generator.clone();
-        g.armed = false;
-        g.firing = false;
-        g.detecting = self.generator.detecting;
-        self.audit(&mut g, GenAction::Stop, client);
-        self.commit_gen(g);
+        self.stop_voice(GenKey::Meas { meas }, client, "its measurement changed");
     }
 
-    /// The run of measurement `meas` may fire: its generator armed for it and nothing
-    /// firing. Refused with `not_armed` otherwise, so a client arms the run first.
+    /// The run of measurement `meas` may fire: its generator armed for it, not playing, and
+    /// the run alone ([`Self::runs_alone`]). Refused with `not_armed` when not armed, so a
+    /// client arms the run first.
     pub(super) fn check_run_armed(&self, meas: MeasId, what: &str) -> Result<(), ProtoError> {
-        let g = &self.generator;
-        if g.firing {
-            return Err(refused(format!(
-                "the stimulus is firing: stop it before the {what}"
-            )));
-        }
-        if !g.armed
-            || g.key() != Some(GenKey::Meas { meas })
-            || !matches!(g.plays, Some(Plays::Run { .. }))
-        {
+        let key = GenKey::Meas { meas };
+        let Some(v) = self.generator.voice(key).filter(|v| v.armed && v.is_run()) else {
             return Err(super::generator::run_not_armed(&format!(
                 "arm the measurement first (gen.arm of it): the {what} plays its generator"
             )));
+        };
+        if v.firing {
+            return Err(refused(format!("the {what} is playing already")));
         }
-        Ok(())
+        self.runs_alone(key, true)
     }
 }

@@ -10,8 +10,8 @@ use ac2_proto::model::{Autosave, AutosaveState};
 use ac2_proto::units::Dbfs;
 
 use super::{
-    Control, Keepalive, Output, Pending, RigState, Setup, SplLogs, artnet, clocks, file_jobs, ids,
-    kept, osc, remote, rig_meas, sim, traces, transfer, walks, working,
+    Control, Keepalive, Output, Pending, RigState, Setup, SplLogs, artnet, clocks, file_jobs,
+    gen_slots, ids, kept, osc, remote, rig_meas, sim, traces, transfer, walks, working,
 };
 use crate::autosave::Autosaver;
 use crate::calstore::{self, CalStore};
@@ -180,12 +180,8 @@ impl Control {
             ids: ids::Ids::new(rigm.next_id()),
             generator: super::gen_model::Gen::new(Dbfs(s.ceiling_dbfs), Dbfs(s.ceiling_bound)),
             out: Output {
-                lease: None,
-                generation: None,
-                level: None,
-                source: None,
+                slots: gen_slots::SlotTable::new(),
                 tone: None,
-                tone_ctl: None,
                 lock_off: HashSet::new(),
             },
             grids: HashMap::new(),

@@ -150,7 +150,7 @@ impl Control {
                 )
                 .map_err(invalid)?;
                 // A job made while a sine fires reads it from its first frame.
-                a.set_tone(super::generator::firing_tone(
+                a.set_tone(super::gen_feed::firing_tone(
                     &self.generator,
                     self.store.state(),
                 ));

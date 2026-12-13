@@ -171,8 +171,6 @@ fn plan_examples_parse() {
     };
     assert_eq!(o.outputs, Channels(vec![0, 1]));
     assert_eq!(o.level, LevelDbfs(Dbfs(-20.0)));
-    assert!(!o.force);
-
     assert!(o.for_.is_none() && !o.until_stopped);
     let c = ok(&[
         "gen", "pink", "--out", "1", "--level", "-20dbfs", "--for", "500ms",
@@ -398,7 +396,7 @@ fn other_commands_parse() {
     assert_eq!(o.out_device.as_deref(), Some("{0.0.0.00000000}.{out}"));
     ok(&["stream", "close"]);
     ok(&[
-        "gen", "sine", "--freq", "1khz", "--out", "1", "--level", "-30dbfs", "--force",
+        "gen", "sine", "--freq", "1khz", "--out", "1", "--level", "-30dbfs",
     ]);
     ok(&[
         "gen",

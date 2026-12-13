@@ -499,7 +499,7 @@ impl Client {
     /// The stimulus lease, taken without force.
     #[track_caller]
     pub fn acquire(&mut self) -> ac2_proto::units::LeaseToken {
-        self.lease(Command::GenAcquire { force: false }).lease_token
+        self.lease(Command::GenAcquire).lease_token
     }
 
     /// The measurement as the state holds it now.

@@ -26,9 +26,8 @@ fn client_id(c: &mut Client) -> ClientId {
     .client_id
 }
 
-fn acquire(c: &mut Client, force: bool) -> Result<LeaseToken, ac2_proto::ProtoError> {
-    c.call(Command::GenAcquire { force })
-        .map(|r| r.lease().lease_token)
+fn acquire(c: &mut Client) -> Result<LeaseToken, ac2_proto::ProtoError> {
+    c.call(Command::GenAcquire).map(|r| r.lease().lease_token)
 }
 
 /// Pink noise high-passed at 50 Hz. Full-band pink reaches down to 5 Hz, where a 200–300 ms
@@ -90,7 +89,7 @@ impl Meter {
 }
 
 #[test]
-fn lease_acquire_force_expiry_and_universal_stop() {
+fn lease_acquire_expiry_and_universal_stop() {
     init_log();
     let backend = manual_rig();
     let mut cfg = config(backend.clone(), inproc("lease"));
@@ -113,16 +112,7 @@ fn lease_acquire_force_expiry_and_universal_stop() {
     });
     a.ok(Command::MeasStart { meas: MeasId(1) });
 
-    // Acquire, and a second client is refused with the holder named.
-    let tok_a = acquire(&mut a, false).unwrap();
-    let e = acquire(&mut b, false).unwrap_err();
-    assert_eq!(e.code, ErrorCode::LeaseHeld);
-    assert_eq!(
-        e.detail,
-        Some(ErrorDetail::LeaseHeld {
-            owner: id_a.clone()
-        })
-    );
+    let tok_a = acquire(&mut a).unwrap();
     // Stimulus commands need the lease.
     let e = b.call(arm_cmd(tok_a, pink(-20.0))).unwrap_err();
     assert_eq!(
@@ -196,7 +186,7 @@ fn lease_acquire_force_expiry_and_universal_stop() {
     );
 
     // B takes the free lease and fires; A stops it without a lease (stop is universal).
-    let tok_b = acquire(&mut b, false).unwrap();
+    let tok_b = acquire(&mut b).unwrap();
     b.arm_fire(tok_b, pink(-26.0));
     // Fade-in plus a full 300 ms RMS window of signal before the meter is read.
     let _fade_in = m.level(&mut d, 0.35);
@@ -227,23 +217,17 @@ fn lease_acquire_force_expiry_and_universal_stop() {
         Some((GenAction::Stop, Some(id_a.clone())))
     );
 
-    // Force takeover: B fires again, A forces; output stops and A owns a disarmed lease.
+    // Another client's acquire takes nothing: B fires again, A acquires, B plays on.
     b.ok(Command::GenRefresh { lease_token: tok_b });
     b.arm_fire(tok_b, pink(-26.0));
     // Fade-in plus a full 300 ms RMS window of signal before the meter is read.
     let _fade_in = m.level(&mut d, 0.35);
     let (_, rms) = m.level(&mut d, 0.2);
     assert!((rms + 26.0).abs() < 1.5, "{rms}");
-    let e = acquire(&mut a, false).unwrap_err();
-    assert_eq!(e.code, ErrorCode::LeaseHeld);
-    let tok_a2 = acquire(&mut a, true).unwrap();
-    let _ = m.level(&mut d, 0.05);
-    let (peak, _) = m.level(&mut d, 0.2);
-    assert_eq!(peak, f32::NEG_INFINITY, "force stops output first");
-    let e = b
-        .call(Command::GenRefresh { lease_token: tok_b })
-        .unwrap_err();
-    assert_eq!(e.code, ErrorCode::LeaseRequired);
+    let tok_a2 = acquire(&mut a).unwrap();
+    let (_, rms) = m.level(&mut d, 0.3);
+    assert!((rms + 26.0).abs() < 1.5, "B plays on: {rms}");
+    b.ok(Command::GenRefresh { lease_token: tok_b });
     a.generator(Command::GenRelease {
         lease_token: tok_a2,
     });
@@ -324,7 +308,7 @@ fn same_key_new_connection_acquires_disarmed() {
         config: spl("loopback meter", 0),
     });
     a.ok(Command::MeasStart { meas: MeasId(1) });
-    let tok_a = acquire(&mut a, false).unwrap();
+    let tok_a = acquire(&mut a).unwrap();
     a.arm_fire(tok_a, pink(-20.0));
     let mut d = driver(&backend);
     let _fade_in = m.level(&mut d, 0.35);
@@ -334,7 +318,7 @@ fn same_key_new_connection_acquires_disarmed() {
     // A's socket drops within the lease; B, same key, acquires without force.
     drop(a);
     let mut b = Client::connect_with(h.context(), net_endpoints(&h).0.as_str(), Some(&curve));
-    let tok_b = call_as(&mut b, 1000, Command::GenAcquire { force: false })
+    let tok_b = call_as(&mut b, 1000, Command::GenAcquire)
         .unwrap()
         .lease()
         .lease_token;
@@ -383,7 +367,7 @@ fn lease_refresh_with_token_survives_a_new_socket() {
     a.ok(Command::StreamOpen {
         config: stream(false),
     });
-    let tok = acquire(&mut a, false).unwrap();
+    let tok = acquire(&mut a).unwrap();
     a.arm_fire(tok, pink(-20.0));
     a.ok(Command::GenRefresh { lease_token: tok });
     let g = generator(&mut a, 500);
@@ -419,7 +403,7 @@ fn a_device_change_disarms_the_stimulus() {
         config: stream(true),
     });
     let mut d = driver(&backend);
-    let tok = acquire(&mut c, false).unwrap();
+    let tok = acquire(&mut c).unwrap();
     c.arm_fire(tok, pink(-20.0));
     assert!(c.state().generator.firing());
     let epoch = c.state().stream.epoch;
@@ -453,7 +437,7 @@ fn many_level_steps_while_firing_queue_no_fire() {
         config: stream(true),
     });
     let mut d = driver(&backend);
-    let tok = acquire(&mut c, false).unwrap();
+    let tok = acquire(&mut c).unwrap();
     c.arm_fire(tok, pink(-20.0));
     for step in 1..=8 {
         let g = c.sound(tok, pink(-20.0 - f64::from(step)));

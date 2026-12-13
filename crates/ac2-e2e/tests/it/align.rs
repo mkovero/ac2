@@ -38,6 +38,8 @@ fn alignment_from_an_empty_daemon() -> R {
     // set): the live curve needs it playing again for the alignment to have both operands.
     d.arm()?;
     d.play()?;
+    // Playing again is new sound, so the live averages start over: wait for a full curve.
+    d.tf_frames(live, 336)?;
 
     d.key("Alt+M");
     let Overlay::Form(f) = &d.st.overlay else {

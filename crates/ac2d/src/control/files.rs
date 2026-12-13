@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
-    CurveRef, Delay, GenAction, ImportFormat, ImportRole, MeasKind, MeasScope, Measurement,
-    Polarity, RemoteInput, Salvage, SalvageRefusal, SessionFile, SessionOrigin, SessionRef, Stream,
+    CurveRef, Delay, ImportFormat, ImportRole, MeasKind, MeasScope, Measurement, Polarity,
+    RemoteInput, Salvage, SalvageRefusal, SessionFile, SessionOrigin, SessionRef, Stream,
     StreamConfig, SweepFailure, TraceKind, TraceOwner,
 };
 use ac2_proto::units::{Db, MeasId, Rev, Seconds, StreamEpoch, TraceId, TransferId, WallNs};
@@ -536,15 +536,10 @@ impl Control {
 
         // Disarmed, no owner; a sweep run in progress is discarded.
         self.abort_runs(SweepFailure::Stopped, "a session was loaded");
-        self.stop_output();
-        self.out.lease = None;
-        let mut g = self.generator.clone();
-        if g.owner.is_some() || g.armed || g.firing {
-            g.owner = None;
-            g.owner_local = false;
-            g.armed = false;
-            g.firing = false;
-            self.audit(&mut g, GenAction::Stop, client);
+        self.stop_everything(client);
+        if !self.generator.leases.is_empty() {
+            let mut g = self.generator.clone();
+            g.leases.clear();
             self.commit_gen(g);
         }
 
@@ -577,7 +572,7 @@ impl Control {
             // The stream reopens without generator routes: nothing is armed after a load.
             // A device that fails to reopen leaves the stream open with its audio stopped
             // and being reopened (`reopen_at`); the saved state still loads.
-            match self.reopen_at(&[], epoch) {
+            match self.reopen_at(epoch) {
                 // A client's load reopened the stream with the session's remote inputs: the
                 // stream to resume moves with it. One that did not reopen never opened as
                 // loaded, and the stored stream stays.

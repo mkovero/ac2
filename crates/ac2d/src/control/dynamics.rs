@@ -16,10 +16,10 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ac2_audio::Slot;
 use ac2_core::dynamics::{
     self as core, DynamicsResult, Onset, Phase, Programme, ProgrammeConfig, Release,
 };
+use ac2_proto::model::GenKey;
 use ac2_proto::model::{
     DynamicsData, DynamicsEdges, DynamicsFailure, DynamicsHarmonics, DynamicsInfo, DynamicsInput,
     DynamicsLevel, DynamicsOnset, DynamicsOvershoot, DynamicsPhase, DynamicsRow, DynamicsRun,
@@ -73,7 +73,7 @@ impl Control {
         rests_from: Option<TraceId>,
     ) -> Result<ReplyBody, ProtoError> {
         self.check_lease(Instant::now());
-        self.lease_check(client, token)?;
+        let lease = self.lease_check(client, token)?;
         let m = self.meas(meas)?;
         let MeasKind::Dynamics { config } = &m.config.kind else {
             return Err(invalid(format!(
@@ -226,53 +226,35 @@ impl Control {
             rt.fanout.attach(fid, tx);
         }
 
-        let deadline = Instant::now() + self.s.lease_expiry;
-        if let Some(l) = &mut self.out.lease {
-            l.deadline = deadline;
-        }
-        let Some(rt) = self.stream.as_mut() else {
-            return Err(refused("no open stream to play into"));
-        };
-        let play = (|| {
-            rt.set_routes(&Plays::run_routes(&req.outputs))?;
-            let level = crate::stimulus::fixed_level(top, generator.crest_factor());
-            let generation = rt
-                .gen_handle
-                .set_source(Slot::FIRST, Box::new(CoreSource(generator)), level)
-                .map_err(|e| internal(e.to_string()))?;
-            super::generator::start_output(&mut rt.gen_handle, generation, deadline)
-                .map(|starts| (starts, generation))
-        })();
-        let generation = match play {
-            Ok((starts, generation)) => {
-                if starts {
-                    self.generator_edge(crate::jobs::finder::GeneratorEdge::Started);
-                }
-                generation
-            }
-            Err(e) => {
+        let key = GenKey::Meas { meas };
+        let level = crate::stimulus::fixed_level(top, generator.crest_factor());
+        if let Err(e) = self.play_run(
+            key,
+            lease,
+            &req.outputs,
+            Box::new(CoreSource(generator)),
+            level,
+        ) {
+            if let Some(rt) = &self.stream {
                 rt.fanout.detach(fid);
-                drop(job);
-                self.stop_output();
-                return Err(e);
             }
-        };
-        // The programme is no level-controlled generator: a later fire builds its own.
-        self.out.level = None;
-        self.out.source = None;
-        self.out.tone_ctl = None;
-        self.out.generation = Some(generation);
+            drop(job);
+            return Err(e);
+        }
 
         let carrier = Hz(programme.carrier_hz());
         let mut g = self.generator.clone();
-        g.firing = true;
-        // The highest level is the generator's: what the output plays at its loudest.
-        g.plays = Some(Plays::Run {
-            level: Dbfs(top),
-            outputs: req.outputs.clone(),
-            carrier: Some(carrier),
-        });
-        self.audit(&mut g, GenAction::Fire, Some(client));
+        if let Some(v) = g.voice_mut(key) {
+            v.firing = true;
+            v.fired_by = Some(lease);
+            // The highest level is the generator's: what the output plays at its loudest.
+            v.plays = Plays::Run {
+                level: Dbfs(top),
+                outputs: req.outputs.clone(),
+                carrier: Some(carrier),
+            };
+        }
+        self.audit(&mut g, GenAction::Fire, Some(client), Some(key));
         self.commit_gen(g);
 
         let p_s = f64::from(programme.period) / fs;
@@ -408,14 +390,7 @@ impl Control {
         if let (Some(job), Some(rt)) = (job, &self.stream) {
             rt.fanout.detach(job.fanout_id);
         }
-        self.stop_output();
-        let mut g = self.generator.clone();
-        if g.firing || g.armed {
-            g.firing = false;
-            g.armed = false;
-            self.audit(&mut g, GenAction::Stop, None);
-            self.commit_gen(g);
-        }
+        self.end_run_voice();
     }
 
     /// Fails a run whose job has not seen the programme's end well after it must have

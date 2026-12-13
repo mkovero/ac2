@@ -109,7 +109,7 @@ async fn slow_a_stalled_device_is_reported_and_the_stream_reopens_by_itself() {
     let backend = realtime_rig();
     let (_h, c, tf, meter) = start(&backend).await;
     c.subscribe(Subscription::Meas(meter)).unwrap();
-    let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
+    let lease = c.acquire_lease(OnDrop::Release).await.unwrap();
     lease
         .arm(GeneratorSettings {
             signal: Signal::Pink,
@@ -342,7 +342,7 @@ async fn a_close_ends_the_attempts() {
 async fn a_driver_panel_change_reopens_the_stream_at_the_drivers_new_rate() {
     let backend = realtime_rig();
     let (_h, c, _tf, _meter) = start(&backend).await;
-    let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
+    let lease = c.acquire_lease(OnDrop::Release).await.unwrap();
     lease
         .arm(GeneratorSettings {
             signal: Signal::Pink,

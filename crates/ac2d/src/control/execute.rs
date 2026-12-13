@@ -7,14 +7,10 @@ use ac2_proto::{
     WalkSwapArgs,
 };
 use ac2_proto::{GenArmArgs, GenCeilingArgs, GenCeilingBoundArgs, GenSettingsArgs};
-use std::time::Instant;
-
-use ac2_audio::Slot;
 
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
-    ClientRole, ColourFamily, CurveRef, GenAction, GenWhich, MeasConfig, MeasKind, Measurement,
-    SweepFailure,
+    ClientRole, ColourFamily, CurveRef, GenWhich, MeasConfig, MeasKind, Measurement, SweepFailure,
 };
 use ac2_proto::units::{Db, MeasId, Rev, Seconds};
 use ac2_proto::{CalSplElectricalArgs, Command, ProtoError, ReplyBody, TraceImportArgs, Welcome};
@@ -33,6 +29,8 @@ impl Control {
     pub(super) fn execute(&mut self, peer: &Peer, cmd: Command) -> Result<ReplyBody, ProtoError> {
         let client = peer.id();
         let ack = |rev: Rev| Ok(ReplyBody::Ack { rev });
+        // No command acts on a firing state the output path has already ended.
+        self.check_muted();
         self.rig_preflight(&cmd)?;
         match cmd {
             Command::Hello { client: software } => {
@@ -81,7 +79,7 @@ impl Control {
             }
             Command::StreamStatus => Ok(ReplyBody::Stream(self.store.state().stream.clone())),
 
-            Command::GenAcquire { force } => self.gen_acquire(peer, force),
+            Command::GenAcquire => self.gen_acquire(peer),
             Command::GenArm(GenArmArgs { lease_token, what }) => {
                 self.gen_arm(peer, lease_token, what)
             }
@@ -92,30 +90,14 @@ impl Control {
                 spec,
             }) => self.gen_settings(peer, lease_token, r#gen, spec),
             Command::GenRefresh { lease_token } => {
-                self.lease_check(peer, lease_token)?;
-                let deadline = Instant::now() + self.s.lease_expiry;
-                if let Some(l) = &mut self.out.lease {
-                    l.deadline = deadline;
-                }
-                if self.generator.firing
-                    && let Some(rt) = &self.stream
-                {
-                    rt.gen_handle.refresh(Slot::FIRST, deadline);
-                }
+                let lease = self.lease_check(peer, lease_token)?;
+                self.refresh_deadline(lease);
                 Ok(ReplyBody::Lease(self.wire_lease(lease_token)))
             }
             Command::GenRelease { lease_token } => {
-                self.lease_check(peer, lease_token)?;
-                self.abort_runs(SweepFailure::Stopped, "the stimulus lease was released");
-                self.stop_output();
-                self.out.lease = None;
-                let mut g = self.generator.clone();
-                g.owner = None;
-                g.owner_local = false;
-                g.armed = false;
-                g.firing = false;
-                self.audit(&mut g, GenAction::Release, Some(peer));
-                self.commit_generator(g)
+                let lease = self.lease_check(peer, lease_token)?;
+                self.end_lease(lease, super::gen_lease::LeaseEnd::Released);
+                Ok(ReplyBody::Generator(self.store.state().generator.clone()))
             }
             Command::GenCeiling(GenCeilingArgs {
                 ceiling,
@@ -175,22 +157,20 @@ impl Control {
                 // repeating it can neither flood every client with events nor write over
                 // who last acted on the generator. Keys stop only the generator they name,
                 // so a stop naming one already gone never cuts what plays now.
-                let named = match &which {
-                    GenWhich::All => true,
-                    GenWhich::Gens { gens } => self.generator.key().is_some_and(|k| {
-                        gens.contains(&k) && (self.generator.armed || self.generator.firing)
-                    }),
-                };
-                if !named || !self.generator_active() {
-                    return Ok(ReplyBody::Generator(self.store.state().generator.clone()));
+                match which {
+                    GenWhich::All => {
+                        if self.generator_active() {
+                            self.abort_runs(SweepFailure::Stopped, "the stimulus was stopped");
+                            self.stop_everything(Some(peer));
+                        }
+                    }
+                    GenWhich::Gens { gens } => {
+                        for k in gens {
+                            self.stop_voice(k, Some(peer), "the stimulus was stopped");
+                        }
+                    }
                 }
-                self.abort_runs(SweepFailure::Stopped, "the stimulus was stopped");
-                self.stop_output();
-                let mut g = self.generator.clone();
-                g.armed = false;
-                g.firing = false;
-                self.audit(&mut g, GenAction::Stop, Some(peer));
-                self.commit_generator(g)
+                Ok(ReplyBody::Generator(self.store.state().generator.clone()))
             }
 
             Command::MeasCreate { config } => self.meas_create(config).map(ReplyBody::Measurement),

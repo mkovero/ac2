@@ -14,7 +14,7 @@ import zlib
 
 import msgpack
 
-PROTO_VERSION = 130
+PROTO_VERSION = 131
 MAX_HEADER_BYTES = 8192
 MAX_N = 1 << 16
 MAX_ARRAYS = 20
@@ -352,7 +352,7 @@ META = {
                ("window", ("opt", [("capture_start", None), ("offset", None), ("psr", None),
                                    ("loopback", None), ("stimulus", None)]))],
     "ka": [("rev", None), ("daemon_wall_ns", None), ("timing", _TIMING_STATE),
-           ("generator", [("owner", None), ("owner_local", None), ("armed", None), ("firing", None)]),
+           ("generator", [("armed", None), ("firing", None)]),
            ("health", [("host", None), ("cpu", None),
                        ("audio", ("opt", [("load", None), ("peak", None), ("xruns", None),
                                           ("fanout", ("opt", _THREAD_LOAD)),

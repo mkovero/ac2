@@ -141,12 +141,10 @@ pub enum Command {
     },
 
     // -- gen (Q6 lease) -----------------------------------------------------------------
-    /// Acquire the stimulus lease.
+    /// Acquire a stimulus lease of this client's own: liveness only, never refused, takes
+    /// nothing from anyone.
     #[serde(rename = "gen.acquire")]
-    GenAcquire {
-        /// Take over from another holder (stops output and disarms first).
-        force: bool,
-    },
+    GenAcquire,
     /// Arm ([`GenArmArgs`]).
     #[serde(rename = "gen.arm")]
     GenArm(GenArmArgs),

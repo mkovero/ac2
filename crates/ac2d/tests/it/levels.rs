@@ -261,7 +261,7 @@ fn slow_stream_meters_carry_the_programme_columns_and_count_an_over_once() {
     // A −12 dBFS tone out of output 0: input 0 (loopback) reads −12 dBTP, input 1
     // (ACOUSTIC_GAIN down) −18; both above −20 dBTP, so both go over, once.
     let acoustic = -12.0 + 20.0 * ACOUSTIC_GAIN.log10();
-    let lease = c.lease(Command::GenAcquire { force: false });
+    let lease = c.lease(Command::GenAcquire);
     c.arm_fire(
         lease.lease_token,
         GeneratorSettings {

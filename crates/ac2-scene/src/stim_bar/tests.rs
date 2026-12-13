@@ -21,7 +21,6 @@ fn at(state: StimState) -> BarInputs<'static> {
         outputs: &[0, 1],
         labels: &[],
         rate_hz: Some(48_000),
-        held_by: None,
         keys: match state {
             StimState::Off => StimKeys::Off,
             StimState::Armed => StimKeys::Armed,
@@ -59,8 +58,6 @@ fn line(b: &StimBar) -> String {
         v.push(b.outputs.text.clone());
     }
     v.extend(b.running.clone());
-    v.extend(b.held.clone());
-    v.extend(b.take_over.map(str::to_owned));
     v.extend(b.hint.clone());
     v.extend(b.chips.iter().map(|(t, _)| t.clone()));
     v.extend(b.fire.map(str::to_owned));
@@ -220,22 +217,6 @@ fn a_sweep_run_says_its_step_and_esc() {
 }
 
 #[test]
-fn another_clients_generator_is_read_only_with_take_over() {
-    let mut i = at(StimState::Firing);
-    i.held_by = Some("alice");
-    i.keys = StimKeys::None;
-    let b = bar(&i);
-    assert_eq!(
-        line(&b),
-        "▶ FIRING | Pink | full band | −50.0 dBFS | max −10.0 dBFS | out 1, 2 | held by alice | \
-         Take over | ■ Stop stimulus: Shift+Esc"
-    );
-    assert!(!b.signal.editable && !b.level.editable && !b.outputs.editable);
-    assert!(!b.badge_clickable && !b.plus && !b.minus);
-    assert_eq!(b.level.tip, HELD_TIP);
-}
-
-#[test]
 fn with_several_rigs_it_names_the_rig_and_the_others() {
     let mut i = at(StimState::Off);
     i.rig = Some("pupu");
@@ -243,7 +224,6 @@ fn with_several_rigs_it_names_the_rig_and_the_others() {
         rig: "ketunkolo".into(),
         firing: true,
         level: Dbfs(-20.0),
-        holder: None,
     }];
     i.elsewhere = &others;
     let b = bar(&i);

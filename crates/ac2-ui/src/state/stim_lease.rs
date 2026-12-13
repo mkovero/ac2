@@ -34,8 +34,7 @@ pub(crate) struct LeaseBook {
 impl LeaseBook {
     /// `g`, when it is of this lease and newer than any known: says whether it was.
     pub(super) fn know(&mut self, g: &Generator) -> bool {
-        let newer = self.lease.is_some()
-            && gen_mirror::holder(g).map(|l| l.lease) == self.lease
+        let newer = gen_mirror::has_lease(g, self.lease)
             && self.newest.as_ref().is_none_or(|n| g.rev > n.rev);
         if newer {
             self.newest = Some(g.clone());
@@ -49,8 +48,7 @@ impl LeaseBook {
         let Some(n) = &self.newest else {
             return false;
         };
-        g.rev > n.rev
-            && (gen_mirror::holder(g).map(|l| l.lease) != self.lease || !g.armed_or_firing())
+        g.rev > n.rev && (!gen_mirror::has_lease(g, self.lease) || !g.armed_or_firing())
     }
 }
 
@@ -73,25 +71,23 @@ impl AppState {
     pub(super) fn send_arm(
         &mut self,
         settings: GeneratorSettings,
-        force: bool,
         from: Option<ArmedFrom>,
         out: &mut Vec<Request>,
     ) {
-        self.send_arm_of(settings, None, force, from, out);
+        self.send_arm_of(settings, None, from, out);
     }
 
     /// The arm of measurement `meas`'s generator (a sweep's or a dynamics run's), with the
     /// borrowed settings the bar shows; an arm while armed puts it in place of what was.
-    pub(super) fn send_arm_meas(&mut self, meas: MeasId, force: bool, out: &mut Vec<Request>) {
+    pub(super) fn send_arm_meas(&mut self, meas: MeasId, out: &mut Vec<Request>) {
         let settings = self.rig.stimulus.settings();
-        self.send_arm_of(settings, Some(meas), force, None, out);
+        self.send_arm_of(settings, Some(meas), None, out);
     }
 
     fn send_arm_of(
         &mut self,
         settings: GeneratorSettings,
         meas: Option<MeasId>,
-        force: bool,
         from: Option<ArmedFrom>,
         out: &mut Vec<Request>,
     ) {
@@ -102,11 +98,7 @@ impl AppState {
             phase_with: Some(settings.clone()),
             ..LeaseBook::default()
         };
-        out.push(Request::StimArm {
-            settings,
-            meas,
-            force,
-        });
+        out.push(Request::StimArm { settings, meas });
     }
 
     /// Enter on the generator armed: it plays what is armed, a signal chosen since sent as

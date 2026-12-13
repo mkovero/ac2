@@ -236,7 +236,7 @@ impl Control {
             | Command::StreamStatus
             | Command::StreamInputs { .. }
             | Command::StreamOutputs { .. }
-            | Command::GenAcquire { .. }
+            | Command::GenAcquire
             | Command::GenArm(..)
             | Command::GenFire { .. }
             | Command::GenSettings(..)

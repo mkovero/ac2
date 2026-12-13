@@ -121,13 +121,8 @@ fn top_bar_never_overlaps() -> R {
         band: None,
         outputs: vec![0],
     })?;
-    // A client on the rig's own host has only a routing tag for an id: named by the rig,
-    // which saw it connect locally.
-    let holder = "held by an app on Simulated rig".to_owned();
     step_until(&mut h, "armed by the other client", |a| {
-        a.state
-            .daemon()
-            .is_some_and(|s| s.generator.armed() && s.generator.owner_local())
+        a.state.daemon().is_some_and(|s| s.generator.armed())
     });
     for width in [2400.0, 1600.0, 1290.0, 1100.0, 900.0, 760.0, 640.0, 520.0] {
         h.set_size(egui::vec2(width, 800.0));
@@ -165,7 +160,6 @@ fn top_bar_never_overlaps() -> R {
             for s in ["local", "frames", "commands"] {
                 assert!(has(&top, s), "{width} px: no {s:?} in {top:?}");
             }
-            assert!(has(&bottom, &holder), "{width} px: {bottom:?}");
         }
         if width <= 640.0 {
             // Narrow: the key hints have given their room to the line.

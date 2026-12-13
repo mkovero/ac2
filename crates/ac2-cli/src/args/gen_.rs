@@ -98,9 +98,6 @@ pub struct GenOpts {
     /// Band-limit slope, dB/octave.
     #[arg(long, value_enum, default_value = "24")]
     pub slope: SlopeArg,
-    /// Take the stimulus over from another client (stops and disarms it first).
-    #[arg(long)]
-    pub force: bool,
     /// Fire at once and stop after this long, e.g. `10s`, `500ms`, `2min`; no keys are
     /// read. Ctrl-C, SIGTERM or `ac2 gen stop` end it sooner.
     #[arg(

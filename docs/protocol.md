@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 130`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 131`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -197,7 +197,7 @@ from the store.
 | `stream.status` | — | `stream` | read |
 | `stream.inputs` | `inputs: [InputSetup]` (upserted by channel), `pairs: [Pair]` (the whole list) | `inputs` (`inputs`: the whole setup, `pairs`) | |
 | `stream.outputs` | `outputs: [OutputSetup]` (upserted by channel; `label: nil` clears) | `outputs` (every label) | |
-| `gen.acquire` | `force: bool` | `lease` (`lease_token`, `expires_in_ms`, `lease: Rev`) | |
+| `gen.acquire` | — | `lease` (`lease_token`, `expires_in_ms`, `lease: Rev`) | |
 | `gen.arm` | `lease_token`, `what: ArmWhat` | `generator` | L, stream open |
 | `gen.fire` | `lease_token`, `gen: GenKey` | `generator` | L, `gen` armed |
 | `gen.settings` | `lease_token`, `gen: Rev` (the lease's id: its ad-hoc generator), `spec: StimSpec` | `generator` | L, armed |
@@ -323,22 +323,31 @@ BandLimit { highpass: Hz | nil, lowpass: Hz | nil, order: FilterOrder }
 
 `gen.arm` arms one generator, silent: `meas` arms what that measurement holds (a sweep's or
 dynamics measurement's run, else its stored `stimulus`; `refused` when it keeps none), keyed
-`meas`; `adhoc` arms `spec`, keyed by the lease (`adhoc`). Until generators per measurement,
-the daemon plays one generator: an arm fades out whatever was armed or firing, which ends
-disarmed. An arm is `refused` without an open stream; a spec with no routes, or a `trim`
+`meas`; `adhoc` arms `spec`, keyed by the lease (`adhoc`). Generators play side by side, one
+per measurement and one ad-hoc per lease, each on its own outputs: an arm stops no other
+generator (it cuts a detection's burst). An arm claims its outputs until the generator is
+stopped or disarmed; an arm, a stimulus edit (`meas.update`, `gen.settings`) or a run naming
+an output another generator holds is `refused` with detail `output_owned {output, owner}`,
+nothing changed. A generator's level is admitted at its arm, every edit and every fire: at
+most the max level, and its peak (level × the signal's crest) within the output limit. For
+now a sweep or dynamics run plays alone: its arm and its run are `refused` unless every other
+generator is stopped, and while a run plays no generator arms or fires. An arm is `refused`
+without an open stream; a spec with no routes, or a `trim`
 above 0 dB or not finite, is `invalid`. A run is checked at the arm as at its run: its level
 under the maximum, its outputs those of the stream, and, when its reference input is the
 loopback's input, the loopback's output among its outputs (`refused` with detail
 `loopback_not_claimed {output}`, since the reference would record silence). `gen.fire`
 names the armed generator it fires (`not_armed` for any other); a run's generator fires
 only by its run (`sweep.run` / `dynamics.run`), so `gen.fire` of it is `refused`.
-`gen.settings` changes the lease's own ad-hoc generator only; a measurement's generator
+`gen.settings` changes the ad-hoc generator of the lease it names; a measurement's generator
 follows its measurement: a `meas.update` of the measurement whose live generator is armed
 or firing plays the new stimulus as a `gen.settings` would (a level ramps in place, a
 signal or band restarts, an output change moves it), and is `refused` whole, the
 measurement unchanged, when the generator cannot play it; removing the stimulus, or
-deleting the measurement, stops and disarms it. An armed run takes the new run's level and
-outputs; a run playing keeps those it started with.
+deleting the measurement, stops and disarms it. An armed run takes the new run's level on
+the outputs it claimed, and claims the run's outputs when it fires; a run playing keeps the
+settings it started with. An edit never moves a firing generator's gate: it stays under the
+lease that fired it.
 
 The generator state names what plays (`generator.generators`) apart from what was asked:
 
@@ -412,22 +421,31 @@ generators, detecting or bin lock (an audit, a max change or the `limited` count
 leaves it), whoever made it — a
 command, a run, the daemon's own disarm, an expiry. A client takes whichever of a reply and a
 published `generator` has the higher `rev`, never comparing values. `generator.leases`
-lists the lease held ([`LeaseInfo`]): its `lease` is the generator `rev` its `gen.acquire`
-made, also the acquire's (and every refresh's) `lease`, and keys its generator (`adhoc`),
-so a state of an earlier lease is recognisable. `gen.stop` and `gen.release` answer with the `generator` as well. Refresh at least every 0.5 s; expiry 1.5 s after
-the last refresh fades out (20 ms), disarms and clears the owner. `gen.acquire{force}`
-stops and disarms before handing over. A lease belongs to the instance holding its token,
-not to the key: an acquire by the current owner's key (a reconnect, or a second process
-with the same key) also fades out, disarms and invalidates the old token, so a new lease
-always starts disarmed. A transport hiccup keeps the lease only by refreshing with the
-held token. Turning the network off or moving it (`server.network`), the listener failing,
-and `auth.revoke` of the holder's key end a network client's lease at once the same way,
-with an `expiry` event: that client can no longer refresh or stop it.
-Every acquire, force, arm, fire, set, stop, release
-and expiry is a `generator` event naming the client (`last_action.client`; for `expiry` the
-owner whose lease expired). The output path enforces the deadline itself; if it mutes on an
-expired deadline before the control side noticed, the daemon disarms with the same `expiry`
-event, so the state never says firing while the output is silent. `stream.devices` and
+lists the leases, one per client connection that acquired one ([`LeaseInfo`]): a lease's
+`lease` is the generator `rev` its `gen.acquire` made, also the acquire's (and every
+refresh's) `lease`, and keys its ad-hoc generator (`adhoc`), so a state of an earlier lease
+is recognisable. A lease is liveness only: `gen.acquire` is never refused and takes nothing
+from anyone, and any client may arm, fire, edit or stop any generator. `gen.stop` and
+`gen.release` answer with the `generator` as well. A fire puts the generator's slot under the
+firing lease's gate; `gen.refresh` (and every command under the lease) moves the deadline
+of every slot that lease fired last. Refresh at least every 0.5 s; 1.5 s after the last
+refresh the slots that lease fired fade out (20 ms) on the audio path: a measurement's
+generator goes back to armed with its claims, an ad-hoc generator ends (disarmed, claims
+released), also the one the lease names when another lease fired it, and a run it fired is
+aborted. A tripped slot stays silent through any refresh; only a new fire sounds again.
+`gen.release`, turning the network off or moving it (`server.network`), the listener
+failing, and `auth.revoke` of the holder's key end a lease the same way (the network ones
+with an `expiry` event): that client can no longer refresh or stop what it fired. A lease
+belongs to the instance holding its token, not to the key: a second acquire by the same
+client (a reconnect, or a second process with the same key) ends its previous lease, whose
+ad-hoc generator and whatever it fired are faded out and disarmed, so a new lease never
+inherits sound; nobody else's lease or generator changes. A transport hiccup keeps the lease
+only by refreshing with the held token. Every acquire, arm, fire, set, stop, release and
+expiry is a `generator` event naming the client (`last_action.client`; for `expiry` the
+client whose lease expired) and the generator (`last_action.gen`). The output path enforces
+each deadline itself; the daemon drains what it did before every command and on its loop,
+with the same `expiry` event, so no command acts on, and the state never says, firing while
+the output is silent. A rise of the output path's `limited` count is logged. `stream.devices` and
 `stream.preview` ask the driver on their own threads, so refreshes are answered while it
 takes its time; a `stream.devices` while a listing runs is answered with that listing.
 Opening a stream (`stream.open`, a reopen) holds the daemon until the driver answers, and
@@ -435,8 +453,9 @@ Opening a stream (`stream.open`, a reopen) holds the daemon until the driver ans
 up to 1.2 s: that time is not counted against the lease (its deadline moves out by it),
 since a refresh that waited unanswered is no sign the holder walked away. A preview still
 opening after that wait is closed once it opens, and the request that needed its device is
-`refused`, to be asked again. A reopen after a device or configuration change disarms the
-generator (`stop` event, no owner change): the stimulus does not survive the old stream. A
+`refused`, to be asked again. A reopen after a device or configuration change, a stream close and an outage stop every
+generator (faded out before the state says disarmed) and clear every claim (`stop` event,
+leases unchanged): no stimulus survives the old stream. A
 `stream.preview` for another device while one is still opening is `refused`; the same one
 asked again is answered with it.
 
@@ -449,12 +468,12 @@ the daemon starts with `ac2d --max-level` (`generator.ceiling_bound_at_start`);
 `gen.ceiling` above it, above 0 dBFS or not finite is `invalid`. Any client may change it
 (no lease):
 
-- **Lowering** applies at once. A stimulus armed or playing at a level above the new
+- **Lowering** applies at once. Each generator armed or playing at a level above the new
   maximum, and a sweep or dynamics run with any level above it, is stopped and disarmed
   (faded out, 20 ms): stopping is unambiguous where a quietly lowered level would leave the owner's level and the
   measurement's level disagreeing. One at or below the new maximum carries on untouched.
 - **Raising** needs `confirm_raise: true` (`refused` without), and is `refused` while the
-  generator is armed or firing, a sweep runs or a loopback detection plays.
+  any generator is armed or firing, a sweep runs or a loopback detection plays.
 - Each change is a `generator` event whose `last_action` is `ceiling_lowered` or
   `ceiling_raised` naming the client, and a line in the daemon's audit log. The daemon keeps
   the value in its rig settings file (atomic write) and starts with it; a value above a
@@ -2153,7 +2172,7 @@ what plays.
   (actual, of each emitted sweep), `post_roll`, `repeats`, `gate`, `lf_harmonics`, `resolution`, `started_at`, `status` (`SweepStatus`, tagged by
   `type`): `playing` {`repeat`, 1-based} → `analysing` → `done` {`traces`: one per measurement input, in
   `measurement_inputs` order} or `failed`
-  {`reason`, `msg`}. `SweepFailure`: `stopped` (`gen.stop`, `gen.release`, forced takeover),
+  {`reason`, `msg`}. `SweepFailure`: `stopped` (`gen.stop`, `gen.release`, a second acquire),
   `lease_expired`, `stream_closed`, `dropout` (audio lost while recording), `no_reference`
   (the reference carries no sweep), `analysis`. A failed run's audio is discarded.
 - `trace.get` of a sweep trace: `mag_db` / `phase_deg` are the fundamental's response (mic re
@@ -2282,7 +2301,7 @@ with the autosave (§7.3).
 - `file.load` with the working state dirty and `discard` false: `conflict` with `detail:
   {type: unsaved_changes, origin}`, nothing changed. Otherwise it checks the whole session
   first (a refusal changes nothing), keeps a dirty working state for `file.recover`, then
-  stops and disarms the generator and drops its owner (the old lease is gone), deletes
+  stops and disarms every generator, clears every claim and ends every lease, deletes
   every session measurement and every trace (rig measurements stay), starts a new stream epoch newer than every epoch recorded
   in the loaded traces (an open stream reopens without generator routes), and recreates
   the measurements (same ids, restarted when they were running) and traces (same ids).
@@ -2723,7 +2742,7 @@ other kinds).
 
 ### 3.4 Errors
 
-`code` is one of `invalid`, `not_found`, `conflict`, `lease_required`, `lease_held`,
+`code` is one of `invalid`, `not_found`, `conflict`, `lease_required`,
 `refused` (safety: level ceiling, firing unarmed, …), `resync_required`, `unsupported`,
 `internal`, `version_mismatch`, `too_large` (the request, or the reply it would have,
 exceeds the 4 MiB ctrl message limit, §3.1).
@@ -2731,7 +2750,6 @@ exceeds the 4 MiB ctrl message limit, §3.1).
 `detail` (optional, tagged by `type`): `conflict` {rev} (a stale `rig.rev` base),
 `stale_meas` {meas, edit_rev} (a stale `meas.update` base: the current `edit_rev`),
 `eq_conflict` {set, rev} (a stale `meas.eq` `put` base: the set's current rev),
-`lease_held` {owner},
 `resync` {oldest}, `import` {line, problem} (§3.2 traces),
 `session_version` {found, supported}, `unsaved_changes` {origin}, `session_exists` {name,
 saved_at} (§3.2 sessions), `mic_curve_file` {line, reason} and
@@ -2739,7 +2757,9 @@ saved_at} (§3.2 sessions), `mic_curve_file` {line, reason} and
 `view_only` (with `refused`: the client is a viewer and the command is not one a viewer may
 send, §3.5), `not_armed` (with `refused`: the generator a fire, settings change or run needs is
 not armed), `loopback_not_claimed` {output} (with `refused`: a run whose reference is the
-loopback's input does not play on the loopback's `output`).
+loopback's input does not play on the loopback's `output`), `output_owned` {output, owner}
+(with `refused`: an arm, stimulus edit or run names an output generator `owner`, a `GenKey`,
+holds).
 
 ### 3.5 Roles
 
@@ -2815,7 +2835,7 @@ firing sine's, §3.2 `GeneratorSettings`),
 {`reason`: str, `restart_takes`: Dbfs \| nil}; set while `ceiling` is in force for this run
 only), `ceiling_bound`, `ceiling_bound_at_start` (the bound the daemon started with, `ac2d
 --max-level`), `last_action` {`action`: acquire
-\| force \| arm \| fire \| set \| stop \| release \| expiry \| ceiling_lowered \|
+\| arm \| fire \| set \| stop \| release \| expiry \| ceiling_lowered \|
 ceiling_raised \| loopback_burst, `client`, `gen`: GenKey \| nil (the generator acted on;
 nil for a lease, the max level or a detection), `at`}), `calibrations` (`CalEntry`:
 `key` {device, channel, mic}, `spl`: SplCal), `line_calibrations` ([LineCalEntry]), `mics`
@@ -3388,7 +3408,7 @@ newest frame's age is over that, or when the daemon stopped responding.
 | `stream_gonio` | `gonio_x`, `gonio_y`: gonio_unit — every pair's 256 points in turn (n = 256 × pairs), `x = (r − l)/√2`, `y = (l + r)/√2` divided by the pair's auto gain (a mono signal is a vertical line, a left-only one leans left), one pair drawn from a random position in each of 256 bins of the frame's samples | `pairs` ([`GonioPairMeta`] {`left`, `right`, `gain_dbfs`: the auto gain, dBFS of the pair magnitude `√(l² + r²)`}) |
 | `preview_gonio` | as `stream_gonio`, for the previewed device's declared pairs | as `stream_gonio` |
 | `timing` | none | `status` (TimingStatus), `window` {capture_start, offset, psr, loopback, stimulus} |
-| `ka` | none | `rev`, `daemon_wall_ns`, `timing` (TimingState), `generator` {owner, owner_local, armed, firing} (the lease holder; `armed` and `firing` of any generator, `firing` also while a detection burst plays), `health` (`DaemonHealth`, below) |
+| `ka` | none | `rev`, `daemon_wall_ns`, `timing` (TimingState), `generator` {armed, firing} (`armed` and `firing` of any generator, `firing` also while a detection burst plays), `health` (`DaemonHealth`, below) |
 
 A loudness source's readings (BS.1770-5 / EBU Tech 3341 and 3342;
 docs/design/programme-meter.md §6.1), its column in the per-source arrays: `lufs_m` and

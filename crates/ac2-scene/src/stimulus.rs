@@ -6,7 +6,7 @@
 //! level, so the operator reads what will play before it plays.
 
 use ac2_proto::model::{OutputSetup, Signal};
-use ac2_proto::units::{ClientId, Dbfs, Hz};
+use ac2_proto::units::{Dbfs, Hz};
 
 use crate::format;
 
@@ -408,34 +408,17 @@ pub struct Elsewhere {
     pub firing: bool,
     /// Its level, as the rig's generator has it.
     pub level: Dbfs,
-    /// Who holds its lease when not this app.
-    pub holder: Option<String>,
-}
-
-/// Who holds `rig`'s generator, for "held by …": a key's admitted name, or for a client
-/// on the rig's own host (`local`, as the rig saw its connection; its id is only a routing
-/// tag) the words `an app on pupu`.
-pub fn holder(owner: &ClientId, local: bool, rig: &str) -> String {
-    if local {
-        format!("an app on {rig}")
-    } else {
-        owner.0.clone()
-    }
 }
 
 /// The stimulus bar's chip for `e`, beside the stop that stops every rig's: `▶ pupu −20 dBFS`,
-/// `pupu armed −20 dBFS`, `▶ pupu −20 dBFS · held by alice`.
+/// `pupu armed −20 dBFS`.
 pub fn elsewhere_chip(e: &Elsewhere) -> String {
     let level = level_text(e.level);
-    let mut s = if e.firing {
+    if e.firing {
         format!("▶ {} {level}", e.rig)
     } else {
         format!("{} armed {level}", e.rig)
-    };
-    if let Some(h) = &e.holder {
-        s.push_str(&format!(" · held by {h}"));
     }
-    s
 }
 
 /// The stop's tip with more than one rig: it stops them all.

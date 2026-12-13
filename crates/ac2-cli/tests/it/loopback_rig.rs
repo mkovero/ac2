@@ -48,10 +48,7 @@ async fn play_and_status(paths: Vec<FakePath>, until: fn(&TimingState) -> bool) 
     })
     .await
     .unwrap();
-    let lease = c
-        .acquire_lease(false, OnDrop::StopAndRelease)
-        .await
-        .unwrap();
+    let lease = c.acquire_lease(OnDrop::StopAndRelease).await.unwrap();
     lease
         .arm(GeneratorSettings {
             signal: Signal::Pink,

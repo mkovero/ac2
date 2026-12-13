@@ -66,7 +66,7 @@ async fn cut_network_app_loses_its_lease(cut: Cut) {
     let remote = ac2_client::Client::connect(cc).await.unwrap();
     remote.wait_synced(Duration::from_secs(5)).await.unwrap();
     let lease = remote
-        .acquire_lease(false, ac2_client::OnDrop::StopAndRelease)
+        .acquire_lease(ac2_client::OnDrop::StopAndRelease)
         .await
         .unwrap();
     play(&lease, tone()).await.unwrap();

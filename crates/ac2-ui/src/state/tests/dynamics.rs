@@ -386,7 +386,7 @@ fn a_dynamics_run_hands_the_generator_its_level_back() {
     let (mut t, _) = pane_with_run();
     t.pink_at(-30.0);
     let mut out = Vec::new();
-    t.st.arm_dynamics(MEAS, None, false, &mut out);
+    t.st.arm_dynamics(MEAS, None, &mut out);
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-14.0));
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     let b = t.st.stim_bar();

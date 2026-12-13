@@ -36,7 +36,7 @@ use std::time::Duration;
 mod hold;
 
 /// The settings `gen` would send, validated without a daemon.
-pub fn settings(cmd: &GenCmd) -> Result<Option<(GeneratorSettings, bool)>, CliError> {
+pub fn settings(cmd: &GenCmd) -> Result<Option<GeneratorSettings>, CliError> {
     let (signal, opts): (Signal, &GenOpts) = match cmd {
         GenCmd::Stop | GenCmd::Ceiling { .. } | GenCmd::Bound { .. } => return Ok(None),
         GenCmd::Pink(o) => (Signal::Pink, o),
@@ -89,15 +89,12 @@ pub fn settings(cmd: &GenCmd) -> Result<Option<(GeneratorSettings, bool)>, CliEr
     if opts.outputs.0.is_empty() {
         return Err(CliError::Usage("--out needs at least one channel".into()));
     }
-    Ok(Some((
-        GeneratorSettings {
-            signal,
-            level: opts.level.0,
-            band,
-            outputs: opts.outputs.0.clone(),
-        },
-        opts.force,
-    )))
+    Ok(Some(GeneratorSettings {
+        signal,
+        level: opts.level.0,
+        band,
+        outputs: opts.outputs.0.clone(),
+    }))
 }
 
 /// What the firing line names: the measurements by name, and whether a spectrum runs.
@@ -351,7 +348,7 @@ pub(crate) async fn run(cli: &Cli, cmd: &GenCmd, out: &mut Out<'_>) -> Result<()
     if let GenCmd::Bound { level, confirm } = cmd {
         return bound(cli, *level, *confirm, out).await;
     }
-    let Some((settings, force)) = settings(cmd)? else {
+    let Some(settings) = settings(cmd)? else {
         let c = connect(cli, false).await?;
         let r = c
             .call(Command::GenStop {
@@ -392,14 +389,14 @@ pub(crate) async fn run(cli: &Cli, cmd: &GenCmd, out: &mut Out<'_>) -> Result<()
         ));
     }
     let Some(until) = until else {
-        let lease = c.acquire_lease(force, OnDrop::StopAndRelease).await?;
+        let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
         let keys = input()?;
         return foreground(&c, lease, settings, out, keys).await;
     };
     // Spawned so the signal handlers are in place before anything is armed: a SIGTERM
     // during the arm or the fire then stops cleanly instead of killing the process.
     let quit = tokio::spawn(quit_signal());
-    let lease = c.acquire_lease(force, OnDrop::StopAndRelease).await?;
+    let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
     unattended(&c, lease, settings, out, until, async {
         let _ = quit.await;
     })
@@ -636,12 +633,11 @@ pub(crate) mod tests {
             hp: None,
             lp: None,
             slope: SlopeArg::Db24,
-            force: false,
             for_: None,
             until_stopped: false,
         };
-        let (settings, _) = settings(&GenCmd::Pink(opts))?.ok_or("no settings")?;
-        let lease = c.acquire_lease(false, OnDrop::StopAndRelease).await?;
+        let settings = settings(&GenCmd::Pink(opts))?.ok_or("no settings")?;
+        let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
         let (tx, rx) = mpsc::unbounded_channel();
         let mut buf = Vec::new();
         let mut out = Out::new(true, &mut buf);
@@ -684,7 +680,6 @@ pub(crate) mod tests {
             hp: None,
             lp: None,
             slope: SlopeArg::Db24,
-            force: false,
             for_: None,
             until_stopped: false,
         };
@@ -693,8 +688,8 @@ pub(crate) mod tests {
             as_typed,
             opts,
         };
-        let (settings, _) = settings(&cmd)?.ok_or("no settings")?;
-        let lease = c.acquire_lease(false, OnDrop::StopAndRelease).await?;
+        let settings = settings(&cmd)?.ok_or("no settings")?;
+        let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
         let (tx, rx) = mpsc::unbounded_channel();
         let mut buf = Vec::new();
         let mut out = Out::new(json, &mut buf);

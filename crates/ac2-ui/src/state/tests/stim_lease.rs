@@ -48,7 +48,7 @@ fn a_runs_settings_never_become_the_generators_own() {
     let before = remembered(&t);
     let mut r = Vec::new();
     let keys = t.keys.clone();
-    t.st.space_generator(false, &keys, &mut r);
+    t.st.space_generator(&keys, &mut r);
     assert_eq!(arm_levels(&r), [own.0]);
     assert!(t.st.rig.sweep.plan.is_none());
     stim(&mut t, refused(StimCall::Arm));
@@ -57,7 +57,7 @@ fn a_runs_settings_never_become_the_generators_own() {
     assert_eq!(t.st.rig.stimulus.level, own);
     assert_eq!(remembered(&t), before);
     let mut r = Vec::new();
-    t.st.space_generator(false, &keys, &mut r);
+    t.st.space_generator(&keys, &mut r);
     assert_eq!(arm_levels(&r), [own.0]);
 }
 
@@ -80,29 +80,6 @@ fn a_change_mirrored_before_its_reply_is_remembered() {
     assert_eq!(remembered(&t), Some(Dbfs(-19.0)));
     assert_eq!(t.st.rig.due.lease.sets_in_flight, 0);
     assert_eq!(level_text(&t), "−19.0 dBFS");
-}
-
-/// A plain arm overtaken by a take-over: the first refused, the take-over's answer arms.
-#[test]
-fn a_take_over_behind_a_refused_arm_still_arms() {
-    let mut t = T::new();
-    t.pink_at(-30.0);
-    t.key("Space");
-    t.remirror(|s| {
-        s.generator.set_owner(Some(ClientId("c2".into())));
-        s.generator.set_armed(true);
-    });
-    let r =
-        t.st.apply(Msg::Command(CommandId::StimulusTakeOver), &t.keys.clone());
-    assert!(
-        matches!(r.as_slice(), [Request::StimArm { force: true, .. }]),
-        "{r:?}"
-    );
-    stim(&mut t, refused(StimCall::Arm));
-    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Arming);
-    stim(&mut t, StimEvent::Armed(armed_reply()));
-    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
-    assert_eq!(t.st.stim_state(), Some(StimState::Armed));
 }
 
 /// The sweep's new settings taken, its run refused, Enter again before the mirror shows
@@ -181,7 +158,7 @@ fn a_dynamics_runs_settings_never_become_the_generators_own() {
     let (mut t, _) = super::dynamics::pane_with_run();
     t.pink_at(-30.0);
     let mut r = Vec::new();
-    t.st.arm_dynamics(super::dynamics::MEAS, None, false, &mut r);
+    t.st.arm_dynamics(super::dynamics::MEAS, None, &mut r);
     stim(&mut t, StimEvent::Armed(armed_reply()));
     let held = t.st.rig.stimulus.settings();
     daemon_holds(&mut t, false, held.clone());
@@ -189,7 +166,7 @@ fn a_dynamics_runs_settings_never_become_the_generators_own() {
     assert!(held.level != own || held.outputs != own_outputs, "{held:?}");
     let mut r = Vec::new();
     let keys = t.keys.clone();
-    t.st.space_generator(false, &keys, &mut r);
+    t.st.space_generator(&keys, &mut r);
     assert_eq!(arm_levels(&r), [own.0]);
     stim(&mut t, refused(StimCall::Arm));
     daemon_holds(&mut t, false, held);

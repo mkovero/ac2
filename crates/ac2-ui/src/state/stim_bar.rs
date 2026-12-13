@@ -55,10 +55,6 @@ impl AppState {
             BarMsg::Output(c) => self.toggle_stim_output(c, out),
             BarMsg::Level(db) => self.step_level_unlocked(f64::from(db), out),
             BarMsg::Wheel(f, steps) => self.bar_wheel(f, steps, out),
-            BarMsg::TakeOver => {
-                self.overlay = Overlay::None;
-                self.take_over(keymap, out);
-            }
             BarMsg::Leave => {
                 if matches!(self.overlay, Overlay::Bar(_)) {
                     self.overlay = Overlay::None;
@@ -78,8 +74,6 @@ impl AppState {
             });
         if !self.connected() || self.daemon().is_none() {
             Some(Locked::NotConnected)
-        } else if self.other_holds() {
-            Some(Locked::Held)
         } else if self.own_stim() == OwnStim::Elsewhere {
             // The bar draws that lease's settings, which this connection cannot change: an
             // edit would only move settings nobody sees.
@@ -627,20 +621,14 @@ impl AppState {
         };
         let state = st.stim_state().unwrap_or(StimState::Off);
         let g = d.map(|d| &d.generator);
-        let lease = g.and_then(gen_mirror::holder);
-        let mine = lease
-            .zip(st.my_client_id())
-            .is_some_and(|(l, me)| &l.client == me);
-        let held_by = lease
-            .filter(|_| !mine)
-            .map(|l| ac2_scene::stimulus::holder(&l.client, l.local, &st.rig_name(st.active())));
+        let lease = g.and_then(|g| gen_mirror::own_lease(g, st.my_client_id()));
+        let mine = lease.is_some();
         // Armed or sounding: what the daemon plays, which is the truth once it has it.
         // This app's own lease: the daemon's newest state known, by revision, since a
         // reply may be newer than the mirror.
         let mirrored = g.filter(|g| g.armed_or_firing()).and_then(|g| {
             let newest = st.rig.due.lease.newest.as_ref().filter(|n| {
-                mine && gen_mirror::holder(n).map(|l| l.lease) == lease.map(|l| l.lease)
-                    && n.rev > g.rev
+                mine && gen_mirror::has_lease(n, lease.map(|l| l.lease)) && n.rev > g.rev
             });
             gen_mirror::live(newest.unwrap_or(g)).and_then(|s| gen_mirror::Mirrored::of(s, d))
         });
@@ -752,7 +740,6 @@ impl AppState {
             outputs: &outputs,
             labels,
             rate_hz: st.open_stream().map(|o| o.sample_rate_hz),
-            held_by: held_by.as_deref(),
             keys: st.stim_keys(),
             next: next.as_ref().map(|(l, s)| (l.as_str(), s.as_str())),
             running_s: s.sounding_since.map(|t| (st.now_s - t).max(0.0)),
@@ -775,7 +762,7 @@ impl AppState {
             source: if sweep_plan.is_some()
                 || st.rig.dynamics_run.plan.is_some()
                 || sweep_idle
-                || held_by.is_some()
+                || (!mine && g.is_some_and(|g| !g.leases.is_empty()))
                 || st.own_stim() == OwnStim::Elsewhere
             {
                 ac2_scene::stim_bar::BarSource::Rig

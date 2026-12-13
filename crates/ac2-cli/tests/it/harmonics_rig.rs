@@ -34,10 +34,7 @@ async fn harmonics_reads_the_generators_sine() {
     assert!(text.contains("Spec · in 1"), "{text}");
     assert!(text.contains("generator is not firing a sine"), "{text}");
 
-    let lease = c
-        .acquire_lease(false, OnDrop::StopAndRelease)
-        .await
-        .unwrap();
+    let lease = c.acquire_lease(OnDrop::StopAndRelease).await.unwrap();
     lease
         .arm(GeneratorSettings {
             signal: Signal::Sine {
