@@ -921,3 +921,23 @@ fn golden(name: &str, got: &str) {
     let want = std::fs::read_to_string(&path).expect("a golden copy");
     assert_eq!(got, want, "{name}");
 }
+
+/// The out row says which outputs may sound beside the outputs there are: an arm on a
+/// disabled one is refused, so it is seen before.
+#[test]
+fn the_out_row_lists_the_enabled_outputs() {
+    let mut st = lone(vec![0]);
+    let o = st.stream.open.as_mut().expect("open");
+    o.config.enabled_outputs = vec![0, 1, 4];
+    let t = page("pupu", &st, false);
+    assert!(t.contains("  out     1–6 · enabled 1, 2, 5\n"), "{t}");
+    st.stream
+        .open
+        .as_mut()
+        .expect("open")
+        .config
+        .enabled_outputs
+        .clear();
+    let t = page("pupu", &st, false);
+    assert!(t.contains("  out     1–6 · none enabled\n"), "{t}");
+}

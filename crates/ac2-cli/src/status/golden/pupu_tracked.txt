@@ -3,7 +3,7 @@ pupu   ac2d 0.1.0+202486c6
 AUDIO     open · jack · 96 kHz · 256 samples
   in      1–8 · ac2 on ac2pi-0ab1c6 in 1
           link offset 15 ms
-  out     6
+  out     1–6 · all enabled
   clock   one clock · drift +1.3 ppm over 2.0 s
           ok · system time corrected
 

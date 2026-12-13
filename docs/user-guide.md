@@ -77,10 +77,10 @@ selected measurement after asking. Until there is a session or a measurement, th
 pane says which comes next. The CLI does the same with the same defaults:
 
 ```sh
-ac2 stream open --backend jack --in 1-4                     # Linux: the JACK server
-ac2 stream open --backend coreaudio --device "<name>" --in 1-4 --rate 48khz   # macOS
-ac2 stream open --backend asio --device "<driver>" --in 1-4              # Windows
-ac2 stream open --backend coreaudio --device "<mic>" --out-device "<speakers>" --in 1   # two devices
+ac2 stream open --backend jack --in 1-4 --enable 1-2         # Linux: the JACK server
+ac2 stream open --backend coreaudio --device "<name>" --in 1-4 --enable 1-2 --rate 48khz   # macOS
+ac2 stream open --backend asio --device "<driver>" --in 1-4 --enable 1-2  # Windows
+ac2 stream open --backend coreaudio --device "<mic>" --out-device "<speakers>" --in 1 --enable 1   # two devices
 ac2 meas new tf --ref 1 --meas 2 --name main-l
 ac2 meas new tf --ref 1 --meas 3 --name sub
 ac2 meas new rta --input 2 --name rta
@@ -899,12 +899,16 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
 - **Enabled outputs** (**E**, or the *enabled* chip): an output plays only while enabled.
   A disabled output is written silence, and on JACK ac2 does not link it; an enabled one is
   linked to its own playback port. The loopback output is an output like the others: it
-  must be enabled for the reference to hear the stimulus. A stimulus or generator routed
+  must be enabled for the reference to hear the stimulus, and naming it as the loopback
+  (**R** with its output, or `--loopback-out`) enables it at every open. A stimulus or generator routed
   to a disabled output is refused, naming it (*output 3 is disabled: enable it first*), and
   disabling an output a generator plays on is refused naming that generator: stop it (or
   let its fade end) first. A stream opened on another backend or output device (than the
   open one, or with none open, than the stream the rig stores to resume) starts with only
-  the outputs marked **S** enabled (`ac2 stream open` with only those `--enable` names); a
+  the outputs marked **S** and the loopback's enabled (`ac2 stream open` with only those
+  `--enable` names, the loopback output added by itself); `ac2 status` shows them on the
+  **out** line (*1–6 · enabled 2, 5*), and `ac2 rig status --json` the set the rig stores
+  to resume (`resume_stream.enabled_outputs`, zero-based); a
   reopen on the same backend and device keeps the set, so an output newly marked **S** there
   stays disabled until you press **E** on it, and the page says so. Links made outside ac2
   (by `jack_connect`, a patchbay) are kept, carried over a reopen, shown on the chip's hover
@@ -5712,7 +5716,7 @@ pupu   ac2d 0.1.0+202486c6
 AUDIO     open · jack · 96 kHz · 256 samples
   in      1–8 · ac2 on ac2pi-0ab1c6 in 1
           link offset 15 ms
-  out     6
+  out     1–6 · enabled 2, 5
   clock   one clock · drift +1.3 ppm over 2.0 s
           ok · system time corrected
 

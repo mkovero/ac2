@@ -277,15 +277,23 @@ fn audio(i: &Input<'_>, remote: &[RemoteInput]) -> Section {
     rows.push(in_row);
     if o.replay.is_none() {
         let n = o.config.output_channels;
+        // Which outputs may sound, beside the outputs there are: an arm on a disabled one is
+        // refused, so it is seen before.
+        let all = channel_ranges(&(0..n).collect::<Vec<_>>());
+        let on = match o.config.enabled_outputs.as_slice() {
+            [] => "none enabled".to_owned(),
+            e if e.len() == usize::from(n) => "all enabled".to_owned(),
+            e => format!("enabled {}", channel_ranges(e)),
+        };
         let out = if n == 0 {
             "none".to_owned()
         } else if o.output_device != o.input_device {
             format!(
-                "{n} · {} (another device: the two clocks may drift)",
+                "{all} · {on} · {} (another device: the two clocks may drift)",
                 o.output_device.0
             )
         } else {
-            n.to_string()
+            format!("{all} · {on}")
         };
         rows.push(Row::new(["out", &out]));
     }
