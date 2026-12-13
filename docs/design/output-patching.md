@@ -50,7 +50,8 @@ explicit, visible setting per output, never implied by a generator's routes.
    `rt.open.config` and so keeps the set. A changed set is stored as the rig's resume stream
    like any stream change, so a restart or power cut reopens with it. What was linked or
    unlinked by hand on the device (item 9) is kept in `rig.json` beside it, so the resume
-   after a restart applies it as a reopen would.
+   after a daemon restart within one boot applies it as a reopen would; after a reboot or a
+   power cut it is dropped (item 9).
 8. **Upgrade.** `rig.json` 19 → 20: every stored stream (`monitor_stream`, `resume_stream`)
    comes over with every output enabled, the loopback's among them, since before every output
    could sound; the output devices' link records (`output_links`, item 9) start empty. The
@@ -62,17 +63,26 @@ explicit, visible setting per output, never implied by a generator's routes.
    output device as the backend opened it, whether the client named it by id or as the
    default; the last eight devices used): the outputs *held* (enabled, ac2's link removed by
    hand) and the links made outside ac2 from each output. The records are kept in
-   `rig.json` (`output_links`: per device `backend`, `device`, `held`, `foreign`), written
-   when one changes and read at start, so a daemon restart with the host graph still up
-   (every deploy) leaves a held output unlinked and makes the foreign links again. Every open with a graph applies
+   `rig.json` (`output_links`: per device `boot`, `backend`, `device`, `held`, `foreign`),
+   written when one changes (also right after the audio stops) and read at start, so a
+   daemon restart with the host graph still up (every deploy) leaves a held output unlinked
+   and makes the foreign links again. They survive daemon restarts within one boot, not
+   reboots or power cuts: after a boot the graph is new, nothing in it was removed by hand
+   and the host kept no link made outside ac2, so a record whose `boot` is not the host's
+   boot now is dropped at the start, held outputs and foreign links alike. The boot is the
+   kernel's boot id on Linux, the kernel's boot time on macOS, and the time now less the
+   time since boot to 10 s on Windows; a host that cannot tell its boot keeps no record past
+   the daemon. Every open with a graph applies
    the record of its device (a client's `stream.open`, a resume, a session's reopen, a
    recovery, a reopen after a replay): the foreign links are made again on the new ports
    first (as the spare inputs' sources are), so they stay someone else's; the held outputs
    are left unlinked; then ac2 links the other enabled outputs. A foreign link that cannot
    be made at the open (the other client not back yet: its port does not exist) is tried
-   again at each keepalive, and the record keeps it through readings without it until a
-   reading shows that output linked to something outside ac2, a reading taken after it was
-   made shows the output as it is, or the operator disables the output. A stream on another device
+   again at each keepalive, and the record keeps that port, port by port, through readings
+   without it until a reading shows the output linked to that port, a reading taken after
+   ac2 made it again shows it gone (removed by hand since), or the operator disables the
+   output; another port of the same output shown or gone changes nothing for it. A port the
+   record no longer lists is no longer tried. A stream on another device
    uses that device's record; going back finds the first one as it was. A stream without a
    graph (a replay, a capture-only one) neither reads nor changes any record.
 
@@ -81,10 +91,14 @@ explicit, visible setting per output, never implied by a generator's routes.
    - **Held grows** when a link reading shows an enabled output whose link of ac2's stood at
      the stream's previous reading and is gone, its playback port still there (an output
      ac2 never linked, or whose playback port vanished, is not held: the playback port is
-     looked up at each reading, so one gone mid-stream reads as no port).
+     looked up at each reading, after the output's links, so one gone mid-stream reads as
+     no port whatever else the output is linked to, and a reading of an output without
+     its playback port leaves its record as it was).
    - **Held shrinks** only when the operator disables the output (enabled again, it is
      linked), or opens a stream on the device with that output disabled.
-   - **Foreign links** of the outputs a reading covers are replaced by what it shows.
+   - **Foreign links** of the outputs a reading covers are replaced by what it shows (and
+     the ports still to make again, above), each output's ports sorted, so the host's order
+     of links is no change.
    - **Confirmation.** A reading changes the record only once audio has flowed after it: the
      newest block taken at least 200 ms after the reading (a block's stamp is when the
      fan-out took it, up to a hand-off and a device period after its capture). Both stamps
